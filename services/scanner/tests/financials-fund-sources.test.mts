@@ -21,6 +21,7 @@ import {
   QuoteUnavailableError,
   type FinancialsQuoteClient,
   type FinancialsSymbolDescriptionClient,
+  type FinancialsSymbolLogoClient,
   type QuoteSymbolAnswer,
   type SourceDocumentFacts,
   type SourceStepContext,
@@ -530,3 +531,214 @@ test('the fund About takes the symbol description, else keeps the stored one, el
     { status: 'ok', about: 'AMEX:SPY socket text.', aboutSource: 'quote' },
   );
 });
+
+// ---------------------------------------------------------------------------------------------
+// The logo ids
+// ---------------------------------------------------------------------------------------------
+
+/** Twelve holdings, the largest a bond, then cash, then ten stocks; the issuer a listed stock. */
+const HOLDINGS = [
+  { symbol: 'OTCB:91282CGH8', name: 'United States Treasury Notes', weight: 9 },
+  { symbol: null, name: 'U.S. Dollar', weight: 8 },
+  ...Array.from({ length: 10 }, (_, index) => ({
+    symbol: `NYSE:S${index}`,
+    name: `Stock ${index}`,
+    weight: 7 - index * 0.5,
+  })),
+];
+
+const holdingsDocument = (ticker: string): TradingViewFundDocument => {
+  const { document } = normalizeTradingViewFund(ticker, {
+    legal_structure: 'open-ended-fund',
+    issuer: 'Example Advisors',
+    issuer_stock_symbol: 'NYSE:EXA',
+    business_description: `${ticker} socket text.`,
+    top_holdings: HOLDINGS,
+  });
+  assert.ok(document);
+  return document;
+};
+
+const createLogoClient = () => {
+  const client = {
+    asked: [] as string[][],
+    /** Answers stocks and the issuer, never a bond unless it is asked on its own. */
+    answer: async (tickers: readonly string[]): Promise<Map<string, string>> =>
+      new Map(
+        tickers
+          .filter((ticker) => !ticker.startsWith('OTCB:') || tickers.length <= 10)
+          .map((ticker) => [
+            ticker,
+            ticker.startsWith('OTCB:') ? 'the-united-states-of-america' : ticker.slice(5).toLowerCase(),
+          ]),
+      ),
+    fetchLogoIds: async (tickers: readonly string[]) => {
+      client.asked.push([...tickers]);
+      return client.answer(tickers);
+    },
+  };
+  return client satisfies FinancialsSymbolLogoClient;
+};
+
+const writeWithLogos = async (
+  symbolLogos: ReturnType<typeof createLogoClient> | null,
+  stored: StoredSourceDocuments,
+) => {
+  const fake = createDb();
+  const beats: string[] = [];
+  const { stepContext } = context(
+    fake.db,
+    {
+      symbolLogos,
+      normalizeFund: (ticker) => ({ document: holdingsDocument(ticker), blocks: ALL_OK }),
+    },
+    { beat: async () => void beats.push('beat') },
+  );
+  await quietly(() =>
+    refreshFundDocuments(stepContext, [work('SPY')], states(['SPY', stored]), {
+      scanPaused: false,
+    }),
+  );
+  return { written: fake.writes()[0]?.document ?? null, failures: fake.failures(), beats };
+};
+
+test("each fund document's holdings and issuer get their logo ids, the drawn rows asked again", async () => {
+  const logos = createLogoClient();
+  const { written, failures, beats } = await writeWithLogos(logos, nothingStored());
+  assert.deepEqual(failures, []);
+  assert.ok(written);
+  // Every listing once, largest first, the issuer last; then the drawn rows the first missed.
+  assert.deepEqual(logos.asked, [
+    ['OTCB:91282CGH8', ...Array.from({ length: 10 }, (_, index) => `NYSE:S${index}`), 'NYSE:EXA'],
+    ['OTCB:91282CGH8'],
+  ]);
+  assert.deepEqual(written.holdings.logoIds, [
+    'the-united-states-of-america',
+    null,
+    ...Array.from({ length: 10 }, (_, index) => `s${index}`),
+  ]);
+  assert.equal(written.info.issuerStockSymbol, 'NYSE:EXA');
+  assert.equal(written.info.issuerLogoId, 'exa');
+  assert.ok(beats.length >= 1, 'a heartbeat before the lookup');
+  // Nothing unresolved among the drawn rows: one request.
+  const allResolved = createLogoClient();
+  allResolved.answer = async (tickers) => new Map(tickers.map((ticker) => [ticker, 'logo']));
+  await writeWithLogos(allResolved, nothingStored());
+  assert.equal(allResolved.asked.length, 1);
+});
+
+test('a lookup with no answer keeps a stored document with logo ids, else writes none', async () => {
+  const failing = () => {
+    const client = createLogoClient();
+    client.answer = async () => {
+      throw new Error('TradingView logo lookup returned HTTP 429.');
+    };
+    return client;
+  };
+  // First write: the document goes in without logo ids.
+  const first = await writeWithLogos(failing(), nothingStored());
+  assert.ok(first.written);
+  assert.equal(first.written.holdings.logoIds, undefined);
+  assert.equal(first.written.info.issuerLogoId, undefined);
+  assert.equal(first.written.info.issuerStockSymbol, 'NYSE:EXA');
+  // A stored document with logo ids stays, and the fund is charged.
+  const kept = await writeWithLogos(failing(), storedReady({ fundHasLogoIds: true }));
+  assert.equal(kept.written, null);
+  assert.deepEqual(kept.failures, [['tradingview-fund', 'SPY', 'fund: logo lookup had no answer']]);
+  // A revision-2 document stored without them (that first write) has none to lose: the next pass
+  // with no answer writes again, and nothing is charged.
+  const again = await writeWithLogos(failing(), storedReady({ fundHasLogoIds: false }));
+  assert.ok(again.written);
+  assert.equal(again.written.holdings.logoIds, undefined);
+  assert.deepEqual(again.failures, []);
+  // Nor has a stored revision-1 document: the new one is written without them.
+  const older = await writeWithLogos(
+    failing(),
+    storedReady({ fund: { ...readyFacts, stale: true, contentRevision: 1 } }),
+  );
+  assert.ok(older.written);
+  assert.equal(older.written.holdings.logoIds, undefined);
+  // The drawn rows' request failing is no answer too.
+  const secondFails = createLogoClient();
+  const answer = secondFails.answer;
+  secondFails.answer = async (tickers) => {
+    if (secondFails.asked.length > 1) throw new Error('fetch failed');
+    return answer(tickers);
+  };
+  assert.equal(
+    (await writeWithLogos(secondFails, storedReady({ fundHasLogoIds: true }))).written,
+    null,
+  );
+  // Without a client nothing is asked and the document is written without logo ids.
+  const none = await writeWithLogos(null, storedReady());
+  assert.ok(none.written);
+  assert.equal(none.written.holdings.logoIds, undefined);
+});
+
+test('after a lookup with no answer the rest of the pass asks for no logo', async () => {
+  const fake = createDb();
+  const logos = createLogoClient();
+  logos.answer = async () => {
+    throw new Error('TradingView logo lookup returned HTTP 429.');
+  };
+  const { stepContext } = context(fake.db, {
+    symbolLogos: logos,
+    normalizeFund: (ticker) => ({ document: holdingsDocument(ticker), blocks: ALL_OK }),
+  });
+  await quietly(() =>
+    refreshFundDocuments(
+      stepContext,
+      [work('SPY'), work('QQQ'), work('IVV')],
+      states(
+        ['SPY', nothingStored()],
+        ['QQQ', storedReady({ fundHasLogoIds: true })],
+        ['IVV', nothingStored()],
+      ),
+      { scanPaused: false },
+    ),
+  );
+  // One request: SPY's. QQQ keeps its stored document, IVV is written without logo ids.
+  assert.equal(logos.asked.length, 1);
+  assert.deepEqual(
+    fake.writes().map(({ symbol, document }) => [symbol, document?.holdings.logoIds]),
+    [
+      ['SPY', undefined],
+      ['IVV', undefined],
+    ],
+  );
+  assert.deepEqual(fake.failures(), [['tradingview-fund', 'QQQ', 'fund: logo lookup had no answer']]);
+});
+
+test('a stop during the logo lookup writes nothing and charges nothing', async () => {
+  for (const stored of [nothingStored(), storedReady({ fundHasLogoIds: true })]) {
+    const fake = createDb();
+    const stop = new AbortController();
+    const logos = createLogoClient();
+    logos.answer = async () => {
+      stop.abort(new Error('the worker stopped'));
+      throw stop.signal.reason;
+    };
+    const { stepContext } = context(
+      fake.db,
+      {
+        symbolLogos: logos,
+        normalizeFund: (ticker) => ({ document: holdingsDocument(ticker), blocks: ALL_OK }),
+      },
+      { signal: stop.signal },
+    );
+    const summary = await quietly(() =>
+      refreshFundDocuments(
+        stepContext,
+        [work('SPY'), work('QQQ')],
+        states(['SPY', stored], ['QQQ', nothingStored()]),
+        { scanPaused: false },
+      ),
+    );
+    // SPY's lookup was cut short and QQQ was never reached: both stay due for the next pass.
+    assert.equal(logos.asked.length, 1);
+    assert.deepEqual(fake.writes(), []);
+    assert.deepEqual(fake.failures(), []);
+    assert.equal(summary.failed, 0);
+  }
+});
+

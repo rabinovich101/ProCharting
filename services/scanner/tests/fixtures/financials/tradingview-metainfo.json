@@ -1,5 +1,5 @@
 {
-  "capturedAt": "2026-10-09",
+  "capturedAt": "2026-10-09; the five G3a columns 2026-10-31",
   "request": "POST https://scanner.tradingview.com/america/metainfo {} (trimmed to the requested columns)",
   "fields": {
     "total_revenue_fy_h": "num_slice",
@@ -59,6 +59,11 @@
     "dividends_yield": "number",
     "dividends_yield_current": "percent",
     "dividend_payout_ratio_ttm": "percent",
-    "dividend_payment_date_recent": "time"
+    "dividend_payment_date_recent": "time",
+    "dividend_payment_date_upcoming": "time",
+    "ebitda_ttm": "fundamental_price",
+    "free_cash_flow_ttm": "fundamental_price",
+    "capital_expenditures_ttm": "fundamental_price",
+    "net_revenue_ttm": "fundamental_price"
   }
 }

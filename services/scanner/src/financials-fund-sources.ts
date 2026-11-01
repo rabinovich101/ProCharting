@@ -5,8 +5,11 @@ import {
   type TradingViewFundSeriesDocument,
 } from '../../../packages/scanner-core/src/financials/document.ts';
 import {
+  listFundLogoSymbols,
+  listUnresolvedTopLogoSymbols,
   normalizeTradingViewFund,
   readTradingViewFundAsOf,
+  withFundLogoIds,
   type NormalizedTradingViewFund,
   type TradingViewFundBlock,
 } from '../../../packages/scanner-core/src/financials/normalize-tradingview-fund.ts';
@@ -26,6 +29,7 @@ import {
   QuoteUnavailableError,
   type FinancialsFundSeriesClient,
   type FinancialsQuoteClient,
+  type FinancialsSymbolLogoClient,
   type FundSeriesSymbolAnswer,
   type QuoteStepSummary,
   type QuoteSymbolAnswer,
@@ -90,10 +94,15 @@ export const judgeFundSession = (entries: readonly FundSessionEntry[]): string |
   return null;
 };
 
-/** Finishes a fund document the step is about to write: its About. Never throws. */
+/**
+ * Finishes a fund document the step is about to write: its About and its logo ids.
+ * @throws when the logo lookup had no answer and the stored document holds logo ids: they must not
+ *   turn absent (I7), so the stored document stays. Also when the worker stopped during the
+ *   lookup: nothing is written, and the fund stays due.
+ */
 export type PrepareFundDocument = (
   document: TradingViewFundDocument,
-  storedDescription: string | null,
+  stored: StoredSourceDocuments,
 ) => Promise<TradingViewFundDocument>;
 
 /**
@@ -136,24 +145,74 @@ export const storeFundAnswer = async (
       ? FUND_BLOCKS.find((block) => stored.fundBlocks?.[block] === 'ok' && blocks[block] === 'absent')
       : undefined;
     if (lost !== undefined) return `fund: ${lost} fields missing`;
-    await write(await prepare(document, stored.fundSymbolDescription ?? null));
+    await write(await prepare(document, stored));
     return null;
   } catch (error) {
     return `fund: ${readErrorMessage(error)}`;
   }
 };
 
-/** The fund About: the symbol description, else the socket's text (`withFundSymbolDescription`). */
-const createFundAboutStep = (context: SourceStepContext): PrepareFundDocument => {
-  const client = context.sources.symbolDescription ?? null;
+/**
+ * One pass's logo lookups. A fund document's ids: one lookup for every holding and the issuer,
+ * then one for the Top 10 holdings and the issuer it left unresolved (the scanner answers at most
+ * 10 bond rows a request). `null` when a lookup had no answer: it failed, its heartbeat failed, or
+ * the worker stopped. After the first failure the rest of the pass asks nothing (logged once), so
+ * a scanner that refuses (429, 403) sees one more request, not one per fund.
+ */
+const createFundLogoReader = (
+  context: SourceStepContext,
+  client: FinancialsSymbolLogoClient,
+): ((document: TradingViewFundDocument) => Promise<Map<string, string> | null>) => {
+  let stopped = false;
+  return async (document) => {
+    if (stopped || context.signal.aborted) return null;
+    try {
+      await context.beat();
+      const logoIds = await client.fetchLogoIds(listFundLogoSymbols(document), context.signal);
+      const unresolved = listUnresolvedTopLogoSymbols(document, logoIds);
+      if (unresolved.length > 0) {
+        const drawn = await client.fetchLogoIds(unresolved, context.signal);
+        for (const [symbol, logoId] of drawn) logoIds.set(symbol, logoId);
+      }
+      return logoIds;
+    } catch (error) {
+      if (!context.signal.aborted) {
+        stopped = true;
+        console.warn(
+          `[scanner] financials fund logo lookups stopped for this pass: ${document.ticker} failed (${readErrorMessage(error)})`,
+        );
+      }
+      return null;
+    }
+  };
+};
+
+/**
+ * The fund About (the symbol description, else the socket's text: `withFundSymbolDescription`)
+ * and the logo ids (`withFundLogoIds`). A lookup with no answer, or none asked because the pass's
+ * lookups stopped, writes the document without logo ids, unless the stored document holds logo
+ * ids (`fundHasLogoIds`): then it stays. A stored document without them (revision 1, or a revision
+ * 2 written while the lookup had no answer) has none to lose. A stop during the lookup writes
+ * nothing.
+ */
+const createFundPrepareStep = (context: SourceStepContext): PrepareFundDocument => {
+  const descriptionClient = context.sources.symbolDescription ?? null;
+  const logoClient = context.sources.symbolLogos ?? null;
   const readDescription = createSymbolDescriptionReader(context);
-  return async (document, storedDescription) => {
+  const readLogoIds = logoClient === null ? null : createFundLogoReader(context, logoClient);
+  return async (document, stored) => {
     const read = await readDescription(document.ticker);
-    const kept = client === null ? null : storedDescription;
-    return {
+    const kept = descriptionClient === null ? null : (stored.fundSymbolDescription ?? null);
+    const withAbout: TradingViewFundDocument = {
       ...document,
       profile: withFundSymbolDescription(document.profile, read.answered ? read.text : kept),
     };
+    if (readLogoIds === null) return withAbout;
+    const logoIds = await readLogoIds(withAbout);
+    if (logoIds !== null) return withFundLogoIds(withAbout, logoIds);
+    if (context.signal.aborted) throw new Error('the worker stopped during the logo lookup');
+    if (stored.fundHasLogoIds === true) throw new Error('logo lookup had no answer');
+    return withAbout;
   };
 };
 
@@ -229,7 +288,7 @@ const runFundSession = async (
     return outcomes;
   }
 
-  const prepareDocument = createFundAboutStep(context);
+  const prepareDocument = createFundPrepareStep(context);
   for (const { work, stored } of due) {
     if (context.signal.aborted) break;
     const failure = await storeFundAnswer(
@@ -241,7 +300,8 @@ const runFundSession = async (
       prepareDocument,
     );
     if (failure === null) outcomes.served.push(work.symbol);
-    else outcomes.failures.set(work.symbol, failure);
+    // A stop can cut the fund's logo lookup short: that is not the fund's failure.
+    else if (!context.signal.aborted) outcomes.failures.set(work.symbol, failure);
     await yieldToEventLoop();
   }
   return outcomes;

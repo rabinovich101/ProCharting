@@ -418,6 +418,7 @@ export const readSourceRefreshStates = async (
             fund.status as fund_status, fund.checked_at as fund_checked_at,
             fund.stale as fund_stale, fund.content_revision as fund_content_revision,
             fund.blocks as fund_blocks, fund.symbol_description as fund_symbol_description,
+            fund.has_logo_ids as fund_has_logo_ids,
             series.status as series_status, series.checked_at as series_checked_at,
             series.stale as series_stale, series.content_revision as series_content_revision,
             series.blocks as series_blocks,
@@ -479,7 +480,9 @@ export const readSourceRefreshStates = async (
                   'payouts', document -> 'payouts' ->> 'status') end as blocks,
                 case when status = 'ready'
                        and document -> 'profile' ->> 'aboutSource' = 'symbol-description'
-                     then document -> 'profile' ->> 'about' end as symbol_description
+                     then document -> 'profile' ->> 'about' end as symbol_description,
+                status = 'ready'
+                  and jsonb_typeof(document -> 'holdings' -> 'logoIds') = 'array' as has_logo_ids
            from public.financials_documents
           where entity_kind = 'symbol' and entity_key = wanted.symbol
             and source = 'tradingview-fund' and schema_version = $2
@@ -561,6 +564,7 @@ export const readSourceRefreshStates = async (
       fundBlocks: readFundBlocks(row.fund_blocks),
       fundSeriesBlocks: readFundBlocks(row.series_blocks),
       fundSymbolDescription: readText(row.fund_symbol_description),
+      fundHasLogoIds: row.fund_has_logo_ids === true,
     });
   }
   return states;

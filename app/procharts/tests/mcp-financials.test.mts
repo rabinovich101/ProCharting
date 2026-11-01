@@ -41,6 +41,9 @@ const { buildStatisticsTabModel } = await import(
 const { FIXTURE_NOW_MS, loadReadyFixture } = await import(
   './fixtures/financials/financials-fixtures.mts'
 );
+const { TRADINGVIEW_QUOTE_CAPITAL_STRUCTURE_FIELDS, TRADINGVIEW_QUOTE_HISTORY_FIELDS } = await import(
+  '../../../packages/scanner-core/src/financials/tradingview-quote-fields.ts'
+);
 
 type FinancialsReady = ReturnType<typeof loadReadyFixture>;
 type Json = Record<string, unknown>;
@@ -430,6 +433,103 @@ test('200: TSM, a depositary receipt with TradingView statements, relays nothing
       assert.ok(!('data' in result), section);
       assert.ok(!JSON.stringify(result).includes(String(Math.trunc(revenue as number))), section);
     }
+  });
+});
+
+/**
+ * Every TradingView field G3a added, each holding a value found nowhere else: the quote
+ * document's annual release time, layout, capital structure and history, and the scan document's
+ * five new scalars. TradingView's terms license display only, so `get_financials` must never
+ * relay any of them.
+ */
+const G3A_SENTINELS = {
+  releasedAt: 1_234_567_890_123,
+  template: 'sentinel-template',
+  mode: 'sentinel-mode',
+  capital: 987_654_321.125,
+  history: 876_543_219.5,
+  scalar: 765_432_198.25,
+  scalarTime: 1_234_567_890_124,
+} as const;
+
+const withG3aSentinels = (response: FinancialsReady): FinancialsReady => {
+  const quote = structuredClone(response.quote!);
+  quote.nextReport.annualExactReleasedAt = G3A_SENTINELS.releasedAt;
+  // Names TradingView's enum has not, so no other field can hold them.
+  quote.layout = {
+    reportType: G3A_SENTINELS.template,
+    viewMode: G3A_SENTINELS.mode,
+  } as unknown as NonNullable<typeof quote.layout>;
+  quote.capitalStructure = Object.fromEntries(
+    TRADINGVIEW_QUOTE_CAPITAL_STRUCTURE_FIELDS.map((field) => [field, G3A_SENTINELS.capital]),
+  ) as NonNullable<typeof quote.capitalStructure>;
+  const fill = (periods: readonly string[]) => periods.map(() => G3A_SENTINELS.history);
+  const history = quote.history!;
+  // Every name, not only the ones this company was sent: no fixture has the insurance series.
+  for (const field of TRADINGVIEW_QUOTE_HISTORY_FIELDS) {
+    history.annual[field] = fill(history.annualPeriods);
+    history.quarterly[field] = fill(history.quarterlyPeriods);
+  }
+  const tradingview = structuredClone(response.tradingview!);
+  for (const column of ['ebitda_ttm', 'free_cash_flow_ttm', 'capital_expenditures_ttm', 'net_revenue_ttm']) {
+    tradingview.scalars[column] = G3A_SENTINELS.scalar;
+  }
+  tradingview.scalars.dividend_payment_date_upcoming = G3A_SENTINELS.scalarTime;
+  return { ...response, quote, tradingview };
+};
+
+test('the G3a TradingView fields never reach get_financials, in any section or period', async (context) => {
+  await withEnv(configured, async () => {
+    const sentinelTexts = [
+      String(G3A_SENTINELS.releasedAt),
+      G3A_SENTINELS.template,
+      G3A_SENTINELS.mode,
+      '987654321',
+      '876543219',
+      '765432198',
+      String(G3A_SENTINELS.scalarTime),
+    ];
+    for (const file of ['aapl', 'jpm', 'brk-b']) {
+      const response = withG3aSentinels(loadReadyFixture(file));
+      const { capitalStructure, history } = response.quote!;
+      assert.deepEqual(
+        Object.keys(capitalStructure!).sort(),
+        [...TRADINGVIEW_QUOTE_CAPITAL_STRUCTURE_FIELDS].sort(),
+      );
+      for (const series of [history!.annual, history!.quarterly]) {
+        assert.deepEqual(Object.keys(series).sort(), [...TRADINGVIEW_QUOTE_HISTORY_FIELDS].sort());
+      }
+      assert.ok(history!.annualPeriods.length > 0 && history!.quarterlyPeriods.length > 0);
+      mockRoute(context, json(200, response));
+      const requests = [
+        ...['income', 'balance-sheet', 'cash-flow'].flatMap((statement) =>
+          ['annual', 'quarterly'].map((period) => ({ section: 'statements', statement, period })),
+        ),
+        { section: 'statistics', period: 'annual' },
+        { section: 'statistics', period: 'quarterly' },
+      ];
+      for (const request of requests) {
+        const result = await getFinancials(
+          { symbol: response.symbol, ...request },
+          FIXTURE_NOW_MS,
+        );
+        const label = `${file} ${JSON.stringify(request)}`;
+        // The SEC answer is served, so the check reads a real table.
+        assert.equal(asRecord(result).status, 'ready', label);
+        const text = JSON.stringify(result);
+        for (const sentinel of sentinelTexts) assert.ok(!text.includes(sentinel), `${label}: ${sentinel}`);
+      }
+    }
+    // A fund's issuer listing and logo ids: the fund answers not-applicable before reading any.
+    const spy = loadReadyFixture('spy');
+    const fund = structuredClone(spy.fund!);
+    fund.info.issuerStockSymbol = 'NYSE:SENTINEL';
+    fund.info.issuerLogoId = 'sentinel-logo';
+    fund.holdings.logoIds = fund.holdings.rows.map(() => 'sentinel-logo');
+    mockRoute(context, json(200, { ...spy, fund }));
+    const text = JSON.stringify(await callMcpTool('get_financials', { symbol: 'SPY' }));
+    assert.ok(text.includes('not-applicable'));
+    assert.ok(!text.includes('SENTINEL') && !text.includes('sentinel-logo'));
   });
 });
 

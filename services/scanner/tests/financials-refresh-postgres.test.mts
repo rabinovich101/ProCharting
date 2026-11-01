@@ -3444,6 +3444,18 @@ await test(
             })
           ).get('SPY');
           assert.deepEqual(spyState?.fundSeriesBlocks, { aum: 'ok', flows: 'ok' });
+          // No logo client in this pass: the document holds no logo ids, so none can be lost.
+          assert.equal(spyState?.fundHasLogoIds, false);
+          await db.query(
+            `update public.financials_documents
+                set document = jsonb_set(document, '{holdings,logoIds}', '[]'::jsonb)
+              where source = 'tradingview-fund' and entity_key = 'SPY'`,
+          );
+          const withLogos = await readSourceRefreshStates(db, ['SPY'], {
+            quote: FINANCIALS_DOCUMENT_STALE_MS,
+            yahoo: FINANCIALS_DOCUMENT_STALE_MS,
+          });
+          assert.equal(withLogos.get('SPY')?.fundHasLogoIds, true);
 
           const after = await getFinancials('SPY');
           assert.deepEqual(

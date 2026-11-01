@@ -71,6 +71,11 @@ const phase4Capture = loadCapture('tradingview-quote-frames.json');
  * business descriptions are length-preserving stand-ins (`provenance` in the file).
  */
 const revisionTwoCapture = loadCapture('tradingview-quote-frames-revision-2.json');
+/**
+ * One live session of 2026-10-31 with all 129 `TRADINGVIEW_QUOTE_FIELDS` (content revision 3), its
+ * business descriptions stand-ins too.
+ */
+const revisionThreeCapture = loadCapture('tradingview-quote-frames-revision-3.json');
 
 const {
   session: capturedSession,
@@ -271,8 +276,8 @@ const valuesOf = (answer: QuoteSymbolAnswer | undefined): Record<string, unknown
 // Tests
 // ---------------------------------------------------------------------------------------------
 
-test('one session sends the captured sequence: the field list once, 9 then 8 with a remove', async () => {
-  const capture = revisionTwoCapture;
+test('one session sends the captured sequence: the field list once, 9 then 9 with a remove', async () => {
+  const capture = revisionThreeCapture;
   const { client, sockets, opened, beats, fetch } = createHarness(createTradingView({ capture }));
   const answers = await fetch(capture.tickers);
 
@@ -303,10 +308,16 @@ test('one session sends the captured sequence: the field list once, 9 then 8 wit
   assert.equal(beats.length, 1, 'between the two adds; no spacing wait for a first session');
 
   assert.deepEqual([...answers.keys()], capture.tickers);
-  assert.deepEqual(answers.get('NASDAQ:ZZZZQX'), { kind: 'error', message: 'no_such_symbol' });
-  assert.equal([...answers.values()].filter((answer) => answer.kind === 'ok').length, 16);
+  assert.equal([...answers.values()].filter((answer) => answer.kind === 'ok').length, 18);
   assert.equal(client.sessionsSent, 1);
-  assert.equal(client.symbolsSent, 17);
+  assert.equal(client.symbolsSent, 18);
+  // An unknown ticker answers an error (the revision-2 capture's NASDAQ:ZZZZQX).
+  const revisionTwo = createHarness(createTradingView({ capture: revisionTwoCapture }));
+  const revisionTwoAnswers = await revisionTwo.fetch(revisionTwoCapture.tickers);
+  assert.deepEqual(revisionTwoAnswers.get('NASDAQ:ZZZZQX'), {
+    kind: 'error',
+    message: 'no_such_symbol',
+  });
   const snapshot = client.snapshot(Date.parse('2026-10-11T12:00:00Z'));
   assert.equal(snapshot.state, 'enabled');
   assert.equal(snapshot.failures, 0);
@@ -486,8 +497,8 @@ test("the session canary's verdict pauses 6 hours", () => {
   assert.equal(errors.length, 1);
 });
 
-test('the size cap keeps about 3 times the largest real answer with the 40 fields (NYSE:B)', async () => {
-  const capture = revisionTwoCapture;
+test('the size cap keeps about 3 times the largest real answer with the 129 fields (NYSE:B)', async () => {
+  const capture = revisionThreeCapture;
   const charsByTicker = new Map(
     [...capture.framesByTicker].map(([ticker, frames]) => [
       ticker,
@@ -499,13 +510,14 @@ test('the size cap keeps about 3 times the largest real answer with the 40 field
   );
   assert.equal(largest, 'NYSE:B');
   assert.ok(
-    largestChars > 32_000 && largestChars * 3 < QUOTE_MAX_CHARS_PER_SYMBOL,
+    largestChars > 53_000 && largestChars * 3 < QUOTE_MAX_CHARS_PER_SYMBOL,
     `${largestChars}`,
   );
-  // A session of that one symbol is served whole, under its own cap.
+  // A session of that one symbol is served whole, under its own cap. TradingView leaves out the
+  // fields it has nothing for (NYSE:B has no bank or insurance series).
   const { fetch } = createHarness(createTradingView({ capture }));
   const answers = await fetch(['NYSE:B']);
-  assert.equal(Object.keys(valuesOf(answers.get('NYSE:B'))).length, 40);
+  assert.equal(Object.keys(valuesOf(answers.get('NYSE:B'))).length, 93);
 });
 
 test('an answer over the size cap, or an undecodable frame, is a protocol failure', async () => {
@@ -540,7 +552,7 @@ test('an answer over the size cap, or an undecodable frame, is a protocol failur
   await assert.rejects(
     streamed.fetch(['NASDAQ:AAPL']),
     assertUnavailable('protocol', (error) =>
-      assert.match(error.message, /passed 100000 characters/),
+      assert.match(error.message, /passed 170000 characters/),
     ),
   );
   const undecodable = createHarness({

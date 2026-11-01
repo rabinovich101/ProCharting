@@ -8,7 +8,11 @@ import type {
 import {
   readAnnualEarnings,
   readForwardRatios,
+  readQuoteAnnualExactReleaseState,
+  readQuoteCapitalStructureState,
   readQuoteDocument,
+  readQuoteHistoryState,
+  readQuoteLayoutState,
   readQuotePayouts,
   readQuoteProfileState,
   readQuoteSegmentsState,
@@ -438,12 +442,20 @@ describe('readWebsiteHost', () => {
   });
 });
 
-describe('the committed fixtures at revision 2', () => {
-  test('every company fixture but the quote revision-1 variant carries both blocks, ready', () => {
+describe('the committed fixtures at revision 3', () => {
+  test('every company fixture but the quote revision-1 variant carries every block, ready', () => {
     for (const name of [...COMPANY_FIXTURE_NAMES, 'aapl-yahoo-dividends']) {
       if (name === 'aaoi-quote-revision-1') continue;
       const fixture = loadReadyFixture(name);
-      assert.equal(fixture.quote?.contentRevision, 2, name);
+      assert.equal(fixture.quote?.contentRevision, 3, name);
+      for (const readState of [
+        readQuoteAnnualExactReleaseState,
+        readQuoteLayoutState,
+        readQuoteCapitalStructureState,
+        readQuoteHistoryState,
+      ]) {
+        assert.equal(readState(fixture, 'ready', false).status, 'ready', name);
+      }
       const profile = readQuoteProfileState(fixture, 'ready', false);
       const segments = readQuoteSegmentsState(fixture, 'ready', false);
       assert.equal(profile.status, 'ready', name);
@@ -468,12 +480,19 @@ describe('the committed fixtures at revision 2', () => {
     assert.equal(profile.block.about?.length, 427);
   });
 
-  test('aaoi-quote-revision-1: the Phase 4 views read it; the blocks wait for revision 2', () => {
+  test('aaoi-quote-revision-1: the Phase 4 views read it; the blocks wait for their revision', () => {
     const fixture = loadReadyFixture('aaoi-quote-revision-1');
     const quote = readQuoteDocument(fixture, 'ready');
     assert.equal(quote?.contentRevision, 1);
     assert.equal(readAnnualEarnings(quote, 'eps').length > 0, true);
-    for (const readState of [readQuoteProfileState, readQuoteSegmentsState]) {
+    for (const readState of [
+      readQuoteProfileState,
+      readQuoteSegmentsState,
+      readQuoteAnnualExactReleaseState,
+      readQuoteLayoutState,
+      readQuoteCapitalStructureState,
+      readQuoteHistoryState,
+    ]) {
       assert.deepEqual(readState(fixture, 'ready', true), {
         status: 'unavailable',
         reason: 'not-stored-yet',
@@ -485,6 +504,225 @@ describe('the committed fixtures at revision 2', () => {
         status: 'unavailable',
         reason: 'not-stored-yet',
       });
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Content revision 3: the annual release time, layout, capital structure and history
+// ---------------------------------------------------------------------------------------------
+
+/** `buildRevisionTwoQuote()` at revision 3, with every revision-3 block. */
+const buildRevisionThreeQuote = (): TradingViewQuoteDocument => {
+  const quote = buildRevisionTwoQuote();
+  return {
+    ...quote,
+    contentRevision: 3,
+    nextReport: { ...quote.nextReport, annualExactReleasedAt: Date.UTC(2026, 9, 29, 20, 30) },
+    layout: { reportType: 'banking', viewMode: 'banking' },
+    capitalStructure: {
+      preferred_stock_carrying_value_fq: 21_040_000_000,
+      preferred_stock_carrying_value_fh: null,
+      minority_interest_fq: null,
+      minority_interest_fh: null,
+      cash_n_due_f_banks_fq: 21_259_000_000,
+      cash_n_due_f_banks_fh: null,
+    },
+    history: {
+      annualPeriods: ['2024', '2025'],
+      quarterlyPeriods: ['2026-Q2', '2026-Q3'],
+      annual: { loans_net: [1_410_595_000_000, 1_698_924_000_000], cost_of_goods: [null, null] },
+      quarterly: { common_equity_tier1_ratio: [14.248524621656209, 14.05246514860012] },
+    },
+  };
+};
+
+/** Each revision-3 reader with the block it reads ready from `buildRevisionThreeQuote()`. */
+const REVISION_3_READERS = [
+  [
+    'annual release time',
+    readQuoteAnnualExactReleaseState,
+    (quote: TradingViewQuoteDocument) => quote.nextReport.annualExactReleasedAt,
+  ],
+  ['layout', readQuoteLayoutState, (quote: TradingViewQuoteDocument) => quote.layout],
+  [
+    'capital structure',
+    readQuoteCapitalStructureState,
+    (quote: TradingViewQuoteDocument) => ({ currency: 'USD', values: quote.capitalStructure }),
+  ],
+  [
+    'history',
+    readQuoteHistoryState,
+    (quote: TradingViewQuoteDocument) => ({ currency: 'USD', history: quote.history }),
+  ],
+] as const;
+
+describe('the revision-3 readers', () => {
+  test('the truth table: readiness × block stored × refreshing × polling', () => {
+    const present = buildRevisionThreeQuote();
+    // A revision-2 document: the earlier blocks ready, the revision-3 ones not stored yet.
+    const absent = structuredClone(present) as Partial<TradingViewQuoteDocument>;
+    absent.contentRevision = 2;
+    delete absent.nextReport!.annualExactReleasedAt;
+    delete absent.layout;
+    delete absent.capitalStructure;
+    delete absent.history;
+    let rows = 0;
+    for (const readiness of READINESS) {
+      for (const stored of [true, false]) {
+        for (const refreshing of [true, false]) {
+          for (const isPolling of [true, false]) {
+            const response = withQuote(stored ? present : absent, refreshing);
+            const label = JSON.stringify({ readiness, stored, refreshing, isPolling });
+            const expected =
+              readiness === 'loading'
+                ? { status: 'loading' }
+                : readiness === 'unavailable'
+                  ? { status: 'unavailable', reason: 'source-unavailable' }
+                  : !stored
+                    ? refreshing && isPolling
+                      ? { status: 'loading' }
+                      : { status: 'unavailable', reason: 'not-stored-yet' }
+                    : null;
+            for (const [name, readState, readBlock] of REVISION_3_READERS) {
+              assert.deepEqual(
+                readState(response, readiness, isPolling),
+                expected ?? { status: 'ready', block: readBlock(present) },
+                `${name} ${label}`,
+              );
+            }
+            if (readiness === 'ready' && !stored) {
+              // The revision-2 blocks of the same document read ready.
+              assert.equal(readQuoteProfileState(response, readiness, isPolling).status, 'ready');
+            }
+            rows += 1;
+          }
+        }
+      }
+    }
+    assert.equal(rows, 24);
+  });
+
+  test('a release time and a layout TradingView did not send read ready as null', () => {
+    const quote = buildRevisionThreeQuote();
+    quote.nextReport.annualExactReleasedAt = null;
+    quote.layout = { reportType: null, viewMode: null };
+    const response = withQuote(quote);
+    assert.deepEqual(readQuoteAnnualExactReleaseState(response, 'ready', false), {
+      status: 'ready',
+      block: null,
+    });
+    assert.deepEqual(readQuoteLayoutState(response, 'ready', false), {
+      status: 'ready',
+      block: { reportType: null, viewMode: null },
+    });
+  });
+
+  const mutations: ReadonlyArray<
+    readonly [string, string, (quote: Record<string, any>) => void]
+  > = [
+    ['annual release time', 'as text', (quote) => (quote.nextReport.annualExactReleasedAt = '2026')],
+    ['annual release time', 'not finite', (quote) => (quote.nextReport.annualExactReleasedAt = NaN)],
+    ['layout', 'that is null', (quote) => (quote.layout = null)],
+    ['layout', 'with a numeric template', (quote) => (quote.layout.reportType = 7)],
+    [
+      'layout',
+      'with a template TradingView has not',
+      (quote) => (quote.layout.reportType = 'reit'),
+    ],
+    ['layout', 'with an uppercase view mode', (quote) => (quote.layout.viewMode = 'Banking')],
+    ['layout', 'without a view mode', (quote) => delete quote.layout.viewMode],
+    ['capital structure', 'that is an array', (quote) => (quote.capitalStructure = [])],
+    [
+      'capital structure',
+      'with a value as text',
+      (quote) => (quote.capitalStructure.minority_interest_fq = '2.17 B'),
+    ],
+    [
+      'capital structure',
+      'missing a field',
+      (quote) => delete quote.capitalStructure.cash_n_due_f_banks_fh,
+    ],
+    ['history', 'that is null', (quote) => (quote.history = null)],
+    ['history', 'with numeric labels', (quote) => (quote.history.annualPeriods = [2024, 2025])],
+    ['history', 'with a series longer than its labels', (quote) => quote.history.annual.loans_net.push(1)],
+    [
+      'history',
+      'with a value as text',
+      (quote) => (quote.history.quarterly.common_equity_tier1_ratio[0] = '14%'),
+    ],
+    ['history', 'with series that are not a record', (quote) => (quote.history.quarterly = [])],
+  ];
+  for (const [block, name, mutate] of mutations) {
+    test(`${block}: ${name} fails that block alone`, () => {
+      const quote = structuredClone(buildRevisionThreeQuote()) as unknown as Record<string, any>;
+      mutate(quote);
+      const response = withQuote(quote);
+      for (const [reader, readState] of REVISION_3_READERS) {
+        assert.deepEqual(
+          readState(response, 'ready', false).status,
+          reader === block ? 'unavailable' : 'ready',
+          `${reader} after ${block} ${name}`,
+        );
+      }
+      assert.equal(readQuoteProfileState(response, 'ready', false).status, 'ready');
+      assert.equal(readQuoteDocument(response, 'ready'), quote);
+    });
+  }
+
+  test('a history series name this app does not know is ignored, as later revisions add fields', () => {
+    const quote = buildRevisionThreeQuote();
+    (quote.history!.annual as Record<string, unknown>).future_field = ['not', 'checked'];
+    assert.equal(readQuoteHistoryState(withQuote(quote), 'ready', false).status, 'ready');
+  });
+
+  test('capital structure and history need the quote currency; layout and the time do not', () => {
+    const response = withQuote({ ...buildRevisionThreeQuote(), currency: null });
+    const unavailable = { status: 'unavailable', reason: 'source-unavailable' };
+    assert.deepEqual(readQuoteCapitalStructureState(response, 'ready', false), unavailable);
+    assert.deepEqual(readQuoteHistoryState(response, 'ready', false), unavailable);
+    assert.equal(readQuoteLayoutState(response, 'ready', false).status, 'ready');
+    assert.equal(readQuoteAnnualExactReleaseState(response, 'ready', false).status, 'ready');
+  });
+
+  test("the committed JPM and TSM fixtures: TradingView's banking and industrial blocks", () => {
+    const jpm = loadReadyFixture('jpm');
+    assert.deepEqual(readQuoteLayoutState(jpm, 'ready', false), {
+      status: 'ready',
+      block: { reportType: 'banking', viewMode: 'banking' },
+    });
+    const capital = readQuoteCapitalStructureState(jpm, 'ready', false);
+    assert.equal(capital.status, 'ready');
+    if (capital.status === 'ready') {
+      assert.equal(capital.block.values.cash_n_due_f_banks_fq, 21_259_000_000);
+      assert.equal(capital.block.values.preferred_stock_carrying_value_fq, 21_040_000_000);
+    }
+    const tsm = readQuoteHistoryState(loadReadyFixture('tsm'), 'ready', false);
+    assert.equal(tsm.status, 'ready');
+    if (tsm.status === 'ready') {
+      assert.equal(tsm.block.history.annualPeriods.length, 20);
+      assert.equal(tsm.block.history.annual.cost_of_goods?.length, 20);
+      assert.equal(tsm.block.history.quarterly.total_current_assets?.length, 32);
+    }
+  });
+
+  test("the committed histories sit on TradingView's quarters (its page, 2026-10-31)", () => {
+    // Total revenue of the two latest quarters as TradingView's own page session sent them; its
+    // Statements table prints JPM's as 82.55 B and 76.19 B. These four reported a quarter between
+    // the 2026-10-11 and 2026-10-31 captures, which length pins alone do not see.
+    const latestQuarters: ReadonlyArray<readonly [string, readonly [number, number]]> = [
+      ['tsm', [40_184_604_298.6861, 46_683_858_269.185196]],
+      ['ko', [13_469_000_000, 13_441_000_000]],
+      ['jpm', [82_547_000_000, 76_192_000_000]],
+      ['googl', [119_690_000_000, 127_383_000_000]],
+    ];
+    for (const [name, revenue] of latestQuarters) {
+      const state = readQuoteHistoryState(loadReadyFixture(name), 'ready', false);
+      assert.equal(state.status, 'ready', name);
+      if (state.status !== 'ready') continue;
+      const { quarterlyPeriods, quarterly } = state.block.history;
+      assert.deepEqual(quarterlyPeriods.slice(-2), ['2026-Q2', '2026-Q3'], name);
+      assert.deepEqual(quarterly.total_revenue?.slice(-2), revenue, name);
     }
   });
 });

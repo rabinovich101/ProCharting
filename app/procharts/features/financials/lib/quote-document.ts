@@ -7,25 +7,35 @@
  * of `packages/scanner-core/src/financials/document.ts`. Anything else reads as `null`, which the
  * views treat as unavailable, so a malformed document can never throw in a render. Keys this app
  * does not know are ignored: content revisions only add fields. The revision-2 `profile` and
- * `segments` blocks are checked only by their own state readers, never by `isQuoteDocument`, so a
- * revision-1 document keeps serving every Phase 4 view and a malformed block fails alone. Pure.
+ * `segments` blocks and the revision-3 `layout`, `capitalStructure`, `history` and
+ * `nextReport.annualExactReleasedAt` are checked only by their own state readers, never by
+ * `isQuoteDocument`, so an older document keeps serving every earlier view and a malformed block
+ * fails alone. Pure.
  */
 import type { FinancialsSourceReadiness } from '../types.ts';
 import type { FinancialsReady } from '../../../types/financials.ts';
 
 import {
   FINANCIALS_SCHEMA_VERSION,
+  TRADINGVIEW_VIEW_MODES,
   type TradingViewEstimatePoint,
   type TradingViewForwardRatio,
   type TradingViewNtmEstimate,
   type TradingViewPayout,
   type TradingViewQuoteDocument,
   type TradingViewQuoteGroup,
+  type TradingViewQuoteHistory,
+  type TradingViewQuoteLayout,
   type TradingViewQuoteProfile,
   type TradingViewQuoteSegments,
   type TradingViewSegmentBreakdown,
   type YahooDividendsDocument,
 } from '../../../../../packages/scanner-core/src/financials/document.ts';
+import {
+  TRADINGVIEW_QUOTE_CAPITAL_STRUCTURE_FIELDS,
+  TRADINGVIEW_QUOTE_HISTORY_FIELDS,
+  type TradingViewCapitalStructureField,
+} from '../../../../../packages/scanner-core/src/financials/tradingview-quote-fields.ts';
 
 const QUOTE_GROUPS: readonly TradingViewQuoteGroup[] = [
   'earnings',
@@ -211,11 +221,11 @@ export const readForwardRatios = (
 // ---------------------------------------------------------------------------------------------
 
 /**
- * How one revision-2 block reads for rendering:
- * - `loading`: the quote section is pending while the hook polls, or a document below revision 2
- *   is being refreshed (`refreshing`) while the hook polls;
- * - `unavailable` `not-stored-yet`: a document below revision 2 that is not being refreshed, or
- *   whose poll window ended;
+ * How one revision-2 or revision-3 block reads for rendering:
+ * - `loading`: the quote section is pending while the hook polls, or a document below the
+ *   block's revision is being refreshed (`refreshing`) while the hook polls;
+ * - `unavailable` `not-stored-yet`: a document below the block's revision that is not being
+ *   refreshed, or whose poll window ended;
  * - `unavailable` `source-unavailable`: no quote document (unavailable, failed, absent, an older
  *   scanner, malformed), a malformed block, or segments without a currency;
  * - `ready`: the block, shape-checked.
@@ -294,8 +304,9 @@ const isQuoteSegments = (value: unknown): value is TradingViewQuoteSegments =>
 
 /**
  * The checks every block reader shares, in order: a loading section; no usable quote document; a
- * document below revision 2 (`refreshing` while the hook polls is loading, else not stored yet).
- * The document and its block when the block is present: the reader's own checks decide.
+ * document below the block's revision, which has no block (`refreshing` while the hook polls is
+ * loading, else not stored yet). The document and its block when the block is present: the
+ * reader's own checks decide.
  */
 const readBlockPrecondition = (
   response: FinancialsReady,
@@ -348,4 +359,123 @@ export const readQuoteSegmentsState = (
   const { quote, block } = read;
   if (!isQuoteSegments(block) || quote.currency === null) return SOURCE_UNAVAILABLE_BLOCK;
   return { status: 'ready', block: { currency: quote.currency, segments: block } };
+};
+
+// ---------------------------------------------------------------------------------------------
+// Content revision 3: the annual release time, layout, capital structure and history
+// ---------------------------------------------------------------------------------------------
+
+/** Capital structure's latest values with the currency they are in. */
+export interface QuoteCapitalStructureBlock {
+  currency: string;
+  values: Record<TradingViewCapitalStructureField, number | null>;
+}
+
+/** The Overview cards' series with the currency their amounts are in (ratios are percent). */
+export interface QuoteHistoryBlock {
+  currency: string;
+  history: TradingViewQuoteHistory;
+}
+
+/** `null` or a name of TradingView's view mode enum, as the normalizer stores it. */
+const isViewModeOrNull = (value: unknown): boolean =>
+  value === null || TRADINGVIEW_VIEW_MODES.some((mode) => mode === value);
+
+const isQuoteLayout = (value: unknown): value is TradingViewQuoteLayout =>
+  isRecord(value) && isViewModeOrNull(value.reportType) && isViewModeOrNull(value.viewMode);
+
+const isCapitalStructure = (
+  value: unknown,
+): value is Record<TradingViewCapitalStructureField, number | null> =>
+  isRecord(value) &&
+  TRADINGVIEW_QUOTE_CAPITAL_STRUCTURE_FIELDS.every((field) => isNumberOrNull(value[field]));
+
+/** Every series this app knows is aligned to its labels; a later revision's names are ignored. */
+const isHistorySeries = (value: unknown, length: number): boolean =>
+  isRecord(value) &&
+  TRADINGVIEW_QUOTE_HISTORY_FIELDS.every((field) => {
+    const series = value[field];
+    return series === undefined || (isArrayOf(series, isNumberOrNull) && series.length === length);
+  });
+
+const isQuoteHistory = (value: unknown): value is TradingViewQuoteHistory => {
+  if (!isRecord(value)) return false;
+  const { annualPeriods, quarterlyPeriods } = value;
+  return (
+    isArrayOf(annualPeriods, isString) &&
+    isArrayOf(quarterlyPeriods, isString) &&
+    isHistorySeries(value.annual, annualPeriods.length) &&
+    isHistorySeries(value.quarterly, quarterlyPeriods.length)
+  );
+};
+
+/**
+ * When the next fiscal-year report comes out, epoch ms (`earnings_release_next_date_fy`): the
+ * Earnings card's Annual "Next:" date. `ready` with `null` when TradingView has none.
+ */
+export const readQuoteAnnualExactReleaseState = (
+  response: FinancialsReady,
+  quoteReadiness: FinancialsSourceReadiness,
+  isPolling: boolean,
+): QuoteBlockState<number | null> => {
+  const read = readBlockPrecondition(
+    response,
+    quoteReadiness,
+    isPolling,
+    (quote) => quote.nextReport.annualExactReleasedAt,
+  );
+  if ('status' in read) return read;
+  return isNumberOrNull(read.block)
+    ? { status: 'ready', block: read.block as number | null }
+    : SOURCE_UNAVAILABLE_BLOCK;
+};
+
+/** TradingView's statement template (`report_type`) and Overview branch (`fund_view_modes`). */
+export const readQuoteLayoutState = (
+  response: FinancialsReady,
+  quoteReadiness: FinancialsSourceReadiness,
+  isPolling: boolean,
+): QuoteBlockState<TradingViewQuoteLayout> => {
+  const read = readBlockPrecondition(response, quoteReadiness, isPolling, (quote) => quote.layout);
+  if ('status' in read) return read;
+  return isQuoteLayout(read.block)
+    ? { status: 'ready', block: read.block }
+    : SOURCE_UNAVAILABLE_BLOCK;
+};
+
+/**
+ * Capital structure's preferred stock, minority interest and bank cash (latest quarter and half
+ * year each), with the quote's currency. A document without a currency is unavailable.
+ */
+export const readQuoteCapitalStructureState = (
+  response: FinancialsReady,
+  quoteReadiness: FinancialsSourceReadiness,
+  isPolling: boolean,
+): QuoteBlockState<QuoteCapitalStructureBlock> => {
+  const read = readBlockPrecondition(
+    response,
+    quoteReadiness,
+    isPolling,
+    (quote) => quote.capitalStructure,
+  );
+  if ('status' in read) return read;
+  const { quote, block } = read;
+  if (!isCapitalStructure(block) || quote.currency === null) return SOURCE_UNAVAILABLE_BLOCK;
+  return { status: 'ready', block: { currency: quote.currency, values: block } };
+};
+
+/**
+ * The series TradingView's Overview cards read (Revenue to profit conversion, Financial health),
+ * with the quote's currency. A document without a currency is unavailable.
+ */
+export const readQuoteHistoryState = (
+  response: FinancialsReady,
+  quoteReadiness: FinancialsSourceReadiness,
+  isPolling: boolean,
+): QuoteBlockState<QuoteHistoryBlock> => {
+  const read = readBlockPrecondition(response, quoteReadiness, isPolling, (quote) => quote.history);
+  if ('status' in read) return read;
+  const { quote, block } = read;
+  if (!isQuoteHistory(block) || quote.currency === null) return SOURCE_UNAVAILABLE_BLOCK;
+  return { status: 'ready', block: { currency: quote.currency, history: block } };
 };

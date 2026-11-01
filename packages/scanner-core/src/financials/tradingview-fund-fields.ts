@@ -83,6 +83,8 @@ export const TRADINGVIEW_FUND_FIELDS = [
   'dividend_type_h',
   // About when TradingView's symbol description has no text.
   'business_description',
+  // content revision 2 (G3a): Fund info's Issuer links to the issuer's own listing.
+  'issuer_stock_symbol',
 ] as const;
 
 export type TradingViewFundField = (typeof TRADINGVIEW_FUND_FIELDS)[number];

@@ -1,0 +1,5168 @@
+{
+ "capturedAt": "2026-10-31T16:20:02.001Z",
+ "request": "POST https://scanner.tradingview.com/global/scan {symbols:{tickers,query:{types:[]}},columns:['logoid'],range:[0,tickers.length]}",
+ "provenance": "The fund step's logo lookups on 2026-10-31, at least 1.5 s apart, for the documents the app fixtures write: holdings from tradingview-fund-frames.json (2026-10-17) and issuer_stock_symbol from tradingview-fund-frames-revision-2.json (2026-10-31). Per fund, the first request asks listFundLogoSymbols (every holding, largest first, then the issuer); a second asks listUnresolvedTopLogoSymbols when the first left a Top 10 listing or the issuer unresolved. `body` is each answer as received. The scanner answers at most 10 bond rows per anonymous request: BND's first answer has 10 rows for 573 tickers, TLT's 11 for 48.",
+ "lookups": {
+  "AMEX:SPY": [
+   {
+    "tickers": [
+     "NASDAQ:NVDA",
+     "NASDAQ:AAPL",
+     "NASDAQ:MSFT",
+     "NASDAQ:AMZN",
+     "NASDAQ:GOOGL",
+     "NASDAQ:GOOG",
+     "NASDAQ:AVGO",
+     "NASDAQ:META",
+     "NASDAQ:MU",
+     "NASDAQ:TSLA",
+     "NYSE:LLY",
+     "NYSE:BRK.B",
+     "NASDAQ:AMD",
+     "NYSE:JPM",
+     "NYSE:XOM",
+     "NYSE:V",
+     "NYSE:JNJ",
+     "NASDAQ:WMT",
+     "NYSE:ABBV",
+     "NYSE:MA",
+     "NASDAQ:INTC",
+     "NASDAQ:PLTR",
+     "NASDAQ:COST",
+     "NYSE:CVX",
+     "NASDAQ:CSCO",
+     "NYSE:PG",
+     "NYSE:UNH",
+     "NYSE:MRK",
+     "NYSE:KO",
+     "NASDAQ:LRCX",
+     "NASDAQ:AMAT",
+     "NYSE:CAT",
+     "NYSE:BAC",
+     "NYSE:GE",
+     "NYSE:PM",
+     "NYSE:HD",
+     "NASDAQ:NFLX",
+     "NASDAQ:PANW",
+     "NYSE:GS",
+     "NYSE:TMO",
+     "NASDAQ:TXN",
+     "NYSE:RTX",
+     "NYSE:WFC",
+     "NASDAQ:CRWD",
+     "NYSE:GEV",
+     "NASDAQ:AMGN",
+     "NYSE:ORCL",
+     "NASDAQ:KLAC",
+     "NASDAQ:LIN",
+     "NYSE:IBM",
+     "NYSE:MS",
+     "NASDAQ:MRVL",
+     "NYSE:C",
+     "NASDAQ:SNDK",
+     "NYSE:CRM",
+     "NYSE:APH",
+     "NASDAQ:ADI",
+     "NASDAQ:GILD",
+     "NYSE:ANET",
+     "NYSE:DIS",
+     "NASDAQ:QCOM",
+     "NYSE:VZ",
+     "NYSE:ABT",
+     "NASDAQ:PEP",
+     "NYSE:MCD",
+     "NYSE:UNP",
+     "NYSE:COP",
+     "NYSE:WELL",
+     "NYSE:PFE",
+     "NYSE:AXP",
+     "NYSE:NEE",
+     "NYSE:DE",
+     "NYSE:BLK",
+     "NYSE:T",
+     "NYSE:TJX",
+     "NASDAQ:STX",
+     "NYSE:ETN",
+     "NYSE:NOW",
+     "NYSE:SCHW",
+     "NASDAQ:ISRG",
+     "NYSE:BA",
+     "NYSE:UBER",
+     "NYSE:DHR",
+     "NYSE:DELL",
+     "NYSE:ACN",
+     "NYSE:MPC",
+     "NASDAQ:VRTX",
+     "NASDAQ:WDC",
+     "NYSE:SPGI",
+     "NYSE:VLO",
+     "NASDAQ:BKNG",
+     "NYSE:PGR",
+     "NYSE:CB",
+     "NYSE:BMY",
+     "NYSE:MO",
+     "NYSE:COF",
+     "NYSE:NEM",
+     "NYSE:PH",
+     "NYSE:PLD",
+     "NYSE:CVS",
+     "NYSE:MDT",
+     "NYSE:MCK",
+     "NYSE:PSX",
+     "NASDAQ:ADP",
+     "NASDAQ:FTNT",
+     "NASDAQ:SBUX",
+     "NYSE:GLW",
+     "NYSE:LOW",
+     "NYSE:LMT",
+     "NASDAQ:CME",
+     "NYSE:SO",
+     "NYSE:SYK",
+     "NYSE:TT",
+     "NYSE:FCX",
+     "NASDAQ:ADBE",
+     "NASDAQ:EQIX",
+     "NYSE:PWR",
+     "NYSE:BNY",
+     "NYSE:ELV",
+     "NYSE:DUK",
+     "NYSE:EMR",
+     "NASDAQ:CEG",
+     "NASDAQ:INTU",
+     "NASDAQ:CSX",
+     "NASDAQ:SNPS",
+     "NYSE:JCI",
+     "NYSE:USB",
+     "NASDAQ:CDNS",
+     "NASDAQ:DDOG",
+     "NYSE:MRSH",
+     "NYSE:ICE",
+     "NASDAQ:MRNA",
+     "NYSE:HWM",
+     "NYSE:GD",
+     "NYSE:PNC",
+     "NYSE:MMM",
+     "NYSE:WMB",
+     "NYSE:AMT",
+     "NYSE:WM",
+     "NYSE:VRT",
+     "NASDAQ:MAR",
+     "NASDAQ:HOOD",
+     "NYSE:BX",
+     "NASDAQ:MDLZ",
+     "NYSE:EOG",
+     "NYSE:TRV",
+     "NYSE:CI",
+     "NASDAQ:REGN",
+     "NYSE:HPE",
+     "NYSE:HLT",
+     "NASDAQ:LITE",
+     "NASDAQ:CMCSA",
+     "NYSE:SHW",
+     "NASDAQ:TMUS",
+     "NASDAQ:APP",
+     "NYSE:MSI",
+     "NASDAQ:ROST",
+     "NYSE:CL",
+     "NASDAQ:CTAS",
+     "NYSE:GM",
+     "NYSE:UPS",
+     "NYSE:ECL",
+     "NYSE:CMI",
+     "NASDAQ:ABNB",
+     "NYSE:NSC",
+     "NASDAQ:DASH",
+     "NYSE:MCO",
+     "NYSE:SLB",
+     "NASDAQ:ORLY",
+     "NYSE:TGT",
+     "NYSE:ITW",
+     "NYSE:BE",
+     "NYSE:RCL",
+     "NYSE:HCA",
+     "NASDAQ:AEP",
+     "NYSE:NOC",
+     "NASDAQ:HON",
+     "NYSE:APD",
+     "NYSE:SPG",
+     "NYSE:URI",
+     "NYSE:COR",
+     "NYSE:FDX",
+     "NASDAQ:MNST",
+     "NYSE:KMI",
+     "NYSE:AJG",
+     "NYSE:BSX",
+     "NYSE:TDG",
+     "NYSE:TEL",
+     "NASDAQ:MPWR",
+     "NYSE:DLR",
+     "NYSE:KKR",
+     "NYSE:AON",
+     "NYSE:TRGP",
+     "NYSE:ALL",
+     "NYSE:CAH",
+     "NYSE:KEYS",
+     "NASDAQ:PCAR",
+     "NASDAQ:NXPI",
+     "NASDAQ:FAST",
+     "NYSE:GWW",
+     "NYSE:NUE",
+     "NYSE:OKE",
+     "NYSE:AME",
+     "NYSE:TFC",
+     "NYSE:D",
+     "NYSE:CRH",
+     "NASDAQ:BKR",
+     "NYSE:DVN",
+     "NASDAQ:TER",
+     "NYSE:SRE",
+     "NYSE:MET",
+     "NYSE:APO",
+     "NYSE:AFL",
+     "NYSE:BDX",
+     "NYSE:O",
+     "NYSE:FIX",
+     "NYSE:HUM",
+     "NASDAQ:ADSK",
+     "NASDAQ:HONA",
+     "NYSE:EW",
+     "NYSE:CIEN",
+     "NYSE:AZO",
+     "NYSE:A",
+     "NYSE:PSA",
+     "NYSE:VYLR",
+     "NASDAQ:EBAY",
+     "NYSE:COHR",
+     "NASDAQ:PYPL",
+     "NYSE:VST",
+     "NYSE:ETR",
+     "NYSE:WAB",
+     "NYSE:F",
+     "NYSE:GRMN",
+     "NYSE:ROK",
+     "NASDAQ:XEL",
+     "NYSE:VEEV",
+     "NASDAQ:KDP",
+     "NYSE:DAL",
+     "NYSE:STT",
+     "NYSE:FITB",
+     "NYSE:CARR",
+     "NYSE:LHX",
+     "NYSE:RSG",
+     "NYSE:NKE",
+     "NYSE:IQV",
+     "NYSE:P",
+     "NYSE:AMP",
+     "NYSE:FERG",
+     "NYSE:OXY",
+     "NYSE:VMRK",
+     "NASDAQ:EXC",
+     "NYSE:WAT",
+     "NYSE:CVNA",
+     "NYSE:VTR",
+     "NASDAQ:IDXX",
+     "NYSE:XYZ",
+     "NYSE:TWLO",
+     "NASDAQ:NTAP",
+     "NYSE:MSCI",
+     "NYSE:AIG",
+     "NASDAQ:NDAQ",
+     "NYSE:YUM",
+     "NASDAQ:COIN",
+     "NYSE:ED",
+     "NASDAQ:ILMN",
+     "NASDAQ:MCHP",
+     "NYSE:ADM",
+     "NYSE:PRU",
+     "NASDAQ:FANG",
+     "NASDAQ:WDAY",
+     "NYSE:SYY",
+     "NASDAQ:IBKR",
+     "NYSE:CMG",
+     "NYSE:CBRE",
+     "NASDAQ:ROP",
+     "NASDAQ:TTWO",
+     "NASDAQ:FLEX",
+     "NYSE:KVUE",
+     "NYSE:HIG",
+     "NYSE:KR",
+     "NYSE:DHI",
+     "NASDAQ:PAYX",
+     "NASDAQ:ODFL",
+     "NYSE:PEG",
+     "NYSE:RMD",
+     "NASDAQ:BIIB",
+     "NYSE:CNC",
+     "NASDAQ:KMB",
+     "NYSE:WEC",
+     "NYSE:CCI",
+     "NASDAQ:AXON",
+     "NYSE:CCL",
+     "NASDAQ:ACGL",
+     "NYSE:IRM",
+     "NASDAQ:EXPE",
+     "NYSE:MTD",
+     "NASDAQ:UAL",
+     "NASDAQ:DXCM",
+     "NYSE:EQT",
+     "NYSE:VMC",
+     "NASDAQ:STLD",
+     "NYSE:ZTS",
+     "CBOE:CBOE",
+     "NYSE:EME",
+     "NASDAQ:GEHC",
+     "NYSE:MTB",
+     "NASDAQ:HBAN",
+     "NASDAQ:NTRS",
+     "NYSE:JBL",
+     "NYSE:WSM",
+     "NASDAQ:CTSH",
+     "NYSE:DG",
+     "NYSE:MLM",
+     "NYSE:EXR",
+     "NASDAQ:WTW",
+     "NYSE:TDY",
+     "NYSE:AEE",
+     "NASDAQ:ON",
+     "NYSE:PCG",
+     "NYSE:HPQ",
+     "NYSE:ATO",
+     "NYSE:HAL",
+     "NYSE:LYV",
+     "NYSE:RJF",
+     "NYSE:WST",
+     "NYSE:CFG",
+     "NYSE:OTIS",
+     "NYSE:DTE",
+     "NYSE:IR",
+     "NYSE:CPAY",
+     "NYSE:DGX",
+     "NYSE:EL",
+     "NYSE:AWK",
+     "NYSE:LH",
+     "NYSE:DOV",
+     "NYSE:CNP",
+     "NASDAQ:ULTA",
+     "NYSE:EXPD",
+     "NYSE:PPL",
+     "NYSE:VICI",
+     "NASDAQ:FFIV",
+     "NASDAQ:CINF",
+     "NYSE:ARES",
+     "NASDAQ:FISV",
+     "NYSE:Q",
+     "NASDAQ:CASY",
+     "NYSE:ES",
+     "NASDAQ:VRSN",
+     "NYSE:HUBB",
+     "NYSE:VLTO",
+     "NASDAQ:VRSK",
+     "NYSE:HSY",
+     "NYSE:CHD",
+     "NYSE:DRI",
+     "NYSE:XYL",
+     "NYSE:PPG",
+     "NYSE:SYF",
+     "NASDAQ:DLTR",
+     "NYSE:FE",
+     "NYSE:TPR",
+     "NYSE:RF",
+     "NYSE:RDDT",
+     "NASDAQ:CPRT",
+     "NYSE:IFF",
+     "NYSE:OMC",
+     "NYSE:STE",
+     "NASDAQ:TROW",
+     "NYSE:NRG",
+     "NYSE:SW",
+     "NYSE:EIX",
+     "NYSE:DOW",
+     "NASDAQ:PFG",
+     "NYSE:PHM",
+     "NYSE:CMS",
+     "NASDAQ:VTRS",
+     "NASDAQ:EXE",
+     "NASDAQ:PTC",
+     "NYSE:PKG",
+     "NYSE:TPL",
+     "NYSE:KHC",
+     "NYSE:AMCR",
+     "NYSE:LUV",
+     "NYSE:BR",
+     "NASDAQ:SMCI",
+     "NYSE:NI",
+     "NYSE:BRO",
+     "NASDAQ:SBAC",
+     "NYSE:STZ",
+     "NASDAQ:INCY",
+     "NASDAQ:FSLR",
+     "NASDAQ:CDW",
+     "NYSE:SNA",
+     "NYSE:EFX",
+     "NASDAQ:EVRG",
+     "NYSE:FIS",
+     "NYSE:GPN",
+     "NYSE:BBY",
+     "NYSE:GPC",
+     "NYSE:CF",
+     "NYSE:KEY",
+     "NASDAQ:SWKS",
+     "NYSE:IP",
+     "NASDAQ:ZBRA",
+     "NYSE:ZBH",
+     "NYSE:DD",
+     "NYSE:L",
+     "NYSE:FTV",
+     "NYSE:GIS",
+     "NASDAQ:JBHT",
+     "NYSE:IEX",
+     "NASDAQ:TSCO",
+     "NASDAQ:NDSN",
+     "NYSE:ESS",
+     "NYSE:RVTY",
+     "NASDAQ:LNT",
+     "NASDAQ:CHRW",
+     "NYSE:BG",
+     "NYSE:J",
+     "NYSE:BALL",
+     "NYSE:WRB",
+     "NASDAQ:APA",
+     "NYSE:FICO",
+     "NASDAQ:HST",
+     "NYSE:LYB",
+     "NYSE:LDOS",
+     "NYSE:KIM",
+     "NYSE:TSN",
+     "NYSE:NVR",
+     "NYSE:LEN",
+     "NYSE:CRL",
+     "NYSE:RL",
+     "NYSE:INVH",
+     "NASDAQ:TRMB",
+     "NYSE:MAS",
+     "NYSE:AIZ",
+     "NYSE:WY",
+     "NASDAQ:HAS",
+     "NYSE:SWK",
+     "NYSE:TYL",
+     "NYSE:EG",
+     "NYSE:GDDY",
+     "NYSE:MAA",
+     "NYSE:AVY",
+     "NYSE:SJM",
+     "NASDAQ:AKAM",
+     "NYSE:BAX",
+     "NASDAQ:GEN",
+     "NYSE:ALLE",
+     "NYSE:FDXF",
+     "NYSE:DOC",
+     "NASDAQ:CSGP",
+     "NYSE:TXT",
+     "NYSE:GL",
+     "NYSE:IT",
+     "NYSE:IVZ",
+     "NASDAQ:FOXA",
+     "NYSE:SOLV",
+     "NYSE:PNW",
+     "NASDAQ:CHTR",
+     "NASDAQ:REG",
+     "NASDAQ:ECHO",
+     "NYSE:MKC",
+     "NYSE:DECK",
+     "NYSE:GNRC",
+     "NYSE:ALB",
+     "NASDAQ:TECH",
+     "NYSE:LII",
+     "NASDAQ:COO",
+     "NASDAQ:JKHY",
+     "NASDAQ:NWSA",
+     "NYSE:FDS",
+     "NYSE:AES",
+     "NYSE:HII",
+     "NYSE:CLX",
+     "NYSE:TKO",
+     "NASDAQ:LULU",
+     "NYSE:UDR",
+     "NASDAQ:DPZ",
+     "NYSE:ROL",
+     "NYSE:CPT",
+     "NASDAQ:ALGN",
+     "NYSE:LVS",
+     "NYSE:UHS",
+     "NASDAQ:PODD",
+     "NYSE:APTV",
+     "NYSE:BXP",
+     "NYSE:BEN",
+     "NYSE:PNR",
+     "NASDAQ:HSIC",
+     "NYSE:FRT",
+     "NASDAQ:FOX",
+     "NYSE:NCLH",
+     "NYSE:AOS",
+     "NYSE:ARE",
+     "NYSE:DVA",
+     "NYSE:MOS",
+     "NASDAQ:ERIE",
+     "NYSE:HRL",
+     "NASDAQ:WYNN",
+     "NYSE:MGM",
+     "NYSE:BF.B",
+     "NASDAQ:NWS",
+     "NYSE:SKYD"
+    ],
+    "body": {
+     "totalCount": 503,
+     "data": [
+      {
+       "s": "NASDAQ:NVDA",
+       "d": [
+        "nvidia"
+       ]
+      },
+      {
+       "s": "NASDAQ:AAPL",
+       "d": [
+        "apple"
+       ]
+      },
+      {
+       "s": "NASDAQ:MSFT",
+       "d": [
+        "microsoft"
+       ]
+      },
+      {
+       "s": "NASDAQ:AMZN",
+       "d": [
+        "amazon"
+       ]
+      },
+      {
+       "s": "NASDAQ:GOOGL",
+       "d": [
+        "alphabet"
+       ]
+      },
+      {
+       "s": "NASDAQ:GOOG",
+       "d": [
+        "alphabet"
+       ]
+      },
+      {
+       "s": "NASDAQ:AVGO",
+       "d": [
+        "broadcom"
+       ]
+      },
+      {
+       "s": "NASDAQ:META",
+       "d": [
+        "meta-platforms"
+       ]
+      },
+      {
+       "s": "NASDAQ:MU",
+       "d": [
+        "micron-technology"
+       ]
+      },
+      {
+       "s": "NASDAQ:TSLA",
+       "d": [
+        "tesla"
+       ]
+      },
+      {
+       "s": "NYSE:LLY",
+       "d": [
+        "eli-lilly"
+       ]
+      },
+      {
+       "s": "NYSE:BRK.B",
+       "d": [
+        "berkshire-hathaway"
+       ]
+      },
+      {
+       "s": "NASDAQ:AMD",
+       "d": [
+        "advanced-micro-devices"
+       ]
+      },
+      {
+       "s": "NYSE:JPM",
+       "d": [
+        "jpmorgan-chase"
+       ]
+      },
+      {
+       "s": "NYSE:XOM",
+       "d": [
+        "exxon"
+       ]
+      },
+      {
+       "s": "NYSE:V",
+       "d": [
+        "visa"
+       ]
+      },
+      {
+       "s": "NYSE:JNJ",
+       "d": [
+        "johnson-and-johnson"
+       ]
+      },
+      {
+       "s": "NASDAQ:WMT",
+       "d": [
+        "walmart"
+       ]
+      },
+      {
+       "s": "NYSE:ABBV",
+       "d": [
+        "abbvie"
+       ]
+      },
+      {
+       "s": "NYSE:MA",
+       "d": [
+        "mastercard"
+       ]
+      },
+      {
+       "s": "NASDAQ:INTC",
+       "d": [
+        "intel"
+       ]
+      },
+      {
+       "s": "NASDAQ:PLTR",
+       "d": [
+        "palantir"
+       ]
+      },
+      {
+       "s": "NASDAQ:COST",
+       "d": [
+        "costco-wholesale"
+       ]
+      },
+      {
+       "s": "NYSE:CVX",
+       "d": [
+        "chevron"
+       ]
+      },
+      {
+       "s": "NASDAQ:CSCO",
+       "d": [
+        "cisco"
+       ]
+      },
+      {
+       "s": "NYSE:PG",
+       "d": [
+        "procter-and-gamble"
+       ]
+      },
+      {
+       "s": "NYSE:UNH",
+       "d": [
+        "unitedhealth"
+       ]
+      },
+      {
+       "s": "NYSE:MRK",
+       "d": [
+        "merck-and-co"
+       ]
+      },
+      {
+       "s": "NYSE:KO",
+       "d": [
+        "coca-cola"
+       ]
+      },
+      {
+       "s": "NASDAQ:LRCX",
+       "d": [
+        "lam-research"
+       ]
+      },
+      {
+       "s": "NASDAQ:AMAT",
+       "d": [
+        "applied-materials"
+       ]
+      },
+      {
+       "s": "NYSE:CAT",
+       "d": [
+        "caterpillar"
+       ]
+      },
+      {
+       "s": "NYSE:BAC",
+       "d": [
+        "bank-of-america"
+       ]
+      },
+      {
+       "s": "NYSE:GE",
+       "d": [
+        "ge-aerospace"
+       ]
+      },
+      {
+       "s": "NYSE:PM",
+       "d": [
+        "philip-morris"
+       ]
+      },
+      {
+       "s": "NYSE:HD",
+       "d": [
+        "home-depot"
+       ]
+      },
+      {
+       "s": "NASDAQ:NFLX",
+       "d": [
+        "netflix"
+       ]
+      },
+      {
+       "s": "NASDAQ:PANW",
+       "d": [
+        "palo-alto-networks"
+       ]
+      },
+      {
+       "s": "NYSE:GS",
+       "d": [
+        "golden-sachs-etf-trust-goldman"
+       ]
+      },
+      {
+       "s": "NYSE:TMO",
+       "d": [
+        "thermo-fisher-scientific"
+       ]
+      },
+      {
+       "s": "NASDAQ:TXN",
+       "d": [
+        "texas-instruments"
+       ]
+      },
+      {
+       "s": "NYSE:RTX",
+       "d": [
+        "raytheon"
+       ]
+      },
+      {
+       "s": "NYSE:WFC",
+       "d": [
+        "wells-fargo"
+       ]
+      },
+      {
+       "s": "NASDAQ:CRWD",
+       "d": [
+        "crowdstrike"
+       ]
+      },
+      {
+       "s": "NYSE:GEV",
+       "d": [
+        "ge-verona"
+       ]
+      },
+      {
+       "s": "NASDAQ:AMGN",
+       "d": [
+        "amgen"
+       ]
+      },
+      {
+       "s": "NYSE:ORCL",
+       "d": [
+        "oracle"
+       ]
+      },
+      {
+       "s": "NASDAQ:KLAC",
+       "d": [
+        "kla-tencor"
+       ]
+      },
+      {
+       "s": "NASDAQ:LIN",
+       "d": [
+        "linde"
+       ]
+      },
+      {
+       "s": "NYSE:IBM",
+       "d": [
+        "international-bus-mach"
+       ]
+      },
+      {
+       "s": "NYSE:MS",
+       "d": [
+        "morgan-stanley"
+       ]
+      },
+      {
+       "s": "NASDAQ:MRVL",
+       "d": [
+        "marvell-tech"
+       ]
+      },
+      {
+       "s": "NYSE:C",
+       "d": [
+        "citigroup"
+       ]
+      },
+      {
+       "s": "NASDAQ:SNDK",
+       "d": [
+        "sandisk"
+       ]
+      },
+      {
+       "s": "NYSE:CRM",
+       "d": [
+        "salesforce"
+       ]
+      },
+      {
+       "s": "NYSE:APH",
+       "d": [
+        "amphenol"
+       ]
+      },
+      {
+       "s": "NASDAQ:ADI",
+       "d": [
+        "analog-devices"
+       ]
+      },
+      {
+       "s": "NASDAQ:GILD",
+       "d": [
+        "gilead"
+       ]
+      },
+      {
+       "s": "NYSE:ANET",
+       "d": [
+        "arista-networks"
+       ]
+      },
+      {
+       "s": "NYSE:DIS",
+       "d": [
+        "walt-disney"
+       ]
+      },
+      {
+       "s": "NASDAQ:QCOM",
+       "d": [
+        "qualcomm"
+       ]
+      },
+      {
+       "s": "NYSE:VZ",
+       "d": [
+        "verizon"
+       ]
+      },
+      {
+       "s": "NYSE:ABT",
+       "d": [
+        "abbott"
+       ]
+      },
+      {
+       "s": "NASDAQ:PEP",
+       "d": [
+        "pepsico"
+       ]
+      },
+      {
+       "s": "NYSE:MCD",
+       "d": [
+        "mcdonalds"
+       ]
+      },
+      {
+       "s": "NYSE:UNP",
+       "d": [
+        "union-pacific"
+       ]
+      },
+      {
+       "s": "NYSE:COP",
+       "d": [
+        "conocophillips"
+       ]
+      },
+      {
+       "s": "NYSE:WELL",
+       "d": [
+        "welltower-indrn"
+       ]
+      },
+      {
+       "s": "NYSE:PFE",
+       "d": [
+        "pfizer"
+       ]
+      },
+      {
+       "s": "NYSE:AXP",
+       "d": [
+        "american-express"
+       ]
+      },
+      {
+       "s": "NYSE:NEE",
+       "d": [
+        "nextera-energy"
+       ]
+      },
+      {
+       "s": "NYSE:DE",
+       "d": [
+        "deere"
+       ]
+      },
+      {
+       "s": "NYSE:BLK",
+       "d": [
+        "blackrock"
+       ]
+      },
+      {
+       "s": "NYSE:T",
+       "d": [
+        "at-and-t"
+       ]
+      },
+      {
+       "s": "NYSE:TJX",
+       "d": [
+        "tjx-cos"
+       ]
+      },
+      {
+       "s": "NASDAQ:STX",
+       "d": [
+        "seagate"
+       ]
+      },
+      {
+       "s": "NYSE:ETN",
+       "d": [
+        "eaton"
+       ]
+      },
+      {
+       "s": "NYSE:NOW",
+       "d": [
+        "servicenow"
+       ]
+      },
+      {
+       "s": "NYSE:SCHW",
+       "d": [
+        "schwab"
+       ]
+      },
+      {
+       "s": "NASDAQ:ISRG",
+       "d": [
+        "intuitive-surgical"
+       ]
+      },
+      {
+       "s": "NYSE:BA",
+       "d": [
+        "boeing"
+       ]
+      },
+      {
+       "s": "NYSE:UBER",
+       "d": [
+        "uber"
+       ]
+      },
+      {
+       "s": "NYSE:DHR",
+       "d": [
+        "danaher"
+       ]
+      },
+      {
+       "s": "NYSE:DELL",
+       "d": [
+        "dell"
+       ]
+      },
+      {
+       "s": "NYSE:ACN",
+       "d": [
+        "accenture"
+       ]
+      },
+      {
+       "s": "NYSE:MPC",
+       "d": [
+        "marathon-petroleum"
+       ]
+      },
+      {
+       "s": "NASDAQ:VRTX",
+       "d": [
+        "vertex-pharmaceutical"
+       ]
+      },
+      {
+       "s": "NASDAQ:WDC",
+       "d": [
+        "webster-financial"
+       ]
+      },
+      {
+       "s": "NYSE:SPGI",
+       "d": [
+        "s-and-p-global"
+       ]
+      },
+      {
+       "s": "NYSE:VLO",
+       "d": [
+        "valero-energy"
+       ]
+      },
+      {
+       "s": "NASDAQ:BKNG",
+       "d": [
+        "booking"
+       ]
+      },
+      {
+       "s": "NYSE:PGR",
+       "d": [
+        "progressive-ohio"
+       ]
+      },
+      {
+       "s": "NYSE:CB",
+       "d": [
+        "chubb"
+       ]
+      },
+      {
+       "s": "NYSE:BMY",
+       "d": [
+        "bristol-myers-squibb"
+       ]
+      },
+      {
+       "s": "NYSE:MO",
+       "d": [
+        "altria"
+       ]
+      },
+      {
+       "s": "NYSE:COF",
+       "d": [
+        "capital-one"
+       ]
+      },
+      {
+       "s": "NYSE:NEM",
+       "d": [
+        "newmont"
+       ]
+      },
+      {
+       "s": "NYSE:PH",
+       "d": [
+        "parker-hannifin"
+       ]
+      },
+      {
+       "s": "NYSE:PLD",
+       "d": [
+        "prologis"
+       ]
+      },
+      {
+       "s": "NYSE:CVS",
+       "d": [
+        "cvs-health"
+       ]
+      },
+      {
+       "s": "NYSE:MDT",
+       "d": [
+        "medtronic"
+       ]
+      },
+      {
+       "s": "NYSE:MCK",
+       "d": [
+        "mckesson"
+       ]
+      },
+      {
+       "s": "NYSE:PSX",
+       "d": [
+        "phillips-66"
+       ]
+      },
+      {
+       "s": "NASDAQ:ADP",
+       "d": [
+        "automatic-data-processing"
+       ]
+      },
+      {
+       "s": "NASDAQ:FTNT",
+       "d": [
+        "fortinet"
+       ]
+      },
+      {
+       "s": "NASDAQ:SBUX",
+       "d": [
+        "starbucks"
+       ]
+      },
+      {
+       "s": "NYSE:GLW",
+       "d": [
+        "corning"
+       ]
+      },
+      {
+       "s": "NYSE:LOW",
+       "d": [
+        "lowe-s"
+       ]
+      },
+      {
+       "s": "NYSE:LMT",
+       "d": [
+        "lockheed-martin"
+       ]
+      },
+      {
+       "s": "NASDAQ:CME",
+       "d": [
+        "cme"
+       ]
+      },
+      {
+       "s": "NYSE:SO",
+       "d": [
+        "southern"
+       ]
+      },
+      {
+       "s": "NYSE:SYK",
+       "d": [
+        "stryker"
+       ]
+      },
+      {
+       "s": "NYSE:TT",
+       "d": [
+        "trane-technologies"
+       ]
+      },
+      {
+       "s": "NYSE:FCX",
+       "d": [
+        "freeport-mcmoran"
+       ]
+      },
+      {
+       "s": "NASDAQ:ADBE",
+       "d": [
+        "adobe"
+       ]
+      },
+      {
+       "s": "NASDAQ:EQIX",
+       "d": [
+        "equinix"
+       ]
+      },
+      {
+       "s": "NYSE:PWR",
+       "d": [
+        "quanta-services"
+       ]
+      },
+      {
+       "s": "NYSE:BNY",
+       "d": [
+        "bank-of-new-york-mellon"
+       ]
+      },
+      {
+       "s": "NYSE:ELV",
+       "d": [
+        "anthem"
+       ]
+      },
+      {
+       "s": "NYSE:DUK",
+       "d": [
+        "duke-energy"
+       ]
+      },
+      {
+       "s": "NYSE:EMR",
+       "d": [
+        "emerson"
+       ]
+      },
+      {
+       "s": "NASDAQ:CEG",
+       "d": [
+        "constellation-energy-cad-hedged-cibc-cdr"
+       ]
+      },
+      {
+       "s": "NASDAQ:INTU",
+       "d": [
+        "intuit"
+       ]
+      },
+      {
+       "s": "NASDAQ:CSX",
+       "d": [
+        "csx"
+       ]
+      },
+      {
+       "s": "NASDAQ:SNPS",
+       "d": [
+        "synopsys"
+       ]
+      },
+      {
+       "s": "NYSE:JCI",
+       "d": [
+        "johnson-controls"
+       ]
+      },
+      {
+       "s": "NYSE:USB",
+       "d": [
+        "us-bancorp"
+       ]
+      },
+      {
+       "s": "NASDAQ:CDNS",
+       "d": [
+        "cadence-design-systems"
+       ]
+      },
+      {
+       "s": "NASDAQ:DDOG",
+       "d": [
+        "datadog"
+       ]
+      },
+      {
+       "s": "NYSE:MRSH",
+       "d": [
+        "marsh-and-mclennan"
+       ]
+      },
+      {
+       "s": "NYSE:ICE",
+       "d": [
+        "intercontinental-exchange"
+       ]
+      },
+      {
+       "s": "NASDAQ:MRNA",
+       "d": [
+        "moderna"
+       ]
+      },
+      {
+       "s": "NYSE:HWM",
+       "d": [
+        "howmet-aerospace"
+       ]
+      },
+      {
+       "s": "NYSE:GD",
+       "d": [
+        "general-dynamics"
+       ]
+      },
+      {
+       "s": "NYSE:PNC",
+       "d": [
+        "pnc-financial"
+       ]
+      },
+      {
+       "s": "NYSE:MMM",
+       "d": [
+        "3m"
+       ]
+      },
+      {
+       "s": "NYSE:WMB",
+       "d": [
+        "williams"
+       ]
+      },
+      {
+       "s": "NYSE:AMT",
+       "d": [
+        "american-tower"
+       ]
+      },
+      {
+       "s": "NYSE:WM",
+       "d": [
+        "waste-management"
+       ]
+      },
+      {
+       "s": "NYSE:VRT",
+       "d": [
+        "vertiv-holdings"
+       ]
+      },
+      {
+       "s": "NASDAQ:MAR",
+       "d": [
+        "marriott"
+       ]
+      },
+      {
+       "s": "NASDAQ:HOOD",
+       "d": [
+        "robinhood"
+       ]
+      },
+      {
+       "s": "NYSE:BX",
+       "d": [
+        "blackstone"
+       ]
+      },
+      {
+       "s": "NASDAQ:MDLZ",
+       "d": [
+        "mondelez"
+       ]
+      },
+      {
+       "s": "NYSE:EOG",
+       "d": [
+        "eog"
+       ]
+      },
+      {
+       "s": "NYSE:TRV",
+       "d": [
+        "travelers"
+       ]
+      },
+      {
+       "s": "NYSE:CI",
+       "d": [
+        "cigna"
+       ]
+      },
+      {
+       "s": "NASDAQ:REGN",
+       "d": [
+        "regeneron-pharmaceuticals"
+       ]
+      },
+      {
+       "s": "NYSE:HPE",
+       "d": [
+        "hewlett-packard-enterprise"
+       ]
+      },
+      {
+       "s": "NYSE:HLT",
+       "d": [
+        "hilton-worldwide"
+       ]
+      },
+      {
+       "s": "NASDAQ:LITE",
+       "d": [
+        "lumentum-hldgs"
+       ]
+      },
+      {
+       "s": "NASDAQ:CMCSA",
+       "d": [
+        "comcast"
+       ]
+      },
+      {
+       "s": "NYSE:SHW",
+       "d": [
+        "sherwin-williams"
+       ]
+      },
+      {
+       "s": "NASDAQ:TMUS",
+       "d": [
+        "t-mobile"
+       ]
+      },
+      {
+       "s": "NASDAQ:APP",
+       "d": [
+        "applovin-cdr-cad-hedged"
+       ]
+      },
+      {
+       "s": "NYSE:MSI",
+       "d": [
+        "motorola-solutions"
+       ]
+      },
+      {
+       "s": "NASDAQ:ROST",
+       "d": [
+        "ross-stores"
+       ]
+      },
+      {
+       "s": "NYSE:CL",
+       "d": [
+        "colgate-palmolive"
+       ]
+      },
+      {
+       "s": "NASDAQ:CTAS",
+       "d": [
+        "cintas"
+       ]
+      },
+      {
+       "s": "NYSE:GM",
+       "d": [
+        "general-motors"
+       ]
+      },
+      {
+       "s": "NYSE:UPS",
+       "d": [
+        "united-parcel"
+       ]
+      },
+      {
+       "s": "NYSE:ECL",
+       "d": [
+        "ecolab"
+       ]
+      },
+      {
+       "s": "NYSE:CMI",
+       "d": [
+        "cummins"
+       ]
+      },
+      {
+       "s": "NASDAQ:ABNB",
+       "d": [
+        "airbnb"
+       ]
+      },
+      {
+       "s": "NYSE:NSC",
+       "d": [
+        "norfolk-southern"
+       ]
+      },
+      {
+       "s": "NASDAQ:DASH",
+       "d": [
+        "doordash"
+       ]
+      },
+      {
+       "s": "NYSE:MCO",
+       "d": [
+        "moodys"
+       ]
+      },
+      {
+       "s": "NYSE:SLB",
+       "d": [
+        "schlumberger"
+       ]
+      },
+      {
+       "s": "NASDAQ:ORLY",
+       "d": [
+        "o-reilly-auto"
+       ]
+      },
+      {
+       "s": "NYSE:TGT",
+       "d": [
+        "target"
+       ]
+      },
+      {
+       "s": "NYSE:ITW",
+       "d": [
+        "illinois-tool-works"
+       ]
+      },
+      {
+       "s": "NYSE:BE",
+       "d": [
+        "bloom-energy"
+       ]
+      },
+      {
+       "s": "NYSE:RCL",
+       "d": [
+        "royal-caribbean-cruises"
+       ]
+      },
+      {
+       "s": "NYSE:HCA",
+       "d": [
+        "hca-healthcare"
+       ]
+      },
+      {
+       "s": "NASDAQ:AEP",
+       "d": [
+        "american-electric-power"
+       ]
+      },
+      {
+       "s": "NYSE:NOC",
+       "d": [
+        "northrop-grumman"
+       ]
+      },
+      {
+       "s": "NASDAQ:HON",
+       "d": [
+        "honeywell"
+       ]
+      },
+      {
+       "s": "NYSE:APD",
+       "d": [
+        "air-products-and-chemicals"
+       ]
+      },
+      {
+       "s": "NYSE:SPG",
+       "d": [
+        "simon-property"
+       ]
+      },
+      {
+       "s": "NYSE:URI",
+       "d": [
+        "united-rentals"
+       ]
+      },
+      {
+       "s": "NYSE:COR",
+       "d": [
+        "amerisourcebergen"
+       ]
+      },
+      {
+       "s": "NYSE:FDX",
+       "d": [
+        "fedex"
+       ]
+      },
+      {
+       "s": "NASDAQ:MNST",
+       "d": [
+        "monster-beverage"
+       ]
+      },
+      {
+       "s": "NYSE:KMI",
+       "d": [
+        "kinder-morgan"
+       ]
+      },
+      {
+       "s": "NYSE:AJG",
+       "d": [
+        "gallagher"
+       ]
+      },
+      {
+       "s": "NYSE:BSX",
+       "d": [
+        "boston-scientific"
+       ]
+      },
+      {
+       "s": "NYSE:TDG",
+       "d": [
+        "transdigm-group"
+       ]
+      },
+      {
+       "s": "NYSE:TEL",
+       "d": [
+        "te-connectivity"
+       ]
+      },
+      {
+       "s": "NASDAQ:MPWR",
+       "d": [
+        "monolithic-power-system"
+       ]
+      },
+      {
+       "s": "NYSE:DLR",
+       "d": [
+        "digital-realty-trust-5850-series-k-cumulative-redeemable-preferred-stock-par-value-001-per-share"
+       ]
+      },
+      {
+       "s": "NYSE:KKR",
+       "d": [
+        "kkr"
+       ]
+      },
+      {
+       "s": "NYSE:AON",
+       "d": [
+        "aon"
+       ]
+      },
+      {
+       "s": "NYSE:TRGP",
+       "d": [
+        "targa-resources"
+       ]
+      },
+      {
+       "s": "NYSE:ALL",
+       "d": [
+        "allstate"
+       ]
+      },
+      {
+       "s": "NYSE:CAH",
+       "d": [
+        "cardinal-health"
+       ]
+      },
+      {
+       "s": "NYSE:KEYS",
+       "d": [
+        "keysight-technologies"
+       ]
+      },
+      {
+       "s": "NASDAQ:PCAR",
+       "d": [
+        "paccar"
+       ]
+      },
+      {
+       "s": "NASDAQ:NXPI",
+       "d": [
+        "nxp-semiconductors"
+       ]
+      },
+      {
+       "s": "NASDAQ:FAST",
+       "d": [
+        "fastenal"
+       ]
+      },
+      {
+       "s": "NYSE:GWW",
+       "d": [
+        "grainger"
+       ]
+      },
+      {
+       "s": "NYSE:NUE",
+       "d": [
+        "nucor"
+       ]
+      },
+      {
+       "s": "NYSE:OKE",
+       "d": [
+        "oneok"
+       ]
+      },
+      {
+       "s": "NYSE:AME",
+       "d": [
+        "ametek"
+       ]
+      },
+      {
+       "s": "NYSE:TFC",
+       "d": [
+        "truist-financial"
+       ]
+      },
+      {
+       "s": "NYSE:D",
+       "d": [
+        "dominion-energy"
+       ]
+      },
+      {
+       "s": "NYSE:CRH",
+       "d": [
+        "crh"
+       ]
+      },
+      {
+       "s": "NASDAQ:BKR",
+       "d": [
+        "baker-hughes"
+       ]
+      },
+      {
+       "s": "NYSE:DVN",
+       "d": [
+        "devon-energy"
+       ]
+      },
+      {
+       "s": "NASDAQ:TER",
+       "d": [
+        "teradyne"
+       ]
+      },
+      {
+       "s": "NYSE:SRE",
+       "d": [
+        "sempra-energy"
+       ]
+      },
+      {
+       "s": "NYSE:MET",
+       "d": [
+        "metlife"
+       ]
+      },
+      {
+       "s": "NYSE:APO",
+       "d": [
+        "apollo"
+       ]
+      },
+      {
+       "s": "NYSE:AFL",
+       "d": [
+        "aflac"
+       ]
+      },
+      {
+       "s": "NYSE:BDX",
+       "d": [
+        "becton-dickinson"
+       ]
+      },
+      {
+       "s": "NYSE:O",
+       "d": [
+        "realty-income"
+       ]
+      },
+      {
+       "s": "NYSE:FIX",
+       "d": [
+        "comfort-systems-usa"
+       ]
+      },
+      {
+       "s": "NYSE:HUM",
+       "d": [
+        "humana"
+       ]
+      },
+      {
+       "s": "NASDAQ:ADSK",
+       "d": [
+        "autodesk"
+       ]
+      },
+      {
+       "s": "NASDAQ:HONA",
+       "d": [
+        ""
+       ]
+      },
+      {
+       "s": "NYSE:EW",
+       "d": [
+        "edwards"
+       ]
+      },
+      {
+       "s": "NYSE:CIEN",
+       "d": [
+        "ciena"
+       ]
+      },
+      {
+       "s": "NYSE:AZO",
+       "d": [
+        "autozone"
+       ]
+      },
+      {
+       "s": "NYSE:A",
+       "d": [
+        "agilent-technologies"
+       ]
+      },
+      {
+       "s": "NYSE:PSA",
+       "d": [
+        "public-storage"
+       ]
+      },
+      {
+       "s": "NYSE:VYLR",
+       "d": [
+        ""
+       ]
+      },
+      {
+       "s": "NASDAQ:EBAY",
+       "d": [
+        "ebay"
+       ]
+      },
+      {
+       "s": "NYSE:COHR",
+       "d": [
+        "coherent"
+       ]
+      },
+      {
+       "s": "NASDAQ:PYPL",
+       "d": [
+        "paypal"
+       ]
+      },
+      {
+       "s": "NYSE:VST",
+       "d": [
+        "vistra-energy"
+       ]
+      },
+      {
+       "s": "NYSE:ETR",
+       "d": [
+        "entergy"
+       ]
+      },
+      {
+       "s": "NYSE:WAB",
+       "d": [
+        "wabtec"
+       ]
+      },
+      {
+       "s": "NYSE:F",
+       "d": [
+        "ford"
+       ]
+      },
+      {
+       "s": "NYSE:GRMN",
+       "d": [
+        "garmin-ltd"
+       ]
+      },
+      {
+       "s": "NYSE:ROK",
+       "d": [
+        "rockwell-automation"
+       ]
+      },
+      {
+       "s": "NASDAQ:XEL",
+       "d": [
+        "xcel-energy"
+       ]
+      },
+      {
+       "s": "NYSE:VEEV",
+       "d": [
+        "veeva-systems"
+       ]
+      },
+      {
+       "s": "NASDAQ:KDP",
+       "d": [
+        "keurig-dr-pepper"
+       ]
+      },
+      {
+       "s": "NYSE:DAL",
+       "d": [
+        "delta-air-lines"
+       ]
+      },
+      {
+       "s": "NYSE:STT",
+       "d": [
+        "state-street"
+       ]
+      },
+      {
+       "s": "NYSE:FITB",
+       "d": [
+        "fifth-third-bancorp"
+       ]
+      },
+      {
+       "s": "NYSE:CARR",
+       "d": [
+        "carrier-global-corporation"
+       ]
+      },
+      {
+       "s": "NYSE:LHX",
+       "d": [
+        "l3-harris"
+       ]
+      },
+      {
+       "s": "NYSE:RSG",
+       "d": [
+        "republic-services"
+       ]
+      },
+      {
+       "s": "NYSE:NKE",
+       "d": [
+        "nike"
+       ]
+      },
+      {
+       "s": "NYSE:IQV",
+       "d": [
+        "iqvia"
+       ]
+      },
+      {
+       "s": "NYSE:P",
+       "d": [
+        "pure-storage"
+       ]
+      },
+      {
+       "s": "NYSE:AMP",
+       "d": [
+        "ameriprise-financial"
+       ]
+      },
+      {
+       "s": "NYSE:FERG",
+       "d": [
+        "ferguson"
+       ]
+      },
+      {
+       "s": "NYSE:OXY",
+       "d": [
+        "occidental-petroleum"
+       ]
+      },
+      {
+       "s": "NYSE:VMRK",
+       "d": [
+        "equity-residential"
+       ]
+      },
+      {
+       "s": "NASDAQ:EXC",
+       "d": [
+        "exelon"
+       ]
+      },
+      {
+       "s": "NYSE:WAT",
+       "d": [
+        "waters"
+       ]
+      },
+      {
+       "s": "NYSE:CVNA",
+       "d": [
+        "carvana"
+       ]
+      },
+      {
+       "s": "NYSE:VTR",
+       "d": [
+        "ventas"
+       ]
+      },
+      {
+       "s": "NASDAQ:IDXX",
+       "d": [
+        "idexx-laboratories"
+       ]
+      },
+      {
+       "s": "NYSE:XYZ",
+       "d": [
+        "block"
+       ]
+      },
+      {
+       "s": "NYSE:TWLO",
+       "d": [
+        "twilio"
+       ]
+      },
+      {
+       "s": "NASDAQ:NTAP",
+       "d": [
+        "netapp"
+       ]
+      },
+      {
+       "s": "NYSE:MSCI",
+       "d": [
+        "msci"
+       ]
+      },
+      {
+       "s": "NYSE:AIG",
+       "d": [
+        "american-international"
+       ]
+      },
+      {
+       "s": "NASDAQ:NDAQ",
+       "d": [
+        "nasdaq"
+       ]
+      },
+      {
+       "s": "NYSE:YUM",
+       "d": [
+        "yum-brands"
+       ]
+      },
+      {
+       "s": "NASDAQ:COIN",
+       "d": [
+        "coinbase"
+       ]
+      },
+      {
+       "s": "NYSE:ED",
+       "d": [
+        "consolidated-edison"
+       ]
+      },
+      {
+       "s": "NASDAQ:ILMN",
+       "d": [
+        "illumina"
+       ]
+      },
+      {
+       "s": "NASDAQ:MCHP",
+       "d": [
+        "microchip-technology"
+       ]
+      },
+      {
+       "s": "NYSE:ADM",
+       "d": [
+        "archer-daniels-midland"
+       ]
+      },
+      {
+       "s": "NYSE:PRU",
+       "d": [
+        "prudential"
+       ]
+      },
+      {
+       "s": "NASDAQ:FANG",
+       "d": [
+        "diamondback"
+       ]
+      },
+      {
+       "s": "NASDAQ:WDAY",
+       "d": [
+        "workday"
+       ]
+      },
+      {
+       "s": "NYSE:SYY",
+       "d": [
+        "sysco"
+       ]
+      },
+      {
+       "s": "NASDAQ:IBKR",
+       "d": [
+        "interactive-brokers-group"
+       ]
+      },
+      {
+       "s": "NYSE:CMG",
+       "d": [
+        "chipotle-mexican-grill"
+       ]
+      },
+      {
+       "s": "NYSE:CBRE",
+       "d": [
+        "cbre-group"
+       ]
+      },
+      {
+       "s": "NASDAQ:ROP",
+       "d": [
+        "roper-technologies"
+       ]
+      },
+      {
+       "s": "NASDAQ:TTWO",
+       "d": [
+        "take-two-interactive-software"
+       ]
+      },
+      {
+       "s": "NASDAQ:FLEX",
+       "d": [
+        "flex"
+       ]
+      },
+      {
+       "s": "NYSE:KVUE",
+       "d": [
+        "kenvue"
+       ]
+      },
+      {
+       "s": "NYSE:HIG",
+       "d": [
+        "hartford-financial-services-grp"
+       ]
+      },
+      {
+       "s": "NYSE:KR",
+       "d": [
+        "kroger"
+       ]
+      },
+      {
+       "s": "NYSE:DHI",
+       "d": [
+        "dr-horton"
+       ]
+      },
+      {
+       "s": "NASDAQ:PAYX",
+       "d": [
+        "paychex"
+       ]
+      },
+      {
+       "s": "NASDAQ:ODFL",
+       "d": [
+        "old-dominion"
+       ]
+      },
+      {
+       "s": "NYSE:PEG",
+       "d": [
+        "public-service-enterprise"
+       ]
+      },
+      {
+       "s": "NYSE:RMD",
+       "d": [
+        "resmed"
+       ]
+      },
+      {
+       "s": "NASDAQ:BIIB",
+       "d": [
+        "biogen"
+       ]
+      },
+      {
+       "s": "NYSE:CNC",
+       "d": [
+        "centene"
+       ]
+      },
+      {
+       "s": "NASDAQ:KMB",
+       "d": [
+        "kimberly-clark"
+       ]
+      },
+      {
+       "s": "NYSE:WEC",
+       "d": [
+        "wec-energy"
+       ]
+      },
+      {
+       "s": "NYSE:CCI",
+       "d": [
+        "crown-castle-international"
+       ]
+      },
+      {
+       "s": "NASDAQ:AXON",
+       "d": [
+        "axon-enterprise"
+       ]
+      },
+      {
+       "s": "NYSE:CCL",
+       "d": [
+        "carnival"
+       ]
+      },
+      {
+       "s": "NASDAQ:ACGL",
+       "d": [
+        "arch-capital"
+       ]
+      },
+      {
+       "s": "NYSE:IRM",
+       "d": [
+        "iron-mountain-incorporated-delaware"
+       ]
+      },
+      {
+       "s": "NASDAQ:EXPE",
+       "d": [
+        "expedia"
+       ]
+      },
+      {
+       "s": "NYSE:MTD",
+       "d": [
+        "mettler-toledo-international"
+       ]
+      },
+      {
+       "s": "NASDAQ:UAL",
+       "d": [
+        "united-airlines"
+       ]
+      },
+      {
+       "s": "NASDAQ:DXCM",
+       "d": [
+        "dexcom"
+       ]
+      },
+      {
+       "s": "NYSE:EQT",
+       "d": [
+        "eqt"
+       ]
+      },
+      {
+       "s": "NYSE:VMC",
+       "d": [
+        "vulcan-materials"
+       ]
+      },
+      {
+       "s": "NASDAQ:STLD",
+       "d": [
+        "steel-dynamics"
+       ]
+      },
+      {
+       "s": "NYSE:ZTS",
+       "d": [
+        "zoetis"
+       ]
+      },
+      {
+       "s": "CBOE:CBOE",
+       "d": [
+        "cboe-global-markets"
+       ]
+      },
+      {
+       "s": "NYSE:EME",
+       "d": [
+        "emcor"
+       ]
+      },
+      {
+       "s": "NASDAQ:GEHC",
+       "d": [
+        "ge-healthcare-technologies"
+       ]
+      },
+      {
+       "s": "NYSE:MTB",
+       "d": [
+        "m-and-t-bank"
+       ]
+      },
+      {
+       "s": "NASDAQ:HBAN",
+       "d": [
+        "huntington-bancshares"
+       ]
+      },
+      {
+       "s": "NASDAQ:NTRS",
+       "d": [
+        "northern-trust"
+       ]
+      },
+      {
+       "s": "NYSE:JBL",
+       "d": [
+        "jabil"
+       ]
+      },
+      {
+       "s": "NYSE:WSM",
+       "d": [
+        "williams-sonoma"
+       ]
+      },
+      {
+       "s": "NASDAQ:CTSH",
+       "d": [
+        "cognizant"
+       ]
+      },
+      {
+       "s": "NYSE:DG",
+       "d": [
+        "dollar-general"
+       ]
+      },
+      {
+       "s": "NYSE:MLM",
+       "d": [
+        "martin-marietta"
+       ]
+      },
+      {
+       "s": "NYSE:EXR",
+       "d": [
+        "extra-space-storage"
+       ]
+      },
+      {
+       "s": "NASDAQ:WTW",
+       "d": [
+        "willis-towers-watson"
+       ]
+      },
+      {
+       "s": "NYSE:TDY",
+       "d": [
+        "teledyne-technologies"
+       ]
+      },
+      {
+       "s": "NYSE:AEE",
+       "d": [
+        "ameren"
+       ]
+      },
+      {
+       "s": "NASDAQ:ON",
+       "d": [
+        "on-semiconductor"
+       ]
+      },
+      {
+       "s": "NYSE:PCG",
+       "d": [
+        "pg-and-e"
+       ]
+      },
+      {
+       "s": "NYSE:HPQ",
+       "d": [
+        "hp"
+       ]
+      },
+      {
+       "s": "NYSE:ATO",
+       "d": [
+        "atmos-energy"
+       ]
+      },
+      {
+       "s": "NYSE:HAL",
+       "d": [
+        "halliburton"
+       ]
+      },
+      {
+       "s": "NYSE:LYV",
+       "d": [
+        "live-nation"
+       ]
+      },
+      {
+       "s": "NYSE:RJF",
+       "d": [
+        "raymond-james"
+       ]
+      },
+      {
+       "s": "NYSE:WST",
+       "d": [
+        "west-pharmaceutical-services"
+       ]
+      },
+      {
+       "s": "NYSE:CFG",
+       "d": [
+        "citizens-financial-group"
+       ]
+      },
+      {
+       "s": "NYSE:OTIS",
+       "d": [
+        "otis-worldwide"
+       ]
+      },
+      {
+       "s": "NYSE:DTE",
+       "d": [
+        "dte-energy"
+       ]
+      },
+      {
+       "s": "NYSE:IR",
+       "d": [
+        "ingersoll-rand"
+       ]
+      },
+      {
+       "s": "NYSE:CPAY",
+       "d": [
+        "fleetcor-technologies"
+       ]
+      },
+      {
+       "s": "NYSE:DGX",
+       "d": [
+        "quest-diagnostics"
+       ]
+      },
+      {
+       "s": "NYSE:EL",
+       "d": [
+        "estee-lauder"
+       ]
+      },
+      {
+       "s": "NYSE:AWK",
+       "d": [
+        "american-water-works"
+       ]
+      },
+      {
+       "s": "NYSE:LH",
+       "d": [
+        "laboratory-amer"
+       ]
+      },
+      {
+       "s": "NYSE:DOV",
+       "d": [
+        "dover"
+       ]
+      },
+      {
+       "s": "NYSE:CNP",
+       "d": [
+        "centerpoint-energy"
+       ]
+      },
+      {
+       "s": "NASDAQ:ULTA",
+       "d": [
+        "ulta-beauty"
+       ]
+      },
+      {
+       "s": "NYSE:EXPD",
+       "d": [
+        "expeditors"
+       ]
+      },
+      {
+       "s": "NYSE:PPL",
+       "d": [
+        "ppl-units-15022029"
+       ]
+      },
+      {
+       "s": "NYSE:VICI",
+       "d": [
+        "vici-properties"
+       ]
+      },
+      {
+       "s": "NASDAQ:FFIV",
+       "d": [
+        "f5-network"
+       ]
+      },
+      {
+       "s": "NASDAQ:CINF",
+       "d": [
+        "cincinnati-financial"
+       ]
+      },
+      {
+       "s": "NYSE:ARES",
+       "d": [
+        "ares-management"
+       ]
+      },
+      {
+       "s": "NASDAQ:FISV",
+       "d": [
+        "fiserv"
+       ]
+      },
+      {
+       "s": "NYSE:Q",
+       "d": [
+        "qnity-electronics"
+       ]
+      },
+      {
+       "s": "NASDAQ:CASY",
+       "d": [
+        "casey-s-general-stores"
+       ]
+      },
+      {
+       "s": "NYSE:ES",
+       "d": [
+        "eversource-energy"
+       ]
+      },
+      {
+       "s": "NASDAQ:VRSN",
+       "d": [
+        "verisign"
+       ]
+      },
+      {
+       "s": "NYSE:HUBB",
+       "d": [
+        "hubbell"
+       ]
+      },
+      {
+       "s": "NYSE:VLTO",
+       "d": [
+        "veralto"
+       ]
+      },
+      {
+       "s": "NASDAQ:VRSK",
+       "d": [
+        "verisk-analytics"
+       ]
+      },
+      {
+       "s": "NYSE:HSY",
+       "d": [
+        "hershey"
+       ]
+      },
+      {
+       "s": "NYSE:CHD",
+       "d": [
+        "church-and-dwight"
+       ]
+      },
+      {
+       "s": "NYSE:DRI",
+       "d": [
+        "darden"
+       ]
+      },
+      {
+       "s": "NYSE:XYL",
+       "d": [
+        "xylem"
+       ]
+      },
+      {
+       "s": "NYSE:PPG",
+       "d": [
+        "ppg-industries"
+       ]
+      },
+      {
+       "s": "NYSE:SYF",
+       "d": [
+        "synchrony"
+       ]
+      },
+      {
+       "s": "NASDAQ:DLTR",
+       "d": [
+        "dollar-tree"
+       ]
+      },
+      {
+       "s": "NYSE:FE",
+       "d": [
+        "firstenergy"
+       ]
+      },
+      {
+       "s": "NYSE:TPR",
+       "d": [
+        "tapestry"
+       ]
+      },
+      {
+       "s": "NYSE:RF",
+       "d": [
+        "regions-financial"
+       ]
+      },
+      {
+       "s": "NYSE:RDDT",
+       "d": [
+        "reddit"
+       ]
+      },
+      {
+       "s": "NASDAQ:CPRT",
+       "d": [
+        "copart"
+       ]
+      },
+      {
+       "s": "NYSE:IFF",
+       "d": [
+        "international-flavors-and-fragrances"
+       ]
+      },
+      {
+       "s": "NYSE:OMC",
+       "d": [
+        "omnicom-group"
+       ]
+      },
+      {
+       "s": "NYSE:STE",
+       "d": [
+        "steris"
+       ]
+      },
+      {
+       "s": "NASDAQ:TROW",
+       "d": [
+        "rowe-price"
+       ]
+      },
+      {
+       "s": "NYSE:NRG",
+       "d": [
+        "nrg-energy"
+       ]
+      },
+      {
+       "s": "NYSE:SW",
+       "d": [
+        "smurfit-kappa"
+       ]
+      },
+      {
+       "s": "NYSE:EIX",
+       "d": [
+        "edison-international"
+       ]
+      },
+      {
+       "s": "NYSE:DOW",
+       "d": [
+        "dow"
+       ]
+      },
+      {
+       "s": "NASDAQ:PFG",
+       "d": [
+        "principal"
+       ]
+      },
+      {
+       "s": "NYSE:PHM",
+       "d": [
+        "pulte-group"
+       ]
+      },
+      {
+       "s": "NYSE:CMS",
+       "d": [
+        "cms-energy"
+       ]
+      },
+      {
+       "s": "NASDAQ:VTRS",
+       "d": [
+        "viatris"
+       ]
+      },
+      {
+       "s": "NASDAQ:EXE",
+       "d": [
+        "chesapeake-energy"
+       ]
+      },
+      {
+       "s": "NASDAQ:PTC",
+       "d": [
+        "ptc"
+       ]
+      },
+      {
+       "s": "NYSE:PKG",
+       "d": [
+        "packaging-of-america"
+       ]
+      },
+      {
+       "s": "NYSE:TPL",
+       "d": [
+        "texas-pacific-land-corporation"
+       ]
+      },
+      {
+       "s": "NYSE:KHC",
+       "d": [
+        "kraft-heinz"
+       ]
+      },
+      {
+       "s": "NYSE:AMCR",
+       "d": [
+        "amcor"
+       ]
+      },
+      {
+       "s": "NYSE:LUV",
+       "d": [
+        "southwest"
+       ]
+      },
+      {
+       "s": "NYSE:BR",
+       "d": [
+        "broadridge"
+       ]
+      },
+      {
+       "s": "NASDAQ:SMCI",
+       "d": [
+        "super-micro-computer"
+       ]
+      },
+      {
+       "s": "NYSE:NI",
+       "d": [
+        "nisource"
+       ]
+      },
+      {
+       "s": "NYSE:BRO",
+       "d": [
+        "brown-and-brown"
+       ]
+      },
+      {
+       "s": "NASDAQ:SBAC",
+       "d": [
+        "sba-communications"
+       ]
+      },
+      {
+       "s": "NYSE:STZ",
+       "d": [
+        "constellation-brands"
+       ]
+      },
+      {
+       "s": "NASDAQ:INCY",
+       "d": [
+        "incyte"
+       ]
+      },
+      {
+       "s": "NASDAQ:FSLR",
+       "d": [
+        "first-solar"
+       ]
+      },
+      {
+       "s": "NASDAQ:CDW",
+       "d": [
+        "cdw"
+       ]
+      },
+      {
+       "s": "NYSE:SNA",
+       "d": [
+        "snap-on"
+       ]
+      },
+      {
+       "s": "NYSE:EFX",
+       "d": [
+        "equifax"
+       ]
+      },
+      {
+       "s": "NASDAQ:EVRG",
+       "d": [
+        "evergy"
+       ]
+      },
+      {
+       "s": "NYSE:FIS",
+       "d": [
+        "fidelity-information-services"
+       ]
+      },
+      {
+       "s": "NYSE:GPN",
+       "d": [
+        "global-payments"
+       ]
+      },
+      {
+       "s": "NYSE:BBY",
+       "d": [
+        "best-buy"
+       ]
+      },
+      {
+       "s": "NYSE:GPC",
+       "d": [
+        "gpc"
+       ]
+      },
+      {
+       "s": "NYSE:CF",
+       "d": [
+        "cf-industries"
+       ]
+      },
+      {
+       "s": "NYSE:KEY",
+       "d": [
+        "keycorp"
+       ]
+      },
+      {
+       "s": "NASDAQ:SWKS",
+       "d": [
+        "skyworks-solutions"
+       ]
+      },
+      {
+       "s": "NYSE:IP",
+       "d": [
+        "international-paper"
+       ]
+      },
+      {
+       "s": "NASDAQ:ZBRA",
+       "d": [
+        "zebra"
+       ]
+      },
+      {
+       "s": "NYSE:ZBH",
+       "d": [
+        "zimmer-biomet"
+       ]
+      },
+      {
+       "s": "NYSE:DD",
+       "d": [
+        "dupont-de-nemours"
+       ]
+      },
+      {
+       "s": "NYSE:L",
+       "d": [
+        "loews"
+       ]
+      },
+      {
+       "s": "NYSE:FTV",
+       "d": [
+        "fortive"
+       ]
+      },
+      {
+       "s": "NYSE:GIS",
+       "d": [
+        "general-mills"
+       ]
+      },
+      {
+       "s": "NASDAQ:JBHT",
+       "d": [
+        "j-b-hunt"
+       ]
+      },
+      {
+       "s": "NYSE:IEX",
+       "d": [
+        "idex"
+       ]
+      },
+      {
+       "s": "NASDAQ:TSCO",
+       "d": [
+        "tractor-supply"
+       ]
+      },
+      {
+       "s": "NASDAQ:NDSN",
+       "d": [
+        "nordson"
+       ]
+      },
+      {
+       "s": "NYSE:ESS",
+       "d": [
+        "essex-property-trust"
+       ]
+      },
+      {
+       "s": "NYSE:RVTY",
+       "d": [
+        "perkinelmer"
+       ]
+      },
+      {
+       "s": "NASDAQ:LNT",
+       "d": [
+        "alliant-energy"
+       ]
+      },
+      {
+       "s": "NASDAQ:CHRW",
+       "d": [
+        "ch-robinson"
+       ]
+      },
+      {
+       "s": "NYSE:BG",
+       "d": [
+        "bunge"
+       ]
+      },
+      {
+       "s": "NYSE:J",
+       "d": [
+        "jacobs-engineering"
+       ]
+      },
+      {
+       "s": "NYSE:BALL",
+       "d": [
+        "ball"
+       ]
+      },
+      {
+       "s": "NYSE:WRB",
+       "d": [
+        "berkley-w-r-corp"
+       ]
+      },
+      {
+       "s": "NASDAQ:APA",
+       "d": [
+        "apa-corporation"
+       ]
+      },
+      {
+       "s": "NYSE:FICO",
+       "d": [
+        "fair-isaac"
+       ]
+      },
+      {
+       "s": "NASDAQ:HST",
+       "d": [
+        "host-hotels"
+       ]
+      },
+      {
+       "s": "NYSE:LYB",
+       "d": [
+        "lyondellbasell"
+       ]
+      },
+      {
+       "s": "NYSE:LDOS",
+       "d": [
+        "leidos-holdings"
+       ]
+      },
+      {
+       "s": "NYSE:KIM",
+       "d": [
+        "kimco-realty-hc"
+       ]
+      },
+      {
+       "s": "NYSE:TSN",
+       "d": [
+        "tyson-foods"
+       ]
+      },
+      {
+       "s": "NYSE:NVR",
+       "d": [
+        "nvr"
+       ]
+      },
+      {
+       "s": "NYSE:LEN",
+       "d": [
+        "lennar"
+       ]
+      },
+      {
+       "s": "NYSE:CRL",
+       "d": [
+        "charles-river-laboratories"
+       ]
+      },
+      {
+       "s": "NYSE:RL",
+       "d": [
+        "ralph-lauren"
+       ]
+      },
+      {
+       "s": "NYSE:INVH",
+       "d": [
+        "invitation-homes"
+       ]
+      },
+      {
+       "s": "NASDAQ:TRMB",
+       "d": [
+        "trimble"
+       ]
+      },
+      {
+       "s": "NYSE:MAS",
+       "d": [
+        "masco"
+       ]
+      },
+      {
+       "s": "NYSE:AIZ",
+       "d": [
+        "assurant"
+       ]
+      },
+      {
+       "s": "NYSE:WY",
+       "d": [
+        "weyerhaeuserdrn"
+       ]
+      },
+      {
+       "s": "NASDAQ:HAS",
+       "d": [
+        "hasbro"
+       ]
+      },
+      {
+       "s": "NYSE:SWK",
+       "d": [
+        "stanley-black-and-decker"
+       ]
+      },
+      {
+       "s": "NYSE:TYL",
+       "d": [
+        "tyler-technologies"
+       ]
+      },
+      {
+       "s": "NYSE:EG",
+       "d": [
+        "everest-re"
+       ]
+      },
+      {
+       "s": "NYSE:GDDY",
+       "d": [
+        "godaddy"
+       ]
+      },
+      {
+       "s": "NYSE:MAA",
+       "d": [
+        "mid-america-apartment-communities"
+       ]
+      },
+      {
+       "s": "NYSE:AVY",
+       "d": [
+        "avery-dennison"
+       ]
+      },
+      {
+       "s": "NYSE:SJM",
+       "d": [
+        "smucker"
+       ]
+      },
+      {
+       "s": "NASDAQ:AKAM",
+       "d": [
+        "akamai"
+       ]
+      },
+      {
+       "s": "NYSE:BAX",
+       "d": [
+        "baxter"
+       ]
+      },
+      {
+       "s": "NASDAQ:GEN",
+       "d": [
+        "nortonlifelock"
+       ]
+      },
+      {
+       "s": "NYSE:ALLE",
+       "d": [
+        "allegion-plc"
+       ]
+      },
+      {
+       "s": "NYSE:FDXF",
+       "d": [
+        "fedex"
+       ]
+      },
+      {
+       "s": "NYSE:DOC",
+       "d": [
+        "healthpeak-properties"
+       ]
+      },
+      {
+       "s": "NASDAQ:CSGP",
+       "d": [
+        "costar-group"
+       ]
+      },
+      {
+       "s": "NYSE:TXT",
+       "d": [
+        "textron"
+       ]
+      },
+      {
+       "s": "NYSE:GL",
+       "d": [
+        "globe-life"
+       ]
+      },
+      {
+       "s": "NYSE:IT",
+       "d": [
+        "gartner"
+       ]
+      },
+      {
+       "s": "NYSE:IVZ",
+       "d": [
+        "invesco"
+       ]
+      },
+      {
+       "s": "NASDAQ:FOXA",
+       "d": [
+        "fox-corporation"
+       ]
+      },
+      {
+       "s": "NYSE:SOLV",
+       "d": [
+        "solventum"
+       ]
+      },
+      {
+       "s": "NYSE:PNW",
+       "d": [
+        "pinnacle-west-capital"
+       ]
+      },
+      {
+       "s": "NASDAQ:CHTR",
+       "d": [
+        "charter"
+       ]
+      },
+      {
+       "s": "NASDAQ:REG",
+       "d": [
+        "regency-centers"
+       ]
+      },
+      {
+       "s": "NASDAQ:ECHO",
+       "d": [
+        "echostar"
+       ]
+      },
+      {
+       "s": "NYSE:MKC",
+       "d": [
+        "mccormick"
+       ]
+      },
+      {
+       "s": "NYSE:DECK",
+       "d": [
+        "deckers-outdoor"
+       ]
+      },
+      {
+       "s": "NYSE:GNRC",
+       "d": [
+        "generac"
+       ]
+      },
+      {
+       "s": "NYSE:ALB",
+       "d": [
+        "albemarle"
+       ]
+      },
+      {
+       "s": "NASDAQ:TECH",
+       "d": [
+        "bio-techne"
+       ]
+      },
+      {
+       "s": "NYSE:LII",
+       "d": [
+        "lennox-international"
+       ]
+      },
+      {
+       "s": "NASDAQ:COO",
+       "d": [
+        "cooper-cos"
+       ]
+      },
+      {
+       "s": "NASDAQ:JKHY",
+       "d": [
+        "henry-jack-and-associates"
+       ]
+      },
+      {
+       "s": "NASDAQ:NWSA",
+       "d": [
+        "news-corporation"
+       ]
+      },
+      {
+       "s": "NYSE:FDS",
+       "d": [
+        "factset-research-systems"
+       ]
+      },
+      {
+       "s": "NYSE:AES",
+       "d": [
+        "aes"
+       ]
+      },
+      {
+       "s": "NYSE:HII",
+       "d": [
+        "huntington-ingalls-industries"
+       ]
+      },
+      {
+       "s": "NYSE:CLX",
+       "d": [
+        "clorox"
+       ]
+      },
+      {
+       "s": "NYSE:TKO",
+       "d": [
+        "tko"
+       ]
+      },
+      {
+       "s": "NASDAQ:LULU",
+       "d": [
+        "lululemon-athletica"
+       ]
+      },
+      {
+       "s": "NYSE:UDR",
+       "d": [
+        "udr"
+       ]
+      },
+      {
+       "s": "NASDAQ:DPZ",
+       "d": [
+        "dominos-pizza"
+       ]
+      },
+      {
+       "s": "NYSE:ROL",
+       "d": [
+        "rollins"
+       ]
+      },
+      {
+       "s": "NYSE:CPT",
+       "d": [
+        "camden-property-trust"
+       ]
+      },
+      {
+       "s": "NASDAQ:ALGN",
+       "d": [
+        "align-technology"
+       ]
+      },
+      {
+       "s": "NYSE:LVS",
+       "d": [
+        "las-vegas-sands"
+       ]
+      },
+      {
+       "s": "NYSE:UHS",
+       "d": [
+        "universal-health-services"
+       ]
+      },
+      {
+       "s": "NASDAQ:PODD",
+       "d": [
+        "insulet"
+       ]
+      },
+      {
+       "s": "NYSE:APTV",
+       "d": [
+        "aptiv"
+       ]
+      },
+      {
+       "s": "NYSE:BXP",
+       "d": [
+        "boston-prop-drn"
+       ]
+      },
+      {
+       "s": "NYSE:BEN",
+       "d": [
+        "franklin-resources"
+       ]
+      },
+      {
+       "s": "NYSE:PNR",
+       "d": [
+        "pentair"
+       ]
+      },
+      {
+       "s": "NASDAQ:HSIC",
+       "d": [
+        "henry-schein"
+       ]
+      },
+      {
+       "s": "NYSE:FRT",
+       "d": [
+        "federal-realty-investment-trust"
+       ]
+      },
+      {
+       "s": "NASDAQ:FOX",
+       "d": [
+        "fox-corporation"
+       ]
+      },
+      {
+       "s": "NYSE:NCLH",
+       "d": [
+        "norwegian-cruise-line"
+       ]
+      },
+      {
+       "s": "NYSE:AOS",
+       "d": [
+        "smith-a-o"
+       ]
+      },
+      {
+       "s": "NYSE:ARE",
+       "d": [
+        "alexandria-real-estate-equities"
+       ]
+      },
+      {
+       "s": "NYSE:DVA",
+       "d": [
+        "davita"
+       ]
+      },
+      {
+       "s": "NYSE:MOS",
+       "d": [
+        "mosaic"
+       ]
+      },
+      {
+       "s": "NASDAQ:ERIE",
+       "d": [
+        "erie-indemnity"
+       ]
+      },
+      {
+       "s": "NYSE:HRL",
+       "d": [
+        "hormel-foods"
+       ]
+      },
+      {
+       "s": "NASDAQ:WYNN",
+       "d": [
+        "wynn-resorts"
+       ]
+      },
+      {
+       "s": "NYSE:MGM",
+       "d": [
+        "mgm-resorts"
+       ]
+      },
+      {
+       "s": "NYSE:BF.B",
+       "d": [
+        "brown-forman"
+       ]
+      },
+      {
+       "s": "NASDAQ:NWS",
+       "d": [
+        "news-corporation"
+       ]
+      },
+      {
+       "s": "NYSE:SKYD",
+       "d": [
+        "viacomcbs"
+       ]
+      }
+     ]
+    }
+   }
+  ],
+  "NASDAQ:BND": [
+   {
+    "tickers": [
+     "OTCB:91282CGH8",
+     "OTCB:91282CKQ3",
+     "OTCB:91282CLW9",
+     "OTCB:91282CPL9",
+     "OTCB:91282CMM0",
+     "OTCB:91282CPZ8",
+     "FWB:US91282CLF6",
+     "FWB:US91282CJZ5",
+     "OTCB:91282CNT4",
+     "OTCB:91282CJJ1",
+     "FWB:US91282CHT1",
+     "OTCB:91282CNC1",
+     "OTCB:91282CEP2",
+     "OTCB:91282CFV8",
+     "OTCB:91282CGQ8",
+     "MUN:US91282CCS8",
+     "OTCB:91282CDJ7",
+     "GETTEX:A4EVUH",
+     "MUN:US91282CCB5",
+     "OTCB:91282CGM7",
+     "OTCB:91282CFF3",
+     "OTCB:91282CDY4",
+     "FWB:US91282CHC8",
+     "OTCB:91282CBL4",
+     "OTCB:91282CAE1",
+     "OTCB:91282CPN5",
+     "FWB:US91282CPJ4",
+     "OTCB:912828ZQ6",
+     "OTCB:91282CBZ3",
+     "OTCB:91282CAV3",
+     "OTCB:91282CBP5",
+     "OTCB:91282CQE4",
+     "GETTEX:A4EVUF",
+     "OTCB:91282CND9",
+     "OTCB:912810UR7",
+     "OTCB:91282CKP5",
+     "OTCB:91282CKX8",
+     "OTCB:912810UG1",
+     "OTCB:91282CKT7",
+     "OTCB:91282CLK5",
+     "OTCB:91282CLN9",
+     "OTCB:91282CKG5",
+     "SWB:US912810TX63",
+     "OTCB:91282CMS7",
+     "OTCB:91282CFZ9",
+     "OTCB:91282CPD7",
+     "OTCB:91282CMA6",
+     "OTCB:91282CMG3",
+     "OTCB:91282CMD0",
+     "OTCB:91282CNP2",
+     "OTCB:91282CEM9",
+     "MUN:US91282CBJ9",
+     "OTCB:91282CMU2",
+     "OTCB:91282CMZ1",
+     "OTCB:91282CKD2",
+     "OTCB:9128284N7",
+     "OTCB:91282CPW5",
+     "OTCB:91282CLR0",
+     "OTCB:91282CPC9",
+     "FWB:US912810UA4",
+     "OTCB:91282CLX7",
+     "OTCB:91282CNU1",
+     "OTCB:912810TV0",
+     "OTCB:91282CPP0",
+     "OTCB:912810UK2",
+     "OTCB:91282CFB2",
+     "OTCB:91282CCR0",
+     "OTCB:91282CNV9",
+     "OTCB:91282CPB1",
+     "OTCB:912810UE6",
+     "OTCB:9128283W8",
+     "OTCB:91282CCE9",
+     "OTCB:91282CAL5",
+     "OTCB:91282CNK3",
+     "FWB:US91282CQL8",
+     "OTCB:9128284V9",
+     "OTCB:91282CNG2",
+     "OTCB:91282CNX5",
+     "OTCB:9128285M8",
+     "OTCB:912810UC0",
+     "OTCB:9128286B1",
+     "OTCB:91282CPA3",
+     "OTCB:91282CNN7",
+     "OTCB:91282CJN2",
+     "OTCB:91282CLQ2",
+     "OTCB:91282CCV1",
+     "FWB:US912810TT5",
+     "OTCB:9128283F5",
+     "OTCB:91282CLL3",
+     "OTCB:91282CJR3",
+     "OTCB:91282CCY5",
+     "OTCB:91282CAY7",
+     "GETTEX:A4EUVQ",
+     "OTCB:91282CNM9",
+     "OTCB:91282CDF5",
+     "OTCB:91282CNL1",
+     "OTCB:91282CQD6",
+     "OTCB:912810UM8",
+     "OTCB:91282CPK1",
+     "OTCB:91282CLC3",
+     "OTCB:91282CDL2",
+     "DUS:US91282CQJ3",
+     "OTCB:912810TN8",
+     "FWB:US912810TR9",
+     "OTCB:91282CNH0",
+     "OTCB:91282CMF5",
+     "OTCB:912810TL2",
+     "OTCB:91282CBB6",
+     "FWB:US91282CQN4",
+     "OTCB:91282CMN8",
+     "OTCB:91282CAD3",
+     "MUN:US912828Z94",
+     "OTCB:91282CJF9",
+     "OTCB:91282CJW2",
+     "OTCB:91282CFH9",
+     "DUS:US91282CDW8",
+     "OTCB:91282CPF2",
+     "OTCB:91282CLG4",
+     "OTCB:91282CBS9",
+     "OTCB:91282CNR8",
+     "OTCB:91282CHE4",
+     "OTCB:91282CGT2",
+     "OTCB:91282CQH7",
+     "OTCB:91282CCH2",
+     "OTCB:91282CEB3",
+     "OTCB:91282CMK4",
+     "MUN:US91282CAU5",
+     "OTCB:91282CNA5",
+     "OTCB:91282CNF4",
+     "OTCB:91282CJA0",
+     "OTCB:91282CEE7",
+     "OTCB:91282CKV2",
+     "OTCB:91282CDP3",
+     "OTCB:91282CNZ0",
+     "MUN:US912810SX7",
+     "OTCB:91282CPY1",
+     "OTCB:91282CKZ3",
+     "OTCB:91282CGP0",
+     "FWB:US91282CLD1",
+     "OTCB:91282CHX2",
+     "OTCB:91282CMT5",
+     "MUN:US9128286T2",
+     "OTCB:91282CPM7",
+     "OTCB:912810TA6",
+     "OTCB:91282CEV9",
+     "OTCB:91282CQF1",
+     "OTCB:91282CQG9",
+     "OTCB:91282CLZ2",
+     "OTCB:9128282R0",
+     "OTCB:91282CPE5",
+     "OTCB:91282CMC2",
+     "OTCB:912810UL0",
+     "OTCB:91282CAH4",
+     "OTCB:91282CLJ8",
+     "MUN:US912810SZ2",
+     "OTCB:91282CJX0",
+     "OTCB:91282CNJ6",
+     "FWB:US912810UP1",
+     "OTCB:91282CEW7",
+     "OTCB:91282CFC0",
+     "OTCB:91282CFM8",
+     "OTCB:91282CKN0",
+     "FWB:US91282CKW0",
+     "OTCB:91282CNW7",
+     "OTCB:912810SW9",
+     "OTCB:91282CHQ7",
+     "MUN:US91282CFU0",
+     "FWB:US91282CQY0",
+     "OTCB:912810TC2",
+     "OTCB:912810TG3",
+     "OTCB:912810TJ7",
+     "OTCB:912810TD0",
+     "OTCB:912810TU2",
+     "OTCB:91282CLU3",
+     "OTCB:91282CKF7",
+     "OTCB:91282CHZ7",
+     "FWB:US91282CHF1",
+     "OTCB:91282CQA2",
+     "OTCB:91282CMW8",
+     "OTCB:912810TW8",
+     "OTCB:91282CLM1",
+     "OTCB:91282CKC4",
+     "OTCB:91282CMR9",
+     "OTCB:912810TB4",
+     "OTCB:91282CMB4",
+     "OTCB:91282CGC9",
+     "OTCB:912810UT3",
+     "MUN:US91282CES6",
+     "OTCB:912810SE9",
+     "OTCB:912810ST6",
+     "OTCB:912810TZ1",
+     "OTCB:91282CKU4",
+     "OTCB:912810UB2",
+     "OTCB:91282CFY2",
+     "OTCB:91282CJQ5",
+     "OTCB:91282CQC8",
+     "DUS:US912828YB0",
+     "OTCB:912810UN6",
+     "FWB:US912810UU0",
+     "OTCB:912810UJ5",
+     "OTCB:912810TF5",
+     "OTCB:91282CGB1",
+     "OTCB:91282CHA2",
+     "OTCB:91282CHW4",
+     "OTCB:91282CHK0",
+     "OTCB:912810TQ1",
+     "FWB:US912810UD8",
+     "OTCB:91282CJM4",
+     "OTCB:91282CNY3",
+     "OTCB:91282CFL0",
+     "OTCB:912810SU3",
+     "OTCB:912810SF6",
+     "MUN:US912828ZV5",
+     "MUN:US912810SY5",
+     "OTCB:91282CJG7",
+     "FWB:US91282CHR5",
+     "OTCB:912810UF3",
+     "OTCB:91282CGJ4",
+     "OTCB:912810SC3",
+     "FWB:US91282CHJ3",
+     "OTCB:912810TS7",
+     "MUN:US912810SH2",
+     "DUS:US912810SD1",
+     "OTCB:91282CPQ8",
+     "OTCB:912810TM0",
+     "OTCB:91282CPR6",
+     "OTCB:912810SQ2",
+     "OTCB:912810TH1",
+     "MUN:US91282CFT3",
+     "OTCB:91282CGS4",
+     "OTCB:912810SA7",
+     "OTCB:91282CFJ5",
+     "OTCB:91282CGZ8",
+     "OTCB:912810UQ9",
+     "MUN:US912828YS3",
+     "OTCB:912810SS8",
+     "OTCB:91282CQB0",
+     "MUN:US912810SL3",
+     "OTCB:912810TK4",
+     "FINRA:FHLN4768896",
+     "OTCB:912810SP4",
+     "GETTEX:A4EVUG",
+     "OTCB:91282CPS4",
+     "MUN:US912810SK5",
+     "OTCB:912810SR0",
+     "OTCB:912810SN9",
+     "EUROTLX:US912810RB61",
+     "DUS:US912810SJ8",
+     "OTCB:912810RZ3",
+     "SWB:US912810FP85",
+     "OTCB:912810RY6",
+     "OTCB:912810RD2",
+     "EUROTLX:US912810QZ49",
+     "OTCB:912810RE0",
+     "OTCB:912810RJ9",
+     "FINRA:FNMA5059249",
+     "EUROTLX:US912810RC45",
+     "FWB:US91282CQK0",
+     "OTCB:912810RT7",
+     "OTCB:912810QH4",
+     "OTCB:912810RG5",
+     "OTCB:912810RH3",
+     "DUS:US912810RV2",
+     "OTCB:912810QD3",
+     "OTCB:912810RS9",
+     "FINRA:FMCC3678727",
+     "EUROTLX:US912810QE10",
+     "SWB:US912810FF04",
+     "DUS:US912810RX8",
+     "OTCB:912810QY7",
+     "SWB:US912810QK79",
+     "OTCB:912810RN0",
+     "OTCB:912810RQ3",
+     "OTCB:912810RM2",
+     "OTCB:912810RK6",
+     "FINRA:FNMA5025276",
+     "OTCB:912810QC5",
+     "GETTEX:A4EVFB",
+     "OTCB:912810RU4",
+     "EUROTLX:US912810QL52",
+     "FINRA:TMUS5190118",
+     "OTCB:912810QX9",
+     "FINRA:MS5983618",
+     "MUN:US298785KC9",
+     "OTCB:912810QU5",
+     "OTCB:912810QB7",
+     "FINRA:GS5985909",
+     "SWB:US912810PW27",
+     "EUROTLX:US912810QN19",
+     "FWB:US298785KL9",
+     "FINRA:MS6127562",
+     "FINRA:PNC5918799",
+     "FINRA:BUD4835362",
+     "DUS:US84615QAE3",
+     "FINRA:BA4983330",
+     "FINRA:BA4983328",
+     "FINRA:JPM6284309",
+     "FINRA:GS6285608",
+     "OTCB:912810RP5",
+     "FWB:US91282CQQ7",
+     "FINRA:BAC4629078",
+     "OTCB:912810QW1",
+     "FINRA:MS5795504",
+     "FINRA:FMCC3678899",
+     "MUN:US459058KA0",
+     "FWB:US459058LQ4",
+     "FINRA:GS4968016",
+     "GETTEX:A4EVEX",
+     "FINRA:GS6205681",
+     "MUN:US459058KQ5",
+     "MUN:US6051GJT7",
+     "OTCB:912810PX0",
+     "FWB:US91087BBQ2",
+     "FINRA:FB6383871",
+     "MUN:US172967NN7",
+     "FINRA:BAC4657661",
+     "MUN:US6051GJA8",
+     "SWB:US06051GHZ54",
+     "FINRA:CSCO5758315",
+     "FINRA:ABBV5084327",
+     "FINRA:AMZN6336477",
+     "FINRA:AMZN6336481",
+     "SWB:GOSL",
+     "FWB:US459058LR2",
+     "OTCB:912810QS0",
+     "FWB:US45167GR8",
+     "FINRA:FMCC5617564",
+     "FWB:US298785KG0",
+     "FINRA:FNMA.RO",
+     "FINRA:BUD4835364",
+     "FINRA:MS5852807",
+     "FINRA:CVS4607885",
+     "FINRA:BAC5984340",
+     "LUXSE:US452151LF83",
+     "SWB:US912810FM54",
+     "SWB:US912810QA97",
+     "FWB:US500769KN3",
+     "FINRA:AVGO5015635",
+     "MUN:US748149AR2",
+     "MUN:US95000U2M4",
+     "MUN:US37833BX7",
+     "OTCB:912810QT8",
+     "FINRA:JPM4881195",
+     "FINRA:JPM6284310",
+     "FINRA:GOOG6308907",
+     "FWB:US459058LF8",
+     "FINRA:FOXR4966295",
+     "FINRA:MS4938172",
+     "MUN:US35240AQ3",
+     "FINRA:FB6383866",
+     "FINRA:AMZN4531864",
+     "LUXSE:US459058LY71",
+     "MUN:US31162DR8",
+     "MUN:US4581X0EH7",
+     "FWB:US95000U3D3",
+     "MUN:US6051GGR4",
+     "FINRA:GS5796303",
+     "FWB:US500769KP8",
+     "MUN:US459058LU5",
+     "FINRA:AMZN6336483",
+     "FINRA:AVGO6212822",
+     "FINRA:JPM6054521",
+     "FINRA:JPM5917543",
+     "DUS:US38141GFD1",
+     "LUXSE:US459058KT95",
+     "MUN:US4581X0EW4",
+     "FINRA:MSFT4996721",
+     "FINRA:T5046545",
+     "MUN:US95000U3B7",
+     "DUS:US84615QAJ2",
+     "FINRA:PFE5588843",
+     "FWB:US500769KM5",
+     "DUS:US84615QAC7",
+     "FINRA:JPM5983668",
+     "FINRA:CVS4607884",
+     "FINRA:PFE5588590",
+     "FWB:US91087BBR0",
+     "FINRA:PNC5986388",
+     "MUN:US172967KA8",
+     "FINRA:T5046544",
+     "FINRA:FB6221364",
+     "MUN:US31162DT4",
+     "SWB:US06738ECE32",
+     "FWB:US91087BBS8",
+     "FINRA:JPM5983669",
+     "FWB:US683234D39",
+     "LUXSE:US25156PAC77",
+     "FINRA:PFE5588588",
+     "FINRA:ABBV5068387",
+     "MUN:US298785JU1",
+     "FWB:US91087BBE9",
+     "FINRA:ORCL6185639",
+     "SWB:US46647PAL04",
+     "FINRA:JPM6126574",
+     "FWB:US298785KN5",
+     "MUN:US91087BAV2",
+     "FINRA:JPM6368884",
+     "FWB:US298785KF2",
+     "MUN:US459058JN4",
+     "LUXSE:US459058KW25",
+     "MUN:US500769JW5",
+     "FINRA:TMUS5537477",
+     "SWB:US912810PU60",
+     "FINRA:C4970510",
+     "FINRA:AMZN6336474",
+     "MUN:US17327CAQ6",
+     "GETTEX:A4EVL4",
+     "SWB:US912810FJ26",
+     "FWB:USD4S46MLM5",
+     "DUS:US6051GJZ3",
+     "MUN:US6051GJB6",
+     "FINRA:AON5763643",
+     "SWB:US91086QBB32",
+     "FINRA:GS5985907",
+     "SWB:US437076AS19",
+     "DUS:US404280CL1",
+     "FINRA:T5242098",
+     "LUXSE:US3133XGAY07",
+     "FINRA:FB6221369",
+     "FINRA:FB6383864",
+     "FINRA:NEM5766136",
+     "FWB:US459056RA7",
+     "FINRA:TD6370065",
+     "FWB:US91087BBK5",
+     "MUN:US206RMT6",
+     "FINRA:CRM6337559",
+     "MUN:US61744YAK4",
+     "FINRA:GOOG5025306",
+     "FINRA:CMCS4729177",
+     "FINRA:AVGO6183496",
+     "FINRA:PFE5588844",
+     "FINRA:AMZN5182957",
+     "MUN:US46647PDH6",
+     "FWB:US95000U3F8",
+     "FINRA:BAC6303287",
+     "FINRA:CSCO5758317",
+     "FINRA:ORCL6302045",
+     "FWB:US45167FZ1",
+     "MUN:US6051GGC7",
+     "FINRA:ORCL6302374",
+     "FWB:US731011AY8",
+     "FINRA:BAC5922969",
+     "DUS:US4581X0CY2",
+     "FWB:US459058LL5",
+     "MUN:US91159HJN1",
+     "FWB:US298785JW7",
+     "FWB:US298785KA3",
+     "MUN:US14040HBW4",
+     "FINRA:AER5286241",
+     "FINRA:GOOG6308428",
+     "FWB:US298785KJ4",
+     "FWB:US45167GL1",
+     "FINRA:NVDA6427661",
+     "MUN:US38148YAA6",
+     "FINRA:PCG5002761",
+     "SWB:US6174468U61",
+     "FINRA:MCHP5767179",
+     "FINRA:KMI4188480",
+     "FINRA:MS5735011",
+     "MUN:US298785KP0",
+     "FWB:US46647PDR4",
+     "MUN:US459058JR5",
+     "SWB:US337738AU25",
+     "FWB:US500769KK9",
+     "FWB:US4581X0EX2",
+     "FWB:US298785KT2",
+     "FINRA:ORCL6302370",
+     "FINRA:AMZN4531862",
+     "FINRA:KFW6021428",
+     "MUN:US6051GKA6",
+     "MUN:CFUJ",
+     "FINRA:ORCL6185589",
+     "DUS:US37045VAF7",
+     "FWB:US459058KU6",
+     "MUN:US46647PCU8",
+     "FWB:US298785KE5",
+     "MUN:US459058LT8",
+     "FWB:US500769JY1",
+     "FINRA:TFC6290956",
+     "FINRA:EDP4851468",
+     "FWB:US219868CP9",
+     "MUN:US14040HCY9",
+     "FINRA:ABBV5068386",
+     "FINRA:CVS4608028",
+     "DUS:US84615QAG8",
+     "FINRA:HII5939588",
+     "MUN:US913017CY3",
+     "FWB:US95000U3E1",
+     "FINRA:FB6221367",
+     "FINRA:FB6383867",
+     "FINRA:HBC5467206",
+     "MUN:US95000U2Z5",
+     "FINRA:FB6221365",
+     "DUS:US84615QAA1",
+     "FINRA:FB6383870",
+     "FWB:US298785KH8",
+     "FINRA:AER5286246",
+     "FINRA:ABT6321056",
+     "FWB:US91087BBC3",
+     "FINRA:MSFT5152920",
+     "FINRA:MCD6017955",
+     "FINRA:MS4971767",
+     "FWB:US500769KQ6",
+     "FINRA:GM5973484",
+     "FINRA:GOOG6224228",
+     "FINRA:JPM6206826",
+     "FINRA:AMZN6237347",
+     "FINRA:JPM5793799",
+     "LUXSE:US459058JG93",
+     "FINRA:DIS4911247",
+     "FINRA:TMUS5475162",
+     "MUN:US715638DF6",
+     "FINRA:MS5983619",
+     "MUN:US6051GGA1",
+     "FINRA:BP5585667",
+     "FINRA:CRM6337487",
+     "LUXSE:US748148SJ30",
+     "FWB:US46514BRM1",
+     "FINRA:WFC4903230",
+     "FINRA:TD5375311",
+     "DUS:JNJK",
+     "MUN:SOBM",
+     "MUN:US731011AV4",
+     "FWB:US45167GK3",
+     "FINRA:BCE5584816",
+     "SWB:US03523TBF49",
+     "FINRA:D4972849",
+     "FINRA:BAC5282268",
+     "FINRA:CMCS5406980",
+     "FINRA:MS6054508",
+     "MUN:US46647PBP0",
+     "MUN:US46647PAM8",
+     "EUROTLX:US912810FE39",
+     "FINRA:PNC5735842",
+     "FINRA:TOT5885577",
+     "FINRA:LYG4560553",
+     "FINRA:BK5850925",
+     "FINRA:RY5524639",
+     "FINRA:INTC4914062",
+     "FINRA:CMCS5407814",
+     "FINRA:PCG5011985",
+     "SWB:US06051GJE08",
+     "FINRA:BAC6369826",
+     "MUN:US46647PDU7",
+     "MUN:US31162DS6",
+     "FINRA:ORCL4972623",
+     "FINRA:ORCL6302372",
+     "FWB:US45167FW8",
+     "FINRA:ORCL6302044",
+     "FINRA:MS5795505",
+     "MUN:US3523TBV9",
+     "MUN:DWDY",
+     "SWB:US168863DT21",
+     "SIX:US812.USD",
+     "FINRA:BNPQF4714623",
+     "FWB:US857524AH5",
+     "FWB:US11070TAP3",
+     "FINRA:NFLX4826528",
+     "FINRA:NVDA6427659",
+     "FINRA:COF5992182",
+     "FINRA:ORCL6302371",
+     "FINRA:WFC5735163",
+     "MUN:US4581X0DC9",
+     "MUN:US92343VGJ7",
+     "FINRA:GS6410615",
+     "MUN:WRDL",
+     "FINRA:MS6209778",
+     "FINRA:FB5522168",
+     "MUN:US298785KR6",
+     "FWB:US45167GH0",
+     "MUN:US251526CS6",
+     "FINRA:GM5784622",
+     "MUN:US126650DG2"
+    ],
+    "body": {
+     "totalCount": 572,
+     "data": [
+      {
+       "s": "OTCB:912810TN8",
+       "d": [
+        "the-united-states-of-america"
+       ]
+      },
+      {
+       "s": "OTCB:91282CBB6",
+       "d": [
+        "the-united-states-of-america"
+       ]
+      },
+      {
+       "s": "OTCB:912810TD0",
+       "d": [
+        "the-united-states-of-america"
+       ]
+      },
+      {
+       "s": "GETTEX:A4EVFB",
+       "d": [
+        "the-united-states-of-america"
+       ]
+      },
+      {
+       "s": "MUN:US298785KC9",
+       "d": [
+        "european-investment-bank-17-snr-bds-15-11-2024-aud1000-regs"
+       ]
+      },
+      {
+       "s": "FINRA:MS6127562",
+       "d": [
+        ""
+       ]
+      },
+      {
+       "s": "FINRA:MSFT4996721",
+       "d": [
+        "microsoft"
+       ]
+      },
+      {
+       "s": "MUN:US91159HJN1",
+       "d": [
+        "us-bancorp"
+       ]
+      },
+      {
+       "s": "MUN:US459058JR5",
+       "d": [
+        "international-bank-for-rec-and-dev-33-snr-nts-14-08-2028-aud500000-100322"
+       ]
+      },
+      {
+       "s": "MUN:CFUJ",
+       "d": [
+        "citigroup"
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "tickers": [
+     "OTCB:91282CGH8",
+     "OTCB:91282CKQ3",
+     "OTCB:91282CLW9",
+     "OTCB:91282CPL9",
+     "OTCB:91282CMM0",
+     "OTCB:91282CPZ8",
+     "FWB:US91282CLF6",
+     "FWB:US91282CJZ5",
+     "OTCB:91282CNT4"
+    ],
+    "body": {
+     "totalCount": 9,
+     "data": [
+      {
+       "s": "OTCB:91282CGH8",
+       "d": [
+        "the-united-states-of-america"
+       ]
+      },
+      {
+       "s": "OTCB:91282CKQ3",
+       "d": [
+        "the-united-states-of-america"
+       ]
+      },
+      {
+       "s": "OTCB:91282CLW9",
+       "d": [
+        "the-united-states-of-america"
+       ]
+      },
+      {
+       "s": "OTCB:91282CPL9",
+       "d": [
+        "the-united-states-of-america"
+       ]
+      },
+      {
+       "s": "OTCB:91282CMM0",
+       "d": [
+        "the-united-states-of-america"
+       ]
+      },
+      {
+       "s": "OTCB:91282CPZ8",
+       "d": [
+        "the-united-states-of-america"
+       ]
+      },
+      {
+       "s": "FWB:US91282CLF6",
+       "d": [
+        "the-united-states-of-america"
+       ]
+      },
+      {
+       "s": "FWB:US91282CJZ5",
+       "d": [
+        "the-united-states-of-america"
+       ]
+      },
+      {
+       "s": "OTCB:91282CNT4",
+       "d": [
+        "the-united-states-of-america"
+       ]
+      }
+     ]
+    }
+   }
+  ],
+  "CBOE:VXX": [
+   {
+    "tickers": [
+     "LSE:BARC"
+    ],
+    "body": {
+     "totalCount": 1,
+     "data": [
+      {
+       "s": "LSE:BARC",
+       "d": [
+        "barclays"
+       ]
+      }
+     ]
+    }
+   }
+  ],
+  "NASDAQ:QQQ": [
+   {
+    "tickers": [
+     "NASDAQ:NVDA",
+     "NASDAQ:AAPL",
+     "NASDAQ:MSFT",
+     "NASDAQ:MU",
+     "NASDAQ:AMZN",
+     "NASDAQ:AMD",
+     "NASDAQ:META",
+     "NASDAQ:GOOGL",
+     "NASDAQ:TSLA",
+     "NASDAQ:GOOG",
+     "NASDAQ:SPCX",
+     "NASDAQ:WMT",
+     "NASDAQ:AVGO",
+     "NASDAQ:INTC",
+     "NASDAQ:COST",
+     "NASDAQ:PLTR",
+     "NASDAQ:CSCO",
+     "NASDAQ:LRCX",
+     "NASDAQ:AMAT",
+     "NASDAQ:NFLX",
+     "NASDAQ:PANW",
+     "NASDAQ:TXN",
+     "NASDAQ:AMGN",
+     "NASDAQ:CRWD",
+     "NASDAQ:LIN",
+     "NASDAQ:KLAC",
+     "TSX:SHOP",
+     "NASDAQ:MRVL",
+     "NASDAQ:GILD",
+     "NASDAQ:ADI",
+     "NASDAQ:SNDK",
+     "NASDAQ:QCOM",
+     "NASDAQ:PEP",
+     "NASDAQ:TMUS",
+     "NASDAQ:ASML",
+     "NASDAQ:ISRG",
+     "NASDAQ:STX",
+     "NASDAQ:VRTX",
+     "NASDAQ:FTNT",
+     "NASDAQ:BKNG",
+     "NASDAQ:WDC",
+     "NASDAQ:ADP",
+     "NASDAQ:SBUX",
+     "NASDAQ:MAR",
+     "NASDAQ:ARM",
+     "NASDAQ:ADBE",
+     "NASDAQ:CEG",
+     "NASDAQ:MELI",
+     "NASDAQ:CSX",
+     "NASDAQ:MNST",
+     "NASDAQ:INTU",
+     "NASDAQ:CDNS",
+     "NASDAQ:SNPS",
+     "NASDAQ:MRNA",
+     "NASDAQ:CTAS",
+     "NASDAQ:DDOG",
+     "NASDAQ:MDLZ",
+     "NASDAQ:APP",
+     "NASDAQ:REGN",
+     "NASDAQ:CMCSA",
+     "NASDAQ:DASH",
+     "NASDAQ:ROST",
+     "NASDAQ:LITE",
+     "NASDAQ:ABNB",
+     "NASDAQ:ORLY",
+     "NASDAQ:AEP",
+     "NASDAQ:HON",
+     "NASDAQ:MPWR",
+     "NASDAQ:FAST",
+     "NASDAQ:PCAR",
+     "NASDAQ:NXPI",
+     "NASDAQ:FANG",
+     "NASDAQ:BKR",
+     "NASDAQ:PDD",
+     "NASDAQ:HONA",
+     "NASDAQ:TER",
+     "NASDAQ:ADSK",
+     "NASDAQ:MSTR",
+     "NASDAQ:ALAB",
+     "NASDAQ:CCEP",
+     "NASDAQ:PYPL",
+     "NASDAQ:XEL",
+     "NASDAQ:KDP",
+     "NASDAQ:EXC",
+     "NASDAQ:IDXX",
+     "TSX:TRI",
+     "NASDAQ:MCHP",
+     "NASDAQ:PAYX",
+     "NASDAQ:NBIS",
+     "NASDAQ:ODFL",
+     "NASDAQ:TTWO",
+     "NASDAQ:ROP",
+     "NASDAQ:WDAY",
+     "BME:FER",
+     "NASDAQ:DXCM",
+     "NASDAQ:AXON",
+     "NASDAQ:GEHC",
+     "NASDAQ:ALNY",
+     "NASDAQ:RKLB",
+     "NASDAQ:CRWV",
+     "NASDAQ:CPRT",
+     "NYSE:IVZ"
+    ],
+    "body": {
+     "totalCount": 102,
+     "data": [
+      {
+       "s": "NASDAQ:NVDA",
+       "d": [
+        "nvidia"
+       ]
+      },
+      {
+       "s": "NASDAQ:AAPL",
+       "d": [
+        "apple"
+       ]
+      },
+      {
+       "s": "NASDAQ:MSFT",
+       "d": [
+        "microsoft"
+       ]
+      },
+      {
+       "s": "NASDAQ:MU",
+       "d": [
+        "micron-technology"
+       ]
+      },
+      {
+       "s": "NASDAQ:AMZN",
+       "d": [
+        "amazon"
+       ]
+      },
+      {
+       "s": "NASDAQ:AMD",
+       "d": [
+        "advanced-micro-devices"
+       ]
+      },
+      {
+       "s": "NASDAQ:META",
+       "d": [
+        "meta-platforms"
+       ]
+      },
+      {
+       "s": "NASDAQ:GOOGL",
+       "d": [
+        "alphabet"
+       ]
+      },
+      {
+       "s": "NASDAQ:TSLA",
+       "d": [
+        "tesla"
+       ]
+      },
+      {
+       "s": "NASDAQ:GOOG",
+       "d": [
+        "alphabet"
+       ]
+      },
+      {
+       "s": "NASDAQ:SPCX",
+       "d": [
+        "spacex"
+       ]
+      },
+      {
+       "s": "NASDAQ:WMT",
+       "d": [
+        "walmart"
+       ]
+      },
+      {
+       "s": "NASDAQ:AVGO",
+       "d": [
+        "broadcom"
+       ]
+      },
+      {
+       "s": "NASDAQ:INTC",
+       "d": [
+        "intel"
+       ]
+      },
+      {
+       "s": "NASDAQ:COST",
+       "d": [
+        "costco-wholesale"
+       ]
+      },
+      {
+       "s": "NASDAQ:PLTR",
+       "d": [
+        "palantir"
+       ]
+      },
+      {
+       "s": "NASDAQ:CSCO",
+       "d": [
+        "cisco"
+       ]
+      },
+      {
+       "s": "NASDAQ:LRCX",
+       "d": [
+        "lam-research"
+       ]
+      },
+      {
+       "s": "NASDAQ:AMAT",
+       "d": [
+        "applied-materials"
+       ]
+      },
+      {
+       "s": "NASDAQ:NFLX",
+       "d": [
+        "netflix"
+       ]
+      },
+      {
+       "s": "NASDAQ:PANW",
+       "d": [
+        "palo-alto-networks"
+       ]
+      },
+      {
+       "s": "NASDAQ:TXN",
+       "d": [
+        "texas-instruments"
+       ]
+      },
+      {
+       "s": "NASDAQ:AMGN",
+       "d": [
+        "amgen"
+       ]
+      },
+      {
+       "s": "NASDAQ:CRWD",
+       "d": [
+        "crowdstrike"
+       ]
+      },
+      {
+       "s": "NASDAQ:LIN",
+       "d": [
+        "linde"
+       ]
+      },
+      {
+       "s": "NASDAQ:KLAC",
+       "d": [
+        "kla-tencor"
+       ]
+      },
+      {
+       "s": "TSX:SHOP",
+       "d": [
+        "shopify"
+       ]
+      },
+      {
+       "s": "NASDAQ:MRVL",
+       "d": [
+        "marvell-tech"
+       ]
+      },
+      {
+       "s": "NASDAQ:GILD",
+       "d": [
+        "gilead"
+       ]
+      },
+      {
+       "s": "NASDAQ:ADI",
+       "d": [
+        "analog-devices"
+       ]
+      },
+      {
+       "s": "NASDAQ:SNDK",
+       "d": [
+        "sandisk"
+       ]
+      },
+      {
+       "s": "NASDAQ:QCOM",
+       "d": [
+        "qualcomm"
+       ]
+      },
+      {
+       "s": "NASDAQ:PEP",
+       "d": [
+        "pepsico"
+       ]
+      },
+      {
+       "s": "NASDAQ:TMUS",
+       "d": [
+        "t-mobile"
+       ]
+      },
+      {
+       "s": "NASDAQ:ASML",
+       "d": [
+        "asml"
+       ]
+      },
+      {
+       "s": "NASDAQ:ISRG",
+       "d": [
+        "intuitive-surgical"
+       ]
+      },
+      {
+       "s": "NASDAQ:STX",
+       "d": [
+        "seagate"
+       ]
+      },
+      {
+       "s": "NASDAQ:VRTX",
+       "d": [
+        "vertex-pharmaceutical"
+       ]
+      },
+      {
+       "s": "NASDAQ:FTNT",
+       "d": [
+        "fortinet"
+       ]
+      },
+      {
+       "s": "NASDAQ:BKNG",
+       "d": [
+        "booking"
+       ]
+      },
+      {
+       "s": "NASDAQ:WDC",
+       "d": [
+        "webster-financial"
+       ]
+      },
+      {
+       "s": "NASDAQ:ADP",
+       "d": [
+        "automatic-data-processing"
+       ]
+      },
+      {
+       "s": "NASDAQ:SBUX",
+       "d": [
+        "starbucks"
+       ]
+      },
+      {
+       "s": "NASDAQ:MAR",
+       "d": [
+        "marriott"
+       ]
+      },
+      {
+       "s": "NASDAQ:ARM",
+       "d": [
+        "arm"
+       ]
+      },
+      {
+       "s": "NASDAQ:ADBE",
+       "d": [
+        "adobe"
+       ]
+      },
+      {
+       "s": "NASDAQ:CEG",
+       "d": [
+        "constellation-energy-cad-hedged-cibc-cdr"
+       ]
+      },
+      {
+       "s": "NASDAQ:MELI",
+       "d": [
+        "mercadolibre"
+       ]
+      },
+      {
+       "s": "NASDAQ:CSX",
+       "d": [
+        "csx"
+       ]
+      },
+      {
+       "s": "NASDAQ:MNST",
+       "d": [
+        "monster-beverage"
+       ]
+      },
+      {
+       "s": "NASDAQ:INTU",
+       "d": [
+        "intuit"
+       ]
+      },
+      {
+       "s": "NASDAQ:CDNS",
+       "d": [
+        "cadence-design-systems"
+       ]
+      },
+      {
+       "s": "NASDAQ:SNPS",
+       "d": [
+        "synopsys"
+       ]
+      },
+      {
+       "s": "NASDAQ:MRNA",
+       "d": [
+        "moderna"
+       ]
+      },
+      {
+       "s": "NASDAQ:CTAS",
+       "d": [
+        "cintas"
+       ]
+      },
+      {
+       "s": "NASDAQ:DDOG",
+       "d": [
+        "datadog"
+       ]
+      },
+      {
+       "s": "NASDAQ:MDLZ",
+       "d": [
+        "mondelez"
+       ]
+      },
+      {
+       "s": "NASDAQ:APP",
+       "d": [
+        "applovin-cdr-cad-hedged"
+       ]
+      },
+      {
+       "s": "NASDAQ:REGN",
+       "d": [
+        "regeneron-pharmaceuticals"
+       ]
+      },
+      {
+       "s": "NASDAQ:CMCSA",
+       "d": [
+        "comcast"
+       ]
+      },
+      {
+       "s": "NASDAQ:DASH",
+       "d": [
+        "doordash"
+       ]
+      },
+      {
+       "s": "NASDAQ:ROST",
+       "d": [
+        "ross-stores"
+       ]
+      },
+      {
+       "s": "NASDAQ:LITE",
+       "d": [
+        "lumentum-hldgs"
+       ]
+      },
+      {
+       "s": "NASDAQ:ABNB",
+       "d": [
+        "airbnb"
+       ]
+      },
+      {
+       "s": "NASDAQ:ORLY",
+       "d": [
+        "o-reilly-auto"
+       ]
+      },
+      {
+       "s": "NASDAQ:AEP",
+       "d": [
+        "american-electric-power"
+       ]
+      },
+      {
+       "s": "NASDAQ:HON",
+       "d": [
+        "honeywell"
+       ]
+      },
+      {
+       "s": "NASDAQ:MPWR",
+       "d": [
+        "monolithic-power-system"
+       ]
+      },
+      {
+       "s": "NASDAQ:FAST",
+       "d": [
+        "fastenal"
+       ]
+      },
+      {
+       "s": "NASDAQ:PCAR",
+       "d": [
+        "paccar"
+       ]
+      },
+      {
+       "s": "NASDAQ:NXPI",
+       "d": [
+        "nxp-semiconductors"
+       ]
+      },
+      {
+       "s": "NASDAQ:FANG",
+       "d": [
+        "diamondback"
+       ]
+      },
+      {
+       "s": "NASDAQ:BKR",
+       "d": [
+        "baker-hughes"
+       ]
+      },
+      {
+       "s": "NASDAQ:PDD",
+       "d": [
+        "pinduoduo"
+       ]
+      },
+      {
+       "s": "NASDAQ:HONA",
+       "d": [
+        ""
+       ]
+      },
+      {
+       "s": "NASDAQ:TER",
+       "d": [
+        "teradyne"
+       ]
+      },
+      {
+       "s": "NASDAQ:ADSK",
+       "d": [
+        "autodesk"
+       ]
+      },
+      {
+       "s": "NASDAQ:MSTR",
+       "d": [
+        "strategy-cad-hedged-cibc-cdr"
+       ]
+      },
+      {
+       "s": "NASDAQ:ALAB",
+       "d": [
+        "astera-labs"
+       ]
+      },
+      {
+       "s": "NASDAQ:CCEP",
+       "d": [
+        "coca-cola"
+       ]
+      },
+      {
+       "s": "NASDAQ:PYPL",
+       "d": [
+        "paypal"
+       ]
+      },
+      {
+       "s": "NASDAQ:XEL",
+       "d": [
+        "xcel-energy"
+       ]
+      },
+      {
+       "s": "NASDAQ:KDP",
+       "d": [
+        "keurig-dr-pepper"
+       ]
+      },
+      {
+       "s": "NASDAQ:EXC",
+       "d": [
+        "exelon"
+       ]
+      },
+      {
+       "s": "NASDAQ:IDXX",
+       "d": [
+        "idexx-laboratories"
+       ]
+      },
+      {
+       "s": "TSX:TRI",
+       "d": [
+        "thomson-reuters"
+       ]
+      },
+      {
+       "s": "NASDAQ:MCHP",
+       "d": [
+        "microchip-technology"
+       ]
+      },
+      {
+       "s": "NASDAQ:PAYX",
+       "d": [
+        "paychex"
+       ]
+      },
+      {
+       "s": "NASDAQ:NBIS",
+       "d": [
+        "nebius-group-nv"
+       ]
+      },
+      {
+       "s": "NASDAQ:ODFL",
+       "d": [
+        "old-dominion"
+       ]
+      },
+      {
+       "s": "NASDAQ:TTWO",
+       "d": [
+        "take-two-interactive-software"
+       ]
+      },
+      {
+       "s": "NASDAQ:ROP",
+       "d": [
+        "roper-technologies"
+       ]
+      },
+      {
+       "s": "NASDAQ:WDAY",
+       "d": [
+        "workday"
+       ]
+      },
+      {
+       "s": "BME:FER",
+       "d": [
+        "ferrovial"
+       ]
+      },
+      {
+       "s": "NASDAQ:DXCM",
+       "d": [
+        "dexcom"
+       ]
+      },
+      {
+       "s": "NASDAQ:AXON",
+       "d": [
+        "axon-enterprise"
+       ]
+      },
+      {
+       "s": "NASDAQ:GEHC",
+       "d": [
+        "ge-healthcare-technologies"
+       ]
+      },
+      {
+       "s": "NASDAQ:ALNY",
+       "d": [
+        "alnylam-pharmaceuticals"
+       ]
+      },
+      {
+       "s": "NASDAQ:RKLB",
+       "d": [
+        "rocket-lab"
+       ]
+      },
+      {
+       "s": "NASDAQ:CRWV",
+       "d": [
+        "coreweave"
+       ]
+      },
+      {
+       "s": "NASDAQ:CPRT",
+       "d": [
+        "copart"
+       ]
+      },
+      {
+       "s": "NYSE:IVZ",
+       "d": [
+        "invesco"
+       ]
+      }
+     ]
+    }
+   }
+  ],
+  "NASDAQ:TLT": [
+   {
+    "tickers": [
+     "OTCB:912810UK2",
+     "FWB:US912810UA4",
+     "FWB:US912810UU0",
+     "OTCB:912810TV0",
+     "SWB:US912810TX63",
+     "FWB:US912810TT5",
+     "OTCB:912810UC0",
+     "OTCB:912810UR7",
+     "OTCB:912810UG1",
+     "FWB:US912810UP1",
+     "OTCB:912810UE6",
+     "OTCB:912810TB4",
+     "OTCB:912810UM8",
+     "MUN:US912810SZ2",
+     "FWB:US912810TR9",
+     "OTCB:912810TL2",
+     "OTCB:912810TN8",
+     "OTCB:US30Y",
+     "OTCB:912810SU3",
+     "DUS:US912810SD1",
+     "OTCB:912810SC3",
+     "OTCB:912810SP4",
+     "OTCB:912810SF6",
+     "OTCB:912810SS8",
+     "OTCB:912810SA7",
+     "DUS:US912810SJ8",
+     "OTCB:912810SE9",
+     "MUN:US912810SL3",
+     "OTCB:912810RZ3",
+     "OTCB:912810TD0",
+     "OTCB:912810TJ7",
+     "OTCB:912810TG3",
+     "MUN:US912810SH2",
+     "OTCB:912810SN9",
+     "MUN:US912810SX7",
+     "DUS:US912810RV2",
+     "OTCB:912810RY6",
+     "MUN:US912810SK5",
+     "OTCB:912810RU4",
+     "OTCB:912810RS9",
+     "OTCB:912810RQ3",
+     "OTCB:912810UJ5",
+     "OTCB:912810UN6",
+     "OTCB:912810RH3",
+     "OTCB:912810RK6",
+     "OTCB:912810RG5",
+     "OTCB:912810RJ9",
+     "NYSE:BLK"
+    ],
+    "body": {
+     "totalCount": 48,
+     "data": [
+      {
+       "s": "OTCB:912810UK2",
+       "d": [
+        "the-united-states-of-america"
+       ]
+      },
+      {
+       "s": "FWB:US912810UU0",
+       "d": [
+        "the-united-states-of-america"
+       ]
+      },
+      {
+       "s": "OTCB:912810TV0",
+       "d": [
+        "the-united-states-of-america"
+       ]
+      },
+      {
+       "s": "OTCB:912810UR7",
+       "d": [
+        "the-united-states-of-america"
+       ]
+      },
+      {
+       "s": "FWB:US912810UP1",
+       "d": [
+        "the-united-states-of-america"
+       ]
+      },
+      {
+       "s": "OTCB:912810TB4",
+       "d": [
+        "the-united-states-of-america"
+       ]
+      },
+      {
+       "s": "FWB:US912810TR9",
+       "d": [
+        "the-united-states-of-america"
+       ]
+      },
+      {
+       "s": "DUS:US912810SD1",
+       "d": [
+        "the-united-states-of-america"
+       ]
+      },
+      {
+       "s": "OTCB:912810SF6",
+       "d": [
+        "the-united-states-of-america"
+       ]
+      },
+      {
+       "s": "MUN:US912810SH2",
+       "d": [
+        "the-united-states-of-america"
+       ]
+      },
+      {
+       "s": "NYSE:BLK",
+       "d": [
+        "blackrock"
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "tickers": [
+     "FWB:US912810UA4",
+     "SWB:US912810TX63",
+     "FWB:US912810TT5",
+     "OTCB:912810UC0",
+     "OTCB:912810UG1"
+    ],
+    "body": {
+     "totalCount": 5,
+     "data": [
+      {
+       "s": "FWB:US912810UA4",
+       "d": [
+        "the-united-states-of-america"
+       ]
+      },
+      {
+       "s": "SWB:US912810TX63",
+       "d": [
+        "the-united-states-of-america"
+       ]
+      },
+      {
+       "s": "FWB:US912810TT5",
+       "d": [
+        "the-united-states-of-america"
+       ]
+      },
+      {
+       "s": "OTCB:912810UC0",
+       "d": [
+        "the-united-states-of-america"
+       ]
+      },
+      {
+       "s": "OTCB:912810UG1",
+       "d": [
+        "the-united-states-of-america"
+       ]
+      }
+     ]
+    }
+   }
+  ],
+  "AMEX:GLD": []
+ }
+}

@@ -36,6 +36,7 @@ import type {
   FinancialsQuoteClient,
   FinancialsSourcesContext,
   FinancialsSymbolDescriptionClient,
+  FinancialsSymbolLogoClient,
   FinancialsYahooClient,
   GatedSource,
   NormalizeTradingViewFund,
@@ -72,6 +73,7 @@ import {
   type QuoteSocketFactory,
 } from './tradingview-quote.ts';
 import { TradingViewSymbolDescriptionClient } from './tradingview-symbol-description.ts';
+import { TradingViewSymbolLogoClient } from './tradingview-symbol-logos.ts';
 import { YahooDividendsClient } from './yahoo-dividends.ts';
 
 /**
@@ -136,6 +138,8 @@ export interface FinancialsWorkerDependencies {
   yahooClient?: FinancialsYahooClient | null;
   /** The quote step's About source; `null` or absent keeps the quote's text. */
   symbolDescriptionClient?: FinancialsSymbolDescriptionClient | null;
+  /** The fund step's logo lookup; `null` or absent writes fund documents without logo ids. */
+  symbolLogoClient?: FinancialsSymbolLogoClient | null;
   normalizeQuote?: NormalizeTradingViewQuote;
   normalizeYahoo?: NormalizeYahooDividends;
   normalizeFund?: NormalizeTradingViewFund;
@@ -148,6 +152,8 @@ export interface FinancialsWorkerDependencies {
   yahooFetch?: typeof fetch;
   /** `createFinancialsWorker` only: what its symbol description client fetches with. */
   symbolDescriptionFetch?: typeof fetch;
+  /** `createFinancialsWorker` only: what its logo lookup client fetches with. */
+  symbolLogoFetch?: typeof fetch;
 }
 
 const readErrorMessage = (error: unknown): string =>
@@ -223,6 +229,7 @@ export class FinancialsWorker {
       normalizeYahoo: dependencies.normalizeYahoo ?? normalizeYahooDividends,
       fund: null,
       normalizeFund: dependencies.normalizeFund ?? normalizeTradingViewFund,
+      symbolLogos: dependencies.symbolLogoClient ?? null,
       fundSeries: null,
       onStatementError: (error) => this.handleSourceStatementError(error),
     };
@@ -457,7 +464,9 @@ export class FinancialsWorker {
         tradingviewRequests,
         error: error ?? undefined,
       });
-    // A pass sends at most two requests (the companies' and the funds'), as far apart as passes.
+    // A pass sends at most two scan requests (the companies' and the funds'), as far apart as
+    // passes. The fund step's logo lookups go through their own client (1 s apart, no more after
+    // a failure in the pass) and are not counted here.
     let lastRequestEndedAt = Number.NEGATIVE_INFINITY;
     const fetchSpaced = async (
       tickers: string[],
@@ -666,7 +675,8 @@ export interface FinancialsWorkerSettings extends FinancialsWorkerOptions {
  * calls SEC must not, and no API pod ever opens a TradingView socket or asks Yahoo. A switched-off
  * client (or a runtime without a global WebSocket) is still built, disabled, so its status row
  * reads `disabled`. The quote, fund and fund series clients share one socket spacing. The symbol
- * description client is built while the quote or the fund switch is on.
+ * description client is built while the quote or the fund switch is on, the logo lookup client
+ * while the fund switch is on.
  */
 export const createFinancialsWorker = (
   db: Db,
@@ -677,6 +687,7 @@ export const createFinancialsWorker = (
     | 'quoteClient'
     | 'yahooClient'
     | 'symbolDescriptionClient'
+    | 'symbolLogoClient'
     | 'fundClient'
     | 'fundSeriesClient'
   > = {},
@@ -723,6 +734,9 @@ export const createFinancialsWorker = (
     settings.quoteEnabled || settings.fundEnabled
       ? new TradingViewSymbolDescriptionClient({ fetch: dependencies.symbolDescriptionFetch })
       : null;
+  const symbolLogoClient = settings.fundEnabled
+    ? new TradingViewSymbolLogoClient({ fetch: dependencies.symbolLogoFetch })
+    : null;
   return new FinancialsWorker(db, settings, {
     ...dependencies,
     sec,
@@ -731,5 +745,6 @@ export const createFinancialsWorker = (
     fundClient,
     fundSeriesClient,
     symbolDescriptionClient,
+    symbolLogoClient,
   });
 };

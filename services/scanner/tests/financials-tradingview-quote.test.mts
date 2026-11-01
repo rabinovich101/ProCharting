@@ -3,15 +3,21 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-import type {
-  TradingViewQuoteDocument,
-  TradingViewSegmentBreakdown,
+import {
+  TRADINGVIEW_VIEW_MODES,
+  type TradingViewQuoteDocument,
+  type TradingViewSegmentBreakdown,
 } from '../../../packages/scanner-core/src/financials/document.ts';
 import {
   normalizeTradingViewQuote,
   readTradingViewQuoteAsOf,
 } from '../../../packages/scanner-core/src/financials/normalize-tradingview-quote.ts';
-import { TRADINGVIEW_QUOTE_FIELDS } from '../../../packages/scanner-core/src/financials/tradingview-quote-fields.ts';
+import {
+  TRADINGVIEW_QUOTE_CAPITAL_STRUCTURE_FIELDS,
+  TRADINGVIEW_QUOTE_FIELDS,
+  TRADINGVIEW_QUOTE_GROUP_KEYS,
+  TRADINGVIEW_QUOTE_HISTORY_FIELDS,
+} from '../../../packages/scanner-core/src/financials/tradingview-quote-fields.ts';
 import { decodeQuoteFrames } from '../src/tradingview-quote-frames.ts';
 
 type CaptureTimeline = { dir: 'in' | 'out'; text: string }[];
@@ -33,6 +39,15 @@ const capture = readCapture('tradingview-quote-frames.json') as {
  * descriptions are length-preserving stand-ins (`provenance` in the file).
  */
 const revisionTwoCapture = readCapture('tradingview-quote-frames-revision-2.json') as {
+  timeline: CaptureTimeline;
+};
+
+/**
+ * One live quote session of 2026-10-31 with all 129 fields (content revision 3): the fixture
+ * tickers, JPM, HSBC (banking), TRV, PGR (insurance), O, SCHW (other) and NYSE:B, the largest
+ * answer. Its business descriptions are length-preserving stand-ins (`provenance` in the file).
+ */
+const revisionThreeCapture = readCapture('tradingview-quote-frames-revision-3.json') as {
   timeline: CaptureTimeline;
 };
 
@@ -73,6 +88,8 @@ const valuesByTicker = mergeValues(quoteFrames);
 const tmValues = mergeValues(readQuoteFrames(capture.dividendTypes.messages)).get('NYSE:TM')!;
 const revisionTwoFrames = readQuoteFrames(readReceived(revisionTwoCapture.timeline));
 const revisionTwoValuesByTicker = mergeValues(revisionTwoFrames);
+const revisionThreeFrames = readQuoteFrames(readReceived(revisionThreeCapture.timeline));
+const revisionThreeValuesByTicker = mergeValues(revisionThreeFrames);
 
 const readValues = (ticker: string): Record<string, unknown> => {
   const values = valuesByTicker.get(ticker);
@@ -83,6 +100,12 @@ const readValues = (ticker: string): Record<string, unknown> => {
 const readRevisionTwoValues = (ticker: string): Record<string, unknown> => {
   const values = revisionTwoValuesByTicker.get(ticker);
   assert.ok(values, `${ticker} is not in the revision-2 capture`);
+  return values;
+};
+
+const readRevisionThreeValues = (ticker: string): Record<string, unknown> => {
+  const values = revisionThreeValuesByTicker.get(ticker);
+  assert.ok(values, `${ticker} is not in the revision-3 capture`);
   return values;
 };
 
@@ -110,9 +133,9 @@ const readSetFields = (timeline: CaptureTimeline): string[] => {
   return setFields.p.slice(1);
 };
 
-test('the revision-2 capture asked for exactly TRADINGVIEW_QUOTE_FIELDS; 2026-10-11 the first 34', () => {
-  assert.equal(TRADINGVIEW_QUOTE_FIELDS.length, 40);
-  assert.deepEqual(TRADINGVIEW_QUOTE_FIELDS.slice(34), [
+test('the revision-3 capture asked for exactly TRADINGVIEW_QUOTE_FIELDS; older ones a prefix', () => {
+  assert.equal(TRADINGVIEW_QUOTE_FIELDS.length, 129);
+  assert.deepEqual(TRADINGVIEW_QUOTE_FIELDS.slice(34, 40), [
     'ceo',
     'founded',
     'web_site_url',
@@ -120,13 +143,29 @@ test('the revision-2 capture asked for exactly TRADINGVIEW_QUOTE_FIELDS; 2026-10
     'revenue_seg_by_business_h',
     'revenue_seg_by_region_h',
   ]);
+  assert.deepEqual(TRADINGVIEW_QUOTE_FIELDS.slice(40, 52), [
+    'earnings_release_next_date_fy',
+    'report_type',
+    'fund_view_modes',
+    ...TRADINGVIEW_QUOTE_CAPITAL_STRUCTURE_FIELDS,
+    'total_revenue_fy_h',
+    'total_revenue_fq_h',
+    'cost_of_goods_fy_h',
+  ]);
+  assert.equal(TRADINGVIEW_QUOTE_FIELDS.length, 49 + 2 * TRADINGVIEW_QUOTE_HISTORY_FIELDS.length);
+  assert.equal(TRADINGVIEW_QUOTE_FIELDS.at(-1), 'unearned_premium_to_total_capital_fq_h');
   assert.deepEqual(
-    readSetFields(revisionTwoCapture.timeline),
+    readSetFields(revisionThreeCapture.timeline),
     [...TRADINGVIEW_QUOTE_FIELDS],
-    'the field list changed: recapture tradingview-quote-frames-revision-2.json',
+    'the field list changed: recapture tradingview-quote-frames-revision-3.json',
   );
-  // The list is append-only: the Phase 4 capture asked for its first 34 names, in order.
+  // The list is append-only: the revision-2 capture asked for its first 40 names and the Phase 4
+  // capture for its first 34, in order.
+  assert.deepEqual(readSetFields(revisionTwoCapture.timeline), TRADINGVIEW_QUOTE_FIELDS.slice(0, 40));
   assert.deepEqual(readSetFields(capture.timeline), TRADINGVIEW_QUOTE_FIELDS.slice(0, 34));
+  // None of the new fields is a group key: the canary and I7 never read them.
+  const groupKeys = Object.values(TRADINGVIEW_QUOTE_GROUP_KEYS).flat();
+  assert.ok(TRADINGVIEW_QUOTE_FIELDS.slice(40).every((field) => !groupKeys.includes(field)));
 });
 
 test('AAOI: the 48 annual Earnings cells, reported years then three forecast years', () => {
@@ -198,6 +237,7 @@ test('AAOI: 8 quarterly and 8 annual report dates by label, and the next report'
     releasedAt: 1_793_880_000_000, // 2026-11-05 12:00 UTC, "≈ Nov 5, 2026"
     publicationType: 10,
     annualReleasedAt: 1_803_513_600_000, // 2027-02-25, the first forecast year's "Feb 25, 2027"
+    annualExactReleasedAt: null, // not asked for on 2026-10-11
   });
   assert.equal(readTradingViewQuoteAsOf(aaoi), '2026-08-06');
   // A confirmed date carries another type: JPM's before-the-open report.
@@ -255,6 +295,7 @@ test('BH: stale annual points, no report dates, no payouts', () => {
     releasedAt: null,
     publicationType: null,
     annualReleasedAt: null,
+    annualExactReleasedAt: null,
   });
   assert.deepEqual(bh.dividends, []);
   assert.equal(readTradingViewQuoteAsOf(bh), null);
@@ -505,6 +546,7 @@ test('the text depends only on the values: frame order and key order change noth
   for (const [frames, merged] of [
     [quoteFrames, valuesByTicker],
     [revisionTwoFrames, revisionTwoValuesByTicker],
+    [revisionThreeFrames, revisionThreeValuesByTicker],
   ] as const) {
     for (const [ticker, values] of merged) {
       const expected = JSON.stringify(normalizeTradingViewQuote(ticker, values));
@@ -526,21 +568,22 @@ test('the text depends only on the values: frame order and key order change noth
 
 test('golden SHA-256 of every captured document', () => {
   // A changed hash means a changed stored text: every ready document would be rewritten once.
-  // 2026-10-11: revision 2 with both blocks `absent` (those fields were not asked for).
+  // 2026-10-11: revision 3 with the revision-2 blocks `absent` and the revision-3 ones empty
+  // (those fields were not asked for). Content revision 3 moved every hash of all three captures.
   const golden: Record<string, string> = {
-    'NASDAQ:AAOI': '1a9900dc1e8e24eccd90deacd7d2558496c453373b2c1a77ac7c0c40bc73fda3',
-    'NASDAQ:AAPL': '604ab0e560bb3bf7f20ab60a3c5daf16e59b516a3495ef276a9e6576208b05e0',
-    'NASDAQ:GOOGL': '1c6645f845fcc53a3f585d79571b84b3577f5897cae1f32dae41410aa7eab758',
-    'NASDAQ:MNST': '76f5e92a070104b3dfb04510ddf8b40f47cc53872a7588269a90d02efa8762e5',
-    'NASDAQ:MSFT': 'a13c75ac264da8241397f70653a40dfc5343c75626142a25f10db39f3f86efaf',
-    'NASDAQ:NVDA': 'e6b170078d4bc21c8a0232b0dffcfe45d15b2b13f05a9cdca31649cadd183d0e',
-    'NYSE:BH': '436d3a321a7d9aaf02f95639a38e3ff0cf1254984940c1f3a89df9a352591810',
-    'NYSE:BRK.B': '05766a6e64c59d463e198ea91762f548427497958a143f014bbd2c9f01d20eb8',
-    'NYSE:JPM': '30b296ac18271228c122e6500928e12506d98407e30b30e1d203f08a334a9e8d',
-    'NYSE:KO': '36b5d8cbf44e47b6b984d9e7c6f37f9f8f04b9f75a51596016166190abdfcec6',
-    'NYSE:O': 'e26935dd2dc1e5a8d5e54723bc322bc221741fb1ecb1ae3276b3cfc26ab0076e',
-    'NYSE:RIO': 'e4aa6a2be57dd80522caa04d7020ee27ba4a6c7b339379e87255182bc183298b',
-    'NYSE:TSM': '36b81563bd83080adec13240faab91030d642e50434ee7a95d25ac20b2d2e2a7',
+    'NASDAQ:AAOI': 'd1ce1b224d6bbec90e9d1629098d01f215a7d0e59f351e5a19a5a52346fb670c',
+    'NASDAQ:AAPL': '348e0b3cd07d644209486552bed8b34a2d4e546eac6e5fa9e2e9b26e189d916f',
+    'NASDAQ:GOOGL': 'd264cdcbfe6a689f4c18f97901f0a6b439b90cb2939458a669b33c63d7293efd',
+    'NASDAQ:MNST': '195cc0a7b088875a6643232c1c116df73d8399413b83528d077aa9df46007adb',
+    'NASDAQ:MSFT': '918045c88f09cbdfa44e1b49fe3759dd5a2fa236318ccb4612ab9bd107c3a501',
+    'NASDAQ:NVDA': 'feeed81f3d942ec036fd358cd2470f20423a9879c25925971da643ab58fac14f',
+    'NYSE:BH': 'cb576daef230b82a8ded7471abf309618e4f8553b1cc199a18d740507241dc47',
+    'NYSE:BRK.B': '9cf8e26ce9c550b22b4b54dd644b4347d3d380c79cff2c858d49f36067ce5639',
+    'NYSE:JPM': '588ad52d37b1aed9d3ee7527973888f083e48092ad90dc1ae0f8106514e80777',
+    'NYSE:KO': 'c1c2fe36a65ac0a2fd01de43dc2e291584aaf43346fb7d5d87082fc0ec200360',
+    'NYSE:O': '5e4bb9ac194a80abcbb94d23b18a022f61f4b9c32e1cec63bae980b5c9872b82',
+    'NYSE:RIO': 'acbf2b92a91810b80d27d9504ace4a3139565df823dbd38be3681ed118644c80',
+    'NYSE:TSM': '12fc675f23b0b97d4a283aeae35f1465e67fec4de06189425844a08ca102d3ed',
   };
   const actual = Object.fromEntries(
     [...valuesByTicker.keys()]
@@ -555,22 +598,22 @@ test('golden SHA-256 of every captured document', () => {
 
 test('golden SHA-256 of every document in the revision-2 capture', () => {
   const golden: Record<string, string> = {
-    'AMEX:SPY': '88642aa8b1115b1465f668f81e3abc5f91615908932a2ec21699a8057f0d97d4',
-    'NASDAQ:AAOI': 'a7df0ee97b20a5e4befacbb275bd4ec88cc7eea9ce1988eeb9f49077c7e63318',
-    'NASDAQ:AAPL': '687711b580b7970b06fdb001169ca347fd74530ba367f6a5ea4acce48a9f1f39',
-    'NASDAQ:GOOGL': 'd647cfe024cbf8af25a8521394006eed7548feada029f191b16647da96c6db49',
-    'NASDAQ:MNST': '3f82fcf82a53e10ee2c5ef390b3daa1e702ee97c63d4cce90f52b42353216e0e',
-    'NASDAQ:NVDA': '1095d6322869962fcb728c3cb5384c849b4acabf76a5073d2787555e023c76be',
-    'NYSE:B': '830870b08dee9071fb2c3f7066137b9712f8747aa3802b700f4880880b133813',
-    'NYSE:BRK.B': '66aac3442565d4de6c582810e4096eea25bc3475abf1e0c4941319f9f066dd4c',
-    'NYSE:JPM': 'fbf8ffbbef5b6cf54f6efeb9286c49b5720a3e6ff7089cd139e7193aefe0e78c',
-    'NYSE:KO': '55ec76ea4df4d5b640d20f52da9166002a56bf3f5ce77380e6cce98c99227baf',
-    'NYSE:MAIN': 'd9557381bd2b39d43726471de860754f1d3f27fe24348a00c8c5f1f4ed4a8a6c',
-    'NYSE:MFG': 'd0963111e3926ca07dd2c1b14590d6bc1d58c81dc0af700a95fcaaf9e03dbc3d',
-    'NYSE:ORCL': '53a5c77ac333e0caba93a667ef312eac880f70592acd2030394e2dbdcd3e4813',
-    'NYSE:TSM': '4b1fd79e99330b3aa2ef8780b06866626677dea6568f71b74efeb0f658d5a076',
-    'NYSE:XOM': 'a182befcc5bda281d36c57b8292c1780ef9c043169358d5a7b94807950a44fee',
-    'OTC:IDCBF': '70f323a689c2e2156d901431c028ef0e50296d7c4d843ca1c4a6442633bcd12b',
+    'AMEX:SPY': '019353845ea574325d5e4772a1ac57118838be9e490ca702aad0b8d3a1395ac2',
+    'NASDAQ:AAOI': 'bfef02d7816735e096ab10c28d258ac61d3aab988633253b13f4bc9d660f2682',
+    'NASDAQ:AAPL': '9260bdd2e79343de7438fff1f041a09a277a4a8f0ff5112f37ca34713eade77f',
+    'NASDAQ:GOOGL': 'c56f9f75c8d4ef2f8ce34af35c0e4088de86dbb93eab1a9f9dcac3ca8fcccb5f',
+    'NASDAQ:MNST': 'f68e3d884f6728087cfaf3aaab07ef3692c3d48a3c8923167c3bdbf4c3dd32d6',
+    'NASDAQ:NVDA': 'bd37ccce74413ba694a87b764fbfe1e5188b9a4b9627765fbac2c7affa5fd71a',
+    'NYSE:B': '939904e60b516f602a830401e43573f70ced61a82c031145554033aaf926c67e',
+    'NYSE:BRK.B': '6babf9d73f33a1b36f5f06d42c453f29be2611445e359384812cdd9c643a9ec0',
+    'NYSE:JPM': 'bc10201619fc96d3837e0d30488954ffaa07c1fc30bbb79e8c6278f03f897955',
+    'NYSE:KO': '72feca1e7828566a44cbc1c0a074a643309e9a0fecd71691e0488b959a9f9640',
+    'NYSE:MAIN': 'b4ec32630761fe71369375bc8de054b64706b753430d7a57a27e50272a48d1f7',
+    'NYSE:MFG': '41ba37d6dd9c5d548008543875c6b9c8576a98ff27d3180a7070f48d4b4e18d9',
+    'NYSE:ORCL': 'e2974e5cf62ff1a39c0ea7e3fb6f180923b0b22ffb2c39b96119ddf530ec3044',
+    'NYSE:TSM': '0f96989c5f35b9899721c92b30b1562ae36bc6ec1ec164d9031c94bab65327f7',
+    'NYSE:XOM': '6694305ed00f3d69915a4c22d87631f748ad7dc84ce92493deb22638d6522b0e',
+    'OTC:IDCBF': 'fb57e9e52840baf9faa6adec9c582642e2afd99c6775933666a4bd38e22cfa87',
   };
   const actual = Object.fromEntries(
     [...revisionTwoValuesByTicker.keys()]
@@ -633,10 +676,17 @@ const readGalleryRows = (
   );
 };
 
-test('both blocks are written after dividends, in a fixed key order, at revision 2', () => {
+test('the blocks are written after dividends, in a fixed key order, at revision 3', () => {
   const aaoi = normalizeRevisionTwo('NASDAQ:AAOI');
-  assert.equal(aaoi.contentRevision, 2);
-  assert.deepEqual(Object.keys(aaoi).slice(-3), ['dividends', 'profile', 'segments']);
+  assert.equal(aaoi.contentRevision, 3);
+  assert.deepEqual(Object.keys(aaoi).slice(-6), [
+    'dividends',
+    'profile',
+    'segments',
+    'layout',
+    'capitalStructure',
+    'history',
+  ]);
   assert.deepEqual(Object.keys(aaoi.profile!), ['status', 'ceo', 'founded', 'website', 'about']);
   assert.deepEqual(Object.keys(aaoi.segments!), ['bySource', 'byCountry']);
   assert.deepEqual(Object.keys(aaoi.segments!.bySource), ['status', 'periods', 'series']);
@@ -1126,4 +1176,261 @@ test('isolation: corrupt profile and segment fields change only their blocks, an
       assert.notEqual(segments?.byCountry.status, 'ok', ticker);
     }
   }
+});
+
+// ---------------------------------------------------------------------------------------------
+// Layout, capital structure, history and the annual release time (content revision 3), from
+// the 2026-10-31 capture
+// ---------------------------------------------------------------------------------------------
+
+const normalizeRevisionThree = (ticker: string): TradingViewQuoteDocument =>
+  normalizeTicker(ticker, readRevisionThreeValues(ticker));
+
+test("layout: TradingView's statement template and Overview branch, as sent", () => {
+  const layouts = Object.fromEntries(
+    [...revisionThreeValuesByTicker.keys()]
+      .sort()
+      .map((ticker) => {
+        const { reportType, viewMode } = normalizeRevisionThree(ticker).layout!;
+        return [ticker, `${reportType}/${viewMode}`];
+      }),
+  );
+  assert.deepEqual(layouts, {
+    'AMEX:SPY': 'null/etf',
+    'NASDAQ:AAOI': 'industrial/industrial',
+    'NASDAQ:AAPL': 'industrial/industrial',
+    'NASDAQ:GOOGL': 'industrial/industrial',
+    'NASDAQ:MNST': 'industrial/industrial',
+    'NASDAQ:MSFT': 'industrial/industrial',
+    'NASDAQ:NVDA': 'industrial/industrial',
+    'NYSE:B': 'industrial/industrial',
+    'NYSE:BRK.B': 'industrial/industrial',
+    'NYSE:HSBC': 'banking/banking',
+    'NYSE:JPM': 'banking/banking',
+    'NYSE:KO': 'industrial/industrial',
+    'NYSE:NUE': 'industrial/industrial',
+    'NYSE:O': 'other/other',
+    'NYSE:PGR': 'insurance/insurance',
+    'NYSE:SCHW': 'other/other',
+    'NYSE:TRV': 'insurance/insurance',
+    'NYSE:TSM': 'industrial/industrial',
+  });
+  // `fund_view_modes` arrives as an object, not as JSON text.
+  assert.deepEqual(readRevisionThreeValues('NYSE:JPM').fund_view_modes, {
+    traditional: ['banking'],
+  });
+  const read = (values: Record<string, unknown>) =>
+    normalizeTradingViewQuote('X:Y', { ...readValues('NASDAQ:AAOI'), ...values }).document!
+      .layout;
+  // Any name of TradingView's own enum, as sent.
+  for (const mode of TRADINGVIEW_VIEW_MODES) {
+    assert.deepEqual(read({ report_type: mode, fund_view_modes: { traditional: [mode] } }), {
+      reportType: mode,
+      viewMode: mode,
+    });
+  }
+  for (const value of [
+    'Banking',
+    ' banking',
+    'bank ing',
+    'reit',
+    '',
+    7,
+    ['banking'],
+    { banking: 1 },
+  ]) {
+    assert.equal(read({ report_type: value }).reportType, null, JSON.stringify(value));
+  }
+  for (const value of [
+    '{"traditional":["banking"]}',
+    { traditional: 'banking' },
+    { traditional: [] },
+    { traditional: ['BANKING'] },
+    { modern: ['banking'] },
+    Object.create({ traditional: ['banking'] }),
+    ['banking'],
+    null,
+  ]) {
+    assert.equal(read({ fund_view_modes: value }).viewMode, null, JSON.stringify(value));
+  }
+});
+
+test('the annual release time: the next fiscal-year report to the minute, beside its day', () => {
+  const instants = Object.fromEntries(
+    ['NASDAQ:AAPL', 'NYSE:KO', 'NASDAQ:MSFT', 'NYSE:NUE', 'NYSE:JPM', 'NYSE:HSBC'].map(
+      (ticker) => {
+        const { annualReleasedAt, annualExactReleasedAt } = normalizeRevisionThree(ticker).nextReport;
+        return [ticker, [toUtcInstant(annualExactReleasedAt!), toUtcInstant(annualReleasedAt!)]];
+      },
+    ),
+  );
+  assert.deepEqual(instants, {
+    // The Earnings card's Annual "Next:" dates measured on 2026-10-26.
+    'NASDAQ:AAPL': ['2026-11-02T21:30', '2026-11-02T00:00'],
+    'NYSE:KO': ['2027-02-16T12:00', '2027-02-16T00:00'],
+    'NASDAQ:MSFT': ['2027-07-27T12:00', '2027-07-27T00:00'],
+    'NYSE:NUE': ['2027-02-01T12:00', '2027-02-01T00:00'],
+    'NYSE:JPM': ['2027-01-14T11:45', '2027-01-14T00:00'],
+    // A London listing reports before the New York session: still the same UTC day.
+    'NYSE:HSBC': ['2027-02-23T06:00', '2027-02-23T00:00'],
+  });
+  assert.deepEqual(Object.keys(normalizeRevisionThree('NYSE:KO').nextReport), [
+    'releasedAt',
+    'publicationType',
+    'annualReleasedAt',
+    'annualExactReleasedAt',
+  ]);
+  assert.equal(normalizeRevisionThree('AMEX:SPY').nextReport.annualExactReleasedAt, null);
+});
+
+test('capital structure: preferred stock, minority interest and bank cash, every key present', () => {
+  const read = (ticker: string) => normalizeRevisionThree(ticker).capitalStructure!;
+  assert.deepEqual(read('NYSE:JPM'), {
+    preferred_stock_carrying_value_fq: 21_040_000_000,
+    preferred_stock_carrying_value_fh: null,
+    // JPM sends no minority interest at all.
+    minority_interest_fq: null,
+    minority_interest_fh: null,
+    cash_n_due_f_banks_fq: 21_259_000_000,
+    cash_n_due_f_banks_fh: null,
+  });
+  assert.equal(read('NYSE:KO').minority_interest_fq, 2_161_000_000);
+  assert.equal(read('NYSE:O').minority_interest_fq, 2_384_520_000);
+  assert.equal(read('NYSE:KO').cash_n_due_f_banks_fq, null);
+  assert.equal(read('NYSE:HSBC').cash_n_due_f_banks_fq, 222_463_000_000);
+  // A quarterly reporter sends no half-year value.
+  for (const ticker of revisionThreeValuesByTicker.keys()) {
+    const values = read(ticker);
+    assert.deepEqual(Object.keys(values), [...TRADINGVIEW_QUOTE_CAPITAL_STRUCTURE_FIELDS], ticker);
+    assert.equal(values.minority_interest_fh, null, ticker);
+  }
+  const hostile = normalizeTradingViewQuote('X:Y', {
+    ...readValues('NASDAQ:AAOI'),
+    minority_interest_fq: '2161000000',
+    preferred_stock_carrying_value_fq: Number.NaN,
+    cash_n_due_f_banks_fh: -5,
+  }).document!.capitalStructure!;
+  assert.equal(hostile.minority_interest_fq, null);
+  assert.equal(hostile.preferred_stock_carrying_value_fq, null);
+  assert.equal(hostile.cash_n_due_f_banks_fh, -5);
+});
+
+test("history: each card series aligned to its own labels, oldest first, signed as sent", () => {
+  const tsm = normalizeRevisionThree('NYSE:TSM').history!;
+  const tsmValues = readRevisionThreeValues('NYSE:TSM');
+  assert.equal(tsm.annualPeriods.length, 20);
+  assert.equal(tsm.annualPeriods.at(-1), '2025');
+  assert.equal(tsm.quarterlyPeriods.length, 32);
+  assert.equal(tsm.quarterlyPeriods.at(-1), '2026-Q3');
+  // A 20-F filer: every Industrial card series TradingView draws for it.
+  for (const field of [
+    'total_revenue',
+    'cost_of_goods',
+    'gross_profit',
+    'operating_expenses',
+    'oper_income',
+    'total_non_oper_income',
+    'income_tax',
+    'after_tax_other_income',
+    'equity_in_earnings',
+    'minority_interest_exp',
+    'discontinued_operations',
+    'net_income',
+    'total_debt',
+    'free_cash_flow',
+    'cash_n_equivalents',
+    'total_current_assets',
+    'total_non_current_assets',
+    'total_current_liabilities',
+    'total_non_current_liabilities',
+  ] as const) {
+    assert.deepEqual(tsm.annual[field], [...(tsmValues[`${field}_fy_h`] as number[])].reverse(), field);
+    assert.equal(tsm.quarterly[field]?.length, 32, field);
+  }
+  assert.ok(tsm.annual.cost_of_goods!.at(-1)! < 0, 'an expense stays negative');
+  assert.equal(tsm.annual.loans_net, undefined, 'a series TradingView does not send is absent');
+
+  const jpm = normalizeRevisionThree('NYSE:JPM').history!;
+  assert.equal(jpm.annual.common_equity_tier1_ratio?.at(-1), 14.104346218968939);
+  assert.equal(jpm.annual.loans_net?.at(-1), 1_698_924_000_000);
+  assert.equal(jpm.annual.total_deposits?.at(-1), 2_559_320_000_000);
+  assert.equal(jpm.annual.cost_of_goods, undefined);
+  // Sent with no value: kept, all null.
+  assert.ok(jpm.quarterly.gross_profit?.every((value) => value === null));
+  const hsbc = normalizeRevisionThree('NYSE:HSBC').history!;
+  assert.equal(hsbc.annual.common_equity_tier1_ratio?.at(-1), 14.920772815302364);
+  const trv = normalizeRevisionThree('NYSE:TRV').history!;
+  assert.equal(trv.annual.premiums_earned?.at(-1), 43_914_000_000);
+  assert.equal(trv.annual.policy_claims?.at(-1), 57_851_000_000);
+  assert.equal(trv.annual.unearned_premium_to_total_capital?.length, 20);
+  assert.equal(trv.annual.loans_net, undefined);
+  // AAOI's fiscal years reach back 16 years only; its arrays are as long.
+  const aaoi = normalizeRevisionThree('NASDAQ:AAOI').history!;
+  assert.equal(aaoi.annualPeriods.length, 16);
+  assert.equal(aaoi.annual.total_revenue?.at(-1), 455_715_000);
+  // A fund sends none of it.
+  assert.deepEqual(normalizeRevisionThree('AMEX:SPY').history, {
+    annualPeriods: [],
+    quarterlyPeriods: [],
+    annual: {},
+    quarterly: {},
+  });
+  // Keys in TRADINGVIEW_QUOTE_HISTORY_FIELDS order, whatever order TradingView sent them in.
+  const order = Object.keys(jpm.annual);
+  assert.deepEqual(
+    order,
+    TRADINGVIEW_QUOTE_HISTORY_FIELDS.filter((field) => order.includes(field)),
+  );
+});
+
+test('history: an array of another length than its labels is dropped, a bad entry is null', () => {
+  const values = readRevisionThreeValues('NYSE:KO');
+  const read = (overrides: Record<string, unknown>) =>
+    normalizeTradingViewQuote('NYSE:KO', { ...values, ...overrides }).document!.history!;
+  const short = read({ cost_of_goods_fy_h: (values.cost_of_goods_fy_h as unknown[]).slice(1) });
+  assert.equal(short.annual.cost_of_goods, undefined);
+  assert.equal(short.quarterly.cost_of_goods?.length, 32);
+  const bad = read({
+    net_income_fy_h: ['13107000000', Number.POSITIVE_INFINITY, null, ...Array(17).fill(1)],
+  });
+  assert.deepEqual(bad.annual.net_income?.slice(-3), [null, null, null]);
+  // Labels that are not all text leave no annual series at all.
+  const unlabelled = read({ fiscal_period_fy_h: [2025, ...(values.fiscal_period_fy_h as unknown[]).slice(1)] });
+  assert.deepEqual(unlabelled.annualPeriods, []);
+  assert.deepEqual(unlabelled.annual, {});
+  assert.equal(unlabelled.quarterly.cost_of_goods?.length, 32);
+  // A history field that is not an array is absent.
+  assert.equal(read({ oper_income_fq_h: 'oops' }).quarterly.oper_income, undefined);
+});
+
+test('golden SHA-256 of every document in the revision-3 capture', () => {
+  const golden: Record<string, string> = {
+    'AMEX:SPY': '233104d595a3a24246cf4691f4cc273e2782ca13044b7f18084d642aaf993157',
+    'NASDAQ:AAOI': 'a9a100d91e4b7218a6233129a3a5b8f71a068c86bd46cd5de1f28ba3f0aeeea1',
+    'NASDAQ:AAPL': '89dcefc24787e432b5cbfba77624bc2a1edc46cf49af7cc522e89e57ffd8f557',
+    'NASDAQ:GOOGL': 'c669dded55c9ed23e9061a6a727d503917adea44f4a605a99c88d09b767377d1',
+    'NASDAQ:MNST': '484c968190403ff2d450856e59280960398e2959e4d2d89f977725216568d5e1',
+    'NASDAQ:MSFT': '8710e86e3666a003fd19a0617100c9bacd2294a279ed70621e93aa15c8b5ce51',
+    'NASDAQ:NVDA': 'ecaa005d4dfc62375cb9dcab2b2e7040586f5263f760e181cc9e569b52d3aa8f',
+    'NYSE:B': '9f2f4189072e122609439b085c84c2e8436174d5fe9bea8cfb9af04cf7d756e4',
+    'NYSE:BRK.B': 'ea2d30b20320cf1aa26423afa186d2877a929ecf18ca2e4b7eb6340687d8a083',
+    'NYSE:HSBC': 'b9e9699cf0b1ccd49fdd91d49a41d0da62e8231db170741e65ca8c2ad04fb7c3',
+    'NYSE:JPM': '8c0f6949550cd79330adb500b4d0bd1c3f04bd7c7ba204b89c01104b078d3cfb',
+    'NYSE:KO': 'ba288b6ca2c97e6854b9397798bc5dd182c1621af8b3b1d91836823b21025744',
+    'NYSE:NUE': 'cbeb04be1bf75cbddf8acec2cf07d1cad8201ff5627231964249fffba865f357',
+    'NYSE:O': '30a7f6d75342c1d6886e2e49d4ac55e5cea5e815451f3feb501a6adbd56d1e4b',
+    'NYSE:PGR': 'c5e44af820629c5a7284d18a92a66f3e0de4a2c68d591ad8b818dea2c4e57ccd',
+    'NYSE:SCHW': 'd16a2d72cd4c1853c4c82e06de563e542a05c2aa3a8ca712b703041ee6ebddfb',
+    'NYSE:TRV': 'c218ccf07d570c683ad40326f6ccc0ea9ae1159c88eec4d1dea9676569bef731',
+    'NYSE:TSM': '94185bde40f7e95727dea805bf82001d1a1570847d0afb56b07d8dc6878de0ee',
+  };
+  const actual = Object.fromEntries(
+    [...revisionThreeValuesByTicker.keys()]
+      .sort()
+      .map((ticker) => [
+        ticker,
+        sha256(normalizeTradingViewQuote(ticker, readRevisionThreeValues(ticker)).document),
+      ]),
+  );
+  assert.deepEqual(actual, golden);
 });

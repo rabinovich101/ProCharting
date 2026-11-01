@@ -1,11 +1,16 @@
 /**
  * The financials documents the scanner stores (`public.financials_documents.document`) and the app
  * renders. Pure types and constants only: `services/scanner` and `app/procharts` both import this
- * file by relative path, so it must not import anything that either side cannot load.
+ * file by relative path, so it must not import anything that either side cannot load (the field
+ * lists below are type-only imports, erased at run time).
  *
  * Every series is aligned to a periods array and runs oldest → newest. A missing value is `null`,
  * never `0`: zero is a reported figure.
  */
+import type {
+  TradingViewCapitalStructureField,
+  TradingViewQuoteHistoryField,
+} from './tradingview-quote-fields.ts';
 
 export const FINANCIALS_SCHEMA_VERSION = 1;
 
@@ -48,9 +53,10 @@ export type FinancialsSource =
 /**
  * Additive content level of a quote document, read as `readContentRevision`. Absent means 1. A
  * ready document below it is due: the worker refetches it at its next pass. 2 added the `profile`
- * and `segments` blocks (Phase 5).
+ * and `segments` blocks (Phase 5); 3 added `nextReport.annualExactReleasedAt` and the `layout`,
+ * `capitalStructure` and `history` blocks (G3a).
  */
-export const TRADINGVIEW_QUOTE_CONTENT_REVISION = 2;
+export const TRADINGVIEW_QUOTE_CONTENT_REVISION = 3;
 
 // ---------------------------------------------------------------------------------------------
 // SEC statements (keyed by CIK: GOOG and GOOGL share one company and one document)
@@ -287,6 +293,12 @@ export interface TradingViewQuoteDocument {
     publicationType: number | null;
     /** `earnings_release_next_trading_date_fy`, epoch ms (a 00:00 UTC day stamp). */
     annualReleasedAt: number | null;
+    /**
+     * `earnings_release_next_date_fy`, epoch ms: when the next fiscal-year report comes out, to
+     * the minute (AAPL 2026-11-02T21:30Z; `annualReleasedAt` is that session's 00:00 UTC). The
+     * Earnings card's Annual "Next:" date. Absent below content revision 3.
+     */
+    annualExactReleasedAt?: number | null;
   };
   forward: {
     /** `fiscal_period_fy_h` strings, oldest → newest. */
@@ -309,6 +321,68 @@ export interface TradingViewQuoteDocument {
   profile?: TradingViewQuoteProfile;
   /** Absent below content revision 2. Values are in `currency`. */
   segments?: TradingViewQuoteSegments;
+  /** Absent below content revision 3. Never in `groups`, like `profile`. */
+  layout?: TradingViewQuoteLayout;
+  /**
+   * Capital structure's latest values by field name (`TRADINGVIEW_QUOTE_CAPITAL_STRUCTURE_FIELDS`),
+   * every key present, `null` when not sent; in `currency`. Absent below content revision 3.
+   */
+  capitalStructure?: Record<TradingViewCapitalStructureField, number | null>;
+  /** Absent below content revision 3. Never in `groups`. */
+  history?: TradingViewQuoteHistory;
+}
+
+/**
+ * TradingView's `FundViewMode` names (the enum in its in-chart bundle, chunk 66727, 2026-10-31):
+ * the values `report_type` and `fund_view_modes` take.
+ */
+export const TRADINGVIEW_VIEW_MODES = [
+  'banking',
+  'etf',
+  'industrial',
+  'synthetic',
+  'insurance',
+  'other',
+  'crypto-derivative-metrics',
+  'bond',
+] as const;
+
+export type TradingViewViewMode = (typeof TRADINGVIEW_VIEW_MODES)[number];
+
+/** How TradingView lays out this company's Financials. Absent below content revision 3. */
+export interface TradingViewQuoteLayout {
+  /**
+   * `report_type`: the statement template, `banking`, `industrial`, `insurance` or `other` (JPM
+   * `banking`, SCHW `other`). `null` when not sent or not one of `TRADINGVIEW_VIEW_MODES`.
+   */
+  reportType: TradingViewViewMode | null;
+  /**
+   * `fund_view_modes.traditional[0]`, as TradingView's `extractTraditionalFundViewMode` reads it:
+   * the Overview branch, `banking`, `insurance`, `other` or `industrial` (a fund sends `etf`).
+   * `null` when not sent or not one of `TRADINGVIEW_VIEW_MODES`; TradingView then draws
+   * Industrial.
+   */
+  viewMode: TradingViewViewMode | null;
+}
+
+/**
+ * The series TradingView's Overview cards read (`TRADINGVIEW_QUOTE_HISTORY_FIELDS`), keyed by
+ * TradingView's field name without its period suffix, each aligned to its own periods. Ratios
+ * (`common_equity_tier1_ratio`, `reserve_to_total_capital`) are in percent, the rest in the
+ * document's `currency`, signed as sent (expenses negative). Absent below content revision 3.
+ */
+export interface TradingViewQuoteHistory {
+  /** `fiscal_period_fy_h` labels ("2025"), oldest first; `[]` unless every entry is a label. */
+  annualPeriods: string[];
+  /** `fiscal_period_fq_h` labels ("2026-Q3"), oldest first; `[]` for half-year reporters. */
+  quarterlyPeriods: string[];
+  /**
+   * `<name>_fy_h` aligned to `annualPeriods`. A name TradingView did not send, or sent with
+   * another length than its labels, is absent; one sent with no value is all `null`.
+   */
+  annual: Partial<Record<TradingViewQuoteHistoryField, (number | null)[]>>;
+  /** `<name>_fq_h` aligned to `quarterlyPeriods`, by the same rule. */
+  quarterly: Partial<Record<TradingViewQuoteHistoryField, (number | null)[]>>;
 }
 
 /** Key facts Founded, CEO, Website and About. Absent below content revision 2. */
@@ -395,8 +469,11 @@ export interface YahooDividendsDocument {
 // Funds (keyed by symbol): the scan, the quote websocket's fund session, the chart websocket
 // ---------------------------------------------------------------------------------------------
 
-/** Additive content level of a fund document, read as `readContentRevision`; absent means 1. */
-export const TRADINGVIEW_FUND_CONTENT_REVISION = 1;
+/**
+ * Additive content level of a fund document, read as `readContentRevision`; absent means 1. 2 added
+ * `info.issuerStockSymbol`, `info.issuerLogoId` and `holdings.logoIds` (G3a).
+ */
+export const TRADINGVIEW_FUND_CONTENT_REVISION = 2;
 /** Additive content level of a fund series document; absent means 1. */
 export const TRADINGVIEW_FUND_SERIES_CONTENT_REVISION = 1;
 
@@ -438,6 +515,11 @@ export interface TradingViewFundScanDocument {
 /** Fund info, as the socket sends it; readable codes are kept as codes. */
 export interface TradingViewFundInfo {
   issuer: string | null;
+  /**
+   * `issuer_stock_symbol`: the issuer's own listing, `EXCHANGE:SYMBOL` (SPY `NYSE:STT`, VXX
+   * `LSE:BARC`); `null` when the issuer has none (BND's Vanguard). Absent below content revision 2.
+   */
+  issuerStockSymbol?: string | null;
   brand: string | null;
   /** `homepage` through `new URL()`: `.href` when http(s) with no credentials, else `null`. */
   homepage: string | null;
@@ -464,6 +546,12 @@ export interface TradingViewFundInfo {
   /** `figi['country-composite']`, else `figi['exchange-level']`. */
   figi: string | null;
   cfiCode: string | null;
+  /**
+   * `issuerStockSymbol`'s TradingView logo id (`state-street`), from the worker's logo lookup;
+   * `null` when it has none. Absent below content revision 2, and when the lookup had no answer
+   * for a fund stored the first time.
+   */
+  issuerLogoId?: string | null;
 }
 
 /**
@@ -532,6 +620,14 @@ export interface TradingViewFundHoldings {
   rows: TradingViewFundHolding[];
   /** `total` is above the rows kept. */
   truncated: boolean;
+  /**
+   * Each row's TradingView logo id (`nvidia`, `the-united-states-of-america`), aligned to `rows`,
+   * from the worker's logo lookup; `null` for a row without a symbol or one the lookup did not
+   * resolve. A parallel array, not a sixth tuple element: the deployed web and native readers pin
+   * a row's length. Absent below content revision 2, and when the lookup had no answer for a fund
+   * stored the first time.
+   */
+  logoIds?: (string | null)[];
 }
 
 /** About: TradingView's symbol description, else `business_description`. */

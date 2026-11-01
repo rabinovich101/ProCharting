@@ -1,7 +1,7 @@
 {
   "capturedAt": "2026-10-09T15:34:15Z",
   "request": "POST https://scanner.tradingview.com/america/scan {symbols:{tickers,query:{types:[]}},columns:FINANCIALS_HISTORY_COLUMNS}",
-  "provenance": "The first 49 columns of AAOI, AAPL, BRK.B, TSM, SPY, DAL, FUBO, FRO and AUC: capturedAt. The nine Phase 3 columns (close … dividend_payment_date_recent) of AAOI, AAPL, NVDA, KO and JPM: scans of 2026-10-10 06:35Z and 06:50Z (the values the Overview tests pin); every other value, and the NVDA, KO, JPM, GOOGL and MNST rows: one scan on 2026-10-10T14:05Z.",
+  "provenance": "The first 49 columns of AAOI, AAPL, BRK.B, TSM, SPY, DAL, FUBO, FRO and AUC: capturedAt. The nine Phase 3 columns (close … dividend_payment_date_recent) of AAOI, AAPL, NVDA, KO and JPM: scans of 2026-10-10 06:35Z and 06:50Z (the values the Overview tests pin); every other value, and the NVDA, KO, JPM, GOOGL and MNST rows: one scan on 2026-10-10T14:05Z. The five G3a columns (dividend_payment_date_upcoming … net_revenue_ttm) of every row: one scan on 2026-10-31T16:08Z, except these, kept on their row's own quarters. TSM, KO, JPM and GOOGL reported a quarter between their earlier capture and that scan. TSM's, KO's and GOOGL's ebitda_ttm and free_cash_flow_ttm are the sum of the row's four newest ebitda_fq_h and free_cash_flow_fq_h values, and capital_expenditures_ttm minus that of capital_expenditures_unchanged_fq_h: the sums TradingView's TTM values equal on every row that reported nothing in between, and, for free cash flow, on TSM's, KO's and GOOGL's 2026-10-31 quarters in tradingview-quote-frames-revision-3.json. JPM's net_revenue_ttm is total revenue plus interest expense over 2025-Q3 to 2026-Q2 in tradingview-quote-frames-revision-3.json, whose same sum over 2025-Q4 to 2026-Q3 is the scan's 203213000000. KO's dividend_payment_date_upcoming is null: on 2026-10-10 KO had no upcoming ex-date, and the Dec 15 payment belongs to the Dec 1 ex-date declared later. DAL's row was already mid-update before G3a (it reported on 2026-10-09; its TTM EPS of 2026-10-10 is the post-report one, as on 2026-10-31): its G3a TTM values stay those of 2026-10-31, and its dividend_payment_date_upcoming stays null, since the 2026-10-31 scan came after the Oct 15 ex-date the row holds as upcoming.",
   "rows": {
     "NASDAQ:AAOI": {
       "total_revenue_fy_h": [455715000,249365000,217646000,222818000,211565000,234623000,190872000,267464999.99999997,382329000,260713000.00000003,189903000,130449000.00000001,78424000,63421000,47840000,40489000],
@@ -61,7 +61,12 @@
       "dividends_yield": null,
       "dividends_yield_current": 0,
       "dividend_payout_ratio_ttm": 0,
-      "dividend_payment_date_recent": null
+      "dividend_payment_date_recent": null,
+      "dividend_payment_date_upcoming": null,
+      "ebitda_ttm": -32072000.000000004,
+      "free_cash_flow_ttm": -631895000,
+      "capital_expenditures_ttm": -500568000,
+      "net_revenue_ttm": null
     },
     "NASDAQ:AAPL": {
       "total_revenue_fy_h": [416161000000,391035000000,383285000000,394328000000,365817000000,274150000000,259968000000,265809000000,228572000000,214226000000,231283000000,183244000000,170866000000,155971000000,108598000000,65067000000,42603000000,32479000000,24006000000,19315000000],
@@ -121,7 +126,12 @@
       "dividends_yield": 0.32081749049429664,
       "dividends_yield_current": 0.311380059925974,
       "dividend_payout_ratio_ttm": 12.03672921944677,
-      "dividend_payment_date_recent": 1786622340
+      "dividend_payment_date_recent": 1786622340,
+      "dividend_payment_date_upcoming": null,
+      "ebitda_ttm": 167959000000,
+      "free_cash_flow_ttm": 136683000000,
+      "capital_expenditures_ttm": -10041000000,
+      "net_revenue_ttm": null
     },
     "NYSE:BRK.B": {
       "total_revenue_fy_h": [371444000000,371433000000,364482000000,302020000000,276094000000,245510000000,254616000000,247837000000,239933000000,215382000000,200622000000,194864000000,179770000000,160837000000,146700000000,137897000000,112024000000,116420000000,118334000000,97857000000],
@@ -181,7 +191,12 @@
       "dividends_yield": null,
       "dividends_yield_current": 0,
       "dividend_payout_ratio_ttm": 0,
-      "dividend_payment_date_recent": null
+      "dividend_payment_date_recent": null,
+      "dividend_payment_date_upcoming": null,
+      "ebitda_ttm": 76514000000,
+      "free_cash_flow_ttm": 24215000000,
+      "capital_expenditures_ttm": -22419000000,
+      "net_revenue_ttm": null
     },
     "NYSE:TSM": {
       "total_revenue_fy_h": [122236494158.397,90115570103.7229,69350225288.011,75936463750.13231,56831680421.361404,45483456630.1646,34613236245.8249,34202624099.186703,32128718455.704998,29391802550.2042,26563917411.7329,25173402164.518,20113821553.346798,17128801461.7164,14530928956.019299,13324738654.707,8954583217.45706,10565422094.2491,9821044443.04682,9759408827.44968],
@@ -241,7 +256,12 @@
       "dividends_yield": 0.7095012243277228,
       "dividends_yield_current": 0.657006242968388,
       "dividend_payout_ratio_ttm": 23.148690782066456,
-      "dividend_payment_date_recent": 1791460740
+      "dividend_payment_date_recent": 1791460740,
+      "dividend_payment_date_upcoming": 1799323140,
+      "ebitda_ttm": 101930245340,
+      "free_cash_flow_ttm": 39903628640,
+      "capital_expenditures_ttm": -48634372612.155396,
+      "net_revenue_ttm": null
     },
     "AMEX:SPY": {
       "total_revenue_fy_h": null,
@@ -301,7 +321,12 @@
       "dividends_yield": 0.9739650898442016,
       "dividends_yield_current": null,
       "dividend_payout_ratio_ttm": null,
-      "dividend_payment_date_recent": 1793361540
+      "dividend_payment_date_recent": 1793361540,
+      "dividend_payment_date_upcoming": null,
+      "ebitda_ttm": null,
+      "free_cash_flow_ttm": null,
+      "capital_expenditures_ttm": null,
+      "net_revenue_ttm": null
     },
     "NYSE:DAL": {
       "total_revenue_fy_h": [63364000000,61643000000,58048000000,50582000000,29899000000,17095000000,47006000000,44441000000,41128000000,39602000000,40506000000,40204000000,37638000000,36695000000,35176000000,31786000000,28069000000,22697000000,19154000000,17171000000],
@@ -361,7 +386,12 @@
       "dividends_yield": 1.046610685164902,
       "dividends_yield_current": 0.946209078739199,
       "dividend_payout_ratio_ttm": 15.550311006220124,
-      "dividend_payment_date_recent": 1785412740
+      "dividend_payment_date_recent": 1785412740,
+      "dividend_payment_date_upcoming": null,
+      "ebitda_ttm": 7870000000,
+      "free_cash_flow_ttm": 3022000000,
+      "capital_expenditures_ttm": -4978000000,
+      "net_revenue_ttm": null
     },
     "NYSE:FUBO": {
       "total_revenue_fy_h": [null,1622796000,1368225000,1008696000,638370000,217746000,4271000,0,41000,24000,964141,790467,0,0,0,0,0],
@@ -421,7 +451,12 @@
       "dividends_yield": null,
       "dividends_yield_current": 0,
       "dividend_payout_ratio_ttm": null,
-      "dividend_payment_date_recent": null
+      "dividend_payment_date_recent": null,
+      "dividend_payment_date_upcoming": null,
+      "ebitda_ttm": null,
+      "free_cash_flow_ttm": null,
+      "capital_expenditures_ttm": null,
+      "net_revenue_ttm": null
     },
     "NYSE:FRO": {
       "total_revenue_fy_h": [1954948000,2040108000,1786988000,1417755000,735231000,1198856000,922928000,716968000,624393000,728342000,452479000,240211000,491436000,552576000,789133000,1144537000,1133286000,2104018000,1299927000,1583863000],
@@ -481,7 +516,12 @@
       "dividends_yield": 9.590017825311943,
       "dividends_yield_current": 9.59001782531195,
       "dividend_payout_ratio_ttm": 46.87453200347441,
-      "dividend_payment_date_recent": 1790596740
+      "dividend_payment_date_recent": 1790596740,
+      "dividend_payment_date_upcoming": null,
+      "ebitda_ttm": 1646254000,
+      "free_cash_flow_ttm": 688973000,
+      "capital_expenditures_ttm": -663997000,
+      "net_revenue_ttm": null
     },
     "NASDAQ:AUC": {
       "total_revenue_fy_h": [1200000,620000,2450000,1667310,936935,645127,3078758,5307891,3635371],
@@ -541,7 +581,12 @@
       "dividends_yield": null,
       "dividends_yield_current": 0,
       "dividend_payout_ratio_ttm": null,
-      "dividend_payment_date_recent": null
+      "dividend_payment_date_recent": null,
+      "dividend_payment_date_upcoming": null,
+      "ebitda_ttm": null,
+      "free_cash_flow_ttm": null,
+      "capital_expenditures_ttm": null,
+      "net_revenue_ttm": null
     },
     "NASDAQ:NVDA": {
       "total_revenue_fy_h": [215938000000,130497000000,60922000000,26974000000,26914000000,16675000000,10918000000,11716000000,9714000000,6910000000,5010000000,4681507000,4130162000.0000005,4280158999.9999995,3997930000,3543309000,3326445000,3424859000,4097859999.9999995,3068771000],
@@ -601,7 +646,12 @@
       "dividends_yield": 0.4361479413817167,
       "dividends_yield_current": 0.225616105518917,
       "dividend_payout_ratio_ttm": 3.539554521780902,
-      "dividend_payment_date_recent": 1790855940
+      "dividend_payment_date_recent": 1790855940,
+      "dividend_payment_date_upcoming": null,
+      "ebitda_ttm": 201265000000,
+      "free_cash_flow_ttm": 127006000000,
+      "capital_expenditures_ttm": -7354000000,
+      "net_revenue_ttm": null
     },
     "NYSE:KO": {
       "total_revenue_fy_h": [48392000000,46766000000,45831000000,42841000000,38726000000,33029000000,37273000000,34141000000,34980000000,41379000000,43700000000,46003000000,46763000000,48150000000,46856000000,35275000000,31218000000,32106000000,29008000000,24224000000],
@@ -661,7 +711,12 @@
       "dividends_yield": 2.4077228847245884,
       "dividends_yield_current": 2.39261706733508,
       "dividend_payout_ratio_ttm": 62.66759061191287,
-      "dividend_payment_date_recent": 1790855940
+      "dividend_payment_date_recent": 1790855940,
+      "dividend_payment_date_upcoming": null,
+      "ebitda_ttm": 17179000000,
+      "free_cash_flow_ttm": 14297000000,
+      "capital_expenditures_ttm": -2045000000,
+      "net_revenue_ttm": null
     },
     "NYSE:JPM": {
       "total_revenue_fy_h": [279069000000,278683000000,239247000000,157542000000,126047000000,125819000000,141329000000,130445000000,115204000000,105354000000,97030000000,102457000000,107440000000,106808000000,106039000000,113110000000,131755000000,75366000000,119020000000,99743000000],
@@ -721,7 +776,12 @@
       "dividends_yield": 1.9820415027478302,
       "dividends_yield_current": 1.81039164805986,
       "dividend_payout_ratio_ttm": 25.703637064644646,
-      "dividend_payment_date_recent": 1793447940
+      "dividend_payment_date_recent": 1793447940,
+      "dividend_payment_date_upcoming": null,
+      "ebitda_ttm": null,
+      "free_cash_flow_ttm": null,
+      "capital_expenditures_ttm": null,
+      "net_revenue_ttm": 199284000000
     },
     "NASDAQ:GOOGL": {
       "total_revenue_fy_h": [402962000000,349807000000,307157000000,280875000000,257488000000,182350000000,161402000000,136958000000,111024000000,89733000000,73590000000,65830000000,59730000000,49958000000,37862000000,29118000000,23325858000,21795550000,16593986000,10604917000],
@@ -781,7 +841,12 @@
       "dividends_yield": 0.2502417107433316,
       "dividends_yield_current": 0.244554399135529,
       "dividend_payout_ratio_ttm": 4.270219489281748,
-      "dividend_payment_date_recent": 1789387140
+      "dividend_payment_date_recent": 1789387140,
+      "dividend_payment_date_upcoming": null,
+      "ebitda_ttm": 177359000000,
+      "free_cash_flow_ttm": 53273000000,
+      "capital_expenditures_ttm": -132402000000,
+      "net_revenue_ttm": null
     },
     "NASDAQ:MNST": {
       "total_revenue_fy_h": [8294343000.000001,7492709000,7140027000,6311050000,5541352000,4598638000,4200819000.0000005,3807183000,3368460000,3043680000,2682803000,2464867000,2246428000,2060702000.0000002,1703230000,1303942000,1143299000,1033780000,904465000,605774000],
@@ -841,7 +906,12 @@
       "dividends_yield": null,
       "dividends_yield_current": 0,
       "dividend_payout_ratio_ttm": 0,
-      "dividend_payment_date_recent": null
+      "dividend_payment_date_recent": null,
+      "dividend_payment_date_upcoming": null,
+      "ebitda_ttm": 2808606000,
+      "free_cash_flow_ttm": 2097916000.0000002,
+      "capital_expenditures_ttm": -162272000,
+      "net_revenue_ttm": null
     }
   }
 }

@@ -7,7 +7,9 @@
  * A document is used only when its section reads `ready` and every part a view reads has the shape
  * of `packages/scanner-core/src/financials/document.ts`; anything else reads as unavailable, so a
  * malformed document never throws in a render. A section pending while the hook polls reads as
- * loading. Keys this app does not know are ignored: content revisions only add fields. Pure.
+ * loading. Keys this app does not know are ignored: content revisions only add fields. The
+ * revision-2 issuer listing and logo ids are read only by their own readers below, so a malformed
+ * one fails alone. Pure.
  */
 import { readSourceReadiness } from '../financials-poll.ts';
 import type { FinancialsReady, FinancialsSectionState } from '../../../../types/financials.ts';
@@ -202,3 +204,43 @@ export const readFundSeriesState = (
   isPolling: boolean,
 ): FundDocumentState<TradingViewFundSeriesDocument> =>
   readState(response.sections.fundSeries, isPolling, response.fundSeries, isFundSeriesDocument);
+
+// ---------------------------------------------------------------------------------------------
+// Content revision 2: the issuer's listing and the logo ids
+// ---------------------------------------------------------------------------------------------
+
+/** The issuer's own listing (`issuer_stock_symbol`) and its TradingView logo id. */
+export interface FundIssuerListing {
+  /** `EXCHANGE:SYMBOL` (`NYSE:STT`). */
+  symbol: string;
+  /** `null` when the logo lookup found none, or had no answer. */
+  logoId: string | null;
+}
+
+/**
+ * The issuer's listing: `undefined` below content revision 2 (not stored yet), `null` when the
+ * issuer has none (BND's Vanguard) or the field is malformed.
+ */
+export const readFundIssuerListing = (
+  document: TradingViewFundDocument,
+): FundIssuerListing | null | undefined => {
+  const { issuerStockSymbol, issuerLogoId } = document.info;
+  if (issuerStockSymbol === undefined) return undefined;
+  if (typeof issuerStockSymbol !== 'string') return null;
+  const logoId = typeof issuerLogoId === 'string' ? issuerLogoId : null;
+  return { symbol: issuerStockSymbol, logoId };
+};
+
+/**
+ * Each holding row's TradingView logo id, aligned to `holdings.rows`; `null` for a row without
+ * one. `null` as a whole when the document has none (below content revision 2, or the lookup had
+ * no answer for its first write) or the array is malformed.
+ */
+export const readFundHoldingLogoIds = (
+  document: TradingViewFundDocument,
+): (string | null)[] | null => {
+  const { logoIds, rows } = document.holdings;
+  return isArrayOf(logoIds, isStringOrNull) && logoIds.length === rows.length
+    ? (logoIds as (string | null)[])
+    : null;
+};
