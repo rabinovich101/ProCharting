@@ -178,7 +178,11 @@ financials and fund Profile", from TradingView's phone web pages (decision 12, r
   `lib/financials-view-models.ts` re-exports. The chart frame is the website's (G2b): bars start
   on `valueToY(frame, scale, 0)` (TradingView's value rows, no gap) and are at least 1px tall,
   the y labels sit on `readLabelRow`, and the slot inset is slot / 22; the native charts read
-  them through the door, and their visual check against TradingView's phone pages is G5's. `isExchangeTradedNote` moved to
+  them through the door, and their visual check against TradingView's phone pages is G5's. The
+  page rule is the website's `resolveChartWindow` (G2c): pagers only past seven columns, so the
+  native stacked chart drops them at exactly seven too; the native grouped and bar-line charts
+  keep seven slots with `resolveFirstSlot` and pass it to `resolveForecastZone` as `firstSlot`
+  until G5e. `isExchangeTradedNote` moved to
   `packages/scanner-core/src/financials/document.ts` (re-exported from the normalizer) because its
   old module pulls in normalizers this app's `noUncheckedIndexedAccess` rejects.
 - **Specs.** `tests/financials-route.ts` signs in against stubbed account services, lists AAOI,

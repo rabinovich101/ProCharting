@@ -2562,6 +2562,7 @@ components-admin:
     backgroundColor: "{colors-financials.fin-bg}"
     textColor: "{colors-financials.fin-ink}"
     icon: 18px
+    shown: "only when the chart holds more than 7 columns (TradingView's filmstrip hasOverflow); 7 or fewer draw none and the plot takes their 2 × 36"
     placement: "8px beside the plot, 58.5px down: centred on the 145px band; at a ≤767px window a row 8px under the x labels, ‹ at the left edge and › at the right"
     names: "Earlier periods / Later periods"
     disabled: "aria-disabled at either end (keeps focus), {colors-financials.fin-ink-faint} at 45%, no hover; full strength while focused, so the ring reads"
@@ -2573,7 +2574,7 @@ components-admin:
     outline: "clipPath rect from the stack top to 4px under the base, rx 2: only the top corners round"
     base: "0.5px above the zero rule"
     axis: "bounded rule over the largest positive column total of every column held"
-    fewColumns: "under 7 columns: no pagers, the plot takes their space, pitch = plot / count"
+    fewColumns: "7 columns or fewer: no pagers, the plot takes their space, pitch = plot / count"
   financials-segment-block:
     title: "{typography.body-strong}, padding 0 20px"
     chart: "padding 5px 20px var(--fin-rhythm-spacing-5) (48; 40 under a 1374 area, 32 under 1214); legend 8px under the 162px band"
@@ -4645,8 +4646,8 @@ and 767 where a rule steps).
   keys reach scrolls in whole, 20 inside the edge (`scroll-padding-inline: 20px`). The Annual |
   Quarterly segment takes its own row 16 under the pills, at the left, and the table follows 12
   under it.
-- Paged charts: the pagers leave the plot's sides for a row 8px under the x labels, ‹ at the left
-  edge and › at the right, so the plot takes the content width and a page's seven columns keep a
+- Paged charts (more than seven columns): the pagers leave the plot's sides for a row 8px under
+  the x labels, ‹ at the left edge and › at the right, so the plot takes the content width and a page's seven columns keep a
   pitch of about 40 (TradingView 40.4; AAOI's 38.99). The year labels no longer touch. The row is
   44 tall, the pagers' height.
 - Grouped bars, the large charts' (Statements, Statistics, Earnings, the Dividends tab) and the
@@ -4712,8 +4713,15 @@ and 767 where a rule steps).
   137.5, every large chart alike. Capital structure's pane runs 1 to 130; the fund Profile's
   Dividends 9 to 138, its labels on 9.5 … 138.5.
 - Large charts (Statements, Statistics, Earnings, Segments, Dividends): every rule in the grid
-  tone and a regular `0.00`, with ‹ › pagers ("Earlier periods", "Later periods") centred on the
-  plot. Seven periods a page; the newest page is the default and its › is `aria-disabled`.
+  tone and a regular `0.00`. A history of more than seven periods pages by seven between ‹ ›
+  pagers ("Earlier periods", "Later periods") centred on the plot; the newest page is the default
+  and its › is `aria-disabled`. Seven periods or fewer draw no pager: the plot takes their
+  2 × (28 + 8) and the periods divide it, the first at its left edge, as TradingView's filmstrip
+  (`hasOverflow`: more columns than its seven visible items; re-measured 2026-11-01: CRWV's four
+  Statements years 4 × 356.66 and six Earnings years 6 × 239.36 from x 40 at 1916, KO's seven
+  Dividends years 7 × 198.63, AAOI's seven Segments slots 7 × 202.34 and 7 × 48.78 at 801, none
+  with a pager; AAOI's ten Earnings years and every Quarterly chart keep 28 × 145 pagers at x 40
+  and x 1498). The forecast hatch starts on its first column's edge in either layout.
 - Grouped bars: slot = (pitch − gap) / n, inset max(floor, slot / 22) a side (TradingView's two
   spacers, 4 beside an 80px bar), cap 80; one rule for every paged chart and card. Every bar
   starts on the zero value row, both signs, with no gap, and is at least 1px tall, TradingView's
@@ -4728,8 +4736,8 @@ and 767 where a rule steps).
   The columns and bars are laid out as Chromium lays out TradingView's flex boxes, in layout
   units (a 64th of a device pixel; `layoutBarColumns`), so each edge lands on TradingView's unit
   and snaps to the same pixel: an edge on 208.5 paints from 209 on both. A large chart's columns
-  (Statements, Statistics, the Dividends tab) are a 1/7 share each, the units left over spread one
-  a column from the last. TradingView's Earnings chart is ten such shares on a strip 10/7 of the
+  (Statements, Statistics, the Dividends tab) are an equal share each, 1/7 on a page of seven or
+  1/n on a history of n ≤ 7, the units left over spread one a column from the last. TradingView's Earnings chart is ten such shares on a strip 10/7 of the
   plot, scrolled to its page; ours shares its plot in seven, which lands on the same units where
   the strip divides evenly (1916) and can sit a unit off elsewhere; a card's, a waterfall's and the fund chart's are sized from
   their bars and shrink or grow alike, the remainder spread the same way (Performance at a 951
@@ -4759,7 +4767,7 @@ and 767 where a rule steps).
   value row, like every bar; only values above zero draw, with no 1px minimum (TradingView's
   stacks have none). The stack is clipped to
   one outline whose rect runs from its top to 4px under the base with a 2px radius, so only the
-  top corners round, however thin the top segment. With fewer than 7 columns there are no pagers,
+  top corners round, however thin the top segment. With 7 columns or fewer there are no pagers,
   the plot takes their space and the columns divide it (pitch = plot / count): ACHR's one year
   draws one 116 bar centred on the whole plot.
 - Value axes. Every chart takes TradingView's axis rule, measured 2026-10-11 from its page bundle:

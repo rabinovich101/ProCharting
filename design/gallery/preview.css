@@ -7154,7 +7154,8 @@ line.pc-fin-hatch { stroke: color-mix(in srgb, var(--s) 30%, var(--fin-bg)); str
 .pc-fin-tab-head + .pc-fin-paged-chart { margin-top: 16px; }
 .pc-fin-paged-chart + .pc-fin-table-wrap { margin-top: 24px; }
 /* ‹ plot ›: the 28px pagers centre on the 145px band (8 + 129 plot + 8) above the
-   17px x labels, 58.5 from the top. The plot box holds the SVG plus the forecast hatch
+   17px x labels, 58.5 from the top. They are drawn only when the chart holds more than
+   seven columns; seven or fewer leave the plot box alone in the row. The plot box holds the SVG plus the forecast hatch
    and chip, which are HTML because the hatch is a CSS background; the SVG paints its
    grid and bars over the hatch, the chip sits on top of both. */
 .pc-fin-paged { align-items: flex-start; display: flex; gap: 8px; }

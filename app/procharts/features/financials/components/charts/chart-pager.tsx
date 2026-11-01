@@ -6,34 +6,41 @@ import { FinancialsIcon } from '@/features/financials/components/financials-icon
 /**
  * A paged chart's frame (financials-charts.html): the "Earlier periods" pager, the plot, the
  * "Later periods" pager. A pager at either end of the history stays focusable (`aria-disabled`)
- * and does nothing.
+ * and does nothing. A history of seven columns or fewer (`isPaged` false) draws no pagers and the
+ * plot takes the whole frame, as TradingView's. The plot keeps its place among the children
+ * either way, so switching between the two (Annual to Quarterly) keeps the plot box element its
+ * ResizeObserver watches.
  */
-export function ChartPager({ pageWindow, onPageChange, children }: ChartPagerProps) {
+export function ChartPager({ pageWindow, isPaged, onPageChange, children }: ChartPagerProps) {
   return (
     <div className="fin-paged">
-      <button
-        type="button"
-        className="fin-pager"
-        aria-label="Earlier periods"
-        aria-disabled={!pageWindow.hasEarlier}
-        onClick={() => {
-          if (pageWindow.hasEarlier) onPageChange(pageWindow.page + 1);
-        }}
-      >
-        <FinancialsIcon name="prev" />
-      </button>
+      {isPaged ? (
+        <button
+          type="button"
+          className="fin-pager"
+          aria-label="Earlier periods"
+          aria-disabled={!pageWindow.hasEarlier}
+          onClick={() => {
+            if (pageWindow.hasEarlier) onPageChange(pageWindow.page + 1);
+          }}
+        >
+          <FinancialsIcon name="prev" />
+        </button>
+      ) : null}
       {children}
-      <button
-        type="button"
-        className="fin-pager"
-        aria-label="Later periods"
-        aria-disabled={!pageWindow.hasLater}
-        onClick={() => {
-          if (pageWindow.hasLater) onPageChange(pageWindow.page - 1);
-        }}
-      >
-        <FinancialsIcon name="next" />
-      </button>
+      {isPaged ? (
+        <button
+          type="button"
+          className="fin-pager"
+          aria-label="Later periods"
+          aria-disabled={!pageWindow.hasLater}
+          onClick={() => {
+            if (pageWindow.hasLater) onPageChange(pageWindow.page - 1);
+          }}
+        >
+          <FinancialsIcon name="next" />
+        </button>
+      ) : null}
     </div>
   );
 }

@@ -19,7 +19,7 @@ import {
   layoutStackedBar,
   layoutStackSegments,
   listPositiveStackTotals,
-  resolveStackedChartWindow,
+  resolveChartWindow,
   roundCoordinate,
   STACKED_BAR_RADIUS,
   wrapPeriodLabel,
@@ -84,7 +84,7 @@ export function StackedBarChart({
   const boxWidth = useChartContentWidth();
   const columnGap = useChartColumnGap('stock');
 
-  const { pageWindow, slotCount, isPaged } = resolveStackedChartWindow(
+  const { pageWindow, slotCount, isPaged } = resolveChartWindow(
     columns.length,
     pageFromNewest,
   );

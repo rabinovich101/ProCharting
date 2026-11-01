@@ -791,8 +791,17 @@ test('Paged charts: each pager is a 44px touch target in the row under the plot'
     await openSection(page, section);
     await expectPagers();
   }
+  // AAPL's six dividend years fit one page: no pager, as TradingView draws none for seven or
+  // fewer columns. TSM's twenty page by seven.
   await openFromDrawer(page, 'STOCK:AAPL', 'Financials');
   await openSection(page, 'Dividends');
+  await expect(financialsView(page).locator('.fin-paged-chart svg.fin-chart')).toBeVisible();
+  await expect(
+    financialsView(page).getByRole('button', { name: /^(Earlier|Later) periods$/ }),
+  ).toHaveCount(0);
+  await openFromDrawer(page, 'STOCK:TSM', 'Financials');
+  await openSection(page, 'Dividends');
+  await expect(financialsView(page).locator('.fin-paged-chart svg.fin-chart')).toBeVisible();
   await expectPagers();
 });
 

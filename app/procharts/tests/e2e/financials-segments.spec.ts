@@ -636,4 +636,38 @@ test.describe('signed in', () => {
     }));
     expect(Math.abs(placement.labelX - placement.plotWidth / 2)).toBeLessThanOrEqual(0.02);
   });
+
+  // TradingView's Revenue tab with seven slots (AAOI logged out, re-measured 2026-11-01): no pager
+  // at 1916 or 801, the slots 7 × 202.34 and 7 × 48.78 across the whole plot.
+  test('a seven-year history: no pagers, seven columns across the whole plot', async ({ page }) => {
+    await page.setViewportSize({ width: 1916, height: 1038 });
+    const body = readQuoteWithBreakdownFixture('aaoi', 'bySource', (stored) => ({
+      ...stored,
+      periods: stored.periods.slice(-7),
+      series: stored.series.map((entry) => ({ ...entry, values: entry.values.slice(-7) })),
+    }));
+    await installFinancialsMocks(page, {
+      financials: (route) => fulfilFinancialsJson(route, body),
+    });
+    await openSegments(page, 'STOCK:AAOI');
+
+    const source = segmentBlock(page, 'By source');
+    await expect(chartOf(source)).toHaveAccessibleName(
+      'By source revenue, stacked by segment, 2019 to 2025',
+    );
+    await expect(yearLabels(source)).toHaveCount(7);
+    await expect(source.getByRole('button', { name: /^(Earlier|Later) periods$/ })).toHaveCount(0);
+    const placement = await chartOf(source).evaluate((svg) => ({
+      labels: Array.from(svg.querySelectorAll('text[text-anchor="middle"]'), (label) =>
+        Number(label.getAttribute('x')),
+      ),
+      plotWidth: Number(svg.querySelector('line.fin-grid')?.getAttribute('x2')),
+      svgWidth: svg.getBoundingClientRect().width,
+      frameWidth: svg.closest('.fin-paged')?.getBoundingClientRect().width ?? 0,
+    }));
+    expect(Math.abs(placement.svgWidth - placement.frameWidth)).toBeLessThanOrEqual(1);
+    placement.labels.forEach((x, index) =>
+      expect(Math.abs(x - ((index + 0.5) * placement.plotWidth) / 7)).toBeLessThanOrEqual(0.02),
+    );
+  });
 });

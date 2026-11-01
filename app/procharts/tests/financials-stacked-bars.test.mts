@@ -11,7 +11,6 @@ import {
   listPositiveStackTotals,
   resolveBarSlotOptions,
   resolveColumnGap,
-  resolveStackedChartWindow,
   resolveStackedColumnGap,
   STACKED_COLUMN_GAP,
 } from '../features/financials/lib/stacked-bars.ts';
@@ -121,51 +120,6 @@ describe('layoutStackedBar', () => {
     const stepped = layoutStackedBar(81.54, 32);
     assert.equal(round(stepped.width), 49.54);
     assert.equal(round(stepped.x), 16);
-  });
-});
-
-describe('resolveStackedChartWindow', () => {
-  test('16 years page as 2019–2025, 2012–2018, 2010–2016', () => {
-    assert.deepEqual(resolveStackedChartWindow(16, 0), {
-      pageWindow: { page: 0, start: 9, end: 16, hasEarlier: true, hasLater: false },
-      slotCount: 7,
-      isPaged: true,
-    });
-    assert.deepEqual(resolveStackedChartWindow(16, 1).pageWindow, {
-      page: 1,
-      start: 2,
-      end: 9,
-      hasEarlier: true,
-      hasLater: true,
-    });
-    assert.deepEqual(resolveStackedChartWindow(16, 2).pageWindow, {
-      page: 2,
-      start: 0,
-      end: 7,
-      hasEarlier: false,
-      hasLater: true,
-    });
-    // Clamped to the pages there are.
-    assert.equal(resolveStackedChartWindow(16, 9).pageWindow.page, 2);
-  });
-
-  test('seven years keep the pagers, both at an end', () => {
-    assert.deepEqual(resolveStackedChartWindow(7, 0), {
-      pageWindow: { page: 0, start: 0, end: 7, hasEarlier: false, hasLater: false },
-      slotCount: 7,
-      isPaged: true,
-    });
-  });
-
-  test('fewer than seven: no pagers, the years divide the plot', () => {
-    assert.deepEqual(resolveStackedChartWindow(1, 0), {
-      pageWindow: { page: 0, start: 0, end: 1, hasEarlier: false, hasLater: false },
-      slotCount: 1,
-      isPaged: false,
-    });
-    assert.equal(resolveStackedChartWindow(4, 3).slotCount, 4);
-    assert.equal(resolveStackedChartWindow(4, 3).pageWindow.page, 0);
-    assert.equal(resolveStackedChartWindow(0, 0).slotCount, 1);
   });
 });
 

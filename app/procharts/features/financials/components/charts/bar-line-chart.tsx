@@ -40,12 +40,7 @@ import {
   layoutBarColumns,
   resolveBarColumnOptions,
 } from '@/features/financials/lib/column-layout';
-import {
-  describePeriodRange,
-  PERIODS_PER_PAGE,
-  resolveFirstSlot,
-  resolvePageWindow,
-} from '@/features/financials/lib/page-window';
+import { describePeriodRange, resolveChartWindow } from '@/features/financials/lib/page-window';
 import {
   buildBarPath,
   buildBoundedSpanScale,
@@ -73,8 +68,9 @@ const ignorePageChange = () => {};
  *
  * Card: every column, the zero rule as the ink baseline with a bold label, an accessible name
  * carrying every column's figures as the tooltip prints them. Large: seven periods a page from the
- * newest between the pagers, every rule in the grid tone, a regular 0.00, and the page's period
- * range in the accessible name.
+ * newest between the pagers, or every period across the plot with no pagers when the history
+ * holds seven or fewer (`resolveChartWindow`), every rule in the grid tone, a regular 0.00, and
+ * the page's period range in the accessible name.
  */
 export function BarLineChart({
   title,
@@ -95,10 +91,11 @@ export function BarLineChart({
   const pixelRatio = useDevicePixelRatio();
   const hasPlot = boxWidth > 0;
 
-  // The large chart draws its visible page in the page's seven slots; a card draws every column.
-  const pageWindow = isLarge ? resolvePageWindow(columns.length, pageFromNewest) : null;
-  const firstSlot = pageWindow ? resolveFirstSlot(pageWindow) : 0;
-  const slotCount = pageWindow ? PERIODS_PER_PAGE : columns.length;
+  // The large chart draws its visible page, seven columns or a shorter history across the plot; a
+  // card draws every column.
+  const chartWindow = isLarge ? resolveChartWindow(columns.length, pageFromNewest) : null;
+  const pageWindow = chartWindow?.pageWindow ?? null;
+  const slotCount = chartWindow ? chartWindow.slotCount : columns.length;
   const visibleColumns = pageWindow ? columns.slice(pageWindow.start, pageWindow.end) : columns;
   const visibleSeries = pageWindow
     ? series.map((entry) => ({
@@ -135,7 +132,7 @@ export function BarLineChart({
   );
   const pitch = slotCount > 0 ? plot.width / slotCount : 0;
   /** The centre of the visible column at `offset`. */
-  const columnCenter = (offset: number) => plot.left + (firstSlot + offset + 0.5) * pitch;
+  const columnCenter = (offset: number) => plot.left + (offset + 0.5) * pitch;
   // Bars of both signs start on the zero value row, as TradingView's.
   const zeroY = valueToY(frame, valueScale, 0);
   const readY = (entry: CardChartSeries, value: number) =>
@@ -164,10 +161,9 @@ export function BarLineChart({
     pitch,
     plotLeft: plot.left,
     plotWidth: plot.width,
-    firstSlot,
-    slotCount,
+    firstSlot: 0,
+    slotCount: visibleColumns.length,
   });
-  const hoveredOffset = hoveredSlot === null ? null : hoveredSlot - firstSlot;
 
   const periodRange = isLarge ? describePeriodRange(visibleColumns) : null;
   const ariaLabel = isLarge
@@ -212,7 +208,7 @@ export function BarLineChart({
               ? visibleColumns.flatMap((column, offset) =>
                   barSeries.map((entry, seriesIndex) => {
                     const value = entry.values[offset];
-                    const slot = barColumns[firstSlot + offset]?.bars[seriesIndex];
+                    const slot = barColumns[offset]?.bars[seriesIndex];
                     if (value === null || value === undefined || !slot) return null;
                     return (
                       <path
@@ -293,15 +289,15 @@ export function BarLineChart({
         boxRef={plotBoxRef}
         hoverKey={hoveredSlot}
         anchor={
-          hoveredOffset === null
+          hoveredSlot === null
             ? null
-            : { x: columnCenter(hoveredOffset), y: frame.ruleRows[0] - TOOLTIP_OFFSET }
+            : { x: columnCenter(hoveredSlot), y: frame.ruleRows[0] - TOOLTIP_OFFSET }
         }
       >
-        {hoveredOffset === null
+        {hoveredSlot === null
           ? null
           : visibleSeries.map((entry) => {
-              const { text, unit } = readSeriesFigure(entry, hoveredOffset, currency);
+              const { text, unit } = readSeriesFigure(entry, hoveredSlot, currency);
               return (
                 <SeriesTooltipRow
                   key={entry.id}
@@ -318,8 +314,12 @@ export function BarLineChart({
 
   return (
     <>
-      {pageWindow ? (
-        <ChartPager pageWindow={pageWindow} onPageChange={onPageChange}>
+      {chartWindow ? (
+        <ChartPager
+          pageWindow={chartWindow.pageWindow}
+          isPaged={chartWindow.isPaged}
+          onPageChange={onPageChange}
+        >
           {plotBox}
         </ChartPager>
       ) : (

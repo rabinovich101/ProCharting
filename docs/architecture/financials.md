@@ -2612,7 +2612,8 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
       (`max(100%, calc(var(--fin-label-column-width) + Npx))`), so the media query switches
       both tables of the split head and body.
     - `ChartPager` keeps its DOM order; CSS wraps `.fin-paged`, so the plot takes the content
-      width and the pagers sit in a row under it. Each pager is 44 × 44.
+      width and the pagers, when the chart has them (more than seven columns), sit in a row under
+      it. Each pager is 44 × 44.
     - The tab pills (`.fin-tabbar > .fin-pills`) are one sideways scroller to the window's right
       edge, with no overflow pill and no Share (`display: none` on `.fin-spacer` and
       `.fin-icon-btn`). `FinancialsTabs` reads `usePhoneWindow()`: it skips the ResizeObserver,
@@ -2980,8 +2981,8 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     - Segments stack bottom-up in series order from the zero value row, square, with one clip
       outline whose 2px radius rounds only the stack's top corners, and no 1px minimum
       (TradingView's stacks have none).
-    - Fewer than 7 columns: no pagers, and the columns divide the whole plot (one year is one
-      116px bar centred on it).
+    - Seven columns or fewer: no pagers, and the columns divide the whole plot (one year is one
+      116px bar centred on it), the large charts' rule (`resolveChartWindow`, below).
     - The axis spans the largest sum of a column's values above zero over every column held, so
       paging never moves it (AAOI 0–480 M by 120 M, KO 0–52 B by 13 B, JPM 0–200 B by 50 B).
     - The tooltip lists the hovered year's series that have a value, in series order, each with
@@ -3068,6 +3069,22 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     from the newest, the oldest page filled from the oldest period), `lib/forecast-zone.ts`,
     `lib/waterfall.ts`, `lib/stacked-bars.ts` and `lib/donut.ts`. Pattern and clip ids come from
     `useId()`.
+  - **Pagers only past seven columns** (G2c; TradingView's filmstrip re-measured 2026-11-01).
+    TradingView's `FilmstripWrapper` renders its two `scrollBtnWrapper` pagers only when
+    `hasOverflow`, more columns than its seven `visibleItems`; its columns are `flex: 1 1 auto`, so
+    a shorter history divides the strip (CRWV's four Statements years 4 × 356.66 from x 40 at
+    1916, KO's seven Dividends years 7 × 198.63, AAOI's seven Segments slots 7 × 202.34). One
+    rule in `lib/page-window.ts`, `resolveChartWindow(columnCount, pageFromNewest)`: past seven
+    columns it pages by seven (`isPaged`, `slotCount` 7); seven or fewer give one page,
+    `slotCount` = the column count and no pagers. `GroupedBarChart` (Statements, Statistics,
+    Earnings), `BarLineChart`'s large chart (the Dividends tab) and `StackedBarChart` (Segments)
+    read it; `ChartPager` takes `isPaged` and, when false, renders the `.fin-paged` frame with the
+    plot alone, so the plot box takes the pagers' 2 × 36. Every web page starts at slot 0, its
+    pitch the plot / `slotCount`, its bars `layoutBarColumns(plot, slotCount, …)` and its hover
+    over the visible columns. `resolveForecastZone` takes the chart's `firstSlot` (0 on the web), so
+    the Earnings hatch starts on its first forecast column in a divided plot. `resolveFirstSlot`
+    (a short history at the right end of seven slots) stays for the native grouped and bar-line
+    charts until G5e.
   - **Chart frame** (`lib/chart-frame.ts`, G2b; TradingView's DetailsChart re-measured 2026-11-01).
     A `ChartFrame` keeps three row sets. `ruleRows` are the rules' centres (the hover band and the
     tooltip notch read them) and `gridRows` where the 1px rules are drawn: the centres of

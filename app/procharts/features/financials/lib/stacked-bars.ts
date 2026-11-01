@@ -1,12 +1,12 @@
 /**
  * The Segments tab's stacked bars (design/DESIGN.md § Financials view, Charts; financials-segments.html):
- * TradingView's bar width and column gap (every bar chart's), the page window (no pagers under seven
- * columns), the positive column totals the axis spans, and one column's stack. Pure, so the
- * specimens' numbers are unit-tested.
+ * TradingView's bar width and column gap (every bar chart's), the positive column totals the axis
+ * spans, and one column's stack. Its page window is every large chart's (`resolveChartWindow`).
+ * Pure, so the specimens' numbers are unit-tested.
  */
-import type { ChartColumn, PageWindow } from '../types.ts';
+import type { ChartColumn } from '../types.ts';
 import { LARGE_FRAME, valueToY, type ChartFrame } from './chart-frame.ts';
-import { describePeriodRange, PERIODS_PER_PAGE, resolvePageWindow } from './page-window.ts';
+import { describePeriodRange } from './page-window.ts';
 import {
   roundCoordinate,
   snapToDevicePixel,
@@ -110,36 +110,6 @@ export interface StackedBarSlot {
 export const layoutStackedBar = (pitch: number, gap: number): StackedBarSlot => {
   const width = Math.min(Math.max(pitch - gap, STACKED_BAR_MIN_WIDTH), STACKED_BAR_MAX_WIDTH);
   return { x: (pitch - width) / 2, width };
-};
-
-export interface StackedChartWindow {
-  pageWindow: PageWindow;
-  /** Column slots across the plot: seven a page, or every column of a shorter history. */
-  slotCount: number;
-  /** Seven columns or more: the pagers frame the plot. */
-  isPaged: boolean;
-}
-
-/**
- * Seven columns a page from the newest. A shorter history has no pagers: the plot takes their
- * space and its columns divide it (ACHR's one year is one column across the whole plot).
- */
-export const resolveStackedChartWindow = (
-  columnCount: number,
-  pageFromNewest: number,
-): StackedChartWindow => {
-  if (columnCount >= PERIODS_PER_PAGE) {
-    return {
-      pageWindow: resolvePageWindow(columnCount, pageFromNewest),
-      slotCount: PERIODS_PER_PAGE,
-      isPaged: true,
-    };
-  }
-  return {
-    pageWindow: { page: 0, start: 0, end: columnCount, hasEarlier: false, hasLater: false },
-    slotCount: Math.max(columnCount, 1),
-    isPaged: false,
-  };
 };
 
 /** "2019 to 2025"; one year reads as the year alone ("2025"), not "2025 to 2025". */

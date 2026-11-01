@@ -64,6 +64,8 @@ export interface BarLineChartProps {
  */
 export interface ChartPagerProps {
   pageWindow: PageWindow;
+  /** More than seven columns (`resolveChartWindow`); otherwise the frame holds the plot alone. */
+  isPaged: boolean;
   onPageChange: (pageFromNewest: number) => void;
   /** The `.fin-paged-plot`. */
   children: ReactNode;

@@ -20,6 +20,7 @@ import { useDevicePixelRatio } from '@/features/financials/components/charts/use
 import { usePlotBoxWidth } from '@/features/financials/components/charts/use-plot-box';
 import { useColumnGap } from '@/features/financials/hooks/use-column-gap';
 import { AXIS_GAP, LARGE_FRAME, TOOLTIP_OFFSET } from '@/features/financials/lib/chart-frame';
+import { resolveChartWindow } from '@/features/financials/lib/page-window';
 import {
   buildBoundedValueScale,
   formatScaleTick,
@@ -31,7 +32,6 @@ import {
   layoutStackedBar,
   layoutStackSegments,
   listPositiveStackTotals,
-  resolveStackedChartWindow,
   STACKED_BAR_RADIUS,
 } from '@/features/financials/lib/stacked-bars';
 import { formatCompactFigure } from '@/lib/financial-number-format';
@@ -46,7 +46,7 @@ const RULE_ROWS = FRAME.ruleRows;
  * does (with the window on a phone window). Each bar stacks
  * the year's values above zero bottom-up in series order, square, inside one outline clipped to a
  * 2px top radius. The axis spans the largest positive column total of every year held, so paging
- * never moves it. Under seven years there are no pagers and the years divide the plot.
+ * never moves it. Up to seven years there are no pagers and the years divide the plot.
  */
 export function StackedBarChart({
   title,
@@ -63,10 +63,7 @@ export function StackedBarChart({
   const pixelRatio = useDevicePixelRatio();
   const columnGap = useColumnGap(plotBoxRef, 'stock');
 
-  const { pageWindow, slotCount, isPaged } = resolveStackedChartWindow(
-    columns.length,
-    pageFromNewest,
-  );
+  const { pageWindow, slotCount, isPaged } = resolveChartWindow(columns.length, pageFromNewest);
   const visibleColumns = columns.slice(pageWindow.start, pageWindow.end);
   const scale = buildBoundedValueScale(listPositiveStackTotals(series, columns.length));
   const tickLabels = scale.ticks.map((tick) => formatScaleTick(tick));
@@ -208,13 +205,9 @@ export function StackedBarChart({
 
   return (
     <>
-      {isPaged ? (
-        <ChartPager pageWindow={pageWindow} onPageChange={onPageChange}>
-          {plot}
-        </ChartPager>
-      ) : (
-        <div className="fin-paged">{plot}</div>
-      )}
+      <ChartPager pageWindow={pageWindow} isPaged={isPaged} onPageChange={onPageChange}>
+        {plot}
+      </ChartPager>
       <ChartLegend
         items={series.map((entry) => ({
           id: entry.rowId,

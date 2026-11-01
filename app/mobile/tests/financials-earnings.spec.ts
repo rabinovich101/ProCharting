@@ -13,6 +13,7 @@ import { FIN_COLORS, VIZ_COLORS } from '../features/financials/lib/financials-co
 import {
   buildEarningsTabModel,
   describePeriodRange,
+  resolveFirstSlot,
   resolveForecastZone,
   resolvePageWindow,
   TRADINGVIEW_UNAVAILABLE_COPY,
@@ -176,9 +177,11 @@ test('Earnings draws the key facts, then the EPS and Revenue cards on the galler
     [eps, EPS_ANNUAL],
     [revenue, REVENUE_ANNUAL],
   ] as const) {
+    const pageWindow = resolvePageWindow(model.columns.length, 0);
     const zone = resolveForecastZone({
-      pageWindow: resolvePageWindow(model.columns.length, 0),
+      pageWindow,
       forecastFromIndex: model.forecastFromIndex,
+      firstSlot: resolveFirstSlot(pageWindow),
       pitch: await readPitch(chart),
     });
     if (zone === null) throw new Error('a forecast zone');

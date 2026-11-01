@@ -273,6 +273,58 @@ test.describe('signed in', () => {
     expect(cashFlow.barStarts[0]).toBe(104);
   });
 
+  // TradingView's filmstrip draws pagers only when the columns overflow its seven visible items
+  // (re-measured 2026-11-01): CRWV's four Statements years are 4 × 356.66 from x 40 at 1916 with
+  // no pager, while AAOI's Quarterly pages between 28px pagers at x 40 and x 1498.
+  test('a six-year history draws no pager and divides the whole plot; a longer one pages', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1916, height: 1038 });
+    await installFinancialsMocks(page);
+    await openStatements(page, 'STOCK:NVDA');
+    const view = financialsView(page);
+    const chart = view.locator('.fin-paged-chart svg.fin-chart');
+    await expect(chart).toHaveAccessibleName('Income statement, annual, 2021 to 2026');
+    await expect(view.getByRole('button', { name: /^(Earlier|Later) periods$/ })).toHaveCount(0);
+    const readPlacement = () =>
+      chart.evaluate((svg) => {
+        const grid = svg.querySelector('line.fin-grid');
+        const frame = svg.closest('.fin-paged')?.getBoundingClientRect();
+        return {
+          plotWidth: Number(grid?.getAttribute('x2')),
+          labels: Array.from(svg.querySelectorAll('text[text-anchor="middle"]'), (label) =>
+            Number(label.getAttribute('x')),
+          ),
+          svgLeft: svg.getBoundingClientRect().left - (frame?.left ?? 0),
+          svgWidth: svg.getBoundingClientRect().width,
+          frameWidth: frame?.width ?? 0,
+        };
+      });
+    const short = await readPlacement();
+    // The SVG fills the frame from its left edge (the content's x 40), the pagers' 72 included.
+    expect(short.svgLeft).toBe(0);
+    expect(Math.abs(short.svgWidth - short.frameWidth)).toBeLessThanOrEqual(1);
+    const pitch = short.plotWidth / 6;
+    expect(short.labels).toHaveLength(6);
+    short.labels.forEach((x, index) =>
+      expect(Math.abs(x - (index + 0.5) * pitch)).toBeLessThanOrEqual(0.02),
+    );
+
+    // Quarterly holds 26 quarters: seven a page between the pagers, the plot 72 narrower.
+    await view.getByRole('button', { name: 'Quarterly' }).click();
+    await expect(view.getByRole('button', { name: 'Later periods' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    await expect(view.getByRole('button', { name: 'Earlier periods' })).toHaveAttribute(
+      'aria-disabled',
+      'false',
+    );
+    const paged = await readPlacement();
+    expect(paged.labels).toHaveLength(7);
+    expect(Math.round(short.svgWidth - paged.svgWidth)).toBe(72);
+  });
+
   test("the view takes TradingView's font with tabular figures, and its y labels set the axis column", async ({
     page,
   }) => {

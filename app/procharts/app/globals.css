@@ -14733,7 +14733,8 @@ button.watchlist-advanced-row:hover {
   margin-top: var(--fin-rhythm-header-3);
 }
 
-/* Paged chart: ‹ plot ›, the 28px pagers centred on the 145px band above the x labels. Its top
+/* Paged chart: ‹ plot ›, the 28px pagers centred on the 145px band above the x labels, drawn only
+   when the chart holds more than seven columns (otherwise the plot fills the row). Its top
    padding is TradingView's chart container's, the first-content top (so Statements opens 16
    under the tab bar under a 1214 area). */
 .fin-paged-chart {

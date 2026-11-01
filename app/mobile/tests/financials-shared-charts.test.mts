@@ -62,7 +62,12 @@ test("Earnings EPS annual (AAOI): the forecast zone on a 320.9 plot, the chip at
   if (annual?.status !== 'ready') return;
   const { columns, forecastFromIndex } = annual.model;
   const pageWindow = door.resolvePageWindow(columns.length, 0);
-  const zone = door.resolveForecastZone({ pageWindow, forecastFromIndex, pitch: 320.9 / 7 });
+  const zone = door.resolveForecastZone({
+    pageWindow,
+    forecastFromIndex,
+    firstSlot: door.resolveFirstSlot(pageWindow),
+    pitch: 320.9 / 7,
+  });
   assert.ok(zone);
   assert.deepEqual(
     [zone.left, zone.width, zone.chipLeft].map(roundCoordinate),
@@ -180,6 +185,7 @@ const CHART_DOOR_EXPORTS = [
   'WATERFALL_SLOT',
   'describePeriodRange',
   'PERIODS_PER_PAGE',
+  'resolveChartWindow',
   'resolveFirstSlot',
   'resolvePageWindow',
   'resolveForecastZone',
@@ -190,7 +196,6 @@ const CHART_DOOR_EXPORTS = [
   'PHONE_WINDOW_MAX_WIDTH',
   'resolveBarSlotOptions',
   'resolveColumnGap',
-  'resolveStackedChartWindow',
   'resolveStackedColumnGap',
   'STACKED_BAR_RADIUS',
   'buildWaterfallSteps',

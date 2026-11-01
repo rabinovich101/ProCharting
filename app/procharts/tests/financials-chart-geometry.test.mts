@@ -56,7 +56,12 @@ import {
   resolveColumnGap,
 } from '../features/financials/lib/stacked-bars.ts';
 import { resolveForecastZone } from '../features/financials/lib/forecast-zone.ts';
-import { PERIODS_PER_PAGE, resolvePageWindow } from '../features/financials/lib/page-window.ts';
+import {
+  PERIODS_PER_PAGE,
+  resolveChartWindow,
+  resolveFirstSlot,
+  resolvePageWindow,
+} from '../features/financials/lib/page-window.ts';
 import { MINUS_SIGN, formatFixed } from '../lib/financial-number-format.ts';
 import { loadReadyFixture } from './fixtures/financials/financials-fixtures.mts';
 
@@ -324,6 +329,48 @@ test("large and fund columns: a share each, or sized from their bars", () => {
       [210.71875, 52.6875, [[220.390625, 33.34375]]],
       [263.40625, 52.671875, [[273.078125, 33.328125]]],
       [316.078125, 52.671875, [[325.75, 33.328125]]],
+    ],
+  );
+});
+
+// TradingView's filmstrip columns grow from a strip / 7 basis to fill the plot (flex 1 1 auto), so
+// a history of seven or fewer divides it: its captured boxes (no pager, 1916, 2026-11-01).
+test('a short history: n shares of the whole plot, as TradingView draws seven or fewer', () => {
+  // CRWV's four Statements years on a 1426.625 plot, five bars a column.
+  const statements = layoutBarColumns(1426.625, 4, 5, resolveBarColumnOptions(48, 'share', 1));
+  assert.deepEqual(
+    statements.map((column) => column.left),
+    [0, 356.65625, 713.3125, 1069.96875],
+  );
+  assert.ok(statements.every((column) => column.width === 356.65625));
+  assert.deepEqual(
+    statements[0].bars.map(({ x, width }) => [x, width]),
+    [
+      [26.8125, 56.09375],
+      [88.515625, 56.109375],
+      [150.25, 56.109375],
+      [211.984375, 56.109375],
+      [273.71875, 56.125],
+    ],
+  );
+  // CRWV's six Earnings years (2024–2029) on 1436.203125: 239.359375 and 239.375 alternate.
+  const earnings = layoutBarColumns(1436.203125, 6, 2, resolveBarColumnOptions(48, 'share', 1));
+  assert.deepEqual(readColumnBoxes(earnings).slice(0, 2), [
+    [0, 239.359375, [[35.671875, 80], [123.671875, 80]]],
+    [239.359375, 239.375, [[275.046875, 80], [363.046875, 80]]],
+  ]);
+  // KO's seven Dividends years on 1390.40625 (from x 93.34, beside its yield axis).
+  const dividends = layoutBarColumns(1390.40625, 7, 1, resolveBarColumnOptions(48, 'share', 1));
+  assert.deepEqual(
+    dividends.map((column) => [column.width, column.bars[0].x - column.left]),
+    [
+      [198.625, 59.3125],
+      [198.640625, 59.3125],
+      [198.625, 59.3125],
+      [198.640625, 59.3125],
+      [198.625, 59.3125],
+      [198.625, 59.3125],
+      [198.625, 59.3125],
     ],
   );
 });
@@ -913,6 +960,7 @@ test('forecast zone: AAOI Annual, every reported year and three forecast years',
       resolveForecastZone({
         pageWindow: newest,
         forecastFromIndex,
+        firstSlot: 0,
         pitch: AAOI_EPS_PLOT / PERIODS_PER_PAGE,
       }),
     ),
@@ -924,6 +972,7 @@ test('forecast zone: AAOI Annual, every reported year and three forecast years',
       resolveForecastZone({
         pageWindow: newest,
         forecastFromIndex,
+        firstSlot: 0,
         pitch: 1362.2 / PERIODS_PER_PAGE,
       }),
     ),
@@ -934,6 +983,7 @@ test('forecast zone: AAOI Annual, every reported year and three forecast years',
     resolveForecastZone({
       pageWindow: resolvePageWindow(periods.length, 1),
       forecastFromIndex,
+      firstSlot: 0,
       pitch: AAOI_EPS_PLOT / PERIODS_PER_PAGE,
     }),
     null,
@@ -960,6 +1010,7 @@ test('forecast zone: AAOI Quarterly, the eight newest reported quarters and the 
       resolveForecastZone({
         pageWindow,
         forecastFromIndex: reported.length,
+        firstSlot: 0,
         pitch: AAOI_EPS_PLOT / PERIODS_PER_PAGE,
       }),
     ),
@@ -971,6 +1022,7 @@ test('forecast zone: AAOI Quarterly, the eight newest reported quarters and the 
       resolveForecastZone({
         pageWindow,
         forecastFromIndex: reported.length,
+        firstSlot: 0,
         pitch: 1344.5 / PERIODS_PER_PAGE,
       }),
     ),
@@ -980,23 +1032,34 @@ test('forecast zone: AAOI Quarterly, the eight newest reported quarters and the 
 
 test('forecast zone: none without a forecast; the whole page when it is all forecast', () => {
   const pitch = 200;
-  assert.equal(
-    resolveForecastZone({ pageWindow: resolvePageWindow(12, 0), forecastFromIndex: null, pitch }),
-    null,
-  );
+  const zone = (columnCount: number, forecastFromIndex: number | null, firstSlot = 0) =>
+    resolveForecastZone({
+      pageWindow: resolvePageWindow(columnCount, 0),
+      forecastFromIndex,
+      firstSlot,
+      pitch,
+    });
+  assert.equal(zone(12, null), null);
   // Index 12 is past the last column: nothing to hatch.
-  assert.equal(
-    resolveForecastZone({ pageWindow: resolvePageWindow(12, 0), forecastFromIndex: 12, pitch }),
-    null,
-  );
+  assert.equal(zone(12, 12), null);
   // A page that starts after the first forecast column is hatched from its first slot.
+  assert.deepEqual(zone(20, 10), { left: 0, width: 1400, chipLeft: 700 });
+  // Native keeps seven slots until G5e: 3 columns from slot 4 (resolveFirstSlot), forecast from 2.
+  assert.deepEqual(zone(3, 2, resolveFirstSlot(resolvePageWindow(3, 0))), {
+    left: 1200,
+    width: 200,
+    chipLeft: 1300,
+  });
+});
+
+test("forecast zone: a short history divides the plot, so the hatch starts on its column's edge", () => {
+  // CRCL's Earnings at a 951 area (TradingView, 2026-11-01): five columns, 2025–2029, no pagers.
+  // On a 1000px plot each is 200; forecast from 2026 hatches the last four.
+  const { pageWindow, slotCount, isPaged } = resolveChartWindow(5, 0);
+  assert.equal(isPaged, false);
+  assert.equal(slotCount, 5);
   assert.deepEqual(
-    resolveForecastZone({ pageWindow: resolvePageWindow(20, 0), forecastFromIndex: 10, pitch }),
-    { left: 0, width: 1400, chipLeft: 700 },
-  );
-  // A history shorter than a page sits at the right end: 3 columns from slot 4, forecast from 2.
-  assert.deepEqual(
-    resolveForecastZone({ pageWindow: resolvePageWindow(3, 0), forecastFromIndex: 2, pitch }),
-    { left: 1200, width: 200, chipLeft: 1300 },
+    resolveForecastZone({ pageWindow, forecastFromIndex: 1, firstSlot: 0, pitch: 1000 / 5 }),
+    { left: 200, width: 800, chipLeft: 600 },
   );
 });

@@ -180,7 +180,7 @@ export function GroupedBarChart({
   }, [isLaidOut, scale, pitch, series, columnGap, plotWidth, hasValues, visibleColumns, firstSlot, pageStart]);
 
   const forecastZone =
-    isLaidOut && hasValues ? resolveForecastZone({ pageWindow, forecastFromIndex, pitch }) : null;
+    isLaidOut && hasValues ? resolveForecastZone({ pageWindow, forecastFromIndex, firstSlot, pitch }) : null;
   const hatch = useMemo(() => {
     if (forecastZone === null) return null;
     const zone = {

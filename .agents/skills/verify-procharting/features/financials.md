@@ -118,8 +118,9 @@ must leave the chart exactly as it was on Back.
   the pill at its left edge; the `•••` pill stays `rgb(26, 26, 26)` while its menu is open,
   pointer over it or not.
 - `financials-statements`: Income statement, Balance sheet and Cash flow, Annual and Quarterly.
-  - The chart shows 7 periods per page with pagers; its value axis covers every column, so paging
-    never moves it. The table has a sticky header, a frozen label column and expandable rows.
+  - The chart shows 7 periods per page with pagers when the history holds more than 7; a history
+    of 7 or fewer (NVDA's six years, KO's seven) has no pagers and its periods divide the whole
+    plot, as TradingView's. Its value axis covers every column, so paging never moves it. The table has a sticky header, a frozen label column and expandable rows.
   - Shift+Tab onto a row control under the stuck header scrolls it clear of the header (WCAG
     2.4.11, Statements chevrons and Statistics Show definition buttons). Shift+Tab onto the
     header's own period links does not scroll vertically.
@@ -316,8 +317,8 @@ must leave the chart exactly as it was on Back.
     plot is 350 wide. AAOI's seven Annual year labels stay on one line 2px or more apart (the chart
     162 tall); its Quarterly labels wrap to "Q4" / "'24" (the chart 179) and stay 2px apart;
     grouped bars are at least 3px (4.21 at a 38.99 pitch). Every pager (Statements, Statistics,
-    Earnings, Segments, AAPL's Dividends tab) is a 44 × 44 touch target, and the legend starts
-    under the pager row.
+    Earnings, Segments, TSM's Dividends tab) is a 44 × 44 touch target, and the legend starts
+    under the pager row. AAPL's six dividend years draw no pager.
   - Tab pills (Phase 7 decision 6): all six sections in one row, no `More sections` and no Share
     link shown. The search button is at x 20, the row spans x 63–390 with `overflow-x: auto`, and
     Overview starts at 75. A sideways wheel moves it; scrolled to its end Segments ends at 370 and
@@ -475,7 +476,9 @@ The support helpers:
   Click `Back to chart` and require the canvas visible again.
 - **Statements:** select the `Statements` tab first (the view opens on Overview). Use the filing
   link on `2025` and the `Show Cost of goods sold breakdown` chevron. Then switch to `Quarterly` (columns "Q2 '26", "YoY growth") and to `Balance sheet`
-  (no TTM column).
+  (no TTM column). NVDA at 1916 (`financials.spec.ts`): six Annual years and no pager, the SVG
+  from the frame's left edge, labels at (i + 0.5) × plot / 6; on Quarterly (26 quarters) the
+  pagers return and the SVG is 72 narrower.
 - **Focus under the sticky header:** `shiftTabOntoCoveredControl` (support file) scrolls a row
   control wholly under the stuck header, focuses the next one with `preventScroll`, and presses the
   real Shift+Tab. Never `locator.focus()` or `click()` the target: Playwright's own scroll would
@@ -594,8 +597,9 @@ The support helpers:
   - KO's sun: `display: inline`, 4px after the date, inside the 30px value line.
 - **Dividends** (`financials-dividends.spec.ts`):
   - AAOI's non-payer fact, 67px from the scroller top.
-  - AAPL's stats, the chart named "Dividend history, annual, 2020 to 2025", the Metrics table and
-    the payout rows.
+  - AAPL's stats, the chart named "Dividend history, annual, 2020 to 2025" with no pager (six
+    years divide the whole plot, the SVG as wide as `.fin-paged`), the Metrics table and the
+    payout rows.
   - The tooltip above the 2021 column, and a payout row's hover fill.
   - The Yahoo variant's note and — columns.
   - JPM's untagged line.
@@ -683,6 +687,8 @@ The support helpers:
     `sections.quote: 'unavailable'`, KO with both breakdowns missing, JPM without By country.
   - 750px: a 1101×1038 window; the `More sections` menu holds Segments and the bars are the pitch
     less 32 (49.2px on macOS).
+  - Seven years (AAOI By source cut to 2019–2025): no pager, seven labels at (i + 0.5) × plot / 7;
+    one year (ACHR-shaped): one 116px bar centred on the plot.
 - **Cash (SEC content revision 3):** NVDA's fixture counts its marketable equity securities, as
   TradingView does.
   - Statements → Balance sheet: click `Show Total assets breakdown`, then `Show Total current

@@ -33,12 +33,7 @@ import {
   resolveBarColumnOptions,
 } from '@/features/financials/lib/column-layout';
 import { resolveForecastZone } from '@/features/financials/lib/forecast-zone';
-import {
-  describePeriodRange,
-  PERIODS_PER_PAGE,
-  resolveFirstSlot,
-  resolvePageWindow,
-} from '@/features/financials/lib/page-window';
+import { describePeriodRange, resolveChartWindow } from '@/features/financials/lib/page-window';
 import {
   buildBarPath,
   buildBoundedValueScale,
@@ -76,7 +71,9 @@ interface GroupedBarChartProps extends GroupedBarChartFormatProps {
 /**
  * The paged grouped bar chart above the statement table (financials-statements.html,
  * financials-charts.html "grouped bars — large"). Hand-built SVG at 1 unit per CSS pixel, so the
- * 12px axis text never scales: the plot is the measured width less the y label column. Statistics
+ * 12px axis text never scales: the plot is the measured width less the y label column. More than
+ * seven periods page by seven between the pagers; seven or fewer have no pagers and divide the
+ * whole plot, as TradingView's (`resolveChartWindow`). Statistics
  * passes its ratio format and no unit; the defaults are the statement figures in `currency`. The
  * Earnings tab adds the forecast hatch and chip, its estimate bar fill and its own tooltip rows.
  * The value axis is TradingView's (`buildBoundedValueScale`) over every column, so paging never
@@ -102,9 +99,8 @@ export function GroupedBarChart({
   const columnGap = useColumnGap(plotBoxRef, 'stock');
   const tooltipUnit = unit === undefined ? currency : unit;
 
-  const pageWindow = resolvePageWindow(columns.length, pageFromNewest);
+  const { pageWindow, slotCount, isPaged } = resolveChartWindow(columns.length, pageFromNewest);
   const visibleColumns = columns.slice(pageWindow.start, pageWindow.end);
-  const firstSlot = resolveFirstSlot(pageWindow);
   const values = series.flatMap((entry) => entry.values);
   const hasValues = values.some((value) => value !== null && Number.isFinite(value));
   const scale = buildBoundedValueScale(values);
@@ -115,28 +111,30 @@ export function GroupedBarChart({
   // ("−200.00 M" 61.09 at 12px on its Statements chart).
   const axisWidth = useAxisWidth(axisRef, tickLabels.join('|'), hasValues && hasPlot);
   const plotWidth = hasValues ? Math.max(boxWidth - AXIS_GAP - axisWidth, 0) : boxWidth;
-  const pitch = plotWidth / PERIODS_PER_PAGE;
+  const pitch = plotWidth / slotCount;
   // Bars of both signs start on the zero value row, as TradingView's.
   const zeroY = valueToY(FRAME, scale, 0);
-  // The page's seven columns as Chromium lays TradingView's out, each a 1/7 share, with its column
-  // gap and spacer floor for the area (Layout, Phone).
+  // The page's columns as Chromium lays TradingView's out, each an equal share of the plot, with
+  // its column gap and spacer floor for the area (Layout, Phone).
   const barColumns = layoutBarColumns(
     plotWidth,
-    PERIODS_PER_PAGE,
+    slotCount,
     series.length,
     resolveBarColumnOptions(columnGap, 'share', pixelRatio),
   );
   // An empty plot draws its rules alone (financials-charts.html, the empty specimen).
   const forecastZone =
-    hasPlot && hasValues ? resolveForecastZone({ pageWindow, forecastFromIndex, pitch }) : null;
+    hasPlot && hasValues
+      ? resolveForecastZone({ pageWindow, forecastFromIndex, firstSlot: 0, pitch })
+      : null;
   const { hoveredSlot, handlePointerMove, handlePointerLeave } = useChartHover({
     pitch,
     plotLeft: 0,
     plotWidth,
-    firstSlot,
-    slotCount: PERIODS_PER_PAGE,
+    firstSlot: 0,
+    slotCount: visibleColumns.length,
   });
-  const hoveredIndex = hoveredSlot === null ? null : pageWindow.start + hoveredSlot - firstSlot;
+  const hoveredIndex = hoveredSlot === null ? null : pageWindow.start + hoveredSlot;
   const hoveredColumn = hoveredIndex === null ? null : columns[hoveredIndex];
   // "Q4 '24" wraps on a narrow column and the chart grows a line, as TradingView's.
   const labelLines = useWrappedPeriodLabels(
@@ -153,7 +151,7 @@ export function GroupedBarChart({
 
   return (
     <>
-      <ChartPager pageWindow={pageWindow} onPageChange={onPageChange}>
+      <ChartPager pageWindow={pageWindow} isPaged={isPaged} onPageChange={onPageChange}>
         <div
           ref={plotBoxRef}
           className="fin-paged-plot"
@@ -193,7 +191,7 @@ export function GroupedBarChart({
                 <ChartGrid frame={FRAME} x1={0} x2={plotWidth} baselineIndex={null} />
                 {hasValues
                   ? visibleColumns.flatMap((column, offset) => {
-                      const barColumn = barColumns[firstSlot + offset];
+                      const barColumn = barColumns[offset];
                       const columnIndex = pageWindow.start + offset;
                       return series.map((entry, seriesIndex) => {
                         const value = entry.values[columnIndex];
@@ -236,7 +234,7 @@ export function GroupedBarChart({
                   labels={visibleColumns.map((column, offset) => ({
                     id: column.id,
                     lines: labelLines[offset] ?? [column.label],
-                    x: (firstSlot + offset + 0.5) * pitch,
+                    x: (offset + 0.5) * pitch,
                   }))}
                 />
               </>

@@ -9335,7 +9335,7 @@ One commit per group; a PR merges after CI and before the next one in its stream
   in G1a's verification fixes. Seen in G1e's second verification, at every area: the Statements
   pill row sits 5 higher than TradingView's while the table head matches, and the first axis label
   1 lower; G2b re-measured both as box-model artifacts, Review — G2b-chart-frame.)
-- [ ] G2c Pagers only with more than 7 columns; short histories fill the plot.
+- [x] G2c Pagers only with more than 7 columns; short histories fill the plot.
 - [ ] G2d Period labels: TradingView's year labels. (The web's large-chart wrap, text + 10 > pitch,
   shipped in G1a's verification fixes; native keeps its 50px rule until G5.)
 - [ ] G2e Tables: label column 200 under a 548 area; ellipsis; no TV badge or ADR rows; payout grid.
@@ -14702,3 +14702,182 @@ Not verified:
   64th of a device pixel too, but no run checked it.
 - Linux fonts: the label columns are measured, so the unit rule holds; the pixel checks are macOS
   only.
+
+## Review — G2c-pagers-overflow-only
+
+What changed. Every large Financials chart takes TradingView's filmstrip rule: pagers only when
+the chart holds more than seven columns. With seven or fewer there is no pager, the plot takes
+the pagers' 2 × (28 + 8) and the columns divide it from its left edge.
+- `lib/page-window.ts`: new `resolveChartWindow(columnCount, pageFromNewest)` returns
+  `{ pageWindow, slotCount, isPaged }`. Past seven columns it pages by seven (`slotCount` 7);
+  seven or fewer give one page with `slotCount` = the column count (at least 1). It replaces
+  `resolveStackedChartWindow` (removed from `lib/stacked-bars.ts`), whose `>=` rule drew pagers
+  at exactly seven. `resolveFirstSlot` stays, documented as the native charts' right-aligned slot
+  until G5e.
+- `lib/forecast-zone.ts`: `resolveForecastZone` takes the chart's `firstSlot` instead of calling
+  `resolveFirstSlot`, so the hatch starts on the first forecast column in a divided plot. The web
+  passes 0; native passes its `resolveFirstSlot`.
+- `ChartPager` takes `isPaged`. When false it renders the `.fin-paged` frame with the plot alone.
+  The plot is the frame's second child either way (a pager slot is `null`), so switching Annual
+  (six years) to Quarterly (26) keeps the plot box element. The first e2e run caught this: with the
+  plot moving from child 0 to child 1, React remounted the plot box and `usePlotBoxWidth`'s
+  ResizeObserver kept watching the detached one, so the Quarterly chart lost its plot.
+- `GroupedBarChart` (Statements, Statistics, Earnings), `BarLineChart`'s large chart (the
+  Dividends tab) and `StackedBarChart` (Segments) read `resolveChartWindow`:
+  - pitch = plot / `slotCount`;
+  - bars from `layoutBarColumns(plot, slotCount, …)`;
+  - every page from slot 0, hover over the visible columns;
+  - `isPaged` passed to `ChartPager`.
+  The large bar/line chart drops its `firstSlot` and the `hoveredOffset` alias. Doc comments and the
+  `globals.css` / `preview.css` paged-chart comments say pagers appear only past seven columns.
+- Native (shared libs): the door re-exports `resolveChartWindow` in place of
+  `resolveStackedChartWindow`. The native stacked chart imports it, so it also drops its pagers at
+  exactly seven. The native grouped chart passes `firstSlot` to `resolveForecastZone`. The native
+  grouped and bar-line charts keep seven slots until G5e.
+- Gallery: a scratch generator (`gen.mts`) computes each redrawn specimen from the app's libs and
+  measures its y labels in the gallery's own font, rounded up to the layout unit. Changes:
+  - `financials-earnings-dividends.html`: AAPL's four Dividends specimens (payer, FY2021 hover, the
+    illustrative 2019 column, the partial loading frame) lose both pagers. The SVG takes the
+    frame's 1486 and six years of 231.73 (seven of 198.63 with 2019) divide the plot. The axis
+    columns are re-measured (37.34 left, 26.25 right; the note's stale "Rubik's widths 34.4 /
+    25.3" is gone), so the plot runs 53.34 to 1443.75 and the bars sit at 129, 361, 593, 824,
+    1056 and 1288. Notes reworded.
+  - `financials-statistics.html`: AAPL's two seven-column captures lose their pagers. The plot is
+    1436.2 (7 × 205.17) beside the 33.8 axis, with 71.42 / 71.44 bars on 3.58 spacers from the
+    same bar tops. The hover band takes the app's 7.5 / 130 and the tooltip sits on the new 2024
+    centre (1128.45).
+  - `financials-charts.html`: a new short-history specimen, NVDA's income statement FY2021–FY2026
+    from `nvda-ready.json`, with no pager, 6 × 236.51 on a 1419.06 plot and 33.7 bars from +26.
+    The section title and note give the rule and TradingView's numbers.
+  - `financials-segments.html`: "fewer than 7" becomes "seven or fewer".
+  - Specimens that stand for a paged history (AAOI's Statements, Earnings and Segments, every
+    Quarterly chart, TSMC, AAOI's empty Statistics page, the charts page's paged samples) keep
+    their pagers.
+- DESIGN.md: `financials-pager.shown`, `financials-stacked-bar.fewColumns` ("7 columns or
+  fewer"), the Large charts bullet (the rule and the re-measured numbers), the columns bullet (a
+  1/n share for n ≤ 7), the stacked bullet and the Phone paged-charts bullet. No "Deviations from
+  TradingView" bullet covered the always-drawn pagers. No token changed, so `tokens.css`, its app
+  mirror and `financials-colors.ts` are untouched.
+- Docs: `docs/architecture/financials.md` has a new "Pagers only past seven columns" entry, plus
+  the Segments and phone `ChartPager` lines. `docs/architecture/mobile.md` covers the shared rule
+  and native's `firstSlot`. The feature map covers the Statements, Dividends, Segments and phone
+  checks. ARCHITECTURE.md is unchanged: no module moved.
+
+Live re-measurements (TradingView logged out, in-chart, a fresh load per width, 2026-11-01; probes
+`pagers.mjs`, `boxes.mjs` in scratchpad `build/G2c-pagers-overflow-only/`). Every number in the
+brief held:
+- AAOI at 1916:
+  - Statements: 7 × 201.27 from x 40, no `scrollBtnWrapper` in the DOM, items 1408.91.
+  - Statistics: 7 × 212.28 across 1486 (no values, no axis).
+  - Segments: both blocks 7 × 202.34, items 1416.47, no pager.
+  - Earnings (10 columns): 28 × 145 wrappers at x 40 and x 1498, buttons 28 × 28 at +58.5; the
+    right one is `disabled`. Seven columns of 194.88 (Revenue 194.59), the plot from x 76.
+  - Quarterly Statements: pagers at 40 and 1498, plot 1336.91 from x 76, 7 × 190.98.
+- AAOI at 801:
+  - Statements: 7 × 47.7 from x 20, no pager.
+  - Segments (through More): 7 × 48.78, no pager.
+  - Earnings: pagers at x 20 and x 403, 28 × 145.
+- KO at 1916: Dividends 7 × 198.63 from x 93.34 (items 1390.41), no pager. Earnings (11 columns)
+  pages.
+- CRWV at 1916, no pager anywhere:
+  - Statements: 4 × 356.66 (items 1426.63);
+  - Statistics: 4 × 359.05 (1436.2);
+  - Earnings: 6 × 239.36 (1436.2) and Revenue 6 × 237.77 (1426.63).
+- CRCL at 1301 (a 951 area):
+  - Annual Statements: 4 × 212.91 from x 20, no pager.
+  - Quarterly: pagers at x 20 and x 903, 7 × 108.84.
+  - Earnings: 5 columns (2025–2029) of 172.23, no pager.
+- A `hasTouch` context (pointer: coarse) on AAOI Earnings: both wrappers `display: none`, the
+  plot 1436.2 from x 40 (G4j's, not built here).
+- CRCL's Earnings forecast zone at 1301 (`hatch.mjs`): `shadedLayer` from column 2026's left edge
+  (172.234375 into an 861.203125 plot) to the plot's right edge, 129 tall, on both blocks.
+  `resolveForecastZone` with `firstSlot` 0 on that plot gives 172.24 and 688.96.
+- TradingView's column and bar boxes on short histories, compared to the layout unit with
+  `layoutBarColumns(plot, count, …)`, are equal on all 172 edges:
+  - CRWV Statements: 4 columns, 5 bars of 56.09–56.13 from +26.8125;
+  - CRWV Statistics: 4 × 2;
+  - CRWV Earnings: 6 × 2, at 239.359375 / 239.375;
+  - KO Dividends: 7 × 1, the bar at +59.3125.
+  The flex columns grow from a strip / 7 basis, which lands on the same units as an n share.
+  `financials-chart-geometry.test.mts` pins these boxes.
+
+Corrected: no number. Two of the brief's notes needed a different change:
+- It expected the `ChartPager` unit test to stay put if the rule sat at the call sites. The rule
+  now reaches `ChartPager` as `isPaged`, so that test feeds it explicitly.
+- It named `statements-tab.tsx`, `statistics-tab.tsx` and `earnings-metric-block.tsx`. They needed
+  no change: they reach the rule through `GroupedBarChart`.
+
+Dropped: none.
+
+The app after the change (temporary specs under the app-e2e lock, deleted; committed fixtures,
+macOS Chromium, 1916 × 1038):
+- KO Dividends:
+  - no pager; plot 53.34 to 1443.75, TradingView's x 93.34 and 1390.41 to the hundredth;
+  - 7 × 198.63;
+  - bars from 113, 311, 510, 709, 907 and 1106, 80 wide: TradingView's boxes rounded to the
+    device pixel.
+- AAPL Statistics: 6 × 239.37 on 1436.2, bars at 36 / 124 and 275 / 363. These are TradingView's
+  CRWV Earnings boxes on the same plot.
+- AAPL Dividends: 6 × 231.74, bars at 129 … 1288.
+- NVDA Statements: 6 × 236.51 on 1419.06.
+- AAOI Earnings keeps its pagers (plot 1364.2, 7 × 194.89).
+- Gallery against the app, `.pc-fin-paged` against `.fin-paged`:
+  - light: NVDA differs in 0 pixels past 40 levels, AAPL Dividends in 8 (one row of the yield
+    line's anti-aliasing);
+  - dark (`.chart-terminal` set to dark, as the dark view test does): 0 and 43, no full 4 × 4
+    block.
+- The phone window (390 × 844, touch): AAPL's Dividends has no pager row, so its legend starts 8
+  under the plot, the desktop gap (8 on AAPL and NVDA at 1916). TSM's twenty years keep the
+  8 + 44 + 8 pager row (60).
+
+Tests:
+- app/procharts:
+  - `npx tsc --noEmit` clean.
+  - eslint on the changed sources: 0 errors. The 81 warnings are the e2e specs' existing
+    non-null assertions; none sits on a line this change added.
+  - `test:financials-view` 499 pass. New or changed:
+    - `resolveChartWindow` (16, 8, 7, 6, 1, 0 columns);
+    - `ChartPager` with no pagers, and the plot's stable child slot;
+    - the large bar/line chart's six-year history;
+    - the forecast zone in a divided plot (CRCL-shaped) and native's right-aligned one;
+    - TradingView's short-history boxes.
+    The stacked window tests moved into the page-window file, the seven-year case flipped.
+  - `test:design-token-parity` passes.
+- e2e under the app-e2e lock, the eight `financials*.spec.ts`: 156 of 157. The new Statements test
+  failed on the remount above; after the fix, 162 passed (the 157 and the probe). The new tests ran
+  again after their lint-only edits: 3 passed.
+  - New: NVDA's six Annual years with no pager and labels at (i + 0.5) × plot / 6, then
+    Quarterly's pagers and an SVG 72 narrower (`financials.spec.ts`); a seven-year Segments
+    history with no pager (`financials-segments.spec.ts`).
+  - Changed: AAPL's Dividends asserts no pager and the six-year division
+    (`financials-dividends.spec.ts`). The phone pager test checks AAPL's Dividends for none and
+    takes TSM's twenty years for the 44 × 44 pagers (`financials-phone.spec.ts`).
+  - No other e2e spec reads `.fin-pager` or the pager names.
+- app/mobile:
+  - `pnpm typecheck`, `pnpm lint`, `pnpm test` (172) pass.
+  - `financials-earnings.spec.ts` and `financials-segments.spec.ts` under the mobile-e2e lock: 17
+    passed.
+- Gallery (file://, 1916, both themes): the charts, earnings-dividends, statistics, segments and
+  statements pages show no console error, no `NaN` and no sideways scroll. Every unpaged
+  specimen's SVG is 1486, its frame's width, and no paged specimen holds fewer than seven labels.
+- Selenium (headless Chrome) against Playwright at 1916 × 895, no full 4 × 4 block anywhere:
+  - gallery earnings-dividends: 180 pixels past 40 levels;
+  - segments: 53;
+  - statistics: 63;
+  - charts: 1972, all in the new note's text, where Selenium's system Chrome sets the `<code>`
+    span in another monospace font and reflows the line, not in a specimen;
+  - serialized app snapshots, AAPL Dividends and NVDA Statements: 69 and 100 pixels inside the
+    analysis area.
+
+Found, not built:
+- DESIGN.md's `financials-stacked-bar.base` still reads "0.5px above the zero rule"; G2b removed
+  that gap.
+
+Not verified:
+- Native on a device or the Simulator (G5). The native stacked chart now drops its pagers at
+  exactly seven columns, but no native fixture has seven (16 and 20).
+- TradingView with exactly seven real columns and no Locked block, and its Dividends tab with more
+  than seven. Logged out, every seven-slot chart includes the paywall's two Locked slots, and the
+  Dividends tab is capped at seven slots. Both follow the bundle's `hasOverflow` rule.
+- Linux fonts: the e2e checks are relative to the drawn plot. The pixel comparisons are macOS only.
+- A coarse pointer, where TradingView hides every pager (G4j).

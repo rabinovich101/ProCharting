@@ -17,7 +17,7 @@ import {
   LARGE_FRAME,
   layoutStackSegments,
   listPositiveStackTotals,
-  resolveStackedChartWindow,
+  resolveChartWindow,
 } from '../features/financials/lib/financials-view-models.ts';
 import { installMocks, openSymbol } from './financials-route';
 
@@ -59,7 +59,7 @@ const readReadyBlocks = (response: FinancialsReady): readonly [ReadyBlock, Ready
 
 /** The columns a page shows. */
 const readVisibleColumns = (block: ReadyBlock, pageFromNewest = 0): ReadyBlock['columns'] => {
-  const { pageWindow } = resolveStackedChartWindow(block.columns.length, pageFromNewest);
+  const { pageWindow } = resolveChartWindow(block.columns.length, pageFromNewest);
   return block.columns.slice(pageWindow.start, pageWindow.end);
 };
 
