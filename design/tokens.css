@@ -359,7 +359,7 @@
 }
 
 /* ============================================================================
- * Widget bar aliases — the subset the Watchlist menu reads
+ * Widget bar aliases — the subset the Watchlist menu and the Panels column read
  * ----------------------------------------------------------------------------
  * design/DESIGN.md § Watchlist menu. app/procharts/app/globals.css declares the
  * full --wb-* set on .chart-terminal; the gallery had none, so this block mirrors
@@ -380,6 +380,7 @@
   --wb-text: var(--text-strong);
   --wb-muted: var(--text-muted);
   --wb-divider: var(--border-subtle);
+  --wb-edge: var(--border-subtle);
   --wb-hover: rgba(255, 255, 255, 0.06);
   --wb-primary-bg: var(--accent);
   --wb-primary-text: var(--accent-contrast);
@@ -395,6 +396,7 @@
   --wb-text: #0f0f0f;
   --wb-muted: #707070;
   --wb-divider: #ebebeb;
+  --wb-edge: #e0e0e0;
   --wb-hover: #f2f2f2;
   --wb-primary-bg: #2e2e2e;
   --wb-primary-text: #ffffff;

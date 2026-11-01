@@ -11,13 +11,8 @@ export const DEFAULT_WATCHLIST_SPLIT = 0.5;
 export const MIN_WATCHLIST_SPLIT = 0.15;
 export const MAX_WATCHLIST_SPLIT = 0.85;
 export const DEFAULT_WIDGETBAR_WIDTH = 302;
-/** TradingView's narrowest pages box: 200 of content between its two 1px borders. */
-export const MIN_WIDGETBAR_WIDTH = 202;
+export const MIN_WIDGETBAR_WIDTH = 204;
 export const MAX_WIDGETBAR_WIDTH = 520;
-/** A drag that leaves the box narrower than this (50 of content) closes the bar. */
-export const WIDGETBAR_CLOSE_WIDTH = 52;
-/** A closed bar's box as a drag sees it: the two borders, no content. */
-export const CLOSED_WIDGETBAR_BOX_WIDTH = 2;
 
 export const clampWatchlistSplit = (value: number) =>
   Math.min(MAX_WATCHLIST_SPLIT, Math.max(MIN_WATCHLIST_SPLIT, value));
@@ -26,21 +21,9 @@ export const clampWidgetbarWidth = (value: number) =>
   Math.round(Math.min(MAX_WIDGETBAR_WIDTH, Math.max(MIN_WIDGETBAR_WIDTH, value)));
 
 /**
- * The pages box after the resize handle travelled `travel` px left (negative: right), as
- * TradingView's handle does (re-measured 2026-11-01 at windows 801 and 1101): the box follows
- * the pointer's travel, so a press without a move changes nothing; it stops at the minimum, and
- * under the close width the bar closes (null). A closed bar starts from
- * `CLOSED_WIDGETBAR_BOX_WIDTH`, so a 50px drag opens it at the minimum and a 300px drag at 302.
- */
-export const getDraggedWidgetbarWidth = (startWidth: number, travel: number) => {
-  const width = startWidth + travel;
-  return width < WIDGETBAR_CLOSE_WIDTH ? null : clampWidgetbarWidth(width);
-};
-
-/**
  * The widget bar column, the chart stage's last grid track and the Financials header's right
  * inset. Open, it is TradingView's column, 350 at the default width, so the chart pane is the
- * window − 350: the 4px resize gutter, the pages box (`widgetbarWidth`), whose left border sits on
+ * window - 350: the 4px resize gutter, the pages box (`widgetbarWidth`), whose left border sits on
  * the gutter's last pixel, and the 45px rail. Closed, the gutter and the rail.
  */
 export const getWidgetbarColumnWidth = (isPageOpen: boolean, widgetbarWidth: number) =>

@@ -1029,22 +1029,22 @@ test.describe('signed in', () => {
   // less it. The first heading sits 16 under the tab bar's 9px margin under a 1214 area and 24
   // from 1214, TradingView's --v-rhythm-header-3-space (re-measured 2026-11-01; DESIGN.md §
   // Financials view, Layout). Its spacing-4 sets the gap between Overview sections, 48 under 1214,
-  // 64 to 1373 and 80 from 1374, and its spacing-5 the Segments gaps, 32 / 40 / 48 (re-measured
-  // 2026-11-01 at areas 1213, 1214 and 1374).
+  // 64 to 1373 and 80 from 1374 (re-measured 2026-11-01 at areas 1213, 1214 and 1374). The ×
+  // keeps our −8 offset until G2a, so the right edge is read on Share.
   test("the side gap steps at TradingView's 1214 and 1854px analysis areas", async ({ page }) => {
     await installFinancialsMocks(page);
     await openFinancials(page, 'STOCK:AAOI');
     // The lazy chunk's fallback has no tab bar: wait for the Overview's first heading.
     await expect(financialsView(page).locator('.fin-scroll h2').first()).toBeVisible();
     const areas = [
-      { windowWidth: 1563, areaWidth: 1213, gap: 20, headingTop: 9 + 16, sectionGap: 48, segmentsGap: '32px' },
-      { windowWidth: 1564, areaWidth: 1214, gap: 40, headingTop: 9 + 24, sectionGap: 64, segmentsGap: '40px' },
-      { windowWidth: 1723, areaWidth: 1373, gap: 40, headingTop: 9 + 24, sectionGap: 64, segmentsGap: '40px' },
-      { windowWidth: 1724, areaWidth: 1374, gap: 40, headingTop: 9 + 24, sectionGap: 80, segmentsGap: '48px' },
-      { windowWidth: 2203, areaWidth: 1853, gap: 40, headingTop: 9 + 24, sectionGap: 80, segmentsGap: '48px' },
-      { windowWidth: 2204, areaWidth: 1854, gap: 100, headingTop: 9 + 24, sectionGap: 80, segmentsGap: '48px' },
+      { windowWidth: 1563, areaWidth: 1213, gap: 20, headingTop: 9 + 16, sectionGap: 48 },
+      { windowWidth: 1564, areaWidth: 1214, gap: 40, headingTop: 9 + 24, sectionGap: 64 },
+      { windowWidth: 1723, areaWidth: 1373, gap: 40, headingTop: 9 + 24, sectionGap: 64 },
+      { windowWidth: 1724, areaWidth: 1374, gap: 40, headingTop: 9 + 24, sectionGap: 80 },
+      { windowWidth: 2203, areaWidth: 1853, gap: 40, headingTop: 9 + 24, sectionGap: 80 },
+      { windowWidth: 2204, areaWidth: 1854, gap: 100, headingTop: 9 + 24, sectionGap: 80 },
     ];
-    for (const { windowWidth, areaWidth, gap, headingTop, sectionGap, segmentsGap } of areas) {
+    for (const { windowWidth, areaWidth, gap, headingTop, sectionGap } of areas) {
       await page.setViewportSize({ width: windowWidth, height: 1038 });
       await expect
         .poll(() => financialsView(page).evaluate((view) => view.getBoundingClientRect().width))
@@ -1071,7 +1071,6 @@ test.describe('signed in', () => {
             viewElement.querySelector('.fin-scroll > .fin-section:nth-child(2)')!.getBoundingClientRect().top -
               viewElement.querySelector('.fin-scroll > .fin-section:first-child')!.getBoundingClientRect().bottom,
           ),
-          segmentsGap: getComputedStyle(viewElement.querySelector('.fin-scroll')!).getPropertyValue('--fin-rhythm-spacing-5').trim(),
         };
       });
       expect(read, `area ${areaWidth}`).toEqual({
@@ -1083,8 +1082,88 @@ test.describe('signed in', () => {
         heading: gap,
         headingTop,
         sectionGap,
-        segmentsGap,
       });
+    }
+  });
+
+  // TradingView's rhythm on the other tabs (re-measured 2026-11-01 at areas 1213, 1214 and 1374;
+  // DESIGN.md § Financials view, Layout): the first content 16 under the tab bar's 9px margin
+  // under a 1214 area and 24 from it (header-3), so Earnings' facts and Segments' first block sit
+  // 25, then 33, under the tab bar, and Statements' chart 8 lower from 1214; Earnings' table 16,
+  // then 24, under its chart legend; the Segments blocks and each table under its legend 32 under
+  // 1214, 40 to 1373 and 48 from 1374 (spacing-5).
+  test("Earnings, Segments and Statements step with TradingView's vertical rhythm", async ({ page }) => {
+    await installFinancialsMocks(page);
+    await openFinancials(page, 'STOCK:AAOI');
+    await expect(financialsView(page).locator('.fin-scroll h2').first()).toBeVisible();
+    const areas = [
+      { windowWidth: 1563, areaWidth: 1213, firstTop: 9 + 16, earningsTable: 16, segmentsGap: 32 },
+      { windowWidth: 1564, areaWidth: 1214, firstTop: 9 + 24, earningsTable: 24, segmentsGap: 40 },
+      { windowWidth: 1723, areaWidth: 1373, firstTop: 9 + 24, earningsTable: 24, segmentsGap: 40 },
+      { windowWidth: 1724, areaWidth: 1374, firstTop: 9 + 24, earningsTable: 24, segmentsGap: 48 },
+    ];
+    const setArea = async (windowWidth: number, areaWidth: number) => {
+      await page.setViewportSize({ width: windowWidth, height: 1038 });
+      await expect
+        .poll(() => financialsView(page).evaluate((view) => view.getBoundingClientRect().width))
+        .toBe(areaWidth);
+    };
+    const readTab = () =>
+      financialsView(page).evaluate((viewElement) => {
+        const tabBarBottom = viewElement.querySelector('.fin-tabbar')!.getBoundingClientRect().bottom;
+        const scroll = viewElement.querySelector('.fin-scroll')!;
+        const below = (element: Element) => element.getBoundingClientRect().top - tabBarBottom;
+        const tableUnderLegend = (chart: Element | null) =>
+          chart
+            ? chart.nextElementSibling!.getBoundingClientRect().top -
+              chart.querySelector('.fin-legend')!.getBoundingClientRect().bottom
+            : null;
+        const blocks = [...scroll.querySelectorAll('.fin-seg-block')];
+        const pagedChart = scroll.querySelector('.fin-paged-chart svg');
+        return {
+          firstTop: below(scroll.firstElementChild!),
+          earningsTable: tableUnderLegend(scroll.querySelector('.fin-metric-chart')),
+          segmentsTable: tableUnderLegend(scroll.querySelector('.fin-seg-chart')),
+          segmentsGap:
+            blocks.length > 1
+              ? blocks[1].getBoundingClientRect().top - blocks[0].getBoundingClientRect().bottom
+              : null,
+          chartTop: pagedChart ? below(pagedChart) : null,
+        };
+      });
+
+    for (const tab of ['Earnings', 'Segments', 'Statements'] as const) {
+      await setArea(1916, 1566);
+      const pill = sectionTabs(page).filter({ hasText: tab });
+      await pill.click();
+      await expect(pill).toHaveAttribute('aria-selected', 'true');
+      const ready = {
+        Earnings: '.fin-metric-chart .fin-legend',
+        Segments: '.fin-seg-block + .fin-seg-block .fin-seg-chart',
+        Statements: '.fin-paged-chart svg',
+      }[tab];
+      await expect(financialsView(page).locator(ready).first()).toBeVisible();
+      let chartTopAt1213 = 0;
+      for (const { windowWidth, areaWidth, firstTop, earningsTable, segmentsGap } of areas) {
+        await setArea(windowWidth, areaWidth);
+        const read = await readTab();
+        const where = `${tab}, area ${areaWidth}`;
+        if (tab === 'Earnings') {
+          expect({ firstTop: read.firstTop, table: read.earningsTable }, where).toEqual({
+            firstTop,
+            table: earningsTable,
+          });
+        } else if (tab === 'Segments') {
+          expect(
+            { firstTop: read.firstTop, gap: read.segmentsGap, table: read.segmentsTable },
+            where,
+          ).toEqual({ firstTop, gap: segmentsGap, table: segmentsGap });
+        } else if (areaWidth === 1213) {
+          chartTopAt1213 = read.chartTop!;
+        } else {
+          expect(read.chartTop! - chartTopAt1213, where).toBe(8);
+        }
+      }
     }
   });
 

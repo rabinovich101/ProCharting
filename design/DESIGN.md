@@ -3550,7 +3550,7 @@ ellipsis treatment already shipped in this widget bar). Label and value separate
 26px rhythm, expressed as a **`min-height`**, so a future change to the label or the leading
 can only make the row taller and never make it overprint. That last point is not
 hypothetical: the previous rule combined a fixed `height: 24px` with a label free to wrap,
-and at the column's minimum (then 204px) eight of ten crypto labels took two lines and painted over
+and at the column's 204px minimum eight of ten crypto labels took two lines and painted over
 the row beneath.
 
 Truncation is therefore the **normal** case below roughly 270px, not the edge case. It is
@@ -3686,20 +3686,18 @@ no sweep. Only venues whose details route can return performance draw the skelet
 
 **Narrow rule: drop a column, never a size.**
 - **Why not TradingView's rule:** TradingView drops the value to 12px under a 240px widget. In
-  Rubik 13/600 tabular, `1,746.78%` is 68.25px and `99,999.99%` is 76.72px. At the 202px
-  minimum the grid is 168px and a third of it about 50.7px, and even at 11px `1,746.78%` is
-  57.75px, so no whole-px size fits.
+  Rubik 13/600 tabular, `1,746.78%` is 68.25px and `99,999.99%` is 76.72px. At the 204px
+  minimum a third of the grid is about 51.7px, and even at 11px `1,746.78%` is 57.75px, so no
+  whole-px size fits.
 - **Our rule:** the block root is an `inline-size` container. The grid goes to 2 columns below
   248px (3 × 77.33 + 16): the narrowest grid whose tile still holds the widest value under
-  100,000%. At 202px two columns give 80px tiles.
+  100,000%. At 204px two columns give 81.5px tiles.
 - **Why a container query:** a classic scrollbar in `.wb-details-body` takes width that
   `widgetbarWidth` does not see.
 - **Verified:** a 1px sweep of 204–520px in Playwright and Selenium has no clipped value, no
-  value outside its tile and no overlapping tiles, with the column change at 248px. Re-checked
-  at the 202 and 203 minimum (2026-11-01, AAPL with `1,746.78%`): 80 and 80.5px tiles, nothing
-  clipped or outside its tile, and the watchlist rows' cells neither clip nor overlap.
+  value outside its tile and no overlapping tiles, with the column change at 248px.
 - **What still clips:** only a value of 10,000% or more on a grid under 162px (its 76.72px of
-  text in a 2-column tile narrower than that), which means a 202–210px widget with a classic
+  text in a 2-column tile narrower than that), which means a 204–210px widget with a classic
   scrollbar, and anything of 100,000% or more. Those take the ellipsis guard rather than
   overprinting.
 
@@ -3777,28 +3775,21 @@ Two rules keep it a pulse rather than a strobe:
 - Column: TradingView's, so the chart pane is the window − 350 with a page open (re-measured
   2026-10-31 in light at windows 801 to 2204, and in dark at 1916). TradingView draws a 3px gap, the pages box (300
   of content between two 1px borders, the left one on the gap's last pixel) and the 45px tab rail.
-  Here the 4px resize gutter is the gap and that pixel: the pages box (302 by default, 202–520 by
+  Here the 4px resize gutter is the gap and that pixel: the pages box (302 by default, 204–520 by
   drag) sits 1px over it with its own left border, transparent, and the gutter paints the shared
   pixel, as TradingView's gap and border share one colour. The box's background stops at its
   borders (`background-clip: padding-box`), so the gutter's 4px lie over the same stage and read
-  as one colour in dark too, where `--wb-divider` is translucent. Its right border is the gap's
-  colour (`--wb-divider`, `#ebebeb` in light), as TradingView's (re-measured 2026-11-01).
-  Closed, the column is the gutter and the rail, 49.
-  At phone width the pages box is the drawer's full width, with no left border.
-- Resize handle: TradingView's `.widgetbar-handle`, a 5px transparent strip from the gutter's
-  second pixel over the pages box's border and its first two pixels, with the `ew-resize` cursor
-  (re-measured 2026-11-01 at windows 801 to 2204). The gutter only paints (`pointer-events:
-  none`); its `::after` is the strip, and the collapse tab keeps its own pointer. The handle
-  stays when the bar is closed, the same strip over the rail's first 2px (re-measured 2026-11-01
-  at 801 and 1101, both themes). A drag follows the pointer's travel, so a press without a move
-  changes nothing; the box stops at 202 (200 of content), and dragged under 52 (50 of content)
-  the bar closes. From closed the box starts empty: a drag under 50 leaves it closed, 50 to 200
-  opens the last open page at 202, 300 at 302 (`getDraggedWidgetbarWidth`). A drag that ends
-  closed keeps the stored width, so the rail reopens the box at the width it had before that drag
-  (TradingView not measured on this). Signed out, a closed
-  bar has no handle, as its rail opens the sign-in panel. TradingView's widest box is the window
-  − 400 (its chart keeps 296); ours stops at 520.
-- Rail buttons keep the default cursor, as TradingView's twelve do (re-measured 2026-11-01).
+  as one colour in dark too, where `--wb-divider` is translucent. Its right border stays
+  `--wb-edge`; in dark the clip puts it over the stage as well. Closed, the column is the gutter
+  and the rail, 49. At phone width the pages box is the drawer's full width, with no left border.
+  Drawn in `gallery/components/panels.html` § column.
+- Resize handle: the 4px gutter, `col-resize`, its drag putting the box's left edge at the
+  pointer (204–520). Not copied yet (the Decisions name only the column's width app-wide; the
+  web checklist line "Widget bar handle and rail as TradingView's" waits for the user):
+  TradingView's handle is a 5px `ew-resize` strip from the gap's second pixel, stays on a closed
+  bar, follows the pointer's travel, stops at 202 and closes the bar under 52; its rail buttons
+  keep the default cursor; its right border is the gap's colour (`#ebebeb` in light, where ours
+  is `#e0e0e0`); its widest box is the window − 400 (its chart keeps 296), ours stops at 520.
 - Not copied: TradingView rounds the pages box's top-left corner 4 (the closed tab rail's too), over
   the 4px gap under its toolbar, so its corner shows the gap colour (`#ededed` at the box's top-left
   in light). Ours sits right under the top bar with no gap: the same corner would show the stage
@@ -4827,8 +4818,11 @@ the quote websocket).
   pins its columns to the right edge and draws no thumb. The table is named "Revenue by source"
   or "Revenue by country"; the chart, "By source revenue, stacked by segment, 2019 to 2025", or
   "…, 2025" when it holds one year.
-- Narrow areas: the block keeps its 48 gap and the 370 frozen label column. At a 750px area (a
-  1100px window, gap 48) the SVG is 638 and the bars 33.54 wide; Segments sits in the `•••` pill.
+- Narrow areas: the blocks sit `--fin-rhythm-spacing-5` apart and each table that far under its
+  legend, 32 at a 750px area (a 1100px window); the 370 frozen label column stays. At that area
+  Segments sits in the `•••` pill and a stacked bar is the pitch − 32 (the stacked bars' gap, 32
+  at 702–957; the pitch follows the platform's font). The gallery's 750 frame
+  (`financials-segments.html`) draws it.
 
 **Overview Segment revenue** (`financials-overview.html`, `financials-charts.html` § donuts).
 

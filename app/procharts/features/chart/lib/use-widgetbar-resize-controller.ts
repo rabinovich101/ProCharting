@@ -7,24 +7,16 @@ import {
   type WatchlistColumnKey,
 } from '@/features/chart/lib/watchlist-columns';
 import {
-  CLOSED_WIDGETBAR_BOX_WIDTH,
   DEFAULT_WATCHLIST_SPLIT,
   DEFAULT_WIDGETBAR_WIDTH,
   clampWatchlistSplit,
-  getDraggedWidgetbarWidth,
+  clampWidgetbarWidth,
   persistWorkspaceUiState,
   readWorkspaceUiState,
 } from '@/features/chart/lib/workspace-ui-state';
 import type { WatchlistColumnWidths } from '@/features/chart/types/watchlist';
 
 export type WatchlistResizableColumn = 'symbol' | WatchlistColumnKey;
-
-export interface WidgetbarResizeDragOptions {
-  /** Whether a page is open when the drag starts; closed, the drag starts from an empty box. */
-  isOpen: boolean;
-  /** Called when the drag crosses the close width, either way. */
-  onOpenChange: (open: boolean) => void;
-}
 
 interface WatchlistColumnResizeOptions {
   /** The column left of the grabbed divider — the one whose width the drag sets. */
@@ -58,39 +50,22 @@ export const useWidgetbarResizeController = () => {
     setWidgetbarWidth(stored.widgetbarWidth);
   }, []);
 
-  // Drag the panel's left gutter to resize its width, or to open or close the bar (TV widget bar
-  // resizer; see getDraggedWidgetbarWidth).
-  const handleWidgetbarResizeDrag = (
-    event: ReactPointerEvent<HTMLDivElement>,
-    { isOpen, onOpenChange }: WidgetbarResizeDragOptions
-  ) => {
+  // Drag the panel's left gutter to resize its width (TV widget bar resizer).
+  const handleWidgetbarResizeDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const pagesEl = widgetbarPagesRef.current;
+    if (!pagesEl) return;
     event.preventDefault();
-    const startX = event.clientX;
-    const startWidth = isOpen ? widgetbarWidth : CLOSED_WIDGETBAR_BOX_WIDTH;
-    const storedWidth = widgetbarWidth;
-    let open = isOpen;
-    let width = widgetbarWidth;
-    const apply = (clientX: number) => {
-      const next = getDraggedWidgetbarWidth(startWidth, startX - clientX);
-      if (next !== null) {
-        width = next;
-        setWidgetbarWidth(next);
-      }
-      if ((next !== null) !== open) {
-        open = next !== null;
-        onOpenChange(open);
-      }
+    const rightEdge = pagesEl.getBoundingClientRect().right;
+    const nextWidth = (moveEvent: PointerEvent) => clampWidgetbarWidth(rightEdge - moveEvent.clientX);
+    const onMove = (moveEvent: PointerEvent) => {
+      setWidgetbarWidth(nextWidth(moveEvent));
     };
-    const onMove = (moveEvent: PointerEvent) => apply(moveEvent.clientX);
     // Committed on release only, like the column-width drag: a write per pointermove
-    // would hit localStorage dozens of times a second for one gesture. A drag that ends closed
-    // keeps the stored width, so the rail reopens the box at it now and after a reload alike.
+    // would hit localStorage dozens of times a second for one gesture.
     const onUp = (upEvent: PointerEvent) => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
-      apply(upEvent.clientX);
-      if (open) persistWorkspaceUiState({ widgetbarWidth: width });
-      else setWidgetbarWidth(storedWidth);
+      persistWorkspaceUiState({ widgetbarWidth: nextWidth(upEvent) });
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);

@@ -100,11 +100,12 @@ test('the panel keeps the width it was dragged to', async ({ page }) => {
   await expect.poll(async () => (await page.locator(PAGES).boundingBox())?.width).toBe(width);
 });
 
-// TradingView's widget bar column (re-measured 2026-11-01): the 3px gap and the pages box's left
-// border read as one colour (the box's background stops at its borders, so a translucent dark
-// divider composites over the same stage at all 4px), the right border is the gap's colour, and
-// the resize handle is a 5px strip from the gutter's second pixel.
-test("the widget bar's gutter and resize handle are TradingView's", async ({ page }) => {
+// TradingView's widget bar column (re-measured 2026-11-01): the chart pane is the window - 350.
+// The 3px gap and the pages box's left border read as one colour: the box's left border sits on
+// the 4px gutter's last pixel and its background stops at its borders, so a translucent dark
+// divider composites over the same stage at all 4px. The gutter paints over that border and
+// takes the pointer at all 4px.
+test("the widget bar column is TradingView's 350", async ({ page }) => {
   await signInAsTestUser(page);
   await page.setViewportSize({ width: 1916, height: 1038 });
   await page.goto('/');
@@ -119,84 +120,20 @@ test("the widget bar's gutter and resize handle are TradingView's", async ({ pag
     return {
       area,
       pagesLeft: pages.getBoundingClientRect().left - area,
+      pagesWidth: pages.getBoundingClientRect().width,
+      leftBorder: `${pagesStyle.borderLeftWidth} ${pagesStyle.borderLeftColor}`,
       backgroundClip: pagesStyle.backgroundClip,
-      rightBorderIsGap: pagesStyle.borderRightColor === getComputedStyle(resizer).backgroundColor,
-      handle: [0, 1, 2, 3, 4, 5, 6].map((dx) => resizer.contains(document.elementFromPoint(area + dx, y))),
+      gutter: [0, 1, 2, 3, 4].map((dx) => resizer.contains(document.elementFromPoint(area + dx, y))),
     };
   });
   expect(read).toEqual({
     area: 1916 - 350,
     pagesLeft: 3,
+    pagesWidth: 302,
+    leftBorder: '1px rgba(0, 0, 0, 0)',
     backgroundClip: 'padding-box',
-    rightBorderIsGap: true,
-    handle: [false, true, true, true, true, true, false],
+    gutter: [true, true, true, true, false],
   });
-});
-
-// TradingView's handle (re-measured 2026-11-01 at windows 801 and 1101): the box follows the
-// pointer's travel, so a press without a move changes nothing, and it stops at 202. With the bar
-// closed the handle stays, the same strip over the rail's first 2px: a 30px drag leaves the bar
-// closed, a 300px one reopens the last page at 302. Dragged under 52 the bar closes, and the rail
-// reopens it at the width it had before that drag.
-test("the widget bar's handle follows the pointer and opens and closes the bar", async ({ page }) => {
-  const W = 1101;
-  const y = 560;
-  await signInAsTestUser(page);
-  await page.setViewportSize({ width: W, height: 1038 });
-  await page.goto('/');
-  await expect(page.locator(PAGES)).toBeVisible();
-  const pagesWidth = async () => (await page.locator(PAGES).boundingBox())?.width ?? null;
-  const press = async (x: number, dx: number) => {
-    await page.mouse.move(x, y);
-    await page.mouse.down();
-    if (dx !== 0) {
-      await page.mouse.move(x + dx / 2, y);
-      await page.mouse.move(x + dx, y);
-    }
-    await page.mouse.up();
-  };
-
-  for (const offset of [1, 3, 5]) {
-    await press(W - 350 + offset, 0);
-    expect(await pagesWidth()).toBe(302);
-  }
-  await press(W - 350 + 1, 150);
-  await expect.poll(pagesWidth).toBe(202);
-  await press(W - 202 - 48 + 3, -100);
-  await expect.poll(pagesWidth).toBe(302);
-
-  // Close from the rail, on another page than the watchlist.
-  await page.locator('button[aria-label="Alerts"]').click();
-  await page.locator('button[aria-label="Alerts"]').click();
-  await expect(page.locator(PAGES)).toHaveCount(0);
-  const closed = await page.evaluate((y) => {
-    const resizer = document.querySelector('.wb-resizer')!;
-    const area = resizer.getBoundingClientRect().left;
-    return {
-      area,
-      handle: [0, 1, 2, 3, 4, 5, 6].map((dx) => resizer.contains(document.elementFromPoint(area + dx, y))),
-      cursor: getComputedStyle(resizer, '::after').cursor,
-    };
-  }, y);
-  expect(closed).toEqual({
-    area: W - 49,
-    handle: [false, true, true, true, true, true, false],
-    cursor: 'ew-resize',
-  });
-
-  await press(W - 49 + 3, -30);
-  await expect(page.locator(PAGES)).toHaveCount(0);
-  await press(W - 49 + 3, -300);
-  await expect.poll(pagesWidth).toBe(302);
-  expect((await storedWorkspaceUi(page))?.widgetbarPage).toBe('alerts');
-
-  await press(W - 350 + 3, -40);
-  await expect.poll(pagesWidth).toBe(342);
-  await press(W - 390 + 3, 300);
-  await expect(page.locator(PAGES)).toHaveCount(0);
-  expect(await storedWorkspaceUi(page)).toMatchObject({ widgetbarPage: null, widgetbarWidth: 342 });
-  await page.locator('button[aria-label="Alerts"]').click();
-  await expect.poll(pagesWidth).toBe(342);
 });
 
 test('switching the open page does not discard the stored geometry', async ({ page }) => {

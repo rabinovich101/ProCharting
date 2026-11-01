@@ -37,14 +37,9 @@ Symbol-add tests use the bundled catalog and stub remote search responses.
 - **Remove:** hover the MSFT row, click `Remove MSFT from Watchlist`, and require both
   the row and its stored symbol to disappear while the chart selection remains unchanged.
 - **Layout:** click `.wb-section-row`, or drag `.wb-resizer` / `.wb-widgethandle` using
-  their measured bounding boxes. Reload and verify collapse state or retained geometry. The
-  `.wb-resizer` takes the pointer only through its `::after`, TradingView's 5px `ew-resize` handle
-  from the gutter's second pixel (`elementFromPoint` at the gutter's first pixel is not the
-  resizer), so press inside x + 1 to x + 5 of its box. The drag follows the pointer's travel: a
-  press without a move keeps the width, the box stops at 202, and under 52 the bar closes. Closed
-  (signed in), the same strip sits at window − 48 to − 44: a 30px drag left leaves the bar closed,
-  300 reopens the last page at 302; a bar closed by a drag reopens from the rail at the width it
-  had before that drag (`watchlist-layout-persistence.spec.ts`).
+  their measured bounding boxes. Reload and verify collapse state or retained geometry. With a
+  page open the column is the window − 350: the 4px `.wb-resizer` at window − 350, the 302px
+  `.wb-pages` from its last pixel (`watchlist-layout-persistence.spec.ts`).
 - **Proof:** capture the action, visible rows, unchanged chart, and post-reload result.
   Use the suite's `watchlistSymbols` read as corroborating storage evidence.
 

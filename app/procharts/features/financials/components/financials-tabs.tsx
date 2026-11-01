@@ -15,7 +15,11 @@ import type {
   MetricsEntry,
 } from '@/features/financials/types';
 
-/** Pills that move into the overflow menu at 750px of analysis area or less (a desktop window). */
+/**
+ * Pills that leave the row under an 898px analysis area on a desktop window, where TradingView's
+ * row (which also holds an Estimates pill) moves them into its More menu. The More (three-dot)
+ * pill shows whenever any pill is hidden, by that rule or because it does not fit.
+ */
 const OVERFLOW_TAB_IDS: ReadonlySet<FinancialsTabId> = new Set<FinancialsTabId>(['segments']);
 
 /**

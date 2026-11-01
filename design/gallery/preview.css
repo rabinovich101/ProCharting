@@ -1455,6 +1455,31 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; appe
   text-align: center;
 }
 
+/* The widget bar column (DESIGN.md § Panels, Column): TradingView's, so the chart pane is the
+   window − 350. Over the chart stage (the app's .chart-stage gradient): the 4px resize gutter
+   (TradingView's 3px gap and, under it, the pages box's left border), the 302px pages box 1px
+   over the gutter with a transparent left border and its background stopping at its borders, and
+   the 45px rail. The gutter, positioned, paints the shared pixel. Closed: the gutter and the rail,
+   49. The stage stand-in is 120 wide. */
+.pc-panel-column {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--surface-1) 70%, var(--surface-0)), var(--surface-0));
+  display: flex;
+  height: 180px;
+  width: max-content;
+}
+.pc-panel-column-stage { flex: none; width: 120px; }
+.pc-panel-column-gutter { background: var(--wb-divider); flex: none; position: relative; width: 4px; }
+.pc-panel-column-pages {
+  background: var(--wb-bg);
+  background-clip: padding-box;
+  border-left: 1px solid transparent;
+  border-right: 1px solid var(--wb-edge);
+  flex: none;
+  margin-left: -1px;
+  width: 302px;
+}
+.pc-panel-column-rail { background: var(--wb-bg); flex: none; width: 45px; }
+
 /* ---------- bar + divider ---------- */
 
 .pc-bar {

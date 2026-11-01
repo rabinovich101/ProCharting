@@ -874,9 +874,91 @@ test.describe('signed in', () => {
         }),
       );
       expect(labels.every((label) => label.isOneLine && label.ellipsis === 'ellipsis'), `area ${areaWidth}`).toBe(true);
-      expect(labels.some((label) => label.isCut), `area ${areaWidth}`).toBe(areaWidth === 958);
+      // Which labels are cut depends on the platform's font, except at 958, where the 193.5
+      // column cuts the long ones in any font (175.5 + the chevron on macOS).
+      if (areaWidth === 958) expect(labels.some((label) => label.isCut), `area ${areaWidth}`).toBe(true);
       await expect(keyFacts.locator('.fin-about .fin-fact-label')).toHaveCSS('font-size', '16px');
       await expect(keyFacts.locator('.fin-about .fin-fact-label')).toHaveCSS('line-height', '24px');
+    }
+  });
+
+  // Under 958 TradingView stacks Summary and the Dividend summary as it does Ownership (re-measured
+  // 2026-11-01, AAOI and KO, at areas 451, 547, 548, 957 and 958): the donut centred 32 under the
+  // card's top, its chips in one row centred under it (8 under Summary's 160 donut, 16 under the
+  // Dividend summary's 120), then the list across the card, 12 under the chips (20 in the Dividend
+  // summary); Summary is 276 tall, the Dividend summary 300. From 958 the list sits beside the
+  // donut, after its 200 column. A section's description is 14/18 under 958 and 16/24 from it.
+  test("Summary and the Dividend summary stack under a 958 area, as TradingView's", async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await openOverview(page, 'STOCK:AAPL');
+    const summary = overviewCard(page, 'Summary');
+    const dividendSummary = overviewCard(page, 'Dividend summary');
+    await expect(dividendSummary.locator('svg.fin-donut')).toBeVisible();
+    const stacked = (chipsUnderDonut: number, listUnderChips: number, height: number) => ({
+      donutTop: 32,
+      isDonutCentred: true,
+      chipsUnderDonut,
+      isOneChipRow: true,
+      isChipRowCentred: true,
+      listUnderChips,
+      isListAcross: true,
+      height,
+    });
+    const areas = [
+      { windowWidth: 801, areaWidth: 451 },
+      { windowWidth: 897, areaWidth: 547 },
+      { windowWidth: 1307, areaWidth: 957 },
+      { windowWidth: 1308, areaWidth: 958 },
+    ];
+    for (const { windowWidth, areaWidth } of areas) {
+      await page.setViewportSize({ width: windowWidth, height: 1038 });
+      await expect
+        .poll(() => financialsView(page).evaluate((view) => view.getBoundingClientRect().width))
+        .toBe(areaWidth);
+      const readCard = (card: Locator) =>
+        card.evaluate((cardElement) => {
+          const box = cardElement.getBoundingClientRect();
+          const donut = cardElement.querySelector('svg.fin-donut')!.getBoundingClientRect();
+          const chips = [...cardElement.querySelector('.fin-legend')!.children].map((chip) =>
+            chip.getBoundingClientRect(),
+          );
+          const list = cardElement.querySelector('.fin-side-legend')!.getBoundingClientRect();
+          const centre = box.left + box.width / 2;
+          const chipsLeft = Math.min(...chips.map((chip) => chip.left));
+          const chipsRight = Math.max(...chips.map((chip) => chip.right));
+          const chipsBottom = Math.max(...chips.map((chip) => chip.bottom));
+          return {
+            donutTop: donut.top - box.top,
+            isDonutCentred: Math.abs(donut.left + donut.width / 2 - centre) < 0.5,
+            chipsUnderDonut: Math.round(chips[0].top - donut.bottom),
+            isOneChipRow: chips.every((chip) => chip.top === chips[0].top),
+            isChipRowCentred: Math.abs((chipsLeft + chipsRight) / 2 - centre) < 0.5,
+            listUnderChips: Math.round(list.top - chipsBottom),
+            isListAcross: list.left === box.left && list.width === box.width,
+            listLeft: list.left - box.left,
+            height: Math.round(box.height),
+          };
+        });
+      const [summaryRead, dividendRead] = await Promise.all([readCard(summary), readCard(dividendSummary)]);
+      if (areaWidth < 958) {
+        expect(summaryRead, `Summary, area ${areaWidth}`).toMatchObject(stacked(8, 12, 276));
+        expect(dividendRead, `Dividend summary, area ${areaWidth}`).toMatchObject(stacked(16, 20, 300));
+      } else {
+        for (const read of [summaryRead, dividendRead]) {
+          expect(read, `area ${areaWidth}`).toMatchObject({ isDonutCentred: false, listLeft: 200 });
+        }
+      }
+      const descriptions = await financialsView(page)
+        .locator('.fin-sub')
+        .evaluateAll((nodes) =>
+          nodes.map((node) => `${getComputedStyle(node).fontSize}/${getComputedStyle(node).lineHeight}`),
+        );
+      expect(descriptions.length, `area ${areaWidth}`).toBeGreaterThan(0);
+      expect(new Set(descriptions), `area ${areaWidth}`).toEqual(
+        new Set([areaWidth < 958 ? '14px/18px' : '16px/24px']),
+      );
     }
   });
 

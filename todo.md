@@ -9320,11 +9320,14 @@ One commit per group; a PR merges after CI and before the next one in its stream
   not fixed: the details header's Metrics button sits 2.5px lower than TradingView's (top 549.5
   against 547 at 1916). The cause is the top bar (our widget bar starts at y 49, TradingView's at
   42) and the list/details divider, not the column (Review — G1e-analysis-area). Its second
-  verification round built the widget bar's handle open and closed, the rail cursor, the
-  vertical rhythm, the stacked donut cards, the one-line fact labels and the Top 10 box model.
+  verification round built the vertical rhythm, the stacked donut cards, the one-line fact labels
+  and the Top 10 box model. The widget bar handle work of its verification rounds was taken out
+  in the W4 review fixes (the line "Widget bar handle and rail" below).
 - [ ] G2a Back to chart is the icon-only ×; TradingView's filled glyph paths. (The side-gap
   excerpts in `financials-view.html` show our −8 margin, "Back to chart 8 past it": its box ends
-  12, 32 and 92 from the area's edge. G2a redraws them; seen in G1e's verification.)
+  12, 32 and 92 from the area's edge. G2a redraws them; seen in G1e's verification. The side-gap
+  e2e in `financials.spec.ts` reads Share's right edge where its brief asked for the ×'s; once the
+  −8 margin goes, G2a adds the × right edge, the area less the gap, at 1213, 1214, 1853 and 1854.)
 - [ ] G2b Chart frame: inset slot/22, value rows, a 1px bar floor. (Its axis tracking 0.4px shipped
   in G1a's verification fixes. Seen in G1e's second verification, at every area: the Statements
   pill row sits 5 higher than TradingView's while the table head matches, and the first axis label
@@ -9365,7 +9368,11 @@ One commit per group; a PR merges after CI and before the next one in its stream
   right after the text, so our line is 138.75 wide against 136.75.)
 - [ ] G3q Asset details: dot-form lookup; the instrument on a 502.
 - [ ] G3r Non-USD SEC filers: price rows through lake FX rates.
-- [ ] G4a Definition drawer: window-level, resize handle, article shapes in our words.
+- [ ] G4a Definition drawer: window-level, resize handle, article shapes in our words. (Also its
+  width step: `.fin-sheet` is still `@container fin-view (max-width: 950px)`, not measured on
+  TradingView. Since G1e the area is the window − 350, so a 1301 window (area 951) shows the
+  half-width sheet where it showed the full width. Measure TradingView's drawer at areas 951, 957
+  and 958 and take its step with the window-level rewrite.)
 - [ ] G4b Show-definition hints on Overview cards, statement rows and fund labels.
 - [ ] G4c Metric in-depth view from Statements and Statistics labels.
 - [ ] G4d Statements metric search.
@@ -9379,8 +9386,9 @@ One commit per group; a PR merges after CI and before the next one in its stream
   `--v-rhythm-*` variables step at areas 702, 1214 and 1374: header-3 16/16/24/24, spacing-4
   48/48/64/80, spacing-5 32/32/40/48. Ours: `--fin-rhythm-spacing-4` between Overview sections,
   `--fin-rhythm-spacing-5` in Segments, and header-3 under Earnings' legend and above the
-  statement row (Review — G1e-analysis-area, verification round 2). The phone keeps the widest
-  values; TradingView's phone pages' gaps were not measured.
+  statement row (Review — G1e-analysis-area, verification round 2). The phone takes the narrow
+  values (48, 32) and keeps a 24 first-content top, as TradingView's phone pages do (re-measured
+  at 402 in the same round's follow-up).
 - [ ] App-wide chrome around the analysis area (found in G1e's second verification; needs the
   user, as the Decisions name only the widget bar column app-wide). TradingView keeps its 38px
   toolbar over the Financials view, then a 4px gap, so the view and the widget bar start at y 42;
@@ -9388,6 +9396,27 @@ One commit per group; a PR merges after CI and before the next one in its stream
   than TradingView's). Its left toolbar is 52 with a 4px gap before the chart (x 56); our chart
   starts at 52. Its pages box and its closed tab rail round their top-left corner 4 over that gap
   (ours square, DESIGN § Panels). Its widest pages box is the window − 400; ours stops at 520.
+- [ ] Widget bar handle and rail as TradingView's (built in G1e's verification rounds, taken out in
+  the W4 review fixes: the Decisions name only the column's width app-wide; needs the user). The
+  built state is in the W4 PR's history (GitHub keeps `refs/pull/<n>/head` after the branch is
+  deleted), as of its commit d7158f84; those commits also carry kept work, so restore by file, not
+  by cherry-pick: `use-widgetbar-resize-controller.ts`, `workspace-ui-state.ts` (202, the close
+  width, `getDraggedWidgetbarWidth`) and `widgetbar.tsx` (the closed handle, the last-page ref);
+  in globals.css the `.wb-pages` right border, `.wb-resizer`, its `::after` strip, the collapse
+  tab's pointer and `.wb-rail-button`'s cursor; the two handle tests in
+  `watchlist-layout-persistence.spec.ts`; the drag cases in `workspace-ui-state.test.mts`; and
+  DESIGN § Panels, `chart-widget-bar.md` and the two feature maps.
+  TradingView, re-measured 2026-11-01 at windows 801 to 2204, both themes:
+  - `.widgetbar-handle` is a 5px transparent strip at area+1 to area+5 with `ew-resize`; it stays
+    on a closed bar (over the rail's first 2px);
+  - a drag adds the pointer's travel to the box (a press without a move changes nothing), stops at
+    202 (200 of content) and closes the bar under 52; from closed a drag of 50 to 200 opens the
+    last page at 202, 300 at 302;
+  - its twelve rail buttons keep the default cursor;
+  - the pages box's right border is the gap's colour (`#ebebeb` light; ours `--wb-edge`,
+    `#e0e0e0`).
+  Ours: the 4px gutter with `col-resize`, its drag putting the box's left edge at the pointer,
+  204–520, no handle on a closed bar.
 
 ## Checklist — held for the display-terms answer
 
@@ -12801,7 +12830,8 @@ Not verified, or still different:
 - `.fin-sheet` keeps ≤950 for G4a's window-keyed drawer, so a 1301 window (area 951) now shows the
   half-width sheet.
 - Linux CI rendering was not checked. The new assertions are computed CSS and integer layout, not
-  text widths.
+  text widths. (Corrected in the W4 review fixes: round 2's fact-label check also pinned which
+  labels are cut at 547 to 958, a text width; it now pins only the cut at 958.)
 
 ### Verification fixes (2026-11-01)
 
@@ -13130,3 +13160,89 @@ Follow-up in the same round (after the advisor's review of the commit above):
 - e2e under the lock: `watchlist-layout-persistence`, `financials-phone`, `financials-overview`
   and `symbol-performance` with the probe, 64 passed; then `financials.spec.ts`,
   `financials-profile` and `financials-segments`, 57 passed. `npx tsc --noEmit` is clean.
+
+### W4 review fixes (2026-11-01)
+
+A three-lens review listed 12 findings. Each was checked against the code; all 12 are applied, two
+of them (the `.fin-sheet` step and the × assertion) by tracking them on their owners' lines.
+
+Taken out (findings: app-wide widget bar behaviour beyond the Decisions):
+- The Decisions name one app-wide exception, the widget bar column's width. The verification rounds
+  had also built TradingView's handle (a 5px `ew-resize` strip, open and closed), the travel drag
+  with drag-to-open and drag-to-close, a 202 minimum, the rail's default cursor and a right border
+  in the gap's colour. The program declined the dark column colours and the rounded corners for the
+  same reason, so these come out too and wait for the user: the web checklist line "Widget bar
+  handle and rail as TradingView's" keeps the measured behaviour and the commits to cherry-pick.
+- Back to the base branch: `use-widgetbar-resize-controller.ts` (the drag puts the box's left edge
+  at the pointer), `MIN_WIDGETBAR_WIDTH` 204 with no close width or dragged-width helper,
+  `widgetbar.tsx` without the closed handle or the last-page ref, `.wb-resizer` taking the pointer
+  with `col-resize` (`default` when closed), no `::after` strip, the collapse tab and rail cursors
+  as before, `.wb-pages`' right border `--wb-edge`. DESIGN's performance numbers read 204 again.
+- Kept, as the 350 width needs them: `getWidgetbarColumnWidth`, `.wb-pages`' transparent left
+  border, `margin-left: -1px` and `background-clip: padding-box`, and the phone drawer's reset.
+  The gutter, positioned, paints over the box's left border and takes the pointer at all 4px
+  (`elementFromPoint` at area to area+3 is the resizer, area+4 the page).
+- One consequence of the kept clip: in dark the right border now lies over the stage, `#352f45` at
+  x 1870 (y 544, window 1916) where the base branch drew `#3a334c` over the pages box. Light is
+  `#e0e0e0`, as on the base branch.
+- `watchlist-layout-persistence.spec.ts`: the two handle tests became one column test (area 1566,
+  the box 302 at area+3, a transparent 1px left border, the clip, the gutter under the pointer at
+  area to area+3). `test:workspace-ui-state` lost the drag cases; the column cases stay (350, 252,
+  568, 49).
+- Docs: DESIGN § Panels (the column; the handle as not copied yet), `chart-widget-bar.md`, and the
+  feature maps (`watchlists.md` Layout, `financials.md` widget bar column).
+
+Fixed:
+- Panels gallery (the design-first finding). `panels.html` § column draws the column over the
+  stage gradient, open (4 − 1 + 302 + 45 = 350) and closed (49), with the token-pure
+  `.pc-panel-column*` recipe in `preview.css`; `tokens.css`' widget bar block gains `--wb-edge`
+  (the app's values). App against gallery (a temporary spec under the lock, 1916, both themes, the
+  stage's middle row): light `#ebebeb` ×4, `#ffffff`, the right border `#e0e0e0`, the rail
+  `#ffffff` on both; dark `#352f45 #363045 #352f45 #363045` against `#352f44 #353045 #352f44
+  #353045` (the gradient's dither), `#1e1632`, the right border `#352f45` against `#352f44`, the
+  rail `#1e1632`. Playwright against Selenium (headless Chrome, under the selenium lock) on the
+  specimens: 0 of 117,540 pixels past 2 levels in either theme.
+- Key facts label cut (text widths on Linux CI). The test now asserts one line and the ellipsis at
+  every area and a cut label only at 958, where "Price to earnings Ratio (TTM)" at 16/600 is about
+  222px in Liberation Sans Bold against 175.5. The G1e review's "not text widths" sentence carries
+  the correction. The 898 six-pill check is a content fit too; the row has about 112px to spare
+  there (the last pill ends at 732, Share starts near 844), more than a wider Linux font adds.
+- Donut stack coverage. New `financials-overview.spec.ts` test "Summary and the Dividend summary
+  stack under a 958 area": AAPL at areas 451, 547 and 957, Summary's donut 32 under the card top
+  and centred, its three chips in one centred row 8 under it, the list across the card 12 under
+  the chips, 276 tall; the Dividend summary the same with 16 and 20, 300 tall; at 958 both beside
+  the donut with the list at x 200; every `.fin-sub` 14px/18px under 958 and 16px/24px at 958.
+  `financials-phone.spec.ts`: Ownership at 390 stacked (donut 32, centred, list at 0/204 across the
+  card, 252 tall), the description 14/18.
+- Rhythm coverage. The side-gap test no longer reads `--fin-rhythm-spacing-5`. New
+  `financials.spec.ts` test "Earnings, Segments and Statements step with TradingView's vertical
+  rhythm", at areas 1213, 1214, 1373 and 1374 (AAOI): Earnings' facts 25/33/33/33 under the tab
+  bar and its table 16/24/24/24 under the chart legend; Segments' first block 25/33/33/33, the
+  block gap and the table under its legend 32/40/40/48; Statements' chart 8 lower from 1214.
+- Stale comments and notes: the overflow JSDoc in `financials-tabs.tsx` (Segments leaves the row
+  under an 898 area; the More pill shows whenever any pill is hidden), `.fin-overflow`,
+  `.fin-tab-head` and `.fin-tab-facts` in globals.css, and the tab-line notes in the segments,
+  earnings-dividends and profile gallery pages (the first-content top, 24 and 16 under 1214).
+- DESIGN § Segments, Narrow areas: the block and table gaps follow `--fin-rhythm-spacing-5` (32 at
+  a 750 area), a stacked bar is the pitch − 32, and the gallery's 750 frame draws it.
+- `getWidgetbarColumnWidth`'s JSDoc: the minus is ASCII. No other W4 JSDoc line has a non-ASCII
+  character.
+- The web checklist: G4a now names the ≤950 `.fin-sheet` step and the 951-area change; G2a names
+  the × right-edge assertion the side-gap test owes (it reads Share until the −8 margin goes); the
+  G1e and vertical-rhythm lines no longer claim the handle work or a widest-value phone.
+
+Tests:
+- app/procharts: `npx tsc --noEmit` clean; `npm run lint` 0 errors. eslint on the four changed
+  sources: no problems; on the four changed specs: 0 errors and 102 `no-non-null-assertion`
+  warnings (74 in the same specs on the base branch; the specs' DOM reads use `!` throughout);
+  `test:workspace-ui-state`, `test:design-token-parity`, `test:watchlist-columns`,
+  `test:widgetbar-performance-format` (11), `test:financials-view` (486), `test:financials-route`
+  (39) and `test:mcp-financials` (22) pass.
+- e2e under the app-e2e lock: the eight `financials*.spec.ts` and
+  `watchlist-layout-persistence.spec.ts`, 153 passed.
+- e2e under the lock, the app-wide set (watchlist-recents, indicator-pane-sizes, signed-out-auth,
+  mobile-chart-shell, production-main-page-repairs, symbol-performance, chart-alerts,
+  loading-states, deep-link-symbol): 120 passed and 14 failed, the baseline above (QA-03, twelve
+  signed-out-auth tests and indicator-pane-sizes :1107).
+- app/mobile: `pnpm typecheck`, `pnpm lint` and `pnpm test` (172) pass. Native is untouched, so its
+  Playwright specs were not run.

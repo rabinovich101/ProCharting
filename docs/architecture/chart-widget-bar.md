@@ -25,17 +25,10 @@ The chart's right-hand widget bar, watchlist, asset details and tab title, under
   pane is the window − 350; closed, the gutter and the rail (49). The Financials header's right
   inset reads the same function. The pages box's background stops at its borders
   (`background-clip: padding-box`), so the gutter's last pixel lies over the stage like its other
-  three and the translucent dark divider reads as one colour; its right border is `--wb-divider`,
-  the gap's colour, as TradingView's. The gutter takes no pointer: its `::after`, a 5px `ew-resize`
-  strip from its second pixel over the pages box's border and first two pixels (closed, over the
-  rail's first two), is TradingView's `.widgetbar-handle` and carries `handleWidgetbarResizeDrag`
-  (`lib/use-widgetbar-resize-controller.ts`). The drag adds the pointer's travel to the width it
-  started from (`getDraggedWidgetbarWidth`): the box stops at 202, closes the bar under 52, and
-  from closed starts at 2, so a drag of 50 or more opens the last open page (a ref in
-  `widgetbar.tsx`); a drag that ends closed restores the width it started from, so the rail
-  reopens the box at the stored width. `data-wb-handle` drops the strip from a signed-out closed bar. The collapse
-  tab keeps its own pointer; the rail buttons keep the default cursor. At phone width the
-  pages box fills the drawer with no left border or margin, its background and right border as
+  three and the translucent dark divider reads as one colour. The gutter, positioned, paints over
+  that border and takes the pointer at all 4px; its drag (`handleWidgetbarResizeDrag`,
+  `lib/use-widgetbar-resize-controller.ts`) puts the box's left edge at the pointer, 204–520. At
+  phone width the pages box fills the drawer with no left border or margin, its background as
   before. Signed out, every rail button and
   the collapse toggle open the auth panel. Pages with no service (Calendars, Community,
   Notifications, Products) render a named unavailable page so the previous page does not linger.

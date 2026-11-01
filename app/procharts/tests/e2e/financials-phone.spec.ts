@@ -316,6 +316,32 @@ test('Overview: the sunburst labels stay inside the content', async ({ page }) =
   }
 });
 
+// TradingView's phone pages stack the donut cards as its in-chart view does under a 958 area
+// (re-measured 2026-11-01 at 402, AAOI): in the 362 card Ownership's donut is centred 32 under the
+// card's top, its list across the card 12 under the donut, and the card 252 tall. A section's
+// description is 14/18.
+test('Overview: Ownership stacks its donut over the list, as on the phone pages', async ({ page }) => {
+  await openFromDrawer(page, 'STOCK:AAOI', 'Financials');
+  const ownership = financialsView(page)
+    .locator('.fin-card')
+    .filter({ has: page.getByRole('heading', { level: 3, name: 'Ownership', exact: true }) });
+  await ownership.scrollIntoViewIfNeeded();
+  const read = await ownership.evaluate((card) => {
+    const box = card.getBoundingClientRect();
+    const donut = card.querySelector('svg.fin-donut')!.getBoundingClientRect();
+    const legend = card.querySelector('.fin-side-legend')!.getBoundingClientRect();
+    return {
+      donutTop: donut.top - box.top,
+      isDonutCentred: Math.abs(donut.left + donut.width / 2 - (box.left + box.width / 2)) < 0.5,
+      legend: [legend.left - box.left, legend.top - box.top, legend.width - box.width],
+      height: box.height,
+    };
+  });
+  expect(read).toEqual({ donutTop: 32, isDonutCentred: true, legend: [0, 204, 0], height: 252 });
+  await expect(financialsView(page).locator('.fin-sub').first()).toHaveCSS('font-size', '14px');
+  await expect(financialsView(page).locator('.fin-sub').first()).toHaveCSS('line-height', '18px');
+});
+
 test('Metrics and Back to chart are 44px touch targets', async ({ page }) => {
   await page.goto('/?symbol=STOCK:AAOI');
   await page.getByRole('button', { name: 'Menu', exact: true }).click();

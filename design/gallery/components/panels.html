@@ -77,6 +77,30 @@
       counter-accent is the system's only "this destroys something" signal.</p>
   </section>
 
+  <section class="spec-section">
+    <h2>column — the widget bar beside the chart pane (window − 350)</h2>
+    <div class="spec-row" style="align-items: flex-start;">
+      <div class="spec-item">
+        <div class="pc-panel-column" data-column="open">
+          <div class="pc-panel-column-stage"></div>
+          <div class="pc-panel-column-gutter"></div>
+          <div class="pc-panel-column-pages"></div>
+          <div class="pc-panel-column-rail"></div>
+        </div>
+        <span class="spec-tag">open: 4 gutter − 1 + 302 pages box + 45 rail = 350</span>
+      </div>
+      <div class="spec-item">
+        <div class="pc-panel-column" data-column="closed">
+          <div class="pc-panel-column-stage"></div>
+          <div class="pc-panel-column-gutter"></div>
+          <div class="pc-panel-column-rail"></div>
+        </div>
+        <span class="spec-tag">closed: 4 gutter + 45 rail = 49</span>
+      </div>
+    </div>
+    <p class="spec-note">TradingView's column (re-measured 2026-10-31 at windows 801 to 2204): a 3px gap, the pages box (300 of content between two 1px borders, the left one on the gap's last pixel) and the 45px rail, so the chart pane is the window − 350. Here the 4px resize gutter (<code>--wb-divider</code>) is the gap and that pixel; the pages box (<code>--wb-bg</code>, 302 by default) sits 1px over it with a transparent left border, and its background stops at its borders, so in dark the translucent divider reads as one colour across all 4px. The right border is <code>--wb-edge</code>. The gutter is the resize handle (<code>col-resize</code>, the whole 4px); TradingView's 5px <code>ew-resize</code> strip, its right border in the gap's colour and its rounded top-left corner are not copied (DESIGN.md § Panels). At phone width the pages box fills the drawer with no left border.</p>
+  </section>
+
 <script src="../preview.js"></script>
 </body>
 </html>

@@ -10419,13 +10419,12 @@ button.watchlist-advanced-row:hover {
    = 350 (getWidgetbarColumnWidth). That border is transparent and the gutter, positioned, paints
    the pixel, as TradingView's gap and border share one colour. The background stops at the
    borders, so the gutter's last pixel lies over the same stage as its other three and the
-   translucent dark divider reads as one colour across all 4. Both borders are the gap's colour,
-   as TradingView's (re-measured 2026-11-01). */
+   translucent dark divider reads as one colour across all 4. */
 .wb-pages {
   background: var(--wb-bg);
   background-clip: padding-box;
   border-left: 1px solid transparent;
-  border-right: 1px solid var(--wb-divider);
+  border-right: 1px solid var(--wb-edge);
   display: flex;
   flex-direction: column;
   margin-left: -1px;
@@ -10433,30 +10432,18 @@ button.watchlist-advanced-row:hover {
   width: 302px;
 }
 
-/* The resize gutter: TradingView's 3px gap and, under it, the pages box's left border. It only
-   paints; the handle strip below takes the pointer. */
+/* TV's 4px resize gutter on the panel's left edge: TradingView's 3px gap and, under it, the pages
+   box's left border. Positioned, it paints over the box and takes the pointer at all 4px. */
 .wb-resizer {
   background: var(--wb-divider);
+  cursor: col-resize;
   flex: none;
-  pointer-events: none;
   position: relative;
   width: 4px;
 }
 
-/* TradingView's resize handle (re-measured 2026-11-01 at windows 801 and 1101, open and closed):
-   a 5px transparent strip from the gutter's second pixel, over the pages box's border and its
-   first two pixels, or with the bar closed over the rail's first two, with the ew-resize cursor.
-   Signed out, a closed bar has none (data-wb-handle). */
-.wb-resizer[data-wb-handle='true']::after {
-  bottom: 0;
-  content: '';
-  cursor: ew-resize;
-  left: 1px;
-  pointer-events: auto;
-  position: absolute;
-  top: 0;
-  width: 5px;
-  z-index: 1;
+.wb-resizer[data-wb-open='false'] {
+  cursor: default;
 }
 
 .wb-page {
@@ -10487,10 +10474,8 @@ button.watchlist-advanced-row:hover {
   flex: 1;
 }
 
-/* TradingView's rail buttons keep the default cursor (re-measured 2026-11-01, all twelve). */
 .wb-rail-button {
   color: var(--wb-text);
-  cursor: default;
   display: grid;
   height: 44px;
   place-items: center;
@@ -10536,8 +10521,6 @@ button.watchlist-advanced-row:hover {
   height: 28px;
   justify-content: center;
   left: 0;
-  /* The open gutter takes no pointer (the handle strip does); its tab still does. */
-  pointer-events: auto;
   position: absolute;
   top: 91.5%;
   width: 10px;
@@ -13658,7 +13641,6 @@ button.watchlist-advanced-row:hover {
   .wb-container[data-wb-open='true'] .wb-pages {
     background-clip: border-box;
     border-left: 0;
-    border-right-color: var(--wb-edge);
     flex: 1 1 auto;
     margin-left: 0;
     width: 100% !important;
@@ -14424,7 +14406,8 @@ button.watchlist-advanced-row:hover {
   width: 28px;
 }
 /* The ••• pill and its menu (.toolbar-menu behaviour, TradingView's look) sit beside the tablist;
-   shown at ≤750 only. */
+   shown whenever a pill is hidden: Segments under an 898 area (the rule below), any other pill
+   when it does not fit. */
 .fin-overflow {
   display: flex;
   flex: none;
@@ -15760,8 +15743,9 @@ button.watchlist-advanced-row:hover {
    (group captions, Show definition), the definition sheet and the tab skeleton. The table is the
    statement table's split header and body containers, rows, seam and scrollbar. */
 
-/* Tab head: the title 16/24 600 with the table segment on the right, 24px under the tab bar. The
-   title's type is set here in full, since .fin-h3 belongs to the Overview section. */
+/* Tab head: the title 16/24 600 with the table segment on the right, at the first-content top
+   (--fin-rhythm-header-3: 24, 16 under a 1214 area). The title's type is set here in full, since
+   .fin-h3 belongs to the Overview section. */
 .fin-tab-head {
   align-items: center;
   display: flex;
@@ -16841,8 +16825,8 @@ button.fin-fact-label:focus-visible {
   border-bottom-color: transparent;
 }
 
-/* Tab key facts: the first block of an Earnings or Dividends tab, 24px under the tab bar and 24
-   above the next block. */
+/* Tab key facts: the first block of an Earnings or Dividends tab, at the first-content top
+   (--fin-rhythm-header-3: 24, 16 under a 1214 area) and 24 above the next block. */
 .fin-tab-facts {
   padding: 0 20px 24px;
 }

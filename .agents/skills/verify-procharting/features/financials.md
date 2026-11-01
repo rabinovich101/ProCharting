@@ -465,17 +465,26 @@ The support helpers:
   area less the gap, as TradingView's do. The Key facts heading's top is 25 under the tab bar
   (its 9px margin + 16) at 1213 and 33 (9 + 24) from 1214; every tab's first content steps the
   same way (TradingView's `--v-rhythm-header-3-space`). The gap between the first two Overview
-  sections is 48 at 1213, 64 at 1214 and 1373 (window 1723) and 80 from 1374 (window 1724), and
-  `--fin-rhythm-spacing-5` on `.fin-scroll` (the Segments gaps) 32px, 40px, 40px and 48px.
+  sections is 48 at 1213, 64 at 1214 and 1373 (window 1723) and 80 from 1374 (window 1724). Share
+  stands in for the ×, whose −8 offset is G2a's.
+- **Rhythm on the other tabs** (`financials.spec.ts`): at areas 1213, 1214, 1373 and 1374
+  Earnings' facts and Segments' first block sit 25, 33, 33 and 33 under the tab bar, Statements'
+  chart 8 lower from 1214 than at 1213, Earnings' table 16, 24, 24 and 24 under its chart legend,
+  and the two Segments blocks, and each Segments table under its legend, 32, 40, 40 and 48 apart.
+- **Donut cards under 958** (`financials-overview.spec.ts`, `financials-phone.spec.ts`): at areas
+  451, 547 and 957 (windows 801, 897 and 1307) Summary and the Dividend summary (AAPL) stack as
+  Ownership does (Key facts' steps, below): the donut centred 32 under the card's top, the chips
+  in one centred row 8 (Summary) or 16 (Dividend summary) under it, the list across the card 12
+  or 20 under the chips; the cards 276 and 300 tall. At 958 the list sits beside the donut at
+  x 200. Every `.fin-sub` is 14px/18px under 958 and 16px/24px from it. At 390 (phone) Ownership
+  stacks (252 tall) and the description is 14px/18px.
 - **Widget bar column:** on the chart at 1916×1038 the `.wb-container` is 350 wide at x 1566,
   `.wb-resizer` 4px at 1566, `.wb-pages` 302 at 1569 with a transparent 1px left border and
   `margin-left: -1px`, the rail at 1871; pixels 1566 to 1569 are the gutter's colour and 1570
   the page's, as TradingView's gap and border. In dark the 4 pixels are one colour too
-  (`background-clip: padding-box` on `.wb-pages`), and the pages box's right border (x 1870) is
-  the gutter's colour in both themes (`#ebebeb` light). `elementFromPoint` at x 1566 is not the
-  resizer, at 1567 to 1571 it is (TradingView's 5px handle), at 1572 it is the page; a drag from
-  1569 moves the box's left edge by the pointer's travel (`watchlist-layout-persistence.spec.ts`).
-  A closed bar is 49 and keeps the handle (watchlists.md, Layout).
+  (`background-clip: padding-box` on `.wb-pages`). `elementFromPoint` at x 1566 to 1569 is the
+  resizer and at 1570 the page (`watchlist-layout-persistence.spec.ts`). A closed bar is 49. The
+  handle, its cursor and the right border's colour are not TradingView's yet (DESIGN § Panels).
 - **Narrow statement row** (`financials.spec.ts`): the spec reads the pills and the segment at
   1917×1038 and derives every width from them (the system font differs by platform); on macOS the
   areas are 450, 470, 680, 681 and 750. Under the pills' fit (450) Income statement and Balance
