@@ -141,10 +141,12 @@ if command -v systemd-analyze >/dev/null; then
   # An ExecStart that exists on this machine; verify fails on a missing executable.
   sed 's|^ExecStart=.*|ExecStart=/bin/true|' "$service" > "$unit_directory/$fixture_name.service"
   cp "$timer" "$unit_directory/$fixture_name.timer"
-  # verify exits 0 after ignoring an unknown key or a bad value, so any output fails.
+  # verify exits 0 after ignoring an unknown key or a bad value, so any output fails. Newer
+  # systemd (ubuntu-26.04) also warns about the host's own units it loads as dependencies,
+  # naming their files; only a line naming another file is let through.
   if ! verify_output="$(systemd-analyze verify --man=no \
     "$unit_directory/$fixture_name.service" "$unit_directory/$fixture_name.timer" 2>&1)" ||
-    [[ -n $verify_output ]]; then
+    [[ -n $(awk -v dir="$unit_directory/" 'index($0, "/") != 1 || index($0, dir) == 1' <<<"$verify_output") ]]; then
     fail "systemd-analyze rejected the units: $verify_output"
   fi
 else
