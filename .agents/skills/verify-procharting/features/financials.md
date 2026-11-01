@@ -87,8 +87,8 @@ must leave the chart exactly as it was on Back.
   `rgb(26, 26, 26)` in dark and `rgb(242, 242, 242)` in light, the Holdings head
   `rgb(70, 70, 70)` / `rgb(235, 235, 235)`; the letter logos (header 20px, Issuer 18px, holdings
   and Top 10 24px) are 11/700/16, `rgb(255, 255, 255)` on `rgb(235, 235, 235)` in light and
-  `rgb(99, 99, 99)` on `rgb(26, 26, 26)` in dark, the header's the name's first letter ("A" for
-  AAOI) under the symbol's image, with the widget bar logo's own fallback hidden; the Overview card toggle 14/18, its committed and
+  `rgb(99, 99, 99)` on `rgb(26, 26, 26)` in dark, the header's the ticker's first letter ("A" for
+  AAOI, "K" for KO, as TradingView's) under the symbol's image, with the widget bar logo's own fallback hidden; the Overview card toggle 14/18, its committed and
   hovered label white on `rgb(26, 26, 26)` (black on `rgb(242, 242, 242)` in light), the resting
   one `rgb(184, 184, 184)`, each button the bold label's width committed or not (a hidden 600
   copy), so neither moves when the other is chosen; the fund range buttons the same inks at 16/24
@@ -296,7 +296,8 @@ must leave the chart exactly as it was on Back.
   scroll.
   - Metrics (in the drawer) and Back to chart are 44 × 44: a press 21px out from the centre on
     every side lands on the control. Metrics stacks over the split handle above it; Back
-    overhangs its row 5px and the header stays 56px.
+    overhangs its row 5px and the header stays 56px, and its × ends 23 from the header's right
+    edge (the 20 gap + 3, where the 34 × 34 button has it).
   - Statements (every period table): the frozen label column is 200px; along Total revenue the
     label answers at x 100, 2025 at 240 ("455.71 M") and TTM at 340 ("595.97 M"), and both
     period names sit wholly right of the column.
@@ -393,7 +394,7 @@ must leave the chart exactly as it was on Back.
   watchlist panel's details header (Metrics) → Financials.
 - For a fund, open `/?symbol=STOCK:SPY` (BND for the 1,000-row cut, VXX for an ETN) → Metrics →
   Profile.
-- Back to chart is at the top right of the analysis area.
+- Back to chart is the × at the top right of the analysis area, above Share.
 - On a phone (a window of 767px or less): ☰ Menu (top left) → Watchlist opens the widget drawer,
   then Metrics in the details header → Financials or Profile. "More chart actions" (QA-03's path)
   is hidden at 390px.
@@ -490,11 +491,20 @@ The support helpers:
 - **Side gap** (`financials.spec.ts`): windows 1563, 1564, 2203 and 2204 (areas 1213, 1214, 1853
   and 1854) pad the header row and the tab bar 20, 40, 40 and 100; the header logo, the search
   button and the Key facts heading start at the gap, Overview 55 past it, and Share ends at the
-  area less the gap, as TradingView's do. The Key facts heading's top is 25 under the tab bar
+  area less the gap, as TradingView's do, and so does the × (Back to chart) above it. The Key facts heading's top is 25 under the tab bar
   (its 9px margin + 16) at 1213 and 33 (9 + 24) from 1214; every tab's first content steps the
   same way (TradingView's `--v-rhythm-header-3-space`). The gap between the first two Overview
-  sections is 48 at 1213, 64 at 1214 and 1373 (window 1723) and 80 from 1374 (window 1724). Share
-  stands in for the ×, whose −8 offset is G2a's.
+  sections is 48 at 1213, 64 at 1214 and 1373 (window 1723) and 80 from 1374 (window 1724).
+- **Back to chart ×** (`financials.spec.ts`): at windows 1916 and 801, both themes, the button is
+  TradingView's icon-only × (one evenodd path, no text), 34 × 34, padding `0px 2px`, radius 8px,
+  in Share's column (same left and right edges), 40 and 20 from the area's right edge; at rest
+  transparent with `rgb(0, 0, 0)` ink (`rgb(184, 184, 184)` in dark), hovered `rgb(242, 242, 242)`
+  with black ink (`rgb(26, 26, 26)` with white in dark). The header letter is the ticker's: KO
+  ("The Coca-Cola Company") shows "K".
+- **Section title arrow** (`financials-overview.spec.ts`): Valuation's arrow is TradingView's 6 × 11
+  path (viewBox `0 0 6 11`) with 6px on each side of it, starting 6 after the title's text box, on
+  `vertical-align: middle`, inside the 24px title, in the title's ink. On macOS its top is 8.2 under
+  the title's top, as TradingView's.
 - **Rhythm on the other tabs** (`financials.spec.ts`): at areas 1213, 1214, 1373 and 1374
   Earnings' facts and Segments' first block sit 25, 33, 33 and 33 under the tab bar, Statements'
   chart 8 lower from 1214 than at 1213, Earnings' table 16, 24, 24 and 24 under its chart legend,

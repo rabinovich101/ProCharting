@@ -6320,6 +6320,9 @@ a.pc-health-control {
   white-space: nowrap;
 }
 .pc-fin-title-kind { color: var(--fin-ink-muted); margin-left: 4px; }
+/* Back to chart: TradingView's × (re-measured 2026-11-01 at windows 801, 1101, 1301 and 1916), icon-only
+   at every width, 34 × 34 (1 + 2 + 28 + 2 + 1), its right edge on Share's at the area less the side gap.
+   Hover is the --fin-fill tile with --fin-back-hover-ink (#000 light, #fff dark), no transition. */
 .pc-fin-back {
   align-items: center;
   background: transparent;
@@ -6329,21 +6332,12 @@ a.pc-health-control {
   cursor: default;
   display: inline-flex;
   flex: none;
-  font: inherit;
-  font-size: var(--type-body-lg-size);
-  font-weight: var(--type-body-lg-weight);
-  gap: 4px;
   height: 34px;
-  line-height: var(--type-body-strong-leading);
-  margin-right: -8px;
-  padding: 0 11px 0 7px;
+  padding: 0 2px;
 }
 .pc-fin-back svg { display: block; height: 28px; width: 28px; }
-.pc-fin-back:hover, .pc-fin-back.is-hover { background: var(--fin-fill); }
+.pc-fin-back:hover, .pc-fin-back.is-hover { background: var(--fin-fill); color: var(--fin-back-hover-ink); }
 .pc-fin-back:focus-visible, .pc-fin-back.is-focus { box-shadow: 0 0 0 2px var(--focus-ring); outline: 0; }
-/* Narrow analysis area (< ~1000px viewport): the label goes, the icon stays. */
-.pc-fin-back.is-compact { padding: 0 3px; }
-.pc-fin-back.is-compact .pc-fin-back-label { display: none; }
 
 /* ---------- tab bar: search │ pills ······ share ---------- */
 .pc-fin-tabbar {
@@ -6511,9 +6505,14 @@ a.pc-health-control {
   line-height: 1.2;
   margin: 0;
 }
-.pc-fin-h2 .pc-fin-chev { height: 18px; margin-left: 4px; width: 18px; }
-/* A title with the chevron opens its tab: the app's .fin-h2-link, a button that fills the title, takes the pointer. */
-.pc-fin-h2:has(> .pc-fin-chev) { cursor: pointer; }
+/* A title with the arrow opens its tab: the app's .fin-h2-link, a button that fills the title, takes the
+   pointer. TradingView's arrow (re-measured 2026-11-01 at 801, 1101 and 1916, both themes): a 6 × 11
+   glyph centred in an 18 × 18 slot right after the text, the slot on vertical-align middle, so the
+   glyph starts 6 after the text box (about 8 after the last letter's ink) and, on macOS, 8.2 under
+   the title's top. The glyph is its own 6 × 11 box, as TradingView's svg is, so it snaps to the
+   same pixels. */
+.pc-fin-h2:has(> .pc-fin-chev) { cursor: pointer; display: inline-block; white-space: nowrap; }
+.pc-fin-h2 .pc-fin-chev { height: 11px; margin: 0 6px; vertical-align: middle; width: 6px; }
 .pc-fin-sub {
   font-size: var(--type-body-lg-size);
   font-weight: var(--type-body-lg-weight);
@@ -7808,10 +7807,10 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-frame.is-phone .pc-fin-tabbar > .pc-fin-spacer,
 .pc-fin-frame.is-phone .pc-fin-tabbar > .pc-fin-icon-btn { display: none; }
 .pc-fin-frame.is-phone .pc-fin-scroll { padding: 0 0 40px; }
-/* Back to chart: a 44 × 44 touch target around the compact button's glyph. The 5px overhang
-   above and below keeps the 56px header; the right margin keeps the glyph where it was. */
-.pc-fin-frame.is-phone .pc-fin-back { height: 44px; margin: -5px -12px -5px 0; padding: 0 7px; }
-.pc-fin-frame.is-phone .pc-fin-back .pc-fin-back-label { display: none; }
+/* Back to chart: a 44 × 44 touch target around the same 28px ×. The 5px overhang above and below
+   keeps the 56px header; the −5 right margin keeps the glyph 3px inside the content edge, where the
+   34 × 34 button has it. */
+.pc-fin-frame.is-phone .pc-fin-back { height: 44px; margin: -5px -5px -5px 0; padding: 0 7px; }
 /* Paged charts: the pagers leave the plot's sides for a row under its labels, ‹ at the left edge
    and › at the right, so the plot takes the content width and a page's seven columns keep about
    40px each (TradingView 40.4). Each pager is a 44 × 44 touch target around its 18px glyph.

@@ -2526,7 +2526,16 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
 
 - **Shell.**
   - `FinancialsHeader` is the topbar overlay: logo, title, "• Financials" or "• Profile", and
-    Back to chart.
+    Back to chart, TradingView's icon-only × at every width (34 × 34, padding 0 2, so its right
+    edge sits on Share's at the area less the side gap; it hovers `--fin-fill` with
+    `--fin-back-hover-ink`). Its letter logo is the ticker's first letter (`ticker`, the symbol
+    option's `base`), as TradingView's.
+  - `FinancialsIcon` (`components/financials-icons.tsx`) holds the view's glyphs. Back, search,
+    the Statements table head's search (`metrics-search`, its own magnifier), Share, the `•••`,
+    the card help, the Statistics define button (`define`, its own question
+    mark) and a section title's arrow (`heading-chev`, a 6 × 11 glyph whose 6px margins make
+    TradingView's 18px slot, on `vertical-align: middle`) are TradingView's filled paths; the help and define marks are holes in the disc, so
+    nothing paints in the page tone.
   - `FinancialsView` is the lazy chunk ChartStage mounts over the analysis area. It holds the tab
     bar (`FinancialsTabs`) and the vertical scroller `.fin-scroll`.
   - The tab bar has the search button (opens the chart's symbol search), the six pills, a
@@ -2592,7 +2601,8 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     step in JS. The hook reads `window.innerWidth`, the width that media query reads, through a
     resize subscription, so a render happens only when a step is crossed. The rules
     (design/DESIGN.md § Financials view, Phone):
-    - Back to chart is 44 × 44; its 5px overhang keeps the 56px header.
+    - Back to chart is 44 × 44; its 5px overhang keeps the 56px header, and its −5 right margin
+      keeps the glyph 3px inside the content edge, as on the 34 × 34 button.
     - `--fin-rhythm-header-3` is 24 again (the container rule makes it 16 under a 1214 area):
       TradingView's phone pages put the first content 32 under the pill row. The two spacing
       variables take the container's narrow values, as the phone pages do.
@@ -3127,7 +3137,7 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     (`.fin-logo`, the Issuer's 18px and the holdings' 24px circles) is 11/700/16 in
     `--fin-logo-ink` on `--fin-logo-bg`: white on `#ebebeb`, `#636363` on `#1a1a1a` in dark.
     Selected text paints on `--fin-selection`, `#bbd9fb` and `#143a87` in dark (re-measured
-    2026-11-01; see Selection and cursor). The header's 20px circle (`FinancialsHeader`) draws the name's first letter too, with the widget
+    2026-11-01; see Selection and cursor). The header's 20px circle (`FinancialsHeader`) draws the ticker's first letter, with the widget
     bar's `SymbolLogo` laid over it (absolute, transparent, its own fallback hidden), so only a
     loaded image covers the letter, as TradingView layers its logos. Key facts' Website
     (`.fin-fact-value > .fin-ext-link`) is a flex row spanning its cell, so the whole cell hovers

@@ -46,7 +46,7 @@ export function OverviewSectionHead({
         ) : (
           <button type="button" className="fin-h2-link" onClick={() => onTabSelect(linkTab)}>
             {title}
-            <FinancialsIcon name="chev" className="fin-chev" />
+            <FinancialsIcon name="heading-chev" className="fin-chev" />
           </button>
         )}
       </h2>

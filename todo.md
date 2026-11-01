@@ -9323,7 +9323,7 @@ One commit per group; a PR merges after CI and before the next one in its stream
   verification round built the vertical rhythm, the stacked donut cards, the one-line fact labels
   and the Top 10 box model. The widget bar handle work of its verification rounds was taken out
   in the W4 review fixes (the line "Widget bar handle and rail" below).
-- [ ] G2a Back to chart is the icon-only ×; TradingView's filled glyph paths. (The side-gap
+- [x] G2a Back to chart is the icon-only ×; TradingView's filled glyph paths. (The side-gap
   excerpts in `financials-view.html` show our −8 margin, "Back to chart 8 past it": its box ends
   12, 32 and 92 from the area's edge. G2a redraws them; seen in G1e's verification. The side-gap
   e2e in `financials.spec.ts` reads Share's right edge where its brief asked for the ×'s; once the
@@ -9356,7 +9356,9 @@ One commit per group; a PR merges after CI and before the next one in its stream
   (Seen in G1e's second verification: at a 451 area TradingView's Overview "No dividends" card
   puts its art above the text, the text at x 12 in the card and the next section 56 lower than
   ours; at 957 it matches ours.)
-- [ ] G3j Overview omits what TradingView omits; Segments empty frames.
+- [ ] G3j Overview omits what TradingView omits; Segments empty frames. (Seen in G2a: Key facts'
+  label chevron is TradingView's 18px filled path `M11.78 8.375a1 1 0 010 1.25l-4 5 …`, hovering
+  `#2962ff` with the label; ours is the stroked `chev`, which See all shares, G3p.)
 - [ ] G3l Statistics: TradingView's define rows; hover underline; all 43 rows on TradingView tables;
   the overlay thumb. (Seen in G1c: TradingView's hover underline is a 1px border in
   `--fin-term-underline`, `#dbdbdb` dark and `#000` light; ours is `text-decoration` in the label
@@ -9373,7 +9375,9 @@ One commit per group; a PR merges after CI and before the next one in its stream
   TradingView. Since G1e the area is the window − 350, so a 1301 window (area 951) shows the
   half-width sheet where it showed the full width. Measure TradingView's drawer at areas 951, 957
   and 958 and take its step with the window-level rewrite.)
-- [ ] G4b Show-definition hints on Overview cards, statement rows and fund labels.
+- [ ] G4b Show-definition hints on Overview cards, statement rows and fund labels. (Its
+  fin-help-glyph-hover, re-measured in G2a: the card help glyph hovers `#707070`, `#8c8c8c` in
+  dark; ours does not change.)
 - [ ] G4c Metric in-depth view from Statements and Statistics labels.
 - [ ] G4d Statements metric search.
 - [ ] G4e Period-name button and Filings sheet (no AI summary).
@@ -14120,3 +14124,129 @@ Branch `claude/stock-history-expansion-1e551d` from `df715b82`.
   were inspected, then deleted. The only console errors were `/api/indicators` 503s: no
   indicator service runs locally, and the existing case logs the same ones.
 - **Not verified.** The mobile app has no recents list, so nothing changed there.
+
+## Review — G2a-header-glyphs
+
+What changed. Back to chart is TradingView's icon-only × at every width, and the view's glyphs are
+TradingView's filled paths:
+- `financials-header.tsx`: the "Back to chart" label is gone (the aria-label and the mount focus
+  stay). The letter logo is the ticker's first letter (`ticker`, the symbol option's `base`, passed
+  from `chart-workspace.tsx`), the name's only when the ticker is empty.
+- `financials-icons.tsx`: `back` (the ×), `search`, `share`, `help` (the question mark is a hole,
+  so `FIN_BG_STROKE` and `FIN_BG_FILL` are deleted) and `more` are TradingView's paths. Three new
+  glyphs: `define`, the Statistics row button's own question mark (`statistics-table.tsx`);
+  `metrics-search`, the Statements table head's own magnifier (`statement-table.tsx`); and
+  `heading-chev`, a section title's 6 × 11 arrow (`overview-card.tsx`). `chev` (Key facts, See all)
+  is unchanged.
+- `globals.css`: `.fin-back` is 34 × 34 (padding 0 2, no gap, no margin, no type), hovers
+  `--fin-fill` with `--fin-back-hover-ink` (the token existed; nothing read it), and the
+  `max-width: 999px` rule is deleted. The phone rule keeps the 44 × 44 target with margin
+  −5 −5 −5 0, so the glyph stays 3px inside the content edge. `.fin-h2-link` is an inline-block
+  (nowrap) and the arrow an inline 6 × 11 box with 6px margins on `vertical-align: middle`, as
+  TradingView's 18px slot is; inline-block because the preflight makes an svg a block.
+- Gallery: the eight financials pages' sprites carry the new paths plus `i-define`,
+  `i-metrics-search` and `i-heading-chev`; every header specimen lost its label and gained the aria-label; the compact
+  specimens are gone; the side-gap excerpts show Share and the × ending together; BND's letter is
+  B and VXX's V; the Statistics define buttons use `i-define` and the Statements table heads
+  `i-metrics-search`; the Overview titles use the arrow.
+  `preview.css` mirrors the app's `.fin-back`, the phone rule and the title arrow.
+- DESIGN.md: `financials-back` and its hover (size, padding, border, hover ink, phone margin −5),
+  `financials-logo` (the ticker's letter), `financials-section-title.link`, the card help glyph,
+  the Layout header line and a Glyphs line; the "below about 1000px" line is deleted and the phone
+  touch-target line says −5. No Deviations bullet covered these items.
+- Docs: financials.md (the header, `FinancialsIcon`, the phone rule, the letter), chart-workspace.md
+  (the `ticker` prop) and the feature map (the ×, the arrow, KO's letter, the phone glyph).
+  ARCHITECTURE.md is unchanged.
+
+Live re-measurements (TradingView logged out, in-chart, a fresh load per window, 2026-11-01;
+probes in scratchpad `build/G2a-header-glyphs/`: `tv-head.mjs`, `tv-thresh.mjs`, `tv-define.mjs`):
+- Back to chart, AAOI at windows 801, 1101, 1301 and 1916 and VXX's Profile at 1301, both themes:
+  `button[aria-label="Back to chart"]`, no text and no title, 34 × 34 at x 397, 697, 897 and
+  1492 (the area less 20 or 40, less 34), the same x as Share; padding 0 2, a 1px transparent
+  border, radius 8; the brief's × path. Light: ink `#000`, hover `#f2f2f2` with `#000`. Dark: ink
+  `#b8b8b8`, hover `#1a1a1a` with `#fff`. The same 40 and 640ms after the pointer arrives.
+- Search, Share, the card help and the ••• paths equal the brief's. The help is `#b8b8b8` light
+  (hover `#707070`) and `#555555` dark (hover `#8c8c8c`).
+- The Statistics define button's glyph is another path (`M9 17A8 8 …H6Z`, nonzero, the mark wound
+  against the disc), 18 × 18 in a 22 × 22 button, `#dbdbdb` light at 1916.
+- The Statements table head's Search button (beside "Metrics" / "Currency: USD", 1916, both
+  themes) is 34 × 34, radius 8, around a 28px magnifier of its own (`M17.44 18.14a7.5 7.5 …`,
+  evenodd), `#000` light and `#b8b8b8` dark. Ours keeps it disabled at 45% until G4d.
+- Section title arrow, AAOI at 801, 1101, 1301 and 1916, both themes: "Valuation" is 20/600/24 and
+  103.58 wide; a span 18 × 18, inline-flex on `vertical-align: middle`, starts at the text's end
+  (125.58 at 1916), 4.7 under the title's top; in it a 6 × 11 svg (viewBox 0 0 6 11) centred at
+  131.58, 8.2 under the top, path `M1.6 10.96 0 9.66l3.26-3.7L0 2.26 1.6.96l4.4 5-4.4 5Z`, in the
+  title's ink.
+- Header letter: AAOI A, KO K, VXX V.
+- ••• pill at 801: 52 × 34 at 305.66, padding 0 11, radius 17; `#f2f2f2`/`#000` hovering
+  `#ebebeb`, dark `#1a1a1a`/`#b8b8b8` hovering `#2b2b2b`/`#fff`.
+- Statement row: Balance sheet in the ••• at area 404 and in the row at 405 (windows 754, 755);
+  Cash flow in the ••• at 455 and in the row at 456 (805, 806). The ••• is 52 wide in both rows.
+
+The app after the change (a temporary spec under the lock, deleted; committed fixtures, macOS
+Chromium):
+- The × at x 1492, 897, 697 and 397 for windows 1916, 1301, 1101 and 801, both themes: 34 × 34,
+  40, 20, 20 and 20 from the area's edge, in Share's column, TradingView's path, rest and hover
+  inks as TradingView's. Its y is 15, TradingView's 57 less its 42px top (the app-wide chrome
+  item).
+- Pixel comparison against TradingView's screenshots: the × crops differ in 0 pixels at 801 and
+  1916 in both themes; the "Valuation ›" crop (text and arrow) in 0 pixels in both themes. The
+  arrow svg is at 131.58, 8.2 under the title at 1916, as TradingView's. Search differs by at
+  most 6 levels and the ••• at 801 by 7. Share differs only by its disabled 45% (kept: the URL
+  holds no view state).
+- Gallery (file://, 1916, both themes): every Back specimen 34 × 34 with no text (phone 44 × 44,
+  the glyph 3 inside the content edge); the excerpts' × and Share end together; the specimen
+  hover `#f2f2f2`/`#000` and `#1a1a1a`/`#fff`; the Valuation arrow 6 after the text and 8.2 under
+  the title; the eight sprites identical; no page scrolls sideways.
+- Selenium (headless Chrome) against Playwright: the seven pages' tops (the header specimens) at
+  1916 in both themes differ in 19 to 737 pixels past 40 levels with no full 4 × 4 block; serialized
+  app snapshots at 1916 and 801 in 266 and 212 pixels inside the analysis area, no full block.
+
+Corrected:
+- fin-close-dark-hover-ink: `--fin-back-hover-ink` already existed in globals.css, tokens.css and
+  DESIGN.md (G1b), so no token was added; only the hover rule read it.
+- financials-glyph-paths: the brief let the Statistics define button take the help path and the
+  Statements table head take the tab bar's search. TradingView draws its own glyph in both, so
+  `define` and `metrics-search` are separate glyphs. `more` already existed;
+  its three circles became TradingView's path (the same pixels).
+- section-heading-arrow: the arrow is TradingView's own 6 × 11 box. An 18 × 18 svg with the path
+  offset inside drew the same shape half a pixel lower (28 pixels differed), because an svg snaps
+  to whole pixels at its own box.
+
+Dropped:
+- overflow-pill-glyph-width: shipped in G1b's verification fixes. The pill already drew the 28px
+  glyph and was 52 × 34, and DESIGN.md already said so; G1a's review measured Cash flow at
+  455/456, and Balance sheet's 404/405 holds live.
+
+Found, not built:
+- Key facts' label chevron is TradingView's 18px filled chevron (`M11.78 8.375a1 1 0 010 1.25l-4 5
+  …`, hovering `#2962ff`); ours is the stroked `chev`. Filed on G3j's line; See all's is G3p's.
+- The card help glyph's hover (`#707070`, `#8c8c8c`) is G4b's fin-help-glyph-hover, filed on its
+  line.
+
+Tests:
+- app/procharts: `npx tsc --noEmit` clean; eslint on the changed sources and specs: 0 new errors
+  (chart-workspace.tsx's `SessionVolumeProfile` at line 77 is on the base unchanged);
+  `test:financials-view` 486 pass; `test:design-token-parity` passes.
+- e2e under the app-e2e lock, the eight `financials*.spec.ts`: 153 passed. New or changed:
+  - financials.spec.ts: "Back to chart is TradingView's icon-only × at every width" (1916 and 801,
+    both themes: 34 × 34, padding, radius, no text, TradingView's path, Share's column, 40 and 20
+    from the edge, rest and hover inks); the logo test adds KO's "K"; the side-gap test reads the
+    ×'s right edge at 1213, 1214, 1853 and 1854 beside Share's.
+  - financials-overview.spec.ts: "a section title's arrow is TradingView's glyph" (viewBox, path,
+    6 × 11, 6 on each side, `vertical-align: middle`, inside the title, the title's ink; its y is
+    not pinned, since it follows the platform font's x-height).
+  - financials-phone.spec.ts: the 44 × 44 ×'s glyph ends 23 from the header's right edge.
+- After the Statements head glyph (found last), financials.spec.ts and financials-statistics.spec.ts
+  ran again: 47 passed; `tsc` clean.
+- No other e2e spec reads the header, the glyphs or the title link. app/mobile was not run: no
+  shared lib, token or native file changed.
+
+Not verified:
+- Balance sheet's 404/405 step in the app: at the default widget bar column an area of 404 is a
+  754 window, which takes the phone rules; it takes a widget bar of 316 or more (a 364 column)
+  to reach it on a 768 window.
+- TradingView at 2260 (the 100 gap): not reloaded; the e2e pins the ×'s 100 at 1854.
+- The arrow's height on Linux: it follows the font's x-height there, as TradingView's does.
+- Native: untouched. Its symbol header's badge is already the ticker's first letter
+  (`app/mobile/features/chart/api/search-api.ts:186`).

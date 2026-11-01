@@ -472,6 +472,9 @@ test('Metrics and Back to chart are 44px touch targets', async ({ page }) => {
   expect(backBox.y).toBeGreaterThanOrEqual(header.y);
   expect(backBox.y + backBox.height).toBeLessThanOrEqual(header.y + header.height);
   expect(backBox.x + backBox.width).toBeLessThanOrEqual(VIEWPORT.width);
+  // The × keeps the 34 × 34 button's place: its glyph ends 3px inside the 20px side gap.
+  const glyphBox = await readBox(back.locator('svg'));
+  expect(header.x + header.width - (glyphBox.x + glyphBox.width)).toBe(20 + 3);
 
   await back.click();
   await expect(financialsView(page)).toHaveCount(0);

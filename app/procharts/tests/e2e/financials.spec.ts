@@ -414,9 +414,10 @@ test.describe('signed in', () => {
   });
 
   // TradingView's header logo (re-measured 2026-10-31 at 1916, AAOI and SPY, both themes): the
-  // name's first letter at 11/700/16 in a 20px circle, #636363 on #1a1a1a in dark and white on
-  // #ebebeb in light, with the symbol's image laid over it when one loads. The mocks carry no
-  // image, so the letter shows; the widget bar logo's own fallback stays hidden.
+  // ticker's first letter (re-measured 2026-11-01: KO's is K) at 11/700/16 in a 20px circle,
+  // #636363 on #1a1a1a in dark and white on #ebebeb in light, with the symbol's image laid over it
+  // when one loads. The mocks carry no image, so the letter shows; the widget bar logo's own
+  // fallback stays hidden.
   test("the header's logo is TradingView's letter in both themes", async ({ page }) => {
     await installFinancialsMocks(page);
     const read: Record<string, unknown> = {};
@@ -449,6 +450,92 @@ test.describe('signed in', () => {
     expect(read).toEqual({
       light: { ...letter, fill: 'rgb(235, 235, 235)', ink: 'rgb(255, 255, 255)' },
       dark: { ...letter, fill: 'rgb(26, 26, 26)', ink: 'rgb(99, 99, 99)' },
+    });
+
+    // The ticker's letter, not the name's: "The Coca-Cola Company" is KO's.
+    await openFinancials(page, 'STOCK:KO');
+    await expect(page.locator('header.chart-topbar .fin-header .fin-title')).toContainText(
+      'The Coca-Cola Company',
+    );
+    await expect
+      .poll(() =>
+        page.locator('header.chart-topbar .fin-header .fin-logo').evaluate((node) =>
+          [...node.childNodes]
+            .filter((child) => child.nodeType === Node.TEXT_NODE)
+            .map((child) => child.textContent)
+            .join(''),
+        ),
+      )
+      .toBe('K');
+  });
+
+  // TradingView's Back to chart (re-measured 2026-11-01 at windows 801, 1101, 1301 and 1916, AAOI
+  // and VXX, both themes): an icon-only 34 × 34 × at every width, padding 0 2, radius 8, its right
+  // edge on Share's, hovering #f2f2f2 with black ink in light and #1a1a1a with white ink in dark.
+  test("Back to chart is TradingView's icon-only × at every width", async ({ page }) => {
+    await installFinancialsMocks(page);
+    const read: Record<string, unknown> = {};
+    for (const theme of ['light', 'dark'] as const) {
+      await page.setViewportSize({ width: 1916, height: 1038 });
+      await page.goto('/?symbol=STOCK:AAOI');
+      await expect(page.locator('.wb-details')).toBeVisible();
+      await setChartThemeThroughLayout(page, theme);
+      await openMetricsRow(page, 'Financials');
+      await expect(financialsView(page).locator('.fin-scroll h2').first()).toBeVisible();
+      const back = page.getByRole('button', { name: 'Back to chart' });
+      for (const windowWidth of [1916, 801]) {
+        await page.setViewportSize({ width: windowWidth, height: 1038 });
+        await expect
+          .poll(() => financialsView(page).evaluate((view) => view.getBoundingClientRect().width))
+          .toBe(windowWidth - 350);
+        await page.mouse.move(5, 1030);
+        read[`${theme} ${windowWidth}`] = await back.evaluate((button) => {
+          const view = document.querySelector('.fin-view')!.getBoundingClientRect();
+          const share = document
+            .querySelector('.fin-tabbar button[aria-label="Share link"]')!
+            .getBoundingClientRect();
+          const box = button.getBoundingClientRect();
+          const style = getComputedStyle(button);
+          const paths = [...button.querySelectorAll('svg path')];
+          return {
+            size: [box.width, box.height],
+            endGap: view.right - box.right,
+            onShare: box.right === share.right && box.left === share.left,
+            padding: style.padding,
+            radius: style.borderRadius,
+            text: button.textContent,
+            glyph: paths.map((path) => [path.getAttribute('fill-rule'), path.getAttribute('d')]),
+            rest: [style.backgroundColor, style.color],
+          };
+        });
+      }
+      await back.hover();
+      read[`${theme} hover`] = await back.evaluate((button) => [
+        getComputedStyle(button).backgroundColor,
+        getComputedStyle(button).color,
+      ]);
+    }
+    const glyph = [
+      [
+        'evenodd',
+        'm21.354 7.354-.707-.708L14 13.293 7.354 6.646l-.708.708L13.293 14l-6.647 6.647.708.707L14 14.707l6.647 6.647q.352-.354.707-.707L14.707 14z',
+      ],
+    ];
+    const shape = {
+      size: [34, 34],
+      onShare: true,
+      padding: '0px 2px',
+      radius: '8px',
+      text: '',
+      glyph,
+    };
+    expect(read).toEqual({
+      'light 1916': { ...shape, endGap: 40, rest: ['rgba(0, 0, 0, 0)', 'rgb(0, 0, 0)'] },
+      'light 801': { ...shape, endGap: 20, rest: ['rgba(0, 0, 0, 0)', 'rgb(0, 0, 0)'] },
+      'light hover': ['rgb(242, 242, 242)', 'rgb(0, 0, 0)'],
+      'dark 1916': { ...shape, endGap: 40, rest: ['rgba(0, 0, 0, 0)', 'rgb(184, 184, 184)'] },
+      'dark 801': { ...shape, endGap: 20, rest: ['rgba(0, 0, 0, 0)', 'rgb(184, 184, 184)'] },
+      'dark hover': ['rgb(26, 26, 26)', 'rgb(255, 255, 255)'],
     });
   });
 
@@ -1029,8 +1116,8 @@ test.describe('signed in', () => {
   // less it. The first heading sits 16 under the tab bar's 9px margin under a 1214 area and 24
   // from 1214, TradingView's --v-rhythm-header-3-space (re-measured 2026-11-01; DESIGN.md §
   // Financials view, Layout). Its spacing-4 sets the gap between Overview sections, 48 under 1214,
-  // 64 to 1373 and 80 from 1374 (re-measured 2026-11-01 at areas 1213, 1214 and 1374). The ×
-  // keeps our −8 offset until G2a, so the right edge is read on Share.
+  // 64 to 1373 and 80 from 1374 (re-measured 2026-11-01 at areas 1213, 1214 and 1374). Share and
+  // the × (Back to chart) end at the area less the gap, one above the other.
   test("the side gap steps at TradingView's 1214 and 1854px analysis areas", async ({ page }) => {
     await installFinancialsMocks(page);
     await openFinancials(page, 'STOCK:AAOI');
@@ -1056,12 +1143,14 @@ test.describe('signed in', () => {
         const tabBar = viewElement.querySelector('.fin-tabbar')!;
         const share = tabBar.querySelector('button[aria-label="Share link"]')!;
         const headerRow = document.querySelector('.fin-header-row')!;
+        const back = headerRow.querySelector('button[aria-label="Back to chart"]')!;
         return {
           header: `${getComputedStyle(headerRow).paddingLeft} ${getComputedStyle(headerRow).paddingRight}`,
           logo: left(headerRow.querySelector('.fin-logo')!),
           search: left(tabBar.querySelector('.fin-round-btn')!),
           overview: left(tabBar.querySelector('[role="tab"]')!),
           shareEnd: round(view.right - share.getBoundingClientRect().right),
+          backEnd: round(view.right - back.getBoundingClientRect().right),
           heading: left(viewElement.querySelector('.fin-scroll h2')!),
           headingTop: round(
             viewElement.querySelector('.fin-scroll h2')!.getBoundingClientRect().top -
@@ -1079,6 +1168,7 @@ test.describe('signed in', () => {
         search: gap,
         overview: gap + 55,
         shareEnd: gap,
+        backEnd: gap,
         heading: gap,
         headingTop,
         sectionGap,

@@ -249,7 +249,7 @@ function DefineButton({ id, rowId, label, isOpen, sheetId, onDefinitionOpen }: D
         onPointerEnter={() => setHover('define')}
         onPointerLeave={() => setHover(null)}
       >
-        <FinancialsIcon name="help" />
+        <FinancialsIcon name="define" />
       </button>
       {hover ? (
         <ChartTooltip boxRef={buttonRef} anchor={DEFINE_TOOLTIP_ANCHOR}>

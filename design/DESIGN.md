@@ -2356,19 +2356,23 @@ components-admin:
   financials-logo:
     backgroundColor: "{colors-financials.fin-logo-bg}"
     textColor: "{colors-financials.fin-logo-ink}"
-    typography: "{typography.label-dense} at weight 700: the first letter of the name"
+    typography: "{typography.label-dense} at weight 700: the first letter of the ticker (the header, the holdings and Top 10 rows; TradingView's, re-measured 2026-11-01: KO's is K) or of the issuer's name"
     rounded: "{rounded.circle}"
     sizes: "20px in the header, 18px for the Issuer (TradingView's issuer slot), 24px in the holdings and Top 10 rows; the letter is 11/700 at every size"
     header: "the letter always, with the symbol's image (the widget bar's SymbolLogo, its own fallback hidden) laid over it; a symbol without an image, or whose image fails, shows the letter"
+  # Back to chart: TradingView's × (re-measured 2026-11-01 at windows 801, 1101, 1301 and 1916, both themes).
   financials-back:
-    height: 34px
+    size: "34px × 34px, icon-only at every width; its right edge on Share's, at the area less the side gap"
     rounded: "{rounded.md}"
-    padding: "0 11px 0 7px"
-    icon: 28px
-    typography: "{typography.body-lg} at leading 1.5"
-    phone: "≤767px window: icon-only, 44 × 44 (padding 0 7px, margin −5px −12px −5px 0), header stays 56px"
+    padding: "0 2px"
+    border: "1px solid transparent"
+    icon: "28px, TradingView's × (one filled path)"
+    textColor: "{colors-financials.fin-ink}"
+    phone: "≤767px window: 44 × 44 (padding 0 7px, margin −5px −5px −5px 0), header stays 56px"
   financials-back-hover:
     backgroundColor: "{colors-financials.fin-fill}"
+    textColor: "{colors-financials.fin-back-hover-ink}"
+    transition: none
   financials-pill:
     height: 34px
     rounded: "{rounded.pill}"
@@ -2388,12 +2392,13 @@ components-admin:
     typography: "{typography.heading-sm} at leading 1.2"
     subtitle: "{typography.body-lg} at leading 1.5, 4px below; under a 958 analysis area and at phone width {typography.cell-label} at leading 18px"
     meta: "{typography.body-dense}, key {colors-financials.fin-ink-muted}, value {colors-financials.fin-ink}; right edge, 5px down (Key facts: Price as of)"
+    link: "a title that opens its tab ends in TradingView's arrow: a 6 × 11 glyph centred in an 18 × 18 slot right after the text (6px margins), on vertical-align middle (re-measured 2026-11-01)"
     marginBottom: 16px
   financials-card-head:
     typography: "{typography.body-strong}"
     minHeight: 24px
     marginBottom: 8px
-    help: "18px glyph, {colors-financials.fin-ink-faint}"
+    help: "18px glyph, TradingView's disc with the question mark cut out (one filled path), {colors-financials.fin-ink-faint}"
     meta: "{typography.body-dense}, key {colors-financials.fin-ink-muted}, value {colors-financials.fin-ink} tabular; right edge, 4px down (\"Period: 2025\", \"Next: Nov 5, 2026\")"
   financials-fact:
     labelTypography: "{typography.body-strong}"
@@ -4456,7 +4461,16 @@ fill: track < hover < thumb (TradingView's `#1a1a1a` < `#2b2b2b` < `#464646`).
 
 **Layout** (the 1566px analysis area of a 1916px window).
 
-- Header: 56px, padding `15 40 7`.
+- Header: 56px, padding `15 40 7`. It ends in Back to chart, TradingView's icon-only × at every
+  width (re-measured 2026-11-01 at windows 801, 1101, 1301 and 1916, AAOI and VXX, both themes):
+  34 × 34, padding 0 2, radius 8, a 28px glyph, its right edge on Share's at the area less the side
+  gap (431, 731 and 931 at areas 451, 751 and 951; 1526 at 1566). It hovers `fin-fill` with
+  `fin-back-hover-ink`, black in light and white in dark, at once. The header's letter is the
+  ticker's first letter (KO's is K), as TradingView's.
+- Glyphs: Back to chart, the tab bar's search, the Statements table head's search (its own
+  magnifier), Share, the ••• pill, the card help (its question mark cut out of the disc), the
+  Statistics define button (its own question mark) and a section title's arrow are TradingView's
+  filled paths, copied from its in-chart view.
 - Tab bar: 34px with 9px above and below.
 - Content: starts at x40, with sections 80 apart (TradingView's spacing-4 at this area, below).
   The first content on every tab (Key facts, a tab head, the Statements chart's top padding, a
@@ -4515,7 +4529,6 @@ fill: track < hover < thumb (TradingView's `#1a1a1a` < `#2b2b2b` < `#464646`).
   - Under 548 (TradingView's breakpoint class on its Capital structure card, re-measured
     2026-10-31 at areas 547 and 548): Capital structure stacks, the waterfall at the card's full
     width and the legend 12 under it.
-  - Below about 1000px of window: Back to chart becomes icon-only.
   - A window of 767px or less: the phone rules below.
 - Revenue to profit conversion follows TradingView's in-chart rule, a container query on its
   analysis area read from its stylesheet on 2026-10-24: five columns under 548px and at
@@ -4579,10 +4592,10 @@ and 767 where a rule steps).
 - The entry is ☰ Menu → Watchlist (the widget drawer), then the details header's Metrics. Choosing
   a row closes the drawer and the view fills the window under the 56px header.
 - Touch targets: Back to chart is 44 × 44 around its 28px glyph (7px a side), overhanging the 34px
-  header row 5px above and below so the header stays 56px; its right margin (−12) keeps the glyph
-  where the compact button had it. The drawer's Metrics button is 44 × 44, the size of the drawer's
-  close button; its disabled neighbours stay 38. The chart pagers are 44 × 44 around their 18px
-  glyph.
+  header row 5px above and below so the header stays 56px; its right margin (−5) keeps the glyph
+  3px inside the content edge, where the 34 × 34 button has it. The drawer's Metrics button is
+  44 × 44, the size of the drawer's close button; its disabled neighbours stay 38. The chart pagers
+  are 44 × 44 around their 18px glyph.
 - Period tables (Statements, Statistics, Earnings, Dividends, Segments): the frozen label column is
   200px, so the newest period and TTM show beside it, their values ending at 274 and 370 as on
   TradingView; a label past 168px ends in an ellipsis.

@@ -426,6 +426,47 @@ test.describe('signed in', () => {
     }
   });
 
+  // TradingView's section title arrow (re-measured 2026-11-01 at 801, 1101 and 1916, both themes):
+  // a 6 × 11 glyph centred in an 18 × 18 slot that starts where the text ends, on vertical-align
+  // middle. Its height on the line follows the font's x-height, so only x is pinned.
+  test("a section title's arrow is TradingView's glyph, right after the text", async ({ page }) => {
+    await installFinancialsMocks(page);
+    await openOverview(page, 'STOCK:AAOI');
+    const link = financialsView(page)
+      .getByRole('heading', { level: 2, name: 'Valuation' })
+      .getByRole('button');
+    await expect(link).toBeVisible();
+    const read = await link.evaluate((button) => {
+      const svg = button.querySelector('svg')!;
+      const range = document.createRange();
+      range.selectNodeContents(button.firstChild!);
+      const text = range.getBoundingClientRect();
+      const box = svg.getBoundingClientRect();
+      const title = button.getBoundingClientRect();
+      return {
+        viewBox: svg.getAttribute('viewBox'),
+        d: [...svg.querySelectorAll('path')].map((path) => path.getAttribute('d')),
+        size: [box.width, box.height],
+        slot: [
+          Math.round((box.left - text.right) * 100) / 100,
+          Math.round((title.right - box.right) * 100) / 100,
+        ],
+        verticalAlign: getComputedStyle(svg).verticalAlign,
+        insideTitle: box.top >= title.top && box.bottom <= title.bottom,
+        ink: getComputedStyle(svg).color === getComputedStyle(button).color,
+      };
+    });
+    expect(read).toEqual({
+      viewBox: '0 0 6 11',
+      d: ['M1.6 10.96 0 9.66l3.26-3.7L0 2.26 1.6.96l4.4 5-4.4 5Z'],
+      size: [6, 11],
+      slot: [6, 6],
+      verticalAlign: 'middle',
+      insideTitle: true,
+      ink: true,
+    });
+  });
+
   // TradingView (re-measured 2026-11-01, AAOI and SPY in-chart at 1101 and 1916): no text in the
   // view selects but the company About text, the content shows the arrow, buttons keep the arrow
   // and links take the pointer. The symbol search dialog is the app's, outside the view.

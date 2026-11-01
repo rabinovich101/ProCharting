@@ -14159,7 +14159,7 @@ button.watchlist-advanced-row:hover {
   flex: 1 1 auto;
 }
 
-/* ---------- header: logo · title • kind ······ Back to chart ---------- */
+/* ---------- header: logo · title • kind ······ × (Back to chart) ---------- */
 /* Hosted in header.chart-topbar; `right` is set inline to the widget bar column's width, so this
    box is as wide as the analysis area and its own container queries step the side gap. */
 .fin-header {
@@ -14245,6 +14245,10 @@ button.watchlist-advanced-row:hover {
   color: var(--fin-ink-muted);
   margin-left: 4px;
 }
+/* Back to chart: TradingView's × (re-measured 2026-11-01 at windows 801, 1101, 1301 and 1916, both
+   themes), icon-only at every width: 34 × 34 (1 + 2 + 28 + 2 + 1), so its right edge sits on
+   Share's, at the area less the side gap. Hover is the fill tile with --fin-back-hover-ink (#000,
+   #fff in dark), at once. */
 .fin-back {
   align-items: center;
   background: transparent;
@@ -14254,14 +14258,8 @@ button.watchlist-advanced-row:hover {
   cursor: default;
   display: inline-flex;
   flex: none;
-  font: inherit;
-  font-size: var(--type-body-lg-size);
-  font-weight: var(--type-body-lg-weight);
-  gap: 4px;
   height: 34px;
-  line-height: var(--type-body-strong-leading);
-  margin-right: -8px;
-  padding: 0 11px 0 7px;
+  padding: 0 2px;
 }
 .fin-back svg {
   display: block;
@@ -14271,26 +14269,19 @@ button.watchlist-advanced-row:hover {
 }
 .fin-back:hover {
   background: var(--fin-fill);
+  color: var(--fin-back-hover-ink);
 }
 .fin-back:focus-visible {
   box-shadow: 0 0 0 2px var(--focus-ring);
   outline: 0;
 }
-/* DESIGN: below about 1000px of window the label goes and the icon stays. */
-@media (max-width: 999px) {
-  .fin-back {
-    padding: 0 3px;
-  }
-  .fin-back-label {
-    display: none;
-  }
-}
 /* Phone (≤767): a 44 × 44 touch target around the same glyph. The 5px overhang above and below
-   keeps the 56px header; the right margin keeps the glyph where the compact button has it. */
+   keeps the 56px header; the −5 right margin keeps the glyph 3px inside the content edge, where
+   the 34 × 34 button has it. */
 @media (max-width: 767px) {
   .fin-back {
     height: 44px;
-    margin: -5px -12px -5px 0;
+    margin: -5px -5px -5px 0;
     padding: 0 7px;
   }
 }
@@ -16113,17 +16104,22 @@ button.watchlist-advanced-row:hover {
    (financials-overview.html). The section frame (.fin-section, .fin-h2, .fin-sub), legends,
    donut rows and the unavailable line are shared and declared above. */
 
-/* A section title that opens its tab: the title and its chevron, 4px apart. */
+/* A section title that opens its tab: the title, then TradingView's arrow (re-measured 2026-11-01
+   at 801, 1101 and 1916, both themes), a 6 × 11 glyph centred in an 18 × 18 slot right after the
+   text, so it starts 6 after the text box. The slot sits on vertical-align middle, as
+   TradingView's does, so it follows the font's x-height: the glyph 8.2 under the title's top on
+   macOS. The glyph is its own 6 × 11 box, as TradingView's svg is, so it snaps to the same
+   pixels. */
 .fin-h2-link {
-  align-items: center;
   background: transparent;
   border: 0;
   border-radius: var(--radius-sm);
   color: inherit;
   cursor: pointer;
-  display: inline-flex;
+  display: inline-block;
   font: inherit;
   padding: 0;
+  white-space: nowrap;
 }
 
 .fin-h2-link:hover {
@@ -16135,11 +16131,14 @@ button.watchlist-advanced-row:hover {
   outline: 0;
 }
 
+/* Inline (the preflight makes an svg a block), so it stays on the title's line; the margins make
+   the 18px slot. */
 .fin-h2 .fin-chev {
-  flex: none;
-  height: 18px;
-  margin-left: 4px;
-  width: 18px;
+  display: inline-block;
+  height: 11px;
+  margin: 0 6px;
+  vertical-align: middle;
+  width: 6px;
 }
 
 /* The inline-flex title sits on the head's line box, whose strut is the view's 13/18.59 text:

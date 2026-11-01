@@ -1,23 +1,24 @@
 /**
  * The Financials view's glyphs, drawn on the financials-*.html gallery pages
  * (design/gallery/components/financials-view.html, the shared sprite). One map so the view,
- * the statement table and the Metrics menu draw the same paths.
+ * the statement table and the Metrics menu draw the same paths. Back, both searches, share, help,
+ * define, the section heading's arrow and the ••• are TradingView's filled paths, copied from its
+ * in-chart view (re-measured 2026-11-01).
  */
-import type { CSSProperties, ReactNode, SVGProps } from 'react';
-
-// The help glyph's mark is cut out of its disc in the page tone, as the gallery draws it.
-const FIN_BG_STROKE: CSSProperties = { stroke: 'var(--fin-bg)' };
-const FIN_BG_FILL: CSSProperties = { fill: 'var(--fin-bg)' };
+import type { ReactNode, SVGProps } from 'react';
 
 export type FinancialsIconName =
   | 'back'
   | 'search'
+  | 'metrics-search'
   | 'share'
   | 'chev'
+  | 'heading-chev'
   | 'expand'
   | 'prev'
   | 'next'
   | 'help'
+  | 'define'
   | 'close'
   | 'doc'
   | 'external'
@@ -43,41 +44,46 @@ export type FinancialsIconName =
   | 'sort-up';
 
 const FINANCIALS_ICONS: Record<FinancialsIconName, { viewBox: string; body: ReactNode }> = {
+  // Back to chart: TradingView's ×.
   back: {
     viewBox: '0 0 28 28',
     body: (
-      <>
-        <path
-          fill="none"
-          stroke="currentColor"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          d="M14 4.5 6.5 7.6v6.2c0 4.5 3.2 8.2 7.5 9.7 4.3-1.5 7.5-5.2 7.5-9.7V7.6L14 4.5Z"
-        />
-        <path fill="none" stroke="currentColor" strokeLinecap="round" d="M11 10.5v7M17 9v7" />
-        <rect x="9.5" y="12" width="3" height="4" rx=".5" fill="none" stroke="currentColor" />
-        <rect x="15.5" y="11" width="3" height="3.5" rx=".5" fill="none" stroke="currentColor" />
-      </>
+      <path
+        fill="currentColor"
+        fillRule="evenodd"
+        d="m21.354 7.354-.707-.708L14 13.293 7.354 6.646l-.708.708L13.293 14l-6.647 6.647.708.707L14 14.707l6.647 6.647q.352-.354.707-.707L14.707 14z"
+      />
     ),
   },
   search: {
     viewBox: '0 0 28 28',
     body: (
-      <>
-        <circle cx="12.5" cy="12.5" r="6" fill="none" stroke="currentColor" strokeWidth="1.4" />
-        <path stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" d="m17 17 4.5 4.5" />
-      </>
+      <path
+        fill="currentColor"
+        fillRule="evenodd"
+        d="M18.5 12.5a6 6 0 1 1-12 0 6 6 0 0 1 12 0Zm-1.25 5.8a7.5 7.5 0 1 1 1.06-1.06l4.22 4.23.53.53L22 23.06l-.53-.53-4.22-4.22Z"
+      />
+    ),
+  },
+  // The Statements table head's Search metrics: TradingView's own magnifier there.
+  'metrics-search': {
+    viewBox: '0 0 28 28',
+    body: (
+      <path
+        fill="currentColor"
+        fillRule="evenodd"
+        d="M17.44 18.14a7.5 7.5 0 1 1 .7-.7L23 22.29l-.71.7zM19 12.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0"
+      />
     ),
   },
   share: {
     viewBox: '0 0 28 28',
     body: (
-      <>
-        <circle cx="18.5" cy="8.5" r="2.5" fill="none" stroke="currentColor" />
-        <circle cx="9.5" cy="14" r="2.5" fill="none" stroke="currentColor" />
-        <circle cx="18.5" cy="19.5" r="2.5" fill="none" stroke="currentColor" />
-        <path stroke="currentColor" d="m11.7 12.7 4.6-2.9M11.7 15.3l4.6 2.9" />
-      </>
+      <path
+        fill="currentColor"
+        fillRule="evenodd"
+        d="M21 8.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zm1 0a3.5 3.5 0 0 1-6.21 2.21l-4.06 2.44a3.49 3.49 0 0 1 0 2.7l4.06 2.44a3.5 3.5 0 1 1-.52.86l-4.06-2.44a3.5 3.5 0 1 1 0-4.42l4.06-2.44A3.49 3.49 0 0 1 18.5 5 3.5 3.5 0 0 1 22 8.5zm-1 12a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zM8.5 17a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z"
+      />
     ),
   },
   chev: {
@@ -94,6 +100,11 @@ const FINANCIALS_ICONS: Record<FinancialsIconName, { viewBox: string; body: Reac
         />
       </>
     ),
+  },
+  // A section heading's arrow ("Valuation ›"): TradingView's 6 × 11 glyph.
+  'heading-chev': {
+    viewBox: '0 0 6 11',
+    body: <path fill="currentColor" d="M1.6 10.96 0 9.66l3.26-3.7L0 2.26 1.6.96l4.4 5-4.4 5Z" />,
   },
   expand: {
     viewBox: '0 0 18 18',
@@ -139,20 +150,26 @@ const FINANCIALS_ICONS: Record<FinancialsIconName, { viewBox: string; body: Reac
       </>
     ),
   },
+  // A card title's help: the question mark is a hole in the disc.
   help: {
     viewBox: '0 0 18 18',
     body: (
-      <>
-        <circle cx="9" cy="9" r="7" fill="currentColor" />
-        <path
-          fill="none"
-          style={FIN_BG_STROKE}
-          strokeLinecap="round"
-          strokeWidth="1.5"
-          d="M7.2 7.2a1.9 1.9 0 1 1 2.6 1.8c-.5.2-.8.6-.8 1.1v.4"
-        />
-        <circle cx="9" cy="12.6" r=".85" style={FIN_BG_FILL} />
-      </>
+      <path
+        fill="currentColor"
+        fillRule="evenodd"
+        d="M9 17A8 8 0 1 0 9 1a8 8 0 0 0 0 16Zm-1-4a1 1 0 1 0 2 0 1 1 0 0 0-2 0Zm2.83-3.52c-.49.43-.97.85-1.06 1.52H8.26c.08-1.18.74-1.69 1.32-2.13.49-.38.92-.71.92-1.37C10.5 6.67 9.82 6 9 6s-1.5.67-1.5 1.5V8H6v-.5a3 3 0 1 1 6 0c0 .96-.6 1.48-1.17 1.98Z"
+      />
+    ),
+  },
+  // A Statistics row label's Show definition button: TradingView's own question mark (nonzero
+  // fill, the mark wound against the disc, so it is a hole too).
+  define: {
+    viewBox: '0 0 18 18',
+    body: (
+      <path
+        fill="currentColor"
+        d="M9 17A8 8 0 1 0 9 1a8 8 0 0 0 0 16Zm0-3a1 1 0 1 1 0-2 1 1 0 0 1 0 2ZM6 7.5a3 3 0 1 1 6 0c0 .96-.6 1.48-1.17 1.98-.55.48-1.08.95-1.08 1.77h-1.5c0-1.37.7-1.9 1.33-2.38.49-.38.92-.71.92-1.37C10.5 6.67 9.82 6 9 6s-1.5.67-1.5 1.5H6Z"
+      />
     ),
   },
   // The definition sheet's close button (financials-statistics.html).
@@ -422,15 +439,14 @@ const FINANCIALS_ICONS: Record<FinancialsIconName, { viewBox: string; body: Reac
       />
     ),
   },
-  // The ••• pill's three dots, TradingView's 28px geometry: r 3 at x 6, 14 and 22.
+  // The ••• pill's three dots: r 3 at x 6, 14 and 22.
   more: {
     viewBox: '0 0 28 28',
     body: (
-      <>
-        <circle cx="6" cy="14" r="3" fill="currentColor" />
-        <circle cx="14" cy="14" r="3" fill="currentColor" />
-        <circle cx="22" cy="14" r="3" fill="currentColor" />
-      </>
+      <path
+        fill="currentColor"
+        d="M9 14a3 3 0 1 1-6 0 3 3 0 0 1 6 0zm8 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0zm5 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"
+      />
     ),
   },
   'sort-down': {

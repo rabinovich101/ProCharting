@@ -92,7 +92,8 @@ analysis area ([chart-widget-bar.md](chart-widget-bar.md#metrics-menu); the view
     dialog opens there too.
   - `FinancialsHeader` is an overlay inside the topbar. Its right inset is the widget bar
     column's width, `getWidgetbarColumnWidth(widgetbarPage !== null, widgetbarWidth)`
-    (`lib/workspace-ui-state.ts`), the value `widgetbar.tsx` sets on the container.
+    (`lib/workspace-ui-state.ts`), the value `widgetbar.tsx` sets on the container. Its letter
+    logo takes the selected symbol option's `base` (the ticker).
   - The overlay is 56px tall and reaches 7px below the 49px strip, so the tab bar lands 65px
     from the top, as in the gallery. The strip above the widget bar stays empty.
 - **Stage.** `section.chart-stage[data-workspace-view='financials']` keeps the rail, the
