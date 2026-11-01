@@ -3,9 +3,10 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-import type {
-  TradingViewQuoteDocument,
-  TradingViewSegmentBreakdown,
+import {
+  TRADINGVIEW_VIEW_MODES,
+  type TradingViewQuoteDocument,
+  type TradingViewSegmentBreakdown,
 } from '../../../packages/scanner-core/src/financials/document.ts';
 import {
   normalizeTradingViewQuote,
@@ -1221,11 +1222,23 @@ test("layout: TradingView's statement template and Overview branch, as sent", ()
   const read = (values: Record<string, unknown>) =>
     normalizeTradingViewQuote('X:Y', { ...readValues('NASDAQ:AAOI'), ...values }).document!
       .layout;
-  assert.deepEqual(read({ report_type: 'crypto-derivative-metrics' }), {
-    reportType: 'crypto-derivative-metrics',
-    viewMode: null,
-  });
-  for (const value of ['Banking', ' banking', 'bank ing', '', 7, ['banking'], { banking: 1 }]) {
+  // Any name of TradingView's own enum, as sent.
+  for (const mode of TRADINGVIEW_VIEW_MODES) {
+    assert.deepEqual(read({ report_type: mode, fund_view_modes: { traditional: [mode] } }), {
+      reportType: mode,
+      viewMode: mode,
+    });
+  }
+  for (const value of [
+    'Banking',
+    ' banking',
+    'bank ing',
+    'reit',
+    '',
+    7,
+    ['banking'],
+    { banking: 1 },
+  ]) {
     assert.equal(read({ report_type: value }).reportType, null, JSON.stringify(value));
   }
   for (const value of [

@@ -97,9 +97,9 @@ The product chart does not use the `@procharting/core` library. It paints its ow
    history, TradingView's quote websocket (paced, budgeted, outside the claim; it also carries the
    company profile and segment revenue, with About from TradingView's symbol description) and
    Yahoo's payout fallback on demand, and the first two for a prewarm list. For ETFs and ETNs it
-   also fetches the fund scan, the quote websocket's fund session (holdings, exposure, payouts) and
+   also fetches the fund scan, the quote websocket's fund session (holdings, exposure, payouts),
    TradingView's chart websocket (AUM and flows), each a source of its own behind one shared socket
-   gate. It stores them in migrations 044, 045 and 046's tables. The chart's Financials view (the
+   gate, and the holdings' and issuer's logo ids from TradingView's `global/scan` REST. It stores them in migrations 044, 045 and 046's tables. The chart's Financials view (the
    details header's Metrics menu) reads it over the analysis area and computes Statistics and the
    Overview in the browser. All six company tabs are built (Overview, Statements, Statistics,
    Dividends, Earnings, Segments), and a fund's Profile (Overview, Holdings); the view follows the

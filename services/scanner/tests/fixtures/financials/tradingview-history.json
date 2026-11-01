@@ -1,7 +1,7 @@
 {
   "capturedAt": "2026-10-09T15:34:15Z",
   "request": "POST https://scanner.tradingview.com/america/scan {symbols:{tickers,query:{types:[]}},columns:FINANCIALS_HISTORY_COLUMNS}",
-  "provenance": "The first 49 columns of AAOI, AAPL, BRK.B, TSM, SPY, DAL, FUBO, FRO and AUC: capturedAt. The nine Phase 3 columns (close … dividend_payment_date_recent) of AAOI, AAPL, NVDA, KO and JPM: scans of 2026-10-10 06:35Z and 06:50Z (the values the Overview tests pin); every other value, and the NVDA, KO, JPM, GOOGL and MNST rows: one scan on 2026-10-10T14:05Z. The five G3a columns (dividend_payment_date_upcoming … net_revenue_ttm) of every row: one scan on 2026-10-31T16:08Z.",
+  "provenance": "The first 49 columns of AAOI, AAPL, BRK.B, TSM, SPY, DAL, FUBO, FRO and AUC: capturedAt. The nine Phase 3 columns (close … dividend_payment_date_recent) of AAOI, AAPL, NVDA, KO and JPM: scans of 2026-10-10 06:35Z and 06:50Z (the values the Overview tests pin); every other value, and the NVDA, KO, JPM, GOOGL and MNST rows: one scan on 2026-10-10T14:05Z. The five G3a columns (dividend_payment_date_upcoming … net_revenue_ttm) of every row: one scan on 2026-10-31T16:08Z, except these, kept on their row's own quarters. TSM, KO, JPM and GOOGL reported a quarter between their earlier capture and that scan. TSM's, KO's and GOOGL's ebitda_ttm and free_cash_flow_ttm are the sum of the row's four newest ebitda_fq_h and free_cash_flow_fq_h values, and capital_expenditures_ttm minus that of capital_expenditures_unchanged_fq_h: the sums TradingView's TTM values equal on every row that reported nothing in between, and, for free cash flow, on TSM's, KO's and GOOGL's 2026-10-31 quarters in tradingview-quote-frames-revision-3.json. JPM's net_revenue_ttm is total revenue plus interest expense over 2025-Q3 to 2026-Q2 in tradingview-quote-frames-revision-3.json, whose same sum over 2025-Q4 to 2026-Q3 is the scan's 203213000000. KO's dividend_payment_date_upcoming is null: on 2026-10-10 KO had no upcoming ex-date, and the Dec 15 payment belongs to the Dec 1 ex-date declared later. DAL's row was already mid-update before G3a (it reported on 2026-10-09; its TTM EPS of 2026-10-10 is the post-report one, as on 2026-10-31): its G3a TTM values stay those of 2026-10-31, and its dividend_payment_date_upcoming stays null, since the 2026-10-31 scan came after the Oct 15 ex-date the row holds as upcoming.",
   "rows": {
     "NASDAQ:AAOI": {
       "total_revenue_fy_h": [455715000,249365000,217646000,222818000,211565000,234623000,190872000,267464999.99999997,382329000,260713000.00000003,189903000,130449000.00000001,78424000,63421000,47840000,40489000],
@@ -258,9 +258,9 @@
       "dividend_payout_ratio_ttm": 23.148690782066456,
       "dividend_payment_date_recent": 1791460740,
       "dividend_payment_date_upcoming": 1799323140,
-      "ebitda_ttm": 114000310860,
-      "free_cash_flow_ttm": 49876899580,
-      "capital_expenditures_ttm": -51897368495.9673,
+      "ebitda_ttm": 101930245340,
+      "free_cash_flow_ttm": 39903628640,
+      "capital_expenditures_ttm": -48634372612.155396,
       "net_revenue_ttm": null
     },
     "AMEX:SPY": {
@@ -712,10 +712,10 @@
       "dividends_yield_current": 2.39261706733508,
       "dividend_payout_ratio_ttm": 62.66759061191287,
       "dividend_payment_date_recent": 1790855940,
-      "dividend_payment_date_upcoming": 1797335940,
-      "ebitda_ttm": 17518000000,
-      "free_cash_flow_ttm": 14282000000,
-      "capital_expenditures_ttm": -1945000000,
+      "dividend_payment_date_upcoming": null,
+      "ebitda_ttm": 17179000000,
+      "free_cash_flow_ttm": 14297000000,
+      "capital_expenditures_ttm": -2045000000,
       "net_revenue_ttm": null
     },
     "NYSE:JPM": {
@@ -781,7 +781,7 @@
       "ebitda_ttm": null,
       "free_cash_flow_ttm": null,
       "capital_expenditures_ttm": null,
-      "net_revenue_ttm": 203213000000
+      "net_revenue_ttm": 199284000000
     },
     "NASDAQ:GOOGL": {
       "total_revenue_fy_h": [402962000000,349807000000,307157000000,280875000000,257488000000,182350000000,161402000000,136958000000,111024000000,89733000000,73590000000,65830000000,59730000000,49958000000,37862000000,29118000000,23325858000,21795550000,16593986000,10604917000],
@@ -843,9 +843,9 @@
       "dividend_payout_ratio_ttm": 4.270219489281748,
       "dividend_payment_date_recent": 1789387140,
       "dividend_payment_date_upcoming": null,
-      "ebitda_ttm": 185939000000,
-      "free_cash_flow_ttm": 19747000000,
-      "capital_expenditures_ttm": -159804000000,
+      "ebitda_ttm": 177359000000,
+      "free_cash_flow_ttm": 53273000000,
+      "capital_expenditures_ttm": -132402000000,
       "net_revenue_ttm": null
     },
     "NASDAQ:MNST": {

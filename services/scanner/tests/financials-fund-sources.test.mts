@@ -627,7 +627,7 @@ test("each fund document's holdings and issuer get their logo ids, the drawn row
   assert.equal(allResolved.asked.length, 1);
 });
 
-test('a lookup with no answer keeps a stored document with logos, else writes none', async () => {
+test('a lookup with no answer keeps a stored document with logo ids, else writes none', async () => {
   const failing = () => {
     const client = createLogoClient();
     client.answer = async () => {
@@ -641,11 +641,17 @@ test('a lookup with no answer keeps a stored document with logos, else writes no
   assert.equal(first.written.holdings.logoIds, undefined);
   assert.equal(first.written.info.issuerLogoId, undefined);
   assert.equal(first.written.info.issuerStockSymbol, 'NYSE:EXA');
-  // A stored revision-2 document holds logos: it stays, and the fund is charged.
-  const kept = await writeWithLogos(failing(), storedReady());
+  // A stored document with logo ids stays, and the fund is charged.
+  const kept = await writeWithLogos(failing(), storedReady({ fundHasLogoIds: true }));
   assert.equal(kept.written, null);
   assert.deepEqual(kept.failures, [['tradingview-fund', 'SPY', 'fund: logo lookup had no answer']]);
-  // A stored revision-1 document has none to lose: the new one is written without them.
+  // A revision-2 document stored without them (that first write) has none to lose: the next pass
+  // with no answer writes again, and nothing is charged.
+  const again = await writeWithLogos(failing(), storedReady({ fundHasLogoIds: false }));
+  assert.ok(again.written);
+  assert.equal(again.written.holdings.logoIds, undefined);
+  assert.deepEqual(again.failures, []);
+  // Nor has a stored revision-1 document: the new one is written without them.
   const older = await writeWithLogos(
     failing(),
     storedReady({ fund: { ...readyFacts, stale: true, contentRevision: 1 } }),
@@ -659,7 +665,10 @@ test('a lookup with no answer keeps a stored document with logos, else writes no
     if (secondFails.asked.length > 1) throw new Error('fetch failed');
     return answer(tickers);
   };
-  assert.equal((await writeWithLogos(secondFails, storedReady())).written, null);
+  assert.equal(
+    (await writeWithLogos(secondFails, storedReady({ fundHasLogoIds: true }))).written,
+    null,
+  );
   // Without a client nothing is asked and the document is written without logo ids.
   const none = await writeWithLogos(null, storedReady());
   assert.ok(none.written);
@@ -680,7 +689,11 @@ test('after a lookup with no answer the rest of the pass asks for no logo', asyn
     refreshFundDocuments(
       stepContext,
       [work('SPY'), work('QQQ'), work('IVV')],
-      states(['SPY', nothingStored()], ['QQQ', storedReady()], ['IVV', nothingStored()]),
+      states(
+        ['SPY', nothingStored()],
+        ['QQQ', storedReady({ fundHasLogoIds: true })],
+        ['IVV', nothingStored()],
+      ),
       { scanPaused: false },
     ),
   );
@@ -694,5 +707,38 @@ test('after a lookup with no answer the rest of the pass asks for no logo', asyn
     ],
   );
   assert.deepEqual(fake.failures(), [['tradingview-fund', 'QQQ', 'fund: logo lookup had no answer']]);
+});
+
+test('a stop during the logo lookup writes nothing and charges nothing', async () => {
+  for (const stored of [nothingStored(), storedReady({ fundHasLogoIds: true })]) {
+    const fake = createDb();
+    const stop = new AbortController();
+    const logos = createLogoClient();
+    logos.answer = async () => {
+      stop.abort(new Error('the worker stopped'));
+      throw stop.signal.reason;
+    };
+    const { stepContext } = context(
+      fake.db,
+      {
+        symbolLogos: logos,
+        normalizeFund: (ticker) => ({ document: holdingsDocument(ticker), blocks: ALL_OK }),
+      },
+      { signal: stop.signal },
+    );
+    const summary = await quietly(() =>
+      refreshFundDocuments(
+        stepContext,
+        [work('SPY'), work('QQQ')],
+        states(['SPY', stored], ['QQQ', nothingStored()]),
+        { scanPaused: false },
+      ),
+    );
+    // SPY's lookup was cut short and QQQ was never reached: both stay due for the next pass.
+    assert.equal(logos.asked.length, 1);
+    assert.deepEqual(fake.writes(), []);
+    assert.deepEqual(fake.failures(), []);
+    assert.equal(summary.failed, 0);
+  }
 });
 

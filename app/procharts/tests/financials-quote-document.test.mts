@@ -625,6 +625,12 @@ describe('the revision-3 readers', () => {
     ['annual release time', 'not finite', (quote) => (quote.nextReport.annualExactReleasedAt = NaN)],
     ['layout', 'that is null', (quote) => (quote.layout = null)],
     ['layout', 'with a numeric template', (quote) => (quote.layout.reportType = 7)],
+    [
+      'layout',
+      'with a template TradingView has not',
+      (quote) => (quote.layout.reportType = 'reit'),
+    ],
+    ['layout', 'with an uppercase view mode', (quote) => (quote.layout.viewMode = 'Banking')],
     ['layout', 'without a view mode', (quote) => delete quote.layout.viewMode],
     ['capital structure', 'that is an array', (quote) => (quote.capitalStructure = [])],
     [

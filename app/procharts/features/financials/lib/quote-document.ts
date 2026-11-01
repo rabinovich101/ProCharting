@@ -17,6 +17,7 @@ import type { FinancialsReady } from '../../../types/financials.ts';
 
 import {
   FINANCIALS_SCHEMA_VERSION,
+  TRADINGVIEW_VIEW_MODES,
   type TradingViewEstimatePoint,
   type TradingViewForwardRatio,
   type TradingViewNtmEstimate,
@@ -376,8 +377,12 @@ export interface QuoteHistoryBlock {
   history: TradingViewQuoteHistory;
 }
 
+/** `null` or a name of TradingView's view mode enum, as the normalizer stores it. */
+const isViewModeOrNull = (value: unknown): boolean =>
+  value === null || TRADINGVIEW_VIEW_MODES.some((mode) => mode === value);
+
 const isQuoteLayout = (value: unknown): value is TradingViewQuoteLayout =>
-  isRecord(value) && isStringOrNull(value.reportType) && isStringOrNull(value.viewMode);
+  isRecord(value) && isViewModeOrNull(value.reportType) && isViewModeOrNull(value.viewMode);
 
 const isCapitalStructure = (
   value: unknown,

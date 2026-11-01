@@ -417,7 +417,10 @@ Preconditions: `signInAsTestUser` plus the mocks in `tests/e2e/support/financial
   `tradingview-symbol-descriptions.json`. No view reads the revision-3 fields yet (G3a stores
   them; the screens are G3e, G3k, G3m, G3o, G4g and G6c), and the scan document's five G3a
   scalars (`dividend_payment_date_upcoming`, `ebitda_ttm`, `free_cash_flow_ttm`,
-  `capital_expenditures_ttm`, `net_revenue_ttm`) likewise. The fund fixtures are at fund content
+  `capital_expenditures_ttm`, `net_revenue_ttm`) likewise. Those scalars sit on each row's own
+  capture date, beside its other TTM values: TSM's TTM column is TradingView's before its Q3
+  report (EBITDA 101.93 B, diluted EPS 13.86), JPM's net revenue is 199.28 B, and KO has no next
+  payment date; TSM is the upcoming payer (ex-date 2026-12-10, payment 2027-01-07). The fund fixtures are at fund content
   revision 2: `info.issuerStockSymbol` (SPY `NYSE:STT`, BND `null`, VXX `LSE:BARC`),
   `info.issuerLogoId` and `holdings.logoIds`, read by no view yet (G4i). Every description in those captures is a
   stand-in of the same length (AAOI's starts "Applied Optoelectronics, Inc. names the company in

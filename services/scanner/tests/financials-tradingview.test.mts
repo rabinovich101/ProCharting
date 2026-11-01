@@ -312,19 +312,64 @@ test('the G3a scalars: TTM EBITDA, free cash flow, capex and net revenue, the ne
   ]);
   assert.deepEqual(TRADINGVIEW_SCALAR_COLUMNS.slice(-5), FINANCIALS_HISTORY_COLUMNS.slice(58));
   const tsm = normalizeFixture('NYSE:TSM').scalars;
-  // TradingView's Statements TTM column on 2026-10-26: EBITDA 114.00 B, free cash flow 49.88 B.
-  assert.equal(tsm.ebitda_ttm, 114_000_310_860);
-  assert.equal(tsm.free_cash_flow_ttm, 49_876_899_580);
+  // One TTM column, on the row's quarters to 2026-Q2: EBITDA 101.93 B, free cash flow 39.90 B
+  // and capex -48.63 B beside diluted EPS 13.86, the gallery specimen's TradingView figures
+  // before TSM's Q3 report. After it, on 2026-10-31: 114.00 B, 49.88 B, -51.90 B and 15.54.
+  assert.equal(tsm.ebitda_ttm, 101_930_245_340);
+  assert.equal(tsm.free_cash_flow_ttm, 39_903_628_640);
   // Already an outflow, unlike the positive `capital_expenditures_unchanged_*` history.
-  assert.equal(tsm.capital_expenditures_ttm, -51_897_368_495.9673);
-  // A time column: KO's next payment, 2026-12-15 11:59 UTC, in milliseconds.
-  const ko = normalizeFixture('NYSE:KO').scalars;
-  assert.equal(new Date(ko.dividend_payment_date_upcoming!).toISOString(), '2026-12-15T11:59:00.000Z');
+  assert.equal(tsm.capital_expenditures_ttm, -48_634_372_612.155396);
+  assert.equal(tsm.earnings_per_share_diluted_ttm, 13.855);
+  // A time column: TSM's next payment, 2027-01-07 11:59 UTC, in milliseconds.
+  assert.equal(
+    new Date(tsm.dividend_payment_date_upcoming!).toISOString(),
+    '2027-01-07T11:59:00.000Z',
+  );
   // AAPL has no upcoming payment on 2026-10-31.
   assert.equal(normalizeFixture('NASDAQ:AAPL').scalars.dividend_payment_date_upcoming, null);
-  // Net revenue is a bank's (JPM 203.21 B); an industrial company has none.
-  assert.equal(normalizeFixture('NYSE:JPM').scalars.net_revenue_ttm, 203_213_000_000);
+  // Net revenue is a bank's (JPM 199.28 B to 2026-Q2); an industrial company has none.
+  assert.equal(normalizeFixture('NYSE:JPM').scalars.net_revenue_ttm, 199_284_000_000);
   assert.equal(normalizeFixture('NYSE:KO').scalars.net_revenue_ttm, null);
+});
+
+test("the fixture's TTM values are each the sum of its row's four newest quarters", () => {
+  const sumOfFour = (row: Record<string, unknown>, column: string): number =>
+    (row[column] as number[]).slice(0, 4).reduce((sum, value) => sum + value, 0);
+  const pairs: Array<[string, string, 1 | -1]> = [
+    ['total_revenue_ttm', 'total_revenue_fq_h', 1],
+    ['gross_profit_ttm', 'gross_profit_fq_h', 1],
+    ['net_income_ttm', 'net_income_fq_h', 1],
+    ['ebitda_ttm', 'ebitda_fq_h', 1],
+    ['free_cash_flow_ttm', 'free_cash_flow_fq_h', 1],
+    ['capital_expenditures_ttm', 'capital_expenditures_unchanged_fq_h', -1],
+  ];
+  // DAL was mid-update on 2026-10-09: its G3a TTM values follow its post-report EPS.
+  const dalOnItsQuarters = new Set(['total_revenue_ttm', 'gross_profit_ttm', 'net_income_ttm']);
+  let checked = 0;
+  for (const [ticker, row] of Object.entries(history.rows)) {
+    for (const [scalar, quarters, sign] of pairs) {
+      if (ticker === 'NYSE:DAL' && !dalOnItsQuarters.has(scalar)) continue;
+      const value = row[scalar];
+      if (typeof value !== 'number') continue;
+      const expected = sign * sumOfFour(row, quarters);
+      assert.ok(
+        Math.abs(value - expected) <= Math.abs(expected) * 1e-12,
+        `${ticker} ${scalar} ${value} is not ${expected}`,
+      );
+      checked += 1;
+    }
+  }
+  assert.equal(checked, 59);
+});
+
+test("the fixture's next payment date belongs to its next ex-date", () => {
+  for (const [ticker, row] of Object.entries(history.rows)) {
+    const payment = row.dividend_payment_date_upcoming;
+    if (payment === null) continue;
+    const exDate = row.dividend_ex_date_upcoming;
+    assert.equal(typeof exDate, 'number', `${ticker} pays on ${payment} with no upcoming ex-date`);
+    assert.ok((payment as number) >= (exDate as number), `${ticker} pays before its ex-date`);
+  }
 });
 
 test('AAPL: the Phase 3 price scalars, as TradingView stored them on 2026-10-10', () => {

@@ -9434,8 +9434,12 @@ One commit per group; a PR merges after CI and before the next one in its stream
 - [ ] G3k Overview details: apostrophe, Show more, dividend rows, indicated yield.
 - [ ] G3m Statements: TradingView-source pills, TTM scalars, template rows.
 - [ ] G3o Earnings and Dividends facts: Next/Last, relative dates, session glyph.
-- [ ] G4g Overview by view mode (Banking, Insurance, Other); Capital structure steps.
-- [ ] G4i Fund: region map, logos, issuer link, phone fund tabs.
+- [ ] G4g Overview by view mode (Banking, Insurance, Other); Capital structure steps. (D2 stores
+  no half-year series: a half-year reporter's cards need `<name>_fh_h` with `fiscal_period_fh_h`,
+  a quote content revision 4, measured on a half-year reporter first.)
+- [ ] G4i Fund: region map, logos, issuer link, phone fund tabs. (D2 resolves logo ids for every
+  stock holding, the Top 10 and the issuer, but a bond fund's rows past its Top 10 mostly have
+  none: BND 18 of 1,000. The issuer's printed name, the listing's description, is not stored.)
 - [ ] G6c Bank statement template.
 
 The parts of G3e, G3k, G3m, G3o, G4g and G4i that need no new field may ship earlier; each PR says
@@ -13619,9 +13623,9 @@ What changed:
   new logo lookup (`TradingViewSymbolLogoClient`, `services/scanner/src/tradingview-symbol-logos.ts`)
   asks TradingView's `global/scan` for `logoid`: every holding and the issuer in one POST, then
   the Top 10 and the issuer it left unresolved. `withFundLogoIds` writes `info.issuerLogoId` and
-  `holdings.logoIds`. `TRADINGVIEW_FUND_CONTENT_REVISION` 1 to 2. A lookup with no answer writes a
-  first document without logo ids, and keeps a stored revision-2 document (that fund fails for the
-  pass), as I7 keeps a block. After a lookup with no answer the rest of the pass asks nothing, so
+  `holdings.logoIds`. `TRADINGVIEW_FUND_CONTENT_REVISION` 1 to 2. A lookup with no answer writes the
+  document without logo ids, unless the stored document holds logo ids: then it stays and that
+  fund fails for the pass, as I7 keeps a block (the rule as the review fixes below left it). After a lookup with no answer the rest of the pass asks nothing, so
   a refusing scanner sees one more request, not one per fund; these POSTs are not counted in the
   run's TradingView requests. The worker builds the client while the fund switch is on.
 - `QUOTE_MAX_CHARS_PER_SYMBOL` 100,000 to 170,000: NYSE:B's answer grew from 32,729 to 53,790
@@ -13641,22 +13645,25 @@ each fund write adds one or two logo POSTs, 1 s apart. Unviewed documents follow
 day or a first view. The views keep serving the stored text with `refreshing: true` meanwhile, and
 no view reads the new fields, so nothing waits on screen. The size of the wave is the count of
 symbols viewed in the 7 days before the deploy (9 on 2026-10-11); production was not read for it.
-Both memory notes on scanner version bumps concern `SCANNER_ALGO_VERSION` and `scanner_metrics`,
-which this PR does not touch, so the scanner brownout does not apply.
+The scanner's version-bump brownout follows a raise of `SCANNER_ALGO_VERSION` or a rewrite of
+`scanner_metrics`; this PR changes neither, so it does not apply.
 
 Live re-measurements (2026-10-31, logged out; one in-chart load each of NYSE:JPM Financials and
 AMEX:SPY Profile at 1916 × 1038 in an own headless Chromium, worker-style quote sessions, scanner
 POSTs at least 1 s apart):
 - Scan: the five columns are in `america/metainfo` (four `fundamental_price`, one `time`). TSM:
-  EBITDA TTM 114.00 B, free cash flow TTM 49.88 B, diluted EPS TTM 15.5375 (the brief's 114.00 B,
+  EBITDA TTM 114.00 B, free cash flow TTM 49.88 B, diluted EPS TTM 15.5375 (the plan's 114.00 B,
   49.88 B and 15.54); capex TTM −51.90 B, already negative. JPM net revenue TTM 203.21 B. Next
   payment: MSFT Dec 10, 2026, KO Dec 15, 2026, TSM Jan 7, 2027, HSBC Dec 17, 2026 (11:59 UTC).
 - Annual release times (`earnings_release_next_date_fy`): KO Feb 16, 2027, MSFT Jul 27, 2027,
-  AAPL Nov 2, 2026 21:30Z, NUE Feb 1, 2027, AMD Feb 2, 2027: the brief's Annual dates.
+  AAPL Nov 2, 2026 21:30Z, NUE Feb 1, 2027, AMD Feb 2, 2027: the plan's Annual dates.
 - Layout: JPM and HSBC banking/banking, TRV and PGR insurance, O and SCHW other, SPY `etf` with no
   template, every other probed company industrial.
-- Capital structure: JPM preferred 21.04 B and cash due from banks 21.26 B; KO minority interest
-  2.16 B; O 2.38 B (the brief's figures). No quarterly reporter sends an `_fh` value.
+- Capital structure: JPM preferred 21.04 B and cash due from banks 21.26 B, and O's minority
+  interest 2.38 B, the plan's figures. KO's minority interest moved from the plan's 2.17 B
+  (2026-10-26) to 2.16 B (`minority_interest_fq` 2,161,000,000): KO's Q3 report came out between
+  the two dates (2026-10-27 10:55 UTC, the newest `earnings_release_date_fq_h`) and replaced the
+  quarter's balance. No quarterly reporter sends an `_fh` value.
 - History: every array is 20 annual and 32 quarterly entries long (AAOI 16 years). TSM sends every
   Industrial series; JPM CET1 14.10 for 2025, net loans 1.70 T, deposits 2.56 T; TRV premiums
   earned 43.91 B and policy claims 57.85 B.
@@ -13671,21 +13678,21 @@ POSTs at least 1 s apart):
   53, SPY 1), and the normalizer stores the same `annualExactReleasedAt`, `layout`,
   `capitalStructure` and every history array from either. SPY's page sends `issuer_stock_symbol`
   `NYSE:STT`, the value the fund capture stores. O's page has no Financial health section (mode
-  Other), as the brief measured.
+  Other), as the plan measured.
 
-Corrected against the brief:
+Corrected against the plan:
 - `fund_view_modes` arrives as an object (`{"traditional":["banking"]}`), not as JSON text.
 - JPM sends no `minority_interest_fq` or `_fh`, no `total_current_assets_fq_h` and no
   non-current split; TRV sends no loans; TradingView leaves out what it has nothing for.
 - O's `dividend_payment_date_upcoming` is null on 2026-10-31 although its Nov 13 payment is ahead:
-  the upcoming fields clear once the ex-date (Oct 30) passes. The brief measured it before.
+  the upcoming fields clear once the ex-date (Oct 30) passes. The plan measured it before.
 - The sixth holding element became a parallel `holdings.logoIds` array: the deployed web and native
   `isHolding` pins a row's length at 5, so a sixth element would turn every fund Profile
   unavailable for an older reader. Content revisions stay additive.
 - The logo lookup is `global/scan`, not the stocks path's `america/scan`: the latter leaves bonds
   out (OTCB:91282CGH8). Without a `range` the scanner answers 10 rows, and an anonymous request
   gets at most 10 bond rows (BND: 10 for 573 tickers), hence the second request for the Top 10.
-- The history adds `total_revenue`, `total_debt` and `free_cash_flow` to the brief's list (also in
+- The history adds `total_revenue`, `total_debt` and `free_cash_flow` to the plan's list (also in
   the scan document) so every card's series share one label set, and the Banking, Insurance and
   Other waterfall fields, so a non-SEC bank (HSBC) or insurer can be drawn later without a second
   refetch wave.
@@ -13693,16 +13700,35 @@ Corrected against the brief:
   stored `earnings_publication_type_next_fq` carries the same signal (−1, 0, 1 against 11, 10, 12
   on all 9 symbols probed), and the estimated flag was sent for none.
 - The quote answer cap had to rise (100,000 to 170,000).
-Dropped: none.
+- `report_type` and `fund_view_modes` sit together in a `layout` block, each typed as TradingView's
+  own `FundViewMode` enum (`TRADINGVIEW_VIEW_MODES`, 8 names from its bundle: `banking`, `etf`,
+  `industrial`, `synthetic`, `insurance`, `other`, `crypto-derivative-metrics`, `bond`), not the
+  plan's four-name `reportType` on the document: both fields take that enum's names, and a fund
+  sends `etf`. Any other value is `null` (the review fixes below).
+
+Dropped, each with its owner on the checklist line:
+- Logo ids past a bond fund's Top 10 (G4i). fund-real-logos asks for at least the rows drawn, and
+  our Holdings tab draws every stored row (up to 1,000). The scanner answers an anonymous request
+  at most 10 bond rows, so BND would need about 100 `global/scan` POSTs a write. The other route
+  measured on 2026-10-31, one quote session asking `logoid` for BND's 567 unresolved symbols, took
+  93.5 s and 107 KB, about the fund client's whole hourly budget of 600 symbols. Both break the
+  few-requests rule. Stock holdings resolve whole (SPY 501 of 503).
+- Half-year reporters' Overview series (G4g): `<name>_fh_h` with `fiscal_period_fh_h`, which
+  TradingView's cards read for a company without quarters. The plan lists `_fy_h` and `_fq_h` only,
+  no captured symbol reports half-yearly, so nothing could check the arrays, and the refetch wave
+  of a later revision is small (the symbols viewed in 7 days).
 
 Left for the UI groups (not done here): the Statements TTM rows (`trailingScalar` for EBITDA,
 diluted EPS, free cash flow and capex) and the TSM specimen (G3m); the Next/Last dividend labels,
 amounts and relative dates (G3o, G3k); the Earnings card's Annual meta (G3e); the Overview by view
 mode, the non-SEC cards, the Capital structure steps and their two new colour tokens (G4g, G3k);
-the holding and issuer logos, the issuer link and its click (G4i; VXX's issuer is a London
-listing); the bank statement template from `report_type` (G6c). Design: the brief lists no
-gallery page and no token moved, so the gallery, DESIGN.md, `tokens.css`, its app mirror and
-`financials-colors.ts` are unchanged.
+the holding and issuer logos, the issuer link and its click (G4i); the issuer's printed name (G4i:
+TradingView prints the listing's description, "State Street Corporation", which our symbol
+directory has for a US listing; for one outside it, VXX's `LSE:BARC`, G4i falls back to the
+socket's issuer text or stores `description` from the same `global/scan` POST, no extra request
+but a fund content revision 3); the bank statement template from `report_type` (G6c). Design: the
+plan lists no gallery page and no token moved, so the gallery, DESIGN.md, `tokens.css`, its app
+mirror and `financials-colors.ts` are unchanged.
 
 Docs: financials.md (TradingView history, the quote fields table, sizes, normalization, revision
 3, the cap, the fund logo lookup, convergence, version skew, Known limits, the MCP rule, tests and
@@ -13739,9 +13765,7 @@ Tests:
 
 Not verified:
 - Production: the refetch wave and the logo lookups after the deploy.
-- A half-year reporter's Overview series (`_fh_h`) are not stored; TradingView's cards read them.
-- A bond fund's rows past the Top 10 mostly have no logo id (BND: 18 of 1,000 resolved).
-- The mobile e2e specs were not run (no native code changed).
+- The mobile e2e specs were not run in this round (they ran in the review fixes below).
 
 ### Verification fixes (round 1)
 
@@ -13785,3 +13809,110 @@ the MCP tool.
   from the existing `registerHooks` typing lines. e2e under the lock: the eight `financials*`
   specs 132 of 132. The screenshot and Selenium comparisons were not rerun, because no view reads
   `history` and the e2e specs pass unchanged.
+
+### Review fixes (round 2)
+
+Findings of three review lenses, each judged against the code. Applied:
+
+- **Fund logo keep rule.** The rule that keeps a stored fund document when the logo lookup has no
+  answer read a stored revision of 2 or more as "holds logo ids". A revision-2 document written
+  during a lookup outage (a first write, or an upgrade from revision 1) has none, so every later
+  pass of the outage failed that fund: its holdings, payouts and About stopped refreshing and an
+  escalating failure was charged, with no logos to protect. A stop during the lookup took the same
+  path.
+  - Fix: the worker's state read carries `fundHasLogoIds`, true when a ready fund document's
+    `holdings.logoIds` is an array (`financials-sources-db.ts`, beside the blocks and the stored
+    description). The prepare step keeps the stored document only then; a document without logo
+    ids is written again and nothing is charged.
+  - A stop during the lookup writes nothing and charges nothing: the prepare step throws on an
+    aborted signal, and `runFundSession` records no failure once the worker stops. The fund stays
+    due for the next pass.
+  - Kept: a revision-2 document written without logo ids is not due for them alone; it gets them
+    at its next refresh with an answer (24 h for a viewed fund). Writing it at revision 1 to keep it
+    due was not taken: the viewed-stale trigger runs every 10 minutes, so each viewed fund would
+    reopen a fund session every 10 minutes for as long as the lookup refuses.
+  - Tests: `financials-fund-sources` (a stored document with logo ids stays and is charged; one
+    stored without them is written again with nothing charged; a stop during the lookup writes and
+    charges nothing, for a first write and for a stored document with logo ids). The Postgres
+    T-F1 reads `fundHasLogoIds` false after a write without ids and true once `holdings.logoIds`
+    is set. The test comment, financials.md and both JSDoc blocks said a revision-2 document holds
+    logos; they now state the rule above.
+- **Worker wiring.** New `financials-worker` case: `createFinancialsWorker` with the fund switch on
+  runs a fund pass replaying `tradingview-fund-frames-revision-2.json` (SPY), sends one POST to
+  `TRADINGVIEW_GLOBAL_SCAN_URL` through a stubbed `symbolLogoFetch` (every holding, then
+  `NYSE:STT`) and writes `info.issuerLogoId` and `holdings.logoIds`; with it off, no lookup and no
+  fund write. It fails with `symbolLogos: null` in the constructor. The captured-socket helper
+  now takes a capture (`readQuoteCapture`), the company capture by default.
+- **Scan fixture dates.** The five G3a columns came from the 2026-10-31 scan, after TSM, KO, JPM
+  and GOOGL reported a quarter, while each row's other TTM values and quarters are from 2026-10-09
+  or 2026-10-10. TSM's TTM column read EBITDA 114.00 B beside diluted EPS 13.86, and KO's row held
+  a Dec 15 next payment with no next ex-date, a state TradingView never sends.
+  - Rebuilding those four rows from a new scan would move every Overview, Statements and Earnings
+    pin of them and the screens this PR keeps unchanged. Instead each new value sits on its row's
+    own date. TradingView's TTM is the sum of the four newest quarters on every row that reported
+    nothing in between (and, for free cash flow, on TSM's, KO's and GOOGL's 2026-10-31 quarters in
+    the revision-3 quote capture). So TSM's, KO's and GOOGL's EBITDA, free cash flow and capex TTM
+    are their rows' four-quarter sums. JPM's net revenue TTM is total revenue plus interest expense
+    over 2025-Q3 to 2026-Q2 in that capture, 199.28 B: the same sum over 2025-Q4 to 2026-Q3 is
+    the 2026-10-31 scan's 203.21 B, and the capture's 2025-Q3 to 2026-Q2 total revenue is the
+    row's stored 297.51 B.
+  - TSM's TTM column is now EBITDA 101.93 B, free cash flow 39.90 B, capex -48.63 B and diluted
+    EPS 13.86: TradingView's figures before its Q3 report, and the gallery specimen's. KO's next
+    payment date is null. TSM stays the upcoming payer (ex-date Dec 10, payment Jan 7, 2027).
+  - DAL is left as it was. It reported on 2026-10-09, so its row was already mid-update before
+    G3a (its 2026-10-10 TTM EPS, 4.9999, is the post-report one, as on 2026-10-31); its G3a TTM
+    values follow that EPS, and its next payment date stays null.
+  - New `financials-tradingview` tests: every TTM value of every row is its four newest quarters'
+    sum (59 values; DAL's G3a ones excluded, as above), and a next payment date comes with a next
+    ex-date on or before it. Both fail on the previous fixture. The G3a pins moved: TSM's TTM
+    figures and EPS, TSM as the time-column case (2027-01-07 11:59 UTC), JPM 199.28 B. The
+    fixture's `provenance` says which values are derived and why.
+  - App fixtures rebuilt: only `tradingview.scalars` of tsm, ko, jpm and googl changed (those 11
+    values). No view reads them.
+- **Layout typing.** `reportType` and `viewMode` are typed as TradingView's `FundViewMode` enum
+  (`TRADINGVIEW_VIEW_MODES`, its 8 names from chunk 66727), any other value `null`, and the app's
+  `isQuoteLayout` holds a stored value to the same list. The plan's four names would have dropped
+  `synthetic`, `crypto-derivative-metrics` and `bond`, which TradingView's own enum has. Every
+  captured value is a member, so no golden hash moved. Tests: each enum name stored as sent,
+  `reit` and an uppercase name `null`; the reader answers `source-unavailable` for both. The MCP
+  sentinel test casts its two non-member names.
+- **ASCII.** The two new JSDoc lines on `TradingViewQuoteHistory` say "oldest first". No other
+  added JSDoc line has a non-ASCII character; one new test name repeats the earlier truth-table
+  test's multiplication sign, a string, not JSDoc.
+- **Docs.** The logo lookup is in financials.md's source list and data-path diagram, ARCHITECTURE.md
+  item 8 and the feature map's Financials row (with the `tradingview-symbol-logos` and
+  `financials-fund-sources` suites). financials.md also has the keep rule as built, the enum, the
+  wiring test and the fixture's dates; the Financials feature map has the fixture's TTM basis.
+- **This review.** "the brief" became "the plan"; the version-bump line states the fact; KO's
+  minority interest is recorded as moved (2.17 B on 2026-10-26, 2.16 B on 2026-10-31, KO's Q3
+  report on 2026-10-27 between them); the two gaps are under Dropped with owners on the G4i and
+  G4g checklist lines, instead of "Dropped: none" beside "Not verified"; the issuer's printed name
+  is under Left for the UI groups.
+
+Not applied, with reasons:
+- Logo ids for a bond fund's rows past its Top 10: about 100 `global/scan` POSTs a BND write, or a
+  quote session of 93.5 s and 107 KB for 567 symbols. Owner G4i.
+- `_fh_h` series: outside the plan's list, nothing captured to check them, and a later wave is
+  small. Owner G4g.
+- Storing the issuer listing's `description`: the plan resolves the name in G4i, and storing it
+  needs a new logo capture and a fund content revision 3. Recorded for G4i.
+
+Refetch wave: unchanged. No content revision or scan column moved in this round; the keep rule
+reads the stored document, and the enum stores the same value for every measured symbol.
+
+Unchanged: the gallery, DESIGN.md, the tokens and every view. The UI halves stay with G3e, G3k,
+G3m, G3o, G4g, G4i and G6c.
+
+Tests:
+- Scanner: `npm test` 885 tests, 866 pass, 19 skipped (database suites without URLs), 0 fail;
+  `tsc` clean. The two financials Postgres suites on a throwaway `postgres:15-alpine`: 94 of 94.
+- App: `tsc` clean; `npm run lint` 0 errors, no warning in a changed file; ESLint on the changed
+  scanner and scanner-core sources finds the same 11 problems as on the D1 base, all on untouched
+  lines. `test:financials-view` 508 of 508 (two new), `test:financials-route` 39 of 39,
+  `test:mcp-financials` 23 of 23, `test:design-token-parity` passes. The changed `.mts` files
+  type-check apart from errors already on the D1 base (`registerHooks`, read-only doubles,
+  `workerSettings`).
+- e2e under the lock: the eight `financials*` specs (every spec that imports
+  `tests/e2e/support/financials.ts`) 132 of 132.
+- app/mobile: `pnpm typecheck`, `pnpm lint` clean, `pnpm test` 172 of 172; under the mobile lock
+  (it imports the shared Financials libraries) the twelve `financials*` specs 96 of 96.

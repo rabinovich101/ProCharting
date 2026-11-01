@@ -11,7 +11,8 @@ stores one document per entity and source:
 - Yahoo's dividend events, the payout fallback;
 - for funds (Phase 6): the quote websocket's fund session (fund info, classification, exposure,
   regions, up to 1,000 holdings, payouts) and TradingView's chart websocket (daily AUM and fund
-  flows) ([Fund Profile](#fund-profile-phase-6)).
+  flows) ([Fund Profile](#fund-profile-phase-6)). The fund step also asks TradingView's
+  `global/scan` REST for the holdings' and the issuer's logo ids.
 
 The scanner serves them on `GET /financials`. The app's `GET /api/financials` puts an account
 check, per-account limits and a cache in front, and adds the lake closes the ratio tabs need
@@ -37,6 +38,7 @@ TradingView america/scan history columns ─────────┤
 TradingView quote websocket (data.tradingview.com) ┼─> financials worker (scanner leader only)
 TradingView chart websocket (fund AUM and flows) ──┤
 TradingView symbol description (About, REST) ─────┤
+TradingView global/scan (fund logo ids, REST) ────┤
 Yahoo v8 chart dividend events (payout fallback) ──┘
   -> financials_* tables (migrations 044, 045 and 046)
   -> scanner GET /financials?symbol=BRK.B  (+ period-end and settled closes from market_candles)
@@ -931,8 +933,10 @@ revision 1, the 6 of revision 2, then the 89 of revision 3 (G3a).
 - **Layout** (revision 3). `reportType` is `report_type` and `viewMode` is
   `fund_view_modes.traditional[0]`, TradingView's `extractTraditionalFundViewMode`
   (`fund_view_modes` arrives as an object, `{"traditional":["banking"]}`). Each is kept as sent
-  when it is lowercase words joined by `-` or `_` (`banking`, `etf`, `crypto-derivative-metrics`),
-  else `null`. Measured: JPM and HSBC banking, TRV and PGR insurance, O and SCHW other, SPY a
+  when it is a name of TradingView's own `FundViewMode` enum (`TRADINGVIEW_VIEW_MODES`: `banking`,
+  `etf`, `industrial`, `synthetic`, `insurance`, `other`, `crypto-derivative-metrics`, `bond`,
+  from its in-chart bundle), else `null`; the app reader holds the stored value to the same list.
+  Measured: JPM and HSBC banking, TRV and PGR insurance, O and SCHW other, SPY a
   `null` template and the `etf` mode, every other fixture company industrial.
 - **Capital structure** (revision 3). Every `TRADINGVIEW_QUOTE_CAPITAL_STRUCTURE_FIELDS` key,
   in list order, a finite number as sent, else `null`. JPM: preferred 21.04 B, cash due from banks
@@ -1365,9 +1369,13 @@ under the TradingView source label (no vendor text):
   1 s between calls, a 10 s timeout and a 500,000-character cap, and no pause; after a lookup with
   no answer the rest of the pass asks nothing (logged once), so a refusing scanner sees one more
   request, not one per fund. These POSTs are not counted in the run's TradingView requests. A
-  lookup with no answer (or none asked) writes the document without logo ids, unless the stored document is ready at revision 2
-  or later: then that fund fails for the pass and its stored document (with its logos) stays, as I7
-  keeps a block. The app reads them through `readFundIssuerListing` (`undefined` below revision 2)
+  lookup with no answer (or none asked) writes the document without logo ids, unless the stored
+  document holds logo ids (`fundHasLogoIds`, read beside the blocks): then that fund fails for the
+  pass and its stored document stays, as I7 keeps a block. A document written without them (a
+  first write, or an upgrade from revision 1, during a lookup outage) has none to lose, so the next
+  pass writes again and charges nothing; it gets its logo ids at its next refresh with an
+  answer (24 h for a viewed fund). A stop during the lookup writes nothing and charges nothing:
+  the fund stays due. The app reads them through `readFundIssuerListing` (`undefined` below revision 2)
   and `readFundHoldingLogoIds` (`fund-document.ts`). No view reads them yet (G4i).
 - **The chart websocket.** `TradingViewFundSeriesClient` (`tradingview-fund-series.ts`): one socket
   per pass; an anonymous chart session takes one series, so each series gets its own
@@ -3469,7 +3477,10 @@ select st.source, st.state, coalesce(st.paused_until > now(), false) as paused,
   - `financials-worker`: the probe (no source statement without 045), the status rows per beat,
     restore and the budget seed (once per process), the quote trigger after the other three, the
     run counts, the switches, and `createFinancialsWorker` with a socket replaying the capture and
-    a stubbed symbol description `fetch`, so no test reaches tradingview.com;
+    a stubbed symbol description `fetch`, so no test reaches tradingview.com; with the fund switch
+    on, a fund pass replaying `tradingview-fund-frames-revision-2.json` sends one logo POST to
+    `global/scan` through a stubbed `fetch` and writes the logo ids, and with it off no lookup is
+    sent (G3a);
   - `financials-sources`: the canary, every `storeQuoteAnswer` row, the Yahoo cap and circuit, the
     depositary-receipt and serving-quote cases. For Phase 5: the session warnings (a warning
     session still writes every document and pauses nothing; a symbol description written into
@@ -3491,8 +3502,10 @@ select st.source, st.state, coalesce(st.paused_until > now(), false) as paused,
     1,000 of 17,397, VXX's note, the fund scan document, the series document's 400-day flows);
     `financials-fund-sources` (the fund canary, every `storeFundAnswer` row with I7, the session
     gating, a closed session's charges, the About; G3a: the two logo lookups and the ids they
-    write, a lookup with no answer keeping a stored revision-2 document, writing a first one
-    without ids, and a revision-1 one replaced, and no lookup after a failed one in the pass); `financials-tradingview-fund` also pins the field
+    write, a lookup with no answer keeping a stored document with logo ids, writing a first one
+    without ids and writing again over one stored without them (nothing charged), a revision-1 one
+    replaced, no lookup after a failed one in the pass, and a stop during the lookup writing and
+    charging nothing); `financials-tradingview-fund` also pins the field
     list (the revision-2 capture asked for all 40, the 2026-10-17 one the first 39), every
     captured issuer listing, and the logo lookups replayed from `tradingview-fund-logos.json`; `financials-fund-series` (the chart socket
     replayed from `tradingview-fund-series-frames.json`: two sessions a fund, an unknown ticker
@@ -3560,7 +3573,14 @@ select st.source, st.state, coalesce(st.paused_until > now(), false) as paused,
   - `tradingview-fund-logos.json`: the fund step's logo lookups on 2026-10-31 for SPY, BND, VXX,
     QQQ, TLT and GLD, each request's tickers and its answer as received.
   - `tradingview-history.json` gained the five G3a columns from one scan on 2026-10-31, and
-    `tradingview-metainfo.json` their types.
+    `tradingview-metainfo.json` their types. Each row's values sit on that row's own capture
+    date: where a company reported a quarter in between (TSM, KO, JPM, GOOGL) the TTM values are
+    the sum of the row's four newest quarters, the sum TradingView's TTM equals on every other row
+    (JPM's net revenue from the revision-3 quote capture's quarters), and KO keeps no next payment
+    date (it had no upcoming ex-date then). `financials-tradingview` checks both: every TTM value
+    is its four quarters' sum, and a next payment date comes with a next ex-date. TSM's TTM column
+    is TradingView's before its Q3 report (EBITDA 101.93 B, diluted EPS 13.86, the gallery
+    specimen's figures). `provenance` in the file has the details.
   - `tradingview-symbol-descriptions.json`: one GET per ticker on 2026-10-12 for the same 17
     tickers plus TVC:DXY, kept for its nested nodes. Status and tree shape are as sent; every text
     is a length-preserving stand-in with line breaks in place and link URLs unchanged, and each

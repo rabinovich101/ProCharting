@@ -6,7 +6,11 @@
  * spread, so the JSON text, and the hash the change-only write compares, depends only on the
  * values: not on how TradingView split them across `qsd` frames or ordered their keys.
  */
-import { FINANCIALS_SCHEMA_VERSION, TRADINGVIEW_QUOTE_CONTENT_REVISION } from './document.ts';
+import {
+  FINANCIALS_SCHEMA_VERSION,
+  TRADINGVIEW_QUOTE_CONTENT_REVISION,
+  TRADINGVIEW_VIEW_MODES,
+} from './document.ts';
 import type {
   QuoteGroupStatus,
   TradingViewEstimatePoint,
@@ -19,6 +23,7 @@ import type {
   TradingViewQuoteProfile,
   TradingViewReportDate,
   TradingViewSegmentBreakdown,
+  TradingViewViewMode,
 } from './document.ts';
 import {
   TRADINGVIEW_QUOTE_CAPITAL_STRUCTURE_FIELDS,
@@ -351,11 +356,9 @@ const readSegmentBreakdown = (value: unknown): TradingViewSegmentBreakdown => {
   };
 };
 
-/** A template or view mode name as TradingView sends it: lowercase words joined by `-` or `_`. */
-const LAYOUT_NAME = /^[a-z]+(?:[-_][a-z]+)*$/;
-
-const readLayoutName = (value: unknown): string | null =>
-  typeof value === 'string' && LAYOUT_NAME.test(value) ? value : null;
+/** A template or view mode name TradingView's own enum has (`TRADINGVIEW_VIEW_MODES`). */
+const readLayoutName = (value: unknown): TradingViewViewMode | null =>
+  TRADINGVIEW_VIEW_MODES.find((mode) => mode === value) ?? null;
 
 /**
  * `report_type` as sent (`banking`), and `fund_view_modes`, sent as `{ traditional: ['banking'] }`,

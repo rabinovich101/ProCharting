@@ -96,8 +96,9 @@ export const judgeFundSession = (entries: readonly FundSessionEntry[]): string |
 
 /**
  * Finishes a fund document the step is about to write: its About and its logo ids.
- * @throws when the logo lookup had no answer and the stored document is ready at content revision
- *   2 or later: its logos must not turn absent (I7), so the stored document stays.
+ * @throws when the logo lookup had no answer and the stored document holds logo ids: they must not
+ *   turn absent (I7), so the stored document stays. Also when the worker stopped during the
+ *   lookup: nothing is written, and the fund stays due.
  */
 export type PrepareFundDocument = (
   document: TradingViewFundDocument,
@@ -189,8 +190,10 @@ const createFundLogoReader = (
 /**
  * The fund About (the symbol description, else the socket's text: `withFundSymbolDescription`)
  * and the logo ids (`withFundLogoIds`). A lookup with no answer, or none asked because the pass's
- * lookups stopped, writes the document without logo ids, unless the stored document is ready at
- * revision 2 or later: then it stays.
+ * lookups stopped, writes the document without logo ids, unless the stored document holds logo
+ * ids (`fundHasLogoIds`): then it stays. A stored document without them (revision 1, or a revision
+ * 2 written while the lookup had no answer) has none to lose. A stop during the lookup writes
+ * nothing.
  */
 const createFundPrepareStep = (context: SourceStepContext): PrepareFundDocument => {
   const descriptionClient = context.sources.symbolDescription ?? null;
@@ -207,8 +210,8 @@ const createFundPrepareStep = (context: SourceStepContext): PrepareFundDocument 
     if (readLogoIds === null) return withAbout;
     const logoIds = await readLogoIds(withAbout);
     if (logoIds !== null) return withFundLogoIds(withAbout, logoIds);
-    const storesLogos = stored.fund?.status === 'ready' && (stored.fund.contentRevision ?? 1) >= 2;
-    if (storesLogos) throw new Error('logo lookup had no answer');
+    if (context.signal.aborted) throw new Error('the worker stopped during the logo lookup');
+    if (stored.fundHasLogoIds === true) throw new Error('logo lookup had no answer');
     return withAbout;
   };
 };
@@ -297,7 +300,8 @@ const runFundSession = async (
       prepareDocument,
     );
     if (failure === null) outcomes.served.push(work.symbol);
-    else outcomes.failures.set(work.symbol, failure);
+    // A stop can cut the fund's logo lookup short: that is not the fund's failure.
+    else if (!context.signal.aborted) outcomes.failures.set(work.symbol, failure);
     await yieldToEventLoop();
   }
   return outcomes;

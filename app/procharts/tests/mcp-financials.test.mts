@@ -455,7 +455,11 @@ const G3A_SENTINELS = {
 const withG3aSentinels = (response: FinancialsReady): FinancialsReady => {
   const quote = structuredClone(response.quote!);
   quote.nextReport.annualExactReleasedAt = G3A_SENTINELS.releasedAt;
-  quote.layout = { reportType: G3A_SENTINELS.template, viewMode: G3A_SENTINELS.mode };
+  // Names TradingView's enum has not, so no other field can hold them.
+  quote.layout = {
+    reportType: G3A_SENTINELS.template,
+    viewMode: G3A_SENTINELS.mode,
+  } as unknown as NonNullable<typeof quote.layout>;
   quote.capitalStructure = Object.fromEntries(
     TRADINGVIEW_QUOTE_CAPITAL_STRUCTURE_FIELDS.map((field) => [field, G3A_SENTINELS.capital]),
   ) as NonNullable<typeof quote.capitalStructure>;

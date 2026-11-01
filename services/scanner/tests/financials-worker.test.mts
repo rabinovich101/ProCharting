@@ -7,6 +7,7 @@ import {
   TRADINGVIEW_FUND_CONTENT_REVISION,
   TRADINGVIEW_FUND_SERIES_CONTENT_REVISION,
   TRADINGVIEW_QUOTE_CONTENT_REVISION,
+  type TradingViewFundDocument,
   type TradingViewQuoteDocument,
 } from '../../../packages/scanner-core/src/financials/document.ts';
 import { normalizeTradingViewFund } from '../../../packages/scanner-core/src/financials/normalize-tradingview-fund.ts';
@@ -29,6 +30,7 @@ import {
 import { TradingViewRequestError } from '../src/tradingview.ts';
 import type { QuoteSocketEvent, QuoteSocketFactory } from '../src/tradingview-quote.ts';
 import { decodeQuoteFrames, encodeQuoteFrame } from '../src/tradingview-quote-frames.ts';
+import { TRADINGVIEW_GLOBAL_SCAN_URL } from '../src/tradingview-symbol-logos.ts';
 import { YAHOO_CHART_BASE } from '../src/yahoo-dividends.ts';
 
 /** 2026-10-09 12:00 UTC is 15:00 in Jerusalem, outside the quiet window. */
@@ -1259,32 +1261,43 @@ test('SCANNER_FINANCIALS_QUOTE_ENABLED and _YAHOO_ENABLED are on unless exactly 
 // createFinancialsWorker with the real quote and Yahoo clients (stubbed socket and fetch)
 // ---------------------------------------------------------------------------------------------
 
-/** The live quote session of 2026-10-11 (`provenance` in the file). */
-const quoteCapture = JSON.parse(
-  readFileSync(
-    new URL('./fixtures/financials/tradingview-quote-frames.json', import.meta.url),
-    'utf8',
-  ),
-) as { timeline: { dir: 'in' | 'out'; text: string }[] };
-const readCapturedPayloads = (dir: 'in' | 'out'): string[] =>
-  quoteCapture.timeline
-    .filter((entry) => entry.dir === dir)
-    .flatMap((entry) => decodeQuoteFrames(entry.text).frames);
-const capturedSessionId = (JSON.parse(readCapturedPayloads('out')[1]) as { p: [string] }).p[0];
-const [capturedGreeting, ...capturedAnswers] = readCapturedPayloads('in');
-const capturedFramesByTicker = new Map<string, string[]>();
-for (const payload of capturedAnswers) {
-  const message = JSON.parse(payload) as { p: [string, { n: string } | string] };
-  const ticker = typeof message.p[1] === 'string' ? message.p[1] : message.p[1].n;
-  capturedFramesByTicker.set(ticker, [...(capturedFramesByTicker.get(ticker) ?? []), payload]);
+/** A captured quote session: its greeting, its session id and each ticker's answer frames. */
+interface QuoteCapture {
+  sessionId: string;
+  greeting: string;
+  framesByTicker: Map<string, string[]>;
 }
+
+const readQuoteCapture = (file: string): QuoteCapture => {
+  const capture = JSON.parse(
+    readFileSync(new URL(`./fixtures/financials/${file}`, import.meta.url), 'utf8'),
+  ) as { timeline: { dir: 'in' | 'out'; text: string }[] };
+  const readPayloads = (dir: 'in' | 'out'): string[] =>
+    capture.timeline
+      .filter((entry) => entry.dir === dir)
+      .flatMap((entry) => decodeQuoteFrames(entry.text).frames);
+  const sessionId = (JSON.parse(readPayloads('out')[1]) as { p: [string] }).p[0];
+  const [greeting, ...answers] = readPayloads('in');
+  const framesByTicker = new Map<string, string[]>();
+  for (const payload of answers) {
+    const message = JSON.parse(payload) as { p: [string, { n: string } | string] };
+    const ticker = typeof message.p[1] === 'string' ? message.p[1] : message.p[1].n;
+    framesByTicker.set(ticker, [...(framesByTicker.get(ticker) ?? []), payload]);
+  }
+  return { sessionId, greeting, framesByTicker };
+};
+
+/** The live quote session of 2026-10-11 (`provenance` in the file). */
+const companyCapture = readQuoteCapture('tradingview-quote-frames.json');
+/** The live fund session of 2026-10-31, content revision 2 (`provenance` in the file). */
+const fundCapture = readQuoteCapture('tradingview-fund-frames-revision-2.json');
 
 /**
  * TradingView as captured: each socket opens, greets, and answers every added ticker with the
  * frames sent for it, under the asking session's id; a ticker the capture lacks is
  * `no_such_symbol`. Records each socket's headers, the tickers it was asked, and when it opened.
  */
-const createCapturedQuoteSockets = (now: () => number) => {
+const createCapturedQuoteSockets = (now: () => number, capture: QuoteCapture = companyCapture) => {
   const sockets: Array<{
     atMs: number;
     headers: Readonly<Record<string, string>>;
@@ -1299,7 +1312,7 @@ const createCapturedQuoteSockets = (now: () => number) => {
     sockets.push(socket);
     setImmediate(() => {
       emit('open');
-      emit('message', { data: encodeQuoteFrame(capturedGreeting) });
+      emit('message', { data: encodeQuoteFrame(capture.greeting) });
     });
     return {
       addEventListener: (type, listener) => {
@@ -1315,9 +1328,9 @@ const createCapturedQuoteSockets = (now: () => number) => {
           socket.asked.push(...tickers);
           const frames = tickers.flatMap(
             (ticker) =>
-              capturedFramesByTicker
+              capture.framesByTicker
                 .get(ticker)
-                ?.map((frame) => frame.replaceAll(capturedSessionId, sessionId)) ?? [
+                ?.map((frame) => frame.replaceAll(capture.sessionId, sessionId)) ?? [
                 JSON.stringify({
                   m: 'qsd',
                   p: [sessionId, { n: ticker, s: 'error', errmsg: 'no_such_symbol', v: {} }],
@@ -1682,4 +1695,85 @@ test('the sources coming back after a missing-table error never refill the hour 
     1,
   );
   assert.deepEqual(statusWrites(fake).at(-1)?.params[1], ['enabled', 'enabled']);
+});
+
+test('createFinancialsWorker gives the fund step its logo lookup while the fund switch is on', async () => {
+  for (const fundEnabled of [true, false]) {
+    let claims = 0;
+    const fake = createFakeDb({
+      claim: (minPriority) =>
+        minPriority === 0 && claims++ === 0 ? [{ ...claimRow('SPY', 0), view_kind: 'fund' }] : [],
+      directoryRow: (symbol) => ({
+        symbol,
+        exchange: 'AMEX',
+        instrument_type: 'fund',
+        typespecs: ['etf'],
+      }),
+      sources: {
+        stateRows: (symbols) =>
+          symbols.map((symbol) => ({ symbol, now_ms: NOON_MS, scan_status: 'ready' })),
+      },
+      fund: {},
+    });
+    const fundWrite = () =>
+      fake.statements.find(
+        (statement) =>
+          statement.text.includes('insert into public.financials_documents') &&
+          statement.params[2] === 'tradingview-fund',
+      );
+    // The global scanner as it answers: every asked listing with a logo id.
+    const logoRequests: Array<{ url: string; method: string | undefined; tickers: string[] }> = [];
+    const symbolLogoFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const { symbols } = JSON.parse(String(init?.body)) as { symbols: { tickers: string[] } };
+      logoRequests.push({ url: String(input), method: init?.method, tickers: symbols.tickers });
+      const data = symbols.tickers.map((ticker) => ({
+        s: ticker,
+        d: [ticker.toLowerCase().replace(/[^a-z0-9]+/g, '-')],
+      }));
+      return new Response(JSON.stringify({ totalCount: data.length, data }), {
+        headers: { 'content-type': 'application/json' },
+      });
+    }) as typeof fetch;
+    await collectingWarnings(() =>
+      runOnFakeClock(
+        NOON_MS,
+        (clock) =>
+          createFinancialsWorker(
+            fake.db,
+            workerSettings({ quoteEnabled: false, yahooEnabled: false, fundEnabled }),
+            {
+              fetchHistory: async () => new Map(),
+              quoteSocketFactory: createCapturedQuoteSockets(clock.now, fundCapture).factory,
+              symbolDescriptionFetch: createSymbolDescriptionFetchStub().fetch,
+              symbolLogoFetch,
+              ...clock,
+            },
+          )!,
+        // On, the fund document's write; off, the pass's end.
+        () =>
+          fundEnabled ? fundWrite() !== undefined : fake.countStatements('finished_at = now()') > 0,
+      ),
+    );
+    if (!fundEnabled) {
+      assert.deepEqual(logoRequests, [], 'no logo lookup without the fund switch');
+      assert.equal(fundWrite(), undefined);
+      continue;
+    }
+    // One POST to the global scanner: every holding, then the issuer; nothing left to ask again.
+    assert.deepEqual(
+      logoRequests.map(({ url, method }) => [url, method]),
+      [[TRADINGVIEW_GLOBAL_SCAN_URL, 'POST']],
+    );
+    assert.equal(logoRequests[0].tickers.at(-1), 'NYSE:STT');
+    const document = JSON.parse(String(fundWrite()?.params[6])) as TradingViewFundDocument;
+    assert.equal(document.info.issuerStockSymbol, 'NYSE:STT');
+    assert.equal(document.info.issuerLogoId, 'nyse-stt');
+    assert.equal(document.holdings.rows.length, 12);
+    assert.deepEqual(
+      document.holdings.logoIds,
+      document.holdings.rows.map(([symbol]) =>
+        symbol === null ? null : symbol.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+      ),
+    );
+  }
 });

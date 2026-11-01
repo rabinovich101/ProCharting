@@ -332,19 +332,37 @@ export interface TradingViewQuoteDocument {
   history?: TradingViewQuoteHistory;
 }
 
+/**
+ * TradingView's `FundViewMode` names (the enum in its in-chart bundle, chunk 66727, 2026-10-31):
+ * the values `report_type` and `fund_view_modes` take.
+ */
+export const TRADINGVIEW_VIEW_MODES = [
+  'banking',
+  'etf',
+  'industrial',
+  'synthetic',
+  'insurance',
+  'other',
+  'crypto-derivative-metrics',
+  'bond',
+] as const;
+
+export type TradingViewViewMode = (typeof TRADINGVIEW_VIEW_MODES)[number];
+
 /** How TradingView lays out this company's Financials. Absent below content revision 3. */
 export interface TradingViewQuoteLayout {
   /**
    * `report_type`: the statement template, `banking`, `industrial`, `insurance` or `other` (JPM
-   * `banking`, SCHW `other`). `null` when not sent or not a lowercase name.
+   * `banking`, SCHW `other`). `null` when not sent or not one of `TRADINGVIEW_VIEW_MODES`.
    */
-  reportType: string | null;
+  reportType: TradingViewViewMode | null;
   /**
    * `fund_view_modes.traditional[0]`, as TradingView's `extractTraditionalFundViewMode` reads it:
    * the Overview branch, `banking`, `insurance`, `other` or `industrial` (a fund sends `etf`).
-   * `null` when not sent or not a lowercase name; TradingView then draws Industrial.
+   * `null` when not sent or not one of `TRADINGVIEW_VIEW_MODES`; TradingView then draws
+   * Industrial.
    */
-  viewMode: string | null;
+  viewMode: TradingViewViewMode | null;
 }
 
 /**
@@ -354,9 +372,9 @@ export interface TradingViewQuoteLayout {
  * document's `currency`, signed as sent (expenses negative). Absent below content revision 3.
  */
 export interface TradingViewQuoteHistory {
-  /** `fiscal_period_fy_h` labels ("2025"), oldest → newest; `[]` unless every entry is a label. */
+  /** `fiscal_period_fy_h` labels ("2025"), oldest first; `[]` unless every entry is a label. */
   annualPeriods: string[];
-  /** `fiscal_period_fq_h` labels ("2026-Q3"), oldest → newest; `[]` for half-year reporters. */
+  /** `fiscal_period_fq_h` labels ("2026-Q3"), oldest first; `[]` for half-year reporters. */
   quarterlyPeriods: string[];
   /**
    * `<name>_fy_h` aligned to `annualPeriods`. A name TradingView did not send, or sent with

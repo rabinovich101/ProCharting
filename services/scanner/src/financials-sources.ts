@@ -473,6 +473,11 @@ export interface StoredSourceDocuments {
   fundSeriesBlocks?: Partial<Record<string, QuoteGroupStatus>> | null;
   /** The worker's read only: a ready fund document's stored symbol description, as the quote's. */
   fundSymbolDescription?: string | null;
+  /**
+   * The worker's read only: a ready fund document holds `holdings.logoIds`, which a logo lookup
+   * that answered wrote. A lookup with no answer must not replace it with a document without them.
+   */
+  fundHasLogoIds?: boolean;
   /** The worker's read only: a ready quote document's `groups`, for I7. */
   quoteGroups?: Partial<Record<TradingViewQuoteGroup, QuoteGroupStatus>> | null;
   /**
