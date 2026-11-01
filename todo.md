@@ -13527,7 +13527,10 @@ free for this fix. This change removes the app image's cache. Branch
 - [x] Docs: deploy-and-infra.md (CI `app-image` bullet, VM deployment), the ARCHITECTURE.md index row.
 - [x] YAML parse check; no test or script reads these lines.
 - [x] `scripts/tests/deploy-vm.test.sh`: set `MARKET_DATA_URL` before calling `ensure_market_data_url_env`, not as a `VAR=value fn` prefix (the PR's `market-data` job failed on GitHub's ubuntu-26.04 runner).
-- [ ] The push run on main: the app step log has no `exporting to GitHub Actions Cache`, `deploy` succeeds, and `/api/health` reports the new SHA.
+- [x] The push run on main (run 41284942357, `57d0240a`): no `exporting to GitHub Actions Cache` in the app step, `deploy` succeeded, and `/api/health` reported `57d0240a`, started 08:01:26Z. It released #696 and #697.
+  - Build job 07:29-07:59. The app step took 4m38s (07:29:12-07:33:50).
+  - Service exports on the new node base totalled 1414 s: market-data 865 s, python-runner 294 s, scanner 105 s, data-quality 81 s, observability 68 s.
+  - Release step 07:59:54-08:03:43.
 
 ## Review
 
@@ -13916,3 +13919,29 @@ Tests:
   `tests/e2e/support/financials.ts`) 132 of 132.
 - app/mobile: `pnpm typecheck`, `pnpm lint` clean, `pnpm test` 172 of 172; under the mobile lock
   (it imports the shared Financials libraries) the twelve `financials*` specs 96 of 96.
+
+# CI: systemd-analyze tests on GitHub's ubuntu-26.04 (2026-11-01)
+
+`CI_RUNNER` moved to `github-hosted` at 2026-11-01 02:04Z. After #699's bash fix the `market-data`
+job got further and failed in `github-runner-cleanup.test.sh`. Newer systemd also loads the host's
+own units as the fixture's dependencies and warns about them, for example
+`/usr/lib/systemd/system/xfs_scrub_all.service:26: Support for option CPUAccounting= has been
+removed`. Both systemd tests failed on any output. Branch `claude/ci-systemd-analyze-host-units`
+from `57d0240a`.
+
+## Checklist
+
+- [x] `github-runner-cleanup.test.sh` and `github-runner-scanner-dispatch.test.sh`: ignore output
+  lines that name another unit file by absolute path.
+- [x] VM 104 (systemd 255): the real drop-in and dispatch units pass, and a drop-in with an unknown
+  key is still rejected. These were checked with the same condition, run on the files directly
+  rather than through the test, because VM 104 is `procharts-ci` and the cleanup test runs
+  `cleanup.sh`.
+- [ ] The PR's `market-data` job passes on ubuntu-26.04.
+
+## Review
+
+- A line still fails the test when it names a fixture file, has no path (for example
+  `fx.service: Command ... is not executable`), or comes with a nonzero exit.
+- The noise is not a property of our units: the warnings name `xfs_scrub_all.service`,
+  `system-xfs_scrub.slice` and `walinuxagent.service` from the runner image.
