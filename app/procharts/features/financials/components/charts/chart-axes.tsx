@@ -1,6 +1,6 @@
 import type { Ref } from 'react';
 
-import type { ChartFrame } from '@/features/financials/lib/chart-frame';
+import { readLabelRow, type ChartFrame } from '@/features/financials/lib/chart-frame';
 import { roundCoordinate } from '@/features/financials/lib/scale';
 
 interface ChartGridProps {
@@ -33,7 +33,7 @@ interface ValueAxisProps {
   frame: ChartFrame;
   /** Top rule first. */
   labels: readonly string[];
-  /** The labels' right edge: they are right-aligned and centred on their rule. */
+  /** The labels' right edge: they are right-aligned, each centred on its label row. */
   x: number;
   /** The zero label, bold (`.is-zero`) on a card. */
   boldIndex: number | null;
@@ -45,10 +45,10 @@ export function ValueAxis({ frame, labels, x, boldIndex }: ValueAxisProps) {
     <>
       {labels.map((label, index) => (
         <text
-          key={frame.ruleRows[index]}
+          key={index}
           className={index === boldIndex ? 'is-value is-zero' : 'is-value'}
           x={roundCoordinate(x)}
-          y={frame.ruleRows[index] + frame.tickLabelOffset}
+          y={readLabelRow(frame, index)}
           textAnchor="end"
           dominantBaseline="central"
         >

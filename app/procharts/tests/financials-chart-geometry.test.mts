@@ -4,11 +4,14 @@ import { test } from 'node:test';
 import {
   CARD_FRAME,
   CATEGORY_LABEL_INSET,
+  FUND_DIVIDENDS_FRAME,
   LARGE_FRAME,
   PERIOD_LABEL_INSET,
   PERIOD_LABEL_WRAP_PITCH,
   SPLIT_FRAME,
+  readLabelRow,
   readRuleRow,
+  readValueRow,
   resolvePlotSpan,
   spanValueToY,
   splitAfterSlashes,
@@ -143,27 +146,27 @@ test('tooltip figures: money, per-share, a bare ratio, percent without a plus si
 test('value rows: P/S 6.15 on a 1.6 step, net margin −8.39% on the axis without zero', () => {
   const scale = buildBoundedValueScale([0.5, 2.9, 6.15]);
   assert.equal(scale.step, 1.6);
-  assert.equal(round(valueToY(CARD_FRAME, scale, 6.15)), 12.58);
-  // Revenue to profit: 455.71 M on a 160 M step with zero on the 4th rule.
+  assert.equal(round(valueToY(CARD_FRAME, scale, 6.15)), 13.04);
+  // Revenue to profit: 455.71 M on a 160 M step with zero on the 4th value row.
   const waterfallScale = buildBoundedValueScale([455.71e6, -54.6e6]);
   assert.equal(waterfallScale.step, 160e6);
-  assert.equal(round(valueToY(CARD_FRAME, waterfallScale, 455.71e6)), 12.43);
+  assert.equal(round(valueToY(CARD_FRAME, waterfallScale, 455.71e6)), 12.9);
   // −8.39 floors to −8 at the top; 66.88 over four bands rounds to 17.
   const span = buildBoundedSpanScale([-74.88, -8.39]);
-  assert.equal(round(spanValueToY(CARD_FRAME, span, -8.39)), 8.25);
-  assert.equal(round(spanValueToY(CARD_FRAME, span, -76)), 137.5);
+  assert.equal(round(spanValueToY(CARD_FRAME, span, -8.39)), 8.74);
+  assert.equal(round(spanValueToY(CARD_FRAME, span, -76)), 137);
 });
 
-test('value rows on a bounded axis: zero on its rule, every column on the same scale', () => {
-  // AAOI Annual EPS on the Earnings tab: 12 / 8 / 4 / 0 / −4, zero on the 4th rule (105).
+test('value rows on a bounded axis: zero on its row, every column on the same scale', () => {
+  // AAOI Annual EPS on the Earnings tab: 12 / 8 / 4 / 0 / −4, zero on the 4th value row (104.75).
   const eps = buildBoundedValueScale([10.67, -1.116233]);
-  assert.equal(round(valueToY(LARGE_FRAME, eps, 0)), 105);
-  assert.equal(round(valueToY(LARGE_FRAME, eps, 10.67)), 18.31);
-  assert.equal(round(valueToY(LARGE_FRAME, eps, -1.116233)), 114.07);
-  // The AAPL Dividends yield line: 0.8 … 0 by 0.2, zero on the bottom rule; FY2020's 0.71.
+  assert.equal(round(valueToY(LARGE_FRAME, eps, 0)), 104.75);
+  assert.equal(round(valueToY(LARGE_FRAME, eps, 10.67)), 18.72);
+  assert.equal(round(valueToY(LARGE_FRAME, eps, -1.116233)), 113.75);
+  // The AAPL Dividends yield line: 0.8 … 0 by 0.2, zero on the bottom row; FY2020's 0.71.
   const yieldScale = buildBoundedValueScale([0.708051300320627, 0.399279730681907]);
-  assert.equal(round(valueToY(LARGE_FRAME, yieldScale, 0.708051300320627)), 22.44);
-  assert.equal(round(valueToY(LARGE_FRAME, yieldScale, 0)), 137.5);
+  assert.equal(round(valueToY(LARGE_FRAME, yieldScale, 0.708051300320627)), 22.83);
+  assert.equal(round(valueToY(LARGE_FRAME, yieldScale, 0)), 137);
 });
 
 test('frames: card rules on pixel rows, the large frame as Statements draws it', () => {
@@ -172,6 +175,35 @@ test('frames: card rules on pixel rows, the large frame as Statements draws it',
   assert.deepEqual(SPLIT_FRAME.gridRows, [0.5, 33, 65.5, 98, 130.5]);
   assert.equal(CARD_FRAME.height, 161);
   assert.equal(LARGE_FRAME.height, 162);
+});
+
+test("value and label rows: TradingView's 129px pane between the outer rules", () => {
+  const rows = (read: (index: number) => number) => [0, 1, 2, 3, 4].map(read);
+  // Its pane runs from under the top rule's pixel row to the bottom rule's, 32.25 a band: AAOI's
+  // 2025 stack tops out at 14.53 and Statements' bars of both signs start on 104.75.
+  for (const frame of [CARD_FRAME, LARGE_FRAME]) {
+    assert.deepEqual(rows((index) => readValueRow(frame, index)), [8, 40.25, 72.5, 104.75, 137]);
+  }
+  assert.deepEqual(rows((index) => readValueRow(SPLIT_FRAME, index)), [1, 33.25, 65.5, 97.75, 130]);
+  assert.deepEqual(
+    rows((index) => readValueRow(FUND_DIVIDENDS_FRAME, index)),
+    [9, 41.25, 73.5, 105.75, 138],
+  );
+  // Its label box starts 8 above the row with the text 1 under the box's top: 15px text on a
+  // large chart, 13px on a card.
+  assert.deepEqual(
+    rows((index) => readLabelRow(LARGE_FRAME, index)),
+    [8.5, 40.75, 73, 105.25, 137.5],
+  );
+  assert.deepEqual(
+    rows((index) => readLabelRow(CARD_FRAME, index)),
+    [7.5, 39.75, 72, 104.25, 136.5],
+  );
+  assert.deepEqual(
+    rows((index) => readLabelRow(FUND_DIVIDENDS_FRAME, index)),
+    [9.5, 41.75, 74, 106.25, 138.5],
+  );
+  assert.throws(() => readValueRow(LARGE_FRAME, 5), RangeError);
 });
 
 test('plot span between the y label columns', () => {
@@ -218,12 +250,12 @@ test("bar slots at phone width: TradingView's phone column gap and spacer floor"
   assert.deepEqual(readPhoneBarSlotOptions(480), { columnPadding: 12, insetFloor: 1 });
   assert.deepEqual(readPhoneBarSlotOptions(767), { columnPadding: 12, insetFloor: 1 });
   const narrow = readPhoneBarSlotOptions(390);
-  // AAOI's Statements chart at 390: a 272.9 plot over seven columns, a 38.99 pitch. 4.21 bars in
+  // AAOI's Statements chart at 390: a 272.9 plot over seven columns, a 38.99 pitch. 4.18 bars in
   // 4.6 slots (TradingView 4.2 in 4.6); the desktop rule's padding of 24 would leave TradingView's
   // least, 3px.
   const statements = rounded(layoutBarSlots(272.9 / 7, 5, narrow));
-  assert.deepEqual(statements[0], { x: 8.19, width: 4.21 });
-  assert.equal(statements[4].x, 26.58);
+  assert.deepEqual(statements[0], { x: 8.21, width: 4.18 });
+  assert.equal(statements[4].x, 26.6);
   assert.deepEqual(
     rounded(layoutBarSlots(272.9 / 7, 5)).map((slot) => slot.width),
     [3, 3, 3, 3, 3],
@@ -233,15 +265,15 @@ test("bar slots at phone width: TradingView's phone column gap and spacer floor"
     x: 13,
     width: 7,
   });
-  // The cards at 390: Performance 13.28 in a 44.98 pitch (TradingView 13.19 in 45), Debt level and
-  // coverage 11.84 in 54.76 (11.72 in 54.77), the fund's amount per distribution 25.67 in 44
+  // The cards at 390: Performance 13.17 in a 44.98 pitch (TradingView 13.19 in 45), Debt level and
+  // coverage 11.75 in 54.76 (11.72 in 54.77), the fund's amount per distribution 25.45 in 44
   // (TradingView 25.44).
   assert.deepEqual(rounded(layoutBarSlots(44.98, 2, narrow)), [
-    { x: 8.6, width: 13.28 },
-    { x: 23.09, width: 13.28 },
+    { x: 8.66, width: 13.17 },
+    { x: 23.15, width: 13.17 },
   ]);
-  assert.equal(rounded(layoutBarSlots(54.76, 3, narrow))[0].width, 11.84);
-  assert.deepEqual(rounded(layoutBarSlots(44, 1, narrow)), [{ x: 9.17, width: 25.67 }]);
+  assert.equal(rounded(layoutBarSlots(54.76, 3, narrow))[0].width, 11.75);
+  assert.deepEqual(rounded(layoutBarSlots(44, 1, narrow)), [{ x: 9.27, width: 25.45 }]);
   // The default floor is unchanged above phone width.
   assert.deepEqual(
     rounded(layoutBarSlots(127.74, 3, { insetFloor: 2 })),
@@ -284,12 +316,16 @@ test("bar slots at a narrow analysis area: TradingView's in-chart gap and floor"
   assert.deepEqual(statements450[0], { x: 7.14, width: 3 });
   assert.equal(statements450[4].x, 27.14);
   assert.deepEqual(rounded(layoutBarSlots(80.13, 5, gap32))[0], { x: 18, width: 5.63 });
-  // The fund's amount per distribution: 33.48 from +9.52 at 450 (gap 16, TradingView 33.34 in
-  // 52.69), 65.44 from +14.97 at 750 (gap 24, TradingView 65.05 in 95.55).
+  // The fund's amount per distribution: 33.21 from +9.66 at 450 (gap 16, TradingView 33.34 in
+  // 52.69), 64.9 from +15.24 at 750 (gap 24, TradingView 65.05 in 95.55). At TradingView's own
+  // 52.67 pitch (SPY at 801, 2026-11-01) the bar is its 33.34 from +9.67.
   assert.deepEqual(rounded(layoutBarSlots(367.7 / 7, 1, resolveBarSlotOptions(16))), [
-    { x: 9.52, width: 33.48 },
+    { x: 9.66, width: 33.21 },
   ]);
-  assert.deepEqual(rounded(layoutBarSlots(667.7 / 7, 1, gap24)), [{ x: 14.97, width: 65.44 }]);
+  assert.deepEqual(rounded(layoutBarSlots(52.672, 1, resolveBarSlotOptions(16))), [
+    { x: 9.67, width: 33.34 },
+  ]);
+  assert.deepEqual(rounded(layoutBarSlots(667.7 / 7, 1, gap24)), [{ x: 15.24, width: 64.9 }]);
 });
 
 test('bar slots: abutting bars fill their slots, and keep the cap', () => {
@@ -316,21 +352,41 @@ test('bar slots: abutting bars fill their slots, and keep the cap', () => {
 });
 
 test('bar paths: rounded far end, square and floating waterfall bars, negatives', () => {
-  // A small negative card bar under the 72.5 baseline: square at the zero end, 2px corners below.
+  // A small negative card bar under the 72.5 zero value row: square at the zero end, 2px corners
+  // below.
   assert.equal(
     buildBarPath(52.58, 22.58, 72.5, 75.7),
-    'M52.58 73V73.7Q52.58 75.7 54.58 75.7H73.16Q75.16 75.7 75.16 73.7V73Z',
+    'M52.58 72.5V73.7Q52.58 75.7 54.58 75.7H73.16Q75.16 75.7 75.16 73.7V72.5Z',
   );
-  // Capital structure's market cap: square, standing on the 130.5 baseline's top edge.
-  assert.equal(buildBarPath(37.58, 40, 130.5, 13.01, { radius: 0 }), 'M37.58 130V13.01H77.58V130Z');
-  // COGS hangs from the revenue total: no gap, no radius.
+  // Capital structure's market cap: square, standing on the 130 zero value row.
+  assert.equal(buildBarPath(37.58, 40, 130, 13.01, { radius: 0 }), 'M37.58 130V13.01H77.58V130Z');
+  // COGS hangs from the revenue total, with no radius.
   assert.equal(
-    buildBarPath(99.76, 40, 12.43, 77.27, { radius: 0, zeroGap: 0 }),
+    buildBarPath(99.76, 40, 12.43, 77.27, { radius: 0 }),
     'M99.76 12.43V77.27H139.76V12.43Z',
   );
-  assert.equal(buildBarPath(99.76, 40, 77.27, 77.27, { radius: 0, zeroGap: 0 }), null);
-  // Defaults are Statements' (pinned in financials-view-model.test.mts): no taller than the gap.
-  assert.equal(buildBarPath(26, 43.66, 105, 104.8), null);
+});
+
+test("bar paths: TradingView's 1px floor (`height: max(h, 1px)`) for a 0 or a sub-pixel value", () => {
+  // A waterfall step with nothing to add is a 1px square rising from its level.
+  assert.equal(
+    buildBarPath(99.76, 40, 77.27, 77.27, { radius: 0 }),
+    'M99.76 77.27V76.27H139.76V77.27Z',
+  );
+  // A 0.2px rise and an exact 0 stand 1px tall on the zero row, their corners clamped to 1px.
+  const oneUp = 'M26 104.75V104.75Q26 103.75 27 103.75H68.66Q69.66 103.75 69.66 104.75V104.75Z';
+  assert.equal(buildBarPath(26, 43.66, 104.75, 104.55), oneUp);
+  assert.equal(buildBarPath(26, 43.66, 104.75, 104.75), oneUp);
+  // An exact 0 on an all-negative axis hangs 1px under the top zero row, rounded below.
+  assert.equal(
+    buildBarPath(26, 43.66, 8, 8, { isZeroAtTop: true }),
+    'M26 8V8Q26 9 27 9H68.66Q69.66 9 69.66 8V8Z',
+  );
+  // A 0.26px drop keeps its lower edge on the value and rises 1px across the zero row.
+  assert.equal(
+    buildBarPath(26, 43.66, 104.75, 105.01),
+    'M26 104.01V104.01Q26 105.01 27 105.01H68.66Q69.66 105.01 69.66 104.01V104.01Z',
+  );
 });
 
 test('line paths split at missing points', () => {
@@ -615,14 +671,13 @@ test('donut hits: the arc under the pointer, the track, or nothing', () => {
 /** AAOI's EPS plot, as TradingView draws it and the gallery's Annual specimen keeps it. */
 const AAOI_EPS_PLOT = 1364.2;
 
-test('bar slots at the Earnings pitch keep the slot / 24 inset (67.32, not 66.7)', () => {
+test("bar slots at the Earnings pitch: TradingView's slot / 22 inset (66.77)", () => {
   const rounded = (slots: { x: number; width: number }[]) =>
     slots.map(({ x, width }) => ({ x: round(x), width: round(width) }));
-  // DESIGN's one rule for every paged chart. TradingView's 66.7 and the gallery's 66.84 paths are
-  // narrower; the rule is kept so the Statements pins (66 and 43.66) stay matched.
+  // TradingView's 66.76 at its own 194.88 pitch (AAOI at 1916, 2026-11-01): 3.34 spacers a side.
   assert.deepEqual(rounded(layoutBarSlots(194.89, 2)), [
-    { x: 27.06, width: 67.32 },
-    { x: 100.51, width: 67.32 },
+    { x: 27.34, width: 66.77 },
+    { x: 100.78, width: 66.77 },
   ]);
   assert.equal(round(AAOI_EPS_PLOT / PERIODS_PER_PAGE), 194.89);
 });

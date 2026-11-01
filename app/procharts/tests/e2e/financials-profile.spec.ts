@@ -455,12 +455,12 @@ test.describe('signed in', () => {
         .poll(() => financialsView(page).evaluate((view) => view.getBoundingClientRect().width))
         .toBe(areaWidth);
       await chart.scrollIntoViewIfNeeded();
-      // One bar a column: slot = pitch − gap, inset max(floor, slot / 24) a side, cap 80.
+      // One bar a column: slot = pitch − gap, inset max(floor, slot / 22) a side, cap 80.
       await expect
         .poll(async () => {
           const { pitch, offset, width } = await readBar();
           const slot = pitch - gap;
-          const inset = Math.max(floor, slot / 24);
+          const inset = Math.max(floor, slot / 22);
           const isCapped = slot - 2 * inset > 80;
           const expectedWidth = isCapped ? 80 : slot - 2 * inset;
           const expectedOffset = isCapped ? (pitch - 80) / 2 : gap / 2 + inset;

@@ -139,21 +139,24 @@ export function FundDividendsChart({
   // Everything but the selection, so a tap draws only the band and the tooltip again.
   const marks = useMemo(() => {
     if (!isLaidOut) return null;
-    const zeroY = readGridRow(FRAME, scale.zeroIndex);
+    const zeroY = valueToY(FRAME, scale, 0);
     const [slot] = layoutBarSlots(pitch, 1, resolveBarSlotOptions(columnGap));
     return (
       <>
         <ChartGridLines frame={FRAME} x1={plot.left} x2={plot.left + plot.width} baselineIndex={null} />
         {slot
-          ? columns.map((column, index) => {
-              const path = buildBarPath(
-                plot.left + index * pitch + slot.x,
-                slot.width,
-                zeroY,
-                valueToY(FRAME, scale, column.amount),
-              );
-              return path ? <Path key={column.id} d={path} fill={BAR_COLOR} /> : null;
-            })
+          ? columns.map((column, index) => (
+              <Path
+                key={column.id}
+                d={buildBarPath(
+                  plot.left + index * pitch + slot.x,
+                  slot.width,
+                  zeroY,
+                  valueToY(FRAME, scale, column.amount),
+                )}
+                fill={BAR_COLOR}
+              />
+            ))
           : null}
       </>
     );

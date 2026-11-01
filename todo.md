@@ -465,11 +465,12 @@ needs production access or a live session to confirm.
   window: the folded waterfall and the statement row (2026-10-24), Review. Closed by: Financials
   bar spacing by analysis area (2026-10-24), `useColumnGap`: Performance 15.15 at 450
   (TradingView 14.61).
-- [ ] Financials: a grouped bar's inset is slot / 24 a side, where TradingView's spacers (4 against
+- [x] Financials: a grouped bar's inset is slot / 24 a side, where TradingView's spacers (4 against
   an 80px bar) make it slot / 22. Once the floor no longer holds, our bars are up to about 0.6px
   wider: Performance at a 950 area is 57.38 against 56.92, and Statistics at 1566 is 75.3 against
   74.67 (DESIGN.md § Financials view, Deviations). Switching to slot / 22 moves every geometry test
-  and gallery number. Source: Financials bar spacing by analysis area (2026-10-24), Review.
+  and gallery number. Source: Financials bar spacing by analysis area (2026-10-24), Review. Closed
+  by: Financials: exactly as TradingView, G2b-chart-frame (slot / 22: 56.9 and 74.67).
 - [ ] Financials: at a 450 analysis area our Statements plot keeps its side pagers. They take 72px,
   so the pitch is 37.64 against TradingView's in-chart 47.69, whose plot spans the content width.
   TradingView's in-chart Earnings tab also draws 10 columns at every area, where ours pages 7.
@@ -5130,7 +5131,9 @@ At 15:07 UTC the other reporters were unchanged from the 02:05 baseline.
   one at 40.5 paint the same device row (measured), at DPR 2 they paint one device pixel apart,
   both sharp. DESIGN's frontmatter token (`grid: … rows 7/40/72/105/137`) does not say it applies
   to cards only; the prose does. TradingView's large-chart rows were not measured here. Whether
-  large charts should use whole-pixel rows is the user's decision.
+  large charts should use whole-pixel rows is the user's decision. (Settled by G2b-chart-frame:
+  TradingView's large-chart rules sit on fractional 32.5 bands, so large charts keep 40/105 and
+  cards keep `CARD_FRAME`; the large specimens in `financials-charts.html` now draw 40/105.)
 - **Dividends specimens.** Six grid groups and 16 y labels moved by half a pixel. Zero is on the
   bottom rule in every Dividends specimen, so no bar base moved. The 0.5 px that #627 measured on
   Dividends was this pair (rules and labels); after the change the app and the specimen agree on
@@ -9328,10 +9331,10 @@ One commit per group; a PR merges after CI and before the next one in its stream
   12, 32 and 92 from the area's edge. G2a redraws them; seen in G1e's verification. The side-gap
   e2e in `financials.spec.ts` reads Share's right edge where its brief asked for the ×'s; once the
   −8 margin goes, G2a adds the × right edge, the area less the gap, at 1213, 1214, 1853 and 1854.)
-- [ ] G2b Chart frame: inset slot/22, value rows, a 1px bar floor. (Its axis tracking 0.4px shipped
+- [x] G2b Chart frame: inset slot/22, value rows, a 1px bar floor. (Its axis tracking 0.4px shipped
   in G1a's verification fixes. Seen in G1e's second verification, at every area: the Statements
   pill row sits 5 higher than TradingView's while the table head matches, and the first axis label
-  1 lower.)
+  1 lower; G2b re-measured both as box-model artifacts, Review — G2b-chart-frame.)
 - [ ] G2c Pagers only with more than 7 columns; short histories fill the plot.
 - [ ] G2d Period labels: TradingView's year labels. (The web's large-chart wrap, text + 10 > pitch,
   shipped in G1a's verification fixes; native keeps its 50px rule until G5.)
@@ -14285,3 +14288,176 @@ Verification fixes (2026-11-01):
   `financials*.spec.ts` under the app-e2e lock: 153 passed (with the two-test probe, 155).
   app/mobile was not run: the change is web CSS, DESIGN.md and a web spec, with no shared lib,
   token or native file.
+
+## Review — G2b-chart-frame
+
+What changed. Every Financials chart draws on TradingView's DetailsChart frame: values on its
+129px pane, the y labels on its label rows, TradingView's slot / 22 bar inset and a 1px bar floor.
+- `lib/chart-frame.ts`: a `ChartFrame` gains `valueRows`, the pane from under the top rule's pixel
+  row to the bottom rule's: 8 / 40.25 / 72.5 / 104.75 / 137 on `CARD_FRAME` and `LARGE_FRAME`,
+  1 / 33.25 / 65.5 / 97.75 / 130 on `SPLIT_FRAME`, 9 / 41.25 / 73.5 / 105.75 / 138 on
+  `FUND_DIVIDENDS_FRAME`. `valueToY` and `spanValueToY` map onto them; `readValueRow` and
+  `readLabelRow` are new. `tickLabelOffset` is now the label's offset from its value row: −0.5 on a
+  card, 0.5 on the large and fund frames. `ruleRows` (the hover band, the tooltip notch) and
+  `gridRows` (the drawn rules) are unchanged.
+- `lib/scale.ts`: the inset is max(floor, slot / 22) (`BAR_INSET_DIVISOR`). `buildBarPath` starts
+  on the zero row it is given, with no `zeroGap` option, and draws at least 1px: a 0 or a rise
+  under a pixel stands 1px on the row, an exact 0 on a top zero row hangs under it
+  (`isZeroAtTop`), a drop under a pixel keeps its lower edge on the value and rises 1px. It always
+  returns a path.
+- `lib/stacked-bars.ts`: stacks start on `valueToY(frame, scale, 0)` (137, as before); the 0.5
+  base gap constant is gone; segments keep no minimum. `lib/chart-marks.ts`:
+  `CENTRED_LABEL_FRAME` is `LARGE_FRAME` under the native charts' import name.
+- Web charts: `GroupedBarChart`, `BarLineChart`, `WaterfallChart` and `FundDividendsChart` start
+  every bar on `valueToY(frame, scale, 0)`; `ValueAxis` sets each label on `readLabelRow`;
+  `GroupedBarChart` loses `centreAxisLabels` (the Earnings tab passed it) and `BarLineChart`'s large
+  chart and `StackedBarChart` take `LARGE_FRAME`'s rows. `DotPlotChart` draws the ink baseline and
+  the bold 0.00 only when zero is the bottom rule. The `globals.css` comment says so.
+- Native (the shared libs moved under it, so its call sites stay consistent; the visual check is
+  G5's): the grouped, bar-line, waterfall and fund dividends charts start their bars on
+  `valueToY(…, 0)`, `chart-text.tsx` sets labels on `readLabelRow` (re-exported by the door).
+  Native keeps its own dot plot baseline (G5c).
+- Gallery: a scratch regenerator moved every chart specimen onto the new rows. Specimens drawn on
+  the old rule-centre mapping took one affine map per frame (rule centres → value rows), their bars
+  rebuilt in their own syntax from the zero value row; the Overview cards already drawn from
+  TradingView's pane kept their values and moved only their labels (box centre → text centre,
+  −0.5). Labels everywhere sit on the label rows; the large specimens' grid rows 2 and 4 are 40 and
+  105; a second pass grouped bars onto slot / 22 where the floor does not hold. Seven pages, 560
+  lines; a second run changes nothing except the four unlabelled Capital structure specimens, which
+  it cannot tell apart (checked by hand). The Statements page's Cash flow gained the 1px 2019
+  operating bar; the EPS dot plot specimens (one on the charts page, three on the overview page)
+  lost their baseline and bold 0.00. The geometry table, the bar, stack, dot plot and Earnings
+  notes and the phone notes quote the new numbers. The AAPL P/E specimens in
+  `financials-statistics.html` were already on TradingView's pane (their bars give our P/E on the
+  129px rows to 0.01: 2021 26.17, 2024 37.44), so they kept their bars and only their labels
+  moved; their 64.43 widths (a capture) and TSMC's 66.43 match no layout of ours and stay. The
+  fund specimens on the profile page, drawn as 139 − 65 × amount, were re-derived as 138 − 64.5 ×
+  amount (SPY's first bar 28.65, TradingView's 28.64); the charts page's fund specimens were on
+  the old app rule and moved with the map (28.29 → 28.64).
+- DESIGN.md: `financials-bar-spacing.groupedBars` and `financials-phone.groupedBars` say slot / 22;
+  `financials-chart` gains `valueRows`, `labelRows` and `barFloor`, and its `grid` says which rows
+  cards and large charts draw on. Charts: the card bullet (the dot plot zero rule), a value rows
+  bullet, the grouped bars bullet (slot / 22, zero row, 1px floor), the stacked bullet; Layout's
+  bar spacing examples; Phone's grouped bars; the Segments chart line. Deviations: the slot / 24
+  bullet, Earnings' 67.3 and the large charts' rule-centre mapping are gone.
+- Docs: `docs/architecture/financials.md` (chart frame, bar floor, dot plot zero, slot / 22,
+  `CENTRED_LABEL_FRAME`, the stack base), `docs/architecture/mobile.md` (shared code), the feature
+  map (chart frame, Overview Earnings, the phone card bars, the Segments clip rect).
+  ARCHITECTURE.md is unchanged (no module moved).
+- todo.md: G2b ticked; the 468 slot / 22 item closed; the large-chart grid rows question settled.
+
+Live re-measurements (TradingView logged out, in-chart, light, a fresh load per window,
+2026-11-01; probes `tv-frame.mjs` and `tv-frame-r3.mjs` in scratchpad `build/G2b-chart-frame/`):
+- Inset, AAOI at windows 801, 901, 1101, 1301 and 1916: Performance spacers 1 / 1.203 / 2 / … / 2
+  with bars 14.609 / 24.203 / … / 30.609; Debt level 12.328 at 801, 19 at 901, 22.328 at 1916;
+  Statistics at 1916 3.734 a side and 74.672 bars (slot 82.14 / 22); Earnings 3.344 and 66.73;
+  KO's Dividends tab at 1301 3.844 and 76.80; SPY's fund Dividends at 801 1.672 in a 52.67 pitch
+  (33.33), at 1916 4 and 80. Every one is slot / 22.
+- Value rows: every DetailsChart pane is 129px (`.chart-lEfwgULl`) with its five 1px rules at −1,
+  31.5, 64, 96.5 and 129 from its top: the cards, Statements, Statistics, Earnings, Segments, KO's
+  Dividends tab, Capital structure and SPY's fund Dividends. AAOI Statements: positive bars
+  `bottom: 25%` end at 96.75 and negatives start at 96.766 under the pane's top (104.75 in our
+  frame, no gap either side). Segments 2025 `.stackWrap` `height: 94.9406%` tops out at 6.531
+  (14.53). The y label text (a Range) starts 7 under the label box's top, which is 8 above the row:
+  13px on a card, 15px on every large chart and the fund chart, so the text centres at the value
+  row − 0.5 and + 0.5. The Earnings and Revenue tabs' labels sit exactly where Statements' do.
+- Bar floor: every bar's inline style is `height: max(e%, 1px); bottom: min(…, 100% - 1px)`, SPY's
+  fund Dividends included; no zero or sub-pixel bar was on screen.
+- Card zero: on AAOI the EPS dot plot (zero in the middle) draws five plain `line`s and a 400 0.00;
+  its Revenue dot plot and every KO card (zero at the bottom, KO's EPS included) draw `boldLine` at
+  the bottom with a 700 0.00; bar cards bold wherever zero falls (Performance and Revenue to profit
+  on rule 3, Debt level on rule 2).
+- Card pitch at 801: Performance 57.203 with 14.609 bars, Debt level 66.969 with 12.328.
+- Statements row: at 1563, 1564 and 1916 TradingView's pill row centres 256, 272 and 272 under the
+  tab bar and its table head ("Metrics") starts 293, 309 and 309 under it; its first label's text
+  starts 26, 34 and 34 under it.
+
+The app after the change (a temporary spec under the lock, deleted; committed fixtures, macOS
+Chromium; AAOI at 801, 901, 1301, 1563, 1564 and 1916):
+- Every card's and large chart's label text starts 7 above its value row, as TradingView's: −7,
+  25.25, 57.5, 89.75 and 122 from the pane's top at every width (before the change −7, 25.5, 58,
+  90.5 and 123 on cards and Statements, −8, 24.5, 57, 89.5 and 122 on Earnings and Segments). Glyph
+  ink rows on Statements, Segments and Earnings at 1916 equal TradingView's pixel for pixel (−4…4,
+  28…36, 61…69, 93…101, 125…133 under the pane's top).
+- Bar ends equal TradingView's within 0.01: Statements (both signs from 96.75), Earnings,
+  Performance, Revenue to profit's levels and deltas, Financial position. The 2025 stack tops out
+  at 6.53 (14.53). SEC Debt bars differ by data (Known limits).
+- Widths: Performance 56.9 and Debt level 40.9 at 1301 (TradingView 56.92, 40.89); Earnings 66.77
+  at 1916 (66.76 at its own pitch); Statistics 74.67 at TradingView's pitch.
+- Statements pill row 255.95 / 271.95 / 271.95 under the tab bar, table head 292.95 / 308.95 /
+  308.95, first label text 26 / 34 / 34: TradingView's within 0.05.
+- The EPS card draws no baseline and a 400 0.00; the Revenue card's bottom rule is the baseline.
+
+Corrected:
+- large-chart-value-mapping: the brief kept `CARD_FRAME`, `SPLIT_FRAME` and
+  `FUND_DIVIDENDS_FRAME` out as unmeasured. Measured live they are the same 129px pane, so all
+  four frames take value rows (cards 8 … 137, Capital structure 1 … 130, the fund chart 9 … 138).
+  A card's label centres at the row − 0.5 (13px text), not + 0.5. `CENTRED_LABEL_FRAME` does not
+  keep a centred variant: TradingView has none, so it equals `LARGE_FRAME`.
+- bar-min-height-1px: the fund Dividends chart is a DetailsChart bar (`max(e%, 1px)` on SPY), so it
+  keeps the floor and no `minHeight` option exists. With every frame on its value rows no caller
+  needs a gap, so `zeroGap` is gone too.
+- grouped-bar-inset-slot-24: the fund chart is slot / 22 as well (SPY at 801 and 1916), so no
+  divisor option was added. At TradingView's 1916 Statements pitch the bars are 26.65 (26.656).
+- earnings-card-no-zero-rule: TradingView's rule is that a dot plot bolds zero only on the bottom
+  rule (AAOI's Revenue and KO's EPS cards bold it there), not that the Earnings card never does.
+- card-plot-pitch-451: already closed by G1a and G1e (57.18 / 14.59 and 66.96 / 12.32 against
+  57.20 / 14.61 and 66.97 / 12.33); only DESIGN.md's examples changed. The remaining hundredths
+  are the axis columns rounding up to a tenth (32.9 for 32.83), not the inset (the floor holds at
+  451).
+
+Dropped:
+- card-axis-tracking: shipped in G1a's verification fixes. Live: TradingView's card value labels
+  0.4px, x labels normal; ours compute 0.4px and normal.
+- The checklist's "Statements pill row 5 higher" and "first axis label 1 lower": G1e compared
+  TradingView's 24px pill text span and 17px label box with our 34px button and 15px text box.
+  Centre to centre and text to text they match (numbers above).
+
+Found, not built:
+- TradingView's waterfall bars (Revenue to profit, Capital structure) are 1px taller than their
+  value, a top border inside the box (92.84 for 71.2055% of 129, 125.22 for 96.2956%); ours draw the
+  value. G3c's (waterfall rows).
+- TradingView's Overview EPS card opens on Annual (−1.20 … 1.20 at 1916) where ours opens Quarterly:
+  G3e's (held).
+- At 1916 TradingView's Statements plot has no pagers with seven columns (1408.9 wide): G2c's.
+- SVG bars anti-alias a fractional end where TradingView's CSS boxes snap to device pixels: at DPR 1
+  a Performance bar ending on 104.75 fills row 104 on TradingView and 75% of it here.
+
+Tests:
+- app/procharts: `npx tsc --noEmit` clean; eslint on the changed sources: 0 problems, and no
+  warning on a line this change added in the three e2e specs (the `.mts` tests are outside the
+  lint project, as before); `test:financials-view` 489 pass; `test:design-token-parity` passes.
+  - Unit: the value and label rows of all four frames, the 1px floor (an equal waterfall step, a
+    0.2px rise, an exact 0, a 0 under a top zero row, a 0.26px drop), the slot / 22 examples, the
+    AAOI stacks (14.53), the Capital structure top over NVDA's sub-pixel debt, and a new dot plot
+    test (EPS no baseline, Revenue's at 137.5).
+  - e2e under the app-e2e lock, the eight `financials*.spec.ts`: 153 of 155 passed; the two that
+    failed pinned the old rule (the fund bars' slot / 24 in `financials-profile.spec.ts`, the
+    Earnings labels on the rules in `financials-earnings.spec.ts`). Both now expect TradingView's,
+    and those two specs ran again: 31 passed. New: Statements' label
+    rows, its bars from 104.75 and Cash flow's 1px 2019 bar (`financials.spec.ts`); the cards' label
+    rows, Performance's bars from 104.75, the EPS card's grid zero (`financials-overview.spec.ts`).
+    Changed: the bar-spacing rule (slot / 22) and the Segments stack (14.53). No e2e spec outside
+    `financials*.spec.ts` reads `.fin-chart`, `.fin-mark` or `.is-value`, and every unit test that
+    imports the chart libs runs in `test:financials-view`.
+- app/mobile: `pnpm typecheck`, `pnpm lint`, `pnpm test` (172) pass; the eight native chart specs
+  under the mobile-e2e lock: 67 passed after their label rows, the Segments stack and SPY's fund
+  bar tops (28.64, TradingView's 28.641) moved; `financials-shared-charts.test.mts` takes the
+  slot / 22 widths and `readLabelRow`.
+- Gallery (file://, 1916, both themes): seven pages render with no console error, no `NaN`, no
+  sideways scroll; every specimen's labels on the new rows. Selenium (headless Chrome) against
+  Playwright at 1916 × 895: the charts page's large grouped and dot plot sections, the Statements
+  and Overview pages differ in 34, 25, 125 and 203 pixels past 40 levels, no full 4 × 4 block.
+  Serialized app snapshots of Statements (AAOI) at 801 × 895 and 1916 × 895 in Selenium against
+  Playwright: 103 pixels past 40 levels inside the analysis area at each width, no full block.
+
+Not verified:
+- Native on a device or the Simulator (G5).
+- Linux fonts: the label rows are font-independent; the ink comparison is macOS only.
+- TradingView's exact-0 bars and a 0 under a top zero rule: none was on screen; they follow its
+  bundle's formula.
+- Dark theme on TradingView: the frame is geometry, the same in both themes; the gallery was
+  rendered in both.
+- A card with no bars and zero in the middle (a Valuation card with a negative ratio): TradingView's
+  bold rule there was not seen; ours keeps the bold baseline wherever zero falls on every card but
+  the dot plots.

@@ -66,7 +66,7 @@ function FundDividendsChart({ columns, currency }: FundDividendsChartProps) {
   // (Layout, Phone).
   const columnGap = useColumnGap(boxRef, 'fund');
   const [slot] = layoutBarSlots(pitch, 1, resolveBarSlotOptions(columnGap));
-  const zeroY = frame.gridRows[scale.zeroIndex];
+  const zeroY = valueToY(frame, scale, 0);
   const columnCenter = (index: number) => plot.left + (index + 0.5) * pitch;
   const { hoveredSlot, handlePointerMove, handlePointerLeave } = useChartHover({
     pitch,
@@ -112,17 +112,19 @@ function FundDividendsChart({ columns, currency }: FundDividendsChartProps) {
               )}
               <ChartGrid frame={frame} x1={plot.left} x2={plot.left + plot.width} baselineIndex={null} />
               {slot
-                ? columns.map((column, index) => {
-                    const path = buildBarPath(
-                      plot.left + index * pitch + slot.x,
-                      slot.width,
-                      zeroY,
-                      valueToY(frame, scale, column.amount),
-                    );
-                    return path ? (
-                      <path key={column.id} className="fin-mark" style={MARK_STYLE} d={path} />
-                    ) : null;
-                  })
+                ? columns.map((column, index) => (
+                    <path
+                      key={column.id}
+                      className="fin-mark"
+                      style={MARK_STYLE}
+                      d={buildBarPath(
+                        plot.left + index * pitch + slot.x,
+                        slot.width,
+                        zeroY,
+                        valueToY(frame, scale, column.amount),
+                      )}
+                    />
+                  ))
                 : null}
               <g ref={axisRef}>
                 <ValueAxis frame={frame} labels={labels} x={boxWidth} boldIndex={null} />

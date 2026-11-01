@@ -21,12 +21,12 @@ import {
   layoutBarSlots,
   NO_VALUE,
   PERIODS_PER_PAGE,
-  readRuleRow,
   resolveBarSlotOptions,
   resolveFirstSlot,
   resolveForecastZone,
   resolvePageWindow,
   roundCoordinate,
+  valueToY,
   wrapPeriodLabel,
 } from '../../lib/financials-view-models';
 import { ChartGridLines } from './chart-grid';
@@ -145,8 +145,8 @@ export function GroupedBarChart({
   // Everything but the selection, so a tap draws only the band and the tooltip again.
   const marks = useMemo(() => {
     if (!isLaidOut) return null;
-    const zeroY = readRuleRow(FRAME, scale.zeroIndex);
-    const pixelsPerUnit = FRAME.bandHeight / scale.step;
+    // Bars of both signs start on the zero value row, as TradingView's.
+    const zeroY = valueToY(FRAME, scale, 0);
     const barSlots = layoutBarSlots(pitch, series.length, resolveBarSlotOptions(columnGap));
     return (
       <>
@@ -159,19 +159,19 @@ export function GroupedBarChart({
                 const value = entry.values[columnIndex];
                 const slot = barSlots[seriesIndex];
                 if (value === null || value === undefined || !slot) return null;
-                const path = buildBarPath(
-                  columnLeft + slot.x,
-                  slot.width,
-                  zeroY,
-                  zeroY - value * pixelsPerUnit,
-                );
-                return path ? (
+                return (
                   <Path
                     key={`${column.id}:${entry.rowId}`}
-                    d={path}
+                    d={buildBarPath(
+                      columnLeft + slot.x,
+                      slot.width,
+                      zeroY,
+                      valueToY(FRAME, scale, value),
+                      { isZeroAtTop: scale.zeroIndex === 0 },
+                    )}
                     fill={resolveFinancialsColor(entry.barColorVar ?? entry.colorVar)}
                   />
-                ) : null;
+                );
               });
             })
           : null}

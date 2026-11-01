@@ -231,6 +231,47 @@ test.describe('signed in', () => {
     ]);
   });
 
+  // TradingView's DetailsChart (AAOI and KO, re-measured 2026-11-01): values map onto its 129px
+  // pane between the outer rules, so with zero on the 4th rule every bar of both signs starts on
+  // 104.75; the 15px y labels centre half a pixel under their value rows; a 0 or a value under a
+  // pixel still draws a 1px bar.
+  test("the Statements chart draws on TradingView's value and label rows, every bar at least 1px", async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await openStatements(page, 'STOCK:AAOI');
+    const chart = financialsView(page).locator('.fin-paged-chart svg.fin-chart');
+    await expect(chart.locator('path.fin-mark').first()).toBeVisible();
+    const readFrame = () =>
+      chart.evaluate((svg) => ({
+        labelRows: Array.from(svg.querySelectorAll('text.is-value'), (text) =>
+          Number(text.getAttribute('y')),
+        ),
+        barStarts: [
+          ...new Set(
+            Array.from(svg.querySelectorAll('path.fin-mark'), (path) =>
+              Number((path.getAttribute('d') ?? '').match(/^M[\d.]+ ([\d.]+)/)?.[1]),
+            ),
+          ),
+        ],
+        heights: Array.from(
+          svg.querySelectorAll<SVGPathElement>('path.fin-mark'),
+          (path) => Math.round(path.getBBox().height * 100) / 100,
+        ),
+      }));
+    const income = await readFrame();
+    expect(income.labelRows).toEqual([8.5, 40.75, 73, 105.25, 137.5]);
+    expect(income.barStarts).toEqual([104.75]);
+
+    // Cash flow 2019: operating −1.75 M on a 220 M step is a 0.26px drop, drawn as TradingView's
+    // 1px bar, its lower edge on the value; every 2019–2025 bar is drawn.
+    await financialsView(page).getByRole('tab', { name: 'Cash flow' }).click();
+    await expect(chart.locator('path.fin-mark')).toHaveCount(21);
+    const cashFlow = await readFrame();
+    expect(cashFlow.heights[0]).toBe(1);
+    expect(cashFlow.barStarts[0]).toBe(104.01);
+  });
+
   test("the view takes TradingView's font with tabular figures, and its y labels set the axis column", async ({
     page,
   }) => {

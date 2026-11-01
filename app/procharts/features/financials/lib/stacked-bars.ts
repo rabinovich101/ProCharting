@@ -5,7 +5,7 @@
  * specimens' numbers are unit-tested.
  */
 import type { ChartColumn, PageWindow } from '../types.ts';
-import { LARGE_FRAME, readRuleRow, valueToY, type ChartFrame } from './chart-frame.ts';
+import { LARGE_FRAME, valueToY, type ChartFrame } from './chart-frame.ts';
 import { describePeriodRange, PERIODS_PER_PAGE, resolvePageWindow } from './page-window.ts';
 import { roundCoordinate, type BarSlotOptions, type ValueScale } from './scale.ts';
 
@@ -42,8 +42,6 @@ const AREA_COLUMN_GAPS: readonly { minWidth: number; gap: number }[] = [
 ];
 const NARROWEST_COLUMN_GAP = 16;
 
-/** The base stops this far above the zero rule, as every bar does. */
-const STACK_BASE_GAP = 0.5;
 /** The outline runs this far under the base, so only its top corners round. */
 const OUTLINE_OVERHANG = 4;
 
@@ -87,8 +85,7 @@ export const resolveColumnGap = ({
 /**
  * Grouped bars at a column gap, as TradingView draws them: each bar stands between two spacers
  * that shrink with it, floored at half its least gap between bars (4 at a gap of 32 or 48, 2 at
- * 24, none at 16). So the padding is half the column gap and the inset max(floor, slot / 24);
- * TradingView's spacers make it slot / 22, a tenth of a px apart at 390.
+ * 24, none at 16). So the padding is half the column gap and the inset max(floor, slot / 22).
  */
 export const resolveBarSlotOptions = (columnGap: number): BarSlotOptions => ({
   columnPadding: columnGap / 2,
@@ -181,16 +178,16 @@ export interface StackLayout {
 
 /**
  * One column's stack: its values above zero (null, zero and negative draw nothing) stacked
- * bottom-up in series order from the base, 0.5 above the zero rule. Segments are square and
- * touch. A value no taller than the gap left under it draws nothing, as a bar does. AAOI 2025 on
- * 0–480 M: boundaries 71.11 / 18.12 / 14.41 / 14.08 from the base at 137.
+ * bottom-up in series order from the zero value row. Segments are square and touch. A segment
+ * that rounds to no height draws nothing: TradingView's stacks have no 1px minimum. AAOI 2025 on
+ * 0–480 M: boundaries 71.12 / 18.54 / 14.85 / 14.53 from the base at 137, TradingView's top.
  */
 export const layoutStackSegments = (
   values: readonly (number | null | undefined)[],
   scale: ValueScale,
   frame: ChartFrame = LARGE_FRAME,
 ): StackLayout => {
-  const base = roundCoordinate(readRuleRow(frame, scale.zeroIndex) - STACK_BASE_GAP);
+  const base = roundCoordinate(valueToY(frame, scale, 0));
   const segments: StackSegment[] = [];
   let total = 0;
   let bottom = base;

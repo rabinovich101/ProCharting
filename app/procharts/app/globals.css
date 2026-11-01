@@ -15545,8 +15545,9 @@ button.watchlist-advanced-row:hover {
 /* ---------- Financials: chart primitives (Phase 3) ---------- */
 /* Ported from the .pc-fin-* chart recipes (financials-charts.html): card baseline and bold zero,
    connectors, lines and points, the waterfall hatch, the earnings ring, donuts, side legends and
-   the earnings tooltip. Card charts draw the zero rule in ink with a bold label; large charts never
-   set `.is-zero`, so their 0.00 stays regular. */
+   the earnings tooltip. Card charts draw the zero rule in ink with a bold label, a dot plot only
+   when zero is its bottom rule (TradingView's); large charts never set `.is-zero`, so their 0.00
+   stays regular. */
 .fin-chart text.is-zero {
   font-weight: var(--type-code-strong-weight);
 }

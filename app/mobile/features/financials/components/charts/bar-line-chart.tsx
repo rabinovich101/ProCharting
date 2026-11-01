@@ -36,7 +36,7 @@ import {
   valueToY,
   wrapPeriodLabel,
 } from '../../lib/financials-view-models';
-import { ChartGridLines, readGridRow } from './chart-grid';
+import { ChartGridLines } from './chart-grid';
 import { ChartLegend } from './chart-legend';
 import { PagedChartFooter } from './chart-pager';
 import { ChartPressLayer } from './chart-press-layer';
@@ -201,7 +201,8 @@ export function BarLineChart({
     if (!isLaidOut) return null;
     /** The centre of the visible column at `offset`. */
     const columnCenter = (offset: number): number => plot.left + (firstSlot + offset + 0.5) * pitch;
-    const zeroGridY = readGridRow(frame, valueScale.zeroIndex);
+    // Bars of both signs start on the zero value row, as TradingView's.
+    const zeroY = valueToY(frame, valueScale, 0);
     const readY = (entry: CardChartSeries, value: number): number =>
       entry.axis === 'percent'
         ? spanValueToY(frame, percentScale, value)
@@ -228,19 +229,19 @@ export function BarLineChart({
                 const value = entry.values[offset];
                 const slot = barSlots[seriesIndex];
                 if (value === null || value === undefined || !slot) return null;
-                const path = buildBarPath(
-                  plot.left + (firstSlot + offset) * pitch + slot.x,
-                  slot.width,
-                  zeroGridY,
-                  valueToY(frame, valueScale, value),
-                );
-                return path ? (
+                return (
                   <Path
                     key={`${column.id}:${entry.id}`}
-                    d={path}
+                    d={buildBarPath(
+                      plot.left + (firstSlot + offset) * pitch + slot.x,
+                      slot.width,
+                      zeroY,
+                      valueToY(frame, valueScale, value),
+                      { isZeroAtTop: valueScale.zeroIndex === 0 },
+                    )}
                     fill={resolveFinancialsColor(entry.colorVar)}
                   />
-                ) : null;
+                );
               }),
             )
           : null}

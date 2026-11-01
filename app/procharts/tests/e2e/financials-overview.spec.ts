@@ -1251,13 +1251,13 @@ test.describe('signed in', () => {
       for (const { title, seriesCount, isAbutting } of cards) {
         await overviewCard(page, title).scrollIntoViewIfNeeded();
         // How far the drawn bars stand from the rule: slot = (pitch − gap) / n, inset
-        // max(floor, slot / 24) a side (none when abutting), at least 3px; past 80, or wider than
+        // max(floor, slot / 22) a side (none when abutting), at least 3px; past 80, or wider than
         // the column at 3px (Performance's two cards at 958), the group centres.
         await expect
           .poll(async () => {
             const { pitch, offset, widths } = await readBars(title);
             const slot = (pitch - gap) / seriesCount;
-            const inset = isAbutting ? 0 : Math.max(floor, slot / 24);
+            const inset = isAbutting ? 0 : Math.max(floor, slot / 22);
             const isCapped = slot - 2 * inset > 80;
             const width = isCapped ? 80 : Math.max(slot - 2 * inset, 3);
             const expectedOffset = isCapped
@@ -1277,6 +1277,66 @@ test.describe('signed in', () => {
     await expect
       .poll(async () => Math.min(...(await readBars('Performance')).widths))
       .toBeGreaterThan(14);
+  });
+
+  // TradingView's DetailsChart (AAOI and KO, re-measured 2026-11-01): values map onto its 129px
+  // pane between the outer rules (value rows 8 / 40.25 / 72.5 / 104.75 / 137), a card's 13px y
+  // labels centre half a pixel over their row, and a dot plot bolds its zero only on the bottom
+  // rule: AAOI's EPS, zero in the middle, keeps five grid rules and a regular 0.00.
+  test("cards draw on TradingView's value and label rows; the EPS card's zero stays a grid rule", async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await openOverview(page, 'STOCK:AAOI');
+    const readFrame = (title: string) =>
+      overviewCard(page, title)
+        .locator('svg.fin-chart')
+        .evaluate((svg) => ({
+          labelRows: [
+            ...new Set(
+              Array.from(svg.querySelectorAll('text.is-value'), (text) =>
+                Number(text.getAttribute('y')),
+              ),
+            ),
+          ].sort((a, b) => a - b),
+          baselines: Array.from(svg.querySelectorAll('line.fin-baseline'), (line) =>
+            Number(line.getAttribute('y1')),
+          ),
+          boldLabels: Array.from(svg.querySelectorAll('text.is-zero'), (text) => text.textContent),
+          barStarts: [
+            ...new Set(
+              Array.from(svg.querySelectorAll('path.fin-mark'), (path) =>
+                Number((path.getAttribute('d') ?? '').match(/^M[\d.]+ ([\d.]+)/)?.[1]),
+              ),
+            ),
+          ],
+        }));
+    const cardLabelRows = [7.5, 39.75, 72, 104.25, 136.5];
+    await overviewCard(page, 'Performance').scrollIntoViewIfNeeded();
+    await expect(overviewCard(page, 'Performance').locator('path.fin-mark').first()).toBeVisible();
+    // Performance: zero on the value axis' 4th row, bars of both signs start on it.
+    expect(await readFrame('Performance')).toEqual({
+      labelRows: cardLabelRows,
+      baselines: [105.5],
+      boldLabels: ['0.00'],
+      barStarts: [104.75],
+    });
+    for (const title of ['Revenue', 'Earnings']) {
+      await overviewCard(page, title).scrollIntoViewIfNeeded();
+      await expect(overviewCard(page, title).locator('circle.fin-ring').first()).toBeVisible();
+    }
+    expect(await readFrame('Revenue')).toEqual({
+      labelRows: cardLabelRows,
+      baselines: [137.5],
+      boldLabels: ['0.00'],
+      barStarts: [],
+    });
+    expect(await readFrame('Earnings')).toEqual({
+      labelRows: cardLabelRows,
+      baselines: [],
+      boldLabels: [],
+      barStarts: [],
+    });
   });
 
   test('About: Show more expands the text, Show less 8px under it collapses it', async ({

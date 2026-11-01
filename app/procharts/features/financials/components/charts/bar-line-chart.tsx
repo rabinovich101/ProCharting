@@ -28,16 +28,13 @@ import { usePlotBoxWidth } from '@/features/financials/components/charts/use-plo
 import { useColumnGap } from '@/features/financials/hooks/use-column-gap';
 import {
   CARD_FRAME,
+  LARGE_FRAME,
   TOOLTIP_OFFSET,
   resolvePlotSpan,
   spanValueToY,
   valueToY,
 } from '@/features/financials/lib/chart-frame';
-import {
-  CARD_POINT_RADIUS,
-  CENTRED_LABEL_FRAME,
-  LARGE_POINT_RADIUS,
-} from '@/features/financials/lib/chart-marks';
+import { CARD_POINT_RADIUS, LARGE_POINT_RADIUS } from '@/features/financials/lib/chart-marks';
 import {
   describePeriodRange,
   PERIODS_PER_PAGE,
@@ -87,8 +84,7 @@ export function BarLineChart({
   onPageChange = ignorePageChange,
 }: BarLineChartProps) {
   const isLarge = variant === 'large';
-  // The large chart (the Dividends tab) centres its y labels on their rules, as the Earnings tab.
-  const frame = isLarge ? CENTRED_LABEL_FRAME : CARD_FRAME;
+  const frame = isLarge ? LARGE_FRAME : CARD_FRAME;
   const plotBoxRef = useRef<HTMLDivElement>(null);
   const valueAxisRef = useRef<SVGGElement>(null);
   const percentAxisRef = useRef<SVGGElement>(null);
@@ -136,7 +132,8 @@ export function BarLineChart({
   const pitch = slotCount > 0 ? plot.width / slotCount : 0;
   /** The centre of the visible column at `offset`. */
   const columnCenter = (offset: number) => plot.left + (firstSlot + offset + 0.5) * pitch;
-  const zeroGridY = frame.gridRows[valueScale.zeroIndex];
+  // Bars of both signs start on the zero value row, as TradingView's.
+  const zeroY = valueToY(frame, valueScale, 0);
   const readY = (entry: CardChartSeries, value: number) =>
     entry.axis === 'percent'
       ? spanValueToY(frame, percentScale, value)
@@ -205,20 +202,20 @@ export function BarLineChart({
                     const value = entry.values[offset];
                     const slot = barSlots[seriesIndex];
                     if (value === null || value === undefined || !slot) return null;
-                    const path = buildBarPath(
-                      plot.left + (firstSlot + offset) * pitch + slot.x,
-                      slot.width,
-                      zeroGridY,
-                      valueToY(frame, valueScale, value),
-                    );
-                    return path ? (
+                    return (
                       <path
                         key={`${column.id}:${entry.id}`}
                         className="fin-mark"
                         style={{ '--s': `var(${entry.colorVar})` } as CSSProperties}
-                        d={path}
+                        d={buildBarPath(
+                          plot.left + (firstSlot + offset) * pitch + slot.x,
+                          slot.width,
+                          zeroY,
+                          valueToY(frame, valueScale, value),
+                          { isZeroAtTop: valueScale.zeroIndex === 0 },
+                        )}
                       />
-                    ) : null;
+                    );
                   }),
                 )
               : null}

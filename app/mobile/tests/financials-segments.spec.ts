@@ -33,7 +33,8 @@ const AAOI = aaoiReady as unknown as FinancialsReady;
 const AAOI_QUOTE_REVISION_1 = aaoiQuoteRevision1 as unknown as FinancialsReady;
 /** TradingView's phone column gap at a 402 window: each bar is the pitch less 16, centred. */
 const COLUMN_GAP = 16;
-const LABEL_CENTRES = [7.5, 40, 72.5, 105, 137.5];
+/** TradingView's label rows: the value rows + 0.5, as on every large chart. */
+const LABEL_CENTRES = [8.5, 40.75, 73, 105.25, 137.5];
 
 type ReadyBlock = Extract<SegmentBlockModel, { status: 'ready' }>;
 
@@ -164,7 +165,7 @@ test('Segments draws By source and By country on the gallery rows', async ({ pag
     const rules = await readRules(chart);
     expect(rules.map((rule) => rule.y)).toEqual([7, 40, 72, 105, 137]);
 
-    // The y labels centre on their rules, their right edge on the chart's; the plot ends 16
+    // The y labels on their label rows, their right edge on the chart's; the plot ends 16
     // before the widest one.
     const ticks = readTickLabels(block);
     expect(ticks).toEqual(['480.00\u202FM', '360.00\u202FM', '240.00\u202FM', '120.00\u202FM', '0.00']);
@@ -223,10 +224,10 @@ test('Segments draws By source and By country on the gallery rows', async ({ pag
     }
   }
 
-  // AAOI 2025 By source, the gallery's rows: 71.11 / 18.12 / 14.41 / 14.08 from the base at 137.
+  // AAOI 2025 By source: 71.12 / 18.54 / 14.85 / 14.53 from the base at 137, TradingView's top.
   const newest = (await readStacks(source)).at(-1);
-  expect(newest?.segments.map((segment) => segment.y)).toEqual([71.11, 18.12, 14.41, 14.08]);
-  expect(newest?.outline).toMatchObject({ y: 14.08, height: 126.92 });
+  expect(newest?.segments.map((segment) => segment.y)).toEqual([71.12, 18.54, 14.85, 14.53]);
+  expect(newest?.outline).toMatchObject({ y: 14.53, height: 126.47 });
 
   // The chips: five series, then three.
   for (const [testID, block] of [

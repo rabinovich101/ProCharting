@@ -185,7 +185,6 @@ function EarningsMetricContent({
           pageFromNewest={chartPage}
           onPageChange={onPageChange}
           forecastFromIndex={model.forecastFromIndex}
-          centreAxisLabels
           renderTooltip={(columnIndex) => {
             const tooltip = model.tooltips[columnIndex];
             return tooltip ? <EarningsTooltipRows tooltip={tooltip} model={model} /> : null;

@@ -68,6 +68,7 @@ export {
   FUND_DIVIDENDS_FRAME,
   LARGE_FRAME,
   PERIOD_LABEL_WRAP_PITCH,
+  readLabelRow,
   readRuleRow,
   resolvePlotSpan,
   spanValueToY,

@@ -21,8 +21,12 @@ import {
 import { useChartHover } from '@/features/financials/components/charts/use-chart-hover';
 import { usePlotBoxWidth } from '@/features/financials/components/charts/use-plot-box';
 import { useColumnGap } from '@/features/financials/hooks/use-column-gap';
-import { AXIS_GAP, LARGE_FRAME, TOOLTIP_OFFSET } from '@/features/financials/lib/chart-frame';
-import { CENTRED_LABEL_FRAME } from '@/features/financials/lib/chart-marks';
+import {
+  AXIS_GAP,
+  LARGE_FRAME,
+  TOOLTIP_OFFSET,
+  valueToY,
+} from '@/features/financials/lib/chart-frame';
 import { resolveForecastZone } from '@/features/financials/lib/forecast-zone';
 import {
   describePeriodRange,
@@ -42,7 +46,8 @@ import type { ChartColumn, StatementChartSeries } from '@/features/financials/ty
 import { NO_VALUE, formatCompactFigure } from '@/lib/financial-number-format';
 
 // Geometry of the large chart (financials-statements.html, LARGE_FRAME): a 162px SVG, five rules
-// 32.5 apart, x labels centred 16 under the bottom rule, the y labels right-aligned 16 off the plot.
+// 32.5 apart, values on TradingView's 129px pane (8 … 137), x labels centred 16 under the bottom
+// rule, the y labels right-aligned 16 off the plot.
 const FRAME = LARGE_FRAME;
 const RULE_ROWS = FRAME.ruleRows;
 
@@ -63,11 +68,6 @@ interface GroupedBarChartProps extends GroupedBarChartFormatProps {
   /** 0 is the newest page. */
   pageFromNewest: number;
   onPageChange: (pageFromNewest: number) => void;
-  /**
-   * The Earnings tab's y labels (financials-charts.html, Y axis): centred on their rules.
-   * Statements and Statistics keep the Statements specimen's 1px offset.
-   */
-  centreAxisLabels?: boolean;
 }
 
 /**
@@ -90,7 +90,6 @@ export function GroupedBarChart({
   unit,
   forecastFromIndex = null,
   renderTooltip,
-  centreAxisLabels = false,
 }: GroupedBarChartProps) {
   const plotBoxRef = useRef<HTMLDivElement>(null);
   const axisRef = useRef<SVGGElement>(null);
@@ -113,8 +112,8 @@ export function GroupedBarChart({
   const axisWidth = useAxisWidth(axisRef, tickLabels.join('|'), hasValues && hasPlot);
   const plotWidth = hasValues ? Math.max(boxWidth - AXIS_GAP - axisWidth, 0) : boxWidth;
   const pitch = plotWidth / PERIODS_PER_PAGE;
-  const zeroY = RULE_ROWS[scale.zeroIndex];
-  const pixelsPerUnit = FRAME.bandHeight / scale.step;
+  // Bars of both signs start on the zero value row, as TradingView's.
+  const zeroY = valueToY(FRAME, scale, 0);
   // The bars take TradingView's column gap and spacer floor for the area (Layout, Phone).
   const barSlots = layoutBarSlots(pitch, series.length, resolveBarSlotOptions(columnGap));
   // An empty plot draws its rules alone (financials-charts.html, the empty specimen).
@@ -190,13 +189,7 @@ export function GroupedBarChart({
                         const value = entry.values[columnIndex];
                         const slot = barSlots[seriesIndex];
                         if (value === null || value === undefined || !slot) return null;
-                        const path = buildBarPath(
-                          columnLeft + slot.x,
-                          slot.width,
-                          zeroY,
-                          zeroY - value * pixelsPerUnit,
-                        );
-                        return path ? (
+                        return (
                           <path
                             key={`${column.id}:${entry.rowId}`}
                             className="fin-mark"
@@ -205,16 +198,22 @@ export function GroupedBarChart({
                                 '--s': `var(${entry.barColorVar ?? entry.colorVar})`,
                               } as CSSProperties
                             }
-                            d={path}
+                            d={buildBarPath(
+                              columnLeft + slot.x,
+                              slot.width,
+                              zeroY,
+                              valueToY(FRAME, scale, value),
+                              { isZeroAtTop: scale.zeroIndex === 0 },
+                            )}
                           />
-                        ) : null;
+                        );
                       });
                     })
                   : null}
                 {hasValues ? (
                   <g ref={axisRef}>
                     <ValueAxis
-                      frame={centreAxisLabels ? CENTRED_LABEL_FRAME : FRAME}
+                      frame={FRAME}
                       labels={tickLabels}
                       x={boxWidth}
                       boldIndex={null}

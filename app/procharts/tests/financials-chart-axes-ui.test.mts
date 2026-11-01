@@ -236,8 +236,12 @@ test('waterfalls: Revenue to profit conversion labels its axis, Capital structur
   const tops = [...split.matchAll(/class="fin-mark"[^>]*d="M[\d.]+ [\d.]+V([\d.]+)/g)].map(
     (match) => Number(match[1]),
   );
+  // NVDA's debt is under a pixel on that axis, so it draws TradingView's 1px bar on the market cap.
+  const debtHeight =
+    valueToY(SPLIT_FRAME, scale, marketCap) - valueToY(SPLIT_FRAME, scale, marketCap + debt);
+  assert.ok(debtHeight < 1);
   assert.equal(
     Math.min(...tops),
-    Math.round(valueToY(SPLIT_FRAME, scale, marketCap + debt) * 100) / 100,
+    Math.round((valueToY(SPLIT_FRAME, scale, marketCap) - 1) * 100) / 100,
   );
 });

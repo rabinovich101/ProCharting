@@ -2,7 +2,7 @@ import { StyleSheet, Text } from 'react-native';
 
 import type { ChartFrame } from '../../../../../procharts/features/financials/lib/chart-frame.ts';
 import { FIN_COLORS } from '../../lib/financials-colors';
-import { readRuleRow, roundCoordinate } from '../../lib/financials-view-models';
+import { readLabelRow, roundCoordinate } from '../../lib/financials-view-models';
 import type { ChartFont } from './chart-style';
 
 /**
@@ -59,7 +59,7 @@ export function ChartValueLabels({
     <>
       {labels.map((label, index) => {
         if (hiddenIndexes?.has(index)) return null;
-        const centreY = readRuleRow(frame, index) + frame.tickLabelOffset;
+        const centreY = readLabelRow(frame, index);
         return (
           <Text
             allowFontScaling={false}

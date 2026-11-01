@@ -175,7 +175,10 @@ financials and fund Profile", from TradingView's phone web pages (decision 12, r
   `resetKey` changes, and shows a seam once scrolled. Pills, toggles and segment buttons take
   `hitSlop` to a 44px touch height, the pill row reserving the 5px it overhangs.
 - **Shared code.** Screens reach the website's models only through
-  `lib/financials-view-models.ts` re-exports. `isExchangeTradedNote` moved to
+  `lib/financials-view-models.ts` re-exports. The chart frame is the website's (G2b): bars start
+  on `valueToY(frame, scale, 0)` (TradingView's value rows, no gap) and are at least 1px tall,
+  the y labels sit on `readLabelRow`, and the slot inset is slot / 22; the native charts read
+  them through the door, and their visual check against TradingView's phone pages is G5's. `isExchangeTradedNote` moved to
   `packages/scanner-core/src/financials/document.ts` (re-exported from the normalizer) because its
   old module pulls in normalizers this app's `noUncheckedIndexedAccess` rejects.
 - **Specs.** `tests/financials-route.ts` signs in against stubbed account services, lists AAOI,

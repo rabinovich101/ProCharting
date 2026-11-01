@@ -36,8 +36,8 @@ export const WATERFALL_HATCH_PERIOD = 12;
 export const DONUT_TRACK_COLOR_VAR = '--viz-estimate-mark';
 
 /**
- * The large frame with its y labels centred on their rule, as financials-charts.html's large chart
- * draws them: the Earnings tab, the Segments tab and the Dividends tab's paged chart. Statements
- * and Statistics keep the Statements specimen's 1px offset (`LARGE_FRAME`).
+ * `LARGE_FRAME` under the name the native charts import. TradingView sets every large chart's y
+ * labels on the same rows, so the Earnings, Segments and Dividends tabs no longer centre theirs on
+ * the rules; the web draws `LARGE_FRAME` for all of them. G5 drops the name.
  */
-export const CENTRED_LABEL_FRAME: ChartFrame = { ...LARGE_FRAME, tickLabelOffset: 0 };
+export const CENTRED_LABEL_FRAME: ChartFrame = LARGE_FRAME;

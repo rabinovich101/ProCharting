@@ -162,16 +162,17 @@ test.describe('signed in', () => {
       'Other',
     ]);
 
-    // 2025: four segments bottom-up from the base at 137 (Other has no 2025 value), one 116px bar
-    // centred on its year, clipped to a 2px top radius from the stack top to 4px under the base.
+    // 2025: four segments bottom-up from the zero value row at 137 (Other has no 2025 value), one
+    // 116px bar centred on its year, clipped to a 2px top radius from the stack top to 4px under
+    // the base. The top is TradingView's 14.53.
     const stack = await readStack(source, '2025');
     expect(stack).not.toBeNull();
-    expect(stack?.clip.slice(1)).toEqual([14.08, 116, 126.92, 2]);
+    expect(stack?.clip.slice(1)).toEqual([14.53, 116, 126.47, 2]);
     expect(stack?.segments.map(({ top, bottom }) => [top, bottom])).toEqual([
-      [71.11, 137],
-      [18.12, 71.11],
-      [14.41, 18.12],
-      [14.08, 14.41],
+      [71.12, 137],
+      [18.54, 71.12],
+      [14.85, 18.54],
+      [14.53, 14.85],
     ]);
     const seriesFills = await source
       .locator('.fin-legend .fin-dot')

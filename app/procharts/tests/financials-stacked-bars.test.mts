@@ -220,7 +220,7 @@ describe('listPositiveStackTotals', () => {
 });
 
 describe('layoutStackSegments', () => {
-  test('AAOI By source 2025: four segments from the base at 137, the outline 4px under it', () => {
+  test('AAOI By source 2025: four segments from the zero row at 137, the outline 4px under it', () => {
     const block = readReadyBlock('aaoi', 'source');
     const scale = buildBoundedValueScale(
       listPositiveStackTotals(block.series, block.columns.length),
@@ -231,19 +231,20 @@ describe('layoutStackSegments', () => {
       scale,
       LARGE_FRAME,
     );
-    // Other has no 2025 value, so it draws nothing.
+    // Other has no 2025 value, so it draws nothing. The top is TradingView's 14.53 (its stack
+    // wrap's 94.9406% of the 129px pane).
     assert.deepEqual(stack.segments, [
-      { seriesIndex: 0, top: 71.11, bottom: 137 },
-      { seriesIndex: 1, top: 18.12, bottom: 71.11 },
-      { seriesIndex: 2, top: 14.41, bottom: 18.12 },
-      { seriesIndex: 3, top: 14.08, bottom: 14.41 },
+      { seriesIndex: 0, top: 71.12, bottom: 137 },
+      { seriesIndex: 1, top: 18.54, bottom: 71.12 },
+      { seriesIndex: 2, top: 14.85, bottom: 18.54 },
+      { seriesIndex: 3, top: 14.53, bottom: 14.85 },
     ]);
-    assert.deepEqual(stack.outline, { top: 14.08, bottom: 141 });
+    assert.deepEqual(stack.outline, { top: 14.53, bottom: 141 });
     // The clip rect the gallery draws.
-    assert.equal(round(stack.outline!.bottom - stack.outline!.top), 126.92);
+    assert.equal(round(stack.outline!.bottom - stack.outline!.top), 126.47);
   });
 
-  test('AAOI By source 2019: five segments, the thinnest 0.06 tall', () => {
+  test('AAOI By source 2019: five segments, the thinnest 0.05 tall', () => {
     const block = readReadyBlock('aaoi', 'source');
     const scale = buildBoundedValueScale(
       listPositiveStackTotals(block.series, block.columns.length),
@@ -256,11 +257,11 @@ describe('layoutStackSegments', () => {
     assert.deepEqual(
       stack.segments.map(({ top, bottom }) => [top, round(bottom - top)]),
       [
-        [127.39, 9.61],
-        [88.51, 38.88],
-        [86.23, 2.28],
-        [86.17, 0.06],
-        [85.81, 0.36],
+        [126.97, 10.03],
+        [88.39, 38.58],
+        [86.12, 2.27],
+        [86.07, 0.05],
+        [85.7, 0.37],
       ],
     );
   });
@@ -272,12 +273,12 @@ describe('layoutStackSegments', () => {
       stack.segments.map((segment) => segment.seriesIndex),
       [3, 5],
     );
-    // 10 of 40 is one band: 137.5 − 32.5; the base stays 0.5 above zero.
-    assert.deepEqual(stack.segments[0], { seriesIndex: 3, top: 105, bottom: 137 });
-    assert.deepEqual(stack.segments[1], { seriesIndex: 5, top: 7.5, bottom: 105 });
+    // 10 of 40 is one band: 137 − 32.25, from the zero value row.
+    assert.deepEqual(stack.segments[0], { seriesIndex: 3, top: 104.75, bottom: 137 });
+    assert.deepEqual(stack.segments[1], { seriesIndex: 5, top: 8, bottom: 104.75 });
   });
 
-  test('a stack no taller than the base gap draws nothing, and an empty column has no outline', () => {
+  test('a segment that rounds to no height draws nothing, and an empty column has no outline', () => {
     const scale = buildBoundedValueScale([480e6]);
     assert.deepEqual(layoutStackSegments([1000], scale), { segments: [], outline: null });
     assert.deepEqual(layoutStackSegments([null, null], scale), { segments: [], outline: null });

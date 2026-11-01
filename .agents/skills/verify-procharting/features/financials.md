@@ -318,9 +318,9 @@ must leave the chart exactly as it was on Back.
     sideways wheel moves it; scrolled to its end Cash flow ends at 370 and takes a press. From
     there two ArrowLeft presses bring Income statement back in whole at x 20 (Chromium's own focus
     scroll would leave it at −57). Annual | Quarterly sits at x 20, 16 under the pills.
-  - Overview cards (AAOI): Performance bars at least 13 (13.28), Debt level and coverage at least
-    11.5 (11.84); Financial position's Assets and Liabilities touch (62.3 each). The fund
-    Profile's amount per distribution bars (SPY) are at least 25 (25.67).
+  - Overview cards (AAOI): Performance bars at least 13 (13.17), Debt level and coverage at least
+    11.5 (11.75); Financial position's Assets and Liabilities touch (62.3 each). The fund
+    Profile's amount per distribution bars (SPY) are at least 25 (25.45).
   - Revenue to profit conversion (AAOI, 2025): five columns at 390, named "… Gross profit 136.91 M
     USD, Expenses & adjustments −175.14 M USD, Net income −38.23 M USD"; labels break as
     TradingView's ("Expenses" / "&" / "adjustme" / "nts"), every line 2px or more from its
@@ -593,7 +593,18 @@ The support helpers:
   - `readPrePhase4FinancialsFixture` shows 37 and 34.
   - The Shift+Tab pair now runs from "Enterprise value to EBITDA ratio" to "Price to sales
     forward".
+- **Chart frame** (`financials.spec.ts`, `financials-overview.spec.ts`; TradingView's DetailsChart
+  pane, re-measured 2026-11-01): values map onto the 129px pane between the outer rules, value
+  rows 8 / 40.25 / 72.5 / 104.75 / 137 on cards and large charts. On Statements (AAOI Annual,
+  zero on the 4th rule) every bar of both signs starts on 104.75 and the y labels sit at
+  8.5 / 40.75 / 73 / 105.25 / 137.5 (`text.is-value` `y`); a card's at 7.5 / 39.75 / 72 / 104.25 /
+  136.5. Their glyphs land on TradingView's pixel rows (ink rows −4…4, 28…36, 61…69, 93…101,
+  125…133 under the pane's top at 1916, on Statements, Segments and Earnings). Grouped bars take
+  slot / 22 a side (Earnings 66.77 at 1916, TradingView 66.76); a 0 or a value under a pixel
+  draws a 1px bar (AAOI's 2019 operating cash flow).
 - **Overview Earnings** (`financials-overview.spec.ts`):
+  - The EPS card (zero in the middle) draws five grid rules and a regular 0.00, as TradingView's;
+    the Revenue card's zero, the bottom rule, is the ink baseline with a bold 0.00.
   - A card switches to Annual: the four newest years and the next, dated.
   - Without the quote document Annual is disabled and Quarterly is dated as in Phase 3.
 - **Overview profile and Segment revenue** (`financials-overview.spec.ts`, AAOI):
@@ -638,7 +649,8 @@ The support helpers:
   - The blocks are regions named "By source" and "By country"; each chart is the `img` named
     "By source revenue, stacked by segment, 2019 to 2025".
   - A year's stack is the `g[clip-path]` centred on its year label. AAOI 2025 By source: clip
-    rect y 14.08, width 116, height 126.92, rx 2; four segments from the base at 137, no "Other".
+    rect y 14.53 (TradingView's top), width 116, height 126.47, rx 2; four segments from the
+    zero value row at 137, no "Other".
   - "Earlier periods" pages one block (2012–2018, then 2010–2016) while the other stays, and the
     axis labels stay 480.00 M … 0.00.
   - Hover a column for the tooltip. By country's box bottom sits 4px above the top rule (SVG

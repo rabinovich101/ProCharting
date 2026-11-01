@@ -108,13 +108,13 @@ test('Statements draws its paged chart above the pills on the gallery rows', asy
   const rules = await readRules(chart);
   expect(rules.map((rule) => rule.y)).toEqual([7, 40, 72, 105, 137]);
 
-  // The y labels centre 1 under their rows (Statements' offset), right-aligned to the edge.
+  // The y labels on TradingView's label rows (the value rows + 0.5), right-aligned to the edge.
   const labels = await readLabels(chart);
   const ticks = ['600.00\u202FM', '400.00\u202FM', '200.00\u202FM', '0.00', '−200.00\u202FM'];
   ticks.forEach((text, index) => {
     const { box, glyphs } = findLabel(labels, text);
     expect(box.height).toBe(17);
-    expect(box.y + box.height / 2).toBe([8.5, 41, 73.5, 106, 138.5][index]);
+    expect(box.y + box.height / 2).toBe([8.5, 40.75, 73, 105.25, 137.5][index]);
     expect(glyphs.x + glyphs.width).toBeCloseTo(CONTENT_WIDTH, 0);
   });
 

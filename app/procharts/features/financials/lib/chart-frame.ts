@@ -1,7 +1,8 @@
 /**
  * The frames the Financials charts draw in (design/gallery/components/financials-charts.html
- * § shared geometry): five value rows 32.5 apart, where the 1px rules land, the x label row, and
- * how a value maps to a row. Pure, so the specimens' numbers are unit-tested.
+ * § shared geometry): five 1px rules 32.5 apart, the value rows a value maps onto (TradingView's
+ * 129px pane between the outer rules), the y label rows and the x label row. Pure, so the
+ * specimens' numbers are unit-tested.
  */
 import type { SpanScale, ValueScale } from './scale.ts';
 
@@ -11,17 +12,27 @@ export type FrameRows = readonly [number, number, number, number, number];
 export interface ChartFrame {
   /** SVG height with one x label line. */
   height: number;
-  /** Value rows, top first: values map onto these, and the y labels centre on them. */
+  /** The rules' centres, top first: the hover band and the tooltip notch read them. */
   ruleRows: FrameRows;
-  /** Where the 1px rules are drawn: the value rows, or the pixel row under each on a card. */
+  /** Where the 1px rules are drawn: the rules' centres, or the pixel row under each on a card. */
   gridRows: FrameRows;
-  /** Distance between two value rows. */
+  /**
+   * Value rows, top first: values map onto these, and bars start on the zero one. TradingView's
+   * pane (its 129px `.chart`) runs from under the top rule's pixel row to the bottom rule's, so
+   * the rows are 32.25 apart: 8 / 40.25 / 72.5 / 104.75 / 137 on a card and a large chart.
+   */
+  valueRows: FrameRows;
+  /** Distance between two rules. */
   bandHeight: number;
   /** Centre of the first x label line; `null` draws no x labels (Capital structure). */
   xLabelRow: number | null;
   /** A wrapped x label's next line sits this far under the previous one. */
   xLabelLeading: number;
-  /** The y labels sit this far under their row (Statements: 1). */
+  /**
+   * A y label's centre sits this far under its value row. TradingView's label box starts 8 above
+   * the row and its text 1 under the box's top: 13px text on a card (−0.5), 15px on a large chart
+   * (0.5).
+   */
   tickLabelOffset: number;
   /** Zero is the ink baseline with a bold label (cards); large charts keep the grid tone. */
   hasBaseline: boolean;
@@ -32,35 +43,47 @@ export const AXIS_GAP = 16;
 /** A column tooltip's box ends this far above the top rule; its notch points at the rule. */
 export const TOOLTIP_OFFSET = 4;
 
-/** Statements and Statistics (financials-statements.html): 162 tall, x labels 12/17. */
+/** TradingView's value rows on its 129px pane, a card's and a large chart's alike. */
+const PANE_VALUE_ROWS: FrameRows = [8, 40.25, 72.5, 104.75, 137];
+
+/**
+ * Statements, Statistics, Earnings, Segments and the Dividends tab (financials-statements.html):
+ * 162 tall, x labels 12/17, the rules on 7.5 … 137.5 and the y labels on 8.5 … 137.5.
+ */
 export const LARGE_FRAME: ChartFrame = {
   height: 162,
   ruleRows: [7.5, 40, 72.5, 105, 137.5],
   gridRows: [7.5, 40, 72.5, 105, 137.5],
+  valueRows: PANE_VALUE_ROWS,
   bandHeight: 32.5,
   xLabelRow: 153.5,
   xLabelLeading: 17,
-  tickLabelOffset: 1,
+  tickLabelOffset: 0.5,
   hasBaseline: false,
 };
 
-/** Overview cards: 161 tall, axis and x labels 11/16, rules on pixel rows 7/40/72/105/137. */
+/**
+ * Overview cards: 161 tall, axis and x labels 11/16, rules on pixel rows 7/40/72/105/137, the y
+ * labels on 7.5 … 136.5.
+ */
 export const CARD_FRAME: ChartFrame = {
   height: 161,
   ruleRows: [7.5, 40, 72.5, 105, 137.5],
   gridRows: [7.5, 40.5, 72.5, 105.5, 137.5],
+  valueRows: PANE_VALUE_ROWS,
   bandHeight: 32.5,
   xLabelRow: 153,
   xLabelLeading: 16,
-  tickLabelOffset: 0,
+  tickLabelOffset: -0.5,
   hasBaseline: true,
 };
 
-/** Capital structure: 131 tall, no labels, zero on the bottom rule at 130. */
+/** Capital structure: 131 tall, no labels, its pane from 1 to the zero row at 130. */
 export const SPLIT_FRAME: ChartFrame = {
   height: 131,
   ruleRows: [0, 32.5, 65, 97.5, 130],
   gridRows: [0.5, 33, 65.5, 98, 130.5],
+  valueRows: [1, 33.25, 65.5, 97.75, 130],
   bandHeight: 32.5,
   xLabelRow: null,
   xLabelLeading: 16,
@@ -69,24 +92,46 @@ export const SPLIT_FRAME: ChartFrame = {
 };
 
 /**
- * The frame's value row `index` (0 is the top rule). An index outside 0–4 is a scale bug, so it
- * throws rather than drawing at `NaN`.
+ * Row `index` of `rows`. An index outside 0–4 is a scale bug, so it throws rather than drawing at
+ * `NaN`.
  */
-export const readRuleRow = (frame: ChartFrame, index: number): number => {
-  const row = frame.ruleRows[index];
-  if (row === undefined) throw new RangeError(`No rule row ${index}: a frame has rows 0 to 4`);
+const readRow = (rows: FrameRows, index: number, kind: string): number => {
+  const row = rows[index];
+  if (row === undefined) throw new RangeError(`No ${kind} row ${index}: a frame has rows 0 to 4`);
   return row;
 };
 
-/** The row of a value on a zero-anchored axis: P/S 6.15 on a 1.6 step, zero at 137.5 → 12.58. */
-export const valueToY = (frame: ChartFrame, scale: ValueScale, value: number): number =>
-  readRuleRow(frame, scale.zeroIndex) - (value * frame.bandHeight) / scale.step;
+/** The centre of the frame's rule `index` (0 is the top rule). */
+export const readRuleRow = (frame: ChartFrame, index: number): number =>
+  readRow(frame.ruleRows, index, 'rule');
 
-/** The row of a value on a span axis: −8.39% on −8 … −76 (step 17) → 8.25. */
+/** The frame's value row `index` (0 is the top rule's value). */
+export const readValueRow = (frame: ChartFrame, index: number): number =>
+  readRow(frame.valueRows, index, 'value');
+
+/** Distance between two value rows: 32.25 on TradingView's pane. */
+const readValueBand = (frame: ChartFrame): number =>
+  (frame.valueRows[4] - frame.valueRows[0]) / (frame.valueRows.length - 1);
+
+/**
+ * The centre of the y label of rule `index`: its value row plus the frame's offset (Statements'
+ * 8.5 / 40.75 / 73 / 105.25 / 137.5, a card's 7.5 / 39.75 / 72 / 104.25 / 136.5).
+ */
+export const readLabelRow = (frame: ChartFrame, index: number): number =>
+  readValueRow(frame, index) + frame.tickLabelOffset;
+
+/**
+ * The row of a value on a zero-anchored axis: P/S 6.15 on a 1.6 step, zero at 137 → 13.04. Bars
+ * start on `valueToY(frame, scale, 0)`, the zero value row.
+ */
+export const valueToY = (frame: ChartFrame, scale: ValueScale, value: number): number =>
+  readValueRow(frame, scale.zeroIndex) - (value * readValueBand(frame)) / scale.step;
+
+/** The row of a value on a span axis: −8.39% on −8 … −76 (step 17) → 8.74. */
 export const spanValueToY = (frame: ChartFrame, scale: SpanScale, value: number): number => {
   const top = scale.ticks[0];
   if (top === undefined) throw new RangeError('A span axis has five rules; this one has none');
-  return frame.ruleRows[0] + ((top - value) * frame.bandHeight) / scale.step;
+  return frame.valueRows[0] + ((top - value) * readValueBand(frame)) / scale.step;
 };
 
 export interface PlotSpan {
@@ -207,16 +252,17 @@ export const wrapMeasuredPeriodLabel = (
 
 /**
  * The fund Profile's amount per distribution chart (financials-profile.html § Dividends): 162
- * tall, four 32.5 bands on crisp pixel rows (8.5 … 138.5), the x labels on 154, every rule in the
- * grid tone.
+ * tall, four 32.5 bands on crisp pixel rows (8.5 … 138.5), its pane from 9 to 138, the y labels
+ * 12/17 on 9.5 … 138.5 and the x labels on 154, every rule in the grid tone.
  */
 export const FUND_DIVIDENDS_FRAME: ChartFrame = {
   height: 162,
   ruleRows: [8.5, 41, 73.5, 106, 138.5],
   gridRows: [8.5, 41.5, 73.5, 106.5, 138.5],
+  valueRows: [9, 41.25, 73.5, 105.75, 138],
   bandHeight: 32.5,
   xLabelRow: 154,
   xLabelLeading: 17,
-  tickLabelOffset: 0,
+  tickLabelOffset: 0.5,
   hasBaseline: false,
 };

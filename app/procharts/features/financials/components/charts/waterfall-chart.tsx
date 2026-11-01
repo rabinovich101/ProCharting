@@ -69,7 +69,6 @@ export function WaterfallChart({ title, variant, steps, currency }: WaterfallCha
   const pitch = layout.columnCount > 0 ? plot.width / layout.columnCount : 0;
   const columnCenter = (column: number) => plot.left + (column + 0.5) * pitch;
   const slot = layoutBarSlots(pitch, 1, WATERFALL_SLOT)[0];
-  const zeroGridY = frame.gridRows[scale.zeroIndex];
   const toY = (value: number) => valueToY(frame, scale, value);
 
   // One label per column: the column's first step names it.
@@ -167,15 +166,11 @@ export function WaterfallChart({ title, variant, steps, currency }: WaterfallCha
             {slot
               ? layout.bars.map((bar) => {
                   const x = plot.left + bar.column * pitch + slot.x;
-                  // A level stands on the baseline's edge; a delta hangs between running totals.
-                  const path =
-                    bar.from === 0
-                      ? buildBarPath(x, slot.width, zeroGridY, toY(bar.to), { radius: 0 })
-                      : buildBarPath(x, slot.width, toY(bar.from), toY(bar.to), {
-                          radius: 0,
-                          zeroGap: 0,
-                        });
-                  if (!path) return null;
+                  // A level stands on the zero value row; a delta hangs between running totals.
+                  const path = buildBarPath(x, slot.width, toY(bar.from), toY(bar.to), {
+                    radius: 0,
+                    isZeroAtTop: bar.from === 0 && scale.zeroIndex === 0,
+                  });
                   return (
                     <Fragment key={bar.id}>
                       <path

@@ -19,7 +19,6 @@ import { useChartHover } from '@/features/financials/components/charts/use-chart
 import { usePlotBoxWidth } from '@/features/financials/components/charts/use-plot-box';
 import { useColumnGap } from '@/features/financials/hooks/use-column-gap';
 import { AXIS_GAP, LARGE_FRAME, TOOLTIP_OFFSET } from '@/features/financials/lib/chart-frame';
-import { CENTRED_LABEL_FRAME } from '@/features/financials/lib/chart-marks';
 import {
   buildBoundedValueScale,
   formatScaleTick,
@@ -161,7 +160,7 @@ export function StackedBarChart({
             })}
             <g ref={axisRef}>
               <ValueAxis
-                frame={CENTRED_LABEL_FRAME}
+                frame={FRAME}
                 labels={tickLabels}
                 x={boxWidth}
                 boldIndex={null}

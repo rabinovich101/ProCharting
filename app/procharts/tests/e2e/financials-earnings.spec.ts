@@ -604,7 +604,7 @@ test.describe('signed in', () => {
     await expect(financialsView(page).locator('.fin-metric-block')).toHaveCount(0);
   });
 
-  test('the value axis: the widest label as rendered sits 16px off the plot, each label on its rule', async ({
+  test("the value axis: the widest label as rendered sits 16px off the plot, each label on TradingView's row", async ({
     page,
   }) => {
     // No analyst coverage: 4.80 … −1.60, whose narrow 1s are where a proportional-figure measure
@@ -639,6 +639,11 @@ test.describe('signed in', () => {
       };
     });
     expect(geometry.gap).toBeCloseTo(16, 0);
-    for (const offset of geometry.offsets) expect(Math.abs(offset)).toBeLessThanOrEqual(0.5);
+    // TradingView's label rows (its value rows + 0.5, as Statements'), not the rules: 1, 0.75,
+    // 0.5, 0.25 and 0 under the rules at 7.5 / 40 / 72.5 / 105 / 137.5.
+    const underRule = [1, 0.75, 0.5, 0.25, 0];
+    geometry.offsets.forEach((offset, index) =>
+      expect(Math.abs(offset - underRule[index])).toBeLessThanOrEqual(0.5),
+    );
   });
 });
