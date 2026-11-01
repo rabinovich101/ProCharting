@@ -21,10 +21,10 @@ export interface FinancialsHeaderProps {
 
 /**
  * The view's header (financials-view.html): logo, title, kind, then Back to chart, TradingView's
- * icon-only × at every width. Hosted in `header.chart-topbar` as an overlay over the 49px toolbar
- * strip; it is 56px tall, so its last 7px cover the top of the view (`.fin-view` pads them away).
- * It ends `rightInset` px from the right, where the analysis area ends, so its own width is the
- * analysis area's.
+ * icon-only close cross at every width. Hosted in `header.chart-topbar` as an overlay over the
+ * 49px toolbar strip; it is 56px tall, so its last 7px cover the top of the view (`.fin-view` pads
+ * them away). It ends `rightInset` px from the right, where the analysis area ends, so its own
+ * width is the analysis area's.
  */
 export function FinancialsHeader({
   title,

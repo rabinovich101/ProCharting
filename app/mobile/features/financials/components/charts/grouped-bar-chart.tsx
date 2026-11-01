@@ -13,7 +13,6 @@ import {
   AXIS_GAP,
   buildBarPath,
   buildBoundedValueScale,
-  CENTRED_LABEL_FRAME,
   describePeriodRange,
   formatCompactFigure,
   formatScaleTick,
@@ -74,8 +73,6 @@ export interface GroupedBarChartProps {
   forecastFromIndex?: number | null;
   /** The selected column's tooltip rows (index into `columns`), in place of the series rows. */
   renderTooltip?: (columnIndex: number) => ReactNode;
-  /** The y labels centred on their rules (Earnings); Statements and Statistics sit 1 under. */
-  centreAxisLabels?: boolean;
   testID?: string;
 }
 
@@ -106,7 +103,6 @@ export function GroupedBarChart({
   unit,
   forecastFromIndex = null,
   renderTooltip,
-  centreAxisLabels = false,
   testID,
 }: GroupedBarChartProps): React.JSX.Element {
   const chartId = useId();
@@ -225,7 +221,7 @@ export function GroupedBarChart({
         <>
           {hasValues ? (
             <ChartValueLabels
-              frame={centreAxisLabels ? CENTRED_LABEL_FRAME : FRAME}
+              frame={FRAME}
               labels={tickLabels}
               edgeX={boxWidth}
               anchor="right"
@@ -244,7 +240,7 @@ export function GroupedBarChart({
           />
         </>
       ) : null,
-    [isLaidOut, hasValues, centreAxisLabels, tickLabels, boxWidth, pitch, visibleColumns, labelLines, firstSlot],
+    [isLaidOut, hasValues, tickLabels, boxWidth, pitch, visibleColumns, labelLines, firstSlot],
   );
 
   const [selection, setSelection] = useChartSelection<GroupedBarSelection>(chartId);

@@ -321,7 +321,7 @@ export const roundCoordinate = (value: number) => Math.round(value * 100) / 100;
 
 /**
  * A box edge on the nearest device pixel row, half up, as Chromium paints TradingView's bar boxes:
- * 104.75 → 105 at a pixel ratio of 1 and of 2; 70.641 → 71 at 1, 70.5 at 2.
+ * 104.75 gives 105 at a pixel ratio of 1 and of 2; 70.641 gives 71 at 1, 70.5 at 2.
  */
 export const snapToDevicePixel = (value: number, pixelRatio: number) =>
   Math.round(value * pixelRatio) / pixelRatio;
@@ -381,7 +381,7 @@ export const readBarEnds = (
  * A bar from the zero row to its value (`readBarEnds`), 2px rounded on the end away from zero, as
  * TradingView's DetailsChart bar. A waterfall step passes its running total as the zero row, with
  * no radius. With a pixel ratio the edges then snap to device pixels and the radius follows the
- * snapped box, as a CSS radius clamps: 70.641 … 104.75 at a ratio of 1 fills rows 71 to 104.
+ * snapped box, as a CSS radius clamps: 70.641 to 104.75 at a ratio of 1 fills rows 71 to 104.
  */
 export const buildBarPath = (
   x: number,

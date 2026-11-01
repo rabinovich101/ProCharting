@@ -38,9 +38,9 @@ const withLabelMeasure = <T>(
 /**
  * A y label column as rendered: the widest `<text>` under `axisRef`, tabular figures, the bold zero
  * and the axis tracking included, rounded up to a layout unit as Chromium sizes TradingView's
- * max-content label column ("−76%" 32.828125, not 32.9). The labels sit at the SVG edge whatever
- * the plot width, so measuring them never moves them. Measured again once the fonts have loaded
- * and when the pixel ratio changes; `labelsKey` and `isMounted` re-run it.
+ * max-content label column ("-76%" with a U+2212 minus: 32.828125, not 32.9). The labels sit at
+ * the SVG edge whatever the plot width, so measuring them never moves them. Measured again once
+ * the fonts have loaded and when the pixel ratio changes; `labelsKey` and `isMounted` re-run it.
  */
 export const useAxisWidth = (
   axisRef: RefObject<SVGGElement | null>,

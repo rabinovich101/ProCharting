@@ -13,7 +13,7 @@ export const readRuleTop = (row: number): number => Math.round(row - 0.5);
 
 /**
  * The frame's grid row `index` (0 is the top rule): where its 1px rule is drawn. An index outside
- * 0–4 is a scale bug, so it throws, as `readRuleRow` does.
+ * 0 to 4 is a scale bug, so it throws, as `readRuleRow` does.
  */
 export const readGridRow = (frame: ChartFrame, index: number): number => {
   const row = frame.gridRows[index];

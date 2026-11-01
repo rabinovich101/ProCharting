@@ -32,7 +32,7 @@ export interface ChartWindow {
 /**
  * TradingView's filmstrip rule (`hasOverflow`: more columns than its seven `visibleItems`): more
  * than seven columns page by seven from the newest between the two pagers; seven or fewer draw no
- * pagers, the plot takes their space and the columns divide it (CRWV's four years are 4 × 356.66
+ * pagers, the plot takes their space and the columns divide it (CRWV's four years are 4 x 356.66
  * at 1916, ACHR's one year one column across the plot).
  */
 export const resolveChartWindow = (columnCount: number, pageFromNewest: number): ChartWindow => {

@@ -64,9 +64,10 @@ interface StackedBarSelection {
  * 116) wide and centred in TradingView's column gap, stacking the year's values above zero
  * bottom-up in series order, square, inside one outline clipped to a 2px top radius. The plot is
  * the content width less the y label column (its widest label, measured) and the 16 gap; the y
- * labels centre on their rules, right-aligned to the chart's right edge. The axis spans the largest
- * positive column total of every year held, so paging never moves it. Seven years or more page
- * seven at a time under the pagers; a shorter history has no pagers and its years divide the plot.
+ * labels sit on the frame's label rows (`readLabelRow`), right-aligned to the chart's right edge.
+ * The axis spans the largest positive column total of every year held, so paging never moves it.
+ * More than seven years page seven at a time under the pagers; seven or fewer have no pagers and
+ * the years divide the plot.
  * A tap on a column selects it: the band, and the tooltip of every series with a value (DESIGN.md
  * Selection and tooltips). Under the plot, the pagers and the legend.
  */

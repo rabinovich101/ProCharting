@@ -1,8 +1,8 @@
 /**
- * The frames the Financials charts draw in (design/gallery/components/financials-charts.html
- * § shared geometry): five 1px rules 32.5 apart, the value rows a value maps onto (TradingView's
- * 129px pane between the outer rules), the y label rows and the x label row. Pure, so the
- * specimens' numbers are unit-tested.
+ * The frames the Financials charts draw in (design/gallery/components/financials-charts.html,
+ * section shared geometry): five 1px rules 32.5 apart, the value rows a value maps onto
+ * (TradingView's 129px pane between the outer rules), the y label rows and the x label row. Pure,
+ * so the specimens' numbers are unit-tested.
  */
 import type { SpanScale, ValueScale } from './scale.ts';
 
@@ -15,9 +15,10 @@ export interface ChartFrame {
   /** The rules' centres, top first: the hover band and the tooltip notch read them. */
   ruleRows: FrameRows;
   /**
-   * Where the 1px rules are drawn: the centres of TradingView's 1px rule boxes (−1 / 31.5 / 64 /
+   * Where the 1px rules are drawn: the centres of TradingView's 1px rule boxes (-1 / 31.5 / 64 /
    * 96.5 / 129 from its pane's top). `crispEdges` snaps them to device pixels as Chromium snaps
-   * those boxes: rows 7 / 40 / 72 / 105 / 137 at a pixel ratio of 1, 39.5–40.5 and 104.5–105.5 at 2.
+   * those boxes: rows 7 / 40 / 72 / 105 / 137 at a pixel ratio of 1, 39.5-40.5 and 104.5-105.5
+   * at 2.
    */
   gridRows: FrameRows;
   /**
@@ -26,15 +27,13 @@ export interface ChartFrame {
    * the rows are 32.25 apart: 8 / 40.25 / 72.5 / 104.75 / 137 on a card and a large chart.
    */
   valueRows: FrameRows;
-  /** Distance between two rules. */
-  bandHeight: number;
   /** Centre of the first x label line; `null` draws no x labels (Capital structure). */
   xLabelRow: number | null;
   /** A wrapped x label's next line sits this far under the previous one. */
   xLabelLeading: number;
   /**
    * A y label's centre sits this far under its value row. TradingView's label box starts 8 above
-   * the row and its text 1 under the box's top: 13px text on a card (−0.5), 15px on a large chart
+   * the row and its text 1 under the box's top: 13px text on a card (-0.5), 15px on a large chart
    * (0.5).
    */
   tickLabelOffset: number;
@@ -52,14 +51,13 @@ const PANE_VALUE_ROWS: FrameRows = [8, 40.25, 72.5, 104.75, 137];
 
 /**
  * Statements, Statistics, Earnings, Segments and the Dividends tab (financials-statements.html):
- * 162 tall, x labels 12/17, the rules on 7.5 … 137.5 and the y labels on 8.5 … 137.5.
+ * 162 tall, x labels 12/17, the rules on 7.5 to 137.5 and the y labels on 8.5 to 137.5.
  */
 export const LARGE_FRAME: ChartFrame = {
   height: 162,
   ruleRows: [7.5, 40, 72.5, 105, 137.5],
   gridRows: [7.5, 40, 72.5, 105, 137.5],
   valueRows: PANE_VALUE_ROWS,
-  bandHeight: 32.5,
   xLabelRow: 153.5,
   xLabelLeading: 17,
   tickLabelOffset: 0.5,
@@ -67,15 +65,14 @@ export const LARGE_FRAME: ChartFrame = {
 };
 
 /**
- * Overview cards: 161 tall, axis and x labels 11/16, the rules on 7.5 … 137.5 as a large chart's,
- * the y labels on 7.5 … 136.5.
+ * Overview cards: 161 tall, axis and x labels 11/16, the rules on 7.5 to 137.5 as a large
+ * chart's, the y labels on 7.5 to 136.5.
  */
 export const CARD_FRAME: ChartFrame = {
   height: 161,
   ruleRows: [7.5, 40, 72.5, 105, 137.5],
   gridRows: [7.5, 40, 72.5, 105, 137.5],
   valueRows: PANE_VALUE_ROWS,
-  bandHeight: 32.5,
   xLabelRow: 153,
   xLabelLeading: 16,
   tickLabelOffset: -0.5,
@@ -88,7 +85,6 @@ export const SPLIT_FRAME: ChartFrame = {
   ruleRows: [0, 32.5, 65, 97.5, 130],
   gridRows: [0.5, 33, 65.5, 98, 130.5],
   valueRows: [1, 33.25, 65.5, 97.75, 130],
-  bandHeight: 32.5,
   xLabelRow: null,
   xLabelLeading: 16,
   tickLabelOffset: 0,
@@ -96,8 +92,8 @@ export const SPLIT_FRAME: ChartFrame = {
 };
 
 /**
- * Row `index` of `rows`. An index outside 0–4 is a scale bug, so it throws rather than drawing at
- * `NaN`.
+ * Row `index` of `rows`. An index outside 0 to 4 is a scale bug, so it throws rather than drawing
+ * at `NaN`.
  */
 const readRow = (rows: FrameRows, index: number, kind: string): number => {
   const row = rows[index];
@@ -125,13 +121,13 @@ export const readLabelRow = (frame: ChartFrame, index: number): number =>
   readValueRow(frame, index) + frame.tickLabelOffset;
 
 /**
- * The row of a value on a zero-anchored axis: P/S 6.15 on a 1.6 step, zero at 137 → 13.04. Bars
- * start on `valueToY(frame, scale, 0)`, the zero value row.
+ * The row of a value on a zero-anchored axis: P/S 6.15 on a 1.6 step, zero at 137, gives 13.04.
+ * Bars start on `valueToY(frame, scale, 0)`, the zero value row.
  */
 export const valueToY = (frame: ChartFrame, scale: ValueScale, value: number): number =>
   readValueRow(frame, scale.zeroIndex) - (value * readValueBand(frame)) / scale.step;
 
-/** The row of a value on a span axis: −8.39% on −8 … −76 (step 17) → 8.74. */
+/** The row of a value on a span axis: -8.39% on -8 to -76 (step 17) gives 8.74. */
 export const spanValueToY = (frame: ChartFrame, scale: SpanScale, value: number): number => {
   const top = scale.ticks[0];
   if (top === undefined) throw new RangeError('A span axis has five rules; this one has none');
@@ -256,15 +252,14 @@ export const wrapMeasuredPeriodLabel = (
 
 /**
  * The fund Profile's amount per distribution chart (financials-profile.html § Dividends): 162
- * tall, four 32.5 bands (the rules on 8.5 … 138.5), its pane from 9 to 138, the y labels 12/17 on
- * 9.5 … 138.5 and the x labels on 154, every rule in the grid tone.
+ * tall, four 32.5 bands (the rules on 8.5 to 138.5), its pane from 9 to 138, the y labels 12/17
+ * on 9.5 to 138.5 and the x labels on 154, every rule in the grid tone.
  */
 export const FUND_DIVIDENDS_FRAME: ChartFrame = {
   height: 162,
   ruleRows: [8.5, 41, 73.5, 106, 138.5],
   gridRows: [8.5, 41, 73.5, 106, 138.5],
   valueRows: [9, 41.25, 73.5, 105.75, 138],
-  bandHeight: 32.5,
   xLabelRow: 154,
   xLabelLeading: 17,
   tickLabelOffset: 0.5,

@@ -2,8 +2,8 @@
  * The Financials view's glyphs, drawn on the financials-*.html gallery pages
  * (design/gallery/components/financials-view.html, the shared sprite). One map so the view,
  * the statement table and the Metrics menu draw the same paths. Back, both searches, share, help,
- * define, the section heading's arrow and the ••• are TradingView's filled paths, copied from its
- * in-chart view (re-measured 2026-11-01).
+ * define, the section heading's arrow and the More dots are TradingView's filled paths, copied
+ * from its in-chart view (re-measured 2026-11-01).
  */
 import type { ReactNode, SVGProps } from 'react';
 

@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
+import { subscribeToPixelRatio } from '../features/financials/components/charts/use-device-pixel-ratio.ts';
 import { SPLIT_FRAME, valueToY } from '../features/financials/lib/chart-frame.ts';
 import { buildOverviewModel } from '../features/financials/lib/overview-view-model.ts';
 import { buildBoundedValueScale } from '../features/financials/lib/scale.ts';
@@ -246,4 +247,80 @@ test('waterfalls: Revenue to profit conversion labels its axis, Capital structur
     tops.sort((a, b) => a - b),
     [Math.round(marketCapRow - 2), Math.round(marketCapRow)],
   );
+});
+
+// `useDevicePixelRatio`'s store: a `(resolution: Ndppx)` query fires once when the ratio leaves N
+// (a browser zoom, a move to another screen), so each change moves the listener to a query on
+// the new ratio.
+test('the pixel ratio subscription listens anew after every change and stops on unsubscribe', () => {
+  /** A media query list that keeps its listeners, as `window.matchMedia` returns one. */
+  class FakeMediaQueryList {
+    readonly listeners = new Set<() => void>();
+    constructor(readonly media: string) {}
+    addEventListener(_type: string, listener: () => void) {
+      this.listeners.add(listener);
+    }
+    removeEventListener(_type: string, listener: () => void) {
+      this.listeners.delete(listener);
+    }
+  }
+  const queries: FakeMediaQueryList[] = [];
+  const fakeWindow = {
+    devicePixelRatio: 1,
+    matchMedia: (media: string) => {
+      const query = new FakeMediaQueryList(media);
+      queries.push(query);
+      return query;
+    },
+  };
+  /** Fires the change event on query `index`, as the browser does when the ratio leaves it. */
+  const fireChange = (index: number) => {
+    for (const listener of [...(queries[index]?.listeners ?? [])]) listener();
+  };
+  const globals = globalThis as { window?: unknown };
+  const hadWindow = 'window' in globals;
+  const previousWindow = globals.window;
+  globals.window = fakeWindow;
+  try {
+    let changeCount = 0;
+    const unsubscribe = subscribeToPixelRatio(() => {
+      changeCount += 1;
+    });
+    assert.deepEqual(
+      queries.map((query) => [query.media, query.listeners.size]),
+      [['(resolution: 1dppx)', 1]],
+    );
+
+    fakeWindow.devicePixelRatio = 2;
+    fireChange(0);
+    assert.equal(changeCount, 1);
+    assert.deepEqual(
+      queries.map((query) => [query.media, query.listeners.size]),
+      [
+        ['(resolution: 1dppx)', 0],
+        ['(resolution: 2dppx)', 1],
+      ],
+    );
+
+    fakeWindow.devicePixelRatio = 1.25;
+    fireChange(1);
+    assert.equal(changeCount, 2);
+    assert.deepEqual(
+      queries.map((query) => [query.media, query.listeners.size]),
+      [
+        ['(resolution: 1dppx)', 0],
+        ['(resolution: 2dppx)', 0],
+        ['(resolution: 1.25dppx)', 1],
+      ],
+    );
+
+    unsubscribe();
+    assert.deepEqual(
+      queries.map((query) => query.listeners.size),
+      [0, 0, 0],
+    );
+  } finally {
+    if (hadWindow) globals.window = previousWindow;
+    else delete globals.window;
+  }
 });

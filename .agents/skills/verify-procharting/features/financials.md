@@ -461,7 +461,8 @@ The support helpers:
   `financials-statistics.spec.ts` (15), `financials-overview.spec.ts` (25),
   `financials-earnings.spec.ts` (15), `financials-dividends.spec.ts` (7),
   `financials-segments.spec.ts` (12), `financials-profile.spec.ts` (11, one with touch) and
-  `financials-phone.spec.ts` (17, at 390 × 844 with `isMobile` and `hasTouch`).
+  `financials-phone.spec.ts` (17, at 390 × 844 with `isMobile` and `hasTouch`), then
+  `financials-device-pixel-ratio.spec.ts` (1, a real device pixel ratio of 2 at 1916 × 1038).
   `financials.spec.ts` declares 19 `test(` calls; one of them runs at two widths, hence 20.
 - **Clock:** the specs from Phase 3 on call `installFinancialsFixtureClock(page)` (2026-10-10).
   Without it, a week after the fixtures' latest close the settled close is dropped and the price
@@ -617,7 +618,11 @@ The support helpers:
   and stack edge snaps to a whole device pixel, as Chromium paints TradingView's CSS bar boxes
   (the path's `d` starts `M… 105`), and the card rules are centred on 40 and 105 as Statements'.
   Judge DPR 2 only with `--force-device-scale-factor=2` and `viewport: null`: Playwright's
-  `deviceScaleFactor` emulation paints TradingView's boxes on whole CSS pixels. The y labels sit at
+  `deviceScaleFactor` emulation paints TradingView's boxes on whole CSS pixels.
+  `financials-device-pixel-ratio.spec.ts` runs that way (its own context, since the project's
+  device sets the factor): AAOI's Performance bars end on TradingView's DPR-2 rows (70.5 / 105,
+  105 / 113.5, 69 / 105, 105 / 115.5, 69.5 / 105), every Overview card and Statements bar edge sits
+  on a half pixel and Performance's y label column rounds up to a 128th. The y labels sit at
   8.5 / 40.75 / 73 / 105.25 / 137.5 (`text.is-value` `y`); a card's at 7.5 / 39.75 / 72 / 104.25 /
   136.5. Their glyphs land on TradingView's pixel rows (ink rows −4…4, 28…36, 61…69, 93…101,
   125…133 under the pane's top at 1916, on Statements, Segments and Earnings). Grouped bars take

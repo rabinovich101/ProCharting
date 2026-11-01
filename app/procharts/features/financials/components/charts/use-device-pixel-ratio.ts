@@ -6,19 +6,19 @@ import { useSyncExternalStore } from 'react';
  * Calls `onChange` whenever the device pixel ratio changes (a browser zoom, a move to another
  * screen): a media query on the current resolution fires once, so each change listens anew.
  */
-const subscribeToPixelRatio = (onChange: () => void) => {
+export const subscribeToPixelRatio = (onChange: () => void) => {
   let query: MediaQueryList | null = null;
-  const handleChange = () => {
+  const handlePixelRatioChange = () => {
     listen();
     onChange();
   };
   const listen = () => {
-    query?.removeEventListener('change', handleChange);
+    query?.removeEventListener('change', handlePixelRatioChange);
     query = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
-    query.addEventListener('change', handleChange);
+    query.addEventListener('change', handlePixelRatioChange);
   };
   listen();
-  return () => query?.removeEventListener('change', handleChange);
+  return () => query?.removeEventListener('change', handlePixelRatioChange);
 };
 
 const readPixelRatio = () => window.devicePixelRatio || 1;

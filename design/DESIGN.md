@@ -2572,7 +2572,7 @@ components-admin:
     width: "clamp(3px, pitch − gap, 116px), centred, no inset; gap financials-bar-spacing.columnGap on a desktop window, 24 / 16 at a ≤767 / ≤479 window"
     segments: "square marks in series order, series 1 at the bottom; values above zero only"
     outline: "clipPath rect from the stack top to 4px under the base, rx 2: only the top corners round"
-    base: "0.5px above the zero rule"
+    base: "on the zero value row with no gap, as every bar (137 on the large frame, TradingView's 129px pane)"
     axis: "bounded rule over the largest positive column total of every column held"
     fewColumns: "7 columns or fewer: no pagers, the plot takes their space, pitch = plot / count"
   financials-segment-block:

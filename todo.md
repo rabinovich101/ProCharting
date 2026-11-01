@@ -471,11 +471,16 @@ needs production access or a live session to confirm.
   74.67 (DESIGN.md § Financials view, Deviations). Switching to slot / 22 moves every geometry test
   and gallery number. Source: Financials bar spacing by analysis area (2026-10-24), Review. Closed
   by: Financials: exactly as TradingView, G2b-chart-frame (slot / 22: 56.9 and 74.67).
-- [ ] Financials: at a 450 analysis area our Statements plot keeps its side pagers. They take 72px,
+- [x] Financials: at a 450 analysis area our Statements plot keeps its side pagers. They take 72px,
   so the pitch is 37.64 against TradingView's in-chart 47.69, whose plot spans the content width.
   TradingView's in-chart Earnings tab also draws 10 columns at every area, where ours pages 7.
   Measure where TradingView puts its pagers at narrow areas before changing anything. Source:
-  Financials bar spacing by analysis area (2026-10-24), Review.
+  Financials bar spacing by analysis area (2026-10-24), Review. Closed by: Financials: exactly as
+  TradingView, G2c-pagers-overflow-only (measured at an 801 window). TradingView drops its pagers
+  only on a chart of seven slots or fewer; its 47.69 is AAOI's seven logged-out Statements slots,
+  two of them the paywall's Locked years. A longer history keeps its 28 × 145 pagers, so our 16
+  SEC years keep paging (the Decisions leave the paywall out). Earnings shows 7 of its 10 columns
+  between pagers, as ours. Review — G2c-pagers-overflow-only, live re-measurements.
 - [x] (Done 2026-10-25: long-term debt counts the long-term notes a narrower total leaves out, SEC
   content revision 4. AAOI 2025 is 214.72 M against TradingView's 248.08 M; the rest is its bank
   acceptances, an extension. See "Financials: AAOI Debt against TradingView" below.)
@@ -9409,6 +9414,11 @@ One commit per group; a PR merges after CI and before the next one in its stream
   show the I-beam over chart labels and let control text select, as before W4. Fixed in the W4 last
   differences, round 1: charts, legends and tables show the arrow, and the pill, card toggle, Show
   more, Forecast, range button, See all holdings and holdings list text does not select.
+- [ ] Dividends yield line as TradingView's (found in G2c's verification fixes; no group owns line
+  styling). TradingView draws the Dividends tab's bars as boxes, but the yield line and its points
+  on a canvas (`canvas-OwjEZhCI`, 1390.41 × 145 over the plot, AAPL at 1916). Its stroke spreads
+  over one more row than our SVG path, with a 2–3 row grey fringe under it in light (202 → 232 →
+  249 at x 650); ours has no fringe. Measure its stroke on TradingView before changing ours.
 - [ ] App-wide chrome around the analysis area (found in G1e's second verification; needs the
   user, as the Decisions name only the widget bar column app-wide). TradingView keeps its 38px
   toolbar over the Financials view, then a 4px gap, so the view and the widget bar start at y 42;
@@ -9472,9 +9482,16 @@ which parts it took.
 - [ ] G5b Financials gutters 20.
 - [ ] G5c Overview, Earnings and tab bar parity. (Also seen in G1c: the native card toggle changes
   its label weight when committed; whether TradingView's phone pages keep the bold width was not
-  measured.)
+  measured. Seen in G2b and G2c: native bars keep exact edges with no device-pixel snap, the
+  waterfall bars have no 1px top padding, and the columns are float slots where the web lays out
+  `layoutBarColumns`' layout units; the waterfall connectors keep crisp 3/2 dashes and the hatch a
+  stroked line, where TradingView's web view uses an anti-aliased 1px dashed border and a
+  repeating gradient. Measure the phone pages before copying the web.)
 - [ ] G5d Fund Profile and Holdings parity.
-- [ ] G5e Charts scroll sideways and open at their end.
+- [ ] G5e Charts scroll sideways and open at their end. (Seen in G2c: the native stacked chart
+  already reads `resolveChartWindow` and drops its pagers at seven columns or fewer; the grouped
+  and bar-line charts keep seven right-aligned slots through `resolveFirstSlot`, which stays
+  exported for them until this group. No native fixture has exactly seven columns.)
 - [ ] G5f Floating quote card and pinned table head.
 - [ ] G5g Metric search sheet and Statements head search.
 - [ ] G5h Loading frame instead of a spinner.
@@ -14869,10 +14886,6 @@ Tests:
   - serialized app snapshots, AAPL Dividends and NVDA Statements: 69 and 100 pixels inside the
     analysis area.
 
-Found, not built:
-- DESIGN.md's `financials-stacked-bar.base` still reads "0.5px above the zero rule"; G2b removed
-  that gap.
-
 Not verified:
 - Native on a device or the Simulator (G5). The native stacked chart now drops its pagers at
   exactly seven columns, but no native fixture has seven (16 and 20).
@@ -14965,4 +14978,86 @@ Found, not built:
 - TradingView draws the Dividends bars as boxes, but the yield line and its points on a canvas
   (`canvas-OwjEZhCI`, 1390.41 × 145 over the plot). Its stroke spreads over one more row than our
   SVG path and has a 2–3 row grey fringe under it in light (202 → 232 → 249 at x 650). Ours has
-  no fringe. This is line styling, not a pager item, and belongs to a later chart group.
+  no fringe. This is line styling, not a pager item, and belongs to a later chart group. Filed on
+  the web checklist line "Dividends yield line as TradingView's".
+
+### W5 review fixes (2026-11-01)
+
+A three-lens review listed 12 findings. Two are the same DESIGN.md line, so there are 11 changes.
+Each was checked against the code, and all are applied.
+
+Fixed:
+- `ChartFrame.bandHeight` is gone from the type and the four frames. Since G2b, `valueToY` and
+  `spanValueToY` map onto the value rows, 32.25 apart through `readValueBand`, and nothing in app/
+  read the field. Its 32.5 is the rule spacing, which `ruleRows` and `gridRows` already carry.
+- Native `GroupedBarChart` drops `centreAxisLabels`. Since G2b `CENTRED_LABEL_FRAME` is
+  `LARGE_FRAME`, so both branches drew the same frame. The prop, its memo dependency, the import
+  and the Earnings caller (`earnings-body.tsx`) are gone, as on the web. `CENTRED_LABEL_FRAME`
+  stays for native's bar-line and stacked charts until G5.
+- Native `StackedBarChart`'s JSDoc says more than seven years page and seven or fewer divide the
+  plot. It also says the y labels sit on the frame's label rows (`readLabelRow`) instead of
+  centring on the rules.
+- DESIGN.md `financials-stacked-bar.base` read "0.5px above the zero rule". It now says the stack
+  starts on the zero value row with no gap, as every bar (137 on the large frame). The G2c
+  review's "Found, not built" bullet for it is dropped.
+- The `preview.css` Segments note says "seven columns or fewer".
+- `use-device-pixel-ratio.ts`: `handleChange` is `handlePixelRatioChange` (naming.md § 8), and
+  `subscribeToPixelRatio` is exported for its unit test.
+- ASCII JSDoc. The finding named three lines. The PR's diff held 22 added JSDoc lines with a
+  non-ASCII character, in 9 files: chart-frame (12), column-layout (2), scale (2), page-window,
+  stacked-bars, use-axis-width, the header, the icons and native chart-grid. All 22 are ASCII now:
+  - the minus is `-`;
+  - `…` and `–` are "to";
+  - `→` is "gives";
+  - `×` is `x`, and the header's × is "close cross";
+  - `§` is "section";
+  - `·` is a comma;
+  - `•••` is "More dots".
+  Where a comment quotes a printed label ("-76%", "-200.00 M"), it says the label prints a U+2212
+  minus. A perl scan of the PR's diff finds no such line now. Lines reflowed by the change stay
+  under 100 columns.
+- The pixel ratio has committed coverage:
+  - New `financials-device-pixel-ratio.spec.ts`. Chromium starts with
+    `--force-device-scale-factor=2` and `--window-size=1916,1038`, and the test opens its own
+    context with `viewport: null`. The project's Desktop Chrome device sets `deviceScaleFactor`,
+    which Playwright refuses beside a null viewport, and `test.use` cannot unset it; a
+    `deviceScaleFactor: undefined` key in `newContext` does. On AAOI it checks:
+    - `devicePixelRatio` is 2 and `innerWidth` is 1916;
+    - Performance's first five bars end on TradingView's DPR-2 rows from G2b (70.5 / 105, 105 /
+      113.5, 69 / 105, 105 / 115.5, 69.5 / 105). At a ratio of 1 they end on 71, 113, 69, 115
+      and 70;
+    - every bar edge sits on a half pixel, in Performance, Debt level and coverage, Financial
+      position analysis, Revenue to profit conversion, Capital structure and the Statements chart;
+    - Performance's y label column is `ceilToLayoutUnit(widest, 2)`, within the grid's two
+      decimals.
+    CI's app e2e step runs only `pane-stale.spec.ts`, so this spec, like every Financials spec,
+    runs in local and verification passes. It has run on macOS Chromium only, not yet on Linux.
+  - `financials-chart-axes-ui.test.mts` tests `subscribeToPixelRatio` with a stubbed
+    `matchMedia`. A change on the 1dppx query moves the listener to 2dppx, a second change moves
+    it to 1.25dppx, each change calls `onChange` once, and unsubscribing leaves no listener.
+- todo.md:
+  - The open item "at a 450 analysis area our Statements plot keeps its side pagers" is ticked
+    with G2c's measurement.
+  - A new web checklist line, "Dividends yield line as TradingView's", carries G2c's canvas stroke
+    and fringe. The G2c bullet points to it.
+  - G5c names the native leftovers from G2b and G2c: exact edges, no waterfall padding, float
+    slots, 3/2 dashes and a stroked hatch. G5e names the stacked chart's seven-column rule and
+    `resolveFirstSlot`.
+- The feature map's Chart frame entry and its Run list name the new spec.
+- No module moved, so ARCHITECTURE.md is unchanged. No token changed, so `tokens.css` is unchanged
+  too.
+
+Tests:
+- app/procharts:
+  - `npx tsc --noEmit` clean; `npm run lint` 0 errors. eslint on the changed sources and the new
+    spec: no problems. The `.mts` unit tests sit outside `tsconfig.json`, as before, so eslint
+    does not parse them.
+  - `test:financials-view` 500 pass (499 and the subscription test), `test:financials-route` 39,
+    `test:mcp-financials` 22; `test:design-token-parity` passes.
+  - e2e under the app-e2e lock. The new spec alone failed twice on its context setup (the
+    project's `deviceScaleFactor` beside `viewport: null`, first through `test.use`, then through
+    a `newContext` without the key), then passed. The nine `financials*.spec.ts`: 158 passed
+    (6.0 min).
+- app/mobile: `pnpm typecheck`, `pnpm lint` and `pnpm test` (172) pass. The twelve
+  `tests/financials*.spec.ts` under the mobile-e2e lock: 96 passed.
+- services/scanner is unchanged and was not run.

@@ -15,8 +15,8 @@ const UNIT_EPSILON = 1e-4;
 
 /**
  * A max-content box's width as Chromium sizes it, rounded up to a layout unit: TradingView's y
- * label column around its widest label ("−76%" 32.828125 at a pixel ratio of 1, "−200.00 M"
- * 60.1796875 at 2).
+ * label column around its widest label ("-76%" 32.828125 at a pixel ratio of 1, "-200.00 M"
+ * 60.1796875 at 2; both labels print a U+2212 minus).
  */
 export const ceilToLayoutUnit = (width: number, pixelRatio: number): number => {
   const units = readLayoutUnits(pixelRatio);
@@ -133,7 +133,7 @@ const UNBOUNDED = Number.MAX_SAFE_INTEGER;
 
 /**
  * The columns of a DetailsChart plot and each column's bars, as Chromium lays TradingView's out:
- * `columnCount` flex columns across the plot, each a flex row of spacer · bar · spacer per series
+ * `columnCount` flex columns across the plot, each a flex row of spacer, bar, spacer per series
  * that shrinks by width (a spacer to its floor, a bar to 3px) or, when it fits, centres. Every
  * edge is a whole layout unit: AAOI's Performance card on a 785.984375 plot has 157.203125 and
  * 157.1875 columns and 56.921875 and 56.90625 bars, as TradingView's.

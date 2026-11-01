@@ -7199,8 +7199,8 @@ line.pc-fin-hatch { stroke: color-mix(in srgb, var(--s) 30%, var(--fin-bg)); str
    Stacked bars: one per column, clamp(3, pitch − gap, 116) wide and centred (gap 48 above a
    979px window, 32 / 24 / 16 below 979 / 767 / 479); square .pc-fin-mark segments, series 1 at
    the bottom, in a <g clip-path> whose rect runs from the stack top to 4px under the base with
-   rx 2, so only the top corners round. With fewer than 7 columns there are no pagers and the
-   columns divide the plot. */
+   rx 2, so only the top corners round. With seven columns or fewer there are no pagers and
+   the columns divide the plot. */
 .pc-fin-scroll > .pc-fin-seg-block:first-child,
 .pc-fin-scroll > .pc-fin-seg-skeleton:first-child { margin-top: var(--fin-rhythm-header-3); }
 .pc-fin-seg-block + .pc-fin-seg-block { margin-top: var(--fin-rhythm-spacing-5); }

@@ -155,7 +155,7 @@ export interface StackLayout {
  * One column's stack: its values above zero (null, zero and negative draw nothing) stacked
  * bottom-up in series order from the zero value row. Segments are square and touch. A segment
  * that rounds to no height draws nothing: TradingView's stacks have no 1px minimum. AAOI 2025 on
- * 0–480 M: boundaries 71.12 / 18.54 / 14.85 / 14.53 from the base at 137, TradingView's top.
+ * 0 to 480 M: boundaries 71.12 / 18.54 / 14.85 / 14.53 from the base at 137, TradingView's top.
  * With a pixel ratio every boundary snaps to device pixels, as Chromium paints TradingView's
  * segment boxes: 71 / 19 / 15 at 1, the 0.32px top segment gone.
  */
