@@ -22,15 +22,16 @@
   .fv-state { display: grid; gap: 6px; justify-items: start; }
   .fv-state > .tone { color: var(--text-muted); font-size: var(--type-label-dense-size); }
   .fv-pad { background: var(--fin-bg); border: 1px solid var(--border-subtle); padding: 16px; }
+  .fv-in-tabbar { cursor: auto; } /* the app renders the ••• menu inside .fin-tabbar, which computes auto (.pc-fin-tabbar) */
   .fv-entry { align-items: start; display: flex; flex-wrap: wrap; gap: 24px; }
   /* The details header the entry lives in (symbol-details.html recipe, abridged). */
   .fv-dt-head { align-items: center; background: var(--surface-1); display: flex; gap: 0; height: 48px; padding: 0 4px 0 12px; width: 300px; } /* TradingView's widgetHeader, 300 × 48 */
   .fv-dt-head .sym { font-size: var(--type-body-strong-size); font-weight: var(--type-body-strong-weight); }
-  .fv-dt-btn { align-items: center; background: transparent; border: 0; border-radius: var(--radius-sm); color: var(--text-strong); display: grid; height: 38px; place-items: center; width: 38px; }
+  .fv-dt-btn { align-items: center; background: transparent; border: 0; border-radius: var(--radius-sm); color: var(--text-strong); cursor: pointer; display: grid; height: 38px; place-items: center; width: 38px; } /* the app's widget-bar buttons take the pointer (.wb-container :where(button)) */
   .fv-dt-btn svg { height: 28px; width: 28px; }
   .fv-dt-btn.is-hover { background: var(--surface-2); }
   .fv-dt-btn.is-open { background: var(--accent-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent); }
-  .fv-dt-btn.is-disabled { opacity: 0.45; }
+  .fv-dt-btn.is-disabled { cursor: default; opacity: 0.45; } /* disabled or aria-disabled: the arrow, as the app's */
   /* At phone width the drawer's details header is 48px wide to the window, with 8px insets. */
   .fv-dt-head.is-phone { height: 48px; padding: 0 8px 0 16px; width: 390px; }
   .fv-dt-btn.is-touch { height: 44px; width: 44px; }
@@ -158,7 +159,7 @@
         <div class="fv-state"><span class="tone">pill · focus</span><button class="pc-fin-pill is-focus" type="button">Statements</button></div>
         <div class="fv-state"><span class="tone">pill · overflow</span><button class="pc-fin-pill is-overflow" type="button" aria-label="More sections"><svg><use href="#i-more"/></svg></button></div>
         <div class="fv-state"><span class="tone">overflow · menu open (committed while open), flush under the pill at its left edge (Segments joins it under an 898px area)</span>
-          <span style="display:inline-grid;gap:0;justify-items:start">
+          <span class="fv-in-tabbar" style="display:inline-grid;gap:0;justify-items:start">
             <button class="pc-fin-pill is-overflow" type="button" aria-label="More sections" aria-expanded="true"><svg><use href="#i-more"/></svg></button>
             <div class="pc-menu pc-fin-overflow-menu" role="menu" aria-label="More sections">
               <div class="pc-fin-overflow-title" aria-hidden="true">More</div>

@@ -13464,7 +13464,36 @@ bar stay `auto`, the sheet `default`, a phone frame `auto` and the tooltip layer
 statements page's `.fs-area` rows take the same arrow and no selection, and the filing-linked period
 names and the section titles with a chevron take the pointer, as the app's `a.name` and
 `.fin-h2-link`. A sweep of the eight Financials pages in both themes (18,762 elements, each checked
-against the app's rule for its class) finds no other difference except the ••• menu box and title in
-the financials-view.html state board, which read `default` where the app's tab-bar menu reads
-`auto`; the screenshots and the 41 other gallery pages are unchanged and `test:design-token-parity`
+against the app's rule for its class) left out the widget bar's details header, so it missed the
+Metrics trigger; it found the ••• menu box and title in the financials-view.html state board reading
+`default` where the app's tab-bar menu reads `auto`. Both are fixed in Gallery cursor, round 1
+below. The screenshots and the 41 other gallery pages are unchanged and `test:design-token-parity`
 passes.
+
+#### Gallery cursor, round 1 (2026-11-01)
+
+A verifier found two differences after the gallery follow-up. Both are fixed on
+financials-view.html; preview.css is unchanged.
+
+- [x] Metrics trigger. The app's trigger (`button.wb-icon-button.metrics-menu-trigger`, in
+  `.wb-container`) takes `pointer` from `.wb-container :where(button)`; only `[aria-disabled='true']`
+  and `:disabled` give `default`. The page-local `.fv-dt-btn` set no cursor, so the five enabled
+  triggers (rest, hover, open, touch, touch open) read `default`. `.fv-dt-btn` now sets `pointer`
+  and `.fv-dt-btn.is-disabled` sets `default`. After, in both themes: the five triggers and their
+  glyphs `pointer`/`auto`, hovered too; Customize, More options and the BTCUSDT trigger
+  `default`/`auto`.
+- [x] ••• menu box and title in the state board. The app renders this menu inside `.fin-tabbar`,
+  which computes `auto`; the specimen sits in a `.pc-fin-frame` cut-out, which sets `default`. The
+  span that holds the pill and the menu now has the page-local class `.fv-in-tabbar`
+  (`cursor: auto`). The pill and the items keep their own `default`. The statements page's
+  `.fs-area` menu stays `default`, as the app's statement-row menu in `.fin-scroll`. After: the box
+  and title `auto`/`none` in both themes, the items `default`/`none`, hovered too.
+- Check: the sweep now includes the details header (`.fv-dt-head`) and expects the ••• menu at
+  `auto` unless it sits under `.fs-area`. On the previous commit it finds exactly the two
+  differences (10 buttons and 10 glyphs, 2 boxes and 2 titles, over both themes); after the fix it
+  finds 0 in 37,588 elements of the eight pages. The 16 full-page screenshots (eight pages, two
+  themes) are byte-identical before and after. `test:design-token-parity` passes. Selenium was not
+  run: the change paints nothing, and the Selenium MCP cannot read computed styles.
+- Not changed: on symbol-details.html the disabled Customize and More options buttons (`.dt-btn`)
+  compute `pointer` where the app's read `default`. That page is outside the Financials pages and
+  outside this finding.
