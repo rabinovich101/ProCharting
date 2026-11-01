@@ -12333,8 +12333,10 @@ Tests:
 #696 merged on 2026-10-31 at 16:02Z, but its Deploy VM run 41217683979 never released. Both
 attempts ended at the build job's 45-minute timeout (16:47:21 and 17:52:24) while the app step was
 still uploading BuildKit's `mode=max` cache to the GitHub Actions cache. `deploy` was skipped both
-times and production stayed on 6d022508 (#695). This change removes the app image's cache. Branch
-`claude/fervent-heyrovsky-d8d6b1` from `8cd38676`.
+times and production stayed on 6d022508 (#695). #697's deploy (run 41283381370, still on the old
+workflow) was cancelled at the user's request on 2026-11-01 at 07:10Z, so procharts-ci would be
+free for this fix. This change removes the app image's cache. Branch
+`claude/fervent-heyrovsky-d8d6b1` from `8cd38676`, merged with main at 71245b96.
 
 ## Checklist
 
