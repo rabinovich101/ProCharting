@@ -14881,3 +14881,88 @@ Not verified:
   Dividends tab is capped at seven slots. Both follow the bundle's `hasOverflow` rule.
 - Linux fonts: the e2e checks are relative to the drawn plot. The pixel comparisons are macOS only.
 - A coarse pointer, where TradingView hides every pager (G4j).
+
+### Verification fixes (2026-11-01)
+
+The verifier's item, G2c-gallery-charts-aapl-dividends-large-still-paged, held. The charts page's
+two large Dividends specimens ("large · rest (AAPL)" and "large · hover · 2023 column" in the
+bar + line section) still drew both pagers around seven columns, on a 1318.41 plot (7 × 188.33)
+in a 1414 SVG. Their note quoted TradingView's paged 1318.4 / 188.34.
+
+Re-measured live (TradingView logged out, in-chart, 1916 × 1038, a fresh load per run; probes
+`divboxes.mjs`, `divline.mjs` in scratchpad `build/G2c-fix/`):
+- AAPL Dividends, light and dark:
+  - no `scrollBtnWrapper` node in the DOM;
+  - items 1390.40625 from x 93.34375;
+  - seven columns of 198.625 / 198.640625 (two locked slots, then 2021–2025);
+  - each 80 bar at +59.3125;
+  - axis columns 37.34375 (0.63% … 0.35%) and 26.25 (1.04 … 0.00), the specimen's own axes.
+- KO Dividends: the same items, columns and bar offset, with no pager.
+
+The fix (gallery only):
+- `financials-charts.html`: both specimens lose their pagers and take the frame's 1486. A scratch
+  generator (`gen-charts.mts`) redraws them from the app's libs (`resolveChartWindow`,
+  `layoutBarColumns`, `buildBarPath`) and the AAPL fixture's FY2021–FY2025. The y label columns
+  are measured in the page's font: 37.34375 and 26.25, TradingView's.
+  - The plot runs 53.34 to 1443.75 (7 × 198.63).
+  - Bars are at 510, 709, 907, 1106 and 1304.
+  - The hover band sits at 847.86 (198.63 wide), the tooltip on 947.18.
+  - The yield points take the fixture's exact yields (0.5785 …) instead of the old rounded ones,
+    as the earnings-dividends page's AAPL specimens do.
+  2019 and 2020 stay as years with no value. TradingView's two slots there are its paywall's, which
+  is not copied.
+- The spec note gives the unpaged geometry and TradingView's live numbers. The old "It is not the
+  reference for the tab's window" line is gone: TradingView's logged-out AAPL tab draws this
+  same five-year window on these axes.
+- The size table's Large chart row gives both layouts: 28 + 8 + 1414 SVG + 8 + 28 past seven
+  columns, and a 1486 SVG with no pager at seven or fewer.
+
+Why the G2c commit missed them. Its regenerator matched the earnings-dividends page's markup: an
+`aria-label` with a year range and no `viewBox`. The charts page's specimens carry
+`aria-label="Dividend history, annual"` and a `viewBox`. The gallery check ("no paged specimen
+holds fewer than seven labels") could not catch them either: the newest page of a long history
+also shows seven labels.
+
+Sweep: every remaining paged specimen on the eight Financials gallery pages, classed by its
+history's column count rather than its label count. All of them stand for more than seven columns
+and keep their pagers:
+- AAOI's annual Statements (16 years), including the charts page's 450 and 750 areas and the
+  phone sample;
+- AAOI's Segments (16);
+- AAOI's annual Earnings (10, 2019–2028);
+- the nine-year "No estimate anywhere" Earnings;
+- every Quarterly chart;
+- AAOI's empty Statistics window;
+- TSMC (20);
+- the pager state rows.
+
+Checks:
+- Gallery against TradingView (rest specimen against TradingView's AAPL chart, the same 1486 × 162
+  box):
+  - axes and the 2021–2025 x labels differ in 0 pixels past 40 levels, in both themes;
+  - the bars fill the same pixels: x 510–589 … 1304–1383, tops 32 / 25 / 20 / 15 / 10 on the 137
+    zero row;
+  - the remaining 1467 (light) and 1394 (dark) pixels are the yield line and its points,
+    including where the line crosses the bars. The line sits on the same rows, but TradingView
+    strokes it on a canvas (see below).
+- Gallery (file://, 1916, both themes): no console error, no `NaN`, no sideways scroll. Both
+  specimens have no pager and an SVG of 1486, equal to `.pc-fin-paged`. Every other large
+  specimen is unchanged.
+- Selenium (headless Chrome) against Playwright at 1916 × 895, scrolled to the specimens: 411
+  pixels past 40 levels, with no full 4 × 4 block (text antialiasing).
+- app/procharts `test:financials-view`: 499 pass. No unit or e2e test pins 1318, 188.33 or
+  1371.75; KO's seven-column boxes are already pinned in `financials-chart-geometry.test.mts`.
+- app/mobile typecheck, lint and test were not rerun: no shared lib or native file changed.
+- The eight `financials*.spec.ts` under the app-e2e lock: 157 passed (6.0 min). No app file
+  changed, so this only shows nothing else moved.
+
+No app, DESIGN.md, token or native file changed: the app already drew AAPL's six years and KO's
+seven with no pager (verifier: 6 × 231.735, and 7 × 198.63 with TradingView's +59.31 bars).
+DESIGN.md's Large charts bullet already gives the rule and KO's 7 × 198.63. The feature map and
+ARCHITECTURE.md are unchanged.
+
+Found, not built:
+- TradingView draws the Dividends bars as boxes, but the yield line and its points on a canvas
+  (`canvas-OwjEZhCI`, 1390.41 × 145 over the plot). Its stroke spreads over one more row than our
+  SVG path and has a 2–3 row grey fringe under it in light (202 → 232 → 249 at x 650). Ours has
+  no fringe. This is line styling, not a pager item, and belongs to a later chart group.
