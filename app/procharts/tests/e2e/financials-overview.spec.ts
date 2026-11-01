@@ -131,6 +131,19 @@ test.describe('signed in', () => {
     await expect(website).toHaveAttribute('target', '_blank');
     await expect(website).toHaveAttribute('rel', 'noopener noreferrer');
     await expect(website.locator('svg.fin-ext')).toHaveCount(1);
+    // TradingView's link spans its cell and is one value line tall (335.5 × 30 at a 1566 area,
+    // 431.5 × 28 at 951, re-measured 2026-10-31): the cell is the link, so pointing past the glyph
+    // turns the host and glyph #2962ff. The default 1280 window leaves a 929 area: the 28px line.
+    await website.scrollIntoViewIfNeeded();
+    const websiteBox = (await website.boundingBox())!;
+    const websiteCell = (await website.locator('xpath=..').boundingBox())!;
+    expect(websiteBox.x).toBeCloseTo(websiteCell.x, 1);
+    expect(websiteBox.width).toBeCloseTo(websiteCell.width, 1);
+    expect(websiteBox.height).toBe(28);
+    await page.mouse.move(websiteBox.x + websiteBox.width - 6, websiteBox.y + websiteBox.height / 2);
+    await expect(website).toHaveCSS('color', 'rgb(41, 98, 255)');
+    await expect(website.locator('svg.fin-ext')).toHaveCSS('color', 'rgb(41, 98, 255)');
+    await page.mouse.move(0, 0);
     // About: the fixture's placeholder text, collapsed to three lines with Show more.
     await expect(keyFacts.locator('.fin-about-text')).toContainText(
       'Applied Optoelectronics, Inc. names the company in this specimen',
@@ -400,6 +413,69 @@ test.describe('signed in', () => {
     }
   });
 
+  // TradingView (re-measured 2026-10-27 at 1301 and 1916): a donut's centre figure is black in light
+  // and white in dark; the legend's total rule is #ebebeb in light and #2b2b2b in dark.
+  test('a donut centre takes the strong ink and the total rule the edge tone, in both themes', async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await openOverview(page, 'STOCK:AAOI');
+    const centre = overviewCard(page, 'Ownership').locator('.fin-donut-center');
+    const total = overviewCard(page, 'Capital structure').locator('.fin-side-row.is-total');
+    await expect(centre).toHaveCSS('fill', 'rgb(0, 0, 0)');
+    await expect(total).toHaveCSS('border-top-color', 'rgb(235, 235, 235)');
+    await page.locator('.chart-terminal').evaluate((terminal) => terminal.setAttribute('data-theme', 'dark'));
+    await expect(centre).toHaveCSS('fill', 'rgb(255, 255, 255)');
+    await expect(total).toHaveCSS('border-top-color', 'rgb(43, 43, 43)');
+  });
+
+  // TradingView's card toggle (AAOI and KO, re-measured 2026-10-27 at 1916): 14/18; the committed
+  // and the hovered label black in light and white in dark on the fill, the resting label the body
+  // ink (#b8b8b8 in dark). Each button holds a hidden 600 copy of its label, so it is the bold
+  // label's width committed or not, and neither button moves when the committed one changes.
+  test("the card toggle takes TradingView's inks, 18px line and fixed widths in both themes", async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await openOverview(page, 'STOCK:AAOI');
+    const toggle = overviewCard(page, 'Valuation ratios');
+    const committed = toggle.getByRole('button', { name: 'Annual' });
+    const resting = toggle.getByRole('button', { name: 'Quarterly' });
+    await expect(committed).toHaveAttribute('aria-pressed', 'true');
+    await expect(committed).toHaveCSS('line-height', '18px');
+    const terminal = page.locator('.chart-terminal');
+    for (const [theme, ink, strong, fill] of [
+      ['light', 'rgb(0, 0, 0)', 'rgb(0, 0, 0)', 'rgb(242, 242, 242)'],
+      ['dark', 'rgb(184, 184, 184)', 'rgb(255, 255, 255)', 'rgb(26, 26, 26)'],
+    ] as const) {
+      await terminal.evaluate((node, value) => node.setAttribute('data-theme', value), theme);
+      await page.mouse.move(0, 0);
+      await expect(committed).toHaveCSS('background-color', fill);
+      await expect(committed).toHaveCSS('color', strong);
+      await expect(resting).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+      await expect(resting).toHaveCSS('color', ink);
+      await resting.hover();
+      await expect(resting).toHaveCSS('background-color', fill);
+      await expect(resting).toHaveCSS('color', strong);
+    }
+
+    await page.mouse.move(0, 0);
+    const sizer = resting.locator('.fin-toggle-sizer');
+    await expect(sizer).toHaveCSS('font-weight', '600');
+    await expect(sizer).toHaveCSS('visibility', 'hidden');
+    await expect(sizer).toHaveCSS('height', '0px');
+    const widthOf = (button: Locator) => button.evaluate((node) => node.getBoundingClientRect().width);
+    const sizerWidth = await sizer.evaluate((node) => node.getBoundingClientRect().width);
+    const before = [await widthOf(committed), await widthOf(resting)];
+    // The resting Quarterly is its bold copy plus the 8px padding each side.
+    expect(before[1]).toBeCloseTo(sizerWidth + 16, 1);
+    await resting.click();
+    await expect(resting).toHaveAttribute('aria-pressed', 'true');
+    await expect(committed).toHaveAttribute('aria-pressed', 'false');
+    expect(await widthOf(committed)).toBeCloseTo(before[0], 2);
+    expect(await widthOf(resting)).toBeCloseTo(before[1], 2);
+  });
+
   test('AAPL pays a dividend: the summary donut and the dividend history', async ({ page }) => {
     await installFinancialsMocks(page);
     await openOverview(page, 'STOCK:AAPL');
@@ -410,6 +486,8 @@ test.describe('signed in', () => {
 
     const summary = overviewCard(page, 'Dividend summary');
     await expect(summary.locator('.fin-donut-center')).toHaveText('12.04%');
+    // TradingView's series-coloured centre figure is 700 (KO, re-measured 2026-10-27).
+    await expect(summary.locator('.fin-donut-center')).toHaveCSS('font-weight', '700');
     await expect(summary.locator('.fin-chip')).toHaveText([
       'Earnings retained',
       'Payout ratio (TTM)',
@@ -675,6 +753,52 @@ test.describe('signed in', () => {
     );
     expect(Math.round(second!.y)).toBe(Math.round(first!.y));
     expect(third!.y).toBeGreaterThan(first!.y);
+  });
+
+  // TradingView's Key facts breakpoint classes (re-measured 2026-10-31, AAOI and KO, at areas 547,
+  // 548, 957 and 958): four per row from 958, the label 16/24 over the value 20/30; under 958 two
+  // per row, the label 14/18 over the value 18/28, so an item is 46 tall and the Website link 28
+  // with its glyph 6 under the link's top (7 on the 30 line); under 548 one per row. About keeps
+  // its 16/24 label. The widget bar takes 351px of a desktop window.
+  test("Key facts step where TradingView's in-chart view does", async ({ page }) => {
+    await installFinancialsMocks(page);
+    await openOverview(page, 'STOCK:AAOI');
+    const keyFacts = overviewSection(page, 'Key facts');
+    await expect(keyFacts.getByRole('link', { name: 'ao-inc.com' })).toBeVisible();
+    const narrow = { label: '14px/18px', value: '18px/28px', item: 46, link: 28, glyph: 6 };
+    const areas = [
+      { windowWidth: 898, areaWidth: 547, columns: 1, ...narrow },
+      { windowWidth: 899, areaWidth: 548, columns: 2, ...narrow },
+      { windowWidth: 1308, areaWidth: 957, columns: 2, ...narrow },
+      { windowWidth: 1309, areaWidth: 958, columns: 4, label: '16px/24px', value: '20px/30px', item: 54, link: 30, glyph: 7 },
+    ];
+    for (const { windowWidth, areaWidth, ...expected } of areas) {
+      await page.setViewportSize({ width: windowWidth, height: 1038 });
+      await expect
+        .poll(() => financialsView(page).evaluate((view) => view.getBoundingClientRect().width))
+        .toBe(areaWidth);
+      const read = await keyFacts.locator('.fin-facts').evaluate((grid) => {
+        const items = [...grid.children];
+        const type = (node: Element) => {
+          const style = getComputedStyle(node);
+          return `${style.fontSize}/${style.lineHeight}`;
+        };
+        const link = grid.querySelector('.fin-ext-link')!;
+        const linkBox = link.getBoundingClientRect();
+        return {
+          columns: new Set(items.map((item) => Math.round(item.getBoundingClientRect().x))).size,
+          label: type(items[0].firstElementChild!),
+          value: type(items[0].lastElementChild!),
+          // The Website item: its label stays on one line at every area.
+          item: link.parentElement!.parentElement!.getBoundingClientRect().height,
+          link: linkBox.height,
+          glyph: link.querySelector('svg')!.getBoundingClientRect().y - linkBox.y,
+        };
+      });
+      expect(read, `area ${areaWidth}`).toEqual(expected);
+      await expect(keyFacts.locator('.fin-about .fin-fact-label')).toHaveCSS('font-size', '16px');
+      await expect(keyFacts.locator('.fin-about .fin-fact-label')).toHaveCSS('line-height', '24px');
+    }
   });
 
   // TradingView's in-chart rule (DESIGN.md § Financials view, Layout), a container query on its

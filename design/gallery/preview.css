@@ -6248,17 +6248,20 @@ a.pc-health-control {
   min-height: 56px;
   padding: 15px 40px 7px;
 }
+/* A symbol's logo circle. The letter fallback is TradingView's (re-measured 2026-10-31): 11/700
+   in --fin-logo-ink on --fin-logo-bg at every size. */
 .pc-fin-logo {
   align-items: center;
-  background: var(--fin-fill);
+  background: var(--fin-logo-bg);
   border-radius: var(--radius-circle);
-  color: var(--fin-ink-muted);
+  color: var(--fin-logo-ink);
   display: inline-flex;
   flex: none;
-  font-size: var(--type-micro-cap-size);
-  font-weight: var(--type-micro-cap-weight);
+  font-size: var(--type-label-dense-size);
+  font-weight: var(--type-code-strong-weight);
   height: 20px;
   justify-content: center;
+  line-height: 16px;
   margin-right: 8px;
   overflow: hidden;
   width: 20px;
@@ -6406,6 +6409,8 @@ a.pc-health-control {
   padding: 2px 8px 2px 4px;
 }
 .pc-fin-metrics-menu .pc-menu-item svg { flex: none; height: 28px; width: 28px; }
+/* Every glyph takes the row ink, as TradingView's (the shared .pc-menu-glyph is muted). */
+.pc-fin-metrics-menu .pc-menu-item > .pc-menu-glyph { color: currentColor; }
 .pc-fin-metrics-menu .pc-menu-item:hover,
 .pc-fin-metrics-menu .pc-menu-item.is-hover,
 .pc-fin-metrics-menu .pc-menu-item:focus-visible { background: var(--fin-fill); }
@@ -6435,7 +6440,7 @@ a.pc-health-control {
 }
 .pc-fin-overflow-menu .pc-menu-item:hover,
 .pc-fin-overflow-menu .pc-menu-item.is-hover,
-.pc-fin-overflow-menu .pc-menu-item:focus-visible { background: var(--fin-fill); }
+.pc-fin-overflow-menu .pc-menu-item:focus-visible { background: var(--fin-fill); color: var(--fin-overflow-hover-ink); }
 
 /* ---------- scroller and sections ---------- */
 .pc-fin-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 0 20px 40px; scrollbar-width: none; }
@@ -6484,7 +6489,14 @@ a.pc-health-control {
 
 /* ---------- key facts (stocks) ---------- */
 .pc-fin-facts { display: grid; gap: 16px 48px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+/* TradingView's in-chart steps (re-measured 2026-10-31): two per row under a 958 area (.is-two),
+   one under 548 (.is-one), both with the label 14/600/18 and the value 18/400/28 (an item 46
+   tall). About keeps its 16/24 label. */
 .pc-fin-facts.is-two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.pc-fin-facts.is-one { grid-template-columns: minmax(0, 1fr); }
+.pc-fin-facts:is(.is-two, .is-one) .pc-fin-fact-label { font-size: var(--type-cell-label-size); line-height: 18px; min-height: 18px; }
+.pc-fin-facts:is(.is-two, .is-one) .pc-fin-fact-value { font-size: var(--type-title-sm-size); line-height: 28px; }
+.pc-fin-facts:is(.is-two, .is-one) .pc-fin-fact-value > .pc-skeleton { margin: 4px 0; }
 .pc-fin-fact-label {
   align-items: center;
   display: flex;
@@ -6502,10 +6514,12 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   margin-top: 0; /* the 30px line box starts at the label's bottom: an item is 24 + 30 */
   white-space: nowrap;
 }
+/* On TradingView's 16px line, so the unit never deepens the 28px value line (.is-two, .is-one). */
 .pc-fin-unit {
   font-size: var(--type-label-dense-size);
   font-weight: var(--type-body-lg-weight);
   letter-spacing: var(--type-micro-cap-tracking);
+  line-height: 16px;
   margin-left: 4px;
   text-transform: uppercase;
 }
@@ -6577,26 +6591,35 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 }
 .pc-fin-side-row .pc-fin-dot { margin: 5px 0 0; }
 .pc-fin-side-row > .value { font-weight: var(--type-body-dense-strong-weight); text-align: right; white-space: nowrap; }
-.pc-fin-side-row.is-total { border-top: 1px solid var(--fin-rule-strong); font-weight: var(--type-body-dense-strong-weight); }
+.pc-fin-side-row.is-total { border-top: 1px solid var(--fin-edge); font-weight: var(--type-body-dense-strong-weight); }
 
 /* ---------- segmented controls ---------- */
-/* Card-level Annual | Quarterly: two quiet buttons, the committed one filled. */
+/* Card-level Annual | Quarterly: two quiet buttons, the committed one filled. TradingView's
+   (re-measured 2026-10-27): 14/18, the committed and the hovered label in the strong ink (white in
+   dark), the resting one in the body ink. A disabled button takes no hover. Each button holds a
+   hidden 600 copy of its label (TradingView's tabHiddenContent), so it is always the bold label's
+   width, committed or not: on macOS Annual 62.83 and Quarterly 79.88, as TradingView's. */
 .pc-fin-toggle { display: inline-flex; gap: 4px; margin-left: auto; }
 .pc-fin-toggle-btn {
+  align-items: center;
   background: transparent;
   border: 0;
   border-radius: var(--radius-sm);
   color: var(--fin-ink);
   cursor: pointer;
+  display: inline-flex;
+  flex-direction: column;
   font: inherit;
   font-size: var(--type-caption-size);
   font-weight: var(--type-caption-weight);
   height: 28px;
-  line-height: var(--type-input-leading);
+  justify-content: center;
+  line-height: 18px;
   padding: 0 8px;
 }
-.pc-fin-toggle-btn:hover, .pc-fin-toggle-btn.is-hover { background: var(--fin-fill); }
-.pc-fin-toggle-btn.is-active, .pc-fin-toggle-btn[aria-pressed="true"] { background: var(--fin-fill); font-weight: var(--type-body-strong-weight); }
+.pc-fin-toggle-sizer { font-weight: var(--type-body-strong-weight); height: 0; visibility: hidden; }
+.pc-fin-toggle-btn:hover:not(:disabled, .is-disabled), .pc-fin-toggle-btn.is-hover:not(.is-disabled) { background: var(--fin-fill); color: var(--fin-ink-strong); }
+.pc-fin-toggle-btn.is-active, .pc-fin-toggle-btn[aria-pressed="true"] { background: var(--fin-fill); color: var(--fin-ink-strong); font-weight: var(--type-body-strong-weight); }
 .pc-fin-toggle-btn:focus-visible, .pc-fin-toggle-btn.is-focus { box-shadow: 0 0 0 2px var(--focus-ring); outline: 0; }
 .pc-fin-toggle-btn:disabled, .pc-fin-toggle-btn.is-disabled { cursor: default; opacity: 0.45; }
 /* Table-level Annual | Quarterly: a track with a raised thumb. */
@@ -6626,7 +6649,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-segment-btn.is-active, .pc-fin-segment-btn[aria-pressed="true"] {
   background: var(--fin-segment-thumb);
   box-shadow: var(--fin-segment-shadow);
-  color: var(--fin-ink);
+  color: var(--fin-ink-strong);
 }
 .pc-fin-segment-btn:focus-visible, .pc-fin-segment-btn.is-focus { box-shadow: 0 0 0 2px var(--focus-ring); outline: 0; }
 
@@ -6645,7 +6668,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 /* The large Statements / Statistics / Segments / Dividends charts draw every rule in the
    grid tone and a regular 0.00 (measured); the bold zero and ink baseline are card-size only. */
 .pc-fin-chart.is-large text.is-zero { font-weight: var(--type-caption-weight); }
-.pc-fin-grid { stroke: var(--fin-rule); stroke-width: 1; shape-rendering: crispEdges; }
+.pc-fin-grid { stroke: var(--fin-chart-grid); stroke-width: 1; shape-rendering: crispEdges; }
 .pc-fin-baseline { stroke: var(--fin-ink-muted); stroke-width: 1; shape-rendering: crispEdges; }
 /* Waterfall connector: TradingView's 1px dashed border paints 3 on, 2 off. */
 .pc-fin-connector { stroke: var(--fin-ink-muted); stroke-dasharray: 3 2; stroke-width: 1; shape-rendering: crispEdges; }
@@ -6659,8 +6682,14 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-band { fill: var(--fin-hover-band); }
 .pc-fin-donut-track { fill: none; stroke: var(--fin-fill); }
 .pc-fin-donut-seg { fill: none; stroke: var(--s); }
+/* A donut's centre figure is TradingView's strong ink (white in dark); the specimens draw donuts
+   in a .pc-fin-chart svg, whose text rule would win. The sunburst's centre title (.is-strong)
+   keeps --fin-ink, as TradingView's does. */
+.pc-fin-donut-center,
+.pc-fin-chart text.pc-fin-donut-center:not(.is-strong, .is-series) {
+  fill: var(--fin-ink-strong);
+}
 .pc-fin-donut-center {
-  fill: var(--fin-ink);
   font-size: var(--type-body-lg-size) !important;
   letter-spacing: 0 !important;
 }
@@ -6673,7 +6702,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-forecast-chip {
   background: var(--fin-bg);
   border-radius: var(--radius-xs);
-  box-shadow: 0 4px 16px var(--fin-rule-strong), 0 0 2px var(--fin-rule-strong);
+  box-shadow: 0 4px 16px var(--fin-edge), 0 0 2px var(--fin-edge);
   color: var(--fin-ink);
   font-size: var(--type-label-dense-size);
   font-weight: var(--type-heading-sm-weight);
@@ -6832,13 +6861,15 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 }
 .pc-fin-row { height: 40px; }
 .pc-fin-row.has-yoy { height: 56px; }
-.pc-fin-row:hover > *, .pc-fin-row.is-hover > * { background: var(--fin-row-hover); }
-/* Charted row: highlight fill, the series accent on the label cell, page-coloured
-   rules so stacked highlights stay separate. Hover does not change it. */
+/* No hover band in dark: --fin-table-row-hover is the page tone there, as TradingView's. */
+.pc-fin-row:hover > *, .pc-fin-row.is-hover > * { background: var(--fin-table-row-hover); }
+/* Charted row: highlight fill, the series accent on the label cell, and its own rule
+   (--fin-row-highlight-rule: the page tone in light, #131313 in dark) so stacked highlights
+   stay separate. Hover does not change it. */
 .pc-fin-row.is-charted > *,
-.pc-fin-row.is-charted:hover > * { background: var(--fin-row-highlight); border-bottom-color: var(--fin-bg); }
+.pc-fin-row.is-charted:hover > * { background: var(--fin-row-highlight); border-bottom-color: var(--fin-row-highlight-rule); }
 .pc-fin-row.is-charted > .lead { box-shadow: inset 4px 0 0 var(--s); }
-.pc-fin-row.before-charted > * { border-bottom-color: var(--fin-bg); }
+.pc-fin-row.before-charted > * { border-bottom-color: var(--fin-row-highlight-rule); }
 .pc-fin-yoy { display: block; font-size: var(--type-body-dense-size); line-height: 18px; }
 .pc-fin-yoy.up { color: var(--fin-up); }
 .pc-fin-yoy.down { color: var(--fin-down); }
@@ -6963,6 +6994,12 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-ext-link:focus-visible, .pc-fin-ext-link.is-focus { border-radius: var(--radius-xs); box-shadow: 0 0 0 2px var(--focus-ring); outline: 0; }
 /* CEO and Website wrap in their column instead of running past it (long names and hosts). */
 .pc-fin-fact-value.is-text { white-space: normal; }
+/* Website spans its cell, as TradingView's: the cell is the link, so pointing anywhere in it
+   turns the host and glyph --fin-link. As TradingView's, the link is a flex row and the glyph,
+   with a 2px top margin, is centred on the value line: 7 under its top on the 30px line, 6 on
+   the 28px one. */
+.pc-fin-fact-value > .pc-fin-ext-link { align-items: center; display: flex; }
+.pc-fin-fact-value > .pc-fin-ext-link > .pc-fin-ext { margin-top: 2px; }
 /* Profile states: "Not available yet" / "Not available right now" sit in a fact's 30px value
    line, and under the About label as the muted 14px caption line (not the 16/24 text). A loading slot is
    the 120 × 20 value skeleton (.pc-fin-fact-value > .pc-skeleton). */
@@ -6978,8 +7015,8 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 /* Donut box (160 × 160 by default; ring width is the stroke-width on its circles). */
 .pc-fin-donut { display: block; flex: none; overflow: visible; }
 .pc-fin-donut text { font-family: var(--fin-font); }
-/* A centre figure in its series colour (Dividend summary payout ratio): 600. */
-.pc-fin-donut-center.is-series { fill: var(--s); font-weight: var(--type-heading-sm-weight); }
+/* A centre figure in its series colour (Dividend summary payout ratio): TradingView's 700. */
+.pc-fin-donut-center.is-series { fill: var(--s); font-weight: 700; }
 /* Donut + side list (Ownership, Summary, Dividend summary): donut inset 20, list 280
    wide, centred on the donut 6px high. */
 .pc-fin-donut-row { align-items: center; display: flex; gap: 20px; }
@@ -7107,7 +7144,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   background: transparent;
   border: 0;
   border-radius: var(--radius-xs);
-  color: var(--fin-ink-faint);
+  color: var(--fin-define-ink);
   cursor: pointer;
   display: inline-flex;
   flex: none;
@@ -7124,11 +7161,12 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-row:hover .pc-fin-define,
 .pc-fin-row.is-hover .pc-fin-define,
 .pc-fin-define:focus-visible, .pc-fin-define.is-focus { opacity: 1; }
-/* Hover darkens the glyph and adds no fill, as TradingView does (219 → 112 light, 87 → 140 dark,
-   2026-10-10); the "Show definition" tooltip is the page's .pc-fin-tooltip. While its sheet is
-   open the button stays visible in the hover ink, so the reader can see which row it explains. */
-.pc-fin-define:hover, .pc-fin-define.is-hover { color: var(--fin-ink-muted); }
-.pc-fin-define[aria-expanded="true"], .pc-fin-define.is-open { color: var(--fin-ink-muted); opacity: 1; }
+/* Hover darkens the glyph and adds no fill, as TradingView does (#dbdbdb → #707070 light,
+   #555 → #8c8c8c dark, re-measured 2026-10-27); the "Show definition" tooltip is the page's
+   .pc-fin-tooltip. While its sheet is open the button stays visible in the hover ink, so the
+   reader can see which row it explains. */
+.pc-fin-define:hover, .pc-fin-define.is-hover { color: var(--fin-define-ink-hover); }
+.pc-fin-define[aria-expanded="true"], .pc-fin-define.is-open { color: var(--fin-define-ink-hover); opacity: 1; }
 /* Inset ring: the button sits 2px after the label, so an outset ring would cover its last glyph. */
 .pc-fin-define:focus-visible, .pc-fin-define.is-focus { box-shadow: inset 0 0 0 2px var(--focus-ring); outline: 0; }
 /* The definition sheet: TradingView opens its Help Center as a drawer on the right half of the
@@ -7139,7 +7177,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-sheet {
   background: var(--fin-bg);
   bottom: 0;
-  box-shadow: 0 4px 16px var(--fin-rule-strong), 0 0 2px var(--fin-rule-strong);
+  box-shadow: 0 4px 16px var(--fin-edge), 0 0 2px var(--fin-edge);
   overflow-y: auto;
   padding: 66px 40px 40px;
   position: absolute;
@@ -7189,7 +7227,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-history-row > :last-child { grid-column: 6; padding-left: 32px; }
 .pc-fin-history-row > .num { grid-column: 4; text-align: right; }
 .pc-fin-history-row.is-head { align-items: start; border-top: 1px solid var(--fin-rule); color: var(--fin-ink-muted); height: 50px; padding-top: 9px; }
-.pc-fin-history-row:not(.is-head):hover, .pc-fin-history-row.is-hover { background: var(--fin-row-hover); }
+.pc-fin-history-row:not(.is-head):hover, .pc-fin-history-row.is-hover { background: var(--fin-table-row-hover); }
 .pc-fin-history-row:last-child { border-bottom-color: transparent; }
 
 /* ---------- fund Profile (ETF / fund) ---------- */
@@ -7197,8 +7235,14 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
    than the stock key facts. Label 16/24 400, value 18/24 600, unit 12/16 600 in
    sentence case. 4 per row, 347.5 items at a 32px column gap, 74px row pitch. */
 .pc-fin-stats { display: grid; gap: 24px 32px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+/* TradingView's container steps (re-measured 2026-10-31): five per row from a 1854 area, four
+   from 1214 (the base), three from 958, two from 702, one under 702 (20 apart, the value
+   16/600/24). */
+.pc-fin-stats.is-five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.pc-fin-stats.is-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .pc-fin-stats.is-two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.pc-fin-stats.is-one { grid-template-columns: minmax(0, 1fr); }
+.pc-fin-stats.is-one { gap: 20px; grid-template-columns: minmax(0, 1fr); }
+.pc-fin-stats.is-one .pc-fin-stat-value { font-size: var(--type-body-strong-size); }
 .pc-fin-stat { min-width: 0; }
 .pc-fin-stat-label {
   font-size: var(--type-body-lg-size);
@@ -7225,20 +7269,18 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   line-height: 16px;
   margin-left: 1px;
 }
-/* Linked value (Issuer ›): ink at rest, the link tone on hover, 2px hit padding. */
-.pc-fin-value-link {
-  align-items: center;
-  border-radius: var(--radius-sm);
-  color: inherit;
-  cursor: pointer;
-  display: inline-flex;
-  margin: -2px;
-  padding: 2px;
-  text-decoration: none;
-}
-.pc-fin-value-link svg { flex: none; height: 18px; width: 18px; }
-.pc-fin-value-link:hover, .pc-fin-value-link.is-hover { color: var(--fin-link); }
-.pc-fin-value-link:focus-visible, .pc-fin-value-link.is-focus { box-shadow: 0 0 0 2px var(--focus-ring); outline: 0; }
+/* Home page: the Website link (.pc-fin-ext-link) in TradingView's box: padding 2 and margin -2,
+   so the 28px link leaves the host, the glyph and the 24px value line where they were. The
+   link ellipsizes a long host itself, so its value shows the 2px rim, which takes the
+   pointer as TradingView's does. Its hover is TradingView's link hover (#1e53e5 in both
+   themes), where Key facts' Website turns --fin-link. */
+.pc-fin-stat-value:has(> .pc-fin-ext-link) { overflow: visible; }
+.pc-fin-stat-value > .pc-fin-ext-link { display: inline-block; margin: -2px; max-width: calc(100% + 4px); overflow: hidden; padding: 2px; text-overflow: ellipsis; vertical-align: top; }
+.pc-fin-stat-value > .pc-fin-ext-link:hover, .pc-fin-stat-value > .pc-fin-ext-link.is-hover,
+.pc-fin-stat-value > .pc-fin-ext-link:hover > .pc-fin-ext, .pc-fin-stat-value > .pc-fin-ext-link.is-hover > .pc-fin-ext { color: var(--fin-link-hover); }
+/* The glyph's top 4px under the value line's top at 16 and 18px alike (TradingView's 18px glyph
+   with its 2px margin, centred on the 24px line). */
+.pc-fin-stat-value > .pc-fin-ext-link > .pc-fin-ext { margin-top: 4px; vertical-align: top; }
 /* A code with a tooltip (CFI): dotted underline in the muted tone. */
 .pc-fin-dotted { text-decoration: underline dotted var(--fin-ink-muted); text-underline-offset: 3px; }
 /* Copy-to-clipboard glyph button: TradingView's 18 × 18 box (radius 4) around its 18px glyph. The
@@ -7297,7 +7339,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 }
 .pc-fin-about.is-fund.is-expanded p { display: block; }
 /* The 32px Show more hit box overhangs line 3 by 3px; the block reserves it. */
-.pc-fin-about.is-fund .pc-fin-more { bottom: 1px; font-size: var(--type-title-sm-size); line-height: 28px; padding: 2px 12px; }
+.pc-fin-about.is-fund .pc-fin-more { bottom: 1px; color: var(--fin-fund-link); font-size: var(--type-title-sm-size); line-height: 28px; padding: 2px 12px; }
 .pc-fin-about.is-fund.is-expanded .pc-fin-more { display: inline-block; margin-top: 4px; padding: 0; }
 /* "As of <date>" under a section title. */
 .pc-fin-asof {
@@ -7323,9 +7365,11 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 }
 .pc-fin-dtable.is-bleed { margin: 0 -20px; }
 .pc-fin-dtable.is-compact { --cell-pad: 8px; --edge-pad: 8px; --head-h: 36px; --row-h: 49px; }
+/* Fund rows (Returns, Top 10, holdings) and the lists rule in --fin-rule-soft, TradingView's;
+   the statement and payout rows keep --fin-rule. */
 .pc-fin-drow {
   align-items: center;
-  border-bottom: 1px solid var(--fin-rule);
+  border-bottom: 1px solid var(--fin-rule-soft);
   display: grid;
   grid-template-columns: var(--cols, minmax(0, 1fr));
   min-height: var(--row-h);
@@ -7384,16 +7428,17 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   padding: 4px 8px;
   white-space: nowrap;
 }
-/* Logo circle sizes beyond the 20px header logo. */
-.pc-fin-logo.is-sm { font-size: 9px; height: 18px; margin-right: 4px; width: 18px; }
-.pc-fin-logo.is-md { font-size: var(--type-micro-cap-size); height: 24px; width: 24px; }
+/* Logo circle sizes beyond the 20px header logo: the Issuer's 18 and the holdings' 24, as
+   TradingView's. */
+.pc-fin-logo.is-sm { height: 18px; margin-right: 4px; width: 18px; }
+.pc-fin-logo.is-md { height: 24px; width: 24px; }
 
 /* ---------- breakdown lists (exposure, region) ---------- */
 .pc-fin-list { display: grid; min-width: 0; }
 .pc-fin-list + .pc-fin-list { margin-top: 24px; }
 .pc-fin-list-row {
   align-items: center;
-  border-bottom: 1px solid var(--fin-rule);
+  border-bottom: 1px solid var(--fin-rule-soft);
   display: grid;
   font-size: var(--type-caption-size);
   gap: 0 8px;
@@ -7426,27 +7471,35 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 }
 /* The share is written in the bar's colour (set --s on the caption), as on TradingView. */
 .pc-fin-progress-caption .value { color: var(--s, inherit); }
-/* Trailing link line: "See all holdings ›". */
+/* Trailing link line: "See all holdings ›", in TradingView's fund link tone (#5b9cf6 in dark);
+   hover changes the tone, with no underline, over a fill 10px past the line on each side and 4px
+   above and below (padding offset by the same negative margin, so the line does not move). */
 .pc-fin-link-line {
   align-items: center;
   border-radius: var(--radius-xs);
-  color: var(--fin-link);
+  color: var(--fin-fund-link);
   cursor: pointer;
   display: inline-flex;
   font-size: var(--type-body-strong-size);
   font-weight: var(--type-body-strong-weight);
   line-height: var(--type-body-strong-leading);
+  margin: -4px -10px;
+  padding: 4px 10px;
   text-decoration: none;
 }
 .pc-fin-link-line svg { height: 18px; margin-left: 2px; width: 18px; }
-.pc-fin-link-line:hover, .pc-fin-link-line.is-hover { text-decoration: underline; text-underline-offset: 3px; }
+.pc-fin-link-line:hover, .pc-fin-link-line.is-hover { background: var(--fin-fund-link-hover-fill); color: var(--fin-fund-link-hover); }
 .pc-fin-link-line:focus-visible, .pc-fin-link-line.is-focus { box-shadow: 0 0 0 2px var(--focus-ring); outline: 0; }
 
 /* ---------- range buttons (1M · 3M · 6M · YTD · 1Y) ---------- */
+/* TradingView's (re-measured 2026-10-27): the committed and the hovered button the fill with the
+   strong ink (white in dark); the committed one keeps it under the pointer. A 1px border in the
+   fill's colour, transparent at rest, makes each button 2px wider than its padding and label: 1M
+   is 57.44 on macOS, as TradingView's. */
 .pc-fin-range { display: flex; flex-wrap: wrap; gap: 12px; }
 .pc-fin-range-btn {
   background: transparent;
-  border: 0;
+  border: 1px solid transparent;
   border-radius: var(--radius-md);
   color: var(--fin-ink);
   cursor: pointer;
@@ -7457,19 +7510,17 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   line-height: 24px;
   padding: 0 16px;
 }
-.pc-fin-range-btn:hover, .pc-fin-range-btn.is-hover { background: var(--fin-fill); }
-.pc-fin-range-btn.is-active, .pc-fin-range-btn[aria-pressed="true"] { background: var(--fin-fill); }
-.pc-fin-range-btn.is-active:hover, .pc-fin-range-btn.is-active.is-hover { background: var(--fin-fill-hover); }
+.pc-fin-range-btn:hover:not(:disabled, .is-disabled), .pc-fin-range-btn.is-hover:not(.is-disabled),
+.pc-fin-range-btn.is-active, .pc-fin-range-btn[aria-pressed="true"] { background: var(--fin-fill); border-color: var(--fin-fill); color: var(--fin-ink-strong); }
 .pc-fin-range-btn:focus-visible, .pc-fin-range-btn.is-focus { box-shadow: 0 0 0 2px var(--focus-ring); outline: 0; }
 .pc-fin-range-btn:disabled, .pc-fin-range-btn.is-disabled { cursor: default; opacity: 0.45; }
-.pc-fin-range-btn.is-disabled:hover, .pc-fin-range-btn:disabled:hover { background: transparent; }
 
 /* ---------- full-width Show more under a table ---------- */
 .pc-fin-more-btn {
   background: var(--fin-bg);
   border: 1px solid var(--fin-rule-strong);
   border-radius: var(--radius-md);
-  color: var(--fin-ink);
+  color: var(--fin-ink-strong);
   cursor: pointer;
   display: block;
   font: inherit;
@@ -7479,7 +7530,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
   line-height: 24px;
   width: 100%;
 }
-.pc-fin-more-btn:hover, .pc-fin-more-btn.is-hover { background: var(--fin-fill); }
+.pc-fin-more-btn:hover, .pc-fin-more-btn.is-hover { background: var(--fin-fill); border-color: var(--fin-fill); }
 .pc-fin-more-btn:focus-visible, .pc-fin-more-btn.is-focus { box-shadow: 0 0 0 2px var(--focus-ring); outline: 0; }
 
 /* ---------- chart additions (fund charts) ---------- */
@@ -8118,6 +8169,9 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
  * head, its chip legend 8 under it, its rows at the full card width 12 under that. A Segment
  * revenue donut sits 26 under its head row, as TradingView's. */
 .pc-native-fin-ov-donut { display: flex; justify-content: center; }
+/* The native series centre keeps its 600 (donut-chart.tsx) until the native group measures
+   TradingView's phone page; the web one is TradingView's 700. */
+.pc-native-fin-ov-donut .pc-fin-donut-center.is-series { font-weight: var(--type-heading-sm-weight); }
 .pc-native-fin-ov-donut.is-stack { margin-top: 26px; }
 .pc-native-fin-ov-rows { margin-top: 12px; }
 /* Capital structure: the web's phone split (its .fin-chart-split), the 175px waterfall and its rows

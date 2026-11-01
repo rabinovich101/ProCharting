@@ -67,7 +67,7 @@
     <h2>Statistics · Annual — AAOI, full length, default position (newest columns)</h2>
     <div class="pc-fin-frame fs-frame">
       <header class="pc-fin-header">
-        <span class="pc-fin-logo">AO</span>
+        <span class="pc-fin-logo">A</span>
         <h1 class="pc-fin-title">Applied Optoelectronics, Inc.<span class="pc-fin-title-kind">• Financials</span></h1>
         <span class="pc-fin-spacer"></span>
         <button class="pc-fin-back" type="button"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>
@@ -301,7 +301,7 @@
     <h2>Statistics · Quarterly — AAOI, top of the tab</h2>
     <div class="pc-fin-frame fs-frame" style="height: 923px">
       <header class="pc-fin-header">
-        <span class="pc-fin-logo">AO</span>
+        <span class="pc-fin-logo">A</span>
         <h1 class="pc-fin-title">Applied Optoelectronics, Inc.<span class="pc-fin-title-kind">• Financials</span></h1>
         <span class="pc-fin-spacer"></span>
         <button class="pc-fin-back" type="button"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>
@@ -382,7 +382,7 @@
     <h2>sticky header while scrolled — page scrolled 768px (TradingView light-statistics-annual-02)</h2>
     <div class="pc-fin-frame fs-frame" style="height: 996px">
       <header class="pc-fin-header">
-        <span class="pc-fin-logo">AO</span>
+        <span class="pc-fin-logo">A</span>
         <h1 class="pc-fin-title">Applied Optoelectronics, Inc.<span class="pc-fin-title-kind">• Financials</span></h1>
         <span class="pc-fin-spacer"></span>
         <button class="pc-fin-back" type="button"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>
@@ -508,7 +508,7 @@
         </div>
       </div>
     </div>
-    <p class="spec-note fs-note">Show definition: 22×22 button, radius 4, 2px after the label, 18px help glyph in --fin-ink-faint (TradingView: 219 light, 87 dark; ours is 184 in light). It shows on row hover (the pointer can be anywhere in the row) and on keyboard focus. Focus is an inset 2px ring, so it does not cover the label. Its own hover darkens the glyph to --fin-ink-muted with no fill and shows a "Show definition" tooltip (TradingView, 2026-10-10: 219 → 112 in light, 87 → 140 in dark); the definition sheet it opens is drawn in the next sections. Plain-row hover fills --fin-row-hover; a charted row keeps its highlight and accent.</p>
+    <p class="spec-note fs-note">Show definition: 22×22 button, radius 4, 2px after the label, 18px help glyph in --fin-define-ink (TradingView's #dbdbdb in light, #555 in dark; re-measured 2026-10-27). It shows on row hover (the pointer can be anywhere in the row) and on keyboard focus. Focus is an inset 2px ring, so it does not cover the label. Its own hover darkens the glyph to --fin-define-ink-hover with no fill and shows a "Show definition" tooltip (TradingView, re-measured 2026-10-27: #dbdbdb → #707070 in light, #555 → #8c8c8c in dark); the definition sheet it opens is drawn in the next sections. Plain-row hover fills --fin-table-row-hover: #f2f2f2 in light, the page tone in dark, where TradingView paints no band; a charted row keeps its highlight and accent.</p>
   </section>
 
   <!-- ============================================================ -->
@@ -516,7 +516,7 @@
     <h2>Show definition · open — the definition sheet (Price to earnings ratio)</h2>
     <div class="pc-fin-frame fs-frame" style="height: 700px">
       <header class="pc-fin-header">
-        <span class="pc-fin-logo">AO</span>
+        <span class="pc-fin-logo">A</span>
         <h1 class="pc-fin-title">Applied Optoelectronics, Inc.<span class="pc-fin-title-kind">• Financials</span></h1>
         <span class="pc-fin-spacer"></span>
         <button class="pc-fin-back" type="button"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>
@@ -570,7 +570,7 @@
         <p>The share price divided by diluted earnings per share. Annual columns use the close on the last day of the fiscal year; a column stays empty when earnings are zero or negative.</p>
       </aside>
     </div>
-    <p class="spec-note fs-note">TradingView's grammar (tv-24 light, tv-25 dark, captured on the public AAPL Statistics page logged out; the in-chart view is assumed to match): the button opens the Help Center as a drawer on the right half of the window, full height, with no scrim. The table stays visible and usable beside it. Ours keeps that placement inside the view, below its 56px header, so Back to chart stays reachable: right-anchored, 50% of the analysis area (783 at 1566), from the header's bottom edge to the bottom of the view, no scrim, the page tone with a shadow in --fin-rule-strong (TradingView light: 0 4 16 and 0 0 2 in its rule grey, the value of --fin-rule-strong in light). Content: the title (the metric name, 24/28 700) and one or two sentences (16/24, paragraphs 12 apart), inset 40 like the page, 66 from the sheet's top as on TradingView. Close: the 34px icon button 15px from the sheet's top right, or Esc pressed in the view (an Escape another surface takes leaves the sheet open); focus then returns to the row's button when it was inside the sheet. Keyboard focus that lands on a control under the sheet closes it and stays on that control. Another row's button swaps the content in place. Dropped because they need a knowledge base: search, breadcrumbs, "What is …?" subheads, Previous / Next and the resize handle. At ≤950px of analysis area the sheet takes the full width. Placeholder text; the final definitions come later.</p>
+    <p class="spec-note fs-note">TradingView's grammar (tv-24 light, tv-25 dark, captured on the public AAPL Statistics page logged out; the in-chart view is assumed to match): the button opens the Help Center as a drawer on the right half of the window, full height, with no scrim. The table stays visible and usable beside it. Ours keeps that placement inside the view, below its 56px header, so Back to chart stays reachable: right-anchored, 50% of the analysis area (783 at 1566), from the header's bottom edge to the bottom of the view, no scrim, the page tone with a shadow in --fin-edge (TradingView's 0 4 16 and 0 0 2: #ebebeb in light, #2b2b2b in dark). The dark drawer is the 2026-10-26 research reading; it could not be opened logged out when re-measured on 2026-10-27. Content: the title (the metric name, 24/28 700) and one or two sentences (16/24, paragraphs 12 apart), inset 40 like the page, 66 from the sheet's top as on TradingView. Close: the 34px icon button 15px from the sheet's top right, or Esc pressed in the view (an Escape another surface takes leaves the sheet open); focus then returns to the row's button when it was inside the sheet. Keyboard focus that lands on a control under the sheet closes it and stays on that control. Another row's button swaps the content in place. Dropped because they need a knowledge base: search, breadcrumbs, "What is …?" subheads, Previous / Next and the resize handle. At ≤950px of analysis area the sheet takes the full width. Placeholder text; the final definitions come later.</p>
     <p class="spec-note fs-note">The open row keeps its button visible in the hover ink (aria-expanded="true") after the pointer leaves, so the row the sheet explains stays marked; the charted row keeps its highlight and accent.</p>
   </section>
 
@@ -579,7 +579,7 @@
     <h2>Show definition · open — the definition sheet (Return on equity %)</h2>
     <div class="pc-fin-frame fs-frame" style="height: 478px">
       <header class="pc-fin-header">
-        <span class="pc-fin-logo">AO</span>
+        <span class="pc-fin-logo">A</span>
         <h1 class="pc-fin-title">Applied Optoelectronics, Inc.<span class="pc-fin-title-kind">• Financials</span></h1>
         <span class="pc-fin-spacer"></span>
         <button class="pc-fin-back" type="button"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>
@@ -647,7 +647,7 @@
         <div class="fs-state"><span class="tone">close · focus</span><button class="pc-fin-icon-btn is-focus" type="button" aria-label="Close definition"><svg viewBox="0 0 28 28" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.4" d="m8.5 8.5 11 11M19.5 8.5l-11 11"/></svg></button></div>
       </div>
     </div>
-    <p class="spec-note fs-note">Hover on the button: the glyph goes from --fin-ink-faint to --fin-ink-muted with no fill, and the "Show definition" tooltip (the page's .pc-fin-tooltip, 13/18) sits centred 4px above it, as on TradingView (tv-26). Focus keeps the inset ring drawn above. Open: the button stays at full opacity in the hover ink with aria-expanded="true" until the sheet closes. The close button is the view's 34px icon button (hover --fin-fill, outer focus ring).</p>
+    <p class="spec-note fs-note">Hover on the button: the glyph goes from --fin-define-ink to --fin-define-ink-hover with no fill, and the "Show definition" tooltip (the page's .pc-fin-tooltip, 13/18) sits centred 4px above it, as on TradingView (tv-26). Focus keeps the inset ring drawn above. Open: the button stays at full opacity in the hover ink with aria-expanded="true" until the sheet closes. The close button is the view's 34px icon button (hover --fin-fill, outer focus ring).</p>
   </section>
 
   <!-- ============================================================ -->
@@ -681,7 +681,7 @@
     <h2>loading — Statistics skeleton</h2>
     <div class="pc-fin-frame fs-frame" style="height: 963px">
       <header class="pc-fin-header">
-        <span class="pc-fin-logo">AO</span>
+        <span class="pc-fin-logo">A</span>
         <h1 class="pc-fin-title">Applied Optoelectronics, Inc.<span class="pc-fin-title-kind">• Financials</span></h1>
         <span class="pc-fin-spacer"></span>
         <button class="pc-fin-back" type="button"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>
@@ -710,7 +710,7 @@
     <h2>TradingView source — a company without SEC statements (NYSE:TSM)</h2>
     <div class="pc-fin-frame fs-frame">
       <header class="pc-fin-header">
-        <span class="pc-fin-logo">TS</span>
+        <span class="pc-fin-logo">T</span>
         <h1 class="pc-fin-title">Taiwan Semiconductor Manufacturing Co., Ltd.<span class="pc-fin-title-kind">• Financials</span></h1>
         <span class="pc-fin-spacer"></span>
         <button class="pc-fin-back" type="button"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>
@@ -932,7 +932,7 @@
     <h2>unavailable — no statements at all</h2>
     <div class="pc-fin-frame fs-frame" style="height: 230px">
       <header class="pc-fin-header">
-        <span class="pc-fin-logo">EX</span>
+        <span class="pc-fin-logo">E</span>
         <h1 class="pc-fin-title">Example Acquisition Corp.<span class="pc-fin-title-kind">• Financials</span></h1>
         <span class="pc-fin-spacer"></span>
         <button class="pc-fin-back" type="button"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>

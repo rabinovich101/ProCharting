@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import {
   createFinancialsSequence,
@@ -7,6 +7,7 @@ import {
   installFinancialsMocks,
   openMetricsRow,
   readFinancialsFixture,
+  setChartThemeThroughLayout,
 } from './support/financials';
 import { signInAsTestUser } from './support/session';
 
@@ -84,6 +85,216 @@ test.describe('signed in', () => {
     await expect(weightHeader).not.toHaveAttribute('aria-sort', /./);
     await sharesHeader.getByRole('button').click();
     await expect(sharesHeader).toHaveAttribute('aria-sort', 'ascending');
+  });
+
+  // TradingView (SPY, re-measured 2026-10-27 at 1301): the About's Show more #2962ff in light and
+  // #5b9cf6 in dark; the payout history's Show more button black (white in dark) in a #ebebeb
+  // (#464646) ring, whose hover fills it and its ring #f2f2f2 (#1a1a1a).
+  test("SPY: the Show more controls take TradingView's inks in both themes", async ({ page }) => {
+    await installFinancialsMocks(page);
+    await openProfile(page, 'STOCK:SPY');
+    const about = financialsView(page).locator('.fin-about.is-fund .fin-more');
+    const button = financialsView(page).locator('.fin-more-btn');
+    const terminal = page.locator('.chart-terminal');
+    for (const [theme, link, ink, ring, fill] of [
+      ['light', 'rgb(41, 98, 255)', 'rgb(0, 0, 0)', 'rgb(235, 235, 235)', 'rgb(242, 242, 242)'],
+      ['dark', 'rgb(91, 156, 246)', 'rgb(255, 255, 255)', 'rgb(70, 70, 70)', 'rgb(26, 26, 26)'],
+    ] as const) {
+      await terminal.evaluate((node, value) => node.setAttribute('data-theme', value), theme);
+      await expect(about).toHaveCSS('color', link);
+      await page.mouse.move(0, 0);
+      await expect(button).toHaveCSS('color', ink);
+      await expect(button).toHaveCSS('border-top-color', ring);
+      await button.hover();
+      await expect(button).toHaveCSS('background-color', fill);
+      await expect(button).toHaveCSS('border-top-color', fill);
+    }
+  });
+
+  // TradingView (SPY, re-measured 2026-10-27 at 1916 and 801): a range button rests in the body ink
+  // inside a transparent 1px border, and hovered or committed takes the fill, as background and
+  // border, with the strong ink, the committed one unchanged under the pointer; See all holdings is #2962ff (#5b9cf6 in dark) and hovers #1e53e5 (#3179f5) on #e3effd
+  // (#142e61) with no underline, the fill 10px past the line each side and 4px above and below; the
+  // Home page link and its glyph hover #1e53e5 in both themes, from anywhere in its box: padding 2
+  // and margin -2 (107 × 28 for ssga.com at 1916, re-measured 2026-10-31), so the host keeps its
+  // place. The letter logos are 11/700, #636363 on #1a1a1a in dark and white on #ebebeb in light,
+  // in the Issuer's 18px circle and the Top 10's 24px ones.
+  test("SPY: the range buttons and the fund links take TradingView's inks in both themes", async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await openProfile(page, 'STOCK:SPY');
+    const view = financialsView(page);
+    const ranges = view
+      .locator('section.fin-section', {
+        has: page.getByRole('heading', { name: 'Assets under management (AUM)' }),
+      })
+      .getByRole('group', { name: 'Range' });
+    const committed = ranges.getByRole('button', { name: '1M' });
+    const resting = ranges.getByRole('button', { name: '3M' });
+    const seeAll = view.getByRole('button', { name: 'See all holdings' });
+    const home = view.locator('.fin-stat-value > .fin-ext-link');
+    const terminal = page.locator('.chart-terminal');
+    const seeAllLine = (await seeAll.locator('svg').boundingBox())!;
+    const seeAllBox = (await seeAll.boundingBox())!;
+    expect(seeAllBox.height).toBe(32);
+    expect(seeAllLine.x + seeAllLine.width + 10).toBeCloseTo(seeAllBox.x + seeAllBox.width, 1);
+    await expect(resting).toHaveCSS('border-left-width', '1px');
+    await expect(resting).toHaveCSS('border-right-width', '1px');
+    expect((await resting.boundingBox())!.height).toBe(40);
+    await expect(home).toHaveCSS('padding', '2px');
+    await expect(home).toHaveCSS('margin', '-2px');
+    const homeBox = (await home.boundingBox())!;
+    const homeValue = (await home.locator('xpath=..').boundingBox())!;
+    expect(homeBox.height).toBe(28);
+    expect(homeBox.x).toBeCloseTo(homeValue.x - 2, 1);
+    expect(homeBox.y).toBeCloseTo(homeValue.y - 2, 1);
+    const issuerLogo = view.locator('.fin-stat-value.is-issuer > .fin-logo');
+    const holdingLogo = view.locator('.fin-logo.is-md').first();
+    for (const [logo, size] of [
+      [issuerLogo, 18],
+      [holdingLogo, 24],
+    ] as const) {
+      const logoBox = (await logo.boundingBox())!;
+      expect([logoBox.width, logoBox.height]).toEqual([size, size]);
+      await expect(logo).toHaveCSS('font-size', '11px');
+      await expect(logo).toHaveCSS('font-weight', '700');
+    }
+    for (const [theme, ink, strong, fill, link, linkHover, linkFill, logoFill, logoInk] of [
+      ['light', 'rgb(0, 0, 0)', 'rgb(0, 0, 0)', 'rgb(242, 242, 242)', 'rgb(41, 98, 255)', 'rgb(30, 83, 229)', 'rgb(227, 239, 253)', 'rgb(235, 235, 235)', 'rgb(255, 255, 255)'],
+      ['dark', 'rgb(184, 184, 184)', 'rgb(255, 255, 255)', 'rgb(26, 26, 26)', 'rgb(91, 156, 246)', 'rgb(49, 121, 245)', 'rgb(20, 46, 97)', 'rgb(26, 26, 26)', 'rgb(99, 99, 99)'],
+    ] as const) {
+      await terminal.evaluate((node, value) => node.setAttribute('data-theme', value), theme);
+      for (const logo of [issuerLogo, holdingLogo]) {
+        await expect(logo).toHaveCSS('background-color', logoFill);
+        await expect(logo).toHaveCSS('color', logoInk);
+      }
+      await page.mouse.move(0, 0);
+      await expect(committed).toHaveAttribute('aria-pressed', 'true');
+      await expect(committed).toHaveCSS('background-color', fill);
+      await expect(committed).toHaveCSS('border-top-color', fill);
+      await expect(committed).toHaveCSS('color', strong);
+      await expect(resting).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+      await expect(resting).toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)');
+      await expect(resting).toHaveCSS('color', ink);
+      await committed.hover();
+      await expect(committed).toHaveCSS('background-color', fill);
+      await expect(committed).toHaveCSS('border-top-color', fill);
+      await expect(committed).toHaveCSS('color', strong);
+      await resting.hover();
+      await expect(resting).toHaveCSS('background-color', fill);
+      await expect(resting).toHaveCSS('border-top-color', fill);
+      await expect(resting).toHaveCSS('color', strong);
+
+      await page.mouse.move(0, 0);
+      await expect(seeAll).toHaveCSS('color', link);
+      await expect(seeAll).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+      await seeAll.hover();
+      await expect(seeAll).toHaveCSS('color', linkHover);
+      await expect(seeAll).toHaveCSS('background-color', linkFill);
+      await expect(seeAll).toHaveCSS('text-decoration-line', 'none');
+
+      await home.hover();
+      await expect(home).toHaveCSS('color', 'rgb(30, 83, 229)');
+      await expect(home.locator('.fin-ext')).toHaveCSS('color', 'rgb(30, 83, 229)');
+      // The 2px rim past the host is the link too.
+      await page.mouse.move(0, 0);
+      const rim = (await home.boundingBox())!;
+      await page.mouse.move(rim.x + 1, rim.y + rim.height / 2);
+      await expect(home).toHaveCSS('color', 'rgb(30, 83, 229)');
+    }
+  });
+
+  // TradingView's container steps on the fund stat grids (re-measured 2026-10-31, SPY, at areas
+  // 701, 702, 957, 958, 1213, 1214 and 1854): one per row under 702, 20 apart, with the values at
+  // 16/600/24 (the Home page link 98.95 wide); two from 702, three from 958, four from 1214 and
+  // five from 1854, the values 18/600/24. The Home page link stays 28 tall and its glyph 4 under
+  // the value line's top at either size.
+  test("SPY: the stat grids step where TradingView's in-chart view does", async ({ page }) => {
+    await installFinancialsMocks(page);
+    await openProfile(page, 'STOCK:SPY');
+    const view = financialsView(page);
+    await expect(view.locator('.fin-stat-value > .fin-ext-link')).toBeVisible();
+    const wide = { gap: '24px 32px', value: '18px', home: 107 };
+    const areas = [
+      { areaWidth: 701, columns: 1, gap: '20px', value: '16px', home: 98.95 },
+      { areaWidth: 702, columns: 2, ...wide },
+      { areaWidth: 957, columns: 2, ...wide },
+      { areaWidth: 958, columns: 3, ...wide },
+      { areaWidth: 1213, columns: 3, ...wide },
+      { areaWidth: 1214, columns: 4, ...wide },
+      { areaWidth: 1854, columns: 5, ...wide },
+    ];
+    for (const { areaWidth, columns, ...expected } of areas) {
+      await page.setViewportSize({ width: areaWidth + 351, height: 1038 });
+      await expect.poll(() => view.evaluate((node) => node.getBoundingClientRect().width)).toBe(areaWidth);
+      const read = await view.evaluate((node) => {
+        const grids = [...node.querySelectorAll('.fin-stats')];
+        const link = node.querySelector('.fin-stat-value > .fin-ext-link')!;
+        const value = link.parentElement!;
+        const linkBox = link.getBoundingClientRect();
+        return {
+          columns: grids.map(
+            (grid) => new Set([...grid.children].map((stat) => Math.round(stat.getBoundingClientRect().x))).size,
+          ),
+          gap: getComputedStyle(grids[0]).gap,
+          value: getComputedStyle(value).fontSize,
+          home: Math.round(linkBox.width * 100) / 100,
+          link: linkBox.height,
+          glyph: link.querySelector('svg')!.getBoundingClientRect().y - value.getBoundingClientRect().y,
+        };
+      });
+      expect(read, `area ${areaWidth}`).toEqual({
+        columns: [columns, columns, columns],
+        ...expected,
+        link: 28,
+        glyph: 4,
+      });
+    }
+  });
+
+  // TradingView's row rules (re-measured 2026-10-31 on SPY at 1916, both themes): Returns, Top 10,
+  // What's in the fund, Breakdown by region and the Holdings rows #1a1a1a in dark, a step under the
+  // payout history's #2b2b2b; every row #f2f2f2 in light; the Holdings head #464646 (#ebebeb).
+  test("SPY: the fund rows take TradingView's rules in both themes", async ({ page }) => {
+    await installFinancialsMocks(page);
+    const rule = (locator: Locator) => locator.evaluate((node) => getComputedStyle(node).borderBottomColor);
+    const read: Record<string, Record<string, string>> = {};
+    for (const theme of ['light', 'dark'] as const) {
+      await page.goto('/?symbol=STOCK:SPY');
+      await expect(page.locator('.wb-details')).toBeVisible();
+      await setChartThemeThroughLayout(page, theme);
+      await openMetricsRow(page, 'Profile');
+      const view = financialsView(page);
+      await expect(view.locator('.fin-list-row').first()).toBeVisible();
+      await expect(view.locator('.fin-history-row:not(.is-head)').first()).toBeVisible();
+      const rules: Record<string, string> = {
+        returns: await rule(view.locator('.fin-dtable.is-returns > .fin-drow').nth(1)),
+        top10: await rule(view.locator('.fin-dtable.is-top10 > .fin-drow').nth(1)),
+        top10Close: await rule(view.locator('.fin-dtable.is-closed')),
+        list: await rule(view.locator('.fin-list-row').first()),
+        history: await rule(view.locator('.fin-history-row:not(.is-head)').first()),
+      };
+      await sectionTabs(page, 'Profile').filter({ hasText: 'Holdings' }).click();
+      const holdings = view.locator('.fin-dtable.is-holdings.is-hoverable');
+      await expect(holdings.locator('.fin-drow').nth(2)).toBeVisible();
+      rules.holdingsHead = await rule(holdings.locator('.fin-dhead'));
+      rules.holdings = await rule(holdings.locator('.fin-drow:not(.fin-dhead)').first());
+      read[theme] = rules;
+    }
+    const rows = (soft: string, history: string, head: string) => ({
+      returns: soft,
+      top10: soft,
+      top10Close: soft,
+      list: soft,
+      history,
+      holdingsHead: head,
+      holdings: soft,
+    });
+    expect(read).toEqual({
+      light: rows('rgb(242, 242, 242)', 'rgb(242, 242, 242)', 'rgb(235, 235, 235)'),
+      dark: rows('rgb(26, 26, 26)', 'rgb(43, 43, 43)', 'rgb(70, 70, 70)'),
+    });
   });
 
   test('SPY: AUM and Fund Flows hover, step by keyboard and switch range', async ({ page }) => {
@@ -263,6 +474,14 @@ test.describe('signed in', () => {
     await copyIsin.hover();
     await expect(copyIsin).toHaveCSS('color', 'rgb(0, 0, 0)');
     await expect(copyIsin).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    // Dark (TradingView, 2026-10-27): white under the pointer, #8c8c8c at rest.
+    const terminal = page.locator('.chart-terminal');
+    await terminal.evaluate((node) => node.setAttribute('data-theme', 'dark'));
+    await expect(copyIsin).toHaveCSS('color', 'rgb(255, 255, 255)');
+    await page.mouse.move(0, 0);
+    await expect(copyIsin).toHaveCSS('color', 'rgb(140, 140, 140)');
+    await terminal.evaluate((node) => node.setAttribute('data-theme', 'light'));
+    await copyIsin.hover();
     const tag = financialsView(page).getByRole('button', { name: '+2 more' });
     // Its hit area reaches 3px past the painted box (24 × 24, WCAG 2.5.8) and stops short of the
     // "+2 more" tag, 8px to its right. Both boxes are read after the hover, which scrolled.

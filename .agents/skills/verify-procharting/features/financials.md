@@ -36,8 +36,8 @@ must leave the chart exactly as it was on Back.
   "Expenses &" / "adjustment" / "s", TradingView's lines. A Statements, Statistics or Earnings
   period label wraps at its space once its width + 10 passes the pitch: Quarterly "Q4" / "'24"
   at a 451 area, the chart 179 tall; one line at 551 and wider, and years never.
-- `financials-palette`: the light view takes TradingView's inks: the title, the resting pills and
-  the committed segment label in `rgb(0, 0, 0)`, the segment's resting label `rgb(70, 70, 70)`,
+- `financials-palette`: the view takes TradingView's inks in both themes. Light: the title, the
+  resting pills and the committed segment label in `rgb(0, 0, 0)`, the segment's resting label `rgb(70, 70, 70)`,
   pills on `rgb(242, 242, 242)` (hover `rgb(235, 235, 235)`) and the committed pill
   `rgb(26, 26, 26)` with white ink, unchanged on hover. The chart tooltip is `rgb(43, 43, 43)` with
   white ink in both themes; so is the fund AUM and Fund Flows tooltip, which adds a 0 2px 4px
@@ -45,18 +45,53 @@ must leave the chart exactly as it was on Back.
   11/14, 4px under the value (48 tall). The Overview Earnings list tooltip is `rgb(219, 219, 219)`
   on 17px lines (80 tall with four). Tooltip rows are 18 tall (30, 48, 66, 84, 102 for 1 to 5), the
   unit tracked 0.4px; the box fades in over 150ms on first show and on each new column, and leaves
-  at once. The donut and sunburst tooltips show at once, as TradingView's pie tooltip does. Dark:
-  the committed pill `rgb(242, 242, 242)` with black ink, a hovered pill's ink white; the brand
-  ladder otherwise. The segment's label line is 18px. The fund copy button is an
+  at once. The donut and sunburst tooltips show at once, as TradingView's pie tooltip does. Dark is
+  TradingView's black theme: the page `rgb(0, 0, 0)` with `rgb(184, 184, 184)` ink; pills on
+  `rgb(26, 26, 26)`, hover `rgb(43, 43, 43)` with white ink, the committed pill `rgb(242, 242, 242)`
+  with black ink; the segment's pressed label white on a `rgb(70, 70, 70)` thumb with a black
+  `0 0 6px` shadow, its resting label `rgb(184, 184, 184)`, the track `rgb(26, 26, 26)`; the search
+  ring and tab bar divider `rgb(70, 70, 70)`; charted rows `rgb(19, 32, 66)` over a
+  `rgb(19, 19, 19)` rule (the row above one too), plain rows ruled `rgb(43, 43, 43)` with no hover
+  band, as the payout history rows; holdings rows hover `rgb(26, 26, 26)`; the column band
+  `rgba(26, 26, 26, 0.5)`; a black seam; donut centre figures white; the legend's total rule
+  `rgb(43, 43, 43)` (`rgb(235, 235, 235)` in light); the define glyph `rgb(85, 85, 85)`, hover
+  `rgb(140, 140, 140)` (light `rgb(219, 219, 219)`, hover `rgb(112, 112, 112)`); a hovered More
+  menu row `rgb(201, 201, 201)` on `rgb(26, 26, 26)`; the fund About's Show more and See all
+  holdings `rgb(91, 156, 246)` (See all hovers `rgb(49, 121, 245)` on `rgb(20, 46, 97)`, light
+  `rgb(30, 83, 229)` on `rgb(227, 239, 253)`, a box 10px past the line each side and 4px above and
+  below, with no underline); the fund Home page link and glyph hover `rgb(30, 83, 229)` in both themes, while
+  Key facts' Website hovers `rgb(41, 98, 255)`; the Website link spans its cell (335.5 × 30 at a
+  1566 area), so a point past its glyph turns host and glyph blue, and the Home page link has
+  padding 2 and margin −2 (107 × 28 for ssga.com, its 2px rim hovers too) with the host where it
+  was; every chart grid rule (`line.fin-grid`) is `rgb(242, 242, 242)` in light and
+  `rgb(26, 26, 26)` in dark, under the `rgb(43, 43, 43)` statement and payout row rules; the fund
+  rows (Returns, Top 10, What's in the fund, Breakdown by region, Holdings) are ruled
+  `rgb(26, 26, 26)` in dark and `rgb(242, 242, 242)` in light, the Holdings head
+  `rgb(70, 70, 70)` / `rgb(235, 235, 235)`; the letter logos (header 20px, Issuer 18px, holdings
+  and Top 10 24px) are 11/700/16, `rgb(255, 255, 255)` on `rgb(235, 235, 235)` in light and
+  `rgb(99, 99, 99)` on `rgb(26, 26, 26)` in dark, the header's the name's first letter ("A" for
+  AAOI) under the symbol's image, with the widget bar logo's own fallback hidden; the Overview card toggle 14/18, its committed and
+  hovered label white on `rgb(26, 26, 26)` (black on `rgb(242, 242, 242)` in light), the resting
+  one `rgb(184, 184, 184)`, each button the bold label's width committed or not (a hidden 600
+  copy), so neither moves when the other is chosen; the fund range buttons the same inks at 16/24
+  inside a 1px border in the fill's colour (transparent at rest), the committed one unchanged
+  under the pointer; the Dividend summary's series-coloured centre figure at 700; the fund payout Show more button white in a `rgb(70, 70, 70)` ring (black in
+  `rgb(235, 235, 235)` in light), its hover filling it and its ring `rgb(26, 26, 26)`
+  (`rgb(242, 242, 242)`). The widget bar keeps the brand ladder. The segment's label line is 18px. The fund copy button is an
   18 × 18 box (radius 4) around its 18px glyph, `rgb(112, 112, 112)`, black under the pointer with
-  no fill; its hit area reaches 3px past the box (24 × 24) and stops short of "+2 more". A chart
+  no fill (in dark `rgb(140, 140, 140)` at rest and white under the pointer); its hit area reaches
+  3px past the box (24 × 24) and stops short of "+2 more". A chart
   tooltip prints a ratio bare: AAOI's Valuation ratios reads "P/S 0.24" (83.77 × 30), while the
   Summary keeps "14.49x".
 - `financials-menus`: the Metrics menu is TradingView's: white (`#131313` in dark), radius 10, a
   0 2px 4px shadow, padding 6, 24px eyebrows (11/16, 0.4px, `rgb(112, 112, 112)`), 32px rows of
-  black 14/18 hovering `rgb(242, 242, 242)`, sections split by a 1px `rgb(235, 235, 235)` line,
+  black 14/18 hovering `rgb(242, 242, 242)`, every glyph in the row ink (an unavailable row's too,
+  at 45%), sections split by a 1px `rgb(235, 235, 235)` line,
   the open view's row `rgb(26, 26, 26)` with white ink; 129.8 wide for AAOI, its second row
-  "Filings". On a desktop window it opens flush under the Metrics button, 2px in from its left
+  "Filings". In dark its rows are `rgb(184, 184, 184)` (an unavailable row's glyph too), its
+  eyebrows `rgb(140, 140, 140)` and its separators `rgb(70, 70, 70)`; a hovered row is
+  `rgb(26, 26, 26)` with the ink unchanged. On a desktop window it opens flush under the Metrics
+  button, 2px in from its left
   edge (36.2 from the window's right edge at every width); at phone width 6px under it,
   right-aligned. The `•••` pill is 52 × 34 with a 28px three-dot glyph. Its menu: white, radius
   6, padding 6 0, a "MORE" title in `rgb(128, 128, 128)`, 32px rows of black 14px, flush under
@@ -491,7 +526,17 @@ The support helpers:
 - **Overview profile and Segment revenue** (`financials-overview.spec.ts`, AAOI):
   - Key facts' eight values in order, ending "1997", "4.69 K", "Chih Hsiang Lin", "ao-inc.com".
     The Website link has `href` `http://www.ao-inc.com/`, `target="_blank"`, the `rel` and one
-    `svg.fin-ext`.
+    `svg.fin-ext`; it is its cell's width and one value line tall (28 at the default 929 area, 30
+    from a 958 area), and a point 6px inside the cell's right edge turns it and its glyph
+    `rgb(41, 98, 255)`.
+  - Key facts' steps (TradingView's breakpoint classes): one per row at a 547 area, two at 548
+    and 957, four at 958; under 958 the label 14px/18px and the value 18px/28px, the Website item
+    46 tall, its link 28 with the glyph 6 under the link's top; at 958 16px/24px, 20px/30px, 54,
+    30 and 7. About's label stays 16px/24px.
+  - The fund stat grids (`financials-profile.spec.ts`, SPY): one per row at a 701 area (gap
+    20px, values 16px, the Home page link 98.95 wide), two at 702 and 957, three at 958 and 1213,
+    four at 1214, five at 1854 (values 18px, the link 107); the link is 28 tall and its glyph 4
+    under the value line's top at every step.
   - About: the text box is 72px tall. Focus "Show more" and press Enter: "Show less" is focused,
     `aria-expanded="true"`, 8px under the text; click it to collapse. An `about` of "A short
     text." has no button.
