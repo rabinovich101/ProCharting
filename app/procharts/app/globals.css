@@ -10187,6 +10187,9 @@ button.watchlist-advanced-row:hover {
   --fin-chart-grid: #1a1a1a;
   --fin-logo-bg: #1a1a1a;
   --fin-logo-ink: #636363;
+  /* TradingView's ::selection fill (re-measured 2026-11-01, in-chart at 1916 and on the phone
+     pages at 402); selected text keeps its own ink. */
+  --fin-selection: #143a87;
   --fin-fill: #1a1a1a;
   --fin-fill-hover: #2b2b2b;
   /* TradingView's dark committed pill (re-measured 2026-10-27): #f2f2f2 with black ink. */
@@ -10255,6 +10258,8 @@ button.watchlist-advanced-row:hover {
   /* TradingView's card y label tracking (the Overview cards' value axes); every other chart text
      keeps the font's own spacing. */
   --fin-axis-tracking: 0.4px;
+  /* TradingView's "No dividends" quiet card radius, in both themes; off the 4/6/8 scale. */
+  --fin-radius-card: 12px;
 
   /* The canvas pair and badge ink of design/tokens.css (identical in both themes), for the fund
      Profile's AUM and Fund Flows charts, which draw in SVG and so read them as CSS. */
@@ -10320,6 +10325,7 @@ button.watchlist-advanced-row:hover {
   --fin-chart-grid: #f2f2f2;
   --fin-logo-bg: #ebebeb;
   --fin-logo-ink: #ffffff;
+  --fin-selection: #bbd9fb;
   --fin-fill: #f2f2f2;
   --fin-fill-hover: #ebebeb;
   --fin-pill-active-bg: #1a1a1a;
@@ -10412,16 +10418,28 @@ button.watchlist-advanced-row:hover {
   opacity: 0.3;
 }
 
+/* TradingView's pages box: a 1px border on both sides of its content (300 at the default 302).
+   Its left border sits on the resize gutter's last pixel, so the open column is 4 − 1 + 302 + 45
+   = 350 (getWidgetbarColumnWidth). That border is transparent and the gutter, positioned, paints
+   the pixel, as TradingView's gap and border share one colour. The background stops at the left
+   border, so the gutter's last pixel lies over the same stage as its other three and the
+   translucent dark divider reads as one colour across all 4. The right border is an inset shadow
+   on a 1px padding, so it lies over the page, as a border over the page's background would. */
 .wb-pages {
   background: var(--wb-bg);
-  border-right: 1px solid var(--wb-edge);
+  background-clip: padding-box;
+  border-left: 1px solid transparent;
+  box-shadow: inset -1px 0 var(--wb-edge);
   display: flex;
   flex-direction: column;
+  margin-left: -1px;
   min-height: 0;
+  padding-right: 1px;
   width: 302px;
 }
 
-/* TV's 4px resize gutter on the panel's left edge */
+/* TV's 4px resize gutter on the panel's left edge: TradingView's 3px gap and, under it, the pages
+   box's left border. Positioned, it paints over the box and takes the pointer at all 4px. */
 .wb-resizer {
   background: var(--wb-divider);
   cursor: col-resize;
@@ -13627,7 +13645,9 @@ button.watchlist-advanced-row:hover {
   }
 
   .wb-container[data-wb-open='true'] .wb-pages {
+    border-left: 0;
     flex: 1 1 auto;
+    margin-left: 0;
     width: 100% !important;
   }
 
@@ -14106,6 +14126,9 @@ button.watchlist-advanced-row:hover {
   --skeleton-base: var(--fin-fill);
   --skeleton-sheen: var(--fin-fill-hover);
   background: var(--fin-bg);
+  /* TradingView's view frame rounds its top-right corner 4 against the widget bar's gutter
+     (re-measured 2026-10-31). This corner lies under the header overlay, which draws it. */
+  border-radius: 0 var(--radius-xs) 0 0;
   color: var(--fin-ink);
   /* The breakpoints are by analysis-area width, which is this box. */
   container: fin-view / inline-size;
@@ -14122,16 +14145,27 @@ button.watchlist-advanced-row:hover {
   /* The 56px header overlay reaches 7px below the 49px toolbar strip, over this box: with the
      tab bar's 9px margin the bar starts 65px below the toolbar top, as in the gallery. */
   padding-top: 7px;
+  /* TradingView's view selects no text (re-measured 2026-11-01, AAOI and SPY, windows 1101 and
+     1916): its page is user-select none, so the frame, the header overlay (.fin-header) and the
+     chart tooltip layer (.fin-tip) select nothing here, and only the company About text selects.
+     Its content shows the arrow (cursor default on .fin-scroll; the header and the tab bar compute
+     auto, the arrow over text that does not select). Its buttons keep the arrow when hovered and
+     only its links take the pointer, so every .fin-* button rule sets cursor default. At a window
+     of 767 or less the view follows TradingView's phone pages instead (the workspace section). */
+  -webkit-user-select: none;
+  user-select: none;
 }
 .fin-spacer {
   flex: 1 1 auto;
 }
 
 /* ---------- header: logo · title • kind ······ Back to chart ---------- */
-/* Hosted in header.chart-topbar; `right` is set inline to the widget bar's width, so this box
-   is as wide as the analysis area and its own container query is the ≤1150 breakpoint. */
+/* Hosted in header.chart-topbar; `right` is set inline to the widget bar column's width, so this
+   box is as wide as the analysis area and its own container queries step the side gap. */
 .fin-header {
   background: var(--fin-bg);
+  /* The frame's top, so the frame's corner: TradingView's 0 4px 0 0 (see .fin-view). */
+  border-radius: 0 var(--radius-xs) 0 0;
   color: var(--fin-ink);
   container: fin-header / inline-size;
   font-family: var(--fin-font);
@@ -14141,6 +14175,9 @@ button.watchlist-advanced-row:hover {
   position: absolute;
   text-rendering: auto;
   top: 0;
+  /* Selects no text, as the view (see .fin-view). */
+  -webkit-user-select: none;
+  user-select: none;
   /* Above .top-command-bar (position: relative) whatever the DOM order. */
   z-index: 1;
 }
@@ -14150,9 +14187,16 @@ button.watchlist-advanced-row:hover {
   height: 100%;
   padding: 15px 40px 7px;
 }
-@container fin-header (max-width: 1150px) {
+/* TradingView's side gap by analysis area (re-measured 2026-10-31 at areas 1213, 1214, 1853 and
+   1854): 20 under 1214, 40 from 1214 (the base), 100 from 1854. */
+@container fin-header (width < 1214px) {
   .fin-header-row {
     padding: 15px 20px 7px;
+  }
+}
+@container fin-header (width >= 1854px) {
+  .fin-header-row {
+    padding: 15px 100px 7px;
   }
 }
 /* A symbol's logo circle. The letter fallback is TradingView's (re-measured 2026-10-31): 11/700
@@ -14207,7 +14251,7 @@ button.watchlist-advanced-row:hover {
   border: 1px solid transparent;
   border-radius: var(--radius-md);
   color: var(--fin-ink);
-  cursor: pointer;
+  cursor: default;
   display: inline-flex;
   flex: none;
   font: inherit;
@@ -14266,7 +14310,7 @@ button.watchlist-advanced-row:hover {
   background: transparent;
   border: 1px solid transparent;
   color: var(--fin-ink);
-  cursor: pointer;
+  cursor: default;
   display: inline-flex;
   flex: none;
   height: 34px;
@@ -14340,7 +14384,7 @@ button.watchlist-advanced-row:hover {
   border: 1px solid var(--fin-fill);
   border-radius: var(--radius-pill);
   color: var(--fin-ink);
-  cursor: pointer;
+  cursor: default;
   display: inline-flex;
   flex: none;
   font: inherit;
@@ -14379,7 +14423,8 @@ button.watchlist-advanced-row:hover {
   width: 28px;
 }
 /* The ••• pill and its menu (.toolbar-menu behaviour, TradingView's look) sit beside the tablist;
-   shown at ≤750 only. */
+   shown whenever a pill is hidden: Segments under an 898 area (the rule below), any other pill
+   when it does not fit. */
 .fin-overflow {
   display: flex;
   flex: none;
@@ -14419,6 +14464,8 @@ button.watchlist-advanced-row:hover {
 .fin-overflow-menu > .toolbar-menu-item {
   border-radius: 0;
   color: var(--fin-ink);
+  /* TradingView's menu items compute cursor default (see .fin-view). */
+  cursor: default;
   font-size: var(--type-caption-size);
   font-weight: 400;
   line-height: normal;
@@ -14437,7 +14484,18 @@ button.watchlist-advanced-row:hover {
 }
 
 /* ---------- scroller and sections ---------- */
+/* TradingView's vertical rhythm, by analysis area (re-measured 2026-11-01 at areas 1213, 1214 and
+   1374): --fin-rhythm-header-3 is its --v-rhythm-header-3-space, the first content's top under the
+   tab bar on every tab, 16 under 1214 and 24 from it; --fin-rhythm-spacing-4 is its spacing-4,
+   the gap between Overview sections, 48 / 64 / 80 (under 1214, to 1373, from 1374);
+   --fin-rhythm-spacing-5 is its spacing-5, between the Segments blocks and under a breakdown's
+   legend, 32 / 40 / 48. The values here are the widest tier's. */
 .fin-scroll {
+  --fin-rhythm-header-3: 24px;
+  --fin-rhythm-spacing-4: 80px;
+  --fin-rhythm-spacing-5: 48px;
+  /* TradingView's content container computes cursor default (see .fin-view). */
+  cursor: default;
   flex: 1 1 auto;
   min-height: 0;
   outline: 0;
@@ -14452,10 +14510,10 @@ button.watchlist-advanced-row:hover {
   padding: 0 20px;
 }
 .fin-section + .fin-section {
-  margin-top: 80px;
+  margin-top: var(--fin-rhythm-spacing-4);
 }
 .fin-scroll > .fin-section:first-child {
-  margin-top: 24px;
+  margin-top: var(--fin-rhythm-header-3);
 }
 .fin-section-head {
   margin-bottom: 16px;
@@ -14475,17 +14533,38 @@ button.watchlist-advanced-row:hover {
   margin: 4px 0 0;
 }
 
-/* Breakpoints by analysis-area width (DESIGN § Financials view, Layout). */
-@container fin-view (max-width: 1150px) {
+/* Breakpoints by analysis-area width (DESIGN § Financials view, Layout). The side gap is
+   TradingView's: 20 under 1214, 40 from 1214 (the base), 100 from 1854. The tab bar pads it; the
+   content pads it less the sections' 20. The rhythm steps at 1374 and 1214 (see .fin-scroll). */
+@container fin-view (width < 1374px) {
+  .fin-scroll {
+    --fin-rhythm-spacing-4: 64px;
+    --fin-rhythm-spacing-5: 40px;
+  }
+}
+@container fin-view (width < 1214px) {
   .fin-tabbar {
     padding: 0 20px;
   }
-  /* Content padding 0; sections keep their 20. */
   .fin-scroll {
+    --fin-rhythm-header-3: 16px;
+    --fin-rhythm-spacing-4: 48px;
+    --fin-rhythm-spacing-5: 32px;
     padding: 0 0 40px;
   }
 }
-@container fin-view (max-width: 750px) {
+@container fin-view (width >= 1854px) {
+  .fin-tabbar {
+    padding: 0 100px;
+  }
+  .fin-scroll {
+    padding: 0 80px 40px;
+  }
+}
+/* Segments sits in the ••• pill where TradingView's does. Its row also carries an Estimates pill,
+   which this view does not draw, so its Segments leaves the row under an 898 area (re-measured
+   2026-10-31: 897 in the menu, 898 in the row). */
+@container fin-view (width < 898px) {
   .fin-pill[data-overflow='true'] {
     display: none;
   }
@@ -14526,7 +14605,7 @@ button.watchlist-advanced-row:hover {
 /* ---------- states ---------- */
 /* Preparing: the status line above the skeleton, inset like a section's content. */
 .fin-status {
-  margin-top: 24px;
+  margin-top: var(--fin-rhythm-header-3);
   padding: 0 20px;
 }
 .fin-scroll > .fin-status + * {
@@ -14656,12 +14735,14 @@ button.watchlist-advanced-row:hover {
 
 /* A TradingView-sourced table has no chart, so its controls open the tab. */
 .fin-statements > .fin-subtabs:first-child {
-  margin-top: 24px;
+  margin-top: var(--fin-rhythm-header-3);
 }
 
-/* Paged chart: ‹ plot ›, the 28px pagers centred on the 145px band above the x labels. */
+/* Paged chart: ‹ plot ›, the 28px pagers centred on the 145px band above the x labels. Its top
+   padding is TradingView's chart container's, the first-content top (so Statements opens 16
+   under the tab bar under a 1214 area). */
 .fin-paged-chart {
-  padding: 24px 20px 0;
+  padding: var(--fin-rhythm-header-3) 20px 0;
 }
 
 .fin-paged {
@@ -14687,7 +14768,7 @@ button.watchlist-advanced-row:hover {
   border: 1px solid var(--fin-rule-strong);
   border-radius: var(--radius-md);
   color: var(--fin-ink);
-  cursor: pointer;
+  cursor: default;
   display: inline-flex;
   height: 28px;
   justify-content: center;
@@ -14802,6 +14883,9 @@ button.watchlist-advanced-row:hover {
   position: fixed;
   text-rendering: auto;
   transform: translate(-50%, -100%);
+  /* The view's layer, outside .fin-view, selects no text as the view (see .fin-view). */
+  -webkit-user-select: none;
+  user-select: none;
   z-index: 95;
 }
 
@@ -14917,8 +15001,9 @@ button.watchlist-advanced-row:hover {
   width: 8px;
 }
 
-/* Statement pills with the table's period segment at the row's right end, 32px under the legend,
-   as TradingView's in-chart row. When they do not fit together the segment takes its own row 16
+/* Statement pills with the table's period segment at the row's right end, 32px under the legend
+   (24 under a 1214 area: TradingView's controls row steps with the first-content top), as
+   TradingView's in-chart row. When they do not fit together the segment takes its own row 16
    under the pills, at the left; the pills keep at least 40 before it (TradingView's two 20px column
    paddings). */
 .fin-subtabs {
@@ -14927,7 +15012,7 @@ button.watchlist-advanced-row:hover {
   flex-wrap: wrap;
   gap: 16px 40px;
   justify-content: space-between;
-  margin-top: 32px;
+  margin-top: calc(var(--fin-rhythm-header-3) + 8px);
   padding: 4px 20px;
 }
 
@@ -14996,7 +15081,7 @@ button.watchlist-advanced-row:hover {
   /* Concentric inside the 3px track padding. */
   border-radius: calc(var(--radius-md) - 3px);
   color: var(--fin-ink-soft);
-  cursor: pointer;
+  cursor: default;
   font: inherit;
   font-size: var(--type-caption-size);
   font-weight: var(--type-button-cap-light-weight);
@@ -15291,7 +15376,7 @@ button.watchlist-advanced-row:hover {
   border: 0;
   border-radius: var(--radius-xs);
   color: var(--fin-ink);
-  cursor: pointer;
+  cursor: default;
   display: inline-flex;
   height: 22px;
   justify-content: center;
@@ -15556,11 +15641,18 @@ button.watchlist-advanced-row:hover {
 }
 
 /* Donut + side legend (Ownership, Valuation summary, Dividend summary): the donut inset 20, the
-   legend 280 wide and centred on the donut 6px high. */
+   legend 280 wide and centred on the donut 6px high, 20 after the donut's column from a 1214 area
+   and right after it under 1214 (TradingView's, re-measured 2026-11-01 at areas 1213 and 1214). */
 .fin-donut-row {
   align-items: center;
   display: flex;
   gap: 20px;
+}
+
+@container fin-view (width < 1214px) {
+  .fin-donut-row {
+    gap: 0;
+  }
 }
 
 .fin-donut-row > .fin-donut {
@@ -15675,8 +15767,9 @@ button.watchlist-advanced-row:hover {
    (group captions, Show definition), the definition sheet and the tab skeleton. The table is the
    statement table's split header and body containers, rows, seam and scrollbar. */
 
-/* Tab head: the title 16/24 600 with the table segment on the right, 24px under the tab bar. The
-   title's type is set here in full, since .fin-h3 belongs to the Overview section. */
+/* Tab head: the title 16/24 600 with the table segment on the right, at the first-content top
+   (--fin-rhythm-header-3: 24, 16 under a 1214 area). The title's type is set here in full, since
+   .fin-h3 belongs to the Overview section. */
 .fin-tab-head {
   align-items: center;
   display: flex;
@@ -15684,7 +15777,7 @@ button.watchlist-advanced-row:hover {
 }
 
 .fin-scroll > .fin-tab-head:first-child {
-  margin-top: 24px;
+  margin-top: var(--fin-rhythm-header-3);
 }
 
 .fin-tab-head > .fin-h3 {
@@ -15755,7 +15848,7 @@ button.watchlist-advanced-row:hover {
   border: 0;
   border-radius: var(--radius-xs);
   color: var(--fin-define-ink);
-  cursor: pointer;
+  cursor: default;
   display: inline-flex;
   flex: none;
   height: 22px;
@@ -15863,11 +15956,12 @@ button.watchlist-advanced-row:hover {
 }
 
 /* Statistics skeleton: the populated Annual table's rects as flex boxes. The title row, the chart
-   40 under it (16 + the chart's 24 padding) with 36px pager gutters and the 50px scale column, the
+   40 under it (16 + the chart's top padding, 24; 16 under a 1214 area, so 32) with 36px pager
+   gutters and the 50px scale column, the
    legend 8 under the plot, the 50px header row 24 under it, then 40px captions and rows with 48
    between the groups. Value cells keep the table's 96px pitch, right-aligned to the newest. */
 .fin-scroll > .fin-stat-skel:first-child {
-  margin-top: 24px;
+  margin-top: var(--fin-rhythm-header-3);
 }
 
 .fin-stat-skel-head {
@@ -15887,7 +15981,7 @@ button.watchlist-advanced-row:hover {
 }
 
 .fin-stat-skel-chart {
-  margin-top: 49px;
+  margin-top: calc(25px + var(--fin-rhythm-header-3));
   padding: 0 20px;
 }
 
@@ -16142,7 +16236,7 @@ button.watchlist-advanced-row:hover {
   border: 0;
   border-radius: var(--radius-sm);
   color: var(--fin-ink);
-  cursor: pointer;
+  cursor: default;
   display: inline-flex;
   flex-direction: column;
   font: inherit;
@@ -16188,23 +16282,31 @@ button.watchlist-advanced-row:hover {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
+/* One line, cut with an ellipsis, at every width, as TradingView's label (re-measured 2026-11-01
+   at areas 751 and 958: at 958 "Dividend yield (indic…" and "Price to earnings Rat…" in 175.5 of
+   the 193.5 column, the chevron after them). */
 .fin-fact-label {
-  align-items: center;
-  display: flex;
+  display: block;
   font-size: var(--type-body-strong-size);
   font-weight: var(--type-body-strong-weight);
   line-height: var(--type-body-strong-leading);
   min-height: 24px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* A label that opens its tab; hover turns the label and its chevron --fin-link, no underline.
-   Like the drawn block link it spans its column (a button would shrink to its text). */
+   Like the drawn block link it spans its column (a button would shrink to its text). Its text
+   takes the ellipsis, so the chevron stays right after it. */
 button.fin-fact-label {
+  align-items: center;
   background: transparent;
   border: 0;
   border-radius: var(--radius-sm);
   color: inherit;
   cursor: pointer;
+  display: flex;
   font-family: inherit;
   padding: 0;
   text-align: left;
@@ -16224,6 +16326,12 @@ button.fin-fact-label:focus-visible {
   flex: none;
   height: 18px;
   width: 18px;
+}
+
+.fin-fact-label-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .fin-fact-value {
@@ -16253,11 +16361,12 @@ button.fin-fact-label:focus-visible {
   margin-top: 24px;
 }
 
-/* "No dividends" inline in Overview: one quiet card with a 44px illustration. */
+/* "No dividends" inline in Overview: one quiet card, radius 12 and a 44px illustration
+   (TradingView's). */
 .fin-quiet-card {
   align-items: center;
   background: var(--fin-card-quiet);
-  border-radius: var(--radius-md);
+  border-radius: var(--fin-radius-card);
   display: flex;
   gap: 12px;
   min-height: 68px;
@@ -16343,9 +16452,9 @@ button.fin-fact-label:focus-visible {
   position: absolute;
 }
 
-/* ≤950: one card column (gap 32); ≤450: a donut's side legend wraps under it at the full card
-   width (beside it, its values run off the card). */
-@container fin-view (max-width: 950px) {
+/* Under 958, TradingView's tabletLandscape class (re-measured 2026-10-31 at areas 957 and 958):
+   one card column, gap 32. */
+@container fin-view (width < 958px) {
   .fin-cards {
     gap: 32px;
     grid-template-columns: minmax(0, 1fr);
@@ -16375,23 +16484,89 @@ button.fin-fact-label:focus-visible {
   .fin-facts .fin-fact-value > .skeleton {
     margin: 4px 0;
   }
+
+  /* A section's description takes the same step (re-measured 2026-11-01 at areas 701, 702, 957
+     and 958): 14/18 under 958, 16/24 from it. */
+  .fin-sub {
+    font-size: var(--type-cell-label-size);
+    line-height: 18px;
+  }
 }
 
+/* Under 958 TradingView stacks the donut cards (re-measured 2026-11-01, AAOI and KO, at areas 451,
+   547, 548, 957 and 958): the donut centred at the row's top, its chips centred under it in one
+   row (8 under a 160 donut, 16 under the Dividend summary's 120), then the list across the card,
+   12 under them (20 in the Dividend summary). The Summary card's chips follow its row in the DOM,
+   so under 958 that card lays the row's two parts out around them. */
+@container fin-view (width < 958px) {
+  .fin-donut-row,
+  .fin-donut-row.is-stacked {
+    align-items: center;
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .fin-donut-row > .fin-donut {
+    margin: 0;
+  }
+
+  .fin-donut-row > .fin-side-legend {
+    align-self: stretch;
+    margin: 12px 0 0;
+    width: auto;
+  }
+
+  .fin-donut-row.is-stacked > .fin-side-legend {
+    margin-top: 20px;
+  }
+
+  .fin-donut-col {
+    padding-top: 0;
+    width: auto;
+  }
+
+  .fin-donut-col > .fin-legend {
+    flex-direction: row;
+  }
+
+  .fin-card:has(> .fin-donut-row + .fin-legend) {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .fin-card:has(> .fin-donut-row + .fin-legend) > .fin-donut-row {
+    display: contents;
+  }
+
+  .fin-card:has(> .fin-donut-row + .fin-legend) > .fin-donut-row > .fin-donut {
+    align-self: center;
+  }
+
+  .fin-card:has(> .fin-donut-row + .fin-legend) > .fin-legend {
+    order: 1;
+    width: auto;
+  }
+
+  .fin-card:has(> .fin-donut-row + .fin-legend) > .fin-donut-row > .fin-side-legend {
+    order: 2;
+  }
+}
+
+/* Under 548, TradingView's breakpoint class (re-measured 2026-10-31 at areas 547 and 548): one
+   fact per row; Capital structure stacks, the waterfall at the card's width and the legend 12
+   under it. */
 @container fin-view (width < 548px) {
   .fin-facts {
     grid-template-columns: minmax(0, 1fr);
   }
-}
 
-@container fin-view (max-width: 450px) {
-  .fin-donut-row {
-    flex-wrap: wrap;
+  .fin-chart-split {
+    align-items: stretch;
+    flex-direction: column;
   }
 
-  .fin-donut-row > .fin-side-legend,
-  .fin-donut-row.is-stacked > .fin-side-legend {
-    margin: 0;
-    width: 100%;
+  .fin-chart-split > * {
+    flex: none;
   }
 }
 
@@ -16586,19 +16761,73 @@ button.fin-fact-label:focus-visible {
 }
 
 @media (max-width: 767px) {
-  /* One track at phone width: the rail floats and the widget bar is a drawer. */
+  /* One track at phone width: the rail floats and the widget bar is a drawer. The frame's
+     corner meets the window edge, with no gutter beside it, so it is square. */
   .chart-stage > .fin-view {
+    border-radius: 0;
     grid-column: 1 / -1;
   }
 
   /* No widget bar column to leave room for. Overrides the inline right inset. */
   .chart-topbar[data-workspace-view='financials'] > .fin-header {
+    border-radius: 0;
     right: 0 !important;
   }
 
   /* The command row's scroll fade would paint over the view's header. */
   .chart-topbar[data-workspace-view='financials']::after {
     content: none;
+  }
+
+  /* The first-content top follows the window here, as TradingView's phone pages do: their first
+     content sits 32 under the pill row (re-measured 2026-11-01 at 402 on AAOI's Overview,
+     Earnings and Statistics), so ours keeps 24 under the tab bar's 9px margin. The section gaps
+     and the section description take the narrow area's values, as the phone pages do (48 between
+     Overview sections, 32 in Segments, the description 14/18; re-measured 2026-11-01 at 402). */
+  .fin-scroll {
+    --fin-rhythm-header-3: 24px;
+  }
+
+  /* TradingView's phone pages select their text and show the I-beam over it, and their pills are
+     links with the pointer (re-measured 2026-11-01 at 402, AAOI Overview and Income statement);
+     their other buttons keep the arrow, as in the view. */
+  .chart-stage > .fin-view,
+  .chart-topbar[data-workspace-view='financials'] > .fin-header {
+    -webkit-user-select: auto;
+    user-select: auto;
+  }
+
+  .fin-scroll {
+    cursor: auto;
+  }
+
+  /* Their charts, chart legends and tables show the arrow over text that still selects; a fund's
+     sunburst keeps the I-beam (re-measured 2026-11-01 at 402: AAOI Overview, Income statement,
+     Statistics and Earnings, SPY Profile and Holdings). */
+  :not(.fin-sunburst) > .fin-chart,
+  .fin-legend,
+  .fin-table-body,
+  .fin-dtable,
+  .fin-history,
+  .fin-dotted {
+    cursor: default;
+  }
+
+  .fin-pill {
+    cursor: pointer;
+  }
+
+  /* Their pills, card toggles, Show more, Forecast label, range buttons and See all holdings select
+     no text, nor does the holdings list (the same measure). */
+  .fin-pill,
+  .fin-toggle-btn,
+  .fin-more,
+  .fin-forecast-chip,
+  .fin-range-btn,
+  .fin-link-line,
+  .fin-dtable.is-holdings {
+    -webkit-user-select: none;
+    user-select: none;
   }
 }
 /* @financials-workspace-end */
@@ -16662,14 +16891,14 @@ button.fin-fact-label:focus-visible {
   border-bottom-color: transparent;
 }
 
-/* Tab key facts: the first block of an Earnings or Dividends tab, 24px under the tab bar and 24
-   above the next block. */
+/* Tab key facts: the first block of an Earnings or Dividends tab, at the first-content top
+   (--fin-rhythm-header-3: 24, 16 under a 1214 area) and 24 above the next block. */
 .fin-tab-facts {
   padding: 0 20px 24px;
 }
 
 .fin-scroll > .fin-tab-facts:first-child {
-  margin-top: 24px;
+  margin-top: var(--fin-rhythm-header-3);
 }
 
 /* A Next report date fewer than 7 days out ("In 4 days"): the negative ink. */
@@ -16706,13 +16935,13 @@ button.fin-fact-label:focus-visible {
 /* ---------- Financials: Earnings tab ---------- */
 /* Ported from the .pc-fin-* recipes of financials-earnings-dividends.html. One block per metric
    (tab head · chart · table), 40 apart; the chart sits 7 under its head and the table follows the
-   legend 24 lower, with no margin of its own. */
+   legend at the first-content top (24, 16 under a 1214 area), with no margin of its own. */
 .fin-metric-block + .fin-metric-block {
   margin-top: 40px;
 }
 
 .fin-metric-chart {
-  padding: 7px 20px 24px;
+  padding: 7px 20px var(--fin-rhythm-header-3);
 }
 
 /* A metric with no figures: the head drops its segment and the line sits 8 under the title (the
@@ -16725,9 +16954,9 @@ button.fin-fact-label:focus-visible {
   padding: 0 20px;
 }
 
-/* The loading frame opens 24 under the tab bar, as the key facts do. */
+/* The loading frame opens at the first-content top, as the key facts do. */
 .fin-scroll > .fin-earnings-skeleton:first-child {
-  margin-top: 24px;
+  margin-top: var(--fin-rhythm-header-3);
 }
 /* @financials-earnings-end */
 
@@ -16741,14 +16970,15 @@ button.fin-fact-label:focus-visible {
   margin-top: 67px;
 }
 
-/* A tab, or a block of it, with no source: the muted line where the block would start. */
+/* A tab, or a block of it, with no source: the muted line where the block would start, at the
+   first-content top. */
 .fin-unavailable.fin-tab-line {
-  padding: 24px 20px 0;
+  padding: var(--fin-rhythm-header-3) 20px 0;
 }
 
-/* The loading frame opens 24px under the tab bar, as the key facts do. */
+/* The loading frame opens at the first-content top, as the key facts do. */
 .fin-scroll > .fin-dividends-skeleton:first-child {
-  margin-top: 24px;
+  margin-top: var(--fin-rhythm-header-3);
 }
 
 /* Payout history, 48 under the Metrics table (or the line that replaced it). Without a source the
@@ -16870,16 +17100,17 @@ button.fin-fact-label:focus-visible {
 
 /* ---------- Financials: Segments tab ---------- */
 /* Ported from the .pc-fin-* recipes of financials-segments.html. A block is its title, the paged
-   stacked chart 5 under it with its legend, then the table 48 under the legend, flush in the
-   scroller so its frozen label column starts at x20. Blocks sit 48 apart, the first 24 under the
-   tab bar. The title's type is set here in full, since .fin-h3 belongs to the Overview section. */
+   stacked chart 5 under it with its legend, then the table --fin-rhythm-spacing-5 under the legend
+   (48, 40 under a 1374 area, 32 under 1214), flush in the scroller so its frozen label column
+   starts at x20. Blocks sit the same gap apart, the first at the first-content top. The title's
+   type is set here in full, since .fin-h3 belongs to the Overview section. */
 .fin-scroll > .fin-seg-block:first-child,
 .fin-scroll > .fin-seg-skeleton:first-child {
-  margin-top: 24px;
+  margin-top: var(--fin-rhythm-header-3);
 }
 
 .fin-seg-block + .fin-seg-block {
-  margin-top: 48px;
+  margin-top: var(--fin-rhythm-spacing-5);
 }
 
 .fin-seg-title {
@@ -16892,7 +17123,7 @@ button.fin-fact-label:focus-visible {
 }
 
 .fin-seg-chart {
-  padding: 5px 20px 48px;
+  padding: 5px 20px var(--fin-rhythm-spacing-5);
 }
 
 /* A breakdown with no data: its line 5 under the title, inset like it. */
@@ -16939,6 +17170,21 @@ button.fin-fact-label:focus-visible {
   max-height: none;
 }
 
+/* The company About text is the one text that selects, as TradingView's description (its own
+   user-select text rule); a fund's description does not (re-measured 2026-11-01, AAOI and SPY). */
+.fin-about:not(.is-fund) .fin-about-text {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* Selected text paints on TradingView's selection fill and keeps its ink (its ::selection rule;
+   re-measured 2026-11-01 in-chart at 1916 and on the phone pages at 402, both themes). Scoped to
+   the view: in-chart only the About text selects, at a window of 767 or less all of its text. */
+.fin-view ::selection,
+.fin-header ::selection {
+  background: var(--fin-selection);
+}
+
 /* "Show more": a button at the end of line 3 over a 50px fade in the page tone. Expanded, it reads
    "Show less" and is a static block 8px under the text. */
 .fin-more {
@@ -16947,7 +17193,7 @@ button.fin-fact-label:focus-visible {
   bottom: 0;
   box-shadow: -50px 0 20px -20px var(--fin-bg);
   color: var(--fin-link);
-  cursor: pointer;
+  cursor: default;
   font-family: var(--fin-font);
   font-size: var(--type-body-lg-size);
   font-weight: var(--type-body-strong-weight);
@@ -17218,7 +17464,7 @@ button.fin-fact-label:focus-visible {
   border: 0;
   border-radius: var(--radius-xs);
   color: var(--fin-ink-muted);
-  cursor: pointer;
+  cursor: default;
   display: inline-flex;
   flex: none;
   height: 18px;
@@ -17268,7 +17514,7 @@ button.fin-fact-label:focus-visible {
   border: 1px solid transparent;
   border-radius: var(--radius-xs);
   color: var(--fin-ink);
-  cursor: pointer;
+  cursor: default;
   display: inline-flex;
   flex: none;
   font: inherit;
@@ -17348,10 +17594,6 @@ button.fin-fact-label:focus-visible {
   margin: 32px 0 12px;
 }
 
-.fin-subhead.is-top10 {
-  margin-bottom: 16px;
-}
-
 /* Data table (Returns, holdings): rows are grids, each table sets its tracks with --cols. A table
    that runs to the scroller edge (.is-bleed) hangs 20px past the content box. */
 .fin-dtable {
@@ -17371,8 +17613,20 @@ button.fin-fact-label:focus-visible {
 .fin-dtable.is-compact {
   --cell-pad: 8px;
   --edge-pad: 8px;
-  --head-h: 36px;
+  --head-h: 40px;
   --row-h: 49px;
+}
+
+/* The Top 10's rows carry their rule on top, as TradingView's (re-measured 2026-11-01, SPY, at
+   areas 1213 and 1214): the 40px head 12 under the title has none, a row's first pixel is its
+   rule, and the weight row's rule (the closed table's border) closes the list. */
+.fin-dtable.is-compact > .fin-drow {
+  border-bottom: 0;
+  border-top: 1px solid var(--fin-rule-soft);
+}
+
+.fin-dtable.is-compact > .fin-dhead {
+  border-top: 0;
 }
 
 .fin-dtable.is-returns {
@@ -17476,7 +17730,7 @@ button.fin-fact-label:focus-visible {
   border: 0;
   border-radius: var(--radius-xs);
   color: inherit;
-  cursor: pointer;
+  cursor: default;
   display: inline-flex;
   font: inherit;
   gap: 4px;
@@ -17669,7 +17923,7 @@ button.fin-fact-label:focus-visible {
   gap: 8px;
   justify-content: space-between;
   line-height: 18px;
-  margin-top: 10px;
+  margin-top: 8px;
 }
 
 .fin-progress-caption > span:first-child {
@@ -17734,7 +17988,7 @@ button.fin-fact-label:focus-visible {
   border: 1px solid transparent;
   border-radius: var(--radius-md);
   color: var(--fin-ink);
-  cursor: pointer;
+  cursor: default;
   font: inherit;
   font-size: var(--type-body-lg-size);
   font-weight: var(--type-body-lg-weight);
@@ -17762,7 +18016,7 @@ button.fin-fact-label:focus-visible {
   border: 1px solid var(--fin-rule-strong);
   border-radius: var(--radius-md);
   color: var(--fin-ink-strong);
-  cursor: pointer;
+  cursor: default;
   display: block;
   font: inherit;
   font-size: var(--type-body-md-size);
@@ -17802,9 +18056,9 @@ button.fin-fact-label:focus-visible {
   margin: 16px 0 0;
 }
 
-/* The Holdings tab opens 24 under the tab bar. */
+/* The Holdings tab opens at the first-content top. */
 .fin-scroll > .fin-section.is-holdings {
-  margin-top: 24px;
+  margin-top: var(--fin-rhythm-header-3);
 }
 
 /* AUM and Fund Flows (TradingView's lightweight-charts grammar, measured 2026-10-17): a 2px line
@@ -17922,11 +18176,29 @@ button.fin-fact-label:focus-visible {
   padding-bottom: 5px;
 }
 
-/* ≤950: one card column (.fin-cards), Top 10 tables stacked. */
-@container fin-view (max-width: 950px) {
+/* Under a 1214 area TradingView draws Top 10 as one list of ten under one head, rows 49 apart
+   with a rule between each, and the two tables from 1214 (re-measured 2026-11-01, SPY, at areas
+   957, 958, 1213 and 1214). The right table follows the left with no gap, its head kept for
+   screen readers only, so its first row's rule lies under the left table's last row. */
+@container fin-view (width < 1214px) {
+  /* Positioned, so the hidden head's containing block is inside the scroller. */
   .fin-top10 {
-    gap: 32px;
+    gap: 0;
     grid-template-columns: minmax(0, 1fr);
+    position: relative;
+  }
+
+  .fin-top10 .fin-dtable.is-closed > .fin-dhead {
+    border: 0;
+    clip: rect(0, 0, 0, 0);
+    height: 1px;
+    margin: -1px;
+    min-height: 0;
+    overflow: hidden;
+    padding: 0;
+    position: absolute;
+    white-space: nowrap;
+    width: 1px;
   }
 }
 

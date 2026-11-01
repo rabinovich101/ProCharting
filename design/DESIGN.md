@@ -156,6 +156,7 @@ colors-financials:
   fin-chart-grid: "#1a1a1a"
   fin-logo-bg: "#1a1a1a"
   fin-logo-ink: "#636363"
+  fin-selection: "#143a87"
   fin-fill: "#1a1a1a"
   fin-fill-hover: "#2b2b2b"
   fin-pill-active-bg: "#f2f2f2"
@@ -216,6 +217,7 @@ colors-financials-light:
   fin-chart-grid: "#f2f2f2"
   fin-logo-bg: "#ebebeb"
   fin-logo-ink: "#ffffff"
+  fin-selection: "#bbd9fb"
   fin-fill: "#f2f2f2"
   fin-fill-hover: "#ebebeb"
   fin-pill-active-bg: "#1a1a1a"
@@ -491,6 +493,9 @@ rounded:
   md: 8px
   pill: 999px
   circle: 50%
+# Financials view radii off the scale (§ Shapes): TradingView's, both themes.
+rounded-financials:
+  fin-radius-card: 12px # the "No dividends" quiet card (TradingView, re-measured 2026-10-31)
 
 spacing:
   s1: 2px
@@ -2333,12 +2338,15 @@ components-admin:
   financials-frame:
     backgroundColor: "{colors-financials.fin-bg}"
     textColor: "{colors-financials.fin-ink}"
+    rounded: "0 {rounded.xs} 0 0"  # TradingView's; square at phone width (§ Shapes)
     headerPadding: "15px 40px 7px"
     headerMinHeight: 56px
     tabbarHeight: 34px
     tabbarMargin: "9px 0"
     contentInset: 40px
-    sectionGap: 80px
+    sideGap: "TradingView's, by analysis area: 20px under 1214, 40px from 1214, 100px from 1854; the header and the tab bar pad it, the content starts at it"
+    firstContentTop: "TradingView's --v-rhythm-header-3-space: the first content on every tab 24px under the tab bar's margin from a 1214 analysis area, 16px under it (--fin-rhythm-header-3)"
+    sectionGap: "TradingView's spacing-4 (--fin-rhythm-spacing-4): 80px from a 1374 analysis area, 64px from 1214, 48px under 1214 and at phone width"
     cardGap: 64px
   financials-title:
     typography: "{typography.body-strong}"
@@ -2378,7 +2386,7 @@ components-admin:
     also: "the ••• pill while its menu is open; hover never changes it"
   financials-section-title:
     typography: "{typography.heading-sm} at leading 1.2"
-    subtitle: "{typography.body-lg} at leading 1.5, 4px below"
+    subtitle: "{typography.body-lg} at leading 1.5, 4px below; under a 958 analysis area and at phone width {typography.cell-label} at leading 18px"
     meta: "{typography.body-dense}, key {colors-financials.fin-ink-muted}, value {colors-financials.fin-ink}; right edge, 5px down (Key facts: Price as of)"
     marginBottom: 16px
   financials-card-head:
@@ -2392,8 +2400,8 @@ components-admin:
     valueTypography: "{typography.heading-sm} at weight 400, leading 1.5"
     unit: "{typography.label-dense} caps, 4px after the value"
     grid: "4 columns, gap 16px × 48px"
-    narrow: "under a 958 analysis area: 2 columns, the label {typography.cell-label} at leading 18px, the value 18px at leading 28px (an item 46 tall); under 548: 1 column. About keeps its {typography.body-strong} label"
-    tabInset: "padding 0 20px 24px; the first block of an Earnings or Dividends tab, 24px under the tab bar"
+    narrow: "under a 958 analysis area: 2 columns, the label {typography.cell-label} at leading 18px, the value 18px at leading 28px (an item 46 tall); under 548: 1 column. About keeps its {typography.body-strong} label. A label is one line at every area, cut with an ellipsis, the chevron after its text"
+    tabInset: "padding 0 20px 24px; the first block of an Earnings or Dividends tab, at the first-content top"
     soon: "{colors-financials.fin-down} for a Next report date fewer than 7 days out"
     session: "18px glyph in {colors-financials.fin-ink-muted}, 4px after the value (sun before the open, moon after the close)"
   financials-legend-chip:
@@ -2427,6 +2435,7 @@ components-admin:
     wrap: "when they do not fit together, the segment takes its own row 16px under the pills, at the left; the table 12px under it"
     overflow: "a desktop window: a pill that does not fit joins the ••• pill whole (the tab bar's ••• grammar); a phone window scrolls the row (financials-phone.statementPills)"
   financials-waterfall:
+    split: "Capital structure: the waterfall beside its side legend in two equal halves 20px apart from a 548px analysis area; under 548 the waterfall spans the card and the legend follows 12px under it (TradingView's breakpoint class)"
     columns: "Revenue to profit conversion: five (Revenue, COGS, Gross profit, Expenses & adjustments, Net income) at an analysis area under 548px or of 958–1213px, eight at 548–957px and from 1214px (TradingView's in-chart container query); a phone window: financials-phone.waterfall"
   # Bar spacing on a desktop window (§ Financials view, Layout). TradingView's in-chart view
   # measured 2026-10-24 at analysis areas of 451, 551, 751, 951 and 1566.
@@ -2455,7 +2464,7 @@ components-admin:
   financials-metrics-menu:
     backgroundColor: "{colors-financials.fin-menu-bg}"
     shadow: "{colors-financials.fin-menu-shadow}"
-    rounded: 10px  # TradingView's; the one Financials radius off the scale (Deviations)
+    rounded: 10px  # TradingView's; a Financials radius off the scale (§ Shapes)
     padding: 6px
     width: "its longest label + 56"
     eyebrow: "24px row, {typography.label-dense} at weight 400, leading 16, tracked 0.4px, caps, {colors-financials.fin-ink-muted}, padding 4px 8px"
@@ -2514,7 +2523,7 @@ components-admin:
     tabOffset: 67px
   financials-quiet-card:
     backgroundColor: "{colors-financials.fin-card-quiet}"
-    rounded: "{rounded.md}"
+    rounded: "{rounded-financials.fin-radius-card}"  # TradingView's 12; off the scale (§ Shapes)
     padding: "12px 16px"
     minHeight: 68px
   financials-forecast:
@@ -2550,9 +2559,9 @@ components-admin:
     fewColumns: "under 7 columns: no pagers, the plot takes their space, pitch = plot / count"
   financials-segment-block:
     title: "{typography.body-strong}, padding 0 20px"
-    chart: "padding 5px 20px 48px; legend 8px under the 162px band"
+    chart: "padding 5px 20px var(--fin-rhythm-spacing-5) (48; 40 under a 1374 area, 32 under 1214); legend 8px under the 162px band"
     table: "flush at x20; every fiscal year held, opened at the newest; drawn 4px thumb"
-    gap: "48px between blocks; the first 24px under the tab bar"
+    gap: "var(--fin-rhythm-spacing-5) between blocks (48; 40 under a 1374 area, 32 under 1214); the first at the first-content top"
     palette: "series n takes viz-series-((n − 1) mod 19 + 1)"
     unavailable: "{typography.caption}, {colors-financials.fin-ink-muted}, 5px under the title"
   financials-donut-stack:
@@ -2897,8 +2906,9 @@ Base-2 micro grid: `{spacing.s1}` 2 · `{spacing.s2}` 4 · `{spacing.s3}` 6 ·
 ### Grid & Chrome anatomy
 
 Fixed chrome frames an elastic center: top command bar (`{frame.topbar-height}`,
-38px) · left drawing rail (`{frame.rail-width}`, 52px) · right widget bar (panel
-320–360px + 44px icon rail) · bottom scale/status strip. The chart pane absorbs all
+38px) · left drawing rail (`{frame.rail-width}`, 52px) · right widget bar (TradingView's
+column, 350px with a page open: a 4px resize gutter, the 302px pages box whose left border sits
+on the gutter's last pixel, and the 45px icon rail; § Panels) · bottom scale/status strip. The chart pane absorbs all
 remaining space. Floating layers anchor to their trigger with 6px offset
 (`top: calc(100% + 6px)`).
 
@@ -2942,6 +2952,19 @@ measured shadow is that tight.
 
 7px/5px radii found in legacy CSS are drift — normalize to this scale when
 touching those components.
+
+The Financials view keeps TradingView's radii where they fall off this scale (re-measured
+2026-10-27 and 2026-10-31): the Metrics menu's 10, the "No dividends" quiet card's 12
+(`{rounded-financials.fin-radius-card}`) and the segment thumb's 5 (`{rounded.md}` − 3,
+concentric in its 3px track). Its 34px pills are `{rounded.pill}`, which a 34px box clamps to
+TradingView's 17.
+
+**The Financials view's frame rounds one corner.** This is the exception to "docked chrome is
+square". The frame's top-right corner is `{rounded.xs}` (`0 4px 0 0`) where it meets the widget
+bar's gutter, as TradingView's view container is (re-measured 2026-10-31 at windows 700, 1000 and
+1916, and in dark at 1916). The header overlay carries the frame's top, so it carries the corner
+too. At phone width the corner meets the window edge with no gutter beside it, so it is square.
+TradingView's container is square at its top-left corner, which meets the window's left edge.
 
 ## Components
 
@@ -3751,6 +3774,32 @@ Two rules keep it a pulse rather than a strobe:
 
 - Frame: `{colors.surface-1}`, 1px `{colors.border-subtle}` seams (no radius —
   docked chrome is square; only floating chrome rounds).
+- Column: TradingView's, so the chart pane is the window − 350 with a page open (re-measured
+  2026-10-31 in light at windows 801 to 2204, and in dark at 1916). TradingView draws a 3px gap, the pages box (300
+  of content between two 1px borders, the left one on the gap's last pixel) and the 45px tab rail.
+  Here the 4px resize gutter is the gap and that pixel: the pages box (302 by default, 204–520 by
+  drag) sits 1px over it with its own left border, transparent, and the gutter paints the shared
+  pixel, as TradingView's gap and border share one colour. The box's background stops at its
+  left border (`background-clip: padding-box`), so the gutter's 4px lie over the same stage and
+  read as one colour in dark too, where `--wb-divider` is translucent. Its right border is
+  `--wb-edge` drawn as an inset shadow on a 1px padding, so it lies over the page in both themes,
+  as a border over the page's own background would. Closed, the column is the gutter
+  and the rail, 49. At phone width the pages box is the drawer's full width, with no left border.
+  Drawn in `gallery/components/panels.html` § column.
+- Resize handle: the 4px gutter, `col-resize`, its drag putting the box's left edge at the
+  pointer (204–520). Not copied yet (the Decisions name only the column's width app-wide; the
+  web checklist line "Widget bar handle and rail as TradingView's" waits for the user):
+  TradingView's handle is a 5px `ew-resize` strip from the gap's second pixel, stays on a closed
+  bar, follows the pointer's travel, stops at 202 and closes the bar under 52; its rail buttons
+  keep the default cursor; its right border is the gap's colour (`#ebebeb` in light, where ours
+  is `#e0e0e0`); its widest box is the window − 400 (its chart keeps 296), ours stops at 520.
+- Not copied: TradingView rounds the pages box's top-left corner 4 (the closed tab rail's too), over
+  the 4px gap under its toolbar, so its corner shows the gap colour (`#ededed` at the box's top-left
+  in light). Ours sits right under the top bar with no gap: the same corner would show the stage
+  (`#fefdfe` light, `#1d152f` dark, read 2026-11-01), so it stays square. The column also starts at
+  y 49 under our 49px top bar, where TradingView's starts at 42 (a 38px toolbar and that gap). In
+  dark the column keeps the brand ladder (`--wb-*`), where TradingView's is neutral (a `#1a1a1a`
+  gap and borders, a `#000000` pages box and rail).
 - Header: `{typography.body-strong}` + icon-button cluster, `10px 12px`, bottom
   hairline.
 - Rows: 32–36px, `{typography.body-dense}`, hover `{colors.surface-2}`, selected
@@ -4395,23 +4444,64 @@ fill: track < hover < thumb (TradingView's `#1a1a1a` < `#2b2b2b` < `#464646`).
 - The recipes state TradingView's leadings in px (17, 18, 22, 24, 28). These are pixel-matched
   rows and tooltips. This is the one sanctioned exception to "leading is a token", scoped to the
   `financials` module.
+- No text selects but the company About text, the content shows the arrow, buttons keep it when
+  hovered and only links take the pointer, as TradingView's in-chart view (re-measured 2026-11-01).
+  At a window of 767 or less the view follows its phone pages: text selects with the I-beam, but
+  charts, chart legends and tables show the arrow (a fund's sunburst keeps the I-beam); the pills
+  take the pointer; and the text of the pills, card toggles, Show more, the Forecast label, the
+  range buttons, See all holdings and the holdings list does not select.
+- Selected text paints on `fin-selection` (`#bbd9fb`, `#143a87` in dark) and keeps its ink, as
+  TradingView's `::selection` (re-measured 2026-11-01). The rule is scoped to the view and its
+  header; the rest of the app keeps the browser's highlight.
 
 **Layout** (the 1566px analysis area of a 1916px window).
 
 - Header: 56px, padding `15 40 7`.
 - Tab bar: 34px with 9px above and below.
-- Content: starts at x40, with sections 80 apart.
+- Content: starts at x40, with sections 80 apart (TradingView's spacing-4 at this area, below).
+  The first content on every tab (Key facts, a tab head, the Statements chart's top padding, a
+  tab's one line) sits 24 under the tab bar's 9px margin.
 - Cards: two fluid columns with a 64 gap.
 - Key facts: four columns, gap 16 × 48.
 - Breakpoints by analysis-area width:
-  - ≤1150: header padding 20 and content padding 0.
-  - ≤950: one card column.
+  - The side gap is TradingView's (re-measured 2026-10-31 at areas 451 to 1854; the area is the
+    window − 350): 20 under a 1214 area, 40 from 1214, 100 from 1854. The header and the tab bar
+    pad it on both sides and the content pads it less the sections' 20, so the search button, Key
+    facts and every heading start at it, Overview sits 55 past it, and Share ends at the area less
+    it.
+  - The vertical rhythm is TradingView's, three variables on `.fin-scroll` (re-measured
+    2026-11-01, AAOI, SPY and KO, every tab, at areas 451, 957, 1213, 1214, 1374 and 1854; its
+    variables also name a 702 step, where none of these values changes):
+    - `--fin-rhythm-header-3` (its `--v-rhythm-header-3-space`), 16 under 1214 and 24 from it:
+      the first content's top under the tab bar's margin; the paged charts' top padding
+      (TradingView's chart container), the Statistics skeleton's chart and a tab's one line;
+      Earnings' table under its legend; the statement row sits 8 more under the chart's legend.
+    - `--fin-rhythm-spacing-4`, 48 under 1214, 64 to 1373 and 80 from 1374: the gap between
+      Overview sections, the fund Profile's included.
+    - `--fin-rhythm-spacing-5`, 32 / 40 / 48 at the same steps: the Segments blocks' gap and the
+      table under a breakdown's legend.
+    - A phone window takes the narrow values, except the first-content top, which stays 24
+      (Phone).
+  - Under 958: one card column, gap 32 (TradingView's tabletLandscape class, re-measured
+    2026-10-31 at areas 957 and 958).
   - Under 958, TradingView's Key facts breakpoint class (re-measured 2026-10-31 at areas 547, 548,
     957 and 958, the Earnings and Dividends facts included): two facts per row, the label 14/600/18
     and the value 18/400/28, so an item is 46 tall and the Website link 28. Under 548: one fact per
-    row. About keeps its 16/24 label.
-  - ≤750: Segments goes into a `•••` overflow pill, TradingView's 52 × 34 with a 28px three-dot
-    glyph. Below that, any pill that no longer fits joins it whole; a pill is never clipped. The
+    row. About keeps its 16/24 label. A section's description is 14/18 under 958 and 16/24 from it
+    (re-measured 2026-11-01 at areas 701, 702, 957 and 958). A label is one line at every area and ends in an ellipsis
+    where its column is too narrow, the chevron right after the text (TradingView's, re-measured
+    2026-11-01: at 958 "Dividend yield (indic…" in 175.5 of the 193.5 column).
+  - Under 958 the donut cards stack (TradingView's, re-measured 2026-11-01, AAOI and KO, at areas
+    451, 547, 548, 957 and 958): the donut centred at the row's top, its chips centred under it
+    in one row (8 under a 160 donut, 16 under the Dividend summary's 120), the list across the
+    card 12 under them (20 in the Dividend summary). Ownership is 252 tall, Summary 276. From 958
+    the list sits beside the donut's 200px column: right after it under a 1214 area, 20 after it
+    from 1214.
+  - Under 898: Segments goes into a `•••` overflow pill, TradingView's 52 × 34 with a 28px
+    three-dot glyph. TradingView's row also carries an Estimates pill, which this view does not
+    draw, so its Segments no longer fits under an 898 area (re-measured 2026-10-31: 897 in the
+    menu, 898 in the row); ours follows that step. Below it, any pill that no longer fits joins
+    the menu whole; a pill is never clipped. The
     `•••` pill opens a menu of the hidden tabs flush under it, its left edge on the pill's; the
     pill is committed while its menu is open (as on TradingView, pointer over it or not) and while
     it holds the open tab. The menu is TradingView's (`financials-overflow-menu`,
@@ -4420,9 +4510,11 @@ fill: track < hover < thumb (TradingView's `#1a1a1a` < `#2b2b2b` < `#464646`).
     14px `fin-ink` hovering `fin-fill` with `fin-overflow-hover-ink` (`#c9c9c9` in dark), as wide
     as the longest label + 26. No row is committed. Share
     holds the Financials bar's trailing end (a fund's two pills never overflow), so the menu stays
-    inside the analysis area at every desktop width (swept at areas 417 to 751).
+    inside the analysis area at every desktop width (swept at areas 418 to 897).
     A desktop window only: a phone window has no `•••` pill (Phone, tab pills).
-  - ≤450: a donut card wraps its legend under the donut at full width.
+  - Under 548 (TradingView's breakpoint class on its Capital structure card, re-measured
+    2026-10-31 at areas 547 and 548): Capital structure stacks, the waterfall at the card's full
+    width and the legend 12 under it.
   - Below about 1000px of window: Back to chart becomes icon-only.
   - A window of 767px or less: the phone rules below.
 - Revenue to profit conversion follows TradingView's in-chart rule, a container query on its
@@ -4447,8 +4539,8 @@ fill: track < hover < thumb (TradingView's `#1a1a1a` < `#2b2b2b` < `#464646`).
   - Examples (AAOI): at a 451 area Performance draws 14.59 bars in a 57.18 pitch (TradingView
     14.61 in 57.20) and Debt level and coverage 12.32 in 66.96 (12.33 in 66.97); the hundredths
     are the inset (Deviations). The desktop rule's padding of 24 left 1px bars. An 801 window
-    gives us a 450 area, a px less than TradingView's (the widget bar column): 14.49 in 56.98 and
-    12.25 in 66.76. At a 751 area Performance draws 38.59 in 117.18 (38.61 in 117.20).
+    gives that 451 area, as TradingView's does (the widget bar column is 350). At a 751 area
+    Performance draws 38.59 in 117.18 (38.61 in 117.20).
   - A phone window keeps the phone rule (Phone).
 - Statement row (Statements tab; TradingView's in-chart row measured 2026-10-24 and 2026-10-26,
   each width loaded fresh):
@@ -4473,9 +4565,17 @@ and 767 where a rule steps).
 
 - The rules follow the window, as TradingView's phone pages do, not the analysis area: a 750px area
   on a desktop window keeps the desktop ones, whose bar spacing and Revenue to profit conversion
-  follow the area (Layout). At phone width the ≤1150, ≤950 and ≤450 area rules, the Key facts
-  steps (under 958 and 548) and the fund stat steps (under 702: one per row at 16px) also apply.
-  The ≤750 `•••` pill does not: the tab pills scroll sideways instead.
+  follow the area (Layout). At phone width the area rules for the side gap (20, under 1214), the
+  card column (under 958), Capital structure and the donut cards (under 548), the Key facts steps
+  (under 958 and 548) and the fund stat steps (under 702: one per row at 16px) also apply. The
+  `•••` pill's rule (Segments under 898) does not: the tab pills scroll sideways instead. Nor does
+  the first-content top's 16 (under 1214): TradingView's phone pages put the first content 32
+  under the pill row (re-measured 2026-11-01 at 402 on AAOI's Overview, Earnings and Statistics),
+  so ours keeps 24 under the tab bar's 9px margin (33). The section gaps and a section's
+  description take the narrow area's values, as TradingView's phone pages do (re-measured
+  2026-11-01 at 402 on AAOI: 48 between Overview sections, 32 in Segments, the description
+  14/18), and the donut cards stack as under a 958 area (Ownership, Summary and KO's Dividend
+  summary at the same places in the 362 card).
 - The entry is ☰ Menu → Watchlist (the widget drawer), then the details header's Metrics. Choosing
   a row closes the drawer and the view fills the window under the 56px header.
 - Touch targets: Back to chart is 44 × 44 around its 28px glyph (7px a side), overhanging the 34px
@@ -4489,8 +4589,8 @@ and 767 where a rule steps).
 - Tab pills (decision 6 of Phase 7, 2026-10-20; TradingView's phone row measured 2026-10-20 with
   an iPhone 13 user agent at 390, 480, 600, 767 and 768):
   - Every pill sits in one row that scrolls sideways to the window's right edge. There is no `•••`
-    pill and no Share. The tab bar neither measures nor hides a pill: the ≤750 overflow rule and the
-    clipped-pill rule are for a desktop window. TradingView's own row switches at the same 767/768
+    pill and no Share. The tab bar neither measures nor hides a pill: the under-898 overflow rule and
+    the clipped-pill rule are for a desktop window. TradingView's own row switches at the same 767/768
     step: at 768 it shows Share and an overflow pill.
   - The row's padding is 4px 20px against a −4px −20px margin, and it has no scrollbar.
   - After the search button the row clips at x 63, 9px past the button. TradingView lays a 9px strip
@@ -4702,9 +4802,11 @@ and 767 where a rule steps).
 **Segments tab** (`financials-segments.html`; TradingView's tab measured 2026-10-12, its data from
 the quote websocket).
 
-- Two blocks, "By source" and "By country", 48 apart, the first 24 under the tab bar. A block is
+- Two blocks, "By source" and "By country", 48 apart, the first at the first-content top. A block is
   its title (16/24/600 at x40), the paged stacked chart 5 under it (chart padding 5 20 48), the
   chip legend 8 under the band, and the table 48 under the legend. Each block pages on its own.
+  The 48s are TradingView's spacing-5 at a 1374 area or more: 40 under it, 32 under 1214 and at
+  phone width (Layout).
 - Data: `revenue_seg_by_business_h` and `revenue_seg_by_region_h`, values as published, every
   fiscal year the document holds (AAOI 16 years, 2010–2025; AAPL, KO, JPM, NVDA and TSM 20).
 - Series order is TradingView's: scan the years newest first, entries in the order sent within a
@@ -4728,8 +4830,11 @@ the quote websocket).
   pins its columns to the right edge and draws no thumb. The table is named "Revenue by source"
   or "Revenue by country"; the chart, "By source revenue, stacked by segment, 2019 to 2025", or
   "…, 2025" when it holds one year.
-- Narrow areas: the block keeps its 48 gap and the 370 frozen label column. At a 750px area (a
-  1100px window, gap 48) the SVG is 638 and the bars 33.54 wide; Segments sits in the `•••` pill.
+- Narrow areas: the blocks sit `--fin-rhythm-spacing-5` apart and each table that far under its
+  legend, 32 at a 750px area (a 1100px window); the 370 frozen label column stays. At that area
+  Segments sits in the `•••` pill and a stacked bar is the pitch − 32 (the stacked bars' gap, 32
+  at 702–957; the pitch follows the platform's font). The gallery's 750 frame
+  (`financials-segments.html`) draws it.
 
 **Overview Segment revenue** (`financials-overview.html`, `financials-charts.html` § donuts).
 
@@ -4958,7 +5063,7 @@ revision 2: websocket fields plus the symbol-description About).
       Q2 '26 predate a 2-for-1 split. Dividend history returns with the next filing."
     - Any TradingView card or section: "TradingView data isn't available for this company right
       now." On the Earnings and Dividends tabs, with no TradingView document, it is the tab's one
-      line, 24 under the tab bar (`.pc-fin-tab-line`).
+      line, at the first-content top (`.pc-fin-tab-line`).
     - Earnings, one metric with no figures: "Revenue isn't in this company's TradingView figures."
       or "Adjusted earnings per share aren't in this company's TradingView figures." The block's
       head keeps its title without the segment, and the line sits 8 under it.
@@ -4968,7 +5073,7 @@ revision 2: websocket fields plus the symbol-description About).
     - Segments tab and Overview Segment revenue (`financials-segments.html`,
       `financials-overview.html`):
       - no segment data in the quote document (both breakdowns none or absent): "Segment revenue
-        isn't in this company's TradingView figures.", the tab's one line 24 under the tab bar
+        isn't in this company's TradingView figures.", the tab's one line at the first-content top
         (`.pc-fin-tab-line`) and the Overview section's line;
       - one breakdown missing: "Revenue by source isn't in this company's TradingView figures." or
         "Revenue by country isn't in this company's TradingView figures.", 5 under the block
@@ -4989,7 +5094,9 @@ revision 2: websocket fields plus the symbol-description About).
 - Failed: `route-error` grammar inside the view, with Retry and Back to chart.
 - "No dividends" is a **settled fact**, not an empty state:
   - the tab shows the frameless centred illustration 67px below the scroller (tv-20);
-  - Overview shows a quiet card.
+  - Overview shows a quiet card: `fin-card-quiet`, radius 12, padding 12 16, a 44px
+    illustration 12 before the text (TradingView, re-measured 2026-10-31: 1486 × 68 at a 1566
+    area).
   - Both say "{SYMBOL} paid no dividends in fiscal years {first} to {last} and has not announced
     one." {first} is the first TradingView annual period with a dividends-per-share value (AAOI
     2013), {last} the newest. With no value in any year it reads "{SYMBOL} has not announced a
@@ -5037,7 +5144,14 @@ revision 2: websocket fields plus the symbol-description About).
     **Breakdown by region**: the seven regions as a list in the first card column, Cash and N/A
     dropped and the rest rescaled to 100, largest first, ties in the order North America, Latin
     America, Europe, Asia, Africa, Middle East, Oceania. Our own map is a later item.
-    **Top 10 holdings** as 6 + 4 rows, the Top 10 weight bar and the total count; "See all holdings"
+    **Top 10 holdings** as 6 + 4 rows, the Top 10 weight bar and the total count, the two tables
+    side by side from a 1214 area. The head is 40 tall, 12 under the title, with no rule; each row
+    is 49 with a 1px `fin-rule-soft` rule on its top; the weight row's rule closes the list and its
+    caption sits 8 under the bar (TradingView's, re-measured 2026-11-01). Under 1214 they are one
+    list of ten under one head, as TradingView's (re-measured 2026-11-01 at areas 1213 and 1214:
+    rows 49 apart from 76 under the title, the weight row's rule at 566 and its caption at 607):
+    the right table follows the left with no gap and its head is kept for screen readers only, so
+    its first row's rule lies under the left table's last row. "See all holdings"
     opens the Holdings tab. It is `fin-fund-link` and hovers `fin-fund-link-hover` with no underline,
     over a `fin-fund-link-hover-fill` box 10px past the line on each side and 4px above and below,
     radius 4, as TradingView's text button.
@@ -5068,15 +5182,15 @@ revision 2: websocket fields plus the symbol-description About).
 
 **Deviations from TradingView, by rule.**
 
-- Radii stay on the scale, except the Metrics menu's 10, which is TradingView's (re-measured
-  2026-10-27) and the one Financials radius off the 4/6/8 scale. The rest:
-  - the quiet card is `rounded.md` (TradingView: 12);
-  - the 34px pills are `rounded.pill`.
 - A grouped bar's inset is slot / 24 a side. TradingView's spacers (4 against an 80 bar,
   shrinking together) make it slot / 22, so once the floor no longer holds its bars are narrower
   than ours (measured 2026-10-24):
   - Performance at a 950 area: 56.92 there, 57.38 here;
   - Statistics at 1566: 74.67 there, 75.3 here.
+- The tab bar draws no Estimates pill, so under an 898 area our row keeps a pill that TradingView's
+  moves into its `•••`: Earnings at areas 734 to 844 and Dividends at 631 to 741. TradingView's
+  Earnings fits from 845 (re-measured 2026-10-31) and its Dividends from 742 by the same fit (the
+  pill, 8, the 52px `•••` and 54 for Share). Segments follows TradingView's step (Layout).
 - The Summary donut's net income uses `viz-miss` (TradingView `#f23645`). The Market Cap dot
   uses `viz-estimate-mark` (TradingView `#9c9c9c`).
 - Values replace TradingView's logged-out lock cells, because this product has no tier lock on
@@ -5101,7 +5215,7 @@ revision 2: websocket fields plus the symbol-description About).
 - `•••` overflow pills (tab bar and statement row): a pill chosen from the menu stays in it, and
   the `•••` pill shows it committed. TradingView swaps the chosen pill into the row and moves the
   last visible one into the menu (both rows, measured 2026-10-24). The view clips its overflow, so
-  at windows of 768 to 772 (areas 417 to 421) the right 1 to 5px of the statement row's menu, past
+  at windows of 768 to 771 (areas 418 to 421) the right 1 to 4px of the statement row's menu, past
   its "Cash flow" label, is cut at the analysis area's edge; TradingView's menu is a page-level
   layer.
 - Additions TradingView does not draw (tv-03, tv-15): the price date under Current, the Key facts
@@ -6025,7 +6139,8 @@ mono values on `{typography.price-mono}` / `{typography.mono-dense}`, the SQL ed
   third semantic color — lime and pink carry the whole system.
 - Don't use lime for body text or large fills; `{colors.accent-soft}` is the
   ceiling for washes.
-- Don't round docked chrome or shadow in-plane elements.
+- Don't round docked chrome or shadow in-plane elements. The Financials view's frame corner is
+  the one exception (§ Shapes).
 - Don't go below 11px for anything interactive; 10px is caps-badges only.
 - Don't invent radii (7px, 5px are legacy drift) or spacing off the 2/4/6/8 grid.
 - Don't dim disabled controls by remapping to grey — use opacity.

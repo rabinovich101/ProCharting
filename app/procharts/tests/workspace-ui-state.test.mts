@@ -25,6 +25,7 @@ const {
   MIN_WATCHLIST_SPLIT,
   MIN_WIDGETBAR_WIDTH,
   WORKSPACE_UI_STORAGE_KEY,
+  getWidgetbarColumnWidth,
   parseWorkspaceUiState,
   persistWorkspaceUiState,
   readWorkspaceUiState,
@@ -134,6 +135,15 @@ assert.deepEqual(read(), {
   watchlistSplit: DEFAULT_WATCHLIST_SPLIT,
   widgetbarWidth: 350,
 });
+
+// ---- column --------------------------------------------------------------------------
+
+// TradingView's column, the window − 350 at the default width: the 4px gutter, whose last pixel
+// the pages box's left border shares, the box and the 45px rail. Closed: the gutter and the rail.
+assert.equal(getWidgetbarColumnWidth(true, DEFAULT_WIDGETBAR_WIDTH), 350);
+assert.equal(getWidgetbarColumnWidth(true, MIN_WIDGETBAR_WIDTH), 252);
+assert.equal(getWidgetbarColumnWidth(true, MAX_WIDGETBAR_WIDTH), 568);
+assert.equal(getWidgetbarColumnWidth(false, DEFAULT_WIDGETBAR_WIDTH), 49);
 
 // ---- storage failures stay silent ----------------------------------------------------
 

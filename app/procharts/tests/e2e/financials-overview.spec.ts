@@ -11,6 +11,7 @@ import {
   readPrePhase4FinancialsFixture,
   readQuoteRevisionOneFixture,
   readQuoteWithoutSegmentsFixture,
+  setChartThemeThroughLayout,
 } from './support/financials';
 import { signInAsTestUser } from './support/session';
 
@@ -133,7 +134,7 @@ test.describe('signed in', () => {
     await expect(website.locator('svg.fin-ext')).toHaveCount(1);
     // TradingView's link spans its cell and is one value line tall (335.5 × 30 at a 1566 area,
     // 431.5 × 28 at 951, re-measured 2026-10-31): the cell is the link, so pointing past the glyph
-    // turns the host and glyph #2962ff. The default 1280 window leaves a 929 area: the 28px line.
+    // turns the host and glyph #2962ff. The default 1280 window leaves a 930 area: the 28px line.
     await website.scrollIntoViewIfNeeded();
     const websiteBox = (await website.boundingBox())!;
     const websiteCell = (await website.locator('xpath=..').boundingBox())!;
@@ -230,9 +231,21 @@ test.describe('signed in', () => {
     );
 
     const dividends = overviewSection(page, 'Dividends');
-    await expect(dividends.locator('.fin-quiet-card')).toHaveText(
+    const quietCard = dividends.locator('.fin-quiet-card');
+    await expect(quietCard).toHaveText(
       'No dividendsAAOI paid no dividends in fiscal years 2013 to 2025 and has not announced one.',
     );
+    // TradingView's quiet card (re-measured 2026-10-31, AAOI at 1916, both themes): radius 12,
+    // padding 12 16 and a 44px illustration, #f9f9f9 in light and #131313 in dark.
+    await expect(quietCard).toHaveCSS('border-radius', '12px');
+    await expect(quietCard).toHaveCSS('padding', '12px 16px');
+    await expect(quietCard).toHaveCSS('background-color', 'rgb(249, 249, 249)');
+    await expect(quietCard.locator('svg')).toHaveCSS('width', '44px');
+    const terminal = page.locator('.chart-terminal');
+    await terminal.evaluate((node) => node.setAttribute('data-theme', 'dark'));
+    await expect(quietCard).toHaveCSS('background-color', 'rgb(19, 19, 19)');
+    await expect(quietCard).toHaveCSS('border-radius', '12px');
+    await terminal.evaluate((node) => node.setAttribute('data-theme', 'light'));
 
     await expect(overviewCard(page, 'Debt level and coverage').locator('.fin-chip')).toHaveText([
       'Debt',
@@ -411,6 +424,103 @@ test.describe('signed in', () => {
         .click();
       await expect(sectionTab(page, tab)).toHaveAttribute('aria-selected', 'true');
     }
+  });
+
+  // TradingView (re-measured 2026-11-01, AAOI and SPY in-chart at 1101 and 1916): no text in the
+  // view selects but the company About text, the content shows the arrow, buttons keep the arrow
+  // and links take the pointer. The symbol search dialog is the app's, outside the view.
+  test("the view selects no text and shows the arrow, as TradingView's; the search field types and selects", async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await openOverview(page, 'STOCK:AAOI');
+    const style = (locator: Locator) =>
+      locator.evaluate((element) => {
+        const computed = getComputedStyle(element);
+        return [computed.cursor, computed.userSelect];
+      });
+
+    const keyFacts = overviewSection(page, 'Key facts');
+    await expect(keyFacts.locator('div.fin-fact-label').first()).toBeVisible();
+    expect(await style(keyFacts.locator('div.fin-fact-label').first())).toEqual([
+      'default',
+      'none',
+    ]);
+    expect(await style(keyFacts.locator('.fin-fact-value').first())).toEqual(['default', 'none']);
+    expect(await style(keyFacts.locator('.fin-about-text'))).toEqual(['default', 'text']);
+    expect(await style(sectionTab(page, 'Statements'))).toEqual(['default', 'none']);
+    expect(
+      await style(keyFacts.getByRole('button', { name: 'Dividend yield (indicated)' })),
+    ).toEqual(['pointer', 'none']);
+
+    await sectionTab(page, 'Statements').click();
+    const cell = financialsView(page).locator('.fin-table-body td.num').first();
+    await expect(cell).toBeVisible();
+    expect(await style(cell)).toEqual(['default', 'none']);
+    expect(await style(financialsView(page).locator('.fin-table-body th.lead').first())).toEqual([
+      'default',
+      'none',
+    ]);
+
+    await financialsView(page).getByRole('button', { name: 'Search symbol' }).click();
+    const input = page
+      .getByRole('dialog', { name: 'Symbol search' })
+      .getByRole('textbox', { name: 'Search symbols' });
+    await expect(input).toBeVisible();
+    const [cursor, userSelect] = await style(input);
+    expect(cursor).toBe('text');
+    expect(userSelect).not.toBe('none');
+    await input.fill('AAPL');
+    await input.evaluate((element: HTMLInputElement) => element.select());
+    expect(
+      await input.evaluate((element: HTMLInputElement) => [
+        element.value,
+        element.selectionStart,
+        element.selectionEnd,
+      ]),
+    ).toEqual(['AAPL', 0, 4]);
+  });
+
+  // TradingView's ::selection (re-measured 2026-11-01, in-chart at 1916 and on the phone pages at
+  // 402): #bbd9fb in light and #143a87 in dark behind text that keeps its ink. Scoped to the view,
+  // so the page outside it keeps the browser's highlight.
+  test("selected text paints on TradingView's selection fill and keeps its ink, in both themes", async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    const read: Record<string, unknown> = {};
+    for (const theme of ['light', 'dark'] as const) {
+      await page.goto('/?symbol=STOCK:AAOI');
+      await expect(page.locator('.wb-details')).toBeVisible();
+      await setChartThemeThroughLayout(page, theme);
+      await openMetricsRow(page, 'Financials');
+      const about = overviewSection(page, 'Key facts').locator('.fin-about-text');
+      await expect(about).toBeVisible();
+      read[theme] = await about.evaluate((element) => {
+        const selection = getComputedStyle(element, '::selection');
+        const header = document.querySelector('header.chart-topbar .fin-header .fin-title')!;
+        return {
+          fill: selection.backgroundColor,
+          keepsInk: selection.color === getComputedStyle(element).color,
+          header: getComputedStyle(header, '::selection').backgroundColor,
+          page: getComputedStyle(document.body, '::selection').backgroundColor,
+        };
+      });
+    }
+    expect(read).toEqual({
+      light: {
+        fill: 'rgb(187, 217, 251)',
+        keepsInk: true,
+        header: 'rgb(187, 217, 251)',
+        page: 'rgba(0, 0, 0, 0)',
+      },
+      dark: {
+        fill: 'rgb(20, 58, 135)',
+        keepsInk: true,
+        header: 'rgb(20, 58, 135)',
+        page: 'rgba(0, 0, 0, 0)',
+      },
+    });
   });
 
   // TradingView (re-measured 2026-10-27 at 1301 and 1916): a donut's centre figure is black in light
@@ -736,7 +846,7 @@ test.describe('signed in', () => {
   });
 
   test('a narrow analysis area stacks the cards in one column', async ({ page }) => {
-    // 1100px of window leaves about 749px of analysis area beside the widget bar (≤ 950).
+    // 1100px of window leaves a 750px analysis area beside the widget bar (under 958).
     await page.setViewportSize({ width: 1100, height: 900 });
     await installFinancialsMocks(page);
     await openOverview(page, 'STOCK:AAOI');
@@ -759,25 +869,51 @@ test.describe('signed in', () => {
   // 548, 957 and 958): four per row from 958, the label 16/24 over the value 20/30; under 958 two
   // per row, the label 14/18 over the value 18/28, so an item is 46 tall and the Website link 28
   // with its glyph 6 under the link's top (7 on the 30 line); under 548 one per row. About keeps
-  // its 16/24 label. The widget bar takes 351px of a desktop window.
-  test("Key facts step where TradingView's in-chart view does", async ({ page }) => {
+  // its 16/24 label. A label is one line at every area, cut with an ellipsis (re-measured
+  // 2026-11-01: at 958 "Dividend yield (indic…" in 175.5 of 193.5, the chevron after it). The cards
+  // beside them take one column under 958, and Capital structure stacks its waterfall at the card's
+  // width over the legend, 12 under it, under 548. Under 958 the donut cards stack too
+  // (re-measured 2026-11-01, AAOI and KO, at areas 451, 547, 548, 957 and 958): Ownership's donut
+  // centred 32 under the card's top, its list 12 under it across the card (the first row's text at
+  // 207, the card 252 tall); from 958 the list sits right after the donut's 200 column. The widget
+  // bar column takes 350px of a desktop window.
+  test("Key facts, the card columns and Capital structure step where TradingView's in-chart view does", async ({
+    page,
+  }) => {
     await installFinancialsMocks(page);
     await openOverview(page, 'STOCK:AAOI');
     const keyFacts = overviewSection(page, 'Key facts');
     await expect(keyFacts.getByRole('link', { name: 'ao-inc.com' })).toBeVisible();
     const narrow = { label: '14px/18px', value: '18px/28px', item: 46, link: 28, glyph: 6 };
+    const stacked = { cards: 1, capital: { isStacked: true, isFullWidth: true, gap: 12 } };
+    const beside = { isStacked: false, isFullWidth: false, gap: null };
+    const ownershipStacked = { donutTop: 32, isDonutCentred: true, legend: [0, 204], height: 252 };
     const areas = [
-      { windowWidth: 898, areaWidth: 547, columns: 1, ...narrow },
-      { windowWidth: 899, areaWidth: 548, columns: 2, ...narrow },
-      { windowWidth: 1308, areaWidth: 957, columns: 2, ...narrow },
-      { windowWidth: 1309, areaWidth: 958, columns: 4, label: '16px/24px', value: '20px/30px', item: 54, link: 30, glyph: 7 },
+      { windowWidth: 897, areaWidth: 547, columns: 1, ...narrow, ...stacked, ownership: ownershipStacked },
+      { windowWidth: 898, areaWidth: 548, columns: 2, ...narrow, cards: 1, capital: beside, ownership: ownershipStacked },
+      { windowWidth: 1307, areaWidth: 957, columns: 2, ...narrow, cards: 1, capital: beside, ownership: ownershipStacked },
+      {
+        windowWidth: 1308,
+        areaWidth: 958,
+        columns: 4,
+        label: '16px/24px',
+        value: '20px/30px',
+        item: 54,
+        link: 30,
+        glyph: 7,
+        cards: 2,
+        capital: beside,
+        ownership: { donutTop: 32, isDonutCentred: false, legend: [200, 64], height: 192 },
+      },
     ];
+    const ownershipCard = overviewCard(page, 'Ownership');
+    const capitalSplit = overviewCard(page, 'Capital structure').locator('.fin-chart-split');
     for (const { windowWidth, areaWidth, ...expected } of areas) {
       await page.setViewportSize({ width: windowWidth, height: 1038 });
       await expect
         .poll(() => financialsView(page).evaluate((view) => view.getBoundingClientRect().width))
         .toBe(areaWidth);
-      const read = await keyFacts.locator('.fin-facts').evaluate((grid) => {
+      const read: Record<string, unknown> = await keyFacts.locator('.fin-facts').evaluate((grid) => {
         const items = [...grid.children];
         const type = (node: Element) => {
           const style = getComputedStyle(node);
@@ -795,15 +931,138 @@ test.describe('signed in', () => {
           glyph: link.querySelector('svg')!.getBoundingClientRect().y - linkBox.y,
         };
       });
+      read.cards = await keyFacts
+        .locator('.fin-cards')
+        .evaluate(
+          (cards) =>
+            new Set([...cards.children].map((card) => Math.round(card.getBoundingClientRect().x))).size,
+        );
+      read.capital = await capitalSplit.evaluate((split) => {
+        const plot = split.querySelector('svg.fin-chart')!.getBoundingClientRect();
+        const legend = split.querySelector('.fin-side-legend')!.getBoundingClientRect();
+        const width = split.getBoundingClientRect().width;
+        const isStacked = legend.top >= plot.bottom;
+        return {
+          isStacked,
+          isFullWidth: Math.round(plot.width) === Math.round(width) && Math.round(legend.width) === Math.round(width),
+          gap: isStacked ? Math.round(legend.top - plot.bottom) : null,
+        };
+      });
+      read.ownership = await ownershipCard.evaluate((card) => {
+        const box = card.getBoundingClientRect();
+        const donut = card.querySelector('svg.fin-donut')!.getBoundingClientRect();
+        const legend = card.querySelector('.fin-side-legend')!.getBoundingClientRect();
+        return {
+          donutTop: donut.top - box.top,
+          isDonutCentred: Math.abs(donut.left + donut.width / 2 - (box.left + box.width / 2)) < 0.5,
+          legend: [legend.left - box.left, legend.top - box.top],
+          height: box.height,
+        };
+      });
       expect(read, `area ${areaWidth}`).toEqual(expected);
+      // Every fact label is one line: the long ones end in an ellipsis.
+      const labels = await keyFacts.locator('.fin-facts .fin-fact-label').evaluateAll((nodes) =>
+        nodes.map((label) => {
+          const text = label.querySelector('.fin-fact-label-text') ?? label;
+          return {
+            isOneLine: label.getBoundingClientRect().height === parseFloat(getComputedStyle(label).lineHeight),
+            isCut: text.scrollWidth > text.clientWidth,
+            ellipsis: getComputedStyle(text).textOverflow,
+          };
+        }),
+      );
+      expect(labels.every((label) => label.isOneLine && label.ellipsis === 'ellipsis'), `area ${areaWidth}`).toBe(true);
+      // Which labels are cut depends on the platform's font, except at 958, where the 193.5
+      // column cuts the long ones in any font (175.5 + the chevron on macOS).
+      if (areaWidth === 958) expect(labels.some((label) => label.isCut), `area ${areaWidth}`).toBe(true);
       await expect(keyFacts.locator('.fin-about .fin-fact-label')).toHaveCSS('font-size', '16px');
       await expect(keyFacts.locator('.fin-about .fin-fact-label')).toHaveCSS('line-height', '24px');
     }
   });
 
+  // Under 958 TradingView stacks Summary and the Dividend summary as it does Ownership (re-measured
+  // 2026-11-01, AAOI and KO, at areas 451, 547, 548, 957 and 958): the donut centred 32 under the
+  // card's top, its chips in one row centred under it (8 under Summary's 160 donut, 16 under the
+  // Dividend summary's 120), then the list across the card, 12 under the chips (20 in the Dividend
+  // summary); Summary is 276 tall, the Dividend summary 300. From 958 the list sits beside the
+  // donut, after its 200 column. A section's description is 14/18 under 958 and 16/24 from it.
+  test("Summary and the Dividend summary stack under a 958 area, as TradingView's", async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await openOverview(page, 'STOCK:AAPL');
+    const summary = overviewCard(page, 'Summary');
+    const dividendSummary = overviewCard(page, 'Dividend summary');
+    await expect(dividendSummary.locator('svg.fin-donut')).toBeVisible();
+    const stacked = (chipsUnderDonut: number, listUnderChips: number, height: number) => ({
+      donutTop: 32,
+      isDonutCentred: true,
+      chipsUnderDonut,
+      isOneChipRow: true,
+      isChipRowCentred: true,
+      listUnderChips,
+      isListAcross: true,
+      height,
+    });
+    const areas = [
+      { windowWidth: 801, areaWidth: 451 },
+      { windowWidth: 897, areaWidth: 547 },
+      { windowWidth: 1307, areaWidth: 957 },
+      { windowWidth: 1308, areaWidth: 958 },
+    ];
+    for (const { windowWidth, areaWidth } of areas) {
+      await page.setViewportSize({ width: windowWidth, height: 1038 });
+      await expect
+        .poll(() => financialsView(page).evaluate((view) => view.getBoundingClientRect().width))
+        .toBe(areaWidth);
+      const readCard = (card: Locator) =>
+        card.evaluate((cardElement) => {
+          const box = cardElement.getBoundingClientRect();
+          const donut = cardElement.querySelector('svg.fin-donut')!.getBoundingClientRect();
+          const chips = [...cardElement.querySelector('.fin-legend')!.children].map((chip) =>
+            chip.getBoundingClientRect(),
+          );
+          const list = cardElement.querySelector('.fin-side-legend')!.getBoundingClientRect();
+          const centre = box.left + box.width / 2;
+          const chipsLeft = Math.min(...chips.map((chip) => chip.left));
+          const chipsRight = Math.max(...chips.map((chip) => chip.right));
+          const chipsBottom = Math.max(...chips.map((chip) => chip.bottom));
+          return {
+            donutTop: donut.top - box.top,
+            isDonutCentred: Math.abs(donut.left + donut.width / 2 - centre) < 0.5,
+            chipsUnderDonut: Math.round(chips[0].top - donut.bottom),
+            isOneChipRow: chips.every((chip) => chip.top === chips[0].top),
+            isChipRowCentred: Math.abs((chipsLeft + chipsRight) / 2 - centre) < 0.5,
+            listUnderChips: Math.round(list.top - chipsBottom),
+            isListAcross: list.left === box.left && list.width === box.width,
+            listLeft: list.left - box.left,
+            height: Math.round(box.height),
+          };
+        });
+      const [summaryRead, dividendRead] = await Promise.all([readCard(summary), readCard(dividendSummary)]);
+      if (areaWidth < 958) {
+        expect(summaryRead, `Summary, area ${areaWidth}`).toMatchObject(stacked(8, 12, 276));
+        expect(dividendRead, `Dividend summary, area ${areaWidth}`).toMatchObject(stacked(16, 20, 300));
+      } else {
+        for (const read of [summaryRead, dividendRead]) {
+          expect(read, `area ${areaWidth}`).toMatchObject({ isDonutCentred: false, listLeft: 200 });
+        }
+      }
+      const descriptions = await financialsView(page)
+        .locator('.fin-sub')
+        .evaluateAll((nodes) =>
+          nodes.map((node) => `${getComputedStyle(node).fontSize}/${getComputedStyle(node).lineHeight}`),
+        );
+      expect(descriptions.length, `area ${areaWidth}`).toBeGreaterThan(0);
+      expect(new Set(descriptions), `area ${areaWidth}`).toEqual(
+        new Set([areaWidth < 958 ? '14px/18px' : '16px/24px']),
+      );
+    }
+  });
+
   // TradingView's in-chart rule (DESIGN.md § Financials view, Layout), a container query on its
   // analysis area: five columns under 548 and at 958-1213, eight at 548-957 and from 1214. The
-  // widget bar takes 351px of a desktop window.
+  // widget bar column takes 350px of a desktop window.
   test("Revenue to profit conversion folds where TradingView's in-chart view does", async ({
     page,
   }) => {
@@ -822,12 +1081,12 @@ test.describe('signed in', () => {
       'Net income',
     ];
     const areas = [
-      { windowWidth: 801, areaWidth: 450, steps: FIVE },
-      { windowWidth: 1101, areaWidth: 750, steps: EIGHT },
-      { windowWidth: 1308, areaWidth: 957, steps: EIGHT },
-      { windowWidth: 1309, areaWidth: 958, steps: FIVE },
-      { windowWidth: 1564, areaWidth: 1213, steps: FIVE },
-      { windowWidth: 1565, areaWidth: 1214, steps: EIGHT },
+      { windowWidth: 801, areaWidth: 451, steps: FIVE },
+      { windowWidth: 1101, areaWidth: 751, steps: EIGHT },
+      { windowWidth: 1307, areaWidth: 957, steps: EIGHT },
+      { windowWidth: 1308, areaWidth: 958, steps: FIVE },
+      { windowWidth: 1563, areaWidth: 1213, steps: FIVE },
+      { windowWidth: 1564, areaWidth: 1214, steps: EIGHT },
     ];
     for (const { windowWidth, areaWidth, steps } of areas) {
       await page.setViewportSize({ width: windowWidth, height: 1038 });
@@ -879,7 +1138,7 @@ test.describe('signed in', () => {
     expect(axis.yearTracking).toEqual(['normal']);
     expect(axis.column).toBeCloseTo(axis.widest, 1);
 
-    // At a 450 area "Expenses & adjustments" breaks inside its 2px insets, in any font.
+    // At a 451 area "Expenses & adjustments" breaks inside its 2px insets, in any font.
     await page.setViewportSize({ width: 801, height: 1038 });
     const conversion = overviewCard(page, 'Revenue to profit conversion').locator('svg.fin-chart');
     await expect(conversion.locator('text.is-category')).toHaveCount(5);
@@ -918,12 +1177,12 @@ test.describe('signed in', () => {
       { title: 'Financial position analysis', seriesCount: 2, isAbutting: true },
     ];
     const areas = [
-      { windowWidth: 801, areaWidth: 450, gap: 24, floor: 1 },
-      { windowWidth: 1052, areaWidth: 701, gap: 24, floor: 1 },
-      { windowWidth: 1053, areaWidth: 702, gap: 32, floor: 2 },
-      { windowWidth: 1101, areaWidth: 750, gap: 32, floor: 2 },
-      { windowWidth: 1308, areaWidth: 957, gap: 32, floor: 2 },
-      { windowWidth: 1309, areaWidth: 958, gap: 48, floor: 2 },
+      { windowWidth: 801, areaWidth: 451, gap: 24, floor: 1 },
+      { windowWidth: 1051, areaWidth: 701, gap: 24, floor: 1 },
+      { windowWidth: 1052, areaWidth: 702, gap: 32, floor: 2 },
+      { windowWidth: 1101, areaWidth: 751, gap: 32, floor: 2 },
+      { windowWidth: 1307, areaWidth: 957, gap: 32, floor: 2 },
+      { windowWidth: 1308, areaWidth: 958, gap: 48, floor: 2 },
     ];
     /** The plot's pitch, the leftmost bar's offset in its column, and every bar's width. */
     const readBars = (title: string) =>
@@ -971,7 +1230,7 @@ test.describe('signed in', () => {
           .toBeLessThanOrEqual(0.02);
       }
     }
-    // At 450 the bars are TradingView's size, no longer the desktop rule's 1px (TradingView 14.61).
+    // At 451 the bars are TradingView's size, no longer the desktop rule's 1px (TradingView 14.61).
     await page.setViewportSize({ width: 801, height: 1038 });
     await overviewCard(page, 'Performance').scrollIntoViewIfNeeded();
     await expect
@@ -1031,7 +1290,7 @@ test.describe('signed in', () => {
   test('About: a control dropped under focus hands focus to the text, with no ring', async ({
     page,
   }) => {
-    // Three lines or fewer at About's 664px (a 1280px window), more in a 450px analysis area (801).
+    // Three lines or fewer at About's 664px (a 1280px window), more in a 451px analysis area (801).
     const aboutText =
       'Example Optics designs lasers and optical modules for cable networks and data centres. ' +
       'This stand-in is long enough to pass three lines in a narrow analysis area and short ' +

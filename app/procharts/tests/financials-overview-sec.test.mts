@@ -192,7 +192,7 @@ test("Revenue to profit conversion folds where TradingView's in-chart view does:
   // A desktop window: TradingView's container query on its analysis area (2026-10-24), five
   // columns under 548 and at 958-1213, eight at 548-957 and from 1214. The window does not count.
   const foldsAtArea = (areaWidth: number) =>
-    isRevenueConversionFolded({ isPhoneWindow: false, windowWidth: areaWidth + 351, areaWidth });
+    isRevenueConversionFolded({ isPhoneWindow: false, windowWidth: areaWidth + 350, areaWidth });
   assert.deepEqual(
     [0, 450, 547.9, 548, 750, 957.9, 958, 1149, 1213.9, 1214, 1566].map(foldsAtArea),
     [true, true, true, false, false, false, true, true, true, false, false],

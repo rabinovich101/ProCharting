@@ -24,7 +24,10 @@ must leave the chart exactly as it was on Back.
   - the rail and panes stay mounted, `visibility: hidden` and inert (the canvases keep their
     size);
   - the paint loop and chart hotkeys stop, and replay pauses;
-  - Back to chart repaints.
+  - Back to chart repaints;
+  - the view's frame rounds its top-right corner 4 against the widget bar's gutter, as
+    TradingView's (`0px 4px 0px 0px` on `section.fin-view` and the `.fin-header` overlay, which
+    draws it); at a window of 767px or less the corner meets the window edge and is square.
 - `financials-type`: the view, its header and its chart tooltip render in TradingView's font
   (`--fin-font`, SF Pro on macOS) with tabular, lining figures on every text and
   `text-rendering: auto`; the pills match TradingView's widths (Income statement 162.58, Balance
@@ -36,6 +39,21 @@ must leave the chart exactly as it was on Back.
   "Expenses &" / "adjustment" / "s", TradingView's lines. A Statements, Statistics or Earnings
   period label wraps at its space once its width + 10 passes the pitch: Quarterly "Q4" / "'24"
   at a 451 area, the chart 179 tall; one line at 551 and wider, and years never.
+- `financials-select`: as TradingView's in-chart view (re-measured 2026-11-01, AAOI and SPY at
+  windows 1101 and 1916), no text in the view, its header or its chart tooltip selects, except the
+  company About text (a fund's description does not). The content shows the arrow (`cursor:
+  default` on `.fin-scroll`); every button keeps it when hovered (pills, segments, card toggles,
+  pagers, Back to chart, search, share, Show more, the `•••` menu's items) and only links take the
+  pointer (the fact-label links, the section chevrons, the website link, See all holdings). The
+  symbol search dialog the view opens is the app's: its field keeps the I-beam and takes typing
+  and selection (`financials-overview.spec.ts`). At a window of 767 or less the view follows
+  TradingView's phone pages (re-measured at 402): text, the header included, selects with the
+  I-beam (`auto`), but charts, chart legends and table bodies show the arrow over text that still
+  selects (a fund's sunburst keeps the I-beam); the pills take the pointer and other buttons keep
+  the arrow; the pills, card toggles, Show more, the Forecast label, the range buttons, See all
+  holdings and the holdings list select no text (`financials-phone.spec.ts`, AAOI and SPY).
+  Selected text paints on `rgb(187, 217, 251)` in light and `rgb(20, 58, 135)` in dark and keeps
+  its ink, in the view and its header only (`financials-overview.spec.ts`).
 - `financials-palette`: the view takes TradingView's inks in both themes. Light: the title, the
   resting pills and the committed segment label in `rgb(0, 0, 0)`, the segment's resting label `rgb(70, 70, 70)`,
   pills on `rgb(242, 242, 242)` (hover `rgb(235, 235, 235)`) and the committed pill
@@ -126,7 +144,8 @@ must leave the chart exactly as it was on Back.
   waterfalls; Valuation ratios, Performance, Debt level and Financial position cards with
   Annual/Quarterly toggles (a mode without data disabled); the Segment revenue donut cards;
   Dividends summary and history, or the non-payer quiet card ("AAOI paid no dividends in fiscal
-  years 2013 to 2025 and has not announced one."); card and section unavailable lines, including
+  years 2013 to 2025 and has not announced one."; TradingView's card: radius 12, padding 12 16,
+  `#f9f9f9`, `#131313` in dark, 68 tall); card and section unavailable lines, including
   the split-window line on Valuation ratios (MNST) and Dividend history.
   - **SEC rules of content revision 5.** In the specs: JPM has no current assets, so its free
     cash flow stays empty when it tags no capex and its Financial health stays one line
@@ -243,7 +262,8 @@ must leave the chart exactly as it was on Back.
     not refreshing), "TradingView data isn't available for this company right now." (no quote
     document) and "Segment revenue isn't in this company's TradingView figures." (neither
     breakdown); one breakdown missing shows its title over its line, 5px under it.
-  - At 750px of analysis area (a desktop window) the Segments pill sits in the `•••` menu.
+  - At 750px of analysis area (a desktop window) the Segments pill sits in the `•••` menu; it
+    joins the row from an 898 area, where TradingView's own row fits its Segments.
 - `financials-profile` (Phase 6): a fund's Profile, Overview and Holdings, no search or Share.
   - Overview in TradingView's order: Key stats (AUM and Fund flows 1Y with USD), Fund info (only
     the rows sent, Identifiers with copy and "+2 more" (Escape from inside it returns focus to the
@@ -442,16 +462,46 @@ The support helpers:
 - **Phone window, no overflow menu:** open at 1100×900 (Segments in `More sections`), resize to
   390×844: `More sections` is gone, all six tabs show, and no pill has `data-clipped` or
   `data-overflow`. Back at 1100×900 the pill returns and Segments is hidden again.
-- **Overflow menu:** at 801×1038 (450px of analysis area) and 1101×1038 (750px), open
+- **Overflow menu:** at 801×1038 (451px of analysis area) and 1101×1038 (751px), open
   `More sections`. The menu lies inside `section.fin-view`, its right edge on the pill's right
   edge and its top 6px below the pill, and `elementFromPoint` just inside its right edge hits the
   menu, not the widget bar.
 - **States:** a 202 followed by ready shows "Preparing financial data for AAOI" and then the
   table. A 503 shows an alert with Retry.
-- **Narrow tab bar:** at 801×1038 (450px of analysis area) only Overview and Statements show, and
-  the `More sections` pill starts 8px after Statements. At 1101×1038 (750px) Statistics, Dividends
-  and Earnings are back, with the pill 8px after Earnings. Go to 450 first: a pill the menu took
-  must come back at 750.
+- **Narrow tab bar:** at 801×1038 (451px of analysis area) only Overview and Statements show, and
+  the `More sections` pill starts 8px after Statements. At 1101×1038 (751px) Statistics, Dividends
+  and Earnings are back, with the pill 8px after Earnings. Go to 451 first: a pill the menu took
+  must come back at 751. At 1247×1038 (897) Segments is still in the menu; at 1248×1038 (898)
+  all six pills show and the `More sections` pill is gone, TradingView's step (its row carries
+  an Estimates pill).
+- **Side gap** (`financials.spec.ts`): windows 1563, 1564, 2203 and 2204 (areas 1213, 1214, 1853
+  and 1854) pad the header row and the tab bar 20, 40, 40 and 100; the header logo, the search
+  button and the Key facts heading start at the gap, Overview 55 past it, and Share ends at the
+  area less the gap, as TradingView's do. The Key facts heading's top is 25 under the tab bar
+  (its 9px margin + 16) at 1213 and 33 (9 + 24) from 1214; every tab's first content steps the
+  same way (TradingView's `--v-rhythm-header-3-space`). The gap between the first two Overview
+  sections is 48 at 1213, 64 at 1214 and 1373 (window 1723) and 80 from 1374 (window 1724). Share
+  stands in for the ×, whose −8 offset is G2a's.
+- **Rhythm on the other tabs** (`financials.spec.ts`): at areas 1213, 1214, 1373 and 1374
+  Earnings' facts and Segments' first block sit 25, 33, 33 and 33 under the tab bar, Statements'
+  chart 8 lower from 1214 than at 1213, Earnings' table 16, 24, 24 and 24 under its chart legend,
+  and the two Segments blocks, and each Segments table under its legend, 32, 40, 40 and 48 apart.
+- **Donut cards under 958** (`financials-overview.spec.ts`, `financials-phone.spec.ts`): at areas
+  451, 547 and 957 (windows 801, 897 and 1307) Summary and the Dividend summary (AAPL) stack as
+  Ownership does (Key facts' steps, below): the donut centred 32 under the card's top, the chips
+  in one centred row 8 (Summary) or 16 (Dividend summary) under it, the list across the card 12
+  or 20 under the chips; the cards 276 and 300 tall. At 958 the list sits beside the donut at
+  x 200. Every `.fin-sub` is 14px/18px under 958 and 16px/24px from it. At 390 (phone) Ownership
+  stacks (252 tall) and the description is 14px/18px.
+- **Widget bar column:** on the chart at 1916×1038 the `.wb-container` is 350 wide at x 1566,
+  `.wb-resizer` 4px at 1566, `.wb-pages` 302 at 1569 with a transparent 1px left border and
+  `margin-left: -1px`, the rail at 1871; pixels 1566 to 1569 are the gutter's colour and 1570
+  the page's, as TradingView's gap and border. In dark the 4 pixels are one colour too
+  (`background-clip: padding-box` on `.wb-pages`). The right border at x 1870 is an inset
+  `--wb-edge` shadow on a 1px padding over the page: `#e0e0e0` in light and `#3a334c` in dark.
+  `elementFromPoint` at x 1566 to 1569 is the
+  resizer and at 1570 the page (`watchlist-layout-persistence.spec.ts`). A closed bar is 49. The
+  handle, its cursor and the right border's colour are not TradingView's yet (DESIGN § Panels).
 - **Narrow statement row** (`financials.spec.ts`): the spec reads the pills and the segment at
   1917×1038 and derives every width from them (the system font differs by platform); on macOS the
   areas are 450, 470, 680, 681 and 750. Under the pills' fit (450) Income statement and Balance
@@ -468,17 +518,17 @@ The support helpers:
   the chart's y label column equals its widest label as rendered (rounded up to a tenth) plus 16;
   the hovered tooltip (outside the view) takes the same family and figures.
 - **Revenue to profit conversion by analysis area** (`financials-overview.spec.ts`): windows 801,
-  1101, 1308, 1309, 1564 and 1565 (areas 450, 750, 957, 958, 1213 and 1214) draw 5, 8, 8, 5, 5
+  1101, 1307, 1308, 1563 and 1564 (areas 451, 751, 957, 958, 1213 and 1214) draw 5, 8, 8, 5, 5
   and 8 columns, and the chart's accessible name lists the same steps.
 - **Bar spacing by analysis area** (`financials-overview.spec.ts`, `financials-profile.spec.ts`,
   `financials-segments.spec.ts`):
-  - Windows 801, 1052, 1053, 1101, 1308 and 1309 give areas 450, 701, 702, 750, 957 and 958.
+  - Windows 801, 1051, 1052, 1101, 1307 and 1308 give areas 451, 701, 702, 751, 957 and 958.
     There Performance, Debt level and coverage and Financial position analysis match the rule at
     their own pitch: gap 24, 24, 32, 32, 32, 48; floor 1, 1, 2, 2, 2, 2.
-  - SPY's amount per distribution follows the fund rule. Windows 801, 830, 831, 1101, 1119 and 1331
+  - SPY's amount per distribution follows the fund rule. Windows 801, 829, 830, 1101, 1118 and 1330
     give gap 16, 16, 24, 24, 32, 48.
-  - Segments draws pitch − 32 at 750 (49.2 on macOS) and pitch − 24 at a 900 window (a 549
-    area).
+  - Segments draws pitch − 32 at 750 (a 1100 window; 49.2 on macOS) and pitch − 24 at a 900
+    window (a 550 area).
   - Read the widths from `path.fin-mark` `getBBox()` against the plot's pitch.
   - To compare against TradingView:
     - Open `https://www.tradingview.com/chart/?symbol=NASDAQ%3AAAOI` at 1916×1038, click the
@@ -526,17 +576,27 @@ The support helpers:
 - **Overview profile and Segment revenue** (`financials-overview.spec.ts`, AAOI):
   - Key facts' eight values in order, ending "1997", "4.69 K", "Chih Hsiang Lin", "ao-inc.com".
     The Website link has `href` `http://www.ao-inc.com/`, `target="_blank"`, the `rel` and one
-    `svg.fin-ext`; it is its cell's width and one value line tall (28 at the default 929 area, 30
+    `svg.fin-ext`; it is its cell's width and one value line tall (28 at the default 930 area, 30
     from a 958 area), and a point 6px inside the cell's right edge turns it and its glyph
     `rgb(41, 98, 255)`.
   - Key facts' steps (TradingView's breakpoint classes): one per row at a 547 area, two at 548
     and 957, four at 958; under 958 the label 14px/18px and the value 18px/28px, the Website item
     46 tall, its link 28 with the glyph 6 under the link's top; at 958 16px/24px, 20px/30px, 54,
-    30 and 7. About's label stays 16px/24px.
+    30 and 7. About's label stays 16px/24px. The cards beside them are one column at 547, 548 and
+    957 and two at 958; Capital structure stacks at 547 (the waterfall at the card's width, the
+    legend 12 under it, rows 24, 24, 24 and 25, the card 272 tall at 451 as TradingView's) and
+    sits beside its legend from 548 (244 + 20 + 244 there). Under 958 Ownership stacks: its donut
+    centred 32 under the card's top, the list 12 under it from the card's left (the card 252
+    tall); at 958 the list is at x 200 beside the donut (192 tall). Every fact label is one line;
+    at 958 the long ones end in an ellipsis.
   - The fund stat grids (`financials-profile.spec.ts`, SPY): one per row at a 701 area (gap
     20px, values 16px, the Home page link 98.95 wide), two at 702 and 957, three at 958 and 1213,
     four at 1214, five at 1854 (values 18px, the link 107); the link is 28 tall and its glyph 4
-    under the value line's top at every step.
+    under the value line's top at every step. Under 1214 Top 10 is one list of ten under one
+    head, rows 49 apart (the right table's head is visually hidden); from 1214 the two tables sit
+    side by side, as TradingView's. From the title's top the 40px head is at 36, the first row at
+    76, each row's 1px rule on its top, the weight row's rule at 566 (272 with two tables) and its
+    caption 41 under it.
   - About: the text box is 72px tall. Focus "Show more" and press Enter: "Show less" is focused,
     `aria-expanded="true"`, 8px under the text; click it to collapse. An `about` of "A short
     text." has no button.
@@ -551,7 +611,7 @@ The support helpers:
     and the section line.
 - **Segments** (`financials-segments.spec.ts`):
   - Select the `Segments` tab in the `Financials sections` navigation; the view opens on
-    Overview. The wide tests run at 1916×1038 (a 1565px analysis area).
+    Overview. The wide tests run at 1916×1038 (a 1566px analysis area, as TradingView's).
   - The blocks are regions named "By source" and "By country"; each chart is the `img` named
     "By source revenue, stacked by segment, 2019 to 2025".
   - A year's stack is the `g[clip-path]` centred on its year label. AAOI 2025 By source: clip
@@ -693,13 +753,13 @@ afterwards) that does the following:
 
 Switch themes through the stored layout and a reload (Gotchas below), never by poking
 `data-theme`. Expect differences only where the data differs (title width, the y-axis label
-column, bar heights) and in the analysis-area width (1565 against 1566, the widget bar's own
-width). For a second engine, open the gallery page in Selenium and compare its screenshot with
-Playwright's.
+column, bar heights). The app's analysis area is the window − 350, as TradingView's, so a
+1916 window gives the gallery's 1566. For a second engine, open the gallery page in Selenium and
+compare its screenshot with Playwright's.
 
 - **Segments and the Overview's Phase 5 specimens.** The gallery draws them from the committed
-  fixtures' data, so the app matches cell for cell. Open the app at 1917×1038: that gives the
-  gallery's 1566px area, where 1916 gives 1565.
+  fixtures' data, so the app matches cell for cell. Open the app at 1916×1038: that gives the
+  gallery's 1566px area.
 - **Phone frames** (`financials-view.html`, `financials-statements.html`, `financials-overview.html`,
   `financials-profile.html`, the "phone — a 390px window" sections; every frame is a true 390
   window, its edge an outline or ring): open the app at 390 × 844 with `isMobile` and
@@ -717,7 +777,7 @@ Playwright's.
   readings are noise, not differences: a `<line>` inside the hatch `<pattern>` has no layout box,
   and Returns' empty corner cell has no text box. A standalone gallery page in Selenium can be
   shot before a skeleton's 140ms fade-in; take the screenshot again once the page has settled.
-- **The fund Profile** (`financials-profile.html`): open SPY at 1917×3400 (sections fit, so element
+- **The fund Profile** (`financials-profile.html`): open SPY at 1916×3400 (sections fit, so element
   screenshots are not clipped by the scroller) and pair `.fin-*` with `.pc-fin-*` per section,
   rects relative to each element's `section`. The SPY fixture's 1M AUM and flows window is the
   specimen's, so the chart labels and bars match. For Selenium, serialize the rendered page (CSS

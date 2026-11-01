@@ -19,7 +19,7 @@ import { signInAsTestUser } from './support/session';
  * the quote document, each a paged stacked chart, its legend and its table; the tooltip; the
  * negative rule; the loading frame and the lines. `/api/financials` answers from the committed
  * fixtures. The wide tests run at TradingView's 1916 × 1038 capture window, where the app's
- * analysis area is 1565px (the widget bar takes 351); what they assert (stack rows, bar widths, the
+ * analysis area is 1566px, as TradingView's (the widget bar column takes 350); what they assert (stack rows, bar widths, the
  * tooltip offset) does not depend on that pixel. The stack values are the view model's, which
  * `tests/financials-stacked-bars.test.mts` pins.
  */
@@ -529,9 +529,9 @@ test.describe('signed in', () => {
   test('a 750px analysis area: Segments in the overflow menu, pitch − 32 bars beside the pagers', async ({
     page,
   }) => {
-    // 1101px of window leaves a 750px analysis area beside the widget bar, where TradingView's
+    // 1100px of window leaves a 750px analysis area beside the widget bar, where TradingView's
     // in-chart gap is 32 (702-957).
-    await page.setViewportSize({ width: 1101, height: 1038 });
+    await page.setViewportSize({ width: 1100, height: 1038 });
     await installFinancialsMocks(page);
     await installFinancialsFixtureClock(page);
     await page.goto('/?symbol=STOCK:AAOI');
@@ -568,7 +568,7 @@ test.describe('signed in', () => {
     expect(Math.round((await lead.boundingBox())?.width ?? 0)).toBe(370);
   });
 
-  test('a 549px analysis area (a 900px window): the column gap steps to 24', async ({ page }) => {
+  test('a 550px analysis area (a 900px window): the column gap steps to 24', async ({ page }) => {
     // TradingView's in-chart view steps the gap by the analysis area, not the window: 24 at
     // 300-701.
     await page.setViewportSize({ width: 900, height: 1038 });
