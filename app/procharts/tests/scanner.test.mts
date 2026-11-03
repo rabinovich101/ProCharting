@@ -37,7 +37,6 @@ import {
   resolveScannerLevelValue,
   resolveScannerVolumeLevel,
   resolveScannerVolumeLevelStrength,
-  scannerChangePercentColumn,
   scannerFilterIdentity,
   scannerFilterOperatorsFor,
   scannerFilterTargetColumn,
@@ -45,12 +44,13 @@ import {
   scannerIndicatorColumn,
   scannerLevelColumn,
   scannerLevelSort,
-  scannerSortChangePercentColumn,
   scannerSortLevelFilter,
   scannerSortSupertrendAgeTimeframe,
+  scannerSortTimeframePercentColumn,
   scannerSupertrendAgeColumn,
   scannerSupertrendDirectionColumn,
   scannerTargetDefaultLength,
+  scannerTimeframePercentColumn,
   scannerTrendlineColumn,
   scannerTrendlinePreviousColumn,
   scannerVolumeLevelColumn,
@@ -704,8 +704,8 @@ assert.deepEqual(smaCrossFilters.fieldFilters, [
   },
 ]);
 
-// Change % is the one plain field that takes a timeframe: the daily default keeps reading the
-// row value, while any other timeframe is served as a `change|<tf>` technicals column.
+// Change % and Gap % are the plain fields that take a timeframe: the daily default keeps reading
+// the row value, while any other timeframe is served as a `change|<tf>` technicals column.
 assert.equal(isScannerFieldFilter({ field: 'changePercent', operator: 'gte', value: '2' }), true);
 assert.equal(
   isScannerFieldFilter({ field: 'changePercent', operator: 'gte', value: '2', timeframe: '1W' }),
@@ -719,9 +719,9 @@ assert.equal(
   isScannerFieldFilter({ field: 'changePercent', operator: 'gte', value: '2', length: '14' }),
   false,
 );
-assert.equal(scannerChangePercentColumn('1W'), 'change|1W');
-assert.equal(scannerChangePercentColumn('1D'), undefined);
-assert.equal(scannerChangePercentColumn(undefined), undefined);
+assert.equal(scannerTimeframePercentColumn('changePercent', '1W'), 'change|1W');
+assert.equal(scannerTimeframePercentColumn('changePercent', '1D'), undefined);
+assert.equal(scannerTimeframePercentColumn('changePercent', undefined), undefined);
 assert.deepEqual(
   collectScannerIndicatorColumns([
     { field: 'changePercent', operator: 'gte', value: '2', timeframe: '1W' },
@@ -801,10 +801,10 @@ assert.deepEqual(
 
 // The per-timeframe Change % column is a first-class sort key: `change|<tf>` parses, unknown
 // timeframes fall back to the default sort, and sorting reads the technicals value.
-assert.equal(scannerSortChangePercentColumn('change|1W'), 'change|1W');
-assert.equal(scannerSortChangePercentColumn('change|4H'), undefined);
-assert.equal(scannerSortChangePercentColumn('changePercent'), undefined);
-assert.equal(scannerSortChangePercentColumn('change|1W|extra'), undefined);
+assert.equal(scannerSortTimeframePercentColumn('change|1W'), 'change|1W');
+assert.equal(scannerSortTimeframePercentColumn('change|4H'), undefined);
+assert.equal(scannerSortTimeframePercentColumn('changePercent'), undefined);
+assert.equal(scannerSortTimeframePercentColumn('change|1W|extra'), undefined);
 assert.equal(
   parseScannerSearchParams(new URLSearchParams({ sort: 'change|1W' })).sort,
   'quoteVolume',
@@ -847,6 +847,84 @@ assert.deepEqual(
     sort: 'change|1W',
   }).rows.map((row) => row.symbol),
   ['AAPL', 'BTCUSDT', 'NVDA'],
+);
+
+// Gap % takes the same timeframe as Change %: the daily default reads `row.gapPercent`, any other
+// timeframe the snapshot's `gap|<tf>` column, which is the bar's open against the prior close.
+const gapWeeklyFilter: ScannerFieldFilter = {
+  field: 'gapPercent',
+  operator: 'gte',
+  value: '1',
+  timeframe: '1W',
+};
+assert.equal(isScannerFieldFilter(gapWeeklyFilter), true);
+assert.equal(isScannerFieldFilter({ ...gapWeeklyFilter, timeframe: '4H' }), false);
+assert.equal(isScannerFieldFilter({ ...gapWeeklyFilter, length: '14' }), false);
+assert.equal(scannerTimeframePercentColumn('gapPercent', '1W'), 'gap|1W');
+assert.equal(scannerTimeframePercentColumn('gapPercent', '1D'), undefined);
+assert.equal(scannerTimeframePercentColumn('rsi', '1W'), undefined);
+assert.deepEqual(collectScannerIndicatorColumns([gapWeeklyFilter]), ['gap|1W']);
+assert.deepEqual(
+  collectScannerIndicatorColumns([{ field: 'gapPercent', operator: 'gte', value: '1' }]),
+  [],
+);
+assert.equal(hasActiveScannerIndicatorFilters([gapWeeklyFilter]), true);
+assert.equal(
+  hasActiveScannerIndicatorFilters([{ field: 'gapPercent', operator: 'gte', value: '1' }]),
+  false,
+);
+assert.notEqual(
+  scannerFilterIdentity({ field: 'gapPercent', operator: 'gte', value: '1' }),
+  scannerFilterIdentity(gapWeeklyFilter),
+);
+assert.equal(scannerSortTimeframePercentColumn('gap|1W'), 'gap|1W');
+assert.equal(scannerSortTimeframePercentColumn('gap|1D'), undefined);
+assert.equal(scannerSortTimeframePercentColumn('gap|4H'), undefined);
+assert.equal(scannerSortTimeframePercentColumn('gapPercent'), undefined);
+const gapTimeframeFilters = parseScannerSearchParams(
+  new URLSearchParams({ filters: JSON.stringify([gapWeeklyFilter]), sort: 'gap|1W' }),
+);
+assert.deepEqual(gapTimeframeFilters.fieldFilters, [gapWeeklyFilter]);
+assert.equal(gapTimeframeFilters.sort, 'gap|1W');
+// A weekly gap sort is only valid while a weekly Gap % chip produces it, not a weekly Change % one.
+assert.equal(
+  parseScannerSearchParams(
+    new URLSearchParams({
+      filters: JSON.stringify(changeTimeframeFilters.fieldFilters),
+      sort: 'gap|1W',
+    }),
+  ).sort,
+  'quoteVolume',
+);
+const gapTimeframeRows: ScannerRow[] = [
+  { ...rows[0]!, gapPercent: -0.5, technicals: { 'gap|1W': 2.4 } },
+  { ...rows[2]!, gapPercent: 1.2, technicals: { 'gap|1W': -0.8 } },
+];
+assert.deepEqual(
+  applyScannerQuery(gapTimeframeRows, {
+    ...defaults,
+    fieldFilters: [gapWeeklyFilter],
+  }).rows.map((row) => row.symbol),
+  ['AAPL'],
+);
+assert.deepEqual(
+  applyScannerQuery(gapTimeframeRows, {
+    ...defaults,
+    fieldFilters: [{ field: 'gapPercent', operator: 'gte', value: '1' }],
+  }).rows.map((row) => row.symbol),
+  ['NVDA'],
+);
+assert.deepEqual(
+  applyScannerQuery(gapTimeframeRows, {
+    ...defaults,
+    sort: 'gap|1W',
+    direction: 'asc',
+  }).rows.map((row) => row.symbol),
+  ['NVDA', 'AAPL'],
+);
+assert.equal(
+  createScannerSortValueResolver('gap|1W', [gapWeeklyFilter])(gapTimeframeRows[1]!),
+  -0.8,
 );
 // A preset may persist a dynamic sort key.
 assert.equal(

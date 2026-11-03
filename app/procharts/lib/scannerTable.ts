@@ -1,6 +1,7 @@
 import {
   SCANNER_INDICATOR_TIMEFRAMES,
   SCANNER_MAX_SUPERTREND_AGE,
+  SCANNER_TIMEFRAME_PERCENT_FIELDS,
   SCANNER_VOLUME_LEVEL_FIELDS,
   collectScannerSupertrendRequests,
   formatScannerVolumeLevelStrength,
@@ -9,19 +10,19 @@ import {
   resolveScannerSupertrendAge,
   resolveScannerSupertrendDirection,
   resolveScannerVolumeLevelStrength,
-  scannerChangePercentColumn,
   scannerFilterIdentity,
   scannerSupertrendAgeColumn,
   scannerSupertrendDirectionColumn,
+  scannerTimeframePercentColumn,
   scannerVolumeLevelStrengthColumn,
   scannerVolumeLevelStrengthField,
   type ScannerAssetGroup,
-  type ScannerChangePercentColumn,
   type ScannerFieldFilter,
   type ScannerLevelField,
   type ScannerRow,
   type ScannerSort,
   type ScannerSupertrendColumn,
+  type ScannerTimeframePercentColumn,
   type ScannerVolumeLevelStrengthColumn,
 } from '@/lib/scanner';
 
@@ -54,7 +55,7 @@ export interface ScannerTableColumn {
     | ScannerLevelField
     | ScannerVolumeLevelStrengthColumn
     | ScannerSupertrendColumn
-    | ScannerChangePercentColumn;
+    | ScannerTimeframePercentColumn;
   label: string;
   sublabel?: string;
   format: ScannerTableValueFormat;
@@ -253,22 +254,24 @@ for (const timeframe of SCANNER_INDICATOR_TIMEFRAMES) {
   });
 }
 
-/** A Change % filter on a non-default timeframe contributes its own exportable column. */
-const changePercentExportColumns = new Map<
-  ScannerChangePercentColumn,
+/** A Change % or Gap % filter on a non-default timeframe contributes its own exportable column. */
+const timeframePercentExportColumns = new Map<
+  ScannerTimeframePercentColumn,
   Pick<ScannerTableColumn, 'format' | 'resolve'>
 >();
-for (const timeframe of SCANNER_INDICATOR_TIMEFRAMES) {
-  const changeKey = scannerChangePercentColumn(timeframe);
-  if (!changeKey) continue;
-  exportColumnKeys.add(changeKey);
-  changePercentExportColumns.set(changeKey, {
-    format: 'percent',
-    resolve: (row) => {
-      const value = row.technicals?.[changeKey];
-      return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
-    },
-  });
+for (const field of SCANNER_TIMEFRAME_PERCENT_FIELDS) {
+  for (const timeframe of SCANNER_INDICATOR_TIMEFRAMES) {
+    const percentKey = scannerTimeframePercentColumn(field, timeframe);
+    if (!percentKey) continue;
+    exportColumnKeys.add(percentKey);
+    timeframePercentExportColumns.set(percentKey, {
+      format: 'percent',
+      resolve: (row) => {
+        const value = row.technicals?.[percentKey];
+        return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+      },
+    });
+  }
 }
 
 // The strength column an S/R Vol chip adds beside its distance is reconnected to that chip the
@@ -398,10 +401,9 @@ export const parseScannerExportColumns = (
       scannerSupertrendAgeColumn(timeframe),
     ]),
   );
-  const allowedChangePercentColumnKeys = new Set(
+  const allowedTimeframePercentColumnKeys = new Set(
     fieldFilters.flatMap((filter) => {
-      const column =
-        filter.field === 'changePercent' ? scannerChangePercentColumn(filter.timeframe) : undefined;
+      const column = scannerTimeframePercentColumn(filter.field, filter.timeframe);
       return column ? [column] : [];
     }),
   );
@@ -417,21 +419,21 @@ export const parseScannerExportColumns = (
     const key = entry.key as
       | ScannerExportColumnKey
       | ScannerSupertrendColumn
-      | ScannerChangePercentColumn;
+      | ScannerTimeframePercentColumn;
     const supertrendColumn = supertrendExportColumns.get(key as ScannerSupertrendColumn);
     if (supertrendColumn && !allowedSupertrendColumnKeys.has(key as ScannerSupertrendColumn)) {
       return null;
     }
     if (supertrendColumn && entry.format !== supertrendColumn.format) return null;
-    const changePercentColumn = changePercentExportColumns.get(key as ScannerChangePercentColumn);
+    const percentColumn = timeframePercentExportColumns.get(key as ScannerTimeframePercentColumn);
     if (
-      changePercentColumn &&
-      !allowedChangePercentColumnKeys.has(key as ScannerChangePercentColumn)
+      percentColumn &&
+      !allowedTimeframePercentColumnKeys.has(key as ScannerTimeframePercentColumn)
     ) {
       return null;
     }
-    if (changePercentColumn && entry.format !== changePercentColumn.format) return null;
-    const dynamicColumn = supertrendColumn ?? changePercentColumn;
+    if (percentColumn && entry.format !== percentColumn.format) return null;
+    const dynamicColumn = supertrendColumn ?? percentColumn;
     const column: ScannerTableColumn = {
       key,
       label,
