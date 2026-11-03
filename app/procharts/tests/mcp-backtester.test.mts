@@ -202,6 +202,8 @@ test('every tool definition is a well-formed, uniquely named JSON Schema', () =>
   const marketScanSort = marketScanProperties?.sort;
   assert.ok(marketScanSort?.anyOf?.[0]?.enum?.includes('enterpriseValue'));
   assert.ok(marketScanSort?.anyOf?.[0]?.enum?.includes('change|1W'));
+  assert.ok(marketScanSort?.anyOf?.[0]?.enum?.includes('gap|1W'));
+  assert.ok(!marketScanSort?.anyOf?.[0]?.enum?.includes('gap|1D'));
   assert.ok(marketScanSort?.anyOf?.[0]?.enum?.includes('STA'));
   assert.ok(marketScanSort?.anyOf?.[0]?.enum?.includes('STA|60'));
   assert.ok(!marketScanSort?.anyOf?.[0]?.enum?.includes('change|1D'));
@@ -222,6 +224,7 @@ test('scan_market rejects invalid or stale computed sorts instead of changing th
     'STA|1D',
     'STA|4H',
     'change|1W',
+    'gap|1W',
     'level:srResistanceDistance:15:15:1D',
   ]) {
     await assert.rejects(callMcpTool('scan_market', { sort }), /Invalid scanner sort/);

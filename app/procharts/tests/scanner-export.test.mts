@@ -319,6 +319,25 @@ test('rejects forged or mismatched Change % export columns', () => {
   assert.equal(parseScannerExportColumns([{ ...changeColumn, format: 'change' }], [filter]), null);
 });
 
+test('reconnects a per-timeframe Gap % column to its own filter only', () => {
+  const filter: ScannerFieldFilter = {
+    field: 'gapPercent',
+    operator: 'gte',
+    value: '1',
+    timeframe: '1W',
+  };
+  const gapColumn = { key: 'gap|1W', label: 'Gap %', sublabel: '1W', format: 'percent' };
+  const columns = parseScannerExportColumns([gapColumn], [filter]);
+  assert.ok(columns);
+  const weeklyRow: ScannerRow = { ...row, technicals: { 'gap|1W': 1.5 } };
+  assert.equal(formatScannerTableValue(weeklyRow, columns[0]!), '+1.50%');
+  // A weekly Change % chip does not vouch for the weekly gap column.
+  assert.equal(
+    parseScannerExportColumns([gapColumn], [{ ...filter, field: 'changePercent' }]),
+    null,
+  );
+});
+
 test('accepts the current Custom and Income statement view columns', () => {
   const columns = parseScannerExportColumns(
     [

@@ -14046,3 +14046,44 @@ textbox after the Email button's click succeeded. #691 failed the same way. The 
   `pointer-events: none`, so neither needs a wait. The other specs open no sheet. No retries, no
   timeouts changed, no app code.
 - **Docs.** `docs/architecture/mobile.md` (CI bullet).
+
+# Scanner: timeframe selection for Gap % (2026-11-03)
+
+The Gap % filter was daily-only while Change % offered the 1m–1M timeframe select. Branch
+`claude/scanner-gap-percent-timeframe-a94148` from `b53ad139`.
+
+## Checklist
+
+- [x] Confirm the weekly/hourly snapshot rows already carry `gap`: `metrics.ts` writes it beside
+      `change` for every interval since the scanner service's first commit (907ab9b9), so no
+      `SCANNER_ALGO_VERSION` bump.
+- [x] `scanner-core`: one `SCANNER_TIMEFRAME_PERCENT_FIELDS` mechanism (`changePercent` → `change`,
+      `gapPercent` → `gap`) replaces the Change %-only column, sort, identity, validation, match
+      and sort-resolver branches.
+- [x] Editor: Gap % shows the Timeframe select, the dialog subtitle and the chip name the
+      timeframe, and an active non-daily chip adds a sortable `gap|<tf>` column.
+- [x] Export columns and MCP capabilities/sort keys cover `gap|<tf>`.
+- [x] Tests: unit, export, MCP, service column parsing, e2e.
+- [x] Docs: `docs/architecture/scanner-fields.md`, verify-procharting `features/scanner.md`.
+
+## Review
+
+- **Shared rule.** `scannerTimeframePercentColumn(field, timeframe)` and
+  `scannerSortTimeframePercentColumn(sort)` replace `scannerChangePercentColumn` and
+  `scannerSortChangePercentColumn`. 1D keeps reading `row.gapPercent` / `row.changePercent`, so
+  crypto rows and saved daily chips are unchanged; a daily chip is still saved with no
+  `timeframe`. Gap % chip identity now includes the timeframe (`gapPercent:1D`), as Change %'s
+  does. A `gap|1W` sort is only accepted while a weekly Gap % chip is active.
+- **Service.** No code change: `parseTechnicalColumn('gap|1W')` reads key `gap` on the `1w` row
+  (new test in `services/scanner/tests/rows.test.mts`). Intervals the snapshot does not maintain
+  (1/5/15/30/120) get the existing "does not maintain" warning, as Change % does.
+- **Verification.** App `test:scanner`, `test:scanner-export`, `test:mcp-backtester`,
+  `test:mcp-scanner`, `test:scanner-filter-presets`, `test:scanner-vwap(-mcp)` pass; scanner
+  service `npm test` 866 pass, 0 fail, 19 skipped; both `tsc --noEmit` clean. All scanner e2e
+  specs 148/148 (5.5 min), including the new `screens Gap % on a non-default timeframe`. Its
+  trace frames showed the Gap % editor with Timeframe `1 week` and subtitle `1 week`, and the
+  chip `Gap % 1W greater than or equal 1`.
+- **Not verified.** The e2e specs mock `/api/scanner`. No local Supabase stack exists in this
+  checkout and a production read was refused, so `gap|1W` values were not checked against real
+  rows. TradingView's own Gap % timeframe list was not checked: its terms rule out machine
+  queries to their scan API, so Gap % offers the same list as Change %.

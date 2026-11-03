@@ -1789,6 +1789,55 @@ test('screens Change % on a non-default timeframe', async ({ page }) => {
   await sortedRequest;
 });
 
+test('screens Gap % on a non-default timeframe', async ({ page }) => {
+  await installMocks(page);
+  await page.goto('/scanner');
+
+  await addScannerFilter(page, 'Gap %');
+  const editor = page.getByRole('dialog', { name: 'Gap % filter' });
+  const timeframe = editor.getByRole('combobox', { name: 'Timeframe' });
+  await expect(timeframe).toHaveValue('1D');
+  await timeframe.selectOption('1W');
+  await editor.getByRole('combobox', { name: 'Condition' }).selectOption('gte');
+  await editor.getByRole('textbox', { name: 'Value' }).fill('1');
+
+  const appliedRequest = page.waitForRequest((request) => {
+    const requestUrl = new URL(request.url());
+    if (requestUrl.pathname !== '/api/scanner') return false;
+    const filters = JSON.parse(requestUrl.searchParams.get('filters') ?? '[]') as Array<{
+      field?: string;
+    }>;
+    return filters.some((filter) => filter.field === 'gapPercent');
+  });
+  await editor.getByRole('button', { name: 'Apply' }).click();
+  const appliedRequestUrl = new URL((await appliedRequest).url());
+  expect(JSON.parse(appliedRequestUrl.searchParams.get('filters') ?? '[]')).toEqual([
+    { field: 'gapPercent', operator: 'gte', value: '1', timeframe: '1W' },
+  ]);
+
+  // The chip carries the timeframe, and reopening the editor restores it.
+  await page.getByRole('button', { name: /Gap % 1W greater than or equal 1/ }).click();
+  const restoredEditor = page.getByRole('dialog', { name: 'Gap % filter' });
+  await expect(restoredEditor.getByRole('combobox', { name: 'Timeframe' })).toHaveValue('1W');
+  await expect(restoredEditor.getByRole('combobox', { name: 'Condition' })).toHaveValue('gte');
+  await expect(restoredEditor.getByRole('textbox', { name: 'Value' })).toHaveValue('1');
+  await restoredEditor.getByRole('button', { name: 'Close filters' }).click();
+
+  // The weekly chip adds its own sortable `gap|1W` column beside the daily Gap % column.
+  const resultsPanel = page.getByRole('region', { name: 'Scanner results' });
+  const weeklyHeader = resultsPanel.locator('thead button[data-sort="gap|1W"]');
+  await expect(weeklyHeader).toBeVisible();
+
+  const sortedRequest = page.waitForRequest((request) => {
+    const requestUrl = new URL(request.url());
+    return (
+      requestUrl.pathname === '/api/scanner' && requestUrl.searchParams.get('sort') === 'gap|1W'
+    );
+  });
+  await weeklyHeader.click();
+  await sortedRequest;
+});
+
 test('builds and restores a Bollinger Bands comparison from the filter catalog', async ({
   page,
 }) => {

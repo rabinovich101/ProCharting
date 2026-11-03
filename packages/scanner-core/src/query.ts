@@ -138,15 +138,18 @@ export const SCANNER_SORT_KEYS = [
   'earningsDate',
 ] as const satisfies ReadonlyArray<'symbol' | ScannerRowNumericKey>;
 export type ScannerSortKey = (typeof SCANNER_SORT_KEYS)[number];
-/** Dynamic sort/export column of a Change % filter on a non-default timeframe (`change|1W`). */
-export type ScannerChangePercentColumn = `change|${string}`;
+/**
+ * Dynamic sort/export column of a Change % or Gap % filter on a non-default timeframe
+ * (`change|1W`, `gap|1W`).
+ */
+export type ScannerTimeframePercentColumn = `${'change' | 'gap'}|${string}`;
 /** Parameterized level sorts reconnect to the exact active filter that resolves the cell value. */
 export type ScannerLevelSort = `level:${string}`;
 /** The strength column of an S/R Vol chip sorts by the tier and score of the level it found. */
 export type ScannerLevelStrengthSort = `levelStrength:${string}`;
 export type ScannerSort =
   | ScannerSortKey
-  | ScannerChangePercentColumn
+  | ScannerTimeframePercentColumn
   | ScannerSupertrendAgeColumn
   | ScannerLevelSort
   | ScannerLevelStrengthSort;
@@ -957,27 +960,48 @@ export const scannerProScriptReadyColumn = (
 ): string =>
   `PSOK2@${scannerProScriptSignature(indicatorId, sourceHash)}${indicatorTimeframeSuffix(timeframe)}`;
 
-/**
- * The TradingView scan column serving a Change % filter on a non-default timeframe
- * (`change|1W` and friends). The default daily change already rides every row as
- * `row.changePercent`, so it needs no extra column.
- */
-export const scannerChangePercentColumn = (timeframe?: string): ScannerChangePercentColumn | undefined => {
-  const suffix = indicatorTimeframeSuffix(timeframe);
-  return suffix ? (`change${suffix}` as ScannerChangePercentColumn) : undefined;
+/** The plain percent fields that take a timeframe, each read from one snapshot metric. */
+export const SCANNER_TIMEFRAME_PERCENT_FIELDS = ['changePercent', 'gapPercent'] as const;
+export type ScannerTimeframePercentField = (typeof SCANNER_TIMEFRAME_PERCENT_FIELDS)[number];
+const SCANNER_TIMEFRAME_PERCENT_METRICS: Record<ScannerTimeframePercentField, 'change' | 'gap'> = {
+  changePercent: 'change',
+  gapPercent: 'gap',
 };
 
-/** The dynamic Change % column a sort key names, when it is one (`change|1W`). */
-export const scannerSortChangePercentColumn = (
+export const isScannerTimeframePercentField = (
+  field: ScannerFilterField,
+): field is ScannerTimeframePercentField =>
+  (SCANNER_TIMEFRAME_PERCENT_FIELDS as readonly string[]).includes(field);
+
+/**
+ * The scan column serving a Change % or Gap % filter on a non-default timeframe (`change|1W`,
+ * `gap|1W` and friends). The daily values already ride every row as `row.changePercent` and
+ * `row.gapPercent`, so the default timeframe needs no extra column.
+ */
+export const scannerTimeframePercentColumn = (
+  field: ScannerFilterField,
+  timeframe?: string,
+): ScannerTimeframePercentColumn | undefined => {
+  const suffix = indicatorTimeframeSuffix(timeframe);
+  return isScannerTimeframePercentField(field) && suffix
+    ? (`${SCANNER_TIMEFRAME_PERCENT_METRICS[field]}${suffix}` as ScannerTimeframePercentColumn)
+    : undefined;
+};
+
+/** The dynamic Change % or Gap % column a sort key names, when it is one (`change|1W`). */
+export const scannerSortTimeframePercentColumn = (
   sort: string,
-): ScannerChangePercentColumn | undefined => {
+): ScannerTimeframePercentColumn | undefined => {
   const separator = sort.indexOf('|');
-  if (separator === -1 || sort.slice(0, separator) !== 'change') return undefined;
+  if (separator === -1) return undefined;
+  const field = SCANNER_TIMEFRAME_PERCENT_FIELDS.find(
+    (candidate) => SCANNER_TIMEFRAME_PERCENT_METRICS[candidate] === sort.slice(0, separator),
+  );
   const timeframe = sort.slice(separator + 1);
-  if (!SCANNER_INDICATOR_TIMEFRAMES.includes(timeframe as ScannerIndicatorTimeframe)) {
+  if (!field || !SCANNER_INDICATOR_TIMEFRAMES.includes(timeframe as ScannerIndicatorTimeframe)) {
     return undefined;
   }
-  const column = scannerChangePercentColumn(timeframe);
+  const column = scannerTimeframePercentColumn(field, timeframe);
   return column === sort ? column : undefined;
 };
 
@@ -1484,17 +1508,16 @@ export const collectScannerIndicatorColumns = (
   const columns = new Set<string>();
   const collectedFilters = new Set<string>();
   for (const filter of fieldFilters) {
-    const changeColumn =
-      filter.field === 'changePercent' ? scannerChangePercentColumn(filter.timeframe) : undefined;
+    const percentColumn = scannerTimeframePercentColumn(filter.field, filter.timeframe);
     if (
-      (!isScannerIndicatorField(filter.field) && !changeColumn) ||
+      (!isScannerIndicatorField(filter.field) && !percentColumn) ||
       !isScannerFieldFilterActive(filter) ||
       collectedFilters.has(scannerFilterIdentity(filter))
     )
       continue;
     collectedFilters.add(scannerFilterIdentity(filter));
     const nextColumns = (
-      changeColumn ? [changeColumn] : scannerDynamicIndicatorColumns(filter)
+      percentColumn ? [percentColumn] : scannerDynamicIndicatorColumns(filter)
     ).filter((column) => !columns.has(column));
     if (columns.size + nextColumns.length > SCANNER_MAX_DYNAMIC_INDICATOR_COLUMNS) continue;
     nextColumns.forEach((column) => columns.add(column));
@@ -1514,10 +1537,9 @@ export const hasActiveScannerIndicatorFilters = (
         SCANNER_LEGACY_INDICATOR_FIELDS.includes(filter.field as ScannerLegacyIndicatorField)) &&
         isScannerFieldFilterActive(filter)) ||
       isScannerSlopeFilterActive(filter) ||
-      // A Change % chip on another timeframe is served as a technicals column too.
-      (filter.field === 'changePercent' &&
-        isScannerFieldFilterActive(filter) &&
-        scannerChangePercentColumn(filter.timeframe) !== undefined),
+      // A Change % or Gap % chip on another timeframe is served as a technicals column too.
+      (isScannerFieldFilterActive(filter) &&
+        scannerTimeframePercentColumn(filter.field, filter.timeframe) !== undefined),
   );
 
 export const SCANNER_FILTER_OPERATORS = [
@@ -3534,7 +3556,7 @@ export function scannerFilterIdentity(filter: ScannerFieldFilter): string {
   if (isScannerVolumeLevelField(filter.field)) {
     return [filter.field, scannerVolumeLevelStrengthFloor(filter)].join(':');
   }
-  if (filter.field === 'changePercent') {
+  if (isScannerTimeframePercentField(filter.field)) {
     // A daily chip and a weekly chip are different conditions; the timeframe keeps them apart.
     return `${filter.field}:${filter.timeframe ?? SCANNER_DEFAULT_INDICATOR_TIMEFRAME}`;
   }
@@ -3624,14 +3646,13 @@ export const isScannerSort = (
 ): value is ScannerSort => {
   if (typeof value !== 'string') return false;
   if (isScannerSortKey(value)) return true;
-  const changePercentColumn = scannerSortChangePercentColumn(value);
+  const percentColumn = scannerSortTimeframePercentColumn(value);
   if (
-    changePercentColumn &&
+    percentColumn &&
     fieldFilters.some(
       (filter) =>
-        filter.field === 'changePercent' &&
         isScannerFieldFilterActive(filter) &&
-        scannerChangePercentColumn(filter.timeframe) === changePercentColumn,
+        scannerTimeframePercentColumn(filter.field, filter.timeframe) === percentColumn,
     )
   ) {
     return true;
@@ -3921,8 +3942,8 @@ export const isScannerFieldFilter = (value: unknown): value is ScannerFieldFilte
       candidate.line !== undefined
     )
       return false;
-  } else if (field === 'changePercent') {
-    // Change % takes no indicator parameters, only the timeframe of the scan column.
+  } else if (isScannerTimeframePercentField(field)) {
+    // Change % and Gap % take no indicator parameters, only the timeframe of the scan column.
     if (
       candidate.length !== undefined ||
       candidate.length2 !== undefined ||
@@ -4381,14 +4402,13 @@ export const matchesScannerFieldFilter = (
     return matchesScannerConstantCross(row, filter);
   }
 
-  const changeColumn =
-    filter.field === 'changePercent' ? scannerChangePercentColumn(filter.timeframe) : undefined;
+  const percentColumn = scannerTimeframePercentColumn(filter.field, filter.timeframe);
   const rowValue = isScannerLevelField(filter.field)
     ? resolveScannerLevelValue(row, filter)
     : isScannerIndicatorField(filter.field)
       ? resolveScannerIndicatorValue(row, filter)
-      : changeColumn
-        ? resolveScannerIndicatorColumnValue(row, changeColumn)
+      : percentColumn
+        ? resolveScannerIndicatorColumnValue(row, percentColumn)
         : row[filter.field];
   if (filter.operator === 'missing') return rowValue === undefined || rowValue === null;
   if (rowValue === undefined || rowValue === null) return false;
@@ -4491,7 +4511,7 @@ export const createScannerSortValueResolver = (
   sort: ScannerSort,
   fieldFilters: readonly ScannerFieldFilter[] = [],
 ): ((row: ScannerRow) => string | number | undefined) => {
-  const sortChangeColumn = scannerSortChangePercentColumn(sort);
+  const sortPercentColumn = scannerSortTimeframePercentColumn(sort);
   const sortSupertrendTimeframe = scannerSortSupertrendAgeTimeframe(sort);
   const sortLevelFilter = scannerSortLevelFilter(sort, fieldFilters);
   const sortStrengthFilter = scannerSortVolumeLevelStrengthFilter(sort, fieldFilters);
@@ -4502,8 +4522,8 @@ export const createScannerSortValueResolver = (
         ? resolveScannerVolumeLevelStrength(row, sortStrengthFilter)
         : sortSupertrendTimeframe
           ? resolveScannerSupertrendAge(row, sortSupertrendTimeframe)
-          : sortChangeColumn
-            ? row.technicals?.[sortChangeColumn]
+          : sortPercentColumn
+            ? row.technicals?.[sortPercentColumn]
             : row[sort as ScannerSortKey];
 };
 

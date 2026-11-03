@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { SCANNER_FILTER_FIELDS, scannerIndicatorColumn } from '../../../packages/scanner-core/src/index.ts';
+import {
+  SCANNER_FILTER_FIELDS,
+  scannerIndicatorColumn,
+  scannerTimeframePercentColumn,
+} from '../../../packages/scanner-core/src/index.ts';
 import {
   SCANNER_ACCURATE_EXTREME_VERSIONS,
   SCANNER_ACCURATE_CANDLESTICK_VERSIONS,
@@ -74,6 +78,20 @@ test('column names round-trip through the shared generator', () => {
     const suffixed = scannerIndicatorColumn(field, length, '60', 0, line);
     assert.equal(parseTechnicalColumn(suffixed).key, bare);
     assert.equal(parseTechnicalColumn(bare).key, bare);
+  }
+});
+
+test('a Change % or Gap % column reads the bare change and gap keys of its interval', () => {
+  // `metrics.ts` writes `change` and `gap` on every interval, so the weekly chip needs no new key.
+  for (const [field, key] of [
+    ['changePercent', 'change'],
+    ['gapPercent', 'gap'],
+  ] as const) {
+    const parsed = parseTechnicalColumn(scannerTimeframePercentColumn(field, '1W')!);
+    assert.equal(parsed.key, key);
+    assert.equal(parsed.interval, '1w');
+    assert.equal(parsed.previous, false);
+    assert.equal(parsed.unsupported, false);
   }
 });
 

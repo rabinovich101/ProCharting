@@ -11,13 +11,14 @@ import {
   isScannerProScriptSignalField,
   isScannerSlopeField,
   isScannerSupertrendField,
+  isScannerTimeframePercentField,
   isScannerTrendlineLevelField,
   isScannerVolumeLevelField,
-  scannerChangePercentColumn,
   scannerFilterOperatorsFor,
   scannerFilterTargetsFor,
   scannerLevelSort,
   scannerSupertrendAgeColumn,
+  scannerTimeframePercentColumn,
   scannerVolumeLevelStrengthSort,
   SCANNER_ASSET_GROUPS,
   SCANNER_CANDLESTICK_PATTERNS,
@@ -45,6 +46,7 @@ import {
   SCANNER_SORT_KEYS,
   SCANNER_TARGET_LENGTHS,
   SCANNER_TARGET_LINES,
+  SCANNER_TIMEFRAME_PERCENT_FIELDS,
   type ScannerFilterField,
   type ScannerFieldFilter,
 } from '@/lib/scanner';
@@ -59,10 +61,12 @@ import {
 export const MCP_SCANNER_CANONICAL_SORT_KEYS = Array.from(
   new Set([
     ...SCANNER_SORT_KEYS,
-    ...SCANNER_INDICATOR_TIMEFRAMES.flatMap((timeframe) => {
-      const column = scannerChangePercentColumn(timeframe);
-      return column ? [column] : [];
-    }),
+    ...SCANNER_TIMEFRAME_PERCENT_FIELDS.flatMap((field) =>
+      SCANNER_INDICATOR_TIMEFRAMES.flatMap((timeframe) => {
+        const column = scannerTimeframePercentColumn(field, timeframe);
+        return column ? [column] : [];
+      }),
+    ),
     ...SCANNER_INDICATOR_TIMEFRAMES.map((timeframe) => scannerSupertrendAgeColumn(timeframe)),
   ]),
 );
@@ -87,7 +91,7 @@ const scannerFieldCapabilities = (field: ScannerFilterField): Record<string, unk
     isScannerSupertrendField(field) ||
     isScannerMacdDivergenceField(field) ||
     field === 'candlestickPattern' ||
-    field === 'changePercent';
+    isScannerTimeframePercentField(field);
   const timeframes = isScannerMultiTimeframeLevelField(field)
     ? SCANNER_MULTI_TIMEFRAME_LEVEL_TIMEFRAMES
     : isScannerProScriptSignalField(field)

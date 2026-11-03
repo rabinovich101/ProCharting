@@ -77,6 +77,11 @@ responses. Read its fixtures and selected cases before running a focused subset.
 - **Filter:** click `Add filter`, then `Change %` in the dialog `Filters`. In the dialog
   `Change % filter`, choose `Manual setup`, enter `2`, and click `Apply`. Verify the
   sent filter and resulting visible rows using the existing suite's assertions.
+- **Change % / Gap % timeframe:** both editors show a `Timeframe` select (`1D` default).
+  Choosing `1W` sends `timeframe:'1W'`; `1D` sends no timeframe. The chip reads
+  `Chg % 1W …` / `Gap % 1W …`, and the custom view gains a sortable `change|1W` / `gap|1W`
+  column while the chip is active. Gap % has no presets, so its editor opens on Condition and
+  Value. Cases: `scanner.spec.ts -g "on a non-default timeframe"`.
 - **Typed values:** in `Market capitalization filter` → `Manual setup`, type `1C`. Require
   `aria-invalid="true"` on `Value`, the alert `Value must be a number.`, a disabled `Apply`,
   and the typed text kept. Typing `1000000000` and pressing Tab must read `1B`;

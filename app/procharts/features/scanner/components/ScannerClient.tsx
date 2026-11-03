@@ -73,6 +73,7 @@ import {
   isScannerResistanceLevelField,
   isScannerSlopeField,
   isScannerSupertrendField,
+  isScannerTimeframePercentField,
   isScannerTrendlineLevelField,
   isScannerVolumeLevelField,
   resolveScannerVolumeLevelStrength,
@@ -92,7 +93,6 @@ import {
   resolveScannerLevelValue,
   resolveScannerSupertrendAge,
   resolveScannerSupertrendDirection,
-  scannerChangePercentColumn,
   scannerFilterIdentity,
   scannerFilterOperatorsFor,
   scannerFilterTargetsFor,
@@ -104,6 +104,7 @@ import {
   scannerSupertrendTimeframes,
   scannerTargetDefaultLength,
   scannerTargetDefaultLine,
+  scannerTimeframePercentColumn,
   serializeScannerPresetDefinition,
   SCANNER_VWAP_DEFAULT_OPTIONS,
   isScannerVwapBandLine,
@@ -1136,9 +1137,9 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
       setEditingLength('');
       setEditingLength2('');
       setEditingLine('');
-      // Change % is the one plain field with a timeframe; every other field stays daily-only.
+      // Change % and Gap % are the plain fields with a timeframe; every other field stays daily-only.
       setEditingTimeframe(
-        field === 'changePercent'
+        isScannerTimeframePercentField(field)
           ? ((existing?.timeframe as ScannerIndicatorTimeframe | undefined) ??
               SCANNER_DEFAULT_INDICATOR_TIMEFRAME)
           : SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
@@ -1412,8 +1413,8 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
                   ? { trendlineOptions: editingTrendlineOptions }
                   : {}),
               }
-            : // Change % keeps its historical no-timeframe shape on the default daily interval.
-              editingField === 'changePercent' &&
+            : // Change % and Gap % keep the no-timeframe shape on the default daily interval.
+              isScannerTimeframePercentField(editingField) &&
                 editingTimeframe !== SCANNER_DEFAULT_INDICATOR_TIMEFRAME
               ? { timeframe: editingTimeframe }
               : isScannerExtremeDistanceField(editingField)
@@ -1706,12 +1707,12 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
         .filter(Boolean)
         .join(' ');
     }
-    if (filter.field === 'changePercent') {
-      const changeTimeframe = filter.timeframe as ScannerIndicatorTimeframe | undefined;
+    if (isScannerTimeframePercentField(filter.field)) {
+      const percentTimeframe = filter.timeframe as ScannerIndicatorTimeframe | undefined;
       return [
         label,
-        changeTimeframe && changeTimeframe !== SCANNER_DEFAULT_INDICATOR_TIMEFRAME
-          ? INDICATOR_TIMEFRAME_SUMMARIES[changeTimeframe]
+        percentTimeframe && percentTimeframe !== SCANNER_DEFAULT_INDICATOR_TIMEFRAME
+          ? INDICATOR_TIMEFRAME_SUMMARIES[percentTimeframe]
           : '',
         suffix,
       ]
@@ -1789,19 +1790,19 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
         resolve: (row: ScannerRow) => resolveScannerSupertrendAge(row, timeframe),
       },
     ]);
-    // A Change % chip on another timeframe earns its own sortable column, like the S/R levels.
-    const changePercentColumns: ScannerTableColumn[] = activeFieldFilters
+    // A Change % or Gap % chip on another timeframe earns its own sortable column, like the S/R
+    // levels.
+    const timeframePercentColumns: ScannerTableColumn[] = activeFieldFilters
       .filter(
         (filter) =>
-          filter.field === 'changePercent' &&
           isScannerFieldFilterActive(filter) &&
-          scannerChangePercentColumn(filter.timeframe) !== undefined,
+          scannerTimeframePercentColumn(filter.field, filter.timeframe) !== undefined,
       )
       .map((filter) => {
-        const columnKey = scannerChangePercentColumn(filter.timeframe)!;
+        const columnKey = scannerTimeframePercentColumn(filter.field, filter.timeframe)!;
         return {
           key: columnKey,
-          label: FILTER_RAIL_LABELS.changePercent ?? FILTER_LABELS.changePercent,
+          label: FILTER_RAIL_LABELS[filter.field] ?? FILTER_LABELS[filter.field],
           sublabel: INDICATOR_TIMEFRAME_SUMMARIES[filter.timeframe as ScannerIndicatorTimeframe],
           format: 'percent' as const,
           numeric: true,
@@ -1814,8 +1815,10 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
         };
       });
     return tableView === 'custom' &&
-      (levelColumns.length > 0 || supertrendColumns.length > 0 || changePercentColumns.length > 0)
-      ? [...TABLE_COLUMNS.custom, ...levelColumns, ...supertrendColumns, ...changePercentColumns]
+      (levelColumns.length > 0 ||
+        supertrendColumns.length > 0 ||
+        timeframePercentColumns.length > 0)
+      ? [...TABLE_COLUMNS.custom, ...levelColumns, ...supertrendColumns, ...timeframePercentColumns]
       : TABLE_COLUMNS[tableView];
   }, [activeFieldFilters, tableView]);
 
@@ -1963,7 +1966,7 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
         ? 'Strategies'
         : 'Filters');
   const editingDialogContext =
-    editingField === 'changePercent'
+    editingField && isScannerTimeframePercentField(editingField)
       ? INDICATOR_TIMEFRAME_LABELS[editingTimeframe]
       : editingField === 'vwap'
         ? showingPresetList
@@ -2548,10 +2551,10 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
                           </label>
                         </div>
                       )}
-                      {editingField === 'changePercent' && (
+                      {isScannerTimeframePercentField(editingField) && (
                         <div
                           className={styles.indicatorParameters}
-                          aria-label="Change % parameters"
+                          aria-label={`${FILTER_LABELS[editingField]} parameters`}
                         >
                           <label className={styles.parameterField}>
                             <span>Timeframe</span>

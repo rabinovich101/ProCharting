@@ -48,7 +48,7 @@ Trend Line fields in [auto-trend-lines.md](auto-trend-lines.md).
 - The browser loads 100-row offset batches; an intersection sentinel appends the rest, deduped by
   row id. Filter, sort, saved-screen load, reset and refresh restart at offset 0.
 - `ScannerSort` covers every numeric `ScannerRow` prop plus validated computed keys (non-default
-  Change %, Supertrend age, S/R level and strength). A computed sort needs its filter active, else
+  Change % and Gap %, Supertrend age, S/R level and strength). A computed sort needs its filter active, else
   `normalizeScannerSort` falls back to `quoteVolume desc`. Sorting covers the whole filtered set
   before paging; missing or non-finite values sort last in both directions.
 - Table views (`scanner-config.ts`) pick columns from the same rows, with no second query; missing
@@ -188,8 +188,10 @@ Trend Line fields in [auto-trend-lines.md](auto-trend-lines.md).
   the key: `Stoch.K` is 14,3,3 while the filter defaults to `Stoch.K_14_1_3`.
   `scripts/verify-oscillator-parity.mts` depends on this.
 - ADX uses the fixed `SCANNER_DMI_LENGTH` (14), independent of the chart's DMI settings; it and
-  `SCANNER_CCI_LENGTH` are the one source for the panel and `metrics.ts`. Change % on another
-  timeframe reads `change|<tf>`, sortable and exportable only while its filter is active.
+  `SCANNER_CCI_LENGTH` are the one source for the panel and `metrics.ts`. Change % and Gap % on
+  another timeframe read `change|<tf>` and `gap|<tf>` (`SCANNER_TIMEFRAME_PERCENT_FIELDS`), sortable
+  and exportable only while their filter is active. The snapshot writes `change` and `gap` on every
+  interval it maintains, so neither needs an algo bump; 1D keeps the row's own value.
 - SMA/EMA Cross fire on the latest bar only: Crossed up when fast minus slow goes from ≤ 0 to > 0,
   Crossed down the reverse, matching the chart's `ma-cross` / `ema-cross` markers. The SMA marker
   keeps the id `ma-cross` for saved layouts while its label says SMA Cross.
