@@ -35,7 +35,7 @@ must continue to describe the selected market as saved layouts and data arrive.
 - `chart-direct`: open the default chart at `/`.
 - `chart-deep-link`: retain the requested symbol when an account layout restores.
 - `chart-search`: select a symbol through the search dialog and update the URL.
-- `chart-search-recents`: the dialog opens on an empty query listing the last 20 symbols picked
+- `chart-search-recents`: the dialog opens on an empty query listing the last 100 symbols picked
   in it, newest first, filtered by the category tab, and the list survives a reload.
 - `chart-feed`: show partial candles, confirmation, and recoverable data errors honestly.
 - `chart-first-paint`: the first price a stock pane paints is the current one, on a first load, on a

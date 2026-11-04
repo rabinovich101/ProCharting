@@ -14087,3 +14087,36 @@ The Gap % filter was daily-only while Change % offered the 1m–1M timeframe sel
   checkout and a production read was refused, so `gap|1W` values were not checked against real
   rows. TradingView's own Gap % timeframe list was not checked: its terms rule out machine
   queries to their scan API, so Gap % offers the same list as Change %.
+
+# Symbol search: keep the last 100 picks (2026-11-04)
+
+The Symbol search dialog's "Recent searches" list kept the last 20 picks; the user asked for 100.
+Branch `claude/stock-history-expansion-1e551d` from `df715b82`.
+
+## Checklist
+
+- [x] Find the cap: `MAX_RECENT_SYMBOLS` in `features/chart/lib/symbol-search-recents.ts` is the
+      only one. The panel renders every recent row and `SYMBOL_SEARCH_RESULT_LIMIT` (50) applies
+      only to typed queries. The mobile app has no recents list.
+- [x] Raise `MAX_RECENT_SYMBOLS` from 20 to 100. No storage key bump: the stored list is
+      re-parsed with the new cap and grows from what it holds.
+- [x] Unit test asserts 100; the rest of the test is sized from the constant.
+- [x] Docs: `docs/architecture/quotes-and-symbols.md`, verify-procharting `features/chart.md`.
+- [x] Browser check: 105 seeded recents show 100 rows, a new pick goes first and drops the oldest,
+      keyboard navigation reaches row 100.
+
+## Review
+
+- **Change.** `MAX_RECENT_SYMBOLS` 20 → 100. `addRecentSymbol` and `sanitizeRecentSymbols` both
+  cap with it, so a stored list of up to 100 survives a reload. The list holds every category,
+  filtered by the active tab, so "100" is all picks, not 100 stocks per tab.
+- **Verification.** `test:symbol-search-recents` 3/3. The existing e2e case "the dialog opens on
+  the recently picked symbols" passes. A throwaway case in `stock-symbols.spec.ts` (reverted
+  after the run) seeded 105 recents and reloaded. It found 100 options (`Seed stock 0` to
+  `99`, no `100`), and 99 ArrowDown presses selected row 100 (`aria-activedescendant`
+  `symbol-search-option-99`). Picking BTCUSDT put it first and dropped `Seed stock 99`. After a
+  reload, localStorage held exactly 100. At 375x812 the listbox scrolls (`overflow-y: auto`,
+  4800/612 px), the last row scrolls into view, and the document is 375 px wide. Screenshots
+  were inspected, then deleted. The only console errors were `/api/indicators` 503s: no
+  indicator service runs locally, and the existing case logs the same ones.
+- **Not verified.** The mobile app has no recents list, so nothing changed there.

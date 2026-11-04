@@ -7,7 +7,7 @@ import { sanitizeWatchlistSymbolMeta } from './watchlist-symbols.ts';
  * Each entry keeps the whole option, not just the symbol: live search results live in
  * memory only, so a reload could not otherwise restore their names and logos.
  */
-export const MAX_RECENT_SYMBOLS = 20;
+export const MAX_RECENT_SYMBOLS = 100;
 
 /** Most-recent-first, deduped by symbol, capped. */
 export const addRecentSymbol = (
