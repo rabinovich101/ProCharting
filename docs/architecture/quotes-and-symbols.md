@@ -145,15 +145,16 @@ so a colour keyframe renders nothing. `prefers-reduced-motion: reduce` removes t
   Yahoo form. Its best-effort TradingView logo is used only when the logo slug matches the company
   name or a nontrivial ticker. Each client request has an `AbortController`; a resolved query is
   not re-asked for 5 minutes, and an exact non-equity ticker match (`BTCUSDT`) sends no request.
-- Both entry points open the dialog on an empty query, which lists the last 20 picks (all tabs,
+- Both entry points open the dialog on an empty query, which lists the last 100 picks (all tabs,
   newest first) filtered to the active tab, so a tab can show fewer; else the curated catalog.
-  Recents (`features/chart/lib/symbol-search-recents.ts`) store whole `SymbolSearchOption`s (live
-  rows exist only in memory) in localStorage `procharting:symbol-search-recents:v1`: per browser,
-  kept on sign-out.
+  Recents (`features/chart/lib/symbol-search-recents.ts`, `MAX_RECENT_SYMBOLS`) store whole
+  `SymbolSearchOption`s (live rows exist only in memory) in localStorage
+  `procharting:symbol-search-recents:v1`: per browser, kept on sign-out.
 - Ranking: `features/chart/lib/symbol-search-ranking.ts`. Ticker prefix outranks name prefix on
   purpose (`aa` → `AA`, `AAPL` first). Name matching folds `-` to a space; tickers keep it
-  (`BRK-B` is exact). At most `SYMBOL_SEARCH_RESULT_LIMIT` (50) rows render; the status row counts
-  all matches, and in flight the list reads "Searching...", not "No symbols found". Tests:
+  (`BRK-B` is exact). A typed query renders at most `SYMBOL_SEARCH_RESULT_LIMIT` (50) rows (the
+  recent list is not ranked or capped by it); the status row counts all matches, and in flight
+  the list reads "Searching...", not "No symbols found". Tests:
   `tests/symbol-search-{ranking,request,recents,route}.test.mts`.
 
 ## Symbol metadata, logos and exchange marks

@@ -37,7 +37,7 @@ test('addRecentSymbol keeps only the newest entries', () => {
 
   const next = addRecentSymbol(full, option('STOCK:NEW'));
 
-  assert.equal(MAX_RECENT_SYMBOLS, 20);
+  assert.equal(MAX_RECENT_SYMBOLS, 100);
   assert.equal(next.length, MAX_RECENT_SYMBOLS);
   assert.equal(next[0]!.symbol, 'STOCK:NEW');
   assert.equal(next.at(-1)!.symbol, `STOCK:S${MAX_RECENT_SYMBOLS - 2}`);
