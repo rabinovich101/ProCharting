@@ -15522,3 +15522,28 @@ Follow-ups:
 - [ ] Chart labels on TradingView's HTML baselines per pixel ratio, app and gallery (see above).
 - [ ] The paged charts' strip scroll in pixels, kept across a period switch and a resize unless
   at the end, as TradingView's `AutoScrollingWrapper`.
+
+### W5 hand-off (2026-11-06)
+
+Last verification of W5 (GPU-raster Chrome and the headless shell, ratios 1 and 2, against
+TradingView in-chart AAOI, KO and SPY): the plots match, and the final checks are green
+(159 web e2e, 96 mobile e2e, 528 view tests). What still differs, and which group takes it:
+
+- Gallery estimate bars: the 84 rounded `path.pc-fin-estimate` bars (21 on
+  financials-charts.html, 63 on financials-earnings-dividends.html) are now the clipped rects
+  `BarMark` draws, as the 712 `pc-fin-mark` bars already were. The headless shell paints both
+  pages identically before and after at ratios 1 and 2. GPU raster at a ratio of 1 changes only
+  the bar corners (151 to 606 pixels a page, at most 16 levels).
+- [ ] G2d: chart labels on TradingView's HTML baselines per ratio (card x and y labels, the
+  waterfall category labels a row low at a ratio of 1, the FORECAST chip a row high at 1), and
+  the gallery's `data-r2` copies for the specimens that have none.
+- [ ] G2d: the fund dividends chart's x labels at 801. TradingView wraps Mar '25, Sep '25,
+  Dec '25, Mar '26 and Sep '26 onto two lines (pane 179, root 203); ours keep one line (svg 162).
+- [ ] G2e: the gallery Earnings specimens' plot widths (1364.9 / 1363.2 / 1346.8 where the app
+  and TradingView have 1364.203 / 1362.188 / 1344.469), and the dark tokens to re-measure
+  (above), the forecast hatch included: TradingView paints rgb(34, 34, 34), ours rgb(26, 26, 26).
+- [ ] G2f: the fund dividends chart sits 1px low, on origin/main too. TradingView's pane
+  paints its rules on +7/40/72/105/137 (ratio 2: 14-15 … 274-275), its bars end on +137 and
+  its y labels sit on 8.5 … 137.5. `FUND_DIVIDENDS_FRAME` gives 8/41/73/106/138, 138 and
+  9.5 … 138.5. It is the shared frame, so native, the profile specimen and DESIGN.md move with it.
+- [ ] G3f: the strip scroll kept across a period switch (above).
