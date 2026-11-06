@@ -75,6 +75,14 @@ export interface StatementRowDefinition {
   distinctFrom?: readonly string[];
   /** Helper rows feed formulas and are not written to the document. */
   hidden?: boolean;
+  /**
+   * TradingView's template has no quarterly field for the row (no `_fq` id in its
+   * `fundamentals_config_v2`), so its Quarterly table leaves the row out: the row's quarterly and
+   * trailing cells are written empty.
+   */
+  annualOnly?: boolean;
+  /** Read the concepts as flows on a balance-sheet row (TradingView's loan-loss rows). */
+  measure?: 'flow';
 }
 
 export interface ParsedFormulaTerm {
@@ -1221,17 +1229,22 @@ const bankCashFlow: BankRowFactory = (...args) => defineBankRow('cash-flow', ...
  * interest income 92.58 B, interest income 193.93 B, deposits 2.41 T), an industrial statement
  * row by id (`sameAs`: pretax income, net income, the cash-flow totals), or a formula over both.
  * Rows no us-gaap concept carries have no source and stay empty: the security and loan
- * breakdowns, the borrowings tree, Unusual income/expense, After tax other income/expense and the
- * regulatory capital rows. FactSet's own moves stay TradingView's: its Non-interest income leaves
- * out items it calls unusual (JPM 2024: 84.75 B there, 84.97 B filed), so Net revenue, Total
- * revenue and Net operating profit differ by them.
+ * breakdowns, the borrowings tree, Unusual income/expense and the regulatory capital rows but the
+ * two loan-loss rows. FactSet's own moves stay TradingView's: its Non-interest income leaves out
+ * items it calls unusual (JPM 2024: 84.75 B there, 84.97 B filed), so Net revenue, Total revenue
+ * and Net operating profit differ by them. Net interest income and interest income equal
+ * TradingView's in all 45 bank-years of the sample (JPM, BAC, WFC, C, GS, MS, USB, PNC and FITB,
+ * 2021-2025); non-interest income in 1.
+ *
+ * Rows TradingView's template has no quarterly field for are `annualOnly`, so the Quarterly
+ * tables leave them out as TradingView's do: 1 income, 17 balance sheet and 1 cash-flow row.
  *
  * Built after the industrial rows, on their periods, from concepts that never vote in the
  * calendar, the splits or the period list (`normalize-company-facts.ts`): the statements are the
  * same with or without them. Written to `bankStatements` only for a filer whose
  * `BANK_TEMPLATE_ANCHOR_ROW_IDS` each have a value.
  */
-export const BANK_ROW_DEFINITIONS: readonly StatementRowDefinition[] = [
+const BANK_TEMPLATE_ROWS: readonly StatementRowDefinition[] = [
   bankIncome('bank-net-revenue', 'Net revenue', null, [
     { formula: ['+bank-net-interest-income', '+bank-non-interest-income'] },
     'us-gaap:RevenuesNetOfInterestExpense',
@@ -1460,8 +1473,24 @@ export const BANK_ROW_DEFINITIONS: readonly StatementRowDefinition[] = [
     null,
     sameAs('non-controlling-interest'),
   ),
-  bankIncome('bank-after-tax-other-income', 'After tax other income/expense', null, []),
-  bankIncome('bank-net-income', 'Net income', null, sameAs('net-income')),
+  // The earnings allocated to participating securities (unvested share awards), which
+  // TradingView takes out of Net income here: JPM 2021-2025 −231, −189, −291, −344 and −268 M,
+  // USB's undistributed share −38 to −47 M, PNC's −27 to −43 M, each TradingView's figure.
+  bankIncome(
+    'bank-after-tax-other-income',
+    'After tax other income/expense',
+    null,
+    [
+      'us-gaap:ParticipatingSecuritiesDistributedAndUndistributedEarningsLossBasic',
+      'us-gaap:UndistributedEarningsLossAllocatedToParticipatingSecuritiesBasic',
+    ],
+    { sign: -1 },
+  ),
+  // JPM 2024: 58.471 − 0.344 = 58.13 B, TradingView's; the filed net income stays on the industrial
+  // rows, which Statistics and the Overview read.
+  bankIncome('bank-net-income', 'Net income', null, [
+    { formula: ['+net-income', '+bank-after-tax-other-income?'] },
+  ]),
   bankIncome('bank-total-revenue', 'Total revenue', null, [
     { formula: ['+bank-interest-income', '+bank-non-interest-income'] },
   ]),
@@ -1799,8 +1828,24 @@ export const BANK_ROW_DEFINITIONS: readonly StatementRowDefinition[] = [
   bankBalance('bank-tier-2-capital', 'Tier 2 capital', null, []),
   bankBalance('bank-risk-weighted-assets', 'Risk weighted assets', null, []),
   bankBalance('bank-nonperforming-loans', 'Nonperforming loans (NPLs)', null, []),
-  bankBalance('bank-loan-losses', 'Loan losses (actual)', null, []),
-  bankBalance('bank-net-loan-losses', 'Net loan losses', null, []),
+  // The year's loan write-offs, before and after recoveries: TradingView's figures wherever the
+  // concepts are tagged (JPM FY2024 10.52 B and 8.64 B; BAC, MS, USB, PNC and FITB 2021-2025).
+  bankBalance(
+    'bank-loan-losses',
+    'Loan losses (actual)',
+    null,
+    ['us-gaap:FinancingReceivableExcludingAccruedInterestAllowanceForCreditLossWriteoff'],
+    { measure: 'flow' },
+  ),
+  bankBalance(
+    'bank-net-loan-losses',
+    'Net loan losses',
+    null,
+    [
+      'us-gaap:FinancingReceivableExcludingAccruedInterestAllowanceForCreditLossWriteoffAfterRecovery',
+    ],
+    { measure: 'flow' },
+  ),
 
   bankCashFlow(
     'bank-cash-from-operating-activities',
@@ -1927,11 +1972,32 @@ export const BANK_ROW_DEFINITIONS: readonly StatementRowDefinition[] = [
   ),
   bankCashFlow('bank-decrease-in-deposits', 'Decrease in deposits', 'bank-change-in-deposits', []),
   bankCashFlow('bank-increase-in-deposits', 'Increase in deposits', 'bank-change-in-deposits', []),
+  // Common and preferred stock issued less common, preferred and redeemable preferred stock
+  // repurchased. TradingView counts the redemptions and leaves out option and award proceeds (USB
+  // tags its common issuance twice, FITB its options alone): JPM 2024 2.50 − 18.83 − 9.85 =
+  // −26.18 B, and JPM's, BAC's, WFC's, C's, GS's, USB's and FITB's figures in every year 2021-2025.
   bankCashFlow(
     'bank-stock-issuance-retirement',
     'Issuance/retirement of stock (net)',
     'bank-cash-from-financing-activities',
-    sameAs('stock-issuance-retirement'),
+    [
+      {
+        formula: [
+          '+us-gaap:ProceedsFromIssuanceOfCommonStock?',
+          '+us-gaap:ProceedsFromIssuanceOfPreferredStockAndPreferenceStock?',
+          '-us-gaap:PaymentsForRepurchaseOfEquity',
+        ],
+      },
+      {
+        formula: [
+          '+us-gaap:ProceedsFromIssuanceOfCommonStock?',
+          '+us-gaap:ProceedsFromIssuanceOfPreferredStockAndPreferenceStock?',
+          '-us-gaap:PaymentsForRepurchaseOfCommonStock?',
+          '-us-gaap:PaymentsForRepurchaseOfPreferredStockAndPreferenceStock?',
+          '-us-gaap:PaymentsForRepurchaseOfRedeemablePreferredStock?',
+        ],
+      },
+    ],
   ),
   bankCashFlow(
     'bank-sale-of-stock',
@@ -1945,11 +2011,26 @@ export const BANK_ROW_DEFINITIONS: readonly StatementRowDefinition[] = [
     'bank-stock-issuance-retirement',
     [],
   ),
+  // TradingView's financing lines add up to the section: its debt line is what the deposits,
+  // stock, dividends and other lines leave (JPM 2024: 63.45 − 3.30 + 26.18 + 14.78 + 1.47 =
+  // 102.58 B; BAC's and WFC's too in every year 2021-2025). The filer's debt concepts miss its
+  // repo and short-term borrowing flows (JPM: 7.44 B).
   bankCashFlow(
     'bank-debt-issuance-retirement',
     'Issuance/retirement of debt (net)',
     'bank-cash-from-financing-activities',
-    sameAs('debt-issuance-retirement'),
+    [
+      {
+        formula: [
+          '+bank-cash-from-financing-activities',
+          '-bank-change-in-deposits?',
+          '-bank-stock-issuance-retirement?',
+          '-bank-dividends-paid?',
+          '-bank-other-financing-activities?',
+        ],
+      },
+      ...sameAs('debt-issuance-retirement'),
+    ],
   ),
   bankCashFlow(
     'bank-long-term-debt-issuance-retirement',
@@ -2021,17 +2102,63 @@ export const BANK_ROW_DEFINITIONS: readonly StatementRowDefinition[] = [
     'bank-other-financing-activities',
     [],
   ),
+  // GS and USB tag the effect with the disposal groups' cash (GS 2024: −3.97 B, TradingView's).
   bankCashFlow('bank-exchange-rate-effect', 'Exchange rate effect', null, [
     'us-gaap:EffectOfExchangeRateOnCashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents',
     'us-gaap:EffectOfExchangeRateOnCashAndCashEquivalents',
+    'us-gaap:EffectOfExchangeRateOnCashCashEquivalentsRestrictedCashAndRestrictedCashEquivalentsIncludingDisposalGroupAndDiscontinuedOperations',
   ]),
-  bankCashFlow('bank-miscellaneous-funds', 'Miscellaneous funds', null, []),
+  // What the sections and the exchange rate effect leave of the net change: 0.00 for JPM in every
+  // period, as on TradingView (44 of the sample's 45 bank-years).
+  bankCashFlow('bank-miscellaneous-funds', 'Miscellaneous funds', null, [
+    {
+      formula: [
+        '+bank-net-change-in-cash',
+        '-bank-cash-from-operating-activities',
+        '-bank-cash-from-investing-activities',
+        '-bank-cash-from-financing-activities',
+        '-bank-exchange-rate-effect?',
+      ],
+    },
+  ]),
   bankCashFlow('bank-net-change-in-cash', 'Net change in cash', null, [
     'us-gaap:CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalentsPeriodIncreaseDecreaseIncludingExchangeRateEffect',
     'us-gaap:CashAndCashEquivalentsPeriodIncreaseDecrease',
   ]),
   bankCashFlow('bank-free-cash-flow', 'Free cash flow', null, sameAs('free-cash-flow')),
 ];
+
+/**
+ * The banking rows TradingView's `fundamentals_config_v2` has no `_fq` field for (read
+ * 2026-10-26; NYSE:JPM's Quarterly tables on 2026-11-06 leave out exactly these: 49 income, 64
+ * balance sheet and 42 cash-flow rows of 50, 81 and 43).
+ */
+export const BANK_ANNUAL_ONLY_ROW_IDS: ReadonlySet<string> = new Set([
+  'bank-foreign-exchange-income',
+  'bank-trading-account-securities',
+  'bank-interbank-placements',
+  'bank-federal-funds-sold',
+  'bank-securities-bought-under-resale',
+  'bank-treasury-securities',
+  'bank-federal-agency-securities',
+  'bank-state-municipal-securities',
+  'bank-mortgage-backed-securities',
+  'bank-other-securities',
+  'bank-other-investments',
+  'bank-lease-financing-loans',
+  'bank-notes-payable',
+  'bank-other-short-term-debt',
+  'bank-esop-debt-guarantee',
+  'bank-revaluation-reserves',
+  'bank-loan-losses',
+  'bank-net-loan-losses',
+  'bank-federal-home-loan-advances',
+]);
+
+/** The banking template's rows in TradingView's order, the annual-only ones flagged. */
+export const BANK_ROW_DEFINITIONS: readonly StatementRowDefinition[] = BANK_TEMPLATE_ROWS.map(
+  (row) => (BANK_ANNUAL_ONLY_ROW_IDS.has(row.id) ? { ...row, annualOnly: true } : row),
+);
 
 /**
  * The banking rows are written only for a filer with a value in each of these: total deposits,

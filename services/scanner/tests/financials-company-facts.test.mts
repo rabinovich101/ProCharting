@@ -517,8 +517,9 @@ const readBankAnnual = (document: SecStatementsDocument, id: string, periodId: s
 
 test("JPM: the banking template against TradingView's FY2024 column and the 10-K", () => {
   // The JPM fixture gained the banking rows' concepts in its own filing window (2024-02-16 to
-  // 2026-08-06, from the companyfacts body fetched 2026-11-01); TradingView's figures, logged out,
-  // 2026-11-01, are in the comments.
+  // 2026-08-06, from the companyfacts bodies fetched 2026-11-01 and, for the participating
+  // securities, the redeemable preferred redemptions and the write-offs, 2026-11-06); TradingView's
+  // figures, logged out, 2026-11-01 and 2026-11-06, are in the comments.
   const jpm = normalizeFixture('jpm');
   assert.ok(jpm.bankStatements);
   assert.deepEqual(
@@ -553,8 +554,10 @@ test("JPM: the banking template against TradingView's FY2024 column and the 10-K
     ['bank-non-interest-expense', -91_797_000_000],
     ['bank-net-operating-profit', 75_081_000_000],
     ['bank-total-revenue', 278_906_000_000],
-    // TradingView 58.13 B: it takes the participating securities' 344 M out as after-tax other.
-    ['bank-net-income', 58_471_000_000],
+    // The participating securities' 344 M come out as after-tax other, as on TradingView: −344 M
+    // and 58.13 B.
+    ['bank-after-tax-other-income', -344_000_000],
+    ['bank-net-income', 58_127_000_000],
     // Balance sheet, 2024-12-31: TradingView 2.41 T, 592.50 B, 1.35 T, 467.62 B, 514.55 B,
     // −24.34 B, 324.71 B, 20.05 B, −134.02 B.
     ['bank-total-deposits', 2_406_032_000_000],
@@ -566,30 +569,86 @@ test("JPM: the banking template against TradingView's FY2024 column and the 10-K
     ['bank-common-equity', 324_708_000_000],
     ['bank-preferred-stock', 20_050_000_000],
     ['bank-treasury-stock', -134_018_000_000],
+    // Loan write-offs, before and after recoveries: TradingView 10.52 B and 8.64 B.
+    ['bank-loan-losses', 10_519_000_000],
+    ['bank-net-loan-losses', 8_638_000_000],
     // Cash flow: TradingView 3.30 B, −2.15 B, −1.47 B, −12.87 B, −154.83 B.
     ['bank-change-in-deposits', 3_299_000_000],
     ['bank-other-investing-activities', -2_146_000_000],
     ['bank-other-financing-activities', -1_469_000_000],
     ['bank-exchange-rate-effect', -12_866_000_000],
     ['bank-net-change-in-cash', -154_834_000_000],
+    // TradingView −26.18 B (2.50 B issued, 18.83 B common and 9.85 B preferred redeemed), the
+    // financing remainder 102.58 B and Miscellaneous funds 0.00.
+    ['bank-stock-issuance-retirement', -26_180_000_000],
+    ['bank-debt-issuance-retirement', 102_580_000_000],
+    ['bank-miscellaneous-funds', 0],
   ];
   for (const [id, value] of expected) assert.equal(readBankAnnual(jpm, id, 'FY2024'), value, id);
   assert.equal(readBankAnnual(jpm, 'bank-earnings-per-share-basic', 'FY2024'), 19.79);
   assert.equal(readBankAnnual(jpm, 'bank-earnings-per-share-diluted', 'FY2024'), 19.75);
-  // No us-gaap concept carries these; TradingView: −740 M, −344 M, CET1 274.79 B.
+  // No us-gaap concept carries TradingView's −740 M and CET1 274.79 B. JPM's and BAC's legal
+  // expense is TradingView's Unusual income/expense, MS's is not (TradingView 0.00), so it is not
+  // read. Free cash flow stays empty without a capex: TradingView's 79.41 B is its own operating
+  // cash flow, which FactSet rearranges (filed −42.01 B).
   for (const id of [
     'bank-unusual-income-expense',
-    'bank-after-tax-other-income',
     'bank-common-equity-tier-1',
+    'bank-free-cash-flow',
   ]) {
     assert.equal(readBankAnnual(jpm, id, 'FY2024'), null, id);
   }
+  // TradingView's Quarterly tables leave the annual-only rows out: no quarter and no TTM.
+  for (const id of ['bank-interbank-placements', 'bank-loan-losses']) {
+    const row = Object.values(jpm.bankStatements)
+      .flat()
+      .find((candidate) => candidate.id === id);
+    assert.ok(row && row.annual.some((value) => value !== null), id);
+    assert.ok(row.quarterly.every((value) => value === null) && row.trailing === null, id);
+  }
   // Rows that name an industrial row carry its figures and concepts.
-  const bankNetIncome = jpm.bankStatements.income.find((row) => row.id === 'bank-net-income');
+  const bankPretax = jpm.bankStatements.income.find((row) => row.id === 'bank-pretax-income');
   assert.deepEqual(
-    { ...bankNetIncome, id: 'net-income', label: 'Net income' },
-    findRow(jpm, 'net-income'),
+    { ...bankPretax, id: 'pretax-income', label: 'Pretax income' },
+    findRow(jpm, 'pretax-income'),
   );
+});
+
+test("the annual-only banking rows are TradingView's rows without a quarterly field", () => {
+  // fundamentals_config_v2, banking: the rows with no `_fq` id (read 2026-10-26); JPM's Quarterly
+  // tables on 2026-11-06 drew 49, 64 and 42 rows.
+  assert.deepEqual(
+    BANK_ROW_DEFINITIONS.filter((row) => row.annualOnly).map((row) => row.label),
+    [
+      'Foreign exchange income',
+      'Trading account securities',
+      'Interbank placements & reverse repos',
+      'Federal funds sold',
+      'Securities bought under resale agreements',
+      'Treasury securities',
+      'Federal agency securities',
+      'State & municipal securities',
+      'Mortgage backed securities',
+      'Other securities',
+      'Other investments',
+      'Lease financing loans',
+      'Notes payable',
+      'Other short term debt',
+      'ESOP debt guarantee',
+      'Revaluation reserves',
+      'Loan losses (actual)',
+      'Net loan losses',
+      'Federal home loan advances increase',
+    ],
+  );
+  assert.deepEqual(
+    (['income', 'balance', 'cash-flow'] as const).map(
+      (kind) =>
+        BANK_ROW_DEFINITIONS.filter((row) => row.statement === kind && !row.annualOnly).length,
+    ),
+    [49, 64, 42],
+  );
+  assert.ok(STATEMENT_ROW_DEFINITIONS.every((row) => !row.annualOnly && !row.measure));
 });
 
 test('the banking rows are written only for a filer with deposits and net and non-interest income', () => {
@@ -666,7 +725,7 @@ test("a multi-class bank's per-share and share rows are empty, as its industrial
     if (definition?.unit === 'currency') continue;
     assert.ok(isAllNull(row), `${row.id} is empty`);
   }
-  assert.equal(readBankAnnual(document, 'bank-net-income', 'FY2024'), 58_471_000_000);
+  assert.equal(readBankAnnual(document, 'bank-net-income', 'FY2024'), 58_127_000_000);
 });
 
 // ---------------------------------------------------------------------------------------------

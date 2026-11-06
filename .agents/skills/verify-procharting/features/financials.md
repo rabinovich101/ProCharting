@@ -137,12 +137,16 @@ must leave the chart exactly as it was on Back.
     `banking` and whose SEC document has the banking rows (JPM's fixture) draws TradingView's
     banking rows: Income statement opens on Net revenue, Net interest income (› Interest income,
     Interest expense), Non-interest income, Provision for credit losses, Net revenue after
-    provisions, Non-interest expense, Net operating profit… down to Diluted shares outstanding (36
+    provisions, Non-interest expense, Net operating profit… down to Diluted shares outstanding (37
     of TradingView's 50 rows with SEC figures); the chart legend is Net revenue, Net revenue after
     provisions, Net operating profit, Pretax income, Net income, and only Net revenue and Net
     income carry YoY. Balance sheet charts Total assets and Total liabilities (YoY on them and
     Total liabilities & equity); Cash flow charts its three totals. JPM FY2024: Net revenue
-    177.56 B (TradingView 177.33 B, FactSet's), Net interest income 92.58 B, Total deposits 2.41 T.
+    177.56 B (TradingView 177.33 B, FactSet's), Net interest income 92.58 B, After tax other
+    income/expense −344.00 M and Net income 58.13 B (TradingView's; −2.32% for 2025), Total
+    deposits 2.41 T, Loan losses (actual) 10.52 B, Issuance/retirement of stock −26.18 B and of debt
+    102.58 B, Miscellaneous funds 0.00. Quarterly leaves out TradingView's annual-only rows
+    (Interbank placements & reverse repos and its two lines, the loan-loss rows).
     While the quote is pending or unavailable, and for every other `report_type`, the industrial
     rows show (Total revenue first). `financials.spec.ts` proves it on JPM.
   - Statement row (a desktop window, TradingView's in-chart row): the pills and Annual | Quarterly

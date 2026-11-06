@@ -5012,8 +5012,11 @@ public earnings pages):
   revenue after provisions, Net operating profit, Pretax income and Net income (series 1–5), with
   YoY on Net revenue and Net income; the balance sheet charts Total assets and Total liabilities,
   with YoY on those and Total liabilities & equity; the cash flow charts its three totals, with
-  YoY on them and Free cash flow (NYSE:JPM, measured 2026-11-01). The industrial template keeps its
-  rows above. Geometry, rules and states are the same for both.
+  YoY on them and Free cash flow (NYSE:JPM, measured 2026-11-01). The rows TradingView's template
+  has no quarterly field for (19, among them Interbank placements & reverse repos and the two
+  loan-loss rows) are left out of the Quarterly tables, as on TradingView (JPM Quarterly: 49, 64 and
+  42 rows, 2026-11-06). The industrial template keeps its rows above. Geometry, rules and states are
+  the same for both.
 - Header: sticky, 48px plus two rules. A row control that takes keyboard focus under it, as when
   Shift+Tab goes back up a scrolled table, scrolls clear of the header with its focus ring
   (WCAG 2.4.11). The header's own period links never scroll the table vertically. A period link
@@ -5340,16 +5343,24 @@ revision 2: websocket fields plus the symbol-description About).
   100.87 B there, −42.01 and −147.78 B filed).
 - A bank's statements (the banking template) show SEC figures, so FactSet's moves are not copied
   (JPM 2024, TradingView then ours): Non-interest income 84.75 / 84.97 B, Net revenue 177.33 /
-  177.56 B, Non-interest expense −90.83 / −91.80 B, Net operating profit 75.82 / 75.08 B, Net
-  income 58.13 / 58.47 B, Total revenue 278.68 / 278.91 B, Interest Income - interbank & repos
-  27.51 / 18.30 B and Other interest income 51.78 / 60.98 B. TradingView's rearranged operating
-  and investing cash flows (79.41 B and −284.83 B against the filed −42.01 B and −163.40 B) stay
-  the filed ones. Rows with no SEC figure are hidden: Unusual income/expense, After tax other
-  income/expense, the security, loan and borrowing breakdowns and the seven regulatory capital
-  rows, which no us-gaap concept carries, and JPM's Trust income and Fee & commission Income,
-  which JPM does not tag (it shows 36 of TradingView's 50 income rows, 27 of 81 and 14 of 43).
-  The other and insurance templates (SCHW, PGR) are not built: those companies get the
-  industrial rows.
+  177.56 B, Non-interest expense −90.83 / −91.80 B, Net operating profit 75.82 / 75.08 B, Total
+  revenue 278.68 / 278.91 B, Interest Income - interbank & repos 27.51 / 18.30 B and Other
+  interest income 51.78 / 60.98 B. Net interest income and interest income equal TradingView's for
+  every bank sampled; non-interest income, and with it Net revenue and Total revenue, almost
+  never does. TradingView's rearranged operating and investing cash flows (79.41 B and −284.83 B
+  against the filed −42.01 B and −163.40 B) stay the filed ones, so Free cash flow stays empty for
+  a bank without a capex. Where SEC figures give TradingView's own arithmetic, the rows follow it:
+  After tax other income/expense is the earnings allocated to participating securities, taken out
+  of Net income (58.13 B, the filed 58.47 B less 344 M), the stock line counts preferred
+  redemptions, the debt line is what the other financing lines leave and Miscellaneous funds what
+  the sections leave of the net change (0.00). Rows with no SEC figure are hidden: Unusual
+  income/expense, the security, loan and borrowing breakdowns and five of the seven regulatory
+  capital rows, which no us-gaap concept carries, and JPM's Trust income and Fee & commission
+  Income, which JPM does not tag (it shows 37 of TradingView's 50 income rows, 29 of 81 and 15 of
+  43). A row whose parent is hidden hangs from its nearest shown ancestor (JPM's Interbank
+  placements & reverse repos under Total assets); TradingView keeps every template row in place,
+  which is not built yet for any template. The other and insurance templates (SCHW, PGR) are not
+  built: those companies get the industrial rows.
 - A statement row with no value in any period is hidden, and a kept row whose parent rows are
   hidden hangs from its nearest kept ancestor. TradingView keeps every template row (— or 0.00)
   and its nesting. BRK.B tags no operating income, so its Non-operating income rows are empty here

@@ -948,6 +948,7 @@ test.describe('signed in', () => {
       'Pretax income',
       'Income tax expense',
       'Net income from continuing operations',
+      'After tax other income/expense',
       'Net income',
       'Total revenue',
       'Dilution adjustment',
@@ -975,6 +976,9 @@ test.describe('signed in', () => {
     // FY2024 and FY2025 from SEC (TradingView's FactSet figure is 177.33 B for 2024).
     await expect(rowByLabel(page, 'Net revenue')).toContainText('177.56');
     await expect(rowByLabel(page, 'Net revenue')).toContainText('182.45');
+    // The participating securities' 344 M come out of Net income, as on TradingView (58.13 B).
+    await expect(rowByLabel(page, 'Net income')).toContainText('58.13');
+    await expect(rowByLabel(page, 'Net income')).toContainText(`${MINUS}2.32%`);
     await financialsView(page)
       .getByRole('button', { name: 'Show Net interest income breakdown' })
       .click();
@@ -994,6 +998,15 @@ test.describe('signed in', () => {
       .getByRole('button', { name: 'Show Total liabilities breakdown' })
       .click();
     await expect(rowByLabel(page, 'Total deposits')).toContainText('2.41');
+    await expect(rowByLabel(page, 'Loan losses (actual)')).toContainText('10.52');
+    // TradingView's Quarterly balance sheet leaves its annual-only rows out.
+    await financialsView(page).getByRole('button', { name: 'Show Total assets breakdown' }).click();
+    await expect(rowByLabel(page, 'Interbank placements & reverse repos')).toBeVisible();
+    await financialsView(page).getByRole('button', { name: 'Quarterly' }).click();
+    await expect(rowByLabel(page, 'Total deposits')).toBeVisible();
+    await expect(rowByLabel(page, 'Interbank placements & reverse repos')).toHaveCount(0);
+    await expect(rowByLabel(page, 'Loan losses (actual)')).toHaveCount(0);
+    await financialsView(page).getByRole('button', { name: 'Annual' }).click();
 
     await financialsView(page).getByRole('tab', { name: 'Cash flow' }).click();
     await expect(
@@ -1004,6 +1017,14 @@ test.describe('signed in', () => {
       'Cash flow from financing activities',
     ]);
     await expect(rowByLabel(page, 'Net change in cash')).toContainText(`${MINUS}154.83`);
+    await expect(rowByLabel(page, 'Miscellaneous funds')).toContainText('0.00');
+    await financialsView(page)
+      .getByRole('button', { name: 'Show Cash flow from financing activities breakdown' })
+      .click();
+    await expect(rowByLabel(page, 'Issuance/retirement of stock (net)')).toContainText(
+      `${MINUS}26.18`,
+    );
+    await expect(rowByLabel(page, 'Issuance/retirement of debt (net)')).toContainText('102.58');
   });
 
   test('a bank whose quote is not ready yet draws the industrial rows', async ({ page }) => {

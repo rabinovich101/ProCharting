@@ -161,7 +161,7 @@ const listConceptUses = (
           concept,
           {
             unit: row.unit,
-            measure: row.statement === 'balance' ? 'instant' : 'flow',
+            measure: row.measure ?? (row.statement === 'balance' ? 'instant' : 'flow'),
           },
         ]),
       ),
@@ -1517,10 +1517,13 @@ const buildStatementRow = (
   calendar: FiscalCalendar,
 ): StatementRow => {
   const annual = annualSlots.map((slot) => series.annual.get(slot.yearEnd)?.value ?? null);
-  const quarterlyCells = quarterlySlots.map((slot) => series.quarterly.get(slot.key) ?? null);
+  const quarterlyCells = quarterlySlots.map((slot) =>
+    row.annualOnly ? null : (series.quarterly.get(slot.key) ?? null),
+  );
   const quarterly = quarterlyCells.map((cell) => cell?.value ?? null);
   const used = new Set<string>();
-  for (const cell of [...series.annual.values(), ...series.quarterly.values()]) {
+  const quarterlyUsed = row.annualOnly ? [] : series.quarterly.values();
+  for (const cell of [...series.annual.values(), ...quarterlyUsed]) {
     cell.concepts.forEach((concept) => used.add(concept));
   }
   return {
@@ -1531,7 +1534,9 @@ const buildStatementRow = (
     annual,
     quarterly,
     quarterlyDerivation: quarterlyCells.map((cell) => cell?.derivation ?? null),
-    trailing: computeTrailing(row, quarterly, annual, quarterlySlots, calendar),
+    trailing: row.annualOnly
+      ? null
+      : computeTrailing(row, quarterly, annual, quarterlySlots, calendar),
     concepts: [...new Set(listRowConcepts(row.id))].filter((concept) => used.has(concept)),
   };
 };

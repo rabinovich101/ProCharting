@@ -720,7 +720,7 @@ test("the template is TradingView's report_type: banking for JPM, industrial oth
 test('JPM banking income: TradingView rows, the five-series chart and two YoY lines', () => {
   const model = buildModel(jpm, 'income', 'annual');
   assert.equal(model.source, 'sec');
-  // 36 of TradingView's 50 rows have SEC figures; the others are hidden as rows with no value.
+  // 37 of TradingView's 50 rows have SEC figures; the others are hidden as rows with no value.
   assert.deepEqual(
     model.rows.map((row) => `${'  '.repeat(row.depth)}${row.label}`),
     [
@@ -751,6 +751,7 @@ test('JPM banking income: TradingView rows, the five-series chart and two YoY li
       'Pretax income',
       'Income tax expense',
       'Net income from continuing operations',
+      'After tax other income/expense',
       'Net income',
       'Total revenue',
       'Dilution adjustment',
@@ -796,6 +797,17 @@ test('JPM banking income: TradingView rows, the five-series chart and two YoY li
     '1.10 B',
   ]);
   assert.equal(yoyTexts(findRow(model, 'bank-net-revenue'))[1], '+2.75%');
+  // The participating securities come out of Net income, as on TradingView: −344 M and −268 M,
+  // then 58.13 B and 56.78 B with its −2.32%.
+  assert.deepEqual(cellTexts(findRow(model, 'bank-after-tax-other-income')).slice(0, 2), [
+    '−344.00 M',
+    '−268.00 M',
+  ]);
+  assert.deepEqual(cellTexts(findRow(model, 'bank-net-income')).slice(0, 2), [
+    '58.13 B',
+    '56.78 B',
+  ]);
+  assert.equal(yoyTexts(findRow(model, 'bank-net-income'))[1], '−2.32%');
 });
 
 test('JPM banking balance sheet and cash flow: their charted and YoY rows', () => {
@@ -809,6 +821,18 @@ test('JPM banking balance sheet and cash flow: their charted and YoY rows', () =
     ['Total assets', 'Total liabilities', 'Total liabilities & equity'],
   );
   assert.deepEqual(cellTexts(findRow(balance, 'bank-total-deposits')), ['2.41 T', '2.56 T']);
+  // The year's write-offs, TradingView's 10.52 B and 12.04 B, in Annual only; TradingView's
+  // Quarterly balance sheet has neither them nor Interbank placements & reverse repos.
+  assert.deepEqual(cellTexts(findRow(balance, 'bank-loan-losses')), ['10.52 B', '12.04 B']);
+  const quarterlyBalance = buildModel(jpm, 'balance', 'quarterly');
+  for (const id of ['bank-loan-losses', 'bank-interbank-placements', 'bank-federal-funds-sold']) {
+    assert.equal(
+      quarterlyBalance.rows.some((row) => row.id === id),
+      false,
+      id,
+    );
+  }
+  assert.ok(quarterlyBalance.rows.some((row) => row.id === 'bank-total-deposits'));
   const cashFlow = buildModel(jpm, 'cash-flow', 'annual');
   assert.deepEqual(
     cashFlow.chartSeries.map((series) => series.label),
@@ -834,6 +858,21 @@ test('JPM banking balance sheet and cash flow: their charted and YoY rows', () =
   assert.deepEqual(cellTexts(findRow(cashFlow, 'bank-other-financing-activities')).slice(0, 2), [
     '−1.47 B',
     '−2.42 B',
+  ]);
+  // TradingView's stock line counts the preferred redemptions, its debt line is what the other
+  // financing lines leave, and Miscellaneous funds is 0.00.
+  assert.deepEqual(cellTexts(findRow(cashFlow, 'bank-stock-issuance-retirement')).slice(0, 2), [
+    '−26.18 B',
+    '−31.59 B',
+  ]);
+  assert.deepEqual(cellTexts(findRow(cashFlow, 'bank-debt-issuance-retirement')).slice(0, 2), [
+    '102.58 B',
+    '167.00 B',
+  ]);
+  assert.deepEqual(cellTexts(findRow(cashFlow, 'bank-miscellaneous-funds')), [
+    '0.00',
+    '0.00',
+    '0.00',
   ]);
 });
 

@@ -581,6 +581,24 @@ test("200: JPM's statements are its SEC banking rows, whatever TradingView's rep
       rows.filter((row) => 'yoy' in row).map((row) => row.id),
       ['bank-net-revenue', 'bank-net-income'],
     );
+    // SEC-derived, as TradingView shows them: the participating securities' −344 M and −268 M
+    // out of Net income (58.13 B and 56.78 B).
+    assert.deepEqual(
+      rows.find((row) => row.id === 'bank-after-tax-other-income')?.values.slice(0, 2),
+      [-344_000_000, -268_000_000],
+    );
+    assert.deepEqual(
+      rows.find((row) => row.id === 'bank-net-income')?.values.slice(0, 2),
+      [58_127_000_000, 56_780_000_000],
+    );
+    mockRoute(context, json(200, jpm));
+    const cashFlow = statementRows(
+      readData(await callMcpTool('get_financials', { symbol: 'JPM', statement: 'cash-flow' })),
+    );
+    assert.deepEqual(
+      cashFlow.find((row) => row.id === 'bank-debt-issuance-retirement')?.values.slice(0, 2),
+      [102_580_000_000, 166_996_000_000],
+    );
   });
 });
 

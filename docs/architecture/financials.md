@@ -317,9 +317,37 @@ order, no clock), so the worker can compare hashes.
     `PaymentsForProceedsFromOtherInvestingActivities`, `ProceedsFromPaymentsForOtherFinancingActivities`),
     not remainders, which for JPM would hold its fee and trust lines or its deposit and borrowing
     flows. Preferred dividends print positive, as TradingView's banking template does.
+  - Where SEC figures give TradingView's own arithmetic, the banking rows follow it (verified
+    2026-11-06 against TradingView's histories of JPM, BAC, WFC, C, GS, MS, USB, PNC and FITB,
+    2021-2025, read from one quote session):
+    - After tax other income/expense is the earnings allocated to participating securities
+      (`ParticipatingSecuritiesDistributedAndUndistributedEarningsLossBasic`, else the undistributed
+      share), negative, and Net income adds it to the industrial net income: JPM 2024 −344 M and
+      58.13 B, TradingView's, as USB's and PNC's after-tax line in every year.
+    - Issuance/retirement of stock is common and preferred stock issued less common, preferred
+      and redeemable preferred stock repurchased, without option or award proceeds (JPM 2024
+      −26.18 B; JPM, BAC, WFC, C, GS, USB and FITB in every year).
+    - Issuance/retirement of debt is what the deposits, stock, dividends and other financing lines
+      leave of the financing section, as TradingView's lines add up (JPM 2024 102.58 B; JPM, BAC
+      and WFC in every year). It takes any difference in those lines with it (C, GS, MS, PNC).
+    - Miscellaneous funds is what the three sections and the exchange rate effect leave of the
+      net change: 0.00 in 44 of the 45 bank-years, as on TradingView. The exchange rate effect
+      also reads the disposal-group variant GS and USB tag.
+    - Loan losses (actual) and Net loan losses are the year's write-offs before and after
+      recoveries, flow concepts on balance-sheet rows (`measure: 'flow'`): TradingView's figures
+      wherever they are tagged (JPM 2024 10.52 B and 8.64 B).
+  - Rules measured and not taken, because a concept gave a figure TradingView does not show for a
+    bank that tags it: Unusual income/expense as the legal expense (`LitigationSettlementExpense`:
+    JPM's and BAC's every year, MS's not, TradingView 0.00), the stock line's two child rows (PNC's
+    issuance and redemptions are partly untagged) and Common dividends paid as the total (GS).
+  - Rows TradingView's template has no quarterly field for (`annualOnly`, `BANK_ANNUAL_ONLY_ROW_IDS`:
+    Foreign exchange income, the securities and interbank lines, Lease financing loans, Notes
+    payable, Other short term debt, ESOP debt guarantee, Revaluation reserves, the two loan-loss
+    rows and Federal home loan advances) get empty quarters and TTM, so the Quarterly tables leave
+    them out as TradingView's do (JPM: 49, 64 and 42 rows there, 2026-11-06).
   - Rows no us-gaap concept carries have no source and stay empty: the security, loan and
-    borrowing breakdowns, Unusual income/expense, After tax other income/expense, Litigation &
-    other operating provisions and the seven regulatory capital rows.
+    borrowing breakdowns, Unusual income/expense, Litigation & other operating provisions and five
+    of the seven regulatory capital rows.
   - Built after the statements, on their periods (`createBankConceptReader`): the banking
     concepts are read with the restatement cutoff on a scratch ledger, as the supplementary rows
     are, so they never vote in the calendar, the splits or the period list, and the statements,
@@ -607,8 +635,10 @@ assets, total debt and free cash flow, five years each):
   investing −284.83 and −514.21 B against −163.40 and −265.57 B. TradingView's free cash flow is
   that operating cash flow (JPM tags no capex); ours stays empty, because JPM has no current
   assets. Business development companies (MAIN, HRZN, NCDL) also have TradingView operating cash
-  flows that differ from the filed ones. TradingView's TTM is — for banks and commodity trusts
-  (JPM's latest quarter there has no cash flow yet); ours sums the last four filed quarters.
+  flows that differ from the filed ones. TradingView's TTM is — for commodity trusts, and for a
+  bank while its latest quarter has no cash flow yet (JPM until Q3 2026's 10-Q; on 2026-11-06 its
+  operating TTM reads 153.88 B, the sum of the four quarters); ours sums the last four filed
+  quarters.
 - **Bank revenue.** The industrial Total revenue of a bank is the concept it tags, which is net
   revenue (JPM 2024: 177.56 B), and TradingView's `total_revenue` is gross (278.68 B). On screen a
   bank draws the banking template, whose Net revenue and Total revenue follow TradingView's
@@ -618,12 +648,20 @@ assets, total debt and free cash flow, five years each):
   `total_revenue_fy_h` (2026-11-01): 1 of 45 cells within display rounding (USB 2022), JPM tags no
   `InterestAndDividendIncomeOperating` at all, and SCHW no `NoninterestIncome`; FactSet's own
   adjustments (BAC 2021 93.85 against 98.51 B, WFC 2022 83.44 against 77.83 B) decide the rest.
+  The banking template's own Net revenue and Total revenue miss TradingView's the same way
+  (2026-11-06, the nine banks of the Banking template list, FITB now NYSE:FITB): 1 of 45 cells
+  each (USB 2022). Net interest income and interest income match in all 45 bank-years and
+  non-interest income in 1, so every difference is FactSet's non-interest income (JPM 2024 84.75
+  against the filed 84.97 B, BAC 2021 50.84 against 46.18 B, WFC 2022 23.81 against 29.42 B, PNC
+  2022 10.15 against 8.11 B).
 - **Banking template figures.** The banking rows are SEC's, so FactSet's moves are not copied (JPM
   2024, TradingView then ours): Non-interest income 84.75 / 84.97 B, Net revenue 177.33 / 177.56 B,
-  Non-interest expense −90.83 / −91.80 B, Net operating profit 75.82 / 75.08 B, Total revenue
-  278.68 / 278.91 B and Net income 58.13 / 58.47 B (TradingView puts 740 M in Unusual
-  income/expense and the participating securities' 344 M in After tax other income/expense, rows
-  no us-gaap concept carries). Interest Income - interbank & repos is the filed resale-agreement
+  Non-interest expense −90.83 / −91.80 B, Net operating profit 75.82 / 75.08 B and Total revenue
+  278.68 / 278.91 B (TradingView puts JPM's 740 M legal expense in Unusual income/expense and moves
+  223 M between non-interest income and expense, as Litigation & other operating provisions).
+  Net income is TradingView's (58.13 B), so a bank's Statements and its Overview and Statistics,
+  which read the filed 58.47 B, differ by the participating securities' share (344 M). Interest
+  Income - interbank & repos is the filed resale-agreement
   interest (18.30 B; TradingView 27.51 B adds the securities-borrowed interest JPM tags in its own
   namespace), so Other interest income is 60.98 B against 51.78 B. Total cash & due from banks is
   `CashAndDueFromBanks` (23.37 B; TradingView 49.47 B), and Net loans the filed loans net of the
@@ -631,12 +669,17 @@ assets, total debt and free cash flow, five years each):
   sections, above). Equal to TradingView on JPM 2021-2025: net interest income, interest income,
   loans, deposits with banks, interest expense and its three lines, realized gains, trading
   account income, the provision, labor, equipment and D&A expense, pretax income, taxes, net income
-  from continuing operations, preferred dividends, EPS, shares, total deposits and three of its
-  lines, interbank placements, common and preferred equity and their lines, change in deposits,
-  dividends paid, other investing and financing, exchange rate effect and net change in cash.
-  JPM shows 36 of TradingView's 50 income rows, 27 of 81 balance-sheet rows and 14 of 43 cash-flow
-  rows; Trust income (20.33 B) and Fee & commission Income (28.66 B) are among the hidden ones,
-  because JPM tags neither total.
+  from continuing operations, after tax other income/expense, net income, preferred dividends,
+  EPS, shares, total deposits and three of its lines, interbank placements, common and preferred
+  equity and their lines, the loan-loss rows, change in deposits, the stock and debt lines,
+  dividends paid, other investing and financing, exchange rate effect, miscellaneous funds and net
+  change in cash. JPM shows 37 of TradingView's 50 income rows, 29 of 81 balance-sheet rows (24 in
+  Quarterly) and 15 of 43 cash-flow rows; Trust income (20.33 B) and Fee & commission Income
+  (28.66 B) are among the hidden ones, because JPM tags neither total. A row whose parent is hidden
+  hangs from its nearest shown ancestor (Interbank placements & reverse repos and Intangible
+  assets at depth 1 under Total assets; TradingView 2 under Investment securities and trading
+  assets and Other assets), and a parent whose children are all hidden has no chevron:
+  TradingView keeps every template row, which is the statement-template-rows-hidden item.
 - **Other and insurance templates.** TradingView's `other` (SCHW, AXP) and `insurance` (PGR, MET)
   templates are not built; those companies get the industrial rows.
 - **Notes payable TradingView leaves out.** `NotesPayableCurrent` is read when no borrowings

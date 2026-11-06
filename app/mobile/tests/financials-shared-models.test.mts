@@ -160,4 +160,18 @@ test("JPM's statements follow TradingView's banking template on native too", () 
       'Net income',
     ],
   );
+  // TradingView's 58.13 B (2024): the participating securities come out as after-tax other.
+  assert.equal(table.rows.find((row) => row.id === 'bank-net-income')?.cells[0]?.text, '58.13 B');
+  // The annual-only rows are not in the Quarterly balance sheet, as on TradingView's phone pages.
+  const quarterly = buildStatementTableModel({
+    response: jpm,
+    statement: 'balance',
+    period: 'quarterly',
+    isDepositaryReceipt: false,
+    template: readStatementTemplate(jpm),
+  });
+  assert.equal(
+    quarterly.rows.some((row) => row.id === 'bank-interbank-placements'),
+    false,
+  );
 });
