@@ -3018,6 +3018,9 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
   - Five rules, four bands. The step is the coarsest of four candidates that leaves less than 15%
     of the axis unused: one significant digit, half steps, two significant digits, half of the
     second digit. When none does, the finest stands.
+  - With no finite value in any column a chart draws no value labels and its rules cross the
+    whole plot, as TradingView's (its logged-out AAOI Statistics chart, every value locked or
+    null). A page with no values whose other columns have some keeps their axis.
   - Zero is always on a rule.
   - With mixed signs, the four bands are split by the larger side's share of the range.
   - The axis is computed over every column the chart holds, not per page, so paging never moves
@@ -3158,9 +3161,17 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     before it samples the stripe, so each row has one crisp stripe pixel, which an SVG pattern
     could not paint. `readBarEnds` (`lib/scale.ts`) gives the bar's ends before the snap, for the
     path and the box alike.
-  - **Dot plot zero** (`DotPlotChart`). The ink baseline and the bold 0.00 only when zero is the
-    bottom rule, as TradingView's dot plots: AAOI's EPS card (zero in the middle) keeps five grid
-    rules.
+  - **Card zero rule** (`ValueScale.boldRuleIndex`, `lib/scale.ts`). Every TradingView card
+    passes `HIGHLIGHT_ZERO_LINE` (`value === 0`) to its right value axis, and its DetailsChart adds
+    the rule values up in floating point: the bottom rule (0, or −step × the bands under zero
+    rounded to 10 decimals by `fixComputationError`) plus the rule's index times the raw step.
+    `readBoldRuleIndex` repeats that sum on `buildBoundedValueScale`'s raw step, before its
+    12-digit clean-up, so the bottom zero rule is always bold and a zero rule higher up only on a
+    step without float noise: AAOI's Quarterly EPS (−0.16 … 0.16, 8 × 0.01) bolds its middle rule,
+    its Annual EPS (−1.20 … 1.20, 6 × 0.1 = 0.6000000000000001) does not. `DotPlotChart`, the
+    `BarLineChart` cards and both waterfalls pass it to `ChartGrid` and `ValueAxis`; large charts
+    pass `null`. It reproduces 74 of 74 right-axis cards of AAOI, KO, RIVN, INTC and LCID read live
+    on 2026-11-06.
   - **Bar spacing.** Every bar chart reads its column gap from `useColumnGap(chartRef, rule)`
     (`hooks/use-column-gap.ts`). A ResizeObserver on the chart's `.fin-view` feeds
     `resolveColumnGap` (`lib/stacked-bars.ts`) in a layout effect, as `useRevenueConversionFold`

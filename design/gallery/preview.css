@@ -6740,8 +6740,7 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-baseline { fill: var(--fin-ink-muted); shape-rendering: crispEdges; }
 line.pc-fin-grid { stroke: var(--fin-chart-grid); stroke-width: 1; }
 line.pc-fin-baseline { stroke: var(--fin-ink-muted); stroke-width: 1; }
-/* Waterfall connector: TradingView's 1px dashed border paints 3 on, 2 off. */
-/* TradingView's 1px dashed border as Chromium paints it: anti-aliased, 3 on, the gap per line (stroke-dasharray). */
+/* Waterfall connector: TradingView's 1px dashed border as Chromium paints it: anti-aliased, 3 on, the gap per line (stroke-dasharray). */
 .pc-fin-connector { stroke: var(--fin-ink-muted); stroke-width: 1; }
 /* The native charts keep crisp 3/2 dashes until G5 measures the phone pages. */
 .pc-native-fin-card .pc-fin-connector { shape-rendering: crispEdges; stroke-dasharray: 3 2; }
@@ -7139,8 +7138,6 @@ line.pc-fin-baseline { stroke: var(--fin-ink-muted); stroke-width: 1; }
 .pc-fin-card:has(> .pc-fin-donut-row.is-narrow + .pc-fin-legend) > .pc-fin-donut-row > .pc-fin-side-legend { order: 2; }
 
 /* ---------- chart marks ---------- */
-/* Negative subtotal in a waterfall: the series fill crossed by -45° hairlines,
-   an SVG <pattern> (12px period) of a .pc-fin-mark rect and this line. */
 /* A hatched subtotal: TradingView's −45° gradient on an HTML box over the bar, one crisp stripe pixel a row. */
 .pc-fin-plot { position: relative; }
 div.pc-fin-hatch { background: repeating-linear-gradient(-45deg, transparent 0 11px, var(--fin-bar-hatch) 11px 12px); pointer-events: none; position: absolute; }

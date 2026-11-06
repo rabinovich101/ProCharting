@@ -50,8 +50,9 @@ import { WATERFALL_ROLE_COLORS, buildWaterfallSteps } from '@/features/financial
 
 /**
  * The waterfall (financials-charts.html § waterfall). `card`: Revenue to profit conversion, a
- * right value axis with the bold zero baseline and category labels wrapped at the column width
- * less TradingView's 2px a side;
+ * right value axis, the zero rule bold when TradingView's arithmetic lands it on exactly 0
+ * (`boldRuleIndex`, as Capital structure's), and category labels wrapped at the column width less
+ * TradingView's 2px a side;
  * a negative subtotal is crossed by the hatch, an HTML box over the bar with TradingView's
  * gradient. `split`: Capital structure, no labels, Debt stacked on Market cap; it fills one column
  * of `.fin-chart-split` beside its `SideLegend`. Dashed connectors carry each column's closing
@@ -156,7 +157,7 @@ export function WaterfallChart({ title, variant, steps, currency }: WaterfallCha
               frame={frame}
               x1={plot.left}
               x2={plot.left + plot.width}
-              baselineIndex={hasValues ? scale.zeroIndex : null}
+              baselineIndex={hasValues ? scale.boldRuleIndex : null}
             />
             {layout.connectors.map((connector) => {
               const column = barColumns[connector.column];
@@ -201,7 +202,7 @@ export function WaterfallChart({ title, variant, steps, currency }: WaterfallCha
                   frame={frame}
                   labels={tickLabels}
                   x={boxWidth}
-                  boldIndex={scale.zeroIndex}
+                  boldIndex={scale.boldRuleIndex}
                 />
               </g>
             ) : null}

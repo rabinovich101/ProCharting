@@ -32,7 +32,6 @@ import {
   DOT_PLOT_RING_RADIUS,
 } from '@/features/financials/lib/chart-marks';
 import {
-  VALUE_BAND_COUNT,
   buildBoundedValueScale,
   formatScaleTick,
   roundCoordinate,
@@ -44,9 +43,10 @@ const FRAME = CARD_FRAME;
  * The earnings dot plot (financials-charts.html § dot plot): per quarter a hollow estimate ring
  * and, once reported, the actual as a 16px dot over it, in the beat colour when it reaches the
  * estimate and the miss colour otherwise. The axis is TradingView's (`buildBoundedValueScale`) over
- * every actual and estimate. Zero is the ink baseline with a bold label only on the bottom rule, as
- * TradingView's dot plots draw it: AAOI's EPS, zero in the middle, keeps five grid rules and a
- * regular 0.00.
+ * every actual and estimate. The zero rule is the ink baseline with a bold label when TradingView's
+ * arithmetic lands it on exactly 0 (`boldRuleIndex`): always on the bottom rule, and higher up only
+ * for a step without float noise. AAOI's Quarterly EPS (−0.16 … 0.16) bolds its middle rule; its
+ * Annual EPS (−1.20 … 1.20) keeps five grid rules and a regular 0.00.
  * Hover shows the Date / Actual / Estimate / Surprise list; the accessible name carries the same
  * lines for every quarter.
  */
@@ -65,7 +65,7 @@ export function DotPlotChart({ title, points, unit }: DotPlotChartProps) {
   const pitch = points.length > 0 ? plot.width / points.length : 0;
   const columnCenter = (index: number) => plot.left + (index + 0.5) * pitch;
   const toY = (value: number) => roundCoordinate(valueToY(FRAME, scale, value));
-  const baselineIndex = hasValues && scale.zeroIndex === VALUE_BAND_COUNT ? scale.zeroIndex : null;
+  const baselineIndex = hasValues ? scale.boldRuleIndex : null;
 
   const { hoveredSlot, handlePointerMove, handlePointerLeave } = useChartHover({
     pitch,

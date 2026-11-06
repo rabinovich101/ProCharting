@@ -2466,7 +2466,7 @@ components-admin:
     waterfallBar: "1px taller over its upper end (TradingView's padding-top: 1px), except a hatched subtotal and a bar with another stacked on it (Market cap under Debt)"
     waterfallConnector: "TradingView's 1px dashed border, {colors-financials.fin-ink-muted}, on the 1px row above its level: from its column's content centre, the plot / column count long, between those ends rounded to device pixels; dashes 3 on, the gap fitted to the length so it starts and ends on a dash, anti-aliased (2.1 on a 105px line)"
     waterfallHatch: "a hatched subtotal: TradingView's repeating-linear-gradient(-45deg, transparent 0 11px, {colors-financials.fin-bar-hatch} 11px 12px) on an HTML box over the painted bar, so the stripe is one crisp pixel a row"
-    baseline: "1px {colors-financials.fin-ink-muted} (card only)"
+    baseline: "1px {colors-financials.fin-ink-muted} (card only), with a bold 0.00, on the zero rule when TradingView's float arithmetic lands it on exactly 0 (boldRuleIndex): always on the bottom rule, higher up only on a step without float noise"
     hoverBand: "{colors-financials.fin-hover-band}"
     valueAxis: "Every Financials chart: five rules over every column the chart holds, zero on a rule (a percent line's axis is floored at its lowest value instead); the step rounds up to one digit, half steps, two digits or half the second digit, the first wasting under 15% (Financials view, Value axes)"
   financials-tooltip:
@@ -4700,10 +4700,21 @@ and 767 where a rule steps).
   on SPY at 1916). Both are `#f2f2f2` in light. The Holdings head keeps `fin-rule-strong`.
 - Card charts: five grid rules, TradingView's 1px rule boxes centred on 7.5/40/72.5/105/137.5 as
   a large chart's, each edge snapped half up to a device pixel (pixel rows 7/40/72/105/137 at a
-  device pixel ratio of 1, 39.5–40.5 and 104.5–105.5 at 2), an ink baseline and a bold `0.00` wherever zero falls. The Earnings dot plots bold their zero only on the bottom rule, as
-  TradingView's do (AAOI and KO at 1916, re-measured 2026-11-01): AAOI's EPS, zero in the middle,
-  keeps five grid rules and a regular `0.00`; Revenue and KO's EPS, zero at the bottom, take the
-  baseline. Card line points are r 2.5 with a 1.5 stroke (tv-04).
+  device pixel ratio of 1, 39.5–40.5 and 104.5–105.5 at 2), and the zero rule as an ink baseline
+  with a bold `0.00` when TradingView's arithmetic lands it on exactly 0 (`boldRuleIndex`). Every
+  TradingView card passes `HIGHLIGHT_ZERO_LINE` (`value === 0`) to its right value axis, and its
+  DetailsChart adds the rule values up in floating point: the bottom rule is 0 when zero is at the
+  bottom, else −step × the bands under zero rounded to 10 decimals (`fixComputationError`), and a
+  rule is the bottom rule plus its index times the raw step (read from its bundle 2026-11-06).
+  Zero on the bottom rule is always bold; zero higher up is bold only when the raw step has no
+  float noise. AAOI's Quarterly EPS (−0.16 … 0.16, a step of 8 × 0.01 = 0.08) bolds its middle
+  rule; its Annual EPS (−1.20 … 1.20, 6 × 0.1 = 0.6000000000000001) keeps five grid rules and a
+  regular `0.00`; RIVN's all-negative Annual EPS (0 … −6.80) keeps its top rule plain while its
+  Quarterly (0 … −0.80) bolds it. The rule reproduces all 74 right-axis cards of AAOI, KO, RIVN,
+  INTC and LCID in both modes at 1916 (EPS, Revenue, Performance, Revenue to profit conversion,
+  Capital structure, Debt level and coverage, Financial position analysis, and KO's and INTC's
+  dividend card). The dot plot, the bar/line cards and both waterfalls read it. Card line points are r 2.5 with a 1.5
+  stroke (tv-04).
 - Value rows (TradingView's DetailsChart, measured live 2026-10-26 and 2026-11-01, AAOI and KO at
   801 to 1916): its pane is 129px from under the top rule's pixel row to the bottom rule's, so
   values map onto rows 8 / 40.25 / 72.5 / 104.75 / 137, 32.25 apart, on cards and large charts
@@ -4829,7 +4840,9 @@ and 767 where a rule steps).
     history longer than TradingView's logged-out window (5 years, 8 quarters) can therefore read
     coarser than its logged-out page: KO's 29 quarters of cash flow give ±16 B where TradingView's
     eight show ±7 B. A page with no values keeps the axis of the periods around it (AAOI
-    Statistics, 2019–2025).
+    Statistics, 2019–2025). A chart with no value in any column draws no value labels and its
+    rules cross the whole plot, as TradingView's (its logged-out AAOI Statistics chart, every
+    value locked or null, re-measured 2026-11-06: seven 212.28 columns across 1486).
   - Percent rules print at the decimals the rules need: "0.0%, 0.6% … 2.4%", "0.35% … 0.63%",
     "0.35% … 0.75%". Each rule counts its decimals after rounding to two, so an axis never
     prints more than two and a rule is never shown with fewer decimals than it has.

@@ -1310,12 +1310,14 @@ test.describe('signed in', () => {
   });
 
   // TradingView's DetailsChart (AAOI and KO, re-measured 2026-11-01): values map onto its 129px
-  // pane between the outer rules (value rows 8 / 40.25 / 72.5 / 104.75 / 137), a card's 13px y
-  // labels centre half a pixel over their row, and a dot plot bolds its zero only on the bottom
-  // rule: AAOI's EPS, zero in the middle, keeps five grid rules and a regular 0.00. Its rules are
+  // pane between the outer rules (value rows 8 / 40.25 / 72.5 / 104.75 / 137), and a card's 13px y
+  // labels centre half a pixel over their row. A card bolds its zero rule and 0.00 where
+  // TradingView's float arithmetic lands that rule on exactly 0 (re-measured 2026-11-06): AAOI's
+  // Quarterly EPS (−0.16 … 0.16, a step of 0.08) bolds its middle rule, its Annual EPS (−1.20 …
+  // 1.20, a step of 0.6000000000000001) keeps five grid rules and a regular 0.00. Its rules are
   // centred on its rule boxes (7.5 / 40 / 72.5 / 105 / 137.5), and its bar boxes paint on whole
   // pixels: Performance's bars start on row 105 (the 104.75 zero row, rounded half up).
-  test("cards draw on TradingView's value and label rows; the EPS card's zero stays a grid rule", async ({
+  test("cards draw on TradingView's value and label rows; the EPS card bolds zero only on an exact 0", async ({
     page,
   }) => {
     await installFinancialsMocks(page);
@@ -1364,6 +1366,17 @@ test.describe('signed in', () => {
       boldLabels: ['0.00'],
       barStarts: [],
     });
+    // Quarterly (the card's default): the middle rule is exactly 0.
+    expect(await readFrame('Earnings')).toEqual({
+      labelRows: cardLabelRows,
+      baselines: [72],
+      boldLabels: ['0.00'],
+      barStarts: [],
+    });
+    await overviewCard(page, 'Earnings').getByRole('button', { name: 'Annual', exact: true }).click();
+    await expect(
+      overviewCard(page, 'Earnings').locator('text.is-value').filter({ hasText: '1.20' }).first(),
+    ).toBeVisible();
     expect(await readFrame('Earnings')).toEqual({
       labelRows: cardLabelRows,
       baselines: [],

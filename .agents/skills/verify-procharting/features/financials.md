@@ -640,8 +640,11 @@ The support helpers:
   slot / 22 a side (Earnings 66.77 at 1916, TradingView 66.76); a 0 or a value under a pixel
   draws a 1px bar (AAOI's 2019 operating cash flow).
 - **Overview Earnings** (`financials-overview.spec.ts`):
-  - The EPS card (zero in the middle) draws five grid rules and a regular 0.00, as TradingView's;
-    the Revenue card's zero, the bottom rule, is the ink baseline with a bold 0.00.
+  - The EPS card's zero is the middle rule. Quarterly (−0.16 … 0.16, the default) draws it as the
+    ink baseline at 72 with a bold 0.00; Annual (−1.20 … 1.20) draws five grid rules and a regular
+    0.00, as TradingView's arithmetic lands one on exactly 0 and not the other
+    (`boldRuleIndex`). The Revenue card's zero, the bottom rule, is always the ink baseline with a
+    bold 0.00.
   - A card switches to Annual: the four newest years and the next, dated.
   - Without the quote document Annual is disabled and Quarterly is dated as in Phase 3.
 - **Overview profile and Segment revenue** (`financials-overview.spec.ts`, AAOI):

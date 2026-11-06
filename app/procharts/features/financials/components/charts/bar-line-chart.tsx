@@ -66,8 +66,9 @@ const ignorePageChange = () => {};
  * value axis zero-based (`buildBoundedValueScale`), the percent axis floored at its lowest value
  * (`buildBoundedSpanScale`) with its labels at the decimals their rules need.
  *
- * Card: every column, the zero rule as the ink baseline with a bold label, an accessible name
- * carrying every column's figures as the tooltip prints them. Large: seven periods a page from the
+ * Card: every column, the zero rule as the ink baseline with a bold label when TradingView's
+ * arithmetic lands it on exactly 0 (`boldRuleIndex`), an accessible name carrying every column's
+ * figures as the tooltip prints them. Large: seven periods a page from the
  * newest between the pagers, or every period across the plot with no pagers when the history
  * holds seven or fewer (`resolveChartWindow`), every rule in the grid tone, a regular 0.00, and
  * the page's period range in the accessible name.
@@ -202,7 +203,7 @@ export function BarLineChart({
               frame={frame}
               x1={plot.left}
               x2={plot.left + plot.width}
-              baselineIndex={hasValueAxis && !isLarge ? valueScale.zeroIndex : null}
+              baselineIndex={hasValueAxis && !isLarge ? valueScale.boldRuleIndex : null}
             />
             {hasValueAxis
               ? visibleColumns.flatMap((column, offset) =>
@@ -259,7 +260,7 @@ export function BarLineChart({
                   frame={frame}
                   labels={valueLabels}
                   x={boxWidth}
-                  boldIndex={isLarge ? null : valueScale.zeroIndex}
+                  boldIndex={isLarge ? null : valueScale.boldRuleIndex}
                 />
               </g>
             ) : null}

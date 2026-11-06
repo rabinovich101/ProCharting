@@ -23,6 +23,15 @@ export interface ValueScale {
   ticks: number[];
   /** Index into `ticks` of the zero rule. */
   zeroIndex: number;
+  /**
+   * The zero rule when TradingView's card draws it bold with a bold 0.00, else null. Its
+   * `HIGHLIGHT_ZERO_LINE` bolds a rule whose value is exactly 0, and it adds up the rule values in
+   * floating point (`readBoldRuleIndex`): zero on the bottom rule always is; zero higher up is only
+   * when the raw step carries no float noise. AAOI's Quarterly EPS (−0.16 … 0.16, a step of 0.08)
+   * bolds its middle rule; its Annual EPS (−1.20 … 1.20, a step of 6 × 0.1 =
+   * 0.6000000000000001) does not.
+   */
+  boldRuleIndex: number | null;
 }
 
 /**
@@ -43,6 +52,25 @@ const roundUpAtLevel = (value: number, level: number): number => {
   const place = Math.floor((level + 1) / 2) + 1;
   const unit = base * 10 ** (countIntegerDigits(value) - place);
   return Math.ceil(value / unit) * unit;
+};
+
+/** TradingView's `fixComputationError`: a value rounded to 10 decimals. */
+const fixComputationError = (value: number): number => Math.round(1e10 * value) / 1e10;
+
+/**
+ * The zero rule's index when TradingView's arithmetic lands it on exactly 0, else null
+ * (`getBoundingParams` and `getVerticalScaleParams`, its DetailsChart bundle, read 2026-11-06).
+ * Its bottom rule is 0 with zero at the bottom, and otherwise −step × the bands under zero rounded
+ * to 10 decimals; a rule is the bottom rule plus its index from the bottom times the raw step. So
+ * the bottom zero rule is always exactly 0, and a zero rule above it is only when the raw step
+ * times those bands has no float noise past the 10th decimal: 0.08 × 2 is 0.16, but
+ * 0.6000000000000001 × 2 is 1.2000000000000002, and −1.2 plus it is 2.2e−16.
+ */
+const readBoldRuleIndex = (rawStep: number, zeroIndex: number): number | null => {
+  const bandsBelowZero = VALUE_BAND_COUNT - zeroIndex;
+  if (bandsBelowZero === 0) return zeroIndex;
+  const bottomRule = fixComputationError(-rawStep * bandsBelowZero);
+  return bottomRule + rawStep * bandsBelowZero === 0 ? zeroIndex : null;
 };
 
 const BOUNDED_STEP_LEVELS = 4;
@@ -75,7 +103,8 @@ const resolveBoundedStep = (range: number, bands: number): number => {
  * bands and the smaller side the rest; the smaller of the two side steps wins when it reaches
  * both ends (or the two are equal), else the larger. AAOI Annual EPS 10.67 … −1.12 gives
  * 12 / 8 / 4 / 0 / −4; AAPL Annual revenue to 618.06 B gives 640 B … 0 by 160 B. Missing values
- * are skipped; with nothing finite (or only zeros) the axis is 4/3/2/1/0 in units of 1.
+ * are skipped; with nothing finite (or only zeros) the axis is 4/3/2/1/0 in units of 1. The rule a
+ * card draws bold is `boldRuleIndex`'s.
  */
 export const buildBoundedValueScale = (values: Iterable<number | null | undefined>): ValueScale => {
   let highest = 0;
@@ -112,7 +141,7 @@ export const buildBoundedValueScale = (values: Iterable<number | null | undefine
     { length: VALUE_BAND_COUNT + 1 },
     (_, index) => Number((step * (zeroIndex - index)).toPrecision(12)) + 0,
   );
-  return { step, ticks, zeroIndex };
+  return { step, ticks, zeroIndex, boldRuleIndex: readBoldRuleIndex(rawStep, zeroIndex) };
 };
 
 /**

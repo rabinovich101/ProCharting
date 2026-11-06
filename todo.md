@@ -9489,7 +9489,10 @@ which parts it took.
   repeating gradient. Measure the phone pages before copying the web. Seen in W5's last
   differences: the web's rules are now TradingView's 1px rule boxes snapped to device pixels,
   39.5-40.5 and 104.5-105.5 at a ratio of 2; native `ChartGridLines` draws whole point rows
-  (`readRuleTop`), which match at 1 only.)
+  (`readRuleTop`), which match at 1 only. Seen in W5's last differences, round 2: native cards
+  bold `scale.zeroIndex`, the dot plot only on the bottom rule, where the web reads the shared
+  scale's `boldRuleIndex`, TradingView's exact-zero rule; AAOI's Quarterly EPS bolds its middle
+  rule.)
 - [ ] G5d Fund Profile and Holdings parity.
 - [ ] G5e Charts scroll sideways and open at their end. (Seen in G2c: the native stacked chart
   already reads `resolveChartWindow` and drops its pagers at seven columns or fewer; the grouped
@@ -15204,4 +15207,130 @@ Tests:
   - eight specs: 142 passed and 1 failed, a `.fin-chart.is-loading line` selector in the
     Dividends spec, now `rect.fin-grid`;
   - then Dividends, Earnings and Statistics: 39 passed.
+- app/mobile: `pnpm test` 172 pass; `pnpm typecheck` and `pnpm lint` clean.
+
+#### Round 2: the zero rule, waterfall stripes and dashes, empty charts (2026-11-06)
+
+A verifier filed five more differences. Each was re-measured live first: TradingView logged out,
+in-chart, a fresh load per run; ours under the app-e2e lock with a scratch spec. Pixels were read
+in system Chrome through Playwright's `channel: 'chrome'` (GPU raster) at a ratio of 1 and at a
+real ratio of 2, in both themes. One was a real difference and is fixed at the root. Three were
+already fixed in the app by G2b's verification fixes (d33a97c1); their gallery leftovers are
+fixed. The fifth is TradingView's data window, not its rule.
+
+Card zero rule (earnings-card-zero-rule):
+- TradingView's rule, read from its DetailsChart bundle (chunk 74638) and its Overview chunks
+  (66568, 75891, 50114):
+  - every Overview card passes `lineHighlighter: HIGHLIGHT_ZERO_LINE` (`e => 0 === e`) to its
+    right value axis; the large charts pass none;
+  - `getVerticalScaleParams` builds the rule values as `bottom + step × i` for i = 0 to 4
+    (`DEFAULT_HORIZONTAL_LINES_COUNT` is 5) and highlights a rule whose value is 0; the grid draws
+    it as `boldLine` and the scale its label as `boldValue`;
+  - `getBoundingParams` gives the bottom rule: 0 when zero is at the bottom, else
+    `fixComputationError(−step × bands under zero)` (`Math.round(1e10 × x) / 1e10`); the step
+    stays raw.
+  So zero on the bottom rule is always bold, and zero higher up only when the raw step carries no
+  float noise. AAOI's Annual EPS steps 6 × 0.1 = 0.6000000000000001 and its middle rule is
+  2.2e-16; a Quarterly step of 8 × 0.01 = 0.08 lands on 0.
+- Probed AAOI, KO, RIVN, INTC and LCID at 1916, Annual and Quarterly. A port of those functions
+  predicts every `boldLine`. RIVN's all-negative Annual EPS keeps its top rule plain
+  (8.9e-16) while its Quarterly bolds it; INTC's Annual zero on the second rule stays plain.
+  AAOI reported Q3 '26 since the verifier's reading: its live Quarterly EPS is now −0.20 … 0.60,
+  bold on the fourth rule. The fixture keeps −0.16 … 0.16.
+- Ours before: `DotPlotChart` bolded zero only on the bottom rule; `BarLineChart` and the
+  waterfalls bolded it wherever it fell.
+- Fix: `buildBoundedValueScale` returns `boldRuleIndex` (`readBoldRuleIndex` in
+  `lib/scale.ts`), TradingView's sum on the raw step before the 12-digit clean-up of the ticks.
+  `DotPlotChart`, the `BarLineChart` cards and both waterfalls pass it to `ChartGrid` and
+  `ValueAxis`; the large charts still pass `null`. `ticks` and `zeroIndex` are unchanged.
+- After:
+  - `boldRuleIndex` reproduces all 74 right-axis cards of the five symbols in both modes (EPS,
+    Revenue, Performance, Revenue to profit conversion, Capital structure, Debt level and
+    coverage, Financial position analysis, and KO's and INTC's dividend card).
+  - Every Overview card of AAOI, KO, AAPL, NVDA, JPM, MNST, GOOGL and TSM in both modes, read in
+    the app: the only card that changed is AAOI's Quarterly EPS, now the baseline on its middle
+    rule with a bold 0.00. Its Annual stays plain.
+  - The AAOI Quarterly EPS card paints the baseline on row 72 at a ratio of 1 and 72-73 at 2,
+    `rgb(112, 112, 112)` in light and `rgb(140, 140, 140)` in dark, TradingView's bold rule, and
+    its 0.00 at 700.
+  - TradingView's fund dividend chart (SPY at 1916) passes no highlighter: its zero, the bottom
+    rule, stays plain, as `fund-dividends-section` draws it.
+- Gallery: every card specimen on the web Financials pages with zero above the bottom rule (26:
+  AAOI's Performance, Revenue to profit conversion, Debt level and coverage and EPS) matches the
+  app's survey. financials-overview.html charts [5] and [13] (Quarterly EPS) now draw the
+  baseline and the bold 0.00. Against the app's card in system Chrome at a ratio of 1 and 2, both themes, the rule
+  column and the label column are identical. financials-charts.html's Zero row and dot-plot note
+  state the rule, the Annual EPS specimen says why it is plain, and a Quarterly EPS specimen
+  joins it. Selenium (system Chrome, 1916, dark): its rules paint one row each, the middle at
+  `rgb(140, 140, 140)`.
+
+Waterfall hatch, connector dashes and the 1px top (waterfall-hatch-stripe,
+waterfall-connector-dash-antialias, waterfall-plus-1px):
+- TradingView, AAOI at 1916: the shaded subtotals are boxes with
+  `repeating-linear-gradient(-45deg, rgba(0, 0, 0, 0), rgba(0, 0, 0, 0) 11px, rgb(187, 217, 251)
+  11px, rgb(187, 217, 251) 12px)` and no padding; every other bar has `padding-top: 1px` on a
+  content box (Revenue's 71.2055% gives 92.8438); the connectors are `border-top` /
+  `border-bottom: 1px dashed` boxes from the column's centre (854.6719).
+- Ours already did all three since d33a97c1: `div.fin-hatch` with that gradient,
+  `layoutDashedBorder` lines without `crispEdges`, and `topPadding: 1`. Re-measured: the Revenue
+  to profit conversion plot (rows 0-146: bars, both hatches, all seven connectors) equals
+  TradingView's pane pixel for pixel at a ratio of 1 and 2 in light: 0 pixels differ. In dark
+  only the four grid rules differ (see below).
+- The verifier's descriptions (an SVG pattern hatch, `crispEdges` 3/2 dashes, bars without the
+  1px) are `native-financials.html` and the native charts, which G5c already lists.
+- Gallery leftovers, fixed:
+  - the four Capital structure specimens (financials-overview.html at 345.5 and 410,
+    financials-charts.html twice) drew solid connectors at 57.58 / 9.66 and 172.75 / 16.22. They
+    are now the app's `layoutDashedBorder` lines: 58-173 on 9.5 and 173-288 on 16.5 with
+    `3 2.090909…`, 68-205 and 205-342 with `3 1.962962…` at 410. Against the app's card at a
+    ratio of 1: 16 pixels differ by one level, at the connector rows;
+  - the unused `fc-hatch-total` SVG pattern left financials-charts.html, and `preview.css` lost
+    two stale comments.
+- TradingView's Capital structure carries the live market cap, so it was not compared pixel for
+  pixel; its connectors take the same `layoutDashedBorder` as the matching seven.
+
+Empty large chart (empty-chart-value-axis):
+- TradingView's AAOI Statistics chart at 1916 holds seven columns: 2010-2020 locked and 2021-2025
+  with P/E and P/CF null. Every value is null, so it draws no vertical scale and its pane is the
+  full 1486.
+- Ours already draws no labels and full-width rules when every column is null (`hasValues` in
+  every chart; a new server-render test pins it). AAOI's 2019-2025 page draws 40 / 30 / 20 / 10 /
+  0 because our columns hold P/E up to 2017 (2014's 39.79), and TradingView's axis covers every
+  column it holds. By that rule TradingView would draw an axis there too with those years
+  unlocked; logged out it cannot be measured.
+- Gallery: financials-statistics.html's two AAOI specimens are the app's page and stay. Their
+  labels now read as the app's ("Price to earnings and price to cash flow, annual, 2019 to 2025",
+  "…, quarterly, Q4 2024 to Q2 2026") instead of ": no values". The note's "seven 202px columns
+  fill the 1414px plot" is now the live 7 × 212.28 across 1486, and it points at
+  financials-charts.html's large "empty · axes only" specimen, which already shows the no-value
+  form.
+
+Not done, filed here:
+- Dark grid tone: TradingView's `line-n6kQxu45` now computes `rgb(34, 34, 34)` in dark (AAOI at
+  1916, KO at 1301, 2026-11-06). W3 read `rgb(26, 26, 26)` on 2026-10-31, and `--fin-chart-grid`
+  is `#1a1a1a`. Light is still `rgb(242, 242, 242)` and the bold rule 140 / 112.
+- Waterfall category labels: at a ratio of 1 at 1916, TradingView's ink starts on pane row 148
+  and ours on 149. At a ratio of 2 they match apart from 28 pixels.
+- The gallery's bars and connectors are written for a ratio of 1; `preview.js` re-snaps only the
+  rules, so at a ratio of 2 they sit up to half a pixel off the app's.
+- The gallery's Quarterly EPS rings at Q3 '25 and Q3 '26 sit a few pixels from the app's, from
+  the specimen's older capture.
+
+Docs: DESIGN.md (the card charts bullet, the `baseline` token, the empty chart under Value axes),
+`docs/architecture/financials.md` (Card zero rule, the empty chart), the feature map's Overview
+Earnings bullet. No module moved, so ARCHITECTURE.md is unchanged. The native follow-up is on the
+G5c line.
+
+Tests:
+- `financials-bounded-scale.test.mts`: `boldRuleIndex` in every pinned scale, and eight live
+  TradingView EPS cards (AAOI, INTC, KO, RIVN, LCID).
+- `financials-overview-tradingview.test.mts`: AAOI's Quarterly EPS dot plot draws the baseline at
+  72 and a bold 0.00, Annual none.
+- `financials-chart-axes-ui.test.mts`: a grouped chart with no value in any column has no y labels
+  and five 711-wide rules.
+- `financials-overview.spec.ts`: the EPS card bolds its middle rule on Quarterly and keeps it
+  plain on Annual.
+- app/procharts: `npx tsc --noEmit` clean; eslint on the changed sources 0 errors and no warning
+  on a changed line; `test:financials-view` 526 pass; `test:design-token-parity` passes.
+- e2e under the app-e2e lock, the nine `financials*.spec.ts`: 159 passed.
 - app/mobile: `pnpm test` 172 pass; `pnpm typecheck` and `pnpm lint` clean.

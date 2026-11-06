@@ -149,6 +149,25 @@ test('grouped bars: a page with no values keeps the axis of the periods around i
   assert.ok(countBars(earlier) > 0);
 });
 
+test('grouped bars: with no value in any column, no y labels and the rules across the box', () => {
+  // TradingView's logged-out AAOI Statistics chart (2026-11-06): every value null, no y labels,
+  // the plot the whole width.
+  const columns = ['2019', '2020', '2021'].map((label) => ({ id: `FY${label}`, label }));
+  const series = ['P/E', 'P/CF'].map((label, index) => ({
+    rowId: label,
+    label,
+    colorVar: `--viz-series-${index + 1}`,
+    values: [null, null, null],
+  }));
+  const empty = renderGroupedBars(columns, series, 0);
+  assert.deepEqual(readAxisLabels(empty), []);
+  assert.equal(countBars(empty), 0);
+  const ruleWidths = [...empty.matchAll(/<rect class="fin-grid"[^>]*width="([\d.]+)"/g)].map(
+    (match) => Number(match[1]),
+  );
+  assert.deepEqual(ruleWidths, [711, 711, 711, 711, 711]);
+});
+
 test('card bar/line: the value axis and the percent axis without zero, as TradingView draws them', () => {
   const aaoi = readyModel(
     buildOverview(loadReadyFixture('aaoi')).performance,
