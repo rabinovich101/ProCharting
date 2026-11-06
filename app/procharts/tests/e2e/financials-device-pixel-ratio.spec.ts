@@ -36,7 +36,7 @@ const overviewChart = (page: Page, title: string) =>
     .locator('.fin-card')
     .filter({ has: page.getByRole('heading', { level: 3, name: title, exact: true }) })
     .locator('svg')
-    .filter({ has: page.locator('path.fin-mark') });
+    .filter({ has: page.locator('.fin-mark') });
 
 interface BarBox {
   left: number;
@@ -45,11 +45,23 @@ interface BarBox {
   bottom: number;
 }
 
-/** Every bar's box in its SVG, from the path's geometry. */
+/**
+ * Every bar's painted box in its SVG: a rounded bar's clip rect (BarMark), a waterfall step's
+ * path box.
+ */
 const readBarBoxes = (chart: Locator): Promise<BarBox[]> =>
   chart.evaluate((svg) =>
-    Array.from(svg.querySelectorAll<SVGPathElement>('path.fin-mark'), (path) => {
-      const box = path.getBBox();
+    Array.from(svg.querySelectorAll<SVGGraphicsElement>('.fin-mark'), (mark) => {
+      const clipId = mark.getAttribute('clip-path')?.slice(5, -1);
+      const clip = clipId && svg.querySelector<SVGRectElement>(`[id="${clipId}"] rect`);
+      const box = clip
+        ? {
+            x: clip.x.baseVal.value,
+            y: clip.y.baseVal.value,
+            width: clip.width.baseVal.value,
+            height: clip.height.baseVal.value,
+          }
+        : mark.getBBox();
       return { left: box.x, right: box.x + box.width, top: box.y, bottom: box.y + box.height };
     }),
   );
@@ -93,7 +105,7 @@ test.describe('signed in', () => {
     // same bars end on 71, 113, 69, 115 and 70.
     const performance = overviewChart(page, 'Performance');
     await performance.scrollIntoViewIfNeeded();
-    await expect(performance.locator('path.fin-mark').first()).toBeVisible();
+    await expect(performance.locator('rect.fin-mark').first()).toBeVisible();
     const performanceBars = await readBarBoxes(performance);
     expect(performanceBars.slice(0, 5).map(({ top, bottom }) => [top, bottom])).toEqual([
       [70.5, 105],
@@ -163,7 +175,7 @@ test.describe('signed in', () => {
       .filter({ hasText: 'Statements' })
       .click();
     const statements = financialsView(page).locator('.fin-paged-chart svg.fin-chart');
-    await expect(statements.locator('path.fin-mark').first()).toBeVisible();
+    await expect(statements.locator('rect.fin-mark').first()).toBeVisible();
     const statementBars = await readBarBoxes(statements);
     expect(statementBars.length).toBeGreaterThan(0);
     expect(listOffPixelEdges(statementBars)).toEqual([]);

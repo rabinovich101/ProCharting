@@ -149,6 +149,31 @@ test('grouped bars: a page with no values keeps the axis of the periods around i
   assert.ok(countBars(earlier) > 0);
 });
 
+test("grouped bars: each bar a rect rounded on both ends, clipped to TradingView's box", () => {
+  // A rect with rx is a rounded rect to Chromium, which GPU raster covers as it does
+  // TradingView's CSS `border-radius` box; the rect runs 2px past the square end into the clip.
+  const columns = ['2024', '2025'].map((label) => ({ id: `FY${label}`, label }));
+  const series = [
+    { rowId: 'Revenue', label: 'Revenue', colorVar: '--viz-series-1', values: [1, -1] },
+  ];
+  const markup = renderGroupedBars(columns, series, 0);
+  const bars = [
+    ...markup.matchAll(
+      /<clipPath id="([^"]+)"><rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"><\/rect><\/clipPath><rect class="fin-mark" style="[^"]*" clip-path="url\(#([^)]+)\)" x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)" rx="2">/g,
+    ),
+  ].map(([, clipId, x, y, width, height, ref, markX, markY, markWidth, markHeight]) => ({
+    isClipped: clipId === ref,
+    clip: [x, y, width, height].map(Number),
+    mark: [markX, markY, markWidth, markHeight].map(Number),
+  }));
+  assert.equal(bars.length, 2);
+  const [rise, drop] = bars;
+  assert.ok(rise.isClipped && drop.isClipped);
+  // Above zero the rect runs 2px under the box; below zero 2px over it.
+  assert.deepEqual(rise.mark, [rise.clip[0], rise.clip[1], rise.clip[2], rise.clip[3] + 2]);
+  assert.deepEqual(drop.mark, [drop.clip[0], drop.clip[1] - 2, drop.clip[2], drop.clip[3] + 2]);
+});
+
 test('grouped bars: with no value in any column, no y labels and the rules across the box', () => {
   // TradingView's logged-out AAOI Statistics chart (2026-11-06): every value null, no y labels,
   // the plot the whole width.

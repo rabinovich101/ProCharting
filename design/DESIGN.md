@@ -153,7 +153,7 @@ colors-financials:
   fin-rule: "#2b2b2b"
   fin-rule-strong: "#464646"
   fin-rule-soft: "#1a1a1a"
-  fin-chart-grid: "#1a1a1a"
+  fin-chart-grid: "#222222"
   fin-logo-bg: "#1a1a1a"
   fin-logo-ink: "#636363"
   fin-selection: "#143a87"
@@ -2461,7 +2461,7 @@ components-admin:
     barFloor: "every bar is at least 1px tall (TradingView's max(h, 1px)): a 0 rises 1px from zero (hangs under a top zero rule), a drop under 1px keeps its lower edge on the value; stacks have no minimum"
     labelColumn: "a y label column is its widest label rounded up to a layout unit (a 64th of a device pixel), as Chromium sizes TradingView's max-content column: −76% 32.828125, −200.00 M 60.1875 (60.1796875 at a device pixel ratio of 2)"
     columns: "Chromium's flex layout of TradingView's DetailsChart columns in layout units (layoutBarColumns): the large charts' columns a 1/n share of the plot with the units left over spread from the last column (a paged chart's page: financials-chart.strip), the cards', waterfalls' and the fund chart's grown or shrunk from their bars' widths; inside a column spacer · bar · spacer per series shrinks by width or centres. AAOI's Performance on a 785.984375 plot: columns 157.203125 / 157.1875, bars 56.921875 / 56.90625"
-    strip: "a paged grouped chart (Statements, Statistics, Earnings; more than 7 columns) lays every column on one strip, each a seventh of the plot floored to a layout unit, the strip scrolled by whole device pixels: to its end on the newest page (the strip's snapped width less the plot's), back seven columns a page from there, stopping at 0 (layoutPageColumns). AAOI's ten Earnings years on a 1364.203125 plot: 194.875 a column, scrolled 1949 − 1364 = 585, so 2022 starts at −0.375; bars, x labels, the hover band and the forecast hatch follow the columns. The Dividends tab and Segments keep the divided page: TradingView's are not paged logged out, so not measured"
+    strip: "a paged grouped chart (Statements, Statistics, Earnings; more than 7 columns) lays every column on one strip, each a seventh of the plot floored to a layout unit, the strip scrolled by whole device pixels: to its end on the newest page (the strip's snapped width less the plot's), back a page at a time by the plot's offsetWidth (its width rounded to a whole pixel; TradingView's pager adds ±offsetWidth to scrollLeft), stopping at 0 (layoutPageColumns): fourteen quarters on 1344.47 scroll 1345 then 1, 1344.5 then 0.5 at a ratio of 2. AAOI's ten Earnings years on a 1364.203125 plot: 194.875 a column, scrolled 1949 − 1364 = 585, so 2022 starts at −0.375; bars, x labels, the hover band and the forecast hatch follow the columns. The Dividends tab and Segments keep the divided page: TradingView's are not paged logged out, so not measured"
     barEdges: "every bar and stack edge on a whole device pixel, round half up, as Chromium paints TradingView's CSS bar boxes: a bar from 70.641 to 104.75 fills rows 71–104 at a ratio of 1 and 70.5–105 at 2; the corner radius follows the snapped box"
     waterfallBar: "1px taller over its upper end (TradingView's padding-top: 1px), except a hatched subtotal and a bar with another stacked on it (Market cap under Debt)"
     waterfallConnector: "TradingView's 1px dashed border, {colors-financials.fin-ink-muted}, on the 1px row above its level: from its column's content centre, the plot / column count long, between those ends rounded to device pixels; dashes 3 on, the gap fitted to the length so it starts and ends on a dash, anti-aliased (2.1 on a 105px line)"
@@ -4692,8 +4692,9 @@ and 767 where a rule steps).
 
 **Charts are hand-built SVG.**
 
-- The grid tone is `fin-chart-grid` on every chart: `#f2f2f2`, and `#1a1a1a` in dark, one step
-  under the `#2b2b2b` row rules (TradingView, re-measured 2026-10-31 at 1916 and 801).
+- The grid tone is `fin-chart-grid` on every chart: `#f2f2f2`, and `#222222` in dark (TradingView's
+  `--color-cold-gray-800`, re-measured 2026-11-06 at 801, 1101, 1301 and 1916; it read `#1a1a1a`
+  on 2026-10-31), under the `#2b2b2b` row rules.
 - Row rules come in two tones in dark, as TradingView's: the statement tables and the payout
   history keep `fin-rule` (`#2b2b2b`), and the fund's Returns, Top 10, What's in the fund,
   Breakdown by region and Holdings rows take `fin-rule-soft` (`#1a1a1a`; re-measured 2026-10-31
@@ -4752,14 +4753,16 @@ and 767 where a rule steps).
   1/n on a history of n ≤ 7, the units left over spread one a column from the last. A paged
   grouped chart (Statements, Statistics, Earnings) is TradingView's filmstrip: every column on one strip, each a seventh of the plot floored
   to a layout unit, the strip scrolled by whole device pixels, to its end on the newest page (its
-  snapped width less the plot's) and back seven columns a page from there, stopping at 0
-  (`layoutPageColumns`). AAOI's ten Earnings years at 1916: 194.875 a column, the strip scrolled
+  snapped width less the plot's) and back a page at a time by the plot's `offsetWidth` (its width
+  rounded to a whole pixel, as TradingView's FilmstripWrapper pager adds ±`offsetWidth` to
+  `scrollLeft`), stopping at 0 (`layoutPageColumns`). AAOI's ten Earnings years at 1916: 194.875 a column, the strip scrolled
   1949 − 1364 = 585, so 2022 starts 0.375 left of the plot; at 1301 it starts 0.203 right of it.
   The Dividends tab and Segments keep the divided page when paged: TradingView's are not paged
   logged out (KO's seven Dividends years, AAOI's seven Segments slots), so they are not measured.
   Bars, x labels, the hover band and the forecast hatch follow the strip's columns (re-measured
-  2026-11-01 at 801–1916 and a real ratio of 2: 68 scroll offsets, among them 1 on the earlier
-  page of fourteen quarters at 1916 and 0.5 at a ratio of 2, and 952 painted bar edges equal). A card's, a waterfall's and the fund chart's are sized from
+  2026-11-01 at 801–1916 and a real ratio of 2, and 2026-11-06: 133 scroll offsets, among them 1
+  on the earlier page of fourteen quarters at 801–1916 and 0.5 at a ratio of 2, and 952 painted
+  bar edges equal). A card's, a waterfall's and the fund chart's are sized from
   their bars and shrink or grow alike, the remainder spread the same way (Performance at a 951
   area: 157.203125 and 157.1875 columns). Inside a column the spacers and bars shrink in
   proportion to their widths, a spacer to its floor and a bar to 3px, and the units left over go
@@ -4773,8 +4776,17 @@ and 767 where a rule steps).
   `useDevicePixelRatio` hook) and takes its corner radius from the snapped box: Performance's
   2021 revenue bar, 70.641 to 104.75, fills rows 71–104 at a ratio of 1 and 70.5–105 at 2, as
   TradingView's; a stack segment that snaps to no height draws nothing (AAOI's 0.32px 2025 top).
-  The specimens draw the rows of a ratio of 1 (their rules: `preview.js` snaps them to the
-  window's ratio). Rules are TradingView's 1px rule boxes drawn as rects on device pixels, not
+  A rounded bar (grouped, bar-line and fund dividend charts) is a `<rect>` with `rx` on both ends,
+  run past its square end by the radius and clipped to its box (`BarMark`): Chromium draws a rect
+  with `rx` as a rounded rect, which GPU raster covers analytically, as it does TradingView's
+  `border-radius` box (0 pixels differ on 84 bars at ratios 1 and 2, software and GPU raster),
+  where a path's curves take quantized coverage (a corner 97 / 152 / 101 against 54 / 177 / 55,
+  re-measured 2026-11-06). Waterfall steps have no radius and stay square paths. The specimens
+  draw the rows of a ratio of 1 (their rules: `preview.js` snaps them to the window's ratio). The
+  app lays a chart out again at each ratio (its plot and columns move by a 128th, then snap), so
+  the waterfall, Capital structure and paged Statements and Statistics specimens copied from the
+  app at 1916 also carry its markup at a ratio of 2 (`data-r2`: bars and their clip boxes,
+  connectors, rule widths, label x, hatch boxes), which `preview.js` applies at 2. Rules are TradingView's 1px rule boxes drawn as rects on device pixels, not
   `crispEdges` lines: with GPU raster (system Chrome, what Selenium and users run) a line on a
   whole row at a ratio of 1 paints two half-tone rows, which the software-raster headless shell
   hides (re-measured 2026-11-01). DPR-2 parity is judged only on a real device scale
@@ -4877,8 +4889,9 @@ and 767 where a rule steps).
     earnings history and the next four (AAOI: Q1 '21 to Q2 '27, 22 + 4). The chart pages seven
     columns and opens on the newest page; the table holds every column and opens scrolled to the
     newest. Each metric block has its own segment and pager, and the tab opens on Annual.
-  - The Overview Earnings cards are dot plots in both Quarterly (the default, tv-08) and Annual
-    (the four newest reported years and the next). Actuals are 16px dots filled `viz-beat` or
+  - The Overview Earnings cards are dot plots in both Annual (the default, as TradingView's logged
+    out on 2026-11-06; tv-08 showed a stored Quarterly) and Quarterly (the four newest reported
+    periods and the next). Actuals are 16px dots filled `viz-beat` or
     `viz-miss`; estimates are 1px hollow rings in `fin-ink-muted`. Hover shows the one-list
     tooltip.
 - Forecast columns sit under a −45° hatch from the first unreported period to the page's right
@@ -5107,7 +5120,7 @@ revision 2: websocket fields plus the symbol-description About).
 | Statements (20-F, ADR, OTC, no CIK) | TradingView headline history | A "USD · per ADR" note row for ADRs |
 | Statistics (10-K/10-Q filers), the Current column included | Computed: SEC statements, SEC share counts, lake closes | Free float, Number of employees, Number of shareholders: no SEC history. Current only, from TradingView, badged; history shows —. The six forward rows are TradingView's forward ratios from its quote websocket, badged "TV" ("Forward ratio from TradingView"); history is TradingView's own basis, so the EV rows do not recompose from this table's EV. Current re-prices them at the settled close on TradingView's share count over the websocket's next-twelve-month estimates; Price to earnings forward Current differs from TradingView's, which uses the previous session's close. The rows are present only once the quote document is ready, and absent while it is pending or unavailable |
 | Statistics (20-F, ADR, OTC, no CIK) | TradingView headline history and lake closes | Computed rows only; the others, the six forward rows included, are hidden. Current-only rows show — in history. No badges. The "USD · per ADR" note row for ADRs |
-| Overview: Key facts, Ownership, Capital structure, Valuation summary, Earnings, Dividend summary | TradingView | Earnings: Quarterly from the scanner history; Annual from the quote websocket, disabled without it. The cards open on Quarterly (tv-08). The tooltip Date covers every period with one of the websocket's report dates, and the upcoming period from the next report date. Key facts Founded, CEO and Website: the quote websocket (`founded`, `ceo`, `web_site_url`), content revision 2. About: TradingView's symbol description (`GET /api/v1/symbol-ast-description/`), stored in the same document's `profile.about`; the websocket's `business_description` on a 404, a 200 with no text, or with no client; a call with no answer (an unreadable 200 included) keeps a stored symbol description. The four have their own loading and unavailable states |
+| Overview: Key facts, Ownership, Capital structure, Valuation summary, Earnings, Dividend summary | TradingView | Earnings: Quarterly from the scanner history; Annual from the quote websocket, disabled without it. The cards open on Annual, as TradingView's logged out (2026-11-06), and on Quarterly while Annual is disabled. The tooltip Date covers every period with one of the websocket's report dates, and the upcoming period from the next report date. Key facts Founded, CEO and Website: the quote websocket (`founded`, `ceo`, `web_site_url`), content revision 2. About: TradingView's symbol description (`GET /api/v1/symbol-ast-description/`), stored in the same document's `profile.about`; the websocket's `business_description` on a 404, a 200 with no text, or with no client; a call with no answer (an unreadable 200 included) keeps a stored symbol description. The four have their own loading and unavailable states |
 | Overview: Valuation ratios, Performance, Revenue to profit conversion, Dividend history, Financial health | SEC, plus lake closes for ratios | Without SEC statements: Valuation ratios, Performance, Dividend history and Debt level read TradingView history, with no badge. Debt level drops the Cash series. Revenue to profit conversion and Financial position analysis show the card line |
 | Overview and tab: Segment revenue | TradingView quote websocket (`revenue_seg_by_business_h`, `revenue_seg_by_region_h`), content revision 2: every fiscal year it holds (16–20) | Negative values are treated as no value: not drawn, not in the axis or tooltip, — in the table; a label with no value ≥ 0 has no row. The Overview cards show the newest period only |
 | Earnings tab | TradingView. Quarterly: scanner `earnings_fq_h`/`revenues_fq_h` (every reported quarter + the next 4 forecast quarters) | Annual and its forward years (at most 4), and the per-period report dates (8 deep): quote websocket; without it Annual is disabled. Labels are TradingView's fiscal labels (NVDA reads one year behind Statements). EPS is **adjusted, on a consensus basis**, titled "EPS (adjusted)". It differs from Statements' GAAP EPS by design (AAOI 2025: −0.26 against −0.64) |

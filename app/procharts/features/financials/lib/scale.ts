@@ -406,12 +406,45 @@ export const readBarEnds = (
   return { start, stop, isPositive };
 };
 
+export interface BarBox {
+  left: number;
+  right: number;
+  /** The square end's row (`BarEnds.start`). */
+  start: number;
+  /** The rounded end's row (`BarEnds.stop`). */
+  stop: number;
+  /** The rounded end's radius, as a CSS radius clamps it to the box; 0 draws a square bar. */
+  radius: number;
+  isPositive: boolean;
+}
+
 /**
- * A bar from the zero row to its value (`readBarEnds`), 2px rounded on the end away from zero, as
- * TradingView's DetailsChart bar. A waterfall step passes its running total as the zero row, with
- * no radius. With a pixel ratio the edges then snap to device pixels and the radius follows the
- * snapped box, as a CSS radius clamps: 70.641 to 104.75 at a ratio of 1 fills rows 71 to 104.
+ * A bar's box from the zero row to its value (`readBarEnds`), 2px rounded on the end away from
+ * zero, as TradingView's DetailsChart bar. A waterfall step passes its running total as the zero
+ * row, with no radius. With a pixel ratio the edges then snap to device pixels and the radius
+ * follows the snapped box, as a CSS radius clamps: 70.641 to 104.75 at a ratio of 1 fills rows 71
+ * to 104.
  */
+export const readBarBox = (
+  x: number,
+  width: number,
+  zeroY: number,
+  valueY: number,
+  options: BarPathOptions = {},
+): BarBox => {
+  const { radius: cornerRadius = BAR_RADIUS, pixelRatio } = options;
+  const ends = readBarEnds(zeroY, valueY, options);
+  const snap = (value: number) =>
+    pixelRatio === undefined ? value : snapToDevicePixel(value, pixelRatio);
+  const left = snap(x);
+  const right = snap(x + width);
+  const start = snap(ends.start);
+  const stop = snap(ends.stop);
+  const radius = Math.min(cornerRadius, Math.abs(stop - start), (right - left) / 2);
+  return { left, right, start, stop, radius, isPositive: ends.isPositive };
+};
+
+/** `readBarBox` as an SVG path, the rounded corners as quadratic curves (the native charts). */
 export const buildBarPath = (
   x: number,
   width: number,
@@ -419,16 +452,8 @@ export const buildBarPath = (
   valueY: number,
   options: BarPathOptions = {},
 ): string => {
-  const { radius: cornerRadius = BAR_RADIUS, pixelRatio } = options;
-  const ends = readBarEnds(zeroY, valueY, options);
-  const snap = (value: number) =>
-    pixelRatio === undefined ? value : snapToDevicePixel(value, pixelRatio);
-  const leftEdge = snap(x);
-  const rightEdge = snap(x + width);
-  const start = snap(ends.start);
-  const stop = snap(ends.stop);
-  const { isPositive } = ends;
-  const radius = Math.min(cornerRadius, Math.abs(stop - start), (rightEdge - leftEdge) / 2);
+  const box = readBarBox(x, width, zeroY, valueY, options);
+  const { left: leftEdge, right: rightEdge, start, stop, radius, isPositive } = box;
   const left = roundCoordinate(leftEdge);
   const right = roundCoordinate(rightEdge);
   const end = roundCoordinate(stop);

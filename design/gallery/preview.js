@@ -63,10 +63,23 @@
     }
   });
 
+  // A "name=value;name=value" list of attributes, a "style.left" name a style property.
+  function readGeometry(el, name) {
+    return name.indexOf("style.") === 0 ? el.style[name.slice(6)] : el.getAttribute(name);
+  }
+  function writeGeometry(el, name, value) {
+    if (name.indexOf("style.") === 0) el.style[name.slice(6)] = value;
+    else el.setAttribute(name, value);
+  }
+
   // Financials chart rules (rect[data-rule-row]): TradingView's 1px rule box centred on the row,
   // each edge snapped half up to a device pixel, as the app's snapRuleBox. The pages hold the
   // rows for a pixel ratio of 1; this redraws them for the window's (39.5 to 40.5 at 2), again
   // whenever the ratio changes.
+  // Specimens copied from the app at both ratios (data-r2): the app lays a chart out again at
+  // each ratio (its layout units are a 64th of a device pixel and its edges snap to device
+  // pixels), so their bars, connectors, hatches and labels carry the app's attributes at a ratio
+  // of 2. They apply at 2; any other ratio keeps the page's, a ratio of 1's.
   function snapChartRules() {
     var ratio = window.devicePixelRatio || 1;
     var snap = function (value) {
@@ -77,6 +90,23 @@
       var top = snap(row - 0.5);
       rect.setAttribute("y", String(top));
       rect.setAttribute("height", String(snap(row + 0.5) - top));
+    });
+    document.querySelectorAll("[data-r2]").forEach(function (el) {
+      var pairs = el
+        .getAttribute("data-r2")
+        .split(";")
+        .map(function (pair) {
+          var at = pair.indexOf("=");
+          return [pair.slice(0, at), pair.slice(at + 1)];
+        });
+      if (!el.pcRatioOne) {
+        el.pcRatioOne = pairs.map(function (pair) {
+          return [pair[0], readGeometry(el, pair[0])];
+        });
+      }
+      (ratio === 2 ? pairs : el.pcRatioOne).forEach(function (pair) {
+        writeGeometry(el, pair[0], pair[1]);
+      });
     });
     window
       .matchMedia("(resolution: " + ratio + "dppx)")

@@ -221,11 +221,12 @@ test.describe('signed in', () => {
     await expect(byCountry.locator('.fin-meta')).toHaveText('Period: 2025');
     await expect(byCountry.locator('.fin-chip')).toHaveText(['China', 'Taiwan', 'United States']);
 
-    // Earnings: Quarterly by default (tv-08); Annual from the quote document.
+    // Earnings: Annual by default, as TradingView's logged out (2026-11-06); Annual from the quote
+    // document.
     for (const title of ['Revenue', 'Earnings']) {
       const card = overviewCard(page, title);
-      await expect(card.getByRole('button', { name: 'Annual' })).toBeEnabled();
-      await expect(card.getByRole('button', { name: 'Quarterly' })).toHaveAttribute(
+      await expect(card.getByRole('button', { name: 'Quarterly' })).toBeEnabled();
+      await expect(card.getByRole('button', { name: 'Annual' })).toHaveAttribute(
         'aria-pressed',
         'true',
       );
@@ -296,7 +297,7 @@ test.describe('signed in', () => {
     ).toHaveAttribute('aria-pressed', 'true');
   });
 
-  test('an Earnings card switches to Annual: the four newest years and the next, dated', async ({
+  test('an Earnings card opens on Annual: the four newest years and the next, dated', async ({
     page,
   }) => {
     await installFinancialsMocks(page);
@@ -304,9 +305,11 @@ test.describe('signed in', () => {
 
     const revenue = overviewCard(page, 'Revenue');
     const chart = revenue.locator('svg.fin-chart');
-    await expect(chart).toContainText("Q3 '26");
-    // TradingView's axis rule over every point: tv-08's Quarterly axes, then the gallery's Annual.
+    // TradingView's axis rule over every point: tv-08's Quarterly axes, then the gallery's Annual,
+    // the mode TradingView opens on.
     const axisLabels = (card: Locator) => card.locator('svg.fin-chart text[text-anchor="end"]');
+    await revenue.getByRole('button', { name: 'Quarterly' }).click();
+    await expect(chart).toContainText("Q3 '26");
     await expect(axisLabels(revenue)).toHaveText([
       /^280\.00\sM$/,
       /^210\.00\sM$/,
@@ -354,14 +357,15 @@ test.describe('signed in', () => {
 
     // The other card keeps its own mode, and the EPS card its meta in both.
     const earnings = overviewCard(page, 'Earnings');
-    await expect(earnings.getByRole('button', { name: 'Quarterly' })).toHaveAttribute(
+    await expect(earnings.getByRole('button', { name: 'Annual' })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
-    await expect(axisLabels(earnings)).toHaveText(['0.16', '0.08', '0.00', '−0.08', '−0.16']);
-    await earnings.getByRole('button', { name: 'Annual' }).click();
     await expect(earnings.locator('.fin-meta')).toHaveText('Next: Nov 5, 2026');
     await expect(axisLabels(earnings)).toHaveText(['1.20', '0.60', '0.00', '−0.60', '−1.20']);
+    await earnings.getByRole('button', { name: 'Quarterly' }).click();
+    await expect(earnings.locator('.fin-meta')).toHaveText('Next: Nov 5, 2026');
+    await expect(axisLabels(earnings)).toHaveText(['0.16', '0.08', '0.00', '−0.08', '−0.16']);
   });
 
   test('before the quote document: Annual disabled, Quarterly dated as in Phase 3', async ({
@@ -660,7 +664,7 @@ test.describe('signed in', () => {
       'Dividends per share (FY)',
       'Dividend yield (FY) %',
     ]);
-    await expect(history.locator('path.fin-mark')).toHaveCount(5);
+    await expect(history.locator('rect.fin-mark')).toHaveCount(5);
     await expect(history.locator('circle.fin-point')).toHaveCount(5);
     // Annual only: no toggle.
     await expect(history.getByRole('group', { name: 'Period' })).toHaveCount(0);
@@ -720,7 +724,7 @@ test.describe('signed in', () => {
     await expect(
       overviewCard(page, 'Financial position analysis').locator('.fin-unavailable'),
     ).toHaveText("This company's TradingView figures have no current/non-current split.");
-    await expect(overviewCard(page, 'Dividend history').locator('path.fin-mark')).toHaveCount(5);
+    await expect(overviewCard(page, 'Dividend history').locator('rect.fin-mark')).toHaveCount(5);
     // Every built tab has TradingView's data: the chevrons stay.
     await expect(sectionChevrons(page)).toHaveText(LINKED_SECTIONS);
   });
@@ -848,7 +852,7 @@ test.describe('signed in', () => {
 
     await expect(loadingSection(page, 'Dividends')).toBeVisible();
     await expect(overviewCard(page, 'Performance').locator('svg.fin-chart')).toBeVisible();
-    await expect(overviewCard(page, 'Dividend history').locator('path.fin-mark')).toHaveCount(5, {
+    await expect(overviewCard(page, 'Dividend history').locator('rect.fin-mark')).toHaveCount(5, {
       timeout: 10_000,
     });
   });
@@ -1160,7 +1164,7 @@ test.describe('signed in', () => {
     await openOverview(page, 'STOCK:AAOI');
     await page.evaluate(() => document.fonts.ready);
     const performance = overviewCard(page, 'Performance').locator('svg.fin-chart');
-    await expect(performance.locator('path.fin-mark').first()).toBeVisible();
+    await expect(performance.locator('rect.fin-mark').first()).toBeVisible();
     const axis = await performance.evaluate((svg) => {
       const width = (svg as SVGSVGElement).viewBox.baseVal.width;
       const plotRight = Math.max(
@@ -1245,8 +1249,8 @@ test.describe('signed in', () => {
                 .filter((text) => Number(text.getAttribute('x')) < boxWidth / 2 === isLeft)
                 .map((text) => text.getComputedTextLength()),
             );
-          const boxes = Array.from(svg.querySelectorAll<SVGPathElement>('path.fin-mark'), (path) =>
-            path.getBBox(),
+          const boxes = Array.from(svg.querySelectorAll<SVGRectElement>('rect.fin-mark'), (mark) =>
+            mark.getBBox(),
           );
           return {
             boxWidth,
@@ -1338,17 +1342,23 @@ test.describe('signed in', () => {
             Number(rule.getAttribute('y')),
           ),
           boldLabels: Array.from(svg.querySelectorAll('text.is-zero'), (text) => text.textContent),
+          // Each bar's square end: its clip rect's (BarMark) edge away from the rounded end.
           barStarts: [
             ...new Set(
-              Array.from(svg.querySelectorAll('path.fin-mark'), (path) =>
-                Number((path.getAttribute('d') ?? '').match(/^M[\d.]+ ([\d.]+)/)?.[1]),
-              ),
+              Array.from(svg.querySelectorAll('rect.fin-mark'), (mark) => {
+                const clipId = mark.getAttribute('clip-path')?.slice(5, -1);
+                const clip = clipId && svg.querySelector(`[id="${clipId}"] rect`);
+                const y = Number(mark.getAttribute('y'));
+                if (!clip) return y + Number(mark.getAttribute('height'));
+                const top = Number(clip.getAttribute('y'));
+                return y < top ? top : top + Number(clip.getAttribute('height'));
+              }),
             ),
           ],
         }));
     const cardLabelRows = [7.5, 39.75, 72, 104.25, 136.5];
     await overviewCard(page, 'Performance').scrollIntoViewIfNeeded();
-    await expect(overviewCard(page, 'Performance').locator('path.fin-mark').first()).toBeVisible();
+    await expect(overviewCard(page, 'Performance').locator('rect.fin-mark').first()).toBeVisible();
     // Performance: zero on the value axis' 4th row, bars of both signs start on it.
     expect(await readFrame('Performance')).toEqual({
       labelRows: cardLabelRows,
@@ -1366,21 +1376,24 @@ test.describe('signed in', () => {
       boldLabels: ['0.00'],
       barStarts: [],
     });
-    // Quarterly (the card's default): the middle rule is exactly 0.
-    expect(await readFrame('Earnings')).toEqual({
-      labelRows: cardLabelRows,
-      baselines: [72],
-      boldLabels: ['0.00'],
-      barStarts: [],
-    });
-    await overviewCard(page, 'Earnings').getByRole('button', { name: 'Annual', exact: true }).click();
-    await expect(
-      overviewCard(page, 'Earnings').locator('text.is-value').filter({ hasText: '1.20' }).first(),
-    ).toBeVisible();
+    // Annual (the card's default): 6 × 0.1 leaves float noise on the middle rule, plain.
     expect(await readFrame('Earnings')).toEqual({
       labelRows: cardLabelRows,
       baselines: [],
       boldLabels: [],
+      barStarts: [],
+    });
+    await overviewCard(page, 'Earnings')
+      .getByRole('button', { name: 'Quarterly', exact: true })
+      .click();
+    await expect(
+      overviewCard(page, 'Earnings').locator('text.is-value').filter({ hasText: '0.16' }).first(),
+    ).toBeVisible();
+    // Quarterly: the middle rule is exactly 0.
+    expect(await readFrame('Earnings')).toEqual({
+      labelRows: cardLabelRows,
+      baselines: [72],
+      boldLabels: ['0.00'],
       barStarts: [],
     });
   });

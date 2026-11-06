@@ -2,6 +2,7 @@
 
 import { useRef, useState, type CSSProperties } from 'react';
 
+import { BarMark } from '@/features/financials/components/charts/bar-mark';
 import { CategoryAxis, ChartGrid, ValueAxis } from '@/features/financials/components/charts/chart-axes';
 import { ChartLegend } from '@/features/financials/components/charts/chart-legend';
 import {
@@ -33,9 +34,9 @@ import {
   type FundDividendColumn,
 } from '@/features/financials/lib/fund/fund-payouts';
 import {
-  buildBarPath,
   buildBoundedValueScale,
   formatScaleTick,
+  readBarBox,
   roundCoordinate,
 } from '@/features/financials/lib/scale';
 
@@ -123,11 +124,10 @@ function FundDividendsChart({ columns, currency }: FundDividendsChartProps) {
               {columns.map((column, index) => {
                 const slot = barColumns[index]?.bars[0];
                 return slot ? (
-                  <path
+                  <BarMark
                     key={column.id}
-                    className="fin-mark"
                     style={MARK_STYLE}
-                    d={buildBarPath(
+                    box={readBarBox(
                       plot.left + slot.x,
                       slot.width,
                       zeroY,

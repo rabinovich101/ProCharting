@@ -252,7 +252,7 @@ const readStatementsChartLayout = (chart: Locator) =>
         lines: text.querySelectorAll('tspan').length || 1,
       };
     });
-    const bars = [...svg.querySelectorAll('path.fin-mark')].map(
+    const bars = [...svg.querySelectorAll('.fin-mark')].map(
       (bar) => bar.getBoundingClientRect().width,
     );
     return {
@@ -646,7 +646,7 @@ test("Overview: the cards' grouped bars take the phone rule; Financial position'
     const chart = financialsView(page).locator(`svg.fin-chart[aria-label^="${namePrefix}"]`);
     await chart.scrollIntoViewIfNeeded();
     return chart.evaluate((svg) =>
-      [...svg.querySelectorAll('path.fin-mark')].map((bar) => {
+      [...svg.querySelectorAll('rect.fin-mark')].map((bar) => {
         const box = bar.getBoundingClientRect();
         return { left: box.left, right: box.right, width: box.width };
       }),
@@ -680,7 +680,7 @@ test('Profile: the Dividends amount bars take the phone rule', async ({ page }) 
   );
   await chart.scrollIntoViewIfNeeded();
   const bars = await chart.evaluate((svg) =>
-    [...svg.querySelectorAll('path.fin-mark')].map((bar) => bar.getBoundingClientRect().width),
+    [...svg.querySelectorAll('rect.fin-mark')].map((bar) => bar.getBoundingClientRect().width),
   );
   // Seven distributions; TradingView's are 25.44 in a 44 pitch at 390, the desktop rule left 1px.
   expect(bars).toHaveLength(7);

@@ -9492,14 +9492,19 @@ which parts it took.
   (`readRuleTop`), which match at 1 only. Seen in W5's last differences, round 2: native cards
   bold `scale.zeroIndex`, the dot plot only on the bottom rule, where the web reads the shared
   scale's `boldRuleIndex`, TradingView's exact-zero rule; AAOI's Quarterly EPS bolds its middle
-  rule.)
+  rule. Seen in W5's last differences, round 3: the web's rounded bars are rects with `rx`
+  clipped to the box (`BarMark`), where native keeps `buildBarPath`'s quadratic corners; the web's
+  Overview Earnings cards open on Annual, as TradingView's logged out, where native's open on
+  Quarterly (`overview-earnings-cards.tsx`); the web's dark chart grid is `#222222`, TradingView's
+  `--color-cold-gray-800`, where native draws `FIN_COLORS.rule`.)
 - [ ] G5d Fund Profile and Holdings parity.
 - [ ] G5e Charts scroll sideways and open at their end. (Seen in G2c: the native stacked chart
   already reads `resolveChartWindow` and drops its pagers at seven columns or fewer; the grouped
   and bar-line charts keep seven right-aligned slots through `resolveFirstSlot`, which stays
   exported for them until this group. No native fixture has exactly seven columns. Seen in W5's
   last differences: a paged web `GroupedBarChart` lays its page on TradingView's strip,
-  `layoutPageColumns`; native pages still divide the plot in sevenths.)
+  `layoutPageColumns`; native pages still divide the plot in sevenths. Seen in round 3: the web's
+  pager steps the strip by the plot's `offsetWidth`, as TradingView's FilmstripWrapper does.)
 - [ ] G5f Floating quote card and pinned table head.
 - [ ] G5g Metric search sheet and Statements head search.
 - [ ] G5h Loading frame instead of a spinner.
@@ -15334,3 +15339,186 @@ Tests:
   on a changed line; `test:financials-view` 526 pass; `test:design-token-parity` passes.
 - e2e under the app-e2e lock, the nine `financials*.spec.ts`: 159 passed.
 - app/mobile: `pnpm test` 172 pass; `pnpm typecheck` and `pnpm lint` clean.
+
+#### Round 3: the pager step, the dark grid, bar corners, the gallery at a ratio of 2 (2026-11-06)
+
+A new verifier filed six differences and two observations. Each was re-measured live first:
+TradingView logged out, in-chart, a fresh load per run; ours under the app-e2e lock with a scratch
+spec outside the commit. Pixels were read in system Chrome through Playwright's `channel: 'chrome'`
+(GPU raster) and in the headless shell, each at a ratio of 1 and at a real ratio of 2. Five are
+fixed at the root. Two are recorded below with the reason. Round 1's claim that
+`layoutPageColumns` reproduced "the 1 and 0.5 earlier pages" was wrong: it stepped seven columns
+back and snapped, which gives 1 at a ratio of 1 and 0 at 2.
+
+Earlier page at a ratio of 2 (earnings-tab-bar-x-edges):
+- TradingView's pager, read from its DetailsChart chunk (74638, FilmstripWrapper): a click
+  animates `scrollLeft` to `scrollLeft ± offsetWidth` of the `items` scroller. `offsetWidth` is
+  the plot rounded to a whole pixel (1344.47 gives 1344, 1408.91 gives 1409). The left pager is
+  disabled while a 1px sentinel at the strip's start intersects the scroller, so at a scroll of 1
+  or less.
+- Fix: `layoutPageColumns` scrolls `max(newest scroll − page × round(plot), 0)`.
+- Replayed every TradingView dump of the verifier (801, 1101, 1301 and 1916, both rasters, both
+  ratios: newest, earlier and a second click): 133 scroll offsets, 0 differ. The earlier page of
+  fourteen quarters is 1 at a ratio of 1 and 0.5 at 2 at all four widths, and the left pager is
+  disabled there, as TradingView's.
+- App against TradingView at a ratio of 2, the fourteen-quarter Revenue chart's earlier page:
+  - the x labels within 0.005 of TradingView's at 801, 1101, 1301 and 1916 (0.50 before);
+  - every bar edge on TradingView's device pixel;
+  - painted plot pixels right of TradingView's locked columns differ in 18 / 49 / 78 / 139
+    (801 / 1101 / 1301 / 1916), all at one bar's top, a value the fixture holds differently.
+    Before: 869 / 900 / 929 / 990.
+
+Dark grid (dark-grid-tone):
+- TradingView now paints its dark rules `rgb(34, 34, 34)`: 48 rules on AAOI's Overview, its
+  palette's `--color-cold-gray-800: #222`. The bold rule stays 140.
+- Fix: `--fin-chart-grid` is `#222222` in dark (tokens.css, globals.css, DESIGN.md, the swatch on
+  financials-charts.html). The app's 106 dark rules at 1916 paint (34, 34, 34), the baseline 140.
+- Found beside it, not changed: TradingView's dark Financials has no `rgb(26, 26, 26)` left. SPY's
+  fund rows (`row` 12 top borders, `wrap` 28 bottom borders, `separator` 4) and the pills and
+  buttons (7) are `rgb(34, 34, 34)`, and no palette variable holds `#1a1a1a` apart from the modal
+  backdrop `#1a1a1a66`. Our dark tokens still at `#1a1a1a`: `fin-rule-soft`, `fin-logo-bg`,
+  `fin-fill`, `fin-row-hover`, `fin-region-0`. Each needs its TradingView surface re-measured
+  before it moves; filed under Follow-ups below.
+
+Bar corners with GPU raster (bar-corner-antialias-gpu-raster):
+- Cause: an SVG path's curves rasterize with quantized coverage in GPU raster (Skia Graphite),
+  while TradingView's bars are CSS boxes with `border-radius`, a rounded rect Skia covers
+  analytically. A rect with `rx` is a rounded rect to Chromium too.
+- Probe, 84 bars of widths 3 to 80 and heights 1 to 40, both signs, compared with CSS boxes at the
+  same device position: the quadratic path differs in 76 pixels at a ratio of 1 and 185 at 2 in
+  GPU raster. A rect with `rx` run past the square end and clipped to the box differs in 0, in
+  both rasters at both ratios, whether it runs the radius or 4px past the end.
+- Fix: `readBarBox` (`lib/scale.ts`) is the box and clamped radius `buildBarPath` traced; native
+  keeps `buildBarPath`. A new `BarMark` (`components/charts/bar-mark.tsx`) draws a rounded bar as
+  a `<clipPath>` rect on the box and a `rect.fin-mark` with `rx`, run past the square end by the
+  radius. The grouped, bar-line and fund dividend charts use it. The waterfalls have no radius and
+  keep their square paths, which already matched TradingView.
+- After, system Chrome against TradingView (AAOI at 1916):
+  - ratio 1: Earnings EPS annual 38 to 0 pixels, Revenue annual 40 to 0, Financial position 24 to
+    0;
+  - ratio 2: EPS annual 179 to 141, Revenue annual 40 to 0, Financial position 32 to 0. EPS's 141
+    are row 227 of the plot and its neighbours, the same in the headless shell before and after:
+    a value, not a corner.
+  - The headless shell stays at 0 on every chart it matched.
+- Gallery: the 712 rounded bar paths of the six web Financials pages became the same clipped
+  rects. In the headless shell at a ratio of 1 the six pages are identical before and after, 0
+  pixels. In system Chrome only the corners change.
+
+Gallery waterfalls at a ratio of 2 (gallery-dpr2-waterfall-and-card-bars):
+- Cause: the app lays a chart out again at each ratio, not only its snap. The plot is 634.8125 at
+  1 and 634.8203125 at 2 (the y label column rounds up to a 64th or a 128th), the columns re-flex
+  in those units, and every edge snaps to the ratio's device pixels. A page holding one ratio's
+  geometry cannot be re-snapped to the other.
+- Fix: the six specimens copied from the app (financials-overview.html [0] and [3],
+  financials-charts.html [36], [37], [39] and [40]) carry the app's own markup at a ratio of 2 in
+  `data-r2`: bars, connectors and their dashes, rule widths, label x, the hatch boxes. It was taken
+  from the app's markup in system Chrome at 1916 and 2, after checking every ratio-1 attribute
+  equals the app's. `preview.js` applies it at a ratio of 2 and restores the page's at any other.
+- After, against the app's chart in system Chrome: Revenue to profit conversion and Capital
+  structure, both pages, 0 pixels at a ratio of 2 (1,208 and 942 before), labels 0 (33 before),
+  and still 0 at a ratio of 1.
+- Not covered: the waterfall specimens at 522.5, 410 and 350 and the 410 Capital structure. They
+  are not the app's 1916 layout, so no ratio-2 markup was taken for them.
+- Card bars: the other card specimens hold other data than the app's AAOI cards (they differ
+  from it at a ratio of 1 already), so no ratio-2 copy applies to them.
+
+Gallery paged specimens (gallery-paged-specimens-not-on-strip):
+- The app fixture holds twelve years on both tabs. `layoutPageColumns(1364.203125, 12, newest)`
+  gives a -0.625 start, `(1336.90625, 12)` -0.078125.
+- financials-statistics.html [0] now writes its x labels at 96.81 / 291.69 / 486.56 / 681.44 /
+  876.31 / 1071.19 / 1266.06, and its rules 1364.2 wide, the app's. They were 97.43 / 292.29 / …
+  and 1364.
+- financials-statements.html [0] and financials-charts.html [4] write theirs at 95.41 / 286.4 /
+  477.38 / 668.37 / 859.35 / 1050.34 / 1241.32 (95.49 / 286.48 / … before).
+- Their bars were not all the app's, contrary to the verifier's note. In the 2022 to 2025 columns
+  the first two bars met one pixel left of the app's (599 + 25 and 628 + 24, the app 599 + 24 and
+  627 + 25), 8 bars on each page. They now take the app's boxes.
+- The three specimens also carry the app's ratio-2 boxes, mark rects and label x in `data-r2`, as
+  the waterfalls do.
+- Against the app's chart in system Chrome at a ratio of 1 and 2, and in the shell at 1:
+  - Statistics [0] and Statements [0]: 0 pixels, labels included. Statements was 249 at 1 and
+    2,336 at 2 before.
+  - financials-charts.html [4] differs only in the 2019 and 2020 columns, which it leaves empty
+    by design.
+- The columns row of financials-charts.html's geometry table states the pager step.
+
+Overview Earnings card default (observed outside the items):
+- TradingView logged out (AAOI and KO, 2026-11-06) opens all seven card toggles on Annual,
+  `aria-selected` on FY, the two Earnings cards included.
+- tv-08 (2026-10-09) shows every card on Quarterly, Debt level and Financial position included, so
+  it was a stored choice. We had followed it for the Earnings cards only.
+- Fix: `useCardPeriod` starts every card on Annual and takes no default. An Earnings card without
+  the quote document's years still shows Quarterly, Annual disabled.
+- A card whose quote document is still pending shows Quarterly, then switches to Annual when the
+  quote lands. It used to keep Quarterly. TradingView's behaviour in that state was not measured.
+- Updated: the overview UI unit test and three Overview e2e tests, which now open on Annual and
+  switch to Quarterly. Docs: DESIGN.md, the sources table, `docs/architecture/financials.md`, the
+  feature map, and the gallery note and the full-scroll specimen's title, which now reads
+  "switched to Quarterly".
+
+Not done, with the reason:
+- Label rows by pixel ratio (card-label-rows-by-pixel-ratio).
+  - Measured in TradingView's DOM (AAOI at 1916): its card labels are HTML boxes, 11px on a 16px
+    line, x labels at 145 under the pane top and y labels 8 above their value row. The text's
+    content box is 13 tall and starts 1 under the box top at a ratio of 1 and 1.5 under it at 2.
+  - Derived, not measured: the content box is ascent plus descent rounded at the device scale,
+    and the baseline that offset plus the rounded ascent. A split of 10 + 3 at 11px (21 + 5 device
+    pixels at 2) gives baselines 11 under the box top at 1 and 12 at 2: card x labels on 156 and
+    157, y labels on row + 3 and row + 4. That is consistent with the verifier's ink rows, but a
+    canvas read of the same font gave 11 + 2, so the split itself is unconfirmed.
+  - Ours are SVG text centred (`dominant-baseline: central`) on fixed rows, so the baseline sits
+    at the same place at both ratios: card x labels a row low at 1 and right at 2, card y labels
+    right at 1 and a device row high at 2. The large charts' 12px on 17px lands on the same device
+    rows as ours at both ratios.
+  - Card y labels at a ratio of 2, measured on origin/main this round: device rows 7-22 / 72-87 /
+    137-152 / 202-217 / 267-282, against TradingView's 8-23 / 73-88 / 137-152 / 202-217 / 266-281.
+    W5 inks 7-22 / 72-87 / 136-151 / 201-216 / 265-280. G2b moved them onto TradingView's value
+    rows, which made ratio 1 right and leaves every one a device row high at 2.
+  The fix is to place each label's alphabetic baseline at its box top plus the offset an HTML
+  probe with the label's font and line height measures at the window's ratio, and to do the same
+  in `preview.js` for the specimens. It moves every chart label in the app and about 1,500 in the
+  gallery, and the tests that pin label rows, so it is left for its own change. The FORECAST
+  chip is HTML in both and inks a row high at a ratio of 1; its box was not re-measured this
+  round. The card x labels at a ratio of 1 and the chip ink the same rows on origin/main, per the
+  verifier.
+- Strip scroll on a period switch (observed outside the items). TradingView's
+  `AutoScrollingWrapper` keeps the scroller's `scrollLeft` across a data change unless the strip
+  was at its end before the update (`scrollWidth − scrollLeft − clientWidth < 2`), and then
+  scrolls to the new end. Its ResizeObserver does the same on a resize. So EPS paged back to 0
+  and switched to Quarterly stays at 0.
+  Ours keeps a page index and a mode change opens the newest page. A rule on page indices
+  ("the oldest page stays the oldest") gives scroll 0 at a ratio of 1 but 0.5 at 2 (1364.5
+  − 1364) where TradingView keeps 0. A middle page keeps a pixel scroll that is no page of the
+  other mode. Copying it needs the strip's scroll in pixels as chart state, with the visible
+  columns, labels and hover read from it, in the five paged charts. Filed as a follow-up rather
+  than a partial rule.
+
+Docs: DESIGN.md (the dark grid, the strip and pager step, the rounded bars, the Earnings cards'
+default); `docs/architecture/financials.md` (the chart grid, the pager step, `BarMark`, the card
+default); the feature map (Earnings cards, reading `rect.fin-mark`); the gallery notes. No module
+moved, so ARCHITECTURE.md is unchanged. Native follow-ups are on the G5c and G5e checklist lines.
+
+Tests:
+- `financials-chart-geometry.test.mts`: TradingView's earlier pages (-1 at a ratio of 1, -0.5 at
+  2, at 1916, 1301 and 801), and `readBarBox`.
+- `financials-chart-axes-ui.test.mts`: a grouped bar is a clipPath rect and a rect with `rx` 2,
+  run 2px past its square end on either side of zero.
+- `financials-overview-ui.test.mts`: the Earnings cards open on Annual.
+- e2e: six specs read `rect.fin-mark` and a rounded bar's clip box instead of `path.fin-mark` and
+  its `d`; the dark view expects the 34 grid; the Overview spec opens the Earnings cards on Annual.
+- app/procharts: `npx tsc --noEmit` clean; eslint on the changed sources clean;
+  `test:financials-view` 528 pass; `test:design-token-parity` passes.
+- e2e under the app-e2e lock, the nine `financials*.spec.ts`: 158 passed and 1 failed. The ratio
+  spec selected `rect.fin-mark` for the waterfalls too, whose steps stay paths; it now reads every
+  `.fin-mark` (a clip rect or a path's box) and passes alone.
+- Selenium (system Chrome, a ratio of 2, financials-charts.html in dark): the `--fin-chart-grid`
+  swatch paints (34, 34, 34).
+- app/mobile: `pnpm test` 172 pass; `pnpm typecheck` and `pnpm lint` clean.
+
+Follow-ups:
+- [ ] Dark palette: re-measure the TradingView surfaces behind `fin-rule-soft`, `fin-logo-bg`,
+  `fin-fill`, `fin-row-hover` and `fin-region-0` (TradingView's dark Financials paints no
+  `rgb(26, 26, 26)` any more; fund rows, pills and buttons are `rgb(34, 34, 34)`).
+- [ ] Chart labels on TradingView's HTML baselines per pixel ratio, app and gallery (see above).
+- [ ] The paged charts' strip scroll in pixels, kept across a period switch and a resize unless
+  at the end, as TradingView's `AutoScrollingWrapper`.

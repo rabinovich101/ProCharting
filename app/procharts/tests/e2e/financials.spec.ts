@@ -241,24 +241,26 @@ test.describe('signed in', () => {
     await installFinancialsMocks(page);
     await openStatements(page, 'STOCK:AAOI');
     const chart = financialsView(page).locator('.fin-paged-chart svg.fin-chart');
-    await expect(chart.locator('path.fin-mark').first()).toBeVisible();
+    await expect(chart.locator('rect.fin-mark').first()).toBeVisible();
+    // Each bar's painted box: its clip rect (BarMark), the mark run past the square end.
     const readFrame = () =>
-      chart.evaluate((svg) => ({
-        labelRows: Array.from(svg.querySelectorAll('text.is-value'), (text) =>
-          Number(text.getAttribute('y')),
-        ),
-        barStarts: [
-          ...new Set(
-            Array.from(svg.querySelectorAll('path.fin-mark'), (path) =>
-              Number((path.getAttribute('d') ?? '').match(/^M[\d.]+ ([\d.]+)/)?.[1]),
-            ),
+      chart.evaluate((svg) => {
+        const boxes = Array.from(svg.querySelectorAll('rect.fin-mark'), (mark) => {
+          const clipId = mark.getAttribute('clip-path')?.slice(5, -1);
+          const clip = (clipId && svg.querySelector(`[id="${clipId}"] rect`)) || mark;
+          const top = Number(clip.getAttribute('y'));
+          const height = Number(clip.getAttribute('height'));
+          const isSquareOnTop = Number(mark.getAttribute('y')) < top;
+          return { start: isSquareOnTop ? top : top + height, height };
+        });
+        return {
+          labelRows: Array.from(svg.querySelectorAll('text.is-value'), (text) =>
+            Number(text.getAttribute('y')),
           ),
-        ],
-        heights: Array.from(
-          svg.querySelectorAll<SVGPathElement>('path.fin-mark'),
-          (path) => Math.round(path.getBBox().height * 100) / 100,
-        ),
-      }));
+          barStarts: [...new Set(boxes.map((box) => box.start))],
+          heights: boxes.map((box) => Math.round(box.height * 100) / 100),
+        };
+      });
     const income = await readFrame();
     expect(income.labelRows).toEqual([8.5, 40.75, 73, 105.25, 137.5]);
     expect(income.barStarts).toEqual([105]);
@@ -267,7 +269,7 @@ test.describe('signed in', () => {
     // 1px bar, its lower edge on the value (104.01 to 105.01, row 104); every 2019–2025 bar is
     // drawn.
     await financialsView(page).getByRole('tab', { name: 'Cash flow' }).click();
-    await expect(chart.locator('path.fin-mark')).toHaveCount(21);
+    await expect(chart.locator('rect.fin-mark')).toHaveCount(21);
     const cashFlow = await readFrame();
     expect(cashFlow.heights[0]).toBe(1);
     expect(cashFlow.barStarts[0]).toBe(104);
@@ -331,7 +333,7 @@ test.describe('signed in', () => {
     await installFinancialsMocks(page);
     await openStatements(page, 'STOCK:AAOI');
     const chart = financialsView(page).locator('svg.fin-chart[aria-label^="Income statement"]');
-    await expect(chart.locator('path.fin-mark').first()).toBeVisible();
+    await expect(chart.locator('rect.fin-mark').first()).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
 
     // The family is read through canvas text, not the CSS name: the view's stack renders in a
@@ -437,7 +439,7 @@ test.describe('signed in', () => {
     await expect(period.locator('.fin-segment-btn').first()).toHaveCSS('line-height', '18px');
 
     const chart = financialsView(page).locator('svg.fin-chart[aria-label^="Income statement"]');
-    await expect(chart.locator('path.fin-mark').first()).toBeVisible();
+    await expect(chart.locator('rect.fin-mark').first()).toBeVisible();
     await expect(chart.locator('rect.fin-grid').first()).toHaveCSS('fill', 'rgb(242, 242, 242)');
     const box = (await chart.boundingBox())!;
     await page.mouse.move(box.x + box.width * 0.9, box.y + 60);
@@ -462,7 +464,7 @@ test.describe('signed in', () => {
   // white label on a #464646 thumb with a 0 0 6px black shadow in a #1a1a1a track; the search ring
   // and divider #464646; charted rows #132042 over a #131313 rule, as is the row just above one;
   // plain rows ruled #2b2b2b with no hover band; the column band #1a1a1a at 50%; a black seam; the
-  // chart grid #1a1a1a, not the #2b2b2b row rule (re-measured 2026-10-31 at 1916 and 801).
+  // chart grid #222222, not the #2b2b2b row rule (re-measured 2026-11-06 at 801 to 1916).
   test("the dark view takes TradingView's black theme", async ({ page }) => {
     await installFinancialsMocks(page);
     await openStatements(page, 'STOCK:AAOI');
@@ -490,8 +492,8 @@ test.describe('signed in', () => {
 
     // The chart first: hovering a row below scrolls the chart out of the view.
     const chart = view.locator('svg.fin-chart[aria-label^="Income statement"]');
-    await expect(chart.locator('path.fin-mark').first()).toBeVisible();
-    await expect(chart.locator('rect.fin-grid').first()).toHaveCSS('fill', 'rgb(26, 26, 26)');
+    await expect(chart.locator('rect.fin-mark').first()).toBeVisible();
+    await expect(chart.locator('rect.fin-grid').first()).toHaveCSS('fill', 'rgb(34, 34, 34)');
     const box = (await chart.boundingBox())!;
     await page.mouse.move(box.x + box.width * 0.9, box.y + 60);
     await expect(chart.locator('.fin-band')).toHaveCSS('fill', 'rgba(26, 26, 26, 0.5)');
@@ -657,7 +659,7 @@ test.describe('signed in', () => {
     await installFinancialsMocks(page);
     await openStatements(page, 'STOCK:AAOI');
     const chart = financialsView(page).locator('svg.fin-chart[aria-label^="Income statement"]');
-    await expect(chart.locator('path.fin-mark').first()).toBeVisible();
+    await expect(chart.locator('rect.fin-mark').first()).toBeVisible();
     const box = (await chart.boundingBox())!;
     const tip = page.locator('.fin-tip');
     const tooltip = tip.locator('.fin-tooltip');

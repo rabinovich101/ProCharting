@@ -2,6 +2,7 @@
 
 import { useRef, type CSSProperties } from 'react';
 
+import { BarMark } from '@/features/financials/components/charts/bar-mark';
 import {
   CategoryAxis,
   ChartGrid,
@@ -36,9 +37,9 @@ import {
 import { resolveForecastZone } from '@/features/financials/lib/forecast-zone';
 import { describePeriodRange, resolveChartWindow } from '@/features/financials/lib/page-window';
 import {
-  buildBarPath,
   buildBoundedValueScale,
   formatScaleTick,
+  readBarBox,
   roundCoordinate,
 } from '@/features/financials/lib/scale';
 import type { ChartColumn, StatementChartSeries } from '@/features/financials/types';
@@ -203,15 +204,14 @@ export function GroupedBarChart({
                         const slot = barColumn?.bars[seriesIndex];
                         if (value === null || value === undefined || !slot) return null;
                         return (
-                          <path
+                          <BarMark
                             key={`${column.id}:${entry.rowId}`}
-                            className="fin-mark"
                             style={
                               {
                                 '--s': `var(${entry.barColorVar ?? entry.colorVar})`,
                               } as CSSProperties
                             }
-                            d={buildBarPath(
+                            box={readBarBox(
                               pageColumns.left + slot.x,
                               slot.width,
                               zeroY,

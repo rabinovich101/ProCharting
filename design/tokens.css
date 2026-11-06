@@ -436,8 +436,9 @@
   --fin-rule-strong: #464646;                                          /* search ring, divider, pagers, menu and holdings rules */
   /* TradingView's fund list and table rows (re-measured 2026-10-31 at 1916). */
   --fin-rule-soft: #1a1a1a;                                            /* Top 10, Returns, list and holdings rows */
-  /* TradingView's chart grid and letter logo (re-measured 2026-10-31 at 1916 and 801). */
-  --fin-chart-grid: #1a1a1a;                                           /* chart grid rules               */
+  /* TradingView's letter logo (re-measured 2026-10-31 at 1916 and 801) and chart grid
+     (`--color-cold-gray-800`, re-measured 2026-11-06 at 801, 1101, 1301 and 1916). */
+  --fin-chart-grid: #222222;                                           /* chart grid rules               */
   --fin-logo-bg: #1a1a1a;                                              /* letter logo circle             */
   --fin-logo-ink: #636363;                                             /* letter logo letter             */
   /* TradingView's ::selection fill (re-measured 2026-11-01, in-chart at 1916 and on the phone

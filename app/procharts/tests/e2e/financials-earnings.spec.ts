@@ -682,8 +682,8 @@ test.describe('signed in', () => {
         labels: Array.from(svg.querySelectorAll('text[text-anchor="middle"]'), (label) =>
           Number(label.getAttribute('x')),
         ),
-        bars: Array.from(svg.querySelectorAll<SVGPathElement>('path.fin-mark'), (path) => {
-          const box = path.getBBox();
+        bars: Array.from(svg.querySelectorAll<SVGRectElement>('rect.fin-mark'), (mark) => {
+          const box = mark.getBBox();
           return [box.x, box.x + box.width];
         }),
       }));

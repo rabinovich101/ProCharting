@@ -438,8 +438,8 @@ test.describe('signed in', () => {
     /** The plot box, its widest y label, its column count and the first bar's edges. */
     const readBar = () =>
       chart.evaluate((svg) => {
-        const bars = Array.from(svg.querySelectorAll<SVGPathElement>('path.fin-mark'), (path) =>
-          path.getBBox(),
+        const bars = Array.from(svg.querySelectorAll<SVGRectElement>('rect.fin-mark'), (mark) =>
+          mark.getBBox(),
         );
         return {
           boxWidth: svg.getBoundingClientRect().width,

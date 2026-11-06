@@ -2,6 +2,7 @@
 
 import { Fragment, useRef, type CSSProperties } from 'react';
 
+import { BarMark } from '@/features/financials/components/charts/bar-mark';
 import {
   CategoryAxis,
   ChartGrid,
@@ -42,12 +43,12 @@ import {
 } from '@/features/financials/lib/column-layout';
 import { describePeriodRange, resolveChartWindow } from '@/features/financials/lib/page-window';
 import {
-  buildBarPath,
   buildBoundedSpanScale,
   buildBoundedValueScale,
   buildLinePath,
   formatScaleTick,
   formatPercentTicks,
+  readBarBox,
   resolveAxisValueKind,
   roundCoordinate,
 } from '@/features/financials/lib/scale';
@@ -212,11 +213,10 @@ export function BarLineChart({
                     const slot = barColumns[offset]?.bars[seriesIndex];
                     if (value === null || value === undefined || !slot) return null;
                     return (
-                      <path
+                      <BarMark
                         key={`${column.id}:${entry.id}`}
-                        className="fin-mark"
                         style={{ '--s': `var(${entry.colorVar})` } as CSSProperties}
-                        d={buildBarPath(
+                        box={readBarBox(
                           plot.left + slot.x,
                           slot.width,
                           zeroY,

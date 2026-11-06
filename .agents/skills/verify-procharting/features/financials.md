@@ -177,8 +177,9 @@ must leave the chart exactly as it was on Back.
     and the chevron stays. Both missing: one section line, "Segment revenue isn't in this
     company's TradingView figures.", and no chevron. A revision-1 document: "Segment revenue isn't
     available for this company yet." Loading draws two donut skeletons.
-  - The Earnings dot plots open on Quarterly, with a Date on every reported quarter from the quote
-    document. Annual shows the quote document's four newest reported years and the next one,
+  - The Earnings dot plots open on Annual, as TradingView's logged out (re-measured 2026-11-06),
+    and on Quarterly while Annual is disabled; Quarterly has a Date on every reported quarter from
+    the quote document. Annual shows the quote document's four newest reported years and the next one,
     dated; it is disabled without the quote document (an older scanner) or in another currency.
   - "Dividend yield (indicated)" opens Dividends; the Earnings and Dividends section titles carry
     a chevron to their tabs, and Segment revenue to Segments while either card has data.
@@ -579,7 +580,8 @@ The support helpers:
     give gap 16, 16, 24, 24, 32, 48.
   - Segments draws pitch − 32 at 750 (a 1100 window; 49.2 on macOS) and pitch − 24 at a 900
     window (a 550 area).
-  - Read the widths from `path.fin-mark` `getBBox()` against `layoutBarColumns` on the plot the
+  - Read the widths from `rect.fin-mark` `getBBox()` (a rounded bar's painted box is its
+    `clip-path` rect; the waterfalls keep `path.fin-mark`) against `layoutBarColumns` on the plot the
     label columns leave (each label column its widest label rounded up to a 64th).
   - To compare against TradingView:
     - Open `https://www.tradingview.com/chart/?symbol=NASDAQ%3AAAOI` at 1916×1038, click the

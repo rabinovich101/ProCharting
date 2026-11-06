@@ -219,10 +219,11 @@ export interface PageColumns {
  * More are TradingView's filmstrip (`hasOverflow`): every column on one strip, each a seventh of
  * the plot floored to a layout unit, the strip scrolled by whole device pixels (the plot's left
  * edge sits on one): to its end on the newest page, the strip's snapped width less the plot's,
- * and back seven columns a page from there, stopping at 0. AAOI's ten Earnings years on a
- * 1364.203125 plot: a 194.875 pitch, the strip 1948.75 wide scrolled 1949 - 1364 = 585, so 2022
- * starts at -0.375; its earlier page scrolls 0. Fourteen quarters on 1344.46875 scroll 1345, then
- * 1 (0.5 at a ratio of 2).
+ * and back from there a page at a time by the scroller's `offsetWidth` (FilmstripWrapper's pager
+ * adds `±offsetWidth` to `scrollLeft`), the plot rounded to a whole pixel, stopping at 0. AAOI's
+ * ten Earnings years on a 1364.203125 plot: a 194.875 pitch, the strip 1948.75 wide scrolled
+ * 1949 - 1364 = 585, so 2022 starts at -0.375; its earlier page scrolls 0. Fourteen quarters on
+ * 1344.46875 scroll 1345, then 1345 - 1344 = 1; at a ratio of 2, 1344.5 then 0.5.
  */
 export const layoutPageColumns = (
   plotWidth: number,
@@ -236,7 +237,7 @@ export const layoutPageColumns = (
   const pitch = Math.floor(Math.round(plotWidth * units) / slotCount) / units;
   const snap = (value: number) => snapToDevicePixel(value, pixelRatio);
   const maxScroll = Math.max(snap(columnCount * pitch) - snap(plotWidth), 0);
-  const scroll = Math.max(snap(maxScroll - pageWindow.page * slotCount * pitch), 0);
+  const scroll = Math.max(maxScroll - pageWindow.page * Math.round(plotWidth), 0);
   return { left: pageWindow.start * pitch - scroll, pitch, width: slotCount * pitch };
 };
 

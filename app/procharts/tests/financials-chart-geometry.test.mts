@@ -47,6 +47,7 @@ import {
   formatScaleTick,
   hasChartValueUnit,
   layoutBarSlots,
+  readBarBox,
   readBarEnds,
   resolveAxisValueKind,
   roundCoordinate,
@@ -406,10 +407,18 @@ test("paged charts: TradingView's strip, scrolled by whole device pixels", () =>
   assert.equal(layoutPageColumns(1362.1875, 10, resolveChartWindow(10, 0), 1).left, -0.21875);
   assert.equal(layoutPageColumns(1344.46875, 14, resolveChartWindow(14, 0), 1).left, -0.5625);
   assert.equal(layoutPageColumns(789.203125, 10, resolveChartWindow(10, 0), 1).left, 0.203125);
-  // The earlier page steps back seven columns from the end and stops at 0.
+  // The earlier page steps the scroll back by the plot's offsetWidth (FilmstripWrapper's pager,
+  // read 2026-11-06) and stops at 0: ten years 585 - 1364, so 0.
   assert.equal(layoutPageColumns(1364.203125, 10, resolveChartWindow(10, 1), 1).left, 0);
+  // Fourteen quarters on 1344.46875 (TradingView at 1916): 1345 - 1344 = 1 at a ratio of 1, and at
+  // a real ratio of 2 1344.5 - 1344 = 0.5, not seven columns (1344.4375) back. So Q1 '23 starts at
+  // -1 and -0.5, as TradingView's at 801, 1101, 1301 and 1916.
+  assert.equal(layoutPageColumns(1344.46875, 14, resolveChartWindow(14, 1), 1).left, -1);
+  assert.equal(layoutPageColumns(1344.46875, 14, resolveChartWindow(14, 1), 2).left, -0.5);
+  assert.equal(layoutPageColumns(769.46875, 14, resolveChartWindow(14, 1), 2).left, -0.5);
+  assert.equal(layoutPageColumns(269.46875, 14, resolveChartWindow(14, 1), 2).left, -0.5);
   // At a real ratio of 2 the scroll takes half pixels: 14 columns of 194.8828125 scroll
-  // 2728.5 - 1364 = 1364.5, and the earlier page 1364.5 - 1364.1796875, snapped to 0.5.
+  // 2728.5 - 1364 = 1364.5, and the earlier page 1364.5 - 1364 = 0.5.
   assert.deepEqual(layoutPageColumns(1364.203125, 14, resolveChartWindow(14, 0), 2), {
     left: -0.3203125,
     pitch: 194.8828125,
@@ -711,6 +720,29 @@ test('bar edges snap to device pixels, round half up, as Chromium paints the CSS
   );
   // SPY's first fund bar tops out at 28.641 on its 138 zero row: from row 29.
   assert.match(buildBarPath(40, 80, 138, 28.641, { pixelRatio: 1 }), /^M40 138V31Q40 29 42 29H/);
+});
+
+test("bar boxes: the path's box, the rounded end and its clamped radius", () => {
+  // The Performance bar above: rows 71 to 105 at a ratio of 1, the 2px end on top.
+  assert.deepEqual(readBarBox(114.83, 30.61, 104.75, 70.641, { pixelRatio: 1 }), {
+    left: 115,
+    right: 145,
+    start: 105,
+    stop: 71,
+    radius: 2,
+    isPositive: true,
+  });
+  // A 1px drop under zero: rounded below, the radius clamped to the 1px height.
+  assert.deepEqual(readBarBox(26, 30.59, 104.313, 105.313, { pixelRatio: 1 }), {
+    left: 26,
+    right: 57,
+    start: 104,
+    stop: 105,
+    radius: 1,
+    isPositive: false,
+  });
+  // A 3px bar clamps the radius to half its width, as a CSS radius scales.
+  assert.equal(readBarBox(10, 3, 104.75, 60, { pixelRatio: 1 }).radius, 1.5);
 });
 
 test("waterfall bars: 1px over the upper end (TradingView's padding-top), then snapped", () => {

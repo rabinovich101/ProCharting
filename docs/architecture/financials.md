@@ -2788,8 +2788,9 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
   profit conversion); Segment revenue; Earnings (Revenue and EPS dot plots); Dividends (the summary
   and history, or the non-payer quiet card); Financial health (Debt level and coverage, Financial
   position analysis).
-  - Cards with an Annual/Quarterly toggle default to Annual, except the two Earnings cards, which
-    open on Quarterly as TradingView's do. A mode without data is disabled.
+  - Cards with an Annual/Quarterly toggle default to Annual, the two Earnings cards too, as every
+    TradingView card opens logged out (AAOI and KO, 2026-11-06; tv-08 showed a stored Quarterly).
+    A mode without data is disabled, and the card shows the other.
   - **Revenue to profit conversion** draws eight steps, or TradingView's five where it does:
     Revenue, COGS, Gross profit, Expenses & adjustments (Net income − Gross profit, a `delta`
     step) and Net income, from `foldRevenueConversionSteps(model.steps)`. The tooltip and the
@@ -3087,13 +3088,14 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     over the visible columns. A paged `GroupedBarChart` page sits on TradingView's strip instead
     (W5's last differences): `layoutPageColumns` in `lib/column-layout.ts` gives every column a
     seventh of the plot floored to a layout unit and scrolls the strip by whole device pixels, to
-    its end on the newest page (the strip's snapped width less the plot's) and back seven columns
-    a page from there, stopping at 0; it returns the page's first column's `left` (a fraction of a
+    its end on the newest page (the strip's snapped width less the plot's) and back a page at a
+    time by the plot's `offsetWidth` (its width rounded to a whole pixel; TradingView's
+    FilmstripWrapper pager adds ±`offsetWidth` to `scrollLeft`), stopping at 0; it returns the page's first column's `left` (a fraction of a
     pixel either side of the plot's edge), the `pitch` and the seven columns' `width`. The bars,
     x labels, hover band and pointer slots (`useChartHover`'s `plotLeft`), forecast hatch and
-    chip, and tooltip anchor all add `left`. It reproduces TradingView's 68 measured scroll
-    offsets (the earlier page of fourteen quarters scrolls 1 at 1916, 0.5 at a real DPR 2, not
-    0) and 952 painted bar edges (AAOI at 801–1916 and a real DPR 2). `BarLineChart`'s large
+    chip, and tooltip anchor all add `left`. It reproduces TradingView's 133 measured scroll
+    offsets (the earlier page of fourteen quarters scrolls 1 at 801–1916, 0.5 at a real DPR 2,
+    not 0; re-measured 2026-11-06) and 952 painted bar edges (AAOI at 801–1916 and a real DPR 2). `BarLineChart`'s large
     chart and `StackedBarChart` keep the divided page (their paged TradingView charts are not
     reachable logged out). `resolveForecastZone` takes the chart's `firstSlot` (0 on the web), so
     the Earnings hatch starts on its first forecast column in a divided plot. `resolveFirstSlot`
@@ -3128,7 +3130,12 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     `GroupedBarChart`, `BarLineChart`, `WaterfallChart`, `StackedBarChart` and
     `FundDividendsChart` read it from `useDevicePixelRatio`
     (`components/charts/use-device-pixel-ratio.ts`, a `useSyncExternalStore` on a resolution media
-    query, 1 on the server). The native charts pass none and keep exact edges (G5). The snap
+    query, 1 on the server). Their rounded bars draw `readBarBox`, the box `buildBarPath` traces,
+    as a `BarMark` (`components/charts/bar-mark.tsx`): a `<rect>` with `rx`, run past its square
+    end by the radius and clipped to the box, so GPU raster covers its corners analytically as it
+    does TradingView's `border-radius` boxes, where a path's curves take quantized coverage
+    (W5's last differences, 2026-11-06). The waterfalls keep square paths. The native charts pass
+    no ratio, keep `buildBarPath` and keep exact edges (G5). The snap
     relies on each chart's SVG starting on a whole pixel, as TradingView's panes do: the legend
     chip's 16px line (`.fin-chip`) keeps the charts under a legend there.
   - **Columns** (`lib/column-layout.ts`, G2b's second verification fixes). TradingView's columns,
@@ -3243,7 +3250,7 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     `.fin-series-tip` adds `--fin-series-tip-shadow` (0 2px 4px, 20% black in light, 40% in dark),
     padding 6 12 and its date in `--fin-series-tip-date` (`#b8b8b8`) at 11/14, 4px under the value.
     The chart grid (`.fin-grid`, every card and large chart) reads `--fin-chart-grid`, `#f2f2f2`
-    and `#1a1a1a` in dark, not the row rule (re-measured 2026-10-31). The letter logo
+    and `#222222` in dark, not the row rule (re-measured 2026-11-06). The letter logo
     (`.fin-logo`, the Issuer's 18px and the holdings' 24px circles) is 11/700/16 in
     `--fin-logo-ink` on `--fin-logo-bg`: white on `#ebebeb`, `#636363` on `#1a1a1a` in dark.
     Selected text paints on `--fin-selection`, `#bbd9fb` and `#143a87` in dark (re-measured
