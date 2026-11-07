@@ -34,7 +34,9 @@ must leave the chart exactly as it was on Back.
   sheet 133.97, Cash flow 103.13 on macOS). Every y label column is its widest label as rendered:
   the Statements chart's "−200.00 M" is 61.09, TradingView's. A card's y labels track 0.4px and
   its x and category labels none, as TradingView's: "−200.00 M" 60.19, "−76%" 32.83, "6.40" 27.84,
-  "680.00 M" 52.8, so Debt level and coverage's plot is 634.8 at a 1566 area (TradingView 634.81).
+  "680.00 M" 52.8. Each column is that width rounded up to a layout unit (a 64th of a device
+  pixel), as Chromium sizes TradingView's: 60.1875 and 32.828125, so Debt level and coverage's plot
+  is 634.8125 at a 1566 area and Performance's starts at 48.828125, TradingView's to the unit.
   A Revenue to profit conversion label wraps inside its column less 2px a side: at a 451 area
   "Expenses &" / "adjustment" / "s", TradingView's lines. A Statements, Statistics or Earnings
   period label wraps at its space once its width + 10 passes the pitch: Quarterly "Q4" / "'24"
@@ -81,14 +83,14 @@ must leave the chart exactly as it was on Back.
   Key facts' Website hovers `rgb(41, 98, 255)`; the Website link spans its cell (335.5 × 30 at a
   1566 area), so a point past its glyph turns host and glyph blue, and the Home page link has
   padding 2 and margin −2 (107 × 28 for ssga.com, its 2px rim hovers too) with the host where it
-  was; every chart grid rule (`line.fin-grid`) is `rgb(242, 242, 242)` in light and
+  was; every chart grid rule (`rect.fin-grid`) is `rgb(242, 242, 242)` in light and
   `rgb(26, 26, 26)` in dark, under the `rgb(43, 43, 43)` statement and payout row rules; the fund
   rows (Returns, Top 10, What's in the fund, Breakdown by region, Holdings) are ruled
   `rgb(26, 26, 26)` in dark and `rgb(242, 242, 242)` in light, the Holdings head
   `rgb(70, 70, 70)` / `rgb(235, 235, 235)`; the letter logos (header 20px, Issuer 18px, holdings
   and Top 10 24px) are 11/700/16, `rgb(255, 255, 255)` on `rgb(235, 235, 235)` in light and
-  `rgb(99, 99, 99)` on `rgb(26, 26, 26)` in dark, the header's the name's first letter ("A" for
-  AAOI) under the symbol's image, with the widget bar logo's own fallback hidden; the Overview card toggle 14/18, its committed and
+  `rgb(99, 99, 99)` on `rgb(26, 26, 26)` in dark, the header's the ticker's first letter ("A" for
+  AAOI, "K" for KO, as TradingView's) under the symbol's image, with the widget bar logo's own fallback hidden; the Overview card toggle 14/18, its committed and
   hovered label white on `rgb(26, 26, 26)` (black on `rgb(242, 242, 242)` in light), the resting
   one `rgb(184, 184, 184)`, each button the bold label's width committed or not (a hidden 600
   copy), so neither moves when the other is chosen; the fund range buttons the same inks at 16/24
@@ -116,8 +118,9 @@ must leave the chart exactly as it was on Back.
   the pill at its left edge; the `•••` pill stays `rgb(26, 26, 26)` while its menu is open,
   pointer over it or not.
 - `financials-statements`: Income statement, Balance sheet and Cash flow, Annual and Quarterly.
-  - The chart shows 7 periods per page with pagers; its value axis covers every column, so paging
-    never moves it. The table has a sticky header, a frozen label column and expandable rows.
+  - The chart shows 7 periods per page with pagers when the history holds more than 7; a history
+    of 7 or fewer (NVDA's six years, KO's seven) has no pagers and its periods divide the whole
+    plot, as TradingView's. Its value axis covers every column, so paging never moves it. The table has a sticky header, a frozen label column and expandable rows.
   - Shift+Tab onto a row control under the stuck header scrolls it clear of the header (WCAG
     2.4.11, Statements chevrons and Statistics Show definition buttons). Shift+Tab onto the
     header's own period links does not scroll vertically.
@@ -174,8 +177,9 @@ must leave the chart exactly as it was on Back.
     and the chevron stays. Both missing: one section line, "Segment revenue isn't in this
     company's TradingView figures.", and no chevron. A revision-1 document: "Segment revenue isn't
     available for this company yet." Loading draws two donut skeletons.
-  - The Earnings dot plots open on Quarterly, with a Date on every reported quarter from the quote
-    document. Annual shows the quote document's four newest reported years and the next one,
+  - The Earnings dot plots open on Annual, as TradingView's logged out (re-measured 2026-11-06),
+    and on Quarterly while Annual is disabled; Quarterly has a Date on every reported quarter from
+    the quote document. Annual shows the quote document's four newest reported years and the next one,
     dated; it is disabled without the quote document (an older scanner) or in another currency.
   - "Dividend yield (indicated)" opens Dividends; the Earnings and Dividends section titles carry
     a chevron to their tabs, and Segment revenue to Segments while either card has data.
@@ -184,8 +188,17 @@ must leave the chart exactly as it was on Back.
     under 548px and at 958–1213, eight at 548–957 and from 1214. A phone window: `financials-phone`.
   - Grouped bars on a desktop window take TradingView's in-chart bar spacing by analysis area:
     column gap 24 and inset floor 1 at 300–701, 32 and 2 at 702–957, 48 and 2 from 958. At 451
-    (an 802 window) Performance draws 14.59 bars in a 57.18 pitch, not the desktop rule's 1px
-    (TradingView 14.61 in 57.20).
+    (an 801 window) Performance draws 14.609 and 14.594 bars in 57.203 and 57.188 columns, not the
+    desktop rule's 1px: TradingView's boxes to the layout unit.
+  - The columns and bars are Chromium's flex layout of TradingView's in layout units
+    (`lib/column-layout.ts`), so every card bar edge paints on TradingView's pixel, edge for edge
+    at 801, 901, 1101, 1301 and 1916, KO at 1301 and a real DPR 2 (2026-11-01). Revenue to profit
+    conversion's dashed connectors and hatched subtotals equal TradingView's pane pixel for pixel
+    at the same widths, both themes: the connector is an anti-aliased dashed line from its
+    column's centre, 3 on with the gap fitted to its length (`line.fin-connector`'s
+    `stroke-dasharray`, no `crispEdges`); the hatch is a `div.fin-hatch` on the painted bar with
+    TradingView's `repeating-linear-gradient`, one crisp stripe pixel a row (`#bbd9fb` on
+    `#3179f5`, `#0c3299` in dark).
 - `financials-statistics`: six groups, Annual (43 rows) and Quarterly (40) with the quote document
   ready, 37 and 34 without it (the six forward rows are absent, never skeletons), the Current column
   over its price date (spoken "Price as of"), the six forward rows after Enterprise value to EBITDA
@@ -215,6 +228,11 @@ must leave the chart exactly as it was on Back.
     - Quarterly: every reported quarter and the next 4 forecasts, from the scan document.
   - The chart pages 7 periods and opens at the newest page, under the forecast hatch and the
     FORECAST chip centred on it. The table holds every column, scrolled to the newest.
+  - A paged chart is TradingView's strip: every column a seventh of the plot floored to a layout
+    unit, the strip scrolled by whole device pixels (to its end on the newest page, back seven
+    columns a page). With TradingView's ten logged-out years (2019 to 2028) at 1916, 2022 starts
+    0.375 left of the plot and its bars paint 27–94 and 100–167 from the plot's left, as
+    TradingView's; every bar edge matches at 801, 901, 1101, 1301 and 1916 and a real DPR 2.
   - The tooltip: Date, Reported, Estimate, Surprise with its percent. A forecast year has its Date
     and Estimate; columns older than the 8 report dates have no Date.
   - Annual: loading shape while the quote document is pending (Quarterly renders), with the
@@ -226,6 +244,12 @@ must leave the chart exactly as it was on Back.
       block's mode once the figures arrive.
     - When the frame gives way with a segment button focused, the same metric's button for the
       same mode takes focus. Focus outside the frame stays.
+- `financials-rules`: every chart rule (cards, large charts, Capital structure, the fund chart)
+  paints one crisp row, as TradingView's 1px rule boxes do: 7 / 40 / 72 / 105 / 137 from the SVG
+  top (Capital structure 0 / 33 / 65 / 98 / 130, the fund chart 8 / 41 / 73 / 106 / 138),
+  39.5–40.5 and 104.5–105.5 at a real DPR 2. Check with GPU raster (Playwright `channel: 'chrome'` or Selenium's
+  system Chrome): the headless shell rasterizes in software and hid the two half-tone rows a
+  `crispEdges` line painted at a ratio of 1.
 - `financials-dividends` (the Dividends tab):
   - A non-payer gets the "No dividends" fact, 67px down, with the shared sentence.
   - A payer gets:
@@ -296,7 +320,8 @@ must leave the chart exactly as it was on Back.
   scroll.
   - Metrics (in the drawer) and Back to chart are 44 × 44: a press 21px out from the centre on
     every side lands on the control. Metrics stacks over the split handle above it; Back
-    overhangs its row 5px and the header stays 56px.
+    overhangs its row 5px and the header stays 56px, and its × ends 23 from the header's right
+    edge (the 20 gap + 3, where the 34 × 34 button has it).
   - Statements (every period table): the frozen label column is 200px; along Total revenue the
     label answers at x 100, 2025 at 240 ("455.71 M") and TTM at 340 ("595.97 M"), and both
     period names sit wholly right of the column.
@@ -304,8 +329,8 @@ must leave the chart exactly as it was on Back.
     plot is 350 wide. AAOI's seven Annual year labels stay on one line 2px or more apart (the chart
     162 tall); its Quarterly labels wrap to "Q4" / "'24" (the chart 179) and stay 2px apart;
     grouped bars are at least 3px (4.21 at a 38.99 pitch). Every pager (Statements, Statistics,
-    Earnings, Segments, AAPL's Dividends tab) is a 44 × 44 touch target, and the legend starts
-    under the pager row.
+    Earnings, Segments, TSM's Dividends tab) is a 44 × 44 touch target, and the legend starts
+    under the pager row. AAPL's six dividend years draw no pager.
   - Tab pills (Phase 7 decision 6): all six sections in one row, no `More sections` and no Share
     link shown. The search button is at x 20, the row spans x 63–390 with `overflow-x: auto`, and
     Overview starts at 75. A sideways wheel moves it; scrolled to its end Segments ends at 370 and
@@ -317,9 +342,9 @@ must leave the chart exactly as it was on Back.
     sideways wheel moves it; scrolled to its end Cash flow ends at 370 and takes a press. From
     there two ArrowLeft presses bring Income statement back in whole at x 20 (Chromium's own focus
     scroll would leave it at −57). Annual | Quarterly sits at x 20, 16 under the pills.
-  - Overview cards (AAOI): Performance bars at least 13 (13.28), Debt level and coverage at least
-    11.5 (11.84); Financial position's Assets and Liabilities touch (62.3 each). The fund
-    Profile's amount per distribution bars (SPY) are at least 25 (25.67).
+  - Overview cards (AAOI): Performance bars at least 13 (13.17), Debt level and coverage at least
+    11.5 (11.75); Financial position's Assets and Liabilities touch (62.3 each). The fund
+    Profile's amount per distribution bars (SPY) are at least 25 (25.45).
   - Revenue to profit conversion (AAOI, 2025): five columns at 390, named "… Gross profit 136.91 M
     USD, Expenses & adjustments −175.14 M USD, Net income −38.23 M USD"; labels break as
     TradingView's ("Expenses" / "&" / "adjustme" / "nts"), every line 2px or more from its
@@ -393,7 +418,7 @@ must leave the chart exactly as it was on Back.
   watchlist panel's details header (Metrics) → Financials.
 - For a fund, open `/?symbol=STOCK:SPY` (BND for the 1,000-row cut, VXX for an ETN) → Metrics →
   Profile.
-- Back to chart is at the top right of the analysis area.
+- Back to chart is the × at the top right of the analysis area, above Share.
 - On a phone (a window of 767px or less): ☰ Menu (top left) → Watchlist opens the widget drawer,
   then Metrics in the details header → Financials or Profile. "More chart actions" (QA-03's path)
   is hidden at 390px.
@@ -448,7 +473,8 @@ The support helpers:
   `financials-statistics.spec.ts` (15), `financials-overview.spec.ts` (25),
   `financials-earnings.spec.ts` (15), `financials-dividends.spec.ts` (7),
   `financials-segments.spec.ts` (12), `financials-profile.spec.ts` (11, one with touch) and
-  `financials-phone.spec.ts` (17, at 390 × 844 with `isMobile` and `hasTouch`).
+  `financials-phone.spec.ts` (17, at 390 × 844 with `isMobile` and `hasTouch`), then
+  `financials-device-pixel-ratio.spec.ts` (1, a real device pixel ratio of 2 at 1916 × 1038).
   `financials.spec.ts` declares 19 `test(` calls; one of them runs at two widths, hence 20.
 - **Clock:** the specs from Phase 3 on call `installFinancialsFixtureClock(page)` (2026-10-10).
   Without it, a week after the fixtures' latest close the settled close is dropped and the price
@@ -463,7 +489,9 @@ The support helpers:
   Click `Back to chart` and require the canvas visible again.
 - **Statements:** select the `Statements` tab first (the view opens on Overview). Use the filing
   link on `2025` and the `Show Cost of goods sold breakdown` chevron. Then switch to `Quarterly` (columns "Q2 '26", "YoY growth") and to `Balance sheet`
-  (no TTM column).
+  (no TTM column). NVDA at 1916 (`financials.spec.ts`): six Annual years and no pager, the SVG
+  from the frame's left edge, labels at (i + 0.5) × plot / 6; on Quarterly (26 quarters) the
+  pagers return and the SVG is 72 narrower.
 - **Focus under the sticky header:** `shiftTabOntoCoveredControl` (support file) scrolls a row
   control wholly under the stuck header, focuses the next one with `preventScroll`, and presses the
   real Shift+Tab. Never `locator.focus()` or `click()` the target: Playwright's own scroll would
@@ -490,11 +518,20 @@ The support helpers:
 - **Side gap** (`financials.spec.ts`): windows 1563, 1564, 2203 and 2204 (areas 1213, 1214, 1853
   and 1854) pad the header row and the tab bar 20, 40, 40 and 100; the header logo, the search
   button and the Key facts heading start at the gap, Overview 55 past it, and Share ends at the
-  area less the gap, as TradingView's do. The Key facts heading's top is 25 under the tab bar
+  area less the gap, as TradingView's do, and so does the × (Back to chart) above it. The Key facts heading's top is 25 under the tab bar
   (its 9px margin + 16) at 1213 and 33 (9 + 24) from 1214; every tab's first content steps the
   same way (TradingView's `--v-rhythm-header-3-space`). The gap between the first two Overview
-  sections is 48 at 1213, 64 at 1214 and 1373 (window 1723) and 80 from 1374 (window 1724). Share
-  stands in for the ×, whose −8 offset is G2a's.
+  sections is 48 at 1213, 64 at 1214 and 1373 (window 1723) and 80 from 1374 (window 1724).
+- **Back to chart ×** (`financials.spec.ts`): at windows 1916 and 801, both themes, the button is
+  TradingView's icon-only × (one evenodd path, no text), 34 × 34, padding `0px 2px`, radius 8px,
+  in Share's column (same left and right edges), 40 and 20 from the area's right edge; at rest
+  transparent with `rgb(0, 0, 0)` ink (`rgb(184, 184, 184)` in dark), hovered `rgb(242, 242, 242)`
+  with black ink (`rgb(26, 26, 26)` with white in dark). The header letter is the ticker's: KO
+  ("The Coca-Cola Company") shows "K".
+- **Section title arrow** (`financials-overview.spec.ts`): Valuation's arrow is TradingView's 6 × 11
+  path (viewBox `0 0 6 11`) with 6px on each side of it, starting 6 after the title's text box, on
+  `vertical-align: middle`, inside the 24px title, in the title's ink. On macOS its top is 8.2 under
+  the title's top, as TradingView's.
 - **Rhythm on the other tabs** (`financials.spec.ts`): at areas 1213, 1214, 1373 and 1374
   Earnings' facts and Segments' first block sit 25, 33, 33 and 33 under the tab bar, Statements'
   chart 8 lower from 1214 than at 1213, Earnings' table 16, 24, 24 and 24 under its chart legend,
@@ -528,7 +565,8 @@ The support helpers:
 - **Type** (`financials.spec.ts`, "the view takes TradingView's font…"): on Statements, the view
   and its pills compute `"lnum", "tnum"` and `text-rendering: auto`; canvas text in the view's
   family measures differently from the body's Rubik; "1111" and "0000" are equally wide in a pill;
-  the chart's y label column equals its widest label as rendered (rounded up to a tenth) plus 16;
+  the chart's y label column equals its widest label as rendered (rounded up to a layout unit, a
+  64th of a px) plus 16;
   the hovered tooltip (outside the view) takes the same family and figures.
 - **Revenue to profit conversion by analysis area** (`financials-overview.spec.ts`): windows 801,
   1101, 1307, 1308, 1563 and 1564 (areas 451, 751, 957, 958, 1213 and 1214) draw 5, 8, 8, 5, 5
@@ -542,7 +580,9 @@ The support helpers:
     give gap 16, 16, 24, 24, 32, 48.
   - Segments draws pitch − 32 at 750 (a 1100 window; 49.2 on macOS) and pitch − 24 at a 900
     window (a 550 area).
-  - Read the widths from `path.fin-mark` `getBBox()` against the plot's pitch.
+  - Read the widths from `rect.fin-mark` `getBBox()` (a rounded bar's painted box is its
+    `clip-path` rect; the waterfalls keep `path.fin-mark`) against `layoutBarColumns` on the plot the
+    label columns leave (each label column its widest label rounded up to a 64th).
   - To compare against TradingView:
     - Open `https://www.tradingview.com/chart/?symbol=NASDAQ%3AAAOI` at 1916×1038, click the
       details header's grid button at (window − 150, 566), then Financials at (window − 93, 631),
@@ -571,8 +611,9 @@ The support helpers:
   - KO's sun: `display: inline`, 4px after the date, inside the 30px value line.
 - **Dividends** (`financials-dividends.spec.ts`):
   - AAOI's non-payer fact, 67px from the scroller top.
-  - AAPL's stats, the chart named "Dividend history, annual, 2020 to 2025", the Metrics table and
-    the payout rows.
+  - AAPL's stats, the chart named "Dividend history, annual, 2020 to 2025" with no pager (six
+    years divide the whole plot, the SVG as wide as `.fin-paged`), the Metrics table and the
+    payout rows.
   - The tooltip above the 2021 column, and a payout row's hover fill.
   - The Yahoo variant's note and — columns.
   - JPM's untagged line.
@@ -583,7 +624,29 @@ The support helpers:
   - `readPrePhase4FinancialsFixture` shows 37 and 34.
   - The Shift+Tab pair now runs from "Enterprise value to EBITDA ratio" to "Price to sales
     forward".
+- **Chart frame** (`financials.spec.ts`, `financials-overview.spec.ts`; TradingView's DetailsChart
+  pane, re-measured 2026-11-01): values map onto the 129px pane between the outer rules, value
+  rows 8 / 40.25 / 72.5 / 104.75 / 137 on cards and large charts. On Statements (AAOI Annual,
+  zero on the 4th rule) every bar of both signs starts on 104.75, painted from row 105: every bar
+  and stack edge snaps to a whole device pixel, as Chromium paints TradingView's CSS bar boxes
+  (the path's `d` starts `M… 105`), and the card rules are centred on 40 and 105 as Statements'.
+  Judge DPR 2 only with `--force-device-scale-factor=2` and `viewport: null`: Playwright's
+  `deviceScaleFactor` emulation paints TradingView's boxes on whole CSS pixels.
+  `financials-device-pixel-ratio.spec.ts` runs that way (its own context, since the project's
+  device sets the factor): AAOI's Performance bars end on TradingView's DPR-2 rows (70.5 / 105,
+  105 / 113.5, 69 / 105, 105 / 115.5, 69.5 / 105), every Overview card and Statements bar edge sits
+  on a half pixel and Performance's y label column rounds up to a 128th. The y labels sit at
+  8.5 / 40.75 / 73 / 105.25 / 137.5 (`text.is-value` `y`); a card's at 7.5 / 39.75 / 72 / 104.25 /
+  136.5. Their glyphs land on TradingView's pixel rows (ink rows −4…4, 28…36, 61…69, 93…101,
+  125…133 under the pane's top at 1916, on Statements, Segments and Earnings). Grouped bars take
+  slot / 22 a side (Earnings 66.77 at 1916, TradingView 66.76); a 0 or a value under a pixel
+  draws a 1px bar (AAOI's 2019 operating cash flow).
 - **Overview Earnings** (`financials-overview.spec.ts`):
+  - The EPS card's zero is the middle rule. Quarterly (−0.16 … 0.16, the default) draws it as the
+    ink baseline at 72 with a bold 0.00; Annual (−1.20 … 1.20) draws five grid rules and a regular
+    0.00, as TradingView's arithmetic lands one on exactly 0 and not the other
+    (`boldRuleIndex`). The Revenue card's zero, the bottom rule, is always the ink baseline with a
+    bold 0.00.
   - A card switches to Annual: the four newest years and the next, dated.
   - Without the quote document Annual is disabled and Quarterly is dated as in Phase 3.
 - **Overview profile and Segment revenue** (`financials-overview.spec.ts`, AAOI):
@@ -627,8 +690,10 @@ The support helpers:
     Overview. The wide tests run at 1916×1038 (a 1566px analysis area, as TradingView's).
   - The blocks are regions named "By source" and "By country"; each chart is the `img` named
     "By source revenue, stacked by segment, 2019 to 2025".
-  - A year's stack is the `g[clip-path]` centred on its year label. AAOI 2025 By source: clip
-    rect y 14.08, width 116, height 126.92, rx 2; four segments from the base at 137, no "Other".
+  - A year's stack is the `g[clip-path]` centred on its year label (within half a pixel: its
+    edges snap). AAOI 2025 By source: clip rect y 15 (TradingView's 14.53 top, painted from row
+    15), width 116, height 126, rx 2; three segments from the zero value row at 137 (71 / 19 /
+    15), the 0.32px Fiber-to-the-Home segment snapped away as on TradingView, no "Other".
   - "Earlier periods" pages one block (2012–2018, then 2010–2016) while the other stays, and the
     axis labels stay 480.00 M … 0.00.
   - Hover a column for the tooltip. By country's box bottom sits 4px above the top rule (SVG
@@ -643,6 +708,8 @@ The support helpers:
     `sections.quote: 'unavailable'`, KO with both breakdowns missing, JPM without By country.
   - 750px: a 1101×1038 window; the `More sections` menu holds Segments and the bars are the pitch
     less 32 (49.2px on macOS).
+  - Seven years (AAOI By source cut to 2019–2025): no pager, seven labels at (i + 0.5) × plot / 7;
+    one year (ACHR-shaped): one 116px bar centred on the plot.
 - **Cash (SEC content revision 3):** NVDA's fixture counts its marketable equity securities, as
   TradingView does.
   - Statements → Balance sheet: click `Show Total assets breakdown`, then `Show Total current

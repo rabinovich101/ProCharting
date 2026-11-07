@@ -3,10 +3,12 @@ import test from 'node:test';
 import { loadReadyFixture } from '../../procharts/tests/fixtures/financials/financials-fixtures.mts';
 import * as door from '../features/financials/lib/financials-view-models.ts';
 
-// The chart geometry the native charts read through the door, pinned to the numbers of
+// The chart geometry the native charts read through the door, at the plots of
 // design/gallery/components/native-financials.html at 402 × 874 (a 370 content width). The
 // gallery measured its axis labels in Rubik, so these pins take its axis widths as given: what
-// they hold is the geometry after the axis, whatever font measures it.
+// they hold is the geometry after the axis, whatever font measures it. The bars take
+// TradingView's slot / 22 inset (G2b); the gallery's paths still show the slot / 24 ones until
+// G5 redraws it.
 
 const {
   buildFundValueScale,
@@ -30,21 +32,21 @@ const readSlotEdges = (slot: { x: number; width: number } | undefined, plotLeft 
 
 const PHONE_WINDOW = { isPhoneWindow: true, windowWidth: 402, areaWidth: 402 };
 
-test('Statements quarterly: a 295.5 plot of seven columns, five bars from +8.22 (M8.22 … 13.02)', () => {
+test('Statements quarterly: a 295.5 plot of seven columns, five bars from +8.24 (M8.24 … 13)', () => {
   const pitch = 295.5 / 7;
   assert.equal(roundCoordinate(pitch), 42.21);
   const [first] = layoutBarSlots(pitch, 5, resolveBarSlotOptions(16));
-  assert.deepEqual(readSlotEdges(first), [8.22, 13.02]);
-  assert.equal(roundCoordinate(first?.width ?? Number.NaN), 4.81);
+  assert.deepEqual(readSlotEdges(first), [8.24, 13]);
+  assert.equal(roundCoordinate(first?.width ?? Number.NaN), 4.77);
 });
 
-test('fund dividends: a 328.6 plot of seven distributions, one 28.36 bar from +9.29', () => {
+test('fund dividends: a 328.6 plot of seven distributions, one 28.13 bar from +9.41', () => {
   const pitch = 328.6 / 7;
   assert.equal(roundCoordinate(pitch), 46.94);
   const gap = resolveColumnGap({ rule: 'fund', ...PHONE_WINDOW });
   const [slot] = layoutBarSlots(pitch, 1, resolveBarSlotOptions(gap));
-  assert.deepEqual(readSlotEdges(slot), [9.29, 37.65]);
-  assert.equal(roundCoordinate(slot?.width ?? Number.NaN), 28.36);
+  assert.deepEqual(readSlotEdges(slot), [9.41, 37.54]);
+  assert.equal(roundCoordinate(slot?.width ?? Number.NaN), 28.13);
 });
 
 test("Earnings EPS annual (AAOI): the forecast zone on a 320.9 plot, the chip at 252.14", () => {
@@ -60,7 +62,12 @@ test("Earnings EPS annual (AAOI): the forecast zone on a 320.9 plot, the chip at
   if (annual?.status !== 'ready') return;
   const { columns, forecastFromIndex } = annual.model;
   const pageWindow = door.resolvePageWindow(columns.length, 0);
-  const zone = door.resolveForecastZone({ pageWindow, forecastFromIndex, pitch: 320.9 / 7 });
+  const zone = door.resolveForecastZone({
+    pageWindow,
+    forecastFromIndex,
+    firstSlot: door.resolveFirstSlot(pageWindow),
+    pitch: 320.9 / 7,
+  });
   assert.ok(zone);
   assert.deepEqual(
     [zone.left, zone.width, zone.chipLeft].map(roundCoordinate),
@@ -68,15 +75,15 @@ test("Earnings EPS annual (AAOI): the forecast zone on a 320.9 plot, the chip at
   );
 });
 
-test('Performance (AAOI): the plot between a 30.2 and a 56.3 axis, two 15.72 bars from +8.71', () => {
+test('Performance (AAOI): the plot between a 30.2 and a 56.3 axis, two 15.59 bars from +8.78', () => {
   const plot = door.resolvePlotSpan(370, 30.2, 56.3);
   assert.deepEqual([plot.left, roundCoordinate(plot.width)], [46.2, 251.5]);
   const pitch = plot.width / 5;
   assert.equal(roundCoordinate(pitch), 50.3);
   const [revenue] = layoutBarSlots(pitch, 2, resolveBarSlotOptions(16));
-  // The gallery's Revenue 2021 bar: M54.91 … 70.64.
-  assert.deepEqual(readSlotEdges(revenue, plot.left), [54.91, 70.64]);
-  assert.equal(roundCoordinate(revenue?.width ?? Number.NaN), 15.72);
+  // The Revenue 2021 bar: M54.98 … 70.57 (the gallery's slot / 24 path is M54.91 … 70.64).
+  assert.deepEqual(readSlotEdges(revenue, plot.left), [54.98, 70.57]);
+  assert.equal(roundCoordinate(revenue?.width ?? Number.NaN), 15.59);
 });
 
 test('a 402 window: column gap 16 on both rules, no inset floor, Revenue to profit folded', () => {
@@ -158,6 +165,7 @@ const CHART_DOOR_EXPORTS = [
   'FUND_DIVIDENDS_FRAME',
   'LARGE_FRAME',
   'PERIOD_LABEL_WRAP_PITCH',
+  'readLabelRow',
   'readRuleRow',
   'resolvePlotSpan',
   'spanValueToY',
@@ -177,6 +185,7 @@ const CHART_DOOR_EXPORTS = [
   'WATERFALL_SLOT',
   'describePeriodRange',
   'PERIODS_PER_PAGE',
+  'resolveChartWindow',
   'resolveFirstSlot',
   'resolvePageWindow',
   'resolveForecastZone',
@@ -187,7 +196,6 @@ const CHART_DOOR_EXPORTS = [
   'PHONE_WINDOW_MAX_WIDTH',
   'resolveBarSlotOptions',
   'resolveColumnGap',
-  'resolveStackedChartWindow',
   'resolveStackedColumnGap',
   'STACKED_BAR_RADIUS',
   'buildWaterfallSteps',

@@ -231,13 +231,109 @@ test.describe('signed in', () => {
     ]);
   });
 
+  // TradingView's DetailsChart (AAOI and KO, re-measured 2026-11-01): values map onto its 129px
+  // pane between the outer rules, so with zero on the 4th rule every bar of both signs starts on
+  // 104.75, painted from row 105 (its bar boxes land on whole pixels); the 15px y labels centre
+  // half a pixel under their value rows; a 0 or a value under a pixel still draws a 1px bar.
+  test("the Statements chart draws on TradingView's value and label rows, every bar at least 1px", async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await openStatements(page, 'STOCK:AAOI');
+    const chart = financialsView(page).locator('.fin-paged-chart svg.fin-chart');
+    await expect(chart.locator('rect.fin-mark').first()).toBeVisible();
+    // Each bar's painted box: its clip rect (BarMark), the mark run past the square end.
+    const readFrame = () =>
+      chart.evaluate((svg) => {
+        const boxes = Array.from(svg.querySelectorAll('rect.fin-mark'), (mark) => {
+          const clipId = mark.getAttribute('clip-path')?.slice(5, -1);
+          const clip = (clipId && svg.querySelector(`[id="${clipId}"] rect`)) || mark;
+          const top = Number(clip.getAttribute('y'));
+          const height = Number(clip.getAttribute('height'));
+          const isSquareOnTop = Number(mark.getAttribute('y')) < top;
+          return { start: isSquareOnTop ? top : top + height, height };
+        });
+        return {
+          labelRows: Array.from(svg.querySelectorAll('text.is-value'), (text) =>
+            Number(text.getAttribute('y')),
+          ),
+          barStarts: [...new Set(boxes.map((box) => box.start))],
+          heights: boxes.map((box) => Math.round(box.height * 100) / 100),
+        };
+      });
+    const income = await readFrame();
+    expect(income.labelRows).toEqual([8.5, 40.75, 73, 105.25, 137.5]);
+    expect(income.barStarts).toEqual([105]);
+
+    // Cash flow 2019: operating −1.75 M on a 220 M step is a 0.26px drop, drawn as TradingView's
+    // 1px bar, its lower edge on the value (104.01 to 105.01, row 104); every 2019–2025 bar is
+    // drawn.
+    await financialsView(page).getByRole('tab', { name: 'Cash flow' }).click();
+    await expect(chart.locator('rect.fin-mark')).toHaveCount(21);
+    const cashFlow = await readFrame();
+    expect(cashFlow.heights[0]).toBe(1);
+    expect(cashFlow.barStarts[0]).toBe(104);
+  });
+
+  // TradingView's filmstrip draws pagers only when the columns overflow its seven visible items
+  // (re-measured 2026-11-01): CRWV's four Statements years are 4 × 356.66 from x 40 at 1916 with
+  // no pager, while AAOI's Quarterly pages between 28px pagers at x 40 and x 1498.
+  test('a six-year history draws no pager and divides the whole plot; a longer one pages', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1916, height: 1038 });
+    await installFinancialsMocks(page);
+    await openStatements(page, 'STOCK:NVDA');
+    const view = financialsView(page);
+    const chart = view.locator('.fin-paged-chart svg.fin-chart');
+    await expect(chart).toHaveAccessibleName('Income statement, annual, 2021 to 2026');
+    await expect(view.getByRole('button', { name: /^(Earlier|Later) periods$/ })).toHaveCount(0);
+    const readPlacement = () =>
+      chart.evaluate((svg) => {
+        const grid = svg.querySelector('rect.fin-grid');
+        const frame = svg.closest('.fin-paged')?.getBoundingClientRect();
+        return {
+          plotWidth: Number(grid?.getAttribute('width')),
+          labels: Array.from(svg.querySelectorAll('text[text-anchor="middle"]'), (label) =>
+            Number(label.getAttribute('x')),
+          ),
+          svgLeft: svg.getBoundingClientRect().left - (frame?.left ?? 0),
+          svgWidth: svg.getBoundingClientRect().width,
+          frameWidth: frame?.width ?? 0,
+        };
+      });
+    const short = await readPlacement();
+    // The SVG fills the frame from its left edge (the content's x 40), the pagers' 72 included.
+    expect(short.svgLeft).toBe(0);
+    expect(Math.abs(short.svgWidth - short.frameWidth)).toBeLessThanOrEqual(1);
+    const pitch = short.plotWidth / 6;
+    expect(short.labels).toHaveLength(6);
+    short.labels.forEach((x, index) =>
+      expect(Math.abs(x - (index + 0.5) * pitch)).toBeLessThanOrEqual(0.02),
+    );
+
+    // Quarterly holds 26 quarters: seven a page between the pagers, the plot 72 narrower.
+    await view.getByRole('button', { name: 'Quarterly' }).click();
+    await expect(view.getByRole('button', { name: 'Later periods' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    await expect(view.getByRole('button', { name: 'Earlier periods' })).toHaveAttribute(
+      'aria-disabled',
+      'false',
+    );
+    const paged = await readPlacement();
+    expect(paged.labels).toHaveLength(7);
+    expect(Math.round(short.svgWidth - paged.svgWidth)).toBe(72);
+  });
+
   test("the view takes TradingView's font with tabular figures, and its y labels set the axis column", async ({
     page,
   }) => {
     await installFinancialsMocks(page);
     await openStatements(page, 'STOCK:AAOI');
     const chart = financialsView(page).locator('svg.fin-chart[aria-label^="Income statement"]');
-    await expect(chart.locator('path.fin-mark').first()).toBeVisible();
+    await expect(chart.locator('rect.fin-mark').first()).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
 
     // The family is read through canvas text, not the CSS name: the view's stack renders in a
@@ -275,19 +371,23 @@ test.describe('signed in', () => {
     expect(type.ones).toBeCloseTo(type.zeros, 1);
 
     // The y label column is the widest label as rendered (tabular figures included), rounded up to
-    // a tenth, 16 off the plot: TradingView's own rule ("−200.00 M" 61.09 at 12px in its font).
+    // a layout unit (a 64th of a px), 16 off the plot: TradingView's own rule ("−200.00 M" 61.09 at
+    // 12px in its font).
     const axis = await chart.evaluate((svg) => {
       const width = (svg as SVGSVGElement).viewBox.baseVal.width;
       const plotRight = Math.max(
-        ...[...svg.querySelectorAll('line.fin-grid')].map((line) => Number(line.getAttribute('x2'))),
+        ...[...svg.querySelectorAll('rect.fin-grid')].map(
+          (rule) => Number(rule.getAttribute('x')) + Number(rule.getAttribute('width')),
+        ),
       );
       const labels = [...svg.querySelectorAll('text')].filter(
         (text) => text.getAttribute('text-anchor') === 'end',
       );
       const widest = Math.max(...labels.map((text) => text.getComputedTextLength()));
-      return { column: width - 16 - plotRight, widest: Math.ceil(widest * 10) / 10 };
+      return { column: width - 16 - plotRight, widest: Math.ceil(widest * 64 - 1e-4) / 64 };
     });
-    expect(axis.column).toBeCloseTo(axis.widest, 1);
+    // The grid's end is written to two decimals.
+    expect(Math.abs(axis.column - axis.widest)).toBeLessThanOrEqual(0.005);
 
     // The chart tooltip lives outside the view and takes the same type.
     const box = (await chart.boundingBox())!;
@@ -339,8 +439,8 @@ test.describe('signed in', () => {
     await expect(period.locator('.fin-segment-btn').first()).toHaveCSS('line-height', '18px');
 
     const chart = financialsView(page).locator('svg.fin-chart[aria-label^="Income statement"]');
-    await expect(chart.locator('path.fin-mark').first()).toBeVisible();
-    await expect(chart.locator('line.fin-grid').first()).toHaveCSS('stroke', 'rgb(242, 242, 242)');
+    await expect(chart.locator('rect.fin-mark').first()).toBeVisible();
+    await expect(chart.locator('rect.fin-grid').first()).toHaveCSS('fill', 'rgb(242, 242, 242)');
     const box = (await chart.boundingBox())!;
     await page.mouse.move(box.x + box.width * 0.9, box.y + 60);
     const tooltip = page.locator('.fin-tip .fin-tooltip');
@@ -364,7 +464,7 @@ test.describe('signed in', () => {
   // white label on a #464646 thumb with a 0 0 6px black shadow in a #1a1a1a track; the search ring
   // and divider #464646; charted rows #132042 over a #131313 rule, as is the row just above one;
   // plain rows ruled #2b2b2b with no hover band; the column band #1a1a1a at 50%; a black seam; the
-  // chart grid #1a1a1a, not the #2b2b2b row rule (re-measured 2026-10-31 at 1916 and 801).
+  // chart grid #222222, not the #2b2b2b row rule (re-measured 2026-11-06 at 801 to 1916).
   test("the dark view takes TradingView's black theme", async ({ page }) => {
     await installFinancialsMocks(page);
     await openStatements(page, 'STOCK:AAOI');
@@ -392,8 +492,8 @@ test.describe('signed in', () => {
 
     // The chart first: hovering a row below scrolls the chart out of the view.
     const chart = view.locator('svg.fin-chart[aria-label^="Income statement"]');
-    await expect(chart.locator('path.fin-mark').first()).toBeVisible();
-    await expect(chart.locator('line.fin-grid').first()).toHaveCSS('stroke', 'rgb(26, 26, 26)');
+    await expect(chart.locator('rect.fin-mark').first()).toBeVisible();
+    await expect(chart.locator('rect.fin-grid').first()).toHaveCSS('fill', 'rgb(34, 34, 34)');
     const box = (await chart.boundingBox())!;
     await page.mouse.move(box.x + box.width * 0.9, box.y + 60);
     await expect(chart.locator('.fin-band')).toHaveCSS('fill', 'rgba(26, 26, 26, 0.5)');
@@ -414,9 +514,10 @@ test.describe('signed in', () => {
   });
 
   // TradingView's header logo (re-measured 2026-10-31 at 1916, AAOI and SPY, both themes): the
-  // name's first letter at 11/700/16 in a 20px circle, #636363 on #1a1a1a in dark and white on
-  // #ebebeb in light, with the symbol's image laid over it when one loads. The mocks carry no
-  // image, so the letter shows; the widget bar logo's own fallback stays hidden.
+  // ticker's first letter (re-measured 2026-11-01: KO's is K) at 11/700/16 in a 20px circle,
+  // #636363 on #1a1a1a in dark and white on #ebebeb in light, with the symbol's image laid over it
+  // when one loads. The mocks carry no image, so the letter shows; the widget bar logo's own
+  // fallback stays hidden.
   test("the header's logo is TradingView's letter in both themes", async ({ page }) => {
     await installFinancialsMocks(page);
     const read: Record<string, unknown> = {};
@@ -450,6 +551,103 @@ test.describe('signed in', () => {
       light: { ...letter, fill: 'rgb(235, 235, 235)', ink: 'rgb(255, 255, 255)' },
       dark: { ...letter, fill: 'rgb(26, 26, 26)', ink: 'rgb(99, 99, 99)' },
     });
+
+    // The ticker's letter, not the name's: "The Coca-Cola Company" is KO's.
+    await openFinancials(page, 'STOCK:KO');
+    await expect(page.locator('header.chart-topbar .fin-header .fin-title')).toContainText(
+      'The Coca-Cola Company',
+    );
+    await expect
+      .poll(() =>
+        page.locator('header.chart-topbar .fin-header .fin-logo').evaluate((node) =>
+          [...node.childNodes]
+            .filter((child) => child.nodeType === Node.TEXT_NODE)
+            .map((child) => child.textContent)
+            .join(''),
+        ),
+      )
+      .toBe('K');
+  });
+
+  // TradingView's Back to chart (re-measured 2026-11-01 at windows 801, 1101, 1301 and 1916, AAOI
+  // and VXX, both themes): an icon-only 34 × 34 × at every width, padding 0 2, radius 8, its right
+  // edge on Share's, hovering #f2f2f2 with black ink in light and #1a1a1a with white ink in dark.
+  test("Back to chart is TradingView's icon-only × at every width", async ({ page }) => {
+    await installFinancialsMocks(page);
+    const read: Record<string, unknown> = {};
+    for (const theme of ['light', 'dark'] as const) {
+      await page.setViewportSize({ width: 1916, height: 1038 });
+      await page.goto('/?symbol=STOCK:AAOI');
+      await expect(page.locator('.wb-details')).toBeVisible();
+      await setChartThemeThroughLayout(page, theme);
+      await openMetricsRow(page, 'Financials');
+      await expect(financialsView(page).locator('.fin-scroll h2').first()).toBeVisible();
+      const back = page.getByRole('button', { name: 'Back to chart' });
+      for (const windowWidth of [1916, 801]) {
+        await page.setViewportSize({ width: windowWidth, height: 1038 });
+        await expect
+          .poll(() => financialsView(page).evaluate((view) => view.getBoundingClientRect().width))
+          .toBe(windowWidth - 350);
+        await page.mouse.move(5, 1030);
+        read[`${theme} ${windowWidth}`] = await back.evaluate((button) => {
+          const view = document.querySelector('.fin-view')!.getBoundingClientRect();
+          const share = document
+            .querySelector('.fin-tabbar button[aria-label="Share link"]')!
+            .getBoundingClientRect();
+          const box = button.getBoundingClientRect();
+          const style = getComputedStyle(button);
+          const paths = [...button.querySelectorAll('svg path')];
+          return {
+            size: [box.width, box.height],
+            endGap: view.right - box.right,
+            onShare: box.right === share.right && box.left === share.left,
+            padding: style.padding,
+            radius: style.borderRadius,
+            text: button.textContent,
+            glyph: paths.map((path) => [path.getAttribute('fill-rule'), path.getAttribute('d')]),
+            rest: [style.backgroundColor, style.color, style.borderTopColor],
+          };
+        });
+      }
+      await back.hover();
+      // TradingView's hovered × draws its 1px border in the fill too, so the corners are the fill's.
+      read[`${theme} hover`] = await back.evaluate((button) => {
+        const style = getComputedStyle(button);
+        return [
+          style.backgroundColor,
+          style.color,
+          [
+            style.borderTopColor,
+            style.borderRightColor,
+            style.borderBottomColor,
+            style.borderLeftColor,
+          ],
+        ];
+      });
+    }
+    const glyph = [
+      [
+        'evenodd',
+        'm21.354 7.354-.707-.708L14 13.293 7.354 6.646l-.708.708L13.293 14l-6.647 6.647.708.707L14 14.707l6.647 6.647q.352-.354.707-.707L14.707 14z',
+      ],
+    ];
+    const clear = 'rgba(0, 0, 0, 0)';
+    const shape = {
+      size: [34, 34],
+      onShare: true,
+      padding: '0px 2px',
+      radius: '8px',
+      text: '',
+      glyph,
+    };
+    expect(read).toEqual({
+      'light 1916': { ...shape, endGap: 40, rest: [clear, 'rgb(0, 0, 0)', clear] },
+      'light 801': { ...shape, endGap: 20, rest: [clear, 'rgb(0, 0, 0)', clear] },
+      'light hover': ['rgb(242, 242, 242)', 'rgb(0, 0, 0)', Array(4).fill('rgb(242, 242, 242)')],
+      'dark 1916': { ...shape, endGap: 40, rest: [clear, 'rgb(184, 184, 184)', clear] },
+      'dark 801': { ...shape, endGap: 20, rest: [clear, 'rgb(184, 184, 184)', clear] },
+      'dark hover': ['rgb(26, 26, 26)', 'rgb(255, 255, 255)', Array(4).fill('rgb(26, 26, 26)')],
+    });
   });
 
   // TradingView's chart tooltip (re-measured 2026-10-27 at 1916, both themes): 18px rows whose label
@@ -461,7 +659,7 @@ test.describe('signed in', () => {
     await installFinancialsMocks(page);
     await openStatements(page, 'STOCK:AAOI');
     const chart = financialsView(page).locator('svg.fin-chart[aria-label^="Income statement"]');
-    await expect(chart.locator('path.fin-mark').first()).toBeVisible();
+    await expect(chart.locator('rect.fin-mark').first()).toBeVisible();
     const box = (await chart.boundingBox())!;
     const tip = page.locator('.fin-tip');
     const tooltip = tip.locator('.fin-tooltip');
@@ -1029,8 +1227,8 @@ test.describe('signed in', () => {
   // less it. The first heading sits 16 under the tab bar's 9px margin under a 1214 area and 24
   // from 1214, TradingView's --v-rhythm-header-3-space (re-measured 2026-11-01; DESIGN.md §
   // Financials view, Layout). Its spacing-4 sets the gap between Overview sections, 48 under 1214,
-  // 64 to 1373 and 80 from 1374 (re-measured 2026-11-01 at areas 1213, 1214 and 1374). The ×
-  // keeps our −8 offset until G2a, so the right edge is read on Share.
+  // 64 to 1373 and 80 from 1374 (re-measured 2026-11-01 at areas 1213, 1214 and 1374). Share and
+  // the × (Back to chart) end at the area less the gap, one above the other.
   test("the side gap steps at TradingView's 1214 and 1854px analysis areas", async ({ page }) => {
     await installFinancialsMocks(page);
     await openFinancials(page, 'STOCK:AAOI');
@@ -1056,12 +1254,14 @@ test.describe('signed in', () => {
         const tabBar = viewElement.querySelector('.fin-tabbar')!;
         const share = tabBar.querySelector('button[aria-label="Share link"]')!;
         const headerRow = document.querySelector('.fin-header-row')!;
+        const back = headerRow.querySelector('button[aria-label="Back to chart"]')!;
         return {
           header: `${getComputedStyle(headerRow).paddingLeft} ${getComputedStyle(headerRow).paddingRight}`,
           logo: left(headerRow.querySelector('.fin-logo')!),
           search: left(tabBar.querySelector('.fin-round-btn')!),
           overview: left(tabBar.querySelector('[role="tab"]')!),
           shareEnd: round(view.right - share.getBoundingClientRect().right),
+          backEnd: round(view.right - back.getBoundingClientRect().right),
           heading: left(viewElement.querySelector('.fin-scroll h2')!),
           headingTop: round(
             viewElement.querySelector('.fin-scroll h2')!.getBoundingClientRect().top -
@@ -1079,6 +1279,7 @@ test.describe('signed in', () => {
         search: gap,
         overview: gap + 55,
         shareEnd: gap,
+        backEnd: gap,
         heading: gap,
         headingTop,
         sectionGap,

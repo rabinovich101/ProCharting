@@ -33,13 +33,13 @@ interface EarningsCardProps {
 
 /**
  * One Earnings card (TradingView): the last four reported periods and the next one as actual dots
- * over hollow estimate rings. It opens on Quarterly; Annual is disabled until the quote document
- * gives it a reported year.
+ * over hollow estimate rings. It opens on Annual, as TradingView's logged out (AAOI and KO,
+ * 2026-11-06); until the quote document gives it a reported year Annual is disabled and the card
+ * shows Quarterly.
  */
 function EarningsCard({ title, card }: EarningsCardProps) {
   const { period, availablePeriods, model, handlePeriodChange } = useCardPeriod(
     card.status === 'ready' ? card.model : null,
-    'quarterly',
   );
   return (
     <OverviewCardFrame

@@ -1,13 +1,14 @@
 /**
- * The page window of the large paged charts (Statements, Statistics, Earnings, Dividends): seven
- * periods a page from the newest, the oldest page filled from the oldest period, and the period
- * range their accessible names end with. Pure.
+ * The page window of the large paged charts (Statements, Statistics, Earnings, Dividends,
+ * Segments): seven periods a page from the newest, the oldest page filled from the oldest period,
+ * pagers only when the history holds more than a page, and the period range their accessible
+ * names end with. Pure.
  */
 import type { ChartColumn, PageWindow } from '../types.ts';
 
 export type { PageWindow };
 
-/** Periods per page; the plot always holds seven column slots. */
+/** Periods per page: TradingView's `visibleItems`. */
 export const PERIODS_PER_PAGE = 7;
 
 /** Pages of seven from the newest; the oldest page is filled from the oldest period. */
@@ -20,7 +21,33 @@ export const resolvePageWindow = (columnCount: number, pageFromNewest: number): 
   return { page, start, end, hasEarlier: start > 0, hasLater: page > 0 };
 };
 
-/** The slot of the page's first column: a history shorter than a page sits at the right end. */
+export interface ChartWindow {
+  pageWindow: PageWindow;
+  /** Column slots across the plot: seven a page, or every column of a history that fits one. */
+  slotCount: number;
+  /** More than seven columns: the pagers frame the plot. */
+  isPaged: boolean;
+}
+
+/**
+ * TradingView's filmstrip rule (`hasOverflow`: more columns than its seven `visibleItems`): more
+ * than seven columns page by seven from the newest between the two pagers; seven or fewer draw no
+ * pagers, the plot takes their space and the columns divide it (CRWV's four years are 4 x 356.66
+ * at 1916, ACHR's one year one column across the plot).
+ */
+export const resolveChartWindow = (columnCount: number, pageFromNewest: number): ChartWindow => {
+  const isPaged = columnCount > PERIODS_PER_PAGE;
+  return {
+    pageWindow: resolvePageWindow(columnCount, pageFromNewest),
+    slotCount: isPaged ? PERIODS_PER_PAGE : Math.max(columnCount, 1),
+    isPaged,
+  };
+};
+
+/**
+ * The native large charts' first slot (until G5e): they keep seven slots, so a history shorter
+ * than a page sits at the right end. The web charts start every page at slot 0.
+ */
 export const resolveFirstSlot = (pageWindow: PageWindow): number =>
   PERIODS_PER_PAGE - (pageWindow.end - pageWindow.start);
 

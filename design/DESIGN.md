@@ -153,10 +153,11 @@ colors-financials:
   fin-rule: "#2b2b2b"
   fin-rule-strong: "#464646"
   fin-rule-soft: "#1a1a1a"
-  fin-chart-grid: "#1a1a1a"
+  fin-chart-grid: "#222222"
   fin-logo-bg: "#1a1a1a"
   fin-logo-ink: "#636363"
   fin-selection: "#143a87"
+  fin-bar-hatch: "#0c3299"
   fin-fill: "#1a1a1a"
   fin-fill-hover: "#2b2b2b"
   fin-pill-active-bg: "#f2f2f2"
@@ -218,6 +219,7 @@ colors-financials-light:
   fin-logo-bg: "#ebebeb"
   fin-logo-ink: "#ffffff"
   fin-selection: "#bbd9fb"
+  fin-bar-hatch: "#bbd9fb"
   fin-fill: "#f2f2f2"
   fin-fill-hover: "#ebebeb"
   fin-pill-active-bg: "#1a1a1a"
@@ -2356,19 +2358,24 @@ components-admin:
   financials-logo:
     backgroundColor: "{colors-financials.fin-logo-bg}"
     textColor: "{colors-financials.fin-logo-ink}"
-    typography: "{typography.label-dense} at weight 700: the first letter of the name"
+    typography: "{typography.label-dense} at weight 700: the first letter of the ticker (the header, the holdings and Top 10 rows; TradingView's, re-measured 2026-11-01: KO's is K) or of the issuer's name"
     rounded: "{rounded.circle}"
     sizes: "20px in the header, 18px for the Issuer (TradingView's issuer slot), 24px in the holdings and Top 10 rows; the letter is 11/700 at every size"
     header: "the letter always, with the symbol's image (the widget bar's SymbolLogo, its own fallback hidden) laid over it; a symbol without an image, or whose image fails, shows the letter"
+  # Back to chart: TradingView's × (re-measured 2026-11-01 at windows 801, 1101, 1301 and 1916, both themes).
   financials-back:
-    height: 34px
+    size: "34px × 34px, icon-only at every width; its right edge on Share's, at the area less the side gap"
     rounded: "{rounded.md}"
-    padding: "0 11px 0 7px"
-    icon: 28px
-    typography: "{typography.body-lg} at leading 1.5"
-    phone: "≤767px window: icon-only, 44 × 44 (padding 0 7px, margin −5px −12px −5px 0), header stays 56px"
+    padding: "0 2px"
+    border: "1px solid transparent"
+    icon: "28px, TradingView's × (one filled path)"
+    textColor: "{colors-financials.fin-ink}"
+    phone: "≤767px window: 44 × 44 (padding 0 7px, margin −5px −5px −5px 0), header stays 56px"
   financials-back-hover:
     backgroundColor: "{colors-financials.fin-fill}"
+    borderColor: "{colors-financials.fin-fill}"
+    textColor: "{colors-financials.fin-back-hover-ink}"
+    transition: none
   financials-pill:
     height: 34px
     rounded: "{rounded.pill}"
@@ -2388,12 +2395,13 @@ components-admin:
     typography: "{typography.heading-sm} at leading 1.2"
     subtitle: "{typography.body-lg} at leading 1.5, 4px below; under a 958 analysis area and at phone width {typography.cell-label} at leading 18px"
     meta: "{typography.body-dense}, key {colors-financials.fin-ink-muted}, value {colors-financials.fin-ink}; right edge, 5px down (Key facts: Price as of)"
+    link: "a title that opens its tab ends in TradingView's arrow: a 6 × 11 glyph centred in an 18 × 18 slot right after the text (6px margins), on vertical-align middle (re-measured 2026-11-01)"
     marginBottom: 16px
   financials-card-head:
     typography: "{typography.body-strong}"
     minHeight: 24px
     marginBottom: 8px
-    help: "18px glyph, {colors-financials.fin-ink-faint}"
+    help: "18px glyph, TradingView's disc with the question mark cut out (one filled path), {colors-financials.fin-ink-faint}"
     meta: "{typography.body-dense}, key {colors-financials.fin-ink-muted}, value {colors-financials.fin-ink} tabular; right edge, 4px down (\"Period: 2025\", \"Next: Nov 5, 2026\")"
   financials-fact:
     labelTypography: "{typography.body-strong}"
@@ -2406,7 +2414,7 @@ components-admin:
     session: "18px glyph in {colors-financials.fin-ink-muted}, 4px after the value (sun before the open, moon after the close)"
   financials-legend-chip:
     dot: "8px circle, 4px gap"
-    typography: "{typography.control-light} at weight 400"
+    typography: "{typography.control-light} at weight 400, leading 16px (TradingView's legend label; the token's 1.33 gives 15.96 and puts every chart under a legend on a fractional row)"
     textColor: "{colors-financials.fin-ink-muted}"
   financials-toggle:
     height: 28px
@@ -2442,13 +2450,23 @@ components-admin:
   financials-bar-spacing:
     columnGap: "by analysis area (TradingView's in-chart Breakpoint list): 48px from 958, 32 at 702–957, 24 at 300–701, 16 under 300; every grouped and stacked bar chart"
     fundColumnGap: "the fund Profile's Dividends, by analysis area (TradingView's content-container query): 48px above 979, 32 at ≤979, 24 at ≤767, 16 at ≤479"
-    groupedBars: "padding gap / 2 a side; inset max(floor, slot / 24), floor 2px at a gap of 32 or 48, 1 at 24, none at 16; cap 80; bars at least 3px, a group wider than its column centred on it"
+    groupedBars: "padding gap / 2 a side; inset max(floor, slot / 22), floor 2px at a gap of 32 or 48, 1 at 24, none at 16; cap 80; bars at least 3px, a group wider than its column centred on it; every column, spacer and bar a whole layout unit, as financials-chart.columns lays them out"
     phone: "a ≤767px window: financials-phone.groupedBars, by the window"
   financials-chart:
     axisTypography: "{typography.label-dense} at weight 400 (card; its y labels at {typography-financials.fin-axis-tracking}); {typography.control-light} at weight 400 (large)"
     xLabelInset: "2px a side on a card's category labels, 5px on a large chart's period labels; a period label wraps at its space once its width + 10 passes the pitch and the chart grows 17"
-    grid: "1px {colors-financials.fin-chart-grid}, 5 bands, rows 7/40/72/105/137 on a 130px plot; every chart, card and large"
-    baseline: "1px {colors-financials.fin-ink-muted} (card only)"
+    grid: "1px {colors-financials.fin-chart-grid}, 5 bands on TradingView's fractional 32.5 bands, cards and large charts alike: each rule is TradingView's 1px rule box centred on its row (7.5/40/72.5/105/137.5; Capital structure 0.5/33/65.5/98/130.5, the fund chart 8.5/41/73.5/106/138.5), drawn as a rect with each edge snapped half up to a device pixel (snapRuleBox), so it paints rows 7/40/72/105/137 at a device pixel ratio of 1 and 39.5–40.5, 104.5–105.5 at 2 with GPU and software raster alike, as TradingView's; a crispEdges line on a whole row paints two half-tone rows with GPU raster at 1"
+    valueRows: "values map onto TradingView's 129px pane between the outer rules: rows 8/40.25/72.5/104.75/137, 32.25 apart, on cards and large charts; bars of both signs start on the zero row"
+    labelRows: "TradingView's label box starts 8 above its value row, the text 1 under its top: a card's 11px labels centre on 7.5/39.75/72/104.25/136.5, a large chart's 12px on 8.5/40.75/73/105.25/137.5"
+    barFloor: "every bar is at least 1px tall (TradingView's max(h, 1px)): a 0 rises 1px from zero (hangs under a top zero rule), a drop under 1px keeps its lower edge on the value; stacks have no minimum"
+    labelColumn: "a y label column is its widest label rounded up to a layout unit (a 64th of a device pixel), as Chromium sizes TradingView's max-content column: −76% 32.828125, −200.00 M 60.1875 (60.1796875 at a device pixel ratio of 2)"
+    columns: "Chromium's flex layout of TradingView's DetailsChart columns in layout units (layoutBarColumns): the large charts' columns a 1/n share of the plot with the units left over spread from the last column (a paged chart's page: financials-chart.strip), the cards', waterfalls' and the fund chart's grown or shrunk from their bars' widths; inside a column spacer · bar · spacer per series shrinks by width or centres. AAOI's Performance on a 785.984375 plot: columns 157.203125 / 157.1875, bars 56.921875 / 56.90625"
+    strip: "a paged grouped chart (Statements, Statistics, Earnings; more than 7 columns) lays every column on one strip, each a seventh of the plot floored to a layout unit, the strip scrolled by whole device pixels: to its end on the newest page (the strip's snapped width less the plot's), back a page at a time by the plot's offsetWidth (its width rounded to a whole pixel; TradingView's pager adds ±offsetWidth to scrollLeft), stopping at 0 (layoutPageColumns): fourteen quarters on 1344.47 scroll 1345 then 1, 1344.5 then 0.5 at a ratio of 2. AAOI's ten Earnings years on a 1364.203125 plot: 194.875 a column, scrolled 1949 − 1364 = 585, so 2022 starts at −0.375; bars, x labels, the hover band and the forecast hatch follow the columns. The Dividends tab and Segments keep the divided page: TradingView's are not paged logged out, so not measured"
+    barEdges: "every bar and stack edge on a whole device pixel, round half up, as Chromium paints TradingView's CSS bar boxes: a bar from 70.641 to 104.75 fills rows 71–104 at a ratio of 1 and 70.5–105 at 2; the corner radius follows the snapped box"
+    waterfallBar: "1px taller over its upper end (TradingView's padding-top: 1px), except a hatched subtotal and a bar with another stacked on it (Market cap under Debt)"
+    waterfallConnector: "TradingView's 1px dashed border, {colors-financials.fin-ink-muted}, on the 1px row above its level: from its column's content centre, the plot / column count long, between those ends rounded to device pixels; dashes 3 on, the gap fitted to the length so it starts and ends on a dash, anti-aliased (2.1 on a 105px line)"
+    waterfallHatch: "a hatched subtotal: TradingView's repeating-linear-gradient(-45deg, transparent 0 11px, {colors-financials.fin-bar-hatch} 11px 12px) on an HTML box over the painted bar, so the stripe is one crisp pixel a row"
+    baseline: "1px {colors-financials.fin-ink-muted} (card only), with a bold 0.00, on the zero rule when TradingView's float arithmetic lands it on exactly 0 (boldRuleIndex): always on the bottom rule, higher up only on a step without float noise"
     hoverBand: "{colors-financials.fin-hover-band}"
     valueAxis: "Every Financials chart: five rules over every column the chart holds, zero on a rule (a percent line's axis is floored at its lowest value instead); the step rounds up to one digit, half steps, two digits or half the second digit, the first wasting under 15% (Financials view, Value axes)"
   financials-tooltip:
@@ -2545,6 +2563,7 @@ components-admin:
     backgroundColor: "{colors-financials.fin-bg}"
     textColor: "{colors-financials.fin-ink}"
     icon: 18px
+    shown: "only when the chart holds more than 7 columns (TradingView's filmstrip hasOverflow); 7 or fewer draw none and the plot takes their 2 × 36"
     placement: "8px beside the plot, 58.5px down: centred on the 145px band; at a ≤767px window a row 8px under the x labels, ‹ at the left edge and › at the right"
     names: "Earlier periods / Later periods"
     disabled: "aria-disabled at either end (keeps focus), {colors-financials.fin-ink-faint} at 45%, no hover; full strength while focused, so the ring reads"
@@ -2554,9 +2573,9 @@ components-admin:
     width: "clamp(3px, pitch − gap, 116px), centred, no inset; gap financials-bar-spacing.columnGap on a desktop window, 24 / 16 at a ≤767 / ≤479 window"
     segments: "square marks in series order, series 1 at the bottom; values above zero only"
     outline: "clipPath rect from the stack top to 4px under the base, rx 2: only the top corners round"
-    base: "0.5px above the zero rule"
+    base: "on the zero value row with no gap, as every bar (137 on the large frame, TradingView's 129px pane)"
     axis: "bounded rule over the largest positive column total of every column held"
-    fewColumns: "under 7 columns: no pagers, the plot takes their space, pitch = plot / count"
+    fewColumns: "7 columns or fewer: no pagers, the plot takes their space, pitch = plot / count"
   financials-segment-block:
     title: "{typography.body-strong}, padding 0 20px"
     chart: "padding 5px 20px var(--fin-rhythm-spacing-5) (48; 40 under a 1374 area, 32 under 1214); legend 8px under the 162px band"
@@ -2616,7 +2635,7 @@ components-admin:
     breakpoint: "window ≤767px (@media (max-width: 767px)), not the analysis area"
     labelColumn: 200px
     pagers: "44 × 44, in a row 8px under the x labels; the plot takes the content width"
-    groupedBars: "every grouped bar chart, large and card: column gap 24px (16 at ≤479) as padding, inset max(floor, slot / 24) with floor 1px (none at ≤479)"
+    groupedBars: "every grouped bar chart, large and card: column gap 24px (16 at ≤479) as padding, inset max(floor, slot / 22) with floor 1px (none at ≤479)"
     categoryBars: "Financial position analysis' bars abut at every width: no inset, cap 80"
     waterfall: "a ≤567px window: Revenue to profit conversion in five columns, Revenue, COGS, Gross profit, Expenses & adjustments (Net income − Gross profit), Net income"
     statementPills: "one row scrolling sideways under the window's edges (padding 4px 20px, margin −4px −20px, no scrollbar); the segment on its own row 16px under it, at the left"
@@ -4432,6 +4451,10 @@ fill: track < hover < thumb (TradingView's `#1a1a1a` < `#2b2b2b` < `#464646`).
 - A y label column is its widest label as rendered (`getComputedTextLength`), tabular figures and
   tracking included, never a canvas measure: a canvas has no tabular figures. TradingView's large
   charts measure the same way: "−200.00 M" is 61.09 at 12px on its Statements chart and here.
+  The column is that width rounded up to a layout unit, a 64th of a device pixel, as Chromium
+  sizes TradingView's max-content column (`ceilToLayoutUnit`): "−76%" is 32.828125, not 32.9, and
+  "−200.00 M" 60.1875, or 60.1796875 at a device pixel ratio of 2 (re-measured 2026-11-01). A
+  column a hundredth wider moved the plot enough to paint a bar edge a pixel off.
 - A card's y labels track 0.4px (`typography-financials.fin-axis-tracking`), as TradingView's
   `verticalScaleValue` labels do. Every other chart label keeps the font's own spacing
   (`letter-spacing: normal`): the card x labels, the category labels and the large charts' axes.
@@ -4456,7 +4479,16 @@ fill: track < hover < thumb (TradingView's `#1a1a1a` < `#2b2b2b` < `#464646`).
 
 **Layout** (the 1566px analysis area of a 1916px window).
 
-- Header: 56px, padding `15 40 7`.
+- Header: 56px, padding `15 40 7`. It ends in Back to chart, TradingView's icon-only × at every
+  width (re-measured 2026-11-01 at windows 801, 1101, 1301 and 1916, AAOI and VXX, both themes):
+  34 × 34, padding 0 2, radius 8, a 28px glyph, its right edge on Share's at the area less the side
+  gap (431, 731 and 931 at areas 451, 751 and 951; 1526 at 1566). It hovers `fin-fill`, its 1px
+  border in `fin-fill` too, with `fin-back-hover-ink`, black in light and white in dark, at once. The header's letter is the
+  ticker's first letter (KO's is K), as TradingView's.
+- Glyphs: Back to chart, the tab bar's search, the Statements table head's search (its own
+  magnifier), Share, the ••• pill, the card help (its question mark cut out of the disc), the
+  Statistics define button (its own question mark) and a section title's arrow are TradingView's
+  filled paths, copied from its in-chart view.
 - Tab bar: 34px with 9px above and below.
 - Content: starts at x40, with sections 80 apart (TradingView's spacing-4 at this area, below).
   The first content on every tab (Key facts, a tab head, the Statements chart's top padding, a
@@ -4515,7 +4547,6 @@ fill: track < hover < thumb (TradingView's `#1a1a1a` < `#2b2b2b` < `#464646`).
   - Under 548 (TradingView's breakpoint class on its Capital structure card, re-measured
     2026-10-31 at areas 547 and 548): Capital structure stacks, the waterfall at the card's full
     width and the legend 12 under it.
-  - Below about 1000px of window: Back to chart becomes icon-only.
   - A window of 767px or less: the phone rules below.
 - Revenue to profit conversion follows TradingView's in-chart rule, a container query on its
   analysis area read from its stylesheet on 2026-10-24: five columns under 548px and at
@@ -4536,11 +4567,12 @@ fill: track < hover < thumb (TradingView's `#1a1a1a` < `#2b2b2b` < `#464646`).
   - The fund Profile's Dividends chart follows TradingView's fund page instead: a container query
     on the same area at its symbol-page steps, 48 above 979, 32 at ≤979, 24 at ≤767 and 16 at
     ≤479.
-  - Examples (AAOI): at a 451 area Performance draws 14.59 bars in a 57.18 pitch (TradingView
-    14.61 in 57.20) and Debt level and coverage 12.32 in 66.96 (12.33 in 66.97); the hundredths
-    are the inset (Deviations). The desktop rule's padding of 24 left 1px bars. An 801 window
-    gives that 451 area, as TradingView's does (the widget bar column is 350). At a 751 area
-    Performance draws 38.59 in 117.18 (38.61 in 117.20).
+  - Examples (AAOI, re-measured 2026-11-01): at a 451 area Performance draws 14.609 bars in
+    57.203 columns and Debt level and coverage 12.328 in 66.969, as TradingView's. The desktop
+    rule's padding of 24 left 1px bars. An 801 window gives that 451 area, as TradingView's does
+    (the widget bar column is 350). At a 751 area Performance draws 38.609 in 117.203. At a 951
+    area, where the floor no longer holds, Performance draws 56.922 and 56.906, Debt level 40.891,
+    on TradingView's slot / 22. Every width is a whole layout unit (Charts, Grouped bars).
   - A phone window keeps the phone rule (Phone).
 - Statement row (Statements tab; TradingView's in-chart row measured 2026-10-24 and 2026-10-26,
   each width loaded fresh):
@@ -4579,10 +4611,10 @@ and 767 where a rule steps).
 - The entry is ☰ Menu → Watchlist (the widget drawer), then the details header's Metrics. Choosing
   a row closes the drawer and the view fills the window under the 56px header.
 - Touch targets: Back to chart is 44 × 44 around its 28px glyph (7px a side), overhanging the 34px
-  header row 5px above and below so the header stays 56px; its right margin (−12) keeps the glyph
-  where the compact button had it. The drawer's Metrics button is 44 × 44, the size of the drawer's
-  close button; its disabled neighbours stay 38. The chart pagers are 44 × 44 around their 18px
-  glyph.
+  header row 5px above and below so the header stays 56px; its right margin (−5) keeps the glyph
+  3px inside the content edge, where the 34 × 34 button has it. The drawer's Metrics button is
+  44 × 44, the size of the drawer's close button; its disabled neighbours stay 38. The chart pagers
+  are 44 × 44 around their 18px glyph.
 - Period tables (Statements, Statistics, Earnings, Dividends, Segments): the frozen label column is
   200px, so the newest period and TTM show beside it, their values ending at 274 and 370 as on
   TradingView; a label past 168px ends in an ellipsis.
@@ -4615,19 +4647,19 @@ and 767 where a rule steps).
   keys reach scrolls in whole, 20 inside the edge (`scroll-padding-inline: 20px`). The Annual |
   Quarterly segment takes its own row 16 under the pills, at the left, and the table follows 12
   under it.
-- Paged charts: the pagers leave the plot's sides for a row 8px under the x labels, ‹ at the left
-  edge and › at the right, so the plot takes the content width and a page's seven columns keep a
+- Paged charts (more than seven columns): the pagers leave the plot's sides for a row 8px under
+  the x labels, ‹ at the left edge and › at the right, so the plot takes the content width and a page's seven columns keep a
   pitch of about 40 (TradingView 40.4; AAOI's 38.99). The year labels no longer touch. The row is
   44 tall, the pagers' height.
 - Grouped bars, the large charts' (Statements, Statistics, Earnings, the Dividends tab) and the
   Overview cards' alike, follow TradingView's phone bars, read from its CSS: each bar stands
   between two flex spacers that shrink with it, floored at 1px at ≤767 and at none at ≤479 (a
   desktop window: Layout). So the column gap, 24 (16 at ≤479), is the padding, and the inset is max(floor,
-  slot / 24) a side. AAOI at 390: Statements 4.21 bars in 4.6 slots at a 38.99 pitch
-  (TradingView 4.2 in 4.6), Performance 13.28 in 44.98 (13.19 in 45), Debt level and coverage
-  11.84 in 54.76 (11.72 in 54.77), where the desktop rule left 1px. TradingView's inset is
-  slot / 22, a tenth of a pixel narrower here. Financial position analysis' two bars abut at every
-  width, as TradingView's do: 62.3 each at 390 (62.31), capped at 80 wider.
+  slot / 22) a side. AAOI at 390: Statements 4.18 bars in 4.6 slots at a 38.99 pitch
+  (TradingView 4.2 in 4.6), Performance 13.17 in 44.98 (13.19 in 45), Debt level and coverage
+  11.75 in 54.76 (11.72 in 54.77), where the desktop rule left 1px. Financial position analysis'
+  two bars abut at every width, as TradingView's do: 62.3 each at 390 (62.31), capped at 80
+  wider.
 - Revenue to profit conversion at a window of 567 or less is TradingView's five columns: Revenue,
   COGS, Gross profit, Expenses & adjustments, Net income. Expenses & adjustments is one decrease
   from the Gross profit level to the Net income level (AAOI 2025: −175.14 M); its tooltip and the
@@ -4660,33 +4692,118 @@ and 767 where a rule steps).
 
 **Charts are hand-built SVG.**
 
-- The grid tone is `fin-chart-grid` on every chart: `#f2f2f2`, and `#1a1a1a` in dark, one step
-  under the `#2b2b2b` row rules (TradingView, re-measured 2026-10-31 at 1916 and 801).
+- The grid tone is `fin-chart-grid` on every chart: `#f2f2f2`, and `#222222` in dark (TradingView's
+  `--color-cold-gray-800`, re-measured 2026-11-06 at 801, 1101, 1301 and 1916; it read `#1a1a1a`
+  on 2026-10-31), under the `#2b2b2b` row rules.
 - Row rules come in two tones in dark, as TradingView's: the statement tables and the payout
   history keep `fin-rule` (`#2b2b2b`), and the fund's Returns, Top 10, What's in the fund,
   Breakdown by region and Holdings rows take `fin-rule-soft` (`#1a1a1a`; re-measured 2026-10-31
   on SPY at 1916). Both are `#f2f2f2` in light. The Holdings head keeps `fin-rule-strong`.
-- Card charts: plot about 130px, five grid rules at rows 7/40/72/105/137, an ink baseline and a
-  bold `0.00` wherever zero falls, the Earnings dot plots included (tv-08: the EPS zero in the
-  middle is dark and bold). Card line points are r 2.5 with a 1.5 stroke (tv-04).
+- Card charts: five grid rules, TradingView's 1px rule boxes centred on 7.5/40/72.5/105/137.5 as
+  a large chart's, each edge snapped half up to a device pixel (pixel rows 7/40/72/105/137 at a
+  device pixel ratio of 1, 39.5–40.5 and 104.5–105.5 at 2), and the zero rule as an ink baseline
+  with a bold `0.00` when TradingView's arithmetic lands it on exactly 0 (`boldRuleIndex`). Every
+  TradingView card passes `HIGHLIGHT_ZERO_LINE` (`value === 0`) to its right value axis, and its
+  DetailsChart adds the rule values up in floating point: the bottom rule is 0 when zero is at the
+  bottom, else −step × the bands under zero rounded to 10 decimals (`fixComputationError`), and a
+  rule is the bottom rule plus its index times the raw step (read from its bundle 2026-11-06).
+  Zero on the bottom rule is always bold; zero higher up is bold only when the raw step has no
+  float noise. AAOI's Quarterly EPS (−0.16 … 0.16, a step of 8 × 0.01 = 0.08) bolds its middle
+  rule; its Annual EPS (−1.20 … 1.20, 6 × 0.1 = 0.6000000000000001) keeps five grid rules and a
+  regular `0.00`; RIVN's all-negative Annual EPS (0 … −6.80) keeps its top rule plain while its
+  Quarterly (0 … −0.80) bolds it. The rule reproduces all 74 right-axis cards of AAOI, KO, RIVN,
+  INTC and LCID in both modes at 1916 (EPS, Revenue, Performance, Revenue to profit conversion,
+  Capital structure, Debt level and coverage, Financial position analysis, and KO's and INTC's
+  dividend card). The dot plot, the bar/line cards and both waterfalls read it. Card line points are r 2.5 with a 1.5
+  stroke (tv-04).
+- Value rows (TradingView's DetailsChart, measured live 2026-10-26 and 2026-11-01, AAOI and KO at
+  801 to 1916): its pane is 129px from under the top rule's pixel row to the bottom rule's, so
+  values map onto rows 8 / 40.25 / 72.5 / 104.75 / 137, 32.25 apart, on cards and large charts
+  alike (AAOI's 2025 stack tops out at 14.53; Statements' bars of both signs start on 104.75).
+  The rules stay where they are drawn. The y labels sit on TradingView's label rows: its box
+  starts 8 above the value row with the text 1 under the box's top, so a card's 13px text centres
+  on 7.5 / 39.75 / 72 / 104.25 / 136.5 and a large chart's 15px on 8.5 / 40.75 / 73 / 105.25 /
+  137.5, every large chart alike. Capital structure's pane runs 1 to 130; the fund Profile's
+  Dividends 9 to 138, its labels on 9.5 … 138.5.
 - Large charts (Statements, Statistics, Earnings, Segments, Dividends): every rule in the grid
-  tone and a regular `0.00`, with ‹ › pagers ("Earlier periods", "Later periods") centred on the
-  plot. Seven periods a page; the newest page is the default and its › is `aria-disabled`.
-- Grouped bars: slot = (pitch − gap) / n, inset max(floor, slot / 24) a side, cap 80; one rule for
-  every paged chart and card. The gap and the floor follow the analysis area (Layout): 48 and 2
+  tone and a regular `0.00`. A history of more than seven periods pages by seven between ‹ ›
+  pagers ("Earlier periods", "Later periods") centred on the plot; the newest page is the default
+  and its › is `aria-disabled`. Seven periods or fewer draw no pager: the plot takes their
+  2 × (28 + 8) and the periods divide it, the first at its left edge, as TradingView's filmstrip
+  (`hasOverflow`: more columns than its seven visible items; re-measured 2026-11-01: CRWV's four
+  Statements years 4 × 356.66 and six Earnings years 6 × 239.36 from x 40 at 1916, KO's seven
+  Dividends years 7 × 198.63, AAOI's seven Segments slots 7 × 202.34 and 7 × 48.78 at 801, none
+  with a pager; AAOI's ten Earnings years and every Quarterly chart keep 28 × 145 pagers at x 40
+  and x 1498). The forecast hatch starts on its first column's edge in either layout.
+- Grouped bars: slot = (pitch − gap) / n, inset max(floor, slot / 22) a side (TradingView's two
+  spacers, 4 beside an 80px bar), cap 80; one rule for every paged chart and card. Every bar
+  starts on the zero value row, both signs, with no gap, and is at least 1px tall, TradingView's
+  `height: max(h, 1px)`: a 0 or a value under a pixel stands 1px on the zero row (an exact 0 on a
+  top zero row hangs under it), and a drop under a pixel keeps its lower edge on the value and
+  rises 1px across the row, rounded below (AAOI's 2019 operating cash flow, −1.75 M on a 220 M
+  step). The gap and the floor follow the analysis area (Layout): 48 and 2
   on a 1566 area. Phone, above, covers a ≤767 window. A bar is at least 3px, as TradingView's
   (`min-width: 3px`). A group then wider than its column centres on it, as TradingView's flex row
   does: AAOI's Statements at a 450 area draw five 3px bars 5 apart from +7.32 in a 37.64 pitch.
   Financial position analysis' bars abut with no inset, as TradingView's do, and keep the cap.
+  The columns and bars are laid out as Chromium lays out TradingView's flex boxes, in layout
+  units (a 64th of a device pixel; `layoutBarColumns`), so each edge lands on TradingView's unit
+  and snaps to the same pixel: an edge on 208.5 paints from 209 on both. A large chart's columns
+  (Statements, Statistics, the Dividends tab) are an equal share each, 1/7 on a page of seven or
+  1/n on a history of n ≤ 7, the units left over spread one a column from the last. A paged
+  grouped chart (Statements, Statistics, Earnings) is TradingView's filmstrip: every column on one strip, each a seventh of the plot floored
+  to a layout unit, the strip scrolled by whole device pixels, to its end on the newest page (its
+  snapped width less the plot's) and back a page at a time by the plot's `offsetWidth` (its width
+  rounded to a whole pixel, as TradingView's FilmstripWrapper pager adds ±`offsetWidth` to
+  `scrollLeft`), stopping at 0 (`layoutPageColumns`). AAOI's ten Earnings years at 1916: 194.875 a column, the strip scrolled
+  1949 − 1364 = 585, so 2022 starts 0.375 left of the plot; at 1301 it starts 0.203 right of it.
+  The Dividends tab and Segments keep the divided page when paged: TradingView's are not paged
+  logged out (KO's seven Dividends years, AAOI's seven Segments slots), so they are not measured.
+  Bars, x labels, the hover band and the forecast hatch follow the strip's columns (re-measured
+  2026-11-01 at 801–1916 and a real ratio of 2, and 2026-11-06: 133 scroll offsets, among them 1
+  on the earlier page of fourteen quarters at 801–1916 and 0.5 at a ratio of 2, and 952 painted
+  bar edges equal). A card's, a waterfall's and the fund chart's are sized from
+  their bars and shrink or grow alike, the remainder spread the same way (Performance at a 951
+  area: 157.203125 and 157.1875 columns). Inside a column the spacers and bars shrink in
+  proportion to their widths, a spacer to its floor and a bar to 3px, and the units left over go
+  to the first bar (56.921875 then 56.90625). Measured on 58 of TradingView's charts at 801–1916
+  and a device pixel ratio of 2 (128 units a px): every column and bar box equal. Segments' stack
+  keeps its centred float layout (not measured).
+- Bar edges (re-measured 2026-11-01, AAOI and SPY at 1916): TradingView's bars are CSS boxes,
+  which Chromium paints with every edge on a whole device pixel, round half up; an SVG path at
+  the same place would blend its fractional end rows. So every bar, waterfall step and stack
+  segment snaps its edges to the screen's device pixel ratio (`buildBarPath`'s `pixelRatio`, the
+  `useDevicePixelRatio` hook) and takes its corner radius from the snapped box: Performance's
+  2021 revenue bar, 70.641 to 104.75, fills rows 71–104 at a ratio of 1 and 70.5–105 at 2, as
+  TradingView's; a stack segment that snaps to no height draws nothing (AAOI's 0.32px 2025 top).
+  A rounded bar (grouped, bar-line and fund dividend charts) is a `<rect>` with `rx` on both ends,
+  run past its square end by the radius and clipped to its box (`BarMark`): Chromium draws a rect
+  with `rx` as a rounded rect, which GPU raster covers analytically, as it does TradingView's
+  `border-radius` box (0 pixels differ on 84 bars at ratios 1 and 2, software and GPU raster),
+  where a path's curves take quantized coverage (a corner 97 / 152 / 101 against 54 / 177 / 55,
+  re-measured 2026-11-06). Waterfall steps have no radius and stay square paths. The specimens
+  draw the rows of a ratio of 1 (their rules: `preview.js` snaps them to the window's ratio). The
+  app lays a chart out again at each ratio (its plot and columns move by a 128th, then snap), so
+  the waterfall, Capital structure and paged Statements and Statistics specimens copied from the
+  app at 1916 also carry its markup at a ratio of 2 (`data-r2`: bars and their clip boxes,
+  connectors, rule widths, label x, hatch boxes), which `preview.js` applies at 2. Rules are TradingView's 1px rule boxes drawn as rects on device pixels, not
+  `crispEdges` lines: with GPU raster (system Chrome, what Selenium and users run) a line on a
+  whole row at a ratio of 1 paints two half-tone rows, which the software-raster headless shell
+  hides (re-measured 2026-11-01). DPR-2 parity is judged only on a real device scale
+  factor (`--force-device-scale-factor=2`, a context with `viewport: null`): there TradingView's
+  bars match device-pixel rounding 80 of 81 times and its rules paint 39.5–40.5, while
+  Playwright's `deviceScaleFactor: 2` emulation paints CSS boxes on whole CSS pixels (65 of 66)
+  and SVG on device pixels, so it reports half-pixel differences no screen shows.
 - Stacked bars (Segments, TradingView's stack measured 2026-10-12): one bar per column,
   clamp(3, pitch − gap, 116) wide and centred, with no slot inset. The gap follows the analysis
   area on a desktop window, as TradingView's in-chart Revenue tab does (Layout): 48 from 958, 32
   at 702–957, 24 at 300–701, 16 under 300. A phone window steps by the window: 24 at ≤767, 16 at
   ≤479.
-  Segments are square and stack bottom-up in series order (series 1 at the bottom) from the base,
-  0.5 above the zero rule like every bar; only values above zero draw. The stack is clipped to
+  Segments are square and stack bottom-up in series order (series 1 at the bottom) from the zero
+  value row, like every bar; only values above zero draw, with no 1px minimum (TradingView's
+  stacks have none). The stack is clipped to
   one outline whose rect runs from its top to 4px under the base with a 2px radius, so only the
-  top corners round, however thin the top segment. With fewer than 7 columns there are no pagers,
+  top corners round, however thin the top segment. With 7 columns or fewer there are no pagers,
   the plot takes their space and the columns divide it (pitch = plot / count): ACHR's one year
   draws one 116 bar centred on the whole plot.
 - Value axes. Every chart takes TradingView's axis rule, measured 2026-10-11 from its page bundle:
@@ -4735,12 +4852,25 @@ and 767 where a rule steps).
     history longer than TradingView's logged-out window (5 years, 8 quarters) can therefore read
     coarser than its logged-out page: KO's 29 quarters of cash flow give ±16 B where TradingView's
     eight show ±7 B. A page with no values keeps the axis of the periods around it (AAOI
-    Statistics, 2019–2025).
+    Statistics, 2019–2025). A chart with no value in any column draws no value labels and its
+    rules cross the whole plot, as TradingView's (its logged-out AAOI Statistics chart, every
+    value locked or null, re-measured 2026-11-06: seven 212.28 columns across 1486).
   - Percent rules print at the decimals the rules need: "0.0%, 0.6% … 2.4%", "0.35% … 0.63%",
     "0.35% … 0.75%". Each rule counts its decimals after rounding to two, so an axis never
     prints more than two and a rule is never shown with fewer decimals than it has.
-- Waterfalls join bars with a dashed 3/2 connector. A negative subtotal is hatched −45°. A
-  category label wraps at its column's width less TradingView's 2px label padding a side, between
+- Waterfalls join bars with a dashed connector on the 1px row above the level: TradingView's
+  `border-top: 1px dashed` on a box from its column's content centre, the plot / column count
+  long (104.34375 on AAOI's 834.8125 plot of 8). Chromium paints it as a line between the box's
+  ends rounded to device pixels, dashes 3 border widths long and the gap fitted so the line
+  starts and ends on a dash (`layoutDashedBorder`: 2.1 on a 105px line), anti-aliased; drawn the
+  same way it equals TradingView's pixels at a ratio of 1 and 2, both themes. A negative
+  subtotal is hatched as TradingView's: its `repeating-linear-gradient(-45deg, transparent 0 11px,
+  fin-bar-hatch 11px 12px)` on an HTML box over the painted bar, which Chromium snaps to device
+  pixels before it samples the stripe, so each row has one crisp light pixel a stripe
+  (`#bbd9fb` on `#3179f5`, `#0c3299` in dark); an SVG pattern spread it over three. A waterfall
+  bar is 1px taller over its upper end, TradingView's
+  `padding-top: 1px` (Revenue 11.906 to 104.75 for a value row of 12.906), except a hatched
+  subtotal and Market cap under Debt. A category label wraps at its column's width less TradingView's 2px label padding a side, between
   words and after a slash; a word wider than that breaks inside it, as TradingView's labels do
   (`word-break: break-word`). At a 451 area (pitch 66.96) "Expenses & adjustments" reads
   "Expenses &" / "adjustment" / "s", as on TradingView.
@@ -4759,8 +4889,9 @@ and 767 where a rule steps).
     earnings history and the next four (AAOI: Q1 '21 to Q2 '27, 22 + 4). The chart pages seven
     columns and opens on the newest page; the table holds every column and opens scrolled to the
     newest. Each metric block has its own segment and pager, and the tab opens on Annual.
-  - The Overview Earnings cards are dot plots in both Quarterly (the default, tv-08) and Annual
-    (the four newest reported years and the next). Actuals are 16px dots filled `viz-beat` or
+  - The Overview Earnings cards are dot plots in both Annual (the default, as TradingView's logged
+    out on 2026-11-06; tv-08 showed a stored Quarterly) and Quarterly (the four newest reported
+    periods and the next). Actuals are 16px dots filled `viz-beat` or
     `viz-miss`; estimates are 1px hollow rings in `fin-ink-muted`. Hover shows the one-list
     tooltip.
 - Forecast columns sit under a −45° hatch from the first unreported period to the page's right
@@ -4819,7 +4950,7 @@ the quote websocket).
   any year has no row, chip or colour. JPM's Reconciling Items, negative in 19 of 20 years, keeps
   series 8 through its one positive year (2012).
 - Chart: the stacked bars and the stacked axis rule (Charts, above), seven columns a page from
-  the newest, 12/17 y labels right-aligned at the SVG edge and centred on their rules, x labels
+  the newest, 12/17 y labels right-aligned at the SVG edge on the label rows (Charts), x labels
   centred at 153.5. Pagers: "Earlier periods" / "Later periods", `aria-disabled` at either end so
   the pager keeps focus; AAOI pages 2019–2025, 2012–2018, 2010–2016.
 - Legend: every series in series order, historic ones included (AAPL's 13, KO's 14, JPM's 12),
@@ -4989,7 +5120,7 @@ revision 2: websocket fields plus the symbol-description About).
 | Statements (20-F, ADR, OTC, no CIK) | TradingView headline history | A "USD · per ADR" note row for ADRs |
 | Statistics (10-K/10-Q filers), the Current column included | Computed: SEC statements, SEC share counts, lake closes | Free float, Number of employees, Number of shareholders: no SEC history. Current only, from TradingView, badged; history shows —. The six forward rows are TradingView's forward ratios from its quote websocket, badged "TV" ("Forward ratio from TradingView"); history is TradingView's own basis, so the EV rows do not recompose from this table's EV. Current re-prices them at the settled close on TradingView's share count over the websocket's next-twelve-month estimates; Price to earnings forward Current differs from TradingView's, which uses the previous session's close. The rows are present only once the quote document is ready, and absent while it is pending or unavailable |
 | Statistics (20-F, ADR, OTC, no CIK) | TradingView headline history and lake closes | Computed rows only; the others, the six forward rows included, are hidden. Current-only rows show — in history. No badges. The "USD · per ADR" note row for ADRs |
-| Overview: Key facts, Ownership, Capital structure, Valuation summary, Earnings, Dividend summary | TradingView | Earnings: Quarterly from the scanner history; Annual from the quote websocket, disabled without it. The cards open on Quarterly (tv-08). The tooltip Date covers every period with one of the websocket's report dates, and the upcoming period from the next report date. Key facts Founded, CEO and Website: the quote websocket (`founded`, `ceo`, `web_site_url`), content revision 2. About: TradingView's symbol description (`GET /api/v1/symbol-ast-description/`), stored in the same document's `profile.about`; the websocket's `business_description` on a 404, a 200 with no text, or with no client; a call with no answer (an unreadable 200 included) keeps a stored symbol description. The four have their own loading and unavailable states |
+| Overview: Key facts, Ownership, Capital structure, Valuation summary, Earnings, Dividend summary | TradingView | Earnings: Quarterly from the scanner history; Annual from the quote websocket, disabled without it. The cards open on Annual, as TradingView's logged out (2026-11-06), and on Quarterly while Annual is disabled. The tooltip Date covers every period with one of the websocket's report dates, and the upcoming period from the next report date. Key facts Founded, CEO and Website: the quote websocket (`founded`, `ceo`, `web_site_url`), content revision 2. About: TradingView's symbol description (`GET /api/v1/symbol-ast-description/`), stored in the same document's `profile.about`; the websocket's `business_description` on a 404, a 200 with no text, or with no client; a call with no answer (an unreadable 200 included) keeps a stored symbol description. The four have their own loading and unavailable states |
 | Overview: Valuation ratios, Performance, Revenue to profit conversion, Dividend history, Financial health | SEC, plus lake closes for ratios | Without SEC statements: Valuation ratios, Performance, Dividend history and Debt level read TradingView history, with no badge. Debt level drops the Cash series. Revenue to profit conversion and Financial position analysis show the card line |
 | Overview and tab: Segment revenue | TradingView quote websocket (`revenue_seg_by_business_h`, `revenue_seg_by_region_h`), content revision 2: every fiscal year it holds (16–20) | Negative values are treated as no value: not drawn, not in the axis or tooltip, — in the table; a label with no value ≥ 0 has no row. The Overview cards show the newest period only |
 | Earnings tab | TradingView. Quarterly: scanner `earnings_fq_h`/`revenues_fq_h` (every reported quarter + the next 4 forecast quarters) | Annual and its forward years (at most 4), and the per-period report dates (8 deep): quote websocket; without it Annual is disabled. Labels are TradingView's fiscal labels (NVDA reads one year behind Statements). EPS is **adjusted, on a consensus basis**, titled "EPS (adjusted)". It differs from Statements' GAAP EPS by design (AAOI 2025: −0.26 against −0.64) |
@@ -5182,11 +5313,6 @@ revision 2: websocket fields plus the symbol-description About).
 
 **Deviations from TradingView, by rule.**
 
-- A grouped bar's inset is slot / 24 a side. TradingView's spacers (4 against an 80 bar,
-  shrinking together) make it slot / 22, so once the floor no longer holds its bars are narrower
-  than ours (measured 2026-10-24):
-  - Performance at a 950 area: 56.92 there, 57.38 here;
-  - Statistics at 1566: 74.67 there, 75.3 here.
 - The tab bar draws no Estimates pill, so under an 898 area our row keeps a pill that TradingView's
   moves into its `•••`: Earnings at areas 734 to 844 and Dividends at 631 to 741. TradingView's
   Earnings fits from 845 (re-measured 2026-10-31) and its Dividends from 742 by the same fit (the
@@ -5224,7 +5350,6 @@ revision 2: websocket fields plus the symbol-description About).
 - Earnings and Dividends (Phase 4):
   - The Earnings segment stays live while its block loads; TradingView mutes it.
   - Loading figure slots are skeleton where TradingView prints —.
-  - Earnings bars are 67.3 wide on the shared slot rule; TradingView draws 66.7.
   - The Dividends tab and Overview share one non-payer sentence, bounded by the data window.
   - Payout history Amount prints three decimals.
   - Price to earnings forward Current divides the settled close; TradingView uses the previous
@@ -5236,10 +5361,6 @@ revision 2: websocket fields plus the symbol-description About).
     stored yet each get an explicit muted line (Segments blocks and tab, Overview cards and
     section). TradingView shows the block titles over blank five-rule bands, and on Overview
     leaves the card or the section out.
-  - Large charts map a value to the rules' centres, so the band from the top rule to zero is 130
-    (LARGE_FRAME, 7.5 … 137.5); TradingView maps it to the top rule's inner edge, 129. Every
-    shipped large chart has carried this ≤0.5px difference; it is kept (AAOI 2025's stack top is
-    14.08 rather than 14.53).
   - The stacked axis spans every year the document holds; TradingView's logged-out page reads
     only its unlocked five years. KO By country reads 0–52 B by 13 B here (2012's 48.02 B total)
     and 0–48 B by 12 B there; the other sampled blocks agree.

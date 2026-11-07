@@ -263,6 +263,7 @@ test('digits count from the units place: a raw step under 1 starts at tenths', (
     step: 0.015,
     ticks: [0.06, 0.045, 0.03, 0.015, 0],
     zeroIndex: 4,
+    boldRuleIndex: 4,
   });
 });
 
@@ -273,25 +274,30 @@ test('both signs: the larger side takes ⌈3 × its share⌉ bands; the finer st
     step: 4,
     ticks: [12, 8, 4, 0, -4],
     zeroIndex: 3,
+    boldRuleIndex: 3,
   });
   // The Overview Annual EPS card: −1.12 is 60% of the span, 2 bands each side; 0.4 misses −1.12,
-  // so 0.6, with zero on the middle rule.
+  // so 0.6, with zero on the middle rule. The raw step is 6 × 0.1 = 0.6000000000000001, so
+  // TradingView's zero rule is 2.2e−16 and stays plain.
   assert.deepEqual(buildBoundedValueScale([0.739329, -1.116233]), {
     step: 0.6,
     ticks: [1.2, 0.6, 0, -0.6, -1.2],
     zeroIndex: 2,
+    boldRuleIndex: null,
   });
   // 2 bands each side wanting 40 (for 69) and 35 (for 65): 2 × 35 reaches both, so 35.
   assert.deepEqual(buildBoundedValueScale([65, -69]), {
     step: 35,
     ticks: [70, 35, 0, -35, -70],
     zeroIndex: 2,
+    boldRuleIndex: 2,
   });
   // The negative side larger with 3 bands: zero on the second rule.
   assert.deepEqual(buildBoundedValueScale([0.2, -1]), {
     step: 0.35,
     ticks: [0.35, 0, -0.35, -0.7, -1.05],
     zeroIndex: 1,
+    boldRuleIndex: 1,
   });
   // AAOI Quarterly EPS: both sides want 0.35. The zero rule is 0, not float noise or −0.
   const quarterly = buildBoundedValueScale([1.00242, -0.31, null]);
@@ -304,6 +310,7 @@ test('one sign: zero on the bottom rule, or the top when every value is negative
     step: 0.26,
     ticks: [0, -0.26, -0.52, -0.78, -1.04],
     zeroIndex: 0,
+    boldRuleIndex: 0,
   });
   assert.ok(Object.is(buildBoundedValueScale([-0.26, -1.01]).ticks[0], 0));
   assert.equal(buildBoundedValueScale([3, 0]).zeroIndex, 4);
@@ -312,7 +319,7 @@ test('one sign: zero on the bottom rule, or the top when every value is negative
 });
 
 test('missing values are skipped; nothing finite or only zeros is 4/3/2/1/0', () => {
-  const fallback = { step: 1, ticks: [4, 3, 2, 1, 0], zeroIndex: 4 };
+  const fallback = { step: 1, ticks: [4, 3, 2, 1, 0], zeroIndex: 4, boldRuleIndex: 4 };
   assert.deepEqual(buildBoundedValueScale([]), fallback);
   assert.deepEqual(buildBoundedValueScale([null, undefined, Number.NaN, Infinity]), fallback);
   assert.deepEqual(buildBoundedValueScale([0, 0, null]), fallback);
@@ -320,6 +327,79 @@ test('missing values are skipped; nothing finite or only zeros is 4/3/2/1/0', ()
     buildBoundedValueScale([null, 35.11, Number.NaN]),
     buildBoundedValueScale([35.11]),
   );
+});
+
+/**
+ * TradingView's Overview cards, read live 2026-11-06 at 1916 (logged out, in-chart Financials):
+ * each EPS card's highest and lowest value over its five columns, and whether its zero rule was
+ * the bold `boldLine` with a bold 0.00. TradingView's `HIGHLIGHT_ZERO_LINE` bolds a rule whose
+ * value is exactly 0, adding the rule values up in floating point.
+ */
+const TRADINGVIEW_ZERO_RULES: ReadonlyArray<{
+  card: string;
+  values: [number, number];
+  ticks: string[];
+  boldRuleIndex: number | null;
+}> = [
+  // 6 × 0.1 = 0.6000000000000001: the middle rule is 2.2e−16.
+  {
+    card: 'AAOI Annual EPS',
+    values: [0.740243, -1.116233],
+    ticks: ['1.20', '0.60', '0.00', '−0.60', '−1.20'],
+    boldRuleIndex: null,
+  },
+  {
+    card: 'AAOI Quarterly EPS',
+    values: [0.5542, -0.1091],
+    ticks: ['0.60', '0.40', '0.20', '0.00', '−0.20'],
+    boldRuleIndex: 3,
+  },
+  {
+    card: 'INTC Annual EPS',
+    values: [1.959194, -0.142445],
+    ticks: ['2.10', '1.40', '0.70', '0.00', '−0.70'],
+    boldRuleIndex: null,
+  },
+  {
+    card: 'INTC Quarterly EPS',
+    values: [0.52, 0.018967],
+    ticks: ['0.60', '0.45', '0.30', '0.15', '0.00'],
+    boldRuleIndex: 4,
+  },
+  {
+    card: 'KO Annual EPS',
+    values: [3.339367, 2.48],
+    ticks: ['3.60', '2.70', '1.80', '0.90', '0.00'],
+    boldRuleIndex: 4,
+  },
+  // All negative, zero on the top rule: −6.8 plus 4 × 1.7000000000000002 is 8.9e−16.
+  {
+    card: 'RIVN Annual EPS',
+    values: [-2.11086, -6.553261],
+    ticks: ['0.00', '−1.70', '−3.40', '−5.10', '−6.80'],
+    boldRuleIndex: null,
+  },
+  {
+    card: 'RIVN Quarterly EPS',
+    values: [-0.473019, -0.708447],
+    ticks: ['0.00', '−0.20', '−0.40', '−0.60', '−0.80'],
+    boldRuleIndex: 0,
+  },
+  {
+    card: 'LCID Annual EPS',
+    values: [-9.873, -15.1],
+    ticks: ['0.00', '−4.00', '−8.00', '−12.00', '−16.00'],
+    boldRuleIndex: 0,
+  },
+];
+
+test("the zero rule is bold only where TradingView's arithmetic lands it on 0", () => {
+  for (const { card, values, ticks, boldRuleIndex } of TRADINGVIEW_ZERO_RULES) {
+    assert.deepEqual(printFigures(values), ticks, card);
+    assert.equal(buildBoundedValueScale(values).boldRuleIndex, boldRuleIndex, card);
+  }
+  // Zero on the bottom rule is always bold, whatever the step.
+  assert.equal(buildBoundedValueScale([0.71, 0.3]).boldRuleIndex, 4);
 });
 
 test('percent labels print at the decimals their rules need', () => {

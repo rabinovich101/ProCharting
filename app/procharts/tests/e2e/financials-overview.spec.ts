@@ -1,6 +1,11 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import {
+  ceilToLayoutUnit,
+  layoutBarColumns,
+  resolveBarColumnOptions,
+} from '../../features/financials/lib/column-layout';
+import {
   createFinancialsSequence,
   fulfilFinancialsJson,
   installFinancialsFixtureClock,
@@ -216,11 +221,12 @@ test.describe('signed in', () => {
     await expect(byCountry.locator('.fin-meta')).toHaveText('Period: 2025');
     await expect(byCountry.locator('.fin-chip')).toHaveText(['China', 'Taiwan', 'United States']);
 
-    // Earnings: Quarterly by default (tv-08); Annual from the quote document.
+    // Earnings: Annual by default, as TradingView's logged out (2026-11-06); Annual from the quote
+    // document.
     for (const title of ['Revenue', 'Earnings']) {
       const card = overviewCard(page, title);
-      await expect(card.getByRole('button', { name: 'Annual' })).toBeEnabled();
-      await expect(card.getByRole('button', { name: 'Quarterly' })).toHaveAttribute(
+      await expect(card.getByRole('button', { name: 'Quarterly' })).toBeEnabled();
+      await expect(card.getByRole('button', { name: 'Annual' })).toHaveAttribute(
         'aria-pressed',
         'true',
       );
@@ -291,7 +297,7 @@ test.describe('signed in', () => {
     ).toHaveAttribute('aria-pressed', 'true');
   });
 
-  test('an Earnings card switches to Annual: the four newest years and the next, dated', async ({
+  test('an Earnings card opens on Annual: the four newest years and the next, dated', async ({
     page,
   }) => {
     await installFinancialsMocks(page);
@@ -299,9 +305,11 @@ test.describe('signed in', () => {
 
     const revenue = overviewCard(page, 'Revenue');
     const chart = revenue.locator('svg.fin-chart');
-    await expect(chart).toContainText("Q3 '26");
-    // TradingView's axis rule over every point: tv-08's Quarterly axes, then the gallery's Annual.
+    // TradingView's axis rule over every point: tv-08's Quarterly axes, then the gallery's Annual,
+    // the mode TradingView opens on.
     const axisLabels = (card: Locator) => card.locator('svg.fin-chart text[text-anchor="end"]');
+    await revenue.getByRole('button', { name: 'Quarterly' }).click();
+    await expect(chart).toContainText("Q3 '26");
     await expect(axisLabels(revenue)).toHaveText([
       /^280\.00\sM$/,
       /^210\.00\sM$/,
@@ -349,14 +357,15 @@ test.describe('signed in', () => {
 
     // The other card keeps its own mode, and the EPS card its meta in both.
     const earnings = overviewCard(page, 'Earnings');
-    await expect(earnings.getByRole('button', { name: 'Quarterly' })).toHaveAttribute(
+    await expect(earnings.getByRole('button', { name: 'Annual' })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
-    await expect(axisLabels(earnings)).toHaveText(['0.16', '0.08', '0.00', '−0.08', '−0.16']);
-    await earnings.getByRole('button', { name: 'Annual' }).click();
     await expect(earnings.locator('.fin-meta')).toHaveText('Next: Nov 5, 2026');
     await expect(axisLabels(earnings)).toHaveText(['1.20', '0.60', '0.00', '−0.60', '−1.20']);
+    await earnings.getByRole('button', { name: 'Quarterly' }).click();
+    await expect(earnings.locator('.fin-meta')).toHaveText('Next: Nov 5, 2026');
+    await expect(axisLabels(earnings)).toHaveText(['0.16', '0.08', '0.00', '−0.08', '−0.16']);
   });
 
   test('before the quote document: Annual disabled, Quarterly dated as in Phase 3', async ({
@@ -424,6 +433,47 @@ test.describe('signed in', () => {
         .click();
       await expect(sectionTab(page, tab)).toHaveAttribute('aria-selected', 'true');
     }
+  });
+
+  // TradingView's section title arrow (re-measured 2026-11-01 at 801, 1101 and 1916, both themes):
+  // a 6 × 11 glyph centred in an 18 × 18 slot that starts where the text ends, on vertical-align
+  // middle. Its height on the line follows the font's x-height, so only x is pinned.
+  test("a section title's arrow is TradingView's glyph, right after the text", async ({ page }) => {
+    await installFinancialsMocks(page);
+    await openOverview(page, 'STOCK:AAOI');
+    const link = financialsView(page)
+      .getByRole('heading', { level: 2, name: 'Valuation' })
+      .getByRole('button');
+    await expect(link).toBeVisible();
+    const read = await link.evaluate((button) => {
+      const svg = button.querySelector('svg')!;
+      const range = document.createRange();
+      range.selectNodeContents(button.firstChild!);
+      const text = range.getBoundingClientRect();
+      const box = svg.getBoundingClientRect();
+      const title = button.getBoundingClientRect();
+      return {
+        viewBox: svg.getAttribute('viewBox'),
+        d: [...svg.querySelectorAll('path')].map((path) => path.getAttribute('d')),
+        size: [box.width, box.height],
+        slot: [
+          Math.round((box.left - text.right) * 100) / 100,
+          Math.round((title.right - box.right) * 100) / 100,
+        ],
+        verticalAlign: getComputedStyle(svg).verticalAlign,
+        insideTitle: box.top >= title.top && box.bottom <= title.bottom,
+        ink: getComputedStyle(svg).color === getComputedStyle(button).color,
+      };
+    });
+    expect(read).toEqual({
+      viewBox: '0 0 6 11',
+      d: ['M1.6 10.96 0 9.66l3.26-3.7L0 2.26 1.6.96l4.4 5-4.4 5Z'],
+      size: [6, 11],
+      slot: [6, 6],
+      verticalAlign: 'middle',
+      insideTitle: true,
+      ink: true,
+    });
   });
 
   // TradingView (re-measured 2026-11-01, AAOI and SPY in-chart at 1101 and 1916): no text in the
@@ -614,7 +664,7 @@ test.describe('signed in', () => {
       'Dividends per share (FY)',
       'Dividend yield (FY) %',
     ]);
-    await expect(history.locator('path.fin-mark')).toHaveCount(5);
+    await expect(history.locator('rect.fin-mark')).toHaveCount(5);
     await expect(history.locator('circle.fin-point')).toHaveCount(5);
     // Annual only: no toggle.
     await expect(history.getByRole('group', { name: 'Period' })).toHaveCount(0);
@@ -674,7 +724,7 @@ test.describe('signed in', () => {
     await expect(
       overviewCard(page, 'Financial position analysis').locator('.fin-unavailable'),
     ).toHaveText("This company's TradingView figures have no current/non-current split.");
-    await expect(overviewCard(page, 'Dividend history').locator('path.fin-mark')).toHaveCount(5);
+    await expect(overviewCard(page, 'Dividend history').locator('rect.fin-mark')).toHaveCount(5);
     // Every built tab has TradingView's data: the chevrons stay.
     await expect(sectionChevrons(page)).toHaveText(LINKED_SECTIONS);
   });
@@ -802,7 +852,7 @@ test.describe('signed in', () => {
 
     await expect(loadingSection(page, 'Dividends')).toBeVisible();
     await expect(overviewCard(page, 'Performance').locator('svg.fin-chart')).toBeVisible();
-    await expect(overviewCard(page, 'Dividend history').locator('path.fin-mark')).toHaveCount(5, {
+    await expect(overviewCard(page, 'Dividend history').locator('rect.fin-mark')).toHaveCount(5, {
       timeout: 10_000,
     });
   });
@@ -1114,12 +1164,12 @@ test.describe('signed in', () => {
     await openOverview(page, 'STOCK:AAOI');
     await page.evaluate(() => document.fonts.ready);
     const performance = overviewCard(page, 'Performance').locator('svg.fin-chart');
-    await expect(performance.locator('path.fin-mark').first()).toBeVisible();
+    await expect(performance.locator('rect.fin-mark').first()).toBeVisible();
     const axis = await performance.evaluate((svg) => {
       const width = (svg as SVGSVGElement).viewBox.baseVal.width;
       const plotRight = Math.max(
-        ...[...svg.querySelectorAll('line.fin-grid, line.fin-baseline')].map((line) =>
-          Number(line.getAttribute('x2')),
+        ...[...svg.querySelectorAll('rect.fin-grid, rect.fin-baseline')].map(
+          (rule) => Number(rule.getAttribute('x')) + Number(rule.getAttribute('width')),
         ),
       );
       const values = [...svg.querySelectorAll('text.is-value')].filter(
@@ -1131,12 +1181,13 @@ test.describe('signed in', () => {
         valueTracking: [...new Set(values.map((text) => getComputedStyle(text).letterSpacing))],
         yearTracking: [...new Set(years.map((text) => getComputedStyle(text).letterSpacing))],
         column: width - 16 - plotRight,
-        widest: Math.ceil(widest * 10) / 10,
+        widest: Math.ceil(widest * 64 - 1e-4) / 64,
       };
     });
     expect(axis.valueTracking).toEqual(['0.4px']);
     expect(axis.yearTracking).toEqual(['normal']);
-    expect(axis.column).toBeCloseTo(axis.widest, 1);
+    // The label column is rounded up to a layout unit; the grid's end is written to two decimals.
+    expect(Math.abs(axis.column - axis.widest)).toBeLessThanOrEqual(0.005);
 
     // At a 451 area "Expenses & adjustments" breaks inside its 2px insets, in any font.
     await page.setViewportSize({ width: 801, height: 1038 });
@@ -1145,9 +1196,9 @@ test.describe('signed in', () => {
     await expect
       .poll(() =>
         conversion.evaluate((svg) => {
-          const plot = [...svg.querySelectorAll('line.fin-grid, line.fin-baseline')].map((line) => [
-            Number(line.getAttribute('x1')),
-            Number(line.getAttribute('x2')),
+          const plot = [...svg.querySelectorAll('rect.fin-grid, rect.fin-baseline')].map((rule) => [
+            Number(rule.getAttribute('x')),
+            Number(rule.getAttribute('x')) + Number(rule.getAttribute('width')),
           ])[0];
           const pitch = (plot[1] - plot[0]) / 5;
           return [...svg.querySelectorAll('text.is-category')].every((text) => {
@@ -1167,7 +1218,8 @@ test.describe('signed in', () => {
 
   // TradingView's in-chart bar spacing (DESIGN.md § Financials view, Layout): the column gap and
   // the spacer floor follow the analysis area, 24 and 1 at 300-701, 32 and 2 at 702-957, 48 and 2
-  // from 958. Each card's bars are checked against the rule at its own pitch.
+  // from 958. Each card's bars are checked against Chromium's layout of TradingView's columns
+  // (`layoutBarColumns`) on its own plot, the label columns rounded up to a layout unit.
   test("grouped bars take TradingView's in-chart gap for the analysis area", async ({ page }) => {
     await installFinancialsMocks(page);
     await openOverview(page, 'STOCK:AAOI');
@@ -1184,22 +1236,28 @@ test.describe('signed in', () => {
       { windowWidth: 1307, areaWidth: 957, gap: 32, floor: 2 },
       { windowWidth: 1308, areaWidth: 958, gap: 48, floor: 2 },
     ];
-    /** The plot's pitch, the leftmost bar's offset in its column, and every bar's width. */
+    /** The plot box, its widest left and right y labels, its column count and each bar's edges. */
     const readBars = (title: string) =>
       overviewCard(page, title)
         .locator('svg.fin-chart')
         .evaluate((svg) => {
-          const grid = svg.querySelector('line.fin-grid')!;
-          const plotLeft = Number(grid.getAttribute('x1'));
-          const columnCount = svg.querySelectorAll('text[text-anchor="middle"]').length;
-          const pitch = (Number(grid.getAttribute('x2')) - plotLeft) / columnCount;
-          const boxes = Array.from(svg.querySelectorAll<SVGPathElement>('path.fin-mark'), (path) =>
-            path.getBBox(),
+          const boxWidth = svg.getBoundingClientRect().width;
+          const widest = (isLeft: boolean) =>
+            Math.max(
+              0,
+              ...Array.from(svg.querySelectorAll<SVGTextElement>('text.is-value'))
+                .filter((text) => Number(text.getAttribute('x')) < boxWidth / 2 === isLeft)
+                .map((text) => text.getComputedTextLength()),
+            );
+          const boxes = Array.from(svg.querySelectorAll<SVGRectElement>('rect.fin-mark'), (mark) =>
+            mark.getBBox(),
           );
           return {
-            pitch,
-            offset: Math.min(...boxes.map((box) => box.x)) - plotLeft,
-            widths: boxes.map((box) => box.width),
+            boxWidth,
+            leftLabel: widest(true),
+            rightLabel: widest(false),
+            columnCount: svg.querySelectorAll('text[text-anchor="middle"]').length,
+            edges: boxes.map((box) => ({ left: box.x, right: box.x + box.width })),
           };
         });
     for (const { windowWidth, areaWidth, gap, floor } of areas) {
@@ -1209,33 +1267,135 @@ test.describe('signed in', () => {
         .toBe(areaWidth);
       for (const { title, seriesCount, isAbutting } of cards) {
         await overviewCard(page, title).scrollIntoViewIfNeeded();
-        // How far the drawn bars stand from the rule: slot = (pitch − gap) / n, inset
-        // max(floor, slot / 24) a side (none when abutting), at least 3px; past 80, or wider than
-        // the column at 3px (Performance's two cards at 958), the group centres.
+        // How far the drawn bars stand from TradingView's: the area's gap as padding, spacers 4
+        // shrinking to the floor (none when abutting), bars 80 shrinking to 3 or centred, every
+        // width a layout unit; each edge then on a whole pixel, as Chromium paints the bar boxes.
+        expect(resolveBarColumnOptions(gap, 'content', 1, isAbutting).spacerFloor).toBe(
+          isAbutting ? 0 : floor,
+        );
         await expect
           .poll(async () => {
-            const { pitch, offset, widths } = await readBars(title);
-            const slot = (pitch - gap) / seriesCount;
-            const inset = isAbutting ? 0 : Math.max(floor, slot / 24);
-            const isCapped = slot - 2 * inset > 80;
-            const width = isCapped ? 80 : Math.max(slot - 2 * inset, 3);
-            const expectedOffset = isCapped
-              ? (pitch - 80 * seriesCount) / 2
-              : (pitch - seriesCount * (width + 2 * inset)) / 2 + inset;
+            const { boxWidth, leftLabel, rightLabel, columnCount, edges } = await readBars(title);
+            const plotLeft = leftLabel > 0 ? ceilToLayoutUnit(leftLabel, 1) + 16 : 0;
+            const plotWidth = boxWidth - 16 - ceilToLayoutUnit(rightLabel, 1) - plotLeft;
+            const expected = layoutBarColumns(
+              plotWidth,
+              columnCount,
+              seriesCount,
+              resolveBarColumnOptions(gap, 'content', 1, isAbutting),
+            ).flatMap((column) =>
+              column.bars.map((bar) => ({
+                left: Math.round(plotLeft + bar.x),
+                right: Math.round(plotLeft + bar.x + bar.width),
+              })),
+            );
             return Math.max(
-              Math.abs(offset - expectedOffset),
-              ...widths.map((drawn) => Math.abs(drawn - width)),
+              ...edges.map(({ left, right }) => {
+                const centre = (left + right) / 2;
+                const match = expected.find((bar) => bar.left <= centre && centre <= bar.right);
+                return match
+                  ? Math.max(Math.abs(left - match.left), Math.abs(right - match.right))
+                  : Number.POSITIVE_INFINITY;
+              }),
             );
           }, `${title} at a ${areaWidth}px area`)
           .toBeLessThanOrEqual(0.02);
       }
     }
-    // At 451 the bars are TradingView's size, no longer the desktop rule's 1px (TradingView 14.61).
+    // At 451 the bars are TradingView's size, no longer the desktop rule's 1px: TradingView's
+    // 14.61 paints 14 or 15 pixels wide.
     await page.setViewportSize({ width: 801, height: 1038 });
     await overviewCard(page, 'Performance').scrollIntoViewIfNeeded();
     await expect
-      .poll(async () => Math.min(...(await readBars('Performance')).widths))
-      .toBeGreaterThan(14);
+      .poll(async () =>
+        Math.min(...(await readBars('Performance')).edges.map(({ left, right }) => right - left)),
+      )
+      .toBeGreaterThanOrEqual(14);
+  });
+
+  // TradingView's DetailsChart (AAOI and KO, re-measured 2026-11-01): values map onto its 129px
+  // pane between the outer rules (value rows 8 / 40.25 / 72.5 / 104.75 / 137), and a card's 13px y
+  // labels centre half a pixel over their row. A card bolds its zero rule and 0.00 where
+  // TradingView's float arithmetic lands that rule on exactly 0 (re-measured 2026-11-06): AAOI's
+  // Quarterly EPS (−0.16 … 0.16, a step of 0.08) bolds its middle rule, its Annual EPS (−1.20 …
+  // 1.20, a step of 0.6000000000000001) keeps five grid rules and a regular 0.00. Its rules are
+  // centred on its rule boxes (7.5 / 40 / 72.5 / 105 / 137.5), and its bar boxes paint on whole
+  // pixels: Performance's bars start on row 105 (the 104.75 zero row, rounded half up).
+  test("cards draw on TradingView's value and label rows; the EPS card bolds zero only on an exact 0", async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await openOverview(page, 'STOCK:AAOI');
+    const readFrame = (title: string) =>
+      overviewCard(page, title)
+        .locator('svg.fin-chart')
+        .evaluate((svg) => ({
+          labelRows: [
+            ...new Set(
+              Array.from(svg.querySelectorAll('text.is-value'), (text) =>
+                Number(text.getAttribute('y')),
+              ),
+            ),
+          ].sort((a, b) => a - b),
+          // The baseline's 1px box: its top row at a pixel ratio of 1.
+          baselines: Array.from(svg.querySelectorAll('rect.fin-baseline'), (rule) =>
+            Number(rule.getAttribute('y')),
+          ),
+          boldLabels: Array.from(svg.querySelectorAll('text.is-zero'), (text) => text.textContent),
+          // Each bar's square end: its clip rect's (BarMark) edge away from the rounded end.
+          barStarts: [
+            ...new Set(
+              Array.from(svg.querySelectorAll('rect.fin-mark'), (mark) => {
+                const clipId = mark.getAttribute('clip-path')?.slice(5, -1);
+                const clip = clipId && svg.querySelector(`[id="${clipId}"] rect`);
+                const y = Number(mark.getAttribute('y'));
+                if (!clip) return y + Number(mark.getAttribute('height'));
+                const top = Number(clip.getAttribute('y'));
+                return y < top ? top : top + Number(clip.getAttribute('height'));
+              }),
+            ),
+          ],
+        }));
+    const cardLabelRows = [7.5, 39.75, 72, 104.25, 136.5];
+    await overviewCard(page, 'Performance').scrollIntoViewIfNeeded();
+    await expect(overviewCard(page, 'Performance').locator('rect.fin-mark').first()).toBeVisible();
+    // Performance: zero on the value axis' 4th row, bars of both signs start on it.
+    expect(await readFrame('Performance')).toEqual({
+      labelRows: cardLabelRows,
+      baselines: [105],
+      boldLabels: ['0.00'],
+      barStarts: [105],
+    });
+    for (const title of ['Revenue', 'Earnings']) {
+      await overviewCard(page, title).scrollIntoViewIfNeeded();
+      await expect(overviewCard(page, title).locator('circle.fin-ring').first()).toBeVisible();
+    }
+    expect(await readFrame('Revenue')).toEqual({
+      labelRows: cardLabelRows,
+      baselines: [137],
+      boldLabels: ['0.00'],
+      barStarts: [],
+    });
+    // Annual (the card's default): 6 × 0.1 leaves float noise on the middle rule, plain.
+    expect(await readFrame('Earnings')).toEqual({
+      labelRows: cardLabelRows,
+      baselines: [],
+      boldLabels: [],
+      barStarts: [],
+    });
+    await overviewCard(page, 'Earnings')
+      .getByRole('button', { name: 'Quarterly', exact: true })
+      .click();
+    await expect(
+      overviewCard(page, 'Earnings').locator('text.is-value').filter({ hasText: '0.16' }).first(),
+    ).toBeVisible();
+    // Quarterly: the middle rule is exactly 0.
+    expect(await readFrame('Earnings')).toEqual({
+      labelRows: cardLabelRows,
+      baselines: [72],
+      boldLabels: ['0.00'],
+      barStarts: [],
+    });
   });
 
   test('About: Show more expands the text, Show less 8px under it collapses it', async ({

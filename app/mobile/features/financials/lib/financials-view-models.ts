@@ -68,6 +68,7 @@ export {
   FUND_DIVIDENDS_FRAME,
   LARGE_FRAME,
   PERIOD_LABEL_WRAP_PITCH,
+  readLabelRow,
   readRuleRow,
   resolvePlotSpan,
   spanValueToY,
@@ -91,6 +92,7 @@ export {
 export {
   describePeriodRange,
   PERIODS_PER_PAGE,
+  resolveChartWindow,
   resolveFirstSlot,
   resolvePageWindow,
 } from '../../../../procharts/features/financials/lib/page-window.ts';
@@ -105,7 +107,6 @@ export {
   PHONE_WINDOW_MAX_WIDTH,
   resolveBarSlotOptions,
   resolveColumnGap,
-  resolveStackedChartWindow,
   resolveStackedColumnGap,
   STACKED_BAR_RADIUS,
 } from '../../../../procharts/features/financials/lib/stacked-bars.ts';

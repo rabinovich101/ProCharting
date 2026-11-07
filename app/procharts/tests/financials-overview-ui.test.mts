@@ -80,8 +80,8 @@ test('a card keeps its mode while it has it, else falls back to the one it has',
   assert.equal(resolveCardPeriod('annual', ['quarterly']), 'quarterly');
   assert.equal(resolveCardPeriod('quarterly', ['annual']), 'annual');
   assert.equal(resolveCardPeriod('annual', []), 'annual');
-  // The Earnings cards start on Quarterly, and keep it when Annual arrives with the quote.
-  assert.equal(resolveCardPeriod('quarterly', ['quarterly']), 'quarterly');
+  // The Earnings cards start on Annual and show Quarterly until Annual arrives with the quote.
+  assert.equal(resolveCardPeriod('annual', ['quarterly']), 'quarterly');
   assert.equal(resolveCardPeriod('quarterly', ['annual', 'quarterly']), 'quarterly');
 });
 
@@ -112,12 +112,12 @@ const readEarningsCards = (model: OverviewModel) => {
   };
 };
 
-test('Earnings cards open on Quarterly; Annual is live only with the quote document', () => {
+test('Earnings cards open on Annual, as TradingView; Annual is live only with the quote document', () => {
   assert.deepEqual(readEarningsCards(buildModel(loadReadyFixture('aaoi'))), {
-    buttons: ['Annual', 'Quarterly pressed', 'Annual', 'Quarterly pressed'],
+    buttons: ['Annual pressed', 'Quarterly', 'Annual pressed', 'Quarterly'],
     chartNames: [
-      'Revenue, quarterly, actual against estimate',
-      'Earnings, quarterly, actual against estimate',
+      'Revenue, annual, actual against estimate',
+      'Earnings, annual, actual against estimate',
     ],
   });
   assert.deepEqual(readEarningsCards(buildModel(loadPrePhase4Fixture('aaoi'))).buttons, [

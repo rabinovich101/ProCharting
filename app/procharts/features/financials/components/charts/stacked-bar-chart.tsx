@@ -16,21 +16,22 @@ import {
 import type { StackedBarChartProps } from '@/features/financials/components/charts/chart-types';
 import { useAxisWidth } from '@/features/financials/components/charts/use-axis-width';
 import { useChartHover } from '@/features/financials/components/charts/use-chart-hover';
+import { useDevicePixelRatio } from '@/features/financials/components/charts/use-device-pixel-ratio';
 import { usePlotBoxWidth } from '@/features/financials/components/charts/use-plot-box';
 import { useColumnGap } from '@/features/financials/hooks/use-column-gap';
 import { AXIS_GAP, LARGE_FRAME, TOOLTIP_OFFSET } from '@/features/financials/lib/chart-frame';
-import { CENTRED_LABEL_FRAME } from '@/features/financials/lib/chart-marks';
+import { resolveChartWindow } from '@/features/financials/lib/page-window';
 import {
   buildBoundedValueScale,
   formatScaleTick,
   roundCoordinate,
+  snapToDevicePixel,
 } from '@/features/financials/lib/scale';
 import {
   describeStackedPeriodRange,
   layoutStackedBar,
   layoutStackSegments,
   listPositiveStackTotals,
-  resolveStackedChartWindow,
   STACKED_BAR_RADIUS,
 } from '@/features/financials/lib/stacked-bars';
 import { formatCompactFigure } from '@/lib/financial-number-format';
@@ -45,7 +46,7 @@ const RULE_ROWS = FRAME.ruleRows;
  * does (with the window on a phone window). Each bar stacks
  * the year's values above zero bottom-up in series order, square, inside one outline clipped to a
  * 2px top radius. The axis spans the largest positive column total of every year held, so paging
- * never moves it. Under seven years there are no pagers and the years divide the plot.
+ * never moves it. Up to seven years there are no pagers and the years divide the plot.
  */
 export function StackedBarChart({
   title,
@@ -59,12 +60,10 @@ export function StackedBarChart({
   const axisRef = useRef<SVGGElement>(null);
   const clipIdBase = `fin-stack-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const boxWidth = usePlotBoxWidth(plotBoxRef);
+  const pixelRatio = useDevicePixelRatio();
   const columnGap = useColumnGap(plotBoxRef, 'stock');
 
-  const { pageWindow, slotCount, isPaged } = resolveStackedChartWindow(
-    columns.length,
-    pageFromNewest,
-  );
+  const { pageWindow, slotCount, isPaged } = resolveChartWindow(columns.length, pageFromNewest);
   const visibleColumns = columns.slice(pageWindow.start, pageWindow.end);
   const scale = buildBoundedValueScale(listPositiveStackTotals(series, columns.length));
   const tickLabels = scale.ticks.map((tick) => formatScaleTick(tick));
@@ -124,10 +123,12 @@ export function StackedBarChart({
                 series.map((entry) => entry.values[columnIndex]),
                 scale,
                 FRAME,
+                pixelRatio,
               );
               if (stack.outline === null) return null;
-              const x = roundCoordinate(slot * pitch + bar.x);
-              const width = roundCoordinate(bar.width);
+              // The stack's edges on device pixels, as Chromium paints TradingView's `.stackWrap`.
+              const x = snapToDevicePixel(slot * pitch + bar.x, pixelRatio);
+              const width = snapToDevicePixel(slot * pitch + bar.x + bar.width, pixelRatio) - x;
               const clipId = `${clipIdBase}-c${columnIndex}`;
               return (
                 <g key={column.id}>
@@ -161,7 +162,7 @@ export function StackedBarChart({
             })}
             <g ref={axisRef}>
               <ValueAxis
-                frame={CENTRED_LABEL_FRAME}
+                frame={FRAME}
                 labels={tickLabels}
                 x={boxWidth}
                 boldIndex={null}
@@ -204,13 +205,9 @@ export function StackedBarChart({
 
   return (
     <>
-      {isPaged ? (
-        <ChartPager pageWindow={pageWindow} onPageChange={onPageChange}>
-          {plot}
-        </ChartPager>
-      ) : (
-        <div className="fin-paged">{plot}</div>
-      )}
+      <ChartPager pageWindow={pageWindow} isPaged={isPaged} onPageChange={onPageChange}>
+        {plot}
+      </ChartPager>
       <ChartLegend
         items={series.map((entry) => ({
           id: entry.rowId,

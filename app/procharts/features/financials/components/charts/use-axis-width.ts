@@ -2,7 +2,9 @@
 
 import { useLayoutEffect, useState, type RefObject } from 'react';
 
+import { useDevicePixelRatio } from '@/features/financials/components/charts/use-device-pixel-ratio';
 import { wrapAxisLabel, wrapMeasuredPeriodLabel } from '@/features/financials/lib/chart-frame';
+import { ceilToLayoutUnit } from '@/features/financials/lib/column-layout';
 
 /**
  * Runs `run` with a measure of a text's width as `sample` renders it: the text is set on a hidden
@@ -35,9 +37,10 @@ const withLabelMeasure = <T>(
 
 /**
  * A y label column as rendered: the widest `<text>` under `axisRef`, tabular figures, the bold zero
- * and the axis tracking included, rounded up to a tenth of a px. The labels sit at the SVG edge
- * whatever the plot width, so measuring them never moves them. Measured again once the fonts have
- * loaded; `labelsKey` and `isMounted` re-run it.
+ * and the axis tracking included, rounded up to a layout unit as Chromium sizes TradingView's
+ * max-content label column ("-76%" with a U+2212 minus: 32.828125, not 32.9). The labels sit at
+ * the SVG edge whatever the plot width, so measuring them never moves them. Measured again once
+ * the fonts have loaded and when the pixel ratio changes; `labelsKey` and `isMounted` re-run it.
  */
 export const useAxisWidth = (
   axisRef: RefObject<SVGGElement | null>,
@@ -45,6 +48,7 @@ export const useAxisWidth = (
   isMounted: boolean,
 ): number => {
   const [width, setWidth] = useState(0);
+  const pixelRatio = useDevicePixelRatio();
 
   useLayoutEffect(() => {
     let isCancelled = false;
@@ -55,14 +59,14 @@ export const useAxisWidth = (
       for (const label of axis.querySelectorAll('text')) {
         widest = Math.max(widest, label.getComputedTextLength());
       }
-      setWidth(Math.ceil(widest * 10) / 10);
+      setWidth(ceilToLayoutUnit(widest, pixelRatio));
     };
     handleAxisMeasure();
     void document.fonts?.ready.then(handleAxisMeasure);
     return () => {
       isCancelled = true;
     };
-  }, [labelsKey, isMounted, axisRef]);
+  }, [labelsKey, isMounted, axisRef, pixelRatio]);
 
   return width;
 };

@@ -564,16 +564,16 @@ test('bar slots: one formula for the 5-, 3- and 2-series specimens', () => {
     [111.79, 24.6],
     [140.39, 24.6],
   ]);
-  // Cash flow: same plot, 43.66 bars at +26.00, +73.66, +121.32.
+  // Cash flow: same plot, slot / 22 a side: 43.33 bars at +26.17, +73.83, +121.49.
   assert.deepEqual(rounded(layoutBarSlots(1336.9 / 7, 3)), [
-    [26, 43.66],
-    [73.66, 43.66],
-    [121.32, 43.66],
+    [26.17, 43.33],
+    [73.83, 43.33],
+    [121.49, 43.33],
   ]);
-  // Balance: plot 1344, 66 bars centred in 72 slots at +27 and +99.
+  // Balance: plot 1344, 65.45 bars in 72 slots at +27.27 and +99.27.
   assert.deepEqual(rounded(layoutBarSlots(1344 / 7, 2)), [
-    [27, 66],
-    [99, 66],
+    [27.27, 65.45],
+    [99.27, 65.45],
   ]);
   // Wide columns: bars stop at 80, abut and centre.
   assert.deepEqual(rounded(layoutBarSlots(400, 2)), [
@@ -582,7 +582,7 @@ test('bar slots: one formula for the 5-, 3- and 2-series specimens', () => {
   ]);
 });
 
-test('bar outlines: the gallery paths, from the zero rule with 2px far corners', () => {
+test('bar outlines: the gallery paths, from the zero value row with 2px far corners', () => {
   const numbersOf = (path: string | null) =>
     (path ?? '').match(/-?\d+(\.\d+)?/g)?.map(Number) ?? [];
   const assertSamePath = (actual: string | null, expected: string) => {
@@ -593,27 +593,35 @@ test('bar outlines: the gallery paths, from the zero rule with 2px far corners',
       assert.ok(Math.abs(value - expectedNumbers[index]) <= 0.011, `${actual} vs ${expected}`),
     );
   };
-  // Income, annual: plot 1336.9, zero on the 4th rule (105), 200 M per 32.5px band; 2025 is the
-  // 7th column. Revenue 455.715 M and pretax income −46.70 M from the AAOI 10-K.
+  // Income, annual: plot 1336.9, zero on the 4th value row (104.75), 200 M per 32.25px band; 2025
+  // is the 7th column. Revenue 455.715 M and pretax income −46.70 M from the AAOI 10-K; both start
+  // on the zero row, as TradingView's (its 2025 revenue bar tops out at 31.28).
   const pitch = 1336.9 / 7;
   const slots = layoutBarSlots(pitch, 5);
-  const toY = (value: number) => 105 - (value * 32.5) / 200e6;
+  const toY = (value: number) => 104.75 - (value * 32.25) / 200e6;
   assertSamePath(
-    buildBarPath(6 * pitch + slots[0].x, slots[0].width, 105, toY(455715000)),
-    'M1171.91 104.50V32.95Q1171.91 30.95 1173.91 30.95H1194.51Q1196.51 30.95 1196.51 32.95V104.50Z',
+    buildBarPath(6 * pitch + slots[0].x, slots[0].width, 104.75, toY(455715000)),
+    'M1171.91 104.75V33.27Q1171.91 31.27 1173.91 31.27H1194.51Q1196.51 31.27 1196.51 33.27V104.75Z',
   );
   assertSamePath(
-    buildBarPath(6 * pitch + slots[3].x, slots[3].width, 105, toY(-46704000)),
-    'M1257.71 105.50V110.59Q1257.71 112.59 1259.71 112.59H1280.30Q1282.30 112.59 1282.30 110.59V105.50Z',
+    buildBarPath(6 * pitch + slots[3].x, slots[3].width, 104.75, toY(-46704000)),
+    'M1257.71 104.75V110.28Q1257.71 112.28 1259.71 112.28H1280.30Q1282.30 112.28 1282.30 110.28V104.75Z',
   );
-  // Quarterly Q4 '24 operating income −6.47 M on a 100 M step: a 1.6px bar rounds by 1.6.
+  // Quarterly Q4 '24 operating income −6.47 M on a 100 M step: a 2.09px bar rounds by 2.
   assertSamePath(
-    buildBarPath(slots[2].x, slots[2].width, 72.5, 72.5 + (6.47e6 * 32.5) / 100e6),
-    'M83.19 73.00V73.00Q83.19 74.60 84.80 74.60H106.19Q107.79 74.60 107.79 73.00V73.00Z',
+    buildBarPath(slots[2].x, slots[2].width, 72.5, 72.5 + (6.47e6 * 32.25) / 100e6),
+    'M83.19 72.50V72.59Q83.19 74.59 85.19 74.59H105.79Q107.79 74.59 107.79 72.59V72.50Z',
   );
-  // Cash flow 2019 operating −1.75 M on a 220 M step is 0.26px: inside the zero rule's gap.
-  assert.equal(buildBarPath(26, 43.66, 105, 105 + (1.75e6 * 32.5) / 220e6), null);
-  assert.equal(buildBarPath(26, 43.66, 105, 105), null);
+  // Cash flow 2019 operating −1.75 M on a 220 M step is 0.26px: TradingView's 1px, its lower edge
+  // on the value. An exact 0 stands 1px on the zero row.
+  assertSamePath(
+    buildBarPath(26, 43.66, 104.75, 104.75 + (1.75e6 * 32.25) / 220e6),
+    'M26 104.01V104.01Q26 105.01 27 105.01H68.66Q69.66 105.01 69.66 104.01V104.01Z',
+  );
+  assertSamePath(
+    buildBarPath(26, 43.66, 104.75, 104.75),
+    'M26 104.75V104.75Q26 103.75 27 103.75H68.66Q69.66 103.75 69.66 104.75V104.75Z',
+  );
 });
 
 test('period modes: a filer with quarters and no fiscal year yet has Quarterly only', () => {

@@ -2,6 +2,7 @@
 
 import { useRef, useState, type CSSProperties } from 'react';
 
+import { BarMark } from '@/features/financials/components/charts/bar-mark';
 import { CategoryAxis, ChartGrid, ValueAxis } from '@/features/financials/components/charts/chart-axes';
 import { ChartLegend } from '@/features/financials/components/charts/chart-legend';
 import {
@@ -10,6 +11,7 @@ import {
 } from '@/features/financials/components/charts/chart-tooltip';
 import { useAxisWidth } from '@/features/financials/components/charts/use-axis-width';
 import { useChartHover } from '@/features/financials/components/charts/use-chart-hover';
+import { useDevicePixelRatio } from '@/features/financials/components/charts/use-device-pixel-ratio';
 import { usePlotBoxWidth } from '@/features/financials/components/charts/use-plot-box';
 import { DividendPayoutHistory } from '@/features/financials/components/dividend-payout-history';
 import { FundSection, FundUnavailableLine } from '@/features/financials/components/fund/fund-section';
@@ -20,6 +22,10 @@ import {
   TOOLTIP_OFFSET,
   valueToY,
 } from '@/features/financials/lib/chart-frame';
+import {
+  layoutBarColumns,
+  resolveBarColumnOptions,
+} from '@/features/financials/lib/column-layout';
 import type { FundDocumentState } from '@/features/financials/lib/fund/fund-document';
 import {
   buildFundDividendColumns,
@@ -28,13 +34,11 @@ import {
   type FundDividendColumn,
 } from '@/features/financials/lib/fund/fund-payouts';
 import {
-  buildBarPath,
   buildBoundedValueScale,
   formatScaleTick,
-  layoutBarSlots,
+  readBarBox,
   roundCoordinate,
 } from '@/features/financials/lib/scale';
-import { resolveBarSlotOptions } from '@/features/financials/lib/stacked-bars';
 
 import type { TradingViewFundDocument } from '../../../../../../packages/scanner-core/src/financials/document.ts';
 
@@ -56,17 +60,23 @@ function FundDividendsChart({ columns, currency }: FundDividendsChartProps) {
   const boxRef = useRef<HTMLDivElement>(null);
   const axisRef = useRef<SVGGElement>(null);
   const boxWidth = usePlotBoxWidth(boxRef);
+  const pixelRatio = useDevicePixelRatio();
   const hasPlot = boxWidth > 0;
   const scale = buildBoundedValueScale(columns.map((column) => column.amount));
   const labels = scale.ticks.map((tick) => formatScaleTick(tick, 'ratio', scale.step));
   const axisWidth = useAxisWidth(axisRef, labels.join('|'), hasPlot);
   const plot = resolvePlotSpan(boxWidth, null, axisWidth);
   const pitch = columns.length > 0 ? plot.width / columns.length : 0;
-  // The bars take the column gap and spacer floor of TradingView's fund Profile for the area
-  // (Layout, Phone).
+  // The columns as Chromium lays TradingView's out, sized from their bars, with the column gap and
+  // spacer floor of its fund Profile for the area (Layout, Phone).
   const columnGap = useColumnGap(boxRef, 'fund');
-  const [slot] = layoutBarSlots(pitch, 1, resolveBarSlotOptions(columnGap));
-  const zeroY = frame.gridRows[scale.zeroIndex];
+  const barColumns = layoutBarColumns(
+    plot.width,
+    columns.length,
+    1,
+    resolveBarColumnOptions(columnGap, 'content', pixelRatio),
+  );
+  const zeroY = valueToY(frame, scale, 0);
   const columnCenter = (index: number) => plot.left + (index + 0.5) * pitch;
   const { hoveredSlot, handlePointerMove, handlePointerLeave } = useChartHover({
     pitch,
@@ -111,19 +121,22 @@ function FundDividendsChart({ columns, currency }: FundDividendsChartProps) {
                 />
               )}
               <ChartGrid frame={frame} x1={plot.left} x2={plot.left + plot.width} baselineIndex={null} />
-              {slot
-                ? columns.map((column, index) => {
-                    const path = buildBarPath(
-                      plot.left + index * pitch + slot.x,
+              {columns.map((column, index) => {
+                const slot = barColumns[index]?.bars[0];
+                return slot ? (
+                  <BarMark
+                    key={column.id}
+                    style={MARK_STYLE}
+                    box={readBarBox(
+                      plot.left + slot.x,
                       slot.width,
                       zeroY,
                       valueToY(frame, scale, column.amount),
-                    );
-                    return path ? (
-                      <path key={column.id} className="fin-mark" style={MARK_STYLE} d={path} />
-                    ) : null;
-                  })
-                : null}
+                      { pixelRatio },
+                    )}
+                  />
+                ) : null;
+              })}
               <g ref={axisRef}>
                 <ValueAxis frame={frame} labels={labels} x={boxWidth} boldIndex={null} />
               </g>

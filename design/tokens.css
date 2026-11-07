@@ -436,13 +436,16 @@
   --fin-rule-strong: #464646;                                          /* search ring, divider, pagers, menu and holdings rules */
   /* TradingView's fund list and table rows (re-measured 2026-10-31 at 1916). */
   --fin-rule-soft: #1a1a1a;                                            /* Top 10, Returns, list and holdings rows */
-  /* TradingView's chart grid and letter logo (re-measured 2026-10-31 at 1916 and 801). */
-  --fin-chart-grid: #1a1a1a;                                           /* chart grid rules               */
+  /* TradingView's letter logo (re-measured 2026-10-31 at 1916 and 801) and chart grid
+     (`--color-cold-gray-800`, re-measured 2026-11-06 at 801, 1101, 1301 and 1916). */
+  --fin-chart-grid: #222222;                                           /* chart grid rules               */
   --fin-logo-bg: #1a1a1a;                                              /* letter logo circle             */
   --fin-logo-ink: #636363;                                             /* letter logo letter             */
   /* TradingView's ::selection fill (re-measured 2026-11-01, in-chart at 1916 and on the phone
      pages at 402); selected text keeps its own ink. */
   --fin-selection: #143a87;                                            /* selected text                  */
+  /* TradingView's waterfall hatch stripe (re-measured 2026-11-01, AAOI at 1301 and 1916). */
+  --fin-bar-hatch: #0c3299;                                            /* hatched subtotal stripe        */
   --fin-fill: #1a1a1a;                                                 /* pill rest, segment track, skeleton */
   --fin-fill-hover: #2b2b2b;
   /* TradingView's dark committed pill (re-measured 2026-10-27): #f2f2f2 with black ink. */
@@ -572,6 +575,7 @@
   --fin-logo-bg: #ebebeb;
   --fin-logo-ink: #ffffff;
   --fin-selection: #bbd9fb;
+  --fin-bar-hatch: #bbd9fb;
   --fin-fill: #f2f2f2;
   --fin-fill-hover: #ebebeb;
   --fin-pill-active-bg: #1a1a1a;

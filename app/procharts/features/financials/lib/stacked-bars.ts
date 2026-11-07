@@ -1,13 +1,18 @@
 /**
  * The Segments tab's stacked bars (design/DESIGN.md § Financials view, Charts; financials-segments.html):
- * TradingView's bar width and column gap (every bar chart's), the page window (no pagers under seven
- * columns), the positive column totals the axis spans, and one column's stack. Pure, so the
- * specimens' numbers are unit-tested.
+ * TradingView's bar width and column gap (every bar chart's), the positive column totals the axis
+ * spans, and one column's stack. Its page window is every large chart's (`resolveChartWindow`).
+ * Pure, so the specimens' numbers are unit-tested.
  */
-import type { ChartColumn, PageWindow } from '../types.ts';
-import { LARGE_FRAME, readRuleRow, valueToY, type ChartFrame } from './chart-frame.ts';
-import { describePeriodRange, PERIODS_PER_PAGE, resolvePageWindow } from './page-window.ts';
-import { roundCoordinate, type BarSlotOptions, type ValueScale } from './scale.ts';
+import type { ChartColumn } from '../types.ts';
+import { LARGE_FRAME, valueToY, type ChartFrame } from './chart-frame.ts';
+import { describePeriodRange } from './page-window.ts';
+import {
+  roundCoordinate,
+  snapToDevicePixel,
+  type BarSlotOptions,
+  type ValueScale,
+} from './scale.ts';
 
 /**
  * The phone breakpoint (design/DESIGN.md § Breakpoints, Mobile ≤ 767px). globals.css applies the
@@ -42,8 +47,6 @@ const AREA_COLUMN_GAPS: readonly { minWidth: number; gap: number }[] = [
 ];
 const NARROWEST_COLUMN_GAP = 16;
 
-/** The base stops this far above the zero rule, as every bar does. */
-const STACK_BASE_GAP = 0.5;
 /** The outline runs this far under the base, so only its top corners round. */
 const OUTLINE_OVERHANG = 4;
 
@@ -87,8 +90,7 @@ export const resolveColumnGap = ({
 /**
  * Grouped bars at a column gap, as TradingView draws them: each bar stands between two spacers
  * that shrink with it, floored at half its least gap between bars (4 at a gap of 32 or 48, 2 at
- * 24, none at 16). So the padding is half the column gap and the inset max(floor, slot / 24);
- * TradingView's spacers make it slot / 22, a tenth of a px apart at 390.
+ * 24, none at 16). So the padding is half the column gap and the inset max(floor, slot / 22).
  */
 export const resolveBarSlotOptions = (columnGap: number): BarSlotOptions => ({
   columnPadding: columnGap / 2,
@@ -108,36 +110,6 @@ export interface StackedBarSlot {
 export const layoutStackedBar = (pitch: number, gap: number): StackedBarSlot => {
   const width = Math.min(Math.max(pitch - gap, STACKED_BAR_MIN_WIDTH), STACKED_BAR_MAX_WIDTH);
   return { x: (pitch - width) / 2, width };
-};
-
-export interface StackedChartWindow {
-  pageWindow: PageWindow;
-  /** Column slots across the plot: seven a page, or every column of a shorter history. */
-  slotCount: number;
-  /** Seven columns or more: the pagers frame the plot. */
-  isPaged: boolean;
-}
-
-/**
- * Seven columns a page from the newest. A shorter history has no pagers: the plot takes their
- * space and its columns divide it (ACHR's one year is one column across the whole plot).
- */
-export const resolveStackedChartWindow = (
-  columnCount: number,
-  pageFromNewest: number,
-): StackedChartWindow => {
-  if (columnCount >= PERIODS_PER_PAGE) {
-    return {
-      pageWindow: resolvePageWindow(columnCount, pageFromNewest),
-      slotCount: PERIODS_PER_PAGE,
-      isPaged: true,
-    };
-  }
-  return {
-    pageWindow: { page: 0, start: 0, end: columnCount, hasEarlier: false, hasLater: false },
-    slotCount: Math.max(columnCount, 1),
-    isPaged: false,
-  };
 };
 
 /** "2019 to 2025"; one year reads as the year alone ("2025"), not "2025 to 2025". */
@@ -181,23 +153,30 @@ export interface StackLayout {
 
 /**
  * One column's stack: its values above zero (null, zero and negative draw nothing) stacked
- * bottom-up in series order from the base, 0.5 above the zero rule. Segments are square and
- * touch. A value no taller than the gap left under it draws nothing, as a bar does. AAOI 2025 on
- * 0–480 M: boundaries 71.11 / 18.12 / 14.41 / 14.08 from the base at 137.
+ * bottom-up in series order from the zero value row. Segments are square and touch. A segment
+ * that rounds to no height draws nothing: TradingView's stacks have no 1px minimum. AAOI 2025 on
+ * 0 to 480 M: boundaries 71.12 / 18.54 / 14.85 / 14.53 from the base at 137, TradingView's top.
+ * With a pixel ratio every boundary snaps to device pixels, as Chromium paints TradingView's
+ * segment boxes: 71 / 19 / 15 at 1, the 0.32px top segment gone.
  */
 export const layoutStackSegments = (
   values: readonly (number | null | undefined)[],
   scale: ValueScale,
   frame: ChartFrame = LARGE_FRAME,
+  pixelRatio?: number,
 ): StackLayout => {
-  const base = roundCoordinate(readRuleRow(frame, scale.zeroIndex) - STACK_BASE_GAP);
+  const toRow = (value: number) =>
+    pixelRatio === undefined
+      ? roundCoordinate(valueToY(frame, scale, value))
+      : snapToDevicePixel(valueToY(frame, scale, value), pixelRatio);
+  const base = toRow(0);
   const segments: StackSegment[] = [];
   let total = 0;
   let bottom = base;
   values.forEach((value, seriesIndex) => {
     if (typeof value !== 'number' || !(value > 0)) return;
     total += value;
-    const top = roundCoordinate(valueToY(frame, scale, total));
+    const top = toRow(total);
     if (top >= bottom) return;
     segments.push({ seriesIndex, top, bottom });
     bottom = top;

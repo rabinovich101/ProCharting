@@ -38,14 +38,17 @@
 
   <!-- Icon sprite. Every financials-*.html page carries this same block verbatim. -->
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-    <symbol id="i-back" viewBox="0 0 28 28"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" d="M14 4.5 6.5 7.6v6.2c0 4.5 3.2 8.2 7.5 9.7 4.3-1.5 7.5-5.2 7.5-9.7V7.6L14 4.5Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" d="M11 10.5v7M17 9v7"/><rect x="9.5" y="12" width="3" height="4" rx=".5" fill="none" stroke="currentColor"/><rect x="15.5" y="11" width="3" height="3.5" rx=".5" fill="none" stroke="currentColor"/></symbol>
-    <symbol id="i-search" viewBox="0 0 28 28"><circle cx="12.5" cy="12.5" r="6" fill="none" stroke="currentColor" stroke-width="1.4"/><path stroke="currentColor" stroke-width="1.4" stroke-linecap="round" d="m17 17 4.5 4.5"/></symbol>
-    <symbol id="i-share" viewBox="0 0 28 28"><circle cx="18.5" cy="8.5" r="2.5" fill="none" stroke="currentColor"/><circle cx="9.5" cy="14" r="2.5" fill="none" stroke="currentColor"/><circle cx="18.5" cy="19.5" r="2.5" fill="none" stroke="currentColor"/><path stroke="currentColor" d="m11.7 12.7 4.6-2.9M11.7 15.3l4.6 2.9"/></symbol>
+    <symbol id="i-back" viewBox="0 0 28 28"><path fill="currentColor" fill-rule="evenodd" d="m21.354 7.354-.707-.708L14 13.293 7.354 6.646l-.708.708L13.293 14l-6.647 6.647.708.707L14 14.707l6.647 6.647q.352-.354.707-.707L14.707 14z"/></symbol>
+    <symbol id="i-search" viewBox="0 0 28 28"><path fill="currentColor" fill-rule="evenodd" d="M18.5 12.5a6 6 0 1 1-12 0 6 6 0 0 1 12 0Zm-1.25 5.8a7.5 7.5 0 1 1 1.06-1.06l4.22 4.23.53.53L22 23.06l-.53-.53-4.22-4.22Z"/></symbol>
+    <symbol id="i-metrics-search" viewBox="0 0 28 28"><path fill="currentColor" fill-rule="evenodd" d="M17.44 18.14a7.5 7.5 0 1 1 .7-.7L23 22.29l-.71.7zM19 12.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0"/></symbol>
+    <symbol id="i-share" viewBox="0 0 28 28"><path fill="currentColor" fill-rule="evenodd" d="M21 8.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zm1 0a3.5 3.5 0 0 1-6.21 2.21l-4.06 2.44a3.49 3.49 0 0 1 0 2.7l4.06 2.44a3.5 3.5 0 1 1-.52.86l-4.06-2.44a3.5 3.5 0 1 1 0-4.42l4.06-2.44A3.49 3.49 0 0 1 18.5 5 3.5 3.5 0 0 1 22 8.5zm-1 12a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zM8.5 17a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z"/></symbol>
     <symbol id="i-chev" viewBox="0 0 18 18"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4" d="M7.5 4.5 12 9l-4.5 4.5"/></symbol>
+    <symbol id="i-heading-chev" viewBox="0 0 6 11"><path fill="currentColor" d="M1.6 10.96 0 9.66l3.26-3.7L0 2.26 1.6.96l4.4 5-4.4 5Z"/></symbol>
     <symbol id="i-expand" viewBox="0 0 18 18"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" d="m8 5 3.5 3.5L8 12"/></symbol>
     <symbol id="i-prev" viewBox="0 0 18 18"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4" d="M10.5 5 6.5 9l4 4"/></symbol>
     <symbol id="i-next" viewBox="0 0 18 18"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4" d="m7.5 5 4 4-4 4"/></symbol>
-    <symbol id="i-help" viewBox="0 0 18 18"><circle cx="9" cy="9" r="7" fill="currentColor"/><path fill="none" style="stroke: var(--fin-bg)" stroke-linecap="round" stroke-width="1.5" d="M7.2 7.2a1.9 1.9 0 1 1 2.6 1.8c-.5.2-.8.6-.8 1.1v.4"/><circle cx="9" cy="12.6" r=".85" style="fill: var(--fin-bg)"/></symbol>
+    <symbol id="i-help" viewBox="0 0 18 18"><path fill="currentColor" fill-rule="evenodd" d="M9 17A8 8 0 1 0 9 1a8 8 0 0 0 0 16Zm-1-4a1 1 0 1 0 2 0 1 1 0 0 0-2 0Zm2.83-3.52c-.49.43-.97.85-1.06 1.52H8.26c.08-1.18.74-1.69 1.32-2.13.49-.38.92-.71.92-1.37C10.5 6.67 9.82 6 9 6s-1.5.67-1.5 1.5V8H6v-.5a3 3 0 1 1 6 0c0 .96-.6 1.48-1.17 1.98Z"/></symbol>
+    <symbol id="i-define" viewBox="0 0 18 18"><path fill="currentColor" d="M9 17A8 8 0 1 0 9 1a8 8 0 0 0 0 16Zm0-3a1 1 0 1 1 0-2 1 1 0 0 1 0 2ZM6 7.5a3 3 0 1 1 6 0c0 .96-.6 1.48-1.17 1.98-.55.48-1.08.95-1.08 1.77h-1.5c0-1.37.7-1.9 1.33-2.38.49-.38.92-.71.92-1.37C10.5 6.67 9.82 6 9 6s-1.5.67-1.5 1.5H6Z"/></symbol>
     <symbol id="i-doc" viewBox="0 0 18 18"><path fill="none" stroke="currentColor" d="M5 3.5h5.5L13 6v8.5H5z"/><path fill="none" stroke="currentColor" d="M10.5 3.5V6H13M7 9h4M7 11.5h4"/></symbol>
     <symbol id="i-external" viewBox="0 0 18 18"><path fill="none" stroke="currentColor" d="M10.5 3.5h4v4M14.5 3.5 8.5 9.5M12.5 10.5v4h-9v-9h4"/></symbol>
     <symbol id="i-metrics" viewBox="0 0 28 28"><path fill="currentColor" fill-rule="evenodd" d="M7 6h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1ZM5 7c0-1.1.9-2 2-2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7Zm12-1h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Zm-2 1c0-1.1.9-2 2-2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2V7Zm-4 9H7a1 1 0 0 0-1 1v4a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1v-4a1 1 0 0 0-1-1Zm-4-1a2 2 0 0 0-2 2v4c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2v-4a2 2 0 0 0-2-2H7Zm10 1h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1Zm-2 1c0-1.1.9-2 2-2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2v-4Z"/></symbol>
@@ -63,7 +66,7 @@
     <symbol id="i-no-dividends" viewBox="0 0 120 120"><circle cx="70" cy="66" r="22" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" d="M70 54v24M76 59c-1-2-3.2-3-6-3-3.6 0-6 1.8-6 4.5 0 6 12 3 12 9 0 2.8-2.6 4.5-6 4.5-3 0-5.4-1.2-6.4-3.4"/><path fill="none" stroke="currentColor" stroke-width="2" d="M30 38h40v8M30 38v44h18M38 48h18M38 58h12M38 68h10"/><path stroke="currentColor" stroke-linecap="round" stroke-width="2" d="M24 96 96 24"/></symbol>
     <symbol id="i-before-open" viewBox="0 0 18 18"><circle cx="9" cy="9" r="3" fill="none" stroke="currentColor" stroke-width="1.4"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.4" d="M9 2.5V4M9 14v1.5M2.5 9H4M14 9h1.5M4.4 4.4l1.06 1.06M12.54 12.54l1.06 1.06M4.4 13.6l1.06-1.06M12.54 5.46l1.06-1.06"/></symbol>
     <symbol id="i-after-close" viewBox="0 0 18 18"><path fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.4" d="M14.5 11.4A6 6 0 0 1 6.6 3.5a6 6 0 1 0 7.9 7.9Z"/></symbol>
-    <symbol id="i-more" viewBox="0 0 28 28"><circle cx="6" cy="14" r="3" fill="currentColor"/><circle cx="14" cy="14" r="3" fill="currentColor"/><circle cx="22" cy="14" r="3" fill="currentColor"/></symbol>
+    <symbol id="i-more" viewBox="0 0 28 28"><path fill="currentColor" d="M9 14a3 3 0 1 1-6 0 3 3 0 0 1 6 0zm8 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0zm5 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/></symbol>
   </svg>
   <!-- Page-local icons (to join the shared sprite on promotion). -->
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -81,7 +84,7 @@
         <span class="pc-fin-logo">S</span>
         <h1 class="pc-fin-title">SPDR S&amp;P 500 ETF Trust<span class="pc-fin-title-kind">• Profile</span></h1>
         <span class="pc-fin-spacer"></span>
-        <button class="pc-fin-back" type="button"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>
+        <button class="pc-fin-back" type="button" aria-label="Back to chart"><svg><use href="#i-back"/></svg></button>
       </header>
       <nav class="pc-fin-tabbar" aria-label="Profile sections">
         <div class="pc-fin-pills" role="tablist">
@@ -244,9 +247,9 @@
         <section class="pc-fin-section">
           <div class="pc-fin-section-head"><h2 class="pc-fin-h2">Dividends</h2></div>
           <svg class="pc-fin-chart is-large" width="1486" height="162" viewBox="0 0 1486 162" role="img" aria-label="Dividend amount per distribution, Mar 2025 to Sep 2026">
-            <line class="pc-fin-grid" x1="0" x2="1444" y1="8.5" y2="8.5"/><line class="pc-fin-grid" x1="0" x2="1444" y1="41.5" y2="41.5"/><line class="pc-fin-grid" x1="0" x2="1444" y1="73.5" y2="73.5"/><line class="pc-fin-grid" x1="0" x2="1444" y1="106.5" y2="106.5"/><line class="pc-fin-grid" x1="0" x2="1444" y1="138.5" y2="138.5"/>
-            <path class="pc-fin-mark" style="--s: var(--viz-series-1)" d="M63.1 139.0 V30.8 Q63.1 28.8 65.1 28.8 H141.1 Q143.1 28.8 143.1 30.8 V139.0 Z"/><path class="pc-fin-mark" style="--s: var(--viz-series-1)" d="M269.4 139.0 V26.5 Q269.4 24.5 271.4 24.5 H347.4 Q349.4 24.5 349.4 26.5 V139.0 Z"/><path class="pc-fin-mark" style="--s: var(--viz-series-1)" d="M475.7 139.0 V22.0 Q475.7 20.0 477.7 20.0 H553.7 Q555.7 20.0 555.7 22.0 V139.0 Z"/><path class="pc-fin-mark" style="--s: var(--viz-series-1)" d="M682.0 139.0 V11.5 Q682.0 9.5 684.0 9.5 H760.0 Q762.0 9.5 762.0 11.5 V139.0 Z"/><path class="pc-fin-mark" style="--s: var(--viz-series-1)" d="M888.3 139.0 V24.2 Q888.3 22.2 890.3 22.2 H966.3 Q968.3 22.2 968.3 24.2 V139.0 Z"/><path class="pc-fin-mark" style="--s: var(--viz-series-1)" d="M1094.6 139.0 V17.2 Q1094.6 15.2 1096.6 15.2 H1172.6 Q1174.6 15.2 1174.6 17.2 V139.0 Z"/><path class="pc-fin-mark" style="--s: var(--viz-series-1)" d="M1300.9 139.0 V18.2 Q1300.9 16.2 1302.9 16.2 H1378.9 Q1380.9 16.2 1380.9 18.2 V139.0 Z"/>
-            <text x="1486" y="8.5" text-anchor="end" dominant-baseline="central">2.00</text><text x="1486" y="41.5" text-anchor="end" dominant-baseline="central">1.50</text><text x="1486" y="73.5" text-anchor="end" dominant-baseline="central">1.00</text><text x="1486" y="106.5" text-anchor="end" dominant-baseline="central">0.50</text><text x="1486" y="138.5" text-anchor="end" dominant-baseline="central">0.00</text><text x="103.1" y="154" text-anchor="middle" dominant-baseline="central">Mar '25</text><text x="309.4" y="154" text-anchor="middle" dominant-baseline="central">Jun '25</text><text x="515.7" y="154" text-anchor="middle" dominant-baseline="central">Sep '25</text><text x="722.0" y="154" text-anchor="middle" dominant-baseline="central">Dec '25</text><text x="928.3" y="154" text-anchor="middle" dominant-baseline="central">Mar '26</text><text x="1134.6" y="154" text-anchor="middle" dominant-baseline="central">Jun '26</text><text x="1340.9" y="154" text-anchor="middle" dominant-baseline="central">Sep '26</text>
+            <rect class="pc-fin-grid" x="0" y="8" width="1444" height="1" data-rule-row="8.5"/><rect class="pc-fin-grid" x="0" y="41" width="1444" height="1" data-rule-row="41"/><rect class="pc-fin-grid" x="0" y="73" width="1444" height="1" data-rule-row="73.5"/><rect class="pc-fin-grid" x="0" y="106" width="1444" height="1" data-rule-row="106"/><rect class="pc-fin-grid" x="0" y="138" width="1444" height="1" data-rule-row="138.5"/>
+            <clipPath id="pc-bar-profile-1"><rect x="63" y="29" width="80" height="109"/></clipPath><rect class="pc-fin-mark" style="--s: var(--viz-series-1)" clip-path="url(#pc-bar-profile-1)" x="63" y="29" width="80" height="111" rx="2"/><clipPath id="pc-bar-profile-2"><rect x="269" y="24" width="80" height="114"/></clipPath><rect class="pc-fin-mark" style="--s: var(--viz-series-1)" clip-path="url(#pc-bar-profile-2)" x="269" y="24" width="80" height="116" rx="2"/><clipPath id="pc-bar-profile-3"><rect x="476" y="20" width="80" height="118"/></clipPath><rect class="pc-fin-mark" style="--s: var(--viz-series-1)" clip-path="url(#pc-bar-profile-3)" x="476" y="20" width="80" height="120" rx="2"/><clipPath id="pc-bar-profile-4"><rect x="682" y="10" width="80" height="128"/></clipPath><rect class="pc-fin-mark" style="--s: var(--viz-series-1)" clip-path="url(#pc-bar-profile-4)" x="682" y="10" width="80" height="130" rx="2"/><clipPath id="pc-bar-profile-5"><rect x="888" y="22" width="80" height="116"/></clipPath><rect class="pc-fin-mark" style="--s: var(--viz-series-1)" clip-path="url(#pc-bar-profile-5)" x="888" y="22" width="80" height="118" rx="2"/><clipPath id="pc-bar-profile-6"><rect x="1095" y="15" width="80" height="123"/></clipPath><rect class="pc-fin-mark" style="--s: var(--viz-series-1)" clip-path="url(#pc-bar-profile-6)" x="1095" y="15" width="80" height="125" rx="2"/><clipPath id="pc-bar-profile-7"><rect x="1301" y="16" width="80" height="122"/></clipPath><rect class="pc-fin-mark" style="--s: var(--viz-series-1)" clip-path="url(#pc-bar-profile-7)" x="1301" y="16" width="80" height="124" rx="2"/>
+            <text x="1486" y="9.5" text-anchor="end" dominant-baseline="central">2.00</text><text x="1486" y="41.75" text-anchor="end" dominant-baseline="central">1.50</text><text x="1486" y="74" text-anchor="end" dominant-baseline="central">1.00</text><text x="1486" y="106.25" text-anchor="end" dominant-baseline="central">0.50</text><text x="1486" y="138.5" text-anchor="end" dominant-baseline="central">0.00</text><text x="103.1" y="154" text-anchor="middle" dominant-baseline="central">Mar '25</text><text x="309.4" y="154" text-anchor="middle" dominant-baseline="central">Jun '25</text><text x="515.7" y="154" text-anchor="middle" dominant-baseline="central">Sep '25</text><text x="722.0" y="154" text-anchor="middle" dominant-baseline="central">Dec '25</text><text x="928.3" y="154" text-anchor="middle" dominant-baseline="central">Mar '26</text><text x="1134.6" y="154" text-anchor="middle" dominant-baseline="central">Jun '26</text><text x="1340.9" y="154" text-anchor="middle" dominant-baseline="central">Sep '26</text>
           </svg>
           <div class="pc-fin-legend"><span class="pc-fin-chip"><span class="pc-fin-dot" style="--s: var(--viz-series-1)"></span>Dividend amount</span></div>
           <h3 class="pc-fin-h3" style="display:flex; margin: 32px 0 8px">Dividend payout history</h3>
@@ -291,7 +294,7 @@
         <span class="pc-fin-logo">S</span>
         <h1 class="pc-fin-title">SPDR S&amp;P 500 ETF Trust<span class="pc-fin-title-kind">• Profile</span></h1>
         <span class="pc-fin-spacer"></span>
-        <button class="pc-fin-back" type="button"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>
+        <button class="pc-fin-back" type="button" aria-label="Back to chart"><svg><use href="#i-back"/></svg></button>
       </header>
       <nav class="pc-fin-tabbar" aria-label="Profile sections">
         <div class="pc-fin-pills" role="tablist">
@@ -308,10 +311,10 @@
     <p class="spec-note">Header 48 between two 1px --fin-rule-strong rules; rows 40 + 1px --fin-rule; columns 460 / 353 / 353 / 360 (fr). Symbol is logo 24 · ticker badge · name; the letter logo is TradingView's, 11/700 in --fin-logo-ink on --fin-logo-bg (#636363 on #1a1a1a in dark, white on #ebebeb in light), as is the Issuer's 18px one (re-measured 2026-10-31); Market value carries a 10px USD unit. The list runs through all 505 holdings (rows 11–12 shown are AMD and LLY); there is no fade or upsell, because ProCharting has no tier lock.</p>
     <div class="pc-fin-frame fp-frame" style="margin-top: 16px">
       <header class="pc-fin-header">
-        <span class="pc-fin-logo">V</span>
+        <span class="pc-fin-logo">B</span>
         <h1 class="pc-fin-title">Vanguard Total Bond Market Index Fund ETF<span class="pc-fin-title-kind">• Profile</span></h1>
         <span class="pc-fin-spacer"></span>
-        <button class="pc-fin-back" type="button"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>
+        <button class="pc-fin-back" type="button" aria-label="Back to chart"><svg><use href="#i-back"/></svg></button>
       </header>
       <nav class="pc-fin-tabbar" aria-label="Profile sections">
         <div class="pc-fin-pills" role="tablist">
@@ -335,10 +338,10 @@
     <h2>Profile · ETN — VXX: Key stats, Fund info, Returns, AUM and Fund Flows; no exposure, holdings, classification or dividends</h2>
     <div class="pc-fin-frame fp-frame">
       <header class="pc-fin-header">
-        <span class="pc-fin-logo">I</span>
+        <span class="pc-fin-logo">V</span>
         <h1 class="pc-fin-title">iPath Series B S&amp;P 500 VIX Short-Term Futures ETN<span class="pc-fin-title-kind">• Profile</span></h1>
         <span class="pc-fin-spacer"></span>
-        <button class="pc-fin-back" type="button"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>
+        <button class="pc-fin-back" type="button" aria-label="Back to chart"><svg><use href="#i-back"/></svg></button>
       </header>
       <nav class="pc-fin-tabbar" aria-label="Profile sections">
         <div class="pc-fin-pills" role="tablist">
@@ -413,10 +416,10 @@
     <p class="spec-note">VXX, 2026-10-17. An exchange-traded note (the socket's legal_structure exchange-traded-note) keeps the Overview's Key stats, Fund info and About, Returns, and the AUM and Fund Flows charts; What's in the fund, Breakdown by region, Top 10 holdings and Classification are not drawn (decision 9), nor Dividends for a note that pays none. TradingView draws Classification for VXX; we do not. Fund info lists only the rows the socket sends (no Replication method, Dividend treatment, Primary advisor or CFI code here), and the grid closes up. A range that closes below where it opened draws in --chart-bear, the badge included. The About text is a stand-in of the same length, never TradingView's.</p>
     <div class="pc-fin-frame fp-frame" style="margin-top: 16px">
       <header class="pc-fin-header">
-        <span class="pc-fin-logo">I</span>
+        <span class="pc-fin-logo">V</span>
         <h1 class="pc-fin-title">iPath Series B S&amp;P 500 VIX Short-Term Futures ETN<span class="pc-fin-title-kind">• Profile</span></h1>
         <span class="pc-fin-spacer"></span>
-        <button class="pc-fin-back" type="button"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>
+        <button class="pc-fin-back" type="button" aria-label="Back to chart"><svg><use href="#i-back"/></svg></button>
       </header>
       <nav class="pc-fin-tabbar" aria-label="Profile sections">
         <div class="pc-fin-pills" role="tablist">
@@ -496,9 +499,9 @@
         <section class="pc-fin-section fp-stage" style="margin-top: 24px">
           <div class="pc-fin-section-head"><h2 class="pc-fin-h2">Dividends</h2></div>
           <svg class="pc-fin-chart is-large" width="1486" height="162" viewBox="0 0 1486 162" role="img" aria-label="Dividend amount per distribution, Mar 2025 to Sep 2026">
-            <rect class="pc-fin-band" x="618.9" y="0" width="206.3" height="139"/><line class="pc-fin-grid" x1="0" x2="1444" y1="8.5" y2="8.5"/><line class="pc-fin-grid" x1="0" x2="1444" y1="41.5" y2="41.5"/><line class="pc-fin-grid" x1="0" x2="1444" y1="73.5" y2="73.5"/><line class="pc-fin-grid" x1="0" x2="1444" y1="106.5" y2="106.5"/><line class="pc-fin-grid" x1="0" x2="1444" y1="138.5" y2="138.5"/>
-            <path class="pc-fin-mark" style="--s: var(--viz-series-1)" d="M63.1 139.0 V30.8 Q63.1 28.8 65.1 28.8 H141.1 Q143.1 28.8 143.1 30.8 V139.0 Z"/><path class="pc-fin-mark" style="--s: var(--viz-series-1)" d="M269.4 139.0 V26.5 Q269.4 24.5 271.4 24.5 H347.4 Q349.4 24.5 349.4 26.5 V139.0 Z"/><path class="pc-fin-mark" style="--s: var(--viz-series-1)" d="M475.7 139.0 V22.0 Q475.7 20.0 477.7 20.0 H553.7 Q555.7 20.0 555.7 22.0 V139.0 Z"/><path class="pc-fin-mark" style="--s: var(--viz-series-1)" d="M682.0 139.0 V11.5 Q682.0 9.5 684.0 9.5 H760.0 Q762.0 9.5 762.0 11.5 V139.0 Z"/><path class="pc-fin-mark" style="--s: var(--viz-series-1)" d="M888.3 139.0 V24.2 Q888.3 22.2 890.3 22.2 H966.3 Q968.3 22.2 968.3 24.2 V139.0 Z"/><path class="pc-fin-mark" style="--s: var(--viz-series-1)" d="M1094.6 139.0 V17.2 Q1094.6 15.2 1096.6 15.2 H1172.6 Q1174.6 15.2 1174.6 17.2 V139.0 Z"/><path class="pc-fin-mark" style="--s: var(--viz-series-1)" d="M1300.9 139.0 V18.2 Q1300.9 16.2 1302.9 16.2 H1378.9 Q1380.9 16.2 1380.9 18.2 V139.0 Z"/>
-            <text x="1486" y="8.5" text-anchor="end" dominant-baseline="central">2.00</text><text x="1486" y="41.5" text-anchor="end" dominant-baseline="central">1.50</text><text x="1486" y="73.5" text-anchor="end" dominant-baseline="central">1.00</text><text x="1486" y="106.5" text-anchor="end" dominant-baseline="central">0.50</text><text x="1486" y="138.5" text-anchor="end" dominant-baseline="central">0.00</text><text x="103.1" y="154" text-anchor="middle" dominant-baseline="central">Mar '25</text><text x="309.4" y="154" text-anchor="middle" dominant-baseline="central">Jun '25</text><text x="515.7" y="154" text-anchor="middle" dominant-baseline="central">Sep '25</text><text x="722.0" y="154" text-anchor="middle" dominant-baseline="central">Dec '25</text><text x="928.3" y="154" text-anchor="middle" dominant-baseline="central">Mar '26</text><text x="1134.6" y="154" text-anchor="middle" dominant-baseline="central">Jun '26</text><text x="1340.9" y="154" text-anchor="middle" dominant-baseline="central">Sep '26</text>
+            <rect class="pc-fin-band" x="618.9" y="0" width="206.3" height="139"/><rect class="pc-fin-grid" x="0" y="8" width="1444" height="1" data-rule-row="8.5"/><rect class="pc-fin-grid" x="0" y="41" width="1444" height="1" data-rule-row="41"/><rect class="pc-fin-grid" x="0" y="73" width="1444" height="1" data-rule-row="73.5"/><rect class="pc-fin-grid" x="0" y="106" width="1444" height="1" data-rule-row="106"/><rect class="pc-fin-grid" x="0" y="138" width="1444" height="1" data-rule-row="138.5"/>
+            <clipPath id="pc-bar-profile-8"><rect x="63" y="29" width="80" height="109"/></clipPath><rect class="pc-fin-mark" style="--s: var(--viz-series-1)" clip-path="url(#pc-bar-profile-8)" x="63" y="29" width="80" height="111" rx="2"/><clipPath id="pc-bar-profile-9"><rect x="269" y="24" width="80" height="114"/></clipPath><rect class="pc-fin-mark" style="--s: var(--viz-series-1)" clip-path="url(#pc-bar-profile-9)" x="269" y="24" width="80" height="116" rx="2"/><clipPath id="pc-bar-profile-10"><rect x="476" y="20" width="80" height="118"/></clipPath><rect class="pc-fin-mark" style="--s: var(--viz-series-1)" clip-path="url(#pc-bar-profile-10)" x="476" y="20" width="80" height="120" rx="2"/><clipPath id="pc-bar-profile-11"><rect x="682" y="10" width="80" height="128"/></clipPath><rect class="pc-fin-mark" style="--s: var(--viz-series-1)" clip-path="url(#pc-bar-profile-11)" x="682" y="10" width="80" height="130" rx="2"/><clipPath id="pc-bar-profile-12"><rect x="888" y="22" width="80" height="116"/></clipPath><rect class="pc-fin-mark" style="--s: var(--viz-series-1)" clip-path="url(#pc-bar-profile-12)" x="888" y="22" width="80" height="118" rx="2"/><clipPath id="pc-bar-profile-13"><rect x="1095" y="15" width="80" height="123"/></clipPath><rect class="pc-fin-mark" style="--s: var(--viz-series-1)" clip-path="url(#pc-bar-profile-13)" x="1095" y="15" width="80" height="125" rx="2"/><clipPath id="pc-bar-profile-14"><rect x="1301" y="16" width="80" height="122"/></clipPath><rect class="pc-fin-mark" style="--s: var(--viz-series-1)" clip-path="url(#pc-bar-profile-14)" x="1301" y="16" width="80" height="124" rx="2"/>
+            <text x="1486" y="9.5" text-anchor="end" dominant-baseline="central">2.00</text><text x="1486" y="41.75" text-anchor="end" dominant-baseline="central">1.50</text><text x="1486" y="74" text-anchor="end" dominant-baseline="central">1.00</text><text x="1486" y="106.25" text-anchor="end" dominant-baseline="central">0.50</text><text x="1486" y="138.5" text-anchor="end" dominant-baseline="central">0.00</text><text x="103.1" y="154" text-anchor="middle" dominant-baseline="central">Mar '25</text><text x="309.4" y="154" text-anchor="middle" dominant-baseline="central">Jun '25</text><text x="515.7" y="154" text-anchor="middle" dominant-baseline="central">Sep '25</text><text x="722.0" y="154" text-anchor="middle" dominant-baseline="central">Dec '25</text><text x="928.3" y="154" text-anchor="middle" dominant-baseline="central">Mar '26</text><text x="1134.6" y="154" text-anchor="middle" dominant-baseline="central">Jun '26</text><text x="1340.9" y="154" text-anchor="middle" dominant-baseline="central">Sep '26</text>
           </svg>
           <div class="pc-fin-legend"><span class="pc-fin-chip"><span class="pc-fin-dot" style="--s: var(--viz-series-1)"></span>Dividend amount</span></div>
           <div class="pc-fin-tooltip fp-tip" style="left: 857px; top: 60px"><span class="label" style="grid-column: 1 / -1">Ex-date Dec 19, 2025</span><span class="label"><span class="pc-fin-dot" style="--s: var(--viz-series-1)"></span>Dividend amount</span><span class="value">1.993 USD</span></div>
@@ -551,7 +554,7 @@
         <span class="pc-fin-logo">S</span>
         <h1 class="pc-fin-title">SPDR S&amp;P 500 ETF Trust<span class="pc-fin-title-kind">• Profile</span></h1>
         <span class="pc-fin-spacer"></span>
-        <button class="pc-fin-back is-compact" type="button" aria-label="Back to chart"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>
+        <button class="pc-fin-back" type="button" aria-label="Back to chart"><svg><use href="#i-back"/></svg></button>
       </header>
       <nav class="pc-fin-tabbar" style="padding: 0 20px" aria-label="Profile sections">
         <div class="pc-fin-pills" role="tablist">
@@ -672,7 +675,7 @@
         <span class="pc-fin-logo">S</span>
         <h1 class="pc-fin-title">SPDR S&amp;P 500 ETF Trust<span class="pc-fin-title-kind">• Profile</span></h1>
         <span class="pc-fin-spacer"></span>
-        <button class="pc-fin-back is-compact" type="button" aria-label="Back to chart"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>
+        <button class="pc-fin-back" type="button" aria-label="Back to chart"><svg><use href="#i-back"/></svg></button>
       </header>
       <nav class="pc-fin-tabbar" style="padding: 0 20px" aria-label="Profile sections">
         <div class="pc-fin-pills" role="tablist">
@@ -712,7 +715,7 @@
         <span class="pc-fin-logo">S</span>
         <h1 class="pc-fin-title">SPDR S&amp;P 500 ETF Trust<span class="pc-fin-title-kind">• Profile</span></h1>
         <span class="pc-fin-spacer"></span>
-        <button class="pc-fin-back" type="button"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>
+        <button class="pc-fin-back" type="button" aria-label="Back to chart"><svg><use href="#i-back"/></svg></button>
       </header>
       <nav class="pc-fin-tabbar">
         <div style="display:flex;gap:8px"><span class="pc-skeleton" style="height:34px;width:100px;border-radius:var(--radius-pill)"></span><span class="pc-skeleton" style="height:34px;width:96px;border-radius:var(--radius-pill)"></span></div>
@@ -762,7 +765,7 @@
         <span class="pc-fin-logo">S</span>
         <h1 class="pc-fin-title">SPDR S&amp;P 500 ETF Trust<span class="pc-fin-title-kind">• Profile</span></h1>
         <span class="pc-fin-spacer"></span>
-        <button class="pc-fin-back" type="button"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>
+        <button class="pc-fin-back" type="button" aria-label="Back to chart"><svg><use href="#i-back"/></svg></button>
       </header>
       <nav class="pc-fin-tabbar" aria-label="Profile sections">
         <div class="pc-fin-pills" role="tablist">
@@ -803,7 +806,7 @@
         <span class="pc-fin-logo">S</span>
         <h1 class="pc-fin-title">SPDR S&amp;P 500 ETF Trust<span class="pc-fin-title-kind">• Profile</span></h1>
         <span class="pc-fin-spacer"></span>
-        <button class="pc-fin-back" type="button"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>
+        <button class="pc-fin-back" type="button" aria-label="Back to chart"><svg><use href="#i-back"/></svg></button>
       </header>
       <nav class="pc-fin-tabbar" aria-label="Profile sections">
         <div class="pc-fin-pills" role="tablist">
@@ -839,7 +842,7 @@
     <h2>phone — a 390px window (≤767): Holdings (SPY, BND) and What's in the fund (the sunburst first; loading)</h2>
     <div class="fp-states">
     <div class="pc-fin-frame fp-frame is-phone">
-      <header class="pc-fin-header"><span class="pc-fin-logo">S</span><h1 class="pc-fin-title">SPDR S&amp;P 500 ETF Trust<span class="pc-fin-title-kind">• Profile</span></h1><span class="pc-fin-spacer"></span><button class="pc-fin-back" type="button" aria-label="Back to chart"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button></header>
+      <header class="pc-fin-header"><span class="pc-fin-logo">S</span><h1 class="pc-fin-title">SPDR S&amp;P 500 ETF Trust<span class="pc-fin-title-kind">• Profile</span></h1><span class="pc-fin-spacer"></span><button class="pc-fin-back" type="button" aria-label="Back to chart"><svg><use href="#i-back"/></svg></button></header>
       <nav class="pc-fin-tabbar" aria-label="Profile sections"><div class="pc-fin-pills" role="tablist"><button class="pc-fin-pill" role="tab" type="button">Overview</button><button class="pc-fin-pill is-active" role="tab" type="button">Holdings</button></div></nav>
       <div class="pc-fin-scroll">
         <section class="pc-fin-section" style="margin-top: 24px">
@@ -849,7 +852,7 @@
       </div>
     </div>
     <div class="pc-fin-frame fp-frame is-phone">
-      <header class="pc-fin-header"><span class="pc-fin-logo">V</span><h1 class="pc-fin-title">Vanguard Total Bond Market Index Fund ETF<span class="pc-fin-title-kind">• Profile</span></h1><span class="pc-fin-spacer"></span><button class="pc-fin-back" type="button" aria-label="Back to chart"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button></header>
+      <header class="pc-fin-header"><span class="pc-fin-logo">B</span><h1 class="pc-fin-title">Vanguard Total Bond Market Index Fund ETF<span class="pc-fin-title-kind">• Profile</span></h1><span class="pc-fin-spacer"></span><button class="pc-fin-back" type="button" aria-label="Back to chart"><svg><use href="#i-back"/></svg></button></header>
       <nav class="pc-fin-tabbar" aria-label="Profile sections"><div class="pc-fin-pills" role="tablist"><button class="pc-fin-pill" role="tab" type="button">Overview</button><button class="pc-fin-pill is-active" role="tab" type="button">Holdings</button></div></nav>
       <div class="pc-fin-scroll">
         <section class="pc-fin-section" style="margin-top: 24px">
@@ -859,7 +862,7 @@
       </div>
     </div>
     <div class="pc-fin-frame fp-frame is-phone">
-      <header class="pc-fin-header"><span class="pc-fin-logo">S</span><h1 class="pc-fin-title">SPDR S&amp;P 500 ETF Trust<span class="pc-fin-title-kind">• Profile</span></h1><span class="pc-fin-spacer"></span><button class="pc-fin-back" type="button" aria-label="Back to chart"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button></header>
+      <header class="pc-fin-header"><span class="pc-fin-logo">S</span><h1 class="pc-fin-title">SPDR S&amp;P 500 ETF Trust<span class="pc-fin-title-kind">• Profile</span></h1><span class="pc-fin-spacer"></span><button class="pc-fin-back" type="button" aria-label="Back to chart"><svg><use href="#i-back"/></svg></button></header>
       <nav class="pc-fin-tabbar" aria-label="Profile sections"><div class="pc-fin-pills" role="tablist"><button class="pc-fin-pill is-active" role="tab" type="button">Overview</button><button class="pc-fin-pill" role="tab" type="button">Holdings</button></div></nav>
       <div class="pc-fin-scroll">
         <section class="pc-fin-section">
@@ -869,7 +872,7 @@
       </div>
     </div>
     <div class="pc-fin-frame fp-frame is-phone fp-frozen">
-      <header class="pc-fin-header"><span class="pc-fin-logo">S</span><h1 class="pc-fin-title">SPDR S&amp;P 500 ETF Trust<span class="pc-fin-title-kind">• Profile</span></h1><span class="pc-fin-spacer"></span><button class="pc-fin-back" type="button" aria-label="Back to chart"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button></header>
+      <header class="pc-fin-header"><span class="pc-fin-logo">S</span><h1 class="pc-fin-title">SPDR S&amp;P 500 ETF Trust<span class="pc-fin-title-kind">• Profile</span></h1><span class="pc-fin-spacer"></span><button class="pc-fin-back" type="button" aria-label="Back to chart"><svg><use href="#i-back"/></svg></button></header>
       <nav class="pc-fin-tabbar" aria-label="Profile sections"><div class="pc-fin-pills" role="tablist"><button class="pc-fin-pill is-active" role="tab" type="button">Overview</button><button class="pc-fin-pill" role="tab" type="button">Holdings</button></div></nav>
       <div class="pc-fin-scroll">
         <section class="pc-fin-section" aria-busy="true">
@@ -887,7 +890,7 @@
     <h2>phone — a 390px window (≤767): Returns and Dividend payout history (SPY), scrolling sideways</h2>
     <div class="fp-states">
     <div class="pc-fin-frame fp-frame is-phone">
-      <header class="pc-fin-header"><span class="pc-fin-logo">S</span><h1 class="pc-fin-title">SPDR S&amp;P 500 ETF Trust<span class="pc-fin-title-kind">• Profile</span></h1><span class="pc-fin-spacer"></span><button class="pc-fin-back" type="button" aria-label="Back to chart"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button></header>
+      <header class="pc-fin-header"><span class="pc-fin-logo">S</span><h1 class="pc-fin-title">SPDR S&amp;P 500 ETF Trust<span class="pc-fin-title-kind">• Profile</span></h1><span class="pc-fin-spacer"></span><button class="pc-fin-back" type="button" aria-label="Back to chart"><svg><use href="#i-back"/></svg></button></header>
       <nav class="pc-fin-tabbar" aria-label="Profile sections"><div class="pc-fin-pills" role="tablist"><button class="pc-fin-pill is-active" role="tab" type="button">Overview</button><button class="pc-fin-pill" role="tab" type="button">Holdings</button></div></nav>
       <div class="pc-fin-scroll">
         <section class="pc-fin-section" style="margin-top: 24px; padding-bottom: 5px">

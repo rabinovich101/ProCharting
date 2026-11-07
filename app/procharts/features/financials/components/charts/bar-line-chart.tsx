@@ -2,6 +2,7 @@
 
 import { Fragment, useRef, type CSSProperties } from 'react';
 
+import { BarMark } from '@/features/financials/components/charts/bar-mark';
 import {
   CategoryAxis,
   ChartGrid,
@@ -24,38 +25,33 @@ import type {
 } from '@/features/financials/components/charts/chart-types';
 import { useAxisWidth } from '@/features/financials/components/charts/use-axis-width';
 import { useChartHover } from '@/features/financials/components/charts/use-chart-hover';
+import { useDevicePixelRatio } from '@/features/financials/components/charts/use-device-pixel-ratio';
 import { usePlotBoxWidth } from '@/features/financials/components/charts/use-plot-box';
 import { useColumnGap } from '@/features/financials/hooks/use-column-gap';
 import {
   CARD_FRAME,
+  LARGE_FRAME,
   TOOLTIP_OFFSET,
   resolvePlotSpan,
   spanValueToY,
   valueToY,
 } from '@/features/financials/lib/chart-frame';
+import { CARD_POINT_RADIUS, LARGE_POINT_RADIUS } from '@/features/financials/lib/chart-marks';
 import {
-  CARD_POINT_RADIUS,
-  CENTRED_LABEL_FRAME,
-  LARGE_POINT_RADIUS,
-} from '@/features/financials/lib/chart-marks';
+  layoutBarColumns,
+  resolveBarColumnOptions,
+} from '@/features/financials/lib/column-layout';
+import { describePeriodRange, resolveChartWindow } from '@/features/financials/lib/page-window';
 import {
-  describePeriodRange,
-  PERIODS_PER_PAGE,
-  resolveFirstSlot,
-  resolvePageWindow,
-} from '@/features/financials/lib/page-window';
-import {
-  buildBarPath,
   buildBoundedSpanScale,
   buildBoundedValueScale,
   buildLinePath,
   formatScaleTick,
   formatPercentTicks,
-  layoutBarSlots,
+  readBarBox,
   resolveAxisValueKind,
   roundCoordinate,
 } from '@/features/financials/lib/scale';
-import { resolveBarSlotOptions } from '@/features/financials/lib/stacked-bars';
 
 const isFiniteValue = (value: number | null) => value !== null && Number.isFinite(value);
 
@@ -71,10 +67,12 @@ const ignorePageChange = () => {};
  * value axis zero-based (`buildBoundedValueScale`), the percent axis floored at its lowest value
  * (`buildBoundedSpanScale`) with its labels at the decimals their rules need.
  *
- * Card: every column, the zero rule as the ink baseline with a bold label, an accessible name
- * carrying every column's figures as the tooltip prints them. Large: seven periods a page from the
- * newest between the pagers, every rule in the grid tone, a regular 0.00, and the page's period
- * range in the accessible name.
+ * Card: every column, the zero rule as the ink baseline with a bold label when TradingView's
+ * arithmetic lands it on exactly 0 (`boldRuleIndex`), an accessible name carrying every column's
+ * figures as the tooltip prints them. Large: seven periods a page from the
+ * newest between the pagers, or every period across the plot with no pagers when the history
+ * holds seven or fewer (`resolveChartWindow`), every rule in the grid tone, a regular 0.00, and
+ * the page's period range in the accessible name.
  */
 export function BarLineChart({
   title,
@@ -87,18 +85,19 @@ export function BarLineChart({
   onPageChange = ignorePageChange,
 }: BarLineChartProps) {
   const isLarge = variant === 'large';
-  // The large chart (the Dividends tab) centres its y labels on their rules, as the Earnings tab.
-  const frame = isLarge ? CENTRED_LABEL_FRAME : CARD_FRAME;
+  const frame = isLarge ? LARGE_FRAME : CARD_FRAME;
   const plotBoxRef = useRef<HTMLDivElement>(null);
   const valueAxisRef = useRef<SVGGElement>(null);
   const percentAxisRef = useRef<SVGGElement>(null);
   const boxWidth = usePlotBoxWidth(plotBoxRef);
+  const pixelRatio = useDevicePixelRatio();
   const hasPlot = boxWidth > 0;
 
-  // The large chart draws its visible page in the page's seven slots; a card draws every column.
-  const pageWindow = isLarge ? resolvePageWindow(columns.length, pageFromNewest) : null;
-  const firstSlot = pageWindow ? resolveFirstSlot(pageWindow) : 0;
-  const slotCount = pageWindow ? PERIODS_PER_PAGE : columns.length;
+  // The large chart draws its visible page, seven columns or a shorter history across the plot; a
+  // card draws every column.
+  const chartWindow = isLarge ? resolveChartWindow(columns.length, pageFromNewest) : null;
+  const pageWindow = chartWindow?.pageWindow ?? null;
+  const slotCount = chartWindow ? chartWindow.slotCount : columns.length;
   const visibleColumns = pageWindow ? columns.slice(pageWindow.start, pageWindow.end) : columns;
   const visibleSeries = pageWindow
     ? series.map((entry) => ({
@@ -135,8 +134,9 @@ export function BarLineChart({
   );
   const pitch = slotCount > 0 ? plot.width / slotCount : 0;
   /** The centre of the visible column at `offset`. */
-  const columnCenter = (offset: number) => plot.left + (firstSlot + offset + 0.5) * pitch;
-  const zeroGridY = frame.gridRows[valueScale.zeroIndex];
+  const columnCenter = (offset: number) => plot.left + (offset + 0.5) * pitch;
+  // Bars of both signs start on the zero value row, as TradingView's.
+  const zeroY = valueToY(frame, valueScale, 0);
   const readY = (entry: CardChartSeries, value: number) =>
     entry.axis === 'percent'
       ? spanValueToY(frame, percentScale, value)
@@ -144,21 +144,28 @@ export function BarLineChart({
 
   const barSeries = valueSeries.filter((entry) => entry.mark === 'bar');
   const lineSeries = visibleSeries.filter((entry) => entry.mark === 'line');
-  // The bars, large and card, take TradingView's column gap and spacer floor for the area (Layout,
+  // The columns as Chromium lays TradingView's out: a share each on the large chart, sized from
+  // their bars on a card; the bars take its column gap and spacer floor for the area (Layout,
   // Phone). Category columns (Financial position) abut at every width, as TradingView's do.
   const columnGap = useColumnGap(plotBoxRef, 'stock');
-  const barSlots = layoutBarSlots(pitch, barSeries.length, {
-    ...resolveBarSlotOptions(columnGap),
-    isAbutting: hasCategoryColumns,
-  });
+  const barColumns = layoutBarColumns(
+    plot.width,
+    slotCount,
+    barSeries.length,
+    resolveBarColumnOptions(
+      columnGap,
+      isLarge ? 'share' : 'content',
+      pixelRatio,
+      hasCategoryColumns,
+    ),
+  );
   const { hoveredSlot, handlePointerMove, handlePointerLeave } = useChartHover({
     pitch,
     plotLeft: plot.left,
     plotWidth: plot.width,
-    firstSlot,
-    slotCount,
+    firstSlot: 0,
+    slotCount: visibleColumns.length,
   });
-  const hoveredOffset = hoveredSlot === null ? null : hoveredSlot - firstSlot;
 
   const periodRange = isLarge ? describePeriodRange(visibleColumns) : null;
   const ariaLabel = isLarge
@@ -197,28 +204,27 @@ export function BarLineChart({
               frame={frame}
               x1={plot.left}
               x2={plot.left + plot.width}
-              baselineIndex={hasValueAxis && !isLarge ? valueScale.zeroIndex : null}
+              baselineIndex={hasValueAxis && !isLarge ? valueScale.boldRuleIndex : null}
             />
             {hasValueAxis
               ? visibleColumns.flatMap((column, offset) =>
                   barSeries.map((entry, seriesIndex) => {
                     const value = entry.values[offset];
-                    const slot = barSlots[seriesIndex];
+                    const slot = barColumns[offset]?.bars[seriesIndex];
                     if (value === null || value === undefined || !slot) return null;
-                    const path = buildBarPath(
-                      plot.left + (firstSlot + offset) * pitch + slot.x,
-                      slot.width,
-                      zeroGridY,
-                      valueToY(frame, valueScale, value),
-                    );
-                    return path ? (
-                      <path
+                    return (
+                      <BarMark
                         key={`${column.id}:${entry.id}`}
-                        className="fin-mark"
                         style={{ '--s': `var(${entry.colorVar})` } as CSSProperties}
-                        d={path}
+                        box={readBarBox(
+                          plot.left + slot.x,
+                          slot.width,
+                          zeroY,
+                          valueToY(frame, valueScale, value),
+                          { isZeroAtTop: valueScale.zeroIndex === 0, pixelRatio },
+                        )}
                       />
-                    ) : null;
+                    );
                   }),
                 )
               : null}
@@ -254,7 +260,7 @@ export function BarLineChart({
                   frame={frame}
                   labels={valueLabels}
                   x={boxWidth}
-                  boldIndex={isLarge ? null : valueScale.zeroIndex}
+                  boldIndex={isLarge ? null : valueScale.boldRuleIndex}
                 />
               </g>
             ) : null}
@@ -284,15 +290,15 @@ export function BarLineChart({
         boxRef={plotBoxRef}
         hoverKey={hoveredSlot}
         anchor={
-          hoveredOffset === null
+          hoveredSlot === null
             ? null
-            : { x: columnCenter(hoveredOffset), y: frame.ruleRows[0] - TOOLTIP_OFFSET }
+            : { x: columnCenter(hoveredSlot), y: frame.ruleRows[0] - TOOLTIP_OFFSET }
         }
       >
-        {hoveredOffset === null
+        {hoveredSlot === null
           ? null
           : visibleSeries.map((entry) => {
-              const { text, unit } = readSeriesFigure(entry, hoveredOffset, currency);
+              const { text, unit } = readSeriesFigure(entry, hoveredSlot, currency);
               return (
                 <SeriesTooltipRow
                   key={entry.id}
@@ -309,8 +315,12 @@ export function BarLineChart({
 
   return (
     <>
-      {pageWindow ? (
-        <ChartPager pageWindow={pageWindow} onPageChange={onPageChange}>
+      {chartWindow ? (
+        <ChartPager
+          pageWindow={chartWindow.pageWindow}
+          isPaged={chartWindow.isPaged}
+          onPageChange={onPageChange}
+        >
           {plotBox}
         </ChartPager>
       ) : (

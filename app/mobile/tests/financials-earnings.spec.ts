@@ -13,6 +13,7 @@ import { FIN_COLORS, VIZ_COLORS } from '../features/financials/lib/financials-co
 import {
   buildEarningsTabModel,
   describePeriodRange,
+  resolveFirstSlot,
   resolveForecastZone,
   resolvePageWindow,
   TRADINGVIEW_UNAVAILABLE_COPY,
@@ -156,7 +157,7 @@ test('Earnings draws the key facts, then the EPS and Revenue cards on the galler
     expect((await readRules(chart)).map((rule) => rule.y)).toEqual([7, 40, 72, 105, 137]);
   }
 
-  // The y labels centre on their rules (Earnings' centred frame), right-aligned to the edge.
+  // The y labels on TradingView's label rows (the value rows + 0.5), right-aligned to the edge.
   const epsTicks = ['12.00', '8.00', '4.00', '0.00', '−4.00'];
   const revenueTicks = ['6.00 B', '4.50 B', '3.00 B', '1.50 B', '0.00'];
   for (const [chart, ticks] of [
@@ -166,7 +167,7 @@ test('Earnings draws the key facts, then the EPS and Revenue cards on the galler
     for (const [index, text] of ticks.entries()) {
       const box = await readLabelBox(chart, text);
       expect(box.height).toBe(17);
-      expect(box.y + box.height / 2).toBe([7.5, 40, 72.5, 105, 137.5][index]);
+      expect(box.y + box.height / 2).toBe([8.5, 40.75, 73, 105.25, 137.5][index]);
     }
   }
 
@@ -176,9 +177,11 @@ test('Earnings draws the key facts, then the EPS and Revenue cards on the galler
     [eps, EPS_ANNUAL],
     [revenue, REVENUE_ANNUAL],
   ] as const) {
+    const pageWindow = resolvePageWindow(model.columns.length, 0);
     const zone = resolveForecastZone({
-      pageWindow: resolvePageWindow(model.columns.length, 0),
+      pageWindow,
       forecastFromIndex: model.forecastFromIndex,
+      firstSlot: resolveFirstSlot(pageWindow),
       pitch: await readPitch(chart),
     });
     if (zone === null) throw new Error('a forecast zone');

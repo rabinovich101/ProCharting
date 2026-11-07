@@ -13,7 +13,6 @@ import {
   AXIS_GAP,
   buildBarPath,
   buildBoundedValueScale,
-  CENTRED_LABEL_FRAME,
   describePeriodRange,
   formatCompactFigure,
   formatScaleTick,
@@ -21,12 +20,12 @@ import {
   layoutBarSlots,
   NO_VALUE,
   PERIODS_PER_PAGE,
-  readRuleRow,
   resolveBarSlotOptions,
   resolveFirstSlot,
   resolveForecastZone,
   resolvePageWindow,
   roundCoordinate,
+  valueToY,
   wrapPeriodLabel,
 } from '../../lib/financials-view-models';
 import { ChartGridLines } from './chart-grid';
@@ -74,8 +73,6 @@ export interface GroupedBarChartProps {
   forecastFromIndex?: number | null;
   /** The selected column's tooltip rows (index into `columns`), in place of the series rows. */
   renderTooltip?: (columnIndex: number) => ReactNode;
-  /** The y labels centred on their rules (Earnings); Statements and Statistics sit 1 under. */
-  centreAxisLabels?: boolean;
   testID?: string;
 }
 
@@ -106,7 +103,6 @@ export function GroupedBarChart({
   unit,
   forecastFromIndex = null,
   renderTooltip,
-  centreAxisLabels = false,
   testID,
 }: GroupedBarChartProps): React.JSX.Element {
   const chartId = useId();
@@ -145,8 +141,8 @@ export function GroupedBarChart({
   // Everything but the selection, so a tap draws only the band and the tooltip again.
   const marks = useMemo(() => {
     if (!isLaidOut) return null;
-    const zeroY = readRuleRow(FRAME, scale.zeroIndex);
-    const pixelsPerUnit = FRAME.bandHeight / scale.step;
+    // Bars of both signs start on the zero value row, as TradingView's.
+    const zeroY = valueToY(FRAME, scale, 0);
     const barSlots = layoutBarSlots(pitch, series.length, resolveBarSlotOptions(columnGap));
     return (
       <>
@@ -159,19 +155,19 @@ export function GroupedBarChart({
                 const value = entry.values[columnIndex];
                 const slot = barSlots[seriesIndex];
                 if (value === null || value === undefined || !slot) return null;
-                const path = buildBarPath(
-                  columnLeft + slot.x,
-                  slot.width,
-                  zeroY,
-                  zeroY - value * pixelsPerUnit,
-                );
-                return path ? (
+                return (
                   <Path
                     key={`${column.id}:${entry.rowId}`}
-                    d={path}
+                    d={buildBarPath(
+                      columnLeft + slot.x,
+                      slot.width,
+                      zeroY,
+                      valueToY(FRAME, scale, value),
+                      { isZeroAtTop: scale.zeroIndex === 0 },
+                    )}
                     fill={resolveFinancialsColor(entry.barColorVar ?? entry.colorVar)}
                   />
-                ) : null;
+                );
               });
             })
           : null}
@@ -180,7 +176,7 @@ export function GroupedBarChart({
   }, [isLaidOut, scale, pitch, series, columnGap, plotWidth, hasValues, visibleColumns, firstSlot, pageStart]);
 
   const forecastZone =
-    isLaidOut && hasValues ? resolveForecastZone({ pageWindow, forecastFromIndex, pitch }) : null;
+    isLaidOut && hasValues ? resolveForecastZone({ pageWindow, forecastFromIndex, firstSlot, pitch }) : null;
   const hatch = useMemo(() => {
     if (forecastZone === null) return null;
     const zone = {
@@ -225,7 +221,7 @@ export function GroupedBarChart({
         <>
           {hasValues ? (
             <ChartValueLabels
-              frame={centreAxisLabels ? CENTRED_LABEL_FRAME : FRAME}
+              frame={FRAME}
               labels={tickLabels}
               edgeX={boxWidth}
               anchor="right"
@@ -244,7 +240,7 @@ export function GroupedBarChart({
           />
         </>
       ) : null,
-    [isLaidOut, hasValues, centreAxisLabels, tickLabels, boxWidth, pitch, visibleColumns, labelLines, firstSlot],
+    [isLaidOut, hasValues, tickLabels, boxWidth, pitch, visibleColumns, labelLines, firstSlot],
   );
 
   const [selection, setSelection] = useChartSelection<GroupedBarSelection>(chartId);

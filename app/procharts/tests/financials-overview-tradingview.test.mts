@@ -503,6 +503,35 @@ test('Earnings Annual (AAOI): 2022–2025 and the 2026 estimate, dated, as the g
   assert.deepEqual(ticksOf(modeOf(eps, 'quarterly')), ['0.16', '0.08', '0.00', '−0.08', '−0.16']);
 });
 
+test("a dot plot draws its zero as the bold ink baseline where TradingView's arithmetic lands it on 0", () => {
+  // TradingView (its DetailsChart bundle and AAOI, KO, RIVN, INTC and LCID at 1916, 2026-11-06)
+  // bolds a rule whose value is exactly 0, adding the rule values up in floating point. AAOI's
+  // Annual EPS (−1.20 … 1.20, a step of 6 × 0.1 = 0.6000000000000001) leaves its middle rule at
+  // 2.2e−16: five plain rules and a regular 0.00. Its Quarterly EPS (−0.16 … 0.16, 8 × 0.01 =
+  // 0.08) lands it on 0, and its Revenue card's zero is the bottom rule: the bold rule and 0.00.
+  const { revenue, eps } = buildCards(aaoi);
+  const zeroOf = (model: EarningsCardModel) => {
+    const html = renderToStaticMarkup(
+      React.createElement(DotPlotChart, {
+        title: 'Earnings',
+        points: model.points.map(toDotPoint),
+        unit: model.currency,
+      }),
+    );
+    return {
+      baselines: [...html.matchAll(/<rect class="fin-baseline"[^>]*y="([\d.]+)"/g)].map(([, y]) =>
+        Number(y),
+      ),
+      boldLabels: [...html.matchAll(/<text class="is-value is-zero"[^>]*>([^<]*)<\/text>/g)].map(
+        ([, label]) => label,
+      ),
+    };
+  };
+  assert.deepEqual(zeroOf(modeOf(eps, 'annual')), { baselines: [], boldLabels: [] });
+  assert.deepEqual(zeroOf(modeOf(eps, 'quarterly')), { baselines: [72], boldLabels: ['0.00'] });
+  assert.deepEqual(zeroOf(modeOf(revenue, 'annual')), { baselines: [137], boldLabels: ['0.00'] });
+});
+
 test('Earnings Annual is disabled without the quote document, a reported year or one currency', () => {
   // A scanner older than Phase 4, or a body cached before its deploy.
   for (const card of Object.values(buildCards(loadPrePhase4Fixture('aaoi')))) {

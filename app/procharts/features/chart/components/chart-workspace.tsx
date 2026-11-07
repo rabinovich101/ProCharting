@@ -16551,6 +16551,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
         {financialsViewOpen ? (
           <FinancialsHeader
             title={selectedSymbolOption.name || selectedSymbolOption.base}
+            ticker={selectedSymbolOption.base}
             kind={openFinancialsKind}
             logo={
               <SymbolLogo option={selectedSymbolOption} className="wb-details-logo fin-header-logo" />

@@ -221,11 +221,11 @@ test('the dividends chart draws the newest seven distributions on the gallery ro
   expect(box?.width).toBe(CONTENT_WIDTH);
   expect(box?.height).toBe(179);
 
-  // The five 1px rules on the pixel rows of the gallery's lines at 8.5, 41.5, 73.5, 106.5, 138.5.
+  // The five 1px rules on the pixel rows of the gallery's lines at 8.5, 41, 73.5, 106, 138.5.
   const rules = await readRules(chart);
   expect(rules.map((rule) => rule.y)).toEqual([8, 41, 73, 106, 138]);
 
-  // The y labels centred on their rows, right-aligned to the chart's edge.
+  // The y labels on TradingView's label rows (the value rows + 0.5), right-aligned to the edge.
   const labels = await readLabels(chart);
   const findLabel = (text: string): ChartLabel => {
     const label = labels.find((candidate) => candidate.text === text);
@@ -236,7 +236,7 @@ test('the dividends chart draws the newest seven distributions on the gallery ro
   ticks.forEach((text, index) => {
     const { box: labelBox, glyphs } = findLabel(text);
     expect(labelBox.height).toBe(17);
-    expect(labelBox.y + labelBox.height / 2).toBe([8.5, 41, 73.5, 106, 138.5][index]);
+    expect(labelBox.y + labelBox.height / 2).toBe([9.5, 41.75, 74, 106.25, 138.5][index]);
     expect(glyphs.x + glyphs.width).toBeCloseTo(CONTENT_WIDTH, 0);
   });
 
@@ -257,9 +257,10 @@ test('the dividends chart draws the newest seven distributions on the gallery ro
     paths.map((path) => path.getAttribute('d') ?? ''),
   );
   expect(bars).toHaveLength(7);
-  // Hard: the bar tops and the zero row are the gallery's (the scale reads no width).
+  // Hard: the bar tops and the zero row on TradingView's 129px pane (9 … 138), the scale reading
+  // no width: SPY's first bar tops out at 28.64, TradingView's (2026-11-01).
   expect(bars.map((d) => Number(d.match(/Q[\d.]+ ([\d.]+)/)?.[1]))).toEqual([
-    28.29, 24.03, 19.48, 8.93, 21.7, 14.77, 15.73,
+    28.64, 24.41, 19.89, 9.43, 22.09, 15.22, 16.17,
   ]);
   bars.forEach((d, index) => {
     expect(Number(d.match(/^M([\d.]+) 138V/)?.[1])).toBeCloseTo(index * pitch + slot.x, 1);

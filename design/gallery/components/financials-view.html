@@ -59,14 +59,17 @@
 
   <!-- Icon sprite. Every financials-*.html page carries this same block verbatim. -->
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-    <symbol id="i-back" viewBox="0 0 28 28"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" d="M14 4.5 6.5 7.6v6.2c0 4.5 3.2 8.2 7.5 9.7 4.3-1.5 7.5-5.2 7.5-9.7V7.6L14 4.5Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" d="M11 10.5v7M17 9v7"/><rect x="9.5" y="12" width="3" height="4" rx=".5" fill="none" stroke="currentColor"/><rect x="15.5" y="11" width="3" height="3.5" rx=".5" fill="none" stroke="currentColor"/></symbol>
-    <symbol id="i-search" viewBox="0 0 28 28"><circle cx="12.5" cy="12.5" r="6" fill="none" stroke="currentColor" stroke-width="1.4"/><path stroke="currentColor" stroke-width="1.4" stroke-linecap="round" d="m17 17 4.5 4.5"/></symbol>
-    <symbol id="i-share" viewBox="0 0 28 28"><circle cx="18.5" cy="8.5" r="2.5" fill="none" stroke="currentColor"/><circle cx="9.5" cy="14" r="2.5" fill="none" stroke="currentColor"/><circle cx="18.5" cy="19.5" r="2.5" fill="none" stroke="currentColor"/><path stroke="currentColor" d="m11.7 12.7 4.6-2.9M11.7 15.3l4.6 2.9"/></symbol>
+    <symbol id="i-back" viewBox="0 0 28 28"><path fill="currentColor" fill-rule="evenodd" d="m21.354 7.354-.707-.708L14 13.293 7.354 6.646l-.708.708L13.293 14l-6.647 6.647.708.707L14 14.707l6.647 6.647q.352-.354.707-.707L14.707 14z"/></symbol>
+    <symbol id="i-search" viewBox="0 0 28 28"><path fill="currentColor" fill-rule="evenodd" d="M18.5 12.5a6 6 0 1 1-12 0 6 6 0 0 1 12 0Zm-1.25 5.8a7.5 7.5 0 1 1 1.06-1.06l4.22 4.23.53.53L22 23.06l-.53-.53-4.22-4.22Z"/></symbol>
+    <symbol id="i-metrics-search" viewBox="0 0 28 28"><path fill="currentColor" fill-rule="evenodd" d="M17.44 18.14a7.5 7.5 0 1 1 .7-.7L23 22.29l-.71.7zM19 12.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0"/></symbol>
+    <symbol id="i-share" viewBox="0 0 28 28"><path fill="currentColor" fill-rule="evenodd" d="M21 8.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zm1 0a3.5 3.5 0 0 1-6.21 2.21l-4.06 2.44a3.49 3.49 0 0 1 0 2.7l4.06 2.44a3.5 3.5 0 1 1-.52.86l-4.06-2.44a3.5 3.5 0 1 1 0-4.42l4.06-2.44A3.49 3.49 0 0 1 18.5 5 3.5 3.5 0 0 1 22 8.5zm-1 12a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zM8.5 17a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z"/></symbol>
     <symbol id="i-chev" viewBox="0 0 18 18"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4" d="M7.5 4.5 12 9l-4.5 4.5"/></symbol>
+    <symbol id="i-heading-chev" viewBox="0 0 6 11"><path fill="currentColor" d="M1.6 10.96 0 9.66l3.26-3.7L0 2.26 1.6.96l4.4 5-4.4 5Z"/></symbol>
     <symbol id="i-expand" viewBox="0 0 18 18"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" d="m8 5 3.5 3.5L8 12"/></symbol>
     <symbol id="i-prev" viewBox="0 0 18 18"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4" d="M10.5 5 6.5 9l4 4"/></symbol>
     <symbol id="i-next" viewBox="0 0 18 18"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4" d="m7.5 5 4 4-4 4"/></symbol>
-    <symbol id="i-help" viewBox="0 0 18 18"><circle cx="9" cy="9" r="7" fill="currentColor"/><path fill="none" style="stroke: var(--fin-bg)" stroke-linecap="round" stroke-width="1.5" d="M7.2 7.2a1.9 1.9 0 1 1 2.6 1.8c-.5.2-.8.6-.8 1.1v.4"/><circle cx="9" cy="12.6" r=".85" style="fill: var(--fin-bg)"/></symbol>
+    <symbol id="i-help" viewBox="0 0 18 18"><path fill="currentColor" fill-rule="evenodd" d="M9 17A8 8 0 1 0 9 1a8 8 0 0 0 0 16Zm-1-4a1 1 0 1 0 2 0 1 1 0 0 0-2 0Zm2.83-3.52c-.49.43-.97.85-1.06 1.52H8.26c.08-1.18.74-1.69 1.32-2.13.49-.38.92-.71.92-1.37C10.5 6.67 9.82 6 9 6s-1.5.67-1.5 1.5V8H6v-.5a3 3 0 1 1 6 0c0 .96-.6 1.48-1.17 1.98Z"/></symbol>
+    <symbol id="i-define" viewBox="0 0 18 18"><path fill="currentColor" d="M9 17A8 8 0 1 0 9 1a8 8 0 0 0 0 16Zm0-3a1 1 0 1 1 0-2 1 1 0 0 1 0 2ZM6 7.5a3 3 0 1 1 6 0c0 .96-.6 1.48-1.17 1.98-.55.48-1.08.95-1.08 1.77h-1.5c0-1.37.7-1.9 1.33-2.38.49-.38.92-.71.92-1.37C10.5 6.67 9.82 6 9 6s-1.5.67-1.5 1.5H6Z"/></symbol>
     <symbol id="i-doc" viewBox="0 0 18 18"><path fill="none" stroke="currentColor" d="M5 3.5h5.5L13 6v8.5H5z"/><path fill="none" stroke="currentColor" d="M10.5 3.5V6H13M7 9h4M7 11.5h4"/></symbol>
     <symbol id="i-external" viewBox="0 0 18 18"><path fill="none" stroke="currentColor" d="M10.5 3.5h4v4M14.5 3.5 8.5 9.5M12.5 10.5v4h-9v-9h4"/></symbol>
     <symbol id="i-metrics" viewBox="0 0 28 28"><path fill="currentColor" fill-rule="evenodd" d="M7 6h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1ZM5 7c0-1.1.9-2 2-2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7Zm12-1h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Zm-2 1c0-1.1.9-2 2-2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2V7Zm-4 9H7a1 1 0 0 0-1 1v4a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1v-4a1 1 0 0 0-1-1Zm-4-1a2 2 0 0 0-2 2v4c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2v-4a2 2 0 0 0-2-2H7Zm10 1h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1Zm-2 1c0-1.1.9-2 2-2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2v-4Z"/></symbol>
@@ -84,7 +87,7 @@
     <symbol id="i-no-dividends" viewBox="0 0 120 120"><circle cx="70" cy="66" r="22" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" d="M70 54v24M76 59c-1-2-3.2-3-6-3-3.6 0-6 1.8-6 4.5 0 6 12 3 12 9 0 2.8-2.6 4.5-6 4.5-3 0-5.4-1.2-6.4-3.4"/><path fill="none" stroke="currentColor" stroke-width="2" d="M30 38h40v8M30 38v44h18M38 48h18M38 58h12M38 68h10"/><path stroke="currentColor" stroke-linecap="round" stroke-width="2" d="M24 96 96 24"/></symbol>
     <symbol id="i-before-open" viewBox="0 0 18 18"><circle cx="9" cy="9" r="3" fill="none" stroke="currentColor" stroke-width="1.4"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.4" d="M9 2.5V4M9 14v1.5M2.5 9H4M14 9h1.5M4.4 4.4l1.06 1.06M12.54 12.54l1.06 1.06M4.4 13.6l1.06-1.06M12.54 5.46l1.06-1.06"/></symbol>
     <symbol id="i-after-close" viewBox="0 0 18 18"><path fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.4" d="M14.5 11.4A6 6 0 0 1 6.6 3.5a6 6 0 1 0 7.9 7.9Z"/></symbol>
-    <symbol id="i-more" viewBox="0 0 28 28"><circle cx="6" cy="14" r="3" fill="currentColor"/><circle cx="14" cy="14" r="3" fill="currentColor"/><circle cx="22" cy="14" r="3" fill="currentColor"/></symbol>
+    <symbol id="i-more" viewBox="0 0 28 28"><path fill="currentColor" d="M9 14a3 3 0 1 1-6 0 3 3 0 0 1 6 0zm8 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0zm5 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/></symbol>
   </svg>
 
   <!-- ============================================================ -->
@@ -95,7 +98,7 @@
         <span class="pc-fin-logo">A</span>
         <h1 class="pc-fin-title">Applied Optoelectronics, Inc.<span class="pc-fin-title-kind">• Financials</span></h1>
         <span class="pc-fin-spacer"></span>
-        <button class="pc-fin-back" type="button"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>
+        <button class="pc-fin-back" type="button" aria-label="Back to chart"><svg><use href="#i-back"/></svg></button>
       </header>
       <nav class="pc-fin-tabbar" aria-label="Financials sections">
         <button class="pc-fin-round-btn" type="button" aria-label="Search symbol"><svg><use href="#i-search"/></svg></button>
@@ -140,10 +143,9 @@
     <h2>header and tab bar controls — every state</h2>
     <div class="fv-pad pc-fin-frame">
       <div class="fv-states">
-        <div class="fv-state"><span class="tone">back · rest</span><button class="pc-fin-back" type="button" style="margin:0"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button></div>
-        <div class="fv-state"><span class="tone">back · hover</span><button class="pc-fin-back is-hover" type="button" style="margin:0"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button></div>
-        <div class="fv-state"><span class="tone">back · focus</span><button class="pc-fin-back is-focus" type="button" style="margin:0"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button></div>
-        <div class="fv-state"><span class="tone">back · compact (narrow)</span><button class="pc-fin-back is-compact" type="button" style="margin:0" aria-label="Back to chart"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button></div>
+        <div class="fv-state"><span class="tone">back × · rest</span><button class="pc-fin-back" type="button" aria-label="Back to chart"><svg><use href="#i-back"/></svg></button></div>
+        <div class="fv-state"><span class="tone">back × · hover</span><button class="pc-fin-back is-hover" type="button" aria-label="Back to chart"><svg><use href="#i-back"/></svg></button></div>
+        <div class="fv-state"><span class="tone">back × · focus</span><button class="pc-fin-back is-focus" type="button" aria-label="Back to chart"><svg><use href="#i-back"/></svg></button></div>
         <div class="fv-state"><span class="tone">search · rest</span><button class="pc-fin-round-btn" type="button"><svg><use href="#i-search"/></svg></button></div>
         <div class="fv-state"><span class="tone">search · hover</span><button class="pc-fin-round-btn is-hover" type="button"><svg><use href="#i-search"/></svg></button></div>
         <div class="fv-state"><span class="tone">search · focus</span><button class="pc-fin-round-btn is-focus" type="button"><svg><use href="#i-search"/></svg></button></div>
@@ -200,7 +202,7 @@
         <span class="pc-fin-logo">S</span>
         <h1 class="pc-fin-title">SPDR S&amp;P 500 ETF Trust<span class="pc-fin-title-kind">• Profile</span></h1>
         <span class="pc-fin-spacer"></span>
-        <button class="pc-fin-back" type="button"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>
+        <button class="pc-fin-back" type="button" aria-label="Back to chart"><svg><use href="#i-back"/></svg></button>
       </header>
       <nav class="pc-fin-tabbar" aria-label="Profile sections">
         <div class="pc-fin-pills" role="tablist">
@@ -219,7 +221,7 @@
         <span class="pc-fin-logo">A</span>
         <h1 class="pc-fin-title">Applied Optoelectronics, Inc.<span class="pc-fin-title-kind">• Financials</span></h1>
         <span class="pc-fin-spacer"></span>
-        <button class="pc-fin-back" type="button"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>
+        <button class="pc-fin-back" type="button" aria-label="Back to chart"><svg><use href="#i-back"/></svg></button>
       </header>
       <nav class="pc-fin-tabbar" style="padding: 0 20px" aria-label="Financials sections">
         <button class="pc-fin-round-btn" type="button" aria-label="Search symbol"><svg><use href="#i-search"/></svg></button>
@@ -236,7 +238,7 @@
         <button class="pc-fin-icon-btn" type="button" aria-label="Share link"><svg><use href="#i-share"/></svg></button>
       </nav>
     </div>
-    <p class="spec-note">At a 950px analysis area (a 1300px window: the widget bar column is 350) the six pills, TradingView's widths, end near x733 and Share starts at x896, so every pill fits. Segments moves into the ••• pill under an 898 area, where TradingView's own row, which carries an Estimates pill this view does not draw, stops fitting its Segments (re-measured 2026-10-31: area 897 in the menu, 898 in the row); below that any pill that no longer fits joins it whole (financials-earnings-dividends.html, financials-segments.html). Back to chart turns icon-only below a 1000px window, whatever the area.</p>
+    <p class="spec-note">At a 950px analysis area (a 1300px window: the widget bar column is 350) the six pills, TradingView's widths, end near x733 and Share starts at x896, so every pill fits. Segments moves into the ••• pill under an 898 area, where TradingView's own row, which carries an Estimates pill this view does not draw, stops fitting its Segments (re-measured 2026-10-31: area 897 in the menu, 898 in the row); below that any pill that no longer fits joins it whole (financials-earnings-dividends.html, financials-segments.html).</p>
   </section>
 
   <!-- ============================================================ -->
@@ -250,9 +252,9 @@
           <div class="pc-fin-scroll" style="padding: 0 0 24px"><section class="pc-fin-section" style="margin-top: 16px"><div class="pc-fin-section-head"><h2 class="pc-fin-h2">Key facts</h2></div></section></div>
         </div>
       </div>
-      <div class="fv-state"><span class="tone">right edge · Share ends at area − 20, Back to chart 8 past it</span>
+      <div class="fv-state"><span class="tone">right edge · Share and the × end at area − 20</span>
         <div class="pc-fin-frame fv-frame fv-edge is-end">
-          <header class="pc-fin-header" style="padding: 15px 20px 7px"><span class="pc-fin-spacer"></span><button class="pc-fin-back" type="button"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button></header>
+          <header class="pc-fin-header" style="padding: 15px 20px 7px"><span class="pc-fin-spacer"></span><button class="pc-fin-back" type="button" aria-label="Back to chart"><svg><use href="#i-back"/></svg></button></header>
           <nav class="pc-fin-tabbar" style="padding: 0 20px" aria-label="Financials sections"><span class="pc-fin-spacer"></span><button class="pc-fin-icon-btn" type="button" aria-label="Share link"><svg><use href="#i-share"/></svg></button></nav>
         </div>
       </div>
@@ -263,9 +265,9 @@
           <div class="pc-fin-scroll" style="padding: 0 20px 24px"><section class="pc-fin-section" style="margin-top: 24px"><div class="pc-fin-section-head"><h2 class="pc-fin-h2">Key facts</h2></div></section></div>
         </div>
       </div>
-      <div class="fv-state"><span class="tone">right edge · Share ends at area − 40, Back to chart 8 past it</span>
+      <div class="fv-state"><span class="tone">right edge · Share and the × end at area − 40</span>
         <div class="pc-fin-frame fv-frame fv-edge is-end">
-          <header class="pc-fin-header"><span class="pc-fin-spacer"></span><button class="pc-fin-back" type="button"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button></header>
+          <header class="pc-fin-header"><span class="pc-fin-spacer"></span><button class="pc-fin-back" type="button" aria-label="Back to chart"><svg><use href="#i-back"/></svg></button></header>
           <nav class="pc-fin-tabbar" aria-label="Financials sections"><span class="pc-fin-spacer"></span><button class="pc-fin-icon-btn" type="button" aria-label="Share link"><svg><use href="#i-share"/></svg></button></nav>
         </div>
       </div>
@@ -276,14 +278,14 @@
           <div class="pc-fin-scroll" style="padding: 0 80px 24px"><section class="pc-fin-section" style="margin-top: 24px"><div class="pc-fin-section-head"><h2 class="pc-fin-h2">Key facts</h2></div></section></div>
         </div>
       </div>
-      <div class="fv-state"><span class="tone">right edge · Share ends at area − 100, Back to chart 8 past it</span>
+      <div class="fv-state"><span class="tone">right edge · Share and the × end at area − 100</span>
         <div class="pc-fin-frame fv-frame fv-edge is-end">
-          <header class="pc-fin-header" style="padding: 15px 100px 7px"><span class="pc-fin-spacer"></span><button class="pc-fin-back" type="button"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button></header>
+          <header class="pc-fin-header" style="padding: 15px 100px 7px"><span class="pc-fin-spacer"></span><button class="pc-fin-back" type="button" aria-label="Back to chart"><svg><use href="#i-back"/></svg></button></header>
           <nav class="pc-fin-tabbar" style="padding: 0 100px" aria-label="Financials sections"><span class="pc-fin-spacer"></span><button class="pc-fin-icon-btn" type="button" aria-label="Share link"><svg><use href="#i-share"/></svg></button></nav>
         </div>
       </div>
     </div>
-    <p class="spec-note">TradingView's side gap (re-measured 2026-10-31, AAOI in-chart, logged out, a fresh load per window; the analysis area is the window − 350): <code>--side-gap</code> is 20 under a 1214 area, 40 from 1214 and 100 from 1854, read at areas 451, 547, 548, 701, 702, 751, 752, 957, 958, 1213, 1214, 1566, 1853 and 1854. The header and the tab bar pad the gap on both sides, so the search button sits at the gap, Overview 55 past it (75, 95, 155), and Share and TradingView's × end at the area less the gap (1193, 1174 and 1754 for those three areas). Our Back to chart keeps its −8 margin, so it ends 8 past the gap until G2a draws the ×. The content pads the gap less the sections' 20 (0, 20, 80), so Key facts and every section heading start at the gap. The first content on every tab sits 16 under the tab bar (its 9px margin) under a 1214 area and 24 from 1214, TradingView's <code>--v-rhythm-header-3-space</code> (re-measured 2026-11-01 at areas 1213 and 1214 on all seven AAOI tabs and both SPY tabs; 16 at areas 451–1213 and 24 at 1214–1854 in the verification sweep). A phone window keeps 24: TradingView's phone pages put the first content 32 under the pill row. Each frame here is a 360px excerpt of that area's left or right edge.</p>
+    <p class="spec-note">TradingView's side gap (re-measured 2026-10-31, AAOI in-chart, logged out, a fresh load per window; the analysis area is the window − 350): <code>--side-gap</code> is 20 under a 1214 area, 40 from 1214 and 100 from 1854, read at areas 451, 547, 548, 701, 702, 751, 752, 957, 958, 1213, 1214, 1566, 1853 and 1854. The header and the tab bar pad the gap on both sides, so the search button sits at the gap, Overview 55 past it (75, 95, 155), and Share and the × (Back to chart) end at the area less the gap (1193, 1174 and 1754 for those three areas), one above the other, as TradingView's do. The content pads the gap less the sections' 20 (0, 20, 80), so Key facts and every section heading start at the gap. The first content on every tab sits 16 under the tab bar (its 9px margin) under a 1214 area and 24 from 1214, TradingView's <code>--v-rhythm-header-3-space</code> (re-measured 2026-11-01 at areas 1213 and 1214 on all seven AAOI tabs and both SPY tabs; 16 at areas 451–1213 and 24 at 1214–1854 in the verification sweep). A phone window keeps 24: TradingView's phone pages put the first content 32 under the pill row. Each frame here is a 360px excerpt of that area's left or right edge.</p>
   </section>
 
   <!-- ============================================================ -->
@@ -296,7 +298,7 @@
         <span class="pc-skeleton pc-skeleton-circle" style="height:20px;width:20px;margin-right:8px"></span>
         <span class="pc-skeleton pc-skeleton-text" style="height:16px;width:280px"></span>
         <span class="pc-fin-spacer"></span>
-        <button class="pc-fin-back" type="button"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>
+        <button class="pc-fin-back" type="button" aria-label="Back to chart"><svg><use href="#i-back"/></svg></button>
       </header>
       <nav class="pc-fin-tabbar">
         <span class="pc-skeleton pc-skeleton-circle" style="height:34px;width:34px"></span>
@@ -334,7 +336,7 @@
         <span class="pc-fin-logo">A</span>
         <h1 class="pc-fin-title">Applied Optoelectronics, Inc.<span class="pc-fin-title-kind">• Financials</span></h1>
         <span class="pc-fin-spacer"></span>
-        <button class="pc-fin-back" type="button"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>
+        <button class="pc-fin-back" type="button" aria-label="Back to chart"><svg><use href="#i-back"/></svg></button>
       </header>
       <nav class="pc-fin-tabbar">
         <button class="pc-fin-round-btn" type="button" aria-label="Search symbol"><svg><use href="#i-search"/></svg></button>
@@ -376,7 +378,7 @@
         <span class="pc-fin-logo">B</span>
         <h1 class="pc-fin-title">Bitcoin / TetherUS<span class="pc-fin-title-kind">• Financials</span></h1>
         <span class="pc-fin-spacer"></span>
-        <button class="pc-fin-back" type="button"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>
+        <button class="pc-fin-back" type="button" aria-label="Back to chart"><svg><use href="#i-back"/></svg></button>
       </header>
       <div class="pc-fin-scroll">
         <div class="pc-fin-fact-empty" style="margin-top: 40px">
@@ -393,7 +395,7 @@
         <span class="pc-fin-logo">A</span>
         <h1 class="pc-fin-title">Applied Optoelectronics, Inc.<span class="pc-fin-title-kind">• Financials</span></h1>
         <span class="pc-fin-spacer"></span>
-        <button class="pc-fin-back" type="button"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>
+        <button class="pc-fin-back" type="button" aria-label="Back to chart"><svg><use href="#i-back"/></svg></button>
       </header>
       <div class="pc-fin-scroll">
         <div class="fv-error" role="alert">
@@ -493,7 +495,7 @@
         <span class="pc-fin-logo">A</span>
         <h1 class="pc-fin-title">Applied Optoelectronics, Inc.<span class="pc-fin-title-kind">• Financials</span></h1>
         <span class="pc-fin-spacer"></span>
-        <button class="pc-fin-back" type="button" aria-label="Back to chart"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>
+        <button class="pc-fin-back" type="button" aria-label="Back to chart"><svg><use href="#i-back"/></svg></button>
       </header>
       <nav class="pc-fin-tabbar" aria-label="Financials sections">
         <button class="pc-fin-round-btn" type="button" aria-label="Search symbol"><svg><use href="#i-search"/></svg></button>
@@ -551,9 +553,9 @@
     </div>
     <div class="fv-pad pc-fin-frame is-phone" style="margin-top: 16px">
       <div class="fv-states">
-        <div class="fv-state"><span class="tone">back · phone rest</span><button class="pc-fin-back" type="button" style="margin:0" aria-label="Back to chart"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button></div>
-        <div class="fv-state"><span class="tone">back · phone hover</span><button class="pc-fin-back is-hover" type="button" style="margin:0" aria-label="Back to chart"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button></div>
-        <div class="fv-state"><span class="tone">back · phone focus</span><button class="pc-fin-back is-focus" type="button" style="margin:0" aria-label="Back to chart"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button></div>
+        <div class="fv-state"><span class="tone">back · phone rest</span><button class="pc-fin-back" type="button" style="margin:0" aria-label="Back to chart"><svg><use href="#i-back"/></svg></button></div>
+        <div class="fv-state"><span class="tone">back · phone hover</span><button class="pc-fin-back is-hover" type="button" style="margin:0" aria-label="Back to chart"><svg><use href="#i-back"/></svg></button></div>
+        <div class="fv-state"><span class="tone">back · phone focus</span><button class="pc-fin-back is-focus" type="button" style="margin:0" aria-label="Back to chart"><svg><use href="#i-back"/></svg></button></div>
       </div>
     </div>
     <div class="fv-entry" style="margin-top: 20px">
@@ -568,7 +570,7 @@
         <div class="fv-dt-head is-phone"><span class="sym">AAOI</span><span class="pc-fin-spacer"></span><button class="fv-dt-btn is-touch is-open" type="button" title="Metrics" aria-expanded="true"><svg><use href="#i-metrics"/></svg></button></div>
       </div>
     </div>
-    <p class="spec-note">Phone (a window of 767px or less). Back to chart is icon-only below a 1000px window; at phone width it is a 44 × 44 touch target around the same 28px glyph (7px a side), overhanging the 34px row 5px above and below so the header stays 56px, and its right margin (−12) keeps the glyph where the 36 × 34 compact button had it. Its hover fill and focus ring take the whole 44 × 44. In the widget drawer (☰ Menu → Watchlist), the details header is 48px and its Metrics button 44 × 44, the size of the drawer's close button; the two disabled neighbours stay 38. Tab pills (TradingView's phone row, measured 2026-10-20 with an iPhone 13 user agent at 390, 480, 600, 767 and 768): every pill sits in one row that scrolls sideways to the window's right edge, with no ••• pill and no Share. The row's padding is 4px 20px against a −4px −20px margin, and it has no scrollbar. After the search button it clips at x 63, 9px past the button, where TradingView lays a 9px strip of page colour over its scroller. At rest Overview starts at 75, and the divider at 64 shows until a pill scrolls over it. Scrolled to the end, Segments ends at 370. Choosing a pill that is not wholly in view, by tap, arrow key or a link in the content, scrolls the row to centre it between x 20 and the window's edge, so its centre is at 205: Statistics moves the row 157px. A pill already in view does not move the row. This is where TradingView's row rests after the same choice. The fund's two pills take the same row and fit, so nothing scrolls; TradingView's fund pages have no pill row to measure. From a 768px window the desktop rules apply: Share, and the ••• pill by analysis area (Segments under 898).</p>
+    <p class="spec-note">Phone (a window of 767px or less). Back to chart is the × at every width; at phone width it is a 44 × 44 touch target around the same 28px glyph (7px a side), overhanging the 34px row 5px above and below so the header stays 56px, and its right margin (−5) keeps the glyph 3px inside the content edge, where the 34 × 34 button has it. Its hover fill and focus ring take the whole 44 × 44. In the widget drawer (☰ Menu → Watchlist), the details header is 48px and its Metrics button 44 × 44, the size of the drawer's close button; the two disabled neighbours stay 38. Tab pills (TradingView's phone row, measured 2026-10-20 with an iPhone 13 user agent at 390, 480, 600, 767 and 768): every pill sits in one row that scrolls sideways to the window's right edge, with no ••• pill and no Share. The row's padding is 4px 20px against a −4px −20px margin, and it has no scrollbar. After the search button it clips at x 63, 9px past the button, where TradingView lays a 9px strip of page colour over its scroller. At rest Overview starts at 75, and the divider at 64 shows until a pill scrolls over it. Scrolled to the end, Segments ends at 370. Choosing a pill that is not wholly in view, by tap, arrow key or a link in the content, scrolls the row to centre it between x 20 and the window's edge, so its centre is at 205: Statistics moves the row 157px. A pill already in view does not move the row. This is where TradingView's row rests after the same choice. The fund's two pills take the same row and fit, so nothing scrolls; TradingView's fund pages have no pill row to measure. From a 768px window the desktop rules apply: Share, and the ••• pill by analysis area (Segments under 898).</p>
   </section>
 
   <script src="../preview.js"></script>

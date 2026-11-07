@@ -104,9 +104,27 @@ test.describe('signed in', () => {
     await expect(chart.locator('.fin-legend')).toHaveText(
       /Dividends per share \(FY\)\s*Dividend yield \(FY\) %/,
     );
-    await expect(chart.getByRole('button', { name: 'Later periods' })).toHaveAttribute(
-      'aria-disabled',
-      'true',
+    // Six years, seven or fewer: no pager, and the years divide the whole plot from its left edge,
+    // as TradingView's filmstrip draws them (KO's seven Dividends years at 1916: 7 × 198.63, no
+    // pager; re-measured 2026-11-01).
+    await expect(chart.getByRole('button', { name: /^(Earlier|Later) periods$/ })).toHaveCount(0);
+    const placement = await chart.locator('svg.fin-chart').evaluate((svg) => {
+      const grid = svg.querySelector('rect.fin-grid');
+      return {
+        left: Number(grid?.getAttribute('x')),
+        right: Number(grid?.getAttribute('x')) + Number(grid?.getAttribute('width')),
+        labels: Array.from(svg.querySelectorAll('text[text-anchor="middle"]'), (label) =>
+          Number(label.getAttribute('x')),
+        ),
+        svgWidth: svg.getBoundingClientRect().width,
+        frameWidth: svg.closest('.fin-paged')?.getBoundingClientRect().width ?? 0,
+      };
+    });
+    expect(Math.abs(placement.svgWidth - placement.frameWidth)).toBeLessThanOrEqual(1);
+    const pitch = (placement.right - placement.left) / 6;
+    expect(placement.labels).toHaveLength(6);
+    placement.labels.forEach((x, index) =>
+      expect(Math.abs(x - (placement.left + (index + 0.5) * pitch))).toBeLessThanOrEqual(0.02),
     );
     // Both axes over every year: DPS zero-based on the right, then the yield on the left with no
     // zero rule, floored at FY2025's 0.40% (the app's FY2020–2025 window).
@@ -260,7 +278,7 @@ test.describe('signed in', () => {
       'Dividend amount',
       'Dividend yield TTM',
     ]);
-    await expect(frame.locator('.fin-chart.is-loading line')).toHaveCount(5);
+    await expect(frame.locator('.fin-chart.is-loading rect.fin-grid')).toHaveCount(5);
     await expect(frame.locator('.fin-history-row.is-loading')).toHaveCount(3);
     isTradingViewDone = true;
     // The poll backs off 2, 2, 3, 5, 8 s.

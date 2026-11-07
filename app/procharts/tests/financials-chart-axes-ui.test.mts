@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
+import { subscribeToPixelRatio } from '../features/financials/components/charts/use-device-pixel-ratio.ts';
 import { SPLIT_FRAME, valueToY } from '../features/financials/lib/chart-frame.ts';
 import { buildOverviewModel } from '../features/financials/lib/overview-view-model.ts';
 import { buildBoundedValueScale } from '../features/financials/lib/scale.ts';
@@ -148,6 +149,50 @@ test('grouped bars: a page with no values keeps the axis of the periods around i
   assert.ok(countBars(earlier) > 0);
 });
 
+test("grouped bars: each bar a rect rounded on both ends, clipped to TradingView's box", () => {
+  // A rect with rx is a rounded rect to Chromium, which GPU raster covers as it does
+  // TradingView's CSS `border-radius` box; the rect runs 2px past the square end into the clip.
+  const columns = ['2024', '2025'].map((label) => ({ id: `FY${label}`, label }));
+  const series = [
+    { rowId: 'Revenue', label: 'Revenue', colorVar: '--viz-series-1', values: [1, -1] },
+  ];
+  const markup = renderGroupedBars(columns, series, 0);
+  const bars = [
+    ...markup.matchAll(
+      /<clipPath id="([^"]+)"><rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"><\/rect><\/clipPath><rect class="fin-mark" style="[^"]*" clip-path="url\(#([^)]+)\)" x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)" rx="2">/g,
+    ),
+  ].map(([, clipId, x, y, width, height, ref, markX, markY, markWidth, markHeight]) => ({
+    isClipped: clipId === ref,
+    clip: [x, y, width, height].map(Number),
+    mark: [markX, markY, markWidth, markHeight].map(Number),
+  }));
+  assert.equal(bars.length, 2);
+  const [rise, drop] = bars;
+  assert.ok(rise.isClipped && drop.isClipped);
+  // Above zero the rect runs 2px under the box; below zero 2px over it.
+  assert.deepEqual(rise.mark, [rise.clip[0], rise.clip[1], rise.clip[2], rise.clip[3] + 2]);
+  assert.deepEqual(drop.mark, [drop.clip[0], drop.clip[1] - 2, drop.clip[2], drop.clip[3] + 2]);
+});
+
+test('grouped bars: with no value in any column, no y labels and the rules across the box', () => {
+  // TradingView's logged-out AAOI Statistics chart (2026-11-06): every value null, no y labels,
+  // the plot the whole width.
+  const columns = ['2019', '2020', '2021'].map((label) => ({ id: `FY${label}`, label }));
+  const series = ['P/E', 'P/CF'].map((label, index) => ({
+    rowId: label,
+    label,
+    colorVar: `--viz-series-${index + 1}`,
+    values: [null, null, null],
+  }));
+  const empty = renderGroupedBars(columns, series, 0);
+  assert.deepEqual(readAxisLabels(empty), []);
+  assert.equal(countBars(empty), 0);
+  const ruleWidths = [...empty.matchAll(/<rect class="fin-grid"[^>]*width="([\d.]+)"/g)].map(
+    (match) => Number(match[1]),
+  );
+  assert.deepEqual(ruleWidths, [711, 711, 711, 711, 711]);
+});
+
 test('card bar/line: the value axis and the percent axis without zero, as TradingView draws them', () => {
   const aaoi = readyModel(
     buildOverview(loadReadyFixture('aaoi')).performance,
@@ -236,8 +281,90 @@ test('waterfalls: Revenue to profit conversion labels its axis, Capital structur
   const tops = [...split.matchAll(/class="fin-mark"[^>]*d="M[\d.]+ [\d.]+V([\d.]+)/g)].map(
     (match) => Number(match[1]),
   );
-  assert.equal(
-    Math.min(...tops),
-    Math.round(valueToY(SPLIT_FRAME, scale, marketCap + debt) * 100) / 100,
+  // NVDA's debt is under a pixel on that axis, so it draws TradingView's 1px bar and its 1px
+  // padding on the market cap, whose box has none under the debt; every edge on a whole pixel
+  // (the server's pixel ratio of 1).
+  const marketCapRow = valueToY(SPLIT_FRAME, scale, marketCap);
+  const debtHeight = marketCapRow - valueToY(SPLIT_FRAME, scale, marketCap + debt);
+  assert.ok(debtHeight < 1);
+  assert.deepEqual(
+    tops.sort((a, b) => a - b),
+    [Math.round(marketCapRow - 2), Math.round(marketCapRow)],
   );
+});
+
+// `useDevicePixelRatio`'s store: a `(resolution: Ndppx)` query fires once when the ratio leaves N
+// (a browser zoom, a move to another screen), so each change moves the listener to a query on
+// the new ratio.
+test('the pixel ratio subscription listens anew after every change and stops on unsubscribe', () => {
+  /** A media query list that keeps its listeners, as `window.matchMedia` returns one. */
+  class FakeMediaQueryList {
+    readonly listeners = new Set<() => void>();
+    constructor(readonly media: string) {}
+    addEventListener(_type: string, listener: () => void) {
+      this.listeners.add(listener);
+    }
+    removeEventListener(_type: string, listener: () => void) {
+      this.listeners.delete(listener);
+    }
+  }
+  const queries: FakeMediaQueryList[] = [];
+  const fakeWindow = {
+    devicePixelRatio: 1,
+    matchMedia: (media: string) => {
+      const query = new FakeMediaQueryList(media);
+      queries.push(query);
+      return query;
+    },
+  };
+  /** Fires the change event on query `index`, as the browser does when the ratio leaves it. */
+  const fireChange = (index: number) => {
+    for (const listener of [...(queries[index]?.listeners ?? [])]) listener();
+  };
+  const globals = globalThis as { window?: unknown };
+  const hadWindow = 'window' in globals;
+  const previousWindow = globals.window;
+  globals.window = fakeWindow;
+  try {
+    let changeCount = 0;
+    const unsubscribe = subscribeToPixelRatio(() => {
+      changeCount += 1;
+    });
+    assert.deepEqual(
+      queries.map((query) => [query.media, query.listeners.size]),
+      [['(resolution: 1dppx)', 1]],
+    );
+
+    fakeWindow.devicePixelRatio = 2;
+    fireChange(0);
+    assert.equal(changeCount, 1);
+    assert.deepEqual(
+      queries.map((query) => [query.media, query.listeners.size]),
+      [
+        ['(resolution: 1dppx)', 0],
+        ['(resolution: 2dppx)', 1],
+      ],
+    );
+
+    fakeWindow.devicePixelRatio = 1.25;
+    fireChange(1);
+    assert.equal(changeCount, 2);
+    assert.deepEqual(
+      queries.map((query) => [query.media, query.listeners.size]),
+      [
+        ['(resolution: 1dppx)', 0],
+        ['(resolution: 2dppx)', 0],
+        ['(resolution: 1.25dppx)', 1],
+      ],
+    );
+
+    unsubscribe();
+    assert.deepEqual(
+      queries.map((query) => query.listeners.size),
+      [0, 0, 0],
+    );
+  } finally {
+    if (hadWindow) globals.window = previousWindow;
+    else delete globals.window;
+  }
 });

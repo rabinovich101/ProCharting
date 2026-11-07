@@ -29,7 +29,7 @@ import {
   WATERFALL_SLOT,
   wrapAxisLabel,
 } from '../../lib/financials-view-models';
-import { ChartGridLines, readGridRow, readRuleTop } from './chart-grid';
+import { ChartGridLines, readRuleTop } from './chart-grid';
 import { ChartPressLayer } from './chart-press-layer';
 import { useChartSelection } from './chart-selection';
 import { CHART_COLORS, CHART_FONTS } from './chart-style';
@@ -171,21 +171,19 @@ export function WaterfallChart({
     /** The centre of column `column`. */
     const columnCenter = (column: number): number => plot.left + (column + 0.5) * pitch;
     const toY = (value: number): number => valueToY(frame, scale, value);
-    const zeroGridY = readGridRow(frame, scale.zeroIndex);
     const slot = layoutBarSlots(pitch, 1, WATERFALL_SLOT)[0];
     const bars =
       slot === undefined
         ? []
         : layout.bars.flatMap((bar, index) => {
             const x = plot.left + bar.column * pitch + slot.x;
-            const fromY = bar.from === 0 ? zeroGridY : toY(bar.from);
+            const fromY = toY(bar.from);
             const toBarY = toY(bar.to);
-            // A level stands on the baseline's edge; a delta hangs between running totals.
-            const path =
-              bar.from === 0
-                ? buildBarPath(x, slot.width, zeroGridY, toBarY, { radius: 0 })
-                : buildBarPath(x, slot.width, fromY, toBarY, { radius: 0, zeroGap: 0 });
-            if (!path) return [];
+            // A level stands on the zero value row; a delta hangs between running totals.
+            const path = buildBarPath(x, slot.width, fromY, toBarY, {
+              radius: 0,
+              isZeroAtTop: bar.from === 0 && scale.zeroIndex === 0,
+            });
             const top = Math.min(fromY, toBarY);
             return [
               {

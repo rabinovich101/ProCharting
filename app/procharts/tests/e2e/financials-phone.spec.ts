@@ -252,7 +252,7 @@ const readStatementsChartLayout = (chart: Locator) =>
         lines: text.querySelectorAll('tspan').length || 1,
       };
     });
-    const bars = [...svg.querySelectorAll('path.fin-mark')].map(
+    const bars = [...svg.querySelectorAll('.fin-mark')].map(
       (bar) => bar.getBoundingClientRect().width,
     );
     return {
@@ -472,6 +472,9 @@ test('Metrics and Back to chart are 44px touch targets', async ({ page }) => {
   expect(backBox.y).toBeGreaterThanOrEqual(header.y);
   expect(backBox.y + backBox.height).toBeLessThanOrEqual(header.y + header.height);
   expect(backBox.x + backBox.width).toBeLessThanOrEqual(VIEWPORT.width);
+  // The × keeps the 34 × 34 button's place: its glyph ends 3px inside the 20px side gap.
+  const glyphBox = await readBox(back.locator('svg'));
+  expect(header.x + header.width - (glyphBox.x + glyphBox.width)).toBe(20 + 3);
 
   await back.click();
   await expect(financialsView(page)).toHaveCount(0);
@@ -643,17 +646,18 @@ test("Overview: the cards' grouped bars take the phone rule; Financial position'
     const chart = financialsView(page).locator(`svg.fin-chart[aria-label^="${namePrefix}"]`);
     await chart.scrollIntoViewIfNeeded();
     return chart.evaluate((svg) =>
-      [...svg.querySelectorAll('path.fin-mark')].map((bar) => {
+      [...svg.querySelectorAll('rect.fin-mark')].map((bar) => {
         const box = bar.getBoundingClientRect();
         return { left: box.left, right: box.right, width: box.width };
       }),
     );
   };
 
-  // TradingView at 390: Performance 13.19, Debt level and coverage 11.72; the desktop rule left 1px.
+  // TradingView at 390: Performance 13.19, Debt level and coverage 11.72 (painted 13 or 14 and 11
+  // or 12 pixels wide, on whole pixels); the desktop rule left 1px.
   for (const [namePrefix, narrowest] of [
     ['Performance, annual', 13],
-    ['Debt level and coverage, annual', 11.5],
+    ['Debt level and coverage, annual', 11],
   ] as const) {
     const bars = await readBars(namePrefix);
     expect(bars.length).toBeGreaterThan(0);
@@ -676,7 +680,7 @@ test('Profile: the Dividends amount bars take the phone rule', async ({ page }) 
   );
   await chart.scrollIntoViewIfNeeded();
   const bars = await chart.evaluate((svg) =>
-    [...svg.querySelectorAll('path.fin-mark')].map((bar) => bar.getBoundingClientRect().width),
+    [...svg.querySelectorAll('rect.fin-mark')].map((bar) => bar.getBoundingClientRect().width),
   );
   // Seven distributions; TradingView's are 25.44 in a 44 pitch at 390, the desktop rule left 1px.
   expect(bars).toHaveLength(7);
@@ -698,8 +702,8 @@ test('Overview: Revenue to profit conversion folds to five columns at 390, its l
   );
   const labels = await chart.evaluate((svg) => {
     const plotRight = Math.max(
-      ...[...svg.querySelectorAll('line.fin-grid, line.fin-baseline')].map(
-        (line) => line.getBoundingClientRect().right,
+      ...[...svg.querySelectorAll('rect.fin-grid, rect.fin-baseline')].map(
+        (rule) => rule.getBoundingClientRect().right,
       ),
     );
     return {
@@ -787,8 +791,17 @@ test('Paged charts: each pager is a 44px touch target in the row under the plot'
     await openSection(page, section);
     await expectPagers();
   }
+  // AAPL's six dividend years fit one page: no pager, as TradingView draws none for seven or
+  // fewer columns. TSM's twenty page by seven.
   await openFromDrawer(page, 'STOCK:AAPL', 'Financials');
   await openSection(page, 'Dividends');
+  await expect(financialsView(page).locator('.fin-paged-chart svg.fin-chart')).toBeVisible();
+  await expect(
+    financialsView(page).getByRole('button', { name: /^(Earlier|Later) periods$/ }),
+  ).toHaveCount(0);
+  await openFromDrawer(page, 'STOCK:TSM', 'Financials');
+  await openSection(page, 'Dividends');
+  await expect(financialsView(page).locator('.fin-paged-chart svg.fin-chart')).toBeVisible();
   await expectPagers();
 });
 

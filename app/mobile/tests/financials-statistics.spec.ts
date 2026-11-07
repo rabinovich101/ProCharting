@@ -156,13 +156,13 @@ test('Statistics draws its head 40 over the P/E and P/CF chart on the gallery ro
   expect(rules.map((rule) => rule.y)).toEqual([7, 40, 72, 105, 137]);
   await expect(chart.locator('svg path')).toHaveCount(0);
 
-  // The y labels from the older pages' values, 1 under their rows, right-aligned to the edge.
+  // The y labels from the older pages' values on TradingView's label rows, right-aligned.
   const labels = await readLabels(chart);
   const ticks = ['40.00', '30.00', '20.00', '10.00', '0.00'];
   ticks.forEach((text, index) => {
     const { box: labelBox, glyphs } = findLabel(labels, text);
     expect(labelBox.height).toBe(17);
-    expect(labelBox.y + labelBox.height / 2).toBe([8.5, 41, 73.5, 106, 138.5][index]);
+    expect(labelBox.y + labelBox.height / 2).toBe([8.5, 40.75, 73, 105.25, 137.5][index]);
     expect(glyphs.x + glyphs.width).toBeCloseTo(CONTENT_WIDTH, 0);
   });
 

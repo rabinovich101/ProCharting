@@ -7,13 +7,14 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import {
   PERIODS_PER_PAGE,
   describePeriodRange,
+  resolveChartWindow,
   resolveFirstSlot,
   resolvePageWindow,
 } from '../features/financials/lib/page-window.ts';
 import type { ChartColumn } from '../features/financials/types.ts';
 
 // The page window of the large paged charts (DESIGN § Financials view, Charts): seven periods a
-// page, the newest page by default with its › disabled.
+// page, the newest page by default with its › disabled, and pagers only past seven columns.
 
 // The components build JSX when they load (the icon map). tsx compiles JSX to
 // `React.createElement`, so React is global before they are imported.
@@ -63,9 +64,10 @@ test('seven periods a page from the newest; the oldest page fills from the oldes
   );
 });
 
-test('a history shorter than a page is one page at the right end of the plot', () => {
+test('a history shorter than a page is one page; native puts it at the right end of seven slots', () => {
   const pageWindow = resolvePageWindow(3, 0);
   assert.deepEqual(pageWindow, { page: 0, start: 0, end: 3, hasEarlier: false, hasLater: false });
+  // Native's large charts keep seven slots until G5e; the web's divide the plot (below).
   assert.equal(resolveFirstSlot(pageWindow), 4);
   assert.equal(resolveFirstSlot(resolvePageWindow(12, 0)), 0);
   assert.equal(resolveFirstSlot(resolvePageWindow(12, 1)), 0);
@@ -76,6 +78,65 @@ test('a history shorter than a page is one page at the right end of the plot', (
     hasEarlier: false,
     hasLater: false,
   });
+});
+
+// TradingView's filmstrip (re-measured 2026-11-01 at 1916, 1301 and 801): pagers only when the
+// columns overflow its seven visible items. CRWV's four years (4 × 356.66), KO's seven Dividends
+// years (7 × 198.63) and AAOI's seven Segments slots (7 × 202.34) have none; AAOI's ten Earnings
+// years and CRCL's Quarterly page between two 28 × 145 pagers.
+test('more than seven columns page by seven between the pagers', () => {
+  // AAOI's 16 Segments years: 2019–2025, 2012–2018, then 2010–2016.
+  assert.deepEqual(resolveChartWindow(16, 0), {
+    pageWindow: { page: 0, start: 9, end: 16, hasEarlier: true, hasLater: false },
+    slotCount: 7,
+    isPaged: true,
+  });
+  assert.deepEqual(resolveChartWindow(16, 1).pageWindow, {
+    page: 1,
+    start: 2,
+    end: 9,
+    hasEarlier: true,
+    hasLater: true,
+  });
+  assert.deepEqual(resolveChartWindow(16, 2).pageWindow, {
+    page: 2,
+    start: 0,
+    end: 7,
+    hasEarlier: false,
+    hasLater: true,
+  });
+  // Clamped to the pages there are.
+  assert.equal(resolveChartWindow(16, 9).pageWindow.page, 2);
+  assert.equal(resolveChartWindow(8, 0).isPaged, true);
+  assert.deepEqual(resolveChartWindow(8, 0).pageWindow, {
+    page: 0,
+    start: 1,
+    end: 8,
+    hasEarlier: true,
+    hasLater: false,
+  });
+});
+
+test('seven columns or fewer: no pagers, the columns divide the plot', () => {
+  assert.deepEqual(resolveChartWindow(7, 0), {
+    pageWindow: { page: 0, start: 0, end: 7, hasEarlier: false, hasLater: false },
+    slotCount: 7,
+    isPaged: false,
+  });
+  // AAPL's six dividend years: six slots, from slot 0.
+  assert.deepEqual(resolveChartWindow(6, 0), {
+    pageWindow: { page: 0, start: 0, end: 6, hasEarlier: false, hasLater: false },
+    slotCount: 6,
+    isPaged: false,
+  });
+  assert.deepEqual(resolveChartWindow(1, 0), {
+    pageWindow: { page: 0, start: 0, end: 1, hasEarlier: false, hasLater: false },
+    slotCount: 1,
+    isPaged: false,
+  });
+  assert.equal(resolveChartWindow(4, 3).slotCount, 4);
+  assert.equal(resolveChartWindow(4, 3).pageWindow.page, 0);
+  assert.equal(resolveChartWindow(0, 0).slotCount, 1);
 });
 
 test('the accessible name ends with the visible period range', () => {
@@ -110,7 +171,12 @@ test('pagers: the newest page disables ›, the oldest ‹; a disabled pager doe
   const plot = React.createElement('div', { className: 'fin-paged-plot' });
 
   const newest = readPagers(
-    ChartPager({ pageWindow: resolvePageWindow(12, 0), onPageChange, children: plot }),
+    ChartPager({
+      pageWindow: resolvePageWindow(12, 0),
+      isPaged: true,
+      onPageChange,
+      children: plot,
+    }),
   );
   assert.equal(newest.earlier.props['aria-disabled'], false);
   assert.equal(newest.later.props['aria-disabled'], true);
@@ -119,7 +185,12 @@ test('pagers: the newest page disables ›, the oldest ‹; a disabled pager doe
   assert.deepEqual(calls, [1]);
 
   const oldest = readPagers(
-    ChartPager({ pageWindow: resolvePageWindow(12, 1), onPageChange, children: plot }),
+    ChartPager({
+      pageWindow: resolvePageWindow(12, 1),
+      isPaged: true,
+      onPageChange,
+      children: plot,
+    }),
   );
   assert.equal(oldest.earlier.props['aria-disabled'], true);
   assert.equal(oldest.later.props['aria-disabled'], false);
@@ -128,11 +199,39 @@ test('pagers: the newest page disables ›, the oldest ‹; a disabled pager doe
   assert.deepEqual(calls, [1, 0]);
 
   const markup = renderToStaticMarkup(
-    ChartPager({ pageWindow: resolvePageWindow(3, 0), onPageChange, children: plot }),
+    ChartPager({
+      pageWindow: resolvePageWindow(12, 0),
+      isPaged: true,
+      onPageChange,
+      children: plot,
+    }),
   );
   assert.match(markup, /^<div class="fin-paged"><button[^>]*aria-label="Earlier periods"/);
-  assert.equal(markup.match(/aria-disabled="true"/g)?.length, 2);
+  assert.equal(markup.match(/aria-disabled="true"/g)?.length, 1);
   assert.ok(markup.includes('<div class="fin-paged-plot"></div>'));
+});
+
+test('seven columns or fewer: the frame holds the plot alone, no pager is drawn', () => {
+  const plot = React.createElement('div', { className: 'fin-paged-plot' });
+  const { pageWindow, isPaged } = resolveChartWindow(3, 0);
+  const short = ChartPager({ pageWindow, isPaged, onPageChange: () => {}, children: plot });
+  assert.equal(
+    renderToStaticMarkup(short),
+    '<div class="fin-paged"><div class="fin-paged-plot"></div></div>',
+  );
+  // The plot is the frame's second child paged or not, so switching Annual (six years) to
+  // Quarterly (26) keeps its element, which the plot box's ResizeObserver watches.
+  const paged = resolveChartWindow(26, 0);
+  const long = ChartPager({
+    pageWindow: paged.pageWindow,
+    isPaged: paged.isPaged,
+    onPageChange: () => {},
+    children: plot,
+  });
+  const childrenOf = (element: ReactElement) =>
+    (element.props as { children: React.ReactNode[] }).children;
+  assert.equal(childrenOf(short)[1], plot);
+  assert.equal(childrenOf(long)[1], plot);
 });
 
 test('the large bar/line chart pages seven fiscal years and names the visible range', () => {
@@ -172,4 +271,33 @@ test('the large bar/line chart pages seven fiscal years and names the visible ra
   assert.match(newest, /aria-label="Later periods" aria-disabled="true"/);
   assert.ok(chart(2).includes('aria-label="Dividend history, annual, 2006 to 2012"'));
   assert.match(chart(2), /aria-label="Earlier periods" aria-disabled="true"/);
+});
+
+test("the large bar/line chart draws a six-year history across the plot with no pagers (AAPL's)", () => {
+  const columns = annualColumns(2020, 2025);
+  const markup = renderToStaticMarkup(
+    React.createElement(BarLineChart, {
+      title: 'Dividend history, annual',
+      columns,
+      series: [
+        {
+          id: 'dividends-per-share',
+          legendLabel: 'Dividends per share (FY)',
+          tooltipLabel: 'Dividends per share (FY)',
+          colorVar: '--viz-series-1',
+          mark: 'bar',
+          axis: 'value',
+          valueKind: 'per-share',
+          values: [0.8, 0.85, 0.9, 0.94, 0.98, 1.02],
+        },
+      ],
+      currency: 'USD',
+      variant: 'large',
+      pageFromNewest: 0,
+      onPageChange: () => {},
+    }),
+  );
+  assert.ok(markup.startsWith('<div class="fin-paged"><div class="fin-paged-plot">'));
+  assert.ok(markup.includes('aria-label="Dividend history, annual, 2020 to 2025"'));
+  assert.doesNotMatch(markup, /periods"/);
 });

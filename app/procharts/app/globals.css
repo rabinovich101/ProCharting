@@ -10183,13 +10183,16 @@ button.watchlist-advanced-row:hover {
   /* TradingView's fund list and table rows (re-measured 2026-10-31 at 1916): one step under the
      statement rows' --fin-rule. */
   --fin-rule-soft: #1a1a1a;
-  /* TradingView's chart grid and letter logo (re-measured 2026-10-31 at 1916 and 801). */
-  --fin-chart-grid: #1a1a1a;
+  /* TradingView's letter logo (re-measured 2026-10-31 at 1916 and 801) and chart grid
+     (`--color-cold-gray-800`, re-measured 2026-11-06 at 801, 1101, 1301 and 1916). */
+  --fin-chart-grid: #222222;
   --fin-logo-bg: #1a1a1a;
   --fin-logo-ink: #636363;
   /* TradingView's ::selection fill (re-measured 2026-11-01, in-chart at 1916 and on the phone
      pages at 402); selected text keeps its own ink. */
   --fin-selection: #143a87;
+  /* TradingView's waterfall hatch stripe (re-measured 2026-11-01, AAOI at 1301 and 1916). */
+  --fin-bar-hatch: #0c3299;
   --fin-fill: #1a1a1a;
   --fin-fill-hover: #2b2b2b;
   /* TradingView's dark committed pill (re-measured 2026-10-27): #f2f2f2 with black ink. */
@@ -10326,6 +10329,7 @@ button.watchlist-advanced-row:hover {
   --fin-logo-bg: #ebebeb;
   --fin-logo-ink: #ffffff;
   --fin-selection: #bbd9fb;
+  --fin-bar-hatch: #bbd9fb;
   --fin-fill: #f2f2f2;
   --fin-fill-hover: #ebebeb;
   --fin-pill-active-bg: #1a1a1a;
@@ -14159,7 +14163,7 @@ button.watchlist-advanced-row:hover {
   flex: 1 1 auto;
 }
 
-/* ---------- header: logo · title • kind ······ Back to chart ---------- */
+/* ---------- header: logo · title • kind ······ × (Back to chart) ---------- */
 /* Hosted in header.chart-topbar; `right` is set inline to the widget bar column's width, so this
    box is as wide as the analysis area and its own container queries step the side gap. */
 .fin-header {
@@ -14245,6 +14249,10 @@ button.watchlist-advanced-row:hover {
   color: var(--fin-ink-muted);
   margin-left: 4px;
 }
+/* Back to chart: TradingView's × (re-measured 2026-11-01 at windows 801, 1101, 1301 and 1916, both
+   themes), icon-only at every width: 34 × 34 (1 + 2 + 28 + 2 + 1), so its right edge sits on
+   Share's, at the area less the side gap. Hover is the fill tile, its 1px border in the fill too,
+   with --fin-back-hover-ink (#000, #fff in dark), at once. */
 .fin-back {
   align-items: center;
   background: transparent;
@@ -14254,14 +14262,8 @@ button.watchlist-advanced-row:hover {
   cursor: default;
   display: inline-flex;
   flex: none;
-  font: inherit;
-  font-size: var(--type-body-lg-size);
-  font-weight: var(--type-body-lg-weight);
-  gap: 4px;
   height: 34px;
-  line-height: var(--type-body-strong-leading);
-  margin-right: -8px;
-  padding: 0 11px 0 7px;
+  padding: 0 2px;
 }
 .fin-back svg {
   display: block;
@@ -14271,26 +14273,20 @@ button.watchlist-advanced-row:hover {
 }
 .fin-back:hover {
   background: var(--fin-fill);
+  border-color: var(--fin-fill);
+  color: var(--fin-back-hover-ink);
 }
 .fin-back:focus-visible {
   box-shadow: 0 0 0 2px var(--focus-ring);
   outline: 0;
 }
-/* DESIGN: below about 1000px of window the label goes and the icon stays. */
-@media (max-width: 999px) {
-  .fin-back {
-    padding: 0 3px;
-  }
-  .fin-back-label {
-    display: none;
-  }
-}
 /* Phone (≤767): a 44 × 44 touch target around the same glyph. The 5px overhang above and below
-   keeps the 56px header; the right margin keeps the glyph where the compact button has it. */
+   keeps the 56px header; the −5 right margin keeps the glyph 3px inside the content edge, where
+   the 34 × 34 button has it. */
 @media (max-width: 767px) {
   .fin-back {
     height: 44px;
-    margin: -5px -12px -5px 0;
+    margin: -5px -5px -5px 0;
     padding: 0 7px;
   }
 }
@@ -14738,7 +14734,8 @@ button.watchlist-advanced-row:hover {
   margin-top: var(--fin-rhythm-header-3);
 }
 
-/* Paged chart: ‹ plot ›, the 28px pagers centred on the 145px band above the x labels. Its top
+/* Paged chart: ‹ plot ›, the 28px pagers centred on the 145px band above the x labels, drawn only
+   when the chart holds more than seven columns (otherwise the plot fills the row). Its top
    padding is TradingView's chart container's, the first-content top (so Statements opens 16
    under the tab bar under a 1214 area). */
 .fin-paged-chart {
@@ -14843,6 +14840,11 @@ button.watchlist-advanced-row:hover {
   width: 100%;
 }
 
+/* A card chart's box: the waterfall hatch boxes sit on it, over the SVG. */
+.fin-plot {
+  position: relative;
+}
+
 .fin-chart text {
   fill: var(--fin-ink);
   font-family: var(--fin-font);
@@ -14859,10 +14861,10 @@ button.watchlist-advanced-row:hover {
   font-size: var(--type-control-light-size);
 }
 
+/* A rule: a rect on the device pixels TradingView's 1px rule box paints (`snapRuleBox`). */
 .fin-grid {
+  fill: var(--fin-chart-grid);
   shape-rendering: crispEdges;
-  stroke: var(--fin-chart-grid);
-  stroke-width: 1;
 }
 
 .fin-mark {
@@ -14980,13 +14982,15 @@ button.watchlist-advanced-row:hover {
   margin-top: 8px;
 }
 
+/* A chip is 16 tall, as TradingView's legend label: the token's 1.33 (15.96) left every chart under
+   a legend on a fractional row, where its bars could not land on whole pixels. */
 .fin-chip {
   align-items: center;
   color: var(--fin-ink-muted);
   display: inline-flex;
   font-size: var(--type-control-light-size);
   font-weight: var(--type-caption-weight);
-  line-height: var(--type-control-light-leading);
+  line-height: 16px;
   padding: 0 8px;
   white-space: nowrap;
 }
@@ -15553,23 +15557,22 @@ button.watchlist-advanced-row:hover {
 /* ---------- Financials: chart primitives (Phase 3) ---------- */
 /* Ported from the .pc-fin-* chart recipes (financials-charts.html): card baseline and bold zero,
    connectors, lines and points, the waterfall hatch, the earnings ring, donuts, side legends and
-   the earnings tooltip. Card charts draw the zero rule in ink with a bold label; large charts never
-   set `.is-zero`, so their 0.00 stays regular. */
+   the earnings tooltip. Card charts draw the zero rule in ink with a bold label when TradingView's
+   arithmetic lands it on exactly 0 (`boldRuleIndex`: always on the bottom rule); large charts
+   never set `.is-zero`, so their 0.00 stays regular. */
 .fin-chart text.is-zero {
   font-weight: var(--type-code-strong-weight);
 }
 
 .fin-baseline {
+  fill: var(--fin-ink-muted);
   shape-rendering: crispEdges;
-  stroke: var(--fin-ink-muted);
-  stroke-width: 1;
 }
 
-/* Waterfall connector: TradingView's 1px dashed border paints 3 on, 2 off. */
+/* Waterfall connector: TradingView's 1px dashed border as Chromium paints it, anti-aliased, its
+   dashes 3 long and its gap fitted to the length per line (`layoutDashedBorder`). */
 .fin-connector {
-  shape-rendering: crispEdges;
   stroke: var(--fin-ink-muted);
-  stroke-dasharray: 3 2;
   stroke-width: 1;
 }
 
@@ -15587,10 +15590,12 @@ button.watchlist-advanced-row:hover {
   stroke-width: 1.5;
 }
 
-/* Negative subtotal: 1px stripes every 12px in the series colour at 30% on the page tone. */
+/* Negative subtotal: TradingView's hatch, a 1px stripe every 12px across a −45° gradient on the
+   bar's box, over the SVG bar. */
 .fin-hatch {
-  stroke: color-mix(in srgb, var(--s, var(--fin-ink-muted)) 30%, var(--fin-bg));
-  stroke-width: 1;
+  background: repeating-linear-gradient(-45deg, transparent 0 11px, var(--fin-bar-hatch) 11px 12px);
+  pointer-events: none;
+  position: absolute;
 }
 
 /* Hollow estimate ring: nothing inside, so the rules show through. */
@@ -16113,17 +16118,22 @@ button.watchlist-advanced-row:hover {
    (financials-overview.html). The section frame (.fin-section, .fin-h2, .fin-sub), legends,
    donut rows and the unavailable line are shared and declared above. */
 
-/* A section title that opens its tab: the title and its chevron, 4px apart. */
+/* A section title that opens its tab: the title, then TradingView's arrow (re-measured 2026-11-01
+   at 801, 1101 and 1916, both themes), a 6 × 11 glyph centred in an 18 × 18 slot right after the
+   text, so it starts 6 after the text box. The slot sits on vertical-align middle, as
+   TradingView's does, so it follows the font's x-height: the glyph 8.2 under the title's top on
+   macOS. The glyph is its own 6 × 11 box, as TradingView's svg is, so it snaps to the same
+   pixels. */
 .fin-h2-link {
-  align-items: center;
   background: transparent;
   border: 0;
   border-radius: var(--radius-sm);
   color: inherit;
   cursor: pointer;
-  display: inline-flex;
+  display: inline-block;
   font: inherit;
   padding: 0;
+  white-space: nowrap;
 }
 
 .fin-h2-link:hover {
@@ -16135,11 +16145,14 @@ button.watchlist-advanced-row:hover {
   outline: 0;
 }
 
+/* Inline (the preflight makes an svg a block), so it stays on the title's line; the margins make
+   the 18px slot. */
 .fin-h2 .fin-chev {
-  flex: none;
-  height: 18px;
-  margin-left: 4px;
-  width: 18px;
+  display: inline-block;
+  height: 11px;
+  margin: 0 6px;
+  vertical-align: middle;
+  width: 6px;
 }
 
 /* The inline-flex title sits on the head's line box, whose strut is the view's 13/18.59 text:

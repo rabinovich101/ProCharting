@@ -9,12 +9,12 @@ import {
 } from '@/features/financials/lib/overview/overview-layout';
 import type { FinancialsPeriodMode, PeriodModels } from '@/features/financials/types';
 
-/** One card's period, kept per card: Annual by default, Quarterly for the Earnings cards (tv-08). */
-export function useCardPeriod<Model>(
-  models: PeriodModels<Model> | null,
-  defaultPeriod: FinancialsPeriodMode = 'annual',
-) {
-  const [selectedPeriod, setSelectedPeriod] = useState<FinancialsPeriodMode>(defaultPeriod);
+/**
+ * One card's period, kept per card: Annual to start, as every TradingView card opens logged out
+ * (the Earnings cards too, AAOI and KO, 2026-11-06).
+ */
+export function useCardPeriod<Model>(models: PeriodModels<Model> | null) {
+  const [selectedPeriod, setSelectedPeriod] = useState<FinancialsPeriodMode>('annual');
   const availablePeriods = listCardPeriods(models);
   const period = resolveCardPeriod(selectedPeriod, availablePeriods);
   return {

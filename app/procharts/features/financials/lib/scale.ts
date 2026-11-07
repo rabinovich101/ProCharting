@@ -23,6 +23,15 @@ export interface ValueScale {
   ticks: number[];
   /** Index into `ticks` of the zero rule. */
   zeroIndex: number;
+  /**
+   * The zero rule when TradingView's card draws it bold with a bold 0.00, else null. Its
+   * `HIGHLIGHT_ZERO_LINE` bolds a rule whose value is exactly 0, and it adds up the rule values in
+   * floating point (`readBoldRuleIndex`): zero on the bottom rule always is; zero higher up is only
+   * when the raw step carries no float noise. AAOI's Quarterly EPS (−0.16 … 0.16, a step of 0.08)
+   * bolds its middle rule; its Annual EPS (−1.20 … 1.20, a step of 6 × 0.1 =
+   * 0.6000000000000001) does not.
+   */
+  boldRuleIndex: number | null;
 }
 
 /**
@@ -43,6 +52,25 @@ const roundUpAtLevel = (value: number, level: number): number => {
   const place = Math.floor((level + 1) / 2) + 1;
   const unit = base * 10 ** (countIntegerDigits(value) - place);
   return Math.ceil(value / unit) * unit;
+};
+
+/** TradingView's `fixComputationError`: a value rounded to 10 decimals. */
+const fixComputationError = (value: number): number => Math.round(1e10 * value) / 1e10;
+
+/**
+ * The zero rule's index when TradingView's arithmetic lands it on exactly 0, else null
+ * (`getBoundingParams` and `getVerticalScaleParams`, its DetailsChart bundle, read 2026-11-06).
+ * Its bottom rule is 0 with zero at the bottom, and otherwise −step × the bands under zero rounded
+ * to 10 decimals; a rule is the bottom rule plus its index from the bottom times the raw step. So
+ * the bottom zero rule is always exactly 0, and a zero rule above it is only when the raw step
+ * times those bands has no float noise past the 10th decimal: 0.08 × 2 is 0.16, but
+ * 0.6000000000000001 × 2 is 1.2000000000000002, and −1.2 plus it is 2.2e−16.
+ */
+const readBoldRuleIndex = (rawStep: number, zeroIndex: number): number | null => {
+  const bandsBelowZero = VALUE_BAND_COUNT - zeroIndex;
+  if (bandsBelowZero === 0) return zeroIndex;
+  const bottomRule = fixComputationError(-rawStep * bandsBelowZero);
+  return bottomRule + rawStep * bandsBelowZero === 0 ? zeroIndex : null;
 };
 
 const BOUNDED_STEP_LEVELS = 4;
@@ -75,7 +103,8 @@ const resolveBoundedStep = (range: number, bands: number): number => {
  * bands and the smaller side the rest; the smaller of the two side steps wins when it reaches
  * both ends (or the two are equal), else the larger. AAOI Annual EPS 10.67 … −1.12 gives
  * 12 / 8 / 4 / 0 / −4; AAPL Annual revenue to 618.06 B gives 640 B … 0 by 160 B. Missing values
- * are skipped; with nothing finite (or only zeros) the axis is 4/3/2/1/0 in units of 1.
+ * are skipped; with nothing finite (or only zeros) the axis is 4/3/2/1/0 in units of 1. The rule a
+ * card draws bold is `boldRuleIndex`'s.
  */
 export const buildBoundedValueScale = (values: Iterable<number | null | undefined>): ValueScale => {
   let highest = 0;
@@ -112,7 +141,7 @@ export const buildBoundedValueScale = (values: Iterable<number | null | undefine
     { length: VALUE_BAND_COUNT + 1 },
     (_, index) => Number((step * (zeroIndex - index)).toPrecision(12)) + 0,
   );
-  return { step, ticks, zeroIndex };
+  return { step, ticks, zeroIndex, boldRuleIndex: readBoldRuleIndex(rawStep, zeroIndex) };
 };
 
 /**
@@ -253,6 +282,8 @@ export interface BarSlot {
 
 /** TradingView's least bar width (`min-width: 3px`). */
 const BAR_MIN_WIDTH = 3;
+/** A bar's spacers are its slot / 22 a side: 4 beside an 80px bar (TradingView's `emptySpace`). */
+const BAR_INSET_DIVISOR = 22;
 
 export interface BarSlotOptions {
   /** Padding on each side of the bar group; default 24 (waterfalls: 3). */
@@ -267,16 +298,16 @@ export interface BarSlotOptions {
 
 /**
  * The bars of one period column. The inner width (pitch − 2 × 24) splits into one slot per series
- * and each bar is its slot less max(2, slot / 24) a side. With TradingView's plot widths this is
- * the gallery to the hundredth: 5 series in a 190.99 pitch give 24.60 bars 4 apart from +26;
- * 3 series give 43.66 bars from +26; 2 series in a 192 pitch give 66 bars centred in 72 slots
- * (+27, +99). Past 80 the bars abut and the group centres in the column. A waterfall column
- * (padding 3, cap 40) centres its one 40px bar: +19.92 in a 79.84 pitch. Every grouped bar chart
- * passes TradingView's column gap as the padding and its spacer floor (`resolveBarSlotOptions`):
- * at a 390 window 5 series in a 38.99 pitch give 4.21 bars from +8.19. A bar is at least 3px, and
- * a group then wider than its column centres on it: 5 series in a 37.27 pitch on a padding of 12
- * give 3px bars from +7.14. Abutting bars fill their slots: 2 series in a 141.2 pitch give 62.6
- * from +8.
+ * and each bar is its slot less max(2, slot / 22) a side: TradingView's two spacers, 4 against an
+ * 88 slot's 80px bar, shrink with it. 5 series in a 190.99 pitch give 24.60 bars 4 apart from +26;
+ * 3 series give 43.33 bars from +26.17; 2 series in a 192 pitch give 65.45 bars in 72 slots
+ * (+27.27, +99.27). Past 80 (a slot of 88) the bars abut and the group centres in the column. A
+ * waterfall column (padding 3, cap 40) centres its one 40px bar: +19.92 in a 79.84 pitch. Every
+ * grouped bar chart passes TradingView's column gap as the padding and its spacer floor
+ * (`resolveBarSlotOptions`): at a 390 window 5 series in a 38.99 pitch give 4.18 bars from +8.21.
+ * A bar is at least 3px, and a group then wider than its column centres on it: 5 series in a
+ * 37.27 pitch on a padding of 12 give 3px bars from +7.14. Abutting bars fill their slots:
+ * 2 series in a 141.2 pitch give 62.6 from +8.
  */
 export const layoutBarSlots = (
   pitch: number,
@@ -291,7 +322,7 @@ export const layoutBarSlots = (
   } = options;
   if (seriesCount <= 0 || pitch <= 0) return [];
   const slot = Math.max(pitch - 2 * columnPadding, 0) / seriesCount;
-  const inset = isAbutting ? 0 : Math.max(insetFloor, slot / 24);
+  const inset = isAbutting ? 0 : Math.max(insetFloor, slot / BAR_INSET_DIVISOR);
   const width = slot - 2 * inset;
   if (width > barCap) {
     const start = (pitch - barCap * seriesCount) / 2;
@@ -311,44 +342,126 @@ export const layoutBarSlots = (
 };
 
 const BAR_RADIUS = 2;
-const BAR_ZERO_GAP = 0.5;
+/** TradingView's least bar height (`height: max(h, 1px)`). */
+const BAR_MIN_HEIGHT = 1;
 
 /** Two decimals: enough for a crisp edge, short enough to keep the SVG small. */
 export const roundCoordinate = (value: number) => Math.round(value * 100) / 100;
 
+/**
+ * A box edge on the nearest device pixel row, half up, as Chromium paints TradingView's bar boxes:
+ * 104.75 gives 105 at a pixel ratio of 1 and of 2; 70.641 gives 71 at 1, 70.5 at 2.
+ */
+export const snapToDevicePixel = (value: number, pixelRatio: number) =>
+  Math.round(value * pixelRatio) / pixelRatio;
+
 export interface BarPathOptions {
   /** Corner radius of the end away from the base; default 2, 0 draws a square bar (waterfalls). */
   radius?: number;
-  /** Gap between the base row and the bar; default 0.5 (half the 1px rule), 0 for a floating bar. */
-  zeroGap?: number;
+  /** Zero is the top rule (an all-negative axis): an exact 0 hangs under it instead of rising. */
+  isZeroAtTop?: boolean;
+  /** Height added over the bar's upper end after the 1px floor: a waterfall bar's 1px padding. */
+  topPadding?: number;
+  /**
+   * The device pixel ratio every edge snaps to (`snapToDevicePixel`), as Chromium snaps
+   * TradingView's CSS bar boxes; omitted, the edges stay exact (the native charts).
+   */
+  pixelRatio?: number;
+}
+
+export interface BarEnds {
+  /** The square end's row, on zero unless a drop under 1px lifts it. */
+  start: number;
+  /** The rounded end's row. */
+  stop: number;
+  isPositive: boolean;
 }
 
 /**
- * A bar from the zero rule to its value, 2px rounded on the end away from zero. Bars stop half a
- * pixel short of the 1px zero rule on either side; a bar that would be no taller than that gap is
- * not drawn. A waterfall step passes its running total as the base, with no gap and no radius.
+ * A bar's two end rows before any snapping, as TradingView's DetailsChart bar box: it starts on
+ * the value zero row (`valueToY(frame, scale, 0)`) and is at least 1px tall
+ * (`height: max(h, 1px)`), so a 0 or a value under a pixel still draws:
+ * - above zero, or an exact 0, it rises from zero; an exact 0 on a top zero rule hangs under it;
+ * - below zero it hangs from zero; a drop under 1px keeps its lower edge on the value and rises
+ *   1px across the zero row, its rounded end down.
+ * `topPadding` then adds over the upper end (a waterfall bar's 1px padding).
  */
+export const readBarEnds = (
+  zeroY: number,
+  valueY: number,
+  options: Pick<BarPathOptions, 'isZeroAtTop' | 'topPadding'> = {},
+): BarEnds => {
+  const { isZeroAtTop = false, topPadding = 0 } = options;
+  const isPositive = valueY < zeroY || (valueY === zeroY && !isZeroAtTop);
+  let start = zeroY;
+  let stop = valueY;
+  if (Math.abs(valueY - zeroY) < BAR_MIN_HEIGHT) {
+    if (isPositive) stop = zeroY - BAR_MIN_HEIGHT;
+    else if (valueY > zeroY) start = valueY - BAR_MIN_HEIGHT;
+    else stop = zeroY + BAR_MIN_HEIGHT;
+  }
+  // The upper end is the value's above zero and the zero row's below it.
+  if (isPositive) stop -= topPadding;
+  else start -= topPadding;
+  return { start, stop, isPositive };
+};
+
+export interface BarBox {
+  left: number;
+  right: number;
+  /** The square end's row (`BarEnds.start`). */
+  start: number;
+  /** The rounded end's row (`BarEnds.stop`). */
+  stop: number;
+  /** The rounded end's radius, as a CSS radius clamps it to the box; 0 draws a square bar. */
+  radius: number;
+  isPositive: boolean;
+}
+
+/**
+ * A bar's box from the zero row to its value (`readBarEnds`), 2px rounded on the end away from
+ * zero, as TradingView's DetailsChart bar. A waterfall step passes its running total as the zero
+ * row, with no radius. With a pixel ratio the edges then snap to device pixels and the radius
+ * follows the snapped box, as a CSS radius clamps: 70.641 to 104.75 at a ratio of 1 fills rows 71
+ * to 104.
+ */
+export const readBarBox = (
+  x: number,
+  width: number,
+  zeroY: number,
+  valueY: number,
+  options: BarPathOptions = {},
+): BarBox => {
+  const { radius: cornerRadius = BAR_RADIUS, pixelRatio } = options;
+  const ends = readBarEnds(zeroY, valueY, options);
+  const snap = (value: number) =>
+    pixelRatio === undefined ? value : snapToDevicePixel(value, pixelRatio);
+  const left = snap(x);
+  const right = snap(x + width);
+  const start = snap(ends.start);
+  const stop = snap(ends.stop);
+  const radius = Math.min(cornerRadius, Math.abs(stop - start), (right - left) / 2);
+  return { left, right, start, stop, radius, isPositive: ends.isPositive };
+};
+
+/** `readBarBox` as an SVG path, the rounded corners as quadratic curves (the native charts). */
 export const buildBarPath = (
   x: number,
   width: number,
   zeroY: number,
   valueY: number,
   options: BarPathOptions = {},
-): string | null => {
-  const { radius: cornerRadius = BAR_RADIUS, zeroGap = BAR_ZERO_GAP } = options;
-  const isPositive = valueY < zeroY;
-  const base = isPositive ? zeroY - zeroGap : zeroY + zeroGap;
-  const height = isPositive ? base - valueY : valueY - base;
-  if (height <= 0) return null;
-  const radius = Math.min(cornerRadius, height, width / 2);
-  const left = roundCoordinate(x);
-  const right = roundCoordinate(x + width);
-  const end = roundCoordinate(valueY);
-  const bottom = roundCoordinate(base);
+): string => {
+  const box = readBarBox(x, width, zeroY, valueY, options);
+  const { left: leftEdge, right: rightEdge, start, stop, radius, isPositive } = box;
+  const left = roundCoordinate(leftEdge);
+  const right = roundCoordinate(rightEdge);
+  const end = roundCoordinate(stop);
+  const bottom = roundCoordinate(start);
   if (radius <= 0) return `M${left} ${bottom}V${end}H${right}V${bottom}Z`;
-  const inner = roundCoordinate(isPositive ? valueY + radius : valueY - radius);
-  const leftCorner = roundCoordinate(x + radius);
-  const rightCorner = roundCoordinate(x + width - radius);
+  const inner = roundCoordinate(isPositive ? stop + radius : stop - radius);
+  const leftCorner = roundCoordinate(leftEdge + radius);
+  const rightCorner = roundCoordinate(rightEdge - radius);
   return (
     `M${left} ${bottom}V${inner}Q${left} ${end} ${leftCorner} ${end}` +
     `H${rightCorner}Q${right} ${end} ${right} ${inner}V${bottom}Z`

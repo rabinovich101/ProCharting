@@ -89,7 +89,7 @@ function StatementTableComponent({
                     aria-label="Search metrics (coming soon)"
                     title="Search metrics — coming soon"
                   >
-                    <FinancialsIcon name="search" />
+                    <FinancialsIcon name="metrics-search" />
                   </button>
                   <span className="copy">
                     <span>Metrics</span>

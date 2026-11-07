@@ -67,10 +67,11 @@ const readStack = (block: Locator, year: string) =>
     const slot = labels.findIndex((text) => text.textContent === label);
     const groups = Array.from(svg.querySelectorAll('g[clip-path]'));
     const center = Number(labels[slot].getAttribute('x'));
+    // The stack's edges sit on whole pixels, so its centre is within half a pixel of the label's.
     const group = groups.find((entry) => {
       const rect = entry.querySelector('rect')!;
       const x = Number(rect.getAttribute('x'));
-      return Math.abs(x + Number(rect.getAttribute('width')) / 2 - center) < 0.02;
+      return Math.abs(x + Number(rect.getAttribute('width')) / 2 - center) <= 0.5;
     });
     if (!group) return null;
     const clipId = group.getAttribute('clip-path')!.replace(/^url\(#(.+)\)$/, '$1');
@@ -162,21 +163,22 @@ test.describe('signed in', () => {
       'Other',
     ]);
 
-    // 2025: four segments bottom-up from the base at 137 (Other has no 2025 value), one 116px bar
-    // centred on its year, clipped to a 2px top radius from the stack top to 4px under the base.
+    // 2025: segments bottom-up from the zero value row at 137 (Other has no 2025 value), one 116px
+    // bar centred on its year, clipped to a 2px top radius from the stack top to 4px under the
+    // base. TradingView's boundaries 71.12 / 18.54 / 14.85 / 14.53 paint on whole pixels, as
+    // its segment boxes do: 71 / 19 / 15, the 0.32px Fiber-to-the-Home segment gone.
     const stack = await readStack(source, '2025');
     expect(stack).not.toBeNull();
-    expect(stack?.clip.slice(1)).toEqual([14.08, 116, 126.92, 2]);
+    expect(stack?.clip.slice(1)).toEqual([15, 116, 126, 2]);
     expect(stack?.segments.map(({ top, bottom }) => [top, bottom])).toEqual([
-      [71.11, 137],
-      [18.12, 71.11],
-      [14.41, 18.12],
-      [14.08, 14.41],
+      [71, 137],
+      [19, 71],
+      [15, 19],
     ]);
     const seriesFills = await source
       .locator('.fin-legend .fin-dot')
       .evaluateAll((dots) => dots.map((dot) => getComputedStyle(dot).backgroundColor));
-    expect(stack?.segments.map((segment) => segment.fill)).toEqual(seriesFills.slice(0, 4));
+    expect(stack?.segments.map((segment) => segment.fill)).toEqual(seriesFills.slice(0, 3));
 
     // The table: every fiscal year the document holds, opened at the newest columns.
     const table = source.getByRole('table', { name: 'Revenue by source' });
@@ -560,9 +562,10 @@ test.describe('signed in', () => {
         Number(labels.find((label) => label.textContent === year)!.getAttribute('x'));
       return readX('2025') - readX('2024');
     });
+    // Its edges on whole pixels: within a pixel of pitch − 32.
     const stack = await readStack(source, '2025');
     expect(stack).not.toBeNull();
-    expect(Math.abs((stack?.clip[2] ?? 0) - (pitch - 32))).toBeLessThanOrEqual(0.2);
+    expect(Math.abs((stack?.clip[2] ?? 0) - (pitch - 32))).toBeLessThan(1);
     // The frozen label column keeps its 370.
     const lead = source.locator('.fin-table-head th.lead');
     expect(Math.round((await lead.boundingBox())?.width ?? 0)).toBe(370);
@@ -591,12 +594,13 @@ test.describe('signed in', () => {
           Number(labels.find((label) => label.textContent === year)!.getAttribute('x'));
         return readX('2025') - readX('2024');
       });
+    // Its edges on whole pixels: within a pixel of pitch − 24.
     await expect
       .poll(async () => {
         const stack = await readStack(source, '2025');
         return Math.abs((stack?.clip[2] ?? 0) - ((await readPitch()) - 24));
       })
-      .toBeLessThanOrEqual(0.2);
+      .toBeLessThan(1);
     // The bar is not held at either clamp.
     const width = (await readPitch()) - 24;
     expect(width).toBeGreaterThan(3);
@@ -628,8 +632,42 @@ test.describe('signed in', () => {
     // The one column takes the whole plot, which the grid lines span: its label sits at half.
     const placement = await chartOf(source).evaluate((svg) => ({
       labelX: Number(svg.querySelector('text[text-anchor="middle"]')!.getAttribute('x')),
-      plotWidth: Number(svg.querySelector('line.fin-grid')!.getAttribute('x2')),
+      plotWidth: Number(svg.querySelector('rect.fin-grid')!.getAttribute('width')),
     }));
     expect(Math.abs(placement.labelX - placement.plotWidth / 2)).toBeLessThanOrEqual(0.02);
+  });
+
+  // TradingView's Revenue tab with seven slots (AAOI logged out, re-measured 2026-11-01): no pager
+  // at 1916 or 801, the slots 7 × 202.34 and 7 × 48.78 across the whole plot.
+  test('a seven-year history: no pagers, seven columns across the whole plot', async ({ page }) => {
+    await page.setViewportSize({ width: 1916, height: 1038 });
+    const body = readQuoteWithBreakdownFixture('aaoi', 'bySource', (stored) => ({
+      ...stored,
+      periods: stored.periods.slice(-7),
+      series: stored.series.map((entry) => ({ ...entry, values: entry.values.slice(-7) })),
+    }));
+    await installFinancialsMocks(page, {
+      financials: (route) => fulfilFinancialsJson(route, body),
+    });
+    await openSegments(page, 'STOCK:AAOI');
+
+    const source = segmentBlock(page, 'By source');
+    await expect(chartOf(source)).toHaveAccessibleName(
+      'By source revenue, stacked by segment, 2019 to 2025',
+    );
+    await expect(yearLabels(source)).toHaveCount(7);
+    await expect(source.getByRole('button', { name: /^(Earlier|Later) periods$/ })).toHaveCount(0);
+    const placement = await chartOf(source).evaluate((svg) => ({
+      labels: Array.from(svg.querySelectorAll('text[text-anchor="middle"]'), (label) =>
+        Number(label.getAttribute('x')),
+      ),
+      plotWidth: Number(svg.querySelector('rect.fin-grid')?.getAttribute('width')),
+      svgWidth: svg.getBoundingClientRect().width,
+      frameWidth: svg.closest('.fin-paged')?.getBoundingClientRect().width ?? 0,
+    }));
+    expect(Math.abs(placement.svgWidth - placement.frameWidth)).toBeLessThanOrEqual(1);
+    placement.labels.forEach((x, index) =>
+      expect(Math.abs(x - ((index + 0.5) * placement.plotWidth) / 7)).toBeLessThanOrEqual(0.02),
+    );
   });
 });

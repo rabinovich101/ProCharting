@@ -30,14 +30,17 @@
 
   <!-- Icon sprite. Every financials-*.html page carries this same block verbatim. -->
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-    <symbol id="i-back" viewBox="0 0 28 28"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" d="M14 4.5 6.5 7.6v6.2c0 4.5 3.2 8.2 7.5 9.7 4.3-1.5 7.5-5.2 7.5-9.7V7.6L14 4.5Z"/><path fill="none" stroke="currentColor" stroke-linecap="round" d="M11 10.5v7M17 9v7"/><rect x="9.5" y="12" width="3" height="4" rx=".5" fill="none" stroke="currentColor"/><rect x="15.5" y="11" width="3" height="3.5" rx=".5" fill="none" stroke="currentColor"/></symbol>
-    <symbol id="i-search" viewBox="0 0 28 28"><circle cx="12.5" cy="12.5" r="6" fill="none" stroke="currentColor" stroke-width="1.4"/><path stroke="currentColor" stroke-width="1.4" stroke-linecap="round" d="m17 17 4.5 4.5"/></symbol>
-    <symbol id="i-share" viewBox="0 0 28 28"><circle cx="18.5" cy="8.5" r="2.5" fill="none" stroke="currentColor"/><circle cx="9.5" cy="14" r="2.5" fill="none" stroke="currentColor"/><circle cx="18.5" cy="19.5" r="2.5" fill="none" stroke="currentColor"/><path stroke="currentColor" d="m11.7 12.7 4.6-2.9M11.7 15.3l4.6 2.9"/></symbol>
+    <symbol id="i-back" viewBox="0 0 28 28"><path fill="currentColor" fill-rule="evenodd" d="m21.354 7.354-.707-.708L14 13.293 7.354 6.646l-.708.708L13.293 14l-6.647 6.647.708.707L14 14.707l6.647 6.647q.352-.354.707-.707L14.707 14z"/></symbol>
+    <symbol id="i-search" viewBox="0 0 28 28"><path fill="currentColor" fill-rule="evenodd" d="M18.5 12.5a6 6 0 1 1-12 0 6 6 0 0 1 12 0Zm-1.25 5.8a7.5 7.5 0 1 1 1.06-1.06l4.22 4.23.53.53L22 23.06l-.53-.53-4.22-4.22Z"/></symbol>
+    <symbol id="i-metrics-search" viewBox="0 0 28 28"><path fill="currentColor" fill-rule="evenodd" d="M17.44 18.14a7.5 7.5 0 1 1 .7-.7L23 22.29l-.71.7zM19 12.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0"/></symbol>
+    <symbol id="i-share" viewBox="0 0 28 28"><path fill="currentColor" fill-rule="evenodd" d="M21 8.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zm1 0a3.5 3.5 0 0 1-6.21 2.21l-4.06 2.44a3.49 3.49 0 0 1 0 2.7l4.06 2.44a3.5 3.5 0 1 1-.52.86l-4.06-2.44a3.5 3.5 0 1 1 0-4.42l4.06-2.44A3.49 3.49 0 0 1 18.5 5 3.5 3.5 0 0 1 22 8.5zm-1 12a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zM8.5 17a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z"/></symbol>
     <symbol id="i-chev" viewBox="0 0 18 18"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4" d="M7.5 4.5 12 9l-4.5 4.5"/></symbol>
+    <symbol id="i-heading-chev" viewBox="0 0 6 11"><path fill="currentColor" d="M1.6 10.96 0 9.66l3.26-3.7L0 2.26 1.6.96l4.4 5-4.4 5Z"/></symbol>
     <symbol id="i-expand" viewBox="0 0 18 18"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" d="m8 5 3.5 3.5L8 12"/></symbol>
     <symbol id="i-prev" viewBox="0 0 18 18"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4" d="M10.5 5 6.5 9l4 4"/></symbol>
     <symbol id="i-next" viewBox="0 0 18 18"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4" d="m7.5 5 4 4-4 4"/></symbol>
-    <symbol id="i-help" viewBox="0 0 18 18"><circle cx="9" cy="9" r="7" fill="currentColor"/><path fill="none" style="stroke: var(--fin-bg)" stroke-linecap="round" stroke-width="1.5" d="M7.2 7.2a1.9 1.9 0 1 1 2.6 1.8c-.5.2-.8.6-.8 1.1v.4"/><circle cx="9" cy="12.6" r=".85" style="fill: var(--fin-bg)"/></symbol>
+    <symbol id="i-help" viewBox="0 0 18 18"><path fill="currentColor" fill-rule="evenodd" d="M9 17A8 8 0 1 0 9 1a8 8 0 0 0 0 16Zm-1-4a1 1 0 1 0 2 0 1 1 0 0 0-2 0Zm2.83-3.52c-.49.43-.97.85-1.06 1.52H8.26c.08-1.18.74-1.69 1.32-2.13.49-.38.92-.71.92-1.37C10.5 6.67 9.82 6 9 6s-1.5.67-1.5 1.5V8H6v-.5a3 3 0 1 1 6 0c0 .96-.6 1.48-1.17 1.98Z"/></symbol>
+    <symbol id="i-define" viewBox="0 0 18 18"><path fill="currentColor" d="M9 17A8 8 0 1 0 9 1a8 8 0 0 0 0 16Zm0-3a1 1 0 1 1 0-2 1 1 0 0 1 0 2ZM6 7.5a3 3 0 1 1 6 0c0 .96-.6 1.48-1.17 1.98-.55.48-1.08.95-1.08 1.77h-1.5c0-1.37.7-1.9 1.33-2.38.49-.38.92-.71.92-1.37C10.5 6.67 9.82 6 9 6s-1.5.67-1.5 1.5H6Z"/></symbol>
     <symbol id="i-doc" viewBox="0 0 18 18"><path fill="none" stroke="currentColor" d="M5 3.5h5.5L13 6v8.5H5z"/><path fill="none" stroke="currentColor" d="M10.5 3.5V6H13M7 9h4M7 11.5h4"/></symbol>
     <symbol id="i-external" viewBox="0 0 18 18"><path fill="none" stroke="currentColor" d="M10.5 3.5h4v4M14.5 3.5 8.5 9.5M12.5 10.5v4h-9v-9h4"/></symbol>
     <symbol id="i-metrics" viewBox="0 0 28 28"><path fill="currentColor" fill-rule="evenodd" d="M7 6h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1ZM5 7c0-1.1.9-2 2-2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7Zm12-1h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Zm-2 1c0-1.1.9-2 2-2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2V7Zm-4 9H7a1 1 0 0 0-1 1v4a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1v-4a1 1 0 0 0-1-1Zm-4-1a2 2 0 0 0-2 2v4c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2v-4a2 2 0 0 0-2-2H7Zm10 1h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1Zm-2 1c0-1.1.9-2 2-2h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2v-4Z"/></symbol>
@@ -55,7 +58,7 @@
     <symbol id="i-no-dividends" viewBox="0 0 120 120"><circle cx="70" cy="66" r="22" fill="none" stroke="currentColor" stroke-width="2"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" d="M70 54v24M76 59c-1-2-3.2-3-6-3-3.6 0-6 1.8-6 4.5 0 6 12 3 12 9 0 2.8-2.6 4.5-6 4.5-3 0-5.4-1.2-6.4-3.4"/><path fill="none" stroke="currentColor" stroke-width="2" d="M30 38h40v8M30 38v44h18M38 48h18M38 58h12M38 68h10"/><path stroke="currentColor" stroke-linecap="round" stroke-width="2" d="M24 96 96 24"/></symbol>
     <symbol id="i-before-open" viewBox="0 0 18 18"><circle cx="9" cy="9" r="3" fill="none" stroke="currentColor" stroke-width="1.4"/><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.4" d="M9 2.5V4M9 14v1.5M2.5 9H4M14 9h1.5M4.4 4.4l1.06 1.06M12.54 12.54l1.06 1.06M4.4 13.6l1.06-1.06M12.54 5.46l1.06-1.06"/></symbol>
     <symbol id="i-after-close" viewBox="0 0 18 18"><path fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.4" d="M14.5 11.4A6 6 0 0 1 6.6 3.5a6 6 0 1 0 7.9 7.9Z"/></symbol>
-    <symbol id="i-more" viewBox="0 0 28 28"><circle cx="6" cy="14" r="3" fill="currentColor"/><circle cx="14" cy="14" r="3" fill="currentColor"/><circle cx="22" cy="14" r="3" fill="currentColor"/></symbol>
+    <symbol id="i-more" viewBox="0 0 28 28"><path fill="currentColor" d="M9 14a3 3 0 1 1-6 0 3 3 0 0 1 6 0zm8 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0zm5 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/></symbol>
   </svg>
 
   <!-- ============================================================ -->
@@ -66,7 +69,7 @@
   <span class="pc-fin-logo">A</span>
   <h1 class="pc-fin-title">Applied Optoelectronics, Inc.<span class="pc-fin-title-kind">• Financials</span></h1>
   <span class="pc-fin-spacer"></span>
-  <button class="pc-fin-back" type="button"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>
+  <button class="pc-fin-back" type="button" aria-label="Back to chart"><svg><use href="#i-back"/></svg></button>
 </header>
 <nav class="pc-fin-tabbar" aria-label="Financials sections">
   <button class="pc-fin-round-btn" type="button" aria-label="Search symbol"><svg><use href="#i-search"/></svg></button>
@@ -89,70 +92,70 @@
 <div class="pc-fin-paged">
 <button class="pc-fin-pager" type="button" aria-label="Earlier periods"><svg><use href="#i-prev"/></svg></button>
 <div class="pc-fin-paged-plot"><svg class="pc-fin-chart is-large" viewBox="0 0 1414 162" width="1414" height="162" role="img" aria-label="By source revenue, stacked by segment, 2019 to 2025">
-  <line class="pc-fin-grid" x1="0" x2="1346.8" y1="7.5" y2="7.5"/>
-  <line class="pc-fin-grid" x1="0" x2="1346.8" y1="40" y2="40"/>
-  <line class="pc-fin-grid" x1="0" x2="1346.8" y1="72.5" y2="72.5"/>
-  <line class="pc-fin-grid" x1="0" x2="1346.8" y1="105" y2="105"/>
-  <line class="pc-fin-grid" x1="0" x2="1346.8" y1="137.5" y2="137.5"/>
-  <clipPath id="sg-aaoi-src-c2019"><rect x="38.2" y="85.81" width="116" height="55.19" rx="2"/></clipPath>
+  <rect class="pc-fin-grid" x="0" y="7" width="1346.8" height="1" data-rule-row="7.5"/>
+  <rect class="pc-fin-grid" x="0" y="40" width="1346.8" height="1" data-rule-row="40"/>
+  <rect class="pc-fin-grid" x="0" y="72" width="1346.8" height="1" data-rule-row="72.5"/>
+  <rect class="pc-fin-grid" x="0" y="105" width="1346.8" height="1" data-rule-row="105"/>
+  <rect class="pc-fin-grid" x="0" y="137" width="1346.8" height="1" data-rule-row="137.5"/>
+  <clipPath id="sg-aaoi-src-c2019"><rect x="38" y="86" width="116" height="55" rx="2"/></clipPath>
   <g clip-path="url(#sg-aaoi-src-c2019)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="38.2" y="127.39" width="116" height="9.61"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="38.2" y="88.51" width="116" height="38.88"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="38.2" y="86.23" width="116" height="2.28"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="38.2" y="86.17" width="116" height="0.06"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="38.2" y="85.81" width="116" height="0.36"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="38" y="127" width="116" height="10"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="38" y="88" width="116" height="39"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="38" y="86" width="116" height="2"/>
+    
+    
   </g>
-  <clipPath id="sg-aaoi-src-c2020"><rect x="230.6" y="73.96" width="116" height="67.04" rx="2"/></clipPath>
+  <clipPath id="sg-aaoi-src-c2020"><rect x="231" y="74" width="116" height="67" rx="2"/></clipPath>
   <g clip-path="url(#sg-aaoi-src-c2020)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="230.6" y="127.22" width="116" height="9.78"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="230.6" y="80.25" width="116" height="46.97"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="230.6" y="74.54" width="116" height="5.71"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="230.6" y="74.51" width="116" height="0.03"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="230.6" y="73.96" width="116" height="0.55"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="231" y="127" width="116" height="10"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="231" y="80" width="116" height="47"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="231" y="75" width="116" height="5"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="231" y="74" width="116" height="1"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="231" y="74" width="116" height="1"/>
   </g>
-  <clipPath id="sg-aaoi-src-c2021"><rect x="423" y="80.2" width="116" height="60.8" rx="2"/></clipPath>
+  <clipPath id="sg-aaoi-src-c2021"><rect x="423" y="80" width="116" height="61" rx="2"/></clipPath>
   <g clip-path="url(#sg-aaoi-src-c2021)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="423" y="111.97" width="116" height="25.03"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="423" y="85.57" width="116" height="26.4"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="423" y="81.17" width="116" height="4.4"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="423" y="80.91" width="116" height="0.26"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="423" y="80.2" width="116" height="0.71"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="423" y="112" width="116" height="25"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="423" y="85" width="116" height="27"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="423" y="81" width="116" height="4"/>
+    
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="423" y="80" width="116" height="1"/>
   </g>
-  <clipPath id="sg-aaoi-src-c2022"><rect x="615.4" y="77.15" width="116" height="63.85" rx="2"/></clipPath>
+  <clipPath id="sg-aaoi-src-c2022"><rect x="615" y="77" width="116" height="64" rx="2"/></clipPath>
   <g clip-path="url(#sg-aaoi-src-c2022)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="615.4" y="105.5" width="116" height="31.5"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="615.4" y="84.62" width="116" height="20.88"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="615.4" y="77.92" width="116" height="6.7"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="615.4" y="77.88" width="116" height="0.04"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="615.4" y="77.15" width="116" height="0.73"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="615" y="105" width="116" height="32"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="615" y="85" width="116" height="20"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="615" y="78" width="116" height="7"/>
+    
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="615" y="77" width="116" height="1"/>
   </g>
-  <clipPath id="sg-aaoi-src-c2023"><rect x="807.8" y="78.55" width="116" height="62.45" rx="2"/></clipPath>
+  <clipPath id="sg-aaoi-src-c2023"><rect x="808" y="79" width="116" height="62" rx="2"/></clipPath>
   <g clip-path="url(#sg-aaoi-src-c2023)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="807.8" y="121.27" width="116" height="15.73"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="807.8" y="83.02" width="116" height="38.25"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="807.8" y="79.27" width="116" height="3.75"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="807.8" y="79.26" width="116" height="0.01"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="807.8" y="78.55" width="116" height="0.71"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="808" y="121" width="116" height="16"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="808" y="83" width="116" height="38"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="808" y="79" width="116" height="4"/>
+    
+    
   </g>
-  <clipPath id="sg-aaoi-src-c2024"><rect x="1000.2" y="69.96" width="116" height="71.04" rx="2"/></clipPath>
+  <clipPath id="sg-aaoi-src-c2024"><rect x="1000" y="70" width="116" height="71" rx="2"/></clipPath>
   <g clip-path="url(#sg-aaoi-src-c2024)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="1000.2" y="113.74" width="116" height="23.26"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="1000.2" y="73.52" width="116" height="40.22"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="1000.2" y="70.55" width="116" height="2.97"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="1000.2" y="70.54" width="116" height="0.01"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="1000.2" y="69.96" width="116" height="0.58"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="1000" y="113" width="116" height="24"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="1000" y="74" width="116" height="39"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="1000" y="71" width="116" height="3"/>
+    
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="1000" y="70" width="116" height="1"/>
   </g>
-  <clipPath id="sg-aaoi-src-c2025"><rect x="1192.6" y="14.08" width="116" height="126.92" rx="2"/></clipPath>
+  <clipPath id="sg-aaoi-src-c2025"><rect x="1193" y="15" width="116" height="126" rx="2"/></clipPath>
   <g clip-path="url(#sg-aaoi-src-c2025)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="1192.6" y="71.11" width="116" height="65.89"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="1192.6" y="18.12" width="116" height="52.99"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="1192.6" y="14.41" width="116" height="3.71"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="1192.6" y="14.08" width="116" height="0.33"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="1193" y="71" width="116" height="66"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="1193" y="19" width="116" height="52"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="1193" y="15" width="116" height="4"/>
+    
   </g>
-  <text x="1414" y="7.5" text-anchor="end" dominant-baseline="central">480.00 M</text>
-  <text x="1414" y="40" text-anchor="end" dominant-baseline="central">360.00 M</text>
-  <text x="1414" y="72.5" text-anchor="end" dominant-baseline="central">240.00 M</text>
-  <text x="1414" y="105" text-anchor="end" dominant-baseline="central">120.00 M</text>
+  <text x="1414" y="8.5" text-anchor="end" dominant-baseline="central">480.00 M</text>
+  <text x="1414" y="40.75" text-anchor="end" dominant-baseline="central">360.00 M</text>
+  <text x="1414" y="73" text-anchor="end" dominant-baseline="central">240.00 M</text>
+  <text x="1414" y="105.25" text-anchor="end" dominant-baseline="central">120.00 M</text>
   <text x="1414" y="137.5" text-anchor="end" dominant-baseline="central">0.00</text>
   <text x="96.2" y="153.5" text-anchor="middle" dominant-baseline="central">2019</text>
   <text x="288.6" y="153.5" text-anchor="middle" dominant-baseline="central">2020</text>
@@ -184,57 +187,57 @@
 <div class="pc-fin-paged">
 <button class="pc-fin-pager" type="button" aria-label="Earlier periods"><svg><use href="#i-prev"/></svg></button>
 <div class="pc-fin-paged-plot"><svg class="pc-fin-chart is-large" viewBox="0 0 1414 162" width="1414" height="162" role="img" aria-label="By country revenue, stacked by segment, 2019 to 2025">
-  <line class="pc-fin-grid" x1="0" x2="1346.8" y1="7.5" y2="7.5"/>
-  <line class="pc-fin-grid" x1="0" x2="1346.8" y1="40" y2="40"/>
-  <line class="pc-fin-grid" x1="0" x2="1346.8" y1="72.5" y2="72.5"/>
-  <line class="pc-fin-grid" x1="0" x2="1346.8" y1="105" y2="105"/>
-  <line class="pc-fin-grid" x1="0" x2="1346.8" y1="137.5" y2="137.5"/>
-  <clipPath id="sg-aaoi-cty-c2019"><rect x="38.2" y="85.81" width="116" height="55.19" rx="2"/></clipPath>
+  <rect class="pc-fin-grid" x="0" y="7" width="1346.8" height="1" data-rule-row="7.5"/>
+  <rect class="pc-fin-grid" x="0" y="40" width="1346.8" height="1" data-rule-row="40"/>
+  <rect class="pc-fin-grid" x="0" y="72" width="1346.8" height="1" data-rule-row="72.5"/>
+  <rect class="pc-fin-grid" x="0" y="105" width="1346.8" height="1" data-rule-row="105"/>
+  <rect class="pc-fin-grid" x="0" y="137" width="1346.8" height="1" data-rule-row="137.5"/>
+  <clipPath id="sg-aaoi-cty-c2019"><rect x="38" y="86" width="116" height="55" rx="2"/></clipPath>
   <g clip-path="url(#sg-aaoi-cty-c2019)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="38.2" y="114.94" width="116" height="22.06"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="38.2" y="88.46" width="116" height="26.48"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="38.2" y="85.81" width="116" height="2.65"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="38" y="115" width="116" height="22"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="38" y="88" width="116" height="27"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="38" y="86" width="116" height="2"/>
   </g>
-  <clipPath id="sg-aaoi-cty-c2020"><rect x="230.6" y="73.96" width="116" height="67.04" rx="2"/></clipPath>
+  <clipPath id="sg-aaoi-cty-c2020"><rect x="231" y="74" width="116" height="67" rx="2"/></clipPath>
   <g clip-path="url(#sg-aaoi-cty-c2020)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="230.6" y="114.43" width="116" height="22.57"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="230.6" y="78.93" width="116" height="35.5"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="230.6" y="73.96" width="116" height="4.97"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="231" y="114" width="116" height="23"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="231" y="79" width="116" height="35"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="231" y="74" width="116" height="5"/>
   </g>
-  <clipPath id="sg-aaoi-cty-c2021"><rect x="423" y="80.2" width="116" height="60.8" rx="2"/></clipPath>
+  <clipPath id="sg-aaoi-cty-c2021"><rect x="423" y="80" width="116" height="61" rx="2"/></clipPath>
   <g clip-path="url(#sg-aaoi-cty-c2021)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="423" y="111.03" width="116" height="25.97"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="423" y="84.16" width="116" height="26.87"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="423" y="80.2" width="116" height="3.96"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="423" y="111" width="116" height="26"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="423" y="84" width="116" height="27"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="423" y="80" width="116" height="4"/>
   </g>
-  <clipPath id="sg-aaoi-cty-c2022"><rect x="615.4" y="77.15" width="116" height="63.85" rx="2"/></clipPath>
+  <clipPath id="sg-aaoi-cty-c2022"><rect x="615" y="77" width="116" height="64" rx="2"/></clipPath>
   <g clip-path="url(#sg-aaoi-cty-c2022)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="615.4" y="123.62" width="116" height="13.38"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="615.4" y="79.16" width="116" height="44.46"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="615.4" y="77.15" width="116" height="2.01"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="615" y="123" width="116" height="14"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="615" y="79" width="116" height="44"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="615" y="77" width="116" height="2"/>
   </g>
-  <clipPath id="sg-aaoi-cty-c2023"><rect x="807.8" y="78.55" width="116" height="62.45" rx="2"/></clipPath>
+  <clipPath id="sg-aaoi-cty-c2023"><rect x="808" y="79" width="116" height="62" rx="2"/></clipPath>
   <g clip-path="url(#sg-aaoi-cty-c2023)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="807.8" y="125.77" width="116" height="11.23"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="807.8" y="86.9" width="116" height="38.87"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="807.8" y="78.55" width="116" height="8.35"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="808" y="125" width="116" height="12"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="808" y="87" width="116" height="38"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="808" y="79" width="116" height="8"/>
   </g>
-  <clipPath id="sg-aaoi-cty-c2024"><rect x="1000.2" y="69.96" width="116" height="71.04" rx="2"/></clipPath>
+  <clipPath id="sg-aaoi-cty-c2024"><rect x="1000" y="70" width="116" height="71" rx="2"/></clipPath>
   <g clip-path="url(#sg-aaoi-cty-c2024)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="1000.2" y="107.22" width="116" height="29.78"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="1000.2" y="72.92" width="116" height="34.3"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="1000.2" y="69.96" width="116" height="2.96"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="1000" y="107" width="116" height="30"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="1000" y="73" width="116" height="34"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="1000" y="70" width="116" height="3"/>
   </g>
-  <clipPath id="sg-aaoi-cty-c2025"><rect x="1192.6" y="14.08" width="116" height="126.92" rx="2"/></clipPath>
+  <clipPath id="sg-aaoi-cty-c2025"><rect x="1193" y="15" width="116" height="126" rx="2"/></clipPath>
   <g clip-path="url(#sg-aaoi-cty-c2025)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="1192.6" y="66.5" width="116" height="70.5"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="1192.6" y="19.33" width="116" height="47.17"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="1192.6" y="14.08" width="116" height="5.25"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="1193" y="67" width="116" height="70"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="1193" y="20" width="116" height="47"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="1193" y="15" width="116" height="5"/>
   </g>
-  <text x="1414" y="7.5" text-anchor="end" dominant-baseline="central">480.00 M</text>
-  <text x="1414" y="40" text-anchor="end" dominant-baseline="central">360.00 M</text>
-  <text x="1414" y="72.5" text-anchor="end" dominant-baseline="central">240.00 M</text>
-  <text x="1414" y="105" text-anchor="end" dominant-baseline="central">120.00 M</text>
+  <text x="1414" y="8.5" text-anchor="end" dominant-baseline="central">480.00 M</text>
+  <text x="1414" y="40.75" text-anchor="end" dominant-baseline="central">360.00 M</text>
+  <text x="1414" y="73" text-anchor="end" dominant-baseline="central">240.00 M</text>
+  <text x="1414" y="105.25" text-anchor="end" dominant-baseline="central">120.00 M</text>
   <text x="1414" y="137.5" text-anchor="end" dominant-baseline="central">0.00</text>
   <text x="96.2" y="153.5" text-anchor="middle" dominant-baseline="central">2019</text>
   <text x="288.6" y="153.5" text-anchor="middle" dominant-baseline="central">2020</text>
@@ -260,7 +263,7 @@
 </section>
       </div>
     </div>
-    <p class="spec-note">Block: title 16/24 600 at x40 · chart row 5px under it, ‹ 28 + 8 · SVG 1414 · plot 1346.8 (7 × 192.4) beside the 51.2 axis column and its 16 gap · pagers 58.5 down, centred on the 145px band · one stacked bar per column, clamp(3, pitch − 48, 116) wide and centred with no inset: 116 at +38.2 here · series 1 at the bottom, segments square, the stack outline clipped to a 2px top radius · base at 137.0 (0.5 above the zero rule) · grid 5 lines 32.5 apart, all --fin-rule, regular 0.00 · y labels 12/17 right-aligned at the SVG edge and centred on their rules, x labels centred at 153.5 · legend 8px under the band · 48px to the table. Table flush at x20: header 48 + 2 rules, year-only static period cells, every row charted (40px, series accent 1..n), every year the quote document holds (AAOI: 16, 2010–2025), opened scrolled to the newest so the frozen seam shows, and the drawn 4px thumb on its last 8px. Blocks 48px apart.</p>
+    <p class="spec-note">Block: title 16/24 600 at x40 · chart row 5px under it, ‹ 28 + 8 · SVG 1414 · plot 1346.8 (7 × 192.4) beside the 51.2 axis column and its 16 gap · pagers 58.5 down, centred on the 145px band · one stacked bar per column, clamp(3, pitch − 48, 116) wide and centred with no inset: 116 at +38.2 here · series 1 at the bottom, segments square, the stack outline clipped to a 2px top radius · base on the zero value row at 137, values on TradingView's 129px pane (8 … 137) · grid 5 lines 32.5 apart, all --fin-rule, regular 0.00 · y labels 12/17 right-aligned at the SVG edge on TradingView's label rows (8.5 / 40.75 / 73 / 105.25 / 137.5), x labels centred at 153.5 · legend 8px under the band · 48px to the table. Table flush at x20: header 48 + 2 rules, year-only static period cells, every row charted (40px, series accent 1..n), every year the quote document holds (AAOI: 16, 2010–2025), opened scrolled to the newest so the frozen seam shows, and the drawn 4px thumb on its last 8px. Blocks 48px apart.</p>
     <p class="spec-note">Data: TradingView's quote websocket (revenue_seg_by_business_h, revenue_seg_by_region_h), values as published, formatted with the app's compact figure rule. Series order: years newest first, entries in the order sent within a year; a label takes its slot at its first value ≥ 0 (AAOI 2024 lists Fiber-to-the-Home and Other, 3.00 K, before Other). Colour n is --viz-series-((n − 1) mod 19 + 1). Axis: TradingView's bounded rule over the largest positive column total of every year the chart holds, so paging never moves it (AAOI 2025, 455.72 M, gives 0–480 M by 120 M on both blocks). Pages of seven from the newest: 2019–2025, 2012–2018, 2010–2016, the newest page opening with › aria-disabled.</p>
   </section>
 
@@ -276,70 +279,70 @@
 <button class="pc-fin-pager" type="button" aria-label="Earlier periods"><svg><use href="#i-prev"/></svg></button>
 <div class="pc-fin-paged-plot"><svg class="pc-fin-chart is-large" viewBox="0 0 1414 162" width="1414" height="162" role="img" aria-label="By source revenue, stacked by segment, 2019 to 2025">
   <rect class="pc-fin-band" x="1154.4" y="7.5" width="192.4" height="130"/>
-  <line class="pc-fin-grid" x1="0" x2="1346.8" y1="7.5" y2="7.5"/>
-  <line class="pc-fin-grid" x1="0" x2="1346.8" y1="40" y2="40"/>
-  <line class="pc-fin-grid" x1="0" x2="1346.8" y1="72.5" y2="72.5"/>
-  <line class="pc-fin-grid" x1="0" x2="1346.8" y1="105" y2="105"/>
-  <line class="pc-fin-grid" x1="0" x2="1346.8" y1="137.5" y2="137.5"/>
-  <clipPath id="sg-aaoi-hover-c2019"><rect x="38.2" y="85.81" width="116" height="55.19" rx="2"/></clipPath>
+  <rect class="pc-fin-grid" x="0" y="7" width="1346.8" height="1" data-rule-row="7.5"/>
+  <rect class="pc-fin-grid" x="0" y="40" width="1346.8" height="1" data-rule-row="40"/>
+  <rect class="pc-fin-grid" x="0" y="72" width="1346.8" height="1" data-rule-row="72.5"/>
+  <rect class="pc-fin-grid" x="0" y="105" width="1346.8" height="1" data-rule-row="105"/>
+  <rect class="pc-fin-grid" x="0" y="137" width="1346.8" height="1" data-rule-row="137.5"/>
+  <clipPath id="sg-aaoi-hover-c2019"><rect x="38" y="86" width="116" height="55" rx="2"/></clipPath>
   <g clip-path="url(#sg-aaoi-hover-c2019)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="38.2" y="127.39" width="116" height="9.61"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="38.2" y="88.51" width="116" height="38.88"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="38.2" y="86.23" width="116" height="2.28"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="38.2" y="86.17" width="116" height="0.06"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="38.2" y="85.81" width="116" height="0.36"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="38" y="127" width="116" height="10"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="38" y="88" width="116" height="39"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="38" y="86" width="116" height="2"/>
+    
+    
   </g>
-  <clipPath id="sg-aaoi-hover-c2020"><rect x="230.6" y="73.96" width="116" height="67.04" rx="2"/></clipPath>
+  <clipPath id="sg-aaoi-hover-c2020"><rect x="231" y="74" width="116" height="67" rx="2"/></clipPath>
   <g clip-path="url(#sg-aaoi-hover-c2020)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="230.6" y="127.22" width="116" height="9.78"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="230.6" y="80.25" width="116" height="46.97"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="230.6" y="74.54" width="116" height="5.71"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="230.6" y="74.51" width="116" height="0.03"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="230.6" y="73.96" width="116" height="0.55"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="231" y="127" width="116" height="10"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="231" y="80" width="116" height="47"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="231" y="75" width="116" height="5"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="231" y="74" width="116" height="1"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="231" y="74" width="116" height="1"/>
   </g>
-  <clipPath id="sg-aaoi-hover-c2021"><rect x="423" y="80.2" width="116" height="60.8" rx="2"/></clipPath>
+  <clipPath id="sg-aaoi-hover-c2021"><rect x="423" y="80" width="116" height="61" rx="2"/></clipPath>
   <g clip-path="url(#sg-aaoi-hover-c2021)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="423" y="111.97" width="116" height="25.03"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="423" y="85.57" width="116" height="26.4"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="423" y="81.17" width="116" height="4.4"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="423" y="80.91" width="116" height="0.26"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="423" y="80.2" width="116" height="0.71"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="423" y="112" width="116" height="25"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="423" y="85" width="116" height="27"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="423" y="81" width="116" height="4"/>
+    
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="423" y="80" width="116" height="1"/>
   </g>
-  <clipPath id="sg-aaoi-hover-c2022"><rect x="615.4" y="77.15" width="116" height="63.85" rx="2"/></clipPath>
+  <clipPath id="sg-aaoi-hover-c2022"><rect x="615" y="77" width="116" height="64" rx="2"/></clipPath>
   <g clip-path="url(#sg-aaoi-hover-c2022)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="615.4" y="105.5" width="116" height="31.5"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="615.4" y="84.62" width="116" height="20.88"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="615.4" y="77.92" width="116" height="6.7"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="615.4" y="77.88" width="116" height="0.04"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="615.4" y="77.15" width="116" height="0.73"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="615" y="105" width="116" height="32"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="615" y="85" width="116" height="20"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="615" y="78" width="116" height="7"/>
+    
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="615" y="77" width="116" height="1"/>
   </g>
-  <clipPath id="sg-aaoi-hover-c2023"><rect x="807.8" y="78.55" width="116" height="62.45" rx="2"/></clipPath>
+  <clipPath id="sg-aaoi-hover-c2023"><rect x="808" y="79" width="116" height="62" rx="2"/></clipPath>
   <g clip-path="url(#sg-aaoi-hover-c2023)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="807.8" y="121.27" width="116" height="15.73"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="807.8" y="83.02" width="116" height="38.25"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="807.8" y="79.27" width="116" height="3.75"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="807.8" y="79.26" width="116" height="0.01"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="807.8" y="78.55" width="116" height="0.71"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="808" y="121" width="116" height="16"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="808" y="83" width="116" height="38"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="808" y="79" width="116" height="4"/>
+    
+    
   </g>
-  <clipPath id="sg-aaoi-hover-c2024"><rect x="1000.2" y="69.96" width="116" height="71.04" rx="2"/></clipPath>
+  <clipPath id="sg-aaoi-hover-c2024"><rect x="1000" y="70" width="116" height="71" rx="2"/></clipPath>
   <g clip-path="url(#sg-aaoi-hover-c2024)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="1000.2" y="113.74" width="116" height="23.26"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="1000.2" y="73.52" width="116" height="40.22"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="1000.2" y="70.55" width="116" height="2.97"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="1000.2" y="70.54" width="116" height="0.01"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="1000.2" y="69.96" width="116" height="0.58"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="1000" y="113" width="116" height="24"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="1000" y="74" width="116" height="39"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="1000" y="71" width="116" height="3"/>
+    
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="1000" y="70" width="116" height="1"/>
   </g>
-  <clipPath id="sg-aaoi-hover-c2025"><rect x="1192.6" y="14.08" width="116" height="126.92" rx="2"/></clipPath>
+  <clipPath id="sg-aaoi-hover-c2025"><rect x="1193" y="15" width="116" height="126" rx="2"/></clipPath>
   <g clip-path="url(#sg-aaoi-hover-c2025)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="1192.6" y="71.11" width="116" height="65.89"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="1192.6" y="18.12" width="116" height="52.99"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="1192.6" y="14.41" width="116" height="3.71"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="1192.6" y="14.08" width="116" height="0.33"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="1193" y="71" width="116" height="66"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="1193" y="19" width="116" height="52"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="1193" y="15" width="116" height="4"/>
+    
   </g>
-  <text x="1414" y="7.5" text-anchor="end" dominant-baseline="central">480.00 M</text>
-  <text x="1414" y="40" text-anchor="end" dominant-baseline="central">360.00 M</text>
-  <text x="1414" y="72.5" text-anchor="end" dominant-baseline="central">240.00 M</text>
-  <text x="1414" y="105" text-anchor="end" dominant-baseline="central">120.00 M</text>
+  <text x="1414" y="8.5" text-anchor="end" dominant-baseline="central">480.00 M</text>
+  <text x="1414" y="40.75" text-anchor="end" dominant-baseline="central">360.00 M</text>
+  <text x="1414" y="73" text-anchor="end" dominant-baseline="central">240.00 M</text>
+  <text x="1414" y="105.25" text-anchor="end" dominant-baseline="central">120.00 M</text>
   <text x="1414" y="137.5" text-anchor="end" dominant-baseline="central">0.00</text>
   <text x="96.2" y="153.5" text-anchor="middle" dominant-baseline="central">2019</text>
   <text x="288.6" y="153.5" text-anchor="middle" dominant-baseline="central">2020</text>
@@ -400,71 +403,71 @@
 <div class="pc-fin-paged">
 <button class="pc-fin-pager" type="button" aria-label="Earlier periods"><svg><use href="#i-prev"/></svg></button>
 <div class="pc-fin-paged-plot"><svg class="pc-fin-chart is-large" viewBox="0 0 1414 162" width="1414" height="162" role="img" aria-label="By source revenue, stacked by segment, 2019 to 2025">
-  <line class="pc-fin-grid" x1="0" x2="1348.3" y1="7.5" y2="7.5"/>
-  <line class="pc-fin-grid" x1="0" x2="1348.3" y1="40" y2="40"/>
-  <line class="pc-fin-grid" x1="0" x2="1348.3" y1="72.5" y2="72.5"/>
-  <line class="pc-fin-grid" x1="0" x2="1348.3" y1="105" y2="105"/>
-  <line class="pc-fin-grid" x1="0" x2="1348.3" y1="137.5" y2="137.5"/>
-  <clipPath id="sg-aapl-src-c2019"><rect x="38.31" y="60.63" width="116" height="80.37" rx="2"/></clipPath>
+  <rect class="pc-fin-grid" x="0" y="7" width="1348.3" height="1" data-rule-row="7.5"/>
+  <rect class="pc-fin-grid" x="0" y="40" width="1348.3" height="1" data-rule-row="40"/>
+  <rect class="pc-fin-grid" x="0" y="72" width="1348.3" height="1" data-rule-row="72.5"/>
+  <rect class="pc-fin-grid" x="0" y="105" width="1348.3" height="1" data-rule-row="105"/>
+  <rect class="pc-fin-grid" x="0" y="137" width="1348.3" height="1" data-rule-row="137.5"/>
+  <clipPath id="sg-aapl-src-c2019"><rect x="38" y="61" width="116" height="80" rx="2"/></clipPath>
   <g clip-path="url(#sg-aapl-src-c2019)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="38.31" y="95.43" width="116" height="41.57"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="38.31" y="81.76" width="116" height="13.67"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="38.31" y="74.52" width="116" height="7.24"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="38.31" y="66.92" width="116" height="7.6"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="38.31" y="60.63" width="116" height="6.29"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="38" y="95" width="116" height="42"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="38" y="82" width="116" height="13"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="38" y="75" width="116" height="7"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="38" y="67" width="116" height="8"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="38" y="61" width="116" height="6"/>
   </g>
-  <clipPath id="sg-aapl-src-c2020"><rect x="230.92" y="56.39" width="116" height="84.61" rx="2"/></clipPath>
+  <clipPath id="sg-aapl-src-c2020"><rect x="231" y="57" width="116" height="84" rx="2"/></clipPath>
   <g clip-path="url(#sg-aapl-src-c2020)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="230.92" y="96.79" width="116" height="40.21"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="230.92" y="80.91" width="116" height="15.88"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="230.92" y="71.86" width="116" height="9.05"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="230.92" y="63.4" width="116" height="8.46"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="230.92" y="56.39" width="116" height="7.01"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="231" y="97" width="116" height="40"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="231" y="81" width="116" height="16"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="231" y="72" width="116" height="9"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="231" y="63" width="116" height="9"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="231" y="57" width="116" height="6"/>
   </g>
-  <clipPath id="sg-aapl-src-c2021"><rect x="423.54" y="29.42" width="116" height="111.58" rx="2"/></clipPath>
+  <clipPath id="sg-aapl-src-c2021"><rect x="424" y="30" width="116" height="111" rx="2"/></clipPath>
   <g clip-path="url(#sg-aapl-src-c2021)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="423.54" y="80.78" width="116" height="56.22"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="423.54" y="60.56" width="116" height="20.22"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="423.54" y="49.23" width="116" height="11.33"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="423.54" y="38.83" width="116" height="10.4"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="423.54" y="29.42" width="116" height="9.41"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="424" y="81" width="116" height="56"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="424" y="61" width="116" height="20"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="424" y="49" width="116" height="12"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="424" y="39" width="116" height="10"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="424" y="30" width="116" height="9"/>
   </g>
-  <clipPath id="sg-aapl-src-c2022"><rect x="616.15" y="20.99" width="116" height="120.01" rx="2"/></clipPath>
+  <clipPath id="sg-aapl-src-c2022"><rect x="616" y="21" width="116" height="120" rx="2"/></clipPath>
   <g clip-path="url(#sg-aapl-src-c2022)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="616.15" y="76.79" width="116" height="60.21"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="616.15" y="53.7" width="116" height="23.09"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="616.15" y="41.52" width="116" height="12.18"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="616.15" y="29.65" width="116" height="11.87"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="616.15" y="20.99" width="116" height="8.66"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="616" y="77" width="116" height="60"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="616" y="54" width="116" height="23"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="616" y="42" width="116" height="12"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="616" y="30" width="116" height="12"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="616" y="21" width="116" height="9"/>
   </g>
-  <clipPath id="sg-aapl-src-c2023"><rect x="808.76" y="24.26" width="116" height="116.74" rx="2"/></clipPath>
+  <clipPath id="sg-aapl-src-c2023"><rect x="809" y="25" width="116" height="116" rx="2"/></clipPath>
   <g clip-path="url(#sg-aapl-src-c2023)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="808.76" y="78.24" width="116" height="58.76"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="808.76" y="53.06" width="116" height="25.18"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="808.76" y="41.29" width="116" height="11.77"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="808.76" y="32.62" width="116" height="8.67"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="808.76" y="24.26" width="116" height="8.36"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="809" y="78" width="116" height="59"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="809" y="53" width="116" height="25"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="809" y="42" width="116" height="11"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="809" y="33" width="116" height="9"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="809" y="25" width="116" height="8"/>
   </g>
-  <clipPath id="sg-aapl-src-c2024"><rect x="1001.38" y="21.97" width="116" height="119.03" rx="2"/></clipPath>
+  <clipPath id="sg-aapl-src-c2024"><rect x="1001" y="22" width="116" height="119" rx="2"/></clipPath>
   <g clip-path="url(#sg-aapl-src-c2024)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="1001.38" y="78.06" width="116" height="58.94"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="1001.38" y="49.65" width="116" height="28.41"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="1001.38" y="38.71" width="116" height="10.94"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="1001.38" y="29.85" width="116" height="8.86"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="1001.38" y="21.97" width="116" height="7.88"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="1001" y="78" width="116" height="59"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="1001" y="50" width="116" height="28"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="1001" y="39" width="116" height="11"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="1001" y="30" width="116" height="9"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="1001" y="22" width="116" height="8"/>
   </g>
-  <clipPath id="sg-aapl-src-c2025"><rect x="1193.99" y="14.54" width="116" height="126.46" rx="2"/></clipPath>
+  <clipPath id="sg-aapl-src-c2025"><rect x="1194" y="15" width="116" height="126" rx="2"/></clipPath>
   <g clip-path="url(#sg-aapl-src-c2025)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="1193.99" y="75.58" width="116" height="61.42"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="1193.99" y="43.33" width="116" height="32.25"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="1193.99" y="32.78" width="116" height="10.55"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="1193.99" y="22.82" width="116" height="9.96"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="1193.99" y="14.54" width="116" height="8.28"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="1194" y="76" width="116" height="61"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="1194" y="44" width="116" height="32"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="1194" y="33" width="116" height="11"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="1194" y="23" width="116" height="10"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="1194" y="15" width="116" height="8"/>
   </g>
-  <text x="1414" y="7.5" text-anchor="end" dominant-baseline="central">440.00 B</text>
-  <text x="1414" y="40" text-anchor="end" dominant-baseline="central">330.00 B</text>
-  <text x="1414" y="72.5" text-anchor="end" dominant-baseline="central">220.00 B</text>
-  <text x="1414" y="105" text-anchor="end" dominant-baseline="central">110.00 B</text>
+  <text x="1414" y="8.5" text-anchor="end" dominant-baseline="central">440.00 B</text>
+  <text x="1414" y="40.75" text-anchor="end" dominant-baseline="central">330.00 B</text>
+  <text x="1414" y="73" text-anchor="end" dominant-baseline="central">220.00 B</text>
+  <text x="1414" y="105.25" text-anchor="end" dominant-baseline="central">110.00 B</text>
   <text x="1414" y="137.5" text-anchor="end" dominant-baseline="central">0.00</text>
   <text x="96.31" y="153.5" text-anchor="middle" dominant-baseline="central">2019</text>
   <text x="288.92" y="153.5" text-anchor="middle" dominant-baseline="central">2020</text>
@@ -514,85 +517,85 @@
 <div class="pc-fin-paged">
 <button class="pc-fin-pager" type="button" aria-label="Earlier periods"><svg><use href="#i-prev"/></svg></button>
 <div class="pc-fin-paged-plot"><svg class="pc-fin-chart is-large" viewBox="0 0 1414 162" width="1414" height="162" role="img" aria-label="By country revenue, stacked by segment, 2019 to 2025">
-  <line class="pc-fin-grid" x1="0" x2="1355.7" y1="7.5" y2="7.5"/>
-  <line class="pc-fin-grid" x1="0" x2="1355.7" y1="40" y2="40"/>
-  <line class="pc-fin-grid" x1="0" x2="1355.7" y1="72.5" y2="72.5"/>
-  <line class="pc-fin-grid" x1="0" x2="1355.7" y1="105" y2="105"/>
-  <line class="pc-fin-grid" x1="0" x2="1355.7" y1="137.5" y2="137.5"/>
-  <clipPath id="sg-ko-cty-c2019"><rect x="38.84" y="44.33" width="116" height="96.67" rx="2"/></clipPath>
+  <rect class="pc-fin-grid" x="0" y="7" width="1355.7" height="1" data-rule-row="7.5"/>
+  <rect class="pc-fin-grid" x="0" y="40" width="1355.7" height="1" data-rule-row="40"/>
+  <rect class="pc-fin-grid" x="0" y="72" width="1355.7" height="1" data-rule-row="72.5"/>
+  <rect class="pc-fin-grid" x="0" y="105" width="1355.7" height="1" data-rule-row="105"/>
+  <rect class="pc-fin-grid" x="0" y="137" width="1355.7" height="1" data-rule-row="137.5"/>
+  <clipPath id="sg-ko-cty-c2019"><rect x="39" y="45" width="116" height="96" rx="2"/></clipPath>
   <g clip-path="url(#sg-ko-cty-c2019)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="38.84" y="108.21" width="116" height="28.79"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="38.84" y="92.13" width="116" height="16.08"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="38.84" y="81.83" width="116" height="10.3"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="38.84" y="56.86" width="116" height="24.97"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="38.84" y="45.05" width="116" height="11.81"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-6)" x="38.84" y="44.57" width="116" height="0.48"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-7)" x="38.84" y="44.33" width="116" height="0.24"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="39" y="108" width="116" height="29"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="39" y="92" width="116" height="16"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="39" y="82" width="116" height="10"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="39" y="57" width="116" height="25"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="39" y="45" width="116" height="12"/>
+    
+    
   </g>
-  <clipPath id="sg-ko-cty-c2020"><rect x="232.51" y="54.97" width="116" height="86.04" rx="2"/></clipPath>
+  <clipPath id="sg-ko-cty-c2020"><rect x="233" y="55" width="116" height="86" rx="2"/></clipPath>
   <g clip-path="url(#sg-ko-cty-c2020)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="232.51" y="109.3" width="116" height="27.7"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="232.51" y="95.46" width="116" height="13.84"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="232.51" y="86.72" width="116" height="8.74"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="232.51" y="66.09" width="116" height="20.63"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="232.51" y="55.56" width="116" height="10.53"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-6)" x="232.51" y="55.08" width="116" height="0.48"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-7)" x="232.51" y="54.97" width="116" height="0.11"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="233" y="109" width="116" height="28"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="233" y="95" width="116" height="14"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="233" y="87" width="116" height="8"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="233" y="66" width="116" height="21"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="233" y="56" width="116" height="10"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-6)" x="233" y="55" width="116" height="1"/>
+    
   </g>
-  <clipPath id="sg-ko-cty-c2021"><rect x="426.18" y="40.86" width="116" height="100.14" rx="2"/></clipPath>
+  <clipPath id="sg-ko-cty-c2021"><rect x="426" y="41" width="116" height="100" rx="2"/></clipPath>
   <g clip-path="url(#sg-ko-cty-c2021)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="426.18" y="104.98" width="116" height="32.02"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="426.18" y="88.57" width="116" height="16.41"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="426.18" y="78.21" width="116" height="10.36"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="426.18" y="53.21" width="116" height="25"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="426.18" y="41.51" width="116" height="11.7"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-6)" x="426.18" y="41.07" width="116" height="0.44"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-7)" x="426.18" y="40.86" width="116" height="0.21"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="426" y="105" width="116" height="32"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="426" y="88" width="116" height="17"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="426" y="78" width="116" height="10"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="426" y="53" width="116" height="25"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="426" y="42" width="116" height="11"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-6)" x="426" y="41" width="116" height="1"/>
+    
   </g>
-  <clipPath id="sg-ko-cty-c2022"><rect x="619.85" y="29.99" width="116" height="111.01" rx="2"/></clipPath>
+  <clipPath id="sg-ko-cty-c2022"><rect x="620" y="30" width="116" height="111" rx="2"/></clipPath>
   <g clip-path="url(#sg-ko-cty-c2022)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="619.85" y="98.97" width="116" height="38.03"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="619.85" y="81.73" width="116" height="17.24"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="619.85" y="69.45" width="116" height="12.28"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="619.85" y="42.64" width="116" height="26.81"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="619.85" y="30.86" width="116" height="11.78"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-6)" x="619.85" y="30.22" width="116" height="0.64"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-7)" x="619.85" y="29.99" width="116" height="0.23"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="620" y="99" width="116" height="38"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="620" y="82" width="116" height="17"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="620" y="69" width="116" height="13"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="620" y="43" width="116" height="26"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="620" y="31" width="116" height="12"/>
+    
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-7)" x="620" y="30" width="116" height="1"/>
   </g>
-  <clipPath id="sg-ko-cty-c2023"><rect x="813.52" y="23.11" width="116" height="117.89" rx="2"/></clipPath>
+  <clipPath id="sg-ko-cty-c2023"><rect x="814" y="23" width="116" height="118" rx="2"/></clipPath>
   <g clip-path="url(#sg-ko-cty-c2023)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="813.52" y="96.13" width="116" height="40.87"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="813.52" y="77.65" width="116" height="18.48"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="813.52" y="63.07" width="116" height="14.58"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="813.52" y="35.78" width="116" height="27.29"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="813.52" y="23.97" width="116" height="11.81"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-6)" x="813.52" y="23.43" width="116" height="0.54"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-7)" x="813.52" y="23.11" width="116" height="0.32"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="814" y="96" width="116" height="41"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="814" y="78" width="116" height="18"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="814" y="63" width="116" height="15"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="814" y="36" width="116" height="27"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="814" y="24" width="116" height="12"/>
+    
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-7)" x="814" y="23" width="116" height="1"/>
   </g>
-  <clipPath id="sg-ko-cty-c2024"><rect x="1007.19" y="19.85" width="116" height="121.15" rx="2"/></clipPath>
+  <clipPath id="sg-ko-cty-c2024"><rect x="1007" y="20" width="116" height="121" rx="2"/></clipPath>
   <g clip-path="url(#sg-ko-cty-c2024)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="1007.19" y="91.6" width="116" height="45.4"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="1007.19" y="72.99" width="116" height="18.61"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="1007.19" y="56.84" width="116" height="16.15"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="1007.19" y="33.48" width="116" height="23.36"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="1007.19" y="20.78" width="116" height="12.7"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-6)" x="1007.19" y="20.09" width="116" height="0.69"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-7)" x="1007.19" y="19.85" width="116" height="0.24"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="1007" y="91" width="116" height="46"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="1007" y="73" width="116" height="18"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="1007" y="57" width="116" height="16"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="1007" y="34" width="116" height="23"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="1007" y="21" width="116" height="13"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-6)" x="1007" y="20" width="116" height="1"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-7)" x="1007" y="20" width="116" height="1"/>
   </g>
-  <clipPath id="sg-ko-cty-c2025"><rect x="1200.86" y="17.65" width="116" height="123.35" rx="2"/></clipPath>
+  <clipPath id="sg-ko-cty-c2025"><rect x="1201" y="18" width="116" height="123" rx="2"/></clipPath>
   <g clip-path="url(#sg-ko-cty-c2025)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="1200.86" y="89.68" width="116" height="47.32"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="1200.86" y="62.6" width="116" height="27.08"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="1200.86" y="46.77" width="116" height="15.83"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="1200.86" y="32.46" width="116" height="14.31"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="1200.86" y="19.14" width="116" height="13.32"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-6)" x="1200.86" y="18.01" width="116" height="1.13"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-7)" x="1200.86" y="17.65" width="116" height="0.36"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="1201" y="90" width="116" height="47"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="1201" y="63" width="116" height="27"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="1201" y="47" width="116" height="16"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="1201" y="33" width="116" height="14"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="1201" y="20" width="116" height="13"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-6)" x="1201" y="18" width="116" height="2"/>
+    
   </g>
-  <text x="1414" y="7.5" text-anchor="end" dominant-baseline="central">52.00 B</text>
-  <text x="1414" y="40" text-anchor="end" dominant-baseline="central">39.00 B</text>
-  <text x="1414" y="72.5" text-anchor="end" dominant-baseline="central">26.00 B</text>
-  <text x="1414" y="105" text-anchor="end" dominant-baseline="central">13.00 B</text>
+  <text x="1414" y="8.5" text-anchor="end" dominant-baseline="central">52.00 B</text>
+  <text x="1414" y="40.75" text-anchor="end" dominant-baseline="central">39.00 B</text>
+  <text x="1414" y="73" text-anchor="end" dominant-baseline="central">26.00 B</text>
+  <text x="1414" y="105.25" text-anchor="end" dominant-baseline="central">13.00 B</text>
   <text x="1414" y="137.5" text-anchor="end" dominant-baseline="central">0.00</text>
   <text x="96.84" y="153.5" text-anchor="middle" dominant-baseline="central">2019</text>
   <text x="290.51" y="153.5" text-anchor="middle" dominant-baseline="central">2020</text>
@@ -643,67 +646,67 @@
 <div class="pc-fin-paged">
 <button class="pc-fin-pager" type="button" aria-label="Earlier periods"><svg><use href="#i-prev"/></svg></button>
 <div class="pc-fin-paged-plot"><svg class="pc-fin-chart is-large" viewBox="0 0 1414 162" width="1414" height="162" role="img" aria-label="By source revenue, stacked by segment, 2019 to 2025">
-  <line class="pc-fin-grid" x1="0" x2="1348.3" y1="7.5" y2="7.5"/>
-  <line class="pc-fin-grid" x1="0" x2="1348.3" y1="40" y2="40"/>
-  <line class="pc-fin-grid" x1="0" x2="1348.3" y1="72.5" y2="72.5"/>
-  <line class="pc-fin-grid" x1="0" x2="1348.3" y1="105" y2="105"/>
-  <line class="pc-fin-grid" x1="0" x2="1348.3" y1="137.5" y2="137.5"/>
-  <clipPath id="sg-jpm-src-c2019"><rect x="38.31" y="60.35" width="116" height="80.65" rx="2"/></clipPath>
+  <rect class="pc-fin-grid" x="0" y="7" width="1348.3" height="1" data-rule-row="7.5"/>
+  <rect class="pc-fin-grid" x="0" y="40" width="1348.3" height="1" data-rule-row="40"/>
+  <rect class="pc-fin-grid" x="0" y="72" width="1348.3" height="1" data-rule-row="72.5"/>
+  <rect class="pc-fin-grid" x="0" y="105" width="1348.3" height="1" data-rule-row="105"/>
+  <rect class="pc-fin-grid" x="0" y="137" width="1348.3" height="1" data-rule-row="137.5"/>
+  <clipPath id="sg-jpm-src-c2019"><rect x="38" y="60" width="116" height="81" rx="2"/></clipPath>
   <g clip-path="url(#sg-jpm-src-c2019)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="38.31" y="101.18" width="116" height="35.82"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="38.31" y="91.87" width="116" height="9.31"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="38.31" y="91.08" width="116" height="0.79"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="38.31" y="66.19" width="116" height="24.89"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-6)" x="38.31" y="60.35" width="116" height="5.84"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="38" y="101" width="116" height="36"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="38" y="92" width="116" height="9"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="38" y="91" width="116" height="1"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="38" y="66" width="116" height="25"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-6)" x="38" y="60" width="116" height="6"/>
   </g>
-  <clipPath id="sg-jpm-src-c2020"><rect x="230.92" y="56.83" width="116" height="84.17" rx="2"/></clipPath>
+  <clipPath id="sg-jpm-src-c2020"><rect x="231" y="57" width="116" height="84" rx="2"/></clipPath>
   <g clip-path="url(#sg-jpm-src-c2020)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="230.92" y="104.18" width="116" height="32.82"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="230.92" y="94.92" width="116" height="9.26"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="230.92" y="62.89" width="116" height="32.03"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-6)" x="230.92" y="56.83" width="116" height="6.06"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="231" y="104" width="116" height="33"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="231" y="95" width="116" height="9"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="231" y="63" width="116" height="32"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-6)" x="231" y="57" width="116" height="6"/>
   </g>
-  <clipPath id="sg-jpm-src-c2021"><rect x="423.54" y="53.79" width="116" height="87.21" rx="2"/></clipPath>
+  <clipPath id="sg-jpm-src-c2021"><rect x="424" y="54" width="116" height="87" rx="2"/></clipPath>
   <g clip-path="url(#sg-jpm-src-c2021)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="423.54" y="104.95" width="116" height="32.05"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="423.54" y="93.93" width="116" height="11.02"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="423.54" y="60.29" width="116" height="33.64"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-6)" x="423.54" y="53.79" width="116" height="6.5"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="424" y="105" width="116" height="32"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="424" y="94" width="116" height="11"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="424" y="60" width="116" height="34"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-6)" x="424" y="54" width="116" height="6"/>
   </g>
-  <clipPath id="sg-jpm-src-c2022"><rect x="616.15" y="51.52" width="116" height="89.48" rx="2"/></clipPath>
+  <clipPath id="sg-jpm-src-c2022"><rect x="616" y="52" width="116" height="89" rx="2"/></clipPath>
   <g clip-path="url(#sg-jpm-src-c2022)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="616.15" y="101.74" width="116" height="35.26"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="616.15" y="90.2" width="116" height="11.54"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="616.15" y="90.15" width="116" height="0.05"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="616.15" y="59.02" width="116" height="31.13"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-6)" x="616.15" y="51.52" width="116" height="7.5"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="616" y="102" width="116" height="35"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="616" y="90" width="116" height="12"/>
+    
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="616" y="59" width="116" height="31"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-6)" x="616" y="52" width="116" height="7"/>
   </g>
-  <clipPath id="sg-jpm-src-c2023"><rect x="808.76" y="31.96" width="116" height="109.04" rx="2"/></clipPath>
+  <clipPath id="sg-jpm-src-c2023"><rect x="809" y="32" width="116" height="109" rx="2"/></clipPath>
   <g clip-path="url(#sg-jpm-src-c2023)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="808.76" y="91.9" width="116" height="45.1"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="808.76" y="79.02" width="116" height="12.88"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="808.76" y="73.79" width="116" height="5.23"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="808.76" y="42.07" width="116" height="31.72"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-6)" x="808.76" y="31.96" width="116" height="10.11"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="809" y="92" width="116" height="45"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="809" y="79" width="116" height="13"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="809" y="74" width="116" height="5"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="809" y="42" width="116" height="32"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-6)" x="809" y="32" width="116" height="10"/>
   </g>
-  <clipPath id="sg-jpm-src-c2024"><rect x="1001.38" y="20.11" width="116" height="120.89" rx="2"/></clipPath>
+  <clipPath id="sg-jpm-src-c2024"><rect x="1001" y="21" width="116" height="120" rx="2"/></clipPath>
   <g clip-path="url(#sg-jpm-src-c2024)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="1001.38" y="91.93" width="116" height="45.07"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="1001.38" y="45.45" width="116" height="46.48"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="1001.38" y="31.42" width="116" height="14.03"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="1001.38" y="20.11" width="116" height="11.31"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="1001" y="92" width="116" height="45"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="1001" y="46" width="116" height="46"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="1001" y="32" width="116" height="14"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="1001" y="21" width="116" height="11"/>
   </g>
-  <clipPath id="sg-jpm-src-c2025"><rect x="1193.99" y="16.87" width="116" height="124.13" rx="2"/></clipPath>
+  <clipPath id="sg-jpm-src-c2025"><rect x="1194" y="17" width="116" height="124" rx="2"/></clipPath>
   <g clip-path="url(#sg-jpm-src-c2025)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="1193.99" y="86.5" width="116" height="50.5"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="1193.99" y="37.09" width="116" height="49.41"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="1193.99" y="21.44" width="116" height="15.65"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="1193.99" y="16.87" width="116" height="4.57"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="1194" y="86" width="116" height="51"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="1194" y="37" width="116" height="49"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="1194" y="22" width="116" height="15"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="1194" y="17" width="116" height="5"/>
   </g>
-  <text x="1414" y="7.5" text-anchor="end" dominant-baseline="central">200.00 B</text>
-  <text x="1414" y="40" text-anchor="end" dominant-baseline="central">150.00 B</text>
-  <text x="1414" y="72.5" text-anchor="end" dominant-baseline="central">100.00 B</text>
-  <text x="1414" y="105" text-anchor="end" dominant-baseline="central">50.00 B</text>
+  <text x="1414" y="8.5" text-anchor="end" dominant-baseline="central">200.00 B</text>
+  <text x="1414" y="40.75" text-anchor="end" dominant-baseline="central">150.00 B</text>
+  <text x="1414" y="73" text-anchor="end" dominant-baseline="central">100.00 B</text>
+  <text x="1414" y="105.25" text-anchor="end" dominant-baseline="central">50.00 B</text>
   <text x="1414" y="137.5" text-anchor="end" dominant-baseline="central">0.00</text>
   <text x="96.31" y="153.5" text-anchor="middle" dominant-baseline="central">2019</text>
   <text x="288.92" y="153.5" text-anchor="middle" dominant-baseline="central">2020</text>
@@ -743,7 +746,7 @@
 
   <!-- ============================================================ -->
   <section class="spec-section">
-    <h2>fewer than seven years — ACHR (2025 only): no pagers, the column stretches across the plot</h2>
+    <h2>seven years or fewer — ACHR (2025 only): no pagers, the column stretches across the plot</h2>
     <div class="pc-fin-frame fs-frame">
       <div class="pc-fin-scroll">
 <section class="pc-fin-seg-block" aria-labelledby="sg-achr-src">
@@ -751,19 +754,19 @@
 <div class="pc-fin-seg-chart">
 <div class="pc-fin-paged">
 <div class="pc-fin-paged-plot"><svg class="pc-fin-chart is-large" viewBox="0 0 1486 162" width="1486" height="162" role="img" aria-label="By source revenue, stacked by segment, 2025">
-  <line class="pc-fin-grid" x1="0" x2="1421.1" y1="7.5" y2="7.5"/>
-  <line class="pc-fin-grid" x1="0" x2="1421.1" y1="40" y2="40"/>
-  <line class="pc-fin-grid" x1="0" x2="1421.1" y1="72.5" y2="72.5"/>
-  <line class="pc-fin-grid" x1="0" x2="1421.1" y1="105" y2="105"/>
-  <line class="pc-fin-grid" x1="0" x2="1421.1" y1="137.5" y2="137.5"/>
-  <clipPath id="sg-achr-src-c2025"><rect x="652.55" y="15.63" width="116" height="125.38" rx="2"/></clipPath>
+  <rect class="pc-fin-grid" x="0" y="7" width="1421.1" height="1" data-rule-row="7.5"/>
+  <rect class="pc-fin-grid" x="0" y="40" width="1421.1" height="1" data-rule-row="40"/>
+  <rect class="pc-fin-grid" x="0" y="72" width="1421.1" height="1" data-rule-row="72.5"/>
+  <rect class="pc-fin-grid" x="0" y="105" width="1421.1" height="1" data-rule-row="105"/>
+  <rect class="pc-fin-grid" x="0" y="137" width="1421.1" height="1" data-rule-row="137.5"/>
+  <clipPath id="sg-achr-src-c2025"><rect x="653" y="16" width="116" height="125" rx="2"/></clipPath>
   <g clip-path="url(#sg-achr-src-c2025)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="652.55" y="15.63" width="116" height="121.37"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="653" y="16" width="116" height="121"/>
   </g>
-  <text x="1486" y="7.5" text-anchor="end" dominant-baseline="central">320.00 K</text>
-  <text x="1486" y="40" text-anchor="end" dominant-baseline="central">240.00 K</text>
-  <text x="1486" y="72.5" text-anchor="end" dominant-baseline="central">160.00 K</text>
-  <text x="1486" y="105" text-anchor="end" dominant-baseline="central">80.00 K</text>
+  <text x="1486" y="8.5" text-anchor="end" dominant-baseline="central">320.00 K</text>
+  <text x="1486" y="40.75" text-anchor="end" dominant-baseline="central">240.00 K</text>
+  <text x="1486" y="73" text-anchor="end" dominant-baseline="central">160.00 K</text>
+  <text x="1486" y="105.25" text-anchor="end" dominant-baseline="central">80.00 K</text>
   <text x="1486" y="137.5" text-anchor="end" dominant-baseline="central">0.00</text>
   <text x="710.55" y="153.5" text-anchor="middle" dominant-baseline="central">2025</text>
 </svg></div>
@@ -779,7 +782,7 @@
 </section>
       </div>
     </div>
-    <p class="spec-note">Fewer than 7 columns: no pagers, the plot takes their 2 × 36 (SVG 1486), and the columns divide the plot evenly (pitch = plot / count): one column 1421.1 wide, its 116 bar centred at +652.55. Axis 0–320 K by 80 K over 300.00 K. The table's one year column is pinned to the right edge; the filler column after the labels takes the rest, so no thumb is drawn. Values are TradingView's (its page's seriesArray, 2026-10-12).</p>
+    <p class="spec-note">Seven columns or fewer: no pagers, the plot takes their 2 × 36 (SVG 1486), and the columns divide the plot evenly (pitch = plot / count), as TradingView's Revenue tab (AAOI's seven slots: 7 × 202.34 at 1916 and 7 × 48.78 at 801, with no pager, re-measured 2026-11-01): one column 1421.1 wide, its 116 bar centred at +652.55. Axis 0–320 K by 80 K over 300.00 K. The table's one year column is pinned to the right edge; the filler column after the labels takes the rest, so no thumb is drawn. Values are TradingView's (its page's seriesArray, 2026-10-12).</p>
   </section>
 
   <!-- ============================================================ -->
@@ -790,7 +793,7 @@
   <span class="pc-fin-logo">A</span>
   <h1 class="pc-fin-title">Applied Optoelectronics, Inc.<span class="pc-fin-title-kind">• Financials</span></h1>
   <span class="pc-fin-spacer"></span>
-  <button class="pc-fin-back is-compact" type="button" aria-label="Back to chart"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>
+  <button class="pc-fin-back" type="button" aria-label="Back to chart"><svg><use href="#i-back"/></svg></button>
 </header>
 <nav class="pc-fin-tabbar" aria-label="Financials sections" style="padding: 0 20px">
   <button class="pc-fin-round-btn" type="button" aria-label="Search symbol"><svg><use href="#i-search"/></svg></button>
@@ -813,70 +816,70 @@
 <div class="pc-fin-paged">
 <button class="pc-fin-pager" type="button" aria-label="Earlier periods"><svg><use href="#i-prev"/></svg></button>
 <div class="pc-fin-paged-plot"><svg class="pc-fin-chart is-large" viewBox="0 0 638 162" width="638" height="162" role="img" aria-label="By source revenue, stacked by segment, 2019 to 2025">
-  <line class="pc-fin-grid" x1="0" x2="570.8" y1="7.5" y2="7.5"/>
-  <line class="pc-fin-grid" x1="0" x2="570.8" y1="40" y2="40"/>
-  <line class="pc-fin-grid" x1="0" x2="570.8" y1="72.5" y2="72.5"/>
-  <line class="pc-fin-grid" x1="0" x2="570.8" y1="105" y2="105"/>
-  <line class="pc-fin-grid" x1="0" x2="570.8" y1="137.5" y2="137.5"/>
-  <clipPath id="sg-aaoi-750-c2019"><rect x="16" y="85.81" width="49.54" height="55.19" rx="2"/></clipPath>
+  <rect class="pc-fin-grid" x="0" y="7" width="570.8" height="1" data-rule-row="7.5"/>
+  <rect class="pc-fin-grid" x="0" y="40" width="570.8" height="1" data-rule-row="40"/>
+  <rect class="pc-fin-grid" x="0" y="72" width="570.8" height="1" data-rule-row="72.5"/>
+  <rect class="pc-fin-grid" x="0" y="105" width="570.8" height="1" data-rule-row="105"/>
+  <rect class="pc-fin-grid" x="0" y="137" width="570.8" height="1" data-rule-row="137.5"/>
+  <clipPath id="sg-aaoi-750-c2019"><rect x="16" y="86" width="50" height="55" rx="2"/></clipPath>
   <g clip-path="url(#sg-aaoi-750-c2019)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="16" y="127.39" width="49.54" height="9.61"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="16" y="88.51" width="49.54" height="38.88"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="16" y="86.23" width="49.54" height="2.28"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="16" y="86.17" width="49.54" height="0.06"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="16" y="85.81" width="49.54" height="0.36"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="16" y="127" width="50" height="10"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="16" y="88" width="50" height="39"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="16" y="86" width="50" height="2"/>
+    
+    
   </g>
-  <clipPath id="sg-aaoi-750-c2020"><rect x="97.54" y="73.96" width="49.54" height="67.04" rx="2"/></clipPath>
+  <clipPath id="sg-aaoi-750-c2020"><rect x="98" y="74" width="49" height="67" rx="2"/></clipPath>
   <g clip-path="url(#sg-aaoi-750-c2020)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="97.54" y="127.22" width="49.54" height="9.78"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="97.54" y="80.25" width="49.54" height="46.97"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="97.54" y="74.54" width="49.54" height="5.71"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="97.54" y="74.51" width="49.54" height="0.03"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="97.54" y="73.96" width="49.54" height="0.55"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="98" y="127" width="49" height="10"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="98" y="80" width="49" height="47"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="98" y="75" width="49" height="5"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="98" y="74" width="49" height="1"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="98" y="74" width="49" height="1"/>
   </g>
-  <clipPath id="sg-aaoi-750-c2021"><rect x="179.09" y="80.2" width="49.54" height="60.8" rx="2"/></clipPath>
+  <clipPath id="sg-aaoi-750-c2021"><rect x="179" y="80" width="50" height="61" rx="2"/></clipPath>
   <g clip-path="url(#sg-aaoi-750-c2021)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="179.09" y="111.97" width="49.54" height="25.03"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="179.09" y="85.57" width="49.54" height="26.4"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="179.09" y="81.17" width="49.54" height="4.4"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="179.09" y="80.91" width="49.54" height="0.26"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="179.09" y="80.2" width="49.54" height="0.71"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="179" y="112" width="50" height="25"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="179" y="85" width="50" height="27"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="179" y="81" width="50" height="4"/>
+    
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="179" y="80" width="50" height="1"/>
   </g>
-  <clipPath id="sg-aaoi-750-c2022"><rect x="260.63" y="77.15" width="49.54" height="63.85" rx="2"/></clipPath>
+  <clipPath id="sg-aaoi-750-c2022"><rect x="261" y="77" width="49" height="64" rx="2"/></clipPath>
   <g clip-path="url(#sg-aaoi-750-c2022)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="260.63" y="105.5" width="49.54" height="31.5"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="260.63" y="84.62" width="49.54" height="20.88"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="260.63" y="77.92" width="49.54" height="6.7"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="260.63" y="77.88" width="49.54" height="0.04"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="260.63" y="77.15" width="49.54" height="0.73"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="261" y="105" width="49" height="32"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="261" y="85" width="49" height="20"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="261" y="78" width="49" height="7"/>
+    
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="261" y="77" width="49" height="1"/>
   </g>
-  <clipPath id="sg-aaoi-750-c2023"><rect x="342.17" y="78.55" width="49.54" height="62.45" rx="2"/></clipPath>
+  <clipPath id="sg-aaoi-750-c2023"><rect x="342" y="79" width="50" height="62" rx="2"/></clipPath>
   <g clip-path="url(#sg-aaoi-750-c2023)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="342.17" y="121.27" width="49.54" height="15.73"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="342.17" y="83.02" width="49.54" height="38.25"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="342.17" y="79.27" width="49.54" height="3.75"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="342.17" y="79.26" width="49.54" height="0.01"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="342.17" y="78.55" width="49.54" height="0.71"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="342" y="121" width="50" height="16"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="342" y="83" width="50" height="38"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="342" y="79" width="50" height="4"/>
+    
+    
   </g>
-  <clipPath id="sg-aaoi-750-c2024"><rect x="423.71" y="69.96" width="49.54" height="71.04" rx="2"/></clipPath>
+  <clipPath id="sg-aaoi-750-c2024"><rect x="424" y="70" width="49" height="71" rx="2"/></clipPath>
   <g clip-path="url(#sg-aaoi-750-c2024)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="423.71" y="113.74" width="49.54" height="23.26"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="423.71" y="73.52" width="49.54" height="40.22"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="423.71" y="70.55" width="49.54" height="2.97"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="423.71" y="70.54" width="49.54" height="0.01"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="423.71" y="69.96" width="49.54" height="0.58"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="424" y="113" width="49" height="24"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="424" y="74" width="49" height="39"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="424" y="71" width="49" height="3"/>
+    
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-5)" x="424" y="70" width="49" height="1"/>
   </g>
-  <clipPath id="sg-aaoi-750-c2025"><rect x="505.26" y="14.08" width="49.54" height="126.92" rx="2"/></clipPath>
+  <clipPath id="sg-aaoi-750-c2025"><rect x="505" y="15" width="50" height="126" rx="2"/></clipPath>
   <g clip-path="url(#sg-aaoi-750-c2025)">
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="505.26" y="71.11" width="49.54" height="65.89"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="505.26" y="18.12" width="49.54" height="52.99"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="505.26" y="14.41" width="49.54" height="3.71"/>
-    <rect class="pc-fin-mark" style="--s: var(--viz-series-4)" x="505.26" y="14.08" width="49.54" height="0.33"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-1)" x="505" y="71" width="50" height="66"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-2)" x="505" y="19" width="50" height="52"/>
+    <rect class="pc-fin-mark" style="--s: var(--viz-series-3)" x="505" y="15" width="50" height="4"/>
+    
   </g>
-  <text x="638" y="7.5" text-anchor="end" dominant-baseline="central">480.00 M</text>
-  <text x="638" y="40" text-anchor="end" dominant-baseline="central">360.00 M</text>
-  <text x="638" y="72.5" text-anchor="end" dominant-baseline="central">240.00 M</text>
-  <text x="638" y="105" text-anchor="end" dominant-baseline="central">120.00 M</text>
+  <text x="638" y="8.5" text-anchor="end" dominant-baseline="central">480.00 M</text>
+  <text x="638" y="40.75" text-anchor="end" dominant-baseline="central">360.00 M</text>
+  <text x="638" y="73" text-anchor="end" dominant-baseline="central">240.00 M</text>
+  <text x="638" y="105.25" text-anchor="end" dominant-baseline="central">120.00 M</text>
   <text x="638" y="137.5" text-anchor="end" dominant-baseline="central">0.00</text>
   <text x="40.77" y="153.5" text-anchor="middle" dominant-baseline="central">2019</text>
   <text x="122.31" y="153.5" text-anchor="middle" dominant-baseline="central">2020</text>
@@ -915,7 +918,7 @@
   <span class="pc-fin-logo">A</span>
   <h1 class="pc-fin-title">Applied Optoelectronics, Inc.<span class="pc-fin-title-kind">• Financials</span></h1>
   <span class="pc-fin-spacer"></span>
-  <button class="pc-fin-back" type="button"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>
+  <button class="pc-fin-back" type="button" aria-label="Back to chart"><svg><use href="#i-back"/></svg></button>
 </header>
 <nav class="pc-fin-tabbar" aria-label="Financials sections">
   <button class="pc-fin-round-btn" type="button" aria-label="Search symbol"><svg><use href="#i-search"/></svg></button>
@@ -936,7 +939,7 @@
 <section class="pc-fin-seg-block">
 <h2 class="pc-fin-h3 pc-fin-seg-title">By source</h2>
 <div class="pc-fin-seg-chart">
-<svg class="pc-fin-chart is-large is-loading" height="162" aria-hidden="true"><g><line class="pc-fin-grid" x1="0" x2="100%" y1="7.5" y2="7.5"/><line class="pc-fin-grid" x1="0" x2="100%" y1="40" y2="40"/><line class="pc-fin-grid" x1="0" x2="100%" y1="72.5" y2="72.5"/><line class="pc-fin-grid" x1="0" x2="100%" y1="105" y2="105"/><line class="pc-fin-grid" x1="0" x2="100%" y1="137.5" y2="137.5"/></g></svg>
+<svg class="pc-fin-chart is-large is-loading" height="162" aria-hidden="true"><g><rect class="pc-fin-grid" x="0" y="7" width="100%" height="1" data-rule-row="7.5"/><rect class="pc-fin-grid" x="0" y="40" width="100%" height="1" data-rule-row="40"/><rect class="pc-fin-grid" x="0" y="72" width="100%" height="1" data-rule-row="72.5"/><rect class="pc-fin-grid" x="0" y="105" width="100%" height="1" data-rule-row="105"/><rect class="pc-fin-grid" x="0" y="137" width="100%" height="1" data-rule-row="137.5"/></g></svg>
 <div class="pc-fin-seg-skeleton-legend" aria-hidden="true"><span class="pc-skeleton" style="height: 12px; width: 96px"></span><span class="pc-skeleton" style="height: 12px; width: 72px"></span><span class="pc-skeleton" style="height: 12px; width: 64px"></span><span class="pc-skeleton" style="height: 12px; width: 150px"></span><span class="pc-skeleton" style="height: 12px; width: 48px"></span></div>
 </div>
 <div class="pc-fin-table-wrap is-scrolled" data-scroll-end aria-hidden="true">
@@ -952,7 +955,7 @@
 <section class="pc-fin-seg-block">
 <h2 class="pc-fin-h3 pc-fin-seg-title">By country</h2>
 <div class="pc-fin-seg-chart">
-<svg class="pc-fin-chart is-large is-loading" height="162" aria-hidden="true"><g><line class="pc-fin-grid" x1="0" x2="100%" y1="7.5" y2="7.5"/><line class="pc-fin-grid" x1="0" x2="100%" y1="40" y2="40"/><line class="pc-fin-grid" x1="0" x2="100%" y1="72.5" y2="72.5"/><line class="pc-fin-grid" x1="0" x2="100%" y1="105" y2="105"/><line class="pc-fin-grid" x1="0" x2="100%" y1="137.5" y2="137.5"/></g></svg>
+<svg class="pc-fin-chart is-large is-loading" height="162" aria-hidden="true"><g><rect class="pc-fin-grid" x="0" y="7" width="100%" height="1" data-rule-row="7.5"/><rect class="pc-fin-grid" x="0" y="40" width="100%" height="1" data-rule-row="40"/><rect class="pc-fin-grid" x="0" y="72" width="100%" height="1" data-rule-row="72.5"/><rect class="pc-fin-grid" x="0" y="105" width="100%" height="1" data-rule-row="105"/><rect class="pc-fin-grid" x="0" y="137" width="100%" height="1" data-rule-row="137.5"/></g></svg>
 <div class="pc-fin-seg-skeleton-legend" aria-hidden="true"><span class="pc-skeleton" style="height: 12px; width: 96px"></span><span class="pc-skeleton" style="height: 12px; width: 72px"></span><span class="pc-skeleton" style="height: 12px; width: 64px"></span><span class="pc-skeleton" style="height: 12px; width: 150px"></span><span class="pc-skeleton" style="height: 12px; width: 48px"></span></div>
 </div>
 <div class="pc-fin-table-wrap is-scrolled" data-scroll-end aria-hidden="true">
@@ -981,7 +984,7 @@
   <span class="pc-fin-logo">A</span>
   <h1 class="pc-fin-title">Applied Optoelectronics, Inc.<span class="pc-fin-title-kind">• Financials</span></h1>
   <span class="pc-fin-spacer"></span>
-  <button class="pc-fin-back" type="button"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>
+  <button class="pc-fin-back" type="button" aria-label="Back to chart"><svg><use href="#i-back"/></svg></button>
 </header>
 <nav class="pc-fin-tabbar" aria-label="Financials sections">
   <button class="pc-fin-round-btn" type="button" aria-label="Search symbol"><svg><use href="#i-search"/></svg></button>
@@ -1028,7 +1031,7 @@
   <span class="pc-fin-logo">A</span>
   <h1 class="pc-fin-title">Applied Optoelectronics, Inc.<span class="pc-fin-title-kind">• Financials</span></h1>
   <span class="pc-fin-spacer"></span>
-  <button class="pc-fin-back" type="button"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>
+  <button class="pc-fin-back" type="button" aria-label="Back to chart"><svg><use href="#i-back"/></svg></button>
 </header>
 <nav class="pc-fin-tabbar" aria-label="Financials sections">
   <button class="pc-fin-round-btn" type="button" aria-label="Search symbol"><svg><use href="#i-search"/></svg></button>
@@ -1055,7 +1058,7 @@
   <span class="pc-fin-logo">A</span>
   <h1 class="pc-fin-title">Applied Optoelectronics, Inc.<span class="pc-fin-title-kind">• Financials</span></h1>
   <span class="pc-fin-spacer"></span>
-  <button class="pc-fin-back" type="button"><svg><use href="#i-back"/></svg><span class="pc-fin-back-label">Back to chart</span></button>
+  <button class="pc-fin-back" type="button" aria-label="Back to chart"><svg><use href="#i-back"/></svg></button>
 </header>
 <nav class="pc-fin-tabbar" aria-label="Financials sections">
   <button class="pc-fin-round-btn" type="button" aria-label="Search symbol"><svg><use href="#i-search"/></svg></button>

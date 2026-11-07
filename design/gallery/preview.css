@@ -6320,6 +6320,10 @@ a.pc-health-control {
   white-space: nowrap;
 }
 .pc-fin-title-kind { color: var(--fin-ink-muted); margin-left: 4px; }
+/* Back to chart: TradingView's × (re-measured 2026-11-01 at windows 801, 1101, 1301 and 1916), icon-only
+   at every width, 34 × 34 (1 + 2 + 28 + 2 + 1), its right edge on Share's at the area less the side gap.
+   Hover is the --fin-fill tile, its 1px border in the fill too, with --fin-back-hover-ink (#000 light,
+   #fff dark), no transition. */
 .pc-fin-back {
   align-items: center;
   background: transparent;
@@ -6329,21 +6333,12 @@ a.pc-health-control {
   cursor: default;
   display: inline-flex;
   flex: none;
-  font: inherit;
-  font-size: var(--type-body-lg-size);
-  font-weight: var(--type-body-lg-weight);
-  gap: 4px;
   height: 34px;
-  line-height: var(--type-body-strong-leading);
-  margin-right: -8px;
-  padding: 0 11px 0 7px;
+  padding: 0 2px;
 }
 .pc-fin-back svg { display: block; height: 28px; width: 28px; }
-.pc-fin-back:hover, .pc-fin-back.is-hover { background: var(--fin-fill); }
+.pc-fin-back:hover, .pc-fin-back.is-hover { background: var(--fin-fill); border-color: var(--fin-fill); color: var(--fin-back-hover-ink); }
 .pc-fin-back:focus-visible, .pc-fin-back.is-focus { box-shadow: 0 0 0 2px var(--focus-ring); outline: 0; }
-/* Narrow analysis area (< ~1000px viewport): the label goes, the icon stays. */
-.pc-fin-back.is-compact { padding: 0 3px; }
-.pc-fin-back.is-compact .pc-fin-back-label { display: none; }
 
 /* ---------- tab bar: search │ pills ······ share ---------- */
 .pc-fin-tabbar {
@@ -6511,9 +6506,14 @@ a.pc-health-control {
   line-height: 1.2;
   margin: 0;
 }
-.pc-fin-h2 .pc-fin-chev { height: 18px; margin-left: 4px; width: 18px; }
-/* A title with the chevron opens its tab: the app's .fin-h2-link, a button that fills the title, takes the pointer. */
-.pc-fin-h2:has(> .pc-fin-chev) { cursor: pointer; }
+/* A title with the arrow opens its tab: the app's .fin-h2-link, a button that fills the title, takes the
+   pointer. TradingView's arrow (re-measured 2026-11-01 at 801, 1101 and 1916, both themes): a 6 × 11
+   glyph centred in an 18 × 18 slot right after the text, the slot on vertical-align middle, so the
+   glyph starts 6 after the text box (about 8 after the last letter's ink) and, on macOS, 8.2 under
+   the title's top. The glyph is its own 6 × 11 box, as TradingView's svg is, so it snaps to the
+   same pixels. */
+.pc-fin-h2:has(> .pc-fin-chev) { cursor: pointer; display: inline-block; white-space: nowrap; }
+.pc-fin-h2 .pc-fin-chev { height: 11px; margin: 0 6px; vertical-align: middle; width: 6px; }
 .pc-fin-sub {
   font-size: var(--type-body-lg-size);
   font-weight: var(--type-body-lg-weight);
@@ -6631,13 +6631,14 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 
 /* ---------- legends ---------- */
 .pc-fin-legend { display: flex; flex-wrap: wrap; justify-content: center; margin-top: 8px; }
+/* 16 tall, as TradingView's legend label (the token's 1.33 gives 15.96 and a fractional chart row). */
 .pc-fin-chip {
   align-items: center;
   color: var(--fin-ink-muted);
   display: inline-flex;
   font-size: var(--type-control-light-size);
   font-weight: var(--type-caption-weight);
-  line-height: var(--type-control-light-leading);
+  line-height: 16px;
   padding: 0 8px;
   white-space: nowrap;
 }
@@ -6733,10 +6734,16 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 /* The large Statements / Statistics / Segments / Dividends charts draw every rule in the
    grid tone and a regular 0.00 (measured); the bold zero and ink baseline are card-size only. */
 .pc-fin-chart.is-large text.is-zero { font-weight: var(--type-caption-weight); }
-.pc-fin-grid { stroke: var(--fin-chart-grid); stroke-width: 1; shape-rendering: crispEdges; }
-.pc-fin-baseline { stroke: var(--fin-ink-muted); stroke-width: 1; shape-rendering: crispEdges; }
-/* Waterfall connector: TradingView's 1px dashed border paints 3 on, 2 off. */
-.pc-fin-connector { stroke: var(--fin-ink-muted); stroke-dasharray: 3 2; stroke-width: 1; shape-rendering: crispEdges; }
+/* A rule: a rect on the device pixels TradingView's 1px rule box paints (preview.js snaps it to
+   the window's pixel ratio, as the app's snapRuleBox). The native page keeps lines until G5. */
+.pc-fin-grid { fill: var(--fin-chart-grid); shape-rendering: crispEdges; }
+.pc-fin-baseline { fill: var(--fin-ink-muted); shape-rendering: crispEdges; }
+line.pc-fin-grid { stroke: var(--fin-chart-grid); stroke-width: 1; }
+line.pc-fin-baseline { stroke: var(--fin-ink-muted); stroke-width: 1; }
+/* Waterfall connector: TradingView's 1px dashed border as Chromium paints it: anti-aliased, 3 on, the gap per line (stroke-dasharray). */
+.pc-fin-connector { stroke: var(--fin-ink-muted); stroke-width: 1; }
+/* The native charts keep crisp 3/2 dashes until G5 measures the phone pages. */
+.pc-native-fin-card .pc-fin-connector { shape-rendering: crispEdges; stroke-dasharray: 3 2; }
 .pc-fin-mark { fill: var(--s); }
 .pc-fin-line { fill: none; stroke: var(--s); stroke-linejoin: round; stroke-width: 2; }
 .pc-fin-point { fill: var(--fin-bg); stroke: var(--s); stroke-width: 1.5; }
@@ -7131,9 +7138,11 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-card:has(> .pc-fin-donut-row.is-narrow + .pc-fin-legend) > .pc-fin-donut-row > .pc-fin-side-legend { order: 2; }
 
 /* ---------- chart marks ---------- */
-/* Negative subtotal in a waterfall: the series fill crossed by -45° hairlines,
-   an SVG <pattern> (12px period) of a .pc-fin-mark rect and this line. */
-.pc-fin-hatch { stroke: color-mix(in srgb, var(--s) 30%, var(--fin-bg)); stroke-width: 1; }
+/* A hatched subtotal: TradingView's −45° gradient on an HTML box over the bar, one crisp stripe pixel a row. */
+.pc-fin-plot { position: relative; }
+div.pc-fin-hatch { background: repeating-linear-gradient(-45deg, transparent 0 11px, var(--fin-bar-hatch) 11px 12px); pointer-events: none; position: absolute; }
+/* The native charts' hatch until G5: 1px stripes every 12px in the series colour at 30% on the page tone. */
+line.pc-fin-hatch { stroke: color-mix(in srgb, var(--s) 30%, var(--fin-bg)); stroke-width: 1; }
 /* Large charts: 3px line, 4.5 points with a 3px ring. */
 .pc-fin-chart.is-large .pc-fin-line { stroke-width: 3; }
 .pc-fin-chart.is-large .pc-fin-point { stroke-width: 3; }
@@ -7146,7 +7155,8 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-tab-head + .pc-fin-paged-chart { margin-top: 16px; }
 .pc-fin-paged-chart + .pc-fin-table-wrap { margin-top: 24px; }
 /* ‹ plot ›: the 28px pagers centre on the 145px band (8 + 129 plot + 8) above the
-   17px x labels, 58.5 from the top. The plot box holds the SVG plus the forecast hatch
+   17px x labels, 58.5 from the top. They are drawn only when the chart holds more than
+   seven columns; seven or fewer leave the plot box alone in the row. The plot box holds the SVG plus the forecast hatch
    and chip, which are HTML because the hatch is a CSS background; the SVG paints its
    grid and bars over the hatch, the chip sits on top of both. */
 .pc-fin-paged { align-items: flex-start; display: flex; gap: 8px; }
@@ -7190,8 +7200,8 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
    Stacked bars: one per column, clamp(3, pitch − gap, 116) wide and centred (gap 48 above a
    979px window, 32 / 24 / 16 below 979 / 767 / 479); square .pc-fin-mark segments, series 1 at
    the bottom, in a <g clip-path> whose rect runs from the stack top to 4px under the base with
-   rx 2, so only the top corners round. With fewer than 7 columns there are no pagers and the
-   columns divide the plot. */
+   rx 2, so only the top corners round. With seven columns or fewer there are no pagers and
+   the columns divide the plot. */
 .pc-fin-scroll > .pc-fin-seg-block:first-child,
 .pc-fin-scroll > .pc-fin-seg-skeleton:first-child { margin-top: var(--fin-rhythm-header-3); }
 .pc-fin-seg-block + .pc-fin-seg-block { margin-top: var(--fin-rhythm-spacing-5); }
@@ -7808,10 +7818,10 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-frame.is-phone .pc-fin-tabbar > .pc-fin-spacer,
 .pc-fin-frame.is-phone .pc-fin-tabbar > .pc-fin-icon-btn { display: none; }
 .pc-fin-frame.is-phone .pc-fin-scroll { padding: 0 0 40px; }
-/* Back to chart: a 44 × 44 touch target around the compact button's glyph. The 5px overhang
-   above and below keeps the 56px header; the right margin keeps the glyph where it was. */
-.pc-fin-frame.is-phone .pc-fin-back { height: 44px; margin: -5px -12px -5px 0; padding: 0 7px; }
-.pc-fin-frame.is-phone .pc-fin-back .pc-fin-back-label { display: none; }
+/* Back to chart: a 44 × 44 touch target around the same 28px ×. The 5px overhang above and below
+   keeps the 56px header; the −5 right margin keeps the glyph 3px inside the content edge, where the
+   34 × 34 button has it. */
+.pc-fin-frame.is-phone .pc-fin-back { height: 44px; margin: -5px -5px -5px 0; padding: 0 7px; }
 /* Paged charts: the pagers leave the plot's sides for a row under its labels, ‹ at the left edge
    and › at the right, so the plot takes the content width and a page's seven columns keep about
    40px each (TradingView 40.4). Each pager is a 44 × 44 touch target around its 18px glyph.
