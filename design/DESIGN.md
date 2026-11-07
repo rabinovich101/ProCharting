@@ -160,19 +160,19 @@ colors-financials:
   fin-ink-faint: "#555555"
   fin-rule: "#303030"
   fin-rule-strong: "#464646"
-  fin-rule-soft: "#1a1a1a"
+  fin-rule-soft: "#222222"
   fin-chart-grid: "#222222"
-  fin-logo-bg: "#1a1a1a"
+  fin-logo-bg: "#222222"
   fin-logo-ink: "#636363"
   fin-selection: "#143a87"
   fin-bar-hatch: "#0c3299"
-  fin-fill: "#1a1a1a"
+  fin-fill: "#222222"
   fin-fill-hover: "#2b2b2b"
   fin-pill-active-bg: "#f2f2f2"
   fin-pill-active-ink: "#000000"
   fin-segment-thumb: "#464646"
   fin-segment-shadow: "0 0 6px #000000"
-  fin-row-hover: "#1a1a1a"
+  fin-row-hover: "#222222"
   fin-seam: "#000000"
   fin-row-highlight: "#132042"
   fin-row-highlight-rule: "#131313"
@@ -215,7 +215,7 @@ colors-financials:
   fin-session-chip-before-open-ink: "#ff9100"
   fin-session-chip-after-close-bg: "rgba(68, 138, 255, 0.2)"
   fin-session-chip-after-close-ink: "#82b1ff"
-  fin-region-0: "#1a1a1a"
+  fin-region-0: "#222222"
   fin-region-1: "#491070"
   fin-region-2: "#6a1b9a"
   fin-region-3: "#8e24aa"
@@ -2607,7 +2607,8 @@ components-admin:
     current: "Current over the settled close's date, {typography.control-light}; none without a price"
   financials-table-row:
     height: "40px; 56px with a YoY line"
-    labelColumn: "370px frozen (200px at a ≤767px window), text at 20px"
+    labelColumn: "370px frozen (200px under a 548 analysis area and at a ≤767px window), text at 20px; a label wider than its column less 32 ends in an ellipsis"
+    lastRow: "no rule under a table's last row (a transparent border, as TradingView's)"
     valueColumn: "80px on a 96px pitch, right-aligned"
     typography: "{typography.caption} at leading 18px"
     rule: "1px {colors-financials.fin-rule}"
@@ -2626,10 +2627,10 @@ components-admin:
     height: "32px; 50px when the note wraps"
     typography: "{typography.body-dense} at leading 18px"
     textColor: "{colors-financials.fin-ink-muted}"
-    placement: "frozen column, first under the header; wraps, never ellipsed"
+    placement: "Statistics' guard notes: frozen column, first under the header; wraps, never ellipsed. ADR tables have none (TradingView's head reads only Currency: USD)"
   financials-seam:
     shadow: "6px 0 6px -6px {colors-financials.fin-seam}, once scrolled"
-  financials-source-badge:
+  financials-source-badge:  # native period tables only until G5; the web draws none (TradingView has none)
     typography: "{typography.micro-cap}"
     border: "1px {colors-financials.fin-rule-strong}"
     rounded: "{rounded.xs}"
@@ -2652,7 +2653,9 @@ components-admin:
     typography: "{typography.caption} at leading 18px"
     row: "40px; head 50px between two 1px {colors-financials.fin-rule}, {colors-financials.fin-ink-muted}"
     tracks: "20% 20% 20% 13% 7% 1fr (Amount right-aligned in track 4, Frequency in track 6 at 32px: 32 past 80%)"
-    phone: "a ≤767px window: the row at least 604px (774 at 568–767), scrolling sideways; the first head wraps to two lines"
+    minWidth: "774px, 604px under a 548 analysis area and at a ≤567px window; the list scrolls sideways under it with no scrollbar"
+    textTops: "a row's date at +9 (normal line), its other cells at +11 (18px lines); the head's Ex-dividend date at +14 on a normal line in a box one track wide from +20 (it runs 20 into the next track and stays on one line), the other heads at +10"
+    phone: "a ≤767px window: the row at least 604px (774 at 568–767), scrolling sideways"
     rows: "every distribution of the source, newest first, no Show more"
     note: "{typography.body-dense} at leading 18px, {colors-financials.fin-ink-muted}, padding 0 20px 9px"
     blockGap: 48px
@@ -2740,7 +2743,7 @@ components-admin:
     waterfall: "a ≤567px window: Revenue to profit conversion in five columns, Revenue, COGS, Gross profit, Expenses & adjustments (Net income − Gross profit), Net income"
     statementPills: "one row scrolling sideways under the window's edges (padding 4px 20px, margin −4px −20px, no scrollbar); the segment on its own row 16px under it, at the left"
     returns: "frozen 200px label column with {colors-financials.fin-seam}, then 6 × 144px periods (1,064); scrolls sideways"
-    payoutHistory: "the row at least 604px (774 at 568–767), scrolling sideways; no frozen column"
+    payoutHistory: "the row at least 604px (774 at 568–767), scrolling sideways; no frozen column; Ex-dividend date on one line in a box one track wide from +20"
     holdings: "frozen 160px Symbol column (logo and ticker; the name visually hidden after a ticker) with {colors-financials.fin-seam}, then 3 × 140px; scrolls sideways"
     sunburst: "the 320 × 344 box at 200 × 215 (× 0.625); labels {typography.micro-cap} size on a 16px line, centre title {typography.control} size"
     exposure: "the sunburst first, the exposure list 32px under the 200px circle; loading: a 200px circle first"
@@ -4583,7 +4586,11 @@ not on a route of its own.
     `#303030` (TradingView's `--color-cold-gray-750`, `#2b2b2b` until early November;
     re-measured 2026-11-07 on JPM, AAOI and KO at 1916 and 801), and `#464646` for the search
     ring, the tab bar divider, the pagers, the menus'
-    separators and the holdings head; fills `#1a1a1a` and `#2b2b2b`; charted rows `#132042`,
+    separators and the holdings head; fills `#222222` (TradingView's `--color-cold-gray-800`,
+    `#1a1a1a` until early November; re-measured 2026-11-07 on AAOI and SPY at 1916: pills, the
+    segment track, the forecast hatch, the donut track, logos, tags, the ticker chip, the Top 10
+    bar, the region map's empty regions, the holdings hover, the Metrics menu's hovered row and
+    Back to chart's hover) and `#2b2b2b`; charted rows `#132042`,
     each with a `#131313` rule (`fin-row-highlight-rule`), as is the row just above one; the
     quiet card `#131313`; the column band `#1a1a1a` at 50%; YoY `#089981` / `#f23645`; links
     `#2962ff` (a fund's About Show more and See all holdings `#5b9cf6`, `fin-fund-link`; See all
@@ -4601,7 +4608,7 @@ not on a route of its own.
     shadows;
   - a plain row of the period tables and the payout history has no hover band in dark:
     `fin-table-row-hover` is the page tone there, `#f2f2f2` in light. The holdings rows hover
-    `fin-row-hover` (`#1a1a1a` in dark);
+    `fin-row-hover` (`#222222` in dark, re-measured 2026-11-07 on SPY's Holdings);
   - the chart tooltip and the fund AUM and Fund Flows tooltip are TradingView's `#2b2b2b` with
     white ink in both themes; the fund one alone has a `0 2px 4px` shadow, 20% black in light and
     40% in dark. The Earnings list's lines are `#dbdbdb` (`fin-tooltip-list-ink`) in both themes;
@@ -4645,7 +4652,8 @@ Hover never changes it, and the `•••` pill takes it while its menu is open
 for the open view takes it too, as TradingView's committed menu row does, in place of WORKFLOW
 rule 3's `accent-soft` committed row. Segmented controls keep their own grammar: a raised thumb on a track for
 tables, and a filled quiet button for cards. In dark the thumb sits one rung above the hover
-fill: track < hover < thumb (TradingView's `#1a1a1a` < `#2b2b2b` < `#464646`).
+fill: track < hover < thumb (TradingView's `#222222` < `#2b2b2b` < `#464646`; its resting pill
+hovers `#303030` since early November, which the grey-ramp follow-up in todo.md owns).
 
 **Type.**
 
@@ -4763,6 +4771,9 @@ fill: track < hover < thumb (TradingView's `#1a1a1a` < `#2b2b2b` < `#464646`).
   - Under 548 (TradingView's breakpoint class on its Capital structure card, re-measured
     2026-10-31 at areas 547 and 548): Capital structure stacks, the waterfall at the card's full
     width and the legend 12 under it.
+  - Under 548 (TradingView's `@container content-container (min-width: 548px)` on its tables,
+    re-measured 2026-11-07 at areas 547 and 548): every period table's label column is 200 (Statement
+    table) and the payout history's row minimum is 604 (Dividend payout history, below).
   - A window of 767px or less: the phone rules below.
 - Revenue to profit conversion follows TradingView's in-chart rule, a container query on its
   analysis area read from its stylesheet on 2026-10-24: five columns under 548px and at
@@ -4790,6 +4801,13 @@ fill: track < hover < thumb (TradingView's `#1a1a1a` < `#2b2b2b` < `#464646`).
     area, where the floor no longer holds, Performance draws 56.922 and 56.906, Debt level 40.891,
     on TradingView's slot / 22. Every width is a whole layout unit (Charts, Grouped bars).
   - A phone window keeps the phone rule (Phone).
+- Dividend payout history (the Dividends tab's and the fund Profile's; TradingView's in-chart list
+  re-measured 2026-11-07, AAPL at windows 801 to 1916 and SPY at 801 to 1916): the row is at least
+  774 wide, 604 under a 548 area, and a wider area stretches it; under its minimum the list
+  scrolls sideways inside the area with no scrollbar (AAPL: 751 wide over 774 at 1101, 551 over
+  774 at 901, 451 over 604 at 801). Text tops: the head's Ex-dividend date at +14 on a normal line,
+  in a box one track wide from +20 that runs 20 into the next track, so it stays on one line; the
+  other heads at +10; a row's date at +9 on a normal line and its other cells at +11 on 18px lines.
 - Statement row (Statements tab; TradingView's in-chart row measured 2026-10-24 and 2026-10-26,
   each width loaded fresh):
   - The statement pills (Income statement, Balance sheet, Cash flow) and the Annual | Quarterly
@@ -4894,8 +4912,9 @@ and 767 where a rule steps).
 - Dividend payout history (the fund's and the stock Dividends tab's): the row keeps its grid and
   scrolls sideways at TradingView's phone minimum, 604px at a window of 567 or less (five 116.8
   tracks: Record date at 132.8, Payment date at 249.6, Amount ending at 426.3, Frequency at 499.2)
-  and 774 at 568–767. No column is frozen. "Ex-dividend date" (109.33 at 14px) is wider than its
-  first cell's 96.8, so it wraps to two lines inside the 50px head; TradingView's fits it on one.
+  and 774 at 568–767. No column is frozen. "Ex-dividend date" (109.33 at 14px) stays on one line:
+  its box is one track wide (116.8) from +20, running 20 into Record date's track, as
+  TradingView's (re-measured 2026-11-07 at 402 and 767; the in-chart rule, Layout).
 - What's in the fund: the sunburst comes first and the exposure list follows, as TradingView's
   phone page draws them; the DOM keeps the list first, so a screen reader reads the figures before
   the image. The list starts 32 under the 200px circle (TradingView 32): the box's last 15px, the
@@ -4913,8 +4932,8 @@ and 767 where a rule steps).
   on 2026-10-31), under the `#303030` row rules (re-measured 2026-11-07 at 1916 and 801).
 - Row rules come in two tones in dark, as TradingView's: the statement tables and the payout
   history keep `fin-rule` (`#303030`), and the fund's Returns, Top 10, What's in the fund,
-  Breakdown by region and Holdings rows take `fin-rule-soft` (`#1a1a1a`; re-measured 2026-10-31
-  on SPY at 1916). Both are `#f2f2f2` in light. The Holdings head keeps `fin-rule-strong`.
+  Breakdown by region and Holdings rows take `fin-rule-soft` (`#222222`, TradingView's
+  `--color-cold-gray-800`; re-measured 2026-11-07 on SPY at 1916, `#1a1a1a` on 2026-10-31). Both are `#f2f2f2` in light. The Holdings head keeps `fin-rule-strong`.
 - Card charts: five grid rules, TradingView's 1px rule boxes centred on 7.5/40/72.5/105/137.5 as
   a large chart's, each edge snapped half up to a device pixel (pixel rows 7/40/72/105/137 at a
   device pixel ratio of 1, 39.5–40.5 and 104.5–105.5 at 2), and the zero rule as an ink baseline
@@ -5254,13 +5273,23 @@ public earnings pages):
   TradingView it is static, with no glyph, and the date line is the month-anchored period end, as
   on Statistics (`financials-statements.html`, TSM). TTM has no date line. Segments' cells are the
   fiscal year alone, static with no date line: the quote document carries only the year.
-- Label column: 370px, frozen (200px at phone width, Phone above). Once the table scrolls
-  horizontally, a `fin-seam` shade separates it; the seam is a light rule in light and a dark shade
-  in dark.
+- Label column: 370px, frozen; 200px under a 548 analysis area (TradingView's
+  `@container content-container (min-width: 548px)` step, re-measured 2026-11-07 on AAOI's
+  Statistics at areas 547 and 548, AAPL's Dividends and Earnings and JPM's Statements at 451) and
+  at phone width (Phone above). A desktop window from 768 to 897 therefore takes 200, so at 801
+  the newest columns show beside it. A label wider than the column less its 20 and 12 insets ends
+  in an ellipsis. Once the table scrolls horizontally, a `fin-seam` shade separates it; the seam is
+  a light rule in light and a dark shade in dark.
 - Rows are 40px; a row with a YoY line is 56px. Negative values are signed with U+2212 and never
   coloured. YoY is coloured.
 - A charted row takes the highlight fill and a 4px inset accent in its series colour, and hover
-  does not change it. In Quarterly it adds an italic "YoY growth" label.
+  does not change it.
+- In Quarterly every row with a YoY line adds an italic "YoY growth" caption, charted or not
+  (JPM's Total liabilities & equity, AAOI's Total equity). After a chevron the caption starts
+  under the label, 16 in: x 56 at a 1566 area, 36 at 451 (TradingView, JPM, re-measured
+  2026-11-07).
+- No rule under a table's last row: TradingView's last row has a transparent border in every
+  statement, both themes (JPM, re-measured 2026-11-07 at 1916 and 801).
 - Chevrons expand children, indented 22px per level. An expanded parent is 700.
 - The default horizontal position is the newest columns. Switching period resets it.
 - The scrollbar is drawn as a 4px thumb, so it takes no layout width.
@@ -5269,7 +5298,13 @@ public earnings pages):
 
 **Show definition (Statistics)** — drawn in `financials-statistics.html`.
 
-- Every label has a 22px help button, shown on row hover and on focus. Its glyph rests in
+- Every label has a 22px help button. At rest it takes no space (TradingView's `display: none`),
+  so the label has the whole column; it stays focusable, 0 wide. It shows 2 after the label, the
+  label giving it the room: on row hover in a window of 768 or more, always from 768 on a touch
+  screen, never under 768 for a pointer (TradingView's rules test the window, in-chart too;
+  re-measured 2026-11-07 at windows 1916 to 767), and on keyboard focus or while its sheet is open
+  at every width. In the 200 column a long label is 168 with an ellipsis at rest and 144 with the
+  button at 166 on hover (AAOI's Total common shares outstanding at 801 and 897). Its glyph rests in
   `fin-define-ink` (TradingView's `#dbdbdb` in light, `#555555` in dark; re-measured 2026-10-27).
   Hovering the button darkens the glyph to `fin-define-ink-hover` (`#707070`, `#8c8c8c`) with no
   fill and shows a "Show definition" tooltip.
@@ -5295,9 +5330,9 @@ public earnings pages):
 **Guard notes and the price date (Statistics, Overview)** — drawn in `financials-statistics.html`
 (guard notes) and `financials-overview.html` (Key facts, card copies).
 
-- A guard that changes what Statistics shows says so in a note row, the ADR note's grammar: 13/18
-  muted, in the frozen column, first under the header and ahead of the Key stats caption, in both
-  period modes. A note longer than the column's 338px of text wraps in 18px lines (the row grows
+- A guard that changes what Statistics shows says so in a note row: 13/18 muted, in the frozen
+  column, first under the header and ahead of the Key stats caption, in both period modes. A note
+  longer than the column's text width (338 in the 370 column, 168 in the 200 one) wraps in 18px lines (the row grows
   from 32 to 50); it is never ellipsed. With both guards the split note comes first. A TradingView
   table has neither guard.
   - SEC lag (TradingView's latest quarter ends more than 45 days after SEC's): Current is computed
@@ -5348,21 +5383,23 @@ revision 2: websocket fields plus the symbol-description About).
   - TradingView unavailable (the document unavailable, failed or malformed): the muted "Not
     available right now" in each slot and under About.
 
-**Row sources.** Each table or chart has one source. A row from any other source carries the
-"TV" `financials-source-badge` on its label. Phase 1's document schema is built from this list.
+**Row sources.** Each table or chart has one source. A row from any other source is drawn plain,
+as TradingView draws every row (no badge on its per-share or forward rows, GOOGL and AAOI
+re-measured 2026-11-07); the view model keeps the row's source, so `get_financials` leaves such
+rows out. Phase 1's document schema is built from this list.
 
 | Surface | Source | Rows that differ, and their treatment |
 | --- | --- | --- |
-| Statements (10-K/10-Q filers) | SEC companyfacts | Per-share rows of multi-class issuers (BRK.A/B, GOOG/L): TradingView per class, badged. The template is TradingView's: when its quote document's `report_type` is `banking` and the SEC document has the banking rows (JPM), the tables draw TradingView's banking rows (50 income, 81 balance sheet, 43 cash flow, its labels, order and parents) with its charted and YoY rows (`financials-statements.html`, the bank section); every other type, and a bank while its quote is pending or unavailable, the industrial rows. The template is a classification, never a figure: every value stays SEC's |
-| Statements (20-F, ADR, OTC, no CIK) | TradingView headline history | A "USD · per ADR" note row for ADRs |
-| Statistics (10-K/10-Q filers), the Current column included | Computed: SEC statements, SEC share counts, lake closes | Free float, Number of employees, Number of shareholders: no SEC history. Current only, from TradingView, badged; history shows —. The six forward rows are TradingView's forward ratios from its quote websocket, badged "TV" ("Forward ratio from TradingView"); history is TradingView's own basis, so the EV rows do not recompose from this table's EV. Current re-prices them at the settled close on TradingView's share count over the websocket's next-twelve-month estimates; Price to earnings forward Current differs from TradingView's, which uses the previous session's close. The rows are present only once the quote document is ready, and absent while it is pending or unavailable |
-| Statistics (20-F, ADR, OTC, no CIK) | TradingView headline history and lake closes | Computed rows only; the others, the six forward rows included, are hidden. Current-only rows show — in history. No badges. The "USD · per ADR" note row for ADRs |
+| Statements (10-K/10-Q filers) | SEC companyfacts | Per-share rows of multi-class issuers (BRK.A/B, GOOG/L): TradingView per class. The template is TradingView's: when its quote document's `report_type` is `banking` and the SEC document has the banking rows (JPM), the tables draw TradingView's banking rows (50 income, 81 balance sheet, 43 cash flow, its labels, order and parents) with its charted and YoY rows (`financials-statements.html`, the bank section); every other type, and a bank while its quote is pending or unavailable, the industrial rows. The template is a classification, never a figure: every value stays SEC's |
+| Statements (20-F, ADR, OTC, no CIK) | TradingView headline history | No note row for ADRs: TradingView's head reads only "Currency: USD", its figures already per ADR (NYSE:TSM, re-measured 2026-11-07) |
+| Statistics (10-K/10-Q filers), the Current column included | Computed: SEC statements, SEC share counts, lake closes | Free float, Number of employees, Number of shareholders: no SEC history. Current only, from TradingView; history shows —. The six forward rows are TradingView's forward ratios from its quote websocket; history is TradingView's own basis, so the EV rows do not recompose from this table's EV. Current re-prices them at the settled close on TradingView's share count over the websocket's next-twelve-month estimates; Price to earnings forward Current differs from TradingView's, which uses the previous session's close. The rows are present only once the quote document is ready, and absent while it is pending or unavailable |
+| Statistics (20-F, ADR, OTC, no CIK) | TradingView headline history and lake closes | Computed rows only; the others, the six forward rows included, are hidden. Current-only rows show — in history. No note row for ADRs |
 | Overview: Key facts, Ownership, Capital structure, Valuation summary, Earnings, Dividend summary | TradingView | Earnings: Quarterly from the scanner history; Annual from the quote websocket, disabled without it. The cards open on Annual, as TradingView's logged out (2026-11-06), and on Quarterly while Annual is disabled. The tooltip Date covers every period with one of the websocket's report dates, and the upcoming period from the next report date. Key facts Founded, CEO and Website: the quote websocket (`founded`, `ceo`, `web_site_url`), content revision 2. About: TradingView's symbol description (`GET /api/v1/symbol-ast-description/`), stored in the same document's `profile.about`; the websocket's `business_description` on a 404, a 200 with no text, or with no client; a call with no answer (an unreadable 200 included) keeps a stored symbol description. The four have their own loading and unavailable states |
 | Overview: Valuation ratios, Performance, Revenue to profit conversion, Dividend history, Financial health | SEC, plus lake closes for ratios | Without SEC statements: Valuation ratios, Performance, Dividend history and Debt level read TradingView history, with no badge. Debt level drops the Cash series. Revenue to profit conversion and Financial position analysis show the card line |
 | Overview and tab: Segment revenue | TradingView quote websocket (`revenue_seg_by_business_h`, `revenue_seg_by_region_h`), content revision 2: every fiscal year it holds (16–20) | Negative values are treated as no value: not drawn, not in the axis or tooltip, — in the table; a label with no value ≥ 0 has no row. The Overview cards show the newest period only |
 | Earnings tab | TradingView. Quarterly: scanner `earnings_fq_h`/`revenues_fq_h` (every reported quarter + the next 4 forecast quarters) | Annual and its forward years (at most 4), and the per-period report dates (8 deep): quote websocket; without it Annual is disabled. Labels are TradingView's fiscal labels, as Statements' (NVDA's year to January 2026 is "2025"). EPS is **adjusted, on a consensus basis**, titled "EPS (adjusted)". It differs from Statements' GAAP EPS by design (AAOI 2025: −0.26 against −0.64) |
 | Dividends tab: top stats | TradingView scalars | — |
-| Dividends tab: FY chart and Metrics table | SEC dividends declared per share, Statistics' diluted EPS, lake closes at each fiscal-year end; every SEC fiscal year, no cap | Without SEC statements: TradingView's annual DPS and EPS, no badge, the "USD · per ADR" note row for ADRs. One share class, a revision-1 document, quarters only, untagged DPS, the split window: the card line in place of the chart and table. Non-USD statements: yield —. No period control: annual only |
+| Dividends tab: FY chart and Metrics table | SEC dividends declared per share, Statistics' diluted EPS, lake closes at each fiscal-year end; every SEC fiscal year, no cap | Without SEC statements: TradingView's annual DPS and EPS, with no note row for ADRs. One share class, a revision-1 document, quarters only, untagged DPS, the split window: the card line in place of the chart and table. Non-USD statements: yield —. No period control: annual only |
 | Dividends tab: payout history | Quote websocket: every distribution it holds, declared ones included, newest first, with no "Show more" (AAPL: 28) | Else Yahoo events (not for depositary receipts), every row of their 8-year window: ex-date and amount only; Record date, Payment date and Frequency print —, with a source note under the title. Else omitted. The scanner splices Yahoo in only while the websocket is not covering the payer (no payouts, or not serving and behind the scanner's last ex-date), so Yahoo rows never stand beside fresh websocket rows. Order: quote loading → loading rows; Yahoo present → Yahoo rows; quote rows → quote rows; Yahoo loading → loading rows; otherwise omitted. One source per table, never merged |
 | Fund Profile: Key stats, Returns | TradingView's scan (the fund scan document) | — |
 | Fund Profile: Fund info and About, Classification, What's in the fund, Breakdown by region, Top 10 holdings, the Holdings tab, Dividends | TradingView's quote websocket, its fund session (the fund document): up to 1,000 holdings | About is TradingView's symbol description, the websocket's text when it has none. Classification codes print our own labels; a code we have no label for hides its row. Not drawn for an ETN |

@@ -303,13 +303,14 @@ test("NVDA: SEC's fiscal years under TradingView's labels", () => {
   assert.equal(rows['Payout ratio (FY) %'].split(' ')[0], '9.27');
 });
 
-test('TSM (no SEC statements): TradingView annual DPS and EPS, the ADR note, no early closes', () => {
+test('TSM (no SEC statements): TradingView annual DPS and EPS, no note row, no early closes', () => {
   const tsm = loadReadyFixture('tsm');
   const history = historyOf(tsm, { isDepositaryReceipt: true });
   assert.equal(history.columns.length, 20);
   assert.equal(history.columns[0].label, '2006');
   assert.equal(history.columns.at(-1)?.label, '2025');
-  assert.equal(history.table.unitNote, 'USD · per ADR');
+  // TradingView prints only "Currency: USD" over an ADR's Metrics: no note row.
+  assert.equal(history.table.unitNote, null);
   // The gallery's TSM excerpt, cell for cell. The lake has no close for 2006–2008.
   assert.deepEqual(readRows(tsm, { isDepositaryReceipt: true }), {
     'Dividends per share (FY)':
@@ -319,8 +320,6 @@ test('TSM (no SEC statements): TradingView annual DPS and EPS, the ADR note, no 
     'Payout ratio (FY) %':
       '48.76 61.97 59.93 71.57 41.91 45.15 37.00 32.67 34.43 40.38 46.09 47.63 45.34 57.98 41.16 36.94 21.29 31.10 30.18 25.98',
   });
-  // An ordinary share on TradingView figures carries no note.
-  assert.equal(historyOf(tsm).table.unitNote, null);
 });
 
 test('edge cells: a payout above 100% prints as it is; a loss year prints —', () => {

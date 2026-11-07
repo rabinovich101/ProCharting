@@ -18,8 +18,8 @@ import type {
 import { cn } from '@/lib/utils';
 
 // Column widths of financials-statements.html, shared by the Statistics table: the frozen label
-// column (globals.css `--fin-label-column-width`: 370px, 200px at phone width), 96px periods and a
-// last column that carries the 20px right inset.
+// column (globals.css `--fin-label-column-width`: 370px, 200px under a 548 area and at phone
+// width), 96px periods and a last column that carries the 20px right inset.
 const LABEL_COLUMN_WIDTH = 'var(--fin-label-column-width)';
 const PERIOD_COLUMN_WIDTH = 96;
 const LAST_COLUMN_WIDTH = 116;
@@ -111,17 +111,10 @@ function StatementTableComponent({
         role="rowgroup"
         onScroll={handleScrollChromeSync}
       >
-        <table className="fin-table" style={tableStyle} role="presentation">
+        {/* TradingView draws no rule under the last row. */}
+        <table className="fin-table is-open-end" style={tableStyle} role="presentation">
           <TableColGroup columns={model.columns} />
           <tbody role="presentation">
-            {model.unitNote ? (
-              <tr className="fin-note-row" role="row">
-                <th className="lead" scope="row" role="rowheader">
-                  <span className="fin-note">{model.unitNote}</span>
-                </th>
-                <td colSpan={columnCount + 1} aria-hidden="true" />
-              </tr>
-            ) : null}
             {displayedRows.map(({ row, isExpanded, isBeforeCharted }) => (
               <StatementRowView
                 key={row.id}
@@ -205,7 +198,7 @@ interface StatementRowViewProps {
   colorVar: string | null;
   isExpanded: boolean;
   isBeforeCharted: boolean;
-  /** Quarterly tables label a charted row's YoY line. */
+  /** Quarterly tables label every YoY line, charted or not, as TradingView's do. */
   showsYoyLabel: boolean;
   onRowToggle: (rowId: string) => void;
 }
@@ -245,19 +238,7 @@ const StatementRowView = memo(function StatementRowView({
           </button>
         ) : null}
         {row.label}
-        {row.badgeSource === 'tradingview' ? (
-          <span
-            className="fin-source"
-            role="img"
-            aria-label="Source: TradingView"
-            title="Source: TradingView"
-          >
-            TV
-          </span>
-        ) : null}
-        {isCharted && row.hasYoy && showsYoyLabel ? (
-          <span className="fin-yoy-label">YoY growth</span>
-        ) : null}
+        {row.hasYoy && showsYoyLabel ? <span className="fin-yoy-label">YoY growth</span> : null}
       </th>
       <td className="fin-fill" aria-hidden="true" />
       {row.cells.map((cell, index) => (

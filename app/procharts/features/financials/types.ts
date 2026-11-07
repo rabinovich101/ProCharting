@@ -199,7 +199,10 @@ export interface StatementTableModel {
   /** Column ids of the chart's x axis (TTM excluded), aligned to each series' values. */
   chartColumns: string[];
   chartSeries: StatementChartSeries[];
-  /** "USD · per ADR" under the header row of a depositary receipt's table, otherwise `null`. */
+  /**
+   * Always `null`: TradingView's ADR tables carry no note row (G2e). Native still reads the field;
+   * G5c removes it.
+   */
   unitNote: string | null;
 }
 
@@ -214,7 +217,7 @@ export interface StatementViewModelInput {
   response: FinancialsReady;
   statement: StatementKind;
   period: FinancialsPeriodMode;
-  /** From `AssetDetails.instrument`: the listing is a depositary receipt (the ADR unit note). */
+  /** Not read since G2e dropped the ADR unit note; G5c removes it with `unitNote`. */
   isDepositaryReceipt: boolean;
   /**
    * The template asked for. `banking` falls back to industrial when the SEC document has no
@@ -540,7 +543,10 @@ export interface StatisticsTableModel {
   chartColumns: ChartColumn[];
   /** P/E (`--viz-series-1`) then P/CF (`--viz-series-2`); values null where the cell is "—". */
   chartSeries: StatementChartSeries[];
-  /** "USD · per ADR" under the header row of a depositary receipt's TradingView table, else `null`. */
+  /**
+   * Always `null`: TradingView's ADR tables carry no note row (G2e). Native still reads the field;
+   * G5c removes it.
+   */
   unitNote: string | null;
   /** The split window's note, then the SEC lag's (`guard-notes.ts`), under the header row. */
   guardNotes: string[];
@@ -558,7 +564,7 @@ export interface StatisticsViewModelInput {
   period: FinancialsPeriodMode;
   /** From the hook state: a pending source reads `loading` only while polling. */
   isPolling: boolean;
-  /** The listing is a depositary receipt (the "USD · per ADR" note on a TradingView table). */
+  /** Not read since G2e dropped the ADR unit note; G5c removes it with `unitNote`. */
   isDepositaryReceipt: boolean;
   /** Pinned in tests; `Date.now()` in the component (minute precision is enough). */
   nowMs: number;
@@ -900,7 +906,10 @@ export interface PeriodMetricsTableModel {
   /** Oldest → newest. */
   columns: PeriodMetricsColumn[];
   rows: PeriodMetricsRow[];
-  /** "USD · per ADR" as the first row under the head, else `null`. */
+  /**
+   * Always `null`: TradingView's ADR tables carry no note row (G2e). Native still reads the field;
+   * G5c removes it.
+   */
   unitNote: string | null;
 }
 

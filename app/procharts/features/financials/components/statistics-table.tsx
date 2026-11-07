@@ -8,7 +8,6 @@ import { FinancialsIcon } from '@/features/financials/components/financials-icon
 import { buildTableStyle, TableColGroup } from '@/features/financials/components/statement-table';
 import { useSyncedTableScroll } from '@/features/financials/hooks/use-synced-table-scroll';
 import { TOOLTIP_OFFSET } from '@/features/financials/lib/chart-frame';
-import { STATISTICS_BADGE_TITLES } from '@/features/financials/lib/statistics-view-model';
 import type {
   StatisticsColumn,
   StatisticsRow,
@@ -38,7 +37,8 @@ interface StatisticsTableProps {
 /**
  * The Statistics table (financials-statistics.html): the statement table's split header and body
  * containers, one ARIA table, one <tbody> per group under its caption row. Every label carries a
- * Show definition button; a row from another source than the table's carries the "TV" badge.
+ * Show definition button. A row from another source than the table's is drawn plain, as
+ * TradingView draws every row; the model keeps its `badge` for get_financials.
  */
 function StatisticsTableComponent({
   table,
@@ -62,8 +62,6 @@ function StatisticsTableComponent({
 
   const tableStyle = buildTableStyle(columnCount);
   const colorByRowId = new Map(table.chartSeries.map((series) => [series.rowId, series.colorVar]));
-  // The ADR unit note (a TradingView table) or the guard notes (an SEC table), first under the header.
-  const notes = table.unitNote ? [table.unitNote, ...table.guardNotes] : table.guardNotes;
 
   return (
     <div ref={blockRef} className="fin-table-block" role="table" aria-label="Statistics">
@@ -98,8 +96,9 @@ function StatisticsTableComponent({
           <TableColGroup columns={table.columns} />
           {table.groups.map((group, groupIndex) => (
             <tbody key={group.id} role="presentation">
+              {/* An SEC table's guard notes, first under the header. */}
               {groupIndex === 0
-                ? notes.map((note) => (
+                ? table.guardNotes.map((note) => (
                     <tr key={note} className="fin-note-row" role="row">
                       <th className="lead" scope="row" role="rowheader">
                         <span className="fin-note">{note}</span>
@@ -187,16 +186,6 @@ const StatisticsRowView = memo(function StatisticsRowView({
       <th className="lead" scope="row" role="rowheader">
         <span className="fin-term">
           <span className="fin-term-label">{row.label}</span>
-          {row.badge ? (
-            <span
-              className="fin-source"
-              role="img"
-              aria-label={STATISTICS_BADGE_TITLES[row.badge]}
-              title={STATISTICS_BADGE_TITLES[row.badge]}
-            >
-              TV
-            </span>
-          ) : null}
           <DefineButton
             id={defineButtonId}
             rowId={row.id}
@@ -227,8 +216,8 @@ interface DefineButtonProps {
 }
 
 /**
- * Show definition: shown on row hover and on focus, and kept visible in the hover ink while its
- * sheet is open. Its own hover shows the "Show definition" tooltip in the page's floating layer,
+ * Show definition: shown on row hover (a window of 768 or more) and on focus, and kept visible in
+ * the hover ink while its sheet is open. Its own hover shows the "Show definition" tooltip in the page's floating layer,
  * since the label cell clips its overflow.
  */
 function DefineButton({ id, rowId, label, isOpen, sheetId, onDefinitionOpen }: DefineButtonProps) {

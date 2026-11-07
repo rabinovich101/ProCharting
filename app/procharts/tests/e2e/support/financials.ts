@@ -562,6 +562,37 @@ export const readLabelBoxTops = (chart: Locator, selector: string, lineHeight: n
     { selector, lineHeight },
   );
 
+/**
+ * The payout history's scroller and its head and first row, box model only (no text metric):
+ * each cell's content top under its row's top, the head's first box and its track, and whether a
+ * head is cut.
+ */
+export const readPayoutLayout = (history: Locator) =>
+  history.evaluate((element: HTMLElement) => {
+    const rows = [...element.querySelectorAll<HTMLElement>('.fin-history-row')];
+    const contentTops = (row: HTMLElement) =>
+      [...row.children].map((cell) => {
+        const top = cell.getBoundingClientRect().top + parseFloat(getComputedStyle(cell).paddingTop);
+        return Math.round((top - row.getBoundingClientRect().top) * 100) / 100;
+      });
+    const [head, firstRow] = rows;
+    const exDate = head.children[0].getBoundingClientRect();
+    return {
+      clientWidth: element.clientWidth,
+      scrollWidth: element.scrollWidth,
+      scrollbarHeight: element.offsetHeight - element.clientHeight,
+      rowWidth: head.getBoundingClientRect().width,
+      headTops: contentTops(head),
+      rowTops: contentTops(firstRow),
+      exDateInset: Math.round((exDate.left - head.getBoundingClientRect().left) * 100) / 100,
+      exDateWidth: Math.round(exDate.width * 100) / 100,
+      trackWidth: Math.round(((head.getBoundingClientRect().width - 20) / 5) * 100) / 100,
+      cutHeads: [...head.children]
+        .filter((cell) => cell.scrollWidth > cell.clientWidth)
+        .map((cell) => cell.textContent),
+    };
+  });
+
 /** Opens the details header's Metrics menu and picks a row (Financials or Profile). */
 export const openMetricsRow = async (page: Page, row: 'Financials' | 'Profile') => {
   const details = page.locator('.wb-details');

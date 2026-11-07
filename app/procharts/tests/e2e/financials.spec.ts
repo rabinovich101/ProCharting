@@ -28,13 +28,13 @@ const MINUS = '−';
 const financialsView = (page: Page) => page.locator('section.fin-view');
 const statementTable = (page: Page) => financialsView(page).getByRole('table');
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-/** A body row by its label cell; the cell may also hold the "TV" badge or "YoY growth". */
+/** A body row by its label cell; the cell may also hold "YoY growth". */
 const rowByLabel = (page: Page, label: string) =>
   statementTable(page)
     .getByRole('row')
     .filter({
       has: page.locator('th.lead', {
-        hasText: new RegExp(`^${escapeRegExp(label)}(TV|YoY growth)?$`),
+        hasText: new RegExp(`^${escapeRegExp(label)}(YoY growth)?$`),
       }),
     });
 const sectionTabs = (page: Page, kind: 'Financials' | 'Profile' = 'Financials') =>
@@ -103,13 +103,14 @@ test.describe('signed in', () => {
       'rgb(235, 235, 235)',
     );
     // Dark (TradingView, 2026-10-27): #131313 with #b8b8b8 rows, #8c8c8c eyebrows and #464646
-    // separators; the hovered row #1a1a1a, its ink unchanged.
+    // separators; the hovered row #222 (#1a1a1a until early November, re-measured 2026-11-07), its
+    // ink unchanged.
     const terminal = page.locator('.chart-terminal');
     await terminal.evaluate((node) => node.setAttribute('data-theme', 'dark'));
     await expect(menu).toHaveCSS('background-color', 'rgb(19, 19, 19)');
     await expect(eyebrow).toHaveCSS('color', 'rgb(140, 140, 140)');
     await expect(menu.getByRole('separator').first()).toHaveCSS('background-color', 'rgb(70, 70, 70)');
-    await expect(financialsRow).toHaveCSS('background-color', 'rgb(26, 26, 26)');
+    await expect(financialsRow).toHaveCSS('background-color', 'rgb(34, 34, 34)');
     await expect(financialsRow).toHaveCSS('color', 'rgb(184, 184, 184)');
     await expect(unavailableGlyph).toHaveCSS('color', 'rgb(184, 184, 184)');
     await terminal.evaluate((node) => node.setAttribute('data-theme', 'light'));
@@ -466,8 +467,10 @@ test.describe('signed in', () => {
   });
 
   // TradingView's black theme (re-measured 2026-10-27 at windows 1301 and 1916, AAOI and AAPL): a
-  // #000 page with #b8b8b8 ink; pills on #1a1a1a hovering #2b2b2b with white ink; the segment's
-  // white label on a #464646 thumb with a 0 0 6px black shadow in a #1a1a1a track; the search ring
+  // #000 page with #b8b8b8 ink; pills on #222 hovering #2b2b2b with white ink; the segment's
+  // white label on a #464646 thumb with a 0 0 6px black shadow in a #222 track (pills and track
+  // #1a1a1a until early November, TradingView's --color-cold-gray-800, re-measured 2026-11-07,
+  // where its pill hover reads #303030, left to the grey-ramp follow-up); the search ring
   // and divider #464646; charted rows #132042 over a #131313 rule, as is the row just above one;
   // plain rows with no hover band; the column band #1a1a1a at 50%; a black seam; the chart grid
   // #222222, not the row rule (re-measured 2026-11-06 at 801 to 1916). The plain rows' rule is
@@ -482,7 +485,7 @@ test.describe('signed in', () => {
     await expect(page.locator('header.chart-topbar .fin-header .fin-title')).toHaveCSS('color', 'rgb(184, 184, 184)');
 
     const rest = sectionTabs(page).filter({ hasText: 'Overview' });
-    await expect(rest).toHaveCSS('background-color', 'rgb(26, 26, 26)');
+    await expect(rest).toHaveCSS('background-color', 'rgb(34, 34, 34)');
     await expect(rest).toHaveCSS('color', 'rgb(184, 184, 184)');
     await rest.hover();
     await expect(rest).toHaveCSS('background-color', 'rgb(43, 43, 43)');
@@ -491,7 +494,7 @@ test.describe('signed in', () => {
     await expect(view.locator('.fin-tabbar-divider')).toHaveCSS('background-color', 'rgb(70, 70, 70)');
 
     const period = view.getByRole('group', { name: 'Period' });
-    await expect(period).toHaveCSS('background-color', 'rgb(26, 26, 26)');
+    await expect(period).toHaveCSS('background-color', 'rgb(34, 34, 34)');
     const pressed = period.locator('.fin-segment-btn[aria-pressed="true"]');
     await expect(pressed).toHaveCSS('background-color', 'rgb(70, 70, 70)');
     await expect(pressed).toHaveCSS('box-shadow', 'rgb(0, 0, 0) 0px 0px 6px 0px');
@@ -557,7 +560,7 @@ test.describe('signed in', () => {
     const letter = { letter: 'A', size: [20, 20], type: '11px/700/16px', hidden: 'true', fallback: 'none' };
     expect(read).toEqual({
       light: { ...letter, fill: 'rgb(235, 235, 235)', ink: 'rgb(255, 255, 255)' },
-      dark: { ...letter, fill: 'rgb(26, 26, 26)', ink: 'rgb(99, 99, 99)' },
+      dark: { ...letter, fill: 'rgb(34, 34, 34)', ink: 'rgb(99, 99, 99)' },
     });
 
     // The ticker's letter, not the name's: "The Coca-Cola Company" is KO's.
@@ -579,7 +582,8 @@ test.describe('signed in', () => {
 
   // TradingView's Back to chart (re-measured 2026-11-01 at windows 801, 1101, 1301 and 1916, AAOI
   // and VXX, both themes): an icon-only 34 × 34 × at every width, padding 0 2, radius 8, its right
-  // edge on Share's, hovering #f2f2f2 with black ink in light and #1a1a1a with white ink in dark.
+  // edge on Share's, hovering #f2f2f2 with black ink in light and #222 with white ink in dark (#1a1a1a
+  // until early November, re-measured 2026-11-07).
   test("Back to chart is TradingView's icon-only × at every width", async ({ page }) => {
     await installFinancialsMocks(page);
     const read: Record<string, unknown> = {};
@@ -654,7 +658,7 @@ test.describe('signed in', () => {
       'light hover': ['rgb(242, 242, 242)', 'rgb(0, 0, 0)', Array(4).fill('rgb(242, 242, 242)')],
       'dark 1916': { ...shape, endGap: 40, rest: [clear, 'rgb(184, 184, 184)', clear] },
       'dark 801': { ...shape, endGap: 20, rest: [clear, 'rgb(184, 184, 184)', clear] },
-      'dark hover': ['rgb(26, 26, 26)', 'rgb(255, 255, 255)', Array(4).fill('rgb(26, 26, 26)')],
+      'dark hover': ['rgb(34, 34, 34)', 'rgb(255, 255, 255)', Array(4).fill('rgb(34, 34, 34)')],
     });
   });
 
@@ -903,14 +907,19 @@ test.describe('signed in', () => {
       .toEqual({ sized: true, painted: true });
   });
 
-  test("a multi-class issuer's per-share rows come from TradingView, badged", async ({ page }) => {
+  test("a multi-class issuer's per-share rows come from TradingView, drawn plain", async ({
+    page,
+  }) => {
     await installFinancialsMocks(page);
     await openStatements(page, 'STOCK:BRK-B');
 
+    // TradingView's per-share rows carry no badge (GOOGL, re-measured 2026-11-07); the model keeps
+    // badgeSource, so get_financials still leaves them out.
     const dilutedEps = rowByLabel(page, 'Diluted earnings per share (diluted EPS)');
     await expect(dilutedEps).toBeVisible();
-    await expect(dilutedEps.getByRole('img', { name: 'Source: TradingView' })).toBeVisible();
-    await expect(rowByLabel(page, 'Net income').getByRole('img', { name: 'Source: TradingView' })).toHaveCount(0);
+    await expect(statementTable(page).getByRole('img', { name: 'Source: TradingView' })).toHaveCount(
+      0,
+    );
   });
 
   test("KO's equity-method income is the Pretax equity in earnings row, as TradingView's", async ({
@@ -1035,6 +1044,51 @@ test.describe('signed in', () => {
     await expect(rowByLabel(page, 'Issuance/retirement of debt (net)')).toContainText('102.58');
   });
 
+  // TradingView (NYSE:JPM in-chart, re-measured 2026-11-07 at 1916): no rule under a table's last row;
+  // in Quarterly every YoY row has its caption, charted or not (Total liabilities & equity), and
+  // after a chevron the caption starts under the label (x 56 at 1916, where the label starts).
+  // Under a 548 area (801) the label column is 200 on the banking tables too.
+  test('statement tables: no last rule, a caption on every Quarterly YoY row, under the label', async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await page.setViewportSize({ width: 1916, height: 1038 });
+    await openStatements(page, 'STOCK:JPM');
+    const lastCells = statementTable(page).locator('tbody tr.fin-row').last().locator('th, td');
+    await expect(lastCells.first()).toHaveCSS('border-bottom-color', 'rgba(0, 0, 0, 0)');
+    await expect(lastCells.last()).toHaveCSS('border-bottom-color', 'rgba(0, 0, 0, 0)');
+
+    await financialsView(page).getByRole('tab', { name: 'Balance sheet' }).click();
+    await financialsView(page).getByRole('button', { name: 'Quarterly' }).click();
+    const readCaption = (label: string) =>
+      rowByLabel(page, label)
+        .locator('th.lead')
+        .evaluate((lead) => {
+          const caption = lead.querySelector('.fin-yoy-label');
+          const labelText = [...lead.childNodes].find(
+            (node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim(),
+          )!;
+          const range = document.createRange();
+          range.selectNodeContents(labelText);
+          return caption
+            ? Math.round(caption.getBoundingClientRect().left - range.getBoundingClientRect().left)
+            : null;
+        });
+    for (const label of ['Total assets', 'Total liabilities', 'Total liabilities & equity']) {
+      expect(await readCaption(label), label).toBe(0);
+    }
+    await expect(rowByLabel(page, 'Total liabilities & equity')).not.toHaveClass(/is-charted/);
+
+    await page.setViewportSize({ width: 801, height: 1038 });
+    await expect
+      .poll(() =>
+        rowByLabel(page, 'Total assets')
+          .locator('th.lead')
+          .evaluate((lead) => lead.getBoundingClientRect().width),
+      )
+      .toBe(200);
+  });
+
   test('a bank whose quote is not ready yet draws the industrial rows', async ({ page }) => {
     const jpm = readFinancialsFixture('jpm') as { sections: Record<string, unknown> };
     await installFinancialsMocks(page, {
@@ -1052,11 +1106,16 @@ test.describe('signed in', () => {
     await expect(rowByLabel(page, 'Net revenue')).toHaveCount(0);
   });
 
-  test("a depositary receipt reads TradingView's headline rows per ADR", async ({ page }) => {
+  test("a depositary receipt reads TradingView's headline rows, with no ADR note", async ({
+    page,
+  }) => {
     await installFinancialsMocks(page);
     await openStatements(page, 'STOCK:TSM');
 
-    await expect(financialsView(page)).toContainText('USD · per ADR');
+    // TradingView prints only "Currency: USD" over an ADR's table: its figures are per ADR already
+    // (TSM, re-measured 2026-11-07).
+    await expect(statementTable(page).locator('thead')).toContainText('Currency: USD');
+    await expect(financialsView(page)).not.toContainText('per ADR');
     await expect(financialsView(page).getByRole('tab', { name: 'Income statement' })).toHaveCount(0);
     await expect(rowByLabel(page, 'Capital expenditures')).toBeVisible();
     // TradingView periods are plain text: no SEC filing link.
@@ -1229,9 +1288,10 @@ test.describe('signed in', () => {
       await firstItem.hover();
       await expect(firstItem).toHaveCSS('background-color', 'rgb(242, 242, 242)');
       await expect(firstItem).toHaveCSS('color', 'rgb(0, 0, 0)');
-      // Dark (TradingView, 2026-10-27): the hovered row #1a1a1a with #c9c9c9 ink.
+      // Dark (TradingView, 2026-10-27): the hovered row with #c9c9c9 ink, on #222 since early
+      // November (re-measured 2026-11-07 on the Metrics menu).
       await page.locator('.chart-terminal').evaluate((terminal) => terminal.setAttribute('data-theme', 'dark'));
-      await expect(firstItem).toHaveCSS('background-color', 'rgb(26, 26, 26)');
+      await expect(firstItem).toHaveCSS('background-color', 'rgb(34, 34, 34)');
       await expect(firstItem).toHaveCSS('color', 'rgb(201, 201, 201)');
       await page.locator('.chart-terminal').evaluate((terminal) => terminal.setAttribute('data-theme', 'light'));
       await overflowPill.hover();

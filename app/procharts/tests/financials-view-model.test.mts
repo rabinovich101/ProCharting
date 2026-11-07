@@ -407,13 +407,14 @@ test('multi-class issuer: per-share rows from TradingView, joined by fiscal year
   );
 });
 
-test('TradingView-sourced ADR: nine headline rows, static dated periods, the per-ADR note', () => {
+test('TradingView-sourced ADR: nine headline rows, static dated periods, no note row', () => {
   assert.deepEqual(listStatementKinds(tsm), ['income']);
   assert.deepEqual(listStatementKinds(aaoi), ['income', 'balance', 'cash-flow']);
   const model = buildModel(tsm, 'income', 'annual', true);
   assert.equal(model.source, 'tradingview');
   assert.deepEqual(model.statements, ['income']);
-  assert.equal(model.unitNote, 'USD · per ADR');
+  // TradingView's ADR table has only its "Currency: USD" head: the figures are per ADR already.
+  assert.equal(model.unitNote, null);
   assert.deepEqual(model.chartSeries, []);
   assert.deepEqual(
     model.rows.map((row) => [row.id, row.label, row.hasYoy]),
@@ -466,9 +467,8 @@ test('TradingView-sourced ADR: nine headline rows, static dated periods, the per
     tone: 'up',
   });
 
-  // One table whatever the statement asked for; no note when the listing is not a receipt.
+  // One table whatever the statement asked for.
   assert.deepEqual(buildModel(tsm, 'balance', 'annual', true).rows, model.rows);
-  assert.equal(buildModel(tsm, 'income', 'annual', false).unitNote, null);
 
   const quarterly = buildModel(tsm, 'income', 'quarterly', true);
   assert.deepEqual(

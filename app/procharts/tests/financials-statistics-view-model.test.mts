@@ -358,7 +358,8 @@ test('a TradingView table for a company without SEC statements (TSM, a 20-F ADR)
   const tsm = loadReadyFixture('tsm');
   const table = buildTable(tsm, 'annual', { isDepositaryReceipt: true });
   assert.equal(table.source, 'tradingview');
-  assert.equal(table.unitNote, 'USD · per ADR');
+  // TradingView prints only "Currency: USD" over an ADR's Statistics: no note row.
+  assert.equal(table.unitNote, null);
   assert.ok(rowsOf(table).every((row) => row.badge === null));
   assert.deepEqual(
     table.groups.map((group) => [group.label, group.rows.map((row) => row.id)]),

@@ -640,7 +640,6 @@ const buildTradingViewAxis = (
 const buildTradingViewModel = (
   document: TradingViewHistoryDocument,
   period: FinancialsPeriodMode,
-  isDepositaryReceipt: boolean,
 ): StatementTableModel => {
   const axis = buildTradingViewAxis(document, period);
   const periodCount = axis.columns.length - 1;
@@ -669,7 +668,8 @@ const buildTradingViewModel = (
     chartColumns: axis.columns.filter((column) => column.kind === 'period').map(({ id }) => id),
     // TradingView's ADR table is drawn without a chart (financials-statements.html, TSM).
     chartSeries: [],
-    unitNote: isDepositaryReceipt ? `${currency} · per ADR` : null,
+    // TradingView's ADR table has only its "Currency: USD" head: its figures are per ADR already.
+    unitNote: null,
   };
 };
 
@@ -692,12 +692,11 @@ export const buildStatementTableModel = ({
   response,
   statement,
   period,
-  isDepositaryReceipt,
   template,
 }: StatementViewModelInput): StatementTableModel => {
   if (response.statementSource === 'tradingview') {
     return response.tradingview
-      ? buildTradingViewModel(response.tradingview, period, isDepositaryReceipt)
+      ? buildTradingViewModel(response.tradingview, period)
       : buildEmptyModel('tradingview');
   }
   return response.statements

@@ -115,10 +115,9 @@ function MetricsCellText({ cell }: { cell: PeriodMetricsCell }) {
 
 /**
  * The table under an Earnings or Dividends chart: "Metrics" over "Currency: USD", static period
- * heads with no date line, the unit note first, charted rows with their accent, then plain rows.
+ * heads with no date line, charted rows with their accent, then plain rows.
  */
 function PeriodMetricsTableComponent({ table, resetKey }: PeriodMetricsTableProps) {
-  const columnCount = table.columns.length;
   return (
     <MetricsTableFrame
       ariaLabel={table.ariaLabel}
@@ -133,14 +132,6 @@ function PeriodMetricsTableComponent({ table, resetKey }: PeriodMetricsTableProp
         </th>
       ))}
     >
-      {table.unitNote ? (
-        <tr className="fin-note-row" role="row">
-          <th className="lead" scope="row" role="rowheader">
-            <span className="fin-note">{table.unitNote}</span>
-          </th>
-          <td colSpan={columnCount + 1} aria-hidden="true" />
-        </tr>
-      ) : null}
       {table.rows.map((row, index) => (
         <tr
           key={row.id}

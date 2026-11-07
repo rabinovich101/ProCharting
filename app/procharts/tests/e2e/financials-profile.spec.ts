@@ -12,6 +12,7 @@ import {
   installFinancialsMocks,
   openMetricsRow,
   readFinancialsFixture,
+  readPayoutLayout,
   setChartThemeThroughLayout,
 } from './support/financials';
 import { signInAsTestUser } from './support/session';
@@ -94,7 +95,8 @@ test.describe('signed in', () => {
 
   // TradingView (SPY, re-measured 2026-10-27 at 1301): the About's Show more #2962ff in light and
   // #5b9cf6 in dark; the payout history's Show more button black (white in dark) in a #ebebeb
-  // (#464646) ring, whose hover fills it and its ring #f2f2f2 (#1a1a1a).
+  // (#464646) ring, whose hover fills it and its ring #f2f2f2 (#222 in dark since early November,
+  // TradingView's --color-cold-gray-800, re-measured 2026-11-07).
   test("SPY: the Show more controls take TradingView's inks in both themes", async ({ page }) => {
     await installFinancialsMocks(page);
     await openProfile(page, 'STOCK:SPY');
@@ -103,7 +105,7 @@ test.describe('signed in', () => {
     const terminal = page.locator('.chart-terminal');
     for (const [theme, link, ink, ring, fill] of [
       ['light', 'rgb(41, 98, 255)', 'rgb(0, 0, 0)', 'rgb(235, 235, 235)', 'rgb(242, 242, 242)'],
-      ['dark', 'rgb(91, 156, 246)', 'rgb(255, 255, 255)', 'rgb(70, 70, 70)', 'rgb(26, 26, 26)'],
+      ['dark', 'rgb(91, 156, 246)', 'rgb(255, 255, 255)', 'rgb(70, 70, 70)', 'rgb(34, 34, 34)'],
     ] as const) {
       await terminal.evaluate((node, value) => node.setAttribute('data-theme', value), theme);
       await expect(about).toHaveCSS('color', link);
@@ -122,7 +124,8 @@ test.describe('signed in', () => {
   // (#142e61) with no underline, the fill 10px past the line each side and 4px above and below; the
   // Home page link and its glyph hover #1e53e5 in both themes, from anywhere in its box: padding 2
   // and margin -2 (107 × 28 for ssga.com at 1916, re-measured 2026-10-31), so the host keeps its
-  // place. The letter logos are 11/700, #636363 on #1a1a1a in dark and white on #ebebeb in light,
+  // place. The letter logos are 11/700, #636363 on #222 in dark (re-measured 2026-11-07; #1a1a1a until
+  // early November) and white on #ebebeb in light,
   // in the Issuer's 18px circle and the Top 10's 24px ones.
   test("SPY: the range buttons and the fund links take TradingView's inks in both themes", async ({
     page,
@@ -167,7 +170,7 @@ test.describe('signed in', () => {
     }
     for (const [theme, ink, strong, fill, link, linkHover, linkFill, logoFill, logoInk] of [
       ['light', 'rgb(0, 0, 0)', 'rgb(0, 0, 0)', 'rgb(242, 242, 242)', 'rgb(41, 98, 255)', 'rgb(30, 83, 229)', 'rgb(227, 239, 253)', 'rgb(235, 235, 235)', 'rgb(255, 255, 255)'],
-      ['dark', 'rgb(184, 184, 184)', 'rgb(255, 255, 255)', 'rgb(26, 26, 26)', 'rgb(91, 156, 246)', 'rgb(49, 121, 245)', 'rgb(20, 46, 97)', 'rgb(26, 26, 26)', 'rgb(99, 99, 99)'],
+      ['dark', 'rgb(184, 184, 184)', 'rgb(255, 255, 255)', 'rgb(34, 34, 34)', 'rgb(91, 156, 246)', 'rgb(49, 121, 245)', 'rgb(20, 46, 97)', 'rgb(34, 34, 34)', 'rgb(99, 99, 99)'],
     ] as const) {
       await terminal.evaluate((node, value) => node.setAttribute('data-theme', value), theme);
       for (const logo of [issuerLogo, holdingLogo]) {
@@ -304,7 +307,8 @@ test.describe('signed in', () => {
   });
 
   // TradingView's row rules (re-measured 2026-10-31 on SPY at 1916, both themes): Returns, Top 10,
-  // What's in the fund, Breakdown by region and the Holdings rows #1a1a1a in dark, a step under the
+  // What's in the fund, Breakdown by region and the Holdings rows #222 in dark (TradingView's
+  // --color-cold-gray-800, #1a1a1a until early November, re-measured 2026-11-07), a step under the
   // payout history's rule (#303030 since early November, re-measured 2026-11-07 on KO); every row
   // #f2f2f2 in light; the Holdings head #464646 (#ebebeb).
   test("SPY: the fund rows take TradingView's rules in both themes", async ({ page }) => {
@@ -346,7 +350,7 @@ test.describe('signed in', () => {
     });
     expect(read).toEqual({
       light: rows('rgb(242, 242, 242)', 'rgb(242, 242, 242)', 'rgb(235, 235, 235)'),
-      dark: rows('rgb(26, 26, 26)', 'rgb(48, 48, 48)', 'rgb(70, 70, 70)'),
+      dark: rows('rgb(34, 34, 34)', 'rgb(48, 48, 48)', 'rgb(70, 70, 70)'),
     });
   });
 
@@ -488,6 +492,36 @@ test.describe('signed in', () => {
           );
         }, `a ${areaWidth}px area`)
         .toBeLessThanOrEqual(0.02);
+    }
+  });
+
+  // TradingView (SPY's Profile in-chart, re-measured 2026-11-07 at windows 1101 and 901; AAPL's
+  // Dividends at 801): the payout row is at least 774 wide, 604 under a 548 area, in a scroller as
+  // wide as the area with no bar, with the stock tab's text tops (+14 / +10 head, +9 / +11 rows).
+  test("SPY: the payout history scrolls inside the area at TradingView's minimum rows", async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await page.setViewportSize({ width: 1101, height: 1038 });
+    await openProfile(page, 'STOCK:SPY');
+    const history = financialsView(page).getByRole('table', { name: 'Dividend payout history' });
+    await history.scrollIntoViewIfNeeded();
+    for (const [windowWidth, rowWidth] of [
+      [1101, 774],
+      [901, 774],
+      [801, 604],
+    ]) {
+      await page.setViewportSize({ width: windowWidth, height: 1038 });
+      await expect.poll(async () => (await readPayoutLayout(history)).rowWidth).toBe(rowWidth);
+      expect(await readPayoutLayout(history)).toMatchObject({
+        clientWidth: windowWidth - 350,
+        scrollWidth: rowWidth,
+        scrollbarHeight: 0,
+        headTops: [14, 10, 10, 10, 10],
+        rowTops: [9, 11, 11, 11, 11],
+        exDateInset: 20,
+        cutHeads: [],
+      });
     }
   });
 

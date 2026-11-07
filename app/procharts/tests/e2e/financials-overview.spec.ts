@@ -607,7 +607,7 @@ test.describe('signed in', () => {
     const terminal = page.locator('.chart-terminal');
     for (const [theme, ink, strong, fill] of [
       ['light', 'rgb(0, 0, 0)', 'rgb(0, 0, 0)', 'rgb(242, 242, 242)'],
-      ['dark', 'rgb(184, 184, 184)', 'rgb(255, 255, 255)', 'rgb(26, 26, 26)'],
+      ['dark', 'rgb(184, 184, 184)', 'rgb(255, 255, 255)', 'rgb(34, 34, 34)'],
     ] as const) {
       await terminal.evaluate((node, value) => node.setAttribute('data-theme', value), theme);
       await page.mouse.move(0, 0);

@@ -270,7 +270,6 @@ export const buildStatisticsTabModel = ({
   response,
   period,
   isPolling,
-  isDepositaryReceipt,
   nowMs,
 }: StatisticsViewModelInput): StatisticsTabModel => {
   const readiness = readRatioSourceReadiness(response, isPolling);
@@ -314,10 +313,8 @@ export const buildStatisticsTabModel = ({
           values: row.cells.slice(0, periodColumns.length).map((cell) => cell.value),
         }),
       ),
-      unitNote:
-        inputs.source === 'tradingview' && isDepositaryReceipt
-          ? `${inputs.currency} · per ADR`
-          : null,
+      // TradingView prints only "Currency: USD" over an ADR's table: its figures are per ADR.
+      unitNote: null,
       guardNotes: buildGuardNotes(inputs, guards),
       price,
     },

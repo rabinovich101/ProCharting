@@ -182,7 +182,7 @@ test('metrics table: a miss is down, a tie prints 0.00% in plain ink, a plain ro
   assert.ok(markup.includes('<td class="num" role="cell">—</td>'));
 });
 
-test('metrics table: the unit note is the first row; a plain row above a charted one is marked', () => {
+test('metrics table: no note row (TradingView has none); a plain row above a charted one is marked', () => {
   const markup = renderTable({
     ariaLabel: 'Dividends, annual',
     currency: 'USD',
@@ -210,12 +210,10 @@ test('metrics table: the unit note is the first row; a plain row above a charted
         ],
       },
     ],
-    unitNote: 'USD · per ADR',
+    unitNote: null,
   });
-  assert.match(
-    markup,
-    /<tbody role="presentation"><tr class="fin-note-row" role="row"><th class="lead" scope="row" role="rowheader"><span class="fin-note">USD · per ADR<\/span><\/th><td colSpan="3" aria-hidden="true"><\/td><\/tr><tr role="row" class="fin-row before-charted">/,
-  );
+  assert.ok(!markup.includes('fin-note-row'));
+  assert.match(markup, /<tbody role="presentation"><tr role="row" class="fin-row before-charted">/);
   assert.ok(
     markup.includes('<tr role="row" class="fin-row is-charted" style="--s:var(--viz-series-1)">'),
   );

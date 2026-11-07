@@ -7002,6 +7002,9 @@ line.pc-fin-baseline { stroke: var(--fin-ink-muted); stroke-width: 1; }
 .pc-fin-yoy.up { color: var(--fin-up); }
 .pc-fin-yoy.down { color: var(--fin-down); }
 .pc-fin-yoy-label { display: block; font-size: var(--type-body-dense-size); font-style: italic; line-height: 18px; }
+/* After a chevron the caption starts under the label (TradingView, JPM, 2026-11-07: x 56 at 1916,
+   36 at 801): the chevron's 22px less its −8 margin, plus its 2px gap. */
+.pc-fin-expand ~ .pc-fin-yoy-label { margin-left: 16px; }
 .pc-fin-locked { color: var(--fin-ink-faint); }
 /* Expand chevron: a 22px hit box hung 8px into the lead padding, its box 1px above the
    label's line box (TradingView: row top + 8 when the label starts at row top + 9). */
@@ -7268,11 +7271,12 @@ line.pc-fin-hatch { stroke: color-mix(in srgb, var(--s) 30%, var(--fin-bg)); str
 .pc-fin-table-wrap.is-scrolled .pc-fin-row.is-charted > .lead {
   box-shadow: inset 4px 0 0 var(--s), 6px 0 6px -6px var(--fin-seam);
 }
-/* Unit note under the header row (ADR tables: "USD · per ADR"), held in the frozen column. */
+/* Statistics' guard notes (the SEC lag, the split window), first under the header row, held in
+   the frozen column. */
 .pc-fin-table tbody .pc-fin-note-row > * { height: 32px; line-height: 18px; padding-bottom: 7px; padding-top: 7px; }
 .pc-fin-table .pc-fin-note-row .pc-fin-note { line-height: 18px; }
-/* Guard notes (Statistics: the SEC lag, the split window) take the same row. A long note wraps
-   inside the frozen column in 18px lines, so the row grows from 32 to 50; it is never ellipsed. */
+/* A long note wraps inside the frozen column in 18px lines, so the row grows from 32 to 50; it is
+   never ellipsed. */
 .pc-fin-table tbody .pc-fin-note-row > .lead { white-space: normal; }
 /* Period head without a filing link (TTM, Current, a year with no filing, and every period on
    Statistics, Segments and Earnings): plain text, no hover pill. Name and date hang 9px from
@@ -7284,16 +7288,21 @@ line.pc-fin-hatch { stroke: color-mix(in srgb, var(--s) 30%, var(--fin-bg)); str
 .pc-fin-period .name:focus-visible, .pc-fin-period .name.is-focus,
 .pc-fin-expand:focus-visible, .pc-fin-expand.is-focus { box-shadow: 0 0 0 2px var(--focus-ring); outline: 0; }
 /* Grouped table (Statistics): one <tbody> per group, caption row first. No rule under a
-   caption or under a group's last row; the seam skips captions. A single-body table with
-   no rule under its last row (Earnings) takes .is-open-end. */
+   caption or under a group's last row; the seam skips captions. A single-body table drawn to its
+   last row (Statements, Earnings, Dividends) takes .is-open-end: TradingView draws no rule under
+   a table's last row (re-measured 2026-11-07, JPM's six statement tables, both themes). */
 .pc-fin-table.is-grouped .pc-fin-group > td { border-bottom: 0; }
 .pc-fin-table.is-grouped tbody > .pc-fin-row:last-child > *,
 .pc-fin-table.is-open-end tbody > .pc-fin-row:last-child > * { border-bottom-color: transparent; }
 .pc-fin-table-wrap.is-scrolled .pc-fin-table.is-grouped .pc-fin-group > .lead { box-shadow: none; }
-/* Show definition: every Statistics label carries one. Row hover underlines the label and
-   reveals a 22px button 2px after it (help "?" glyph). It stays in the layout at opacity 0
-   so keyboard focus can reach it. */
-.pc-fin-term { align-items: center; display: inline-flex; max-width: 100%; vertical-align: top; }
+/* Show definition: every Statistics label carries one. At rest the button takes no space, as
+   TradingView's display: none does, so the label has the whole column and a long one ends in an
+   ellipsis (168 in a 200 column). Row hover underlines the label and reveals the 22px button 2px
+   after it (help "?" glyph); the label gives it the room (144 + 2 + 22). At rest it stays
+   focusable, 0 wide, so keyboard focus still reaches it. TradingView reveals it only in a window
+   of 768 or more, so a phone frame (.is-phone) never shows it on hover. */
+.pc-fin-term { align-items: center; display: inline-flex; max-width: 100%; min-width: 0; vertical-align: top; }
+.pc-fin-term > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pc-fin-define {
   align-items: center;
   background: transparent;
@@ -7305,23 +7314,25 @@ line.pc-fin-hatch { stroke: color-mix(in srgb, var(--s) 30%, var(--fin-bg)); str
   flex: none;
   height: 22px;
   justify-content: center;
-  margin: -2px 0 -2px 2px;
+  margin: -2px 0;
   opacity: 0;
+  overflow: hidden;
   padding: 0;
-  width: 22px;
+  width: 0;
 }
-.pc-fin-define svg { display: block; height: 18px; width: 18px; }
+.pc-fin-define svg { display: block; flex: none; height: 18px; width: 18px; }
 .pc-fin-row:hover .pc-fin-term > span,
 .pc-fin-row.is-hover .pc-fin-term > span { text-decoration: underline; text-underline-offset: 3px; }
-.pc-fin-row:hover .pc-fin-define,
+.pc-fin-frame:not(.is-phone) .pc-fin-row:hover .pc-fin-define,
 .pc-fin-row.is-hover .pc-fin-define,
-.pc-fin-define:focus-visible, .pc-fin-define.is-focus { opacity: 1; }
+.pc-fin-define:focus-visible, .pc-fin-define.is-focus,
+.pc-fin-define[aria-expanded="true"], .pc-fin-define.is-open { margin-left: 2px; opacity: 1; width: 22px; }
 /* Hover darkens the glyph and adds no fill, as TradingView does (#dbdbdb → #707070 light,
    #555 → #8c8c8c dark, re-measured 2026-10-27); the "Show definition" tooltip is the page's
    .pc-fin-tooltip. While its sheet is open the button stays visible in the hover ink, so the
    reader can see which row it explains. */
 .pc-fin-define:hover, .pc-fin-define.is-hover { color: var(--fin-define-ink-hover); }
-.pc-fin-define[aria-expanded="true"], .pc-fin-define.is-open { color: var(--fin-define-ink-hover); opacity: 1; }
+.pc-fin-define[aria-expanded="true"], .pc-fin-define.is-open { color: var(--fin-define-ink-hover); }
 /* Inset ring: the button sits 2px after the label, so an outset ring would cover its last glyph. */
 .pc-fin-define:focus-visible, .pc-fin-define.is-focus { box-shadow: inset 0 0 0 2px var(--focus-ring); outline: 0; }
 /* The definition sheet: TradingView opens its Help Center as a drawer on the right half of the
@@ -7359,7 +7370,12 @@ line.pc-fin-hatch { stroke: color-mix(in srgb, var(--s) 30%, var(--fin-bg)); str
    20px lead inset, 16px cell inset, no rule under the last row). Column edges are
    TradingView's: 20% / 20% / 20% / 13% (Amount, right-aligned to 73%), then Frequency 32px past
    80% (82% at a 1,526 row, 85.5% at 584). Amount always takes track 4 and Frequency track 6, so a
-   list without Record date (the fund's latest distribution) keeps the same edges. */
+   list without Record date (the fund's latest distribution) keeps the same edges.
+   TradingView's row is at least 774 wide (604 in an analysis area under 548 and in a phone window
+   of 567 or less), and its scroller hides its bar. Text tops (re-measured 2026-11-07, AAPL and SPY
+   at 801 to 1916): the head's Ex-dividend date at +14, its other heads at +10; a row's date at +9,
+   its other cells at +11. Ex-dividend date sits in a box one track wide from +20, so it runs 20
+   into Record date's track and stays on one line (116.8 at a 604 row). */
 .pc-fin-history-title {
   font-size: var(--type-body-strong-size);
   font-weight: var(--type-body-strong-weight);
@@ -7367,22 +7383,26 @@ line.pc-fin-hatch { stroke: color-mix(in srgb, var(--s) 30%, var(--fin-bg)); str
   margin: 0;
   padding: 9px 0 9px 20px;
 }
-.pc-fin-history { font-size: var(--type-caption-size); line-height: var(--type-input-leading); }
+.pc-fin-history { font-size: var(--type-caption-size); line-height: var(--type-input-leading); overflow-x: auto; scrollbar-width: none; }
+.pc-fin-history::-webkit-scrollbar { display: none; }
 /* Inside a padded section the list still runs to the scroller edge (x20–1546). */
 .pc-fin-history.is-bleed { margin: 0 -20px; }
 .pc-fin-history-row {
-  align-items: center;
+  align-items: start;
   border-bottom: 1px solid var(--fin-rule);
   display: grid;
   grid-template-columns: 20% 20% 20% 13% 7% minmax(0, 1fr);
   height: 40px;
+  min-width: 774px;
   padding-right: 20px;
 }
-.pc-fin-history-row > * { min-width: 0; overflow: hidden; padding-left: 16px; text-overflow: ellipsis; white-space: nowrap; }
-.pc-fin-history-row > :first-child { padding-left: 20px; }
+.pc-fin-history-row > * { line-height: 18px; min-width: 0; overflow: hidden; padding: 11px 0 0 16px; text-overflow: ellipsis; white-space: nowrap; }
+.pc-fin-history-row > :first-child { line-height: normal; padding: 9px 0 0 20px; }
 .pc-fin-history-row > :last-child { grid-column: 6; padding-left: 32px; }
 .pc-fin-history-row > .num { grid-column: 4; text-align: right; }
-.pc-fin-history-row.is-head { align-items: start; border-top: 1px solid var(--fin-rule); color: var(--fin-ink-muted); height: 50px; padding-top: 9px; }
+.pc-fin-history-row.is-head { border-top: 1px solid var(--fin-rule); color: var(--fin-ink-muted); height: 50px; padding-top: 9px; }
+.pc-fin-history-row.is-head > * { padding-top: 0; }
+.pc-fin-history-row.is-head > :first-child { margin: 0 -20px 0 20px; padding: 4px 0 0; }
 .pc-fin-history-row:not(.is-head):hover, .pc-fin-history-row.is-hover { background: var(--fin-table-row-hover); }
 .pc-fin-history-row:last-child { border-bottom-color: transparent; }
 
@@ -7899,6 +7919,12 @@ line.pc-fin-hatch { stroke: color-mix(in srgb, var(--s) 30%, var(--fin-bg)); str
 .pc-fin-frame.is-phone .pc-fin-subtabs .pc-fin-segment { margin-left: 0; }
 /* Period tables: a 200px frozen label column, so the newest period and TTM show beside it. */
 .pc-fin-frame.is-phone .pc-fin-table .lead { width: 200px; }
+/* An analysis area under 548 (.is-narrow-area: a desktop window under 898, TradingView's
+   @container content-container (min-width: 548px) step, re-measured 2026-11-07 at areas 547 and
+   548): the period tables' label column is 200, as on the phone, and the payout row's minimum is
+   604. */
+.pc-fin-frame.is-narrow-area .pc-fin-table .lead { width: 200px; }
+.pc-fin-frame.is-narrow-area .pc-fin-history-row { min-width: 604px; }
 /* Holdings and Returns scroll sideways under a frozen first column with the seam shade. Holdings:
    a 160px Symbol column and three 140px figure columns. The column shows the logo and the ticker;
    the name stays for screen readers, and a row without a ticker shows its name. Returns: a 200px
@@ -7942,14 +7968,9 @@ line.pc-fin-hatch { stroke: color-mix(in srgb, var(--s) 30%, var(--fin-bg)); str
 .pc-fin-frame.is-phone .pc-fin-sunburst-col { order: -1; }
 .pc-fin-frame.is-phone .pc-fin-sunburst-col > .pc-fin-sunburst > svg { margin-bottom: -15px; }
 /* Dividend payout history keeps its grid and scrolls sideways at TradingView's phone minimum: a
-   604px row at a window of 567 or less (five 116.8 tracks), 774 at 568–767. */
-.pc-fin-frame.is-phone .pc-fin-history { overflow-x: auto; }
+   604px row at a window of 567 or less (five 116.8 tracks), 774 at 568–767. "Ex-dividend date"
+   (109.33 in the view's font) stays on one line in its 116.8 box. */
 .pc-fin-frame.is-phone .pc-fin-history-row { min-width: 604px; }
-/* "Ex-dividend date" (109.33 in the view's font) is wider than its 96.8 there: it wraps to two
-   lines in the 50px head ("Ex-dividend" / "date") rather than run into Record date. TradingView
-   keeps it on one line in a box one track wide (116.8) that runs 20 into the next track; that
-   cell is G2e's. */
-.pc-fin-frame.is-phone .pc-fin-history-row.is-head > :first-child { white-space: normal; }
 /* @financials-p4-gallery-end */
 
 /* ============================================================================
