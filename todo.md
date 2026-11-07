@@ -16682,3 +16682,10 @@ outside its own code goes to these owners (each brief in the program notes has t
   filings cannot give them (JPM 2024 Net revenue 177.33 B against our 177.56 B). Under the program
   decision "Data stays ours where the data differs" they stay SEC values. Citigroup's 2026 quarters
   are missing from SEC companyfacts itself.
+
+CI's first run failed one PostgreSQL test that the local final checks skipped (no test database
+URL): `financials-refresh-postgres` "a ready document below the content revision downloads
+companyfacts once, then is current" pinned the stored revision to the literal '5' (and wrote '4' as
+the previous release's). It now reads `SEC_STATEMENTS_CONTENT_REVISION` and writes the revision
+before it, so the next bump does not break it again. Both financials PostgreSQL suites pass against
+a local postgres:15-alpine with CI's roles: 94 of 94.
