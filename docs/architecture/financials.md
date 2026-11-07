@@ -2391,7 +2391,9 @@ with daylight saving time.
     - Known limit: a payer that tags its dividends only under a concept the SEC map does not read
       would answer as a non-payer. No fixture does.
   - Overview, statistics and dividends wait for SEC statements and prices; TradingView pending
-    does not hold them.
+    does not hold them. Without SEC statements they also wait while no source is chosen and
+    TradingView is still being fetched, as Statements does, since the source decides their
+    reason (below).
 - **Source rule (decision 3: forbid).** `get_financials` relays nothing from TradingView. Decision
   3 is recorded in todo.md ("MCP decision 3: forbid", Financials: exactly as TradingView): its
   Terms of Use section 3 licenses content for display only and bars machine-driven processing
@@ -2406,8 +2408,10 @@ with daylight saving time.
     successor filer missing from the predecessor map).
   - Statistics, the Overview cards and the Dividends table answer only when their inputs are SEC's
     (the built table's source, or `computeAnswerStatistics`' inputs); TradingView's headline
-    history answers `source-not-offered` (TSM). A filer with SEC quarters only (such a successor)
-    gets them and no statements.
+    history answers `source-not-offered` (TSM). With no source (`statementSource` null once
+    TradingView has answered) they answer `no-data`: neither source has statements, the screen
+    shows none, and there is no TradingView figure to withhold. A filer with SEC quarters only
+    (such a successor) gets them and no statements.
   - Rows the screen badges are dropped and listed in `omittedRows` (`{ id, reason:
     'tradingview-source' }`, display order, never a value): a multi-class issuer's per-share
     statement rows (BRK.B: basic and diluted EPS), and in Statistics the TradingView Current rows
@@ -2486,7 +2490,7 @@ with daylight saving time.
   | 200 ready | `ready`: `symbol`, `ticker`, `viewKind`, `section`, `source: 'sec'`, `currency`, `asOf` (the newest filing date shown), `stale`, `refreshing`, `sections`, `availableSections` (`overview`, `statistics` and `dividends` whenever SEC statements are stored, `statements` when they are the table's source), `data` |
   | 200 ready, a fund | `unavailable`, `source-not-offered`, `source: 'tradingview'`, `viewKind: 'fund'` |
   | 200 ready, dividends of a non-payer | `unavailable`, `no-dividends`, with SEC's fiscal years |
-  | 200 ready, an input still pending | `pending`, `retryAfterSeconds: 5`. Statements wait for SEC statements, and for TradingView only while no source is chosen. Overview, statistics and dividends wait for SEC statements and prices |
+  | 200 ready, an input still pending | `pending`, `retryAfterSeconds: 5`. Statements wait for SEC statements, and for TradingView only while no source is chosen. Overview, statistics and dividends wait for SEC statements and prices, and without SEC statements for TradingView while no source is chosen |
   | 200 unavailable | `unavailable` with the route's reason |
   | 202 | `pending`: `retryAfterSeconds` is the larger of `Retry-After` and `retryAfterMs`, rounded up, with `nextStep` |
   | 304 | The kept body. The process keeps the last 200 of 8 symbols and sends its ETag as `If-None-Match` |
@@ -2855,10 +2859,13 @@ values come from `lib/statistics/forward-ratios.ts` (`buildForwardRatioInputs`) 
 - The non-payer sentence ("AAOI paid no dividends in fiscal years 2013 to 2025 and has not
   announced one.") names only TradingView's annual history window, from its first fiscal year with
   a dividends-per-share value. BRK paid in 1967, outside that window.
-- Price to earnings forward Current is re-priced at the settled close; TradingView's divided the
-  live last price in session (AAOI 42.89 against 49.62, [Forward rows](#forward-rows)). Current
-  has no split-basis check, so a split between the quote capture and the close would mis-price it
-  until the next refresh.
+- The forward rows' Current is re-priced at the settled close, which TradingView's Current does not
+  divide, so any Current cell can differ ([Forward rows](#forward-rows)). In session on 2026-10-26
+  TradingView's P/E divided the live last price (AAOI 27.58 against our 27.35); out of session on
+  2026-11-07 no single price recomposed its cells: TradingView printed 25.34, 2.75, 2.64, 14.32 and
+  17.95 (P/E, P/S, EV/revenue, EV/EBITDA, EV/EBIT) where ours at 50.13 are 23.50, 2.53, 2.41, 15.86
+  and 17.06. Current has no split-basis check, so a split between the quote capture and the close
+  would mis-price it until the next refresh.
 - The forward rows' history is TradingView's basis, so the EV rows do not recompose from the
   table's EV row ([Forward rows](#forward-rows)).
 - TradingView-only Statistics: month-anchored period ends (52/53-week filers are approximate), no

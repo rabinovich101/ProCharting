@@ -577,6 +577,65 @@ test('200: AAOI statistics list the TradingView rows the screen shows, by id onl
   });
 });
 
+test("200: JPM's statements and statistics list the screen's TradingView rows, by id only", async (context) => {
+  await withEnv(configured, async () => {
+    const jpm = loadReadyFixture('jpm');
+    for (const period of ['annual', 'quarterly'] as const) {
+      for (const [statement, kind] of [
+        ['income', 'income'],
+        ['balance-sheet', 'balance'],
+        ['cash-flow', 'cash-flow'],
+      ] as const) {
+        mockRoute(context, json(200, jpm));
+        const data = readData(
+          await callMcpTool('get_financials', { symbol: 'JPM', statement, period }),
+        );
+        // The screen draws a `banking` report_type with the banking template.
+        const model = buildStatementTableModel({
+          response: jpm,
+          statement: kind,
+          period,
+          isDepositaryReceipt: false,
+          template: 'banking',
+        });
+        const omitted = model.rows.filter((row) => row.badgeSource !== null).map((row) => row.id);
+        assert.deepEqual(data.omittedRows, asOmitted(omitted), `${period} ${statement}`);
+        // A single-class bank: the screen badges no statement row.
+        assert.deepEqual(omitted, [], `${period} ${statement}`);
+      }
+      mockRoute(context, json(200, jpm));
+      const data = readData(
+        await getFinancials({ symbol: 'JPM', section: 'statistics', period }, FIXTURE_NOW_MS),
+      );
+      const model = buildStatisticsTabModel({
+        response: jpm,
+        period,
+        isPolling: false,
+        isDepositaryReceipt: false,
+        nowMs: FIXTURE_NOW_MS,
+      });
+      assert.equal(model.kind, 'ready');
+      const omitted = model.table.groups
+        .flatMap((group) => group.rows)
+        .filter((row) => row.badge !== null)
+        .map((row) => row.id);
+      assert.deepEqual(data.omittedRows, asOmitted(omitted), `${period} statistics`);
+      // The quote document is ready in the fixture, so the six forward rows are on screen in both
+      // modes; the three TradingView Current rows only in Annual.
+      assert.deepEqual(
+        [...omitted].sort(),
+        [
+          ...(period === 'annual' ? STATISTICS_TRADINGVIEW_IDS.current : []),
+          ...STATISTICS_TRADINGVIEW_IDS.forward,
+        ].sort(),
+        period,
+      );
+      const ids = new Set(statisticsRows(data).map((row) => row.id));
+      for (const id of omitted) assert.ok(!ids.has(id), id);
+    }
+  });
+});
+
 test('200: TSM, a depositary receipt with TradingView statements, relays nothing', async (context) => {
   await withEnv(configured, async () => {
     const tsm = loadReadyFixture('tsm');
@@ -1561,6 +1620,35 @@ test('200: the Overview and Dividends answers wait for statements and prices, no
         mockRoute(context, json(200, withSections(aapl, sections)));
         const result = asRecord(await getFinancials({ symbol: 'AAPL', section }, FIXTURE_NOW_MS));
         assert.equal(result.status, status, `${section} ${JSON.stringify(sections)}`);
+      }
+    }
+  });
+});
+
+test('200: without SEC statements, overview, statistics and dividends wait for the source to be chosen', async (context) => {
+  await withEnv(configured, async () => {
+    const tsm = loadReadyFixture('tsm');
+    // TSM before TradingView answers: no SEC statements and no source chosen yet.
+    const choosing: FinancialsReady = {
+      ...withSections(tsm, { tradingview: 'pending' }),
+      statementSource: null,
+      tradingview: null,
+    };
+    const noSource: FinancialsReady = {
+      ...withSections(tsm, { tradingview: 'unavailable' }),
+      statementSource: null,
+      tradingview: null,
+    };
+    for (const section of ['overview', 'statistics', 'dividends']) {
+      for (const [response, status, reason] of [
+        [choosing, 'pending', undefined],
+        [tsm, 'unavailable', 'source-not-offered'],
+        [noSource, 'unavailable', 'no-data'],
+      ] as const) {
+        mockRoute(context, json(200, response));
+        const result = asRecord(await getFinancials({ symbol: 'TSM', section }, FIXTURE_NOW_MS));
+        assert.equal(result.status, status, `${section} ${response.sections.tradingview}`);
+        assert.equal(result.reason, reason, `${section} ${response.sections.tradingview}`);
       }
     }
   });

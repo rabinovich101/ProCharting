@@ -226,16 +226,16 @@ The US-stock tools below cover universe selection, server-cached ProScript scans
 multi-symbol backtester behind `/backtester`. See
 [Service-Backed US-Stock Tools](#service-backed-us-stock-tools) for their availability rules.
 
-| Tool                       | Purpose                                                                                                                                                              |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `screen_us_stocks`         | Filter US-listed stocks by index membership and market cap into a symbol list, screened from TradingView scan data (its universe, index membership, and market cap). |
-| `scan_us_stocks_proscript` | Evaluate any selected ProScript entry or exit signal across server-cached US-stock history. An index or market-cap universe is screened from TradingView scan data.  |
-| `start_us_backtest`        | Start a durable backtest across many US stocks (a symbol list or the whole universe) and return a run id.                                                            |
-| `get_us_backtest`          | Poll a run's status, progress, and portfolio summary.                                                                                                                |
-| `list_us_backtest_results` | Page per-symbol results ranked by net return, profit factor, drawdown, trade count, and other metrics.                                                               |
-| `list_us_backtest_trades`  | Page the run's closed-trade ledger with sorting and symbol filtering.                                                                                                |
-| `cancel_us_backtest`       | Request cancellation of a run.                                                                                                                                       |
-| `get_us_backtest_guide`    | Scope rules, execution semantics, the 90% cache-coverage gate, and the hard limits.                                                                                  |
+| Tool                       | Purpose                                                                                                                                                                                                                                      |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `screen_us_stocks`         | Filter US-listed stocks by index membership and market cap into a symbol list, screened from TradingView scan data (its universe, index membership, and market cap).                                                                         |
+| `scan_us_stocks_proscript` | Evaluate any selected ProScript entry or exit signal across server-cached US-stock history. An index or market-cap universe is screened from TradingView scan data, and its matched rows carry TradingView's name, exchange, and market cap. |
+| `start_us_backtest`        | Start a durable backtest across many US stocks (a symbol list or the whole universe) and return a run id.                                                                                                                                    |
+| `get_us_backtest`          | Poll a run's status, progress, and portfolio summary.                                                                                                                                                                                        |
+| `list_us_backtest_results` | Page per-symbol results ranked by net return, profit factor, drawdown, trade count, and other metrics.                                                                                                                                       |
+| `list_us_backtest_trades`  | Page the run's closed-trade ledger with sorting and symbol filtering.                                                                                                                                                                        |
+| `cancel_us_backtest`       | Request cancellation of a run.                                                                                                                                                                                                               |
+| `get_us_backtest_guide`    | Scope rules, execution semantics, the 90% cache-coverage gate, and the hard limits.                                                                                                                                                          |
 
 The local stdio server also reads company financials as a signed-in account; see
 [Service-Backed US-Stock Tools](#service-backed-us-stock-tools) for when it is listed.

@@ -421,8 +421,11 @@ must leave the chart exactly as it was on Back.
     show no dividends paid or declared in fiscal years 2014 to 2025." The screen shows "No
     dividends" with TradingView's years (2013 to 2025) and "has not announced one". An untagged
     payer (JPM) answers `no-data` with the screen's line ("Dividends per share aren't tagged …").
-  - A 202 or a pending input is a normal `pending` result with `retryAfterSeconds`; 401, 429,
-    502 and 503 are errors with their recovery step. Proof: `test:mcp-financials` (mocked route).
+  - A 202 or a pending input is a normal `pending` result with `retryAfterSeconds`; without SEC
+    statements, overview, statistics and dividends also wait while TradingView is pending and no
+    source is chosen, then answer `source-not-offered` (TSM) or, with no source, `no-data`. 401,
+    429, 502 and 503 are errors with their recovery step. Proof: `test:mcp-financials` (mocked
+    route).
     A live check needs a fresh access token (see [MCP](#mcp-get_financials)).
 
 - `financials-native-data` (Phase 7 wave 4): the Expo app's data layer, no screen yet

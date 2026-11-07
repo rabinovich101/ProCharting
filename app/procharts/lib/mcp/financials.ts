@@ -675,10 +675,16 @@ const isWaitingForStatements = (response: FinancialsReady): boolean =>
  * Statistics, the Overview cards and the Dividends table wait only for their own inputs: SEC
  * statements and the lake closes. TradingView pending reads as unavailable (`isPolling: false`):
  * this tool has no poll chain to cap, and the figures it then computes are the ones the web
- * settles on after its poll cap.
+ * settles on after its poll cap. Without SEC statements they also wait, as Statements does, while
+ * no source is chosen and TradingView is still being fetched: the source decides between
+ * `source-not-offered` and `no-data` (`answerWithoutSecStatements`).
  */
 const isWaitingForRatioInputs = (response: FinancialsReady): boolean =>
-  response.sections.statements === 'pending' || response.sections.prices === 'pending';
+  response.sections.statements === 'pending' ||
+  response.sections.prices === 'pending' ||
+  (response.statements === null &&
+    response.statementSource === null &&
+    response.sections.tradingview === 'pending');
 
 /**
  * The answer the overview, statistics and dividends sections are built from: without TradingView's
@@ -696,7 +702,9 @@ const withoutTradingViewScan = (response: FinancialsReady): FinancialsReady => (
 
 /**
  * Without SEC statements the screen's ratio sections read TradingView's headline history, which the
- * route names as the statement source when it has annual history; otherwise there is nothing.
+ * route names as the statement source when it has annual history: that is `source-not-offered`.
+ * With no source (`statementSource` null, once TradingView has answered) neither source has
+ * statements, the screen shows none and there is no TradingView figure to withhold: `no-data`.
  */
 const answerWithoutSecStatements = (
   request: FinancialsToolRequest & { section: 'overview' | 'statistics' | 'dividends' },
