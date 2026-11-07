@@ -7,17 +7,18 @@
  * `SCANNER_URL` read at module load). This is plain `fetch` under the host rules of
  * `./backtester.ts`, so `packages/mcp/build.mjs` bundles it unchanged, and the answers come from
  * the builders the Overview, Statements, Statistics and Dividends tabs use, so every value equals
- * the screen, except in a split window (below).
+ * the screen.
  *
  * Nothing from TradingView is relayed (docs/architecture/financials.md, MCP; TradingView licenses
  * its data for display only): a section answers with data only when its source is SEC, every row
  * the screen shows from TradingView is left out and listed by id in `omittedRows`, and the
- * TradingView sections (earnings, segments, a fund's Profile) answer `source-not-offered`. The
- * overview, statistics and dividends answers are built without TradingView's scan document
- * (`withoutTradingViewScan`), so the screen's split-window and SEC-lag guards do not run: after a
- * split and before the next filing, their figures that use a share count are on SEC's pre-split
- * basis while the closes are on today's, where the screen shows —. The screen's payer decision is
- * TradingView's too; here a non-payer is told from SEC's dividend rows (`describeSecNonPayer`).
+ * TradingView sections (earnings, segments, a fund's Profile) answer `source-not-offered`.
+ * TradingView's documents are read for two things only: which rows are left out, and the screen's
+ * split-window and SEC-lag guards (`statistics-guards.ts`), which withhold SEC figures. After a
+ * split and before the next filing, the figures that use a share count are null, where the screen
+ * shows —, and the line that says so names no split factor: the screen's factor is TradingView's
+ * share count over SEC's. The screen's payer decision is TradingView's; here a non-payer is told
+ * from SEC's dividend rows (`describeSecNonPayer`).
  */
 import { resolveDividendHistory } from '@/features/financials/lib/dividends/dividend-history';
 import { DIVIDEND_METRIC_ROWS } from '@/features/financials/lib/dividends-view-model';
@@ -44,6 +45,11 @@ import {
   formatQuarterLabel,
   listPeriodModes,
 } from '@/features/financials/lib/statement-view-model';
+import {
+  buildSecLagNote,
+  readLatestSecPeriod,
+  type LatestSecPeriod,
+} from '@/features/financials/lib/statistics/guard-notes';
 import {
   buildStatisticsTabModel,
   computeAnswerStatistics,
@@ -152,12 +158,15 @@ export const FINANCIALS_NOT_CONFIGURED =
  *   That covers the earnings and segments sections, a fund's Profile, and the statements of
  *   depositary receipts, foreign filers and filers without SEC annual history;
  * - `no-dividends`: the dividends section of a filer whose SEC statements show no dividend
- *   (`describeSecNonPayer`), where the screen prints its non-payer sentence.
+ *   (`describeSecNonPayer`), where the screen prints its non-payer sentence;
+ * - `split-window`: the dividends section of a payer after a stock split and before its next SEC
+ *   filing, where the screen prints its split line in place of the FY table.
  */
 export type FinancialsToolUnavailableReason =
   | FinancialsUnavailableReason
   | 'source-not-offered'
-  | 'no-dividends';
+  | 'no-dividends'
+  | 'split-window';
 
 export interface FinancialsToolUnavailable {
   status: 'unavailable';
@@ -227,12 +236,18 @@ export interface FinancialsStatisticsData {
   columns: FinancialsColumnData[];
   /**
    * The SEC period Current is computed from: the latest quarter (flows over its trailing twelve
-   * months), else the latest fiscal year. The screen names it in a note only while TradingView has
-   * a newer quarter (KO); that check reads TradingView, so this is always sent.
+   * months), else the latest fiscal year. Always sent; the SEC-lag note names it only while
+   * TradingView has a newer quarter (KO).
    */
   currentPeriod: FinancialsColumnData | null;
   /** The settled lake close Current is priced at; `null` prints no Current price rows. */
   price: { close: number; date: string | null } | null;
+  /**
+   * The screen's note rows, in its order: the split window's, without the screen's split factor
+   * ("SEC filings through Q2 '26 predate a stock split. Share-based figures are withheld until the
+   * next filing."), then the SEC lag's ("Current uses Q1 '26, the latest quarter in SEC filings.").
+   */
+  notes: string[];
   /** Percent rows are in percent ("Return on assets %": 12.5 is 12.5%). */
   groups: {
     id: string;
@@ -297,6 +312,8 @@ type OverviewCardData =
  * One SEC card of the Overview: ready with its figures, or unavailable with the line the screen
  * prints under its head. `no-dividends`: Dividend history of a filer whose SEC statements show no
  * dividend (`describeSecNonPayer`), where the screen shows its "No dividends" card instead.
+ * `split-window`: Valuation ratios and Dividend history after a stock split, with the screen's line
+ * without its split factor.
  */
 export type FinancialsOverviewCardResult = { id: FinancialsOverviewCardId; title: string } & (
   | ({ status: 'ready' } & OverviewCardData)
@@ -686,19 +703,37 @@ const isWaitingForRatioInputs = (response: FinancialsReady): boolean =>
     response.statementSource === null &&
     response.sections.tradingview === 'pending');
 
+/** What a split window withholds, in the screen's second sentence. */
+const SPLIT_WINDOW_WITHHELD = {
+  statistics: 'Share-based figures are withheld until the next filing.',
+  'valuation-ratios': 'Ratios return with the next filing.',
+  'dividend-history': 'Dividend history returns with the next filing.',
+} as const;
+
 /**
- * The answer the overview, statistics and dividends sections are built from: without TradingView's
- * scan document. The screen's guards read it (`statistics-guards.ts`: the split window from its
- * share count and quarterly EPS, the SEC lag from its latest quarter end), so here they do not run,
- * and no blank, note or split factor comes from TradingView. Its other readers fill only rows the
- * answer leaves out (`omittedRows`). The quote stays: it decides only whether the screen shows the
- * forward rows, which are left out too.
+ * The screen's split line without its factor: "SEC filings through Q2 '26 predate a stock split.",
+ * then what is withheld. The screen says "a 2-for-1 split": its factor is TradingView's share count
+ * over SEC's cover count, a figure computed from TradingView, so it is never sent.
  */
-const withoutTradingViewScan = (response: FinancialsReady): FinancialsReady => ({
-  ...response,
-  tradingview: null,
-  sections: { ...response.sections, tradingview: 'unavailable' },
-});
+const describeSplitWindow = (
+  period: LatestSecPeriod,
+  withheld: keyof typeof SPLIT_WINDOW_WITHHELD,
+): string =>
+  `SEC filings through ${period.label} predate a stock split. ${SPLIT_WINDOW_WITHHELD[withheld]}`;
+
+/**
+ * The screen's Statistics note rows (`buildGuardNotes`): the split window's, then the SEC lag's.
+ * Both guards read TradingView's scan document (its share count and quarterly EPS, its latest
+ * quarter end) only to decide; neither note carries a value from it.
+ */
+const listGuardNotes = ({ inputs, guards }: AnswerStatistics): string[] => {
+  const period = readLatestSecPeriod(inputs);
+  if (!period) return [];
+  return [
+    ...(guards.splitWindow ? [describeSplitWindow(period, 'statistics')] : []),
+    ...(guards.secLag ? [buildSecLagNote(period)] : []),
+  ];
+};
 
 /**
  * Without SEC statements the screen's ratio sections read TradingView's headline history, which the
@@ -828,15 +863,15 @@ const answerStatistics = (
   if (!stale && isWaitingForRatioInputs(response)) {
     return answerPending(request, response.sections, SECTION_PENDING_RETRY_SECONDS);
   }
-  // Without the scan document a table is always SEC's, and is missing only without SEC statements.
   const model = buildStatisticsTabModel({
-    response: withoutTradingViewScan(response),
+    response,
     period: request.period,
     isPolling: false,
     isDepositaryReceipt: false,
     nowMs,
   });
-  if (model.kind !== 'ready') {
+  // Without SEC statements the table is TradingView's headline history.
+  if (model.kind !== 'ready' || model.table.source !== 'sec') {
     return answerWithoutSecStatements(
       request,
       response,
@@ -845,6 +880,12 @@ const answerStatistics = (
     );
   }
   const { table } = model;
+  // The guards the table applied: its `guardNotes` name the split factor, the answer's do not.
+  const statistics = computeAnswerStatistics(
+    response,
+    readRatioSourceReadiness(response, false),
+    nowMs,
+  );
   // The period Current reads (`readLatestSecPeriod`): the SEC inputs' periods are the statements'.
   const latestQuarter = response.statements?.periods.quarterly.at(-1);
   const latestYear = response.statements?.periods.annual.at(-1);
@@ -893,6 +934,7 @@ const answerStatistics = (
       columns,
       currentPeriod,
       price: table.price ? { close: table.price.close, date: table.price.date } : null,
+      notes: statistics ? listGuardNotes(statistics) : [],
       groups,
       omittedRows: listOmittedRows(
         table.groups.flatMap((group) => group.rows.filter((row) => row.badge !== null)),
@@ -904,20 +946,17 @@ const answerStatistics = (
 
 /**
  * The Statistics inputs the Overview cards and the Dividends table read, built as the Overview
- * builds them from the answer without the scan document (`withoutTradingViewScan`, which the
- * builders read too), or the answer when there are no SEC statements.
+ * builds them (`buildOverviewModel`), or the answer when they are not SEC's: without SEC
+ * statements the screen reads TradingView's headline history.
  */
 const readSecStatistics = (
   request: FinancialsToolRequest & { section: 'overview' | 'dividends' },
   response: FinancialsReady,
   nowMs: number,
-):
-  | { secResponse: FinancialsReady; context: StatementCardContext; statistics: AnswerStatistics }
-  | FinancialsToolUnavailable => {
-  const secResponse = withoutTradingViewScan(response);
-  const readiness = readRatioSourceReadiness(secResponse, false);
-  const statistics = computeAnswerStatistics(secResponse, readiness, nowMs);
-  if (statistics === null) {
+): { context: StatementCardContext; statistics: AnswerStatistics } | FinancialsToolUnavailable => {
+  const readiness = readRatioSourceReadiness(response, false);
+  const statistics = computeAnswerStatistics(response, readiness, nowMs);
+  if (statistics === null || statistics.inputs.source !== 'sec') {
     return answerWithoutSecStatements(
       request,
       response,
@@ -925,7 +964,7 @@ const readSecStatistics = (
       `${request.symbol} has no SEC statements to show.`,
     );
   }
-  return { secResponse, context: { readiness, statistics, isPolling: false }, statistics };
+  return { context: { readiness, statistics, isPolling: false }, statistics };
 };
 
 /** Every value of the row, quarters included, is missing or 0. A missing row has none. */
@@ -1018,7 +1057,7 @@ const answerOverview = (
   }
   const source = readSecStatistics(request, response, nowMs);
   if ('status' in source) return source;
-  const { secResponse, context, statistics } = source;
+  const { context, statistics } = source;
   const { inputs } = statistics;
   const availablePeriods = FINANCIALS_PERIOD_MODES.filter(
     (mode) => inputs.periods[mode].length > 0,
@@ -1051,14 +1090,14 @@ const answerOverview = (
   const cards = [
     readOverviewCard(
       'valuation-ratios',
-      buildValuationRatiosCard(secResponse, context),
+      buildValuationRatiosCard(response, context),
       period,
       toChart,
     ),
-    readOverviewCard('performance', buildPerformanceCard(secResponse, context), period, toChart),
+    readOverviewCard('performance', buildPerformanceCard(response, context), period, toChart),
     readOverviewCard(
       'revenue-conversion',
-      buildRevenueConversionCard(secResponse, context),
+      buildRevenueConversionCard(response, context),
       period,
       (model: RevenueConversionModel, mode) => ({
         kind: 'waterfall',
@@ -1072,7 +1111,7 @@ const answerOverview = (
     nonPayer === null
       ? readOverviewCard(
           'dividend-history',
-          wrapAnnual(buildDividendHistoryCard(secResponse, context)),
+          wrapAnnual(buildDividendHistoryCard(response, context)),
           'annual',
           toChart,
         )
@@ -1083,10 +1122,10 @@ const answerOverview = (
           reason: 'no-dividends' as const,
           message: nonPayer,
         },
-    readOverviewCard('debt-coverage', buildDebtCoverageCard(secResponse, context), period, toChart),
+    readOverviewCard('debt-coverage', buildDebtCoverageCard(response, context), period, toChart),
     readOverviewCard(
       'financial-position',
-      buildFinancialPositionCard(secResponse, context),
+      buildFinancialPositionCard(response, context),
       period,
       (model: FinancialPositionModel, mode) => ({
         kind: 'position',
@@ -1102,7 +1141,20 @@ const answerOverview = (
   if (cards.includes('loading')) {
     return answerPending(request, response.sections, SECTION_PENDING_RETRY_SECONDS);
   }
-  const shown = cards as FinancialsOverviewCardResult[];
+  // The builders' split line names the factor; the answer says it without. Only Valuation ratios
+  // and Dividend history have one, and only with an SEC period to name.
+  const latestSecPeriod = readLatestSecPeriod(inputs);
+  const shown = (cards as FinancialsOverviewCardResult[]).map((card) =>
+    card.status === 'unavailable' && card.reason === 'split-window' && latestSecPeriod
+      ? {
+          ...card,
+          message: describeSplitWindow(
+            latestSecPeriod,
+            card.id === 'valuation-ratios' ? 'valuation-ratios' : 'dividend-history',
+          ),
+        }
+      : card,
+  );
   const columnIds = shown.flatMap((card) =>
     card.status !== 'ready'
       ? []
@@ -1123,7 +1175,8 @@ const answerOverview = (
 /**
  * The Dividends tab's FY table over every fiscal year (`resolveDividendHistory`), sliced to the
  * newest `periods`. TradingView's payer decision, top stats and payout history are not read: a
- * non-payer is told from SEC's dividend rows (`describeSecNonPayer`).
+ * non-payer is told from SEC's dividend rows (`describeSecNonPayer`). In a split window the screen
+ * prints its split line in place of the table, and the answer is `split-window`.
  */
 const answerDividends = (
   request: FinancialsToolRequest & { section: 'dividends' },
@@ -1143,16 +1196,26 @@ const answerDividends = (
       viewKind: 'company',
     });
   }
-  const history = resolveDividendHistory(source.secResponse, source.context);
+  const history = resolveDividendHistory(response, source.context);
   if (history.status === 'loading') {
     // Not reached with `isPolling: false`.
     return answerPending(request, response.sections, SECTION_PENDING_RETRY_SECONDS);
   }
   if (history.status === 'unavailable') {
-    return answerUnavailable(request, 'no-data', `${request.symbol}: ${history.message}`, {
+    const details = {
       availableSections: listAvailableSections(response),
-      viewKind: 'company',
-    });
+      viewKind: 'company' as const,
+    };
+    // The screen's split line names the factor; the answer says it without.
+    const latestSecPeriod = readLatestSecPeriod(source.statistics.inputs);
+    return history.reason === 'split-window' && latestSecPeriod
+      ? answerUnavailable(
+          request,
+          'split-window',
+          `${request.symbol}: ${describeSplitWindow(latestSecPeriod, 'dividend-history')}`,
+          details,
+        )
+      : answerUnavailable(request, 'no-data', `${request.symbol}: ${history.message}`, details);
   }
   const count = request.periodCount ?? DEFAULT_FINANCIALS_PERIODS.annual;
   const first = Math.max(history.periods.length - count, 0);

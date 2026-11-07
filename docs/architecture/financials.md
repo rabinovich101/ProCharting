@@ -2348,18 +2348,20 @@ with daylight saving time.
   - `periods`: 1-20 newest columns, 5 annual and 8 quarterly by default. TTM or Current is always
     kept. The Overview cards keep their five newest periods, as on screen; the Dividends table
     takes the newest `periods` fiscal years (5 by default).
-- **Values.** Built by `buildStatementTableModel` from the whole answer and by
-  `buildStatisticsTabModel` from the answer without TradingView's scan document (see the source
-  rule), then sliced to the newest columns, so every value equals the screen, except in a split
-  window, and the oldest kept column keeps its YoY. Statistics are built with `isPolling: false`.
+- **Values.** Built by `buildStatementTableModel` and `buildStatisticsTabModel` from the whole
+  answer, then sliced to the newest columns, so every value equals the screen, the split window's
+  blanks included, and the oldest kept column keeps its YoY. Statistics are built with
+  `isPolling: false`. The statistics answer's `notes` are the screen's note rows, the split line
+  without its factor (see the source rule).
   - `overview` calls the six `overview-sec.ts` builders the Overview tab calls (Valuation ratios,
     Performance, Revenue to profit conversion, Dividend history, Debt level and coverage,
     Financial position analysis), on the context `buildOverviewModel` builds with
     `isPolling: false`. Each card is `ready` with its figures (`kind` `chart`: columns and
     series; `waterfall`: the latest period's steps; `position`: Short term and Long term
     categories), or `unavailable` with the screen's `reason` and line (`per-class`,
-    `not-reported`, `source-unavailable`; never `split-window`, whose guard does not run here), or
-    Dividend history's `no-dividends` (below). Colours, marks and axes are dropped;
+    `not-reported`, `source-unavailable`, and `split-window` on Valuation ratios and Dividend
+    history, whose line names no factor: see the source rule), or Dividend history's
+    `no-dividends` (below). Colours, marks and axes are dropped;
     each series keeps its `valueKind`. The TradingView cards (Key facts, Ownership, Capital
     structure, Valuation summary, Segment revenue, Earnings, Dividend summary) are left out, not
     nulled.
@@ -2368,7 +2370,8 @@ with daylight saving time.
     Payout ratio (FY) % (`DIVIDEND_METRIC_ROWS`). KO's payout ratios, 74.62, 80.23, 74.52, 78.83
     and 67.13 for 2021-2025, equal TradingView's (measured 2026-11-07). A payer without a table
     answers `unavailable`, `no-data`, with the screen's line (JPM: "Dividends per share aren't
-    tagged …").
+    tagged …"). In a split window the screen prints the split line in place of the table, and the
+    answer is `unavailable`, `split-window`, with that line without its factor.
   - Neither calls `buildOverviewModel` or `buildDividendsTabModel`: both gate Dividend history on
     TradingView's payer decision (`isDividendNonPayer`: no recent or upcoming dividend and no
     dividend per share in its ~20 years), and the tab is unavailable without TradingView's
@@ -2394,10 +2397,14 @@ with daylight saving time.
     does not hold them. Without SEC statements they also wait while no source is chosen and
     TradingView is still being fetched, as Statements does, since the source decides their
     reason (below).
-- **Source rule (decision 3: forbid).** `get_financials` relays nothing from TradingView. Decision
-  3 is recorded in todo.md ("MCP decision 3: forbid", Financials: exactly as TradingView): its
-  Terms of Use section 3 licenses content for display only and bars machine-driven processing
-  that is not a direct, human-readable display. Read again on 2026-11-07, section 3 also says the
+- **Source rule (decision 3: forbid).** `get_financials` relays nothing from TradingView: no value
+  of TradingView's and no figure computed from one is sent. Since 2026-11-08 (todo.md, Decisions)
+  it reads TradingView's documents for two things only: to withhold SEC figures exactly as the
+  screen does (the split-window and SEC-lag guards, below), and to choose which rows are left out
+  (`omittedRows`). A dash is never a wrong number. Decision 3 is recorded in todo.md ("MCP
+  decision 3: forbid", Financials: exactly as TradingView): its Terms of Use section 3 licenses
+  content for display only and bars machine-driven processing that is not a direct,
+  human-readable display. Read again on 2026-11-07, section 3 also says the
   display-only license applies in full to TradingView's own MCP Server (section 27: personal,
   non-commercial use on paid plans, no redistribution). This rule covers `get_financials` only:
   `scan_market`, `screen_us_stocks` and `scan_us_stocks_proscript` return TradingView scan data
@@ -2420,25 +2427,40 @@ with daylight saving time.
   - Rows with no value in any period are dropped, as the screen drops them (`resolveRows`);
     `mcp-financials.test.mts` pins that a statements answer of AAPL, JPM and KO has none, so a
     change to the screen's rule must decide the answer's.
-  - Overview, statistics and dividends are built without TradingView's scan document
-    (`withoutTradingViewScan`), so the screen's two guards, which read it, do not run:
-    - Split window (TradingView's share count over SEC's cover count): nothing is blanked and no
-      factor is printed. Until the next filing, MNST's Valuation ratios card is ready and its 19
-      share-based Statistics rows have values, on SEC's pre-split share basis over closes on
-      today's basis, so they are off by the split factor (the screen shows —). The tool's
-      description says so.
-    - SEC lag (TradingView's latest quarter end): no note. The statistics answer has had no
-      `notes` field since 2026-11-07: both of its notes came from these guards. Instead every
-      statistics answer names the SEC period Current is computed from, `currentPeriod` (`id`,
-      `label`, `periodEnd`): the latest quarter, else the latest fiscal year, as
-      `readLatestSecPeriod` reads it. KO's is Q1 '26, the quarter the screen's note names
-      ("Current uses Q1 '26, the latest quarter in SEC filings."); the screen prints the note only
-      while TradingView has a newer quarter, which this tool cannot check.
-    - The quote stays. It decides only whether the screen shows the forward rows, which are left
-      out and listed in `omittedRows`.
-    - `mcp-financials.test.mts` checks that the overview, statistics and dividends answers of
-      AAOI, AAPL, KO, JPM, BRK.B and MNST, in both periods, are equal with the scan document
-      removed, and equal apart from `omittedRows` with the quote removed too.
+  - Overview, statistics and dividends are built from the whole answer, as the screen builds
+    them, so the screen's two guards (`statistics-guards.ts`), which read TradingView's scan
+    document, withhold the same SEC figures here:
+    - Split window (TradingView's share count over SEC's cover count, confirmed by the same
+      quarter's EPS). Every figure that uses a share count is null in every column (MNST: 19
+      Statistics rows), Valuation ratios and Dividend history answer `unavailable`,
+      `split-window`, and so does a payer's dividends section. The line names no split factor,
+      since the factor is TradingView's share count over SEC's: "SEC filings through Q2 '26
+      predate a stock split.", then what is withheld: "Share-based figures are withheld until the
+      next filing." (the statistics `notes`), or the screen's own "Ratios return with the next
+      filing." and "Dividend history returns with the next filing.". The screen says "a 2-for-1
+      split" and "Share-based figures show — until the next filing.". MNST pays no dividend, so
+      its Dividend history and dividends section answer `no-dividends` first, as the screen's
+      "No dividends" card and tab do.
+    - SEC lag (TradingView's latest quarter end more than 45 days past SEC's): the statistics
+      `notes` carry the screen's line, which holds no TradingView value: "Current uses Q1 '26, the
+      latest quarter in SEC filings." (KO). Notes come in the screen's order, the split line
+      first. Every statistics answer also names the SEC period Current is computed from,
+      `currentPeriod` (`id`, `label`, `periodEnd`): the latest quarter, else the latest fiscal
+      year, as `readLatestSecPeriod` reads it.
+    - Without TradingView's scan document (unavailable, failed, or still pending) the guards do not
+      run, here as on screen after its poll cap, and the figures are sent unguarded.
+    - The quote decides only whether the screen shows the forward rows, which are left out and
+      listed in `omittedRows`.
+    - `mcp-financials.test.mts` checks that TradingView only withholds: the overview, statistics
+      and dividends answers of AAOI, AAPL, KO, JPM, BRK.B, MNST, GOOGL and NVDA, in both periods,
+      send every value the answer without the scan document sends, or null, with only the guards'
+      `notes` and `split-window` cards added. Without a guard (all but KO and MNST) the two are
+      equal, so the per-class basis (BRK.B, GOOGL), the forward rows' terms and the year shift
+      reach no row or card that is sent. With the quote removed instead, the answers are equal
+      apart from `omittedRows`. MNST's answers equal the screen's cells, its notes and Valuation ratios
+      line are pinned without the factor, KO's note is pinned, and AAPL made to split 2-for-1
+      (TradingView's count doubled) answers `split-window` on both cards and on its dividends
+      section.
     - Statements read the scan document only for a multi-class issuer's per-share rows, which
       are left out (BRK.B). Without the document those rows are SEC's company-wide figures,
       served as the screen shows them then.
@@ -2457,9 +2479,9 @@ with daylight saving time.
       forward's Current re-priced on the NTM EPS, the profile, and every Key fact changed from
       the unplanted screen's. A value that broke a document would leave the screen and the
       check alike. It then checks that no statements, statistics or overview answer, in either
-      period, no dividends answer and no fund answer, in any section, carries one, that each
-      answer equals the unplanted fixture's (so no figure computed from them is sent either),
-      and that the six forward ids are still in `omittedRows`.
+      period, no dividends answer and no fund answer, in any section, carries one or a split
+      factor (`-for-`), that each answer equals the unplanted fixture's (so no figure computed
+      from them is sent either), and that the six forward ids are still in `omittedRows`.
   - The statement template comes from the SEC rows alone: the banking rows whenever the document
     has them (`template: 'banking'`, which falls back to the industrial rows), never TradingView's
     `report_type`. JPM's answer is its banking rows (`bank-` ids) whatever the quote says, its
@@ -2490,6 +2512,7 @@ with daylight saving time.
   | 200 ready | `ready`: `symbol`, `ticker`, `viewKind`, `section`, `source: 'sec'`, `currency`, `asOf` (the newest filing date shown), `stale`, `refreshing`, `sections`, `availableSections` (`overview`, `statistics` and `dividends` whenever SEC statements are stored, `statements` when they are the table's source), `data` |
   | 200 ready, a fund | `unavailable`, `source-not-offered`, `source: 'tradingview'`, `viewKind: 'fund'` |
   | 200 ready, dividends of a non-payer | `unavailable`, `no-dividends`, with SEC's fiscal years |
+  | 200 ready, dividends of a payer in a split window | `unavailable`, `split-window`, with the split line without its factor |
   | 200 ready, an input still pending | `pending`, `retryAfterSeconds: 5`. Statements wait for SEC statements, and for TradingView only while no source is chosen. Overview, statistics and dividends wait for SEC statements and prices, and without SEC statements for TradingView while no source is chosen |
   | 200 unavailable | `unavailable` with the route's reason |
   | 202 | `pending`: `retryAfterSeconds` is the larger of `Retry-After` and `retryAfterMs`, rounded up, with `nextStep` |
@@ -2824,9 +2847,8 @@ values come from `lib/statistics/forward-ratios.ts` (`buildForwardRatioInputs`) 
 - The SEC-lag note shows routinely between an earnings release and the 10-Q reaching companyfacts.
   Both guards need the TradingView document; without it (unavailable, failed, stale, or still
   pending past the poll cap) Statistics renders without them and without their notes.
-  `get_financials` never reads that document for its overview, statistics and dividends answers
-  ([MCP](#mcp-get_financials-phase-7-waves-1-and-2)), so in a split window their share-based
-  figures are off by the split factor until the next filing.
+  `get_financials` applies both guards as the screen does, with the same limit; its split line
+  names no factor ([MCP](#mcp-get_financials-phase-7-waves-1-and-2)).
 - A non-USD SEC filer's price rows show "—" with no note.
 - TradingView values are re-priced on a fetch-time share basis, so multi-class and ADR market caps
   drift with the class spread or the ADR premium between refreshes. BRK.B's market-cap basis

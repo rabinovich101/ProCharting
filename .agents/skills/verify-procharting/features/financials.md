@@ -402,11 +402,15 @@ must leave the chart exactly as it was on Back.
     without the rows the tabs badge "TV" (BRK.B's EPS rows; free float, employees, shareholders;
     the forward rows; a multi-class issuer's weighted-share rows). `omittedRows` lists those rows
     by id, never their values. The Overview's TradingView cards are left out.
-  - Overview, statistics and dividends are built without TradingView's scan document, so the
-    split-window and SEC-lag guards do not run: MNST's share-based figures have values where the
-    screen shows — (off by the split factor until the next filing), and no split or SEC-lag note
-    is sent (the statistics answer has no `notes`). Every statistics answer names the SEC period
-    Current is computed from in `currentPeriod` (KO: Q1 '26, the quarter the screen's note names).
+  - TradingView's documents are read only to withhold SEC figures as the screen does and to
+    choose `omittedRows`. In a split window (MNST) the share-based figures are null where the
+    screen shows —, Valuation ratios (and a payer's Dividend history and dividends section)
+    answer `split-window`, and the statistics `notes` say "SEC filings through Q2 '26 predate a
+    stock split. Share-based figures are withheld until the next filing.": no split factor, which
+    is TradingView's share count over SEC's. KO's `notes` carry the screen's SEC-lag line ("Current
+    uses Q1 '26, the latest quarter in SEC filings."). Every statistics answer names the SEC period
+    Current is computed from in `currentPeriod`. A test checks that the answers send nothing that
+    changes without the scan document, only nulls and the guards' lines.
   - TradingView sections answer `unavailable` `source-not-offered` with `source: 'tradingview'`:
     `earnings`, `segments` and `holdings` on every symbol (the route is asked only for the kind:
     `viewKind` `company`, `fund`, or `null` without an answer; a route `not-listed` passes
@@ -414,8 +418,8 @@ must leave the chart exactly as it was on Back.
     (`statementSource: tradingview`). No answer says "not offered yet".
   - A sentinel test plants a unique value in every TradingView field the screen shows (G3a, free
     float, employees, shareholders, every Key fact's input, the profile, the forward ratios and
-    NTM estimates), checks that the screen shows them, then that no answer carries one and each
-    answer equals the unplanted one.
+    NTM estimates), checks that the screen shows them, then that no answer carries one or a split
+    factor (`-for-`) and each answer equals the unplanted one.
   - A non-payer (no dividend paid or declared in SEC's rows: AAOI, BRK.B, MNST) answers the
     dividends section and the overview's Dividend history `no-dividends`: "AAOI's SEC statements
     show no dividends paid or declared in fiscal years 2014 to 2025." The screen shows "No
@@ -930,7 +934,9 @@ compare its screenshot with Playwright's.
   with `PROCHARTING_API_URL` set to a loopback stub that answers the committed fixtures
   (`app/procharts/tests/fixtures/financials/<name>-ready.json`). `tools/list` must include
   `get_financials`; AAPL statements and overview, BRK.B statistics and KO dividends answer
-  `ready`, TSM and SPY `source-not-offered`.
+  `ready`, TSM and SPY `source-not-offered`. MNST statistics send 19 all-null share-based rows and
+  the note "SEC filings through Q2 '26 predate a stock split. …", MNST overview's Valuation ratios
+  answers `split-window`, KO statistics carry the SEC-lag note, and no answer contains "-for-".
 - Live proof needs a fresh `PROCHARTING_ACCESS_TOKEN` (Supabase access tokens last about an hour):
 
   ```bash

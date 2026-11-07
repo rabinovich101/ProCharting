@@ -894,6 +894,8 @@ test('no TradingView field the screen shows reaches get_financials, in any secti
         for (const sentinel of TRADINGVIEW_SENTINEL_TEXTS) {
           assert.ok(!text.includes(sentinel), `${label}: ${sentinel}`);
         }
+        // A split factor ("2-for-1") is TradingView's share count over SEC's: never sent.
+        assert.ok(!text.includes('-for-'), `${label}: a split factor`);
         // Nothing computed from them either: the answer is the one without the planted values.
         assert.deepEqual(result, cleanResult, label);
         // The quote stayed valid, so the screen's forward rows are still listed, by id only.
@@ -1034,9 +1036,12 @@ const toSeries = (
     values,
   }));
 
+/** The screen's split line as the answer says it: the factor is TradingView's share count. */
+const withoutSplitFactor = (line: string) => line.replace(/a \d+-for-\d+ split/, 'a stock split');
+
 /**
  * One answered card against the screen's card from the Overview tab's own model: the same state,
- * line, columns and values, in the mode the card's toggle shows.
+ * line (a split line without its factor), columns and values, in the mode the card's toggle shows.
  */
 const assertCardMatchesScreen = (answer: CardAnswer, screen: unknown, label: string) => {
   const card = screen as
@@ -1045,7 +1050,7 @@ const assertCardMatchesScreen = (answer: CardAnswer, screen: unknown, label: str
   if (card.status === 'unavailable') {
     assert.deepEqual(
       { status: answer.status, reason: answer.reason, message: answer.message },
-      { status: 'unavailable', reason: card.reason, message: card.message },
+      { status: 'unavailable', reason: card.reason, message: withoutSplitFactor(card.message) },
       label,
     );
     return;
@@ -1083,7 +1088,7 @@ const assertCardMatchesScreen = (answer: CardAnswer, screen: unknown, label: str
 
 test('200: overview answers the SEC cards equal to the Overview tab, and no TradingView card', async (context) => {
   await withEnv(configured, async () => {
-    for (const file of ['aaoi', 'aapl', 'ko', 'jpm', 'brk-b']) {
+    for (const file of ['aaoi', 'aapl', 'ko', 'jpm', 'brk-b', 'mnst']) {
       const response = loadReadyFixture(file);
       const screen = buildOverviewModel({
         response,
@@ -1373,18 +1378,47 @@ test("200: a non-payer is told from SEC's dividend rows, as TradingView's histor
   });
 });
 
-test('200: overview, statistics and dividends read no TradingView figure: the same answer without its documents', async (context) => {
+/**
+ * Whether `answer` sends only what `without` sends: every value the same, or null where a guard
+ * withheld it. A card or section withheld whole (`split-window`) and the guards' `notes` are their
+ * own output, pinned in the split-window and SEC-lag tests.
+ */
+const assertOnlyWithholds = (answer: unknown, without: unknown, path: string): void => {
+  if (answer === null) return;
+  if (Array.isArray(answer)) {
+    assert.ok(Array.isArray(without) && without.length === answer.length, path);
+    answer.forEach((item, index) => assertOnlyWithholds(item, without[index], `${path}[${index}]`));
+    return;
+  }
+  if (typeof answer !== 'object') {
+    assert.equal(answer, without, path);
+    return;
+  }
+  const record = answer as Json;
+  if (record.reason === 'split-window') return;
+  const keys = Object.keys(record).filter((key) => key !== 'notes');
+  const withoutRecord = asRecord(without);
+  assert.deepEqual(
+    keys,
+    Object.keys(withoutRecord).filter((key) => key !== 'notes'),
+    path,
+  );
+  for (const key of keys) assertOnlyWithholds(record[key], withoutRecord[key], `${path}.${key}`);
+};
+
+test('200: TradingView only withholds: without its documents every value sent is the same', async (context) => {
   await withEnv(configured, async () => {
-    // MNST is in its split window and KO's SEC quarter lags TradingView's: the screen's guards
-    // read both from TradingView's scan document, so the answer must not.
-    for (const file of ['aaoi', 'aapl', 'ko', 'jpm', 'brk-b', 'mnst']) {
+    // MNST is in its split window and KO's SEC quarter lags TradingView's: their guards read the
+    // scan document. BRK.B and GOOGL are multi-class: their per-class basis is TradingView's.
+    const guarded = new Set(['ko', 'mnst']);
+    for (const file of ['aaoi', 'aapl', 'ko', 'jpm', 'brk-b', 'mnst', 'googl', 'nvda']) {
       const response = loadReadyFixture(file);
       const withoutScan: FinancialsReady = {
         ...withSections(response, { tradingview: 'unavailable' }),
         tradingview: null,
       };
-      const withoutTradingView: FinancialsReady = {
-        ...withSections(withoutScan, { quote: 'unavailable' }),
+      const withoutQuote: FinancialsReady = {
+        ...withSections(response, { quote: 'unavailable' }),
         quote: null,
       };
       const answerTo = async (body: FinancialsReady, request: Json): Promise<Json> => {
@@ -1398,81 +1432,125 @@ test('200: overview, statistics and dividends read no TradingView figure: the sa
       for (const request of [
         { section: 'overview', period: 'annual' },
         { section: 'overview', period: 'quarterly' },
-        { section: 'statistics', period: 'annual' },
-        { section: 'statistics', period: 'quarterly' },
+        { section: 'statistics', period: 'annual', periods: FINANCIALS_MAX_PERIODS },
+        { section: 'statistics', period: 'quarterly', periods: FINANCIALS_MAX_PERIODS },
         { section: 'dividends', periods: FINANCIALS_MAX_PERIODS },
       ]) {
         const label = `${file} ${JSON.stringify(request)}`;
         const answer = await answerTo(response, request);
-        assert.deepEqual(await answerTo(withoutScan, request), answer, label);
+        const without = await answerTo(withoutScan, request);
+        // The per-class basis, the forward rows' terms, free float, employees and shareholders
+        // reach only rows and cards left out; the year shift only joins them.
+        assertOnlyWithholds(answer, without, label);
+        if (!guarded.has(file)) assert.deepEqual(answer, without, label);
         // The quote decides only whether the screen shows the forward rows: ids in omittedRows.
         const { omittedRows: _omitted, ...values } = answer;
-        const { omittedRows: _alsoOmitted, ...valuesWithout } = await answerTo(
-          withoutTradingView,
+        const { omittedRows: _alsoOmitted, ...valuesWithoutQuote } = await answerTo(
+          withoutQuote,
           request,
         );
-        assert.deepEqual(valuesWithout, values, label);
+        assert.deepEqual(valuesWithoutQuote, values, label);
       }
     }
   });
 });
 
-test('200: MNST in its split window and KO behind TradingView answer SEC and lake figures with no TradingView note', async (context) => {
+test("200: MNST in its split window answers the screen's blanks, and its line without the factor", async (context) => {
   await withEnv(configured, async () => {
     const mnst = loadReadyFixture('mnst');
-    // The screen still guards MNST: TradingView's count over SEC's cover count is 2-for-1.
-    const screen = buildStatisticsTabModel({
-      response: mnst,
-      period: 'annual',
-      isPolling: false,
-      isDepositaryReceipt: false,
-      nowMs: FIXTURE_NOW_MS,
-    });
-    assert.equal(screen.kind, 'ready');
-    assert.match(screen.table.guardNotes.join(' '), /predate a 2-for-1 split/);
-    const blankOnScreen = screen.table.groups
-      .flatMap((group) => group.rows)
-      .filter((row) => row.badge === null && row.cells.every((cell) => cell.value === null))
-      .map((row) => row.id);
-    assert.equal(blankOnScreen.length, 19);
-
-    mockRoute(context, json(200, mnst));
-    const statistics = await getFinancials(
-      { symbol: 'MNST', section: 'statistics' },
-      FIXTURE_NOW_MS,
-    );
-    const data = readData(statistics);
-    assert.ok(!('notes' in data));
-    const rows = statisticsRows(data);
-    for (const id of blankOnScreen) {
-      const row = rows.find((candidate) => candidate.id === id);
-      assert.ok(
-        row?.values.some((value) => value !== null),
-        id,
+    const answerTo = async (request: Json) => {
+      mockRoute(context, json(200, mnst));
+      return asRecord(await getFinancials({ symbol: 'MNST', ...request }, FIXTURE_NOW_MS));
+    };
+    const results: Json[] = [];
+    for (const period of ['annual', 'quarterly'] as const) {
+      // The screen: TradingView's count over SEC's cover count is 2-for-1.
+      const screen = buildStatisticsTabModel({
+        response: mnst,
+        period,
+        isPolling: false,
+        isDepositaryReceipt: false,
+        nowMs: FIXTURE_NOW_MS,
+      });
+      assert.ok(screen.kind === 'ready');
+      assert.deepEqual(screen.table.guardNotes, [
+        "SEC filings through Q2 '26 predate a 2-for-1 split. Share-based figures show — until " +
+          'the next filing.',
+      ]);
+      const result = await answerTo({
+        section: 'statistics',
+        period,
+        periods: FINANCIALS_MAX_PERIODS,
+      });
+      results.push(result);
+      const data = readData(result);
+      assert.deepEqual(data.notes, [
+        "SEC filings through Q2 '26 predate a stock split. Share-based figures are withheld " +
+          'until the next filing.',
+      ]);
+      // Every cell is the screen's, the split window's blanks included.
+      const screenRows = screen.table.groups
+        .flatMap((group) => group.rows)
+        .filter((row) => row.badge === null);
+      const periodCount = screen.table.columns.filter((column) => column.kind === 'period').length;
+      assert.deepEqual(
+        statisticsRows(data).map(({ id, values }) => ({ id, values })),
+        screenRows.map((row) => ({
+          id: row.id,
+          values: keepNewest(row.cells, periodCount, FINANCIALS_MAX_PERIODS).map(
+            (cell) => cell.value,
+          ),
+        })),
+        period,
       );
+      if (period === 'annual') {
+        const blank = statisticsRows(data).filter((row) =>
+          row.values.every((value) => value === null),
+        );
+        assert.equal(blank.length, 19);
+        for (const id of ['price-to-sales', 'price-to-earnings', 'book-value-per-share']) {
+          assert.ok(
+            blank.some((row) => row.id === id),
+            id,
+          );
+        }
+      }
     }
-    mockRoute(context, json(200, mnst));
-    const overview = await getFinancials({ symbol: 'MNST', section: 'overview' }, FIXTURE_NOW_MS);
-    const valuation = readCards(readData(overview)).find((card) => card.id === 'valuation-ratios');
-    assert.equal(valuation?.status, 'ready');
-    assert.equal(valuation?.kind, 'chart');
+
+    // Valuation ratios says so, as on screen; MNST pays no dividend, so Dividend history and the
+    // dividends section say that first, as the screen's "No dividends" card and tab do.
+    const overview = await answerTo({ section: 'overview' });
+    results.push(overview);
+    const cards = readCards(readData(overview));
+    assert.deepEqual(
+      cards.find((card) => card.id === 'valuation-ratios'),
+      {
+        id: 'valuation-ratios',
+        title: 'Valuation ratios',
+        status: 'unavailable',
+        reason: 'split-window',
+        message:
+          "SEC filings through Q2 '26 predate a stock split. Ratios return with the next filing.",
+      },
+    );
+    assert.equal(cards.find((card) => card.id === 'dividend-history')?.reason, 'no-dividends');
+    const dividends = await answerTo({ section: 'dividends' });
+    results.push(dividends);
+    assert.equal(dividends.reason, 'no-dividends');
+
     const shares = mnst.tradingview?.scalars.total_shares_outstanding_fundamental;
     assert.equal(typeof shares, 'number');
-    for (const result of [statistics, overview]) {
+    for (const result of results) {
       const text = JSON.stringify(result);
-      assert.doesNotMatch(text, /split|2-for-1/);
+      assert.ok(!text.includes('-for-'), text.slice(0, 200));
       assert.ok(!text.includes(String(shares)));
     }
+  });
+});
 
+test("200: KO's statistics carry the screen's SEC-lag note", async (context) => {
+  await withEnv(configured, async () => {
     const koResponse = loadReadyFixture('ko');
-    mockRoute(context, json(200, koResponse));
-    const ko = readData(
-      await getFinancials({ symbol: 'KO', section: 'statistics' }, FIXTURE_NOW_MS),
-    );
-    assert.ok(!('notes' in ko));
-    assert.doesNotMatch(JSON.stringify(ko), /latest quarter in SEC filings/);
-    // The period Current is computed from, from SEC: the one the screen's SEC-lag note names.
-    assert.deepEqual(ko.currentPeriod, { id: '2026-Q1', label: "Q1 '26", periodEnd: '2026-04-03' });
     const koScreen = buildStatisticsTabModel({
       response: koResponse,
       period: 'annual',
@@ -1481,9 +1559,111 @@ test('200: MNST in its split window and KO behind TradingView answer SEC and lak
       nowMs: FIXTURE_NOW_MS,
     });
     assert.ok(koScreen.kind === 'ready');
-    assert.deepEqual(koScreen.table.guardNotes, [
-      "Current uses Q1 '26, the latest quarter in SEC filings.",
+    mockRoute(context, json(200, koResponse));
+    const ko = readData(
+      await getFinancials({ symbol: 'KO', section: 'statistics' }, FIXTURE_NOW_MS),
+    );
+    // TradingView's quarter (2026-06-30) is 88 days past SEC's: the note names SEC's, no value of
+    // TradingView's.
+    assert.deepEqual(ko.notes, ["Current uses Q1 '26, the latest quarter in SEC filings."]);
+    assert.deepEqual(ko.notes, koScreen.table.guardNotes);
+    // The period Current is computed from, from SEC: the one the note names.
+    assert.deepEqual(ko.currentPeriod, { id: '2026-Q1', label: "Q1 '26", periodEnd: '2026-04-03' });
+
+    // A filer whose guards do not fire has no notes.
+    mockRoute(context, json(200, loadReadyFixture('aapl')));
+    const aapl = readData(
+      await getFinancials({ symbol: 'AAPL', section: 'statistics' }, FIXTURE_NOW_MS),
+    );
+    assert.deepEqual(aapl.notes, []);
+  });
+});
+
+/**
+ * A payer as if it split 2-for-1 after its latest 10-Q: TradingView's count is twice SEC's latest
+ * cover count, and TradingView has no EPS for that quarter, so the window stays open
+ * (`detectSplitWindow`).
+ */
+const inSplitWindow = (response: FinancialsReady): FinancialsReady => {
+  const split = structuredClone(response);
+  const { statements, tradingview } = split;
+  assert.ok(statements && tradingview);
+  const latestCover = statements.sharesOutstanding.reduce((latest, entry) =>
+    entry.end > latest.end ? entry : latest,
+  );
+  tradingview.scalars.total_shares_outstanding_fundamental = latestCover.value * 2;
+  tradingview.quarterly['eps-diluted'] = tradingview.quarterly['eps-diluted']?.map(() => null);
+  return split;
+};
+
+test('200: a payer in a split window: Dividend history and the dividends table withheld as on screen', async (context) => {
+  await withEnv(configured, async () => {
+    const aapl = inSplitWindow(loadReadyFixture('aapl'));
+    // The screen prints the split line in place of the Dividends tab's history and on both cards.
+    const tab = buildDividendsTabModel({
+      response: aapl,
+      isPolling: false,
+      isDepositaryReceipt: false,
+      displaySymbol: 'AAPL',
+      nowMs: FIXTURE_NOW_MS,
+    });
+    assert.ok(tab.kind === 'payer' && tab.history.status === 'unavailable');
+    assert.equal(
+      tab.history.message,
+      "SEC filings through Q3 '26 predate a 2-for-1 split. Dividend history returns with the " +
+        'next filing.',
+    );
+    const screen = buildOverviewModel({
+      response: aapl,
+      isPolling: false,
+      isDepositaryReceipt: false,
+      displaySymbol: 'AAPL',
+      nowMs: FIXTURE_NOW_MS,
+    });
+    assert.ok(screen.dividends.status === 'ready' && screen.dividends.model.kind === 'payer');
+    const answerTo = async (request: Json) => {
+      mockRoute(context, json(200, aapl));
+      return asRecord(await getFinancials({ symbol: 'AAPL', ...request }, FIXTURE_NOW_MS));
+    };
+
+    const dividends = await answerTo({ section: 'dividends' });
+    assert.deepEqual(
+      { status: dividends.status, reason: dividends.reason, message: dividends.message },
+      {
+        status: 'unavailable',
+        reason: 'split-window',
+        message:
+          "AAPL: SEC filings through Q3 '26 predate a stock split. Dividend history returns with " +
+          'the next filing.',
+      },
+    );
+    assert.equal(dividends.message, `AAPL: ${withoutSplitFactor(tab.history.message)}`);
+
+    const overview = await answerTo({ section: 'overview' });
+    const cards = readCards(readData(overview));
+    assertCardMatchesScreen(
+      cards.find((card) => card.id === 'valuation-ratios')!,
+      screen.valuationRatios,
+      'valuation-ratios',
+    );
+    assertCardMatchesScreen(
+      cards.find((card) => card.id === 'dividend-history')!,
+      screen.dividends.model.history,
+      'dividend-history',
+    );
+    assert.deepEqual(
+      cards.map((card) => (card.status === 'ready' ? card.kind : card.reason)),
+      ['split-window', 'chart', 'waterfall', 'split-window', 'chart', 'position'],
+    );
+
+    const statistics = await answerTo({ section: 'statistics' });
+    assert.deepEqual(readData(statistics).notes, [
+      "SEC filings through Q3 '26 predate a stock split. Share-based figures are withheld until " +
+        'the next filing.',
     ]);
+    for (const result of [dividends, overview, statistics]) {
+      assert.ok(!JSON.stringify(result).includes('-for-'));
+    }
   });
 });
 

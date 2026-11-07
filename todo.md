@@ -9300,6 +9300,18 @@ research is corrected, and a flip that no longer holds is dropped and noted here
   direct, human-readable display. `get_financials` therefore serves SEC and lake data
   only. Wave 2 ships the SEC Overview cards and the Dividends FY history (G6d); TradingView sections
   answer `source-not-offered`.
+- **MCP reads TradingView only to withhold (orchestrator, 2026-11-08).** This replaces the stream
+  rule that `get_financials` never reads any TradingView field. It may read TradingView's documents
+  for two things only: to withhold SEC figures exactly as the screen does (the split-window and
+  SEC-lag guards in `statistics-guards.ts`), and to choose which row ids are left out
+  (`omittedRows`). It never sends a TradingView value or a figure computed from one. A dash is
+  never a wrong number. The split line over MCP names no split factor, because the factor is
+  computed from TradingView's share count. It says "SEC filings through <period label> predate a
+  stock split." and then what is withheld: "Share-based figures are withheld until the next
+  filing." in Statistics, and the screen's own "Ratios return with the next filing." or "Dividend
+  history returns with the next filing." on the Overview cards. The SEC-lag note stays as the
+  screen words it ("Current uses Q1 '26, the latest quarter in SEC filings."), since it carries no
+  TradingView value.
 - **Held for the user's answer on display terms.** The same section licenses TradingView content for
   personal or internal display and forbids building products on it. The goal cannot answer whether a
   paid product may show more TradingView data. Held until the user answers: G3a (about 40 new
@@ -9502,15 +9514,13 @@ which parts it took.
   revision bump.
 - [x] G6d `get_financials` wave 2 under "forbid": SEC Overview and Dividends; source reasons;
   `omittedRows`; Phase 7 decision 3 recorded.
-- [ ] G6d split-window parity over MCP (`mcp-split-window-values`, open since G6d's verification
-  round 2; waiting on the orchestrator). In a split window `get_financials` sends share-based
-  figures off by the split factor: MNST's P/S for 2021-2025 is 4.64, 4.29, 4.27, 3.55 and 4.55,
-  its 19 share-based Statistics rows have values and Valuation ratios answers ready. The screen
-  shows — with the 2-for-1 note, and main's wave-1 statistics answer sends those cells null with
-  that note. Restoring the guard means reading TradingView's share count, which D4's source rule
-  forbids. Decide: waive parity for split windows (the cost is stated in the tool description,
-  `content/mcp-server.mdx`, financials.md and the verify notes) or restore the guard (Review —
-  G6d-mcp, Review fixes).
+- [x] G6d split-window parity over MCP (`mcp-split-window-values`). In a split window
+  `get_financials` sent share-based figures off by the split factor (MNST's P/S for 2021-2025:
+  4.64, 4.29, 4.27, 3.55 and 4.55). Resolved on 2026-11-08 by the decision "MCP reads TradingView
+  only to withhold" (Decisions): overview, statistics and dividends are built from the whole answer
+  again, so the screen's guards withhold the same SEC figures. MNST's 19 share-based Statistics
+  rows are null, Valuation ratios answers `split-window`, and the statistics `notes` carry the split
+  line without its factor (KO's carry the SEC-lag line). Review — G6d-mcp, Split-window follow-up.
 
 ## Checklist — native
 
@@ -17180,5 +17190,75 @@ Tests:
 - app/mobile (the PR changes a shared lib's comment): `pnpm typecheck` and `pnpm lint` pass,
   `pnpm test` passes 173 of 173, and the twelve `tests/financials*.spec.ts` under the lock ran 96
   passed in 39 seconds.
+
+Requests: **TradingView** none. **SEC** none.
+
+### Split-window follow-up (2026-11-08)
+
+The orchestrator's decision of 2026-11-08 ("MCP reads TradingView only to withhold", Decisions)
+closes `mcp-split-window-values`. `get_financials` builds its overview, statistics and dividends
+answers from the whole route answer again, as the screen builds them and as wave 1 did, so the
+screen's split-window and SEC-lag guards withhold the same SEC figures. `withoutTradingViewScan` is
+gone. The code change is in `lib/mcp/financials.ts`, plus the tool description in
+`lib/mcp/tools.ts`. No shared lib changed, so the web and native screens are unchanged and the
+mobile suites were not run.
+
+What the answers say now:
+- MNST (2-for-1 after its Q2 2026 10-Q): the 19 share-based Statistics rows are null in every
+  column, equal to the screen's cells in both periods. `notes` is "SEC filings through Q2 '26
+  predate a stock split. Share-based figures are withheld until the next filing." Valuation ratios
+  answers `split-window` with "SEC filings through Q2 '26 predate a stock split. Ratios return with
+  the next filing." MNST pays no dividend, so Dividend history and the dividends section answer
+  `no-dividends`, as the screen's "No dividends" card and tab do.
+- A payer in a split window (AAPL with TradingView's count doubled, in a test): Valuation ratios and
+  Dividend history answer `split-window`. The dividends section answers the new section reason
+  `split-window`, "AAPL: SEC filings through Q3 '26 predate a stock split. Dividend history returns
+  with the next filing.", where the screen prints its split line in place of the FY table.
+- KO: `notes` is "Current uses Q1 '26, the latest quarter in SEC filings.", as on screen.
+  `currentPeriod` stays in every statistics answer. A filer without a guard has `notes: []`.
+- No answer names a split factor. `describeSplitWindow` writes the line from SEC's latest period;
+  the builders' lines, which carry the factor, are never passed through.
+
+How "no TradingView value is sent" was checked with the scan document back:
+- Code reading. With the scan document present, TradingView reaches computed values through a
+  multi-class issuer's per-class shares and EPS, the three Current scalars, the forward rows and
+  the guards. The per-class figures feed only badged rows (left out) and the `per-class` cards;
+  the scalars and forward rows feed only badged rows. The SEC rows, the lake price and closes
+  (`resolveLakePrice`, `buildPeriodCloseIndex`) and the column labels are SEC's and the lake's; the
+  year shift only joins TradingView's series to SEC periods. `resolveOverviewPrice`, which falls
+  back to TradingView's close, feeds only the TradingView cards, which are not served.
+- A new test replaces the same-answer test. On AAOI, AAPL, KO, JPM, BRK.B, MNST, GOOGL and NVDA,
+  for overview (both periods), statistics (both periods, 20 columns) and dividends, every value the
+  answer sends equals the value sent without the scan document, or is null; only the guards'
+  `notes` and `split-window` cards are added. Without a guard (all but KO and MNST) the two answers
+  are equal. Removing only the quote changes nothing but `omittedRows`.
+- Mutations: sending a badged row's values failed seven tests, the new one included; passing the
+  builders' split line through failed four, among them the sentinel test's new `-for-` check. Both
+  were reverted.
+
+Docs: the module comment and the new helpers' comments; the tool description in
+`lib/mcp/tools.ts` (null, a statistics note, `split-window`); `content/mcp-server.mdx` (withheld,
+not pre-split); financials.md (Values, the card reasons, the dividends line, the source rule and
+its guard bullet, the test bullets, the outcomes table, Known limits of the ratio tabs); the
+verify skill's `features/financials.md`. mcp-server.md, README.md and ARCHITECTURE.md still hold.
+
+Tests:
+- app/procharts: `npx tsc --noEmit` passes; eslint passes on `lib/mcp/financials.ts` and
+  `lib/mcp/tools.ts` (the `.mts` test file is outside the lint tsconfig, as before). prettier finds
+  nothing to change in the changed hunks.
+- `test:mcp-financials` passes 39 of 39 (37 before: two tests replaced, four added).
+  `test:financials-view` 532, `test:financials-route` 39, `test:mcp-backtester` 22,
+  `test:mcp-scanner` 12 and `test:mcp-candles` 9 pass.
+- packages/mcp: `node build.mjs` and `tsc --noEmit` pass. A stdio run of `dist/index.js` against a
+  loopback stub of the fixtures: the description names `split-window`; MNST statistics send 19
+  null rows and the factor-free note, MNST overview Valuation ratios `split-window`, KO statistics
+  the SEC-lag note, AAPL statistics `notes: []`; no answer contains "-for-".
+- e2e under the lock (the PR changes `content/mcp-server.mdx`): the nine
+  `tests/e2e/financials*.spec.ts` and `docs.spec.ts` ran 161 passed and 2 failed in 6.4 minutes.
+  The failures are main's baseline recorded in Review fixes above: `docs.spec.ts:75` (the search
+  finds no `trailing_stop(value)` option) and `:212` (the e2e environment's 503 in the console at
+  390px). All financials tests passed.
+
+Not verified: the live stdio check with a fresh `PROCHARTING_ACCESS_TOKEN` (Checklist — user).
 
 Requests: **TradingView** none. **SEC** none.
