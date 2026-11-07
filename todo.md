@@ -9389,7 +9389,9 @@ One commit per group; a PR merges after CI and before the next one in its stream
   shipped in G1a's verification fixes; native keeps its 50px rule until G5. G2d added the fund
   dividends chart's wrap, the chart labels on TradingView's HTML baselines and the FORECAST chip's
   box: Review — G2d-period-labels. Its verification fixes moved the fund dividends chart onto
-  `LARGE_FRAME`, G2f's "move every row of the frame up 1".)
+  `LARGE_FRAME`, G2f's "move every row of the frame up 1"; round 2 dated SEC periods by the month
+  TradingView files them under and made the gallery's card specimens the app's markup at both
+  ratios.)
 - [ ] G2e Tables: label column 200 under a 548 area; ellipsis; no TV badge or ADR rows; payout grid.
 - [ ] G2f About width by area; AUM badge 17px over the ticks; fund axis formula; range row.
   (The range buttons' inks, hover and 1px border shipped in G1c's verification fixes, round 2. The
@@ -9508,13 +9510,7 @@ One commit per group; a PR merges after CI and before the next one in its stream
   row whose parent has no SEC figure from its nearest shown ancestor, as the industrial one does
   (JPM's Interbank placements & reverse repos and Intangible assets at depth 1 under Total
   assets, TradingView 2). Keeping the empty ancestors alone also moves industrial rows (BRK.B,
-  JPM's industrial balance sheet), so it ships with the template rows here. Found in G2d's
-  verification: TradingView dates a period by the month it files it under, so an end on a month's
-  day 1–7 takes the month before (`readTradingViewFiscalYear`'s filed month). NVDA's Quarterly
-  date lines read Apr 2021, Jul 2021, Oct 2021, Jan 2022, Apr 2022 for quarters ending 2021-05-02,
-  2021-08-01, 2021-10-31, 2022-01-30 and 2022-05-01, where ours print the end month (May 2021, Aug
-  2021, …, May 2022); Snap-on's year to 2026-01-03 reads "Dec 2025" and Cal-Maine's to 2024-06-01
-  "May 2024" (live 2026-11-07). `formatPeriodEndLabel` takes that month for SEC periods.)
+  JPM's industrial balance sheet), so it ships with the template rows here.)
 - [ ] G3o Earnings and Dividends facts: Next/Last, relative dates, session glyph.
 - [ ] G4g Overview by view mode (Banking, Insurance, Other); Capital structure steps. (D2 stores
   no half-year series: a half-year reporter's cards need `<name>_fh_h` with `fiscal_period_fh_h`,
@@ -17725,7 +17721,8 @@ What changed:
   Dividends tab and the Overview Dividend history (`formatRatioPeriodLabel` in
   `statistics-inputs.ts`; the dividend history carries its labelled `columns`) and the guard
   notes ("Current uses Q2 '26") use it. NVDA's FY2026 reads "2025" and its 2027-Q2 "Q2 '26".
-  Ids, joins, filing links and the date line keep SEC's period. `describePeriodRange` speaks the
+  Ids, joins and filing links keep SEC's period; the date line is the month TradingView files the
+  period under (verification fixes, round 2). `describePeriodRange` speaks the
   label's year ("Q2 2026"). MCP's `label` follows the screen, one year behind `id` for such a
   filer (financials.md § MCP).
 - **Fund dividends wrap.** `FundDividendsChart` wraps a label with `useWrappedPeriodLabels`
@@ -17836,10 +17833,6 @@ Tests:
 Not verified / open:
 - Linux: the offsets come from the page's own probe, so the runner's font sets its own; no web
   financials e2e runs in CI, and no Linux render was compared.
-- TradingView dates a period by the month it files it under ("Dec 2025" over Snap-on's year to
-  2026-01-03, "Mar 2026" over its quarter to 2026-04-04, "May 2024" over Cal-Maine's year to
-  2024-06-01); our SEC date line keeps the end month, as the brief decided. A follow-up for G3m (on its line
-  since the verification fixes).
 - Dark theme: the app's label placement does not depend on the theme and was not compared in
   dark. The gallery was: `preview.js` sets the same 12 and 13 in dark, and the overview and
   statements pages ink the light rows at ratios 1 and 2 (8–24 … 266–282 and 298–314 on a card at
@@ -17881,11 +17874,11 @@ change.
   After `preview.js`, each equals the app's SVG attribute for attribute (rects, texts, tspans,
   label rows; 49, 39, 39 and 39 elements) in system Chrome and the headless shell at ratios 1 and
   2. The charts page's note on the 450 specimen now gives the 451 one's numbers.
-- **NVDA quarter date lines** (real, not changed here). Live, NVDA's Quarterly table reads
+- **NVDA quarter date lines** (real; fixed in round 2 below). Live, NVDA's Quarterly table reads
   Q1 '21 "Apr 2021", Q2 '21 "Jul 2021", Q1 '22 "Apr 2022" for quarters ending 2021-05-02,
   2021-08-01 and 2022-05-01, where ours print the end month. The brief kept date lines unchanged,
-  and the rule (an end on a month's day 1–7 takes the month before) is the statements template's
-  to ship: it is on the G3m line now, with Snap-on's and Cal-Maine's years.
+  and the rule (an end on a month's day 1–7 takes the month before) went on the G3m line; round 2
+  ships it here and takes it off that line.
 
 Checks after the fixes:
 - `npx tsc --noEmit` clean; eslint on `chart-frame.ts` clean. `test:financials-view` 535 pass.
@@ -17901,3 +17894,71 @@ Not verified: TradingView's fund chart and the app's in dark (the frame does not
 theme); a Linux
 render; native against TradingView (its fund chart has no phone page on TradingView: SPY's phone
 symbol page draws no dividends chart, and `/financials-dividends/` is not found for a fund).
+
+### Verification fixes, round 2 — G2d-period-labels (2026-11-07)
+
+Both differences were re-measured live first (TradingView logged out, own headless Chromium, 1916).
+- **SEC date lines** (real). TradingView's Statements and Statistics date a period by the month it
+  files it under: an end in a month's first seven days takes the month before. Live: NVDA Q1 '21,
+  Q2 '21 and Q1 '22 read "Apr 2021", "Jul 2021" and "Apr 2022" (quarters to 2021-05-02, 2021-08-01
+  and 2022-05-01); KO Q1 '21 to Q3 '21, Q1 '22, Q2 '22 and Q1 '26 read March, June or September
+  (quarters to 2021-04-02 … 2026-04-03); AAPL Q2 '23 and Q3 '23 read "Mar 2023" and "Jun 2023"
+  (to 2023-04-01 and 2023-07-01). Statistics shows the same pairs (NVDA, KO).
+  `readTradingViewFiledMonth` (statement view model) is now the one rule: `readTradingViewFiscalYear`
+  takes its year, and `formatSecPeriodDateLabel` prints its month on `buildSecAxis` and on
+  Statistics' SEC columns. A TradingView-history period keeps its month-anchored end, and MCP's
+  `periodEnd` stays the ISO end. In the app with the committed fixtures, every rendered SEC header
+  pair equals TradingView's live pair: NVDA 26 quarters and 6 years, KO 29 and 7, on Statements and
+  Statistics; AAPL 27 and 6 on Statements (before: 3, 6 and 2 quarters differed). Native reads the
+  same model. The gallery's KO Statistics table moves Q1 '26 to "Mar 2026". The item is off the G3m
+  line; financials.md (Period names), DESIGN.md (Period cell), mobile.md and the feature map state
+  the rule.
+- **Gallery card specimens without `data-r2`** (real). The listed specimens were hand-drawn, not the
+  app's layout: Debt level and coverage held older figures (overview 26 at 410: first bar y 62,
+  13 tall; the app 50, 25), Financial position a long-term bar 1px off, Valuation and Performance
+  polylines, hover bands at 7 / 131 for the app's 7.5 / 130, and the JPM card five years the
+  fixture does not have. Adding `data-r2` to that markup could not be right, so each is now the
+  app's own SVG, captured with the committed fixtures: AAOI at 1916, 1100, 800 and 390 windows
+  (the 350 card in the headless shell), hovered on the specimen's column, Revenue and Earnings
+  switched to Quarterly, AAOI without its quote document, AAPL, JPM and TSM, and an all-null AAOI
+  and TSM for the empty cards. Classes, rule rows and label boxes take the gallery's form, and every
+  attribute the app lays out differently at a ratio of 2 goes into `data-r2`. Replaced: overview 1,
+  2, 4–19, 26, 29 and 33; charts 0–3, 15–17, 19, 20, 38 and 42–46 (36 specimens).
+  - After `preview.js`, each equals the app's SVG attribute for attribute, texts and label
+    baselines included, in system Chrome at ratios 1 and 2 (the 350 card in the shell at 1 and 2).
+  - Eight carry no `data-r2` because the app draws them the same at 2 apart from rule rows and
+    label baselines, which `preview.js` sets: AAOI's Valuation ratios (overview 1, charts 15 and
+    16) and the empty cards (charts 3, 17, 20, 38 and 46).
+  - Charts 41 (Revenue to profit conversion, empty) stays as drawn. The card never draws an empty
+    waterfall: without cost of goods sold, gross profit or operating income it shows the
+    unavailable line (`buildRevenueConversionCard`), so there is no app markup to copy. It holds
+    rules and labels only, which `preview.js` places at each ratio.
+  - The JPM Performance specimen now draws the fixture's two years (2024 and 2025, margins 32.93%
+    and 31.27% on a 30.0–33.2% axis); its name and note say so. The tooltips of charts 1 (Debt
+    214.72 M, free cash flow −353.58 M, cash 206.14 M) and 16 (P/S 6.14) carry the app's figures on
+    the app's column centres. Spec notes: Valuation's plot 667.16, EPS's 661.69.
+  - The same cause in specimens the first round covered: its `data-r2` compared geometry only.
+    Overview 21, 23, 24 and 32 kept the ratio-1 connector dash at 2 (at 410: "3 1.963" for the
+    app's "3 1.944"), and charts 39 and 40 kept their wrapped label's tspans and charts 40 its band
+    at x 436.43 and 238.05 (the app 436.44 and 238.06). Those attributes now carry `data-r2`. The
+    covered card specimens re-checked against the app at both ratios: overview 0, 20–25, 27, 28,
+    30–32 and 34, charts 18, 36, 37, 39 and 40 equal; overview 3 draws the same boxes as rects and
+    its wrapped label as three texts.
+  - Every class the app markup brought in has its `preview.css` rule (`is-category` has none in
+    the app either: it only marks category labels). Charts 19 and 45 lost "(TradingView capture)"
+    from their state labels: they are the app's markup now. Valuation ratios, a dot plot (Revenue,
+    Annual) and AAPL's Dividend history were looked at in light and dark (overview 1, 10 and 14).
+
+Checks after round 2:
+- `npx tsc --noEmit` clean; eslint on the two view models clean. `test:financials-view` 537 pass
+  (new: the date line rule with NVDA, KO and AAPL; Statistics' SEC date lines);
+  `test:mcp-financials` 24, `test:financials-route` 39 and `test:design-token-parity` pass.
+- app/mobile: `pnpm typecheck` and `pnpm lint` clean, `pnpm test` 173 pass; the mobile Financials
+  e2e (12 specs, under the mobile-e2e lock) 96 pass.
+- The nine `financials*.spec.ts` under the app-e2e lock: 162 passed.
+- Selenium (headless Chrome, under its lock) against Playwright's system Chrome at 1916 × 895:
+  overview 4, 6, 8, 15, 19 and 26, charts 1, 16 and 44, and the KO Statistics table, 0 pixels apart.
+
+Not verified: the other replaced specimens in dark (their markup carries no theme values; the
+colours are the page's tokens); AAPL's Statistics date lines live (its Statements were; the rule is
+shared); a Linux render.

@@ -5246,8 +5246,11 @@ public earnings pages):
   (WCAG 2.4.11). The header's own period links never scroll the table vertically. A period link
   that takes keyboard focus under the frozen label column scrolls the table sideways until the
   link and its focus ring clear the column.
-- Period cell: an 18px document glyph, the year, then the period-end date under it. The period
-  name links to that period's SEC filing when the table's source is SEC. When the source is
+- Period cell: an 18px document glyph, the year, then the period-end date under it. An SEC
+  period's date is the month TradingView files it under: an end in a month's first seven days
+  takes the month before (NVDA's quarter to 2021-05-02 "Apr 2021", KO's to 2026-04-03 "Mar 2026";
+  Statistics the same). The period name links to that period's SEC filing when the table's source
+  is SEC. When the source is
   TradingView it is static, with no glyph, and the date line is the month-anchored period end, as
   on Statistics (`financials-statements.html`, TSM). TTM has no date line. Segments' cells are the
   fiscal year alone, static with no date line: the quote document carries only the year.

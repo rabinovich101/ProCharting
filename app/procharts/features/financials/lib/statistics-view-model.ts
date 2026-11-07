@@ -33,7 +33,7 @@ import {
 import type { FinancialsReady } from '../../../types/financials.ts';
 import { readSourceReadiness } from './financials-poll.ts';
 import { readQuoteDocument } from './quote-document.ts';
-import { formatPeriodEndLabel } from './statement-view-model.ts';
+import { formatPeriodEndLabel, formatSecPeriodDateLabel } from './statement-view-model.ts';
 import {
   buildSecLagNote,
   buildSplitWindowNote,
@@ -167,8 +167,12 @@ const buildColumns = (
       id: entry.id,
       kind: 'period',
       label: formatRatioPeriodLabel(inputs, entry, period),
-      // A TradingView period's end is month-anchored (listTradingViewPeriodEnds): "Dec 2025" too.
-      dateLabel: formatPeriodEndLabel(entry.end),
+      // An SEC period reads the month TradingView files it under, as Statements; a TradingView
+      // period's end is month-anchored (listTradingViewPeriodEnds): "Dec 2025" too.
+      dateLabel:
+        inputs.source === 'sec'
+          ? formatSecPeriodDateLabel(entry.end)
+          : formatPeriodEndLabel(entry.end),
     }),
   ),
   {

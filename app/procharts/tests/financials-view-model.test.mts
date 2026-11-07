@@ -8,6 +8,7 @@ import {
   listPeriodModes,
   listStatementKinds,
   findTradingViewYearShift,
+  formatSecPeriodDateLabel,
   readStatementTemplate,
   readTradingViewFiscalYear,
 } from '../features/financials/lib/statement-view-model.ts';
@@ -695,7 +696,7 @@ test("SEC periods carry TradingView's year labels: a year from its end, a quarte
   assert.equal(findTradingViewYearShift(calMaine), 1);
 
   // NVDA, as TradingView's Statements: Annual ends 2023, 2024, 2025 (SEC's FY2024 to FY2026) and
-  // Quarterly Q1 '26, Q2 '26 (SEC's 2027-Q1 and 2027-Q2). Ids and date lines stay SEC's.
+  // Quarterly Q1 '26, Q2 '26 (SEC's 2027-Q1 and 2027-Q2). Ids stay SEC's.
   const nvda = loadResponse('nvda');
   const lastPeriods = (model: StatementTableModel) =>
     model.columns.filter((column) => column.kind === 'period').slice(-3);
@@ -727,6 +728,38 @@ test("SEC periods carry TradingView's year labels: a year from its end, a quarte
       ['FY2025', '2025'],
     ],
   );
+});
+
+test('An SEC date line is the month TradingView files the period under', () => {
+  // TradingView's Statements and Statistics, live 2026-11-07: an end on a month's day 1-7 is
+  // dated by the month before.
+  assert.equal(formatSecPeriodDateLabel('2021-05-02'), 'Apr 2021'); // NVDA's Q1 '21
+  assert.equal(formatSecPeriodDateLabel('2026-01-03'), 'Dec 2025'); // Snap-on's 2025
+  assert.equal(formatSecPeriodDateLabel('2024-06-01'), 'May 2024'); // Cal-Maine's 2023
+  assert.equal(formatSecPeriodDateLabel('2026-01-25'), 'Jan 2026'); // NVDA's 2025
+  assert.equal(formatSecPeriodDateLabel('2024-06-08'), 'Jun 2024');
+  assert.equal(formatSecPeriodDateLabel('2025'), null);
+  const dateLines = (name: string, ids: string[]) => {
+    const model = buildModel(loadResponse(name), 'income', 'quarterly');
+    return ids.map((id) => {
+      const column = model.columns.find((candidate) => candidate.id === id)!;
+      return [id, column.label, column.dateLabel];
+    });
+  };
+  assert.deepEqual(dateLines('nvda', ['2022-Q1', '2022-Q2', '2022-Q3', '2023-Q1']), [
+    ['2022-Q1', "Q1 '21", 'Apr 2021'],
+    ['2022-Q2', "Q2 '21", 'Jul 2021'],
+    ['2022-Q3', "Q3 '21", 'Oct 2021'],
+    ['2023-Q1', "Q1 '22", 'Apr 2022'],
+  ]);
+  assert.deepEqual(dateLines('ko', ['2021-Q3', '2026-Q1']), [
+    ['2021-Q3', "Q3 '21", 'Sep 2021'],
+    ['2026-Q1', "Q1 '26", 'Mar 2026'],
+  ]);
+  assert.deepEqual(dateLines('aapl', ['2023-Q2', '2023-Q3']), [
+    ['2023-Q2', "Q2 '23", 'Mar 2023'],
+    ['2023-Q3', "Q3 '23", 'Jun 2023'],
+  ]);
 });
 
 // ---------------------------------------------------------------------------------------------

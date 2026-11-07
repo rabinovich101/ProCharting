@@ -3148,9 +3148,12 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     year less the filer's `findTradingViewYearShift`, read from its newest year end (NVDA's
     `2027-Q2` "Q2 '26"). Statistics, the Overview cards, the Dividends tab, the guard notes
     (`formatRatioPeriodLabel`) and a chart's accessible name (`describePeriodRange`, which writes
-    out the label's year) say the same. Ids, joins, filing links and the date line keep SEC's
-    period ("Jan 2026" under NVDA's "2025"). TradingView dates a year ending in a month's first days
-    by the month before ("Dec 2025" over Snap-on's 2025); our date line keeps the end month.
+    out the label's year) say the same. Ids, joins and filing links keep SEC's period. The date line
+    on Statements and Statistics is the month TradingView files the period under
+    (`formatSecPeriodDateLabel`): its end month, or the month before for an end in a month's first
+    seven days (live 2026-11-07: NVDA's quarter to 2021-05-02 "Apr 2021", KO's to 2026-04-03 "Mar
+    2026", AAPL's to 2023-04-01 "Mar 2023", Snap-on's year to 2026-01-03 "Dec 2025"; NVDA's "2025"
+    over "Jan 2026"). A TradingView period keeps its month-anchored end.
   - **Chart.** A hand-built SVG of 7 periods per page, with five grid rules and zero always on
     one, on the value axis over every column ([Value axis](#the-view)). Bar geometry and ticks match
     the gallery specimens; the hover tooltip is portalled to `.chart-terminal`.

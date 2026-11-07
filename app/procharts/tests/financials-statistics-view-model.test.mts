@@ -221,6 +221,21 @@ test("NVDA's SEC columns read TradingView's labels; their ids stay SEC's", () =>
   );
 });
 
+test('SEC date lines are the month TradingView files a period under, as on Statements', () => {
+  const dateLines = (name: string, ids: string[]) => {
+    const { columns } = buildTable(loadReadyFixture(name), 'quarterly');
+    return ids.map((id) => columns.find((column) => column.id === id)?.dateLabel);
+  };
+  // TradingView's Statistics, live 2026-11-07: NVDA's quarters to 2021-05-02 and 2022-05-01, KO's
+  // to 2026-04-03.
+  assert.deepEqual(dateLines('nvda', ['2022-Q1', '2023-Q1', '2027-Q2']), [
+    'Apr 2021',
+    'Apr 2022',
+    'Jul 2026',
+  ]);
+  assert.deepEqual(dateLines('ko', ['2022-Q1', '2026-Q1']), ['Mar 2022', 'Mar 2026']);
+});
+
 test('Quarterly: 40 rows (Key stats keeps one), quarter labels, the same Current column', () => {
   const annual = buildTable(aaoi, 'annual');
   const quarterly = buildTable(aaoi, 'quarterly');

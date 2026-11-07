@@ -539,7 +539,10 @@ The support helpers:
   pagers return and the SVG is 72 narrower. NVDA's columns read TradingView's labels: Annual
   2020 to 2025 (SEC's FY2021 to FY2026, each over its "Jan" date line, the chart named "Income
   statement, annual, 2020 to 2025") and Quarterly ending "Q1 '26", "Q2 '26" (SEC's 2027-Q1 and
-  2027-Q2), as TradingView's Statements and our Earnings tab.
+  2027-Q2), as TradingView's Statements and our Earnings tab. A date line is the month TradingView
+  files the period under: NVDA's Q1 '21, Q2 '21 and Q1 '22 (quarters to 2021-05-02, 2021-08-01 and
+  2022-05-01) read "Apr 2021", "Jul 2021" and "Apr 2022", KO's Q1 '26 (to 2026-04-03) "Mar 2026",
+  on Statements and Statistics.
 - **Focus under the sticky header:** `shiftTabOntoCoveredControl` (support file) scrolls a row
   control wholly under the stuck header, focuses the next one with `preventScroll`, and presses the
   real Shift+Tab. Never `locator.focus()` or `click()` the target: Playwright's own scroll would
