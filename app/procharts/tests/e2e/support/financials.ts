@@ -474,6 +474,29 @@ export const readGapRightOfLabelColumn = (control: Locator) =>
   });
 
 /**
+ * The frozen column's seam on a table row (TradingView's: a 5px strip at the label column's edge
+ * with a 0 0 6px shade, clipped to the 20px past the edge and to its row): where the filler cell
+ * that holds it sits against the label cell, and the strip's computed box. `null` for a row
+ * without a filler cell (a Statistics group caption spans it).
+ */
+export const readSeam = (row: Locator) =>
+  row.evaluate((element) => {
+    const lead = element.querySelector('.lead')!;
+    const fill = element.querySelector('.fin-fill');
+    if (!fill) return null;
+    const strip = getComputedStyle(fill, '::after');
+    const gap = fill.getBoundingClientRect().left - lead.getBoundingClientRect().right;
+    return {
+      gap: Math.round(gap * 100) / 100,
+      position: getComputedStyle(fill).position,
+      content: strip.content,
+      shadow: strip.boxShadow,
+      clip: strip.clipPath,
+      box: [strip.left, strip.width, strip.top, strip.bottom],
+    };
+  });
+
+/**
  * Shift+Tab onto a row control the pinned header row covers, as when tabbing back up a scrolled
  * table (WCAG 2.4.11, Focus Not Obscured). The scroller puts `target` wholly under the stuck
  * header, `next` (the control after it) takes focus without scrolling, and the real key moves
@@ -564,8 +587,8 @@ export const readLabelBoxTops = (chart: Locator, selector: string, lineHeight: n
 
 /**
  * The payout history's scroller and its head and first row, box model only (no text metric):
- * each cell's content top under its row's top, the head's first box and its track, and whether a
- * head is cut.
+ * each cell's content top under its row's top (the head's after Ex-dividend date), how far
+ * Ex-dividend date's box sits off its centred place, its box and track, and whether a head is cut.
  */
 export const readPayoutLayout = (history: Locator) =>
   history.evaluate((element: HTMLElement) => {
@@ -577,12 +600,17 @@ export const readPayoutLayout = (history: Locator) =>
       });
     const [head, firstRow] = rows;
     const exDate = head.children[0].getBoundingClientRect();
+    // Centred above a 5px margin in the head's 48 between its rules: its top from its own height,
+    // which is the font's normal line, so no platform's metric is pinned.
+    const centredTop = head.getBoundingClientRect().top + 1 + (48 - 5 - exDate.height) / 2;
+    const exDateOffCentre = Math.round((exDate.top - centredTop) * 100) / 100;
     return {
       clientWidth: element.clientWidth,
       scrollWidth: element.scrollWidth,
       scrollbarHeight: element.offsetHeight - element.clientHeight,
       rowWidth: head.getBoundingClientRect().width,
-      headTops: contentTops(head),
+      headTops: contentTops(head).slice(1),
+      exDateOffCentre,
       rowTops: contentTops(firstRow),
       exDateInset: Math.round((exDate.left - head.getBoundingClientRect().left) * 100) / 100,
       exDateWidth: Math.round(exDate.width * 100) / 100,

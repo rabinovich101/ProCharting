@@ -188,8 +188,8 @@ test.describe('signed in', () => {
 
   // TradingView (AAPL in-chart, re-measured 2026-11-07 at windows 1101, 901 and 801): the row is at
   // least 774 wide, 604 under a 548 area, in a scroller as wide as the area with no bar; the head's
-  // Ex-dividend date sits at +14 in a box one track wide from +20, its other heads at +10; a row's
-  // date at +9 and its other cells at +11.
+  // Ex-dividend date centred above a 5px margin (+14 on macOS) in a box one track wide from +20,
+  // its other heads at +10; a row's date at +9 and its other cells at +11.
   test("the payout history scrolls inside the area at TradingView's minimum rows", async ({
     page,
   }) => {
@@ -211,7 +211,8 @@ test.describe('signed in', () => {
         clientWidth: windowWidth - 350,
         scrollWidth: rowWidth,
         scrollbarHeight: 0,
-        headTops: [14, 10, 10, 10, 10],
+        headTops: [10, 10, 10, 10],
+        exDateOffCentre: 0,
         rowTops: [9, 11, 11, 11, 11],
         exDateInset: 20,
         cutHeads: [],

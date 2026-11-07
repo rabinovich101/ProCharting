@@ -2611,6 +2611,7 @@ components-admin:
     lastRow: "no rule under a table's last row (a transparent border, as TradingView's)"
     valueColumn: "80px on a 96px pitch, right-aligned"
     typography: "{typography.caption} at leading 18px"
+    content: "label and values on 18px lines 8.5 under the row's top, where TradingView centres its title box in the 39 above the rule (text at +8.5 at a ratio of 1, +9 at 2; a YoY line and the caption at +26.5)"
     rule: "1px {colors-financials.fin-rule}"
   financials-table-row-hover:
     backgroundColor: "{colors-financials.fin-table-row-hover}"
@@ -2629,7 +2630,9 @@ components-admin:
     textColor: "{colors-financials.fin-ink-muted}"
     placement: "Statistics' guard notes: frozen column, first under the header; wraps, never ellipsed. ADR tables have none (TradingView's head reads only Currency: USD)"
   financials-seam:
-    shadow: "6px 0 6px -6px {colors-financials.fin-seam}, once scrolled"
+    shadow: "0 0 6px {colors-financials.fin-seam} from a 5px strip at the label column's edge, twice its row's height, once scrolled off the oldest end"
+    clip: "the 20px past the edge and the row: a body row's whole height, its rule included; the head's 48 between its rules; none on a Statistics group caption"
+    holder: "the 0-wide filler cell after the label, sticky at the label column's width"
   financials-source-badge:  # native period tables only until G5; the web draws none (TradingView has none)
     typography: "{typography.micro-cap}"
     border: "1px {colors-financials.fin-rule-strong}"
@@ -2654,7 +2657,7 @@ components-admin:
     row: "40px; head 50px between two 1px {colors-financials.fin-rule}, {colors-financials.fin-ink-muted}"
     tracks: "20% 20% 20% 13% 7% 1fr (Amount right-aligned in track 4, Frequency in track 6 at 32px: 32 past 80%)"
     minWidth: "774px, 604px under a 548 analysis area and at a ≤567px window; the list scrolls sideways under it with no scrollbar"
-    textTops: "a row's date at +9 (normal line), its other cells at +11 (18px lines); the head's Ex-dividend date at +14 on a normal line in a box one track wide from +20 (it runs 20 into the next track and stays on one line), the other heads at +10"
+    textTops: "18px lines: a row's date at +9, its other cells at +11, the other heads at +10; the head's Ex-dividend date centred on a normal line above a 5px margin (+14, +14.25 at a ratio of 2) in a box one track wide from +20 (it runs 20 into the next track and stays on one line), the other heads at +10"
     phone: "a ≤767px window: the row at least 604px (774 at 568–767), scrolling sideways"
     rows: "every distribution of the source, newest first, no Show more"
     note: "{typography.body-dense} at leading 18px, {colors-financials.fin-ink-muted}, padding 0 20px 9px"
@@ -4805,9 +4808,10 @@ hovers `#303030` since early November, which the grey-ramp follow-up in todo.md 
   re-measured 2026-11-07, AAPL at windows 801 to 1916 and SPY at 801 to 1916): the row is at least
   774 wide, 604 under a 548 area, and a wider area stretches it; under its minimum the list
   scrolls sideways inside the area with no scrollbar (AAPL: 751 wide over 774 at 1101, 551 over
-  774 at 901, 451 over 604 at 801). Text tops: the head's Ex-dividend date at +14 on a normal line,
+  774 at 901, 451 over 604 at 801). Text tops: the head's Ex-dividend date at +14, centred on a normal line above a 5px margin,
   in a box one track wide from +20 that runs 20 into the next track, so it stays on one line; the
-  other heads at +10; a row's date at +9 on a normal line and its other cells at +11 on 18px lines.
+  other heads at +10; a row's date at +9 and its other cells at +11, on 18px lines (at a ratio of 2
+  the text sits half a pixel lower, +14.25, +10.5, +9.5 and +11.5, as TradingView's).
 - Statement row (Statements tab; TradingView's in-chart row measured 2026-10-24 and 2026-10-26,
   each width loaded fresh):
   - The statement pills (Income statement, Balance sheet, Cash flow) and the Annual | Quarterly
@@ -5278,8 +5282,12 @@ public earnings pages):
   Statistics at areas 547 and 548, AAPL's Dividends and Earnings and JPM's Statements at 451) and
   at phone width (Phone above). A desktop window from 768 to 897 therefore takes 200, so at 801
   the newest columns show beside it. A label wider than the column less its 20 and 12 insets ends
-  in an ellipsis. Once the table scrolls horizontally, a `fin-seam` shade separates it; the seam is
-  a light rule in light and a dark shade in dark.
+  in an ellipsis. Once the table scrolls off its oldest end, a `fin-seam` shade separates it, as
+  TradingView draws it (re-measured 2026-11-07, AAOI and JPM at 801 and 1916, both themes): a 5px
+  strip at the column's edge, twice its row's height, casts a 0 0 6px shade clipped to the 20px past
+  the edge and to its row (a body row's whole height, its rule included; the head's 48 between its
+  rules), so the shade is even down the row. It reads as a light rule in light and darkens only the
+  rules in dark. A Statistics group caption has none.
 - Rows are 40px; a row with a YoY line is 56px. Negative values are signed with U+2212 and never
   coloured. YoY is coloured.
 - A charted row takes the highlight fill and a 4px inset accent in its series colour, and hover

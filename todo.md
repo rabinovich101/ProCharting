@@ -9361,11 +9361,15 @@ One commit per group; a PR merges after CI and before the next one in its stream
   read `--color-cold-gray-750` `#303030` (G1b read `#2b2b2b` on 2026-10-27) and
   `--color-cold-gray-800` `#222` (G1c read `#1a1a1a`), in both themes. G6c took the dark row rule
   (`--fin-rule` `#303030`: statement, Statistics and payout history rows and the table head, JPM,
-  AAOI and KO at 1916 and 801). Still at the old values: the dark chart grid (TradingView
-  `rgb(34, 34, 34)` at 1916 and 801, ours `--fin-chart-grid` `#1a1a1a`), the resting pills (border
-  `rgb(34, 34, 34)`), and whatever else reads those two steps: `--fin-fill`, `--fin-fill-hover`,
-  `--fin-edge`, `--fin-rule-soft`, `--fin-logo-bg`, the segment track and `--fin-tooltip-bg`
-  (`#2b2b2b` in both themes). Re-measure each element before moving its token.
+  AAOI and KO at 1916 and 801). The dark chart grid already reads `#222` (`--fin-chart-grid`, re-measured
+  2026-11-06). G2e
+  took the rest of the `#222` step (AAOI and SPY at 1916, dark: every element TradingView paints in
+  that step reads `rgb(34, 34, 34)`, none `rgb(26, 26, 26)`): `--fin-fill` (pills and their border,
+  the segment track, the skeleton, the forecast hatch), `--fin-rule-soft`, `--fin-logo-bg`,
+  `--fin-row-hover` and `--fin-region-0`. Still at the old values, not measured: `--fin-fill-hover`
+  (TradingView's pill hover reads `#303030`), `--fin-edge`, `--fin-tooltip-bg` and
+  `--fin-common-tip-bg` (`#2b2b2b`), and the column hover band `--fin-hover-band`
+  (`rgba(26, 26, 26, 0.5)`). Re-measure each element before moving its token.
 - [x] G1d Radii: quiet card 12; the view frame's top-right corner 4 (`0 4px 0 0`).
 - [x] G1e Analysis area = window − 350 (TradingView's 3px gap: our 4px gutter shares its last pixel
   with the pages box's border); area thresholds 548, 958, 1214, 1854; side gap 20/40/100. Carried,
@@ -9392,7 +9396,11 @@ One commit per group; a PR merges after CI and before the next one in its stream
   `LARGE_FRAME`, G2f's "move every row of the frame up 1"; round 2 dated SEC periods by the month
   TradingView files them under and made the gallery's card specimens the app's markup at both
   ratios.)
-- [ ] G2e Tables: label column 200 under a 548 area; ellipsis; no TV badge or ADR rows; payout grid.
+- [x] G2e Tables: label column 200 under a 548 area; ellipsis; no TV badge or ADR rows; payout grid.
+  (It also took D3's after-the-rebase items: no rule under the last row, the caption on every
+  Quarterly YoY row and after a chevron, row text on TradingView's device rows at a ratio of 2, the
+  frozen column's seam; and the dark #222 fills and W5's Earnings specimen widths: Review —
+  G2e-tables.)
 - [ ] G2f About width by area; AUM badge 17px over the ticks; fund axis formula; range row.
   (The range buttons' inks, hover and 1px border shipped in G1c's verification fixes, round 2. The
   brief's "1M 57.44" was TradingView's width, so ours match only after that fix. The brief's
@@ -17962,3 +17970,131 @@ Checks after round 2:
 Not verified: the other replaced specimens in dark (their markup carries no theme values; the
 colours are the page's tokens); AAPL's Statistics date lines live (its Statements were; the rule is
 shared); a Linux render.
+
+## Review — G2e-tables
+
+Two commits. The first (0c02893b) built the brief's items; a usage limit cut its session off before
+the checks and this entry, and the second finishes it: it keeps the uncommitted edits it found
+after checking each one, adds D3's last item (the seam) and the specimens still out of date, and
+runs every check on the finished tree. Built on D3 at 4773b03b (`git diff 4773b03b...HEAD`).
+
+What changed (web, gallery, docs; native code is untouched):
+- **Label column.** `--fin-label-column-width` is 200 under a 548 analysis area
+  (`@container fin-view (width < 548px)`, TradingView's `@container content-container
+  (min-width: 548px)`), 370 from 548, and 200 at a ≤767 window as before. Every period table reads
+  it; the JPM banking tables too, so at 801 their newest columns show beside it.
+- **Ellipsis and Show definition.** `.fin-term-label` ellipsizes (`min-width: 0`). At rest
+  `.fin-define` is 0 wide (still focusable); it is revealed 22 wide, 2 after the label, on row hover
+  under `@media (min-width: 768px) and (any-hover: hover)`, always under `(min-width: 768px) and
+  (hover: none)`, and on focus or an open sheet at every width. In a 200 column a long label is 168
+  at rest and 144 on hover, as TradingView's.
+- **No "TV" badge, no ADR note.** Statements and Statistics draw no source badge and no
+  "USD · per ADR" row; the view models set `unitNote` to `null` (native still reads the field; G5c
+  removes it with the unread `isDepositaryReceipt` inputs). `badgeSource` and `badge` stay in the
+  models: `get_financials` filters on them.
+- **Payout history** (Dividends and the fund Profile). The row is at least 774 wide, 604 under a
+  548 area and at a ≤567 window; `.fin-history` scrolls sideways with its bar hidden. Ex-dividend
+  date sits in a box one track wide from +20 (margin 0 −20 5px 20), centred on a normal line above
+  a 5px margin, as TradingView's first column; the other heads, a row's date and its other cells
+  hang on 18px lines at +9 (head), +9 and +11. The ≤767 wrap rule is gone.
+- **Statement tables** (D3's items 2–4). No rule under a table's last row (`.is-open-end`); in
+  Quarterly every YoY row carries "YoY growth", charted or not; after a chevron it starts 16 in,
+  under the label.
+- **Row text at a ratio of 2** (D3's item 5). Row content hangs on 18px lines 8.5 under the row's
+  top (`.fin-table tbody .fin-row > :is(.lead, .num)`, was the 18.06 input leading 9 under it). At a
+  ratio of 2 the labels and captions now land on TradingView's device rows.
+- **The frozen column's seam** (D3's item 6). It was a `6px 0 6px -6px` box-shadow on each label
+  cell, which fades at every row's top and bottom and never covers the rule. It is now
+  TradingView's: once the block is `.is-scrolled`, the filler cell (`.fin-fill`, 0 wide once the
+  table scrolls) turns sticky at `--fin-label-column-width` and draws a 5px strip at the column's
+  edge as its `::after`, twice its row's height, `box-shadow: 0 0 6px var(--fin-seam)`,
+  `clip-path: inset(24px -20px 24px 5px)`: the shade is even down the row and over its rule, the
+  head's covers the 48 between its rules, and a Statistics group caption (it spans the filler) has
+  none. The gallery's scrolled period tables took the app's filler cell (`.pc-fin-fill`: 373 body
+  rows and 46 heads in 47 tables on the statements, statistics, earnings-dividends and segments
+  pages, and the class on the two filler cells the segments table already had; the 34 Statistics
+  captions' colspans grew by 1; the two `fs-clip-*` rules moved from `:nth-child(2)` to `(3)`).
+- **Dark fills.** `--fin-fill`, `--fin-rule-soft`, `--fin-logo-bg`, `--fin-row-hover` and
+  `--fin-region-0` are `#222` (were `#1a1a1a`), in globals.css and tokens.css. The grey-ramp line
+  above lists what stays.
+- **Gallery.** The four pages redrawn as the app; the 451 statements specimen is scrolled to its
+  newest end by script (`data-scroll-end`) instead of a hand-clipped column; W5's Earnings
+  specimens (EPS annual and quarterly, Revenue annual and quarterly, the hover, the 1100 and the
+  no-coverage EPS) are the app's SVGs at 1916 and 1100 with `data-r2`.
+- **Docs.** DESIGN.md (row sources, table row content and seam, payout history, label column,
+  Show definition, the dark tokens),
+  financials.md (Label column, Last row and captions, Table: row content and seam, Payout
+  geometry), the verify feature map.
+
+Live re-measurements (TradingView in-chart, logged out, fresh load per width; 2026-11-07):
+- AAOI Statistics: `--tv-financials-table-title-min-width` 200 at windows 767, 801 and 897 (areas
+  417, 451, 547), 370 at 898, 901 and 1916 (548, 551, 1566). Total common shares outstanding
+  (218.33 wide) is a 168 box with an ellipsis at rest in the 200 column; on row hover 144 with the
+  22 glyph at x 166 (801); at 901 the glyph is at 240.33; at 767 it never shows.
+- NYSE:TSM Statements, Statistics and Dividends: no text matching ADR or depositary; the head reads
+  "Currency: USD". NASDAQ:GOOGL per-share rows: plain labels, Basic EPS 10.91 for 2025.
+- Payout history (AAPL Dividends, SPY Profile): the scroller is 751 over a 774 row at 1101, 551
+  over 774 at 901, 451 over 604 at 801, 1526 at 1916 and 951 at 1301; phone pages 402 → 604 and
+  767 → 774. Text tops from the row: head 14 and 10, rows 9 and 11 at a ratio of 1; 14.25, 10.5,
+  9.5 and 11.5 at 2. Ex-dividend date 109.33 wide, on one line at every width.
+- JPM Statements at 801 and 1916, ratios 1 and 2, both themes: last rows' bottom border
+  rgba(0, 0, 0, 0); captions at x 56 (1916) and 36 (801) after a chevron; label text at +8.5 (16.5
+  tall at a ratio of 2, +9).
+- Seam (AAOI Statistics and JPM Statements, 801 and 1916, both themes): per row a sticky 0-wide box
+  at x 200 (390 at 1916) holds a 20px overflow-hidden wrap and a 5px box at x 195, top and bottom
+  −h/2, `box-shadow` rgb(235, 235, 235) / rgb(0, 0, 0) `0 0 6px`; the head's wrap is the 48 between
+  its rules; group captions have none. Pixels at 801, light: 247 249 251 253 253 254 from x 200 on
+  every row line, 239 240 241 242 241 241 on the rule; dark rule 29 34 39 42 45 46.
+- Dark (AAOI and SPY at 1916): pills, segment track, logos, fund rows, holdings hover and region
+  polygons all paint rgb(34, 34, 34); nothing paints rgb(26, 26, 26).
+
+Corrected against the brief:
+- The head's Ex-dividend date: the brief's `padding-top: 4px` gives +14 at both ratios; TradingView
+  reads 14.25 at a ratio of 2, which is its own box (align-self center, line-height normal, a 5px
+  bottom margin). Ours is that box now.
+- A row's date: the brief's "centred above a 5px margin, (40 − 5 − 17) / 2" would read 9.25 at 2;
+  TradingView reads 9.5, an 18px line 9 under the top. Ours is that line.
+- D3's item 5 named `.fin-table .lead`; the cause was the whole row's content (the 18.06 leading
+  9 under the top), so the rule covers the label and the value cells.
+
+Dropped: the YoY caption's box width (part of D3's item 3). TradingView's caption element is as
+wide as its label (76.78 for Total assets, 220.23 for Cash flow from investing activities: they
+share a container sized to the label), ours as wide as the column. The caption's x and ink are
+equal (ink compare at ratios 1 and 2), so nothing changes.
+
+Checks:
+- TradingView against the app (temporary capture spec under the app-e2e lock, deleted): JPM's
+  income statement at 801 in chrome1 light and dark and chrome2 light, rows compared at their top,
+  middle and rule lines over the seam's first 8 px: 28 of 30 equal in each; the two others are a
+  value's ink under the seam and a rule whose row differs (TradingView has a row ours hides).
+  Label ink rows equal on all 15 rows both pages show (JPM, 801 and 1916, ratios 1 and 2). Payout
+  text tops equal TradingView's at 801 and 1916, ratios 1 and 2.
+- A replica of TradingView's seam structure against ours in one page: 0 pixels apart in chrome1,
+  chrome2 and the headless shell, both themes (the old box-shadow: up to 19 levels).
+- Gallery before against after (chrome1, full pages, both themes): the same page sizes; the
+  changes sit in the seam bands and a few 1-level glyph pixels; the dark lead rules now read the
+  token's 48 (47 before, under the old shadow). The gallery's 451 specimen draws TradingView's seam
+  values above at both ratios. The gallery's payout rows (stock Dividends and fund Profile, two
+  tables each) read the app's and TradingView's text tops: 14/10 and 9/11 at a ratio of 1,
+  14.25/10.5 and 9.5/11.5 at 2.
+- app/procharts: `npx tsc --noEmit` clean; eslint on the 13 changed ts/tsx files 0 errors (141
+  warnings, the specs' non-null assertions; the 4 changed `.mts` unit tests sit outside eslint's
+  tsconfig project, as on main). `test:financials-view` 537 pass; `test:design-token-parity`,
+  `test:mcp-financials` (24) and `test:financials-route` pass.
+- The nine `financials*.spec.ts` under the app-e2e lock: 167 passed. New in this round: the seam
+  test in financials.spec.ts (801: a row's and the head's strip, none at the oldest end) and the
+  801 Statistics test's seam and caption checks; the dark-theme test reads the seam from the
+  filler cell; `readPayoutLayout` checks Ex-dividend date's centring from its own height (no
+  platform metric) and the other heads' tops.
+- app/mobile: `pnpm typecheck` and `pnpm lint` clean, `pnpm test` 173 pass; the mobile Financials
+  e2e (12 specs, under the mobile-e2e lock) 96 pass.
+- Selenium (headless Chrome, under its lock) against Playwright's system Chrome: the app's JPM
+  snapshot at 801 0 pixels apart, at 1916 4; the gallery's statistics page 9 and earnings page 56
+  (none over 32 levels: antialiasing); the gallery's 451 statements section 0 inside its frame
+  (its note's monospace `code` lines differ, the two browsers' fonts).
+
+Not verified: native (G5 owns its badge, note row and tables); the seam on the fund Holdings and
+Returns tables (they keep the box-shadow; not measured); `--fin-fill-hover`, `--fin-edge`, the
+tooltip fills and `--fin-hover-band` in dark; a Linux render; the YoY caption's box width; the seam
+at phone width against TradingView's phone pages (measured in-chart only, 801 and 1916); Safari
+(the sticky 0-wide filler cell with its clipped `::after` is rendered in Chromium only).

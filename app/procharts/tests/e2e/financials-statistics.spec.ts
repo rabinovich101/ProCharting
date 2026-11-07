@@ -10,6 +10,7 @@ import {
   readOldScannerFinancialsFixture,
   readPendingFinancialsFixture,
   readPrePhase4FinancialsFixture,
+  readSeam,
   shiftTabOntoCoveredControl,
 } from './support/financials';
 import { signInAsTestUser } from './support/session';
@@ -158,9 +159,6 @@ test.describe('signed in', () => {
       DASH,
       '42.89',
     ]);
-    await expect(statisticsTable(page).getByRole('img', { name: /from TradingView/ })).toHaveCount(
-      9,
-    );
   });
 
   test('Quarterly: 40 rows, quarter columns, and the table back at its newest columns', async ({
@@ -252,8 +250,9 @@ test.describe('signed in', () => {
     page,
   }) => {
     await installFinancialsMocks(page);
-    await page.setViewportSize({ width: 801, height: 1038 });
+    // Opened wider, where the Statistics pill sits in the row (at 801 it is in the ••• menu).
     await openStatistics(page, 'STOCK:AAOI');
+    await page.setViewportSize({ width: 801, height: 1038 });
     const label = 'Total common shares outstanding';
     const row = rowByLabel(page, label);
     await expect(row).toBeVisible();
@@ -286,6 +285,18 @@ test.describe('signed in', () => {
       button: 22,
       isButtonInColumn: true,
     });
+
+    // Scrolled off its oldest end: a row carries the frozen column's seam at the 200 edge, a group
+    // caption none (TradingView's captions have no strip).
+    await financialsView(page)
+      .locator('.fin-table-body')
+      .evaluate((body) => {
+        body.scrollLeft = body.scrollWidth;
+        body.dispatchEvent(new Event('scroll'));
+      });
+    await expect.poll(async () => (await readSeam(row))?.position).toBe('sticky');
+    expect((await readSeam(row))?.gap).toBe(0);
+    expect(await readSeam(statisticsTable(page).locator('tr.fin-group').first())).toBeNull();
 
     // The step is the area's: 547 takes 200, 548 takes 370, where the label fits.
     await page.mouse.move(0, 0);
@@ -438,16 +449,12 @@ test.describe('signed in', () => {
     await installFinancialsMocks(page);
     await openStatistics(page, 'STOCK:BRK-B');
 
-    await expect(
-      rowByLabel(page, 'Price to earnings ratio').getByRole('img', {
-        name: 'Per-class figure from TradingView',
-      }),
-    ).toBeVisible();
-    await expect(
-      rowByLabel(page, 'Cash per share').getByRole('img', {
-        name: 'Per-class figure from TradingView',
-      }),
-    ).toBeVisible();
+    // Drawn plain, as TradingView draws every row (the model keeps the badge for get_financials).
+    await expect(rowByLabel(page, 'Price to earnings ratio')).toBeVisible();
+    await expect(rowByLabel(page, 'Cash per share')).toBeVisible();
+    await expect(statisticsTable(page).getByRole('img', { name: /from TradingView$/ })).toHaveCount(
+      0,
+    );
     // Period-end share rows need a class share count SEC does not report.
     expect(await readRowTexts(page, 'Price to book ratio')).toEqual([DASH, DASH, DASH]);
     await expect(rowByLabel(page, 'Return on equity %').getByRole('img')).toHaveCount(0);
@@ -608,9 +615,11 @@ test.describe('signed in', () => {
 
     await expect(statisticsTable(page).locator('tr.fin-row')).toHaveCount(37);
     await expect(rowByLabel(page, 'Price to sales forward')).toHaveCount(0);
+    // Its three TradingView Current rows are drawn plain, as TradingView draws every row.
     await expect(statisticsTable(page).getByRole('img', { name: /from TradingView/ })).toHaveCount(
-      3,
+      0,
     );
+    await expect(rowByLabel(page, 'Free float')).toBeVisible();
     await financialsView(page).getByRole('button', { name: 'Quarterly' }).click();
     await expect(statisticsTable(page).locator('tr.fin-row')).toHaveCount(34);
   });

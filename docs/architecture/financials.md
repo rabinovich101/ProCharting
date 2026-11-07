@@ -3178,6 +3178,18 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     header row can stick to the top of `.fin-scroll`.
     - Scroll sync and the overlay thumb use direct DOM writes.
     - The table opens at the newest columns, and each period or statement switch returns there.
+    - Row content hangs on 18px lines 8.5 under the row's top (`.fin-table tbody .fin-row >
+      :is(.lead, .num)`), where TradingView centres its title box in the 39 above the rule, so the
+      text lands on TradingView's device rows at a ratio of 2 too (re-measured 2026-11-07, JPM and
+      AAOI at 801 and 1916, ratios 1 and 2). Every period table shares it.
+    - The frozen column's seam, once `use-synced-table-scroll.ts` marks the block `.is-scrolled`
+      (the body off its oldest end), is TradingView's: a 5px strip at the column's edge, twice its
+      row's height, with a `0 0 6px` `--fin-seam` shade clipped to the 20px past the edge and to
+      the row. The filler cell (`.fin-fill`, 0 wide once the table scrolls) turns sticky at
+      `--fin-label-column-width` and draws it as its `::after`, so the shade is even down the row
+      and over its rule; the head's covers the 48 between its rules. A Statistics group caption
+      spans the filler and has no seam, as TradingView's has none (re-measured 2026-11-07, AAOI
+      and JPM at 801 and 1916, both themes).
     - Body controls carry `scroll-margin-top` of the header's height (`--fin-table-head-height`)
       plus the 2px focus ring, so focus never lands under the pinned header (WCAG 2.4.11).
       `scroll-padding-top` on `.fin-scroll` is the wrong tool: it counts the header's own period
@@ -3402,9 +3414,10 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
   - **Payout geometry** (TradingView's, re-measured 2026-11-07 on AAPL and SPY at 801 to 1916). The
     row is at least 774 wide, 604 under a 548 area (`@container fin-view (width < 548px)`) and at
     a ≤567 window; `.fin-history` scrolls sideways under it with its bar hidden. Cells hang from
-    the row's top (`align-items: start`): a row's date at +9 on a normal line, its other cells at
-    +11 on 18px lines; the head's Ex-dividend date at +14 on a normal line in a box one track wide
-    from +20 (margin 0 −20 0 20), so it stays whole on one line, the other heads at +10.
+    the row's top (`align-items: start`) on 18px lines: a row's date at +9, its other cells at +11,
+    the other heads at +10; the head's Ex-dividend date is centred on a normal line above a 5px
+    margin (+14, +14.25 at a ratio of 2) in a box one track wide
+    from +20 (margin 0 −20 5px 20), so it stays whole on one line.
   - **Loading.** TradingView loading: the full loading frame. Statements or prices loading: the
     chart-and-table loading shape. Each block keeps its own loading shape while its source loads.
 - **Segments tab** (`segments-tab.tsx`, `segments-tab-skeleton.tsx`,

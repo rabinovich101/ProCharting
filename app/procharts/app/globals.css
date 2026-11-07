@@ -15535,8 +15535,8 @@ button.watchlist-advanced-row:hover {
   padding: 0;
 }
 
-/* Label column: 370px (200 at phone width), frozen, 20px lead (16 + the 4px accent when
-   charted). */
+/* Label column: 370px (200 under a 548 area and at phone width), frozen, 20px lead (16 + the 4px
+   accent when charted). */
 .fin-table .lead {
   background: var(--fin-bg);
   left: 0;
@@ -15546,9 +15546,34 @@ button.watchlist-advanced-row:hover {
   z-index: 1;
 }
 
-/* The frozen column's seam: a 6px shade once the table has scrolled off its oldest end. */
-.fin-table-block.is-scrolled .lead {
-  box-shadow: 6px 0 6px -6px var(--fin-seam);
+/* The frozen column's seam once the table has scrolled off its oldest end, as TradingView draws it
+   (re-measured 2026-11-07, AAOI and JPM at 801 and 1916, both themes): a 5px strip at the column's
+   edge, twice its row's height, with a 0 0 6px shade, clipped to the 20px past the edge and to its
+   row, so the shade is even down the row (a body row's whole height, its rule included; the
+   head's 48 between its rules). The filler cell, 0 wide once the table scrolls, holds it at the
+   edge, as TradingView's sticky 0-wide box does. A Statistics group caption spans the filler, so
+   it has no seam, as TradingView's has none. */
+.fin-table-block.is-scrolled .fin-fill {
+  left: var(--fin-label-column-width);
+  position: sticky;
+  z-index: 1;
+}
+
+.fin-table-block.is-scrolled .fin-fill::after {
+  bottom: -24px;
+  box-shadow: 0 0 6px var(--fin-seam);
+  clip-path: inset(24px -20px 24px 5px);
+  content: '';
+  left: -5px;
+  pointer-events: none;
+  position: absolute;
+  top: -24px;
+  width: 5px;
+}
+
+/* A body cell's box ends above its rule; the seam covers the rule too. */
+.fin-table-block.is-scrolled tbody .fin-fill::after {
+  bottom: -25px;
 }
 
 .fin-table .num {
@@ -15678,6 +15703,14 @@ button.watchlist-advanced-row:hover {
   height: 40px;
 }
 
+/* TradingView's row content: 18px lines from 8.5 under the row's top, its title box centred in
+   the 39px left above the rule (label and value at +8.5, a YoY line and the caption at +26.5;
+   re-measured 2026-11-07 on JPM and AAOI at 1916 and 801, ratios 1 and 2). */
+.fin-table tbody .fin-row > :is(.lead, .num) {
+  line-height: 18px;
+  padding-top: 8.5px;
+}
+
 .fin-row.has-yoy {
   height: 56px;
 }
@@ -15698,13 +15731,6 @@ button.watchlist-advanced-row:hover {
 
 .fin-row.is-charted > .lead {
   box-shadow: inset 4px 0 0 var(--s, transparent);
-}
-
-/* A charted row keeps the seam beside its accent once scrolled. */
-.fin-table-block.is-scrolled .fin-row.is-charted > .lead {
-  box-shadow:
-    inset 4px 0 0 var(--s, transparent),
-    6px 0 6px -6px var(--fin-seam);
 }
 
 .fin-row.before-charted > * {
@@ -16182,10 +16208,6 @@ button.watchlist-advanced-row:hover {
 
 .fin-table.is-grouped tbody > .fin-row:last-child > * {
   border-bottom-color: transparent;
-}
-
-.fin-table-block.is-scrolled .fin-table.is-grouped .fin-group > .lead {
-  box-shadow: none;
 }
 
 /* Show definition: every label carries one. At rest the button takes no space, as TradingView's
@@ -17408,9 +17430,11 @@ button.fin-fact-label:focus-visible {
 /* The statement table's record grammar: a 50px head between two rules, 40px rows, a 20px lead
    inset and 16px cell insets, no rule under the last row. TradingView's column edges: 20% / 20% /
    20% / 13% (Amount, right-aligned to 73%), then Frequency 32 past 80% (82% at a 1,526 row). Its
-   row is at least 774 wide, 604 under a 548 area (below). Text tops, as TradingView's (re-measured
-   2026-11-07, AAPL and SPY at 801 to 1916): a row's date at +9, its other cells at +11 on 18px
-   lines; the head's Ex-dividend date at +14 on a normal line, its other heads at +10. */
+   row is at least 774 wide, 604 under a 548 area (below). Cells hang as TradingView's (re-measured
+   2026-11-07, AAPL and SPY at 801 to 1916, ratios 1 and 2): 18px lines 9 under a row's top for
+   the date and 11 for the other cells, 9 under the head's rule for its other heads (text at +9,
+   +11 and +10; +9.5, +11.5 and +10.5 at a ratio of 2); the head's Ex-dividend date centred on a
+   normal line above a 5px margin, at +14 (+14.25 at 2, where the line is shorter). */
 .fin-history-row {
   align-items: start;
   border-bottom: 1px solid var(--fin-rule);
@@ -17431,7 +17455,6 @@ button.fin-fact-label:focus-visible {
 }
 
 .fin-history-row > :first-child {
-  line-height: normal;
   padding: 9px 0 0 20px;
 }
 
@@ -17449,18 +17472,19 @@ button.fin-fact-label:focus-visible {
   border-top: 1px solid var(--fin-rule);
   color: var(--fin-ink-muted);
   height: 50px;
-  padding-top: 9px;
 }
 
 .fin-history-row.is-head > * {
-  padding-top: 0;
+  padding-top: 9px;
 }
 
 /* Ex-dividend date's box is one track wide from +20, so it runs 20 into Record date's track and
    stays on one line where its track is narrower than the text (116.8 at a 604 row). */
 .fin-history-row.is-head > :first-child {
-  margin: 0 -20px 0 20px;
-  padding: 4px 0 0;
+  align-self: center;
+  line-height: normal;
+  margin: 0 -20px 5px 20px;
+  padding: 0;
 }
 
 .fin-history-row:not(.is-head):hover {

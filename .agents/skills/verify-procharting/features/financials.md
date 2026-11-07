@@ -141,6 +141,10 @@ must leave the chart exactly as it was on Back.
     under the label (x 56 at 1916, 36 at 801).
   - Under a 548 analysis area (a desktop window under 898) every period table's label column is
     200: at 801 JPM's and AAOI's tables show the newest columns beside it; at 898 it is 370.
+  - Scrolled off its oldest end, a period table's frozen label column casts TradingView's seam: an
+    even shade down each row and over its rule (a 5px strip at the column's edge with a `0 0 6px`
+    shade, clipped to the 20px past it and to the row), the head's between its two rules; a
+    Statistics group caption has none. At the oldest end there is none.
   - **Banking template** (SEC content revision 6). A company whose quote's `report_type` is
     `banking` and whose SEC document has the banking rows (JPM's fixture) draws TradingView's
     banking rows: Income statement opens on Net revenue, Net interest income (› Interest income,

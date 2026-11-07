@@ -8,6 +8,7 @@ import {
   readGapBelowTableHead,
   readGapRightOfLabelColumn,
   readLabelBoxTops,
+  readSeam,
   setChartThemeThroughLayout,
   shiftTabOntoCoveredControl,
 } from './support/financials';
@@ -521,7 +522,7 @@ test.describe('signed in', () => {
     await expect(plainCell).toHaveCSS('background-color', 'rgb(0, 0, 0)');
     await expect(plainRow.locator('th.lead')).toHaveCSS('background-color', 'rgb(0, 0, 0)');
     // The table opens on its newest columns, so the frozen column shows its seam.
-    await expect(plainRow.locator('th.lead')).toHaveCSS('box-shadow', 'rgb(0, 0, 0) 6px 0px 6px -6px');
+    expect((await readSeam(plainRow))?.shadow).toBe('rgb(0, 0, 0) 0px 0px 6px 0px');
   });
 
   // TradingView's header logo (re-measured 2026-10-31 at 1916, AAOI and SPY, both themes): the
@@ -1087,6 +1088,44 @@ test.describe('signed in', () => {
           .evaluate((lead) => lead.getBoundingClientRect().width),
       )
       .toBe(200);
+  });
+
+  // TradingView (NYSE:JPM and NASDAQ:AAOI in-chart, re-measured 2026-11-07 at 801 and 1916, both
+  // themes): once the table has scrolled off its oldest end, a 5px strip at the label column's
+  // edge, twice its row's height, casts a 0 0 6px shade clipped to the 20px past the edge and to
+  // its row (a body row's rule included, the head's 48 between its rules), so the shade is even
+  // down the row. Ours: the filler cell, sticky at the edge, holds the strip as its ::after.
+  test("the frozen column's seam is TradingView's strip at the label column's edge", async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await page.setViewportSize({ width: 801, height: 1038 });
+    await openStatements(page, 'STOCK:JPM');
+    const seam = {
+      gap: 0,
+      position: 'sticky',
+      content: '""',
+      shadow: 'rgb(235, 235, 235) 0px 0px 6px 0px',
+      clip: 'inset(24px -20px 24px 5px)',
+    };
+    // The table opens on its newest columns.
+    expect(await readSeam(rowByLabel(page, 'Net interest income'))).toEqual({
+      ...seam,
+      box: ['-5px', '5px', '-24px', '-25px'],
+    });
+    const headRow = financialsView(page).locator('.fin-table-head thead tr');
+    expect(await readSeam(headRow)).toEqual({ ...seam, box: ['-5px', '5px', '-24px', '-24px'] });
+
+    // At its oldest end there is none.
+    await financialsView(page)
+      .locator('.fin-table-body')
+      .evaluate((body) => {
+        body.scrollLeft = 0;
+        body.dispatchEvent(new Event('scroll'));
+      });
+    await expect
+      .poll(async () => (await readSeam(rowByLabel(page, 'Net interest income')))?.content)
+      .toBe('none');
   });
 
   test('a bank whose quote is not ready yet draws the industrial rows', async ({ page }) => {
