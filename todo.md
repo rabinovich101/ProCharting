@@ -16526,3 +16526,112 @@ with its numbers and the group it belongs to:
    as it is; the verifiers asked the orchestrator to decide.
 
 Requests: **TradingView** five logged-out loads (above). **SEC** none.
+
+### After the rebase, round 2 (2026-11-07)
+
+The verifiers' second round listed ten differences, and listed the gallery's Search metrics button
+twice. Each was re-checked live. TradingView, logged out, nine loads (14:05 to 14:18Z): NYSE:JPM at
+1916 in chrome1 light and dark, chrome2 light and dark and shell1 light; at 801 in chrome1 light
+and dark, chrome2 light and shell1 light. The app on this branch, under the lock: JPM and JPM fed
+TradingView's charted values (read again from this round's bars, the same values as the verifiers')
+at 1916 and 801, in chrome1, chrome2 and shell1, both themes. A second temporary spec compared the
+gallery's bank section with the app in the same browser (both specs deleted with their
+test-results). `git diff origin/main...HEAD` over `components/charts/`, `statement-table.tsx`,
+`lib/scale.ts` and `lib/column-layout.ts` prints nothing, and `globals.css` differs only in the
+dark `--fin-rule` token (TradingView's own row rule, #303030), so D3's code does not touch the
+rules items 1 to 8 and 10 come from. Item 9 is D3's own markup and is fixed. The other nine are
+real and are not D3's; each is recorded below with its numbers and owner.
+
+Fixed: **the gallery's Search metrics button on the bank heads** (items 9 and
+`gallery-search-metrics-enabled`). D3's three bank heads in `financials-statements.html` now carry
+the app's state: `disabled`, `is-disabled`, aria-label "Search metrics (coming soon)" and the app's
+title, so `.pc-fin-icon-btn:disabled` draws it at 0.45 as `.fin-icon-btn:disabled` does in the app.
+Round 1 left these heads alone so the page would not split. That reason does not hold: the bank
+section is D3's and should mirror the app. The other 15 heads on the page were on main before D3.
+They stay enabled until G4d (Statements metric search) builds the search or decides the gallery
+convention; G4d also re-enables the three bank heads then. Checks:
+- Gallery against the app, JPM's three tables at 1916 × 3000: the Search metrics box differs by 0
+  px in shell1, chrome1 and chrome2, both themes (it was 110, 89 and 270 px per table). The rest of
+  the three tables is 0 px apart too. The only exception is 3 dark shell1 pixels on Interest income,
+  1 level each. A second shell1 run gave the same pixels (run-to-run 0).
+- Before against after, full page, headless shell and chrome1 at 1916, both themes: 330 (shell1)
+  and 267 (chrome1) pixels changed, all inside the three bank buttons. The other 13 sections are
+  pixel-identical, and the page stays 13650 high.
+- Selenium (headless Chrome, under its lock) against Playwright's system Chrome on the trimmed bank
+  section at 1916 × 2414: 0 pixels differ inside the frame in both themes. Outside the frame, only
+  the note's line from its first `code` differs, as before (the two browsers' monospace font).
+- `test:design-token-parity` passes.
+
+Not fixed, with this round's numbers:
+
+1. **The y label column is measured while the SVG is scaled** (W5's `useAxisWidth` feeding
+   `layoutPageColumns`; a G2b follow-up, not filed). JPM Cash flow Quarterly at 1916: TradingView's
+   plot is 1339.5 at a ratio of 1 (chrome1 and shell1) and 1339.5078 at 2; ours is 1339.53 and
+   1339.52. The cause is now traced. `column-layout.ts` takes the pitch as
+   floor(round(plot × 64r) / 7) / 64r, where r is the pixel ratio. At a ratio of 1, 1339.53 gives
+   191.359375 where 1339.5 gives 191.34375, so the strip is 1913.59375 wide instead of 1913.4375,
+   snaps to 1914 instead of 1913, and scrolls 574 instead of 573. At 2, 1339.52 gives 191.359375 against 191.3515625.
+   - At a ratio of 1, on TradingView's values, all 21 bars of the newest page sit 1 device px left
+     (the first one 102 to 146 against 103 to 147), and 18 of the 21 rounded ends paint
+     differently. Q1 '25 is centred at 171.76 against 172.703.
+   - At 2, 6 of the 21 bars have an edge 0.5 css px off and 4 rounded ends differ. Q1 '25 is at
+     171.76 against 171.731.
+   - Income Quarterly (1354.64 against 1354.625) and the 801 plots (279.66 against 279.625, 264.53
+     against 264.5) land in the same 1/64 bucket and so give the same pitch. No pixel moves.
+   - The real fixture gives the same plot widths. The fix is still to measure again once the plot
+     box has its width.
+2. **Wrapped period labels sit one device row low at a ratio of 1** (W5's `CategoryAxis` tspans;
+   G2d, W6). At 801 TradingView inks rows 149 to 158 and 166 to 174 under the pane top. Ours inks
+   150 to 159 and 167 to 175 on all three JPM Quarterly charts. This holds in chrome1 light and
+   dark and in shell1 light, on TradingView's values and on the real fixture. At 801 in chrome2 both
+   ink 298 to 317 and 332 to 350. One-line labels at 1916 match (149 to 158; 298 to 317 at 2).
+3. **The pager glyph and the disabled pager** (`ChartPager`; G3f). Measured on Income Quarterly at
+   1916.
+   - Enabled, at a ratio of 1: TradingView inks rows 11 to 18 of the 28px box, darkest 0 in light
+     and brightest 184 in dark. Ours inks rows 10 to 19, at 64 and 138.
+   - Enabled, at 2: TradingView's ink box is (23, 19) to (31, 36), 59 px. Ours is (21, 18) to
+     (32, 37), 90 px.
+   - Disabled: TradingView's glyph stays at 184 in light and 85 in dark. It inks 7 and 14 px at a
+     ratio of 1 and 33 and 50 at 2. Ours has no pixel more than 40 levels off the page.
+   - Box positions and rings (235 light, 70 dark) are equal.
+4. **A rule under the last row** (`.fin-table tbody` rules; proposed for G2e). TradingView's last
+   rows have a transparent bottom border (rgba(0, 0, 0, 0)): Diluted shares outstanding, Net loan
+   losses (Annual), Nonperforming loans (NPLs) (Quarterly) and Free cash flow, in both themes. The
+   row above each has 1px rgb(242, 242, 242) in light and rgb(48, 48, 48) in dark. Ours draws that
+   1px rule under Diluted shares outstanding, Net loan losses, Total liabilities & equity
+   (Quarterly) and Net change in cash.
+5. **The YoY caption on a row with a chevron** (`statement-table.tsx`; proposed for G2e).
+   TradingView starts "YoY growth" at x 56 at 1916 and x 36 at 801, under the label after the
+   chevron. That applies to Total assets, Total liabilities and the investing and financing
+   totals, and its boxes are 76.78, 91.17, 220.23 and 221.64 wide. Ours starts at 40 and 20, and
+   its box is 338 wide.
+6. **No caption on a YoY row that is not charted** (`isCharted && row.hasYoy` in
+   `statement-table.tsx`; proposed for G2e). TradingView captions Total liabilities & equity in
+   Quarterly at row + 26.5 (row 644, caption 670.5 at 1916), x 40, in rgb(0, 0, 0) light and
+   rgb(184, 184, 184) dark. Ours is a `has-yoy` row without `is-charted` and has no caption.
+7. **The legend swatch is one device row high at a ratio of 2** (`ChartLegend`; a G2b follow-up,
+   not filed). TradingView's swatch sits at chip top + 4.5, 306.5 in our frame's coordinates at
+   1916 (298.5 and 315.5 at 801). Ours sits at + 4, 306 (298 and 315). Between 112 and 331 of the
+   95,104 legend-band pixels at 1916 differ by more than 32. At a ratio of 1 both sit at + 4 and
+   the band is equal.
+8. **Table text is half a pixel low at a ratio of 2** (`.fin-table .lead`; proposed for G2e).
+   - At 2, every JPM row's label ink is one device row lower. For Net interest income it is 24 to 44
+     from the row top against 25 to 45. The Quarterly captions are lower too: 62 to 85 against 63 to
+     86 in light, 63 to 85 against 64 to 86 in dark.
+   - At a ratio of 1, labels and captions land on the same rows (12 to 22 and 32 to 43), with one
+     exception in both chrome1 and shell1: Non-operating income (expense) starts at 13 against 14.
+   - Round 1's "22 to 42 against 23 to 43" were the same pixels counted from the row top + 1 (two
+     device rows at 2). The difference was in the origin, not in the measure.
+10. **An x label one device column left after the two-decimal rounding** (W5's `roundCoordinate`
+    on `CategoryAxis` x; a G2b follow-up). Balance sheet Quarterly at 1916, ratio 1 (chrome1 light
+    and dark, shell1 light). TradingView centres Q2 '26 at 1146.3125 and its ink starts at column
+    1128. Ours writes 1146.31 and inks from 1127; the right edge, 1164, is equal.
+    - A static page proves the bucketing in chrome1 and shell1. It draws "Q2 '26" in the 12px
+      system font with tabular figures, 38.875 wide, text-anchor middle. Every centre up to
+      1146.312 (text start 1126.8745) paints one glyph phase. Centres from 1146.3125 (start
+      1126.875) to 1146.4375 paint the next phase: the first column is 189 instead of 128.
+    - So the 0.0025 px the rounding drops crosses the rasteriser's quarter-pixel bucket at .875.
+      The other six labels on that chart also move by ±0.0025, but they do not cross a bucket.
+    - The fix is to write the label x without rounding it to two decimals.
+
+Requests: **TradingView** nine logged-out loads (above). **SEC** none.
