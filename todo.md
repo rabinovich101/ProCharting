@@ -16430,3 +16430,99 @@ at 1916 × 2557: inside the frame 81 and 80 pixels differ (light, dark), none by
 levels, best shift (0, 0); the only larger difference is the note's first line from its first
 `code` on, the two browsers' monospace font. `test:design-token-parity` passes. No SEC or
 TradingView request.
+
+### After the rebase, round 1 (2026-11-07)
+
+The verifiers' first round on the rebased branch listed nine differences. Each was re-checked
+live. TradingView, logged out (12:54 to 13:02Z): NYSE:JPM at 1916 in chrome1 light and dark and in
+chrome2 light, and at 801 in chrome1 light; NASDAQ:AAOI at 1916 in chrome1 light as the industrial
+control. The app on this branch, under the lock: JPM, JPM fed TradingView's charted values and AAOI
+at 1916 and 801, in chrome1 and chrome2, both themes, and an axis experiment on JPM, AAOI and KO
+(both temporary specs deleted). All nine are real, and none is D3's. Each comes from a rule, a
+component or a markup convention on main 4477a920 that D3 does not change (the rebase changed no
+code); D3's three gallery heads and its Total liabilities & equity YoY row follow those rules. Each
+also shows on the industrial statements. The AAOI control settled the three table items (4, 5 and
+6): TradingView draws them for AAOI as for JPM, and so does our app (AAOI's last-row rule is
+rgb(48, 48, 48) in dark too). No code changed in this round, so no test was affected. Each item,
+with its numbers and the group it belongs to:
+
+1. **The y label column is measured while the SVG is scaled** (W5's chart frame,
+   `use-axis-width.ts` and `grouped-bar-chart.tsx`; G2b). When Annual switches to Quarterly and the
+   pagers appear in the same commit, `useAxisWidth` measures the new labels while the SVG still has
+   the unpaged width and viewBox (1486) but is drawn into the 1414 box. Chromium lays the 12px
+   labels out at that 0.9515 scale: "−500.00 B" measures 58.45739 instead of 58.5 at a ratio of 1,
+   and 58.47381 instead of 58.49219 at 2 (a static page, re-run). The plot box then settles at
+   1414, but the effect's keys (the labels, the mount flag, the ratio) do not change, so the column
+   is not measured again.
+   - JPM Cash flow Quarterly at 1916: TradingView's column 58.5 and plot 1339.5, ours 1339.53
+     (1339.52 against 1339.5078 at 2). On TradingView's values all 21 bars of the newest page sit
+     1 device px left at a ratio of 1 (the first 102 to 146 against 103.20 to 146.64; Q1 '25
+     centred at 171.76 against 172.70). At 2, 6 of the 21 bars have an edge 1 device px off.
+   - JPM Income Quarterly: plot 1354.64 against 1354.625, no pixel moves.
+   - KO, which D3 does not change, does the same: Income Quarterly 1354.64 against 1354.625, Cash
+     flow Quarterly 1347.09 against 1347.0625 (1347.08 against 1347.0703 at 2). AAOI's Annual is
+     already paged, so its switch measures nothing new and its plots are exact.
+   - The fix is to measure again once the plot box has its width (the box width among the
+     effect's keys). For a G2b follow-up, not filed yet (G2b is closed).
+2. **Wrapped period labels sit one device row low at a ratio of 1** (W5's `CategoryAxis` tspans,
+   `chart-axes.tsx`). At 801 every Quarterly label wraps ("Q1" over "'25"). TradingView's ink is
+   on rows 149 to 174 under the pane top, its first line on the row of a one-line label; ours is
+   on 150 to 175, on the three JPM charts, on TradingView's values and on AAOI's three charts.
+   One-line labels match (149 to 158 at 1916, JPM and AAOI). Not re-measured at a ratio of 2,
+   which the verifiers found equal. For G2d (period labels, W6).
+3. **The pager glyph and the disabled pager** (`ChartPager`, the `prev` and `next` icons and
+   `.fin-pager[aria-disabled='true']` at opacity 0.45). TradingView's glyph is a filled 18 × 18
+   path (`m7.66 9 3.22-3.67-.76-.66L6.34 9l3.78 4.33.76-.66L7.66 9Z`, the next pager its mirror);
+   ours is the stroked `M10.5 5 6.5 9l4 4` at 1.4 with round caps.
+   - Enabled, at a ratio of 1: TradingView inks rows 11 to 18 of the 28px box, darkest 0 in light
+     and brightest 184 in dark; ours rows 10 to 19, 64 and 138. At 2 its ink box is (23, 19) to
+     (31, 36), 59 px; ours (21, 18) to (32, 37), 90 px.
+   - Disabled: TradingView draws the glyph at full strength (184 in light, 85 in dark: 71 and 85
+     levels off the page) with its ring at 235 and 70. Ours, at 0.45, stays within 24 and 29
+     levels of the page, and its ring fades to 246 and 32.
+   - Every paged chart. For G3f (Pager look).
+4. **A rule under the last row** (`.fin-table tbody th` and `td`; only `.is-open-end` and
+   `.is-grouped` tables drop it). TradingView draws none: rgba(0, 0, 0, 0) under JPM's last rows
+   (Diluted shares outstanding, Net loan losses, Nonperforming loans in Quarterly, Free cash flow)
+   and AAOI's (Total operating expenses, Net debt, Free cash flow), Annual and Quarterly. Ours draws
+   1px rgb(242, 242, 242) in light and rgb(48, 48, 48) in dark under both. Our JPM tables end on
+   Net change in cash, and in Quarterly on Total liabilities & equity, only because the rows after
+   them are hidden (Free cash flow without capex, the quarterly rows without an SEC figure: known).
+   TradingView rules those two rows, so they are not a second miss. The fix is `is-open-end` on the
+   statement body table. Proposed for G2e (Tables, W6), whose checklist line does not name it.
+5. **The YoY caption on a row with a chevron** (`statement-table.tsx`, `.fin-yoy-label`).
+   TradingView starts "YoY growth" under the label text, after the chevron: x 56 at 1916 and 36 at
+   801, as wide as the label. Ours starts at the cell's content edge, x 40 and 20, 16px to the
+   left. This shows on JPM's Total assets, Total liabilities and the investing and financing
+   totals, and on AAOI's and KO's Total assets, Total liabilities and three cash-flow totals. Rows
+   without a chevron match. JPM's operating total has no chevron here (the known parent drawn as a
+   leaf). The chevron takes 16px of the line (22 wide, margins −8 and 2), and the caption is a block
+   that does not follow it. Proposed for G2e.
+6. **No caption on a YoY row that is not charted** (`statement-table.tsx` draws it only for
+   `isCharted && row.hasYoy` in Quarterly; DESIGN.md, Statement table: "A charted row … In
+   Quarterly it adds an italic 'YoY growth' label"). TradingView captions every YoY row in
+   Quarterly, italic 13/18 at row + 26.5, rgb(0, 0, 0) in light and rgb(184, 184, 184) in dark:
+   JPM's Total liabilities & equity (and Free cash flow, which ours hides), and AAOI's Basic EPS,
+   Diluted EPS, EBITDA, EBIT, Total equity and Free cash flow. Ours leaves all of them bare, AAOI
+   and KO on main included. D3 put Total liabilities & equity among the banking YoY rows, as
+   TradingView has it; the missing caption comes from the shared rule. The fix is to drop
+   `isCharted` from that condition and "charted" from DESIGN.md's sentence and the Quarterly
+   specimen's note. Proposed for G2e.
+7. **The legend swatch is one device row high at a ratio of 2** (`ChartLegend`, `.fin-chip` and
+   `.fin-dot`). TradingView's 8 × 8 swatch sits at chip top + 4.5 (348.5 under a chip at 344), ink
+   on device rows 9 to 24 of the chip; ours sits at + 4 (306 under 302, which is 348 after the 42
+   offset), rows 8 to 23. At a ratio of 1 both sit at + 4. Chip boxes, text, colours and sizes are
+   equal. Every chart legend. For a G2b follow-up, not filed yet.
+8. **Table text is half a pixel low at a ratio of 2** (`.fin-table .lead`: padding 9 with the 18.06
+   `--type-input-leading`, where TradingView's title text is an 18px line). TradingView's label
+   text box starts at row top + 8.5 at a ratio of 1 and + 9 at 2; ours at + 9 and + 9.5. At 2 the
+   label ink is one device row lower on every JPM row (Net interest income: rows 22 to 42 against
+   23 to 43). At 1 the glyphs land on the same rows. Every statement. Proposed for G2e.
+9. **The gallery's Search metrics button** (`financials-statements.html`). All 18 statements heads
+   on the page draw it enabled at full ink, 15 of them already on main, and D3's three bank heads
+   copy that markup. The app renders it disabled ("Search metrics (coming soon)",
+   `.fin-icon-btn:disabled` at 0.45) until G4d (Statements metric search) builds the search.
+   Changing the three bank heads alone would split the page, and the other 15 are not D3's. Left
+   as it is; the verifiers asked the orchestrator to decide.
+
+Requests: **TradingView** five logged-out loads (above). **SEC** none.
