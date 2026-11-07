@@ -7,6 +7,7 @@ import {
   readFinancialsFixture,
   readGapBelowTableHead,
   readGapRightOfLabelColumn,
+  readLabelBoxTops,
   setChartThemeThroughLayout,
   shiftTabOntoCoveredControl,
 } from './support/financials';
@@ -233,8 +234,9 @@ test.describe('signed in', () => {
 
   // TradingView's DetailsChart (AAOI and KO, re-measured 2026-11-01): values map onto its 129px
   // pane between the outer rules, so with zero on the 4th rule every bar of both signs starts on
-  // 104.75, painted from row 105 (its bar boxes land on whole pixels); the 15px y labels centre
-  // half a pixel under their value rows; a 0 or a value under a pixel still draws a 1px bar.
+  // 104.75, painted from row 105 (its bar boxes land on whole pixels); the y labels are 17px HTML
+  // line boxes from 8 above their value rows (re-measured 2026-11-07); a 0 or a value under a
+  // pixel still draws a 1px bar.
   test("the Statements chart draws on TradingView's value and label rows, every bar at least 1px", async ({
     page,
   }) => {
@@ -254,15 +256,18 @@ test.describe('signed in', () => {
           return { start: isSquareOnTop ? top : top + height, height };
         });
         return {
-          labelRows: Array.from(svg.querySelectorAll('text.is-value'), (text) =>
-            Number(text.getAttribute('y')),
-          ),
           barStarts: [...new Set(boxes.map((box) => box.start))],
           heights: boxes.map((box) => Math.round(box.height * 100) / 100),
         };
       });
     const income = await readFrame();
-    expect(income.labelRows).toEqual([8.5, 40.75, 73, 105.25, 137.5]);
+    // Each label's baseline where this window's 17px line box puts it, from its box top.
+    expect(await readLabelBoxTops(chart, 'text.is-value', 17)).toEqual([
+      0, 32.25, 64.5, 96.75, 129,
+    ]);
+    expect(await readLabelBoxTops(chart, 'text[text-anchor="middle"]', 17)).toEqual(
+      Array.from({ length: 7 }, () => 145),
+    );
     expect(income.barStarts).toEqual([105]);
 
     // Cash flow 2019: operating −1.75 M on a 220 M step is a 0.26px drop, drawn as TradingView's
@@ -286,7 +291,8 @@ test.describe('signed in', () => {
     await openStatements(page, 'STOCK:NVDA');
     const view = financialsView(page);
     const chart = view.locator('.fin-paged-chart svg.fin-chart');
-    await expect(chart).toHaveAccessibleName('Income statement, annual, 2021 to 2026');
+    // SEC's FY2021 to FY2026 under TradingView's labels: its year to January 2026 is "2025".
+    await expect(chart).toHaveAccessibleName('Income statement, annual, 2020 to 2025');
     await expect(view.getByRole('button', { name: /^(Earlier|Later) periods$/ })).toHaveCount(0);
     const readPlacement = () =>
       chart.evaluate((svg) => {

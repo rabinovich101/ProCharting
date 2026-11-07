@@ -197,6 +197,30 @@ test('the chart: P/E then P/CF over the period columns only; P/S is the row befo
   assert.equal(findRow(table, 'price-to-book').isBeforeCharted, false);
 });
 
+test("NVDA's SEC columns read TradingView's labels; their ids stay SEC's", () => {
+  const nvda = loadReadyFixture('nvda');
+  const periodColumns = (table: StatisticsTableModel) =>
+    table.columns.filter((column) => column.kind === 'period').slice(-2);
+  assert.deepEqual(
+    periodColumns(buildTable(nvda, 'annual')).map(({ id, label, dateLabel }) => [
+      id,
+      label,
+      dateLabel,
+    ]),
+    [
+      ['FY2025', '2024', 'Jan 2025'],
+      ['FY2026', '2025', 'Jan 2026'],
+    ],
+  );
+  assert.deepEqual(
+    periodColumns(buildTable(nvda, 'quarterly')).map(({ id, label }) => [id, label]),
+    [
+      ['2027-Q1', "Q1 '26"],
+      ['2027-Q2', "Q2 '26"],
+    ],
+  );
+});
+
 test('Quarterly: 40 rows (Key stats keeps one), quarter labels, the same Current column', () => {
   const annual = buildTable(aaoi, 'annual');
   const quarterly = buildTable(aaoi, 'quarterly');

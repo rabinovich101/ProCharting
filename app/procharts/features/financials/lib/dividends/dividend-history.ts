@@ -15,8 +15,10 @@ import {
 } from '../overview/overview-copy.ts';
 import type { StatementCardContext } from '../overview/overview-sec.ts';
 import { readLatestSecPeriod } from '../statistics/guard-notes.ts';
+import { formatRatioPeriodLabel } from '../statistics/statistics-inputs.ts';
 import type { AnswerStatistics } from '../statistics-view-model.ts';
 import type {
+  ChartColumn,
   FinancialPeriod,
   FinancialsRowSource,
   OverviewUnavailableReason,
@@ -34,6 +36,8 @@ export type DividendHistoryResolution =
       currency: string;
       /** The fiscal years shown, oldest → newest. */
       periods: readonly FinancialPeriod[];
+      /** The years as chart columns, labelled as the period columns are (`formatRatioPeriodLabel`). */
+      columns: ChartColumn[];
       /** Aligned to `periods`, as are the two series below. */
       dividendsPerShare: (number | null)[];
       /** Percent of the fiscal-year-end close; null without a close or in another currency. */
@@ -127,6 +131,10 @@ export const resolveDividendHistory = (
     source: inputs.source,
     currency: inputs.currency,
     periods,
+    columns: periods.map((period) => ({
+      id: period.id,
+      label: formatRatioPeriodLabel(inputs, period, 'annual'),
+    })),
     dividendsPerShare,
     dividendYield: periods.map((period, index) => {
       const close = closes.get(period.end) ?? null;

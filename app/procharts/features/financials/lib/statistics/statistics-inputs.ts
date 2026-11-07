@@ -3,8 +3,13 @@
  * through `buildSecStatisticsInputs`; companies without SEC statements through the TradingView
  * adapter (`tradingview-inputs.ts`). The engine never touches a document directly.
  */
-import type { FinancialPeriod } from '../../types.ts';
+import type { FinancialPeriod, FinancialsPeriodMode } from '../../types.ts';
 import type { FinancialsReady } from '../../../../types/financials.ts';
+import {
+  findTradingViewYearShift,
+  formatQuarterLabel,
+  formatSecPeriodLabel,
+} from '../statement-view-model.ts';
 import {
   buildClassEps,
   buildImpliedClassShares,
@@ -54,6 +59,23 @@ export interface StatisticsInputs {
    */
   currentBalances: Readonly<Record<string, number | null>>;
 }
+
+/**
+ * A period's column label wherever the ratio surfaces print one (Statistics, the Overview cards,
+ * the Dividends tab, the guard notes): an SEC period in TradingView's numbering
+ * (`formatSecPeriodLabel`: NVDA's FY2026 reads "2025"), a TradingView period as its document
+ * labels it.
+ */
+export const formatRatioPeriodLabel = (
+  inputs: Pick<StatisticsInputs, 'source' | 'periods'>,
+  period: FinancialPeriod,
+  mode: FinancialsPeriodMode,
+): string => {
+  if (inputs.source === 'sec') {
+    return formatSecPeriodLabel(period, mode, findTradingViewYearShift(inputs));
+  }
+  return mode === 'annual' ? String(period.fiscalYear) : formatQuarterLabel(period);
+};
 
 const divideSeries = (
   numerators: readonly (number | null)[],

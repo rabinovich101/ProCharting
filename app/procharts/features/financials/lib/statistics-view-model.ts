@@ -33,7 +33,7 @@ import {
 import type { FinancialsReady } from '../../../types/financials.ts';
 import { readSourceReadiness } from './financials-poll.ts';
 import { readQuoteDocument } from './quote-document.ts';
-import { formatPeriodEndLabel, formatQuarterLabel } from './statement-view-model.ts';
+import { formatPeriodEndLabel } from './statement-view-model.ts';
 import {
   buildSecLagNote,
   buildSplitWindowNote,
@@ -48,7 +48,11 @@ import {
   type StatisticsRowSpec,
   type StatisticsValues,
 } from './statistics/statistics-engine.ts';
-import { buildSecStatisticsInputs, type StatisticsInputs } from './statistics/statistics-inputs.ts';
+import {
+  buildSecStatisticsInputs,
+  formatRatioPeriodLabel,
+  type StatisticsInputs,
+} from './statistics/statistics-inputs.ts';
 import { buildTradingViewStatisticsInputs } from './statistics/tradingview-inputs.ts';
 
 /** The badge's title and accessible name (DESIGN § Financials view, Row sources). */
@@ -162,7 +166,7 @@ const buildColumns = (
     (entry): StatisticsColumn => ({
       id: entry.id,
       kind: 'period',
-      label: period === 'annual' ? String(entry.fiscalYear) : formatQuarterLabel(entry),
+      label: formatRatioPeriodLabel(inputs, entry, period),
       // A TradingView period's end is month-anchored (listTradingViewPeriodEnds): "Dec 2025" too.
       dateLabel: formatPeriodEndLabel(entry.end),
     }),

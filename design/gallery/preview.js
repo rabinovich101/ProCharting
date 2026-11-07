@@ -108,9 +108,45 @@
         writeGeometry(el, pair[0], pair[1]);
       });
     });
+    placeChartLabels();
     window
       .matchMedia("(resolution: " + ratio + "dppx)")
       .addEventListener("change", snapChartRules, { once: true });
   }
+
+  // Financials chart labels (text[data-label-top]): TradingView's labels are HTML line boxes,
+  // 16px on a card and 17px on a large chart (--pc-fin-label-line). Each label's baseline sits its
+  // box's top plus the offset an HTML line box with the label's font measures at the window's
+  // ratio, as the app's useLabelBaseline: 12 and 13 at ratios 1 and 2 on macOS. The pages hold
+  // those ratio-1 baselines; this sets them for the window's font and ratio.
+  function measureLabelBaseline(text, style, line) {
+    var probe = document.createElement("div");
+    probe.style.cssText =
+      "position:absolute;top:0;left:0;margin:0;padding:0;border:0;visibility:hidden;white-space:nowrap";
+    probe.style.fontFamily = style.fontFamily;
+    probe.style.fontSize = style.fontSize;
+    probe.style.fontWeight = style.fontWeight;
+    probe.style.lineHeight = line + "px";
+    probe.textContent = text.textContent || "0";
+    var marker = document.createElement("span");
+    marker.style.cssText = "display:inline-block;width:0;height:0;vertical-align:baseline";
+    probe.appendChild(marker);
+    document.body.appendChild(probe);
+    var offset = marker.getBoundingClientRect().top - probe.getBoundingClientRect().top;
+    probe.remove();
+    return offset;
+  }
+  function placeChartLabels() {
+    var offsets = {};
+    document.querySelectorAll("text[data-label-top]").forEach(function (text) {
+      var style = getComputedStyle(text);
+      var line = parseFloat(style.getPropertyValue("--pc-fin-label-line")) || 16;
+      var key = [style.fontFamily, style.fontSize, style.fontWeight, line].join("|");
+      if (!(key in offsets)) offsets[key] = measureLabelBaseline(text, style, line);
+      var top = Number(text.getAttribute("data-label-top"));
+      text.setAttribute("y", String(Math.round((top + offsets[key]) * 100) / 100));
+    });
+  }
   document.addEventListener("DOMContentLoaded", snapChartRules);
+  if (document.fonts) document.fonts.ready.then(placeChartLabels);
 })();

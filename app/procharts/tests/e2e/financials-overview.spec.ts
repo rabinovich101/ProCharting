@@ -12,6 +12,7 @@ import {
   installFinancialsMocks,
   openMetricsRow,
   readFinancialsFixture,
+  readLabelBoxTops,
   readPendingFinancialsFixture,
   readPrePhase4FinancialsFixture,
   readQuoteRevisionOneFixture,
@@ -1314,8 +1315,9 @@ test.describe('signed in', () => {
   });
 
   // TradingView's DetailsChart (AAOI and KO, re-measured 2026-11-01): values map onto its 129px
-  // pane between the outer rules (value rows 8 / 40.25 / 72.5 / 104.75 / 137), and a card's 13px y
-  // labels centre half a pixel over their row. A card bolds its zero rule and 0.00 where
+  // pane between the outer rules (value rows 8 / 40.25 / 72.5 / 104.75 / 137), and a card's y
+  // labels are 16px HTML line boxes from 8 above their row, each text's baseline where this
+  // window's line box puts it (re-measured 2026-11-07). A card bolds its zero rule and 0.00 where
   // TradingView's float arithmetic lands that rule on exactly 0 (re-measured 2026-11-06): AAOI's
   // Quarterly EPS (−0.16 … 0.16, a step of 0.08) bolds its middle rule, its Annual EPS (−1.20 …
   // 1.20, a step of 0.6000000000000001) keeps five grid rules and a regular 0.00. Its rules are
@@ -1326,37 +1328,35 @@ test.describe('signed in', () => {
   }) => {
     await installFinancialsMocks(page);
     await openOverview(page, 'STOCK:AAOI');
-    const readFrame = (title: string) =>
-      overviewCard(page, title)
-        .locator('svg.fin-chart')
-        .evaluate((svg) => ({
-          labelRows: [
-            ...new Set(
-              Array.from(svg.querySelectorAll('text.is-value'), (text) =>
-                Number(text.getAttribute('y')),
-              ),
-            ),
-          ].sort((a, b) => a - b),
-          // The baseline's 1px box: its top row at a pixel ratio of 1.
-          baselines: Array.from(svg.querySelectorAll('rect.fin-baseline'), (rule) =>
-            Number(rule.getAttribute('y')),
+    const readFrame = async (title: string) => {
+      const chart = overviewCard(page, title).locator('svg.fin-chart');
+      const labelRows = [...new Set(await readLabelBoxTops(chart, 'text.is-value', 16))].sort(
+        (a, b) => a - b,
+      );
+      const frame = await chart.evaluate((svg) => ({
+        // The baseline's 1px box: its top row at a pixel ratio of 1.
+        baselines: Array.from(svg.querySelectorAll('rect.fin-baseline'), (rule) =>
+          Number(rule.getAttribute('y')),
+        ),
+        boldLabels: Array.from(svg.querySelectorAll('text.is-zero'), (text) => text.textContent),
+        // Each bar's square end: its clip rect's (BarMark) edge away from the rounded end.
+        barStarts: [
+          ...new Set(
+            Array.from(svg.querySelectorAll('rect.fin-mark'), (mark) => {
+              const clipId = mark.getAttribute('clip-path')?.slice(5, -1);
+              const clip = clipId && svg.querySelector(`[id="${clipId}"] rect`);
+              const y = Number(mark.getAttribute('y'));
+              if (!clip) return y + Number(mark.getAttribute('height'));
+              const top = Number(clip.getAttribute('y'));
+              return y < top ? top : top + Number(clip.getAttribute('height'));
+            }),
           ),
-          boldLabels: Array.from(svg.querySelectorAll('text.is-zero'), (text) => text.textContent),
-          // Each bar's square end: its clip rect's (BarMark) edge away from the rounded end.
-          barStarts: [
-            ...new Set(
-              Array.from(svg.querySelectorAll('rect.fin-mark'), (mark) => {
-                const clipId = mark.getAttribute('clip-path')?.slice(5, -1);
-                const clip = clipId && svg.querySelector(`[id="${clipId}"] rect`);
-                const y = Number(mark.getAttribute('y'));
-                if (!clip) return y + Number(mark.getAttribute('height'));
-                const top = Number(clip.getAttribute('y'));
-                return y < top ? top : top + Number(clip.getAttribute('height'));
-              }),
-            ),
-          ],
-        }));
-    const cardLabelRows = [7.5, 39.75, 72, 104.25, 136.5];
+        ],
+      }));
+      return { labelRows, ...frame };
+    };
+    // The label boxes' tops: 8 above each value row.
+    const cardLabelRows = [0, 32.25, 64.5, 96.75, 129];
     await overviewCard(page, 'Performance').scrollIntoViewIfNeeded();
     await expect(overviewCard(page, 'Performance').locator('rect.fin-mark').first()).toBeVisible();
     // Performance: zero on the value axis' 4th row, bars of both signs start on it.

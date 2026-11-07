@@ -2403,6 +2403,9 @@ and `chartEarningsRequests` log; otherwise `signInAsTestUser` answers them "no d
     does not hold them. Without SEC statements they also wait while no source is chosen and
     TradingView is still being fetched, as Statements does, since the source decides their
     reason (below).
+- **Labels.** A column's `label` is the screen's, TradingView's numbering (`formatSecPeriodLabel`),
+  and its `id` stays SEC's, so for a fiscal year ending 8 January to 7 June the label is one year
+  behind the id: NVDA's `FY2026` reads `2025` and its `2027-Q2` reads `Q2 '26`. Join on `id`.
 - **Source rule (decision 3: forbid).** `get_financials` relays nothing from TradingView: no value
   of TradingView's and no figure computed from one is sent. Since 2026-11-08 (todo.md, Decisions)
   it reads TradingView's documents for two things only: to withhold SEC figures exactly as the
@@ -2877,10 +2880,6 @@ values come from `lib/statistics/forward-ratios.ts` (`buildForwardRatioInputs`) 
 - Unverified inferences: Quarterly margins single-quarter; the ROA numerator; P/B and P/S with
   non-positive denominators; the indicated yield when the upcoming dividend differs from the
   recent one.
-- Column labels follow SEC numbering, as Statements and Statistics do, while the Earnings tab and
-  the Overview Earnings cards use TradingView's labels. For a fiscal year ending 8 January to
-  31 May, TradingView's label is one year behind SEC's: NVDA's SEC FY2026 is TradingView's "2025",
-  so its Statements columns read one year ahead of its Earnings columns.
 - Tooltip Dates come from the quote document's report dates, 8 quarters and 8 years deep. Older
   columns have no Date. Without the quote document, only the latest reported and the upcoming
   quarter carry one.
@@ -3140,6 +3139,18 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
   - **Period names.** On an SEC table they link to the filing index on sec.gov; on a TradingView
     table they are plain text over the month-anchored period end (`listTradingViewPeriodEnds`, the
     dates Statistics shows). TTM, and a TradingView period without an anchor, has no date line.
+    An SEC period is named in TradingView's numbering (`formatSecPeriodLabel`, G2d), so every tab
+    agrees with TradingView's and with our Earnings tab. A year reads its own end date
+    (`readTradingViewFiscalYear`): a year ending in a month's first seven days is filed under the
+    month before, as SEC numbers it, and a year filed under January to May takes the calendar year
+    before (live 2026-11-07: NVDA's year to 2026-01-25 "2025", Snap-on's to 2026-01-03 "2025",
+    Oracle's to 2026-05-31 "2025", Cal-Maine's to 2024-06-01 "2023"). A quarter reads its fiscal
+    year less the filer's `findTradingViewYearShift`, read from its newest year end (NVDA's
+    `2027-Q2` "Q2 '26"). Statistics, the Overview cards, the Dividends tab, the guard notes
+    (`formatRatioPeriodLabel`) and a chart's accessible name (`describePeriodRange`, which writes
+    out the label's year) say the same. Ids, joins, filing links and the date line keep SEC's
+    period ("Jan 2026" under NVDA's "2025"). TradingView dates a year ending in a month's first days
+    by the month before ("Dec 2025" over Snap-on's 2025); our date line keeps the end month.
   - **Chart.** A hand-built SVG of 7 periods per page, with five grid rules and zero always on
     one, on the value axis over every column ([Value axis](#the-view)). Bar geometry and ticks match
     the gallery specimens; the hover tooltip is portalled to `.chart-terminal`.
@@ -3293,8 +3304,10 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     - A forecast is an unreported period with an estimate, so a company without analyst coverage
       has none.
   - **Chart.** Reported and Estimate bars, 7 periods a page, opening at the newest page. A −45°
-    hatch and the FORECAST chip start at the first forecast column (`lib/forecast-zone.ts`). Any
-    change of the mode shown returns the chart to its newest page.
+    hatch and the FORECAST chip start at the first forecast column (`lib/forecast-zone.ts`). The
+    chip is TradingView's badge box: an inline flex box 20px tall, its text a normal-height line
+    centred in it, so its baseline sits 14.5 under the box top at a ratio of 1 and 14 at 2 (a
+    20px line box put it at 14). Any change of the mode shown returns the chart to its newest page.
   - **Table** (`period-metrics-table.tsx`). Reported, Estimate and Surprise. It holds every column,
     opens scrolled to the newest, and returns there on a mode change. Surprise is reported less
     estimate over the estimate's magnitude, on unrounded figures, coloured as a beat or a miss
@@ -3470,9 +3483,27 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     2px a side on a card's category labels (`CATEGORY_LABEL_INSET`; the waterfall wraps at the
     pitch − 4) and 5px on a large chart's period labels (`PERIOD_LABEL_INSET`).
     `useWrappedPeriodLabels` runs `wrapMeasuredPeriodLabel` on `GroupedBarChart`'s visible labels
-    (Statements, Statistics, Earnings): a label wraps at its space once its rendered width + 10
-    passes the pitch ("Q4 '24", 38.88, at a 451 area and on a 390 phone window), its lines 17
-    apart, and the SVG grows 17. Segments and the Dividends tab draw years, which never wrap.
+    (Statements, Statistics, Earnings) and on the fund Profile's Dividends chart: a label wraps at
+    its space once its rendered width + 10 passes the pitch ("Q4 '24", 38.88, at a 451 area and on
+    a 390 phone window; SPY's "Mar '25", 43.73, on 52.67 at an 801 window while "Jun '25", 42.52,
+    stays whole), its lines 17 apart, and the SVG grows 17. Segments and the Dividends tab draw
+    years, which never wrap; a card's labels have no inset and never wrap, its narrowest column
+    (56.44 at a 451 area) wider than "Q2 '25" (36.03).
+  - **Label baselines** (G2d). TradingView's chart labels are HTML line boxes: 16px on a card
+    (11px text), 17px on a large chart (12px), a y label's starting `LABEL_BOX_RISE` (8) above its
+    value row (`readLabelBoxTop`) and the x labels' at `readXLabelBoxTop` (145, `xLabelRow` less
+    half a line), a wrapped line one line box lower. Chromium places the text's baseline by its
+    ascent and half-leading rounded to device pixels, so `dominant-baseline: central` on a fixed
+    row put a card's x labels a row low at a ratio of 1 and its y labels a device row high at 2.
+    `ValueAxis` and `CategoryAxis` now set each label's alphabetic baseline at its box top plus
+    `useLabelBaseline` (`components/charts/use-label-baseline.ts`): `measureLabelBaseline` lays a
+    hidden HTML line box with the first label's font and the frame's `xLabelLeading` beside the
+    SVG, a zero-size inline-block at its baseline, before paint, again once the fonts load and on
+    a pixel ratio change. On macOS the offset is 12 on a card and 13 on a large chart at ratios 1
+    and 2; SVG text on that baseline paints exactly the pixels TradingView's HTML label does (0
+    pixels apart in GPU-raster Chrome and the headless shell, both ratios). The gallery's
+    `text[data-label-top]` labels take the same offset in `preview.js`. Native keeps
+    `readLabelRow`'s centres until G5.
   - Geometry is in `lib/chart-frame.ts`, `lib/scale.ts`, `lib/page-window.ts` (7 periods a page
     from the newest, the oldest page filled from the oldest period), `lib/forecast-zone.ts`,
     `lib/waterfall.ts`, `lib/stacked-bars.ts` and `lib/donut.ts`. Pattern and clip ids come from
@@ -3520,8 +3551,9 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     `valueRows`, and every bar chart starts its bars on `valueToY(frame, scale, 0)`, both signs,
     with no gap. `readLabelRow` puts a y label on its value row plus `tickLabelOffset`: −0.5 on a
     card (TradingView's 13px text, 1 under the top of a 16px box that starts 8 above the row),
-    0.5 on the large and fund frames (15px text in a 17px box). Every large chart shares
-    `LARGE_FRAME`'s label rows; the Earnings tab no longer centres its labels on the rules.
+    0.5 on the large and fund frames (15px text in a 17px box); the native charts centre their
+    labels there, the web places each in its line box (Label baselines, above). Every large chart
+    shares `LARGE_FRAME`'s label rows; the Earnings tab no longer centres its labels on the rules.
   - **Bar floor** (`buildBarPath`, `lib/scale.ts`). Every bar is at least 1px tall, TradingView's
     `height: max(h, 1px)`: an exact 0 or a rise under a pixel stands 1px on the zero row, an
     exact 0 on a top zero row hangs under it (`isZeroAtTop`), and a drop under a pixel keeps its

@@ -5,6 +5,7 @@ import {
   installFinancialsFixtureClock,
   installFinancialsMocks,
   openMetricsRow,
+  readLabelBoxTops,
 } from './support/financials';
 import { signInAsTestUser } from './support/session';
 
@@ -153,6 +154,15 @@ test.describe('signed in', () => {
       0.005,
     );
 
+    // Each label's baseline is its HTML line box's top plus the offset this window's line box puts
+    // the baseline at, read at a ratio of 2 (TradingView's labels, re-measured 2026-11-07: 16px
+    // boxes from 8 above each value row, the x labels' from 145).
+    const valueBoxTops = await readLabelBoxTops(performance, 'text.is-value', 16);
+    expect([...new Set(valueBoxTops)].sort((a, b) => a - b)).toEqual([0, 32.25, 64.5, 96.75, 129]);
+    expect(await readLabelBoxTops(performance, 'text[text-anchor="middle"]', 16)).toEqual(
+      Array.from({ length: 5 }, () => 145),
+    );
+
     // Every bar of the grouped cards and the waterfalls, x and y, on a device pixel.
     for (const title of [
       'Performance',
@@ -179,6 +189,10 @@ test.describe('signed in', () => {
     const statementBars = await readBarBoxes(statements);
     expect(statementBars.length).toBeGreaterThan(0);
     expect(listOffPixelEdges(statementBars)).toEqual([]);
+    // Its 17px label boxes, the baselines measured at a ratio of 2 too.
+    expect(await readLabelBoxTops(statements, 'text.is-value', 17)).toEqual([
+      0, 32.25, 64.5, 96.75, 129,
+    ]);
     await context.close();
   });
 });

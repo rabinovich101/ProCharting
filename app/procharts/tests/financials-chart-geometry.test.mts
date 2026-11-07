@@ -5,12 +5,15 @@ import {
   CARD_FRAME,
   CATEGORY_LABEL_INSET,
   FUND_DIVIDENDS_FRAME,
+  LABEL_BOX_RISE,
   LARGE_FRAME,
   PERIOD_LABEL_INSET,
   PERIOD_LABEL_WRAP_PITCH,
   SPLIT_FRAME,
+  readLabelBoxTop,
   readLabelRow,
   readRuleRow,
+  readXLabelBoxTop,
   readValueRow,
   resolvePlotSpan,
   snapRuleBox,
@@ -276,6 +279,31 @@ test("value and label rows: TradingView's 129px pane between the outer rules", (
     [9.5, 41.75, 74, 106.25, 138.5],
   );
   assert.throws(() => readValueRow(LARGE_FRAME, 5), RangeError);
+});
+
+test("the web's labels sit in TradingView's HTML line boxes", () => {
+  // Live 2026-11-07 (AAOI at 1916): a y label's 16px (card) or 17px (large) box starts 8 above its
+  // value row, the x labels' at 145, under the pane's top; its baseline is the box top plus the
+  // offset the window's HTML line box measures (useLabelBaseline).
+  const rows = (read: (index: number) => number) => [0, 1, 2, 3, 4].map(read);
+  assert.equal(LABEL_BOX_RISE, 8);
+  for (const frame of [CARD_FRAME, LARGE_FRAME]) {
+    assert.deepEqual(
+      rows((index) => readLabelBoxTop(frame, index)),
+      [0, 32.25, 64.5, 96.75, 129],
+    );
+    assert.equal(readXLabelBoxTop(frame), 145);
+  }
+  assert.equal(CARD_FRAME.xLabelLeading, 16);
+  assert.equal(LARGE_FRAME.xLabelLeading, 17);
+  // The fund chart keeps its pane a pixel under a large chart's (G2f moves it), its boxes too.
+  assert.deepEqual(
+    rows((index) => readLabelBoxTop(FUND_DIVIDENDS_FRAME, index)),
+    [1, 33.25, 65.5, 97.75, 130],
+  );
+  assert.equal(readXLabelBoxTop(FUND_DIVIDENDS_FRAME), 145.5);
+  // Capital structure draws no x labels.
+  assert.equal(readXLabelBoxTop(SPLIT_FRAME), null);
 });
 
 test('plot span between the y label columns', () => {

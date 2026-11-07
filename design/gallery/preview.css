@@ -6763,7 +6763,11 @@ a.pc-fin-fact-label:hover, .pc-fin-fact-label.is-link.is-hover { color: var(--fi
 .pc-fin-segment-btn:focus-visible, .pc-fin-segment-btn.is-focus { box-shadow: 0 0 0 2px var(--focus-ring); outline: 0; }
 
 /* ---------- charts (inline SVG; axis text is HTML-sized via the SVG font) ---------- */
-.pc-fin-chart { display: block; overflow: visible; width: 100%; }
+/* --pc-fin-label-line: TradingView's label line box, 16 on a card and 17 on a large chart. A
+   text[data-label-top] label's baseline is its box top plus the offset preview.js measures for
+   that line, as the app's useLabelBaseline. */
+.pc-fin-chart { --pc-fin-label-line: 16px; display: block; overflow: visible; width: 100%; }
+.pc-fin-chart.is-large { --pc-fin-label-line: 17px; }
 .pc-fin-chart text {
   fill: var(--fin-ink);
   font-family: var(--fin-font);
@@ -6814,16 +6818,20 @@ line.pc-fin-baseline { stroke: var(--fin-ink-muted); stroke-width: 1; }
 }
 /* FORECAST chip: 8px a side (TradingView pads the chip 6 and its label 2 more), label
    tracked 0.55px. */
+/* TradingView's badge: its text a normal-height line centred in the 20px box (baseline 14.5 under
+   the box top at a pixel ratio of 1, 14 at 2, on macOS). */
 .pc-fin-forecast-chip {
+  align-items: center;
   background: var(--fin-bg);
   border-radius: var(--radius-xs);
   box-shadow: 0 4px 16px var(--fin-edge), 0 0 2px var(--fin-edge);
   color: var(--fin-ink);
+  display: inline-flex;
   font-size: var(--type-label-dense-size);
   font-weight: var(--type-heading-sm-weight);
   height: 20px;
   letter-spacing: 0.55px;
-  line-height: 20px;
+  line-height: normal;
   padding: 0 8px;
   text-transform: uppercase;
 }

@@ -9,7 +9,10 @@ import {
   ChartTooltip,
   SeriesTooltipRow,
 } from '@/features/financials/components/charts/chart-tooltip';
-import { useAxisWidth } from '@/features/financials/components/charts/use-axis-width';
+import {
+  useAxisWidth,
+  useWrappedPeriodLabels,
+} from '@/features/financials/components/charts/use-axis-width';
 import { useChartHover } from '@/features/financials/components/charts/use-chart-hover';
 import { useDevicePixelRatio } from '@/features/financials/components/charts/use-device-pixel-ratio';
 import { usePlotBoxWidth } from '@/features/financials/components/charts/use-plot-box';
@@ -53,12 +56,15 @@ interface FundDividendsChartProps {
 
 /**
  * The newest seven distributions as 80px bars on the zero-based axis, with the Phase 4 column band
- * and the notched tooltip: the ex-date over the amount.
+ * and the notched tooltip: the ex-date over the amount. A label that no longer fits its column
+ * wraps at its space and the chart grows a line, as TradingView's (SPY at 801: "Mar '25" over two
+ * lines, "Jun '25" on one, a 179px pane).
  */
 function FundDividendsChart({ columns, currency }: FundDividendsChartProps) {
   const frame = FUND_DIVIDENDS_FRAME;
   const boxRef = useRef<HTMLDivElement>(null);
   const axisRef = useRef<SVGGElement>(null);
+  const labelSampleRef = useRef<SVGTextElement>(null);
   const boxWidth = usePlotBoxWidth(boxRef);
   const pixelRatio = useDevicePixelRatio();
   const hasPlot = boxWidth > 0;
@@ -86,6 +92,15 @@ function FundDividendsChart({ columns, currency }: FundDividendsChartProps) {
     slotCount: columns.length,
   });
   const hovered = hoveredSlot === null ? null : (columns[hoveredSlot] ?? null);
+  // "Mar '25" wraps once it no longer fits its column with TradingView's 5px a side.
+  const labelLines = useWrappedPeriodLabels(
+    columns.map((column) => column.label),
+    pitch,
+    labelSampleRef,
+    hasPlot,
+  );
+  const lineCount = Math.max(1, ...labelLines.map((lines) => lines.length));
+  const height = frame.height + (lineCount - 1) * frame.xLabelLeading;
   const first = columns[0];
   const last = columns.at(-1);
   const ariaLabel =
@@ -104,8 +119,8 @@ function FundDividendsChart({ columns, currency }: FundDividendsChartProps) {
         <svg
           className="fin-chart is-large"
           width={hasPlot ? roundCoordinate(boxWidth) : undefined}
-          height={frame.height}
-          viewBox={hasPlot ? `0 0 ${roundCoordinate(boxWidth)} ${frame.height}` : undefined}
+          height={height}
+          viewBox={hasPlot ? `0 0 ${roundCoordinate(boxWidth)} ${height}` : undefined}
           role="img"
           aria-label={ariaLabel}
         >
@@ -142,9 +157,10 @@ function FundDividendsChart({ columns, currency }: FundDividendsChartProps) {
               </g>
               <CategoryAxis
                 frame={frame}
+                sampleRef={labelSampleRef}
                 labels={columns.map((column, index) => ({
                   id: column.id,
-                  lines: [column.label],
+                  lines: labelLines[index] ?? [column.label],
                   x: columnCenter(index),
                 }))}
               />

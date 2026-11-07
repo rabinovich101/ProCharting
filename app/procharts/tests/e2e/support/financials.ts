@@ -532,6 +532,36 @@ export const setChartThemeThroughLayout = async (page: Page, theme: 'light' | 'd
   await expect(page.locator('.chart-terminal')).toHaveAttribute('data-theme', theme);
 };
 
+/**
+ * The line box top of each chart label `selector` finds, rounded to a hundredth: its `y` (the
+ * alphabetic baseline) less the offset this window's HTML line box puts the baseline at, measured
+ * with the label's own font and a `lineHeight` line (TradingView's 16px card and 17px large
+ * labels). The offset comes from the page, never a constant, so the check holds in any font.
+ */
+export const readLabelBoxTops = (chart: Locator, selector: string, lineHeight: number) =>
+  chart.evaluate(
+    (svg, { selector, lineHeight }) =>
+      Array.from(svg.querySelectorAll<SVGTextElement>(selector), (text) => {
+        const style = getComputedStyle(text);
+        const probe = document.createElement('div');
+        probe.style.cssText =
+          'position:absolute;top:0;left:0;margin:0;padding:0;border:0;visibility:hidden;white-space:nowrap';
+        probe.style.fontFamily = style.fontFamily;
+        probe.style.fontSize = style.fontSize;
+        probe.style.fontWeight = style.fontWeight;
+        probe.style.lineHeight = `${lineHeight}px`;
+        probe.textContent = text.textContent || '0';
+        const marker = document.createElement('span');
+        marker.style.cssText = 'display:inline-block;width:0;height:0;vertical-align:baseline';
+        probe.append(marker);
+        document.body.append(probe);
+        const offset = marker.getBoundingClientRect().top - probe.getBoundingClientRect().top;
+        probe.remove();
+        return Math.round((Number(text.getAttribute('y')) - offset) * 100) / 100;
+      }),
+    { selector, lineHeight },
+  );
+
 /** Opens the details header's Metrics menu and picks a row (Financials or Profile). */
 export const openMetricsRow = async (page: Page, row: 'Financials' | 'Profile') => {
   const details = page.locator('.wb-details');

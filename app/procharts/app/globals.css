@@ -17214,18 +17214,22 @@ button.fin-fact-label:focus-visible {
 
 /* FORECAST chip: 20px, 8px a side, the label tracked 0.55px; centred on the zone 8px above its
    bottom rule, on top of the SVG. */
+/* TradingView's badge: its text a normal-height line centred in the 20px box, so the baseline
+   sits half a pixel lower than a 20px line box puts it at a pixel ratio of 1. */
 .fin-forecast-chip {
+  align-items: center;
   background: var(--fin-bg);
   border-radius: var(--radius-xs);
   box-shadow:
     0 4px 16px var(--fin-edge),
     0 0 2px var(--fin-edge);
   color: var(--fin-ink);
+  display: inline-flex;
   font-size: var(--type-label-dense-size);
   font-weight: var(--type-heading-sm-weight);
   height: 20px;
   letter-spacing: 0.55px;
-  line-height: 20px;
+  line-height: normal;
   padding: 0 8px;
   text-transform: uppercase;
 }

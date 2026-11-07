@@ -10,8 +10,8 @@
  * cards or series are unavailable for such a company.
  */
 import { resolveDividendHistory } from '../dividends/dividend-history.ts';
-import { formatQuarterLabel } from '../statement-view-model.ts';
 import { readLatestSecPeriod } from '../statistics/guard-notes.ts';
+import { formatRatioPeriodLabel, type StatisticsInputs } from '../statistics/statistics-inputs.ts';
 import type { AnswerStatistics, RatioSourceReadiness } from '../statistics-view-model.ts';
 import type {
   CardChartModel,
@@ -75,17 +75,14 @@ const listNewestIndexes = (
   count = CARD_PERIOD_COUNT,
 ): number[] => periods.map((_period, index) => index).slice(-count);
 
-const formatPeriodLabel = (period: FinancialPeriod, mode: FinancialsPeriodMode): string =>
-  mode === 'annual' ? String(period.fiscalYear) : formatQuarterLabel(period);
-
 const buildColumns = (
-  periods: readonly FinancialPeriod[],
+  inputs: StatisticsInputs,
   indexes: readonly number[],
   mode: FinancialsPeriodMode,
 ): ChartColumn[] =>
   indexes.flatMap((index) => {
-    const period = periods[index];
-    return period ? [{ id: period.id, label: formatPeriodLabel(period, mode) }] : [];
+    const period = inputs.periods[mode][index];
+    return period ? [{ id: period.id, label: formatRatioPeriodLabel(inputs, period, mode) }] : [];
   });
 
 const pick = (values: readonly (number | null)[], indexes: readonly number[]) =>
@@ -141,7 +138,7 @@ export const buildValuationRatiosCard = (
       const indexes = listNewestIndexes(periods);
       if (indexes.length === 0) return null;
       return {
-        columns: buildColumns(periods, indexes, mode),
+        columns: buildColumns(inputs, indexes, mode),
         series: [
           defineSeries(
             {
@@ -180,7 +177,7 @@ export const buildPerformanceCard = (
       const revenues = pick(revenue[mode], indexes);
       const incomes = pick(netIncome[mode], indexes);
       return {
-        columns: buildColumns(periods, indexes, mode),
+        columns: buildColumns(inputs, indexes, mode),
         series: [
           defineSeries(
             {
@@ -269,7 +266,7 @@ export const buildRevenueConversionCard = (
     const netIncome = read('net-income', mode, index);
     const pretaxIncome = read('pretax-income', mode, index);
     return {
-      periodLabel: formatPeriodLabel(period, mode),
+      periodLabel: formatRatioPeriodLabel(inputs, period, mode),
       currency: inputs.currency,
       steps: [
         buildStep('revenue', 'Revenue', 'start', read('total-revenue', mode, index)),
@@ -433,7 +430,7 @@ export const buildDebtCoverageCard = (
         ),
       );
     }
-    return { columns: buildColumns(periods, indexes, mode), series, currency: inputs.currency };
+    return { columns: buildColumns(inputs, indexes, mode), series, currency: inputs.currency };
   });
   return hasAnyModel(models)
     ? { status: 'ready', model: models }
@@ -464,7 +461,7 @@ export const buildFinancialPositionCard = (
     const currentLiabilities = read('total-current-liabilities', mode, index);
     if (currentAssets === null || currentLiabilities === null) return null;
     return {
-      periodLabel: formatPeriodLabel(period, mode),
+      periodLabel: formatRatioPeriodLabel(inputs, period, mode),
       chart: {
         columns: [
           { id: 'short-term', label: 'Short term' },
@@ -520,7 +517,6 @@ export const buildDividendHistoryCard = (
 ): OverviewCard<CardChartModel> => {
   const history = resolveDividendHistory(response, context, CARD_PERIOD_COUNT);
   if (history.status !== 'ready') return history;
-  const { periods } = history;
   // Figures in another currency: the empty grammar.
   const shown = history.isPriceCurrencyAllowed
     ? history.dividendsPerShare
@@ -528,7 +524,7 @@ export const buildDividendHistoryCard = (
   return {
     status: 'ready',
     model: {
-      columns: buildColumns(periods, listNewestIndexes(periods), 'annual'),
+      columns: history.columns,
       series: [
         defineSeries(
           {

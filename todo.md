@@ -9385,8 +9385,10 @@ One commit per group; a PR merges after CI and before the next one in its stream
   pill row sits 5 higher than TradingView's while the table head matches, and the first axis label
   1 lower; G2b re-measured both as box-model artifacts, Review — G2b-chart-frame.)
 - [x] G2c Pagers only with more than 7 columns; short histories fill the plot.
-- [ ] G2d Period labels: TradingView's year labels. (The web's large-chart wrap, text + 10 > pitch,
-  shipped in G1a's verification fixes; native keeps its 50px rule until G5.)
+- [x] G2d Period labels: TradingView's year labels. (The web's large-chart wrap, text + 10 > pitch,
+  shipped in G1a's verification fixes; native keeps its 50px rule until G5. G2d added the fund
+  dividends chart's wrap, the chart labels on TradingView's HTML baselines and the FORECAST chip's
+  box: Review — G2d-period-labels.)
 - [ ] G2e Tables: label column 200 under a 548 area; ellipsis; no TV badge or ADR rows; payout grid.
 - [ ] G2f About width by area; AUM badge 17px over the ticks; fund axis formula; range row.
   (The range buttons' inks, hover and 1px border shipped in G1c's verification fixes, round 2. The
@@ -9553,7 +9555,14 @@ which parts it took.
   clipped to the box (`BarMark`), where native keeps `buildBarPath`'s quadratic corners; the web's
   Overview Earnings cards open on Annual, as TradingView's logged out, where native's open on
   Quarterly (`overview-earnings-cards.tsx`); the web's dark chart grid is `#222222`, TradingView's
-  `--color-cold-gray-800`, where native draws `FIN_COLORS.rule`.)
+  `--color-cold-gray-800`, where native draws `FIN_COLORS.rule`. Seen in G2d: the web sets each
+  chart label's baseline in TradingView's HTML line box (16px on a card, 17px on a large chart, a
+  y label's from 8 above its value row, the x labels' from 145; the baseline an HTML probe
+  measures, 12 and 13 on macOS at ratios 1 and 2), where native centres its `Text` on
+  `readLabelRow` and `xLabelRow`; native wraps a period label by the 50px pitch
+  (`wrapPeriodLabel`, the fund dividends chart included) where the web measures text + 10 > pitch,
+  and the web's FORECAST chip centres a normal-height line in its 20px box. Measure the phone
+  pages first.)
 - [ ] G5d Fund Profile and Holdings parity.
 - [ ] G5e Charts scroll sideways and open at their end. (Seen in G2c: the native stacked chart
   already reads `resolveChartWindow` and drops its pagers at seven columns or fewer; the grouped
@@ -15576,7 +15585,8 @@ Follow-ups:
 - [ ] Dark palette: re-measure the TradingView surfaces behind `fin-rule-soft`, `fin-logo-bg`,
   `fin-fill`, `fin-row-hover` and `fin-region-0` (TradingView's dark Financials paints no
   `rgb(26, 26, 26)` any more; fund rows, pills and buttons are `rgb(34, 34, 34)`).
-- [ ] Chart labels on TradingView's HTML baselines per pixel ratio, app and gallery (see above).
+- [x] Chart labels on TradingView's HTML baselines per pixel ratio, app and gallery (see above;
+  done in G2d, Review — G2d-period-labels).
 - [ ] The paged charts' strip scroll in pixels, kept across a period switch and a resize unless
   at the end, as TradingView's `AutoScrollingWrapper`.
 
@@ -15591,11 +15601,12 @@ TradingView in-chart AAOI, KO and SPY): the plots match, and the final checks ar
   `BarMark` draws, as the 712 `pc-fin-mark` bars already were. The headless shell paints both
   pages identically before and after at ratios 1 and 2. GPU raster at a ratio of 1 changes only
   the bar corners (151 to 606 pixels a page, at most 16 levels).
-- [ ] G2d: chart labels on TradingView's HTML baselines per ratio (card x and y labels, the
+- [x] G2d: chart labels on TradingView's HTML baselines per ratio (card x and y labels, the
   waterfall category labels a row low at a ratio of 1, the FORECAST chip a row high at 1), and
-  the gallery's `data-r2` copies for the specimens that have none.
-- [ ] G2d: the fund dividends chart's x labels at 801. TradingView wraps Mar '25, Sep '25,
+  the gallery's `data-r2` copies for the specimens that have none. (Review — G2d-period-labels.)
+- [x] G2d: the fund dividends chart's x labels at 801. TradingView wraps Mar '25, Sep '25,
   Dec '25, Mar '26 and Sep '26 onto two lines (pane 179, root 203); ours keep one line (svg 162).
+  (Review — G2d-period-labels: the same five wrap, the SVG 179.)
 - [ ] G2e: the gallery Earnings specimens' plot widths (1364.9 / 1363.2 / 1346.8 where the app
   and TradingView have 1364.203 / 1362.188 / 1344.469), and the dark tokens to re-measure
   (above), the forecast hatch included: TradingView paints rgb(34, 34, 34), ours rgb(26, 26, 26).
@@ -17686,3 +17697,138 @@ after it (`74547d0f`).
   - the ARCHITECTURE.md index line;
   - the verify feature map, `chart-menu-keys-and-layers`;
   - the two Open items ticked.
+
+## Review — G2d-period-labels
+
+Branch `claude/fin-tv-w6-labels-tables-fund` (PR W6), stacked on D3 at 4773b03b.
+
+What changed:
+- **SEC period labels in TradingView's numbering.** `readTradingViewFiscalYear` (statement view
+  model) is the one boundary rule: TradingView files a year ending in a month's first seven days
+  under the month before, as SEC numbers its fiscal years, and labels a year filed under January
+  to May as the calendar year before. `findTradingViewYearShift` now reads it too, and
+  `formatSecPeriodLabel` labels an SEC year from its own end date and a quarter from its fiscal
+  year less the filer's shift. Statements (`buildSecAxis`), Statistics, the Overview cards, the
+  Dividends tab and the Overview Dividend history (`formatRatioPeriodLabel` in
+  `statistics-inputs.ts`; the dividend history carries its labelled `columns`) and the guard
+  notes ("Current uses Q2 '26") use it. NVDA's FY2026 reads "2025" and its 2027-Q2 "Q2 '26".
+  Ids, joins, filing links and the date line keep SEC's period. `describePeriodRange` speaks the
+  label's year ("Q2 2026"). MCP's `label` follows the screen, one year behind `id` for such a
+  filer (financials.md § MCP).
+- **Fund dividends wrap.** `FundDividendsChart` wraps a label with `useWrappedPeriodLabels`
+  (text + 10 > pitch) and grows 17 per extra line, as the large charts do since G1a.
+- **Label baselines.** `ValueAxis` and `CategoryAxis` set each label's alphabetic baseline at its
+  TradingView line box's top (`readLabelBoxTop`: the value row less `LABEL_BOX_RISE`, 8;
+  `readXLabelBoxTop`: 145) plus the offset `useLabelBaseline` measures on a hidden HTML line box
+  with the first label's font and the frame's line height, before paint, on font load and on a
+  pixel ratio change. `dominant-baseline: central` is gone from the axes. Native keeps
+  `readLabelRow` and `xLabelRow` (G5c line).
+- **FORECAST chip.** TradingView's badge box: an inline flex box, its text a normal-height line
+  centred in the 20px box (baseline 14.5 under the top at a ratio of 1, 14 at 2).
+- **Gallery.** 1,171 axis and category labels (charts 374, earnings-dividends 185, overview 378,
+  profile 24, segments 90, statements 60, statistics 60) lost `dominant-baseline="central"` and
+  carry `data-label-top`; `preview.js` places them with the same probe (`--pc-fin-label-line`
+  16/17 in `preview.css`). The fund series charts and the donut and sunburst texts keep theirs.
+  The chip recipe follows the app. The fund dividends specimen is now the app's 801 markup (451
+  area, five wrapped labels, 179 tall). `data-r2` now covers 13 more specimens, each checked equal
+  to the app's markup at a ratio of 1 and, after `preview.js`, at 2: overview Performance at
+  522.5, 410 (two), 710 and 350, Revenue to profit conversion at 522.5, 410 and 350, Capital
+  structure at 410, Financial position analysis at 410, 710 and 350, and the charts page's 711
+  Performance. Six Performance specimens (five on the overview, the charts page's 711) first took the
+  app's two net margin points (134.88 and 8.74 where they had 134.89 and 8.73; 49.35 for 49.36 on
+  the charts page). The 350 specimens'
+  ratio-2 markup comes from the headless shell (system Chrome keeps a window at least 500 wide;
+  the shell's ratio-1 markup equals Chrome's for all 8 cards). Not covered, as their data is not
+  the app's AAOI fixture: 21 overview and 16 charts card specimens (JPM, TSMC, the estimate cards,
+  Debt level and Valuation ratios with older figures, a polyline Performance, hover states).
+- **Docs.** DESIGN.md (`financials-chart.labelRows`, `xLabelInset`, the chip, the value-row prose,
+  Segments, the fund Profile's Dividends, the sources table's NVDA clause); financials.md (Label
+  baselines, X label insets, Period names, the chip, § MCP Labels, the known limit removed);
+  mobile.md (shared code); the feature map (NVDA's labels, Cash and Share counts lines, label
+  boxes, SPY's wrap). ARCHITECTURE.md is unchanged.
+
+Live re-measurements (TradingView, logged out, 2026-11-07):
+- Labels and date lines read on TradingView's Statements; the year ends are SEC's for NVDA and
+  each filer's own 52/53-week calendar for the others. NVDA: Annual chart 2021…2025, table …2023,
+  2024, 2025 over Jan 2024, Jan 2025, Jan 2026; Quarterly chart Q3 '24…Q2 '26, table …Q1 '26,
+  Q2 '26 over Apr 2026, Jul 2026; Dividends 2021…2025. Snap-on (its 53 weeks to 2026-01-03):
+  "2025" over "Dec 2025", quarters Q1 '26 to Q3 '26 over Mar, Jun and Sep 2026. Oracle (to
+  2026-05-31): "2025" over May 2026; Medtronic (to 2026-04-24): "2025" over Apr 2026. Cal-Maine:
+  2015…2025, every year over "May" and one label apart, so its years to 2023-06-03 and 2024-06-01
+  read "2022" and "2023".
+- AAOI at 801 (area 451): Statements Quarterly labels 34 tall, "Q4 '24" 38.88 on 37.41 (G1a's
+  rule, ours too); at 901 one 17px line on 51.69, the pane 162. The seven Overview cards switched to Quarterly keep one 16px line: "Q2 '25"
+  36.03 in columns of 56.44 to 72.34, no inset.
+- SPY at 801: Dividends labels 12/17 with 5px padding, pitch 52.67; "Mar '25" 43.73, "Sep '25"
+  43.89, "Dec '25" 44.34, "Mar '26" 43.73 and "Sep '26" 43.89 wrap, "Jun '25" and "Jun '26"
+  42.52 stay whole; pane 179, chart 203. Its label boxes sit where a large chart's do (y boxes 0
+  … 129, x 145).
+- AAOI at 1916, GPU-raster Chrome: card labels 11px on 16px boxes, y boxes at 0 / 32.25 / 64.5 /
+  96.75 / 129 under the pane top, x boxes at 145; the text box starts 1 under the box at a ratio
+  of 1 and 1.5 at 2, and an HTML probe puts the baseline 12 under the box at both (ascent 11 and
+  half-leading 1 at 1, 10.5 and 1.5 at 2). Large labels 12px on 17px: baseline 13 at both. Ink
+  rows at a ratio of 1: card y 4–11 / 36–43 / 69–76 / 101–108 / 133–140, card x 149–156, large
+  y 4–12 … 133–141, large x 149–157, the waterfall's lines from 148/149, 164 and 183; at 2 (device
+  rows): card y 8–24 / 73–89 / 137–153 / 202–218 / 266–282, card x 298–314, large y 8–26 …
+  266–284, large x 298–316. FORECAST: a 20px inline-flex badge at the pane's 109, padding 0 6px,
+  its 13px content block (line-height normal, padding 0 2px) centred; ink 116–123 at 1, 230–246
+  at 2.
+
+Corrected (live differs from the brief):
+- The year boundary: the brief's "an end from 8 Jan to 31 May" is the rule in SEC's numbering.
+  A year ending 1–7 June is filed under May and also takes the year before (Cal-Maine: the labels
+  and their "May" date lines are live, the June 1 and June 3 year ends its calendar's), and one
+  ending 1–7 January the December before (Snap-on). `findTradingViewYearShift` read the end
+  month itself, so a newest year ending 1–7 June gave a shift of 0; it now uses the same rule, so
+  the forward-ratio joins read that filer's right year.
+- W5's derived split "10 + 3 at 11px, baselines 11 and 12": the probe gives 11 + 2 at a ratio of
+  1 and 10.5 + 2.5 at 2, the baseline 12 at both. Our labels moved because `central` put a card's
+  x labels a row low at 1 and its y labels a device row high at 2, not because the offset changes.
+- "Unit tests that read NVDA labels move by one year" in five suites: only the dividends view
+  model test pinned a label; the others key by id. `financials.spec.ts` did move (the NVDA chart's
+  name, "2021 to 2026" → "2020 to 2025").
+
+Dropped: the wrap for `bar-line-chart`, `stacked-bar-chart` and `dot-plot-chart`. TradingView's
+card labels never wrap in-chart (the narrowest card column at area 451 is 56.44 against "Q2 '25"
+36.03), and the Dividends tab and Segments draw years, which have no space to break at.
+
+App after the change (AAOI, the committed fixtures, against the TradingView rows above): all 110
+labels of the seven Overview cards, the Earnings EPS and Revenue charts (with both chips) and the
+Statements chart ink TradingView's rows at a ratio of 1 and 2 in GPU-raster Chrome, and at 1 in
+the headless shell (W5 had card x labels on 150–157 and card y labels a device row high at 2).
+SPY at 801 wraps the same five labels in a 179 SVG; its rows stay one under TradingView's, the
+fund frame's offset G2f moves. NVDA's Statements read 2020…2025 over Jan 2021…Jan 2026. In GPU
+Chrome and the headless shell, SVG text on the probed baseline paints the same pixels as the HTML
+label box (0 pixels apart, ratios 1 and 2). The gallery inks the same rows (overview at 1 and 2,
+statements at 1).
+
+Tests:
+- `npx tsc --noEmit` clean; eslint on the changed sources 0 errors (warnings are the specs'
+  existing non-null assertions).
+- `test:financials-view` 535 pass (new: the year rule, NVDA's statement, statistics and guard
+  labels, a shifted filer's range name, the label box helpers); `test:design-token-parity`,
+  `test:mcp-financials` (24) and `test:financials-route` (39) pass.
+- e2e: `readLabelBoxTops` (support) reads each label's box top in the page, its baseline offset
+  measured there, so no text metric is pinned; the card and Statements frame tests, and the ratio-2
+  spec (Performance and Statements), read box tops 0 / 32.25 / 64.5 / 96.75 / 129 and 145. A new
+  profile test checks SPY's wrap at 801 against each label's rendered width. The nine
+  `financials*.spec.ts` under the app-e2e lock: 162 passed.
+- app/mobile: `pnpm typecheck`, `pnpm lint` clean, `pnpm test` 173 pass; the mobile Financials e2e
+  (12 specs, under the mobile-e2e lock) 96 pass.
+- Selenium (headless Chrome, under its lock): the gallery charts page at 801 against Playwright,
+  the 99 visible labels 0 pixels apart (the only differences are four `code` spans in the notes,
+  the two browsers' monospace font); the NVDA Statements snapshot at 801 × 895, 0 pixels past 40
+  levels, its 11 chart labels included.
+
+Not verified / open:
+- Linux: the offsets come from the page's own probe, so the runner's font sets its own; no web
+  financials e2e runs in CI, and no Linux render was compared.
+- TradingView dates a period by the month it files it under ("Dec 2025" over Snap-on's year to
+  2026-01-03, "Mar 2026" over its quarter to 2026-04-04, "May 2024" over Cal-Maine's year to
+  2024-06-01); our SEC date line keeps the end month, as the brief decided. A follow-up for G3m.
+- Dark theme: the app's label placement does not depend on the theme and was not compared in
+  dark. The gallery was: `preview.js` sets the same 12 and 13 in dark, and the overview and
+  statements pages ink the light rows at ratios 1 and 2 (8–24 … 266–282 and 298–314 on a card at
+  2, 8–26 … 266–284 and 298–316 on a large chart).
+- Native: G5 (its line notes the baselines, the 50px wrap and the chip); native's fund dividends
+  chart keeps its 50px wrap rule.

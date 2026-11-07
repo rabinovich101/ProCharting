@@ -149,6 +149,21 @@ test('the accessible name ends with the visible period range', () => {
     ]),
     'Q4 2025 to Q2 2027',
   );
+  // NVDA's SEC columns speak TradingView's years, as their labels print them.
+  assert.equal(
+    describePeriodRange([
+      { id: 'FY2025', label: '2024' },
+      { id: 'FY2026', label: '2025' },
+    ]),
+    '2024 to 2025',
+  );
+  assert.equal(
+    describePeriodRange([
+      { id: '2026-Q4', label: "Q4 '25" },
+      { id: '2027-Q2', label: "Q2 '26" },
+    ]),
+    'Q4 2025 to Q2 2026',
+  );
   // A category column keeps its label.
   assert.equal(
     describePeriodRange([{ id: 'short-term', label: 'Short term' }]),

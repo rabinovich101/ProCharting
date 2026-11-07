@@ -25,9 +25,15 @@ export interface ChartFrame {
    * the rows are 32.25 apart: 8 / 40.25 / 72.5 / 104.75 / 137 on a card and a large chart.
    */
   valueRows: FrameRows;
-  /** Centre of the first x label line; `null` draws no x labels (Capital structure). */
+  /**
+   * Centre of the first x label line box (`readXLabelBoxTop` is its top); `null` draws no x labels
+   * (Capital structure).
+   */
   xLabelRow: number | null;
-  /** A wrapped x label's next line sits this far under the previous one. */
+  /**
+   * The labels' line height, TradingView's 16 on a card and 17 on a large chart: a wrapped x
+   * label's next line sits this far under the previous one.
+   */
   xLabelLeading: number;
   /**
    * A y label's centre sits this far under its value row. TradingView's label box starts 8 above
@@ -130,10 +136,33 @@ const readValueBand = (frame: ChartFrame): number =>
 
 /**
  * The centre of the y label of rule `index`: its value row plus the frame's offset (Statements'
- * 8.5 / 40.75 / 73 / 105.25 / 137.5, a card's 7.5 / 39.75 / 72 / 104.25 / 136.5).
+ * 8.5 / 40.75 / 73 / 105.25 / 137.5, a card's 7.5 / 39.75 / 72 / 104.25 / 136.5). The native
+ * charts centre their labels here; the web sets each label's baseline in its line box
+ * (`readLabelBoxTop`).
  */
 export const readLabelRow = (frame: ChartFrame, index: number): number =>
   readValueRow(frame, index) + frame.tickLabelOffset;
+
+/**
+ * A y label's line box starts this far above its value row, a card's 16px box and a large chart's
+ * 17px one alike (TradingView's `verticalScaleValue`, live 2026-11-07).
+ */
+export const LABEL_BOX_RISE = 8;
+
+/**
+ * The top of y label `index`'s line box: its value row less `LABEL_BOX_RISE` (0 / 32.25 / 64.5 /
+ * 96.75 / 129 on a card and a large chart). Its baseline sits the measured offset under it
+ * (`useLabelBaseline`), as TradingView's HTML label's does.
+ */
+export const readLabelBoxTop = (frame: ChartFrame, index: number): number =>
+  readValueRow(frame, index) - LABEL_BOX_RISE;
+
+/**
+ * The top of the x labels' first line box: 145 on a card and a large chart, TradingView's
+ * `horizontalScaleValue` box; `null` when the frame draws no x labels.
+ */
+export const readXLabelBoxTop = (frame: ChartFrame): number | null =>
+  frame.xLabelRow === null ? null : frame.xLabelRow - frame.xLabelLeading / 2;
 
 /**
  * The row of a value on a zero-anchored axis: P/S 6.15 on a 1.6 step, zero at 137, gives 13.04.

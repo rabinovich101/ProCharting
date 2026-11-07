@@ -225,11 +225,7 @@ const buildDividendsHistory = ({
   });
   if (history.status === 'loading') return history;
   if (history.status === 'unavailable') return { status: 'unavailable', message: history.message };
-  const { currency, dividendsPerShare, dividendYield, payoutRatio } = history;
-  const columns = history.periods.map((period) => ({
-    id: period.id,
-    label: String(period.fiscalYear),
-  }));
+  const { columns, currency, dividendsPerShare, dividendYield, payoutRatio } = history;
   return {
     status: 'ready',
     columns,

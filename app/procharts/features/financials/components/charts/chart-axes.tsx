@@ -1,7 +1,13 @@
-import type { Ref } from 'react';
+import { useRef, type Ref } from 'react';
 
 import { useDevicePixelRatio } from '@/features/financials/components/charts/use-device-pixel-ratio';
-import { readLabelRow, snapRuleBox, type ChartFrame } from '@/features/financials/lib/chart-frame';
+import { useLabelBaseline } from '@/features/financials/components/charts/use-label-baseline';
+import {
+  readLabelBoxTop,
+  readXLabelBoxTop,
+  snapRuleBox,
+  type ChartFrame,
+} from '@/features/financials/lib/chart-frame';
 import { roundCoordinate } from '@/features/financials/lib/scale';
 
 interface ChartGridProps {
@@ -44,35 +50,40 @@ interface ValueAxisProps {
   frame: ChartFrame;
   /** Top rule first. */
   labels: readonly string[];
-  /** The labels' right edge: they are right-aligned, each centred on its label row. */
+  /** The labels' right edge: they are right-aligned, each in its line box (`readLabelBoxTop`). */
   x: number;
   /** The zero label, bold (`.is-zero`) on a card. */
   boldIndex: number | null;
 }
 
-/** The y labels of one axis (`.is-value`: a card tracks them 0.4). */
+/**
+ * The y labels of one axis (`.is-value`: a card tracks them 0.4). Each label's baseline sits where
+ * TradingView's HTML label puts it: its line box's top plus the offset an HTML line box measures
+ * at the window's pixel ratio (`useLabelBaseline`).
+ */
 export function ValueAxis({ frame, labels, x, boldIndex }: ValueAxisProps) {
+  const groupRef = useRef<SVGGElement>(null);
+  const baseline = useLabelBaseline(groupRef, frame.xLabelLeading, labels.join('|'));
   return (
-    <>
+    <g ref={groupRef}>
       {labels.map((label, index) => (
         <text
           key={index}
           className={index === boldIndex ? 'is-value is-zero' : 'is-value'}
           x={roundCoordinate(x)}
-          y={readLabelRow(frame, index)}
+          y={roundCoordinate(readLabelBoxTop(frame, index) + baseline)}
           textAnchor="end"
-          dominantBaseline="central"
         >
           {label}
         </text>
       ))}
-    </>
+    </g>
   );
 }
 
 export interface CategoryAxisLabel {
   id: string;
-  /** One line, or a wrapped label's lines 16px apart. */
+  /** One line, or a wrapped label's lines, one line box (`xLabelLeading`) apart. */
   lines: readonly string[];
   /** The column centre. */
   x: number;
@@ -87,12 +98,22 @@ interface CategoryAxisProps {
   sampleRef?: Ref<SVGTextElement>;
 }
 
-/** The x labels, centred under their columns. */
+/**
+ * The x labels, centred under their columns, each line's baseline its line box's top plus the
+ * measured offset (`useLabelBaseline`), as TradingView's HTML labels set theirs.
+ */
 export function CategoryAxis({ frame, labels, isCategory = false, sampleRef }: CategoryAxisProps) {
-  if (frame.xLabelRow === null) return null;
-  const row = frame.xLabelRow;
+  const groupRef = useRef<SVGGElement>(null);
+  const baseline = useLabelBaseline(
+    groupRef,
+    frame.xLabelLeading,
+    labels.map((label) => label.lines.join(' ')).join('|'),
+  );
+  const boxTop = readXLabelBoxTop(frame);
+  if (boxTop === null) return null;
+  const row = roundCoordinate(boxTop + baseline);
   return (
-    <>
+    <g ref={groupRef}>
       {labels.map((label, index) => {
         const x = roundCoordinate(label.x);
         return (
@@ -103,7 +124,6 @@ export function CategoryAxis({ frame, labels, isCategory = false, sampleRef }: C
             x={x}
             y={row}
             textAnchor="middle"
-            dominantBaseline="central"
           >
             {label.lines.length === 1
               ? label.lines[0]
@@ -115,6 +135,6 @@ export function CategoryAxis({ frame, labels, isCategory = false, sampleRef }: C
           </text>
         );
       })}
-    </>
+    </g>
   );
 }

@@ -491,6 +491,47 @@ test.describe('signed in', () => {
     }
   });
 
+  // TradingView wraps a distribution label at its space once its width + 10 passes the column, its
+  // 5px padding a side (SPY at 801, live 2026-11-07: "Mar '25", "Sep '25", "Dec '25", "Mar '26"
+  // and "Sep '26" on two 17px lines, "Jun '25" and "Jun '26" on one, the pane 179 tall). The rule
+  // is read against each label's rendered width, so it holds in any font.
+  test("SPY: the dividends labels wrap where TradingView's do", async ({ page }) => {
+    await installFinancialsMocks(page);
+    await page.setViewportSize({ width: 801, height: 1038 });
+    await openProfile(page, 'STOCK:SPY');
+    const chart = financialsView(page).locator('.fin-fund-dividends svg.fin-chart');
+    await chart.scrollIntoViewIfNeeded();
+    await expect(chart.locator('rect.fin-mark').first()).toBeVisible();
+    const layout = await chart.evaluate((svg) => {
+      const labels = Array.from(svg.querySelectorAll<SVGTextElement>('text[text-anchor="middle"]'));
+      const plotWidth = Number(svg.querySelector('rect.fin-grid')?.getAttribute('width'));
+      const probe = labels[0].cloneNode(false) as SVGTextElement;
+      probe.setAttribute('visibility', 'hidden');
+      svg.append(probe);
+      const rows = labels.map((label) => {
+        const lines = Array.from(label.querySelectorAll('tspan'));
+        const text = lines.length
+          ? lines.map((line) => line.textContent).join(' ')
+          : (label.textContent ?? '');
+        probe.textContent = text;
+        return {
+          text,
+          width: probe.getComputedTextLength(),
+          lines: lines.length || 1,
+          leading: lines.slice(1).map((line) => Number(line.getAttribute('dy'))),
+        };
+      });
+      probe.remove();
+      return { pitch: plotWidth / labels.length, rows, height: Number(svg.getAttribute('height')) };
+    });
+    expect(layout.rows).toHaveLength(7);
+    for (const row of layout.rows) {
+      expect(row.lines, row.text).toBe(row.width + 10 > layout.pitch ? 2 : 1);
+      expect(row.leading, row.text).toEqual(row.lines === 2 ? [17] : []);
+    }
+    expect(layout.height).toBe(layout.rows.some((row) => row.lines === 2) ? 179 : 162);
+  });
+
   test('SPY: the sunburst tooltip follows the member arcs only', async ({ page }) => {
     await installFinancialsMocks(page);
     await openProfile(page, 'STOCK:SPY');

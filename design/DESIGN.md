@@ -2554,10 +2554,10 @@ components-admin:
     phone: "a ≤767px window: financials-phone.groupedBars, by the window"
   financials-chart:
     axisTypography: "{typography.label-dense} at weight 400 (card; its y labels at {typography-financials.fin-axis-tracking}); {typography.control-light} at weight 400 (large)"
-    xLabelInset: "2px a side on a card's category labels, 5px on a large chart's period labels; a period label wraps at its space once its width + 10 passes the pitch and the chart grows 17"
+    xLabelInset: "2px a side on a card's category labels, 5px on a large chart's and the fund Profile's Dividends period labels; a period label wraps at its space once its width + 10 passes the pitch and the chart grows 17 (SPY at 801: Mar '25, Sep '25, Dec '25, Mar '26 and Sep '26 on two lines, Jun '25 and Jun '26 on one, a 179px pane); a card's labels never wrap, its narrowest column (56.44, area 451) wider than \"Q2 '25\" (36.03)"
     grid: "1px {colors-financials.fin-chart-grid}, 5 bands on TradingView's fractional 32.5 bands, cards and large charts alike: each rule is TradingView's 1px rule box centred on its row (7.5/40/72.5/105/137.5; Capital structure 0.5/33/65.5/98/130.5, the fund chart 8.5/41/73.5/106/138.5), drawn as a rect with each edge snapped half up to a device pixel (snapRuleBox), so it paints rows 7/40/72/105/137 at a device pixel ratio of 1 and 39.5–40.5, 104.5–105.5 at 2 with GPU and software raster alike, as TradingView's; a crispEdges line on a whole row paints two half-tone rows with GPU raster at 1"
     valueRows: "values map onto TradingView's 129px pane between the outer rules: rows 8/40.25/72.5/104.75/137, 32.25 apart, on cards and large charts; bars of both signs start on the zero row"
-    labelRows: "TradingView's label box starts 8 above its value row, the text 1 under its top: a card's 11px labels centre on 7.5/39.75/72/104.25/136.5, a large chart's 12px on 8.5/40.75/73/105.25/137.5"
+    labelRows: "TradingView's labels are HTML line boxes, 16px on a card (11px text) and 17px on a large chart (12px): a y label's box starts 8 above its value row (0/32.25/64.5/96.75/129), the x labels' at 145, a wrapped line one line box lower. Each label's alphabetic baseline is its box top plus the offset an HTML line box with its font measures at the window's pixel ratio (useLabelBaseline; preview.js on the gallery): 12 on a card and 13 on a large chart at ratios 1 and 2 on macOS, so a card's y labels ink rows 4–11/36–43/69–76/101–108/133–140 and its x labels 149–156 at a ratio of 1, a large chart's 4–12 … 133–141 and 149–157, as TradingView's (live 2026-11-07)"
     barFloor: "every bar is at least 1px tall (TradingView's max(h, 1px)): a 0 rises 1px from zero (hangs under a top zero rule), a drop under 1px keeps its lower edge on the value; stacks have no minimum"
     labelColumn: "a y label column is its widest label rounded up to a layout unit (a 64th of a device pixel), as Chromium sizes TradingView's max-content column: −76% 32.828125, −200.00 M 60.1875 (60.1796875 at a device pixel ratio of 2)"
     columns: "Chromium's flex layout of TradingView's DetailsChart columns in layout units (layoutBarColumns): the large charts' columns a 1/n share of the plot with the units left over spread from the last column (a paged chart's page: financials-chart.strip), the cards', waterfalls' and the fund chart's grown or shrunk from their bars' widths; inside a column spacer · bar · spacer per series shrinks by width or centres. AAOI's Performance on a 785.984375 plot: columns 157.203125 / 157.1875, bars 56.921875 / 56.90625"
@@ -2646,7 +2646,7 @@ components-admin:
     minHeight: 68px
   financials-forecast:
     hatch: "-45°, 1px every 7px, {colors-financials.fin-fill}"
-    chip: "20px, {typography.label-dense} at 600 with 0.55px tracking, uppercase, on {colors-financials.fin-bg}, shadow 0 4px 16px + 0 0 2px {colors-financials.fin-edge}"
+    chip: "20px, {typography.label-dense} at 600 with 0.55px tracking, uppercase, on {colors-financials.fin-bg}, shadow 0 4px 16px + 0 0 2px {colors-financials.fin-edge}; TradingView's badge box: its text a normal-height line centred in the 20px box (an inline flex box), baseline 14.5 under the top at a ratio of 1 (ink rows 116–123 of the plot) and 14 at 2"
   financials-history:
     title: "{typography.body-strong}, padding 9px 0 9px 20px"
     typography: "{typography.caption} at leading 18px"
@@ -4936,11 +4936,17 @@ and 767 where a rule steps).
   801 to 1916): its pane is 129px from under the top rule's pixel row to the bottom rule's, so
   values map onto rows 8 / 40.25 / 72.5 / 104.75 / 137, 32.25 apart, on cards and large charts
   alike (AAOI's 2025 stack tops out at 14.53; Statements' bars of both signs start on 104.75).
-  The rules stay where they are drawn. The y labels sit on TradingView's label rows: its box
-  starts 8 above the value row with the text 1 under the box's top, so a card's 13px text centres
-  on 7.5 / 39.75 / 72 / 104.25 / 136.5 and a large chart's 15px on 8.5 / 40.75 / 73 / 105.25 /
-  137.5, every large chart alike. Capital structure's pane runs 1 to 130; the fund Profile's
-  Dividends 9 to 138, its labels on 9.5 … 138.5.
+  The rules stay where they are drawn. The labels sit where TradingView's HTML labels do (live
+  2026-11-07, AAOI at 1916, ratios 1 and 2): each is a line box, 16px on a card and 17px on a
+  large chart, a y label's starting 8 above its value row and the x labels' at 145. Its
+  alphabetic baseline is the box top plus the offset an HTML line box with the label's font
+  measures at the window's pixel ratio (`useLabelBaseline`, preview.js on the gallery): 12 on a
+  card and 13 on a large chart at both ratios on macOS, Chromium rounding the font's ascent and
+  half-leading to device pixels (11 + 1 at a ratio of 1, 10.5 + 1.5 at 2 on a card). A card's y
+  labels ink rows 4–11 / 36–43 / 69–76 / 101–108 / 133–140 and its x labels 149–156 at a ratio
+  of 1 (8–24 … 266–282 and 298–314 device rows at 2); a large chart's 12px labels end a row
+  lower (4–12 … 133–141 and 149–157), every chart alike. Another font sets its own offset. Capital structure's pane runs 1 to 130; the fund
+  Profile's Dividends 9 to 138, its label boxes 1 lower than a large chart's.
 - Large charts (Statements, Statistics, Earnings, Segments, Dividends): every rule in the grid
   tone and a regular `0.00`. A history of more than seven periods pages by seven between ‹ ›
   pagers ("Earlier periods", "Later periods") centred on the plot; the newest page is the default
@@ -5166,8 +5172,8 @@ the quote websocket).
   any year has no row, chip or colour. JPM's Reconciling Items, negative in 19 of 20 years, keeps
   series 8 through its one positive year (2012).
 - Chart: the stacked bars and the stacked axis rule (Charts, above), seven columns a page from
-  the newest, 12/17 y labels right-aligned at the SVG edge on the label rows (Charts), x labels
-  centred at 153.5. Pagers: "Earlier periods" / "Later periods", `aria-disabled` at either end so
+  the newest, 12/17 y labels right-aligned at the SVG edge in their line boxes (Charts), x labels
+  centred in theirs from 145. Pagers: "Earlier periods" / "Later periods", `aria-disabled` at either end so
   the pager keeps focus; AAOI pages 2019–2025, 2012–2018, 2010–2016.
 - Legend: every series in series order, historic ones included (AAPL's 13, KO's 14, JPM's 12),
   wrapping and centred. No hover state; a click changes nothing (TradingView un-charts a row).
@@ -5350,7 +5356,7 @@ revision 2: websocket fields plus the symbol-description About).
 | Overview: Key facts, Ownership, Capital structure, Valuation summary, Earnings, Dividend summary | TradingView | Earnings: Quarterly from the scanner history; Annual from the quote websocket, disabled without it. The cards open on Annual, as TradingView's logged out (2026-11-06), and on Quarterly while Annual is disabled. The tooltip Date covers every period with one of the websocket's report dates, and the upcoming period from the next report date. Key facts Founded, CEO and Website: the quote websocket (`founded`, `ceo`, `web_site_url`), content revision 2. About: TradingView's symbol description (`GET /api/v1/symbol-ast-description/`), stored in the same document's `profile.about`; the websocket's `business_description` on a 404, a 200 with no text, or with no client; a call with no answer (an unreadable 200 included) keeps a stored symbol description. The four have their own loading and unavailable states |
 | Overview: Valuation ratios, Performance, Revenue to profit conversion, Dividend history, Financial health | SEC, plus lake closes for ratios | Without SEC statements: Valuation ratios, Performance, Dividend history and Debt level read TradingView history, with no badge. Debt level drops the Cash series. Revenue to profit conversion and Financial position analysis show the card line |
 | Overview and tab: Segment revenue | TradingView quote websocket (`revenue_seg_by_business_h`, `revenue_seg_by_region_h`), content revision 2: every fiscal year it holds (16–20) | Negative values are treated as no value: not drawn, not in the axis or tooltip, — in the table; a label with no value ≥ 0 has no row. The Overview cards show the newest period only |
-| Earnings tab | TradingView. Quarterly: scanner `earnings_fq_h`/`revenues_fq_h` (every reported quarter + the next 4 forecast quarters) | Annual and its forward years (at most 4), and the per-period report dates (8 deep): quote websocket; without it Annual is disabled. Labels are TradingView's fiscal labels (NVDA reads one year behind Statements). EPS is **adjusted, on a consensus basis**, titled "EPS (adjusted)". It differs from Statements' GAAP EPS by design (AAOI 2025: −0.26 against −0.64) |
+| Earnings tab | TradingView. Quarterly: scanner `earnings_fq_h`/`revenues_fq_h` (every reported quarter + the next 4 forecast quarters) | Annual and its forward years (at most 4), and the per-period report dates (8 deep): quote websocket; without it Annual is disabled. Labels are TradingView's fiscal labels, as Statements' (NVDA's year to January 2026 is "2025"). EPS is **adjusted, on a consensus basis**, titled "EPS (adjusted)". It differs from Statements' GAAP EPS by design (AAOI 2025: −0.26 against −0.64) |
 | Dividends tab: top stats | TradingView scalars | — |
 | Dividends tab: FY chart and Metrics table | SEC dividends declared per share, Statistics' diluted EPS, lake closes at each fiscal-year end; every SEC fiscal year, no cap | Without SEC statements: TradingView's annual DPS and EPS, no badge, the "USD · per ADR" note row for ADRs. One share class, a revision-1 document, quarters only, untagged DPS, the split window: the card line in place of the chart and table. Non-USD statements: yield —. No period control: annual only |
 | Dividends tab: payout history | Quote websocket: every distribution it holds, declared ones included, newest first, with no "Show more" (AAPL: 28) | Else Yahoo events (not for depositary receipts), every row of their 8-year window: ex-date and amount only; Record date, Payment date and Frequency print —, with a source note under the title. Else omitted. The scanner splices Yahoo in only while the websocket is not covering the payer (no payouts, or not serving and behind the scanner's last ex-date), so Yahoo rows never stand beside fresh websocket rows. Order: quote loading → loading rows; Yahoo present → Yahoo rows; quote rows → quote rows; Yahoo loading → loading rows; otherwise omitted. One source per table, never merged |
@@ -5514,7 +5520,10 @@ revision 2: websocket fields plus the symbol-description About).
     over a `fin-fund-link-hover-fill` box 10px past the line on each side and 4px above and below,
     radius 4, as TradingView's text button.
   - **Dividends**: the amount per distribution chart and the payout history (Phase 4's table and
-    "Show more"), from the fund document's payouts. A fund that pays none shows no section.
+    "Show more"), from the fund document's payouts. A fund that pays none shows no section. A
+    distribution label wraps at its space once its width + 10 passes its column and the chart
+    grows 17, as a large chart's period labels (TradingView's SPY at 801, 2026-11-07: "Mar '25",
+    "Sep '25", "Dec '25", "Mar '26" and "Sep '26" on two lines, the June ones on one, a 179 pane).
   - **Assets under management (AUM)** and **Fund Flows** (the series document): the
     `financials-series-chart` grammar, ranges 1M 3M 1Y 5Y ALL and 1M 3M 6M YTD 1Y, opening on 1M.
 - **Holdings tab**: Fund composition with the holdings date, every stored row (up to 1,000) sorted

@@ -287,15 +287,17 @@ test('KO: payout over the engine EPS for every SEC year', () => {
   });
 });
 
-test('NVDA: SEC numbering, one year ahead of TradingView labels', () => {
+test("NVDA: SEC's fiscal years under TradingView's labels", () => {
   const nvda = loadReadyFixture('nvda');
-  // TradingView calls the year ending January 2026 "2025"; the SEC column says 2026.
+  // TradingView calls the year ending January 2026 "2025" (live 2026-11-07: Dividends 2021-2025);
+  // the SEC column keeps its id, FY2026.
   assert.equal(nvda.tradingview?.annualPeriods.at(-1), 2025);
   const history = historyOf(nvda);
   assert.deepEqual(
     history.columns.map((column) => column.label),
-    ['2021', '2022', '2023', '2024', '2025', '2026'],
+    ['2020', '2021', '2022', '2023', '2024', '2025'],
   );
+  assert.equal(history.columns.at(-1)?.id, 'FY2026');
   const rows = readRows(nvda);
   assert.equal(rows['Dividends per share (FY)'], '0.02 0.02 0.02 0.02 0.03 0.04');
   assert.equal(rows['Payout ratio (FY) %'].split(' ')[0], '9.27');

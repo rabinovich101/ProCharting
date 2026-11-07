@@ -536,7 +536,10 @@ The support helpers:
   link on `2025` and the `Show Cost of goods sold breakdown` chevron. Then switch to `Quarterly` (columns "Q2 '26", "YoY growth") and to `Balance sheet`
   (no TTM column). NVDA at 1916 (`financials.spec.ts`): six Annual years and no pager, the SVG
   from the frame's left edge, labels at (i + 0.5) × plot / 6; on Quarterly (26 quarters) the
-  pagers return and the SVG is 72 narrower.
+  pagers return and the SVG is 72 narrower. NVDA's columns read TradingView's labels: Annual
+  2020 to 2025 (SEC's FY2021 to FY2026, each over its "Jan" date line, the chart named "Income
+  statement, annual, 2020 to 2025") and Quarterly ending "Q1 '26", "Q2 '26" (SEC's 2027-Q1 and
+  2027-Q2), as TradingView's Statements and our Earnings tab.
 - **Focus under the sticky header:** `shiftTabOntoCoveredControl` (support file) scrolls a row
   control wholly under the stuck header, focuses the next one with `preventScroll`, and presses the
   real Shift+Tab. Never `locator.focus()` or `click()` the target: Playwright's own scroll would
@@ -622,7 +625,9 @@ The support helpers:
     There Performance, Debt level and coverage and Financial position analysis match the rule at
     their own pitch: gap 24, 24, 32, 32, 32, 48; floor 1, 1, 2, 2, 2, 2.
   - SPY's amount per distribution follows the fund rule. Windows 801, 829, 830, 1101, 1118 and 1330
-    give gap 16, 16, 24, 24, 32, 48.
+    give gap 16, 16, 24, 24, 32, 48. At 801 its labels wrap as TradingView's (text + 10 past the
+    52.67 pitch): "Mar '25", "Sep '25", "Dec '25", "Mar '26" and "Sep '26" on two lines,
+    "Jun '25" and "Jun '26" on one, the SVG 179 tall (`financials-profile.spec.ts`).
   - Segments draws pitch − 32 at 750 (a 1100 window; 49.2 on macOS) and pitch − 24 at a 900
     window (a 550 area).
   - Read the widths from `rect.fin-mark` `getBBox()` (a rounded bar's painted box is its
@@ -680,10 +685,15 @@ The support helpers:
   `financials-device-pixel-ratio.spec.ts` runs that way (its own context, since the project's
   device sets the factor): AAOI's Performance bars end on TradingView's DPR-2 rows (70.5 / 105,
   105 / 113.5, 69 / 105, 105 / 115.5, 69.5 / 105), every Overview card and Statements bar edge sits
-  on a half pixel and Performance's y label column rounds up to a 128th. The y labels sit at
-  8.5 / 40.75 / 73 / 105.25 / 137.5 (`text.is-value` `y`); a card's at 7.5 / 39.75 / 72 / 104.25 /
-  136.5. Their glyphs land on TradingView's pixel rows (ink rows −4…4, 28…36, 61…69, 93…101,
-  125…133 under the pane's top at 1916, on Statements, Segments and Earnings). Grouped bars take
+  on a half pixel and Performance's y label column rounds up to a 128th. Every chart label is
+  TradingView's HTML line box (16px on a card, 17px on a large chart): a y label's box starts 8
+  above its value row (0 / 32.25 / 64.5 / 96.75 / 129), the x labels' at 145, and each `text`'s
+  `y` is its box top plus the offset an HTML line box with the label's font measures at the
+  window's ratio (12 on a card and 13 on a large chart on macOS, at 1 and 2). The specs read that
+  offset in the page, never a constant, since the Linux runner's font has its own. The glyphs
+  land on TradingView's pixel rows: a card's y labels ink 4–11 / 36–43 / 69–76 / 101–108 /
+  133–140 and its x labels 149–156 under the pane's top at a ratio of 1 (8–24 … 266–282, 298–314
+  at 2), a large chart's 4–12 … 133–141 and 149–157; the Earnings FORECAST chip 116–123. Grouped bars take
   slot / 22 a side (Earnings 66.77 at 1916, TradingView 66.76); a 0 or a value under a pixel
   draws a 1px bar (AAOI's 2019 operating cash flow).
 - **Overview Earnings** (`financials-overview.spec.ts`):
@@ -758,21 +768,21 @@ The support helpers:
 - **Cash (SEC content revision 3):** NVDA's fixture counts its marketable equity securities, as
   TradingView does.
   - Statements → Balance sheet: click `Show Total assets breakdown`, then `Show Total current
-    assets breakdown`. "Cash and short term investments" reads 62.56 B for 2026 and 99.37 B for
-    Q2 '27.
-  - Statistics: "Cash per share" reads 2.55 for 2026 and 4.09 for Current.
+    assets breakdown`. "Cash and short term investments" reads 62.56 B for 2025 (SEC's FY2026)
+    and 99.37 B for Q2 '26 (SEC's 2027-Q2).
+  - Statistics: "Cash per share" reads 2.55 for 2025 and 4.09 for Current.
   - Overview: the Debt level and coverage chart's `img` name lists "Cash & equivalents 62.56 B USD"
-    for 2026.
+    for 2025.
   - Quarterly book-value rows: see Share counts (SEC content revision 5) below.
 - **Share counts (SEC content revision 5):** NVDA's 10-Qs show the quarter-end count only in the
   equity statement, which the worker reads from the 10-Q's XBRL instance; the fixture reads the
   committed excerpts of the two 10-Qs the worker picks from the trimmed submissions file
   (2026-07-26, then 2025-10-26).
-  - Statistics → Quarterly: "Total common shares outstanding" reads 24.15 B for Q2 '27, 24.22 B
-    for Q1 '27, 24.30 B for Q3 '26 and 24.51 B for Q3 '25; "Book value per share" reads 9.48,
-    8.07, 4.89 and 2.69, TradingView's figures (its labels Q2 '26, Q1 '26, Q3 '25 and Q3 '24).
-    Q1 '25 stays "—": its 10-Q is older than the trimmed submissions file.
-  - "Net current asset value per share" reads 4.39 for Q2 '27 where TradingView prints 0.45: its
+  - Statistics → Quarterly: "Total common shares outstanding" reads 24.15 B for Q2 '26, 24.22 B
+    for Q1 '26, 24.30 B for Q3 '25 and 24.51 B for Q3 '24; "Book value per share" reads 9.48,
+    8.07, 4.89 and 2.69, TradingView's figures under TradingView's labels.
+    Q1 '24 (SEC's 2025-Q1) stays "—": its 10-Q is older than the trimmed submissions file.
+  - "Net current asset value per share" reads 4.39 for Q2 '26 where TradingView prints 0.45: its
     quarterly NCAV is not its annual formula and is not reproducible (financials.md, Known limits
     of the ratio tabs).
   - Current: "Book value per share" 9.48. "Total common shares outstanding" reads 24.10 B, the

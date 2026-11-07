@@ -3,8 +3,7 @@
  * date; financials-statistics.html, guard notes). Statistics shows them as note rows, and the
  * Overview's Valuation ratios and Dividend history say the split in their unavailable line.
  */
-import { formatQuarterLabel } from '../statement-view-model.ts';
-import type { StatisticsInputs } from './statistics-inputs.ts';
+import { formatRatioPeriodLabel, type StatisticsInputs } from './statistics-inputs.ts';
 
 /** The SEC period the Current column is computed from: its latest quarter, else its latest year. */
 export interface LatestSecPeriod {
@@ -15,9 +14,13 @@ export interface LatestSecPeriod {
 
 export const readLatestSecPeriod = (inputs: StatisticsInputs): LatestSecPeriod | null => {
   const quarter = inputs.periods.quarterly.at(-1);
-  if (quarter) return { label: formatQuarterLabel(quarter), noun: 'quarter' };
+  if (quarter) {
+    return { label: formatRatioPeriodLabel(inputs, quarter, 'quarterly'), noun: 'quarter' };
+  }
   const year = inputs.periods.annual.at(-1);
-  return year ? { label: String(year.fiscalYear), noun: 'fiscal year' } : null;
+  return year
+    ? { label: formatRatioPeriodLabel(inputs, year, 'annual'), noun: 'fiscal year' }
+    : null;
 };
 
 /**
