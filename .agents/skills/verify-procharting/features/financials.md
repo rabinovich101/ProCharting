@@ -405,12 +405,22 @@ must leave the chart exactly as it was on Back.
   - Overview, statistics and dividends are built without TradingView's scan document, so the
     split-window and SEC-lag guards do not run: MNST's share-based figures have values where the
     screen shows — (off by the split factor until the next filing), and no split or SEC-lag note
-    is sent (the statistics answer has no `notes`).
+    is sent (the statistics answer has no `notes`). Every statistics answer names the SEC period
+    Current is computed from in `currentPeriod` (KO: Q1 '26, the quarter the screen's note names).
   - TradingView sections answer `unavailable` `source-not-offered` with `source: 'tradingview'`:
-    `earnings`, `segments` and `holdings` with no request, a fund (SPY, VXX) for every section,
-    and TSM-type answers (`statementSource: tradingview`). No answer says "not offered yet".
-  - A non-payer's dividends answer `no-data` with SEC's line ("Dividends per share aren't tagged
-    …"), where the screen prints TradingView's non-payer sentence.
+    `earnings`, `segments` and `holdings` on every symbol (the route is asked only for the kind:
+    `viewKind` `company`, `fund`, or `null` without an answer; a route `not-listed` passes
+    through), a fund (SPY, VXX) for every section with `viewKind: 'fund'`, and TSM-type answers
+    (`statementSource: tradingview`). No answer says "not offered yet".
+  - A sentinel test plants a unique value in every TradingView field the screen shows (G3a, free
+    float, employees, shareholders, every Key fact's input, the profile, the forward ratios and
+    NTM estimates), checks that the screen shows them, then that no answer carries one and each
+    answer equals the unplanted one.
+  - A non-payer (no dividend paid or declared in SEC's rows: AAOI, BRK.B, MNST) answers the
+    dividends section and the overview's Dividend history `no-dividends`: "AAOI's SEC statements
+    show no dividends paid or declared in fiscal years 2014 to 2025." The screen shows "No
+    dividends" with TradingView's years (2013 to 2025) and "has not announced one". An untagged
+    payer (JPM) answers `no-data` with the screen's line ("Dividends per share aren't tagged …").
   - A 202 or a pending input is a normal `pending` result with `retryAfterSeconds`; 401, 429,
     502 and 503 are errors with their recovery step. Proof: `test:mcp-financials` (mocked route).
     A live check needs a fresh access token (see [MCP](#mcp-get_financials)).

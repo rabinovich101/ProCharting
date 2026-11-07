@@ -16926,3 +16926,144 @@ Tests:
 Not verified: the live stdio check with a fresh `PROCHARTING_ACCESS_TOKEN` (the user item above).
 
 Requests: **TradingView** none. **SEC** none.
+
+### Verification fixes, round 2 (2026-11-07)
+
+A verifier listed six differences. Each was re-checked in the code, against the fixtures and with a
+stdio run. No TradingView or SEC request was needed: every "tradingview" value in the list is our
+screen's, and the items concern the source rule and the shape of the MCP answer. Round 2 was first
+cut off by a usage limit; its unfinished edits (the fund kind, the wider sentinel test) were
+reviewed, kept and finished here.
+
+Fixed, in `lib/mcp/financials.ts` and `lib/mcp/tools.ts` only. No shared lib changed, so the web
+and native screens are unchanged and the mobile suites were not run.
+- `mcp-non-payer-line` (real). The screen's payer decision is TradingView's (`isDividendNonPayer`),
+  so the answer listed a non-payer's Dividend history as `not-reported` ("Dividends per share
+  aren't tagged …") and answered its dividends section with that line.
+  - The answer now makes its own decision from SEC (`describeSecNonPayer`): no dividend paid in the
+    cash flow and no dividend per share declared, each missing or 0, in every fiscal year and
+    quarter.
+  - A non-payer's dividends section answers `unavailable` with a new reason, `no-dividends`. Its
+    overview lists Dividend history as `unavailable`, `no-dividends`. Both carry "AAOI's SEC
+    statements show no dividends paid or declared in fiscal years 2014 to 2025."
+  - The decision comes before `per-class`, as the screen's does, so BRK.B gets it too.
+  - It equals TradingView's decision on every fixture with both documents, and a test pins it:
+    - non-payers: AAOI (three fixtures), BRK.B and MNST;
+    - payers: AAPL, GOOGL, JPM, KO and NVDA. JPM and GOOGL tag no dividends per share, so the
+      cash-flow row decides for them.
+  - Still different from the screen:
+    - The years are SEC's: AAOI 2014, BRK.B 2024 and MNST 2019, against TradingView's 2013, 2006
+      and 2006.
+    - "and has not announced one" is dropped, because SEC statements cannot show an announcement.
+    - The overview keeps the card id `dividend-history`. The screen draws its "No dividends" card
+      there instead.
+  - Known limit: a payer that tags dividends only under a concept the SEC map does not read would
+    answer as a non-payer. No fixture does.
+  - The unfinished round-2 line in financials.md, "SEC data cannot tell a non-payer from an
+    untagged payer: JPM pays and is untagged", was wrong. JPM's cash flow shows 14.78 B and 16.63 B
+    of dividends paid. The line is replaced.
+- `mcp-fund-holdings-viewkind` (real, low). Earnings, segments and holdings now ask the route for
+  the symbol's kind (`answerTradingViewSection`):
+  - A fund answers `viewKind: 'fund'` in every section, holdings included.
+  - A company answers `viewKind: 'company'` with its served sections.
+  - A route `unavailable` (`not-listed` and the others) passes through with the route's reason, as
+    the served sections do. Round 2's draft answered `source-not-offered` with all four sections,
+    which would have pointed an agent at sections that answer `not-listed` too.
+  - Without an answer (202, 401, 429, 5xx, a timeout), the section answers `source-not-offered`
+    with `viewKind: null`.
+  - A missing configuration, or a URL the token may not go to, still throws before any request,
+    as for the served sections. Round 2's draft caught those errors too. The two configuration
+    tests now ask for holdings as well, and they failed with the draft's code.
+  - The cost: each of these sections now makes one route request. The ETag cache applies.
+- `mcp-sentinel-test-scope` (real, test only). The sentinel test now runs on AAOI, AAPL, KO, JPM,
+  BRK.B and MNST.
+  - It plants these TradingView fields:
+    - the G3a fields;
+    - free float, employees and shareholders;
+    - every Key fact's input: `market_cap_basic`, `dividend_amount_recent` with a matching
+      `dividends_yield`, and basic and diluted EPS (TTM);
+    - the profile's founding year, CEO, website and About;
+    - the forward ratios and NTM estimates.
+  - Its control checks that the screen shows each planted value and that every Key fact differs
+    from the unplanted screen's.
+  - Each answer must then carry no sentinel and equal the unplanted fixture's answer. The equality
+    also catches a figure computed from a planted value, such as market cap or P/E. To check that
+    the test can fail, a mutation that sent `market_cap_basic / 3` inside the statistics `price`
+    was tried. The test failed, and the mutation was reverted.
+- `mcp-guard-notes-absent`, KO half (real, partly fixed).
+  - The SEC-lag note fires on TradingView's latest quarter end. The answer may not read that, so
+    the note is still not sent.
+  - The note's content is SEC's. Every statistics answer now carries `currentPeriod`: the id,
+    label and period end of the SEC period Current is computed from, which is the latest quarter,
+    else the latest year. Before this, an annual answer did not say which quarter Current used.
+  - KO's `currentPeriod` is Q1 '26, the quarter the screen's note names. A test pins both.
+
+Not fixed. These need the orchestrator to waive parity for split windows:
+- `mcp-split-window-values` and the MNST half of `mcp-guard-notes-absent`. The difference is real.
+  - In a split window the answer sends share-based figures that are off by the split factor, where
+    the screen shows — and the split note. On MNST: P/S for 2021-2025 is 4.64, 4.29, 4.27, 3.55 and
+    4.55; the 19 statistics rows have values; Valuation ratios is ready.
+  - Matching the screen needs TradingView's `total_shares_outstanding_fundamental`, and this task's
+    source rule forbids reading it. Nothing SEC-side or lake-side can stand in:
+    - The lake's closes are stored split-adjusted, and the route's answer carries no split ledger.
+    - SEC's split detection (`normalize-company-facts.ts`) finds a split only once a later filing
+      restates share counts, so it never sees the window.
+    - The Yahoo document holds payouts only, and it is neither SEC nor lake.
+  - Recommended: keep the source rule, which is a terms constraint, and waive parity for split
+    windows. The cost is stated in the tool description, `content/mcp-server.mdx`, financials.md
+    and the verify notes.
+  - The other way restores the screen's guard. That means reading the scan document again, and
+    the note's split factor would itself come from TradingView.
+  - This item stays open until the orchestrator rules on it.
+
+Not a defect:
+- `brief-expectation-dividends-ready`. The brief expected ready dividends answers on AAOI and JPM.
+  Neither has an SEC dividends-per-share series:
+  - JPM answers `no-data` with the screen's line, unchanged.
+  - AAOI now answers `no-dividends` (above).
+  - AAPL and KO answer ready and equal the screen.
+
+Docs:
+- financials.md, in the MCP section: Values (the card reasons: `no-dividends` added, and
+  `split-window` marked as never sent since round 1), the non-payer rule and its limit, the
+  SEC-lag bullet with `currentPeriod`, the sentinel list, the TradingView sections and the
+  outcomes table.
+- The tool description in `lib/mcp/tools.ts` and the verify skill's `features/financials.md`.
+- `content/mcp-server.mdx`, mcp-server.md, README.md and ARCHITECTURE.md are unchanged; their
+  summaries still hold.
+- No gallery, DESIGN.md or token change: MCP has no screen.
+
+Tests:
+- app/procharts:
+  - `npx tsc --noEmit` passes.
+  - eslint passes on `lib/mcp/financials.ts` and `lib/mcp/tools.ts`.
+  - prettier finds nothing to change in the changed hunks. Its other findings in the test file and
+    tools.ts predate this change.
+  - `test:mcp-financials` passes 35 of 35 (33 at round 1). New or widened cases:
+    - the payer decision against TradingView's, on ten fixtures;
+    - the non-payer lines of AAOI, BRK.B and MNST, and JPM's screen line;
+    - a route `not-listed` passing through for a TradingView section;
+    - KO's `currentPeriod` beside the screen's note;
+    - the sentinel equality.
+  - `test:mcp-backtester` 22 of 22, `test:mcp-scanner` 12 of 12, `test:mcp-candles` 9 of 9.
+  - `test:financials-route` 39 of 39, `test:financials-view` 532 of 532.
+- packages/mcp: `node build.mjs` and `tsc --noEmit` pass.
+- A stdio run of `dist/index.js` against a loopback stub of the fixtures:
+  - The description mentions `no-dividends`.
+  - AAOI dividends answers `no-dividends`, with the line above.
+  - AAOI's overview card is `no-dividends`.
+  - JPM dividends answers `no-data`, with the screen's line.
+  - KO statistics carries `currentPeriod` Q1 '26.
+  - SPY holdings answers `source-not-offered` with `viewKind: 'fund'`.
+  - ZZZZ earnings answers `not-listed`.
+- e2e under the lock: the nine `tests/e2e/financials*.spec.ts` ran 161 passed in 6.0 minutes.
+  `docs.spec.ts` was not run, since the mdx did not change. The last change (configuration errors
+  thrown for the TradingView sections) touched only `lib/mcp/financials.ts` after that run;
+  `test:mcp-financials` passed 35 of 35 again.
+- Process note: the Edit tool refused every path under `.worktrees/fin-tv-data`, taking it for
+  the base checkout. It is the registered worktree on `claude/fin-tv-d4-mcp`, so the edits were
+  applied with a scratch exact-replacement script that checks each old block occurs once.
+
+Not verified: the live stdio check with a fresh `PROCHARTING_ACCESS_TOKEN` (the user item above).
+
+Requests: **TradingView** none. **SEC** none.

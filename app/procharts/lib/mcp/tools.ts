@@ -1445,8 +1445,11 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
       '(valuation, profitability, liquidity, solvency and per-share ratios) or the dividends ' +
       'table (dividends per share, yield and payout ratio by fiscal year). One symbol and one ' +
       'section per call. Returns status "ready" with columns (oldest to newest, then TTM or ' +
-      'Current) and values aligned to them; "pending" with retryAfterSeconds while the first ' +
-      'fetch runs (call again then; do not read it as no data); or "unavailable" with a reason. ' +
+      'Current; statistics name the SEC period Current is computed from in currentPeriod) and ' +
+      'values aligned to them; "pending" with retryAfterSeconds while the first fetch runs (call ' +
+      'again then; do not read it as no data); or "unavailable" with a reason. A company whose ' +
+      'SEC statements show no dividend paid or declared answers the dividends section ' +
+      '"no-dividends". ' +
       'Only SEC-sourced data is served, because TradingView licenses its data for display only: ' +
       'the earnings, segments and holdings sections, funds, and the statements of depositary ' +
       'receipts and filers without SEC annual history answer "source-not-offered", and ' +
