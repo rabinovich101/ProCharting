@@ -174,4 +174,18 @@ test("JPM's statements follow TradingView's banking template on native too", () 
     quarterly.rows.some((row) => row.id === 'bank-interbank-placements'),
     false,
   );
+  // Change in deposits prints its years and — under TTM, as TradingView's phone pages.
+  const cashFlow = buildStatementTableModel({
+    response: jpm,
+    statement: 'cash-flow',
+    period: 'annual',
+    isDepositaryReceipt: false,
+    template: readStatementTemplate(jpm),
+  });
+  assert.deepEqual(
+    cashFlow.rows
+      .find((row) => row.id === 'bank-change-in-deposits')
+      ?.cells.map((cell) => cell.text),
+    ['3.30 B', '153.17 B', '—'],
+  );
 });

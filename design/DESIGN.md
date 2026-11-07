@@ -150,7 +150,7 @@ colors-financials:
   fin-ink-soft: "#b8b8b8"
   fin-ink-muted: "#8c8c8c"
   fin-ink-faint: "#555555"
-  fin-rule: "#2b2b2b"
+  fin-rule: "#303030"
   fin-rule-strong: "#464646"
   fin-rule-soft: "#1a1a1a"
   fin-chart-grid: "#222222"
@@ -4366,7 +4366,9 @@ not on a route of its own.
   measured neutrals in both themes:
   - dark is TradingView's black theme (re-measured 2026-10-27 at windows 1301 and 1916, AAOI,
     AAPL, KO and SPY): page `#000000`; ink `#b8b8b8`, muted `#8c8c8c`, faint `#555555`; rules
-    `#2b2b2b`, and `#464646` for the search ring, the tab bar divider, the pagers, the menus'
+    `#303030` (TradingView's `--color-cold-gray-750`, `#2b2b2b` until early November;
+    re-measured 2026-11-07 on JPM, AAOI and KO at 1916 and 801), and `#464646` for the search
+    ring, the tab bar divider, the pagers, the menus'
     separators and the holdings head; fills `#1a1a1a` and `#2b2b2b`; charted rows `#132042`,
     each with a `#131313` rule (`fin-row-highlight-rule`), as is the row just above one; the
     quiet card `#131313`; the column band `#1a1a1a` at 50%; YoY `#089981` / `#f23645`; links
@@ -4694,9 +4696,9 @@ and 767 where a rule steps).
 
 - The grid tone is `fin-chart-grid` on every chart: `#f2f2f2`, and `#222222` in dark (TradingView's
   `--color-cold-gray-800`, re-measured 2026-11-06 at 801, 1101, 1301 and 1916; it read `#1a1a1a`
-  on 2026-10-31), under the `#2b2b2b` row rules.
+  on 2026-10-31), under the `#303030` row rules (re-measured 2026-11-07 at 1916 and 801).
 - Row rules come in two tones in dark, as TradingView's: the statement tables and the payout
-  history keep `fin-rule` (`#2b2b2b`), and the fund's Returns, Top 10, What's in the fund,
+  history keep `fin-rule` (`#303030`), and the fund's Returns, Top 10, What's in the fund,
   Breakdown by region and Holdings rows take `fin-rule-soft` (`#1a1a1a`; re-measured 2026-10-31
   on SPY at 1916). Both are `#f2f2f2` in light. The Holdings head keeps `fin-rule-strong`.
 - Card charts: five grid rules, TradingView's 1px rule boxes centred on 7.5/40/72.5/105/137.5 as
@@ -5015,8 +5017,9 @@ public earnings pages):
   YoY on them and Free cash flow (NYSE:JPM, measured 2026-11-01). The rows TradingView's template
   has no quarterly field for (19, among them Interbank placements & reverse repos and the two
   loan-loss rows) are left out of the Quarterly tables, as on TradingView (JPM Quarterly: 49, 64 and
-  42 rows, 2026-11-06). The industrial template keeps its rows above. Geometry, rules and states are
-  the same for both.
+  42 rows, 2026-11-06). Change in deposits and Change in loans print their years and quarters and
+  — under TTM, as TradingView's do (JPM and BAC, 2026-11-07). The industrial template keeps its rows
+  above. Geometry, rules and states are the same for both.
 - Header: sticky, 48px plus two rules. A row control that takes keyboard focus under it, as when
   Shift+Tab goes back up a scrolled table, scrolls clear of the header with its focus ring
   (WCAG 2.4.11). The header's own period links never scroll the table vertically. A period link

@@ -874,6 +874,17 @@ test('JPM banking balance sheet and cash flow: their charted and YoY rows', () =
     '0.00',
     '0.00',
   ]);
+  // TradingView prints Change in deposits' years and quarters but no TTM.
+  assert.deepEqual(cellTexts(findRow(cashFlow, 'bank-change-in-deposits')), [
+    '3.30 B',
+    '153.17 B',
+    '—',
+  ]);
+  const quarterlyDeposits = findRow(
+    buildModel(jpm, 'cash-flow', 'quarterly'),
+    'bank-change-in-deposits',
+  );
+  assert.deepEqual(cellTexts(quarterlyDeposits).slice(-3), ['120.39 B', '29.00 B', '—']);
 });
 
 test('banking asked for without banking rows, or not asked for, draws the industrial rows', () => {

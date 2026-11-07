@@ -1534,9 +1534,10 @@ const buildStatementRow = (
     annual,
     quarterly,
     quarterlyDerivation: quarterlyCells.map((cell) => cell?.derivation ?? null),
-    trailing: row.annualOnly
-      ? null
-      : computeTrailing(row, quarterly, annual, quarterlySlots, calendar),
+    trailing:
+      row.annualOnly || row.noTrailing
+        ? null
+        : computeTrailing(row, quarterly, annual, quarterlySlots, calendar),
     concepts: [...new Set(listRowConcepts(row.id))].filter((concept) => used.has(concept)),
   };
 };

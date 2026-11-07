@@ -345,6 +345,11 @@ order, no clock), so the worker can compare hashes.
     payable, Other short term debt, ESOP debt guarantee, Revaluation reserves, the two loan-loss
     rows and Federal home loan advances) get empty quarters and TTM, so the Quarterly tables leave
     them out as TradingView's do (JPM: 49, 64 and 42 rows there, 2026-11-06).
+  - Change in deposits and Change in loans have no TTM (`noTrailing`, `BANK_NO_TRAILING_ROW_IDS`):
+    TradingView prints their years and quarters and — under TTM, and puts the change's trailing
+    figure on Increase in deposits (JPM 236.54 B, BAC 36.55 B; both Annual and Quarterly,
+    2026-11-07), a line no us-gaap concept carries. The config's TTM fields do not predict this:
+    it lists none for either row, nor for Sale/maturity of investments, which prints one.
   - Rows no us-gaap concept carries have no source and stay empty: the security, loan and
     borrowing breakdowns, Unusual income/expense, Litigation & other operating provisions and five
     of the seven regulatory capital rows.
@@ -653,7 +658,15 @@ assets, total debt and free cash flow, five years each):
   each (USB 2022). Net interest income and interest income match in all 45 bank-years and
   non-interest income in 1, so every difference is FactSet's non-interest income (JPM 2024 84.75
   against the filed 84.97 B, BAC 2021 50.84 against 46.18 B, WFC 2022 23.81 against 29.42 B, PNC
-  2022 10.15 against 8.11 B).
+  2022 10.15 against 8.11 B). A recount on 2026-11-07 (the ten banks' companyfacts and
+  TradingView's figures, quarters and TTM included) gave the same: Total revenue 1 of 50 annual
+  cells (SCHW's being the industrial row: 19.61 B against TradingView's 26.00 B for 2024, as SCHW
+  draws TradingView's `other` template), Net revenue 1 of 45, TTM 0 of 10 and 0 of 9, quarters 2
+  of 80 and 3 of 72.
+- **Citigroup's 2026 quarters.** SEC's companyfacts for C (CIK 831001) carries no fact from its
+  three 2026 10-Qs (filed 2026-05-07, 08-06 and 11-05, each with inline XBRL; read 2026-11-07), so
+  C's quarters stop at Q4 2025 and its TTM is FY2025 (Total revenue 168.30 B against TradingView's
+  177.74 B). The statements read companyfacts only; the 10-Q instance reader serves share counts.
 - **Banking template figures.** The banking rows are SEC's, so FactSet's moves are not copied (JPM
   2024, TradingView then ours): Non-interest income 84.75 / 84.97 B, Net revenue 177.33 / 177.56 B,
   Non-interest expense −90.83 / −91.80 B, Net operating profit 75.82 / 75.08 B and Total revenue
@@ -680,6 +693,12 @@ assets, total debt and free cash flow, five years each):
   assets at depth 1 under Total assets; TradingView 2 under Investment securities and trading
   assets and Other assets), and a parent whose children are all hidden has no chevron:
   TradingView keeps every template row, which is the statement-template-rows-hidden item.
+  Net property/plant/equipment is empty for JPM, which tags no premises concept (TradingView
+  32.79 and 36.72 B for 2024 and 2025; no us-gaap concept or pair of concepts in its companyfacts
+  gives both, 2026-11-07). Intangible assets is goodwill plus other intangibles, or goodwill alone
+  where the filer tags no other intangibles: that is TradingView's figure for PNC (its other
+  intangibles 0.00 in every year) and WFC 2023, but JPM's 2021 and 2026 quarters, whose other
+  intangibles JPM did not tag, read goodwill alone (Q2 2026 52.71 B against 55.15 B).
 - **Other and insurance templates.** TradingView's `other` (SCHW, AXP) and `insurance` (PGR, MET)
   templates are not built; those companies get the industrial rows.
 - **Notes payable TradingView leaves out.** `NotesPayableCurrent` is read when no borrowings
@@ -3366,7 +3385,7 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     widget bar beside the view keeps the brand ladder in dark. Light ink is `#000000`, the
     segment's resting label `#464646` (`--fin-ink-soft`) on an 18px line, and the committed pill
     `#1a1a1a` with white ink. Dark is its black theme: `--fin-bg` `#000000`, ink `#b8b8b8`, muted
-    `#8c8c8c`, faint `#555555`, rules `#2b2b2b` and `#464646`, fills `#1a1a1a` / `#2b2b2b`, the
+    `#8c8c8c`, faint `#555555`, rules `#303030` and `#464646`, fills `#1a1a1a` / `#2b2b2b`, the
     segment's `#464646` thumb with a black `0 0 6px` shadow, charted rows `#132042`, the quiet
     card `#131313`, the column band `#1a1a1a` at 50%, `--fin-link` `#2962ff`, a black seam and a
     `#464646` crosshair, and the estimate bars `#464646` under `#a8a8a8` marks; the committed
@@ -3407,7 +3426,8 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     inline-block with padding 2 and margin −2 that ellipsizes its own host, its glyph top-aligned
     4px under the line, and its value (`.fin-stat-value:has(> .fin-ext-link)`) lets the 2px rim
     show and take the pointer, as TradingView's do. Row rules come in two dark tones, as
-    TradingView's: the statement tables and the payout history keep `--fin-rule` (`#2b2b2b`), and
+    TradingView's: the statement tables and the payout history keep `--fin-rule` (`#303030`,
+    TradingView's `--color-cold-gray-750` since early November; `#2b2b2b` before), and
     the fund rows (`.fin-drow`, `.fin-dtable.is-closed`, `.fin-list-row`: Returns, Top 10, the
     exposure and region lists, Holdings) take `--fin-rule-soft` (`#1a1a1a`); both are `#f2f2f2`
     in light. Key facts (`.fin-facts`, the tabs' facts included) step on `fin-view` at TradingView's

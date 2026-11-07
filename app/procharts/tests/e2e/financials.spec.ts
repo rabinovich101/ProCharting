@@ -463,8 +463,10 @@ test.describe('signed in', () => {
   // #000 page with #b8b8b8 ink; pills on #1a1a1a hovering #2b2b2b with white ink; the segment's
   // white label on a #464646 thumb with a 0 0 6px black shadow in a #1a1a1a track; the search ring
   // and divider #464646; charted rows #132042 over a #131313 rule, as is the row just above one;
-  // plain rows ruled #2b2b2b with no hover band; the column band #1a1a1a at 50%; a black seam; the
-  // chart grid #222222, not the #2b2b2b row rule (re-measured 2026-11-06 at 801 to 1916).
+  // plain rows with no hover band; the column band #1a1a1a at 50%; a black seam; the chart grid
+  // #222222, not the row rule (re-measured 2026-11-06 at 801 to 1916). The plain rows' rule is
+  // #303030, TradingView's --color-cold-gray-750 since early November (#2b2b2b until then;
+  // re-measured 2026-11-07 on JPM and AAOI at 1916 and 801).
   test("the dark view takes TradingView's black theme", async ({ page }) => {
     await installFinancialsMocks(page);
     await openStatements(page, 'STOCK:AAOI');
@@ -505,7 +507,7 @@ test.describe('signed in', () => {
     await expect(beforeCharted).toHaveCSS('border-bottom-color', 'rgb(19, 19, 19)');
     const plainRow = statementTable(page).locator('tr.fin-row:not(.is-charted):not(.before-charted)').first();
     const plainCell = plainRow.locator('td:not(.fin-fill)').last();
-    await expect(plainCell).toHaveCSS('border-bottom-color', 'rgb(43, 43, 43)');
+    await expect(plainCell).toHaveCSS('border-bottom-color', 'rgb(48, 48, 48)');
     await plainCell.hover();
     await expect(plainCell).toHaveCSS('background-color', 'rgb(0, 0, 0)');
     await expect(plainRow.locator('th.lead')).toHaveCSS('background-color', 'rgb(0, 0, 0)');

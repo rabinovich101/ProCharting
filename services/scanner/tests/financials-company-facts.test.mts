@@ -606,6 +606,12 @@ test("JPM: the banking template against TradingView's FY2024 column and the 10-K
     assert.ok(row && row.annual.some((value) => value !== null), id);
     assert.ok(row.quarterly.every((value) => value === null) && row.trailing === null, id);
   }
+  // TradingView prints Change in deposits' quarters and no TTM (JPM and BAC, 2026-11-07).
+  const changeInDeposits = jpm.bankStatements['cash-flow'].find(
+    (row) => row.id === 'bank-change-in-deposits',
+  );
+  assert.ok(changeInDeposits?.quarterly.slice(-4).every((value) => value !== null));
+  assert.equal(changeInDeposits?.trailing, null);
   // Rows that name an industrial row carry its figures and concepts.
   const bankPretax = jpm.bankStatements.income.find((row) => row.id === 'bank-pretax-income');
   assert.deepEqual(
@@ -648,7 +654,13 @@ test("the annual-only banking rows are TradingView's rows without a quarterly fi
     ),
     [49, 64, 42],
   );
-  assert.ok(STATEMENT_ROW_DEFINITIONS.every((row) => !row.annualOnly && !row.measure));
+  assert.deepEqual(
+    BANK_ROW_DEFINITIONS.filter((row) => row.noTrailing).map((row) => row.label),
+    ['Change in loans', 'Change in deposits'],
+  );
+  assert.ok(
+    STATEMENT_ROW_DEFINITIONS.every((row) => !row.annualOnly && !row.noTrailing && !row.measure),
+  );
 });
 
 test('the banking rows are written only for a filer with deposits and net and non-interest income', () => {

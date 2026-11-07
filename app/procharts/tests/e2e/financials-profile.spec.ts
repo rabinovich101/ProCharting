@@ -305,7 +305,8 @@ test.describe('signed in', () => {
 
   // TradingView's row rules (re-measured 2026-10-31 on SPY at 1916, both themes): Returns, Top 10,
   // What's in the fund, Breakdown by region and the Holdings rows #1a1a1a in dark, a step under the
-  // payout history's #2b2b2b; every row #f2f2f2 in light; the Holdings head #464646 (#ebebeb).
+  // payout history's rule (#303030 since early November, re-measured 2026-11-07 on KO); every row
+  // #f2f2f2 in light; the Holdings head #464646 (#ebebeb).
   test("SPY: the fund rows take TradingView's rules in both themes", async ({ page }) => {
     await installFinancialsMocks(page);
     const rule = (locator: Locator) => locator.evaluate((node) => getComputedStyle(node).borderBottomColor);
@@ -345,7 +346,7 @@ test.describe('signed in', () => {
     });
     expect(read).toEqual({
       light: rows('rgb(242, 242, 242)', 'rgb(242, 242, 242)', 'rgb(235, 235, 235)'),
-      dark: rows('rgb(26, 26, 26)', 'rgb(43, 43, 43)', 'rgb(70, 70, 70)'),
+      dark: rows('rgb(26, 26, 26)', 'rgb(48, 48, 48)', 'rgb(70, 70, 70)'),
     });
   });
 

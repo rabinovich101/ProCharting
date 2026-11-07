@@ -71,7 +71,7 @@ must leave the chart exactly as it was on Back.
   with black ink; the segment's pressed label white on a `rgb(70, 70, 70)` thumb with a black
   `0 0 6px` shadow, its resting label `rgb(184, 184, 184)`, the track `rgb(26, 26, 26)`; the search
   ring and tab bar divider `rgb(70, 70, 70)`; charted rows `rgb(19, 32, 66)` over a
-  `rgb(19, 19, 19)` rule (the row above one too), plain rows ruled `rgb(43, 43, 43)` with no hover
+  `rgb(19, 19, 19)` rule (the row above one too), plain rows ruled `rgb(48, 48, 48)` with no hover
   band, as the payout history rows; holdings rows hover `rgb(26, 26, 26)`; the column band
   `rgba(26, 26, 26, 0.5)`; a black seam; donut centre figures white; the legend's total rule
   `rgb(43, 43, 43)` (`rgb(235, 235, 235)` in light); the define glyph `rgb(85, 85, 85)`, hover
@@ -84,7 +84,7 @@ must leave the chart exactly as it was on Back.
   1566 area), so a point past its glyph turns host and glyph blue, and the Home page link has
   padding 2 and margin −2 (107 × 28 for ssga.com, its 2px rim hovers too) with the host where it
   was; every chart grid rule (`rect.fin-grid`) is `rgb(242, 242, 242)` in light and
-  `rgb(26, 26, 26)` in dark, under the `rgb(43, 43, 43)` statement and payout row rules; the fund
+  `rgb(34, 34, 34)` in dark, under the `rgb(48, 48, 48)` statement and payout row rules; the fund
   rows (Returns, Top 10, What's in the fund, Breakdown by region, Holdings) are ruled
   `rgb(26, 26, 26)` in dark and `rgb(242, 242, 242)` in light, the Holdings head
   `rgb(70, 70, 70)` / `rgb(235, 235, 235)`; the letter logos (header 20px, Issuer 18px, holdings
@@ -146,7 +146,9 @@ must leave the chart exactly as it was on Back.
     income/expense −344.00 M and Net income 58.13 B (TradingView's; −2.32% for 2025), Total
     deposits 2.41 T, Loan losses (actual) 10.52 B, Issuance/retirement of stock −26.18 B and of debt
     102.58 B, Miscellaneous funds 0.00. Quarterly leaves out TradingView's annual-only rows
-    (Interbank placements & reverse repos and its two lines, the loan-loss rows).
+    (Interbank placements & reverse repos and its two lines, the loan-loss rows). Change in
+    deposits (under Cash flow from financing activities) prints 3.30 B and 153.17 B and — under
+    TTM, as TradingView's.
     While the quote is pending or unavailable, and for every other `report_type`, the industrial
     rows show (Total revenue first). `financials.spec.ts` proves it on JPM.
   - Statement row (a desktop window, TradingView's in-chart row): the pills and Annual | Quarterly

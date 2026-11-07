@@ -81,6 +81,8 @@ export interface StatementRowDefinition {
    * trailing cells are written empty.
    */
   annualOnly?: boolean;
+  /** TradingView prints no TTM for the row, so its trailing cell is written empty. */
+  noTrailing?: boolean;
   /** Read the concepts as flows on a balance-sheet row (TradingView's loan-loss rows). */
   measure?: 'flow';
 }
@@ -2155,9 +2157,23 @@ export const BANK_ANNUAL_ONLY_ROW_IDS: ReadonlySet<string> = new Set([
   'bank-federal-home-loan-advances',
 ]);
 
-/** The banking template's rows in TradingView's order, the annual-only ones flagged. */
+/**
+ * The banking rows whose TTM TradingView leaves empty while it fills their quarters: NYSE:JPM's and
+ * NYSE:BAC's Annual and Quarterly cash flows on 2026-11-07 print — there and put the change's
+ * trailing figure on the Increase line (JPM 236.54 B, BAC 36.55 B), which has no source here.
+ */
+export const BANK_NO_TRAILING_ROW_IDS: ReadonlySet<string> = new Set([
+  'bank-change-in-loans',
+  'bank-change-in-deposits',
+]);
+
+/** The banking template's rows in TradingView's order, the annual-only and no-TTM ones flagged. */
 export const BANK_ROW_DEFINITIONS: readonly StatementRowDefinition[] = BANK_TEMPLATE_ROWS.map(
-  (row) => (BANK_ANNUAL_ONLY_ROW_IDS.has(row.id) ? { ...row, annualOnly: true } : row),
+  (row) => ({
+    ...row,
+    ...(BANK_ANNUAL_ONLY_ROW_IDS.has(row.id) && { annualOnly: true }),
+    ...(BANK_NO_TRAILING_ROW_IDS.has(row.id) && { noTrailing: true }),
+  }),
 );
 
 /**
