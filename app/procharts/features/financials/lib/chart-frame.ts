@@ -295,17 +295,9 @@ export const wrapMeasuredPeriodLabel = (
 };
 
 /**
- * The fund Profile's amount per distribution chart (financials-profile.html § Dividends): 162
- * tall, four 32.5 bands (the rules on 8.5 to 138.5), its pane from 9 to 138, the y labels 12/17
- * on 9.5 to 138.5 and the x labels on 154, every rule in the grid tone.
+ * The fund Profile's amount per distribution chart (financials-profile.html § Dividends): a large
+ * chart's frame, as TradingView draws it (SPY at 801, live 2026-11-07, ratios 1 and 2): its rule
+ * boxes at 7 / 39.5 / 72 / 104.5 / 137 under the pane's top, the bars from 8 to 137, the y label
+ * boxes at 0 … 129 and the x labels' at 145.
  */
-export const FUND_DIVIDENDS_FRAME: ChartFrame = {
-  height: 162,
-  ruleRows: [8.5, 41, 73.5, 106, 138.5],
-  gridRows: [8.5, 41, 73.5, 106, 138.5],
-  valueRows: [9, 41.25, 73.5, 105.75, 138],
-  xLabelRow: 154,
-  xLabelLeading: 17,
-  tickLabelOffset: 0.5,
-  hasBaseline: false,
-};
+export const FUND_DIVIDENDS_FRAME: ChartFrame = LARGE_FRAME;

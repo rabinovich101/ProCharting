@@ -3546,12 +3546,12 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     `crispEdges` `<line>` on a whole row painted two half-tone rows with GPU raster at a ratio of
     1 (system Chrome; the software-raster headless shell hid it). The loading charts pass
     `x2={null}` for a full-width rule. `valueRows` are TradingView's 129px pane from under the top rule's pixel row to
-    the bottom rule's: 8 / 40.25 / 72.5 / 104.75 / 137 on `CARD_FRAME` and `LARGE_FRAME`, 1 … 130
-    on `SPLIT_FRAME`, 9 … 138 on `FUND_DIVIDENDS_FRAME`. `valueToY` and `spanValueToY` map onto
+    the bottom rule's: 8 / 40.25 / 72.5 / 104.75 / 137 on `CARD_FRAME` and `LARGE_FRAME`
+    (`FUND_DIVIDENDS_FRAME` is `LARGE_FRAME`), 1 … 130 on `SPLIT_FRAME`. `valueToY` and `spanValueToY` map onto
     `valueRows`, and every bar chart starts its bars on `valueToY(frame, scale, 0)`, both signs,
     with no gap. `readLabelRow` puts a y label on its value row plus `tickLabelOffset`: −0.5 on a
     card (TradingView's 13px text, 1 under the top of a 16px box that starts 8 above the row),
-    0.5 on the large and fund frames (15px text in a 17px box); the native charts centre their
+    0.5 on the large frame, the fund chart's too (15px text in a 17px box); the native charts centre their
     labels there, the web places each in its line box (Label baselines, above). Every large chart
     shares `LARGE_FRAME`'s label rows; the Earnings tab no longer centres its labels on the rules.
   - **Bar floor** (`buildBarPath`, `lib/scale.ts`). Every bar is at least 1px tall, TradingView's

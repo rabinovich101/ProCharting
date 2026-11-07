@@ -221,9 +221,10 @@ test('the dividends chart draws the newest seven distributions on the gallery ro
   expect(box?.width).toBe(CONTENT_WIDTH);
   expect(box?.height).toBe(179);
 
-  // The five 1px rules on the pixel rows of the gallery's lines at 8.5, 41, 73.5, 106, 138.5.
+  // The five 1px rules on a large chart's rows, 7.5, 40, 72.5, 105, 137.5: TradingView's SPY
+  // dividends chart paints 7 / 40 / 72 / 105 / 137 (in-chart at 801, 2026-11-07).
   const rules = await readRules(chart);
-  expect(rules.map((rule) => rule.y)).toEqual([8, 41, 73, 106, 138]);
+  expect(rules.map((rule) => rule.y)).toEqual([7, 40, 72, 105, 137]);
 
   // The y labels on TradingView's label rows (the value rows + 0.5), right-aligned to the edge.
   const labels = await readLabels(chart);
@@ -236,7 +237,7 @@ test('the dividends chart draws the newest seven distributions on the gallery ro
   ticks.forEach((text, index) => {
     const { box: labelBox, glyphs } = findLabel(text);
     expect(labelBox.height).toBe(17);
-    expect(labelBox.y + labelBox.height / 2).toBe([9.5, 41.75, 74, 106.25, 138.5][index]);
+    expect(labelBox.y + labelBox.height / 2).toBe([8.5, 40.75, 73, 105.25, 137.5][index]);
     expect(glyphs.x + glyphs.width).toBeCloseTo(CONTENT_WIDTH, 0);
   });
 
@@ -257,16 +258,17 @@ test('the dividends chart draws the newest seven distributions on the gallery ro
     paths.map((path) => path.getAttribute('d') ?? ''),
   );
   expect(bars).toHaveLength(7);
-  // Hard: the bar tops and the zero row on TradingView's 129px pane (9 … 138), the scale reading
-  // no width: SPY's first bar tops out at 28.64, TradingView's (2026-11-01).
+  // Hard: the bar tops and the zero row on TradingView's 129px pane (8 … 137), the scale reading
+  // no width: SPY's first bar tops out at 27.64, TradingView's 27.641 (in-chart at 801,
+  // 2026-11-07).
   expect(bars.map((d) => Number(d.match(/Q[\d.]+ ([\d.]+)/)?.[1]))).toEqual([
-    28.64, 24.41, 19.89, 9.43, 22.09, 15.22, 16.17,
+    27.64, 23.41, 18.89, 8.43, 21.09, 14.22, 15.17,
   ]);
   bars.forEach((d, index) => {
-    expect(Number(d.match(/^M([\d.]+) 138V/)?.[1])).toBeCloseTo(index * pitch + slot.x, 1);
+    expect(Number(d.match(/^M([\d.]+) 137V/)?.[1])).toBeCloseTo(index * pitch + slot.x, 1);
   });
 
-  // Each month over its year, centred on its column, the lines 17 apart from 154.
+  // Each month over its year, centred on its column, the lines 17 apart from 153.5.
   const lines = labels
     .filter((label) => label.box.y >= 140)
     .sort((left, right) => left.glyphs.x - right.glyphs.x || left.box.y - right.box.y);
@@ -278,7 +280,7 @@ test('the dividends chart draws the newest seven distributions on the gallery ro
       (label) => Math.abs(label.glyphs.x + label.glyphs.width / 2 - centreX) < pitch / 2,
     );
     expect(inColumn.map((label) => label.text)).toEqual([month, years[index]]);
-    expect(inColumn.map((label) => label.box.y + label.box.height / 2)).toEqual([154, 171]);
+    expect(inColumn.map((label) => label.box.y + label.box.height / 2)).toEqual([153.5, 170.5]);
     inColumn.forEach((label) =>
       expect(label.glyphs.x + label.glyphs.width / 2).toBeCloseTo(centreX, 0),
     );
@@ -313,17 +315,17 @@ test('a tap on a distribution shows its ex-date and amount over the band; a seco
   // The band from the chart's top to the bottom rule, as the web draws it.
   const band = chart.locator('svg rect[fill="#f8f8f8"]');
   await expect(band).toHaveAttribute('y', '0');
-  await expect(band).toHaveAttribute('height', '139');
+  await expect(band).toHaveAttribute('height', '138');
   expect(Number(await band.getAttribute('x'))).toBeCloseTo(6 * pitch, 1);
   await expect(band).toHaveCSS('fill', BAND);
 
-  // The notch 4 above the band under the top rule (5), clamped inside the chart, on its column.
+  // The notch 4 above the band under the top rule (4), clamped inside the chart, on its column.
   await expect
     .poll(async () => {
       const tip = await relativeBox(chart, tooltip);
       return Math.round(tip.y + tip.height);
     })
-    .toBe(1);
+    .toBe(0);
   const tip = await relativeBox(chart, tooltip);
   expect(tip.x + tip.width).toBeLessThanOrEqual(CONTENT_WIDTH + 0.5);
   const notch = await relativeBox(chart, tooltip.locator('svg').last());

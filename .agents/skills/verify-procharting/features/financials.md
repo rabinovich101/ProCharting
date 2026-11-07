@@ -265,7 +265,7 @@ must leave the chart exactly as it was on Back.
       same mode takes focus. Focus outside the frame stays.
 - `financials-rules`: every chart rule (cards, large charts, Capital structure, the fund chart)
   paints one crisp row, as TradingView's 1px rule boxes do: 7 / 40 / 72 / 105 / 137 from the SVG
-  top (Capital structure 0 / 33 / 65 / 98 / 130, the fund chart 8 / 41 / 73 / 106 / 138),
+  top, the fund chart's too (Capital structure 0 / 33 / 65 / 98 / 130),
   39.5–40.5 and 104.5–105.5 at a real DPR 2. Check with GPU raster (Playwright `channel: 'chrome'` or Selenium's
   system Chrome): the headless shell rasterizes in software and hid the two half-tone rows a
   `crispEdges` line painted at a ratio of 1.

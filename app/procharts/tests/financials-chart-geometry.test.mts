@@ -198,7 +198,8 @@ test("frames: the rules centred on TradingView's rule boxes, cards and large cha
   assert.deepEqual(CARD_FRAME.gridRows, CARD_FRAME.ruleRows);
   assert.deepEqual(LARGE_FRAME.gridRows, LARGE_FRAME.ruleRows);
   assert.deepEqual(SPLIT_FRAME.gridRows, [0.5, 33, 65.5, 98, 130.5]);
-  assert.deepEqual(FUND_DIVIDENDS_FRAME.gridRows, [8.5, 41, 73.5, 106, 138.5]);
+  // The fund chart is a large chart's frame (TradingView's SPY at 801, live 2026-11-07).
+  assert.deepEqual(FUND_DIVIDENDS_FRAME, LARGE_FRAME);
   assert.equal(CARD_FRAME.height, 161);
   assert.equal(LARGE_FRAME.height, 162);
 });
@@ -225,7 +226,9 @@ test("rules: TradingView's 1px rule box, each edge snapped half up to a device p
     [104.5, 1],
     [137, 1],
   ]);
-  // Capital structure: rows 0 / 33 / 65 / 98 / 130; the fund chart 8 / 41 / 73 / 106 / 138.
+  // Capital structure: rows 0 / 33 / 65 / 98 / 130. The fund chart's are a large chart's:
+  // TradingView's SPY at 801 paints 7 / 40 / 72 / 105 / 137 at 1, device rows 14 / 79 / 144 /
+  // 209 / 274 at 2 (live 2026-11-07).
   assert.deepEqual(
     boxes(SPLIT_FRAME.gridRows, 1).map(([top]) => top),
     [0, 33, 65, 98, 130],
@@ -236,11 +239,11 @@ test("rules: TradingView's 1px rule box, each edge snapped half up to a device p
   );
   assert.deepEqual(
     boxes(FUND_DIVIDENDS_FRAME.gridRows, 1).map(([top]) => top),
-    [8, 41, 73, 106, 138],
+    [7, 40, 72, 105, 137],
   );
   assert.deepEqual(
     boxes(FUND_DIVIDENDS_FRAME.gridRows, 2).map(([top]) => top),
-    [8, 40.5, 73, 105.5, 138],
+    [7, 39.5, 72, 104.5, 137],
   );
   // Any ratio: both edges on device pixels, a rule at least one device pixel tall.
   for (const ratio of [1.25, 1.5, 3]) {
@@ -256,14 +259,11 @@ test("value and label rows: TradingView's 129px pane between the outer rules", (
   const rows = (read: (index: number) => number) => [0, 1, 2, 3, 4].map(read);
   // Its pane runs from under the top rule's pixel row to the bottom rule's, 32.25 a band: AAOI's
   // 2025 stack tops out at 14.53 and Statements' bars of both signs start on 104.75.
-  for (const frame of [CARD_FRAME, LARGE_FRAME]) {
+  // TradingView's SPY dividends bars end on 137 and its first tops out at 27.64 (801, 2026-11-07).
+  for (const frame of [CARD_FRAME, LARGE_FRAME, FUND_DIVIDENDS_FRAME]) {
     assert.deepEqual(rows((index) => readValueRow(frame, index)), [8, 40.25, 72.5, 104.75, 137]);
   }
   assert.deepEqual(rows((index) => readValueRow(SPLIT_FRAME, index)), [1, 33.25, 65.5, 97.75, 130]);
-  assert.deepEqual(
-    rows((index) => readValueRow(FUND_DIVIDENDS_FRAME, index)),
-    [9, 41.25, 73.5, 105.75, 138],
-  );
   // Its label box starts 8 above the row with the text 1 under the box's top: 15px text on a
   // large chart, 13px on a card.
   assert.deepEqual(
@@ -274,10 +274,6 @@ test("value and label rows: TradingView's 129px pane between the outer rules", (
     rows((index) => readLabelRow(CARD_FRAME, index)),
     [7.5, 39.75, 72, 104.25, 136.5],
   );
-  assert.deepEqual(
-    rows((index) => readLabelRow(FUND_DIVIDENDS_FRAME, index)),
-    [9.5, 41.75, 74, 106.25, 138.5],
-  );
   assert.throws(() => readValueRow(LARGE_FRAME, 5), RangeError);
 });
 
@@ -287,7 +283,8 @@ test("the web's labels sit in TradingView's HTML line boxes", () => {
   // offset the window's HTML line box measures (useLabelBaseline).
   const rows = (read: (index: number) => number) => [0, 1, 2, 3, 4].map(read);
   assert.equal(LABEL_BOX_RISE, 8);
-  for (const frame of [CARD_FRAME, LARGE_FRAME]) {
+  // The fund chart's boxes are a large chart's too (SPY at 801, live 2026-11-07).
+  for (const frame of [CARD_FRAME, LARGE_FRAME, FUND_DIVIDENDS_FRAME]) {
     assert.deepEqual(
       rows((index) => readLabelBoxTop(frame, index)),
       [0, 32.25, 64.5, 96.75, 129],
@@ -296,12 +293,6 @@ test("the web's labels sit in TradingView's HTML line boxes", () => {
   }
   assert.equal(CARD_FRAME.xLabelLeading, 16);
   assert.equal(LARGE_FRAME.xLabelLeading, 17);
-  // The fund chart keeps its pane a pixel under a large chart's (G2f moves it), its boxes too.
-  assert.deepEqual(
-    rows((index) => readLabelBoxTop(FUND_DIVIDENDS_FRAME, index)),
-    [1, 33.25, 65.5, 97.75, 130],
-  );
-  assert.equal(readXLabelBoxTop(FUND_DIVIDENDS_FRAME), 145.5);
   // Capital structure draws no x labels.
   assert.equal(readXLabelBoxTop(SPLIT_FRAME), null);
 });

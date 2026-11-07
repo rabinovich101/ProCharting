@@ -9388,11 +9388,14 @@ One commit per group; a PR merges after CI and before the next one in its stream
 - [x] G2d Period labels: TradingView's year labels. (The web's large-chart wrap, text + 10 > pitch,
   shipped in G1a's verification fixes; native keeps its 50px rule until G5. G2d added the fund
   dividends chart's wrap, the chart labels on TradingView's HTML baselines and the FORECAST chip's
-  box: Review — G2d-period-labels.)
+  box: Review — G2d-period-labels. Its verification fixes moved the fund dividends chart onto
+  `LARGE_FRAME`, G2f's "move every row of the frame up 1".)
 - [ ] G2e Tables: label column 200 under a 548 area; ellipsis; no TV badge or ADR rows; payout grid.
 - [ ] G2f About width by area; AUM badge 17px over the ticks; fund axis formula; range row.
   (The range buttons' inks, hover and 1px border shipped in G1c's verification fixes, round 2. The
-  brief's "1M 57.44" was TradingView's width, so ours match only after that fix.)
+  brief's "1M 57.44" was TradingView's width, so ours match only after that fix. The brief's
+  `FUND_DIVIDENDS_FRAME` item, every row 1 up, shipped in G2d's verification fixes: the frame is
+  `LARGE_FRAME`, re-measured live on SPY at 801.)
 - [ ] G3b Common tooltip: define, ranges, copy buttons, the identifiers menu. (The copy glyph's
   tone and its 18 × 18 box shipped in G1b's verification fixes.)
 - [ ] G3c Waterfall rows. (The chart tooltip fade, the unit tracking and the bare ratio figure
@@ -9505,7 +9508,13 @@ One commit per group; a PR merges after CI and before the next one in its stream
   row whose parent has no SEC figure from its nearest shown ancestor, as the industrial one does
   (JPM's Interbank placements & reverse repos and Intangible assets at depth 1 under Total
   assets, TradingView 2). Keeping the empty ancestors alone also moves industrial rows (BRK.B,
-  JPM's industrial balance sheet), so it ships with the template rows here.)
+  JPM's industrial balance sheet), so it ships with the template rows here. Found in G2d's
+  verification: TradingView dates a period by the month it files it under, so an end on a month's
+  day 1–7 takes the month before (`readTradingViewFiscalYear`'s filed month). NVDA's Quarterly
+  date lines read Apr 2021, Jul 2021, Oct 2021, Jan 2022, Apr 2022 for quarters ending 2021-05-02,
+  2021-08-01, 2021-10-31, 2022-01-30 and 2022-05-01, where ours print the end month (May 2021, Aug
+  2021, …, May 2022); Snap-on's year to 2026-01-03 reads "Dec 2025" and Cal-Maine's to 2024-06-01
+  "May 2024" (live 2026-11-07). `formatPeriodEndLabel` takes that month for SEC periods.)
 - [ ] G3o Earnings and Dividends facts: Next/Last, relative dates, session glyph.
 - [ ] G4g Overview by view mode (Banking, Insurance, Other); Capital structure steps. (D2 stores
   no half-year series: a half-year reporter's cards need `<name>_fh_h` with `fiscal_period_fh_h`,
@@ -9563,7 +9572,11 @@ which parts it took.
   (`wrapPeriodLabel`, the fund dividends chart included) where the web measures text + 10 > pitch,
   and the web's FORECAST chip centres a normal-height line in its 20px box. Measure the phone
   pages first.)
-- [ ] G5d Fund Profile and Holdings parity.
+- [ ] G5d Fund Profile and Holdings parity. (Seen in G2d's verification fixes: the shared
+  `FUND_DIVIDENDS_FRAME` is now `LARGE_FRAME`, so native's fund dividends chart moved 1 up with
+  the web's (rules 7 … 137, bars to 137, labels 8.5 … 137.5 and 153.5, its tests moved). The native
+  gallery's specimen (`native-financials.html`, the 179 fund dividends chart) still draws the old
+  rows; native keeps its 50px wrap rule.)
 - [ ] G5e Charts scroll sideways and open at their end. (Seen in G2c: the native stacked chart
   already reads `resolveChartWindow` and drops its pagers at seven columns or fewer; the grouped
   and bar-line charts keep seven right-aligned slots through `resolveFirstSlot`, which stays
@@ -17796,8 +17809,8 @@ App after the change (AAOI, the committed fixtures, against the TradingView rows
 labels of the seven Overview cards, the Earnings EPS and Revenue charts (with both chips) and the
 Statements chart ink TradingView's rows at a ratio of 1 and 2 in GPU-raster Chrome, and at 1 in
 the headless shell (W5 had card x labels on 150–157 and card y labels a device row high at 2).
-SPY at 801 wraps the same five labels in a 179 SVG; its rows stay one under TradingView's, the
-fund frame's offset G2f moves. NVDA's Statements read 2020…2025 over Jan 2021…Jan 2026. In GPU
+SPY at 801 wraps the same five labels in a 179 SVG; its rows stayed one under TradingView's
+until the verification fixes moved the fund frame (below). NVDA's Statements read 2020…2025 over Jan 2021…Jan 2026. In GPU
 Chrome and the headless shell, SVG text on the probed baseline paints the same pixels as the HTML
 label box (0 pixels apart, ratios 1 and 2). The gallery inks the same rows (overview at 1 and 2,
 statements at 1).
@@ -17825,10 +17838,66 @@ Not verified / open:
   financials e2e runs in CI, and no Linux render was compared.
 - TradingView dates a period by the month it files it under ("Dec 2025" over Snap-on's year to
   2026-01-03, "Mar 2026" over its quarter to 2026-04-04, "May 2024" over Cal-Maine's year to
-  2024-06-01); our SEC date line keeps the end month, as the brief decided. A follow-up for G3m.
+  2024-06-01); our SEC date line keeps the end month, as the brief decided. A follow-up for G3m (on its line
+  since the verification fixes).
 - Dark theme: the app's label placement does not depend on the theme and was not compared in
   dark. The gallery was: `preview.js` sets the same 12 and 13 in dark, and the overview and
   statements pages ink the light rows at ratios 1 and 2 (8–24 … 266–282 and 298–314 on a card at
   2, 8–26 … 266–284 and 298–316 on a large chart).
 - Native: G5 (its line notes the baselines, the 50px wrap and the chip); native's fund dividends
   chart keeps its 50px wrap rule.
+
+### Verification fixes — G2d-period-labels (2026-11-07)
+
+Each difference was re-measured live (TradingView logged out, own headless Chromium) before a
+change.
+- **NVDA gallery specimen** (real). The charts page's "short history · NVDA" specimen still read
+  SEC's numbering, 2021…2026. It now reads 2020…2025 and is named "Income statement, annual, 2020
+  to 2025", as the app's `nvda-ready.json` chart and `financials.spec.ts`; the spec note says the
+  six years are SEC's FY2021–FY2026. TradingView labels the same fiscal years the same way (its
+  year to Jan 2026 is "2025"); its chart's first year (2021) was not compared with the fixture's
+  history.
+- **SPY fund dividends label rows** (real; the cause was the whole frame, not the labels).
+  TradingView, SPY at 801, ratios 1 and 2: rule boxes at 7 / 39.5 / 72 / 104.5 / 137 under the
+  pane's top, the column boxes 8 to 137, the bars ending on 137 (the first topping out at
+  27.641), y label boxes at 0 / 32.25 / 64.5 / 96.75 / 129 (17 tall), the x labels' at 145, pane
+  179, wrap 203. That is `LARGE_FRAME` field for field, so `FUND_DIVIDENDS_FRAME` is now
+  `LARGE_FRAME` (it was every row 1 low: rules 8.5 … 138.5, pane 9 … 138, x box 145.5). This is
+  G2f's "move every row up 1" item, done here (G2f's line says so). The app at 801 now inks
+  TradingView's rows in system Chrome and the headless shell at ratios 1 and 2: y 4–12 / 36–44 /
+  69–77 / 101–109 / 133–141 and x 149–157 (wrapped 166–174) at 1; y 8–26 / 73–91 / 137–155 /
+  202–220 / 266–284 and x 298/299–316 (second line 332–350) at 2; rules 7 / 40 / 72 / 105 / 137
+  and device rows 14–15 / 79–80 / 144–145 / 209–210 / 274–275; bar tops 28, 23, 19, 8, 21, 14, 15
+  (TradingView's 27.64 … 15.17 on whole pixels). The shared frame moves native's fund chart too:
+  its chart-kit band (top 8), fund-charts spec (rules 7 … 137, labels 8.5 … 137.5 and 153.5, bars
+  27.64 … to 137, the band 138, the tooltip box ending at 0) and a comment moved; the native
+  gallery specimen is left to G5d (on its line). The verifier's ratio-2 TradingView numbers were
+  right; a crop of mine read a row low at first because the pane starts on a half pixel there.
+- **Gallery fund specimens without `data-r2`** (real). All four web fund dividends specimens are
+  now the app's markup with `data-r2` from the app at a ratio of 2: the charts page's 451 (801
+  window) and 750 ones, and the profile page's rest and hover specimens at 1486 (1916 window),
+  which were hand-drawn before (grid 1444 for 1443.75, the Dec '25 bar a row short, the range
+  named "Mar 2025 to Sep 2026"; the hover keeps the app's band, x 618.75, 206.25 wide, 138 tall).
+  After `preview.js`, each equals the app's SVG attribute for attribute (rects, texts, tspans,
+  label rows; 49, 39, 39 and 39 elements) in system Chrome and the headless shell at ratios 1 and
+  2. The charts page's note on the 450 specimen now gives the 451 one's numbers.
+- **NVDA quarter date lines** (real, not changed here). Live, NVDA's Quarterly table reads
+  Q1 '21 "Apr 2021", Q2 '21 "Jul 2021", Q1 '22 "Apr 2022" for quarters ending 2021-05-02,
+  2021-08-01 and 2022-05-01, where ours print the end month. The brief kept date lines unchanged,
+  and the rule (an end on a month's day 1–7 takes the month before) is the statements template's
+  to ship: it is on the G3m line now, with Snap-on's and Cal-Maine's years.
+
+Checks after the fixes:
+- `npx tsc --noEmit` clean; eslint on `chart-frame.ts` clean. `test:financials-view` 535 pass.
+- app/mobile: `pnpm typecheck` and `pnpm lint` clean, `pnpm test` 173 pass; the mobile Financials
+  e2e (12 specs, under the mobile-e2e lock) 96 pass.
+- The nine `financials*.spec.ts` under the app-e2e lock: 162 passed.
+- Gallery against TradingView: the 451 specimen inks the rows above at ratios 1 and 2 (light, and
+  at 1 in dark), the 750 and profile ones the same rows at 1.
+- Selenium (headless Chrome, under its lock) against Playwright's system Chrome at 801 × 8714: the
+  charts page's NVDA, 451 and 750 specimens and the profile page's rest specimen, 0 pixels apart.
+
+Not verified: TradingView's fund chart and the app's in dark (the frame does not depend on the
+theme); a Linux
+render; native against TradingView (its fund chart has no phone page on TradingView: SPY's phone
+symbol page draws no dividends chart, and `/financials-dividends/` is not found for a fund).
