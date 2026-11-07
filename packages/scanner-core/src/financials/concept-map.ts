@@ -41,6 +41,8 @@ export interface RowFormula {
   whenRowEmpty?: string;
   /** The formula is read only when this row has a value in some period. */
   whenRowFilled?: string;
+  /** The formula keeps only the periods where this row has no figure or a zero. */
+  whereRowZeroOrEmpty?: string;
 }
 
 /**
@@ -85,6 +87,8 @@ export interface StatementRowDefinition {
   noTrailing?: boolean;
   /** Read the concepts as flows on a balance-sheet row (TradingView's loan-loss rows). */
   measure?: 'flow';
+  /** A zero is no figure: PNC's preferred par of 0.00 says nothing of its carrying value. */
+  zeroIsEmpty?: true;
 }
 
 export interface ParsedFormulaTerm {
@@ -1227,16 +1231,24 @@ const bankCashFlow: BankRowFactory = (...args) => defineBankRow('cash-flow', ...
  * TradingView's banking statements (`fundViewMode` `banking` in its
  * `/financial/fundamentals_config_v2/`, as NYSE:JPM's in-chart Statements draw them on
  * 2026-11-01): labels, order and parents verbatim, 50 income, 81 balance sheet and 43 cash-flow
- * rows. A row reads a us-gaap concept where one carries TradingView's figure (JPM FY2024: net
- * interest income 92.58 B, interest income 193.93 B, deposits 2.41 T), an industrial statement
- * row by id (`sameAs`: pretax income, net income, the cash-flow totals), or a formula over both.
- * Rows no us-gaap concept carries have no source and stay empty: the security and loan
- * breakdowns, the borrowings tree, Unusual income/expense and the regulatory capital rows but the
- * two loan-loss rows. FactSet's own moves stay TradingView's: its Non-interest income leaves out
- * items it calls unusual (JPM 2024: 84.75 B there, 84.97 B filed), so Net revenue, Total revenue
- * and Net operating profit differ by them. Net interest income and interest income equal
- * TradingView's in all 45 bank-years of the sample (JPM, BAC, WFC, C, GS, MS, USB, PNC and FITB,
- * 2021-2025); non-interest income in 1.
+ * rows. A row reads a us-gaap concept, an industrial statement row by id (`sameAs`: pretax income,
+ * net income, the cash-flow totals), or a formula over both.
+ *
+ * The concept test, run on the sample (JPM, BAC, WFC, C, GS, MS, USB, PNC and FITB against
+ * TradingView's `_fy_h` histories, 2021-2025, or the full history for a concept with no figure
+ * there): a breakdown row of the income statement or the balance sheet reads a concept only if, on
+ * no sampled bank it feeds, most of the years it supplies miss TradingView's figure in kind
+ * (TradingView 0.00 against a filed figure, the opposite sign, or a gap over 10%). A concept that
+ * does is another line on that bank and is not read (LitigationSettlementExpense on MS,
+ * InterestAndDividendIncomeSecurities on USB, PNC and FITB), even where it is TradingView's figure
+ * on other banks. Smaller or rarer misses are FactSet restating the same line: the concept stays
+ * and financials.md lists them (Banking template figures). TradingView's top-level rows keep the
+ * filer's total (non-interest income and expense, the provision) and the cash-flow lines the filed
+ * lines FactSet rearranges, as the industrial rows do: its Non-interest income leaves out items it
+ * calls unusual (JPM 2024: 84.75 B there, 84.97 B filed), so Net revenue, Total revenue and Net
+ * operating profit differ by them. Net interest income and interest income equal TradingView's in
+ * all 45 bank-years of the sample; non-interest income in 1. Rows no concept passes have no source
+ * and stay empty.
  *
  * Rows TradingView's template has no quarterly field for are `annualOnly`, so the Quarterly
  * tables leave them out as TradingView's do: 1 income, 17 balance sheet and 1 cash-flow row.
@@ -1263,26 +1275,27 @@ const BANK_TEMPLATE_ROWS: readonly StatementRowDefinition[] = [
   bankIncome('bank-interest-income-loans', 'Interest Income - loans', 'bank-interest-income', [
     'us-gaap:InterestAndFeeIncomeLoansAndLeases',
   ]),
+  // The concept test refuses the breakdown's concepts. Resale interest: JPM's 18.30 B against
+  // 27.51 B (2024, TradingView adds its securities-borrowed interest), WFC's 4.02 B against 0.00.
+  // Securities interest: USB's, PNC's and FITB's billions against 0.00 in every year. Deposits with
+  // banks: WFC's 9.18 B against 0.00 (2024).
   bankIncome(
     'bank-interest-income-interbank',
     'Interest Income - interbank & repos',
     'bank-interest-income',
-    [
-      'us-gaap:InterestIncomeFederalFundsSoldAndSecuritiesPurchasedUnderAgreementsToResell',
-      'us-gaap:InterestIncomeSecuritiesPurchasedUnderAgreementsToResell',
-    ],
+    [],
   ),
   bankIncome(
     'bank-interest-income-securities',
     'Interest Income - investment securities',
     'bank-interest-income',
-    ['us-gaap:InterestAndDividendIncomeSecurities'],
+    [],
   ),
   bankIncome(
     'bank-interest-income-deposits',
     'Interest Income - deposits with banks',
     'bank-interest-income',
-    ['us-gaap:InterestIncomeDepositsWithFinancialInstitutions'],
+    [],
   ),
   bankIncome('bank-interest-income-other', 'Other interest income', 'bank-interest-income', [
     {
@@ -1328,19 +1341,18 @@ const BANK_TEMPLATE_ROWS: readonly StatementRowDefinition[] = [
   bankIncome('bank-non-interest-income', 'Non-interest income', null, [
     'us-gaap:NoninterestIncome',
   ]),
+  // TradingView's realized gains are not the securities line on WFC, C, GS and MS (C 2024 −323 M
+  // against +328 M, GS 2021 187 M against 9.98 B) and 0.00 on BAC, so none of the securities gain
+  // concepts is read.
   bankIncome(
     'bank-realized-gains',
     'Realized gains (losses) on securities',
     'bank-non-interest-income',
-    [
-      'us-gaap:DebtSecuritiesRealizedGainLoss',
-      'us-gaap:DebtSecuritiesAvailableForSaleRealizedGainLoss',
-      'us-gaap:AvailableForSaleSecuritiesGrossRealizedGainLossNet',
-    ],
+    [],
   ),
-  // JPM's principal transactions are TradingView's 24.79 B (2024); its trading gains 24.72 B.
+  // Trading gains: BAC, WFC and MS mostly TradingView's, JPM 24.72 B against 24.79 B (2024).
+  // Principal transactions are refused: C's 11.11 B against 6.04 B in every year.
   bankIncome('bank-trading-account-income', 'Trading account income', 'bank-non-interest-income', [
-    'us-gaap:PrincipalTransactionsRevenue',
     'us-gaap:TradingGainsLosses',
   ]),
   bankIncome(
@@ -1349,19 +1361,24 @@ const BANK_TEMPLATE_ROWS: readonly StatementRowDefinition[] = [
     'bank-non-interest-income',
     [],
   ),
-  bankIncome('bank-trust-income', 'Trust income', 'bank-non-interest-income', [
-    'us-gaap:FeesAndCommissionsFiduciaryAndTrustActivities',
-  ]),
-  bankIncome('bank-fee-commission-income', 'Fee & commission Income', 'bank-non-interest-income', [
-    'us-gaap:FeesAndCommissions',
-  ]),
+  // The trust and fee concepts were last tagged in 2014-2017 and miss TradingView in every year
+  // (WFC's trust 14.28 B against 3.39 B, JPM's fees 4.11 B against 33.32 B, 2014).
+  bankIncome('bank-trust-income', 'Trust income', 'bank-non-interest-income', []),
+  bankIncome(
+    'bank-fee-commission-income',
+    'Fee & commission Income',
+    'bank-non-interest-income',
+    [],
+  ),
   bankIncome('bank-investment-income', 'Investment income', 'bank-non-interest-income', []),
-  // The filer's own "other" line, not a remainder: JPM's 12.46 B for 2024 against TradingView's
-  // 11.99 B, where the remainder of the lines above would be 61.21 B.
-  bankIncome('bank-other-operating-income', 'Other operating income', 'bank-non-interest-income', [
-    'us-gaap:NoninterestIncomeOther',
-    'us-gaap:NoninterestIncomeOtherOperatingIncome',
-  ]),
+  // The filer's "other" lines are refused: BAC's −1.81 B against 78 M (2021), FITB's 20 M against
+  // 72 M (2024); JPM's never matched (12.46 B against 11.99 B, 2024).
+  bankIncome(
+    'bank-other-operating-income',
+    'Other operating income',
+    'bank-non-interest-income',
+    [],
+  ),
   // BAC, C and PNC tag only the loans' credit loss expense.
   bankIncome(
     'bank-provision',
@@ -1391,14 +1408,9 @@ const BANK_TEMPLATE_ROWS: readonly StatementRowDefinition[] = [
     ['us-gaap:LaborAndRelatedExpense'],
     { sign: -1 },
   ),
-  // JPM's occupancy expense is TradingView's 5.03 B (2024).
-  bankIncome(
-    'bank-equipment-expense',
-    'Equipment expense',
-    'bank-non-interest-expense',
-    ['us-gaap:OccupancyNet'],
-    { sign: -1 },
-  ),
+  // Occupancy is TradingView's equipment expense on JPM, C, GS and MS but not on BAC, WFC, USB, PNC
+  // or FITB (BAC 7.29 B against 5.18 B, PNC 0.95 B against 1.57 B, 2024), so it is not read.
+  bankIncome('bank-equipment-expense', 'Equipment expense', 'bank-non-interest-expense', []),
   bankIncome(
     'bank-operating-provisions',
     'Litigation & other operating provisions',
@@ -1456,11 +1468,18 @@ const BANK_TEMPLATE_ROWS: readonly StatementRowDefinition[] = [
   bankIncome('bank-unusual-income-expense', 'Unusual income/expense', null, []),
   bankIncome('bank-pretax-income', 'Pretax income', null, sameAs('pretax-income')),
   bankIncome('bank-income-tax', 'Income tax expense', null, sameAs('taxes')),
+  // Before non-controlling interests, as TradingView's row (MS 2024 13.53 B, WFC 2023 19.03 B;
+  // 44 of the sample's 45 bank-years). The industrial row is the attributable figure, and
+  // `ProfitLoss` includes discontinued operations.
   bankIncome(
     'bank-income-from-continuing-operations',
     'Net income from continuing operations',
     null,
-    sameAs('net-income-before-discontinued-operations'),
+    [
+      'us-gaap:IncomeLossFromContinuingOperationsIncludingPortionAttributableToNoncontrollingInterest',
+      { formula: ['+us-gaap:ProfitLoss', '-bank-discontinued-operations?'] },
+      ...sameAs('net-income-before-discontinued-operations'),
+    ],
   ),
   bankIncome(
     'bank-discontinued-operations',
@@ -1542,9 +1561,9 @@ const BANK_TEMPLATE_ROWS: readonly StatementRowDefinition[] = [
   ),
 
   bankBalance('bank-total-assets', 'Total assets', null, sameAs('total-assets')),
-  bankBalance('bank-cash-due-from-banks', 'Total cash & due from banks', 'bank-total-assets', [
-    'us-gaap:CashAndDueFromBanks',
-  ]),
+  // TradingView's cash & due is not the filed cash and due from banks on JPM, BAC and C (JPM 2024
+  // 49.47 B against 23.37 B), so it is not read.
+  bankBalance('bank-cash-due-from-banks', 'Total cash & due from banks', 'bank-total-assets', []),
   bankBalance(
     'bank-investment-securities',
     'Investment securities and trading assets',
@@ -1558,22 +1577,24 @@ const BANK_TEMPLATE_ROWS: readonly StatementRowDefinition[] = [
     [],
   ),
   // TradingView's figure is the resale agreements plus the securities borrowed (JPM 2024-12-31:
-  // 295.00 B and 219.55 B, 514.55 B), under these two labels.
+  // 295.00 B and 219.55 B, 514.55 B; GS 205.70 B and 178.77 B, 384.47 B in 2021). It splits them
+  // differently by bank: the securities borrowed are JPM's resale line, while GS's and MS's resale
+  // line is both (GS 384.47 B), so that line reads no concept. The fed funds fallback is C's 20 M
+  // against TradingView's 257.04 B (2013).
   bankBalance(
     'bank-interbank-placements',
     'Interbank placements & reverse repos',
     'bank-investment-securities',
-    [{ formula: ['+bank-federal-funds-sold?', '+bank-securities-bought-under-resale?'] }],
+    [{ formula: ['+bank-federal-funds-sold?', '+us-gaap:SecuritiesBorrowed?'] }],
   ),
   bankBalance('bank-federal-funds-sold', 'Federal funds sold', 'bank-interbank-placements', [
     'us-gaap:FederalFundsSoldAndSecuritiesPurchasedUnderAgreementsToResell',
-    'us-gaap:FederalFundsSold',
   ]),
   bankBalance(
     'bank-securities-bought-under-resale',
     'Securities bought under resale agreements',
     'bank-interbank-placements',
-    ['us-gaap:SecuritiesBorrowed'],
+    [],
   ),
   bankBalance('bank-treasury-securities', 'Treasury securities', 'bank-investment-securities', []),
   bankBalance(
@@ -1621,9 +1642,10 @@ const BANK_TEMPLATE_ROWS: readonly StatementRowDefinition[] = [
     'bank-loan-loss-allowance',
     'Allowance for credit losses',
     'bank-net-loans',
+    // WFC's `FinancingReceivableAllowanceForCreditLosses` holds its lending commitments too (13.79 B
+    // against TradingView's 12.49 B, 2021), so that one is not read.
     [
       'us-gaap:FinancingReceivableAllowanceForCreditLossExcludingAccruedInterest',
-      'us-gaap:FinancingReceivableAllowanceForCreditLosses',
       'us-gaap:LoansAndLeasesReceivableAllowance',
     ],
     { sign: -1 },
@@ -1647,12 +1669,10 @@ const BANK_TEMPLATE_ROWS: readonly StatementRowDefinition[] = [
     'bank-total-assets',
     sameAs('net-property-plant-equipment'),
   ),
-  bankBalance('bank-interest-receivables', 'Interest receivables', 'bank-total-assets', [
-    'us-gaap:InterestReceivable',
-  ]),
-  bankBalance('bank-deferred-tax-assets', 'Deferred tax assets', 'bank-total-assets', [
-    'us-gaap:DeferredTaxAssetsNet',
-  ]),
+  // Interest receivable is 0.00 on TradingView for MS (4.21 B filed, 2023); the net deferred tax
+  // assets are BAC's 23.33 B against 16.36 B (2024). Neither is read.
+  bankBalance('bank-interest-receivables', 'Interest receivables', 'bank-total-assets', []),
+  bankBalance('bank-deferred-tax-assets', 'Deferred tax assets', 'bank-total-assets', []),
   bankBalance('bank-other-assets', 'Other assets', 'bank-total-assets', []),
   bankBalance('bank-tangible-other-assets', 'Tangible other assets', 'bank-other-assets', []),
   bankBalance('bank-intangible-assets', 'Intangible assets', 'bank-other-assets', [
@@ -1670,16 +1690,15 @@ const BANK_TEMPLATE_ROWS: readonly StatementRowDefinition[] = [
   bankBalance('bank-total-deposits', 'Total deposits', 'bank-total-liabilities', [
     'us-gaap:Deposits',
   ]),
-  // JPM splits its deposits domestic and foreign: TradingView's demand deposits are the domestic
-  // non-interest-bearing ones (592.50 B, 2024-12-31), its savings/time deposits the domestic
-  // interest-bearing ones (1.35 T).
+  // JPM, BAC and C split their deposits domestic and foreign: TradingView's demand deposits are the
+  // domestic non-interest-bearing ones (JPM 592.50 B, 2024-12-31), its savings/time deposits the
+  // domestic interest-bearing ones (1.35 T). The undivided concepts are not TradingView's split
+  // (WFC 2021: 527.75 B non-interest-bearing against 993.63 B demand), so they are not read.
   bankBalance('bank-demand-deposits', 'Demand deposits', 'bank-total-deposits', [
     'us-gaap:NoninterestBearingDepositLiabilitiesDomestic',
-    'us-gaap:NoninterestBearingDepositLiabilities',
   ]),
   bankBalance('bank-savings-time-deposits', 'Savings/time deposits', 'bank-total-deposits', [
     'us-gaap:InterestBearingDepositLiabilitiesDomestic',
-    'us-gaap:InterestBearingDepositLiabilities',
   ]),
   bankBalance('bank-foreign-office-deposits', 'Foreign office deposits', 'bank-total-deposits', [
     'us-gaap:DepositsForeign',
@@ -1729,7 +1748,8 @@ const BANK_TEMPLATE_ROWS: readonly StatementRowDefinition[] = [
     'bank-deferred-tax-liabilities',
     'Deferred tax liabilities',
     'bank-total-liabilities',
-    ['us-gaap:DeferredIncomeTaxLiabilitiesNet', 'us-gaap:DeferredIncomeTaxLiabilities'],
+    // WFC's net figure is 7.05 B against TradingView's 20.38 B (2016); the gross one passes.
+    ['us-gaap:DeferredIncomeTaxLiabilities'],
   ),
   bankBalance(
     'bank-deferred-income',
@@ -1742,8 +1762,13 @@ const BANK_TEMPLATE_ROWS: readonly StatementRowDefinition[] = [
   bankBalance('bank-shareholders-equity', "Shareholders' equity", 'bank-total-equity', [
     'us-gaap:StockholdersEquity',
   ]),
+  // Shareholders' equity less the preferred stock. A period with preferred dividends needs the
+  // preferred figure: MS's and PNC's carrying values are not in companyfacts, and without them the
+  // row would read 9.75 B and 5.75 B high (2024). A period without them is shareholders' equity
+  // (AXP 2010-2013, between its preferred issues).
   bankBalance('bank-common-equity', 'Common equity (total)', 'bank-shareholders-equity', [
-    { formula: ['+us-gaap:StockholdersEquity', '-bank-preferred-stock?'] },
+    { formula: ['+us-gaap:StockholdersEquity', '-bank-preferred-stock'] },
+    { formula: ['+us-gaap:StockholdersEquity'], whereRowZeroOrEmpty: 'bank-preferred-dividends' },
   ]),
   bankBalance('bank-common-stock-par', 'Common stock par / Carrying value', 'bank-common-equity', [
     'us-gaap:CommonStockValue',
@@ -1764,11 +1789,12 @@ const BANK_TEMPLATE_ROWS: readonly StatementRowDefinition[] = [
     'bank-common-equity',
     ['us-gaap:AccumulatedOtherComprehensiveIncomeLossForeignCurrencyTranslationAdjustmentNetOfTax'],
   ),
+  // The AFS adjustment is BAC's 3.10 B against TradingView's −685 M (2011), so it is not read.
   bankBalance(
     'bank-unrealized-gain',
     'Unrealized gain/Loss marketable securities',
     'bank-common-equity',
-    ['us-gaap:AccumulatedOtherComprehensiveIncomeLossAvailableForSaleSecuritiesAdjustmentNetOfTax'],
+    [],
   ),
   bankBalance('bank-revaluation-reserves', 'Revaluation reserves', 'bank-common-equity', []),
   bankBalance(
@@ -1790,16 +1816,20 @@ const BANK_TEMPLATE_ROWS: readonly StatementRowDefinition[] = [
     ['us-gaap:TreasuryStockCommonValue', 'us-gaap:TreasuryStockValue'],
     { sign: -1 },
   ),
-  // JPM tags its preferred stock with its surplus (20.05 B, 2024-12-31), TradingView's figure.
+  // The carrying values come before the par line: JPM and USB tag their preferred stock with its
+  // surplus (JPM 20.05 B, 2024-12-31), BAC without the discount (23.16 B), each TradingView's
+  // figure. PNC's par is 0.00 against TradingView's 5.75 B, so a zero is no figure.
   bankBalance(
     'bank-preferred-stock',
     'Preferred stock (carrying value)',
     'bank-shareholders-equity',
     [
-      'us-gaap:PreferredStockValue',
       'us-gaap:PreferredStockIncludingAdditionalPaidInCapitalNetOfDiscount',
+      'us-gaap:PreferredStockIncludingAdditionalPaidInCapital',
       'us-gaap:PreferredStockValueOutstanding',
+      'us-gaap:PreferredStockValue',
     ],
+    { zeroIsEmpty: true },
   ),
   bankBalance(
     'bank-redeemable-preferred-stock',

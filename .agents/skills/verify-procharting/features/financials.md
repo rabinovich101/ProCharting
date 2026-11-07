@@ -137,8 +137,9 @@ must leave the chart exactly as it was on Back.
     `banking` and whose SEC document has the banking rows (JPM's fixture) draws TradingView's
     banking rows: Income statement opens on Net revenue, Net interest income (› Interest income,
     Interest expense), Non-interest income, Provision for credit losses, Net revenue after
-    provisions, Non-interest expense, Net operating profit… down to Diluted shares outstanding (37
-    of TradingView's 50 rows with SEC figures); the chart legend is Net revenue, Net revenue after
+    provisions, Non-interest expense, Net operating profit… down to Diluted shares outstanding (32
+    of TradingView's 50 rows with SEC figures; Interest income's lines are Interest Income - loans
+    and Other interest income, as the concept test leaves the rest empty); the chart legend is Net revenue, Net revenue after
     provisions, Net operating profit, Pretax income, Net income, and only Net revenue and Net
     income carry YoY. Balance sheet charts Total assets and Total liabilities (YoY on them and
     Total liabilities & equity); Cash flow charts its three totals. JPM FY2024: Net revenue
@@ -790,8 +791,8 @@ The specs cannot prove these:
 
 - **SEC content revision 6 in production**, after each bank's rebuild: JPM, BAC, WFC, GS and USB
   (each tags deposits, net interest income and non-interest income) show TradingView's banking
-  rows once their quote is ready; SCHW (`report_type` `other`, no non-interest income total) and
-  BRK.B stay industrial. Compare JPM's Income statement against TradingView's in-chart table (the
+  rows once their quote is ready; SCHW (`report_type` `other`, no non-interest income total), AXP
+  (`other`, though its document has banking rows) and BRK.B stay industrial. Compare JPM's Income statement against TradingView's in-chart table (the
   equal and the FactSet-moved rows are listed in financials.md, Known limits, Banking template
   figures).
 - **SEC content revision 5 on filers without an app fixture**, after the revision 5 rebuild in
@@ -919,7 +920,8 @@ compare its screenshot with Playwright's.
 
   Expect `ready` with `source: "sec"`, then repeat with `section=statistics`, `symbol=BRK.B` and
   `symbol=TSM`. `symbol=JPM` answers its SEC banking rows (`bank-` ids, Net revenue first), the
-  same answer whatever TradingView's `report_type` is: the tool never reads it. A symbol nobody opened recently answers `pending` first; call again after
+  same answer whatever TradingView's `report_type` is: the tool never reads it. `symbol=AXP`
+  answers banking rows too, while its screen shows the industrial ones. A symbol nobody opened recently answers `pending` first; call again after
   `retryAfterSeconds`.
 
 ## Native data layer

@@ -1199,6 +1199,16 @@ const dropEqualPeriods = (series: Series, others: readonly Series[]): Series => 
   ),
 });
 
+const dropPeriodsWithFigure = (series: Series, other: Series): Series => ({
+  annual: new Map([...series.annual].filter(([key]) => !other.annual.get(key)?.value)),
+  quarterly: new Map([...series.quarterly].filter(([key]) => !other.quarterly.get(key)?.value)),
+});
+
+const dropZeroPeriods = (series: Series): Series => ({
+  annual: new Map([...series.annual].filter(([, cell]) => cell.value !== 0)),
+  quarterly: new Map([...series.quarterly].filter(([, cell]) => cell.value !== 0)),
+});
+
 interface ConceptReader {
   /** One concept's values, each quarter recovered from that concept's own facts. */
   readConcept: (concept: string, statement: StatementKind) => Series;
@@ -1229,7 +1239,7 @@ const createSeriesResolver = (
     if (formula.whenRowFilled !== undefined && !hasAnyPeriod(resolveRow(formula.whenRowFilled))) {
       return createSeries();
     }
-    return combineSeries(
+    const combined = combineSeries(
       formula.formula.map((term): FormulaInput => {
         const { source, factor, required } = parseFormulaTerm(term);
         const series = isConceptSource(source)
@@ -1239,6 +1249,9 @@ const createSeriesResolver = (
       }),
       formula.sameFiling === true,
     );
+    return formula.whereRowZeroOrEmpty === undefined
+      ? combined
+      : dropPeriodsWithFigure(combined, resolveRow(formula.whereRowZeroOrEmpty));
   };
 
   /**
@@ -1284,7 +1297,10 @@ const createSeriesResolver = (
     // A cycle or an unknown id is a map error (a test guards against both); answer empty.
     if (!row || resolving.has(rowId)) return createSeries();
     resolving.add(rowId);
-    const merged = mergeFirstAvailable(listCandidates(row));
+    const candidates = listCandidates(row);
+    const merged = mergeFirstAvailable(
+      row.zeroIsEmpty ? candidates.map((candidate) => dropZeroPeriods(candidate)) : candidates,
+    );
     const series = dropEqualPeriods(
       dropExcludedPeriods(
         keepRequiredPeriods(

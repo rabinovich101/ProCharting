@@ -99,14 +99,14 @@ The product chart does not use the `@procharting/core` library. It paints its ow
    Yahoo's payout fallback on demand, and the first two for a prewarm list. For ETFs and ETNs it
    also fetches the fund scan, the quote websocket's fund session (holdings, exposure, payouts),
    TradingView's chart websocket (AUM and flows), each a source of its own behind one shared socket
-   gate, and the holdings' and issuer's logo ids from TradingView's `global/scan` REST. It stores them in migrations 044, 045 and 046's tables. The chart's Financials view (the
-   details header's Metrics menu) reads it over the analysis area and computes Statistics and the
-   Overview in the browser. All six company tabs are built (Overview, Statements, Statistics,
-   Dividends, Earnings, Segments), and a fund's Profile (Overview, Holdings); the view follows the
-   answer's view kind. Statements follow TradingView's template for the company (the quote's
-   `report_type`): a bank's SEC document also carries TradingView's banking rows. The native app draws them as TradingView's phone page tabs under the symbol
-   page's quote, every pill and chart included, reusing the view models and the chart geometry by
-   relative path.
+   gate, and the holdings' and issuer's logo ids from TradingView's `global/scan` REST. It stores
+   them in migrations 044, 045 and 046's tables. The chart's Financials view (the details header's
+   Metrics menu) reads it over the analysis area and computes Statistics and the Overview in the
+   browser. All six company tabs are built (Overview, Statements, Statistics, Dividends, Earnings,
+   Segments), and a fund's Profile (Overview, Holdings); the view follows the answer's view kind.
+   Statements follow TradingView's template for the company (the quote's `report_type`). The
+   native app draws them as TradingView's phone page tabs under the symbol page's quote, every pill
+   and chart included, reusing the view models and the chart geometry by relative path.
    [financials.md](docs/architecture/financials.md), [mobile.md](docs/architecture/mobile.md)
 
 ## Cross-cutting contracts

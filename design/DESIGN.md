@@ -5347,10 +5347,15 @@ revision 2: websocket fields plus the symbol-description About).
 - A bank's statements (the banking template) show SEC figures, so FactSet's moves are not copied
   (JPM 2024, TradingView then ours): Non-interest income 84.75 / 84.97 B, Net revenue 177.33 /
   177.56 B, Non-interest expense −90.83 / −91.80 B, Net operating profit 75.82 / 75.08 B, Total
-  revenue 278.68 / 278.91 B, Interest Income - interbank & repos 27.51 / 18.30 B and Other
-  interest income 51.78 / 60.98 B. Net interest income and interest income equal TradingView's for
-  every bank sampled; non-interest income, and with it Net revenue and Total revenue, almost
-  never does. TradingView's rearranged operating and investing cash flows (79.41 B and −284.83 B
+  revenue 278.68 / 278.91 B and Other interest income 51.78 / 101.58 B. Net interest income and
+  interest income equal TradingView's for every bank sampled; non-interest income, and with it Net
+  revenue and Total revenue, almost never does. A breakdown row reads a us-gaap concept only where
+  the concept is TradingView's line on every sampled bank (the concept test in
+  docs/architecture/financials.md, Banking template figures), so rows whose concept is another
+  line on some bank stay empty even where it was TradingView's JPM figure: the interbank,
+  securities and deposits-with-banks interest, realized gains, other operating income, equipment
+  expense, cash & due from banks, securities bought under resale, interest receivables and
+  deferred tax assets. TradingView's rearranged operating and investing cash flows (79.41 B and −284.83 B
   against the filed −42.01 B and −163.40 B) stay the filed ones, so Free cash flow stays empty for
   a bank without a capex. Where SEC figures give TradingView's own arithmetic, the rows follow it:
   After tax other income/expense is the earnings allocated to participating securities, taken out
@@ -5358,9 +5363,9 @@ revision 2: websocket fields plus the symbol-description About).
   redemptions, the debt line is what the other financing lines leave and Miscellaneous funds what
   the sections leave of the net change (0.00). Rows with no SEC figure are hidden: Unusual
   income/expense, the security, loan and borrowing breakdowns and five of the seven regulatory
-  capital rows, which no us-gaap concept carries, and JPM's Trust income and Fee & commission
-  Income, which JPM does not tag (it shows 37 of TradingView's 50 income rows, 29 of 81 and 15 of
-  43). A row whose parent is hidden hangs from its nearest shown ancestor (JPM's Interbank
+  capital rows, which no us-gaap concept carries, Trust income and Fee & commission Income, whose
+  concepts miss TradingView on every sampled bank, and the rows the concept test refuses (JPM
+  shows 32 of TradingView's 50 income rows, 26 of 81 and 15 of 43). A row whose parent is hidden hangs from its nearest shown ancestor (JPM's Interbank
   placements & reverse repos under Total assets); TradingView keeps every template row in place,
   which is not built yet for any template. The other and insurance templates (SCHW, PGR) are not
   built: those companies get the industrial rows.

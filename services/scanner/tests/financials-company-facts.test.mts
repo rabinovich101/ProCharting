@@ -482,7 +482,10 @@ test('the banking rows are well formed: bank ids, parents, references, no cycles
           ? [source]
           : 'largest' in source
             ? [...source.largest]
-            : source.formula.map((term) => parseFormulaTerm(term).source);
+            : [
+                ...source.formula.map((term) => parseFormulaTerm(term).source),
+                ...(source.whereRowZeroOrEmpty ? [source.whereRowZeroOrEmpty] : []),
+              ];
       for (const entry of entries) {
         if (isConceptSource(entry)) {
           assert.match(entry, /^us-gaap:[A-Za-z0-9]+$/, `${row.id}: ${entry}`);
@@ -527,21 +530,17 @@ test("JPM: the banking template against TradingView's FY2024 column and the 10-K
     [50, 81, 43],
   );
   const expected: [string, number][] = [
-    // Equal to TradingView: 92.58 B, 193.93 B, 92.35 B, 22.30 B, −101.35 B, −49.56 B, −19.15 B,
-    // −32.64 B, −1.02 B, 24.79 B, −10.68 B, −51.36 B, −5.03 B, −7.94 B, 75.08 B, 0.00, 1.26 B.
+    // Equal to TradingView: 92.58 B, 193.93 B, 92.35 B, −101.35 B, −49.56 B, −19.15 B, −32.64 B,
+    // −10.68 B, −51.36 B, −7.94 B, 75.08 B, 0.00, 1.26 B.
     ['bank-net-interest-income', 92_583_000_000],
     ['bank-interest-income', 193_933_000_000],
     ['bank-interest-income-loans', 92_353_000_000],
-    ['bank-interest-income-deposits', 22_297_000_000],
     ['bank-interest-expense', -101_350_000_000],
     ['bank-interest-expense-deposits', -49_559_000_000],
     ['bank-interest-expense-interbank', -19_149_000_000],
     ['bank-interest-expense-other', -32_642_000_000],
-    ['bank-realized-gains', -1_021_000_000],
-    ['bank-trading-account-income', 24_787_000_000],
     ['bank-provision', -10_678_000_000],
     ['bank-labor-expense', -51_357_000_000],
-    ['bank-equipment-expense', -5_026_000_000],
     ['bank-depreciation-amortization', -7_938_000_000],
     ['bank-pretax-income', 75_081_000_000],
     ['bank-non-operating-income', 0],
@@ -554,6 +553,8 @@ test("JPM: the banking template against TradingView's FY2024 column and the 10-K
     ['bank-non-interest-expense', -91_797_000_000],
     ['bank-net-operating-profit', 75_081_000_000],
     ['bank-total-revenue', 278_906_000_000],
+    // Trading gains, TradingView 24.79 B: principal transactions fail the concept test on C.
+    ['bank-trading-account-income', 24_720_000_000],
     // The participating securities' 344 M come out as after-tax other, as on TradingView: −344 M
     // and 58.13 B.
     ['bank-after-tax-other-income', -344_000_000],
@@ -590,11 +591,26 @@ test("JPM: the banking template against TradingView's FY2024 column and the 10-K
   // No us-gaap concept carries TradingView's −740 M and CET1 274.79 B. JPM's and BAC's legal
   // expense is TradingView's Unusual income/expense, MS's is not (TradingView 0.00), so it is not
   // read. Free cash flow stays empty without a capex: TradingView's 79.41 B is its own operating
-  // cash flow, which FactSet rearranges (filed −42.01 B).
+  // cash flow, which FactSet rearranges (filed −42.01 B). The concept test refuses the rest, each
+  // another line on some sampled bank, though several were TradingView's JPM figure (deposits with
+  // banks 22.30 B, realized gains −1.02 B, equipment −5.03 B, securities borrowed 219.55 B).
   for (const id of [
     'bank-unusual-income-expense',
     'bank-common-equity-tier-1',
     'bank-free-cash-flow',
+    'bank-interest-income-interbank',
+    'bank-interest-income-securities',
+    'bank-interest-income-deposits',
+    'bank-realized-gains',
+    'bank-trust-income',
+    'bank-fee-commission-income',
+    'bank-other-operating-income',
+    'bank-equipment-expense',
+    'bank-cash-due-from-banks',
+    'bank-securities-bought-under-resale',
+    'bank-interest-receivables',
+    'bank-deferred-tax-assets',
+    'bank-unrealized-gain',
   ]) {
     assert.equal(readBankAnnual(jpm, id, 'FY2024'), null, id);
   }
@@ -618,6 +634,33 @@ test("JPM: the banking template against TradingView's FY2024 column and the 10-K
     { ...bankPretax, id: 'pretax-income', label: 'Pretax income' },
     findRow(jpm, 'pretax-income'),
   );
+});
+
+test('a zero preferred par is no figure, and common equity then needs the preferred stock', () => {
+  // PNC files its preferred par as 0.00 while TradingView's carrying value is 5.75 B (2024): the
+  // zero is skipped, and Common equity stays empty in a period with preferred dividends.
+  const body = loadFixture('jpm');
+  const preferred =
+    body.facts['us-gaap'].PreferredStockIncludingAdditionalPaidInCapitalNetOfDiscount;
+  delete body.facts['us-gaap'].PreferredStockIncludingAdditionalPaidInCapitalNetOfDiscount;
+  body.facts['us-gaap'].PreferredStockValue = {
+    ...preferred,
+    units: { USD: preferred.units.USD.map((fact) => ({ ...fact, val: 0 })) },
+  };
+  const parOnly = normalizeCompanyFacts(body, { cik: String(body.cik) });
+  assert.ok(parOnly);
+  assert.equal(readBankAnnual(parOnly, 'bank-preferred-stock', 'FY2024'), null);
+  assert.equal(readBankAnnual(parOnly, 'bank-common-equity', 'FY2024'), null);
+  // A period without preferred dividends is the shareholders' equity (AXP between its preferred
+  // issues): FY2024's dividends deleted, FY2025's kept.
+  const dividends = body.facts['us-gaap'].DividendsPreferredStock;
+  dividends.units.USD = dividends.units.USD.filter((fact) => !fact.end.startsWith('2024'));
+  const withoutFy2024 = normalizeCompanyFacts(body, { cik: String(body.cik) });
+  assert.ok(withoutFy2024);
+  assert.equal(readBankAnnual(withoutFy2024, 'bank-preferred-dividends', 'FY2024'), null);
+  assert.equal(readBankAnnual(withoutFy2024, 'bank-common-equity', 'FY2024'), 344_758_000_000);
+  assert.ok(readBankAnnual(withoutFy2024, 'bank-preferred-dividends', 'FY2025'));
+  assert.equal(readBankAnnual(withoutFy2024, 'bank-common-equity', 'FY2025'), null);
 });
 
 test("the annual-only banking rows are TradingView's rows without a quarterly field", () => {

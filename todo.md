@@ -15703,7 +15703,9 @@ Corrected against the brief:
   `ProceedsFromPaymentsForOtherFinancingActivities`: JPM's −2.15 B and −1.47 B, TradingView's in
   every year. The industrial remainder would hold the deposit and borrowing flows (87.12 B).
 - **New sources TradingView's JPM figures confirmed:**
-  - Trust income `FeesAndCommissionsFiduciaryAndTrustActivities` (the brief had none).
+  - Trust income `FeesAndCommissionsFiduciaryAndTrustActivities` (the brief had none). Corrected in
+    the review fixes: JPM never tags it, and where filers do (2014-2017) it misses TradingView in
+    every year, so the row reads nothing now.
   - Trading account income `PrincipalTransactionsRevenue` first (24.79 B; `TradingGainsLosses`
     24.72 B).
   - Interbank placements = resale agreements plus securities borrowed (514.55 B).
@@ -15801,7 +15803,8 @@ Not verified:
 - **The Postgres suites** (`financials-refresh-postgres`, `financials-sources-postgres`) were not
   run on a throwaway Postgres. The change touches no SQL; the due rule reads the revision
   constant, as for revisions 2 to 5.
-- **No Selenium snapshot** of JPM's Statements was taken.
+- **No Selenium snapshot** of JPM's Statements was taken in this first round. The verification
+  fixes took one (JPM's Statements at 1916, round 1) and a gallery pass (round 2), both below.
 - **Banking values** were checked against TradingView for JPM only. BAC, WFC, GS and USB only
   showed that they get banking rows and SCHW does not.
 - **FITB** did not resolve on TradingView's scanner, so the dropped gate's FITB cells have no
@@ -16225,3 +16228,173 @@ Requests:
   dark, 801 dark and 1916 light; AAOI 1916 dark; KO 1916 dark; BAC 1916 light) and one phone page
   (JPM's cash flow).
 - **SEC**: one submissions request (Citigroup).
+
+### Review fixes (2026-11-07)
+
+A three-lens review listed seven findings. Each was judged against the code and the data, and all
+seven were real. The data side used no new TradingView request: the round 1 quote capture
+(TradingView's banking `_fy_h` histories of JPM, BAC, WFC, C, GS, MS, USB, PNC, FITB and SCHW,
+2026-11-06), the round 2 verifier's companyfacts of the same ten banks (2026-11-07) and the
+`fundamentals_config_v2` labels. A scratch harness pushed one probe row per concept into the
+banking rows before the normalizer loaded, so every concept was read exactly as its row reads it
+(the probes moved no row), and compared each with TradingView at display rounding.
+
+Fixed:
+- **The concept test, run on every sourced banking row (medium).** The round 1 rule ("a concept
+  must give TradingView's figure in every bank-year, on every sampled bank that tags it") had
+  refused `LitigationSettlementExpense` and was never run on the round 1 mappings. Read literally
+  it would empty the anchors (non-interest income matches 1 of 45 cells), so the rule is now
+  written to reproduce that refusal and nothing looser:
+  - A breakdown row of the income statement or the balance sheet reads a concept only if, on no
+    sampled bank it feeds, most of the years it supplies miss TradingView's figure in kind:
+    TradingView 0.00 against a filed figure, the opposite sign, or a gap over 10%. Window 2021-2025,
+    or the full history for a concept with no figure there.
+  - TradingView's top-level rows keep the filer's total (non-interest income and expense, the
+    provision: BAC, C and PNC tag only the loans' credit loss expense, which feeds the charted Net
+    revenue after provisions). The cash-flow lines keep the filed lines, which FactSet rearranges
+    for every bank.
+  - Refused (each with the bank that fails it): resale-agreement interest (JPM, WFC), MS's resale
+    interest, investment securities interest (USB, PNC, FITB: TradingView 0.00), deposits-with-banks
+    interest (WFC), all three realized-gain concepts (WFC, C, GS, MS, BAC, PNC), principal
+    transactions as trading income (C), the filer's other non-interest income (BAC, FITB), occupancy
+    as equipment expense (BAC, WFC, USB, PNC, FITB), cash and due from banks (JPM, BAC, C),
+    securities borrowed as the resale line (GS, MS), the fed funds fallback (C), the allowance
+    with lending commitments (WFC), interest receivable (MS, FITB), the net deferred tax assets
+    (BAC) and liabilities (WFC), the AFS adjustment (BAC) and the undivided deposit splits (WFC,
+    USB, PNC, FITB). The domestic deposit splits pass (JPM, BAC, C).
+  - Interbank placements still reads the securities borrowed, in its own formula: resale plus
+    borrowed is TradingView's figure for JPM (514.55 B) and GS (384.47 B, 2021).
+  - Trading account income keeps `TradingGainsLosses`, which passes (JPM 24.72 B against
+    24.79 B, BAC 4 of 5 years).
+  - The rerun on the final map: of the 55 concepts the rows read directly, 50 pass, 1 has no
+    sampled figure (`TaxesExcludingIncomeAndExciseTaxes`) and 4 are exempt (the provision fallback
+    and three cash-flow lines).
+  - The window is 2021-2025, the one the review's own counts use (0 of 15, 20 of 45, 14 of 35),
+    where the finding asked for all years: FactSet's older history misses more for every row, the
+    kept ones included (net interest income 155 of 167 bank-years since 2007).
+  - The cost, stated: on the nine banks, 2021-2025, 138 cells that equaled TradingView's are now
+    empty or moved, and 45 cells came to equal it. Over the full history (2007-2025) it is 467 and
+    202: shown cells with a TradingView figure went from 11,917 (7,448 equal, 4,469 not) to 10,684
+    (7,183 equal, 3,501 not); the largest losses are cash and due from banks (105), deposits with
+    banks (60), equipment (57), deferred tax assets (52) and resale interest (48). JPM loses deposits with banks (22.30 B), realized
+    gains (−1.02 B), equipment (−5.03 B), securities bought under resale (219.55 B) and deferred tax
+    assets (17.60 B); BAC, C and GS their resale interest; WFC, GS, MS and USB their cash and due
+    from banks; GS its allowance 2022-2025. Shown cells with a TradingView figure went from 3,256
+    (2,214 equal, 1,042 not) to 2,931 (2,121 equal, 810 not).
+  - The concept-map header now states this rule instead of "where one carries TradingView's
+    figure". financials.md (Concept map, Banking template) lists each refusal with its figure;
+    Known limits, Banking template figures, lists every row that still misses across the sample,
+    bank by bank, not JPM's alone.
+- **Trust income and Fee & commission Income (medium).** Both concepts were last tagged in
+  2014-2017 and missed TradingView in every year they gave a figure (WFC's trust 14.28 B against
+  3.39 B, USB's 1.25 B against 1.80 B, JPM's fees 4.11 B against 33.32 B, MS's 4.71 B against
+  10.66 B, 2014). Both rows read nothing now. The first section's claim that TradingView's JPM
+  figures confirmed the trust concept is corrected there: JPM never tags it.
+- **Common equity and preferred stock (medium).**
+  - Preferred stock reads the carrying values first (`...IncludingAdditionalPaidInCapitalNetOfDiscount`,
+    then BAC's `PreferredStockIncludingAdditionalPaidInCapital`, new), then `PreferredStockValueOutstanding`,
+    then the par `PreferredStockValue`. A zero is no figure: a new row field `zeroIsEmpty`
+    (`concept-map.ts`; `normalize-company-facts.ts` drops a candidate's zero periods before the
+    merge). PNC's par is 0.00 against TradingView's 5.75 B.
+  - Common equity is shareholders' equity less a required preferred figure, or shareholders'
+    equity alone in a period without preferred dividends (a new formula option,
+    `whereRowZeroOrEmpty`). A required term alone would empty the row for filers without preferred
+    stock, and a filer-level condition the years between preferred issues (AXP 2010-2013). A period
+    whose preferred dividends are untagged or zero still reads shareholders' equity when the
+    preferred figure is unknown (AXP 2014, issued that year with its first dividend in 2015, and Q1
+    2015; Known limits).
+  - BAC now matches: preferred 24.71, 28.40, 28.40, 23.16 and 25.99 B and common equity 4 of 5
+    years (2023 is a restatement, 261.81 against 263.25 B). MS's and PNC's carrying values are not
+    in companyfacts (no concept holds 9.75 B or 5.75 B at 2024-12-31), so their preferred and
+    common equity stay empty instead of 9.75 B and 5.75 B high. Common equity 33 of 35 cells,
+    preferred stock 35 of 35.
+  - PNC's par of 2017-2019 is 500 K, not zero, so those years still read it (Known limits).
+- **Net income from continuing operations (low).** The banking row reads
+  `IncomeLossFromContinuingOperationsIncludingPortionAttributableToNoncontrollingInterest`, then
+  `ProfitLoss` less discontinued operations, then the industrial row. 44 of 45 bank-years now equal
+  TradingView's (was 22): WFC 2021 23.24 B, C 2024 12.84 B, MS 2024 13.53 B, USB 6.33 B, PNC 2021
+  5.72 B. The remaining miss is WFC 2022 (13.38 against 12.88 B), where its pretax income and taxes
+  differ too. A change against the brief, which named `IncomeLossFromContinuingOperations` (the
+  attributable figure). `ProfitLoss` alone would include discontinued operations.
+- **AXP (low).** One companyfacts request: AXP tags deposits, net interest income and non-interest
+  income, so its document gets `bankStatements`, while TradingView draws AXP with its `other`
+  template. Its `get_financials` answer is therefore banking rows and its screen the industrial
+  ones. financials.md's MCP section now names AXP instead of saying no `other` filer has the rows;
+  the anchor list keeps AXP. The behavior is the one `mcp-financials.test.mts` already pins (JPM
+  with `report_type` `other` answers its banking rows), so no AXP fixture was added.
+- **ARCHITECTURE.md (low).** Item 8 is re-wrapped to 100 columns, and D3's sentence is one clause
+  ("Statements follow TradingView's template for the company (the quote's `report_type`)"); the
+  detail stays in financials.md.
+- **Selenium record (low).** The first section's "No Selenium snapshot" line now says the
+  verification fixes took one (round 1, JPM's Statements) and a gallery pass (round 2). This round
+  changed drawn rows, so it took another (below).
+
+Drawn rows:
+- JPM shows 32 of TradingView's 50 income rows (was 37), 26 of 81 balance-sheet rows (was 29; 22
+  in Quarterly, was 24) and 15 of 43 cash-flow rows. Interest income's lines are Interest Income -
+  loans and Other interest income (now 101.58 B, interest income less the loans'; TradingView
+  51.78 B). Non-interest income keeps Trading account income; Non-interest expense keeps Labor
+  and D&A.
+- Gallery: the bank section's income table lost the interbank and deposits-with-banks lines, and
+  Other interest income reads 101.58 B, 99.50 B and 101.12 B (the view model's figures over the
+  rebuilt fixture). Its note gives the new counts and the concept test. DESIGN.md's bank bullet
+  says the same; no token moved.
+- The verify-procharting Financials map: 32 rows, Interest income's two lines, AXP among the
+  industrial screens and its MCP answer.
+
+Fixtures and revision:
+- `jpm-ready.json` was rebuilt; only its banking rows moved (a structural diff of the parsed
+  files). The `jpm` and `jpm+multi` banking hashes in `sec-statements-golden.json` moved; every
+  industrial hash holds. No companyfacts fixture changed.
+- `SEC_STATEMENTS_CONTENT_REVISION` stays 6, inside this PR's one bump (5 to 6). The refetch wave
+  is unchanged: about 217 companyfacts downloads (production's last count, 216 SEC documents),
+  spread over the filers' next refreshes, at most about 90 s of SEC time at the 400 ms gate, a
+  quarter of SEC's fair-access rate, inside the SEC budget.
+- MCP: JPM's `get_financials` answer loses the refused rows' figures and keeps the rest. It is
+  SEC-derived only, never reads `report_type` or any TradingView field, and the G3a sentinel test
+  passes.
+
+Tests:
+- **Scanner.** `npm test`: 894 tests, 875 pass, 19 skipped (database suites without URLs), 0 fail.
+  `npm run build` is clean. `financials-company-facts` 79 of 79. New: a zero preferred par is no
+  figure, and Common equity is then empty in a period with preferred dividends (FY2025) and
+  shareholders' equity in one without (FY2024, its dividends deleted). The map test counts the
+  new formula option's row as a reference in its cycle check. The JPM FY2024 test now expects
+  trading gains (24.72 B) and lists the refused rows as empty.
+- **App.**
+  - `tsc --noEmit` is clean. `npm run lint` reports no errors (the existing warnings). ESLint from
+    the repo root is clean on the two scanner-core sources; the two `.mts` tests carry only the
+    project-file notice. Prettier's output matches every changed hunk (one older blank line in the
+    scanner test is left alone).
+  - `test:financials-view` 512 of 512 (JPM's banking income rows, 32 now), `test:financials-route`
+    39 of 39, `test:mcp-financials` 24 of 24 (the G3a sentinel guard passes),
+    `test:design-token-parity` passes.
+- **e2e under the lock.** All eight `financials*` specs, 153 of 153 (5.8 min). The JPM banking test
+  asserts no refused row, so it needed no change.
+- **App against the gallery.** A temporary spec (deleted) read JPM's three banking tables at 1916,
+  light and dark, with Net interest income › Interest income and financing expanded, against the
+  gallery's bank section. All 84 rows (25, 6 and 11 per theme) are equal: labels, depth, chevrons,
+  values, YoY, classes, heights, weights, fills, rules, label insets and legends.
+- **Selenium (headless Chrome), under the selenium lock.** The gallery's bank section at 1916 in
+  Selenium and in Playwright, both themes. Selenium reads "Other interest income 101.58 B 99.50 B
+  101.12 B". Over the shared 1916 × 895 area, 123 (light) and 125 (dark) pixels differ by more than
+  32 levels, with the best shift at (0, 0): text anti-aliasing, no geometry offset.
+- **app/mobile.** `pnpm typecheck` and `pnpm lint` are clean, `pnpm test` 173 of 173. Under the
+  mobile lock, the twelve `financials*` specs passed 96 of 96.
+- **iOS Simulator.** iPhone 17 Pro, Release build, with a temporary `index.ts` probe that renders
+  the native Statements over the committed JPM fixture (reverted; `ios/` and the derived data
+  removed). Net interest income › Interest income shows Interest Income - loans 93.84 B and Other
+  interest income 99.50 B (2025; TTM 96.94 B and 101.12 B), and no interbank or deposits line.
+  Non-interest income shows Trading account income 27.27 B alone. The balance sheet's Total assets
+  shows Interbank placements 514.55 B, Net loans and Intangible assets, without cash & due or
+  deferred tax assets.
+
+Not verified:
+- **Production**, as before: the revision 6 wave and the banks' Statements there.
+- **The concept test's sample** is nine banks. A filer outside it can still tag a kept concept for
+  another line; the full-history counts for the rows that stay are in the harness output only
+  (older years miss more, as FactSet's history does: net interest income 155 of 167).
+- **Banks outside the sample** (AXP, COF, SoFi and the rest) were not compared with TradingView.
+
+Requests: **SEC** one companyfacts request (AXP, CIK 4962), with the approved contact only in an
+environment variable of a scratch script. **TradingView** none.

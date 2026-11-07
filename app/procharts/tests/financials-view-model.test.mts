@@ -720,7 +720,7 @@ test("the template is TradingView's report_type: banking for JPM, industrial oth
 test('JPM banking income: TradingView rows, the five-series chart and two YoY lines', () => {
   const model = buildModel(jpm, 'income', 'annual');
   assert.equal(model.source, 'sec');
-  // 37 of TradingView's 50 rows have SEC figures; the others are hidden as rows with no value.
+  // 32 of TradingView's 50 rows have SEC figures; the others are hidden as rows with no value.
   assert.deepEqual(
     model.rows.map((row) => `${'  '.repeat(row.depth)}${row.label}`),
     [
@@ -728,22 +728,17 @@ test('JPM banking income: TradingView rows, the five-series chart and two YoY li
       'Net interest income',
       '  Interest income',
       '    Interest Income - loans',
-      '    Interest Income - interbank & repos',
-      '    Interest Income - deposits with banks',
       '    Other interest income',
       '  Interest expense',
       '    Interest expense - deposits',
       '    Interest expense - interbank funds',
       '    Other interest expense',
       'Non-interest income',
-      '  Realized gains (losses) on securities',
       '  Trading account income',
-      '  Other operating income',
       'Provision for credit losses',
       'Net revenue after provisions',
       'Non-interest expense',
       '  Labor & related expense',
-      '  Equipment expense',
       '  Depreciation and amortization',
       '  Other operating expenses',
       'Net operating profit',
