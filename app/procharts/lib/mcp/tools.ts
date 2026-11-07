@@ -1450,8 +1450,12 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
       'Only SEC-sourced data is served, because TradingView licenses its data for display only: ' +
       'the earnings, segments and holdings sections, funds, and the statements of depositary ' +
       'receipts and filers without SEC annual history answer "source-not-offered", and ' +
-      'omittedRows lists the ids of rows the screen shows from TradingView. Reads as the ' +
-      'signed-in account in PROCHARTING_ACCESS_TOKEN, limited to 120 requests a minute.',
+      'omittedRows lists the ids of rows the screen shows from TradingView. After a stock split ' +
+      "and until the company's next SEC filing, figures that use a share count (market cap, " +
+      "P/E, per-share rows) are on SEC's pre-split basis while closes are on today's, so they " +
+      "are off by the split factor; the Financials view shows them as — then, from TradingView's " +
+      'share count, which this tool does not read. Reads as the signed-in account in ' +
+      'PROCHARTING_ACCESS_TOKEN, limited to 120 requests a minute.',
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     inputSchema: {
       type: 'object',

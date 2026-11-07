@@ -315,7 +315,9 @@ The local stdio server adds `get_financials` when `PROCHARTING_API_URL` and
 `PROCHARTING_ACCESS_TOKEN` (a signed-in session's access token) are set. It returns one US stock's
 Overview SEC cards, income statement, balance sheet, cash flow, statistics or dividends by fiscal
 year from SEC filings, with the values the chart's Financials view shows. `get_financials` serves
-no TradingView data: the earnings, segments and fund sections answer `source-not-offered`.
+no TradingView data: the earnings, segments and fund sections answer `source-not-offered`. After a
+stock split and until the company's next SEC filing, figures that use a share count are on the
+pre-split basis, where the Financials view shows them as —.
 
 <Callout type="warning">
   Do not configure the hosted and local transports under the same server name. Use names such as

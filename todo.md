@@ -16846,3 +16846,83 @@ Current in other currencies) is the natural owner.
 Requests: **TradingView** five logged-out page loads (the AAOI chart twice, KO, SPY and the policies
 page), each in a fresh context at least 1 s apart, and two logged-out quote-session reads on AAOI.
 **SEC** none.
+
+### Verification fixes (2026-11-07)
+
+A verifier listed one difference, `mcp-guards-read-tradingview`. It is real. The task's rule says
+`get_financials` never reads a TradingView field and never sends a TradingView-sourced value, and
+the overview, statistics and dividends answers did both through the Statistics guards:
+- `detectSplitWindow` read the scan document's `total_shares_outstanding_fundamental` and its
+  quarterly diluted EPS. On the fixtures (clock 2026-10-10 12:00 UTC), MNST's Valuation ratios card
+  was unavailable ("SEC filings through Q2 '26 predate a 2-for-1 split. …"), its 19 share-based
+  statistics rows were null in every column, and the statistics `notes` named the 2-for-1 factor,
+  which comes from TradingView's 1,959.05 M over SEC's cover count of about 979.5 M.
+- `detectSecLag` read the scan document's `fiscal_period_end_fq`. KO's statistics `notes` carried
+  "Current uses Q1 '26, the latest quarter in SEC filings." (TradingView 2026-06-30 against SEC
+  2026-04-03, 88 days).
+- Re-checked in the code and with the new test below run against the unfixed file: it failed, on
+  KO statistics first. No TradingView or SEC request was needed: the item is the source rule, not a
+  measured figure.
+
+Fixed, in `lib/mcp/financials.ts` only (no shared lib changed, so the web and native screens are
+unchanged and the mobile suites were not run):
+- `withoutTradingViewScan`: the overview, statistics and dividends answers are built from the
+  route's answer with `tradingview: null` and `sections.tradingview: 'unavailable'`. Both guards
+  skip without the scan document, as they already do on screen when it is missing. Its other
+  readers (per-class shares and EPS, free float, employees, shareholders, the forward rows' EV
+  terms) fill only rows the answer leaves out.
+- The quote stays. It decides only whether the screen shows the forward rows, so `omittedRows`
+  keeps listing them (AAOI). Their values are never sent.
+- Without SEC statements, `answerWithoutSecStatements` answers `source-not-offered` when the route's
+  `statementSource` is `tradingview` (TSM) and `no-data` otherwise, with the old messages. Before,
+  that decision came from building TradingView's inputs.
+- The statistics answer no longer has `notes`: both of its notes came from these guards, so it
+  would always be empty.
+- Statements are unchanged. They read the scan document only to mark a multi-class issuer's
+  per-share rows, which `omittedRows` lists (BRK.B).
+
+The cost: in a split window, figures that use a share count are now sent on SEC's pre-split basis
+over closes on today's basis. They are off by the split factor until the next filing (MNST in the
+fixtures: Valuation ratios ready, values in the 19 rows). SEC and lake data cannot show a split: the
+lake's closes are already split-adjusted, and the answer carries no split ledger. The tool
+description, `content/mcp-server.mdx`, financials.md (the MCP source rule and the ratio tabs'
+Known limits) and the verify skill's feature notes say so. The orchestrator can reverse the fix by
+waiving the item: restore the full answer in the three builders and restore the `notes` field.
+
+Docs:
+- financials.md: Values; the source rule's guard bullet, rewritten; the same-answer check, moved
+  there from the G3a bullet; Known limits of the ratio tabs.
+- The tool description in `lib/mcp/tools.ts`, `content/mcp-server.mdx` and the verify skill's
+  `features/financials.md`.
+- The README row ("No TradingView data.") is now true as written. mcp-server.md is unchanged.
+- No gallery, DESIGN.md or token change: MCP has no screen.
+
+Tests:
+- `test:mcp-financials` passes 33 of 33 (32 before):
+  - The same-answer test now covers statistics, BRK.B and MNST. The overview, statistics and
+    dividends answers of AAOI, AAPL, KO, JPM, BRK.B and MNST, in both periods, are equal with the
+    scan document removed, and equal apart from `omittedRows` with the quote removed too.
+  - New: MNST's screen still shows the split note and 19 blank rows. Its answer has Valuation
+    ratios ready, values in those rows, no `notes`, no "split" or "2-for-1", and not TradingView's
+    share count. KO's statistics answer has no SEC-lag note.
+- `test:mcp-backtester` 22, `test:mcp-scanner` 12, `test:mcp-candles` 9, `test:financials-route`
+  39 and `test:financials-view` 532 all pass.
+- `npx tsc --noEmit` passes, and so does eslint on `lib/mcp/financials.ts` and `lib/mcp/tools.ts`.
+  prettier finds nothing to change in the changed hunks.
+- `packages/mcp`: `node build.mjs` and `tsc --noEmit` pass.
+- A stdio run of `dist/index.js` against a loopback stub of the fixtures:
+  - The description carries the split line.
+  - MNST overview (Valuation ratios ready) and statistics, KO statistics, AAPL overview and BRK.B
+    statistics answer `ready`, with no `notes` and no guard text.
+  - TSM statistics and SPY overview answer `source-not-offered`.
+- e2e under the lock: the nine `tests/e2e/financials*.spec.ts` and `docs.spec.ts` (the MCP docs
+  page changed) ran 161 passed and 2 failed in 6.5 minutes. Both failures are in `docs.spec.ts`:
+  - `:75`: the search finds no `trailing_stop(value)` option;
+  - `:212`: at 390px, the console shows "Failed to load resource … 503".
+  They fail the same way with this commit's `mcp-server.mdx` change reverted (a second run
+  under the lock). The 503 is the e2e environment's (e2e baseline: `/api/telemetry` and `/api/indicators`
+  answer 503 locally). All 161 financials tests passed.
+
+Not verified: the live stdio check with a fresh `PROCHARTING_ACCESS_TOKEN` (the user item above).
+
+Requests: **TradingView** none. **SEC** none.

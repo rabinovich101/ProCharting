@@ -1011,31 +1011,103 @@ test('200: dividends without an SEC table answers the screen line', async (conte
   });
 });
 
-test('200: overview and dividends read no TradingView figure: the same answer without its documents', async (context) => {
+test('200: overview, statistics and dividends read no TradingView figure: the same answer without its documents', async (context) => {
   await withEnv(configured, async () => {
-    for (const file of ['aaoi', 'aapl', 'ko', 'jpm']) {
+    // MNST is in its split window and KO's SEC quarter lags TradingView's: the screen's guards
+    // read both from TradingView's scan document, so the answer must not.
+    for (const file of ['aaoi', 'aapl', 'ko', 'jpm', 'brk-b', 'mnst']) {
       const response = loadReadyFixture(file);
-      const withoutTradingView: FinancialsReady = {
-        ...withSections(response, { tradingview: 'unavailable', quote: 'unavailable' }),
+      const withoutScan: FinancialsReady = {
+        ...withSections(response, { tradingview: 'unavailable' }),
         tradingview: null,
+      };
+      const withoutTradingView: FinancialsReady = {
+        ...withSections(withoutScan, { quote: 'unavailable' }),
         quote: null,
+      };
+      const answerTo = async (body: FinancialsReady, request: Json): Promise<Json> => {
+        mockRoute(context, json(200, body));
+        const result = asRecord(
+          await getFinancials({ symbol: response.symbol, ...request }, FIXTURE_NOW_MS),
+        );
+        const { status, reason, message } = result;
+        return result.status === 'ready' ? asRecord(result.data) : { status, reason, message };
       };
       for (const request of [
         { section: 'overview', period: 'annual' },
         { section: 'overview', period: 'quarterly' },
+        { section: 'statistics', period: 'annual' },
+        { section: 'statistics', period: 'quarterly' },
         { section: 'dividends', periods: FINANCIALS_MAX_PERIODS },
       ]) {
-        const answers = [];
-        for (const body of [response, withoutTradingView]) {
-          mockRoute(context, json(200, body));
-          const result = asRecord(
-            await getFinancials({ symbol: response.symbol, ...request }, FIXTURE_NOW_MS),
-          );
-          answers.push(result.status === 'ready' ? result.data : result.message);
-        }
-        assert.deepEqual(answers[1], answers[0], `${file} ${JSON.stringify(request)}`);
+        const label = `${file} ${JSON.stringify(request)}`;
+        const answer = await answerTo(response, request);
+        assert.deepEqual(await answerTo(withoutScan, request), answer, label);
+        // The quote decides only whether the screen shows the forward rows: ids in omittedRows.
+        const { omittedRows: _omitted, ...values } = answer;
+        const { omittedRows: _alsoOmitted, ...valuesWithout } = await answerTo(
+          withoutTradingView,
+          request,
+        );
+        assert.deepEqual(valuesWithout, values, label);
       }
     }
+  });
+});
+
+test('200: MNST in its split window and KO behind TradingView answer SEC and lake figures with no TradingView note', async (context) => {
+  await withEnv(configured, async () => {
+    const mnst = loadReadyFixture('mnst');
+    // The screen still guards MNST: TradingView's count over SEC's cover count is 2-for-1.
+    const screen = buildStatisticsTabModel({
+      response: mnst,
+      period: 'annual',
+      isPolling: false,
+      isDepositaryReceipt: false,
+      nowMs: FIXTURE_NOW_MS,
+    });
+    assert.equal(screen.kind, 'ready');
+    assert.match(screen.table.guardNotes.join(' '), /predate a 2-for-1 split/);
+    const blankOnScreen = screen.table.groups
+      .flatMap((group) => group.rows)
+      .filter((row) => row.badge === null && row.cells.every((cell) => cell.value === null))
+      .map((row) => row.id);
+    assert.equal(blankOnScreen.length, 19);
+
+    mockRoute(context, json(200, mnst));
+    const statistics = await getFinancials(
+      { symbol: 'MNST', section: 'statistics' },
+      FIXTURE_NOW_MS,
+    );
+    const data = readData(statistics);
+    assert.ok(!('notes' in data));
+    const rows = statisticsRows(data);
+    for (const id of blankOnScreen) {
+      const row = rows.find((candidate) => candidate.id === id);
+      assert.ok(
+        row?.values.some((value) => value !== null),
+        id,
+      );
+    }
+    mockRoute(context, json(200, mnst));
+    const overview = await getFinancials({ symbol: 'MNST', section: 'overview' }, FIXTURE_NOW_MS);
+    const valuation = readCards(readData(overview)).find((card) => card.id === 'valuation-ratios');
+    assert.equal(valuation?.status, 'ready');
+    assert.equal(valuation?.kind, 'chart');
+    const shares = mnst.tradingview?.scalars.total_shares_outstanding_fundamental;
+    assert.equal(typeof shares, 'number');
+    for (const result of [statistics, overview]) {
+      const text = JSON.stringify(result);
+      assert.doesNotMatch(text, /split|2-for-1/);
+      assert.ok(!text.includes(String(shares)));
+    }
+
+    mockRoute(context, json(200, loadReadyFixture('ko')));
+    const ko = readData(
+      await getFinancials({ symbol: 'KO', section: 'statistics' }, FIXTURE_NOW_MS),
+    );
+    assert.ok(!('notes' in ko));
+    assert.doesNotMatch(JSON.stringify(ko), /latest quarter in SEC filings/);
   });
 });
 

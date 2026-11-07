@@ -402,6 +402,10 @@ must leave the chart exactly as it was on Back.
     without the rows the tabs badge "TV" (BRK.B's EPS rows; free float, employees, shareholders;
     the forward rows; a multi-class issuer's weighted-share rows). `omittedRows` lists those rows
     by id, never their values. The Overview's TradingView cards are left out.
+  - Overview, statistics and dividends are built without TradingView's scan document, so the
+    split-window and SEC-lag guards do not run: MNST's share-based figures have values where the
+    screen shows — (off by the split factor until the next filing), and no split or SEC-lag note
+    is sent (the statistics answer has no `notes`).
   - TradingView sections answer `unavailable` `source-not-offered` with `source: 'tradingview'`:
     `earnings`, `segments` and `holdings` with no request, a fund (SPY, VXX) for every section,
     and TSM-type answers (`statementSource: tradingview`). No answer says "not offered yet".

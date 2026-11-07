@@ -7,12 +7,16 @@
  * `SCANNER_URL` read at module load). This is plain `fetch` under the host rules of
  * `./backtester.ts`, so `packages/mcp/build.mjs` bundles it unchanged, and the answers come from
  * the builders the Overview, Statements, Statistics and Dividends tabs use, so every value equals
- * the screen.
+ * the screen, except in a split window (below).
  *
  * Nothing from TradingView is relayed (docs/architecture/financials.md, MCP; TradingView licenses
  * its data for display only): a section answers with data only when its source is SEC, every row
  * the screen shows from TradingView is left out and listed by id in `omittedRows`, and the
- * TradingView sections (earnings, segments, a fund's Profile) answer `source-not-offered`.
+ * TradingView sections (earnings, segments, a fund's Profile) answer `source-not-offered`. The
+ * overview, statistics and dividends answers are built without TradingView's scan document
+ * (`withoutTradingViewScan`), so the screen's split-window and SEC-lag guards do not run: after a
+ * split and before the next filing, their figures that use a share count are on SEC's pre-split
+ * basis while the closes are on today's, where the screen shows —.
  */
 import { resolveDividendHistory } from '@/features/financials/lib/dividends/dividend-history';
 import { DIVIDEND_METRIC_ROWS } from '@/features/financials/lib/dividends-view-model';
@@ -215,8 +219,6 @@ export interface FinancialsStatisticsData {
   columns: FinancialsColumnData[];
   /** The settled lake close Current is priced at; `null` prints no Current price rows. */
   price: { close: number; date: string | null } | null;
-  /** The table's note rows: a split since the latest filing, a lagging SEC quarter. */
-  notes: string[];
   /** Percent rows are in percent ("Return on assets %": 12.5 is 12.5%). */
   groups: {
     id: string;
@@ -653,6 +655,44 @@ const isWaitingForStatements = (response: FinancialsReady): boolean =>
 const isWaitingForRatioInputs = (response: FinancialsReady): boolean =>
   response.sections.statements === 'pending' || response.sections.prices === 'pending';
 
+/**
+ * The answer the overview, statistics and dividends sections are built from: without TradingView's
+ * scan document. The screen's guards read it (`statistics-guards.ts`: the split window from its
+ * share count and quarterly EPS, the SEC lag from its latest quarter end), so here they do not run,
+ * and no blank, note or split factor comes from TradingView. Its other readers fill only rows the
+ * answer leaves out (`omittedRows`). The quote stays: it decides only whether the screen shows the
+ * forward rows, which are left out too.
+ */
+const withoutTradingViewScan = (response: FinancialsReady): FinancialsReady => ({
+  ...response,
+  tradingview: null,
+  sections: { ...response.sections, tradingview: 'unavailable' },
+});
+
+/**
+ * Without SEC statements the screen's ratio sections read TradingView's headline history, which the
+ * route names as the statement source when it has annual history; otherwise there is nothing.
+ */
+const answerWithoutSecStatements = (
+  request: FinancialsToolRequest & { section: 'overview' | 'statistics' | 'dividends' },
+  response: FinancialsReady,
+  figures: string,
+  noDataMessage: string,
+): FinancialsToolUnavailable => {
+  const details = {
+    availableSections: listAvailableSections(response),
+    viewKind: 'company' as const,
+  };
+  return response.statementSource === 'tradingview'
+    ? answerUnavailable(
+        request,
+        'source-not-offered',
+        `${request.symbol}'s ${figures} come from TradingView, not SEC filings. ${SEC_ONLY}`,
+        { ...details, source: 'tradingview' },
+      )
+    : answerUnavailable(request, 'no-data', noDataMessage, details);
+};
+
 const listOmittedRows = (rows: readonly { id: string }[]): FinancialsOmittedRow[] =>
   rows.map(({ id }) => ({ id, reason: 'tradingview-source' }));
 
@@ -755,29 +795,23 @@ const answerStatistics = (
   if (!stale && isWaitingForRatioInputs(response)) {
     return answerPending(request, response.sections, SECTION_PENDING_RETRY_SECONDS);
   }
-  const availableSections = listAvailableSections(response);
+  // Without the scan document a table is always SEC's, and is missing only without SEC statements.
   const model = buildStatisticsTabModel({
-    response,
+    response: withoutTradingViewScan(response),
     period: request.period,
     isPolling: false,
     isDepositaryReceipt: false,
     nowMs,
   });
   if (model.kind !== 'ready') {
-    return answerUnavailable(request, 'no-data', `${request.symbol} has no statistics to show.`, {
-      availableSections,
-      viewKind: 'company',
-    });
-  }
-  const { table } = model;
-  if (table.source !== 'sec') {
-    return answerUnavailable(
+    return answerWithoutSecStatements(
       request,
-      'source-not-offered',
-      `${request.symbol}'s statistics come from TradingView, not SEC filings. ${SEC_ONLY}`,
-      { source: 'tradingview', availableSections, viewKind: 'company' },
+      response,
+      'statistics',
+      `${request.symbol} has no statistics to show.`,
     );
   }
+  const { table } = model;
 
   const indexes = pickColumnIndexes(
     table.columns,
@@ -813,7 +847,6 @@ const answerStatistics = (
       availablePeriods: table.availablePeriods,
       columns,
       price: table.price ? { close: table.price.close, date: table.price.date } : null,
-      notes: table.guardNotes,
       groups,
       omittedRows: listOmittedRows(
         table.groups.flatMap((group) => group.rows.filter((row) => row.badge !== null)),
@@ -825,38 +858,28 @@ const answerStatistics = (
 
 /**
  * The Statistics inputs the Overview cards and the Dividends table read, built as the Overview
- * builds them, or the answer when they are not SEC's: without SEC statements they are TradingView's
- * headline history, which is not relayed.
+ * builds them from the answer without the scan document (`withoutTradingViewScan`, which the
+ * builders read too), or the answer when there are no SEC statements.
  */
 const readSecStatistics = (
   request: FinancialsToolRequest & { section: 'overview' | 'dividends' },
   response: FinancialsReady,
   nowMs: number,
-): { context: StatementCardContext; statistics: AnswerStatistics } | FinancialsToolUnavailable => {
-  const availableSections = listAvailableSections(response);
-  const readiness = readRatioSourceReadiness(response, false);
-  const statistics = computeAnswerStatistics(response, readiness, nowMs);
+):
+  | { secResponse: FinancialsReady; context: StatementCardContext; statistics: AnswerStatistics }
+  | FinancialsToolUnavailable => {
+  const secResponse = withoutTradingViewScan(response);
+  const readiness = readRatioSourceReadiness(secResponse, false);
+  const statistics = computeAnswerStatistics(secResponse, readiness, nowMs);
   if (statistics === null) {
-    return answerUnavailable(
+    return answerWithoutSecStatements(
       request,
-      'no-data',
+      response,
+      request.section === 'overview' ? 'Overview cards' : 'dividend figures',
       `${request.symbol} has no SEC statements to show.`,
-      {
-        availableSections,
-        viewKind: 'company',
-      },
     );
   }
-  if (statistics.inputs.source !== 'sec') {
-    return answerUnavailable(
-      request,
-      'source-not-offered',
-      `${request.symbol}'s ${request.section === 'overview' ? 'Overview cards' : 'dividend figures'} ` +
-        `come from TradingView, not SEC filings. ${SEC_ONLY}`,
-      { source: 'tradingview', availableSections, viewKind: 'company' },
-    );
-  }
-  return { context: { readiness, statistics, isPolling: false }, statistics };
+  return { secResponse, context: { readiness, statistics, isPolling: false }, statistics };
 };
 
 /** The screen's card titles. */
@@ -918,7 +941,7 @@ const answerOverview = (
   }
   const source = readSecStatistics(request, response, nowMs);
   if ('status' in source) return source;
-  const { context, statistics } = source;
+  const { secResponse, context, statistics } = source;
   const { inputs } = statistics;
   const availablePeriods = FINANCIALS_PERIOD_MODES.filter(
     (mode) => inputs.periods[mode].length > 0,
@@ -950,14 +973,14 @@ const answerOverview = (
   const cards = [
     readOverviewCard(
       'valuation-ratios',
-      buildValuationRatiosCard(response, context),
+      buildValuationRatiosCard(secResponse, context),
       period,
       toChart,
     ),
-    readOverviewCard('performance', buildPerformanceCard(response, context), period, toChart),
+    readOverviewCard('performance', buildPerformanceCard(secResponse, context), period, toChart),
     readOverviewCard(
       'revenue-conversion',
-      buildRevenueConversionCard(response, context),
+      buildRevenueConversionCard(secResponse, context),
       period,
       (model: RevenueConversionModel, mode) => ({
         kind: 'waterfall',
@@ -970,14 +993,14 @@ const answerOverview = (
     // Fiscal years only: one model, read as an Annual one.
     readOverviewCard(
       'dividend-history',
-      wrapAnnual(buildDividendHistoryCard(response, context)),
+      wrapAnnual(buildDividendHistoryCard(secResponse, context)),
       'annual',
       toChart,
     ),
-    readOverviewCard('debt-coverage', buildDebtCoverageCard(response, context), period, toChart),
+    readOverviewCard('debt-coverage', buildDebtCoverageCard(secResponse, context), period, toChart),
     readOverviewCard(
       'financial-position',
-      buildFinancialPositionCard(response, context),
+      buildFinancialPositionCard(secResponse, context),
       period,
       (model: FinancialPositionModel, mode) => ({
         kind: 'position',
@@ -1026,7 +1049,7 @@ const answerDividends = (
   }
   const source = readSecStatistics(request, response, nowMs);
   if ('status' in source) return source;
-  const history = resolveDividendHistory(response, source.context);
+  const history = resolveDividendHistory(source.secResponse, source.context);
   if (history.status === 'loading') {
     // Not reached with `isPolling: false`.
     return answerPending(request, response.sections, SECTION_PENDING_RETRY_SECONDS);
