@@ -16656,3 +16656,29 @@ nothing needed a fix.
   `tests/financials*.spec.ts` ran under the lock: 96 passed in 40 seconds.
 
 Requests: **TradingView** none. **SEC** none.
+
+### D3 hand-off (2026-11-07)
+
+D3 is done. Its own items are verified against TradingView and its final checks pass. What it found
+outside its own code goes to these owners (each brief in the program notes has the numbers):
+
+- **G2e (W6)**: the rule under the last statement row (TradingView's is transparent); the YoY
+  caption after a chevron (x 56 at 1916, 36 at 801); a caption on Total liabilities & equity,
+  which has YoY but no chart; table text half a pixel low at a ratio of 2; the frozen column seam at
+  801.
+- **G2d (W6)**: wrapped period labels one device row low at a ratio of 1; the x label rounded to
+  two decimals (Q2 '26 inks one column left at 1916).
+- **G2g (new, chart frame follow-ups)**: the y label column measured while the SVG is scaled
+  (pitch 191.359375 against 191.34375, bars 1 device px left on JPM Cash flow Quarterly at 1916);
+  the legend swatch half a pixel high at a ratio of 2; one bar corner pixel at 801, ratio 2.
+- **G3f**: the pager glyph and the disabled pager.
+- **G3e**: the gallery's subtab pills box (`.pc-fin-pills` has no -2px margin, 2px padding, wrap or
+  38 height, unlike the app's `.fin-pills`).
+- **G3m**: row visibility counts, parents drawn as leaves, depth, per-share Q4/TTM, 0.00 against
+  TradingView's dash, derived Q4.
+- **G3q**: the header company name ("JP Morgan Chase & Co." against "JPMorgan Chase & Co.").
+- **G6e**: TradingView's other and insurance templates (SCHW, AXP, TRV, PGR, MET), after D4.
+- **Known limit, not a group**: bank revenue lines are FactSet-adjusted on TradingView and SEC
+  filings cannot give them (JPM 2024 Net revenue 177.33 B against our 177.56 B). Under the program
+  decision "Data stays ours where the data differs" they stay SEC values. Citigroup's 2026 quarters
+  are missing from SEC companyfacts itself.
