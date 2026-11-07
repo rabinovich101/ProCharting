@@ -1438,15 +1438,19 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
   {
     name: 'get_financials',
     description:
-      "Read one US stock's financial statements (income, balance sheet, cash flow) or statistics " +
-      '(valuation, profitability, liquidity, solvency and per-share ratios) as the ProCharting ' +
-      'Financials view shows them, from SEC 10-K/10-Q filings and settled daily closes. One symbol ' +
-      'and one section per call. Returns status "ready" with columns (oldest to newest, then TTM ' +
-      'or Current) and rows whose values align to the columns; "pending" with retryAfterSeconds ' +
-      'while the first fetch runs (call again then; do not read it as no data); or "unavailable" ' +
-      'with a reason. Only SEC-sourced data is served: depositary receipts and filers without SEC ' +
-      'annual history answer "source-not-offered", funds "not-applicable", and the overview, ' +
-      'earnings, dividends, segments and holdings sections "section-not-offered". Reads as the ' +
+      "Read one US stock's financials as the ProCharting Financials view shows them, from SEC " +
+      "10-K/10-Q filings and settled daily closes: the overview's SEC cards (valuation ratios, " +
+      'performance, revenue to profit conversion, dividend history, debt level and coverage, ' +
+      'financial position), financial statements (income, balance sheet, cash flow), statistics ' +
+      '(valuation, profitability, liquidity, solvency and per-share ratios) or the dividends ' +
+      'table (dividends per share, yield and payout ratio by fiscal year). One symbol and one ' +
+      'section per call. Returns status "ready" with columns (oldest to newest, then TTM or ' +
+      'Current) and values aligned to them; "pending" with retryAfterSeconds while the first ' +
+      'fetch runs (call again then; do not read it as no data); or "unavailable" with a reason. ' +
+      'Only SEC-sourced data is served, because TradingView licenses its data for display only: ' +
+      'the earnings, segments and holdings sections, funds, and the statements of depositary ' +
+      'receipts and filers without SEC annual history answer "source-not-offered", and ' +
+      'omittedRows lists the ids of rows the screen shows from TradingView. Reads as the ' +
       'signed-in account in PROCHARTING_ACCESS_TOKEN, limited to 120 requests a minute.',
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     inputSchema: {
@@ -1462,7 +1466,8 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
           type: 'string',
           enum: [...FINANCIALS_SECTIONS],
           description:
-            'Defaults to statements. Only statements and statistics are served in this version.',
+            'Defaults to statements. overview, statements, statistics and dividends are served; ' +
+            'earnings, segments and holdings are TradingView data and answer "source-not-offered".',
         },
         statement: {
           type: 'string',
@@ -1474,7 +1479,8 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
           enum: [...FINANCIALS_PERIOD_MODES],
           description:
             'Defaults to annual; a filer with no fiscal year filed yet answers quarterly. Quarterly ' +
-            'statistics use trailing-twelve-month flows.',
+            'statistics use trailing-twelve-month flows. Overview cards answer in this mode when ' +
+            'they have it, else in their other one; dividends are annual only.',
         },
         periods: {
           type: 'integer',
@@ -1483,7 +1489,8 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
           description:
             `Newest periods to return, 1-${FINANCIALS_MAX_PERIODS}. Defaults to ` +
             `${DEFAULT_FINANCIALS_PERIODS.annual} annual, ${DEFAULT_FINANCIALS_PERIODS.quarterly} ` +
-            'quarterly. The TTM or Current column is always included.',
+            'quarterly. The TTM or Current column is always included. Overview cards always show ' +
+            'their five newest periods, as on screen.',
         },
       },
       required: ['symbol'],

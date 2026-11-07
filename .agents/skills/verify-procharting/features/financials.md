@@ -394,14 +394,19 @@ must leave the chart exactly as it was on Back.
     profile, Segment revenue and Segments while it is being refreshed and the hook polls;
     otherwise it reads "Not available yet" in Key facts and "Segment revenue isn't available for
     this company yet." on the Overview and the Segments tab. Every Phase 4 view still reads it.
-- `financials-mcp` (Phase 7 wave 1): the local stdio MCP tool `get_financials`
+- `financials-mcp` (Phase 7 waves 1 and 2): the local stdio MCP tool `get_financials`
   (`lib/mcp/financials.ts`), listed only with `PROCHARTING_API_URL` (HTTPS or loopback) and
   `PROCHARTING_ACCESS_TOKEN`, never on hosted `/api/mcp`.
-  - `statements` and `statistics` only, SEC-sourced: values equal the Statements and Statistics
-    tabs, without the rows the tabs badge "TV" (BRK.B's EPS rows; free float, employees,
-    shareholders; the forward rows; a multi-class issuer's weighted-share rows).
-  - TSM-type answers (`statementSource: tradingview`) are `unavailable` `source-not-offered`; a
-    fund is `not-applicable`; the other sections are `section-not-offered` with no request.
+  - `overview`, `statements`, `statistics` and `dividends`, SEC-sourced: values equal the
+    Overview's six SEC cards, the Statements and Statistics tabs and the Dividends FY table,
+    without the rows the tabs badge "TV" (BRK.B's EPS rows; free float, employees, shareholders;
+    the forward rows; a multi-class issuer's weighted-share rows). `omittedRows` lists those rows
+    by id, never their values. The Overview's TradingView cards are left out.
+  - TradingView sections answer `unavailable` `source-not-offered` with `source: 'tradingview'`:
+    `earnings`, `segments` and `holdings` with no request, a fund (SPY, VXX) for every section,
+    and TSM-type answers (`statementSource: tradingview`). No answer says "not offered yet".
+  - A non-payer's dividends answer `no-data` with SEC's line ("Dividends per share aren't tagged
+    …"), where the screen prints TradingView's non-payer sentence.
   - A 202 or a pending input is a normal `pending` result with `retryAfterSeconds`; 401, 429,
     502 and 503 are errors with their recovery step. Proof: `test:mcp-financials` (mocked route).
     A live check needs a fresh access token (see [MCP](#mcp-get_financials)).
@@ -907,7 +912,8 @@ compare its screenshot with Playwright's.
 - Bundle proof: `node packages/mcp/build.mjs`, then run `packages/mcp/dist/index.js` over stdio
   with `PROCHARTING_API_URL` set to a loopback stub that answers the committed fixtures
   (`app/procharts/tests/fixtures/financials/<name>-ready.json`). `tools/list` must include
-  `get_financials`; AAPL statements and BRK.B statistics answer `ready`, TSM `source-not-offered`.
+  `get_financials`; AAPL statements and overview, BRK.B statistics and KO dividends answer
+  `ready`, TSM and SPY `source-not-offered`.
 - Live proof needs a fresh `PROCHARTING_ACCESS_TOKEN` (Supabase access tokens last about an hour):
 
   ```bash
@@ -918,8 +924,9 @@ compare its screenshot with Playwright's.
     --method tools/call --tool-name get_financials --tool-arg symbol=AAPL
   ```
 
-  Expect `ready` with `source: "sec"`, then repeat with `section=statistics`, `symbol=BRK.B` and
-  `symbol=TSM`. `symbol=JPM` answers its SEC banking rows (`bank-` ids, Net revenue first), the
+  Expect `ready` with `source: "sec"`, then repeat with `section=statistics`, `section=overview`,
+  `section=dividends` (KO), `symbol=BRK.B`, `symbol=TSM` and `symbol=SPY` (the last two
+  `source-not-offered`). `symbol=JPM` answers its SEC banking rows (`bank-` ids, Net revenue first), the
   same answer whatever TradingView's `report_type` is: the tool never reads it. `symbol=AXP`
   answers banking rows too, while its screen shows the industrial ones. A symbol nobody opened recently answers `pending` first; call again after
   `retryAfterSeconds`.

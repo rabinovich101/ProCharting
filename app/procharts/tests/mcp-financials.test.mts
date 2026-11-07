@@ -30,13 +30,19 @@ registerHooks({
 });
 
 const { callMcpTool, listMcpTools } = await import('../lib/mcp/tools.ts');
-const { getFinancials } = await import('../lib/mcp/financials.ts');
+const { FINANCIALS_MAX_PERIODS, FINANCIALS_SECTIONS, getFinancials } = await import(
+  '../lib/mcp/financials.ts'
+);
 const { createProChartingMcpServer } = await import('../lib/mcp/server.ts');
 const { buildStatementTableModel } = await import(
   '../features/financials/lib/statement-view-model.ts'
 );
 const { buildStatisticsTabModel } = await import(
   '../features/financials/lib/statistics-view-model.ts'
+);
+const { buildOverviewModel } = await import('../features/financials/lib/overview-view-model.ts');
+const { DIVIDEND_METRIC_ROWS, buildDividendsTabModel } = await import(
+  '../features/financials/lib/dividends-view-model.ts'
 );
 const { FIXTURE_NOW_MS, loadReadyFixture } = await import(
   './fixtures/financials/financials-fixtures.mts'
@@ -135,6 +141,12 @@ const keepNewest = <Value,>(values: readonly Value[], periodCount: number, count
   ...values.slice(periodCount),
 ];
 
+const OFFERED_SECTIONS = ['overview', 'statements', 'statistics', 'dividends'];
+
+/** `omittedRows` as the tool lists the screen's TradingView rows. */
+const asOmitted = (ids: readonly string[]) =>
+  ids.map((id) => ({ id, reason: 'tradingview-source' }));
+
 const STATISTICS_TRADINGVIEW_IDS = {
   current: ['free-float', 'number-of-employees', 'number-of-shareholders'],
   forward: [
@@ -219,7 +231,7 @@ test('an unconfigured stdio server explains which variables are missing', async 
   );
 });
 
-test('invalid arguments and sections not offered yet answer without a request', async (context) => {
+test('invalid arguments and the TradingView sections answer without a request', async (context) => {
   await withEnv(configured, async () => {
     const route = mockRoute(context, json(200, loadReadyFixture('aapl')));
     for (const [args, error] of [
@@ -233,13 +245,15 @@ test('invalid arguments and sections not offered yet answer without a request', 
     ] as const) {
       await assert.rejects(callMcpTool('get_financials', args), error, JSON.stringify(args));
     }
-    for (const section of ['overview', 'earnings', 'dividends', 'segments', 'holdings']) {
+    for (const section of ['earnings', 'segments', 'holdings']) {
       const result = asRecord(await callMcpTool('get_financials', { symbol: 'aapl', section }));
       assert.equal(result.status, 'unavailable');
-      assert.equal(result.reason, 'section-not-offered');
+      assert.equal(result.reason, 'source-not-offered', section);
       assert.equal(result.symbol, 'AAPL');
-      assert.equal(result.source, null);
-      assert.deepEqual(result.availableSections, ['statements', 'statistics']);
+      assert.equal(result.source, 'tradingview', section);
+      assert.deepEqual(result.availableSections, OFFERED_SECTIONS);
+      assert.match(String(result.message), /TradingView licenses its data for display only/);
+      assert.doesNotMatch(String(result.message), /not offered yet/);
       assert.ok(!('data' in result));
     }
     assert.equal(route.count(), 0);
@@ -288,6 +302,7 @@ test('200: statements equal the Statements tab, newest periods, with the request
         row.id,
       );
     }
+    assert.deepEqual(data.omittedRows, [], 'a single-class filer has no TradingView rows');
     const revenue = asRecord(rows.find((row) => row.id === 'total-revenue'));
     assert.ok(Array.isArray(revenue.yoy));
     const lastColumn = asRecord((data.columns as unknown[]).at(-2));
@@ -347,7 +362,44 @@ test('200: BRK.B statements leave out the per-class EPS rows TradingView supplie
       ids,
       model.rows.filter((row) => row.badgeSource === null).map((row) => row.id),
     );
+    // The left-out rows by id, never their values.
+    assert.deepEqual(
+      data.omittedRows,
+      asOmitted(model.rows.filter((row) => row.badgeSource !== null).map((row) => row.id)),
+    );
+    assert.deepEqual(
+      (data.omittedRows as { id: string }[]).map((row) => row.id),
+      ['earnings-per-share-basic', 'earnings-per-share-diluted'],
+    );
     assert.equal(asRecord(result).symbol, 'BRK.B');
+  });
+});
+
+test('200: a statements answer has no row without a value, as the screen drops them', async (context) => {
+  await withEnv(configured, async () => {
+    for (const file of ['aapl', 'jpm', 'ko']) {
+      const response = loadReadyFixture(file);
+      mockRoute(context, json(200, response));
+      for (const statement of ['income', 'balance-sheet', 'cash-flow'] as const) {
+        const data = readData(
+          await callMcpTool('get_financials', {
+            symbol: response.symbol,
+            statement,
+            periods: FINANCIALS_MAX_PERIODS,
+          }),
+        );
+        const periodCount = (data.columns as { id: string }[]).filter(
+          (column) => column.id !== 'ttm',
+        ).length;
+        assert.ok(periodCount <= FINANCIALS_MAX_PERIODS, `${file} ${statement}: every year shown`);
+        for (const row of statementRows(data)) {
+          assert.ok(
+            row.values.slice(0, periodCount).some((value) => value !== null),
+            `${file} ${statement}: ${row.id}`,
+          );
+        }
+      }
+    }
   });
 });
 
@@ -395,6 +447,16 @@ test('200: BRK.B statistics keep only SEC and lake rows, equal to the Statistics
       close: model.table.price?.close,
       date: model.table.price?.date,
     });
+    const omitted = screenRows.filter((row) => row.badge !== null).map((row) => row.id);
+    assert.deepEqual(data.omittedRows, asOmitted(omitted));
+    assert.deepEqual(
+      [...omitted].sort(),
+      [
+        ...STATISTICS_TRADINGVIEW_IDS.current,
+        ...STATISTICS_TRADINGVIEW_IDS.forward,
+        ...STATISTICS_TRADINGVIEW_IDS.perClass,
+      ].sort(),
+    );
   });
 });
 
@@ -421,21 +483,60 @@ test('200: AAPL statistics leave out the TradingView Current values and forward 
   });
 });
 
+test('200: AAOI statistics list the TradingView rows the screen shows, by id only', async (context) => {
+  await withEnv(configured, async () => {
+    const aaoi = loadReadyFixture('aaoi');
+    mockRoute(context, json(200, aaoi));
+    const result = await getFinancials({ symbol: 'AAOI', section: 'statistics' }, FIXTURE_NOW_MS);
+    const data = readData(result);
+    const model = buildStatisticsTabModel({
+      response: aaoi,
+      period: 'annual',
+      isPolling: false,
+      isDepositaryReceipt: false,
+      nowMs: FIXTURE_NOW_MS,
+    });
+    assert.equal(model.kind, 'ready');
+    const omitted = model.table.groups
+      .flatMap((group) => group.rows)
+      .filter((row) => row.badge !== null)
+      .map((row) => row.id);
+    assert.deepEqual(data.omittedRows, asOmitted(omitted));
+    // The quote document is ready in the fixture, so the six forward rows are on screen.
+    assert.deepEqual(
+      [...omitted].sort(),
+      [...STATISTICS_TRADINGVIEW_IDS.current, ...STATISTICS_TRADINGVIEW_IDS.forward].sort(),
+    );
+    const ids = new Set(statisticsRows(data).map((row) => row.id));
+    for (const id of omitted) assert.ok(!ids.has(id), id);
+    // No value of a left-out row: TradingView's free float.
+    const freeFloat = aaoi.tradingview?.scalars.float_shares_outstanding;
+    assert.equal(typeof freeFloat, 'number');
+    assert.ok(!JSON.stringify(result).includes(String(Math.trunc(freeFloat as number))));
+  });
+});
+
 test('200: TSM, a depositary receipt with TradingView statements, relays nothing', async (context) => {
   await withEnv(configured, async () => {
     const tsm = loadReadyFixture('tsm');
-    mockRoute(context, json(200, tsm));
+    const route = mockRoute(context, json(200, tsm));
     const revenue = tsm.tradingview?.annual['total-revenue']?.at(-1);
     assert.equal(typeof revenue, 'number');
-    for (const section of ['statements', 'statistics']) {
+    for (const section of FINANCIALS_SECTIONS) {
       const result = asRecord(await callMcpTool('get_financials', { symbol: 'TSM', section }));
       assert.equal(result.status, 'unavailable', section);
       assert.equal(result.reason, 'source-not-offered', section);
       assert.equal(result.source, 'tradingview', section);
-      assert.deepEqual(result.availableSections, [], section);
+      assert.deepEqual(
+        result.availableSections,
+        OFFERED_SECTIONS.includes(section) ? [] : OFFERED_SECTIONS,
+        section,
+      );
       assert.ok(!('data' in result), section);
       assert.ok(!JSON.stringify(result).includes(String(Math.trunc(revenue as number))), section);
     }
+    // Earnings, segments and holdings answer before any request.
+    assert.equal(route.count(), OFFERED_SECTIONS.length);
   });
 });
 
@@ -510,6 +611,9 @@ test('the G3a TradingView fields never reach get_financials, in any section or p
         ),
         { section: 'statistics', period: 'annual' },
         { section: 'statistics', period: 'quarterly' },
+        { section: 'overview', period: 'annual' },
+        { section: 'overview', period: 'quarterly' },
+        { section: 'dividends', periods: FINANCIALS_MAX_PERIODS },
       ];
       for (const request of requests) {
         const result = await getFinancials(
@@ -517,22 +621,26 @@ test('the G3a TradingView fields never reach get_financials, in any section or p
           FIXTURE_NOW_MS,
         );
         const label = `${file} ${JSON.stringify(request)}`;
-        // The SEC answer is served, so the check reads a real table.
-        assert.equal(asRecord(result).status, 'ready', label);
+        // The SEC answer is served, so the check reads a real table. JPM and BRK.B have no SEC
+        // dividend table (untagged; per class), so theirs is the screen's line.
+        const hasTable = request.section !== 'dividends' || file === 'aapl';
+        assert.equal(asRecord(result).status, hasTable ? 'ready' : 'unavailable', label);
         const text = JSON.stringify(result);
         for (const sentinel of sentinelTexts) assert.ok(!text.includes(sentinel), `${label}: ${sentinel}`);
       }
     }
-    // A fund's issuer listing and logo ids: the fund answers not-applicable before reading any.
+    // A fund's issuer listing and logo ids: the fund answers source-not-offered before reading any.
     const spy = loadReadyFixture('spy');
     const fund = structuredClone(spy.fund!);
     fund.info.issuerStockSymbol = 'NYSE:SENTINEL';
     fund.info.issuerLogoId = 'sentinel-logo';
     fund.holdings.logoIds = fund.holdings.rows.map(() => 'sentinel-logo');
     mockRoute(context, json(200, { ...spy, fund }));
-    const text = JSON.stringify(await callMcpTool('get_financials', { symbol: 'SPY' }));
-    assert.ok(text.includes('not-applicable'));
-    assert.ok(!text.includes('SENTINEL') && !text.includes('sentinel-logo'));
+    for (const section of OFFERED_SECTIONS) {
+      const text = JSON.stringify(await callMcpTool('get_financials', { symbol: 'SPY', section }));
+      assert.ok(text.includes('source-not-offered'), section);
+      assert.ok(!text.includes('SENTINEL') && !text.includes('sentinel-logo'), section);
+    }
   });
 });
 
@@ -602,6 +710,335 @@ test("200: JPM's statements are its SEC banking rows, whatever TradingView's rep
   });
 });
 
+// ---------------------------------------------------------------------------------------------
+// 200: the Overview's SEC cards and the Dividends FY table
+// ---------------------------------------------------------------------------------------------
+
+interface CardAnswer {
+  id: string;
+  title: string;
+  status: 'ready' | 'unavailable';
+  kind?: 'chart' | 'waterfall' | 'position';
+  period?: string;
+  reason?: string;
+  message?: string;
+  columns?: { id: string; label: string; periodEnd: string | null }[];
+  column?: { id: string; label: string; periodEnd: string | null };
+  series?: { id: string; label: string; valueKind: string; values: (number | null)[] }[];
+  steps?: { id: string; label: string; kind: string; value: number | null }[];
+  categories?: { id: string; label: string }[];
+}
+
+const OVERVIEW_CARD_IDS = [
+  'valuation-ratios',
+  'performance',
+  'revenue-conversion',
+  'dividend-history',
+  'debt-coverage',
+  'financial-position',
+];
+
+const readCards = (data: Json): CardAnswer[] => data.cards as CardAnswer[];
+
+/** A screen chart series as the tool sends it: no colour, mark or axis. */
+const toSeries = (
+  series: readonly {
+    id: string;
+    legendLabel: string;
+    valueKind: string;
+    values: (number | null)[];
+  }[],
+) =>
+  series.map(({ id, legendLabel, valueKind, values }) => ({
+    id,
+    label: legendLabel,
+    valueKind,
+    values,
+  }));
+
+/**
+ * One answered card against the screen's card from the Overview tab's own model: the same state,
+ * line, columns and values, in the mode the card's toggle shows.
+ */
+const assertCardMatchesScreen = (answer: CardAnswer, screen: unknown, label: string) => {
+  const card = screen as
+    | { status: 'unavailable'; reason: string; message: string }
+    | { status: 'ready'; model: Record<string, unknown> };
+  if (card.status === 'unavailable') {
+    assert.deepEqual(
+      { status: answer.status, reason: answer.reason, message: answer.message },
+      { status: 'unavailable', reason: card.reason, message: card.message },
+      label,
+    );
+    return;
+  }
+  assert.equal(card.status, 'ready', label);
+  assert.equal(answer.status, 'ready', label);
+  // Dividend history has one annual model; the period cards one per mode.
+  const model = (
+    answer.id === 'dividend-history' ? card.model : card.model[answer.period!]
+  ) as Record<string, never>;
+  assert.ok(model, `${label}: the screen has the answered mode`);
+  if (answer.kind === 'chart') {
+    assert.deepEqual(
+      answer.columns!.map(({ id, label: text }) => ({ id, label: text })),
+      model.columns,
+      label,
+    );
+    assert.deepEqual(answer.series, toSeries(model.series), label);
+  } else if (answer.kind === 'waterfall') {
+    assert.equal(answer.column!.label, model.periodLabel, label);
+    assert.deepEqual(
+      answer.steps,
+      (model.steps as { id: string; label: string; kind: string; value: number | null }[]).map(
+        ({ id, label: text, kind, value }) => ({ id, label: text, kind, value }),
+      ),
+      label,
+    );
+  } else {
+    const chart = model.chart as Record<string, never>;
+    assert.equal(answer.column!.label, model.periodLabel, label);
+    assert.deepEqual(answer.categories, chart.columns, label);
+    assert.deepEqual(answer.series, toSeries(chart.series), label);
+  }
+};
+
+test('200: overview answers the SEC cards equal to the Overview tab, and no TradingView card', async (context) => {
+  await withEnv(configured, async () => {
+    for (const file of ['aaoi', 'aapl', 'ko', 'jpm', 'brk-b']) {
+      const response = loadReadyFixture(file);
+      const screen = buildOverviewModel({
+        response,
+        isPolling: false,
+        isDepositaryReceipt: false,
+        displaySymbol: response.symbol,
+        nowMs: FIXTURE_NOW_MS,
+      });
+      // TradingView's payer decision gates the screen's Dividend history, never the answer's.
+      const screenHistory =
+        screen.dividends.status === 'ready' && screen.dividends.model.kind === 'payer'
+          ? screen.dividends.model.history
+          : null;
+      const screenCards: Record<string, unknown> = {
+        'valuation-ratios': screen.valuationRatios,
+        performance: screen.performance,
+        'revenue-conversion': screen.revenueConversion,
+        'dividend-history': screenHistory,
+        'debt-coverage': screen.debtCoverage,
+        'financial-position': screen.financialPosition,
+      };
+      for (const period of ['annual', 'quarterly'] as const) {
+        mockRoute(context, json(200, response));
+        const result = await getFinancials(
+          { symbol: response.symbol, section: 'overview', period },
+          FIXTURE_NOW_MS,
+        );
+        const data = readData(result);
+        const cards = readCards(data);
+        assert.equal(data.period, period, file);
+        assert.deepEqual(
+          cards.map((card) => card.id),
+          OVERVIEW_CARD_IDS,
+          `${file}: the six SEC cards in screen order, no TradingView card`,
+        );
+        for (const card of cards) {
+          const screenCard = screenCards[card.id];
+          if (screenCard === null) continue;
+          assertCardMatchesScreen(card, screenCard, `${file} ${period} ${card.id}`);
+        }
+        assert.equal(
+          cards.find((card) => card.id === 'dividend-history')?.period ?? 'annual',
+          'annual',
+        );
+        const text = JSON.stringify(result);
+        for (const key of ['keyFacts', 'ownership', 'capitalStructure', 'valuationSummary']) {
+          assert.ok(!text.includes(key), `${file}: ${key}`);
+        }
+        assert.equal(asRecord(result).asOf !== null, true, file);
+      }
+    }
+  });
+});
+
+test('200: overview card states for an industrial filer, a bank and a multi-class issuer', async (context) => {
+  await withEnv(configured, async () => {
+    const statesOf = async (file: string) => {
+      const response = loadReadyFixture(file);
+      mockRoute(context, json(200, response));
+      const data = readData(
+        await getFinancials({ symbol: response.symbol, section: 'overview' }, FIXTURE_NOW_MS),
+      );
+      return Object.fromEntries(
+        readCards(data).map((card) => [card.id, card.status === 'ready' ? card.kind : card.reason]),
+      );
+    };
+    assert.deepEqual(await statesOf('aapl'), {
+      'valuation-ratios': 'chart',
+      performance: 'chart',
+      'revenue-conversion': 'waterfall',
+      'dividend-history': 'chart',
+      'debt-coverage': 'chart',
+      'financial-position': 'position',
+    });
+    // A non-payer: SEC tags no dividends per share (the screen prints TradingView's sentence).
+    assert.equal((await statesOf('aaoi'))['dividend-history'], 'not-reported');
+    // JPM's SEC rows have no cost lines, current/non-current split, debt or free cash flow.
+    assert.deepEqual(await statesOf('jpm'), {
+      'valuation-ratios': 'chart',
+      performance: 'chart',
+      'revenue-conversion': 'not-reported',
+      'dividend-history': 'not-reported',
+      'debt-coverage': 'not-reported',
+      'financial-position': 'not-reported',
+    });
+    const brk = await statesOf('brk-b');
+    assert.equal(brk['valuation-ratios'], 'per-class');
+    assert.equal(brk['dividend-history'], 'per-class');
+    assert.equal(brk.performance, 'chart');
+
+    mockRoute(context, json(200, loadReadyFixture('aapl')));
+    const aapl = readCards(
+      readData(await getFinancials({ symbol: 'AAPL', section: 'overview' }, FIXTURE_NOW_MS)),
+    );
+    const performance = aapl.find((card) => card.id === 'performance')!;
+    assert.deepEqual(performance.columns?.at(-1), {
+      id: 'FY2025',
+      label: '2025',
+      periodEnd: '2025-09-27',
+    });
+    // FY2025 from the 10-K: revenue 416.16 B, net income 112.01 B.
+    assert.deepEqual(
+      performance.series?.slice(0, 2).map((series) => series.values.at(-1)),
+      [416_161_000_000, 112_010_000_000],
+    );
+    assert.equal(performance.series?.[2]?.valueKind, 'percent');
+  });
+});
+
+test('200: dividends answers the FY table of the Dividends tab, newest fiscal years', async (context) => {
+  await withEnv(configured, async () => {
+    for (const file of ['aapl', 'ko']) {
+      const response = loadReadyFixture(file);
+      const tab = buildDividendsTabModel({
+        response,
+        isPolling: false,
+        isDepositaryReceipt: false,
+        displaySymbol: response.symbol,
+        nowMs: FIXTURE_NOW_MS,
+      });
+      assert.equal(tab.kind, 'payer', file);
+      assert.ok(tab.kind === 'payer' && tab.history.status === 'ready', file);
+      const { columns: tabColumns, series, table } = tab.history;
+      for (const [args, count] of [
+        [{}, 5],
+        [{ periods: 3 }, 3],
+        [{ periods: FINANCIALS_MAX_PERIODS, period: 'quarterly' }, tabColumns.length],
+      ] as const) {
+        mockRoute(context, json(200, response));
+        const data = readData(
+          await getFinancials(
+            { symbol: response.symbol, section: 'dividends', ...args },
+            FIXTURE_NOW_MS,
+          ),
+        );
+        const label = `${file} ${JSON.stringify(args)}`;
+        assert.equal(data.period, 'annual', label);
+        const columns = data.columns as { id: string; label: string; periodEnd: string }[];
+        assert.deepEqual(
+          columns.map(({ id, label: text }) => ({ id, label: text })),
+          tabColumns.slice(-count),
+          label,
+        );
+        assert.ok(
+          columns.every((column) => /^\d{4}-\d{2}-\d{2}$/.test(column.periodEnd)),
+          label,
+        );
+        const rows = data.rows as { id: string; label: string; values: (number | null)[] }[];
+        assert.deepEqual(
+          rows.map(({ id, label: text }) => ({ id, label: text })),
+          DIVIDEND_METRIC_ROWS.map(({ id, label: text }) => ({ id, label: text })),
+          label,
+        );
+        // The charted rows equal the tab's series; every row prints as the tab's table cell.
+        for (const [index, row] of rows.entries()) {
+          if (index < series.length) {
+            assert.deepEqual(row.values, series[index]!.values.slice(-count), `${label} ${row.id}`);
+          }
+          assert.deepEqual(
+            row.values.map((value) => (value === null ? '—' : value.toFixed(2))),
+            table.rows[index]!.cells.slice(-count).map((cell) => cell.text),
+            `${label} ${row.id}`,
+          );
+        }
+      }
+    }
+    // KO's payout ratio (FY) is TradingView's, measured live on 2026-11-07: 74.62, 80.23, 74.52,
+    // 78.83, 67.13 for 2021-2025.
+    mockRoute(context, json(200, loadReadyFixture('ko')));
+    const ko = readData(
+      await getFinancials({ symbol: 'KO', section: 'dividends' }, FIXTURE_NOW_MS),
+    );
+    const payout = (ko.rows as { id: string; values: number[] }[]).find(
+      (row) => row.id === 'payout-ratio',
+    );
+    assert.deepEqual(
+      payout?.values.map((value) => Number(value.toFixed(2))),
+      [74.62, 80.23, 74.52, 78.83, 67.13],
+    );
+  });
+});
+
+test('200: dividends without an SEC table answers the screen line', async (context) => {
+  await withEnv(configured, async () => {
+    for (const [file, message] of [
+      ['aaoi', "Dividends per share aren't tagged in this company's SEC statements."],
+      [
+        'brk-b',
+        'SEC statements report dividends per share for the company, not for this share class.',
+      ],
+    ] as const) {
+      const response = loadReadyFixture(file);
+      mockRoute(context, json(200, response));
+      const result = asRecord(
+        await getFinancials({ symbol: response.symbol, section: 'dividends' }, FIXTURE_NOW_MS),
+      );
+      assert.equal(result.status, 'unavailable', file);
+      assert.equal(result.reason, 'no-data', file);
+      assert.equal(result.source, null, file);
+      assert.equal(result.message, `${response.symbol}: ${message}`);
+      assert.deepEqual(result.availableSections, OFFERED_SECTIONS, file);
+    }
+  });
+});
+
+test('200: overview and dividends read no TradingView figure: the same answer without its documents', async (context) => {
+  await withEnv(configured, async () => {
+    for (const file of ['aaoi', 'aapl', 'ko', 'jpm']) {
+      const response = loadReadyFixture(file);
+      const withoutTradingView: FinancialsReady = {
+        ...withSections(response, { tradingview: 'unavailable', quote: 'unavailable' }),
+        tradingview: null,
+        quote: null,
+      };
+      for (const request of [
+        { section: 'overview', period: 'annual' },
+        { section: 'overview', period: 'quarterly' },
+        { section: 'dividends', periods: FINANCIALS_MAX_PERIODS },
+      ]) {
+        const answers = [];
+        for (const body of [response, withoutTradingView]) {
+          mockRoute(context, json(200, body));
+          const result = asRecord(
+            await getFinancials({ symbol: response.symbol, ...request }, FIXTURE_NOW_MS),
+          );
+          answers.push(result.status === 'ready' ? result.data : result.message);
+        }
+        assert.deepEqual(answers[1], answers[0], `${file} ${JSON.stringify(request)}`);
+      }
+    }
+  });
+});
+
 test('200: a successor filer with SEC quarters only gets SEC statistics but no statements', async (context) => {
   await withEnv(configured, async () => {
     // A holding company outside the predecessor map: TradingView carries the statements, SEC has
@@ -610,12 +1047,12 @@ test('200: a successor filer with SEC quarters only gets SEC statistics but no s
     mockRoute(context, json(200, filer));
     const statements = asRecord(await callMcpTool('get_financials', { symbol: 'AAPL' }));
     assert.equal(statements.reason, 'source-not-offered');
-    assert.deepEqual(statements.availableSections, ['statistics']);
-    const statistics = asRecord(
-      await callMcpTool('get_financials', { symbol: 'AAPL', section: 'statistics' }),
-    );
-    assert.equal(statistics.status, 'ready');
-    assert.equal(statistics.source, 'sec');
+    assert.deepEqual(statements.availableSections, ['overview', 'statistics', 'dividends']);
+    for (const section of ['overview', 'statistics', 'dividends']) {
+      const answer = asRecord(await callMcpTool('get_financials', { symbol: 'AAPL', section }));
+      assert.equal(answer.status, 'ready', section);
+      assert.equal(answer.source, 'sec', section);
+    }
   });
 });
 
@@ -645,17 +1082,26 @@ test('200: a filer with no fiscal year yet answers its quarters', async (context
   });
 });
 
-test('200: a fund answers not-applicable, and the route unavailable reasons pass through', async (context) => {
+test('200: a fund answers source-not-offered, and the route unavailable reasons pass through', async (context) => {
   await withEnv(configured, async () => {
-    mockRoute(
-      context,
-      json(200, loadReadyFixture('spy')),
-      json(200, { status: 'unavailable', symbol: 'ZZZZ', reason: 'not-listed' }),
-    );
-    const fund = asRecord(await callMcpTool('get_financials', { symbol: 'SPY' }));
-    assert.equal(fund.status, 'unavailable');
-    assert.equal(fund.reason, 'not-applicable');
-    assert.equal(fund.viewKind, 'fund');
+    for (const file of ['spy', 'vxx']) {
+      const response = loadReadyFixture(file);
+      mockRoute(context, json(200, response));
+      for (const section of OFFERED_SECTIONS) {
+        const fund = asRecord(
+          await callMcpTool('get_financials', { symbol: response.symbol, section }),
+        );
+        const label = `${file} ${section}`;
+        assert.equal(fund.status, 'unavailable', label);
+        assert.equal(fund.reason, 'source-not-offered', label);
+        assert.equal(fund.source, 'tradingview', label);
+        assert.equal(fund.viewKind, 'fund', label);
+        assert.match(String(fund.message), /Profile \(overview, holdings\) is TradingView data/);
+        assert.doesNotMatch(String(fund.message), /not offered yet/);
+        assert.ok(!('data' in fund), label);
+      }
+    }
+    mockRoute(context, json(200, { status: 'unavailable', symbol: 'ZZZZ', reason: 'not-listed' }));
     const missing = asRecord(await callMcpTool('get_financials', { symbol: 'ZZZZ' }));
     assert.equal(missing.status, 'unavailable');
     assert.equal(missing.reason, 'not-listed');
@@ -709,6 +1155,23 @@ test('200: a section still being fetched answers pending; TradingView alone does
       await getFinancials({ symbol: 'AAPL', section: 'statistics' }, FIXTURE_NOW_MS),
     );
     assert.equal(tradingViewPending.status, 'ready');
+  });
+});
+
+test('200: the Overview and Dividends answers wait for statements and prices, not TradingView', async (context) => {
+  await withEnv(configured, async () => {
+    const aapl = loadReadyFixture('aapl');
+    for (const section of ['overview', 'dividends']) {
+      for (const [sections, status] of [
+        [{ statements: 'pending' }, 'pending'],
+        [{ prices: 'pending' }, 'pending'],
+        [{ tradingview: 'pending', quote: 'pending' }, 'ready'],
+      ] as const) {
+        mockRoute(context, json(200, withSections(aapl, sections)));
+        const result = asRecord(await getFinancials({ symbol: 'AAPL', section }, FIXTURE_NOW_MS));
+        assert.equal(result.status, status, `${section} ${JSON.stringify(sections)}`);
+      }
+    }
   });
 });
 

@@ -148,7 +148,7 @@ The product chart does not use the `@procharting/core` library. It paints its ow
 | [support-resistance.md](docs/architecture/support-resistance.md) | Multi-timeframe SNR, S/R Vol zones, S/R Breaks, and their scanner filters |
 | [auto-trend-lines.md](docs/architecture/auto-trend-lines.md) | Trend line detector, chart study, scanner fields, settings and coverage |
 | [strategy-lab.md](docs/architecture/strategy-lab.md) | ProScript engine, Strategy Lab, `/backtester`, durable runs, Python beta, `/docs` |
-| [mcp-server.md](docs/architecture/mcp-server.md) | MCP tools, transports, capability discovery, candle windowing, durable runs, `get_financials` (stdio, SEC-only) |
+| [mcp-server.md](docs/architecture/mcp-server.md) | MCP tools, transports, capability discovery, candle windowing, durable runs, `get_financials` (stdio, SEC-only), the scan tools that return TradingView scan data |
 | [chart-workspace.md](docs/architecture/chart-workspace.md) | `/` page ownership, startup path, split panes, the Financials view's workspace gates, navigation, time zone, edit history, deep link |
 | [chart-canvas.md](docs/architecture/chart-canvas.md) | ChartWorkspace modules, render loop (and its Financials paint gate) and dismiss contracts, drawings and their persistence |
 | [chart-widget-bar.md](docs/architecture/chart-widget-bar.md) | Widget bar, watchlist and its menu (recently used lists), Metrics menu, asset details, performance block, live browser title |

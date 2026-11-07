@@ -108,9 +108,12 @@ The public server can:
   server-persisted stock/index bars or 1,500 crypto bars (1,000 on Binance spot and Bybit);
 - screen US-listed stocks and explain the durable multi-symbol backtester's scope and limits.
 
+The US-stock scans (`scan_market`, `screen_us_stocks` and `scan_us_stocks_proscript`) return
+TradingView scan data: market cap, sector, fundamentals and index membership.
+
 It does not place trades or connect to brokerage accounts. Starting, inspecting, and cancelling
 durable multi-symbol runs are intentionally unavailable on the public endpoint, and so is
-`get_financials`, which reads SEC statements and statistics as a signed-in account.
+`get_financials`, which reads SEC financials as a signed-in account.
 
 ## Discover scanner capabilities
 
@@ -310,8 +313,9 @@ covers the build, client registration, and optional durable-backtester settings.
 
 The local stdio server adds `get_financials` when `PROCHARTING_API_URL` and
 `PROCHARTING_ACCESS_TOKEN` (a signed-in session's access token) are set. It returns one US stock's
-income statement, balance sheet, cash flow or statistics from SEC filings, with the values the
-chart's Financials view shows. Data relayed from other providers is not served over MCP.
+Overview SEC cards, income statement, balance sheet, cash flow, statistics or dividends by fiscal
+year from SEC filings, with the values the chart's Financials view shows. `get_financials` serves
+no TradingView data: the earnings, segments and fund sections answer `source-not-offered`.
 
 <Callout type="warning">
   Do not configure the hosted and local transports under the same server name. Use names such as

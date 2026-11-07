@@ -216,33 +216,33 @@ availability does not change the license terms.
 
 ### Available Tools
 
-| Tool                 | Purpose                                                                                                                |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `scan_market`        | Scan stocks, indices, crypto spot, and crypto futures with field filters, sorting, and pagination.                     |
-| `validate_proscript` | Compile a ProScript v1 strategy and return validation errors with line numbers.                                        |
-| `backtest_proscript` | Fetch crypto candles or server-persisted stock/index candles and return backtest metrics, trades, and an equity curve. |
+| Tool                 | Purpose                                                                                                                                                                                               |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `scan_market`        | Scan stocks, indices, crypto spot, and crypto futures with field filters, sorting, and pagination. US-stock rows carry TradingView scan data: market cap, sector, fundamentals, and index membership. |
+| `validate_proscript` | Compile a ProScript v1 strategy and return validation errors with line numbers.                                                                                                                       |
+| `backtest_proscript` | Fetch crypto candles or server-persisted stock/index candles and return backtest metrics, trades, and an equity curve.                                                                                |
 
 The US-stock tools below cover universe selection, server-cached ProScript scans, and the durable
 multi-symbol backtester behind `/backtester`. See
 [Service-Backed US-Stock Tools](#service-backed-us-stock-tools) for their availability rules.
 
-| Tool                       | Purpose                                                                                                   |
-| -------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `screen_us_stocks`         | Filter US-listed stocks by index membership and market cap into a symbol list.                            |
-| `scan_us_stocks_proscript` | Evaluate any selected ProScript entry or exit signal across server-cached US-stock history.               |
-| `start_us_backtest`        | Start a durable backtest across many US stocks (a symbol list or the whole universe) and return a run id. |
-| `get_us_backtest`          | Poll a run's status, progress, and portfolio summary.                                                     |
-| `list_us_backtest_results` | Page per-symbol results ranked by net return, profit factor, drawdown, trade count, and other metrics.    |
-| `list_us_backtest_trades`  | Page the run's closed-trade ledger with sorting and symbol filtering.                                     |
-| `cancel_us_backtest`       | Request cancellation of a run.                                                                            |
-| `get_us_backtest_guide`    | Scope rules, execution semantics, the 90% cache-coverage gate, and the hard limits.                       |
+| Tool                       | Purpose                                                                                                                                                              |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `screen_us_stocks`         | Filter US-listed stocks by index membership and market cap into a symbol list, screened from TradingView scan data (its universe, index membership, and market cap). |
+| `scan_us_stocks_proscript` | Evaluate any selected ProScript entry or exit signal across server-cached US-stock history. An index or market-cap universe is screened from TradingView scan data.  |
+| `start_us_backtest`        | Start a durable backtest across many US stocks (a symbol list or the whole universe) and return a run id.                                                            |
+| `get_us_backtest`          | Poll a run's status, progress, and portfolio summary.                                                                                                                |
+| `list_us_backtest_results` | Page per-symbol results ranked by net return, profit factor, drawdown, trade count, and other metrics.                                                               |
+| `list_us_backtest_trades`  | Page the run's closed-trade ledger with sorting and symbol filtering.                                                                                                |
+| `cancel_us_backtest`       | Request cancellation of a run.                                                                                                                                       |
+| `get_us_backtest_guide`    | Scope rules, execution semantics, the 90% cache-coverage gate, and the hard limits.                                                                                  |
 
 The local stdio server also reads company financials as a signed-in account; see
 [Service-Backed US-Stock Tools](#service-backed-us-stock-tools) for when it is listed.
 
-| Tool             | Purpose                                                                                                                                                                                                      |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `get_financials` | One US stock's financial statements (income, balance sheet, cash flow) or statistics (valuation, profitability, liquidity, solvency, per share) from SEC filings, as the chart's Financials view shows them. |
+| Tool             | Purpose                                                                                                                                                                                                                                                                                              |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `get_financials` | One US stock's Overview SEC cards, financial statements (income, balance sheet, cash flow), statistics (valuation, profitability, liquidity, solvency, per share), or dividends by fiscal year, from SEC filings and settled closes, as the chart's Financials view shows them. No TradingView data. |
 
 `scan_us_stocks_proscript` is synchronous, stateless, and read-only. It defaults to the Russell
 3000, the `enterLong` signal, `1d` bars, and 300 bars of history. A request can instead provide
@@ -310,10 +310,12 @@ server. `MARKET_DATA_URL` remains the trusted private-service option and never
 receives this token.
 
 `get_financials` reads `/api/financials` on `PROCHARTING_API_URL` with that token, under the
-signed-in account's limits (120 requests a minute). It serves SEC-sourced statements and statistics
-only: depositary receipts and filers without SEC annual history answer `source-not-offered`, and
-the overview, earnings, dividends, segments and fund sections answer `section-not-offered`. A
-symbol's first fetch answers `pending` with `retryAfterSeconds`; call again after that wait.
+signed-in account's limits (120 requests a minute). It serves SEC-sourced data only: the
+Overview's SEC cards, statements, statistics, and the dividends table. TradingView licenses its
+data for display only, so the earnings, segments, and fund sections, and the statements of
+depositary receipts and filers without SEC annual history, answer `source-not-offered`, and
+`omittedRows` lists the ids of rows the screen shows from TradingView. A symbol's first fetch
+answers `pending` with `retryAfterSeconds`; call again after that wait.
 
 ### Choose a Transport
 

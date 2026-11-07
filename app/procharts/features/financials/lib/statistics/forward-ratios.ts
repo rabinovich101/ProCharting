@@ -9,8 +9,10 @@
  * - Quarterly, SEC fiscal year Y quarter k: the value at `${Y − shift}-Qk`.
  * - Current: the settled close over the next-twelve-months estimates, on TradingView's share count
  *   (`market_cap_basic / close`) and its enterprise value terms (`sum_for_enterprise_value`).
- *   TradingView's own Current divides the previous session's close, so Price to earnings forward
- *   can differ from its page.
+ *   TradingView's own Current does not divide this close: in session (AAOI, 2026-10-26) its Price
+ *   to earnings forward divided the live last price and P/S and the three EV rows the last regular
+ *   close, and on 2026-11-07 no single price recomposed its Current cells from these estimates. So
+ *   Current can differ from its page (docs/architecture/financials.md, Forward rows).
  *
  * History is TradingView's own basis, so the EV rows do not recompose from the table's EV row. A
  * label TradingView does not have, an unpublished ratio and TradingView's own blanks read `null`;
