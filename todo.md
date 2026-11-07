@@ -16398,3 +16398,35 @@ Not verified:
 
 Requests: **SEC** one companyfacts request (AXP, CIK 4962), with the approved contact only in an
 environment variable of a scratch script. **TradingView** none.
+
+### After the rebase onto W5 (2026-11-07)
+
+D3 now sits on main 4477a920 (W5, #706). The check after the rebase found two differences in the
+gallery's bank section (`financials-statements.html`), and a third came up while fixing them; all
+three are fixed in the specimen alone (no app, `preview.css` or DESIGN.md change). The specimen had
+no counterpart of the app's filler column (`statement-table.tsx`: `TableColGroup` and the
+`fin-fill` cells), so `table-layout: fixed` spread the 1566 frame's spare width over every column:
+label 832.77 (balance sheet 970.13), periods ending at 1048.83, 1264.89 and 1526 (1221.83 and
+1526). Each row now has the gallery's own filler cell after the label (an unclassed `aria-hidden`
+cell, as the Earnings, Dividends and Segments specimens have), so the columns are the app's: label
+370, filler 848 (944), periods ending at 1314, 1410 and 1526 (1410 and 1526). The 102 figures with
+a unit had U+0020 before it and now have U+202F, as the app and TradingView print them (the other
+18 figures have no unit, and the 16 YoY lines are percentages). The three table heads still drew
+the magnifier W5 replaced everywhere else (`#i-search`); they now draw `#i-metrics-search`, the
+app's `metrics-search`. The note's last sentence names the filler column.
+
+Checks: a temporary spec (deleted) read JPM's Statements at a 1916 window, light and dark, with
+Net interest income › Interest income and financing expanded, against the section, with one probe
+script for both. All 84 rows (25, 6 and 11 per theme) and 324 cells are equal: text with its space
+characters, cell boxes from the table's left edge, row heights, label insets, chevrons and their
+paths, weights, fills and rules, and the head cells with their glyphs; only the empty filler
+cell's inherited font differs (13 px in the app, 16 px here), which draws nothing. Pictures of the
+six tables differ only in the Metrics search glyph, which the app draws disabled ("coming soon")
+against every statements specimen, and in 2 dark pixels by one level. In the headless shell at
+1916, both themes, the other 13 sections of `financials-statements.html` and all 14 of
+`financials-statistics.html` are pixel-identical to before; the bank section stays 2435 high.
+Selenium (headless Chrome, under the lock) against Playwright (system Chrome) on the section alone
+at 1916 × 2557: inside the frame 81 and 80 pixels differ (light, dark), none by more than 32
+levels, best shift (0, 0); the only larger difference is the note's first line from its first
+`code` on, the two browsers' monospace font. `test:design-token-parity` passes. No SEC or
+TradingView request.
