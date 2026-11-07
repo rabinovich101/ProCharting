@@ -16635,3 +16635,24 @@ Not fixed, with this round's numbers:
     - The fix is to write the label x without rounding it to two decimals.
 
 Requests: **TradingView** nine logged-out loads (above). **SEC** none.
+
+### Final checks after the rebase (2026-11-07)
+
+The final checks ran on 5d38690d (main 4477a920 and D3's seven commits). All of them pass, and
+nothing needed a fix.
+
+- services/scanner: `npm test` ran 894 tests: 875 pass, 0 fail, and 19 are skipped. Each skipped
+  test is a PostgreSQL test gated on a `SCANNER_*_TEST_DATABASE_URL` that is not set locally. Two
+  of them are financials tests (`financials-storage-postgres` and `financials-refresh-postgres`), so
+  the storage round trip at content revision 6 did not run here.
+  `npm run build` passes. `npx eslint` on the three changed `packages/scanner-core/src/financials`
+  files prints nothing.
+- app/procharts: `npx tsc --noEmit` passes. `npm run lint` passes; its warnings are all in files D3
+  does not change. `test:financials-view` passes 532 of 532, `test:financials-route` 39 of 39 and
+  `test:mcp-financials` 24 of 24. `test:design-token-parity` passes (9 canvas-chrome tokens, 2610
+  `var()` references declared). The nine `tests/e2e/financials*.spec.ts` ran under the lock: 161
+  passed in 6.0 minutes.
+- app/mobile: `pnpm typecheck` and `pnpm lint` pass, and `pnpm test` passes 173 of 173. The twelve
+  `tests/financials*.spec.ts` ran under the lock: 96 passed in 40 seconds.
+
+Requests: **TradingView** none. **SEC** none.
