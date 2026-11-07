@@ -27,8 +27,10 @@ check, per-account limits and a cache in front, and adds the lake closes the rat
   (Founded, CEO, Website and About), all from the quote document's content revision 2.
 - Phase 6 built the fund Profile (Overview and Holdings) for ETFs and ETNs, with its own sources:
   the fund scan, the fund session and the fund series ([Fund Profile](#fund-profile-phase-6)).
-- Phase 7 wave 1 added the MCP tool `get_financials`: SEC statements and statistics only
-  ([MCP: `get_financials`](#mcp-get_financials-phase-7-wave-1)).
+- Phase 7 wave 1 added the MCP tool `get_financials`: SEC statements and statistics only. Wave 2
+  (G6d) added the Overview's SEC cards and the Dividends FY table, `omittedRows`, and the
+  `source-not-offered` reason for every TradingView section
+  ([MCP: `get_financials`](#mcp-get_financials-phase-7-waves-1-and-2)).
 
 ## Data path
 
@@ -2321,7 +2323,7 @@ with daylight saving time.
 
   Every one is `Cache-Control: private, no-store`, so Cloudflare never keeps account-gated data.
 
-### MCP: `get_financials` (Phase 7, wave 1)
+### MCP: `get_financials` (Phase 7, waves 1 and 2)
 
 `app/procharts/lib/mcp/financials.ts`, listed and dispatched by `lib/mcp/tools.ts`
 ([mcp-server.md](mcp-server.md)). It imports `features/financials/lib`, the exception
@@ -2335,32 +2337,151 @@ with daylight saving time.
   lists nor runs the tool, since a caller there would read as the server's token.
 - **Input.**
   - `symbol`: `AAPL`, `BRK.B`, `BRK-B` or `STOCK:AAPL`, folded by `toFinancialsSymbol`.
-  - `section`: defaults to `statements`. The plan's default was `overview`, which wave 1 does not
-    serve.
+  - `section`: `overview`, `statements`, `statistics` or `dividends` answer with data; `earnings`,
+    `segments` and `holdings` are TradingView data. Defaults to `statements` (the plan's default
+    was `overview`; wave 2 kept `statements` so existing calls answer the same).
   - `statement`: `income`, `balance-sheet` or `cash-flow`.
   - `period`: `annual` or `quarterly`. A filer without the asked mode answers the other, as the
-    Statements tab does (`listPeriodModes`).
+    Statements tab does (`listPeriodModes`). An Overview card without the asked mode answers its
+    other one, as its toggle shows it (`resolveCardPeriod`); Dividend history and the Dividends
+    table are fiscal years only.
   - `periods`: 1-20 newest columns, 5 annual and 8 quarterly by default. TTM or Current is always
-    kept.
+    kept. The Overview cards keep their five newest periods, as on screen; the Dividends table
+    takes the newest `periods` fiscal years (5 by default).
 - **Values.** Built by `buildStatementTableModel` and `buildStatisticsTabModel` from the whole
-  answer, then sliced to the newest columns, so every value equals the screen and the oldest kept
-  column keeps its YoY. Statistics are built with `isPolling: false`.
-- **Source rule (decision 3, wave 1).** Nothing relayed from TradingView leaves.
+  answer, then sliced to the newest columns, so every value equals the screen, the split window's
+  blanks included, and the oldest kept column keeps its YoY. Statistics are built with
+  `isPolling: false`. The statistics answer's `notes` are the screen's note rows, the split line
+  without its factor (see the source rule).
+  - `overview` calls the six `overview-sec.ts` builders the Overview tab calls (Valuation ratios,
+    Performance, Revenue to profit conversion, Dividend history, Debt level and coverage,
+    Financial position analysis), on the context `buildOverviewModel` builds with
+    `isPolling: false`. Each card is `ready` with its figures (`kind` `chart`: columns and
+    series; `waterfall`: the latest period's steps; `position`: Short term and Long term
+    categories), or `unavailable` with the screen's `reason` and line (`per-class`,
+    `not-reported`, `source-unavailable`, and `split-window` on Valuation ratios and Dividend
+    history, whose line names no factor: see the source rule), or Dividend history's
+    `no-dividends` (below). Colours, marks and axes are dropped;
+    each series keeps its `valueKind`. The TradingView cards (Key facts, Ownership, Capital
+    structure, Valuation summary, Segment revenue, Earnings, Dividend summary) are left out, not
+    nulled.
+  - `dividends` reads `resolveDividendHistory`, the Dividends tab's computation, over every fiscal
+    year, then keeps the newest `periods`: Dividends per share (FY), Dividend yield (FY) % and
+    Payout ratio (FY) % (`DIVIDEND_METRIC_ROWS`). KO's payout ratios, 74.62, 80.23, 74.52, 78.83
+    and 67.13 for 2021-2025, equal TradingView's (measured 2026-11-07). A payer without a table
+    answers `unavailable`, `no-data`, with the screen's line (JPM: "Dividends per share aren't
+    tagged …"). In a split window the screen prints the split line in place of the table, and the
+    answer is `unavailable`, `split-window`, with that line without its factor.
+  - Neither calls `buildOverviewModel` or `buildDividendsTabModel`: both gate Dividend history on
+    TradingView's payer decision (`isDividendNonPayer`: no recent or upcoming dividend and no
+    dividend per share in its ~20 years), and the tab is unavailable without TradingView's
+    document. Since 2026-11-07 the answer makes its own payer decision from SEC
+    (`describeSecNonPayer`): a non-payer has no dividend paid in the cash flow and no dividend per
+    share declared, each missing or 0, in every fiscal year and quarter. JPM and GOOGL tag no
+    dividends per share but pay, so the cash-flow row decides.
+    - A non-payer's dividends section answers `unavailable`, `no-dividends`, and its overview
+      lists Dividend history as `unavailable`, `no-dividends`, both with "AAOI's SEC statements
+      show no dividends paid or declared in fiscal years 2014 to 2025." The decision comes before
+      the card's `per-class` and `not-reported` lines, as the screen's does (BRK.B).
+    - It equals TradingView's decision on every fixture with both documents: AAOI (three
+      fixtures), BRK.B and MNST are non-payers; AAPL, GOOGL, JPM, KO and NVDA pay
+      (`mcp-financials.test.mts`).
+    - The screen hides Dividend history for a non-payer and prints "AAOI paid no dividends in
+      fiscal years 2013 to 2025 and has not announced one." on its "No dividends" card and its
+      Dividends tab. The answer's years are SEC's (AAOI 2014 to 2025, BRK.B 2024 to 2025, MNST
+      2019 to 2025, against TradingView's 2013, 2006 and 2006 starts), and it says nothing about
+      an announced dividend, which SEC statements cannot show.
+    - Known limit: a payer that tags its dividends only under a concept the SEC map does not read
+      would answer as a non-payer. No fixture does.
+  - Overview, statistics and dividends wait for SEC statements and prices; TradingView pending
+    does not hold them. Without SEC statements they also wait while no source is chosen and
+    TradingView is still being fetched, as Statements does, since the source decides their
+    reason (below).
+- **Source rule (decision 3: forbid).** `get_financials` relays nothing from TradingView: no value
+  of TradingView's and no figure computed from one is sent. Since 2026-11-08 (todo.md, Decisions)
+  it reads TradingView's documents for two things only: to withhold SEC figures exactly as the
+  screen does (the split-window and SEC-lag guards, below), and to choose which rows are left out
+  (`omittedRows`). A dash is never a wrong number. Decision 3 is recorded in todo.md ("MCP
+  decision 3: forbid", Financials: exactly as TradingView): its Terms of Use section 3 licenses
+  content for display only and bars machine-driven processing that is not a direct,
+  human-readable display. Read again on 2026-11-07, section 3 also says the
+  display-only license applies in full to TradingView's own MCP Server (section 27: personal,
+  non-commercial use on paid plans, no redistribution). This rule covers `get_financials` only:
+  `scan_market`, `screen_us_stocks` and `scan_us_stocks_proscript` return TradingView scan data
+  ([mcp-server.md](mcp-server.md)), and whether the rule extends to them is the owner's open
+  question.
   - Statements answer only when `statementSource` is `sec`. A `tradingview` source answers
     `unavailable`, `source-not-offered`, `source: 'tradingview'`, with no data (TSM, NRDBY, a
     successor filer missing from the predecessor map).
-  - Statistics answer only when the built table's source is `sec`. A filer with SEC quarters only
-    (such a successor) gets SEC statistics and no statements.
-  - Rows the screen badges are dropped: a multi-class issuer's per-share statement rows, and in
-    Statistics the TradingView Current rows (free float, employees, shareholders), the six forward
-    rows and a multi-class issuer's weighted-share rows.
-  - The guards still read TradingView's document (the split window blanks share-based cells; the
-    SEC lag adds a note). No TradingView figure is sent.
-  - The G3a fields (the quote's `annualExactReleasedAt`, `layout`, `capitalStructure` and
-    `history`, the scan's five new scalars, a fund's issuer listing and logo ids) are never read:
-    `mcp-financials.test.mts` fills each with a value found nowhere else and checks that no
-    statements or statistics answer of AAPL, JPM or BRK.B, in either period, and no fund answer
-    carries one.
+  - Statistics, the Overview cards and the Dividends table answer only when their inputs are SEC's
+    (the built table's source, or `computeAnswerStatistics`' inputs); TradingView's headline
+    history answers `source-not-offered` (TSM). With no source (`statementSource` null once
+    TradingView has answered) they answer `no-data`: neither source has statements, the screen
+    shows none, and there is no TradingView figure to withhold. A filer with SEC quarters only
+    (such a successor) gets them and no statements.
+  - Rows the screen badges are dropped and listed in `omittedRows` (`{ id, reason:
+    'tradingview-source' }`, display order, never a value): a multi-class issuer's per-share
+    statement rows (BRK.B: basic and diluted EPS), and in Statistics the TradingView Current rows
+    (free float, employees, shareholders), the six forward rows and a multi-class issuer's
+    weighted-share rows. A single-class filer's statements have `omittedRows: []`.
+  - Rows with no value in any period are dropped, as the screen drops them (`resolveRows`);
+    `mcp-financials.test.mts` pins that a statements answer of AAPL, JPM and KO has none, so a
+    change to the screen's rule must decide the answer's.
+  - Overview, statistics and dividends are built from the whole answer, as the screen builds
+    them, so the screen's two guards (`statistics-guards.ts`), which read TradingView's scan
+    document, withhold the same SEC figures here:
+    - Split window (TradingView's share count over SEC's cover count, confirmed by the same
+      quarter's EPS). Every figure that uses a share count is null in every column (MNST: 19
+      Statistics rows), Valuation ratios and Dividend history answer `unavailable`,
+      `split-window`, and so does a payer's dividends section. The line names no split factor,
+      since the factor is TradingView's share count over SEC's: "SEC filings through Q2 '26
+      predate a stock split.", then what is withheld: "Share-based figures are withheld until the
+      next filing." (the statistics `notes`), or the screen's own "Ratios return with the next
+      filing." and "Dividend history returns with the next filing.". The screen says "a 2-for-1
+      split" and "Share-based figures show — until the next filing.". MNST pays no dividend, so
+      its Dividend history and dividends section answer `no-dividends` first, as the screen's
+      "No dividends" card and tab do.
+    - SEC lag (TradingView's latest quarter end more than 45 days past SEC's): the statistics
+      `notes` carry the screen's line, which holds no TradingView value: "Current uses Q1 '26, the
+      latest quarter in SEC filings." (KO). Notes come in the screen's order, the split line
+      first. Every statistics answer also names the SEC period Current is computed from,
+      `currentPeriod` (`id`, `label`, `periodEnd`): the latest quarter, else the latest fiscal
+      year, as `readLatestSecPeriod` reads it.
+    - Without TradingView's scan document (unavailable, failed, or still pending) the guards do not
+      run, here as on screen after its poll cap, and the figures are sent unguarded.
+    - The quote decides only whether the screen shows the forward rows, which are left out and
+      listed in `omittedRows`.
+    - `mcp-financials.test.mts` checks that TradingView only withholds: the overview, statistics
+      and dividends answers of AAOI, AAPL, KO, JPM, BRK.B, MNST, GOOGL and NVDA, in both periods,
+      send every value the answer without the scan document sends, or null, with only the guards'
+      `notes` and `split-window` cards added. Without a guard (all but KO and MNST) the two are
+      equal, so the per-class basis (BRK.B, GOOGL), the forward rows' terms and the year shift
+      reach no row or card that is sent. With the quote removed instead, the answers are equal
+      apart from `omittedRows`. MNST's answers equal the screen's cells, its notes and Valuation ratios
+      line are pinned without the factor, KO's note is pinned, and AAPL made to split 2-for-1
+      (TradingView's count doubled) answers `split-window` on both cards and on its dividends
+      section.
+    - Statements read the scan document only for a multi-class issuer's per-share rows, which
+      are left out (BRK.B). Without the document those rows are SEC's company-wide figures,
+      served as the screen shows them then.
+  - The TradingView fields the screen shows are never sent. `mcp-financials.test.mts` fills each
+    with a value found nowhere else, on AAOI, AAPL, KO, JPM, BRK.B and MNST:
+    - the G3a fields: the quote's `annualExactReleasedAt`, `layout` (`report_type`),
+      `capitalStructure` and `history`, and the scan's five new scalars;
+    - free float, employees and shareholders (`float_shares_outstanding`, `number_of_employees`,
+      `number_of_shareholders`);
+    - Key facts: market cap (`market_cap_basic`), the latest dividend and indicated yield
+      (`dividend_amount_recent`, `dividends_yield`), basic and diluted EPS (TTM), and the
+      profile's founding year, CEO, website and About;
+    - the forward ratios, annual and quarterly, and the NTM estimates;
+    - a fund's issuer listing and logo ids.
+    - The test first checks that the screen shows the planted values: the Statistics rows, P/E
+      forward's Current re-priced on the NTM EPS, the profile, and every Key fact changed from
+      the unplanted screen's. A value that broke a document would leave the screen and the
+      check alike. It then checks that no statements, statistics or overview answer, in either
+      period, no dividends answer and no fund answer, in any section, carries one or a split
+      factor (`-for-`), that each answer equals the unplanted fixture's (so no figure computed
+      from them is sent either), and that the six forward ids are still in `omittedRows`.
   - The statement template comes from the SEC rows alone: the banking rows whenever the document
     has them (`template: 'banking'`, which falls back to the industrial rows), never TradingView's
     `report_type`. JPM's answer is its banking rows (`bank-` ids) whatever the quote says, its
@@ -2370,14 +2491,29 @@ with daylight saving time.
     banking rows here and shows the industrial ones on screen: AXP, whose companyfacts (read
     2026-11-07) give it `bankStatements` while TradingView draws it with its `other` template. SCHW
     tags no non-interest income total and gets none.
-  - `overview`, `earnings`, `dividends`, `segments` and `holdings` answer `section-not-offered`
-    without a request. A fund answers `not-applicable`.
+  - `earnings`, `segments` and `holdings` answer `source-not-offered`, `source: 'tradingview'`,
+    on every symbol. Since 2026-11-07 they ask the route for the symbol's kind first
+    (`answerTradingViewSection`):
+    - A company answers `viewKind: 'company'` with its served sections. The message names what
+      the section shows and that TradingView licenses its data for display only.
+    - A fund answers `source-not-offered`, `source: 'tradingview'`, `viewKind: 'fund'`, in every
+      section, holdings included: its Profile is TradingView data (SPY, VXX).
+    - A route `unavailable` (`not-listed`, `unsupported-instrument`, `no-data`) answers the
+      route's reason and message, as the served sections do.
+    - Without an answer (202, 401, 429, 5xx, a timeout) the kind is `null` and
+      `availableSections` lists all four. Nothing to wait for and no error: the section has no
+      data whatever the kind. A missing configuration or a URL the token may not go to throws
+      before any request, as for every section.
+    - No message says "not offered yet".
 - **Outcomes.**
 
   | Route answer | Tool result |
   | --- | --- |
-  | 200 ready | `ready`: `symbol`, `ticker`, `viewKind`, `section`, `source: 'sec'`, `currency`, `asOf` (the newest filing date shown), `stale`, `refreshing`, `sections`, `availableSections`, `data` |
-  | 200 ready, an input still pending | `pending`, `retryAfterSeconds: 5`. Statements wait for SEC statements, and for TradingView only while no source is chosen. Statistics wait for SEC statements and prices |
+  | 200 ready | `ready`: `symbol`, `ticker`, `viewKind`, `section`, `source: 'sec'`, `currency`, `asOf` (the newest filing date shown), `stale`, `refreshing`, `sections`, `availableSections` (`overview`, `statistics` and `dividends` whenever SEC statements are stored, `statements` when they are the table's source), `data` |
+  | 200 ready, a fund | `unavailable`, `source-not-offered`, `source: 'tradingview'`, `viewKind: 'fund'` |
+  | 200 ready, dividends of a non-payer | `unavailable`, `no-dividends`, with SEC's fiscal years |
+  | 200 ready, dividends of a payer in a split window | `unavailable`, `split-window`, with the split line without its factor |
+  | 200 ready, an input still pending | `pending`, `retryAfterSeconds: 5`. Statements wait for SEC statements, and for TradingView only while no source is chosen. Overview, statistics and dividends wait for SEC statements and prices, and without SEC statements for TradingView while no source is chosen |
   | 200 unavailable | `unavailable` with the route's reason |
   | 202 | `pending`: `retryAfterSeconds` is the larger of `Retry-After` and `retryAfterMs`, rounded up, with `nextStep` |
   | 304 | The kept body. The process keeps the last 200 of 8 symbols and sends its ETag as `If-None-Match` |
@@ -2389,9 +2525,10 @@ with daylight saving time.
 
   `pending` and `unavailable` are normal results, not `isError`, and every result carries `source`.
 - **Output.** One compact JSON text block (`isCompactResultTool`, `lib/mcp/server.ts`): about 6 KB
-  for AAPL's income statement and 3 KB for BRK.B's statistics.
-- **Not in wave 1.** Overview facts, earnings, dividends, segments and the fund Profile (wave 2,
-  after a terms check of TradingView-relayed data).
+  for AAPL's income statement, 3 KB for BRK.B's statistics, 4.8 KB for AAPL's overview and 1.1 KB
+  for KO's dividends.
+- **Not served.** The Overview's TradingView cards, the Dividends top stats and payout history,
+  the Earnings and Segments tabs and the fund Profile: all TradingView data, under decision 3.
 
 ### Native app (Phase 7, wave 4)
 
@@ -2603,7 +2740,16 @@ values come from `lib/statistics/forward-ratios.ts` (`buildForwardRatioInputs`) 
     TradingView-converted ratios and stay.
   - AAOI at 105.90: P/S 4.91, EV/revenue 4.80, EV/EBITDA 26.07 and EV/EBIT 32.69 match
     TradingView. P/B is "—" (fewer than four quarterly book value estimates). P/E is 42.89 against
-    TradingView's 49.62, because TradingView divides the previous session's close.
+    TradingView's 49.62: TradingView divided the live last price (122.50), not the close.
+  - TradingView's Current does not divide the settled close, so any Current cell can differ from
+    its page:
+    - In session on 2026-10-26 (AAOI), its P/E forward divided the live last price: 27.58 =
+      68.06 ÷ 2.468053, where the close 67.51 gives 27.35. P/S, EV/revenue, EV/EBITDA and EV/EBIT
+      divided the last regular close, 67.51, which is ours.
+    - Out of session on 2026-11-07 (AAOI, last price and close both 50.13), no single price
+      recomposed its five Current cells (P/B printed —) from the quote's NTM estimates: P/E 25.34
+      implies 54.05, P/S 2.75 54.39, EV/revenue 2.64 54.67, EV/EBITDA 14.32 45.51 and EV/EBIT
+      17.95 52.63. Which estimates and prices TradingView uses now is not known.
   - AAPL on TradingView: P/B forward Quarterly 7.63 and Current 9.15 (the four-quarter book value
     basis), against Annual 35.79. The app copies those as published.
 - **Basis.** History is TradingView's own basis, verbatim. P/S history uses the weighted diluted
@@ -2701,6 +2847,8 @@ values come from `lib/statistics/forward-ratios.ts` (`buildForwardRatioInputs`) 
 - The SEC-lag note shows routinely between an earnings release and the 10-Q reaching companyfacts.
   Both guards need the TradingView document; without it (unavailable, failed, stale, or still
   pending past the poll cap) Statistics renders without them and without their notes.
+  `get_financials` applies both guards as the screen does, with the same limit; its split line
+  names no factor ([MCP](#mcp-get_financials-phase-7-waves-1-and-2)).
 - A non-USD SEC filer's price rows show "—" with no note.
 - TradingView values are re-priced on a fetch-time share basis, so multi-class and ADR market caps
   drift with the class spread or the ADR premium between refreshes. BRK.B's market-cap basis
@@ -2733,9 +2881,13 @@ values come from `lib/statistics/forward-ratios.ts` (`buildForwardRatioInputs`) 
 - The non-payer sentence ("AAOI paid no dividends in fiscal years 2013 to 2025 and has not
   announced one.") names only TradingView's annual history window, from its first fiscal year with
   a dividends-per-share value. BRK paid in 1967, outside that window.
-- Price to earnings forward Current is re-priced at the settled close; TradingView's divides the
-  previous session's close (AAOI 42.89 against 49.62). Current has no split-basis check, so a split
-  between the quote capture and the close would mis-price it until the next refresh.
+- The forward rows' Current is re-priced at the settled close, which TradingView's Current does not
+  divide, so any Current cell can differ ([Forward rows](#forward-rows)). In session on 2026-10-26
+  TradingView's P/E divided the live last price (AAOI 27.58 against our 27.35); out of session on
+  2026-11-07 no single price recomposed its cells: TradingView printed 25.34, 2.75, 2.64, 14.32 and
+  17.95 (P/E, P/S, EV/revenue, EV/EBITDA, EV/EBIT) where ours at 50.13 are 23.50, 2.53, 2.41, 15.86
+  and 17.06. Current has no split-basis check, so a split between the quote capture and the close
+  would mis-price it until the next refresh.
 - The forward rows' history is TradingView's basis, so the EV rows do not recompose from the
   table's EV row ([Forward rows](#forward-rows)).
 - TradingView-only Statistics: month-anchored period ends (52/53-week filers are approximate), no
@@ -4016,13 +4168,16 @@ select st.source, st.state, coalesce(st.paused_until > now(), false) as paused,
     `financials-poll` the fund sections and a fund answer without its scan document.
   - The e2e specs are listed under [The view](#the-view).
   - `npm run test:mcp-financials` (`tests/mcp-financials.test.mts`): `get_financials` against a
-    mocked route (200, 202, 304, 401, 429, 502, 503, stale), the source rule on the TSM, BRK.B
-    and AAPL fixtures, values equal to the two builders, the listing gate and both protocol
-    scopes. The G3a guard fills every new TradingView field with a sentinel (all 40 history names
-    in both periods, including those the company was not sent, and all 6 capital structure keys)
-    and finds none in any statements or statistics answer of AAPL, JPM and BRK.B, or in SPY's fund
-    answer. JPM's statements are its banking rows, the same answer for every `report_type` and
-    with the quote pending.
+    mocked route (200, 202, 304, 401, 429, 502, 503, stale), the source rule on the TSM, BRK.B,
+    AAOI and AAPL fixtures (every section of TSM, SPY and VXX answers `source-not-offered`),
+    `omittedRows` equal to the screen's badged rows, values equal to the builders (the Overview
+    cards against `buildOverviewModel` for AAOI, AAPL, KO, JPM and BRK.B in both modes, the
+    Dividends table against `buildDividendsTabModel` for AAPL and KO), the listing gate and both
+    protocol scopes. The G3a guard fills every new TradingView field with a sentinel (all 40
+    history names in both periods, including those the company was not sent, and all 6 capital
+    structure keys) and finds none in any statements, statistics, overview or dividends answer of
+    AAPL, JPM and BRK.B, or in SPY's fund answers. JPM's statements are its banking rows, the same
+    answer for every `report_type` and with the quote pending.
 - **data-quality.** `scanner-audit` and `scanner-audit-postgres` cover `financials_worker_stale`
   and `financials_source_degraded`: each of its three rules, and silence without the table, without
   a row, and for a `disabled` source.

@@ -8,7 +8,12 @@ export const dynamic = 'force-dynamic';
 
 // Stateless streamable HTTP: a fresh server + transport per request, no session
 // store. Exposes only public market data and the sandboxed ProScript runtime,
-// matching the data posture of the existing /api/scanner route.
+// matching the data posture of the existing /api/scanner route. That market data
+// includes TradingView scan data: screen_us_stocks, scan_us_stocks_proscript and
+// scan_market screen TradingView's universe and index membership and return its
+// market cap, and scan_market its sector and fundamentals too
+// (docs/architecture/mcp-server.md). get_financials, SEC and lake data only, is
+// stdio-only.
 //
 // `durableBacktester: false` is what keeps that true. This route authenticates
 // nobody, and a durable run is addressed by a bare UUID that carries no owner —

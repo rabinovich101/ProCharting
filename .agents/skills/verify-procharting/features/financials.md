@@ -394,16 +394,42 @@ must leave the chart exactly as it was on Back.
     profile, Segment revenue and Segments while it is being refreshed and the hook polls;
     otherwise it reads "Not available yet" in Key facts and "Segment revenue isn't available for
     this company yet." on the Overview and the Segments tab. Every Phase 4 view still reads it.
-- `financials-mcp` (Phase 7 wave 1): the local stdio MCP tool `get_financials`
+- `financials-mcp` (Phase 7 waves 1 and 2): the local stdio MCP tool `get_financials`
   (`lib/mcp/financials.ts`), listed only with `PROCHARTING_API_URL` (HTTPS or loopback) and
   `PROCHARTING_ACCESS_TOKEN`, never on hosted `/api/mcp`.
-  - `statements` and `statistics` only, SEC-sourced: values equal the Statements and Statistics
-    tabs, without the rows the tabs badge "TV" (BRK.B's EPS rows; free float, employees,
-    shareholders; the forward rows; a multi-class issuer's weighted-share rows).
-  - TSM-type answers (`statementSource: tradingview`) are `unavailable` `source-not-offered`; a
-    fund is `not-applicable`; the other sections are `section-not-offered` with no request.
-  - A 202 or a pending input is a normal `pending` result with `retryAfterSeconds`; 401, 429,
-    502 and 503 are errors with their recovery step. Proof: `test:mcp-financials` (mocked route).
+  - `overview`, `statements`, `statistics` and `dividends`, SEC-sourced: values equal the
+    Overview's six SEC cards, the Statements and Statistics tabs and the Dividends FY table,
+    without the rows the tabs badge "TV" (BRK.B's EPS rows; free float, employees, shareholders;
+    the forward rows; a multi-class issuer's weighted-share rows). `omittedRows` lists those rows
+    by id, never their values. The Overview's TradingView cards are left out.
+  - TradingView's documents are read only to withhold SEC figures as the screen does and to
+    choose `omittedRows`. In a split window (MNST) the share-based figures are null where the
+    screen shows —, Valuation ratios (and a payer's Dividend history and dividends section)
+    answer `split-window`, and the statistics `notes` say "SEC filings through Q2 '26 predate a
+    stock split. Share-based figures are withheld until the next filing.": no split factor, which
+    is TradingView's share count over SEC's. KO's `notes` carry the screen's SEC-lag line ("Current
+    uses Q1 '26, the latest quarter in SEC filings."). Every statistics answer names the SEC period
+    Current is computed from in `currentPeriod`. A test checks that the answers send nothing that
+    changes without the scan document, only nulls and the guards' lines.
+  - TradingView sections answer `unavailable` `source-not-offered` with `source: 'tradingview'`:
+    `earnings`, `segments` and `holdings` on every symbol (the route is asked only for the kind:
+    `viewKind` `company`, `fund`, or `null` without an answer; a route `not-listed` passes
+    through), a fund (SPY, VXX) for every section with `viewKind: 'fund'`, and TSM-type answers
+    (`statementSource: tradingview`). No answer says "not offered yet".
+  - A sentinel test plants a unique value in every TradingView field the screen shows (G3a, free
+    float, employees, shareholders, every Key fact's input, the profile, the forward ratios and
+    NTM estimates), checks that the screen shows them, then that no answer carries one or a split
+    factor (`-for-`) and each answer equals the unplanted one.
+  - A non-payer (no dividend paid or declared in SEC's rows: AAOI, BRK.B, MNST) answers the
+    dividends section and the overview's Dividend history `no-dividends`: "AAOI's SEC statements
+    show no dividends paid or declared in fiscal years 2014 to 2025." The screen shows "No
+    dividends" with TradingView's years (2013 to 2025) and "has not announced one". An untagged
+    payer (JPM) answers `no-data` with the screen's line ("Dividends per share aren't tagged …").
+  - A 202 or a pending input is a normal `pending` result with `retryAfterSeconds`; without SEC
+    statements, overview, statistics and dividends also wait while TradingView is pending and no
+    source is chosen, then answer `source-not-offered` (TSM) or, with no source, `no-data`. 401,
+    429, 502 and 503 are errors with their recovery step. Proof: `test:mcp-financials` (mocked
+    route).
     A live check needs a fresh access token (see [MCP](#mcp-get_financials)).
 
 - `financials-native-data` (Phase 7 wave 4): the Expo app's data layer, no screen yet
@@ -907,7 +933,10 @@ compare its screenshot with Playwright's.
 - Bundle proof: `node packages/mcp/build.mjs`, then run `packages/mcp/dist/index.js` over stdio
   with `PROCHARTING_API_URL` set to a loopback stub that answers the committed fixtures
   (`app/procharts/tests/fixtures/financials/<name>-ready.json`). `tools/list` must include
-  `get_financials`; AAPL statements and BRK.B statistics answer `ready`, TSM `source-not-offered`.
+  `get_financials`; AAPL statements and overview, BRK.B statistics and KO dividends answer
+  `ready`, TSM and SPY `source-not-offered`. MNST statistics send 19 all-null share-based rows and
+  the note "SEC filings through Q2 '26 predate a stock split. …", MNST overview's Valuation ratios
+  answers `split-window`, KO statistics carry the SEC-lag note, and no answer contains "-for-".
 - Live proof needs a fresh `PROCHARTING_ACCESS_TOKEN` (Supabase access tokens last about an hour):
 
   ```bash
@@ -918,8 +947,9 @@ compare its screenshot with Playwright's.
     --method tools/call --tool-name get_financials --tool-arg symbol=AAPL
   ```
 
-  Expect `ready` with `source: "sec"`, then repeat with `section=statistics`, `symbol=BRK.B` and
-  `symbol=TSM`. `symbol=JPM` answers its SEC banking rows (`bank-` ids, Net revenue first), the
+  Expect `ready` with `source: "sec"`, then repeat with `section=statistics`, `section=overview`,
+  `section=dividends` (KO), `symbol=BRK.B`, `symbol=TSM` and `symbol=SPY` (the last two
+  `source-not-offered`). `symbol=JPM` answers its SEC banking rows (`bank-` ids, Net revenue first), the
   same answer whatever TradingView's `report_type` is: the tool never reads it. `symbol=AXP`
   answers banking rows too, while its screen shows the industrial ones. A symbol nobody opened recently answers `pending` first; call again after
   `retryAfterSeconds`.

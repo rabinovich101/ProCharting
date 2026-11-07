@@ -9,8 +9,9 @@ Thirteen tools: `get_scanner_capabilities`, `scan_market` (stocks, indices, cryp
 futures), `backtest_proscript`, `validate_proscript` (compile only), `scan_us_stocks_proscript`, the
 durable `/backtester` family (`screen_us_stocks`, `start_us_backtest`, `get_us_backtest`,
 `list_us_backtest_results`, `list_us_backtest_trades`, `cancel_us_backtest`,
-`get_us_backtest_guide`) and `get_financials` (SEC statements and statistics,
-[financials.md](financials.md#mcp-get_financials-phase-7-wave-1)). Logic lives once in
+`get_us_backtest_guide`) and `get_financials` (the Overview's SEC cards, SEC statements,
+statistics and the Dividends FY table,
+[financials.md](financials.md#mcp-get_financials-phase-7-waves-1-and-2)). Logic lives once in
 `app/procharts/lib/mcp/`: `candles.ts` (Binance, Bybit and lake candles), `tools.ts` (schemas,
 handlers, row trimming, caps, `McpToolScope` gate), `financials.ts` (the `/api/financials` client
 and the SEC-only section builders), `scanner-schema.ts` (describes filter settings),
@@ -19,6 +20,23 @@ from plain JSON Schema, no zod; `get_financials` answers compact JSON, every oth
 pretty-printed). `backtesterVocabulary.ts` copies the service's intervals and sort lists (the app
 cannot import `services/market-data`); `services/market-data/tests/backtest-result-sort.test.mts`
 fails on drift. Tests: `app/procharts/tests/mcp-{backtester,candles,scanner,scanner-protocol,financials}.test.mts`.
+
+## TradingView data
+
+- `scan_market` returns TradingView scan data for US stocks: `marketCap` and `sector` on every row,
+  each fundamental a scan sorts or filters on (`price_earnings_ttm`, `dividends_yield_current`,
+  `recommendation_mark` and the rest of `FUNDAMENTAL_COLUMNS` in
+  `services/scanner/src/tradingview.ts`), index membership from its `indexes` column, and session
+  bars that fold in TradingView's delayed bar ([scanner-engine.md](scanner-engine.md)).
+- `screen_us_stocks` and `scan_us_stocks_proscript` screen TradingView's universe:
+  `lib/backtesterScreen.ts` posts to `scanner.tradingview.com/america/scan` with the index
+  symbolsets and `market_cap_basic`, and `screen_us_stocks` returns that `marketCap` with
+  `includeDetails`, `scan_us_stocks_proscript` on its matched rows.
+- `get_financials` serves SEC and lake data only (decision 3: forbid,
+  [financials.md](financials.md#mcp-get_financials-phase-7-waves-1-and-2)). TradingView's Terms of
+  Use section 3 (read 2026-11-07) license its content for display only and apply that license in
+  full to its own MCP Server (section 27). Whether the rule extends to the three scan tools above
+  is the owner's open question; they are unchanged.
 
 ## Transports and tool scope
 
