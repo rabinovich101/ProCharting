@@ -29,9 +29,10 @@ export const FINANCIALS_SCHEMA_VERSION = 1;
  * amendment's repeats on the basis of the filing it amends), free cash flow without capex, notes
  * payable, equity in
  * earnings and the Pretax equity in earnings row, diluted shares read from the basic count, a
- * successor filer's predecessor history and the 10-Q equity statement share counts.
+ * successor filer's predecessor history and the 10-Q equity statement share counts; 6 added
+ * `bankStatements`, TradingView's banking template for a bank filer.
  */
-export const SEC_STATEMENTS_CONTENT_REVISION = 5;
+export const SEC_STATEMENTS_CONTENT_REVISION = 6;
 
 export const readContentRevision = (document: { contentRevision?: number }): number =>
   document.contentRevision ?? 1;
@@ -146,6 +147,14 @@ export interface SecStatementsDocument {
    * has none. Absent below content revision 5, and when no instance was read.
    */
   instanceShareCounts?: SecInstanceShareCounts[];
+  /**
+   * TradingView's banking template (`BANK_ROW_DEFINITIONS`): its 50 income, 81 balance sheet and
+   * 43 cash-flow rows in its order, aligned to `periods` like `statements`, every row written,
+   * empty ones included. Present only for a filer with total deposits, net interest income and
+   * non-interest income (JPM); absent below content revision 6. Kept out of `statements`, so an
+   * older app never renders them and the computed tabs read the same rows.
+   */
+  bankStatements?: Record<StatementKind, StatementRow[]>;
 }
 
 /**

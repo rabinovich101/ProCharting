@@ -520,6 +520,8 @@ const answerStatements = (
   }
   const periods = listPeriodModes(response);
   const period = periods.includes(request.period) ? request.period : periods[0];
+  // The template comes from the SEC rows alone: the banking rows whenever the document has them.
+  // TradingView's `report_type`, which picks it on screen, is never read here.
   const model =
     response.statementSource === 'sec' && response.statements
       ? buildStatementTableModel({
@@ -527,6 +529,7 @@ const answerStatements = (
           statement: STATEMENT_KINDS[request.statement],
           period,
           isDepositaryReceipt: false,
+          template: 'banking',
         })
       : null;
   if (!model || model.rows.length === 0) {

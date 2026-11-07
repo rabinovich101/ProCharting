@@ -432,7 +432,9 @@
   --fin-ink-soft: #b8b8b8;                                             /* resting segment ink            */
   --fin-ink-muted: #8c8c8c;                                            /* periods, "Metrics", legends    */
   --fin-ink-faint: #555555;                                            /* help glyph, locked             */
-  --fin-rule: #2b2b2b;                                                 /* row rules                      */
+  /* TradingView's statement, Statistics and payout history rules and the table head's two,
+     its --color-cold-gray-750 (re-measured 2026-11-07 at 1916 and 801: #303030, was #2b2b2b). */
+  --fin-rule: #303030;                                                 /* row rules                      */
   --fin-rule-strong: #464646;                                          /* search ring, divider, pagers, menu and holdings rules */
   /* TradingView's fund list and table rows (re-measured 2026-10-31 at 1916). */
   --fin-rule-soft: #1a1a1a;                                            /* Top 10, Returns, list and holdings rows */

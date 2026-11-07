@@ -298,6 +298,114 @@ order, no clock), so the worker can compare hashes.
     (META has no current debt but has current leases).
   - Total debt needs long-term debt. When long-term debt is untagged, total and net debt are
     `null`, not the short-term part.
+- **Banking template** (`BANK_ROW_DEFINITIONS`, content revision 6). TradingView draws a bank's
+  statements from another template, picked by its own per-symbol `report_type` (the quote
+  document's `layout.reportType`, stored since quote revision 3): JPM, COF, USB and GS `banking`,
+  SCHW and AXP `other`, PGR and MET `insurance`, everything else industrial; TradingView's
+  industry is not the rule. Its rows, labels, order and parents are the `fundViewMode` `banking`
+  tree of the public `/financial/fundamentals_config_v2/` (4,319 field definitions), which NYSE:JPM's
+  in-chart Statements draw row for row (2026-11-01): 50 income, 81 balance sheet and 43 cash-flow
+  rows.
+  - The banking rows have their own `bank-` ids. A row reads a us-gaap concept, an industrial row
+    by id (pretax income, taxes, net income, EPS, shares, the cash-flow totals, goodwill), or a
+    formula over both: Net revenue is net interest plus non-interest income
+    (`RevenuesNetOfInterestExpense` as fallback), Net revenue after provisions adds the provision,
+    Net operating profit adds non-interest expense, Non-operating income (expense) is pretax
+    income less it, Total revenue is interest income plus non-interest income, and Other interest
+    income and expense are remainders. The "other" lines of investing and financing read the
+    filer's own concepts (`PaymentsForProceedsFromOtherInvestingActivities`,
+    `ProceedsFromPaymentsForOtherFinancingActivities`), not remainders, which for JPM would hold
+    its deposit and borrowing flows. Net income from continuing operations is before
+    non-controlling interests, as TradingView's row: the including-NCI continuing concept, else
+    `ProfitLoss` less discontinued operations, else the industrial row (44 of the 45 bank-years
+    below). Preferred stock reads the carrying values before the par line and takes a zero as no
+    figure (`zeroIsEmpty`: PNC's par is 0.00 against TradingView's 5.75 B), and Common equity is
+    shareholders' equity less it, or shareholders' equity alone in a period without preferred
+    dividends (`whereRowZeroOrEmpty`: AXP 2010-2013, between its preferred issues). Preferred
+    dividends print positive, as TradingView's banking template does.
+  - The concept test (2026-11-07, this branch's normalizer over the ten banks' companyfacts
+    against the TradingView histories read on 2026-11-06, `_fy_h`, 2021-2025, or the full history
+    for a concept with no figure there): a breakdown row of the income statement or the balance
+    sheet reads a concept only if, on no sampled bank it feeds, most of the years it supplies miss
+    TradingView's figure in kind (TradingView 0.00 against a filed figure, the opposite sign, or
+    a gap over 10%). Such a concept is another line on that bank, so it is not read, even where it
+    is TradingView's figure on other banks: `LitigationSettlementExpense` was refused this way for
+    MS. TradingView's top-level rows keep the filer's total and the cash-flow lines the filed
+    lines, which FactSet restates and rearranges for every bank (Known limits). Refused:
+    - interest income: resale agreements (JPM 18.30 B against 27.51 B, WFC 4.02 B against 0.00,
+      2024), investment securities (USB, PNC and FITB, 0.00 on TradingView in every year) and
+      deposits with banks (WFC 9.18 B against 0.00, 2024);
+    - realized gains (C −323 M against +328 M, GS 187 M against 9.98 B, BAC against 0.00),
+      principal transactions as trading income (C 11.11 B against 6.04 B), the trust and fee
+      concepts (last tagged 2014-2017; WFC's trust 14.28 B against 3.39 B, JPM's fees 4.11 B
+      against 33.32 B in 2014), the filer's other non-interest income (BAC −1.81 B against 78 M,
+      FITB 20 M against 72 M) and occupancy as equipment expense (BAC 7.29 B against 5.18 B, PNC
+      0.95 B against 1.57 B);
+    - the balance sheet: cash and due from banks (JPM 23.37 B against 49.47 B), securities borrowed
+      as the resale line (GS 194.65 B against 374.71 B; it stays in Interbank placements, which is
+      the resale agreements plus the securities borrowed), the fed funds fallback (C 20 M against
+      257.04 B, 2013), the allowance with lending commitments (WFC 13.79 B against 12.49 B, 2021),
+      interest receivable (MS 4.21 B against 0.00), the net deferred tax assets (BAC 23.33 B
+      against 16.36 B) and liabilities (WFC 7.05 B against 20.38 B, 2016), the AFS adjustment (BAC
+      3.10 B against −685 M, 2011) and the undivided deposit splits (WFC 527.75 B non-interest
+      bearing against 993.63 B demand, 2021).
+  - Where SEC figures give TradingView's own arithmetic, the banking rows follow it (verified
+    2026-11-06 against TradingView's histories of JPM, BAC, WFC, C, GS, MS, USB, PNC and FITB,
+    2021-2025, read from one quote session):
+    - After tax other income/expense is the earnings allocated to participating securities
+      (`ParticipatingSecuritiesDistributedAndUndistributedEarningsLossBasic`, else the undistributed
+      share), negative, and Net income adds it to the industrial net income: JPM 2024 −344 M and
+      58.13 B, TradingView's, as USB's and PNC's after-tax line in every year.
+    - Issuance/retirement of stock is common and preferred stock issued less common, preferred
+      and redeemable preferred stock repurchased, without option or award proceeds (JPM 2024
+      −26.18 B; JPM, BAC, WFC, C, GS, USB and FITB in every year).
+    - Issuance/retirement of debt is what the deposits, stock, dividends and other financing lines
+      leave of the financing section, as TradingView's lines add up (JPM 2024 102.58 B; JPM, BAC
+      and WFC in every year). It takes any difference in those lines with it (C, GS, MS, PNC).
+    - Miscellaneous funds is what the three sections and the exchange rate effect leave of the
+      net change: 0.00 in 44 of the 45 bank-years, as on TradingView. The exchange rate effect
+      also reads the disposal-group variant GS and USB tag.
+    - Loan losses (actual) and Net loan losses are the year's write-offs before and after
+      recoveries, flow concepts on balance-sheet rows (`measure: 'flow'`): TradingView's figures
+      wherever they are tagged (JPM 2024 10.52 B and 8.64 B).
+  - Rules measured and not taken, because a concept gave a figure TradingView does not show for a
+    bank that tags it: Unusual income/expense as the legal expense (`LitigationSettlementExpense`:
+    JPM's and BAC's every year, MS's not, TradingView 0.00), the stock line's two child rows (PNC's
+    issuance and redemptions are partly untagged) and Common dividends paid as the total (GS). The
+    concept test above refuses the rest; JPM loses figures that were TradingView's with them
+    (deposits with banks 22.30 B, realized gains −1.02 B, equipment −5.03 B, securities borrowed
+    219.55 B, deferred tax assets 17.60 B, 2024), as BAC, C and GS their resale-agreement interest
+    and WFC, GS, MS and USB their cash and due from banks.
+  - Rows TradingView's template has no quarterly field for (`annualOnly`, `BANK_ANNUAL_ONLY_ROW_IDS`:
+    Foreign exchange income, the securities and interbank lines, Lease financing loans, Notes
+    payable, Other short term debt, ESOP debt guarantee, Revaluation reserves, the two loan-loss
+    rows and Federal home loan advances) get empty quarters and TTM, so the Quarterly tables leave
+    them out as TradingView's do (JPM: 49, 64 and 42 rows there, 2026-11-06).
+  - Change in deposits and Change in loans have no TTM (`noTrailing`, `BANK_NO_TRAILING_ROW_IDS`):
+    TradingView prints their years and quarters and — under TTM, and puts the change's trailing
+    figure on Increase in deposits (JPM 236.54 B, BAC 36.55 B; both Annual and Quarterly,
+    2026-11-07), a line no us-gaap concept carries. The config's TTM fields do not predict this:
+    it lists none for either row, nor for Sale/maturity of investments, which prints one.
+  - Rows no us-gaap concept carries, or none passes the concept test for, have no source and stay
+    empty: the security, loan and borrowing breakdowns, Unusual income/expense, Litigation & other
+    operating provisions, five of the seven regulatory capital rows and the refused rows above.
+  - Built after the statements, on their periods (`createBankConceptReader`): the banking
+    concepts are read with the restatement cutoff on a scratch ledger, as the supplementary rows
+    are, so they never vote in the calendar, the splits or the period list, and the statements,
+    periods and supplementary rows are byte for byte the same with or without them (a test
+    deletes them on JPM). A multi-class issuer's per-share and share rows stay empty, as its
+    industrial ones.
+  - Written to `bankStatements` only for a filer with a value in total deposits (`Deposits`), net
+    interest income and non-interest income (`BANK_TEMPLATE_ANCHOR_ROW_IDS`); every row is written,
+    empty ones included. In SEC's 2024 frames 364 filers tag all three, each a bank, a
+    broker-dealer or a lender (AXP, GS, MS, SoFi, SLM; AXP's own document has the rows, while
+    TradingView draws AXP with its `other` template); `Deposits` alone is also a customer-deposit
+    liability (GoPro, Vail Resorts), and net interest income a non-operating line of many
+    industrial filers. SCHW tags no non-interest income total and gets none. JPM's document grows
+    from about 140 KB to about 410 KB with its full history (the committed fixture's two years:
+    151 KB of answer); every other filer's document is unchanged.
+  - The view draws them when the template is banking (App route, The view); the computed tabs,
+    the Overview and the Dividends tab read the industrial rows, so they are unchanged.
   - Long-term debt is the larger of the total the filer tags and the sum of the long-term notes it
     tags, each with the non-current leases. The notes are the parts of `LongTermNotesPayable` in
     the us-gaap 2025 classified balance sheet; the convertible part is
@@ -459,7 +567,7 @@ order, no clock), so the worker can compare hashes.
   and 3 steps still run on the AAOI, Alset, NVDA and Xencor fixtures: deleting their concepts
   changes the same rows, and the result without the revision 5 rows hashes as the revision 4
   normalizer's did without those concepts (`revision3Hash`, `revision2Hash`).
-- **Content revision.** `SEC_STATEMENTS_CONTENT_REVISION` (5) is stamped on each document. It marks
+- **Content revision.** `SEC_STATEMENTS_CONTENT_REVISION` (6) is stamped on each document. It marks
   optional fields: an older document stays valid, and the worker downloads companyfacts once more at
   the next refresh of a ready document below it ([One pass](#worker)). A schema bump would have made
   every document read as missing and rotated the app cache.
@@ -472,6 +580,10 @@ order, no clock), so the worker can compare hashes.
     the filing it amends), free cash flow without capex, notes
     payable, equity in earnings, the Pretax equity in earnings row, diluted shares from the basic
     count, the successor splice and the equity statement counts above.
+  - 6 adds `bankStatements`, TradingView's banking template for a bank filer (Banking template,
+    above). No other part of any document moves: every revision 5 golden hash holds, and JPM's
+    banking rows have their own hash (`revision6.bankHashes`). The rebuild wave and its SEC cost
+    are under [SEC budget](#sec-budget).
 
 ### Known limits
 
@@ -565,10 +677,111 @@ assets, total debt and free cash flow, five years each):
   investing −284.83 and −514.21 B against −163.40 and −265.57 B. TradingView's free cash flow is
   that operating cash flow (JPM tags no capex); ours stays empty, because JPM has no current
   assets. Business development companies (MAIN, HRZN, NCDL) also have TradingView operating cash
-  flows that differ from the filed ones. TradingView's TTM is — for banks and commodity trusts
-  (JPM's latest quarter there has no cash flow yet); ours sums the last four filed quarters.
-- **Bank revenue.** For JPM, Total revenue comes from the concept JPM tags, which is net revenue.
-  TradingView's `total_revenue` is gross.
+  flows that differ from the filed ones. TradingView's TTM is — for commodity trusts, and for a
+  bank while its latest quarter has no cash flow yet (JPM until Q3 2026's 10-Q; on 2026-11-06 its
+  operating TTM reads 153.88 B, the sum of the four quarters); ours sums the last four filed
+  quarters.
+- **Bank revenue.** The industrial Total revenue of a bank is the concept it tags, which is net
+  revenue (JPM 2024: 177.56 B), and TradingView's `total_revenue` is gross (278.68 B). On screen a
+  bank draws the banking template, whose Net revenue and Total revenue follow TradingView's
+  definitions; the industrial row stays as filed because it feeds Statistics and the Overview of
+  every filer. Moving it to interest income plus non-interest income was measured on JPM, BAC,
+  WFC, C, GS, MS, SCHW, USB, PNC and FITB for 2021-2025 against TradingView's
+  `total_revenue_fy_h` (2026-11-01): 1 of 45 cells within display rounding (USB 2022), JPM tags no
+  `InterestAndDividendIncomeOperating` at all, and SCHW no `NoninterestIncome`; FactSet's own
+  adjustments (BAC 2021 93.85 against 98.51 B, WFC 2022 83.44 against 77.83 B) decide the rest.
+  The banking template's own Net revenue and Total revenue miss TradingView's the same way
+  (2026-11-06, the nine banks of the Banking template list, FITB now NYSE:FITB): 1 of 45 cells
+  each (USB 2022). Net interest income and interest income match in all 45 bank-years and
+  non-interest income in 1, so every difference is FactSet's non-interest income (JPM 2024 84.75
+  against the filed 84.97 B, BAC 2021 50.84 against 46.18 B, WFC 2022 23.81 against 29.42 B, PNC
+  2022 10.15 against 8.11 B). A recount on 2026-11-07 (the ten banks' companyfacts and
+  TradingView's figures, quarters and TTM included) gave the same: Total revenue 1 of 50 annual
+  cells (SCHW's being the industrial row: 19.61 B against TradingView's 26.00 B for 2024, as SCHW
+  draws TradingView's `other` template), Net revenue 1 of 45, TTM 0 of 10 and 0 of 9, quarters 2
+  of 80 and 3 of 72.
+- **Citigroup's 2026 quarters.** SEC's companyfacts for C (CIK 831001) carries no fact from its
+  three 2026 10-Qs (filed 2026-05-07, 08-06 and 11-05, each with inline XBRL; read 2026-11-07), so
+  C's quarters stop at Q4 2025 and its TTM is FY2025 (Total revenue 168.30 B against TradingView's
+  177.74 B). The statements read companyfacts only; the 10-Q instance reader serves share counts.
+- **Banking template figures.** The banking rows are SEC's, so FactSet's moves are not copied (JPM
+  2024, TradingView then ours): Non-interest income 84.75 / 84.97 B, Net revenue 177.33 / 177.56 B,
+  Non-interest expense −90.83 / −91.80 B, Net operating profit 75.82 / 75.08 B and Total revenue
+  278.68 / 278.91 B (TradingView puts JPM's 740 M legal expense in Unusual income/expense and moves
+  223 M between non-interest income and expense, as Litigation & other operating provisions).
+  Net income is TradingView's (58.13 B), so a bank's Statements and its Overview and Statistics,
+  which read the filed 58.47 B, differ by the participating securities' share (344 M). Other
+  interest income is interest income less the loans' (101.58 B; TradingView 51.78 B), because the
+  concept test leaves the other interest lines empty (Concept map, Banking template), and Net
+  loans the filed loans net of the allowance (1.32 T; TradingView 1.41 T). The cash-flow totals
+  are the filed ones (Bank cash flow sections, above). Equal to TradingView on JPM 2021-2025: net
+  interest income, interest income, loans, interest expense and its three lines, the provision,
+  labor and D&A expense, pretax income, taxes, net income from continuing operations, after tax
+  other income/expense, net income, preferred dividends, EPS, shares, total deposits and three
+  of its lines, interbank placements, common and preferred equity and their lines, the loan-loss
+  rows, change in deposits, the stock and debt lines, dividends paid, other investing and
+  financing, exchange rate effect, miscellaneous funds and net change in cash. JPM shows 32 of
+  TradingView's 50 income rows, 26 of 81 balance-sheet rows (22 in Quarterly) and 15 of 43
+  cash-flow rows. Trust income and Fee & commission Income are among the hidden ones: their
+  concepts were last tagged in 2014-2017 and missed TradingView in every year they gave a figure,
+  and JPM tags neither in its window. A row whose parent is hidden hangs from its nearest shown
+  ancestor (Interbank placements & reverse repos and Intangible assets at depth 1 under Total
+  assets; TradingView 2 under Investment securities and trading assets and Other assets), and a
+  parent whose children are all hidden has no chevron: TradingView keeps every template row,
+  which is the statement-template-rows-hidden item.
+  Net property/plant/equipment is empty for JPM, which tags no premises concept (TradingView
+  32.79 and 36.72 B for 2024 and 2025; no us-gaap concept or pair of concepts in its companyfacts
+  gives both, 2026-11-07). Intangible assets is goodwill plus other intangibles, or goodwill alone
+  where the filer tags no other intangibles: that is TradingView's figure for PNC (its other
+  intangibles 0.00 in every year) and WFC 2023, but JPM's 2021 and 2026 quarters, whose other
+  intangibles JPM did not tag, read goodwill alone (Q2 2026 52.71 B against 55.15 B).
+  Across the sample (JPM, BAC, WFC, C, GS, MS, USB, PNC and FITB, 2021-2025, measured 2026-11-07),
+  the rows that still miss TradingView, matched bank-years first, then the banks that miss and
+  one figure each (ours / TradingView):
+  - FactSet's totals: Non-interest income 1/45 and with it Net revenue 1/45, Total revenue 1/45,
+    Net revenue after provisions 1/45 and Net operating profit 2/45 (every bank; BAC 2021 46.18 /
+    50.84 B); Non-interest expense 0/45 and Other operating expenses 0/45 (every bank; USB 2021
+    −13.73 / −12.69 B); Non-operating income (expense) 20/45 (BAC, C, MS, PNC, FITB; C 2021 675 M
+    / 0.00).
+  - The provision 25/45: BAC, C, MS and PNC tag only the loans' credit loss expense (MS 2024 −146 /
+    −264 M, BAC −5.93 / −5.82 B).
+  - Remainders: Other interest income 10/45 (JPM, BAC, WFC, C, GS, MS, USB; WFC 2021 39.69 /
+    11.06 B), Other interest expense 29/45 (BAC, MS, USB, FITB; BAC 2022 −15.38 / −11.27 B).
+  - Breakdown lines FactSet restates: Trading account income 6/20 (JPM 24.72 / 24.79 B, MS 2021
+    12.81 / 11.80 B, WFC 2022 2.12 / −13.82 B, BAC 2021 8.69 / 11.44 B), Labor & related expense
+    33/38 (BAC 2021 −36.14 / −37.20 B), D&A 38/40 (PNC 2022 −1.14 B / −651 M), Equity in earnings
+    of affiliates 2/7 (FITB 2021 30 / 111 M).
+  - Net income 34/45: C in every year (2021 21.95 / 21.80 B), PNC in every year (its industrial
+    net income partly reads `ProfitLoss`, which includes non-controlling interests; Follow-ups in
+    the G6c review) and WFC 2022 (13.68 / 13.18 B, with its continuing operations, pretax income,
+    taxes and EPS that year). Preferred dividends 39/45 (PNC 2021 5 / 238 M, USB 2021), Basic EPS
+    33/45 (GS by 10 to 18 cents, 2021 60.25 / 60.35; PNC by a cent), Diluted EPS 41/45, Dilution
+    adjustment 22/23 (BAC 2023 −210 M / 0.00).
+  - The balance sheet: Total assets and Total liabilities & equity 29/45 and Total liabilities
+    28/45 (FactSet's own totals; PNC 2021 557.19 / 559.94 B), Interbank placements 17/22 (MS 2021
+    129.71 / 249.71 B), Net and Gross loans 30/36 (JPM 2025 1.47 / 1.70 T, GS 2021), Net
+    property/plant/equipment 5/33 (BAC, WFC, C, GS, PNC, FITB; BAC 2024 12.17 / 20.70 B),
+    Intangible assets 27/45 and Other intangible assets 21/36 (JPM, BAC, WFC, C, USB; USB 2021
+    3.74 B / 785 M), Demand and Savings/time deposits 14/15 (JPM 2021 711.52 / 638.88 B), Total
+    equity 37/45 (GS 2021 109.93 / 110.77 B), Shareholders' and Common equity and Retained
+    earnings off by one restatement each (BAC 2023, WFC 2022). MS's and PNC's preferred carrying
+    values are not in companyfacts (TradingView 9.75 and 5.75 B, 2024), so their Preferred stock
+    and Common equity stay empty; PNC's preferred par of 2017-2019 (500 K, TradingView 3.98 B)
+    still reads as its preferred stock, so its Common equity those years is about 4 B high. A
+    period whose preferred dividends are untagged or zero reads shareholders' equity when the
+    preferred figure is unknown: AXP 2014 (742 M of preferred issued that year, first dividend in
+    2015) and Q1 2015 (a semiannual payer), JPM Q3 2009, BAC Q2 2008, PNC Q4 2008.
+  - The cash flow: the sections (operating 5/45, investing 4/45, Purchase/sale of investments
+    1/40) are FactSet's rearrangement (Bank cash flow sections); Capital expenditures 11/15 (FITB
+    2021 −309 / −690 M), Purchase/sale of business 10/17 (GS, FITB), Other investing 32/38 (C, USB,
+    PNC 2021-2023 once each, FITB 0.00 / 14-39 M), Financing 39/45 (MS, USB 2021), the stock line
+    35/45 (MS, PNC) and the debt line 26/45 (C, GS, MS, USB, PNC), Other financing 31/36 (GS 2023
+    344 M / 2.28 B), Miscellaneous funds 44/45 (USB 2023) and Net change in cash 44/45 (PNC 2023
+    16.36 B / −122 M), Free cash flow 0/15 (C, GS, FITB: TradingView's operating cash flow).
+- **Other and insurance templates.** TradingView's `other` (SCHW, AXP) and `insurance` (PGR, MET)
+  templates are not built; those companies get the industrial rows. AXP's SEC document carries the
+  banking rows all the same (it tags deposits, net interest income and non-interest income), so
+  its `get_financials` answer is banking rows while its screen draws the industrial ones (MCP).
 - **Notes payable TradingView leaves out.** `NotesPayableCurrent` is read when no borrowings
   concept is tagged and it is not the `LongTermDebtCurrent` amount. Some filers' notes are outside
   TradingView's total debt all the same, so ours is larger: PDEX, RDI, AZIO, SKYX, and MAS's 2 to
@@ -1935,6 +2148,17 @@ with daylight saving time.
     ([Equity statement counts](#sec-statements)): one per new 10-Q for such a filer, and at the
     revision 5 rebuild at most 4, or one per first-to-third quarter (up to 9: Visa) for a filer
     whose cover counts each class. NVDA's is 1.4 MB.
+- **Content revision 6 rebuild** (the banking template). Every ready SEC document is below 6 after
+  the deploy, so each downloads companyfacts once more at its next refresh: the one submissions
+  request it sends anyway, one companyfacts body (0.1 to 9 MB; JPM's is 8.0 MB), and XOM's
+  predecessor body as well. No 10-Q instance is read for it: the stored `instanceShareCounts` carry
+  over, and a rebuild reads only a new 10-Q. Production last counted 216 SEC documents
+  (2026-10-11, three weeks before this change; not read again), so the wave is about 217
+  companyfacts downloads on top of the daily submissions checks, spread over the filers' next
+  refreshes (a viewed filer's daily re-check, an unviewed one's report day or first view) at the
+  gate's 400 ms spacing: at most about 90 s of SEC gate time if every filer came due in one pass,
+  a quarter of SEC's fair-access rate. A normalize takes about 40 ms (JPM, BAC, SCHW, measured on
+  a laptop). Empty documents store no body and are not rebuilt.
 
 ## API contracts
 
@@ -2136,7 +2360,16 @@ with daylight saving time.
     `history`, the scan's five new scalars, a fund's issuer listing and logo ids) are never read:
     `mcp-financials.test.mts` fills each with a value found nowhere else and checks that no
     statements or statistics answer of AAPL, JPM or BRK.B, in either period, and no fund answer
-    carries one. A later `report_type` statement template (G6c) is a classification, not a figure.
+    carries one.
+  - The statement template comes from the SEC rows alone: the banking rows whenever the document
+    has them (`template: 'banking'`, which falls back to the industrial rows), never TradingView's
+    `report_type`. JPM's answer is its banking rows (`bank-` ids) whatever the quote says, its
+    `report_type` `banking`, `industrial`, `other` or null, or the quote pending, so the answer
+    never changes when the quote arrives (pinned in `mcp-financials.test.mts`, `report_type`
+    `other` included). A filer with banking rows whose `report_type` is not `banking` answers
+    banking rows here and shows the industrial ones on screen: AXP, whose companyfacts (read
+    2026-11-07) give it `bankStatements` while TradingView draws it with its `other` template. SCHW
+    tags no non-interest income total and gets none.
   - `overview`, `earnings`, `dividends`, `segments` and `holdings` answer `section-not-offered`
     without a request. A fund answers `not-applicable`.
 - **Outcomes.**
@@ -2237,6 +2470,8 @@ The Phase 4 sections and the quote's content revision 2 hold in each case:
 | A malformed `profile` or `segments` block | The route never validates `quote`, so the answer is a 200. Only that block reads `source-unavailable`; every Phase 4 view keeps the document |
 | Deploy order for revision 2 | Scanner first is preferred. App first is safe, with up to 10 minutes of `not-stored-yet` |
 | Quote revision 3 and fund revision 2 (G3a), an older app, web or native | The new blocks and keys are extra keys every older reader ignores; the logo ids are a parallel `holdings.logoIds` array, never a sixth holding element, because the deployed `isHolding` pins a row's length at 5. No view changes on either side of the deploy |
+| SEC content revision 6 (G6c), an older app, web or native | `bankStatements` is an extra key beside `statements`, which an older reader never renders: it keeps the industrial rows. The scanner splices the stored text and the route passes it byte for byte (`test:financials-route` T-A1 over the JPM fixture), with no size cap on either side |
+| SEC content revision 6, a new app reading a document not rebuilt yet, or a body cached before the deploy (10 minutes fresh, 7 days stale) | No `bankStatements`, so a bank draws the industrial rows until its document is rebuilt at its next refresh and a new body is fetched; nothing fails |
 
 ## Ratio data
 
@@ -2710,6 +2945,17 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
   `charts/grouped-bar-chart.tsx`, `lib/statement-view-model.ts`, `lib/yoy.ts`, `lib/scale.ts`).
   - **One source per table.** `statementSource` picks the SEC document or TradingView's headline
     history. TradingView years are never put in front of SEC ones.
+  - **Template** (G6c). `readStatementTemplate` reads TradingView's `report_type` from the quote
+    document (`readQuoteLayoutState`): `banking` draws the SEC document's `bankStatements` with
+    TradingView's banking charted rows (Net revenue, Net revenue after provisions, Net operating
+    profit, Pretax income, Net income; Total assets and Total liabilities; the three cash-flow
+    totals) and YoY rows (Net revenue and Net income; Total assets, Total liabilities and Total
+    liabilities & equity; the cash-flow totals and Free cash flow). Every other value, a quote that
+    is pending, failed, unavailable or older than revision 3, and a document without banking rows
+    draw the industrial rows. Statements never wait for the quote: the table reshapes when it
+    arrives. The template is a required input of `buildStatementTableModel`; the web tab and the
+    native Statements read it the same way, and `get_financials` passes `banking` without reading
+    the quote (MCP, above).
   - **Multi-class issuers.** Per-share rows come from the TradingView document, joined by fiscal
     year or quarter label, and carry the "TV" badge.
   - **Depositary receipts.** A TradingView table for one gets the "USD · per ADR" note row.
@@ -3221,7 +3467,7 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     widget bar beside the view keeps the brand ladder in dark. Light ink is `#000000`, the
     segment's resting label `#464646` (`--fin-ink-soft`) on an 18px line, and the committed pill
     `#1a1a1a` with white ink. Dark is its black theme: `--fin-bg` `#000000`, ink `#b8b8b8`, muted
-    `#8c8c8c`, faint `#555555`, rules `#2b2b2b` and `#464646`, fills `#1a1a1a` / `#2b2b2b`, the
+    `#8c8c8c`, faint `#555555`, rules `#303030` and `#464646`, fills `#1a1a1a` / `#2b2b2b`, the
     segment's `#464646` thumb with a black `0 0 6px` shadow, charted rows `#132042`, the quiet
     card `#131313`, the column band `#1a1a1a` at 50%, `--fin-link` `#2962ff`, a black seam and a
     `#464646` crosshair, and the estimate bars `#464646` under `#a8a8a8` marks; the committed
@@ -3262,7 +3508,8 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     inline-block with padding 2 and margin −2 that ellipsizes its own host, its glyph top-aligned
     4px under the line, and its value (`.fin-stat-value:has(> .fin-ext-link)`) lets the 2px rim
     show and take the pointer, as TradingView's do. Row rules come in two dark tones, as
-    TradingView's: the statement tables and the payout history keep `--fin-rule` (`#2b2b2b`), and
+    TradingView's: the statement tables and the payout history keep `--fin-rule` (`#303030`,
+    TradingView's `--color-cold-gray-750` since early November; `#2b2b2b` before), and
     the fund rows (`.fin-drow`, `.fin-dtable.is-closed`, `.fin-list-row`: Returns, Top 10, the
     exposure and region lists, Holdings) take `--fin-rule-soft` (`#1a1a1a`); both are `#f2f2f2`
     in light. Key facts (`.fin-facts`, the tabs' facts included) step on `fin-view` at TradingView's
@@ -3324,7 +3571,9 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     keeps its ink. It is scoped to the view, so the rest of the app keeps the browser's highlight.
 - **Tests.**
   - `npm run test:financials-view` covers:
-    - the number format, the statement view model, the poll plan and the Metrics gating;
+    - the number format, the statement view model (with G6c's template: `readStatementTemplate`
+      over `report_type` and the quote's readiness, JPM's banking rows, chart series and YoY rows,
+      and the industrial fallback without banking rows), the poll plan and the Metrics gating;
     - Phase 3's engine, guards, view models and chart geometry;
     - Phase 4's page window, period metrics table, Earnings and Dividends view models and markup,
       forward rows and quote-document readers;
@@ -3573,7 +3822,16 @@ select st.source, st.state, coalesce(st.paused_until > now(), false) as paused,
     AAOI and AAPL captures plus NVDA, KO, MNST and Alphabet, and for revision 3 Alset and Xencor;
     the golden hashes pin the statement output and the supplementary rows). Revision 5 adds Exxon
     Mobil Corp from 2023 (`xom-corp-2023-2026`) for the successor splice, and NVDA's equity
-    statement counts. The cutoff's per-share guards: GOOGL's FY2020 EPS across the split the
+    statement counts. Revision 6 adds the banking template: the JPM fixture gained the banking
+    rows' 38 concepts inside its own filing window (2024-02-16 to 2026-08-06, from the companyfacts
+    body fetched 2026-11-01), its 44 earlier concepts byte for byte the same; the tests pin the row
+    set against TradingView's banking tree (50, 81, 43), the map's references and ids, JPM's FY2024
+    banking figures against TradingView and the 10-K, the anchor (no other fixture has banking rows,
+    nor JPM without deposits, net interest income or non-interest income), the statements, periods
+    and supplementary rows unchanged with the banking concepts deleted, a multi-class bank's empty
+    per-share rows, a zero preferred par read as no figure (Common equity then empty in a period
+    with preferred dividends and shareholders' equity in one without), the rows the concept test
+    leaves empty, and the banking rows' golden hash. The cutoff's per-share guards: GOOGL's FY2020 EPS across the split the
     ledger cannot see, and AAOI's FY2023 edited into FCX's shape (a split one later 10-K shows)
     and into BALL's, ACFN's and WRB's (a count or EPS 1000 times off, alone or beside another
     filing) and PSA's (an EPS with the wrong sign, and the same with a restated net income). HEI
@@ -3763,7 +4021,8 @@ select st.source, st.state, coalesce(st.paused_until > now(), false) as paused,
     scopes. The G3a guard fills every new TradingView field with a sentinel (all 40 history names
     in both periods, including those the company was not sent, and all 6 capital structure keys)
     and finds none in any statements or statistics answer of AAPL, JPM and BRK.B, or in SPY's fund
-    answer.
+    answer. JPM's statements are its banking rows, the same answer for every `report_type` and
+    with the quote pending.
 - **data-quality.** `scanner-audit` and `scanner-audit-postgres` cover `financials_worker_stale`
   and `financials_source_degraded`: each of its three rules, and silence without the table, without
   a row, and for a `disabled` source.

@@ -463,8 +463,10 @@ test.describe('signed in', () => {
   // #000 page with #b8b8b8 ink; pills on #1a1a1a hovering #2b2b2b with white ink; the segment's
   // white label on a #464646 thumb with a 0 0 6px black shadow in a #1a1a1a track; the search ring
   // and divider #464646; charted rows #132042 over a #131313 rule, as is the row just above one;
-  // plain rows ruled #2b2b2b with no hover band; the column band #1a1a1a at 50%; a black seam; the
-  // chart grid #222222, not the #2b2b2b row rule (re-measured 2026-11-06 at 801 to 1916).
+  // plain rows with no hover band; the column band #1a1a1a at 50%; a black seam; the chart grid
+  // #222222, not the row rule (re-measured 2026-11-06 at 801 to 1916). The plain rows' rule is
+  // #303030, TradingView's --color-cold-gray-750 since early November (#2b2b2b until then;
+  // re-measured 2026-11-07 on JPM and AAOI at 1916 and 801).
   test("the dark view takes TradingView's black theme", async ({ page }) => {
     await installFinancialsMocks(page);
     await openStatements(page, 'STOCK:AAOI');
@@ -505,7 +507,7 @@ test.describe('signed in', () => {
     await expect(beforeCharted).toHaveCSS('border-bottom-color', 'rgb(19, 19, 19)');
     const plainRow = statementTable(page).locator('tr.fin-row:not(.is-charted):not(.before-charted)').first();
     const plainCell = plainRow.locator('td:not(.fin-fill)').last();
-    await expect(plainCell).toHaveCSS('border-bottom-color', 'rgb(43, 43, 43)');
+    await expect(plainCell).toHaveCSS('border-bottom-color', 'rgb(48, 48, 48)');
     await plainCell.hover();
     await expect(plainCell).toHaveCSS('background-color', 'rgb(0, 0, 0)');
     await expect(plainRow.locator('th.lead')).toHaveCSS('background-color', 'rgb(0, 0, 0)');
@@ -925,6 +927,123 @@ test.describe('signed in', () => {
     const pretaxEquity = rowByLabel(page, 'Pretax equity in earnings');
     await expect(pretaxEquity).toContainText('1.44');
     await expect(pretaxEquity).toContainText('2.03');
+  });
+
+  test("JPM, a bank, draws TradingView's banking template: its rows, five series and two YoY lines", async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await openStatements(page, 'STOCK:JPM');
+
+    // TradingView's banking rows (report_type banking), collapsed: the top-level rows with SEC
+    // figures, in TradingView's order (NYSE:JPM in-chart, 2026-11-01).
+    const bodyLabels = statementTable(page).locator('tbody tr.fin-row th.lead');
+    await expect(bodyLabels).toHaveText([
+      'Net revenue',
+      'Net interest income',
+      'Non-interest income',
+      'Provision for credit losses',
+      'Net revenue after provisions',
+      'Non-interest expense',
+      'Net operating profit',
+      'Non-operating income (expense)',
+      'Pretax income',
+      'Income tax expense',
+      'Net income from continuing operations',
+      'After tax other income/expense',
+      'Net income',
+      'Total revenue',
+      'Dilution adjustment',
+      'Preferred dividends',
+      'Diluted net income available to common stockholders',
+      'Basic EPS',
+      'Diluted EPS',
+      'Average basic shares outstanding',
+      'Diluted shares outstanding',
+    ]);
+    await expect(
+      financialsView(page).locator('.fin-legend').first().locator('.fin-chip'),
+    ).toHaveText([
+      'Net revenue',
+      'Net revenue after provisions',
+      'Net operating profit',
+      'Pretax income',
+      'Net income',
+    ]);
+    await expect(statementTable(page).locator('tr.fin-row.has-yoy th.lead')).toHaveText([
+      'Net revenue',
+      'Net income',
+    ]);
+    await expect(statementTable(page).locator('tr.fin-row.is-charted')).toHaveCount(5);
+    // FY2024 and FY2025 from SEC (TradingView's FactSet figure is 177.33 B for 2024).
+    await expect(rowByLabel(page, 'Net revenue')).toContainText('177.56');
+    await expect(rowByLabel(page, 'Net revenue')).toContainText('182.45');
+    // The participating securities' 344 M come out of Net income, as on TradingView (58.13 B).
+    await expect(rowByLabel(page, 'Net income')).toContainText('58.13');
+    await expect(rowByLabel(page, 'Net income')).toContainText(`${MINUS}2.32%`);
+    await financialsView(page)
+      .getByRole('button', { name: 'Show Net interest income breakdown' })
+      .click();
+    await expect(rowByLabel(page, 'Interest income')).toContainText('193.93');
+    await expect(rowByLabel(page, 'Interest expense')).toContainText(`${MINUS}101.35`);
+
+    await financialsView(page).getByRole('tab', { name: 'Balance sheet' }).click();
+    await expect(
+      financialsView(page).locator('.fin-legend').first().locator('.fin-chip'),
+    ).toHaveText(['Total assets', 'Total liabilities']);
+    await expect(statementTable(page).locator('tr.fin-row.has-yoy th.lead')).toHaveText([
+      'Total assets',
+      'Total liabilities',
+      'Total liabilities & equity',
+    ]);
+    await financialsView(page)
+      .getByRole('button', { name: 'Show Total liabilities breakdown' })
+      .click();
+    await expect(rowByLabel(page, 'Total deposits')).toContainText('2.41');
+    await expect(rowByLabel(page, 'Loan losses (actual)')).toContainText('10.52');
+    // TradingView's Quarterly balance sheet leaves its annual-only rows out.
+    await financialsView(page).getByRole('button', { name: 'Show Total assets breakdown' }).click();
+    await expect(rowByLabel(page, 'Interbank placements & reverse repos')).toBeVisible();
+    await financialsView(page).getByRole('button', { name: 'Quarterly' }).click();
+    await expect(rowByLabel(page, 'Total deposits')).toBeVisible();
+    await expect(rowByLabel(page, 'Interbank placements & reverse repos')).toHaveCount(0);
+    await expect(rowByLabel(page, 'Loan losses (actual)')).toHaveCount(0);
+    await financialsView(page).getByRole('button', { name: 'Annual' }).click();
+
+    await financialsView(page).getByRole('tab', { name: 'Cash flow' }).click();
+    await expect(
+      financialsView(page).locator('.fin-legend').first().locator('.fin-chip'),
+    ).toHaveText([
+      'Cash flow from operating activities',
+      'Cash flow from investing activities',
+      'Cash flow from financing activities',
+    ]);
+    await expect(rowByLabel(page, 'Net change in cash')).toContainText(`${MINUS}154.83`);
+    await expect(rowByLabel(page, 'Miscellaneous funds')).toContainText('0.00');
+    await financialsView(page)
+      .getByRole('button', { name: 'Show Cash flow from financing activities breakdown' })
+      .click();
+    await expect(rowByLabel(page, 'Issuance/retirement of stock (net)')).toContainText(
+      `${MINUS}26.18`,
+    );
+    await expect(rowByLabel(page, 'Issuance/retirement of debt (net)')).toContainText('102.58');
+  });
+
+  test('a bank whose quote is not ready yet draws the industrial rows', async ({ page }) => {
+    const jpm = readFinancialsFixture('jpm') as { sections: Record<string, unknown> };
+    await installFinancialsMocks(page, {
+      financials: (route) =>
+        fulfilFinancialsJson(route, {
+          ...jpm,
+          sections: { ...jpm.sections, quote: 'unavailable' },
+        }),
+    });
+    await openStatements(page, 'STOCK:JPM');
+
+    await expect(statementTable(page).locator('tbody tr.fin-row th.lead').first()).toHaveText(
+      'Total revenue',
+    );
+    await expect(rowByLabel(page, 'Net revenue')).toHaveCount(0);
   });
 
   test("a depositary receipt reads TradingView's headline rows per ADR", async ({ page }) => {

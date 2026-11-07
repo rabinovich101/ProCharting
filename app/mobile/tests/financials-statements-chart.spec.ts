@@ -183,6 +183,7 @@ test('the pagers page seven periods; Later is disabled on the newest page', asyn
       statement: 'income',
       period: 'annual',
       isDepositaryReceipt: false,
+      template: 'industrial',
     }),
   );
   const window = resolvePageWindow(columns.length, 1);

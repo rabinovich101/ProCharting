@@ -8,6 +8,7 @@ import {
   listPeriodModes,
   listStatementKinds,
   findTradingViewYearShift,
+  readStatementTemplate,
 } from '../features/financials/lib/statement-view-model.ts';
 import {
   buildBarPath,
@@ -21,6 +22,7 @@ import type {
   StatementKind,
   StatementTableModel,
   StatementTableRow,
+  StatementTemplate,
 } from '../features/financials/types.ts';
 import type { FinancialsReady } from '../types/financials.ts';
 
@@ -44,8 +46,9 @@ const buildModel = (
   statement: StatementKind,
   period: FinancialsPeriodMode,
   isDepositaryReceipt = false,
+  template: StatementTemplate = readStatementTemplate(response),
 ): StatementTableModel =>
-  buildStatementTableModel({ response, statement, period, isDepositaryReceipt });
+  buildStatementTableModel({ response, statement, period, isDepositaryReceipt, template });
 
 const findRow = (model: StatementTableModel, id: string): StatementTableRow => {
   const row = model.rows.find((candidate) => candidate.id === id);
@@ -667,8 +670,238 @@ test("a multi-class issuer's TradingView rows join SEC periods across TradingVie
     statement: 'income',
     period: 'annual',
     isDepositaryReceipt: false,
+    template: 'industrial',
   });
   const diluted = model.rows.find((row) => row.id === 'earnings-per-share-diluted')!;
   assert.equal(diluted.cells[0]!.value, 2.5);
   assert.equal(diluted.badgeSource, 'tradingview');
+});
+
+// ---------------------------------------------------------------------------------------------
+// TradingView's banking template (JPM)
+// ---------------------------------------------------------------------------------------------
+
+const jpm = loadResponse('jpm');
+
+test("the template is TradingView's report_type: banking for JPM, industrial otherwise", () => {
+  assert.equal(jpm.quote?.layout?.reportType, 'banking');
+  assert.equal(readStatementTemplate(jpm), 'banking');
+  assert.equal(readStatementTemplate(aaoi), 'industrial');
+  assert.equal(readStatementTemplate(brk), 'industrial');
+  const withReportType = (reportType: string | null): FinancialsReady => {
+    const quote = structuredClone(jpm.quote!);
+    quote.layout = { ...quote.layout!, reportType } as typeof quote.layout;
+    return { ...jpm, quote };
+  };
+  // SCHW is 'other' and PGR 'insurance': this product has only the banking template.
+  for (const reportType of ['other', 'insurance', 'industrial', null]) {
+    assert.equal(
+      readStatementTemplate(withReportType(reportType)),
+      'industrial',
+      String(reportType),
+    );
+  }
+  // The quote not ready, failed, or stored before its revision 3: industrial until it arrives.
+  assert.equal(
+    readStatementTemplate({ ...jpm, sections: { ...jpm.sections, quote: 'pending' } }),
+    'industrial',
+  );
+  assert.equal(
+    readStatementTemplate({ ...jpm, sections: { ...jpm.sections, quote: 'failed' } }),
+    'industrial',
+  );
+  const { layout: _layout, ...withoutLayout } = jpm.quote!;
+  assert.equal(
+    readStatementTemplate({ ...jpm, quote: { ...withoutLayout, contentRevision: 2 } }),
+    'industrial',
+  );
+});
+
+test('JPM banking income: TradingView rows, the five-series chart and two YoY lines', () => {
+  const model = buildModel(jpm, 'income', 'annual');
+  assert.equal(model.source, 'sec');
+  // 32 of TradingView's 50 rows have SEC figures; the others are hidden as rows with no value.
+  assert.deepEqual(
+    model.rows.map((row) => `${'  '.repeat(row.depth)}${row.label}`),
+    [
+      'Net revenue',
+      'Net interest income',
+      '  Interest income',
+      '    Interest Income - loans',
+      '    Other interest income',
+      '  Interest expense',
+      '    Interest expense - deposits',
+      '    Interest expense - interbank funds',
+      '    Other interest expense',
+      'Non-interest income',
+      '  Trading account income',
+      'Provision for credit losses',
+      'Net revenue after provisions',
+      'Non-interest expense',
+      '  Labor & related expense',
+      '  Depreciation and amortization',
+      '  Other operating expenses',
+      'Net operating profit',
+      'Non-operating income (expense)',
+      'Pretax income',
+      'Income tax expense',
+      'Net income from continuing operations',
+      'After tax other income/expense',
+      'Net income',
+      'Total revenue',
+      'Dilution adjustment',
+      'Preferred dividends',
+      'Diluted net income available to common stockholders',
+      'Basic EPS',
+      'Diluted EPS',
+      'Average basic shares outstanding',
+      'Diluted shares outstanding',
+    ],
+  );
+  assert.deepEqual(
+    model.chartSeries.map((series) => [series.label, series.colorVar]),
+    [
+      ['Net revenue', '--viz-series-1'],
+      ['Net revenue after provisions', '--viz-series-2'],
+      ['Net operating profit', '--viz-series-3'],
+      ['Pretax income', '--viz-series-4'],
+      ['Net income', '--viz-series-5'],
+    ],
+  );
+  assert.deepEqual(
+    model.rows.filter((row) => row.hasYoy).map((row) => row.label),
+    ['Net revenue', 'Net income'],
+  );
+  // FY2024, FY2025 and TTM. TradingView: 177.33 B and 181.17 B (FactSet's net revenue), 92.58 B and
+  // 95.44 B, −10.68 B and −14.21 B.
+  assert.deepEqual(cellTexts(findRow(model, 'bank-net-revenue')), [
+    '177.56 B',
+    '182.45 B',
+    '199.41 B',
+  ]);
+  assert.deepEqual(cellTexts(findRow(model, 'bank-net-interest-income')).slice(0, 2), [
+    '92.58 B',
+    '95.44 B',
+  ]);
+  assert.deepEqual(cellTexts(findRow(model, 'bank-provision')).slice(0, 2), [
+    '−10.68 B',
+    '−14.21 B',
+  ]);
+  assert.deepEqual(cellTexts(findRow(model, 'bank-preferred-dividends')).slice(0, 2), [
+    '1.26 B',
+    '1.10 B',
+  ]);
+  assert.equal(yoyTexts(findRow(model, 'bank-net-revenue'))[1], '+2.75%');
+  // The participating securities come out of Net income, as on TradingView: −344 M and −268 M,
+  // then 58.13 B and 56.78 B with its −2.32%.
+  assert.deepEqual(cellTexts(findRow(model, 'bank-after-tax-other-income')).slice(0, 2), [
+    '−344.00 M',
+    '−268.00 M',
+  ]);
+  assert.deepEqual(cellTexts(findRow(model, 'bank-net-income')).slice(0, 2), [
+    '58.13 B',
+    '56.78 B',
+  ]);
+  assert.equal(yoyTexts(findRow(model, 'bank-net-income'))[1], '−2.32%');
+});
+
+test('JPM banking balance sheet and cash flow: their charted and YoY rows', () => {
+  const balance = buildModel(jpm, 'balance', 'annual');
+  assert.deepEqual(
+    balance.chartSeries.map((series) => series.label),
+    ['Total assets', 'Total liabilities'],
+  );
+  assert.deepEqual(
+    balance.rows.filter((row) => row.hasYoy).map((row) => row.label),
+    ['Total assets', 'Total liabilities', 'Total liabilities & equity'],
+  );
+  assert.deepEqual(cellTexts(findRow(balance, 'bank-total-deposits')), ['2.41 T', '2.56 T']);
+  // The year's write-offs, TradingView's 10.52 B and 12.04 B, in Annual only; TradingView's
+  // Quarterly balance sheet has neither them nor Interbank placements & reverse repos.
+  assert.deepEqual(cellTexts(findRow(balance, 'bank-loan-losses')), ['10.52 B', '12.04 B']);
+  const quarterlyBalance = buildModel(jpm, 'balance', 'quarterly');
+  for (const id of ['bank-loan-losses', 'bank-interbank-placements', 'bank-federal-funds-sold']) {
+    assert.equal(
+      quarterlyBalance.rows.some((row) => row.id === id),
+      false,
+      id,
+    );
+  }
+  assert.ok(quarterlyBalance.rows.some((row) => row.id === 'bank-total-deposits'));
+  const cashFlow = buildModel(jpm, 'cash-flow', 'annual');
+  assert.deepEqual(
+    cashFlow.chartSeries.map((series) => series.label),
+    [
+      'Cash flow from operating activities',
+      'Cash flow from investing activities',
+      'Cash flow from financing activities',
+    ],
+  );
+  // Free cash flow carries TradingView's YoY line too, but JPM's has no SEC figure.
+  assert.deepEqual(
+    cashFlow.rows.filter((row) => row.hasYoy).map((row) => row.label),
+    [
+      'Cash flow from operating activities',
+      'Cash flow from investing activities',
+      'Cash flow from financing activities',
+    ],
+  );
+  assert.equal(
+    cashFlow.rows.some((row) => row.id === 'bank-free-cash-flow'),
+    false,
+  );
+  assert.deepEqual(cellTexts(findRow(cashFlow, 'bank-other-financing-activities')).slice(0, 2), [
+    '−1.47 B',
+    '−2.42 B',
+  ]);
+  // TradingView's stock line counts the preferred redemptions, its debt line is what the other
+  // financing lines leave, and Miscellaneous funds is 0.00.
+  assert.deepEqual(cellTexts(findRow(cashFlow, 'bank-stock-issuance-retirement')).slice(0, 2), [
+    '−26.18 B',
+    '−31.59 B',
+  ]);
+  assert.deepEqual(cellTexts(findRow(cashFlow, 'bank-debt-issuance-retirement')).slice(0, 2), [
+    '102.58 B',
+    '167.00 B',
+  ]);
+  assert.deepEqual(cellTexts(findRow(cashFlow, 'bank-miscellaneous-funds')), [
+    '0.00',
+    '0.00',
+    '0.00',
+  ]);
+  // TradingView prints Change in deposits' years and quarters but no TTM.
+  assert.deepEqual(cellTexts(findRow(cashFlow, 'bank-change-in-deposits')), [
+    '3.30 B',
+    '153.17 B',
+    '—',
+  ]);
+  const quarterlyDeposits = findRow(
+    buildModel(jpm, 'cash-flow', 'quarterly'),
+    'bank-change-in-deposits',
+  );
+  assert.deepEqual(cellTexts(quarterlyDeposits).slice(-3), ['120.39 B', '29.00 B', '—']);
+});
+
+test('banking asked for without banking rows, or not asked for, draws the industrial rows', () => {
+  for (const statement of ['income', 'balance', 'cash-flow'] as const) {
+    // A 'banking' report_type whose SEC document has no banking rows (an untagged anchor).
+    const { bankStatements: _bank, ...industrialOnly } = jpm.statements!;
+    const noBankRows = { ...jpm, statements: industrialOnly };
+    assert.deepEqual(
+      buildModel(noBankRows, statement, 'annual', false, 'banking'),
+      buildModel(jpm, statement, 'annual', false, 'industrial'),
+      statement,
+    );
+    assert.deepEqual(
+      buildModel(aaoi, statement, 'annual', false, 'banking'),
+      buildModel(aaoi, statement, 'annual', false, 'industrial'),
+      statement,
+    );
+  }
+  const industrial = buildModel(jpm, 'income', 'annual', false, 'industrial');
+  assert.equal(industrial.rows[0]?.id, 'total-revenue');
+  assert.deepEqual(
+    industrial.chartSeries.map((series) => series.label),
+    ['Total revenue', 'Pretax income', 'Net income'],
+  );
 });

@@ -150,7 +150,7 @@ colors-financials:
   fin-ink-soft: "#b8b8b8"
   fin-ink-muted: "#8c8c8c"
   fin-ink-faint: "#555555"
-  fin-rule: "#2b2b2b"
+  fin-rule: "#303030"
   fin-rule-strong: "#464646"
   fin-rule-soft: "#1a1a1a"
   fin-chart-grid: "#222222"
@@ -4366,7 +4366,9 @@ not on a route of its own.
   measured neutrals in both themes:
   - dark is TradingView's black theme (re-measured 2026-10-27 at windows 1301 and 1916, AAOI,
     AAPL, KO and SPY): page `#000000`; ink `#b8b8b8`, muted `#8c8c8c`, faint `#555555`; rules
-    `#2b2b2b`, and `#464646` for the search ring, the tab bar divider, the pagers, the menus'
+    `#303030` (TradingView's `--color-cold-gray-750`, `#2b2b2b` until early November;
+    re-measured 2026-11-07 on JPM, AAOI and KO at 1916 and 801), and `#464646` for the search
+    ring, the tab bar divider, the pagers, the menus'
     separators and the holdings head; fills `#1a1a1a` and `#2b2b2b`; charted rows `#132042`,
     each with a `#131313` rule (`fin-row-highlight-rule`), as is the row just above one; the
     quiet card `#131313`; the column band `#1a1a1a` at 50%; YoY `#089981` / `#f23645`; links
@@ -4694,9 +4696,9 @@ and 767 where a rule steps).
 
 - The grid tone is `fin-chart-grid` on every chart: `#f2f2f2`, and `#222222` in dark (TradingView's
   `--color-cold-gray-800`, re-measured 2026-11-06 at 801, 1101, 1301 and 1916; it read `#1a1a1a`
-  on 2026-10-31), under the `#2b2b2b` row rules.
+  on 2026-10-31), under the `#303030` row rules (re-measured 2026-11-07 at 1916 and 801).
 - Row rules come in two tones in dark, as TradingView's: the statement tables and the payout
-  history keep `fin-rule` (`#2b2b2b`), and the fund's Returns, Top 10, What's in the fund,
+  history keep `fin-rule` (`#303030`), and the fund's Returns, Top 10, What's in the fund,
   Breakdown by region and Holdings rows take `fin-rule-soft` (`#1a1a1a`; re-measured 2026-10-31
   on SPY at 1916). Both are `#f2f2f2` in light. The Holdings head keeps `fin-rule-strong`.
 - Card charts: five grid rules, TradingView's 1px rule boxes centred on 7.5/40/72.5/105/137.5 as
@@ -5007,6 +5009,17 @@ public earnings pages):
 
 **Statement table**
 
+- Template (`financials-statements.html`, the bank section): TradingView's banking rows for a
+  bank, chosen by its `report_type`, else the industrial rows. Banking charts Net revenue, Net
+  revenue after provisions, Net operating profit, Pretax income and Net income (series 1–5), with
+  YoY on Net revenue and Net income; the balance sheet charts Total assets and Total liabilities,
+  with YoY on those and Total liabilities & equity; the cash flow charts its three totals, with
+  YoY on them and Free cash flow (NYSE:JPM, measured 2026-11-01). The rows TradingView's template
+  has no quarterly field for (19, among them Interbank placements & reverse repos and the two
+  loan-loss rows) are left out of the Quarterly tables, as on TradingView (JPM Quarterly: 49, 64 and
+  42 rows, 2026-11-06). Change in deposits and Change in loans print their years and quarters and
+  — under TTM, as TradingView's do (JPM and BAC, 2026-11-07). The industrial template keeps its rows
+  above. Geometry, rules and states are the same for both.
 - Header: sticky, 48px plus two rules. A row control that takes keyboard focus under it, as when
   Shift+Tab goes back up a scrolled table, scrolls clear of the header with its focus ring
   (WCAG 2.4.11). The header's own period links never scroll the table vertically. A period link
@@ -5116,7 +5129,7 @@ revision 2: websocket fields plus the symbol-description About).
 
 | Surface | Source | Rows that differ, and their treatment |
 | --- | --- | --- |
-| Statements (10-K/10-Q filers) | SEC companyfacts | Per-share rows of multi-class issuers (BRK.A/B, GOOG/L): TradingView per class, badged |
+| Statements (10-K/10-Q filers) | SEC companyfacts | Per-share rows of multi-class issuers (BRK.A/B, GOOG/L): TradingView per class, badged. The template is TradingView's: when its quote document's `report_type` is `banking` and the SEC document has the banking rows (JPM), the tables draw TradingView's banking rows (50 income, 81 balance sheet, 43 cash flow, its labels, order and parents) with its charted and YoY rows (`financials-statements.html`, the bank section); every other type, and a bank while its quote is pending or unavailable, the industrial rows. The template is a classification, never a figure: every value stays SEC's |
 | Statements (20-F, ADR, OTC, no CIK) | TradingView headline history | A "USD · per ADR" note row for ADRs |
 | Statistics (10-K/10-Q filers), the Current column included | Computed: SEC statements, SEC share counts, lake closes | Free float, Number of employees, Number of shareholders: no SEC history. Current only, from TradingView, badged; history shows —. The six forward rows are TradingView's forward ratios from its quote websocket, badged "TV" ("Forward ratio from TradingView"); history is TradingView's own basis, so the EV rows do not recompose from this table's EV. Current re-prices them at the settled close on TradingView's share count over the websocket's next-twelve-month estimates; Price to earnings forward Current differs from TradingView's, which uses the previous session's close. The rows are present only once the quote document is ready, and absent while it is pending or unavailable |
 | Statistics (20-F, ADR, OTC, no CIK) | TradingView headline history and lake closes | Computed rows only; the others, the six forward rows included, are hidden. Current-only rows show — in history. No badges. The "USD · per ADR" note row for ADRs |
@@ -5331,6 +5344,31 @@ revision 2: websocket fields plus the symbol-description About).
   current assets keeps free cash flow empty when it tags no capex (SEC content revision 5),
   because TradingView rearranges a bank's operating cash flow (JPM 2024–2025: 79.41 and
   100.87 B there, −42.01 and −147.78 B filed).
+- A bank's statements (the banking template) show SEC figures, so FactSet's moves are not copied
+  (JPM 2024, TradingView then ours): Non-interest income 84.75 / 84.97 B, Net revenue 177.33 /
+  177.56 B, Non-interest expense −90.83 / −91.80 B, Net operating profit 75.82 / 75.08 B, Total
+  revenue 278.68 / 278.91 B and Other interest income 51.78 / 101.58 B. Net interest income and
+  interest income equal TradingView's for every bank sampled; non-interest income, and with it Net
+  revenue and Total revenue, almost never does. A breakdown row reads a us-gaap concept only where
+  the concept is TradingView's line on every sampled bank (the concept test in
+  docs/architecture/financials.md, Banking template figures), so rows whose concept is another
+  line on some bank stay empty even where it was TradingView's JPM figure: the interbank,
+  securities and deposits-with-banks interest, realized gains, other operating income, equipment
+  expense, cash & due from banks, securities bought under resale, interest receivables and
+  deferred tax assets. TradingView's rearranged operating and investing cash flows (79.41 B and −284.83 B
+  against the filed −42.01 B and −163.40 B) stay the filed ones, so Free cash flow stays empty for
+  a bank without a capex. Where SEC figures give TradingView's own arithmetic, the rows follow it:
+  After tax other income/expense is the earnings allocated to participating securities, taken out
+  of Net income (58.13 B, the filed 58.47 B less 344 M), the stock line counts preferred
+  redemptions, the debt line is what the other financing lines leave and Miscellaneous funds what
+  the sections leave of the net change (0.00). Rows with no SEC figure are hidden: Unusual
+  income/expense, the security, loan and borrowing breakdowns and five of the seven regulatory
+  capital rows, which no us-gaap concept carries, Trust income and Fee & commission Income, whose
+  concepts miss TradingView on every sampled bank, and the rows the concept test refuses (JPM
+  shows 32 of TradingView's 50 income rows, 26 of 81 and 15 of 43). A row whose parent is hidden hangs from its nearest shown ancestor (JPM's Interbank
+  placements & reverse repos under Total assets); TradingView keeps every template row in place,
+  which is not built yet for any template. The other and insurance templates (SCHW, PGR) are not
+  built: those companies get the industrial rows.
 - A statement row with no value in any period is hidden, and a kept row whose parent rows are
   hidden hangs from its nearest kept ancestor. TradingView keeps every template row (— or 0.00)
   and its nesting. BRK.B tags no operating income, so its Non-operating income rows are empty here

@@ -7,6 +7,7 @@ import pg from 'pg';
 
 import {
   FINANCIALS_SCHEMA_VERSION,
+  SEC_STATEMENTS_CONTENT_REVISION,
   TRADINGVIEW_FUND_CONTENT_REVISION,
   TRADINGVIEW_FUND_SERIES_CONTENT_REVISION,
   TRADINGVIEW_QUOTE_CONTENT_REVISION,
@@ -1340,21 +1341,22 @@ await test(
                 [APPLE_CIK],
               )
             ).rows[0] as { revision: string | null; has_rows: boolean };
-          assert.deepEqual(await readRevision(), { revision: '5', has_rows: true });
-          // A document written by the revision 4 release, with the filer's accession current: the
-          // state of every ready document on the revision 5 deploy.
+          const currentRevision = String(SEC_STATEMENTS_CONTENT_REVISION);
+          assert.deepEqual(await readRevision(), { revision: currentRevision, has_rows: true });
+          // A document written by the previous release, with the filer's accession current: the
+          // state of every ready document on the deploy that bumps the content revision.
           await db.query(
             `update public.financials_documents
-                set document = jsonb_set(document, '{contentRevision}', '4'),
+                set document = jsonb_set(document, '{contentRevision}', $2::jsonb),
                     content_hash = repeat('0', 64)
               where source = 'sec-statements' and entity_key = $1`,
-            [APPLE_CIK],
+            [APPLE_CIK, String(SEC_STATEMENTS_CONTENT_REVISION - 1)],
           );
           await requestRefresh('AAPL', 'NASDAQ');
           sec.requests.length = 0;
           await runPass();
           assert.deepEqual(sec.requests, [submissions, companyFacts]);
-          assert.deepEqual(await readRevision(), { revision: '5', has_rows: true });
+          assert.deepEqual(await readRevision(), { revision: currentRevision, has_rows: true });
 
           // A document written before revision 2 (its own text, so its own hash).
           const downgrade = `update public.financials_documents
@@ -1366,7 +1368,7 @@ await test(
           sec.requests.length = 0;
           await runPass();
           assert.deepEqual(sec.requests, [submissions, companyFacts]);
-          assert.deepEqual(await readRevision(), { revision: '5', has_rows: true });
+          assert.deepEqual(await readRevision(), { revision: currentRevision, has_rows: true });
 
           await requestRefresh('AAPL', 'NASDAQ');
           sec.requests.length = 0;
@@ -1386,7 +1388,7 @@ await test(
           // Restore the current document for the tests after this one.
           await requestRefresh('AAPL', 'NASDAQ');
           await runPass();
-          assert.deepEqual(await readRevision(), { revision: '5', has_rows: true });
+          assert.deepEqual(await readRevision(), { revision: currentRevision, has_rows: true });
         },
       );
 

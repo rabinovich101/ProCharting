@@ -13,6 +13,7 @@ import {
   describeFundHoldingsAsOf,
   describeFundHoldingsTotal,
   readFundDocumentState,
+  readStatementTemplate,
 } from '../features/financials/lib/financials-view-models.ts';
 
 // Plain Node resolves these exactly as Metro does: relative `.ts` paths, no `@/` alias.
@@ -24,6 +25,7 @@ test("the website's statement and overview models run from the native app", () =
     statement: 'income',
     period: 'annual',
     isDepositaryReceipt: false,
+    template: readStatementTemplate(aapl),
   });
   assert.equal(table.source, 'sec');
   assert.deepEqual(
@@ -135,4 +137,55 @@ test('on an engine without Intl.DisplayNames (Hermes) countries keep their Engli
   assert.equal(readFundGeographyLabel('59'), 'Global');
   assert.equal(readFundGeographyLabel('QQ'), null);
   assert.equal(readFundGeographyLabel('__proto__'), null);
+});
+
+test("JPM's statements follow TradingView's banking template on native too", () => {
+  const jpm = loadReadyFixture('jpm');
+  assert.equal(readStatementTemplate(jpm), 'banking');
+  const table = buildStatementTableModel({
+    response: jpm,
+    statement: 'income',
+    period: 'annual',
+    isDepositaryReceipt: false,
+    template: readStatementTemplate(jpm),
+  });
+  assert.equal(table.rows[0]?.label, 'Net revenue');
+  assert.deepEqual(
+    table.chartSeries.map((series) => series.label),
+    [
+      'Net revenue',
+      'Net revenue after provisions',
+      'Net operating profit',
+      'Pretax income',
+      'Net income',
+    ],
+  );
+  // TradingView's 58.13 B (2024): the participating securities come out as after-tax other.
+  assert.equal(table.rows.find((row) => row.id === 'bank-net-income')?.cells[0]?.text, '58.13 B');
+  // The annual-only rows are not in the Quarterly balance sheet, as on TradingView's phone pages.
+  const quarterly = buildStatementTableModel({
+    response: jpm,
+    statement: 'balance',
+    period: 'quarterly',
+    isDepositaryReceipt: false,
+    template: readStatementTemplate(jpm),
+  });
+  assert.equal(
+    quarterly.rows.some((row) => row.id === 'bank-interbank-placements'),
+    false,
+  );
+  // Change in deposits prints its years and — under TTM, as TradingView's phone pages.
+  const cashFlow = buildStatementTableModel({
+    response: jpm,
+    statement: 'cash-flow',
+    period: 'annual',
+    isDepositaryReceipt: false,
+    template: readStatementTemplate(jpm),
+  });
+  assert.deepEqual(
+    cashFlow.rows
+      .find((row) => row.id === 'bank-change-in-deposits')
+      ?.cells.map((cell) => cell.text),
+    ['3.30 B', '153.17 B', '—'],
+  );
 });

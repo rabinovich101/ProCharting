@@ -642,5 +642,14 @@
         "revision4Hash": "c97564c722367f22d2127a89e1f912d32598bc05756c05fb7b83fafece6adf97"
       }
     }
+  },
+  "revision6": {
+    "changes": [
+      "bankStatements: TradingView's banking template, written for a filer with total deposits, net interest income and non-interest income; the statements, periods and supplementary rows do not move"
+    ],
+    "bankHashes": {
+      "jpm": "1cd70573ff30b169141b74a86123131d18d0f520d8a8dc8206ff2135276567bd",
+      "jpm+multi": "9dae18bd2f34f88e30af1cd75e945d82806be02bcbb43f06983ce4d5644e58da"
+    }
   }
 }

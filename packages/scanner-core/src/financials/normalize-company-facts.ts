@@ -27,6 +27,8 @@ import {
   type StatementRowUnit,
 } from './document.ts';
 import {
+  BANK_ROW_DEFINITIONS,
+  BANK_TEMPLATE_ANCHOR_ROW_IDS,
   EQUITY_STATEMENT_SHARES_SOURCE,
   isConceptSource,
   LISTED_CLASS_SHARES_SOURCE,
@@ -138,6 +140,7 @@ const DERIVATION_RANK: Record<PeriodDerivation, number> = {
 };
 
 const ROW_BY_ID = new Map(STATEMENT_ROW_DEFINITIONS.map((row) => [row.id, row]));
+const BANK_ROW_BY_ID = new Map(BANK_ROW_DEFINITIONS.map((row) => [row.id, row]));
 
 const listSourceConcepts = (source: RowSource): string[] => {
   if (typeof source === 'string') return [source];
@@ -147,20 +150,27 @@ const listSourceConcepts = (source: RowSource): string[] => {
     .filter((term) => isConceptSource(term));
 };
 
-/** Every concept the map reads, with the unit and measure of the row that reads it. */
-const CONCEPT_USES: ReadonlyMap<string, ConceptUse> = new Map(
-  STATEMENT_ROW_DEFINITIONS.flatMap((row) =>
-    row.sources.flatMap((source) =>
-      listSourceConcepts(source).map((concept): [string, ConceptUse] => [
-        concept,
-        {
-          unit: row.unit,
-          measure: row.statement === 'balance' ? 'instant' : 'flow',
-        },
-      ]),
+/** Every concept the rows read, with the unit and measure of the row that reads it. */
+const listConceptUses = (
+  rows: readonly StatementRowDefinition[],
+): ReadonlyMap<string, ConceptUse> =>
+  new Map(
+    rows.flatMap((row) =>
+      row.sources.flatMap((source) =>
+        listSourceConcepts(source).map((concept): [string, ConceptUse] => [
+          concept,
+          {
+            unit: row.unit,
+            measure: row.measure ?? (row.statement === 'balance' ? 'instant' : 'flow'),
+          },
+        ]),
+      ),
     ),
-  ),
-);
+  );
+
+const CONCEPT_USES = listConceptUses(STATEMENT_ROW_DEFINITIONS);
+/** The banking rows' own concepts, read apart from `CONCEPT_USES` (`createBankConceptReader`). */
+const BANK_CONCEPT_USES = listConceptUses(BANK_ROW_DEFINITIONS);
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -1189,6 +1199,16 @@ const dropEqualPeriods = (series: Series, others: readonly Series[]): Series => 
   ),
 });
 
+const dropPeriodsWithFigure = (series: Series, other: Series): Series => ({
+  annual: new Map([...series.annual].filter(([key]) => !other.annual.get(key)?.value)),
+  quarterly: new Map([...series.quarterly].filter(([key]) => !other.quarterly.get(key)?.value)),
+});
+
+const dropZeroPeriods = (series: Series): Series => ({
+  annual: new Map([...series.annual].filter(([, cell]) => cell.value !== 0)),
+  quarterly: new Map([...series.quarterly].filter(([, cell]) => cell.value !== 0)),
+});
+
 interface ConceptReader {
   /** One concept's values, each quarter recovered from that concept's own facts. */
   readConcept: (concept: string, statement: StatementKind) => Series;
@@ -1200,7 +1220,15 @@ interface SeriesResolver {
   resolveRow: (rowId: string) => Series;
 }
 
-const createSeriesResolver = (reader: ConceptReader): SeriesResolver => {
+/**
+ * Resolves `rowById`'s rows from `reader`'s concepts. A row id it does not hold goes to
+ * `fallback`: the banking rows read the industrial rows they name from the industrial resolver.
+ */
+const createSeriesResolver = (
+  reader: ConceptReader,
+  rowById: ReadonlyMap<string, StatementRowDefinition> = ROW_BY_ID,
+  fallback?: SeriesResolver,
+): SeriesResolver => {
   const rows = new Map<string, Series>();
   const resolving = new Set<string>();
 
@@ -1211,7 +1239,7 @@ const createSeriesResolver = (reader: ConceptReader): SeriesResolver => {
     if (formula.whenRowFilled !== undefined && !hasAnyPeriod(resolveRow(formula.whenRowFilled))) {
       return createSeries();
     }
-    return combineSeries(
+    const combined = combineSeries(
       formula.formula.map((term): FormulaInput => {
         const { source, factor, required } = parseFormulaTerm(term);
         const series = isConceptSource(source)
@@ -1221,6 +1249,9 @@ const createSeriesResolver = (reader: ConceptReader): SeriesResolver => {
       }),
       formula.sameFiling === true,
     );
+    return formula.whereRowZeroOrEmpty === undefined
+      ? combined
+      : dropPeriodsWithFigure(combined, resolveRow(formula.whereRowZeroOrEmpty));
   };
 
   /**
@@ -1261,11 +1292,15 @@ const createSeriesResolver = (reader: ConceptReader): SeriesResolver => {
   const resolveRow = (rowId: string): Series => {
     const cached = rows.get(rowId);
     if (cached) return cached;
-    const row = ROW_BY_ID.get(rowId);
+    const row = rowById.get(rowId);
+    if (!row && fallback) return fallback.resolveRow(rowId);
     // A cycle or an unknown id is a map error (a test guards against both); answer empty.
     if (!row || resolving.has(rowId)) return createSeries();
     resolving.add(rowId);
-    const merged = mergeFirstAvailable(listCandidates(row));
+    const candidates = listCandidates(row);
+    const merged = mergeFirstAvailable(
+      row.zeroIsEmpty ? candidates.map((candidate) => dropZeroPeriods(candidate)) : candidates,
+    );
     const series = dropEqualPeriods(
       dropExcludedPeriods(
         keepRequiredPeriods(
@@ -1449,7 +1484,7 @@ const buildQuarterlyPeriods = (
 
 /** Concepts a row can read, in the order its sources name them (formulas expanded). */
 const listRowConcepts = (rowId: string, visited = new Set<string>()): string[] => {
-  const row = ROW_BY_ID.get(rowId);
+  const row = BANK_ROW_BY_ID.get(rowId) ?? ROW_BY_ID.get(rowId);
   if (!row || visited.has(rowId)) return [];
   visited.add(rowId);
   return row.sources.flatMap((source) => {
@@ -1498,10 +1533,13 @@ const buildStatementRow = (
   calendar: FiscalCalendar,
 ): StatementRow => {
   const annual = annualSlots.map((slot) => series.annual.get(slot.yearEnd)?.value ?? null);
-  const quarterlyCells = quarterlySlots.map((slot) => series.quarterly.get(slot.key) ?? null);
+  const quarterlyCells = quarterlySlots.map((slot) =>
+    row.annualOnly ? null : (series.quarterly.get(slot.key) ?? null),
+  );
   const quarterly = quarterlyCells.map((cell) => cell?.value ?? null);
   const used = new Set<string>();
-  for (const cell of [...series.annual.values(), ...series.quarterly.values()]) {
+  const quarterlyUsed = row.annualOnly ? [] : series.quarterly.values();
+  for (const cell of [...series.annual.values(), ...quarterlyUsed]) {
     cell.concepts.forEach((concept) => used.add(concept));
   }
   return {
@@ -1512,7 +1550,10 @@ const buildStatementRow = (
     annual,
     quarterly,
     quarterlyDerivation: quarterlyCells.map((cell) => cell?.derivation ?? null),
-    trailing: computeTrailing(row, quarterly, annual, quarterlySlots, calendar),
+    trailing:
+      row.annualOnly || row.noTrailing
+        ? null
+        : computeTrailing(row, quarterly, annual, quarterlySlots, calendar),
     concepts: [...new Set(listRowConcepts(row.id))].filter((concept) => used.has(concept)),
   };
 };
@@ -1680,6 +1721,66 @@ const createConceptReader = (
     readChain: (concepts, statement) =>
       readCached(`${statement}|${concepts.join(',')}`, () => {
         const use = CONCEPT_USES.get(concepts[0]);
+        const chain = concepts.flatMap((concept) => flowSlots.get(concept) ?? []);
+        if (!use || chain.length !== concepts.length) return createSeries();
+        return buildFlowSeries(mergeChainSlots(chain), use, statement, history);
+      }),
+  };
+};
+
+/**
+ * The banking rows' own concepts (`BANK_CONCEPT_USES`), read on the statements' calendar without
+ * voting in it, as the supplementary rows are: flow facts take the restatement cutoff and slot
+ * into a scratch ledger, instants land on the quarter ends the statement rows agreed.
+ */
+const createBankConceptReader = (
+  facts: Record<string, unknown>,
+  currency: string,
+  ledger: Ledger,
+  keepInCutoff: (facts: readonly CompanyFact[]) => CompanyFact[],
+): ConceptReader => {
+  const scratch: Ledger = {
+    calendar: ledger.calendar,
+    quarters: new Map(),
+    quarterKeysByEnd: new Map(),
+    yearStartVotes: new Map(),
+  };
+  const flowSlots = new Map<string, Map<number, FiscalYearSlots<CompanyFact>>>();
+  const instants = new Map<string, CompanyFact[]>();
+  const filedFlowFacts: CompanyFact[] = [];
+  for (const [concept, use] of BANK_CONCEPT_USES) {
+    const read = readConceptFacts(facts, concept, resolveUnitKey(use.unit, currency));
+    if (use.measure === 'instant') {
+      instants.set(concept, keepLatestFiled(read));
+      continue;
+    }
+    const list = keepInCutoff(dropInconsistentQuarterNotes(read));
+    const slotsByYear = new Map<number, FiscalYearSlots<CompanyFact>>();
+    keepLatestFiled(list).forEach((fact) => slotFlowFact(scratch, slotsByYear, fact));
+    flowSlots.set(concept, slotsByYear);
+    filedFlowFacts.push(...list);
+  }
+  const history = createFactHistory(filedFlowFacts);
+  const cache = new Map<string, Series>();
+  const readCached = (key: string, build: () => Series): Series => {
+    const known = cache.get(key);
+    if (known) return known;
+    const series = build();
+    cache.set(key, series);
+    return series;
+  };
+  return {
+    readConcept: (concept, statement) =>
+      readCached(`${statement}|${concept}`, () => {
+        const use = BANK_CONCEPT_USES.get(concept);
+        const slots = flowSlots.get(concept);
+        if (!use) return createSeries();
+        if (slots) return buildFlowSeries(slots, use, statement, history);
+        return buildInstantSeries(instants.get(concept) ?? [], ledger);
+      }),
+    readChain: (concepts, statement) =>
+      readCached(`${statement}|${concepts.join(',')}`, () => {
+        const use = BANK_CONCEPT_USES.get(concepts[0]);
         const chain = concepts.flatMap((concept) => flowSlots.get(concept) ?? []);
         if (!use || chain.length !== concepts.length) return createSeries();
         return buildFlowSeries(mergeChainSlots(chain), use, statement, history);
@@ -1928,6 +2029,35 @@ export const normalizeCompanyFacts = (
       buildStatementRow(row, series, annualSlots, quarterlySlots, calendar),
     );
   }
+  // TradingView's banking template, on the same periods. Its per-share and share rows read the
+  // industrial ones, so a multi-class issuer's stay empty too.
+  const bankResolver = createSeriesResolver(
+    createBankConceptReader(facts, currency, ledger, keepInCutoff),
+    BANK_ROW_BY_ID,
+    resolver,
+  );
+  const bankRows = BANK_ROW_DEFINITIONS.map((row) => ({
+    row,
+    built: buildStatementRow(
+      row,
+      isClassSpecific(row) ? createSeries() : bankResolver.resolveRow(row.id),
+      annualSlots,
+      quarterlySlots,
+      calendar,
+    ),
+  }));
+  const isBank = BANK_TEMPLATE_ANCHOR_ROW_IDS.every((id) =>
+    bankRows.some(
+      ({ built }) =>
+        built.id === id && [...built.annual, ...built.quarterly].some((value) => value !== null),
+    ),
+  );
+  const bankStatements: SecStatementsDocument['statements'] = {
+    income: [],
+    balance: [],
+    'cash-flow': [],
+  };
+  for (const { row, built } of bankRows) bankStatements[row.statement].push(built);
   // The cover lists each class's own count; their sum means nothing when a share of one class
   // is worth 1,500 of another.
   const coverShares = options.multiClassIssuer ? [] : readSharesOutstanding(facts, splits);
@@ -1964,5 +2094,6 @@ export const normalizeCompanyFacts = (
     ...(instanceShareCounts.length > 0
       ? { instanceShareCounts: sortInstanceShareCounts(instanceShareCounts) }
       : {}),
+    ...(isBank ? { bankStatements } : {}),
   };
 };
