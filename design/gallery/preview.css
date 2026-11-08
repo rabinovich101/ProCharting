@@ -6926,11 +6926,16 @@ line.pc-fin-baseline { stroke: var(--fin-ink-muted); stroke-width: 1; }
    rules). The 0-wide filler cell after the label holds it at the edge, as in the app. A group
    caption spans the filler, so it has no seam. */
 .pc-fin-table .pc-fin-fill { width: 0; }
-.pc-fin-table-wrap.is-scrolled .pc-fin-fill { left: 370px; position: sticky; z-index: 1; }
+.pc-fin-table-wrap.is-scrolled .pc-fin-fill { left: 370px; overflow: visible clip; position: sticky; z-index: 1; }
 .pc-fin-table-wrap.is-scrolled thead .pc-fin-fill { z-index: 3; }
-.pc-fin-table-wrap.is-scrolled .pc-fin-fill::after { bottom: -24px; box-shadow: 0 0 6px var(--fin-seam); clip-path: inset(24px -20px 24px 5px); content: ""; left: -5px; pointer-events: none; position: absolute; top: -24px; width: 5px; }
-/* A body cell's box ends above its rule; the seam covers the rule too. */
-.pc-fin-table-wrap.is-scrolled tbody .pc-fin-fill::after { bottom: -25px; }
+/* The row's clip is the cell's own overflow clip, which snaps to device pixels as TradingView's
+   overflow-hidden box does (a body row sits 0.5 off whole pixels, where a clip-path edge would
+   blend two rows' strips on the rule between them at a ratio of 1); the clip-path only cuts the
+   strip at the column's edge. */
+.pc-fin-table-wrap.is-scrolled .pc-fin-fill::after { bottom: -24px; box-shadow: 0 0 6px var(--fin-seam); clip-path: inset(0 -20px 0 5px); content: ""; left: -5px; pointer-events: none; position: absolute; top: -24px; width: 5px; }
+/* A body row's filler, 0 wide, draws no rule, so its clip is the row's whole height and the seam
+   covers the rule too; the head's keeps its two rules, so its seam is the 48 between them. */
+.pc-fin-table-wrap.is-scrolled tbody .pc-fin-fill { border-bottom-width: 0; }
 .pc-fin-table .num {
   font-size: var(--type-caption-size);
   line-height: var(--type-input-leading);
@@ -6997,11 +7002,14 @@ line.pc-fin-baseline { stroke: var(--fin-ink-muted); stroke-width: 1; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.pc-fin-row { height: 40px; }
-/* TradingView's row content: 18px lines from 8.5 under the row's top, its title box centred in the
-   39px left above the rule (label and value at +8.5, a YoY line and the caption at +26.5;
-   re-measured 2026-11-07 on JPM and AAOI at 1916 and 801, ratios 1 and 2). */
-.pc-fin-table tbody .pc-fin-row > :is(.lead, .num) { line-height: 18px; padding-top: 8.5px; }
+/* TradingView's row box: its cells take the row's height and draw its rule, centred in the 39px
+   (55px) left above the row's own hidden rule, so they sit 0.5 above the row (re-measured
+   2026-11-08 on every period table, 801 and 1916): at a ratio of 1 that snaps to the row's pixels,
+   at 2 the fill and the rule are one device row higher. Group captions and notes stay on whole
+   pixels. Row content hangs on 18px lines 9 under the cell's top (label and value at +8.5 from the
+   row, a YoY line and the caption at +26.5). */
+.pc-fin-row { height: 40px; position: relative; top: -0.5px; }
+.pc-fin-table tbody .pc-fin-row > :is(.lead, .num) { line-height: 18px; padding-top: 9px; }
 .pc-fin-row.has-yoy { height: 56px; }
 /* No hover band in dark: --fin-table-row-hover is the page tone there, as TradingView's. */
 .pc-fin-row:hover > *, .pc-fin-row.is-hover > * { background: var(--fin-table-row-hover); }
@@ -7015,13 +7023,19 @@ line.pc-fin-baseline { stroke: var(--fin-ink-muted); stroke-width: 1; }
 .pc-fin-yoy { display: block; font-size: var(--type-body-dense-size); line-height: 18px; }
 .pc-fin-yoy.up { color: var(--fin-up); }
 .pc-fin-yoy.down { color: var(--fin-down); }
-.pc-fin-yoy-label { display: block; font-size: var(--type-body-dense-size); font-style: italic; line-height: 18px; }
-/* After a chevron the caption starts under the label (TradingView, JPM, 2026-11-07: x 56 at 1916,
-   36 at 801): the chevron's 22px less its −8 margin, plus its 2px gap. */
-.pc-fin-expand ~ .pc-fin-yoy-label { margin-left: 16px; }
+.pc-fin-yoy-label { display: block; font-size: var(--type-body-dense-size); font-style: italic; font-weight: var(--type-caption-weight); line-height: 18px; }
+/* A Quarterly YoY row's label over its caption, TradingView's title column (JPM, re-measured
+   2026-11-08 at 801 and 1916): one column as wide as the wider line, so the caption's box is the
+   label's (Total assets 76.78 over the caption's 68.39), after the chevron when there is one (x 56
+   at 1916, 36 at 801), up to the label column less its insets and the chevron's 16. Each line ends
+   in its own ellipsis; the caption stays regular under an expanded (700) label. */
+.pc-fin-title-column { display: inline-flex; flex-direction: column; max-width: 100%; vertical-align: top; }
+.pc-fin-expand + .pc-fin-title-column { max-width: calc(100% - 16px); }
+.pc-fin-title-column > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .pc-fin-locked { color: var(--fin-ink-faint); }
 /* Expand chevron: a 22px hit box hung 8px into the lead padding, its box 1px above the
-   label's line box (TradingView: row top + 8 when the label starts at row top + 9). */
+   label's line box on a YoY row (TradingView: the cell's top + 8 when the label starts at its
+   top + 9). */
 .pc-fin-expand {
   align-items: center;
   background: transparent;
@@ -7037,6 +7051,9 @@ line.pc-fin-baseline { stroke: var(--fin-ink-muted); stroke-width: 1; }
   vertical-align: top;
   width: 22px;
 }
+/* On a 40px row TradingView centres the chevron in the 39 above the rule: 8.5 under the cell's top
+   (+8 from the row), half a pixel lower than on a YoY row (re-measured 2026-11-08, JPM). */
+.pc-fin-row:not(.has-yoy) .pc-fin-expand { margin-bottom: -3.5px; margin-top: -0.5px; }
 .pc-fin-expand svg { height: 18px; transition: transform var(--motion-fast); width: 18px; }
 .pc-fin-expand:hover, .pc-fin-expand.is-hover { background: var(--fin-fill-hover); }
 .pc-fin-row.is-expanded > .lead { font-weight: var(--type-code-strong-weight); }
@@ -7304,6 +7321,10 @@ line.pc-fin-hatch { stroke: color-mix(in srgb, var(--s) 30%, var(--fin-bg)); str
 .pc-fin-table.is-grouped .pc-fin-group > td { border-bottom: 0; }
 .pc-fin-table.is-grouped tbody > .pc-fin-row:last-child > *,
 .pc-fin-table.is-open-end tbody > .pc-fin-row:last-child > * { border-bottom-color: transparent; }
+/* A group's last row above a charted row (the next group's first) keeps the highlight rule, as
+   TradingView's beforeSelected row does (AAOI's Number of shareholders over P/E, #131313 in dark,
+   re-measured 2026-11-08). */
+.pc-fin-table.is-grouped tbody > .pc-fin-row.before-charted:last-child > * { border-bottom-color: var(--fin-row-highlight-rule); }
 /* Show definition: every Statistics label carries one. At rest the button takes no space, as
    TradingView's display: none does, so the label has the whole column and a long one ends in an
    ellipsis (168 in a 200 column). Row hover underlines the label and reveals the 22px button 2px

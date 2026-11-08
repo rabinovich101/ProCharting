@@ -15552,9 +15552,13 @@ button.watchlist-advanced-row:hover {
    row, so the shade is even down the row (a body row's whole height, its rule included; the
    head's 48 between its rules). The filler cell, 0 wide once the table scrolls, holds it at the
    edge, as TradingView's sticky 0-wide box does. A Statistics group caption spans the filler, so
-   it has no seam, as TradingView's has none. */
+   it has no seam, as TradingView's has none. The row's clip is the cell's own overflow clip, which
+   snaps to device pixels as TradingView's overflow-hidden box does: a body row sits 0.5 off whole
+   pixels (below), where a clip-path edge would blend the strips of two rows on the rule between
+   them at a ratio of 1. The clip-path only cuts the strip at the column's edge. */
 .fin-table-block.is-scrolled .fin-fill {
   left: var(--fin-label-column-width);
+  overflow: visible clip;
   position: sticky;
   z-index: 1;
 }
@@ -15562,7 +15566,7 @@ button.watchlist-advanced-row:hover {
 .fin-table-block.is-scrolled .fin-fill::after {
   bottom: -24px;
   box-shadow: 0 0 6px var(--fin-seam);
-  clip-path: inset(24px -20px 24px 5px);
+  clip-path: inset(0 -20px 0 5px);
   content: '';
   left: -5px;
   pointer-events: none;
@@ -15571,9 +15575,10 @@ button.watchlist-advanced-row:hover {
   width: 5px;
 }
 
-/* A body cell's box ends above its rule; the seam covers the rule too. */
-.fin-table-block.is-scrolled tbody .fin-fill::after {
-  bottom: -25px;
+/* A body row's filler, 0 wide, draws no rule, so its clip is the row's whole height and the seam
+   covers the rule too; the head's keeps its two rules, so its seam is the 48 between them. */
+.fin-table-block.is-scrolled tbody .fin-fill {
+  border-bottom-width: 0;
 }
 
 .fin-table .num {
@@ -15699,16 +15704,23 @@ button.watchlist-advanced-row:hover {
   white-space: nowrap;
 }
 
+/* TradingView's row box: its cells take the row's height and draw its rule, centred in the 39px
+   (55px) left above the row's own hidden rule, so they sit 0.5 above the row (re-measured
+   2026-11-08, JPM, AAOI and AAPL: Statements, Statistics, Earnings, Dividends and Revenue, 801 and
+   1916). At a ratio of 1 that snaps to the row's pixels; at 2 the fill and the rule are one device
+   row higher. The offset is on the row, as a sticky cell's `top` is not one. Group captions and
+   notes stay on whole pixels, as TradingView's group titles do. */
 .fin-row {
   height: 40px;
+  position: relative;
+  top: -0.5px;
 }
 
-/* TradingView's row content: 18px lines from 8.5 under the row's top, its title box centred in
-   the 39px left above the rule (label and value at +8.5, a YoY line and the caption at +26.5;
-   re-measured 2026-11-07 on JPM and AAOI at 1916 and 801, ratios 1 and 2). */
+/* Row content: 18px lines 9 under the cell's top (label and value at +8.5 from the row, a YoY
+   line and the caption at +26.5). */
 .fin-table tbody .fin-row > :is(.lead, .num) {
   line-height: 18px;
-  padding-top: 8.5px;
+  padding-top: 9px;
 }
 
 .fin-row.has-yoy {
@@ -15751,17 +15763,35 @@ button.watchlist-advanced-row:hover {
   color: var(--fin-down);
 }
 
+/* A Quarterly YoY row's label over its caption, TradingView's title column (JPM, re-measured
+   2026-11-08 at 801 and 1916): one column as wide as the wider line, so the caption's box is the
+   label's (Total assets 76.78 over the caption's 68.39), after the chevron when there is one (x 56
+   at 1916, 36 at 801), up to the label column less its insets and the chevron's 16 (152 in a 200
+   column). Each line ends in its own ellipsis. */
+.fin-title-column {
+  display: inline-flex;
+  flex-direction: column;
+  max-width: 100%;
+  vertical-align: top;
+}
+
+.fin-expand + .fin-title-column {
+  max-width: calc(100% - 16px);
+}
+
+.fin-title-column > * {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The caption stays regular under an expanded (700) label, as TradingView's. */
 .fin-yoy-label {
   display: block;
   font-size: var(--type-body-dense-size);
   font-style: italic;
+  font-weight: var(--type-caption-weight);
   line-height: 18px;
-}
-
-/* After a chevron the caption starts under the label (TradingView, JPM: x 56 at 1916, 36 at 801):
-   the chevron's 22px less its −8 margin, plus its 2px gap. */
-.fin-expand ~ .fin-yoy-label {
-  margin-left: 16px;
 }
 
 /* Expand chevron: a 22px hit box hung 8px into the lead padding, 1px above the label's line. */
@@ -15779,6 +15809,15 @@ button.watchlist-advanced-row:hover {
   padding: 0;
   vertical-align: top;
   width: 22px;
+}
+
+/* TradingView hangs the chevron 8 under the cell's top on a YoY row (+7.5 from the row, as above)
+   and centres it in the 39 above the rule on a 40px row: 8.5 under the cell's top, +8 from the row
+   (JPM, re-measured 2026-11-07 and 2026-11-08 at 801 and 1916; one device row lower at a ratio of
+   2). */
+.fin-row:not(.has-yoy) .fin-expand {
+  margin-bottom: -3.5px;
+  margin-top: -0.5px;
 }
 
 .fin-expand svg {
@@ -16208,6 +16247,13 @@ button.watchlist-advanced-row:hover {
 
 .fin-table.is-grouped tbody > .fin-row:last-child > * {
   border-bottom-color: transparent;
+}
+
+/* A group's last row above a charted row (the next group's first) keeps the highlight rule, as
+   TradingView's beforeSelected row does (AAOI's Number of shareholders over P/E: #131313 in dark,
+   white in light; re-measured 2026-11-08 at 801). */
+.fin-table.is-grouped tbody > .fin-row.before-charted:last-child > * {
+  border-bottom-color: var(--fin-row-highlight-rule);
 }
 
 /* Show definition: every label carries one. At rest the button takes no space, as TradingView's

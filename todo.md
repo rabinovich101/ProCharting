@@ -9400,7 +9400,9 @@ One commit per group; a PR merges after CI and before the next one in its stream
   (It also took D3's after-the-rebase items: no rule under the last row, the caption on every
   Quarterly YoY row and after a chevron, row text on TradingView's device rows at a ratio of 2, the
   frozen column's seam; and the dark #222 fills and W5's Earnings specimen widths: Review —
-  G2e-tables.)
+  G2e-tables. Its verification fixes moved every period table's row cells 0.5 above the row as
+  TradingView's, gave the YoY caption TradingView's title column, and kept the highlight rule
+  under a Statistics group's last row above a charted row.)
 - [ ] G2f About width by area; AUM badge 17px over the ticks; fund axis formula; range row.
   (The range buttons' inks, hover and 1px border shipped in G1c's verification fixes, round 2. The
   brief's "1M 57.44" was TradingView's width, so ours match only after that fix. The brief's
@@ -9433,7 +9435,9 @@ One commit per group; a PR merges after CI and before the next one in its stream
 - [ ] G3l Statistics: TradingView's define rows; hover underline; all 43 rows on TradingView tables;
   the overlay thumb. (Seen in G1c: TradingView's hover underline is a 1px border in
   `--fin-term-underline`, `#dbdbdb` dark and `#000` light; ours is `text-decoration` in the label
-  ink.)
+  ink. Seen in G2e's verification: every period table draws its 4px `.fin-hscroll-thumb` at rest,
+  over the last row's lines +34 to +37 (grey 85 in dark, JPM's Cash flow at 801, pointer outside
+  the table); TradingView draws no thumb until the table is hovered or scrolled. The thumb is G2c's.)
 - [ ] G3n A row click toggles its chart series (Statements, Statistics, Earnings, Segments).
 - [ ] G3p Fund: TradingView's labels; ETN Classification; ranges never disabled; phone Returns seam.
   (Also seen in G1c: the About's Show more hovers `#3179f5`, light `#1e53e5`, over a background
@@ -9478,6 +9482,17 @@ One commit per group; a PR merges after CI and before the next one in its stream
   on a canvas (`canvas-OwjEZhCI`, 1390.41 × 145 over the plot, AAPL at 1916). Its stroke spreads
   over one more row than our SVG path, with a 2–3 row grey fringe under it in light (202 → 232 →
   249 at x 650); ours has no fringe. Measure its stroke on TradingView before changing ours.
+- [ ] Earnings and Segments: a rule under the last row below a 958 area (found in G2e's verification,
+  2026-11-08). TradingView marks those tables' rows `lastRowBorder`, which keeps the last row's
+  rule unless `@container content-container (min-width: 958px)`: AAOI's Earnings at 801 draws
+  `rgb(48, 48, 48)` under Surprise in dark, AAPL's Revenue at 1916 none. The Dividends Metrics
+  and the statements have no `lastRowBorder` (no rule at any width). Ours: `.is-open-end` draws
+  none at any width. Measure the light rule and the Segments tables before changing it.
+- [ ] Statement row chevron: TradingView's glyph ends (found in G2e's verification, 2026-11-08). At
+  a ratio of 2 in GPU-raster Chrome its path's two ends paint 191 and 127 where ours (`expand`,
+  `m8 5 3.5 3.5L8 12`, round caps) paint 128 and 128 (JPM at 801); equal in the headless shell and
+  at a ratio of 1, and the glyph sits on the same device rows. Read TradingView's arrow `svg`
+  (stroke, caps, path) before changing ours.
 - [ ] App-wide chrome around the analysis area (found in G1e's second verification; needs the
   user, as the Decisions name only the widget bar column app-wide). TradingView keeps its 38px
   toolbar over the Financials view, then a 4px gap, so the view and the widget bar start at y 42;
@@ -18002,7 +18017,9 @@ What changed (web, gallery, docs; native code is untouched):
   under the label.
 - **Row text at a ratio of 2** (D3's item 5). Row content hangs on 18px lines 8.5 under the row's
   top (`.fin-table tbody .fin-row > :is(.lead, .num)`, was the 18.06 input leading 9 under it). At a
-  ratio of 2 the labels and captions now land on TradingView's device rows.
+  ratio of 2 the labels and captions now land on TradingView's device rows. (The verification
+  fixes below moved the whole cell box instead: the cells sit 0.5 above the row, the text 9 under
+  the cell.)
 - **The frozen column's seam** (D3's item 6). It was a `6px 0 6px -6px` box-shadow on each label
   cell, which fades at every row's top and bottom and never covers the rule. It is now
   TradingView's: once the block is `.is-scrolled`, the filler cell (`.fin-fill`, 0 wide once the
@@ -18057,10 +18074,8 @@ Corrected against the brief:
 - D3's item 5 named `.fin-table .lead`; the cause was the whole row's content (the 18.06 leading
   9 under the top), so the rule covers the label and the value cells.
 
-Dropped: the YoY caption's box width (part of D3's item 3). TradingView's caption element is as
-wide as its label (76.78 for Total assets, 220.23 for Cash flow from investing activities: they
-share a container sized to the label), ours as wide as the column. The caption's x and ink are
-equal (ink compare at ratios 1 and 2), so nothing changes.
+Dropped in the first round, built in the verification fixes below: the YoY caption's box width
+(part of D3's item 3).
 
 Checks:
 - TradingView against the app (temporary capture spec under the app-e2e lock, deleted): JPM's
@@ -18095,6 +18110,121 @@ Checks:
 
 Not verified: native (G5 owns its badge, note row and tables); the seam on the fund Holdings and
 Returns tables (they keep the box-shadow; not measured); `--fin-fill-hover`, `--fin-edge`, the
-tooltip fills and `--fin-hover-band` in dark; a Linux render; the YoY caption's box width; the seam
+tooltip fills and `--fin-hover-band` in dark; a Linux render; the seam
 at phone width against TradingView's phone pages (measured in-chart only, 801 and 1916); Safari
 (the sticky 0-wide filler cell with its clipped `::after` is rendered in Chromium only).
+
+### Verification fixes (2026-11-08)
+
+The verifier listed ten differences. Each was re-checked live (TradingView in-chart, logged out, a
+fresh load per width: JPM, AAOI and AAPL at 801 and 1916) and against the app at device ratios 1
+and 2 (GPU-raster Chrome and the headless shell), light and dark.
+
+Fixed:
+- **Row box at a ratio of 2** (G2e-ratio2-row-box-half-pixel). TradingView's row
+  (`container-Pdw5SDK1`) is border-box, 40 or 56 tall, with a 1px bottom border, `align-items:
+  center` and `visibility: hidden`. Its cells take `height: inherit` and `border-bottom: inherit`,
+  so they sit centred 0.5 above the row in its 39 (55) content box and draw the rule themselves.
+  Read on every period table: Statements and Statistics (JPM and AAOI at 801), Earnings (AAOI at
+  801), the Dividends Metrics and Revenue (AAPL at 1916): cells at row − 0.5. The payout grid rows
+  and the Statistics group titles sit on whole pixels. 7c4291f5 had moved only the text (padding
+  8.5). Now `.fin-row { position: relative; top: -0.5px }`, with the text back at 9 under the
+  cell. The offset sits on the row because a sticky cell's `top` is a stick threshold, not an
+  offset. Group captions and note rows are not shifted. The gallery's `.pc-fin-row` is the same.
+- **The seam on the shifted rows** (follows from the row box). With the rows 0.5 off whole pixels,
+  the seam's `clip-path` edges fell on half pixels, and at a ratio of 1 two rows' strips blended
+  on the rule between them (248 against TradingView's 251, JPM's balance sheet at 801).
+  TradingView clips each row's strip with an overflow-hidden box, which snaps to device pixels.
+  Now the filler cell clips the strip itself (`overflow: visible clip`). A body filler draws no
+  rule (it is 0 wide), so its padding box is the whole row. The `clip-path` only cuts at the
+  column's edge. A replica of TradingView's structure against ours: 0 pixels apart in chrome1,
+  chrome2, shell1 and shell2 (the `clip-path` version: up to 5 levels at a ratio of 1).
+- **The chevron on a 40px row** (found while checking the row box). TradingView centres it in the
+  39 above the rule: +8 from the row (JPM's Net interest income at 801, Total equity at 1916). On
+  a YoY row it is `align-self: flex-start; margin-top: 8px`: +7.5. Ours hung 1px above the label's
+  line on every row (+7.5), one device row high at a ratio of 2 on a 40px row.
+  `.fin-row:not(.has-yoy) .fin-expand` now takes −0.5.
+- **YoY caption box width** (G2e-yoy-caption-box-width). TradingView's `titleColumn` is a flex
+  column (overflow hidden, padding 9 0) holding the title and the subtitle, as wide as the wider
+  line. At 1916: Net revenue 78.41, Net income 73.83, Total assets 76.78, Total liabilities 91.17,
+  Total liabilities & equity 148.5, Cash flow from operating activities 224.17, investing 220.23,
+  financing 221.64; the caption's text is 68.39. Ours: `.fin-title-column`, an inline-flex column
+  (`max-width: 100%`, `calc(100% - 16px)` after a chevron, each line with its own ellipsis), holds
+  `.fin-title-text` and `.fin-yoy-label`. The app reads the same widths at 1916. At 801 the box is
+  capped at 152 after a chevron and 168 without, TradingView's cap. Also measured: TradingView's
+  subtitle stays 400 under an expanded (700) title. Ours inherited 700 and is now 400. The gallery's
+  seven caption rows take the same markup.
+- **A Statistics group's last row above a charted row, dark**
+  (statistics-group-last-row-rule-dark). On TradingView, Number of shareholders carries
+  `beforeGroup beforeSelected`. `beforeSelected` comes later in its sheet with equal specificity,
+  so it wins: `rgb(19, 19, 19)` in dark, white in light. Ours had two causes: `isBeforeCharted`
+  was scoped to one group, and `.is-grouped tbody > .fin-row:last-child` won anyway. The statistics
+  view model now sets `isBeforeCharted` across groups, and `.fin-row.before-charted:last-child` keeps
+  the highlight rule. The model is shared with native, but native draws no rule above a group
+  caption, so nothing moves there. In the gallery, the seven Key stats last rows above a charted
+  P/E take the class.
+
+Owned elsewhere, recorded here, no code changed:
+- hscroll-thumb-at-rest: G2c's overlay thumb. Added to the G3l line.
+- D3-jpm-row-set, D3-jpm-cfo-chevron, D3-jpm-column-count-no-seam: D3's banking data. They account
+  for every JPM pixel difference left in the checks below.
+- tsm-statement-pills: the data source (TradingView's headline rows only), not changed here.
+  G2e's own check (no ADR text, no badge) holds.
+- W5-eps-quarterly-xlabel-offset: W5 and data (10 columns against TradingView's 14).
+- selenium-gallery-note-code-font: not a TradingView difference. It is gallery documentation text
+  in a monospace `code`, rendered with two browsers' fonts. The specimens are 0 pixels apart.
+
+Found, not fixed (new checklist lines):
+- Earnings and Revenue mark their rows `lastRowBorder`, which keeps the last row's rule below a 958
+  area (AAOI's Earnings at 801: `rgb(48, 48, 48)` under Surprise in dark). Ours draws none.
+- The row chevron's glyph ends at a ratio of 2 in GPU raster: TradingView's path ends paint 191 and
+  127, ours 128 and 128 (JPM at 801, chrome2). They are equal in the headless shell and at a ratio
+  of 1, and the glyph's position is equal everywhere.
+
+Checks:
+- TradingView against the app. The verifier's capture spec was copied, run under the app-e2e lock
+  and deleted. JPM's six statements at 801, every row both pages show:
+  - the fill and rule column at x 196 is equal on 25 of 30 rows in chrome1, chrome2, shell1 and
+    shell2 light, and on 27 of 30 in chrome1 and chrome2 dark. Before the fixes, chrome2 light
+    matched on 0 of 30;
+  - label ink rows are equal on 30 of 30 in every mode;
+  - the seam columns x 200–206, outside the text band, are equal on 19 of 30 in light and 21 of 30
+    in dark. With the `clip-path` on the shifted rows, chrome1 light matched on 16.
+  Every row left over is D3's data: rows TradingView shows and we hide, and the two-column balance
+  sheet with no seam. At 1916 in chrome2, 39 of 44 rows are equal. AAOI's Statistics at 801: 9 of 9
+  in chrome1 and chrome2 light and in chrome1 dark; Number of shareholders' rule reads
+  `rgb(19, 19, 19)` on both. Caption boxes are as listed above. The chevron's ink rows are equal on
+  every row that draws one on both pages (12 of 14 at 801 in chrome1 and shell2; the other two are
+  Non-operating income, which has no chevron here, D3's). In chrome2 the rows match and only the
+  glyph ends differ.
+- Replicas: TradingView's flex row against our relatively positioned row gives identical rules and
+  fills in all four modes. The seam's overflow box against our filler is 0 pixels apart.
+- Gallery: on every period table the first row sits 0.5 into its head or group caption, with text
+  at +8.5, and the seven captions are as wide as the wider line, at 400. Before against after in
+  chrome1 light: Statistics and Segments are identical; Earnings differs on 22 pixels (≤ 5
+  levels); Statements differs by the new note's 13px and in the seam columns (≤ 1 level on the
+  head's text under the seam; those specimens sit at fractional page offsets). Dark adds the
+  before-charted rules.
+- Selenium (headless Chrome, under its lock) against Playwright's system Chrome: the gallery's
+  statistics and statements pages, first screen at 1916, 0 pixels apart.
+- app/procharts: `npx tsc --noEmit` clean; eslint on the changed ts/tsx files 0 errors;
+  `test:financials-view` 537 pass (Number of shareholders' `isBeforeCharted` is now true);
+  `test:design-token-parity`, `test:mcp-financials` (24) and `test:financials-route` (39) pass.
+  The nine `financials*.spec.ts` under the app-e2e lock: 168 passed. New or changed: the
+  statement test reads the first row's cells at −0.5 with their line at +8.5, the caption box
+  against the wider line at 1916 and 801 and its weight under an expanded label; a Statistics test
+  reads the cells 0.5 into the group caption and Number of shareholders' rule in both themes; the
+  seam test reads the filler's overflow clip and its missing body rule.
+- app/mobile (the statistics view model is shared): `pnpm typecheck` and `pnpm lint` clean,
+  `pnpm test` 173 pass; the mobile Financials e2e under the mobile-e2e lock, 96 pass.
+
+- Overlays over the shifted rows (a temporary spec, `elementFromPoint` on a grid of points, deleted):
+  the pinned table head at 801 over 77 points above body rows, the statement and tab ••• menus
+  moved over a body row at 801, and the Statistics definition sheet at 801 and 1916 each win
+  every point.
+
+Not verified in this round: a Linux render; Safari (the row's relative offset, the filler's
+`overflow: visible clip`); the Segments tables and the payout history against TradingView at a
+ratio of 2 (TradingView's Revenue rows read −0.5 as the others; the payout grid's whole pixels
+were measured by the verifier); the row box and the chevron against TradingView's phone pages at
+402 (measured in-chart only, 801 and 1916).

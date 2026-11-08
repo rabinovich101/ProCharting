@@ -138,7 +138,12 @@ must leave the chart exactly as it was on Back.
     draws them: no "TV" badge, no "USD · per ADR" note row (only "Currency: USD" in the head).
   - No rule under a table's last row; in Quarterly every YoY row carries "YoY growth", charted or
     not (JPM's Total liabilities & equity, AAOI's Total equity), and after a chevron it starts
-    under the label (x 56 at 1916, 36 at 801).
+    under the label (x 56 at 1916, 36 at 801). Its box is as wide as the label (Total assets
+    76.78, capped at 152 after a chevron in a 200 column), and it stays 400 under an expanded row.
+  - A row's cells sit 0.5 above its box (every period table; group captions stay on whole pixels):
+    at a device ratio of 2 every fill and rule is one device row higher (a 40px row's rule on
+    device rows 77-78 from its top), at 1 nothing moves. In Statistics, Number of shareholders
+    keeps the highlight rule above P/E (`rgb(19, 19, 19)` in dark).
   - Under a 548 analysis area (a desktop window under 898) every period table's label column is
     200: at 801 JPM's and AAOI's tables show the newest columns beside it; at 898 it is 370.
   - Scrolled off its oldest end, a period table's frozen label column casts TradingView's seam: an

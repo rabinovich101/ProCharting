@@ -489,6 +489,9 @@ export const readSeam = (row: Locator) =>
     return {
       gap: Math.round(gap * 100) / 100,
       position: getComputedStyle(fill).position,
+      // The row's clip: the cell's own, at its padding box (the whole row when it draws no rule).
+      overflow: getComputedStyle(fill).overflow,
+      rule: getComputedStyle(fill).borderBottomWidth,
       content: strip.content,
       shadow: strip.boxShadow,
       clip: strip.clipPath,

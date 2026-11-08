@@ -193,7 +193,8 @@ test('the chart: P/E then P/CF over the period columns only; P/S is the row befo
   assert.equal(findRow(table, 'price-to-earnings').chartSeries, 0);
   assert.equal(findRow(table, 'price-to-cash-flow').chartSeries, 1);
   assert.equal(findRow(table, 'price-to-sales').isBeforeCharted, true);
-  assert.equal(findRow(table, 'number-of-shareholders').isBeforeCharted, false);
+  // The last Key stats row sits above P/E, the next group's charted first row.
+  assert.equal(findRow(table, 'number-of-shareholders').isBeforeCharted, true);
   assert.equal(findRow(table, 'price-to-book').isBeforeCharted, false);
 });
 

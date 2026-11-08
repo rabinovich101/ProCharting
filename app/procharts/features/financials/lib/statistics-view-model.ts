@@ -149,11 +149,11 @@ const buildGroups = (
       cells: rowValues.map((value) => ({ value, text: formatCell(value, spec.format) })),
     });
   }
-  for (const group of groups) {
-    group.rows.forEach((row: StatisticsRow, index) => {
-      row.isBeforeCharted = (group.rows[index + 1]?.chartSeries ?? null) !== null;
-    });
-  }
+  // TradingView's beforeSelected: the row just above a charted row, across a group caption too.
+  const rows = groups.flatMap((group) => group.rows);
+  rows.forEach((row: StatisticsRow, index) => {
+    row.isBeforeCharted = (rows[index + 1]?.chartSeries ?? null) !== null;
+  });
   return groups;
 };
 

@@ -237,8 +237,15 @@ const StatementRowView = memo(function StatementRowView({
             <FinancialsIcon name="expand" />
           </button>
         ) : null}
-        {row.label}
-        {row.hasYoy && showsYoyLabel ? <span className="fin-yoy-label">YoY growth</span> : null}
+        {row.hasYoy && showsYoyLabel ? (
+          // TradingView's title column: the caption's box is as wide as the label's.
+          <span className="fin-title-column">
+            <span className="fin-title-text">{row.label}</span>
+            <span className="fin-yoy-label">YoY growth</span>
+          </span>
+        ) : (
+          row.label
+        )}
       </th>
       <td className="fin-fill" aria-hidden="true" />
       {row.cells.map((cell, index) => (

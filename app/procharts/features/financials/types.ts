@@ -508,7 +508,7 @@ export interface StatisticsRow {
   badge: StatisticsBadge | null;
   /** 0-based chart series (P/E 0, P/CF 1), else `null`. */
   chartSeries: number | null;
-  /** The next row in the same group is charted (the `before-charted` rule). */
+  /** The next row is charted, the first of the next group's included (the `before-charted` rule). */
   isBeforeCharted: boolean;
   /** Aligned to `StatisticsTableModel.columns`. */
   cells: StatisticsCell[];

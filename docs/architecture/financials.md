@@ -3130,9 +3130,11 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     (min-width: 548px)`) and at a ≤767 window. Every period table reads it: Statements,
     Statistics, Earnings, Dividends and Segments. The body lead ellipsizes a long label.
   - **Last row and captions.** The body table is `.is-open-end`: no rule under its last row. In
-    Quarterly every `hasYoy` row carries the italic "YoY growth" caption, charted or not; after a
-    chevron (`.fin-expand ~ .fin-yoy-label`) it starts 16 in, under the label (TradingView, JPM,
-    re-measured 2026-11-07).
+    Quarterly every `hasYoy` row carries the italic "YoY growth" caption, charted or not. The label
+    and the caption share `.fin-title-column` (TradingView's title column): as wide as the wider
+    line, after the chevron, capped at the label column less its insets (and the chevron's 16),
+    each line with its own ellipsis, so the caption's box is the label's; it stays 400 under an
+    expanded label (TradingView, JPM, re-measured 2026-11-08).
   - **Rows.** A row with no value in the current period mode is hidden; a value is never shown
     as 0. A chevron shows only when a child has data.
   - **TTM** is shown for income and cash flow only.
@@ -3178,10 +3180,14 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     header row can stick to the top of `.fin-scroll`.
     - Scroll sync and the overlay thumb use direct DOM writes.
     - The table opens at the newest columns, and each period or statement switch returns there.
-    - Row content hangs on 18px lines 8.5 under the row's top (`.fin-table tbody .fin-row >
-      :is(.lead, .num)`), where TradingView centres its title box in the 39 above the rule, so the
-      text lands on TradingView's device rows at a ratio of 2 too (re-measured 2026-11-07, JPM and
-      AAOI at 801 and 1916, ratios 1 and 2). Every period table shares it.
+    - A row's cells sit 0.5 above its box (`.fin-row { position: relative; top: -0.5px }`), as
+      TradingView's cells take its height in the 39 above its hidden rule: at a ratio of 2 the
+      fills and rules land one device row higher than the row's whole pixels, at 1 they snap to
+      them. The offset is on the row because a sticky cell's `top` is not an offset. Content hangs
+      on 18px lines 9 under the cell (`.fin-table tbody .fin-row > :is(.lead, .num)`), 8.5 under the
+      row. Group captions and notes stay on whole pixels, as TradingView's group titles do
+      (re-measured 2026-11-08, JPM, AAOI and AAPL at 801 and 1916, ratios 1 and 2). Every period
+      table shares it.
     - The frozen column's seam, once `use-synced-table-scroll.ts` marks the block `.is-scrolled`
       (the body off its oldest end), is TradingView's: a 5px strip at the column's edge, twice its
       row's height, with a `0 0 6px` `--fin-seam` shade clipped to the 20px past the edge and to
@@ -3189,7 +3195,14 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
       `--fin-label-column-width` and draws it as its `::after`, so the shade is even down the row
       and over its rule; the head's covers the 48 between its rules. A Statistics group caption
       spans the filler and has no seam, as TradingView's has none (re-measured 2026-11-07, AAOI
-      and JPM at 801 and 1916, both themes).
+      and JPM at 801 and 1916, both themes). The row's clip is the filler's own overflow clip
+      (`overflow: visible clip`; a body filler draws no rule, so its padding box is the whole
+      row), which snaps to device pixels as TradingView's overflow-hidden box does; the
+      `clip-path` only cuts the strip at the column's edge. A `clip-path` edge on a row 0.5 off
+      whole pixels would blend two rows' strips on the rule between them at a ratio of 1.
+    - The expand chevron hangs 1px above the label's line on a YoY row (+7.5 from the row, as
+      TradingView's `align-self: flex-start; margin-top: 8px`) and 0.5 on a 40px row, where
+      TradingView centres it in the 39 above the rule (+8; JPM, re-measured 2026-11-08).
     - Body controls carry `scroll-margin-top` of the header's height (`--fin-table-head-height`)
       plus the 2px focus ring, so focus never lands under the pinned header (WCAG 2.4.11).
       `scroll-padding-top` on `.fin-scroll` is the wrong tool: it counts the header's own period
@@ -3717,7 +3730,8 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     colour, transparent at rest). The period tables' rows (`.fin-row`) and the payout history
     (`.fin-history-row`) hover `--fin-table-row-hover`, the page tone in dark (no band), while the
     holdings rows hover `--fin-row-hover` (`#222222`). `--fin-row-highlight-rule` (`#fff` in light,
-    `#131313` in dark) rules a charted row and the row just above one. `--fin-edge` (`#ebebeb`,
+    `#131313` in dark) rules a charted row and the row just above one, across a Statistics group
+    caption too (`isBeforeCharted`, TradingView's `beforeSelected`). `--fin-edge` (`#ebebeb`,
     `#2b2b2b` in dark) is the legend's total rule and the FORECAST chip's and definition sheet's
     shadows. The define glyph (`.fin-define`) reads `--fin-define-ink` and `-ink-hover`, the fund
     About's Show more and See all holdings (`.fin-link-line`) `--fin-fund-link` (`#5b9cf6` in

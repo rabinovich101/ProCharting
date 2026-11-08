@@ -2611,7 +2611,9 @@ components-admin:
     lastRow: "no rule under a table's last row (a transparent border, as TradingView's)"
     valueColumn: "80px on a 96px pitch, right-aligned"
     typography: "{typography.caption} at leading 18px"
-    content: "label and values on 18px lines 8.5 under the row's top, where TradingView centres its title box in the 39 above the rule (text at +8.5 at a ratio of 1, +9 at 2; a YoY line and the caption at +26.5)"
+    box: "the cells sit 0.5 above the row: TradingView's cells take the row's height in the 39 (55) above its hidden rule, so at a ratio of 2 the fill and the rule are one device row higher than the row's whole pixels, at 1 they snap to them; group captions and notes stay on whole pixels"
+    content: "label and values on 18px lines 9 under the cell's top, 8.5 under the row's (a YoY line and the caption at +26.5)"
+    title: "a Quarterly YoY row's label over its caption in one column as wide as the wider line, after the chevron, up to the label column less its insets and the chevron's 16; each line ellipsizes; the caption stays 400 under an expanded label"
     rule: "1px {colors-financials.fin-rule}"
   financials-table-row-hover:
     backgroundColor: "{colors-financials.fin-table-row-hover}"
@@ -2619,7 +2621,7 @@ components-admin:
   financials-table-row-charted:
     backgroundColor: "{colors-financials.fin-row-highlight}"
     accent: "inset 4px series colour on the label cell"
-    rule: "1px {colors-financials.fin-row-highlight-rule}, also under the row just above a charted row"
+    rule: "1px {colors-financials.fin-row-highlight-rule}, also under the row just above a charted row, a Statistics group's last row above the next group's charted first row included"
   financials-yoy:
     typography: "{typography.body-dense} at leading 18px"
     up: "{colors-financials.fin-up}"
@@ -2631,7 +2633,7 @@ components-admin:
     placement: "Statistics' guard notes: frozen column, first under the header; wraps, never ellipsed. ADR tables have none (TradingView's head reads only Currency: USD)"
   financials-seam:
     shadow: "0 0 6px {colors-financials.fin-seam} from a 5px strip at the label column's edge, twice its row's height, once scrolled off the oldest end"
-    clip: "the 20px past the edge and the row: a body row's whole height, its rule included; the head's 48 between its rules; none on a Statistics group caption"
+    clip: "the 20px past the edge and the row: a body row's whole height, its rule included; the head's 48 between its rules; none on a Statistics group caption. The row's clip snaps to device pixels (an overflow clip, as TradingView's overflow-hidden box), so two rows' strips never blend on the rule between them"
     holder: "the 0-wide filler cell after the label, sticky at the label column's width"
   financials-source-badge:  # native period tables only until G5; the web draws none (TradingView has none)
     typography: "{typography.micro-cap}"
@@ -5293,12 +5295,22 @@ public earnings pages):
 - A charted row takes the highlight fill and a 4px inset accent in its series colour, and hover
   does not change it.
 - In Quarterly every row with a YoY line adds an italic "YoY growth" caption, charted or not
-  (JPM's Total liabilities & equity, AAOI's Total equity). After a chevron the caption starts
-  under the label, 16 in: x 56 at a 1566 area, 36 at 451 (TradingView, JPM, re-measured
-  2026-11-07).
+  (JPM's Total liabilities & equity, AAOI's Total equity). The label and its caption share
+  TradingView's title column: one column as wide as the wider line, so the caption's box is the
+  label's (Total assets 76.78 over the caption's 68.39), after the chevron when there is one (x 56
+  at a 1566 area, 36 at 451), up to the label column less its insets and the chevron's 16 (152 in
+  a 200 column). Under an expanded (700) label the caption stays 400 (TradingView, JPM,
+  re-measured 2026-11-08).
+- A row's cells sit 0.5 above the row's box, as TradingView's: they take the row's height in the
+  39 (55) above its hidden rule, so at a ratio of 2 every fill and rule is one device row higher
+  than the row's whole pixels, and at 1 they snap to them. Text hangs 9 under the cell (8.5 under
+  the row). Group captions and notes stay on whole pixels (re-measured 2026-11-08 on JPM, AAOI and
+  AAPL: Statements, Statistics, Earnings, Dividends and Revenue at 801 and 1916).
 - No rule under a table's last row: TradingView's last row has a transparent border in every
   statement, both themes (JPM, re-measured 2026-11-07 at 1916 and 801).
-- Chevrons expand children, indented 22px per level. An expanded parent is 700.
+- Chevrons expand children, indented 22px per level. An expanded parent is 700. A chevron hangs
+  +7.5 from a YoY row's top and +8 on a 40px row, where TradingView centres it in the 39 above
+  the rule (JPM, re-measured 2026-11-08).
 - The default horizontal position is the newest columns. Switching period resets it.
 - The scrollbar is drawn as a 4px thumb, so it takes no layout width.
 - The app splits header and body into horizontally synced containers. One scroller would trap

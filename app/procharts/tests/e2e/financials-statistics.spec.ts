@@ -307,6 +307,41 @@ test.describe('signed in', () => {
     expect((await readTerm()).button).toBe(0);
   });
 
+  // TradingView (AAOI in-chart, re-measured 2026-11-08 at 801, both themes): a row's cells take its
+  // height in the 39 above its hidden rule, so they sit 0.5 above its box (the first Key stats row
+  // 0.5 into its group caption, which stays on whole pixels), their text 9 under their top. Number
+  // of shareholders, Key stats' last row, sits above P/E (charted) and keeps the highlight rule:
+  // white in light, #131313 in dark.
+  test("a row's cells sit 0.5 above its box; a group's last row above a charted row keeps its rule", async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await openStatistics(page, 'STOCK:AAOI');
+    const offsets = await statisticsTable(page).evaluate((block) => {
+      const caption = block.querySelector('.fin-table-body tr.fin-group > th')!;
+      const top = caption.getBoundingClientRect().bottom;
+      const row = caption.parentElement!.nextElementSibling!;
+      return [...row.querySelectorAll(':scope > :is(.lead, .num)')].map((cell) => {
+        const box = cell.getBoundingClientRect().top - top;
+        return `${box} ${box + parseFloat(getComputedStyle(cell).paddingTop)}`;
+      });
+    });
+    expect([...new Set(offsets)]).toEqual(['-0.5 8.5']);
+
+    const terminal = page.locator('.chart-terminal');
+    const shareholders = rowByLabel(page, 'Number of shareholders');
+    await expect(shareholders).toHaveClass(/before-charted/);
+    await expect(rowByLabel(page, 'Price to earnings ratio')).toHaveClass(/is-charted/);
+    for (const [theme, rule] of [
+      ['light', 'rgb(255, 255, 255)'],
+      ['dark', 'rgb(19, 19, 19)'],
+    ] as const) {
+      await terminal.evaluate((node, value) => node.setAttribute('data-theme', value), theme);
+      await expect(shareholders.locator('th.lead')).toHaveCSS('border-bottom-color', rule);
+      await expect(shareholders.locator('td').last()).toHaveCSS('border-bottom-color', rule);
+    }
+  });
+
   test('Show definition opens the sheet beside the table, swaps it, and Esc returns focus', async ({
     page,
   }) => {
