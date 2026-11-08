@@ -10,10 +10,7 @@
  * - Time labels are chosen by weight (year, then month, then day), each at least 80px from every
  *   label already placed. A label of a higher weight than the lowest one shown is bold.
  */
-import {
-  formatCompactCount,
-  formatCompactFigure,
-} from '../../../../lib/financial-number-format.ts';
+import { formatCompactCount } from '../../../../lib/financial-number-format.ts';
 
 import type { TradingViewFundDailySeries } from '../../../../../../packages/scanner-core/src/financials/document.ts';
 
@@ -202,8 +199,12 @@ export const buildFundValueTicks = (
   return ticks;
 };
 
-/** The last-value badge and the hover tooltip: a compact figure with two decimals. */
-export const formatFundSeriesValue = (value: number): string => formatCompactFigure(value);
+/**
+ * The last-value badge, the hover tooltip and the chart's name: a compact figure to two decimals
+ * with its trailing zeros dropped, as TradingView's lightweight chart prints them ("166.5 B",
+ * "802 B", "−8.2 B", "0"; BND and SPY, both charts, re-measured 2026-11-08).
+ */
+export const formatFundSeriesValue = (value: number): string => formatCompactCount(value);
 
 // ---------------------------------------------------------------------------------------------
 // Time axis
@@ -357,6 +358,8 @@ export const FUND_SERIES_AXIS_PADDING = 10;
 export const FUND_SERIES_BADGE_HALF_HEIGHT = 8;
 /** The web's last-value badge: 12px text 2.5px from its top and bottom, as TradingView's. */
 export const FUND_SERIES_BADGE_HEIGHT = 17;
+/** The radius of the badge's two outer corners; the plot side is square. */
+export const FUND_SERIES_BADGE_RADIUS = 2;
 /**
  * What TradingView's lightweight chart adds to the widest label for the value axis: its 1px
  * border, 5px tick, 5px inner and 5px outer padding and 5px more.
@@ -431,6 +434,17 @@ export const isFundAumSessionOpen = (time: number): boolean => {
  */
 export const resolveFundBadgeWidth = (textWidth: number): number => Math.ceil(textWidth) + 16;
 
+/**
+ * The badge's fill as an SVG path: square at the plot, its two outer corners 2px arcs. TradingView
+ * fills `roundRect(x, y, w, h, [0, 2, 2, 0])` on its axis canvas; a path anti-aliases its corners
+ * as that canvas does in GPU-raster Chrome (corner coverage 64 and 191 at a ratio of 1), where a
+ * CSS border-radius draws 96 and 249 (re-measured 2026-11-08, SPY at 1916).
+ */
+export const buildFundBadgePath = (width: number, height: number): string => {
+  const radius = FUND_SERIES_BADGE_RADIUS;
+  return `M0 0H${width - radius}A${radius} ${radius} 0 0 1 ${width} ${radius}V${height - radius}A${radius} ${radius} 0 0 1 ${width - radius} ${height}H0Z`;
+};
+
 /** The AUM chart's last-point disc in the session: 1.5 × the 2px line, as TradingView's. */
 export const FUND_SERIES_LAST_POINT_RADIUS = 3;
 /** The hovered AUM point's dot. */
@@ -461,7 +475,7 @@ interface FundSeriesChartNameInput {
 
 /**
  * The chart's accessible name: SPY's "Assets under management (AUM), last month, 778.09 B to
- * 823.40 B", "Daily fund flows, last month, inflows up and outflows down"; the title alone with no
+ * 823.4 B", "Daily fund flows, last month, inflows up and outflows down"; the title alone with no
  * points.
  */
 export const describeFundSeriesChart = ({

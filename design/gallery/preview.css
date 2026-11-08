@@ -7582,20 +7582,24 @@ line.pc-fin-hatch { stroke: color-mix(in srgb, var(--s) 30%, var(--fin-bg)); str
   min-width: 0;
 }
 .pc-fin-dtable.is-bleed { margin: 0 -20px; }
-/* Holdings, TradingView's in-chart table (re-measured 2026-11-08, SPY at areas 451 to 1566): a 460
-   Symbol column frozen at every width and three figure columns of at least 120 sharing the rest
-   as 353.25 : 353.25 : 359.5 (460 / 353.25 / 353.25 / 359.5 at a 1566 area; 820 scrolls at 703
-   and 751). Under a 702 area (.is-phone here) 160 and at least 140, the name hidden. The frozen
-   column's seam shows once the table has scrolled 5px (.is-scrolled): a 5px strip at the column's
-   edge, twice its row's height, with a 0 0 6px --fin-seam shade, clipped to the 20px past the
-   edge and to its row above the rule. */
+/* Holdings, TradingView's in-chart table (re-measured 2026-11-08, SPY at areas 451 to 1566): each
+   row is a flex line of a 460 Symbol column, frozen at every width, and three figure cells that
+   start at the row's full width and shrink in proportion to that width less their padding
+   (TradingView's flex 1 1 auto at width 100%), to at least 120: 460 + 161.41 / 161.39 / 168.2 at
+   a 951 area, 460 + 353.25 / 353.25 / 359.5 at 1526, and 820 scrolls at 703 and 751. Under a 702
+   area (.is-phone here) 160 and at least 140 (160 + 178.28 / 178.27 / 184.45 at 701), the name
+   hidden. The frozen column's seam shows once the table has scrolled 5px (.is-scrolled): a 5px
+   strip at the column's edge, twice its row's height, with a 0 0 6px --fin-seam shade, clipped to
+   the 20px past the edge and to its row above the rule. */
 .pc-fin-dtable.is-holdings {
-  --cols: 460px minmax(120px, 353.25fr) minmax(120px, 353.25fr) minmax(120px, 359.5fr);
+  --holdings-cell-min: 120px;
+  --holdings-symbol: 460px;
   --row-h: 41px;
   overflow-x: auto;
 }
-.pc-fin-dtable.is-holdings > .pc-fin-drow { min-width: min-content; }
-.pc-fin-dtable.is-holdings > .pc-fin-drow > :first-child { align-self: stretch; background: var(--fin-bg); left: 0; position: sticky; z-index: 1; }
+.pc-fin-dtable.is-holdings > .pc-fin-drow { display: flex; min-width: calc(var(--holdings-symbol) + 3 * var(--holdings-cell-min)); }
+.pc-fin-dtable.is-holdings > .pc-fin-drow > * { flex: 1 1 auto; min-width: var(--holdings-cell-min); width: 100%; }
+.pc-fin-dtable.is-holdings > .pc-fin-drow > :first-child { align-self: stretch; background: var(--fin-bg); flex: none; left: 0; max-width: var(--holdings-symbol); min-width: var(--holdings-symbol); position: sticky; width: var(--holdings-symbol); z-index: 1; }
 .pc-fin-dtable.is-holdings.is-hoverable > .pc-fin-drow:not(.pc-fin-dhead):hover > :first-child,
 .pc-fin-dtable.is-holdings > .pc-fin-drow.is-hover > :first-child { background: var(--fin-row-hover); }
 .pc-fin-dtable.is-holdings.is-scrolled > .pc-fin-drow > :first-child::after {
@@ -7812,17 +7816,18 @@ line.pc-fin-hatch { stroke: color-mix(in srgb, var(--s) 30%, var(--fin-bg)); str
 /* Last-value badge on the y-axis, TradingView's lightweight-chart label (re-measured 2026-11-08,
    SPY, both themes): series fill, chart badge ink, 12px text 10 from the plot edge and 6 before
    its end (width: the text rounded up + 16, set where drawn), 17 tall from round(y) − 8 at a
-   ratio of 1 (round(2y) / 2 − 8.5 at 2, data-r2), square at the plot and rounded 2 outside. It
-   sits in .pc-fin-value-axis, the axis column over the plot (left/width where drawn), which clips
-   it at the plot's top and bottom; it is painted over the axis labels. The native chart's badge
+   ratio of 1 (round(2y) / 2 − 8.5 at 2, data-r2), square at the plot and rounded 2 outside. The
+   fill is an SVG path under the text (.pc-fin-value-badge-fill, its two outer corners 2px arcs),
+   which anti-aliases as TradingView's canvas roundRect does; a border-radius does not. It sits in
+   .pc-fin-value-axis, the axis column over the plot (left/width where drawn), which clips it at
+   the plot's top and bottom; it is painted over the axis labels. The native chart's badge
    (.pc-native-fin-fund-series) keeps its own box until G5d. */
 .pc-fin-value-axis { height: 240px; overflow: hidden; pointer-events: none; position: absolute; top: 0; }
 .pc-fin-value-badge {
-  background: var(--s);
-  border-radius: 0 var(--fin-radius-badge) var(--fin-radius-badge) 0;
   color: var(--chart-badge-ink);
   font-size: var(--type-control-light-size);
   height: 17px;
+  isolation: isolate;
   left: 0;
   letter-spacing: 0;
   line-height: 17px;
@@ -7830,6 +7835,7 @@ line.pc-fin-hatch { stroke: color-mix(in srgb, var(--s) 30%, var(--fin-bg)); str
   position: absolute;
   white-space: nowrap;
 }
+.pc-fin-value-badge-fill { display: block; fill: var(--s); left: 0; position: absolute; top: 0; z-index: -1; }
 /* Fund AUM and Fund Flows (TradingView's lightweight-charts grammar, measured 2026-10-17): a 2px
    line over a fill fading from 30% to nothing down the 240px plot, in --chart-bull when the range
    closes at or above where it opened, else --chart-bear; flows in the same pair by sign. Axis and
@@ -7839,7 +7845,9 @@ line.pc-fin-hatch { stroke: color-mix(in srgb, var(--s) 30%, var(--fin-bg)); str
    (re-measured 2026-10-27): #2b2b2b in both themes with a 0 2px 4px shadow (20% black in light,
    40% in dark), padding 6 12, the value 12/18 over the #b8b8b8 date 11/14, 4px apart: 48 tall. */
 .pc-fin-series { position: relative; }
-.pc-fin-series-chart text { font-size: var(--type-control-light-size); letter-spacing: 0; }
+/* Axis and time labels in TradingView's canvas ink: #000 light, #dbdbdb dark (re-measured
+   2026-11-08, SPY at 1916); the other charts' labels read --fin-ink. */
+.pc-fin-series-chart text { fill: var(--fin-series-axis-ink); font-size: var(--type-control-light-size); letter-spacing: 0; }
 .pc-fin-series-line { fill: none; stroke: var(--s); stroke-linejoin: round; stroke-width: 2; }
 .pc-fin-series-crosshair { stroke: var(--fin-crosshair); stroke-width: 1; shape-rendering: crispEdges; }
 .pc-fin-series-dot { fill: var(--s); stroke: var(--fin-bg); stroke-width: 1.5; }
@@ -8015,7 +8023,7 @@ line.pc-fin-hatch { stroke: color-mix(in srgb, var(--s) 30%, var(--fin-bg)); str
    screen readers, and a row without a ticker shows its name. Returns scrolls sideways under a
    frozen 200px label column with the seam shade, then six 144px periods (1,064), TradingView's
    phone Returns. */
-.pc-fin-frame.is-phone .pc-fin-dtable.is-holdings { --cols: 160px minmax(140px, 353.25fr) minmax(140px, 353.25fr) minmax(140px, 359.5fr); }
+.pc-fin-frame.is-phone .pc-fin-dtable.is-holdings { --holdings-cell-min: 140px; --holdings-symbol: 160px; }
 .pc-fin-frame.is-phone .pc-fin-dtable.is-returns { --cols: 200px repeat(6, 144px); overflow-x: auto; }
 .pc-fin-frame.is-phone .pc-fin-dtable.is-returns > .pc-fin-drow { width: max-content; }
 .pc-fin-frame.is-phone .pc-fin-dtable.is-returns > .pc-fin-drow > :first-child {
@@ -8562,6 +8570,7 @@ line.pc-fin-hatch { stroke: color-mix(in srgb, var(--s) 30%, var(--fin-bg)); str
 .pc-native-fin-fund-series { position: relative; }
 /* The native badge keeps its 16px square box (11px, tracked) until G5d takes TradingView's. */
 .pc-native-fin-fund-series > .pc-fin-value-badge {
+  background: var(--s);
   border-radius: 0;
   color: var(--mobile-badge-ink);
   font-size: var(--type-label-dense-size);

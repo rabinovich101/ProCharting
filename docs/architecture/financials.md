@@ -1637,6 +1637,15 @@ under the TradingView source label (no vendor text):
     half a px shorter at 2, where the canvas text sits higher than an HTML line box's. The badge
     is `ceil(text) + 16` wide (`resolveFundBadgeWidth`) inside `.fin-value-axis`, an absolute box
     over the axis column 240 tall that clips it at the plot's edges, as TradingView's canvas does.
+    Its fill is an SVG path under the HTML text (`buildFundBadgePath`, two 2px arcs at the outer
+    corners): TradingView fills `roundRect(…, [0, 2, 2, 0])` on its axis canvas, and in GPU-raster
+    Chrome a path's corners take that canvas's coverage (64 and 191 at a ratio of 1) where a CSS
+    `border-radius` takes the analytic 96 and 249. The text stays HTML, on the rows G2f tuned.
+  - `formatFundSeriesValue` (the badge, the tooltip and the chart's name, native's too) is
+    `formatCompactCount`: two decimals with trailing zeros dropped, as TradingView's lightweight
+    chart prints them ("166.5 B", "802 B", "−8.2 B"). The value and time labels read
+    `--fin-series-axis-ink`, TradingView's canvas ink (`#dbdbdb` in dark, where `--fin-ink` is
+    `#b8b8b8`).
   - `isFundAumSessionOpen`: TradingView's AUM symbol (session 0930-1600, New York) turns the
     last-point disc on only when the chart's symbol resolves inside its session, and the fund
     quote never carries `current_session`, so the disc does not come or go while the page stays
@@ -1646,9 +1655,14 @@ under the TradingView source label (no vendor text):
   - Native keeps `FUND_SERIES_BADGE_HALF_HEIGHT` (16px badge), `FUND_SERIES_AXIS_PADDING` as 10 a
     side and `isFundTickUnderBadge` (it leaves the covered label out) until G5d.
   - Holdings (`fund-holdings-tab.tsx`, `globals.css`): the columns are TradingView's by area, not
-    by window: 460 + three figure columns of at least 120 (weights 353.25 : 353.25 : 359.5), 160
-    and 140 under 702. The rows are `min-width: min-content`, so the table scrolls sideways under
-    its sticky Symbol cell from 702 to 819 and under 580. `onScroll` sets `.is-scrolled` from a
+    by window. Each row is a flex line, as TradingView's: the Symbol cell 460 (160 under 702) and
+    three figure cells at `flex: 1 1 auto; width: 100%`, at least 120 (140 under 702). Every cell
+    starts at the row's width and Chromium shrinks them in proportion to that width less their
+    padding, so the last cell (a 20 end inset) is wider by an amount that changes with the width
+    (184.45 against 178.28 at 701, 168.2 against 161.41 at 951, 359.5 against 353.25 at 1526); no
+    fixed fr weights give that at more than one width. The rows' `min-width` is the Symbol cell
+    plus three minimums (820, 580), so the table scrolls sideways under its sticky Symbol cell from
+    702 to 819 and under 580. `onScroll` sets `.is-scrolled` from a
     `scrollLeft` of 5 (TradingView's 4px intersection indicator), which draws the seam strip.
   - Fund info (`fund-info-section.tsx`): `IdentifiersStats` draws both of TradingView's shapes from
     the one `identifiers` row, ISIN, CUSIP and FIGI as `.fin-stat.is-narrow-only` and the

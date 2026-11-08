@@ -43,6 +43,7 @@ import {
 } from '../features/financials/lib/fund/fund-payouts.ts';
 import { buildFundRegionRows } from '../features/financials/lib/fund/fund-regions.ts';
 import {
+  buildFundBadgePath,
   buildFundTimeTicks,
   buildFundValueScale,
   buildFundValueTicks,
@@ -614,6 +615,21 @@ test("the value axis and the last-value badge take TradingView's lightweight-cha
   assert.deepEqual(resolveFundBadgeBox(232, 1), { top: 224, height: 17, lineHeight: 17 });
   // A 1-row tick at a ratio of 1.5 keeps the box an odd 27 device rows, from device row 137.
   assert.deepEqual(resolveFundBadgeBox(100, 1.5), { top: 137 / 1.5, height: 18, lineHeight: 18 });
+  // The fill: square at the plot, its two outer corners 2px arcs (TradingView's roundRect radii
+  // [0, 2, 2, 0]).
+  assert.equal(buildFundBadgePath(67, 17), 'M0 0H65A2 2 0 0 1 67 2V15A2 2 0 0 1 65 17H0Z');
+  assert.equal(buildFundBadgePath(70, 18), 'M0 0H68A2 2 0 0 1 70 2V16A2 2 0 0 1 68 18H0Z');
+});
+
+test("the badge, tooltip and name print TradingView's figure: two decimals, trailing zeros dropped", () => {
+  // Re-measured 2026-11-08: BND's badge and tooltips, SPY's AUM and Fund Flows tooltips.
+  assert.equal(formatFundSeriesValue(166_503_853_191.06), compact('166.5 B'));
+  assert.equal(formatFundSeriesValue(825.3e9), compact('825.3 B'));
+  assert.equal(formatFundSeriesValue(802e9), compact('802 B'));
+  assert.equal(formatFundSeriesValue(775.44e9), compact('775.44 B'));
+  assert.equal(formatFundSeriesValue(-8.2e9), compact('−8.2 B'));
+  assert.equal(formatFundSeriesValue(-380.74e6), compact('−380.74 M'));
+  assert.equal(formatFundSeriesValue(0), '0');
 });
 
 test('the AUM session: 09:30 to 16:00 New York on weekdays, with no holiday list', () => {

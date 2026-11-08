@@ -347,8 +347,9 @@ must leave the chart exactly as it was on Back.
     rows and Show more for all), AUM and Fund Flows.
   - AUM and Fund Flows: the 1M range opens; the value axis is 72 on SPY's AUM and 46 on its Fund
     Flows (TradingView's lightweight-chart width); the last value's badge is 67 × 17 at the plot's
-    edge, radius 0 2 2 0, 12px text 10 in; the range row sits 24 under the chart and does not
-    wrap. While the AUM session is open when the chart loads (09:30–16:00 New York on a weekday)
+    edge, its fill an SVG path rounded 2 outside, 12px text 10 in, the value with trailing zeros
+    dropped ("166.5 B", as the tooltip's "825.3 B"); the axis and time labels are #000 in light and
+    #dbdbdb in dark; the range row sits 24 under the chart and does not wrap. While the AUM session is open when the chart loads (09:30–16:00 New York on a weekday)
     AUM's last point is a 3px disc (`.fin-series-last`); the fixture clock (a Saturday) has none.
     Hover draws a 1px crosshair at the slot centre, AUM's
     dot, and the value over "dd Mon 'yy" 12px right of the pointer (flipped near the edge); the
@@ -359,8 +360,10 @@ must leave the chart exactly as it was on Back.
   - Holdings: every stored row by Weight % descending; each column sorts (same column flips,
     another opens largest first, Symbol A–Z); BND ends "Showing the 1,000 largest of 17,397
     holdings."; a row without a symbol has no ticker badge. The columns follow the area: 460 +
-    three of at least 120 (460 / 353.25 / 353.25 / 359.5 at 1916; 820 scrolls at 1053 and 1101),
-    160 + three of at least 140 under 702 with the name hidden (580 scrolls at 801 and 901). The
+    three of at least 120, TradingView's flex rows (460 + 161.41 / 161.39 / 168.2 at 1301, 460 +
+    353.25 / 353.25 / 359.5 at 1916; 820 scrolls at 1053 and 1101), 160 + three of at least 140
+    under 702 with the name hidden (160 + 178.28 / 178.27 / 184.45 at 1051; 580 scrolls at 801 and
+    901). The
     Symbol cell is sticky at every width; its seam shows once the table has scrolled 5px.
   - ETN (VXX): Key stats, Fund info, Returns, AUM, Fund Flows only; the Holdings tab is the "No
     holdings" fact. An ETF answered without holdings gets "{SYMBOL}'s holdings aren't in its

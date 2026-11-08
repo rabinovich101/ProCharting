@@ -17,6 +17,7 @@ import { usePlotBoxWidth } from '@/features/financials/components/charts/use-plo
 import { FundSection, FundUnavailableLine } from '@/features/financials/components/fund/fund-section';
 import type { FundDocumentState } from '@/features/financials/lib/fund/fund-document';
 import {
+  buildFundBadgePath,
   buildFundTimeTicks,
   buildFundValueScale,
   buildFundValueTicks,
@@ -127,6 +128,7 @@ function FundSeriesChart({ kind, title, points: allPoints, range }: FundSeriesCh
   const hovered = hover === null ? null : (points[hover.index] ?? null);
   const crosshairX = hover === null ? null : roundCoordinate(resolveFundPointX(hover.index, slot));
   const badgeBox = scale && last ? resolveFundBadgeBox(fundValueToY(scale, last.value), pixelRatio) : null;
+  const badgeWidth = resolveFundBadgeWidth(badgeTextWidth);
 
   // The tooltip beside the pointer, flipped left near the right edge and kept inside the box.
   useLayoutEffect(() => {
@@ -329,10 +331,19 @@ function FundSeriesChart({ kind, title, points: allPoints, range }: FundSeriesCh
                 top: badgeBox.top,
                 height: badgeBox.height,
                 lineHeight: `${badgeBox.lineHeight}px`,
-                width: resolveFundBadgeWidth(badgeTextWidth),
+                width: badgeWidth,
               } as CSSProperties
             }
           >
+            <svg
+              className="fin-value-badge-fill"
+              width={badgeWidth}
+              height={badgeBox.height}
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path d={buildFundBadgePath(badgeWidth, badgeBox.height)} />
+            </svg>
             {badgeText}
           </span>
         </div>

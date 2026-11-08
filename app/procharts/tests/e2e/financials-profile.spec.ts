@@ -441,8 +441,9 @@ test.describe('signed in', () => {
 
   // TradingView's lightweight chart (re-measured 2026-11-08, SPY at 1916): the value axis is the
   // widest of the first label, the last label and the badge text + 21, up to an even px; the badge
-  // 17 tall from round(y) − 8, its text 10 in, the text rounded up + 16 wide, square at the plot and
-  // rounded 2 outside; the last-point disc while the AUM session is open; the range row 24 under.
+  // 17 tall from round(y) − 8, its text 10 in, the text rounded up + 16 wide, its fill a path
+  // square at the plot and rounded 2 outside; the last-point disc while the AUM session is open;
+  // the range row 24 under.
   test("SPY: the AUM and Fund Flows charts take TradingView's axis, badge, disc and range row", async ({
     page,
   }) => {
@@ -466,7 +467,9 @@ test.describe('signed in', () => {
           probe.remove();
         }
         const text = document.createRange();
-        if (badge) text.selectNodeContents(badge);
+        const badgeText = badge ? [...badge.childNodes].find((node) => node.nodeType === Node.TEXT_NODE) : null;
+        if (badgeText) text.selectNodeContents(badgeText);
+        const badgeFill = badge?.querySelector('svg.fin-value-badge-fill') ?? null;
         const lastPoint = svg.querySelector('.fin-series-line')?.getAttribute('d')?.split(' L').at(-1);
         const disc = svg.querySelector('.fin-series-last');
         const range = box.parentElement!.querySelector('.fin-range')!;
@@ -488,6 +491,14 @@ test.describe('signed in', () => {
                 height: rect(badge).height,
                 textLeft: text.getBoundingClientRect().left - rect(badge).left,
                 radius: getComputedStyle(badge).borderRadius,
+                fill: badgeFill
+                  ? {
+                      box: [rect(badgeFill).left - rect(badge).left, rect(badgeFill).top - rect(badge).top, rect(badgeFill).width, rect(badgeFill).height],
+                      d: badgeFill.querySelector('path')!.getAttribute('d'),
+                      color: getComputedStyle(badgeFill).fill,
+                    }
+                  : null,
+                background: getComputedStyle(badge).backgroundColor,
                 fontSize: getComputedStyle(badge).fontSize,
                 tracking: getComputedStyle(badge).letterSpacing,
               }
@@ -512,13 +523,21 @@ test.describe('signed in', () => {
     expect(aumChart.width - aumChart.plotWidth).toBe(axisWidth);
     expect(aumChart.axis).toEqual({ left: aumChart.plotWidth, width: axisWidth, height: 240 });
     const [lastX, lastY] = aumChart.lastPoint!;
+    const badgeWidth = Math.ceil(aumChart.badgeTextWidth) + 16;
     expect(aumChart.badge).toEqual({
       left: aumChart.plotWidth,
       top: Math.round(lastY) - 8,
-      width: Math.ceil(aumChart.badgeTextWidth) + 16,
+      width: badgeWidth,
       height: 17,
       textLeft: 10,
-      radius: '0px 2px 2px 0px',
+      radius: '0px',
+      fill: {
+        box: [0, 0, badgeWidth, 17],
+        d: `M0 0H${badgeWidth - 2}A2 2 0 0 1 ${badgeWidth} 2V15A2 2 0 0 1 ${badgeWidth - 2} 17H0Z`,
+        // SPY's 1M closes above where it opened: TradingView's green.
+        color: 'rgb(8, 153, 129)',
+      },
+      background: 'rgba(0, 0, 0, 0)',
       fontSize: '12px',
       tracking: 'normal',
     });
@@ -530,6 +549,32 @@ test.describe('signed in', () => {
     const flowsChart = await readChart(flows);
     expect(flowsChart.width - flowsChart.plotWidth).toBe(evenWidth(flowsChart.widest));
     expect(flowsChart).toMatchObject({ axis: null, badge: null, disc: null, rangeGap: 24 });
+  });
+
+  // TradingView's lightweight chart draws the AUM and Fund Flows value and time labels in #000 in
+  // light and #dbdbdb in dark (its canvases' fillStyle, re-measured 2026-11-08 on SPY at 1916);
+  // the other charts' labels keep the view's ink.
+  test('SPY: the AUM and Fund Flows labels take TradingView\'s canvas ink in both themes', async ({ page }) => {
+    await installFinancialsMocks(page);
+    const read: Record<string, string[]> = {};
+    for (const theme of ['light', 'dark'] as const) {
+      await page.goto('/?symbol=STOCK:SPY');
+      await expect(page.locator('.wb-details')).toBeVisible();
+      await setChartThemeThroughLayout(page, theme);
+      await openMetricsRow(page, 'Profile');
+      const view = financialsView(page);
+      const charts = view.locator('.fin-series svg.fin-series-chart');
+      await expect(charts).toHaveCount(2);
+      await expect(charts.first().locator(':scope > text').first()).toBeVisible();
+      read[theme] = await charts.evaluateAll((svgs) => [
+        ...new Set(
+          svgs.flatMap((svg) =>
+            [...svg.querySelectorAll<SVGTextElement>(':scope > text')].map((text) => getComputedStyle(text).fill),
+          ),
+        ),
+      ]);
+    }
+    expect(read).toEqual({ light: ['rgb(0, 0, 0)'], dark: ['rgb(219, 219, 219)'] });
   });
 
   // TradingView's in-chart Fund info and Holdings step at a 702 analysis area (re-measured
@@ -602,7 +647,15 @@ test.describe('signed in', () => {
     await expect.poll(async () => (await readTable()).cells).toEqual([160, 140, 140, 140]);
     expect(await readTable()).toMatchObject({ scrollWidth: 580, clientWidth: 451, nameShown: false });
 
-    // 1566: the shared weights give TradingView's 460 / 353.25 / 353.25 / 359.5; no scroll.
+    // TradingView's cells start at the row's width and shrink in proportion to it less their
+    // padding, so the three columns differ by width (re-measured 2026-11-08 on SPY): 701, then
+    // 951 and 1566 (a 1526 table); none scrolls.
+    await page.setViewportSize({ width: 1051, height: 1000 });
+    await expect.poll(async () => (await readTable()).cells).toEqual([160, 178.28, 178.27, 184.45]);
+    expect(await readTable()).toMatchObject({ scrollWidth: 701, clientWidth: 701, nameShown: false });
+    await page.setViewportSize({ width: 1301, height: 1000 });
+    await expect.poll(async () => (await readTable()).cells).toEqual([460, 161.41, 161.39, 168.2]);
+    expect(await readTable()).toMatchObject({ scrollWidth: 951, clientWidth: 951, nameShown: true });
     await page.setViewportSize({ width: 1916, height: 1038 });
     await expect.poll(async () => (await readTable()).cells).toEqual([460, 353.25, 353.25, 359.5]);
     expect(await readTable()).toMatchObject({ scrollWidth: 1526, clientWidth: 1526, nameShown: true });

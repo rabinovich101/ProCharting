@@ -10554,6 +10554,8 @@ button.watchlist-advanced-row:hover {
   --fin-series-tip-shadow: 0 2px 4px rgba(0, 0, 0, 0.4);
   --fin-series-tip-date: #b8b8b8;
   --fin-crosshair: #464646;
+  /* The AUM and Fund Flows axis and time labels (TradingView's lightweight-chart canvases). */
+  --fin-series-axis-ink: #dbdbdb;
   --fin-up: #089981;
   --fin-down: #f23645;
   --fin-link: #2962ff;
@@ -10605,8 +10607,6 @@ button.watchlist-advanced-row:hover {
   --fin-radius-card: 12px;
   /* TradingView's earnings card radius on the chart, both themes; off the 4/6/8 scale. */
   --fin-radius-popup: 10px;
-  /* The fund chart's last-value badge: its outer corners, both themes; off the scale. */
-  --fin-radius-badge: 2px;
 
   /* The canvas pair and badge ink of design/tokens.css (identical in both themes), for the fund
      Profile's AUM and Fund Flows charts, which draw in SVG and so read them as CSS, and the
@@ -10691,6 +10691,7 @@ button.watchlist-advanced-row:hover {
   --fin-edge: #ebebeb;
   --fin-series-tip-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
   --fin-crosshair: #dbdbdb;
+  --fin-series-axis-ink: #000000;
   --fin-up: #089981;
   --fin-down: #f23645;
   --fin-link: #2962ff;
@@ -18164,25 +18165,40 @@ button.fin-fact-label:focus-visible {
 }
 
 /* Holdings, as TradingView's in-chart table (re-measured 2026-11-08, SPY at areas 451, 551, 701,
-   703, 751, 951 and 1566): a 460 Symbol column and three figure columns of at least 120 sharing
-   the rest as 353.25 : 353.25 : 359.5 (460 + 120 × 3 = 820 scrolls at 703 and 751); under a 702
-   area 160 and at least 140 (580 scrolls at 451 and 551), the name hidden. The Symbol column is
+   703, 751, 951 and 1566): each row is a flex line of a 460 Symbol column and three figure cells
+   that start at the row's full width and shrink in proportion to that width less their padding
+   (TradingView's flex 1 1 auto at width 100%), to at least 120. That gives 160 + 178.28 / 178.27 /
+   184.45 at 701, 460 + 161.41 / 161.39 / 168.2 at 951 and 460 + 353.25 / 353.25 / 359.5 at 1526,
+   and 460 + 120 × 3 = 820 scrolls at 703 and 751. Under a 702 area the Symbol column is 160 and
+   the cells at least 140 (580 scrolls at 451 and 551), the name hidden. The Symbol column is
    frozen at every width. */
 .fin-dtable.is-holdings {
-  --cols: 460px minmax(120px, 353.25fr) minmax(120px, 353.25fr) minmax(120px, 359.5fr);
+  --holdings-cell-min: 120px;
+  --holdings-symbol: 460px;
   --row-h: 41px;
   overflow-x: auto;
 }
 
 .fin-dtable.is-holdings > .fin-drow {
-  min-width: min-content;
+  display: flex;
+  min-width: calc(var(--holdings-symbol) + 3 * var(--holdings-cell-min));
+}
+
+.fin-dtable.is-holdings > .fin-drow > * {
+  flex: 1 1 auto;
+  min-width: var(--holdings-cell-min);
+  width: 100%;
 }
 
 .fin-dtable.is-holdings > .fin-drow > :first-child {
   align-self: stretch;
   background: var(--fin-bg);
+  flex: none;
   left: 0;
+  max-width: var(--holdings-symbol);
+  min-width: var(--holdings-symbol);
   position: sticky;
+  width: var(--holdings-symbol);
   z-index: 1;
 }
 
@@ -18657,7 +18673,10 @@ button.fin-fact-label:focus-visible {
   display: block;
 }
 
+/* The axis and time labels take TradingView's canvas ink: #000 light, #dbdbdb dark (re-measured
+   2026-11-08, SPY at 1916), where the other charts' labels read --fin-ink. */
 .fin-series-chart text {
+  fill: var(--fin-series-axis-ink);
   font-size: var(--type-control-light-size);
   letter-spacing: 0;
 }
@@ -18701,8 +18720,9 @@ button.fin-fact-label:focus-visible {
 /* The last value on the axis, as TradingView's lightweight chart draws it (re-measured
    2026-11-08, SPY, both themes): the series fill with the chart badge ink, 12px text 10 from the
    plot edge and 6 before the badge's end, 17 tall (top, height and width set inline), square at
-   the plot and rounded 2 outside. It is painted over the axis labels, and the axis column clips it
-   at the plot's top and bottom. */
+   the plot and rounded 2 outside. The fill is an SVG path under the text (buildFundBadgePath),
+   whose corners anti-alias as TradingView's canvas roundRect does; a border-radius does not. It
+   is painted over the axis labels, and the axis column clips it at the plot's top and bottom. */
 .fin-value-axis {
   overflow: hidden;
   pointer-events: none;
@@ -18711,15 +18731,23 @@ button.fin-fact-label:focus-visible {
 }
 
 .fin-value-badge {
-  background: var(--s, var(--fin-ink-muted));
-  border-radius: 0 var(--fin-radius-badge) var(--fin-radius-badge) 0;
   color: var(--chart-badge-ink);
   font-size: var(--type-control-light-size);
+  isolation: isolate;
   left: 0;
   letter-spacing: 0;
   padding: 0 6px 0 10px;
   position: absolute;
   white-space: nowrap;
+}
+
+.fin-value-badge-fill {
+  display: block;
+  fill: var(--s, var(--fin-ink-muted));
+  left: 0;
+  position: absolute;
+  top: 0;
+  z-index: -1;
 }
 
 .fin-series-tip {
@@ -18831,7 +18859,8 @@ button.fin-fact-label:focus-visible {
   }
 
   .fin-dtable.is-holdings {
-    --cols: 160px minmax(140px, 353.25fr) minmax(140px, 353.25fr) minmax(140px, 359.5fr);
+    --holdings-cell-min: 140px;
+    --holdings-symbol: 160px;
   }
 
   /* The Symbol column shows the logo and the ticker; the name stays for screen readers, and a row

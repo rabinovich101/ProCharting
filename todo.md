@@ -3433,7 +3433,7 @@ User-owned prerequisites:
   - The period name links to its SEC filing when the source is SEC, and is static otherwise.
   - Radii are normalised to the scale; the quiet card is 8 against TradingView's 12.
   - The fund AUM badge is square, like the axis badges. (Superseded by G2f, 2026-11-08: TradingView's
-    badge is 17 tall with its outer corners rounded 2, `--fin-radius-badge`.)
+    badge is 17 tall with its outer corners rounded 2, drawn as a path, `FUND_SERIES_BADGE_RADIUS`.)
 - **Verification.**
   - Every gallery page renders in both themes with 0 console errors and Rubik loaded.
   - Geometry was probed against TradingView: section tops, rows, columns and controls match to
@@ -9416,7 +9416,9 @@ One commit per group; a PR merges after CI and before the next one in its stream
   G2f-about-fund-geometry. Seen there, not taken: the fund chart's tick labels sit one device row
   lower than TradingView's canvas labels at a ratio of 2 (SPY "800 B" at 123.88: device rows
   240–256 here; TradingView inks a label at y on rows round(2y − 9.2) on, so 239–255), for G2g; at
-  a ratio of 1 they match.)
+  a ratio of 1 they match. Its verification fixes made the Holdings rows TradingView's flex lines,
+  exact at every area; the badge's fill an SVG path with TradingView's corner coverage; the badge,
+  tooltip and name figure without trailing zeros; and the series labels' dark ink #dbdbdb.)
 - [ ] G3b Common tooltip: define, ranges, copy buttons, the identifiers menu. (The copy glyph's
   tone and its 18 × 18 box shipped in G1b's verification fixes.)
 - [ ] G3c Waterfall rows. (The chart tooltip fade, the unit tracking and the bare ratio figure
@@ -9621,7 +9623,13 @@ which parts it took.
   the last-point disc while the AUM session is open (`isFundAumSessionOpen`, the G5d brief's
   session item); ISIN, CUSIP and FIGI as their own stats under a 702 area, which the phone page
   is (native prints the Identifiers row; `buildFundInfoRows` still sends the one row); the phone
-  Holdings seam only from scrollLeft 5 (native: re-measure).)
+  Holdings seam only from scrollLeft 5 (native: re-measure). From G2f's verification fixes: the
+  shared `formatFundSeriesValue` drops trailing zeros now, so native's badge, tooltip and chart
+  name moved with the web's (TradingView's 402 BND page, 2026-11-08: badge "166.5 B", tooltips
+  "161.9 B"; native's spec name is "… to 823.4 B"); TradingView's badge corners are its canvas
+  roundRect's coverage, which a web SVG path matches and a border-radius does not (native's
+  rounded badge: compare RN's corner pixels with the 402 page's); `FIN_COLORS.seriesAxisInk`
+  mirrors `--fin-series-axis-ink` (#000 in light, what native's axis labels already draw).)
 - [ ] G5e Charts scroll sideways and open at their end. (Seen in G2c: the native stacked chart
   already reads `resolveChartWindow` and drops its pagers at seven columns or fewer; the grouped
   and bar-line charts keep seven right-aligned slots through `resolveFirstSlot`, which stays
@@ -18353,10 +18361,10 @@ What changed:
   1148 from 2494. A fund's description keeps its 664 (its own steps are on the G3p line). The
   loading skeleton's lines are 100% / 96.39% / 63.25% of the About's width (664 / 640 / 420 at a
   1374–1853 area).
-- **AUM badge** (`fund-series-chart.ts`, `fund-series-section.tsx`, `globals.css`, the
-  `--fin-radius-badge` token). The badge is TradingView's lightweight-chart price label: 17 tall,
-  12px untracked, its text 10 from the plot edge and 6 before its end, `ceil(text) + 16` wide,
-  radius 0 2 2 0. `resolveFundBadgeBox` places it as lightweight charts snaps it to device pixels
+- **AUM badge** (`fund-series-chart.ts`, `fund-series-section.tsx`, `globals.css`). The badge is
+  TradingView's lightweight-chart price label: 17 tall, 12px untracked, its text 10 from the plot
+  edge and 6 before its end, `ceil(text) + 16` wide, rounded 2 outside (its fill an SVG path since
+  the verification fixes below). `resolveFundBadgeBox` places it as lightweight charts snaps it to device pixels
   (round(y) − 8 at a ratio of 1, round(2y) / 2 − 8.5 at 2) with a line box half a px shorter at 2,
   where TradingView's canvas text sits higher than an HTML line box's. It sits in `.fin-value-axis`,
   an absolute box over the axis column 240 tall, which clips it at the plot's top and bottom as
@@ -18377,9 +18385,9 @@ What changed:
   (`.is-wide-only`). A `width < 702px` container rule shows one. `buildFundInfoRows` is unchanged,
   so native still prints the wide shape (G5d line).
 - **Holdings** (`globals.css`, `fund-holdings-tab.tsx`). The window rule (≤767) became area rules:
-  a 460 Symbol column frozen at every width and three figure columns of at least 120 with the
-  weights 353.25 : 353.25 : 359.5; under a 702 area 160 and at least 140, the name hidden after a
-  ticker. Rows are `min-width: min-content`, so the table scrolls from 702 to 819 and under 580.
+  a 460 Symbol column frozen at every width and three figure cells of at least 120 (TradingView's
+  flex rows since the verification fixes below); under a 702 area 160 and at least 140, the name
+  hidden after a ticker. The table scrolls from 702 to 819 and under 580.
   The seam is TradingView's strip (5px at the column's edge, twice the row's height, a 0 0 6px
   `--fin-seam` shade, clipped to the 20px past the edge and to the row above its rule), shown only
   once the table has scrolled 5px (`onScroll` sets `.is-scrolled`). Returns keeps its window rule.
@@ -18395,7 +18403,7 @@ What changed:
   scrolled 60px with its seam, notes), `financials-charts.html` (the same series specimens and
   notes), `financials-overview.html` (About in the 750 and 450 frames at the content's width, a
   632 / 592 / 828 / 1148 state row, the skeleton in percentages, notes), `financials-view.html`
-  (note). DESIGN.md: `rounded-financials.fin-radius-badge`, `financials-about`, the
+  (note). DESIGN.md: `financials-about`, the
   `financials-series-chart` plot, badge, `lastPoint` and ranges, `financials-phone` holdings, the
   Key facts About and loading prose, Fund info, the Holdings tab, the phone Holdings prose, the
   native chart rule's wording; the axis deviation bullet is gone. Docs:
@@ -18446,10 +18454,10 @@ Corrected (live numbers or evidence differ from the brief):
   edges (not in the brief).
 - The last-point disc follows the plan note (the AUM session at load), not the item text ("always
   shown").
-- Holdings tracks: the brief's `repeat(3, minmax(120px, 1fr))` gives 355.33 three times at 1566;
-  the weights 353.25 : 353.25 : 359.5 give TradingView's exactly there. TradingView's last column is
-  6.2 to 6.8 wider at every width; ours is 3.2 wider at 701 (179.27 / 179.28 / 182.45) and 2.9 at
-  951 (162.7 / 162.7 / 165.58), up to 2.6 px off.
+- Holdings tracks: the brief's `repeat(3, minmax(120px, 1fr))` gives 355.33 three times at 1566.
+  This commit's weights 353.25 : 353.25 : 359.5 matched TradingView only at 1566 (up to 2.6 off at
+  701 and 951); the verification fixes below replaced them with TradingView's flex rows, exact at
+  every area.
 - Holdings seam: the brief kept the cell's `6px 0 6px −6px` shade; TradingView's strip is drawn
   instead, and it is pixel-identical to TradingView's at 801 at ratios 1 and 2 (body rows and the
   rule rows, which have none).
@@ -18481,7 +18489,8 @@ Tests and results:
 - app/mobile (shared lib gained exports): `pnpm typecheck`, `pnpm lint` clean, `pnpm test` 173
   pass; the mobile Financials e2e under the mobile-e2e lock: 96 pass.
 - Pixels, GPU Chrome: the badge text inks TradingView's rows at ratios 1 (4–12) and 2 (device 8–24)
-  and its columns (11–59); the Holdings seam equals TradingView's at both ratios. Gallery (Chrome,
+  and its columns (11–59); the Holdings seam equals TradingView's at both ratios. (The badge's
+  corners did not: the verification fixes below.) Gallery (Chrome,
   both themes): every specimen's badge, clip box, disc, range gap 24, Holdings columns and seam
   (`#ebebeb` / `#000`) and About widths read as designed. Selenium (headless Chrome, under its
   lock): the gallery profile page at 1916 and the app's SPY Profile snapshots at 801 and 1916; the
@@ -18495,3 +18504,95 @@ Not verified: the disc in session on TradingView live (a weekend; the rule is re
 bundle), and a holiday or weekend daytime; ratios other than 1 and 2 (the badge's shorter line box
 is applied from 2); the gallery at a ratio of 2 (its `data-r2` values are computed); Safari; a
 Linux render; native, which is G5d's.
+
+### Verification fixes (2026-11-08)
+
+The verifier listed five differences. Each was re-checked live (TradingView in-chart, logged out, a
+fresh load per run: SPY at 1051 and 1916, BND at 1916, and BND's 402 phone page) and on the app
+and the gallery at device ratios 1 and 2 (GPU-raster Chrome and the headless shell), light and
+dark. All five were real; all five are fixed.
+
+- **Holdings columns at areas 701 and 951** (holdings-weights-area-701, holdings-weights-area-951).
+  TradingView's rule, read from its sheet at 1051: `.cell { flex: 1 1 auto; padding-inline: 12px;
+  width: 100% }`, 20 at the first cell's start and the last cell's end, and the title column's
+  min-width equal to its max-width (160 or 460). Each data cell starts at the row's width, and
+  Chromium shrinks the three in proportion to that width less their padding. So the last cell,
+  with 8 more padding, is wider by an amount that changes with the row: 6.17 at 701, 6.79 at 951
+  and 6.25 at 1526. No fixed fr weights give that at more than one width. The Holdings rows are
+  now flex lines with TradingView's rule: cells `flex: 1 1 auto; width: 100%` at a min-width of
+  120 (140 under 702), the Symbol cell `flex: none` at 460 (160), and the row's `min-width` the
+  Symbol cell plus three minimums (820, 580), as TradingView's rows. The app reads
+  160 + 178.281 / 178.266 / 184.453 at 1051 and 460 + 161.406 / 161.391 / 168.203 at 1301,
+  TradingView's to the 64th of a px. It is unchanged at 1916 (353.25 / 353.25 / 359.5), at 1053
+  (820, also when sorted by Market value with its arrow) and at 801 (580). The gallery's
+  `.pc-fin-dtable.is-holdings` takes the same rule; its 1718 hover specimen reads
+  460 + 417.3 / 417.28 / 423.42.
+- **The AUM badge's trailing zero** (aum-badge-trailing-zero). It was not only the badge:
+  - TradingView's tooltips drop trailing zeros too: BND "162.2 B" and "162 B"; SPY "825.3 B" and
+    "802 B"; its Fund Flows "−8.2 B", "4.2 B" and "0".
+  - So does its 402 phone page: badge "166.5 B", tooltip "161.9 B".
+  - The shared `formatFundSeriesValue` printed two decimals; it is now `formatCompactCount`, as the
+    axis labels already were.
+  - The badge, the tooltip, the chart's accessible name and the axis width (sized from the badge's
+    text) follow. Native shares the function and follows too (G5d line; its spec's SPY name is
+    "… to 823.4 B").
+  - The gallery's accessible names now read "823.4 B" and "633.1 B to 825.3 B", in
+    native-financials.html too.
+- **Dark series label ink** (dark-series-axis-label-ink). TradingView's `fillStyle` on the AUM and
+  Fund Flows axis canvases (72 and 46 wide) and their time rows (1414 and 1440 wide) is `#dbdbdb`
+  in dark and `#000000` in light. The page's other charts draw `#b8b8b8` in dark, so `--fin-ink`
+  stays. A new token, `--fin-series-axis-ink` (`#dbdbdb` dark, `#000000` light), sits in
+  tokens.css, both globals.css blocks and DESIGN.md, and native's `FIN_COLORS.seriesAxisInk`
+  mirrors it. `.fin-series-chart text` and `.pc-fin-series-chart text` read it. The app's dark
+  labels now peak at 219, TradingView's value.
+- **Badge corners in GPU raster** (badge-corner-antialias-gpu). TradingView fills
+  `roundRect(0, y, w, 17, [0, 2, 2, 0])`, from its draw calls logged on BND.
+  - On screen in GPU-raster Chrome, its outer corner pixels cover 64 and 191 at a ratio of 1, and
+    the columns 0/64/191 … at 2, measured from screenshots.
+  - The verifier's 86/216 came from a canvas readback. That equals the headless shell's 87/217,
+    not what GPU Chrome shows.
+  - A CSS `border-radius` or `clip-path: inset(… round …)` covers 96 and 249: the analytic rounded
+    rect. An SVG path with two arcs covers what the canvas covers. A local replica matched at a
+    ratio of 1, with one 127 against 128 at 2.
+  - The badge keeps its HTML text, on the rows G2f tuned. Under the text it draws its fill as an
+    `aria-hidden` SVG path (`buildFundBadgePath`, `.fin-value-badge-fill`, z-index −1 inside the
+    badge's `isolation: isolate`).
+  - App against TradingView, SPY at 1916: the corner columns are identical at ratios 1 and 2 in
+    light, and in dark (63/192 on both). The text still inks columns 11–59 and rows 4–12 (device
+    8–24 at 2). The headless shell gives 87/217, as before.
+  - The `--fin-radius-badge` token, added by G2f, has no reader now and is gone. The radius is
+    `FUND_SERIES_BADGE_RADIUS`.
+  - The gallery's seven badge specimens draw the same path. The native gallery's badge keeps its
+    own fill until G5d.
+
+Checks:
+- app/procharts: `npx tsc --noEmit` clean; eslint on the changed files: no new errors (warnings
+  are the specs' non-null pattern). `test:financials-view` 540 pass, with new cases for
+  `buildFundBadgePath` and for `formatFundSeriesValue` ("166.5 B", "825.3 B", "802 B", "−8.2 B",
+  "0"). `test:design-token-parity` passes.
+- Every `tests/e2e/financials*.spec.ts` under the app-e2e lock: 173 passed (172 before, plus the label ink test). The new checks in
+  `financials-profile.spec.ts`:
+  - the Holdings widths at 1051 and 1301;
+  - the badge's path, its colour, its box and no CSS background or radius;
+  - the series labels' fill in both themes (through the layout's theme switch).
+- app/mobile: `pnpm typecheck` and `pnpm lint` clean, `pnpm test` 173 pass; the mobile Financials
+  e2e under the mobile-e2e lock: 96 pass.
+- Gallery:
+  - Every page that loads `preview.css` (49) was rendered full length before (HEAD) and after, in
+    both themes. Only financials-charts and financials-profile changed (their notes grew).
+    native-financials is unchanged.
+  - metrics.html differs between two renders of the same file (a flake). native-account-menu's
+    difference is the extracted copy's missing Google image, as in G2f's check.
+  - The gallery's badges equal TradingView's corners at ratios 1 and 2. Their text inks the app's
+    rows when the ratio comes from `--force-device-scale-factor`, as TradingView's was measured.
+    Under Playwright's `deviceScaleFactor` emulation, the gallery's text sits one device row
+    higher, before this change as well.
+- Selenium (headless Chrome, under its lock), against Playwright twins in the same Chrome at the
+  same viewport:
+  - static snapshots of the app's SPY Profile at 1916 (AUM and Fund Flows, light and dark) and of
+    its Holdings at 1051 and 1301;
+  - the gallery profile page at 1916 (top, the SPY series, the Holdings tables).
+  - The axis column, badge and Holdings rows are pixel-identical. The rest differs by 1 level on
+    the AUM area gradient (3 pixels by more than 2), and the gallery by at most 4 levels.
+
+Not verified: Safari; a Linux render; native's visuals (G5d).

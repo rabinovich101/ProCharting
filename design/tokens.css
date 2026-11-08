@@ -485,6 +485,7 @@
   --fin-series-tip-shadow: 0 2px 4px rgba(0, 0, 0, 0.4);             /* fund series tooltip only    */
   --fin-series-tip-date: #b8b8b8;
   --fin-crosshair: #464646;                                            /* fund chart hover line          */
+  --fin-series-axis-ink: #dbdbdb;                                      /* AUM, Fund Flows axis labels    */
   --fin-up: #089981;                                                   /* YoY / surprise / returns up    */
   --fin-down: #f23645;
   --fin-link: #2962ff;                                                 /* Show more, link labels         */
@@ -533,9 +534,6 @@
   --fin-radius-card: 12px;
   /* TradingView's earnings card radius on the chart, both themes; off the 4/6/8 scale. */
   --fin-radius-popup: 10px;
-  /* The fund chart's last-value badge: its outer corners (TradingView's lightweight-chart price
-     label), both themes; off the scale. */
-  --fin-radius-badge: 2px;
 
   /* Data marks — TradingView's series order, both themes. */
   --viz-series-1: #448aff;
@@ -617,6 +615,7 @@
   --fin-edge: #ebebeb;
   --fin-series-tip-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
   --fin-crosshair: #dbdbdb;
+  --fin-series-axis-ink: #000000;
   --fin-up: #089981;
   --fin-down: #f23645;
   --fin-link: #2962ff;

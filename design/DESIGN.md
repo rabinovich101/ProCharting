@@ -185,6 +185,7 @@ colors-financials:
   fin-series-tip-shadow: "0 2px 4px rgba(0, 0, 0, 0.4)"
   fin-series-tip-date: "#b8b8b8"
   fin-crosshair: "#464646"
+  fin-series-axis-ink: "#dbdbdb"
   fin-up: "#089981"
   fin-down: "#f23645"
   fin-link: "#2962ff"
@@ -248,6 +249,7 @@ colors-financials-light:
   fin-edge: "#ebebeb"
   fin-series-tip-shadow: "0 2px 4px rgba(0, 0, 0, 0.2)"
   fin-crosshair: "#dbdbdb"
+  fin-series-axis-ink: "#000000"
   fin-up: "#089981"
   fin-down: "#f23645"
   fin-link: "#2962ff"
@@ -517,7 +519,6 @@ rounded:
 rounded-financials:
   fin-radius-card: 12px # the "No dividends" quiet card (TradingView, re-measured 2026-10-31)
   fin-radius-popup: 10px # the chart's earnings card (TradingView)
-  fin-radius-badge: 2px # the fund chart's last-value badge, its outer corners (TradingView, re-measured 2026-11-08)
 
 spacing:
   s1: 2px
@@ -2718,9 +2719,9 @@ components-admin:
     line: "2px {colors.chart-bull} when the range closes at or above where it opened, else {colors.chart-bear}"
     area: "the line colour from 30% at the plot top to 0 at its bottom"
     bars: "{colors.chart-bull} for an inflow, {colors.chart-bear} for an outflow, from zero; a zero day 1px; no rules, no zero line"
-    valueAxis: "the range's extremes 1% inside the plot; steps {1, 2, 2.5, 4, 5} × 10^k, the smallest 30px apart; {typography.control-light} at 400, compact without trailing zeros, 10px after the plot"
+    valueAxis: "the range's extremes 1% inside the plot; steps {1, 2, 2.5, 4, 5} × 10^k, the smallest 30px apart; {typography.control-light} at 400 in {colors-financials.fin-series-axis-ink} (TradingView's canvas ink, the time labels' too: #000 light, #dbdbdb dark, re-measured 2026-11-08), compact without trailing zeros, 10px after the plot"
     timeAxis: "labels by weight (year, month, day), each at least 80px from every label placed; a label of a higher weight than the lowest shown is bold"
-    badge: "the last value, 17px tall from round(y) − 8 (round(2y) / 2 − 8.5 at a ratio of 2, its line box 16.5 there), {typography.control-light} untracked 10px from the plot edge and 6 before its end (the text rounded up + 16 wide), the line colour with {colors.chart-badge-ink}, radius 0 {rounded-financials.fin-radius-badge} {rounded-financials.fin-radius-badge} 0; painted over the axis labels (none is left out) and clipped at the plot's top and bottom"
+    badge: "the last value, 17px tall from round(y) − 8 (round(2y) / 2 − 8.5 at a ratio of 2, its line box 16.5 there), {typography.control-light} untracked 10px from the plot edge and 6 before its end (the text rounded up + 16 wide), the line colour with {colors.chart-badge-ink}; the fill an SVG path square at the plot with 2px arcs at its two outer corners, which anti-aliases as TradingView's canvas roundRect does in GPU-raster Chrome (a border-radius does not); the value to two decimals with trailing zeros dropped ('166.5 B'); painted over the axis labels (none is left out) and clipped at the plot's top and bottom"
     lastPoint: "AUM only, while TradingView's AUM session is open when the chart loads (09:30–16:00 New York, Monday to Friday, no holiday list): a 3px-radius disc in the line colour at the last point, no ring; it stays while another point is hovered"
     ranges: "AUM 1M 3M 1Y 5Y ALL; Fund Flows 1M 3M 6M YTD 1Y; both open on 1M; no range is disabled; one row 24px under the chart that scrolls sideways with no scrollbar rather than wrap; a button is 40px, radius {rounded.md}, padding 0 16px inside a 1px border, 12px apart; it rests in {colors-financials.fin-ink} with a transparent border, and hovered or committed takes {colors-financials.fin-fill} as fill and border with {colors-financials.fin-ink-strong}, the committed one unchanged under the pointer"
   financials-series-hover:
@@ -2732,7 +2733,7 @@ components-admin:
     rounded: "{rounded.sm}"
     shadow: "{colors-financials.fin-series-tip-shadow}"
     padding: "6px 12px"
-    value: "{typography.control-light} at 600, leading 18px, tabular, compact with two decimals"
+    value: "{typography.control-light} at 600, leading 18px, tabular, compact to two decimals with trailing zeros dropped ('825.3 B', '802 B', '−8.2 B'), as TradingView's"
     date: "{typography.label-dense}, leading 14px, 4px under the value, {colors-financials.fin-series-tip-date}, dd MMM 'yy"
     placement: "12px right of the pointer and centred on it vertically; 12px left of it near the chart's right edge; clamped inside the chart"
   financials-holdings-note:
@@ -4692,9 +4693,11 @@ hovers `#303030` since early November, which the grey-ramp follow-up in todo.md 
   Measured 2026-10-27 at areas 451 and 1566, TradingView and here alike: "−200.00 M" 60.19,
   "680.00 M" 52.8, "−76%" 32.83, "6.40" 27.84; "2021" 27.98, "Gross profit" 61.95. So a card plot
   is TradingView's: Debt level and coverage 5 × 126.96 (bars 22.32) at 1566.
-- Compact figures keep two decimals (`166.00 K`, `2.13 B`), except head counts. Number of
-  employees and Number of shareholders drop trailing zeros, as TradingView prints them: `166 K`,
-  `108.9 K`, `4.69 K`, `58`.
+- Compact figures keep two decimals (`166.00 K`, `2.13 B`), except head counts and the fund AUM
+  and Fund Flows charts. Number of employees and Number of shareholders drop trailing zeros, as
+  TradingView prints them: `166 K`, `108.9 K`, `4.69 K`, `58`. So do the AUM and Fund Flows axis
+  labels, last-value badge and tooltip, as TradingView's lightweight chart prints them: `166.5 B`,
+  `802 B`, `−8.2 B` (re-measured 2026-11-08).
 - The recipes state TradingView's leadings in px (17, 18, 22, 24, 28). These are pixel-matched
   rows and tooltips. This is the one sanctioned exception to "leading is a token", scoped to the
   `financials` module.
@@ -5607,15 +5610,17 @@ rows out. Phase 1's document schema is built from this list.
   symbol after its exchange, none for a row without one) and the name; Market value carries the
   unit. A list cut at 1,000 ends with "Showing the 1,000 largest of 17,397 holdings."
   (`financials-holdings-note`). The columns are TradingView's (re-measured 2026-11-08, SPY at
-  areas 451, 551, 701, 703, 751, 951 and 1566): a 460 Symbol column frozen at every width and
-  three figure columns of at least 120 sharing the rest as 353.25 : 353.25 : 359.5, so the table
-  scrolls sideways at areas 702 to 819; under 702 the Symbol column is 160 with the name hidden
-  after a ticker and the figure columns at least 140 (580). The frozen column's seam shows once the
-  table has scrolled 5px, at once (TradingView's 4px intersection indicator): a 5px strip at the
-  column's edge, twice its row's height, with a 0 0 6px `fin-seam` shade, clipped to the 20px past
-  the edge and to its row above the rule. TradingView's last column is 6.2 to 6.8 wider than the
-  others at every width; the shared weights give 3.2 at 701 and 2.9 at 951, so the columns there
-  sit up to 2.6px off TradingView's.
+  areas 451, 551, 701, 703, 751, 951 and 1566): each row is a flex line of a 460 Symbol column,
+  frozen at every width, and three figure cells that start at the row's full width and shrink in
+  proportion to that width less their padding (TradingView's `flex: 1 1 auto` at `width: 100%`),
+  to at least 120. The last cell's 20px end inset makes it the widest by an amount that changes
+  with the width: 160 + 178.28 / 178.27 / 184.45 at 701, 460 + 161.41 / 161.39 / 168.2 at 951,
+  460 + 353.25 / 353.25 / 359.5 at 1566 (a 1526 table). The table scrolls sideways at areas 702
+  to 819 (820); under 702 the Symbol column is 160 with the name hidden after a ticker and the
+  figure cells at least 140 (580). The frozen column's seam shows once the table has scrolled 5px,
+  at once (TradingView's 4px intersection indicator): a 5px strip at the column's edge, twice its
+  row's height, with a 0 0 6px `fin-seam` shade, clipped to the 20px past the edge and to its row
+  above the rule.
 - **ETN** (the socket's `legal_structure` `exchange-traded-note`, VXX): Key stats, Fund info with
   About, Returns, AUM and Fund Flows. No Classification, What's in the fund, Breakdown by region,
   Top 10 holdings or Dividends; TradingView draws Classification for VXX and we do not. Its

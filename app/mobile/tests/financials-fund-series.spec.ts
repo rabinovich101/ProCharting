@@ -31,7 +31,7 @@ const UNAVAILABLE = 'TradingView data isn’t available for this fund right now.
 
 const AUM_TITLE = 'Assets under management (AUM)';
 /** The gallery's accessible names, word for word. */
-const SPY_AUM_NAME = 'Assets under management (AUM), last month, 778.09\u202FB to 823.40\u202FB';
+const SPY_AUM_NAME = 'Assets under management (AUM), last month, 778.09\u202FB to 823.4\u202FB';
 const VXX_AUM_NAME = 'Assets under management (AUM), last month, 498.78\u202FM to 553.75\u202FM';
 const FLOWS_NAME = 'Daily fund flows, last month, inflows up and outflows down';
 
