@@ -929,6 +929,12 @@ export interface PeriodMetricsTableProps {
   table: PeriodMetricsTableModel;
   /** A change scrolls the table back to the newest column (`${mode}|${columns.length}`). */
   resetKey: string;
+  /**
+   * Earnings and Segments: the rule under the last row stays under a 958 analysis area, as
+   * TradingView's `lastRowBorder` rows. Otherwise (the Dividends Metrics) no rule under the last
+   * row at any area.
+   */
+  keepsNarrowLastRule?: boolean;
 }
 
 /** `components/period-metrics-table.tsx`, `PeriodMetricsTableSkeleton`: the loading frame. */
@@ -943,6 +949,8 @@ export interface PeriodMetricsTableSkeletonProps {
   )[];
   /** Skeleton period heads. */
   columnCount: number;
+  /** As `PeriodMetricsTableProps.keepsNarrowLastRule`. */
+  keepsNarrowLastRule?: boolean;
 }
 
 // ---------------------------------------------------------------------------------------------

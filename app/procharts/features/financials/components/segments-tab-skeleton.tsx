@@ -37,6 +37,7 @@ function SegmentBlockLoading({ title }: { title: SegmentBlockTitle }) {
       <PeriodMetricsTableSkeleton
         rowLabels={LOADING_ROW_LABELS}
         columnCount={LOADING_PERIOD_COUNT}
+        keepsNarrowLastRule
       />
     </section>
   );

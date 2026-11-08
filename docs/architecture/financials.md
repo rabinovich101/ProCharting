@@ -3129,7 +3129,11 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     (`@container fin-view (width < 548px)`, TradingView's `@container content-container
     (min-width: 548px)`) and at a ≤767 window. Every period table reads it: Statements,
     Statistics, Earnings, Dividends and Segments. The body lead ellipsizes a long label.
-  - **Last row and captions.** The body table is `.is-open-end`: no rule under its last row. In
+  - **Last row and captions.** The body table is `.is-open-end`: no rule under its last row
+    (Statements, the Dividends Metrics). Earnings and Segments pass `keepsNarrowLastRule` to
+    `PeriodMetricsTable`: `.is-open-end-wide` clears the rule only under `@container fin-view
+    (width >= 958px)`, as TradingView's `lastRowBorder` rows (AAOI and AAPL, re-measured
+    2026-11-08 at 801 and 1916). In
     Quarterly every `hasYoy` row carries the italic "YoY growth" caption, charted or not. The label
     and the caption share `.fin-title-column` (TradingView's title column): as wide as the wider
     line, after the chevron, capped at the label column less its insets (and the chevron's 16),

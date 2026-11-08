@@ -188,6 +188,29 @@ test.describe('signed in', () => {
       .toBeLessThanOrEqual(1);
   });
 
+  // TradingView marks the Earnings rows lastRowBorder: the last row keeps its rule unless
+  // `@container content-container (min-width: 958px)` (AAOI's Surprise at 801: rgb(242, 242, 242);
+  // at 1916 none; re-measured 2026-11-08). Windows 1307 and 1308 leave areas of 957 and 958.
+  test('the last row keeps its rule under a 958 analysis area, none from it', async ({ page }) => {
+    await page.setViewportSize({ width: 1307, height: 1038 });
+    await installFinancialsMocks(page);
+    await openEarnings(page, 'STOCK:AAOI');
+    const surpriseCells = (title: 'EPS (adjusted)' | 'Revenue') =>
+      metricBlock(page, title).locator('.fin-table-body tbody tr.fin-row').last().locator('th, td');
+    for (const [windowWidth, rule] of [
+      [1307, 'rgb(242, 242, 242)'],
+      [1308, 'rgba(0, 0, 0, 0)'],
+      [801, 'rgb(242, 242, 242)'],
+    ] as const) {
+      await page.setViewportSize({ width: windowWidth, height: 1038 });
+      for (const title of ['EPS (adjusted)', 'Revenue'] as const) {
+        await expect(surpriseCells(title).first()).toHaveText('Surprise');
+        await expect(surpriseCells(title).first()).toHaveCSS('border-bottom-color', rule);
+        await expect(surpriseCells(title).last()).toHaveCSS('border-bottom-color', rule);
+      }
+    }
+  });
+
   test('the tooltip: Date, Reported, Estimate and Surprise; a forecast year has its Date and Estimate', async ({
     page,
   }) => {

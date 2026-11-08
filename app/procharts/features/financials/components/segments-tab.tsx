@@ -44,7 +44,11 @@ function SegmentBlock({ block }: { block: SegmentBlockModel }) {
           onPageChange={setChartPage}
         />
       </div>
-      <PeriodMetricsTable table={block.table} resetKey={`${block.id}|${block.columns.length}`} />
+      <PeriodMetricsTable
+        table={block.table}
+        resetKey={`${block.id}|${block.columns.length}`}
+        keepsNarrowLastRule
+      />
     </section>
   );
 }

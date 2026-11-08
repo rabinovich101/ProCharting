@@ -17343,9 +17343,20 @@ button.fin-fact-label:focus-visible {
   height: 162px;
 }
 
-/* A single-body table with no rule under its last row (Earnings, the Dividends Metrics). */
+/* No rule under a table's last row: the statements and the Dividends Metrics at every area
+   (.is-open-end), Earnings and Segments from a 958 analysis area (.is-open-end-wide). Under 958
+   TradingView's Earnings and Revenue rows (lastRowBorder, its `@container content-container
+   (min-width: 958px)` rule) keep the last row's rule, a charted row's highlight rule included:
+   AAOI's Surprise rgb(242, 242, 242) in light and rgb(48, 48, 48) in dark, its last segment white
+   and #131313 (re-measured 2026-11-08, AAOI and AAPL at 801 and 1916, both themes). */
 .fin-table.is-open-end tbody > .fin-row:last-child > * {
   border-bottom-color: transparent;
+}
+
+@container fin-view (width >= 958px) {
+  .fin-table.is-open-end-wide tbody > .fin-row:last-child > * {
+    border-bottom-color: transparent;
+  }
 }
 
 /* Tab key facts: the first block of an Earnings or Dividends tab, at the first-content top

@@ -2608,7 +2608,7 @@ components-admin:
   financials-table-row:
     height: "40px; 56px with a YoY line"
     labelColumn: "370px frozen (200px under a 548 analysis area and at a ≤767px window), text at 20px; a label wider than its column less 32 ends in an ellipsis"
-    lastRow: "no rule under a table's last row (a transparent border, as TradingView's)"
+    lastRow: "no rule under a table's last row (a transparent border, as TradingView's); Earnings and Segments keep it under a 958 analysis area (TradingView's lastRowBorder rows), a charted last row its highlight rule"
     valueColumn: "80px on a 96px pitch, right-aligned"
     typography: "{typography.caption} at leading 18px"
     box: "the cells sit 0.5 above the row: TradingView's cells take the row's height in the 39 (55) above its hidden rule, so at a ratio of 2 the fill and the rule are one device row higher than the row's whole pixels, at 1 they snap to them; group captions and notes stay on whole pixels"
@@ -5307,10 +5307,17 @@ public earnings pages):
   the row). Group captions and notes stay on whole pixels (re-measured 2026-11-08 on JPM, AAOI and
   AAPL: Statements, Statistics, Earnings, Dividends and Revenue at 801 and 1916).
 - No rule under a table's last row: TradingView's last row has a transparent border in every
-  statement, both themes (JPM, re-measured 2026-11-07 at 1916 and 801).
+  statement, both themes (JPM, re-measured 2026-11-07 at 1916 and 801), and in the Dividends
+  Metrics. Earnings and Segments keep it under a 958 analysis area: TradingView marks their rows
+  `lastRowBorder`, cleared only by `@container content-container (min-width: 958px)`. AAOI's
+  Surprise draws `rgb(242, 242, 242)` (`rgb(48, 48, 48)` in dark) at 801, its last segment the
+  highlight rule, white in light and `#131313` in dark; at 1916 neither (the charted row's fill
+  shows through), as AAPL's (re-measured 2026-11-08, both themes).
 - Chevrons expand children, indented 22px per level. An expanded parent is 700. A chevron hangs
   +7.5 from a YoY row's top and +8 on a 40px row, where TradingView centres it in the 39 above
-  the rule (JPM, re-measured 2026-11-08).
+  the rule (JPM, re-measured 2026-11-08). Its glyph is TradingView's arrow, `M8 5l3.5 3.5L8 12`
+  in an 18px box, a 1px stroke with butt caps and miter joins (re-measured 2026-11-08), turned
+  90° when the row is open.
 - The default horizontal position is the newest columns. Switching period resets it.
 - The scrollbar is drawn as a 4px thumb, so it takes no layout width.
 - The app splits header and body into horizontally synced containers. One scroller would trap

@@ -9402,7 +9402,8 @@ One commit per group; a PR merges after CI and before the next one in its stream
   frozen column's seam; and the dark #222 fills and W5's Earnings specimen widths: Review —
   G2e-tables. Its verification fixes moved every period table's row cells 0.5 above the row as
   TradingView's, gave the YoY caption TradingView's title column, and kept the highlight rule
-  under a Statistics group's last row above a charted row.)
+  under a Statistics group's last row above a charted row; round 2 drew the row chevron as
+  TradingView's arrow and kept the last row's rule in Earnings and Segments under a 958 area.)
 - [ ] G2f About width by area; AUM badge 17px over the ticks; fund axis formula; range row.
   (The range buttons' inks, hover and 1px border shipped in G1c's verification fixes, round 2. The
   brief's "1M 57.44" was TradingView's width, so ours match only after that fix. The brief's
@@ -9482,17 +9483,18 @@ One commit per group; a PR merges after CI and before the next one in its stream
   on a canvas (`canvas-OwjEZhCI`, 1390.41 × 145 over the plot, AAPL at 1916). Its stroke spreads
   over one more row than our SVG path, with a 2–3 row grey fringe under it in light (202 → 232 →
   249 at x 650); ours has no fringe. Measure its stroke on TradingView before changing ours.
-- [ ] Earnings and Segments: a rule under the last row below a 958 area (found in G2e's verification,
-  2026-11-08). TradingView marks those tables' rows `lastRowBorder`, which keeps the last row's
-  rule unless `@container content-container (min-width: 958px)`: AAOI's Earnings at 801 draws
-  `rgb(48, 48, 48)` under Surprise in dark, AAPL's Revenue at 1916 none. The Dividends Metrics
-  and the statements have no `lastRowBorder` (no rule at any width). Ours: `.is-open-end` draws
-  none at any width. Measure the light rule and the Segments tables before changing it.
-- [ ] Statement row chevron: TradingView's glyph ends (found in G2e's verification, 2026-11-08). At
-  a ratio of 2 in GPU-raster Chrome its path's two ends paint 191 and 127 where ours (`expand`,
-  `m8 5 3.5 3.5L8 12`, round caps) paint 128 and 128 (JPM at 801); equal in the headless shell and
-  at a ratio of 1, and the glyph sits on the same device rows. Read TradingView's arrow `svg`
-  (stroke, caps, path) before changing ours.
+- [x] Earnings and Segments: a rule under the last row below a 958 area (found in G2e's verification,
+  2026-11-08; built in its verification fixes, round 2). TradingView marks those tables' rows
+  `lastRowBorder`, which keeps the last row's rule unless `@container content-container
+  (min-width: 958px)`: AAOI's Surprise `rgb(242, 242, 242)` / `rgb(48, 48, 48)` at 801, its last
+  segment the highlight rule (white / `#131313`), none at 1916. The Dividends Metrics and the
+  statements have no `lastRowBorder` (no rule at any width). Ours: Earnings and Segments take
+  `.is-open-end-wide`, which clears the rule only under `@container fin-view (width >= 958px)`.
+- [x] Statement row chevron: TradingView's glyph (found in G2e's verification, 2026-11-08; fixed in
+  its verification fixes, round 2). Its arrow is `M8 5l3.5 3.5L8 12`, a 1px stroke with butt caps
+  and miter joins. Ours had round caps and joins, which painted other pixels in every render mode,
+  both themes (this line first said the glyph was equal at a ratio of 1 and in the headless shell;
+  it was not). Ours is TradingView's path now.
 - [ ] App-wide chrome around the analysis area (found in G1e's second verification; needs the
   user, as the Decisions name only the widget bar column app-wide). TradingView keeps its 38px
   toolbar over the Financials view, then a 4px gap, so the view and the widget bar start at y 42;
@@ -9590,7 +9592,12 @@ which parts it took.
   `readLabelRow` and `xLabelRow`; native wraps a period label by the 50px pitch
   (`wrapPeriodLabel`, the fund dividends chart included) where the web measures text + 10 > pitch,
   and the web's FORECAST chip centres a normal-height line in its 20px box. Measure the phone
-  pages first.)
+  pages first. Seen in G2e's verification fixes, round 2: native's statement chevron is `chev`
+  (`m10 7 5 5-5 5`, stroke 1.8, round caps, `financials-glyph.tsx`), where TradingView's web arrow
+  is `M8 5l3.5 3.5L8 12`, 1px, butt caps, miter joins; and native's period tables draw no rule
+  under their last row, where TradingView's stylesheet keeps the Earnings and Revenue tables'
+  `lastRowBorder` rule on its phone pages under a 1024 window (`[data-query-type="media"]`,
+  `@media (min-width: 1024px)`; read from the stylesheet, not measured on the phone pages).)
 - [ ] G5d Fund Profile and Holdings parity. (Seen in G2d's verification fixes: the shared
   `FUND_DIVIDENDS_FRAME` is now `LARGE_FRAME`, so native's fund dividends chart moved 1 up with
   the web's (rules 7 … 137, bars to 137, labels 8.5 … 137.5 and 153.5, its tests moved). The native
@@ -18179,7 +18186,8 @@ Found, not fixed (new checklist lines):
   area (AAOI's Earnings at 801: `rgb(48, 48, 48)` under Surprise in dark). Ours draws none.
 - The row chevron's glyph ends at a ratio of 2 in GPU raster: TradingView's path ends paint 191 and
   127, ours 128 and 128 (JPM at 801, chrome2). They are equal in the headless shell and at a ratio
-  of 1, and the glyph's position is equal everywhere.
+  of 1, and the glyph's position is equal everywhere. (Wrong in part: the glyph differed in every
+  mode. Round 2 below fixed it.)
 
 Checks:
 - TradingView against the app. The verifier's capture spec was copied, run under the app-e2e lock
@@ -18228,3 +18236,89 @@ Not verified in this round: a Linux render; Safari (the row's relative offset, t
 ratio of 2 (TradingView's Revenue rows read −0.5 as the others; the payout grid's whole pixels
 were measured by the verifier); the row box and the chevron against TradingView's phone pages at
 402 (measured in-chart only, 801 and 1916).
+
+### Verification fixes, round 2 (2026-11-08)
+
+The verifier listed two differences. Both were re-checked live (TradingView in-chart, logged out, a
+fresh load per width and mode: JPM, AAOI and AAPL at 801 and 1916) and both were real.
+
+Fixed:
+- **The statement row chevron's glyph** (statement-row-chevron-glyph-caps). TradingView's arrow,
+  read live on JPM: `<svg viewBox="0 0 18 18" width="18" height="18" fill="none"><path
+  stroke="currentColor" d="M8 5l3.5 3.5L8 12">`, a 1px stroke with `butt` caps and `miter` joins,
+  18px at +2 in a 22px span at x 12. An open row turns the span 90° (`matrix(0, 1, -1, 0, 0, 0)`);
+  ours turns the svg about the same centre. Ours (`expand`, from W5) had round caps and joins: the
+  caps' half discs painted another antialiased row above the glyph and moved its ends. The round-1
+  record ("equal in the headless shell and at a ratio of 1") was wrong: the glyph differed in every
+  mode. `expand` is now TradingView's path with no cap or join attribute, and so is the gallery
+  sprite's `i-expand` on all eight financials pages.
+  Result on JPM's six statement states at 801, 16 chevron boxes compared pixel by pixel in 22 × 22
+  crops (× 2 at a ratio of 2):
+  - shell1 and shell2, light and dark: 16 of 16 identical;
+  - chrome1 and chrome2 (GPU raster), light and dark: ink rows equal on 16 of 16. A box differs by
+    at most 1 level (127 against 128 at a glyph end) on 1 to 4 pixels, on some rows only; the same
+    glyph on the next row, on the same background, is identical. At 1916 in chrome1 and chrome2,
+    light, the same;
+  - before the fix: up to 64 levels (chrome1), 128 (chrome2), 71 (shell1) and 204 (shell2).
+- **The last row's rule in Earnings and Segments under a 958 area** (last-row-rule-below-958-area).
+  TradingView's stylesheet (read live): `.container:not(.lastRowBorder):last-child` has a
+  transparent bottom border, and `.lastRowBorder:last-child` gets one only under `@container
+  content-container (min-width: 958px)` (its phone pages' `[data-query-type="media"]` variant uses
+  `@media (min-width: 1024px)`). The Earnings tables (EPS and Revenue) and the Segments tables carry
+  `lastRowBorder`; the Dividends Metrics (AAPL's Payout ratio), the payout grid and the statements
+  do not. Measured: AAOI's Surprise at 801 reads 242 in light and 48 in dark on the cell's +39 row
+  (two device rows at a ratio of 2); its last segments (Other, United States) read the highlight
+  rule, 255 and 19. At 1916 the rule is transparent: Surprise reads 255, and Other reads the charted
+  fill (227, 239, 253) through the rule. AAPL at 801 is the same (Surprise 242; Peripherals and
+  Other Hardware and Other Countries 255).
+  Ours: `PeriodMetricsTable` and its skeleton take `keepsNarrowLastRule`. Earnings and Segments
+  pass it, so their body table is `.is-open-end-wide`, whose transparent last rule applies only
+  under `@container fin-view (width >= 958px)`. The Dividends Metrics keeps `.is-open-end` (no
+  rule at any area). Under 958 the last row draws its usual rule: `--fin-rule`, or
+  `--fin-row-highlight-rule` on a charted row. The phone layout's view is under 958, so the rule
+  stays there too, as with TradingView's media variant. Gallery: the Earnings and Segments tables
+  take `.is-open-end-wide`, and the two 750 specimens add `.is-narrow`, the gallery's way of
+  drawing an area step (as `.pc-fin-donut-row.is-narrow`).
+
+Owned elsewhere: the 4px `.fin-hscroll-thumb` at rest (`rgb(219, 219, 219)`; its box read at the
+last row's cell +34.5 to +38.5) is the only difference left on the last rows below. It is G2c's
+and already on the G3l line.
+
+Native follow-ups (G5c line): native's statement chevron (`chev`, 1.8, round) and its period tables'
+missing last-row rule where TradingView's phone pages keep `lastRowBorder`.
+
+Checks:
+- TradingView against the app (a temporary capture spec under the app-e2e lock, deleted): AAOI at
+  801 in chrome1 and chrome2, light and dark, and AAPL at 801 in chrome1 light. The device rows from
+  the cell's +36 to +41 (× 2 at a ratio of 2), at x 60 and x 300, are equal on every last row:
+  Surprise (both tables), Other, United States; AAPL's Surprise, Peripherals and Other Hardware,
+  Other Countries and the Dividends Metrics' Payout ratio. At 1916 the rule rows are equal (255,
+  the charted fill). The only other pixels that differ are the thumb's (+36 to +38 on Surprise at
+  1916 and on Payout ratio at 801, x 300).
+- The chevrons: as above, 8 modes at 801 and 2 at 1916.
+- Gallery before against after (chrome1, the eight financials pages at full length, both themes):
+  - the statements page differs only in its 39 chevron boxes at rest (4 pixels each, at most 64
+    levels in light and 46 in dark);
+  - Earnings and Segments differ only in their 750 specimens' last rule row;
+  - the others are identical. A first dark Overview render differed by 465 pixels of noise; a
+    second render of the before state equals the after.
+  - The gallery's whole-pixel chevrons against TradingView's crop: 21 of 21 identical in dark; in
+    light, at most 1 level on 1 pixel.
+- Selenium (headless Chrome, under its lock): the gallery's statements page, first screen at 1916.
+  Its four chevrons are 0 pixels apart from Playwright's; 21 pixels differ elsewhere (text
+  antialiasing).
+- app/procharts:
+  - `npx tsc --noEmit` clean; eslint on the changed ts/tsx files 0 errors;
+  - `test:financials-view` 537 pass (the metrics table's class, both variants);
+    `test:design-token-parity`, `test:mcp-financials` (24) and `test:financials-route` (39) pass;
+  - the nine `financials*.spec.ts` under the app-e2e lock: 169 passed. New: Earnings' last row
+    (the rule at windows 1307 and 801, none at 1308, both tables), the Segments last row (none at
+    1916, the white highlight rule at a 750 area), the Dividends Metrics' last row (none at 1101,
+    901 and 801), and the statement chevron's path, stroke width, caps and joins.
+- app/mobile (it imports `features/financials/types.ts`, which gained two optional web props):
+  `pnpm typecheck` and `pnpm lint` clean, `pnpm test` 173 pass; the mobile Financials e2e under the
+  mobile-e2e lock (12 specs): 96 pass.
+
+Not verified in this round: TradingView's phone pages (the chevron and the last rule there are
+native's, on the G5c line); TradingView at windows 1307 and 1308 (its rule names 958, and the area is
+the window less 350; ours is read there by the e2e); Safari; a Linux render.

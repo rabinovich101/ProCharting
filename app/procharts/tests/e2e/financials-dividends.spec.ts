@@ -218,6 +218,12 @@ test.describe('signed in', () => {
         cutHeads: [],
       });
       expect(layout.exDateWidth).toBeCloseTo(layout.trackWidth, 1);
+      // The Metrics table has no rule under its last row at any area: TradingView's Dividends
+      // rows carry no lastRowBorder (AAPL's Payout ratio at 801, re-measured 2026-11-08).
+      await expect(metricsTable(page).locator('tbody tr.fin-row').last().locator('th')).toHaveCSS(
+        'border-bottom-color',
+        'rgba(0, 0, 0, 0)',
+      );
     }
   });
 

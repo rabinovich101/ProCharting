@@ -106,19 +106,11 @@ const FINANCIALS_ICONS: Record<FinancialsIconName, { viewBox: string; body: Reac
     viewBox: '0 0 6 11',
     body: <path fill="currentColor" d="M1.6 10.96 0 9.66l3.26-3.7L0 2.26 1.6.96l4.4 5-4.4 5Z" />,
   },
+  // A statement row's chevron: TradingView's arrow, a 1px stroke with butt caps and miter joins
+  // (re-measured 2026-11-08, JPM at 801).
   expand: {
     viewBox: '0 0 18 18',
-    body: (
-      <>
-        <path
-          fill="none"
-          stroke="currentColor"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          d="m8 5 3.5 3.5L8 12"
-        />
-      </>
-    ),
+    body: <path fill="none" stroke="currentColor" d="M8 5l3.5 3.5L8 12" />,
   },
   prev: {
     viewBox: '0 0 18 18',

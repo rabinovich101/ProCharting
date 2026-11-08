@@ -136,10 +136,12 @@ must leave the chart exactly as it was on Back.
     month-anchored period end (TSM: "2025" / "Dec 2025"). TTM has no date line.
   - Multi-class issuers' per-share rows (TradingView's) and ADR tables are drawn as TradingView
     draws them: no "TV" badge, no "USD · per ADR" note row (only "Currency: USD" in the head).
-  - No rule under a table's last row; in Quarterly every YoY row carries "YoY growth", charted or
-    not (JPM's Total liabilities & equity, AAOI's Total equity), and after a chevron it starts
-    under the label (x 56 at 1916, 36 at 801). Its box is as wide as the label (Total assets
-    76.78, capped at 152 after a chevron in a 200 column), and it stays 400 under an expanded row.
+  - No rule under a table's last row (Earnings and Segments keep it under a 958 analysis area, as
+    TradingView's: AAOI's Surprise at 801, none at 1916); in Quarterly every YoY row carries "YoY
+    growth", charted or not (JPM's Total liabilities & equity, AAOI's Total equity), and after a
+    chevron it starts under the label (x 56 at 1916, 36 at 801). Its box is as wide as the label
+    (Total assets 76.78, capped at 152 after a chevron in a 200 column), and it stays 400 under an
+    expanded row. The chevron is TradingView's arrow, a 1px stroke with butt caps and miter joins.
   - A row's cells sit 0.5 above its box (every period table; group captions stay on whole pixels):
     at a device ratio of 2 every fill and rule is one device row higher (a 40px row's rule on
     device rows 77-78 from its top), at 1 nothing moves. In Statistics, Number of shareholders

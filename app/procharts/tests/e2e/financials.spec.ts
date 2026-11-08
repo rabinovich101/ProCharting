@@ -1046,7 +1046,8 @@ test.describe('signed in', () => {
   });
 
   // TradingView (NYSE:JPM in-chart, re-measured 2026-11-07 and 2026-11-08 at 801 and 1916): no rule
-  // under a table's last row; a row's cells sit 0.5 above its box (they take its height in the 39
+  // under a table's last row; the chevron's arrow `M8 5l3.5 3.5L8 12` is a 1px stroke with butt
+  // caps and miter joins; a row's cells sit 0.5 above its box (they take its height in the 39
   // above its hidden rule), their text 9 under their top. In Quarterly every YoY row has its
   // caption, charted or not (Total liabilities & equity). The label and the caption share a title
   // column as wide as the wider line, after the chevron when there is one, up to the label column
@@ -1063,6 +1064,12 @@ test.describe('signed in', () => {
     const lastCells = statementTable(page).locator('tbody tr.fin-row').last().locator('th, td');
     await expect(lastCells.first()).toHaveCSS('border-bottom-color', 'rgba(0, 0, 0, 0)');
     await expect(lastCells.last()).toHaveCSS('border-bottom-color', 'rgba(0, 0, 0, 0)');
+    // The chevron is TradingView's arrow: a 1px stroke with butt caps and miter joins.
+    const arrow = statementTable(page).locator('.fin-expand path').first();
+    await expect(arrow).toHaveAttribute('d', 'M8 5l3.5 3.5L8 12');
+    await expect(arrow).toHaveCSS('stroke-width', '1px');
+    await expect(arrow).toHaveCSS('stroke-linecap', 'butt');
+    await expect(arrow).toHaveCSS('stroke-linejoin', 'miter');
     // The first row's cells, 0.5 above the body's top, and their 18px line 8.5 under it.
     expect(
       await financialsView(page)

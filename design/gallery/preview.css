@@ -7316,11 +7316,16 @@ line.pc-fin-hatch { stroke: color-mix(in srgb, var(--s) 30%, var(--fin-bg)); str
 .pc-fin-expand:focus-visible, .pc-fin-expand.is-focus { box-shadow: 0 0 0 2px var(--focus-ring); outline: 0; }
 /* Grouped table (Statistics): one <tbody> per group, caption row first. No rule under a
    caption or under a group's last row; the seam skips captions. A single-body table drawn to its
-   last row (Statements, Earnings, Dividends) takes .is-open-end: TradingView draws no rule under
-   a table's last row (re-measured 2026-11-07, JPM's six statement tables, both themes). */
+   last row takes .is-open-end (the statements, the Dividends Metrics): TradingView draws no rule
+   under a table's last row (re-measured 2026-11-07, JPM's six statement tables, both themes).
+   Earnings and Segments take .is-open-end-wide: no rule from a 958 analysis area; under it (a
+   specimen's table adds .is-narrow, the app's @container fin-view step) TradingView's Earnings and
+   Revenue rows (lastRowBorder) keep the last row's rule, a charted row's highlight rule included
+   (AAOI and AAPL, re-measured 2026-11-08 at 801 and 1916, both themes). */
 .pc-fin-table.is-grouped .pc-fin-group > td { border-bottom: 0; }
 .pc-fin-table.is-grouped tbody > .pc-fin-row:last-child > *,
-.pc-fin-table.is-open-end tbody > .pc-fin-row:last-child > * { border-bottom-color: transparent; }
+.pc-fin-table.is-open-end tbody > .pc-fin-row:last-child > *,
+.pc-fin-table.is-open-end-wide:not(.is-narrow) tbody > .pc-fin-row:last-child > * { border-bottom-color: transparent; }
 /* A group's last row above a charted row (the next group's first) keeps the highlight rule, as
    TradingView's beforeSelected row does (AAOI's Number of shareholders over P/E, #131313 in dark,
    re-measured 2026-11-08). */

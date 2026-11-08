@@ -154,7 +154,11 @@ export function EarningsMetricLoading({ metric }: { metric: EarningsMetric }) {
           )}
         />
       </div>
-      <PeriodMetricsTableSkeleton rowLabels={rows} columnCount={LOADING_PERIOD_COUNT} />
+      <PeriodMetricsTableSkeleton
+        rowLabels={rows}
+        columnCount={LOADING_PERIOD_COUNT}
+        keepsNarrowLastRule
+      />
     </>
   );
 }
@@ -190,7 +194,11 @@ function EarningsMetricContent({
           }}
         />
       </div>
-      <PeriodMetricsTable table={model.table} resetKey={`${model.mode}|${model.columns.length}`} />
+      <PeriodMetricsTable
+        table={model.table}
+        resetKey={`${model.mode}|${model.columns.length}`}
+        keepsNarrowLastRule
+      />
     </>
   );
 }
