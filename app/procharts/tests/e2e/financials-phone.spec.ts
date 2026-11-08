@@ -399,6 +399,13 @@ test('Holdings: the Symbol column keeps the ticker and every unit ends inside it
   expect(await readSeam(0)).toBe('none');
   expect(await readSeam(4)).toBe('none');
   expect(await readSeam(5)).toMatch(/0px 0px 6px 0px$/);
+  // TradingView's scroller shows no scrollbar and does not scroll down under the shown seam.
+  expect(
+    await table.evaluate((element) => ({
+      scrollbar: getComputedStyle(element).scrollbarWidth,
+      overflow: element.scrollHeight - element.clientHeight,
+    })),
+  ).toEqual({ scrollbar: 'none', overflow: 0 });
   expect(await readSeam(0)).toBe('none');
 });
 

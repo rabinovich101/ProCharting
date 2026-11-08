@@ -474,6 +474,7 @@ test.describe('signed in', () => {
         const disc = svg.querySelector('.fin-series-last');
         const range = box.parentElement!.querySelector('.fin-range')!;
         return {
+          boxWidth: rect(box).width,
           width: rect(svg).width,
           plotWidth: Number(ticks[0].getAttribute('x')) - 10,
           widest: Math.max(
@@ -508,6 +509,7 @@ test.describe('signed in', () => {
           rangeGap: rect(range.querySelector('button')!).top - rect(svg).bottom,
           rangeWrap: getComputedStyle(range).flexWrap,
           rangeOverflow: getComputedStyle(range).overflowX,
+          periodWeights: [...svg.querySelectorAll('text.is-period')].map((label) => getComputedStyle(label).fontWeight),
         };
       });
     const evenWidth = (widest: number) => {
@@ -543,12 +545,32 @@ test.describe('signed in', () => {
     });
     expect(aumChart.disc).toEqual([lastX, lastY, 3]);
     expect(aumChart).toMatchObject({ rangeGap: 24, rangeWrap: 'nowrap', rangeOverflow: 'auto' });
+    // A period tick ("Oct") is TradingView's canvas "bold".
+    expect(aumChart.periodWeights.length).toBeGreaterThan(0);
+    expect(new Set(aumChart.periodWeights)).toEqual(new Set(['700']));
 
     const flows = financialsView(page).getByRole('group', { name: /^Daily fund flows, last month/ });
     await flows.scrollIntoViewIfNeeded();
     const flowsChart = await readChart(flows);
     expect(flowsChart.width - flowsChart.plotWidth).toBe(evenWidth(flowsChart.widest));
     expect(flowsChart).toMatchObject({ axis: null, badge: null, disc: null, rangeGap: 24 });
+
+    // The lightweight chart floors its box to an even px (re-measured 2026-11-08, SPY): 710 of
+    // a 711 box at a 751 area, 712 of 712 at 752; the plot is what the axis leaves.
+    for (const [windowWidth, boxWidth, chartWidth] of [
+      [1101, 711, 710],
+      [1102, 712, 712],
+    ] as const) {
+      await page.setViewportSize({ width: windowWidth, height: 1038 });
+      for (const chart of [aum, flows]) {
+        await chart.scrollIntoViewIfNeeded();
+        await expect.poll(async () => (await readChart(chart)).width).toBe(chartWidth);
+        const read = await readChart(chart);
+        expect(read.boxWidth).toBe(boxWidth);
+        expect(read.width - read.plotWidth).toBe(evenWidth(read.widest));
+        if (read.axis) expect(read.axis.left).toBe(read.plotWidth);
+      }
+    }
   });
 
   // TradingView's lightweight chart draws the AUM and Fund Flows value and time labels in #000 in
@@ -642,10 +664,77 @@ test.describe('signed in', () => {
     await scrollTo(0);
     await expect.poll(async () => (await readTable()).seam).toBe('none');
 
+    // TradingView's scroller shows no scrollbar and has nothing to scroll down to: the seam
+    // strips, half a row past the last row, do not overflow it once shown.
+    const readScroll = () =>
+      table.evaluate((element) => ({
+        scrollbar: getComputedStyle(element).scrollbarWidth,
+        scrollHeight: element.scrollHeight,
+        clientHeight: element.clientHeight,
+        lastCellEnd: element.querySelectorAll('.fin-drow')[1]!.lastElementChild!.getBoundingClientRect().right,
+        tableEnd: element.getBoundingClientRect().right,
+      }));
+    for (const left of [5, 10_000]) {
+      await scrollTo(left);
+      await expect.poll(async () => (await readTable()).seam).toMatch(/0px 0px 6px 0px$/);
+      const scroll = await readScroll();
+      expect(scroll).toMatchObject({ scrollbar: 'none', scrollHeight: scroll.clientHeight });
+      if (left > 5) expect(scroll.lastCellEnd).toBe(scroll.tableEnd);
+    }
+    await scrollTo(0);
+
+    // Every head keeps TradingView's 18px arrow laid out, hidden until its column is sorted, 4
+    // before the title (after it in the Symbol column, whose title stays 20 in), and its title
+    // wraps, right-aligned, when the title and the arrow do not fit: "Market value" in a 120 cell
+    // takes two lines (re-measured 2026-11-08 at 1053 and 1101; one line in a 140 cell at 801).
+    const readHead = () =>
+      table.evaluate((element) => {
+        const tableLeft = element.getBoundingClientRect().left;
+        return [...element.querySelector('.fin-dhead')!.children].map((cell) => {
+          const label = cell.querySelector('.fin-sort-label')!;
+          const icon = cell.querySelector('.fin-sort svg')!;
+          const text = document.createRange();
+          text.selectNodeContents(label);
+          const lines = [...text.getClientRects()];
+          (label as HTMLElement).style.whiteSpace = 'nowrap';
+          const oneLine = text.getBoundingClientRect().width;
+          (label as HTMLElement).style.whiteSpace = '';
+          const style = getComputedStyle(cell);
+          const cellBox = cell.getBoundingClientRect();
+          const contentRight = cellBox.right - parseFloat(style.paddingRight);
+          const content = cellBox.width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+          const iconBox = icon.getBoundingClientRect();
+          const labelBox = label.getBoundingClientRect();
+          const isNumeric = cell.classList.contains('num');
+          return {
+            label: label.textContent,
+            lines: lines.length,
+            fits: oneLine + 22 <= content,
+            icon: [iconBox.width, getComputedStyle(icon).visibility],
+            gap: isNumeric ? labelBox.left - iconBox.right : iconBox.left - labelBox.right,
+            edge: isNumeric
+              ? Math.max(...lines.map((line) => Math.abs(line.right - contentRight)))
+              : lines[0].left - tableLeft,
+          };
+        });
+      });
+    const head = await readHead();
+    expect(head.map(({ label, icon, gap }) => [label, icon, gap])).toEqual([
+      ['Symbol', [18, 'hidden'], 4],
+      ['Weight %', [18, 'visible'], 4],
+      ['Shares', [18, 'hidden'], 4],
+      ['Market value', [18, 'hidden'], 4],
+    ]);
+    expect(head[0].edge).toBe(20);
+    for (const cell of head.slice(1)) expect(cell.edge).toBeLessThan(0.5);
+    for (const cell of head) expect(cell.lines).toBe(cell.fits ? 1 : 2);
+    expect(head[3]).toMatchObject({ fits: false, lines: 2 });
+
     // 451: 160 + 140 × 3 = 580 scrolls; the name is hidden after a ticker.
     await page.setViewportSize({ width: 801, height: 1000 });
     await expect.poll(async () => (await readTable()).cells).toEqual([160, 140, 140, 140]);
     expect(await readTable()).toMatchObject({ scrollWidth: 580, clientWidth: 451, nameShown: false });
+    for (const cell of await readHead()) expect(cell.lines).toBe(cell.fits ? 1 : 2);
 
     // TradingView's cells start at the row's width and shrink in proportion to it less their
     // padding, so the three columns differ by width (re-measured 2026-11-08 on SPY): 701, then

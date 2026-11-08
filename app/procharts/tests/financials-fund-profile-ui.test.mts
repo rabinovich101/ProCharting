@@ -153,6 +153,13 @@ test('BND: the Holdings tab lists all 1,000 stored rows by weight and says the l
   assert.match(markup, /aria-label="Fund composition, the 1,000 largest of 17,397 holdings"/);
   // Weight % opens sorted descending, its arrow shown.
   assert.match(markup, /aria-sort="descending"><button type="button" class="fin-sort is-active">/);
+  // Every head keeps its arrow laid out, hidden until sorted, as TradingView's: before the title
+  // in a figure column, after it in the Symbol column.
+  const head = markup.slice(markup.indexOf('fin-dhead'), markup.indexOf('</div>', markup.indexOf('fin-dhead')));
+  assert.match(head, /class="fin-sort"><span class="fin-sort-label">Symbol<\/span><svg [^>]*class="is-hidden"/);
+  assert.match(head, /class="fin-sort is-active"><svg (?![^>]*is-hidden)[^>]*>.*?<\/svg><span class="fin-sort-label">Weight %<\/span>/);
+  assert.match(head, /class="fin-sort"><svg [^>]*class="is-hidden"[^>]*>.*?<\/svg><span class="fin-sort-label">Shares<\/span>/);
+  assert.match(head, /class="fin-sort"><svg [^>]*class="is-hidden"[^>]*>.*?<\/svg><span class="fin-sort-label">Market value<\/span>/);
   // A row without a symbol (cash) has no ticker badge; a bond's ticker drops its exchange.
   assert.match(markup, /<span class="name">U\.S\. Dollar<\/span>/);
   assert.equal(markup.includes('FWB:'), false);

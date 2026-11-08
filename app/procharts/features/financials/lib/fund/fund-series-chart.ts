@@ -377,6 +377,17 @@ export const resolveFundAxisWidth = (widestLabel: number): number => {
   return width + (width % 2);
 };
 
+/**
+ * The chart's width (plot and value axis) in its box, as TradingView's lightweight chart sizes
+ * itself: the box floored to a whole px and then down to an even one, so an odd box leaves its
+ * last px empty (re-measured 2026-11-08, SPY: 710 in 711 at a 751 area, 712 in 712 at 752, 410
+ * in 411 and, at a ratio of 2, 910 in 911).
+ */
+export const resolveFundChartWidth = (boxWidth: number): number => {
+  const width = Math.floor(boxWidth);
+  return width - (width % 2);
+};
+
 export interface FundBadgeBox {
   /** From the plot's top edge, CSS px. */
   top: number;

@@ -42,6 +42,7 @@ import {
   resolveFundBadgeBox,
   resolveFundBadgeWidth,
   resolveFundBarSpan,
+  resolveFundChartWidth,
   resolveFundPointX,
   resolveFundSlotWidth,
   selectFundRangeWindow,
@@ -89,8 +90,9 @@ function FundSeriesChart({ kind, title, points: allPoints, range }: FundSeriesCh
   const [tipOffset, setTipOffset] = useState<{ left: number; top: number } | null>(null);
   const [isSessionOpen, setIsSessionOpen] = useState(false);
   const boxWidth = usePlotBoxWidth(boxRef);
+  const chartWidth = resolveFundChartWidth(boxWidth);
   const pixelRatio = useDevicePixelRatio();
-  const hasPlot = boxWidth > 0;
+  const hasPlot = chartWidth > 0;
 
   // TradingView reads the AUM session once, when the chart's symbol resolves: the disc neither
   // appears nor goes while the chart stays open.
@@ -110,7 +112,7 @@ function FundSeriesChart({ kind, title, points: allPoints, range }: FundSeriesCh
   const widestEdgeLabel = useAxisWidth(axisRef, edgeLabels.join('|'), hasPlot);
   const badgeTextWidth = useAxisWidth(badgeRef, badgeText ?? '', hasPlot);
   const axisWidth = resolveFundAxisWidth(Math.max(widestEdgeLabel, badgeTextWidth));
-  const plotWidth = Math.max(boxWidth - axisWidth, 0);
+  const plotWidth = Math.max(chartWidth - axisWidth, 0);
   const slot = resolveFundSlotWidth(plotWidth, points.length);
   const timeTicks = buildFundTimeTicks(
     points.map((point) => point.day),
@@ -211,9 +213,9 @@ function FundSeriesChart({ kind, title, points: allPoints, range }: FundSeriesCh
     >
       <svg
         className="fin-chart fin-series-chart"
-        width={hasPlot ? roundCoordinate(boxWidth) : undefined}
+        width={hasPlot ? chartWidth : undefined}
         height={CHART_HEIGHT}
-        viewBox={hasPlot ? `0 0 ${roundCoordinate(boxWidth)} ${CHART_HEIGHT}` : undefined}
+        viewBox={hasPlot ? `0 0 ${chartWidth} ${CHART_HEIGHT}` : undefined}
         aria-hidden="true"
         style={colorVar ? ({ '--s': `var(${colorVar})` } as CSSProperties) : undefined}
       >

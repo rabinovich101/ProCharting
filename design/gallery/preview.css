@@ -7590,14 +7590,19 @@ line.pc-fin-hatch { stroke: color-mix(in srgb, var(--s) 30%, var(--fin-bg)); str
    area (.is-phone here) 160 and at least 140 (160 + 178.28 / 178.27 / 184.45 at 701), the name
    hidden. The frozen column's seam shows once the table has scrolled 5px (.is-scrolled): a 5px
    strip at the column's edge, twice its row's height, with a 0 0 6px --fin-seam shade, clipped to
-   the 20px past the edge and to its row above the rule. */
+   the 20px past the edge and to its row above the rule. The table shows no scrollbar (TradingView's
+   scroller, re-measured 2026-11-08 with scrollbars shown at 801 and 1101), and each row clips what
+   its cells draw past it, as TradingView's 20px seam wrap does, so the last row's strip does not
+   make the table scroll down. */
 .pc-fin-dtable.is-holdings {
   --holdings-cell-min: 120px;
   --holdings-symbol: 460px;
   --row-h: 41px;
   overflow-x: auto;
+  scrollbar-width: none;
 }
-.pc-fin-dtable.is-holdings > .pc-fin-drow { display: flex; min-width: calc(var(--holdings-symbol) + 3 * var(--holdings-cell-min)); }
+.pc-fin-dtable.is-holdings::-webkit-scrollbar { display: none; }
+.pc-fin-dtable.is-holdings > .pc-fin-drow { display: flex; min-width: calc(var(--holdings-symbol) + 3 * var(--holdings-cell-min)); overflow: clip; }
 .pc-fin-dtable.is-holdings > .pc-fin-drow > * { flex: 1 1 auto; min-width: var(--holdings-cell-min); width: 100%; }
 .pc-fin-dtable.is-holdings > .pc-fin-drow > :first-child { align-self: stretch; background: var(--fin-bg); flex: none; left: 0; max-width: var(--holdings-symbol); min-width: var(--holdings-symbol); position: sticky; width: var(--holdings-symbol); z-index: 1; }
 .pc-fin-dtable.is-holdings.is-hoverable > .pc-fin-drow:not(.pc-fin-dhead):hover > :first-child,
@@ -7666,6 +7671,13 @@ line.pc-fin-hatch { stroke: color-mix(in srgb, var(--s) 30%, var(--fin-bg)); str
 .pc-fin-sort:hover, .pc-fin-sort.is-hover { color: var(--fin-ink); }
 .pc-fin-sort.is-active { color: var(--fin-ink); font-weight: var(--type-button-cap-light-weight); }
 .pc-fin-sort:focus-visible, .pc-fin-sort.is-focus { box-shadow: 0 0 0 2px var(--focus-ring); outline: 0; }
+/* TradingView keeps every sortable head's 18px arrow laid out, hidden until its column is sorted,
+   4 before the title (after it in the Symbol column), and lets the title wrap: in a 120 cell (88
+   inside) "Market value" takes two lines, right-aligned, the arrow centred beside them
+   (re-measured 2026-11-08, SPY at 1053 and 1101; one line in a 140 cell at 801). */
+.pc-fin-sort svg.is-hidden { visibility: hidden; }
+.pc-fin-sort-label { min-width: 0; white-space: normal; }
+.pc-fin-dhead > .num .pc-fin-sort-label { text-align: right; }
 /* Holding identity: logo · ticker · name (Holdings tab) or logo · name · ticker (Top 10). */
 .pc-fin-symbol { align-items: center; display: flex; gap: 8px; min-width: 0; }
 .pc-fin-symbol > .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -7807,8 +7819,11 @@ line.pc-fin-hatch { stroke: color-mix(in srgb, var(--s) 30%, var(--fin-bg)); str
 .pc-fin-more-btn:focus-visible, .pc-fin-more-btn.is-focus { box-shadow: 0 0 0 2px var(--focus-ring); outline: 0; }
 
 /* ---------- chart additions (fund charts) ---------- */
-/* A period boundary tick ("Oct", a year) is bold, like the zero label. */
-.pc-fin-chart text.is-period { font-weight: var(--type-heading-sm-weight); }
+/* A period boundary tick ("Oct", a year) is bold: TradingView's canvas font is "bold 12px" (700;
+   re-measured 2026-11-08, SPY at 801, 1101, 1102 and 1301). The native chart's
+   (.pc-native-fin-fund-series) stays 600 until G5d. */
+.pc-fin-chart text.is-period { font-weight: 700; }
+.pc-native-fin-fund-series .pc-fin-chart text.is-period { font-weight: var(--type-heading-sm-weight); }
 /* Area under a line: a vertical fade of the series colour. The fill path takes .pc-fin-area,
    each gradient stop .pc-fin-area-stop plus its own stop-opacity. */
 .pc-fin-area { stroke: none; }
@@ -7848,6 +7863,10 @@ line.pc-fin-hatch { stroke: color-mix(in srgb, var(--s) 30%, var(--fin-bg)); str
 /* Axis and time labels in TradingView's canvas ink: #000 light, #dbdbdb dark (re-measured
    2026-11-08, SPY at 1916); the other charts' labels read --fin-ink. */
 .pc-fin-series-chart text { fill: var(--fin-series-axis-ink); font-size: var(--type-control-light-size); letter-spacing: 0; }
+/* The chart draws at its own width: the box floored to a whole and then an even px, as
+   TradingView's lightweight chart, so an odd box leaves its last px empty (710 of 711 at a 751
+   area). The specimens' 1486 boxes are even. */
+.pc-fin-series-chart { width: auto; }
 .pc-fin-series-line { fill: none; stroke: var(--s); stroke-linejoin: round; stroke-width: 2; }
 .pc-fin-series-crosshair { stroke: var(--fin-crosshair); stroke-width: 1; shape-rendering: crispEdges; }
 .pc-fin-series-dot { fill: var(--s); stroke: var(--fin-bg); stroke-width: 1.5; }

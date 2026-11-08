@@ -2714,13 +2714,13 @@ components-admin:
   financials-about-expanded:
     control: "Show less, a static block 8px under the text"
   financials-series-chart:
-    plot: "240px tall over a 28px time row; the value axis as TradingView's lightweight chart sizes it: the widest of the first label, the last label and the badge's text, + 21, up to an even px (SPY's AUM 72, Fund Flows 46 and 54; re-measured 2026-11-08)"
+    plot: "240px tall over a 28px time row; the chart (plot and axis) is its box floored to a whole and then an even px, lightweight charts' own size rule, so an odd box leaves its last px empty (710 of a 711 box at a 751 area, 712 of 712 at 752); the value axis as TradingView's lightweight chart sizes it: the widest of the first label, the last label and the badge's text, + 21, up to an even px (SPY's AUM 72, Fund Flows 46 and 54; re-measured 2026-11-08)"
     slots: "one per weekday of the range; an AUM point on its slot centre; a flow bar its slot less 1px, both edges floored"
     line: "2px {colors.chart-bull} when the range closes at or above where it opened, else {colors.chart-bear}"
     area: "the line colour from 30% at the plot top to 0 at its bottom"
     bars: "{colors.chart-bull} for an inflow, {colors.chart-bear} for an outflow, from zero; a zero day 1px; no rules, no zero line"
     valueAxis: "the range's extremes 1% inside the plot; steps {1, 2, 2.5, 4, 5} × 10^k, the smallest 30px apart; {typography.control-light} at 400 in {colors-financials.fin-series-axis-ink} (TradingView's canvas ink, the time labels' too: #000 light, #dbdbdb dark, re-measured 2026-11-08), compact without trailing zeros, 10px after the plot"
-    timeAxis: "labels by weight (year, month, day), each at least 80px from every label placed; a label of a higher weight than the lowest shown is bold"
+    timeAxis: "labels by weight (year, month, day), each at least 80px from every label placed; a label of a higher weight than the lowest shown is bold, 700 (TradingView's canvas 'bold 12px', re-measured 2026-11-08)"
     badge: "the last value, 17px tall from round(y) − 8 (round(2y) / 2 − 8.5 at a ratio of 2, its line box 16.5 there), {typography.control-light} untracked 10px from the plot edge and 6 before its end (the text rounded up + 16 wide), the line colour with {colors.chart-badge-ink}; the fill an SVG path square at the plot with 2px arcs at its two outer corners, which anti-aliases as TradingView's canvas roundRect does in GPU-raster Chrome (a border-radius does not); the value to two decimals with trailing zeros dropped ('166.5 B'); painted over the axis labels (none is left out) and clipped at the plot's top and bottom"
     lastPoint: "AUM only, while TradingView's AUM session is open when the chart loads (09:30–16:00 New York, Monday to Friday, no holiday list): a 3px-radius disc in the line colour at the last point, no ring; it stays while another point is hovered"
     ranges: "AUM 1M 3M 1Y 5Y ALL; Fund Flows 1M 3M 6M YTD 1Y; both open on 1M; no range is disabled; one row 24px under the chart that scrolls sideways with no scrollbar rather than wrap; a button is 40px, radius {rounded.md}, padding 0 16px inside a 1px border, 12px apart; it rests in {colors-financials.fin-ink} with a transparent border, and hovered or committed takes {colors-financials.fin-fill} as fill and border with {colors-financials.fin-ink-strong}, the committed one unchanged under the pointer"
@@ -2752,7 +2752,7 @@ components-admin:
     statementPills: "one row scrolling sideways under the window's edges (padding 4px 20px, margin −4px −20px, no scrollbar); the segment on its own row 16px under it, at the left"
     returns: "frozen 200px label column with {colors-financials.fin-seam}, then 6 × 144px periods (1,064); scrolls sideways"
     payoutHistory: "the row at least 604px (774 at 568–767), scrolling sideways; no frozen column; Ex-dividend date on one line in a box one track wide from +20"
-    holdings: "by analysis area, not the window (financials-holdings, § Fund Profile): under 702, the phone included, a frozen 160px Symbol column (logo and ticker; the name visually hidden after a ticker), then three figure columns of at least 140; scrolls sideways, the {colors-financials.fin-seam} seam once scrolled 5px"
+    holdings: "by analysis area, not the window (financials-holdings, § Fund Profile): under 702, the phone included, a frozen 160px Symbol column (logo and ticker; the name visually hidden after a ticker), then three figure columns of at least 140; scrolls sideways with no scrollbar, the {colors-financials.fin-seam} seam once scrolled 5px"
     sunburst: "the 320 × 344 box at 200 × 215 (× 0.625); labels {typography.micro-cap} size on a 16px line, centre title {typography.control} size"
     exposure: "the sunburst first, the exposure list 32px under the 200px circle; loading: a 200px circle first"
     touchTargets: "Back to chart, the drawer's Metrics and the chart pagers 44 × 44"
@@ -4913,8 +4913,9 @@ and 767 where a rule steps).
   "adjustme" / "nts" as TradingView breaks them. A desktop window follows TradingView's in-chart
   rule on the analysis area instead (Layout).
 - Holdings follows the analysis area, as on a desktop window (§ Fund Profile, Holdings tab): under
-  702 the table scrolls sideways under a frozen 160px Symbol column, then three figure columns of
-  at least 140 (580 in all at 390), with the `fin-seam` seam once it has scrolled 5px. Symbol shows
+  702 the table scrolls sideways, with no scrollbar, under a frozen 160px Symbol column, then three
+  figure columns of at least 140 (580 in all at 390), with the `fin-seam` seam once it has
+  scrolled 5px. Symbol shows
   the logo and the ticker; the name is visually hidden after a ticker and stays for screen readers,
   and a row without a ticker shows its name. A hovered row fills the frozen cell too. Each unit ends
   inside its column.
@@ -5620,7 +5621,12 @@ rows out. Phase 1's document schema is built from this list.
   figure cells at least 140 (580). The frozen column's seam shows once the table has scrolled 5px,
   at once (TradingView's 4px intersection indicator): a 5px strip at the column's edge, twice its
   row's height, with a 0 0 6px `fin-seam` shade, clipped to the 20px past the edge and to its row
-  above the rule.
+  above the rule. The table shows no scrollbar, and each row clips what its cells draw past it, so
+  the last row's strip does not make the table scroll down (TradingView's scroller, re-measured
+  2026-11-08 with scrollbars shown at 801 and 1101: offsetHeight equals clientHeight). Every head
+  keeps its 18px sort arrow laid out, hidden until its column is sorted, 4 before the title (after
+  it in the Symbol column), and the title wraps, right-aligned, with the arrow centred beside it:
+  "Market value" takes two lines in a 120 cell (88 inside) at 1053 and 1101, one in a 140 cell.
 - **ETN** (the socket's `legal_structure` `exchange-traded-note`, VXX): Key stats, Fund info with
   About, Returns, AUM and Fund Flows. No Classification, What's in the fund, Breakdown by region,
   Top 10 holdings or Dividends; TradingView draws Classification for VXX and we do not. Its

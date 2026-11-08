@@ -62,6 +62,14 @@ function HoldingsHead({
     <div role="row" className="fin-drow fin-dhead">
       {COLUMNS.map((column) => {
         const isActive = sort?.key === column.key;
+        // TradingView lays out every sortable head's arrow, hidden until its column is sorted:
+        // before the title in a figure column, after it in the Symbol column.
+        const sortIcon = (
+          <FinancialsIcon
+            name={isActive && sort.direction === 'ascending' ? 'sort-up' : 'sort-down'}
+            className={isActive ? undefined : 'is-hidden'}
+          />
+        );
         return (
           <span
             key={column.key}
@@ -77,10 +85,9 @@ function HoldingsHead({
                 className={cn('fin-sort', isActive && 'is-active')}
                 onClick={() => onSortChange(column.key)}
               >
-                {isActive ? (
-                  <FinancialsIcon name={sort.direction === 'descending' ? 'sort-down' : 'sort-up'} />
-                ) : null}
-                {column.label}
+                {column.isNumeric ? sortIcon : null}
+                <span className="fin-sort-label">{column.label}</span>
+                {column.isNumeric ? null : sortIcon}
               </button>
             )}
           </span>

@@ -9418,7 +9418,10 @@ One commit per group; a PR merges after CI and before the next one in its stream
   240–256 here; TradingView inks a label at y on rows round(2y − 9.2) on, so 239–255), for G2g; at
   a ratio of 1 they match. Its verification fixes made the Holdings rows TradingView's flex lines,
   exact at every area; the badge's fill an SVG path with TradingView's corner coverage; the badge,
-  tooltip and name figure without trailing zeros; and the series labels' dark ink #dbdbdb.)
+  tooltip and name figure without trailing zeros; and the series labels' dark ink #dbdbdb. Round 2
+  hid the Holdings scrollbar and clipped each row so the seam no longer scrolls the table down,
+  laid out every Holdings head's hidden arrow (a 120 cell wraps "Market value"), floored the fund
+  chart to an even px and drew its period ticks at 700.)
 - [ ] G3b Common tooltip: define, ranges, copy buttons, the identifiers menu. (The copy glyph's
   tone and its 18 × 18 box shipped in G1b's verification fixes.)
 - [ ] G3c Waterfall rows. (The chart tooltip fade, the unit tracking and the bare ratio figure
@@ -9629,7 +9632,12 @@ which parts it took.
   "161.9 B"; native's spec name is "… to 823.4 B"); TradingView's badge corners are its canvas
   roundRect's coverage, which a web SVG path matches and a border-radius does not (native's
   rounded badge: compare RN's corner pixels with the 402 page's); `FIN_COLORS.seriesAxisInk`
-  mirrors `--fin-series-axis-ink` (#000 in light, what native's axis labels already draw).)
+  mirrors `--fin-series-axis-ink` (#000 in light, what native's axis labels already draw). From
+  G2f's verification fixes, round 2 (the web's, measured in-chart; re-measure on the 402 page):
+  the series chart is its box floored to an even px (`resolveFundChartWidth`; native draws
+  `boxWidth`); a period tick is TradingView's canvas bold, 700 (native's `BOUNDARY_LABEL_FONT` is
+  600, as the native gallery's `.pc-native-fin-fund-series` override keeps); the Symbol column's
+  sort arrow sits after its title (native draws it 4 before).)
 - [ ] G5e Charts scroll sideways and open at their end. (Seen in G2c: the native stacked chart
   already reads `resolveChartWindow` and drops its pagers at seven columns or fewer; the grouped
   and bar-line charts keep seven right-aligned slots through `resolveFirstSlot`, which stays
@@ -18596,3 +18604,92 @@ Checks:
     the AUM area gradient (3 pixels by more than 2), and the gallery by at most 4 levels.
 
 Not verified: Safari; a Linux render; native's visuals (G5d).
+
+### Verification fixes, round 2 (2026-11-08)
+
+The verifier listed four differences. Each was re-checked live (TradingView in-chart, logged out, a
+fresh load per run: SPY at 801, 1053, 1101, 1102 and 1301, with scrollbars shown at 801 and 1101,
+GPU-raster Chrome at ratios 1 and 2) and on the app and the gallery. All four were real; all four
+are fixed.
+
+- **Holdings scrollbar** (holdings-scrollbar-shown). TradingView's table scroller hides its
+  scrollbar (`scrollbar-width: none`, `::-webkit-scrollbar { display: none }`; offsetHeight 459 =
+  clientHeight 459 at 801 and 1101). Ours drew a 15px scrollbar (offsetHeight 20770 against
+  20755). The verifier's "sl 84, row right −15" had a second cause: once the table had scrolled 5px,
+  the last row's seam strip (200% of its row's height, hidden by `clip-path`, which does not
+  remove scrollable overflow) reached 19px under the table. The table then scrolled down 19px
+  (scrollHeight 20774) and showed a vertical scrollbar too. Fixes, app and gallery: the table hides
+  its scrollbar, and each Holdings row is `overflow: clip`, as TradingView's 20px seam wrap is
+  `overflow: hidden`. With scrollbars shown, the app reads offsetHeight = clientHeight =
+  scrollHeight at rest, at scrollLeft 5 and at the end (801, 1053, 1101), max scrollLeft 69 at
+  1101 and the last cell flush with the table's edge. `overflow-y: hidden` was tried first: it
+  stops the wheel but leaves scrollHeight 19 over, so the rows clip instead.
+- **Holdings head wrap** (holdings-header-wrap-120). TradingView lays out an 18px sort icon in
+  every sortable head (`visibility: hidden` until the column is sorted), 4 before the title in a
+  figure column and after it in the Symbol column (`row-reverse`). The title wraps
+  (`white-space: normal`, `text-align: end`) with the icon centred beside it. `HoldingsHead` now
+  draws the arrow in every column (`.is-hidden` when not sorted) and the label in
+  `.fin-sort-label`, which wraps. It is right-aligned in a figure column; the head cell's
+  inherited `nowrap` no longer applies. The sorted Symbol column's arrow moves after its title,
+  as TradingView's (seen while sorting Symbol at 1101). App against TradingView, the head's last
+  two cells scrolled to the end, GPU Chrome: identical pixels at 1101 (ratios 1 and 2) and 1053.
+  "Market value" sits on rows 10–20 and 28–38, ink columns 176–219. The arrow boxes sit at
+  72.219, 482.641, 621.563 and 712, TradingView's. At 801 (140 cells) the title is one line at
+  477.469, as TradingView's. The gallery's eleven head specimens take the markup, and a new state
+  shows a 120 cell's two lines.
+- **Fund chart width** (series-chart-odd-content-width). TradingView's lightweight chart floors
+  its box to a whole and then an even px: 710 in 711 (1101), 712 in 712 (1102), 410 in 411 (801),
+  and 910 in 911 at a ratio of 2 (1301). Its plot is the rest after the axis. New
+  `resolveFundChartWidth`: the svg, viewBox, plot and axis column follow it. `.fin-chart`'s
+  `width: 100%` had to give way (`.fin-series-chart { width: auto }`), or the 710 viewBox would
+  have sat half a px in. The app now reads 710 / 638 / 664 at 1101, 410 / 338 / 364 at 801 and
+  910 / 838 / 864 at 1301 (ratio 2), TradingView's. The gallery's 1486 specimens are even, so
+  only its recipe changed.
+- **Period label weight** (series-period-label-weight). TradingView's time-row `fillText` font
+  is `bold 12px` (Jul … Nov at 801, 1101, 1102 and 1301). `.fin-chart text.is-period` is 700.
+  In GPU Chrome, SVG text at 700 inks exactly what canvas bold does ("Oct": mass 21461 at a
+  ratio of 1, 85230 at 2); at 600 it inked 19149. The gallery's `.pc-fin-chart text.is-period`
+  is 700. The native gallery's chart keeps 600 (`.pc-native-fin-fund-series`), as native's
+  `BOUNDARY_LABEL_FONT` draws, until G5d. The weight predates G2f (#643).
+
+Native follow-ups are on the G5d line: the even chart width, the 700 period ticks and the Symbol
+arrow's side. Native already hides its Holdings scroll indicator.
+
+Docs: DESIGN.md (`financials-series-chart` plot and timeAxis, the Holdings tab, `financials-phone`
+holdings, the phone prose), docs/architecture/financials.md (`resolveFundChartWidth`, the
+Holdings scroller and head), the verify-procharting financials feature map, the gallery notes on
+the profile and charts pages.
+
+Checks:
+- app/procharts: `npx tsc --noEmit` clean. eslint on the changed files: no new errors (the
+  `import/order` error in `fund-holdings-tab.tsx` predates this work, and the `.mts` parse errors
+  are the tests' tsconfig). `test:financials-view` 540 pass, with `resolveFundChartWidth` cases
+  (711 → 710, 711.5 → 710, 712 → 712, 1486, 1.5 → 0) and the head's markup (the hidden arrows,
+  the Symbol arrow after its title). `test:design-token-parity` passes.
+- Every `tests/e2e/financials*.spec.ts` under the app-e2e lock: 173 passed. New checks in
+  `financials-profile.spec.ts`: the chart's even width at 1101 and 1102 (box 711 → 710, 712 → 712)
+  and the period ticks at 700; at 1053 the table's `scrollbar-width: none`, scrollHeight equal to
+  clientHeight at scrollLeft 5 and at its end, and the last cell flush. The head check: every
+  arrow 18 wide and 4 from its title, Symbol's title 20 in, the figure titles' lines at the
+  content edge, two lines exactly when the title and 22 do not fit (Market value at 120), one at
+  801 when they fit. These are relational, so no platform text width is pinned.
+  `financials-phone.spec.ts`: no scrollbar and no vertical overflow with the seam shown.
+- app/mobile (the shared lib gained an export): `pnpm typecheck`, `pnpm lint` clean, `pnpm test`
+  173 pass; the mobile Financials e2e under the mobile-e2e lock: 96 pass.
+- Gallery: every page that loads `preview.css` (49) was rendered full length before (HEAD) and
+  after, in both themes. Only financials-charts (the bold ticks) and financials-profile (heads,
+  notes, the new state) changed; native-financials is unchanged. Three pages that use none of the
+  changed classes (financials-statistics dark, inputs dark, scanner-candlestick-patterns) differed
+  once and were identical on a rerun (flakes). native-account-menu differs by the extracted
+  copy's missing Google image, as before.
+- The seam after the row clip: the app's frozen edge at 801, scrollLeft 60, the head and six rows,
+  GPU Chrome at ratios 1 and 2, light and dark, is pixel-identical with and without the rows'
+  `overflow: clip` (the strip's paint is the previous round's, which matched TradingView's).
+- Selenium (headless Chrome, under its lock), against Playwright twins: static snapshots of the
+  app's SPY Holdings (scrolled to its end) and AUM at 1101, and the gallery profile page at 1916
+  (the sort states). The Financials view and the gallery are pixel-identical; the only differing
+  pixels are the widget bar's. The snapshots equal the live app (AUM identically; Holdings but
+  for the hovered bottom row).
+
+Not verified: Safari (its `::-webkit-scrollbar` and `overflow: clip`); a Linux render; native's
+visuals (G5d); the dark theme's head pixels against TradingView (the change is layout only).

@@ -62,6 +62,7 @@ import {
   resolveFundBadgeBox,
   resolveFundBadgeWidth,
   resolveFundBarSpan,
+  resolveFundChartWidth,
   resolveFundPointX,
   resolveFundSlotWidth,
   selectFundRangeWindow,
@@ -602,6 +603,15 @@ test("the value axis and the last-value badge take TradingView's lightweight-cha
   assert.equal(resolveFundAxisWidth(32.5), 54);
   assert.equal(resolveFundAxisWidth(31), 52);
   assert.equal(resolveFundAxisWidth(0), 22);
+  // The chart: its box floored to a whole px and then down to an even one (re-measured
+  // 2026-11-08, SPY: 710 in 711, 712 in 712, 1486 in 1486).
+  assert.equal(resolveFundChartWidth(711), 710);
+  assert.equal(resolveFundChartWidth(711.5), 710);
+  assert.equal(resolveFundChartWidth(712), 712);
+  assert.equal(resolveFundChartWidth(712.9), 712);
+  assert.equal(resolveFundChartWidth(1486), 1486);
+  assert.equal(resolveFundChartWidth(1.5), 0);
+  assert.equal(resolveFundChartWidth(0), 0);
   // The badge: its text rounded up, 10 before and 6 after it ("775.44 B": 67).
   assert.equal(resolveFundBadgeWidth(50.93), 67);
   assert.equal(resolveFundBadgeWidth(51), 67);

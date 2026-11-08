@@ -18171,17 +18171,28 @@ button.fin-fact-label:focus-visible {
    184.45 at 701, 460 + 161.41 / 161.39 / 168.2 at 951 and 460 + 353.25 / 353.25 / 359.5 at 1526,
    and 460 + 120 × 3 = 820 scrolls at 703 and 751. Under a 702 area the Symbol column is 160 and
    the cells at least 140 (580 scrolls at 451 and 551), the name hidden. The Symbol column is
-   frozen at every width. */
+   frozen at every width. The table shows no scrollbar, as TradingView's scroller (re-measured
+   2026-11-08 with scrollbars shown, SPY at 801 and 1101: its offsetHeight equals its
+   clientHeight). */
 .fin-dtable.is-holdings {
   --holdings-cell-min: 120px;
   --holdings-symbol: 460px;
   --row-h: 41px;
   overflow-x: auto;
+  scrollbar-width: none;
 }
 
+.fin-dtable.is-holdings::-webkit-scrollbar {
+  display: none;
+}
+
+/* A row clips what its cells draw past it, as TradingView's 20px seam wrap does: the seam strip
+   reaches half a row above and below its row, and the last row's would make the table scroll
+   down. */
 .fin-dtable.is-holdings > .fin-drow {
   display: flex;
   min-width: calc(var(--holdings-symbol) + 3 * var(--holdings-cell-min));
+  overflow: clip;
 }
 
 .fin-dtable.is-holdings > .fin-drow > * {
@@ -18333,6 +18344,23 @@ button.fin-fact-label:focus-visible {
 .fin-sort.is-active {
   color: var(--fin-ink);
   font-weight: var(--type-button-cap-light-weight);
+}
+
+/* TradingView keeps every sortable head's 18px arrow laid out, hidden until its column is sorted,
+   4 before the title (after it in the Symbol column), and lets the title wrap: in a 120 cell
+   (88 inside) "Market value" takes two lines, right-aligned, the arrow centred beside them
+   (re-measured 2026-11-08, SPY at 1053 and 1101; one line in a 140 cell at 801). */
+.fin-sort svg.is-hidden {
+  visibility: hidden;
+}
+
+.fin-sort-label {
+  min-width: 0;
+  white-space: normal;
+}
+
+.fin-dhead > .num .fin-sort-label {
+  text-align: right;
 }
 
 /* Holding identity: logo · ticker · name (Holdings tab) or logo · name · ticker (Top 10). */
@@ -18669,8 +18697,11 @@ button.fin-fact-label:focus-visible {
   box-shadow: 0 0 0 2px var(--focus-ring);
 }
 
+/* The chart draws at its own width, the box floored to an even px (resolveFundChartWidth), not
+   the box's: an odd box leaves its last px empty, as TradingView's lightweight chart. */
 .fin-series-chart {
   display: block;
+  width: auto;
 }
 
 /* The axis and time labels take TradingView's canvas ink: #000 light, #dbdbdb dark (re-measured
@@ -18681,9 +18712,10 @@ button.fin-fact-label:focus-visible {
   letter-spacing: 0;
 }
 
-/* A period boundary tick ("Oct", a year) is bold. */
+/* A period boundary tick ("Oct", a year) is bold: TradingView's canvas font is "bold 12px"
+   (700; re-measured 2026-11-08, SPY at 801, 1101, 1102 and 1301). */
 .fin-chart text.is-period {
-  font-weight: var(--type-heading-sm-weight);
+  font-weight: 700;
 }
 
 .fin-area {

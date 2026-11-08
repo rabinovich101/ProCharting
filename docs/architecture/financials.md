@@ -1629,6 +1629,11 @@ under the TradingView source label (no vendor text):
   (`onAnswerKindChange`), so the header follows too.
 - **Fund chart and table geometry (G2f).** TradingView draws AUM and Fund Flows with lightweight
   charts; `fund-series-chart.ts` holds its numbers, shared with native:
+  - `resolveFundChartWidth`: the chart (plot and axis) is its box floored to a whole and then an
+    even px, as lightweight charts sizes itself (measured on TradingView: 710 of 711 at a 751
+    area, 712 of 712 at 752, 910 of 911 at a ratio of 2), so an odd box leaves its last px empty.
+    The svg draws at that width
+    (`.fin-series-chart { width: auto }` over `.fin-chart`'s 100%).
   - `resolveFundAxisWidth`: the value axis is the widest of the first label, the last label and the
     badge text, + 21, up to an even px (SPY 72, 46). `FundSeriesChart` measures those three on
     hidden `<text>` copies (`useAxisWidth`), so a wider middle label never widens the axis.
@@ -1664,6 +1669,13 @@ under the TradingView source label (no vendor text):
     plus three minimums (820, 580), so the table scrolls sideways under its sticky Symbol cell from
     702 to 819 and under 580. `onScroll` sets `.is-scrolled` from a
     `scrollLeft` of 5 (TradingView's 4px intersection indicator), which draws the seam strip.
+    The table hides its scrollbar (`scrollbar-width: none`, `::-webkit-scrollbar`), as
+    TradingView's scroller, and each row is `overflow: clip`: the seam strip reaches half a row
+    past its row, and without the clip the last row's made the table scroll down 19px (a
+    `clip-path` hides paint, not scrollable overflow). The head (`HoldingsHead`) lays out every
+    column's 18px arrow, `visibility: hidden` until sorted, before the title (after it for
+    Symbol), and the title (`.fin-sort-label`) wraps beside it: "Market value" takes two lines in a
+    120 cell, as TradingView's.
   - Fund info (`fund-info-section.tsx`): `IdentifiersStats` draws both of TradingView's shapes from
     the one `identifiers` row, ISIN, CUSIP and FIGI as `.fin-stat.is-narrow-only` and the
     Identifiers stat as `.is-wide-only`; a `@container fin-view (width < 702px)` rule shows one.
