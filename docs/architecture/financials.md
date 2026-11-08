@@ -1627,6 +1627,33 @@ under the TradingView source label (no vendor text):
   draws no Classification, What's in the fund or Dividends, and its Holdings tab is the "No
   holdings" fact. The view follows the answer's `viewKind` both ways and tells the workspace
   (`onAnswerKindChange`), so the header follows too.
+- **Fund chart and table geometry (G2f).** TradingView draws AUM and Fund Flows with lightweight
+  charts; `fund-series-chart.ts` holds its numbers, shared with native:
+  - `resolveFundAxisWidth`: the value axis is the widest of the first label, the last label and the
+    badge text, + 21, up to an even px (SPY 72, 46). `FundSeriesChart` measures those three on
+    hidden `<text>` copies (`useAxisWidth`), so a wider middle label never widens the axis.
+  - `resolveFundBadgeBox`: the badge's top and height in device pixels as lightweight charts snaps
+    its price label (round(y) − 8 to + 9 at a ratio of 1, round(2y) / 2 ± 8.5 at 2), and a line box
+    half a px shorter at 2, where the canvas text sits higher than an HTML line box's. The badge
+    is `ceil(text) + 16` wide (`resolveFundBadgeWidth`) inside `.fin-value-axis`, an absolute box
+    over the axis column 240 tall that clips it at the plot's edges, as TradingView's canvas does.
+  - `isFundAumSessionOpen`: TradingView's AUM symbol (session 0930-1600, New York) turns the
+    last-point disc on only when the chart's symbol resolves inside its session, and the fund
+    quote never carries `current_session`, so the disc does not come or go while the page stays
+    open. `FundSeriesChart` reads it once in a layout effect (`Date.now()`, weekdays 09:30–16:00
+    New York, no holiday list) and draws `.fin-series-last` (r 3) on AUM only. Server rendering
+    never draws it: the plot waits for the box's measured width anyway.
+  - Native keeps `FUND_SERIES_BADGE_HALF_HEIGHT` (16px badge), `FUND_SERIES_AXIS_PADDING` as 10 a
+    side and `isFundTickUnderBadge` (it leaves the covered label out) until G5d.
+  - Holdings (`fund-holdings-tab.tsx`, `globals.css`): the columns are TradingView's by area, not
+    by window: 460 + three figure columns of at least 120 (weights 353.25 : 353.25 : 359.5), 160
+    and 140 under 702. The rows are `min-width: min-content`, so the table scrolls sideways under
+    its sticky Symbol cell from 702 to 819 and under 580. `onScroll` sets `.is-scrolled` from a
+    `scrollLeft` of 5 (TradingView's 4px intersection indicator), which draws the seam strip.
+  - Fund info (`fund-info-section.tsx`): `IdentifiersStats` draws both of TradingView's shapes from
+    the one `identifiers` row, ISIN, CUSIP and FIGI as `.fin-stat.is-narrow-only` and the
+    Identifiers stat as `.is-wide-only`; a `@container fin-view (width < 702px)` rule shows one.
+    `buildFundInfoRows` is unchanged, so native still prints the wide shape (G5d).
 
 ## Storage (migrations 044, 045 and 046)
 
@@ -3034,8 +3061,9 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     - Revenue to profit conversion folds to five columns at a window of 567 or less (Revenue to
       profit conversion, below). `wrapAxisLabel` breaks a word wider than its column inside it
       (TradingView's `word-break: break-word`).
-    - Holdings and Returns scroll sideways under a sticky first cell (160px Symbol, 200px label);
-      the name after a ticker is visually hidden, not removed. The payout history
+    - Returns scrolls sideways under a sticky 200px label cell. Holdings follows the analysis area,
+      not the window (Fund Profile, G2f): under 702, the phone included, its 160px Symbol cell
+      hides the name after a ticker visually, not removed. The payout history
       (`.fin-history`, the fund's and the Dividends tab's) keeps its grid at a minimum row of 774px
       (604 at a ≤567 window) and scrolls sideways, as on every width (Dividends tab, below).
     - What's in the fund: CSS `order` puts `.fin-sunburst-col` before the list (the DOM keeps the
@@ -3306,8 +3334,12 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
       button with `aria-expanded` and `aria-controls` at the end of line 3; expanded, the whole text
       shows and "Show less" sits 8px under it. The button is not rendered when the text fits, which
       a `ResizeObserver` measures. Key facts is keyed by symbol, so a new company opens collapsed.
+      Its width is TradingView's by analysis area, `@container fin-view` steps on
+      `.fin-about:not(.is-fund)`: the content's width under 958, then 632, 592 (1214), 664 (1374),
+      828 (1854) and 1148 (2494). A fund's description keeps 664 (its own steps are G3p's).
     - States: ready prints each value, and "—" for a field the document does not send. Loading
-      draws a 120 × 20 skeleton per slot and three About lines. `not-stored-yet` prints "Not
+      draws a 120 × 20 skeleton per slot and three About lines (100%, 96.39% and 63.25% of the
+      About's width). `not-stored-yet` prints "Not
       available yet" in each slot and under About, `source-unavailable` "Not available right now".
   - **Segment revenue** (`lib/overview/overview-segments.ts`,
     `components/overview/segment-revenue-section.tsx`). Two donut cards, "By source/business" and
@@ -3533,12 +3565,16 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     `getComputedTextLength`, tabular figures and tracking included, rounded up to a layout unit
     (`ceilToLayoutUnit` in `lib/column-layout.ts`: a 64th of a device pixel, as Chromium sizes
     TradingView's max-content column; "−76%" 32.828125, not 32.9), measured again once the fonts
-    load and when the pixel ratio changes. The fund flows chart (`fund-series-section.tsx`, not a
-    DetailsChart) reads the same width for its own axis padding. Every chart uses it, Statements and Statistics included (TradingView
+    load and when the pixel ratio changes. The fund series chart (`fund-series-section.tsx`, not a
+    DetailsChart) measures its first and last label and the badge text the same way and takes
+    lightweight charts' width from them (`resolveFundAxisWidth`). Every chart uses it, Statements and Statistics included (TradingView
     measures its large charts the same way: "−200.00 M" is 61.09 at 12px there and here).
     `useWrappedAxisLabels` measures a category label on a hidden shallow copy of the first label's
     `<text>`, placed beside it for one pass, so it takes the same rules. Nothing measures on a
-    canvas: a canvas has no tabular figures, and the system font's default figures are proportional.
+    canvas: a detached canvas has no tabular figures, and the system font's default figures are
+    proportional. (TradingView's lightweight-chart canvases sit under its tabular-figures CSS, which
+    Chrome's canvas text inherits from its element, so their labels are tabular too: "10" is
+    15.117 there, as "00".)
     A card's y labels carry `.is-value` and track 0.4px (`--fin-axis-tracking`, TradingView's);
     every other chart text keeps `letter-spacing: normal`, so "−200.00 M" is 60.1875 and Debt level
     and coverage's plot 634.8125 at a 1566 area, TradingView's to the unit.

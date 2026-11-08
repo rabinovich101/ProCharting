@@ -33,6 +33,10 @@
   .fo-frozen .pc-skeleton::after { animation-play-state: paused; animation-delay: -350ms; }
   .fo-slot { width: 335.5px; }
   .fo-about-state { width: 664px; }
+  /* A state's width is its About's: TradingView's width for that area step (DESIGN § Key facts). */
+  .fo-about-state > .pc-fin-about { max-width: none; }
+  /* Under a 958 area the About takes the content's width. */
+  .fo-frame:is(.is-450, .is-750) .pc-fin-about { max-width: none; }
   /* Donut-card skeleton: title, a 160 circle 26 under the 24px head, chips 8 under it. */
   .fo-skel-donut { align-items: center; display: flex; flex-direction: column; height: 234px; }
   .fo-skel-donut > .pc-skeleton:first-child { align-self: flex-start; margin: 2px 0 28px; }
@@ -239,7 +243,7 @@
       </div>
     </div>
     <p class="spec-note">Sections 80 apart (TradingView's spacing-4 at this area: 64 under a 1374 area, 48 under 1214 and at phone width), the first 24 under the tab bar; section head 52 + 16. Key facts, then About 24 below, then cards 24 below. Card head 24 (28 with the toggle) + 8. Chart block 161 + 8 + 16 legend; the 129px plot has 5 grid lines (rows 7, 40, 72, 105, 137 of the chart) with labels centred on them. The "No dividends" quiet card (Dividends): --fin-card-quiet, radius 12 (--fin-radius-card), padding 12 16, a 44px illustration 12 before the 14/600/18 title and the 14/18 line 4 under it in --fin-ink-muted, 68 tall (TradingView, AAOI, re-measured 2026-10-31 in both themes: 1486 × 68 at a 1566 area, #f9f9f9 and #131313).</p>
-    <p class="spec-note">Card sources, one per card: Key facts, Ownership, Capital structure, Valuation summary, Earnings and Dividend summary are TradingView. Valuation ratios, Performance, Revenue to profit conversion, Dividend history and Financial health are SEC, with lake closes for the ratios. Founded, CEO and Website (Key facts) and both Segment revenue cards come from TradingView's quote websocket, content revision 2 (founded, ceo, web_site_url, revenue_seg_by_business_h, revenue_seg_by_region_h). About is TradingView's symbol description (GET /api/v1/symbol-ast-description/), stored in the same document's profile.about; the websocket's business_description stands in on a 404, a 200 with no text, or with no client, and a call with no answer (an unreadable 200 included) keeps a stored symbol description. The About text on every gallery page is a placeholder of the same length (427 characters, six lines at 664px), not TradingView's text. The Earnings cards: Quarterly from the scanner history, Annual from TradingView's quote websocket (every year's actual, its consensus estimate and the report dates). The cards open on Annual, as TradingView's logged out (AAOI and KO, 2026-11-06; tv-08 showed a stored Quarterly), and on Quarterly when Annual is disabled without the quote document (drawn below).</p>
+    <p class="spec-note">Card sources, one per card: Key facts, Ownership, Capital structure, Valuation summary, Earnings and Dividend summary are TradingView. Valuation ratios, Performance, Revenue to profit conversion, Dividend history and Financial health are SEC, with lake closes for the ratios. Founded, CEO and Website (Key facts) and both Segment revenue cards come from TradingView's quote websocket, content revision 2 (founded, ceo, web_site_url, revenue_seg_by_business_h, revenue_seg_by_region_h). About is TradingView's symbol description (GET /api/v1/symbol-ast-description/), stored in the same document's profile.about; the websocket's business_description stands in on a 404, a 200 with no text, or with no client, and a call with no answer (an unreadable 200 included) keeps a stored symbol description. The About text on every gallery page is a placeholder of the same length (427 characters, five lines at 664px), not TradingView's text. The Earnings cards: Quarterly from the scanner history, Annual from TradingView's quote websocket (every year's actual, its consensus estimate and the report dates). The cards open on Annual, as TradingView's logged out (AAOI and KO, 2026-11-06; tv-08 showed a stored Quarterly), and on Quarterly when Annual is disabled without the quote document (drawn below).</p>
     <p class="spec-note">Donuts 160: Ownership and Segments ring 24, Summary two 16px bands. Waterfall bars 40 in 3px-padded columns, 1px taller over their upper end (not a hatched subtotal, not Market cap under Debt), with dashed connectors on the 1px row above the running total; every bar edge on a whole pixel. Bars: Performance 30.609 and 30.594, Debt level 22.328 and 22.313, Financial position 80, TradingView's boxes to the layout unit (the card y label columns are its columns, so the plots are its plots). Earnings dots 16, the estimate ring (16, 1px muted ink, hollow) under the actual. Connectors are TradingView's dashed border: 3 on, the gap fitted to each line's length, anti-aliased; a hatched subtotal carries TradingView's gradient on an HTML box (.pc-fin-hatch).</p>
   </section>
 
@@ -595,12 +599,12 @@
           </div>
           <div class="pc-fin-about is-loading">
             <div class="pc-fin-fact-label">About</div>
-            <span class="pc-skeleton" style="width: 664px"></span><span class="pc-skeleton" style="width: 640px"></span><span class="pc-skeleton" style="width: 420px"></span>
+            <span class="pc-skeleton" style="width: 100%"></span><span class="pc-skeleton" style="width: 96.39%"></span><span class="pc-skeleton" style="width: 63.25%"></span>
           </div>
         </section>
       </div>
     </div>
-    <p class="spec-note">Loading (the quote document is pending while polling, or a stored document older than revision 2 is being refreshed): each profile slot is the 120 × 20 value skeleton (the Earnings key-fact grammar) and About is three 16px lines on its 24px pitch (664 / 640 / 420). The rest of Key facts renders: the profile is its own Overview field, so a pending quote document never turns Key facts into the page skeleton.</p>
+    <p class="spec-note">Loading (the quote document is pending while polling, or a stored document older than revision 2 is being refreshed): each profile slot is the 120 × 20 value skeleton (the Earnings key-fact grammar) and About is three 16px lines on its 24px pitch, 100% / 96.39% / 63.25% of its width (664 / 640 / 420 at this 1566 area). The rest of Key facts renders: the profile is its own Overview field, so a pending quote document never turns Key facts into the page skeleton.</p>
     <div class="pc-fin-frame fo-frame" style="margin-top: 16px">
       <div class="pc-fin-scroll">
         <section class="pc-fin-section">
@@ -668,12 +672,35 @@
           </div></div>
       </div>
     </div>
-    <p class="spec-note">About: 16/24 in 664px, collapsed by height (max-height 72, overflow hidden, no ellipsis), as TradingView draws it. "Show more" is a button (aria-expanded, aria-controls the paragraph), 16/24 600 in --fin-link on the page tone, absolute at the end of line 3 over a 50px fade (box-shadow −50px 0 20px −20px in --fin-bg), 4px of padding before the text; TradingView's control is a div that takes no keyboard focus (Deviations). Clicked, the text shows whole and the control becomes a static "Show less" block 8px under it; clicking that collapses it again. The control is not rendered when the text fits in three lines. The text is a placeholder of the AAOI paragraph's length (427 characters, six lines at 664px): the gallery and the app fixtures never carry TradingView's description.</p>
+    <div class="pc-fin-frame fo-pad" style="margin-top: 16px">
+      <div class="fo-states">
+        <div class="fo-state fo-about-state" style="width: 632px"><span class="tone">About · 632 at a 958–1213 area</span><div class="pc-fin-about">
+            <div class="pc-fin-fact-label">About</div>
+            <p id="fo-about-632">Applied Optoelectronics, Inc. names the company in this specimen; the remaining sentences are placeholder documentation, substituting for the description the quote document delivers. Written specifically for the gallery, they characterize nothing about the business and reproduce only the original paragraph's character count and six-line measurement, positioning the three-line clamp, the fade and the Show more link properly.</p>
+            <button class="pc-fin-more" type="button" aria-expanded="false" aria-controls="fo-about-632">Show more</button>
+          </div></div>
+        <div class="fo-state fo-about-state" style="width: 592px"><span class="tone">About · 592 at a 1214–1373 area</span><div class="pc-fin-about">
+            <div class="pc-fin-fact-label">About</div>
+            <p id="fo-about-592">Applied Optoelectronics, Inc. names the company in this specimen; the remaining sentences are placeholder documentation, substituting for the description the quote document delivers. Written specifically for the gallery, they characterize nothing about the business and reproduce only the original paragraph's character count and six-line measurement, positioning the three-line clamp, the fade and the Show more link properly.</p>
+            <button class="pc-fin-more" type="button" aria-expanded="false" aria-controls="fo-about-592">Show more</button>
+          </div></div>
+        <div class="fo-state fo-about-state" style="width: 828px"><span class="tone">About · 828 at a 1854–2493 area</span><div class="pc-fin-about">
+            <div class="pc-fin-fact-label">About</div>
+            <p id="fo-about-828">Applied Optoelectronics, Inc. names the company in this specimen; the remaining sentences are placeholder documentation, substituting for the description the quote document delivers. Written specifically for the gallery, they characterize nothing about the business and reproduce only the original paragraph's character count and six-line measurement, positioning the three-line clamp, the fade and the Show more link properly.</p>
+            <button class="pc-fin-more" type="button" aria-expanded="false" aria-controls="fo-about-828">Show more</button>
+          </div></div>
+        <div class="fo-state fo-about-state" style="width: 1148px"><span class="tone">About · 1148 from a 2494 area: the text fits in three lines, no control</span><div class="pc-fin-about">
+            <div class="pc-fin-fact-label">About</div>
+            <p>Applied Optoelectronics, Inc. names the company in this specimen; the remaining sentences are placeholder documentation, substituting for the description the quote document delivers. Written specifically for the gallery, they characterize nothing about the business and reproduce only the original paragraph's character count and six-line measurement, positioning the three-line clamp, the fade and the Show more link properly.</p>
+          </div></div>
+      </div>
+    </div>
+    <p class="spec-note">About: 16/24 in TradingView's width for the analysis area (re-measured 2026-11-08, AAOI, each step 1px either side): the content's width under 958 (710 at 750, 410 at 450, above), 632 from 958, 592 from 1214, 664 from 1374 (this page's 1566 frames), 828 from 1854 and 1148 from 2494; a fund's description keeps 664. Collapsed by height (max-height 72, overflow hidden, no ellipsis), as TradingView draws it. "Show more" is a button (aria-expanded, aria-controls the paragraph), 16/24 600 in --fin-link on the page tone, absolute at the end of line 3 over a 50px fade (box-shadow −50px 0 20px −20px in --fin-bg), 4px of padding before the text; TradingView's control is a div that takes no keyboard focus (Deviations). Clicked, the text shows whole and the control becomes a static "Show less" block 8px under it; clicking that collapses it again. The control is not rendered when the text fits in three lines. The text is a placeholder of the AAOI paragraph's length (427 characters; five lines at 664 and three at 1148, as TradingView's AAOI text, so at 1148 neither draws the control): the gallery and the app fixtures never carry TradingView's description.</p>
   </section>
 
   <!-- ============================================================ -->
   <section class="spec-section">
-    <h2>key facts — a desktop window's narrow analysis areas, as TradingView's in-chart view: two per row at 750 (548–957), one per row at 450 (under 548)</h2>
+    <h2>key facts — a desktop window's narrow analysis areas, as TradingView's in-chart view: two per row at 750 (548–957), one per row at 450 (under 548); About at the content's width</h2>
     <div class="pc-fin-frame fo-frame is-750">
       <div class="pc-fin-scroll" style="padding: 0 0 24px">
         <section class="pc-fin-section" style="margin-top: 16px">
@@ -687,6 +714,11 @@
             <div><a class="pc-fin-fact-label"><span class="pc-fin-fact-label-text">Employees (FY)</span><svg class="pc-fin-chev" width="18" height="18" aria-hidden="true"><use href="#i-chev"/></svg></a><div class="pc-fin-fact-value">4.69 K</div></div>
             <div><div class="pc-fin-fact-label">CEO</div><div class="pc-fin-fact-value is-text">Chih Hsiang Lin</div></div>
             <div><div class="pc-fin-fact-label">Website</div><div class="pc-fin-fact-value is-text"><a class="pc-fin-ext-link" href="http://www.ao-inc.com/" target="_blank" rel="noopener noreferrer">ao-inc.com<svg class="pc-fin-ext" aria-hidden="true"><use href="#i-external"/></svg></a></div></div>
+          </div>
+          <div class="pc-fin-about">
+            <div class="pc-fin-fact-label">About</div>
+            <p id="fo-about-750">Applied Optoelectronics, Inc. names the company in this specimen; the remaining sentences are placeholder documentation, substituting for the description the quote document delivers. Written specifically for the gallery, they characterize nothing about the business and reproduce only the original paragraph's character count and six-line measurement, positioning the three-line clamp, the fade and the Show more link properly.</p>
+            <button class="pc-fin-more" type="button" aria-expanded="false" aria-controls="fo-about-750">Show more</button>
           </div>
         </section>
       </div>
@@ -704,6 +736,11 @@
             <div><a class="pc-fin-fact-label"><span class="pc-fin-fact-label-text">Employees (FY)</span><svg class="pc-fin-chev" width="18" height="18" aria-hidden="true"><use href="#i-chev"/></svg></a><div class="pc-fin-fact-value">4.69 K</div></div>
             <div><div class="pc-fin-fact-label">CEO</div><div class="pc-fin-fact-value is-text">Chih Hsiang Lin</div></div>
             <div><div class="pc-fin-fact-label">Website</div><div class="pc-fin-fact-value is-text"><a class="pc-fin-ext-link" href="http://www.ao-inc.com/" target="_blank" rel="noopener noreferrer">ao-inc.com<svg class="pc-fin-ext" aria-hidden="true"><use href="#i-external"/></svg></a></div></div>
+          </div>
+          <div class="pc-fin-about">
+            <div class="pc-fin-fact-label">About</div>
+            <p id="fo-about-450">Applied Optoelectronics, Inc. names the company in this specimen; the remaining sentences are placeholder documentation, substituting for the description the quote document delivers. Written specifically for the gallery, they characterize nothing about the business and reproduce only the original paragraph's character count and six-line measurement, positioning the three-line clamp, the fade and the Show more link properly.</p>
+            <button class="pc-fin-more" type="button" aria-expanded="false" aria-controls="fo-about-450">Show more</button>
           </div>
         </section>
       </div>

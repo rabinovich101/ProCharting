@@ -34,6 +34,11 @@ const COLUMNS: readonly { key: FundHoldingsSortKey; label: string; isNumeric: bo
 
 /** Loading: five rows with a 24 logo circle, a name bar and three figure bars. */
 const LOADING_NAME_WIDTHS = [180, 140, 200, 120, 160] as const;
+/**
+ * The frozen column's seam shows once the table has scrolled this far, as TradingView's (its
+ * intersection indicator sits 4px in).
+ */
+const SEAM_SCROLL_LEFT = 5;
 
 /** The settled fact in the "No dividends" grammar: an ETN, or an ETF answered without holdings. */
 function NoHoldingsFact({ message }: { message: string }) {
@@ -89,10 +94,14 @@ interface FundHoldingsTableProps {
   document: TradingViewFundDocument;
 }
 
-/** Every stored row (up to 1,000), Weight % descending, sortable by any column. */
+/**
+ * Every stored row (up to 1,000), Weight % descending, sortable by any column. The table scrolls
+ * sideways under its frozen Symbol column when the area is narrower than its columns.
+ */
 function FundHoldingsTable({ document }: FundHoldingsTableProps) {
   const { holdings } = document;
   const [sort, setSort] = useState<FundHoldingsSort>(DEFAULT_FUND_HOLDINGS_SORT);
+  const [isScrolled, setIsScrolled] = useState(false);
   const rows = useMemo(() => buildFundHoldingRows(holdings), [holdings]);
   const sortedRows = useMemo(() => sortFundHoldingRows(rows, sort), [rows, sort]);
   const cut = describeFundHoldingsCut(holdings);
@@ -100,7 +109,11 @@ function FundHoldingsTable({ document }: FundHoldingsTableProps) {
   return (
     <>
       <div
-        className="fin-dtable is-bleed is-boxed is-strong is-hoverable is-holdings"
+        className={cn(
+          'fin-dtable is-bleed is-boxed is-strong is-hoverable is-holdings',
+          isScrolled && 'is-scrolled',
+        )}
+        onScroll={(event) => setIsScrolled(event.currentTarget.scrollLeft >= SEAM_SCROLL_LEFT)}
         role="table"
         aria-label={
           cut === null

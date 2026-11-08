@@ -149,4 +149,16 @@
   }
   document.addEventListener("DOMContentLoaded", snapChartRules);
   if (document.fonts) document.fonts.ready.then(placeChartLabels);
+
+  // Financials Holdings (.pc-fin-dtable.is-holdings): the frozen column's seam once the table has
+  // scrolled 5px, as the app's FundHoldingsTable. A specimen with data-scroll-left opens scrolled.
+  document.addEventListener("DOMContentLoaded", function () {
+    document.querySelectorAll(".pc-fin-dtable.is-holdings").forEach(function (table) {
+      var left = Number(table.getAttribute("data-scroll-left") || 0);
+      if (left > 0) table.scrollLeft = left;
+      table.addEventListener("scroll", function () {
+        table.classList.toggle("is-scrolled", table.scrollLeft >= 5);
+      });
+    });
+  });
 })();

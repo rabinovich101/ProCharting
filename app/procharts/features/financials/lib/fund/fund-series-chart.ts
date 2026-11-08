@@ -347,10 +347,92 @@ export const formatFundSeriesDate = (day: number): string => {
 /** The plot over its 28px time row (financials-profile.html § AUM, Fund Flows). */
 export const FUND_SERIES_PLOT_HEIGHT = 240;
 export const FUND_SERIES_TIME_ROW_HEIGHT = 28;
-/** The value axis column: its widest label (the last value included on AUM) plus 10 a side. */
+/**
+ * A value-axis label's text starts this far into the axis column, as TradingView's lightweight
+ * chart draws it (its 5px tick and 5px padding). The native chart still sizes its axis as the
+ * widest label plus this a side (G5d); the web uses `resolveFundAxisWidth`.
+ */
 export const FUND_SERIES_AXIS_PADDING = 10;
-/** The last-value badge is 16 tall, centred on the last value's row. */
+/** Native's last-value badge: 16 tall, centred on the last value's row (G5d moves it to 17). */
 export const FUND_SERIES_BADGE_HALF_HEIGHT = 8;
+/** The web's last-value badge: 12px text 2.5px from its top and bottom, as TradingView's. */
+export const FUND_SERIES_BADGE_HEIGHT = 17;
+/**
+ * What TradingView's lightweight chart adds to the widest label for the value axis: its 1px
+ * border, 5px tick, 5px inner and 5px outer padding and 5px more.
+ */
+const FUND_AXIS_LABEL_ALLOWANCE = 21;
+
+/**
+ * The value axis width as TradingView's lightweight chart sizes it: the widest of the first tick
+ * label, the last tick label and the last-value badge's text, plus 21, rounded up to a whole px
+ * and then to an even one. SPY's AUM "775.44 B" (50.93) gives 72, its Fund Flows "−4 B" (24.69)
+ * 46 (re-measured 2026-11-08).
+ */
+export const resolveFundAxisWidth = (widestLabel: number): number => {
+  const width = Math.ceil(widestLabel + FUND_AXIS_LABEL_ALLOWANCE);
+  return width + (width % 2);
+};
+
+export interface FundBadgeBox {
+  /** From the plot's top edge, CSS px. */
+  top: number;
+  height: number;
+  /** The text's line box from the badge's top. */
+  lineHeight: number;
+}
+
+/**
+ * The last-value badge's box, as lightweight-charts snaps its price label to device pixels: the
+ * 17px height in device px, kept to the parity of its 1-device-px tick, with its top half of that
+ * above the value's device row. A ratio of 1 gives round(y) − 8 to round(y) + 9, a ratio of 2
+ * round(2y) / 2 − 8.5 to + 8.5 (TradingView's SPY, 2026-11-08: rows 55–71 and 109–142 at 1Y).
+ * Its canvas text inks the figures' rows 4–12 of the box at a ratio of 1 and 4–12.5 at 2; a line
+ * box of the box's height inks 4–12 at 1 and 4.5–13 at 2 (macOS Chrome), so at 2 the line box is
+ * half a px shorter.
+ */
+export const resolveFundBadgeBox = (valueY: number, pixelRatio: number): FundBadgeBox => {
+  const tickRows = Math.max(1, Math.floor(pixelRatio));
+  let rows = Math.round(FUND_SERIES_BADGE_HEIGHT * pixelRatio);
+  if (rows % 2 !== tickRows % 2) rows += 1;
+  const middle = Math.round(valueY * pixelRatio) - Math.floor(0.5 * pixelRatio);
+  const top = Math.floor(middle + tickRows / 2 - rows / 2);
+  const height = rows / pixelRatio;
+  return { top: top / pixelRatio, height, lineHeight: pixelRatio >= 2 ? height - 0.5 : height };
+};
+
+// Built on first use: most pages never draw a fund chart.
+let newYorkClock: Intl.DateTimeFormat | null = null;
+
+/**
+ * Whether TradingView's AUM symbol (FUND:{EX};{SYM};AUM_D, session 0930-1600 in New York) is open
+ * at `time`: Monday to Friday, 09:30 to 16:00 New York time, with no holiday list. Its chart draws
+ * the last-point disc only when the symbol resolves inside that session.
+ */
+export const isFundAumSessionOpen = (time: number): boolean => {
+  newYorkClock ??= new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/New_York',
+    weekday: 'short',
+    hourCycle: 'h23',
+    hour: 'numeric',
+    minute: 'numeric',
+  });
+  const parts = Object.fromEntries(
+    newYorkClock.formatToParts(time).map((part) => [part.type, part.value]),
+  );
+  if (parts.weekday === 'Sat' || parts.weekday === 'Sun') return false;
+  const minutes = Number(parts.hour) * 60 + Number(parts.minute);
+  return minutes >= 9 * 60 + 30 && minutes < 16 * 60;
+};
+
+/**
+ * The badge's width: its text rounded up to a whole px, 10 before it (TradingView's 1px border,
+ * 5px tick and 5px padding) and 6 after it ("775.44 B": 67).
+ */
+export const resolveFundBadgeWidth = (textWidth: number): number => Math.ceil(textWidth) + 16;
+
+/** The AUM chart's last-point disc in the session: 1.5 × the 2px line, as TradingView's. */
+export const FUND_SERIES_LAST_POINT_RADIUS = 3;
 /** The hovered AUM point's dot. */
 export const FUND_SERIES_DOT_RADIUS = 4.5;
 /** The tooltip sits this far from the pointer, on its right unless that crosses the chart edge. */
@@ -402,10 +484,11 @@ export const describeFundSeriesChart = ({
 export const FUND_BADGE_LABEL_CLEARANCE = 16;
 
 /**
- * Whether the 16px last-value badge covers a value-axis label (both 16px lines overlap), which
- * TradingView's lightweight chart then does not draw (design/DESIGN.md § Native app financials and
- * fund Profile): SPY 1M drops "820 B" 6.68 from the badge, VXX drops "500 M" 12.6 from it. The
- * native chart follows it; the web's does not yet (todo.md, Open items).
+ * Whether the native chart's 16px last-value badge covers a value-axis label (both 16px lines
+ * overlap); the native chart then leaves the label out. TradingView's lightweight chart draws
+ * every label and paints the badge over it, so a label's ink outside the badge stays visible
+ * (SPY 3M, 2026-10-26: "810 B" inks the 6 rows under the badge). The web paints over too; native
+ * keeps this until G5d.
  */
 export const isFundTickUnderBadge = (tickY: number, badgeCentreY: number): boolean =>
   Math.abs(tickY - badgeCentreY) < FUND_BADGE_LABEL_CLEARANCE;

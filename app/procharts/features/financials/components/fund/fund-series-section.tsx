@@ -12,6 +12,7 @@ import {
 
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAxisWidth } from '@/features/financials/components/charts/use-axis-width';
+import { useDevicePixelRatio } from '@/features/financials/components/charts/use-device-pixel-ratio';
 import { usePlotBoxWidth } from '@/features/financials/components/charts/use-plot-box';
 import { FundSection, FundUnavailableLine } from '@/features/financials/components/fund/fund-section';
 import type { FundDocumentState } from '@/features/financials/lib/fund/fund-document';
@@ -27,14 +28,18 @@ import {
   FUND_AUM_RANGES,
   FUND_FLOWS_RANGES,
   FUND_SERIES_AXIS_PADDING,
-  FUND_SERIES_BADGE_HALF_HEIGHT,
   FUND_SERIES_DOT_RADIUS,
+  FUND_SERIES_LAST_POINT_RADIUS,
   FUND_SERIES_PLOT_HEIGHT,
   FUND_SERIES_TIME_ROW_HEIGHT,
   FUND_SERIES_TIP_GAP,
   fundValueToY,
+  isFundAumSessionOpen,
   isFundRangeAvailable,
   isFundRangeRising,
+  resolveFundAxisWidth,
+  resolveFundBadgeBox,
+  resolveFundBadgeWidth,
   resolveFundBarSpan,
   resolveFundPointX,
   resolveFundSlotWidth,
@@ -68,19 +73,29 @@ interface FundSeriesChartProps {
 
 /**
  * One series chart in TradingView's lightweight-charts grammar: AUM as a 2px line over a fading
- * area with the last value's badge on the axis, Fund Flows as one bar per session by sign. Hover
- * and keyboard (Left/Right, Home/End) show a 1px crosshair at the point's slot centre, AUM's dot,
- * and the value over its date beside the pointer.
+ * area with the last value's badge on the axis (and the last point's disc while the AUM session
+ * is open), Fund Flows as one bar per session by sign. Hover and keyboard (Left/Right, Home/End)
+ * show a 1px crosshair at the point's slot centre, AUM's dot, and the value over its date beside
+ * the pointer.
  */
 function FundSeriesChart({ kind, title, points: allPoints, range }: FundSeriesChartProps) {
   const gradientId = useId();
   const boxRef = useRef<HTMLDivElement>(null);
   const axisRef = useRef<SVGGElement>(null);
+  const badgeRef = useRef<SVGGElement>(null);
   const tipRef = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<HoverPoint | null>(null);
   const [tipOffset, setTipOffset] = useState<{ left: number; top: number } | null>(null);
+  const [isSessionOpen, setIsSessionOpen] = useState(false);
   const boxWidth = usePlotBoxWidth(boxRef);
+  const pixelRatio = useDevicePixelRatio();
   const hasPlot = boxWidth > 0;
+
+  // TradingView reads the AUM session once, when the chart's symbol resolves: the disc neither
+  // appears nor goes while the chart stays open.
+  useLayoutEffect(() => {
+    setIsSessionOpen(isFundAumSessionOpen(Date.now()));
+  }, []);
 
   const { points, previousDay } = selectFundRangeWindow(allPoints, range);
   const values = points.map((point) => point.value);
@@ -89,9 +104,11 @@ function FundSeriesChart({ kind, title, points: allPoints, range }: FundSeriesCh
   const ticks = scale ? buildFundValueTicks(scale) : [];
   const last = points.at(-1) ?? null;
   const badgeText = isAum && last ? formatFundSeriesValue(last.value) : null;
-  const axisLabelsKey = [...ticks.map((tick) => tick.label), badgeText ?? ''].join('|');
-  const widestLabel = useAxisWidth(axisRef, axisLabelsKey, hasPlot);
-  const axisWidth = widestLabel + 2 * FUND_SERIES_AXIS_PADDING;
+  // TradingView sizes the axis by its first and last label and the badge, not by every label.
+  const edgeLabels = ticks.length > 0 ? [ticks[0].label, ticks[ticks.length - 1].label] : [];
+  const widestEdgeLabel = useAxisWidth(axisRef, edgeLabels.join('|'), hasPlot);
+  const badgeTextWidth = useAxisWidth(badgeRef, badgeText ?? '', hasPlot);
+  const axisWidth = resolveFundAxisWidth(Math.max(widestEdgeLabel, badgeTextWidth));
   const plotWidth = Math.max(boxWidth - axisWidth, 0);
   const slot = resolveFundSlotWidth(plotWidth, points.length);
   const timeTicks = buildFundTimeTicks(
@@ -109,6 +126,7 @@ function FundSeriesChart({ kind, title, points: allPoints, range }: FundSeriesCh
   const lastX = roundCoordinate(resolveFundPointX(points.length - 1, slot));
   const hovered = hover === null ? null : (points[hover.index] ?? null);
   const crosshairX = hover === null ? null : roundCoordinate(resolveFundPointX(hover.index, slot));
+  const badgeBox = scale && last ? resolveFundBadgeBox(fundValueToY(scale, last.value), pixelRatio) : null;
 
   // The tooltip beside the pointer, flipped left near the right edge and kept inside the box.
   useLayoutEffect(() => {
@@ -223,6 +241,14 @@ function FundSeriesChart({ kind, title, points: allPoints, range }: FundSeriesCh
                   <line className="fin-series-crosshair" x1={crosshairX} x2={crosshairX} y1={0} y2={FUND_SERIES_PLOT_HEIGHT} />
                 )}
                 <path className="fin-series-line" d={linePath} />
+                {isSessionOpen && last ? (
+                  <circle
+                    className="fin-series-last"
+                    cx={lastX}
+                    cy={readY(last.value)}
+                    r={FUND_SERIES_LAST_POINT_RADIUS}
+                  />
+                ) : null}
                 {hover === null || !hovered ? null : (
                   <circle className="fin-series-dot" cx={crosshairX ?? 0} cy={readY(hovered.value)} r={FUND_SERIES_DOT_RADIUS} />
                 )}
@@ -249,19 +275,26 @@ function FundSeriesChart({ kind, title, points: allPoints, range }: FundSeriesCh
                 )}
               </>
             )}
-            <g ref={axisRef}>
-              {ticks.map((tick) => (
-                <text
-                  key={tick.value}
-                  x={roundCoordinate(plotWidth + FUND_SERIES_AXIS_PADDING)}
-                  y={roundCoordinate(tick.y)}
-                  dominantBaseline="central"
-                >
-                  {tick.label}
+            {ticks.map((tick) => (
+              <text
+                key={tick.value}
+                x={roundCoordinate(plotWidth + FUND_SERIES_AXIS_PADDING)}
+                y={roundCoordinate(tick.y)}
+                dominantBaseline="central"
+              >
+                {tick.label}
+              </text>
+            ))}
+            <g ref={axisRef} visibility="hidden">
+              {edgeLabels.map((label, index) => (
+                <text key={index} x={0} y={0}>
+                  {label}
                 </text>
               ))}
+            </g>
+            <g ref={badgeRef} visibility="hidden">
               {badgeText === null ? null : (
-                <text x={roundCoordinate(plotWidth + FUND_SERIES_AXIS_PADDING)} y={0} visibility="hidden">
+                <text x={0} y={0}>
                   {badgeText}
                 </text>
               )}
@@ -281,19 +314,28 @@ function FundSeriesChart({ kind, title, points: allPoints, range }: FundSeriesCh
           </>
         ) : null}
       </svg>
-      {hasPlot && scale && badgeText !== null && last ? (
-        <span
-          className="fin-value-badge"
-          style={
-            {
-              '--s': `var(${colorVar})`,
-              left: roundCoordinate(plotWidth),
-              top: roundCoordinate(readY(last.value) - FUND_SERIES_BADGE_HALF_HEIGHT),
-            } as CSSProperties
-          }
+      {hasPlot && badgeText !== null && badgeBox ? (
+        // The axis column over the plot clips the badge at the plot's edges, as TradingView's
+        // axis canvas does.
+        <div
+          className="fin-value-axis"
+          style={{ left: roundCoordinate(plotWidth), width: axisWidth, height: FUND_SERIES_PLOT_HEIGHT }}
         >
-          {badgeText}
-        </span>
+          <span
+            className="fin-value-badge"
+            style={
+              {
+                '--s': `var(${colorVar})`,
+                top: badgeBox.top,
+                height: badgeBox.height,
+                lineHeight: `${badgeBox.lineHeight}px`,
+                width: resolveFundBadgeWidth(badgeTextWidth),
+              } as CSSProperties
+            }
+          >
+            {badgeText}
+          </span>
+        </div>
       ) : null}
       {hovered === null ? null : (
         <div

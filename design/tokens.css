@@ -533,6 +533,9 @@
   --fin-radius-card: 12px;
   /* TradingView's earnings card radius on the chart, both themes; off the 4/6/8 scale. */
   --fin-radius-popup: 10px;
+  /* The fund chart's last-value badge: its outer corners (TradingView's lightweight-chart price
+     label), both themes; off the scale. */
+  --fin-radius-badge: 2px;
 
   /* Data marks — TradingView's series order, both themes. */
   --viz-series-1: #448aff;

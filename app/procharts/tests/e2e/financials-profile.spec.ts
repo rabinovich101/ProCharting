@@ -248,8 +248,14 @@ test.describe('signed in', () => {
         const value = link.parentElement!;
         const linkBox = link.getBoundingClientRect();
         return {
+          // The shown stats: Fund info holds both identifier shapes and draws one.
           columns: grids.map(
-            (grid) => new Set([...grid.children].map((stat) => Math.round(stat.getBoundingClientRect().x))).size,
+            (grid) =>
+              new Set(
+                [...grid.children]
+                  .filter((stat) => stat.getClientRects().length > 0)
+                  .map((stat) => Math.round(stat.getBoundingClientRect().x)),
+              ).size,
           ),
           gap: getComputedStyle(grids[0]).gap,
           value: getComputedStyle(value).fontSize,
@@ -362,6 +368,8 @@ test.describe('signed in', () => {
     await expect(aum.locator('.fin-series-line')).toBeVisible();
     // The last value's badge on the axis.
     await expect(aum.locator('.fin-value-badge')).toHaveText(/^818\.71\sB$/);
+    // The fixture clock is a Saturday: outside the AUM session, no last-point disc.
+    await expect(aum.locator('.fin-series-last')).toHaveCount(0);
 
     // Hover: the crosshair, the dot and the tooltip beside the pointer.
     const box = (await aum.boundingBox())!;
@@ -429,6 +437,175 @@ test.describe('signed in', () => {
     await expect(flows.locator('.fin-series-crosshair')).toHaveCount(1);
     await expect(flows.locator('.fin-series-dot')).toHaveCount(0);
     await expect(flows.locator('.fin-series-tip .value')).toHaveText(/^−?\d+(\.\d{2})?\s[KMB]$/);
+  });
+
+  // TradingView's lightweight chart (re-measured 2026-11-08, SPY at 1916): the value axis is the
+  // widest of the first label, the last label and the badge text + 21, up to an even px; the badge
+  // 17 tall from round(y) − 8, its text 10 in, the text rounded up + 16 wide, square at the plot and
+  // rounded 2 outside; the last-point disc while the AUM session is open; the range row 24 under.
+  test("SPY: the AUM and Fund Flows charts take TradingView's axis, badge, disc and range row", async ({
+    page,
+  }) => {
+    // Friday 2026-10-09, 11:00 in New York: inside TradingView's AUM session.
+    await page.clock.setFixedTime(new Date('2026-10-09T15:00:00Z'));
+    await installFinancialsMocks(page);
+    await openProfile(page, 'STOCK:SPY');
+    const readChart = (chart: Locator) =>
+      chart.evaluate((box) => {
+        const rect = (element: Element) => element.getBoundingClientRect();
+        const svg = box.querySelector('svg')!;
+        const ticks = [...svg.querySelectorAll<SVGTextElement>(':scope > text:not([text-anchor])')];
+        const axis = box.querySelector('.fin-value-axis');
+        const badge = box.querySelector('.fin-value-badge');
+        let badgeTextWidth = 0;
+        if (badge) {
+          const probe = ticks[0].cloneNode(false) as SVGTextElement;
+          probe.textContent = badge.textContent;
+          svg.append(probe);
+          badgeTextWidth = probe.getComputedTextLength();
+          probe.remove();
+        }
+        const text = document.createRange();
+        if (badge) text.selectNodeContents(badge);
+        const lastPoint = svg.querySelector('.fin-series-line')?.getAttribute('d')?.split(' L').at(-1);
+        const disc = svg.querySelector('.fin-series-last');
+        const range = box.parentElement!.querySelector('.fin-range')!;
+        return {
+          width: rect(svg).width,
+          plotWidth: Number(ticks[0].getAttribute('x')) - 10,
+          widest: Math.max(
+            ticks[0].getComputedTextLength(),
+            ticks[ticks.length - 1].getComputedTextLength(),
+            badgeTextWidth,
+          ),
+          badgeTextWidth,
+          axis: axis ? { left: rect(axis).left - rect(svg).left, width: rect(axis).width, height: rect(axis).height } : null,
+          badge: badge
+            ? {
+                left: rect(badge).left - rect(svg).left,
+                top: rect(badge).top - rect(svg).top,
+                width: rect(badge).width,
+                height: rect(badge).height,
+                textLeft: text.getBoundingClientRect().left - rect(badge).left,
+                radius: getComputedStyle(badge).borderRadius,
+                fontSize: getComputedStyle(badge).fontSize,
+                tracking: getComputedStyle(badge).letterSpacing,
+              }
+            : null,
+          lastPoint: lastPoint ? lastPoint.split(' ').map(Number) : null,
+          disc: disc ? ['cx', 'cy', 'r'].map((name) => Number(disc.getAttribute(name))) : null,
+          rangeGap: rect(range.querySelector('button')!).top - rect(svg).bottom,
+          rangeWrap: getComputedStyle(range).flexWrap,
+          rangeOverflow: getComputedStyle(range).overflowX,
+        };
+      });
+    const evenWidth = (widest: number) => {
+      const width = Math.ceil(widest + 21);
+      return width + (width % 2);
+    };
+
+    const aum = financialsView(page).getByRole('group', { name: /^Assets under management \(AUM\), last month/ });
+    await aum.scrollIntoViewIfNeeded();
+    await expect(aum.locator('.fin-series-line')).toBeVisible();
+    const aumChart = await readChart(aum);
+    const axisWidth = evenWidth(aumChart.widest);
+    expect(aumChart.width - aumChart.plotWidth).toBe(axisWidth);
+    expect(aumChart.axis).toEqual({ left: aumChart.plotWidth, width: axisWidth, height: 240 });
+    const [lastX, lastY] = aumChart.lastPoint!;
+    expect(aumChart.badge).toEqual({
+      left: aumChart.plotWidth,
+      top: Math.round(lastY) - 8,
+      width: Math.ceil(aumChart.badgeTextWidth) + 16,
+      height: 17,
+      textLeft: 10,
+      radius: '0px 2px 2px 0px',
+      fontSize: '12px',
+      tracking: 'normal',
+    });
+    expect(aumChart.disc).toEqual([lastX, lastY, 3]);
+    expect(aumChart).toMatchObject({ rangeGap: 24, rangeWrap: 'nowrap', rangeOverflow: 'auto' });
+
+    const flows = financialsView(page).getByRole('group', { name: /^Daily fund flows, last month/ });
+    await flows.scrollIntoViewIfNeeded();
+    const flowsChart = await readChart(flows);
+    expect(flowsChart.width - flowsChart.plotWidth).toBe(evenWidth(flowsChart.widest));
+    expect(flowsChart).toMatchObject({ axis: null, badge: null, disc: null, rangeGap: 24 });
+  });
+
+  // TradingView's in-chart Fund info and Holdings step at a 702 analysis area (re-measured
+  // 2026-11-08, SPY at windows 801 to 1916): ISIN, CUSIP and FIGI as their own stats below it; the
+  // Holdings columns 160 + at least 140 below it and 460 + at least 120 from it, the Symbol column
+  // frozen at every width and its seam only once the table has scrolled 5px.
+  test('SPY: Fund info and the Holdings table step at the 702 area, the seam once scrolled', async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await page.setViewportSize({ width: 801, height: 1000 });
+    await openProfile(page, 'STOCK:SPY');
+    const fundInfo = financialsView(page).locator('section.fin-section', {
+      has: page.getByRole('heading', { name: 'Fund info', exact: true }),
+    });
+    const readIdentifiers = () =>
+      fundInfo.locator('.fin-stat').evaluateAll((stats) =>
+        stats
+          .filter((stat) => stat.getClientRects().length > 0)
+          .map((stat) => stat.querySelector('.fin-stat-label')!.textContent)
+          .filter((label) => /^(ISIN|CUSIP|FIGI|Identifiers)$/.test(label ?? '')),
+      );
+    await expect.poll(readIdentifiers).toEqual(['ISIN', 'CUSIP', 'FIGI']);
+    await expect(fundInfo.getByRole('button', { name: 'Copy CUSIP' })).toBeVisible();
+    await page.setViewportSize({ width: 1053, height: 1000 });
+    await expect.poll(readIdentifiers).toEqual(['Identifiers']);
+
+    await financialsView(page)
+      .getByRole('navigation', { name: 'Profile sections' })
+      .getByRole('tab', { name: 'Holdings', exact: true })
+      .click();
+    const table = financialsView(page).getByRole('table', { name: 'Fund composition' });
+    await expect(table).toBeVisible();
+    const readTable = () =>
+      table.evaluate((element) => {
+        const row = element.querySelectorAll('.fin-drow')[1]!;
+        const first = row.firstElementChild!;
+        const name = row.querySelector('.name')!;
+        return {
+          scrollWidth: element.scrollWidth,
+          clientWidth: element.clientWidth,
+          cells: [...row.children].map((cell) => Math.round(cell.getBoundingClientRect().width * 100) / 100),
+          sticky: getComputedStyle(first).position,
+          nameShown: name.getBoundingClientRect().width > 1,
+          seam: getComputedStyle(first, '::after').boxShadow,
+        };
+      });
+    const scrollTo = (left: number) =>
+      table.evaluate((element, value) => {
+        element.scrollLeft = value;
+      }, left);
+    // 703: 460 + 120 × 3 = 820 scrolls; the name shows.
+    expect(await readTable()).toEqual({
+      scrollWidth: 820,
+      clientWidth: 703,
+      cells: [460, 120, 120, 120],
+      sticky: 'sticky',
+      nameShown: true,
+      seam: 'none',
+    });
+    await scrollTo(4);
+    await expect.poll(async () => (await readTable()).seam).toBe('none');
+    await scrollTo(5);
+    await expect.poll(async () => (await readTable()).seam).toMatch(/0px 0px 6px 0px$/);
+    await scrollTo(0);
+    await expect.poll(async () => (await readTable()).seam).toBe('none');
+
+    // 451: 160 + 140 × 3 = 580 scrolls; the name is hidden after a ticker.
+    await page.setViewportSize({ width: 801, height: 1000 });
+    await expect.poll(async () => (await readTable()).cells).toEqual([160, 140, 140, 140]);
+    expect(await readTable()).toMatchObject({ scrollWidth: 580, clientWidth: 451, nameShown: false });
+
+    // 1566: the shared weights give TradingView's 460 / 353.25 / 353.25 / 359.5; no scroll.
+    await page.setViewportSize({ width: 1916, height: 1038 });
+    await expect.poll(async () => (await readTable()).cells).toEqual([460, 353.25, 353.25, 359.5]);
+    expect(await readTable()).toMatchObject({ scrollWidth: 1526, clientWidth: 1526, nameShown: true });
   });
 
   // TradingView's fund Profile steps its bars with a container query on the analysis area

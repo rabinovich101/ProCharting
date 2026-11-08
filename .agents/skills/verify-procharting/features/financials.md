@@ -202,7 +202,10 @@ must leave the chart exactly as it was on Back.
     the link. A field the document does not send prints "—".
   - **About** under the grid: collapsed to three 24px lines (72px), "Show more" a button with
     `aria-expanded` and `aria-controls`; expanded, "Show less" sits 8px under the text and keeps
-    focus from the keyboard. A text that fits has no button.
+    focus from the keyboard. A text that fits has no button. Its width follows the analysis area
+    (window − 350) as TradingView's: the content's width under 958 (411 at a 801 window), 632 from
+    958, 592 from 1214, 664 from 1374, 828 from 1854, 1148 from 2494 (the fixture's text then fits:
+    no button).
   - Profile states: loading draws a 120 × 20 skeleton in each of the three slots and three About
     lines while the rest of Key facts renders; a revision-1 document not being refreshed prints
     "Not available yet" in each slot and under About; no quote document prints "Not available
@@ -334,14 +337,20 @@ must leave the chart exactly as it was on Back.
 - `financials-profile` (Phase 6): a fund's Profile, Overview and Holdings, no search or Share.
   - Overview in TradingView's order: Key stats (AUM and Fund flows 1Y with USD), Fund info (only
     the rows sent, Identifiers with copy and "+2 more" (Escape from inside it returns focus to the
-    tag; an outside click closes it), CFI code with copy) with the About 24 under
+    tag; an outside click closes it); under a 702 area ISIN, CUSIP and FIGI as their own stats,
+    each with copy, instead; CFI code with copy) with the About 24 under
     it (line breaks kept), Classification (our own labels; an unknown code hides its row), Returns
     (1 month to 5 years, every period), What's in the fund (the holdings date, the exposure list
     beside the sunburst, whose member arcs alone show a tooltip and darken (off the member ring,
     both go), Breakdown by region as seven rows with Cash dropped, Top 10 as 6 + 4 with
     the weight bar and "See all holdings"), Dividends (the newest seven distributions, seven history
     rows and Show more for all), AUM and Fund Flows.
-  - AUM and Fund Flows: the 1M range opens; hover draws a 1px crosshair at the slot centre, AUM's
+  - AUM and Fund Flows: the 1M range opens; the value axis is 72 on SPY's AUM and 46 on its Fund
+    Flows (TradingView's lightweight-chart width); the last value's badge is 67 × 17 at the plot's
+    edge, radius 0 2 2 0, 12px text 10 in; the range row sits 24 under the chart and does not
+    wrap. While the AUM session is open when the chart loads (09:30–16:00 New York on a weekday)
+    AUM's last point is a 3px disc (`.fin-series-last`); the fixture clock (a Saturday) has none.
+    Hover draws a 1px crosshair at the slot centre, AUM's
     dot, and the value over "dd Mon 'yy" 12px right of the pointer (flipped near the edge); the
     chart takes focus and Left/Right/Home/End move the point (a keyboard focus opens on the last
     point; a click or tap focuses without moving it); a range whose start precedes the
@@ -349,7 +358,10 @@ must leave the chart exactly as it was on Back.
     814.28 B and −4.18 B.
   - Holdings: every stored row by Weight % descending; each column sorts (same column flips,
     another opens largest first, Symbol A–Z); BND ends "Showing the 1,000 largest of 17,397
-    holdings."; a row without a symbol has no ticker badge.
+    holdings."; a row without a symbol has no ticker badge. The columns follow the area: 460 +
+    three of at least 120 (460 / 353.25 / 353.25 / 359.5 at 1916; 820 scrolls at 1053 and 1101),
+    160 + three of at least 140 under 702 with the name hidden (580 scrolls at 801 and 901). The
+    Symbol cell is sticky at every width; its seam shows once the table has scrolled 5px.
   - ETN (VXX): Key stats, Fund info, Returns, AUM, Fund Flows only; the Holdings tab is the "No
     holdings" fact. An ETF answered without holdings gets "{SYMBOL}'s holdings aren't in its
     TradingView data."
@@ -403,7 +415,8 @@ must leave the chart exactly as it was on Back.
   - Holdings (SPY): the sticky Symbol cell is 160 wide and shows the logo and the ticker, which
     is wholly inside and answers a hit test; the name is visually hidden (1px) but named for
     screen readers ("NVDA NVIDIA Corporation"). Scrolled to its end, each Market value's unit
-    ends inside its cell's 20px inset (370).
+    ends inside its cell's 20px inset (370). No seam at rest or at scrollLeft 4; from 5 the cell's
+    `::after` strip draws it (`.is-scrolled`).
   - Sunburst (SPY Overview): the SVG is 200 × 215 at x 95; its five labels sit between x 20
     and 370.
 - `financials-states`: Loading skeleton, Preparing (202) and "Still preparing" with Retry after
@@ -951,8 +964,7 @@ compare its screenshot with Playwright's.
   rects relative to each element's `section`. The SPY fixture's 1M AUM and flows window is the
   specimen's, so the chart labels and bars match. For Selenium, serialize the rendered page (CSS
   rules inlined, font URLs as data URIs, scripts dropped) and render that file in both engines.
-  Known Profile differences: the series value axis is the widest label plus 20 (AUM 70.94 against
-  the specimen's TradingView 72, so the badge and labels sit about 1 px right); the Issuer has no
+  Known Profile differences: the Issuer has no
   chevron link (there is no issuer page); the Dividend payout history title carries its 8px as
   padding instead of margin (same text position); the "Stocks" arc label follows the arc's middle.
 - Known differences, so nobody chases them:

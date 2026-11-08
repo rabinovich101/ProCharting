@@ -387,6 +387,19 @@ test('Holdings: the Symbol column keeps the ticker and every unit ends inside it
     expect(unit.unitRight).toBeLessThanOrEqual(unit.contentRight + 0.5);
     expect(unit.unitRight).toBeLessThanOrEqual(VIEWPORT.width - 20 + 0.5);
   }
+
+  // The frozen column's seam shows only once the table has scrolled 5px, as TradingView's phone
+  // page (re-measured 2026-11-08 at 402: none at scrollLeft 0 to 4, shown from 5).
+  const readSeam = (left: number) =>
+    table.evaluate(async (element, value) => {
+      element.scrollLeft = value;
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      return getComputedStyle(element.querySelector('.fin-drow .fin-symbol')!, '::after').boxShadow;
+    }, left);
+  expect(await readSeam(0)).toBe('none');
+  expect(await readSeam(4)).toBe('none');
+  expect(await readSeam(5)).toMatch(/0px 0px 6px 0px$/);
+  expect(await readSeam(0)).toBe('none');
 });
 
 test('Overview: the sunburst labels stay inside the content', async ({ page }) => {

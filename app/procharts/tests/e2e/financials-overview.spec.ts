@@ -1432,6 +1432,35 @@ test.describe('signed in', () => {
     expect((await text.boundingBox())!.height).toBe(72);
   });
 
+  // TradingView's About width by analysis area (re-measured 2026-11-08, AAOI, each step 1px either
+  // side): the content's width under 958, then 632, 592 (1214), 664 (1374), 828 (1854) and 1148
+  // (2494). A desktop window's area is the window less 350.
+  test("About takes TradingView's width for the analysis area", async ({ page }) => {
+    await installFinancialsMocks(page);
+    await page.setViewportSize({ width: 1307, height: 900 });
+    await openOverview(page, 'STOCK:AAOI');
+    const about = overviewSection(page, 'Key facts').locator('.fin-about');
+    await expect(about.locator('.fin-about-text')).toBeVisible();
+    for (const [window, width] of [
+      [1307, 917],
+      [1308, 632],
+      [1563, 632],
+      [1564, 592],
+      [1723, 592],
+      [1724, 664],
+      [2203, 664],
+      [2204, 828],
+      [2843, 828],
+      [2844, 1148],
+      [801, 411],
+    ] as const) {
+      await page.setViewportSize({ width: window, height: 900 });
+      await expect
+        .poll(async () => (await about.boundingBox())!.width, { message: `window ${window}` })
+        .toBe(width);
+    }
+  });
+
   test('About that fits in three lines has no Show more', async ({ page }) => {
     const body = readFinancialsFixture('aaoi') as FixtureBody & {
       quote: { profile: Record<string, unknown> };
@@ -1450,7 +1479,8 @@ test.describe('signed in', () => {
   test('About: a control dropped under focus hands focus to the text, with no ring', async ({
     page,
   }) => {
-    // Three lines or fewer at About's 664px (a 1280px window), more in a 451px analysis area (801).
+    // Three lines or fewer at About's 890px (a 1280px window's 930 area: the content's width),
+    // more in a 451px analysis area (801).
     const aboutText =
       'Example Optics designs lasers and optical modules for cable networks and data centres. ' +
       'This stand-in is long enough to pass three lines in a narrow analysis area and short ' +

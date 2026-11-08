@@ -517,6 +517,7 @@ rounded:
 rounded-financials:
   fin-radius-card: 12px # the "No dividends" quiet card (TradingView, re-measured 2026-10-31)
   fin-radius-popup: 10px # the chart's earnings card (TradingView)
+  fin-radius-badge: 2px # the fund chart's last-value badge, its outer corners (TradingView, re-measured 2026-11-08)
 
 spacing:
   s1: 2px
@@ -720,7 +721,7 @@ components:
     card: "16/600/24 title with its help glyph on the last word, meta and control on the first line, 8 to the content, 32 between cards; Earnings 24 under the key facts, 16 segment to chart, 16 legend to table, 40 between cards; Segments 5 title to chart, 32 legend to table"
     keyFacts: "One column, 62px pitch: label 14/600/18, value 18/400/28 tabular, unit 11/400 uppercase; fund pairs 16/400 over 16/600 on a 70 pitch"
     table: "Frozen 200px label column (16 inset, 14/400/18, ellipsis), values right-aligned 14/400/18 tabular, 80 wide on a 96 stride, the last 112; 48px head (period over its 12px end date); rows 40, or 56 with a 13px YoY line in fin-up / fin-down; charted row fin-row-highlight with a 4px series accent; opens on its newest columns, edge to edge"
-    charts: "The web's phone geometry from the shared libs; a period label on a column under 50px wraps into two 17px lines and the chart grows 17; a price-axis label under the 16px last-value badge is not drawn"
+    charts: "The web's phone geometry from the shared libs; a period label on a column under 50px wraps into two 17px lines and the chart grows 17; a price-axis label under the 16px last-value badge is not drawn (native only, until G5d: TradingView paints its 17px badge over the label, as the web does)"
     states: "No skeleton figures: 28px spinner over 16px muted copy; 44px actions on the chip radius at 15/600, the primary icon-filled"
     reference: "gallery/components/native-financials.html (?view=…, ?states=1, ?full=1)"
   native-financials-tab:
@@ -2706,21 +2707,22 @@ components-admin:
     focus: "2px {colors.focus-ring} ring"
   financials-about:
     typography: "{typography.body-lg} at leading 24px"
-    width: 664px
+    width: "by analysis area, TradingView's (re-measured 2026-11-08): the content's width under 958, 632 from 958, 592 from 1214, 664 from 1374, 828 from 1854, 1148 from 2494; a fund's description 664"
     collapsed: "max-height 72px, overflow hidden, no ellipsis"
     control: "Show more button, {typography.body-strong} in {colors-financials.fin-link} ({colors-financials.fin-fund-link} on a fund's About), absolute at line 3's end over a 50px fade in {colors-financials.fin-bg}; not rendered when the text fits"
   financials-about-expanded:
     control: "Show less, a static block 8px under the text"
   financials-series-chart:
-    plot: "240px tall over a 28px time row; the value axis sized to its widest label (AUM 72 with the badge, Fund Flows 46)"
+    plot: "240px tall over a 28px time row; the value axis as TradingView's lightweight chart sizes it: the widest of the first label, the last label and the badge's text, + 21, up to an even px (SPY's AUM 72, Fund Flows 46 and 54; re-measured 2026-11-08)"
     slots: "one per weekday of the range; an AUM point on its slot centre; a flow bar its slot less 1px, both edges floored"
     line: "2px {colors.chart-bull} when the range closes at or above where it opened, else {colors.chart-bear}"
     area: "the line colour from 30% at the plot top to 0 at its bottom"
     bars: "{colors.chart-bull} for an inflow, {colors.chart-bear} for an outflow, from zero; a zero day 1px; no rules, no zero line"
     valueAxis: "the range's extremes 1% inside the plot; steps {1, 2, 2.5, 4, 5} × 10^k, the smallest 30px apart; {typography.control-light} at 400, compact without trailing zeros, 10px after the plot"
     timeAxis: "labels by weight (year, month, day), each at least 80px from every label placed; a label of a higher weight than the lowest shown is bold"
-    badge: "the last value, 16px, the line colour with {colors.chart-badge-ink}, on the axis column"
-    ranges: "AUM 1M 3M 1Y 5Y ALL; Fund Flows 1M 3M 6M YTD 1Y; both open on 1M; no range is disabled; a button is 40px, radius {rounded.md}, padding 0 16px inside a 1px border, 12px apart; it rests in {colors-financials.fin-ink} with a transparent border, and hovered or committed takes {colors-financials.fin-fill} as fill and border with {colors-financials.fin-ink-strong}, the committed one unchanged under the pointer"
+    badge: "the last value, 17px tall from round(y) − 8 (round(2y) / 2 − 8.5 at a ratio of 2, its line box 16.5 there), {typography.control-light} untracked 10px from the plot edge and 6 before its end (the text rounded up + 16 wide), the line colour with {colors.chart-badge-ink}, radius 0 {rounded-financials.fin-radius-badge} {rounded-financials.fin-radius-badge} 0; painted over the axis labels (none is left out) and clipped at the plot's top and bottom"
+    lastPoint: "AUM only, while TradingView's AUM session is open when the chart loads (09:30–16:00 New York, Monday to Friday, no holiday list): a 3px-radius disc in the line colour at the last point, no ring; it stays while another point is hovered"
+    ranges: "AUM 1M 3M 1Y 5Y ALL; Fund Flows 1M 3M 6M YTD 1Y; both open on 1M; no range is disabled; one row 24px under the chart that scrolls sideways with no scrollbar rather than wrap; a button is 40px, radius {rounded.md}, padding 0 16px inside a 1px border, 12px apart; it rests in {colors-financials.fin-ink} with a transparent border, and hovered or committed takes {colors-financials.fin-fill} as fill and border with {colors-financials.fin-ink-strong}, the committed one unchanged under the pointer"
   financials-series-hover:
     crosshair: "1px solid {colors-financials.fin-crosshair} at the hovered point's slot centre, over the bars"
     dot: "AUM only: 4.5px in the line colour, ringed 1.5px {colors-financials.fin-bg}"
@@ -2749,7 +2751,7 @@ components-admin:
     statementPills: "one row scrolling sideways under the window's edges (padding 4px 20px, margin −4px −20px, no scrollbar); the segment on its own row 16px under it, at the left"
     returns: "frozen 200px label column with {colors-financials.fin-seam}, then 6 × 144px periods (1,064); scrolls sideways"
     payoutHistory: "the row at least 604px (774 at 568–767), scrolling sideways; no frozen column; Ex-dividend date on one line in a box one track wide from +20"
-    holdings: "frozen 160px Symbol column (logo and ticker; the name visually hidden after a ticker) with {colors-financials.fin-seam}, then 3 × 140px; scrolls sideways"
+    holdings: "by analysis area, not the window (financials-holdings, § Fund Profile): under 702, the phone included, a frozen 160px Symbol column (logo and ticker; the name visually hidden after a ticker), then three figure columns of at least 140; scrolls sideways, the {colors-financials.fin-seam} seam once scrolled 5px"
     sunburst: "the 320 × 344 box at 200 × 215 (× 0.625); labels {typography.micro-cap} size on a 16px line, centre title {typography.control} size"
     exposure: "the sunburst first, the exposure list 32px under the 200px circle; loading: a 200px circle first"
     touchTargets: "Back to chart, the drawer's Metrics and the chart pagers 44 × 44"
@@ -4907,10 +4909,12 @@ and 767 where a rule steps).
   the axis −160 M to 480 M by 160 M as TradingView's, the labels wrapped to "Expenses" / "&" /
   "adjustme" / "nts" as TradingView breaks them. A desktop window follows TradingView's in-chart
   rule on the analysis area instead (Layout).
-- Holdings: the table scrolls sideways under a frozen 160px Symbol column with the `fin-seam` shade,
-  then three 140px figure columns (580 in all). Symbol shows the logo and the ticker; the name is
-  visually hidden after a ticker and stays for screen readers, and a row without a ticker shows its
-  name. A hovered row fills the frozen cell too. Each unit ends inside its column.
+- Holdings follows the analysis area, as on a desktop window (§ Fund Profile, Holdings tab): under
+  702 the table scrolls sideways under a frozen 160px Symbol column, then three figure columns of
+  at least 140 (580 in all at 390), with the `fin-seam` seam once it has scrolled 5px. Symbol shows
+  the logo and the ticker; the name is visually hidden after a ticker and stays for screen readers,
+  and a row without a ticker shows its name. A hovered row fills the frozen cell too. Each unit ends
+  inside its column.
 - Returns: the table scrolls sideways under a frozen 200px label column with the `fin-seam` shade,
   then six 144px periods (1,064 in all at every phone width), cells inset 20 as on the desktop
   table: TradingView's phone Returns. TradingView draws no seam on it; ours takes the shade every
@@ -5392,7 +5396,9 @@ revision 2: websocket fields plus the symbol-description About).
   inside the link. Rest: the host in the value ink and the glyph `fin-ink-muted`; hover: both
   `fin-link`, no underline; keyboard focus: the 2px ring. The link spans its cell, as
   TradingView's: pointing anywhere in the cell turns the host and glyph `fin-link`.
-- About (`financials-about`): 16/24 in 664px, collapsed to three lines by height (max-height 72,
+- About (`financials-about`): 16/24 in TradingView's width for the analysis area (re-measured
+  2026-11-08 on AAOI, each step 1px either side): the content's width under 958, 632 from 958, 592
+  from 1214, 664 from 1374, 828 from 1854 and 1148 from 2494. Collapsed to three lines by height (max-height 72,
   overflow hidden, no ellipsis), as TradingView does. "Show more" is a button with `aria-expanded`
   and `aria-controls`, 16/24 600 in `fin-link`, absolute at the end of line 3 over a 50px fade in
   the page tone. Clicked, the text shows whole and the control becomes a static "Show less" block
@@ -5404,7 +5410,7 @@ revision 2: websocket fields plus the symbol-description About).
   - Ready: the value; a field the document does not send prints —.
   - Loading (the quote document pending while polling, or a stored document older than revision 2
     being refreshed): a 120 × 20 value skeleton per slot, and About three 16px lines on its 24px
-    pitch (664 / 640 / 420).
+    pitch, 100% / 96.39% / 63.25% of its width (664 / 640 / 420 at a 1374–1853 area).
   - Not stored yet (a stored document older than revision 2 after polling stops): the muted "Not
     available yet" in each slot and under About.
   - TradingView unavailable (the document unavailable, failed or malformed): the muted "Not
@@ -5555,7 +5561,9 @@ rows out. Phase 1's document schema is built from this list.
     Inception date, Structure, Index tracked, Replication method, Management
     style, Dividend treatment,
     Distribution tax treatment, Income tax type, Max ST and LT capital gains rates, Primary advisor,
-    Distributor, Identifiers (ISIN with copy, "+2 more" for CUSIP and FIGI), CFI code (copy). The
+    Distributor, Identifiers (ISIN with copy, "+2 more" for CUSIP and FIGI; under a 702 area ISIN,
+    CUSIP and FIGI as their own stats, each with its copy button, as TradingView's, re-measured
+    2026-11-08 at areas 451, 701 and 703), CFI code (copy). The
     copy button is TradingView's 18 × 18 box (radius 4, no fill) around its 18px glyph,
     `fin-ink-muted` at rest and `fin-ink-strong` under the pointer. Its hit area reaches 3px past
     the box (24 × 24, WCAG 2.5.8), inside the 8px gap before the tag. A row
@@ -5598,7 +5606,16 @@ rows out. Phase 1's document schema is built from this list.
   by weight, sortable by any column; Symbol is the logo (`financials-logo`), the ticker badge (the
   symbol after its exchange, none for a row without one) and the name; Market value carries the
   unit. A list cut at 1,000 ends with "Showing the 1,000 largest of 17,397 holdings."
-  (`financials-holdings-note`).
+  (`financials-holdings-note`). The columns are TradingView's (re-measured 2026-11-08, SPY at
+  areas 451, 551, 701, 703, 751, 951 and 1566): a 460 Symbol column frozen at every width and
+  three figure columns of at least 120 sharing the rest as 353.25 : 353.25 : 359.5, so the table
+  scrolls sideways at areas 702 to 819; under 702 the Symbol column is 160 with the name hidden
+  after a ticker and the figure columns at least 140 (580). The frozen column's seam shows once the
+  table has scrolled 5px, at once (TradingView's 4px intersection indicator): a 5px strip at the
+  column's edge, twice its row's height, with a 0 0 6px `fin-seam` shade, clipped to the 20px past
+  the edge and to its row above the rule. TradingView's last column is 6.2 to 6.8 wider than the
+  others at every width; the shared weights give 3.2 at 701 and 2.9 at 951, so the columns there
+  sit up to 2.6px off TradingView's.
 - **ETN** (the socket's `legal_structure` `exchange-traded-note`, VXX): Key stats, Fund info with
   About, Returns, AUM and Fund Flows. No Classification, What's in the fund, Breakdown by region,
   Top 10 holdings or Dividends; TradingView draws Classification for VXX and we do not. Its
@@ -5711,9 +5728,6 @@ rows out. Phase 1's document schema is built from this list.
     available".
   - The Issuer prints as text with its logo letter; TradingView links it to an issuer page this
     product does not have.
-  - The AUM and Fund Flows value axis is sized to the widest label plus 10 a side (SPY's AUM
-    70.94 against TradingView's 72), so the axis labels and the badge sit about 1px right of
-    TradingView's.
   - A range whose first day precedes the stored series is disabled rather than hidden; ALL is
     never disabled. TradingView signed out shows only the ranges it serves free.
   - The chart takes keyboard focus (Left, Right, Home, End move the point, with a live-region
@@ -7059,12 +7073,13 @@ reference is `gallery/components/native-financials.html`: `?view=` one of `finan
   40px rows.
 - **Charts** use the web's phone geometry from the shared libs: the plot takes the content
   width, the pagers and legend share one row under the x labels, the forecast hatch and
-  chip are the web's. Two of TradingView's phone rules apply to every native chart:
+  chip are the web's. Two rules apply to every native chart:
   - A period label (`Q4 '24`, `Mar '25`) on a column under 50px wraps at its space into
     two 17px lines, period over year, and the chart grows by one line (179 instead of 162
-    on a large chart). Annual labels stay on one line.
+    on a large chart), as TradingView's phone pages. Annual labels stay on one line.
   - On a fund's AUM and Fund Flows charts, a price-axis label that the 16px last-value
-    badge would cover is not drawn.
+    badge would cover is not drawn. TradingView draws every label and paints its 17px badge
+    over it, as the web does (re-measured 2026-10-26); G5d takes that.
 - **Selection and tooltips.** A tap selects what is under the finger, where the web hovers: a
   chart column (the `--fin-hover-band` band over the whole plot), a donut arc, a sunburst
   member, or a point of AUM or Fund Flows (the crosshair). The tooltip is the web's
