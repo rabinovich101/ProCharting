@@ -201,12 +201,14 @@ export function useChartEarnings(
 
   useEffect(() => {
     if (accountId === null) return undefined;
+    // The key is produced locally from the panes' symbols, never read from storage or the network.
+    const requested = JSON.parse(key) as string[];
+    // No stock pane: nothing to ask, and no publish (a new state object re-renders the workspace).
+    if (requested.length === 0) return undefined;
     if (cacheRef.current.accountId !== accountId) {
       cacheRef.current = { accountId, entries: new Map() };
     }
     const { entries } = cacheRef.current;
-    // The key is produced locally from the panes' symbols, never read from storage or the network.
-    const requested = JSON.parse(key) as string[];
     return syncChartEarnings(
       entries,
       requested,

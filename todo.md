@@ -17337,11 +17337,20 @@ opens an "Earnings & Revenue" card on a click. Branch `claude/earnings-chart-mar
   signed-out-auth 12, custom-indicators 7, backtester 3, candle-long-idle 4, weekly-price :270 ×3,
   docs 2, strategy-lab 2, account-menu :236, auto-trend-lines :584, bar-density 390px,
   indicator-pane-sizes :1107, production QA-03, macd-divergence :148, watchlist-columns :119.
-  Measured on main (detached `991d327f` worktree) so far: custom-indicators, backtester, docs,
-  account-menu, bar-density 390px, candle-long-idle :154, indicator-pane-sizes :1107 and
-  signed-out-auth :2044/:2162 fail there too; the rest are the recorded main failures (memory
-  `e2e-baseline-15-failures`) except watchlist-columns :119, which passes alone on both trees (it
-  drags a divider straight after `goto`). A full main run settles them (pending).
+  The full suite on main (detached `991d327f` worktree) failed 41 of 718: all 40 of the
+  branch's by name, plus stock-symbols "uses stock-specific display labels". watchlist-columns
+  :119 is flaky on both trees: 6 of 10 runs failed on each (it drags a divider straight after
+  `goto`).
+- **Selenium leg** (headless Chrome at 1600×1038, the Selenium MCP, which runs no script and
+  routes no request, so it cannot reach the signed-in app chart). It compared TradingView's live
+  AAPL daily chart, light and dark (`&theme=dark`), with the gallery specimen
+  `chart-earnings-markers.html`, which draws the app painter's geometry (unit test). The beat
+  marker's ring spans 19×19 px on TradingView and 18×20 px in the gallery (#089981 within 12),
+  with the same house, ring, "E" and halo at 8×. The body is each chart's own background, black
+  on TradingView dark and `#150f23` ours. The gallery card is 300 px with a 4 px stripe in both
+  themes, TradingView's width. The app canvas and card were compared with TradingView in
+  Playwright (above); Selenium could not open TradingView's card, since its clicks land on an
+  element's centre.
 - **Found on the way.** The Financials e2e helper's fixed clock (`page.clock.setFixedTime`)
   stalls the stock candle load (memory `e2e-fixed-clock-stalls-stock-candles`); the new spec does
   not pin the clock. The first run of the related specs failed 11 Financials tests
@@ -17349,7 +17358,9 @@ opens an "Earnings & Revenue" card on a click. Branch `claude/earnings-chart-mar
   :328 :378 :408 :519): they count `/api/financials` calls or answer a sequence, and the chart's
   own request for the same stock took the first answer or added a call. Fixed by naming the
   markers' requests (`reader=chart-earnings`) and routing them apart in the mocks; the same specs
-  exposed the 401 and fund bugs fixed above.
+  exposed the 401 and fund bugs fixed above. With no stock pane the hook still ran a sync whose
+  publish set a new state object and re-rendered the workspace once as the account resolved; it
+  now returns before syncing when nothing is requested.
 - **Known limits** (chart-controls.md § Earnings markers): signed out there are no markers; the
   route sends the whole Financials document; a first view of an unfetched symbol raises the
   worker's fetch and counts against the 30-new-symbols-per-10-minutes account limit; an ETF is
