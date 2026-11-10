@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 import { DRAWING_STATS_CARD_COLORS } from '../features/chart/lib/drawing-stats.ts';
 import { AXIS_BADGE_HEIGHT } from '../features/chart/lib/painters/axis-badge.ts';
+import { EARNINGS_MARKER_COLORS } from '../features/chart/lib/painters/earnings.ts';
 import { PALETTES } from '../features/chart/lib/palettes.ts';
 import { LAST_PRICE_TEXT_COLOR, PRICE_AXIS_TEXT_INSET, PRICE_SCALE_TEXT_COLORS } from '../features/chart/lib/price-axis.ts';
 
@@ -70,6 +71,15 @@ assertColour('chart-drawing-stats-bg', 1, DRAWING_STATS_CARD_COLORS.dark.backgro
 assertColour('chart-drawing-stats-bg', 2, DRAWING_STATS_CARD_COLORS.light.background, 'DRAWING_STATS_CARD_COLORS.light.background');
 assertColour('chart-drawing-stats-ink', 1, DRAWING_STATS_CARD_COLORS.dark.ink, 'DRAWING_STATS_CARD_COLORS.dark.ink');
 assertColour('chart-drawing-stats-ink', 2, DRAWING_STATS_CARD_COLORS.light.ink, 'DRAWING_STATS_CARD_COLORS.light.ink');
+
+// ---- earnings markers --------------------------------------------------------------
+// The upcoming report's magenta in both themes, a quarter without an estimate in the Financials
+// view's muted ink, and the plot colour a marker fills with.
+assertColour('chart-earnings-upcoming', 1, EARNINGS_MARKER_COLORS.upcoming, 'EARNINGS_MARKER_COLORS.upcoming');
+assertColour('fin-ink-muted', 1, EARNINGS_MARKER_COLORS.neutral.dark, 'EARNINGS_MARKER_COLORS.neutral.dark');
+assertColour('fin-ink-muted', 2, EARNINGS_MARKER_COLORS.neutral.light, 'EARNINGS_MARKER_COLORS.neutral.light');
+assertColour('chart-canvas-bottom', 1, PALETTES.dark.canvasBottom, 'PALETTES.dark.canvasBottom');
+assertColour('chart-canvas-bottom', 2, PALETTES.light.canvasBottom, 'PALETTES.light.canvasBottom');
 
 // ---- badge geometry ---------------------------------------------------------------
 assert.equal(
@@ -150,5 +160,5 @@ assert.ok(
 );
 
 console.log(
-  `design token parity: 9 canvas-chrome tokens match the app constants; ${bareReferences.length} bare var() references all declared`
+  `design token parity: 11 canvas-chrome tokens match the app constants; ${bareReferences.length} bare var() references all declared`
 );

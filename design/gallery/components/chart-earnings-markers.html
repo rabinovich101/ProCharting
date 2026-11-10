@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Chart earnings markers — ProCharting DS</title>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300..900&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../../tokens.css" />
+<link rel="stylesheet" href="../preview.css" />
+<style>
+  /* ---------- specimen chrome only; every drawn rule is a .pc-earn-* recipe ---------- */
+  .em-cards { align-items: flex-start; display: flex; flex-wrap: wrap; gap: 24px; }
+  .em-card-slot { display: grid; gap: 8px; justify-items: start; }
+  .em-card-slot > .spec-tag { max-width: 300px; }
+  .em-anchored { bottom: 37px; position: absolute; transform: translateX(-50%); }
+</style>
+</head>
+<body class="spec-page">
+  <header class="spec-header">
+    <div><span class="crumb">Components · Chart</span><h1>Chart earnings markers and the earnings card</h1></div>
+    <button class="pc-btn-toolbar" data-theme-toggle type="button">◑ Light</button>
+  </header>
+
+  <!-- The marker shapes: app/procharts/features/chart/lib/earnings-marker-shape.ts, 28 units. -->
+  <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+    <defs>
+      <clipPath id="em-clip-up"><path d="M3 24L3 9.77A2 2 0 0 1 3.92 8.09L12.92 2.32A2 2 0 0 1 15.08 2.32L24.08 8.09A2 2 0 0 1 25 9.77L25 24A2 2 0 0 1 23 26L5 26A2 2 0 0 1 3 24Z" /></clipPath>
+      <clipPath id="em-clip-down"><path d="M5 2L23 2A2 2 0 0 1 25 4L25 18.23A2 2 0 0 1 24.08 19.91L15.08 25.68A2 2 0 0 1 12.92 25.68L3.92 19.91A2 2 0 0 1 3 18.23L3 4A2 2 0 0 1 5 2Z" /></clipPath>
+      <clipPath id="em-clip-square"><path d="M5 3L23 3A2 2 0 0 1 25 5L25 23A2 2 0 0 1 23 25L5 25A2 2 0 0 1 3 23L3 5A2 2 0 0 1 5 3Z" /></clipPath>
+    </defs>
+    <symbol id="em-up" viewBox="0 0 28 28">
+      <path d="M3 24L3 9.77A2 2 0 0 1 3.92 8.09L12.92 2.32A2 2 0 0 1 15.08 2.32L24.08 8.09A2 2 0 0 1 25 9.77L25 24A2 2 0 0 1 23 26L5 26A2 2 0 0 1 3 24Z" style="fill: var(--em-halo); stroke: var(--em-halo); stroke-width: 2.33" />
+      <path d="M3 24L3 9.77A2 2 0 0 1 3.92 8.09L12.92 2.32A2 2 0 0 1 15.08 2.32L24.08 8.09A2 2 0 0 1 25 9.77L25 24A2 2 0 0 1 23 26L5 26A2 2 0 0 1 3 24Z" style="fill: var(--em-body)" />
+      <path d="M3 24L3 9.77A2 2 0 0 1 3.92 8.09L12.92 2.32A2 2 0 0 1 15.08 2.32L24.08 8.09A2 2 0 0 1 25 9.77L25 24A2 2 0 0 1 23 26L5 26A2 2 0 0 1 3 24Z" clip-path="url(#em-clip-up)" style="fill: none; stroke: var(--earn-tone); stroke-width: 3" />
+      <path d="M11 10h1.7v11H11zM12.7 10h4.8v1.7h-4.8zM12.7 14.65h3.8v1.7h-3.8zM12.7 19.3h4.8v1.7h-4.8z" style="fill: var(--em-glyph)" />
+    </symbol>
+    <symbol id="em-down" viewBox="0 0 28 28">
+      <path d="M5 2L23 2A2 2 0 0 1 25 4L25 18.23A2 2 0 0 1 24.08 19.91L15.08 25.68A2 2 0 0 1 12.92 25.68L3.92 19.91A2 2 0 0 1 3 18.23L3 4A2 2 0 0 1 5 2Z" style="fill: var(--em-halo); stroke: var(--em-halo); stroke-width: 2.33" />
+      <path d="M5 2L23 2A2 2 0 0 1 25 4L25 18.23A2 2 0 0 1 24.08 19.91L15.08 25.68A2 2 0 0 1 12.92 25.68L3.92 19.91A2 2 0 0 1 3 18.23L3 4A2 2 0 0 1 5 2Z" style="fill: var(--em-body)" />
+      <path d="M5 2L23 2A2 2 0 0 1 25 4L25 18.23A2 2 0 0 1 24.08 19.91L15.08 25.68A2 2 0 0 1 12.92 25.68L3.92 19.91A2 2 0 0 1 3 18.23L3 4A2 2 0 0 1 5 2Z" clip-path="url(#em-clip-down)" style="fill: none; stroke: var(--earn-tone); stroke-width: 3" />
+      <path d="M11 7h1.7v11H11zM12.7 7h4.8v1.7h-4.8zM12.7 11.65h3.8v1.7h-3.8zM12.7 16.3h4.8v1.7h-4.8z" style="fill: var(--em-glyph)" />
+    </symbol>
+    <symbol id="em-square" viewBox="0 0 28 28">
+      <path d="M5 3L23 3A2 2 0 0 1 25 5L25 23A2 2 0 0 1 23 25L5 25A2 2 0 0 1 3 23L3 5A2 2 0 0 1 5 3Z" style="fill: var(--em-halo); stroke: var(--em-halo); stroke-width: 2.33" />
+      <path d="M5 3L23 3A2 2 0 0 1 25 5L25 23A2 2 0 0 1 23 25L5 25A2 2 0 0 1 3 23L3 5A2 2 0 0 1 5 3Z" style="fill: var(--em-body)" />
+      <path d="M5 3L23 3A2 2 0 0 1 25 5L25 23A2 2 0 0 1 23 25L5 25A2 2 0 0 1 3 23L3 5A2 2 0 0 1 5 3Z" clip-path="url(#em-clip-square)" style="fill: none; stroke: var(--earn-tone); stroke-width: 3" />
+      <path d="M11 9h1.7v11H11zM12.7 9h4.8v1.7h-4.8zM12.7 13.65h3.8v1.7h-3.8zM12.7 18.3h4.8v1.7h-4.8z" style="fill: var(--em-glyph)" />
+    </symbol>
+    <symbol id="em-square-projected" viewBox="0 0 28 28">
+      <path d="M5 3L23 3A2 2 0 0 1 25 5L25 23A2 2 0 0 1 23 25L5 25A2 2 0 0 1 3 23L3 5A2 2 0 0 1 5 3Z" style="fill: var(--em-halo); stroke: var(--em-halo); stroke-width: 2.33" />
+      <path d="M5 3L23 3A2 2 0 0 1 25 5L25 23A2 2 0 0 1 23 25L5 25A2 2 0 0 1 3 23L3 5A2 2 0 0 1 5 3Z" style="fill: var(--em-body)" />
+      <path d="M5 3L23 3A2 2 0 0 1 25 5L25 23A2 2 0 0 1 23 25L5 25A2 2 0 0 1 3 23L3 5A2 2 0 0 1 5 3Z" clip-path="url(#em-clip-square)" style="fill: none; stroke: var(--earn-tone); stroke-width: 3" />
+      <rect x="2.25" y="10.2" width="2.5" height="6.6" style="fill: var(--em-body)" />
+      <path d="M11 9h1.7v11H11zM12.7 9h4.8v1.7h-4.8zM12.7 13.65h3.8v1.7h-3.8zM12.7 18.3h4.8v1.7h-4.8z" style="fill: var(--em-glyph)" />
+      <path d="M1 12.68C2.55 10.85 4.7 13.85 6.4 12.9C7.05 12.55 7.45 12.2 7.9 11.8M1 15.93C2.55 14.1 4.7 17.1 6.4 16.15C7.05 15.8 7.45 15.45 7.9 15.05" style="fill: none; stroke: var(--em-body); stroke-width: 3.93" />
+      <path d="M1 12.68C2.55 10.85 4.7 13.85 6.4 12.9C7.05 12.55 7.45 12.2 7.9 11.8M1 15.93C2.55 14.1 4.7 17.1 6.4 16.15C7.05 15.8 7.45 15.45 7.9 15.05" style="fill: none; stroke: var(--em-glyph); stroke-width: 1.6" />
+    </symbol>
+    <!-- The session chip's glyphs: a crescent after the close, a rising sun before the open. -->
+    <symbol id="em-moon" viewBox="0 0 18 18"><path fill="currentColor" d="M12.6 5.5A5 5 0 1 0 12.6 12.5A3.5 3.5 0 0 1 12.6 5.5Z" /></symbol>
+    <symbol id="em-sun" viewBox="0 0 18 18"><path fill="currentColor" d="M5.6 11.6A3.4 3.4 0 0 1 12.4 11.6Z" /><path fill="none" stroke="currentColor" stroke-width="1.3" d="M4.39 9.92L2.8 9.34M6.93 7.16L6.21 5.62M11.07 7.16L11.79 5.62M13.61 9.92L15.2 9.34" /></symbol>
+  </svg>
+
+  <section class="spec-section">
+    <h2>earnings-marker — on the price pane's bottom edge, rest and selected</h2>
+    <div class="spec-row">
+      <div class="spec-item">
+        <div class="pc-earn-strip" id="em-strip">
+          <svg class="pc-earn-marker is-beat" style="left: 40px"><use href="#em-up" /></svg>
+          <svg class="pc-earn-marker is-beat is-selected" style="left: 96px"><use href="#em-up" /></svg>
+          <svg class="pc-earn-marker is-miss" style="left: 160px"><use href="#em-down" /></svg>
+          <svg class="pc-earn-marker is-miss is-selected" style="left: 216px"><use href="#em-down" /></svg>
+          <svg class="pc-earn-marker is-neutral" style="left: 280px"><use href="#em-square" /></svg>
+          <svg class="pc-earn-marker is-neutral is-selected" style="left: 336px"><use href="#em-square" /></svg>
+          <svg class="pc-earn-marker is-upcoming" style="left: 400px"><use href="#em-square" /></svg>
+          <svg class="pc-earn-marker is-upcoming is-selected" style="left: 456px"><use href="#em-square" /></svg>
+          <svg class="pc-earn-marker is-upcoming" style="left: 528px"><use href="#em-square-projected" /></svg>
+          <svg class="pc-earn-marker is-upcoming is-selected" style="left: 588px"><use href="#em-square-projected" /></svg>
+        </div>
+        <span class="spec-tag">beat · miss · no estimate · upcoming · upcoming on a projected date — each at rest, then selected</span>
+      </div>
+    </div>
+    <p class="spec-note">
+      A 24px box centred on the bar, its bottom 2px above the plot's bottom edge, painted after the
+      volume bars. The shape is a 28-unit icon drawn at 24/28: a house pointing up when reported EPS
+      met or beat the estimate (<code>--chart-bull</code>), pointing down when it missed
+      (<code>--chart-bear</code>), and a rounded square for a reported quarter without an estimate
+      (<code>--fin-ink-muted</code>) or the next report (<code>--chart-earnings-upcoming</code>, both
+      themes). EPS alone decides: a revenue beat does not turn a miss green. It is filled with the
+      plot colour (<code>--chart-canvas-bottom</code>), wears a 1px halo of it over volume bars, and
+      draws a 1.5-unit ring and a 1.7-unit "E" in its colour. A next report whose date is not
+      confirmed cuts two waves into the square's left side. Selected (its card is open), the shape
+      fills with its colour and the "E" and waves take the plot colour. Hovering changes nothing but
+      the cursor, the arrow.
+    </p>
+  </section>
+
+  <section class="spec-section">
+    <h2>earnings-card — a click on a marker</h2>
+    <div class="em-cards">
+      <div class="em-card-slot">
+        <div class="pc-earn-card is-beat">
+          <div class="pc-earn-card-title"><svg aria-hidden="true"><use href="#em-up" /></svg><h3>Earnings &amp; Revenue</h3></div>
+          <dl class="pc-earn-card-facts">
+            <div class="pc-earn-card-row"><dt>Date</dt><dd>Thu 30 Apr '26<span class="pc-earn-chip is-after-close" title="After market close"><svg aria-hidden="true"><use href="#em-moon" /></svg></span></dd></div>
+            <div class="pc-earn-card-row"><dt>Period Ending</dt><dd>Mar '26</dd></div>
+          </dl>
+          <section class="pc-earn-card-group">
+            <h4>Earnings</h4>
+            <dl>
+              <div class="pc-earn-card-row"><dt>Reported</dt><dd>2.01</dd></div>
+              <div class="pc-earn-card-row"><dt>Estimate</dt><dd>1.946</dd></div>
+              <div class="pc-earn-card-row is-up"><dt>Surprise</dt><dd>0.064 (3.30%)</dd></div>
+            </dl>
+          </section>
+          <section class="pc-earn-card-group">
+            <h4>Revenue</h4>
+            <dl>
+              <div class="pc-earn-card-row"><dt>Reported</dt><dd>111.18 B</dd></div>
+              <div class="pc-earn-card-row"><dt>Estimate</dt><dd>109.46 B</dd></div>
+              <div class="pc-earn-card-row is-up"><dt>Surprise</dt><dd>1.73 B (1.58%)</dd></div>
+            </dl>
+          </section>
+          <button class="pc-earn-card-link" type="button">See all AAPL earnings</button>
+        </div>
+        <span class="spec-tag">a beat, reported after the close</span>
+      </div>
+
+      <div class="em-card-slot">
+        <div class="pc-earn-card is-miss">
+          <div class="pc-earn-card-title"><svg aria-hidden="true"><use href="#em-down" /></svg><h3>Earnings &amp; Revenue</h3></div>
+          <dl class="pc-earn-card-facts">
+            <div class="pc-earn-card-row"><dt>Date</dt><dd>Tue 21 Oct '25<span class="pc-earn-chip is-after-close" title="After market close"><svg aria-hidden="true"><use href="#em-moon" /></svg></span></dd></div>
+            <div class="pc-earn-card-row"><dt>Period Ending</dt><dd>Sep '25</dd></div>
+          </dl>
+          <section class="pc-earn-card-group">
+            <h4>Earnings</h4>
+            <dl>
+              <div class="pc-earn-card-row"><dt>Reported</dt><dd>0.587</dd></div>
+              <div class="pc-earn-card-row"><dt>Estimate</dt><dd>0.696</dd></div>
+              <div class="pc-earn-card-row is-down"><dt>Surprise</dt><dd>−0.109 (15.68%)</dd></div>
+            </dl>
+          </section>
+          <section class="pc-earn-card-group">
+            <h4>Revenue</h4>
+            <dl>
+              <div class="pc-earn-card-row"><dt>Reported</dt><dd>11.51 B</dd></div>
+              <div class="pc-earn-card-row"><dt>Estimate</dt><dd>11.51 B</dd></div>
+              <div class="pc-earn-card-row is-up"><dt>Surprise</dt><dd>1.88 M (0.02%)</dd></div>
+            </dl>
+          </section>
+          <button class="pc-earn-card-link is-hover" type="button">See all NFLX earnings</button>
+        </div>
+        <span class="spec-tag">a miss: each Surprise row keeps its own tone; the button at hover</span>
+      </div>
+
+      <div class="em-card-slot">
+        <div class="pc-earn-card is-neutral">
+          <div class="pc-earn-card-title"><svg aria-hidden="true"><use href="#em-square" /></svg><h3>Earnings &amp; Revenue</h3></div>
+          <dl class="pc-earn-card-facts">
+            <div class="pc-earn-card-row"><dt>Date</dt><dd>Tue 11 Aug '26<span class="pc-earn-chip is-before-open" title="Before market open"><svg aria-hidden="true"><use href="#em-sun" /></svg></span></dd></div>
+            <div class="pc-earn-card-row"><dt>Period Ending</dt><dd>Jun '26</dd></div>
+          </dl>
+          <section class="pc-earn-card-group">
+            <h4>Earnings</h4>
+            <dl><div class="pc-earn-card-row"><dt>Reported</dt><dd>0.12</dd></div></dl>
+          </section>
+          <section class="pc-earn-card-group">
+            <h4>Revenue</h4>
+            <dl><div class="pc-earn-card-row"><dt>Reported</dt><dd>21.3 M</dd></div></dl>
+          </section>
+          <button class="pc-earn-card-link is-focus" type="button">See all SIEB earnings</button>
+        </div>
+        <span class="spec-tag">no estimate: Estimate and Surprise drop out; before the open; the button focused</span>
+      </div>
+
+      <div class="em-card-slot">
+        <div class="pc-earn-card is-upcoming">
+          <div class="pc-earn-card-title"><svg aria-hidden="true"><use href="#em-square" /></svg><h3>Earnings &amp; Revenue</h3></div>
+          <dl class="pc-earn-card-facts">
+            <div class="pc-earn-card-row"><dt>Date</dt><dd>Tue 17 Nov '26<span class="pc-earn-chip is-after-close" title="After market close"><svg aria-hidden="true"><use href="#em-moon" /></svg></span></dd></div>
+            <div class="pc-earn-card-row"><dt>Period Ending</dt><dd>Oct '26</dd></div>
+          </dl>
+          <section class="pc-earn-card-group">
+            <h4>Earnings</h4>
+            <dl><div class="pc-earn-card-row"><dt>Estimate</dt><dd>2.472</dd></div></dl>
+          </section>
+          <section class="pc-earn-card-group">
+            <h4>Revenue</h4>
+            <dl><div class="pc-earn-card-row"><dt>Estimate</dt><dd>108.8 B</dd></div></dl>
+          </section>
+          <button class="pc-earn-card-link" type="button">See all NVDA earnings</button>
+        </div>
+        <span class="spec-tag">the next report, its date confirmed</span>
+      </div>
+
+      <div class="em-card-slot">
+        <div class="pc-earn-card is-upcoming">
+          <div class="pc-earn-card-title"><svg aria-hidden="true"><use href="#em-square-projected" /></svg><h3>Earnings &amp; Revenue</h3></div>
+          <dl class="pc-earn-card-facts">
+            <div class="pc-earn-card-row"><dt>Estimated date</dt><dd>≈ Thu 04 Feb '27</dd></div>
+            <div class="pc-earn-card-row"><dt>Period Ending</dt><dd>Dec '26</dd></div>
+          </dl>
+          <section class="pc-earn-card-group">
+            <h4>Earnings</h4>
+            <dl><div class="pc-earn-card-row"><dt>Estimate</dt><dd>2.903</dd></div></dl>
+          </section>
+          <section class="pc-earn-card-group">
+            <h4>Revenue</h4>
+            <dl><div class="pc-earn-card-row"><dt>Estimate</dt><dd>156.08 B</dd></div></dl>
+          </section>
+          <button class="pc-earn-card-link" type="button">See all AAPL earnings</button>
+        </div>
+        <span class="spec-tag">the next report on a projected date: "Estimated date", "≈", no session chip</span>
+      </div>
+    </div>
+    <p class="spec-note">
+      TradingView's card in the Financials palette: 300px, <code>--fin-menu-bg</code>,
+      <code>--fin-radius-popup</code>, <code>--fin-popup-shadow</code>, padding 16/16/16/20 with a 4px
+      stripe of the marker's colour down the left edge, <code>--fin-font</code> with tabular figures.
+      Title row 28px: the marker icon on the card's colour, 6px, "Earnings &amp; Revenue" 600 18/24.
+      Date and Period Ending 12px under it, 14/21; each group 12px lower, its title 11/16 uppercase,
+      0.4px tracking, <code>--fin-ink-muted</code>, 2px over its 14/22 rows. Labels and values sit in
+      two 132px columns. Surprise rows are 700 in <code>--fin-up</code> or <code>--fin-down</code>; the
+      amount is signed, the percent of the estimate is not. EPS prints 2 to 3 decimals ("2.10",
+      "1.946"), revenue a compact figure with up to 2 and no trailing zeros ("108.8 B"). The session chip is an 18px circle 7px after
+      the date, its ink on a 15–20% tint. The button opens the Financials view on Earnings: 28px, 1px
+      <code>--fin-rule-strong</code>, <code>--radius-md</code>, padding 0 11px, 14/18; hover
+      <code>--fin-fill</code>, focus <code>--focus-ring</code>. Left out on purpose: TradingView's
+      "Earnings call" button and "Standardized" row (no source) and its help icon.
+    </p>
+  </section>
+
+  <section class="spec-section">
+    <h2>Placement — centred over its marker, 11px above it</h2>
+    <div class="spec-row">
+      <div class="spec-item">
+        <div class="pc-earn-strip is-tall">
+          <svg class="pc-earn-marker is-beat is-selected" style="left: 320px"><use href="#em-up" /></svg>
+          <div class="pc-earn-card is-beat em-anchored" style="left: 320px">
+            <div class="pc-earn-card-title"><svg aria-hidden="true"><use href="#em-up" /></svg><h3>Earnings &amp; Revenue</h3></div>
+            <dl class="pc-earn-card-facts">
+              <div class="pc-earn-card-row"><dt>Date</dt><dd>Mon 02 Nov '26<span class="pc-earn-chip is-after-close" title="After market close"><svg aria-hidden="true"><use href="#em-moon" /></svg></span></dd></div>
+              <div class="pc-earn-card-row"><dt>Period Ending</dt><dd>Sep '26</dd></div>
+            </dl>
+            <section class="pc-earn-card-group">
+              <h4>Earnings</h4>
+              <dl>
+                <div class="pc-earn-card-row"><dt>Reported</dt><dd>2.10</dd></div>
+                <div class="pc-earn-card-row"><dt>Estimate</dt><dd>1.989</dd></div>
+                <div class="pc-earn-card-row is-up"><dt>Surprise</dt><dd>0.111 (5.56%)</dd></div>
+              </dl>
+            </section>
+            <section class="pc-earn-card-group">
+              <h4>Revenue</h4>
+              <dl>
+                <div class="pc-earn-card-row"><dt>Reported</dt><dd>114.48 B</dd></div>
+                <div class="pc-earn-card-row"><dt>Estimate</dt><dd>113.4 B</dd></div>
+                <div class="pc-earn-card-row is-up"><dt>Surprise</dt><dd>1.07 B (0.95%)</dd></div>
+              </dl>
+            </section>
+            <button class="pc-earn-card-link" type="button">See all AAPL earnings</button>
+          </div>
+        </div>
+        <span class="spec-tag">kept inside the plot horizontally; it closes on Escape, a click elsewhere, a pan or zoom, or a new symbol or timeframe</span>
+      </div>
+    </div>
+  </section>
+
+  <script>
+    // Decorative volume bars along the strip, so the markers' halo shows against them.
+    for (const strip of document.querySelectorAll('.pc-earn-strip')) {
+      const width = strip.clientWidth;
+      for (let x = 2, i = 0; x < width - 4; x += 7, i += 1) {
+        const bar = document.createElement('span');
+        bar.className = 'pc-earn-volume' + (i % 3 === 1 ? ' is-down' : '');
+        bar.style.left = x + 'px';
+        bar.style.height = 10 + ((i * 37) % 31) + 'px';
+        strip.prepend(bar);
+      }
+    }
+  </script>
+  <script src="../preview.js"></script>
+</body>
+</html>

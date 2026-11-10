@@ -15,6 +15,7 @@ interface PaneOverlaysProps {
   displayPanes: ReadonlyArray<{ loading: boolean; error: string | null; candles: readonly unknown[] }>;
   railZoomMarquee: RailZoomMarquee | null;
   renderDrawingTextEditor: (paneIndex: number) => ReactNode;
+  renderEarningsCard: (paneIndex: number) => ReactNode;
   renderIndicatorLegend: (paneIndex: number, attachLegendRef: boolean) => ReactNode;
   renderInstrumentLegend: (paneIndex: number) => ReactNode;
   renderLegendContextMenu: () => ReactNode;
@@ -24,9 +25,9 @@ interface PaneOverlaysProps {
 
 /**
  * Everything drawn on top of one pane's canvas: the two legends and their context
- * menu, the selected-drawing toolbar, the inline text editor, the rail's zoom
- * marquee, and the loading / error / empty states. The five sub-surfaces arrive as
- * render props so only the ones a pane actually needs are built.
+ * menu, the selected-drawing toolbar, the inline text editor, the open earnings
+ * card, the rail's zoom marquee, and the loading / error / empty states. The six
+ * sub-surfaces arrive as render props so only the ones a pane actually needs are built.
  */
 export function PaneOverlays({
   paneIndex,
@@ -34,6 +35,7 @@ export function PaneOverlays({
   displayPanes,
   railZoomMarquee,
   renderDrawingTextEditor,
+  renderEarningsCard,
   renderIndicatorLegend,
   renderInstrumentLegend,
   renderLegendContextMenu,
@@ -51,6 +53,7 @@ export function PaneOverlays({
       {renderLegendContextMenu()}
       {renderSelectedDrawingToolbar(paneIndex)}
       {renderDrawingTextEditor(paneIndex)}
+      {renderEarningsCard(paneIndex)}
 
       {railZoomMarquee &&
         railZoomMarquee.paneIndex === paneIndex &&

@@ -58,6 +58,7 @@ import {
  */
 function FinancialsViewComponent({
   kind: entryKind,
+  initialTab = null,
   chartSymbol,
   isKindPending,
   displaySymbol,
@@ -71,7 +72,8 @@ function FinancialsViewComponent({
   const idBase = useId();
   const scrollRef = useRef<HTMLDivElement>(null);
   const isContentTabFocusPendingRef = useRef(false);
-  const [selectedTab, setSelectedTab] = useState<FinancialsTabId | null>(null);
+  // The view mounts each time it opens, so `initialTab` is read once, on open.
+  const [selectedTab, setSelectedTab] = useState<FinancialsTabId | null>(initialTab);
   // Nothing loads before the kind is known; hooks cannot be conditional, so it asks null.
   const { state, retry } = useFinancialsDocument({
     chartSymbol: isKindPending ? null : chartSymbol,

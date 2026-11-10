@@ -244,6 +244,8 @@ export interface FinancialsViewProps {
    * answer's `viewKind` overrides it (`onAnswerKindChange`).
    */
   kind: MetricsEntry;
+  /** The tab it opens on (an earnings card's "See all … earnings"); `null` is the kind's default. */
+  initialTab?: FinancialsTabId | null;
   /** The active pane's chart key. A change retargets the view (search, watchlist click). */
   chartSymbol: string;
   /**

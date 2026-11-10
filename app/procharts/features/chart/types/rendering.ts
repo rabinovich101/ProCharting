@@ -163,6 +163,8 @@ export interface ChartSettingsState {
   showChartLogo: boolean;
   showIndicatorLegendTitles: boolean;
   showIndicatorLegendInputs: boolean;
+  /** TradingView's earnings markers on a stock's price pane (Settings, Events). */
+  showEarnings: boolean;
 }
 
 /** Which header dropdown/panel is open, if any. */

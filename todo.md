@@ -17262,3 +17262,114 @@ Tests:
 Not verified: the live stdio check with a fresh `PROCHARTING_ACCESS_TOKEN` (Checklist — user).
 
 Requests: **TradingView** none. **SEC** none.
+
+# Chart earnings markers (2026-11-10)
+
+The user: "in tradingview i see in a chart past earnings and future earnings make it for me as
+well". TradingView draws each stock's reports as "E" markers along the bottom of the price pane and
+opens an "Earnings & Revenue" card on a click. Branch `claude/earnings-chart-markers-bd325e` from
+`991d327f`.
+
+## Checklist
+
+- [x] Measure TradingView logged out, both themes (AAPL, NFLX, NVDA, SIEB, JPM, AAOI): shapes,
+      colours, placement per timeframe, depth (8 quarters + the next), the card's DOM, the session
+      chips. Recorded in memory `tv-earnings-markers-spec`.
+- [x] Design first: proposal, gallery `design/gallery/components/chart-earnings-markers.html`
+      (`.pc-earn-*`), review against the captures, promote to DESIGN.md § Chart earnings markers;
+      new tokens `--chart-earnings-upcoming`, `--chart-canvas-bottom`, `--fin-popup-shadow`,
+      `--fin-radius-popup`, `--fin-session-chip-*` in tokens.css and globals.css.
+- [x] Model `features/chart/lib/chart-earnings.ts`: events from the signed-in `/api/financials`
+      answer, placement on bars, the card's text.
+- [x] Geometry `lib/earnings-marker-shape.ts`, painter `lib/painters/earnings.ts`, card
+      `components/earnings-card.tsx`, fetch hook `lib/use-chart-earnings.ts`.
+- [x] Workspace: paint after the volume bars, arrow cursor on hover, click opens the card (before
+      drawings), dismiss layer, replay rule, "See all" opens Financials on Earnings (`initialTab`).
+- [x] Settings > Events > Earnings toggle (the tab was an empty stub), default on.
+- [x] Move the chart navigation bar to TradingView's spot, 32px above the time scale, so it no
+      longer covers markers near the centre (it swallowed the click at 1600px).
+- [x] Unit tests `tests/chart-earnings.test.mts` (16), token parity additions, e2e
+      `tests/e2e/chart-earnings.spec.ts` (4), the nav offset in `signed-out-auth.spec.ts`.
+- [x] Docs: chart-controls.md (Painters, Earnings markers, pane stack controls), financials.md
+      (App route readers), ARCHITECTURE.md index row, verify skill `features/chart.md` and README.
+- [x] Keep the chart's requests apart from the Financials view's: `&reader=chart-earnings` on the
+      markers' requests; `installFinancialsMocks` routes them to a `chartEarnings` handler and a
+      `chartEarningsRequests` log; `signInAsTestUser` answers them "no data" (the e2e server
+      answers 401 to the test token) through a page route that steps aside for
+      `installFinancialsMocks` in either install order. A context route was tried first: it
+      intercepted scanner.spec's second tab, whose `/favicon.ico` navigation then aborted.
+- [x] Hook fixes the Financials specs exposed: a 401 is asked once more with a refreshed session
+      (it used to drop the markers for the rest of the session); a fund's answer is not asked
+      again that session (it was re-fetched hourly). Unit tests
+      `tests/chart-earnings-request.test.mts` (7), e2e "a refused token is asked once more".
+
+## Review
+
+- **What a user sees.** Signed in, a stock chart shows the last eight reported quarters and the
+  next report as TradingView's markers: a green house pointing up when EPS met or beat the
+  estimate, a red one pointing down when it missed, a grey square without an estimate, a magenta
+  square for the next report (with "≈" waves when TradingView's date is a projection). 1D and 1W
+  place them on the bar of the report day (VWAP Earnings anchor rule), intraday on the first bar at
+  or after the release, the next report past the last bar under its date; 1M shows none, as
+  TradingView. Hover shows the arrow; a click opens the card (Date or Estimated date with the
+  before-open/after-close chip, Period Ending, Earnings and Revenue Reported/Estimate/Surprise) and
+  fills the marker; Escape, a press elsewhere, a pan or zoom closes it.
+- **Data.** No new route: the chart reads the same signed-in `/api/financials` answer as the
+  Financials view (scan document quarters and estimates, quote document report dates and next
+  report), once per charted stock, with three bounded retries and an hourly 304 refresh.
+  TradingView data stays on screen only (memory `tradingview-terms-display-only`).
+- **Parity proof.** The card measured in the app equals TradingView's DOM numbers in both themes:
+  300 wide, title at 54/18 (600 18/24), 21px fact rows, 22px group rows, group titles 11/16
+  uppercase 0.4px, chip 18px 7px after the date (after close rgba(41,98,255,.15) on #143eb2 light),
+  button 165×28 with a #ebebeb / #464646 rule, background #fff / #131313, shadow and 10px radius as
+  TradingView's. AAPL's April card reproduces TradingView's figures exactly (2.01 / 1.946 /
+  0.064 (3.30%), 111.18 B / 109.46 B / 1.73 B (1.58%)). Marker shapes are TradingView's measured
+  geometry (silhouette corners from its icon), checked at 2× in both themes for beat, miss,
+  upcoming, projected and selected; the gallery uses the same path data (unit test).
+- **Verification.** `tsc --noEmit` clean; eslint clean on the changed files (warnings only, the
+  specs' `box!`); `test:chart-earnings` 23/23 (model 16, request 7), `test:design-token-parity`,
+  `test:financials-view` 532/532, `test:chart-layout-persistence` 21/21, `test:vwap` 47/47,
+  `test:axis-time-label`, `test:replay`, `test:chart-layout-sync`, `test:workspace-ui-state` pass.
+  `chart-earnings.spec.ts` 5/5 (markers and their tones, the arrow cursor, the card's rows and
+  position, the selected fill by pixel, Escape and outside-press, See all → Earnings tab with the
+  view's own request, a 401 asked again after a session refresh, the Events toggle, signed out
+  asks nothing). Full e2e suite on the branch: 682 passed, 40 failed, 1 skipped (32.7 min):
+  signed-out-auth 12, custom-indicators 7, backtester 3, candle-long-idle 4, weekly-price :270 ×3,
+  docs 2, strategy-lab 2, account-menu :236, auto-trend-lines :584, bar-density 390px,
+  indicator-pane-sizes :1107, production QA-03, macd-divergence :148, watchlist-columns :119.
+  The full suite on main (detached `991d327f` worktree) failed 41 of 718: all 40 of the
+  branch's by name, plus stock-symbols "uses stock-specific display labels". watchlist-columns
+  :119 is flaky on both trees: 6 of 10 runs failed on each (it drags a divider straight after
+  `goto`).
+- **Selenium leg** (headless Chrome at 1600×1038, the Selenium MCP, which runs no script and
+  routes no request, so it cannot reach the signed-in app chart). It compared TradingView's live
+  AAPL daily chart, light and dark (`&theme=dark`), with the gallery specimen
+  `chart-earnings-markers.html`, which draws the app painter's geometry (unit test). The beat
+  marker's ring spans 19×19 px on TradingView and 18×20 px in the gallery (#089981 within 12),
+  with the same house, ring, "E" and halo at 8×. The body is each chart's own background, black
+  on TradingView dark and `#150f23` ours. The gallery card is 300 px with a 4 px stripe in both
+  themes, TradingView's width. The app canvas and card were compared with TradingView in
+  Playwright (above); Selenium could not open TradingView's card, since its clicks land on an
+  element's centre.
+- **Found on the way.** The Financials e2e helper's fixed clock (`page.clock.setFixedTime`)
+  stalls the stock candle load (memory `e2e-fixed-clock-stalls-stock-candles`); the new spec does
+  not pin the clock. The first run of the related specs failed 11 Financials tests
+  (`financials.spec.ts` :1073 :1102 :1122 :1137 :1632, `financials-earnings.spec.ts` :272 :296
+  :328 :378 :408 :519): they count `/api/financials` calls or answer a sequence, and the chart's
+  own request for the same stock took the first answer or added a call. Fixed by naming the
+  markers' requests (`reader=chart-earnings`) and routing them apart in the mocks; the same specs
+  exposed the 401 and fund bugs fixed above. With no stock pane the hook still ran a sync whose
+  publish set a new state object and re-rendered the workspace once as the account resolved; it
+  now returns before syncing when nothing is requested.
+- **Known limits** (chart-controls.md § Earnings markers): signed out there are no markers; the
+  route sends the whole Financials document; a first view of an unfetched symbol raises the
+  worker's fetch and counts against the 30-new-symbols-per-10-minutes account limit; an ETF is
+  asked once per session and answered as a fund; no report dates older than TradingView's eight
+  quarters.
+
+## Open items
+
+- [ ] A slim earnings slice of `/api/financials` (or a `?view=earnings` mode in
+      `lib/financials-service.ts`) would cut the per-symbol download to a few kilobytes.
+- [ ] Signed-out markers: decide whether guests get them, and from which source (the SEC 8-K dates
+      of `/api/stocks/events` carry no EPS, so they could only be grey).

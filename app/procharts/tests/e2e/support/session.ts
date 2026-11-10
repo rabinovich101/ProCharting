@@ -21,6 +21,20 @@ const TEST_USER_ID = '00000000-0000-4000-8000-0000000000e2';
 const TEST_USER_EMAIL = 'e2e-tester@example.com';
 
 /**
+ * The `reader` parameter of the chart's earnings-marker requests to `/api/financials`
+ * (`CHART_EARNINGS_READER` in features/chart/lib/use-chart-earnings.ts).
+ */
+export const CHART_EARNINGS_READER = 'chart-earnings';
+
+/** Pages whose spec answers the chart's earnings requests itself (`installFinancialsMocks`). */
+const pagesWithChartEarningsMocks = new WeakSet<Page>();
+
+/** Called by a mock that answers `reader=chart-earnings`: the account's default steps aside. */
+export const markChartEarningsMocked = (page: Page) => {
+  pagesWithChartEarningsMocks.add(page);
+};
+
+/**
  * `AuthGate` and the chart page both read the session through `getSession()`,
  * which returns whatever is in storage as long as it carries an `access_token`,
  * a `refresh_token` and an unexpired `expires_at` — no signature check, and no
@@ -98,4 +112,30 @@ export const signInAsTestUser = async (page: Page) => {
 
     await route.fulfill({ status: 204, body: '' });
   });
+
+  // Signed in, a stock chart asks `/api/financials` for its earnings markers. The e2e server
+  // cannot verify this session's token and would answer 401, a console error in every signed-in
+  // stock spec, so the account has no earnings data unless a spec mocks it. A page route that
+  // steps aside for `installFinancialsMocks` in whatever order the two are installed. Not a
+  // context route: that intercepts the context's other pages too, and scanner.spec's second tab
+  // then could not open `/favicon.ico` (net::ERR_ABORTED).
+  await page.route(
+    (url) =>
+      url.pathname === '/api/financials' &&
+      url.searchParams.get('reader') === CHART_EARNINGS_READER,
+    (route) => {
+      if (pagesWithChartEarningsMocks.has(page)) return route.fallback();
+      const chartKey = new URL(route.request().url()).searchParams.get('symbol') ?? '';
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        headers: { 'cache-control': 'private, no-store' },
+        body: JSON.stringify({
+          status: 'unavailable',
+          symbol: chartKey.replace(/^STOCK:/, ''),
+          reason: 'no-data',
+        }),
+      });
+    },
+  );
 };

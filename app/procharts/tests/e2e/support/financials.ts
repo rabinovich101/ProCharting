@@ -4,6 +4,7 @@ import path from 'node:path';
 import { expect, type Locator, type Page, type Route } from '@playwright/test';
 
 import { GUEST_LAYOUT_STORAGE_KEY, TEST_ACCOUNT_LAYOUT_STORAGE_KEY } from './chart-layout-storage';
+import { CHART_EARNINGS_READER, markChartEarningsMocked } from './session';
 
 /**
  * Market and account mocks for the Financials view (design/DESIGN.md § Financials view), in the
@@ -227,13 +228,28 @@ const toDirectorySymbol = (chartKey: string) =>
 export type FinancialsHandler = (route: Route, chartKey: string) => Promise<void> | void;
 
 export interface FinancialsMockOptions {
-  /** Answers `/api/financials`; defaults to the committed fixture for the symbol. */
+  /**
+   * Answers the Financials view's `/api/financials`; defaults to the committed fixture for the
+   * symbol.
+   */
   financials?: FinancialsHandler;
+  /**
+   * Answers the chart's earnings-marker requests (`reader=chart-earnings`); defaults to the same
+   * fixture. Kept apart, so a spec of the view sees only the view's requests.
+   */
+  chartEarnings?: FinancialsHandler;
+}
+
+export interface FinancialsMockRequest {
+  symbol: string;
+  authorization: string | null;
 }
 
 export interface FinancialsMockLog {
-  /** Every `/api/financials` request, in order: the `symbol` param and the Authorization header. */
-  financialsRequests: Array<{ symbol: string; authorization: string | null }>;
+  /** Every request of the Financials view, in order: the `symbol` param and the Authorization. */
+  financialsRequests: FinancialsMockRequest[];
+  /** Every request of the chart's earnings markers, in order. */
+  chartEarningsRequests: FinancialsMockRequest[];
 }
 
 const FIXTURE_BY_SYMBOL: Record<string, string> = {
@@ -256,7 +272,9 @@ export const installFinancialsMocks = async (
   page: Page,
   options: FinancialsMockOptions = {},
 ): Promise<FinancialsMockLog> => {
-  const log: FinancialsMockLog = { financialsRequests: [] };
+  const log: FinancialsMockLog = { financialsRequests: [], chartEarningsRequests: [] };
+  // The chart's earnings requests are answered below, so `signInAsTestUser`'s default steps aside.
+  markChartEarningsMocked(page);
 
   await page.addInitScript(() => {
     class MockWebSocket {
@@ -382,12 +400,15 @@ export const installFinancialsMocks = async (
     (url) => url.pathname === '/api/financials',
     async (route) => {
       const request = route.request();
-      const chartKey = new URL(request.url()).searchParams.get('symbol') ?? '';
-      log.financialsRequests.push({
+      const url = new URL(request.url());
+      const chartKey = url.searchParams.get('symbol') ?? '';
+      const isChartEarnings = url.searchParams.get('reader') === CHART_EARNINGS_READER;
+      (isChartEarnings ? log.chartEarningsRequests : log.financialsRequests).push({
         symbol: chartKey,
         authorization: (await request.headerValue('authorization')) ?? null,
       });
-      if (options.financials) return options.financials(route, chartKey);
+      const handler = isChartEarnings ? options.chartEarnings : options.financials;
+      if (handler) return handler(route, chartKey);
       const fixture = FIXTURE_BY_SYMBOL[toDirectorySymbol(chartKey)];
       if (!fixture) {
         return fulfilJson(route, {

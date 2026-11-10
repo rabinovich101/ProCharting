@@ -714,7 +714,9 @@ export function ChartStage<TPane extends ChartStagePane>({
                       className="chart-navigation-controls"
                       role="toolbar"
                       aria-label={`Chart navigation for pane ${paneIndex + 1}`}
-                      style={{ bottom: 34 + timeScaleBottomOffset }}
+                      style={{
+                        bottom: `calc(var(--chart-time-scale-height, 38px) + ${32 + timeScaleBottomOffset}px)`,
+                      }}
                     >
                       <div className="chart-navigation-controls-group">
                         <button
