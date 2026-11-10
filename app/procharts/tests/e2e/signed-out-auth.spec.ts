@@ -567,7 +567,8 @@ test.describe('signed-out chart access', () => {
     await expect(controls).toHaveCSS('opacity', '0');
     await controlsTrigger.hover({ force: true });
     await expect(controls).toHaveCSS('opacity', '1');
-    await expect.poll(readControlsBottomOffset).toBe(34);
+    // 32px above the 38px time scale: TradingView's spot, clear of the earnings markers.
+    await expect.poll(readControlsBottomOffset).toBe(70);
 
     // The trigger band is layered over the pane canvas. While it was hit-testable it swallowed
     // every mousemove inside it, so the crosshair and the time-scale drag both died in the bottom

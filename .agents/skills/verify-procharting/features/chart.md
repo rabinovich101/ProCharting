@@ -53,6 +53,10 @@ must continue to describe the selected market as saved layouts and data arrive.
 - `chart-vwap`: TradingView's VWAP study: anchor periods including Earnings, Dividends and
   Splits from `/api/stocks/events`, source, offset, three bands, calculation timeframe, Hide on
   1D or Above, persisted Style rows, and several VWAPs per chart. See [VWAP](#vwap).
+- `chart-earnings`: signed in, a stock's last eight reports and its next report sit as "E"
+  markers on the price pane's bottom edge (beat, miss, no estimate, upcoming), each opening
+  TradingView's "Earnings & Revenue" card; Settings > Events > Earnings turns them off. See
+  [Earnings markers](#earnings-markers).
 - `chart-auto-trend-lines`: the Auto Trend Lines study draws up to `Lines per side` support and
   resistance lines; a swing two candles old that price has left already counts as a touch. See
   [Auto Trend Lines](#auto-trend-lines).
@@ -150,6 +154,37 @@ Count ink inside the plot only. The volume histogram at the bottom of the same c
 last-price badge on the price axis both paint in the bullish-candle green, and the dashed
 visible-high reference line stays in every style — so "no candles are drawn" is a threshold
 two orders of magnitude below a painted series, never an exact zero.
+
+## Earnings markers
+
+`chart-earnings` (design/DESIGN.md § Chart earnings markers; docs/architecture/chart-controls.md
+§ Earnings markers). TradingView's reference is in memory `tv-earnings-markers-spec`.
+
+- **Run:** `rtk pnpm --dir app/procharts run test:chart-earnings` (model, placement, card text, the
+  gallery's geometry, the request's retry and refresh rules) and `rtk pnpm --dir app/procharts exec
+  playwright test tests/e2e/chart-earnings.spec.ts` (signed in with `signInAsTestUser`;
+  `/api/financials` answers the AAPL fixture through `installFinancialsMocks`; the spec serves its
+  own weekday bars to Oct 30 2026). Do not pin the clock with `installFinancialsFixtureClock`: the
+  fixed `Date` stalls the stock candle load, and the markers read no clock.
+- **Requests:** the markers' requests carry `reader=chart-earnings`. `installFinancialsMocks` sends
+  them to its `chartEarnings` handler and logs them in `chartEarningsRequests`, apart from the
+  view's `financials` handler and `financialsRequests`; without it, `signInAsTestUser` answers them
+  "no data" (a page route that steps aside for `installFinancialsMocks` in either install order). A
+  spec that counts the view's requests is therefore not disturbed by the chart's.
+- **Point at a marker:** the price canvas's `data-earnings-markers` lists every painted marker's
+  key (`reported:2026-Q3:…`, `next:2026-Q4:…`), tone and centre in canvas pixels. Click the centre;
+  the card is the dialog named `Earnings & Revenue`, with an `Earnings` and a `Revenue` region.
+- **Expect:** at 1280 wide the default view shows 2026-Q3 (beat, "Thu 30 Jul '26", after-close chip,
+  "Jun '26", 2.02 / 1.892 / 0.128 (6.77%), 109.42 B / 378.1 M (0.35%)) and the Nov 2 report past the
+  last bar (Estimate 1.986, no Reported row); the card centred on its marker, 11px above it; the
+  arrow cursor over a marker; Escape or a press elsewhere closes it; "See all AAPL earnings" opens
+  the Financials view on Earnings; unchecking Settings > Events > Earnings empties the attribute;
+  a 401 is asked once more after a session refresh and the markers then appear; signed out, no
+  `/api/financials` request.
+- **Not covered by the spec:** the miss and projected shapes and the dark theme are pinned by the
+  gallery and the unit tests; capture them with a temporary spec (`STOCK:AAOI` has a miss, a beat
+  and a projected next date) and compare against `chart-earnings-markers.html`. Live data needs a
+  signed-in session against production.
 
 ## VWAP
 

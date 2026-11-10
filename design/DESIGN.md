@@ -108,6 +108,8 @@ colors:
   chart-axis-bg: "#1b132d"
   chart-drawing-stats-bg: "rgba(70, 70, 70, 0.9)"
   chart-drawing-stats-ink: "#ffffff"
+  chart-earnings-upcoming: "#e040fb"
+  chart-canvas-bottom: "#150f23"
   skeleton-base: "{colors.surface-2}"
   skeleton-sheen: "{colors.surface-3}"
 
@@ -139,6 +141,8 @@ colors-light:
   chart-axis-bg: "#f0eef6"
   chart-drawing-stats-bg: "rgba(242, 242, 242, 0.9)"
   chart-drawing-stats-ink: "#0f0f0f"
+  chart-earnings-upcoming: "#e040fb"
+  chart-canvas-bottom: "#ffffff"
 
 # Financials view surface aliases (§ Financials view). Both themes carry TradingView's measured
 # neutrals: dark its black theme (re-measured 2026-10-27 at 1301 and 1916), light its white one.
@@ -202,6 +206,11 @@ colors-financials:
   fin-overflow-hover-ink: "#c9c9c9"
   fin-session-before-open: "#fb8c00"
   fin-session-after-close: "#2962ff"
+  fin-popup-shadow: "0 0 2px 0 #000000, 0 3px 9px 0 #000000"
+  fin-session-chip-before-open-bg: "rgba(255, 152, 0, 0.2)"
+  fin-session-chip-before-open-ink: "#ff9100"
+  fin-session-chip-after-close-bg: "rgba(68, 138, 255, 0.2)"
+  fin-session-chip-after-close-ink: "#82b1ff"
   fin-region-0: "#1a1a1a"
   fin-region-1: "#491070"
   fin-region-2: "#6a1b9a"
@@ -255,6 +264,11 @@ colors-financials-light:
   fin-menu-bg: "#ffffff"
   fin-menu-shadow: "0 2px 4px rgba(0, 0, 0, 0.2)"
   fin-overflow-hover-ink: "#000000"
+  fin-popup-shadow: "0 0 2px 0 #dbdbdb, 0 3px 9px 0 #ebebeb"
+  fin-session-chip-before-open-bg: "rgba(255, 152, 0, 0.15)"
+  fin-session-chip-before-open-ink: "#ef6c00"
+  fin-session-chip-after-close-bg: "rgba(41, 98, 255, 0.15)"
+  fin-session-chip-after-close-ink: "#143eb2"
   fin-region-0: "#ebebeb"
   fin-region-1: "#ce93d8"
   fin-region-2: "#9c27b0"
@@ -498,6 +512,7 @@ rounded:
 # Financials view radii off the scale (§ Shapes): TradingView's, both themes.
 rounded-financials:
   fin-radius-card: 12px # the "No dividends" quiet card (TradingView, re-measured 2026-10-31)
+  fin-radius-popup: 10px # the chart's earnings card (TradingView)
 
 spacing:
   s1: 2px
@@ -1237,7 +1252,7 @@ components:
     padding: 3px
     gap: "3px between groups and dividers, 2px inside a group"
     size: "160 x 34"
-    position: "absolute, centred (left 50%), bottom 34px above the price pane's bottom edge, so it clears the time scale"
+    position: "absolute, centred (left 50%), bottom 32px above the time scale's top edge (38px or, compact, 31px of time scale), so it clears the time scale and the earnings markers"
     bottomOffset: "plus 42px per collapsed pane row below the time-scale owner"
     zIndex: 18
     buttonSize: 26px
@@ -1463,6 +1478,46 @@ components:
     textColor: "the drawing's own colour"
     typography: "12px/400"
     anchor: "centred on the start bar, baseline 21px below the lower band's start"
+  earnings-marker:
+    size: "24px box (a 28-unit icon at 24/28), centred on the bar, bottom 2px above the plot's bottom edge"
+    shape: "house up = EPS met or beat; house down = missed; rounded square = no estimate, or the next report"
+    beatColor: "{colors.chart-bull}"
+    missColor: "{colors.chart-bear}"
+    neutralColor: "{colors-financials.fin-ink-muted}"
+    upcomingColor: "{colors.chart-earnings-upcoming}"
+    fill: "{colors.chart-canvas-bottom}"
+    halo: "1px of {colors.chart-canvas-bottom} outside the shape"
+    ring: "1.5 units inside the silhouette"
+    glyph: "an E, 6.5 × 11 units, 1.7-unit strokes"
+    projectedDate: "two waves cut into the square's left side"
+  earnings-marker-selected:
+    fill: "the marker colour"
+    glyph: "{colors.chart-canvas-bottom}"
+  earnings-card:
+    width: 300px
+    backgroundColor: "{colors-financials.fin-menu-bg}"
+    textColor: "{colors-financials.fin-ink}"
+    rounded: "{rounded-financials.fin-radius-popup}"
+    shadow: "{colors-financials.fin-popup-shadow}"
+    padding: "16px 16px 16px 20px"
+    stripe: "4px down the left edge, the marker colour"
+    typography: "{typography-financials.fin-font}: title 600 18/24, rows 14/21 (date, period) and 14/22, group titles 11/16 uppercase 0.4px"
+    columns: "132px label, 132px value"
+    surprise: "700, {colors-financials.fin-up} or {colors-financials.fin-down}"
+    placement: "centred over its marker, bottom 11px above it, kept inside the plot"
+  earnings-card-session-chip:
+    size: 18px
+    rounded: 9px
+    beforeOpen: "{colors-financials.fin-session-chip-before-open-ink} on {colors-financials.fin-session-chip-before-open-bg}"
+    afterClose: "{colors-financials.fin-session-chip-after-close-ink} on {colors-financials.fin-session-chip-after-close-bg}"
+  earnings-card-link:
+    height: 28px
+    border: "1px {colors-financials.fin-rule-strong}"
+    rounded: "{rounded.md}"
+    padding: "0 11px"
+    typography: "14px/18px"
+  earnings-card-link-hover:
+    backgroundColor: "{colors-financials.fin-fill}"
   axis-tick:
     textColor: "{colors.chart-axis-ink}"
     typography: "14px/400 desktop, 13px/400 compact"
@@ -3326,9 +3381,11 @@ lets it claim the height in the first place.
 Five 26px buttons centred near the bottom of each price pane, in three groups split by
 16px dividers: Zoom out and Zoom in, Scroll to the left and Scroll to the right, Reset
 chart view. The bar is floating chrome: 5px radius, a `{colors.surface-1}` /
-`{colors.surface-0}` mix, a hairline and a soft shadow. Its bottom edge sits 34px above the
-pane's bottom edge, which clears the time scale. All five buttons are disabled while the
-pane has no candles.
+`{colors.surface-0}` mix, a hairline and a soft shadow. Its bottom edge sits 32px above the
+time scale's top edge, TradingView's spot: it clears the time scale and the earnings markers
+along the plot's bottom (§ Chart earnings markers), so it never covers one. The workspace
+publishes the time scale's height (38px, 31px compact) as `--chart-time-scale-height` on the
+pane cell. All five buttons are disabled while the pane has no candles.
 
 **It is hidden at rest on every device.** With a mouse it fades in (opacity and a 4px rise,
 `{motion.fast}`) while the pointer is inside the 72px band at the bottom of the pane or
@@ -4319,6 +4376,67 @@ segment does not cross. It is not clamped to the plot. Pointing at the card grab
 **The regression trend's Pearson's R** is printed unrounded (`0.7389899566819221`) in the
 drawing's colour at 12px/400, centred on the start bar with its baseline 21px below the lower
 band's start. No background: it sits on the plot like an axis number.
+
+### Chart earnings markers (`earnings-marker`, `earnings-card`)
+
+> Drawn in `gallery/components/chart-earnings-markers.html`.
+
+TradingView's earnings markers, reproduced: a stock's last eight reported quarters and its next
+report sit as small "E" shapes along the bottom of the price pane, and a click opens TradingView's
+"Earnings & Revenue" card. Measured on TradingView logged out in both themes; the data is
+TradingView's own (the signed-in Financials answer), so a reader who moves between the two charts
+sees the same marks on the same bars.
+
+**The marker** is a 28-unit icon drawn in a 24px box centred on its bar, the box's bottom 2px above
+the plot's bottom edge, painted over the volume bars. Its shape and colour say how the quarter
+went, by EPS alone:
+
+| Report | Shape | Colour |
+|---|---|---|
+| Reported EPS met or beat the estimate | house pointing up | `{colors.chart-bull}` |
+| Reported EPS missed | house pointing down | `{colors.chart-bear}` |
+| Reported without an estimate | rounded square | `{colors-financials.fin-ink-muted}` |
+| The next report | rounded square | `{colors.chart-earnings-upcoming}` |
+
+It is filled with the plot colour (`{colors.chart-canvas-bottom}`), keeps a 1px halo of it over
+the volume bars, and draws a 1.5-unit ring and a 1.7-unit "E" in its colour. A next report whose
+date TradingView has not confirmed cuts two waves into the square's left side, its "≈". The
+geometry is one module, `features/chart/lib/earnings-marker-shape.ts`, which the canvas and the
+card's title icon both read.
+
+**States.** Hover changes nothing but the cursor, the arrow (the crosshair stays). Selected, while
+its card is open, the shape fills with its colour and the "E" and waves take the plot colour.
+
+**Where it sits.** Daily and weekly bars: the first bar that closes on or after the report day,
+the rule VWAP's Earnings anchor restarts on. Intraday: the first bar at or after the release time
+(an after-close report is on the next session's open bar). The next report sits in the empty area
+past the last bar, under its date on the time axis. Monthly charts show none, as TradingView
+shows none. Replay shows only quarters whose bar has been replayed.
+
+**The card** is TradingView's, in the Financials palette: 300px of `{colors-financials.fin-menu-bg}`,
+`{rounded-financials.fin-radius-popup}`, `{colors-financials.fin-popup-shadow}`, padding
+16/16/16/20 with a 4px stripe of the marker's colour down the left edge, `fin-font` with tabular
+figures. The title row is the 28px marker icon, 6px, then "Earnings & Revenue" 600 18/24. Twelve
+pixels under it, Date and Period Ending (14/21); then the Earnings and Revenue groups, each 12px
+lower, its title 11/16 uppercase with 0.4px tracking in `fin-ink-muted` and 2px over its 14/22
+rows: Reported, Estimate, Surprise. Labels and values sit in two 132px columns. A Surprise row is
+700 in `fin-up` or `fin-down`, each group by its own figure; the amount is signed, its percent of
+the estimate is not ("−0.109 (15.68%)"). EPS prints 2 to 3 decimals ("2.10", "1.946"), revenue a
+compact figure with up to 2 and no trailing zeros ("108.8 B"). A row without a value is left out.
+
+- **Date.** "Thu 30 Apr '26", then the session chip: an 18px circle 7px after it, a crescent after
+  the close or a rising sun before the open, its ink on a 15 to 20% tint
+  (`fin-session-chip-*`). A next report whose date is projected reads "Estimated date",
+  "≈ Thu 04 Feb '27", without a chip.
+- **Period Ending.** The fiscal quarter's last month, "Mar '26".
+- **See all AAPL earnings** opens the Financials view on its Earnings tab: 28px, 1px
+  `fin-rule-strong`, `{rounded.md}`, padding 0 11px, 14/18; hover `fin-fill`, focus `--focus-ring`.
+- Left out, with no source of ours: TradingView's "Earnings call" button, its "Standardized" EPS
+  row and its help icon.
+
+**Placement.** Centred over its marker, its bottom 11px above the marker, kept inside the plot. It
+closes on Escape, a click anywhere else, a pan or zoom, or a new symbol or timeframe. Signed out,
+or for a symbol with no TradingView earnings, there are no markers.
 
 ## Financials view
 

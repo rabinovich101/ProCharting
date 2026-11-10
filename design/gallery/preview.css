@@ -4510,7 +4510,8 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; appe
   background: color-mix(in srgb, var(--surface-1) 94%, var(--surface-0));
   border: 1px solid color-mix(in srgb, var(--border-subtle) 88%, transparent);
   border-radius: 5px;
-  bottom: 34px;
+  /* 32px above the time scale, clear of the earnings markers (the app sets the variable). */
+  bottom: calc(var(--chart-time-scale-height, 38px) + 32px);
   /* The app's own shadow value; there is no shadow token this small. */
   box-shadow: 0 4px 14px color-mix(in srgb, #000000 22%, transparent);
   display: flex;
@@ -4606,7 +4607,7 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; appe
 .pc-chart-nav-slot {
   border: 1px dashed color-mix(in srgb, var(--text-muted) 60%, transparent);
   border-radius: 5px;
-  bottom: 34px;
+  bottom: calc(var(--chart-time-scale-height, 38px) + 32px);
   height: 34px;
   left: 50%;
   position: absolute;
@@ -5788,6 +5789,48 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; appe
 .pc-stats-icon { fill: none; flex: none; height: 18px; stroke: currentColor; stroke-linecap: round; stroke-width: 1; width: 18px; }
 .pc-pearson-label { color: var(--drawing-line); font-size: 12px; font-weight: 400; position: absolute; transform: translateX(-50%); white-space: nowrap; }
 .pc-pearson-band { position: absolute; }
+
+/* =========================================================================
+ * Chart earnings markers and the earnings card (DESIGN.md § Chart earnings markers).
+ * The strip stands in for the price pane's bottom edge. A marker is the 28-unit icon of
+ * features/chart/lib/earnings-marker-shape.ts drawn at 24px, so 1px is 28/24 units: the halo
+ * stroke (2.33) reaches 1px past the edge and the clipped ring stroke (3) leaves 1.5 units inside.
+ * The card is TradingView's chart card in the Financials palette.
+ * ========================================================================= */
+.pc-earn-strip { background: var(--chart-canvas-bottom); border: 1px solid var(--border-subtle); height: 72px; overflow: hidden; position: relative; width: 640px; }
+.pc-earn-strip.is-tall { height: 520px; }
+.pc-earn-volume { background: color-mix(in srgb, var(--chart-bull) 40%, transparent); bottom: 0; position: absolute; width: 5px; }
+.pc-earn-volume.is-down { background: color-mix(in srgb, var(--chart-bear) 40%, transparent); }
+/* The page's <symbol>s paint from these variables: --em-halo behind the shape, --em-body inside it
+   (and the projected waves' halo), --em-glyph for the "E" and the waves; the ring is the tone. */
+.pc-earn-marker { --em-body: var(--chart-canvas-bottom); --em-glyph: var(--earn-tone); --em-halo: var(--chart-canvas-bottom); bottom: 2px; height: 24px; overflow: visible; position: absolute; transform: translateX(-50%); width: 24px; }
+.pc-earn-marker.is-selected { --em-body: var(--earn-tone); --em-glyph: var(--chart-canvas-bottom); }
+:is(.pc-earn-marker, .pc-earn-card).is-beat { --earn-tone: var(--chart-bull); }
+:is(.pc-earn-marker, .pc-earn-card).is-miss { --earn-tone: var(--chart-bear); }
+:is(.pc-earn-marker, .pc-earn-card).is-neutral { --earn-tone: var(--fin-ink-muted); }
+:is(.pc-earn-marker, .pc-earn-card).is-upcoming { --earn-tone: var(--chart-earnings-upcoming); }
+
+.pc-earn-card { -webkit-font-smoothing: antialiased; background: var(--fin-menu-bg); border-radius: var(--fin-radius-popup); box-shadow: var(--fin-popup-shadow); box-sizing: border-box; color: var(--fin-ink); font-family: var(--fin-font); font-feature-settings: "tnum", "lnum"; overflow: hidden; padding: 16px 16px 16px 20px; position: relative; width: 300px; }
+.pc-earn-card::before { background: var(--earn-tone); bottom: 0; content: ""; left: 0; position: absolute; top: 0; width: 4px; }
+.pc-earn-card-title { align-items: center; display: flex; gap: 6px; height: 28px; }
+.pc-earn-card-title svg { --em-body: var(--fin-menu-bg); --em-glyph: var(--earn-tone); --em-halo: var(--fin-menu-bg); flex: none; height: 28px; overflow: visible; width: 28px; }
+.pc-earn-card-title h3 { font-size: 18px; font-weight: 600; line-height: 24px; margin: 0; }
+.pc-earn-card-facts { margin: 12px 0 0; }
+.pc-earn-card-row { display: grid; font-size: 14px; grid-template-columns: 132px 132px; line-height: 22px; margin: 0; }
+.pc-earn-card-facts .pc-earn-card-row { line-height: 21px; }
+.pc-earn-card-row dt, .pc-earn-card-row dd { margin: 0; white-space: nowrap; }
+.pc-earn-card-row.is-up { color: var(--fin-up); font-weight: 700; }
+.pc-earn-card-row.is-down { color: var(--fin-down); font-weight: 700; }
+.pc-earn-card-group { padding-top: 12px; }
+.pc-earn-card-group dl { margin: 0; }
+.pc-earn-card-group h4 { color: var(--fin-ink-muted); font-size: 11px; font-weight: 400; letter-spacing: 0.4px; line-height: 16px; margin: 0 0 2px; text-transform: uppercase; }
+.pc-earn-chip { border-radius: 9px; display: inline-block; height: 18px; margin-left: 7px; vertical-align: top; width: 18px; }
+.pc-earn-chip.is-before-open { background: var(--fin-session-chip-before-open-bg); color: var(--fin-session-chip-before-open-ink); }
+.pc-earn-chip.is-after-close { background: var(--fin-session-chip-after-close-bg); color: var(--fin-session-chip-after-close-ink); }
+.pc-earn-chip svg { display: block; height: 18px; width: 18px; }
+.pc-earn-card-link { background: transparent; border: 1px solid var(--fin-rule-strong); border-radius: var(--radius-md); color: var(--fin-ink); cursor: pointer; font: 400 14px/18px var(--fin-font); height: 28px; margin-top: 12px; padding: 0 11px; }
+.pc-earn-card-link:hover, .pc-earn-card-link.is-hover { background: var(--fin-fill); }
+.pc-earn-card-link:focus-visible, .pc-earn-card-link.is-focus { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .pc-candlestick-controls { align-items: center; display: flex; flex: 0 0 auto; gap: 8px; padding: 6px 10px; }
 .pc-candlestick-controls select { background: transparent; border: 0; color: var(--text-muted); font: inherit; font-size: var(--type-body-dense-size); min-height: 28px; }
 .pc-candlestick-controls a { color: var(--text-muted); margin-left: auto; text-decoration: none; }

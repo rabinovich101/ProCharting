@@ -479,7 +479,14 @@ export function ChartSettingsDialog({
             {settingsTab === 'events' && (
               <>
                 <strong>Events</strong>
-                <span className="settings-current-symbol">BTC/USDT spot</span>
+                <label className="setting-row">
+                  <input
+                    type="checkbox"
+                    checked={chartSettings.showEarnings}
+                    onChange={(event) => updateChartSetting('showEarnings', event.target.checked)}
+                  />
+                  <span>Earnings</span>
+                </label>
               </>
             )}
           </div>

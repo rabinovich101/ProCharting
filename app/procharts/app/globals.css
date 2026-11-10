@@ -5896,6 +5896,179 @@ button.watchlist-advanced-row:hover {
   background: rgba(125, 152, 198, 0.18);
 }
 
+/* TradingView's "Earnings & Revenue" card over a clicked earnings marker, in the Financials
+   palette (design/DESIGN.md § Chart earnings markers; gallery chart-earnings-markers.html). The
+   workspace sets left (the marker's centre), top (11px above the marker) and, in a short pane,
+   max-height; the transform hangs the card above that point. */
+.earnings-card {
+  --earn-tone: var(--chart-bull);
+  -webkit-font-smoothing: antialiased;
+  background: var(--fin-menu-bg);
+  border-radius: var(--fin-radius-popup);
+  box-shadow: var(--fin-popup-shadow);
+  box-sizing: border-box;
+  color: var(--fin-ink);
+  font-family: var(--fin-font);
+  font-feature-settings: "tnum", "lnum";
+  overflow: hidden auto;
+  padding: 16px 16px 16px 20px;
+  position: absolute;
+  transform: translate(-50%, -100%);
+  width: 300px;
+  z-index: 38;
+}
+
+.earnings-card[data-tone='miss'] {
+  --earn-tone: var(--chart-bear);
+}
+
+.earnings-card[data-tone='neutral'] {
+  --earn-tone: var(--fin-ink-muted);
+}
+
+.earnings-card[data-tone='upcoming'] {
+  --earn-tone: var(--chart-earnings-upcoming);
+}
+
+.earnings-card::before {
+  background: var(--earn-tone);
+  bottom: 0;
+  content: "";
+  left: 0;
+  position: absolute;
+  top: 0;
+  width: 4px;
+}
+
+.earnings-card-title {
+  align-items: center;
+  display: flex;
+  gap: 6px;
+  height: 28px;
+}
+
+.earnings-card-title > h2 {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 24px;
+  margin: 0;
+}
+
+.earnings-card-icon {
+  flex: none;
+  height: 28px;
+  width: 28px;
+}
+
+.earnings-card-icon-ring,
+.earnings-card-icon-wave {
+  fill: none;
+  stroke: var(--earn-tone);
+}
+
+.earnings-card-icon-glyph {
+  fill: var(--earn-tone);
+}
+
+.earnings-card-icon-gap {
+  fill: var(--fin-menu-bg);
+}
+
+.earnings-card-facts {
+  margin: 12px 0 0;
+}
+
+.earnings-card-group {
+  padding-top: 12px;
+}
+
+.earnings-card-group > dl {
+  margin: 0;
+}
+
+.earnings-card-group > h3 {
+  color: var(--fin-ink-muted);
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0.4px;
+  line-height: 16px;
+  margin: 0 0 2px;
+  text-transform: uppercase;
+}
+
+.earnings-card-row {
+  display: grid;
+  font-size: 14px;
+  grid-template-columns: 132px 132px;
+  line-height: 22px;
+}
+
+.earnings-card-facts > .earnings-card-row {
+  line-height: 21px;
+}
+
+.earnings-card-row > dt,
+.earnings-card-row > dd {
+  margin: 0;
+  white-space: nowrap;
+}
+
+.earnings-card-row[data-tone='up'] {
+  color: var(--fin-up);
+  font-weight: 700;
+}
+
+.earnings-card-row[data-tone='down'] {
+  color: var(--fin-down);
+  font-weight: 700;
+}
+
+.earnings-card-session {
+  border-radius: 9px;
+  display: inline-block;
+  height: 18px;
+  margin-left: 7px;
+  vertical-align: top;
+  width: 18px;
+}
+
+.earnings-card-session[data-session='before-open'] {
+  background: var(--fin-session-chip-before-open-bg);
+  color: var(--fin-session-chip-before-open-ink);
+}
+
+.earnings-card-session[data-session='after-close'] {
+  background: var(--fin-session-chip-after-close-bg);
+  color: var(--fin-session-chip-after-close-ink);
+}
+
+.earnings-card-session > svg {
+  display: block;
+  height: 18px;
+  width: 18px;
+}
+
+.earnings-card-link {
+  background: transparent;
+  border: 1px solid var(--fin-rule-strong);
+  border-radius: var(--radius-md);
+  color: var(--fin-ink);
+  cursor: pointer;
+  font: 400 14px/18px var(--fin-font);
+  height: 28px;
+  margin-top: 12px;
+  padding: 0 11px;
+}
+
+.earnings-card-link:hover {
+  background: var(--fin-fill);
+}
+
+.earnings-card-link:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
 .drawing-cursor-control {
   height: 38px;
   position: relative;
@@ -7613,7 +7786,9 @@ button.watchlist-advanced-row:hover {
   background: color-mix(in srgb, var(--surface-1) 94%, var(--surface-0));
   border: 1px solid color-mix(in srgb, var(--border-subtle) 88%, transparent);
   border-radius: 5px;
-  bottom: 34px;
+  /* TradingView's spot: 32px above the time scale's top edge, the plot's bottom, clear of the
+     earnings markers along it. ChartWorkspace sets the time scale's height on the pane cell. */
+  bottom: calc(var(--chart-time-scale-height, 38px) + 32px);
   box-shadow: 0 4px 14px color-mix(in srgb, #000 22%, transparent);
   display: flex;
   gap: 3px;
@@ -10253,6 +10428,13 @@ button.watchlist-advanced-row:hover {
   --fin-overflow-hover-ink: #c9c9c9;
   --fin-session-before-open: #fb8c00;
   --fin-session-after-close: #2962ff;
+  /* The chart's earnings card (design/DESIGN.md § Chart earnings markers): TradingView's popup
+     shadow, and the session chip after a report date, its own ink on a tint of it. */
+  --fin-popup-shadow: 0 0 2px 0 #000000, 0 3px 9px 0 #000000;
+  --fin-session-chip-before-open-bg: rgba(255, 152, 0, 0.2);
+  --fin-session-chip-before-open-ink: #ff9100;
+  --fin-session-chip-after-close-bg: rgba(68, 138, 255, 0.2);
+  --fin-session-chip-after-close-ink: #82b1ff;
   --fin-region-0: #1a1a1a;
   --fin-region-1: #491070;
   --fin-region-2: #6a1b9a;
@@ -10265,12 +10447,16 @@ button.watchlist-advanced-row:hover {
   --fin-axis-tracking: 0.4px;
   /* TradingView's "No dividends" quiet card radius, in both themes; off the 4/6/8 scale. */
   --fin-radius-card: 12px;
+  /* TradingView's earnings card radius on the chart, both themes; off the 4/6/8 scale. */
+  --fin-radius-popup: 10px;
 
   /* The canvas pair and badge ink of design/tokens.css (identical in both themes), for the fund
-     Profile's AUM and Fund Flows charts, which draw in SVG and so read them as CSS. */
+     Profile's AUM and Fund Flows charts, which draw in SVG and so read them as CSS, and the
+     earnings card's stripe and icon, which take the colour of the marker it opened from. */
   --chart-bull: #089981;
   --chart-bear: #f23645;
   --chart-badge-ink: #ffffff;
+  --chart-earnings-upcoming: #e040fb;
 
   --viz-series-1: #448aff;
   --viz-series-2: #4dd0e1;
@@ -10367,6 +10553,11 @@ button.watchlist-advanced-row:hover {
   --fin-menu-bg: #ffffff;
   --fin-menu-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
   --fin-overflow-hover-ink: #000000;
+  --fin-popup-shadow: 0 0 2px 0 #dbdbdb, 0 3px 9px 0 #ebebeb;
+  --fin-session-chip-before-open-bg: rgba(255, 152, 0, 0.15);
+  --fin-session-chip-before-open-ink: #ef6c00;
+  --fin-session-chip-after-close-bg: rgba(41, 98, 255, 0.15);
+  --fin-session-chip-after-close-ink: #143eb2;
   --fin-region-0: #ebebeb;
   --fin-region-1: #ce93d8;
   --fin-region-2: #9c27b0;

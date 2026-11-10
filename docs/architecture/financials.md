@@ -2270,6 +2270,12 @@ with daylight saving time.
 
 `GET /api/financials?symbol=<chart key>`: `app/api/financials/route.ts` builds its handler from
 `lib/financials-service.ts` (`FINANCIALS_ENDPOINT` in `features/chart/lib/symbol-venue.ts`).
+Its web readers are the Financials view and the chart's earnings markers
+([chart-controls.md](chart-controls.md#earnings-markers)), which ask once per charted stock and
+read only the scan and quote documents' earnings parts. The markers add `&reader=chart-earnings`
+(`CHART_EARNINGS_READER`): the route ignores it, and it keeps their requests apart from the view's
+in logs and in the e2e mocks (`installFinancialsMocks` routes them to its `chartEarnings` handler
+and `chartEarningsRequests` log; otherwise `signInAsTestUser` answers them "no data").
 
 - **Auth.** `Authorization: Bearer <access token>`, checked by `lib/account-bearer-auth.ts`
   ([accounts-and-auth.md](accounts-and-auth.md#bearer-token-routes)). Without one, or with a

@@ -453,6 +453,22 @@ import {
   type ChartIndicatorPaintEnv,
 } from '@/features/chart/lib/painters/indicators';
 import {
+  drawEarningsMarkers,
+  findEarningsMarkerHit,
+  type EarningsMarkerHitBox,
+  type EarningsMarkerPaint,
+} from '@/features/chart/lib/painters/earnings';
+import {
+  CHART_EARNINGS_SHAPES,
+  buildChartEarningsCard,
+  getChartEarningsKey,
+  getChartEarningsTone,
+  placeChartEarnings,
+  type ChartEarningsEvent,
+  type ChartEarningsPlacement,
+} from '@/features/chart/lib/chart-earnings';
+import { useChartEarnings, type ChartEarningsBySymbol } from '@/features/chart/lib/use-chart-earnings';
+import {
   drawAreaFill,
   drawBaseline,
   drawBrickSeries,
@@ -644,6 +660,7 @@ import { FinancialsHeader } from '@/features/financials/components/financials-he
 import { getMetricsEntry } from '@/features/financials/lib/metrics-entry';
 import type {
   FinancialsAccessTokenReader,
+  FinancialsTabId,
   FinancialsViewProps,
   MetricsEntry,
 } from '@/features/financials/types';
@@ -670,6 +687,7 @@ import {
   WatchlistNameDialog,
   WatchlistOpenPicker,
 } from './watchlist-dialogs';
+import { EarningsCard } from './earnings-card';
 import { PaneOverlays } from './pane-overlays';
 import { SelectedDrawingToolbar } from './selected-drawing-toolbar';
 import { WatchlistPage } from './watchlist-page';
@@ -1049,6 +1067,7 @@ const DEFAULT_CHART_SETTINGS: ChartSettingsState = {
   showChartLogo: true,
   showIndicatorLegendTitles: true,
   showIndicatorLegendInputs: true,
+  showEarnings: true,
 };
 const normalizePersistedChartSettings = (
   settings?: Partial<ChartSettingsState> & { showBuySellButtons?: boolean }
@@ -3112,6 +3131,31 @@ export function ChartWorkspace() {
   );
 }
 
+/** The earnings marker whose card is open (design/DESIGN.md § Chart earnings markers). */
+interface SelectedChartEarnings {
+  paneIndex: number;
+  symbol: string;
+  timeframe: string;
+  /** The pane's view when the card opened: a pan or zoom replaces it, which closes the card. */
+  viewRange: ViewRange;
+  key: string;
+  /** The marker's box on the pane's canvas. */
+  box: EarningsMarkerHitBox;
+}
+
+/** One pane's earnings placements, kept while its bars and earnings stay the same objects. */
+interface EarningsPlacementCache {
+  candles: Candle[];
+  events: readonly ChartEarningsEvent[];
+  timeframe: string;
+  placements: ChartEarningsPlacement[];
+}
+
+/** The card hangs this far above its marker, centred on it, at least this far inside the plot. */
+const EARNINGS_CARD_GAP = 11;
+const EARNINGS_CARD_HALF_WIDTH = 150;
+const EARNINGS_CARD_PLOT_INSET = 4;
+
 function ChartWorkspaceContent() {
   const supabaseRef = useRef<SupabaseClient | null>(null);
   const canvasRefs = useRef<Array<HTMLCanvasElement | null>>([]);
@@ -3204,6 +3248,12 @@ function ChartWorkspaceContent() {
   const measureDrawingDragRef = useRef<MeasureDrawingDragState | null>(null);
   const drawingToolbarDragRef = useRef<DrawingToolbarDragState | null>(null);
   const paneDoubleClickSuppressRef = useRef(Number.NEGATIVE_INFINITY);
+  // Earnings markers: each pane's painted boxes for the pointer handlers, and for the paint loop
+  // (which does not re-subscribe on them) the panes' earnings and the open card.
+  const earningsHitBoxesRef = useRef<EarningsMarkerHitBox[][]>([]);
+  const earningsPlacementsRef = useRef<Array<EarningsPlacementCache | undefined>>([]);
+  const earningsBySymbolRef = useRef<ChartEarningsBySymbol>({});
+  const openEarningsRef = useRef<SelectedChartEarnings | null>(null);
   const drawingsRef = useRef<ChartDrawing[]>([]);
   // Latest geometry of each separate indicator sub-pane, written every painted frame.
   // Keyed by [paneIndex][indicatorId]; drawings on indicator panes convert between
@@ -3393,6 +3443,7 @@ function ChartWorkspaceContent() {
   const [drawingToolbarStatus, setDrawingToolbarStatus] = useState('');
   const [drawings, setDrawings] = useState<ChartDrawing[]>([]);
   const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(null);
+  const [selectedEarnings, setSelectedEarnings] = useState<SelectedChartEarnings | null>(null);
   // TradingView right widget bar (watchlist / alerts / object tree + data window).
   const widgetbarPage = useChartWorkspaceStore((state) => state.widgetbarPage);
   const storeSetWidgetbarPage = useChartWorkspaceStore((state) => state.setWidgetbarPage);
@@ -3412,6 +3463,8 @@ function ChartWorkspaceContent() {
     // The paint loop skipped every frame while the view covered the panes.
     chartDirtyRef.current = true;
   }, [setWorkspaceView]);
+  // The tab the Financials view opens on: Earnings from an earnings card, else its default.
+  const [financialsInitialTab, setFinancialsInitialTab] = useState<FinancialsTabId | null>(null);
   // The kind the Financials view's last ready answer settled (its `viewKind`), per symbol: it
   // overrides the Metrics entry's reading of the listing, so the header follows the answer.
   const [financialsAnswerKind, setFinancialsAnswerKind] = useState<{
@@ -11125,8 +11178,13 @@ function ChartWorkspaceContent() {
     const currentLegendIndex = getHoverLegendIndex(paneIndex, pane, getCurrentHoverMousePosition(paneIndex));
     const nextLegendIndex = getHoverLegendIndex(paneIndex, pane, nextMousePos);
     const activeDrawingDrag = drawingDragRef.current;
+    // Earnings markers paint over the drawings, so under one the pointer means the marker.
+    const earningsHit =
+      !activeDrawingTool && area === 'plot' && activeDrawingDrag.mode === 'none' && pane.dragMode === 'none'
+        ? findEarningsMarkerHit(earningsHitBoxesRef.current[paneIndex], x, y)
+        : null;
     const drawingHit =
-      !activeDrawingTool && area === 'plot' && activeDrawingDrag.mode === 'none'
+      !activeDrawingTool && area === 'plot' && activeDrawingDrag.mode === 'none' && !earningsHit
         ? getDrawingHitResult(paneIndex, x, y)
         : null;
     const drawingHoverTarget =
@@ -11154,12 +11212,15 @@ function ChartWorkspaceContent() {
       canvas.dataset.crosshairIndex = String(nextMousePos.logicalIndex);
       canvas.dataset.pointerArea = area;
       canvas.dataset.drawingHoverTarget = drawingHoverTarget ?? 'none';
+      // TradingView's arrow over an earnings marker; the crosshair keeps following the pointer.
       canvas.style.cursor =
         activeDrawingTool
           ? 'crosshair'
           : activeDrawingDrag.mode !== 'none' && activeDrawingDrag.paneIndex === paneIndex
             ? 'grabbing'
-            : getCanvasCursorForState(pane.dragMode, area, drawingHoverTarget);
+            : earningsHit
+              ? 'default'
+              : getCanvasCursorForState(pane.dragMode, area, drawingHoverTarget);
     }
 
     if (currentLegendIndex !== nextLegendIndex) {
@@ -12457,6 +12518,24 @@ function ChartWorkspaceContent() {
         return;
       }
     } else if (area === 'plot') {
+      // An earnings marker opens its card. Markers paint over the drawings, so they win the click.
+      const earningsHit = surface
+        ? null
+        : findEarningsMarkerHit(earningsHitBoxesRef.current[paneIndex], x, y);
+      if (earningsHit) {
+        if (event.detail >= 2) paneDoubleClickSuppressRef.current = performance.now();
+        setSelectedEarnings({
+          paneIndex,
+          symbol: pane.symbol,
+          timeframe: pane.timeframe,
+          viewRange: pane.viewRange,
+          key: earningsHit.key,
+          box: earningsHit,
+        });
+        event.preventDefault();
+        return;
+      }
+
       const drawingHit = getDrawingHitResult(paneIndex, x, y, surfaceId);
       if (drawingHit) {
         if (event.detail >= 2) paneDoubleClickSuppressRef.current = performance.now();
@@ -13483,6 +13562,58 @@ function ChartWorkspaceContent() {
   };
 
 
+  /**
+   * The earnings markers one pane paints (design/DESIGN.md § Chart earnings markers): its stock's
+   * reports placed on its bars, placed again only when its bars or earnings change. Replay paints
+   * none past its last bar, so no result shows before its bar is replayed.
+   */
+  const getEarningsMarkerPaints = (
+    paneIndex: number,
+    pane: ChartPaneState,
+    xForIndex: (index: number) => number
+  ): EarningsMarkerPaint[] => {
+    const events = chartSettings.showEarnings ? earningsBySymbolRef.current[pane.symbol] : undefined;
+    if (!events || events.length === 0) return [];
+    let cache = earningsPlacementsRef.current[paneIndex];
+    if (
+      !cache ||
+      cache.candles !== pane.candles ||
+      cache.events !== events ||
+      cache.timeframe !== pane.timeframe
+    ) {
+      cache = {
+        candles: pane.candles,
+        events,
+        timeframe: pane.timeframe,
+        placements: placeChartEarnings(
+          events,
+          pane.candles,
+          pane.timeframe,
+          getSymbolExchangeTimeZone(pane.symbol)
+        ),
+      };
+      earningsPlacementsRef.current[paneIndex] = cache;
+    }
+    const openEarnings = openEarningsRef.current;
+    const selectedKey = openEarnings?.paneIndex === paneIndex ? openEarnings.key : null;
+    const isReplaying = replayRef.current !== null;
+    return cache.placements.flatMap(({ event, index }) => {
+      if (isReplaying && index >= pane.candles.length) return [];
+      const tone = getChartEarningsTone(event);
+      const key = getChartEarningsKey(event);
+      return [
+        {
+          key,
+          x: xForIndex(index),
+          shape: CHART_EARNINGS_SHAPES[tone],
+          tone,
+          isDateProjected: event.isDateProjected,
+          isSelected: key === selectedKey,
+        },
+      ];
+    });
+  };
+
   const drawChart = (
     canvas: HTMLCanvasElement,
     paneIndex: number,
@@ -13710,6 +13841,14 @@ function ChartWorkspaceContent() {
       paneCell.style.getPropertyValue('--chart-price-axis-width') !== priceAxisWidthCssValue
     ) {
       paneCell.style.setProperty('--chart-price-axis-width', priceAxisWidthCssValue);
+    }
+    // The navigation bar sits this far above the stack's bottom, then clears the earnings markers.
+    const timeScaleHeightCssValue = `${Math.round(timeScaleArea.height)}px`;
+    if (
+      paneCell &&
+      paneCell.style.getPropertyValue('--chart-time-scale-height') !== timeScaleHeightCssValue
+    ) {
+      paneCell.style.setProperty('--chart-time-scale-height', timeScaleHeightCssValue);
     }
 
     const scaleValueToY = (value: number) =>
@@ -14165,6 +14304,29 @@ function ChartWorkspaceContent() {
 
     drawOscillatorPanes(indicatorEnv);
 
+    // TradingView's earnings markers along the plot's bottom edge, over the volume bars.
+    const earningsHitBoxes = drawEarningsMarkers({
+      ctx,
+      markers: getEarningsMarkerPaints(paneIndex, pane, xForIndex),
+      chartArea,
+      palette,
+      theme,
+      dpr,
+    });
+    earningsHitBoxesRef.current[paneIndex] = earningsHitBoxes;
+    // QA surface: each painted marker's tone and centre, so a spec can point at one.
+    const earningsMarkersData = JSON.stringify(
+      earningsHitBoxes.map((box) => ({
+        key: box.key,
+        tone: box.tone,
+        x: (box.left + box.right) / 2,
+        y: (box.top + box.bottom) / 2,
+      }))
+    );
+    if (canvas.dataset.earningsMarkers !== earningsMarkersData) {
+      canvas.dataset.earningsMarkers = earningsMarkersData;
+    }
+
     drawAxisFrameAndTicks(chromeEnv, paintedBadgeBands);
     drawCrosshair(chromeEnv);
 
@@ -14567,8 +14729,16 @@ function ChartWorkspaceContent() {
     drawingDragRef.current = createDrawingDragState(activePaneIndexRef.current);
     // On a phone the Metrics button lives in the widget drawer, which would cover the view.
     setMobileWidgetDrawerOpen(false);
+    setSelectedEarnings(null);
+    setFinancialsInitialTab(null);
     workspaceViewRef.current = 'financials';
     setWorkspaceView('financials');
+  };
+  // An earnings card's "See all AAPL earnings": its pane's Financials view, on the Earnings tab.
+  const openFinancialsEarnings = (paneIndex: number) => {
+    setActivePaneIndex(paneIndex);
+    openFinancialsView();
+    setFinancialsInitialTab('earnings');
   };
   // FinancialsView is memoized, so the callbacks it takes keep one identity and call the latest
   // handlers through this ref.
@@ -14603,6 +14773,31 @@ function ChartWorkspaceContent() {
     },
     [supabase],
   );
+
+  // TradingView's earnings markers (design/DESIGN.md § Chart earnings markers): signed in, on
+  // stock panes below the monthly timeframe, while Settings > Events > Earnings is on.
+  const earningsBySymbol = useChartEarnings(
+    chartSettings.showEarnings
+      ? displayPanes.flatMap((pane) =>
+          getSymbolVenue(pane.symbol) === 'stocks' && pane.timeframe !== '1M' ? [pane.symbol] : []
+        )
+      : [],
+    getFinancialsAccessToken,
+    authUser?.id ?? null
+  );
+  earningsBySymbolRef.current = earningsBySymbol;
+  // The open card is the selected marker while its pane still shows the same symbol, timeframe
+  // and view: a pan, zoom or retarget closes it without an effect.
+  const selectedEarningsPane = selectedEarnings ? displayPanes[selectedEarnings.paneIndex] : undefined;
+  const openEarnings =
+    selectedEarnings !== null &&
+    chartSettings.showEarnings &&
+    selectedEarningsPane?.symbol === selectedEarnings.symbol &&
+    selectedEarningsPane.timeframe === selectedEarnings.timeframe &&
+    selectedEarningsPane.viewRange === selectedEarnings.viewRange
+      ? selectedEarnings
+      : null;
+  openEarningsRef.current = openEarnings;
 
   /**
    * The watchlist's "+". Same dialog as the toolbar's symbol picker, but picking a
@@ -15964,6 +16159,39 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
       updateSelectedDrawingAnchor={updateSelectedDrawingAnchor}
     />
   );
+  /**
+   * The open earnings card over its marker (design/DESIGN.md § Chart earnings markers): centred on
+   * it, its bottom 11px above it, kept inside the plot.
+   */
+  const renderEarningsCard = (paneIndex: number) => {
+    if (openEarnings?.paneIndex !== paneIndex) return null;
+    const event = earningsBySymbol[openEarnings.symbol]?.find(
+      (candidate) => getChartEarningsKey(candidate) === openEarnings.key
+    );
+    const chartArea = chartBoundsRefs.current[paneIndex]?.chartArea;
+    if (!event || !chartArea) return null;
+    const { box } = openEarnings;
+    const minLeft = chartArea.left + EARNINGS_CARD_HALF_WIDTH + EARNINGS_CARD_PLOT_INSET;
+    const maxLeft =
+      chartArea.left + chartArea.width - EARNINGS_CARD_HALF_WIDTH - EARNINGS_CARD_PLOT_INSET;
+    const top = box.top - EARNINGS_CARD_GAP;
+    return (
+      <EarningsCard
+        model={buildChartEarningsCard(event)}
+        displaySymbol={stripExchangePrefix(openEarnings.symbol)}
+        style={{
+          left:
+            minLeft > maxLeft
+              ? chartArea.left + chartArea.width / 2
+              : clamp((box.left + box.right) / 2, minLeft, maxLeft),
+          top,
+          maxHeight: Math.max(0, top - chartArea.top - EARNINGS_CARD_PLOT_INSET),
+        }}
+        onSeeAll={() => openFinancialsEarnings(paneIndex)}
+        onClose={() => setSelectedEarnings(null)}
+      />
+    );
+  };
   const renderDrawingTextEditor = (paneIndex: number, surfaceId: string | null = null) => (
     <DrawingTextEditor
       paneIndex={paneIndex}
@@ -16224,6 +16452,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
       displayPanes={displayPanes}
       railZoomMarquee={railZoomMarquee}
       renderDrawingTextEditor={renderDrawingTextEditor}
+      renderEarningsCard={renderEarningsCard}
       renderIndicatorLegend={renderIndicatorLegend}
       renderInstrumentLegend={renderInstrumentLegend}
       renderLegendContextMenu={renderLegendContextMenu}
@@ -16261,6 +16490,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
     ? {
         kind: openFinancialsKind,
         isKindPending: isFinancialsKindPending,
+        initialTab: financialsInitialTab,
         chartSymbol: activeSymbol,
         displaySymbol: selectedSymbolOption.base,
         isDepositaryReceipt: activeAssetDetails?.instrument?.type === 'dr',

@@ -167,7 +167,8 @@ candles, bars, footprint, TPO and session volume profile (pre-built profiles sha
 legend, so a pan does not rebuild them); `chrome.ts` grid, reference lines, price-axis labels,
 axis frame, crosshair and replay marks; `indicators.ts` volume bars and shared indicator helpers
 (`formatIndicatorNumber` also formats legend and Data Window values), painted after the price-axis
-labels and before the axis frame; `axis-badge.ts` `drawAxisBadge` ([Price scale](#price-scale)).
+labels and before the axis frame; `earnings.ts` the earnings markers, after the volume bars
+([Earnings markers](#earnings-markers)); `axis-badge.ts` `drawAxisBadge` ([Price scale](#price-scale)).
 The grid paints before the series exists, so it takes the narrower `ChartGridPaintEnv`;
 `formatTime` binds to the painted pane's timeframe, not the active pane's.
 
@@ -257,7 +258,10 @@ price row has no Delete or Collapse.
 - The time axis attaches to the maximized row, else the last expanded row. Legends show only for
   expanded visible rows, and the animation loop skips hidden or collapsed canvases.
 - Bottom navigation, its hover trigger and the price-scale entry are offset by the collapsed tail
-  below them; otherwise the trigger covers a collapsed row's Restore control.
+  below them; otherwise the trigger covers a collapsed row's Restore control. The bar itself sits
+  32px above the time scale (`--chart-time-scale-height`, which `drawChart` writes on the pane
+  cell, as it writes `--chart-plot-left`), TradingView's spot, so it never covers an earnings
+  marker.
 - The bottom navigation bar shows through `data-nav-controls="visible"` on `.chart-pane-stack`,
   written by `chart-pane.tsx`. A mouse shows it inside the 72px trigger band (pointer events
   filtered on `pointerType === 'mouse'`, so a tap's compatibility mouse events cannot hide it). A
@@ -280,6 +284,53 @@ price row has no Delete or Collapse.
 indicator pane's bottom axis. `getTimelineTickEmphasis` (`features/chart/lib/time-format.ts`,
 chart time zone) renders year and month boundaries brighter and semibold without changing tick
 selection or spacing; a weekly step whose ticks skip the 1st gets no month emphasis.
+
+## Earnings markers
+
+TradingView's earnings markers on a stock's price pane (design/DESIGN.md § Chart earnings markers,
+gallery `chart-earnings-markers.html`): the last eight reported quarters and the next report, and a
+card on click. Unit tests `tests/chart-earnings.test.mts` and `tests/chart-earnings-request.test.mts`,
+e2e `chart-earnings.spec.ts`.
+
+- **Data.** `lib/use-chart-earnings.ts` asks the signed-in `/api/financials` (the Financials view's
+  route, `getFinancialsAccessToken`) once per stock symbol of the visible panes, shared across panes,
+  and only while Settings > Events > Earnings (`chartSettings.showEarnings`, default on) is set and
+  the pane is not on 1M. Signed out it asks nothing. Its requests carry `&reader=chart-earnings`,
+  which the route ignores and the e2e mocks route apart from the view's. A 202, or a ready answer
+  whose scan or quote document is still `pending`, is asked again after 10, 30 and 90 s (or the
+  route's longer Retry-After); every symbol is refreshed hourly with `If-None-Match`. A 401 is asked
+  once more with a refreshed session, as the view does; refused again, the markers already shown
+  stay until the hourly refresh. A fund's answer and `unavailable` are not asked again that session.
+  429 and 503 show no new markers and no error. It does not run the view's poll ladder.
+- **Model.** `lib/chart-earnings.ts` (pure): reported quarters are the quote document's report dates
+  (TradingView keeps eight) joined by label with the scan document's `earnings` and `revenues`; the
+  scan document's `earningsReleaseDate` stands in for the newest quarter until the quote document
+  has it. The next report is `earningsReleaseNextDate` with the first unreported quarter's
+  estimates; `nextReport.publicationType` (only when its date matches) gives the "≈" (10) and the
+  session (11 before the open, 12 after the close). A past report's session comes from its release
+  time in New York. Tone is EPS alone: met or beat, missed, no estimate, upcoming. Period Ending
+  steps quarters from `fiscal_period_end_fq`, the anchor `listTradingViewPeriodEnds` uses.
+- **Placement.** 1d and 1w: the first bar closing on or after the report day (`resolveExchangeDays`,
+  `resolveBarCloseDays`: VWAP's Earnings anchor rule). Intraday: the first bar at or after the
+  release time. Past the last bar: `getDrawingAnchorLogicalIndex`, the inverse of the time axis's
+  extrapolation. 1M: none. Replay paints none past its last bar. Placements are cached per pane by
+  bars and earnings identity.
+- **Paint and pointer.** `lib/painters/earnings.ts` draws each marker from
+  `lib/earnings-marker-shape.ts` (28-unit paths, scaled to 24px; the card's icon and the gallery
+  read the same paths, and a unit test holds the gallery to them) and returns the hit boxes, kept in
+  `earningsHitBoxesRef`; `data-earnings-markers` on the canvas lists them for specs. Hover over one
+  shows the arrow; a cursor-mode click opens the card before any drawing hit, since the markers
+  paint over the drawings. The paint loop reads the earnings and the open card through refs.
+- **Card.** `components/earnings-card.tsx`, rendered by `PaneOverlays` (`renderEarningsCard`):
+  centred over the marker, 11px above it, kept inside the plot. Its own `useDismissLayer` closes it
+  on Escape or an outside press; it is also closed, without an effect, once its pane's symbol,
+  timeframe or view range changes. "See all AAPL earnings" activates the pane and opens the
+  Financials view with `initialTab: 'earnings'`.
+- **Known limits.** The route answers the whole Financials document (the SEC statements included,
+  about 200 KB before compression) for a few dozen numbers, and a first view of an unfetched symbol
+  raises the worker's fetch and counts against the account's 30-new-symbols-per-10-minutes limit,
+  after which markers wait for the next window. An ETF is asked once per session and answered as a
+  fund (no markers). Older quarters than TradingView's eight have no report dates in our documents.
 
 ## Ratio expressions
 
