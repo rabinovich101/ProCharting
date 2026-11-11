@@ -104,8 +104,10 @@ export function SessionSwitch({ paneIndex, tradingHours, onSelect, style }: Sess
     if (restoreFocus) triggerRef.current?.focus();
   };
 
-  // A popup layer of the shared dismiss stack, so the Escape that closes the menu does not also
-  // run the workspace's sweep (which disarms the drawing tool).
+  // A popup layer of the shared dismiss stack, the menu's only Escape path wherever focus is, so
+  // the Escape that closes it does not also run the workspace's sweep (which disarms the drawing
+  // tool). A handler of its own would close the menu, and drop this layer, before the stack saw
+  // the key.
   useDismissLayer({
     active: open,
     priority: 'popup',
@@ -160,11 +162,7 @@ export function SessionSwitch({ paneIndex, tradingHours, onSelect, style }: Sess
   const handleMenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const items = itemRefs.current.filter((item): item is HTMLButtonElement => item !== null);
     const focusedIndex = items.findIndex((item) => item === document.activeElement);
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      close(true);
-    } else if (event.key === 'Tab') {
+    if (event.key === 'Tab') {
       // Back on the switch before the browser moves focus, so Tab and Shift+Tab go on from it.
       close(true);
     } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {

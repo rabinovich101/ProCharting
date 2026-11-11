@@ -205,13 +205,19 @@ test('the session menu closes on a chart click, on Escape without disarming a dr
   await canvas.click({ position: { x: 200, y: 150 } });
   await expect(menu).toHaveCount(0);
 
-  // The menu is a popup layer of the dismiss stack: its Escape stops there, even with focus on
-  // the page, and the workspace's sweep (which disarms the tool) does not run.
+  // The menu is a popup layer of the dismiss stack: Escape stops there, with focus on its rows or
+  // on the page, and the workspace's sweep (which disarms the tool) does not run.
   await page.getByRole('button', { name: 'Trendline drawing tool group' }).click();
   await page
     .getByRole('menu', { name: 'Trend line tools' })
     .getByRole('menuitemradio', { name: 'Trendline' })
     .click();
+  await expect(canvas).toHaveAttribute('data-active-drawing-tool', 'trend-line');
+  await sessionSwitch.click();
+  await expect(checkedItem).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await expect(sessionSwitch).toBeFocused();
   await expect(canvas).toHaveAttribute('data-active-drawing-tool', 'trend-line');
   await sessionSwitch.click();
   await expect(checkedItem).toBeFocused();

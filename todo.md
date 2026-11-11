@@ -17438,8 +17438,8 @@ PR 2, the app and the chart:
       and legend day change; close-time math for truncated buckets. ~~Stale-chip lag for 04:00
       4h-12h~~: left conservative (an hour of extra allowance), see Open below.
 - [x] Unit, e2e, Playwright + Selenium comparison with TradingView; docs; feature map.
-- [x] Review fixes (adversarial review: 17 of 18 verified findings confirmed, 4 duplicates, plus 6
-      found but not verified; all fixed except the accepted deploy skew):
+- [x] Review fixes (adversarial review: 17 of 18 verified findings confirmed, 14 of them distinct,
+      plus 4 more found but not verified; all fixed except the accepted deploy skew):
       - [x] data: watchlist Last gate, no refresh bump on a session change, replay keys, MKC.V,
             per-day session math, countdown, previous close, Alt+Shift+E gate;
       - [x] axis: time-label limit off under a maximized indicator row, crosshair and drawing time
@@ -17549,8 +17549,10 @@ Open after PR 2 (an extended pane reads these from the regular series):
      shown. The limit is off there.
   9. Crosshair and drawing time badges slid under the switch. They clamp to the same limit.
   10. The menu's Escape bypassed the dismiss stack: with focus on the page it stayed open and the
-      workspace sweep disarmed the drawing tool. It is a popup layer now (e2e: the tool stays
-      armed).
+      workspace sweep disarmed the drawing tool. It is a popup layer now, and the stack is its only
+      Escape path: a handler of its own closes the menu, which drops the layer before the key
+      reaches the stack on `document` (React flushes the discrete update in between), unless it
+      also stops propagation. e2e with focus on a row and on the page; mutation-checked both ways.
   11. The menu clamped only its right edge and never cleared the top bar. It takes the price-scale
       menu's rule: both edges clamped, under the top bar, below the switch on a short pane.
   12. The checked row showed no keyboard focus. It has the 2px inset focus ring (gallery specimen).
