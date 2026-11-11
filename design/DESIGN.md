@@ -1305,6 +1305,7 @@ components:
     rounded: "{rounded.sm}"
     border: "1px solid transparent"
     height: 28px
+    minWidth: "44px, one box for RTH (43.3px of label and padding) and ETH (42.8px)"
     padding: 0 8px
     position: "in the pane's time-scale strip, right edge 6px left of the price-scale column (left of the price-scale corner's gear), bottom 4px of the strip, as the gear; the strip's tick labels stop short of it"
     visibility: "rendered only while the pane can show extended hours: a US stock on an intraday timeframe"
@@ -3630,7 +3631,7 @@ RTH and ETH. Daily and longer bars are the same in both, so the choice means not
   price-scale gear, its time zone in Settings), and a new strip would grow the stage, so the
   switch sits where TradingView readers look for it, in the strip that is already there. It is
   chrome: `{typography.control}`, the toolbar button's colours and states, `{rounded.sm}`, 28px
-  tall on the gear's line. The strip's tick labels stop short of it. It is **not drawn** for a
+  tall on the gear's line and at least 44px wide, so RTH and ETH share one box. The strip's tick labels stop short of it. It is **not drawn** for a
   pane that cannot show extended hours (crypto, indices, a non-US listing, 1D and longer), as
   TradingView hides its own; one switch per pane, because the session belongs to the pane.
   Alt+Shift+E toggles the active pane.

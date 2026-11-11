@@ -8055,6 +8055,8 @@ button.watchlist-advanced-row:hover {
   justify-content: center;
   letter-spacing: var(--type-control-tracking);
   line-height: var(--type-control-leading);
+  /* RTH is 43.3px and ETH 42.8px wide; one box for both keeps SESSION_SWITCH_WIDTH_PX exact. */
+  min-width: 44px;
   outline: 0;
   padding: 0 8px;
   transition: background var(--motion-ui), color var(--motion-ui), border-color var(--motion-ui);
@@ -8101,6 +8103,8 @@ button.watchlist-advanced-row:hover {
   font-size: var(--type-micro-cap-size);
   font-weight: var(--type-micro-cap-weight);
   letter-spacing: var(--type-micro-cap-tracking);
+  /* The gallery's menu-eyebrow sets none, so it reads `normal`; the terminal's 1.43 would not. */
+  line-height: normal;
   padding: 6px 8px 2px;
   text-transform: uppercase;
 }

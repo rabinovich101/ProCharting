@@ -2373,7 +2373,7 @@ const paneCandleLoadSignature = (pane: PaneSeries & { refreshNonce: number }) =>
  * width, its gap to the price-scale column (and the last tick label's gap to it), and its inset
  * from the pane's right edge when the scale is on the left.
  */
-const SESSION_SWITCH_WIDTH_PX = 41;
+const SESSION_SWITCH_WIDTH_PX = 44;
 const SESSION_SWITCH_GAP_PX = 6;
 const SESSION_SWITCH_LEFT_SCALE_INSET_PX = 8;
 

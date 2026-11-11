@@ -332,6 +332,37 @@ e2e `chart-earnings.spec.ts`.
   after which markers wait for the next window. An ETF is asked once per session and answered as a
   fund (no markers). Older quarters than TradingView's eight have no report dates in our documents.
 
+## Extended trading hours
+
+TradingView's RTH/ETH (design/DESIGN.md § Session switch and extended-hours shading; gallery
+`session-switch.html`, `extended-hours-shading.html`; captures in `design/qa/2026-11-11-eth/`).
+Data: [chart-data-loading.md](chart-data-loading.md#extended-trading-hours-sessionextended). Unit tests
+`tests/extended-hours.test.mts`, e2e `extended-hours.spec.ts`.
+
+- **State.** `ChartPaneState.tradingHours` is the session the pane asked for. It is saved in the
+  layout and the first-paint presentation only when `extended`, and it survives a switch to 1D or a
+  crypto symbol, as TradingView's does; the effective session decides what is read.
+- **Switch.** `components/session-switch.tsx`, mounted by `ChartStage` beside the price-scale gear
+  while `paneCanShowExtendedHours(pane)`: a 44px-minimum button in the time-scale strip, 6px left of
+  the price-scale column (8px from the right edge with the scale on the left), and a Session menu
+  portalled into `.chart-terminal` with fixed placement from the button's rect, so a small pane
+  cannot clip it. Outside presses, Escape, Tab and a resize close it. The pane's generic
+  other-control rule already keeps a tap on it from revealing the touch navigation bar.
+- **Other entry points.** Settings › Symbol › Session (`chart-settings-dialog.tsx`, disabled with a
+  title and an `aria-describedby` note for a symbol without extended hours) and Alt+Shift+E for the
+  active pane, both through `setPaneTradingHours`.
+- **Shading.** `lib/painters/session-bands.ts` fills one rect per run of pre- or post-market bars,
+  the plot's full height, edges halfway between bars and snapped to device pixels, before the grid
+  in the price pane and after the indicator pane's wash. A bar takes the session of its open in New
+  York (`getUsEquityMarketSession`, cached per bar time): pre 04:00-09:30, post from the close for
+  four hours, the close 13:00 on NYSE's early-close days. Renko, Kagi and the other price-driven
+  styles are not shaded. `data-session-bands` on the price canvas reads `pre:N post:M`.
+- **Time axis.** `getTimeLabelLimitX` ends the tick labels 6px short of the switch, on the price
+  canvas (`timeLabelLimitX` in the chrome env) and on the indicator pane that owns the time scale.
+- **Previous close.** On an extended pane the previous-close line and the legend's last-day change
+  measure from the previous regular close (`getPreviousRegularSessionClose`: the last bar of the
+  previous New York date that ends by its regular close), never a post-market print.
+
 ## Ratio expressions
 
 Symbol search accepts two-leg ratios (`BINANCE:ETHUSDT/BINANCE:SOLUSDT`, `BTC/AAPL`) through

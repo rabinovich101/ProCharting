@@ -8504,6 +8504,7 @@ line.pc-fin-hatch { stroke: color-mix(in srgb, var(--s) 30%, var(--fin-bg)); str
   justify-content: center;
   letter-spacing: var(--type-control-tracking);
   line-height: var(--type-control-leading);
+  min-width: 44px;
   outline: 0;
   padding: 0 8px;
   transition: background var(--motion-ui), color var(--motion-ui), border-color var(--motion-ui);
