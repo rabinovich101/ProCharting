@@ -25,6 +25,10 @@ export const discoverAuditJobs = async (
   let added = 0;
   while (!signal?.aborted) {
     const batchStartedAt = performance.now();
+    // Only the venues data_quality_jobs admits (its CHECK, migration 037). The lake also holds
+    // `stocks_extended`, a US stock's extended-hours intraday series: the audit fetches regular
+    // sessions, so it must never reach those series, and one of its rows on a page would fail
+    // the CHECK and stop discovery for every symbol after it.
     const page = await db.query<{ venue: string; symbol: string }>(
       `select venue, symbol from (
          select 'stocks' as venue, symbol from public.symbol_directory
@@ -33,7 +37,8 @@ export const discoverAuditJobs = async (
          union select venue, symbol from public.scanner_metrics
          union select venue, symbol from public.market_series_revisions
        ) instruments
-       where ($1::text is null or (venue, symbol) > ($1, $2::text))
+       where venue in ('stocks', 'indices', 'forex', 'commodities', 'bonds')
+         and ($1::text is null or (venue, symbol) > ($1, $2::text))
        order by venue, symbol limit 100`,
       [cursor?.venue ?? null, cursor?.symbol ?? null],
     );

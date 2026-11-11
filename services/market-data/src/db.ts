@@ -400,8 +400,11 @@ const upsertCandlesWithExecutor = async (
   // and every Yahoo bucket containing it (observed 2026-09-28: VST 09:30 V228662 -> V0,
   // 5m 09:30 V310882 -> V72921). Its own later rows restore the volume, and SIP (a higher
   // rank) still replaces the whole row once it settles, so only the same-source
-  // restatement keeps the larger volume.
-  const intradayStockRestatement = `$1 = 'stocks' and $3 not in ('1d','1w','1M')
+  // restatement keeps the larger volume. An extended-hours series holds the same regular-
+  // session rows (its pre- and post-market rows always arrive with volume 0, so the rule
+  // is inert there).
+  const intradayStockRestatement = `$1 in ('stocks', 'stocks_extended')
+       and $3 not in ('1d','1w','1M')
        and excluded.source_provider = 'yahoo' and existing.source_provider = 'yahoo'`;
   const mergedVolume = `case when (${forming}) or (${intradayStockRestatement})
                        then greatest(existing.volume, excluded.volume)

@@ -17373,3 +17373,83 @@ opens an "Earnings & Revenue" card on a click. Branch `claude/earnings-chart-mar
       `lib/financials-service.ts`) would cut the per-symbol download to a few kilobytes.
 - [ ] Signed-out markers: decide whether guests get them, and from which source (the SEC 8-K dates
       of `/api/stocks/events` carry no EPS, so they could only be grey).
+
+# Extended trading hours (ETH) candles like TradingView (2026-11-11)
+
+## Ask
+
+"check if you can create an extended hours session candles on my chart like tradingview. check
+what is require to get data. if you have all what you need you can start"
+
+## Data (answer to "what is required")
+
+- Settled pre/post-market history: Alpaca SIP, already used by the lake in production. Its minute
+  bars include 04:00-20:00 New York trades with real volume (condition T updates minute OHLCV);
+  the lake dropped them on purpose. 15 minutes delayed on the configured plan.
+- The forming bar: Yahoo `includePrePost=true`. Every pre/post bar has volume 0, so a forming
+  extended bar shows 0 until SIP replaces it.
+- No new subscription or key. TradingView's third session, "24 hours", needs an overnight feed
+  (BOATS) the plan lacks, so it is left out.
+
+## TradingView, measured live (NASDAQ:AAPL, logged out, Chrome DevTools)
+
+- Session menu: Regular / Extended / 24 hours. Bottom toolbar button `RTH`/`ETH` (tooltip
+  Regular/Extended, Alt+Shift+E), hidden on 1D; Settings > Symbol > Data modification > Session.
+- Extended session `0400-2000` (`0400-1700` on early closes); bars count from 04:00: 1h on the
+  hour (the 09:00 bar spans the open), 4h 04/08/12/16, 30m 04:00..19:30. RTH 1h 09:30..15:30,
+  4h 09:30/13:30. 1D bars identical in both sessions.
+- Shading per bar by its open time: pre-market #FF9800 at 8%, post-market #2962FF at 8%, both
+  themes, in the price pane and indicator panes (RSI checked), not the time axis.
+- The watchlist Last stays the regular close while the ETH chart shows the pre-market print.
+
+## Checklist
+
+PR 1, the lake (deploys first; nothing requests the venue until PR 2):
+- [x] Migration 049 widens `market_candles_venue` and `market_candle_revisions_venue` with
+      `stocks_extended` (NOT VALID + lock timeout, then VALIDATE); replay test extended.
+- [x] `stocks_extended` venue, intraday only on every route; `tradingHoursForVenue` threaded
+      through gap-fill, backfill and quarantine repair.
+- [x] SIP: bars bound to [04:00, regular close + 4h), every interval anchored at 04:00.
+- [x] Yahoo: `includePrePost`, 30m re-bucketed for 1h-12h, off-grid quote rows dropped, New
+      York listings only.
+- [x] `intradayStockRestatement` covers the venue; daily repair CLIs walk `DAILY_SERIES_VENUES`.
+- [x] data-quality discovery admits only the five audited venues.
+- [x] Tests: grid contract (summer, winter, early close; SIP = Yahoo = TradingView keys), live
+      merge, quote-row drop, gap-fill wiring, route guards; five mutations caught; real-Postgres
+      discovery test; local lake end to end against Yahoo.
+- [x] Docs: market-data-lake.md, ARCHITECTURE.md index.
+
+PR 2, the app and the chart:
+- [ ] Design system: proposal, gallery page, DESIGN.md (session switch, pre/post shading tokens).
+- [ ] `/api/stocks?session=extended` (US stocks, intraday) → lake venue `stocks_extended`, snapshot
+      identity `extended`, `X-Candle-Session` echo; SSE series token `SYM|TF|extended`.
+- [ ] Client: per-pane trading hours (persisted), every series key/request/stream match carries it,
+      the client requires the echo, preflight never replays an extended URL.
+- [ ] UI: RTH/ETH switch and Settings > Symbol > Session; pre/post shading in price and
+      indicator panes.
+- [ ] Regressions the bars would cause: watchlist Last and title stay regular; previous-close line
+      and legend day change; close-time math for truncated buckets; stale-chip lag for 04:00 4h-12h.
+- [ ] Unit, e2e, Playwright + Selenium comparison with TradingView; docs; feature map.
+
+## Review (PR 1)
+
+- Grid contract: for 2026-08-21 (EDT), 2026-11-10 (EST) and 2026-11-27 (early close) the SIP
+  path and the Yahoo path return identical candles for 30m, 1h, 4h, 8h and 12h, equal to an
+  independent reference of TradingView's grid; overnight bars and the wall-clock quote row are
+  excluded. Mutations caught: no off-grid drop (4 failures), no session clip (6), post-market 3h
+  (6), SIP regular binding (4), gap-fill dropping the session (1).
+- `scripts/tests/supabase-migrations.test.sh`: the replay fixture applies 049, admits a
+  `stocks_extended` bar, records its revision, queues nothing for the scanner, and replays with
+  zero scans of `market_candles` and unchanged constraint OIDs.
+- data-quality `operations.test.mts` on a disposable Postgres 17: without the venue filter
+  discovery fails on `data_quality_jobs_venue_check`; with it, no extended jobs.
+- Suites: market-data 595 pass / 0 fail (8 skipped, need database URLs); data-quality 81 / 0
+  (12 skipped); `tsc` clean in both.
+- Local end to end: the real lake (no Alpaca credentials) on a disposable Postgres with every
+  pre-market-data migration applied served AAPL 1h 04:00..19:00 (09:00 spanning the open), 4h
+  04/08/12/16 and 12h 04/16; rows stored only under `stocks_extended`, scanner queue empty.
+  Yahoo had no bars after 18:30 on 2026-11-09, which TradingView (BATS) shows; SIP covers that
+  history in production.
+- Not run: the SIP leg live (the Alpaca pair is a shared production credential). Post-deploy
+  check (writes the series it reads): `/api/stocks?symbol=AAPL&interval=1h&session=extended`
+  once PR 2 ships.

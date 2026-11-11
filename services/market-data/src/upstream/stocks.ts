@@ -8,6 +8,7 @@ import {
   validateCandle,
   type Candle,
   type SourcedCandle,
+  type TradingHours,
   type ValidateCandleOptions,
 } from '../types.ts';
 import {
@@ -920,11 +921,46 @@ const bindCandlesToAlpacaSessions = (
   });
 };
 
+const PRE_MARKET_OPEN_CLOCK: [number, number] = [4, 0];
+const POST_MARKET_CLOSE_CLOCK: [number, number] = [20, 0];
+const POST_MARKET_LENGTH_MS = 4 * INTERVAL_MS['1h'];
+
+/**
+ * The extended session of a New York trading day: from the 04:00 pre-market open to four hours
+ * after the regular close. That is 20:00 on a full day and 17:00 on an early-close day, when the
+ * late sessions end at 17:00 (TradingView's extended session reads 0400-1700 then). Both
+ * providers bound and anchor extended bars here, so their keys land on one grid: hours counted
+ * from 04:00, as TradingView counts them (its ETH 1h bars run 04:00, 05:00 ... 09:00, 10:00).
+ * The clip also keeps overnight prints out, which SIP may carry once US trading runs 23/5.
+ */
+const extendedTradingSession = (
+  date: [number, number, number],
+  regularCloseTime: number,
+): Omit<AlpacaTradingSession, 'date'> => ({
+  openTime: newYorkDateTimeToEpoch(date, PRE_MARKET_OPEN_CLOCK),
+  closeTime: regularCloseTime + POST_MARKET_LENGTH_MS,
+});
+
+const toExtendedTradingSession = (session: AlpacaTradingSession): AlpacaTradingSession => {
+  const date = parseCalendarDate(session.date);
+  if (!date) throw new Error('Alpaca returned invalid market calendar data.');
+  return { date: session.date, ...extendedTradingSession(date, session.closeTime) };
+};
+
 const canonicalizeAlpacaIntradayCandles = (
   candles: readonly Candle[],
   sessions: readonly AlpacaTradingSession[],
   interval: Interval,
+  tradingHours: TradingHours,
 ): SettledCandleCandidate[] => {
+  if (tradingHours === 'extended') {
+    // Every extended interval counts from the 04:00 open, 1m-30m included (a source bar is then
+    // its own bucket), and each bucket settles when it ends or the session does.
+    return aggregateSessionBoundCandles(
+      bindCandlesToAlpacaSessions(candles, sessions.map(toExtendedTradingSession)),
+      INTERVAL_MS[interval],
+    );
+  }
   const sessionCandles = bindCandlesToAlpacaSessions(candles, sessions);
   if (interval === '1h' || AGGREGATED_INTERVAL_MS[interval] !== undefined) {
     const hourlyCandles = aggregateSessionBoundCandles(sessionCandles, INTERVAL_MS['1h']);
@@ -970,6 +1006,7 @@ const fetchAlpacaCandles = async (
   limit: number,
   timeoutMs: number,
   signal?: AbortSignal,
+  tradingHours: TradingHours = 'regular',
 ): Promise<AlpacaCandleFetchResult | null> => {
   signal?.throwIfAborted();
   const timeframe = ALPACA_TIMEFRAMES[interval];
@@ -1051,7 +1088,7 @@ const fetchAlpacaCandles = async (
                 ]
               : [];
           })
-        : canonicalizeAlpacaIntradayCandles(uniqueCandles, sessions, interval);
+        : canonicalizeAlpacaIntradayCandles(uniqueCandles, sessions, interval, tradingHours);
     settledCandidates = candidates.filter(
       ({ candle, settlementEnd }) =>
         candle.time >= startTime && candle.time <= endTime && settlementEnd <= settlementCutoff,
@@ -2285,6 +2322,160 @@ const readYearStartListingWeek = (
   };
 };
 
+/**
+ * The Yahoo interval behind each extended-hours interval. Hours and up re-bucket 30m bars: Yahoo's
+ * own 60m grid restarts at every subsession (a half-hour 09:00 bar, then regular bars at :30), so
+ * it can never hold TradingView's 09:00-10:00 bar, and its keys would sit beside SIP's.
+ */
+const YAHOO_EXTENDED_HOURS_SOURCE_INTERVALS: Partial<
+  Record<Interval, '1m' | '5m' | '15m' | '30m'>
+> = {
+  '1m': '1m',
+  '5m': '5m',
+  '15m': '15m',
+  '30m': '30m',
+  '1h': '30m',
+  '4h': '30m',
+  '8h': '30m',
+  '12h': '30m',
+};
+
+const readYahooTradingPeriods = (value: unknown): { start: number; end: number }[] =>
+  (Array.isArray(value) ? value.flat(2) : []).flatMap((period: unknown) => {
+    if (!period || typeof period !== 'object') return [];
+    const start = toEpochMs((period as { start?: unknown }).start);
+    const end = toEpochMs((period as { end?: unknown }).end);
+    return start !== undefined && end !== undefined && end > start ? [{ start, end }] : [];
+  });
+
+/**
+ * Binds `includePrePost` rows to their day's extended session and drops everything else.
+ *
+ * - The session is `extendedTradingSession`: 04:00 New York to four hours after the day's regular
+ *   close, which Yahoo lists in `meta.tradingPeriods.regular` (early closes included). A day it
+ *   does not list closes at 16:00.
+ * - A row off its interval's grid is Yahoo's quote observation, not a bar: during pre- and
+ *   post-market the payload ends with a flat, zero-volume row stamped at the wall clock
+ *   (07:40:07). The regular path matches that row against `regularMarketTime`, but outside
+ *   regular hours that clock is the previous close, and the flat zero-volume 16:00 row it would
+ *   drop is the first post-market bar.
+ * - Extended hours are a US listing's sessions, so a payload from any other exchange throws.
+ */
+export const bindYahooExtendedHoursCandles = (
+  payload: unknown,
+  candles: readonly Candle[],
+  sourceIntervalMs: number,
+): SessionBoundCandle[] => {
+  const meta = (payload as { chart?: { result?: { meta?: unknown }[] } } | null)?.chart?.result?.[0]
+    ?.meta as Record<string, unknown> | undefined;
+  if (candles.length === 0) return [];
+  if (meta?.exchangeTimezoneName !== NEW_YORK_TIME_ZONE) {
+    throw new Error('Extended trading hours are served for New York listings only.');
+  }
+  const tradingPeriods = meta.tradingPeriods;
+  const regularPeriods =
+    tradingPeriods && typeof tradingPeriods === 'object' && !Array.isArray(tradingPeriods)
+      ? (tradingPeriods as { regular?: unknown }).regular
+      : tradingPeriods;
+  const regularCloseByDate = new Map(
+    readYahooTradingPeriods(regularPeriods).map(({ start, end }) => [formatNewYorkDate(start), end]),
+  );
+  const sessionsByDate = new Map<string, Omit<AlpacaTradingSession, 'date'>>();
+
+  return candles.flatMap<SessionBoundCandle>((candle) => {
+    const day = formatNewYorkDate(candle.time);
+    let session = sessionsByDate.get(day);
+    if (!session) {
+      const date = parseCalendarDate(day)!;
+      session = extendedTradingSession(
+        date,
+        regularCloseByDate.get(day) ??
+          newYorkDateTimeToEpoch(date, POST_MARKET_CLOSE_CLOCK) - POST_MARKET_LENGTH_MS,
+      );
+      sessionsByDate.set(day, session);
+    }
+    if (
+      candle.time < session.openTime ||
+      candle.time >= session.closeTime ||
+      (candle.time - session.openTime) % sourceIntervalMs !== 0
+    ) {
+      return [];
+    }
+    return [{ candle, openTime: session.openTime, closeTime: session.closeTime }];
+  });
+};
+
+/**
+ * Extended-hours candles from Yahoo: the forming tail before SIP settles it, and the whole series
+ * for a key Alpaca does not serve. Every pre- and post-market bar Yahoo sends has volume 0.
+ */
+const fetchYahooExtendedHoursCandles = async (
+  symbol: string,
+  interval: Interval,
+  startTime: number,
+  endTime: number,
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<StockCandleFetchResult> => {
+  signal?.throwIfAborted();
+  const sourceInterval = YAHOO_EXTENDED_HOURS_SOURCE_INTERVALS[interval];
+  if (!sourceInterval) {
+    throw new Error(`Unsupported extended-hours interval: ${interval}.`);
+  }
+  const now = Date.now();
+  const sourceEnd = Math.min(endTime + INTERVAL_MS[interval], now);
+  // Retention follows the source feed: 1h-12h read 30m bars, which Yahoo keeps for 60 days.
+  const start = clampYahooStart(sourceInterval, startTime, sourceEnd, now);
+  if (start >= sourceEnd) {
+    return {
+      candles: [],
+      provider: 'yahoo',
+      providers: ['yahoo'],
+      coverageStart: endTime,
+      coverageEnd: endTime,
+      degraded: false,
+    };
+  }
+  const requestChart = (yahooSymbol: string): Promise<unknown> => {
+    const url = new URL(`${YAHOO_CHART_BASE}/${encodeURIComponent(yahooSymbol)}`);
+    url.searchParams.set('period1', String(yahooPeriod1(sourceInterval, start)));
+    url.searchParams.set('period2', String(Math.ceil(sourceEnd / 1000)));
+    url.searchParams.set('interval', sourceInterval);
+    url.searchParams.set('includePrePost', 'true');
+    return fetchJson(url, timeoutMs, {}, true, signal);
+  };
+
+  let payload = await requestChart(yahooResolvedSpellings.get(symbol) ?? symbol);
+  const alternative = yahooResolvedSpellings.has(symbol) ? null : yahooDotSuffixAlternative(symbol);
+  if (alternative && isYahooSymbolNotFound(payload)) {
+    const alternativePayload = await requestChart(alternative);
+    if (!isYahooSymbolNotFound(alternativePayload)) {
+      yahooResolvedSpellings.set(symbol, alternative);
+      payload = alternativePayload;
+    }
+  }
+
+  const candles = aggregateSessionBoundCandles(
+    bindYahooExtendedHoursCandles(
+      payload,
+      parseYahooCandles(payload, symbol),
+      INTERVAL_MS[sourceInterval],
+    ),
+    INTERVAL_MS[interval],
+  )
+    .map(({ candle }) => candle)
+    .filter((candle) => candle.time >= startTime && candle.time <= endTime)
+    .map((candle): SourcedCandle => ({ ...candle, sourceProvider: 'yahoo' }));
+  return {
+    candles,
+    provider: 'yahoo',
+    providers: ['yahoo'],
+    coverageStart: start,
+    coverageEnd: endTime,
+    degraded: false,
+  };
+};
+
 const fetchYahooCandles = async (
   symbol: string,
   interval: Interval,
@@ -2293,7 +2484,11 @@ const fetchYahooCandles = async (
   timeoutMs: number,
   signal?: AbortSignal,
   validationOptions: ValidateCandleOptions = {},
+  tradingHours: TradingHours = 'regular',
 ): Promise<StockCandleFetchResult> => {
+  if (tradingHours === 'extended') {
+    return fetchYahooExtendedHoursCandles(symbol, interval, startTime, endTime, timeoutMs, signal);
+  }
   signal?.throwIfAborted();
   const startedAt = performance.now();
   const yahooInterval =
@@ -2540,6 +2735,7 @@ export const fetchStockCandlesForPersistence = async (
   timeoutMs: number,
   signal?: AbortSignal,
   validationOptions: ValidateCandleOptions = {},
+  tradingHours: TradingHours = 'regular',
 ): Promise<StockCandleFetchResult> => {
   signal?.throwIfAborted();
   const alpacaAvailable = hasAlpacaIntradayAccess(symbol, interval);
@@ -2554,6 +2750,7 @@ export const fetchStockCandlesForPersistence = async (
       timeoutMs,
       signal,
       validationOptions,
+      tradingHours,
     );
   }
 
@@ -2565,10 +2762,20 @@ export const fetchStockCandlesForPersistence = async (
     timeoutMs,
     signal,
     validationOptions,
+    tradingHours,
   );
   const alpacaPromise =
     startTime < now - ALPACA_SIP_DELAY_MS
-      ? fetchAlpacaCandles(symbol, interval, startTime, endTime, limit, timeoutMs, signal)
+      ? fetchAlpacaCandles(
+          symbol,
+          interval,
+          startTime,
+          endTime,
+          limit,
+          timeoutMs,
+          signal,
+          tradingHours,
+        )
       : Promise.resolve(null);
   const [yahooState, alpacaState] = await Promise.allSettled([yahooPromise, alpacaPromise]);
 
@@ -2657,6 +2864,7 @@ export const fetchStockCandlesWithProvider = async (
   timeoutMs: number,
   signal?: AbortSignal,
   validationOptions: ValidateCandleOptions = {},
+  tradingHours: TradingHours = 'regular',
 ): Promise<StockCandleFetchResult> => {
   signal?.throwIfAborted();
   const safeLimit = Math.max(1, Math.min(10_000, Math.floor(limit)));
@@ -2691,6 +2899,7 @@ export const fetchStockCandlesWithProvider = async (
         limit,
         timeoutMs,
         signal,
+        tradingHours,
       );
       if (alpacaResult !== null && alpacaResult.candles.length > 0) {
         if (!yahooReference) return alpacaResult;
@@ -2772,6 +2981,7 @@ export const fetchStockCandlesWithProvider = async (
       timeoutMs,
       signal,
       validationOptions,
+      tradingHours,
     ));
   if (yahooResult.candles.length === 0) {
     const yahooCoverage = yahooResult.coverageEnd - yahooResult.coverageStart;

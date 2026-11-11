@@ -40,6 +40,7 @@ values
 \ir ../migrations/026_multi_asset_venues.sql
 \ir ../migrations/037_data_quality.sql
 \ir ../migrations/040_market_breadth.sql
+\ir ../migrations/049_market_candles_extended_hours_venue.sql
 
 do $first_install$
 begin
@@ -64,6 +65,33 @@ begin
   end if;
 end
 $first_install$;
+
+-- 049: an extended-hours bar is admitted, its revision is recorded, and the scanner never queues it
+-- (the queue's CHECK would refuse the whole write if a trigger tried).
+insert into public.market_candles (venue, symbol, interval, time, open, high, low, close, volume)
+values ('stocks_extended', 'EXT', '1h', 1700038800000, 10, 11, 9, 10.5, 0);
+
+do $extended_venue$
+begin
+  if not exists (
+    select 1 from public.market_candle_revisions
+     where venue = 'stocks_extended' and interval = '1h'
+  ) then
+    raise exception 'The revision trigger did not record the extended-hours venue';
+  end if;
+  if exists (select 1 from public.scanner_refresh_queue where venue = 'stocks_extended') then
+    raise exception 'An extended-hours bar was queued for the scanner';
+  end if;
+  if exists (
+    select 1 from pg_catalog.pg_constraint
+     where conrelid in ('public.market_candles'::regclass,
+                        'public.market_candle_revisions'::regclass)
+       and contype = 'c' and not convalidated
+  ) then
+    raise exception 'First install left a candle constraint unvalidated';
+  end if;
+end
+$extended_venue$;
 
 -- A lake large enough that the planner walks the primary key instead of reading the heap.
 insert into public.market_candles (venue, symbol, interval, time, open, high, low, close, volume)
@@ -117,6 +145,7 @@ select seq_scan, seq_tup_read, idx_scan
 \ir ../migrations/026_multi_asset_venues.sql
 \ir ../migrations/037_data_quality.sql
 \ir ../migrations/040_market_breadth.sql
+\ir ../migrations/049_market_candles_extended_hours_venue.sql
 
 do $flush$ begin perform pg_stat_force_next_flush(); end $flush$;
 

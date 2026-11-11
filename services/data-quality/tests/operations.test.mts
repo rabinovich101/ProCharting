@@ -96,6 +96,12 @@ test(
       );
       await db.query(`insert into market_candles values ('forex','EURUSD=X','1h',2000)`);
       await db.query(`update market_candles set time=3000 where symbol='EURUSD=X'`);
+      // An extended-hours series is recorded like any other, but the audit fetches regular
+      // sessions and data_quality_jobs' CHECK admits five venues, so discovery passes it by.
+      await db.query(`insert into market_candles values ('stocks_extended','AAPL','1h',4000)`);
+      await db.query(
+        `insert into market_ingestion_state values ('stocks_extended','AAPL','5m') on conflict do nothing`,
+      );
       assert.equal(
         Number(
           (await db.query(`select revision from market_series_revisions where symbol='EURUSD=X'`))
@@ -115,6 +121,12 @@ test(
           { venue: 'forex', symbol: 'EURUSD=X', mode: 'tail' },
         ],
         'intraday audits follow ingested series, never the whole catalogue',
+      );
+      assert.equal(
+        (await db.query(`select count(*)::int n from data_quality_jobs where venue='stocks_extended'`))
+          .rows[0].n,
+        0,
+        'extended-hours series are never audited',
       );
       const [first, second] = await Promise.all([
         claimAuditJobs(db, 'tail', ['1d', '1h'], 1),

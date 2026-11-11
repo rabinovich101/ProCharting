@@ -16,6 +16,7 @@ import {
 } from './upstream/stocks.ts';
 import {
   isVenue,
+  tradingHoursForVenue,
   validateCandle,
   venueAllowsNonPositivePrices,
   type SourcedCandle,
@@ -340,6 +341,7 @@ const main = async (): Promise<void> => {
             config.fetchTimeoutMs,
             undefined,
             { allowNonPositivePrices: venueAllowsNonPositivePrices(key.venue) },
+            tradingHoursForVenue(key.venue),
           ),
         restore: (key, candle, provider) => restoreQuarantinedCandle(db, key, candle, provider),
         markUnresolved: (key, provider, error) =>

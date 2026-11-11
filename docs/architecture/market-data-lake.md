@@ -10,6 +10,10 @@ that decide which bar is canonical, the repair CLIs, and how `services/data-qual
   so `EURUSD=X`, `GC=F` and `^TNX` need no other provider. Alpaca is US equities only:
   `STOCK_SYMBOL_PATTERN` makes `getStockProviderMode` return `'yahoo'` for any other shape whatever
   the credentials (Alpaca has no futures, no historical fixed income, and no OHLC for forex).
+- A sixth venue, `stocks_extended`, holds a US stock's extended-hours intraday series (see
+  [Extended trading hours](#extended-trading-hours-stocks_extended)). It is a storage partition,
+  not a market: the scanner, breadth, the session census and the data-quality audits keep their
+  own venue lists and never read it.
 - The app asks the lake first; the lake serves Postgres, fetches only missing head/tail ranges and
   persists them. A lake outage is an application error; nothing bypasses the lake with an
   unpersisted provider row.
@@ -23,6 +27,10 @@ that decide which bar is canonical, the repair CLIs, and how `services/data-qual
   CHECKs (013) mirroring the validation boundary, `source_provider` (017). 026 widens the venue
   CHECK to the five venues, exempts `commodities`/`bonds` from positivity (negative crude and zero
   bill yields are real) and limits scanner-refresh enqueue triggers to `stocks` and `indices`.
+  049 adds `stocks_extended` to `market_candles_venue` and `market_candle_revisions_venue` (the
+  revision trigger writes the venue inside the candle write's statement, so both widen together):
+  NOT VALID in a short transaction with a 5 s lock timeout, then VALIDATE under SHARE UPDATE
+  EXCLUSIVE.
 - `market_candles_quarantine` (013): originals removed by integrity enforcement, including some
   valid prints (CL=F 2020-04-20, `^IRX`) whose restoration is open in todo.md.
 - `market_fetch_windows` (certified-coverage log plus token-owned live leases),
@@ -133,8 +141,41 @@ deployable. Transient failures (connection, body, 429, 5xx) get up to three atte
   close is `ALPACA_SIP_DELAY_MS` (15 min) old. `1h`-`12h` build from `30Min` bars: hourly rows
   from the 09:30 New York open, higher intervals at Yahoo-compatible UTC-floor keys. Daily SIP
   keys sit at the 09:30 New York open; daily history before 2020-07-27
-  (`ALPACA_DAILY_CANONICAL_HISTORY_START_MS`) stays Yahoo. Pre/post rows never enter, and no
-  client-side jump filter alters data.
+  (`ALPACA_DAILY_CANONICAL_HISTORY_START_MS`) stays Yahoo. Pre/post rows never enter a regular
+  series (they build `stocks_extended` instead), and no client-side jump filter alters data.
+
+### Extended trading hours (`stocks_extended`)
+
+TradingView's ETH session for a US stock: one session from 04:00 to 20:00 New York (pre-market
+04:00-09:30, regular, post-market 16:00-20:00), intraday only. Its daily bars are the same in both
+sessions, so the venue holds `1m`-`12h` and every route (`GET /candles`, `/ingest`, the batch
+routes, `backfill`) answers 400 for `1d`/`1w`/`1M` (`venueSupportsInterval`); the daily repair
+CLIs walk `DAILY_SERIES_VENUES`. `tradingHoursForVenue` turns the venue into the provider's
+`tradingHours` argument, which `gapfill`, `backfill` and `repair-quarantined` pass on.
+
+- **One grid for both providers.** A day's extended session is 04:00 to the regular close plus
+  four hours: 20:00, or 17:00 on an early-close day (`extendedTradingSession`). Every interval
+  counts from 04:00 and ends at the session close (`aggregateSessionBoundCandles`): 1h bars on the
+  hour (the 09:00 bar spans the open), 4h at 04/08/12/16, 8h at 04/12, 12h at 04 (to 16:00) and 16
+  (to 20:00). This is TradingView's grid, measured on NASDAQ:AAPL on 2026-11-11. Yahoo and SIP must
+  emit the same keys, because the live merge and the upsert replace by exact time.
+- **SIP** binds bars to that session from the Alpaca calendar's regular open and close
+  (`toExtendedTradingSession`; `session_open`/`session_close` are not read), so overnight prints
+  stay out once US trading runs 23/5. 1h-12h build from `30Min`. A bucket settles when it or the
+  session ends: the 16:00 12h bar settles at 20:00.
+- **Yahoo** asks with `includePrePost=true`. 1m-30m read their own interval and 1h-12h re-bucket
+  `30m` bars, because Yahoo's 60m grid restarts at every subsession (a half-hour 09:00 bar, then
+  bars at :30). So without SIP, 1h-12h history reaches back 60 days, not 730.
+  `bindYahooExtendedHoursCandles` takes each day's regular close from `meta.tradingPeriods`
+  ({pre, regular, post}) and keeps only rows on the source grid inside the session. That drops the
+  quote row, which during pre- and post-market is stamped at the wall clock (07:40:07), flat with
+  volume 0. The regular path's `regularMarketTime` tests are not used: outside regular hours that
+  clock is the previous close, and the flat zero-volume 16:00 row it would drop is the first
+  post-market bar. A payload from an exchange outside New York throws.
+- **Volume.** Every Yahoo pre- and post-market bar has volume 0, so a forming extended bar shows 0
+  until SIP replaces the whole row (`ALPACA_SIP_DELAY_MS`, 15 min after it ends). A key outside
+  `STOCK_SYMBOL_PATTERN` (Yahoo only) keeps 0 for good. The Yahoo-over-Yahoo `greatest(volume)` rule
+  covers the venue's regular-session rows too.
 
 ### Provenance ranking
 
@@ -436,6 +477,9 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
 
 ### Candle audits
 
+- Discovery (`discoverAuditJobs`) admits only the five venues `data_quality_jobs` allows. The audit
+  fetches regular sessions, so it must never reach a `stocks_extended` series, and a row of that
+  venue on a discovery page would fail the jobs CHECK and stop discovery for every later symbol.
 - Migration 037 adds series revisions, scanner `source_revision`, token-owned jobs, incidents and
   leases; its triggers precede the inventory bootstrap. The scanner reads the revision before the
   candles, so a racing write leaves its snapshot detectably stale. The bootstrap seeds revision 0

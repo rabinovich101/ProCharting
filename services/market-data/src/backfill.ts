@@ -35,7 +35,9 @@ import {
   dedupeAndSort,
   filterValidProviderCandles,
   isVenue,
+  tradingHoursForVenue,
   venueAllowsNonPositivePrices,
+  venueSupportsInterval,
   type Venue,
 } from './types.ts';
 
@@ -156,6 +158,12 @@ export const parseArgs = (argv: string[]): BackfillArgs => {
   }
   const intervals = requestedIntervals as Interval[];
   if (intervals.length === 0) throw new Error('No valid --intervals given.');
+  const unsupportedIntervals = intervals.filter(
+    (interval) => !venueSupportsInterval(venue, interval),
+  );
+  if (unsupportedIntervals.length > 0) {
+    throw new Error(`--venue=${venue} has no ${unsupportedIntervals.join(', ')} series.`);
+  }
 
   const from = options.has('from') ? parseDateArg(options.get('from')!, '--from') : 0;
   const to = options.has('to') ? parseDateArg(options.get('to')!, '--to') : Date.now();
@@ -261,6 +269,7 @@ export const backfillSeries = async (
         config.fetchTimeoutMs,
         undefined,
         { allowNonPositivePrices: venueAllowsNonPositivePrices(args.venue) },
+        tradingHoursForVenue(args.venue),
       );
       return {
         ...result,

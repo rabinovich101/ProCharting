@@ -26,6 +26,7 @@ import {
 import {
   dedupeAndSort,
   filterValidProviderCandles,
+  tradingHoursForVenue,
   venueAllowsNonPositivePrices,
   type Candle,
   type Venue,
@@ -469,6 +470,7 @@ export const getLakeCandles = async (
             fetchTimeoutMs,
             fetchSignal,
             { allowNonPositivePrices: venueAllowsNonPositivePrices(request.venue) },
+            tradingHoursForVenue(request.venue),
           );
           if (result.degraded) degraded = true;
           request.signal?.throwIfAborted();
