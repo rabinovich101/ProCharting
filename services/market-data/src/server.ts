@@ -54,11 +54,13 @@ import { isInterval, type Interval } from './intervals.ts';
 import { settledCandleBatchEndTime } from './candle-batch-settlement.ts';
 import { config } from './config.ts';
 import {
+  EXTENDED_HOURS_VENUE,
   dedupeAndSort,
   isVenue,
   toTuple,
   validateCandle,
   venueAllowsNonPositivePrices,
+  venueSupportsInterval,
   type Candle,
   type CandleTuple,
   type Venue,
@@ -240,6 +242,14 @@ const parseCandleBatchRequest = (value: unknown): CandleBatchRequest => {
   }
   if (typeof body.interval !== 'string' || !isInterval(body.interval)) {
     throw new CandleBatchValidationError(`Invalid interval "${String(body.interval ?? '')}".`);
+  }
+  if (!venueSupportsInterval(body.venue, body.interval)) {
+    throw new CandleBatchValidationError(`Venue "${body.venue}" has no ${body.interval} series.`);
+  }
+  // The batch settlement cutoff follows the regular session, so it would end an extended series
+  // at the 16:00 close. Nothing reads extended hours in batches.
+  if (body.venue === EXTENDED_HOURS_VENUE) {
+    throw new CandleBatchValidationError(`Venue "${body.venue}" has no batch reads.`);
   }
   if (!Array.isArray(body.symbols)) {
     throw new CandleBatchValidationError('symbols must be an array.');
@@ -681,6 +691,8 @@ const handleCandles = async (db: Db, url: URL, res: http.ServerResponse, signal:
   if (!YAHOO_SYMBOL_PATTERN.test(symbol)) return sendJson(res, 400, { error: 'Invalid symbol.' });
   if (!isInterval(interval))
     return sendJson(res, 400, { error: `Invalid interval "${interval}".` });
+  if (!venueSupportsInterval(venue, interval))
+    return sendJson(res, 400, { error: `Venue "${venue}" has no ${interval} series.` });
 
   let end = Date.now();
   let start: number | undefined;
@@ -756,6 +768,8 @@ const handleIngest = async (db: Db, request: http.IncomingMessage, res: http.Ser
   if (!YAHOO_SYMBOL_PATTERN.test(symbol)) return sendJson(res, 400, { error: 'Invalid symbol.' });
   if (!isInterval(interval))
     return sendJson(res, 400, { error: `Invalid interval "${interval}".` });
+  if (!venueSupportsInterval(venue, interval))
+    return sendJson(res, 400, { error: `Venue "${venue}" has no ${interval} series.` });
 
   let candles: Candle[];
   try {

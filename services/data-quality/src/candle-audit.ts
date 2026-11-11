@@ -16,6 +16,7 @@ import {
 } from '../../market-data/src/intervals.ts';
 import { settledCandleBatchEndTime } from '../../market-data/src/candle-batch-settlement.ts';
 import {
+  ALPACA_SIP_DELAY_MS,
   clampStockHistoryStart,
   fetchStockCandlesForPersistence,
   YAHOO_MAX_REQUEST_SPAN_MS,
@@ -23,6 +24,8 @@ import {
 } from '../../market-data/src/upstream/stocks.ts';
 import {
   dedupeAndSort,
+  EXTENDED_HOURS_VENUE,
+  tradingHoursForVenue,
   validateCandle,
   venueAllowsNonPositivePrices,
   type Candle,
@@ -209,7 +212,10 @@ export const planCandleAuditWindow = (job: CandleAuditJob, now: number): CandleA
   if (job.cursor !== null && (!Number.isSafeInteger(job.cursor) || job.cursor <= 0)) {
     throw new Error('Invalid candle audit cursor.');
   }
-  const retentionStart = Math.max(1, clampStockHistoryStart(job.symbol, job.interval, 1, now));
+  const retentionStart = Math.max(
+    1,
+    clampStockHistoryStart(job.symbol, job.interval, 1, now, tradingHoursForVenue(job.venue)),
+  );
   const intervalMs = INTERVAL_MS[job.interval];
   const calendarPadding =
     job.interval === '1d' ? 1.6 : job.interval === '1w' || job.interval === '1M' ? 1.1 : 6;
@@ -274,7 +280,8 @@ const hasSameCandleValues = (left: Candle, right: Candle): boolean =>
  *
  * A Yahoo row restating a stored Yahoo row of a US stock's intraday interval keeps
  * the larger volume the same way, because Yahoo re-serves the NYSE/Arca minute fifteen
- * minutes back with volume 0 all session. Its prices must still match exactly, and a
+ * minutes back with volume 0 all session; its extended-hours series too, whose pre- and
+ * post-market rows Yahoo serves at volume 0. Its prices must still match exactly, and a
  * stored SIP row is compared exactly: the upsert's rank keeps it whole.
  *
  * A stored SIP daily row whose extremes are narrower than the provider's, with the same open,
@@ -293,7 +300,7 @@ const holdsMergedCandle =
       stored.high >= provider.high &&
       stored.low <= provider.low &&
       stored.volume >= provider.volume) ||
-    (venue === 'stocks' &&
+    ((venue === 'stocks' || venue === EXTENDED_HOURS_VENUE) &&
       interval !== '1d' &&
       interval !== '1w' &&
       interval !== '1M' &&
@@ -411,6 +418,7 @@ export const auditCandleSeries = async (
       options.timeoutMs,
       signal,
       { allowNonPositivePrices: venueAllowsNonPositivePrices(job.venue) },
+      tradingHoursForVenue(job.venue),
     );
     signal.throwIfAborted();
   } catch (error) {
@@ -432,10 +440,14 @@ export const auditCandleSeries = async (
     };
   }
   options.signal?.throwIfAborted();
+  // An extended-hours bar is settled once SIP serves it, its interval plus SIP's delay after it
+  // opens. Until then the live path stores Yahoo's forming bar, which the next poll revises.
   const settledThrough =
     job.venue === 'stocks' || job.venue === 'indices'
       ? settledCandleBatchEndTime(job.interval, options.now, options.now)
-      : options.now - INTERVAL_MS[job.interval];
+      : job.venue === EXTENDED_HOURS_VENUE
+        ? options.now - INTERVAL_MS[job.interval] - ALPACA_SIP_DELAY_MS
+        : options.now - INTERVAL_MS[job.interval];
   const inWindow = batch.candles.filter(
     (candle) => candle.time >= window.start && candle.time <= window.end,
   );

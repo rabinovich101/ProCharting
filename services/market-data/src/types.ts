@@ -1,8 +1,52 @@
-export const VENUES = ['stocks', 'indices', 'forex', 'commodities', 'bonds'] as const;
+export const VENUES = [
+  'stocks',
+  'indices',
+  'forex',
+  'commodities',
+  'bonds',
+  'stocks_extended',
+] as const;
 export type Venue = (typeof VENUES)[number];
 
 export const isVenue = (value: string): value is Venue =>
   (VENUES as readonly string[]).includes(value);
+
+/**
+ * Regular trading hours (09:30-16:00 New York for a US stock) or extended trading hours
+ * (04:00-20:00: pre-market, regular and post-market), TradingView's RTH and ETH sessions.
+ */
+export type TradingHours = 'regular' | 'extended';
+
+/**
+ * A US stock's extended-hours intraday series. It is stored apart from the regular-session
+ * series in `stocks` because the two disagree on every bar that straddles the open: extended
+ * bars anchor at the 04:00 session start (an hourly bar runs 09:00-10:00), regular bars at
+ * 09:30. The scanner, breadth, the session census and the data-quality audits read their own
+ * venue lists, so they never see this one.
+ */
+export const EXTENDED_HOURS_VENUE = 'stocks_extended' satisfies Venue;
+
+export const tradingHoursForVenue = (venue: Venue): TradingHours =>
+  venue === EXTENDED_HOURS_VENUE ? 'extended' : 'regular';
+
+const DAILY_AND_LONGER_INTERVALS: ReadonlySet<string> = new Set(['1d', '1w', '1M']);
+
+/**
+ * Whether a venue holds an interval at all. Extended hours apply to intraday bars only, as on
+ * TradingView, whose daily bars are the same in both sessions; the daily, weekly and monthly
+ * write paths also branch on `venue = 'stocks'` for New York period keys, which an extended
+ * series must never reach.
+ */
+export const venueSupportsInterval = (venue: Venue, interval: string): boolean =>
+  venue !== EXTENDED_HOURS_VENUE || !DAILY_AND_LONGER_INTERVALS.has(interval);
+
+/** The venues the daily repair CLIs walk: every venue that holds daily bars. */
+export const DAILY_SERIES_VENUES: readonly Venue[] = VENUES.filter((venue) =>
+  venueSupportsInterval(venue, '1d'),
+);
+
+export const isDailySeriesVenue = (value: string): value is Venue =>
+  (DAILY_SERIES_VENUES as readonly string[]).includes(value);
 
 /**
  * Venues whose instruments can legitimately print at or below zero, so the

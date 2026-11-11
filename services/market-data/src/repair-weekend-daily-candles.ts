@@ -32,7 +32,12 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { config } from './config.ts';
 import { createDb, logHeldClientErrors, logIdleClientErrors, type Db } from './db.ts';
 import { INTERVAL_MS } from './intervals.ts';
-import { isVenue, VENUES, type SourcedCandle, type Venue } from './types.ts';
+import {
+  DAILY_SERIES_VENUES,
+  isDailySeriesVenue,
+  type SourcedCandle,
+  type Venue,
+} from './types.ts';
 import { isWeekendKeyForNewYorkListing } from './upstream/stocks.ts';
 
 const LOG_PREFIX = '[repair-weekend-daily]';
@@ -173,8 +178,8 @@ export const parseWeekendRepairArgs = (argv: readonly string[]): WeekendRepairCl
     seen.add(name);
     const value = valueParts.join('=');
     if (name === '--apply' && valueParts.length === 0) apply = true;
-    else if (name === '--venue' && isVenue(value)) venue = value;
-    else if (name === '--venue') throw new Error(`--venue must be one of ${VENUES.join(', ')}.`);
+    else if (name === '--venue' && isDailySeriesVenue(value)) venue = value;
+    else if (name === '--venue') throw new Error(`--venue must be one of ${DAILY_SERIES_VENUES.join(', ')}.`);
     else throw new Error(`Unknown or malformed option: ${arg}. Expected --venue=V or --apply.`);
   }
   return { apply, venues: venue ? [venue] : DEFAULT_VENUES };

@@ -40,10 +40,10 @@ import { config } from './config.ts';
 import { createDb, logHeldClientErrors, logIdleClientErrors, type Db } from './db.ts';
 import { INTERVAL_MS } from './intervals.ts';
 import {
-  isVenue,
+  DAILY_SERIES_VENUES,
+  isDailySeriesVenue,
   validateCandle,
   venueAllowsNonPositivePrices,
-  VENUES,
   type Candle,
   type SourcedCandle,
   type Venue,
@@ -285,11 +285,11 @@ export const parseEveningRepairArgs = (argv: readonly string[]): EveningRepairCl
     seen.add(name);
     const value = valueParts.join('=');
     if (name === '--apply' && valueParts.length === 0) apply = true;
-    else if (name === '--venue' && isVenue(value)) venue = value;
-    else if (name === '--venue') throw new Error(`--venue must be one of ${VENUES.join(', ')}.`);
+    else if (name === '--venue' && isDailySeriesVenue(value)) venue = value;
+    else if (name === '--venue') throw new Error(`--venue must be one of ${DAILY_SERIES_VENUES.join(', ')}.`);
     else throw new Error(`Unknown or malformed option: ${arg}. Expected --venue=V or --apply.`);
   }
-  return { apply, venues: venue ? [venue] : VENUES };
+  return { apply, venues: venue ? [venue] : DAILY_SERIES_VENUES };
 };
 
 /** Yahoo's daily payload around the keys. An unlisted contract's `Not Found` body has no rows. */

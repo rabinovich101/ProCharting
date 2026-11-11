@@ -52,7 +52,13 @@ import {
   type DbQueryExecutor,
 } from './db.ts';
 import { INTERVAL_MS } from './intervals.ts';
-import { isVenue, VENUES, type SourcedCandle, type Venue } from './types.ts';
+import {
+  DAILY_SERIES_VENUES,
+  isDailySeriesVenue,
+  isVenue,
+  type SourcedCandle,
+  type Venue,
+} from './types.ts';
 
 const DAY_MS = INTERVAL_MS['1d'];
 const MINUTE_MS = INTERVAL_MS['1m'];
@@ -184,8 +190,8 @@ export const parseDailyRepairArgs = (argv: string[]): DailyRepairCliOptions => {
   }
 
   const venue = options.get('venue');
-  if (venue !== undefined && !isVenue(venue)) {
-    throw new Error(`--venue must be one of ${VENUES.join(', ')}.`);
+  if (venue !== undefined && !isDailySeriesVenue(venue)) {
+    throw new Error(`--venue must be one of ${DAILY_SERIES_VENUES.join(', ')}.`);
   }
 
   return {

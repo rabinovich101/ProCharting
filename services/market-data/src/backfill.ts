@@ -35,7 +35,10 @@ import {
   dedupeAndSort,
   filterValidProviderCandles,
   isVenue,
+  tradingHoursForVenue,
   venueAllowsNonPositivePrices,
+  venueSupportsInterval,
+  type TradingHours,
   type Venue,
 } from './types.ts';
 
@@ -156,6 +159,12 @@ export const parseArgs = (argv: string[]): BackfillArgs => {
   }
   const intervals = requestedIntervals as Interval[];
   if (intervals.length === 0) throw new Error('No valid --intervals given.');
+  const unsupportedIntervals = intervals.filter(
+    (interval) => !venueSupportsInterval(venue, interval),
+  );
+  if (unsupportedIntervals.length > 0) {
+    throw new Error(`--venue=${venue} has no ${unsupportedIntervals.join(', ')} series.`);
+  }
 
   const from = options.has('from') ? parseDateArg(options.get('from')!, '--from') : 0;
   const to = options.has('to') ? parseDateArg(options.get('to')!, '--to') : Date.now();
@@ -194,9 +203,10 @@ export const planTailWindow = (
   from: number,
   to: number,
   now = Date.now(),
+  tradingHours: TradingHours = 'regular',
 ): BackfillWindow | null => {
   const requestedStart = Math.max(from, newestTime - INTERVAL_MS[interval]);
-  const start = clampStockHistoryStart(symbol, interval, requestedStart, now);
+  const start = clampStockHistoryStart(symbol, interval, requestedStart, now, tradingHours);
   if (start >= to) return null;
 
   const maxSpan = Math.min(HISTORY_WINDOW_MS, INTERVAL_MS[interval] * TAIL_WINDOW_BARS);
@@ -261,6 +271,7 @@ export const backfillSeries = async (
         config.fetchTimeoutMs,
         undefined,
         { allowNonPositivePrices: venueAllowsNonPositivePrices(args.venue) },
+        tradingHoursForVenue(args.venue),
       );
       return {
         ...result,
@@ -291,6 +302,7 @@ export const backfillSeries = async (
       interval,
       Math.max(args.from, args.to - initialSpan),
       dependencies.now(),
+      tradingHoursForVenue(args.venue),
     );
     if (start < args.to) {
       const initialResult = await fetchSeriesWindow(start, args.to);
@@ -338,6 +350,7 @@ export const backfillSeries = async (
       args.from,
       args.to,
       dependencies.now(),
+      tradingHoursForVenue(args.venue),
     );
     // A non-contiguous cursor is provenance only. Restarting from newest_time
     // gives the provider a chance to certify the missing range on this run.

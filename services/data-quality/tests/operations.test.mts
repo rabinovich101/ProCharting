@@ -81,10 +81,27 @@ test(
       await db.query(
         `insert into market_candles values ('stocks','EXTERNAL','1d',1000) on conflict do nothing`,
       );
+      const extendedHoursMigration = await readFile(
+        new URL(
+          '../../../infra/supabase/migrations/050_data_quality_extended_hours_venue.sql',
+          import.meta.url,
+        ),
+        'utf8',
+      ).catch(() =>
+        readFile(
+          new URL(
+            '../../../../infra/supabase/migrations/050_data_quality_extended_hours_venue.sql',
+            import.meta.url,
+          ),
+          'utf8',
+        ),
+      );
       await db.query(migration);
       await db.query(migration);
       await db.query(leaseCursorMigration);
       await db.query(leaseCursorMigration);
+      await db.query(extendedHoursMigration);
+      await db.query(extendedHoursMigration);
       await qualitySchemaReady(db);
       assert.equal(
         (
@@ -96,6 +113,13 @@ test(
       );
       await db.query(`insert into market_candles values ('forex','EURUSD=X','1h',2000)`);
       await db.query(`update market_candles set time=3000 where symbol='EURUSD=X'`);
+      // An extended-hours series is audited like any other intraday series it holds, and never
+      // at 1d and up, which belong to the regular session.
+      await db.query(`insert into market_candles values ('stocks_extended','AAPL','1h',4000)`);
+      await db.query(`insert into market_candles values ('stocks_extended','AAPL','1d',4000)`);
+      await db.query(
+        `insert into market_ingestion_state values ('stocks_extended','AAPL','5m') on conflict do nothing`,
+      );
       assert.equal(
         Number(
           (await db.query(`select revision from market_series_revisions where symbol='EURUSD=X'`))
@@ -113,8 +137,18 @@ test(
         [
           { venue: 'forex', symbol: 'EURUSD=X', mode: 'history' },
           { venue: 'forex', symbol: 'EURUSD=X', mode: 'tail' },
+          { venue: 'stocks_extended', symbol: 'AAPL', mode: 'history' },
+          { venue: 'stocks_extended', symbol: 'AAPL', mode: 'tail' },
         ],
         'intraday audits follow ingested series, never the whole catalogue',
+      );
+      assert.deepEqual(
+        (
+          await db.query(`select distinct interval from data_quality_jobs
+            where venue='stocks_extended' order by interval`)
+        ).rows,
+        [{ interval: '1h' }],
+        'an extended-hours series is audited at its stored intraday intervals only',
       );
       const [first, second] = await Promise.all([
         claimAuditJobs(db, 'tail', ['1d', '1h'], 1),

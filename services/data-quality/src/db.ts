@@ -25,6 +25,8 @@ export const discoverAuditJobs = async (
   let added = 0;
   while (!signal?.aborted) {
     const batchStartedAt = performance.now();
+    // Only the venues data_quality_jobs admits (its CHECK, migrations 037 and 050): a row of any
+    // other on a page would fail the CHECK and stop discovery for every symbol after it.
     const page = await db.query<{ venue: string; symbol: string }>(
       `select venue, symbol from (
          select 'stocks' as venue, symbol from public.symbol_directory
@@ -33,7 +35,8 @@ export const discoverAuditJobs = async (
          union select venue, symbol from public.scanner_metrics
          union select venue, symbol from public.market_series_revisions
        ) instruments
-       where ($1::text is null or (venue, symbol) > ($1, $2::text))
+       where venue in ('stocks', 'indices', 'forex', 'commodities', 'bonds', 'stocks_extended')
+         and ($1::text is null or (venue, symbol) > ($1, $2::text))
        order by venue, symbol limit 100`,
       [cursor?.venue ?? null, cursor?.symbol ?? null],
     );
@@ -46,13 +49,15 @@ export const discoverAuditJobs = async (
        from jsonb_to_recordset($1::jsonb) as instruments(venue text, symbol text)
        cross join unnest($2::text[]) timeframe
        cross join unnest(array['tail','history']) mode
-       where timeframe = any($3::text[])
+       -- An extended-hours series is intraday only (1d and up are the regular session's).
+       where (instruments.venue <> 'stocks_extended' or timeframe not in ('1d', '1w', '1M'))
+         and (timeframe = any($3::text[])
          or exists (select 1 from public.market_series_revisions revision
            where (revision.venue, revision.symbol, revision.interval)
              = (instruments.venue, instruments.symbol, timeframe))
          or exists (select 1 from public.market_ingestion_state state
            where (state.venue, state.symbol, state.interval)
-             = (instruments.venue, instruments.symbol, timeframe))
+             = (instruments.venue, instruments.symbol, timeframe)))
        on conflict do nothing`,
       [JSON.stringify(page.rows), intervals, catalogueIntervals],
     );

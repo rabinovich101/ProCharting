@@ -115,6 +115,8 @@ test(
         '024_market_candles_period_unique.sql',
         '037_data_quality.sql',
         '048_data_quality_lease_cursor.sql',
+        '049_market_candles_extended_hours_venue.sql',
+        '050_data_quality_extended_hours_venue.sql',
       ]) {
         await db.query(
           await readFile(
@@ -134,6 +136,64 @@ test(
             'select time,close,source_provider from public.market_candles order by time',
           )
         ).rows;
+
+      await context.test(
+        "an extended-hours series is rewritten onto the provider's split-adjusted basis",
+        async () => {
+          await reset();
+          const extendedJob: CandleAuditJob = {
+            venue: 'stocks_extended',
+            symbol: 'SPLIT',
+            interval: '5m',
+            mode: 'tail',
+            cursor: null,
+          };
+          // Pre-market SIP rows stored at 100; after a 10:1 split SIP serves them at 10.
+          const times = [now - 5 * 60 * minute, now - 5 * 60 * minute + 5 * minute];
+          const onBasis = (close: number) =>
+            times.map((time) => ({
+              ...candle(time, close),
+              open: close,
+              high: close + 1,
+              low: close - 1,
+              sourceProvider: 'alpaca_sip' as const,
+            }));
+          await upsertCandlesDetailed(
+            db,
+            extendedJob.venue,
+            extendedJob.symbol,
+            extendedJob.interval,
+            onBasis(100),
+          );
+          const window = planCandleAuditWindow(extendedJob, now);
+          const result = await auditCandleSeries(
+            db,
+            extendedJob,
+            { now, timeoutMs: 1000 },
+            {
+              ...defaultCandleAuditIo,
+              fetch: async () => ({
+                candles: onBasis(10),
+                provider: 'alpaca',
+                providers: ['alpaca'],
+                degraded: false,
+                coverageStart: window.start,
+                coverageEnd: window.end,
+              }),
+              recordCoverage: undefined,
+            },
+          );
+          assert.equal(result.status, 'repaired');
+          assert.equal(result.details.defectCount, 2);
+          assert.deepEqual(
+            (await stored()).map((row) => [Number(row.close), row.source_provider]),
+            [
+              [10, 'alpaca_sip'],
+              [10, 'alpaca_sip'],
+            ],
+          );
+        },
+      );
 
       await context.test(
         'a provider response older than an intervening ingestion is discarded',
