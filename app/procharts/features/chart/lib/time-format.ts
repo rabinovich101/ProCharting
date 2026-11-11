@@ -169,8 +169,9 @@ export const formatZonedTime = (timestamp: number, timeZone: string = DEFAULT_CH
   return `${pad2(hour)}:${pad2(minute)}`;
 };
 
-export const formatCountdown = (timeframe: string, candleOpenTime: number) => {
-  const remainingMs = candleOpenTime + timeframeToMilliseconds(timeframe) - Date.now();
+/** Time left until `candleCloseTime`, the forming bar's close; empty once it has passed. */
+export const formatCountdown = (candleCloseTime: number) => {
+  const remainingMs = candleCloseTime - Date.now();
   if (!Number.isFinite(remainingMs) || remainingMs <= 0) return '';
 
   const totalSeconds = Math.floor(remainingMs / 1000);

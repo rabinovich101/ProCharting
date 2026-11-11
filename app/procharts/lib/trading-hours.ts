@@ -32,10 +32,20 @@ export const isExtendedHoursTimeframe = (timeframe: string): boolean =>
  */
 const US_LISTING_TICKER_PATTERN = /^[A-Z]{1,5}(?:\.([A-Z]))?$/;
 const FOREIGN_LISTING_SUFFIXES: ReadonlySet<string> = new Set(['F', 'L', 'T', 'V']);
+/**
+ * US class shares whose class letter is one of those suffixes: McCormick's voting shares trade on
+ * the NYSE as MKC.V (the lake reads them from Yahoo's MKC-V). The only one among the lake's dot keys.
+ */
+const US_LISTINGS_WITH_FOREIGN_SUFFIX: ReadonlySet<string> = new Set(['MKC.V']);
 
 export const isUsListingTicker = (ticker: string): boolean => {
   const match = ticker.match(US_LISTING_TICKER_PATTERN);
-  return match !== null && (match[1] === undefined || !FOREIGN_LISTING_SUFFIXES.has(match[1]));
+  return (
+    match !== null &&
+    (match[1] === undefined ||
+      !FOREIGN_LISTING_SUFFIXES.has(match[1]) ||
+      US_LISTINGS_WITH_FOREIGN_SUFFIX.has(ticker))
+  );
 };
 
 /**

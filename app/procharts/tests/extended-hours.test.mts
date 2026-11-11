@@ -7,6 +7,7 @@ import {
   getPaneSessionOpenMinutes,
   getPreviousRegularSessionClose,
   getUsEquityMarketSession,
+  isRegularSessionBar,
   paneCanShowExtendedHours,
   symbolHasExtendedTradingHours,
 } from '../features/chart/lib/extended-hours.ts';
@@ -17,7 +18,7 @@ import { effectiveTradingHours, isUsListingTicker } from '../lib/trading-hours.t
 const HOUR = 60 * 60 * 1000;
 
 test('extended hours exist for US stock listings on intraday timeframes only', () => {
-  for (const ticker of ['AAPL', 'F', 'BRK.B', 'AAC.U', 'GOOGL']) {
+  for (const ticker of ['AAPL', 'F', 'BRK.B', 'AAC.U', 'GOOGL', 'MKC.V']) {
     assert.equal(isUsListingTicker(ticker), true, ticker);
   }
   // Index, futures, forex and the Yahoo spellings of foreign listings.
@@ -251,4 +252,63 @@ test('the band painter fills one rect per run of pre- or post-market bars, edge 
   assert.equal(calls[0]!.x, 18);
   assert.equal(calls[0]!.x + calls[0]!.width, 49);
   assert.equal(calls[1]!.x + calls[1]!.width, calls[2]!.x);
+});
+
+test('sessions hold across the weekends the clocks change', () => {
+  const cases: Array<[string, string]> = [
+    // Spring forward, Sunday 2026-03-08. Friday is still EST, so its post-market runs past 00:00 UTC.
+    ['2026-03-07T00:30:00Z', 'post'], // 19:30 EST Friday
+    ['2026-03-07T01:00:00Z', 'closed'], // 20:00 EST Friday
+    ['2026-03-09T07:59:00Z', 'closed'], // 03:59 EDT Monday
+    ['2026-03-09T08:00:00Z', 'pre'], // 04:00 EDT Monday
+    ['2026-03-09T13:30:00Z', 'regular'], // 09:30 EDT Monday
+    // Fall back, Sunday 2026-11-01. Friday is still EDT, so its post-market ends at 00:00 UTC.
+    ['2026-10-30T23:59:00Z', 'post'], // 19:59 EDT Friday
+    ['2026-10-31T00:00:00Z', 'closed'], // 20:00 EDT Friday
+    ['2026-11-02T08:59:00Z', 'closed'], // 03:59 EST Monday
+    ['2026-11-02T09:00:00Z', 'pre'], // 04:00 EST Monday
+    ['2026-11-02T14:30:00Z', 'regular'], // 09:30 EST Monday
+  ];
+  for (const [time, session] of cases) {
+    assert.equal(getUsEquityMarketSession(Date.parse(time)), session, time);
+  }
+});
+
+test('a regular-session bar opens at or after 09:30 and ends by the close', () => {
+  const at = (date: string, hour: number, minute = 0) =>
+    Date.parse(`${date}T${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:00-05:00`);
+  const cases: Array<[string, number, number, boolean]> = [
+    ['1m 15:59', at('2026-11-10', 15, 59), 60_000, true],
+    ['30m 09:30', at('2026-11-10', 9, 30), 30 * 60_000, true],
+    ['1h 15:00', at('2026-11-10', 15), HOUR, true],
+    ['4h 12:00', at('2026-11-10', 12), 4 * HOUR, true],
+    ['1h 09:00 spans the open', at('2026-11-10', 9), HOUR, false],
+    ['8h 12:00 runs into post-market', at('2026-11-10', 12), 8 * HOUR, false],
+    ['4h 12:00 after an early close', at('2026-11-27', 12), 4 * HOUR, false],
+    ['1m 16:00', at('2026-11-10', 16), 60_000, false],
+  ];
+  for (const [label, time, intervalMs, expected] of cases) {
+    assert.equal(isRegularSessionBar(time, intervalMs), expected, label);
+  }
+});
+
+test('the previous regular close is exact or absent, never a midday or post-market price', () => {
+  const closeOn = (date: string, hour: number, minute = 0) =>
+    Date.parse(`${date}T${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:00-05:00`);
+  // 8h bars (04:00-12:00, 12:00-20:00) never end at the close.
+  const eightHour = extendedBars(['2026-11-09', '2026-11-10'], 8 * HOUR);
+  assert.equal(getPreviousRegularSessionClose(eightHour, eightHour.length - 1, 8 * HOUR), null);
+  // After the 13:00 early close no 4h or 12h bar ends at the close.
+  for (const intervalMs of [4 * HOUR, 12 * HOUR]) {
+    const bars = extendedBars(['2026-11-27', '2026-11-30'], intervalMs);
+    assert.equal(getPreviousRegularSessionClose(bars, bars.length - 1, intervalMs), null);
+  }
+  // A thin stock with no trades in its last regular minutes: the last regular bar is the close.
+  const thin = extendedBars(['2026-11-09', '2026-11-10'], 60_000).filter(
+    (bar) => bar.time < closeOn('2026-11-09', 15, 58) || bar.time >= closeOn('2026-11-09', 16),
+  );
+  assert.equal(
+    getPreviousRegularSessionClose(thin, thin.length - 1, 60_000),
+    closeOn('2026-11-09', 15, 57),
+  );
 });

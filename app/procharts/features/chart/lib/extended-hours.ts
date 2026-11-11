@@ -7,7 +7,7 @@ import {
 import type { MarketSession } from '../components/market-session';
 import type { Candle } from '../types/market';
 import { getSymbolSessionOpenMinutes, getSymbolVenue, stripExchangePrefix } from './symbol-venue';
-import { getZonedParts } from './timezones';
+import { getTimeZoneOffsetMinutes } from './timezones';
 
 /** What names a pane's series: its symbol, its timeframe and the session it reads. */
 export interface PaneSeries {
@@ -40,6 +40,8 @@ export const paneCanShowExtendedHours = ({ symbol, timeframe }: PaneSeries): boo
 
 const NEW_YORK = 'America/New_York';
 const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
 const PRE_MARKET_OPEN_MINUTES = 4 * 60;
 const REGULAR_OPEN_MINUTES = 9 * 60 + 30;
 const REGULAR_CLOSE_MINUTES = 16 * 60;
@@ -63,24 +65,47 @@ const isEarlyCloseDay = (year: number, month: number, day: number): boolean => {
   return day === thanksgiving + 1;
 };
 
-const regularCloseMinutes = (year: number, month: number, day: number): number =>
-  isEarlyCloseDay(year, month, day) ? EARLY_CLOSE_MINUTES : REGULAR_CLOSE_MINUTES;
-
-const classifyUsEquityBar = (time: number): MarketSession => {
-  const { year, month, day, hour, minute } = getZonedParts(time, NEW_YORK);
-  const minutes = hour * 60 + minute;
-  const close = regularCloseMinutes(year, month, day);
-  if (minutes < PRE_MARKET_OPEN_MINUTES) return 'closed';
-  if (minutes < REGULAR_OPEN_MINUTES) return 'pre';
-  if (minutes < close) return 'regular';
-  if (minutes < close + POST_MARKET_LENGTH_MINUTES) return 'post';
-  return 'closed';
+/**
+ * New York's offset from UTC for the UTC day `time` falls in, read once per day at 12:00 UTC.
+ * US clocks change at 02:00 on a Sunday, when no session runs, so the offset holds for every bar
+ * of a trading day, including a winter post-market bar after 00:00 UTC (its UTC day is a
+ * Tuesday-Saturday, which no change starts on). One lookup per day keeps time-zone work out of
+ * the per-bar paths: the band painter classes every visible bar on every frame.
+ */
+const newYorkOffsetByUtcDay = new Map<number, number>();
+const getNewYorkOffsetMs = (time: number): number => {
+  const utcDay = Math.floor(time / DAY_MS);
+  let offset = newYorkOffsetByUtcDay.get(utcDay);
+  if (offset === undefined) {
+    offset = getTimeZoneOffsetMinutes(NEW_YORK, utcDay * DAY_MS + 12 * HOUR_MS) * MINUTE_MS;
+    newYorkOffsetByUtcDay.set(utcDay, offset);
+  }
+  return offset;
 };
 
-// The band painter classes every visible bar on every frame, up to `MAX_VISIBLE_BARS`. Its own
-// cache keeps those lookups out of `getZonedParts`' smaller one, which the time axis relies on.
-const SESSION_CACHE_LIMIT = 50_000;
-const sessionByBarTime = new Map<number, MarketSession>();
+const regularCloseByNewYorkDay = new Map<number, number>();
+const getRegularCloseMinutes = (newYorkDay: number): number => {
+  let close = regularCloseByNewYorkDay.get(newYorkDay);
+  if (close === undefined) {
+    const date = new Date(newYorkDay * DAY_MS);
+    close = isEarlyCloseDay(date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate())
+      ? EARLY_CLOSE_MINUTES
+      : REGULAR_CLOSE_MINUTES;
+    regularCloseByNewYorkDay.set(newYorkDay, close);
+  }
+  return close;
+};
+
+/** A moment's New York day: its midnight, the minutes since, and that day's regular close. */
+const getNewYorkClock = (time: number) => {
+  const offset = getNewYorkOffsetMs(time);
+  const newYorkDay = Math.floor((time + offset) / DAY_MS);
+  return {
+    dayStart: newYorkDay * DAY_MS - offset,
+    minutes: Math.floor((time + offset - newYorkDay * DAY_MS) / MINUTE_MS),
+    closeMinutes: getRegularCloseMinutes(newYorkDay),
+  };
+};
 
 /**
  * The session a US stock bar belongs to, by its open in New York time: pre-market from 04:00,
@@ -88,15 +113,26 @@ const sessionByBarTime = new Map<number, MarketSession>();
  * same way, so the 09:00 hourly bar, which runs to 10:00, is pre-market.
  */
 export const getUsEquityMarketSession = (time: number): MarketSession => {
-  const cached = sessionByBarTime.get(time);
-  if (cached !== undefined) return cached;
-  const session = classifyUsEquityBar(time);
-  if (sessionByBarTime.size >= SESSION_CACHE_LIMIT) {
-    const oldest = sessionByBarTime.keys().next().value;
-    if (oldest !== undefined) sessionByBarTime.delete(oldest);
-  }
-  sessionByBarTime.set(time, session);
-  return session;
+  const { minutes, closeMinutes } = getNewYorkClock(time);
+  if (minutes < PRE_MARKET_OPEN_MINUTES) return 'closed';
+  if (minutes < REGULAR_OPEN_MINUTES) return 'pre';
+  if (minutes < closeMinutes) return 'regular';
+  if (minutes < closeMinutes + POST_MARKET_LENGTH_MINUTES) return 'post';
+  return 'closed';
+};
+
+/**
+ * Whether a bar lies wholly inside the regular session: it opens at 09:30 or later and ends by
+ * the close. The 12:00 8h bar opens in the regular session but carries post-market prints until
+ * 20:00, so it is not one.
+ */
+export const isRegularSessionBar = (openTime: number, intervalMs: number): boolean => {
+  const { dayStart, minutes, closeMinutes } = getNewYorkClock(openTime);
+  return (
+    minutes >= REGULAR_OPEN_MINUTES &&
+    minutes < closeMinutes &&
+    openTime + intervalMs <= dayStart + closeMinutes * MINUTE_MS
+  );
 };
 
 /**
@@ -108,18 +144,13 @@ export const getPaneSessionOpenMinutes = (pane: PaneSeries): number | undefined 
     ? PRE_MARKET_OPEN_MINUTES
     : getSymbolSessionOpenMinutes(pane.symbol);
 
-/** New York midnight of the day `time` falls on. Trading days have no daylight-saving switch. */
-const getNewYorkDayStart = (time: number): number => {
-  const { hour, minute, second } = getZonedParts(time, NEW_YORK);
-  return time - ((hour * 60 + minute) * 60 + second) * 1_000 - (time % 1_000);
-};
-
 /**
  * The previous regular-session close of an extended-hours series, for its previous-close line and
- * last-day change: the close of the last bar, on the latest New York date before the anchor bar's,
- * that ends by that date's regular close. A post-market print is not the previous close. Exact
- * wherever a bar ends at the close (1m to 4h, and 12h on a full day); an 8h series reads its 12:00
- * bar, and a 12h series has none after an early close.
+ * last-day change, or null when its bars do not hold it. It is the close of the bar that ends at
+ * the regular close on the latest New York date before the anchor bar's, or of the last regular
+ * bar before that close when the closing minutes had no trades. A post-market print never stands
+ * in for it, and neither does a bar that spans the close (8h's 12:00, a 4h or 12h bar after an
+ * early close), whose close is a later price.
  */
 export const getPreviousRegularSessionClose = (
   candles: readonly Candle[],
@@ -128,7 +159,7 @@ export const getPreviousRegularSessionClose = (
 ): number | null => {
   const anchor = candles[anchorIndex];
   if (!anchor) return null;
-  const anchorDayStart = getNewYorkDayStart(anchor.time);
+  const anchorDayStart = getNewYorkClock(anchor.time).dayStart;
   let index = anchorIndex - 1;
   while (index >= 0 && (candles[index]?.time ?? Number.NEGATIVE_INFINITY) >= anchorDayStart) {
     index -= 1;
@@ -136,13 +167,16 @@ export const getPreviousRegularSessionClose = (
   const previousDayBar = candles[index];
   if (!previousDayBar) return null;
 
-  const previousDayStart = getNewYorkDayStart(previousDayBar.time);
-  const { year, month, day } = getZonedParts(previousDayBar.time, NEW_YORK);
-  const regularClose = previousDayStart + regularCloseMinutes(year, month, day) * MINUTE_MS;
+  const { dayStart, closeMinutes } = getNewYorkClock(previousDayBar.time);
+  const regularClose = dayStart + closeMinutes * MINUTE_MS;
   for (; index >= 0; index -= 1) {
     const candle = candles[index];
-    if (!candle || candle.time < previousDayStart) return null;
-    if (candle.time + intervalMs <= regularClose) return candle.close;
+    if (!candle || candle.time < dayStart) return null;
+    // The bar's own end, not one capped at the session close: capped, the 12:00 8h bar would
+    // seem to end there.
+    const end = candle.time + intervalMs;
+    if (end === regularClose) return candle.close;
+    if (end < regularClose && getUsEquityMarketSession(candle.time) === 'regular') return candle.close;
   }
   return null;
 };
@@ -153,10 +187,7 @@ export const getPreviousRegularSessionClose = (
  * 04:00 the next day.
  */
 export const getExtendedHoursCandleCloseTime = (openTime: number, intervalMs: number): number => {
-  const { year, month, day, hour, minute, second } = getZonedParts(openTime, NEW_YORK);
-  const minutesIntoDay = hour * 60 + minute;
-  const sessionCloseMinutes = regularCloseMinutes(year, month, day) + POST_MARKET_LENGTH_MINUTES;
-  const sessionClose =
-    openTime + (sessionCloseMinutes - minutesIntoDay) * MINUTE_MS - second * 1_000 - (openTime % 1_000);
+  const { dayStart, closeMinutes } = getNewYorkClock(openTime);
+  const sessionClose = dayStart + (closeMinutes + POST_MARKET_LENGTH_MINUTES) * MINUTE_MS;
   return Math.min(openTime + intervalMs, Math.max(openTime, sessionClose));
 };

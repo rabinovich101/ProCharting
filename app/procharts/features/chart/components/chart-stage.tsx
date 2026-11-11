@@ -218,7 +218,8 @@ interface ChartStageProps<TPane extends ChartStagePane> {
   getPaneStackRowOrder: (paneIndex: number) => readonly string[];
   getPaneStackSizes: (paneIndex: number) => ChartPaneStackSize[];
   getPaneTimeScaleOwnerRowId: (paneIndex: number) => string;
-  getPreviousSessionClose: (candles: Candle[], timeframe: string) => number | null;
+  /** The previous close a pane's line and label read; the menu offers them only when it exists. */
+  getPanePreviousClose: (pane: TPane) => number | null;
   getSelectedDrawingStateLabel: (paneIndex: number) => string;
   getValidMaximizedPaneRowId: (paneIndex: number) => string | null;
   getVisibleOscillatorIndicatorsForPane: (paneIndex: number) => ActiveIndicator[];
@@ -375,7 +376,7 @@ export function ChartStage<TPane extends ChartStagePane>({
   getPaneStackRowOrder,
   getPaneStackSizes,
   getPaneTimeScaleOwnerRowId,
-  getPreviousSessionClose,
+  getPanePreviousClose,
   getSelectedDrawingStateLabel,
   getValidMaximizedPaneRowId,
   getVisibleOscillatorIndicatorsForPane,
@@ -661,7 +662,7 @@ export function ChartStage<TPane extends ChartStagePane>({
               pane.manualPriceRange === null && pane.lockedPriceToBarRatio === null;
             const scaleSettingsOpen = scaleSettingsPaneIndex === paneIndex;
             const hasPreviousSessionClose =
-              getPreviousSessionClose(pane.candles, pane.timeframe) !== null;
+              getPanePreviousClose(pane) !== null;
 
             return (
               <ChartPane

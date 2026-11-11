@@ -94,8 +94,12 @@ export interface ChartChromePaintEnv extends ChartGridPaintEnv {
   priceScaleBase: number;
   priceDecimals: number;
 
-  timeframe: string;
   latestCandle: Candle | null;
+  /**
+   * When the newest bar closes, which the countdown counts to: its interval's end, or the session
+   * close for an extended-hours bar that the session ends first (the 16:00 12h bar, at 20:00).
+   */
+  latestCandleCloseTime: number | null;
   currentPriceY: number;
   currentPriceColor: string;
   currentPriceInside: boolean;
@@ -241,8 +245,8 @@ export const drawPriceAxisLabels = ({
   priceScaleMode,
   priceScaleBase,
   priceDecimals,
-  timeframe,
   latestCandle,
+  latestCandleCloseTime,
   currentPriceY,
   currentPriceColor,
   currentPriceInside,
@@ -288,9 +292,10 @@ export const drawPriceAxisLabels = ({
     priceScaleAppearance.showLastPriceLabel &&
     currentPriceInside
   ) {
-    const countdown = priceScaleAppearance.showCountdown
-      ? formatCountdown(timeframe, latestCandle!.time)
-      : '';
+    const countdown =
+      priceScaleAppearance.showCountdown && latestCandleCloseTime !== null
+        ? formatCountdown(latestCandleCloseTime)
+        : '';
     axisLabels.push({
       id: 'last-price',
       targetY: currentPriceY,
@@ -482,7 +487,12 @@ export const drawAxisFrameAndTicks = (
 
       const labelText = formatTime(label.time);
       const labelWidth = ctx.measureText(labelText).width + 18;
-      const labelX = clamp(label.x - labelWidth / 2, chartArea.left, chartArea.left + chartArea.width - labelWidth);
+      // Like the tick labels, a badge stops short of the RTH/ETH switch in the strip.
+      const labelX = clamp(
+        label.x - labelWidth / 2,
+        chartArea.left,
+        (timeLabelLimitX ?? chartArea.left + chartArea.width) - labelWidth
+      );
       const labelY = timeScaleArea.top + 4;
 
       drawAxisBadge(ctx, {
@@ -514,6 +524,7 @@ export const drawCrosshair = ({
   rightAxisWidth,
   priceAxisMetrics,
   priceOwnsTimeScale,
+  timeLabelLimitX,
   priceScaleMode,
   priceScaleBase,
   priceDecimals,
@@ -606,7 +617,7 @@ export const drawCrosshair = ({
       const labelX = clamp(
         crosshairPosition.x - timeLabelWidth / 2,
         chartArea.left,
-        chartArea.left + chartArea.width - timeLabelWidth
+        (timeLabelLimitX ?? chartArea.left + chartArea.width) - timeLabelWidth
       );
       drawAxisBadge(ctx, {
         x: labelX,

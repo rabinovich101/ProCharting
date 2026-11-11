@@ -488,8 +488,9 @@ import {
   getExtendedHoursCandleCloseTime,
   getPaneSessionOpenMinutes,
   getPreviousRegularSessionClose,
-  getUsEquityMarketSession,
+  isRegularSessionBar,
   paneCanShowExtendedHours,
+  symbolHasExtendedTradingHours,
   type PaneSeries,
 } from '@/features/chart/lib/extended-hours';
 import {
@@ -1647,6 +1648,20 @@ const getPreviousSessionClose = (candles: Candle[], timeframe: string): number |
   return null;
 };
 
+/**
+ * The close a pane's previous-close line, its label and the price-scale menu's previous-close
+ * options all read: on an extended-hours pane the previous regular close, never a post-market
+ * print, and none when its bars do not hold one.
+ */
+const getPanePreviousClose = (pane: PaneSeries & { candles: Candle[] }): number | null =>
+  getEffectiveTradingHours(pane) === 'extended'
+    ? getPreviousRegularSessionClose(
+        pane.candles,
+        pane.candles.length - 1,
+        timeframeToMilliseconds(pane.timeframe),
+      )
+    : getPreviousSessionClose(pane.candles, pane.timeframe);
+
 const prepareCanvasForDraw = (canvas: HTMLCanvasElement, rect: DOMRect): CanvasDrawSize => {
   const dpr = Math.max(1, window.devicePixelRatio || 1);
   const widthPixels = Math.max(1, Math.ceil(rect.width * dpr));
@@ -2367,6 +2382,21 @@ const paneCandleSeriesKey = (series: PaneSeries) => {
 /** The read one pane is currently making: its series, plus the refresh that asked for it. */
 const paneCandleLoadSignature = (pane: PaneSeries & { refreshNonce: number }) =>
   `${paneCandleSeriesKey(pane)}\u0000${pane.refreshNonce}`;
+
+/**
+ * Whether `pane` still shows the read `requested` was made for: the same symbol, timeframe and
+ * refresh, and the same effective session. A session change is a new read but not a refresh, so
+ * the session is compared itself rather than bumping `refreshNonce`, which every source keyed by
+ * the refresh (S/R, the session volume profile) would reload for.
+ */
+const isSamePaneRead = (
+  pane: PaneSeries & { refreshNonce: number },
+  requested: PaneSeries & { refreshNonce: number },
+) =>
+  pane.symbol === requested.symbol &&
+  pane.timeframe === requested.timeframe &&
+  pane.refreshNonce === requested.refreshNonce &&
+  getEffectiveTradingHours(pane) === getEffectiveTradingHours(requested);
 
 /**
  * The RTH/ETH switch's box in the time-scale strip, restated from `.chart-session-switch`: its
@@ -3456,15 +3486,19 @@ function ChartWorkspaceContent() {
     if (!replay || !replayTruncated) return chartPanes;
 
     return chartPanes.map((pane) => {
-      const subBarKey = replay.updateInterval
-        ? getReplaySubBarKey(
-            pane.symbol,
-            pane.timeframe,
-            replay.updateInterval,
-            replay.cursorTime!,
-            getEffectiveTradingHours(pane),
-          )
-        : null;
+      // Keyed by the bar the cursor falls in, as the sub-bar fetch keys it. After the series is
+      // read again on another grid (a session switch), the cursor time is no longer a bar time.
+      const cursorBar = pane.candles[findReplayCursorIndex(pane.candles, replay.cursorTime!)];
+      const subBarKey =
+        replay.updateInterval && cursorBar
+          ? getReplaySubBarKey(
+              pane.symbol,
+              pane.timeframe,
+              replay.updateInterval,
+              cursorBar.time,
+              getEffectiveTradingHours(pane),
+            )
+          : null;
       const candles = getReplayCandles(
         pane.candles,
         replay,
@@ -4453,9 +4487,10 @@ function ChartWorkspaceContent() {
   // recording: `470.07` was 2026-08-31's daily close and `470.52` was the last
   // settled weekly close, each shown for a moment as if it were the price now.
   //
-  // An extended-hours pane qualifies only while its forming bar is a regular-session one: the
-  // watchlist's Last stays the regular price, as on TradingView, and a pre- or post-market
-  // print must not replace it.
+  // An extended-hours pane qualifies only while its forming bar lies wholly inside the regular
+  // session: the watchlist's Last stays the regular price, as on TradingView, and a pre- or
+  // post-market print must not replace it. A bar that opens regular but runs past the close (8h's
+  // 12:00, a 4h bar after an early close) carries post-market prints, so it does not qualify.
   const liveLastBySymbol = useMemo(() => {
     const live: Record<string, number> = {};
     for (const pane of chartPanes) {
@@ -4463,7 +4498,7 @@ function ChartWorkspaceContent() {
       if (
         latest &&
         getEffectiveTradingHours(pane) === 'extended' &&
-        getUsEquityMarketSession(latest.time) !== 'regular'
+        !isRegularSessionBar(latest.time, timeframeToMilliseconds(pane.timeframe))
       ) {
         continue;
       }
@@ -5243,14 +5278,19 @@ function ChartWorkspaceContent() {
         ? benchmarkCandles[getBenchmarkSeriesKey(pane.timeframe, pane.refreshNonce)]
         : undefined;
       const terminalCandle = pane.candles[pane.candles.length - 1];
+      // The bar the cursor falls in, as `displayPanes` and the sub-bar fetch key it.
+      const replayCursorBar =
+        replay && replay.cursorTime !== null
+          ? pane.candles[findReplayCursorIndex(pane.candles, replay.cursorTime)]
+          : undefined;
       const subBars =
-        replay?.updateInterval && replay.cursorTime !== null
+        replay?.updateInterval && replayCursorBar
           ? replaySubBars[
               getReplaySubBarKey(
                 pane.symbol,
                 pane.timeframe,
                 replay.updateInterval,
-                replay.cursorTime,
+                replayCursorBar.time,
                 getEffectiveTradingHours(pane),
               )
             ]
@@ -5723,7 +5763,10 @@ function ChartWorkspaceContent() {
     );
   });
   const paneMarketRequestKey = chartPanes
-    .map((pane, index) => `${index}:${pane.symbol}:${pane.timeframe}:${pane.refreshNonce}`)
+    .map(
+      (pane, index) =>
+        `${index}:${pane.symbol}:${pane.timeframe}:${getEffectiveTradingHours(pane)}:${pane.refreshNonce}`,
+    )
     .join('|');
   // Changes only when a pane's history requirement changes, so adding a long-period study
   // triggers a top-up while a colour tweak does not.
@@ -6286,7 +6329,13 @@ function ChartWorkspaceContent() {
       ctx.stroke();
 
       ctx.textAlign = 'center';
-      const timeLabelLimitX = getTimeLabelLimitX(pane, canvasWidth, rightAxisWidth);
+      // The switch is drawn only while no indicator row is maximized (chart-stage.tsx), so with this
+      // row maximized there is nothing to stop short of.
+      const maximizedRowId = getValidMaximizedPaneRowId(paneIndex);
+      const timeLabelLimitX =
+        maximizedRowId === null || maximizedRowId === PRICE_PANE_STACK_ID
+          ? getTimeLabelLimitX(pane, canvasWidth, rightAxisWidth)
+          : null;
       timeTicks.forEach((tick) => {
         const emphasized = tick.emphasis !== 'none';
         ctx.font = getCanvasFont(axisFontSize, getUiFontStack(), emphasized ? '600' : '400');
@@ -6302,7 +6351,11 @@ function ChartWorkspaceContent() {
 
         const labelText = formatAxisTimeLabel(label.time, timeframe, resolvedTimeZone);
         const labelWidth = ctx.measureText(labelText).width + 18;
-        const labelX = clamp(label.x - labelWidth / 2, chartArea.left, chartArea.left + chartArea.width - labelWidth);
+        const labelX = clamp(
+          label.x - labelWidth / 2,
+          chartArea.left,
+          (timeLabelLimitX ?? chartArea.left + chartArea.width) - labelWidth
+        );
         const labelY = timeScaleTop + 4;
 
         drawAxisBadge(ctx, {
@@ -6329,7 +6382,7 @@ function ChartWorkspaceContent() {
         const labelX = clamp(
           crosshairPosition.x - timeLabelWidth / 2,
           chartArea.left,
-          chartArea.left + chartArea.width - timeLabelWidth
+          (timeLabelLimitX ?? chartArea.left + chartArea.width) - timeLabelWidth
         );
         drawAxisBadge(ctx, {
           x: labelX,
@@ -6984,12 +7037,9 @@ function ChartWorkspaceContent() {
         ) {
           return pane;
         }
-        const next = { ...pane, symbol, timeframe: stored.timeframe, tradingHours };
-        // A read already started for the same symbol and timeframe must not land on the other
-        // session's pane, so a session change is a new read.
-        return getEffectiveTradingHours(next) === getEffectiveTradingHours(pane)
-          ? next
-          : { ...next, refreshNonce: pane.refreshNonce + 1 };
+        // The load guards compare the session, so a read already started for the other session
+        // cannot land on this pane.
+        return { ...pane, symbol, timeframe: stored.timeframe, tradingHours };
       }),
     );
     // Mount only: later layout changes belong to the restore and the layout menu.
@@ -8303,7 +8353,9 @@ function ChartWorkspaceContent() {
       ) {
         const paneIndex = activePaneIndexRef.current;
         const pane = livePaneStatesRef.current[paneIndex];
-        if (pane) {
+        // Only where the choice means something, as Settings › Session allows it: a crypto or
+        // index pane keeps its stored session rather than flipping it unseen.
+        if (pane && symbolHasExtendedTradingHours(pane.symbol)) {
           setPaneTradingHours(paneIndex, pane.tradingHours === 'extended' ? 'regular' : 'extended');
         }
         event.preventDefault();
@@ -8510,9 +8562,7 @@ function ChartWorkspaceContent() {
         candleSeriesAuthorityTracker.isCurrent(seriesKey, load.authorityGeneration);
 
       updatePaneState(index, (pane) =>
-        pane.symbol === requestPane.symbol &&
-        pane.timeframe === requestPane.timeframe &&
-        pane.refreshNonce === requestPane.refreshNonce
+        isSamePaneRead(pane, requestPane)
           ? {
               ...pane,
               loading: pane.candles.length === 0,
@@ -8555,9 +8605,7 @@ function ChartWorkspaceContent() {
             current.map((pane, paneIndex) => {
               if (
                 paneIndex !== loadPaneIndex ||
-                pane.symbol !== requestPane.symbol ||
-                pane.timeframe !== requestPane.timeframe ||
-                pane.refreshNonce !== requestPane.refreshNonce ||
+                !isSamePaneRead(pane, requestPane) ||
                 !isCurrentLoad()
               ) {
                 return pane;
@@ -8630,9 +8678,7 @@ function ChartWorkspaceContent() {
               if (!isCurrentLoad() || !confirmationBatch.confirmed) {
                 if (isCurrentLoad()) {
                   updatePaneState(loadPaneIndex, (pane) =>
-                    pane.symbol === requestPane.symbol &&
-                    pane.timeframe === requestPane.timeframe &&
-                    pane.refreshNonce === requestPane.refreshNonce
+                    isSamePaneRead(pane, requestPane)
                       ? {
                           ...pane,
                           candlesConfirmed: false,
@@ -8655,9 +8701,7 @@ function ChartWorkspaceContent() {
                 setChartPanes((current) =>
                   current.map((pane, paneIndex) =>
                     paneIndex === loadPaneIndex &&
-                    pane.symbol === requestPane.symbol &&
-                    pane.timeframe === requestPane.timeframe &&
-                    pane.refreshNonce === requestPane.refreshNonce &&
+                    isSamePaneRead(pane, requestPane) &&
                     isCurrentLoad()
                       ? {
                           ...pane,
@@ -8685,9 +8729,7 @@ function ChartWorkspaceContent() {
                 current.map((pane, paneIndex) => {
                   if (
                     paneIndex !== loadPaneIndex ||
-                    pane.symbol !== requestPane.symbol ||
-                    pane.timeframe !== requestPane.timeframe ||
-                    pane.refreshNonce !== requestPane.refreshNonce ||
+                    !isSamePaneRead(pane, requestPane) ||
                     !isCurrentLoad()
                   ) {
                     return pane;
@@ -8717,9 +8759,7 @@ function ChartWorkspaceContent() {
             } catch (confirmationError) {
               if (isAbortError(confirmationError) || !isCurrentLoad()) return;
               updatePaneState(loadPaneIndex, (pane) =>
-                pane.symbol === requestPane.symbol &&
-                pane.timeframe === requestPane.timeframe &&
-                pane.refreshNonce === requestPane.refreshNonce
+                isSamePaneRead(pane, requestPane)
                   ? {
                       ...pane,
                       candlesConfirmed: false,
@@ -8736,9 +8776,7 @@ function ChartWorkspaceContent() {
           setChartPanes((current) =>
             current.map((pane, index) =>
               index === loadPaneIndex &&
-              pane.symbol === requestPane.symbol &&
-              pane.timeframe === requestPane.timeframe &&
-              pane.refreshNonce === requestPane.refreshNonce
+              isSamePaneRead(pane, requestPane)
                 ? pane.candlesConfirmed
                   ? { ...pane, loading: false, error: null }
                   : {
@@ -14305,10 +14343,7 @@ function ChartWorkspaceContent() {
     canvas.dataset.priceScaleLastPriceFillColor = currentPriceColor;
     const currentPriceInside =
       currentPriceY >= chartArea.top && currentPriceY <= chartArea.top + chartArea.height;
-    const previousSessionClose =
-      getEffectiveTradingHours(pane) === 'extended'
-        ? getPreviousRegularSessionClose(candles, candles.length - 1, intervalMs)
-        : getPreviousSessionClose(candles, timeframe);
+    const previousSessionClose = getPanePreviousClose(pane);
     const previousSessionCloseY =
       previousSessionClose === null ? null : priceToY(previousSessionClose);
     const visibleHigh = maxOf(visibleIndexedCandles.map(({ candle }) => candle.high));
@@ -14344,14 +14379,25 @@ function ChartWorkspaceContent() {
       priceAxisMetrics,
       axisFontSize,
       priceOwnsTimeScale,
-      timeLabelLimitX: getTimeLabelLimitX(pane, canvasWidth, rightAxisWidth),
+      // The switch shows unless an indicator row is maximized, which hides this pane anyway.
+      timeLabelLimitX:
+        getValidMaximizedPaneRowId(paneIndex) === null ||
+        getValidMaximizedPaneRowId(paneIndex) === PRICE_PANE_STACK_ID
+          ? getTimeLabelLimitX(pane, canvasWidth, rightAxisWidth)
+          : null,
       paneShowVolume,
       priceScaleAppearance,
       priceScaleMode,
       priceScaleBase,
       priceDecimals,
-      timeframe,
       latestCandle,
+      // Regular bars keep counting to open + interval; an extended bar the session ends first
+      // counts to that close.
+      latestCandleCloseTime: latestCandle
+        ? getEffectiveTradingHours(pane) === 'extended'
+          ? getExtendedHoursCandleCloseTime(latestCandle.time, intervalMs)
+          : latestCandle.time + intervalMs
+        : null,
       currentPriceY,
       currentPriceColor,
       currentPriceInside,
@@ -15106,7 +15152,8 @@ function ChartWorkspaceContent() {
   /**
    * The RTH/ETH choice for one pane (DESIGN.md § Session switch). A pane whose bars do not
    * change with it (1D, a crypto symbol) only records the choice; any other opens the other
-   * series, under a new refresh so a read already started for the old one cannot land.
+   * series. The load guards compare the session (`isSamePaneRead`), so a read already started
+   * for the old one cannot land.
    */
   const setPaneTradingHours = (paneIndex: number, tradingHours: TradingHours) => {
     const pane = livePaneStatesRef.current[paneIndex];
@@ -15120,7 +15167,7 @@ function ChartWorkspaceContent() {
       const updated = { ...current, tradingHours };
       return getEffectiveTradingHours(updated) === getEffectiveTradingHours(current)
         ? updated
-        : { ...openPaneSeries(updated, {}), refreshNonce: current.refreshNonce + 1 };
+        : openPaneSeries(updated, {});
     });
   };
   const toggleHeaderPanel = (panel: HeaderPanelKey) => {
@@ -17052,7 +17099,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
         getPaneStackRowOrder={getPaneStackRowOrder}
         getPaneStackSizes={getPaneStackSizes}
         getPaneTimeScaleOwnerRowId={getPaneTimeScaleOwnerRowId}
-        getPreviousSessionClose={getPreviousSessionClose}
+        getPanePreviousClose={getPanePreviousClose}
         getSelectedDrawingStateLabel={getSelectedDrawingStateLabel}
         getValidMaximizedPaneRowId={getValidMaximizedPaneRowId}
         getVisibleOscillatorIndicatorsForPane={getVisibleOscillatorIndicatorsForPane}
