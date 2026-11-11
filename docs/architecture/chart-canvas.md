@@ -67,6 +67,17 @@ modals need no `stopImmediatePropagation()`. **Outside-pointer is broadcast** to
 purpose; handlers scope themselves to their container. Handlers live in a ref, so a new closure per
 render does not re-register mid-keypress. `tests/e2e/dismiss-layer.spec.ts` pins both halves.
 
+A menu gives Escape no handler of its own. One that closes the menu unregisters its layer before
+the key reaches `document` (React flushes the discrete update in between), so the stack hands the
+key to the base sweep, which disarms the drawing tool. Every other key stops in the menu's own
+`onKeyDown`: React handles a portal's events at its container (`.chart-terminal`), so
+`stopPropagation()` there keeps them from the workspace's `document` hotkeys (E arms a drawing
+tool, Delete removes the selected drawing, Ctrl/Cmd+Z undoes). The session menu, the price-scale
+menu and the chart context menu follow this; a flyout portalled beside its menu rather than inside
+its React tree (Chart template) needs the rule again. A flyout that closes only itself (the
+price-scale Labels and Lines) handles its Escape and stops it. `extended-hours.spec.ts` and
+`chart-context-menu.spec.ts` pin it with a drawing tool armed.
+
 Wheel zoom is a native `{ passive: false }` listener because React's root wheel and touch listeners
 are passive, so `preventDefault()` in `onWheel` is a no-op. Touch panning stays on those React
 handlers, never calls `preventDefault()` and relies on `touch-action: none`.

@@ -119,6 +119,9 @@ analysis area ([chart-widget-bar.md](chart-widget-bar.md#metrics-menu); the view
   panes without a live price range get no clicked-price state; the guard reads current canvas
   bounds. `ChartStage` keeps only menu state and routes actions to existing owners; order rows
   never simulate execution.
+- The menu is a popup layer of the dismiss stack, its only Escape path. Its key handler and the
+  Chart template flyout's (a sibling portal, so its keys never reach the menu's) stop every other
+  key, so the chart's hotkeys (E, R, Delete, Ctrl/Cmd+Z) do not act while focus is in the menu.
 - Removing a pane's indicators is one history entry. It deletes that pane's drawings on every
   removed indicator, shared ones included, and the pane-owned indicators; a legacy shared
   `ActiveIndicator` instead gets the pane added to `excludedPaneIndexes`, so sibling panes keep

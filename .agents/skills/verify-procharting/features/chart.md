@@ -8,6 +8,16 @@ must continue to describe the selected market as saved layouts and data arrive.
 - `chart-touch-navigation`: on a touch screen the zoom/scroll/reset bar is hidden until a finger
   touches the pane, fades 3s after the last lift, and a two-finger double tap resets the view.
   See [Touch navigation bar](#touch-navigation-bar).
+- `chart-menu-keys-and-layers`: the price-scale gear's menu (`Price scale settings for pane N`,
+  flyouts `Price scale labels` and `Price scale lines`) and the chart context menu (`Chart actions
+  for …`, flyout `Chart template actions`) keep every key but Escape, so E does not arm the
+  Extended line tool from them (`data-active-drawing-tool` on the price canvas stays empty), and
+  Escape closes the menu through the dismiss stack without disarming an armed tool (a flyout's
+  Escape steps back to its row). The gear (`.chart-scale-settings`, z-index 30) sits under the
+  replay dialogs' backdrop, the content-tool overlay and the phone widget drawer: with Replay >
+  Select starting point > Date… open, `elementFromPoint` at its centre is `.header-modal-backdrop`.
+  Run `chart-context-menu.spec.ts`. Sign in for the key checks: signed out the drawing tools are
+  disabled, so an E check passes whatever the menu does.
 - `chart-daily-quote-change`: selected-symbol details keep the daily snapshot's
   change across chart timeframes. See [daily stock percentage](watchlists.md#daily-stock-percentage)
   for `stock-daily-change.spec.ts` and the separate provider-route coverage.

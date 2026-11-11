@@ -528,15 +528,16 @@ needs production access or a live session to confirm.
 - [ ] Native financials charts under a large Dynamic Type size: positioned chart text should keep
   its size and legends scale; the Simulator check ran at the default size only. Source: Financials
   Phase 7 wave 6, Review.
-- [ ] The price-scale gear's anchor (`.chart-scale-settings`, z-index 72) paints over the phone
+- [x] The price-scale gear's anchor (`.chart-scale-settings`, z-index 72) paints over the phone
   widget drawer, the content-tool overlay and the replay dialogs' backdrop (all 60), and takes
   clicks and taps through them. Its menu is portalled now (z 73), so the anchor no longer needs to
   clear 60; the session switch beside it uses 30. Source: Extended trading hours PR 2 menu review
-  (2026-11-11).
-- [ ] With focus in the price-scale menu or the chart context menu, printable keys and Delete reach
+  (2026-11-11). Done 2026-11-11: z-index 30 (entry "Chart: the price-scale gear under overlays").
+- [x] With focus in the price-scale menu or the chart context menu, printable keys and Delete reach
   the chart's hotkeys (E and R arm drawing tools, Delete removes the selected drawing): they stop
   only the arrows (or nothing). The session menu keeps every key but Escape. Source: Extended
-  trading hours PR 2 menu review (2026-11-11).
+  trading hours PR 2 menu review (2026-11-11). Done 2026-11-11: both menus and their flyouts keep
+  every key but Escape (same entry).
 
 ### Market data: lake and data-quality reliability
 
@@ -17604,3 +17605,38 @@ Open after PR 2 (an extended pane reads these from the regular series):
   6. The open menu stayed put when the switch moved with the price scale's width (no resize or
      scroll event). It is re-placed every frame while open.
   The gear shares 5, and it and the chart context menu share part of 1; both are in Open items.
+
+# Chart: the price-scale gear under overlays, menu keys kept from the chart's hotkeys (2026-11-11)
+
+Two bugs the review of the RTH/ETH session menu (PR #711) found in the controls beside it, the two
+Open items it added under "Chart, watchlist and indicators: correctness". Branch
+`claude/xenodochial-haibt-b3faec`, built on #711's head (`4f03edda`) and rebased onto `main` once
+#711 lands.
+
+1. `.chart-scale-settings` (the gear's anchor, z-index 72) paints over the phone widget drawer, the
+   content-tool overlay and the replay dialogs' backdrop (all 60) and takes clicks and taps through
+   them. Its menu is portalled into `.chart-terminal` at 73, so the anchor needs to clear only the
+   pane's chrome: 30, the session switch's layer.
+2. With focus in the price-scale menu or the chart context menu, printable keys and Delete reach the
+   workspace's `document` hotkeys: E arms Extended line, R Ray, Delete/Backspace removes the
+   selected drawing, Ctrl/Cmd+Z undoes. As in the session menu, every key but Escape stops in the
+   menu, and Escape goes only through the dismiss stack.
+
+## Checklist
+
+- [x] `.chart-scale-settings` z-index 72 → 30.
+- [x] `handleScaleSettingsMenuKeyDown`: stop every key but Escape; drop its own Escape branch (the
+      popup layer's `onEscape` closes the menu and returns focus to the gear). The Labels and Lines
+      flyouts are React children of the menu, so their other keys reach it; their own Escape (back
+      to the parent row, propagation stopped) stays.
+- [x] Chart context menu: `handleMenuKeyDown` and the Chart template flyout's handler (a sibling
+      portal, not a child of the menu) stop every key but Escape.
+- [x] e2e: the gear under the replay dialog's backdrop (`elementFromPoint`); E in the gear menu, a
+      gear flyout, the context menu and the template flyout leaves `data-active-drawing-tool`
+      empty; Escape in the gear menu keeps an armed tool. Mutation-check each fix site.
+- [x] Rewrite the July 2026 assertion that the gear's anchor outranks the widget bar (it held the
+      menu then): the portalled menu outranks the widget bar, the anchor sits under it.
+- [ ] Verify with Playwright and Selenium: the gear at rest still takes clicks (scale right, left,
+      390px); the replay backdrop, phone drawer and content-tool overlay cover it.
+- [x] Docs: DESIGN.md (the layer), chart-controls.md, chart-workspace.md § Chart context menu, the
+      verify feature map; check off the two Open items.

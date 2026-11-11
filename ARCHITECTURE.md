@@ -118,7 +118,8 @@ The product chart does not use the `@procharting/core` library. It paints its ow
   only when marked dirty.
   [chart-canvas.md](docs/architecture/chart-canvas.md#chart-render-loop-contract)
 - **One dismiss stack.** Click-outside and Escape go through `lib/useDismissLayer.ts`, not
-  per-surface listeners.
+  per-surface listeners; a chart menu stops every other key, so the chart's hotkeys cannot fire
+  from it.
   [chart-canvas.md](docs/architecture/chart-canvas.md#dismiss-layer-contract)
 - **Migrations stay compatible with the previous release**, because they run while it still
   serves. [deploy-and-infra.md](docs/architecture/deploy-and-infra.md)
