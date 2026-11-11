@@ -348,11 +348,16 @@ Data: [chart-data-loading.md](chart-data-loading.md#extended-trading-hours-sessi
   portalled into `.chart-terminal`, so a small pane cannot clip it. The menu is placed by the
   price-scale menu's rule from the button's rect and its own measured size (above, right edges
   aligned; below on a pane too short for it; both edges clamped, under the top bar) and re-placed
-  on resize and scroll. It is a popup layer of the dismiss stack (`useDismissLayer`), so Escape and
-  outside presses close it without the workspace sweep; Tab and Shift+Tab return focus to the
-  button and move on from there. The button's accessible name starts with its text
-  (`RTH: Regular trading hours, pane N`). The pane's generic other-control rule already keeps a
-  tap on it from revealing the touch navigation bar.
+  every frame while open, because the button moves with the price scale's width without any
+  resize or scroll event. It is a popup layer of the dismiss stack (`useDismissLayer`) and that is
+  its only Escape path, so Escape and outside presses close it without the workspace sweep; Tab and
+  Shift+Tab return focus to the button and move on from there. Every other key stays in the menu,
+  so the chart's hotkeys (E, R, Delete, Ctrl/Cmd+Z) cannot fire from it; focus moving to another
+  control closes it; a focused button that unmounts (an undo back to a symbol without extended
+  hours) hands focus to its pane's price canvas. The button's accessible name starts with its text
+  (`RTH: Regular trading hours, pane N`). Its z-index (30) keeps it over the pane's chrome and
+  under the drawers, overlays and modal backdrops (60). The pane's generic other-control rule
+  already keeps a tap on it from revealing the touch navigation bar.
 - **Other entry points.** Settings › Symbol › Session (`chart-settings-dialog.tsx`, disabled with a
   title and an `aria-describedby` note for a symbol without extended hours) and Alt+Shift+E for the
   active pane, both through `setPaneTradingHours`.

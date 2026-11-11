@@ -102,9 +102,11 @@ const installMarketMocks = async (page: Page, options: { echoSession: boolean })
       });
     }
     if (url.pathname.endsWith('/search')) {
-      return route.fulfill({
-        json: { results: [{ symbol: SYMBOL, name: 'Apple Inc.', exchange: 'NASDAQ' }] },
-      });
+      // A London listing has no extended hours, so it has no switch.
+      const results = url.searchParams.get('q')?.toLowerCase().startsWith('vod')
+        ? [{ symbol: 'VOD.L', name: 'Vodafone Group Plc', exchange: 'LSE' }]
+        : [{ symbol: SYMBOL, name: 'Apple Inc.', exchange: 'NASDAQ' }];
+      return route.fulfill({ json: { results } });
     }
     if (url.pathname === '/api/indicators') return route.fulfill({ json: { indicators: [] } });
     return route.fulfill({ json: { tickers: [] } });
@@ -237,6 +239,103 @@ test('the session menu closes on a chart click, on Escape without disarming a dr
   await expect(sessionSwitch).not.toBeFocused();
   await page.keyboard.press('Tab');
   await expect(sessionSwitch).toBeFocused();
+});
+
+test('the session menu keeps its keys, stays on its switch, and hands focus on when the switch goes', async ({
+  page,
+}) => {
+  await signInAsTestUser(page);
+  await installMarketMocks(page, { echoSession: true });
+  const canvas = await openHourlyChart(page);
+  const sessionSwitch = page.getByRole('button', { name: 'RTH: Regular trading hours, pane 1' });
+  const anySwitch = page.getByRole('button', { name: /trading hours, pane 1$/ });
+  const menu = page.getByRole('menu', { name: 'Session' });
+  const checkedItem = menu.getByRole('menuitemradio', { name: 'Regular' });
+
+  // E is the chart's Extended line hotkey; pressed in the menu it stays there.
+  await sessionSwitch.focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(checkedItem).toBeFocused();
+  await page.keyboard.press('e');
+  await expect(menu).toBeVisible();
+  await expect(canvas).toHaveAttribute('data-active-drawing-tool', '');
+
+  // A click on the eyebrow keeps focus in the menu, so Shift+Tab still closes it.
+  await menu.locator('.chart-session-menu-eyebrow').click();
+  expect(
+    await page.evaluate(() => document.activeElement?.closest('.chart-session-menu') !== null),
+  ).toBe(true);
+  await page.keyboard.press('Shift+Tab');
+  await expect(menu).toHaveCount(0);
+
+  // With focus back on the open menu's switch, ArrowDown enters the menu and Tab away closes it.
+  await sessionSwitch.click();
+  await expect(checkedItem).toBeFocused();
+  await sessionSwitch.focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(checkedItem).toBeFocused();
+  await sessionSwitch.focus();
+  await page.keyboard.press('Tab');
+  await expect(menu).toHaveCount(0);
+  await expect(sessionSwitch).not.toBeFocused();
+
+  // The open menu follows its switch when the pane moves with no resize or scroll event, as it
+  // does when the price scale's width changes (the chart rewrites that width on its next draw, so
+  // a stylesheet rule stands in for it here).
+  await sessionSwitch.click();
+  await expect(menu).toBeVisible();
+  const before = await sessionSwitch.boundingBox();
+  const mover = await page.addStyleTag({ content: '.chart-layout-cell { margin-right: 120px; }' });
+  await expect
+    .poll(async () => {
+      const [switchBox, menuBox] = await Promise.all([sessionSwitch.boundingBox(), menu.boundingBox()]);
+      return Boolean(
+        before &&
+          switchBox &&
+          menuBox &&
+          Math.abs(switchBox.x - before.x) > 50 &&
+          Math.abs(switchBox.x + switchBox.width - (menuBox.x + menuBox.width)) < 0.01,
+      );
+    })
+    .toBe(true);
+  await mover.evaluate((node) => node.parentNode?.removeChild(node));
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+
+  // An undo back to a symbol without extended hours removes the focused switch; focus goes to
+  // the pane's chart rather than the page.
+  const selectStock = async (query: string, option: RegExp) => {
+    await page.getByRole('button', { name: 'Symbol search' }).click();
+    await page.getByRole('tab', { name: 'Stocks' }).click();
+    await page.getByLabel('Search symbols').fill(query);
+    await page.getByRole('option', { name: option }).click();
+  };
+  await selectStock('VOD', /VOD\.L.*Vodafone/i);
+  await expect(anySwitch).toHaveCount(0);
+  await selectStock('AAPL', /AAPL.*Apple Inc/i);
+  await expect(sessionSwitch).toBeVisible();
+  await sessionSwitch.focus();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(anySwitch).toHaveCount(0);
+  await expect(page.locator('[data-pane-row="price"] canvas.chart-canvas')).toBeFocused();
+});
+
+test('a modal backdrop covers the session switch', async ({ page }) => {
+  await signInAsTestUser(page);
+  await installMarketMocks(page, { echoSession: true });
+  await openHourlyChart(page);
+  const sessionSwitch = page.getByRole('button', { name: 'RTH: Regular trading hours, pane 1' });
+  await page.getByRole('button', { name: 'Bar replay' }).click();
+  await page.getByRole('button', { name: 'Select starting point' }).click();
+  await page.getByRole('menuitemradio', { name: 'Date…' }).click();
+  await expect(page.getByRole('dialog', { name: 'Select date' })).toBeVisible();
+  const box = await sessionSwitch.boundingBox();
+  if (!box) throw new Error('The session switch has no box.');
+  const topmost = await page.evaluate(
+    ([x, y]) => document.elementFromPoint(x, y)?.className ?? '',
+    [box.x + box.width / 2, box.y + box.height / 2],
+  );
+  expect(topmost).toContain('header-modal-backdrop');
 });
 
 test('a server that does not echo the extended session fails the read instead of painting regular bars', async ({

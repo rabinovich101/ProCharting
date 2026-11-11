@@ -1311,6 +1311,7 @@ components:
     position: "in the pane's time-scale strip, right edge 6px left of the price-scale column (left of the price-scale corner's gear), bottom 4px of the strip, as the gear; the strip's tick labels stop short of it"
     visibility: "rendered only while the pane can show extended hours: a US stock on an intraday timeframe"
     shortcut: "Alt+Shift+E toggles the active pane"
+    layer: "z-index 30: over the pane's own chrome (active-cell border 20, pane controls 28), under the floating drawing toolbar (38), the widget bar (40) and the phone drawer, overlays and modal backdrops (60)"
   session-switch-hover:
     backgroundColor: "{colors.surface-2}"
     textColor: "{colors.text-strong}"
@@ -1326,7 +1327,8 @@ components:
     eyebrow: "Session ({menu-eyebrow})"
     rows: "Regular, Extended ({menu-item} with the check column; the current one {menu-item-active})"
     rowFocused: "2px solid {colors.focus-ring} outline, inset (-2px offset), over the row's own fill, so focus shows on the checked row too"
-    placement: "opens upward, right edge on the switch's right edge; below the switch when it does not fit above and there is more room below (a short top-row pane); kept 8px inside the viewport and below the top bar, as the price-scale menu is"
+    placement: "opens upward, right edge on the switch's right edge; below the switch when it does not fit above and there is more room below (a short top-row pane); kept 8px inside the viewport and below the top bar, as the price-scale menu is; re-placed every frame while open, so it stays on the switch when the price scale's width moves it"
+    keyboard: "arrows, Home and End move between the rows; Escape (the dismiss stack) closes it; Tab and Shift+Tab close it and go on from the switch; other keys stay in it; focus moving to another control closes it"
   chart-session-band:
     preColor: "{colors.chart-session-pre}"
     postColor: "{colors.chart-session-post}"

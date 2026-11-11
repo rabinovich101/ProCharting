@@ -8033,7 +8033,10 @@ button.watchlist-advanced-row:hover {
   bottom: 4px;
   position: absolute;
   right: calc(var(--chart-price-axis-width, 64px) + 6px);
-  z-index: 72;
+  /* Over the pane's own chrome (the active-cell border 20, the pane controls 28), under the
+   * floating drawing toolbar (38), the widget bar (40) and the phone drawer, overlays and modal
+   * backdrops (60), so none of them shows it through or loses a tap to it. */
+  z-index: 30;
 }
 
 .chart-price-scale-left .chart-session-switch-anchor {

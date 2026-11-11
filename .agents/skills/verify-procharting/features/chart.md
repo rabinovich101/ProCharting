@@ -204,7 +204,8 @@ and this feature's parity captures are in `design/qa/2026-11-11-eth/`.
   gear; its menu is `menu` "Session" with `menuitemradio` Regular and Extended, opened above the
   switch (below it on a pane too short for it). The menu is a popup layer of the dismiss stack:
   Escape closes it without disarming the drawing tool, a chart click closes it, and Tab or
-  Shift+Tab leaves it from the switch's place. Alt+Shift+E toggles the active pane. Settings › Symbol ›
+  Shift+Tab leaves it from the switch's place; other keys stay in it (E does not arm the Extended
+  line tool). A modal backdrop covers the switch. Alt+Shift+E toggles the active pane. Settings › Symbol ›
   Session is the same choice. The price canvas's `data-session-bands` reads `pre:N post:M` (bands
   painted) and is absent on a regular pane.
 - **Expect:** the 1h read carries `session=extended` and its response `x-candle-session:

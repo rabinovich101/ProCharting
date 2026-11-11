@@ -528,6 +528,15 @@ needs production access or a live session to confirm.
 - [ ] Native financials charts under a large Dynamic Type size: positioned chart text should keep
   its size and legends scale; the Simulator check ran at the default size only. Source: Financials
   Phase 7 wave 6, Review.
+- [ ] The price-scale gear's anchor (`.chart-scale-settings`, z-index 72) paints over the phone
+  widget drawer, the content-tool overlay and the replay dialogs' backdrop (all 60), and takes
+  clicks and taps through them. Its menu is portalled now (z 73), so the anchor no longer needs to
+  clear 60; the session switch beside it uses 30. Source: Extended trading hours PR 2 menu review
+  (2026-11-11).
+- [ ] With focus in the price-scale menu or the chart context menu, printable keys and Delete reach
+  the chart's hotkeys (E and R arm drawing tools, Delete removes the selected drawing): they stop
+  only the arrows (or nothing). The session menu keeps every key but Escape. Source: Extended
+  trading hours PR 2 menu review (2026-11-11).
 
 ### Market data: lake and data-quality reliability
 
@@ -17575,3 +17584,20 @@ Open after PR 2 (an extended pane reads these from the regular series):
   Accepted: after a rollback a relay without the session drops ETH tokens (60 s stream cooldown,
   or a pane read as live without streamed bars until the connection cycles); it fails closed and
   heals, see chart-data-loading.md "Deploy skew".
+- Second adversarial review, of the reworked menu (keyboard and assistive technology, placement,
+  React lifecycle; 11 agents): 8 findings confirmed, 6 distinct, none refuted. All fixed, each with
+  an e2e step that fails without it (mutation-checked):
+  1. Keys typed in the menu reached the chart's hotkeys: E armed the Extended line tool, Delete
+     removed the selected drawing, Ctrl/Cmd+Z undid. The menu keeps every key but Escape.
+  2. Focus could leave the open menu without closing it: a click on the eyebrow dropped focus to
+     the page, and with focus back on the switch the arrows did nothing and Tab left the menu open.
+     The menu takes focus itself (`tabIndex=-1`), the switch's arrows enter an open menu, and focus
+     moving to another control closes it.
+  3. A focused switch that unmounted (an undo back to a symbol without extended hours) dropped
+     focus to the page. Focus goes to the pane's price canvas.
+  4. The gallery still named the switch `Session: Regular`. It uses the new names.
+  5. The switch's z-index 72, copied from the gear, painted it over the phone drawer, the
+     content-tool overlay and the replay dialogs' backdrop (60), clickable through them. It is 30.
+  6. The open menu stayed put when the switch moved with the price scale's width (no resize or
+     scroll event). It is re-placed every frame while open.
+  The gear shares 5, and it and the chart context menu share part of 1; both are in Open items.

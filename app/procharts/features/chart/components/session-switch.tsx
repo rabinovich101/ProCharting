@@ -75,6 +75,9 @@ const placeMenu = (trigger: HTMLElement, menu: HTMLElement): MenuPlacement => {
 /** Laid out at the viewport's corner, unseen, until its size is known. */
 const MEASURING_STYLE: CSSProperties = { left: 0, top: 0, visibility: 'hidden' };
 
+const focusCheckedItem = (items: ReadonlyArray<HTMLButtonElement | null>) =>
+  items.find((item) => item?.getAttribute('aria-checked') === 'true')?.focus();
+
 interface SessionSwitchProps {
   paneIndex: number;
   tradingHours: TradingHours;
@@ -127,10 +130,12 @@ export function SessionSwitch({ paneIndex, tradingHours, onSelect, style }: Sess
     },
   });
 
-  // Placed before the first paint from its measured size, and again when a resize or a scroller
-  // moves the switch.
+  // Placed before the first paint from its measured size, then again every frame while open: the
+  // switch moves with the price-scale width, which the chart rewrites as its labels change, with
+  // no resize or scroll event to say so.
   useLayoutEffect(() => {
     if (!open) return;
+    let frame = 0;
     const positionMenu = () => {
       const trigger = triggerRef.current;
       const menu = menuRef.current;
@@ -145,21 +150,39 @@ export function SessionSwitch({ paneIndex, tradingHours, onSelect, style }: Sess
           : next,
       );
     };
-    positionMenu();
-    window.addEventListener('resize', positionMenu);
-    window.addEventListener('scroll', positionMenu, { capture: true, passive: true });
-    return () => {
-      window.removeEventListener('resize', positionMenu);
-      window.removeEventListener('scroll', positionMenu, true);
+    const followSwitch = () => {
+      positionMenu();
+      frame = window.requestAnimationFrame(followSwitch);
     };
+    positionMenu();
+    frame = window.requestAnimationFrame(followSwitch);
+    return () => window.cancelAnimationFrame(frame);
   }, [open]);
 
   useEffect(() => {
-    if (!isPlaced) return;
-    itemRefs.current.find((item) => item?.getAttribute('aria-checked') === 'true')?.focus();
+    if (isPlaced) focusCheckedItem(itemRefs.current);
   }, [isPlaced]);
 
+  // A focused switch or row that unmounts (an undo back to a symbol without extended hours) would
+  // drop focus to the page; it goes to the pane's chart instead. Runs before React removes them.
+  useLayoutEffect(() => {
+    const trigger = triggerRef.current;
+    return () => {
+      const focused = document.activeElement;
+      if (!trigger || !focused) return;
+      if (!trigger.contains(focused) && !document.getElementById(menuId)?.contains(focused)) return;
+      trigger
+        .closest('.chart-layout-cell')
+        ?.querySelector<HTMLElement>('[data-pane-row="price"] canvas.chart-canvas')
+        ?.focus();
+    };
+  }, [menuId]);
+
   const handleMenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    // Escape belongs to the dismiss stack. Every other key stays in the menu, so the chart's
+    // hotkeys (E arms a drawing tool, Delete removes the selected drawing) cannot fire from it.
+    if (event.key === 'Escape') return;
+    event.stopPropagation();
     const items = itemRefs.current.filter((item): item is HTMLButtonElement => item !== null);
     const focusedIndex = items.findIndex((item) => item === document.activeElement);
     if (event.key === 'Tab') {
@@ -176,7 +199,18 @@ export function SessionSwitch({ paneIndex, tradingHours, onSelect, style }: Sess
   };
 
   return (
-    <div className="chart-session-switch-anchor" style={style}>
+    <div
+      className="chart-session-switch-anchor"
+      style={style}
+      // The menu is portalled, but its focus events reach here through React. Focus moving to a
+      // control outside the switch and the menu closes it.
+      onBlur={(event) => {
+        const next = event.relatedTarget;
+        if (!open || !(next instanceof Node)) return;
+        if (triggerRef.current?.contains(next) || menuRef.current?.contains(next)) return;
+        close(false);
+      }}
+    >
       <button
         ref={triggerRef}
         type="button"
@@ -190,7 +224,8 @@ export function SessionSwitch({ paneIndex, tradingHours, onSelect, style }: Sess
         onKeyDown={(event) => {
           if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
           event.preventDefault();
-          setOpen(true);
+          if (open) focusCheckedItem(itemRefs.current);
+          else setOpen(true);
         }}
       >
         {current.badge}
@@ -203,6 +238,8 @@ export function SessionSwitch({ paneIndex, tradingHours, onSelect, style }: Sess
             className="chart-session-menu"
             role="menu"
             aria-label="Session"
+            // Focusable, so a click on the eyebrow or between the rows keeps focus in the menu.
+            tabIndex={-1}
             style={placement ?? MEASURING_STYLE}
             onKeyDown={handleMenuKeyDown}
           >
