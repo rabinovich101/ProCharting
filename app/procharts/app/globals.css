@@ -8077,20 +8077,23 @@ button.watchlist-advanced-row:hover {
   outline-offset: 1px;
 }
 
-/* The `menu` recipe, opening upward with its right edge on the switch's. Its own class, not
- * `.toolbar-menu`, which phone-width rules turn into a sheet under the top bar. */
+/* The `menu` recipe, opening upward with its right edge on the switch's (`SessionSwitch` sets
+ * right, bottom and max-height from the switch's rect; the menu is portalled into the terminal so
+ * a small pane cannot clip it). Its own class, not `.toolbar-menu`, which phone-width rules turn
+ * into a sheet under the top bar. */
 .chart-session-menu {
   background: color-mix(in srgb, var(--surface-1) 97%, #000000);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
-  bottom: calc(100% + 6px);
   box-shadow: var(--shadow-menu);
   display: grid;
   gap: 2px;
   min-width: 198px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 5px;
-  position: absolute;
-  right: 0;
+  position: fixed;
+  z-index: 73;
 }
 
 .chart-session-menu-eyebrow {

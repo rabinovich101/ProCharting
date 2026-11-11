@@ -489,6 +489,7 @@ import {
   getPaneSessionOpenMinutes,
   getPreviousRegularSessionClose,
   getUsEquityMarketSession,
+  paneCanShowExtendedHours,
   type PaneSeries,
 } from '@/features/chart/lib/extended-hours';
 import {
@@ -2366,6 +2367,29 @@ const paneCandleSeriesKey = (series: PaneSeries) => {
 /** The read one pane is currently making: its series, plus the refresh that asked for it. */
 const paneCandleLoadSignature = (pane: PaneSeries & { refreshNonce: number }) =>
   `${paneCandleSeriesKey(pane)}\u0000${pane.refreshNonce}`;
+
+/**
+ * The RTH/ETH switch's box in the time-scale strip, restated from `.chart-session-switch`: its
+ * width, its gap to the price-scale column (and the last tick label's gap to it), and its inset
+ * from the pane's right edge when the scale is on the left.
+ */
+const SESSION_SWITCH_WIDTH_PX = 41;
+const SESSION_SWITCH_GAP_PX = 6;
+const SESSION_SWITCH_LEFT_SCALE_INSET_PX = 8;
+
+/** Where a pane's time-axis labels end so they stop short of its RTH/ETH switch; null without one. */
+const getTimeLabelLimitX = (
+  pane: PaneSeries & { priceScaleAppearance: PriceScaleAppearance },
+  canvasWidth: number,
+  priceAxisWidth: number,
+): number | null => {
+  if (!paneCanShowExtendedHours(pane)) return null;
+  const switchRight =
+    pane.priceScaleAppearance.position === 'left'
+      ? canvasWidth - SESSION_SWITCH_LEFT_SCALE_INSET_PX
+      : canvasWidth - priceAxisWidth - SESSION_SWITCH_GAP_PX;
+  return switchRight - SESSION_SWITCH_WIDTH_PX - SESSION_SWITCH_GAP_PX;
+};
 
 /** The history pager's key for a series: `SYMBOL|TF`, with `|extended` for extended hours. */
 const paneHistoryBackfillKey = (series: PaneSeries) =>
@@ -6262,12 +6286,14 @@ function ChartWorkspaceContent() {
       ctx.stroke();
 
       ctx.textAlign = 'center';
+      const timeLabelLimitX = getTimeLabelLimitX(pane, canvasWidth, rightAxisWidth);
       timeTicks.forEach((tick) => {
         const emphasized = tick.emphasis !== 'none';
         ctx.font = getCanvasFont(axisFontSize, getUiFontStack(), emphasized ? '600' : '400');
         ctx.fillStyle = emphasized ? palette.textBright : palette.text;
         const labelWidth = ctx.measureText(tick.label).width;
         if (tick.x - labelWidth / 2 < chartArea.left || tick.x + labelWidth / 2 > chartArea.left + chartArea.width) return;
+        if (timeLabelLimitX !== null && tick.x + labelWidth / 2 > timeLabelLimitX) return;
         ctx.fillText(tick.label, tick.x, timeScaleTop + 23);
       });
 
@@ -14318,6 +14344,7 @@ function ChartWorkspaceContent() {
       priceAxisMetrics,
       axisFontSize,
       priceOwnsTimeScale,
+      timeLabelLimitX: getTimeLabelLimitX(pane, canvasWidth, rightAxisWidth),
       paneShowVolume,
       priceScaleAppearance,
       priceScaleMode,

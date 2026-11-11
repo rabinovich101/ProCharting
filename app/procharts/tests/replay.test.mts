@@ -7,6 +7,7 @@ import {
   findReplayCursorIndex,
   getReplayCandles,
   getReplaySpeedLabel,
+  getReplaySubBarKey,
   getReplaySubStepCount,
   isReplayTruncating,
   isSavedReplay,
@@ -187,5 +188,14 @@ assert.equal(isSavedReplay({ ...saved, cursorTime: 'nope' }), false, 'a bad curs
 assert.equal(isSavedReplay({ ...saved, updateInterval: '1h' }), true, 'a sub-interval is allowed');
 assert.equal(isSavedReplay(null), false);
 assert.equal(isSavedReplay('{}'), false);
+
+// Sub-bars are scoped by session: an extended bar is built from extended sub-bars only, and a
+// regular key is the one it always was.
+assert.equal(getReplaySubBarKey('STOCK:AAPL', '1h', '1m', 1000), 'STOCK:AAPL|1h|1m|1000');
+assert.equal(
+  getReplaySubBarKey('STOCK:AAPL', '1h', '1m', 1000, 'extended'),
+  'STOCK:AAPL|1h|1m|1000|extended',
+);
+assert.equal(isSavedReplay({ ...saved, tradingHours: 'extended' }), true, 'a session rides along');
 
 console.log('replay tests passed');

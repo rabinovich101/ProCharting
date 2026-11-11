@@ -85,6 +85,8 @@ export interface ChartChromePaintEnv extends ChartGridPaintEnv {
   axisFontSize: number;
   /** False when a stacked indicator pane owns the shared time axis instead. */
   priceOwnsTimeScale: boolean;
+  /** Where the time-axis tick labels must end: short of the RTH/ETH switch in the strip. */
+  timeLabelLimitX: number | null;
   paneShowVolume: boolean;
 
   priceScaleAppearance: PriceScaleAppearance;
@@ -429,6 +431,7 @@ export const drawAxisFrameAndTicks = (
   priceDecimals,
   priceTickInfo,
   timeTicks,
+  timeLabelLimitX,
   scaleValueToY,
   drawingTimeLabels,
   formatTime,
@@ -470,6 +473,7 @@ export const drawAxisFrameAndTicks = (
         chartArea.left + labelWidth / 2,
         chartArea.left + chartArea.width - labelWidth / 2
       );
+      if (timeLabelLimitX !== null && labelX + labelWidth / 2 > timeLabelLimitX) continue;
       ctx.fillText(tick.label, labelX, canvasHeight - 10);
     }
 

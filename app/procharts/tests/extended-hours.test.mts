@@ -4,9 +4,14 @@ import test from 'node:test';
 import {
   getEffectiveTradingHours,
   getExtendedHoursCandleCloseTime,
+  getPaneSessionOpenMinutes,
+  getPreviousRegularSessionClose,
   getUsEquityMarketSession,
+  paneCanShowExtendedHours,
   symbolHasExtendedTradingHours,
 } from '../features/chart/lib/extended-hours.ts';
+import { drawSessionBands } from '../features/chart/lib/painters/session-bands.ts';
+import { PALETTES } from '../features/chart/lib/palettes.ts';
 import { effectiveTradingHours, isUsListingTicker } from '../lib/trading-hours.ts';
 
 const HOUR = 60 * 60 * 1000;
@@ -128,4 +133,122 @@ test('an extended bar closes at its interval end or the session close, whichever
   // Summer: the 04:00 12h bar runs its whole 12 hours.
   const summer0400 = Date.parse('2026-08-21T08:00:00Z');
   assert.equal(getExtendedHoursCandleCloseTime(summer0400, 12 * HOUR), summer0400 + 12 * HOUR);
+});
+
+test('a pane can show extended hours on a US stock intraday; its hours then count from 04:00', () => {
+  assert.equal(paneCanShowExtendedHours({ symbol: 'STOCK:AAPL', timeframe: '15m' }), true);
+  assert.equal(paneCanShowExtendedHours({ symbol: 'STOCK:AAPL', timeframe: '1d' }), false);
+  assert.equal(paneCanShowExtendedHours({ symbol: 'BTCUSDT', timeframe: '15m' }), false);
+  assert.equal(
+    getPaneSessionOpenMinutes({ symbol: 'STOCK:AAPL', timeframe: '1h', tradingHours: 'extended' }),
+    4 * 60,
+  );
+  assert.equal(getPaneSessionOpenMinutes({ symbol: 'STOCK:AAPL', timeframe: '1h' }), 9 * 60 + 30);
+  assert.equal(
+    getPaneSessionOpenMinutes({ symbol: 'STOCK:AAPL', timeframe: '1d', tradingHours: 'extended' }),
+    9 * 60 + 30,
+  );
+});
+
+/** Extended-hours bars of one interval for New York dates, 04:00 to the session close. */
+const extendedBars = (dates: string[], intervalMs: number) =>
+  dates.flatMap((date) => {
+    const open = Date.parse(`${date}T04:00:00-05:00`);
+    const close = getExtendedHoursCandleCloseTime(open, 16 * HOUR);
+    const bars = [];
+    for (let time = open; time < close; time += intervalMs) {
+      bars.push({ time, open: 1, high: 2, low: 0.5, close: time, volume: 1 });
+    }
+    return bars;
+  });
+
+test('the previous close of an extended series is the regular close, never a post-market print', () => {
+  // Winter: post-market runs past the UTC midnight, so a UTC day would split it.
+  const dates = ['2026-11-09', '2026-11-10'];
+  const closeOn = (date: string, newYorkHour: number, minute = 0) =>
+    Date.parse(`${date}T${String(newYorkHour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:00-05:00`);
+  for (const [interval, intervalMs] of [['1m', 60_000], ['30m', 30 * 60_000], ['1h', HOUR], ['4h', 4 * HOUR], ['12h', 12 * HOUR]] as const) {
+    const bars = extendedBars(dates, intervalMs);
+    // Each bar's close is its own open time, so the answer names the bar it came from.
+    const expected = closeOn('2026-11-09', 16) - intervalMs;
+    assert.equal(
+      getPreviousRegularSessionClose(bars, bars.length - 1, intervalMs),
+      expected,
+      `${interval}: the bar that ends at 16:00 on the previous day`,
+    );
+  }
+  // Anchored on a pre-market bar of the second day, the answer is the same day before.
+  const bars = extendedBars(dates, HOUR);
+  const anchor = bars.findIndex((bar) => bar.time === closeOn('2026-11-10', 5));
+  assert.equal(getPreviousRegularSessionClose(bars, anchor, HOUR), closeOn('2026-11-09', 15));
+  // No earlier day, no previous close.
+  assert.equal(getPreviousRegularSessionClose(bars, 3, HOUR), null);
+  // The day after Thanksgiving closes at 13:00, so its 12:00 hourly bar is the close.
+  const afterEarlyClose = extendedBars(['2026-11-27', '2026-11-30'], HOUR);
+  assert.equal(
+    getPreviousRegularSessionClose(afterEarlyClose, afterEarlyClose.length - 1, HOUR),
+    closeOn('2026-11-27', 12),
+  );
+});
+
+interface FillCall {
+  fillStyle: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+test('the band painter fills one rect per run of pre- or post-market bars, edge to edge', () => {
+  const day = (date: string, hour: number, minute = 0) =>
+    Date.parse(`${date}T${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:00-05:00`);
+  // 1h bars: 07:00-09:00 pre, 09:30.. regular is skipped on the hour grid (09:00 is pre),
+  // 18:00-19:00 post, then the next morning's 04:00-05:00 pre right after it.
+  const times = [
+    day('2026-11-09', 7),
+    day('2026-11-09', 8),
+    day('2026-11-09', 9),
+    day('2026-11-09', 10),
+    day('2026-11-09', 18),
+    day('2026-11-09', 19),
+    day('2026-11-10', 4),
+    day('2026-11-10', 5),
+  ];
+  const visibleIndexedCandles = times.map((time, index) => ({
+    candle: { time, open: 1, high: 2, low: 0.5, close: 1.5, volume: 1 },
+    index,
+  }));
+  const calls: FillCall[] = [];
+  const ctx = {
+    fillStyle: '',
+    fillRect(x: number, y: number, width: number, height: number) {
+      calls.push({ fillStyle: String(this.fillStyle), x, y, width, height });
+    },
+  } as unknown as CanvasRenderingContext2D;
+  const candleSpacing = 10.4;
+  const chartArea = { left: 18, top: 0, width: 600, height: 300 };
+  const counts = drawSessionBands({
+    ctx,
+    palette: PALETTES.light,
+    chartArea,
+    dpr: 2,
+    candleSpacing,
+    visibleIndexedCandles,
+    xForIndex: (index) => chartArea.left + (index + 0.5) * candleSpacing,
+  });
+  assert.deepEqual(counts, { pre: 2, post: 1 });
+  assert.deepEqual(
+    calls.map(({ fillStyle }) => fillStyle),
+    [PALETTES.light.sessionPreMarket, PALETTES.light.sessionPostMarket, PALETTES.light.sessionPreMarket],
+  );
+  // Full plot height; edges on device pixels; the post run and the next pre run share an edge.
+  for (const call of calls) {
+    assert.equal(call.y, 0);
+    assert.equal(call.height, 300);
+    assert.equal((call.x * 2) % 1, 0);
+    assert.equal(((call.x + call.width) * 2) % 1, 0);
+  }
+  assert.equal(calls[0]!.x, 18);
+  assert.equal(calls[0]!.x + calls[0]!.width, 49);
+  assert.equal(calls[1]!.x + calls[1]!.width, calls[2]!.x);
 });

@@ -1419,3 +1419,65 @@ test('a deferred tail does not re-date the confirmation either', async () => {
   // And it keeps the last real one rather than discarding it.
   assert.equal(response.headers.get('x-candle-confirmed'), 'true');
 });
+
+test('an extended-hours read uses its own lake venue and snapshot and echoes its session', async () => {
+  lakeStatus = 200;
+  lakeCandles = [[1_787_319_000_000, 597, 597, 515, 559, 448_400]];
+  requestedUrls.length = 0;
+  const extended = await GET(
+    new Request('https://app.example.test/api/stocks?symbol=ETHX&interval=1h&limit=100&session=extended'),
+  );
+  assert.equal(extended.status, 200);
+  assert.equal(extended.headers.get('x-candle-session'), 'extended');
+  assert.equal(new URL(requestedUrls[0]!).searchParams.get('venue'), 'stocks_extended');
+
+  // The regular series of the same symbol and interval never answers from the extended snapshot.
+  lakeStatus = 503;
+  const regular = await GET(
+    new Request('https://app.example.test/api/stocks?symbol=ETHX&interval=1h&limit=100'),
+  );
+  assert.equal(regular.status, 502);
+  assert.equal(regular.headers.get('x-candle-session'), 'regular');
+
+  // Daily bars, an index and a foreign listing have no extended hours: they read and echo regular.
+  lakeStatus = 200;
+  for (const query of [
+    'symbol=ETHX&interval=1d',
+    'symbol=%5EGSPC&interval=1h',
+    'symbol=VOD.L&interval=1h',
+  ]) {
+    requestedUrls.length = 0;
+    const response = await GET(
+      new Request(`https://app.example.test/api/stocks?${query}&limit=100&session=extended`),
+    );
+    assert.equal(response.status, 200, query);
+    assert.equal(response.headers.get('x-candle-session'), 'regular', query);
+    assert.notEqual(new URL(requestedUrls[0]!).searchParams.get('venue'), 'stocks_extended', query);
+  }
+
+  const invalid = await GET(
+    new Request('https://app.example.test/api/stocks?symbol=ETHX&interval=1h&session=overnight'),
+  );
+  assert.equal(invalid.status, 400);
+});
+
+test('a lake that predates extended hours fails the read closed and stores nothing', async () => {
+  // An older lake refuses the venue outright.
+  lakeStatus = 400;
+  const response = await GET(
+    new Request('https://app.example.test/api/stocks?symbol=ETHY&interval=5m&limit=100&session=extended'),
+  );
+  assert.equal(response.status, 502);
+  assert.equal(response.headers.get('x-candle-session'), 'extended');
+  assert.equal(
+    await stockCandleSnapshotStore.get(
+      createStockCandleSnapshotIdentity({
+        venue: 'stocks_extended',
+        symbol: 'ETHY',
+        interval: '5m',
+        session: 'extended',
+      }),
+    ),
+    null,
+  );
+});
