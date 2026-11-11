@@ -17427,16 +17427,24 @@ PR 1, the lake (deploys first; nothing requests the venue until PR 2):
 - [x] Docs: market-data-lake.md, ARCHITECTURE.md index.
 
 PR 2, the app and the chart:
-- [ ] Design system: proposal, gallery page, DESIGN.md (session switch, pre/post shading tokens).
-- [ ] `/api/stocks?session=extended` (US stocks, intraday) → lake venue `stocks_extended`, snapshot
+- [x] Design system: proposal, gallery page, DESIGN.md (session switch, pre/post shading tokens).
+- [x] `/api/stocks?session=extended` (US stocks, intraday) → lake venue `stocks_extended`, snapshot
       identity `extended`, `X-Candle-Session` echo; SSE series token `SYM|TF|extended`.
-- [ ] Client: per-pane trading hours (persisted), every series key/request/stream match carries it,
+- [x] Client: per-pane trading hours (persisted), every series key/request/stream match carries it,
       the client requires the echo, preflight never replays an extended URL.
-- [ ] UI: RTH/ETH switch and Settings > Symbol > Session; pre/post shading in price and
+- [x] UI: RTH/ETH switch and Settings > Symbol > Session; pre/post shading in price and
       indicator panes.
-- [ ] Regressions the bars would cause: watchlist Last and title stay regular; previous-close line
-      and legend day change; close-time math for truncated buckets; stale-chip lag for 04:00 4h-12h.
-- [ ] Unit, e2e, Playwright + Selenium comparison with TradingView; docs; feature map.
+- [x] Regressions the bars would cause: watchlist Last and title stay regular; previous-close line
+      and legend day change; close-time math for truncated buckets. ~~Stale-chip lag for 04:00
+      4h-12h~~: left conservative (an hour of extra allowance), see Open below.
+- [x] Unit, e2e, Playwright + Selenium comparison with TradingView; docs; feature map.
+
+Open after PR 2 (an extended pane reads these from the regular series):
+- [ ] Session volume profile: its hourly source is the regular series.
+- [ ] PMC's benchmark (SPY) is fetched regular, so its bars miss the extended keys.
+- [ ] `getAggregationLagMs` gives 4h-12h an hour of allowance the 04:00 grid does not need.
+- [ ] VWAP's calculation timeframe on 4h-12h floors UTC hours; extended buckets count from 04:00.
+- [ ] TPO and the footprint read the pane's bars as they are; not checked against TradingView ETH.
 
 ## Review (PR 1)
 
@@ -17478,3 +17486,34 @@ PR 2, the app and the chart:
   1d), and the migration replay test (one named validated CHECK; replay keeps its OID).
 - Splits converge as on `stocks`: rows outside the windows audited so far keep the old basis
   until history mode reaches them.
+
+## Review (PR 2)
+
+- Route and stream: `session=extended` reads `stocks_extended` under its own snapshot identity and
+  echoes `X-Candle-Session`; an older lake's 400 fails the read closed and stores nothing. The relay
+  token `SYM|TF|extended` tags `bars`/`status`/`error` with `tradingHours`; an older relay reads the
+  token's symbol as `SYM|TF` and drops it (asserted with the route's own symbol check).
+- Client: a session change that changes what the pane reads bumps the pane's refresh, so every load
+  guard drops the other session's response; the history pager, the relay subscription, the repair,
+  replay sub-bars and saved replays carry the session; regular keys are byte-identical. The fetch
+  service refuses an extended answer without the echo and never preflights it.
+- What stays regular: watchlist Last, details price and title (an extended pane counts only while
+  its forming bar is regular), alerts (a regular pane of the same series wins), the previous-close
+  line and last-day change (the previous regular close, `getPreviousRegularSessionClose`).
+- Parity, captures in `design/qa/2026-11-11-eth/`:
+  - App vs gallery (Playwright, both themes): the switch at rest and open, the menu, eyebrow, rows
+    and checks have identical computed styles. Two fixes came out of it: a 44px minimum box (RTH is
+    43.31px, ETH 42.78px, and the canvas label limit needs one width) and the eyebrow's `normal`
+    leading (the terminal's 1.43 made it 22.3px against the gallery's 20).
+  - Bands vs TradingView: on white the app paints 255,247,235 and 238,243,255, TradingView's
+    measured values, and the gallery's swatches render the same; dark matches the blend over the
+    canvas within the gradient's one unit.
+  - Selenium on the real app (dev server, seed page, stub lake forwarding `stocks_extended` to a
+    local Yahoo-only lake): the switch reads ETH after the menu, the bands are painted, and the band
+    colours and widths on the plot's bottom row equal Playwright's.
+- Tests: `test:extended-hours` 7/7 (new in the aggregate and CI), `test:stock-route` 38/38,
+  `test:stock-stream` and `test:stock-stream-route`, `test:chart-layout-persistence`,
+  `test:replay`, `test:design-token-parity`, `tsc` clean; e2e `extended-hours.spec.ts` 2/2 (switch,
+  bands, 1D keeps the choice, Settings, Alt+Shift+E; and no echo fails closed).
+- Locally the lake has no SIP, so pre- and post-market volume is 0 there; production fills it from
+  SIP once PR 1 is deployed.
