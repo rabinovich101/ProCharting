@@ -17610,8 +17610,8 @@ Open after PR 2 (an extended pane reads these from the regular series):
 
 Two bugs the review of the RTH/ETH session menu (PR #711) found in the controls beside it, the two
 Open items it added under "Chart, watchlist and indicators: correctness". Branch
-`claude/xenodochial-haibt-b3faec`, built on #711's head (`4f03edda`) and rebased onto `main` once
-#711 lands.
+`claude/xenodochial-haibt-b3faec`, built on #711's head before it merged and rebased onto `main`
+after it (`74547d0f`).
 
 1. `.chart-scale-settings` (the gear's anchor, z-index 72) paints over the phone widget drawer, the
    content-tool overlay and the replay dialogs' backdrop (all 60) and takes clicks and taps through
@@ -17636,7 +17636,53 @@ Open items it added under "Chart, watchlist and indicators: correctness". Branch
       empty; Escape in the gear menu keeps an armed tool. Mutation-check each fix site.
 - [x] Rewrite the July 2026 assertion that the gear's anchor outranks the widget bar (it held the
       menu then): the portalled menu outranks the widget bar, the anchor sits under it.
-- [ ] Verify with Playwright and Selenium: the gear at rest still takes clicks (scale right, left,
+- [x] Verify with Playwright and Selenium: the gear at rest still takes clicks (scale right, left,
       390px); the replay backdrop, phone drawer and content-tool overlay cover it.
 - [x] Docs: DESIGN.md (the layer), chart-controls.md, chart-workspace.md § Chart context menu, the
       verify feature map; check off the two Open items.
+
+## Review
+
+- Fix: `.chart-scale-settings` z-index 30. `handleScaleSettingsMenuKeyDown`, the context menu's
+  `handleMenuKeyDown` and the Chart template flyout's handler stop every key but Escape. The
+  price-scale menu lost its own Escape branch: the dismiss stack's popup layer closes it and returns
+  focus to the gear. The Labels and Lines flyouts keep their own Escape (back to the parent row,
+  propagation stopped); their other keys reach the menu's handler through React.
+- e2e `chart-context-menu.spec.ts` 9/9 (3 new). Mutation-checked, each site reverted alone:
+  - z-index 72 fails the backdrop check (`elementFromPoint` returns the gear's `lucide-settings`);
+  - no stop in the gear handler fails E in the gear menu, and E in the Labels flyout alone;
+  - the gear handler also stopping Escape leaves the menu open;
+  - an own Escape branch without `stopPropagation()` disarms the tool (the memory's failure mode);
+  - no stop in the context menu or in the template flyout fails E there.
+- `signed-out-auth.spec.ts`: the July 2026 assertion (anchor z above the widget bar's) now checks
+  the menu above the bar and the anchor under it; the spec's price-scale tests pass. Its 12
+  failures are the same names on #711's unchanged tree (detached worktree, 12 failed and 15 passed
+  on both): the ten of the 2026-09-26 baseline, plus MACD and Pine Supertrend (console 503s).
+- Also run: `mobile-chart-shell.spec.ts` (the phone tap on the gear), `extended-hours.spec.ts`,
+  `dismiss-layer.spec.ts`, `bar-replay.spec.ts`. With the two specs above: 82 passed, 12 failed, all
+  12 in `signed-out-auth`. `tsc` clean.
+- Playwright probes (throwaway spec, `elementFromPoint` at the gear's centre):
+  - at rest the gear wins at 1280x720 with the scale right and left, and at 390x844 touch;
+  - under the replay Select date backdrop, the Add image content-tool overlay and the phone widget
+    drawer, the overlay wins at 30; the gear won at 72 (style override);
+  - the open menu (73, in `.chart-terminal`) still wins over the widget bar (40, in `.chart-stage`).
+- Selenium (headless Chrome, no JS):
+  - signed out, the gear opens its menu at rest;
+  - signed in through a temporary seed page, E in the open gear menu and in the context menu leaves
+    `data-active-drawing-tool` empty; with the gear handler's stop reverted, E arms `extended-line`;
+  - with the replay Select date dialog open, a click on the gear is intercepted by
+    `.header-modal-backdrop` at 30 and goes through at 72 (the menu opens over the dialog);
+  - at the narrow window the open widget drawer intercepts it.
+- Found: the header dialogs (Log in, chart Settings, the save dialogs) render inside
+  `.chart-topbar`, a stacking context at 90, so the gear never painted over them, even at 72.
+  Selenium shows the Log in backdrop intercepting the click at both 72 and 30.
+- Consequence, accepted: no chart hotkey acts while focus is in an open menu, including the gear
+  menu's own Alt+P, Alt+L and Alt+I hints. They act from the chart as before.
+- Docs:
+  - DESIGN.md: the `price-scale-gear` layer and an Elevation & Depth note;
+  - chart-controls.md;
+  - chart-workspace.md § Chart context menu;
+  - chart-canvas.md § Dismiss Layer Contract;
+  - the ARCHITECTURE.md index line;
+  - the verify feature map, `chart-menu-keys-and-layers`;
+  - the two Open items ticked.
