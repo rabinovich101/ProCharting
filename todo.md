@@ -17537,7 +17537,10 @@ Open after PR 2 (an extended pane reads these from the regular series):
     against a 112px menu) 6px below it; a switch moved beside the top bar and the left edge opens
     it below, 8px from the edge and under the top bar. Selenium on the real app matches
     Playwright's pixels at offset (0, 0) above and below (at most 13 of 23,751 menu pixels differ
-    by more than 24 levels: text antialiasing).
+    by more than 24 levels: text antialiasing). These captures predate the second review's fixes (z-index 30,
+    per-frame re-placement, the focusable menu). None changes the menu or switch at rest: the
+    z-index matters only under an overlay, the re-placement computes the same rectangle, and a
+    clicked menu container matches no `:focus-visible` and draws no outline (probed).
 - Tests: `test:extended-hours` 10/10 (new in the aggregate and CI), `test:stock-route` 38/38,
   `test:stock-stream` 11/11, `test:stock-stream-route` 15/15, `test:chart-layout-persistence`
   22/22, `test:replay`, `test:design-token-parity`, `tsc` clean; e2e `extended-hours.spec.ts` 3/3
