@@ -199,9 +199,12 @@ and this feature's parity captures are in `design/qa/2026-11-11-eth/`.
   `SYM|TF|extended` token and the relay's events), and `rtk pnpm --dir app/procharts exec
   playwright test tests/e2e/extended-hours.spec.ts` (signed in; `/api/stocks` answers by the
   `session` parameter at a pinned 18:40 New York).
-- **Point at it:** the switch is the button named `Session for pane N: Regular|Extended` (text RTH or
-  ETH) in the time-scale strip beside the price-scale gear; its menu is `menu` "Session" with
-  `menuitemradio` Regular and Extended. Alt+Shift+E toggles the active pane. Settings › Symbol ›
+- **Point at it:** the switch is the button named `RTH: Regular trading hours, pane N` or `ETH:
+  Extended trading hours, pane N` (text RTH or ETH) in the time-scale strip beside the price-scale
+  gear; its menu is `menu` "Session" with `menuitemradio` Regular and Extended, opened above the
+  switch (below it on a pane too short for it). The menu is a popup layer of the dismiss stack:
+  Escape closes it without disarming the drawing tool, a chart click closes it, and Tab or
+  Shift+Tab leaves it from the switch's place. Alt+Shift+E toggles the active pane. Settings › Symbol ›
   Session is the same choice. The price canvas's `data-session-bands` reads `pre:N post:M` (bands
   painted) and is absent on a regular pane.
 - **Expect:** the 1h read carries `session=extended` and its response `x-candle-session:

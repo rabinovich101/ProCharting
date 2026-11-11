@@ -1299,6 +1299,7 @@ components:
     ignored: "three fingers, a single tap, a slow second tap, a moved finger, touchcancel"
   session-switch:
     labels: "RTH (regular trading hours) / ETH (extended trading hours)"
+    accessibleName: "starts with the visible label (WCAG 2.5.3 Label in Name): `RTH: Regular trading hours, pane N` / `ETH: Extended trading hours, pane N`"
     backgroundColor: "color-mix(in srgb, {colors.surface-1} 18%, transparent)"
     textColor: "color-mix(in srgb, {colors.text-muted} 84%, {colors.text-strong})"
     typography: "{typography.control}"
@@ -1324,7 +1325,8 @@ components:
     extends: menu
     eyebrow: "Session ({menu-eyebrow})"
     rows: "Regular, Extended ({menu-item} with the check column; the current one {menu-item-active})"
-    placement: "opens upward, right edge on the switch's right edge"
+    rowFocused: "2px solid {colors.focus-ring} outline, inset (-2px offset), over the row's own fill, so focus shows on the checked row too"
+    placement: "opens upward, right edge on the switch's right edge; below the switch when it does not fit above and there is more room below (a short top-row pane); kept 8px inside the viewport and below the top bar, as the price-scale menu is"
   chart-session-band:
     preColor: "{colors.chart-session-pre}"
     postColor: "{colors.chart-session-post}"

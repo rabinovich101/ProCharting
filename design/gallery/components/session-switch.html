@@ -87,11 +87,22 @@
         </div>
         <span class="spec-tag">regular selected, Extended hovered</span>
       </div>
+      <div class="spec-item">
+        <div class="pc-menu pc-session-menu" role="menu" aria-label="Session">
+          <div class="pc-menu-eyebrow">Session</div>
+          <button class="pc-menu-item is-active is-focus" role="menuitemradio" aria-checked="true" type="button"><span class="pc-menu-check"></span><span class="pc-menu-label">Regular</span></button>
+          <button class="pc-menu-item" role="menuitemradio" aria-checked="false" type="button"><span class="pc-menu-check"></span><span class="pc-menu-label">Extended</span></button>
+        </div>
+        <span class="spec-tag">opened from the keyboard: focus on the checked row, <code>--focus-ring</code> inset over its fill</span>
+      </div>
     </div>
     <p class="spec-note">
       The existing <code>menu</code>, <code>menu-eyebrow</code> and <code>menu-item</code> recipes,
       with the check column. TradingView's third row, <em>24 hours</em>, is left out: it needs an
-      overnight feed the data plan does not carry.
+      overnight feed the data plan does not carry. Keyboard focus is a 2px inset focus ring, which
+      shows over the checked row's fill. The menu opens upward; when it does not fit there and
+      there is more room below (a short top-row pane), it opens below. It stays 8px inside the
+      viewport and below the top bar, as the price-scale menu does.
     </p>
   </section>
 

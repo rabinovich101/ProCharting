@@ -8560,6 +8560,12 @@ line.pc-fin-hatch { stroke: color-mix(in srgb, var(--s) 30%, var(--fin-bg)); str
   width: 63px;
 }
 .pc-session-menu { min-width: 198px; }
+/* Keyboard focus shows over the row's own fill, the checked row's accent-soft included. */
+.pc-session-menu .pc-menu-item:focus-visible,
+.pc-session-menu .pc-menu-item.is-focus {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
 .pc-session-pane {
   --pc-session-cell: 14px;
   background: var(--chart-canvas-bottom);

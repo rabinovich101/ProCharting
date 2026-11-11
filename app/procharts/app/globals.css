@@ -8079,10 +8079,11 @@ button.watchlist-advanced-row:hover {
   outline-offset: 1px;
 }
 
-/* The `menu` recipe, opening upward with its right edge on the switch's (`SessionSwitch` sets
- * right, bottom and max-height from the switch's rect; the menu is portalled into the terminal so
- * a small pane cannot clip it). Its own class, not `.toolbar-menu`, which phone-width rules turn
- * into a sheet under the top bar. */
+/* The `menu` recipe. `SessionSwitch` sets left, top and max-height from the switch's rect and the
+ * menu's measured size, by the price-scale menu's rule (above the switch, right edges aligned,
+ * below it when a short pane leaves more room there); the menu is portalled into the terminal so a
+ * small pane cannot clip it. Its own class, not `.toolbar-menu`, which phone-width rules turn into
+ * a sheet under the top bar. */
 .chart-session-menu {
   background: color-mix(in srgb, var(--surface-1) 97%, #000000);
   border: 1px solid var(--border-strong);
@@ -8135,6 +8136,12 @@ button.watchlist-advanced-row:hover {
 
 .chart-session-menu-item[aria-checked="true"] {
   background: var(--accent-soft);
+}
+
+/* Keyboard focus: an inset ring over the row's own fill, so it shows on the checked row too. */
+.chart-session-menu-item:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
 }
 
 .chart-session-menu-check {

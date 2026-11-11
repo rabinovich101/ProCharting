@@ -141,7 +141,7 @@ test('the RTH/ETH switch reads extended hours, shades pre- and post-market, and 
 
   // Regular hours: no bands.
   await expect(canvas).not.toHaveAttribute('data-session-bands', /.*/);
-  const regularSwitch = page.getByRole('button', { name: 'Session for pane 1: Regular' });
+  const regularSwitch = page.getByRole('button', { name: 'RTH: Regular trading hours, pane 1' });
   await expect(regularSwitch).toHaveText('RTH');
 
   const extendedRead = page.waitForRequest(isExtendedRead);
@@ -154,7 +154,7 @@ test('the RTH/ETH switch reads extended hours, shades pre- and post-market, and 
   await menu.getByRole('menuitemradio', { name: 'Extended' }).click();
   expect(new URL((await extendedRead).url()).searchParams.get('interval')).toBe('1h');
   await expect(menu).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Session for pane 1: Extended' })).toHaveText(
+  await expect(page.getByRole('button', { name: 'ETH: Extended trading hours, pane 1' })).toHaveText(
     'ETH',
   );
   await expect(canvas).toHaveAttribute('data-candle-count', String(EXTENDED_ROWS.length));
@@ -166,14 +166,14 @@ test('the RTH/ETH switch reads extended hours, shades pre- and post-market, and 
   await page.getByRole('button', { name: 'Timeframe', exact: true }).click();
   await page.locator('#timeframe-menu [data-menu-value="1d"]').click();
   await expect(canvas).toHaveAttribute('aria-label', `${SYMBOL} 1d chart pane 1`);
-  await expect(page.getByRole('button', { name: /^Session for pane 1/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /trading hours, pane 1$/ })).toHaveCount(0);
   await expect(canvas).not.toHaveAttribute('data-session-bands', /.*/);
   const extendedAgain = page.waitForRequest(isExtendedRead);
   await page.getByRole('button', { name: 'Timeframe', exact: true }).click();
   await page.locator('#timeframe-menu [data-menu-value="1h"]').click();
   await extendedAgain;
   await expect(canvas).toHaveAttribute('data-candle-count', String(EXTENDED_ROWS.length));
-  await expect(page.getByRole('button', { name: 'Session for pane 1: Extended' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'ETH: Extended trading hours, pane 1' })).toBeVisible();
 
   // Settings › Symbol › Session shows the pane's session.
   await page.locator('button[title="Settings"][aria-label="Settings"]').click();
@@ -184,10 +184,53 @@ test('the RTH/ETH switch reads extended hours, shades pre- and post-market, and 
   // Alt+Shift+E toggles it back.
   await canvas.click({ position: { x: 200, y: 150 } });
   await page.keyboard.press('Alt+Shift+E');
-  await expect(page.getByRole('button', { name: 'Session for pane 1: Regular' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'RTH: Regular trading hours, pane 1' })).toBeVisible();
   await expect(canvas).toHaveAttribute('data-candle-count', String(REGULAR_ROWS.length));
   await expect(canvas).not.toHaveAttribute('data-session-bands', /.*/);
   expect(errors).toEqual([]);
+});
+
+test('the session menu closes on a chart click, on Escape without disarming a drawing tool, and on Tab from the switch', async ({
+  page,
+}) => {
+  await signInAsTestUser(page);
+  await installMarketMocks(page, { echoSession: true });
+  const canvas = await openHourlyChart(page);
+  const sessionSwitch = page.getByRole('button', { name: 'RTH: Regular trading hours, pane 1' });
+  const menu = page.getByRole('menu', { name: 'Session' });
+  const checkedItem = menu.getByRole('menuitemradio', { name: 'Regular' });
+
+  await sessionSwitch.click();
+  await expect(checkedItem).toBeFocused();
+  await canvas.click({ position: { x: 200, y: 150 } });
+  await expect(menu).toHaveCount(0);
+
+  // The menu is a popup layer of the dismiss stack: its Escape stops there, even with focus on
+  // the page, and the workspace's sweep (which disarms the tool) does not run.
+  await page.getByRole('button', { name: 'Trendline drawing tool group' }).click();
+  await page
+    .getByRole('menu', { name: 'Trend line tools' })
+    .getByRole('menuitemradio', { name: 'Trendline' })
+    .click();
+  await expect(canvas).toHaveAttribute('data-active-drawing-tool', 'trend-line');
+  await sessionSwitch.click();
+  await expect(checkedItem).toBeFocused();
+  await page.evaluate(() => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  });
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await expect(canvas).toHaveAttribute('data-active-drawing-tool', 'trend-line');
+
+  // Shift+Tab leaves the menu from the switch's place in the tab order, so Tab returns to it.
+  await sessionSwitch.focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(checkedItem).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(menu).toHaveCount(0);
+  await expect(sessionSwitch).not.toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(sessionSwitch).toBeFocused();
 });
 
 test('a server that does not echo the extended session fails the read instead of painting regular bars', async ({
@@ -196,7 +239,7 @@ test('a server that does not echo the extended session fails the read instead of
   await signInAsTestUser(page);
   await installMarketMocks(page, { echoSession: false });
   const canvas = await openHourlyChart(page);
-  await page.getByRole('button', { name: 'Session for pane 1: Regular' }).click();
+  await page.getByRole('button', { name: 'RTH: Regular trading hours, pane 1' }).click();
   await page.getByRole('menu', { name: 'Session' }).getByRole('menuitemradio', { name: 'Extended' }).click();
   await expect(page.getByText('Extended trading hours are not available right now.')).toBeVisible();
   await expect(canvas).toHaveAttribute('data-candle-count', '0');

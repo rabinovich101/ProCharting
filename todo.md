@@ -17438,6 +17438,14 @@ PR 2, the app and the chart:
       and legend day change; close-time math for truncated buckets. ~~Stale-chip lag for 04:00
       4h-12h~~: left conservative (an hour of extra allowance), see Open below.
 - [x] Unit, e2e, Playwright + Selenium comparison with TradingView; docs; feature map.
+- [x] Review fixes (adversarial review: 17 of 18 verified findings confirmed, 4 duplicates, plus 6
+      found but not verified; all fixed except the accepted deploy skew):
+      - [x] data: watchlist Last gate, no refresh bump on a session change, replay keys, MKC.V,
+            per-day session math, countdown, previous close, Alt+Shift+E gate;
+      - [x] axis: time-label limit off under a maximized indicator row, crosshair and drawing time
+            badges stop short of the switch;
+      - [x] menu: shared dismiss stack, the price-scale menu's placement, focus ring, accessible
+            name starting with RTH/ETH, Tab leaving from the switch.
 
 Open after PR 2 (an extended pane reads these from the regular series):
 - [ ] Session volume profile: its hourly source is the regular series.
@@ -17493,9 +17501,11 @@ Open after PR 2 (an extended pane reads these from the regular series):
   echoes `X-Candle-Session`; an older lake's 400 fails the read closed and stores nothing. The relay
   token `SYM|TF|extended` tags `bars`/`status`/`error` with `tradingHours`; an older relay reads the
   token's symbol as `SYM|TF` and drops it (asserted with the route's own symbol check).
-- Client: a session change that changes what the pane reads bumps the pane's refresh, so every load
-  guard drops the other session's response; the history pager, the relay subscription, the repair,
-  replay sub-bars and saved replays carry the session; regular keys are byte-identical. The fetch
+- Client: a session change opens the other series without bumping the pane's refresh (S/R and the
+  session volume profile would reload for it); the load guards (`isSamePaneRead`), the request key
+  and the history pager compare the effective session, so the other session's response never
+  lands; the relay subscription, the repair, replay sub-bars and saved replays carry the session;
+  regular keys are byte-identical. The fetch
   service refuses an extended answer without the echo and never preflights it.
 - What stays regular: watchlist Last, details price and title (an extended pane counts only while
   its forming bar is regular), alerts (a regular pane of the same series wins), the previous-close
@@ -17511,9 +17521,44 @@ Open after PR 2 (an extended pane reads these from the regular series):
   - Selenium on the real app (dev server, seed page, stub lake forwarding `stocks_extended` to a
     local Yahoo-only lake): the switch reads ETH after the menu, the bands are painted, and the band
     colours and widths on the plot's bottom row equal Playwright's.
-- Tests: `test:extended-hours` 7/7 (new in the aggregate and CI), `test:stock-route` 38/38,
-  `test:stock-stream` and `test:stock-stream-route`, `test:chart-layout-persistence`,
-  `test:replay`, `test:design-token-parity`, `tsc` clean; e2e `extended-hours.spec.ts` 2/2 (switch,
-  bands, 1D keeps the choice, Settings, Alt+Shift+E; and no echo fails closed).
+- Tests: `test:extended-hours` 10/10 (new in the aggregate and CI), `test:stock-route` 38/38,
+  `test:stock-stream` 11/11, `test:stock-stream-route` 15/15, `test:chart-layout-persistence`
+  22/22, `test:replay`, `test:design-token-parity`, `tsc` clean; e2e `extended-hours.spec.ts` 3/3
+  (switch, bands, 1D keeps the choice, Settings, Alt+Shift+E; the menu's dismissal and Tab; no echo
+  fails closed).
 - Locally the lake has no SIP, so pre- and post-market volume is 0 there; production fills it from
   SIP once PR 1 is deployed.
+- Adversarial review (identity, routes, painting and UI lenses; find, then refute). Confirmed and
+  fixed, each with a test or a measured check:
+  1. Watchlist Last, change, details price and title took post-market prints from an 8h ETH pane
+     (and 4h after an early close): a bar was classed by its open. It now counts only while the
+     whole bar is inside the regular session (`isRegularSessionBar`); the watchlist stays 230 in the
+     reviewer's script.
+  2. Each switch bumped the refresh, so S/R and the session volume profile reloaded on every pane.
+     The guards compare the session instead.
+  3. The price-scale menu offered previous-close items the painter would not draw. Both read
+     `getPanePreviousClose`.
+  4. After a session switch, replay's sub-bar lookup missed and showed the forming bar whole. The
+     lookups key by the replay cursor's bar time in the pane's own series.
+  5. `isUsListingTicker` refused MKC.V (NYSE). An allowlist admits it.
+  6. Session classification ran 1.1-2.5 s per frame past 50,000 bar times (an `Intl` call per
+     bar). The New York offset is read once per UTC day and the close once per New York day:
+     about 2 ms for 100,000 bars.
+  7. The bar countdown counted a 12h 16:00 bar to 04:00. It counts to the session close (20:00).
+  8. With an indicator row maximized, the time axis still stopped short of a switch that was not
+     shown. The limit is off there.
+  9. Crosshair and drawing time badges slid under the switch. They clamp to the same limit.
+  10. The menu's Escape bypassed the dismiss stack: with focus on the page it stayed open and the
+      workspace sweep disarmed the drawing tool. It is a popup layer now (e2e: the tool stays
+      armed).
+  11. The menu clamped only its right edge and never cleared the top bar. It takes the price-scale
+      menu's rule: both edges clamped, under the top bar, below the switch on a short pane.
+  12. The checked row showed no keyboard focus. It has the 2px inset focus ring (gallery specimen).
+  Found but not verified, fixed anyway: the accessible name now starts with the visible RTH/ETH;
+  Tab and Shift+Tab leave the menu from the switch (e2e, mutation-checked); Alt+Shift+E acts only
+  on a symbol with extended hours; the previous close needs a bar ending exactly at the regular
+  close (8h and early-close 4h ETH bars end later).
+  Refuted: an extended load replaying a stale preflight URL (it never records one).
+  Accepted: after a rollback a relay without the session drops ETH tokens (60 s stream cooldown,
+  or a pane read as live without streamed bars until the connection cycles); it fails closed and
+  heals, see chart-data-loading.md "Deploy skew".

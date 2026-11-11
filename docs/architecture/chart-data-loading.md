@@ -156,9 +156,18 @@ Controls and shading: [chart-controls.md](chart-controls.md#extended-trading-hou
   pane, so every regular key (request pool, authority tracker, settled horizon, crypto) is unchanged;
   the history pager's key (`paneHistoryBackfillKey`), the relay subscription
   (`getPaneStockSubscription`) and the replay sub-bar key carry the session the same way. A session
-  change that changes the effective hours bumps `refreshNonce` (`setPaneTradingHours`, the
-  first-paint presentation), so every load guard that compares symbol, timeframe and refresh drops
-  a response for the other session; the history pager compares the session itself.
+  change opens the other series without bumping `refreshNonce` (`setPaneTradingHours`, the
+  first-paint presentation), because every source keyed by the refresh (S/R, the session volume
+  profile) would reload for it. Instead the load guards compare the effective session along with
+  symbol, timeframe and refresh (`isSamePaneRead`), and so do `paneMarketRequestKey` and the
+  history pager, so a response for the other session never lands.
+- **Deploy skew (accepted).** Caddy has one upstream, so a forward deploy never puts a new client
+  on an old relay; only a rollback does. A relay without the session drops every
+  `SYM|TF|extended` token: with only extended stock panes it answers 400, and the workspace-wide
+  60 s stream cooldown also holds back a regular pane added meanwhile. If a later deploy's drain
+  sends the tab's REST repair to the new slot while its stream stays on the old one, an extended
+  pane can read as live without streamed bars until the connection cycles (at most 14 min). Both
+  heal on their own, and neither paints regular bars under an extended pane.
 - **Fail closed.** `fetchSingleSymbolCandles` sends `session=extended` and throws "Extended trading
   hours are not available right now." unless the response echoes `x-candle-session: extended`, so a
   server that ignores the parameter cannot paint regular bars under an extended pane. The inline

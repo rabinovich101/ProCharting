@@ -345,23 +345,34 @@ Data: [chart-data-loading.md](chart-data-loading.md#extended-trading-hours-sessi
 - **Switch.** `components/session-switch.tsx`, mounted by `ChartStage` beside the price-scale gear
   while `paneCanShowExtendedHours(pane)`: a 44px-minimum button in the time-scale strip, 6px left of
   the price-scale column (8px from the right edge with the scale on the left), and a Session menu
-  portalled into `.chart-terminal` with fixed placement from the button's rect, so a small pane
-  cannot clip it. Outside presses, Escape, Tab and a resize close it. The pane's generic
-  other-control rule already keeps a tap on it from revealing the touch navigation bar.
+  portalled into `.chart-terminal`, so a small pane cannot clip it. The menu is placed by the
+  price-scale menu's rule from the button's rect and its own measured size (above, right edges
+  aligned; below on a pane too short for it; both edges clamped, under the top bar) and re-placed
+  on resize and scroll. It is a popup layer of the dismiss stack (`useDismissLayer`), so Escape and
+  outside presses close it without the workspace sweep; Tab and Shift+Tab return focus to the
+  button and move on from there. The button's accessible name starts with its text
+  (`RTH: Regular trading hours, pane N`). The pane's generic other-control rule already keeps a
+  tap on it from revealing the touch navigation bar.
 - **Other entry points.** Settings › Symbol › Session (`chart-settings-dialog.tsx`, disabled with a
   title and an `aria-describedby` note for a symbol without extended hours) and Alt+Shift+E for the
   active pane, both through `setPaneTradingHours`.
 - **Shading.** `lib/painters/session-bands.ts` fills one rect per run of pre- or post-market bars,
   the plot's full height, edges halfway between bars and snapped to device pixels, before the grid
   in the price pane and after the indicator pane's wash. A bar takes the session of its open in New
-  York (`getUsEquityMarketSession`, cached per bar time): pre 04:00-09:30, post from the close for
-  four hours, the close 13:00 on NYSE's early-close days. Renko, Kagi and the other price-driven
+  York (`getUsEquityMarketSession`; the New York offset is read once per UTC day and the close once
+  per New York day): pre 04:00-09:30, post from the close for four hours, the close 13:00 on NYSE's
+  early-close days. Renko, Kagi and the other price-driven
   styles are not shaded. `data-session-bands` on the price canvas reads `pre:N post:M`.
 - **Time axis.** `getTimeLabelLimitX` ends the tick labels 6px short of the switch, on the price
-  canvas (`timeLabelLimitX` in the chrome env) and on the indicator pane that owns the time scale.
+  canvas (`timeLabelLimitX` in the chrome env) and on the indicator pane that owns the time scale;
+  the crosshair and drawing time badges clamp to the same limit. With an indicator row maximized
+  the switch is not shown and the limit is off.
 - **Previous close.** On an extended pane the previous-close line and the legend's last-day change
-  measure from the previous regular close (`getPreviousRegularSessionClose`: the last bar of the
-  previous New York date that ends by its regular close), never a post-market print.
+  measure from the previous regular close (`getPreviousRegularSessionClose`: walking back through
+  the previous New York date, the first bar that ends exactly at the regular close, or a
+  regular-session bar that ends before it), never a post-market print. An 8h bar, or a 4h bar on an
+  early-close day, spans the close, so those panes draw no line; the price-scale menu offers the
+  previous-close items by the same helper (`getPanePreviousClose`).
 
 ## Ratio expressions
 
