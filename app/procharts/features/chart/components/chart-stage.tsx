@@ -20,6 +20,8 @@ import type {
   SharedProScriptIndicator,
 } from '@/lib/sharedIndicators';
 import type { ActiveIndicator } from '@/lib/indicators';
+import type { TradingHours } from '@/lib/trading-hours';
+import { paneCanShowExtendedHours } from '@/features/chart/lib/extended-hours';
 import {
   PRICE_PANE_STACK_ID,
   getPaneStackGridTemplateRows,
@@ -46,6 +48,7 @@ import type {
 } from '@/features/chart/types/rendering';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ChartPane } from './chart-pane';
+import { SessionSwitch } from './session-switch';
 import { ChartContextMenu, type ChartContextMenuState } from './chart-context-menu';
 import { PaneControls } from './pane-controls';
 
@@ -157,6 +160,7 @@ interface ChartStagePane {
   scalePriceChartOnly: boolean;
   symbol: string;
   timeframe: string;
+  tradingHours: TradingHours;
   viewRange: ViewRange;
 }
 
@@ -315,6 +319,7 @@ interface ChartStageProps<TPane extends ChartStagePane> {
   selectedLayout: ChartLayoutOption;
   selectedLayoutCells: LayoutCellSpec[];
   setActivePaneIndex: (update: StateUpdate<number>) => void;
+  setPaneTradingHours: (paneIndex: number, tradingHours: TradingHours) => void;
   setIndicatorCanvasRef: (
     paneIndex: number,
     indicatorId: string,
@@ -433,6 +438,7 @@ export function ChartStage<TPane extends ChartStagePane>({
   selectedLayout,
   selectedLayoutCells,
   setActivePaneIndex,
+  setPaneTradingHours,
   setIndicatorCanvasRef,
   setScaleSettingsMenuPlacement,
   setScaleSettingsPaneIndex,
@@ -773,6 +779,18 @@ export function ChartStage<TPane extends ChartStagePane>({
                         <RotateCcw aria-hidden="true" size={15} strokeWidth={2} />
                       </button>
                     </div>
+                    {(maximizedRowId === null || maximizedRowId === PRICE_PANE_STACK_ID) &&
+                      paneCanShowExtendedHours(pane) && (
+                        <SessionSwitch
+                          paneIndex={paneIndex}
+                          tradingHours={pane.tradingHours}
+                          onSelect={(tradingHours) => {
+                            setActivePaneIndex(paneIndex);
+                            setPaneTradingHours(paneIndex, tradingHours);
+                          }}
+                          style={{ bottom: 4 + timeScaleBottomOffset }}
+                        />
+                      )}
                     {(maximizedRowId === null || maximizedRowId === PRICE_PANE_STACK_ID) && (
                       <div
                         className="chart-scale-settings"

@@ -19,7 +19,11 @@ const projectPresentation = (value: unknown): ChartLayoutPresentation | null => 
     pane.symbol.trim().length > 0 &&
     typeof pane.timeframe === 'string' &&
     pane.timeframe.trim().length > 0
-      ? [{ symbol: pane.symbol, timeframe: pane.timeframe }]
+      ? [
+          pane.tradingHours === 'extended'
+            ? { symbol: pane.symbol, timeframe: pane.timeframe, tradingHours: 'extended' as const }
+            : { symbol: pane.symbol, timeframe: pane.timeframe },
+        ]
       : [],
   );
   if (panes.length === 0) return null;

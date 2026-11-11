@@ -1,4 +1,5 @@
 import type { ActiveIndicator } from '../../../lib/indicators';
+import type { TradingHours } from '../../../lib/trading-hours';
 import type { SavedPaneStackState } from '../../../lib/paneStackSizes';
 import type { LayoutSyncKey } from '../lib/chart-layout-options';
 import type { ChartStyle } from '../state/chart-workspace-store';
@@ -15,6 +16,8 @@ import type {
 export interface SavedChartPaneSnapshot {
   symbol: string;
   timeframe: string;
+  /** Written only for an extended-hours pane; absent reads back as regular hours. */
+  tradingHours?: TradingHours;
   priceScaleMode?: PriceScaleMode;
   priceScaleAppearance?: Partial<PriceScaleAppearance>;
   lockedPriceToBarRatio?: number | null;

@@ -60,8 +60,10 @@ const loadCanonicalTail = async (
   subscription: StockStreamSubscription,
   now: number,
 ): Promise<CanonicalTailResult> => {
+  const tradingHours = subscription.tradingHours ?? 'regular';
+  const venue = lakeVenueForSymbol(subscription.symbol, tradingHours);
   const lakeResult = await fetchLakeCandlesResult({
-    venue: lakeVenueForSymbol(subscription.symbol),
+    venue,
     symbol: subscription.symbol,
     interval: subscription.timeframe,
     limit: getStockStreamTailBarLimit(subscription.timeframe),
@@ -84,9 +86,10 @@ const loadCanonicalTail = async (
     // or malformed/degraded tail from becoming the outage fallback by itself.
     await stockCandleSnapshotStore.mergeTail(
       createStockCandleSnapshotIdentity({
-        venue: lakeVenueForSymbol(subscription.symbol),
+        venue,
         symbol: subscription.symbol,
         interval: subscription.timeframe,
+        session: tradingHours,
       }),
       validatedTuples,
       {

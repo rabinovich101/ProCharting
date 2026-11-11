@@ -82,6 +82,11 @@
    * PALETTES.canvasBottom in features/chart/lib/palettes.ts. */
   --chart-earnings-upcoming: #e040fb;
   --chart-canvas-bottom: #150f23;
+  /* Extended-hours shading (DESIGN.md § Extended-hours shading): TradingView's pre-market orange
+   * and post-market blue at 8%, painted over the pane in both themes. Mirror PALETTES
+   * sessionPreMarket / sessionPostMarket in app/procharts/features/chart/lib/palettes.ts. */
+  --chart-session-pre: rgba(255, 152, 0, 0.08);
+  --chart-session-post: rgba(41, 98, 255, 0.08);
 
   /* Modal scrim — the same 50% black in both polarities (DESIGN.md § Modal).
    * Tinting it with a surface token washes light dialogs out instead of

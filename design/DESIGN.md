@@ -110,6 +110,8 @@ colors:
   chart-drawing-stats-ink: "#ffffff"
   chart-earnings-upcoming: "#e040fb"
   chart-canvas-bottom: "#150f23"
+  chart-session-pre: "rgba(255, 152, 0, 0.08)"
+  chart-session-post: "rgba(41, 98, 255, 0.08)"
   skeleton-base: "{colors.surface-2}"
   skeleton-sheen: "{colors.surface-3}"
 
@@ -143,6 +145,8 @@ colors-light:
   chart-drawing-stats-ink: "#0f0f0f"
   chart-earnings-upcoming: "#e040fb"
   chart-canvas-bottom: "#ffffff"
+  chart-session-pre: "rgba(255, 152, 0, 0.08)"
+  chart-session-post: "rgba(41, 98, 255, 0.08)"
 
 # Financials view surface aliases (§ Financials view). Both themes carry TradingView's measured
 # neutrals: dark its black theme (re-measured 2026-10-27 at 1301 and 1916), light its white one.
@@ -1293,6 +1297,39 @@ components:
     maxTapDuration: "333ms from the first finger down to the last lift"
     maxInterval: "300ms from the first tap's last lift to the second tap's first touch"
     ignored: "three fingers, a single tap, a slow second tap, a moved finger, touchcancel"
+  session-switch:
+    labels: "RTH (regular trading hours) / ETH (extended trading hours)"
+    backgroundColor: "color-mix(in srgb, {colors.surface-1} 18%, transparent)"
+    textColor: "color-mix(in srgb, {colors.text-muted} 84%, {colors.text-strong})"
+    typography: "{typography.control}"
+    rounded: "{rounded.sm}"
+    border: "1px solid transparent"
+    height: 28px
+    padding: 0 8px
+    position: "in the pane's time-scale strip, right edge 6px left of the price-scale column (left of the price-scale corner's gear), bottom 4px of the strip, as the gear; the strip's tick labels stop short of it"
+    visibility: "rendered only while the pane can show extended hours: a US stock on an intraday timeframe"
+    shortcut: "Alt+Shift+E toggles the active pane"
+  session-switch-hover:
+    backgroundColor: "{colors.surface-2}"
+    textColor: "{colors.text-strong}"
+  session-switch-active:
+    backgroundColor: "{colors.accent-soft}"
+    textColor: "{colors.text-strong}"
+    border: "1px solid color-mix(in srgb, {colors.accent} 40%, transparent)"
+    note: "while its menu is open"
+  session-switch-focused:
+    outline: "2px solid {colors.focus-ring}, 1px offset"
+  session-menu:
+    extends: menu
+    eyebrow: "Session ({menu-eyebrow})"
+    rows: "Regular, Extended ({menu-item} with the check column; the current one {menu-item-active})"
+    placement: "opens upward, right edge on the switch's right edge"
+  chart-session-band:
+    preColor: "{colors.chart-session-pre}"
+    postColor: "{colors.chart-session-post}"
+    extent: "one fill per run of consecutive same-session bars, first bar's left cell edge to last bar's right edge; the plot's full height, volume strip included"
+    layer: "over the pane background, under the grid and the series; price pane and every indicator pane, never the scales"
+    session: "by the bar's open in New York: pre 04:00-09:30, regular to the close, post to the close + 4h; close 16:00, or 13:00 on July 3 and December 24 when they fall Monday-Thursday and the day after Thanksgiving"
   session-glyph:
     size: 12px
     dotSize: 8px
@@ -3576,6 +3613,49 @@ Friday.
   reaches every cell through the widget bar's own `--wb-*` aliases, exactly as the Chg%
   cell beside it does, so a light-theme parity check compares against those and not the
   raw tokens — see `symbol-details-classification` for why the bar works that way.
+
+### Session switch and extended-hours shading (`session-switch`, `chart-session-band`)
+
+> Drawn in `gallery/components/session-switch.html` and
+> `gallery/components/extended-hours-shading.html`. Reference: TradingView, measured live on
+> NASDAQ:AAPL, `qa/2026-11-11-eth/`.
+
+A US stock pane on an intraday timeframe shows either Regular trading hours (09:30-16:00 New
+York) or Extended trading hours (04:00-20:00: pre-market, regular, post-market), TradingView's
+RTH and ETH. Daily and longer bars are the same in both, so the choice means nothing there.
+
+- **`session-switch`** — a text button reading `RTH` or `ETH`, in the pane's time-scale strip at
+  the bottom right of the plot, beside the price-scale corner. TradingView keeps it in a bottom
+  toolbar under the time axis; this chart has no such bar (its %, log and auto live behind the
+  price-scale gear, its time zone in Settings), and a new strip would grow the stage, so the
+  switch sits where TradingView readers look for it, in the strip that is already there. It is
+  chrome: `{typography.control}`, the toolbar button's colours and states, `{rounded.sm}`, 28px
+  tall on the gear's line. The strip's tick labels stop short of it. It is **not drawn** for a
+  pane that cannot show extended hours (crypto, indices, a non-US listing, 1D and longer), as
+  TradingView hides its own; one switch per pane, because the session belongs to the pane.
+  Alt+Shift+E toggles the active pane.
+- **`session-menu`** — opens upward from the switch: the `{menu-eyebrow}` *Session* and two
+  check rows, *Regular* and *Extended*. TradingView's third row, *24 hours*, needs an overnight
+  feed this product does not have.
+- **Settings › Symbol › Session** — a `settings-select` row (Regular / Extended) for the active
+  pane, above Precision, as TradingView's Session leads its data-modification group. It stays
+  enabled on 1D and longer (the choice applies again on an intraday timeframe) and disables, with
+  a native tooltip and an `aria-describedby` reason, when the pane's symbol has no extended hours.
+- **`chart-session-band`** — on a pane showing extended hours, each pre-market bar sits on
+  `{colors.chart-session-pre}` and each post-market bar on `{colors.chart-session-post}`:
+  TradingView's orange `#FF9800` and blue `#2962FF` at 8%, in both themes, over the pane's own
+  background. **This is the canvas exception, not a new interface hue**: like the candle pair and
+  the earnings magenta, these are TradingView's marks on the chart canvas, measured
+  (on white, pre 255,247,235 and post 238,243,255, identical in TradingView and the gallery). The
+  interface keeps shape-not-hue: the session glyph above still spends neither colour. A bar takes
+  the band of the session its **open** falls in, in New York time (so the 09:00 hourly bar, which
+  runs to 10:00, is pre-market); post-market starts at the close, 16:00, or 13:00 on July 3 and
+  December 24 when they fall Monday to Thursday and on the day after Thanksgiving (NYSE's
+  published calendar through 2028), and runs four hours. A band fills its bars' whole cells and
+  nothing beyond the last bar; consecutive bars of one session are a single fill, so the wash
+  never doubles at a cell edge. It covers the plot's full height, volume included, in the price
+  pane and in every indicator pane, under the grid and the series, and never the scales. It is a
+  readout: no states.
 
 ### Symbol details widget (`symbol-details-*`)
 
@@ -6413,7 +6493,9 @@ mono values on `{typography.price-mono}` / `{typography.mono-dense}`, the SQL ed
 
 ### Don't
 - Don't introduce new hex values, new accents (no teal/orange/blue fills), or a
-  third semantic color — lime and pink carry the whole system.
+  third semantic color — lime and pink carry the whole system. The chart canvas's
+  TradingView marks (candles, earnings markers, extended-hours bands) are the one
+  exception the Overview names.
 - Don't use lime for body text or large fills; `{colors.accent-soft}` is the
   ceiling for washes.
 - Don't round docked chrome or shadow in-plane elements. The Financials view's frame corner is

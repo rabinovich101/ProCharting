@@ -11,6 +11,7 @@
 // mid-replay; a timestamp survives both.
 
 import type { Candle } from './indicators';
+import type { TradingHours } from './trading-hours';
 
 export type ReplayStartPointMode = 'bar' | 'date' | 'first' | 'random';
 
@@ -245,17 +246,26 @@ export const advanceReplay = (
   };
 };
 
-/** Sub-bar cache key. Scoped per feed so a symbol or interval switch cannot serve stale bars. */
+/**
+ * Sub-bar cache key. Scoped per feed so a symbol, interval or session switch cannot serve stale
+ * bars; a regular key is unchanged.
+ */
 export const getReplaySubBarKey = (
   symbol: string,
   timeframe: string,
   updateInterval: string,
-  barTime: number
-) => `${symbol}|${timeframe}|${updateInterval}|${barTime}`;
+  barTime: number,
+  tradingHours: TradingHours = 'regular'
+) =>
+  tradingHours === 'extended'
+    ? `${symbol}|${timeframe}|${updateInterval}|${barTime}|extended`
+    : `${symbol}|${timeframe}|${updateInterval}|${barTime}`;
 
 export interface SavedReplay {
   symbol: string;
   timeframe: string;
+  /** Present only when the replay ran on extended-hours bars. */
+  tradingHours?: 'extended';
   cursorTime: number;
   subStep: number;
   speedMs: number;

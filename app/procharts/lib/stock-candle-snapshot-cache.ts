@@ -1,9 +1,9 @@
 import { isLakeVenue, type LakeCandleTuple, type LakeVenue } from './market-data';
 import { redisJsonCache, setBoundedCacheEntry } from './redis-cache';
+import { isTradingHours, type TradingHours } from './trading-hours';
 
 export const STOCK_CANDLE_SNAPSHOT_RETENTION_MS = 7 * 24 * 60 * 60 * 1_000;
 export const STOCK_CANDLE_SNAPSHOT_SCHEMA_GENERATION = 1 as const;
-export const STOCK_CANDLE_SESSION = 'regular' as const;
 export const STOCK_CANDLE_ADJUSTMENT = 'split-adjusted' as const;
 
 const STOCK_CANDLE_SNAPSHOT_VERSION = 1 as const;
@@ -16,7 +16,11 @@ export interface StockCandleSnapshotIdentity {
   venue: LakeVenue;
   symbol: string;
   interval: string;
-  session: typeof STOCK_CANDLE_SESSION;
+  /**
+   * Regular or extended trading hours. Its own key segment, so the two series never share a
+   * snapshot; a regular key is byte-identical to the one older images write.
+   */
+  session: TradingHours;
   adjustment: typeof STOCK_CANDLE_ADJUSTMENT;
   schemaGeneration: typeof STOCK_CANDLE_SNAPSHOT_SCHEMA_GENERATION;
 }
@@ -74,14 +78,13 @@ export const createStockCandleSnapshotIdentity = ({
   venue,
   symbol,
   interval,
-}: Pick<
-  StockCandleSnapshotIdentity,
-  'venue' | 'symbol' | 'interval'
->): StockCandleSnapshotIdentity => ({
+  session = 'regular',
+}: Pick<StockCandleSnapshotIdentity, 'venue' | 'symbol' | 'interval'> &
+  Partial<Pick<StockCandleSnapshotIdentity, 'session'>>): StockCandleSnapshotIdentity => ({
   venue,
   symbol: symbol.trim().toUpperCase(),
   interval,
-  session: STOCK_CANDLE_SESSION,
+  session,
   adjustment: STOCK_CANDLE_ADJUSTMENT,
   schemaGeneration: STOCK_CANDLE_SNAPSHOT_SCHEMA_GENERATION,
 });
@@ -158,7 +161,7 @@ const parseIdentity = (value: unknown): StockCandleSnapshotIdentity | null => {
     symbol !== symbol.trim().toUpperCase() ||
     typeof interval !== 'string' ||
     interval.length === 0 ||
-    session !== STOCK_CANDLE_SESSION ||
+    !isTradingHours(session) ||
     adjustment !== STOCK_CANDLE_ADJUSTMENT ||
     schemaGeneration !== STOCK_CANDLE_SNAPSHOT_SCHEMA_GENERATION
   ) {

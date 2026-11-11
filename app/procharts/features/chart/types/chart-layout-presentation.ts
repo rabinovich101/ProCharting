@@ -6,5 +6,6 @@ export interface ChartLayoutPresentation {
   chartStyle: ChartStyle | null;
   /** `null` where storage held no usable preference, so UTC stands. */
   timezone: string | null;
-  panes: Array<{ symbol: string; timeframe: string }>;
+  /** `tradingHours` only for an extended-hours pane, so its first read is already the right one. */
+  panes: Array<{ symbol: string; timeframe: string; tradingHours?: 'extended' }>;
 }

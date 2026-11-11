@@ -8024,6 +8024,142 @@ button.watchlist-advanced-row:hover {
   display: grid;
 }
 
+/* ---- Session switch (design/DESIGN.md § Session switch) ----------------------------
+ * RTH/ETH for one pane, in the time-scale strip 6px left of the price-scale column, on the
+ * gear's line. `SESSION_SWITCH_WIDTH_PX` in chart-workspace.tsx restates its width so the
+ * canvas time labels stop short of it.
+ * ---------------------------------------------------------------------------------- */
+.chart-session-switch-anchor {
+  bottom: 4px;
+  position: absolute;
+  right: calc(var(--chart-price-axis-width, 64px) + 6px);
+  z-index: 72;
+}
+
+.chart-price-scale-left .chart-session-switch-anchor {
+  right: 8px;
+}
+
+.chart-session-switch {
+  align-items: center;
+  background: color-mix(in srgb, var(--surface-1) 18%, transparent);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: color-mix(in srgb, var(--text-muted) 84%, var(--text-strong));
+  cursor: pointer;
+  display: inline-flex;
+  font-family: var(--font-ui);
+  font-size: var(--type-control-size);
+  font-weight: var(--type-control-weight);
+  height: 28px;
+  justify-content: center;
+  letter-spacing: var(--type-control-tracking);
+  line-height: var(--type-control-leading);
+  outline: 0;
+  padding: 0 8px;
+  transition: background var(--motion-ui), color var(--motion-ui), border-color var(--motion-ui);
+  white-space: nowrap;
+}
+
+.chart-session-switch:hover {
+  background: var(--surface-2);
+  color: var(--text-strong);
+}
+
+.chart-session-switch[aria-expanded="true"] {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  color: var(--text-strong);
+}
+
+.chart-session-switch:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+/* The `menu` recipe, opening upward with its right edge on the switch's. Its own class, not
+ * `.toolbar-menu`, which phone-width rules turn into a sheet under the top bar. */
+.chart-session-menu {
+  background: color-mix(in srgb, var(--surface-1) 97%, #000000);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  bottom: calc(100% + 6px);
+  box-shadow: var(--shadow-menu);
+  display: grid;
+  gap: 2px;
+  min-width: 198px;
+  padding: 5px;
+  position: absolute;
+  right: 0;
+}
+
+.chart-session-menu-eyebrow {
+  color: var(--text-muted);
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-micro-cap-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
+  padding: 6px 8px 2px;
+  text-transform: uppercase;
+}
+
+/* `menu-item` with the check column, as the gallery draws it. */
+.chart-session-menu-item {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-md);
+  color: var(--text-strong);
+  cursor: pointer;
+  display: flex;
+  font: inherit;
+  font-size: var(--type-body-dense-size);
+  gap: 9px;
+  min-height: 38px;
+  outline: 0;
+  padding: 6px 8px;
+  text-align: left;
+  width: 100%;
+}
+
+.chart-session-menu-item:hover,
+.chart-session-menu-item:focus-visible {
+  background: var(--surface-2);
+}
+
+.chart-session-menu-item[aria-checked="true"] {
+  background: var(--accent-soft);
+}
+
+.chart-session-menu-check {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xs);
+  flex: 0 0 auto;
+  height: 14px;
+  position: relative;
+  width: 14px;
+}
+
+.chart-session-menu-item[aria-checked="true"] .chart-session-menu-check {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.chart-session-menu-item[aria-checked="true"] .chart-session-menu-check::after {
+  border-bottom: 2px solid var(--accent-contrast);
+  border-right: 2px solid var(--accent-contrast);
+  content: "";
+  height: 6px;
+  left: 4px;
+  position: absolute;
+  top: 2px;
+  transform: rotate(45deg);
+  width: 3px;
+}
+
+.chart-session-menu-label {
+  flex: 1;
+}
+
 .chart-price-scale-left .instrument-legend-overlay,
 .chart-price-scale-left .indicator-legend-overlay {
   left: calc(var(--chart-plot-left, 96px) + 8px);

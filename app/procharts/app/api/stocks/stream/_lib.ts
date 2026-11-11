@@ -1,4 +1,5 @@
 import { stockSeriesKey, type StockStreamSubscription } from '@/lib/stock-stream';
+import { effectiveTradingHours } from '@/lib/trading-hours';
 import { isSupportedStockInterval, isValidStockSymbol, normalizeStockSymbol } from '../_lib';
 
 const MAX_SERIES = 30;
@@ -23,12 +24,19 @@ export const parseStockStreamSubscriptions = (url: URL): StockStreamSubscription
 
   const subscriptions = new Map<string, StockStreamSubscription>();
   for (const raw of rawSeries) {
-    const separator = raw.lastIndexOf('|');
-    if (separator <= 0) continue;
-    const symbol = normalizeStockSymbol(raw.slice(0, separator));
-    const timeframe = raw.slice(separator + 1);
+    // `SYM|TF` or `SYM|TF|extended` (see `createStockStreamSearchParams`).
+    const [rawSymbol, timeframe, session, ...rest] = raw.split('|');
+    if (!rawSymbol || timeframe === undefined || rest.length > 0) continue;
+    if (session !== undefined && session !== 'extended') continue;
+    const symbol = normalizeStockSymbol(rawSymbol);
     if (!isValidStockSymbol(symbol) || !isSupportedStockInterval(timeframe)) continue;
-    const subscription = { symbol, timeframe };
+    // Extended hours exist only where the route serves them; a series nobody can serve is dropped
+    // rather than answered with regular bars under an extended pane.
+    if (session === 'extended' && effectiveTradingHours('extended', symbol, timeframe) !== 'extended') {
+      continue;
+    }
+    const subscription: StockStreamSubscription =
+      session === 'extended' ? { symbol, timeframe, tradingHours: 'extended' } : { symbol, timeframe };
     subscriptions.set(stockSeriesKey(subscription), subscription);
     if (subscriptions.size >= MAX_SERIES) break;
   }

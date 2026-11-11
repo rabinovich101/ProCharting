@@ -76,6 +76,10 @@ const fetchSingleSymbolCandles = async (
   if (request.requireConfirmation) {
     params.set('confirm', 'true');
   }
+  const extendedHours = request.tradingHours === 'extended';
+  if (extendedHours) {
+    params.set('session', 'extended');
+  }
   if (
     request.openingLoad &&
     request.endTime === undefined &&
@@ -92,11 +96,13 @@ const fetchSingleSymbolCandles = async (
   // load hydrates, so only the request a cold pane actually opens with
   // qualifies. The caller declares that: a repair, a history page and a replay
   // sub-bar read are all latest-N-shaped but none of them is what a cold chart
-  // asks for first.
+  // asks for first. An extended-hours read is left out: a replayed response
+  // carries no `x-candle-session` header, so its session could not be checked.
   const isOpeningRequest =
     request.openingLoad === true &&
     request.endTime === undefined &&
-    request.requireConfirmation !== true;
+    request.requireConfirmation !== true &&
+    !extendedHours;
   if (isOpeningRequest) recordCandlePreflightUrl(requestUrl);
 
   // Adoption is byte-exact on the URL, so a stale or mismatched preflight costs
@@ -127,6 +133,7 @@ const fetchSingleSymbolCandles = async (
             ok: response.ok,
             status: response.status,
             confirmed: response.headers.get('x-candle-confirmed'),
+            session: response.headers.get('x-candle-session'),
             payload,
           };
         })();
@@ -136,6 +143,12 @@ const fetchSingleSymbolCandles = async (
     throw new Error(
       readApiErrorMessage(payload, `Market data request failed with ${settled.status}.`)
     );
+  }
+  // A server that predates extended hours ignores `session` and answers with regular bars. Only
+  // the echo proves the bars are the extended series, so without it the read fails rather than
+  // paint regular bars under an extended pane.
+  if (extendedHours && ('session' in settled ? settled.session : null) !== 'extended') {
+    throw new Error('Extended trading hours are not available right now.');
   }
 
   return {

@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Extended-hours shading — ProCharting DS</title>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300..900&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../../tokens.css" />
+<link rel="stylesheet" href="../preview.css" />
+</head>
+<body class="spec-page">
+  <header class="spec-header">
+    <div><span class="crumb">Components</span><h1>Extended-hours shading</h1></div>
+    <button class="pc-btn-toolbar" data-theme-toggle type="button">◑ Light</button>
+  </header>
+
+  <section class="spec-section" id="bands">
+    <h2>Two extended days on 1H &mdash; pre-market and post-market bands behind the bars</h2>
+    <div class="spec-row">
+      <div class="spec-item">
+        <div class="pc-session-pane" data-session-pane="price" aria-label="Price pane, extended hours, 1 hour"></div>
+        <span class="spec-tag">price pane &mdash; bands run the plot's full height, volume strip included</span>
+      </div>
+      <div class="spec-item">
+        <div class="pc-session-pane is-indicator" data-session-pane="indicator" aria-label="Indicator pane, extended hours"></div>
+        <span class="spec-tag">indicator pane &mdash; the same bands, from the same bars</span>
+      </div>
+    </div>
+    <div class="spec-row">
+      <div class="spec-item"><span class="pc-session-band-swatch is-pre"></span><span class="spec-tag"><code>--chart-session-pre</code> &mdash; rgba(255, 152, 0, 0.08), both themes</span></div>
+      <div class="spec-item"><span class="pc-session-band-swatch is-post"></span><span class="spec-tag"><code>--chart-session-post</code> &mdash; rgba(41, 98, 255, 0.08), both themes</span></div>
+    </div>
+    <p class="spec-note">
+      Painted on the canvas, under the grid and the series, only on a pane showing extended hours.
+      A bar takes the band of the session its open falls in, in New York time: pre-market from
+      04:00, regular from 09:30, post-market from the close (16:00, or 13:00 on an early-close day)
+      for four hours. So the 09:00 hourly bar, which runs to 10:00, is pre-market. A band covers its
+      bars' whole cells and no cell without a bar; consecutive bars of one session are one fill, so
+      the 8% wash never doubles at a cell edge. TradingView's marks and alphas, measured: the same
+      orange and blue in both themes, over the pane's own background. The time and price scales are
+      not shaded.
+    </p>
+  </section>
+
+  <script>
+    // Two extended days of hourly bars: 04:00..09:00 pre, 10:00..15:00 regular, 16:00..19:00 post.
+    const SESSIONS = ['pre', 'pre', 'pre', 'pre', 'pre', 'pre', 'regular', 'regular', 'regular',
+      'regular', 'regular', 'regular', 'post', 'post', 'post', 'post'];
+    const bars = [...SESSIONS, ...SESSIONS];
+    const closes = [40, 42, 41, 44, 43, 47, 52, 49, 55, 58, 54, 57, 56, 57, 55, 56,
+      53, 52, 54, 51, 50, 48, 44, 46, 41, 43, 47, 45, 46, 45, 47, 46];
+    for (const pane of document.querySelectorAll('.pc-session-pane')) {
+      const indicator = pane.classList.contains('is-indicator');
+      let runStart = 0;
+      bars.forEach((session, index) => {
+        if (index === bars.length - 1 || bars[index + 1] !== session) {
+          if (session !== 'regular') {
+            const band = document.createElement('span');
+            band.className = `pc-session-band is-${session}`;
+            band.style.left = `calc(${runStart} * var(--pc-session-cell))`;
+            band.style.width = `calc(${index - runStart + 1} * var(--pc-session-cell))`;
+            pane.append(band);
+          }
+          runStart = index + 1;
+        }
+      });
+      bars.forEach((_, index) => {
+        const open = index === 0 ? closes[0] - 2 : closes[index - 1];
+        const close = closes[index];
+        const bar = document.createElement('span');
+        bar.className = `pc-session-bar ${close >= open ? 'is-up' : 'is-down'}${indicator ? ' is-line' : ''}`;
+        bar.style.left = `calc(${index} * var(--pc-session-cell))`;
+        const low = Math.min(open, close);
+        const height = Math.max(2, Math.abs(close - open) * 3);
+        bar.style.bottom = indicator ? `${(close - 38) * 3}px` : `${(low - 36) * 3}px`;
+        bar.style.height = indicator ? '2px' : `${height}px`;
+        pane.append(bar);
+      });
+    }
+  </script>
+  <script src="../preview.js"></script>
+</body>
+</html>
