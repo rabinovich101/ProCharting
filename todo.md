@@ -17521,11 +17521,22 @@ Open after PR 2 (an extended pane reads these from the regular series):
   - Selenium on the real app (dev server, seed page, stub lake forwarding `stocks_extended` to a
     local Yahoo-only lake): the switch reads ETH after the menu, the bands are painted, and the band
     colours and widths on the plot's bottom row equal Playwright's.
+  - The menu after the review fixes. Playwright, both themes: the keyboard-focused checked row and
+    a focused plain row have the computed styles of the gallery's `.is-focus` specimen and focus
+    state (Playwright only: the Selenium MCP sends no arrow keys). Placement: 6px above the switch,
+    right edges aligned; in a real 4-row layout at 1440x640 (100.25px above the top pane's switch
+    against a 112px menu) 6px below it; a switch moved beside the top bar and the left edge opens
+    it below, 8px from the edge and under the top bar. Selenium on the real app matches
+    Playwright's pixels at offset (0, 0) above and below (at most 13 of 23,751 menu pixels differ
+    by more than 24 levels: text antialiasing).
 - Tests: `test:extended-hours` 10/10 (new in the aggregate and CI), `test:stock-route` 38/38,
   `test:stock-stream` 11/11, `test:stock-stream-route` 15/15, `test:chart-layout-persistence`
   22/22, `test:replay`, `test:design-token-parity`, `tsc` clean; e2e `extended-hours.spec.ts` 3/3
   (switch, bands, 1D keeps the choice, Settings, Alt+Shift+E; the menu's dismissal and Tab; no echo
   fails closed).
+- e2e regression: the 19 shared chart and stock specs fail the same 7 names on main (e126963e) and
+  on this branch: `candle-long-idle` :154/:193/:251/:292 (console 503s; :154 passes alone and within
+  its spec on both) and `weekly-price` :270 for APP, AAPL and BTCUSDT.
 - Locally the lake has no SIP, so pre- and post-market volume is 0 there; production fills it from
   SIP once PR 1 is deployed.
 - Adversarial review (identity, routes, painting and UI lenses; find, then refute). Confirmed and
