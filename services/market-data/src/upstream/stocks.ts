@@ -727,12 +727,18 @@ export const clampStockHistoryStart = (
   interval: Interval,
   start: number,
   now: number,
+  tradingHours: TradingHours = 'regular',
 ): number => {
   if (interval !== '1d' && hasAlpacaIntradayAccess(symbol, interval)) {
     return Math.max(start, ALPACA_HISTORY_START_MS);
   }
 
-  const maxLookbackMs = YAHOO_MAX_LOOKBACK_MS[interval];
+  // Extended hours read Yahoo's half-hour bars for 1h-12h, so they reach back only as far.
+  const sourceInterval =
+    tradingHours === 'extended'
+      ? (YAHOO_EXTENDED_HOURS_SOURCE_INTERVALS[interval] ?? interval)
+      : interval;
+  const maxLookbackMs = YAHOO_MAX_LOOKBACK_MS[sourceInterval];
   return maxLookbackMs === undefined
     ? start
     : Math.max(start, now - maxLookbackMs + YAHOO_LOOKBACK_SAFETY_MS);
@@ -2464,7 +2470,9 @@ const fetchYahooExtendedHoursCandles = async (
     INTERVAL_MS[interval],
   )
     .map(({ candle }) => candle)
-    .filter((candle) => candle.time >= startTime && candle.time <= endTime)
+    // From the clamped `start`, not `startTime`: Yahoo answers from the source bar holding
+    // `period1`, so a bucket keyed before `start` holds only its last source bars.
+    .filter((candle) => candle.time >= start && candle.time <= endTime)
     .map((candle): SourcedCandle => ({ ...candle, sourceProvider: 'yahoo' }));
   return {
     candles,
@@ -2764,6 +2772,13 @@ export const fetchStockCandlesForPersistence = async (
     validationOptions,
     tradingHours,
   );
+  // Yahoo answers the whole window, and its extended rows carry volume 0 before and after the
+  // regular session. SIP covers the same window there, so no settled key is stored from Yahoo
+  // just because it lies past SIP's newest `limit` buckets.
+  const sipLimit =
+    tradingHours === 'extended'
+      ? Math.max(limit, Math.ceil((endTime - startTime) / INTERVAL_MS[interval]) + 1)
+      : limit;
   const alpacaPromise =
     startTime < now - ALPACA_SIP_DELAY_MS
       ? fetchAlpacaCandles(
@@ -2771,7 +2786,7 @@ export const fetchStockCandlesForPersistence = async (
           interval,
           startTime,
           endTime,
-          limit,
+          sipLimit,
           timeoutMs,
           signal,
           tradingHours,

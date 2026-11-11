@@ -17413,7 +17413,14 @@ PR 1, the lake (deploys first; nothing requests the venue until PR 2):
 - [x] Yahoo: `includePrePost`, 30m re-bucketed for 1h-12h, off-grid quote rows dropped, New
       York listings only.
 - [x] `intradayStockRestatement` covers the venue; daily repair CLIs walk `DAILY_SERIES_VENUES`.
-- [x] data-quality discovery admits only the five audited venues.
+- [x] ~~data-quality discovery admits only the five audited venues.~~ Superseded by the review
+      fixes below: the audit takes the venue (050).
+- [x] Review fixes (adversarial review, 4 of 5 findings confirmed):
+      - [x] live merge: SIP covers the whole window, so no settled key is stored from Yahoo;
+      - [x] Yahoo window cut by its 60-day retention keeps buckets from the clamped start only;
+      - [x] batch routes refuse `stocks_extended` (their cutoff follows the regular session);
+      - [x] candle audit covers the venue's intraday series (050, discovery, fetch, settled
+            cutoff, Yahoo-over-Yahoo volume rule, 30m-source retention), so stored rows converge.
 - [x] Tests: grid contract (summer, winter, early close; SIP = Yahoo = TradingView keys), live
       merge, quote-row drop, gap-fill wiring, route guards; five mutations caught; real-Postgres
       discovery test; local lake end to end against Yahoo.
@@ -17453,3 +17460,21 @@ PR 2, the app and the chart:
 - Not run: the SIP leg live (the Alpaca pair is a shared production credential). Post-deploy
   check (writes the series it reads): `/api/stocks?symbol=AAPL&interval=1h&session=extended`
   once PR 2 ships.
+- Adversarial review (8 agents, find then refute). Confirmed and fixed:
+  1. The live merge kept every settled Yahoo key past SIP's newest `limit` buckets (volume 0,
+     skipped post-market bars) and nothing re-read them. SIP now covers the window.
+  2. A Yahoo window cut by its 60-day 30m retention returned a partial head bucket. Buckets are
+     kept from the clamped start.
+  3. The batch routes accepted the venue under a regular-session cutoff. They refuse it.
+  4. No path corrected a stored extended row (Yahoo volume 0, skipped bars, splits). The audit
+     now covers the venue: migration 050, discovery for stored intraday series only, extended
+     fetch, a settled cutoff that waits for SIP's delay, the Yahoo-over-Yahoo volume rule, and
+     the 30m source's 60-day retention for Yahoo-only symbols.
+  Refuted: 049's 5 s lock timeout failing a deploy (the deploy retries the phase).
+- Each fix has a test that fails without it (mutation-checked): market-data
+  `extended-hours.test.mts` 12/12; data-quality `candle-audit.test.mts` 27/27; on Postgres 17,
+  `candle-audit-postgres.test.mts` 30/30 (a pre-split extended series ends `repaired` on the
+  adjusted basis), `operations.test.mts` (050 applied twice; jobs for the stored 1h only, none at
+  1d), and the migration replay test (one named validated CHECK; replay keeps its OID).
+- Splits converge as on `stocks`: rows outside the windows audited so far keep the old basis
+  until history mode reaches them.

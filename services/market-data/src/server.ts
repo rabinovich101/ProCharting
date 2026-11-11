@@ -54,6 +54,7 @@ import { isInterval, type Interval } from './intervals.ts';
 import { settledCandleBatchEndTime } from './candle-batch-settlement.ts';
 import { config } from './config.ts';
 import {
+  EXTENDED_HOURS_VENUE,
   dedupeAndSort,
   isVenue,
   toTuple,
@@ -244,6 +245,11 @@ const parseCandleBatchRequest = (value: unknown): CandleBatchRequest => {
   }
   if (!venueSupportsInterval(body.venue, body.interval)) {
     throw new CandleBatchValidationError(`Venue "${body.venue}" has no ${body.interval} series.`);
+  }
+  // The batch settlement cutoff follows the regular session, so it would end an extended series
+  // at the 16:00 close. Nothing reads extended hours in batches.
+  if (body.venue === EXTENDED_HOURS_VENUE) {
+    throw new CandleBatchValidationError(`Venue "${body.venue}" has no batch reads.`);
   }
   if (!Array.isArray(body.symbols)) {
     throw new CandleBatchValidationError('symbols must be an array.');

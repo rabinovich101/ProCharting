@@ -21,6 +21,7 @@ import {
 const MINUTE = 60_000;
 const HALF_HOUR = 30 * MINUTE;
 const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
 const ALPACA_ENV = [
   'ALPACA_API_KEY',
   'ALPACA_API_KEY_ID',
@@ -176,7 +177,11 @@ interface ProviderStub {
   restore: () => void;
 }
 
-/** Answers Yahoo, Alpaca's calendar and Alpaca's bars from one day of half-hour bars. */
+/**
+ * Answers Yahoo, Alpaca's calendar and Alpaca's bars from one day of half-hour bars. SIP pages
+ * as Alpaca does (start/end, limit, sort, page_token); Yahoo answers from the source bar holding
+ * `period1` up to `now`, as it was measured to.
+ */
 const stubProviders = (
   day: TradingDay,
   options: { now: number; alpaca: boolean; yahooBars?: Candle[] },
@@ -216,17 +221,30 @@ const stubProviders = (
     if (url.hostname === 'data.alpaca.markets') {
       alpacaUrls.push(url);
       assert.equal(url.searchParams.get('timeframe'), '30Min');
-      return new Response(JSON.stringify({ bars: bars.map(alpacaBar), next_page_token: null }), {
-        status: 200,
-      });
+      const start = Date.parse(url.searchParams.get('start') ?? '');
+      const end = Date.parse(url.searchParams.get('end') ?? '');
+      const limit = Number(url.searchParams.get('limit'));
+      const offset = Number(url.searchParams.get('page_token') ?? 0);
+      const inRange = bars.filter((bar) => bar.time >= start && bar.time <= end);
+      const ordered = url.searchParams.get('sort') === 'desc' ? [...inRange].reverse() : inRange;
+      return new Response(
+        JSON.stringify({
+          bars: ordered.slice(offset, offset + limit).map(alpacaBar),
+          next_page_token: offset + limit < ordered.length ? String(offset + limit) : null,
+        }),
+        { status: 200 },
+      );
     }
     assert.equal(url.hostname, 'query2.finance.yahoo.com');
     yahooUrls.push(url);
     assert.equal(url.searchParams.get('includePrePost'), 'true');
     assert.equal(url.searchParams.get('interval'), '30m');
-    return new Response(JSON.stringify(yahooExtendedPayload(day, options.yahooBars ?? bars)), {
-      status: 200,
-    });
+    const firstBar =
+      Math.floor((Number(url.searchParams.get('period1')) * 1000) / HALF_HOUR) * HALF_HOUR;
+    const yahooBars = (options.yahooBars ?? bars).filter(
+      (bar) => bar.time >= firstBar && bar.time <= options.now,
+    );
+    return new Response(JSON.stringify(yahooExtendedPayload(day, yahooBars)), { status: 200 });
   }) as typeof fetch;
   return {
     yahooUrls,
@@ -428,6 +446,84 @@ test('the live merge replaces forming Yahoo extended bars with settled SIP bars 
   }
 });
 
+test('a live extended window reads SIP over all of it: no settled key is stored from Yahoo', async () => {
+  const day = DAYS[1]!;
+  const bars = halfHourBars(day);
+  const yahooBars = bars.map((bar) =>
+    bar.time >= day.regularOpen && bar.time < day.regularClose ? bar : { ...bar, volume: 0 },
+  );
+  // 18:40 New York: the 18:30 bar is forming and the 18:00 one is still inside SIP's delay.
+  const now = day.regularClose + 2 * HOUR + 40 * MINUTE;
+  const settlementCutoff = now - 15 * MINUTE;
+  // The chart's opening read, and the relay's tail read of 32 bars.
+  for (const limit of [3, 32]) {
+    const stub = stubProviders(day, { now, alpaca: true, yahooBars });
+    let result;
+    try {
+      result = await fetchStockCandlesForPersistence(
+        'UI',
+        '30m',
+        day.preOpen - 2 * HOUR,
+        now,
+        limit,
+        1_000,
+        undefined,
+        {},
+        'extended',
+      );
+    } finally {
+      stub.restore();
+    }
+    const settled = result.candles.filter((candle) => candle.time + HALF_HOUR <= settlementCutoff);
+    assert.equal(settled.length, 28, `limit ${limit}: 04:00 to 17:30, every settled bucket`);
+    assert.ok(
+      settled.every((candle) => candle.sourceProvider === 'alpaca_sip'),
+      `limit ${limit}: SIP serves every settled key`,
+    );
+    assert.deepEqual(
+      result.candles
+        .filter((candle) => candle.time + HALF_HOUR > settlementCutoff)
+        .map((candle) => candle.sourceProvider),
+      ['yahoo', 'yahoo'],
+      'only the bars SIP has not settled come from Yahoo',
+    );
+  }
+});
+
+test('a Yahoo extended window cut by its 60-day retention starts at the first whole bucket', async () => {
+  const day = DAYS[1]!;
+  const bars = halfHourBars(day);
+  // Yahoo keeps 30m bars 60 days and the lake stays six hours inside that. This puts the edge at
+  // 13:17 New York, inside the 13:00 bar and the 12:00-16:00 4h bucket.
+  const retentionEdge = day.preOpen + 9 * HOUR + 17 * MINUTE;
+  const now = retentionEdge + 60 * DAY - 6 * HOUR;
+  for (const interval of ['30m', '1h', '4h', '8h', '12h'] as const) {
+    const stub = stubProviders(day, { now, alpaca: false });
+    let result;
+    try {
+      result = await fetchStockCandlesWithProvider(
+        'UI',
+        interval,
+        day.preOpen - 2 * HOUR,
+        postClose(day),
+        1_000,
+        1_000,
+        undefined,
+        {},
+        'extended',
+      );
+    } finally {
+      stub.restore();
+    }
+    assert.equal(result.coverageStart, retentionEdge);
+    assert.deepEqual(
+      withoutProvider(result.candles),
+      expectedExtendedCandles(day, interval, bars).filter((candle) => candle.time >= retentionEdge),
+      `${interval}: a bucket keyed before the edge would hold only its last source bars`,
+    );
+  }
+});
+
 test('the extended venue reaches Yahoo with includePrePost and persists under its own venue', async () => {
   const day = DAYS[1]!;
   const stub = stubProviders(day, { now: postClose(day) + 2 * HOUR, alpaca: false });
@@ -501,6 +597,22 @@ test('the extended venue answers intraday series only, on every lake route', asy
         }),
       });
       assert.equal(batch.status, 400, `POST /candles/batch/v2 ${interval}`);
+    }
+    // The batch cutoff follows the regular session, so no extended series is read in batches.
+    for (const path of ['/candles/batch', '/candles/batch/v2']) {
+      const batch = await fetch(`${base}${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          venue: 'stocks_extended',
+          symbols: ['AAPL'],
+          interval: '1h',
+          limit: 10,
+          endTime: 1_800_000_000_000,
+        }),
+      });
+      assert.equal(batch.status, 400, `POST ${path} 1h`);
+      assert.deepEqual(await batch.json(), { error: 'Venue "stocks_extended" has no batch reads.' });
     }
   } finally {
     await new Promise<void>((resolve, reject) => {

@@ -362,6 +362,68 @@ test('all supported venues and intervals have bounded inclusive audit windows', 
   }
 });
 
+test('an extended-hours audit reads extended hours, back as far as their Yahoo source reaches', () => {
+  const alpacaKeys = [
+    'ALPACA_API_KEY',
+    'ALPACA_API_KEY_ID',
+    'ALPACA_SECRET_KEY',
+    'ALPACA_API_SECRET_KEY',
+  ];
+  const originalAlpaca = new Map(alpacaKeys.map((key) => [key, process.env[key]] as const));
+  for (const key of alpacaKeys) delete process.env[key];
+  try {
+    const history = { ...job, interval: '1h' as const, mode: 'history' as const };
+    const sixHours = 6 * 60 * 60_000;
+    // Without SIP an hourly regular series reads Yahoo's 60m bars (730 days); an extended one
+    // re-buckets its 30m bars, which Yahoo keeps 60 days.
+    assert.equal(planCandleAuditWindow(history, now).retentionStart, now - 730 * day + sixHours);
+    assert.equal(
+      planCandleAuditWindow({ ...history, venue: 'stocks_extended' }, now).retentionStart,
+      now - 60 * day + sixHours,
+    );
+  } finally {
+    for (const [key, value] of originalAlpaca) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
+test("an extended-hours audit judges Yahoo rows as the lake merges them, inside SIP's delay", async () => {
+  const extendedJob: CandleAuditJob = {
+    venue: 'stocks_extended',
+    symbol: 'AAPL',
+    interval: '5m',
+    mode: 'tail',
+    cursor: null,
+  };
+  // `now` is 11:00 New York. A 06:00 pre-market bar the lake stored with volume, which Yahoo
+  // restates at volume 0: the upsert keeps the larger volume, so it is no defect.
+  const preMarket = now - 5 * 60 * 60_000;
+  const storedPreMarket = { ...candle(preMarket), volume: 1_500 };
+  // The 10:45 bar SIP has not settled (its 10:50 close plus 15 minutes): Yahoo's forming bar,
+  // revised since the lake stored it.
+  const unsettled = now - 15 * 60_000;
+  const storedUnsettled = candle(unsettled);
+  const { io } = harness(
+    [{ ...storedPreMarket, volume: 0 }, { ...storedUnsettled, close: 102, high: 102 }],
+    [storedPreMarket, storedUnsettled],
+    extendedJob,
+  );
+  let tradingHours: unknown;
+  const fetchExtended = io.fetch;
+  io.fetch = async (...args) => {
+    tradingHours = args[8];
+    return fetchExtended(...args);
+  };
+  const result = await auditCandleSeries(db, extendedJob, { now, timeoutMs: 1000 }, io);
+  assert.equal(tradingHours, 'extended');
+  assert.equal(result.details.revised, 1);
+  assert.equal(result.details.expectedLiveUpdates, 1);
+  assert.equal(result.details.defectCount, 0);
+  assert.equal(result.status, 'healthy');
+});
+
 test('history walks backward without gaps and resets only after reaching provider retention', () => {
   const historical = { ...job, interval: '1m' as const, mode: 'history' as const };
   const first = planCandleAuditWindow(historical, now);

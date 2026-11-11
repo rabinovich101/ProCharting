@@ -7,8 +7,8 @@
 -- bump_market_candle_revisions (018) writes the venue there inside the candle write's own
 -- statement, so a narrower list there rolls the candle write back.
 --
--- Nothing else needs it. The scanner queue triggers, the session census, breadth and the
--- data-quality job discovery keep their own venue lists, so they never see the new venue.
+-- The scanner queue triggers, the session census and breadth keep their own venue lists, so they
+-- never see the new venue. The data-quality audit does, once 050 admits it to its jobs.
 --
 -- Unlike 026, the widening and the validation are separate transactions. ADD ... NOT VALID takes
 -- ACCESS EXCLUSIVE for a catalog update only, under a lock timeout, so a busy lake fails the deploy

@@ -41,6 +41,7 @@ values
 \ir ../migrations/037_data_quality.sql
 \ir ../migrations/040_market_breadth.sql
 \ir ../migrations/049_market_candles_extended_hours_venue.sql
+\ir ../migrations/050_data_quality_extended_hours_venue.sql
 
 do $first_install$
 begin
@@ -93,6 +94,22 @@ begin
 end
 $extended_venue$;
 
+-- 050: the audit takes jobs for the extended-hours venue under one named, validated venue CHECK.
+insert into public.data_quality_jobs (venue, symbol, interval, mode)
+values ('stocks_extended', 'EXT', '1h', 'tail');
+
+do $extended_audit$
+begin
+  if (
+    select array_agg(conname::text order by conname) from pg_catalog.pg_constraint
+     where conrelid = 'public.data_quality_jobs'::regclass and contype = 'c'
+       and pg_catalog.pg_get_constraintdef(oid) like '%venue%' and convalidated
+  ) is distinct from array['data_quality_jobs_venue'] then
+    raise exception 'First install did not leave one validated venue CHECK on data_quality_jobs';
+  end if;
+end
+$extended_audit$;
+
 -- A lake large enough that the planner walks the primary key instead of reading the heap.
 insert into public.market_candles (venue, symbol, interval, time, open, high, low, close, volume)
 select 'stocks', 'S' || lpad(symbol_number::text, 3, '0'), '1d',
@@ -123,7 +140,9 @@ select (select count(*) from public.market_candles) as candles,
        (select count(*) from public.market_candles_quarantine) as quarantined,
        (select array_agg(oid order by conname) from pg_catalog.pg_constraint
          where conrelid in ('public.market_candles'::regclass,
-                            'public.market_candle_revisions'::regclass)) as constraint_oids;
+                            'public.market_candle_revisions'::regclass)) as constraint_oids,
+       (select array_agg(oid order by conname) from pg_catalog.pg_constraint
+         where conrelid = 'public.data_quality_jobs'::regclass) as job_constraint_oids;
 
 do $flush$ begin perform pg_stat_force_next_flush(); end $flush$;
 create temporary table replay_scans as
@@ -146,6 +165,7 @@ select seq_scan, seq_tup_read, idx_scan
 \ir ../migrations/037_data_quality.sql
 \ir ../migrations/040_market_breadth.sql
 \ir ../migrations/049_market_candles_extended_hours_venue.sql
+\ir ../migrations/050_data_quality_extended_hours_venue.sql
 
 do $flush$ begin perform pg_stat_force_next_flush(); end $flush$;
 
@@ -188,6 +208,12 @@ begin
                           'public.market_candle_revisions'::regclass))
      is distinct from (select constraint_oids from replay_baseline) then
     raise exception 'Replay dropped and re-created a candle constraint';
+  end if;
+  if (select array_agg(oid order by conname) from pg_catalog.pg_constraint
+       where conrelid = 'public.data_quality_jobs'::regclass)
+     is distinct from (select job_constraint_oids from replay_baseline)
+    or not exists (select 1 from public.data_quality_jobs where venue = 'stocks_extended') then
+    raise exception 'Replay re-created the audit jobs CHECK or lost an extended-hours job';
   end if;
   if exists (
     select 1 from pg_catalog.pg_constraint
