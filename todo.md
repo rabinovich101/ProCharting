@@ -18280,6 +18280,103 @@ Checks:
 Not verified: Safari (its `::-webkit-scrollbar` and `overflow: clip`); a Linux render; native's
 visuals (G5d); the dark theme's head pixels against TradingView (the change is layout only).
 
+### After the rebase onto main (2026-11-12)
+
+The W6 branch was finished on 2026-11-08 but never pushed. Branch
+`claude/fin-tv-w6-on-main` (PR #714) carries its ten commits (175d052f..9f00f55f), rebased onto
+main at eecc4953 (`git rebase --onto origin/main 4773b03b`). The five commits under them (G6c and
+D3) landed as #707 and were dropped. `claude/fin-tv-w6-labels-tables-fund` and
+`.worktrees/fin-tv-web` stay until this PR merges.
+
+Conflicts (6 files):
+- todo.md: main's entries after G6c, then W6's reviews. A follow-up commit moves the W6 reviews
+  after G6d-mcp, before "Chart earnings markers"; no line added or removed.
+- globals.css, tokens.css, DESIGN.md: main's earnings-card tokens (`--fin-popup-shadow`, the
+  session chips, `--fin-radius-popup`) kept beside W6's `--fin-region-0: #222222`; W6's
+  `--fin-radius-badge`, added by G2f and removed by its verification fixes, is gone again.
+- The statements gallery: #707's disabled "Search metrics (coming soon)" buttons in the bank
+  section kept, with W6's `is-open-end` tables.
+- docs/architecture/financials.md and the verify feature map: #708's MCP text kept; W6's "Labels"
+  bullet added, and its "rows from another source than the table's (`badgeSource`, `badge`;
+  drawn plain)" wording applied to #708's `omittedRows` bullets.
+
+Proof that the tree is W6 plus main:
+- The PR diff lists the same 71 files as W6's. The 61 files only W6 touched equal the W6 tip; every
+  file only main touched equals main.
+- In the 10 files both touched, the PR adds and removes exactly W6's lines, except the two doc
+  bullets merged by hand above.
+
+A semantic conflict git did not flag (fixed in its own commit):
+- #708's `get_financials` built the dividends columns' labels from SEC's `fiscalYear` and the
+  statistics `currentPeriod` label as the pre-W6 `readLatestSecPeriod` did. After G2d the screen
+  uses TradingView's numbering, so NVDA's FY2026 answered "2026" while the Dividends tab read
+  "2025", and 2027-Q2 answered "Q2 '27" against the screen's "Q2 '26".
+- The dividends answer now takes the tab's labels (`resolveDividendHistory`'s `columns`);
+  `currentPeriod` uses `formatSecPeriodLabel` with the filer's year shift. The dividends contract
+  test (MCP columns equal the tab's) now runs NVDA, and NVDA's `currentPeriod` is pinned. Both
+  failed before the fix (labels one year ahead).
+- Seen, not changed: the non-payer sentence ("… in fiscal years 2014 to 2025") names SEC's fiscal
+  years on purpose (#708's design). No shifted non-payer is in the fixtures.
+
+Tests on the rebased tree:
+- `npx tsc --noEmit` clean.
+- `test:financials-view` 540, `test:financials-route` 39, `test:mcp-financials` 39 (2 new checks),
+  `test:design-token-parity` and `test:asset-details` (61) pass.
+- app/mobile: `pnpm typecheck`, `pnpm lint` clean, `pnpm test` 173 pass.
+- e2e, the nine `financials*.spec.ts` alone on the machine: 173 passed (6.7 minutes).
+- app/mobile e2e, the whole suite as CI runs it (16 specs, 12 of them Financials): 137 passed.
+
+Seen, not changed: the chart's earnings card (#709) hovers its "See all" link in `--fin-fill`. G2e's
+dark `#222` (TradingView's `--color-cold-gray-800` since early November) therefore reaches that
+hover too; it was `#1a1a1a` on main. TradingView's card hover was not re-measured; no test pins it.
+
+Parity:
+- The rebased tree against the W6 tip (9f00f55f, the tree the 2026-11-08 TradingView
+  measurements were made on). A temporary spec (deleted) captured each tree under the e2e mocks
+  at 30 states:
+  - NVDA: Overview, Statements annual and quarterly, scrolled sideways, Statistics, Dividends;
+  - KO Dividends, AAPL Earnings and Segments, JPM Statements, AAOI Overview;
+  - SPY: Profile at 801, 1052 and 1916, and Holdings at 1052 (also scrolled);
+  - dark: NVDA Statements, SPY Profile, KO Dividends;
+  - phone 390: NVDA Statements, SPY Profile;
+  - ratio 2 at 801 and 1916: NVDA Overview and Statements, SPY Profile and Holdings.
+- Each state's layout fingerprint covers every element of the view and its header: the box, the
+  text, the SVG geometry and 30 computed styles (colours, fonts, borders). It is identical in all
+  30 states (298 to 4,593 elements each), and so are the first screens, 0 pixels apart in the view
+  and the header. Eight of the states were also captured screen by screen down the whole view
+  (NVDA Overview and Statistics at 801, AAOI Overview and AAPL Earnings at 1916, SPY Profile at
+  1916 light and dark, KO Dividends at 801 dark, SPY on the phone). All 42 screens are 0 pixels
+  apart.
+- Gallery: the nine Financials pages W6 changed, full length in both themes, from both trees.
+  Eight are pixel-identical. financials-statements differs in 330 pixels at x 72 to 90 in the bank
+  section: #707's three disabled "Search metrics" buttons.
+- TradingView live (in-chart, logged out, own headless Chromium, 2026-11-12, five page loads): one
+  check per sub-wave, measured against the rebased app's capture.
+  - G2d: NVDA Statements read "2025" over "Jan 2026" (annual) and "Q2 '26" over "Jul 2026"
+    (quarterly), as ours. At 1916 the quarterly date lines sit at x 1184.3, 1280.4 and 1379.9 and
+    TTM at 1496.5; ours are 1184.297, 1280.406, 1379.891 and 1496.469.
+  - G2e: `--tv-financials-table-title-min-width` is 200px at 801 (area 451) and 370px at 1916.
+    Our label column is 200 and 370.
+  - G2f: SPY at 1916.
+    - The identifiers take the wide shape: "ISIN US78462F1030" at x 1178.5, 175.86 wide (ours
+      175.84), then "+2 more".
+    - The AUM chart is 268 tall (a 240 plot and a 28 time axis), with its value axis at x 1454, 72
+      wide. Ours is 268 tall, with its axis at 1454, 72 wide.
+    - The range row starts 24 under the chart, with 1M, 3M and 1Y at x 40, 109.44 and 178.88,
+      57.44, 57.44 and 53.94 wide and 40 tall. Ours are the same.
+  - Seen, not changed (from #643, not W6): TradingView's "+2 more" tag is 56.28 wide, its text
+    47.28 from 5 in; ours is 57.28 (a 1px border and 4px padding each side, the same text). Its
+    computed border and padding were not read.
+- Selenium (headless system Chrome, window height + 143 for a 1038 viewport) against Playwright on
+  the same Chrome, on self-contained snapshots of the rebased app (DOM, every stylesheet, fonts as
+  data URIs; the tables' newest-end scroll restored by a script): inside the Financials view and
+  its header, SPY Profile at 1916 is 0 pixels apart, and NVDA Statements at 801 is 176 (light) and
+  164 (dark), at most 14 levels, all in the chart. Each snapshot, rendered by Playwright, is 0
+  pixels from the live app's screenshot in the view and header.
+
+Not verified (as the W6 reviews left them): Safari; a Linux render; native's visuals (G5d); the dark
+theme's head pixels against TradingView. The web Financials e2e does not run in CI; it ran locally.
+
 # Chart earnings markers (2026-11-10)
 
 The user: "in tradingview i see in a chart past earnings and future earnings make it for me as
