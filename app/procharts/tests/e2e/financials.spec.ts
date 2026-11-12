@@ -7,6 +7,8 @@ import {
   readFinancialsFixture,
   readGapBelowTableHead,
   readGapRightOfLabelColumn,
+  readLabelBoxTops,
+  readSeam,
   setChartThemeThroughLayout,
   shiftTabOntoCoveredControl,
 } from './support/financials';
@@ -27,13 +29,13 @@ const MINUS = '−';
 const financialsView = (page: Page) => page.locator('section.fin-view');
 const statementTable = (page: Page) => financialsView(page).getByRole('table');
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-/** A body row by its label cell; the cell may also hold the "TV" badge or "YoY growth". */
+/** A body row by its label cell; the cell may also hold "YoY growth". */
 const rowByLabel = (page: Page, label: string) =>
   statementTable(page)
     .getByRole('row')
     .filter({
       has: page.locator('th.lead', {
-        hasText: new RegExp(`^${escapeRegExp(label)}(TV|YoY growth)?$`),
+        hasText: new RegExp(`^${escapeRegExp(label)}(YoY growth)?$`),
       }),
     });
 const sectionTabs = (page: Page, kind: 'Financials' | 'Profile' = 'Financials') =>
@@ -102,13 +104,14 @@ test.describe('signed in', () => {
       'rgb(235, 235, 235)',
     );
     // Dark (TradingView, 2026-10-27): #131313 with #b8b8b8 rows, #8c8c8c eyebrows and #464646
-    // separators; the hovered row #1a1a1a, its ink unchanged.
+    // separators; the hovered row #222 (#1a1a1a until early November, re-measured 2026-11-07), its
+    // ink unchanged.
     const terminal = page.locator('.chart-terminal');
     await terminal.evaluate((node) => node.setAttribute('data-theme', 'dark'));
     await expect(menu).toHaveCSS('background-color', 'rgb(19, 19, 19)');
     await expect(eyebrow).toHaveCSS('color', 'rgb(140, 140, 140)');
     await expect(menu.getByRole('separator').first()).toHaveCSS('background-color', 'rgb(70, 70, 70)');
-    await expect(financialsRow).toHaveCSS('background-color', 'rgb(26, 26, 26)');
+    await expect(financialsRow).toHaveCSS('background-color', 'rgb(34, 34, 34)');
     await expect(financialsRow).toHaveCSS('color', 'rgb(184, 184, 184)');
     await expect(unavailableGlyph).toHaveCSS('color', 'rgb(184, 184, 184)');
     await terminal.evaluate((node) => node.setAttribute('data-theme', 'light'));
@@ -233,8 +236,9 @@ test.describe('signed in', () => {
 
   // TradingView's DetailsChart (AAOI and KO, re-measured 2026-11-01): values map onto its 129px
   // pane between the outer rules, so with zero on the 4th rule every bar of both signs starts on
-  // 104.75, painted from row 105 (its bar boxes land on whole pixels); the 15px y labels centre
-  // half a pixel under their value rows; a 0 or a value under a pixel still draws a 1px bar.
+  // 104.75, painted from row 105 (its bar boxes land on whole pixels); the y labels are 17px HTML
+  // line boxes from 8 above their value rows (re-measured 2026-11-07); a 0 or a value under a
+  // pixel still draws a 1px bar.
   test("the Statements chart draws on TradingView's value and label rows, every bar at least 1px", async ({
     page,
   }) => {
@@ -254,15 +258,18 @@ test.describe('signed in', () => {
           return { start: isSquareOnTop ? top : top + height, height };
         });
         return {
-          labelRows: Array.from(svg.querySelectorAll('text.is-value'), (text) =>
-            Number(text.getAttribute('y')),
-          ),
           barStarts: [...new Set(boxes.map((box) => box.start))],
           heights: boxes.map((box) => Math.round(box.height * 100) / 100),
         };
       });
     const income = await readFrame();
-    expect(income.labelRows).toEqual([8.5, 40.75, 73, 105.25, 137.5]);
+    // Each label's baseline where this window's 17px line box puts it, from its box top.
+    expect(await readLabelBoxTops(chart, 'text.is-value', 17)).toEqual([
+      0, 32.25, 64.5, 96.75, 129,
+    ]);
+    expect(await readLabelBoxTops(chart, 'text[text-anchor="middle"]', 17)).toEqual(
+      Array.from({ length: 7 }, () => 145),
+    );
     expect(income.barStarts).toEqual([105]);
 
     // Cash flow 2019: operating −1.75 M on a 220 M step is a 0.26px drop, drawn as TradingView's
@@ -286,7 +293,8 @@ test.describe('signed in', () => {
     await openStatements(page, 'STOCK:NVDA');
     const view = financialsView(page);
     const chart = view.locator('.fin-paged-chart svg.fin-chart');
-    await expect(chart).toHaveAccessibleName('Income statement, annual, 2021 to 2026');
+    // SEC's FY2021 to FY2026 under TradingView's labels: its year to January 2026 is "2025".
+    await expect(chart).toHaveAccessibleName('Income statement, annual, 2020 to 2025');
     await expect(view.getByRole('button', { name: /^(Earlier|Later) periods$/ })).toHaveCount(0);
     const readPlacement = () =>
       chart.evaluate((svg) => {
@@ -460,8 +468,10 @@ test.describe('signed in', () => {
   });
 
   // TradingView's black theme (re-measured 2026-10-27 at windows 1301 and 1916, AAOI and AAPL): a
-  // #000 page with #b8b8b8 ink; pills on #1a1a1a hovering #2b2b2b with white ink; the segment's
-  // white label on a #464646 thumb with a 0 0 6px black shadow in a #1a1a1a track; the search ring
+  // #000 page with #b8b8b8 ink; pills on #222 hovering #2b2b2b with white ink; the segment's
+  // white label on a #464646 thumb with a 0 0 6px black shadow in a #222 track (pills and track
+  // #1a1a1a until early November, TradingView's --color-cold-gray-800, re-measured 2026-11-07,
+  // where its pill hover reads #303030, left to the grey-ramp follow-up); the search ring
   // and divider #464646; charted rows #132042 over a #131313 rule, as is the row just above one;
   // plain rows with no hover band; the column band #1a1a1a at 50%; a black seam; the chart grid
   // #222222, not the row rule (re-measured 2026-11-06 at 801 to 1916). The plain rows' rule is
@@ -476,7 +486,7 @@ test.describe('signed in', () => {
     await expect(page.locator('header.chart-topbar .fin-header .fin-title')).toHaveCSS('color', 'rgb(184, 184, 184)');
 
     const rest = sectionTabs(page).filter({ hasText: 'Overview' });
-    await expect(rest).toHaveCSS('background-color', 'rgb(26, 26, 26)');
+    await expect(rest).toHaveCSS('background-color', 'rgb(34, 34, 34)');
     await expect(rest).toHaveCSS('color', 'rgb(184, 184, 184)');
     await rest.hover();
     await expect(rest).toHaveCSS('background-color', 'rgb(43, 43, 43)');
@@ -485,7 +495,7 @@ test.describe('signed in', () => {
     await expect(view.locator('.fin-tabbar-divider')).toHaveCSS('background-color', 'rgb(70, 70, 70)');
 
     const period = view.getByRole('group', { name: 'Period' });
-    await expect(period).toHaveCSS('background-color', 'rgb(26, 26, 26)');
+    await expect(period).toHaveCSS('background-color', 'rgb(34, 34, 34)');
     const pressed = period.locator('.fin-segment-btn[aria-pressed="true"]');
     await expect(pressed).toHaveCSS('background-color', 'rgb(70, 70, 70)');
     await expect(pressed).toHaveCSS('box-shadow', 'rgb(0, 0, 0) 0px 0px 6px 0px');
@@ -512,7 +522,7 @@ test.describe('signed in', () => {
     await expect(plainCell).toHaveCSS('background-color', 'rgb(0, 0, 0)');
     await expect(plainRow.locator('th.lead')).toHaveCSS('background-color', 'rgb(0, 0, 0)');
     // The table opens on its newest columns, so the frozen column shows its seam.
-    await expect(plainRow.locator('th.lead')).toHaveCSS('box-shadow', 'rgb(0, 0, 0) 6px 0px 6px -6px');
+    expect((await readSeam(plainRow))?.shadow).toBe('rgb(0, 0, 0) 0px 0px 6px 0px');
   });
 
   // TradingView's header logo (re-measured 2026-10-31 at 1916, AAOI and SPY, both themes): the
@@ -551,7 +561,7 @@ test.describe('signed in', () => {
     const letter = { letter: 'A', size: [20, 20], type: '11px/700/16px', hidden: 'true', fallback: 'none' };
     expect(read).toEqual({
       light: { ...letter, fill: 'rgb(235, 235, 235)', ink: 'rgb(255, 255, 255)' },
-      dark: { ...letter, fill: 'rgb(26, 26, 26)', ink: 'rgb(99, 99, 99)' },
+      dark: { ...letter, fill: 'rgb(34, 34, 34)', ink: 'rgb(99, 99, 99)' },
     });
 
     // The ticker's letter, not the name's: "The Coca-Cola Company" is KO's.
@@ -573,7 +583,8 @@ test.describe('signed in', () => {
 
   // TradingView's Back to chart (re-measured 2026-11-01 at windows 801, 1101, 1301 and 1916, AAOI
   // and VXX, both themes): an icon-only 34 × 34 × at every width, padding 0 2, radius 8, its right
-  // edge on Share's, hovering #f2f2f2 with black ink in light and #1a1a1a with white ink in dark.
+  // edge on Share's, hovering #f2f2f2 with black ink in light and #222 with white ink in dark (#1a1a1a
+  // until early November, re-measured 2026-11-07).
   test("Back to chart is TradingView's icon-only × at every width", async ({ page }) => {
     await installFinancialsMocks(page);
     const read: Record<string, unknown> = {};
@@ -648,7 +659,7 @@ test.describe('signed in', () => {
       'light hover': ['rgb(242, 242, 242)', 'rgb(0, 0, 0)', Array(4).fill('rgb(242, 242, 242)')],
       'dark 1916': { ...shape, endGap: 40, rest: [clear, 'rgb(184, 184, 184)', clear] },
       'dark 801': { ...shape, endGap: 20, rest: [clear, 'rgb(184, 184, 184)', clear] },
-      'dark hover': ['rgb(26, 26, 26)', 'rgb(255, 255, 255)', Array(4).fill('rgb(26, 26, 26)')],
+      'dark hover': ['rgb(34, 34, 34)', 'rgb(255, 255, 255)', Array(4).fill('rgb(34, 34, 34)')],
     });
   });
 
@@ -897,14 +908,19 @@ test.describe('signed in', () => {
       .toEqual({ sized: true, painted: true });
   });
 
-  test("a multi-class issuer's per-share rows come from TradingView, badged", async ({ page }) => {
+  test("a multi-class issuer's per-share rows come from TradingView, drawn plain", async ({
+    page,
+  }) => {
     await installFinancialsMocks(page);
     await openStatements(page, 'STOCK:BRK-B');
 
+    // TradingView's per-share rows carry no badge (GOOGL, re-measured 2026-11-07); the model keeps
+    // badgeSource, so get_financials still leaves them out.
     const dilutedEps = rowByLabel(page, 'Diluted earnings per share (diluted EPS)');
     await expect(dilutedEps).toBeVisible();
-    await expect(dilutedEps.getByRole('img', { name: 'Source: TradingView' })).toBeVisible();
-    await expect(rowByLabel(page, 'Net income').getByRole('img', { name: 'Source: TradingView' })).toHaveCount(0);
+    await expect(statementTable(page).getByRole('img', { name: 'Source: TradingView' })).toHaveCount(
+      0,
+    );
   });
 
   test("KO's equity-method income is the Pretax equity in earnings row, as TradingView's", async ({
@@ -1029,6 +1045,142 @@ test.describe('signed in', () => {
     await expect(rowByLabel(page, 'Issuance/retirement of debt (net)')).toContainText('102.58');
   });
 
+  // TradingView (NYSE:JPM in-chart, re-measured 2026-11-07 and 2026-11-08 at 801 and 1916): no rule
+  // under a table's last row; the chevron's arrow `M8 5l3.5 3.5L8 12` is a 1px stroke with butt
+  // caps and miter joins; a row's cells sit 0.5 above its box (they take its height in the 39
+  // above its hidden rule), their text 9 under their top. In Quarterly every YoY row has its
+  // caption, charted or not (Total liabilities & equity). The label and the caption share a title
+  // column as wide as the wider line, after the chevron when there is one, up to the label column
+  // less its insets and the chevron's 16, so the caption's box is the label's (Total assets 76.78
+  // over the caption's 68.39); under an expanded (700) label the caption stays 400. Under a 548
+  // area (801) the label column is 200 on the banking tables too. Box widths are compared with the
+  // text's own, never pinned: the text's width is the font's.
+  test('statement tables: no last rule, a caption on every Quarterly YoY row, under the label', async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await page.setViewportSize({ width: 1916, height: 1038 });
+    await openStatements(page, 'STOCK:JPM');
+    const lastCells = statementTable(page).locator('tbody tr.fin-row').last().locator('th, td');
+    await expect(lastCells.first()).toHaveCSS('border-bottom-color', 'rgba(0, 0, 0, 0)');
+    await expect(lastCells.last()).toHaveCSS('border-bottom-color', 'rgba(0, 0, 0, 0)');
+    // The chevron is TradingView's arrow: a 1px stroke with butt caps and miter joins.
+    const arrow = statementTable(page).locator('.fin-expand path').first();
+    await expect(arrow).toHaveAttribute('d', 'M8 5l3.5 3.5L8 12');
+    await expect(arrow).toHaveCSS('stroke-width', '1px');
+    await expect(arrow).toHaveCSS('stroke-linecap', 'butt');
+    await expect(arrow).toHaveCSS('stroke-linejoin', 'miter');
+    // The first row's cells, 0.5 above the body's top, and their 18px line 8.5 under it.
+    expect(
+      await financialsView(page)
+        .locator('.fin-table-body')
+        .first()
+        .evaluate((body) => {
+          const top = body.getBoundingClientRect().top;
+          const cells = body.querySelectorAll('tr.fin-row:first-child > :is(.lead, .num)');
+          const offsets = [...cells].map((cell) => {
+            const box = cell.getBoundingClientRect().top - top;
+            return `${box} ${box + parseFloat(getComputedStyle(cell).paddingTop)}`;
+          });
+          return [...new Set(offsets)];
+        }),
+    ).toEqual(['-0.5 8.5']);
+
+    await financialsView(page).getByRole('tab', { name: 'Balance sheet' }).click();
+    await financialsView(page).getByRole('button', { name: 'Quarterly' }).click();
+    const readCaption = (label: string) =>
+      rowByLabel(page, label)
+        .locator('th.lead')
+        .evaluate((lead) => {
+          const column = lead.querySelector('.fin-title-column');
+          const label = column?.querySelector('.fin-title-text');
+          const caption = column?.querySelector('.fin-yoy-label');
+          if (!column || !label || !caption) return null;
+          const readText = (element: Element) => {
+            const range = document.createRange();
+            range.selectNodeContents(element);
+            return range.getBoundingClientRect();
+          };
+          const style = getComputedStyle(lead);
+          const room =
+            lead.clientWidth -
+            parseFloat(style.paddingLeft) -
+            parseFloat(style.paddingRight) -
+            (lead.querySelector('.fin-expand') ? 16 : 0);
+          const box = caption.getBoundingClientRect();
+          const wider = Math.min(room, Math.max(readText(label).width, readText(caption).width));
+          return {
+            x: Math.round(box.left - readText(label).left),
+            // Layout widths are 1/64 px; a text range's need not be.
+            isAsWide: Math.abs(box.width - wider) < 0.05,
+            weights: [getComputedStyle(label).fontWeight, getComputedStyle(caption).fontWeight],
+          };
+        });
+    const asTradingView = (weights = ['400', '400']) => ({ x: 0, isAsWide: true, weights });
+    for (const label of ['Total assets', 'Total liabilities', 'Total liabilities & equity']) {
+      expect(await readCaption(label), label).toEqual(asTradingView());
+    }
+    await expect(rowByLabel(page, 'Total liabilities & equity')).not.toHaveClass(/is-charted/);
+    await financialsView(page).getByRole('button', { name: 'Show Total assets breakdown' }).click();
+    expect(await readCaption('Total assets')).toEqual(asTradingView(['700', '400']));
+    await financialsView(page).getByRole('button', { name: 'Hide Total assets breakdown' }).click();
+
+    await page.setViewportSize({ width: 801, height: 1038 });
+    await expect
+      .poll(() =>
+        rowByLabel(page, 'Total assets')
+          .locator('th.lead')
+          .evaluate((lead) => lead.getBoundingClientRect().width),
+      )
+      .toBe(200);
+    for (const label of ['Total assets', 'Total liabilities', 'Total liabilities & equity']) {
+      expect(await readCaption(label), label).toEqual(asTradingView());
+    }
+  });
+
+  // TradingView (NYSE:JPM and NASDAQ:AAOI in-chart, re-measured 2026-11-07 at 801 and 1916, both
+  // themes): once the table has scrolled off its oldest end, a 5px strip at the label column's
+  // edge, twice its row's height, casts a 0 0 6px shade clipped to the 20px past the edge and to
+  // its row (a body row's rule included, the head's 48 between its rules), so the shade is even
+  // down the row. Ours: the filler cell, sticky at the edge, holds the strip as its ::after and
+  // clips it to the row with its own overflow clip, which snaps to device pixels as TradingView's
+  // overflow-hidden box does (a body row sits 0.5 off whole pixels); a body filler draws no rule,
+  // so its clip is the whole row.
+  test("the frozen column's seam is TradingView's strip at the label column's edge", async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await page.setViewportSize({ width: 801, height: 1038 });
+    await openStatements(page, 'STOCK:JPM');
+    const seam = {
+      gap: 0,
+      position: 'sticky',
+      content: '""',
+      overflow: 'visible clip',
+      shadow: 'rgb(235, 235, 235) 0px 0px 6px 0px',
+      clip: 'inset(0px -20px 0px 5px)',
+      box: ['-5px', '5px', '-24px', '-24px'],
+    };
+    // The table opens on its newest columns.
+    expect(await readSeam(rowByLabel(page, 'Net interest income'))).toEqual({
+      ...seam,
+      rule: '0px',
+    });
+    const headRow = financialsView(page).locator('.fin-table-head thead tr');
+    expect(await readSeam(headRow)).toEqual({ ...seam, rule: '1px' });
+
+    // At its oldest end there is none.
+    await financialsView(page)
+      .locator('.fin-table-body')
+      .evaluate((body) => {
+        body.scrollLeft = 0;
+        body.dispatchEvent(new Event('scroll'));
+      });
+    await expect
+      .poll(async () => (await readSeam(rowByLabel(page, 'Net interest income')))?.content)
+      .toBe('none');
+  });
+
   test('a bank whose quote is not ready yet draws the industrial rows', async ({ page }) => {
     const jpm = readFinancialsFixture('jpm') as { sections: Record<string, unknown> };
     await installFinancialsMocks(page, {
@@ -1046,11 +1198,16 @@ test.describe('signed in', () => {
     await expect(rowByLabel(page, 'Net revenue')).toHaveCount(0);
   });
 
-  test("a depositary receipt reads TradingView's headline rows per ADR", async ({ page }) => {
+  test("a depositary receipt reads TradingView's headline rows, with no ADR note", async ({
+    page,
+  }) => {
     await installFinancialsMocks(page);
     await openStatements(page, 'STOCK:TSM');
 
-    await expect(financialsView(page)).toContainText('USD · per ADR');
+    // TradingView prints only "Currency: USD" over an ADR's table: its figures are per ADR already
+    // (TSM, re-measured 2026-11-07).
+    await expect(statementTable(page).locator('thead')).toContainText('Currency: USD');
+    await expect(financialsView(page)).not.toContainText('per ADR');
     await expect(financialsView(page).getByRole('tab', { name: 'Income statement' })).toHaveCount(0);
     await expect(rowByLabel(page, 'Capital expenditures')).toBeVisible();
     // TradingView periods are plain text: no SEC filing link.
@@ -1223,9 +1380,10 @@ test.describe('signed in', () => {
       await firstItem.hover();
       await expect(firstItem).toHaveCSS('background-color', 'rgb(242, 242, 242)');
       await expect(firstItem).toHaveCSS('color', 'rgb(0, 0, 0)');
-      // Dark (TradingView, 2026-10-27): the hovered row #1a1a1a with #c9c9c9 ink.
+      // Dark (TradingView, 2026-10-27): the hovered row with #c9c9c9 ink, on #222 since early
+      // November (re-measured 2026-11-07 on the Metrics menu).
       await page.locator('.chart-terminal').evaluate((terminal) => terminal.setAttribute('data-theme', 'dark'));
-      await expect(firstItem).toHaveCSS('background-color', 'rgb(26, 26, 26)');
+      await expect(firstItem).toHaveCSS('background-color', 'rgb(34, 34, 34)');
       await expect(firstItem).toHaveCSS('color', 'rgb(201, 201, 201)');
       await page.locator('.chart-terminal').evaluate((terminal) => terminal.setAttribute('data-theme', 'light'));
       await overflowPill.hover();

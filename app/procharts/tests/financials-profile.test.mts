@@ -239,12 +239,14 @@ test('Key facts markup: loading keeps the labels and draws skeletons; the other 
     valueSkeleton,
     valueSkeleton,
   ]);
+  // About's three lines are 664 / 640 / 420 of its 664 at a 1374–1853 area, in proportion at the
+  // others (its width follows the area).
   assert.ok(
     markup.endsWith(
       '<div class="fin-about is-loading"><div class="fin-fact-label">About</div>' +
-        '<span aria-hidden="true" class="skeleton" style="width:664px;height:16px"></span>' +
-        '<span aria-hidden="true" class="skeleton" style="width:640px;height:16px"></span>' +
-        '<span aria-hidden="true" class="skeleton" style="width:420px;height:16px"></span></div>',
+        '<span aria-hidden="true" class="skeleton" style="width:100%;height:16px"></span>' +
+        '<span aria-hidden="true" class="skeleton" style="width:96.39%;height:16px"></span>' +
+        '<span aria-hidden="true" class="skeleton" style="width:63.25%;height:16px"></span></div>',
     ),
     markup,
   );

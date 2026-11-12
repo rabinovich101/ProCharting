@@ -192,6 +192,12 @@ test.describe('signed in', () => {
     expect(other['2025']).toBe(DASH);
     expect((await readRow(source, 'Fiber-to-the-Home and Other'))['2024']).toBe('3.00 K');
     await expect(table.locator('tr.fin-row.is-charted')).toHaveCount(5);
+    // From a 958 area no rule under the last row: the charted row's fill shows through
+    // (TradingView's Other at 1916, re-measured 2026-11-08).
+    await expect(table.locator('tbody tr.fin-row').last().locator('th')).toHaveCSS(
+      'border-bottom-color',
+      'rgba(0, 0, 0, 0)',
+    );
     const body = source.locator('.fin-table-body');
     await expect
       .poll(() =>
@@ -569,6 +575,11 @@ test.describe('signed in', () => {
     // The frozen label column keeps its 370.
     const lead = source.locator('.fin-table-head th.lead');
     expect(Math.round((await lead.boundingBox())?.width ?? 0)).toBe(370);
+    // Under a 958 area the last row keeps its rule, a charted row's highlight rule, as
+    // TradingView's lastRowBorder rows (AAOI's Other at 801, re-measured 2026-11-08).
+    const lastCells = source.locator('.fin-table-body tbody tr.fin-row').last().locator('th, td');
+    await expect(lastCells.first()).toHaveCSS('border-bottom-color', 'rgb(255, 255, 255)');
+    await expect(lastCells.last()).toHaveCSS('border-bottom-color', 'rgb(255, 255, 255)');
   });
 
   test('a 550px analysis area (a 900px window): the column gap steps to 24', async ({ page }) => {

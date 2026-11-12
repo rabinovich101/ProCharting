@@ -116,9 +116,19 @@ test('metrics table: one ARIA table, Metrics over the currency, static period he
   // The label column, the filler and twelve periods, in both tables.
   assert.equal(markup.match(/<colgroup>/g)?.length, 2);
   assert.equal(markup.match(/<col[\s/]/g)?.length, 2 * 14);
-  // One body, with no rule under its last row.
+  // One body, with no rule under its last row (the Dividends Metrics); Earnings and Segments keep
+  // it under a 958 area (.is-open-end-wide), as TradingView's lastRowBorder rows.
   assert.equal(markup.match(/<tbody/g)?.length, 1);
   assert.ok(markup.includes('<table class="fin-table is-open-end"'));
+  assert.ok(
+    renderToStaticMarkup(
+      React.createElement(PeriodMetricsTable, {
+        table: AAOI_EPS_ANNUAL,
+        resetKey: 'annual|12',
+        keepsNarrowLastRule: true,
+      }),
+    ).includes('<table class="fin-table is-open-end-wide"'),
+  );
   assert.ok(markup.includes('class="fin-hscroll" aria-hidden="true"'));
 });
 
@@ -182,7 +192,7 @@ test('metrics table: a miss is down, a tie prints 0.00% in plain ink, a plain ro
   assert.ok(markup.includes('<td class="num" role="cell">—</td>'));
 });
 
-test('metrics table: the unit note is the first row; a plain row above a charted one is marked', () => {
+test('metrics table: no note row (TradingView has none); a plain row above a charted one is marked', () => {
   const markup = renderTable({
     ariaLabel: 'Dividends, annual',
     currency: 'USD',
@@ -210,12 +220,10 @@ test('metrics table: the unit note is the first row; a plain row above a charted
         ],
       },
     ],
-    unitNote: 'USD · per ADR',
+    unitNote: null,
   });
-  assert.match(
-    markup,
-    /<tbody role="presentation"><tr class="fin-note-row" role="row"><th class="lead" scope="row" role="rowheader"><span class="fin-note">USD · per ADR<\/span><\/th><td colSpan="3" aria-hidden="true"><\/td><\/tr><tr role="row" class="fin-row before-charted">/,
-  );
+  assert.ok(!markup.includes('fin-note-row'));
+  assert.match(markup, /<tbody role="presentation"><tr role="row" class="fin-row before-charted">/);
   assert.ok(
     markup.includes('<tr role="row" class="fin-row is-charted" style="--s:var(--viz-series-1)">'),
   );
@@ -230,6 +238,7 @@ test('metrics table loading frame: real labels and accents, skeleton currency an
         { label: 'Surprise', colorVar: null },
       ],
       columnCount: 12,
+      keepsNarrowLastRule: true,
     }),
   );
   // Hidden as a whole: the tab around it announces the loading.
@@ -244,7 +253,7 @@ test('metrics table loading frame: real labels and accents, skeleton currency an
     /<th class="num" scope="col"><span aria-hidden="true" class="skeleton" style="width:40px;height:12px"><\/span><\/th>/g,
   );
   assert.equal(heads?.length, 12);
-  assert.ok(markup.includes('<table class="fin-table is-open-end"'));
+  assert.ok(markup.includes('<table class="fin-table is-open-end-wide"'));
   const rows = [
     ...markup.matchAll(
       /<tr class="([^"]*)"( style="([^"]*)")?><th class="lead" scope="row">([^<]*)<\/th>/g,

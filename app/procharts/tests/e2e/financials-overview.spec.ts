@@ -12,6 +12,7 @@ import {
   installFinancialsMocks,
   openMetricsRow,
   readFinancialsFixture,
+  readLabelBoxTops,
   readPendingFinancialsFixture,
   readPrePhase4FinancialsFixture,
   readQuoteRevisionOneFixture,
@@ -606,7 +607,7 @@ test.describe('signed in', () => {
     const terminal = page.locator('.chart-terminal');
     for (const [theme, ink, strong, fill] of [
       ['light', 'rgb(0, 0, 0)', 'rgb(0, 0, 0)', 'rgb(242, 242, 242)'],
-      ['dark', 'rgb(184, 184, 184)', 'rgb(255, 255, 255)', 'rgb(26, 26, 26)'],
+      ['dark', 'rgb(184, 184, 184)', 'rgb(255, 255, 255)', 'rgb(34, 34, 34)'],
     ] as const) {
       await terminal.evaluate((node, value) => node.setAttribute('data-theme', value), theme);
       await page.mouse.move(0, 0);
@@ -1314,8 +1315,9 @@ test.describe('signed in', () => {
   });
 
   // TradingView's DetailsChart (AAOI and KO, re-measured 2026-11-01): values map onto its 129px
-  // pane between the outer rules (value rows 8 / 40.25 / 72.5 / 104.75 / 137), and a card's 13px y
-  // labels centre half a pixel over their row. A card bolds its zero rule and 0.00 where
+  // pane between the outer rules (value rows 8 / 40.25 / 72.5 / 104.75 / 137), and a card's y
+  // labels are 16px HTML line boxes from 8 above their row, each text's baseline where this
+  // window's line box puts it (re-measured 2026-11-07). A card bolds its zero rule and 0.00 where
   // TradingView's float arithmetic lands that rule on exactly 0 (re-measured 2026-11-06): AAOI's
   // Quarterly EPS (−0.16 … 0.16, a step of 0.08) bolds its middle rule, its Annual EPS (−1.20 …
   // 1.20, a step of 0.6000000000000001) keeps five grid rules and a regular 0.00. Its rules are
@@ -1326,37 +1328,35 @@ test.describe('signed in', () => {
   }) => {
     await installFinancialsMocks(page);
     await openOverview(page, 'STOCK:AAOI');
-    const readFrame = (title: string) =>
-      overviewCard(page, title)
-        .locator('svg.fin-chart')
-        .evaluate((svg) => ({
-          labelRows: [
-            ...new Set(
-              Array.from(svg.querySelectorAll('text.is-value'), (text) =>
-                Number(text.getAttribute('y')),
-              ),
-            ),
-          ].sort((a, b) => a - b),
-          // The baseline's 1px box: its top row at a pixel ratio of 1.
-          baselines: Array.from(svg.querySelectorAll('rect.fin-baseline'), (rule) =>
-            Number(rule.getAttribute('y')),
+    const readFrame = async (title: string) => {
+      const chart = overviewCard(page, title).locator('svg.fin-chart');
+      const labelRows = [...new Set(await readLabelBoxTops(chart, 'text.is-value', 16))].sort(
+        (a, b) => a - b,
+      );
+      const frame = await chart.evaluate((svg) => ({
+        // The baseline's 1px box: its top row at a pixel ratio of 1.
+        baselines: Array.from(svg.querySelectorAll('rect.fin-baseline'), (rule) =>
+          Number(rule.getAttribute('y')),
+        ),
+        boldLabels: Array.from(svg.querySelectorAll('text.is-zero'), (text) => text.textContent),
+        // Each bar's square end: its clip rect's (BarMark) edge away from the rounded end.
+        barStarts: [
+          ...new Set(
+            Array.from(svg.querySelectorAll('rect.fin-mark'), (mark) => {
+              const clipId = mark.getAttribute('clip-path')?.slice(5, -1);
+              const clip = clipId && svg.querySelector(`[id="${clipId}"] rect`);
+              const y = Number(mark.getAttribute('y'));
+              if (!clip) return y + Number(mark.getAttribute('height'));
+              const top = Number(clip.getAttribute('y'));
+              return y < top ? top : top + Number(clip.getAttribute('height'));
+            }),
           ),
-          boldLabels: Array.from(svg.querySelectorAll('text.is-zero'), (text) => text.textContent),
-          // Each bar's square end: its clip rect's (BarMark) edge away from the rounded end.
-          barStarts: [
-            ...new Set(
-              Array.from(svg.querySelectorAll('rect.fin-mark'), (mark) => {
-                const clipId = mark.getAttribute('clip-path')?.slice(5, -1);
-                const clip = clipId && svg.querySelector(`[id="${clipId}"] rect`);
-                const y = Number(mark.getAttribute('y'));
-                if (!clip) return y + Number(mark.getAttribute('height'));
-                const top = Number(clip.getAttribute('y'));
-                return y < top ? top : top + Number(clip.getAttribute('height'));
-              }),
-            ),
-          ],
-        }));
-    const cardLabelRows = [7.5, 39.75, 72, 104.25, 136.5];
+        ],
+      }));
+      return { labelRows, ...frame };
+    };
+    // The label boxes' tops: 8 above each value row.
+    const cardLabelRows = [0, 32.25, 64.5, 96.75, 129];
     await overviewCard(page, 'Performance').scrollIntoViewIfNeeded();
     await expect(overviewCard(page, 'Performance').locator('rect.fin-mark').first()).toBeVisible();
     // Performance: zero on the value axis' 4th row, bars of both signs start on it.
@@ -1432,6 +1432,35 @@ test.describe('signed in', () => {
     expect((await text.boundingBox())!.height).toBe(72);
   });
 
+  // TradingView's About width by analysis area (re-measured 2026-11-08, AAOI, each step 1px either
+  // side): the content's width under 958, then 632, 592 (1214), 664 (1374), 828 (1854) and 1148
+  // (2494). A desktop window's area is the window less 350.
+  test("About takes TradingView's width for the analysis area", async ({ page }) => {
+    await installFinancialsMocks(page);
+    await page.setViewportSize({ width: 1307, height: 900 });
+    await openOverview(page, 'STOCK:AAOI');
+    const about = overviewSection(page, 'Key facts').locator('.fin-about');
+    await expect(about.locator('.fin-about-text')).toBeVisible();
+    for (const [window, width] of [
+      [1307, 917],
+      [1308, 632],
+      [1563, 632],
+      [1564, 592],
+      [1723, 592],
+      [1724, 664],
+      [2203, 664],
+      [2204, 828],
+      [2843, 828],
+      [2844, 1148],
+      [801, 411],
+    ] as const) {
+      await page.setViewportSize({ width: window, height: 900 });
+      await expect
+        .poll(async () => (await about.boundingBox())!.width, { message: `window ${window}` })
+        .toBe(width);
+    }
+  });
+
   test('About that fits in three lines has no Show more', async ({ page }) => {
     const body = readFinancialsFixture('aaoi') as FixtureBody & {
       quote: { profile: Record<string, unknown> };
@@ -1450,7 +1479,8 @@ test.describe('signed in', () => {
   test('About: a control dropped under focus hands focus to the text, with no ring', async ({
     page,
   }) => {
-    // Three lines or fewer at About's 664px (a 1280px window), more in a 451px analysis area (801).
+    // Three lines or fewer at About's 890px (a 1280px window's 930 area: the content's width),
+    // more in a 451px analysis area (801).
     const aboutText =
       'Example Optics designs lasers and optical modules for cable networks and data centres. ' +
       'This stand-in is long enough to pass three lines in a narrow analysis area and short ' +

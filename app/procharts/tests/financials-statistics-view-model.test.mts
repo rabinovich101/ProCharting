@@ -193,8 +193,48 @@ test('the chart: P/E then P/CF over the period columns only; P/S is the row befo
   assert.equal(findRow(table, 'price-to-earnings').chartSeries, 0);
   assert.equal(findRow(table, 'price-to-cash-flow').chartSeries, 1);
   assert.equal(findRow(table, 'price-to-sales').isBeforeCharted, true);
-  assert.equal(findRow(table, 'number-of-shareholders').isBeforeCharted, false);
+  // The last Key stats row sits above P/E, the next group's charted first row.
+  assert.equal(findRow(table, 'number-of-shareholders').isBeforeCharted, true);
   assert.equal(findRow(table, 'price-to-book').isBeforeCharted, false);
+});
+
+test("NVDA's SEC columns read TradingView's labels; their ids stay SEC's", () => {
+  const nvda = loadReadyFixture('nvda');
+  const periodColumns = (table: StatisticsTableModel) =>
+    table.columns.filter((column) => column.kind === 'period').slice(-2);
+  assert.deepEqual(
+    periodColumns(buildTable(nvda, 'annual')).map(({ id, label, dateLabel }) => [
+      id,
+      label,
+      dateLabel,
+    ]),
+    [
+      ['FY2025', '2024', 'Jan 2025'],
+      ['FY2026', '2025', 'Jan 2026'],
+    ],
+  );
+  assert.deepEqual(
+    periodColumns(buildTable(nvda, 'quarterly')).map(({ id, label }) => [id, label]),
+    [
+      ['2027-Q1', "Q1 '26"],
+      ['2027-Q2', "Q2 '26"],
+    ],
+  );
+});
+
+test('SEC date lines are the month TradingView files a period under, as on Statements', () => {
+  const dateLines = (name: string, ids: string[]) => {
+    const { columns } = buildTable(loadReadyFixture(name), 'quarterly');
+    return ids.map((id) => columns.find((column) => column.id === id)?.dateLabel);
+  };
+  // TradingView's Statistics, live 2026-11-07: NVDA's quarters to 2021-05-02 and 2022-05-01, KO's
+  // to 2026-04-03.
+  assert.deepEqual(dateLines('nvda', ['2022-Q1', '2023-Q1', '2027-Q2']), [
+    'Apr 2021',
+    'Apr 2022',
+    'Jul 2026',
+  ]);
+  assert.deepEqual(dateLines('ko', ['2022-Q1', '2026-Q1']), ['Mar 2022', 'Mar 2026']);
 });
 
 test('Quarterly: 40 rows (Key stats keeps one), quarter labels, the same Current column', () => {
@@ -319,7 +359,8 @@ test('a TradingView table for a company without SEC statements (TSM, a 20-F ADR)
   const tsm = loadReadyFixture('tsm');
   const table = buildTable(tsm, 'annual', { isDepositaryReceipt: true });
   assert.equal(table.source, 'tradingview');
-  assert.equal(table.unitNote, 'USD · per ADR');
+  // TradingView prints only "Currency: USD" over an ADR's Statistics: no note row.
+  assert.equal(table.unitNote, null);
   assert.ok(rowsOf(table).every((row) => row.badge === null));
   assert.deepEqual(
     table.groups.map((group) => [group.label, group.rows.map((row) => row.id)]),

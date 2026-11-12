@@ -448,19 +448,19 @@
      its --color-cold-gray-750 (re-measured 2026-11-07 at 1916 and 801: #303030, was #2b2b2b). */
   --fin-rule: #303030;                                                 /* row rules                      */
   --fin-rule-strong: #464646;                                          /* search ring, divider, pagers, menu and holdings rules */
-  /* TradingView's fund list and table rows (re-measured 2026-10-31 at 1916). */
-  --fin-rule-soft: #1a1a1a;                                            /* Top 10, Returns, list and holdings rows */
-  /* TradingView's letter logo (re-measured 2026-10-31 at 1916 and 801) and chart grid
-     (`--color-cold-gray-800`, re-measured 2026-11-06 at 801, 1101, 1301 and 1916). */
+  /* TradingView's fund list and table rows, letter logo, chart grid and fills: its
+     `--color-cold-gray-800`, #222 since early November (#1a1a1a until then; re-measured
+     2026-11-07, AAOI and SPY at 1916: no element paints #1a1a1a any more). */
+  --fin-rule-soft: #222222;                                            /* Top 10, Returns, list and holdings rows */
   --fin-chart-grid: #222222;                                           /* chart grid rules               */
-  --fin-logo-bg: #1a1a1a;                                              /* letter logo circle             */
+  --fin-logo-bg: #222222;                                              /* letter logo circle             */
   --fin-logo-ink: #636363;                                             /* letter logo letter             */
   /* TradingView's ::selection fill (re-measured 2026-11-01, in-chart at 1916 and on the phone
      pages at 402); selected text keeps its own ink. */
   --fin-selection: #143a87;                                            /* selected text                  */
   /* TradingView's waterfall hatch stripe (re-measured 2026-11-01, AAOI at 1301 and 1916). */
   --fin-bar-hatch: #0c3299;                                            /* hatched subtotal stripe        */
-  --fin-fill: #1a1a1a;                                                 /* pill rest, segment track, skeleton */
+  --fin-fill: #222222;                                                 /* pill rest, segment track, skeleton */
   --fin-fill-hover: #2b2b2b;
   /* TradingView's dark committed pill (re-measured 2026-10-27): #f2f2f2 with black ink. */
   --fin-pill-active-bg: #f2f2f2;                                       /* inverted pill (TradingView grammar) */
@@ -468,7 +468,7 @@
   /* One rung above the hover fill: track < hover < thumb, as TradingView steps them. */
   --fin-segment-thumb: #464646;
   --fin-segment-shadow: 0 0 6px #000000;
-  --fin-row-hover: #1a1a1a;                                            /* holdings rows                  */
+  --fin-row-hover: #222222;                                            /* holdings rows                  */
   /* Frozen-column seam: TradingView's 6px shade, black in dark. */
   --fin-seam: #000000;
   --fin-row-highlight: #132042;                                        /* charted row                    */
@@ -485,6 +485,7 @@
   --fin-series-tip-shadow: 0 2px 4px rgba(0, 0, 0, 0.4);             /* fund series tooltip only    */
   --fin-series-tip-date: #b8b8b8;
   --fin-crosshair: #464646;                                            /* fund chart hover line          */
+  --fin-series-axis-ink: #dbdbdb;                                      /* AUM, Fund Flows axis labels    */
   --fin-up: #089981;                                                   /* YoY / surprise / returns up    */
   --fin-down: #f23645;
   --fin-link: #2962ff;                                                 /* Show more, link labels         */
@@ -519,7 +520,7 @@
   --fin-session-chip-after-close-bg: rgba(68, 138, 255, 0.2);
   --fin-session-chip-after-close-ink: #82b1ff;
   /* Breakdown by region buckets: 0, under 30, under 70, 70 and over. */
-  --fin-region-0: #1a1a1a;
+  --fin-region-0: #222222;
   --fin-region-1: #491070;
   --fin-region-2: #6a1b9a;
   --fin-region-3: #8e24aa;
@@ -614,6 +615,7 @@
   --fin-edge: #ebebeb;
   --fin-series-tip-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
   --fin-crosshair: #dbdbdb;
+  --fin-series-axis-ink: #000000;
   --fin-up: #089981;
   --fin-down: #f23645;
   --fin-link: #2962ff;

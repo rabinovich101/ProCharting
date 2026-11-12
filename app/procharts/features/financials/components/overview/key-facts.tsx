@@ -16,8 +16,11 @@ import {
 import { NO_VALUE } from '@/lib/financial-number-format';
 import { cn } from '@/lib/utils';
 
-/** About while the profile loads: three 16px lines. */
-const ABOUT_SKELETON_WIDTHS = [664, 640, 420] as const;
+/**
+ * About while the profile loads: three 16px lines, 664 / 640 / 420 of its 664px width at a
+ * 1374–1853 area, in proportion at the others.
+ */
+const ABOUT_SKELETON_WIDTHS = ['100%', '96.39%', '63.25%'] as const;
 
 /** "Price as of Oct 9, 2026": the settled close every price-dependent Overview figure uses. */
 export function KeyFactsPriceMeta({ dateLabel }: { dateLabel: string }) {

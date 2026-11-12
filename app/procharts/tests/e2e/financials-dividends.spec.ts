@@ -6,6 +6,7 @@ import {
   installFinancialsMocks,
   openMetricsRow,
   readFinancialsFixture,
+  readPayoutLayout,
   readPendingFinancialsFixture,
 } from './support/financials';
 import { signInAsTestUser } from './support/session';
@@ -183,6 +184,47 @@ test.describe('signed in', () => {
     );
     await expect(financialsView(page).getByRole('button', { name: /show more/i })).toHaveCount(0);
     await expect(financialsView(page).locator('.fin-history-note')).toHaveCount(0);
+  });
+
+  // TradingView (AAPL in-chart, re-measured 2026-11-07 at windows 1101, 901 and 801): the row is at
+  // least 774 wide, 604 under a 548 area, in a scroller as wide as the area with no bar; the head's
+  // Ex-dividend date centred above a 5px margin (+14 on macOS) in a box one track wide from +20,
+  // its other heads at +10; a row's date at +9 and its other cells at +11.
+  test("the payout history scrolls inside the area at TradingView's minimum rows", async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await page.setViewportSize({ width: 1101, height: 1038 });
+    await openDividends(page, 'STOCK:AAPL');
+    await payoutHistory(page).scrollIntoViewIfNeeded();
+    for (const [windowWidth, rowWidth] of [
+      [1101, 774],
+      [901, 774],
+      [801, 604],
+    ]) {
+      await page.setViewportSize({ width: windowWidth, height: 1038 });
+      await expect.poll(async () => (await readPayoutLayout(payoutHistory(page))).rowWidth).toBe(
+        rowWidth,
+      );
+      const layout = await readPayoutLayout(payoutHistory(page));
+      expect(layout).toMatchObject({
+        clientWidth: windowWidth - 350,
+        scrollWidth: rowWidth,
+        scrollbarHeight: 0,
+        headTops: [10, 10, 10, 10],
+        exDateOffCentre: 0,
+        rowTops: [9, 11, 11, 11, 11],
+        exDateInset: 20,
+        cutHeads: [],
+      });
+      expect(layout.exDateWidth).toBeCloseTo(layout.trackWidth, 1);
+      // The Metrics table has no rule under its last row at any area: TradingView's Dividends
+      // rows carry no lastRowBorder (AAPL's Payout ratio at 801, re-measured 2026-11-08).
+      await expect(metricsTable(page).locator('tbody tr.fin-row').last().locator('th')).toHaveCSS(
+        'border-bottom-color',
+        'rgba(0, 0, 0, 0)',
+      );
+    }
   });
 
   test('chart hover: the tooltip sits above the column; a payout row takes the hover fill', async ({

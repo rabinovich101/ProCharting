@@ -10,6 +10,7 @@ import {
   readOldScannerFinancialsFixture,
   readPendingFinancialsFixture,
   readPrePhase4FinancialsFixture,
+  readSeam,
   shiftTabOntoCoveredControl,
 } from './support/financials';
 import { signInAsTestUser } from './support/session';
@@ -28,12 +29,12 @@ const financialsView = (page: Page) => page.locator('section.fin-view');
 const statisticsTable = (page: Page) =>
   financialsView(page).getByRole('table', { name: 'Statistics' });
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-/** A body row by its label cell; the cell may also hold the "TV" badge. */
+/** A body row by its label cell. */
 const rowByLabel = (page: Page, label: string) =>
   statisticsTable(page)
     .getByRole('row')
     .filter({
-      has: page.locator('th.lead', { hasText: new RegExp(`^${escapeRegExp(label)}(TV)?$`) }),
+      has: page.locator('th.lead', { hasText: new RegExp(`^${escapeRegExp(label)}$`) }),
     });
 /** The row's printed cells, oldest period first, Current last. */
 const readRowTexts = async (page: Page, label: string) => {
@@ -43,6 +44,11 @@ const readRowTexts = async (page: Page, label: string) => {
 };
 const defineButton = (page: Page, label: string) =>
   financialsView(page).getByRole('button', { name: `Show definition: ${label}` });
+/** A pointer reaches Show definition as on TradingView: hovering the row reveals it (≥768). */
+const clickDefineButton = async (page: Page, label: string) => {
+  await rowByLabel(page, label).locator('th.lead').hover();
+  await defineButton(page, label).click();
+};
 /** The Valuation ratios group's body rows. */
 const valuationRows = (page: Page) =>
   statisticsTable(page)
@@ -76,7 +82,7 @@ test.describe('signed in', () => {
     await signInAsTestUser(page);
   });
 
-  test('AAOI Annual: six groups, computed rows, TradingView badges and the Current column', async ({
+  test('AAOI Annual: six groups, computed rows, unbadged TradingView rows and the Current column', async ({
     page,
   }) => {
     await installFinancialsMocks(page);
@@ -126,16 +132,14 @@ test.describe('signed in', () => {
       `${MINUS}3.68`,
     ]);
 
-    // Free float, employees and shareholders: TradingView's Current value, badged, — in history.
-    for (const label of ['Free float', 'Number of employees', 'Number of shareholders']) {
-      const badge = rowByLabel(page, label).getByRole('img', {
-        name: 'Current value from TradingView',
-      });
-      await expect(badge).toHaveAttribute('title', 'Current value from TradingView');
-    }
+    // Free float, employees and shareholders: TradingView's Current value, — in history. TradingView
+    // draws every row plain, so ours carry no source badge (G2e; the model keeps it for MCP).
+    await expect(statisticsTable(page).getByRole('img', { name: /from TradingView$/ })).toHaveCount(
+      0,
+    );
     expect((await readRowTexts(page, 'Number of shareholders')).slice(-2)).toEqual([DASH, '58']);
 
-    // The six forward rows: TradingView's forward ratios, badged, after the EV to EBITDA ratio.
+    // The six forward rows: TradingView's forward ratios, after the EV to EBITDA ratio.
     await expect(valuationRows(page).locator('th.lead')).toHaveText([
       'Price to earnings ratio',
       'Price to sales ratio',
@@ -143,13 +147,8 @@ test.describe('signed in', () => {
       'Price to book ratio',
       'Enterprise value',
       'Enterprise value to EBITDA ratio',
-      ...FORWARD_LABELS.map((label) => `${label}TV`),
+      ...FORWARD_LABELS,
     ]);
-    for (const label of FORWARD_LABELS) {
-      await expect(
-        rowByLabel(page, label).getByRole('img', { name: 'Forward ratio from TradingView' }),
-      ).toHaveAttribute('title', 'Forward ratio from TradingView');
-    }
     expect((await readRowTexts(page, 'Price to sales forward')).slice(-3)).toEqual([
       '3.38',
       '2.00',
@@ -160,9 +159,6 @@ test.describe('signed in', () => {
       DASH,
       '42.89',
     ]);
-    await expect(statisticsTable(page).getByRole('img', { name: /from TradingView/ })).toHaveCount(
-      9,
-    );
   });
 
   test('Quarterly: 40 rows, quarter columns, and the table back at its newest columns', async ({
@@ -246,6 +242,106 @@ test.describe('signed in', () => {
     }
   });
 
+  // TradingView (AAOI in-chart, re-measured 2026-11-07 at windows 801, 897, 898 and 901): the label
+  // column is 200 under a 548 analysis area and 370 from 548. In 200 a label wider than its 168 ends
+  // in an ellipsis, Show definition takes no space at rest, and row hover shows it 2 after the
+  // label, which gives it the room (144 + 2 + 22). Box widths only: the text's width is the font's.
+  test('under a 548 area the label column is 200, a long label ellipsizes and Show definition fits', async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    // Opened wider, where the Statistics pill sits in the row (at 801 it is in the ••• menu).
+    await openStatistics(page, 'STOCK:AAOI');
+    await page.setViewportSize({ width: 801, height: 1038 });
+    const label = 'Total common shares outstanding';
+    const row = rowByLabel(page, label);
+    await expect(row).toBeVisible();
+    const readTerm = () =>
+      row.locator('th.lead').evaluate((lead) => {
+        const term = lead.querySelector('.fin-term-label')!;
+        const button = lead.querySelector('.fin-define')!.getBoundingClientRect();
+        return {
+          column: lead.getBoundingClientRect().width,
+          label: term.clientWidth,
+          isEllipsized: term.scrollWidth > term.clientWidth,
+          button: button.width,
+          isButtonInColumn: button.right <= lead.getBoundingClientRect().right,
+        };
+      });
+    await page.mouse.move(0, 0);
+    expect(await readTerm()).toEqual({
+      column: 200,
+      label: 168,
+      isEllipsized: true,
+      button: 0,
+      isButtonInColumn: true,
+    });
+    await row.locator('td').last().hover();
+    await expect(defineButton(page, label)).toHaveCSS('opacity', '1');
+    expect(await readTerm()).toEqual({
+      column: 200,
+      label: 144,
+      isEllipsized: true,
+      button: 22,
+      isButtonInColumn: true,
+    });
+
+    // Scrolled off its oldest end: a row carries the frozen column's seam at the 200 edge, a group
+    // caption none (TradingView's captions have no strip).
+    await financialsView(page)
+      .locator('.fin-table-body')
+      .evaluate((body) => {
+        body.scrollLeft = body.scrollWidth;
+        body.dispatchEvent(new Event('scroll'));
+      });
+    await expect.poll(async () => (await readSeam(row))?.position).toBe('sticky');
+    expect((await readSeam(row))?.gap).toBe(0);
+    expect(await readSeam(statisticsTable(page).locator('tr.fin-group').first())).toBeNull();
+
+    // The step is the area's: 547 takes 200, 548 takes 370, where the label fits.
+    await page.mouse.move(0, 0);
+    await page.setViewportSize({ width: 897, height: 1038 });
+    await expect.poll(async () => (await readTerm()).column).toBe(200);
+    await page.setViewportSize({ width: 898, height: 1038 });
+    await expect.poll(async () => (await readTerm()).column).toBe(370);
+    expect((await readTerm()).button).toBe(0);
+  });
+
+  // TradingView (AAOI in-chart, re-measured 2026-11-08 at 801, both themes): a row's cells take its
+  // height in the 39 above its hidden rule, so they sit 0.5 above its box (the first Key stats row
+  // 0.5 into its group caption, which stays on whole pixels), their text 9 under their top. Number
+  // of shareholders, Key stats' last row, sits above P/E (charted) and keeps the highlight rule:
+  // white in light, #131313 in dark.
+  test("a row's cells sit 0.5 above its box; a group's last row above a charted row keeps its rule", async ({
+    page,
+  }) => {
+    await installFinancialsMocks(page);
+    await openStatistics(page, 'STOCK:AAOI');
+    const offsets = await statisticsTable(page).evaluate((block) => {
+      const caption = block.querySelector('.fin-table-body tr.fin-group > th')!;
+      const top = caption.getBoundingClientRect().bottom;
+      const row = caption.parentElement!.nextElementSibling!;
+      return [...row.querySelectorAll(':scope > :is(.lead, .num)')].map((cell) => {
+        const box = cell.getBoundingClientRect().top - top;
+        return `${box} ${box + parseFloat(getComputedStyle(cell).paddingTop)}`;
+      });
+    });
+    expect([...new Set(offsets)]).toEqual(['-0.5 8.5']);
+
+    const terminal = page.locator('.chart-terminal');
+    const shareholders = rowByLabel(page, 'Number of shareholders');
+    await expect(shareholders).toHaveClass(/before-charted/);
+    await expect(rowByLabel(page, 'Price to earnings ratio')).toHaveClass(/is-charted/);
+    for (const [theme, rule] of [
+      ['light', 'rgb(255, 255, 255)'],
+      ['dark', 'rgb(19, 19, 19)'],
+    ] as const) {
+      await terminal.evaluate((node, value) => node.setAttribute('data-theme', value), theme);
+      await expect(shareholders.locator('th.lead')).toHaveCSS('border-bottom-color', rule);
+      await expect(shareholders.locator('td').last()).toHaveCSS('border-bottom-color', rule);
+    }
+  });
+
   test('Show definition opens the sheet beside the table, swaps it, and Esc returns focus', async ({
     page,
   }) => {
@@ -286,7 +382,7 @@ test.describe('signed in', () => {
     expect(layout.stageBottom).toBeLessThanOrEqual(layout.windowHeight);
 
     // Another row's button swaps the content in place.
-    await defineButton(page, 'Return on assets %').click();
+    await clickDefineButton(page, 'Return on assets %');
     await expect(
       financialsView(page).getByRole('dialog', { name: 'Return on assets' }),
     ).toBeVisible();
@@ -298,13 +394,13 @@ test.describe('signed in', () => {
     await expect(defineButton(page, 'Return on assets %')).toBeFocused();
 
     // The close button returns focus as well.
-    await defineButton(page, 'Price to sales ratio').click();
+    await clickDefineButton(page, 'Price to sales ratio');
     await financialsView(page).getByRole('button', { name: 'Close definition' }).click();
     await expect(financialsView(page).getByRole('dialog')).toHaveCount(0);
     await expect(defineButton(page, 'Price to sales ratio')).toBeFocused();
 
     // At 950px of analysis area or less the sheet takes the full width.
-    await defineButton(page, 'Price to sales ratio').click();
+    await clickDefineButton(page, 'Price to sales ratio');
     await page.setViewportSize({ width: 1200, height: 900 });
     await expect
       .poll(() =>
@@ -388,16 +484,12 @@ test.describe('signed in', () => {
     await installFinancialsMocks(page);
     await openStatistics(page, 'STOCK:BRK-B');
 
-    await expect(
-      rowByLabel(page, 'Price to earnings ratio').getByRole('img', {
-        name: 'Per-class figure from TradingView',
-      }),
-    ).toBeVisible();
-    await expect(
-      rowByLabel(page, 'Cash per share').getByRole('img', {
-        name: 'Per-class figure from TradingView',
-      }),
-    ).toBeVisible();
+    // Drawn plain, as TradingView draws every row (the model keeps the badge for get_financials).
+    await expect(rowByLabel(page, 'Price to earnings ratio')).toBeVisible();
+    await expect(rowByLabel(page, 'Cash per share')).toBeVisible();
+    await expect(statisticsTable(page).getByRole('img', { name: /from TradingView$/ })).toHaveCount(
+      0,
+    );
     // Period-end share rows need a class share count SEC does not report.
     expect(await readRowTexts(page, 'Price to book ratio')).toEqual([DASH, DASH, DASH]);
     await expect(rowByLabel(page, 'Return on equity %').getByRole('img')).toHaveCount(0);
@@ -446,18 +538,20 @@ test.describe('signed in', () => {
     expect((await readRowTexts(page, 'Return on assets %')).at(-1)).toBe('21.16');
   });
 
-  test('a company without SEC statements gets the TradingView table, unbadged, per ADR', async ({
+  test('a company without SEC statements gets the TradingView table, with no ADR note', async ({
     page,
   }) => {
     await installFinancialsMocks(page);
     await openStatistics(page, 'STOCK:TSM');
 
-    await expect(statisticsTable(page)).toContainText('USD · per ADR');
+    // TradingView prints only "Currency: USD" over an ADR's Statistics (re-measured 2026-11-07).
+    await expect(statisticsTable(page).locator('thead')).toContainText('Currency: USD');
+    await expect(statisticsTable(page)).not.toContainText('per ADR');
+    await expect(statisticsTable(page).locator('tr.fin-note-row')).toHaveCount(0);
     // Static period names over TradingView's period ends.
     await expect(
       statisticsTable(page).getByRole('columnheader').filter({ hasText: '2025' }),
     ).toContainText('Dec 2025');
-    await expect(statisticsTable(page).locator('.fin-source')).toHaveCount(0);
     await expect(rowByLabel(page, 'Asset turnover')).toBeVisible();
     await expect(rowByLabel(page, 'Return on equity %')).toHaveCount(0);
     expect((await readRowTexts(page, 'Price to sales ratio')).slice(-2)).toEqual([
@@ -556,9 +650,11 @@ test.describe('signed in', () => {
 
     await expect(statisticsTable(page).locator('tr.fin-row')).toHaveCount(37);
     await expect(rowByLabel(page, 'Price to sales forward')).toHaveCount(0);
+    // Its three TradingView Current rows are drawn plain, as TradingView draws every row.
     await expect(statisticsTable(page).getByRole('img', { name: /from TradingView/ })).toHaveCount(
-      3,
+      0,
     );
+    await expect(rowByLabel(page, 'Free float')).toBeVisible();
     await financialsView(page).getByRole('button', { name: 'Quarterly' }).click();
     await expect(statisticsTable(page).locator('tr.fin-row')).toHaveCount(34);
   });

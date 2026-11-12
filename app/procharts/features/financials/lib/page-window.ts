@@ -51,15 +51,21 @@ export const resolveChartWindow = (columnCount: number, pageFromNewest: number):
 export const resolveFirstSlot = (pageWindow: PageWindow): number =>
   PERIODS_PER_PAGE - (pageWindow.end - pageWindow.start);
 
-const FISCAL_YEAR_ID = /^FY(\d{4})$/;
 const QUARTER_ID = /^(\d{4})-(Q[1-4])$/;
+const QUARTER_LABEL = /^Q[1-4] '(\d\d)$/;
 
-/** "2025" for `FY2025`, "Q3 2025" for `2025-Q3`, otherwise the column's label. */
+/**
+ * A column as its label reads, the year written out: "Q3 2025" for `2025-Q3` ("Q3 '25"), and
+ * "Q2 2026" for NVDA's `2027-Q2`, whose label runs a year behind its SEC id ("Q2 '26"); any other
+ * column, a year included ("2025" for NVDA's `FY2026`), its label.
+ */
 const describePeriod = (column: ChartColumn): string => {
-  const fiscalYear = column.id.match(FISCAL_YEAR_ID);
-  if (fiscalYear) return fiscalYear[1] ?? column.label;
   const quarter = column.id.match(QUARTER_ID);
-  return quarter ? `${quarter[2]} ${quarter[1]}` : column.label;
+  if (!quarter) return column.label;
+  const idYear = Number(quarter[1]);
+  const labelYear = column.label.match(QUARTER_LABEL)?.[1];
+  const year = labelYear === undefined ? idYear : idYear - ((idYear - Number(labelYear)) % 100);
+  return `${quarter[2]} ${year}`;
 };
 
 /** "2022 to 2028", "Q4 2025 to Q2 2027": the visible page's range; `null` with no columns. */

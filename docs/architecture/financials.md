@@ -63,16 +63,18 @@ Yahoo v8 chart dividend events (payout fallback) ──┘
 
 ## Sources per section
 
-Each table or chart in the view has one source. A row from any other source carries the "TV" badge
-(`design/DESIGN.md` § Financials view, Row sources). The worker stores six documents: SEC
+Each table or chart in the view has one source. A row from any other source is drawn plain, as
+TradingView draws every row (G2e dropped the "TV" badge); the view models keep the row's source
+(`badgeSource` on a statement row, `badge` on a Statistics row), because `get_financials` leaves
+such rows out (`design/DESIGN.md` § Financials view, Row sources). The worker stores six documents: SEC
 statements, the TradingView scan document (a company's history, or a fund's scan document), the
 TradingView quote document, the Yahoo dividends document, and for a fund its fund document and its
 series document.
 
 | Surface | Source | Stored today | Rows that differ, and their treatment |
 | --- | --- | --- | --- |
-| Statements (10-K/10-Q filers) | SEC companyfacts | Yes | Per-share rows of multi-class issuers (BRK.A/B, GOOG/L): TradingView per class, badged. The response flags these issuers with `multiClassIssuer`, and their SEC document leaves the per-share and share-count rows empty |
-| Statements (20-F, ADR, OTC, no CIK) | TradingView headline history | Yes | A "USD · per ADR" note row for ADRs |
+| Statements (10-K/10-Q filers) | SEC companyfacts | Yes | Per-share rows of multi-class issuers (BRK.A/B, GOOG/L): TradingView per class (the model's `badgeSource`). The response flags these issuers with `multiClassIssuer`, and their SEC document leaves the per-share and share-count rows empty |
+| Statements (20-F, ADR, OTC, no CIK) | TradingView headline history | Yes | No note row for ADRs: TradingView's head reads only "Currency: USD", its figures already per ADR |
 | Statistics (10-K/10-Q filers), the Current column included | Computed in the browser: SEC statements, SEC share counts (`supplementaryRows`), lake closes (`prices`) | Inputs; the forward rows Yes | Free float, Number of employees, Number of shareholders: Current only, from the stored TradingView scalars, badged; history shows —. Multi-class issuers: P/E and the weighted per-share rows on TradingView's per-class figures, badged. The six forward rows are TradingView's own forward ratios from the quote document, badged; their Current is re-priced at the settled close ([Forward rows](#forward-rows)) |
 | Statistics (20-F, ADR, OTC, no CIK) | Computed: TradingView headline history and scalars, lake closes | Inputs | Only the rows that history supports; Current-only rows show — in history; no forward rows; no badges; the "USD · per ADR" note row for ADRs |
 | Overview: Key facts, Ownership, Capital structure, Valuation summary, Earnings, Dividend summary | TradingView, price values re-priced at the settled close | Yes | Key facts Founded, CEO, Website and About read the quote document's `profile` block; About is TradingView's symbol description text. The Earnings cards' Annual mode reads the quote document's annual EPS and revenue; every reported quarter's Date comes from its report dates |
@@ -1625,6 +1627,59 @@ under the TradingView source label (no vendor text):
   draws no Classification, What's in the fund or Dividends, and its Holdings tab is the "No
   holdings" fact. The view follows the answer's `viewKind` both ways and tells the workspace
   (`onAnswerKindChange`), so the header follows too.
+- **Fund chart and table geometry (G2f).** TradingView draws AUM and Fund Flows with lightweight
+  charts; `fund-series-chart.ts` holds its numbers, shared with native:
+  - `resolveFundChartWidth`: the chart (plot and axis) is its box floored to a whole and then an
+    even px, as lightweight charts sizes itself (measured on TradingView: 710 of 711 at a 751
+    area, 712 of 712 at 752, 910 of 911 at a ratio of 2), so an odd box leaves its last px empty.
+    The svg draws at that width
+    (`.fin-series-chart { width: auto }` over `.fin-chart`'s 100%).
+  - `resolveFundAxisWidth`: the value axis is the widest of the first label, the last label and the
+    badge text, + 21, up to an even px (SPY 72, 46). `FundSeriesChart` measures those three on
+    hidden `<text>` copies (`useAxisWidth`), so a wider middle label never widens the axis.
+  - `resolveFundBadgeBox`: the badge's top and height in device pixels as lightweight charts snaps
+    its price label (round(y) − 8 to + 9 at a ratio of 1, round(2y) / 2 ± 8.5 at 2), and a line box
+    half a px shorter at 2, where the canvas text sits higher than an HTML line box's. The badge
+    is `ceil(text) + 16` wide (`resolveFundBadgeWidth`) inside `.fin-value-axis`, an absolute box
+    over the axis column 240 tall that clips it at the plot's edges, as TradingView's canvas does.
+    Its fill is an SVG path under the HTML text (`buildFundBadgePath`, two 2px arcs at the outer
+    corners): TradingView fills `roundRect(…, [0, 2, 2, 0])` on its axis canvas, and in GPU-raster
+    Chrome a path's corners take that canvas's coverage (64 and 191 at a ratio of 1) where a CSS
+    `border-radius` takes the analytic 96 and 249. The text stays HTML, on the rows G2f tuned.
+  - `formatFundSeriesValue` (the badge, the tooltip and the chart's name, native's too) is
+    `formatCompactCount`: two decimals with trailing zeros dropped, as TradingView's lightweight
+    chart prints them ("166.5 B", "802 B", "−8.2 B"). The value and time labels read
+    `--fin-series-axis-ink`, TradingView's canvas ink (`#dbdbdb` in dark, where `--fin-ink` is
+    `#b8b8b8`).
+  - `isFundAumSessionOpen`: TradingView's AUM symbol (session 0930-1600, New York) turns the
+    last-point disc on only when the chart's symbol resolves inside its session, and the fund
+    quote never carries `current_session`, so the disc does not come or go while the page stays
+    open. `FundSeriesChart` reads it once in a layout effect (`Date.now()`, weekdays 09:30–16:00
+    New York, no holiday list) and draws `.fin-series-last` (r 3) on AUM only. Server rendering
+    never draws it: the plot waits for the box's measured width anyway.
+  - Native keeps `FUND_SERIES_BADGE_HALF_HEIGHT` (16px badge), `FUND_SERIES_AXIS_PADDING` as 10 a
+    side and `isFundTickUnderBadge` (it leaves the covered label out) until G5d.
+  - Holdings (`fund-holdings-tab.tsx`, `globals.css`): the columns are TradingView's by area, not
+    by window. Each row is a flex line, as TradingView's: the Symbol cell 460 (160 under 702) and
+    three figure cells at `flex: 1 1 auto; width: 100%`, at least 120 (140 under 702). Every cell
+    starts at the row's width and Chromium shrinks them in proportion to that width less their
+    padding, so the last cell (a 20 end inset) is wider by an amount that changes with the width
+    (184.45 against 178.28 at 701, 168.2 against 161.41 at 951, 359.5 against 353.25 at 1526); no
+    fixed fr weights give that at more than one width. The rows' `min-width` is the Symbol cell
+    plus three minimums (820, 580), so the table scrolls sideways under its sticky Symbol cell from
+    702 to 819 and under 580. `onScroll` sets `.is-scrolled` from a
+    `scrollLeft` of 5 (TradingView's 4px intersection indicator), which draws the seam strip.
+    The table hides its scrollbar (`scrollbar-width: none`, `::-webkit-scrollbar`), as
+    TradingView's scroller, and each row is `overflow: clip`: the seam strip reaches half a row
+    past its row, and without the clip the last row's made the table scroll down 19px (a
+    `clip-path` hides paint, not scrollable overflow). The head (`HoldingsHead`) lays out every
+    column's 18px arrow, `visibility: hidden` until sorted, before the title (after it for
+    Symbol), and the title (`.fin-sort-label`) wraps beside it: "Market value" takes two lines in a
+    120 cell, as TradingView's.
+  - Fund info (`fund-info-section.tsx`): `IdentifiersStats` draws both of TradingView's shapes from
+    the one `identifiers` row, ISIN, CUSIP and FIGI as `.fin-stat.is-narrow-only` and the
+    Identifiers stat as `.is-wide-only`; a `@container fin-view (width < 702px)` rule shows one.
+    `buildFundInfoRows` is unchanged, so native still prints the wide shape (G5d).
 
 ## Storage (migrations 044, 045 and 046)
 
@@ -2403,6 +2458,12 @@ and `chartEarningsRequests` log; otherwise `signInAsTestUser` answers them "no d
     does not hold them. Without SEC statements they also wait while no source is chosen and
     TradingView is still being fetched, as Statements does, since the source decides their
     reason (below).
+- **Labels.** A column's `label` is the screen's, TradingView's numbering (`formatSecPeriodLabel`),
+  and its `id` stays SEC's, so for a fiscal year ending 8 January to 7 June the label is one year
+  behind the id: NVDA's `FY2026` reads `2025` and its `2027-Q2` reads `Q2 '26`. Join on `id`.
+  The dividends columns take the Dividends tab's labels (`resolveDividendHistory`'s `columns`),
+  and the statistics `currentPeriod` the label its SEC-lag note would print; both are pinned on
+  NVDA in `mcp-financials.test.mts` (2026-11-12, after the W6 rebase onto #708).
 - **Source rule (decision 3: forbid).** `get_financials` relays nothing from TradingView: no value
   of TradingView's and no figure computed from one is sent. Since 2026-11-08 (todo.md, Decisions)
   it reads TradingView's documents for two things only: to withhold SEC figures exactly as the
@@ -2425,11 +2486,12 @@ and `chartEarningsRequests` log; otherwise `signInAsTestUser` answers them "no d
     TradingView has answered) they answer `no-data`: neither source has statements, the screen
     shows none, and there is no TradingView figure to withhold. A filer with SEC quarters only
     (such a successor) gets them and no statements.
-  - Rows the screen badges are dropped and listed in `omittedRows` (`{ id, reason:
-    'tradingview-source' }`, display order, never a value): a multi-class issuer's per-share
-    statement rows (BRK.B: basic and diluted EPS), and in Statistics the TradingView Current rows
-    (free float, employees, shareholders), the six forward rows and a multi-class issuer's
-    weighted-share rows. A single-class filer's statements have `omittedRows: []`.
+  - Rows from another source than the table's (`badgeSource`, `badge`; the screen draws them
+    plain) are dropped and listed in `omittedRows` (`{ id, reason: 'tradingview-source' }`,
+    display order, never a value): a multi-class issuer's per-share statement rows (BRK.B: basic
+    and diluted EPS), and in Statistics the TradingView Current rows (free float, employees,
+    shareholders), the six forward rows and a multi-class issuer's weighted-share rows. A
+    single-class filer's statements have `omittedRows: []`.
   - Rows with no value in any period are dropped, as the screen drops them (`resolveRows`);
     `mcp-financials.test.mts` pins that a statements answer of AAPL, JPM and KO has none, so a
     change to the screen's rule must decide the answer's.
@@ -2686,7 +2748,8 @@ price. A judge panel chose where to join them (2026-10-10; `todo.md`, Financials
   absent then.
 - **Multi-class issuers** (BRK.B, GOOGL). Share-free rows come from SEC. P/E uses TradingView's
   per-class EPS, and the weighted per-share rows use TradingView's implied class shares (net income
-  ÷ diluted EPS, joined with `findTradingViewYearShift`); both carry the "TV" badge. Period-end-share
+  ÷ diluted EPS, joined with `findTradingViewYearShift`); both keep their `badge` in the model for
+  MCP and are drawn plain. Period-end-share
   rows show "—". Valuation ratios and Dividend history show the per-class unavailable line.
 - **Companies without SEC statements** (the user's decision: a TradingView table). Statistics
   computes what TradingView's headline history supports, with implied shares and operating cash
@@ -2877,10 +2940,6 @@ values come from `lib/statistics/forward-ratios.ts` (`buildForwardRatioInputs`) 
 - Unverified inferences: Quarterly margins single-quarter; the ROA numerator; P/B and P/S with
   non-positive denominators; the indicated yield when the upcoming dividend differs from the
   recent one.
-- Column labels follow SEC numbering, as Statements and Statistics do, while the Earnings tab and
-  the Overview Earnings cards use TradingView's labels. For a fiscal year ending 8 January to
-  31 May, TradingView's label is one year behind SEC's: NVDA's SEC FY2026 is TradingView's "2025",
-  so its Statements columns read one year ahead of its Earnings columns.
 - Tooltip Dates come from the quote document's report dates, 8 quarters and 8 years deep. Older
   columns have no Date. Without the quote document, only the latest reported and the upcoming
   quarter carry one.
@@ -3003,7 +3062,8 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     - The frozen label column of every period table is 200px. `--fin-label-column-width` on
       `.fin-table-block` is read by `TableColGroup` and `buildTableStyle`
       (`max(100%, calc(var(--fin-label-column-width) + Npx))`), so the media query switches
-      both tables of the split head and body.
+      both tables of the split head and body. A desktop window takes 200 too under a 548 area,
+      through `@container fin-view (width < 548px)` (Statement table, below).
     - `ChartPager` keeps its DOM order; CSS wraps `.fin-paged`, so the plot takes the content
       width and the pagers, when the chart has them (more than seven columns), sit in a row under
       it. Each pager is 44 × 44.
@@ -3030,10 +3090,11 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     - Revenue to profit conversion folds to five columns at a window of 567 or less (Revenue to
       profit conversion, below). `wrapAxisLabel` breaks a word wider than its column inside it
       (TradingView's `word-break: break-word`).
-    - Holdings and Returns scroll sideways under a sticky first cell (160px Symbol, 200px label);
-      the name after a ticker is visually hidden, not removed. The payout history
+    - Returns scrolls sideways under a sticky 200px label cell. Holdings follows the analysis area,
+      not the window (Fund Profile, G2f): under 702, the phone included, its 160px Symbol cell
+      hides the name after a ticker visually, not removed. The payout history
       (`.fin-history`, the fund's and the Dividends tab's) keeps its grid at a minimum row of 774px
-      (604 at a ≤567 window) and scrolls sideways; its first head wraps.
+      (604 at a ≤567 window) and scrolls sideways, as on every width (Dividends tab, below).
     - What's in the fund: CSS `order` puts `.fin-sunburst-col` before the list (the DOM keeps the
       list first). The loading circle is sized by `.fin-sunburst-skeleton` (320, 200 at phone
       width), not by Skeleton's inline size, so the media query can resize it.
@@ -3115,8 +3176,26 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     native Statements read it the same way, and `get_financials` passes `banking` without reading
     the quote (MCP, above).
   - **Multi-class issuers.** Per-share rows come from the TradingView document, joined by fiscal
-    year or quarter label, and carry the "TV" badge.
-  - **Depositary receipts.** A TradingView table for one gets the "USD · per ADR" note row.
+    year or quarter label; their `badgeSource` is `tradingview`, which only MCP reads (the table
+    draws them plain, as TradingView's per-share rows have no badge).
+  - **Depositary receipts.** A TradingView table for one has no note row: TradingView's head reads
+    only "Currency: USD", its figures already per ADR (NYSE:TSM, re-measured 2026-11-07). The
+    models' `unitNote` is always `null`; native still reads the field and G5c removes it, with the
+    view models' unread `isDepositaryReceipt` inputs.
+  - **Label column.** `--fin-label-column-width` is 370, and 200 under a 548 analysis area
+    (`@container fin-view (width < 548px)`, TradingView's `@container content-container
+    (min-width: 548px)`) and at a ≤767 window. Every period table reads it: Statements,
+    Statistics, Earnings, Dividends and Segments. The body lead ellipsizes a long label.
+  - **Last row and captions.** The body table is `.is-open-end`: no rule under its last row
+    (Statements, the Dividends Metrics). Earnings and Segments pass `keepsNarrowLastRule` to
+    `PeriodMetricsTable`: `.is-open-end-wide` clears the rule only under `@container fin-view
+    (width >= 958px)`, as TradingView's `lastRowBorder` rows (AAOI and AAPL, re-measured
+    2026-11-08 at 801 and 1916). In
+    Quarterly every `hasYoy` row carries the italic "YoY growth" caption, charted or not. The label
+    and the caption share `.fin-title-column` (TradingView's title column): as wide as the wider
+    line, after the chevron, capped at the label column less its insets (and the chevron's 16),
+    each line with its own ellipsis, so the caption's box is the label's; it stays 400 under an
+    expanded label (TradingView, JPM, re-measured 2026-11-08).
   - **Rows.** A row with no value in the current period mode is hidden; a value is never shown
     as 0. A chevron shows only when a child has data.
   - **TTM** is shown for income and cash flow only.
@@ -3140,6 +3219,21 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
   - **Period names.** On an SEC table they link to the filing index on sec.gov; on a TradingView
     table they are plain text over the month-anchored period end (`listTradingViewPeriodEnds`, the
     dates Statistics shows). TTM, and a TradingView period without an anchor, has no date line.
+    An SEC period is named in TradingView's numbering (`formatSecPeriodLabel`, G2d), so every tab
+    agrees with TradingView's and with our Earnings tab. A year reads its own end date
+    (`readTradingViewFiscalYear`): a year ending in a month's first seven days is filed under the
+    month before, as SEC numbers it, and a year filed under January to May takes the calendar year
+    before (live 2026-11-07: NVDA's year to 2026-01-25 "2025", Snap-on's to 2026-01-03 "2025",
+    Oracle's to 2026-05-31 "2025", Cal-Maine's to 2024-06-01 "2023"). A quarter reads its fiscal
+    year less the filer's `findTradingViewYearShift`, read from its newest year end (NVDA's
+    `2027-Q2` "Q2 '26"). Statistics, the Overview cards, the Dividends tab, the guard notes
+    (`formatRatioPeriodLabel`) and a chart's accessible name (`describePeriodRange`, which writes
+    out the label's year) say the same. Ids, joins and filing links keep SEC's period. The date line
+    on Statements and Statistics is the month TradingView files the period under
+    (`formatSecPeriodDateLabel`): its end month, or the month before for an end in a month's first
+    seven days (live 2026-11-07: NVDA's quarter to 2021-05-02 "Apr 2021", KO's to 2026-04-03 "Mar
+    2026", AAPL's to 2023-04-01 "Mar 2023", Snap-on's year to 2026-01-03 "Dec 2025"; NVDA's "2025"
+    over "Jan 2026"). A TradingView period keeps its month-anchored end.
   - **Chart.** A hand-built SVG of 7 periods per page, with five grid rules and zero always on
     one, on the value axis over every column ([Value axis](#the-view)). Bar geometry and ticks match
     the gallery specimens; the hover tooltip is portalled to `.chart-terminal`.
@@ -3147,6 +3241,29 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     header row can stick to the top of `.fin-scroll`.
     - Scroll sync and the overlay thumb use direct DOM writes.
     - The table opens at the newest columns, and each period or statement switch returns there.
+    - A row's cells sit 0.5 above its box (`.fin-row { position: relative; top: -0.5px }`), as
+      TradingView's cells take its height in the 39 above its hidden rule: at a ratio of 2 the
+      fills and rules land one device row higher than the row's whole pixels, at 1 they snap to
+      them. The offset is on the row because a sticky cell's `top` is not an offset. Content hangs
+      on 18px lines 9 under the cell (`.fin-table tbody .fin-row > :is(.lead, .num)`), 8.5 under the
+      row. Group captions and notes stay on whole pixels, as TradingView's group titles do
+      (re-measured 2026-11-08, JPM, AAOI and AAPL at 801 and 1916, ratios 1 and 2). Every period
+      table shares it.
+    - The frozen column's seam, once `use-synced-table-scroll.ts` marks the block `.is-scrolled`
+      (the body off its oldest end), is TradingView's: a 5px strip at the column's edge, twice its
+      row's height, with a `0 0 6px` `--fin-seam` shade clipped to the 20px past the edge and to
+      the row. The filler cell (`.fin-fill`, 0 wide once the table scrolls) turns sticky at
+      `--fin-label-column-width` and draws it as its `::after`, so the shade is even down the row
+      and over its rule; the head's covers the 48 between its rules. A Statistics group caption
+      spans the filler and has no seam, as TradingView's has none (re-measured 2026-11-07, AAOI
+      and JPM at 801 and 1916, both themes). The row's clip is the filler's own overflow clip
+      (`overflow: visible clip`; a body filler draws no rule, so its padding box is the whole
+      row), which snaps to device pixels as TradingView's overflow-hidden box does; the
+      `clip-path` only cuts the strip at the column's edge. A `clip-path` edge on a row 0.5 off
+      whole pixels would blend two rows' strips on the rule between them at a ratio of 1.
+    - The expand chevron hangs 1px above the label's line on a YoY row (+7.5 from the row, as
+      TradingView's `align-self: flex-start; margin-top: 8px`) and 0.5 on a 40px row, where
+      TradingView centres it in the 39 above the rule (+8; JPM, re-measured 2026-11-08).
     - Body controls carry `scroll-margin-top` of the header's height (`--fin-table-head-height`)
       plus the 2px focus ring, so focus never lands under the pinned header (WCAG 2.4.11).
       `scroll-padding-top` on `.fin-scroll` is the wrong tool: it counts the header's own period
@@ -3174,10 +3291,17 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     - Every row stays visible, all-"—" rows included. Cells carry no unit.
   - Annual and Quarterly period columns, then Current over its price date
     ([Ratio data](#ratio-data)). The table opens at the newest columns.
-  - Note rows under the header, in the frozen column: the ADR unit note on a TradingView table, the
-    guard notes on an SEC one. A long note wraps there (the row grows from 32 to 50), never ellipsed.
+  - Note rows under the header, in the frozen column: the guard notes on an SEC table (a
+    TradingView table has none). A long note wraps there (the row grows from 32 to 50), never
+    ellipsed.
   - The chart pages P/E and P/CF, 7 periods per page, Current excluded, with a unit-less tooltip.
   - The table shares Statements' split head and body through `hooks/use-synced-table-scroll.ts`.
+  - Show definition at rest takes no space (`.fin-define` width 0, still focusable), so the label
+    (`.fin-term-label`, ellipsis) has the whole column; it is revealed 22 wide, 2 after the label,
+    on row hover under `@media (min-width: 768px) and (any-hover: hover)`, always under
+    `(min-width: 768px) and (hover: none)`, and on `:focus-visible` or `aria-expanded` at every
+    width: TradingView's rules, which test the window. A pointer therefore reaches the button by
+    hovering its row.
   - Show definition: a help button on each label opens the definition sheet over the right half of
     the view (full width at ≤950), below the header, with no scrim. Close, or an Esc no other
     control took, dismisses it; focus returns to the row's button only when it was inside the
@@ -3239,8 +3363,12 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
       button with `aria-expanded` and `aria-controls` at the end of line 3; expanded, the whole text
       shows and "Show less" sits 8px under it. The button is not rendered when the text fits, which
       a `ResizeObserver` measures. Key facts is keyed by symbol, so a new company opens collapsed.
+      Its width is TradingView's by analysis area, `@container fin-view` steps on
+      `.fin-about:not(.is-fund)`: the content's width under 958, then 632, 592 (1214), 664 (1374),
+      828 (1854) and 1148 (2494). A fund's description keeps 664 (its own steps are G3p's).
     - States: ready prints each value, and "—" for a field the document does not send. Loading
-      draws a 120 × 20 skeleton per slot and three About lines. `not-stored-yet` prints "Not
+      draws a 120 × 20 skeleton per slot and three About lines (100%, 96.39% and 63.25% of the
+      About's width). `not-stored-yet` prints "Not
       available yet" in each slot and under About, `source-unavailable` "Not available right now".
   - **Segment revenue** (`lib/overview/overview-segments.ts`,
     `components/overview/segment-revenue-section.tsx`). Two donut cards, "By source/business" and
@@ -3293,8 +3421,10 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     - A forecast is an unreported period with an estimate, so a company without analyst coverage
       has none.
   - **Chart.** Reported and Estimate bars, 7 periods a page, opening at the newest page. A −45°
-    hatch and the FORECAST chip start at the first forecast column (`lib/forecast-zone.ts`). Any
-    change of the mode shown returns the chart to its newest page.
+    hatch and the FORECAST chip start at the first forecast column (`lib/forecast-zone.ts`). The
+    chip is TradingView's badge box: an inline flex box 20px tall, its text a normal-height line
+    centred in it, so its baseline sits 14.5 under the box top at a ratio of 1 and 14 at 2 (a
+    20px line box put it at 14). Any change of the mode shown returns the chart to its newest page.
   - **Table** (`period-metrics-table.tsx`). Reported, Estimate and Surprise. It holds every column,
     opens scrolled to the newest, and returns there on a mode change. Surprise is reported less
     estimate over the estimate's magnitude, on unrounded figures, coloured as a beat or a miss
@@ -3342,7 +3472,7 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
       newest 5 years; the tab shows every fiscal year.
     - Inputs: SEC dividends declared per share with the engine's unrounded diluted EPS; yield at
       the fiscal-year-end lake close (7-day rule); payout "—" when EPS ≤ 0. Without SEC
-      statements: TradingView's annual dividends per share and EPS, with "USD · per ADR" on a
+      statements: TradingView's annual dividends per share and EPS, with no note row on a
       depositary receipt's table.
     - The guards and their lines are the card's: per-class issuer, revision 1, quarters only, no
       tagged year, split window, and currency (yield "—").
@@ -3359,6 +3489,13 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     3. The quote document's payouts, declared rows included.
     4. Yahoo loading: the skeleton rows.
     5. Otherwise the block is omitted: no title, no gap.
+  - **Payout geometry** (TradingView's, re-measured 2026-11-07 on AAPL and SPY at 801 to 1916). The
+    row is at least 774 wide, 604 under a 548 area (`@container fin-view (width < 548px)`) and at
+    a ≤567 window; `.fin-history` scrolls sideways under it with its bar hidden. Cells hang from
+    the row's top (`align-items: start`) on 18px lines: a row's date at +9, its other cells at +11,
+    the other heads at +10; the head's Ex-dividend date is centred on a normal line above a 5px
+    margin (+14, +14.25 at a ratio of 2) in a box one track wide
+    from +20 (margin 0 −20 5px 20), so it stays whole on one line.
   - **Loading.** TradingView loading: the full loading frame. Statements or prices loading: the
     chart-and-table loading shape. Each block keeps its own loading shape while its source loads.
 - **Segments tab** (`segments-tab.tsx`, `segments-tab-skeleton.tsx`,
@@ -3457,12 +3594,16 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     `getComputedTextLength`, tabular figures and tracking included, rounded up to a layout unit
     (`ceilToLayoutUnit` in `lib/column-layout.ts`: a 64th of a device pixel, as Chromium sizes
     TradingView's max-content column; "−76%" 32.828125, not 32.9), measured again once the fonts
-    load and when the pixel ratio changes. The fund flows chart (`fund-series-section.tsx`, not a
-    DetailsChart) reads the same width for its own axis padding. Every chart uses it, Statements and Statistics included (TradingView
+    load and when the pixel ratio changes. The fund series chart (`fund-series-section.tsx`, not a
+    DetailsChart) measures its first and last label and the badge text the same way and takes
+    lightweight charts' width from them (`resolveFundAxisWidth`). Every chart uses it, Statements and Statistics included (TradingView
     measures its large charts the same way: "−200.00 M" is 61.09 at 12px there and here).
     `useWrappedAxisLabels` measures a category label on a hidden shallow copy of the first label's
     `<text>`, placed beside it for one pass, so it takes the same rules. Nothing measures on a
-    canvas: a canvas has no tabular figures, and the system font's default figures are proportional.
+    canvas: a detached canvas has no tabular figures, and the system font's default figures are
+    proportional. (TradingView's lightweight-chart canvases sit under its tabular-figures CSS, which
+    Chrome's canvas text inherits from its element, so their labels are tabular too: "10" is
+    15.117 there, as "00".)
     A card's y labels carry `.is-value` and track 0.4px (`--fin-axis-tracking`, TradingView's);
     every other chart text keeps `letter-spacing: normal`, so "−200.00 M" is 60.1875 and Debt level
     and coverage's plot 634.8125 at a 1566 area, TradingView's to the unit.
@@ -3470,9 +3611,27 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     2px a side on a card's category labels (`CATEGORY_LABEL_INSET`; the waterfall wraps at the
     pitch − 4) and 5px on a large chart's period labels (`PERIOD_LABEL_INSET`).
     `useWrappedPeriodLabels` runs `wrapMeasuredPeriodLabel` on `GroupedBarChart`'s visible labels
-    (Statements, Statistics, Earnings): a label wraps at its space once its rendered width + 10
-    passes the pitch ("Q4 '24", 38.88, at a 451 area and on a 390 phone window), its lines 17
-    apart, and the SVG grows 17. Segments and the Dividends tab draw years, which never wrap.
+    (Statements, Statistics, Earnings) and on the fund Profile's Dividends chart: a label wraps at
+    its space once its rendered width + 10 passes the pitch ("Q4 '24", 38.88, at a 451 area and on
+    a 390 phone window; SPY's "Mar '25", 43.73, on 52.67 at an 801 window while "Jun '25", 42.52,
+    stays whole), its lines 17 apart, and the SVG grows 17. Segments and the Dividends tab draw
+    years, which never wrap; a card's labels have no inset and never wrap, its narrowest column
+    (56.44 at a 451 area) wider than "Q2 '25" (36.03).
+  - **Label baselines** (G2d). TradingView's chart labels are HTML line boxes: 16px on a card
+    (11px text), 17px on a large chart (12px), a y label's starting `LABEL_BOX_RISE` (8) above its
+    value row (`readLabelBoxTop`) and the x labels' at `readXLabelBoxTop` (145, `xLabelRow` less
+    half a line), a wrapped line one line box lower. Chromium places the text's baseline by its
+    ascent and half-leading rounded to device pixels, so `dominant-baseline: central` on a fixed
+    row put a card's x labels a row low at a ratio of 1 and its y labels a device row high at 2.
+    `ValueAxis` and `CategoryAxis` now set each label's alphabetic baseline at its box top plus
+    `useLabelBaseline` (`components/charts/use-label-baseline.ts`): `measureLabelBaseline` lays a
+    hidden HTML line box with the first label's font and the frame's `xLabelLeading` beside the
+    SVG, a zero-size inline-block at its baseline, before paint, again once the fonts load and on
+    a pixel ratio change. On macOS the offset is 12 on a card and 13 on a large chart at ratios 1
+    and 2; SVG text on that baseline paints exactly the pixels TradingView's HTML label does (0
+    pixels apart in GPU-raster Chrome and the headless shell, both ratios). The gallery's
+    `text[data-label-top]` labels take the same offset in `preview.js`. Native keeps
+    `readLabelRow`'s centres until G5.
   - Geometry is in `lib/chart-frame.ts`, `lib/scale.ts`, `lib/page-window.ts` (7 periods a page
     from the newest, the oldest page filled from the oldest period), `lib/forecast-zone.ts`,
     `lib/waterfall.ts`, `lib/stacked-bars.ts` and `lib/donut.ts`. Pattern and clip ids come from
@@ -3515,13 +3674,14 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     `crispEdges` `<line>` on a whole row painted two half-tone rows with GPU raster at a ratio of
     1 (system Chrome; the software-raster headless shell hid it). The loading charts pass
     `x2={null}` for a full-width rule. `valueRows` are TradingView's 129px pane from under the top rule's pixel row to
-    the bottom rule's: 8 / 40.25 / 72.5 / 104.75 / 137 on `CARD_FRAME` and `LARGE_FRAME`, 1 … 130
-    on `SPLIT_FRAME`, 9 … 138 on `FUND_DIVIDENDS_FRAME`. `valueToY` and `spanValueToY` map onto
+    the bottom rule's: 8 / 40.25 / 72.5 / 104.75 / 137 on `CARD_FRAME` and `LARGE_FRAME`
+    (`FUND_DIVIDENDS_FRAME` is `LARGE_FRAME`), 1 … 130 on `SPLIT_FRAME`. `valueToY` and `spanValueToY` map onto
     `valueRows`, and every bar chart starts its bars on `valueToY(frame, scale, 0)`, both signs,
     with no gap. `readLabelRow` puts a y label on its value row plus `tickLabelOffset`: −0.5 on a
     card (TradingView's 13px text, 1 under the top of a 16px box that starts 8 above the row),
-    0.5 on the large and fund frames (15px text in a 17px box). Every large chart shares
-    `LARGE_FRAME`'s label rows; the Earnings tab no longer centres its labels on the rules.
+    0.5 on the large frame, the fund chart's too (15px text in a 17px box); the native charts centre their
+    labels there, the web places each in its line box (Label baselines, above). Every large chart
+    shares `LARGE_FRAME`'s label rows; the Earnings tab no longer centres its labels on the rules.
   - **Bar floor** (`buildBarPath`, `lib/scale.ts`). Every bar is at least 1px tall, TradingView's
     `height: max(h, 1px)`: an exact 0 or a rise under a pixel stands 1px on the zero row, an
     exact 0 on a top zero row hangs under it (`isZeroAtTop`), and a drop under a pixel keeps its
@@ -3625,7 +3785,8 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     widget bar beside the view keeps the brand ladder in dark. Light ink is `#000000`, the
     segment's resting label `#464646` (`--fin-ink-soft`) on an 18px line, and the committed pill
     `#1a1a1a` with white ink. Dark is its black theme: `--fin-bg` `#000000`, ink `#b8b8b8`, muted
-    `#8c8c8c`, faint `#555555`, rules `#303030` and `#464646`, fills `#1a1a1a` / `#2b2b2b`, the
+    `#8c8c8c`, faint `#555555`, rules `#303030` and `#464646`, fills `#222222` (TradingView's
+    `--color-cold-gray-800`, `#1a1a1a` until early November; re-measured 2026-11-07) / `#2b2b2b`, the
     segment's `#464646` thumb with a black `0 0 6px` shadow, charted rows `#132042`, the quiet
     card `#131313`, the column band `#1a1a1a` at 50%, `--fin-link` `#2962ff`, a black seam and a
     `#464646` crosshair, and the estimate bars `#464646` under `#a8a8a8` marks; the committed
@@ -3637,8 +3798,9 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     `.fin-toggle-sizer`) and fund range button (`.fin-range-btn`, a 1px border in the fill's
     colour, transparent at rest). The period tables' rows (`.fin-row`) and the payout history
     (`.fin-history-row`) hover `--fin-table-row-hover`, the page tone in dark (no band), while the
-    holdings rows hover `--fin-row-hover` (`#1a1a1a`). `--fin-row-highlight-rule` (`#fff` in light,
-    `#131313` in dark) rules a charted row and the row just above one. `--fin-edge` (`#ebebeb`,
+    holdings rows hover `--fin-row-hover` (`#222222`). `--fin-row-highlight-rule` (`#fff` in light,
+    `#131313` in dark) rules a charted row and the row just above one, across a Statistics group
+    caption too (`isBeforeCharted`, TradingView's `beforeSelected`). `--fin-edge` (`#ebebeb`,
     `#2b2b2b` in dark) is the legend's total rule and the FORECAST chip's and definition sheet's
     shadows. The define glyph (`.fin-define`) reads `--fin-define-ink` and `-ink-hover`, the fund
     About's Show more and See all holdings (`.fin-link-line`) `--fin-fund-link` (`#5b9cf6` in
@@ -3656,7 +3818,7 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     The chart grid (`.fin-grid`, every card and large chart) reads `--fin-chart-grid`, `#f2f2f2`
     and `#222222` in dark, not the row rule (re-measured 2026-11-06). The letter logo
     (`.fin-logo`, the Issuer's 18px and the holdings' 24px circles) is 11/700/16 in
-    `--fin-logo-ink` on `--fin-logo-bg`: white on `#ebebeb`, `#636363` on `#1a1a1a` in dark.
+    `--fin-logo-ink` on `--fin-logo-bg`: white on `#ebebeb`, `#636363` on `#222222` in dark.
     Selected text paints on `--fin-selection`, `#bbd9fb` and `#143a87` in dark (re-measured
     2026-11-01; see Selection and cursor). The header's 20px circle (`FinancialsHeader`) draws the ticker's first letter, with the widget
     bar's `SymbolLogo` laid over it (absolute, transparent, its own fallback hidden), so only a
@@ -3669,7 +3831,7 @@ the details header's Metrics menu opens it ([chart-widget-bar.md](chart-widget-b
     TradingView's: the statement tables and the payout history keep `--fin-rule` (`#303030`,
     TradingView's `--color-cold-gray-750` since early November; `#2b2b2b` before), and
     the fund rows (`.fin-drow`, `.fin-dtable.is-closed`, `.fin-list-row`: Returns, Top 10, the
-    exposure and region lists, Holdings) take `--fin-rule-soft` (`#1a1a1a`); both are `#f2f2f2`
+    exposure and region lists, Holdings) take `--fin-rule-soft` (`#222222`); both are `#f2f2f2`
     in light. Key facts (`.fin-facts`, the tabs' facts included) step on `fin-view` at TradingView's
     breakpoint classes: two per row with the label 14/600/18 and the value 18/400/28 under 958,
     one per row under 548. The fund stat grids (`.fin-stats`) take TradingView's container steps:

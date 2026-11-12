@@ -29,7 +29,7 @@ import { ChartTooltip } from './chart-tooltip';
 import { useChartColumnGap, useChartContentWidth } from './use-chart-geometry';
 import { useTextWidths } from './use-text-widths';
 
-/** The fund dividends frame: 162 tall with one label line, rules on the pixel rows 8 … 138. */
+/** The fund dividends frame, a large chart's: 162 tall with one label line, rules on 7 … 137. */
 const FRAME = FUND_DIVIDENDS_FRAME;
 const SERIES_LABEL = 'Dividend amount';
 const COLOR_VAR = '--viz-series-1';

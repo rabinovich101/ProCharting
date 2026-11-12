@@ -56,7 +56,7 @@ test("the tooltip is centred on its column, clamped inside the chart, its notch 
 test('the band covers every value row under the top rule; the notch points 4 above it', () => {
   assert.deepEqual(resolveBandSpan(LARGE_FRAME), { top: 8, height: 130 });
   assert.deepEqual(resolveBandSpan(CARD_FRAME), { top: 8, height: 130 });
-  assert.deepEqual(resolveBandSpan(FUND_DIVIDENDS_FRAME), { top: 9, height: 130 });
+  assert.deepEqual(resolveBandSpan(FUND_DIVIDENDS_FRAME), { top: 8, height: 130 });
   assert.deepEqual(resolveBandSpan(SPLIT_FRAME), { top: 0.5, height: 130 });
   // The large frame's box ends on the chart's top edge, its 4px notch reaching 4 (the gallery).
   assert.equal(resolveTooltipNotchY(LARGE_FRAME), 4);

@@ -33,7 +33,7 @@ import {
 import type { FinancialsReady } from '../../../types/financials.ts';
 import { readSourceReadiness } from './financials-poll.ts';
 import { readQuoteDocument } from './quote-document.ts';
-import { formatPeriodEndLabel, formatQuarterLabel } from './statement-view-model.ts';
+import { formatPeriodEndLabel, formatSecPeriodDateLabel } from './statement-view-model.ts';
 import {
   buildSecLagNote,
   buildSplitWindowNote,
@@ -48,7 +48,11 @@ import {
   type StatisticsRowSpec,
   type StatisticsValues,
 } from './statistics/statistics-engine.ts';
-import { buildSecStatisticsInputs, type StatisticsInputs } from './statistics/statistics-inputs.ts';
+import {
+  buildSecStatisticsInputs,
+  formatRatioPeriodLabel,
+  type StatisticsInputs,
+} from './statistics/statistics-inputs.ts';
 import { buildTradingViewStatisticsInputs } from './statistics/tradingview-inputs.ts';
 
 /** The badge's title and accessible name (DESIGN § Financials view, Row sources). */
@@ -145,11 +149,11 @@ const buildGroups = (
       cells: rowValues.map((value) => ({ value, text: formatCell(value, spec.format) })),
     });
   }
-  for (const group of groups) {
-    group.rows.forEach((row: StatisticsRow, index) => {
-      row.isBeforeCharted = (group.rows[index + 1]?.chartSeries ?? null) !== null;
-    });
-  }
+  // TradingView's beforeSelected: the row just above a charted row, across a group caption too.
+  const rows = groups.flatMap((group) => group.rows);
+  rows.forEach((row: StatisticsRow, index) => {
+    row.isBeforeCharted = (rows[index + 1]?.chartSeries ?? null) !== null;
+  });
   return groups;
 };
 
@@ -162,9 +166,13 @@ const buildColumns = (
     (entry): StatisticsColumn => ({
       id: entry.id,
       kind: 'period',
-      label: period === 'annual' ? String(entry.fiscalYear) : formatQuarterLabel(entry),
-      // A TradingView period's end is month-anchored (listTradingViewPeriodEnds): "Dec 2025" too.
-      dateLabel: formatPeriodEndLabel(entry.end),
+      label: formatRatioPeriodLabel(inputs, entry, period),
+      // An SEC period reads the month TradingView files it under, as Statements; a TradingView
+      // period's end is month-anchored (listTradingViewPeriodEnds): "Dec 2025" too.
+      dateLabel:
+        inputs.source === 'sec'
+          ? formatSecPeriodDateLabel(entry.end)
+          : formatPeriodEndLabel(entry.end),
     }),
   ),
   {
@@ -262,7 +270,6 @@ export const buildStatisticsTabModel = ({
   response,
   period,
   isPolling,
-  isDepositaryReceipt,
   nowMs,
 }: StatisticsViewModelInput): StatisticsTabModel => {
   const readiness = readRatioSourceReadiness(response, isPolling);
@@ -306,10 +313,8 @@ export const buildStatisticsTabModel = ({
           values: row.cells.slice(0, periodColumns.length).map((cell) => cell.value),
         }),
       ),
-      unitNote:
-        inputs.source === 'tradingview' && isDepositaryReceipt
-          ? `${inputs.currency} · per ADR`
-          : null,
+      // TradingView prints only "Currency: USD" over an ADR's table: its figures are per ADR.
+      unitNote: null,
       guardNotes: buildGuardNotes(inputs, guards),
       price,
     },

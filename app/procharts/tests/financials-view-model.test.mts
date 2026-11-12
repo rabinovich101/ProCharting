@@ -8,7 +8,9 @@ import {
   listPeriodModes,
   listStatementKinds,
   findTradingViewYearShift,
+  formatSecPeriodDateLabel,
   readStatementTemplate,
+  readTradingViewFiscalYear,
 } from '../features/financials/lib/statement-view-model.ts';
 import {
   buildBarPath,
@@ -405,13 +407,14 @@ test('multi-class issuer: per-share rows from TradingView, joined by fiscal year
   );
 });
 
-test('TradingView-sourced ADR: nine headline rows, static dated periods, the per-ADR note', () => {
+test('TradingView-sourced ADR: nine headline rows, static dated periods, no note row', () => {
   assert.deepEqual(listStatementKinds(tsm), ['income']);
   assert.deepEqual(listStatementKinds(aaoi), ['income', 'balance', 'cash-flow']);
   const model = buildModel(tsm, 'income', 'annual', true);
   assert.equal(model.source, 'tradingview');
   assert.deepEqual(model.statements, ['income']);
-  assert.equal(model.unitNote, 'USD · per ADR');
+  // TradingView's ADR table has only its "Currency: USD" head: the figures are per ADR already.
+  assert.equal(model.unitNote, null);
   assert.deepEqual(model.chartSeries, []);
   assert.deepEqual(
     model.rows.map((row) => [row.id, row.label, row.hasYoy]),
@@ -464,9 +467,8 @@ test('TradingView-sourced ADR: nine headline rows, static dated periods, the per
     tone: 'up',
   });
 
-  // One table whatever the statement asked for; no note when the listing is not a receipt.
+  // One table whatever the statement asked for.
   assert.deepEqual(buildModel(tsm, 'balance', 'annual', true).rows, model.rows);
-  assert.equal(buildModel(tsm, 'income', 'annual', false).unitNote, null);
 
   const quarterly = buildModel(tsm, 'income', 'quarterly', true);
   assert.deepEqual(
@@ -675,6 +677,89 @@ test("a multi-class issuer's TradingView rows join SEC periods across TradingVie
   const diluted = model.rows.find((row) => row.id === 'earnings-per-share-diluted')!;
   assert.equal(diluted.cells[0]!.value, 2.5);
   assert.equal(diluted.badgeSource, 'tradingview');
+});
+
+test("SEC periods carry TradingView's year labels: a year from its end, a quarter by the shift", () => {
+  // TradingView's Statements, live 2026-11-07: each label over its date line.
+  assert.equal(readTradingViewFiscalYear('2026-01-25'), 2025); // NVDA: "2025" over Jan 2026
+  assert.equal(readTradingViewFiscalYear('2026-01-03'), 2025); // Snap-on: "2025" over Dec 2025
+  assert.equal(readTradingViewFiscalYear('2026-04-24'), 2025); // Medtronic: over Apr 2026
+  assert.equal(readTradingViewFiscalYear('2026-05-31'), 2025); // Oracle: over May 2026
+  assert.equal(readTradingViewFiscalYear('2024-06-01'), 2023); // Cal-Maine: "2023" over May 2024
+  assert.equal(readTradingViewFiscalYear('2024-06-08'), 2024);
+  assert.equal(readTradingViewFiscalYear('2025-12-31'), 2025);
+  assert.equal(readTradingViewFiscalYear('2025'), null);
+  // A newest year filed under May reads one year behind SEC's FY2024, as Cal-Maine's.
+  const calMaine = structuredClone(loadResponse('brk-b').statements!);
+  const last = calMaine.periods.annual.at(-1)!;
+  calMaine.periods.annual = [{ ...last, id: 'FY2024', fiscalYear: 2024, end: '2024-06-01' }];
+  assert.equal(findTradingViewYearShift(calMaine), 1);
+
+  // NVDA, as TradingView's Statements: Annual ends 2023, 2024, 2025 (SEC's FY2024 to FY2026) and
+  // Quarterly Q1 '26, Q2 '26 (SEC's 2027-Q1 and 2027-Q2). Ids stay SEC's.
+  const nvda = loadResponse('nvda');
+  const lastPeriods = (model: StatementTableModel) =>
+    model.columns.filter((column) => column.kind === 'period').slice(-3);
+  const annual = lastPeriods(buildModel(nvda, 'income', 'annual'));
+  assert.deepEqual(
+    annual.map((column) => [column.id, column.label, column.dateLabel]),
+    [
+      ['FY2024', '2023', 'Jan 2024'],
+      ['FY2025', '2024', 'Jan 2025'],
+      ['FY2026', '2025', 'Jan 2026'],
+    ],
+  );
+  const quarterly = lastPeriods(buildModel(nvda, 'income', 'quarterly'));
+  assert.deepEqual(
+    quarterly.map((column) => [column.id, column.label, column.dateLabel]),
+    [
+      ['2026-Q4', "Q4 '25", 'Jan 2026'],
+      ['2027-Q1', "Q1 '26", 'Apr 2026'],
+      ['2027-Q2', "Q2 '26", 'Jul 2026'],
+    ],
+  );
+  // A December filer keeps SEC's numbering.
+  const ko = lastPeriods(buildModel(loadResponse('ko'), 'income', 'annual'));
+  assert.deepEqual(
+    ko.map((column) => [column.id, column.label]),
+    [
+      ['FY2023', '2023'],
+      ['FY2024', '2024'],
+      ['FY2025', '2025'],
+    ],
+  );
+});
+
+test('An SEC date line is the month TradingView files the period under', () => {
+  // TradingView's Statements and Statistics, live 2026-11-07: an end on a month's day 1-7 is
+  // dated by the month before.
+  assert.equal(formatSecPeriodDateLabel('2021-05-02'), 'Apr 2021'); // NVDA's Q1 '21
+  assert.equal(formatSecPeriodDateLabel('2026-01-03'), 'Dec 2025'); // Snap-on's 2025
+  assert.equal(formatSecPeriodDateLabel('2024-06-01'), 'May 2024'); // Cal-Maine's 2023
+  assert.equal(formatSecPeriodDateLabel('2026-01-25'), 'Jan 2026'); // NVDA's 2025
+  assert.equal(formatSecPeriodDateLabel('2024-06-08'), 'Jun 2024');
+  assert.equal(formatSecPeriodDateLabel('2025'), null);
+  const dateLines = (name: string, ids: string[]) => {
+    const model = buildModel(loadResponse(name), 'income', 'quarterly');
+    return ids.map((id) => {
+      const column = model.columns.find((candidate) => candidate.id === id)!;
+      return [id, column.label, column.dateLabel];
+    });
+  };
+  assert.deepEqual(dateLines('nvda', ['2022-Q1', '2022-Q2', '2022-Q3', '2023-Q1']), [
+    ['2022-Q1', "Q1 '21", 'Apr 2021'],
+    ['2022-Q2', "Q2 '21", 'Jul 2021'],
+    ['2022-Q3', "Q3 '21", 'Oct 2021'],
+    ['2023-Q1', "Q1 '22", 'Apr 2022'],
+  ]);
+  assert.deepEqual(dateLines('ko', ['2021-Q3', '2026-Q1']), [
+    ['2021-Q3', "Q3 '21", 'Sep 2021'],
+    ['2026-Q1', "Q1 '26", 'Mar 2026'],
+  ]);
+  assert.deepEqual(dateLines('aapl', ['2023-Q2', '2023-Q3']), [
+    ['2023-Q2', "Q2 '23", 'Mar 2023'],
+    ['2023-Q3', "Q3 '23", 'Jun 2023'],
+  ]);
 });
 
 // ---------------------------------------------------------------------------------------------

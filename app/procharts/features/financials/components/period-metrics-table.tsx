@@ -23,13 +23,16 @@ interface MetricsTableFrameProps {
   periodHeads: ReactNode;
   /** The body rows. */
   children: ReactNode;
+  /** See `PeriodMetricsTableProps.keepsNarrowLastRule`. */
+  keepsNarrowLastRule: boolean;
 }
 
 /**
  * The Statistics table's split head and body (financials-earnings-dividends.html): one <colgroup>
  * width set, the head sticky in the scroller, the body scrolling sideways under the drawn thumb,
  * opened at the newest columns and again whenever `resetKey` changes. One <tbody>, with no rule
- * under its last row (`.is-open-end`).
+ * under its last row (`.is-open-end`), or none only from a 958 analysis area
+ * (`.is-open-end-wide`, Earnings and Segments).
  */
 function MetricsTableFrame({
   ariaLabel,
@@ -38,6 +41,7 @@ function MetricsTableFrame({
   currency,
   periodHeads,
   children,
+  keepsNarrowLastRule,
 }: MetricsTableFrameProps) {
   const {
     blockRef,
@@ -84,7 +88,11 @@ function MetricsTableFrame({
         role="rowgroup"
         onScroll={handleScrollChromeSync}
       >
-        <table className="fin-table is-open-end" style={tableStyle} role="presentation">
+        <table
+          className={cn('fin-table', keepsNarrowLastRule ? 'is-open-end-wide' : 'is-open-end')}
+          style={tableStyle}
+          role="presentation"
+        >
           <TableColGroup columns={columns} />
           <tbody role="presentation">{children}</tbody>
         </table>
@@ -115,15 +123,19 @@ function MetricsCellText({ cell }: { cell: PeriodMetricsCell }) {
 
 /**
  * The table under an Earnings or Dividends chart: "Metrics" over "Currency: USD", static period
- * heads with no date line, the unit note first, charted rows with their accent, then plain rows.
+ * heads with no date line, charted rows with their accent, then plain rows.
  */
-function PeriodMetricsTableComponent({ table, resetKey }: PeriodMetricsTableProps) {
-  const columnCount = table.columns.length;
+function PeriodMetricsTableComponent({
+  table,
+  resetKey,
+  keepsNarrowLastRule = false,
+}: PeriodMetricsTableProps) {
   return (
     <MetricsTableFrame
       ariaLabel={table.ariaLabel}
       columns={table.columns}
       resetKey={resetKey}
+      keepsNarrowLastRule={keepsNarrowLastRule}
       currency={<span>Currency: {table.currency}</span>}
       periodHeads={table.columns.map((column) => (
         <th key={column.id} className="num" scope="col" role="columnheader">
@@ -133,14 +145,6 @@ function PeriodMetricsTableComponent({ table, resetKey }: PeriodMetricsTableProp
         </th>
       ))}
     >
-      {table.unitNote ? (
-        <tr className="fin-note-row" role="row">
-          <th className="lead" scope="row" role="rowheader">
-            <span className="fin-note">{table.unitNote}</span>
-          </th>
-          <td colSpan={columnCount + 1} aria-hidden="true" />
-        </tr>
-      ) : null}
       {table.rows.map((row, index) => (
         <tr
           key={row.id}
@@ -178,6 +182,7 @@ export const PeriodMetricsTable = memo(PeriodMetricsTableComponent);
 export function PeriodMetricsTableSkeleton({
   rowLabels,
   columnCount,
+  keepsNarrowLastRule = false,
 }: PeriodMetricsTableSkeletonProps) {
   const columns = Array.from({ length: columnCount }, (_, index) => ({ id: `period-${index}` }));
   return (
@@ -185,6 +190,7 @@ export function PeriodMetricsTableSkeleton({
       ariaLabel={null}
       columns={columns}
       resetKey={`loading|${columnCount}`}
+      keepsNarrowLastRule={keepsNarrowLastRule}
       currency={<Skeleton width={96} height={12} />}
       periodHeads={columns.map((column) => (
         <th key={column.id} className="num" scope="col">

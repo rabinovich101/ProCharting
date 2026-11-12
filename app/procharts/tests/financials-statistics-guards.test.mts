@@ -278,6 +278,13 @@ test("the notes name the period Current is computed from: a quarter, or a filer'
     noun: 'fiscal year',
   });
   assert.equal(readLatestSecPeriod({ ...ko, periods: { annual: [], quarterly: [] } }), null);
+  // NVDA's SEC 2027-Q2 and FY2026 by TradingView's labels, as its period columns print them.
+  const nvda = inputsOf(loadReadyFixture('nvda'));
+  assert.deepEqual(readLatestSecPeriod(nvda), { label: "Q2 '26", noun: 'quarter' });
+  assert.deepEqual(readLatestSecPeriod({ ...nvda, periods: { ...nvda.periods, quarterly: [] } }), {
+    label: '2025',
+    noun: 'fiscal year',
+  });
   assert.equal(
     buildSplitWindowNote(1 / 10, { label: '2025', noun: 'fiscal year' }),
     'SEC filings through 2025 predate a 1-for-10 split. Share-based figures show — until the next filing.',

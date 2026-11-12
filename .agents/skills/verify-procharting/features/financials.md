@@ -67,16 +67,18 @@ must leave the chart exactly as it was on Back.
   unit tracked 0.4px; the box fades in over 150ms on first show and on each new column, and leaves
   at once. The donut and sunburst tooltips show at once, as TradingView's pie tooltip does. Dark is
   TradingView's black theme: the page `rgb(0, 0, 0)` with `rgb(184, 184, 184)` ink; pills on
-  `rgb(26, 26, 26)`, hover `rgb(43, 43, 43)` with white ink, the committed pill `rgb(242, 242, 242)`
+  `rgb(34, 34, 34)` (TradingView's `--color-cold-gray-800` since early November, re-measured
+  2026-11-07; every dark fill below that was `rgb(26, 26, 26)` moved with it), hover
+  `rgb(43, 43, 43)` with white ink, the committed pill `rgb(242, 242, 242)`
   with black ink; the segment's pressed label white on a `rgb(70, 70, 70)` thumb with a black
-  `0 0 6px` shadow, its resting label `rgb(184, 184, 184)`, the track `rgb(26, 26, 26)`; the search
+  `0 0 6px` shadow, its resting label `rgb(184, 184, 184)`, the track `rgb(34, 34, 34)`; the search
   ring and tab bar divider `rgb(70, 70, 70)`; charted rows `rgb(19, 32, 66)` over a
   `rgb(19, 19, 19)` rule (the row above one too), plain rows ruled `rgb(48, 48, 48)` with no hover
-  band, as the payout history rows; holdings rows hover `rgb(26, 26, 26)`; the column band
+  band, as the payout history rows; holdings rows hover `rgb(34, 34, 34)`; the column band
   `rgba(26, 26, 26, 0.5)`; a black seam; donut centre figures white; the legend's total rule
   `rgb(43, 43, 43)` (`rgb(235, 235, 235)` in light); the define glyph `rgb(85, 85, 85)`, hover
   `rgb(140, 140, 140)` (light `rgb(219, 219, 219)`, hover `rgb(112, 112, 112)`); a hovered More
-  menu row `rgb(201, 201, 201)` on `rgb(26, 26, 26)`; the fund About's Show more and See all
+  menu row `rgb(201, 201, 201)` on `rgb(34, 34, 34)`; the fund About's Show more and See all
   holdings `rgb(91, 156, 246)` (See all hovers `rgb(49, 121, 245)` on `rgb(20, 46, 97)`, light
   `rgb(30, 83, 229)` on `rgb(227, 239, 253)`, a box 10px past the line each side and 4px above and
   below, with no underline); the fund Home page link and glyph hover `rgb(30, 83, 229)` in both themes, while
@@ -86,17 +88,17 @@ must leave the chart exactly as it was on Back.
   was; every chart grid rule (`rect.fin-grid`) is `rgb(242, 242, 242)` in light and
   `rgb(34, 34, 34)` in dark, under the `rgb(48, 48, 48)` statement and payout row rules; the fund
   rows (Returns, Top 10, What's in the fund, Breakdown by region, Holdings) are ruled
-  `rgb(26, 26, 26)` in dark and `rgb(242, 242, 242)` in light, the Holdings head
+  `rgb(34, 34, 34)` in dark and `rgb(242, 242, 242)` in light, the Holdings head
   `rgb(70, 70, 70)` / `rgb(235, 235, 235)`; the letter logos (header 20px, Issuer 18px, holdings
   and Top 10 24px) are 11/700/16, `rgb(255, 255, 255)` on `rgb(235, 235, 235)` in light and
-  `rgb(99, 99, 99)` on `rgb(26, 26, 26)` in dark, the header's the ticker's first letter ("A" for
+  `rgb(99, 99, 99)` on `rgb(34, 34, 34)` in dark, the header's the ticker's first letter ("A" for
   AAOI, "K" for KO, as TradingView's) under the symbol's image, with the widget bar logo's own fallback hidden; the Overview card toggle 14/18, its committed and
-  hovered label white on `rgb(26, 26, 26)` (black on `rgb(242, 242, 242)` in light), the resting
+  hovered label white on `rgb(34, 34, 34)` (black on `rgb(242, 242, 242)` in light), the resting
   one `rgb(184, 184, 184)`, each button the bold label's width committed or not (a hidden 600
   copy), so neither moves when the other is chosen; the fund range buttons the same inks at 16/24
   inside a 1px border in the fill's colour (transparent at rest), the committed one unchanged
   under the pointer; the Dividend summary's series-coloured centre figure at 700; the fund payout Show more button white in a `rgb(70, 70, 70)` ring (black in
-  `rgb(235, 235, 235)` in light), its hover filling it and its ring `rgb(26, 26, 26)`
+  `rgb(235, 235, 235)` in light), its hover filling it and its ring `rgb(34, 34, 34)`
   (`rgb(242, 242, 242)`). The widget bar keeps the brand ladder. The segment's label line is 18px. The fund copy button is an
   18 × 18 box (radius 4) around its 18px glyph, `rgb(112, 112, 112)`, black under the pointer with
   no fill (in dark `rgb(140, 140, 140)` at rest and white under the pointer); its hit area reaches
@@ -110,7 +112,7 @@ must leave the chart exactly as it was on Back.
   the open view's row `rgb(26, 26, 26)` with white ink; 129.8 wide for AAOI, its second row
   "Filings". In dark its rows are `rgb(184, 184, 184)` (an unavailable row's glyph too), its
   eyebrows `rgb(140, 140, 140)` and its separators `rgb(70, 70, 70)`; a hovered row is
-  `rgb(26, 26, 26)` with the ink unchanged. On a desktop window it opens flush under the Metrics
+  `rgb(34, 34, 34)` with the ink unchanged. On a desktop window it opens flush under the Metrics
   button, 2px in from its left
   edge (36.2 from the window's right edge at every width); at phone width 6px under it,
   right-aligned. The `•••` pill is 52 × 34 with a 28px three-dot glyph. Its menu: white, radius
@@ -132,7 +134,24 @@ must leave the chart exactly as it was on Back.
     growth".
   - SEC period names link to the filing index; TradingView periods are plain text over the
     month-anchored period end (TSM: "2025" / "Dec 2025"). TTM has no date line.
-  - Multi-class issuers' per-share rows carry the "TV" badge. ADR tables carry "USD · per ADR".
+  - Multi-class issuers' per-share rows (TradingView's) and ADR tables are drawn as TradingView
+    draws them: no "TV" badge, no "USD · per ADR" note row (only "Currency: USD" in the head).
+  - No rule under a table's last row (Earnings and Segments keep it under a 958 analysis area, as
+    TradingView's: AAOI's Surprise at 801, none at 1916); in Quarterly every YoY row carries "YoY
+    growth", charted or not (JPM's Total liabilities & equity, AAOI's Total equity), and after a
+    chevron it starts under the label (x 56 at 1916, 36 at 801). Its box is as wide as the label
+    (Total assets 76.78, capped at 152 after a chevron in a 200 column), and it stays 400 under an
+    expanded row. The chevron is TradingView's arrow, a 1px stroke with butt caps and miter joins.
+  - A row's cells sit 0.5 above its box (every period table; group captions stay on whole pixels):
+    at a device ratio of 2 every fill and rule is one device row higher (a 40px row's rule on
+    device rows 77-78 from its top), at 1 nothing moves. In Statistics, Number of shareholders
+    keeps the highlight rule above P/E (`rgb(19, 19, 19)` in dark).
+  - Under a 548 analysis area (a desktop window under 898) every period table's label column is
+    200: at 801 JPM's and AAOI's tables show the newest columns beside it; at 898 it is 370.
+  - Scrolled off its oldest end, a period table's frozen label column casts TradingView's seam: an
+    even shade down each row and over its rule (a 5px strip at the column's edge with a `0 0 6px`
+    shade, clipped to the 20px past it and to the row), the head's between its two rules; a
+    Statistics group caption has none. At the oldest end there is none.
   - **Banking template** (SEC content revision 6). A company whose quote's `report_type` is
     `banking` and whose SEC document has the banking rows (JPM's fixture) draws TradingView's
     banking rows: Income statement opens on Net revenue, Net interest income (› Interest income,
@@ -183,7 +202,10 @@ must leave the chart exactly as it was on Back.
     the link. A field the document does not send prints "—".
   - **About** under the grid: collapsed to three 24px lines (72px), "Show more" a button with
     `aria-expanded` and `aria-controls`; expanded, "Show less" sits 8px under the text and keeps
-    focus from the keyboard. A text that fits has no button.
+    focus from the keyboard. A text that fits has no button. Its width follows the analysis area
+    (window − 350) as TradingView's: the content's width under 958 (411 at a 801 window), 632 from
+    958, 592 from 1214, 664 from 1374, 828 from 1854, 1148 from 2494 (the fixture's text then fits:
+    no button).
   - Profile states: loading draws a 120 × 20 skeleton in each of the three slots and three About
     lines while the rest of Key facts renders; a revision-1 document not being refreshed prints
     "Not available yet" in each slot and under About; no quote document prints "Not available
@@ -221,17 +243,18 @@ must leave the chart exactly as it was on Back.
 - `financials-statistics`: six groups, Annual (43 rows) and Quarterly (40) with the quote document
   ready, 37 and 34 without it (the six forward rows are absent, never skeletons), the Current column
   over its price date (spoken "Price as of"), the six forward rows after Enterprise value to EBITDA
-  ratio with the "TV" badge titled "Forward ratio from TradingView" (AAOI Current: P/S 4.91,
+  ratio, drawn plain like every row (AAOI Current: P/S 4.91,
   EV/revenue 4.80, EV/EBITDA 26.07, EV/EBIT 32.69, P/B "—", P/E 42.89 where TradingView shows 49.62
   on the previous session's close), the rows arriving mid-visit when the quote document lands, the guard note rows (KO: "Current uses Q1 '26, the
   latest quarter in SEC filings."; MNST: the 2-for-1 split note over empty share-based cells,
-  wrapped to two lines), the P/E and P/CF chart without a unit, "TV" badges on the Current-only
-  rows and on multi-class per-class rows, Number of employees and Number of shareholders with
+  wrapped to two lines), the P/E and P/CF chart without a unit, no source badge on the
+  Current-only rows or on multi-class per-class rows, Number of employees and Number of shareholders with
   trailing zeros dropped ("166 K", "65.9 K"), the Show definition sheet (Close, or an Esc no other control took, returns focus
   from inside the sheet; focusing a control hidden under it closes it; a click on its own text at
-  full width keeps it open), the TradingView table
-  with "USD · per ADR" for a company without SEC statements (TSM), the price rows empty when the
-  prices section is not ready.
+  full width keeps it open), Show definition taking no space at rest and shown on row hover from a
+  768 window (at 801 the 200 column holds Total common shares outstanding in 168 with an ellipsis,
+  144 plus the button on hover), the TradingView table with no ADR note row for a company without
+  SEC statements (TSM), the price rows empty when the prices section is not ready.
 - `financials-earnings` (the Earnings tab):
   - Key facts: Next report date, Report period, EPS estimate, Revenue estimate.
     - The date carries "≈ " (spoken "approximately") for an unconfirmed date (publication type 10),
@@ -265,7 +288,7 @@ must leave the chart exactly as it was on Back.
       same mode takes focus. Focus outside the frame stays.
 - `financials-rules`: every chart rule (cards, large charts, Capital structure, the fund chart)
   paints one crisp row, as TradingView's 1px rule boxes do: 7 / 40 / 72 / 105 / 137 from the SVG
-  top (Capital structure 0 / 33 / 65 / 98 / 130, the fund chart 8 / 41 / 73 / 106 / 138),
+  top, the fund chart's too (Capital structure 0 / 33 / 65 / 98 / 130),
   39.5–40.5 and 104.5–105.5 at a real DPR 2. Check with GPU raster (Playwright `channel: 'chrome'` or Selenium's
   system Chrome): the headless shell rasterizes in software and hid the two half-tone rows a
   `crispEdges` line painted at a ratio of 1.
@@ -283,8 +306,12 @@ must leave the chart exactly as it was on Back.
     - the quote document's rows;
     - Yahoo loading: skeleton rows;
     - otherwise the block is omitted.
-  - JPM shows the untagged line in place of the chart and Metrics; TSM's table carries
-    "USD · per ADR".
+  - JPM shows the untagged line in place of the chart and Metrics; TSM's table has no ADR note
+    row.
+  - The payout history (and the fund Profile's) is at least 774 wide, 604 under a 548 area: at
+    1101, 901 and 801 it scrolls inside the area (751 / 551 / 451 over 774 / 774 / 604) with no
+    scrollbar; Ex-dividend date stays on one line; text at +14 / +10 in the head, +9 / +11 in a
+    row.
 - `financials-segments` (the Segments tab, from the quote document's `segments` block):
   - Two blocks, "By source" then "By country", each a paged stacked chart, its chip legend and a
     table of every fiscal year the document holds (AAOI 2010–2025), opened at the newest columns.
@@ -310,14 +337,22 @@ must leave the chart exactly as it was on Back.
 - `financials-profile` (Phase 6): a fund's Profile, Overview and Holdings, no search or Share.
   - Overview in TradingView's order: Key stats (AUM and Fund flows 1Y with USD), Fund info (only
     the rows sent, Identifiers with copy and "+2 more" (Escape from inside it returns focus to the
-    tag; an outside click closes it), CFI code with copy) with the About 24 under
+    tag; an outside click closes it); under a 702 area ISIN, CUSIP and FIGI as their own stats,
+    each with copy, instead; CFI code with copy) with the About 24 under
     it (line breaks kept), Classification (our own labels; an unknown code hides its row), Returns
     (1 month to 5 years, every period), What's in the fund (the holdings date, the exposure list
     beside the sunburst, whose member arcs alone show a tooltip and darken (off the member ring,
     both go), Breakdown by region as seven rows with Cash dropped, Top 10 as 6 + 4 with
     the weight bar and "See all holdings"), Dividends (the newest seven distributions, seven history
     rows and Show more for all), AUM and Fund Flows.
-  - AUM and Fund Flows: the 1M range opens; hover draws a 1px crosshair at the slot centre, AUM's
+  - AUM and Fund Flows: the 1M range opens; the value axis is 72 on SPY's AUM and 46 on its Fund
+    Flows (TradingView's lightweight-chart width); the last value's badge is 67 × 17 at the plot's
+    edge, its fill an SVG path rounded 2 outside, 12px text 10 in, the value with trailing zeros
+    dropped ("166.5 B", as the tooltip's "825.3 B"); the axis and time labels are #000 in light and
+    #dbdbdb in dark, a period tick ("Oct") 700; the chart is its box floored to an even px (710
+    of 711 at 1101); the range row sits 24 under the chart and does not wrap. While the AUM session is open when the chart loads (09:30–16:00 New York on a weekday)
+    AUM's last point is a 3px disc (`.fin-series-last`); the fixture clock (a Saturday) has none.
+    Hover draws a 1px crosshair at the slot centre, AUM's
     dot, and the value over "dd Mon 'yy" 12px right of the pointer (flipped near the edge); the
     chart takes focus and Left/Right/Home/End move the point (a keyboard focus opens on the last
     point; a click or tap focuses without moving it); a range whose start precedes the
@@ -325,7 +360,15 @@ must leave the chart exactly as it was on Back.
     814.28 B and −4.18 B.
   - Holdings: every stored row by Weight % descending; each column sorts (same column flips,
     another opens largest first, Symbol A–Z); BND ends "Showing the 1,000 largest of 17,397
-    holdings."; a row without a symbol has no ticker badge.
+    holdings."; a row without a symbol has no ticker badge. The columns follow the area: 460 +
+    three of at least 120, TradingView's flex rows (460 + 161.41 / 161.39 / 168.2 at 1301, 460 +
+    353.25 / 353.25 / 359.5 at 1916; 820 scrolls at 1053 and 1101), 160 + three of at least 140
+    under 702 with the name hidden (160 + 178.28 / 178.27 / 184.45 at 1051; 580 scrolls at 801 and
+    901). The
+    Symbol cell is sticky at every width; its seam shows once the table has scrolled 5px. The
+    table shows no scrollbar and never scrolls down (`scrollHeight` equals `clientHeight` with the
+    seam shown). Every head keeps its 18px arrow laid out, hidden until sorted, 4 before the title
+    (after "Symbol"); "Market value" takes two lines in a 120 cell (1053, 1101).
   - ETN (VXX): Key stats, Fund info, Returns, AUM, Fund Flows only; the Holdings tab is the "No
     holdings" fact. An ETF answered without holdings gets "{SYMBOL}'s holdings aren't in its
     TradingView data."
@@ -372,14 +415,15 @@ must leave the chart exactly as it was on Back.
     value overflows its cell; scrolled to its end, Price performance and NAV total return stay at
     x 0 (200 wide) over the periods, and 5 years ends at 390.
   - Dividend payout history (SPY's Profile and AAPL's Dividends tab): scrollWidth 604 under the
-    390 table, a 50px head, no cell clipped; text edges at 20 / 132.8 / 249.6 / Amount ending
+    390 table, a 50px head, no cell clipped, Ex-dividend date on one line; text edges at 20 / 132.8 / 249.6 / Amount ending
     426.3 / Frequency 499.2, as TradingView's.
   - What's in the fund (SPY): the first exposure row (Stocks) starts 232 under the sunburst's top
     (the 200 circle and 32), at x 20.
   - Holdings (SPY): the sticky Symbol cell is 160 wide and shows the logo and the ticker, which
     is wholly inside and answers a hit test; the name is visually hidden (1px) but named for
     screen readers ("NVDA NVIDIA Corporation"). Scrolled to its end, each Market value's unit
-    ends inside its cell's 20px inset (370).
+    ends inside its cell's 20px inset (370). No seam at rest or at scrollLeft 4; from 5 the cell's
+    `::after` strip draws it (`.is-scrolled`).
   - Sunburst (SPY Overview): the SVG is 200 × 215 at x 95; its five labels sit between x 20
     and 370.
 - `financials-states`: Loading skeleton, Preparing (202) and "Still preparing" with Retry after
@@ -399,9 +443,12 @@ must leave the chart exactly as it was on Back.
   `PROCHARTING_ACCESS_TOKEN`, never on hosted `/api/mcp`.
   - `overview`, `statements`, `statistics` and `dividends`, SEC-sourced: values equal the
     Overview's six SEC cards, the Statements and Statistics tabs and the Dividends FY table,
-    without the rows the tabs badge "TV" (BRK.B's EPS rows; free float, employees, shareholders;
-    the forward rows; a multi-class issuer's weighted-share rows). `omittedRows` lists those rows
-    by id, never their values. The Overview's TradingView cards are left out.
+    without the rows from another source than the table's (the models' `badgeSource` and
+    `badge`, drawn plain on the tabs: BRK.B's EPS rows; free float, employees, shareholders; the
+    forward rows; a multi-class issuer's weighted-share rows). `omittedRows` lists those rows by
+    id, never their values. The Overview's TradingView cards are left out.
+  - Column labels are the screen's, TradingView's numbering, and ids SEC's: NVDA's dividends
+    column `FY2026` reads "2025" and its statistics `currentPeriod` `2027-Q2` reads "Q2 '26".
   - TradingView's documents are read only to withhold SEC figures as the screen does and to
     choose `omittedRows`. In a split window (MNST) the share-based figures are null where the
     screen shows —, Valuation ratios (and a payer's Dividend history and dividends section)
@@ -536,7 +583,13 @@ The support helpers:
   link on `2025` and the `Show Cost of goods sold breakdown` chevron. Then switch to `Quarterly` (columns "Q2 '26", "YoY growth") and to `Balance sheet`
   (no TTM column). NVDA at 1916 (`financials.spec.ts`): six Annual years and no pager, the SVG
   from the frame's left edge, labels at (i + 0.5) × plot / 6; on Quarterly (26 quarters) the
-  pagers return and the SVG is 72 narrower.
+  pagers return and the SVG is 72 narrower. NVDA's columns read TradingView's labels: Annual
+  2020 to 2025 (SEC's FY2021 to FY2026, each over its "Jan" date line, the chart named "Income
+  statement, annual, 2020 to 2025") and Quarterly ending "Q1 '26", "Q2 '26" (SEC's 2027-Q1 and
+  2027-Q2), as TradingView's Statements and our Earnings tab. A date line is the month TradingView
+  files the period under: NVDA's Q1 '21, Q2 '21 and Q1 '22 (quarters to 2021-05-02, 2021-08-01 and
+  2022-05-01) read "Apr 2021", "Jul 2021" and "Apr 2022", KO's Q1 '26 (to 2026-04-03) "Mar 2026",
+  on Statements and Statistics.
 - **Focus under the sticky header:** `shiftTabOntoCoveredControl` (support file) scrolls a row
   control wholly under the stuck header, focuses the next one with `preventScroll`, and presses the
   real Shift+Tab. Never `locator.focus()` or `click()` the target: Playwright's own scroll would
@@ -622,7 +675,9 @@ The support helpers:
     There Performance, Debt level and coverage and Financial position analysis match the rule at
     their own pitch: gap 24, 24, 32, 32, 32, 48; floor 1, 1, 2, 2, 2, 2.
   - SPY's amount per distribution follows the fund rule. Windows 801, 829, 830, 1101, 1118 and 1330
-    give gap 16, 16, 24, 24, 32, 48.
+    give gap 16, 16, 24, 24, 32, 48. At 801 its labels wrap as TradingView's (text + 10 past the
+    52.67 pitch): "Mar '25", "Sep '25", "Dec '25", "Mar '26" and "Sep '26" on two lines,
+    "Jun '25" and "Jun '26" on one, the SVG 179 tall (`financials-profile.spec.ts`).
   - Segments draws pitch − 32 at 750 (a 1100 window; 49.2 on macOS) and pitch − 24 at a 900
     window (a 550 area).
   - Read the widths from `rect.fin-mark` `getBBox()` (a rounded bar's painted box is its
@@ -680,10 +735,15 @@ The support helpers:
   `financials-device-pixel-ratio.spec.ts` runs that way (its own context, since the project's
   device sets the factor): AAOI's Performance bars end on TradingView's DPR-2 rows (70.5 / 105,
   105 / 113.5, 69 / 105, 105 / 115.5, 69.5 / 105), every Overview card and Statements bar edge sits
-  on a half pixel and Performance's y label column rounds up to a 128th. The y labels sit at
-  8.5 / 40.75 / 73 / 105.25 / 137.5 (`text.is-value` `y`); a card's at 7.5 / 39.75 / 72 / 104.25 /
-  136.5. Their glyphs land on TradingView's pixel rows (ink rows −4…4, 28…36, 61…69, 93…101,
-  125…133 under the pane's top at 1916, on Statements, Segments and Earnings). Grouped bars take
+  on a half pixel and Performance's y label column rounds up to a 128th. Every chart label is
+  TradingView's HTML line box (16px on a card, 17px on a large chart): a y label's box starts 8
+  above its value row (0 / 32.25 / 64.5 / 96.75 / 129), the x labels' at 145, and each `text`'s
+  `y` is its box top plus the offset an HTML line box with the label's font measures at the
+  window's ratio (12 on a card and 13 on a large chart on macOS, at 1 and 2). The specs read that
+  offset in the page, never a constant, since the Linux runner's font has its own. The glyphs
+  land on TradingView's pixel rows: a card's y labels ink 4–11 / 36–43 / 69–76 / 101–108 /
+  133–140 and its x labels 149–156 under the pane's top at a ratio of 1 (8–24 … 266–282, 298–314
+  at 2), a large chart's 4–12 … 133–141 and 149–157; the Earnings FORECAST chip 116–123. Grouped bars take
   slot / 22 a side (Earnings 66.77 at 1916, TradingView 66.76); a 0 or a value under a pixel
   draws a 1px bar (AAOI's 2019 operating cash flow).
 - **Overview Earnings** (`financials-overview.spec.ts`):
@@ -758,21 +818,21 @@ The support helpers:
 - **Cash (SEC content revision 3):** NVDA's fixture counts its marketable equity securities, as
   TradingView does.
   - Statements → Balance sheet: click `Show Total assets breakdown`, then `Show Total current
-    assets breakdown`. "Cash and short term investments" reads 62.56 B for 2026 and 99.37 B for
-    Q2 '27.
-  - Statistics: "Cash per share" reads 2.55 for 2026 and 4.09 for Current.
+    assets breakdown`. "Cash and short term investments" reads 62.56 B for 2025 (SEC's FY2026)
+    and 99.37 B for Q2 '26 (SEC's 2027-Q2).
+  - Statistics: "Cash per share" reads 2.55 for 2025 and 4.09 for Current.
   - Overview: the Debt level and coverage chart's `img` name lists "Cash & equivalents 62.56 B USD"
-    for 2026.
+    for 2025.
   - Quarterly book-value rows: see Share counts (SEC content revision 5) below.
 - **Share counts (SEC content revision 5):** NVDA's 10-Qs show the quarter-end count only in the
   equity statement, which the worker reads from the 10-Q's XBRL instance; the fixture reads the
   committed excerpts of the two 10-Qs the worker picks from the trimmed submissions file
   (2026-07-26, then 2025-10-26).
-  - Statistics → Quarterly: "Total common shares outstanding" reads 24.15 B for Q2 '27, 24.22 B
-    for Q1 '27, 24.30 B for Q3 '26 and 24.51 B for Q3 '25; "Book value per share" reads 9.48,
-    8.07, 4.89 and 2.69, TradingView's figures (its labels Q2 '26, Q1 '26, Q3 '25 and Q3 '24).
-    Q1 '25 stays "—": its 10-Q is older than the trimmed submissions file.
-  - "Net current asset value per share" reads 4.39 for Q2 '27 where TradingView prints 0.45: its
+  - Statistics → Quarterly: "Total common shares outstanding" reads 24.15 B for Q2 '26, 24.22 B
+    for Q1 '26, 24.30 B for Q3 '25 and 24.51 B for Q3 '24; "Book value per share" reads 9.48,
+    8.07, 4.89 and 2.69, TradingView's figures under TradingView's labels.
+    Q1 '24 (SEC's 2025-Q1) stays "—": its 10-Q is older than the trimmed submissions file.
+  - "Net current asset value per share" reads 4.39 for Q2 '26 where TradingView prints 0.45: its
     quarterly NCAV is not its annual formula and is not reproducible (financials.md, Known limits
     of the ratio tabs).
   - Current: "Book value per share" 9.48. "Total common shares outstanding" reads 24.10 B, the
@@ -913,8 +973,7 @@ compare its screenshot with Playwright's.
   rects relative to each element's `section`. The SPY fixture's 1M AUM and flows window is the
   specimen's, so the chart labels and bars match. For Selenium, serialize the rendered page (CSS
   rules inlined, font URLs as data URIs, scripts dropped) and render that file in both engines.
-  Known Profile differences: the series value axis is the widest label plus 20 (AUM 70.94 against
-  the specimen's TradingView 72, so the badge and labels sit about 1 px right); the Issuer has no
+  Known Profile differences: the Issuer has no
   chevron link (there is no issuer page); the Dividend payout history title carries its 8px as
   padding instead of margin (same text position); the "Stocks" arc label follows the arc's middle.
 - Known differences, so nobody chases them:

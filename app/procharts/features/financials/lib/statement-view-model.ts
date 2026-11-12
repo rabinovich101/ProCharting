@@ -408,44 +408,104 @@ const buildChartSeries = (
 // SEC statements
 // ---------------------------------------------------------------------------------------------
 
+/**
+ * The month TradingView files a period ending on `end` (an ISO date) under, `month` 1-based; `null`
+ * for a date it cannot read. A period ending in a month's first seven days is filed under the
+ * month before, as SEC numbers its fiscal years. TradingView's Statements and Statistics read on
+ * 2026-11-07: NVDA's quarters to 2021-05-02, 2021-08-01 and 2022-05-01 over "Apr 2021", "Jul 2021"
+ * and "Apr 2022", KO's to 2026-04-03 over "Mar 2026", AAPL's to 2023-04-01 over "Mar 2023".
+ */
+const readTradingViewFiledMonth = (end: string): { year: number; month: number } | null => {
+  const [endYear = NaN, endMonth = NaN, endDay = NaN] = end.split('-').map(Number);
+  if (!Number.isInteger(endYear) || !Number.isInteger(endMonth) || !Number.isInteger(endDay)) {
+    return null;
+  }
+  if (endDay > 7) return { year: endYear, month: endMonth };
+  return endMonth === 1 ? { year: endYear - 1, month: 12 } : { year: endYear, month: endMonth - 1 };
+};
+
+/**
+ * An SEC period's date line, the month TradingView files it under (`readTradingViewFiledMonth`):
+ * NVDA's quarter to 2021-05-02 reads "Apr 2021", Snap-on's year to 2026-01-03 "Dec 2025".
+ */
+export const formatSecPeriodDateLabel = (end: string): string | null => {
+  const filed = readTradingViewFiledMonth(end);
+  const monthName = filed ? MONTH_ABBREVIATIONS[filed.month - 1] : undefined;
+  return filed && monthName ? `${monthName} ${filed.year}` : null;
+};
+
+/**
+ * The year TradingView labels a fiscal year ending on `end` (an ISO date) with; `null` for a date
+ * it cannot read. TradingView labels a year filed under January to May
+ * (`readTradingViewFiledMonth`) as the calendar year before. TradingView's Statements read on
+ * 2026-11-07, each year end taken from the filer's own calendar: NVDA's year to 2026-01-25 reads
+ * "2025" (SEC's FY2026), Snap-on's 53 weeks to 2026-01-03 "2025" over "Dec 2025" (SEC's FY2025),
+ * Medtronic's year to 2026-04-24 and Oracle's to 2026-05-31 "2025", and Cal-Maine's to 2024-06-01
+ * "2023" over "May 2024" (SEC's FY2024).
+ */
+export const readTradingViewFiscalYear = (end: string): number | null => {
+  const filed = readTradingViewFiledMonth(end);
+  if (!filed) return null;
+  return filed.month <= 5 ? filed.year - 1 : filed.year;
+};
+
+/** The periods a filer's year shift is read from: its SEC document or the Statistics inputs. */
+interface FiscalPeriods {
+  periods: { annual: readonly FinancialPeriod[]; quarterly: readonly FinancialPeriod[] };
+}
+
+/**
+ * How many years SEC's fiscal-year number runs ahead of TradingView's for this filer: 1 for NVDA,
+ * whose year to 2026-01-25 is SEC's FY2026 and TradingView's 2025 and whose 2026-07-26 quarter is
+ * SEC's 2027-Q2 and TradingView's Q2 '26 (`readTradingViewFiscalYear`). Read from the newest fiscal
+ * year end, since a quarter's own end date does not tell which fiscal year it closes; a
+ * quarters-only filer falls back to its last fourth quarter.
+ */
+export const findTradingViewYearShift = (document: FiscalPeriods): number => {
+  const yearEnd =
+    document.periods.annual.at(-1) ??
+    document.periods.quarterly.findLast((entry) => entry.fiscalPeriod === 'Q4');
+  const tradingViewYear = yearEnd ? readTradingViewFiscalYear(yearEnd.end) : null;
+  return yearEnd && tradingViewYear !== null ? yearEnd.fiscalYear - tradingViewYear : 0;
+};
+
+/**
+ * An SEC period's column label in TradingView's numbering, as its Statements and our Earnings tab
+ * print it. A year reads its own end date (`readTradingViewFiscalYear`), so a filer that moved its
+ * year end keeps its older years right; a quarter reads its fiscal year less the filer's
+ * `yearShift` (`findTradingViewYearShift`). NVDA's FY2026 reads "2025" and its 2027-Q2 "Q2 '26";
+ * the column ids, the joins and the filing links keep SEC's period.
+ */
+export const formatSecPeriodLabel = (
+  period: FinancialPeriod,
+  mode: FinancialsPeriodMode,
+  yearShift: number,
+): string =>
+  mode === 'annual'
+    ? String(readTradingViewFiscalYear(period.end) ?? period.fiscalYear - yearShift)
+    : formatQuarterLabel({
+        fiscalYear: period.fiscalYear - yearShift,
+        fiscalPeriod: period.fiscalPeriod,
+      });
+
 const buildSecAxis = (
   document: SecStatementsDocument,
   periods: readonly FinancialPeriod[],
   period: FinancialsPeriodMode,
   statement: StatementKind,
 ): PeriodAxis => {
+  const yearShift = findTradingViewYearShift(document);
   const columns = periods.map(
     (entry): StatementColumn => ({
       id: entry.id,
       kind: 'period',
-      label: period === 'annual' ? String(entry.fiscalYear) : formatQuarterLabel(entry),
-      dateLabel: formatPeriodEndLabel(entry.end),
+      label: formatSecPeriodLabel(entry, period, yearShift),
+      dateLabel: formatSecPeriodDateLabel(entry.end),
       filingUrl: buildFilingUrl(document.cik, entry.accession),
     }),
   );
   if (statement !== 'balance') columns.push(TTM_COLUMN);
   return { columns, priorIndexes: findPriorYearIndexes(periods) };
-};
-
-/**
- * How many years SEC's fiscal-year number runs ahead of TradingView's for this filer.
- *
- * SEC numbers a fiscal year by the year it ends in (less a 7-day tolerance, so a 52/53-week year
- * ending 3 January belongs to the year before). TradingView labels a year ending January-May as
- * the previous calendar year: NVDA's year to 2026-01-25 is SEC's FY2026 and TradingView's 2025, and
- * its 2026-07-26 quarter is SEC's 2027-Q2 and TradingView's 2026-Q2 (both checked against stored
- * documents, 2026-10-10). Read from the newest fiscal year end, since a quarter's own end date does
- * not tell which fiscal year it closes; a quarters-only filer falls back to its last fourth quarter.
- */
-export const findTradingViewYearShift = (document: SecStatementsDocument): number => {
-  const yearEnd =
-    document.periods.annual.at(-1) ??
-    document.periods.quarterly.findLast((entry) => entry.fiscalPeriod === 'Q4');
-  if (!yearEnd) return 0;
-  const [endYear = NaN, endMonth = NaN] = yearEnd.end.split('-').map(Number);
-  if (!Number.isInteger(endYear) || !Number.isInteger(endMonth)) return 0;
-  const tradingViewYear = endMonth <= 5 ? endYear - 1 : endYear;
-  return yearEnd.fiscalYear - tradingViewYear;
 };
 
 /**
@@ -580,7 +640,6 @@ const buildTradingViewAxis = (
 const buildTradingViewModel = (
   document: TradingViewHistoryDocument,
   period: FinancialsPeriodMode,
-  isDepositaryReceipt: boolean,
 ): StatementTableModel => {
   const axis = buildTradingViewAxis(document, period);
   const periodCount = axis.columns.length - 1;
@@ -609,7 +668,8 @@ const buildTradingViewModel = (
     chartColumns: axis.columns.filter((column) => column.kind === 'period').map(({ id }) => id),
     // TradingView's ADR table is drawn without a chart (financials-statements.html, TSM).
     chartSeries: [],
-    unitNote: isDepositaryReceipt ? `${currency} · per ADR` : null,
+    // TradingView's ADR table has only its "Currency: USD" head: its figures are per ADR already.
+    unitNote: null,
   };
 };
 
@@ -632,12 +692,11 @@ export const buildStatementTableModel = ({
   response,
   statement,
   period,
-  isDepositaryReceipt,
   template,
 }: StatementViewModelInput): StatementTableModel => {
   if (response.statementSource === 'tradingview') {
     return response.tradingview
-      ? buildTradingViewModel(response.tradingview, period, isDepositaryReceipt)
+      ? buildTradingViewModel(response.tradingview, period)
       : buildEmptyModel('tradingview');
   }
   return response.statements

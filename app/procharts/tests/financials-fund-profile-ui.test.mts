@@ -75,10 +75,23 @@ test('SPY: every Overview section in TradingView order, with the stored values',
   // Returns: six periods, signed and toned.
   assert.equal(count(markup, /role="columnheader" class="num">(1 month|3 months|Year to date|1 year|3 years|5 years)</g), 6);
   assert.match(markup, /<span role="cell" class="num up">\+71\.61%<\/span>/);
-  // Fund info: the structure in our words, identifiers with copy and "+2 more", the About.
+  // Fund info: the structure in our words, identifiers with copy and "+2 more", the About. Both
+  // identifier shapes are in the markup, in TradingView's order: ISIN, CUSIP and FIGI as their own
+  // stats (shown under a 702 area), then Identifiers (shown from 702), then CFI code.
   assert.match(markup, />Unit investment trust</);
   assert.match(markup, /aria-label="Copy ISIN"/);
   assert.match(markup, />\+2 more</);
+  const identifierStats = [...markup.matchAll(/<div class="fin-stat( is-(?:narrow|wide)-only)?"><div class="fin-stat-label">(Distributor|ISIN|CUSIP|FIGI|Identifiers|CFI code)<\/div>/g)]
+    .map((match) => `${match[2]}${match[1] ?? ''}`);
+  assert.deepEqual(identifierStats, [
+    'Distributor',
+    'ISIN is-narrow-only',
+    'CUSIP is-narrow-only',
+    'FIGI is-narrow-only',
+    'Identifiers is-wide-only',
+    'CFI code',
+  ]);
+  assert.match(markup, /class="fin-stat is-narrow-only"><div class="fin-stat-label">ISIN<\/div><div class="fin-stat-value is-row"><span>US78462F1030<\/span><button type="button" class="fin-copy" aria-label="Copy ISIN">/);
   assert.equal(count(markup, /class="fin-about is-fund"/g), 1);
   // Classification: our own label for a code that occurs.
   assert.match(markup, /Geography<\/div><div class="fin-stat-value">United States</);
@@ -140,6 +153,13 @@ test('BND: the Holdings tab lists all 1,000 stored rows by weight and says the l
   assert.match(markup, /aria-label="Fund composition, the 1,000 largest of 17,397 holdings"/);
   // Weight % opens sorted descending, its arrow shown.
   assert.match(markup, /aria-sort="descending"><button type="button" class="fin-sort is-active">/);
+  // Every head keeps its arrow laid out, hidden until sorted, as TradingView's: before the title
+  // in a figure column, after it in the Symbol column.
+  const head = markup.slice(markup.indexOf('fin-dhead'), markup.indexOf('</div>', markup.indexOf('fin-dhead')));
+  assert.match(head, /class="fin-sort"><span class="fin-sort-label">Symbol<\/span><svg [^>]*class="is-hidden"/);
+  assert.match(head, /class="fin-sort is-active"><svg (?![^>]*is-hidden)[^>]*>.*?<\/svg><span class="fin-sort-label">Weight %<\/span>/);
+  assert.match(head, /class="fin-sort"><svg [^>]*class="is-hidden"[^>]*>.*?<\/svg><span class="fin-sort-label">Shares<\/span>/);
+  assert.match(head, /class="fin-sort"><svg [^>]*class="is-hidden"[^>]*>.*?<\/svg><span class="fin-sort-label">Market value<\/span>/);
   // A row without a symbol (cash) has no ticker badge; a bond's ticker drops its exchange.
   assert.match(markup, /<span class="name">U\.S\. Dollar<\/span>/);
   assert.equal(markup.includes('FWB:'), false);

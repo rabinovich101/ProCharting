@@ -72,6 +72,31 @@ function CopyButton({ value, name }: CopyButtonProps) {
 
 type IdentifiersRow = Extract<FundInfoRow, { kind: 'identifiers' }>;
 
+/**
+ * The identifiers in TradingView's two shapes, one shown by the area (globals.css): under a 702
+ * area ISIN, CUSIP and FIGI as their own stats with a copy button each, from 702 one Identifiers
+ * stat with "+2 more".
+ */
+function IdentifiersStats({ row }: { row: IdentifiersRow }) {
+  return (
+    <>
+      {[row.primary, ...row.more].map((identifier) => (
+        <div key={identifier.name} className="fin-stat is-narrow-only">
+          <div className="fin-stat-label">{identifier.name}</div>
+          <div className="fin-stat-value is-row">
+            <span>{identifier.value}</span>
+            <CopyButton value={identifier.value} name={identifier.name} />
+          </div>
+        </div>
+      ))}
+      <div className="fin-stat is-wide-only">
+        <div className="fin-stat-label">{row.label}</div>
+        <IdentifiersValue row={row} />
+      </div>
+    </>
+  );
+}
+
 /** ISIN with its copy button, and "+2 more" opening CUSIP and FIGI under it. */
 function IdentifiersValue({ row }: { row: IdentifiersRow }) {
   const listId = useId();
@@ -143,6 +168,7 @@ function FundInfoValue({ row }: { row: FundInfoRow }) {
         </div>
       );
     case 'identifiers':
+      // Drawn by IdentifiersStats in both of its shapes.
       return <IdentifiersValue row={row} />;
     case 'copy':
       return (
@@ -202,12 +228,16 @@ export function FundInfoSection({ fund }: { fund: FundDocumentState<TradingViewF
   return (
     <FundSection title="Fund info">
       <div className="fin-stats">
-        {buildFundInfoRows(document).map((row) => (
-          <div key={row.id} className="fin-stat">
-            <div className="fin-stat-label">{row.label}</div>
-            <FundInfoValue row={row} />
-          </div>
-        ))}
+        {buildFundInfoRows(document).map((row) =>
+          row.kind === 'identifiers' ? (
+            <IdentifiersStats key={row.id} row={row} />
+          ) : (
+            <div key={row.id} className="fin-stat">
+              <div className="fin-stat-label">{row.label}</div>
+              <FundInfoValue row={row} />
+            </div>
+          ),
+        )}
       </div>
       {about === null ? null : (
         <CompanyAbout key={document.ticker} text={about} variant="fund" />

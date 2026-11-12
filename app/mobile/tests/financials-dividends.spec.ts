@@ -233,7 +233,7 @@ test('AAPL from Yahoo: the source note over 35 ex-dates and amounts', async ({ p
   await expect(payouts.getByText('—', { exact: true })).toHaveCount(35 * 3);
 });
 
-test('TSM: twenty years page seven at a time; the ADR note heads the table', async ({ page }) => {
+test('TSM: twenty years page seven at a time; no ADR note row', async ({ page }) => {
   await installMocks(page);
   const body = await openDividends(page, 'TSM');
   const history = readPayerHistory(tsmReady, 'TSM', true);
@@ -255,8 +255,10 @@ test('TSM: twenty years page seven at a time; the ADR note heads the table', asy
   await later.click();
   await waitForChart(page, rangeOf(0));
 
+  // TradingView prints only "Currency: USD" over an ADR's Metrics (the shared model's unitNote is
+  // null since G2e).
   const table = body.getByTestId('dividend-metrics-table');
-  await expect(table.getByText('USD · per ADR', { exact: true })).toBeVisible();
+  await expect(table.getByText('USD · per ADR', { exact: true })).toHaveCount(0);
   await expect(table.getByText('2006', { exact: true })).toBeAttached();
 });
 

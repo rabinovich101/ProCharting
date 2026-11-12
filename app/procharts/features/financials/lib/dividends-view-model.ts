@@ -133,7 +133,7 @@ export interface DividendsTabModelInput {
   response: FinancialsReady;
   /** From the hook state: a pending source reads `loading` only while polling. */
   isPolling: boolean;
-  /** The listing is a depositary receipt (the "USD · per ADR" note on a TradingView table). */
+  /** Not read since G2e dropped the ADR unit note; G5c removes it with `unitNote`. */
   isDepositaryReceipt: boolean;
   /** The ticker for the non-payer sentence. */
   displaySymbol: string;
@@ -214,7 +214,6 @@ const formatMetric = (value: number | null) =>
 const buildDividendsHistory = ({
   response,
   isPolling,
-  isDepositaryReceipt,
   nowMs,
 }: DividendsTabModelInput): DividendsHistoryState => {
   const readiness = readRatioSourceReadiness(response, isPolling);
@@ -225,11 +224,7 @@ const buildDividendsHistory = ({
   });
   if (history.status === 'loading') return history;
   if (history.status === 'unavailable') return { status: 'unavailable', message: history.message };
-  const { currency, dividendsPerShare, dividendYield, payoutRatio } = history;
-  const columns = history.periods.map((period) => ({
-    id: period.id,
-    label: String(period.fiscalYear),
-  }));
+  const { columns, currency, dividendsPerShare, dividendYield, payoutRatio } = history;
   return {
     status: 'ready',
     columns,
@@ -266,8 +261,8 @@ const buildDividendsHistory = ({
           tone: null,
         })),
       })),
-      unitNote:
-        history.source === 'tradingview' && isDepositaryReceipt ? `${currency} · per ADR` : null,
+      // TradingView prints only "Currency: USD" over an ADR's table: its figures are per ADR.
+      unitNote: null,
     },
   };
 };

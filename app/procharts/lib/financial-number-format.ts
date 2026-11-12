@@ -97,8 +97,9 @@ export const formatCompactFigure = (
 
 /**
  * A head count as TradingView prints employees and shareholders: a compact figure with its
- * trailing zeros dropped ("166 K", "108.9 K", "22.43 K", "1 M", "58"). Money and share counts keep
- * both decimals ("166.00 K").
+ * trailing zeros dropped ("166 K", "108.9 K", "22.43 K", "1 M", "58"). TradingView's fund AUM and
+ * Fund Flows charts print their figures the same way ("166.5 B", "802 B"). Other money and share
+ * counts keep both decimals ("166.00 K").
  */
 export const formatCompactCount = (value: number | null | undefined): string => {
   const figure = formatCompactFigure(value);

@@ -43,6 +43,7 @@ import {
 } from '../features/financials/lib/fund/fund-payouts.ts';
 import { buildFundRegionRows } from '../features/financials/lib/fund/fund-regions.ts';
 import {
+  buildFundBadgePath,
   buildFundTimeTicks,
   buildFundValueScale,
   buildFundValueTicks,
@@ -53,10 +54,15 @@ import {
   formatFundSeriesValue,
   FUND_AUM_RANGES,
   FUND_FLOWS_RANGES,
+  isFundAumSessionOpen,
   isFundRangeAvailable,
   isFundRangeRising,
   isFundTickUnderBadge,
+  resolveFundAxisWidth,
+  resolveFundBadgeBox,
+  resolveFundBadgeWidth,
   resolveFundBarSpan,
+  resolveFundChartWidth,
   resolveFundPointX,
   resolveFundSlotWidth,
   selectFundRangeWindow,
@@ -588,6 +594,72 @@ const buildTimeTicksBefore = (days: readonly number[], slotWidth: number, previo
     return { index, label, isBoundary: weights[index] > lowest };
   });
 };
+
+test("the value axis and the last-value badge take TradingView's lightweight-chart geometry", () => {
+  // The widest of the first label, the last label and the badge, + 21, up to an even px
+  // (re-measured 2026-11-08: SPY's AUM 72 for "775.44 B", Fund Flows 46 for "−4 B" and 54 at 6M).
+  assert.equal(resolveFundAxisWidth(50.93), 72);
+  assert.equal(resolveFundAxisWidth(24.69), 46);
+  assert.equal(resolveFundAxisWidth(32.5), 54);
+  assert.equal(resolveFundAxisWidth(31), 52);
+  assert.equal(resolveFundAxisWidth(0), 22);
+  // The chart: its box floored to a whole px and then down to an even one (re-measured
+  // 2026-11-08, SPY: 710 in 711, 712 in 712, 1486 in 1486).
+  assert.equal(resolveFundChartWidth(711), 710);
+  assert.equal(resolveFundChartWidth(711.5), 710);
+  assert.equal(resolveFundChartWidth(712), 712);
+  assert.equal(resolveFundChartWidth(712.9), 712);
+  assert.equal(resolveFundChartWidth(1486), 1486);
+  assert.equal(resolveFundChartWidth(1.5), 0);
+  assert.equal(resolveFundChartWidth(0), 0);
+  // The badge: its text rounded up, 10 before and 6 after it ("775.44 B": 67).
+  assert.equal(resolveFundBadgeWidth(50.93), 67);
+  assert.equal(resolveFundBadgeWidth(51), 67);
+  // 17 tall: round(y) − 8 to round(y) + 9 at a ratio of 1 (SPY 1Y: rows 55–71), the device row
+  // less 8.5 at 2 (SPY 1Y: device rows 109–142).
+  // At 2 its text's line box is half a px shorter, so the figures ink TradingView's rows.
+  assert.deepEqual(resolveFundBadgeBox(63.2, 1), { top: 55, height: 17, lineHeight: 17 });
+  assert.deepEqual(resolveFundBadgeBox(62.6, 1), { top: 55, height: 17, lineHeight: 17 });
+  assert.deepEqual(resolveFundBadgeBox(63.2, 2), { top: 54.5, height: 17, lineHeight: 16.5 });
+  assert.deepEqual(resolveFundBadgeBox(62.8, 2), { top: 54.5, height: 17, lineHeight: 16.5 });
+  assert.deepEqual(resolveFundBadgeBox(232, 1), { top: 224, height: 17, lineHeight: 17 });
+  // A 1-row tick at a ratio of 1.5 keeps the box an odd 27 device rows, from device row 137.
+  assert.deepEqual(resolveFundBadgeBox(100, 1.5), { top: 137 / 1.5, height: 18, lineHeight: 18 });
+  // The fill: square at the plot, its two outer corners 2px arcs (TradingView's roundRect radii
+  // [0, 2, 2, 0]).
+  assert.equal(buildFundBadgePath(67, 17), 'M0 0H65A2 2 0 0 1 67 2V15A2 2 0 0 1 65 17H0Z');
+  assert.equal(buildFundBadgePath(70, 18), 'M0 0H68A2 2 0 0 1 70 2V16A2 2 0 0 1 68 18H0Z');
+});
+
+test("the badge, tooltip and name print TradingView's figure: two decimals, trailing zeros dropped", () => {
+  // Re-measured 2026-11-08: BND's badge and tooltips, SPY's AUM and Fund Flows tooltips.
+  assert.equal(formatFundSeriesValue(166_503_853_191.06), compact('166.5 B'));
+  assert.equal(formatFundSeriesValue(825.3e9), compact('825.3 B'));
+  assert.equal(formatFundSeriesValue(802e9), compact('802 B'));
+  assert.equal(formatFundSeriesValue(775.44e9), compact('775.44 B'));
+  assert.equal(formatFundSeriesValue(-8.2e9), compact('−8.2 B'));
+  assert.equal(formatFundSeriesValue(-380.74e6), compact('−380.74 M'));
+  assert.equal(formatFundSeriesValue(0), '0');
+});
+
+test('the AUM session: 09:30 to 16:00 New York on weekdays, with no holiday list', () => {
+  const at = (iso: string) => isFundAumSessionOpen(Date.parse(iso));
+  // Friday 2026-10-09, EDT (UTC−4).
+  assert.equal(at('2026-10-09T13:29:59Z'), false, '09:29:59');
+  assert.equal(at('2026-10-09T13:30:00Z'), true, '09:30');
+  assert.equal(at('2026-10-09T19:59:59Z'), true, '15:59:59');
+  assert.equal(at('2026-10-09T20:00:00Z'), false, '16:00');
+  // Saturday and Sunday are closed at noon.
+  assert.equal(at('2026-10-10T16:00:00Z'), false, 'Saturday');
+  assert.equal(at('2026-10-11T16:00:00Z'), false, 'Sunday');
+  // Monday 2026-11-09, EST (UTC−5): 09:30 is 14:30Z.
+  assert.equal(at('2026-11-09T14:29:59Z'), false, 'EST 09:29:59');
+  assert.equal(at('2026-11-09T14:30:00Z'), true, 'EST 09:30');
+  assert.equal(at('2026-11-09T20:59:59Z'), true, 'EST 15:59:59');
+  assert.equal(at('2026-11-09T21:00:00Z'), false, 'EST 16:00');
+  // Thanksgiving (2026-11-26) counts, as TradingView's AUM symbol keeps no holidays.
+  assert.equal(at('2026-11-26T17:00:00Z'), true, 'a market holiday');
+});
 
 test("the series section's helpers, moved into the series lib, print what the section printed", () => {
   for (const name of ['spy', 'vxx']) {

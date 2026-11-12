@@ -28,6 +28,7 @@ export const FIN_COLORS = {
   tooltipListInk: '#dbdbdb',
   seriesTipDate: '#b8b8b8',
   crosshair: '#dbdbdb',
+  seriesAxisInk: '#000000',
   up: '#089981',
   down: '#f23645',
   link: '#2962ff',

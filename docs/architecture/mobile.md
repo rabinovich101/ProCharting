@@ -181,6 +181,13 @@ financials and fund Profile", from TradingView's phone web pages (decision 12, r
   on `valueToY(frame, scale, 0)` (TradingView's value rows, no gap) and are at least 1px tall,
   the y labels sit on `readLabelRow`, and the slot inset is slot / 22; the native charts read
   them through the door, and their visual check against TradingView's phone pages is G5's. The
+  website now sets each label's baseline in TradingView's HTML line box (`readLabelBoxTop`,
+  `readXLabelBoxTop`, `useLabelBaseline`, G2d); native keeps centring on `readLabelRow` and
+  `xLabelRow` until G5. The shared view models label an SEC period in TradingView's numbering
+  (`formatSecPeriodLabel`, G2d), so native reads NVDA's FY2026 as "2025" and its 2027-Q2 as
+  "Q2 '26", and `describePeriodRange` speaks those years. An SEC period's date line is the month
+  TradingView files it under (`formatSecPeriodDateLabel`): NVDA's quarter to 2021-05-02 reads
+  "Apr 2021" on native's Statements and Statistics too. The
   page rule is the website's `resolveChartWindow` (G2c): pagers only past seven columns, so the
   native stacked chart drops them at exactly seven too; the native grouped and bar-line charts
   keep seven slots with `resolveFirstSlot` and pass it to `resolveForecastZone` as `firstSlot`

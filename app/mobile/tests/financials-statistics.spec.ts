@@ -306,19 +306,18 @@ test("Overview's Price to earnings Ratio (TTM) opens Statistics", async ({ page 
   await waitForChart(page, chartName(AAOI, 'annual'));
 });
 
-test("a depositary receipt's TradingView table leads with its unit note", async ({ page }) => {
+test("a depositary receipt's TradingView table has no unit note", async ({ page }) => {
   await installMocks(page);
   await page.clock.setFixedTime(new Date(FIXTURE_NOW));
   await openSymbol(page, 'TSM');
   await page.getByTestId('symbol-tab-financials').click();
   await page.getByTestId('financials-pill-statistics').click();
   const table = page.getByTestId('statistics-table');
-  const note = leadCell(table, 'USD · per ADR');
-  await expect(note).toBeVisible();
-  // The note right under the 48 head, the first group's title under it.
-  expect((await relativeBox(table, note)).y).toBe(48);
-  const noteBox = await relativeBox(table, note);
-  expect((await relativeBox(table, leadCell(table, 'Key stats'))).y).toBe(48 + noteBox.height);
+  // TradingView prints only "Currency: USD" over an ADR's Statistics (the shared model's unitNote
+  // is null since G2e): the first group's title sits right under the 48 head.
+  await expect(leadCell(table, 'Key stats')).toBeVisible();
+  await expect(table.getByText('USD · per ADR', { exact: true })).toHaveCount(0);
+  expect((await relativeBox(table, leadCell(table, 'Key stats'))).y).toBe(48);
 });
 
 test('a source still loading shows the spinner over "Loading statistics"', async ({ page }) => {

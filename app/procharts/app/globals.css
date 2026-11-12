@@ -10514,20 +10514,19 @@ button.watchlist-advanced-row:hover {
      its --color-cold-gray-750 (re-measured 2026-11-07 at 1916 and 801: #303030, was #2b2b2b). */
   --fin-rule: #303030;
   --fin-rule-strong: #464646;
-  /* TradingView's fund list and table rows (re-measured 2026-10-31 at 1916): one step under the
-     statement rows' --fin-rule. */
-  --fin-rule-soft: #1a1a1a;
-  /* TradingView's letter logo (re-measured 2026-10-31 at 1916 and 801) and chart grid
-     (`--color-cold-gray-800`, re-measured 2026-11-06 at 801, 1101, 1301 and 1916). */
+  /* TradingView's fund list and table rows (one step under the statement rows' --fin-rule), letter
+     logo, chart grid and fills: its `--color-cold-gray-800`, #222 since early November (#1a1a1a
+     until then; re-measured 2026-11-07, AAOI and SPY at 1916: no element paints #1a1a1a any more). */
+  --fin-rule-soft: #222222;
   --fin-chart-grid: #222222;
-  --fin-logo-bg: #1a1a1a;
+  --fin-logo-bg: #222222;
   --fin-logo-ink: #636363;
   /* TradingView's ::selection fill (re-measured 2026-11-01, in-chart at 1916 and on the phone
      pages at 402); selected text keeps its own ink. */
   --fin-selection: #143a87;
   /* TradingView's waterfall hatch stripe (re-measured 2026-11-01, AAOI at 1301 and 1916). */
   --fin-bar-hatch: #0c3299;
-  --fin-fill: #1a1a1a;
+  --fin-fill: #222222;
   --fin-fill-hover: #2b2b2b;
   /* TradingView's dark committed pill (re-measured 2026-10-27): #f2f2f2 with black ink. */
   --fin-pill-active-bg: #f2f2f2;
@@ -10537,7 +10536,7 @@ button.watchlist-advanced-row:hover {
   --fin-segment-thumb: #464646;
   --fin-segment-shadow: 0 0 6px #000000;
   /* The holdings rows' hover; the period tables and the payout history take --fin-table-row-hover. */
-  --fin-row-hover: #1a1a1a;
+  --fin-row-hover: #222222;
 
   --fin-seam: #000000;
   --fin-row-highlight: #132042;
@@ -10555,6 +10554,8 @@ button.watchlist-advanced-row:hover {
   --fin-series-tip-shadow: 0 2px 4px rgba(0, 0, 0, 0.4);
   --fin-series-tip-date: #b8b8b8;
   --fin-crosshair: #464646;
+  /* The AUM and Fund Flows axis and time labels (TradingView's lightweight-chart canvases). */
+  --fin-series-axis-ink: #dbdbdb;
   --fin-up: #089981;
   --fin-down: #f23645;
   --fin-link: #2962ff;
@@ -10592,7 +10593,7 @@ button.watchlist-advanced-row:hover {
   --fin-session-chip-before-open-ink: #ff9100;
   --fin-session-chip-after-close-bg: rgba(68, 138, 255, 0.2);
   --fin-session-chip-after-close-ink: #82b1ff;
-  --fin-region-0: #1a1a1a;
+  --fin-region-0: #222222;
   --fin-region-1: #491070;
   --fin-region-2: #6a1b9a;
   --fin-region-3: #8e24aa;
@@ -10690,6 +10691,7 @@ button.watchlist-advanced-row:hover {
   --fin-edge: #ebebeb;
   --fin-series-tip-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
   --fin-crosshair: #dbdbdb;
+  --fin-series-axis-ink: #000000;
   --fin-up: #089981;
   --fin-down: #f23645;
   --fin-link: #2962ff;
@@ -15477,13 +15479,23 @@ button.watchlist-advanced-row:hover {
 
 .fin-table-block {
   --fin-table-head-height: 50px;
-  /* The frozen label column, read by statement-table.tsx: 370px, 200px at phone width. */
+  /* The frozen label column, read by statement-table.tsx: 370px, 200px under a 548 area and at
+     phone width. */
   --fin-label-column-width: 370px;
 }
 
+/* An analysis area under 548 (a desktop window under 898): TradingView's tables take a 200px label
+   column, `@container content-container (min-width: 548px)` giving 370 (re-measured 2026-11-07 on
+   AAOI's Statistics at areas 547 and 548). Every period table shares it: Statements, Statistics,
+   Earnings, Dividends and Segments. `width < 548px`, so a fractional 547.5 area takes 200 too. */
+@container fin-view (width < 548px) {
+  .fin-table-block {
+    --fin-label-column-width: 200px;
+  }
+}
+
 /* Phone (≤767): TradingView's phone tables keep a 200px label column, so the newest period and
-   TTM show beside it. Every period table shares it: Statements, Statistics, Earnings, Dividends
-   and Segments. */
+   TTM show beside it. */
 @media (max-width: 767px) {
   .fin-table-block {
     --fin-label-column-width: 200px;
@@ -15526,8 +15538,8 @@ button.watchlist-advanced-row:hover {
   padding: 0;
 }
 
-/* Label column: 370px (200 at phone width), frozen, 20px lead (16 + the 4px accent when
-   charted). */
+/* Label column: 370px (200 under a 548 area and at phone width), frozen, 20px lead (16 + the 4px
+   accent when charted). */
 .fin-table .lead {
   background: var(--fin-bg);
   left: 0;
@@ -15537,9 +15549,39 @@ button.watchlist-advanced-row:hover {
   z-index: 1;
 }
 
-/* The frozen column's seam: a 6px shade once the table has scrolled off its oldest end. */
-.fin-table-block.is-scrolled .lead {
-  box-shadow: 6px 0 6px -6px var(--fin-seam);
+/* The frozen column's seam once the table has scrolled off its oldest end, as TradingView draws it
+   (re-measured 2026-11-07, AAOI and JPM at 801 and 1916, both themes): a 5px strip at the column's
+   edge, twice its row's height, with a 0 0 6px shade, clipped to the 20px past the edge and to its
+   row, so the shade is even down the row (a body row's whole height, its rule included; the
+   head's 48 between its rules). The filler cell, 0 wide once the table scrolls, holds it at the
+   edge, as TradingView's sticky 0-wide box does. A Statistics group caption spans the filler, so
+   it has no seam, as TradingView's has none. The row's clip is the cell's own overflow clip, which
+   snaps to device pixels as TradingView's overflow-hidden box does: a body row sits 0.5 off whole
+   pixels (below), where a clip-path edge would blend the strips of two rows on the rule between
+   them at a ratio of 1. The clip-path only cuts the strip at the column's edge. */
+.fin-table-block.is-scrolled .fin-fill {
+  left: var(--fin-label-column-width);
+  overflow: visible clip;
+  position: sticky;
+  z-index: 1;
+}
+
+.fin-table-block.is-scrolled .fin-fill::after {
+  bottom: -24px;
+  box-shadow: 0 0 6px var(--fin-seam);
+  clip-path: inset(0 -20px 0 5px);
+  content: '';
+  left: -5px;
+  pointer-events: none;
+  position: absolute;
+  top: -24px;
+  width: 5px;
+}
+
+/* A body row's filler, 0 wide, draws no rule, so its clip is the row's whole height and the seam
+   covers the rule too; the head's keeps its two rules, so its seam is the 48 between them. */
+.fin-table-block.is-scrolled tbody .fin-fill {
+  border-bottom-width: 0;
 }
 
 .fin-table .num {
@@ -15665,8 +15707,23 @@ button.watchlist-advanced-row:hover {
   white-space: nowrap;
 }
 
+/* TradingView's row box: its cells take the row's height and draw its rule, centred in the 39px
+   (55px) left above the row's own hidden rule, so they sit 0.5 above the row (re-measured
+   2026-11-08, JPM, AAOI and AAPL: Statements, Statistics, Earnings, Dividends and Revenue, 801 and
+   1916). At a ratio of 1 that snaps to the row's pixels; at 2 the fill and the rule are one device
+   row higher. The offset is on the row, as a sticky cell's `top` is not one. Group captions and
+   notes stay on whole pixels, as TradingView's group titles do. */
 .fin-row {
   height: 40px;
+  position: relative;
+  top: -0.5px;
+}
+
+/* Row content: 18px lines 9 under the cell's top (label and value at +8.5 from the row, a YoY
+   line and the caption at +26.5). */
+.fin-table tbody .fin-row > :is(.lead, .num) {
+  line-height: 18px;
+  padding-top: 9px;
 }
 
 .fin-row.has-yoy {
@@ -15691,13 +15748,6 @@ button.watchlist-advanced-row:hover {
   box-shadow: inset 4px 0 0 var(--s, transparent);
 }
 
-/* A charted row keeps the seam beside its accent once scrolled. */
-.fin-table-block.is-scrolled .fin-row.is-charted > .lead {
-  box-shadow:
-    inset 4px 0 0 var(--s, transparent),
-    6px 0 6px -6px var(--fin-seam);
-}
-
 .fin-row.before-charted > * {
   border-bottom-color: var(--fin-row-highlight-rule);
 }
@@ -15716,10 +15766,34 @@ button.watchlist-advanced-row:hover {
   color: var(--fin-down);
 }
 
+/* A Quarterly YoY row's label over its caption, TradingView's title column (JPM, re-measured
+   2026-11-08 at 801 and 1916): one column as wide as the wider line, so the caption's box is the
+   label's (Total assets 76.78 over the caption's 68.39), after the chevron when there is one (x 56
+   at 1916, 36 at 801), up to the label column less its insets and the chevron's 16 (152 in a 200
+   column). Each line ends in its own ellipsis. */
+.fin-title-column {
+  display: inline-flex;
+  flex-direction: column;
+  max-width: 100%;
+  vertical-align: top;
+}
+
+.fin-expand + .fin-title-column {
+  max-width: calc(100% - 16px);
+}
+
+.fin-title-column > * {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The caption stays regular under an expanded (700) label, as TradingView's. */
 .fin-yoy-label {
   display: block;
   font-size: var(--type-body-dense-size);
   font-style: italic;
+  font-weight: var(--type-caption-weight);
   line-height: 18px;
 }
 
@@ -15738,6 +15812,15 @@ button.watchlist-advanced-row:hover {
   padding: 0;
   vertical-align: top;
   width: 22px;
+}
+
+/* TradingView hangs the chevron 8 under the cell's top on a YoY row (+7.5 from the row, as above)
+   and centres it in the 39 above the rule on a 40px row: 8.5 under the cell's top, +8 from the row
+   (JPM, re-measured 2026-11-07 and 2026-11-08 at 801 and 1916; one device row lower at a ratio of
+   2). */
+.fin-row:not(.has-yoy) .fin-expand {
+  margin-bottom: -3.5px;
+  margin-top: -0.5px;
 }
 
 .fin-expand svg {
@@ -15777,23 +15860,8 @@ button.watchlist-advanced-row:hover {
   padding-left: 86px;
 }
 
-/* Source badge: names the provider of a row that is not the table's own. */
-.fin-source {
-  border: 1px solid var(--fin-rule-strong);
-  border-radius: var(--radius-xs);
-  color: var(--fin-ink-muted);
-  display: inline-block;
-  font-size: var(--type-micro-cap-size);
-  font-weight: var(--type-micro-cap-weight);
-  letter-spacing: var(--type-micro-cap-tracking);
-  line-height: 14px;
-  margin-left: 6px;
-  padding: 0 4px;
-  text-transform: uppercase;
-  vertical-align: 1px;
-}
-
-/* Unit note under the header row (ADR tables: "USD · per ADR"), held in the frozen column. */
+/* Statistics' guard notes (the SEC lag, the split window), first under the header row, held in
+   the frozen column. */
 .fin-note {
   color: var(--fin-ink-muted);
   font-size: var(--type-body-dense-size);
@@ -15807,8 +15875,8 @@ button.watchlist-advanced-row:hover {
   padding-top: 7px;
 }
 
-/* Guard notes (Statistics: the SEC lag, the split window) take the same row. A long note wraps
-   inside the frozen column in 18px lines, so the row grows from 32 to 50; it is never ellipsed. */
+/* A long note wraps inside the frozen column in 18px lines, so the row grows from 32 to 50; it is
+   never ellipsed. */
 .fin-table tbody .fin-note-row > .lead {
   white-space: normal;
 }
@@ -16184,17 +16252,30 @@ button.watchlist-advanced-row:hover {
   border-bottom-color: transparent;
 }
 
-.fin-table-block.is-scrolled .fin-table.is-grouped .fin-group > .lead {
-  box-shadow: none;
+/* A group's last row above a charted row (the next group's first) keeps the highlight rule, as
+   TradingView's beforeSelected row does (AAOI's Number of shareholders over P/E: #131313 in dark,
+   white in light; re-measured 2026-11-08 at 801). */
+.fin-table.is-grouped tbody > .fin-row.before-charted:last-child > * {
+  border-bottom-color: var(--fin-row-highlight-rule);
 }
 
-/* Show definition: every label carries one. Row hover underlines the label and reveals a 22px
-   button 2px after it; it stays in the layout at opacity 0 so keyboard focus can reach it. */
+/* Show definition: every label carries one. At rest the button takes no space, as TradingView's
+   display: none does, so the label has the whole column and a long one ends in an ellipsis (168
+   in a 200 column). Revealed, it is 22px, 2px after the label, and the label gives it the room
+   (144 + 2 + 22). At rest it stays focusable, 0 wide, so keyboard focus still reaches it. */
 .fin-term {
   align-items: center;
   display: inline-flex;
   max-width: 100%;
+  min-width: 0;
   vertical-align: top;
+}
+
+.fin-term-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .fin-define {
@@ -16208,27 +16289,50 @@ button.watchlist-advanced-row:hover {
   flex: none;
   height: 22px;
   justify-content: center;
-  margin: -2px 0 -2px 2px;
+  margin: -2px 0;
   opacity: 0;
+  overflow: hidden;
   padding: 0;
-  width: 22px;
+  width: 0;
 }
 
 .fin-define svg {
   display: block;
+  flex: none;
   height: 18px;
   width: 18px;
 }
 
-/* The label only: the "TV" badge beside it keeps its plain face. */
 .fin-row:hover .fin-term-label {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
 
-.fin-row:hover .fin-define,
-.fin-define:focus-visible {
+/* TradingView's rules test the window, in-chart too (re-measured 2026-11-07 at 1916 to 767): a
+   pointer reveals the button on row hover in a window of 768 or more, never under it; a touch
+   screen shows it always from 768. Focus and an open sheet reveal it at every width, so a
+   keyboard user still reaches it. */
+@media (min-width: 768px) and (any-hover: hover) {
+  .fin-row:hover .fin-define {
+    margin-left: 2px;
+    opacity: 1;
+    width: 22px;
+  }
+}
+
+@media (min-width: 768px) and (hover: none) {
+  .fin-define {
+    margin-left: 2px;
+    opacity: 1;
+    width: 22px;
+  }
+}
+
+.fin-define:focus-visible,
+.fin-define[aria-expanded='true'] {
+  margin-left: 2px;
   opacity: 1;
+  width: 22px;
 }
 
 /* Hover darkens the glyph with no fill (TradingView, tv-26). While its sheet is open the button
@@ -16238,21 +16342,10 @@ button.watchlist-advanced-row:hover {
   color: var(--fin-define-ink-hover);
 }
 
-.fin-define[aria-expanded='true'] {
-  opacity: 1;
-}
-
 /* Inset ring: the button sits 2px after the label, so an outset ring would cover its last glyph. */
 .fin-define:focus-visible {
   box-shadow: inset 0 0 0 2px var(--focus-ring);
   outline: 0;
-}
-
-/* A touch screen has no row hover to reveal it. */
-@media (hover: none) {
-  .fin-define {
-    opacity: 1;
-  }
 }
 
 /* The "Show definition" tooltip: one line across both tooltip columns. */
@@ -16714,9 +16807,42 @@ button.fin-fact-label:focus-visible {
   text-transform: uppercase;
 }
 
-/* Key facts block: the facts, About 24 below, the card row 24 below that. */
-.fin-about {
+/* Key facts block: the facts, About 24 below, the card row 24 below that. The company About takes
+   the content's width under a 958 area and TradingView's widths from it (re-measured 2026-11-08,
+   AAOI, each step 1px either side): 632 from 958, 592 from 1214, 664 from 1374, 828 from 1854 and
+   1148 from 2494. A fund's description keeps 664. */
+.fin-about.is-fund {
   max-width: 664px;
+}
+
+@container fin-view (width >= 958px) {
+  .fin-about:not(.is-fund) {
+    max-width: 632px;
+  }
+}
+
+@container fin-view (width >= 1214px) {
+  .fin-about:not(.is-fund) {
+    max-width: 592px;
+  }
+}
+
+@container fin-view (width >= 1374px) {
+  .fin-about:not(.is-fund) {
+    max-width: 664px;
+  }
+}
+
+@container fin-view (width >= 1854px) {
+  .fin-about:not(.is-fund) {
+    max-width: 828px;
+  }
+}
+
+@container fin-view (width >= 2494px) {
+  .fin-about:not(.is-fund) {
+    max-width: 1148px;
+  }
 }
 
 .fin-facts + .fin-about,
@@ -17214,18 +17340,22 @@ button.fin-fact-label:focus-visible {
 
 /* FORECAST chip: 20px, 8px a side, the label tracked 0.55px; centred on the zone 8px above its
    bottom rule, on top of the SVG. */
+/* TradingView's badge: its text a normal-height line centred in the 20px box, so the baseline
+   sits half a pixel lower than a 20px line box puts it at a pixel ratio of 1. */
 .fin-forecast-chip {
+  align-items: center;
   background: var(--fin-bg);
   border-radius: var(--radius-xs);
   box-shadow:
     0 4px 16px var(--fin-edge),
     0 0 2px var(--fin-edge);
   color: var(--fin-ink);
+  display: inline-flex;
   font-size: var(--type-label-dense-size);
   font-weight: var(--type-heading-sm-weight);
   height: 20px;
   letter-spacing: 0.55px;
-  line-height: 20px;
+  line-height: normal;
   padding: 0 8px;
   text-transform: uppercase;
 }
@@ -17249,9 +17379,20 @@ button.fin-fact-label:focus-visible {
   height: 162px;
 }
 
-/* A single-body table with no rule under its last row (Earnings, the Dividends Metrics). */
+/* No rule under a table's last row: the statements and the Dividends Metrics at every area
+   (.is-open-end), Earnings and Segments from a 958 analysis area (.is-open-end-wide). Under 958
+   TradingView's Earnings and Revenue rows (lastRowBorder, its `@container content-container
+   (min-width: 958px)` rule) keep the last row's rule, a charted row's highlight rule included:
+   AAOI's Surprise rgb(242, 242, 242) in light and rgb(48, 48, 48) in dark, its last segment white
+   and #131313 (re-measured 2026-11-08, AAOI and AAPL at 801 and 1916, both themes). */
 .fin-table.is-open-end tbody > .fin-row:last-child > * {
   border-bottom-color: transparent;
+}
+
+@container fin-view (width >= 958px) {
+  .fin-table.is-open-end-wide tbody > .fin-row:last-child > * {
+    border-bottom-color: transparent;
+  }
 }
 
 /* Tab key facts: the first block of an Earnings or Dividends tab, at the first-content top
@@ -17367,33 +17508,47 @@ button.fin-fact-label:focus-visible {
   padding: 0 20px 9px;
 }
 
+/* TradingView's scroller: the row scrolls sideways under its minimum, with no bar. */
 .fin-history {
   font-size: var(--type-caption-size);
   line-height: var(--type-input-leading);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.fin-history::-webkit-scrollbar {
+  display: none;
 }
 
 /* The statement table's record grammar: a 50px head between two rules, 40px rows, a 20px lead
    inset and 16px cell insets, no rule under the last row. TradingView's column edges: 20% / 20% /
-   20% / 13% (Amount, right-aligned to 73%), then Frequency 32 past 80% (82% at a 1,526 row). */
+   20% / 13% (Amount, right-aligned to 73%), then Frequency 32 past 80% (82% at a 1,526 row). Its
+   row is at least 774 wide, 604 under a 548 area (below). Cells hang as TradingView's (re-measured
+   2026-11-07, AAPL and SPY at 801 to 1916, ratios 1 and 2): 18px lines 9 under a row's top for
+   the date and 11 for the other cells, 9 under the head's rule for its other heads (text at +9,
+   +11 and +10; +9.5, +11.5 and +10.5 at a ratio of 2); the head's Ex-dividend date centred on a
+   normal line above a 5px margin, at +14 (+14.25 at 2, where the line is shorter). */
 .fin-history-row {
-  align-items: center;
+  align-items: start;
   border-bottom: 1px solid var(--fin-rule);
   display: grid;
   grid-template-columns: 20% 20% 20% 13% 7% minmax(0, 1fr);
   height: 40px;
+  min-width: 774px;
   padding-right: 20px;
 }
 
 .fin-history-row > * {
+  line-height: 18px;
   min-width: 0;
   overflow: hidden;
-  padding-left: 16px;
+  padding: 11px 0 0 16px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .fin-history-row > :first-child {
-  padding-left: 20px;
+  padding: 9px 0 0 20px;
 }
 
 .fin-history-row > :last-child {
@@ -17407,11 +17562,22 @@ button.fin-fact-label:focus-visible {
 }
 
 .fin-history-row.is-head {
-  align-items: start;
   border-top: 1px solid var(--fin-rule);
   color: var(--fin-ink-muted);
   height: 50px;
+}
+
+.fin-history-row.is-head > * {
   padding-top: 9px;
+}
+
+/* Ex-dividend date's box is one track wide from +20, so it runs 20 into Record date's track and
+   stays on one line where its track is narrower than the text (116.8 at a 604 row). */
+.fin-history-row.is-head > :first-child {
+  align-self: center;
+  line-height: normal;
+  margin: 0 -20px 5px 20px;
+  padding: 0;
 }
 
 .fin-history-row:not(.is-head):hover {
@@ -17431,20 +17597,12 @@ button.fin-fact-label:focus-visible {
   background: transparent;
 }
 
-/* Phone (≤767): the row keeps its grid and scrolls sideways at TradingView's phone minimum, 774px
-   (604 at a ≤567 window, five 116.8 tracks). "Ex-dividend date" is wider than its first track
-   there, so it wraps to two lines in the 50px head rather than run into Record date. */
-@media (max-width: 767px) {
-  .fin-history {
-    overflow-x: auto;
-  }
-
+/* The 604 minimum (five 116.8 tracks): under a 548 area, TradingView's container step, and on a
+   phone window of 567 or less, its phone pages' media step. The fund Profile's block is hung 20
+   past its section, so it spans the area too. */
+@container fin-view (width < 548px) {
   .fin-history-row {
-    min-width: 774px;
-  }
-
-  .fin-history-row.is-head > :first-child {
-    white-space: normal;
+    min-width: 604px;
   }
 }
 
@@ -17511,9 +17669,9 @@ button.fin-fact-label:focus-visible {
 /* @financials-segments-end */
 
 /* ---------- Financials: Key facts profile and About ---------- */
-/* Ported from the .pc-fin-* recipes of financials-overview.html. About: 16/24 in 664px, collapsed
-   to three lines by height as TradingView does (max-height 72, no ellipsis); expanded, the text
-   shows whole. */
+/* Ported from the .pc-fin-* recipes of financials-overview.html. About: 16/24 in its width by area
+   (above), collapsed to three lines by height as TradingView does (max-height 72, no ellipsis);
+   expanded, the text shows whole. */
 .fin-about {
   position: relative;
 }
@@ -17585,8 +17743,8 @@ button.fin-fact-label:focus-visible {
   box-shadow: 0 0 0 2px var(--focus-ring);
 }
 
-/* About while the profile loads: three 16px lines (664 / 640 / 420, sized inline) on the text's
-   24px pitch. A flex column keeps each line's 4px margins from collapsing, so the block is 96px
+/* About while the profile loads: three 16px lines (100% / 96.39% / 63.25% of its width, 664 / 640
+   / 420 at a 1374–1853 area, sized inline) on the text's 24px pitch. A flex column keeps each line's 4px margins from collapsing, so the block is 96px
    tall, as the collapsed text is. */
 .fin-about.is-loading {
   display: flex;
@@ -17784,9 +17942,16 @@ button.fin-fact-label:focus-visible {
   text-overflow: ellipsis;
 }
 
-/* "+2 more" opens the other identifiers under the value, each with its copy button. */
+/* "+2 more" opens the other identifiers under the value, each with its copy button. Under a 702
+   area ISIN, CUSIP and FIGI are their own stats instead, each with its copy button, as
+   TradingView's (re-measured 2026-11-08, SPY at areas 451, 701 and 703); both shapes are in the
+   markup and one shows. */
 .fin-stat-value.is-identifiers {
   position: relative;
+}
+
+.fin-stat.is-narrow-only {
+  display: none;
 }
 
 .fin-id-popover {
@@ -17999,9 +18164,73 @@ button.fin-fact-label:focus-visible {
   --row-h: 41px;
 }
 
+/* Holdings, as TradingView's in-chart table (re-measured 2026-11-08, SPY at areas 451, 551, 701,
+   703, 751, 951 and 1566): each row is a flex line of a 460 Symbol column and three figure cells
+   that start at the row's full width and shrink in proportion to that width less their padding
+   (TradingView's flex 1 1 auto at width 100%), to at least 120. That gives 160 + 178.28 / 178.27 /
+   184.45 at 701, 460 + 161.41 / 161.39 / 168.2 at 951 and 460 + 353.25 / 353.25 / 359.5 at 1526,
+   and 460 + 120 × 3 = 820 scrolls at 703 and 751. Under a 702 area the Symbol column is 160 and
+   the cells at least 140 (580 scrolls at 451 and 551), the name hidden. The Symbol column is
+   frozen at every width. The table shows no scrollbar, as TradingView's scroller (re-measured
+   2026-11-08 with scrollbars shown, SPY at 801 and 1101: its offsetHeight equals its
+   clientHeight). */
 .fin-dtable.is-holdings {
-  --cols: minmax(0, 460fr) minmax(0, 353fr) minmax(0, 353fr) minmax(0, 360fr);
+  --holdings-cell-min: 120px;
+  --holdings-symbol: 460px;
   --row-h: 41px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.fin-dtable.is-holdings::-webkit-scrollbar {
+  display: none;
+}
+
+/* A row clips what its cells draw past it, as TradingView's 20px seam wrap does: the seam strip
+   reaches half a row above and below its row, and the last row's would make the table scroll
+   down. */
+.fin-dtable.is-holdings > .fin-drow {
+  display: flex;
+  min-width: calc(var(--holdings-symbol) + 3 * var(--holdings-cell-min));
+  overflow: clip;
+}
+
+.fin-dtable.is-holdings > .fin-drow > * {
+  flex: 1 1 auto;
+  min-width: var(--holdings-cell-min);
+  width: 100%;
+}
+
+.fin-dtable.is-holdings > .fin-drow > :first-child {
+  align-self: stretch;
+  background: var(--fin-bg);
+  flex: none;
+  left: 0;
+  max-width: var(--holdings-symbol);
+  min-width: var(--holdings-symbol);
+  position: sticky;
+  width: var(--holdings-symbol);
+  z-index: 1;
+}
+
+.fin-dtable.is-holdings.is-hoverable > .fin-drow:not(.fin-dhead):hover > :first-child {
+  background: var(--fin-row-hover);
+}
+
+/* The frozen column's seam once the table has scrolled 5px (TradingView's 4px intersection
+   indicator; re-measured 2026-11-08 in-chart at 801 and on the 402 phone page, both themes): a
+   5px strip at the column's edge, twice its row's height, with a 0 0 6px shade, clipped to the
+   20px past the edge and to its row above the rule. The head row has it too; it shows at once. */
+.fin-dtable.is-holdings.is-scrolled > .fin-drow > :first-child::after {
+  box-shadow: 0 0 6px var(--fin-seam);
+  clip-path: inset(25% -20px 25% 5px);
+  content: '';
+  height: 200%;
+  pointer-events: none;
+  position: absolute;
+  right: 0;
+  top: -50%;
+  width: 5px;
 }
 
 .fin-dtable.is-top10 {
@@ -18115,6 +18344,23 @@ button.fin-fact-label:focus-visible {
 .fin-sort.is-active {
   color: var(--fin-ink);
   font-weight: var(--type-button-cap-light-weight);
+}
+
+/* TradingView keeps every sortable head's 18px arrow laid out, hidden until its column is sorted,
+   4 before the title (after it in the Symbol column), and lets the title wrap: in a 120 cell
+   (88 inside) "Market value" takes two lines, right-aligned, the arrow centred beside them
+   (re-measured 2026-11-08, SPY at 1053 and 1101; one line in a 140 cell at 801). */
+.fin-sort svg.is-hidden {
+  visibility: hidden;
+}
+
+.fin-sort-label {
+  min-width: 0;
+  white-space: normal;
+}
+
+.fin-dhead > .num .fin-sort-label {
+  text-align: right;
 }
 
 /* Holding identity: logo · ticker · name (Holdings tab) or logo · name · ticker (Top 10). */
@@ -18334,16 +18580,25 @@ button.fin-fact-label:focus-visible {
   margin-top: 24px;
 }
 
-/* Range buttons (1M · 3M · 6M · YTD · 1Y), 30 under the chart. TradingView's (re-measured
+/* Range buttons (1M · 3M · 6M · YTD · 1Y), 24 under the chart in one row that scrolls sideways
+   with no scrollbar rather than wrap, as TradingView's (re-measured 2026-11-08, SPY at 1916: the
+   chart's bottom to the buttons' top 24 on AUM and Fund Flows). The row pads 2px inside a −2px
+   margin, so its clip leaves the focus ring whole. TradingView's buttons (re-measured
    2026-10-27): the committed and the hovered button the fill with the strong ink (white in dark);
    the committed one keeps it under the pointer. A 1px border in the fill's colour, transparent at
    rest, makes each button 2px wider than its padding and label: 1M is 57.44 on macOS, as
    TradingView's. */
 .fin-range {
   display: flex;
-  flex-wrap: wrap;
   gap: 12px;
-  margin-top: 30px;
+  margin: 22px -2px -2px;
+  overflow-x: auto;
+  padding: 2px;
+  scrollbar-width: none;
+}
+
+.fin-range::-webkit-scrollbar {
+  display: none;
 }
 
 .fin-range-btn {
@@ -18352,6 +18607,7 @@ button.fin-fact-label:focus-visible {
   border-radius: var(--radius-md);
   color: var(--fin-ink);
   cursor: default;
+  flex: none;
   font: inherit;
   font-size: var(--type-body-lg-size);
   font-weight: var(--type-body-lg-weight);
@@ -18427,8 +18683,10 @@ button.fin-fact-label:focus-visible {
 /* AUM and Fund Flows (TradingView's lightweight-charts grammar, measured 2026-10-17): a 2px line
    over a fill fading from 30% to nothing down the 240px plot, in --chart-bull when the range closes
    at or above where it opened, else --chart-bear; flows in the same pair by sign. Axis and time
-   labels are 12px. Hover: a 1px solid crosshair at the point's slot centre, the AUM point as a
-   4.5px dot ringed 1.5px in the page tone, and the two-line tooltip 12px beside the pointer. */
+   labels are 12px. While the AUM session is open (09:30–16:00 New York, weekdays, read once when
+   the chart loads) the last point is a 3px disc in the line colour. Hover: a 1px solid crosshair
+   at the point's slot centre, the AUM point as a 4.5px dot ringed 1.5px in the page tone, and the
+   two-line tooltip 12px beside the pointer. */
 .fin-series {
   border-radius: var(--radius-xs);
   outline: 0;
@@ -18439,18 +18697,25 @@ button.fin-fact-label:focus-visible {
   box-shadow: 0 0 0 2px var(--focus-ring);
 }
 
+/* The chart draws at its own width, the box floored to an even px (resolveFundChartWidth), not
+   the box's: an odd box leaves its last px empty, as TradingView's lightweight chart. */
 .fin-series-chart {
   display: block;
+  width: auto;
 }
 
+/* The axis and time labels take TradingView's canvas ink: #000 light, #dbdbdb dark (re-measured
+   2026-11-08, SPY at 1916), where the other charts' labels read --fin-ink. */
 .fin-series-chart text {
+  fill: var(--fin-series-axis-ink);
   font-size: var(--type-control-light-size);
   letter-spacing: 0;
 }
 
-/* A period boundary tick ("Oct", a year) is bold. */
+/* A period boundary tick ("Oct", a year) is bold: TradingView's canvas font is "bold 12px"
+   (700; re-measured 2026-11-08, SPY at 801, 1101, 1102 and 1301). */
 .fin-chart text.is-period {
-  font-weight: var(--type-heading-sm-weight);
+  font-weight: 700;
 }
 
 .fin-area {
@@ -18474,26 +18739,47 @@ button.fin-fact-label:focus-visible {
   stroke-width: 1;
 }
 
+.fin-series-last {
+  fill: var(--s, var(--fin-ink-muted));
+}
+
 .fin-series-dot {
   fill: var(--s, var(--fin-ink-muted));
   stroke: var(--fin-bg);
   stroke-width: 1.5;
 }
 
-/* The last value on the axis: series fill, chart badge ink, 16px tall, square like every
-   price-axis badge. */
-.fin-value-badge {
-  background: var(--s, var(--fin-ink-muted));
-  border-radius: 0;
-  color: var(--chart-badge-ink);
-  font-size: var(--type-label-dense-size);
-  height: 16px;
-  letter-spacing: var(--type-micro-cap-tracking);
-  line-height: 16px;
-  padding: 0 6px;
+/* The last value on the axis, as TradingView's lightweight chart draws it (re-measured
+   2026-11-08, SPY, both themes): the series fill with the chart badge ink, 12px text 10 from the
+   plot edge and 6 before the badge's end, 17 tall (top, height and width set inline), square at
+   the plot and rounded 2 outside. The fill is an SVG path under the text (buildFundBadgePath),
+   whose corners anti-alias as TradingView's canvas roundRect does; a border-radius does not. It
+   is painted over the axis labels, and the axis column clips it at the plot's top and bottom. */
+.fin-value-axis {
+  overflow: hidden;
   pointer-events: none;
   position: absolute;
+  top: 0;
+}
+
+.fin-value-badge {
+  color: var(--chart-badge-ink);
+  font-size: var(--type-control-light-size);
+  isolation: isolate;
+  left: 0;
+  letter-spacing: 0;
+  padding: 0 6px 0 10px;
+  position: absolute;
   white-space: nowrap;
+}
+
+.fin-value-badge-fill {
+  display: block;
+  fill: var(--s, var(--fin-ink-muted));
+  left: 0;
+  position: absolute;
+  top: 0;
+  z-index: -1;
 }
 
 .fin-series-tip {
@@ -18595,30 +18881,46 @@ button.fin-fact-label:focus-visible {
   .fin-stat-value {
     font-size: var(--type-body-strong-size);
   }
-}
 
-/* Phone (≤767), TradingView's phone Holdings and Returns (measured 2026-10-19): the table scrolls
-   sideways under a frozen first column with the seam shade. Holdings: a 160px Symbol column and
-   three 140px figure columns; the column shows the logo and the ticker, the name stays for screen
-   readers, and a row without a ticker shows its name. Returns: a 200px label column and six 144px
-   periods (1,064), the label centred in its stretched cell. */
-@media (max-width: 767px) {
-  .fin-dtable.is-holdings {
-    --cols: 160px repeat(3, 140px);
-    overflow-x: auto;
+  .fin-stat.is-narrow-only {
+    display: block;
   }
 
+  .fin-stat.is-wide-only {
+    display: none;
+  }
+
+  .fin-dtable.is-holdings {
+    --holdings-cell-min: 140px;
+    --holdings-symbol: 160px;
+  }
+
+  /* The Symbol column shows the logo and the ticker; the name stays for screen readers, and a row
+     without a ticker shows its name. */
+  .fin-dtable.is-holdings .fin-ticker + .name {
+    clip-path: inset(50%);
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    position: absolute;
+    white-space: nowrap;
+    width: 1px;
+  }
+}
+
+/* Phone (≤767), TradingView's phone Returns (measured 2026-10-19): the table scrolls sideways under
+   a frozen 200px label column with the seam shade, then six 144px periods (1,064), the label
+   centred in its stretched cell. */
+@media (max-width: 767px) {
   .fin-dtable.is-returns {
     --cols: 200px repeat(6, 144px);
     overflow-x: auto;
   }
 
-  .fin-dtable.is-holdings > .fin-drow,
   .fin-dtable.is-returns > .fin-drow {
     width: max-content;
   }
 
-  .fin-dtable.is-holdings > .fin-drow > :first-child,
   .fin-dtable.is-returns > .fin-drow > :first-child {
     align-self: stretch;
     background: var(--fin-bg);
@@ -18631,20 +18933,6 @@ button.fin-fact-label:focus-visible {
   .fin-dtable.is-returns > .fin-drow > :first-child {
     align-items: center;
     display: flex;
-  }
-
-  .fin-dtable.is-holdings.is-hoverable > .fin-drow:not(.fin-dhead):hover > :first-child {
-    background: var(--fin-row-hover);
-  }
-
-  .fin-dtable.is-holdings .fin-ticker + .name {
-    clip-path: inset(50%);
-    height: 1px;
-    margin: 0;
-    overflow: hidden;
-    position: absolute;
-    white-space: nowrap;
-    width: 1px;
   }
 
   /* The sunburst draws its 320 × 344 box at 200 × 215 (× 0.625), as TradingView's phone page
