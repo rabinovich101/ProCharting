@@ -1205,7 +1205,8 @@ test('200: overview card states for an industrial filer, a bank and a multi-clas
 
 test('200: dividends answers the FY table of the Dividends tab, newest fiscal years', async (context) => {
   await withEnv(configured, async () => {
-    for (const file of ['aapl', 'ko']) {
+    // NVDA's years end in late January: the tab labels them in TradingView's numbering.
+    for (const file of ['aapl', 'ko', 'nvda']) {
       const response = loadReadyFixture(file);
       const tab = buildDividendsTabModel({
         response,
@@ -1272,6 +1273,15 @@ test('200: dividends answers the FY table of the Dividends tab, newest fiscal ye
     assert.deepEqual(
       payout?.values.map((value) => Number(value.toFixed(2))),
       [74.62, 80.23, 74.52, 78.83, 67.13],
+    );
+    // The label is the screen's and the id SEC's: NVDA's FY2026 reads "2025".
+    mockRoute(context, json(200, loadReadyFixture('nvda')));
+    const nvda = readData(
+      await getFinancials({ symbol: 'NVDA', section: 'dividends' }, FIXTURE_NOW_MS),
+    );
+    assert.deepEqual(
+      (nvda.columns as { id: string; label: string }[]).at(-1),
+      { id: 'FY2026', label: '2025', periodEnd: '2026-01-25' },
     );
   });
 });
@@ -1576,6 +1586,18 @@ test("200: KO's statistics carry the screen's SEC-lag note", async (context) => 
       await getFinancials({ symbol: 'AAPL', section: 'statistics' }, FIXTURE_NOW_MS),
     );
     assert.deepEqual(aapl.notes, []);
+
+    // The label is the one the note would name (`readLatestSecPeriod`), in TradingView's
+    // numbering, and the id SEC's: NVDA's 2027-Q2 reads "Q2 '26".
+    mockRoute(context, json(200, loadReadyFixture('nvda')));
+    const nvda = readData(
+      await getFinancials({ symbol: 'NVDA', section: 'statistics' }, FIXTURE_NOW_MS),
+    );
+    assert.deepEqual(nvda.currentPeriod, {
+      id: '2027-Q2',
+      label: "Q2 '26",
+      periodEnd: '2026-07-26',
+    });
   });
 });
 

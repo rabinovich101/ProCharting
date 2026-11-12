@@ -447,6 +447,8 @@ must leave the chart exactly as it was on Back.
     `badge`, drawn plain on the tabs: BRK.B's EPS rows; free float, employees, shareholders; the
     forward rows; a multi-class issuer's weighted-share rows). `omittedRows` lists those rows by
     id, never their values. The Overview's TradingView cards are left out.
+  - Column labels are the screen's, TradingView's numbering, and ids SEC's: NVDA's dividends
+    column `FY2026` reads "2025" and its statistics `currentPeriod` `2027-Q2` reads "Q2 '26".
   - TradingView's documents are read only to withhold SEC figures as the screen does and to
     choose `omittedRows`. In a split window (MNST) the share-based figures are null where the
     screen shows —, Valuation ratios (and a payer's Dividend history and dividends section)

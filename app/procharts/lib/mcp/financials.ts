@@ -42,7 +42,8 @@ import {
 } from '@/features/financials/lib/overview/overview-sec';
 import {
   buildStatementTableModel,
-  formatQuarterLabel,
+  findTradingViewYearShift,
+  formatSecPeriodLabel,
   listPeriodModes,
 } from '@/features/financials/lib/statement-view-model';
 import {
@@ -887,16 +888,24 @@ const answerStatistics = (
     nowMs,
   );
   // The period Current reads (`readLatestSecPeriod`): the SEC inputs' periods are the statements'.
-  const latestQuarter = response.statements?.periods.quarterly.at(-1);
-  const latestYear = response.statements?.periods.annual.at(-1);
+  // Its label is the one that names it on screen, in TradingView's numbering (NVDA's 2027-Q2
+  // reads "Q2 '26").
+  const { statements } = response;
+  const latestQuarter = statements?.periods.quarterly.at(-1);
+  const latestYear = statements?.periods.annual.at(-1);
+  const yearShift = statements ? findTradingViewYearShift(statements) : 0;
   const currentPeriod = latestQuarter
     ? {
         id: latestQuarter.id,
-        label: formatQuarterLabel(latestQuarter),
+        label: formatSecPeriodLabel(latestQuarter, 'quarterly', yearShift),
         periodEnd: latestQuarter.end,
       }
     : latestYear
-      ? { id: latestYear.id, label: String(latestYear.fiscalYear), periodEnd: latestYear.end }
+      ? {
+          id: latestYear.id,
+          label: formatSecPeriodLabel(latestYear, 'annual', yearShift),
+          periodEnd: latestYear.end,
+        }
       : null;
 
   const indexes = pickColumnIndexes(
@@ -1219,9 +1228,10 @@ const answerDividends = (
   }
   const count = request.periodCount ?? DEFAULT_FINANCIALS_PERIODS.annual;
   const first = Math.max(history.periods.length - count, 0);
-  const columns = history.periods.slice(first).map((period) => ({
+  // The tab's labels (`history.columns`, aligned to `periods`): NVDA's FY2026 reads "2025".
+  const columns = history.periods.slice(first).map((period, index) => ({
     id: period.id,
-    label: String(period.fiscalYear),
+    label: history.columns[first + index].label,
     periodEnd: period.end,
   }));
   const valuesById: Record<string, (number | null)[]> = {

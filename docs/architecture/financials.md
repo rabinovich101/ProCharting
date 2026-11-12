@@ -2461,6 +2461,9 @@ and `chartEarningsRequests` log; otherwise `signInAsTestUser` answers them "no d
 - **Labels.** A column's `label` is the screen's, TradingView's numbering (`formatSecPeriodLabel`),
   and its `id` stays SEC's, so for a fiscal year ending 8 January to 7 June the label is one year
   behind the id: NVDA's `FY2026` reads `2025` and its `2027-Q2` reads `Q2 '26`. Join on `id`.
+  The dividends columns take the Dividends tab's labels (`resolveDividendHistory`'s `columns`),
+  and the statistics `currentPeriod` the label its SEC-lag note would print; both are pinned on
+  NVDA in `mcp-financials.test.mts` (2026-11-12, after the W6 rebase onto #708).
 - **Source rule (decision 3: forbid).** `get_financials` relays nothing from TradingView: no value
   of TradingView's and no figure computed from one is sent. Since 2026-11-08 (todo.md, Decisions)
   it reads TradingView's documents for two things only: to withhold SEC figures exactly as the
