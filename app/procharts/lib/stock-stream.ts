@@ -10,6 +10,12 @@ export interface CanonicalStockCandle {
 export interface StockStreamSubscription {
   symbol: string;
   timeframe: string;
+  /**
+   * Present only for an extended-hours series. Not `session`: SSE `session` events already use
+   * that field for the market phase (pre/regular/post/closed), and every event spreads its
+   * subscription, so the two would collide on one payload.
+   */
+  tradingHours?: 'extended';
 }
 
 export interface CanonicalStockBarsDelta {
@@ -19,8 +25,19 @@ export interface CanonicalStockBarsDelta {
 
 export const STOCK_STREAM_POLL_MS = 10_000;
 
-export const stockSeriesKey = ({ symbol, timeframe }: StockStreamSubscription): string =>
-  `${symbol}\u0000${timeframe}`;
+// A regular key stays exactly what it was, so every map keyed by it is unchanged.
+export const stockSeriesKey = ({ symbol, timeframe, tradingHours }: StockStreamSubscription): string =>
+  tradingHours === 'extended'
+    ? `${symbol}\u0000${timeframe}\u0000extended`
+    : `${symbol}\u0000${timeframe}`;
+
+/**
+ * `SYM|TF`, or `SYM|TF|extended`. A relay that predates extended hours splits a token at its last
+ * `|`, so it reads `SYM|TF` as the symbol, which fails its symbol check, and drops the series
+ * instead of serving regular bars under an extended pane.
+ */
+const stockSeriesToken = ({ symbol, timeframe, tradingHours }: StockStreamSubscription): string =>
+  tradingHours === 'extended' ? `${symbol}|${timeframe}|extended` : `${symbol}|${timeframe}`;
 
 export const createStockStreamSearchParams = (
   subscriptions: readonly StockStreamSubscription[],
@@ -33,7 +50,7 @@ export const createStockStreamSearchParams = (
   );
   const params = new URLSearchParams();
   for (const subscription of series) {
-    params.append('series', `${subscription.symbol}|${subscription.timeframe}`);
+    params.append('series', stockSeriesToken(subscription));
   }
   params.set(
     'symbols',

@@ -11,6 +11,7 @@ const uiTime = Date.parse('2026-08-21T13:30:00Z');
 const uiPreviousTime = uiTime - 24 * 60 * 60 * 1000;
 const uiPreviousMinuteTime = uiTime - 60_000;
 let lakeCalls = 0;
+const lakeVenues: string[] = [];
 let lakeRefresh: 'fresh' | 'degraded' = 'fresh';
 /** The lake's true tail verdict, beside the token it collapses onto for older app images. */
 let lakeTailState: string | null = null;
@@ -21,6 +22,7 @@ globalThis.fetch = (async (input) => {
   const url = new URL(String(input));
   if (url.hostname === 'lake.example.test') {
     lakeCalls += 1;
+    lakeVenues.push(url.searchParams.get('venue') ?? '');
     assert.equal(url.searchParams.get('symbol'), 'UI');
     const interval = url.searchParams.get('interval');
     assert.ok(interval === '1d' || interval === '1m');
@@ -621,5 +623,27 @@ test('an empty session chart still reports a session', async () => {
     assert.match(body, /"type":"session"[^\n]*"symbol":"UI"/);
   } finally {
     yahooEmptyChart = false;
+  }
+});
+
+test('an extended series reads its own lake venue and every event names its session', async () => {
+  lakeVenues.length = 0;
+  const body = await readUntilBar(
+    await GET(
+      new Request('https://app.example.test/api/stocks/stream?series=UI%7C1m%7Cextended&symbols=UI'),
+    ),
+  );
+  assert.deepEqual(lakeVenues, ['stocks_extended']);
+  const messages = body
+    .split('\n\n')
+    .filter((event) => event.startsWith('data: '))
+    .map((event) => JSON.parse(event.slice('data: '.length)));
+  assert.deepEqual(messages.find((message) => message.type === 'subscribed')?.series, [
+    { symbol: 'UI', timeframe: '1m', tradingHours: 'extended' },
+  ]);
+  for (const type of ['bars', 'status']) {
+    const message = messages.find((candidate) => candidate.type === type);
+    assert.equal(message?.tradingHours, 'extended', type);
+    assert.equal(message?.timeframe, '1m', type);
   }
 });

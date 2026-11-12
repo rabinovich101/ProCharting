@@ -8482,3 +8482,126 @@ line.pc-fin-hatch { stroke: color-mix(in srgb, var(--s) 30%, var(--fin-bg)); str
 .pc-native-fin-fund-holdings-row:not(.is-head):hover, .pc-native-fin-fund-holdings-row.is-hover,
 .pc-native-fin-fund-holdings-row:not(.is-head):hover > :first-child, .pc-native-fin-fund-holdings-row.is-hover > :first-child { background: var(--fin-row-hover); }
 /* @native-fin-fund-end */
+
+/* ---------- session switch (RTH / ETH) and extended-hours shading ----------
+ * DESIGN.md § Session switch and § Extended-hours shading. The switch is chrome, so it takes
+ * the toolbar button's colours and the control voice; it sits in the pane's time-scale strip,
+ * which `.pc-session-strip` restates (38px, `--chart-axis-ink` ticks, a 63px price-scale
+ * corner holding the gear). The bands are canvas marks, so this is a CSS restatement of what the
+ * painter fills: one span per run of same-session bars, the plot's full height. */
+.pc-session-switch {
+  align-items: center;
+  background: color-mix(in srgb, var(--surface-1) 18%, transparent);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: color-mix(in srgb, var(--text-muted) 84%, var(--text-strong));
+  cursor: pointer;
+  display: inline-flex;
+  font-family: var(--font-ui);
+  font-size: var(--type-control-size);
+  font-weight: var(--type-control-weight);
+  height: 28px;
+  justify-content: center;
+  letter-spacing: var(--type-control-tracking);
+  line-height: var(--type-control-leading);
+  min-width: 44px;
+  outline: 0;
+  padding: 0 8px;
+  transition: background var(--motion-ui), color var(--motion-ui), border-color var(--motion-ui);
+  white-space: nowrap;
+}
+.pc-session-switch:hover,
+.pc-session-switch.is-hover {
+  background: var(--surface-2);
+  color: var(--text-strong);
+}
+.pc-session-switch.is-active,
+.pc-session-switch[aria-expanded="true"] {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  color: var(--text-strong);
+}
+.pc-session-switch:focus-visible,
+.pc-session-switch.is-focus {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+.pc-session-strip {
+  background: var(--chart-canvas-bottom);
+  border-top: 1px solid var(--border-subtle);
+  height: 38px;
+  position: relative;
+  width: 560px;
+}
+.pc-session-strip-tick {
+  color: var(--chart-axis-ink);
+  font-family: var(--font-ui);
+  font-size: 14px;
+  font-weight: 400;
+  position: absolute;
+  top: 9px;
+  transform: translateX(-50%);
+}
+.pc-session-strip > .pc-session-switch {
+  bottom: 4px;
+  position: absolute;
+  right: calc(63px + 6px);
+}
+.pc-session-strip-corner {
+  align-items: center;
+  border-left: 1px solid var(--border-subtle);
+  bottom: 0;
+  color: var(--text-muted);
+  display: flex;
+  justify-content: center;
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: 63px;
+}
+.pc-session-menu { min-width: 198px; }
+/* Keyboard focus shows over the row's own fill, the checked row's accent-soft included. */
+.pc-session-menu .pc-menu-item:focus-visible,
+.pc-session-menu .pc-menu-item.is-focus {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.pc-session-pane {
+  --pc-session-cell: 14px;
+  background: var(--chart-canvas-bottom);
+  border: 1px solid var(--border-subtle);
+  height: 180px;
+  overflow: hidden;
+  position: relative;
+  width: calc(32 * var(--pc-session-cell));
+}
+.pc-session-pane.is-indicator { height: 90px; }
+.pc-session-band {
+  bottom: 0;
+  position: absolute;
+  top: 0;
+}
+.pc-session-band.is-pre { background: var(--chart-session-pre); }
+.pc-session-band.is-post { background: var(--chart-session-post); }
+/* The wash over the plot colour it is painted on, as the canvas blends it. */
+.pc-session-band-swatch {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xs);
+  display: block;
+  height: 28px;
+  width: 56px;
+}
+.pc-session-band-swatch.is-pre {
+  background: linear-gradient(var(--chart-session-pre), var(--chart-session-pre)), var(--chart-canvas-bottom);
+}
+.pc-session-band-swatch.is-post {
+  background: linear-gradient(var(--chart-session-post), var(--chart-session-post)), var(--chart-canvas-bottom);
+}
+.pc-session-bar {
+  margin-left: 3px;
+  position: absolute;
+  width: calc(var(--pc-session-cell) - 6px);
+}
+.pc-session-bar.is-up { background: var(--chart-bull); }
+.pc-session-bar.is-down { background: var(--chart-bear); }
+.pc-session-bar.is-line { background: var(--accent); margin-left: 0; width: var(--pc-session-cell); }

@@ -1,6 +1,8 @@
 import { useMemo, type Dispatch, type SetStateAction } from 'react';
 
 import type { ChartStyle, StateUpdate } from '@/features/chart/state/chart-workspace-store';
+import { symbolHasExtendedTradingHours } from '@/features/chart/lib/extended-hours';
+import type { TradingHours } from '@/lib/trading-hours';
 import type { SymbolSearchOption } from '@/features/chart/types/market';
 import type {
   ChartSettingsState,
@@ -14,6 +16,8 @@ import { buildChartTimezoneOptions } from '../lib/timezones';
 import { CHART_STYLE_OPTIONS } from '../data/chart-style-options';
 import { LAST_PRICE_LINE_WIDTHS } from '../data/price-scale-options';
 import { PALETTES } from '../lib/palettes';
+
+const SESSION_UNAVAILABLE_REASON = 'Extended hours are available for US stocks.';
 
 const SETTINGS_TABS: Array<{ id: SettingsTab; label: string }> = [
   { id: 'symbol', label: 'Symbol' },
@@ -44,9 +48,14 @@ interface ChartSettingsDialogProps {
   formatSymbol: (symbol: string, options?: readonly SymbolSearchOption[]) => string;
   /** Rendered as text only, so the `FeedStatus` union stays parked in `ChartWorkspace`. */
   activeFeedStatus: string;
-  /** Structurally narrowed from `ChartPaneState`: the dialog reads one field off it. */
-  activePane: { priceScaleAppearance: PriceScaleAppearance };
+  /** Structurally narrowed from `ChartPaneState`: the dialog reads these fields off it. */
+  activePane: {
+    priceScaleAppearance: PriceScaleAppearance;
+    symbol: string;
+    tradingHours: TradingHours;
+  };
   activePaneIndex: number;
+  setPaneTradingHours: (paneIndex: number, tradingHours: TradingHours) => void;
   setPriceScaleAppearanceValue: (
     paneIndex: number,
     key: PriceScaleAppearanceToggle,
@@ -84,10 +93,12 @@ export function ChartSettingsDialog({
   activeFeedStatus,
   activePane,
   activePaneIndex,
+  setPaneTradingHours,
   setPriceScaleAppearanceValue,
   setLastPriceLineStyle,
   closeHeaderOverlays,
 }: ChartSettingsDialogProps) {
+  const activePaneHasExtendedHours = symbolHasExtendedTradingHours(activePane.symbol);
   // Offsets are read when the dialog mounts rather than at module load, so a tab left open
   // across a DST changeover relabels its rows the next time Settings is opened.
   const timezoneOptions = useMemo(
@@ -177,6 +188,33 @@ export function ChartSettingsDialog({
                   <span className="setting-row static-setting">
                     <span>Data modification</span>
                     <small>Off</small>
+                  </span>
+                  {/* The active pane's session. It stays enabled on 1D and longer, where the
+                      choice applies again on an intraday timeframe, and disables only for a
+                      symbol that has no extended hours. */}
+                  <label
+                    className="setting-row static-setting"
+                    data-disabled={!activePaneHasExtendedHours}
+                    title={activePaneHasExtendedHours ? undefined : SESSION_UNAVAILABLE_REASON}
+                  >
+                    <span>Session</span>
+                    <select
+                      className="setting-select"
+                      disabled={!activePaneHasExtendedHours}
+                      aria-describedby={
+                        activePaneHasExtendedHours ? undefined : 'session-unavailable-note'
+                      }
+                      value={activePaneHasExtendedHours ? activePane.tradingHours : 'regular'}
+                      onChange={(event) =>
+                        setPaneTradingHours(activePaneIndex, event.target.value as TradingHours)
+                      }
+                    >
+                      <option value="regular">Regular</option>
+                      <option value="extended">Extended</option>
+                    </select>
+                  </label>
+                  <span id="session-unavailable-note" className="sr-only">
+                    {SESSION_UNAVAILABLE_REASON}
                   </span>
                   <span className="setting-row static-setting">
                     <span>Precision</span>

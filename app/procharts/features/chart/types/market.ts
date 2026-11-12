@@ -1,3 +1,5 @@
+import type { TradingHours } from '@/lib/trading-hours';
+
 export interface Candle {
   time: number;
   open: number;
@@ -23,6 +25,11 @@ export interface MarketCandleRequest {
    * recording it would leave the next load replaying a useless window.
    */
   openingLoad?: boolean;
+  /**
+   * `extended` reads a US stock's pre- and post-market bars as well. Callers pass the pane's
+   * effective hours (`getEffectiveTradingHours`), so it is never set where the route has none.
+   */
+  tradingHours?: TradingHours;
   signal?: AbortSignal;
 }
 

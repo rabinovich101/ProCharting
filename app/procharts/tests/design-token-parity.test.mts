@@ -81,6 +81,13 @@ assertColour('fin-ink-muted', 2, EARNINGS_MARKER_COLORS.neutral.light, 'EARNINGS
 assertColour('chart-canvas-bottom', 1, PALETTES.dark.canvasBottom, 'PALETTES.dark.canvasBottom');
 assertColour('chart-canvas-bottom', 2, PALETTES.light.canvasBottom, 'PALETTES.light.canvasBottom');
 
+// ---- extended-hours shading ----------------------------------------------------------
+// TradingView's pre-market orange and post-market blue at 8%, the same in both themes.
+assertColour('chart-session-pre', 1, PALETTES.dark.sessionPreMarket, 'PALETTES.dark.sessionPreMarket');
+assertColour('chart-session-post', 1, PALETTES.dark.sessionPostMarket, 'PALETTES.dark.sessionPostMarket');
+assert.equal(PALETTES.light.sessionPreMarket, PALETTES.dark.sessionPreMarket, 'the pre-market band must not be themed');
+assert.equal(PALETTES.light.sessionPostMarket, PALETTES.dark.sessionPostMarket, 'the post-market band must not be themed');
+
 // ---- badge geometry ---------------------------------------------------------------
 assert.equal(
   readToken('chart-axis-badge-height'),

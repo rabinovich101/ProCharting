@@ -17,6 +17,7 @@ import {
   type StockCandleSnapshotIdentity,
 } from '@/lib/stock-candle-snapshot-cache';
 import { apiErrorResponse } from '@/lib/api-error';
+import { effectiveTradingHours, isTradingHours, type TradingHours } from '@/lib/trading-hours';
 import { isSupportedStockInterval, isValidStockSymbol, normalizeStockSymbol } from './_lib';
 
 export const runtime = 'nodejs';
@@ -40,6 +41,7 @@ const STALE_SNAPSHOT_REFRESH_GRACE_MS = 1_500;
 
 interface CurrentStockRefreshResult {
   candles: unknown[];
+  session: TradingHours;
   refresh: LakeRefreshState;
   /** The lake's own verdict, echoed for diagnosis only. Never branched on. */
   tailState: string | null;
@@ -105,6 +107,7 @@ const refreshCurrentStockSnapshot = (
     const confirmedAt = confirmationProven ? Date.now() : (snapshot?.confirmedAt ?? null);
     return {
       candles,
+      session: identity.session,
       refresh: lakeResult.refresh,
       tailState: lakeResult.tailState,
       confirmedAt,
@@ -134,6 +137,7 @@ const candleHeaders = ({
   confirmed,
   refresh,
   candles,
+  session,
   confirmedAt = null,
   tailState = null,
 }: {
@@ -142,10 +146,14 @@ const candleHeaders = ({
   confirmed: boolean;
   refresh: LakeRefreshState;
   candles: readonly unknown[];
+  session: TradingHours;
   confirmedAt?: number | null;
   tailState?: string | null;
 }) => ({
   'Cache-Control': 'no-store',
+  // The session these rows belong to. An older route ignores `session` and answers regular
+  // bars, so the chart paints a reply as extended hours only when this says `extended`.
+  'X-Candle-Session': session,
   ...(ageMs === null ? {} : { 'X-Candle-Age-Ms': String(Math.max(0, Math.floor(ageMs))) }),
   'X-Candle-Cache': cache,
   'X-Candle-Confirmed': String(confirmed),
@@ -208,6 +216,7 @@ const staleSnapshotResponse = (
       // window; reporting `degraded` beside a confirmation would contradict it.
       refresh: confirmed ? 'fresh' : 'degraded',
       candles,
+      session: snapshot.identity.session,
       confirmedAt: snapshot.confirmedAt,
     }),
   });
@@ -233,6 +242,7 @@ const refreshedResponse = (refreshed: CurrentStockRefreshResult, limit: number) 
       refresh: refreshed.refresh,
       tailState: refreshed.tailState,
       candles,
+      session: refreshed.session,
       confirmedAt: refreshed.confirmedAt,
     }),
   });
@@ -298,6 +308,13 @@ export async function GET(request: Request) {
   if (!isSupportedStockInterval(interval)) {
     return apiErrorResponse('Invalid stock interval.', 400);
   }
+  const requestedSession = searchParams.get('session');
+  if (requestedSession !== null && !isTradingHours(requestedSession)) {
+    return apiErrorResponse('Invalid stock session.', 400);
+  }
+  // Extended hours only for a US listing on an intraday interval; anything else reads its
+  // regular series and says so in `X-Candle-Session`.
+  const tradingHours = effectiveTradingHours(requestedSession ?? 'regular', symbol, interval);
 
   let endTime: number;
   try {
@@ -313,7 +330,7 @@ export async function GET(request: Request) {
   );
 
   const historicalRequest = searchParams.get('endTime') !== null;
-  const venue = lakeVenueForSymbol(symbol);
+  const venue = lakeVenueForSymbol(symbol, tradingHours);
   if (historicalRequest) {
     // Pagination remains an authoritative lake read and never enters or falls
     // back to the current-tail snapshot cache.
@@ -334,6 +351,7 @@ export async function GET(request: Request) {
           confirmed: false,
           refresh: 'not-requested',
           candles: lakeCandles,
+          session: tradingHours,
         }),
       });
     }
@@ -344,7 +362,12 @@ export async function GET(request: Request) {
   const confirmationRequested = searchParams.get('confirm') === 'true';
   const partialBootstrapRequested =
     !confirmationRequested && searchParams.get('partial') === 'true';
-  const identity = createStockCandleSnapshotIdentity({ venue, symbol, interval });
+  const identity = createStockCandleSnapshotIdentity({
+    venue,
+    symbol,
+    interval,
+    session: tradingHours,
+  });
   // Redis/L1 lookup and the canonical lake refresh are independent. Starting
   // them together avoids a cold-cache Redis -> lake waterfall; a cache hit can
   // still return immediately while `after()` keeps this same refresh alive.
@@ -437,6 +460,7 @@ export async function GET(request: Request) {
       confirmed: false,
       refresh: 'degraded',
       candles: [],
+      session: tradingHours,
     }),
   });
 }

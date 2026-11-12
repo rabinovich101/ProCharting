@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Session switch — ProCharting DS</title>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300..900&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../../tokens.css" />
+<link rel="stylesheet" href="../preview.css" />
+<style>
+  .strip-stack { display: grid; gap: 18px; }
+  .strip-stack figure { display: grid; gap: 6px; margin: 0; }
+  .menu-stage { align-items: end; display: flex; gap: 32px; flex-wrap: wrap; }
+</style>
+</head>
+<body class="spec-page">
+  <header class="spec-header">
+    <div><span class="crumb">Components</span><h1>Session switch (RTH / ETH)</h1></div>
+    <button class="pc-btn-toolbar" data-theme-toggle type="button">◑ Light</button>
+  </header>
+
+  <section class="spec-section" id="time-scale">
+    <h2>In the time-scale strip — bottom right of the plot, beside the price-scale corner</h2>
+    <div class="strip-stack">
+      <figure>
+        <div class="pc-session-strip">
+          <span class="pc-session-strip-tick" style="left: 12%">29</span>
+          <span class="pc-session-strip-tick" style="left: 34%">Nov</span>
+          <span class="pc-session-strip-tick" style="left: 56%">3</span>
+          <span class="pc-session-strip-tick" style="left: 78%">4</span>
+          <button class="pc-session-switch" type="button" aria-haspopup="menu" aria-label="RTH: Regular trading hours, pane 1" title="Regular trading hours">RTH</button>
+          <span class="pc-session-strip-corner" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+          </span>
+        </div>
+        <span class="spec-tag">rest, regular hours &mdash; <code>RTH</code>; the tick labels stop short of the switch</span>
+      </figure>
+      <figure>
+        <div class="pc-session-strip">
+          <span class="pc-session-strip-tick" style="left: 12%">29</span>
+          <span class="pc-session-strip-tick" style="left: 34%">Nov</span>
+          <span class="pc-session-strip-tick" style="left: 56%">3</span>
+          <span class="pc-session-strip-tick" style="left: 78%">4</span>
+          <button class="pc-session-switch" type="button" aria-haspopup="menu" aria-label="ETH: Extended trading hours, pane 1" title="Extended trading hours">ETH</button>
+          <span class="pc-session-strip-corner" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+          </span>
+        </div>
+        <span class="spec-tag">rest, extended hours &mdash; <code>ETH</code></span>
+      </figure>
+    </div>
+    <div class="spec-row">
+      <div class="spec-item"><button class="pc-session-switch" type="button">ETH</button><span class="spec-tag">rest</span></div>
+      <div class="spec-item"><button class="pc-session-switch is-hover" type="button">ETH</button><span class="spec-tag">hover &mdash; <code>--surface-2</code></span></div>
+      <div class="spec-item"><button class="pc-session-switch is-active" type="button" aria-expanded="true">ETH</button><span class="spec-tag">menu open &mdash; <code>--accent-soft</code> + 40% accent hairline</span></div>
+      <div class="spec-item"><button class="pc-session-switch is-focus" type="button">ETH</button><span class="spec-tag">keyboard focus &mdash; <code>--focus-ring</code></span></div>
+    </div>
+    <p class="spec-note">
+      One switch per pane, shown only while the pane can show extended hours: a US stock on an
+      intraday timeframe. TradingView hides its switch on 1D and above and for symbols without
+      extended hours, so this one is not drawn there rather than disabled. It sits in the time-scale
+      strip, right-aligned 6px left of the price-scale column and on the gear's line (bottom 4px,
+      28px tall and at least 44px wide, so RTH and ETH share one box, in the 38px strip; the 31px
+      compact strip keeps the same box). The strip's tick
+      labels are laid out short of it. Chrome type (<code>{typography.control}</code>), the
+      toolbar button's colours, <code>{rounded.sm}</code>. Alt+Shift+E toggles the active pane, as on
+      TradingView.
+    </p>
+  </section>
+
+  <section class="spec-section" id="menu">
+    <h2>Menu &mdash; opens upward, right edge on the switch's right edge</h2>
+    <div class="menu-stage">
+      <div class="spec-item">
+        <div class="pc-menu pc-session-menu" role="menu" aria-label="Session">
+          <div class="pc-menu-eyebrow">Session</div>
+          <button class="pc-menu-item" role="menuitemradio" aria-checked="false" type="button"><span class="pc-menu-check"></span><span class="pc-menu-label">Regular</span></button>
+          <button class="pc-menu-item is-active" role="menuitemradio" aria-checked="true" type="button"><span class="pc-menu-check"></span><span class="pc-menu-label">Extended</span></button>
+        </div>
+        <span class="spec-tag">extended selected</span>
+      </div>
+      <div class="spec-item">
+        <div class="pc-menu pc-session-menu" role="menu" aria-label="Session">
+          <div class="pc-menu-eyebrow">Session</div>
+          <button class="pc-menu-item is-active" role="menuitemradio" aria-checked="true" type="button"><span class="pc-menu-check"></span><span class="pc-menu-label">Regular</span></button>
+          <button class="pc-menu-item is-hover" role="menuitemradio" aria-checked="false" type="button"><span class="pc-menu-check"></span><span class="pc-menu-label">Extended</span></button>
+        </div>
+        <span class="spec-tag">regular selected, Extended hovered</span>
+      </div>
+      <div class="spec-item">
+        <div class="pc-menu pc-session-menu" role="menu" aria-label="Session">
+          <div class="pc-menu-eyebrow">Session</div>
+          <button class="pc-menu-item is-active is-focus" role="menuitemradio" aria-checked="true" type="button"><span class="pc-menu-check"></span><span class="pc-menu-label">Regular</span></button>
+          <button class="pc-menu-item" role="menuitemradio" aria-checked="false" type="button"><span class="pc-menu-check"></span><span class="pc-menu-label">Extended</span></button>
+        </div>
+        <span class="spec-tag">opened from the keyboard: focus on the checked row, <code>--focus-ring</code> inset over its fill</span>
+      </div>
+    </div>
+    <p class="spec-note">
+      The existing <code>menu</code>, <code>menu-eyebrow</code> and <code>menu-item</code> recipes,
+      with the check column. TradingView's third row, <em>24 hours</em>, is left out: it needs an
+      overnight feed the data plan does not carry. Keyboard focus is a 2px inset focus ring, which
+      shows over the checked row's fill. The menu opens upward; when it does not fit there and
+      there is more room below (a short top-row pane), it opens below. It stays 8px inside the
+      viewport and below the top bar, as the price-scale menu does.
+    </p>
+  </section>
+
+  <section class="spec-section" id="settings">
+    <h2>Settings &rsaquo; Symbol &rsaquo; Session</h2>
+    <div class="spec-row">
+      <div class="spec-item">
+        <div class="pc-settings-row is-split">
+          <span>Session</span>
+          <select class="pc-settings-select"><option>Regular</option><option>Extended</option></select>
+        </div>
+        <span class="spec-tag">rest</span>
+      </div>
+      <div class="spec-item">
+        <div class="pc-settings-row is-split">
+          <span>Session</span>
+          <select class="pc-settings-select is-focus"><option>Extended</option></select>
+        </div>
+        <span class="spec-tag">focus</span>
+      </div>
+      <div class="spec-item">
+        <div class="pc-settings-row is-split is-disabled" title="Extended hours are available for US stocks">
+          <span>Session</span>
+          <select class="pc-settings-select" disabled aria-describedby="session-unavailable-note"><option>Regular</option></select>
+          <span id="session-unavailable-note" hidden>Extended hours are available for US stocks.</span>
+        </div>
+        <span class="spec-tag">disabled &mdash; the active pane's symbol has no extended hours (native tooltip and a screen-reader note give the reason)</span>
+      </div>
+    </div>
+    <p class="spec-note">
+      The row sets the active pane, like the switch, and sits above Precision as TradingView's
+      Session leads its data modification group. It stays enabled on 1D and above: the choice is
+      kept and applies again on an intraday timeframe. A dependent row disables rather than
+      disappears; its reason is the row's native tooltip and an <code>aria-describedby</code> note,
+      as for the price-line rows.
+    </p>
+  </section>
+
+  <script src="../preview.js"></script>
+</body>
+</html>

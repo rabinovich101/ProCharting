@@ -36,8 +36,10 @@ and the derived market breadth symbols. Paths under `app/`, `features/`, `lib/`,
   (`app/api/stocks/session-chart.ts`), a short cache that also shares the in-flight promise, so a
   charted plus watchlisted symbol costs one request. An empty chart still reports its session.
 - The relay emits one `session` event per symbol per poll. Extended prints feed only the session
-  quote and never enter the stored series. Plotting extended-hours candles (TradingView's ETH
-  toggle) is deliberately out of scope.
+  quote and never enter a regular series. Extended-hours candles (TradingView's ETH) are a series of
+  their own, `stocks_extended` in the lake, read with `session=extended`
+  ([chart-data-loading.md](chart-data-loading.md#extended-trading-hours-sessionextended)); the
+  watchlist and the session quote stay on regular hours.
 - Browser: `stockSessions` (keyed by bare ticker) feeds the legend glyph and chip; right-bar details
   prefer it and fall back to the snapshot. The relay covers only charted symbols, so watchlist row
   glyphs (marker column) read the snapshot `session` and the opt-in Ext% column reads `extended=1`

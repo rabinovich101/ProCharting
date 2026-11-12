@@ -265,3 +265,30 @@ test('legacy one-minute bars replace 1m rows and roll into larger panes', () => 
   assert.equal(hourly.candles[0]?.time, sessionAnchoredHour.time);
   assert.equal(hourly.candles[0]?.close, withinHour.close);
 });
+
+test('an extended series rides a third token segment, only where extended hours exist', async () => {
+  const { isValidStockSymbol, normalizeStockSymbol } = await import('../app/api/stocks/_lib.ts');
+  const params = createStockStreamSearchParams([
+    { symbol: 'UI', timeframe: '5m', tradingHours: 'extended' },
+    { symbol: 'UI', timeframe: '5m' },
+  ]);
+  assert.deepEqual(params.getAll('series'), ['UI|5m', 'UI|5m|extended']);
+  assert.equal(params.get('symbols'), 'UI');
+
+  const url = new URL(`https://example.test/api/stocks/stream?${params}`);
+  // No extended hours on a daily series or a foreign listing; a third segment means only that.
+  for (const series of ['UI|1d|extended', 'VOD.L|5m|extended', 'UI|5m|overnight', 'UI|5m|extended|x']) {
+    url.searchParams.append('series', series);
+  }
+  assert.deepEqual(parseStockStreamSubscriptions(url), [
+    { symbol: 'UI', timeframe: '5m' },
+    { symbol: 'UI', timeframe: '5m', tradingHours: 'extended' },
+  ]);
+  assert.notEqual(
+    stockSeriesKey({ symbol: 'UI', timeframe: '5m' }),
+    stockSeriesKey({ symbol: 'UI', timeframe: '5m', tradingHours: 'extended' }),
+  );
+  // A relay that predates the segment split each token at its last `|`: the symbol it reads,
+  // `UI|5m`, fails its symbol check, so it drops the series instead of serving regular bars.
+  assert.equal(isValidStockSymbol(normalizeStockSymbol('UI|5m')), false);
+});

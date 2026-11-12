@@ -23,6 +23,8 @@ export const PALETTES: Record<ThemeName, Palette> = {
     line: '#9dc1f5',
     ma: '#fae07a',
     volume: 'rgba(121, 98, 140, 0.34)',
+    sessionPreMarket: 'rgba(255, 152, 0, 0.08)',
+    sessionPostMarket: 'rgba(41, 98, 255, 0.08)',
   },
   light: {
     canvasTop: '#ffffff',
@@ -42,5 +44,7 @@ export const PALETTES: Record<ThemeName, Palette> = {
     line: '#422082',
     ma: '#9a6b00',
     volume: 'rgba(121, 98, 140, 0.22)',
+    sessionPreMarket: 'rgba(255, 152, 0, 0.08)',
+    sessionPostMarket: 'rgba(41, 98, 255, 0.08)',
   },
 };

@@ -2,6 +2,7 @@ import { readApiErrorMessage } from '@/lib/api-error';
 import type { MarketBreadthUniverseId } from '@/lib/market-breadth';
 import { YAHOO_SEED_ASSET_CLASS } from '@/lib/marketCatalog';
 import { logProjectEvent } from '@/lib/project-logger';
+import type { TradingHours } from '@/lib/trading-hours';
 
 // Client for the self-hosted market-data lake (services/market-data).
 // `null` means the lake was not able to answer. Stock OHLCV callers fail closed;
@@ -10,7 +11,13 @@ import { logProjectEvent } from '@/lib/project-logger';
 const MARKET_DATA_URL = process.env.MARKET_DATA_URL?.replace(/\/+$/, '');
 const LAKE_TIMEOUT_MS = Number(process.env.MARKET_DATA_TIMEOUT_MS ?? 14_000) || 14_000;
 
-export type LakeVenue = 'stocks' | 'indices' | 'forex' | 'commodities' | 'bonds';
+export type LakeVenue =
+  | 'stocks'
+  | 'indices'
+  | 'forex'
+  | 'commodities'
+  | 'bonds'
+  | 'stocks_extended';
 
 const LAKE_VENUES: ReadonlySet<string> = new Set<LakeVenue>([
   'stocks',
@@ -18,6 +25,7 @@ const LAKE_VENUES: ReadonlySet<string> = new Set<LakeVenue>([
   'forex',
   'commodities',
   'bonds',
+  'stocks_extended',
 ]);
 
 export const isLakeVenue = (value: string): value is LakeVenue => LAKE_VENUES.has(value);
@@ -31,8 +39,22 @@ export const isLakeVenue = (value: string): value is LakeVenue => LAKE_VENUES.ha
 // The seed catalog is consulted first because the symbol shape cannot carry the answer: `=F` is
 // shared by GC=F (a commodity) and ZN=F (a bond future), and DX-Y.NYB has no suffix at all.
 // Anything unseeded keeps the original rule, so all ~12,690 equities and indices are unaffected.
-export const lakeVenueForSymbol = (symbol: string): LakeVenue =>
-  YAHOO_SEED_ASSET_CLASS.get(symbol.toUpperCase()) ?? (symbol.startsWith('^') ? 'indices' : 'stocks');
+//
+// A US stock's extended-hours series is a partition of its own, `stocks_extended`. Only a caller
+// that serves extended hours passes `extended`, after `effectiveTradingHours` has allowed it; the
+// lake refuses the venue outright when it predates it, so a skewed deploy fails closed rather
+// than serving regular bars as extended ones.
+export function lakeVenueForSymbol(symbol: string): Exclude<LakeVenue, 'stocks_extended'>;
+export function lakeVenueForSymbol(symbol: string, tradingHours: TradingHours): LakeVenue;
+export function lakeVenueForSymbol(
+  symbol: string,
+  tradingHours: TradingHours = 'regular',
+): LakeVenue {
+  const venue =
+    YAHOO_SEED_ASSET_CLASS.get(symbol.toUpperCase()) ??
+    (symbol.startsWith('^') ? 'indices' : 'stocks');
+  return tradingHours === 'extended' && venue === 'stocks' ? 'stocks_extended' : venue;
+}
 
 export interface LakeCandlesRequest {
   venue: LakeVenue;

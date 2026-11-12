@@ -93,3 +93,26 @@ test('unavailable storage cannot break chart restoration or saving', () => {
     false,
   );
 });
+
+test("an extended-hours pane's session rides the display cache; a regular pane's adds nothing", () => {
+  const storage = createStorage();
+  assert.equal(
+    writeChartLayoutPresentation(
+      {
+        ...appearance,
+        panes: [
+          { symbol: 'STOCK:AAPL', timeframe: '5m', tradingHours: 'extended' },
+          { symbol: 'STOCK:MSFT', timeframe: '5m', tradingHours: 'regular' },
+          { symbol: 'STOCK:NVDA', timeframe: '5m', tradingHours: 'overnight' },
+        ],
+      },
+      storage,
+    ),
+    true,
+  );
+  assert.deepEqual(readChartLayoutPresentation(storage)?.panes, [
+    { symbol: 'STOCK:AAPL', timeframe: '5m', tradingHours: 'extended' },
+    { symbol: 'STOCK:MSFT', timeframe: '5m' },
+    { symbol: 'STOCK:NVDA', timeframe: '5m' },
+  ]);
+});

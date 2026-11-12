@@ -528,6 +528,15 @@ needs production access or a live session to confirm.
 - [ ] Native financials charts under a large Dynamic Type size: positioned chart text should keep
   its size and legends scale; the Simulator check ran at the default size only. Source: Financials
   Phase 7 wave 6, Review.
+- [ ] The price-scale gear's anchor (`.chart-scale-settings`, z-index 72) paints over the phone
+  widget drawer, the content-tool overlay and the replay dialogs' backdrop (all 60), and takes
+  clicks and taps through them. Its menu is portalled now (z 73), so the anchor no longer needs to
+  clear 60; the session switch beside it uses 30. Source: Extended trading hours PR 2 menu review
+  (2026-11-11).
+- [ ] With focus in the price-scale menu or the chart context menu, printable keys and Delete reach
+  the chart's hotkeys (E and R arm drawing tools, Delete removes the selected drawing): they stop
+  only the arrows (or nothing). The session menu keeps every key but Escape. Source: Extended
+  trading hours PR 2 menu review (2026-11-11).
 
 ### Market data: lake and data-quality reliability
 
@@ -17427,16 +17436,32 @@ PR 1, the lake (deploys first; nothing requests the venue until PR 2):
 - [x] Docs: market-data-lake.md, ARCHITECTURE.md index.
 
 PR 2, the app and the chart:
-- [ ] Design system: proposal, gallery page, DESIGN.md (session switch, pre/post shading tokens).
-- [ ] `/api/stocks?session=extended` (US stocks, intraday) → lake venue `stocks_extended`, snapshot
+- [x] Design system: proposal, gallery page, DESIGN.md (session switch, pre/post shading tokens).
+- [x] `/api/stocks?session=extended` (US stocks, intraday) → lake venue `stocks_extended`, snapshot
       identity `extended`, `X-Candle-Session` echo; SSE series token `SYM|TF|extended`.
-- [ ] Client: per-pane trading hours (persisted), every series key/request/stream match carries it,
+- [x] Client: per-pane trading hours (persisted), every series key/request/stream match carries it,
       the client requires the echo, preflight never replays an extended URL.
-- [ ] UI: RTH/ETH switch and Settings > Symbol > Session; pre/post shading in price and
+- [x] UI: RTH/ETH switch and Settings > Symbol > Session; pre/post shading in price and
       indicator panes.
-- [ ] Regressions the bars would cause: watchlist Last and title stay regular; previous-close line
-      and legend day change; close-time math for truncated buckets; stale-chip lag for 04:00 4h-12h.
-- [ ] Unit, e2e, Playwright + Selenium comparison with TradingView; docs; feature map.
+- [x] Regressions the bars would cause: watchlist Last and title stay regular; previous-close line
+      and legend day change; close-time math for truncated buckets. ~~Stale-chip lag for 04:00
+      4h-12h~~: left conservative (an hour of extra allowance), see Open below.
+- [x] Unit, e2e, Playwright + Selenium comparison with TradingView; docs; feature map.
+- [x] Review fixes (adversarial review: 17 of 18 verified findings confirmed, 14 of them distinct,
+      plus 4 more found but not verified; all fixed except the accepted deploy skew):
+      - [x] data: watchlist Last gate, no refresh bump on a session change, replay keys, MKC.V,
+            per-day session math, countdown, previous close, Alt+Shift+E gate;
+      - [x] axis: time-label limit off under a maximized indicator row, crosshair and drawing time
+            badges stop short of the switch;
+      - [x] menu: shared dismiss stack, the price-scale menu's placement, focus ring, accessible
+            name starting with RTH/ETH, Tab leaving from the switch.
+
+Open after PR 2 (an extended pane reads these from the regular series):
+- [ ] Session volume profile: its hourly source is the regular series.
+- [ ] PMC's benchmark (SPY) is fetched regular, so its bars miss the extended keys.
+- [ ] `getAggregationLagMs` gives 4h-12h an hour of allowance the 04:00 grid does not need.
+- [ ] VWAP's calculation timeframe on 4h-12h floors UTC hours; extended buckets count from 04:00.
+- [ ] TPO and the footprint read the pane's bars as they are; not checked against TradingView ETH.
 
 ## Review (PR 1)
 
@@ -17478,3 +17503,104 @@ PR 2, the app and the chart:
   1d), and the migration replay test (one named validated CHECK; replay keeps its OID).
 - Splits converge as on `stocks`: rows outside the windows audited so far keep the old basis
   until history mode reaches them.
+
+## Review (PR 2)
+
+- Route and stream: `session=extended` reads `stocks_extended` under its own snapshot identity and
+  echoes `X-Candle-Session`; an older lake's 400 fails the read closed and stores nothing. The relay
+  token `SYM|TF|extended` tags `bars`/`status`/`error` with `tradingHours`; an older relay reads the
+  token's symbol as `SYM|TF` and drops it (asserted with the route's own symbol check).
+- Client: a session change opens the other series without bumping the pane's refresh (S/R and the
+  session volume profile would reload for it); the load guards (`isSamePaneRead`), the request key
+  and the history pager compare the effective session, so the other session's response never
+  lands; the relay subscription, the repair, replay sub-bars and saved replays carry the session;
+  regular keys are byte-identical. The fetch
+  service refuses an extended answer without the echo and never preflights it.
+- What stays regular: watchlist Last, details price and title (an extended pane counts only while
+  its forming bar is regular), alerts (a regular pane of the same series wins), the previous-close
+  line and last-day change (the previous regular close, `getPreviousRegularSessionClose`).
+- Parity, captures in `design/qa/2026-11-11-eth/`:
+  - App vs gallery (Playwright, both themes): the switch at rest and open, the menu, eyebrow, rows
+    and checks have identical computed styles. Two fixes came out of it: a 44px minimum box (RTH is
+    43.31px, ETH 42.78px, and the canvas label limit needs one width) and the eyebrow's `normal`
+    leading (the terminal's 1.43 made it 22.3px against the gallery's 20).
+  - Bands vs TradingView: on white the app paints 255,247,235 and 238,243,255, TradingView's
+    measured values, and the gallery's swatches render the same; dark matches the blend over the
+    canvas within the gradient's one unit.
+  - Selenium on the real app (dev server, seed page, stub lake forwarding `stocks_extended` to a
+    local Yahoo-only lake): the switch reads ETH after the menu, the bands are painted, and the band
+    colours and widths on the plot's bottom row equal Playwright's.
+  - The menu after the review fixes. Playwright, both themes: the keyboard-focused checked row and
+    a focused plain row have the computed styles of the gallery's `.is-focus` specimen and focus
+    state (Playwright only: the Selenium MCP sends no arrow keys). Placement: 6px above the switch,
+    right edges aligned; in a real 4-row layout at 1440x640 (100.25px above the top pane's switch
+    against a 112px menu) 6px below it; a switch moved beside the top bar and the left edge opens
+    it below, 8px from the edge and under the top bar. Selenium on the real app matches
+    Playwright's pixels at offset (0, 0) above and below (at most 13 of 23,751 menu pixels differ
+    by more than 24 levels: text antialiasing). These captures predate the second review's fixes (z-index 30,
+    per-frame re-placement, the focusable menu). None changes the menu or switch at rest: the
+    z-index matters only under an overlay, the re-placement computes the same rectangle, and a
+    clicked menu container matches no `:focus-visible` and draws no outline (probed).
+- Tests: `test:extended-hours` 10/10 (new in the aggregate and CI), `test:stock-route` 38/38,
+  `test:stock-stream` 11/11, `test:stock-stream-route` 15/15, `test:chart-layout-persistence`
+  22/22, `test:replay`, `test:design-token-parity`, `tsc` clean; e2e `extended-hours.spec.ts` 3/3
+  (switch, bands, 1D keeps the choice, Settings, Alt+Shift+E; the menu's dismissal and Tab; no echo
+  fails closed).
+- e2e regression: the 19 shared chart and stock specs fail the same 7 names on main (e126963e) and
+  on this branch: `candle-long-idle` :154/:193/:251/:292 (console 503s; :154 passes alone and within
+  its spec on both) and `weekly-price` :270 for APP, AAPL and BTCUSDT.
+- Locally the lake has no SIP, so pre- and post-market volume is 0 there; production fills it from
+  SIP once PR 1 is deployed.
+- Adversarial review (identity, routes, painting and UI lenses; find, then refute). Confirmed and
+  fixed, each with a test or a measured check:
+  1. Watchlist Last, change, details price and title took post-market prints from an 8h ETH pane
+     (and 4h after an early close): a bar was classed by its open. It now counts only while the
+     whole bar is inside the regular session (`isRegularSessionBar`); the watchlist stays 230 in the
+     reviewer's script.
+  2. Each switch bumped the refresh, so S/R and the session volume profile reloaded on every pane.
+     The guards compare the session instead.
+  3. The price-scale menu offered previous-close items the painter would not draw. Both read
+     `getPanePreviousClose`.
+  4. After a session switch, replay's sub-bar lookup missed and showed the forming bar whole. The
+     lookups key by the replay cursor's bar time in the pane's own series.
+  5. `isUsListingTicker` refused MKC.V (NYSE). An allowlist admits it.
+  6. Session classification ran 1.1-2.5 s per frame past 50,000 bar times (an `Intl` call per
+     bar). The New York offset is read once per UTC day and the close once per New York day:
+     about 2 ms for 100,000 bars.
+  7. The bar countdown counted a 12h 16:00 bar to 04:00. It counts to the session close (20:00).
+  8. With an indicator row maximized, the time axis still stopped short of a switch that was not
+     shown. The limit is off there.
+  9. Crosshair and drawing time badges slid under the switch. They clamp to the same limit.
+  10. The menu's Escape bypassed the dismiss stack: with focus on the page it stayed open and the
+      workspace sweep disarmed the drawing tool. It is a popup layer now, and the stack is its only
+      Escape path: a handler of its own closes the menu, which drops the layer before the key
+      reaches the stack on `document` (React flushes the discrete update in between), unless it
+      also stops propagation. e2e with focus on a row and on the page; mutation-checked both ways.
+  11. The menu clamped only its right edge and never cleared the top bar. It takes the price-scale
+      menu's rule: both edges clamped, under the top bar, below the switch on a short pane.
+  12. The checked row showed no keyboard focus. It has the 2px inset focus ring (gallery specimen).
+  Found but not verified, fixed anyway: the accessible name now starts with the visible RTH/ETH;
+  Tab and Shift+Tab leave the menu from the switch (e2e, mutation-checked); Alt+Shift+E acts only
+  on a symbol with extended hours; the previous close needs a bar ending exactly at the regular
+  close (8h and early-close 4h ETH bars end later).
+  Refuted: an extended load replaying a stale preflight URL (it never records one).
+  Accepted: after a rollback a relay without the session drops ETH tokens (60 s stream cooldown,
+  or a pane read as live without streamed bars until the connection cycles); it fails closed and
+  heals, see chart-data-loading.md "Deploy skew".
+- Second adversarial review, of the reworked menu (keyboard and assistive technology, placement,
+  React lifecycle; 11 agents): 8 findings confirmed, 6 distinct, none refuted. All fixed, each with
+  an e2e step that fails without it (mutation-checked):
+  1. Keys typed in the menu reached the chart's hotkeys: E armed the Extended line tool, Delete
+     removed the selected drawing, Ctrl/Cmd+Z undid. The menu keeps every key but Escape.
+  2. Focus could leave the open menu without closing it: a click on the eyebrow dropped focus to
+     the page, and with focus back on the switch the arrows did nothing and Tab left the menu open.
+     The menu takes focus itself (`tabIndex=-1`), the switch's arrows enter an open menu, and focus
+     moving to another control closes it.
+  3. A focused switch that unmounted (an undo back to a symbol without extended hours) dropped
+     focus to the page. Focus goes to the pane's price canvas.
+  4. The gallery still named the switch `Session: Regular`. It uses the new names.
+  5. The switch's z-index 72, copied from the gear, painted it over the phone drawer, the
+     content-tool overlay and the replay dialogs' backdrop (60), clickable through them. It is 30.
+  6. The open menu stayed put when the switch moved with the price scale's width (no resize or
+     scroll event). It is re-placed every frame while open.
+  The gear shares 5, and it and the chart context menu share part of 1; both are in Open items.

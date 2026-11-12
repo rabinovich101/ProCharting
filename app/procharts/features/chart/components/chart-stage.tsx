@@ -20,6 +20,8 @@ import type {
   SharedProScriptIndicator,
 } from '@/lib/sharedIndicators';
 import type { ActiveIndicator } from '@/lib/indicators';
+import type { TradingHours } from '@/lib/trading-hours';
+import { paneCanShowExtendedHours } from '@/features/chart/lib/extended-hours';
 import {
   PRICE_PANE_STACK_ID,
   getPaneStackGridTemplateRows,
@@ -46,6 +48,7 @@ import type {
 } from '@/features/chart/types/rendering';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ChartPane } from './chart-pane';
+import { SessionSwitch } from './session-switch';
 import { ChartContextMenu, type ChartContextMenuState } from './chart-context-menu';
 import { PaneControls } from './pane-controls';
 
@@ -157,6 +160,7 @@ interface ChartStagePane {
   scalePriceChartOnly: boolean;
   symbol: string;
   timeframe: string;
+  tradingHours: TradingHours;
   viewRange: ViewRange;
 }
 
@@ -214,7 +218,8 @@ interface ChartStageProps<TPane extends ChartStagePane> {
   getPaneStackRowOrder: (paneIndex: number) => readonly string[];
   getPaneStackSizes: (paneIndex: number) => ChartPaneStackSize[];
   getPaneTimeScaleOwnerRowId: (paneIndex: number) => string;
-  getPreviousSessionClose: (candles: Candle[], timeframe: string) => number | null;
+  /** The previous close a pane's line and label read; the menu offers them only when it exists. */
+  getPanePreviousClose: (pane: TPane) => number | null;
   getSelectedDrawingStateLabel: (paneIndex: number) => string;
   getValidMaximizedPaneRowId: (paneIndex: number) => string | null;
   getVisibleOscillatorIndicatorsForPane: (paneIndex: number) => ActiveIndicator[];
@@ -315,6 +320,7 @@ interface ChartStageProps<TPane extends ChartStagePane> {
   selectedLayout: ChartLayoutOption;
   selectedLayoutCells: LayoutCellSpec[];
   setActivePaneIndex: (update: StateUpdate<number>) => void;
+  setPaneTradingHours: (paneIndex: number, tradingHours: TradingHours) => void;
   setIndicatorCanvasRef: (
     paneIndex: number,
     indicatorId: string,
@@ -370,7 +376,7 @@ export function ChartStage<TPane extends ChartStagePane>({
   getPaneStackRowOrder,
   getPaneStackSizes,
   getPaneTimeScaleOwnerRowId,
-  getPreviousSessionClose,
+  getPanePreviousClose,
   getSelectedDrawingStateLabel,
   getValidMaximizedPaneRowId,
   getVisibleOscillatorIndicatorsForPane,
@@ -433,6 +439,7 @@ export function ChartStage<TPane extends ChartStagePane>({
   selectedLayout,
   selectedLayoutCells,
   setActivePaneIndex,
+  setPaneTradingHours,
   setIndicatorCanvasRef,
   setScaleSettingsMenuPlacement,
   setScaleSettingsPaneIndex,
@@ -655,7 +662,7 @@ export function ChartStage<TPane extends ChartStagePane>({
               pane.manualPriceRange === null && pane.lockedPriceToBarRatio === null;
             const scaleSettingsOpen = scaleSettingsPaneIndex === paneIndex;
             const hasPreviousSessionClose =
-              getPreviousSessionClose(pane.candles, pane.timeframe) !== null;
+              getPanePreviousClose(pane) !== null;
 
             return (
               <ChartPane
@@ -773,6 +780,18 @@ export function ChartStage<TPane extends ChartStagePane>({
                         <RotateCcw aria-hidden="true" size={15} strokeWidth={2} />
                       </button>
                     </div>
+                    {(maximizedRowId === null || maximizedRowId === PRICE_PANE_STACK_ID) &&
+                      paneCanShowExtendedHours(pane) && (
+                        <SessionSwitch
+                          paneIndex={paneIndex}
+                          tradingHours={pane.tradingHours}
+                          onSelect={(tradingHours) => {
+                            setActivePaneIndex(paneIndex);
+                            setPaneTradingHours(paneIndex, tradingHours);
+                          }}
+                          style={{ bottom: 4 + timeScaleBottomOffset }}
+                        />
+                      )}
                     {(maximizedRowId === null || maximizedRowId === PRICE_PANE_STACK_ID) && (
                       <div
                         className="chart-scale-settings"

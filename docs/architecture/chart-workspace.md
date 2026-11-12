@@ -209,7 +209,8 @@ analysis area ([chart-widget-bar.md](chart-widget-bar.md#metrics-menu); the view
 ## Saved layouts (workspace side)
 
 A layout (`features/chart/types/saved-chart-layouts.ts`) stores grid, sync, style, theme,
-settings, time zone, indicators and per-pane symbol, timeframe, scale and view state; never
+settings, time zone, indicators and per-pane symbol, timeframe, trading hours (only when extended),
+scale and view state; never
 candles, feed or interaction state, so a restore builds fresh sessions. `drawings` is legacy. The
 fallback `Default` is a single-grid `BTCUSDT` `1d` candle chart, light theme, no time zone. Keys,
 limits and sync: [accounts-and-auth.md](accounts-and-auth.md).

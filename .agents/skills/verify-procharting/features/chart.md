@@ -186,6 +186,39 @@ two orders of magnitude below a painted series, never an exact zero.
   and a projected next date) and compare against `chart-earnings-markers.html`. Live data needs a
   signed-in session against production.
 
+## Extended trading hours
+
+`session-switch` and `chart-session-band` (design/DESIGN.md § Session switch and extended-hours
+shading; docs/architecture/chart-controls.md § Extended trading hours). TradingView's references
+and this feature's parity captures are in `design/qa/2026-11-11-eth/`.
+
+- **Run:** `rtk pnpm --dir app/procharts run test:extended-hours` (eligibility, sessions across DST
+  and NYSE early closes 2019-2028, close times, the previous regular close, the band painter),
+  `test:stock-route` (the `session` parameter, the `X-Candle-Session` echo, the extended snapshot and
+  an older lake failing closed), `test:stock-stream` and `test:stock-stream-route` (the
+  `SYM|TF|extended` token and the relay's events), and `rtk pnpm --dir app/procharts exec
+  playwright test tests/e2e/extended-hours.spec.ts` (signed in; `/api/stocks` answers by the
+  `session` parameter at a pinned 18:40 New York).
+- **Point at it:** the switch is the button named `RTH: Regular trading hours, pane N` or `ETH:
+  Extended trading hours, pane N` (text RTH or ETH) in the time-scale strip beside the price-scale
+  gear; its menu is `menu` "Session" with `menuitemradio` Regular and Extended, opened above the
+  switch (below it on a pane too short for it). The menu is a popup layer of the dismiss stack:
+  Escape closes it without disarming the drawing tool, a chart click closes it, and Tab or
+  Shift+Tab leaves it from the switch's place; other keys stay in it (E does not arm the Extended
+  line tool). A modal backdrop covers the switch. Alt+Shift+E toggles the active pane. Settings › Symbol ›
+  Session is the same choice. The price canvas's `data-session-bands` reads `pre:N post:M` (bands
+  painted) and is absent on a regular pane.
+- **Expect:** the 1h read carries `session=extended` and its response `x-candle-session:
+  extended`; candles are the extended series; the watchlist and details price stay regular; 1D
+  hides the switch and keeps the choice for intraday; without the echo the pane shows "Extended
+  trading hours are not available right now." and paints nothing. On white the bands are
+  255,247,235 (pre) and 238,243,255 (post), TradingView's measured values.
+- **Real data locally:** the lake must serve `stocks_extended`. A stub lake that forwards that venue
+  to a local `services/market-data` (Yahoo only, no SIP: pre- and post-market volume is 0) and the
+  regular venues to production gives a real AAPL chart; run a temporary signed-in spec with
+  `MARKET_DATA_URL` set. Selenium needs a temporary public seed page that writes the e2e session to
+  `sb-127-auth-token` on a dev server whose `NEXT_PUBLIC_SUPABASE_URL` is its own origin.
+
 ## VWAP
 
 `chart-vwap`: the built-in VWAP follows TradingView's `STD;VWAP`. The engine is

@@ -79,6 +79,9 @@ export interface Palette {
   line: string;
   ma: string;
   volume: string;
+  /** Extended-hours shading: TradingView's pre-market orange and post-market blue at 8%. */
+  sessionPreMarket: string;
+  sessionPostMarket: string;
 }
 
 /** One row of an indicator legend / data-window section: a label and its value for the hovered bar. */

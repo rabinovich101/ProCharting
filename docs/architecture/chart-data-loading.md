@@ -132,6 +132,57 @@ candle read is logged as `lake_candles_failed`; see
   `STOCK_STREAM_REJECTION_RETRY_MS` (60 s), even across subscription changes; it mirrors the route's
   `Retry-After` (`STREAM_RATE_WINDOW_MS`): change them together.
 
+## Extended trading hours (`session=extended`)
+
+A US stock pane on an intraday timeframe can read TradingView's ETH series, 04:00-20:00 New York
+(the lake's `stocks_extended`, [market-data-lake.md](market-data-lake.md#extended-trading-hours-stocks_extended)).
+Controls and shading: [chart-controls.md](chart-controls.md#extended-trading-hours).
+
+- **Eligibility.** `effectiveTradingHours` (`lib/trading-hours.ts`): extended only for a US listing
+  ticker (`isUsListingTicker`: 1-5 letters, a class suffix, no foreign `.L/.F/.T/.V`) on 1m-12h.
+  The client's `getEffectiveTradingHours(pane)` (`features/chart/lib/extended-hours.ts`) adds the
+  `stocks` venue; anything else reads regular bars whatever the pane asked.
+- **Route.** `/api/stocks?session=extended` (`regular` or absent otherwise; anything else is 400)
+  reads venue `stocks_extended` through `lakeVenueForSymbol(symbol, tradingHours)`, keys its
+  snapshot by `session: extended` (a regular key is unchanged), and every response, error and
+  historical page included, carries `X-Candle-Session` with the session it actually served. A lake
+  that predates the venue answers 400, which the route turns into its ordinary 502.
+- **Stream.** The series token is `SYM|TF|extended`; `bars`, `status` and `error` spread the
+  subscription, so they carry `tradingHours: 'extended'` (not `session`, which the market-phase
+  event uses). A relay that predates it splits the token at its last `|`, reads `SYM|TF` as the
+  symbol and drops it, so an old relay fails closed. The relay drops an extended token for a series
+  that has no extended hours.
+- **Client identity.** `paneCandleSeriesKey(pane)` appends `\u0000extended` only for an extended
+  pane, so every regular key (request pool, authority tracker, settled horizon, crypto) is unchanged;
+  the history pager's key (`paneHistoryBackfillKey`), the relay subscription
+  (`getPaneStockSubscription`) and the replay sub-bar key carry the session the same way. A session
+  change opens the other series without bumping `refreshNonce` (`setPaneTradingHours`, the
+  first-paint presentation), because every source keyed by the refresh (S/R, the session volume
+  profile) would reload for it. Instead the load guards compare the effective session along with
+  symbol, timeframe and refresh (`isSamePaneRead`), and so do `paneMarketRequestKey` and the
+  history pager, so a response for the other session never lands.
+- **Deploy skew (accepted).** Caddy has one upstream, so a forward deploy never puts a new client
+  on an old relay; only a rollback does. A relay without the session drops every
+  `SYM|TF|extended` token: with only extended stock panes it answers 400, and the workspace-wide
+  60 s stream cooldown also holds back a regular pane added meanwhile. If a later deploy's drain
+  sends the tab's REST repair to the new slot while its stream stays on the old one, an extended
+  pane can read as live without streamed bars until the connection cycles (at most 14 min). Both
+  heal on their own, and neither paints regular bars under an extended pane.
+- **Fail closed.** `fetchSingleSymbolCandles` sends `session=extended` and throws "Extended trading
+  hours are not available right now." unless the response echoes `x-candle-session: extended`, so a
+  server that ignores the parameter cannot paint regular bars under an extended pane. The inline
+  preflight never records or replays an extended URL (a replayed response has no headers to check).
+- **Settled bars.** `getLastClosedCandleTime` closes an extended bar at its interval's end or the
+  session's (20:00, 17:00 after an early close), whichever comes first
+  (`getExtendedHoursCandleCloseTime`), so the 16:00 12h bar is confirmed at 20:00, not 04:00.
+- **What stays regular.** `liveLastBySymbol` (watchlist Last, details, document title) takes an
+  extended pane's forming bar only while it is a regular-session bar. Alerts are keyed by symbol and
+  interval, so an extended pane feeds them only when no regular pane of the same series is charted.
+  VWAP's calculation timeframe counts hours from 04:00 on an extended pane (`getPaneSessionOpenMinutes`).
+- **Known gaps.** The session volume profile's hourly source, the PMC benchmark (SPY) and
+  `getAggregationLagMs`' one-hour allowance for 4h-12h stay on the regular series; on an extended
+  pane they read regular bars or wait an hour longer than needed.
+
 ## Crypto WebSocket coordinator and repairs
 
 - `crypto-websocket-coordinator.ts` reports a socket open only after a matching positive ack or
