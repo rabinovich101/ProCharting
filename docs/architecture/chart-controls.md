@@ -221,6 +221,19 @@ Logarithmic.
   them; the crosshair badge needs no band because it paints after the ticks.
 - Price-scale menus close on Tab-away and move through visible rows with Arrow, Home and End. No
   DOM controls sit beside the price line; horizontal lines come from the drawing toolbar.
+- The gear's menu is a popup layer of the dismiss stack (`useDismissLayer` in
+  `lib/use-price-scale-settings-menu-controller.ts`), and that is its only Escape path: Escape closes
+  it and returns focus to the gear without the workspace sweep. A Labels or Lines flyout's own Escape
+  steps back to its row and stops there. `handleScaleSettingsMenuKeyDown` stops every other key,
+  the flyouts' included (they are the menu's React children, portalled or not), so the chart's
+  hotkeys (E, R, Delete, Ctrl/Cmd+Z, and the menu's own Alt+P, Alt+L and Alt+I) do not act from an
+  open menu. The gear's anchor (`.chart-scale-settings`) has the session switch's z-index 30:
+  over the pane's chrome (cell border 20, pane controls 28), under the floating drawing toolbar
+  (38), the widget bar (40) and the phone drawer, overlays and modal backdrops (60). The menu is
+  portalled into `.chart-terminal` at 73 and the flyouts at 74, so the anchor needs no higher layer;
+  at 72 it painted over those overlays and took clicks and taps through them. Specs:
+  `chart-context-menu.spec.ts` (keys, Escape with a drawing tool armed, the replay dialog's backdrop
+  over the gear) and `signed-out-auth.spec.ts` (modes, labels, lines, the menu over the widget bar).
 
 ## Last-price line and countdown
 

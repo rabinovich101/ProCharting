@@ -7874,7 +7874,11 @@ button.watchlist-advanced-row:hover {
   bottom: 4px;
   position: absolute;
   right: 8px;
-  z-index: 72;
+  /* The session switch's layer: over the pane's own chrome (the active-cell border 20, the pane
+   * controls 28), under the floating drawing toolbar (38), the widget bar (40) and the phone
+   * drawer, overlays and modal backdrops (60). The menu is portalled at 73, so the anchor needs no
+   * higher layer to show it. */
+  z-index: 30;
 }
 
 .chart-scale-settings[data-price-scale-position="left"] {

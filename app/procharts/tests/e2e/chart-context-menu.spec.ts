@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { TEST_ACCOUNT_LAYOUT_STORAGE_KEY } from './support/chart-layout-storage';
 
 import { signInAsTestUser } from './support/session';
@@ -415,4 +415,107 @@ test('macOS control-click cannot start chart or drawing interactions before the 
       ),
     )
     .toBe(0);
+});
+
+const armTrendline = async (page: Page) => {
+  const canvas = getPriceCanvas(page);
+  await expect(canvas).toHaveAttribute('data-candle-count', /[1-9]\d*/);
+  await page.getByRole('button', { name: 'Trendline drawing tool group' }).click();
+  await page
+    .getByRole('menu', { name: 'Trend line tools' })
+    .getByRole('menuitemradio', { name: 'Trendline' })
+    .click();
+  await expect(canvas).toHaveAttribute('data-active-drawing-tool', 'trend-line');
+};
+
+test('keys typed in the chart menu, the price-scale menu and their flyouts stay there', async ({
+  page,
+}) => {
+  const canvas = getPriceCanvas(page);
+  // E is the chart's Extended line hotkey; R, Delete and Ctrl/Cmd+Z take the same path.
+  const pressEIn = async (menu: Locator, focusedItem: Locator) => {
+    await expect(focusedItem).toBeFocused();
+    await page.keyboard.press('e');
+    await expect(menu).toBeVisible();
+    await expect(canvas).toHaveAttribute('data-active-drawing-tool', '');
+  };
+
+  const chartMenu = await openChartMenu(page);
+  await pressEIn(chartMenu, chartMenu.getByRole('menuitem', { name: 'Reset chart view' }));
+  // The Chart template flyout is a portal beside the menu, so its keys never reach the menu.
+  await chartMenu.getByRole('menuitem', { name: 'Chart template' }).focus();
+  await page.keyboard.press('ArrowRight');
+  const templateMenu = page.getByRole('menu', { name: 'Chart template actions' });
+  await pressEIn(templateMenu, templateMenu.getByRole('menuitem', { name: 'Save as...' }));
+  await page.keyboard.press('Escape');
+  await expect(chartMenu).toHaveCount(0);
+
+  const scaleMenu = page.getByRole('menu', { name: 'Price scale settings for pane 1' });
+  await page.getByRole('button', { name: 'Price scale settings' }).first().click();
+  await pressEIn(scaleMenu, scaleMenu.getByRole('menuitemradio', { name: 'Regular', exact: true }));
+  // The Labels flyout is portalled too, but it is the menu's React child: its keys reach the
+  // menu's handler.
+  await scaleMenu.getByRole('menuitem', { name: 'Labels', exact: true }).focus();
+  await page.keyboard.press('ArrowRight');
+  const labelsMenu = page.getByRole('menu', { name: 'Price scale labels' });
+  await pressEIn(
+    labelsMenu,
+    labelsMenu.getByRole('menuitemcheckbox', { name: 'Symbol name label', exact: true }),
+  );
+});
+
+test('Escape closes the price-scale menu through the dismiss stack and keeps the drawing tool', async ({
+  page,
+}) => {
+  const canvas = getPriceCanvas(page);
+  await armTrendline(page);
+  const gear = page.getByRole('button', { name: 'Price scale settings' }).first();
+  const scaleMenu = page.getByRole('menu', { name: 'Price scale settings for pane 1' });
+  const checkedMode = scaleMenu.getByRole('menuitemradio', { name: 'Regular', exact: true });
+  const labelsItem = scaleMenu.getByRole('menuitem', { name: 'Labels', exact: true });
+  const labelsMenu = page.getByRole('menu', { name: 'Price scale labels' });
+
+  // A flyout's Escape steps back to its row; the menu stays open.
+  await gear.click();
+  await expect(checkedMode).toBeFocused();
+  await labelsItem.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(
+    labelsMenu.getByRole('menuitemcheckbox', { name: 'Symbol name label', exact: true }),
+  ).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(labelsMenu).toHaveCount(0);
+  await expect(labelsItem).toBeFocused();
+  await expect(canvas).toHaveAttribute('data-active-drawing-tool', 'trend-line');
+
+  // The menu's only Escape is the dismiss stack's popup layer, with focus on a row or on the
+  // page, so the workspace's sweep (which disarms the tool) does not run.
+  await page.keyboard.press('Escape');
+  await expect(scaleMenu).toHaveCount(0);
+  await expect(gear).toBeFocused();
+  await expect(canvas).toHaveAttribute('data-active-drawing-tool', 'trend-line');
+  await gear.click();
+  await expect(checkedMode).toBeFocused();
+  await page.evaluate(() => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  });
+  await page.keyboard.press('Escape');
+  await expect(scaleMenu).toHaveCount(0);
+  await expect(canvas).toHaveAttribute('data-active-drawing-tool', 'trend-line');
+});
+
+test('a modal backdrop covers the price-scale gear', async ({ page }) => {
+  await expect(getPriceCanvas(page)).toHaveAttribute('data-candle-count', /[1-9]\d*/);
+  await page.getByRole('button', { name: 'Bar replay' }).click();
+  await page.locator('.replay-bar').getByRole('button', { name: 'Select starting point' }).click();
+  await page.getByRole('menuitemradio', { name: 'Date…' }).click();
+  await expect(page.getByRole('dialog', { name: 'Select date' })).toBeVisible();
+  const box = await page.getByRole('button', { name: 'Price scale settings' }).first().boundingBox();
+  if (!box) throw new Error('The price-scale gear has no box.');
+  // The gear's centre is its icon, an SVG element, whose className is not a string.
+  const topmostClasses = await page.evaluate(
+    ([x, y]) => document.elementFromPoint(x, y)?.getAttribute('class')?.split(/\s+/) ?? [],
+    [box.x + box.width / 2, box.y + box.height / 2],
+  );
+  expect(topmostClasses).toContain('header-modal-backdrop');
 });

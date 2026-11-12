@@ -755,8 +755,10 @@ test.describe('signed-out chart access', () => {
       scaleSettingsMenu.evaluate((node) => Number(window.getComputedStyle(node).zIndex)),
       widgetPanel.evaluate((node) => Number(window.getComputedStyle(node).zIndex)),
     ]);
-    expect(settingsZIndex).toBeGreaterThan(widgetZIndex);
-    expect(menuZIndex).toBeGreaterThan(0);
+    // The menu is portalled into the terminal, so it alone has to clear the widget bar; the gear
+    // stays under the bar and the overlays (DESIGN.md § Elevation & Depth).
+    expect(menuZIndex).toBeGreaterThan(widgetZIndex);
+    expect(settingsZIndex).toBeLessThan(widgetZIndex);
     await expect(modeItem('Regular')).toBeFocused();
     await expect(modeItem('Regular')).toHaveAttribute('tabindex', '0');
     await expect(modeItem('Percent')).toHaveAttribute('tabindex', '-1');

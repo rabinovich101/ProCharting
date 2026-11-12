@@ -58,14 +58,14 @@ export const usePriceScaleSettingsMenuController = (paneStatesRef: PanePriceScal
     paneIndex: number,
     event: ReactKeyboardEvent<HTMLDivElement>,
   ) => {
+    // Escape belongs to the dismiss stack: the popup layer below closes the menu and returns focus
+    // to the gear. Every other key stays in the menu, the Labels and Lines flyouts' too (they are
+    // its React children), so the chart's hotkeys (E arms a drawing tool, Delete removes the
+    // selected drawing, Ctrl/Cmd+Z undoes) cannot fire from it.
+    if (event.key === 'Escape') return;
+    event.stopPropagation();
     if (event.key === 'Tab') {
       window.requestAnimationFrame(() => closeScaleSettingsMenu(paneIndex, false));
-      return;
-    }
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      event.stopPropagation();
-      closeScaleSettingsMenu(paneIndex);
       return;
     }
     if (event.key === 'ArrowRight') {
@@ -77,7 +77,6 @@ export const usePriceScaleSettingsMenuController = (paneStatesRef: PanePriceScal
       if (submenu !== 'labels' && submenu !== 'lines') return;
 
       event.preventDefault();
-      event.stopPropagation();
       openScaleSettingsSubmenu(paneIndex, submenu);
       return;
     }
@@ -95,7 +94,6 @@ export const usePriceScaleSettingsMenuController = (paneStatesRef: PanePriceScal
     if (menuItems.length === 0) return;
 
     event.preventDefault();
-    event.stopPropagation();
     const currentIndex = menuItems.findIndex((item) => item === document.activeElement);
     const nextIndex =
       event.key === 'Home'

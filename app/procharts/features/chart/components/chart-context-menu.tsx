@@ -226,6 +226,11 @@ export function ChartContextMenu({
   };
 
   const handleMenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    // Escape belongs to the dismiss stack. Every other key stays in the menu, so the chart's
+    // hotkeys (E arms a drawing tool, Delete removes the selected drawing, Ctrl/Cmd+Z undoes)
+    // cannot fire from it.
+    if (event.key === 'Escape') return;
+    event.stopPropagation();
     if (event.key === 'Tab') {
       setTemplatePlacement(null);
       onClose();
@@ -388,6 +393,10 @@ export function ChartContextMenu({
                 if (keyboardNavigation) setKeyboardNavigation(false);
               }}
               onKeyDown={(event) => {
+                // A sibling portal, not a child of the menu, so its keys never reach
+                // handleMenuKeyDown: the same rule again.
+                if (event.key === 'Escape') return;
+                event.stopPropagation();
                 if (event.key === 'Tab') {
                   setTemplatePlacement(null);
                   onClose();

@@ -1297,6 +1297,9 @@ components:
     maxTapDuration: "333ms from the first finger down to the last lift"
     maxInterval: "300ms from the first tap's last lift to the second tap's first touch"
     ignored: "three fingers, a single tap, a slow second tap, a moved finger, touchcancel"
+  price-scale-gear:
+    layer: "z-index 30, as the session switch beside it: over the pane's own chrome (active-cell border 20, pane controls 28), under the floating drawing toolbar (38), the widget bar (40) and the phone drawer, overlays and modal backdrops (60)"
+    menuLayer: "its menu is portalled into the terminal at z-index 73 and the Labels and Lines flyouts at 74, so the button needs no higher layer to show them"
   session-switch:
     labels: "RTH (regular trading hours) / ETH (extended trading hours)"
     accessibleName: "starts with the visible label (WCAG 2.5.3 Label in Name): `RTH: Regular trading hours, pane N` / `ETH: Extended trading hours, pane N`"
@@ -3055,6 +3058,14 @@ plane ever casts a shadow.
 Exception: the Watchlist menu is level 2 but takes `{colors-widgetbar.wb-menu-shadow}`
 (0 2px 4px) and no border, because it matches TradingView's widget-bar menu, whose
 measured shadow is that tight.
+
+**Controls inside a chart pane** (`price-scale-gear`, `session-switch`) sit at z-index 30:
+over the pane's own chrome (the active-cell border at 20, the pane controls at 28) and under
+everything that floats over a pane: the floating drawing toolbar (38), the widget bar (40), and
+the phone widget drawer, the content-tool overlay and the modal backdrops (60). Their menus are
+portalled into the terminal (73, flyouts 74), so a button never needs a higher layer to show its
+menu. At 72, kept from when the gear's menu was nested in it, the gear painted over the drawer,
+the overlay and the replay dialogs' backdrop and took clicks and taps through them.
 
 ## Shapes
 
