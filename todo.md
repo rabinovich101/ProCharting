@@ -18790,3 +18790,71 @@ after it (`74547d0f`).
   - the ARCHITECTURE.md index line;
   - the verify feature map, `chart-menu-keys-and-layers`;
   - the two Open items ticked.
+
+# Scanner: Price range filter for consolidations (2026-11-13)
+
+The owner asked how to screen a price consolidation ("stayed within X% for a period") in
+`/scanner`. Before this change, only two partial ways existed. A Donchian chip (Upper above Lower
+by 0–X %) gave an exact range but always over 20 bars of the chosen timeframe. Two New high / New
+low Custom chips took any window but were approximate: on production stocks over $2B, the 30-day
+range ≤ 10% set was 435 stocks; 5% / 5% found 233 and missed 202, and the catch-all setting found
+928, of which 493 were wrong. The owner approved a dedicated field with these defaults: low as the
+denominator, daily wicks, calendar windows, a sortable column, its own catalog row; consolidation
+length left for later. Branch `claude/scanner-consolidation-price-f8f9b1`.
+
+## Checklist
+
+- [x] Design first: Price range section in `design/gallery/components/scanner-filter-builder.html`
+      (catalog row, editor, Between, invalid, chips; both themes; no new tokens), promoted to
+      `design/DESIGN.md` (`scanner-price-range-editor` and the amended price-extreme entries rule).
+- [x] scanner-core: `priceRangePercent` in the extreme family, not the distance list;
+      `resolveScannerPriceRange`, `hasScannerExtremeLevels` (both sides), period in the chip
+      identity, numeric operators, `priceRange|<window>` column and sort reconnected to an active chip.
+- [x] Service: both-sides presence in the price-extremes pre-check, coverage count and candlestick
+      deferral; the SNR, trend-line, ProScript, zone and VWAP coverage passes defer extreme chips.
+      No SQL, no snapshot key, no `SCANNER_ALGO_VERSION` bump.
+- [x] App: catalog row (search "consolidation"), `scanner-price-range-editor.tsx` built on the shared
+      `ExtremePeriodField` / `PercentageInput`, chip text, Custom-view column, export column, MCP
+      capability, schema, sort pattern and the band in `scan_market` rows.
+- [x] Tests: `tests/scanner-price-range.test.mts` (12), export (2), MCP (1), service enrichment (2)
+      and scan (3), e2e `scanner.spec.ts -g "Price range"`.
+- [x] Live check on real data, design parity in Playwright and Selenium, docs and feature map.
+
+## Review
+
+- **Existing defect fixed on the way.** `candidatesWithoutLocalFilters`, `zoneCandidates` and
+  `vwapCandidates` ran before `enrichScannerCustomExtremes`, so any custom-window extreme chip
+  (a 30-day New high % chip too) matched no row there. That emptied the pass and left a pending
+  trend-line / ProScript / zone / VWAP sweep unclaimed and unreported. The two new scan tests fail
+  with `scan.ts` reverted and pass with it.
+- **Existing defect fixed on the way.** `.extremeCustom input { font-family: mono }` tied in
+  specificity with the later `.valueInput input { font: inherit }`. The value wells of the three
+  `.extremeCustom` editors (New high / New low Custom, Price range, Auto Trend Lines) therefore
+  rendered in Rubik, though their gallery specs (`data-extreme-editor`) make them mono. Now
+  `.extremeCustom .valueInput input`.
+- **Adversarial review** (4 lenses, each finding re-checked by a skeptic):
+  - Confirmed and fixed: the TradingView gap doc's "All 12 confirmed absent" header now covered 13
+    entries, one of them unchecked.
+  - Refuted as consistent with existing semantics: precomputed-window chips that no longer narrow
+    the coverage passes (a missing level was already "unevaluated" in `price-extremes.ts`), and
+    `scan_market` answering empty for a crypto-only scan (true of every technical field).
+  - Fixed anyway: `scanner-fields.md`'s computed-sort list lacked Price range.
+- **Live (real data, real `/api/scanner` route).** A local Next dev server ran with a read-only stub
+  scanner service that fed production rows. In the UI, S&P 500 + Price range 30 days ≤ 10% gave
+  34 rows. An independent calculation from production's High.30D / Low.30D gave the same 34, and
+  every displayed band matched it. The column sorted both ways (GS 9.94% first descending, TECH
+  0.59% first ascending). The custom-window SQL passed its oracle test on a disposable Postgres 16.
+- **Parity.** App vs gallery, both themes, 14 elements: identical width, height, colors, borders,
+  radii, paddings and rendered face (canvas measure). Pixel diff of the editor body after a 1px
+  offset: 2.1%, all inside text; this is the known page-level smoothing difference between gallery
+  and app. Selenium vs Playwright on the specimen: 0.04%. Still different, as everywhere in the
+  scanner:
+  - lucide icons in the app header;
+  - the app's lime focus glow (`.editorField:focus-within`, `.valueInput:focus-within`) where the
+    specimen draws `--focus-ring`.
+- **Production finding (not fixed here).** The first 30-day window scan over ~3,100 candidates got
+  a 503. Logs: app `SCANNER_TIMEOUT` at 12:03:08Z and scanner "scan abandoned by its client after
+  20001ms". The retry answered in 3.9 s from the 30 s cache. This affects every custom window.
+- Suites: app `test:scanner`, `test:scanner-export`, `test:mcp-scanner` green; service `npm test` 880
+  pass / 19 skipped (Postgres); `scanner.spec.ts` 115/115; both `tsc` clean; no lint message on a
+  changed line.

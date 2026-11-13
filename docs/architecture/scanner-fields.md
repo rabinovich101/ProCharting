@@ -48,7 +48,8 @@ Trend Line fields in [auto-trend-lines.md](auto-trend-lines.md).
 - The browser loads 100-row offset batches; an intersection sentinel appends the rest, deduped by
   row id. Filter, sort, saved-screen load, reset and refresh restart at offset 0.
 - `ScannerSort` covers every numeric `ScannerRow` prop plus validated computed keys (non-default
-  Change % and Gap %, Supertrend age, S/R level and strength). A computed sort needs its filter active, else
+  Change % and Gap %, Supertrend age, S/R level and strength, Price range per window). A computed
+  sort needs its filter active, else
   `normalizeScannerSort` falls back to `quoteVolume desc`. Sorting covers the whole filtered set
   before paging; missing or non-finite values sort last in both directions.
 - Table views (`scanner-config.ts`) pick columns from the same rows, with no second query; missing
@@ -227,6 +228,27 @@ Trend Line fields in [auto-trend-lines.md](auto-trend-lines.md).
 - Pre-market values exist for a minority of stocks and freeze at the open. Post-market values are
   null for every stock during the regular session, as on TradingView; a null is an absent key, so
   those filters match nothing.
+
+## Price extremes and Price range
+
+- New high, New low and Price range are the catalog's price-extreme rows (Performance · Stocks).
+  Their window is a calendar period, never the scan's timeframe: `52W`, `1M`, `3M`, `6M`, `All`
+  (precomputed on the daily row) or a count with `D`/`W`/`M`/`Y` (read per scan); a chip naming
+  none reads `52W`. Engine side: [scanner-engine.md](scanner-engine.md#price-extremes-and-performance-columns).
+- `priceRangePercent` is the consolidation screen: (window high − window low) / window low × 100,
+  from the daily wicks, the current daily candle included, with the six numeric conditions. The
+  window rides in `length`; `timeframe`, `line`, `length2` and targets are refused, as are negative
+  bounds and a reversed Between. It covers stocks and indices; crypto rows never carry the levels.
+- The Price range row opens `scanner-price-range-editor.tsx` directly (no one-tap list): Period →
+  Condition → Percentage, the Custom extreme editor without Direction, opening on 1 month and At
+  most. The row adds a chip each time rather than reopening one, and the period is part of the chip
+  identity, so two windows screen together. Chips read `Price range · 30 days · ≤10%`.
+- Each window with an applied chip adds a Custom-view column keyed `priceRange|<window>`
+  (`scannerPriceRangeColumn`), which is also its sort key and export column. Like every computed
+  column it needs its chip: `isScannerSort` and `parseScannerExportColumns` accept the key only
+  while an active Price range chip names that window, since a custom window's levels are loaded
+  only for a scan that asks for them. `scan_market` accepts the same sort key and reports the band
+  under it in each row.
 
 ## Candlestick patterns
 

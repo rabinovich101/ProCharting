@@ -4784,6 +4784,85 @@ test('supports all custom period units and validates their limits', async ({ pag
   await expect(editor.getByRole('textbox', { name: 'Percentage', exact: true })).toHaveValue('3');
 });
 
+test('screens a Price range consolidation and shows its band as a sortable column', async ({
+  page,
+}) => {
+  await installMocks(page);
+  const submitted = collectSubmittedFilters(page);
+  await page.goto('/scanner');
+  await page.getByRole('button', { name: 'Add filter' }).click();
+  const catalog = page.getByRole('dialog', { name: 'Filters' });
+  await catalog.getByRole('searchbox', { name: 'Search available filters' }).fill('consolidation');
+  await catalog.getByRole('button', { name: 'Price range', exact: true }).click();
+
+  // No one-tap list and no Direction: the row opens the editor on a month, At most.
+  const editor = page.getByRole('dialog', { name: 'Price range filter' });
+  await expect(editor.getByRole('textbox', { name: 'Period', exact: true })).toHaveValue('1');
+  await expect(editor.getByRole('combobox', { name: 'Period unit' })).toHaveValue('M');
+  await expect(editor.getByRole('combobox', { name: 'Condition' })).toHaveValue('lte');
+  await expect(editor.getByRole('combobox', { name: 'Direction' })).toHaveCount(0);
+  await expect(editor.getByRole('button', { name: 'Apply', exact: true })).toBeDisabled();
+  await editor.getByRole('textbox', { name: 'Period', exact: true }).fill('50');
+  await editor.getByRole('combobox', { name: 'Period unit' }).selectOption('W');
+  await editor.getByRole('textbox', { name: 'Percentage', exact: true }).fill('40');
+  await editor.getByRole('button', { name: 'Apply', exact: true }).click();
+
+  await expect
+    .poll(() => submitted.at(-1))
+    .toEqual([{ field: 'priceRangePercent', operator: 'lte', value: '40', length: '50W' }]);
+  await expect(
+    page.getByRole('button', { name: 'Price range · 50 weeks · ≤40%', exact: true }),
+  ).toBeVisible();
+  // Apple's 50-week band is 220 over 160, 37.5%; NVIDIA's is 300 over 160.
+  await expect(page.getByText('Apple Inc.')).toBeVisible();
+  await expect(page.getByText('NVIDIA Corporation')).toHaveCount(0);
+  const rangeHeader = page.getByRole('columnheader', { name: 'Price range 50 weeks' });
+  await expect(rangeHeader).toBeVisible();
+  await expect(page.getByRole('cell', { name: '+37.50%' })).toBeVisible();
+  const rangeSortRequest = page.waitForRequest((candidate) => {
+    const requestUrl = new URL(candidate.url());
+    return (
+      requestUrl.pathname === '/api/scanner' &&
+      requestUrl.searchParams.get('sort') === 'priceRange|50W'
+    );
+  });
+  await rangeHeader.getByRole('button', { name: 'Price range 50 weeks' }).click();
+  await rangeSortRequest;
+
+  // The catalog row adds another window rather than reopening the first chip.
+  await addScannerFilter(page, 'Price range');
+  await editor.getByRole('combobox', { name: 'Condition' }).selectOption('between');
+  await editor.getByRole('textbox', { name: 'From', exact: true }).fill('30');
+  await editor.getByRole('textbox', { name: 'To', exact: true }).fill('20');
+  await expect(editor.getByRole('alert')).toHaveText(
+    'Enter nonnegative percentages, with the lower bound first.',
+  );
+  await expect(editor.getByRole('button', { name: 'Apply', exact: true })).toBeDisabled();
+  await editor.getByRole('textbox', { name: 'To', exact: true }).fill('90');
+  await editor.getByRole('button', { name: 'Apply', exact: true }).click();
+  await expect
+    .poll(() => submitted.at(-1))
+    .toEqual([
+      { field: 'priceRangePercent', operator: 'lte', value: '40', length: '50W' },
+      { field: 'priceRangePercent', operator: 'between', value: '30', valueTo: '90', length: '1M' },
+    ]);
+  await expect(page.getByRole('button', { name: /^Price range ·/ })).toHaveCount(2);
+
+  // Reopening a chip edits that chip on its own window.
+  await page
+    .getByRole('button', { name: 'Price range · 50 weeks · ≤40%', exact: true })
+    .click();
+  await expect(editor.getByRole('textbox', { name: 'Period', exact: true })).toHaveValue('50');
+  await expect(editor.getByRole('combobox', { name: 'Period unit' })).toHaveValue('W');
+  await expect(editor.getByRole('textbox', { name: 'Percentage', exact: true })).toHaveValue('40');
+  await editor.getByRole('button', { name: 'Remove', exact: true }).click();
+  await expect
+    .poll(() => submitted.at(-1))
+    .toEqual([
+      { field: 'priceRangePercent', operator: 'between', value: '30', valueTo: '90', length: '1M' },
+    ]);
+});
+
 test('returns from Custom to presets and resets all extreme conditions', async ({ page }) => {
   await installMocks(page);
   const submitted = collectSubmittedFilters(page);

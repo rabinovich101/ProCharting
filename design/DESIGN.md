@@ -1138,6 +1138,15 @@ components:
     outline: "2px solid {colors.focus-ring}"
   scanner-extreme-apply-disabled:
     opacity: 0.45
+  scanner-price-range-editor:
+    inherits: scanner-extreme-editor
+    reference: "gallery/components/scanner-filter-builder.html#price-range"
+    title: "Price range"
+    order: "Period / Condition / Percentage (From / To for Between) / hint / Apply; no Direction"
+    opening: "1 month, At most, empty percentage"
+    reading: "(period high - period low) / period low x 100, from the stored daily highs and lows"
+    chip: "Price range · 30 days · ≤10%, Price range · 3 months · 5–15%"
+    column: "Custom view: one sortable Price range column per period, sublabel the period, percent format"
   scanner-trendline-editor:
     inherits: scanner-extreme-editor
     title: "Existing support/resistance distance title; Auto Trend Lines subtitle"
@@ -6035,10 +6044,11 @@ the caret — at the same 34px, in the same slot, at full ink. **It is not dimme
 opacity would say "unavailable", and this reads as a stated fact that happens not to be
 adjustable. Dropping the caret is what carries that; the row still reads as one row.
 
-**New high and New low are the only price-extreme entries in the filter catalog.** Their
-TradingView-style menu retains one-tap **52 weeks, 1 month, 3 months, 6 months, All Time**, then
-**Custom…**. Choosing a preset applies it immediately. Custom opens a draft editor with the same
-New high or New low title and the selected period. It does not add another catalog entry.
+**The price-extreme entries in the filter catalog are New high, New low and Price range.** New
+high and New low keep the TradingView-style menu: one-tap **52 weeks, 1 month, 3 months, 6 months,
+All Time**, then **Custom…**. Choosing a preset applies it immediately. Custom opens a draft editor
+with the same New high or New low title and the selected period. It does not add another catalog
+entry. Price range is specified after the Custom editor below.
 
 The Custom editor is one vertical sequence: **Period → Direction → Condition → Percentage →
 Apply**. Period is a numeric whole value and a **Days / Weeks / Months / Years / All time** unit
@@ -6083,6 +6093,23 @@ that low. For All time it also states the available-history boundary.
 Its palette uses design tokens in both themes, and the app renders it in the chart's theme. The
 gallery includes normal high, interactive low range, Across, focus, invalid and disabled states,
 reviewed in dark and light themes.
+
+**Price range screens how wide a period's high-low band is** (`scanner-price-range-editor`), the
+consolidation question: "the last 30 days stayed within 10%". It is the third price-extreme
+catalog row under **Performance · Stocks**, after New high and New low. It has no one-tap list:
+the row opens the editor directly, titled **Price range**, and Back returns to the filter list.
+The editor is the Custom extreme editor without Direction, since a band has no side:
+**Period → Condition → Percentage → Apply**, with the same Period control, the same six
+conditions and the same From / To split for Between. A new chip opens on **1 month** and **At
+most** with an empty percentage. The reading is (period high − period low) ÷ period low × 100,
+from the same stored daily highs and lows New high and New low read, including the current daily
+candle; the hint says so. Percentages are nonnegative with no upper limit, and Between needs From
+≤ To; anything else disables Apply with the extreme editor's inline correction. Choosing the
+catalog row again adds another chip rather than reopening the first, so two periods can screen
+together, and the row keeps its check while any Price range chip is applied. Chips read
+`Price range · 30 days · ≤10%` and `Price range · 3 months · 5–15%`. In the Custom table view
+each period with an applied chip adds a sortable **Price range** column, sublabel the period,
+printed in the percent format every other percent column uses.
 
 **In a one-tap condition list the selected row leads on reopen.** Hover and selection share a fill
 there, so position and the check are what carry the reader's current answer. This is scoped to lists

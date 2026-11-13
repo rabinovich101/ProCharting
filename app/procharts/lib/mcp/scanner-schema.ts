@@ -71,8 +71,9 @@ export const MCP_SCANNER_FILTER_PROPERTIES = {
   length: {
     type: 'string',
     description:
-      'Optional supported calculation length, fast length for SMA/EMA Cross, SNR lookback (1-500, default 34), or pivot ' +
-      `Left Bars for srResistanceDistance/srSupportDistance (1-${SCANNER_MAX_PIVOT_BARS}, default ${SCANNER_PIVOT_BARS_DEFAULT}).`,
+      'Optional supported calculation length, fast length for SMA/EMA Cross, SNR lookback (1-500, default 34), pivot ' +
+      `Left Bars for srResistanceDistance/srSupportDistance (1-${SCANNER_MAX_PIVOT_BARS}, default ${SCANNER_PIVOT_BARS_DEFAULT}), ` +
+      'or the calendar window of a price-distance field or priceRangePercent (52W, 1M, 3M, 6M, All, or a count with D/W/M/Y such as 30D; default 52W).',
   },
   length2: {
     type: 'string',

@@ -177,6 +177,7 @@ const FILTER_LABELS: Record<ScannerFilterField, string> = {
   percentAboveLow: 'New low',
   percentBelowLow: 'New low',
   percentOfLow: 'New low',
+  priceRangePercent: 'Price range',
   analystRating: 'Analyst rating',
   earningsNextDate: 'Next earnings date',
   earningsDate: 'Most recent earnings date',
@@ -246,6 +247,7 @@ const FILTER_CATALOG: Array<{ title: string; fields: ScannerFilterField[] }> = [
       'beta1y',
       'newHigh',
       'newLow',
+      'priceRangePercent',
     ],
   },
   {
@@ -752,6 +754,7 @@ const FILTER_INPUT_UNITS: Partial<Record<ScannerFilterField, string>> = {
   percentOffHigh: '%',
   percentAboveLow: '%',
   percentOfLow: '%',
+  priceRangePercent: '%',
   premarketChangePercent: '%',
   postmarketChangePercent: '%',
   premarketVolume: 'units',
@@ -2101,10 +2104,16 @@ const VOLUME_LEVEL_STRENGTH_LABELS: Record<number, string> = {
  * makes typing "52" reach New high: the window is the condition's name, and the reference
  * screener lists it that way round -- "52 weeks", captioned "New high".
  */
+/** Words traders search by that a filter's label does not contain. */
+const FILTER_SEARCH_TERMS: Partial<Record<ScannerFilterField, readonly string[]>> = {
+  priceRangePercent: ['consolidation', 'sideways', 'tight range'],
+};
+
 const filterFieldMatchesSearch = (field: ScannerFilterField, search: string): boolean => {
   const needle = search.trim().toLocaleLowerCase();
   if (!needle) return true;
   if (FILTER_LABELS[field].toLocaleLowerCase().includes(needle)) return true;
+  if (FILTER_SEARCH_TERMS[field]?.some((term) => term.includes(needle))) return true;
   if (field === 'candlestickPattern') {
     return SCANNER_CANDLESTICK_PATTERNS.some((pattern) =>
       pattern.label.toLocaleLowerCase().includes(needle),

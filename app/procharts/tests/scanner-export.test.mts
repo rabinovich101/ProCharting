@@ -319,6 +319,57 @@ test('rejects forged or mismatched Change % export columns', () => {
   assert.equal(parseScannerExportColumns([{ ...changeColumn, format: 'change' }], [filter]), null);
 });
 
+test('reconnects a Price range column to the applied chip on its window', async () => {
+  const filter: ScannerFieldFilter = {
+    field: 'priceRangePercent',
+    operator: 'lte',
+    value: '10',
+    length: '30D',
+  };
+  const columns = parseScannerExportColumns(
+    [{ key: 'priceRange|30D', label: 'Price range', sublabel: '30 days', format: 'percent' }],
+    [filter],
+  );
+  assert.ok(columns);
+
+  const tightRow: ScannerRow = { ...row, technicals: { 'High.30D': 108, 'Low.30D': 100 } };
+  assert.equal(formatScannerTableValue(tightRow, columns[0]!), '+8.00%');
+  assert.equal(formatScannerTableValue(row, columns[0]!), '—');
+
+  const csv = await createScannerCsv({
+    rows: [tightRow],
+    columns,
+    title: 'Tight bases',
+    viewLabel: 'Custom',
+    generatedAt: new Date('2026-11-13T10:20:30.000Z'),
+  });
+  assert.match(csv, /"Price range \(30 days\)"/);
+  assert.match(csv, /"\+8\.00%"/);
+});
+
+test('rejects forged or mismatched Price range export columns', () => {
+  const filter: ScannerFieldFilter = {
+    field: 'priceRangePercent',
+    operator: 'lte',
+    value: '10',
+    length: '30D',
+  };
+  const rangeColumn = { key: 'priceRange|30D', label: 'Price range', format: 'percent' };
+  assert.equal(parseScannerExportColumns([rangeColumn], []), null);
+  // Another window's levels are not loaded by this chip.
+  assert.equal(
+    parseScannerExportColumns([{ ...rangeColumn, key: 'priceRange|1M' }], [filter]),
+    null,
+  );
+  assert.equal(
+    parseScannerExportColumns([{ ...rangeColumn, key: 'priceRange|30' }], [filter]),
+    null,
+  );
+  assert.equal(parseScannerExportColumns([{ ...rangeColumn, format: 'price' }], [filter]), null);
+  // A chip that screens nothing loads nothing either.
+  assert.equal(parseScannerExportColumns([rangeColumn], [{ ...filter, value: '-1' }]), null);
+});
+
 test('reconnects a per-timeframe Gap % column to its own filter only', () => {
   const filter: ScannerFieldFilter = {
     field: 'gapPercent',

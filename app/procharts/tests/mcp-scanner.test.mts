@@ -389,3 +389,39 @@ test('legacy all-timeframe Supertrend and documented Year VWAP remain valid', ()
     }),
   );
 });
+
+test('Price range advertises its window, reaches the service unchanged and reports its band', async () => {
+  const capabilities = (await callMcpTool('get_scanner_capabilities', {
+    fields: ['priceRangePercent'],
+  })) as { fields: Array<Record<string, unknown>> };
+  const [range] = capabilities.fields;
+  assert.deepEqual(range!.operators, ['gt', 'gte', 'lt', 'lte', 'eq', 'between']);
+  assert.equal((range!.period as { parameter: string }).parameter, 'length');
+
+  const filter = { field: 'priceRangePercent', operator: 'lte', value: '10', length: '30D' };
+  const sort = scanner.scannerPriceRangeColumn('30D');
+  const tool = MCP_TOOL_DEFINITIONS.find(({ name }) => name === 'scan_market')!;
+  const schema = tool.inputSchema as {
+    properties: { sort: { anyOf: Array<{ pattern?: string }> } };
+  };
+  const matchesSortSchema = (value: string) =>
+    schema.properties.sort.anyOf.some(({ pattern }) => pattern && new RegExp(pattern).test(value));
+  assert.equal(matchesSortSchema(sort), true);
+  assert.equal(matchesSortSchema('priceRange|All'), true);
+  assert.equal(matchesSortSchema('priceRange|30'), false);
+  assert.equal(
+    parseMcpScannerQuery({ assetGroups: ['stocks'], filters: [filter], sort }).sort,
+    sort,
+  );
+
+  scanRequests.length = 0;
+  responseRows = [{ ...stockRow, technicals: { 'High.30D': 126, 'Low.30D': 120 } }];
+  const result = (await callMcpTool('scan_market', {
+    assetGroups: ['stocks'],
+    filters: [filter],
+    sort,
+  })) as { rows: Array<Record<string, unknown>> };
+  assert.deepEqual(scanRequests[0]!.query.fieldFilters, [filter]);
+  assert.equal(result.rows[0]!['priceRange|30D'], 5);
+  responseRows = [stockRow];
+});

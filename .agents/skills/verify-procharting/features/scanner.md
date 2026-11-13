@@ -16,6 +16,8 @@ Users filter markets, save a screen, reopen it, and export matching results.
 - `scanner-vwap`: screen price against an anchored VWAP or its bands with the chart study's
   Anchor Period, Bands Calculation Mode and multiplier.
 - `scanner-performance`: the Performance view's 1W/1M/3M/6M/YTD/1Y columns and their filters.
+- `scanner-price-range`: screen a consolidation, "the last N days/weeks/months stayed within X%",
+  with a Price range chip, and sort by its band.
 - `scanner-session-bars`: during and after the US session a stock nobody charts scans on today's
   15-minute delayed bar, not the previous close.
 - `scanner-presets`: save and reopen a named screen; a saved condition the scanner cannot read
@@ -224,6 +226,31 @@ the filtered response. Preserve the original incomplete response as unknown.
 See [the saved comparison and fix proof](../../../../docs/verification/candlestick-tradingview-fix.md).
 Keep any diagnostic removal of a captured marker explicitly separate from live
 results; never alter live bars in the verification script to force a match.
+
+## Price range
+
+`scanner-price-range`: `Add filter` → `Performance · Stocks` → `Price range` (a catalog search
+for "consolidation" finds it).
+
+- **Run:** `rtk pnpm --dir app/procharts exec playwright test tests/e2e/scanner.spec.ts -g "Price range"`.
+  The mocked AAPL row has a 50-week band of 220 over 160 (37.5%), NVIDIA 300 over 160.
+- The dialog `Price range filter` opens on Period `1` `Months`, Condition `At most`, no Direction,
+  Apply disabled. `50` `Weeks`, `40` sends
+  `{ field: 'priceRangePercent', operator: 'lte', value: '40', length: '50W' }`; the chip reads
+  `Price range · 50 weeks · ≤40%`, Apple stays and NVIDIA goes.
+- The column header `Price range 50 weeks` shows `+37.50%` and its sort sends
+  `sort=priceRange|50W`.
+- Choosing the row again adds a second chip; a reversed Between shows
+  `Enter nonnegative percentages, with the lower bound first.` and keeps Apply disabled.
+- Reopening a chip shows its own window; Remove keeps the other chip.
+- **Units:** `test:scanner` (`tests/scanner-price-range.test.mts`: formula, both-sides rule,
+  validation, identity, sort, editor drafts and chip text), `test:scanner-export` (the
+  `priceRange|<window>` export column), `test:mcp-scanner` (capabilities, sort pattern, the band in
+  `scan_market` rows), and in `services/scanner` the custom-window enrichment and the
+  custom-window chip beside a pending trend-line sweep (`scan.test.mts`).
+- **Live:** a cold custom window over a few thousand candidates can take longer than the app's
+  20 s scanner timeout; the first scan then answers 503 and the retry answers from the 30 s cache.
+  Precomputed windows (1M, 3M, 6M, 52W, All) do not read candles per scan.
 
 ## Sector checklist
 

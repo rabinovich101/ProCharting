@@ -3,7 +3,10 @@ import {
   createScannerSortValueResolver,
   isScannerLevelFilterActive,
   resolveScannerLevelValue,
+  resolveScannerPriceRange,
   scannerFilterIdentity,
+  scannerPriceRangeColumn,
+  scannerPriceRangePeriods,
   SCANNER_ASSET_GROUPS,
   SCANNER_FILTER_FIELDS,
   type ScannerFieldFilter,
@@ -83,6 +86,7 @@ import {
   getScannerCapabilities,
   MCP_SCANNER_CANONICAL_SORT_KEYS,
   MCP_SCANNER_LEVEL_SORT_PATTERN,
+  MCP_SCANNER_PRICE_RANGE_SORT_PATTERN,
 } from './scanner-capabilities';
 import { MCP_SCANNER_MAX_FILTERS, MCP_SCANNER_MAX_ROWS, parseMcpScannerQuery } from './scanner-input';
 import { MCP_SCANNER_FILTER_PROPERTIES } from './scanner-schema';
@@ -152,6 +156,19 @@ const scannerLevelSummary = (
   return summary;
 };
 
+/** Each Price range window's band, keyed like its column (`priceRange|30D`). */
+const scannerPriceRangeSummary = (
+  row: ScannerRow,
+  fieldFilters: readonly ScannerFieldFilter[],
+): Record<string, number> => {
+  const summary: Record<string, number> = {};
+  for (const period of scannerPriceRangePeriods(fieldFilters)) {
+    const value = resolveScannerPriceRange(row, period);
+    if (value !== undefined) summary[scannerPriceRangeColumn(period)] = Number(value.toFixed(4));
+  }
+  return summary;
+};
+
 const scannerSupertrendSummary = (
   row: ScannerRow,
   fieldFilters: readonly ScannerFieldFilter[],
@@ -204,6 +221,7 @@ const handleScanMarket = async (args: Record<string, unknown>) => {
       return {
         ...trimmed,
         ...scannerLevelSummary(row, fieldFilters),
+        ...scannerPriceRangeSummary(row, fieldFilters),
         ...scannerSupertrendSummary(row, fieldFilters),
       };
     }),
@@ -1004,7 +1022,8 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
       'S/R Vol reads the strongest merged daily/weekly/monthly zone; minStrength selects its minimum 1-10 score and volumeZoneOptions sets geometry. ' +
       'Support/resistance distances are positive before a break and negative after. ' +
       'VWAP accepts vwapOptions (anchor, bandsMode, bandMultiplier) and line vwap/upper/lower; a VWAP target uses Session defaults. ' +
-      'Price extremes accept calendar windows such as 52W, 18M, 250D or All; newHigh/newLow put the window in value, distance fields in length. ' +
+      'Price extremes accept calendar windows such as 52W, 18M, 250D or All; newHigh/newLow put the window in value, distance fields and priceRangePercent in length. ' +
+      'priceRangePercent screens consolidation: (window high - window low) / window low x 100 from daily highs and lows, with numeric operators, e.g. at most 10 over 30D. ' +
       'Candlestick filters select patterns and sector filters list values, each matching any entry; MACD divergence uses is buy/sell. Supertrend uses is up/down, optional trendAge, or allTimeframes:true (ignores timeframe and cannot combine with trendAge). ' +
       'proscriptSignal requires a published indicatorId and current indicatorHash from a saved scanner filter, with buy/sell and optional withinDays. ' +
       'Stocks and indices require the local scanner service; technical data depends on the venue and maintained history. Crypto uses direct providers.',
@@ -1054,10 +1073,11 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
           anyOf: [
             { type: 'string', enum: [...MCP_SCANNER_CANONICAL_SORT_KEYS] },
             { type: 'string', pattern: MCP_SCANNER_LEVEL_SORT_PATTERN },
+            { type: 'string', pattern: MCP_SCANNER_PRICE_RANGE_SORT_PATTERN },
           ],
           description:
             'Defaults to quoteVolume. Accepts a direct row field or a computed column identity: ' +
-            'change|<timeframe>, STA or STA|<timeframe>, level:<filter identity>, or levelStrength:<filter identity>. ' +
+            'change|<timeframe>, STA or STA|<timeframe>, level:<filter identity>, levelStrength:<filter identity>, or priceRange|<window>. ' +
             'Computed sorts require their matching filter.',
         },
         direction: { type: 'string', enum: ['asc', 'desc'], description: 'Defaults to desc.' },

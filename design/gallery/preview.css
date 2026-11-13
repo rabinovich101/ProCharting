@@ -3433,6 +3433,7 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; appe
   color: var(--text-muted);
   flex: none;
   font-size: var(--type-body-dense-size);
+  line-height: 22px;
 }
 .pc-scanner-filter-panel {
   background: var(--surface-1);

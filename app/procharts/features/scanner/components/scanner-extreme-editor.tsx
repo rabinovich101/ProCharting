@@ -24,7 +24,13 @@ type PercentageInputProps = {
   invalid: boolean;
 };
 
-function PercentageInput({ label, caption, value, onChange, invalid }: PercentageInputProps) {
+export function PercentageInput({
+  label,
+  caption,
+  value,
+  onChange,
+  invalid,
+}: PercentageInputProps) {
   return (
     <label className={styles.editorField} data-invalid={invalid || undefined}>
       <span>{caption}</span>
@@ -40,6 +46,51 @@ function PercentageInput({ label, caption, value, onChange, invalid }: Percentag
         <span className={styles.valueUnit}>%</span>
       </div>
     </label>
+  );
+}
+
+type ExtremePeriodFieldProps = {
+  count: string;
+  unit: ScannerExtremeDraft['periodUnit'];
+  invalid: boolean;
+  onChange: (patch: Pick<Partial<ScannerExtremeDraft>, 'periodCount' | 'periodUnit'>) => void;
+};
+
+/** The window both price-extreme editors share: a whole count and a calendar unit, or All time. */
+export function ExtremePeriodField({ count, unit, invalid, onChange }: ExtremePeriodFieldProps) {
+  return (
+    <div className={styles.editorField} data-invalid={invalid || undefined}>
+      <span>Period</span>
+      <div className={unit === 'All' ? undefined : styles.extremePeriod}>
+        {unit !== 'All' && (
+          <input
+            aria-label="Period"
+            aria-invalid={invalid || undefined}
+            type="text"
+            inputMode="numeric"
+            value={count}
+            onChange={(event) => onChange({ periodCount: event.target.value })}
+          />
+        )}
+        <select
+          aria-label="Period unit"
+          value={unit}
+          onChange={(event) => {
+            const nextUnit = event.target.value;
+            if (nextUnit === 'All' || EXTREME_UNITS.some((option) => option.value === nextUnit)) {
+              onChange({ periodUnit: nextUnit as ScannerExtremeDraft['periodUnit'] });
+            }
+          }}
+        >
+          {EXTREME_UNITS.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+          <option value="All">All time</option>
+        </select>
+      </div>
+    </div>
   );
 }
 
@@ -83,38 +134,12 @@ export function ScannerExtremeEditor({ filter, onApply, onRemove }: ScannerExtre
 
   return (
     <div className={`${styles.filterEditor} ${styles.extremeCustom}`}>
-      <div className={styles.editorField} data-invalid={(touched && periodInvalid) || undefined}>
-        <span>Period</span>
-        <div className={draft.periodUnit === 'All' ? undefined : styles.extremePeriod}>
-          {draft.periodUnit !== 'All' && (
-            <input
-              aria-label="Period"
-              aria-invalid={(touched && periodInvalid) || undefined}
-              type="text"
-              inputMode="numeric"
-              value={draft.periodCount}
-              onChange={(event) => update({ periodCount: event.target.value })}
-            />
-          )}
-          <select
-            aria-label="Period unit"
-            value={draft.periodUnit}
-            onChange={(event) => {
-              const unit = event.target.value;
-              if (unit === 'All' || EXTREME_UNITS.some((option) => option.value === unit)) {
-                update({ periodUnit: unit as ScannerExtremeDraft['periodUnit'] });
-              }
-            }}
-          >
-            {EXTREME_UNITS.map((unit) => (
-              <option key={unit.value} value={unit.value}>
-                {unit.label}
-              </option>
-            ))}
-            <option value="All">All time</option>
-          </select>
-        </div>
-      </div>
+      <ExtremePeriodField
+        count={draft.periodCount}
+        unit={draft.periodUnit}
+        invalid={touched && periodInvalid}
+        onChange={update}
+      />
       <label className={styles.editorField} data-invalid={unavailableDirection || undefined}>
         <span>Direction</span>
         <select

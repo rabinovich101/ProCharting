@@ -677,8 +677,9 @@ Extended hours matches TradingView's 13 columns since 2026-10-01; it had 6 befor
 
 ## Where we are ahead of TradingView
 
-Listed so that nobody "closes a gap" by removing something TradingView never had. All 12 confirmed
-absent from the live filter dialog.
+Listed so that nobody "closes a gap" by removing something TradingView never had. 12 of the 13
+were confirmed absent from the live filter dialog; Price range (added 2026-11-13) has not been
+checked.
 
 - **S/R Breaks distance** — `srResistanceDistance` / `srSupportDistance` as a signed % of price,
   with tunable pivot Left/Right bars, on any of 10 timeframes.
@@ -691,6 +692,9 @@ absent from the live filter dialog.
 - **New-high / new-low with 5 windows** — 52W / 1M / 3M / 6M / All Time, plus four distinct %
   readings inside the window (`percentOfHigh`, `percentOffHigh`, `percentAboveLow`, `percentOfLow`).
   **TradingView has "New high"/"New low" but no distance-from-extreme filter at all.**
+- **Price range (consolidation)** — `priceRangePercent`: the high-low band of any calendar window
+  (30 days, 6 weeks, 3 months…) as a percentage of its low, so "stayed within 10% for a month" is
+  one chip, with a sortable column per window. A TradingView equivalent has not been checked.
 - **Cross-timeframe comparison** — any indicator measured against any of 18 target series on a
   *different* timeframe (`targetTimeframe`).
 - **Moving-average slope bands** — `slopeOperator` + `slopeLookback` up to 400 bars: "SMA 150 sits

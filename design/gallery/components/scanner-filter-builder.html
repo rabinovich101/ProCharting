@@ -309,7 +309,8 @@
         <button class="pc-scanner-filter-option is-focus" type="button" onclick="document.getElementById('extreme-customize').scrollIntoView({block: 'center'})">Custom…</button>
       </div>
       <p class="spec-note">
-        The catalog contains only <b>New high</b> and <b>New low</b> for price extremes.
+        The catalog's price-extreme entries are <b>New high</b>, <b>New low</b> and
+        <b>Price range</b> (see <a href="#price-range">Price range</a>).
         One tap on a window applies and closes. <b>Custom…</b> opens a percentage condition
         with the selected period, replacing this chip only when Apply is pressed.
         <b>The chosen window leads the list when the chip is reopened.</b> In this list hover and
@@ -392,8 +393,7 @@
         </form>
       </div>
       <p class="spec-note">
-        Only two price-extreme catalog entries: <b>New high</b> and <b>New low</b>.
-        Each has both directions and all six percentage comparisons. Between also offers
+        New high and New low each have both directions and all six percentage comparisons. Between also offers
         Across high or Across low: From (below) and To (above) span both sides of the reference.
         Period accepts whole days,
         weeks, calendar months or calendar years. All time hides the period number and uses the
@@ -447,6 +447,133 @@
           <div class="pc-scanner-extreme-actions"><button type="button" class="is-disabled" disabled>Apply</button></div>
         </div>
       </div>
+    </section>
+
+    <section class="spec-section">
+      <h2 id="price-range">Price range — how wide the period's high-low band is</h2>
+      <div class="pc-scanner-extreme-gallery">
+        <div class="pc-scanner-filter-panel" role="dialog" aria-label="Filters, Performance section" style="position: static">
+          <div class="pc-scanner-filter-panel-head">
+            <strong>Filters</strong><button type="button" aria-label="Close filters">×</button>
+          </div>
+          <span class="pc-scanner-filter-section-label">Performance · Stocks <b>10</b></span>
+          <button class="pc-scanner-filter-option" type="button">Performance (1W)</button>
+          <button class="pc-scanner-filter-option" type="button">Performance (1M)</button>
+          <button class="pc-scanner-filter-option" type="button">Performance (3M)</button>
+          <button class="pc-scanner-filter-option" type="button">Performance (6M)</button>
+          <button class="pc-scanner-filter-option" type="button">Performance (YTD)</button>
+          <button class="pc-scanner-filter-option" type="button">Performance (1Y)</button>
+          <button class="pc-scanner-filter-option" type="button">Beta (1Y)</button>
+          <button class="pc-scanner-filter-option" type="button">New high</button>
+          <button class="pc-scanner-filter-option" type="button">New low</button>
+          <button class="pc-scanner-filter-option is-hover" type="button">
+            Price range<span class="pc-scanner-filter-option-check" aria-hidden="true">✓</span>
+          </button>
+        </div>
+        <div class="pc-scanner-filter-panel" role="dialog" aria-label="Price range filter" data-extreme-editor style="position: static">
+          <div class="pc-scanner-filter-panel-head">
+            <button type="button" aria-label="Back to filter list">←</button>
+            <strong>Price range</strong><button type="button" aria-label="Close filters">×</button>
+          </div>
+          <div class="pc-scanner-extreme-body">
+            <div class="pc-scanner-extreme-field">
+              <span>Period</span>
+              <div class="pc-scanner-extreme-period">
+                <input aria-label="Period" type="number" min="1" step="1" value="30" />
+                <select aria-label="Period unit"><option selected>Days</option><option>Weeks</option><option>Months</option><option>Years</option><option>All time</option></select>
+              </div>
+            </div>
+            <label class="pc-scanner-extreme-field">
+              <span>Condition</span>
+              <select aria-label="Condition"><option>Less than</option><option selected>At most</option><option>Equal to</option><option>At least</option><option>Greater than</option><option>Between</option></select>
+            </label>
+            <div class="pc-scanner-extreme-field is-focus">
+              <span>Percentage</span>
+              <div class="pc-scanner-filter-value">
+                <input aria-label="Percentage" type="number" min="0" step="any" value="10" />
+                <span aria-hidden="true">%</span>
+              </div>
+            </div>
+            <p class="pc-scanner-extreme-hint">Range is the period’s high minus its low, as a percentage of the low. Highs and lows are daily and include the current daily candle.</p>
+            <div class="pc-scanner-extreme-actions"><button type="button">Apply</button></div>
+          </div>
+        </div>
+      </div>
+      <p class="spec-note">
+        <b>Price range</b> is the third price-extreme entry, after New high and New low under
+        <b>Performance · Stocks</b>. It has no one-tap list: the row opens this editor directly,
+        and Back returns to the filter list. The editor is the Custom extreme editor without
+        Direction: <b>Period → Condition → Percentage → Apply</b>. A new chip opens on
+        <b>1 month</b> and <b>At most</b> with an empty percentage. The catalog row keeps the
+        check while any Price range chip is applied, and choosing it again adds another chip, so
+        two periods can screen together (tight over 1 month and over 3 months).
+      </p>
+      <div class="pc-scanner-extreme-gallery">
+        <div class="pc-scanner-filter-panel" role="dialog" aria-label="Price range filter, Between" data-extreme-editor style="position: static">
+          <div class="pc-scanner-filter-panel-head">
+            <button type="button" aria-label="Back to filter list">←</button>
+            <strong>Price range</strong><button type="button" aria-label="Close filters">×</button>
+          </div>
+          <div class="pc-scanner-extreme-body">
+            <div class="pc-scanner-extreme-field">
+              <span>Period</span>
+              <div class="pc-scanner-extreme-period">
+                <input aria-label="Period" type="number" min="1" step="1" value="3" />
+                <select aria-label="Period unit"><option>Days</option><option>Weeks</option><option selected>Months</option><option>Years</option><option>All time</option></select>
+              </div>
+            </div>
+            <label class="pc-scanner-extreme-field">
+              <span>Condition</span>
+              <select aria-label="Condition"><option>At most</option><option selected>Between</option></select>
+            </label>
+            <div class="pc-scanner-extreme-range">
+              <div class="pc-scanner-extreme-field"><span>From</span><div class="pc-scanner-filter-value"><input aria-label="From" value="5" /><span aria-hidden="true">%</span></div></div>
+              <div class="pc-scanner-extreme-field"><span>To</span><div class="pc-scanner-filter-value"><input aria-label="To" value="15" /><span aria-hidden="true">%</span></div></div>
+            </div>
+            <p class="pc-scanner-extreme-hint">Range is the period’s high minus its low, as a percentage of the low. Highs and lows are daily and include the current daily candle.</p>
+            <div class="pc-scanner-extreme-actions"><button type="button">Apply</button></div>
+          </div>
+        </div>
+        <div class="pc-scanner-filter-panel" role="dialog" aria-label="Price range filter, invalid range" data-extreme-editor style="position: static">
+          <div class="pc-scanner-filter-panel-head">
+            <button type="button" aria-label="Back to filter list">←</button>
+            <strong>Price range</strong><button type="button" aria-label="Close filters">×</button>
+          </div>
+          <div class="pc-scanner-extreme-body">
+            <div class="pc-scanner-extreme-field">
+              <span>Period</span>
+              <div class="pc-scanner-extreme-period">
+                <input aria-label="Period" type="number" min="1" step="1" value="6" />
+                <select aria-label="Period unit"><option>Days</option><option selected>Weeks</option><option>Months</option><option>Years</option><option>All time</option></select>
+              </div>
+            </div>
+            <label class="pc-scanner-extreme-field">
+              <span>Condition</span>
+              <select aria-label="Condition"><option selected>Between</option></select>
+            </label>
+            <div class="pc-scanner-extreme-range">
+              <div class="pc-scanner-extreme-field is-invalid"><span>From</span><div class="pc-scanner-filter-value"><input aria-label="From" aria-invalid="true" aria-describedby="price-range-error" value="15" /><span aria-hidden="true">%</span></div></div>
+              <div class="pc-scanner-extreme-field is-invalid"><span>To</span><div class="pc-scanner-filter-value"><input aria-label="To" aria-invalid="true" aria-describedby="price-range-error" value="5" /><span aria-hidden="true">%</span></div></div>
+            </div>
+            <p class="pc-scanner-extreme-error" id="price-range-error" role="alert">Enter nonnegative percentages, with the lower bound first.</p>
+            <p class="pc-scanner-extreme-hint">Range is the period’s high minus its low, as a percentage of the low. Highs and lows are daily and include the current daily candle.</p>
+            <div class="pc-scanner-extreme-actions"><button type="button" class="is-disabled" disabled>Apply</button></div>
+          </div>
+        </div>
+      </div>
+      <div class="pc-scanner-filter-applied" aria-label="Price range examples">
+        <div class="pc-scanner-filter-chip"><button type="button">Price range · 30 days · ≤10%</button><button type="button" aria-label="Remove Price range filter">×</button></div>
+        <div class="pc-scanner-filter-chip is-hover"><button type="button">Price range · 3 months · 5–15%</button><button type="button" aria-label="Remove Price range filter">×</button></div>
+      </div>
+      <p class="spec-note">
+        The reading is <b>(period high − period low) ÷ period low × 100</b>: a high of 110 over a
+        low of 100 is 10%. It uses the same stored daily highs and lows as New high and New low,
+        so it covers stocks and indices, and a listing whose history does not reach the start of
+        the period has no reading. Percentages are nonnegative with no upper limit; Between
+        includes its endpoints and needs From ≤ To. In the Custom table view each period adds a
+        sortable <b>Price range</b> column, sublabel the period (<i>30 days</i>), printed like
+        every other percent column (<i>+7.84%</i>).
+      </p>
     </section>
 
     <section class="spec-section">

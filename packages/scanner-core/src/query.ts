@@ -143,6 +143,8 @@ export type ScannerSortKey = (typeof SCANNER_SORT_KEYS)[number];
  * (`change|1W`, `gap|1W`).
  */
 export type ScannerTimeframePercentColumn = `${'change' | 'gap'}|${string}`;
+/** Sort/export column of a Price range chip, one per window (`priceRange|30D`). */
+export type ScannerPriceRangeColumn = `priceRange|${string}`;
 /** Parameterized level sorts reconnect to the exact active filter that resolves the cell value. */
 export type ScannerLevelSort = `level:${string}`;
 /** The strength column of an S/R Vol chip sorts by the tier and score of the level it found. */
@@ -150,6 +152,7 @@ export type ScannerLevelStrengthSort = `levelStrength:${string}`;
 export type ScannerSort =
   | ScannerSortKey
   | ScannerTimeframePercentColumn
+  | ScannerPriceRangeColumn
   | ScannerSupertrendAgeColumn
   | ScannerLevelSort
   | ScannerLevelStrengthSort;
@@ -316,6 +319,7 @@ export const SCANNER_FILTER_FIELDS = [
   'percentAboveLow',
   'percentBelowLow',
   'percentOfLow',
+  'priceRangePercent',
   'analystRating',
   'earningsNextDate',
   'earningsDate',
@@ -641,7 +645,21 @@ export const SCANNER_EXTREME_DISTANCE_FIELDS = [
   'percentOfLow',
 ] as const;
 export type ScannerExtremeDistanceField = (typeof SCANNER_EXTREME_DISTANCE_FIELDS)[number];
-export type ScannerExtremeField = ScannerNewExtremeField | ScannerExtremeDistanceField;
+
+/**
+ * Screens how wide the window's high-low band is: the consolidation question, "the last 30 days
+ * stayed within 10%". It reads both stored levels of the window and no price, so it has no side.
+ */
+export type ScannerPriceRangeField = 'priceRangePercent';
+
+export const isScannerPriceRangeField = (
+  field: ScannerFilterField,
+): field is ScannerPriceRangeField => field === 'priceRangePercent';
+
+export type ScannerExtremeField =
+  | ScannerNewExtremeField
+  | ScannerExtremeDistanceField
+  | ScannerPriceRangeField;
 
 const SCANNER_NEW_EXTREME_FIELD_SET: ReadonlySet<string> = new Set(SCANNER_NEW_EXTREME_FIELDS);
 const SCANNER_EXTREME_DISTANCE_FIELD_SET: ReadonlySet<string> = new Set(
@@ -657,10 +675,15 @@ export const isScannerExtremeDistanceField = (
 ): field is ScannerExtremeDistanceField => SCANNER_EXTREME_DISTANCE_FIELD_SET.has(field);
 
 export const isScannerExtremeField = (field: ScannerFilterField): field is ScannerExtremeField =>
-  isScannerNewExtremeField(field) || isScannerExtremeDistanceField(field);
+  isScannerNewExtremeField(field) ||
+  isScannerExtremeDistanceField(field) ||
+  isScannerPriceRangeField(field);
+
+/** The extreme readings that measure the price against one side of the window. */
+export type ScannerOneSidedExtremeField = ScannerNewExtremeField | ScannerExtremeDistanceField;
 
 /** Every reading for the same side uses one stored level. */
-const SCANNER_EXTREME_SIDES: Readonly<Record<ScannerExtremeField, 'high' | 'low'>> = {
+const SCANNER_EXTREME_SIDES: Readonly<Record<ScannerOneSidedExtremeField, 'high' | 'low'>> = {
   newHigh: 'high',
   newLow: 'low',
   percentOfHigh: 'high',
@@ -682,6 +705,22 @@ export const scannerExtremeColumn = (side: 'high' | 'low', period: ScannerExtrem
 export const SCANNER_EXTREME_COLUMNS: readonly string[] = (['high', 'low'] as const).flatMap(
   (side) => SCANNER_EXTREME_PERIODS.map((period) => scannerExtremeColumn(side, period)),
 );
+
+const SCANNER_PRICE_RANGE_COLUMN_PREFIX = 'priceRange|';
+
+/**
+ * The table and export column a Price range chip adds for its window, which is also its sort key.
+ * Keyed by the window alone: two chips on one window read the same band.
+ */
+export const scannerPriceRangeColumn = (period: ScannerExtremePeriod): ScannerPriceRangeColumn =>
+  `${SCANNER_PRICE_RANGE_COLUMN_PREFIX}${period}`;
+
+/** The window a Price range column or sort key names, if the value is one. */
+export const parseScannerPriceRangeColumn = (value: string): ScannerExtremePeriod | undefined => {
+  if (!value.startsWith(SCANNER_PRICE_RANGE_COLUMN_PREFIX)) return undefined;
+  const period = value.slice(SCANNER_PRICE_RANGE_COLUMN_PREFIX.length);
+  return isScannerExtremePeriod(period) ? period : undefined;
+};
 
 /** A new high or new low is an event, so the only condition it offers is "is". */
 export const SCANNER_NEW_EXTREME_OPERATORS: readonly ScannerFilterOperator[] = ['is'];
@@ -2325,6 +2364,7 @@ export const SCANNER_NUMERIC_FILTER_FIELDS: readonly ScannerFilterField[] = [
   'percentAboveLow',
   'percentBelowLow',
   'percentOfLow',
+  'priceRangePercent',
   'analystRating',
 ];
 export const SCANNER_DATE_FILTER_FIELDS: readonly ScannerFilterField[] = [
@@ -2761,7 +2801,7 @@ export function isScannerFieldFilterActive(filter: ScannerFieldFilter): boolean 
   if (filter.values !== undefined) {
     return filter.operator === 'is' && filter.values.length > 0;
   }
-  if (isScannerExtremeDistanceField(filter.field)) {
+  if (isScannerExtremeDistanceField(filter.field) || isScannerPriceRangeField(filter.field)) {
     return isScannerExtremeDistanceFilterActive(filter);
   }
   if (filter.operator === 'missing') return true;
@@ -2813,7 +2853,10 @@ export function isScannerFieldFilterActive(filter: ScannerFieldFilter): boolean 
   return filter.value.trim().length > 0;
 }
 
-/** Distance bounds describe nonnegative percentages of positive price levels. */
+/**
+ * Distance and Price range bounds describe nonnegative percentages of positive price levels.
+ * Only a distance below a level stops at 100%; a band can be wider than its own low.
+ */
 const isScannerExtremeDistanceFilterActive = (filter: ScannerFieldFilter): boolean => {
   if (!SCANNER_NUMERIC_OPERATORS.includes(filter.operator)) return false;
   if (filter.length !== undefined && !isScannerExtremePeriod(filter.length)) return false;
@@ -3321,11 +3364,28 @@ export const resolveScannerVolumeLevelStrength = (
  */
 export const resolveScannerExtremeLevel = (
   row: ScannerRow,
-  field: ScannerExtremeField,
+  field: ScannerOneSidedExtremeField,
   period: ScannerExtremePeriod,
 ): number | undefined => {
   const level = row.technicals?.[scannerExtremeColumn(SCANNER_EXTREME_SIDES[field], period)];
   return typeof level === 'number' && Number.isFinite(level) && level > 0 ? level : undefined;
+};
+
+/**
+ * The window's band as a percentage of its low: (high - low) / low x 100. Both levels are the
+ * stored daily wicks New high and New low read, the current daily candle included. The reading is
+ * absent wherever either side is, and a pair whose high sits below its low is refused rather than
+ * read as a negative band.
+ */
+export const resolveScannerPriceRange = (
+  row: ScannerRow,
+  period: ScannerExtremePeriod,
+): number | undefined => {
+  const high = row.technicals?.[scannerExtremeColumn('high', period)];
+  const low = row.technicals?.[scannerExtremeColumn('low', period)];
+  if (typeof high !== 'number' || typeof low !== 'number') return undefined;
+  if (!Number.isFinite(high) || !Number.isFinite(low) || low <= 0 || high < low) return undefined;
+  return ((high - low) / low) * 100;
 };
 
 /** The window a distance chip reads, defaulting to the 52 weeks the panel opens on. */
@@ -3333,6 +3393,35 @@ export const scannerExtremePeriodOf = (filter: ScannerFieldFilter): ScannerExtre
   const period = isScannerNewExtremeField(filter.field) ? filter.value : filter.length;
   return isScannerExtremePeriod(period) ? period : SCANNER_DEFAULT_EXTREME_PERIOD;
 };
+
+/**
+ * Whether the row carries the stored levels an extreme chip reads -- both sides for a Price range.
+ * Without them the row is unevaluated rather than a non-match: its history does not reach back
+ * that far, or the scan has not loaded that window yet.
+ */
+export const hasScannerExtremeLevels = (row: ScannerRow, filter: ScannerFieldFilter): boolean => {
+  const period = scannerExtremePeriodOf(filter);
+  if (isScannerPriceRangeField(filter.field)) {
+    return resolveScannerPriceRange(row, period) !== undefined;
+  }
+  return (
+    (isScannerNewExtremeField(filter.field) || isScannerExtremeDistanceField(filter.field)) &&
+    resolveScannerExtremeLevel(row, filter.field, period) !== undefined
+  );
+};
+
+/** The windows of the applied Price range chips, once each, in chip order. */
+export const scannerPriceRangePeriods = (
+  fieldFilters: readonly ScannerFieldFilter[] = [],
+): ScannerExtremePeriod[] => [
+  ...new Set(
+    fieldFilters
+      .filter(
+        (filter) => isScannerPriceRangeField(filter.field) && isScannerFieldFilterActive(filter),
+      )
+      .map(scannerExtremePeriodOf),
+  ),
+];
 
 /** Periods absent from the snapshot, deduplicated so the service reads each window only once. */
 export const collectScannerCustomExtremePeriods = (
@@ -3376,13 +3465,22 @@ export const resolveScannerExtremeDistance = (
 /** Floating-point slack for an equality that is really "the bar reached the stored level". */
 const SCANNER_EXTREME_EPSILON = 1e-9;
 
-/** Avoid losing a percentage boundary solely to floating-point division noise. */
 const matchesScannerExtremeDistance = (row: ScannerRow, filter: ScannerFieldFilter): boolean => {
   const distance = resolveScannerExtremeDistance(row, filter);
+  return distance !== undefined && matchesScannerExtremePercentage(distance, filter);
+};
+
+const matchesScannerPriceRange = (row: ScannerRow, filter: ScannerFieldFilter): boolean => {
+  const range = resolveScannerPriceRange(row, scannerExtremePeriodOf(filter));
+  return range !== undefined && matchesScannerExtremePercentage(range, filter);
+};
+
+/** Avoid losing a percentage boundary solely to floating-point division noise. */
+const matchesScannerExtremePercentage = (reading: number, filter: ScannerFieldFilter): boolean => {
   const value = parseScannerNumber(filter.value);
-  if (distance === undefined || value === null) return false;
+  if (value === null) return false;
   const compare = (boundary: number): number => {
-    const difference = distance - boundary;
+    const difference = reading - boundary;
     return Math.abs(difference) <= SCANNER_EXTREME_EPSILON ? 0 : difference;
   };
   const difference = compare(value);
@@ -3560,9 +3658,10 @@ export function scannerFilterIdentity(filter: ScannerFieldFilter): string {
     // A daily chip and a weekly chip are different conditions; the timeframe keeps them apart.
     return `${filter.field}:${filter.timeframe ?? SCANNER_DEFAULT_INDICATOR_TIMEFRAME}`;
   }
-  if (isScannerExtremeDistanceField(filter.field)) {
+  if (isScannerExtremeDistanceField(filter.field) || isScannerPriceRangeField(filter.field)) {
     // Legacy ratio chips can become the same offset field as a complementary bound. Keep both
     // constraints distinct when editing; only identical percentage conditions are duplicates.
+    // Price range chips on two windows are two conditions for the same reason.
     return [
       filter.field,
       filter.length ?? SCANNER_DEFAULT_EXTREME_PERIOD,
@@ -3655,6 +3754,11 @@ export const isScannerSort = (
         scannerTimeframePercentColumn(filter.field, filter.timeframe) === percentColumn,
     )
   ) {
+    return true;
+  }
+  // A custom window's levels exist only in a scan whose chip names that window.
+  const priceRangePeriod = parseScannerPriceRangeColumn(value);
+  if (priceRangePeriod && scannerPriceRangePeriods(fieldFilters).includes(priceRangePeriod)) {
     return true;
   }
   const supertrendTimeframe = scannerSortSupertrendAgeTimeframe(value);
@@ -3932,7 +4036,7 @@ export const isScannerFieldFilter = (value: unknown): value is ScannerFieldFilte
       !SCANNER_INDICATOR_TIMEFRAMES.includes(candidate.timeframe as ScannerIndicatorTimeframe)
     )
       return false;
-  } else if (isScannerExtremeDistanceField(field)) {
+  } else if (isScannerExtremeDistanceField(field) || isScannerPriceRangeField(field)) {
     // The window is a parameter, not a timeframe. These are wall-clock windows, so the scan's
     // own interval never changes what "52 weeks" measures and a timeframe here would be a lie.
     if (candidate.length !== undefined && !isScannerExtremePeriod(candidate.length)) return false;
@@ -3984,7 +4088,7 @@ export const isScannerFieldFilter = (value: unknown): value is ScannerFieldFilte
     );
   }
   if (!isScannerTargetedFilter(candidate)) return false;
-  if (isScannerExtremeDistanceField(field)) {
+  if (isScannerExtremeDistanceField(field) || isScannerPriceRangeField(field)) {
     return isScannerExtremeDistanceFilterActive(candidate as ScannerFieldFilter);
   }
   // The panel's own list is the whole rule, so a query cannot reach a condition the editor
@@ -4092,7 +4196,11 @@ export const normalizeScannerFieldFilters = (
       if (activeCandlestickFilters.has(identity)) continue;
       activeCandlestickFilters.add(identity);
     }
-    if (isScannerExtremeDistanceField(candidate.field) && isScannerFieldFilterActive(candidate)) {
+    if (
+      (isScannerExtremeDistanceField(candidate.field) ||
+        isScannerPriceRangeField(candidate.field)) &&
+      isScannerFieldFilterActive(candidate)
+    ) {
       const identity = scannerFilterIdentity(candidate);
       if (activeExtremeFilters.has(identity)) continue;
       activeExtremeFilters.add(identity);
@@ -4383,6 +4491,9 @@ export const matchesScannerFieldFilter = (
   if (isScannerExtremeDistanceField(filter.field)) {
     return matchesScannerExtremeDistance(row, filter);
   }
+  if (isScannerPriceRangeField(filter.field)) {
+    return matchesScannerPriceRange(row, filter);
+  }
   if (isScannerSupertrendField(filter.field)) {
     return matchesScannerSupertrendFilter(row, filter);
   }
@@ -4512,6 +4623,7 @@ export const createScannerSortValueResolver = (
   fieldFilters: readonly ScannerFieldFilter[] = [],
 ): ((row: ScannerRow) => string | number | undefined) => {
   const sortPercentColumn = scannerSortTimeframePercentColumn(sort);
+  const sortPriceRangePeriod = parseScannerPriceRangeColumn(sort);
   const sortSupertrendTimeframe = scannerSortSupertrendAgeTimeframe(sort);
   const sortLevelFilter = scannerSortLevelFilter(sort, fieldFilters);
   const sortStrengthFilter = scannerSortVolumeLevelStrengthFilter(sort, fieldFilters);
@@ -4524,7 +4636,9 @@ export const createScannerSortValueResolver = (
           ? resolveScannerSupertrendAge(row, sortSupertrendTimeframe)
           : sortPercentColumn
             ? row.technicals?.[sortPercentColumn]
-            : row[sort as ScannerSortKey];
+            : sortPriceRangePeriod
+              ? resolveScannerPriceRange(row, sortPriceRangePeriod)
+              : row[sort as ScannerSortKey];
 };
 
 export const applyScannerQuery = (
