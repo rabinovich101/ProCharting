@@ -96,12 +96,31 @@ test(
           'utf8',
         ),
       );
+      const historyStartMigration = await readFile(
+        new URL(
+          '../../../infra/supabase/migrations/053_market_ingestion_history_start.sql',
+          import.meta.url,
+        ),
+        'utf8',
+      ).catch(() =>
+        readFile(
+          new URL(
+            '../../../../infra/supabase/migrations/053_market_ingestion_history_start.sql',
+            import.meta.url,
+          ),
+          'utf8',
+        ),
+      );
       await db.query(migration);
       await db.query(migration);
       await db.query(leaseCursorMigration);
       await db.query(leaseCursorMigration);
       await db.query(extendedHoursMigration);
       await db.query(extendedHoursMigration);
+      // The worker writes the inception marker, so readiness requires its columns.
+      await assert.rejects(qualitySchemaReady(db), /first_trade_time/);
+      await db.query(historyStartMigration);
+      await db.query(historyStartMigration);
       await qualitySchemaReady(db);
       assert.equal(
         (

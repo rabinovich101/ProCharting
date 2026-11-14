@@ -1360,3 +1360,55 @@ export const markSeriesUnavailable = async (
     [venue, symbol, interval, provider, new Date(unavailableUntil)],
   );
 };
+
+/**
+ * Records Yahoo's `meta.firstTradeDate` on a series that already has an ingestion state row, after
+ * the candles of the response that carried it. The row is rewritten only when the value changed, so
+ * the nightly sweep and the tail audit do not touch every row on every pass.
+ */
+export const updateFirstTradeTime = async (
+  db: Db,
+  venue: Venue,
+  symbol: string,
+  interval: Interval,
+  firstTradeTime: number,
+): Promise<void> => {
+  await db.query(
+    `update public.market_ingestion_state
+        set first_trade_time = $4,
+            updated_at = now()
+      where venue = $1 and symbol = $2 and interval = $3
+        and first_trade_time is distinct from $4`,
+    [venue, symbol, interval, firstTradeTime],
+  );
+};
+
+/**
+ * Marks a series' first stored candle as the provider's first bar. Data-quality history mode calls
+ * it when a whole window proved empty, at the provider and in storage, right below the window it
+ * verified on its previous step (`windowStart`..`windowEnd`). Only a first stored candle inside that
+ * window is marked: one below it is a stored cluster the provider does not serve, and one above it
+ * was stored after the walk passed its dates, possibly from a later depth than the listing.
+ */
+export const markHistoryStartVerified = async (
+  db: Db,
+  venue: Venue,
+  symbol: string,
+  interval: Interval,
+  windowStart: number,
+  windowEnd: number,
+): Promise<void> => {
+  await db.query(
+    `update public.market_ingestion_state as state
+        set history_start_time = first_candle.time,
+            history_start_verified_at = now(),
+            updated_at = now()
+       from (select time from public.market_candles
+              where venue = $1 and symbol = $2 and interval = $3
+              order by time
+              limit 1) as first_candle
+      where state.venue = $1 and state.symbol = $2 and state.interval = $3
+        and first_candle.time between $4 and $5`,
+    [venue, symbol, interval, windowStart, windowEnd],
+  );
+};

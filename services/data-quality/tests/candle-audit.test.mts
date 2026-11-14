@@ -285,6 +285,52 @@ test('a fully covered empty historical window verifies absence without creating 
   assert.equal(state().reads, 1);
 });
 
+test('an empty daily history window marks the first stored candle from the window verified above it', async () => {
+  const walk = { ...job, mode: 'history' as const };
+  const first = planCandleAuditWindow({ ...walk, cursor: null }, now);
+  const second = { ...walk, cursor: first.nextCursor };
+  const audit = async (
+    auditJob: CandleAuditJob,
+    stored: Candle[] = [],
+    aimed?: { start: number; end: number },
+  ) => {
+    const marked: Array<{ start: number; end: number }> = [];
+    const { io } = harness([], stored, auditJob);
+    io.recordHistoryStart = async (_db, _job, previousWindow) => {
+      marked.push(previousWindow);
+    };
+    const result = await auditCandleSeries(
+      db,
+      auditJob,
+      { now, timeoutMs: 1000, ...(aimed ? { window: aimed } : {}) },
+      io,
+    );
+    return { reason: result.details.reason, marked };
+  };
+
+  // The window above an empty one is exactly the window the walk audited on its previous step.
+  assert.deepEqual(await audit(second), {
+    reason: 'verified-empty-history',
+    marked: [{ start: first.start, end: first.end }],
+  });
+  // A weekly window is not marked; only an 819-day daily window rules out a trading halt.
+  assert.deepEqual(await audit({ ...second, interval: '1w' }), {
+    reason: 'verified-empty-history',
+    marked: [],
+  });
+  // An aimed window is not a step of the walk.
+  const planned = planCandleAuditWindow(second, now);
+  assert.deepEqual(await audit(second, [], { start: planned.end - 10 * day, end: planned.end }), {
+    reason: 'verified-empty-history',
+    marked: [],
+  });
+  // A stored row the provider does not serve stops the walk and marks nothing.
+  assert.deepEqual(await audit(second, [candle(planned.end - day)]), {
+    reason: 'provider-empty-for-stored-history',
+    marked: [],
+  });
+});
+
 test('an empty provider response cannot vouch for stored history or unserved ranges', async () => {
   const historical = { ...job, mode: 'history' as const, cursor: now - 100 * day };
   const { io } = harness([], [candle(now - 101 * day)], historical);

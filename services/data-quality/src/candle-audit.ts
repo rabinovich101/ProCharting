@@ -1,7 +1,9 @@
 import {
   logFetchWindow,
+  markHistoryStartVerified,
   selectRangeCandles,
   selectRangeSourcedCandles,
+  updateFirstTradeTime,
   updateIngestionState,
   upsertCandlesDetailed,
   upsertCandlesInTransactionDetailed,
@@ -96,6 +98,15 @@ export interface CandleAuditIo {
     job: CandleAuditJob,
     batch: StockCandleFetchResult,
     candles: readonly SourcedCandle[],
+  ) => Promise<void>;
+  /**
+   * Marks the series' first stored candle as the provider's first bar when it lies in
+   * `previousWindow`, the window the history walk verified right before an empty one.
+   */
+  recordHistoryStart?: (
+    db: Db,
+    job: CandleAuditJob,
+    previousWindow: { start: number; end: number },
   ) => Promise<void>;
 }
 
@@ -206,6 +217,24 @@ export const stockDailySessionAudit = (
   options: { window: { start: time, end: time }, storedBasisOnly: true },
 });
 
+/** How far one audit window reaches back; history mode walks back one span per step. */
+const auditWindowSpanMs = (job: Pick<CandleAuditJob, 'interval' | 'mode'>): number => {
+  const intervalMs = INTERVAL_MS[job.interval];
+  const calendarPadding =
+    job.interval === '1d' ? 1.6 : job.interval === '1w' || job.interval === '1M' ? 1.1 : 6;
+  const requestedSpan =
+    job.mode === 'tail'
+      ? Math.max(8 * DAY_MS, 4 * intervalMs)
+      : Math.ceil(AUDIT_HISTORY_BARS * intervalMs * calendarPadding);
+  // Yahoo's one-minute request limit applies even when SIP is also configured:
+  // a provider fallback must remain a valid, bounded request.
+  return Math.min(
+    requestedSpan,
+    (AUDIT_FETCH_LIMIT - 1) * intervalMs,
+    YAHOO_MAX_REQUEST_SPAN_MS[job.interval] ?? Number.MAX_SAFE_INTEGER,
+  );
+};
+
 /** Window sizes limit both provider work and memory, including 24-hour FX sessions. */
 export const planCandleAuditWindow = (job: CandleAuditJob, now: number): CandleAuditWindow => {
   if (!Number.isSafeInteger(now) || now <= 0) throw new Error('Invalid audit observation time.');
@@ -216,20 +245,7 @@ export const planCandleAuditWindow = (job: CandleAuditJob, now: number): CandleA
     1,
     clampStockHistoryStart(job.symbol, job.interval, 1, now, tradingHoursForVenue(job.venue)),
   );
-  const intervalMs = INTERVAL_MS[job.interval];
-  const calendarPadding =
-    job.interval === '1d' ? 1.6 : job.interval === '1w' || job.interval === '1M' ? 1.1 : 6;
-  const requestedSpan =
-    job.mode === 'tail'
-      ? Math.max(8 * DAY_MS, 4 * intervalMs)
-      : Math.ceil(AUDIT_HISTORY_BARS * intervalMs * calendarPadding);
-  // Yahoo's one-minute request limit applies even when SIP is also configured:
-  // a provider fallback must remain a valid, bounded request.
-  const span = Math.min(
-    requestedSpan,
-    (AUDIT_FETCH_LIMIT - 1) * intervalMs,
-    YAHOO_MAX_REQUEST_SPAN_MS[job.interval] ?? Number.MAX_SAFE_INTEGER,
-  );
+  const span = auditWindowSpanMs(job);
   const cursor = job.mode === 'history' ? job.cursor : null;
   const end = cursor !== null && cursor >= retentionStart ? Math.min(cursor, now) : now;
   const start = Math.max(retentionStart, end - span);
@@ -358,6 +374,9 @@ export const defaultCandleAuditIo: CandleAuditIo = {
       batch.coverageEnd,
       INTERVAL_MS[job.interval],
     );
+    if (batch.firstTradeTime !== undefined) {
+      await updateFirstTradeTime(db, job.venue, job.symbol, job.interval, batch.firstTradeTime);
+    }
     await Promise.all(
       batch.providers.map((provider) =>
         logFetchWindow(
@@ -373,6 +392,15 @@ export const defaultCandleAuditIo: CandleAuditIo = {
       ),
     );
   },
+  recordHistoryStart: (db, job, previousWindow) =>
+    markHistoryStartVerified(
+      db,
+      job.venue,
+      job.symbol,
+      job.interval,
+      previousWindow.start,
+      previousWindow.end,
+    ),
 };
 
 /**
@@ -538,6 +566,15 @@ export const auditCandleSeries = async (
         window.end,
       );
       if (stored.length === 0) {
+        // The walk verified the window above this one on its previous step, so a series whose first
+        // stored candle lies there starts at the provider's first bar. Only a daily window (819
+        // days) is long enough to rule out a trading halt; an aimed window is not part of the walk.
+        if (job.interval === '1d' && !options.window) {
+          await io.recordHistoryStart?.(db, job, {
+            start: window.end + 1,
+            end: window.end + 1 + auditWindowSpanMs(job),
+          });
+        }
         return {
           ...base,
           status: 'healthy',

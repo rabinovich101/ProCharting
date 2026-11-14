@@ -272,6 +272,8 @@ interface ProviderScenario {
   bars30: [string, number, number][];
   yahooStatus?: number;
   yahooNoData?: boolean;
+  /** Yahoo's `meta.firstTradeDate`, epoch seconds. */
+  yahooFirstTradeDate?: number;
   /** 'hang' never answers until the request is aborted. */
   rangeResponse?: number | 'hang' | 'empty';
 }
@@ -320,6 +322,9 @@ const withProviders = async (
         chart: {
           result: [
             {
+              ...(scenario.yahooFirstTradeDate === undefined
+                ? {}
+                : { meta: { firstTradeDate: scenario.yahooFirstTradeDate } }),
               timestamp: rows.map(([time]) => Date.parse(time) / 1000),
               indicators: {
                 quote: [
@@ -554,6 +559,33 @@ test('a failed Yahoo reference serves the settled SIP rows unchecked, asking Yah
       const result = await fetchStockCandlesForPersistence('SPY', '1d', SPY_OPEN, Date.now(), 10, 5_000);
       assert.equal(result.candles.find((candle) => candle.time === SPY_OPEN)?.low, 69.005);
       assert.equal(result.degraded, true);
+    }),
+  );
+});
+
+test("Yahoo's first trade date survives every SIP daily path that keeps Yahoo as the reference", async () => {
+  const firstTradeDate = 728_317_800; // SPY: 1993-01-29 14:30Z
+  // A settled window whose SIP rows all passed the check: Yahoo supplies no row.
+  await withProviders(spy(695.51, { yahooFirstTradeDate: firstTradeDate }), async () => {
+    const result = await fetchStockCandlesWithProvider('SPY', '1d', SPY_OPEN, SPY_OPEN, 10, 1_000);
+    assert.deepEqual(result.providers, ['alpaca']);
+    assert.equal(result.firstTradeTime, firstTradeDate * 1000);
+  });
+  // A session whose check failed keeps Yahoo's row beside the SIP rows.
+  await withProviders(
+    spy(695.52, { rangeResponse: 503, yahooFirstTradeDate: firstTradeDate }),
+    async () => {
+      const result = await fetchStockCandlesWithProvider('SPY', '1d', SPY_OPEN, SPY_OPEN, 10, 5_000);
+      assert.deepEqual(result.providers, ['yahoo', 'alpaca']);
+      assert.equal(result.firstTradeTime, firstTradeDate * 1000);
+    },
+  );
+  // The live merge, which the nightly sweep and the data-quality tail audit take.
+  await withClock(AFTER_SETTLEMENT, () =>
+    withProviders(spy(695.53, { yahooFirstTradeDate: firstTradeDate }), async () => {
+      const result = await fetchStockCandlesForPersistence('SPY', '1d', SPY_OPEN, Date.now(), 10, 1_000);
+      assert.deepEqual(result.providers, ['yahoo', 'alpaca']);
+      assert.equal(result.firstTradeTime, firstTradeDate * 1000);
     }),
   );
 });

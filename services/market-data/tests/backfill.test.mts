@@ -474,6 +474,88 @@ test('tail-only maintenance seeds a new series with one bounded 500-bar window',
   assert.deepEqual(requests, [{ start: to - 500 * DAY_MS, end: to }]);
 });
 
+test("backfill records Yahoo's first trade date after the candles of the response that carried it", async () => {
+  const to = Date.UTC(2026, 7, 23, 12);
+  const firstTradeTime = Date.UTC(1980, 11, 12, 14, 30);
+  const empty: IngestionState = {
+    oldestTime: null,
+    newestTime: null,
+    tailCursor: null,
+    tailProvider: null,
+    tailContiguous: true,
+    unavailableUntil: null,
+  };
+  const run = async (state: IngestionState, tailOnly: boolean, carried: boolean) => {
+    const writes: string[] = [];
+    const dependencies = {
+      getIngestionState: async () => ({ ...state }),
+      getStockProviderMode: () => 'yahoo' as const,
+      findRecentEmptyWindowCoveringEnd: async () => null,
+      fetchStockCandlesForPersistence: async (
+        _symbol: string,
+        _interval: string,
+        start: number,
+        end: number,
+      ) => ({
+        candles: [{ time: end - DAY_MS, open: 100, high: 102, low: 99, close: 101, volume: 10 }],
+        provider: 'yahoo' as const,
+        providers: ['yahoo' as const],
+        coverageStart: start,
+        coverageEnd: end,
+        degraded: false,
+        ...(carried ? { firstTradeTime } : {}),
+      }),
+      upsertCandles: async () => {
+        writes.push('candles');
+        return 1;
+      },
+      updateIngestionState: async () => {
+        writes.push('state');
+        return true;
+      },
+      updateFirstTradeTime: async (
+        _db: unknown,
+        venue: string,
+        symbol: string,
+        interval: string,
+        time: number,
+      ) => {
+        writes.push(`first trade ${venue}:${symbol}:${interval} ${time}`);
+      },
+      updateTailCursor: async () => {},
+      now: () => to,
+      sleep: async () => {},
+    } satisfies BackfillDependencyOverrides;
+    await backfillSeries(
+      {} as Parameters<typeof backfillSeries>[0],
+      {
+        venue: 'stocks',
+        symbols: ['AAPL'],
+        intervals: ['1d'],
+        from: 0,
+        to,
+        sleepMs: 0,
+        maxWindows: 1,
+        tailOnly,
+      },
+      'AAPL',
+      '1d',
+      dependencies,
+    );
+    return writes;
+  };
+  const recorded = ['candles', 'state', `first trade stocks:AAPL:1d ${firstTradeTime}`];
+
+  // The nightly sweep's bootstrap of a new series, then its tail window on an existing one.
+  assert.deepEqual(await run(empty, true, true), recorded);
+  const stored = { ...empty, oldestTime: to - 400 * DAY_MS, newestTime: to - 3 * DAY_MS };
+  assert.deepEqual(await run(stored, true, true), recorded);
+  // A manual run's history window below the stored minimum.
+  assert.deepEqual(await run({ ...stored, newestTime: to }, false, true), recorded);
+  // A response without the field records nothing.
+  assert.deepEqual(await run(empty, true, false), ['candles', 'state']);
+});
+
 test('Yahoo empty suffixes cache only served coverage and resume behind cached pages', async () => {
   const to = Date.UTC(2026, 7, 7, 12);
   const state: IngestionState = {
