@@ -12,6 +12,11 @@ import {
   type YahooChartData,
 } from '../_lib';
 import { loadSessionChartShared } from '../session-chart';
+import {
+  StockQuoteBaselineError,
+  describeSnapshotFailure,
+  recordSnapshotFailures,
+} from '../snapshot-failures';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -100,7 +105,7 @@ const loadSnapshot = async (symbol: string, now: number): Promise<Ticker24Entry>
   const lastPrice = chartData.meta.regularMarketPrice;
   const previousClose = chartData.meta.previousClose;
   if (lastPrice === undefined || previousClose === undefined || previousClose <= 0) {
-    throw new Error(`Stock data service returned no quote baseline for ${symbol}.`);
+    throw new StockQuoteBaselineError(`Stock data service returned no quote baseline for ${symbol}.`);
   }
   const closeReference =
     dailyChart && chartData.meta.regularMarketTime !== undefined
@@ -193,17 +198,32 @@ export async function GET(request: Request) {
       (result): result is PromiseFulfilledResult<Ticker24Entry> => result.status === 'fulfilled',
     )
     .map((result) => result.value);
+  const failures = results.flatMap((result, index) =>
+    result.status === 'rejected' ? [describeSnapshotFailure(symbols[index]!, result.reason)] : [],
+  );
 
   if (extended) await attachExtendedQuotes(entries, now);
 
   if (entries.length === 0) {
     if (cache?.key === key) {
+      recordSnapshotFailures(failures, 200);
       return NextResponse.json({ tickers: cache.entries });
     }
 
+    // Yahoo's answer that a symbol has no quote repeats on every retry, so it is a 404 naming each
+    // symbol's reason rather than an outage. One transient failure keeps the request a 502.
+    if (failures.every((failure) => failure.reason !== 'upstream_error')) {
+      recordSnapshotFailures(failures, 404);
+      return apiErrorResponse('No quote is available for the requested symbols.', 404, {
+        extra: { unavailable: failures.map(({ symbol, reason }) => ({ symbol, reason })) },
+      });
+    }
+
+    recordSnapshotFailures(failures, 502);
     return apiErrorResponse('Failed to fetch stock snapshots.', 502);
   }
 
+  recordSnapshotFailures(failures, 200);
   cache = { key, expiresAt: now + CACHE_MS, entries };
   await redisJsonCache.set(`stocks:snapshots:${key}`, entries, CACHE_MS);
   return NextResponse.json({ tickers: entries });
