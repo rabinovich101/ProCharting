@@ -5,6 +5,11 @@ import {
   AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS,
   AUTOMATIC_TREND_LINE_INPUT_LIMITS,
   DEFAULT_SCANNER_FILTERS,
+  collectScannerLevelRequests,
+  requiredLevelBars,
+  scannerLevelValues,
+  type Candle,
+  type ScannerFieldFilter,
   type ScannerQuery,
   type ScannerRow,
 } from '../../../packages/scanner-core/src/index.ts';
@@ -395,4 +400,113 @@ test('a row that holds its series and still resolves nothing is a wait, and stil
     (error: unknown) =>
       error instanceof RefineLimitError && error.message.includes('Candle history is unavailable'),
   );
+});
+
+/** 09:30-15:30 New York hourly bars for weekdays from 2026-03-16, all inside daylight time. */
+const sessionHours = (sessions: number): Candle[] => {
+  const candles: Candle[] = [];
+  const firstOpen = Date.parse('2026-03-16T13:30:00Z');
+  for (let day = 0, session = 0; session < sessions; day += 1) {
+    const open = firstOpen + day * 86_400_000;
+    const weekday = new Date(open).getUTCDay();
+    if (weekday === 0 || weekday === 6) continue;
+    for (let hour = 0; hour < 7; hour += 1) {
+      const index = candles.length;
+      const mid = 100 + Math.sin(index / 9) * 8 + Math.sin(index / 2.3) * 2;
+      candles.push({
+        time: open + hour * 3_600_000,
+        open: mid,
+        high: mid + 1 + (index % 4) * 0.5,
+        low: mid - 1 - (index % 3) * 0.5,
+        close: mid + Math.cos(index / 4),
+        volume: 1_000 + index,
+      });
+    }
+    session += 1;
+  }
+  return candles;
+};
+
+/** Two-hour buckets grouped apart from the code under test: New York is UTC-4 throughout. */
+const twoHourBuckets = (hourly: readonly Candle[]): Candle[] => {
+  const buckets = new Map<string, Candle>();
+  for (const candle of hourly) {
+    const local = new Date(candle.time - 4 * 3_600_000);
+    const bucket = Math.floor((local.getUTCHours() * 60 + local.getUTCMinutes() - 570) / 120);
+    const key = `${local.toISOString().slice(0, 10)}#${bucket}`;
+    const existing = buckets.get(key);
+    if (existing) {
+      existing.high = Math.max(existing.high, candle.high);
+      existing.low = Math.min(existing.low, candle.low);
+      existing.close = candle.close;
+      existing.volume += candle.volume;
+    } else {
+      buckets.set(key, { ...candle });
+    }
+  }
+  return [...buckets.values()];
+};
+
+test('a 2h pivot level regroups hourly bars at the 09:30 open, for US listings only', async () => {
+  const hourly = sessionHours(140);
+  const reads: Array<{ interval: unknown; limit: unknown }> = [];
+  const db = {
+    query: async (text: string, params: unknown[] = []) => {
+      if (text.includes('from public.symbol_directory')) return { rows: [{ symbol: 'NVDA' }] };
+      reads.push({ interval: params[2], limit: params[3] });
+      return {
+        rows: (params[1] as string[]).flatMap((symbol) =>
+          hourly.map((candle) => ({ symbol, ...candle })),
+        ),
+      };
+    },
+  } as never;
+  const filters: ScannerFieldFilter[] = [
+    { field: 'srSupportDistance', operator: 'between', value: '-50', valueTo: '50', timeframe: '120' },
+  ];
+  const result = await refineScannerRows(
+    db,
+    [row('NVDA', 100), row('SAP', 50)],
+    query({ fieldFilters: filters }),
+    { ...OPTIONS, maintainedIntervals: ['1d', '1h', '2h'] },
+  );
+  const [request] = collectScannerLevelRequests(filters);
+  const bars = requiredLevelBars([request]);
+  // The lake holds no 2h candles: the hourly source is read, two hours per bar plus a cut bucket.
+  assert.deepEqual(reads, [{ interval: '1h', limit: 2 * bars + 2 }]);
+  // SAP is not a verified US listing, so its hourly bars have no 09:30 clock to regroup by.
+  assert.deepEqual(result.rows.map((candidate) => candidate.symbol), ['NVDA']);
+  assert.deepEqual(result.warnings, [
+    '2-hour bars cannot be derived for 1 of 2 candidates: they are built only from a US ' +
+      'listing’s regular-session hourly bars, so these conditions cannot match them.',
+  ]);
+  assert.equal(result.coverage.complete, true);
+  const expected = twoHourBuckets(hourly).slice(-bars);
+  const values = scannerLevelValues(
+    expected.map((candle) => candle.high),
+    expected.map((candle) => candle.low),
+    request,
+  );
+  assert.ok(Object.keys(values).length > 0);
+  for (const [key, value] of Object.entries(values)) {
+    assert.equal(result.rows[0].technicals?.[key], value, key);
+  }
+});
+
+test('a 2h condition needs the hourly source maintained', async () => {
+  const result = await refineScannerRows(
+    fakeDb(),
+    [row('NVDA', 100)],
+    query({
+      fieldFilters: [
+        { field: 'srSupportDistance', operator: 'between', value: '-5', valueTo: '5', timeframe: '120' },
+      ] as never,
+    }),
+    { ...OPTIONS, maintainedIntervals: ['1d'] },
+  );
+  assert.deepEqual(result.rows, []);
+  assert.deepEqual(result.warnings, [
+    'The candle lake does not cover the 120 timeframe, so those conditions cannot be evaluated.',
+  ]);
+  assert.equal(candleReads, 0);
 });

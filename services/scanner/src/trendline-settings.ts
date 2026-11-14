@@ -9,7 +9,7 @@ import {
 } from '../../../packages/scanner-core/src/index.ts';
 
 import type { DbQueryExecutor } from './db.ts';
-import type { Interval, Venue } from './intervals.ts';
+import { snapshotSourceInterval, type SnapshotInterval, type Venue } from './intervals.ts';
 
 /**
  * The Auto Trend Line settings sets the snapshot precomputes.
@@ -33,7 +33,7 @@ export interface TrendlineSettingSet {
  * snapshot maintains a set per interval: the same geometry on 1D and on 1W is two rows of work.
  */
 export const trendlineSetKey = (
-  interval: Interval,
+  interval: SnapshotInterval,
   options?: Partial<AutomaticTrendLineOptions>,
 ): string => `${interval}${scannerTrendlineOptionsSuffix(options)}`;
 
@@ -53,7 +53,7 @@ export interface TrendlineSettingsOptions {
 const CACHE_TTL_MS = 5_000;
 const cache = new Map<string, { at: number; sets: TrendlineSettingSet[] }>();
 
-const cacheKey = (venue: Venue, interval: Interval): string => `${venue}|${interval}`;
+const cacheKey = (venue: Venue, interval: SnapshotInterval): string => `${venue}|${interval}`;
 
 export const clearTrendlineSettingsCache = (): void => {
   cache.clear();
@@ -77,7 +77,7 @@ const parseRow = (raw: Record<string, unknown>): TrendlineSettingSet | null => {
 export const loadTrendlineSettingSets = async (
   db: DbQueryExecutor,
   venue: Venue,
-  interval: Interval,
+  interval: SnapshotInterval,
   { bypassCache = false }: { bypassCache?: boolean } = {},
 ): Promise<TrendlineSettingSet[]> => {
   const key = cacheKey(venue, interval);
@@ -124,17 +124,19 @@ export const loadTrendlineSettingSets = async (
 export const enqueueTrendlineSweep = async (
   db: DbQueryExecutor,
   venue: Venue,
-  interval: Interval,
+  interval: SnapshotInterval,
   signatures: readonly string[],
 ): Promise<number> => {
   if (signatures.length === 0) return 0;
   const readyColumn = scannerTrendlineReadyColumn(SCANNER_DEFAULT_INDICATOR_TIMEFRAME);
+  // A derived `2h` row is rewritten by its `1h` source's job, so the queue gets the source series
+  // and the staleness test reads the source's revision. The markers are still the `2h` row's.
   const result = await db.query(
     `insert into public.scanner_refresh_queue as queue (venue, symbol, interval)
-     select metrics.venue, metrics.symbol, metrics.interval from public.scanner_metrics metrics
+     select metrics.venue, metrics.symbol, $5::text from public.scanner_metrics metrics
      left join public.market_series_revisions source
        on source.venue = metrics.venue and source.symbol = metrics.symbol
-       and source.interval = metrics.interval
+       and source.interval = $5::text
      where metrics.venue = $1 and metrics.interval = $2
        and (metrics.algo_version <> $4
          or metrics.source_revision < coalesce(source.revision, 0)
@@ -144,7 +146,13 @@ export const enqueueTrendlineSweep = async (
          ))
      on conflict (venue, symbol, interval) do update set enqueued_at = clock_timestamp()
       where queue.locked_until > now()`,
-    [venue, interval, signatures.map((signature) => `${readyColumn}${signature}`), SCANNER_ALGO_VERSION],
+    [
+      venue,
+      interval,
+      signatures.map((signature) => `${readyColumn}${signature}`),
+      SCANNER_ALGO_VERSION,
+      snapshotSourceInterval(interval),
+    ],
   );
   return result.rowCount ?? 0;
 };
@@ -173,7 +181,7 @@ export interface TrendlineRegistration {
 export const registerTrendlineSettingSets = async (
   db: DbQueryExecutor,
   venue: Venue,
-  interval: Interval,
+  interval: SnapshotInterval,
   sets: readonly AutomaticTrendLineOptions[],
   options: TrendlineSettingsOptions,
 ): Promise<TrendlineRegistration> => {
@@ -244,7 +252,7 @@ export const registerTrendlineSettingSets = async (
 export const claimTrendlineSweep = async (
   db: DbQueryExecutor,
   venue: Venue,
-  interval: Interval,
+  interval: SnapshotInterval,
   signatures: readonly string[],
   retryMs: number,
 ): Promise<string[]> => {

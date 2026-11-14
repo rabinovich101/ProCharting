@@ -42,6 +42,7 @@ values
 \ir ../migrations/040_market_breadth.sql
 \ir ../migrations/049_market_candles_extended_hours_venue.sql
 \ir ../migrations/050_data_quality_extended_hours_venue.sql
+\ir ../migrations/051_scanner_metrics_two_hour_interval.sql
 
 do $first_install$
 begin
@@ -166,6 +167,7 @@ select seq_scan, seq_tup_read, idx_scan
 \ir ../migrations/040_market_breadth.sql
 \ir ../migrations/049_market_candles_extended_hours_venue.sql
 \ir ../migrations/050_data_quality_extended_hours_venue.sql
+\ir ../migrations/051_scanner_metrics_two_hour_interval.sql
 
 do $flush$ begin perform pg_stat_force_next_flush(); end $flush$;
 

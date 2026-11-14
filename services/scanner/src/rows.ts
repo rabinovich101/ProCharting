@@ -9,7 +9,7 @@ import {
 } from '../../../packages/scanner-core/src/index.ts';
 
 import type { DbQueryExecutor } from './db.ts';
-import { SCANNER_TIMEFRAME_TO_INTERVAL, type Interval, type Venue } from './intervals.ts';
+import { SCANNER_TIMEFRAME_TO_INTERVAL, type SnapshotInterval, type Venue } from './intervals.ts';
 
 /**
  * This module is the local replacement for the two `scanner.tradingview.com/america/scan` calls the
@@ -360,12 +360,12 @@ export const loadScannerBaseRows = async (
 export interface TechnicalColumnRequest {
   /** The column name as the app writes it, e.g. `SMA50|60`. */
   column: string;
-  interval: Interval;
+  interval: SnapshotInterval;
   /** The bare metric key inside that interval's row, e.g. `SMA50`. */
   key: string;
   /** Offset columns (`SMA50[1]`) read the previous settled bar. */
   previous: boolean;
-  /** True when the timeframe is derived rather than stored, so it cannot be served. */
+  /** True when the timeframe or the offset is not one the snapshot writes, so it cannot be served. */
   unsupported: boolean;
 }
 
@@ -383,7 +383,9 @@ export const parseTechnicalColumn = (column: string): TechnicalColumnRequest => 
   const timeframe = match?.groups?.timeframe ?? SCANNER_DEFAULT_INDICATOR_TIMEFRAME;
   const isSessionCandlestick =
     (timeframe === '120' || timeframe === '240') && bareKey.startsWith('Candle.');
-  // Derived candle bars keep the US session anchor, unlike the native UTC-aligned 4h source.
+  // Candle patterns on session-anchored 2h and 4h bars are suffixed keys on the `1h` row. Every
+  // other `120` column reads the derived `2h` row, and every other `240` one the native 4h row,
+  // whose UTC-aligned buckets differ from the session's.
   const interval = isSessionCandlestick ? '1h' : SCANNER_TIMEFRAME_TO_INTERVAL[timeframe];
   const key = isSessionCandlestick ? `${bareKey}|${timeframe}` : bareKey;
   return {
@@ -411,7 +413,7 @@ export interface TechnicalsResult {
    * value. This set is what separates the two, so a coverage count can be taken over the rows
    * that could actually gain the value rather than over the whole daily universe.
    */
-  symbolsByInterval: Map<Interval, Set<string>>;
+  symbolsByInterval: Map<SnapshotInterval, Set<string>>;
 }
 
 /**
@@ -429,10 +431,10 @@ export const loadScannerTechnicals = async (
 ): Promise<TechnicalsResult> => {
   const bySymbol: Record<string, Record<string, number>> = {};
   const unsupported: string[] = [];
-  const symbolsByInterval = new Map<Interval, Set<string>>();
+  const symbolsByInterval = new Map<SnapshotInterval, Set<string>>();
   if (columns.length === 0) return { bySymbol, unsupported, symbolsByInterval };
 
-  const byInterval = new Map<Interval, TechnicalColumnRequest[]>();
+  const byInterval = new Map<SnapshotInterval, TechnicalColumnRequest[]>();
   for (const column of columns) {
     const request = parseTechnicalColumn(column);
     if (request.unsupported || !maintainedIntervals.includes(request.interval)) {
