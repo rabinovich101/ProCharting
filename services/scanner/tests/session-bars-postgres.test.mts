@@ -171,8 +171,50 @@ test('PostgreSQL folds and paces session bars as the predicate says', { skip: !d
         ],
         NOW,
       );
-      assert.deepEqual(folded, { symbol: 'AAPL', period: '1M', high: 122, low: 99, complete: true });
-      assert.deepEqual(lake, { symbol: 'MSFT', period: '1M', high: 104, low: 98, complete: true });
+      assert.deepEqual(folded, {
+        symbol: 'AAPL',
+        period: '1M',
+        high: 122,
+        low: 99,
+        complete: true,
+        startsInsideWindow: false,
+      });
+      assert.deepEqual(lake, {
+        symbol: 'MSFT',
+        period: '1M',
+        high: 104,
+        low: 98,
+        complete: true,
+        startsInsideWindow: false,
+      });
+    });
+
+    await t.test('a series starting inside the window is current only while the bar folds', async () => {
+      // Both histories start three sessions before Thursday, after this window opens. AAPL's bar
+      // follows its Thursday; STALE stopped on Wednesday, so its bar folds over nothing.
+      const opened = THURSDAY - 10 * DAY;
+      const results = await selectDailyExtremeWindows(
+        db,
+        'stocks',
+        ['AAPL', 'STALE'].map((symbol) => ({
+          symbol,
+          period: '1M' as const,
+          asOf: FRIDAY,
+          opened,
+        })),
+        NOW,
+      );
+      assert.deepEqual(
+        results.map(({ symbol, complete, startsInsideWindow }) => ({
+          symbol,
+          complete,
+          startsInsideWindow,
+        })),
+        [
+          { symbol: 'AAPL', complete: false, startsInsideWindow: true },
+          { symbol: 'STALE', complete: false, startsInsideWindow: false },
+        ],
+      );
     });
 
     await t.test('the pacer queues the stalest rows a recompute would change, within its budget', async () => {

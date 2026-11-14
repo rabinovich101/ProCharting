@@ -12,6 +12,7 @@ import {
   scannerExtremePeriodOf,
   scannerExtremeWindowStart,
   stripScannerLocalFilters,
+  type ScannerExtremePeriod,
   type ScannerQuery,
   type ScannerRow,
 } from '../../../packages/scanner-core/src/index.ts';
@@ -31,7 +32,10 @@ interface CustomExtremeOptions {
 
 interface CustomExtremeResult {
   rows: ScannerRow[];
+  /** Why the result is incomplete. A strict scan refuses with exactly these sentences. */
   warnings: string[];
+  /** Candidates that can never read a window, one sentence per window. Said, never refused. */
+  disclosures: string[];
   coverage: RefineCoverage;
 }
 
@@ -60,10 +64,16 @@ const readCustomExtremeBatch = async (
 export const SCANNER_CUSTOM_EXTREME_CACHE_TTL_MS = 30_000;
 const MAX_CACHE_ENTRIES = 8;
 const MAX_CACHE_WINDOWS = 100_000;
-type ExtremeValues = Map<string, Record<string, number>>;
+/** What the lake answered for one set of window requests. */
+interface WindowReadings {
+  /** Each symbol's levels for its complete custom windows, keyed as the rows' technicals are. */
+  levels: Map<string, Record<string, number>>;
+  /** Each symbol's windows that open before its stored daily history starts: never readable. */
+  unreachable: Map<string, Set<ScannerExtremePeriod>>;
+}
 interface ExtremeCache {
-  entries: Map<string, { expiresAt: number; windows: number; values: ExtremeValues }>;
-  pending: Map<string, Promise<ExtremeValues>>;
+  entries: Map<string, { expiresAt: number; windows: number; readings: WindowReadings }>;
+  pending: Map<string, Promise<WindowReadings>>;
   windows: number;
 }
 let extremeCaches = new WeakMap<DbQueryExecutor, ExtremeCache>();
@@ -73,13 +83,13 @@ export const clearScannerCustomExtremeCache = (): void => {
   extremeCaches = new WeakMap();
 };
 
-const loadCustomExtremeValues = async (
+const loadWindowReadings = async (
   db: DbQueryExecutor,
   venue: Venue,
   requests: readonly DailyExtremeRequest[],
   requestedConcurrency: number,
-): Promise<ExtremeValues> => {
-  const values: ExtremeValues = new Map();
+): Promise<WindowReadings> => {
+  const readings: WindowReadings = { levels: new Map(), unreachable: new Map() };
   // Bound each database result and the number of simultaneous range reads, never the universe.
   const batchSize = 500;
   const concurrency = Math.max(1, Math.min(MAX_CUSTOM_QUERIES, Math.floor(requestedConcurrency)));
@@ -92,7 +102,16 @@ const loadCustomExtremeValues = async (
     }
     for (const result of await Promise.all(batches)) {
       for (const entry of result) {
+        if (entry.startsInsideWindow) {
+          const periods = readings.unreachable.get(entry.symbol) ?? new Set();
+          periods.add(entry.period);
+          readings.unreachable.set(entry.symbol, periods);
+          continue;
+        }
+        // A precomputed window's levels come from the snapshot; the lake was asked only whether
+        // the row's history reaches it.
         if (
+          isScannerPrecomputedExtremePeriod(entry.period) ||
           !entry.complete ||
           entry.high === null ||
           entry.low === null ||
@@ -102,14 +121,14 @@ const loadCustomExtremeValues = async (
           entry.low <= 0
         )
           continue;
-        const technicals = values.get(entry.symbol) ?? {};
+        const technicals = readings.levels.get(entry.symbol) ?? {};
         technicals[scannerExtremeColumn('high', entry.period)] = entry.high;
         technicals[scannerExtremeColumn('low', entry.period)] = entry.low;
-        values.set(entry.symbol, technicals);
+        readings.levels.set(entry.symbol, technicals);
       }
     }
   }
-  return values;
+  return readings;
 };
 
 /**
@@ -117,13 +136,15 @@ const loadCustomExtremeValues = async (
  * keys invalidate new bars immediately; a short TTL also catches same-timestamp candle repairs.
  * Limits bound retained symbol/window pairs, not which candidates the scan can evaluate.
  */
-const cachedCustomExtremeValues = (
+const cachedWindowReadings = (
   db: DbQueryExecutor,
   venue: Venue,
   requests: readonly DailyExtremeRequest[],
   concurrency: number,
-): Promise<ExtremeValues> => {
-  if (requests.length === 0) return Promise.resolve(new Map());
+): Promise<WindowReadings> => {
+  if (requests.length === 0) {
+    return Promise.resolve({ levels: new Map(), unreachable: new Map() });
+  }
   const cache = extremeCaches.get(db) ?? { entries: new Map(), pending: new Map(), windows: 0 };
   extremeCaches.set(db, cache);
   const key = createHash('sha256')
@@ -139,17 +160,17 @@ const cachedCustomExtremeValues = (
     cache.entries.delete(key);
     if (cached.expiresAt > Date.now()) {
       cache.entries.set(key, cached);
-      return Promise.resolve(cached.values);
+      return Promise.resolve(cached.readings);
     }
     cache.windows -= cached.windows;
   }
   const existing = cache.pending.get(key);
   if (existing) return existing;
-  const pending = loadCustomExtremeValues(db, venue, requests, concurrency)
-    .then((values) => {
+  const pending = loadWindowReadings(db, venue, requests, concurrency)
+    .then((readings) => {
       if (requests.length <= MAX_CACHE_WINDOWS) {
         cache.entries.set(key, {
-          values,
+          readings,
           windows: requests.length,
           expiresAt: Date.now() + SCANNER_CUSTOM_EXTREME_CACHE_TTL_MS,
         });
@@ -161,7 +182,7 @@ const cachedCustomExtremeValues = (
           cache.entries.delete(oldest);
         }
       }
-      return values;
+      return readings;
     })
     .finally(() => cache.pending.delete(key));
   cache.pending.set(key, pending);
@@ -172,6 +193,11 @@ const cachedCustomExtremeValues = (
  * Checks every requested extreme and resolves custom windows before pagination or any
  * costly technical refinement. SQL returns only aggregated levels, so a thinly traded candidate
  * costs the same as a large cap and is never dropped to meet a history-download cap.
+ *
+ * A candidate whose stored daily history starts after a window it needs opens can never match, so
+ * it leaves the coverage count and is disclosed instead, as the refine pass treats a symbol with no
+ * series. A window missing for any other reason (stale, absent, or not computed yet) stays
+ * incomplete, and a strict scan refuses it.
  */
 export const enrichScannerCustomExtremes = async (
   db: DbQueryExecutor,
@@ -186,6 +212,7 @@ export const enrichScannerCustomExtremes = async (
     return {
       rows: [...rows],
       warnings: [],
+      disclosures: [],
       coverage: { candidates: 0, evaluated: 0, complete: true },
     };
   }
@@ -219,14 +246,26 @@ export const enrichScannerCustomExtremes = async (
         const opened = scannerExtremeWindowStart(row.asOf, period);
         if (opened !== null) requests.push({ symbol: row.symbol, period, asOf: row.asOf, opened });
       }
+      // A precomputed window the snapshot left without levels: the lake says whether the row's
+      // history starts inside it or the levels are still to come. `All` has no opening instant,
+      // so a row without it is never asked and stays incomplete.
+      const unread = fixedFilters.filter((filter) => !hasScannerExtremeLevels(row, filter));
+      for (const period of new Set(unread.map(scannerExtremePeriodOf))) {
+        const opened = scannerExtremeWindowStart(row.asOf, period);
+        if (opened === null) continue;
+        requests.push({ symbol: row.symbol, period, asOf: row.asOf, opened, historyOnly: true });
+      }
     }
   }
 
-  const values = await waitUnlessAborted(
-    cachedCustomExtremeValues(db, options.venue, requests, options.concurrency),
+  const readings = await waitUnlessAborted(
+    cachedWindowReadings(db, options.venue, requests, options.concurrency),
     options.signal,
   );
 
+  const windows = [...new Set(extremeFilters.map(scannerExtremePeriodOf))];
+  const unreachableCounts = new Map<ScannerExtremePeriod, number>();
+  let unreachableRows = 0;
   let evaluated = 0;
   const enriched = candidates.map((row) => {
     const technicals = { ...row.technicals };
@@ -234,22 +273,41 @@ export const enrichScannerCustomExtremes = async (
       delete technicals[scannerExtremeColumn('high', period)];
       delete technicals[scannerExtremeColumn('low', period)];
     }
-    Object.assign(technicals, values.get(row.symbol));
+    Object.assign(technicals, readings.levels.get(row.symbol));
     const enrichedRow = { ...row, technicals };
-    if (extremeFilters.every((filter) => hasScannerExtremeLevels(enrichedRow, filter))) {
+    // Chips are ANDed, so one window the row's history cannot reach rules the row out.
+    const unreachable = windows.filter((period) =>
+      readings.unreachable.get(row.symbol)?.has(period),
+    );
+    if (unreachable.length > 0) {
+      unreachableRows += 1;
+      for (const period of unreachable) {
+        unreachableCounts.set(period, (unreachableCounts.get(period) ?? 0) + 1);
+      }
+    } else if (extremeFilters.every((filter) => hasScannerExtremeLevels(enrichedRow, filter))) {
       evaluated += 1;
     }
     return enrichedRow;
   });
-  const complete = evaluated === candidates.length;
+  const eligible = candidates.length - unreachableRows;
+  const complete = evaluated === eligible;
   const warnings = complete
     ? []
     : [
-        `Price high/low data (${[...new Set(extremeFilters.map(scannerExtremePeriodOf))].join(', ')}) is unavailable for ${candidates.length - evaluated} of ${candidates.length} candidates because the requested daily history is missing or incomplete. Results are incomplete.`,
+        `Price high/low data (${windows.join(', ')}) is unavailable for ${eligible - evaluated} of ${eligible} candidates because the requested daily history is missing or incomplete. Results are incomplete.`,
       ];
+  const disclosures = windows.flatMap((period) => {
+    const count = unreachableCounts.get(period) ?? 0;
+    return count === 0
+      ? []
+      : [
+          `The stored daily history of ${count} of ${candidates.length} candidates starts after the ${period} window opens, so these conditions cannot match them.`,
+        ];
+  });
   return {
     rows: enriched,
     warnings,
-    coverage: { candidates: candidates.length, evaluated, complete },
+    disclosures,
+    coverage: { candidates: eligible, evaluated, complete },
   };
 };

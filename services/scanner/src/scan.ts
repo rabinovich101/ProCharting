@@ -1350,7 +1350,8 @@ export const runScan = async (
   if (options.strict && !extremes.coverage.complete) {
     throw new ScanUnavailableError(extremes.warnings.join(' '));
   }
-  warnings.push(...extremes.warnings);
+  // A window a row's stored history starts inside is permanent, so it is said, never refused.
+  warnings.push(...extremes.warnings, ...extremes.disclosures);
 
   // Conditions whose geometry the filter itself parameterizes -- slopes, S/R levels, trend lines,
   // Supertrend age, the MACD pivot divergence -- have no finite set of values to precompute, so

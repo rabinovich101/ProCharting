@@ -281,10 +281,68 @@ test('a custom window ending at a folded bar includes it and is complete', async
     FRIDAY_NOON,
   );
   assert.deepEqual(results, [
-    { symbol: 'AAPL', period: '1M', high: 160, low: 90, complete: true },
-    { symbol: 'MSFT', period: '1M', high: 150, low: 90, complete: false },
+    {
+      symbol: 'AAPL',
+      period: '1M',
+      high: 160,
+      low: 90,
+      complete: true,
+      startsInsideWindow: false,
+    },
+    {
+      symbol: 'MSFT',
+      period: '1M',
+      high: 150,
+      low: 90,
+      complete: false,
+      startsInsideWindow: false,
+    },
   ]);
   assert.match(statements[0], /left join public\.scanner_session_bars/);
+});
+
+test('a series starting inside the window is current while the folded bar continues it', async () => {
+  const opened = THURSDAY - 30 * DAY;
+  // Both series start inside the window and were last stored on Thursday. The row's snapshot time
+  // is Friday's session bar, which no stored candle carries.
+  const startsInside = {
+    period: '1M',
+    high: null,
+    low: null,
+    complete: false,
+    predates: false,
+    newest: THURSDAY,
+    as_of: FRIDAY,
+    opened,
+    latest: null,
+    bar_high: 160,
+    bar_low: 95,
+  };
+  const { db } = tailDb([
+    { ...startsInside, symbol: 'IPO', bar_time: FRIDAY, bar_previous_time: THURSDAY },
+    // The bar has moved past the row's snapshot time, so the row is simply behind.
+    { ...startsInside, symbol: 'LAGGING', bar_time: FRIDAY + DAY, bar_previous_time: FRIDAY },
+  ]);
+  const results = await selectDailyExtremeWindows(
+    db,
+    'stocks',
+    [
+      { symbol: 'IPO', period: '1M', asOf: FRIDAY, opened },
+      { symbol: 'LAGGING', period: '1M', asOf: FRIDAY, opened },
+    ],
+    FRIDAY_NOON,
+  );
+  assert.deepEqual(
+    results.map(({ symbol, complete, startsInsideWindow }) => ({
+      symbol,
+      complete,
+      startsInsideWindow,
+    })),
+    [
+      { symbol: 'IPO', complete: false, startsInsideWindow: true },
+      { symbol: 'LAGGING', complete: false, startsInsideWindow: false },
+    ],
+  );
 });
 
 test('the provider is asked only while a New York session can move the bar', () => {

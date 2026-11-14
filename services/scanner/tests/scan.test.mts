@@ -1226,6 +1226,84 @@ test('a custom window missing history warns on interactive scans and refuses str
   assert.deepEqual(unfiltered.warnings, []);
 });
 
+/** Answers the window SQL with one row shape per symbol, as `selectDailyExtremeWindows` reads it. */
+const withWindowRows = (base: FakeState, shapes: Record<string, Record<string, unknown>>) => ({
+  query: async (text: string, params: unknown[] = []) => {
+    if (text.includes('as windows(symbol, period, as_of, opened')) {
+      const symbols = params[1] as string[];
+      const periods = params[2] as string[];
+      const asOfs = params[3] as number[];
+      return {
+        rows: symbols.map((symbol, index) => ({
+          symbol, period: periods[index], as_of: asOfs[index], ...shapes[symbol],
+        })),
+      };
+    }
+    return fakeDb(base).query(text, params);
+  },
+}) as never;
+const WINDOW_LEVELS = { high: 101, low: 90, complete: true, predates: true, newest: null };
+const WINDOW_STARTS_INSIDE = {
+  high: null, low: null, complete: false, predates: false, newest: 1_700_000_000_000,
+};
+const WINDOW_STALE = { high: 150, low: 90, complete: false, predates: true, newest: null };
+const STARTS_INSIDE_30D =
+  'The stored daily history of 1 of 2 candidates starts after the 30D window opens, so these conditions cannot match them.';
+
+test('a listing whose history starts inside the window never refuses a strict export', async () => {
+  const highs = query({ limit: 0, fieldFilters: [{ field: 'newHigh', operator: 'is', value: '30D' }] });
+  const db = withWindowRows(state, { AAPL: WINDOW_LEVELS, MSFT: WINDOW_STARTS_INSIDE });
+  const result = await runScan(db, highs, { ...OPTIONS, strict: true });
+  assert.deepEqual(result.rows.map(({ symbol }) => symbol), ['AAPL']);
+  assert.deepEqual(result.coverage.localSeries, { candidates: 1, evaluated: 1, complete: true });
+  assert.deepEqual(result.warnings, [STARTS_INSIDE_30D], 'disclosed, not refused');
+});
+
+test('a stale window still refuses a strict export, without the permanent disclosure', async () => {
+  state.baseRows = [...state.baseRows, baseRow('NVDA')];
+  state.metricsCount = state.baseRows.length;
+  const highs = query({ limit: 0, fieldFilters: [{ field: 'newHigh', operator: 'is', value: '30D' }] });
+  const db = withWindowRows(state, {
+    AAPL: WINDOW_LEVELS, MSFT: WINDOW_STARTS_INSIDE, NVDA: WINDOW_STALE,
+  });
+  const interactive = await runScan(db, highs, OPTIONS);
+  assert.deepEqual(interactive.coverage.localSeries, { candidates: 2, evaluated: 1, complete: false });
+  assert.deepEqual(interactive.warnings, [
+    'Price high/low data (30D) is unavailable for 1 of 2 candidates because the requested daily history is missing or incomplete. Results are incomplete.',
+    'The stored daily history of 1 of 3 candidates starts after the 30D window opens, so these conditions cannot match them.',
+  ]);
+  await assert.rejects(
+    () => runScan(db, highs, { ...OPTIONS, strict: true }),
+    (error: Error) =>
+      error instanceof ScanUnavailableError &&
+      /unavailable for 1 of 2 candidates/.test(error.message) &&
+      !/stored daily history/.test(error.message),
+  );
+});
+
+test('a preset row the snapshot left empty refuses a strict export only while it is pending', async () => {
+  state.baseRows = state.baseRows.map((row) =>
+    row.symbol === 'AAPL' ? { ...row, metric_values: { 'High.1M': 101, 'Low.1M': 90 } } : row,
+  );
+  const highs = query({ limit: 0, fieldFilters: [{ field: 'newHigh', operator: 'is', value: '1M' }] });
+  const young = await runScan(
+    withWindowRows(state, { MSFT: WINDOW_STARTS_INSIDE }),
+    highs,
+    { ...OPTIONS, strict: true },
+  );
+  assert.deepEqual(young.rows.map(({ symbol }) => symbol), ['AAPL']);
+  assert.deepEqual(young.coverage.localSeries, { candidates: 1, evaluated: 1, complete: true });
+  assert.deepEqual(young.warnings, [
+    'The stored daily history of 1 of 2 candidates starts after the 1M window opens, so these conditions cannot match them.',
+  ]);
+
+  clearScannerRowCache();
+  await assert.rejects(
+    () => runScan(withWindowRows(state, { MSFT: WINDOW_STALE }), highs, { ...OPTIONS, strict: true }),
+    /\(1M\) is unavailable for 1 of 2 candidates/,
+  );
+});
+
 const withSnrHistory = (base: FakeState, missing: string[] = []) =>
   fakeDb({
     ...base,
