@@ -18913,5 +18913,15 @@ while building PR #715. Branch `claude/nifty-shannon-13e764`.
   ProScript, S/R Vol, VWAP, candlesticks) still keep a row whose history starts inside a window,
   because it never carries the levels they defer on. It refuses a strict scan only while one of
   those conditions is itself pending for that row.
+- **Known limit: stored history is not listing history.** The lake keeps no inception marker for
+  stock daily series. A series starts at its first writer's depth: about 8 days (data-quality tail),
+  16 (SSE), about 480 (chart), 500 calendar days (nightly bootstrap). Only data-quality history
+  mode or a manual backfill deepens it later. A long-listed symbol the lake has not backfilled
+  therefore also "starts inside" long custom windows (past about 500 days), and so do never-swept
+  dot keys. It used to make every strict export of the screen refuse. Now it is left out and
+  counted in the notice. Telling the two apart needs a durable inception marker in the lake.
+- [ ] After deploy: run public `GET /api/scanner` with a 30D and a 1M chip, once during US market
+      hours. The "unavailable for 29 of N" warning should become the notice; any `unavailable for`
+      left names stale or absent series, not young ones.
 - Suites: service `npm test` 888 pass / 19 skipped; the two Postgres suites 15/15 on Postgres 15;
   `tsc` clean.
