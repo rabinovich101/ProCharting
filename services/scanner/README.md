@@ -134,12 +134,17 @@ It stays out of `SCANNER_SNAPSHOT_INTERVALS`, which the data-quality service als
 intervals, and out of the refresh queue. Rules:
 
 - Indices carry no session listing, so a 2h condition on them warns, and strict scans refuse it.
-- A stock with no hourly series has no 2h value, exactly as it has no 1h value. Like the 1h
-  case, nothing discloses it.
-- Leader activation queues the hourly series whose `2h` row is missing or stamped apart from the
-  `1h` row (`enqueuePendingTwoHourRows`), ahead of the lake walk. On a closed market nothing else
-  would.
-- Until those rows are written, a scan reading 2h values warns that they are still being
+- These stocks have no 2h value: one with no hourly series, a non-US listing, and one whose
+  hourly bars sit off the 09:30 grid. A plain value chip does not disclose such a stock, as on
+  1h. Trend-line, VWAP and S/R Breaks conditions report it as unable to match.
+- S/R Breaks, and trend lines past the snapshot cap or the registry, do not read the `2h` rows.
+  `refine.ts` regroups hourly lake bars for them per scan, by the same rule.
+- Leader activation runs `enqueuePendingTwoHourRows` ahead of the lake walk. On a closed market
+  nothing else would queue these. It queues:
+  - the hourly series whose `2h` row is missing or stamped apart from the `1h` row;
+  - the source of any `2h` row whose `1h` row is gone or unmarked, which a rollback leaves
+    behind. That job deletes the `2h` row.
+- Until those rows are written, a scan that read the `2h` rows warns that they are still being
   calculated, and strict scans refuse.
 
 ## Failure behaviour

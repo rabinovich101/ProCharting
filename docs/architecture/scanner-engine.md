@@ -286,13 +286,18 @@ the cold read is not cancelled.
   - 2h trend-line sets register under `2h` (052). Their sweep queues the `1h` source and checks
     the `1h` revision.
   - No algo-version bump: the rows are new and the base-row watermark reads `1d` only.
-  - The fill: leader activation runs `enqueuePendingTwoHourRows` before the lake walk. It queues
-    hourly rows marked `Candle.Ready|120` whose `2h` row is missing or stamped apart, as after a
-    rollback.
-  - Scans reading 2h values check the same predicate (`countPendingTwoHourRows`): pending rows
-    warn, and strict scans refuse. On indices any 2h condition warns, and strict scans refuse.
-  - `refine.ts` reads `2N+2` hourly bars per `N` two-hour bars, for US listings only, and
-    discloses the rest.
+  - The fill: leader activation runs `enqueuePendingTwoHourRows` before the lake walk. It queues:
+    - hourly rows marked `Candle.Ready|120` whose `2h` row is missing or stamped apart;
+    - the source of any `2h` row whose `1h` row is gone or unmarked, which that job then deletes.
+
+    A rollback leaves both kinds, because the older build rewrites or deletes the `1h` row alone.
+  - A scan that read the `2h` rows (`symbolsByInterval` has `2h`) checks the pending predicate
+    (`countPendingTwoHourRows`). Pending rows warn, and strict scans refuse. Orphan rows are not
+    counted, because nothing can wait for them. On indices any 2h condition warns, and strict scans
+    refuse.
+  - S/R Breaks, and trend lines past the snapshot cap or the registry, never read `2h` rows.
+    `refine.ts` reads `2N+2` hourly bars per `N` two-hour bars, for US listings only, and discloses
+    the rest. Those scans do not wait on the fill.
 - `calculateSnapshotMetrics` (`snapshot-calculation.ts`) is a pure function of plain data, run on a
   `worker_threads` pool so scans, `/health` and the heartbeat keep the event loop. A new input that
   needs the database must be resolved in `drainSnapshotQueue` and passed in.

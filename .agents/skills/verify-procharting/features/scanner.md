@@ -256,8 +256,12 @@ for "consolidation" finds it).
 
 To reach it, set any chip's timeframe to `2 hours` (`|120`): an indicator, its target, Change % or
 Gap %, Supertrend (including All timeframes), MACD Divergence, VWAP, Auto Trend Lines or S/R
-Breaks. A 2h value comes from the derived `2h` snapshot row: a US stock's hourly bars regrouped at
-the 09:30 New York open (09:30, 11:30, 13:30, 15:30).
+Breaks.
+
+A 2h value is a verified US listing's hourly bars regrouped at the 09:30 New York open (09:30,
+11:30, 13:30, 15:30). Snapshot conditions read it from the derived `2h` row. S/R Breaks, and trend
+lines past the snapshot cap, regroup hourly lake bars per scan in `refine.ts`. Non-US listings
+and indices have none.
 
 - **Units:** `services/scanner` `npm test`.
   - `snapshot-worker.test.mts`: the `2h` row equals the metrics of independently grouped
@@ -271,7 +275,8 @@ the 09:30 New York open (09:30, 11:30, 13:30, 15:30).
   `two-hour-rows-postgres.test.mts`. It checks:
   - migrations 051/052 and their replay;
   - the queue still refusing `2h`;
-  - the pending predicate's missing and stale cases;
+  - the pending predicate's missing and stale cases, and orphan `2h` rows queued for removal
+    but not counted;
   - the 2h trend-line sweep queueing `1h`.
 
   `infra/supabase/tests/market_candles_replay.test.sql` includes 051.
@@ -285,8 +290,9 @@ the 09:30 New York open (09:30, 11:30, 13:30, 15:30).
     listing.
 - **Notices:** `assets=indices` with a 2h chip warns `Session-aligned 2-hour values are
   unavailable for indices. Choose stocks or another timeframe.` Right after a deploy, while
-  leader activation fills the rows, a 2h chip warns `2-hour values are still being calculated
-  for N symbols…`. Strict exports and MCP `scan_market` refuse both.
+  leader activation fills the rows, a scan that reads the `2h` rows warns `2-hour values are still
+  being calculated for N symbols…`. Strict exports and MCP `scan_market` refuse both. A 2h
+  S/R Breaks chip never shows the pending notice.
 - **Not covered:** the chart has no 2h timeframe, so no in-app value can be compared. A stock with
   no hourly series has no 2h value, the same as on 1h, and nothing says so.
 

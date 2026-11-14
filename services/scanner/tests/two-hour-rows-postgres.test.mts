@@ -153,6 +153,27 @@ await test(
         await db.query('delete from public.scanner_refresh_queue');
       });
 
+      await t.test('a 2h row its source no longer backs is queued for removal, not counted', async () => {
+        // Left by a rollback: the older build deleted GONE's 1h row with its emptied series, and
+        // rewrote DELISTED's without the marker once it left the US exchanges.
+        await insertRow('GONE', '2h', { candle: 10, source: 5 });
+        await insertRow('DELISTED', '1h', { candle: 10, source: 5 });
+        await insertRow('DELISTED', '2h', { candle: 10, source: 5 });
+        // Readers count only what they can wait for: these two get no 2h value back.
+        assert.equal(await countPendingTwoHourRows(db, 'stocks', SCANNER_ALGO_VERSION), 2);
+        assert.equal(await enqueuePendingTwoHourRows(db, SCANNER_ALGO_VERSION), 4);
+        const queued = await db.query(
+          'select symbol, interval from public.scanner_refresh_queue order by symbol',
+        );
+        // The 1h job deletes their 2h rows: an empty tail or a non-US listing sends them to `gone`.
+        assert.deepEqual(
+          queued.rows.map((row) => `${row.symbol}|${row.interval}`),
+          ['DELISTED|1h', 'GONE|1h', 'MSFT|1h', 'NVDA|1h'],
+        );
+        await db.query("delete from public.scanner_metrics where symbol in ('GONE', 'DELISTED')");
+        await db.query('delete from public.scanner_refresh_queue');
+      });
+
       await t.test('a 2h trend-line set registers on 2h and sweeps the 1h source', async () => {
         await db.query('delete from public.scanner_refresh_queue');
         clearTrendlineSettingsCache();

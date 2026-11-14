@@ -180,12 +180,18 @@ Trend Line fields in [auto-trend-lines.md](auto-trend-lines.md).
   validation, `scan_market` and the snapshot worker (`services/scanner/src/metrics.ts`). A new
   length is an additive key and needs a `SCANNER_ALGO_VERSION` bump.
 - Editors offer the ten `SCANNER_INDICATOR_TIMEFRAMES` (default 1D); SMA/EMA Cross default to 9/21.
-- "2 hours" (`|120`) reads the derived `2h` snapshot rows: a US stock's hourly bars regrouped at
-  the 09:30 New York open, the way TradingView draws them. It applies to every 2h field: values,
-  targets, `[1]` crosses, Change/Gap %, Supertrend, MACD divergence, VWAP, trend lines and S/R
-  Breaks. It covers the stocks that hold an hourly series and none of the indices. An index scan
-  with a 2h condition warns, and strict scans refuse it (scanner-engine.md § Refresh queue and
-  snapshot worker).
+- "2 hours" (`|120`) means a verified US listing's hourly bars regrouped at the 09:30 New York
+  open, the way TradingView draws them. "Verified" means a `symbol_directory` exchange in the US
+  list, with the bars on that grid.
+  - Snapshot conditions read the derived `2h` rows: values, targets, `[1]` crosses, Change/Gap %,
+    Supertrend, MACD divergence, VWAP and snapshot trend lines.
+  - S/R Breaks, and trend lines past the snapshot cap or the registry, regroup hourly lake bars per
+    scan (`refine.ts`).
+  - Indices and other stocks with an hourly series (non-US listings, off-grid hours) have no 2h
+    value. An index scan with a 2h condition warns, and strict scans refuse it. A plain value chip
+    does not disclose such a stock, as on 1h.
+
+  Details: scanner-engine.md § Refresh queue and snapshot worker.
   Legacy `sma20/50/200` and `ema20/50/200` migrate without changing period. ATR % is
   `ATR / price × 100`. Relative Volume is a fixed 10-session value with only a timeframe; legacy
   `relativeVolume10d` stays valid at the API/MCP boundary and becomes daily Relative Volume when a
