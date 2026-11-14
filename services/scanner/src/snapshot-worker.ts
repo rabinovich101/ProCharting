@@ -21,12 +21,13 @@ import {
   type ClaimedSeries,
   type Db,
   type SeriesKey,
+  type SnapshotKey,
   type SnapshotRow,
 } from './db.ts';
 import { CancellableSleep } from './cancellable-sleep.ts';
 import { selectScannerUsSessionSymbols } from './candlestick-timeframes.ts';
-import type { Interval, Venue } from './intervals.ts';
-import type { SeriesExtremes } from './metrics.ts';
+import { DERIVED_SNAPSHOT_INTERVALS, type Interval, type Venue } from './intervals.ts';
+import type { SeriesExtremes, SeriesMetrics } from './metrics.ts';
 import {
   loadProScriptSignalSets,
   PROSCRIPT_SIGNAL_WINDOW_BARS,
@@ -60,6 +61,16 @@ export interface SnapshotWorkerOptions {
 }
 
 const groupKey = (venue: string, interval: string): string => `${venue}|${interval}`;
+
+/** A stock's `1h` job also writes its derived `2h` row, from the same tail. */
+const writesTwoHourRows = (venue: Venue, interval: Interval): boolean =>
+  venue === 'stocks' && interval === DERIVED_SNAPSHOT_INTERVALS['2h'].source;
+
+/** The shipped default set, always computed, ahead of every set a scan has registered. */
+const withDefaultTrendlineSet = (registered: readonly TrendlineSettingSet[]): TrendlineSettingSet[] => [
+  { signature: '', options: AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS },
+  ...registered.filter((set) => set.signature !== ''),
+];
 
 /**
  * The `last_error` of claims released because the worker stopped. An interrupted batch is not a
@@ -188,13 +199,20 @@ export const drainSnapshotQueue = async (
   // once per venue rather than once per group.
   const zoneSets = new Map<string, VolumeZoneSettingSet[]>();
   const proscriptSets = new Map<string, ProScriptSignalSet[]>();
+  // The derived `2h` rows' own sets, read for the groups that write those rows.
+  const twoHourTrendlineSets = new Map<string, TrendlineSettingSet[]>();
   for (const [id, group] of groups) {
     revisions.set(id, await selectCandleRevision(db, group.venue, group.interval));
-    const registeredSets = await loadTrendlineSettingSets(db, group.venue, group.interval);
-    trendlineSets.set(id, [
-      { signature: '', options: AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS },
-      ...registeredSets.filter((set) => set.signature !== ''),
-    ]);
+    trendlineSets.set(
+      id,
+      withDefaultTrendlineSet(await loadTrendlineSettingSets(db, group.venue, group.interval)),
+    );
+    if (writesTwoHourRows(group.venue, group.interval)) {
+      twoHourTrendlineSets.set(
+        id,
+        withDefaultTrendlineSet(await loadTrendlineSettingSets(db, group.venue, '2h')),
+      );
+    }
     proscriptSets.set(id, await loadProScriptSignalSets(db, group.venue, group.interval));
     if (!zoneSets.has(group.venue)) {
       zoneSets.set(group.venue, await loadVolumeZoneSettingSets(db, group.venue));
@@ -202,7 +220,7 @@ export const drainSnapshotQueue = async (
   }
 
   const done: ClaimedSeries[] = [];
-  const gone: SeriesKey[] = [];
+  const gone: SnapshotKey[] = [];
   const failures = new Map<string, { keys: SeriesKey[]; error: string }>();
 
   const units = [...groups.values()].flatMap((group) =>
@@ -227,6 +245,7 @@ export const drainSnapshotQueue = async (
     const symbols = unit.series.map((entry) => entry.symbol);
     const sets = trendlineSets.get(groupKey(unit.venue, unit.interval)) ?? [];
     const studies = proscriptSets.get(groupKey(unit.venue, unit.interval)) ?? [];
+    const twoHourSets = twoHourTrendlineSets.get(groupKey(unit.venue, unit.interval));
     const trendlineOptions = sets.map((set) => set.options);
     const volumeZoneOptions = (zoneSets.get(unit.venue) ?? []).map((set) => set.options);
     // A trend-line set with a longer lookback than the snapshot's own window needs more history
@@ -237,6 +256,10 @@ export const drainSnapshotQueue = async (
       // Four source hours per derived bar, plus a possibly truncated leading bucket.
       ...(unit.interval === '1h' && unit.venue === 'stocks' ? [options.bars * 4 + 4] : []),
       ...sets.map((set) => requiredTrendlineBars([{ timeframe: '1D', options: set.options }])),
+      // A `2h` set counts two-hour bars: two source hours each, plus a truncated leading bucket.
+      ...(twoHourSets ?? []).map(
+        (set) => 2 * requiredTrendlineBars([{ timeframe: '1D', options: set.options }]) + 2,
+      ),
       // A study reads its own window, which is wider than the base metrics'. Without this an
       // intraday tail would be read too short and the study would answer off a fraction of the
       // history the same study sees on the chart.
@@ -282,13 +305,14 @@ export const drainSnapshotQueue = async (
       signal?.throwIfAborted();
       const rows: SnapshotRow[] = [];
       for (const entry of series) {
+        const usSession = usSessionSymbols?.has(entry.symbol) ?? false;
         const metrics = await calculate({
           candles: entry.candles,
           venue: unit.venue,
           interval: unit.interval,
           metricBars: options.bars,
           extremes: withTailExtremes(allTime?.get(entry.symbol), entry.candles.at(-1)),
-          usSession: usSessionSymbols?.has(entry.symbol) ?? false,
+          usSession,
           isCompleteVwapHistory: isCompleteVwapHistory(
             unit.interval,
             entry.candles,
@@ -301,28 +325,52 @@ export const drainSnapshotQueue = async (
           volumeZoneOptions,
           studies,
         });
-        const key = { venue: unit.venue, symbol: entry.symbol, interval: unit.interval };
-        // Too little history to describe anything. Removing the row is deliberate: a stale snapshot
-        // for a delisted or emptied series would keep answering scans with numbers nothing backs.
-        if (!metrics) {
-          gone.push(key);
-          continue;
-        }
-        rows.push({
+        // Both rows of one symbol carry its source's stamps, which is how a reader tells a `2h`
+        // row written beside its `1h` row from one left behind.
+        const toRow = (key: SnapshotKey, computed: SeriesMetrics): SnapshotRow => ({
           ...key,
-          asOf: metrics.asOf,
+          asOf: computed.asOf,
           algoVersion: SCANNER_ALGO_VERSION,
           candleRevision: revisions.get(groupKey(unit.venue, unit.interval)) ?? 0,
           sourceRevision: sourceRevisions.get(entry.symbol) ?? 0,
-          bars: metrics.bars,
-          open: metrics.open,
-          high: metrics.high,
-          low: metrics.low,
-          close: metrics.close,
-          volume: metrics.volume,
-          values: metrics.values,
-          previousValues: metrics.previousValues,
+          bars: computed.bars,
+          open: computed.open,
+          high: computed.high,
+          low: computed.low,
+          close: computed.close,
+          volume: computed.volume,
+          values: computed.values,
+          previousValues: computed.previousValues,
         });
+        const key = { venue: unit.venue, symbol: entry.symbol, interval: unit.interval };
+        // Too little history to describe anything. Removing the row is deliberate: a stale snapshot
+        // for a delisted or emptied series would keep answering scans with numbers nothing backs.
+        if (metrics) rows.push(toRow(key, metrics));
+        else gone.push(key);
+        if (twoHourSets) {
+          // Awaited after the `1h` calculation rather than beside it: the pool runs one
+          // calculation per concurrency slot. A listing with no two-hour bars -- not a verified US
+          // listing, or no bucket on the 09:30 grid -- loses any `2h` row it had.
+          const twoHourKey = { venue: unit.venue, symbol: entry.symbol, interval: '2h' as const };
+          const twoHour =
+            metrics && usSession
+              ? await calculate({
+                  candles: entry.candles,
+                  venue: unit.venue,
+                  interval: twoHourKey.interval,
+                  metricBars: options.bars,
+                  usSession,
+                  // Like every intraday row, a two-hour bar has no native period to complete.
+                  isCompleteVwapHistory: false,
+                  earningsTime: earningsTimes?.get(entry.symbol),
+                  trendlineOptions: twoHourSets.map((set) => set.options),
+                  volumeZoneOptions: [],
+                  studies: [],
+                })
+              : null;
+          if (twoHour) rows.push(toRow(twoHourKey, twoHour));
+          else gone.push(twoHourKey);
+        }
       }
       if (rows.length > 0) {
         // Read-modify-write across an await loses updates when workers interleave: `x += await f()`

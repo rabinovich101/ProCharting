@@ -18,7 +18,7 @@ import {
   type ScannerTrendlineLevelField,
   type ScannerVolumeLevelField,
 } from '../../../packages/scanner-core/src/index.ts';
-import { SCANNER_TIMEFRAME_TO_INTERVAL, type Interval } from './intervals.ts';
+import { SCANNER_TIMEFRAME_TO_INTERVAL, type SnapshotInterval } from './intervals.ts';
 
 export interface SupportDistanceDiagnostic {
   event: 'scanner-support-distance';
@@ -46,7 +46,7 @@ export const buildSupportDistanceDiagnostics = (
   rows: readonly ScannerRow[],
   query: ScannerQuery,
   finalResultCount: number,
-  symbolsByInterval?: ReadonlyMap<Interval, ReadonlySet<string>>,
+  symbolsByInterval?: ReadonlyMap<SnapshotInterval, ReadonlySet<string>>,
 ): SupportDistanceDiagnostic[] => {
   const filters = (query.fieldFilters ?? []).filter(isSupportDistanceFilter);
   if (filters.length === 0) return [];

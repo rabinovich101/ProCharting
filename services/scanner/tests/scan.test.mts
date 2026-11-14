@@ -101,6 +101,10 @@ interface FakeState {
   holdWatermarkRead?: Promise<void>;
   /** Holds the universe re-read open, so a test can observe what a scan does while one runs. */
   holdBaseLoad?: Promise<void>;
+  /** Hourly rows whose `2h` row is missing or out of step, as the pending count answers. */
+  pendingTwoHourRows: number;
+  /** How many times a scan asked for that count. */
+  pendingTwoHourReads: number;
 }
 
 /** Moves the snapshot forward the way the worker does: the stamp and the rows together. */
@@ -242,6 +246,10 @@ const fakeDb = (state: FakeState) =>
         });
         return { rows: [{ inserted: true }], rowCount: 1 };
       }
+      if (text.includes("'Candle.Ready|120'") && text.includes('count(*)')) {
+        state.pendingTwoHourReads += 1;
+        return { rows: [{ pending: state.pendingTwoHourRows }] };
+      }
       if (text.includes('metrics_watermark')) {
       state.watermarkReads += 1;
       await state.holdWatermarkRead;
@@ -326,6 +334,8 @@ beforeEach(() => {
     missingSnapshots: 0,
     directoryWatermark: '2026-01-01T00:00:00.000Z',
     directoryCount: 2,
+    pendingTwoHourRows: 0,
+    pendingTwoHourReads: 0,
   };
 });
 
@@ -2228,3 +2238,113 @@ test(
     assert.equal(state.watermarkReads, 2);
   },
 );
+
+/** Hourly snapshots maintained, so the derived `2h` rows are too. */
+const TWO_HOUR_OPTIONS = { ...OPTIONS, maintainedIntervals: ['1d', '1h', '2h'] };
+
+const rsiAbove50 = (timeframe: string) =>
+  query({
+    fieldFilters: [{ field: 'rsi', operator: 'gt', value: '50', length: '14', timeframe }],
+  });
+
+test('a 2h chip screens the derived 2h rows, not the hourly ones', async () => {
+  state.technicalsByInterval['1h'] = { AAPL: { RSI: 40 }, MSFT: { RSI: 60 } };
+  state.technicalsByInterval['2h'] = { AAPL: { RSI: 70 }, MSFT: { RSI: 45 } };
+  const twoHour = await runScan(fakeDb(state), rsiAbove50('120'), TWO_HOUR_OPTIONS);
+  assert.deepEqual(twoHour.rows.map((row) => row.symbol), ['AAPL']);
+  assert.equal(twoHour.rows[0].technicals?.['RSI|120'], 70);
+  assert.deepEqual(twoHour.warnings, []);
+  const hourly = await runScan(fakeDb(state), rsiAbove50('60'), TWO_HOUR_OPTIONS);
+  assert.deepEqual(hourly.rows.map((row) => row.symbol), ['MSFT']);
+  assert.deepEqual(
+    state.technicalReads.map(([, params]) => params[1]),
+    ['2h', '1h'],
+  );
+  assert.equal(state.pendingTwoHourReads, 1, 'only the scan that reads 2h values asks');
+});
+
+test('a 2h condition on indices is disclosed, and refused when strict', async () => {
+  const indices = {
+    ...TWO_HOUR_OPTIONS,
+    venue: 'indices' as const,
+    // Every interval, so the all-timeframes Supertrend chip meets no other refusal first.
+    maintainedIntervals: ['1m', '5m', '15m', '30m', '1h', '2h', '4h', '1d', '1w', '1M'],
+  };
+  for (const fieldFilters of [
+    [{ field: 'rsi' as const, operator: 'gt' as const, value: '50', length: '14', timeframe: '120' }],
+    [
+      {
+        field: 'rsi' as const,
+        operator: 'gt' as const,
+        value: '',
+        length: '14',
+        timeframe: '1D',
+        target: 'rsi' as const,
+        targetLength: '14',
+        targetTimeframe: '120',
+      },
+    ],
+    // Every timeframe at once includes 2h, which no index has.
+    [{ field: 'supertrend' as const, operator: 'is' as const, value: 'up', allTimeframes: true }],
+  ]) {
+    const result = await runScan(fakeDb(state), query({ fieldFilters }), indices);
+    assert.ok(
+      result.warnings.includes(
+        'Session-aligned 2-hour values are unavailable for indices. Choose stocks or another timeframe.',
+      ),
+      JSON.stringify(fieldFilters),
+    );
+    await assert.rejects(
+      () => runScan(fakeDb(state), query({ fieldFilters }), { ...indices, strict: true }),
+      /2-hour values are unavailable for indices/,
+    );
+  }
+  assert.equal(state.pendingTwoHourReads, 0, 'indices have no 2h rows to wait for');
+});
+
+test('2h rows the refresh has not reached are disclosed, and refused when strict', async () => {
+  state.pendingTwoHourRows = 3;
+  state.technicalsByInterval['2h'] = { AAPL: { RSI: 70 } };
+  const result = await runScan(fakeDb(state), rsiAbove50('120'), TWO_HOUR_OPTIONS);
+  assert.deepEqual(result.rows.map((row) => row.symbol), ['AAPL']);
+  assert.deepEqual(result.warnings, [
+    '2-hour values are still being calculated for 3 symbols. Results are incomplete until the snapshot refresh finishes.',
+  ]);
+  await assert.rejects(
+    () => runScan(fakeDb(state), rsiAbove50('120'), { ...TWO_HOUR_OPTIONS, strict: true }),
+    (error: unknown) =>
+      error instanceof ScanUnavailableError && /still being calculated for 3 symbols/.test(error.message),
+  );
+});
+
+test('conditions off the 2h rows never wait on them', async () => {
+  state.pendingTwoHourRows = 3;
+  for (const fieldFilters of [
+    [{ field: 'rsi' as const, operator: 'gt' as const, value: '50', length: '14', timeframe: '60' }],
+    // 2h candle patterns are keys on the hourly row, derived there.
+    [
+      {
+        field: 'candlestickPattern' as const,
+        operator: 'is' as const,
+        value: '',
+        patterns: ['doji' as const],
+        timeframe: '120',
+      },
+    ],
+  ]) {
+    const result = await runScan(fakeDb(state), query({ fieldFilters }), TWO_HOUR_OPTIONS);
+    assert.ok(!result.warnings.some((warning) => warning.includes('2-hour values')));
+  }
+  assert.equal(state.pendingTwoHourReads, 0);
+});
+
+test('without hourly snapshots a 2h column is unsupported, not pending', async () => {
+  state.pendingTwoHourRows = 3;
+  const result = await runScan(fakeDb(state), rsiAbove50('120'), {
+    ...OPTIONS,
+    maintainedIntervals: ['1d'],
+  });
+  assert.equal(result.warnings.length, 1);
+  assert.match(result.warnings[0]!, /does not maintain RSI\|120/);
+  assert.equal(state.pendingTwoHourReads, 0);
+});

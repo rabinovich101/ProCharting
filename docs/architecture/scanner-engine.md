@@ -291,8 +291,28 @@ the cold read is not cancelled.
   the late one. Candle reads and calculation stay concurrent.
 - Settings: `SCANNER_SNAPSHOT_BATCH_SIZE` (200), `SCANNER_SNAPSHOT_CONCURRENCY` (4),
   `SCANNER_SNAPSHOT_IDLE_POLL_MS` (sleep when every claimed series failed),
-  `SCANNER_SNAPSHOT_INTERVALS` (all eleven canonical lake intervals, some possibly still sparse;
-  `120` derives from `1h`). An unmaintained timeframe warns interactive scans, refuses strict ones.
+  `SCANNER_SNAPSHOT_INTERVALS` (all eleven canonical lake intervals, some possibly still sparse).
+  An unmaintained timeframe warns interactive scans, refuses strict ones.
+- Derived `2h` rows (`120`). The lake stores no two-hour candles.
+  - A stock's `1h` job regroups the same hourly tail into bars anchored at the 09:30 New York
+    open: `DERIVED_SNAPSHOT_INTERVALS` and `aggregateScannerSessionCandles`, the 2h candlestick
+    patterns' grid and TradingView's.
+  - It writes the `2h` row beside the `1h` row, in one upsert with the same candle and source
+    revisions. A listing with no bar on that grid (not a verified US listing, or off-grid hours)
+    loses its `2h` row. Indices have none.
+  - `2h` is maintained exactly when `1h` is (`scannerMaintainedIntervals`). It never enters
+    `SCANNER_SNAPSHOT_INTERVALS` (data-quality parses it as lake intervals), the queue or a lake
+    read.
+  - 2h trend-line sets register under `2h` (052). Their sweep queues the `1h` source and checks
+    the `1h` revision.
+  - No algo-version bump: the rows are new and the base-row watermark reads `1d` only.
+  - The fill: leader activation runs `enqueuePendingTwoHourRows` before the lake walk. It queues
+    hourly rows marked `Candle.Ready|120` whose `2h` row is missing or stamped apart, as after a
+    rollback.
+  - Scans reading 2h values check the same predicate (`countPendingTwoHourRows`): pending rows
+    warn, and strict scans refuse. On indices any 2h condition warns, and strict scans refuse.
+  - `refine.ts` reads `2N+2` hourly bars per `N` two-hour bars, for US listings only, and
+    discloses the rest.
 - `calculateSnapshotMetrics` (`snapshot-calculation.ts`) is a pure function of plain data, run on a
   `worker_threads` pool so scans, `/health` and the heartbeat keep the event loop. A new input that
   needs the database must be resolved in `drainSnapshotQueue` and passed in.

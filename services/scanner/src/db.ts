@@ -10,7 +10,7 @@ import {
   type ScannerExtremePeriod,
   type SessionBar,
 } from '../../../packages/scanner-core/src/index.ts';
-import type { Interval, Venue } from './intervals.ts';
+import type { Interval, SnapshotInterval, Venue } from './intervals.ts';
 
 export type Db = pg.Pool;
 export type DbQueryExecutor = Pick<Db, 'query'>;
@@ -89,6 +89,13 @@ export interface SeriesKey {
   venue: Venue;
   symbol: string;
   interval: Interval;
+}
+
+/** A `scanner_metrics` row's key, which unlike a queued series may name a derived interval. */
+export interface SnapshotKey {
+  venue: Venue;
+  symbol: string;
+  interval: SnapshotInterval;
 }
 
 /**
@@ -238,6 +245,67 @@ export const enqueueStaleSeries = async (
     [intervals, algoVersion],
   );
   return result.rowCount ?? 0;
+};
+
+/**
+ * Hourly rows whose derived `2h` row is missing or out of step, bound as `$1` venue and `$2` the
+ * compatible algo versions.
+ *
+ * `Candle.Ready|120` is the worker's own verdict that the series has two-hour bars: it is written
+ * only for a verified US listing with at least one 09:30-anchored bucket, the same rule that
+ * decides whether the `2h` row is written. The `1h` job writes both rows in one statement with the
+ * same candle and source revisions, so a `2h` row stamped differently was left behind, by a deploy
+ * rollback or a failed write, and describes older candles than its source.
+ */
+const PENDING_TWO_HOUR_ROWS_SQL = `from public.scanner_metrics as hourly
+       left join public.scanner_metrics as derived
+              on derived.venue = hourly.venue
+             and derived.symbol = hourly.symbol
+             and derived.interval = '2h'
+             and derived.algo_version = any($2::text[])
+      where hourly.venue = $1
+        and hourly.interval = '1h'
+        and hourly.algo_version = any($2::text[])
+        and hourly.values ->> 'Candle.Ready|120' = '1'
+        and (derived.symbol is null
+          or derived.candle_revision is distinct from hourly.candle_revision
+          or derived.source_revision is distinct from hourly.source_revision)`;
+
+/**
+ * Enqueues the `1h` source of every pending `2h` row, which the `1h` job then writes.
+ *
+ * Nothing else would reach them: the lake holds no `2h` candles for `enqueueStaleSeries` to find, and
+ * on a closed market no candle write queues the source either. It reads `scanner_metrics` alone, so
+ * it costs a scan of the hourly rows rather than a walk of the lake. A leased series is re-raised
+ * the way the settings sweeps re-raise one, so the request outlives the claim.
+ */
+export const enqueuePendingTwoHourRows = async (
+  db: DbQueryExecutor,
+  algoVersion: string,
+): Promise<number> => {
+  const result = await db.query(
+    `insert into public.scanner_refresh_queue as queue (venue, symbol, interval)
+     select hourly.venue, hourly.symbol, hourly.interval
+     ${PENDING_TWO_HOUR_ROWS_SQL}
+     on conflict (venue, symbol, interval) do update set enqueued_at = clock_timestamp()
+      where queue.locked_until > now()`,
+    ['stocks', scannerCompatibleAlgoVersions(algoVersion)],
+  );
+  return result.rowCount ?? 0;
+};
+
+/** How many `2h` rows a scan cannot trust yet. Only stocks have them. */
+export const countPendingTwoHourRows = async (
+  db: DbQueryExecutor,
+  venue: Venue,
+  algoVersion: string,
+): Promise<number> => {
+  if (venue !== 'stocks') return 0;
+  const result = await db.query(
+    `select count(*)::int as pending ${PENDING_TWO_HOUR_ROWS_SQL}`,
+    [venue, scannerCompatibleAlgoVersions(algoVersion)],
+  );
+  return Number((result.rows[0] as { pending?: unknown } | undefined)?.pending ?? 0);
 };
 
 /** One listing's forming daily bar, keyed at its session's 09:30 New York open. */
@@ -825,7 +893,7 @@ export const selectDailyExtremeWindows = async (
 export interface SnapshotRow {
   venue: Venue;
   symbol: string;
-  interval: Interval;
+  interval: SnapshotInterval;
   asOf: number;
   algoVersion: string;
   candleRevision: number;
@@ -902,7 +970,7 @@ export const upsertSnapshotRows = async (
 /** A series the lake no longer has usable history for must not keep answering scans. */
 export const deleteSnapshotRows = async (
   db: DbQueryExecutor,
-  keys: readonly SeriesKey[],
+  keys: readonly SnapshotKey[],
 ): Promise<number> => {
   if (keys.length === 0) return 0;
   const result = await db.query(

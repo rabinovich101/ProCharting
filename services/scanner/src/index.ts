@@ -6,11 +6,11 @@ import {
   shutdownTimeoutFromEnv,
 } from '../../graceful-shutdown.ts';
 import { config } from './config.ts';
-import { enqueueStaleSeries } from './db.ts';
+import { enqueuePendingTwoHourRows, enqueueStaleSeries } from './db.ts';
 import { createScannerDatabasePools } from './database-pools.ts';
 import { createFinancialsWorker } from './financials-worker.ts';
 import { FundamentalsWorker } from './fundamentals-worker.ts';
-import { isInterval } from './intervals.ts';
+import { isInterval, scannerMaintainedIntervals } from './intervals.ts';
 import { ScannerWorkerLeader, type AdvisoryLockClient } from './leader-lock.ts';
 import { createServer } from './server.ts';
 import { SessionBarWorker } from './session-bar-worker.ts';
@@ -88,7 +88,8 @@ const financialsWorker = createFinancialsWorker(databases.background, {
 let workerLeadershipReady = !workersEnabled;
 
 const server = createServer(databases.api, {
-  maintainedIntervals: config.snapshotIntervals,
+  // The derived `2h` rows are maintained with their `1h` source; they are not a configured interval.
+  maintainedIntervals: scannerMaintainedIntervals(config.snapshotIntervals),
   fundamentalsStaleMs: config.fundamentalsStaleMs,
   maxLimit: config.scanMaxLimit,
   maxRows: config.scanMaxRows,
@@ -147,10 +148,18 @@ const workerLeader = workersEnabled
             workerLeadershipReady = true;
             console.log('[scanner] acquired worker leadership');
           },
-          sweepStaleSeries: () =>
-            config.snapshotWorkerEnabled
-              ? enqueueStaleSeries(lockClient, config.snapshotIntervals, SCANNER_ALGO_VERSION)
-              : Promise.resolve(0),
+          sweepStaleSeries: async () => {
+            if (!config.snapshotWorkerEnabled) return 0;
+            // The derived rows first: a read of the hourly snapshot rows, queued ahead of the lake
+            // walk below, which takes far longer. On a closed market nothing else would queue them.
+            const twoHourSources = scannerMaintainedIntervals(config.snapshotIntervals).includes('2h')
+              ? await enqueuePendingTwoHourRows(lockClient, SCANNER_ALGO_VERSION)
+              : 0;
+            return (
+              twoHourSources +
+              (await enqueueStaleSeries(lockClient, config.snapshotIntervals, SCANNER_ALGO_VERSION))
+            );
+          },
           onSwept: (queued) => {
             if (queued > 0) {
               console.log(`[scanner] queued ${queued} series with no current snapshot row`);

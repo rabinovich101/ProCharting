@@ -271,7 +271,25 @@ test('the sweep re-queues one interval from the snapshot, and outlives a worker 
   // recomputed after the lease instead of silently never gaining the new set's values.
   assert.match(text, /do update set enqueued_at = clock_timestamp\(\)/);
   assert.match(text, /where queue\.locked_until > now\(\)/);
-  assert.deepEqual(params, ['stocks', '1d', ['ATLOK'], SCANNER_ALGO_VERSION]);
+  assert.deepEqual(params, ['stocks', '1d', ['ATLOK'], SCANNER_ALGO_VERSION, '1d']);
+});
+
+test('a 2h sweep queues the 1h source series that writes the 2h rows', async () => {
+  const recorded = recorder();
+  await enqueueTrendlineSweep(fakeDb(recorded), 'stocks', '2h', ['@7:750:3:3:0.35:0:0']);
+  const [[text, params]] = recorded.sql;
+  // The queue never holds `2h`: its CHECK would refuse the row, on the scan's own request path.
+  assert.match(text, /select metrics\.venue, metrics\.symbol, \$5::text from public\.scanner_metrics/);
+  assert.match(text, /and source\.interval = \$5::text/);
+  // The markers are still the derived row's own.
+  assert.match(text, /where metrics\.venue = \$1 and metrics\.interval = \$2/);
+  assert.deepEqual(params, [
+    'stocks',
+    '2h',
+    ['ATLOK@7:750:3:3:0.35:0:0'],
+    SCANNER_ALGO_VERSION,
+    '1h',
+  ]);
 });
 
 test('a sweep with no claimed settings writes nothing', async () => {

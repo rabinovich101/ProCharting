@@ -19,8 +19,20 @@ import {
   type ScannerRow,
 } from '../../../packages/scanner-core/src/index.ts';
 
+import {
+  aggregateScannerSessionCandles,
+  selectScannerUsSessionSymbols,
+} from './candlestick-timeframes.ts';
 import { selectCandleTails, type DbQueryExecutor } from './db.ts';
-import { SCANNER_TIMEFRAME_TO_INTERVAL, type Interval, type Venue } from './intervals.ts';
+import {
+  DERIVED_SNAPSHOT_INTERVALS,
+  SCANNER_TIMEFRAME_TO_INTERVAL,
+  isDerivedSnapshotInterval,
+  snapshotSourceInterval,
+  type Interval,
+  type SnapshotInterval,
+  type Venue,
+} from './intervals.ts';
 import {
   clearScannerMultiTimeframeLevelCache,
   loadScannerMultiTimeframeLevelValues,
@@ -254,15 +266,35 @@ export const refineScannerRows = async (
   const unmaintained: string[] = [];
   const timeframes = new Map<
     ScannerIndicatorTimeframe,
-    { interval: Interval; bars: number | null }
+    {
+      /** The snapshot interval the timeframe names, which also labels its gaps. */
+      snapshotInterval: SnapshotInterval;
+      /** The lake interval read: the snapshot interval's own, or a derived one's source. */
+      interval: Interval;
+      bars: number | null;
+      /** Source rows to read for `bars` bars, which a derived timeframe regroups. */
+      readBars: number | null;
+      derivedHours?: 2 | 4;
+    }
   >();
   for (const [timeframe, count] of bars) {
-    const interval = SCANNER_TIMEFRAME_TO_INTERVAL[timeframe];
-    if (!interval || !options.maintainedIntervals.includes(interval)) {
+    const snapshotInterval = SCANNER_TIMEFRAME_TO_INTERVAL[timeframe];
+    const interval = snapshotInterval && snapshotSourceInterval(snapshotInterval);
+    if (!snapshotInterval || !interval || !options.maintainedIntervals.includes(interval)) {
       unmaintained.push(timeframe);
       continue;
     }
-    timeframes.set(timeframe, { interval, bars: count });
+    const derivedHours = isDerivedSnapshotInterval(snapshotInterval)
+      ? DERIVED_SNAPSHOT_INTERVALS[snapshotInterval].hours
+      : undefined;
+    timeframes.set(timeframe, {
+      snapshotInterval,
+      interval,
+      bars: count,
+      // Two source hours per two-hour bar, plus a leading bucket the tail may cut in half.
+      readBars: derivedHours && count ? count * derivedHours + derivedHours : count,
+      derivedHours,
+    });
   }
   if (unmaintained.length > 0) {
     const message = `The candle lake does not cover the ${unmaintained.join(', ')} timeframe, so those conditions cannot be evaluated.`;
@@ -342,7 +374,10 @@ export const refineScannerRows = async (
   // One batch holds `symbols × bars` candles per concurrency slot, so the batch shrinks as the
   // requested history grows: 100 symbols at the default trend-line window, fewer past it. A
   // 50 000-bar lookback on a minute timeframe would otherwise hold millions of candles at once.
-  const widestHistoryBars = Math.max(0, ...[...timeframes.values()].map((spec) => spec.bars ?? 0));
+  const widestHistoryBars = Math.max(
+    0,
+    ...[...timeframes.values()].map((spec) => spec.readBars ?? 0),
+  );
   // Complete SNR histories are released after each bounded batch, never retained for the universe.
   const historyBatchSize =
     multiTimeframeRequests.length > 0
@@ -353,7 +388,7 @@ export const refineScannerRows = async (
         );
   // interval -> the resolved symbols the lake holds no series for there at all. Kept across
   // batches because the history read is batched but the disclosure is about the whole scan.
-  const sparseByInterval = new Map<Interval, Set<string>>();
+  const sparseByInterval = new Map<SnapshotInterval, Set<string>>();
   for (const resolvedBatch of chunksOf(
     resolved,
     historyBatchSize * Math.max(1, options.concurrency),
@@ -364,17 +399,31 @@ export const refineScannerRows = async (
     for (const [timeframe, spec] of timeframes) {
       if (spec.bars === 0) continue;
       const loaded = new Map<string, Candle[]>();
+      // Derived bars group by the 09:30 New York open, so only a verified US listing's hourly
+      // series can be regrouped. Any other symbol has no series here, the gap disclosed below.
+      const sessionSymbols =
+        spec.derivedHours === undefined
+          ? undefined
+          : await selectScannerUsSessionSymbols(db, symbols);
       for (const batch of chunksOf(
         chunksOf(symbols, historyBatchSize),
         Math.max(1, options.concurrency),
       )) {
         const results = await Promise.all(
           batch.map((chunk) =>
-            selectCandleTails(db, options.venue, chunk, spec.interval, spec.bars),
+            selectCandleTails(db, options.venue, chunk, spec.interval, spec.readBars),
           ),
         );
         for (const result of results) {
-          for (const entry of result) loaded.set(entry.symbol, entry.candles);
+          for (const entry of result) {
+            if (spec.derivedHours === undefined) {
+              loaded.set(entry.symbol, entry.candles);
+              continue;
+            }
+            if (!sessionSymbols?.has(entry.symbol)) continue;
+            const derived = aggregateScannerSessionCandles(entry.candles, spec.derivedHours);
+            loaded.set(entry.symbol, spec.bars === null ? derived : derived.slice(-spec.bars));
+          }
         }
       }
       series.set(timeframe, loaded);
@@ -393,9 +442,9 @@ export const refineScannerRows = async (
         for (const [timeframe, spec] of timeframes) {
           if (spec.bars === 0) continue;
           if ((series.get(timeframe)?.get(row.symbol)?.length ?? 0) > 0) continue;
-          const missing = sparseByInterval.get(spec.interval) ?? new Set<string>();
+          const missing = sparseByInterval.get(spec.snapshotInterval) ?? new Set<string>();
           missing.add(row.symbol);
-          sparseByInterval.set(spec.interval, missing);
+          sparseByInterval.set(spec.snapshotInterval, missing);
           sparse = true;
         }
         if (sparse) return [];
@@ -469,8 +518,12 @@ export const refineScannerRows = async (
     // The denominator is the resolved set, the only rows presence was read for; candidates beyond
     // it are already disclosed by the truncation warning above.
     warnings.push(
-      `The candle lake holds no ${interval} series for ${symbols.size} of ${resolved.length} ` +
-        'candidates, so these conditions cannot match them.',
+      isDerivedSnapshotInterval(interval)
+        ? `2-hour bars cannot be derived for ${symbols.size} of ${resolved.length} candidates: ` +
+            'they are built only from a US listing’s regular-session hourly bars, so these ' +
+            'conditions cannot match them.'
+        : `The candle lake holds no ${interval} series for ${symbols.size} of ${resolved.length} ` +
+            'candidates, so these conditions cannot match them.',
     );
   }
   // What is left is a row that holds every series it was asked for and still produced nothing --
