@@ -4784,6 +4784,48 @@ test('supports all custom period units and validates their limits', async ({ pag
   await expect(editor.getByRole('textbox', { name: 'Percentage', exact: true })).toHaveValue('3');
 });
 
+test('custom-window exports prewarm with GET polls and submit only one export POST', async ({
+  page,
+}) => {
+  // A custom window's high and low are read per scan and can answer 202 while they are read; the
+  // export waits on GET polls so the strict POST finds them instead of spending the export quota.
+  await installMocks(page);
+  let prewarming = false;
+  let polls = 0;
+  const sequence: string[] = [];
+  await page.route('**/api/scanner?**', async (route) => {
+    if (!prewarming) return route.fallback();
+    polls += 1;
+    sequence.push(`GET ${polls}`);
+    if (polls <= 2) {
+      await route.fulfill({
+        status: 202,
+        headers: { 'retry-after': '1' },
+        json: { status: 'pending' },
+      });
+      return;
+    }
+    await route.fallback();
+  });
+  await page.route('**/api/scanner/export/csv', async (route) => {
+    sequence.push('POST');
+    await fulfillScannerExport(route);
+  });
+  await page.goto('/scanner');
+  const editor = await openExtremeCustom(page, 'New high');
+  await editor.getByRole('textbox', { name: 'Period', exact: true }).fill('30');
+  await editor.getByRole('combobox', { name: 'Period unit' }).selectOption({ label: 'Days' });
+  await editor.getByRole('textbox', { name: 'Percentage', exact: true }).fill('80');
+  await editor.getByRole('button', { name: 'Apply', exact: true }).click();
+  await expect(page.getByRole('link', { name: 'Open AAPL chart' })).toBeVisible();
+  prewarming = true;
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export scanner results as CSV', exact: true }).click();
+  const download = await downloadPromise;
+  expect(sequence).toEqual(['GET 1', 'GET 2', 'GET 3', 'POST']);
+  await download.delete();
+});
+
 test('screens a Price range consolidation and shows its band as a sortable column', async ({
   page,
 }) => {

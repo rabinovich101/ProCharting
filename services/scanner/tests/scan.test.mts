@@ -16,6 +16,7 @@ import {
 import {
   clearScannerRowCache,
   runScan,
+  ScannerPendingError,
   ScanUnavailableError,
   ScanValidationError,
 } from '../src/scan.ts';
@@ -1312,6 +1313,38 @@ test('a preset row the snapshot left empty refuses a strict export only while it
     () => runScan(withWindowRows(state, { MSFT: WINDOW_STALE }), highs, { ...OPTIONS, strict: true }),
     /\(1M\) is unavailable for 1 of 2 candidates/,
   );
+});
+
+test('a custom-window read that outlasts the pending budget answers pending, then serves the poll', async () => {
+  state.baseRows = state.baseRows.map((row) => ({ ...row, close: 133 }));
+  const extremes = withCustomExtremes(state) as { query: (text: string, params?: unknown[]) => unknown };
+  let release = (): void => {};
+  const held = new Promise<void>((resolve) => {
+    // A scan that wrongly waits fails the assertion below instead of hanging.
+    const failSafe = setTimeout(resolve, 500);
+    release = () => {
+      clearTimeout(failSafe);
+      resolve();
+    };
+  });
+  let windowReads = 0;
+  const db = {
+    query: async (text: string, params: unknown[] = []) => {
+      if (text.includes('as windows(symbol, period, as_of, opened')) {
+        windowReads += 1;
+        await held;
+      }
+      return extremes.query(text, params);
+    },
+  } as never;
+  const options = { ...OPTIONS, refinePendingAfterMs: 5 };
+  await assert.rejects(() => runScan(db, customLowQuery(), options), ScannerPendingError);
+  release();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const polled = await runScan(db, customLowQuery(), options);
+  assert.equal(polled.total, 2);
+  assert.deepEqual(polled.coverage.localSeries, { candidates: 2, evaluated: 2, complete: true });
+  assert.equal(windowReads, 1, 'the poll is served by the read the first request started');
 });
 
 const withSnrHistory = (base: FakeState, missing: string[] = []) =>

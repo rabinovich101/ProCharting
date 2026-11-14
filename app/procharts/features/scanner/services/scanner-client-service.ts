@@ -2,6 +2,7 @@ import 'client-only';
 
 import {
   SCANNER_MULTI_TIMEFRAME_PERIOD_DEFAULT,
+  collectScannerCustomExtremePeriods,
   collectScannerMultiTimeframeLevelRequests,
   type ScannerFilterState,
   type ScannerResponse,
@@ -115,9 +116,11 @@ export async function downloadScannerExport({
   if (
     collectScannerMultiTimeframeLevelRequests(filters.fieldFilters).some(
       ({ period }) => period !== Number(SCANNER_MULTI_TIMEFRAME_PERIOD_DEFAULT),
-    )
+    ) ||
+    collectScannerCustomExtremePeriods(filters.fieldFilters).length > 0
   ) {
-    // GET polls share the full-universe calculation without spending the export POST quota.
+    // Custom SNR levels and custom price high/low windows can answer 202 while they are read.
+    // GET polls share that full-universe calculation without spending the export POST quota.
     await fetchScannerPage(filters, 0, signal);
   }
   signal.throwIfAborted();

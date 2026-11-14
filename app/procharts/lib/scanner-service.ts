@@ -118,7 +118,9 @@ export const fetchScannerServiceRows = async (
     }
     if (response.status === 202) {
       throw new ScannerServiceError(
-        readApiErrorMessage(payload, 'Custom SNR levels are being calculated. Retrying shortly.'),
+        // The engine names what it is calculating (custom SNR levels, custom price high/low
+        // windows); this text stands in only when its answer carries no message.
+        readApiErrorMessage(payload, 'Scanner results are being calculated. Retrying shortly.'),
         202,
       );
     }

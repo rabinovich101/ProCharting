@@ -70,6 +70,7 @@ export {
   createScannerSortValueResolver,
   collectScannerIndicatorColumns,
   collectScannerCandlestickColumns,
+  collectScannerCustomExtremePeriods,
   collectScannerLevelRequests,
   collectScannerMultiTimeframeLevelRequests,
   collectScannerMacdDivergenceRequests,
