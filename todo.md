@@ -18888,7 +18888,15 @@ chose real 2h data, so 2h works as it was meant to.
       the verify feature map, the screener gap doc.
 - [x] Live check on a local scanner with real hourly data, plus `/scanner` in Playwright.
 - [x] Adversarial review (4 reviewers, one skeptic per finding): 6 confirmed, 4 distinct, all fixed.
-- [ ] PR #717: CI, merge, deploy check on production.
+- [x] PR #717 merged by the owner as `428da140` (13:39 UTC), before the review fixes were in.
+      It deployed (Deploy VM run 43600872446, green).
+- [x] Production check, read-only `/api/scanner`:
+  - 191 stocks carry `RSI|120` (215 carry `RSI|60`; the rest are non-US or off-grid);
+  - 98 of the first 100 differ from 1h. The two that match are AAAD and AAGRY, so illiquid that
+    each 2h window holds one hourly bar, and their SMA20 matches too;
+  - AAPL `RSI|120` is 59.9048, the value expected from true 2h bars (it was 59.18);
+  - indices show the 2h notice.
+- [ ] The review fixes as a follow-up PR (`claude/scanner-2h-review-fixes`): CI, merge, deploy.
 
 ## Review
 
