@@ -741,6 +741,12 @@ export interface DailyExtremeRequest {
   period: ScannerExtremePeriod;
   asOf: number;
   opened: number;
+  /**
+   * Ask only whether the stored history reaches the window, not for its levels. A precomputed
+   * window's levels come from the snapshot; the lake is asked about one only for a row the
+   * snapshot left without them, and without the range read that costs two index probes.
+   */
+  historyOnly?: boolean;
 }
 
 export interface DailyExtremeResult {
@@ -748,7 +754,14 @@ export interface DailyExtremeResult {
   period: ScannerExtremePeriod;
   high: number | null;
   low: number | null;
+  /** The window is covered up to the row's own bar, so its levels are readable. */
   complete: boolean;
+  /**
+   * The series is current, but its stored daily history starts after the window opens: a listing
+   * younger than the window, or one the lake holds only from a later date. It has no reading for
+   * the window, and unlike an incomplete window it gains none by waiting.
+   */
+  startsInsideWindow: boolean;
 }
 
 /**
@@ -759,6 +772,10 @@ export interface DailyExtremeResult {
  * A `stocks` row built on a session bar has that bar's key as its snapshot time, which no stored
  * candle carries. When the bar still folds over the stored window, its high and low join the window
  * and the window is complete, as `selectCandleTails` would have read it.
+ *
+ * A series with no stored candle at or before the window's opening never runs the range read. Its
+ * newest stored candle is read instead, to tell a current series that starts inside the window from
+ * one that is stale or absent: only the first is `startsInsideWindow`.
  */
 export const selectDailyExtremeWindows = async (
   db: DbQueryExecutor,
@@ -768,13 +785,16 @@ export const selectDailyExtremeWindows = async (
 ): Promise<DailyExtremeResult[]> => {
   if (requests.length === 0) return [];
   const sessionBar = takesSessionBar(venue, '1d');
+  // `offset 0` keeps the history probe a subquery that runs once per window. Without it the planner
+  // copies the probe into each lateral that reads `predates`, running it up to three times.
   const result = await db.query(
     `with requested as (
-       select * from unnest($2::text[], $3::text[], $4::bigint[], $5::bigint[])
-         with ordinality as windows(symbol, period, as_of, opened, ordinal)
+       select * from unnest($2::text[], $3::text[], $4::bigint[], $5::bigint[], $6::boolean[])
+         with ordinality as windows(symbol, period, as_of, opened, history_only, ordinal)
      )
      select requested.symbol, requested.period, extremes.high, extremes.low,
             coalesce(extremes.latest = requested.as_of, false) as complete,
+            history.predates, newest.time as newest,
             requested.as_of, requested.opened, extremes.latest${
               sessionBar
                 ? `,
@@ -784,16 +804,27 @@ export const selectDailyExtremeWindows = async (
             }
        from requested
        cross join lateral (
+         select exists (
+           select 1 from public.market_candles as history
+            where history.venue = $1 and history.symbol = requested.symbol
+              and history.interval = '1d' and history.time <= requested.opened
+         ) as predates
+         offset 0
+       ) as history
+       cross join lateral (
          select max(high) as high, min(low) as low, max(time) as latest
            from public.market_candles
-          where venue = $1 and symbol = requested.symbol and interval = '1d'
+          where history.predates and not requested.history_only
+            and venue = $1 and symbol = requested.symbol and interval = '1d'
             and time >= requested.opened and time <= requested.as_of
-            and exists (
-              select 1 from public.market_candles as history
-               where history.venue = $1 and history.symbol = requested.symbol
-                 and history.interval = '1d' and history.time <= requested.opened
-            )
-       ) as extremes${
+       ) as extremes
+       cross join lateral (
+         select max(newest.time) as time
+           from public.market_candles as newest
+          where not history.predates
+            and newest.venue = $1 and newest.symbol = requested.symbol
+            and newest.interval = '1d' and newest.time <= requested.as_of
+       ) as newest${
          sessionBar
            ? `
        left join public.scanner_session_bars as bar on bar.symbol = requested.symbol`
@@ -806,11 +837,14 @@ export const selectDailyExtremeWindows = async (
       requests.map((request) => request.period),
       requests.map((request) => request.asOf),
       requests.map((request) => request.opened),
+      requests.map((request) => request.historyOnly === true),
     ],
   );
   return (
     result.rows as Array<
-      DailyExtremeResult & {
+      Omit<DailyExtremeResult, 'startsInsideWindow'> & {
+        predates?: boolean;
+        newest?: number | null;
         as_of?: number;
         opened?: number;
         latest?: number | null;
@@ -827,6 +861,24 @@ export const selectDailyExtremeWindows = async (
       bar_high: barHigh,
       bar_low: barLow,
     } = window;
+    // Only an explicit answer that no stored candle reaches the window opens this path; a series
+    // that is stale or absent stays incomplete rather than ineligible.
+    if (window.predates === false) {
+      const current =
+        window.newest === window.as_of ||
+        (typeof barTime === 'number' &&
+          typeof previousTime === 'number' &&
+          barTime === window.as_of &&
+          sessionBarFoldsOver({ time: barTime, previousTime }, window.newest, now));
+      return {
+        symbol,
+        period,
+        high: null,
+        low: null,
+        complete: false,
+        startsInsideWindow: current,
+      };
+    }
     if (
       high !== null &&
       low !== null &&
@@ -839,9 +891,16 @@ export const selectDailyExtremeWindows = async (
       // The window ends at the bar, so its newest stored candle is the series' newest one.
       sessionBarFoldsOver({ time: barTime, previousTime }, window.latest, now)
     ) {
-      return { symbol, period, high: Math.max(high, barHigh), low: Math.min(low, barLow), complete: true };
+      return {
+        symbol,
+        period,
+        high: Math.max(high, barHigh),
+        low: Math.min(low, barLow),
+        complete: true,
+        startsInsideWindow: false,
+      };
     }
-    return { symbol, period, high, low, complete };
+    return { symbol, period, high, low, complete, startsInsideWindow: false };
   });
 };
 
