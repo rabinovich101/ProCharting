@@ -4812,10 +4812,12 @@ test('custom-window exports prewarm with GET polls and submit only one export PO
     await fulfillScannerExport(route);
   });
   await page.goto('/scanner');
+  // 50 weeks is a custom window (the presets are 52W, 1M, 3M, 6M and All); the mocked rows carry
+  // it, and Apple's 210 close sits 4.5% below its 220 high.
   const editor = await openExtremeCustom(page, 'New high');
-  await editor.getByRole('textbox', { name: 'Period', exact: true }).fill('30');
-  await editor.getByRole('combobox', { name: 'Period unit' }).selectOption({ label: 'Days' });
-  await editor.getByRole('textbox', { name: 'Percentage', exact: true }).fill('80');
+  await editor.getByRole('textbox', { name: 'Period', exact: true }).fill('50');
+  await editor.getByRole('combobox', { name: 'Period unit' }).selectOption({ label: 'Weeks' });
+  await editor.getByRole('textbox', { name: 'Percentage', exact: true }).fill('2');
   await editor.getByRole('button', { name: 'Apply', exact: true }).click();
   await expect(page.getByRole('link', { name: 'Open AAPL chart' })).toBeVisible();
   prewarming = true;

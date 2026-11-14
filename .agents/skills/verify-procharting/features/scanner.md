@@ -248,10 +248,18 @@ for "consolidation" finds it).
   `priceRange|<window>` export column), `test:mcp-scanner` (capabilities, sort pattern, the band in
   `scan_market` rows), and in `services/scanner` the custom-window enrichment and the
   custom-window chip beside a pending trend-line sweep (`scan.test.mts`).
-- **Live:** a cold custom window over a few thousand candidates can take longer than the app's
-  20 s scanner timeout; the first scan then answers 503 and the retry answers from the 30 s cache.
-  Precomputed windows (1M, 3M, 6M, 52W, All) do not read candle ranges per scan; a row the
-  snapshot left without the window's levels costs one or two index probes.
+- **Cold custom windows (New high, New low and Price range alike):** a custom-window read that
+  outlasts the scan's 8 s pending budget answers 202 (`Price high/low data (30D) is being calculated
+  for N candidates. Retrying shortly.`), never 503. The grid keeps its loading rows and polls until
+  the shared read lands. An export first polls GET until the read lands, then sends one POST:
+  `scanner.spec.ts -g "custom-window exports prewarm"` expects `GET 1`, `GET 2` (both 202), `GET 3`,
+  `POST`. Service proof: `custom-price-extremes` (pending, a poll joining the running read and
+  re-reading only moved windows, an oversized request waiting), `scan.test.mts` (the shared budget)
+  and `price-extremes-postgres` (the history probe is a backward index scan under a `Limit`).
+  Live: `GET /api/scanner?assets=stocks&filters=[{"field":"percentOffHigh","operator":"lte","value":"50","length":"37D"}]`
+  with a period nobody has used answers 200, or 202 then 200 on a poll; the scanner log has no
+  `abandoned` line for it. Precomputed windows (1M, 3M, 6M, 52W, All) do not read candle ranges per
+  scan; a row the snapshot left without the window's levels costs one or two index probes.
 - **Young listings (New high, New low and Price range alike):** a listing whose stored daily history
   starts after the window opens is left out, never "incomplete". The notice reads `The stored
   daily history of N of M candidates starts after the 30D window opens, so these conditions cannot
