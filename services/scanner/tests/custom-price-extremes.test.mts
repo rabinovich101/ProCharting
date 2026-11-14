@@ -74,7 +74,7 @@ test('an unfiltered scan never introduces per-request candle work', async () => 
   assert.equal(calls.length, 0);
 });
 
-test('every preset reports missing requested-side data without querying daily candles', async () => {
+test('a preset the snapshot left empty asks the lake only whether the history reaches it', async () => {
   for (const period of ['52W', '1M', '3M', '6M', 'All']) {
     for (const side of ['high', 'low'] as const) {
       const { db, calls } = fakeExtremes();
@@ -91,16 +91,146 @@ test('every preset reports missing requested-side data without querying daily ca
       });
       const result = await enrichScannerCustomExtremes(
         db,
-        [valid, row('SHORT')],
+        [valid, row('PENDING')],
         activeQuery,
         OPTIONS,
       );
+      // The lake's answer reaches the window, so the levels are still to come from the snapshot:
+      // its high and low are never written onto the row in their place.
       assert.deepEqual(result.coverage, { candidates: 2, evaluated: 1, complete: false });
       assert.match(result.warnings[0], /unavailable for 1 of 2 candidates/);
+      assert.deepEqual(result.disclosures, []);
+      assert.equal(result.rows[1].technicals?.[`High.${period}`], undefined);
       assert.equal(applyScannerQuery(result.rows, activeQuery).rows[0].symbol, 'VALID');
-      assert.equal(calls.length, 0);
+      if (period === 'All') {
+        // No opening instant, so nothing to ask: the row stays incomplete.
+        assert.equal(calls.length, 0);
+      } else {
+        assert.equal(calls.length, 1);
+        assert.deepEqual(calls[0].parameters[1], ['PENDING']);
+        assert.deepEqual(calls[0].parameters[5], [true], 'levels are not read for a preset');
+      }
     }
   }
+});
+
+/** Window rows as the SQL returns them, one shape per symbol; unlisted symbols get no row. */
+const fakeWindows = (shapes: Record<string, Record<string, unknown>>) => {
+  const calls: Array<{ sql: string; parameters: unknown[] }> = [];
+  const db = {
+    query: async (sql: string, parameters: unknown[] = []) => {
+      calls.push({ sql, parameters });
+      const symbols = parameters[1] as string[];
+      const periods = parameters[2] as string[];
+      const asOfs = parameters[3] as number[];
+      return {
+        rows: symbols.flatMap((symbol, index) =>
+          shapes[symbol]
+            ? [{ symbol, period: periods[index], as_of: asOfs[index], ...shapes[symbol] }]
+            : [],
+        ),
+      };
+    },
+  } as DbQueryExecutor;
+  return { db, calls };
+};
+const LEVELS = { high: 200, low: 100, complete: true, predates: true, newest: null };
+const STARTS_INSIDE = { high: null, low: null, complete: false, predates: false, newest: AS_OF };
+
+test('a listing whose stored history starts inside a custom window is excluded, not incomplete', async () => {
+  const { db, calls } = fakeWindows({ OLD: LEVELS, NEW: STARTS_INSIDE });
+  const input = [row('OLD', 133), row('NEW', 133)];
+  const disclosure =
+    'The stored daily history of 1 of 2 candidates starts after the 50W window opens, so these conditions cannot match them.';
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const result = await enrichScannerCustomExtremes(db, input, query(), OPTIONS);
+    assert.deepEqual(result.coverage, { candidates: 1, evaluated: 1, complete: true });
+    assert.deepEqual(result.warnings, []);
+    assert.deepEqual(result.disclosures, [disclosure]);
+    assert.equal(result.rows[1].technicals?.['Low.50W'], undefined);
+    assert.deepEqual(
+      applyScannerQuery(result.rows, query()).rows.map(({ symbol }) => symbol),
+      ['OLD'],
+    );
+  }
+  assert.equal(calls.length, 1, 'the second scan is answered from the cache, still excluding NEW');
+
+  const ranges = query({
+    fieldFilters: [{ field: 'priceRangePercent', operator: 'lte', value: '100', length: '50W' }],
+  });
+  const range = await enrichScannerCustomExtremes(db, input, ranges, OPTIONS);
+  assert.deepEqual(range.coverage, { candidates: 1, evaluated: 1, complete: true });
+  assert.deepEqual(
+    applyScannerQuery(range.rows, ranges).rows.map(({ symbol }) => symbol),
+    ['OLD'],
+  );
+});
+
+test('a series starting inside the window stays incomplete while stale or absent', async () => {
+  const { db } = fakeWindows({
+    BEHIND: { ...STARTS_INSIDE, newest: AS_OF - 86_400_000 },
+    EMPTY: { ...STARTS_INSIDE, newest: null },
+  });
+  const result = await enrichScannerCustomExtremes(
+    db,
+    [row('BEHIND', 133), row('EMPTY', 133), row('UNANSWERED', 133)],
+    query(),
+    OPTIONS,
+  );
+  assert.deepEqual(result.coverage, { candidates: 3, evaluated: 0, complete: false });
+  assert.match(result.warnings[0], /unavailable for 3 of 3 candidates/);
+  assert.deepEqual(result.disclosures, []);
+});
+
+test('a preset row the snapshot left empty is excluded when its history starts inside the window', async () => {
+  const { db, calls } = fakeWindows({ YOUNG: STARTS_INSIDE, PENDING: LEVELS });
+  const highs = query({ fieldFilters: [{ field: 'newHigh', operator: 'is', value: '1M' }] });
+  const valid = { ...row('VALID'), technicals: { 'High.1M': 151 } };
+
+  const complete = await enrichScannerCustomExtremes(db, [valid, row('YOUNG')], highs, OPTIONS);
+  assert.deepEqual(complete.coverage, { candidates: 1, evaluated: 1, complete: true });
+  assert.deepEqual(complete.warnings, []);
+  assert.deepEqual(complete.disclosures, [
+    'The stored daily history of 1 of 2 candidates starts after the 1M window opens, so these conditions cannot match them.',
+  ]);
+  assert.deepEqual(calls[0].parameters[1], ['YOUNG']);
+  assert.deepEqual(calls[0].parameters[5], [true]);
+
+  const partial = await enrichScannerCustomExtremes(
+    db,
+    [valid, row('YOUNG'), row('PENDING')],
+    highs,
+    OPTIONS,
+  );
+  assert.deepEqual(partial.coverage, { candidates: 2, evaluated: 1, complete: false });
+  assert.match(partial.warnings[0], /\(1M\) is unavailable for 1 of 2 candidates/);
+  assert.equal(partial.disclosures.length, 1);
+  assert.equal(partial.rows[2].technicals?.['High.1M'], undefined, 'no lake level for a preset');
+  assert.deepEqual(
+    applyScannerQuery(partial.rows, highs).rows.map(({ symbol }) => symbol),
+    ['VALID'],
+  );
+});
+
+test('a row out of reach of one window is ruled out once, whatever its other windows hold', async () => {
+  const { db } = fakeWindows({ YOUNG: STARTS_INSIDE, OLD: LEVELS });
+  const mixed = query({
+    fieldFilters: [
+      { field: 'newHigh', operator: 'is', value: '52W' },
+      { field: 'percentAboveLow', operator: 'gte', value: '0', length: '30D' },
+    ],
+  });
+  const result = await enrichScannerCustomExtremes(
+    db,
+    [{ ...row('OLD'), technicals: { 'High.52W': 151 } }, row('YOUNG')],
+    mixed,
+    OPTIONS,
+  );
+  assert.deepEqual(result.coverage, { candidates: 1, evaluated: 1, complete: true });
+  assert.deepEqual(result.disclosures, [
+    'The stored daily history of 1 of 2 candidates starts after the 52W window opens, so these conditions cannot match them.',
+    'The stored daily history of 1 of 2 candidates starts after the 30D window opens, so these conditions cannot match them.',
+  ]);
 });
 
 test('known fixed nonmatches do not create missing-history warnings for other fixed conditions', async () => {
@@ -163,12 +293,17 @@ test('custom SQL uses daily indexed ranges bound to each snapshot and checks ful
     ['50W'],
     [AS_OF],
     [AS_OF - 350 * 86_400_000],
+    [false],
   ]);
   assert.match(calls[0].sql, /cross join lateral/);
   assert.match(calls[0].sql, /interval = '1d'/);
   assert.match(calls[0].sql, /time >= requested.opened and time <= requested.as_of/);
   assert.match(calls[0].sql, /history.time <= requested.opened/);
   assert.match(calls[0].sql, /extremes.latest = requested.as_of/);
+  // The range read runs only for a series that reaches the window and a request that wants levels;
+  // the newest-candle probe only for one that does not reach it.
+  assert.match(calls[0].sql, /where history.predates and not requested.history_only/);
+  assert.match(calls[0].sql, /where not history.predates/);
 });
 
 test('custom windows deduplicate both sides and only read candidates kept by ordinary filters', async () => {
@@ -200,6 +335,7 @@ test('custom windows deduplicate both sides and only read candidates kept by ord
     ['50W', '1Y'],
     [asOf, asOf],
     [asOf - 350 * 86_400_000, Date.UTC(2023, 1, 28, 14, 30)],
+    [false, false],
   ]);
   assert.equal(result.rows[0].technicals?.['Low.50W'], 100);
   assert.equal(result.rows[0].technicals?.['High.1Y'], 200);
@@ -517,7 +653,7 @@ test('a custom-window Price range reads both levels the window query returns', a
   );
 });
 
-test('a precomputed Price range needs both sides and never queries daily candles', async () => {
+test('a precomputed Price range needs both sides and never reads levels from the lake', async () => {
   const { db, calls } = fakeExtremes();
   const rangeQuery = query({
     fieldFilters: [{ field: 'priceRangePercent', operator: 'lte', value: '10', length: '3M' }],
@@ -533,8 +669,12 @@ test('a precomputed Price range needs both sides and never queries daily candles
     rangeQuery,
     OPTIONS,
   );
-  assert.equal(calls.length, 0);
-  // WIDE is a known nonmatch; the one-sided rows are unevaluated, not nonmatches.
+  // The one-sided rows are only asked whether their history reaches the window. It does, so they
+  // stay unevaluated rather than nonmatches, and the lake's levels never complete their pair.
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].parameters[1], ['HIGHONLY', 'LOWONLY']);
+  assert.deepEqual(calls[0].parameters[5], [true, true]);
+  // WIDE is a known nonmatch.
   assert.deepEqual(result.coverage, { candidates: 3, evaluated: 1, complete: false });
   assert.deepEqual(
     applyScannerQuery(result.rows, rangeQuery).rows.map(({ symbol }) => symbol),

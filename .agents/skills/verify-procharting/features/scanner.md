@@ -250,7 +250,17 @@ for "consolidation" finds it).
   custom-window chip beside a pending trend-line sweep (`scan.test.mts`).
 - **Live:** a cold custom window over a few thousand candidates can take longer than the app's
   20 s scanner timeout; the first scan then answers 503 and the retry answers from the 30 s cache.
-  Precomputed windows (1M, 3M, 6M, 52W, All) do not read candles per scan.
+  Precomputed windows (1M, 3M, 6M, 52W, All) do not read candle ranges per scan; a row the
+  snapshot left without the window's levels costs one or two index probes.
+- **Young listings (New high, New low and Price range alike):** a listing whose stored daily history
+  starts after the window opens is left out, never "incomplete". The notice reads `The stored
+  daily history of N of M candidates starts after the 30D window opens, so these conditions cannot
+  match them.` (quiet notice box, no `Incomplete results` bar, footer `All results loaded`), and a
+  CSV/PDF export or `scan_market` of the screen succeeds. A stale or missing latest daily bar
+  still shows `Price high/low data (…) is unavailable …` and strict calls answer 503 with that
+  sentence only. Service proof: `services/scanner` `custom-price-extremes`, `scan` (strict),
+  `price-extremes-postgres` and `session-bars-postgres` tests; a live check needs a scanner
+  service over a database holding one listing younger than the window.
 
 ## Two-hour timeframe
 

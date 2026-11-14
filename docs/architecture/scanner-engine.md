@@ -147,9 +147,10 @@ monthly tiers need more daily history than a request reads) are precomputed per 
 ## Price extremes and performance columns
 
 - `High.*`/`Low.*` (`52W` = 364 days; `1M`/`3M`/`6M` calendar months; `All` = stored daily history,
-  not listing inception) come from the daily base row; a series shorter than the window has no key.
-  `All` has its own whole-series query (`selectCandleExtremes`), because the 1,000-bar
-  `SCANNER_SNAPSHOT_BARS` tail would make it a four-year high.
+  not listing inception) come from the daily base row; a series shorter than the window has no key
+  and is ineligible for that window (below). `All` has its own whole-series query
+  (`selectCandleExtremes`), because the 1,000-bar `SCANNER_SNAPSHOT_BARS` tail would make it a
+  four-year high.
 - `Perf.*` follow TradingView, with dates from exchange-local days (`resolveExchangeDays`), not
   millisecond arithmetic, because daily bars are stamped 13:30Z or 14:30Z by season. A young listing
   gets no key where TradingView uses since-inception (the root `tradingview-stock-screener-gap.md`).
@@ -168,12 +169,31 @@ monthly tiers need more daily history than a request reads) are precomputed per 
   pair (high below low) reads as missing. It adds no snapshot key and no SQL, so no algo bump.
 - Custom periods (`services/scanner/src/price-extremes.ts`) run after ordinary conditions with no
   candidate cap; query concurrency is bounded on the API pool (two connections on a worker replica).
-  Missing levels warn (strict rejects); results never mutate the shared cached base rows.
+  Results never mutate the shared cached base rows.
+- **Eligibility.** A candidate without a window's levels is one of two cases, and
+  `selectDailyExtremeWindows` tells them apart:
+  - *Starts inside the window* (`startsInsideWindow`): no stored daily candle at or before the
+    window's opening instant, and the series is current — its newest stored candle is the row's
+    `as_of`, or the session bar folds over it. A listing younger than the window, or one the lake
+    holds only from a later date. It can never read the window, so it leaves
+    `coverage.candidates` (the sparse-series model of `refine.ts`) and is disclosed once per
+    window: "The stored daily history of N of M candidates starts after the 30D window opens, so
+    these conditions cannot match them." Chips are ANDed, so one such window rules the row out.
+  - *Incomplete*: stale (the window does not end at the row's `as_of`), no stored candles at all,
+    or not computed yet. It keeps the "Price high/low data (…) is unavailable … Results are
+    incomplete." warning, and strict scans (export, MCP) refuse it with that sentence only.
+- The history probe is its own lateral (`offset 0`, so it runs once per window). The range read
+  runs only when the series reaches the window; the newest-candle probe only when it does not.
+  Preset windows keep their snapshot levels: for a row without them the lake is asked with
+  `historyOnly`, which never runs the range read, so an extremes rollout (every row withheld) costs
+  index probes, not range reads. `All` has no opening instant; a row without it stays incomplete.
+  No snapshot key and no algo bump.
 - Custom-window levels reach the rows only at that step, after the coverage passes in `scan.ts`
   (SNR, trend lines, ProScript, S/R Vol zones, VWAP, candlesticks). Those passes therefore defer
   extreme chips (`matchesKnownExtremes`): a row narrows on one only once it carries the window's
   levels. Judged there like other chips, a 30-day chip matched no row, emptied every pass, and left
-  a pending sweep unclaimed and unreported.
+  a pending sweep unclaimed and unreported. A row whose history starts inside the window never
+  carries those levels, so those passes still count it.
 - A cold custom-window read over a few thousand candidates can outlast the app's 20 s
   `SCANNER_TIMEOUT_MS` (logged as "scan abandoned by its client"); the read runs on and is cached
   for 30 s, so the retry answers.
