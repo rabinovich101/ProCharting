@@ -148,8 +148,10 @@ deletes nothing and stamps those symbols' `unconfirmed_since` with their last co
 instead, so they are never counted as confirmed by a run that left them out. The mark clears when
 the symbol returns.
 
-`strict: true` — the export and MCP paths — refuses anything an interactive scan would only warn
-about. An export that quietly dropped a condition would look complete and be wrong.
+`strict: true` — the export and MCP paths — refuses anything an interactive scan reports as
+incomplete. An export that quietly dropped a condition would look complete and be wrong. Permanent
+gaps are not incomplete and are disclosed in both modes: old fundamentals, an interval a symbol has
+no series for, an anchor or price window that opens before a symbol's stored history.
 
 ## Configuration
 

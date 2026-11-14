@@ -18858,3 +18858,60 @@ length left for later. Branch `claude/scanner-consolidation-price-f8f9b1`.
 - Suites: app `test:scanner`, `test:scanner-export`, `test:mcp-scanner` green; service `npm test` 880
   pass / 19 skipped (Postgres); `scanner.spec.ts` 115/115; both `tsc` clean; no lint message on a
   changed line.
+
+# Scanner: a listing younger than a price window no longer refuses strict scans (2026-11-14)
+
+## Ask
+
+Verify, then fix: strict scans (CSV/PDF export, MCP `scan_market`) refused every whole-market New
+high / New low / Price range screen, because a listing whose stored daily history starts after the
+window opens counted as incomplete. Make it ineligible (no reading, excluded, not incomplete) while a
+stale or missing latest bar stays incomplete. Ask the owner first if it needs an algo bump. Found
+while building PR #715. Branch `claude/nifty-shannon-13e764`.
+
+## Checklist
+
+- [x] Reproduce with a real strict scan: disposable `postgres:15-alpine` with every migration, the
+      real scanner service, three 600-session listings and one 10-session listing. Main answered 503
+      to every dated chip (30D custom, 1M and 52W presets, distance, Price range); `All` passed.
+- [x] `selectDailyExtremeWindows`: history probe in its own `offset 0` lateral; the range read gated
+      on it and on a new `historyOnly` request flag; a newest-candle probe only for a series that
+      does not reach the window; `startsInsideWindow` true only when that series is current (newest
+      candle at `as_of`, or the session bar folds over it).
+- [x] `enrichScannerCustomExtremes`: dated preset windows a row lacks are asked of the lake
+      history-only (levels stay the snapshot's); ineligible rows leave `coverage.candidates` and are
+      disclosed per window; the strict refusal carries only the incomplete sentence.
+- [x] No new snapshot key, so no `SCANNER_ALGO_VERSION` bump and nothing to ask the owner.
+- [x] Tests: unit (custom, preset, stale, absent, ANDed windows, cache, Price range, strict scans),
+      Postgres (young, young and stale, missing, history-only plan, uncovered plan, session-bar fold).
+- [x] Live and browser checks, independent review, docs (`scanner-engine.md`, `scanner-fields.md`,
+      data-quality runbook, service README, verify feature map).
+
+## Review
+
+- **Cause, confirmed live.** The custom-window SQL nulled the aggregate when no candle reached the
+  window, and the snapshot's `extremeOver` wrote no preset key for a short series. Both read as
+  "incomplete", so one young listing failed every universe-wide export for good.
+- **Fixed, live.** Same database, fixed service: every strict scan answered 200 with the same rows
+  for the old listings and the young one excluded with "The stored daily history of 1 of 4
+  candidates starts after the 30D window opens, so these conditions cannot match them." With one
+  listing's newest candle deleted (worker off), the 30D chips still answered 503 with only "Price
+  high/low data (30D) is unavailable for 1 of 3 candidates …"; presets read the snapshot and passed.
+- **Browser (Playwright, real `/scanner` and export route).** Next dev on 3170 with a local Redis
+  and a stub `auth/v1/user`, against the scanner above. Young-only: Below high 30D, New high 1 month
+  and Price range 30D each showed the notice in the grey box, footer "All results loaded", and the
+  CSV export downloaded (3, 2 and 2 rows). With the stale listing: the 30D exports showed "Export
+  unavailable" with the incomplete sentence; the 1-month export still downloaded. Console errors
+  were the known local noise (`/api/indicators` 503, presets proxy to :8000).
+- **Mutation checks.** Counting ineligible windows as incomplete fails 6 tests; dropping the
+  current-series check fails 5 (3 on Postgres); dropping the session-bar fold for young series
+  fails 2.
+- **Review** (classification, SQL and cost, integration, tests; a skeptic per finding): no confirmed
+  defect. One test gap (the `bar_time === as_of` guard in the young branch) was refuted: no real
+  daily data reaches the state it guards.
+- **Known, unchanged.** The coverage passes that run before the window read (SNR, trend lines,
+  ProScript, S/R Vol, VWAP, candlesticks) still keep a row whose history starts inside a window,
+  because it never carries the levels they defer on. It refuses a strict scan only while one of
+  those conditions is itself pending for that row.
+- Suites: service `npm test` 888 pass / 19 skipped; the two Postgres suites 15/15 on Postgres 15;
+  `tsc` clean.
