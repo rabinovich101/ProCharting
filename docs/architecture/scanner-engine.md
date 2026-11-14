@@ -182,6 +182,12 @@ monthly tiers need more daily history than a request reads) are precomputed per 
   - *Incomplete*: stale (the window does not end at the row's `as_of`), no stored candles at all,
     or not computed yet. It keeps the "Price high/low data (…) is unavailable … Results are
     incomplete." warning, and strict scans (export, MCP) refuse it with that sentence only.
+  - Known limit: a long-listed symbol the lake has not deepened also "starts inside" the window.
+    The lake now records inception (`first_trade_time`, `history_start_time`), but this query does
+    not read it yet. The follow-up applies the reader contract in
+    [market-data-lake.md](market-data-lake.md#listing-inception-marker): only a series whose stored
+    history reaches inception is young; any other series without a candle at the opening is
+    incomplete.
 - The history probe is its own lateral (`offset 0`, so it runs once per window). The range read
   runs only when the series reaches the window; the newest-candle probe only when it does not.
   Preset windows keep their snapshot levels: for a row without them the lake is asked with

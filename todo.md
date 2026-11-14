@@ -19001,3 +19001,60 @@ while building PR #715. Branch `claude/nifty-shannon-13e764`.
       left names stale or absent series, not young ones.
 - Suites: service `npm test` 888 pass / 19 skipped; the two Postgres suites 15/15 on Postgres 15;
   `tsc` clean.
+
+# Lake: listing inception marker on daily series (2026-11-14)
+
+## Ask
+
+Give the market-data lake a durable per-series marker that a stock or index `1d` series' stored
+history reaches the provider's first bar, so the scanner can tell a young listing from a long-listed
+symbol the lake has not deepened (the known limit of PR #718). Measure the shallow series read-only
+in production. Wiring the scanner is a follow-up PR. Branch `claude/lake-inception-marker-933cdf`.
+
+## Checklist
+
+- [x] Measure production, read-only (`ssh procharts`, read-only psql; public Yahoo metadata for a
+      60-symbol sample). Findings in the session notes folder
+      (`lake-inception-marker-findings.md`).
+- [x] Migration 053: `market_ingestion_state.first_trade_time`, `history_start_time`,
+      `history_start_verified_at`; nullable, catalog-guarded, 5 s lock timeout, replay-safe.
+- [x] Yahoo writer: a daily response surfaces `firstTradeTime`, carried through both SIP reference
+      returns and the live merge; backfill (nightly sweep) and the audit receipt write it after the
+      candles, UPDATE only, only when it changed.
+- [x] History writer: an empty `1d` history window marks the first stored candle only when it lies
+      in the window the walk verified on its previous step.
+- [x] data-quality readiness requires the columns; backfill's schema check names `first_trade_time`.
+- [x] Tests: upstream (Yahoo-only, both SIP returns, live merge), backfill (three sites, order),
+      SQL shape, audit unit (window above, weekly, aimed, contradicted), Postgres (young, older
+      cluster, walked-past series, receipt, re-verification, migration replay, readiness).
+- [x] Docs: `market-data-lake.md` (new "Listing inception marker" section with the reader
+      contract), `scanner-engine.md`, data-quality runbook, ARCHITECTURE index.
+
+## Review
+
+- **Measured (2026-11-14).** 24,607 stock and 12 index `1d` series. `oldest_time` is the
+  contiguous anchor, not the first stored candle: 655 of 3,559 A-B series hold older candles below
+  it. 4,435 stock series have a first stored candle under 600 days old; for 4,332 the history walk
+  is already below it, 103 not. No `1d` walk has finished a cycle (cursors mostly 1995-1997);
+  2,093 are stuck, 196 never started.
+- **Yahoo's claim is imperfect.** Of 60 random series, 50 first stored candles equal
+  `firstTradeDate`, STXK is 24 h earlier, ELMES claims 1972 while Yahoo serves nothing from 2019 to
+  2024-08-20, DBCCD and PIIIW claim dates after stored candles, 6 are stored shallower than the
+  listing.
+- **Rejected design.** Marking at any empty window below the first stored candle: a listing seeded
+  after the walk passed its dates (tail audit 8 days, SSE 16) would be marked at a later-than-real
+  start, a false "young". The window-above rule waits for the next cycle's boundary pass instead.
+- **Mutation checks.** Ten mutations (each SIP carry-through, either window bound, any interval,
+  aimed windows, the empty window instead of the one above, the receipt write, one backfill site,
+  rewriting on every pass) each fail a test.
+- **No browser run.** Nothing user-facing changes: the scanner does not read the columns yet.
+- Suites: market-data 601 pass / 8 skipped; data-quality 119 pass / 7 skipped, with the Postgres
+  suites on Postgres 17; both `tsc` builds clean.
+- [ ] Scanner follow-up: apply the reader contract in `market-data-lake.md` ("Listing inception
+      marker") to `selectDailyExtremeWindows`, `isCompleteVwapHistory` (VWAP Decade/Century) and the
+      `All` extremes. Only a series whose stored history reaches inception is young.
+- [ ] After deploy, read-only: count `1d` rows with `first_trade_time` after the first nightly sweep,
+      and rows with `history_start_time` after the walks' next cycle.
+- [ ] Unstick the 2,093 stuck `1d` history walks (1,333 unresolved with no reason, 328 incomplete
+      coverage, 279 concurrent changes, 86 failed, 67 provider empty for stored history): they
+      cannot verify inception until they move.
