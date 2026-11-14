@@ -18886,5 +18886,5 @@ chose real 2h data, so 2h works as it was meant to.
       Postgres suite; CI wiring for it.
 - [x] Docs: scanner README, scanner-engine.md, scanner-fields.md, the ARCHITECTURE.md index row,
       the verify feature map, the screener gap doc.
-- [ ] Live check on a local scanner with real hourly data, plus `/scanner` in Playwright.
+- [x] Live check on a local scanner with real hourly data, plus `/scanner` in Playwright.
 - [ ] Adversarial review; PR, CI, merge, deploy check on production.
