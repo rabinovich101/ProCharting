@@ -52,8 +52,19 @@ import {
   type VolumeZoneOptions,
 } from '../../../packages/scanner-core/src/index.ts';
 
-import { selectFundamentalsFreshness, type Db, type DbQueryExecutor } from './db.ts';
-import { SCANNER_TIMEFRAME_TO_INTERVAL, type Interval, type Venue } from './intervals.ts';
+import {
+  countPendingTwoHourRows,
+  selectFundamentalsFreshness,
+  type Db,
+  type DbQueryExecutor,
+} from './db.ts';
+import {
+  SCANNER_TIMEFRAME_TO_INTERVAL,
+  isInterval,
+  type Interval,
+  type SnapshotInterval,
+  type Venue,
+} from './intervals.ts';
 import { refineScannerRows, type RefineCoverage } from './refine.ts';
 import { clearScannerCustomExtremeCache, enrichScannerCustomExtremes } from './price-extremes.ts';
 import { loadScannerBaseRows, loadScannerTechnicals, MISSING_SNAPSHOTS_SQL } from './rows.ts';
@@ -469,6 +480,23 @@ const mergeTechnicals = (
 };
 
 /**
+ * Whether a query reads any value from the derived `2h` rows: a condition, or its target, on the
+ * two-hour timeframe, or a Supertrend alignment across every timeframe. Candlestick patterns are not
+ * among them; their 2h bars are keys on the `1h` row. Neither is an S/R Vol zone, whose saved
+ * timeframe no longer selects anything.
+ */
+const readsTwoHourValues = (fieldFilters: ScannerQuery['fieldFilters']): boolean =>
+  (fieldFilters ?? []).some(
+    (filter) =>
+      isScannerFieldFilterActive(filter) &&
+      filter.field !== 'candlestickPattern' &&
+      !isScannerVolumeLevelField(filter.field) &&
+      (filter.timeframe === '120' ||
+        filter.targetTimeframe === '120' ||
+        (filter.field === 'supertrend' && filter.allTimeframes === true)),
+  );
+
+/**
  * The Supertrend columns one query needs. An `allTimeframes` filter asks for the direction on every
  * supported timeframe at once, so it expands to one column pair per timeframe rather than one.
  */
@@ -616,7 +644,9 @@ const registerScanProScriptSignals = async (
   const byInterval = new Map<Interval, ScannerProScriptSignalRequest[]>();
   for (const request of requests) {
     const interval = SCANNER_TIMEFRAME_TO_INTERVAL[request.timeframe];
-    if (interval === undefined || !options.maintainedIntervals.includes(interval)) continue;
+    // Studies run on stored daily and weekly series only; a derived interval is never registered.
+    if (interval === undefined || !isInterval(interval)) continue;
+    if (!options.maintainedIntervals.includes(interval)) continue;
     byInterval.set(interval, [...(byInterval.get(interval) ?? []), request]);
   }
   const served = new Set<string>();
@@ -650,7 +680,7 @@ const sweepPendingProScriptSignals = async (
   const byInterval = new Map<Interval, Set<string>>();
   for (const request of requests) {
     const interval = SCANNER_TIMEFRAME_TO_INTERVAL[request.timeframe];
-    if (interval === undefined) continue;
+    if (interval === undefined || !isInterval(interval)) continue;
     byInterval.set(interval, (byInterval.get(interval) ?? new Set()).add(request.indicatorId));
   }
   for (const [interval, indicatorIds] of byInterval) {
@@ -679,7 +709,7 @@ const registerScanTrendlineSettings = async (
   requests: readonly ScannerTrendlineRequest[],
   options: Pick<ScanOptions, 'trendlineMaxSets' | 'trendlineSettingsTtlMs'>,
 ): Promise<ScannerTrendlineRequest[]> => {
-  const byInterval = new Map<Interval, AutomaticTrendLineOptions[]>();
+  const byInterval = new Map<SnapshotInterval, AutomaticTrendLineOptions[]>();
   for (const request of requests) {
     const interval = SCANNER_TIMEFRAME_TO_INTERVAL[request.timeframe];
     if (interval === undefined) continue;
@@ -719,7 +749,7 @@ const sweepPendingTrendlineSettings = async (
   retryMs: number,
   pending: { missing: number; candidates: number },
 ): Promise<void> => {
-  const byInterval = new Map<Interval, Set<string>>();
+  const byInterval = new Map<SnapshotInterval, Set<string>>();
   for (const request of requests) {
     const interval = SCANNER_TIMEFRAME_TO_INTERVAL[request.timeframe];
     if (interval === undefined) continue;
@@ -751,7 +781,7 @@ interface SnapshotConditionCoverage<Request> {
   /** How many of those are still waiting for one. */
   pending: number;
   /** interval -> how many candidates hold no series there at all, so they can never match. */
-  unmaintained: Map<Interval, { missing: number; total: number }>;
+  unmaintained: Map<SnapshotInterval, { missing: number; total: number }>;
 }
 
 /**
@@ -772,7 +802,7 @@ interface SnapshotConditionCoverage<Request> {
 const snapshotConditionCoverage = <Request extends { timeframe: string }>(
   candidates: readonly ScannerRow[],
   requests: readonly Request[],
-  symbolsByInterval: ReadonlyMap<Interval, ReadonlySet<string>>,
+  symbolsByInterval: ReadonlyMap<SnapshotInterval, ReadonlySet<string>>,
   isReady: (row: ScannerRow, request: Request) => boolean,
 ): SnapshotConditionCoverage<Request> => {
   const scoped = requests.flatMap((request) => {
@@ -802,7 +832,7 @@ const snapshotConditionCoverage = <Request extends { timeframe: string }>(
     if (waiting) pending += 1;
   }
 
-  const unmaintained = new Map<Interval, { missing: number; total: number }>();
+  const unmaintained = new Map<SnapshotInterval, { missing: number; total: number }>();
   for (const { interval, series } of scoped) {
     if (series === undefined || unmaintained.has(interval)) continue;
     const missing = candidates.filter((row) => !series.has(row.symbol)).length;
@@ -986,6 +1016,27 @@ export const runScan = async (
     // rather than "not available". Strict callers refuse; interactive ones are told.
     if (options.strict) throw new ScanUnavailableError(message);
     warnings.push(message);
+  }
+  // Two-hour values live on the derived `2h` rows, which only verified US stocks have. Without
+  // these checks a 2h condition on an index, or on a row the refresh has not reached, would match
+  // nothing and say nothing.
+  if (readsTwoHourValues(query.fieldFilters) && options.maintainedIntervals.includes('2h')) {
+    if (options.venue === 'indices') {
+      const message =
+        'Session-aligned 2-hour values are unavailable for indices. Choose stocks or another timeframe.';
+      if (options.strict) throw new ScanUnavailableError(message);
+      warnings.push(message);
+    } else {
+      const pending = await countPendingTwoHourRows(db, options.venue, SCANNER_ALGO_VERSION);
+      signal?.throwIfAborted();
+      if (pending > 0) {
+        const message =
+          `2-hour values are still being calculated for ${pending} symbol${pending === 1 ? '' : 's'}. ` +
+          'Results are incomplete until the snapshot refresh finishes.';
+        if (options.strict) throw new ScanUnavailableError(message);
+        warnings.push(message);
+      }
+    }
   }
 
   const freshness = await selectFundamentalsFreshness(db);

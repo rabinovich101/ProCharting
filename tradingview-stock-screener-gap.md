@@ -103,6 +103,7 @@ Shipped fields that are narrower than TradingView's (🟡, counted as *have*):
 | Average volume | 90 days | Snapshot math |
 | Volatility | Week and month | Snapshot math |
 | Candlestick pattern | 2h/4h for indices and non-US listings | Session metadata |
+| Every other 2h field | Indices and non-US listings (the `2h` snapshot rows are US stocks' hourly bars regrouped at 09:30 New York) | Session metadata |
 | All 17 extended-hours filters | Operators. Ours take `gt` `gte` `lt` `lte` `eq` `between` against a number. TradingView's screener facade lists more operations for these chips (2026-10-01):<br>• price-like: crosses, above % / below %, and another extended-hours field as target ("Pre-market price above Pre-market high")<br>• change: `outside` and change targets<br>• volumes: above % / below % and volume targets<br>The regular-hours numeric filters (Price, Change %, Volume …) take the same six operators and were not re-scored | Query + UI |
 
 Gaps that are not filters:

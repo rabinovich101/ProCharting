@@ -12,6 +12,12 @@ import {
   SCANNER_ALGO_VERSION,
   scannerCompatibleAlgoVersions,
 } from '../../../packages/scanner-core/src/index.ts';
+import {
+  SCANNER_TIMEFRAME_TO_INTERVAL,
+  isInterval,
+  scannerMaintainedIntervals,
+  snapshotSourceInterval,
+} from '../src/intervals.ts';
 import { loadScannerBaseRows, loadScannerTechnicals, parseTechnicalColumn } from '../src/rows.ts';
 import { FUNDAMENTAL_COLUMNS, normalizeFundamentalsPayload } from '../src/tradingview.ts';
 
@@ -103,10 +109,71 @@ test('a timeframe the snapshot does not maintain is reported, never silently emp
   assert.equal(db.calls.length, 0);
 });
 
-test('a derived two-hour timeframe is unsupported until it is stored', () => {
-  // `120` maps onto the 1h source rows; until the snapshot derives and stores it, a filter on it
-  // must fail loudly rather than read hourly values under a two-hour label.
-  assert.equal(parseTechnicalColumn('RSI|120').interval, '1h');
+test('a two-hour column reads the derived 2h row, never the hourly one', () => {
+  for (const [column, key, previous] of [
+    ['RSI|120', 'RSI', false],
+    ['DonchCh20.Upper|120', 'DonchCh20.Upper', false],
+    ['RSI[1]|120', 'RSI', true],
+    ['change|120', 'change', false],
+    ['gap|120', 'gap', false],
+    ['STD|120', 'STD', false],
+    ['STA|120', 'STA', false],
+    ['MPD|120', 'MPD', false],
+    ['ATLOK|120', 'ATLOK', false],
+  ] as const) {
+    assert.deepEqual(parseTechnicalColumn(column), {
+      column,
+      interval: '2h',
+      key,
+      previous,
+      unsupported: false,
+    });
+  }
+  // The same key on the hourly row is a different value: `RSI|120` once read `RSI|60`.
+  assert.equal(parseTechnicalColumn('RSI|60').interval, '1h');
+});
+
+test('two-hour and hourly columns are read from their own rows in one scan', async () => {
+  const db = fakeDb([
+    [{ symbol: 'NVDA', c0: '41.5' }],
+    [{ symbol: 'NVDA', c0: '55.25', c1: '53' }],
+  ]);
+  const result = await loadScannerTechnicals(
+    db,
+    'stocks',
+    ['RSI|60', 'RSI|120', 'RSI[1]|120'],
+    SCANNER_ALGO_VERSION,
+    ['1d', '1h', '2h'],
+  );
+  assert.deepEqual(result.unsupported, []);
+  assert.deepEqual(
+    db.calls.map((call) => call.params[1]),
+    ['1h', '2h'],
+  );
+  assert.match(db.calls[1].text, /values ->> \$4 as "c0", previous_values ->> \$5 as "c1"/);
+  assert.deepEqual(db.calls[1].params.slice(3), ['RSI', 'RSI']);
+  assert.deepEqual(result.bySymbol.NVDA, { 'RSI|60': 41.5, 'RSI|120': 55.25, 'RSI[1]|120': 53 });
+  assert.deepEqual([...(result.symbolsByInterval.get('2h') ?? [])], ['NVDA']);
+});
+
+test('a two-hour column is unsupported where its 1h source is not maintained', async () => {
+  const db = fakeDb([]);
+  // `scannerMaintainedIntervals` adds `2h` only beside `1h`, so this list is what a deployment
+  // without hourly snapshots passes.
+  const result = await loadScannerTechnicals(db, 'stocks', ['RSI|120'], SCANNER_ALGO_VERSION, ['1d']);
+  assert.deepEqual(result.unsupported, ['RSI|120']);
+  assert.equal(db.calls.length, 0);
+});
+
+test('2h is maintained exactly when its 1h source is, and never configured on its own', () => {
+  assert.deepEqual(scannerMaintainedIntervals(['1d', '1h', '4h']), ['1d', '1h', '4h', '2h']);
+  assert.deepEqual(scannerMaintainedIntervals(['1d', '4h']), ['1d', '4h']);
+  assert.equal(SCANNER_TIMEFRAME_TO_INTERVAL['120'], '2h');
+  assert.equal(snapshotSourceInterval('2h'), '1h');
+  assert.equal(snapshotSourceInterval('1h'), '1h');
+  // The lake vocabulary stays the lake's: SCANNER_SNAPSHOT_INTERVALS and the data-quality service
+  // validate against it, and no candle is ever read at `2h`.
+  assert.equal(isInterval('2h'), false);
 });
 
 test('session-derived candle fields read separate keys from the hourly snapshot', async () => {

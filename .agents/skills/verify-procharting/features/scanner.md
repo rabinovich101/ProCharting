@@ -252,6 +252,44 @@ for "consolidation" finds it).
   20 s scanner timeout; the first scan then answers 503 and the retry answers from the 30 s cache.
   Precomputed windows (1M, 3M, 6M, 52W, All) do not read candles per scan.
 
+## Two-hour timeframe
+
+To reach it, set any chip's timeframe to `2 hours` (`|120`): an indicator, its target, Change % or
+Gap %, Supertrend (including All timeframes), MACD Divergence, VWAP, Auto Trend Lines or S/R
+Breaks. A 2h value comes from the derived `2h` snapshot row: a US stock's hourly bars regrouped at
+the 09:30 New York open (09:30, 11:30, 13:30, 15:30).
+
+- **Units:** `services/scanner` `npm test`.
+  - `snapshot-worker.test.mts`: the `2h` row equals the metrics of independently grouped
+    two-hour bars, with the source's stamps; non-US, off-grid and index series get no row; a 2h
+    trend-line set widens the hourly read.
+  - `rows.test.mts`: `RSI|120` reads `2h`, never `1h`.
+  - `scan.test.mts`: index and pending notices, strict refusals.
+  - `refine.test.mts`: 2h S/R Breaks from hourly bars.
+  - `trendline-settings.test.mts`: a 2h sweep queues `1h`.
+- **Postgres:** `SCANNER_TWO_HOUR_TEST_DATABASE_URL=… npm test` runs
+  `two-hour-rows-postgres.test.mts`. It checks:
+  - migrations 051/052 and their replay;
+  - the queue still refusing `2h`;
+  - the pending predicate's missing and stale cases;
+  - the 2h trend-line sweep queueing `1h`.
+
+  `infra/supabase/tests/market_candles_replay.test.sql` includes 051.
+- **Live, read-only:** on production, `GET /api/scanner?assets=stocks&limit=20` with
+  `filters=[{"field":"rsi","operator":"gt","value":"0","length":"14","timeframe":"120"}]` and the
+  same with `"60"`.
+  - Before this change, `RSI|120` equalled `RSI|60` on every row (2026-11-13: AAPL 59.18 on both;
+    independently grouped 2h bars give about 59.90).
+  - After the deploy, they differ wherever a `2h` row exists.
+  - The total matches the 1h total (about 215 stocks hold an hourly series), less any non-US
+    listing.
+- **Notices:** `assets=indices` with a 2h chip warns `Session-aligned 2-hour values are
+  unavailable for indices. Choose stocks or another timeframe.` Right after a deploy, while
+  leader activation fills the rows, a 2h chip warns `2-hour values are still being calculated
+  for N symbols…`. Strict exports and MCP `scan_market` refuse both.
+- **Not covered:** the chart has no 2h timeframe, so no in-app value can be compared. A stock with
+  no hourly series has no 2h value, the same as on 1h, and nothing says so.
+
 ## Sector checklist
 
 Run `rtk pnpm --dir app/procharts exec playwright test tests/e2e/scanner-sector.spec.ts --trace on`.

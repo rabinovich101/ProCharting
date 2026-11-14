@@ -18858,3 +18858,33 @@ length left for later. Branch `claude/scanner-consolidation-price-f8f9b1`.
 - Suites: app `test:scanner`, `test:scanner-export`, `test:mcp-scanner` green; service `npm test` 880
   pass / 19 skipped (Postgres); `scanner.spec.ts` 115/115; both `tsc` clean; no lint message on a
   changed line.
+
+# Scanner: real two-hour (`120`) values (2026-11-14)
+
+Found while checking the Donchian chip on every timeframe. Every non-candlestick 2h chip read the
+`1h` row under a 2h label: `SCANNER_TIMEFRAME_TO_INTERVAL['120']` was `'1h'`, with no derivation
+and no warning. Production showed `RSI|120` equal to `RSI|60` on all 215 stocks and 3 indices with
+an hourly series (AAPL 59.18 on both; independently grouped 2h bars give about 59.90). The owner
+chose real 2h data, so 2h works as it was meant to.
+
+- [x] Reproduce: a unit probe of `parseTechnicalColumn`, plus a read-only production
+      `/api/scanner` RSI and Donchian chip on 60 against 120.
+- [x] Map every 2h path (read-only workflow): the snapshot worker, the scan read path, the
+      registries, refine, metrics and aggregation, production data, app/MCP/docs, and the local
+      environment.
+- [x] Derived `2h` snapshot rows. A stock's `1h` job regroups its tail at the 09:30 New York open
+      and writes the row beside the `1h` row, with the same stamps. Non-US, off-grid and index
+      series get none. No algo-version bump.
+- [x] Migrations 051 (`scanner_metrics` CHECK) and 052 (trend-line registry CHECK), each with a
+      quoted-token guard; 051 is in the replay test.
+- [x] `2h` maintained exactly when `1h` is. It never enters `SCANNER_SNAPSHOT_INTERVALS`, the
+      queue or a lake read. A 2h trend-line sweep queues `1h`.
+- [x] Fill and disclosure: leader activation queues pending sources before the lake walk. Scans
+      reading 2h values warn about pending rows, and about indices, and strict scans refuse.
+- [x] `refine.ts`: 2h S/R Breaks and trend lines from `2N+2` hourly bars, US listings only.
+- [x] Tests: worker (independent bucketing oracle), rows, scan, refine, sweep, and a new
+      Postgres suite; CI wiring for it.
+- [x] Docs: scanner README, scanner-engine.md, scanner-fields.md, the ARCHITECTURE.md index row,
+      the verify feature map, the screener gap doc.
+- [ ] Live check on a local scanner with real hourly data, plus `/scanner` in Playwright.
+- [ ] Adversarial review; PR, CI, merge, deploy check on production.

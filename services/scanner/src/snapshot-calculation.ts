@@ -11,8 +11,11 @@ import {
   type VwapBarPeriod,
 } from '../../../packages/scanner-core/src/index.ts';
 
-import { scannerSessionCandlestickValues } from './candlestick-timeframes.ts';
-import type { Interval, Venue } from './intervals.ts';
+import {
+  aggregateScannerSessionCandles,
+  scannerSessionCandlestickValues,
+} from './candlestick-timeframes.ts';
+import { DERIVED_SNAPSHOT_INTERVALS, type SnapshotInterval, type Venue } from './intervals.ts';
 import { computeSeriesMetrics, type SeriesExtremes, type SeriesMetrics } from './metrics.ts';
 import {
   scannerProScriptSignalSnapshotValues,
@@ -26,7 +29,7 @@ export const VENUE_TIME_ZONES: Record<Venue, string> = {
 };
 
 /** Native bars longer than a day. The lake keys them at their week's Monday or month's 1st. */
-export const NATIVE_BAR_PERIODS: Partial<Record<Interval, VwapBarPeriod>> = {
+export const NATIVE_BAR_PERIODS: Partial<Record<SnapshotInterval, VwapBarPeriod>> = {
   '1w': 'week',
   '1M': 'month',
 };
@@ -37,10 +40,13 @@ export const NATIVE_BAR_PERIODS: Partial<Record<Interval, VwapBarPeriod>> = {
  * first daily bar, the session listing -- is resolved by the caller first.
  */
 export interface SnapshotCalculation {
-  /** The stored tail: the whole daily history, or the widest window any registered set reads. */
+  /**
+   * The stored tail: the whole daily history, or the widest window any registered set reads. A
+   * derived interval receives its source's tail (`2h` gets the `1h` candles) and regroups it here.
+   */
   candles: Candle[];
   venue: Venue;
-  interval: Interval;
+  interval: SnapshotInterval;
   /** The base metrics' window (`SnapshotWorkerOptions.bars`), not the read limit of the tail. */
   metricBars: number;
   /** Full-history high and low, read for daily rows only. */
@@ -64,6 +70,18 @@ export type SnapshotCalculator = (
 export type SnapshotCalculationResponse = { metrics: SeriesMetrics | null } | { error: string };
 
 /**
+ * The bars a row describes. A derived row regroups its source tail: a `2h` row is the `1h` tail in
+ * buckets anchored at the 09:30 New York open, and only a verified US listing's hourly bars run on
+ * that clock. Every step below, the one-bar fallback included, reads the regrouped bars, so a `2h`
+ * row is written whenever the `1h` row's `Candle.Ready|120` marker says a two-hour bar exists.
+ */
+const snapshotCandles = (request: SnapshotCalculation): Candle[] => {
+  if (request.interval !== '2h') return request.candles;
+  if (request.venue !== 'stocks' || !request.usSession) return [];
+  return aggregateScannerSessionCandles(request.candles, DERIVED_SNAPSHOT_INTERVALS['2h'].hours);
+};
+
+/**
  * Computes one symbol's snapshot values from its captured tail. `null` means too little history
  * to describe anything, and the caller removes the row.
  *
@@ -72,7 +90,7 @@ export type SnapshotCalculationResponse = { metrics: SeriesMetrics | null } | { 
  * write replaces an earlier key.
  */
 export const calculateSnapshotMetrics = (request: SnapshotCalculation): SeriesMetrics | null => {
-  const { candles } = request;
+  const candles = snapshotCandles(request);
   const timeZone = VENUE_TIME_ZONES[request.venue];
   let metrics: SeriesMetrics | null = computeSeriesMetrics(
     candles.slice(-request.metricBars),

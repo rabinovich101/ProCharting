@@ -122,8 +122,25 @@ and the data-quality queue determine initial source coverage. A filter on an
 unmaintained timeframe is reported as unavailable — as a warning to an interactive scan, as a
 refusal to a strict one — rather than quietly matching nothing.
 
-`120` (two-hour) has no stored interval and must be derived from `1h` sources using the canonical
-UTC-floored grouping. Until it is, it is reported as unmaintained.
+`120` (two-hour) reads a derived `2h` snapshot row. The lake stores no two-hour candles. The `1h`
+job of a verified US listing (a `symbol_directory` exchange in the US list) regroups the same
+hourly tail into bars anchored at the 09:30 New York open: 09:30, 11:30, 13:30 and a short 15:30
+bar, or 09:30 and a 90-minute 11:30 bar on a 13:00 close. This is TradingView's grid. The job
+writes the `2h` row beside the `1h` row, in one upsert with the same revision stamps, or deletes
+it when the listing has no bar on that grid.
+
+`2h` is never configured. It is maintained exactly when `1h` is (`scannerMaintainedIntervals`).
+It stays out of `SCANNER_SNAPSHOT_INTERVALS`, which the data-quality service also parses as lake
+intervals, and out of the refresh queue. Rules:
+
+- Indices carry no session listing, so a 2h condition on them warns, and strict scans refuse it.
+- A stock with no hourly series has no 2h value, exactly as it has no 1h value. Like the 1h
+  case, nothing discloses it.
+- Leader activation queues the hourly series whose `2h` row is missing or stamped apart from the
+  `1h` row (`enqueuePendingTwoHourRows`), ahead of the lake walk. On a closed market nothing else
+  would.
+- Until those rows are written, a scan reading 2h values warns that they are still being
+  calculated, and strict scans refuse.
 
 ## Failure behaviour
 

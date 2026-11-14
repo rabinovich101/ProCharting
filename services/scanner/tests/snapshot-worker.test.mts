@@ -7,6 +7,7 @@ import {
   isNewYorkSessionOpenKey,
   type Candle,
 } from '../../../packages/scanner-core/src/index.ts';
+import { computeSeriesMetrics } from '../src/metrics.ts';
 import { SnapshotCalculationPool } from '../src/snapshot-calculation-pool.ts';
 import { drainSnapshotQueue } from '../src/snapshot-worker.ts';
 import { clearTrendlineSettingsCache } from '../src/trendline-settings.ts';
@@ -29,6 +30,8 @@ interface Recorded {
   upserted: Array<Record<string, unknown>>;
   completed: string[];
   deleted: string[];
+  /** `symbol|interval` of every deleted row, which `deleted` alone cannot tell apart. */
+  deletedKeys: string[];
   released: string[];
   releaseErrors: string[];
   failNextTail: boolean;
@@ -43,7 +46,9 @@ interface Recorded {
 const fakeDb = (
   queue: Array<{ venue: string; symbol: string; interval: string }>,
   bars: Record<string, number>,
-  trendlineSets: Array<{ signature: string; options: Record<string, number> }> = [],
+  // A set without an interval stands for the claimed series' own interval; a `2h` set is registered
+  // for the derived rows only.
+  trendlineSets: Array<{ signature: string; options: Record<string, number>; interval?: string }> = [],
   candlesBySymbol: Record<string, Candle[]> = {},
   usSessionSymbols?: string[],
   earningsTimes: Record<string, number> = {},
@@ -55,6 +60,7 @@ const fakeDb = (
     upserted: [],
     completed: [],
     deleted: [],
+    deletedKeys: [],
     released: [],
     releaseErrors: [],
     failNextTail: false,
@@ -85,7 +91,10 @@ const fakeDb = (
         };
       }
       if (text.includes('from public.scanner_trendline_settings')) {
-        return { rows: trendlineSets, rowCount: trendlineSets.length };
+        const registered = trendlineSets.filter((set) =>
+          set.interval === undefined ? params[1] !== '2h' : set.interval === params[1],
+        );
+        return { rows: registered, rowCount: registered.length };
       }
       if (text.includes('from public.symbol_directory')) {
         return { rows: (usSessionSymbols ?? (params[0] as string[])).map((symbol) => ({ symbol })) };
@@ -151,6 +160,9 @@ const fakeDb = (
       }
       if (text.includes('delete from public.scanner_metrics')) {
         recorded.deleted.push(...(params[1] as string[]));
+        recorded.deletedKeys.push(
+          ...(params[1] as string[]).map((symbol, index) => `${symbol}|${(params[2] as string[])[index]}`),
+        );
         return { rows: [], rowCount: (params[1] as string[]).length };
       }
       if (text.includes('delete from public.scanner_refresh_queue')) {
@@ -313,17 +325,24 @@ test('rows written through calculation threads equal the inline rows', async () 
   const pool = new SnapshotCalculationPool(2, OPTIONS.concurrency);
   try {
     const pooled = await drain(pool);
-    assert.deepEqual(pooled.summary, { claimed: 4, written: 4, removed: 0, failed: 0 });
+    // Four series, five rows: the hourly stock's job also writes its derived `2h` row.
+    assert.deepEqual(pooled.summary, { claimed: 4, written: 5, removed: 0, failed: 0 });
     assert.deepEqual(pooled.rows, inline.rows);
   } finally {
     await pool.close();
   }
-  const bySymbol = Object.fromEntries(inline.rows.map((row) => [row.symbol, row.values]));
-  const values = bySymbol as Record<string, Record<string, number>>;
-  assert.equal(values.AAPL['ATLOK@7:750:3:3:0.35:0:0'], 1);
-  assert.equal(typeof values.AAPL['VWAP@E'], 'number');
-  assert.equal(values.HOURLY['Candle.Ready|240'], 1);
-  assert.equal(typeof values.WEEKLY['VWAP@100Y'], 'number');
+  const byRow = Object.fromEntries(
+    inline.rows.map((row) => [`${row.symbol}|${row.interval}`, row.values]),
+  );
+  const values = byRow as Record<string, Record<string, number>>;
+  assert.equal(values['AAPL|1d']['ATLOK@7:750:3:3:0.35:0:0'], 1);
+  assert.equal(typeof values['AAPL|1d']['VWAP@E'], 'number');
+  assert.equal(values['HOURLY|1h']['Candle.Ready|240'], 1);
+  // 09:30 and 11:30 New York: two hourly bars each, the last closing at 10.
+  assert.equal(values['HOURLY|2h'].close, 10);
+  assert.equal(values['HOURLY|2h'].volume, 200);
+  assert.equal(values['HOURLY|2h']['Candle.Ready|240'], undefined);
+  assert.equal(typeof values['WEEKLY|1w']['VWAP@100Y'], 'number');
 });
 
 test('a drained series is written once and leaves the queue', async () => {
@@ -866,4 +885,143 @@ test('a daily stock row is built on the session bar the lake lacks, its high inc
   assert.equal(row.values.close, 510);
   assert.equal(row.previousValues.close, stored.at(-1)!.close);
   assert.equal(row.values['High.All'], 1_500);
+});
+
+/**
+ * Hourly regular-session bars, 09:30 to 15:30 New York, for `sessions` weekdays from Monday
+ * 2026-09-21. They stay inside daylight saving time, so 09:30 New York is 13:30Z throughout.
+ */
+const regularSessionHours = (sessions: number): Candle[] => {
+  const candles: Candle[] = [];
+  const firstOpen = Date.parse('2026-09-21T13:30:00Z');
+  for (let day = 0, session = 0; session < sessions; day += 1) {
+    const open = firstOpen + day * DAY_MS;
+    const weekday = new Date(open).getUTCDay();
+    if (weekday === 0 || weekday === 6) continue;
+    for (let hour = 0; hour < 7; hour += 1) {
+      const index = candles.length;
+      const base = 100 + Math.sin(index / 5) * 10 + index * 0.05;
+      candles.push({
+        time: open + hour * 60 * 60_000,
+        open: base,
+        high: base + 1 + (index % 3),
+        low: base - 1 - (index % 2),
+        close: base + Math.cos(index / 3),
+        volume: 1_000 + index * 10,
+      });
+    }
+    session += 1;
+  }
+  return candles;
+};
+
+/**
+ * The expected two-hour bars, grouped without the code under test: New York is UTC-4 for every
+ * bar above, so a bar's bucket is its minutes past 09:30 local over 120, per calendar date.
+ */
+const twoHourBuckets = (hourly: readonly Candle[]): Candle[] => {
+  const buckets = new Map<string, Candle>();
+  for (const candle of hourly) {
+    const local = new Date(candle.time - 4 * 60 * 60_000);
+    const minutes = local.getUTCHours() * 60 + local.getUTCMinutes();
+    const bucket = Math.floor((minutes - 570) / 120);
+    const key = `${local.toISOString().slice(0, 10)}#${bucket}`;
+    const existing = buckets.get(key);
+    if (existing) {
+      existing.high = Math.max(existing.high, candle.high);
+      existing.low = Math.min(existing.low, candle.low);
+      existing.close = candle.close;
+      existing.volume += candle.volume;
+    } else {
+      buckets.set(key, { ...candle });
+    }
+  }
+  return [...buckets.values()];
+};
+
+test('an hourly stock job writes its 2h row from session-anchored bars, stamped like its source', async () => {
+  const hourly = regularSessionHours(30);
+  const db = fakeDb([{ venue: 'stocks', symbol: 'NVDA', interval: '1h' }], {}, [], {
+    NVDA: hourly,
+  });
+  const summary = await drainSnapshotQueue(db as never, { ...OPTIONS, intervals: ['1h'] });
+  assert.equal(summary.written, 2);
+  const source = db.recorded.upserted.find((row) => row.interval === '1h');
+  const derived = db.recorded.upserted.find((row) => row.interval === '2h');
+  assert.ok(source && derived);
+  // Identical stamps are how a reader tells a `2h` row written beside its source from one left
+  // behind by a rollback.
+  assert.equal(derived.candleRevision, source.candleRevision);
+  assert.equal(derived.sourceRevision, source.sourceRevision);
+  assert.equal(derived.algoVersion, SCANNER_ALGO_VERSION);
+
+  const buckets = twoHourBuckets(hourly);
+  assert.equal(buckets.length, 120, 'four buckets a session, the last one 30 minutes long');
+  assert.equal(derived.bars, buckets.length);
+  assert.equal(derived.asOf, Date.parse('2026-10-30T19:30:00Z'), '15:30 New York, the last bucket');
+  const expected = computeSeriesMetrics(buckets, undefined, 'America/New_York');
+  assert.ok(expected);
+  const values = derived.values as Record<string, number>;
+  const previousValues = derived.previousValues as Record<string, number>;
+  for (const [key, value] of Object.entries(expected.values)) assert.equal(values[key], value, key);
+  for (const [key, value] of Object.entries(expected.previousValues)) {
+    assert.equal(previousValues[key], value, `${key}[1]`);
+  }
+  // Not the hourly value under another name, which is what a 2h chip used to read.
+  assert.notEqual(values.RSI, (source.values as Record<string, number>).RSI);
+  assert.deepEqual(db.recorded.deletedKeys, []);
+});
+
+test('a listing without two-hour bars keeps its hourly row and loses its 2h row', async () => {
+  const offGrid = regularSessionHours(5).map((candle) => ({ ...candle, time: candle.time - 30 * 60_000 }));
+  const db = fakeDb(
+    [
+      { venue: 'stocks', symbol: 'SAP.DE', interval: '1h' },
+      { venue: 'stocks', symbol: 'OFFGRID', interval: '1h' },
+    ],
+    {},
+    [],
+    { 'SAP.DE': regularSessionHours(5), OFFGRID: offGrid },
+    // Only OFFGRID is a verified US listing, and its bars sit on the hour, off the 09:30 grid.
+    ['OFFGRID'],
+  );
+  const summary = await drainSnapshotQueue(db as never, { ...OPTIONS, intervals: ['1h'] });
+  assert.equal(summary.written, 2);
+  assert.deepEqual(
+    db.recorded.upserted.map((row) => `${row.symbol}|${row.interval}`).sort(),
+    ['OFFGRID|1h', 'SAP.DE|1h'],
+  );
+  assert.deepEqual(db.recorded.deletedKeys.sort(), ['OFFGRID|2h', 'SAP.DE|2h']);
+  for (const row of db.recorded.upserted) {
+    // The marker the pending check reads agrees: no two-hour bar, no marker.
+    assert.equal((row.values as Record<string, number>)['Candle.Ready|120'], undefined);
+  }
+});
+
+test('an index hourly job writes no 2h row, because indices carry no session listing', async () => {
+  const db = fakeDb([{ venue: 'indices', symbol: '^GSPC', interval: '1h' }], {}, [], {
+    '^GSPC': regularSessionHours(5),
+  });
+  await drainSnapshotQueue(db as never, { ...OPTIONS, intervals: ['1h'] });
+  assert.deepEqual(db.recorded.upserted.map((row) => row.interval), ['1h']);
+  assert.deepEqual(db.recorded.deletedKeys, []);
+});
+
+test('a registered 2h trend-line set widens the hourly read and lands on the 2h row only', async () => {
+  const signature = '@5:3000:3:3:0.35:0:0';
+  const db = fakeDb(
+    [{ venue: 'stocks', symbol: 'NVDA', interval: '1h' }],
+    {},
+    [{ signature, options: { ...AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS, lookbackBars: 3_000 }, interval: '2h' }],
+    { NVDA: regularSessionHours(30) },
+  );
+  await drainSnapshotQueue(db as never, { ...OPTIONS, intervals: ['1h'] });
+  // 3,000 two-hour bars and the 100-bar warm-up, two source hours each, plus a cut leading bucket.
+  assert.deepEqual(db.recorded.tailLimits, [2 * 3_100 + 2]);
+  const byInterval = Object.fromEntries(
+    db.recorded.upserted.map((row) => [row.interval, row.values as Record<string, number>]),
+  );
+  assert.equal(byInterval['2h'][`ATLOK${signature}`], 1);
+  assert.equal(byInterval['1h'][`ATLOK${signature}`], undefined);
+  assert.equal(byInterval['2h'].ATLOK, 1, 'the shipped default set rides every 2h row');
 });
