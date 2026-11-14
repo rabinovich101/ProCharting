@@ -2338,6 +2338,25 @@ test('conditions off the 2h rows never wait on them', async () => {
   assert.equal(state.pendingTwoHourReads, 0);
 });
 
+test('2h conditions rebuilt per scan never wait on the 2h rows', async () => {
+  state.pendingTwoHourRows = 3;
+  // S/R Breaks regroup hourly lake bars in refine.ts; no `2h` row is read, so none can be pending.
+  const breaks = query({
+    fieldFilters: [
+      { field: 'srSupportDistance', operator: 'between', value: '-50', valueTo: '50', timeframe: '120' },
+    ],
+  });
+  const interactive = await runScan(fakeDb(state), breaks, TWO_HOUR_OPTIONS);
+  assert.ok(!interactive.warnings.some((warning) => warning.includes('still being calculated')));
+  await runScan(fakeDb(state), breaks, { ...TWO_HOUR_OPTIONS, strict: true });
+  assert.equal(state.pendingTwoHourReads, 0);
+  assert.deepEqual(
+    state.technicalReads.filter(([, params]) => params[1] === '2h'),
+    [],
+    'nothing read the 2h rows',
+  );
+});
+
 test('without hourly snapshots a 2h column is unsupported, not pending', async () => {
   state.pendingTwoHourRows = 3;
   const result = await runScan(fakeDb(state), rsiAbove50('120'), {

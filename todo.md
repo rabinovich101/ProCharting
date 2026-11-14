@@ -18887,7 +18887,53 @@ chose real 2h data, so 2h works as it was meant to.
 - [x] Docs: scanner README, scanner-engine.md, scanner-fields.md, the ARCHITECTURE.md index row,
       the verify feature map, the screener gap doc.
 - [x] Live check on a local scanner with real hourly data, plus `/scanner` in Playwright.
-- [ ] Adversarial review; PR, CI, merge, deploy check on production.
+- [x] Adversarial review (4 reviewers, one skeptic per finding): 6 confirmed, 4 distinct, all fixed.
+- [x] PR #717 merged by the owner as `428da140` (13:39 UTC), before the review fixes were in.
+      It deployed (Deploy VM run 43600872446, green).
+- [x] Production check, read-only `/api/scanner`:
+  - 191 stocks carry `RSI|120` (215 carry `RSI|60`; the rest are non-US or off-grid);
+  - 98 of the first 100 differ from 1h. The two that match are AAAD and AAGRY, so illiquid that
+    each 2h window holds one hourly bar, and their SMA20 matches too;
+  - AAPL `RSI|120` is 59.9048, the value expected from true 2h bars (it was 59.18);
+  - indices show the 2h notice.
+- [ ] The review fixes as a follow-up PR (`claude/scanner-2h-review-fixes`): CI, merge, deploy.
+
+## Review
+
+- Fix: a stock's `1h` job writes a derived `2h` row (09:30-anchored session buckets, the same
+  stamps as the `1h` row). `120` reads it; `refine.ts` regroups hourly bars for 2h S/R Breaks and
+  per-scan trend lines. Migrations 051/052; no algo-version bump, so no rebuild brownout.
+- Review fixes:
+  - The pending check runs only when the scan read `2h` rows (`symbolsByInterval`). S/R Breaks
+    and per-scan trend lines no longer warn or refuse while the fill runs.
+  - The activation fill also queues the source of orphan `2h` rows (the `1h` row gone or unmarked
+    after a rollback); that job deletes them.
+  - The README, scanner-fields.md and the feature map now say 2h covers verified US listings
+    only, and which conditions read the `2h` rows.
+- Tests: `services/scanner` 916 run, 896 pass, 20 skipped (Postgres), 0 fail.
+  - `two-hour-rows-postgres.test.mts` 4/4: on a postgres:15 container, then, after the fixes, on
+    a throwaway database in the local Supabase Postgres. CI wiring added.
+  - `market_candles_replay.test.sql` passes with 051.
+  - `tsc` clean; the compiled worker pool computes a `2h` row identically to the inline path.
+- Live, on a local scanner with Yahoo hourly data:
+  - The stored 2h RSI equals an independent Python oracle (zoneinfo buckets, Wilder RSI) to the
+    last digit, for AAPL, MSFT, NVDA and TSLA.
+  - `^GSPC` and SAP.DE get no `2h` row.
+  - Indices warn, and strict scans refuse (503).
+  - A simulated rollback warns and refuses until the next `1h` job.
+  - An orphan `2h` row is deleted at activation.
+  - A 2h S/R Breaks scan stays clean while a row is pending.
+- Playwright on `/scanner`, against the local scanner:
+  - `RSI 14 2h above 60` returns SPY 67.83 and AAPL 60.107; on 1h, none.
+  - On Indices the page shows the notice.
+- Follow-ups, not done here:
+  - `|240` indicators read the lake's UTC-floored native 4h bars, not TradingView's
+    session-anchored ones.
+  - AAPL's stored 1h series has off-grid `:00` rows that the 1h metrics include.
+  - Hourly data covers about 215 stocks in production.
+- Local environment: the Docker Desktop VM disk is full (46 MB free). A postgres container hit
+  `No space left on device` mid-test, which is why the second run used the Supabase database.
+  Not pruned: the user decides.
 
 # Scanner: a listing younger than a price window no longer refuses strict scans (2026-11-14)
 

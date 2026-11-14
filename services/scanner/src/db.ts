@@ -272,7 +272,10 @@ const PENDING_TWO_HOUR_ROWS_SQL = `from public.scanner_metrics as hourly
           or derived.source_revision is distinct from hourly.source_revision)`;
 
 /**
- * Enqueues the `1h` source of every pending `2h` row, which the `1h` job then writes.
+ * Enqueues the `1h` source of every pending `2h` row, which the `1h` job then writes, and of every
+ * `2h` row whose `1h` row is gone or no longer marked, which the `1h` job then deletes: an emptied
+ * tail or a listing that left the US exchanges sends the `2h` key to `gone`. Only a rollback leaves
+ * such a row, because the older build rewrites or deletes the `1h` row alone.
  *
  * Nothing else would reach them: the lake holds no `2h` candles for `enqueueStaleSeries` to find, and
  * on a closed market no candle write queues the source either. It reads `scanner_metrics` alone, so
@@ -287,6 +290,17 @@ export const enqueuePendingTwoHourRows = async (
     `insert into public.scanner_refresh_queue as queue (venue, symbol, interval)
      select hourly.venue, hourly.symbol, hourly.interval
      ${PENDING_TWO_HOUR_ROWS_SQL}
+     union
+     select derived.venue, derived.symbol, '1h'
+       from public.scanner_metrics as derived
+      where derived.venue = $1
+        and derived.interval = '2h'
+        and not exists (
+          select 1 from public.scanner_metrics as hourly
+           where hourly.venue = derived.venue
+             and hourly.symbol = derived.symbol
+             and hourly.interval = '1h'
+             and hourly.values ->> 'Candle.Ready|120' = '1')
      on conflict (venue, symbol, interval) do update set enqueued_at = clock_timestamp()
       where queue.locked_until > now()`,
     ['stocks', scannerCompatibleAlgoVersions(algoVersion)],

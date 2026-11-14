@@ -480,10 +480,10 @@ const mergeTechnicals = (
 };
 
 /**
- * Whether a query reads any value from the derived `2h` rows: a condition, or its target, on the
+ * Whether a query names any two-hour value, which no index has: a condition, or its target, on the
  * two-hour timeframe, or a Supertrend alignment across every timeframe. Candlestick patterns are not
- * among them; their 2h bars are keys on the `1h` row. Neither is an S/R Vol zone, whose saved
- * timeframe no longer selects anything.
+ * among them; their indices notice is their own. Neither is an S/R Vol zone, whose saved timeframe
+ * no longer selects anything.
  */
 const readsTwoHourValues = (fieldFilters: ScannerQuery['fieldFilters']): boolean =>
   (fieldFilters ?? []).some(
@@ -1017,16 +1017,17 @@ export const runScan = async (
     if (options.strict) throw new ScanUnavailableError(message);
     warnings.push(message);
   }
-  // Two-hour values live on the derived `2h` rows, which only verified US stocks have. Without
-  // these checks a 2h condition on an index, or on a row the refresh has not reached, would match
-  // nothing and say nothing.
-  if (readsTwoHourValues(query.fieldFilters) && options.maintainedIntervals.includes('2h')) {
-    if (options.venue === 'indices') {
+  // Two-hour values exist only for verified US stocks. Without these checks a 2h condition on an
+  // index, or on a `2h` row the refresh has not reached, would match nothing and say nothing.
+  if (options.maintainedIntervals.includes('2h')) {
+    if (options.venue === 'indices' && readsTwoHourValues(query.fieldFilters)) {
       const message =
         'Session-aligned 2-hour values are unavailable for indices. Choose stocks or another timeframe.';
       if (options.strict) throw new ScanUnavailableError(message);
       warnings.push(message);
-    } else {
+    } else if (technicals.symbolsByInterval.has('2h')) {
+      // Only a scan that read the `2h` rows waits on them. S/R Breaks and the trend lines refine
+      // rebuilds regroup hourly lake bars per scan and are complete without them.
       const pending = await countPendingTwoHourRows(db, options.venue, SCANNER_ALGO_VERSION);
       signal?.throwIfAborted();
       if (pending > 0) {
