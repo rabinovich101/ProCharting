@@ -161,9 +161,22 @@ monthly tiers need more daily history than a request reads) are precomputed per 
   matches. Chip identity includes period, operator and normalized bounds, so converting a saved
   ratio to an offset cannot remove a complementary condition on the same period and field. Above
   high and Below low are disabled because the window includes the current candle.
+- **Price range** (`priceRangePercent`, `scanner-price-range-editor.tsx`) reads both levels of
+  one window: (high − low) / low × 100, no price involved. It is an extreme field
+  (`isScannerExtremeField`), so custom windows are loaded and counted the same way; every presence
+  check goes through `hasScannerExtremeLevels`, which needs both sides for a range, and a corrupt
+  pair (high below low) reads as missing. It adds no snapshot key and no SQL, so no algo bump.
 - Custom periods (`services/scanner/src/price-extremes.ts`) run after ordinary conditions with no
   candidate cap; query concurrency is bounded on the API pool (two connections on a worker replica).
   Missing levels warn (strict rejects); results never mutate the shared cached base rows.
+- Custom-window levels reach the rows only at that step, after the coverage passes in `scan.ts`
+  (SNR, trend lines, ProScript, S/R Vol zones, VWAP, candlesticks). Those passes therefore defer
+  extreme chips (`matchesKnownExtremes`): a row narrows on one only once it carries the window's
+  levels. Judged there like other chips, a 30-day chip matched no row, emptied every pass, and left
+  a pending sweep unclaimed and unreported.
+- A cold custom-window read over a few thousand candidates can outlast the app's 20 s
+  `SCANNER_TIMEOUT_MS` (logged as "scan abandoned by its client"); the read runs on and is cached
+  for 30 s, so the retry answers.
 
 ## Scan path: one filter evaluator
 

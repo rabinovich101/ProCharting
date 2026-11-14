@@ -7,8 +7,8 @@ import {
   collectScannerMacdDivergenceRequests,
   collectScannerMultiTimeframeLevelRequests,
   filterScannerRows,
+  hasScannerExtremeLevels,
   matchesScannerFieldFilter,
-  resolveScannerExtremeLevel,
   scannerMultiTimeframeLevelColumn,
   stripScannerLocalFilters,
   SCANNER_MULTI_TIMEFRAME_PERIOD_DEFAULT,
@@ -1027,6 +1027,19 @@ export const runScan = async (
         row.technicals?.[scannerCandlestickReadyColumn(filter.timeframe)] !== 1 ||
         matchesScannerFieldFilter(row, filter, scanTime),
     );
+  // A custom window's levels reach the rows only in `enrichScannerCustomExtremes`, after the
+  // coverage passes below. Judged there like any other chip, a 30-day New high or Price range chip
+  // would match no row, empty every pass and leave a pending trend-line, ProScript, zone or VWAP
+  // sweep unclaimed. So those passes defer extreme chips: a row narrows on one only once it
+  // carries the window's levels, as the candlestick pass already does.
+  const extremeFilters = (zoneQuery.fieldFilters ?? []).filter(
+    (filter) => isScannerExtremeField(filter.field) && isScannerFieldFilterActive(filter),
+  );
+  const matchesKnownExtremes = (row: ScannerRow): boolean =>
+    extremeFilters.every(
+      (filter) =>
+        !hasScannerExtremeLevels(row, filter) || matchesScannerFieldFilter(row, filter, scanTime),
+    );
   const candlestickCoverage: RefineCoverage = {
     candidates: 0, evaluated: 0, complete: !hasUnsupportedCandlestickSession,
   };
@@ -1051,7 +1064,7 @@ export const runScan = async (
       deferredFilters.every((filter) => {
         if (isScannerExtremeField(filter.field)) {
           return (
-            resolveScannerExtremeLevel(row, filter.field, scannerExtremePeriodOf(filter)) === undefined ||
+            !hasScannerExtremeLevels(row, filter) ||
             matchesScannerFieldFilter(row, filter, scanTime)
           );
         }
@@ -1103,12 +1116,13 @@ export const runScan = async (
         fieldFilters: stripScannerLocalFilters(zoneQuery.fieldFilters).filter(
           (filter) =>
             filter.field !== 'candlestickPattern' &&
+            !isScannerExtremeField(filter.field) &&
             (!isScannerVolumeLevelField(filter.field) ||
               scannerVolumeZoneReadyColumn(filter.volumeZoneOptions) === null),
         ),
       },
       scanTime,
-    ).filter(matchesKnownCandlesticks));
+    ).filter((row) => matchesKnownCandlesticks(row) && matchesKnownExtremes(row)));
   const defaultSnrCandidates =
     defaultSnrRequests.length === 0 ? [] : candidatesWithoutLocalFilters();
   const defaultSnrMissing = defaultSnrCandidates.filter((row) =>
@@ -1199,11 +1213,13 @@ export const runScan = async (
             ...zoneQuery,
             fieldFilters: stripScannerLocalFilters(zoneQuery.fieldFilters).filter(
               (filter) =>
-                filter.field !== 'candlestickPattern' && !isScannerVolumeLevelField(filter.field),
+                filter.field !== 'candlestickPattern' &&
+                !isScannerExtremeField(filter.field) &&
+                !isScannerVolumeLevelField(filter.field),
             ),
           },
           scanTime,
-        ).filter(matchesKnownCandlesticks);
+        ).filter((row) => matchesKnownCandlesticks(row) && matchesKnownExtremes(row));
   const unreadyZoneRequests = zoneSettings.served.filter((request) => {
     const column = scannerVolumeZoneReadyColumn(request.options);
     return (
@@ -1279,13 +1295,14 @@ export const runScan = async (
             fieldFilters: stripScannerLocalFilters(zoneQuery.fieldFilters).filter(
               (filter) =>
                 filter.field !== 'candlestickPattern' &&
+                !isScannerExtremeField(filter.field) &&
                 scannerVwapReadyColumn(filter) === null &&
                 (!isScannerVolumeLevelField(filter.field) ||
                   scannerVolumeZoneReadyColumn(filter.volumeZoneOptions) === null),
             ),
           },
           scanTime,
-        ).filter(matchesKnownCandlesticks);
+        ).filter((row) => matchesKnownCandlesticks(row) && matchesKnownExtremes(row));
   const vwap = snapshotConditionCoverage(
     vwapCandidates,
     vwapRequests,

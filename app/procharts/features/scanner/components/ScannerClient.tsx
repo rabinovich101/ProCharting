@@ -58,6 +58,7 @@ import {
   isScannerComparableIndicatorField,
   isScannerConstantCrossField,
   isScannerExtremeDistanceField,
+  isScannerPriceRangeField,
   isScannerIndicatorTarget,
   isScannerFieldFilterActive,
   isScannerIndicatorField,
@@ -91,14 +92,18 @@ import {
   parseScannerSlopeLookback,
   parseScannerSupertrendAge,
   resolveScannerLevelValue,
+  resolveScannerPriceRange,
   resolveScannerSupertrendAge,
   resolveScannerSupertrendDirection,
+  scannerExtremePeriodOf,
   scannerFilterIdentity,
   scannerFilterOperatorsFor,
   scannerFilterTargetsFor,
   scannerIndicatorDefaultLine,
   scannerLevelSort,
   scannerLevelTimeframe,
+  scannerPriceRangeColumn,
+  scannerPriceRangePeriods,
   scannerSupertrendAgeColumn,
   scannerSupertrendDirectionColumn,
   scannerSupertrendTimeframes,
@@ -152,6 +157,11 @@ import {
 } from '../../../../../packages/scanner-core/src/vwap';
 import styles from '../scanner.module.css';
 import { extremeFilterSummary } from '../lib/scanner-extreme-editor';
+import {
+  PRICE_RANGE_DEFAULT_OPERATOR,
+  PRICE_RANGE_DEFAULT_PERIOD,
+  priceRangeFilterSummary,
+} from '../lib/scanner-price-range-editor';
 import {
   SCANNER_TRENDLINE_DEFAULT_OPTIONS,
   TRENDLINE_SIDES,
@@ -248,6 +258,7 @@ import {
   type ScannerExportFormat,
 } from '../services/scanner-client-service';
 import { ScannerExtremeEditor } from './scanner-extreme-editor';
+import { ScannerPriceRangeEditor } from './scanner-price-range-editor';
 import { ScannerCandlestickEditor, candlestickFilterSummary } from './scanner-candlestick-editor';
 import {
   ScannerSectorEditor,
@@ -987,7 +998,9 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
           isScannerCandlestickPatternField(field) ||
           isScannerProScriptSignalField(field) ||
           isScannerMultiTimeframeLevelField(field) ||
-          isScannerTrendlineLevelField(field)
+          isScannerTrendlineLevelField(field) ||
+          // Another window is another condition, so the catalog row adds a chip.
+          isScannerPriceRangeField(field)
         ? undefined
         : activeFieldFilters.find((filter) => filter.field === field);
     setEditingField(field);
@@ -1007,13 +1020,15 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
       existing?.operator ??
         (isScannerTrendlineLevelField(field)
           ? 'near'
-          : isScannerCrossField(field)
-            ? 'is'
-            : COMPARABLE_FILTERS.has(field)
-              ? fieldOperators.includes('gte')
-                ? 'gte'
-                : (fieldOperators[0] ?? 'gt')
-              : 'is'),
+          : isScannerPriceRangeField(field)
+            ? PRICE_RANGE_DEFAULT_OPERATOR
+            : isScannerCrossField(field)
+              ? 'is'
+              : COMPARABLE_FILTERS.has(field)
+                ? fieldOperators.includes('gte')
+                  ? 'gte'
+                  : (fieldOperators[0] ?? 'gt')
+                : 'is'),
     );
     setEditingValue(
       existing?.value ??
@@ -1097,6 +1112,13 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
       // The window is the only parameter, and it is not a timeframe: these are wall-clock
       // windows, so the scan's own interval never changes what "52 weeks" measures.
       setEditingLength(existing?.length ?? SCANNER_DEFAULT_EXTREME_PERIOD);
+      setEditingLength2('');
+      setEditingLine('');
+      setEditingTimeframe(SCANNER_DEFAULT_INDICATOR_TIMEFRAME);
+    } else if (isScannerPriceRangeField(field)) {
+      // A saved chip reopens on the window it screens, which a chip naming none reads as 52
+      // weeks; a new one opens on a month.
+      setEditingLength(existing ? scannerExtremePeriodOf(existing) : PRICE_RANGE_DEFAULT_PERIOD);
       setEditingLength2('');
       setEditingLine('');
       setEditingTimeframe(SCANNER_DEFAULT_INDICATOR_TIMEFRAME);
@@ -1264,6 +1286,7 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
         isScannerMacdDivergenceField(editingField) ||
         isScannerProScriptSignalField(editingField) ||
         isScannerExtremeDistanceField(editingField) ||
+        isScannerPriceRangeField(editingField) ||
         isScannerMultiTimeframeLevelField(editingField) ||
         isScannerTrendlineLevelField(editingField)
       )
@@ -1645,6 +1668,7 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
       return `${FILTER_LABELS[filter.field]} ${extremePeriodLabel(filter.value)}`;
     }
     if (isScannerExtremeDistanceField(filter.field)) return extremeFilterSummary(filter);
+    if (isScannerPriceRangeField(filter.field)) return priceRangeFilterSummary(filter);
     const label = FILTER_RAIL_LABELS[filter.field] ?? FILTER_LABELS[filter.field];
     if (filter.operator === 'missing') return `${label} no rating`;
     if (filter.field === 'analystRating') {
@@ -1814,11 +1838,33 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
           },
         };
       });
+    // Each window an applied Price range chip names earns one sortable column of its band.
+    const priceRangeColumns: ScannerTableColumn[] = scannerPriceRangePeriods(
+      activeFieldFilters,
+    ).map((period) => {
+      const columnKey = scannerPriceRangeColumn(period);
+      return {
+        key: columnKey,
+        label: FILTER_LABELS.priceRangePercent,
+        sublabel: extremePeriodLabel(period),
+        format: 'percent' as const,
+        numeric: true,
+        sort: columnKey,
+        resolve: (row: ScannerRow) => resolveScannerPriceRange(row, period),
+      };
+    });
     return tableView === 'custom' &&
       (levelColumns.length > 0 ||
         supertrendColumns.length > 0 ||
-        timeframePercentColumns.length > 0)
-      ? [...TABLE_COLUMNS.custom, ...levelColumns, ...supertrendColumns, ...timeframePercentColumns]
+        timeframePercentColumns.length > 0 ||
+        priceRangeColumns.length > 0)
+      ? [
+          ...TABLE_COLUMNS.custom,
+          ...levelColumns,
+          ...supertrendColumns,
+          ...timeframePercentColumns,
+          ...priceRangeColumns,
+        ]
       : TABLE_COLUMNS[tableView];
   }, [activeFieldFilters, tableView]);
 
@@ -2414,6 +2460,26 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
                       }}
                       defaultOptions={editingTrendlineSeed ?? undefined}
                       onFieldChange={setEditingField}
+                      onApply={commitFieldFilter}
+                      onRemove={
+                        editingFilterIdentity
+                          ? () => {
+                              removeFieldFilter(editingField, editingFilterIdentity);
+                              closeFilterMenu(true);
+                            }
+                          : undefined
+                      }
+                    />
+                  ) : isScannerPriceRangeField(editingField) ? (
+                    <ScannerPriceRangeEditor
+                      key={editingFilterIdentity ?? 'new'}
+                      filter={{
+                        field: editingField,
+                        operator: editingOperator,
+                        value: editingValue,
+                        valueTo: editingValueTo,
+                        length: editingLength || PRICE_RANGE_DEFAULT_PERIOD,
+                      }}
                       onApply={commitFieldFilter}
                       onRemove={
                         editingFilterIdentity

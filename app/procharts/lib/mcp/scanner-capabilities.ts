@@ -8,6 +8,7 @@ import {
   isScannerMacdDivergenceField,
   isScannerMultiTimeframeLevelField,
   isScannerNewExtremeField,
+  isScannerPriceRangeField,
   isScannerProScriptSignalField,
   isScannerSlopeField,
   isScannerSupertrendField,
@@ -73,6 +74,8 @@ export const MCP_SCANNER_CANONICAL_SORT_KEYS = Array.from(
 // The shared runtime guard resolves the complete identity, including custom decimal geometry.
 export const MCP_SCANNER_LEVEL_SORT_PATTERN =
   '^level(?:Strength)?:[A-Za-z][A-Za-z0-9]*(?::[A-Za-z0-9.,@|_-]+)+$';
+/** The Price range column of one window, `priceRange|30D`; it needs a chip on that window. */
+export const MCP_SCANNER_PRICE_RANGE_SORT_PATTERN = '^priceRange\\|(?:All|[1-9][0-9]{0,3}[DWMY])$';
 
 const scannerFieldCapabilities = (field: ScannerFilterField): Record<string, unknown> => {
   const specialValues =
@@ -153,7 +156,9 @@ const scannerFieldCapabilities = (field: ScannerFilterField): Record<string, unk
           },
         }
       : {}),
-    ...(isScannerNewExtremeField(field) || isScannerExtremeDistanceField(field)
+    ...(isScannerNewExtremeField(field) ||
+    isScannerExtremeDistanceField(field) ||
+    isScannerPriceRangeField(field)
       ? {
           period: {
             parameter: isScannerNewExtremeField(field) ? 'value' : 'length',
@@ -274,6 +279,7 @@ export const getScannerCapabilities = (args: Record<string, unknown>) => {
         'STA or STA|<timeframe>',
         'level:<filter identity>',
         'levelStrength:<filter identity>',
+        'priceRange|<window>',
       ],
       requiresMatchingFilter: true,
     },

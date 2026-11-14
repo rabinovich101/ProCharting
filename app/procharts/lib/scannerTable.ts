@@ -6,11 +6,14 @@ import {
   collectScannerSupertrendRequests,
   formatScannerVolumeLevelStrength,
   isScannerLevelField,
+  parseScannerPriceRangeColumn,
   resolveScannerLevelValue,
+  resolveScannerPriceRange,
   resolveScannerSupertrendAge,
   resolveScannerSupertrendDirection,
   resolveScannerVolumeLevelStrength,
   scannerFilterIdentity,
+  scannerPriceRangePeriods,
   scannerSupertrendAgeColumn,
   scannerSupertrendDirectionColumn,
   scannerTimeframePercentColumn,
@@ -19,6 +22,7 @@ import {
   type ScannerAssetGroup,
   type ScannerFieldFilter,
   type ScannerLevelField,
+  type ScannerPriceRangeColumn,
   type ScannerRow,
   type ScannerSort,
   type ScannerSupertrendColumn,
@@ -55,7 +59,8 @@ export interface ScannerTableColumn {
     | ScannerLevelField
     | ScannerVolumeLevelStrengthColumn
     | ScannerSupertrendColumn
-    | ScannerTimeframePercentColumn;
+    | ScannerTimeframePercentColumn
+    | ScannerPriceRangeColumn;
   label: string;
   sublabel?: string;
   format: ScannerTableValueFormat;
@@ -407,14 +412,33 @@ export const parseScannerExportColumns = (
       return column ? [column] : [];
     }),
   );
+  const allowedPriceRangePeriods = new Set(scannerPriceRangePeriods(fieldFilters));
   const columns: ScannerTableColumn[] = [];
 
   for (const entry of value) {
-    if (!isRecord(entry) || !exportColumnKeys.has(String(entry.key))) return null;
+    if (!isRecord(entry)) return null;
+    // A Price range column is keyed by whatever window its chip names, so it is matched by shape
+    // rather than listed, and only a window an applied chip loads may be exported.
+    const priceRangePeriod =
+      typeof entry.key === 'string' ? parseScannerPriceRangeColumn(entry.key) : undefined;
+    if (!priceRangePeriod && !exportColumnKeys.has(String(entry.key))) return null;
     const label = boundedLabel(entry.label);
     const sublabel = entry.sublabel === undefined ? undefined : boundedLabel(entry.sublabel);
     if (!label || (entry.sublabel !== undefined && !sublabel)) return null;
     if (typeof entry.format !== 'string' || !tableValueFormats.has(entry.format)) return null;
+    if (priceRangePeriod) {
+      if (!allowedPriceRangePeriods.has(priceRangePeriod) || entry.format !== 'percent') {
+        return null;
+      }
+      columns.push({
+        key: entry.key as ScannerPriceRangeColumn,
+        label,
+        format: 'percent',
+        ...(sublabel ? { sublabel } : {}),
+        resolve: (row) => resolveScannerPriceRange(row, priceRangePeriod),
+      });
+      continue;
+    }
 
     const key = entry.key as
       | ScannerExportColumnKey

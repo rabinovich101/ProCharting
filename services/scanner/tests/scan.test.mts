@@ -1085,6 +1085,55 @@ test('a dialled zone geometry does not suppress another condition\'s sweep', asy
   assert.equal(result.coverage.localSeries.complete, false);
 });
 
+for (const extreme of [
+  { field: 'priceRangePercent', operator: 'lte', value: '10', length: '30D' },
+  { field: 'percentOffHigh', operator: 'lte', value: '5', length: '30D' },
+]) {
+  test(`a custom-window ${extreme.field} chip does not suppress another condition's sweep`, async () => {
+    // A 30-day window's levels reach the rows only in `enrichScannerCustomExtremes`, after the
+    // coverage passes. Judged inside them, the chip matches no row, the trend-line count sees
+    // nobody, and the trend-line sweep is never claimed.
+    const db = withTechnicals(state, { AAPL: {}, MSFT: {} });
+    const combined = query({
+      limit: 0,
+      fieldFilters: [
+        extreme,
+        { field: 'trendlineResistanceDistance', operator: 'near', value: '5', timeframe: '1D' },
+      ] as never,
+    });
+    const result = await runScan(db, combined, WEEKLY_OPTIONS);
+
+    assert.ok(
+      state.writes.some(
+        ([text]) =>
+          text.includes('update public.scanner_trendline_settings') && text.includes('swept_at'),
+      ),
+      'the trend-line sweep is claimed even though the window has not been read yet',
+    );
+    assert.ok(
+      result.warnings.some((warning) => /Auto trend lines are being calculated/.test(warning)),
+      'and the trend-line wait is disclosed',
+    );
+    assert.equal(result.coverage.localSeries.complete, false);
+  });
+}
+
+test('a Price range chip on a precomputed window reads both sides from the base rows', async () => {
+  state.baseRows = state.baseRows.map((row) => ({
+    ...row,
+    metric_values: { 'High.1M': row.symbol === 'AAPL' ? 108 : 140, 'Low.1M': 100 },
+  }));
+  const request = query({
+    fieldFilters: [{ field: 'priceRangePercent', operator: 'lte', value: '10', length: '1M' }],
+  });
+  const result = await runScan(fakeDb(state), request, OPTIONS);
+  assert.deepEqual(
+    result.rows.map(({ symbol }) => symbol),
+    ['AAPL'],
+  );
+  assert.equal(result.coverage.localSeries.complete, true);
+});
+
 test('a swept zone geometry answers from its own keys and costs no further sweep', async () => {
   const db = withTechnicals(state, {
     // AAPL carries the dialled geometry; its shipped-geometry key is deliberately out of range, so

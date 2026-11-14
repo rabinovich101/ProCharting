@@ -513,7 +513,10 @@
   gap: 8px;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 }
-.extremeCustom input {
+/* The percentage wells are `.valueInput`s, whose later `font: inherit` would win a tie, so they
+   are named at a higher specificity: the Custom extreme editors' numbers are mono. */
+.extremeCustom input,
+.extremeCustom .valueInput input {
   font-family: var(--font-mono);
   min-width: 0;
 }

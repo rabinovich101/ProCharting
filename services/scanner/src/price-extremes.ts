@@ -3,11 +3,11 @@ import { createHash } from 'node:crypto';
 import {
   collectScannerCustomExtremePeriods,
   filterScannerRows,
+  hasScannerExtremeLevels,
   isScannerExtremeField,
   isScannerFieldFilterActive,
   isScannerPrecomputedExtremePeriod,
   matchesScannerFieldFilter,
-  resolveScannerExtremeLevel,
   scannerExtremeColumn,
   scannerExtremePeriodOf,
   scannerExtremeWindowStart,
@@ -199,12 +199,10 @@ export const enrichScannerCustomExtremes = async (
       (filter) => !isScannerExtremeField(filter.field),
     ),
   }).filter((row) =>
+    // A row without the stored levels stays a candidate, so the coverage count below reports it.
+    // A Price range chip needs both sides of its window.
     fixedFilters.every(
-      (filter) =>
-        !isScannerExtremeField(filter.field) ||
-        resolveScannerExtremeLevel(row, filter.field, scannerExtremePeriodOf(filter)) ===
-          undefined ||
-        matchesScannerFieldFilter(row, filter),
+      (filter) => !hasScannerExtremeLevels(row, filter) || matchesScannerFieldFilter(row, filter),
     ),
   );
   const requests: DailyExtremeRequest[] = [];
@@ -238,14 +236,7 @@ export const enrichScannerCustomExtremes = async (
     }
     Object.assign(technicals, values.get(row.symbol));
     const enrichedRow = { ...row, technicals };
-    if (
-      extremeFilters.every(
-        (filter) =>
-          !isScannerExtremeField(filter.field) ||
-          resolveScannerExtremeLevel(enrichedRow, filter.field, scannerExtremePeriodOf(filter)) !==
-            undefined,
-      )
-    ) {
+    if (extremeFilters.every((filter) => hasScannerExtremeLevels(enrichedRow, filter))) {
       evaluated += 1;
     }
     return enrichedRow;

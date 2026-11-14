@@ -476,3 +476,68 @@ test('cache capacity evicts old selections without ever truncating their result 
   );
   assert.equal(calls.length, 10);
 });
+
+test('a custom-window Price range reads both levels the window query returns', async () => {
+  const levels: Record<string, { high: number; low: number; complete: boolean }> = {
+    TIGHT: { high: 108, low: 100, complete: true },
+    WIDE: { high: 140, low: 100, complete: true },
+    SHORT: { high: 108, low: 100, complete: false },
+  };
+  const calls: unknown[][] = [];
+  const db = {
+    query: async (_sql: string, parameters: unknown[] = []) => {
+      calls.push(parameters);
+      const symbols = parameters[1] as string[];
+      const periods = parameters[2] as string[];
+      return {
+        rows: symbols.map((symbol, index) => ({
+          symbol,
+          period: periods[index],
+          ...levels[symbol]!,
+        })),
+      };
+    },
+  } as DbQueryExecutor;
+  const rangeQuery = query({
+    fieldFilters: [{ field: 'priceRangePercent', operator: 'lte', value: '10', length: '30D' }],
+  });
+  const result = await enrichScannerCustomExtremes(
+    db,
+    [row('TIGHT'), row('WIDE'), row('SHORT')],
+    rangeQuery,
+    OPTIONS,
+  );
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0]![2], ['30D', '30D', '30D']);
+  assert.deepEqual(result.coverage, { candidates: 3, evaluated: 2, complete: false });
+  assert.match(result.warnings[0]!, /\(30D\) is unavailable for 1 of 3 candidates/);
+  assert.deepEqual(
+    applyScannerQuery(result.rows, rangeQuery).rows.map(({ symbol }) => symbol),
+    ['TIGHT'],
+  );
+});
+
+test('a precomputed Price range needs both sides and never queries daily candles', async () => {
+  const { db, calls } = fakeExtremes();
+  const rangeQuery = query({
+    fieldFilters: [{ field: 'priceRangePercent', operator: 'lte', value: '10', length: '3M' }],
+  });
+  const result = await enrichScannerCustomExtremes(
+    db,
+    [
+      { ...row('TIGHT'), technicals: { 'High.3M': 105, 'Low.3M': 100 } },
+      { ...row('WIDE'), technicals: { 'High.3M': 150, 'Low.3M': 100 } },
+      { ...row('HIGHONLY'), technicals: { 'High.3M': 105 } },
+      { ...row('LOWONLY'), technicals: { 'Low.3M': 100 } },
+    ],
+    rangeQuery,
+    OPTIONS,
+  );
+  assert.equal(calls.length, 0);
+  // WIDE is a known nonmatch; the one-sided rows are unevaluated, not nonmatches.
+  assert.deepEqual(result.coverage, { candidates: 3, evaluated: 1, complete: false });
+  assert.deepEqual(
+    applyScannerQuery(result.rows, rangeQuery).rows.map(({ symbol }) => symbol),
+    ['TIGHT'],
+  );
+});
