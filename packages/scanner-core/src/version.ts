@@ -19,7 +19,7 @@
  * Registered study calculations can instead version their readiness keys. Their per-study sweep
  * rebuilds missing generations before those signals are served, without a global snapshot rebuild.
  */
-export const SCANNER_ALGO_VERSION = 'scanner-v13';
+export const SCANNER_ALGO_VERSION = 'scanner-v14';
 
 /**
  * V4/V5 add or correct price extremes, V6 adds oscillator keys, V7 adds default SNR levels, V8
@@ -28,10 +28,15 @@ export const SCANNER_ALGO_VERSION = 'scanner-v13';
  * comparison precision. V12 adds the anchored VWAP keys and their standard deviations. V13 moves
  * the performance columns to TradingView's definition (anchor bar's open, 90/180-day 3M/6M, dated
  * by the exchange's calendar); an older row serves the previous definition until rebuilt, which is
- * closer to right than a blank column. Readers retain older rows during rebuilds, but gate
- * corrected metric families separately so those fields remain unavailable until recomputed.
+ * closer to right than a blank column. V14 reads the lake's listing-inception marker: All-time
+ * extremes, and VWAP periods opening before the first stored bar, need a daily history that reaches
+ * the listing, and daily rows say whether theirs does (`FROMLISTING`). Readers retain older rows
+ * during rebuilds, but gate corrected metric families separately so those fields remain unavailable
+ * until recomputed.
  */
 export const scannerCompatibleAlgoVersions = (algoVersion: string): readonly string[] => {
+  if (algoVersion === 'scanner-v14')
+    return ['scanner-v14', ...scannerCompatibleAlgoVersions('scanner-v13')];
   if (algoVersion === 'scanner-v13')
     return ['scanner-v13', ...scannerCompatibleAlgoVersions('scanner-v12')];
   if (algoVersion === 'scanner-v12')
@@ -66,9 +71,13 @@ export const scannerCompatibleAlgoVersions = (algoVersion: string): readonly str
  * V5 is where the extremes were corrected, so a V5 row's `High.52W` means today what a V6 row's
  * does. Suppressing extremes for every row that is merely *not the newest* would take the New
  * high / New low filters dark for the whole of an additive rebuild, which is a regression the
- * rebuild does not require -- only rows predating the correction have to be held back.
+ * rebuild does not require -- only rows predating the correction have to be held back. A row
+ * before V14 still holds All-time levels from a history that may not reach its listing; the
+ * rebuild drops them where the lake has not proven it, and serving them meanwhile is no worse
+ * than before.
  */
 export const SCANNER_ACCURATE_EXTREME_VERSIONS: readonly string[] = [
+  'scanner-v14',
   'scanner-v13',
   'scanner-v12',
   'scanner-v11',
@@ -82,6 +91,7 @@ export const SCANNER_ACCURATE_EXTREME_VERSIONS: readonly string[] = [
 
 /** Earlier pattern flags use raw float comparisons and must be rebuilt before serving. */
 export const SCANNER_ACCURATE_CANDLESTICK_VERSIONS: readonly string[] = [
+  'scanner-v14',
   'scanner-v13',
   'scanner-v12',
   'scanner-v11',

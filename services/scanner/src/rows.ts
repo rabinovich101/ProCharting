@@ -262,7 +262,9 @@ export const loadScannerBaseRows = async (
 
   const rows = (result.rows as Array<Record<string, unknown>>).map((raw): ScannerRow => {
     const symbol = String(raw.symbol);
-    if (raw.algo_version !== algoVersion) {
+    // Only rows whose extremes are withheld below: an additive rebuild must not refuse the New
+    // high / New low filters it keeps serving.
+    if (!SCANNER_ACCURATE_EXTREME_VERSIONS.includes(String(raw.algo_version))) {
       upgrading += 1;
       upgradingSymbols.push(symbol);
     }

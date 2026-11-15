@@ -74,6 +74,18 @@ export const scannerVwapKey = (
  */
 export const SCANNER_VWAP_READY_KEY = 'VWAPOK';
 
+/**
+ * Written on daily rows: 1 when the stored daily series reaches the listing's first bar, as the
+ * lake's listing-inception marker proves, and 0 when the lake has not proven it.
+ *
+ * A VWAP period that opens before the series' first stored bar has a value only at 1. At 0 its value
+ * is missing because the lake holds too little history, not because the listing is too young, so a
+ * scan counts such a row as incomplete rather than as one the condition cannot match. Weekly and
+ * monthly rows do not carry it: their tails are also cut by a read limit, which no lake history
+ * lifts.
+ */
+export const SCANNER_FROM_LISTING_KEY = 'FROMLISTING';
+
 export interface ScannerVwapSnapshotContext {
   /** IANA zone of the venue's exchange. Sessions and calendar periods follow its local dates. */
   timeZone: string;

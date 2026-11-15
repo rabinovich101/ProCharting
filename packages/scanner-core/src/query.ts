@@ -21,6 +21,7 @@ import {
 } from './candlestick-patterns.ts';
 import { VWAP_BANDS_MODES, calculateVwapBand, type VwapBandsMode } from './vwap.ts';
 import {
+  SCANNER_FROM_LISTING_KEY,
   SCANNER_VWAP_READY_KEY,
   isScannerVwapAnchor,
   scannerVwapKey,
@@ -1161,6 +1162,16 @@ export const scannerVwapReadyColumn = (filter: ScannerFieldFilter): string | nul
     ? `${SCANNER_VWAP_READY_KEY}${indicatorTimeframeSuffix(filter.timeframe)}`
     : null;
 };
+
+/**
+ * The daily row's `SCANNER_FROM_LISTING_KEY` for a daily VWAP filter that has a ready marker, or
+ * null for any other filter.
+ */
+export const scannerVwapFromListingColumn = (filter: ScannerFieldFilter): string | null =>
+  scannerVwapReadyColumn(filter) !== null &&
+  (filter.timeframe ?? SCANNER_DEFAULT_INDICATOR_TIMEFRAME) === SCANNER_DEFAULT_INDICATOR_TIMEFRAME
+    ? SCANNER_FROM_LISTING_KEY
+    : null;
 
 /**
  * What a comparable-indicator filter measures against: a typed number, one of the bar's

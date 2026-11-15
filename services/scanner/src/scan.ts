@@ -37,6 +37,7 @@ import {
   scannerVolumeZoneColumns,
   scannerVolumeZoneOptionsSuffix,
   scannerVolumeZoneReadyColumn,
+  scannerVwapFromListingColumn,
   scannerVwapReadyColumn,
   parseScannerVwapOptions,
   resolveScannerIndicatorValue,
@@ -780,6 +781,8 @@ interface SnapshotConditionCoverage<Request> {
   candidates: number;
   /** How many of those are still waiting for one. */
   pending: number;
+  /** How many computed rows still lack a value because the lake holds too little history. */
+  awaitingHistory: number;
   /** interval -> how many candidates hold no series there at all, so they can never match. */
   unmaintained: Map<SnapshotInterval, { missing: number; total: number }>;
 }
@@ -804,6 +807,7 @@ const snapshotConditionCoverage = <Request extends { timeframe: string }>(
   requests: readonly Request[],
   symbolsByInterval: ReadonlyMap<SnapshotInterval, ReadonlySet<string>>,
   isReady: (row: ScannerRow, request: Request) => boolean,
+  awaitsHistory: (row: ScannerRow) => boolean = () => false,
 ): SnapshotConditionCoverage<Request> => {
   const scoped = requests.flatMap((request) => {
     const interval = SCANNER_TIMEFRAME_TO_INTERVAL[request.timeframe];
@@ -817,6 +821,7 @@ const snapshotConditionCoverage = <Request extends { timeframe: string }>(
   const unready: Request[] = [];
   let evaluated = 0;
   let pending = 0;
+  let awaitingHistory = 0;
   for (const row of candidates) {
     let maintained = false;
     let waiting = false;
@@ -830,6 +835,7 @@ const snapshotConditionCoverage = <Request extends { timeframe: string }>(
     if (!maintained) continue;
     evaluated += 1;
     if (waiting) pending += 1;
+    else if (awaitsHistory(row)) awaitingHistory += 1;
   }
 
   const unmaintained = new Map<SnapshotInterval, { missing: number; total: number }>();
@@ -839,16 +845,37 @@ const snapshotConditionCoverage = <Request extends { timeframe: string }>(
     if (missing > 0) unmaintained.set(interval, { missing, total: candidates.length });
   }
 
-  return { unready, candidates: evaluated, pending, unmaintained };
+  return { unready, candidates: evaluated, pending, awaitingHistory, unmaintained };
+};
+
+/**
+ * A computed daily row whose calendar-anchored VWAP has no value because the lake has not proven its
+ * stored history starts at the listing (`SCANNER_FROM_LISTING_KEY` is 0). The period opens before
+ * the first stored bar, and the value waits on the lake, so the row is incomplete rather than one
+ * the condition cannot match. Earnings is left out: a missing release date looks the same and is
+ * permanent.
+ */
+const awaitsListingHistory = (row: ScannerRow, filter: ScannerFieldFilter): boolean => {
+  const ready = scannerVwapReadyColumn(filter);
+  const fromListing = scannerVwapFromListingColumn(filter);
+  return (
+    ready !== null &&
+    fromListing !== null &&
+    parseScannerVwapOptions(filter.vwapOptions)?.anchor !== 'earnings' &&
+    row.technicals?.[ready] === 1 &&
+    row.technicals?.[fromListing] === 0 &&
+    resolveScannerIndicatorValue(row, filter) === undefined
+  );
 };
 
 /**
  * One warning per VWAP chip that cannot match some rows the snapshot has already computed.
  *
  * Earnings on indices is its own sentence, because no amount of history would answer it. For the
- * rest, the rows counted are ready rows with no value: their stored history begins inside the
- * anchor's current period (a Decade on 1-minute bars, a listing younger than its Year), or, for
- * Earnings, no release date is known for them.
+ * rest, the rows counted are ready rows with no value: the listing is younger than the anchor's
+ * current period (a Year it listed inside), the timeframe's stored history cannot reach it (a
+ * Decade on 1-minute bars), or, for Earnings, no release date is known for them. A daily row that
+ * waits on the lake's history (`awaitsListingHistory`) is incomplete instead, and not counted here.
  */
 const describeUnreachableVwapFilters = (
   filters: readonly ScannerFieldFilter[],
@@ -864,7 +891,9 @@ const describeUnreachableVwapFilters = (
     const ready = scannerVwapReadyColumn(filter);
     const computed = candidates.filter((row) => ready !== null && row.technicals?.[ready] === 1);
     const unreachable = computed.filter(
-      (row) => resolveScannerIndicatorValue(row, filter) === undefined,
+      (row) =>
+        resolveScannerIndicatorValue(row, filter) === undefined &&
+        !awaitsListingHistory(row, filter),
     ).length;
     if (unreachable === 0) return [];
     const reason =
@@ -1001,6 +1030,7 @@ export const runScan = async (
       scannerProScriptSignalColumn('sell', request.indicatorId, request.sourceHash, request.timeframe),
     ]),
     ...vwapRequests.map((request) => request.column),
+    ...new Set(vwapFilters.flatMap((filter) => scannerVwapFromListingColumn(filter) ?? [])),
   ];
   const technicals = await loadScannerTechnicals(
     db,
@@ -1360,19 +1390,26 @@ export const runScan = async (
     vwapRequests,
     technicals.symbolsByInterval,
     (row, request) => row.technicals?.[request.column] === 1,
+    (row) => vwapFilters.some((filter) => awaitsListingHistory(row, filter)),
   );
   const vwapCoverage: RefineCoverage = {
     candidates: vwap.candidates,
-    evaluated: vwap.candidates - vwap.pending,
-    complete: vwap.pending === 0,
+    evaluated: vwap.candidates - vwap.pending - vwap.awaitingHistory,
+    complete: vwap.pending === 0 && vwap.awaitingHistory === 0,
   };
   if (vwap.pending > 0) {
     const message = `Anchored VWAP values are being calculated for ${vwap.pending} of ${vwap.candidates} candidates. Results are incomplete until the snapshot refresh finishes.`;
     if (options.strict) throw new ScanUnavailableError(message);
     warnings.push(message);
   }
-  // A computed row can still hold no value: its stored history starts inside the anchor's period,
-  // or no earnings date is known. That is permanent, so it is said once per chip, never refused.
+  if (vwap.awaitingHistory > 0) {
+    const message = `Anchored VWAP values need daily history the lake does not hold yet for ${vwap.awaitingHistory} of ${vwap.candidates} candidates. Results are incomplete.`;
+    if (options.strict) throw new ScanUnavailableError(message);
+    warnings.push(message);
+  }
+  // A computed row can still hold no value: the listing is younger than the anchor's period, the
+  // timeframe's history cannot reach it, or no earnings date is known. That is permanent, so it is
+  // said once per chip, never refused.
   warnings.push(
     ...new Set(describeUnreachableVwapFilters(vwapFilters, vwapCandidates, options.venue)),
   );

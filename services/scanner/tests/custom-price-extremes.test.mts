@@ -138,13 +138,24 @@ const fakeWindows = (shapes: Record<string, Record<string, unknown>>) => {
   return { db, calls };
 };
 const LEVELS = { high: 200, low: 100, complete: true, predates: true, newest: null };
-const STARTS_INSIDE = { high: null, low: null, complete: false, predates: false, newest: AS_OF };
+const DAY = 86_400_000;
+/** No stored candle at the window's opening, and the lake proves the series lists after it. */
+const LISTED_INSIDE = {
+  high: null,
+  low: null,
+  complete: false,
+  predates: false,
+  newest: AS_OF,
+  first_time: AS_OF - 20 * DAY,
+  first_trade_time: AS_OF - 20 * DAY,
+  history_start_time: null,
+};
 
-test('a listing whose stored history starts inside a custom window is excluded, not incomplete', async () => {
-  const { db, calls } = fakeWindows({ OLD: LEVELS, NEW: STARTS_INSIDE });
+test('a listing younger than a custom window is excluded, not incomplete', async () => {
+  const { db, calls } = fakeWindows({ OLD: LEVELS, NEW: LISTED_INSIDE });
   const input = [row('OLD', 133), row('NEW', 133)];
   const disclosure =
-    'The stored daily history of 1 of 2 candidates starts after the 50W window opens, so these conditions cannot match them.';
+    '1 of 2 candidates listed after the 50W window opened, so these conditions cannot match them.';
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const result = await enrichScannerCustomExtremes(db, input, query(), OPTIONS);
     assert.deepEqual(result.coverage, { candidates: 1, evaluated: 1, complete: true });
@@ -171,8 +182,8 @@ test('a listing whose stored history starts inside a custom window is excluded, 
 
 test('a series starting inside the window stays incomplete while stale or absent', async () => {
   const { db } = fakeWindows({
-    BEHIND: { ...STARTS_INSIDE, newest: AS_OF - 86_400_000 },
-    EMPTY: { ...STARTS_INSIDE, newest: null },
+    BEHIND: { ...LISTED_INSIDE, newest: AS_OF - 86_400_000 },
+    EMPTY: { ...LISTED_INSIDE, newest: null },
   });
   const result = await enrichScannerCustomExtremes(
     db,
@@ -185,8 +196,44 @@ test('a series starting inside the window stays incomplete while stale or absent
   assert.deepEqual(result.disclosures, []);
 });
 
+test('a current series the lake has not proven to start at its listing stays incomplete', async () => {
+  const { db, calls } = fakeWindows({
+    // Listed in 1995 by Yahoo's claim, but stored only from inside the window: never deepened.
+    SHALLOW: { ...LISTED_INSIDE, first_trade_time: Date.UTC(1995, 1, 1, 14, 30) },
+    UNMARKED: { ...LISTED_INSIDE, first_trade_time: null },
+    // A verified start that older stored candles have since replaced.
+    STALE_MARK: {
+      ...LISTED_INSIDE,
+      first_trade_time: null,
+      history_start_time: AS_OF - 10 * DAY,
+    },
+    // Before 1970 a listing never reaches its first bar, whatever the walk verified.
+    PRE_1970: {
+      ...LISTED_INSIDE,
+      first_trade_time: Date.UTC(1962, 0, 2, 14, 30),
+      history_start_time: AS_OF - 20 * DAY,
+    },
+    // Yahoo's claim a day either side of the first stored candle still proves the listing.
+    DAY_OFF: { ...LISTED_INSIDE, first_trade_time: AS_OF - 21 * DAY },
+    VERIFIED: { ...LISTED_INSIDE, first_trade_time: null, history_start_time: AS_OF - 20 * DAY },
+  });
+  const symbols = ['SHALLOW', 'UNMARKED', 'STALE_MARK', 'PRE_1970', 'DAY_OFF', 'VERIFIED'];
+  const result = await enrichScannerCustomExtremes(
+    db,
+    symbols.map((symbol) => row(symbol, 133)),
+    query(),
+    OPTIONS,
+  );
+  assert.deepEqual(result.coverage, { candidates: 4, evaluated: 0, complete: false });
+  assert.match(result.warnings[0], /\(50W\) is unavailable for 4 of 4 candidates/);
+  assert.deepEqual(result.disclosures, [
+    '2 of 6 candidates listed after the 50W window opened, so these conditions cannot match them.',
+  ]);
+  assert.equal(calls.length, 1);
+});
+
 test('a preset row the snapshot left empty is excluded when its history starts inside the window', async () => {
-  const { db, calls } = fakeWindows({ YOUNG: STARTS_INSIDE, PENDING: LEVELS });
+  const { db, calls } = fakeWindows({ YOUNG: LISTED_INSIDE, PENDING: LEVELS });
   const highs = query({ fieldFilters: [{ field: 'newHigh', operator: 'is', value: '1M' }] });
   const valid = { ...row('VALID'), technicals: { 'High.1M': 151 } };
 
@@ -194,7 +241,7 @@ test('a preset row the snapshot left empty is excluded when its history starts i
   assert.deepEqual(complete.coverage, { candidates: 1, evaluated: 1, complete: true });
   assert.deepEqual(complete.warnings, []);
   assert.deepEqual(complete.disclosures, [
-    'The stored daily history of 1 of 2 candidates starts after the 1M window opens, so these conditions cannot match them.',
+    '1 of 2 candidates listed after the 1M window opened, so these conditions cannot match them.',
   ]);
   assert.deepEqual(calls[0].parameters[1], ['YOUNG']);
   assert.deepEqual(calls[0].parameters[5], [true]);
@@ -216,7 +263,7 @@ test('a preset row the snapshot left empty is excluded when its history starts i
 });
 
 test('a row out of reach of one window is ruled out once, whatever its other windows hold', async () => {
-  const { db } = fakeWindows({ YOUNG: STARTS_INSIDE, OLD: LEVELS });
+  const { db } = fakeWindows({ YOUNG: LISTED_INSIDE, OLD: LEVELS });
   const mixed = query({
     fieldFilters: [
       { field: 'newHigh', operator: 'is', value: '52W' },
@@ -231,8 +278,8 @@ test('a row out of reach of one window is ruled out once, whatever its other win
   );
   assert.deepEqual(result.coverage, { candidates: 1, evaluated: 1, complete: true });
   assert.deepEqual(result.disclosures, [
-    'The stored daily history of 1 of 2 candidates starts after the 52W window opens, so these conditions cannot match them.',
-    'The stored daily history of 1 of 2 candidates starts after the 30D window opens, so these conditions cannot match them.',
+    '1 of 2 candidates listed after the 52W window opened, so these conditions cannot match them.',
+    '1 of 2 candidates listed after the 30D window opened, so these conditions cannot match them.',
   ]);
 });
 
