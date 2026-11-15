@@ -1255,20 +1255,55 @@ const withWindowRows = (base: FakeState, shapes: Record<string, Record<string, u
   },
 }) as never;
 const WINDOW_LEVELS = { high: 101, low: 90, complete: true, predates: true, newest: null };
-const WINDOW_STARTS_INSIDE = {
+/** No stored candle at the opening, and the lake's marker proves the listing is that young. */
+const WINDOW_LISTED_INSIDE = {
   high: null, low: null, complete: false, predates: false, newest: 1_700_000_000_000,
+  first_time: 1_699_000_000_000, first_trade_time: 1_699_000_000_000, history_start_time: null,
 };
 const WINDOW_STALE = { high: 150, low: 90, complete: false, predates: true, newest: null };
-const STARTS_INSIDE_30D =
-  'The stored daily history of 1 of 2 candidates starts after the 30D window opens, so these conditions cannot match them.';
+const LISTED_INSIDE_30D =
+  '1 of 2 candidates listed after the 30D window opened, so these conditions cannot match them.';
 
-test('a listing whose history starts inside the window never refuses a strict export', async () => {
+test('a listing younger than the window never refuses a strict export', async () => {
   const highs = query({ limit: 0, fieldFilters: [{ field: 'newHigh', operator: 'is', value: '30D' }] });
-  const db = withWindowRows(state, { AAPL: WINDOW_LEVELS, MSFT: WINDOW_STARTS_INSIDE });
+  const db = withWindowRows(state, { AAPL: WINDOW_LEVELS, MSFT: WINDOW_LISTED_INSIDE });
   const result = await runScan(db, highs, { ...OPTIONS, strict: true });
   assert.deepEqual(result.rows.map(({ symbol }) => symbol), ['AAPL']);
   assert.deepEqual(result.coverage.localSeries, { candidates: 1, evaluated: 1, complete: true });
-  assert.deepEqual(result.warnings, [STARTS_INSIDE_30D], 'disclosed, not refused');
+  assert.deepEqual(result.warnings, [LISTED_INSIDE_30D], 'disclosed, not refused');
+});
+
+test('a long-listed series the lake never deepened refuses a strict export', async () => {
+  const highs = query({ limit: 0, fieldFilters: [{ field: 'newHigh', operator: 'is', value: '30D' }] });
+  // Current and stored only from inside the window, but Yahoo lists it in 1995: never backfilled.
+  const db = withWindowRows(state, {
+    AAPL: WINDOW_LEVELS,
+    MSFT: { ...WINDOW_LISTED_INSIDE, first_trade_time: Date.UTC(1995, 1, 1, 14, 30) },
+  });
+  const interactive = await runScan(db, highs, OPTIONS);
+  assert.deepEqual(interactive.coverage.localSeries, { candidates: 2, evaluated: 1, complete: false });
+  assert.deepEqual(interactive.warnings, [
+    'Price high/low data (30D) is unavailable for 1 of 2 candidates because the requested daily history is missing or incomplete. Results are incomplete.',
+  ]);
+  await assert.rejects(
+    () => runScan(db, highs, { ...OPTIONS, strict: true }),
+    (error: Error) =>
+      error instanceof ScanUnavailableError && /unavailable for 1 of 2 candidates/.test(error.message),
+  );
+  // Without any marker the lake cannot tell, so the series stays incomplete too.
+  clearScannerRowCache();
+  await assert.rejects(
+    () =>
+      runScan(
+        withWindowRows(state, {
+          AAPL: WINDOW_LEVELS,
+          MSFT: { ...WINDOW_LISTED_INSIDE, first_trade_time: null },
+        }),
+        highs,
+        { ...OPTIONS, strict: true },
+      ),
+    /unavailable for 1 of 2 candidates/,
+  );
 });
 
 test('a stale window still refuses a strict export, without the permanent disclosure', async () => {
@@ -1276,20 +1311,20 @@ test('a stale window still refuses a strict export, without the permanent disclo
   state.metricsCount = state.baseRows.length;
   const highs = query({ limit: 0, fieldFilters: [{ field: 'newHigh', operator: 'is', value: '30D' }] });
   const db = withWindowRows(state, {
-    AAPL: WINDOW_LEVELS, MSFT: WINDOW_STARTS_INSIDE, NVDA: WINDOW_STALE,
+    AAPL: WINDOW_LEVELS, MSFT: WINDOW_LISTED_INSIDE, NVDA: WINDOW_STALE,
   });
   const interactive = await runScan(db, highs, OPTIONS);
   assert.deepEqual(interactive.coverage.localSeries, { candidates: 2, evaluated: 1, complete: false });
   assert.deepEqual(interactive.warnings, [
     'Price high/low data (30D) is unavailable for 1 of 2 candidates because the requested daily history is missing or incomplete. Results are incomplete.',
-    'The stored daily history of 1 of 3 candidates starts after the 30D window opens, so these conditions cannot match them.',
+    '1 of 3 candidates listed after the 30D window opened, so these conditions cannot match them.',
   ]);
   await assert.rejects(
     () => runScan(db, highs, { ...OPTIONS, strict: true }),
     (error: Error) =>
       error instanceof ScanUnavailableError &&
       /unavailable for 1 of 2 candidates/.test(error.message) &&
-      !/stored daily history/.test(error.message),
+      !/listed after/.test(error.message),
   );
 });
 
@@ -1299,14 +1334,14 @@ test('a preset row the snapshot left empty refuses a strict export only while it
   );
   const highs = query({ limit: 0, fieldFilters: [{ field: 'newHigh', operator: 'is', value: '1M' }] });
   const young = await runScan(
-    withWindowRows(state, { MSFT: WINDOW_STARTS_INSIDE }),
+    withWindowRows(state, { MSFT: WINDOW_LISTED_INSIDE }),
     highs,
     { ...OPTIONS, strict: true },
   );
   assert.deepEqual(young.rows.map(({ symbol }) => symbol), ['AAPL']);
   assert.deepEqual(young.coverage.localSeries, { candidates: 1, evaluated: 1, complete: true });
   assert.deepEqual(young.warnings, [
-    'The stored daily history of 1 of 2 candidates starts after the 1M window opens, so these conditions cannot match them.',
+    '1 of 2 candidates listed after the 1M window opened, so these conditions cannot match them.',
   ]);
 
   clearScannerRowCache();
@@ -2111,7 +2146,12 @@ test('an anchored VWAP band is answered from the average and its deviation', asy
     ...OPTIONS,
     strict: true,
   });
-  assert.deepEqual(requestedTechnicalKeys().sort(), ['VWAP.sd@Y', 'VWAP@Y', 'VWAPOK']);
+  assert.deepEqual(requestedTechnicalKeys().sort(), [
+    'FROMLISTING',
+    'VWAP.sd@Y',
+    'VWAP@Y',
+    'VWAPOK',
+  ]);
   assert.deepEqual(
     result.rows.map((row) => row.symbol),
     ['AAPL'],
@@ -2159,6 +2199,43 @@ test('a computed row with no value for its anchor is disclosed once per chip', a
     'VWAP Year 1D has no value for 1 of 2 candidates: their stored 1D history does not reach the start of the current year. The condition cannot match them.',
   ]);
   assert.equal(result.coverage.localSeries.complete, true, 'permanent absence is not a wait');
+});
+
+test('a computed daily row whose history the lake has not proven waits on the lake', async () => {
+  // MSFT's stored daily history starts inside the year, and the lake has not proven its listing
+  // starts there too, so its Year VWAP is missing for want of history.
+  state.technicals = {
+    AAPL: { 'VWAP@Y': 100, 'VWAP.sd@Y': 5, VWAPOK: 1, FROMLISTING: 1 },
+    MSFT: { VWAPOK: 1, FROMLISTING: 0 },
+  };
+  const request = query({ fieldFilters: [VWAP_YEAR_LOWER] });
+  const interactive = await runScan(fakeDb(state), request, OPTIONS);
+  assert.deepEqual(
+    interactive.rows.map((row) => row.symbol),
+    ['AAPL'],
+  );
+  assert.deepEqual(interactive.warnings, [
+    'Anchored VWAP values need daily history the lake does not hold yet for 1 of 2 candidates. Results are incomplete.',
+  ]);
+  assert.deepEqual(interactive.coverage.localSeries, {
+    candidates: 2,
+    evaluated: 1,
+    complete: false,
+  });
+  await assert.rejects(
+    () => runScan(fakeDb(state), request, { ...OPTIONS, strict: true }),
+    /need daily history the lake does not hold yet for 1 of 2/,
+  );
+
+  // A weekly chip has no such key: its tail is also cut by a read limit, so a gap stays permanent.
+  state.technicalReads = [];
+  const weekly = await runScan(
+    fakeDb(state),
+    query({ fieldFilters: [{ ...VWAP_YEAR_LOWER, timeframe: '1W' }] }),
+    OPTIONS,
+  );
+  assert.ok(!requestedTechnicalKeys().some((key) => key.startsWith('FROMLISTING')));
+  assert.ok(!weekly.warnings.some((warning) => warning.includes('lake does not hold yet')));
 });
 
 test('a Percentage band on Session reads only the bare key', async () => {

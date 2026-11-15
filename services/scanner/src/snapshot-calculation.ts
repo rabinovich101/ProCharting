@@ -5,6 +5,7 @@ import {
   scannerVolumeLevelSnapshotValues,
   scannerVolumeZoneSnapshotValues,
   scannerVwapSnapshotValues,
+  SCANNER_FROM_LISTING_KEY,
   type AutomaticTrendLineOptions,
   type Candle,
   type VolumeZoneOptions,
@@ -150,6 +151,12 @@ export const calculateSnapshotMetrics = (request: SnapshotCalculation): SeriesMe
   });
   Object.assign(metrics.values, vwap.values);
   Object.assign(metrics.previousValues, vwap.previousValues);
+  // The daily tail is the whole stored series, so whether it is the listing's whole history is
+  // exactly whether its VWAP periods may open on its first bar. Only here does a missing VWAP value
+  // follow from the lake's depth alone; a weekly or monthly tail is also cut by its read limit.
+  if (request.interval === '1d') {
+    metrics.values[SCANNER_FROM_LISTING_KEY] = request.isCompleteVwapHistory ? 1 : 0;
+  }
   // Auto trend lines, for every settings set a scan has registered. They live here rather
   // than in `computeSeriesMetrics` because each set reads its own window out of the tail
   // above, which is wider than the one the base metrics are computed from.

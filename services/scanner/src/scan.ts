@@ -872,10 +872,10 @@ const awaitsListingHistory = (row: ScannerRow, filter: ScannerFieldFilter): bool
  * One warning per VWAP chip that cannot match some rows the snapshot has already computed.
  *
  * Earnings on indices is its own sentence, because no amount of history would answer it. For the
- * rest, the rows counted are ready rows with no value: the listing is younger than the anchor's
- * current period (a Year it listed inside), the timeframe's stored history cannot reach it (a
- * Decade on 1-minute bars), or, for Earnings, no release date is known for them. A daily row that
- * waits on the lake's history (`awaitsListingHistory`) is incomplete instead, and not counted here.
+ * rest, the rows counted are ready rows with no value: the timeframe's stored history cannot reach
+ * the anchor's period (a Decade on 1-minute bars, a weekly read cut by its limit), or, for Earnings,
+ * no release date is known for them. A daily row that waits on the lake's history
+ * (`awaitsListingHistory`) is incomplete instead, and not counted here.
  */
 const describeUnreachableVwapFilters = (
   filters: readonly ScannerFieldFilter[],
@@ -1407,9 +1407,9 @@ export const runScan = async (
     if (options.strict) throw new ScanUnavailableError(message);
     warnings.push(message);
   }
-  // A computed row can still hold no value: the listing is younger than the anchor's period, the
-  // timeframe's history cannot reach it, or no earnings date is known. That is permanent, so it is
-  // said once per chip, never refused.
+  // A computed row can still hold no value: the timeframe's history cannot reach the anchor's
+  // period, or no earnings date is known. That is permanent, so it is said once per chip, never
+  // refused.
   warnings.push(
     ...new Set(describeUnreachableVwapFilters(vwapFilters, vwapCandidates, options.venue)),
   );

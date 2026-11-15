@@ -1,7 +1,6 @@
 import {
   AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS,
   SCANNER_ALGO_VERSION,
-  SCANNER_FROM_LISTING_KEY,
   getExchangePeriodKey,
   requiredTrendlineBars,
   type Candle,
@@ -351,11 +350,6 @@ export const drainSnapshotQueue = async (
           volumeZoneOptions,
           studies,
         });
-        // Only on the daily row does a missing VWAP value follow from the lake's depth alone; a
-        // weekly or monthly tail is also cut by its read limit.
-        if (metrics && unit.interval === '1d') {
-          metrics.values[SCANNER_FROM_LISTING_KEY] = dailyReachesListing ? 1 : 0;
-        }
         // Both rows of one symbol carry its source's stamps, which is how a reader tells a `2h`
         // row written beside its `1h` row from one left behind.
         const toRow = (key: SnapshotKey, computed: SeriesMetrics): SnapshotRow => ({
