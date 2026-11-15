@@ -766,7 +766,7 @@ export const yahooDotSuffixAlternative = (symbol: string): string | null => {
  * Yahoo's answer to a symbol it does not know, for any window. A known symbol asked about a window
  * before its listing answers `Bad Request` instead, so that never triggers a respelling.
  */
-class YahooSymbolNotFoundError extends Error {}
+export class YahooSymbolNotFoundError extends Error {}
 
 const isYahooSymbolNotFound = (body: string) => {
   try {
@@ -801,7 +801,11 @@ async function fetchYahooJson(
 
   if (!response.ok) {
     const message = `Stock data service request failed with ${response.status}.`;
-    throw isYahooSymbolNotFound(body) ? new YahooSymbolNotFoundError(message) : new Error(message);
+    const error = isYahooSymbolNotFound(body)
+      ? new YahooSymbolNotFoundError(message)
+      : new Error(message);
+    // The status rides on the error so a caller can tell a rate limit from an outage.
+    throw Object.assign(error, { status: response.status });
   }
 
   try {

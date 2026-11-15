@@ -45,6 +45,8 @@ const failedRequests = new Set<string>();
 const unknownToYahoo = new Set<string>();
 /** Answered as Yahoo answers a known symbol's pre-listing window: HTTP 400 with `Bad Request`. */
 const badRequests = new Set<string>();
+/** Requests that never answer within the fetch timeout. */
+const timedOutRequests = new Set<string>();
 /** Per-symbol `meta` fields laid over the defaults; an `undefined` value omits the key. */
 const metaOverrides = new Map<string, Record<string, number | string | undefined>>();
 /** Per-symbol hourly bar volumes, ahead of a daily fixture's `volume.bars` and the default. */
@@ -108,6 +110,9 @@ globalThis.fetch = (async (input) => {
   if (failedRequests.has(`${symbol}:${interval}`)) {
     return new Response('Provider unavailable', { status: 503 });
   }
+  if (timedOutRequests.has(`${symbol}:${interval}`)) {
+    throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+  }
   if (unknownToYahoo.has(symbol)) {
     const error = { code: 'Not Found', description: 'No data found, symbol may be delisted' };
     return new Response(JSON.stringify({ chart: { result: null, error } }), { status: 404 });
@@ -127,6 +132,7 @@ after(() => {
 });
 
 const { GET } = await import('../app/api/stocks/snapshots/route.ts');
+const { flushSnapshotFailureSummary } = await import('../app/api/stocks/snapshot-failures.ts');
 
 const snapshots = async (query: string) => {
   requestedUrls.length = 0;
@@ -364,7 +370,10 @@ test('a missing futures quote is rejected instead of substituting an older daily
   const response = await GET(
     new Request('https://app.example.test/api/stocks/snapshots?symbols=CL=F'),
   );
-  assert.equal(response.status, 502);
+  assert.equal(response.status, 404);
+  assert.deepEqual((await response.json()).unavailable, [
+    { symbol: 'CL=F', reason: 'no_quote_baseline' },
+  ]);
 });
 
 test('a quote without a provider timestamp carries no inferred quote or baseline time', async () => {
@@ -401,7 +410,10 @@ for (const [symbol, previousClose] of [
     const response = await GET(
       new Request(`https://app.example.test/api/stocks/snapshots?symbols=${symbol}`),
     );
-    assert.equal(response.status, 502);
+    assert.equal(response.status, 404);
+    assert.deepEqual((await response.json()).unavailable, [
+      { symbol, reason: 'no_quote_baseline' },
+    ]);
   });
 }
 
@@ -413,7 +425,10 @@ test('a last-price fallback cannot fabricate a zero-percent daily move', async (
   const response = await GET(
     new Request('https://app.example.test/api/stocks/snapshots?symbols=FALLBACK'),
   );
-  assert.equal(response.status, 502);
+  assert.equal(response.status, 404);
+  assert.deepEqual((await response.json()).unavailable, [
+    { symbol: 'FALLBACK', reason: 'no_quote_baseline' },
+  ]);
 });
 
 for (const [symbol, omitCandles] of [
@@ -902,4 +917,87 @@ test('an unknown dot key asks both spellings and is left out', async () => {
       .sort(),
     ['ZZQQX-B', 'ZZQQX-B', 'ZZQQX.B', 'ZZQQX.B'],
   );
+});
+
+const snapshotResponse = (symbols: string) =>
+  GET(new Request(`https://app.example.test/api/stocks/snapshots?symbols=${symbols}`));
+
+test('a symbol Yahoo does not know answers 404 naming the reason, not an outage', async () => {
+  unknownToYahoo.add('GONE');
+  const response = await snapshotResponse('GONE');
+  assert.equal(response.status, 404);
+  const body = await response.json();
+  assert.equal(body.error.code, 'NOT_FOUND');
+  assert.deepEqual(body.unavailable, [{ symbol: 'GONE', reason: 'not_found' }]);
+});
+
+test('a provider failure stays a 502, also beside a symbol that has no quote', async () => {
+  failedRequests.add('DOWN:60m');
+  unknownToYahoo.add('GONE2');
+  assert.equal((await snapshotResponse('DOWN')).status, 502);
+  assert.equal((await snapshotResponse('DOWN,GONE2')).status, 502);
+});
+
+test('the last in-process answer still wins over a 404', async (context) => {
+  context.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  assert.deepEqual(
+    (await snapshots('symbols=FLIP')).map((entry) => entry.symbol),
+    ['FLIP'],
+  );
+  unknownToYahoo.add('FLIP');
+  context.mock.timers.tick(16_000);
+  assert.deepEqual(
+    (await snapshots('symbols=FLIP')).map((entry) => entry.symbol),
+    ['FLIP'],
+  );
+});
+
+test('failed symbols are summarized in one warn line per window', async () => {
+  flushSnapshotFailureSummary();
+  unknownToYahoo.add('GONE3');
+  unknownToYahoo.add('GONE4');
+  failedRequests.add('DOWN2:60m');
+  timedOutRequests.add('SLOW:60m');
+  dailyFixtures.set('NOBASE', {
+    timestamps: dailyTimes.map((time) => Date.parse(time) / 1000),
+    closes: [303.25, 340.739990234375, 363.46],
+    price: 363.46,
+    previousClose: undefined,
+    timezone: 'America/New_York',
+  });
+  assert.equal((await snapshotResponse('GONE3')).status, 404);
+  assert.equal((await snapshotResponse('NOBASE')).status, 404);
+  assert.equal((await snapshotResponse('DOWN2,SLOW')).status, 502);
+  await snapshots('symbols=GONE4,AAPL');
+
+  const written: string[] = [];
+  const write = process.stderr.write;
+  process.stderr.write = ((chunk: string | Uint8Array) => {
+    written.push(String(chunk));
+    return true;
+  }) as typeof process.stderr.write;
+  let summary: Record<string, unknown> | null;
+  try {
+    summary = flushSnapshotFailureSummary();
+  } finally {
+    process.stderr.write = write;
+  }
+  assert.deepEqual(summary?.responses, { 200: 1, 404: 2, 502: 1 });
+  assert.deepEqual(summary?.failedSymbols, {
+    not_found: 2,
+    no_quote_baseline: 1,
+    upstream_error: 2,
+  });
+  assert.deepEqual(summary?.samples, {
+    not_found: ['GONE3', 'GONE4'],
+    no_quote_baseline: ['NOBASE'],
+    upstream_error: ['DOWN2', 'SLOW'],
+  });
+  assert.deepEqual(summary?.upstreamErrors, { http_503: 1, timeout: 1 });
+  const lines = written.join('').trim().split('\n').map((line) => JSON.parse(line));
+  assert.deepEqual(
+    lines.map((line) => [line.level, line.event]),
+    [['warn', 'stock_snapshot_failures']],
+  );
+  assert.equal(flushSnapshotFailureSummary(), null);
 });
