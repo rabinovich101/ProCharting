@@ -114,13 +114,13 @@ export const assessStockQuote = (
   };
 };
 
-const fetchJson = async (
+const request = async (
   url: URL,
   options: QuoteAuditOptions,
   headers?: Record<string, string>,
-): Promise<unknown> => {
+): Promise<Response> => {
   const timeout = AbortSignal.timeout(options.timeoutMs);
-  const response = await fetch(url, {
+  return fetch(url, {
     headers: {
       'user-agent': 'Mozilla/5.0 (compatible; ProCharting/1.0)',
       'cache-control': 'no-cache',
@@ -128,8 +128,40 @@ const fetchJson = async (
     },
     signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
   });
+};
+
+const fetchJson = async (
+  url: URL,
+  options: QuoteAuditOptions,
+  headers?: Record<string, string>,
+): Promise<unknown> => {
+  const response = await request(url, options, headers);
   if (!response.ok) throw new Error('quote_reference_request_failed');
   return response.json();
+};
+
+// The snapshot route's reasons for a symbol with no quote at all. Both are Yahoo's own answers
+// (an unknown symbol, or no regular price and official previous close) and repeat on every retry.
+const NOT_QUOTED_REASONS = new Set(['not_found', 'no_quote_baseline']);
+
+/**
+ * Symbols the snapshot route itself reports as having no quote: its 404 lists them under
+ * `unavailable`. Any other 404 (a wrong URL, a proxy page) names none.
+ */
+const readNotQuotedSymbols = (payload: unknown): Set<string> => {
+  const body = record(payload);
+  const entries = body?.unavailable;
+  if (record(body?.error)?.code !== 'NOT_FOUND' || !Array.isArray(entries)) return new Set();
+  return new Set(
+    entries.flatMap((value) => {
+      const entry = record(value);
+      return entry &&
+        typeof entry.symbol === 'string' &&
+        NOT_QUOTED_REASONS.has(String(entry.reason))
+        ? [entry.symbol]
+        : [];
+    }),
+  );
 };
 
 const loadCalendar = async (sessionDate: string, options: QuoteAuditOptions): Promise<string[]> => {
@@ -260,6 +292,8 @@ export const auditStockQuotes = async (
     throw new Error('Invalid stock snapshot URL.');
   }
   const leases: QuoteAuditLease[] = [];
+  // Leases of symbols the route says have no quote, held closed for the cooldown on release.
+  const heldLeases = new Set<QuoteAuditLease>();
   // Cover the entire bounded batch, including slow provider groups and database writes.
   // Expired ownership still cannot publish a late result: every write is fenced in SQL.
   const leaseMs = options.timeoutMs * (1 + 2 * Math.ceil(symbols.length / 2)) + 120_000;
@@ -274,11 +308,17 @@ export const auditStockQuotes = async (
     url.searchParams.delete('extended');
     let tickers: unknown[] = [];
     let snapshotAvailable = false;
+    let notQuoted = new Set<string>();
     try {
-      const payload = record(await fetchJson(url, options));
-      if (Array.isArray(payload?.tickers)) {
-        tickers = payload.tickers;
-        snapshotAvailable = true;
+      const response = await request(url, options);
+      if (response.status === 404) {
+        notQuoted = readNotQuotedSymbols(await response.json());
+      } else if (response.ok) {
+        const payload = record(await response.json());
+        if (Array.isArray(payload?.tickers)) {
+          tickers = payload.tickers;
+          snapshotAvailable = true;
+        }
       }
     } catch {
       // Transport details can contain credentials or provider bodies; persist only a reason.
@@ -292,8 +332,11 @@ export const auditStockQuotes = async (
           const entries = tickers.filter((entry) => record(entry)?.symbol === symbol);
           const quote = entries.length === 1 ? parseStockQuote(entries[0]) : null;
           let assessment: QuoteAssessment;
-          if (!snapshotAvailable) assessment = unavailable('snapshot_unavailable');
-          else if (!quote) assessment = unavailable('snapshot_provenance_unavailable');
+          if (!snapshotAvailable) {
+            assessment = unavailable(
+              notQuoted.has(symbol) ? 'snapshot_not_quoted' : 'snapshot_unavailable',
+            );
+          } else if (!quote) assessment = unavailable('snapshot_provenance_unavailable');
           else {
             try {
               const reference = await loadReference(quote, options);
@@ -305,6 +348,7 @@ export const auditStockQuotes = async (
           options.signal?.throwIfAborted();
           assessment.details.quoteTime = quote?.quoteTime ?? null;
           if (!(await persistQuoteAssessment(db, lease, assessment))) return;
+          if (options.notQuotedCooldownMs && notQuoted.has(symbol)) heldLeases.add(lease);
           if (assessment.status === 'healthy') summary.healthy += 1;
           else if (assessment.status === 'mismatch') summary.mismatched += 1;
           else summary.unavailable += 1;
@@ -314,6 +358,10 @@ export const auditStockQuotes = async (
     }
     return summary;
   } finally {
-    await Promise.allSettled(leases.map((lease) => releaseQuoteAudit(db, lease)));
+    await Promise.allSettled(
+      leases.map((lease) =>
+        releaseQuoteAudit(db, lease, heldLeases.has(lease) ? options.notQuotedCooldownMs : 0),
+      ),
+    );
   }
 };

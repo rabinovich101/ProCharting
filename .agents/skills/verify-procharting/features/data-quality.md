@@ -31,6 +31,12 @@ The private service monitors persisted OHLCV, daily quote consistency, and scann
 - The regression must flag ALAB's $363.46 / +19.85% response using September 18's
   $303.25 baseline and accept +6.67% against the calendar-verified September 21
   close of $340.74. Missing the exact prior close is unavailable evidence.
+- The snapshot route's own 404 for a symbol with no quote is unavailable with reason
+  `snapshot_not_quoted`, and a per-series audit holds that symbol's lease for 24 hours. An HTML
+  or bodyless 404, another symbol's entry, a transient reason and any 502 stay
+  `snapshot_unavailable` with no hold; the sentinel batch is never held (`quote-worker.test.mts`).
+  `quote-operations.test.mts` proves the hold in PostgreSQL: one issue row, a lease about 1 h out,
+  no second snapshot request.
 - Run `quote-operations.test.mts` with an owned empty
   `DATA_QUALITY_QUOTE_TEST_DATABASE_URL` named `data_quality_quote_test` and
   `DATA_QUALITY_BROWSER_TEST=1`. It uses real loopback snapshot/operations HTTP

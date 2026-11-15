@@ -3,7 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import { config } from '../src/config.ts';
 import type { AuditJob, AuditOutcome, WorkerState } from '../src/types.ts';
-import { QualityWorker } from '../src/worker.ts';
+import { QUOTE_NOT_QUOTED_COOLDOWN_MS, QualityWorker } from '../src/worker.ts';
 
 const eventually = async (check: () => boolean): Promise<void> => {
   const deadline = Date.now() + 2_000;
@@ -102,6 +102,7 @@ const fixture = (jobs: AuditJob[] = []) => {
 test('quote monitoring claims its configured lease and only successful work recovers its failure', async () => {
   const run = fixture();
   let attempts = 0;
+  const cooldowns: (number | undefined)[] = [];
   const worker = new QualityWorker(
     run.db as never,
     {
@@ -120,6 +121,7 @@ test('quote monitoring claims its configured lease and only successful work reco
         assert.equal(options.snapshotUrl, config.quoteSnapshotUrl);
         assert.deepEqual(options.symbols, ['ALAB']);
         assert.ok(options.signal);
+        cooldowns.push(options.notQuotedCooldownMs);
         if (attempts === 1) throw new Error('provider unavailable');
         if (attempts === 2) return { checked: 0, healthy: 0, mismatched: 0, unavailable: 0 };
         return { checked: 1, healthy: 0, mismatched: 0, unavailable: 1 };
@@ -143,6 +145,7 @@ test('quote monitoring claims its configured lease and only successful work reco
     run.allowQuoteClaim();
     await eventually(() => run.issues.get(key) === 'resolved');
     assert.equal(attempts, 3);
+    assert.deepEqual(cooldowns, [undefined, undefined, undefined], 'sentinels are never held back');
     assert.deepEqual(run.state.quoteAudit, {
       symbols: ['ALAB'],
       checked: 1,
@@ -172,6 +175,7 @@ test('daily stock tail quotes run after candle persistence and quote failure lea
   ];
   const run = fixture(jobs);
   const symbols: string[] = [];
+  const cooldowns: (number | undefined)[] = [];
   const worker = new QualityWorker(
     run.db as never,
     { ...config, quoteAuditEnabled: true, quoteSymbols: ['ALAB'], pollMs: 5 },
@@ -181,6 +185,7 @@ test('daily stock tail quotes run after candle persistence and quote failure lea
       scanner: async () => ({ checked: 0, queued: 0, issues: [], complete: true }),
       quotes: async (_db, options) => {
         symbols.push(...options.symbols);
+        cooldowns.push(options.notQuotedCooldownMs);
         assert.ok(run.saved.includes('IBM'));
         assert.ok(run.resolutions.includes('stocks:IBM:1d:tail'));
         throw new Error('quote endpoint down');
@@ -193,6 +198,7 @@ test('daily stock tail quotes run after candle persistence and quote failure lea
       () => run.state.completed === jobs.length && run.issues.has('service:quote-worker:IBM'),
     );
     assert.deepEqual(symbols, ['IBM']);
+    assert.deepEqual(cooldowns, [QUOTE_NOT_QUOTED_COOLDOWN_MS]);
     assert.equal(run.saved.length, jobs.length);
     assert.equal(run.state.failed, 1);
     assert.equal(run.issues.get('service:quote-worker:IBM'), 'open');

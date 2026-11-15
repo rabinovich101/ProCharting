@@ -22,11 +22,17 @@ export const claimQuoteAudit = async (
   return expiresAt ? { name, symbol, expiresAt } : null;
 };
 
-export const releaseQuoteAudit = async (db: Db, lease: QuoteAuditLease): Promise<void> => {
+/** Ends an owned claim. `holdMs` keeps the lease closed that long, so no audit can claim it. */
+export const releaseQuoteAudit = async (
+  db: Db,
+  lease: QuoteAuditLease,
+  holdMs = 0,
+): Promise<void> => {
   await db.query(
-    `update public.data_quality_leases set locked_until = clock_timestamp()
+    `update public.data_quality_leases
+     set locked_until = clock_timestamp() + $3::double precision * interval '1 millisecond'
      where name = $1 and locked_until = $2::timestamptz`,
-    [lease.name, lease.expiresAt],
+    [lease.name, lease.expiresAt, holdMs],
   );
 };
 

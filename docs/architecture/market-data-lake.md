@@ -602,12 +602,29 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
   provenance, and empty candle arrays with valid metadata are usable. `previousCloseTime` is set
   only when the preceding raw row closes at the official close. The snapshot cache is versioned.
   Watchlist and details share this return; extended-hours moves stay relative to the regular close.
+- A symbol fails for one of three reasons (`app/api/stocks/snapshot-failures.ts`). `not_found` is
+  Yahoo's `Not Found` on every spelling: delisted names, and dash keys such as `FTRA-U` that Yahoo
+  spells `-UN`, `-WT` or `-RI`. `no_quote_baseline` is a missing regular price or a missing or
+  non-positive official previous close. Yahoo serves many OTC listings it types `MUTUALFUND` only at
+  daily granularity, without `previousClose`, and rounds sub-penny quotes to `0`. Both repeat on
+  every retry. Anything else is `upstream_error` (timeout, network, another HTTP status, an
+  unreadable body). When every requested symbol fails and no in-process answer exists, the route
+  answers 404 `NOT_FOUND` with `unavailable: [{symbol, reason}]` if every failure is one of the
+  first two, and 502 otherwise, so only a provider that may answer on a retry reads as an outage.
+  Failed symbols are counted into one `stock_snapshot_failures` warn line per 15-minute window
+  (see [observability.md](observability.md)).
 - For US equities and ETFs the monitor checks the real snapshot response against the unadjusted
   Yahoo close of the prior session (named by Alpaca's calendar); missing evidence or an unresolved
   split basis is unavailable, never healthy. A leased five-minute pass covers the
   `DATA_QUALITY_QUOTE_SYMBOLS` sentinels; other stocks follow their daily tail audit. Mismatches and
   unavailable evidence share `service/quote_consistency/stocks`; only a verified healthy result
-  resolves it, and worker failures use separate keys. Evidence:
+  resolves it, and worker failures use separate keys. When the route's 404 names the audited
+  symbol as `not_found` or `no_quote_baseline`, the outcome is unavailable with reason
+  `snapshot_not_quoted`. A per-series audit then holds the symbol's `quote:stocks:<SYM>` lease for
+  24 hours (`QUOTE_NOT_QUOTED_COOLDOWN_MS`, `worker.ts`), so the session census, which re-promotes
+  some series every 20 minutes, cannot re-ask it on every candle audit. Any other 404 or 502 stays
+  `snapshot_unavailable` with no hold, and the sentinel pass is never held. Until 2026-11-15 these
+  symbols answered 502 and produced about 200 `api_response_failed` lines an hour. Evidence:
   `docs/verification/watchlist-percentage-audit.md`,
   `docs/verification/watchlist-percentage-browser-proof.md`. Limit: Yahoo and TradingView can
   differ in observation time, and rounded FX metadata can differ slightly.

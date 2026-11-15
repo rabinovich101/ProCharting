@@ -543,10 +543,12 @@ needs production access or a live session to confirm.
 
 ### Market data: lake and data-quality reliability
 
-- [ ] Find the source of the steady 200-270/h `api_response_failed` 502 UNAVAILABLE on
+- [x] Find the source of the steady 200-270/h `api_response_failed` 502 UNAVAILABLE on
   `/api/stocks/[resource]`. Plausible cause: a client polling a symbol that never resolves, since
   app/procharts/app/api/stocks/snapshots/route.ts returns 502 when every symbol fails. The app log
   keeps only the route label, and the Caddy access log needs sudo. Source: Finish Codex's health-watch investigation (2026-10-06).
+  Closed 2026-11-15: the data-quality quote audit asking for symbols Yahoo cannot quote. See
+  "Snapshots: a symbol with no quote answers 404" (2026-11-15).
 - [ ] Give data-quality's own `db.connect()` checkouts an `'error'` listener while they are held
   (`persistAuditedCandles` in `candle-audit.ts`, the advisory-lock session in `syncGitHubIssues`),
   as market-data's `logHeldClientErrors` does. A session terminated while one is held makes pg emit
