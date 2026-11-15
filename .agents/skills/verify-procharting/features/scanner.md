@@ -248,18 +248,31 @@ for "consolidation" finds it).
   `priceRange|<window>` export column), `test:mcp-scanner` (capabilities, sort pattern, the band in
   `scan_market` rows), and in `services/scanner` the custom-window enrichment and the
   custom-window chip beside a pending trend-line sweep (`scan.test.mts`).
-- **Cold custom windows (New high, New low and Price range alike):** a custom-window read that
-  outlasts the scan's 8 s pending budget answers 202 (`Price high/low data (30D) is being calculated
-  for N candidates. Retrying shortly.`), never 503. The grid keeps its loading rows and polls until
-  the shared read lands. An export first polls GET until the read lands, then sends one POST:
-  `scanner.spec.ts -g "custom-window exports prewarm"` expects `GET 1`, `GET 2` (both 202), `GET 3`,
-  `POST`. Service proof: `custom-price-extremes` (pending, a poll joining the running read and
-  re-reading only moved windows, an oversized request waiting), `scan.test.mts` (the shared budget)
-  and `price-extremes-postgres` (the history probe is a backward index scan under a `Limit`).
-  Live: `GET /api/scanner?assets=stocks&filters=[{"field":"percentOffHigh","operator":"lte","value":"50","length":"37D"}]`
-  with a period nobody has used answers 200, or 202 then 200 on a poll; the scanner log has no
-  `abandoned` line for it. Precomputed windows (1M, 3M, 6M, 52W, All) do not read candle ranges per
-  scan; a row the snapshot left without the window's levels costs one or two index probes.
+- **Cold custom windows (New high, New low and Price range alike):**
+  - **Pending answer.** A custom-window read that outlasts the scan's 8 s pending budget answers 202
+    (`Price high/low data (30D) is being calculated for N candidates. Retrying shortly.`) instead
+    of reaching the app's 20 s timeout. The exception is a request with more windows than the
+    cache holds (over 100,000, more than four custom periods over the whole universe). It waits for
+    its read as before, and over 20 s it still answers 503.
+  - **Grid.** It keeps its loading rows and polls until the shared read lands.
+  - **Export.** An export with any price high/low chip polls GET until the read lands, then sends
+    one POST. The export route waits out any remaining 202 within that POST.
+  - **e2e:** `scanner.spec.ts -g "prewarm with GET polls"` (a custom 50-week window and the 52-week
+    preset) expects `GET 1`, `GET 2` (both 202), `GET 3`, `POST`. `test:scanner-export`
+    (`scanner-export-route.test.mts`) pins the route's wait: one admission, two scans, 200.
+  - **Service proof:**
+    - `custom-price-extremes`: pending answer; a poll joining the running read and re-reading only
+      moved windows; an oversized request waiting; one pool connection left free; rounds cached
+      before a failure; a failure after the pending answer logged; windows held together for the
+      poll.
+    - `scan.test.mts`: the budget is shared with custom SNR levels.
+    - `price-extremes-postgres`: the history probe is a backward index scan under a `Limit`.
+  - **Live:**
+    `GET /api/scanner?assets=stocks&filters=[{"field":"percentOffHigh","operator":"lte","value":"50","length":"37D"}]`,
+    with a period nobody has used, answers 200, or 202 and then 200 on a poll. The scanner log has
+    no `abandoned` line for it.
+  - **Presets.** Precomputed windows (1M, 3M, 6M, 52W, All) do not read candle ranges per scan; a
+    row the snapshot left without the window's levels costs one or two index probes.
 - **Young listings (New high, New low and Price range alike):** a listing whose stored daily history
   starts after the window opens is left out, never "incomplete". The notice reads `The stored
   daily history of N of M candidates starts after the 30D window opens, so these conditions cannot

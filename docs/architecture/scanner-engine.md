@@ -213,16 +213,31 @@ monthly tiers need more daily history than a request reads) are precomputed per 
 - **Pending answer.** The extremes read therefore answers HTTP 202 (`ScannerPendingError`: "Price
   high/low data (30D) is being calculated for N candidates. Retrying shortly.") once the scan's
   pending budget passes, and runs on into the cache.
-  - The budget is `refinePendingAfterMs` (8 s), shared with refinement, so the two waits stay
-    inside the app's 20 s `SCANNER_TIMEOUT_MS`.
+  - The budget is `refinePendingAfterMs` (8 s). Refinement's custom SNR wait gets only what the
+    window read left of it, so those two waits stay inside the app's 20 s `SCANNER_TIMEOUT_MS`.
+    Refinement's other reads (slopes, levels, trend lines) have no pending bound.
+  - Queries per pool: at most four, and always one fewer than the pool's connections. Every scan on
+    the pool shares that limit. The VM's API pool has two connections, so it runs one window query
+    at a time. Extra batches wait in-process, where nothing times out. Inside pg-pool they would
+    fail at its 10 s connection timeout after the 202 had gone out, and the polls' own reads would
+    queue behind them.
   - The cache is per window, keyed (venue, symbol, period, `as_of`, `historyOnly`), with a 30 s TTL
-    and 100,000 windows. A poll joins reads still running and reads only windows whose key moved
-    (a new candidate, a new `as_of`).
+    and 100,000 windows. Each round of batches is cached as it lands, so a failed read loses only
+    its last round. A poll joins reads still running and reads only windows whose key moved (a new
+    candidate, a new `as_of`).
+  - When the read behind a pending answer lands, all that scan's windows get one more TTL together,
+    so the poll does not find an early part expired while a late part was read. The extension never
+    runs past five minutes from a window's own read (the browser's polling deadline). A read that
+    fails after its pending answer is logged ("custom price-window read failed after its pending
+    answer").
   - A request with more windows than the cache holds (more than four custom periods over the whole
-    universe) waits for its read instead.
-  - The browser already polls 202 (`fetchScannerPage`, 5-minute deadline). An export with a custom
-    window prewarms through those GET polls, as a custom SNR export does, so the strict export
-    POST reads the cache instead of answering 202 and spending one of the user's six exports.
+    universe) waits for its read instead. If that takes over 20 s it still ends in the app's 503.
+    Another scan's windows can also evict a scan's windows before its poll; that poll re-reads them.
+  - The browser already polls 202 (`fetchScannerPage`, 5-minute deadline). An export with any price
+    high/low chip prewarms through those GET polls, as a custom SNR export does: a preset's lake
+    check can answer 202 too. The export route then waits out a remaining 202 itself, polling every
+    2 s for up to 60 s inside the one quota slot it was admitted on, and passes on a 202 only after
+    that. It reads the access token after the prewarm, which can last minutes.
   - MCP `scan_market` returns the pending sentence as an error, so the agent calls again.
 
 ## Scan path: one filter evaluator

@@ -15,7 +15,12 @@ import {
   type ScannerRow,
 } from '../../../packages/scanner-core/src/index.ts';
 
-import { selectDailyExtremeWindows, type DailyExtremeRequest, type DbQueryExecutor } from './db.ts';
+import {
+  selectDailyExtremeWindows,
+  type DailyExtremeRequest,
+  type Db,
+  type DbQueryExecutor,
+} from './db.ts';
 import type { Venue } from './intervals.ts';
 import { ScannerPendingError } from './multi-timeframe-levels.ts';
 import type { RefineCoverage } from './refine.ts';
@@ -43,8 +48,18 @@ interface CustomExtremeResult {
   coverage: RefineCoverage;
 }
 
-/** Shared across concurrent scans, leaving the default six-connection pool room for other work. */
+/**
+ * The most custom-window queries one pool runs at once, shared by every scan on it. One connection
+ * always stays free for the scan's other reads. The VM's API pool has two: a query queued inside
+ * pg-pool fails after its 10 s connection timeout, while one waiting here has no timeout.
+ */
 const MAX_CUSTOM_QUERIES = 4;
+const customQueryCapacity = (db: DbQueryExecutor): number => {
+  const poolMax = (db as Partial<Pick<Db, 'options'>>).options?.max;
+  return typeof poolMax === 'number' && Number.isFinite(poolMax)
+    ? Math.max(1, Math.min(MAX_CUSTOM_QUERIES, poolMax - 1))
+    : MAX_CUSTOM_QUERIES;
+};
 const querySlots = new WeakMap<DbQueryExecutor, { active: number; waiting: Array<() => void> }>();
 
 const readCustomExtremeBatch = async (
@@ -54,7 +69,7 @@ const readCustomExtremeBatch = async (
 ) => {
   const slots = querySlots.get(db) ?? { active: 0, waiting: [] };
   querySlots.set(db, slots);
-  if (slots.active < MAX_CUSTOM_QUERIES) slots.active += 1;
+  if (slots.active < customQueryCapacity(db)) slots.active += 1;
   else await new Promise<void>((resolve) => slots.waiting.push(resolve));
   try {
     return await selectDailyExtremeWindows(db, venue, requests);
@@ -72,12 +87,23 @@ export const SCANNER_CUSTOM_EXTREME_CACHE_TTL_MS = 30_000;
  */
 export const SCANNER_CUSTOM_EXTREME_CACHE_WINDOWS = 100_000;
 /**
+ * How long a scan that answered "being calculated" can keep its windows for the polls after it,
+ * counted from each window's read: the browser's polling deadline.
+ */
+const HELD_FOR_POLL_MAX_AGE_MS = 5 * 60_000;
+/**
  * What the lake answered for one window: its levels; `unreachable` when the stored daily history
  * starts after the window opens; null when the window is missing or incomplete, or when a
  * history-only request found the history reaching it.
  */
 type WindowReading = { high: number; low: number } | 'unreachable' | null;
-type WindowReadingsByKey = Map<string, WindowReading>;
+interface WindowEntry {
+  /** When the read that produced the reading landed. */
+  readAt: number;
+  expiresAt: number;
+  reading: WindowReading;
+}
+type WindowEntries = Map<string, WindowEntry>;
 /** What the lake answered for one set of window requests. */
 interface WindowReadings {
   /** Each symbol's levels for its complete custom windows, keyed as the rows' technicals are. */
@@ -86,8 +112,8 @@ interface WindowReadings {
   unreachable: Map<string, Set<ScannerExtremePeriod>>;
 }
 interface ExtremeCache {
-  entries: Map<string, { expiresAt: number; reading: WindowReading }>;
-  pending: Map<string, Promise<WindowReadingsByKey>>;
+  entries: WindowEntries;
+  pending: Map<string, Promise<WindowEntries>>;
 }
 let extremeCaches = new WeakMap<DbQueryExecutor, ExtremeCache>();
 
@@ -96,42 +122,69 @@ export const clearScannerCustomExtremeCache = (): void => {
   extremeCaches = new WeakMap();
 };
 
+const cacheFor = (db: DbQueryExecutor): ExtremeCache => {
+  const cache = extremeCaches.get(db) ?? { entries: new Map(), pending: new Map() };
+  extremeCaches.set(db, cache);
+  return cache;
+};
+
+/** Drops the least recently used windows past the cache's capacity. */
+const trimCache = (cache: ExtremeCache): void => {
+  while (cache.entries.size > SCANNER_CUSTOM_EXTREME_CACHE_WINDOWS) {
+    const oldest = cache.entries.keys().next().value;
+    if (oldest === undefined) break;
+    cache.entries.delete(oldest);
+  }
+};
+
 const windowKey = (
   venue: Venue,
   { symbol, period, asOf, historyOnly }: DailyExtremeRequest,
 ): string => JSON.stringify([venue, symbol, period, asOf, historyOnly === true]);
 
+/**
+ * Reads the windows a round of batches at a time and hands each round's readings to `onRound` as
+ * it lands, so a later failure loses only the round that failed.
+ */
 const loadWindowReadings = async (
   db: DbQueryExecutor,
   venue: Venue,
   requests: readonly DailyExtremeRequest[],
   requestedConcurrency: number,
-): Promise<WindowReadingsByKey> => {
-  const readings: WindowReadingsByKey = new Map(
-    requests.map((request) => [windowKey(venue, request), null]),
-  );
+  onRound: (readings: ReadonlyMap<string, WindowReading>) => void,
+): Promise<void> => {
   // Bound each database result and the number of simultaneous range reads, never the universe.
   const batchSize = 500;
-  const concurrency = Math.max(1, Math.min(MAX_CUSTOM_QUERIES, Math.floor(requestedConcurrency)));
+  const concurrency = Math.max(
+    1,
+    Math.min(customQueryCapacity(db), Math.floor(requestedConcurrency)),
+  );
   for (let offset = 0; offset < requests.length; offset += batchSize * concurrency) {
-    const batches = [];
+    const batches: Array<readonly DailyExtremeRequest[]> = [];
     for (let worker = 0; worker < concurrency; worker += 1) {
       const start = offset + worker * batchSize;
       const batch = requests.slice(start, start + batchSize);
-      if (batch.length > 0) {
-        batches.push(
-          readCustomExtremeBatch(db, venue, batch).then((result) => ({ batch, result })),
-        );
-      }
+      if (batch.length > 0) batches.push(batch);
     }
-    for (const { batch, result } of await Promise.all(batches)) {
+    const settled = await Promise.allSettled(
+      batches.map((batch) => readCustomExtremeBatch(db, venue, batch)),
+    );
+    const readings = new Map<string, WindowReading>();
+    let failure: { reason: unknown } | undefined;
+    settled.forEach((outcome, index) => {
+      if (outcome.status === 'rejected') {
+        failure ??= { reason: outcome.reason };
+        return;
+      }
+      const batch = batches[index];
       const keys = new Map(
         batch.map((request) => [
           JSON.stringify([request.symbol, request.period]),
           windowKey(venue, request),
         ]),
       );
-      for (const entry of result) {
+      for (const request of batch) readings.set(windowKey(venue, request), null);
+      for (const entry of outcome.value) {
         const key = keys.get(JSON.stringify([entry.symbol, entry.period]));
         if (key === undefined) continue;
         if (entry.startsInsideWindow) {
@@ -153,30 +206,31 @@ const loadWindowReadings = async (
           continue;
         readings.set(key, { high: entry.high, low: entry.low });
       }
-    }
+    });
+    onRound(readings);
+    if (failure) throw failure.reason;
   }
-  return readings;
 };
 
 /**
  * Readings are cached per window, keyed by symbol, period and the row's snapshot time, so paging,
  * percentage edits and the polls after a "being calculated" answer reuse them. A request reads
  * only the windows it does not hold and joins reads already running for the rest, so a poll whose
- * candidates or snapshot times moved does not start the whole read again. Timestamp keys
- * invalidate new bars at once; the short TTL also catches same-timestamp candle repairs.
+ * candidates or snapshot times moved does not start the whole read again. Each round of a read is
+ * cached as it lands. Timestamp keys invalidate new bars at once; the short TTL also catches
+ * same-timestamp candle repairs.
  */
 const cachedWindowReadings = (
   db: DbQueryExecutor,
   venue: Venue,
   requests: readonly DailyExtremeRequest[],
   concurrency: number,
-): Promise<WindowReadingsByKey> => {
-  const found: WindowReadingsByKey = new Map();
+): Promise<WindowEntries> => {
+  const found: WindowEntries = new Map();
   if (requests.length === 0) return Promise.resolve(found);
-  const cache = extremeCaches.get(db) ?? { entries: new Map(), pending: new Map() };
-  extremeCaches.set(db, cache);
+  const cache = cacheFor(db);
   const now = Date.now();
-  const reads = new Set<Promise<WindowReadingsByKey>>();
+  const reads = new Set<Promise<WindowEntries>>();
   const missing: DailyExtremeRequest[] = [];
   for (const request of requests) {
     const key = windowKey(venue, request);
@@ -185,7 +239,7 @@ const cachedWindowReadings = (
       cache.entries.delete(key);
       if (cached.expiresAt > now) {
         cache.entries.set(key, cached);
-        found.set(key, cached.reading);
+        found.set(key, cached);
         continue;
       }
     }
@@ -195,20 +249,26 @@ const cachedWindowReadings = (
   }
   if (missing.length > 0) {
     const missingKeys = missing.map((request) => windowKey(venue, request));
-    const read = loadWindowReadings(db, venue, missing, concurrency)
-      .then((readings) => {
-        const expiresAt = Date.now() + SCANNER_CUSTOM_EXTREME_CACHE_TTL_MS;
+    const landed: WindowEntries = new Map();
+    const read: Promise<WindowEntries> = loadWindowReadings(
+      db,
+      venue,
+      missing,
+      concurrency,
+      (readings) => {
+        const readAt = Date.now();
+        const expiresAt = readAt + SCANNER_CUSTOM_EXTREME_CACHE_TTL_MS;
         for (const [key, reading] of readings) {
+          const entry = { readAt, expiresAt, reading };
+          landed.set(key, entry);
           cache.entries.delete(key);
-          cache.entries.set(key, { expiresAt, reading });
+          cache.entries.set(key, entry);
+          if (cache.pending.get(key) === read) cache.pending.delete(key);
         }
-        while (cache.entries.size > SCANNER_CUSTOM_EXTREME_CACHE_WINDOWS) {
-          const oldest = cache.entries.keys().next().value;
-          if (oldest === undefined) break;
-          cache.entries.delete(oldest);
-        }
-        return readings;
-      })
+        trimCache(cache);
+      },
+    )
+      .then(() => landed)
       .finally(() => {
         for (const key of missingKeys) {
           if (cache.pending.get(key) === read) cache.pending.delete(key);
@@ -219,11 +279,35 @@ const cachedWindowReadings = (
   }
   if (reads.size === 0) return Promise.resolve(found);
   return Promise.all(reads).then((results) => {
-    for (const readings of results) {
-      for (const [key, reading] of readings) found.set(key, reading);
+    for (const entries of results) {
+      for (const [key, entry] of entries) found.set(key, entry);
     }
     return found;
   });
+};
+
+/**
+ * Keeps a scan's windows together for the poll after its "being calculated" answer. Its reads land
+ * at different times, and without this the TTL can expire one part while another is still read, so
+ * every poll would find a part missing. No reading is held longer than `HELD_FOR_POLL_MAX_AGE_MS`
+ * after its own read, and a newer reading of a window is never replaced by an older one.
+ */
+const holdWindowsForPoll = (db: DbQueryExecutor, entries: WindowEntries): void => {
+  const cache = cacheFor(db);
+  const now = Date.now();
+  for (const [key, entry] of entries) {
+    const current = cache.entries.get(key);
+    const held = current && current.readAt > entry.readAt ? current : entry;
+    const expiresAt = Math.min(
+      now + SCANNER_CUSTOM_EXTREME_CACHE_TTL_MS,
+      held.readAt + HELD_FOR_POLL_MAX_AGE_MS,
+    );
+    if (!current || current.expiresAt < expiresAt) {
+      cache.entries.delete(key);
+      cache.entries.set(key, { ...held, expiresAt });
+    }
+  }
+  trimCache(cache);
 };
 
 /** Settles with `work`, or rejects with `pending()` once `afterMs` passes. `work` runs on. */
@@ -311,24 +395,29 @@ export const enrichScannerCustomExtremes = async (
   }
 
   const read = cachedWindowReadings(db, options.venue, requests, options.concurrency);
+  // Once the scan has answered "being calculated", nobody waits on the read: its failure is logged
+  // here, and when it lands its windows are held together for the poll.
+  const pendingAnswer = (): ScannerPendingError => {
+    void read.then(
+      (entries) => holdWindowsForPoll(db, entries),
+      (error: unknown) =>
+        console.error('[scanner] custom price-window read failed after its pending answer:', error),
+    );
+    return new ScannerPendingError(
+      `Price high/low data (${[...new Set(requests.map(({ period }) => period))].join(', ')}) is being calculated for ${candidates.length} candidates. Retrying shortly.`,
+    );
+  };
   // The poll after a pending answer is served from the cache, so a request larger than the cache
   // waits for its read instead.
   const byWindow = await waitUnlessAborted(
     options.pendingAfterMs === undefined || requests.length > SCANNER_CUSTOM_EXTREME_CACHE_WINDOWS
       ? read
-      : settleOrPending(
-          read,
-          options.pendingAfterMs,
-          () =>
-            new ScannerPendingError(
-              `Price high/low data (${[...new Set(requests.map(({ period }) => period))].join(', ')}) is being calculated for ${candidates.length} candidates. Retrying shortly.`,
-            ),
-        ),
+      : settleOrPending(read, options.pendingAfterMs, pendingAnswer),
     options.signal,
   );
   const readings: WindowReadings = { levels: new Map(), unreachable: new Map() };
   for (const request of requests) {
-    const reading = byWindow.get(windowKey(options.venue, request));
+    const reading = byWindow.get(windowKey(options.venue, request))?.reading;
     if (reading === 'unreachable') {
       const unreachable = readings.unreachable.get(request.symbol) ?? new Set();
       unreachable.add(request.period);

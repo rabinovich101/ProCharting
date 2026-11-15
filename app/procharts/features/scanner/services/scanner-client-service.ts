@@ -2,8 +2,9 @@ import 'client-only';
 
 import {
   SCANNER_MULTI_TIMEFRAME_PERIOD_DEFAULT,
-  collectScannerCustomExtremePeriods,
   collectScannerMultiTimeframeLevelRequests,
+  isScannerExtremeField,
+  isScannerFieldFilterActive,
   type ScannerFilterState,
   type ScannerResponse,
   type ScannerTableView,
@@ -89,7 +90,8 @@ export async function fetchScannerPage(
 }
 
 interface DownloadScannerExportOptions {
-  accessToken: string;
+  /** Read after any prewarm, which can poll for minutes: a token read before it may expire. */
+  getAccessToken: () => Promise<string | undefined>;
   columns: ScannerTableColumn[];
   filters: ScannerFilterState;
   format: ScannerExportFormat;
@@ -105,7 +107,7 @@ const scannerExportFilename = (response: Response, format: ScannerExportFormat) 
 };
 
 export async function downloadScannerExport({
-  accessToken,
+  getAccessToken,
   columns,
   filters,
   format,
@@ -117,13 +119,19 @@ export async function downloadScannerExport({
     collectScannerMultiTimeframeLevelRequests(filters.fieldFilters).some(
       ({ period }) => period !== Number(SCANNER_MULTI_TIMEFRAME_PERIOD_DEFAULT),
     ) ||
-    collectScannerCustomExtremePeriods(filters.fieldFilters).length > 0
+    (filters.fieldFilters ?? []).some(
+      (filter) => isScannerExtremeField(filter.field) && isScannerFieldFilterActive(filter),
+    )
   ) {
-    // Custom SNR levels and custom price high/low windows can answer 202 while they are read.
-    // GET polls share that full-universe calculation without spending the export POST quota.
+    // Custom SNR levels and price high/low windows (custom ones, and the lake check behind a preset
+    // a row lacks) can answer 202 while they are read. GET polls share that full-universe read
+    // without spending the export POST quota.
     await fetchScannerPage(filters, 0, signal);
   }
   signal.throwIfAborted();
+  const accessToken = await getAccessToken();
+  signal.throwIfAborted();
+  if (!accessToken) throw new Error('Log in again to export scanner results.');
   const response = await fetch(`/api/scanner/export/${format}`, {
     body: JSON.stringify({
       columns: serializeScannerExportColumns(columns),

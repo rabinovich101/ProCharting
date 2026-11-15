@@ -19087,8 +19087,10 @@ ask the owner before building a 202 answer or precomputing more windows. Branch
 - [x] Tests: unit (pending, poll rejoin, moved `as_of`, oversized request, capacity), scan wiring,
       Postgres plan shape; mutation-checked.
 - [x] Docs: `scanner-engine.md`, `ARCHITECTURE.md`, verify feature map.
-- [ ] e2e (`scanner.spec.ts` export prewarm, SNR pending specs), review, PR, merge after #718,
-      production check.
+- [x] e2e (`scanner.spec.ts` export prewarm, SNR pending specs).
+- [x] Adversarial review (4 reviewers, a skeptic per finding): 11 confirmed, 2 refuted; all 11
+      fixed or documented (below).
+- [ ] PR, CI, merge, production check.
 
 ## Review
 
@@ -19114,7 +19116,25 @@ ask the owner before building a 202 answer or precomputing more windows. Branch
   requests. The cache key includes `historyOnly`.
 - **Export path.** Without a change, a custom-window export would have gone straight to the strict
   POST, failed once with "still being prepared" and spent one of six exports per 5 minutes. It now
-  prewarms through GET polls, as custom SNR exports do.
+  prewarms through GET polls for any price high/low chip, as custom SNR exports do. The route then
+  waits out a remaining 202 for up to 60 s inside its one quota slot, and the access token is read
+  after the prewarm.
+- **Review round (2026-11-15).** The main finding: the VM's API pool has 2 connections and the read
+  sent 4 queries. The queued ones failed at pg-pool's 10 s connection timeout after the 202. The
+  failure was swallowed, the read kept nothing, and every poll restarted it. Fixed:
+  - at most one query fewer than the pool's connections, shared by every scan (1 on the VM);
+  - each round cached as it lands;
+  - a failure after the pending answer logged;
+  - a pending scan's windows held together for the poll, at most five minutes past their read, so
+    windows read more than a TTL apart no longer livelock the poll.
+  Also fixed:
+  - the preset prewarm;
+  - the token timing;
+  - the route wait;
+  - docs that overclaimed (the budget bounds only the custom SNR wait; an oversized request can
+    still answer 503);
+  - a test whose fail-safe could hide its regression on a slow runner.
+  Each new test was mutation-checked.
 - **Suites.** `services/scanner` `npm test` with every Postgres suite on `postgres:15-alpine`
   (tmpfs; the local Docker disk is full): 1051 pass, 0 fail, 2 skipped (a 2h-row and an S/R Vol
   registry suite whose database URLs were not set). `tsc` build clean. App `tsc --noEmit` clean;

@@ -21,6 +21,7 @@ import {
   ScanValidationError,
 } from '../src/scan.ts';
 import { clearProScriptSignalSettingsCache } from '../src/proscript-signals.ts';
+import { clearScannerRefineCache } from '../src/refine.ts';
 import { clearTrendlineSettingsCache } from '../src/trendline-settings.ts';
 import { clearVolumeZoneSettingsCache } from '../src/volume-zone-settings.ts';
 import { config } from '../src/config.ts';
@@ -1345,6 +1346,62 @@ test('a custom-window read that outlasts the pending budget answers pending, the
   assert.equal(polled.total, 2);
   assert.deepEqual(polled.coverage.localSeries, { candidates: 2, evaluated: 2, complete: true });
   assert.equal(windowReads, 1, 'the poll is served by the read the first request started');
+});
+
+test('the custom-window read and custom SNR levels share one pending budget', async (context) => {
+  // The window read spends 7.9 s of the 8 s budget (on a mocked clock) and the custom SNR history
+  // read never lands. Shared, the budget leaves the SNR wait 100 ms; a fresh 8 s for refinement
+  // would outlast the fail-safe below, which lets the scan finish instead of answering pending.
+  clearScannerRefineCache();
+  state.baseRows = state.baseRows.map((row) => ({ ...row, close: 133 }));
+  let now = Date.now();
+  context.mock.method(Date, 'now', () => now);
+  let releaseHistory = (): void => {};
+  const historyHeld = new Promise<void>((resolve) => {
+    const failSafe = setTimeout(resolve, 3_000);
+    releaseHistory = () => {
+      clearTimeout(failSafe);
+      resolve();
+    };
+  });
+  const db = {
+    query: async (text: string, params: unknown[] = []) => {
+      if (text.includes('as windows(symbol, period, as_of, opened')) {
+        now += 7_900;
+        const symbols = params[1] as string[];
+        const periods = params[2] as string[];
+        return {
+          rows: symbols.map((symbol, index) => ({
+            symbol, period: periods[index], high: 200, low: 100, complete: true,
+          })),
+        };
+      }
+      if (text.includes('market_candle_revisions')) return { rows: [{ revision: 1 }] };
+      if (text.includes('cross join lateral')) {
+        await historyHeld;
+        return { rows: [] };
+      }
+      return fakeDb(state).query(text, params);
+    },
+  } as never;
+  const both = query({
+    limit: 0,
+    fieldFilters: [
+      { field: 'percentAboveLow', operator: 'between', value: '30', valueTo: '35', length: '50W' },
+      { field: 'srMultiTimeframeSupportDistance', operator: 'between', value: '0', valueTo: '2', length: '35' },
+    ] as never,
+  });
+  const started = performance.now();
+  try {
+    await assert.rejects(
+      () => runScan(db, both, { ...OPTIONS, refinePendingAfterMs: 8_000 }),
+      ScannerPendingError,
+    );
+    assert.ok(performance.now() - started < 2_000, 'refinement waited only the budget left');
+  } finally {
+    releaseHistory();
+    clearScannerRefineCache();
+  }
 });
 
 const withSnrHistory = (base: FakeState, missing: string[] = []) =>
