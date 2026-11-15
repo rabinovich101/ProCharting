@@ -602,7 +602,7 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
   provenance, and empty candle arrays with valid metadata are usable. `previousCloseTime` is set
   only when the preceding raw row closes at the official close. The snapshot cache is versioned.
   Watchlist and details share this return; extended-hours moves stay relative to the regular close.
-- A symbol fails for one of three reasons (`app/api/stocks/snapshot-failures.ts`). `not_found` is
+- A symbol fails for one of three reasons (`app/procharts/app/api/stocks/snapshot-failures.ts`). `not_found` is
   Yahoo's `Not Found` on every spelling: delisted names, and dash keys such as `FTRA-U` that Yahoo
   spells `-UN`, `-WT` or `-RI`. `no_quote_baseline` is a missing regular price or a missing or
   non-positive official previous close. Yahoo serves many OTC listings it types `MUTUALFUND` only at

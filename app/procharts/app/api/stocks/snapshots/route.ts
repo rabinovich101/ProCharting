@@ -198,9 +198,10 @@ export async function GET(request: Request) {
       (result): result is PromiseFulfilledResult<Ticker24Entry> => result.status === 'fulfilled',
     )
     .map((result) => result.value);
-  const failures = results.flatMap((result, index) =>
-    result.status === 'rejected' ? [describeSnapshotFailure(symbols[index]!, result.reason)] : [],
-  );
+  const failures = symbols.flatMap((symbol, index) => {
+    const result = results[index];
+    return result?.status === 'rejected' ? [describeSnapshotFailure(symbol, result.reason)] : [];
+  });
 
   if (extended) await attachExtendedQuotes(entries, now);
 

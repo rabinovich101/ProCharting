@@ -104,7 +104,8 @@ Legend only: watchlist rows read the quote plane, which stays correct. Tests:
   answer is 404 `NOT_FOUND` listing `unavailable: [{symbol, reason}]` when every failure is
   Yahoo's own `not_found` or `no_quote_baseline`, and 502 when any failure is an
   `upstream_error`; see [market-data-lake.md](market-data-lake.md#daily-quote-baseline-and-integrity).
-  Clients treat both like any non-OK answer and keep their last quote. Every
+  The web watchlist, the details widget and the native watchlist treat both like any non-OK answer
+  and keep their last quote; the data-quality quote audit reads the 404's `unavailable` list. Every
   response carries `session` (watchlist row glyphs read it); `extendedChangePercent` (the move, not
   the price) only under `extended=1`; a failed extended lookup drops only the extended fields.
 - `highPrice`, `lowPrice`, `volume`, `quoteVolume` are `null` instead of Yahoo's placeholder `0`.
