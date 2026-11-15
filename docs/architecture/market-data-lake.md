@@ -601,7 +601,7 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
   A missing official baseline fails the symbol; a failed daily-provenance fetch only drops
   provenance, and empty candle arrays with valid metadata are usable. `previousCloseTime` is set
   only when the preceding raw row closes at the official close. On a dividend's ex-date Yahoo's
-  official close is the prior close less the dividend (HON on 2026-11-13: 223.45 − 0.70 = 222.75),
+  official previous close is the prior close less the dividend (HON on 2026-11-13: 223.45 − 0.70 = 222.75),
   so the time stays null until the next session trades. The snapshot cache is versioned.
   Watchlist and details share this return; extended-hours moves stay relative to the regular close.
 - A symbol fails for one of three reasons (`app/procharts/app/api/stocks/snapshot-failures.ts`). `not_found` is
@@ -620,8 +620,10 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
   split basis is unavailable, never healthy. A leased five-minute pass covers the
   `DATA_QUALITY_QUOTE_SYMBOLS` sentinels; other stocks follow their daily tail audit, at most once
   per `DATA_QUALITY_RECHECK_MS` per symbol, counted between candle audit starts (`auditSeriesQuote`,
-  `worker.ts`). The live lane re-audits a charted series' candles every 15 to 25 seconds, while the
-  ordinary recheck and the census start a series' audits at least that far apart. Mismatches and
+  `worker.ts`). A healthy series' ordinary recheck and a census promotion start its candle audits at
+  least `DATA_QUALITY_RECHECK_MS` apart and always reach the quote; sooner turns skip it: the live
+  lane's (a charted series every 15 to 25 seconds), a failing audit's backoff retries and a forced
+  re-queue. Mismatches and
   unavailable evidence share `service/quote_consistency/stocks`; only a verified healthy result
   resolves it, and worker failures use separate keys. When the route's 404 names the audited
   symbol as `not_found` or `no_quote_baseline`, the outcome is unavailable with reason

@@ -202,8 +202,9 @@ export class QualityWorker {
   private historyTurn = 0;
 
   /**
-   * Per symbol, the start of the candle audit whose quote audit last completed. One entry per
-   * audited stock, so the stock catalogue bounds it; a restart costs one extra audit per symbol.
+   * Per symbol, the start of the candle audit whose quote audit last completed or found the symbol
+   * held. One entry per audited stock, so the stock catalogue bounds it. A restart empties it, so a
+   * symbol audited within the interval before the restart can be audited once more.
    */
   private readonly quoteCheckedAt = new Map<string, number>();
 
@@ -399,10 +400,11 @@ export class QualityWorker {
   /**
    * A daily stock's quote audit after its candle audit, at most once per `recheckMs`.
    *
-   * The live lane re-audits a charted series' candles about every 15 seconds, and a quote's
-   * baseline changes once a session. The interval is counted between candle audit starts, which
-   * the ordinary recheck and the session census space at least `recheckMs` apart, so only the
-   * live lane's extra turns skip the quote.
+   * A quote's baseline changes once a session. The interval is counted between candle audit
+   * starts. A healthy or repaired series' ordinary recheck and a session census promotion start
+   * its candle audits at least `recheckMs` apart, so they always reach the quote. Turns that come
+   * sooner skip it: the live lane's, which re-audits a charted series every 15 to 25 seconds, a
+   * failed or concurrent-change audit's backoff retries, and a forced re-queue.
    */
   private async auditSeriesQuote(job: AuditJob, candleStartedAt: number): Promise<void> {
     if (

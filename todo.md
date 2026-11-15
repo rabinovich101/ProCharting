@@ -19287,16 +19287,19 @@ Found while verifying #723: HON alone logged about 150 `quote_audit` warns an ho
   close is 222.75 = 223.45 (the 11-12 raw close) − 0.70, so the snapshot route's documented rule
   leaves `previousCloseTime` null and the audit ends `snapshot_provenance_unavailable`. MMM shows
   the same (186.24 − 0.78 = 185.46); GE, with no dividend, is dated. Not a defect: the audit
-  compares unadjusted closes, and the time is dated again once Monday's session trades. On
-  2026-11-14 nothing charted HON, so it was audited at the ordinary cadence.
+  compares unadjusted closes, and the time is dated again once Monday's session trades. HON was
+  not a repeater on 2026-11-14, which fits a chart opened later; the logs no longer reach back to
+  show it.
 - **Fix.** The worker keeps, per symbol, the start of the candle audit whose quote audit last
   completed. It skips the quote audit until `DATA_QUALITY_RECHECK_MS` (15 min) has passed between
-  candle audit starts. The ordinary recheck (`next_check_at` = completion + recheck) and the census
-  (`checked_at` older than the recheck) start a series' audits at least that far apart, so only the
-  live lane's extra turns are skipped. A failed or refused audit starts no interval. The check
-  comes before the hold read, so no database work runs inside the interval. Unchanged: the live
-  lane itself (one 8-day provider request per candle audit, by design), the #723 hold, and the
-  snapshot route.
+  candle audit starts. A healthy or repaired series' ordinary recheck (`next_check_at` is the
+  completion plus the recheck) and a census promotion (`checked_at` older than the recheck) start
+  its audits at least that far apart, so they always reach the quote. Sooner turns skip it: the live
+  lane's, a failed or concurrent-change audit's backoff retries (30 s doubling), and a forced
+  re-queue. A failed or refused quote audit starts no interval. The check comes before the hold
+  read, so no database work runs inside the interval. Unchanged: the live lane itself (by design;
+  each candle audit is a Yahoo 8-day chart request plus Alpaca calendar and SIP requests), the #723
+  hold, and the snapshot route.
 - **Verification.**
   - data-quality `npm test`: 103 tests, 0 failures, 14 skipped (database-gated). `tsc` clean.
   - Mutation check: without the interval check, the new live-lane test fails (4 quote audits, not 3).

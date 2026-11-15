@@ -19,12 +19,16 @@ The default five-minute pass checks ALAB and 18 other liquid stock/ETF sentinels
 Eligible non-sentinel `stocks/1d/tail` jobs audit their quote after completing the
 existing candle audit. Those checks follow the candle queue's measured backlog and
 deferral; the five-minute setting is not a universe-wide coverage guarantee. A
-symbol's quote is audited at most once per `DATA_QUALITY_RECHECK_MS`, counted
-between candle audit starts. The live lane re-audits a charted series' candles
-every 15 to 25 seconds; its quote waits for the interval. The ordinary recheck and
-the session census start a series' audits at least that far apart, so neither loses
-a quote audit. The interval is kept in memory, so a restart costs one extra audit
-per symbol.
+non-sentinel symbol's quote is audited at most once per `DATA_QUALITY_RECHECK_MS`,
+counted between candle audit starts. A healthy series' ordinary recheck and a
+session census promotion start its candle audits at least that far apart, so neither
+loses a quote audit. Sooner turns skip the quote: the live lane's (a charted series'
+candles are re-audited every 15 to 25 seconds), a failing audit's backoff retries,
+and a forced re-queue. An open quote incident on a charted symbol is therefore
+rechecked at most once per `DATA_QUALITY_RECHECK_MS`; once its chart closes, at the
+series' next ordinary audit, which deferral can push out to
+`DATA_QUALITY_UNSUSPECTED_FLOOR_MS`. The interval is kept in memory, so after a
+restart a symbol audited shortly before it can be audited once more.
 `/status.verification.quotes` reports the scope, configured symbols/cadence, and
 latest completed batch. US-listed `EQUITY`/`ETF` instruments in
 `America/New_York` are supported. Other calendars and overnight futures are
