@@ -100,7 +100,12 @@ Legend only: watchlist rows read the quote plane, which stays correct. Tests:
 
 - Up to 50 symbols. Cache keys include the `extended` flag so the two shapes never cross, and the
   key version moves with the shape so a blue-green neighbour's cache is not served. When every
-  symbol fails, the last in-process entry is served, else 502 (`todo.md`: bound it by age). Every
+  symbol fails, the last in-process entry is served (`todo.md`: bound it by age). Otherwise the
+  answer is 404 `NOT_FOUND` listing `unavailable: [{symbol, reason}]` when every failure is
+  Yahoo's own `not_found` or `no_quote_baseline`, and 502 when any failure is an
+  `upstream_error`; see [market-data-lake.md](market-data-lake.md#daily-quote-baseline-and-integrity).
+  The web watchlist, the details widget and the native watchlist treat both like any non-OK answer
+  and keep their last quote; the data-quality quote audit reads the 404's `unavailable` list. Every
   response carries `session` (watchlist row glyphs read it); `extendedChangePercent` (the move, not
   the price) only under `extended=1`; a failed extended lookup drops only the extended fields.
 - `highPrice`, `lowPrice`, `volume`, `quoteVolume` are `null` instead of Yahoo's placeholder `0`.
@@ -117,7 +122,7 @@ Legend only: watchlist rows read the quote plane, which stays correct. Tests:
   details widget).
 - Gotcha: the range test compares two Yahoo fields that may update at different instants, so a live
   price past a lagging day high could read `—` until a later poll (`todo.md` checks it in a live
-  session). Tests: `tests/stock-snapshots.test.mts`.
+  session). Tests: `tests/stock-snapshots.test.mts`. Logs: `service=app&query=stock_snapshot_failures`.
 
 ## Price tick flash
 

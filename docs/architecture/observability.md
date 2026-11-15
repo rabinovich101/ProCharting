@@ -225,7 +225,14 @@ and `lakeError`. A lake 4xx is `error` (the app sent something the lake does not
 timeout or transport failure is `warn`, and a caller's own abort is not logged. It is throttled to
 one line per series and cause per 10 minutes because the SSE relay re-reads each series every 10 s.
 Find it with
-`service=app&query=lake_candles_failed`. Middleware generates
+`service=app&query=lake_candles_failed`. `/api/stocks/snapshots` counts every symbol it could not
+quote into one `stock_snapshot_failures` warn line per process and 15-minute window
+(`app/api/stocks/snapshot-failures.ts`). The line carries `responses` (status counts),
+`failedSymbols` and up to 10 `samples` per reason (`not_found`, `no_quote_baseline`,
+`upstream_error`), and `upstreamErrors` (`timeout`, `network`, `http_<status>`, `other`). A line
+per symbol would overflow the 1,000-entry archive, because the data-quality auditor alone asks
+for about a thousand unquotable symbols a day. Those symbols answer 404, so they never produce
+`api_response_failed`. Find it with `service=app&query=stock_snapshot_failures`. Middleware generates
 request IDs and forwards them to downstream scanner calls. Log callers retain route templates,
 status and permitted diagnostic codes, never request bodies, headers, identities or query values.
 

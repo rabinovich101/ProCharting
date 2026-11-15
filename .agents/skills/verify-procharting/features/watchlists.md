@@ -89,6 +89,11 @@ then clean the generated screenshot and trace. Quotes and candles are mocked;
 `tests/stock-snapshots.test.mts` verifies the actual route against null, missing,
 and complete provider rows, premarket placeholders, exchange dates, and overnight
 futures. Live provider evidence is recorded in `docs/verification/alab-quote-audit.md`.
+The same suite pins the failure statuses. A request whose every symbol has no quote
+(Yahoo `Not Found`, or no official price and previous close) answers 404 `NOT_FOUND` with
+`unavailable: [{symbol, reason}]`. Any timeout or provider error keeps a 502. The last
+in-process answer still wins over both. Every failed symbol lands in one
+`stock_snapshot_failures` warn line per 15 minutes (`service=app&query=stock_snapshot_failures`).
 
 ## Selected-symbol details
 

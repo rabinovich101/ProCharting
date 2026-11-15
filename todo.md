@@ -75,7 +75,7 @@ needs production access or a live session to confirm.
 - [ ] A throwing Alpaca leg marks delisted symbols `degraded` (`providerLegRejected`,
   upstream/stocks.ts); exempt them once the delisted signal exists. Source: 2026-09-19 — Delisted vs
   upstream-dark: evaluated, rejected, and instrumented instead (2026-09-19), old log L11414.
-- [ ] Bound by age the all-rejected fallback in api/stocks/snapshots/route.ts:198-202, which serves
+- [ ] Bound by age the all-rejected fallback in api/stocks/snapshots/route.ts:208-212, which serves
   expired snapshots as HTTP 200 indefinitely. Source: 2026-09-20 — The `Delayed` chip becomes the
   `Stale` chip: keyed off the feed, not the calendar (2026-09-20), old log L11832.
 - [ ] After the snapshots fallback fix, add a Stale-chip trigger comparing an independent live quote
@@ -407,7 +407,7 @@ needs production access or a live session to confirm.
 - [ ] Print tiny funding rates with significant digits: `formatAssetDetailValue`
   (widgetbar-format.ts:111) shows -0.000046% as '−0.0000%'. Source: Asset details: COIN-M symbols
   reach the route, funding from the array premiumIndex, figures in USD (2026-09-28), old log L14471.
-- [ ] In a live US session, check `resolveDayRange` (api/stocks/snapshots/route.ts:62) does not
+- [ ] In a live US session, check `resolveDayRange` (api/stocks/snapshots/route.ts:67) does not
   blank Day high/low when the last trades past a stale Yahoo high/low; add a tolerance if it does.
   Source: Market data: Yahoo placeholder zeros print as dashes (2026-09-27), old log L14327.
 - [ ] Rank Yahoo commodity futures above Binance perpetuals in the empty-query Futures search tab
@@ -543,10 +543,12 @@ needs production access or a live session to confirm.
 
 ### Market data: lake and data-quality reliability
 
-- [ ] Find the source of the steady 200-270/h `api_response_failed` 502 UNAVAILABLE on
+- [x] Find the source of the steady 200-270/h `api_response_failed` 502 UNAVAILABLE on
   `/api/stocks/[resource]`. Plausible cause: a client polling a symbol that never resolves, since
   app/procharts/app/api/stocks/snapshots/route.ts returns 502 when every symbol fails. The app log
   keeps only the route label, and the Caddy access log needs sudo. Source: Finish Codex's health-watch investigation (2026-10-06).
+  Closed 2026-11-15: the data-quality quote audit asking for symbols Yahoo cannot quote. See
+  "Snapshots: a symbol with no quote answers 404" (2026-11-15).
 - [ ] Give data-quality's own `db.connect()` checkouts an `'error'` listener while they are held
   (`persistAuditedCandles` in `candle-audit.ts`, the advisory-lock session in `syncGitHubIssues`),
   as market-data's `logHeldClientErrors` does. A session terminated while one is held makes pg emit
@@ -19058,3 +19060,82 @@ in production. Wiring the scanner is a follow-up PR. Branch `claude/lake-incepti
 - [ ] Unstick the 2,093 stuck `1d` history walks (1,333 unresolved with no reason, 328 incomplete
       coverage, 279 concurrent changes, 86 failed, 67 provider empty for stored history): they
       cannot verify inception until they move.
+
+# Snapshots: a symbol with no quote answers 404 (2026-11-15)
+
+## Ask
+
+Find why production's `/api/stocks/[resource]` returns a steady stream of 502s (about 200 an hour
+as `api_response_failed`, with no cause logged), and fix the root cause or report the expected
+case accurately with a cause. Route half: PR #721 (merged 2026-11-15). Auditor half and docs:
+branch `claude/agitated-driscoll-08085b`.
+
+## Checklist
+
+- [x] Read production logs (health API) and the raw Caddy log (URIs and statuses only) to find the
+      failing route, symbols and requester.
+- [x] Classify the failing symbols against Yahoo (150-symbol stratified sample plus the 60 that
+      repeat) and map each class to its rejection branch.
+- [x] Route (#721): reasons `not_found`, `no_quote_baseline`, `upstream_error`; 404 `NOT_FOUND` with
+      `unavailable: [{symbol, reason}]` when every failure is deterministic, 502 otherwise; one
+      `stock_snapshot_failures` warn line per 15 minutes.
+- [x] Auditor: the route's own 404 becomes `snapshot_not_quoted`; a per-series audit holds the
+      symbol for 24 hours in its own `quote-hold:stocks:<SYM>` row; the sentinel batch is never
+      held.
+- [x] Merge-gate review fix: a held symbol's audit resolves its `service:quote-worker:<SYM>`
+      issue. In b39b4fab the hold was a longer `quote:stocks:<SYM>` claim, so a worker failure
+      opened while the symbol was held stayed open for up to 24 h.
+- [x] Tests: route (59), quote audit and worker (unit), quote operations in PostgreSQL.
+- [x] Docs: `market-data-lake.md`, `quotes-and-symbols.md`, `observability.md`, data-quality
+      README, the watchlists and data-quality feature maps, the ARCHITECTURE index.
+- [x] Verify: the production chart on an unquotable and a quotable symbol (Playwright with CDP
+      diagnostics), the e2e specs that import the route, production log rates before and after.
+
+## Review
+
+- **Cause.** Every 502 was `GET /api/stocks/snapshots?symbols=<one symbol>`. The requester is
+  the data-quality per-series quote audit (`auditSeriesQuote`, PR #494): User-Agent
+  `ProCharting/1.0` on all 1,188 502s in the Caddy log, and none came from a browser. In 19 h it
+  asked about 7,004 symbols; 974 failed on every request and none failed only sometimes.
+  - About 60 of them produced 74% of the 502s. The session census re-promotes about 500
+    gap suspects every 4 ticks (about 20 minutes) forever, which gave the :18/:38/:58 bursts.
+  - The failing classes: Yahoo `Not Found` (delisted names; dash keys `-U/-W/-R` that Yahoo
+    spells `-UN/-WT/-RI`); OTC listings Yahoo types `MUTUALFUND` and serves only daily, without
+    `previousClose`; sub-penny or frozen quotes with `previousClose: 0`; stub metadata with no
+    price.
+  - The route answered 502 for all of them, though Yahoo's answer repeats on every retry.
+- **Users.** No watchlist or details poll touched a failing symbol in the window. Charting one of
+  these symbols still works: the quote stays empty, as before. The real cost was the app log
+  archive: 1,000 entries held about 4.4 h instead of 24 h, all of them 502 lines.
+- **Fix.** The route answers 404 for Yahoo's deterministic answers and keeps 502 for
+  provider failures. The auditor stops re-asking a symbol with no quote for 24 hours. The
+  baseline rule is unchanged: `chartPreviousClose` still never supplies a daily return.
+- **Verification.**
+  - Production, after #721 deployed at 06:42Z:
+    - 0 snapshot 502s and 0 `api_response_failed` since the release, against 176 an hour at
+      18:51Z the day before.
+    - Caddy: 76 snapshot 404s in the hour.
+    - `stock_snapshot_failures` windows reported 26 and 48 failed symbols, all `not_found` or
+      `no_quote_baseline`.
+  - Playwright on production with CDP:
+    - `/?symbol=STOCK:XSIMS` polls answer 404 `no_quote_baseline`. The chart renders and there
+      are no runtime exceptions.
+    - `STOCK:AAPL` answers 200 and its title carries the price.
+    - Both pages log the same two pre-existing `ERR_NAME_NOT_RESOLVED` resource errors.
+  - `watchlist-previous-close.spec.ts` and `stock-daily-change.spec.ts`: 2 passed.
+  - data-quality: `npm test` 100 tests, 0 failures, 14 skipped (database-gated).
+  - `quote-operations.test.mts` against a tmpfs `postgres:15-alpine`: 2/2. The Docker Desktop
+    disk is full, so its data directory had to live on tmpfs.
+  - Mutation checks: a worker that drops the cooldown fails `quote-worker.test.mts`; an audit
+    that never holds fails the PostgreSQL test; a worker without the hold check fails the new
+    held-symbol recovery test.
+  - Adversarial review: no code defects; four doc findings fixed.
+  - The `quote_audit` warn rate (411/h at 18:51Z) is measured again after this deploy.
+- **Follow-ups (open).**
+
+- [ ] The session census re-promotes provider-agreed gap suspects every 20 minutes forever
+      (`session-coverage.ts` `prioritizeGapCandidates`). Decide what ends a suspicion the provider
+      agrees with.
+- [ ] Dash keys `-U/-W/-R` 404 at Yahoo, which wants `-UN/-WT/-RI`. Find which discovery source
+      writes the dash spelling. `yahooDotSuffixAlternative` maps `.W`/`.R` to `-W`/`-R`, which
+      Yahoo also 404s.

@@ -23,6 +23,7 @@ import { auditLakeConsistency, type SipDailySession } from './lake-consistency.t
 import { errorCategory, errorCode, logQualityEvent } from './logger.ts';
 import { sendQualityNotifications } from './notifications.ts';
 import { auditStockQuotes } from './quote-audit.ts';
+import { isNotQuotedSymbolHeld } from './quote-store.ts';
 import { auditScannerReadiness } from './scanner-audit.ts';
 import {
   CENSUS_INDEX,
@@ -61,6 +62,13 @@ const CONSISTENCY_TURN_MS = 3_600_000;
  * symbol can bring dozens of sessions in one batch.
  */
 const SIP_REVERIFY_SPACING_MS = 5_000;
+
+/**
+ * How long a per-series quote audit leaves a symbol alone after the snapshot route reports it has
+ * no quote at all. The session census re-audits some series every 20 minutes, and about a thousand
+ * catalogued OTC and delisted symbols can never be quoted.
+ */
+export const QUOTE_NOT_QUOTED_COOLDOWN_MS = 86_400_000;
 
 /** Spend at least 80% of productive discovery time between database batches. */
 export const discoveryPauseMs = (databaseElapsedMs: number): number =>
@@ -365,12 +373,13 @@ export class QualityWorker {
     }
   }
 
-  private async auditQuotes(symbols: string[]): Promise<boolean> {
+  private async auditQuotes(symbols: string[], notQuotedCooldownMs?: number): Promise<boolean> {
     const summary = await this.audits.quotes(this.db, {
       snapshotUrl: this.config.quoteSnapshotUrl,
       symbols,
       timeoutMs: this.config.fetchTimeoutMs,
       signal: this.controller.signal,
+      ...(notQuotedCooldownMs ? { notQuotedCooldownMs } : {}),
     });
     if (summary.checked === 0) return false;
     this.state.quoteAudit = { symbols: [...symbols], ...summary };
@@ -394,7 +403,12 @@ export class QualityWorker {
       return;
     }
     try {
-      if (await this.auditQuotes([job.symbol])) {
+      // A held symbol is not asked again. Reading the hold proves this worker reaches its database
+      // for the symbol, so it also recovers the symbol's worker failure.
+      if (
+        (await isNotQuotedSymbolHeld(this.db, job.symbol)) ||
+        (await this.auditQuotes([job.symbol], QUOTE_NOT_QUOTED_COOLDOWN_MS))
+      ) {
         await resolveQualityIssues(this.db, [`service:quote-worker:${job.symbol}`]);
       }
     } catch (error) {

@@ -3,7 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import { config } from '../src/config.ts';
 import type { AuditJob, AuditOutcome, WorkerState } from '../src/types.ts';
-import { QualityWorker } from '../src/worker.ts';
+import { QUOTE_NOT_QUOTED_COOLDOWN_MS, QualityWorker } from '../src/worker.ts';
 
 const eventually = async (check: () => boolean): Promise<void> => {
   const deadline = Date.now() + 2_000;
@@ -49,6 +49,8 @@ const fixture = (jobs: AuditJob[] = []) => {
   const leases: Array<{ name: string; duration: number }> = [];
   let pendingJobs = [...jobs];
   let quoteClaim = false;
+  const heldSymbols = new Set<string>();
+  let holdReadFails = false;
   const db = {
     async query(sql: string, params: unknown[] = []) {
       if (sql.includes('insert into public.data_quality_leases')) {
@@ -59,6 +61,14 @@ const fixture = (jobs: AuditJob[] = []) => {
           return { rows: [{}], rowCount: 1 };
         }
         return { rows: [], rowCount: 0 };
+      }
+      if (sql.includes('select exists') && String(params[0]).startsWith('quote-hold:stocks:')) {
+        if (holdReadFails) {
+          holdReadFails = false;
+          throw new Error('canceling statement due to statement timeout');
+        }
+        const symbol = String(params[0]).slice('quote-hold:stocks:'.length);
+        return { rows: [{ held: heldSymbols.has(symbol) }], rowCount: 1 };
       }
       if (sql.includes('with due as')) {
         const claimed = pendingJobs.filter((job) => job.mode === params[0]);
@@ -90,8 +100,12 @@ const fixture = (jobs: AuditJob[] = []) => {
     resolutions,
     saved,
     leases,
+    heldSymbols,
     allowQuoteClaim: () => {
       quoteClaim = true;
+    },
+    failNextHoldRead: () => {
+      holdReadFails = true;
     },
     addJobs: (...jobs: AuditJob[]) => {
       pendingJobs.push(...jobs);
@@ -102,6 +116,7 @@ const fixture = (jobs: AuditJob[] = []) => {
 test('quote monitoring claims its configured lease and only successful work recovers its failure', async () => {
   const run = fixture();
   let attempts = 0;
+  const cooldowns: (number | undefined)[] = [];
   const worker = new QualityWorker(
     run.db as never,
     {
@@ -120,6 +135,7 @@ test('quote monitoring claims its configured lease and only successful work reco
         assert.equal(options.snapshotUrl, config.quoteSnapshotUrl);
         assert.deepEqual(options.symbols, ['ALAB']);
         assert.ok(options.signal);
+        cooldowns.push(options.notQuotedCooldownMs);
         if (attempts === 1) throw new Error('provider unavailable');
         if (attempts === 2) return { checked: 0, healthy: 0, mismatched: 0, unavailable: 0 };
         return { checked: 1, healthy: 0, mismatched: 0, unavailable: 1 };
@@ -143,6 +159,7 @@ test('quote monitoring claims its configured lease and only successful work reco
     run.allowQuoteClaim();
     await eventually(() => run.issues.get(key) === 'resolved');
     assert.equal(attempts, 3);
+    assert.deepEqual(cooldowns, [undefined, undefined, undefined], 'sentinels are never held back');
     assert.deepEqual(run.state.quoteAudit, {
       symbols: ['ALAB'],
       checked: 1,
@@ -172,6 +189,7 @@ test('daily stock tail quotes run after candle persistence and quote failure lea
   ];
   const run = fixture(jobs);
   const symbols: string[] = [];
+  const cooldowns: (number | undefined)[] = [];
   const worker = new QualityWorker(
     run.db as never,
     { ...config, quoteAuditEnabled: true, quoteSymbols: ['ALAB'], pollMs: 5 },
@@ -181,6 +199,7 @@ test('daily stock tail quotes run after candle persistence and quote failure lea
       scanner: async () => ({ checked: 0, queued: 0, issues: [], complete: true }),
       quotes: async (_db, options) => {
         symbols.push(...options.symbols);
+        cooldowns.push(options.notQuotedCooldownMs);
         assert.ok(run.saved.includes('IBM'));
         assert.ok(run.resolutions.includes('stocks:IBM:1d:tail'));
         throw new Error('quote endpoint down');
@@ -193,6 +212,7 @@ test('daily stock tail quotes run after candle persistence and quote failure lea
       () => run.state.completed === jobs.length && run.issues.has('service:quote-worker:IBM'),
     );
     assert.deepEqual(symbols, ['IBM']);
+    assert.deepEqual(cooldowns, [QUOTE_NOT_QUOTED_COOLDOWN_MS]);
     assert.equal(run.saved.length, jobs.length);
     assert.equal(run.state.failed, 1);
     assert.equal(run.issues.get('service:quote-worker:IBM'), 'open');
@@ -274,6 +294,38 @@ test('disabled quote monitoring neither claims the maintenance lease nor invokes
       false,
     );
     assert.equal(run.state.lastQuoteAuditAt, undefined);
+  } finally {
+    await worker.stop();
+  }
+});
+
+test('a held symbol is not asked again, and reading its hold recovers its worker failure', async () => {
+  const run = fixture([stockJob('XSIMS')]);
+  let quoteCalls = 0;
+  const worker = new QualityWorker(
+    run.db as never,
+    { ...config, quoteAuditEnabled: true, quoteSymbols: ['ALAB'], pollMs: 5 },
+    run.state,
+    {
+      candles: async () => healthyCandles,
+      scanner: async () => ({ checked: 0, queued: 0, issues: [], complete: true }),
+      // As the real audit does: a held symbol's claim is refused, so nothing is checked.
+      quotes: async (_db, options) => {
+        quoteCalls += 1;
+        const checked = run.heldSymbols.has(options.symbols[0] ?? '') ? 0 : 1;
+        return { checked, healthy: 0, mismatched: 0, unavailable: checked };
+      },
+    },
+  );
+  run.heldSymbols.add('XSIMS');
+  run.failNextHoldRead();
+  worker.start();
+  try {
+    const key = 'service:quote-worker:XSIMS';
+    await eventually(() => run.issues.get(key) === 'open');
+    run.addJobs(stockJob('XSIMS'));
+    await eventually(() => run.issues.get(key) === 'resolved');
+    assert.equal(quoteCalls, 0, 'a held symbol is never asked again');
   } finally {
     await worker.stop();
   }
