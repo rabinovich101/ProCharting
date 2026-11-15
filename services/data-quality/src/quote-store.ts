@@ -22,18 +22,39 @@ export const claimQuoteAudit = async (
   return expiresAt ? { name, symbol, expiresAt } : null;
 };
 
-/** Ends an owned claim. `holdMs` keeps the lease closed that long, so no audit can claim it. */
-export const releaseQuoteAudit = async (
+export const releaseQuoteAudit = async (db: Db, lease: QuoteAuditLease): Promise<void> => {
+  await db.query(
+    `update public.data_quality_leases set locked_until = clock_timestamp()
+     where name = $1 and locked_until = $2::timestamptz`,
+    [lease.name, lease.expiresAt],
+  );
+};
+
+// Its own row, not a longer claim: a claim refused while another audit is in flight must stay
+// distinguishable from a symbol the snapshot route reported as having no quote.
+const notQuotedHoldName = (symbol: string): string => `quote-hold:stocks:${symbol}`;
+
+/** Keeps per-series audits off a symbol the snapshot route reported as having no quote. */
+export const holdNotQuotedSymbol = async (
   db: Db,
-  lease: QuoteAuditLease,
-  holdMs = 0,
+  symbol: string,
+  durationMs: number,
 ): Promise<void> => {
   await db.query(
-    `update public.data_quality_leases
-     set locked_until = clock_timestamp() + $3::double precision * interval '1 millisecond'
-     where name = $1 and locked_until = $2::timestamptz`,
-    [lease.name, lease.expiresAt, holdMs],
+    `insert into public.data_quality_leases (name, locked_until)
+     values ($1, clock_timestamp() + $2::double precision * interval '1 millisecond')
+     on conflict (name) do update set locked_until = excluded.locked_until`,
+    [notQuotedHoldName(symbol), durationMs],
   );
+};
+
+export const isNotQuotedSymbolHeld = async (db: Db, symbol: string): Promise<boolean> => {
+  const result = await db.query<{ held: boolean }>(
+    `select exists(select 1 from public.data_quality_leases
+       where name = $1 and locked_until > clock_timestamp()) held`,
+    [notQuotedHoldName(symbol)],
+  );
+  return result.rows[0]?.held === true;
 };
 
 /** Lock and check ownership in the same statement that writes or resolves an incident. */

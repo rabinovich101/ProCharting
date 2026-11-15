@@ -28,9 +28,11 @@ Snapshots expose the regular quote time and selected previous-close time in epoc
 milliseconds. Missing timestamps, missing exact prior closes, provider failure,
 and unresolved split adjustments create unavailable outcomes. A symbol the snapshot
 route reports as having no quote at all (its 404 lists it as `not_found` or
-`no_quote_baseline`) is unavailable with reason `snapshot_not_quoted`; a per-series
-audit then holds its quote lease for 24 hours so it is not asked again on every
-candle audit. The sentinel pass is never held. Both unavailable
+`no_quote_baseline`) is unavailable with reason `snapshot_not_quoted`. A per-series
+audit then holds the symbol for 24 hours (a `quote-hold:stocks:<SYM>` lease row), so
+it is not asked again on every candle audit. While the hold is live, the worker
+resolves its own `service:quote-worker:<SYM>` failure for that symbol. The sentinel
+pass is never held. Both unavailable
 and mismatched outcomes keep the same `quote_consistency` incident group open;
 only independently verified healthy data resolves it. Half-cent and 0.005
 percentage-point tolerances allow display rounding, without comparing

@@ -620,10 +620,14 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
   unavailable evidence share `service/quote_consistency/stocks`; only a verified healthy result
   resolves it, and worker failures use separate keys. When the route's 404 names the audited
   symbol as `not_found` or `no_quote_baseline`, the outcome is unavailable with reason
-  `snapshot_not_quoted`. A per-series audit then holds the symbol's `quote:stocks:<SYM>` lease for
-  24 hours (`QUOTE_NOT_QUOTED_COOLDOWN_MS`, `worker.ts`), so the session census, which re-promotes
-  some series every 20 minutes, cannot re-ask it on every candle audit. Any other 404 or 502 stays
-  `snapshot_unavailable` with no hold, and the sentinel pass is never held. Until 2026-11-15 these
+  `snapshot_not_quoted`. A per-series audit then writes a `quote-hold:stocks:<SYM>` lease row for
+  24 hours (`QUOTE_NOT_QUOTED_COOLDOWN_MS`, `worker.ts`). This is a separate row, because a refused
+  `quote:stocks:<SYM>` claim also means another audit is in flight. While the hold is live, the
+  worker skips the symbol's quote audit, so the session census, which re-promotes some series every
+  20 minutes, cannot re-ask it on every candle audit. Reading the hold also resolves the symbol's
+  `service:quote-worker:<SYM>` issue, because it proves the worker reaches its database again.
+  Any other 404 or 502 stays `snapshot_unavailable` with no hold, and the sentinel pass is never
+  held. Until 2026-11-15 these
   symbols answered 502 and produced about 200 `api_response_failed` lines an hour. Evidence:
   `docs/verification/watchlist-percentage-audit.md`,
   `docs/verification/watchlist-percentage-browser-proof.md`. Limit: Yahoo and TradingView can

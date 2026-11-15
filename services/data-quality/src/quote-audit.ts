@@ -1,5 +1,10 @@
 import type { Db } from '../../market-data/src/db.ts';
-import { claimQuoteAudit, persistQuoteAssessment, releaseQuoteAudit } from './quote-store.ts';
+import {
+  claimQuoteAudit,
+  holdNotQuotedSymbol,
+  persistQuoteAssessment,
+  releaseQuoteAudit,
+} from './quote-store.ts';
 import type {
   QuoteAssessment,
   QuoteAuditOptions,
@@ -292,8 +297,9 @@ export const auditStockQuotes = async (
     throw new Error('Invalid stock snapshot URL.');
   }
   const leases: QuoteAuditLease[] = [];
-  // Leases of symbols the route says have no quote, held closed for the cooldown on release.
-  const heldLeases = new Set<QuoteAuditLease>();
+  const cooldownMs = options.notQuotedCooldownMs;
+  // Symbols the route says have no quote, recorded and then held for the cooldown.
+  const notQuotedSymbols: string[] = [];
   // Cover the entire bounded batch, including slow provider groups and database writes.
   // Expired ownership still cannot publish a late result: every write is fenced in SQL.
   const leaseMs = options.timeoutMs * (1 + 2 * Math.ceil(symbols.length / 2)) + 120_000;
@@ -348,7 +354,7 @@ export const auditStockQuotes = async (
           options.signal?.throwIfAborted();
           assessment.details.quoteTime = quote?.quoteTime ?? null;
           if (!(await persistQuoteAssessment(db, lease, assessment))) return;
-          if (options.notQuotedCooldownMs && notQuoted.has(symbol)) heldLeases.add(lease);
+          if (cooldownMs && notQuoted.has(symbol)) notQuotedSymbols.push(symbol);
           if (assessment.status === 'healthy') summary.healthy += 1;
           else if (assessment.status === 'mismatch') summary.mismatched += 1;
           else summary.unavailable += 1;
@@ -358,10 +364,12 @@ export const auditStockQuotes = async (
     }
     return summary;
   } finally {
-    await Promise.allSettled(
-      leases.map((lease) =>
-        releaseQuoteAudit(db, lease, heldLeases.has(lease) ? options.notQuotedCooldownMs : 0),
-      ),
-    );
+    // A hold that fails to write only means the next audit asks again.
+    await Promise.allSettled([
+      ...leases.map((lease) => releaseQuoteAudit(db, lease)),
+      ...(cooldownMs
+        ? notQuotedSymbols.map((symbol) => holdNotQuotedSymbol(db, symbol, cooldownMs))
+        : []),
+    ]);
   }
 };

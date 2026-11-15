@@ -7,6 +7,7 @@ import pg from 'pg';
 import { config } from '../src/config.ts';
 import { syncGitHubIssues } from '../src/github-issues.ts';
 import { auditStockQuotes } from '../src/quote-audit.ts';
+import { isNotQuotedSymbolHeld } from '../src/quote-store.ts';
 import { createQualityServer } from '../src/server.ts';
 import type { WorkerState } from '../src/types.ts';
 
@@ -494,18 +495,25 @@ test(
          where issue_key = 'quote:stocks:XSIMS'`,
       );
       assert.deepEqual(issue.rows, [{ status: 'open', reason: 'snapshot_not_quoted' }]);
-      const lease = await db.query(
-        `select extract(epoch from locked_until - clock_timestamp()) * 1000 remaining_ms
-         from data_quality_leases where name = 'quote:stocks:XSIMS'`,
+      const leases = await db.query(
+        `select name, extract(epoch from locked_until - clock_timestamp()) * 1000 remaining_ms
+         from data_quality_leases order by name`,
       );
-      const remainingMs = Number(lease.rows[0].remaining_ms);
+      const remainingMs = new Map(
+        leases.rows.map((row: { name: string; remaining_ms: string }) => [
+          row.name,
+          Number(row.remaining_ms),
+        ]),
+      );
       assert.ok(
-        remainingMs > 3_500_000 && remainingMs <= 3_600_000,
-        `the lease is held for the cooldown, not released (${remainingMs} ms left)`,
+        (remainingMs.get('quote:stocks:XSIMS') ?? 1) <= 0,
+        'the audit claim is released at once',
       );
-
-      assert.deepEqual(await audit(), { checked: 0, healthy: 0, mismatched: 0, unavailable: 0 });
-      assert.equal(snapshotRequests, 1, 'a held symbol is not asked again');
+      const holdMs = remainingMs.get('quote-hold:stocks:XSIMS') ?? 0;
+      assert.ok(holdMs > 3_500_000 && holdMs <= 3_600_000, `held for the cooldown (${holdMs} ms)`);
+      assert.equal(await isNotQuotedSymbolHeld(db, 'XSIMS'), true);
+      assert.equal(await isNotQuotedSymbolHeld(db, 'OTHER'), false);
+      assert.equal(snapshotRequests, 1);
     } finally {
       if (snapshotServer.listening) await closeServer(snapshotServer);
       if (ownsFixture) await db.query('drop schema public cascade; create schema public;');

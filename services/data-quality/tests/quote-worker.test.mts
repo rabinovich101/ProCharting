@@ -49,6 +49,8 @@ const fixture = (jobs: AuditJob[] = []) => {
   const leases: Array<{ name: string; duration: number }> = [];
   let pendingJobs = [...jobs];
   let quoteClaim = false;
+  const heldSymbols = new Set<string>();
+  let holdReadFails = false;
   const db = {
     async query(sql: string, params: unknown[] = []) {
       if (sql.includes('insert into public.data_quality_leases')) {
@@ -59,6 +61,14 @@ const fixture = (jobs: AuditJob[] = []) => {
           return { rows: [{}], rowCount: 1 };
         }
         return { rows: [], rowCount: 0 };
+      }
+      if (sql.includes('select exists') && String(params[0]).startsWith('quote-hold:stocks:')) {
+        if (holdReadFails) {
+          holdReadFails = false;
+          throw new Error('canceling statement due to statement timeout');
+        }
+        const symbol = String(params[0]).slice('quote-hold:stocks:'.length);
+        return { rows: [{ held: heldSymbols.has(symbol) }], rowCount: 1 };
       }
       if (sql.includes('with due as')) {
         const claimed = pendingJobs.filter((job) => job.mode === params[0]);
@@ -90,8 +100,12 @@ const fixture = (jobs: AuditJob[] = []) => {
     resolutions,
     saved,
     leases,
+    heldSymbols,
     allowQuoteClaim: () => {
       quoteClaim = true;
+    },
+    failNextHoldRead: () => {
+      holdReadFails = true;
     },
     addJobs: (...jobs: AuditJob[]) => {
       pendingJobs.push(...jobs);
@@ -280,6 +294,38 @@ test('disabled quote monitoring neither claims the maintenance lease nor invokes
       false,
     );
     assert.equal(run.state.lastQuoteAuditAt, undefined);
+  } finally {
+    await worker.stop();
+  }
+});
+
+test('a held symbol is not asked again, and reading its hold recovers its worker failure', async () => {
+  const run = fixture([stockJob('XSIMS')]);
+  let quoteCalls = 0;
+  const worker = new QualityWorker(
+    run.db as never,
+    { ...config, quoteAuditEnabled: true, quoteSymbols: ['ALAB'], pollMs: 5 },
+    run.state,
+    {
+      candles: async () => healthyCandles,
+      scanner: async () => ({ checked: 0, queued: 0, issues: [], complete: true }),
+      // As the real audit does: a held symbol's claim is refused, so nothing is checked.
+      quotes: async (_db, options) => {
+        quoteCalls += 1;
+        const checked = run.heldSymbols.has(options.symbols[0] ?? '') ? 0 : 1;
+        return { checked, healthy: 0, mismatched: 0, unavailable: checked };
+      },
+    },
+  );
+  run.heldSymbols.add('XSIMS');
+  run.failNextHoldRead();
+  worker.start();
+  try {
+    const key = 'service:quote-worker:XSIMS';
+    await eventually(() => run.issues.get(key) === 'open');
+    run.addJobs(stockJob('XSIMS'));
+    await eventually(() => run.issues.get(key) === 'resolved');
+    assert.equal(quoteCalls, 0, 'a held symbol is never asked again');
   } finally {
     await worker.stop();
   }

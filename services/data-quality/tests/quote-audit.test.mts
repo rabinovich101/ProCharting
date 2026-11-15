@@ -43,17 +43,18 @@ const saved: Array<{
   details: Record<string, unknown>;
 }> = [];
 const resolved: string[] = [];
-/** `holdMs` of every lease release, in order. */
-const releases: number[] = [];
+/** Not-quoted hold rows written: [lease name, duration ms]. */
+const holds: Array<[string, number]> = [];
 const db = {
   async query(sql: string, values: unknown[]) {
     if (sql.includes('insert into public.data_quality_leases')) {
+      if (String(values[0]).startsWith('quote-hold:')) {
+        holds.push([String(values[0]), Number(values[1])]);
+        return { rows: [], rowCount: 1 };
+      }
       return { rows: [{ expires_at: new Date(Date.now() + 600_000).toISOString() }], rowCount: 1 };
     }
-    if (sql.includes('update public.data_quality_leases')) {
-      releases.push(Number(values[2]));
-      return { rows: [], rowCount: 1 };
-    }
+    if (sql.includes('update public.data_quality_leases')) return { rows: [], rowCount: 1 };
     if (sql.includes('insert into public.data_quality_issues')) {
       saved.push({
         key: String(values[0]),
@@ -84,7 +85,7 @@ beforeEach(() => {
   omitQuote = false;
   snapshotAnswer = null;
   saved.length = 0;
-  releases.length = 0;
+  holds.length = 0;
   resolved.length = 0;
   requests.length = 0;
 });
@@ -350,7 +351,7 @@ const notQuotedAnswer = (unavailable: unknown, code = 'NOT_FOUND') => () =>
 test('a symbol the snapshot route reports as unquotable is recorded and held for the cooldown', async () => {
   for (const reason of ['not_found', 'no_quote_baseline']) {
     saved.length = 0;
-    releases.length = 0;
+    holds.length = 0;
     requests.length = 0;
     snapshotAnswer = notQuotedAnswer([{ symbol: 'ALAB', reason }]);
     const summary = await auditStockQuotes(db, {
@@ -361,7 +362,7 @@ test('a symbol the snapshot route reports as unquotable is recorded and held for
     });
     assert.deepEqual(summary, { checked: 1, healthy: 0, mismatched: 0, unavailable: 1 });
     assert.equal(saved[0]?.details.reason, 'snapshot_not_quoted');
-    assert.deepEqual(releases, [86_400_000]);
+    assert.deepEqual(holds, [['quote-hold:stocks:ALAB', 86_400_000]]);
     assert.deepEqual(
       requests.map((url) => new URL(url).hostname),
       ['snapshots.test'],
@@ -382,7 +383,7 @@ test('only the snapshot route\'s own no-quote answer starts a cooldown', async (
     () => Response.json({ error: { code: 'UNAVAILABLE', message: 'down' } }, { status: 502 }),
   ]) {
     saved.length = 0;
-    releases.length = 0;
+    holds.length = 0;
     snapshotAnswer = answer;
     await auditStockQuotes(db, {
       snapshotUrl: 'https://snapshots.test/api/stocks/snapshots',
@@ -391,13 +392,13 @@ test('only the snapshot route\'s own no-quote answer starts a cooldown', async (
       notQuotedCooldownMs: 86_400_000,
     });
     assert.equal(saved[0]?.details.reason, 'snapshot_unavailable');
-    assert.deepEqual(releases, [0]);
+    assert.deepEqual(holds, []);
   }
 });
 
-test('without a cooldown option a no-quote answer is recorded but the lease is released', async () => {
+test('without a cooldown option a no-quote answer is recorded but never held', async () => {
   snapshotAnswer = notQuotedAnswer([{ symbol: 'ALAB', reason: 'not_found' }]);
   assert.equal((await audit()).unavailable, 1);
   assert.equal(saved[0]?.details.reason, 'snapshot_not_quoted');
-  assert.deepEqual(releases, [0]);
+  assert.deepEqual(holds, []);
 });

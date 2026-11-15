@@ -23,6 +23,7 @@ import { auditLakeConsistency, type SipDailySession } from './lake-consistency.t
 import { errorCategory, errorCode, logQualityEvent } from './logger.ts';
 import { sendQualityNotifications } from './notifications.ts';
 import { auditStockQuotes } from './quote-audit.ts';
+import { isNotQuotedSymbolHeld } from './quote-store.ts';
 import { auditScannerReadiness } from './scanner-audit.ts';
 import {
   CENSUS_INDEX,
@@ -402,7 +403,12 @@ export class QualityWorker {
       return;
     }
     try {
-      if (await this.auditQuotes([job.symbol], QUOTE_NOT_QUOTED_COOLDOWN_MS)) {
+      // A held symbol is not asked again. Reading the hold proves this worker reaches its database
+      // for the symbol, so it also recovers the symbol's worker failure.
+      if (
+        (await isNotQuotedSymbolHeld(this.db, job.symbol)) ||
+        (await this.auditQuotes([job.symbol], QUOTE_NOT_QUOTED_COOLDOWN_MS))
+      ) {
         await resolveQualityIssues(this.db, [`service:quote-worker:${job.symbol}`]);
       }
     } catch (error) {

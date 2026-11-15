@@ -19080,7 +19080,11 @@ branch `claude/agitated-driscoll-08085b`.
       `unavailable: [{symbol, reason}]` when every failure is deterministic, 502 otherwise; one
       `stock_snapshot_failures` warn line per 15 minutes.
 - [x] Auditor: the route's own 404 becomes `snapshot_not_quoted`; a per-series audit holds the
-      symbol's quote lease for 24 hours; the sentinel batch is never held.
+      symbol for 24 hours in its own `quote-hold:stocks:<SYM>` row; the sentinel batch is never
+      held.
+- [x] Merge-gate review fix: a held symbol's audit resolves its `service:quote-worker:<SYM>`
+      issue. In b39b4fab the hold was a longer `quote:stocks:<SYM>` claim, so a worker failure
+      opened while the symbol was held stayed open for up to 24 h.
 - [x] Tests: route (59), quote audit and worker (unit), quote operations in PostgreSQL.
 - [x] Docs: `market-data-lake.md`, `quotes-and-symbols.md`, `observability.md`, data-quality
       README, the watchlists and data-quality feature maps, the ARCHITECTURE index.
@@ -19123,7 +19127,8 @@ branch `claude/agitated-driscoll-08085b`.
   - `quote-operations.test.mts` against a tmpfs `postgres:15-alpine`: 2/2. The Docker Desktop
     disk is full, so its data directory had to live on tmpfs.
   - Mutation checks: a worker that drops the cooldown fails `quote-worker.test.mts`; an audit
-    that never holds fails the PostgreSQL test.
+    that never holds fails the PostgreSQL test; a worker without the hold check fails the new
+    held-symbol recovery test.
   - Adversarial review: no code defects; four doc findings fixed.
   - The `quote_audit` warn rate (411/h at 18:51Z) is measured again after this deploy.
 - **Follow-ups (open).**
