@@ -917,3 +917,43 @@ test('a scan that answered pending keeps its windows together for the poll', asy
   assert.deepEqual(polled.coverage, { candidates: 1, evaluated: 1, complete: true });
   assert.equal(started.length, 2, 'the poll re-read neither window');
 });
+
+test('a poll during a long read joins it instead of re-reading rounds older than the TTL', async (context) => {
+  // A pool of two runs one query at a time, so 1,000 candidates read in two rounds. Round 1 lands
+  // at once; round 2 is held until 40 s later, past round 1's TTL.
+  let now = AS_OF;
+  context.mock.method(Date, 'now', () => now);
+  const { db: underlying } = fakeExtremes();
+  const started: string[] = [];
+  let release = (): void => {};
+  const secondRound = new Promise<void>((resolve) => {
+    // A scan that wrongly waits fails the assertions below instead of hanging.
+    const failSafe = setTimeout(resolve, 500);
+    release = () => {
+      clearTimeout(failSafe);
+      resolve();
+    };
+  });
+  const db = {
+    options: { max: 2 },
+    query: async (sql: string, parameters: unknown[]) => {
+      const symbols = parameters[1] as string[];
+      started.push(symbols[0]);
+      if (symbols[0] === 'S500') await secondRound;
+      return underlying.query(sql, parameters);
+    },
+  } as unknown as DbQueryExecutor;
+  const rows = Array.from({ length: 1_000 }, (_, index) => row(`S${index}`, 133));
+  const options = { ...OPTIONS, pendingAfterMs: 5 };
+  await assert.rejects(enrichScannerCustomExtremes(db, rows, query(), options), ScannerPendingError);
+  assert.deepEqual(started, ['S0', 'S500']);
+  now += 40_000;
+  await assert.rejects(enrichScannerCustomExtremes(db, rows, query(), options), ScannerPendingError);
+  assert.deepEqual(started, ['S0', 'S500'], 'the poll joined the running read');
+  release();
+  await settled();
+  now += 2_000;
+  const polled = await enrichScannerCustomExtremes(db, rows, query(), options);
+  assert.deepEqual(polled.coverage, { candidates: 1_000, evaluated: 1_000, complete: true });
+  assert.deepEqual(started, ['S0', 'S500'], 'the poll after it lands is served from the cache');
+});

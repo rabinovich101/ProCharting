@@ -262,9 +262,9 @@ for "consolidation" finds it).
     (`scanner-export-route.test.mts`) pins the route's wait: one admission, two scans, 200.
   - **Service proof:**
     - `custom-price-extremes`: pending answer; a poll joining the running read and re-reading only
-      moved windows; an oversized request waiting; one pool connection left free; rounds cached
-      before a failure; a failure after the pending answer logged; windows held together for the
-      poll.
+      moved windows; a poll during a long read joining it rather than re-reading rounds past their
+      TTL; an oversized request waiting; one pool connection left free; rounds cached before a
+      failure; a failure after the pending answer logged; windows held together for the poll.
     - `scan.test.mts`: the budget is shared with custom SNR levels.
     - `price-extremes-postgres`: the history probe is a backward index scan under a `Limit`.
   - **Live:**

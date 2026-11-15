@@ -19135,6 +19135,10 @@ ask the owner before building a 202 answer or precomputing more windows. Branch
     still answer 503);
   - a test whose fail-safe could hide its regression on a slow runner.
   Each new test was mutation-checked.
+- **Merge-gate review (2026-11-15).** It found that per-round caching let a long read's early rounds
+  expire and leave the pending map while later rounds ran. Polls then re-read them on the single
+  query slot and starved the read. The read's windows now stay joinable until it settles. The
+  regression test (a 40 s gap between rounds) failed before the fix and passes after it.
 - **Suites.** `services/scanner` `npm test` with every Postgres suite on `postgres:15-alpine`
   (tmpfs; the local Docker disk is full): 1051 pass, 0 fail, 2 skipped (a 2h-row and an S/R Vol
   registry suite whose database URLs were not set). `tsc` build clean. App `tsc --noEmit` clean;

@@ -217,8 +217,10 @@ const loadWindowReadings = async (
  * percentage edits and the polls after a "being calculated" answer reuse them. A request reads
  * only the windows it does not hold and joins reads already running for the rest, so a poll whose
  * candidates or snapshot times moved does not start the whole read again. Each round of a read is
- * cached as it lands. Timestamp keys invalidate new bars at once; the short TTL also catches
- * same-timestamp candle repairs.
+ * cached as it lands, so a failed read keeps what it finished, and all of a read's windows stay
+ * joinable until it settles: a poll during a long read waits on it instead of re-reading rounds
+ * whose TTL ran out meanwhile. Timestamp keys invalidate new bars at once; the short TTL also
+ * catches same-timestamp candle repairs.
  */
 const cachedWindowReadings = (
   db: DbQueryExecutor,
@@ -263,7 +265,6 @@ const cachedWindowReadings = (
           landed.set(key, entry);
           cache.entries.delete(key);
           cache.entries.set(key, entry);
-          if (cache.pending.get(key) === read) cache.pending.delete(key);
         }
         trimCache(cache);
       },
@@ -287,10 +288,11 @@ const cachedWindowReadings = (
 };
 
 /**
- * Keeps a scan's windows together for the poll after its "being calculated" answer. Its reads land
- * at different times, and without this the TTL can expire one part while another is still read, so
- * every poll would find a part missing. No reading is held longer than `HELD_FOR_POLL_MAX_AGE_MS`
- * after its own read, and a newer reading of a window is never replaced by an older one.
+ * Keeps a scan's windows together for the poll after its "being calculated" answer, once its reads
+ * have settled. They can come from a cache hit and from reads that landed far apart, so without
+ * this the TTL of an early part can run out before the poll arrives. No reading is held longer than
+ * `HELD_FOR_POLL_MAX_AGE_MS` after its own read, and a newer reading of a window is never replaced
+ * by an older one.
  */
 const holdWindowsForPoll = (db: DbQueryExecutor, entries: WindowEntries): void => {
   const cache = cacheFor(db);
