@@ -18,6 +18,7 @@ import {
   logFetchWindow,
   logIdleClientErrors,
   markSeriesUnavailable,
+  updateFirstTradeTime,
   updateIngestionState,
   updateTailCursor,
   upsertCandles,
@@ -229,6 +230,7 @@ const DEFAULT_BACKFILL_DEPENDENCIES = {
   // case it was written for.
   now: (): number => Date.now(),
   sleep,
+  updateFirstTradeTime,
   updateIngestionState,
   updateTailCursor,
   upsertCandles,
@@ -289,6 +291,18 @@ export const backfillSeries = async (
     }
   };
 
+  // Yahoo's listing date, recorded after the candles of the response that carried it.
+  const recordFirstTradeTime = async (result: StockCandleFetchResult): Promise<void> => {
+    if (result.firstTradeTime === undefined) return;
+    await dependencies.updateFirstTradeTime(
+      db,
+      args.venue,
+      symbol,
+      interval,
+      result.firstTradeTime,
+    );
+  };
+
   // tail_cursor is wall-clock fetch coverage, separate from the newest actual
   // candle. Empty windows can therefore advance safely, while newest_time only
   // advances across coverage known to be contiguous for the current provider.
@@ -323,6 +337,7 @@ export const backfillSeries = async (
           initialResult.coverageEnd,
           INTERVAL_MS[interval],
         );
+        await recordFirstTradeTime(initialResult);
       }
       if (hasCoverage) {
         await dependencies.updateTailCursor(
@@ -380,6 +395,7 @@ export const backfillSeries = async (
           tailResult.coverageEnd,
           INTERVAL_MS[interval],
         );
+        await recordFirstTradeTime(tailResult);
       }
       if (!hasCoverage) break;
       await dependencies.updateTailCursor(
@@ -488,6 +504,7 @@ export const backfillSeries = async (
       historyResult.coverageEnd,
       INTERVAL_MS[interval],
     );
+    await recordFirstTradeTime(historyResult);
     total += upserted;
     console.log(
       `[backfill] ${args.venue}:${symbol} ${interval}: +${candles.length} bars (${formatDay(candles[0].time)} → ${formatDay(candles[candles.length - 1].time)})`,
@@ -544,7 +561,7 @@ const main = async (): Promise<void> => {
     await db.query(
       `select ingestion.tail_cursor, ingestion.tail_provider,
               ingestion.tail_contiguous, ingestion.unavailable_until,
-              windows.provider
+              ingestion.first_trade_time, windows.provider
          from public.market_candles
          cross join public.market_ingestion_state as ingestion
          cross join public.market_fetch_windows as windows

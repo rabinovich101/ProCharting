@@ -4126,6 +4126,54 @@ test('historical daily pagination never pays for the forming-bar rebuild', async
   }
 });
 
+test("a daily Yahoo response carries the listing's first trade, in epoch milliseconds", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  Date.now = () => (SESSION_START_S + 2_400) * 1000;
+  let firstTradeDate: number | null = 345_479_400; // AAPL: 1980-12-12 14:30Z
+  globalThis.fetch = (async () =>
+    new Response(
+      JSON.stringify({
+        chart: {
+          result: [
+            {
+              meta: { ...tradingPeriodMeta(SESSION_START_S + 2_400), firstTradeDate },
+              timestamp: [PREVIOUS_SESSION_S - 86_400, PREVIOUS_SESSION_S],
+              indicators: {
+                quote: [
+                  {
+                    open: [470, 472.1],
+                    high: [480, 490.98],
+                    low: [465, 468.44],
+                    close: [472, 482.67],
+                    volume: [900_000, 921_400],
+                  },
+                ],
+              },
+            },
+          ],
+          error: null,
+        },
+      }),
+      { status: 200 },
+    )) as typeof fetch;
+
+  try {
+    const end = SESSION_START_S * 1000 - 1;
+    const read = () =>
+      fetchStockCandlesWithProvider('^TESTX', '1d', end - 8 * DAY, end, 300, 1_000);
+    assert.equal((await read()).firstTradeTime, 345_479_400_000);
+    // ^GSPC lists in 1928, before the lake's first storable candle.
+    firstTradeDate = -1_325_583_000;
+    assert.equal((await read()).firstTradeTime, -1_325_583_000_000);
+    firstTradeDate = null;
+    assert.equal('firstTradeTime' in (await read()), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+  }
+});
+
 test('foldSessionCandles takes the first open, the extremes, the last close and the summed volume', () => {
   assert.equal(foldSessionCandles([], 10), null);
   assert.deepEqual(

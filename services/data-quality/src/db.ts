@@ -330,12 +330,14 @@ export const pruneQualityEvents = async (db: Db, retentionDays: number): Promise
 
 export const qualitySchemaReady = async (db: Db): Promise<void> => {
   await db.query(`select job.lease_token, issue.notification_token, event.occurred_at, lease.locked_until,
-      lease.cursor, github.issue_number, revision.updated_at
+      lease.cursor, github.issue_number, revision.updated_at, ingestion.first_trade_time,
+      ingestion.history_start_time, ingestion.history_start_verified_at
     from public.data_quality_jobs job full join public.data_quality_issues issue on false
     full join public.data_quality_events event on false
     full join public.data_quality_leases lease on false
     full join public.data_quality_github_issues github on false
-    full join public.market_series_revisions revision on false limit 0`);
+    full join public.market_series_revisions revision on false
+    full join public.market_ingestion_state ingestion on false limit 0`);
 };
 
 /**
