@@ -704,6 +704,11 @@ export interface StockCandleFetchResult {
    * of, which the parsed rows alone cannot show.
    */
   listedTimes?: number[];
+  /**
+   * Yahoo's `meta.firstTradeDate` (epoch ms) in a daily response: the listing's first trade as
+   * Yahoo reports it. It can disagree with the first bar Yahoo serves, in both directions.
+   */
+  firstTradeTime?: number;
 }
 
 export const getStockProviderMode = (
@@ -2329,6 +2334,18 @@ const readYearStartListingWeek = (
 };
 
 /**
+ * Yahoo's `meta.firstTradeDate` in epoch milliseconds. Yahoo sends whole seconds, negative for a
+ * listing older than 1970 (^GSPC: 1928). A range before the listing gets no meta at all.
+ */
+const readFirstTradeTime = (payload: unknown): number | undefined => {
+  const seconds = toFiniteNumber(
+    (payload as { chart?: { result?: { meta?: { firstTradeDate?: unknown } }[] } })?.chart
+      ?.result?.[0]?.meta?.firstTradeDate,
+  );
+  return seconds !== undefined && Number.isSafeInteger(seconds * 1000) ? seconds * 1000 : undefined;
+};
+
+/**
  * The Yahoo interval behind each extended-hours interval. Hours and up re-bucket 30m bars: Yahoo's
  * own 60m grid restarts at every subsession (a half-hour 09:00 bar, then regular bars at :30), so
  * it can never hold TradingView's 09:00-10:00 bar, and its keys would sit beside SIP's.
@@ -2686,6 +2703,7 @@ const fetchYahooCandles = async (
           validationOptions,
         )
       : null;
+  const firstTradeTime = interval === '1d' ? readFirstTradeTime(payload) : undefined;
   return {
     candles: sipRebuild?.candles ?? rangeCandles,
     provider: 'yahoo',
@@ -2699,6 +2717,7 @@ const fetchYahooCandles = async (
             .map((time) => time * 1000),
         }
       : {}),
+    ...(firstTradeTime === undefined ? {} : { firstTradeTime }),
     degraded:
       (dailyRecovery?.degraded ?? periodRecovery?.degraded ?? false) ||
       (listingDaily?.degraded ?? false) ||
@@ -2852,6 +2871,9 @@ export const fetchStockCandlesForPersistence = async (
     coverageStart: yahooResult.coverageStart,
     coverageEnd: yahooResult.coverageEnd,
     ...(yahooResult.listedTimes ? { listedTimes: yahooResult.listedTimes } : {}),
+    ...(yahooResult.firstTradeTime === undefined
+      ? {}
+      : { firstTradeTime: yahooResult.firstTradeTime }),
     degraded:
       yahooResult.degraded ||
       alpacaResult.degraded ||
@@ -2937,6 +2959,10 @@ export const fetchStockCandlesWithProvider = async (
         const withPrefix =
           startTime < ALPACA_DAILY_CANONICAL_HISTORY_START_MS &&
           alpacaResult.candles.length < safeLimit;
+        const firstTrade =
+          yahooResult.firstTradeTime === undefined
+            ? {}
+            : { firstTradeTime: yahooResult.firstTradeTime };
         // A session whose check failed keeps Yahoo's whole row, as it does in the live merge.
         const yahooRows = withPrefix
           ? yahooResult.candles
@@ -2951,6 +2977,7 @@ export const fetchStockCandlesWithProvider = async (
             degraded: alpacaResult.degraded || verified.degraded,
             disputes: verified.disputes,
             referenceCandles: yahooResult.candles,
+            ...firstTrade,
           };
         }
         const merged = mergeStockCandleSources(
@@ -2976,6 +3003,7 @@ export const fetchStockCandlesWithProvider = async (
           degraded: yahooResult.degraded || alpacaResult.degraded || verified.degraded,
           disputes: verified.disputes,
           referenceCandles: yahooResult.candles,
+          ...firstTrade,
         };
       }
       emptyAlpacaResult = alpacaResult;

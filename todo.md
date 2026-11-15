@@ -18887,4 +18887,174 @@ chose real 2h data, so 2h works as it was meant to.
 - [x] Docs: scanner README, scanner-engine.md, scanner-fields.md, the ARCHITECTURE.md index row,
       the verify feature map, the screener gap doc.
 - [x] Live check on a local scanner with real hourly data, plus `/scanner` in Playwright.
-- [ ] Adversarial review; PR, CI, merge, deploy check on production.
+- [x] Adversarial review (4 reviewers, one skeptic per finding): 6 confirmed, 4 distinct, all fixed.
+- [x] PR #717 merged by the owner as `428da140` (13:39 UTC), before the review fixes were in.
+      It deployed (Deploy VM run 43600872446, green).
+- [x] Production check, read-only `/api/scanner`:
+  - 191 stocks carry `RSI|120` (215 carry `RSI|60`; the rest are non-US or off-grid);
+  - 98 of the first 100 differ from 1h. The two that match are AAAD and AAGRY, so illiquid that
+    each 2h window holds one hourly bar, and their SMA20 matches too;
+  - AAPL `RSI|120` is 59.9048, the value expected from true 2h bars (it was 59.18);
+  - indices show the 2h notice.
+- [ ] The review fixes as a follow-up PR (`claude/scanner-2h-review-fixes`): CI, merge, deploy.
+
+## Review
+
+- Fix: a stock's `1h` job writes a derived `2h` row (09:30-anchored session buckets, the same
+  stamps as the `1h` row). `120` reads it; `refine.ts` regroups hourly bars for 2h S/R Breaks and
+  per-scan trend lines. Migrations 051/052; no algo-version bump, so no rebuild brownout.
+- Review fixes:
+  - The pending check runs only when the scan read `2h` rows (`symbolsByInterval`). S/R Breaks
+    and per-scan trend lines no longer warn or refuse while the fill runs.
+  - The activation fill also queues the source of orphan `2h` rows (the `1h` row gone or unmarked
+    after a rollback); that job deletes them.
+  - The README, scanner-fields.md and the feature map now say 2h covers verified US listings
+    only, and which conditions read the `2h` rows.
+- Tests: `services/scanner` 916 run, 896 pass, 20 skipped (Postgres), 0 fail.
+  - `two-hour-rows-postgres.test.mts` 4/4: on a postgres:15 container, then, after the fixes, on
+    a throwaway database in the local Supabase Postgres. CI wiring added.
+  - `market_candles_replay.test.sql` passes with 051.
+  - `tsc` clean; the compiled worker pool computes a `2h` row identically to the inline path.
+- Live, on a local scanner with Yahoo hourly data:
+  - The stored 2h RSI equals an independent Python oracle (zoneinfo buckets, Wilder RSI) to the
+    last digit, for AAPL, MSFT, NVDA and TSLA.
+  - `^GSPC` and SAP.DE get no `2h` row.
+  - Indices warn, and strict scans refuse (503).
+  - A simulated rollback warns and refuses until the next `1h` job.
+  - An orphan `2h` row is deleted at activation.
+  - A 2h S/R Breaks scan stays clean while a row is pending.
+- Playwright on `/scanner`, against the local scanner:
+  - `RSI 14 2h above 60` returns SPY 67.83 and AAPL 60.107; on 1h, none.
+  - On Indices the page shows the notice.
+- Follow-ups, not done here:
+  - `|240` indicators read the lake's UTC-floored native 4h bars, not TradingView's
+    session-anchored ones.
+  - AAPL's stored 1h series has off-grid `:00` rows that the 1h metrics include.
+  - Hourly data covers about 215 stocks in production.
+- Local environment: the Docker Desktop VM disk is full (46 MB free). A postgres container hit
+  `No space left on device` mid-test, which is why the second run used the Supabase database.
+  Not pruned: the user decides.
+
+# Scanner: a listing younger than a price window no longer refuses strict scans (2026-11-14)
+
+## Ask
+
+Verify, then fix: strict scans (CSV/PDF export, MCP `scan_market`) refused every whole-market New
+high / New low / Price range screen, because a listing whose stored daily history starts after the
+window opens counted as incomplete. Make it ineligible (no reading, excluded, not incomplete) while a
+stale or missing latest bar stays incomplete. Ask the owner first if it needs an algo bump. Found
+while building PR #715. Branch `claude/nifty-shannon-13e764`.
+
+## Checklist
+
+- [x] Reproduce with a real strict scan: disposable `postgres:15-alpine` with every migration, the
+      real scanner service, three 600-session listings and one 10-session listing. Main answered 503
+      to every dated chip (30D custom, 1M and 52W presets, distance, Price range); `All` passed.
+- [x] `selectDailyExtremeWindows`: history probe in its own `offset 0` lateral; the range read gated
+      on it and on a new `historyOnly` request flag; a newest-candle probe only for a series that
+      does not reach the window; `startsInsideWindow` true only when that series is current (newest
+      candle at `as_of`, or the session bar folds over it).
+- [x] `enrichScannerCustomExtremes`: dated preset windows a row lacks are asked of the lake
+      history-only (levels stay the snapshot's); ineligible rows leave `coverage.candidates` and are
+      disclosed per window; the strict refusal carries only the incomplete sentence.
+- [x] No new snapshot key, so no `SCANNER_ALGO_VERSION` bump and nothing to ask the owner.
+- [x] Tests: unit (custom, preset, stale, absent, ANDed windows, cache, Price range, strict scans),
+      Postgres (young, young and stale, missing, history-only plan, uncovered plan, session-bar fold).
+- [x] Live and browser checks, independent review, docs (`scanner-engine.md`, `scanner-fields.md`,
+      data-quality runbook, service README, verify feature map).
+
+## Review
+
+- **Cause, confirmed live.** The custom-window SQL nulled the aggregate when no candle reached the
+  window, and the snapshot's `extremeOver` wrote no preset key for a short series. Both read as
+  "incomplete", so one young listing failed every universe-wide export for good.
+- **Fixed, live.** Same database, fixed service: every strict scan answered 200 with the same rows
+  for the old listings and the young one excluded with "The stored daily history of 1 of 4
+  candidates starts after the 30D window opens, so these conditions cannot match them." With one
+  listing's newest candle deleted (worker off), the 30D chips still answered 503 with only "Price
+  high/low data (30D) is unavailable for 1 of 3 candidates …"; presets read the snapshot and passed.
+- **Browser (Playwright, real `/scanner` and export route).** Next dev on 3170 with a local Redis
+  and a stub `auth/v1/user`, against the scanner above. Young-only: Below high 30D, New high 1 month
+  and Price range 30D each showed the notice in the grey box, footer "All results loaded", and the
+  CSV export downloaded (3, 2 and 2 rows). With the stale listing: the 30D exports showed "Export
+  unavailable" with the incomplete sentence; the 1-month export still downloaded. Console errors
+  were the known local noise (`/api/indicators` 503, presets proxy to :8000).
+- **Mutation checks.** Counting ineligible windows as incomplete fails 6 tests; dropping the
+  current-series check fails 5 (3 on Postgres); dropping the session-bar fold for young series
+  fails 2.
+- **Review** (classification, SQL and cost, integration, tests; a skeptic per finding): no confirmed
+  defect. One test gap (the `bar_time === as_of` guard in the young branch) was refuted: no real
+  daily data reaches the state it guards.
+- **Known, unchanged.** The coverage passes that run before the window read (SNR, trend lines,
+  ProScript, S/R Vol, VWAP, candlesticks) still keep a row whose history starts inside a window,
+  because it never carries the levels they defer on. It refuses a strict scan only while one of
+  those conditions is itself pending for that row.
+- **Known limit: stored history is not listing history.** The lake keeps no inception marker for
+  stock daily series. A series starts at its first writer's depth: about 8 days (data-quality tail),
+  16 (SSE), about 480 (chart), 500 calendar days (nightly bootstrap). Only data-quality history
+  mode or a manual backfill deepens it later. A long-listed symbol the lake has not backfilled
+  therefore also "starts inside" long custom windows (past about 500 days), and so do never-swept
+  dot keys. It used to make every strict export of the screen refuse. Now it is left out and
+  counted in the notice. Telling the two apart needs a durable inception marker in the lake.
+- [ ] After deploy: run public `GET /api/scanner` with a 30D and a 1M chip, once during US market
+      hours. The "unavailable for 29 of N" warning should become the notice; any `unavailable for`
+      left names stale or absent series, not young ones.
+- Suites: service `npm test` 888 pass / 19 skipped; the two Postgres suites 15/15 on Postgres 15;
+  `tsc` clean.
+
+# Lake: listing inception marker on daily series (2026-11-14)
+
+## Ask
+
+Give the market-data lake a durable per-series marker that a stock or index `1d` series' stored
+history reaches the provider's first bar, so the scanner can tell a young listing from a long-listed
+symbol the lake has not deepened (the known limit of PR #718). Measure the shallow series read-only
+in production. Wiring the scanner is a follow-up PR. Branch `claude/lake-inception-marker-933cdf`.
+
+## Checklist
+
+- [x] Measure production, read-only (`ssh procharts`, read-only psql; public Yahoo metadata for a
+      60-symbol sample). Findings in the session notes folder
+      (`lake-inception-marker-findings.md`).
+- [x] Migration 053: `market_ingestion_state.first_trade_time`, `history_start_time`,
+      `history_start_verified_at`; nullable, catalog-guarded, 5 s lock timeout, replay-safe.
+- [x] Yahoo writer: a daily response surfaces `firstTradeTime`, carried through both SIP reference
+      returns and the live merge; backfill (nightly sweep) and the audit receipt write it after the
+      candles, UPDATE only, only when it changed.
+- [x] History writer: an empty `1d` history window marks the first stored candle only when it lies
+      in the window the walk verified on its previous step.
+- [x] data-quality readiness requires the columns; backfill's schema check names `first_trade_time`.
+- [x] Tests: upstream (Yahoo-only, both SIP returns, live merge), backfill (three sites, order),
+      SQL shape, audit unit (window above, weekly, aimed, contradicted), Postgres (young, older
+      cluster, walked-past series, receipt, re-verification, migration replay, readiness).
+- [x] Docs: `market-data-lake.md` (new "Listing inception marker" section with the reader
+      contract), `scanner-engine.md`, data-quality runbook, ARCHITECTURE index.
+
+## Review
+
+- **Measured (2026-11-14).** 24,607 stock and 12 index `1d` series. `oldest_time` is the
+  contiguous anchor, not the first stored candle: 655 of 3,559 A-B series hold older candles below
+  it. 4,435 stock series have a first stored candle under 600 days old; for 4,332 the history walk
+  is already below it, 103 not. No `1d` walk has finished a cycle (cursors mostly 1995-1997);
+  2,093 are stuck, 196 never started.
+- **Yahoo's claim is imperfect.** Of 60 random series, 50 first stored candles equal
+  `firstTradeDate`, STXK is 24 h earlier, ELMES claims 1972 while Yahoo serves nothing from 2019 to
+  2024-08-20, DBCCD and PIIIW claim dates after stored candles, 6 are stored shallower than the
+  listing.
+- **Rejected design.** Marking at any empty window below the first stored candle: a listing seeded
+  after the walk passed its dates (tail audit 8 days, SSE 16) would be marked at a later-than-real
+  start, a false "young". The window-above rule waits for the next cycle's boundary pass instead.
+- **Mutation checks.** Ten mutations (each SIP carry-through, either window bound, any interval,
+  aimed windows, the empty window instead of the one above, the receipt write, one backfill site,
+  rewriting on every pass) each fail a test.
+- **No browser run.** Nothing user-facing changes: the scanner does not read the columns yet.
+- Suites: market-data 601 pass / 8 skipped; data-quality 119 pass / 7 skipped, with the Postgres
+  suites on Postgres 17; both `tsc` builds clean.
+- [ ] Scanner follow-up: apply the reader contract in `market-data-lake.md` ("Listing inception
+      marker") to `selectDailyExtremeWindows`, `isCompleteVwapHistory` (VWAP Decade/Century) and the
+      `All` extremes. Only a series whose stored history reaches inception is young.
+- [ ] After deploy, read-only: count `1d` rows with `first_trade_time` after the first nightly sweep,
+      and rows with `history_start_time` after the walks' next cycle.
+- [ ] Unstick the 2,093 stuck `1d` history walks (1,333 unresolved with no reason, 328 incomplete
+      coverage, 279 concurrent changes, 86 failed, 67 provider empty for stored history): they
+      cannot verify inception until they move.

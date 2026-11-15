@@ -105,7 +105,9 @@ Trend Line fields in [auto-trend-lines.md](auto-trend-lines.md).
   `indexes`, an S&P 500 screen exports from the whole stock universe (extra rows, or the 413 row
   limit).
 - Exports run with `strictProviders` and `completeLocalSeries`: a failed group or incomplete local
-  series (budgets belong to the engine) fails the export, never a partial file.
+  series (budgets belong to the engine) fails the export, never a partial file. A permanent gap is
+  not incomplete: a listing younger than a price-extreme window is left out and the export
+  succeeds (see Price extremes below).
 - `lib/scannerTable.ts` owns the column allowlist, formatting and caps: CSV 50,000 rows / 2,000,000
   cells, PDF 2,000 rows / 80,000 cells and at most 16 columns so A4 landscape stays readable (then
   it points to CSV). Nothing is silently truncated. Computed columns export only with a matching
@@ -180,12 +182,18 @@ Trend Line fields in [auto-trend-lines.md](auto-trend-lines.md).
   validation, `scan_market` and the snapshot worker (`services/scanner/src/metrics.ts`). A new
   length is an additive key and needs a `SCANNER_ALGO_VERSION` bump.
 - Editors offer the ten `SCANNER_INDICATOR_TIMEFRAMES` (default 1D); SMA/EMA Cross default to 9/21.
-- "2 hours" (`|120`) reads the derived `2h` snapshot rows: a US stock's hourly bars regrouped at
-  the 09:30 New York open, the way TradingView draws them. It applies to every 2h field: values,
-  targets, `[1]` crosses, Change/Gap %, Supertrend, MACD divergence, VWAP, trend lines and S/R
-  Breaks. It covers the stocks that hold an hourly series and none of the indices. An index scan
-  with a 2h condition warns, and strict scans refuse it (scanner-engine.md § Refresh queue and
-  snapshot worker).
+- "2 hours" (`|120`) means a verified US listing's hourly bars regrouped at the 09:30 New York
+  open, the way TradingView draws them. "Verified" means a `symbol_directory` exchange in the US
+  list, with the bars on that grid.
+  - Snapshot conditions read the derived `2h` rows: values, targets, `[1]` crosses, Change/Gap %,
+    Supertrend, MACD divergence, VWAP and snapshot trend lines.
+  - S/R Breaks, and trend lines past the snapshot cap or the registry, regroup hourly lake bars per
+    scan (`refine.ts`).
+  - Indices and other stocks with an hourly series (non-US listings, off-grid hours) have no 2h
+    value. An index scan with a 2h condition warns, and strict scans refuse it. A plain value chip
+    does not disclose such a stock, as on 1h.
+
+  Details: scanner-engine.md § Refresh queue and snapshot worker.
   Legacy `sma20/50/200` and `ema20/50/200` migrate without changing period. ATR % is
   `ATR / price × 100`. Relative Volume is a fixed 10-session value with only a timeframe; legacy
   `relativeVolume10d` stays valid at the API/MCP boundary and becomes daily Relative Volume when a
@@ -241,6 +249,11 @@ Trend Line fields in [auto-trend-lines.md](auto-trend-lines.md).
   Their window is a calendar period, never the scan's timeframe: `52W`, `1M`, `3M`, `6M`, `All`
   (precomputed on the daily row) or a count with `D`/`W`/`M`/`Y` (read per scan); a chip naming
   none reads `52W`. Engine side: [scanner-engine.md](scanner-engine.md#price-extremes-and-performance-columns).
+- A listing whose stored daily history starts after the window opens has no reading for it. It
+  never matches and is not "incomplete": the scan leaves it out of `localSeries`, says so in a
+  notice ("The stored daily history of N of M candidates starts after the 30D window opens, so
+  these conditions cannot match them."), and an export or `scan_market` succeeds without it. A stale
+  or missing latest daily bar is still incomplete, and those strict calls refuse it.
 - `priceRangePercent` is the consolidation screen: (window high − window low) / window low × 100,
   from the daily wicks, the current daily candle included, with the six numeric conditions. The
   window rides in `length`; `timeframe`, `line`, `length2` and targets are refused, as are negative

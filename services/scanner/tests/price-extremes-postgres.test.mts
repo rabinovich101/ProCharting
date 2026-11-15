@@ -20,6 +20,25 @@ const DAY = 86_400_000;
 const AS_OF = Date.UTC(2026, 8, 4, 13, 30);
 const databaseUrl = process.env.SCANNER_EXTREMES_TEST_DATABASE_URL;
 
+interface PlanNode {
+  Alias?: string;
+  'Actual Loops'?: number;
+  Plans?: PlanNode[];
+}
+
+/** `Actual Loops` of every aliased node in an analyzed plan, grouped by alias. */
+const planLoops = (plan: PlanNode): Record<string, number[]> => {
+  const loops: Record<string, number[]> = {};
+  const visit = (node: PlanNode): void => {
+    if (node.Alias !== undefined) {
+      loops[node.Alias] = [...(loops[node.Alias] ?? []), node['Actual Loops'] ?? 0];
+    }
+    for (const child of node.Plans ?? []) visit(child);
+  };
+  visit(plan);
+  return loops;
+};
+
 /** Run against an empty, disposable database; all fixture DDL and data are rolled back. */
 test(
   'PostgreSQL high/low windows match an independent candle oracle',
@@ -67,6 +86,9 @@ test(
         { symbol: 'SHORT', time: AS_OF, high: 120, low: 80 },
         { symbol: 'STALE', time: AS_OF - 2 * DAY, high: 120, low: 80 },
         { symbol: 'STALE', time: AS_OF - DAY, high: 150, low: 50 },
+        // Listed three days ago and missing its newest session: young and stale at once.
+        { symbol: 'YOUNG_STALE', time: AS_OF - 3 * DAY, high: 120, low: 80 },
+        { symbol: 'YOUNG_STALE', time: AS_OF - 2 * DAY, high: 130, low: 70 },
         { symbol: 'GAP', time: AS_OF - 10 * DAY, high: 500, low: 5 },
         { symbol: 'GAP', time: AS_OF, high: 125, low: 75 },
       ];
@@ -125,6 +147,7 @@ test(
                 symbol: 'HISTORY',
                 period: request.period,
                 complete: true,
+                startsInsideWindow: false,
                 high: Math.max(...candles.map((candle) => candle.high)),
                 low: Math.min(...candles.map((candle) => candle.low)),
               },
@@ -178,13 +201,20 @@ test(
             },
           ]);
           assert.deepEqual(results, [
-            { symbol: 'BOUNDARY', period: '1D', high: 300, low: 10, complete: true },
+            {
+              symbol: 'BOUNDARY',
+              period: '1D',
+              high: 300,
+              low: 10,
+              complete: true,
+              startsInsideWindow: false,
+            },
           ]);
         },
       );
 
       await t.test(
-        'unavailable and short histories stay incomplete while market closures do not',
+        'a short history starts inside the window; stale and missing ones stay incomplete',
         async () => {
           const results = await selectDailyExtremeWindows(
             db,
@@ -196,17 +226,105 @@ test(
               opened: AS_OF - DAY,
             })),
           );
+          // SHORT is current but stored only from inside the window: it has no reading and gains
+          // none by waiting. STALE and MISSING may still gain one, so they stay incomplete.
           assert.deepEqual(
-            results.map(({ symbol, complete }) => ({ symbol, complete })),
+            results.map(({ symbol, complete, startsInsideWindow }) => ({
+              symbol,
+              complete,
+              startsInsideWindow,
+            })),
             [
-              { symbol: 'SHORT', complete: false },
-              { symbol: 'STALE', complete: false },
-              { symbol: 'MISSING', complete: false },
-              { symbol: 'GAP', complete: true },
+              { symbol: 'SHORT', complete: false, startsInsideWindow: true },
+              { symbol: 'STALE', complete: false, startsInsideWindow: false },
+              { symbol: 'MISSING', complete: false, startsInsideWindow: false },
+              { symbol: 'GAP', complete: true, startsInsideWindow: false },
             ],
           );
+          assert.deepEqual([results[0].high, results[0].low], [null, null]);
           assert.equal(results[3].high, 125);
           assert.equal(results[3].low, 75);
+        },
+      );
+
+      await t.test(
+        'a series starting inside the window that is also stale stays incomplete',
+        async () => {
+          const results = await selectDailyExtremeWindows(
+            db,
+            'stocks',
+            ['SHORT', 'YOUNG_STALE', 'STALE', 'MISSING'].map((symbol) => ({
+              symbol,
+              period: '1W',
+              asOf: AS_OF,
+              opened: AS_OF - 7 * DAY,
+            })),
+          );
+          assert.deepEqual(
+            results.map(({ symbol, complete, startsInsideWindow }) => ({
+              symbol,
+              complete,
+              startsInsideWindow,
+            })),
+            [
+              { symbol: 'SHORT', complete: false, startsInsideWindow: true },
+              { symbol: 'YOUNG_STALE', complete: false, startsInsideWindow: false },
+              { symbol: 'STALE', complete: false, startsInsideWindow: false },
+              { symbol: 'MISSING', complete: false, startsInsideWindow: false },
+            ],
+          );
+        },
+      );
+
+      await t.test(
+        'a history-only request never runs the range read, even for a long series',
+        async () => {
+          let statement = '';
+          let parameters: unknown[] = [];
+          const capture = {
+            query: (sql: string, args: unknown[]) => {
+              statement = sql;
+              parameters = args;
+              return db.query(sql, args);
+            },
+          } as DbQueryExecutor;
+          const request = (symbol: string): DailyExtremeRequest => ({
+            symbol,
+            period: '52W',
+            asOf: AS_OF,
+            opened: scannerExtremeWindowStart(AS_OF, '52W')!,
+            historyOnly: true,
+          });
+          const results = await selectDailyExtremeWindows(capture, 'stocks', [
+            request('HISTORY'),
+            request('SHORT'),
+          ]);
+          assert.deepEqual(results, [
+            {
+              symbol: 'HISTORY',
+              period: '52W',
+              high: null,
+              low: null,
+              complete: false,
+              startsInsideWindow: false,
+            },
+            {
+              symbol: 'SHORT',
+              period: '52W',
+              high: null,
+              low: null,
+              complete: false,
+              startsInsideWindow: true,
+            },
+          ]);
+          const explained = await db.query(
+            `explain (analyze, format json) ${statement}`,
+            parameters,
+          );
+          const loops = planLoops(explained.rows[0]['QUERY PLAN'][0].Plan);
+          assert.deepEqual(loops.market_candles, [0], 'the range read never runs');
+          assert.deepEqual(loops.history, [2], 'the history probe runs once per window');
+          assert.deepEqual(loops.newest, [1], 'the newest candle is read only for SHORT');
         },
       );
       await t.test('uncovered windows never execute the candle-range aggregate scan', async () => {
@@ -234,25 +352,14 @@ test(
             high: null,
             low: null,
             complete: false,
+            startsInsideWindow: true,
           },
         ]);
         const explained = await db.query(`explain (analyze, format json) ${statement}`, parameters);
-        interface PlanNode {
-          Alias?: string;
-          'Actual Loops'?: number;
-          Plans?: PlanNode[];
-        }
-        const plan = explained.rows[0]['QUERY PLAN'][0].Plan as PlanNode;
-        const flatten = (node: PlanNode): PlanNode[] => [
-          node,
-          ...(node.Plans ?? []).flatMap(flatten),
-        ];
-        const rangeScans = flatten(plan).filter((node) => node.Alias === 'market_candles');
-        assert.ok(rangeScans.length > 0, 'The plan contains the candle-range scan');
-        assert.ok(
-          rangeScans.every((node) => node['Actual Loops'] === 0),
-          'Uncovered ranges are never scanned',
-        );
+        const loops = planLoops(explained.rows[0]['QUERY PLAN'][0].Plan);
+        assert.deepEqual(loops.market_candles, [0], 'Uncovered ranges are never scanned');
+        assert.deepEqual(loops.history, [1], 'the history probe runs once');
+        assert.deepEqual(loops.newest, [1], 'one newest-candle probe tells current from stale');
       });
     } finally {
       await db.query('rollback');

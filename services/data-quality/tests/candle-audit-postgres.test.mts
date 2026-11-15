@@ -21,11 +21,15 @@ import {
 } from '../src/db.ts';
 import { auditLakeConsistency, type SipDailySession } from '../src/lake-consistency.ts';
 import {
+  updateIngestionState,
   upsertCandlesDetailed,
   wasWindowFetchedRecently,
   type Db,
 } from '../../market-data/src/db.ts';
-import { canonicalizePeriodCandles } from '../../market-data/src/upstream/stocks.ts';
+import {
+  canonicalizePeriodCandles,
+  type StockCandleFetchResult,
+} from '../../market-data/src/upstream/stocks.ts';
 import type { SourcedCandle } from '../../market-data/src/types.ts';
 
 pg.types.setTypeParser(20, (value) => Number(value));
@@ -117,6 +121,9 @@ test(
         '048_data_quality_lease_cursor.sql',
         '049_market_candles_extended_hours_venue.sql',
         '050_data_quality_extended_hours_venue.sql',
+        '053_market_ingestion_history_start.sql',
+        // Applied twice: a replay changes nothing.
+        '053_market_ingestion_history_start.sql',
       ]) {
         await db.query(
           await readFile(
@@ -1319,6 +1326,134 @@ test(
           );
           assert.deepEqual(await ingestion(), { oldest_time: thursday, newest_time: monday });
           assert.equal(await vouchedFor(friday, afterClose), true);
+        },
+      );
+
+      await context.test(
+        "history mode marks a daily series' first stored candle; the receipt records Yahoo's first trade",
+        async () => {
+          await reset();
+          const day = 86_400_000;
+          const walk = { venue: 'stocks', interval: '1d', mode: 'history' } as const;
+          const window = (symbol: string, cursor: number | null) =>
+            planCandleAuditWindow({ ...walk, symbol, cursor }, now);
+          // The walk's second window. Its first, `first`, holds the listing.
+          const first = window('YOUNG', null);
+          const secondCursor = first.nextCursor!;
+          const listing = Date.UTC(2026, 6, 1, 13, 30);
+          const sessions = [listing, listing + day, listing + 2 * day];
+          const audit = (
+            symbol: string,
+            cursor: number | null,
+            batch: Partial<StockCandleFetchResult> = {},
+          ) => {
+            const planned = window(symbol, cursor);
+            return auditCandleSeries(
+              db,
+              { ...walk, symbol, cursor },
+              { now, timeoutMs: 1000 },
+              {
+                ...defaultCandleAuditIo,
+                fetch: async () => ({
+                  candles: [],
+                  provider: 'yahoo',
+                  providers: ['yahoo'],
+                  degraded: false,
+                  coverageStart: planned.start,
+                  coverageEnd: planned.end,
+                  ...batch,
+                }),
+              },
+            );
+          };
+          const seed = async (symbol: string, times: number[]) => {
+            await upsertCandlesDetailed(
+              db,
+              'stocks',
+              symbol,
+              '1d',
+              times.map((time) => candle(time)),
+            );
+            await updateIngestionState(
+              db,
+              'stocks',
+              symbol,
+              '1d',
+              times[0]!,
+              times.at(-1)!,
+              times[0]!,
+              times.at(-1)!,
+              day,
+            );
+          };
+          const state = async (symbol: string) =>
+            (
+              await db.query(
+                `select oldest_time, newest_time, first_trade_time, history_start_time,
+                        history_start_verified_at is not null as verified
+                   from public.market_ingestion_state
+                  where venue = 'stocks' and symbol = $1 and interval = '1d'`,
+                [symbol],
+              )
+            ).rows[0];
+          const young = (firstTrade: number | null) => ({
+            oldest_time: listing,
+            newest_time: sessions[2],
+            first_trade_time: firstTrade,
+            history_start_time: listing,
+            verified: true,
+          });
+
+          // The empty window right below the window that holds the listing marks its first candle.
+          assert.ok(listing >= first.start);
+          await seed('YOUNG', sessions);
+          assert.equal((await audit('YOUNG', secondCursor)).details.reason, 'verified-empty-history');
+          assert.deepEqual(await state('YOUNG'), young(null));
+
+          // A stored cluster below the empty window is history the provider does not serve.
+          const cluster = Date.UTC(2021, 0, 4, 14, 30);
+          assert.ok(cluster < window('CLUSTER', secondCursor).start);
+          await seed('CLUSTER', [cluster]);
+          await upsertCandlesDetailed(
+            db,
+            'stocks',
+            'CLUSTER',
+            '1d',
+            sessions.map((time) => candle(time)),
+          );
+          assert.equal(
+            (await audit('CLUSTER', secondCursor)).details.reason,
+            'verified-empty-history',
+          );
+          assert.equal((await state('CLUSTER')).history_start_time, null);
+
+          // The walk passed these dates before the series was stored, perhaps from a later depth
+          // than the listing: a deeper empty window marks nothing.
+          await seed('LATE', sessions);
+          const deeperCursor = window('LATE', secondCursor).nextCursor!;
+          assert.equal((await audit('LATE', deeperCursor)).details.reason, 'verified-empty-history');
+          assert.equal((await state('LATE')).history_start_time, null);
+
+          // The receipt of a window that holds candles records Yahoo's claim and moves no marker.
+          const holding = (firstTradeTime?: number) =>
+            audit('YOUNG', null, {
+              candles: sessions.map((time) => candle(time)),
+              ...(firstTradeTime === undefined ? {} : { firstTradeTime }),
+            });
+          const claimed = Date.UTC(1972, 5, 2, 13, 30);
+          assert.equal((await holding(claimed)).status, 'healthy');
+          assert.deepEqual(await state('YOUNG'), young(claimed));
+          // A later claim replaces it; a response without one leaves it.
+          await holding(listing);
+          assert.deepEqual(await state('YOUNG'), young(listing));
+          await holding();
+          assert.deepEqual(await state('YOUNG'), young(listing));
+
+          // The next pass re-verifies against the current first candle.
+          const earlier = listing - 2 * day;
+          await upsertCandlesDetailed(db, 'stocks', 'YOUNG', '1d', [candle(earlier)]);
+          await audit('YOUNG', secondCursor);
+          assert.equal((await state('YOUNG')).history_start_time, earlier);
         },
       );
 

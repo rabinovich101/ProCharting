@@ -35,7 +35,8 @@ that decide which bar is canonical, the repair CLIs, and how `services/data-qual
 - `market_candles_quarantine` (013): originals removed by integrity enforcement, including some
   valid prints (CL=F 2020-04-20, `^IRX`) whose restoration is open in todo.md.
 - `market_fetch_windows` (certified-coverage log plus token-owned live leases),
-  `market_ingestion_state` (resumable bounds), `market_candle_revisions` (018) and
+  `market_ingestion_state` (resumable bounds; 053 adds the
+  [listing inception marker](#listing-inception-marker)), `market_candle_revisions` (018) and
   `market_series_revisions` (037), bumped by statement-level triggers on every insert, rewrite and
   delete. 024: unique index `market_candles_calendar_period_unique`, one `1w`/`1M` row per UTC
   period. 029 (adjustment epochs) is unused at runtime.
@@ -438,7 +439,9 @@ chart availability and scanner/backtest coverage (`docs/qa/stock-chart-recovery-
 
 - `services/market-data/src/backfill.ts` (`--symbols`/`--symbols-file`, `--from`, `--to`) walks
   five-year windows back, resumes from `market_ingestion_state`, and writes through
-  `upsertCandles`, so the same validation and provenance rules apply. `--tail-only=1`
+  `upsertCandles`, so the same validation and provenance rules apply. It records Yahoo's
+  `first_trade_time` with the candles of each response ([listing inception
+  marker](#listing-inception-marker)). `--tail-only=1`
   (`TAIL_ONLY=1`) skips older history: at most `MAX_WINDOWS` recent windows, or one window of at
   most 500 bars for a new series. Gotcha: `backfillSeries` takes an injectable `now` because
   retention is measured from the present; backfill tests must pin it.
@@ -480,6 +483,55 @@ chart availability and scanner/backtest coverage (`docs/qa/stock-chart-recovery-
     census cannot see a session fewer than half the venue holds, so it does not catch a sweep that
     missed the day for most symbols.
 
+## Listing inception marker
+
+Stored history is not listing history. A series starts at its first writer's depth (the
+data-quality tail audit about 8 days, the SSE relay 16, a chart cold read about 480 bars, the
+nightly bootstrap 500), and only data-quality history mode or a manual backfill deepens it. Nor is
+`oldest_time` the first stored candle: it is the contiguous anchor, and 655 of 3,559 stock `1d`
+series under A-B hold older candles below it (2026-11-14). Migration 053 adds three nullable
+`market_ingestion_state` columns, outside the `market_fetch_windows` cooldown cache:
+
+- `first_trade_time`: Yahoo's `meta.firstTradeDate` (epoch ms, negative before 1970) from a daily
+  response, carried through the SIP merges that keep Yahoo as the reference. `backfill.ts` (so the
+  nightly sweep, for stocks) and the audit's coverage receipt (stocks and indices) write it after
+  the candles of that response, only when it changed. Gap-fill does not: it is the live path, and
+  those two reach every series.
+- `history_start_time` and `history_start_verified_at`: the first stored candle, written by history
+  mode when a `1d` window is empty at the provider and in storage and that candle lies in the window
+  the walk verified on its previous step. A first candle below the empty window is a cluster the
+  provider does not serve. One above the window above was stored after the walk passed its dates,
+  perhaps from a later depth than the listing. Daily only: an 819-day window rules out a trading
+  halt, intraday windows do not. Each boundary pass rewrites it, so it follows the current first
+  candle.
+- Both are UPDATEs of an existing row. An insert would create a state row with null bounds, which
+  discovery and the scanner inventory read as a series.
+
+Yahoo's claim is not the first bar Yahoo serves. In a random sample of 60 stock `1d` series
+(2026-11-14), 50 first stored candles equal `firstTradeDate` and STXK is 24 hours earlier. ELMES
+claims 1972, yet Yahoo serves no bar from 2019 to 2024-08-20. DBCCD and PIIIW claim dates after
+candles the lake stores. Six are stored shallower than their listing: their walk is in progress or
+stuck.
+
+**Reader contract** (the scanner does not read the marker yet). A series' stored history *reaches
+inception* when its first stored candle equals `history_start_time`, or lies within one day of
+`first_trade_time` on either side. Read the first stored candle with a primary-key probe
+(`order by time limit 1`), never `oldest_time`.
+
+- A series that reaches inception and has no stored candle at or before a window's opening instant
+  is younger than the window: ineligible, excluded and disclosed.
+- Any other series without such a candle is *incomplete*: never deepened, stale, without either
+  marker, or with a stale `history_start_time` (it no longer equals the first stored candle).
+- `All` and VWAP Decade/Century are complete only for a series that reaches inception. A listing
+  older than the lake's first storable candle (`time > 0`; ^GSPC lists in 1928) never reaches it.
+
+**Population.** No backfill script. `first_trade_time` fills on the first nightly sweep (stocks) and
+the tail audits (indices). On 2026-11-14 the `1d` history walks of 4,332 of the 4,435 stock series
+whose first stored candle is under 600 days old were already below that candle, and no walk had
+finished a cycle (most cursors were at 1995-1997). They get `history_start_time` on their next
+cycle's boundary pass. Until then `first_trade_time` covers the series whose first candle matches
+Yahoo's claim. Walks that are stuck (2,093) or never started (196) verify nothing until they move.
+
 ## Data-quality service (`services/data-quality`)
 
 Private worker on port 8095 (`/status`, issue history, Prometheus metrics), deployed by both the
@@ -506,7 +558,9 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
 - Provider windows compare OHLCV exactly under `SET LOCAL extra_float_digits = 3` (otherwise
   Supabase may return 15 digits and an exact match reads as a discrepancy). Fixes go through
   canonical persistence with revision fencing; forming-bar changes are not incidents; provider
-  absence is not proof of completeness.
+  absence is not proof of completeness. The one exception is the [listing inception
+  marker](#listing-inception-marker): an empty `1d` history window right below the window that holds
+  the first stored candle marks that candle as the provider's first bar.
 - A `stocks` `1d` row for a session that has not settled (`settledCandleBatchEndTime`: 16:15 New
   York, the close plus the SIP delay) is neither compared nor written, in tail and history mode;
   `details.unsettledSkipped` counts it. Stored, Yahoo's forming row kept the audit's moment until
@@ -593,6 +647,12 @@ Release steps: [deploy-and-infra.md](deploy-and-infra.md#release-sequence); host
   `syncGitHubIssues` (`github-issues.ts`). A session terminated while one is held exits data-quality the way market-data
   exited before `logHeldClientErrors`. Its writes through `upsertCandlesDetailed` are covered. Open
   in todo.md.
+
+- The scanner does not read the [listing inception marker](#listing-inception-marker) yet:
+  `selectDailyExtremeWindows` still treats a current series without a candle at a window's opening
+  as a young listing, and `isCompleteVwapHistory` (true for every `1d` series) and the `All`
+  extremes still treat stored history as complete. Stuck (2,093) and unstarted (196) `1d` history
+  walks cannot verify inception. Open in todo.md.
 
 - History fills run in the request path: `prioritizeActiveSeries`
   (`services/data-quality/src/db.ts`) promotes only `mode = 'tail'` jobs, so a cold `/api/stocks`
