@@ -867,9 +867,15 @@ export const selectDailyExtremeWindows = async (
             and newest.venue = $1 and newest.symbol = requested.symbol
             and newest.interval = '1d' and newest.time <= requested.as_of
        ) as newest
-       left join public.market_ingestion_state as state
-         on not history.predates
-        and state.venue = $1 and state.symbol = requested.symbol and state.interval = '1d'
+       left join lateral (
+         -- A lateral with a limit is never flattened into a join, so the marker is one
+         -- primary-key probe per window, never a scan of every daily state row.
+         select marker.first_trade_time, marker.history_start_time
+           from public.market_ingestion_state as marker
+          where not history.predates
+            and marker.venue = $1 and marker.symbol = requested.symbol and marker.interval = '1d'
+          limit 1
+       ) as state on true
        cross join lateral (
          select min(first.time) as time
            from public.market_candles as first

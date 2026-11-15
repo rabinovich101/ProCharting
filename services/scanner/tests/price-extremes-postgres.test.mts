@@ -57,6 +57,14 @@ test(
       time bigint not null, high double precision not null, low double precision not null,
       primary key (venue, symbol, interval, time)
     )`);
+      // The listing-inception marker (migrations 006 and 053) the window read joins for a series
+      // with no candle at the window's opening.
+      await db.query(`create table public.market_ingestion_state (
+      venue text not null, symbol text not null, interval text not null,
+      oldest_time bigint, newest_time bigint,
+      first_trade_time bigint, history_start_time bigint, history_start_verified_at timestamptz,
+      primary key (venue, symbol, interval)
+    )`);
       // Stock daily reads also read the session bar table (migration 047); empty here.
       await db.query(`create table public.scanner_session_bars (
       symbol text primary key, time bigint not null, previous_time bigint not null,
@@ -91,6 +99,12 @@ test(
         { symbol: 'YOUNG_STALE', time: AS_OF - 2 * DAY, high: 130, low: 70 },
         { symbol: 'GAP', time: AS_OF - 10 * DAY, high: 500, low: 5 },
         { symbol: 'GAP', time: AS_OF, high: 125, low: 75 },
+        // Each stored only at AS_OF (STALE_MARK also six hours before): the marker cases below.
+        ...['SHALLOW', 'UNMARKED', 'VERIFIED', 'PRE_1970', 'DAY_AFTER', 'TWO_DAYS_AFTER'].map(
+          (symbol) => ({ symbol, time: AS_OF, high: 120, low: 80 }),
+        ),
+        { symbol: 'STALE_MARK', time: AS_OF - 6 * 3_600_000, high: 120, low: 80 },
+        { symbol: 'STALE_MARK', time: AS_OF, high: 120, low: 80 },
       ];
       const records = [...history.map((candle) => ({ symbol: 'HISTORY', ...candle })), ...extra];
       await db.query(
@@ -103,6 +117,31 @@ test(
           records.map((entry) => entry.time),
           records.map((entry) => entry.high),
           records.map((entry) => entry.low),
+        ],
+      );
+      // SHORT and YOUNG_STALE list on their first stored candle. UNMARKED has no marker row.
+      const markers: Array<[string, number | null, number | null]> = [
+        ['SHORT', AS_OF, null],
+        ['YOUNG_STALE', AS_OF - 3 * DAY, null],
+        // Yahoo lists it in 1995; the lake holds only one recent candle.
+        ['SHALLOW', Date.UTC(1995, 1, 1, 14, 30), null],
+        ['VERIFIED', null, AS_OF],
+        // A start verified before older candles were stored below it.
+        ['STALE_MARK', null, AS_OF],
+        ['PRE_1970', Date.UTC(1962, 0, 2, 14, 30), AS_OF],
+        ['DAY_AFTER', AS_OF + DAY, null],
+        ['TWO_DAYS_AFTER', AS_OF + 2 * DAY, null],
+      ];
+      await db.query(
+        `insert into public.market_ingestion_state
+           (venue, symbol, interval, first_trade_time, history_start_time)
+         select 'stocks', symbol, '1d', first_trade_time, history_start_time
+           from unnest($1::text[], $2::bigint[], $3::bigint[])
+             as fixture(symbol, first_trade_time, history_start_time)`,
+        [
+          markers.map(([symbol]) => symbol),
+          markers.map(([, firstTradeTime]) => firstTradeTime),
+          markers.map(([, , historyStartTime]) => historyStartTime),
         ],
       );
 
@@ -147,7 +186,7 @@ test(
                 symbol: 'HISTORY',
                 period: request.period,
                 complete: true,
-                startsInsideWindow: false,
+                listedInsideWindow: false,
                 high: Math.max(...candles.map((candle) => candle.high)),
                 low: Math.min(...candles.map((candle) => candle.low)),
               },
@@ -207,7 +246,7 @@ test(
               high: 300,
               low: 10,
               complete: true,
-              startsInsideWindow: false,
+              listedInsideWindow: false,
             },
           ]);
         },
@@ -229,16 +268,16 @@ test(
           // SHORT is current but stored only from inside the window: it has no reading and gains
           // none by waiting. STALE and MISSING may still gain one, so they stay incomplete.
           assert.deepEqual(
-            results.map(({ symbol, complete, startsInsideWindow }) => ({
+            results.map(({ symbol, complete, listedInsideWindow }) => ({
               symbol,
               complete,
-              startsInsideWindow,
+              listedInsideWindow,
             })),
             [
-              { symbol: 'SHORT', complete: false, startsInsideWindow: true },
-              { symbol: 'STALE', complete: false, startsInsideWindow: false },
-              { symbol: 'MISSING', complete: false, startsInsideWindow: false },
-              { symbol: 'GAP', complete: true, startsInsideWindow: false },
+              { symbol: 'SHORT', complete: false, listedInsideWindow: true },
+              { symbol: 'STALE', complete: false, listedInsideWindow: false },
+              { symbol: 'MISSING', complete: false, listedInsideWindow: false },
+              { symbol: 'GAP', complete: true, listedInsideWindow: false },
             ],
           );
           assert.deepEqual([results[0].high, results[0].low], [null, null]);
@@ -261,17 +300,59 @@ test(
             })),
           );
           assert.deepEqual(
-            results.map(({ symbol, complete, startsInsideWindow }) => ({
+            results.map(({ symbol, complete, listedInsideWindow }) => ({
               symbol,
               complete,
-              startsInsideWindow,
+              listedInsideWindow,
             })),
             [
-              { symbol: 'SHORT', complete: false, startsInsideWindow: true },
-              { symbol: 'YOUNG_STALE', complete: false, startsInsideWindow: false },
-              { symbol: 'STALE', complete: false, startsInsideWindow: false },
-              { symbol: 'MISSING', complete: false, startsInsideWindow: false },
+              { symbol: 'SHORT', complete: false, listedInsideWindow: true },
+              { symbol: 'YOUNG_STALE', complete: false, listedInsideWindow: false },
+              { symbol: 'STALE', complete: false, listedInsideWindow: false },
+              { symbol: 'MISSING', complete: false, listedInsideWindow: false },
             ],
+          );
+        },
+      );
+
+      await t.test(
+        'only a series the lake proves listed inside the window is young; the rest stay incomplete',
+        async () => {
+          const symbols = [
+            'SHORT',
+            'VERIFIED',
+            'DAY_AFTER',
+            'SHALLOW',
+            'UNMARKED',
+            'STALE_MARK',
+            'PRE_1970',
+            'TWO_DAYS_AFTER',
+          ];
+          const results = await selectDailyExtremeWindows(
+            db,
+            'stocks',
+            symbols.map((symbol) => ({ symbol, period: '1D', asOf: AS_OF, opened: AS_OF - DAY })),
+          );
+          assert.deepEqual(
+            Object.fromEntries(
+              results.map(({ symbol, complete, listedInsideWindow }) => [
+                symbol,
+                { complete, listedInsideWindow },
+              ]),
+            ),
+            {
+              // Yahoo's first trade, or the walk's verified start, is the first stored candle.
+              SHORT: { complete: false, listedInsideWindow: true },
+              VERIFIED: { complete: false, listedInsideWindow: true },
+              // A claim one day either side still proves it.
+              DAY_AFTER: { complete: false, listedInsideWindow: true },
+              // Listed long before, never marked, marked stale, before 1970, or two days off.
+              SHALLOW: { complete: false, listedInsideWindow: false },
+              UNMARKED: { complete: false, listedInsideWindow: false },
+              STALE_MARK: { complete: false, listedInsideWindow: false },
+              PRE_1970: { complete: false, listedInsideWindow: false },
+              TWO_DAYS_AFTER: { complete: false, listedInsideWindow: false },
+            },
           );
         },
       );
@@ -306,7 +387,7 @@ test(
               high: null,
               low: null,
               complete: false,
-              startsInsideWindow: false,
+              listedInsideWindow: false,
             },
             {
               symbol: 'SHORT',
@@ -314,7 +395,7 @@ test(
               high: null,
               low: null,
               complete: false,
-              startsInsideWindow: true,
+              listedInsideWindow: true,
             },
           ]);
           const explained = await db.query(
@@ -325,6 +406,7 @@ test(
           assert.deepEqual(loops.market_candles, [0], 'the range read never runs');
           assert.deepEqual(loops.history, [2], 'the history probe runs once per window');
           assert.deepEqual(loops.newest, [1], 'the newest candle is read only for SHORT');
+          assert.deepEqual(loops.first, [1], 'and its first candle, since it has a marker');
         },
       );
       await t.test('uncovered windows never execute the candle-range aggregate scan', async () => {
@@ -352,7 +434,7 @@ test(
             high: null,
             low: null,
             complete: false,
-            startsInsideWindow: true,
+            listedInsideWindow: true,
           },
         ]);
         const explained = await db.query(`explain (analyze, format json) ${statement}`, parameters);
@@ -360,6 +442,7 @@ test(
         assert.deepEqual(loops.market_candles, [0], 'Uncovered ranges are never scanned');
         assert.deepEqual(loops.history, [1], 'the history probe runs once');
         assert.deepEqual(loops.newest, [1], 'one newest-candle probe tells current from stale');
+        assert.deepEqual(loops.first, [1], 'one first-candle probe checks the marker');
       });
       await t.test('the history probe reads the newest candle at or before the window start', async () => {
         // An `exists` probe walks forward from the series' first candle, whose pages are cold on
@@ -395,6 +478,56 @@ test(
         assert.equal(probes[0].parent['Node Type'], 'Limit');
         assert.match(probes[0].probe['Node Type'] ?? '', /^Index (Only )?Scan$/);
         assert.equal(probes[0].probe['Scan Direction'], 'Backward');
+      });
+      await t.test('the first-candle probe reads one index entry, and not for a deep series', async () => {
+        let statement = '';
+        let parameters: unknown[] = [];
+        const capture = {
+          query: (sql: string, args: unknown[]) => {
+            statement = sql;
+            parameters = args;
+            return db.query(sql, args);
+          },
+        } as DbQueryExecutor;
+        await selectDailyExtremeWindows(capture, 'stocks', [
+          { symbol: 'HISTORY', period: '30D', asOf: AS_OF, opened: AS_OF - 30 * DAY },
+          { symbol: 'UNMARKED', period: '30D', asOf: AS_OF, opened: AS_OF - 30 * DAY },
+          { symbol: 'SHALLOW', period: '30D', asOf: AS_OF, opened: AS_OF - 30 * DAY },
+        ]);
+        interface ProbePlan {
+          Alias?: string;
+          'Node Type'?: string;
+          'Scan Direction'?: string;
+          'Actual Loops'?: number;
+          'Index Cond'?: string;
+          'One-Time Filter'?: string;
+          Plans?: ProbePlan[];
+        }
+        const explained = await db.query(`explain (analyze, format json) ${statement}`, parameters);
+        const found: Record<string, Array<{ ancestors: ProbePlan[]; probe: ProbePlan }>> = {};
+        const visit = (node: ProbePlan, ancestors: ProbePlan[]): void => {
+          for (const child of node.Plans ?? []) {
+            if (child.Alias === 'first' || child.Alias === 'marker') {
+              (found[child.Alias] ??= []).push({ ancestors: [node, ...ancestors], probe: child });
+            }
+            visit(child, [node, ...ancestors]);
+          }
+        };
+        visit(explained.rows[0]['QUERY PLAN'][0].Plan as ProbePlan, []);
+        // The marker is a primary-key lookup per window, run only where no candle reaches it.
+        assert.equal(found.marker?.length, 1, 'The plan has one marker lookup');
+        assert.match(found.marker[0].probe['Index Cond'] ?? '', /symbol = /);
+        assert.equal(found.marker[0].probe['Actual Loops'], 2, 'for UNMARKED and SHALLOW');
+        // The first candle: one forward index entry under min()'s limit, behind the window's gate.
+        assert.equal(found.first?.length, 1, 'The plan has one first-candle probe');
+        const [gate, limit] = found.first[0].ancestors;
+        assert.equal(gate['Node Type'], 'Result');
+        assert.match(gate['One-Time Filter'] ?? '', /NOT/);
+        assert.equal(limit['Node Type'], 'Limit');
+        assert.match(found.first[0].probe['Node Type'] ?? '', /^Index (Only )?Scan$/);
+        assert.equal(found.first[0].probe['Scan Direction'], 'Forward');
+        // HISTORY reaches the window and UNMARKED has no marker: only SHALLOW is probed.
+        assert.equal(found.first[0].probe['Actual Loops'], 1);
       });
     } finally {
       await db.query('rollback');

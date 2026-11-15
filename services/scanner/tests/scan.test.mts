@@ -697,6 +697,19 @@ test('a patch reports the upgrading count of the universe, not of the delta', as
   assert.equal(state.deltaLoads, 1);
 });
 
+test('an additive rebuild keeps serving preset extremes to a strict scan', async () => {
+  // The universe still holds the previous version's rows, whose extremes are the current definition.
+  state.baseRows = state.baseRows.map((row) => ({
+    ...row,
+    algo_version: 'scanner-v13',
+    metric_values: { 'High.52W': 101, 'Low.52W': 90 },
+  }));
+  const highs = query({ limit: 0, fieldFilters: [{ field: 'newHigh', operator: 'is', value: '52W' }] });
+  const result = await runScan(fakeDb(state), highs, { ...OPTIONS, strict: true });
+  assert.ok(!result.warnings.some((warning) => warning.includes('still being calculated')));
+  assert.equal(result.coverage.localSeries.complete, true);
+});
+
 test('a deletion falls back to a full read without paying for a delta first', async () => {
   const db = fakeDb(state);
   await runScan(db, query(), OPTIONS);
