@@ -18,7 +18,13 @@ happen to be present.
 The default five-minute pass checks ALAB and 18 other liquid stock/ETF sentinels.
 Eligible non-sentinel `stocks/1d/tail` jobs audit their quote after completing the
 existing candle audit. Those checks follow the candle queue's measured backlog and
-deferral; the five-minute setting is not a universe-wide coverage guarantee.
+deferral; the five-minute setting is not a universe-wide coverage guarantee. A
+symbol's quote is audited at most once per `DATA_QUALITY_RECHECK_MS`, counted
+between candle audit starts. The live lane re-audits a charted series' candles
+every 15 to 25 seconds; its quote waits for the interval. The ordinary recheck and
+the session census start a series' audits at least that far apart, so neither loses
+a quote audit. The interval is kept in memory, so a restart costs one extra audit
+per symbol.
 `/status.verification.quotes` reports the scope, configured symbols/cadence, and
 latest completed batch. US-listed `EQUITY`/`ETF` instruments in
 `America/New_York` are supported. Other calendars and overnight futures are
@@ -26,7 +32,10 @@ explicitly unverified. Existing Alpaca credentials are required for the calendar
 
 Snapshots expose the regular quote time and selected previous-close time in epoch
 milliseconds. Missing timestamps, missing exact prior closes, provider failure,
-and unresolved split adjustments create unavailable outcomes. A symbol the snapshot
+and unresolved split adjustments create unavailable outcomes. On a dividend's
+ex-date Yahoo's official previous close is the prior close less the dividend, so
+the snapshot leaves `previousCloseTime` null and the audit is unavailable
+(`snapshot_provenance_unavailable`) until the next session trades. A symbol the snapshot
 route reports as having no quote at all (its 404 lists it as `not_found` or
 `no_quote_baseline`) is unavailable with reason `snapshot_not_quoted`. A per-series
 audit then holds the symbol for 24 hours (a `quote-hold:stocks:<SYM>` lease row), so

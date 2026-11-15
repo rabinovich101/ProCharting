@@ -600,7 +600,9 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
   response; `chartPreviousClose` belongs to the history window and must not supply a daily return.
   A missing official baseline fails the symbol; a failed daily-provenance fetch only drops
   provenance, and empty candle arrays with valid metadata are usable. `previousCloseTime` is set
-  only when the preceding raw row closes at the official close. The snapshot cache is versioned.
+  only when the preceding raw row closes at the official close. On a dividend's ex-date Yahoo's
+  official close is the prior close less the dividend (HON on 2026-11-13: 223.45 − 0.70 = 222.75),
+  so the time stays null until the next session trades. The snapshot cache is versioned.
   Watchlist and details share this return; extended-hours moves stay relative to the regular close.
 - A symbol fails for one of three reasons (`app/procharts/app/api/stocks/snapshot-failures.ts`). `not_found` is
   Yahoo's `Not Found` on every spelling: delisted names, and dash keys such as `FTRA-U` that Yahoo
@@ -616,7 +618,10 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
 - For US equities and ETFs the monitor checks the real snapshot response against the unadjusted
   Yahoo close of the prior session (named by Alpaca's calendar); missing evidence or an unresolved
   split basis is unavailable, never healthy. A leased five-minute pass covers the
-  `DATA_QUALITY_QUOTE_SYMBOLS` sentinels; other stocks follow their daily tail audit. Mismatches and
+  `DATA_QUALITY_QUOTE_SYMBOLS` sentinels; other stocks follow their daily tail audit, at most once
+  per `DATA_QUALITY_RECHECK_MS` per symbol, counted between candle audit starts (`auditSeriesQuote`,
+  `worker.ts`). The live lane re-audits a charted series' candles every 15 to 25 seconds, while the
+  ordinary recheck and the census start a series' audits at least that far apart. Mismatches and
   unavailable evidence share `service/quote_consistency/stocks`; only a verified healthy result
   resolves it, and worker failures use separate keys. When the route's 404 names the audited
   symbol as `not_found` or `no_quote_baseline`, the outcome is unavailable with reason
