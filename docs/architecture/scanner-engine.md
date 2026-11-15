@@ -222,17 +222,26 @@ monthly tiers need more daily history than a request reads) are precomputed per 
     fail at its 10 s connection timeout after the 202 had gone out, and the polls' own reads would
     queue behind them.
   - The cache is per window, keyed (venue, symbol, period, `as_of`, `historyOnly`), with a 30 s TTL
-    and 100,000 windows. Each window a read starts settles on its own when its round lands. A
-    request takes the windows that have landed at once and waits only for those it still needs.
-    It reads only windows nothing holds or is reading: a new candidate, or a new `as_of`.
-  - A failed read fails only the windows it had not landed. Its finished rounds stay cached, and
-    a scan whose windows had all landed is served. A read that fails after its pending answer is
-    logged ("custom price-window read failed after its pending answer").
-  - A scan that answers pending holds its windows for its polls: from its latest pending answer,
-    and never past five minutes after a window's own read (the browser's polling deadline).
-    Neither its polls nor a narrower scan then re-read windows whose TTL ran out while another part
-    was still read, for example while a long read runs on the pool's one query slot, or while a
-    second chip's read runs after the first chip's read.
+    and 100,000 windows. A read registers each round of batches before it starts, lands each round
+    into the cache as it completes, and wakes the scans waiting on that round.
+  - A request takes whatever has landed at once. For windows another read has not landed, it waits
+    on that read's rounds, not on each window, but only when it needs at least half of what the
+    read has left: the read's own polls, or a scan as wide. A narrower scan waits only for the round
+    in flight and reads the rest itself, one batch behind that round. It does not wait for a long
+    read, and it does not fail with one.
+  - A failed read fails the round in flight and every later one, and nothing else. Its finished
+    rounds stay cached. A failure that no scan is waiting on is logged ("custom price-window read
+    failed with no scan waiting on it").
+  - A scan that answers pending lets go of the reads (so nothing of it stays reachable from them)
+    and holds its windows for its polls. A hold runs five minutes from the scan's latest pending
+    answer, and never serves a reading more than five minutes after its own read: the browser's
+    polling deadline. Neither the polls nor a narrower scan re-read windows whose TTL ran out while
+    another part was still read, for example during a long read on the one query slot, or during
+    a second chip's read.
+  - Design limit: a read that needs more than five minutes of the slot cannot be served. A cold
+    730D read over the whole universe is the example: 4–8 s per 100 stocks, so 16–33 min. Its early
+    rounds age past the hold before the last lands, and each retry re-reads them beside the
+    original read. todo.md, Open items.
   - A request with more windows than the cache holds (more than four custom periods over the whole
     universe) waits for its read instead. If that takes over 20 s it still ends in the app's 503.
     Another scan's windows can also evict a scan's windows before its poll; that poll re-reads them.

@@ -606,6 +606,11 @@ needs production access or a live session to confirm.
 
 ### Scanner: performance and production checks
 
+- [ ] A custom-window read needing more than five minutes of the scanner's one query slot can never
+  be served. A cold 730D read over the whole universe is 16–33 min at 4–8 s per 100 stocks. Its
+  early rounds age past the five-minute hold before the last lands, and each retry re-reads them
+  beside the original read. Options: keep a read's landed rounds for the scan that started it until
+  it settles, or precompute long windows. Source: cold custom-window scans (2026-11-15).
 - [ ] Autovacuum never processes `market_candles` (49% all-visible, 695k dead rows, 20% threshold
   ~14.6M). Lower its per-table thresholds in a deliberately scheduled change; the first vacuum of
   the 14 GB table runs for hours. Source: cold custom-window scans (2026-11-14).
@@ -19229,6 +19234,15 @@ ask the owner before building a 202 answer or precomputing more windows. Branch
   - two reads landing far apart;
   - the five-minute cap.
   Each fails when the hold or its cap is removed.
+- **Third review (2026-11-15).** Two problems found:
+  - Waiting per window attached a reaction per pending key to shared promises on every poll, about
+    7–11 MB per universe poll kept for the length of a read.
+  - A narrow scan waited for a long read's late round.
+  Now a scan waits on rounds and detaches on its 202. It joins another read wholly only when it
+  needs at least half of what that read has left, and otherwise reads its windows itself one batch
+  behind the round in flight. A later pending answer renews the hold. The long-read tests run at
+  the production pool of 2 and at 3, and each fails under its mutation (always join, never detach,
+  no renewal, no log).
 - **Suites.** `services/scanner` `npm test` with every Postgres suite on `postgres:15-alpine`
   (tmpfs; the local Docker disk is full): 1051 pass, 0 fail, 2 skipped (a 2h-row and an S/R Vol
   registry suite whose database URLs were not set). `tsc` build clean. App `tsc --noEmit` clean;
