@@ -222,16 +222,17 @@ monthly tiers need more daily history than a request reads) are precomputed per 
     fail at its 10 s connection timeout after the 202 had gone out, and the polls' own reads would
     queue behind them.
   - The cache is per window, keyed (venue, symbol, period, `as_of`, `historyOnly`), with a 30 s TTL
-    and 100,000 windows. Each round of batches is cached as it lands, so a failed read loses only
-    its last round. A poll reads only windows whose key moved (a new candidate, a new `as_of`) and
-    joins reads still running for the rest. A read's windows stay joinable until the read settles,
-    including rounds whose TTL ran out meanwhile, so a poll during a long read waits on it instead
-    of re-reading its early rounds on the pool's one query slot.
-  - When the reads behind a pending answer settle, all that scan's windows get one more TTL
-    together. The poll then finds them all fresh, though they came from cache hits and from reads
-    that landed far apart. The extension never runs past five minutes from a window's own read
-    (the browser's polling deadline). A read that fails after its pending answer is logged
-    ("custom price-window read failed after its pending answer").
+    and 100,000 windows. Each window a read starts settles on its own when its round lands. A
+    request takes the windows that have landed at once and waits only for those it still needs.
+    It reads only windows nothing holds or is reading: a new candidate, or a new `as_of`.
+  - A failed read fails only the windows it had not landed. Its finished rounds stay cached, and
+    a scan whose windows had all landed is served. A read that fails after its pending answer is
+    logged ("custom price-window read failed after its pending answer").
+  - A scan that answers pending holds its windows for its polls: from its latest pending answer,
+    and never past five minutes after a window's own read (the browser's polling deadline).
+    Neither its polls nor a narrower scan then re-read windows whose TTL ran out while another part
+    was still read, for example while a long read runs on the pool's one query slot, or while a
+    second chip's read runs after the first chip's read.
   - A request with more windows than the cache holds (more than four custom periods over the whole
     universe) waits for its read instead. If that takes over 20 s it still ends in the app's 503.
     Another scan's windows can also evict a scan's windows before its poll; that poll re-reads them.

@@ -19137,8 +19137,17 @@ ask the owner before building a 202 answer or precomputing more windows. Branch
   Each new test was mutation-checked.
 - **Merge-gate review (2026-11-15).** It found that per-round caching let a long read's early rounds
   expire and leave the pending map while later rounds ran. Polls then re-read them on the single
-  query slot and starved the read. The read's windows now stay joinable until it settles. The
-  regression test (a 40 s gap between rounds) failed before the fix and passes after it.
+  query slot and starved the read. The first fix kept a read's windows joinable until it settled.
+  A second review showed that this made a narrow scan wait on, and fail with, a whole long read
+  whose early rounds held its windows, and that it missed windows from a second read. Now each
+  window settles when its own round lands and fails only if it never landed. A scan that answers
+  pending holds its windows for its polls, at most five minutes after their read. Regression tests:
+  - a poll during a long read;
+  - a narrow scan during it;
+  - a failure of it;
+  - two reads landing far apart;
+  - the five-minute cap.
+  Each fails when the hold or its cap is removed.
 - **Suites.** `services/scanner` `npm test` with every Postgres suite on `postgres:15-alpine`
   (tmpfs; the local Docker disk is full): 1051 pass, 0 fail, 2 skipped (a 2h-row and an S/R Vol
   registry suite whose database URLs were not set). `tsc` build clean. App `tsc --noEmit` clean;
