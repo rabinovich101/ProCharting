@@ -4784,6 +4784,58 @@ test('supports all custom period units and validates their limits', async ({ pag
   await expect(editor.getByRole('textbox', { name: 'Percentage', exact: true })).toHaveValue('3');
 });
 
+for (const chip of [
+  // 50 weeks is a custom window (the presets are 52W, 1M, 3M, 6M and All); the mocked rows carry
+  // it, and Apple's 210 close sits 4.5% below its 220 high.
+  { label: 'a custom 50-week window', period: '50', percentage: '2' },
+  // The editor opens on the 52-week preset; Apple's close sits 80% below its 1,050 high there. A
+  // row the snapshot left without a preset's levels is checked against the lake per scan, which
+  // can answer 202 as well.
+  { label: 'a 52-week preset', period: null, percentage: '80' },
+]) {
+  test(`exports with ${chip.label} prewarm with GET polls and submit only one export POST`, async ({
+    page,
+  }) => {
+    await installMocks(page);
+    let prewarming = false;
+    let polls = 0;
+    const sequence: string[] = [];
+    await page.route('**/api/scanner?**', async (route) => {
+      if (!prewarming) return route.fallback();
+      polls += 1;
+      sequence.push(`GET ${polls}`);
+      if (polls <= 2) {
+        await route.fulfill({
+          status: 202,
+          headers: { 'retry-after': '1' },
+          json: { status: 'pending' },
+        });
+        return;
+      }
+      await route.fallback();
+    });
+    await page.route('**/api/scanner/export/csv', async (route) => {
+      sequence.push('POST');
+      await fulfillScannerExport(route);
+    });
+    await page.goto('/scanner');
+    const editor = await openExtremeCustom(page, 'New high');
+    if (chip.period) {
+      await editor.getByRole('textbox', { name: 'Period', exact: true }).fill(chip.period);
+      await editor.getByRole('combobox', { name: 'Period unit' }).selectOption({ label: 'Weeks' });
+    }
+    await editor.getByRole('textbox', { name: 'Percentage', exact: true }).fill(chip.percentage);
+    await editor.getByRole('button', { name: 'Apply', exact: true }).click();
+    await expect(page.getByRole('link', { name: 'Open AAPL chart' })).toBeVisible();
+    prewarming = true;
+    const downloadPromise = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Export scanner results as CSV', exact: true }).click();
+    const download = await downloadPromise;
+    expect(sequence).toEqual(['GET 1', 'GET 2', 'GET 3', 'POST']);
+    await download.delete();
+  });
+}
+
 test('screens a Price range consolidation and shows its band as a sortable column', async ({
   page,
 }) => {

@@ -1878,14 +1878,13 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
     setExportStatusMessage('');
 
     try {
-      const { data: sessionData } = supabase
-        ? await supabase.auth.getSession()
-        : { data: { session: null } };
-      const accessToken = sessionData.session?.access_token;
-      if (!accessToken) throw new Error('Log in again to export scanner results.');
+      const readAccessToken = async () =>
+        supabase ? (await supabase.auth.getSession()).data.session?.access_token : undefined;
+      // Checked before any prewarm, so a signed-out user never starts one.
+      if (!(await readAccessToken())) throw new Error('Log in again to export scanner results.');
 
       await downloadScannerExport({
-        accessToken,
+        getAccessToken: readAccessToken,
         columns: tableColumns,
         filters,
         format,

@@ -606,6 +606,14 @@ needs production access or a live session to confirm.
 
 ### Scanner: performance and production checks
 
+- [ ] A custom-window read needing more than five minutes of the scanner's one query slot can never
+  be served. A cold 730D read over the whole universe is 16–33 min at 4–8 s per 100 stocks. Its
+  early rounds age past the five-minute hold before the last lands, and each retry re-reads them
+  beside the original read. Options: keep a read's landed rounds for the scan that started it until
+  it settles, or precompute long windows. Source: cold custom-window scans (2026-11-15).
+- [ ] Autovacuum never processes `market_candles` (49% all-visible, 695k dead rows, 20% threshold
+  ~14.6M). Lower its per-table thresholds in a deliberately scheduled change; the first vacuum of
+  the 14 GB table runs for hours. Source: cold custom-window scans (2026-11-14).
 - [ ] Name the statements that held both scanner API connections from 05:06 to 05:38 UTC on
   2026-10-06. Run the read-only `pg_stat_statements` query in docs/architecture/deploy-and-infra.md
   ("VM 102 daily reboot") before a crash restart clears it. If they were the scan's shared
@@ -19139,3 +19147,113 @@ branch `claude/agitated-driscoll-08085b`.
 - [ ] Dash keys `-U/-W/-R` 404 at Yahoo, which wants `-UN/-WT/-RI`. Find which discovery source
       writes the dash spelling. `yahooDotSuffixAlternative` maps `.W`/`.R` to `-W`/`-R`, which
       Yahoo also 404s.
+
+# Scanner: cold custom-window high/low scans no longer time out (2026-11-14)
+
+## Ask
+
+Find and fix why a cold custom-window price-extreme scan can exceed the app's 20 s scanner timeout
+on production. Seen 2026-11-13 12:03:08Z: a stocks scan with `percentOffHigh` and
+`percentAboveLow` on 30D, narrowed by a market cap > 2B chip to ~3,100 candidates, answered 503
+`SCANNER_TIMEOUT` ("scan abandoned by its client after 20001ms"); the retry answered in 3.9 s from
+the 30 s cache. Measure first; if SQL alone cannot keep a cold universe read under the timeout,
+ask the owner before building a 202 answer or precomputing more windows. Branch
+`claude/nice-vaughan-e9777e`, stacked on PR #718 (same functions).
+
+## Checklist
+
+- [x] Measure on production, read-only (`EXPLAIN (ANALYZE, BUFFERS)` through `ssh procharts`):
+      500-stock 30D batches of the real candidates.
+- [x] Root cause: the history probe, not index use, partitions or the session-bar join.
+- [x] Rewrite the probe from the window edge; pin its plan shape in `price-extremes-postgres`.
+- [x] Owner chose (2026-11-14): the probe fix plus a 202 "being calculated" answer; autovacuum as a
+      follow-up only.
+- [x] 202: per-window cache, polls joining running reads, one pending budget with refinement,
+      oversized requests wait inline; export prewarm through GET polls; generic app fallback text.
+- [x] Tests: unit (pending, poll rejoin, moved `as_of`, oversized request, capacity), scan wiring,
+      Postgres plan shape; mutation-checked.
+- [x] Docs: `scanner-engine.md`, `ARCHITECTURE.md`, verify feature map.
+- [x] e2e (`scanner.spec.ts` export prewarm, SNR pending specs).
+- [x] Adversarial review (4 reviewers, a skeptic per finding): 11 confirmed, 2 refuted; all 11
+      fixed or documented (below).
+- [ ] PR, CI, merge, production check.
+
+## Review
+
+- **Measured (2026-11-14, production, PostgreSQL 15.8).** `market_candles` is 14 GB of heap (22 GB
+  with indexes, 73M rows, 71% daily) behind 128 MB of `shared_buffers`, with
+  `effective_io_concurrency` 1. A cold 500-stock 30D batch took 3.4–3.8 s:
+  - the forward `exists` history probe: ~7 ms per symbol (33 ms under disk contention), about 3.5 s;
+  - the 22-row window aggregate: 0.13–0.26 s;
+  - the session-bar join: 6 ms.
+  The probe reads each series' first daily candle, whose index leaf and heap page nothing else
+  keeps in memory. A warm repeat took 52–63 ms.
+- **Fix.** `(select max(time) … <= opened) is not null` is a backward index scan under a `Limit`,
+  next to the window's pages. Clean A/B on fresh small-cap batches: 4.05 s → 0.30 s. The whole stock
+  universe (24,449 rows, 30D, new form) summed 12.6 s over 49 batches, max 0.68 s per batch, with
+  the OS cache mostly warm and about 4k symbols warmed by the earlier batches. These absolute
+  numbers come from a contended disk (I/O pressure ~13%); the ratios are what carries over.
+- **Why SQL alone was not enough.** A long window reads the window itself: 730D took 4–8 s per 100
+  cold stocks in either form, minutes for the universe. The editor allows up to 10Y. So the read
+  now answers 202 after the scan's 8 s pending budget and runs on into a per-window cache; the
+  browser already polls 202.
+- **Merged with #718.** That PR moved the probe into its own `history` lateral but kept `exists`;
+  this branch rewrites that lateral and keeps #718's eligibility, disclosures and `historyOnly`
+  requests. The cache key includes `historyOnly`.
+- **Export path.** Without a change, a custom-window export would have gone straight to the strict
+  POST, failed once with "still being prepared" and spent one of six exports per 5 minutes. It now
+  prewarms through GET polls for any price high/low chip, as custom SNR exports do. The route then
+  waits out a remaining 202 for up to 60 s inside its one quota slot, and the access token is read
+  after the prewarm.
+- **Review round (2026-11-15).** The main finding: the VM's API pool has 2 connections and the read
+  sent 4 queries. The queued ones failed at pg-pool's 10 s connection timeout after the 202. The
+  failure was swallowed, the read kept nothing, and every poll restarted it. Fixed:
+  - at most one query fewer than the pool's connections, shared by every scan (1 on the VM);
+  - each round cached as it lands;
+  - a failure after the pending answer logged;
+  - a pending scan's windows held together for the poll, at most five minutes past their read, so
+    windows read more than a TTL apart no longer livelock the poll.
+  Also fixed:
+  - the preset prewarm;
+  - the token timing;
+  - the route wait;
+  - docs that overclaimed (the budget bounds only the custom SNR wait; an oversized request can
+    still answer 503);
+  - a test whose fail-safe could hide its regression on a slow runner.
+  Each new test was mutation-checked.
+- **Merge-gate review (2026-11-15).** It found that per-round caching let a long read's early rounds
+  expire and leave the pending map while later rounds ran. Polls then re-read them on the single
+  query slot and starved the read. The first fix kept a read's windows joinable until it settled.
+  A second review showed that this made a narrow scan wait on, and fail with, a whole long read
+  whose early rounds held its windows, and that it missed windows from a second read. Now each
+  window settles when its own round lands and fails only if it never landed. A scan that answers
+  pending holds its windows for its polls, at most five minutes after their read. Regression tests:
+  - a poll during a long read;
+  - a narrow scan during it;
+  - a failure of it;
+  - two reads landing far apart;
+  - the five-minute cap.
+  Each fails when the hold or its cap is removed.
+- **Third review (2026-11-15).** Two problems found:
+  - Waiting per window attached a reaction per pending key to shared promises on every poll, about
+    7–11 MB per universe poll kept for the length of a read.
+  - A narrow scan waited for a long read's late round.
+  Now a scan waits on rounds and detaches on its 202. It joins another read wholly only when it
+  needs at least half of what that read has left, and otherwise reads its windows itself one batch
+  behind the round in flight. A later pending answer renews the hold. The long-read tests run at
+  the production pool of 2 and at 3, and each fails under its mutation (always join, never detach,
+  no renewal, no log).
+- **Suites.** `services/scanner` `npm test` with every Postgres suite on `postgres:15-alpine`
+  (tmpfs; the local Docker disk is full): 1051 pass, 0 fail, 2 skipped (a 2h-row and an S/R Vol
+  registry suite whose database URLs were not set). `tsc` build clean. App `tsc --noEmit` clean;
+  `test:scanner`, `test:scanner-export`, `test:mcp-scanner`, `test:snr` pass.
+- [ ] **Follow-up: autovacuum never processes `market_candles`.** There is no `last_autovacuum` and
+      no `autovacuum_count`, `n_live_tup` reads 0.84M against `reltuples` 73M (the counters were reset
+      at some point, but not by the daily reboot: other tables keep pre-reboot autovacuum times),
+      and `relallvisible` is 49% with 695k dead rows. The default 20% threshold is ~14.6M rows. So
+      index-only probes heap-fetch on 89–99% of reads. Per-table thresholds are a production write,
+      and the first vacuum of the 14 GB table on a contended disk runs for hours: schedule it
+      deliberately. Owner chose follow-up only (2026-11-14).
+- [ ] After deploy: `GET /api/scanner?assets=stocks&filters=[{"field":"percentOffHigh","operator":"lte","value":"50","length":"37D"}]`
+      (a period nobody has used, no narrowing) must answer 200, or 202 and then 200 on a poll, never
+      503. The scanner log must show no `abandoned` line for it.
