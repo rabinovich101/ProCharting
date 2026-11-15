@@ -30,6 +30,33 @@ export const releaseQuoteAudit = async (db: Db, lease: QuoteAuditLease): Promise
   );
 };
 
+// Its own row, not a longer claim: a claim refused while another audit is in flight must stay
+// distinguishable from a symbol the snapshot route reported as having no quote.
+const notQuotedHoldName = (symbol: string): string => `quote-hold:stocks:${symbol}`;
+
+/** Keeps per-series audits off a symbol the snapshot route reported as having no quote. */
+export const holdNotQuotedSymbol = async (
+  db: Db,
+  symbol: string,
+  durationMs: number,
+): Promise<void> => {
+  await db.query(
+    `insert into public.data_quality_leases (name, locked_until)
+     values ($1, clock_timestamp() + $2::double precision * interval '1 millisecond')
+     on conflict (name) do update set locked_until = excluded.locked_until`,
+    [notQuotedHoldName(symbol), durationMs],
+  );
+};
+
+export const isNotQuotedSymbolHeld = async (db: Db, symbol: string): Promise<boolean> => {
+  const result = await db.query<{ held: boolean }>(
+    `select exists(select 1 from public.data_quality_leases
+       where name = $1 and locked_until > clock_timestamp()) held`,
+    [notQuotedHoldName(symbol)],
+  );
+  return result.rows[0]?.held === true;
+};
+
 /** Lock and check ownership in the same statement that writes or resolves an incident. */
 export const persistQuoteAssessment = async (
   db: Db,

@@ -7,6 +7,7 @@ import pg from 'pg';
 import { config } from '../src/config.ts';
 import { syncGitHubIssues } from '../src/github-issues.ts';
 import { auditStockQuotes } from '../src/quote-audit.ts';
+import { isNotQuotedSymbolHeld } from '../src/quote-store.ts';
 import { createQualityServer } from '../src/server.ts';
 import type { WorkerState } from '../src/types.ts';
 
@@ -426,6 +427,95 @@ test(
       await closeBrowser?.();
       if (snapshotServer.listening) await closeServer(snapshotServer);
       if (operationsServer.listening) await closeServer(operationsServer);
+      if (ownsFixture) await db.query('drop schema public cascade; create schema public;');
+      await db.end();
+    }
+  },
+);
+
+test(
+  'real snapshot HTTP and Postgres: a symbol without a quote is recorded once and held for the cooldown',
+  { skip: !databaseUrl },
+  async () => {
+    assert.match(
+      new URL(databaseUrl!).pathname,
+      /\/data_quality_quote_test$/,
+      'Quote integration tests require a separate disposable data_quality_quote_test database.',
+    );
+    const db = new pg.Pool({ connectionString: databaseUrl });
+    let snapshotRequests = 0;
+    // The app's answer when no requested symbol has a quote (snapshots/route.ts).
+    const snapshotServer = createServer((request, response) => {
+      assert.equal(new URL(request.url!, 'http://localhost').pathname, '/api/stocks/snapshots');
+      snapshotRequests += 1;
+      response.writeHead(404, { 'Content-Type': 'application/json' });
+      response.end(
+        JSON.stringify({
+          error: { code: 'NOT_FOUND', message: 'No quote is available for the requested symbols.' },
+          unavailable: [{ symbol: 'XSIMS', reason: 'no_quote_baseline' }],
+        }),
+      );
+    });
+    let ownsFixture = false;
+    try {
+      const existingTables = await db.query(
+        "select count(*)::int count from pg_tables where schemaname='public'",
+      );
+      assert.equal(existingTables.rows[0].count, 0, 'Quote fixtures require an empty database.');
+      ownsFixture = true;
+      await db.query(`do $$ begin
+        if not exists(select 1 from pg_roles where rolname='anon') then create role anon; end if;
+        if not exists(select 1 from pg_roles where rolname='authenticated') then create role authenticated; end if;
+        if not exists(select 1 from pg_roles where rolname='service_role') then create role service_role; end if;
+        end $$`);
+      await db.query(`create table market_candles (
+          venue text, symbol text, interval text, time bigint,
+          primary key (venue,symbol,interval,time));
+        create table scanner_metrics (venue text,symbol text,interval text);
+        create table market_fetch_windows (
+          venue text,symbol text,interval text,claim_bucket_start bigint);`);
+      await db.query(
+        await readFile(
+          new URL('../../../infra/supabase/migrations/037_data_quality.sql', import.meta.url),
+          'utf8',
+        ),
+      );
+      const snapshotUrl = `${await listen(snapshotServer)}/api/stocks/snapshots`;
+      const audit = () =>
+        auditStockQuotes(db, {
+          snapshotUrl,
+          symbols: ['XSIMS'],
+          timeoutMs: 5_000,
+          notQuotedCooldownMs: 3_600_000,
+        });
+
+      assert.deepEqual(await audit(), { checked: 1, healthy: 0, mismatched: 0, unavailable: 1 });
+      const issue = await db.query(
+        `select status, details->>'reason' reason from data_quality_issues
+         where issue_key = 'quote:stocks:XSIMS'`,
+      );
+      assert.deepEqual(issue.rows, [{ status: 'open', reason: 'snapshot_not_quoted' }]);
+      const leases = await db.query(
+        `select name, extract(epoch from locked_until - clock_timestamp()) * 1000 remaining_ms
+         from data_quality_leases order by name`,
+      );
+      const remainingMs = new Map(
+        leases.rows.map((row: { name: string; remaining_ms: string }) => [
+          row.name,
+          Number(row.remaining_ms),
+        ]),
+      );
+      assert.ok(
+        (remainingMs.get('quote:stocks:XSIMS') ?? 1) <= 0,
+        'the audit claim is released at once',
+      );
+      const holdMs = remainingMs.get('quote-hold:stocks:XSIMS') ?? 0;
+      assert.ok(holdMs > 3_500_000 && holdMs <= 3_600_000, `held for the cooldown (${holdMs} ms)`);
+      assert.equal(await isNotQuotedSymbolHeld(db, 'XSIMS'), true);
+      assert.equal(await isNotQuotedSymbolHeld(db, 'OTHER'), false);
+      assert.equal(snapshotRequests, 1);
+    } finally {
+      if (snapshotServer.listening) await closeServer(snapshotServer);
       if (ownsFixture) await db.query('drop schema public cascade; create schema public;');
       await db.end();
     }
