@@ -361,6 +361,41 @@ test(
         assert.deepEqual(loops.history, [1], 'the history probe runs once');
         assert.deepEqual(loops.newest, [1], 'one newest-candle probe tells current from stale');
       });
+      await t.test('the history probe reads the newest candle at or before the window start', async () => {
+        // An `exists` probe walks forward from the series' first candle, whose pages are cold on
+        // production; a backward scan with a limit starts at the window's edge instead.
+        let statement = '';
+        let parameters: unknown[] = [];
+        const capture = {
+          query: (sql: string, args: unknown[]) => {
+            statement = sql;
+            parameters = args;
+            return db.query(sql, args);
+          },
+        } as DbQueryExecutor;
+        await selectDailyExtremeWindows(capture, 'stocks', [
+          { symbol: 'HISTORY', period: '30D', asOf: AS_OF, opened: AS_OF - 30 * DAY },
+        ]);
+        const explained = await db.query(`explain (format json) ${statement}`, parameters);
+        interface PlanNode {
+          Alias?: string;
+          'Node Type'?: string;
+          'Scan Direction'?: string;
+          Plans?: PlanNode[];
+        }
+        const probes: Array<{ parent: PlanNode; probe: PlanNode }> = [];
+        const visit = (node: PlanNode): void => {
+          for (const child of node.Plans ?? []) {
+            if (child.Alias === 'history') probes.push({ parent: node, probe: child });
+            visit(child);
+          }
+        };
+        visit(explained.rows[0]['QUERY PLAN'][0].Plan as PlanNode);
+        assert.equal(probes.length, 1, 'The plan has one history probe');
+        assert.equal(probes[0].parent['Node Type'], 'Limit');
+        assert.match(probes[0].probe['Node Type'] ?? '', /^Index (Only )?Scan$/);
+        assert.equal(probes[0].probe['Scan Direction'], 'Backward');
+      });
     } finally {
       await db.query('rollback');
       await db.end();

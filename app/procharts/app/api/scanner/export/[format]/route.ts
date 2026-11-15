@@ -41,6 +41,14 @@ const MAX_EXPORTS_PER_USER_WINDOW = 6;
 const MAX_EXPORTS_PER_IP_WINDOW = 30;
 const MAX_CONCURRENT_EXPORTS_PER_IP = 3;
 const MAX_CONCURRENT_EXPORTS = 6;
+/**
+ * How long an admitted export waits out the engine's "being calculated" answer (custom SNR levels,
+ * custom price windows) before passing it on. The engine reads on into its cache meanwhile, so a
+ * later attempt finds what an earlier one started, and the export spends one quota slot, not one
+ * per retry. Well under the 100 s a proxied request may stay open.
+ */
+const EXPORT_PENDING_WAIT_MS = 60_000;
+const EXPORT_PENDING_POLL_MS = 2_000;
 const VIEW_LABELS: Record<ScannerTableView, string> = {
   custom: 'Custom',
   overview: 'Overview',
@@ -51,6 +59,48 @@ const VIEW_LABELS: Record<ScannerTableView, string> = {
   dividends: 'Dividends',
   profitability: 'Profitability',
   incomeStatement: 'Income statement',
+};
+
+const waitOrAbort = (ms: number, signal: AbortSignal): Promise<void> =>
+  new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(signal.reason);
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal.reason);
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+
+const executeScannerExportQuery = async (
+  query: Parameters<typeof executeScannerQuery>[0],
+  signal: AbortSignal,
+) => {
+  const deadline = Date.now() + EXPORT_PENDING_WAIT_MS;
+  for (;;) {
+    try {
+      return await executeScannerQuery(query, {
+        completeLocalSeries: true,
+        signal,
+        strictProviders: true,
+      });
+    } catch (error) {
+      if (
+        !(error instanceof ScannerDataError) ||
+        error.status !== 202 ||
+        Date.now() + EXPORT_PENDING_POLL_MS > deadline
+      ) {
+        throw error;
+      }
+      await waitOrAbort(EXPORT_PENDING_POLL_MS, signal);
+    }
+  }
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -214,11 +264,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
 
   const operation = createScannerExportAbortContext(request.signal);
   try {
-    const result = await executeScannerQuery(query, {
-      completeLocalSeries: true,
-      signal: operation.signal,
-      strictProviders: true,
-    });
+    const result = await executeScannerExportQuery(query, operation.signal);
     operation.signal.throwIfAborted();
     // No blanket refusal on warnings any more. `strictProviders` and `completeLocalSeries` make
     // `executeScannerQuery` throw for anything that leaves the result incomplete -- a failed group,

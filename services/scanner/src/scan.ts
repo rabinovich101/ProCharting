@@ -1393,11 +1393,16 @@ export const runScan = async (
     );
   }
 
+  // The custom-window read and the refinement below share one pending budget, so their waits
+  // together stay inside the app's 20 s request timeout.
+  const pendingDeadline =
+    options.refinePendingAfterMs === undefined ? undefined : Date.now() + options.refinePendingAfterMs;
   const extremes = await enrichScannerCustomExtremes(db, rows, zoneQuery, {
     venue: options.venue,
     maintainedIntervals: options.maintainedIntervals,
     concurrency: options.refineConcurrency,
     signal,
+    pendingAfterMs: options.refinePendingAfterMs,
   });
   if (options.strict && !extremes.coverage.complete) {
     throw new ScanUnavailableError(extremes.warnings.join(' '));
@@ -1414,7 +1419,8 @@ export const runScan = async (
     concurrency: options.refineConcurrency,
     complete: options.strict,
     maxCandidates: options.refineMaxCandidates,
-    pendingAfterMs: options.refinePendingAfterMs,
+    pendingAfterMs:
+      pendingDeadline === undefined ? undefined : Math.max(0, pendingDeadline - Date.now()),
     snapshotTrendlineSignatures: trendlineRequests.flatMap((request) => {
       const interval = SCANNER_TIMEFRAME_TO_INTERVAL[request.timeframe];
       return interval === undefined ? [] : [trendlineSetKey(interval, request.options)];

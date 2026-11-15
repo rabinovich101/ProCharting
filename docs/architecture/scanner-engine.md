@@ -200,9 +200,57 @@ monthly tiers need more daily history than a request reads) are precomputed per 
   levels. Judged there like other chips, a 30-day chip matched no row, emptied every pass, and left
   a pending sweep unclaimed and unreported. A row whose history starts inside the window never
   carries those levels, so those passes still count it.
-- A cold custom-window read over a few thousand candidates can outlast the app's 20 s
-  `SCANNER_TIMEOUT_MS` (logged as "scan abandoned by its client"); the read runs on and is cached
-  for 30 s, so the retry answers.
+- **Cold reads.** Measured on production on 2026-11-14 (PostgreSQL 15, `market_candles` 14 GB of
+  heap behind 128 MB of `shared_buffers`), 500-stock 30D batches. The history probe used to be a
+  forward `exists`, which reads each series' first daily candle, whose index and heap pages nothing
+  else reads: about 7 ms of cold reads per symbol, 3.5 s of a 3.8 s batch. The 22-row window took
+  0.13–0.26 s and the session-bar join 6 ms. The probe now asks for the newest candle at or before
+  the opening (`max(time) … is not null`, a backward index scan under a `Limit`), beside the window's
+  own pages. A cold small-cap batch fell from 4.05 s to 0.30 s. The whole universe (24,449 stocks,
+  30D) summed 12.6 s over 49 batches, with the OS cache mostly warm. `price-extremes-postgres`
+  pins the plan shape. A long window stays costly cold because the window itself is read: 730D
+  took 4–8 s per 100 stocks.
+- **Pending answer.** The extremes read therefore answers HTTP 202 (`ScannerPendingError`: "Price
+  high/low data (30D) is being calculated for N candidates. Retrying shortly.") once the scan's
+  pending budget passes, and runs on into the cache.
+  - The budget is `refinePendingAfterMs` (8 s). Refinement's custom SNR wait gets only what the
+    window read left of it, so those two waits stay inside the app's 20 s `SCANNER_TIMEOUT_MS`.
+    Refinement's other reads (slopes, levels, trend lines) have no pending bound.
+  - Queries per pool: at most four, and always one fewer than the pool's connections. Every scan on
+    the pool shares that limit. The VM's API pool has two connections, so it runs one window query
+    at a time. Extra batches wait in-process, where nothing times out. Inside pg-pool they would
+    fail at its 10 s connection timeout after the 202 had gone out, and the polls' own reads would
+    queue behind them.
+  - The cache is per window, keyed (venue, symbol, period, `as_of`, `historyOnly`), with a 30 s TTL
+    and 100,000 windows. A read registers each round of batches before it starts, lands each round
+    into the cache as it completes, and wakes the scans waiting on that round.
+  - A request takes whatever has landed at once. For windows another read has not landed, it waits
+    on that read's rounds, not on each window, but only when it needs at least half of what the
+    read has left: the read's own polls, or a scan as wide. A narrower scan waits only for the round
+    in flight and reads the rest itself, one batch behind that round. It does not wait for a long
+    read, and it does not fail with one.
+  - A failed read fails the round in flight and every later one, and nothing else. Its finished
+    rounds stay cached. A failure that no scan is waiting on is logged ("custom price-window read
+    failed with no scan waiting on it").
+  - A scan that answers pending lets go of the reads (so nothing of it stays reachable from them)
+    and holds its windows for its polls. A hold runs five minutes from the scan's latest pending
+    answer, and never serves a reading more than five minutes after its own read: the browser's
+    polling deadline. Neither the polls nor a narrower scan re-read windows whose TTL ran out while
+    another part was still read, for example during a long read on the one query slot, or during
+    a second chip's read.
+  - Design limit: a read that needs more than five minutes of the slot cannot be served. A cold
+    730D read over the whole universe is the example: 4–8 s per 100 stocks, so 16–33 min. Its early
+    rounds age past the hold before the last lands, and each retry re-reads them beside the
+    original read. todo.md, Open items.
+  - A request with more windows than the cache holds (more than four custom periods over the whole
+    universe) waits for its read instead. If that takes over 20 s it still ends in the app's 503.
+    Another scan's windows can also evict a scan's windows before its poll; that poll re-reads them.
+  - The browser already polls 202 (`fetchScannerPage`, 5-minute deadline). An export with any price
+    high/low chip prewarms through those GET polls, as a custom SNR export does: a preset's lake
+    check can answer 202 too. The export route then waits out a remaining 202 itself, polling every
+    2 s for up to 60 s inside the one quota slot it was admitted on, and passes on a 202 only after
+    that. It reads the access token after the prewarm, which can last minutes.
+  - MCP `scan_market` returns the pending sentence as an error, so the agent calls again.
 
 ## Scan path: one filter evaluator
 
@@ -257,7 +305,8 @@ to a scan whose client is still connected:
 - A scan waiting on the shared watermark, base-row reload, or custom-extremes read stops waiting
   through `waitUnlessAborted`; the read continues for other waiters. Cancellation releases admission
   before these reads return. A scan inside another query stops at its next signal check. Custom SNR
-  answers HTTP 202 after 8 seconds instead of detaching its read.
+  levels and custom price high/low windows answer HTTP 202 within one 8 s budget instead of
+  detaching their reads ([Price extremes](#price-extremes-and-performance-columns)).
 - `handleScan`'s `finally` releases the slot exactly once and logs `scan abandoned by its client
   after <n>ms; slot released`. `services/scanner/tests/server.test.mts` reproduces the old failure
   (abandoned scans holding slots through a 254 s cold read) with real `fetch` aborts.

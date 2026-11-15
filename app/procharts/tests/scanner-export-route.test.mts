@@ -4,17 +4,19 @@ import { test } from 'node:test';
 
 // What the route reached: the export quota and the scan itself.
 const state = { admissions: 0, scans: 0 };
-Object.assign(globalThis, { __scannerExportRouteTest: state });
+const engine = { pending: 0, admit: false };
+Object.assign(globalThis, { __scannerExportRouteTest: state, __scannerExportRouteEngine: engine });
 const mocks: Record<string, string> = {
   'next/server': 'export {};',
   '@supabase/supabase-js':
     "export const createClient = () => ({ auth: { getUser: async () => ({ data: { user: { id: 'user-1' } }, error: null }) } });",
   '@/lib/scannerReport.server':
     'export const createScannerCsv = async () => ""; export const createScannerPdf = async () => new Uint8Array(); export const scannerExportFilename = () => "scanner.csv";',
+  // `engine.pending` answers that many 202s first; `engine.admit` lets the export past its quota.
   '@/lib/scannerServer':
-    'export class ScannerDataError extends Error {} export async function executeScannerQuery() { globalThis.__scannerExportRouteTest.scans += 1; return { rows: [], total: 0, warnings: [] }; }',
+    'export class ScannerDataError extends Error { constructor(message, warnings = [], status = 502) { super(message); this.warnings = warnings; this.status = status; } } export async function executeScannerQuery() { globalThis.__scannerExportRouteTest.scans += 1; const engine = globalThis.__scannerExportRouteEngine; if (engine.pending > 0) { engine.pending -= 1; throw new ScannerDataError("being calculated", [], 202); } return engine.admit ? { rows: [{ id: "STOCK:AAPL" }], total: 1, warnings: [] } : { rows: [], total: 0, warnings: [] }; }',
   '@/lib/distributed-admission':
-    "export const distributedAdmission = { acquire: async () => { globalThis.__scannerExportRouteTest.admissions += 1; return { status: 'unavailable' }; } };",
+    "export const distributedAdmission = { acquire: async () => { globalThis.__scannerExportRouteTest.admissions += 1; return globalThis.__scannerExportRouteEngine.admit ? { status: 'acquired', release: async () => {} } : { status: 'unavailable' }; } };",
   '@/lib/scannerTable':
     "export const parseScannerExportColumns = () => [{ id: 'symbol' }]; export const scannerExportRowLimit = () => 100; export const SCANNER_PDF_MAX_COLUMNS = 16;",
   '@/lib/trusted-client-address': "export const trustedClientAddress = () => '127.0.0.1';",
@@ -69,4 +71,19 @@ test('a readable filter goes on to the export quota', async () => {
   const response = await exportRequest([{ field: 'marketCap', operator: 'gt', value: '1B' }]);
   assert.equal(response.status, 503);
   assert.deepEqual(state, { admissions: 1, scans: 0 });
+});
+
+test('an admitted export waits out a pending answer instead of spending another quota slot', async () => {
+  engine.admit = true;
+  engine.pending = 1;
+  state.admissions = 0;
+  state.scans = 0;
+  try {
+    const response = await exportRequest([{ field: 'marketCap', operator: 'gt', value: '1B' }]);
+    assert.equal(response.status, 200);
+    assert.deepEqual(state, { admissions: 1, scans: 2 });
+  } finally {
+    engine.admit = false;
+    engine.pending = 0;
+  }
 });
