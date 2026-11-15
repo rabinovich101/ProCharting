@@ -19149,7 +19149,8 @@ Found while verifying #723: HON alone logged about 150 `quote_audit` warns an ho
 - [x] Find why HON's snapshot has no `previousCloseTime`.
 - [x] Fix: a per-symbol interval on the per-series quote audit (`auditSeriesQuote`, `worker.ts`).
 - [x] Tests: two worker tests; a live-claim reproduction against PostgreSQL.
-- [x] Docs: data-quality README, `market-data-lake.md`, the ARCHITECTURE index.
+- [x] Docs: data-quality README, `market-data-lake.md`, the ARCHITECTURE index, the data-quality
+      feature map.
 - [ ] Production after deploy: data-quality's snapshot requests for HON and VRT fall from about
       70 to about 2 per 30 minutes while their charts stay open.
 
@@ -19185,3 +19186,5 @@ Found while verifying #723: HON alone logged about 150 `quote_audit` warns an ho
     priority and completion SQL, stub audits, and a live HON claim refreshed every 10 s. Before
     (worker at 6fea5bd0): 4 candle audits and 4 HON quote audits, at 0, 20, 40 and 60 s. After:
     the same 4 candle audits and 1 HON quote audit.
+  - No browser run: the change is inside the data-quality worker, with no app route or UI change.
+    The production Caddy and log counts after deploy are the end-to-end check.

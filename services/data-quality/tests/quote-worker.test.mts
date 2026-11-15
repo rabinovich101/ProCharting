@@ -337,7 +337,13 @@ test('a series the live lane re-audits asks its quote again only after the reche
   const symbols: string[] = [];
   const worker = new QualityWorker(
     run.db as never,
-    { ...config, quoteAuditEnabled: true, quoteSymbols: ['ALAB'], pollMs: 5 },
+    {
+      ...config,
+      quoteAuditEnabled: true,
+      quoteSymbols: ['ALAB'],
+      pollMs: 5,
+      recheckMs: 15 * 60_000,
+    },
     run.state,
     {
       candles: async () => healthyCandles,
