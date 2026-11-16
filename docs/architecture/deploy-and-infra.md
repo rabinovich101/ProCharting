@@ -161,8 +161,8 @@ guard still runs its own unguarded copy when dispatched, until it is deleted or 
    tag. Probes are bounded by `PROCHARTS_SHARED_HEALTH_TIMEOUT_SECONDS` (3 s, the app's
    `READINESS_TIMEOUT_MS`). `PROCHARTS_MARKET_DATA_DEPLOY=off` is the only bypass.
 8. Apply `*.post-market-data.sql`, the phase for repairs that need the new market-data writer. They
-   must be replay-safe (an edit or a forced deploy runs them again) and fail fast rather than wait
-   on a draining scanner's lock.
+   must be replay-safe (an edit, a failed attempt or a forced deploy runs them again) and fail fast
+   rather than wait on a draining scanner's lock.
 9. Scanner, then data-quality, each reused when unchanged and healthy. Then the observability
    collector (`scripts/deploy-observability.sh`), reused when its image signature, rendered env,
    run options and network are unchanged and it is healthy and active. Otherwise a passive
@@ -382,13 +382,17 @@ They run when a Supabase runtime exists at `PROCHARTING_SUPABASE_RUNTIME_DIR` (d
 phases at once. The PostgreSQL test fixture checks readiness over TCP: the image's temporary init
 server briefly exposes a Unix socket that passes a socket-only check.
 
-**A deploy runs only new or edited files.** `supabase.sh migrate` records each applied file's
+**A deploy runs only the migrations it adds.** `supabase.sh migrate` records each applied file's
 SHA-256 in `procharting_internal.applied_migrations` after its phase and the PostgREST schema
-reload succeed. A phase runs from its first new or edited file to its end, so a release that adds
-a migration runs that file alone, and an edited file runs again with every later file of its
-phase. A forced deploy (`PROCHARTS_FORCE_DEPLOY=1`, or `PROCHARTS_SUPABASE_MIGRATIONS=force`) runs
-every file. The old files then take their strong locks again: 006 rebuilds an index that 007 drops,
-under SHARE, which blocks lake writes for the whole build.
+reload succeed. A phase runs from its first file that is missing from that table or has changed, to
+the end of the phase. A new migration that takes the next number runs alone; one numbered below an
+applied file, a renamed file or an edited one runs again with every later file of its phase. A
+failed phase records nothing, so its retry and the next deploy run every unrecorded file again,
+including statements that succeeded before the failure. A forced deploy (`PROCHARTS_FORCE_DEPLOY=1`,
+or `PROCHARTS_SUPABASE_MIGRATIONS=force`) runs every file and takes the old files' strong locks
+again: 006 rebuilds an index that 007 drops, under SHARE, which blocks lake writes for the whole
+build, and post-market-data's 025 sweeps the whole lake under a 10-minute statement timeout that is
+not retried, after market-data has been replaced, so a timeout there fails the deploy into recovery.
 
 **Each migration statement waits at most 5 s for a lock** (`PROCHARTS_MIGRATION_LOCK_TIMEOUT`).
 A statement waiting for ACCESS EXCLUSIVE queues every later statement on its table, readers
@@ -396,19 +400,21 @@ included, so an unbounded wait stalls the lake for as long as the longest open t
 table. `run_supabase_migrations` runs a phase again when it fails with `deadlock detected` or
 `canceling statement due to lock timeout`, up to three attempts 10 s apart
 (`PROCHARTS_MIGRATION_RETRY_SECONDS`), then fails the deploy; the pre-market-data phase fails before
-any shared service changes. A statement timeout (025's whole-lake sweep) is not retried. The timeout
+any shared service changes. A statement timeout and a forced run are not retried. The timeout
 bounds waiting, not holding: DDL that holds a strong lock while it works (an index build, a
 constraint added without `NOT VALID`) blocks for its whole run, so new files guard DDL by the
-catalog and validate constraints separately, as 048, 049 and 053 do.
+catalog and validate constraints separately, as 048, 049 and 053 do. A `CREATE INDEX CONCURRENTLY`
+sets its own `lock_timeout`: cancelled by the 5 s default, it leaves an invalid index that
+`if not exists` skips on every later run (see 038).
 
 **Import from the phase-replay runner.** Before the ledger, the runner re-ran every file of a phase
 whenever any file changed, and recorded one fingerprint per phase (its files plus its own bytes) in
 `procharting_internal.migration_phase_fingerprints`. A phase with no `applied_migrations` row
-imports that fingerprint: the files whose prefix reproduces it are recorded without running
-(`infra/supabase/scripts/phase-fingerprint-runner.sh.txt` keeps the old runner's bytes), and only
-newer files run. A fingerprint that matches no prefix stops the phase with nothing run;
-`PROCHARTS_MIGRATION_FORCE=1` then runs every file once. `deploy-vm.test.sh` pins production's two
-fingerprints. The copy, that check and the import go once production records `applied_migrations`.
+imports that fingerprint: the files whose prefix reproduces it are recorded in one statement
+without running (`infra/supabase/scripts/phase-fingerprint-runner.sh.txt` keeps the old runner's
+bytes), and only newer files run. A fingerprint that matches no prefix stops the phase with nothing
+run; recording the applied files by hand avoids replaying the whole phase on the live database.
+`deploy-vm.test.sh` pins production's two fingerprints.
 
 ### Runtime configuration
 

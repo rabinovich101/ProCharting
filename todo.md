@@ -19322,14 +19322,42 @@ waits without a bound. Branch `claude/quirky-heyrovsky-793611`.
 - **Postgres logs.** `log_min_messages = fatal` (command line) and `log_lock_waits = off`, so the
   Postgres log records no statement or lock timeouts.
 
+- **Review (5 read-only reviewers, each finding checked by a skeptic; the Postgres-locking lens was
+  cut off by the usage limit).** Fixed:
+  - The import wrote one ledger row per `docker exec`; an interrupted import left a prefix and
+    the next deploy replayed the rest of the phase, 006 included. All rows are now one statement.
+  - The mismatch error named `PROCHARTS_MIGRATION_FORCE`, which `deploy-vm.sh` overwrites. It now
+    names both controls, says forcing replays the whole phase, and points to recording by hand.
+  - A forced run is no longer retried: every attempt repeated every file (006's rebuild, 025's
+    sweep).
+  - The real-PostgreSQL reader usually arrived before the ALTER queued, so its check tested
+    nothing. It now waits until the ALTER is waiting and checks 1 to 5 s against a 4 s timeout.
+  - New stub tests: production's first deploy (52 + 1 recorded, nothing run), a failed import
+    records nothing, a non-default lock timeout reaches psql for every file, a forced run is not
+    retried.
+  - Docs: a new file runs alone only when it sorts last in its phase; failed attempts re-run
+    files too; a forced deploy runs 025's lake sweep; `CREATE INDEX CONCURRENTLY` needs its own
+    `lock_timeout` (an invalid index otherwise survives `if not exists`); three stale passages in
+    `scanner-engine.md`, `runbooks/data-quality.md` and `runbooks/scanner-fundamentals-bloat-reclaim.md`.
+  - Not changed: 021's comment about the old runner. Editing an applied migration now re-runs it
+    and every later file.
+- **Verification.** `deploy-vm.test.sh` (macOS bash 3.2) and `supabase-migration-runner.test.sh`
+  (postgres:15-alpine on tmpfs) pass. Mutation: with the per-file `lock_timeout` set to 0 the real
+  test fails ("Expected the new file to fail on its lock timeout"). A dry run on a disposable
+  database holding production's two fingerprints recorded 52 + 1 files and ran none while a 30 s
+  transaction held `market_candles`; a later ACCESS EXCLUSIVE file failed at 5 s and a concurrent
+  reader waited 4.55 s.
+
 - [ ] After this PR deploys: the Deploy VM log must show "Recorded 52 pre-market-data migrations
       from the phase-replay fingerprint without running them", the same for 1 post-market-data
-      migration, and no `Applying 001`. Then delete `phase-fingerprint-runner.sh.txt`, the import
-      and the fingerprint check in `deploy-vm.test.sh`; drop
-      `procharting_internal.migration_phase_fingerprints` one release later.
+      migration, and no `Applying 001`. Then delete `phase-fingerprint-runner.sh.txt`, the import,
+      the fingerprint pin and import cases in `deploy-vm.test.sh`, and the import cases in
+      `supabase-migration-runner.test.sh`; drop `procharting_internal.migration_phase_fingerprints`
+      one release later.
 - [ ] Scanner: `enqueueStaleSeries` (`services/scanner/src/db.ts`) groups the whole of
       `market_candles` at every start. After the daily reboot it ran 22 minutes, holding ACCESS
       SHARE on the lake (any DDL waits) and pinning vacuum's horizon.
-- [ ] A forced deploy (`PROCHARTS_FORCE_DEPLOY=1`) still re-runs 006's index rebuild under SHARE.
+- [ ] A forced deploy (`PROCHARTS_FORCE_DEPLOY=1`) still re-runs 006's index rebuild under SHARE
+      and 025's lake sweep.
 - [ ] Postgres logs no ERRORs (`log_min_messages = fatal`) and no lock waits; consider
       `log_lock_waits = on` so the next stall names its holder.

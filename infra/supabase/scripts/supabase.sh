@@ -573,12 +573,14 @@ order by file_name;
 SQL
 }
 
-record_applied_migration() {
-  migration_db_psql -q \
-    -v migration_file_name="$1" \
-    -v migration_sha256="$2" <<'SQL'
+# Records space-separated "file_name:sha256" entries in one statement, so an interrupted call
+# records none of them.
+record_applied_migrations() {
+  migration_db_psql -q -v applied_migration_entries="$1" <<'SQL'
 insert into procharting_internal.applied_migrations (file_name, sha256, applied_at)
-values (:'migration_file_name', :'migration_sha256', now())
+select split_part(entry, ':', 1), split_part(entry, ':', 2), now()
+from unnest(string_to_array(:'applied_migration_entries', ' ')) as entry
+where entry <> ''
 on conflict (file_name) do update
 set sha256 = excluded.sha256,
     applied_at = excluded.applied_at;
@@ -630,19 +632,27 @@ import_migration_phase_fingerprint() {
   done
   if [ "$import_matched_count" -eq 0 ]; then
     echo "ERROR: the $import_phase fingerprint recorded by the phase-replay runner matches no prefix of today's migration files." >&2
-    echo "Nothing was run. To run every $import_phase file once and record it, set PROCHARTS_MIGRATION_FORCE=1." >&2
+    echo "Nothing was run. Record the files this database has applied in procharting_internal.applied_migrations." >&2
+    echo "Forcing every file (PROCHARTS_SUPABASE_MIGRATIONS=force for a deploy, PROCHARTS_MIGRATION_FORCE=1 for supabase.sh) re-runs the whole phase on the live database." >&2
     return 1
   fi
 
+  # All of them in one statement: a partial import would hide the rest of the prefix from the next
+  # run, which would then replay those files.
+  import_entries=""
   import_recorded_count=0
   for import_migration in "$MIGRATIONS_DIR"/*.sql; do
     [ -f "$import_migration" ] || continue
     import_name="$(basename "$import_migration")"
     migration_matches_phase "$import_phase" "$import_name" || continue
     [ "$import_recorded_count" -lt "$import_matched_count" ] || break
-    record_applied_migration "$import_name" "$(sha256_stream < "$import_migration")" || return 1
+    case "$import_name" in
+      *[!A-Za-z0-9_.-]*) die "Unexpected migration file name: $import_name" ;;
+    esac
+    import_entries="$import_entries $import_name:$(sha256_stream < "$import_migration")"
     import_recorded_count=$((import_recorded_count + 1))
   done
+  record_applied_migrations "$import_entries" || return 1
   echo "Recorded $import_matched_count $import_phase migrations from the phase-replay fingerprint without running them."
 }
 
@@ -655,7 +665,7 @@ apply_migrations() {
   esac
   # Every migration statement waits at most this long for a lock. A waiting ALTER queues every
   # later reader of its table behind it, so an unbounded wait stalls the lake for as long as the
-  # longest open transaction runs (16.5 minutes on 2026-11-15).
+  # longest open transaction runs (15 minutes on 2026-11-15).
   migration_lock_timeout="${PROCHARTS_MIGRATION_LOCK_TIMEOUT:-5s}"
   case "$migration_lock_timeout" in
     ""|*[!0-9a-z]*) die "PROCHARTS_MIGRATION_LOCK_TIMEOUT must be a PostgreSQL duration such as 5s or 500ms." ;;
@@ -739,9 +749,7 @@ apply_migrations() {
     return 1
   fi
 
-  for pending_migration in $pending_migrations; do
-    record_applied_migration "${pending_migration%%:*}" "${pending_migration#*:}" || return 1
-  done
+  record_applied_migrations "$pending_migrations" || return 1
 }
 
 case "${1:-help}" in

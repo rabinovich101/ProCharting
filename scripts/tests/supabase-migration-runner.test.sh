@@ -128,14 +128,21 @@ output="$(migrate pre-market-data)"
 [[ "$(sql -c "select count(*) from pg_stat_activity where pid = $holder_backend and state = 'active'")" == 1 ]] ||
   fail "Expected the unchanged phase to finish without waiting for the holder."
 
-# A new file that needs ACCESS EXCLUSIVE on market_candles: the statement that waited 16.5
-# minutes on 2026-11-15. It gives up after the lock timeout, and a reader that arrives meanwhile
-# waits at most that long instead of until the holder finishes.
+# A new file that needs ACCESS EXCLUSIVE on market_candles: the statement that waited 15 minutes
+# on 2026-11-15. It gives up after its 4 s lock timeout, and a reader that arrives while it waits
+# queues behind it for at most that long instead of until the holder finishes.
 printf 'alter table public.market_candles enable row level security;\n' > "$MIGRATIONS/999_lock_probe.sql"
 migrate_status=0
-PROCHARTS_MIGRATION_LOCK_TIMEOUT=2s migrate pre-market-data > "$TEST_ROOT/probe.out" 2>&1 &
+PROCHARTS_MIGRATION_LOCK_TIMEOUT=4s migrate pre-market-data > "$TEST_ROOT/probe.out" 2>&1 &
 migrate_pid=$!
-sleep 0.5
+alter_waiting=0
+for _ in {1..100}; do
+  alter_waiting="$(sql -c "select count(*) from pg_stat_activity
+                           where wait_event_type = 'Lock' and query like 'alter table public.market_candles%'")"
+  [[ "$alter_waiting" == 1 ]] && break
+  sleep 0.1
+done
+[[ "$alter_waiting" == 1 ]] || fail "The probe's ALTER never waited for its lock."
 reader_wait_seconds="$(sql -c "select round(extract(epoch from clock_timestamp() - statement_timestamp()))::int
                                  from (select count(*) from public.market_candles) as candles")"
 wait "$migrate_pid" || migrate_status=$?
@@ -144,8 +151,8 @@ grep -Fq 'canceling statement due to lock timeout' "$TEST_ROOT/probe.out" ||
   fail "Expected a lock timeout, got: $(cat "$TEST_ROOT/probe.out")"
 grep -Fq 'ERROR: 999_lock_probe.sql failed; not recording the pre-market-data migrations.' "$TEST_ROOT/probe.out" ||
   fail "Expected the runner to name the failed file."
-(( reader_wait_seconds <= 3 )) ||
-  fail "Expected the reader to wait at most the 2 s lock timeout, waited ${reader_wait_seconds}s."
+(( reader_wait_seconds >= 1 && reader_wait_seconds <= 5 )) ||
+  fail "Expected the reader to queue behind the ALTER for at most its 4 s lock timeout, waited ${reader_wait_seconds}s."
 [[ "$(sql -c "select count(*) from pg_stat_activity where pid = $holder_backend and state = 'active'")" == 1 ]] ||
   fail "Expected the holder to outlast the bounded wait."
 [[ "$(sql -c "select count(*) from procharting_internal.applied_migrations where file_name = '999_lock_probe.sql'")" == 0 ]] ||

@@ -514,7 +514,8 @@ not a deployment migration or automatic response to an alert.
   symbol returns. `selectFundamentalsFreshness` (scan warning) and the data-quality
   `scanner_fundamentals_stale` audit read freshness from runs, `fetched_at` and that mark.
 - Migration 042 adds `unconfirmed_since` and `rows_fetched` behind a `pg_attribute` check, because
-  `add column if not exists` takes ACCESS EXCLUSIVE before checking and the runner replays phases;
+  `add column if not exists` takes ACCESS EXCLUSIVE before checking, and an edit of an earlier file
+  or a forced deploy runs the file again;
   its first application retries short lock attempts so a live scan waits at most about one.
 - A failed refresh is recorded and swallowed: old rows keep serving with their age disclosed, so a
   provider blip never empties the scanner. Strict mode refuses only never-loaded fundamentals. A

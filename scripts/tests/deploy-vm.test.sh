@@ -553,7 +553,7 @@ phase_migration_ledger() {
 fake_applied_migrations="$TEST_ROOT/applied-migrations"
 use_fake_applied_migrations() {
   list_applied_migrations() { cat "$fake_applied_migrations"; }
-  record_applied_migration() { printf '%s %s\n' "$1" "$2" >> "$fake_applied_migrations"; }
+  record_applied_migrations() { tr ' ' '\n' <<< "$1" | grep -v '^$' | tr ':' ' ' >> "$fake_applied_migrations"; }
 }
 pre_migration_count="$(phase_migration_ledger pre-market-data | wc -l | tr -d ' ')"
 last_pre_migration="$(phase_migration_ledger pre-market-data | tail -n 1 | cut -d' ' -f1)"
@@ -624,6 +624,48 @@ if [[ "$migration_import_output" != \
   exit 1
 fi
 
+# Production's first deploy of the ledger: both fingerprints cover every file of their phase, so
+# every file is recorded and none runs.
+: > "$fake_applied_migrations"
+: > "$DEPLOY_TEST_LOG"
+production_import_output="$(
+  use_fake_applied_migrations
+  recorded_migration_phase_fingerprint() {
+    if [[ "$1" == pre-market-data ]]; then
+      echo 3a90b761276d92de6d17712d8cd973e485baca665252bb56b15a154c675ab610
+    elif [[ "$1" == post-market-data ]]; then
+      echo 1ecc43ac0ebed9df6a8eb2dee6ec6b1f74cda60c45faf280724e83bca12a1ac1
+    fi
+  }
+  apply_migrations pre-market-data
+  apply_migrations post-market-data
+)"
+if [[ "$production_import_output" != *"Recorded 52 pre-market-data migrations from the phase-replay fingerprint without running them."* ||
+  "$production_import_output" != *"Recorded 1 post-market-data migrations from the phase-replay fingerprint without running them."* ||
+  "$(grep -c 'migrations unchanged; already applied.' <<< "$production_import_output")" != 2 ||
+  "$production_import_output" == *"Applying "* ]] ||
+  [[ "$(wc -l < "$fake_applied_migrations" | tr -d ' ')" != 53 ]]; then
+  echo "Expected production's first deploy to record 52 + 1 migrations and run none." >&2
+  exit 1
+fi
+
+# An import that fails to record runs and records nothing, so the next run imports again rather
+# than replaying the files it missed.
+: > "$fake_applied_migrations"
+if (
+  use_fake_applied_migrations
+  record_applied_migrations() { return 1; }
+  recorded_migration_phase_fingerprint() { printf '%s\n' "$recorded_prefix_fingerprint"; }
+  apply_migrations pre-market-data
+) > "$TEST_ROOT/failed-import.out" 2>&1; then
+  echo "Expected a failed import to fail the phase." >&2
+  exit 1
+fi
+if grep -q '^Applying ' "$TEST_ROOT/failed-import.out" || [[ -s "$fake_applied_migrations" ]]; then
+  echo "Expected a failed import to run and record nothing." >&2
+  exit 1
+fi
+
 # A fingerprint that matches no prefix of today's files stops the phase without running anything;
 # the force control runs every file instead.
 : > "$fake_applied_migrations"
@@ -661,6 +703,16 @@ if ! grep -Fq "set lock_timeout = '5s'" "$DEPLOY_TEST_LOG"; then
   echo "Expected each migration file to run with a 5s lock timeout." >&2
   exit 1
 fi
+: > "$DEPLOY_TEST_LOG"
+: > "$fake_applied_migrations"
+(
+  use_fake_applied_migrations
+  PROCHARTS_MIGRATION_LOCK_TIMEOUT=750ms apply_migrations pre-market-data >/dev/null
+)
+if [[ "$(grep -Fc -- "-c set lock_timeout = '750ms' -f -" "$DEPLOY_TEST_LOG")" != "$pre_migration_count" ]]; then
+  echo "Expected PROCHARTS_MIGRATION_LOCK_TIMEOUT to be set before every migration file." >&2
+  exit 1
+fi
 if (
   PROCHARTS_MIGRATION_LOCK_TIMEOUT="5s'; select 1; --"
   apply_migrations post-market-data
@@ -694,7 +746,7 @@ deadlock_retry_output="$(
 )"
 if [[ "$deadlock_retry_output" != \
   *"Supabase pre-market-data migrations lost a deadlock or a lock wait; retrying in 0s (attempt 2 of 3)..."* ]] ||
-  ! grep -Fq "migration_sha256=" "$DEPLOY_TEST_LOG"; then
+  ! grep -Fq "applied_migration_entries=" "$DEPLOY_TEST_LOG"; then
   echo "Expected a deadlocked migration phase to run again and record its files." >&2
   exit 1
 fi
@@ -707,7 +759,7 @@ lock_timeout_retry_output="$(
   PROCHARTING_SUPABASE_RUNTIME_DIR="$TEST_ROOT/runtime" run_supabase_migrations pre-market-data
 )"
 if [[ "$lock_timeout_retry_output" != *"lost a deadlock or a lock wait; retrying in 0s (attempt 2 of 3)..."* ]] ||
-  ! grep -Fq "migration_sha256=" "$DEPLOY_TEST_LOG"; then
+  ! grep -Fq "applied_migration_entries=" "$DEPLOY_TEST_LOG"; then
   echo "Expected a migration phase that timed out on a lock to run again and record its files." >&2
   exit 1
 fi
@@ -724,11 +776,26 @@ for always_mode in migration_deadlock_always migration_lock_timeout_always; do
   fi
   if [[ "$retry_fail_output" != *"(attempt 3 of 3)..."* ||
     "$retry_fail_output" == *"(attempt 4 of 3)"* ]] ||
-    grep -Fq "migration_sha256=" "$DEPLOY_TEST_LOG"; then
+    grep -Fq "applied_migration_entries=" "$DEPLOY_TEST_LOG"; then
     echo "Expected three attempts and no recorded file after $always_mode." >&2
     exit 1
   fi
 done
+rm -f "$DEPLOY_TEST_LOG.migration-canceled"
+
+# A forced run repeats every file on each attempt (006's index rebuild, 025's sweep), so it is not
+# retried.
+: > "$DEPLOY_TEST_LOG"
+rm -f "$DEPLOY_TEST_LOG.migration-canceled"
+if forced_retry_output="$(
+  export DEPLOY_TEST_DOCKER_MODE=migration_lock_timeout_once
+  MIGRATION_RETRY_SECONDS=0
+  PROCHARTS_SUPABASE_MIGRATIONS=force \
+    PROCHARTING_SUPABASE_RUNTIME_DIR="$TEST_ROOT/runtime" run_supabase_migrations pre-market-data
+)" || [[ "$forced_retry_output" == *"retrying in"* ]]; then
+  echo "Expected a forced migration run to fail on a lock timeout without a retry." >&2
+  exit 1
+fi
 rm -f "$DEPLOY_TEST_LOG.migration-canceled"
 
 # Any other failure fails the phase at once, including a statement timeout: 025's whole-lake sweep

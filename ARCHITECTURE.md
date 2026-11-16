@@ -122,8 +122,8 @@ The product chart does not use the `@procharting/core` library. It paints its ow
   from it.
   [chart-canvas.md](docs/architecture/chart-canvas.md#dismiss-layer-contract)
 - **Migrations stay compatible with the previous release**, because they run while it still
-  serves. A deploy runs only new or edited migration files, and each statement waits at most 5 s
-  for a lock. [deploy-and-infra.md](docs/architecture/deploy-and-infra.md#migrations)
+  serves. A deploy runs a phase from its first new or edited migration file, and each statement
+  waits at most 5 s for a lock. [deploy-and-infra.md](docs/architecture/deploy-and-infra.md#migrations)
 - **Public Supabase config is resolved per request**, not baked into the image.
   [accounts-and-auth.md](docs/architecture/accounts-and-auth.md)
 - **UI starts in the design system.** `design/DESIGN.md` and `design/WORKFLOW.md` come before app

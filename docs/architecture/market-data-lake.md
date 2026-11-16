@@ -647,15 +647,17 @@ Release steps: [deploy-and-infra.md](deploy-and-infra.md#release-sequence); host
   to verify `compileProScript`; CI's market-data job runs tests, build, the release-gate harness
   and the production Docker build.
 - `infra/supabase/scripts/supabase.sh` records each applied migration file's SHA-256 in
-  `procharting_internal.applied_migrations`, so a deploy runs only new or edited files, each with a
-  5 s `lock_timeout` ([deploy-and-infra.md](deploy-and-infra.md#migrations)). Rows are written only
+  `procharting_internal.applied_migrations`, so a deploy runs a phase from its first new or edited
+  file, each statement with a 5 s `lock_timeout` ([deploy-and-infra.md](deploy-and-infra.md#migrations)). Rows are written only
   after every step is checked explicitly, not via `set -e`: a missed failure would mean "never
   applied again", and a failed ledger read must not look like an empty ledger. Editing
   `supabase.sh` no longer runs any migration.
-- A replay (an edited file with every later file of its phase, or a forced deploy) reads no
-  `market_candles` rows (026 re-adds its venue constraint only when it lacks the widened venues:
-  re-adding holds ACCESS EXCLUSIVE through a whole-lake validation). New migrations on that table
-  must keep `infra/supabase/tests/market_candles_replay.test.sql` (via
+- A replay of pre-market-data files (an edited file with every later file of its phase, a failed
+  attempt, or a forced deploy) reads no `market_candles` rows (026 re-adds its venue constraint only
+  when it lacks the widened venues: re-adding holds ACCESS EXCLUSIVE through a whole-lake
+  validation). The post-market-data phase is different: 025 sweeps and deletes from the whole lake on
+  every run, under a 10-minute statement timeout. New migrations on that table must keep
+  `infra/supabase/tests/market_candles_replay.test.sql` (via
   `scripts/tests/supabase-migrations.test.sh`) green: zero scans, unchanged rows and OIDs, no
   reseeding.
 - `run_supabase_migrations` (`scripts/deploy-vm.sh`) retries a phase on `deadlock detected` or

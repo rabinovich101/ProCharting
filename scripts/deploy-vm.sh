@@ -1951,9 +1951,10 @@ run_supabase_migrations() {
   fi
   # A migration runs DDL on tables the live services use. PostgreSQL can choose it as a deadlock
   # victim (037 on 2026-09-21 and 2026-09-26), and supabase.sh cancels any statement that waits
-  # longer than PROCHARTS_MIGRATION_LOCK_TIMEOUT for a lock. Either way the transaction rolls back,
-  # nothing is recorded and every file is replayable, so the phase runs again; only its new or
-  # edited files run. A statement timeout (025's whole-lake sweep) is not retried.
+  # longer than PROCHARTS_MIGRATION_LOCK_TIMEOUT for a lock. Either way the failing statement rolls
+  # back, nothing is recorded and every file is replayable, so the phase runs again from its first
+  # unrecorded file. A statement timeout (025's whole-lake sweep) is not retried, and neither is a
+  # forced run, whose every attempt repeats every file (006's index rebuild, 025's sweep).
   local migration_output migration_status attempt
   migration_output="$(mktemp)"
   for ((attempt = 1; ; attempt += 1)); do
@@ -1965,7 +1966,7 @@ run_supabase_migrations() {
         tee "$migration_output"
       migration_status="${PIPESTATUS[0]}"
     } || true
-    if [[ "$migration_status" == 0 ]] ||
+    if [[ "$migration_status" == 0 ]] || ((migration_force == 1)) ||
       ((attempt >= MIGRATION_RETRY_ATTEMPTS)) ||
       ! grep -Eq 'deadlock detected|canceling statement due to lock timeout' "$migration_output"; then
       break
