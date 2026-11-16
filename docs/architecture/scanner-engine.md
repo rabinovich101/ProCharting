@@ -296,6 +296,12 @@ monthly tiers need more daily history than a request reads) are precomputed per 
     at a time. Extra batches wait in-process, where nothing times out. Inside pg-pool they would
     fail at its 10 s connection timeout after the 202 had gone out, and the polls' own reads would
     queue behind them.
+  - A freed slot goes to the waiting batch whose read has the fewest windows left. The handoff
+    waits one turn of the event loop, so the read that freed the slot has queued its next round
+    and is compared too. Otherwise every other read would get one batch per long batch. A short
+    read, such as a preset chip's lake check, now runs ahead of a long read's remaining rounds.
+  - A batch is chosen when it gets its slot. It leaves out windows another read landed after this
+    read started, reuses those readings, and sends no query when nothing is left.
   - The cache is per window, keyed (venue, symbol, period, `as_of`, `historyOnly`), with a 30 s TTL
     and 100,000 windows. A read registers each round of batches before it starts, lands each round
     into the cache as it completes, and wakes the scans waiting on that round. The key leaves out
@@ -303,12 +309,20 @@ monthly tiers need more daily history than a request reads) are precomputed per 
     up to five minutes while a pending scan holds the window for its polls.
   - A request takes whatever has landed at once. For windows another read has not landed, it waits
     on that read's rounds, not on each window, but only when it needs at least half of what the
-    read has left: the read's own polls, or a scan as wide. A narrower scan waits only for the round
-    in flight and reads the rest itself, one batch behind that round. It does not wait for a long
-    read, and it does not fail with one.
+    read has left: the read's own polls, or a scan as wide. What a read has left counts only the
+    windows still pending on it, not those a later read took over. A narrower scan waits only for
+    the round in flight and reads the rest itself, one batch behind that round. It never waits for
+    the read's later rounds, and it fails with the read only when that round in flight fails.
+  - A read stops before its next round once no scan waits on it and none has wanted it for 30 s.
+    A scan wants it when it starts the read, when it joins it wide, and when its pending answer
+    holds the read's windows. An orphaned long read, whose browser gave up, no longer holds the
+    one query slot for the rest of its run. Its unread windows stop being pending, so the next
+    scan that needs them reads them itself.
   - A failed read fails the round in flight and every later one, and nothing else. Its finished
     rounds stay cached. A failure that no scan is waiting on is logged ("custom price-window read
     failed with no scan waiting on it").
+  - A scan whose client left lets go of its reads at once. Settling its lookup also stops its
+    pending timer, so it neither answers nor holds its windows for a poll that never comes.
   - A scan that answers pending lets go of the reads (so nothing of it stays reachable from them)
     and holds its windows for its polls. A hold runs five minutes from the scan's latest pending
     answer, and never serves a reading more than five minutes after its own read: the browser's

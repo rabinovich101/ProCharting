@@ -19652,3 +19652,36 @@ stored candle inside it, and its session bar continues the lake's newest candle.
       - AHSRS and AOTTS still warn, not because of this fold. Their bars expired, and the v14 rebuild
         rebuilt each row on its single stored candle. With no inception marker, #726 keeps a series
         that starts inside the window incomplete.
+
+# Scanner: custom-window reads share the query slot fairly and stop when unwanted (2026-11-16)
+
+## Ask
+
+Follow-up review of #722 on main (`services/scanner/src/price-extremes.ts`): five problems.
+- N1: a long custom read starved every other lake read on the one query slot, even preset-chip lake checks, and an orphaned long read kept alternating with everyone for its whole run.
+- N2: an aborted scan still ran its pending answer and held its windows for five minutes.
+- P1: a read's own polls were judged narrow once other reads took over its windows.
+- P2: a long read re-read windows a narrower read had already landed.
+- P3: the docs overstated that a narrow scan never fails with a long read.
+
+`db.ts` is out of scope. Branch `claude/scanner-extremes-read-fairness`.
+
+## Checklist
+
+- [x] N1: a freed slot goes to the waiting batch whose read has the fewest windows left, after the freeing read queues its next round. A read stops before its next round once no scan waits on it and none has wanted it for 30 s.
+- [x] N2: a client abort cancels the lookup, which settles the race and clears the pending timer.
+- [x] P1: `unlanded` counts the windows still pending on the read. A takeover lowers the old read's count.
+- [x] P2: a batch is picked when it gets its slot. It leaves out windows another read landed after this read started, reuses them, and skips the query when nothing is left.
+- [x] P3: the docs and comment say a narrow scan fails with a read only when the round in flight fails.
+- [x] Tests at the production pool of 2, each fails under its mutation (FIFO handoff, undeferred handoff, no stop, abort only detaching, no takeover decrement, no skip).
+- [ ] PR, CI, merge. The production timing check waits until the startup sweep and the v14 rebuild settle.
+
+## Review
+
+- **Fairness.** The deferred handoff is what makes shortest-first work. The read that freed the slot
+  queues its next round only after the slot is handed on, so without the deferral a short read's
+  second batch always lost to the long read's next one. Test: a 600-row New high 52W lake check
+  beside a held 1,500-window read runs `S0, T0, T500, S500, S1000`; FIFO gives `S0, T0, S500, T500`.
+- **Stopping.** "Wanted" means one of three things: a wide join, the start, or a pending answer holding the read's windows. The browser's polls renew it every cycle, so 30 s covers a cycle with room to spare.
+- **Duplicates.** A batch reuses only windows landed after its read registered. A taken-over window that has not landed yet is still read, because a scan that joined this read for it must find it in the round.
+- Suites: as reported in the PR.

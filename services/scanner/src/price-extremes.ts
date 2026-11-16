@@ -62,23 +62,43 @@ const customQueryCapacity = (db: DbQueryExecutor): number => {
     ? Math.max(1, Math.min(MAX_CUSTOM_QUERIES, poolMax - 1))
     : MAX_CUSTOM_QUERIES;
 };
-const querySlots = new WeakMap<DbQueryExecutor, { active: number; waiting: Array<() => void> }>();
+const querySlots = new WeakMap<
+  DbQueryExecutor,
+  { active: number; waiting: Array<{ remaining: () => number; resume: () => void }> }
+>();
 
+/**
+ * Runs one batch on the pool's custom-window slots. The batch is picked once it has its slot, so
+ * it can leave out windows another read landed meanwhile; an empty batch sends no query. A freed
+ * slot goes to the waiting batch whose read has the fewest windows left, and only after the read
+ * that freed it has queued its next round, so a short read is not held behind each batch of a
+ * long one.
+ */
 const readCustomExtremeBatch = async (
   db: DbQueryExecutor,
   venue: Venue,
-  requests: readonly DailyExtremeRequest[],
-) => {
+  pickBatch: () => readonly DailyExtremeRequest[],
+  remaining: () => number,
+): Promise<DailyExtremeResult[]> => {
   const slots = querySlots.get(db) ?? { active: 0, waiting: [] };
   querySlots.set(db, slots);
   if (slots.active < customQueryCapacity(db)) slots.active += 1;
-  else await new Promise<void>((resolve) => slots.waiting.push(resolve));
+  else await new Promise<void>((resume) => slots.waiting.push({ remaining, resume }));
   try {
-    return await selectDailyExtremeWindows(db, venue, requests);
+    const batch = pickBatch();
+    return batch.length === 0 ? [] : await selectDailyExtremeWindows(db, venue, batch);
   } finally {
-    const next = slots.waiting.shift();
-    if (next) next();
-    else slots.active -= 1;
+    setImmediate(() => {
+      if (slots.waiting.length === 0) {
+        slots.active -= 1;
+        return;
+      }
+      let next = 0;
+      for (let index = 1; index < slots.waiting.length; index += 1) {
+        if (slots.waiting[index].remaining() < slots.waiting[next].remaining()) next = index;
+      }
+      slots.waiting.splice(next, 1)[0].resume();
+    });
   }
 };
 
@@ -124,9 +144,16 @@ interface ReadRound {
   waiters: Set<() => void>;
 }
 interface WindowRead {
-  /** Windows the read has not landed yet. */
+  /** Windows still pending on the read: not landed, and not taken over by a later read. */
   unlanded: number;
+  /** When a scan last wanted all of it: its start, a wide join, a pending answer holding its windows. */
+  wantedAt: number;
 }
+/**
+ * A read stops at its next round once no scan waits on it and none has wanted it for this long:
+ * the scans behind it stopped polling, and its rounds would only hold the query slot.
+ */
+const READ_UNWANTED_AFTER_MS = 30_000;
 interface ExtremeCache {
   entries: WindowEntries;
   /** Windows a running read has not landed yet, and the round that will land each. */
@@ -156,13 +183,19 @@ const isServable = (cache: ExtremeCache, key: string, entry: WindowEntry, now: n
   now < entry.expiresAt ||
   (now < (cache.holds.get(key) ?? 0) && now < entry.readAt + HELD_FOR_POLL_MAX_AGE_MS);
 
-/** Holds a scan's windows for the polls after its "being calculated" answer. */
+/**
+ * Holds a scan's windows for the polls after its "being calculated" answer, and marks the reads
+ * still landing them as wanted.
+ */
 const holdForPoll = (db: DbQueryExecutor, keys: readonly string[]): void => {
   const cache = cacheFor(db);
-  const until = Date.now() + HELD_FOR_POLL_MAX_AGE_MS;
+  const now = Date.now();
+  const until = now + HELD_FOR_POLL_MAX_AGE_MS;
   for (const key of keys) {
     cache.holds.delete(key);
     cache.holds.set(key, until);
+    const pendingWindow = cache.pending.get(key);
+    if (pendingWindow) pendingWindow.read.wantedAt = now;
   }
   while (cache.holds.size > SCANNER_CUSTOM_EXTREME_CACHE_WINDOWS) {
     const oldest = cache.holds.keys().next().value;
@@ -214,6 +247,7 @@ const wake = (round: ReadRound): void => {
  * Reads the windows a round of batches at a time. Every round is registered as pending before the
  * read starts; each lands into the cache as it completes and wakes the scans waiting on it. A
  * failure fails the round in flight and every later one, and is logged when no scan waits on them.
+ * A read nobody wants any more stops before its next round.
  */
 const startWindowRead = (
   db: DbQueryExecutor,
@@ -228,7 +262,8 @@ const startWindowRead = (
     1,
     Math.min(customQueryCapacity(db), Math.floor(requestedConcurrency)),
   );
-  const read: WindowRead = { unlanded: requests.length };
+  const registeredAt = Date.now();
+  const read: WindowRead = { unlanded: 0, wantedAt: registeredAt };
   const rounds: Array<{ round: ReadRound; batches: Array<readonly DailyExtremeRequest[]> }> = [];
   for (let offset = 0; offset < requests.length; offset += batchSize * concurrency) {
     const round: ReadRound = { state: 'queued', entries: new Map(), waiters: new Set() };
@@ -237,19 +272,61 @@ const startWindowRead = (
     for (let start = offset; start < roundEnd; start += batchSize) {
       const batch = requests.slice(start, Math.min(start + batchSize, roundEnd));
       batches.push(batch);
-      for (const request of batch) cache.pending.set(windowKey(venue, request), { read, round });
+      for (const request of batch) {
+        const key = windowKey(venue, request);
+        // A window this read takes over no longer counts toward the read that had it.
+        const taken = cache.pending.get(key);
+        if (taken) taken.read.unlanded -= 1;
+        cache.pending.set(key, { read, round });
+        read.unlanded += 1;
+      }
     }
     rounds.push({ round, batches });
   }
   const release = (key: string, round: ReadRound): void => {
-    if (cache.pending.get(key)?.round === round) cache.pending.delete(key);
+    if (cache.pending.get(key)?.round !== round) return;
+    cache.pending.delete(key);
+    read.unlanded -= 1;
+  };
+  const fail = (from: number, reason: unknown): boolean => {
+    const failed = rounds.slice(from);
+    const waited = failed.some(({ round }) => round.waiters.size > 0);
+    for (const { round, batches } of failed) {
+      round.state = 'failed';
+      round.error = reason;
+      for (const batch of batches) {
+        for (const request of batch) release(windowKey(venue, request), round);
+      }
+      wake(round);
+    }
+    return waited;
   };
   void (async () => {
     for (let index = 0; index < rounds.length; index += 1) {
       const { round, batches } = rounds[index];
+      if (
+        index > 0 &&
+        Date.now() - read.wantedAt > READ_UNWANTED_AFTER_MS &&
+        rounds.slice(index).every(({ round: later }) => later.waiters.size === 0)
+      ) {
+        fail(index, new Error('The custom price-window read stopped: no scan wanted it any more.'));
+        return;
+      }
       round.state = 'running';
+      // Windows another read landed after this one registered are taken as they are.
+      const reused: WindowEntries = new Map();
+      const pickBatch = (batch: readonly DailyExtremeRequest[]) => () =>
+        batch.filter((request) => {
+          const key = windowKey(venue, request);
+          const landed = cache.entries.get(key);
+          if (!landed || landed.readAt < registeredAt) return true;
+          reused.set(key, landed);
+          return false;
+        });
       const settled = await Promise.allSettled(
-        batches.map((batch) => readCustomExtremeBatch(db, venue, batch)),
+        batches.map((batch) =>
+          readCustomExtremeBatch(db, venue, pickBatch(batch), () => read.unlanded),
+        ),
       );
       const readAt = Date.now();
       let failure: { reason: unknown } | undefined;
@@ -263,32 +340,24 @@ const startWindowRead = (
         );
         for (const request of batches[batchIndex]) {
           const key = windowKey(venue, request);
-          const result = results.get(JSON.stringify([request.symbol, request.period]));
-          const entry = {
-            readAt,
-            expiresAt: readAt + SCANNER_CUSTOM_EXTREME_CACHE_TTL_MS,
-            reading: result ? readingOf(result) : null,
-          };
-          cache.entries.delete(key);
-          cache.entries.set(key, entry);
+          let entry = reused.get(key);
+          if (!entry) {
+            const result = results.get(JSON.stringify([request.symbol, request.period]));
+            entry = {
+              readAt,
+              expiresAt: readAt + SCANNER_CUSTOM_EXTREME_CACHE_TTL_MS,
+              reading: result ? readingOf(result) : null,
+            };
+            cache.entries.delete(key);
+            cache.entries.set(key, entry);
+          }
           round.entries.set(key, entry);
           release(key, round);
-          read.unlanded -= 1;
         }
       });
       trimCache(cache);
       if (failure) {
-        const failed = rounds.slice(index);
-        const waited = failed.some(({ round: failedRound }) => failedRound.waiters.size > 0);
-        for (const { round: failedRound, batches: failedBatches } of failed) {
-          failedRound.state = 'failed';
-          failedRound.error = failure.reason;
-          for (const batch of failedBatches) {
-            for (const request of batch) release(windowKey(venue, request), failedRound);
-          }
-          wake(failedRound);
-        }
-        if (!waited) {
+        if (!fail(index, failure.reason)) {
           console.error(
             '[scanner] custom price-window read failed with no scan waiting on it:',
             failure.reason,
@@ -307,6 +376,8 @@ interface WindowLookup {
   readings: Promise<WindowEntries>;
   /** Stops waiting. The reads run on, and nothing of this request stays reachable from them. */
   abandon: () => void;
+  /** Abandons, and settles `readings` with `reason`: the scan's client left. */
+  cancel: (reason: unknown) => void;
 }
 
 /**
@@ -314,9 +385,10 @@ interface WindowLookup {
  * percentage edits and the polls after a "being calculated" answer reuse them. A request takes what
  * has landed at once. For windows another read has not landed yet it waits on that read's rounds,
  * not on each window, when it needs at least half of what the read has left (the read's own polls,
- * or a scan as wide); a narrower scan waits only for the round in flight and reads the rest itself,
- * one batch behind it, so it neither waits for a long read nor fails with it. Timestamp keys
- * invalidate new bars at once; the short TTL also catches same-timestamp candle repairs.
+ * or a scan as wide). A narrower scan waits only for the round in flight and reads the rest itself,
+ * one batch behind that round: it never waits for the read's later rounds, and it fails with the
+ * read only when that round in flight fails. Timestamp keys invalidate new bars at once; the short
+ * TTL also catches same-timestamp candle repairs.
  */
 const lookUpWindows = (
   db: DbQueryExecutor,
@@ -355,6 +427,7 @@ const lookUpWindows = (
   const waits: Array<{ key: string; round: ReadRound }> = [];
   for (const [read, windows] of joined) {
     const wide = windows.length * 2 >= read.unlanded;
+    if (wide) read.wantedAt = now;
     for (const window of windows) {
       if (wide || window.round.state === 'running') waits.push(window);
       else missing.push(window.request);
@@ -374,7 +447,9 @@ const lookUpWindows = (
     for (const [round, waiter] of attached) round.waiters.delete(waiter);
     attached.length = 0;
   };
+  let cancelReadings = (_reason: unknown): void => {};
   const readings = new Promise<WindowEntries>((resolve, reject) => {
+    cancelReadings = reject;
     const check = (): void => {
       for (const round of rounds) {
         if (round.state === 'failed') {
@@ -398,7 +473,16 @@ const lookUpWindows = (
     }
     check();
   });
-  return { readings, abandon: detach };
+  // A cancelled lookup's readings may be read by nobody.
+  readings.catch(() => undefined);
+  return {
+    readings,
+    abandon: detach,
+    cancel: (reason) => {
+      detach();
+      cancelReadings(reason);
+    },
+  };
 };
 
 /** Scans waiting on custom-window reads still running. */
@@ -518,7 +602,11 @@ export const enrichScannerCustomExtremes = async (
       `Price high/low data (${[...new Set(requests.map(({ period }) => period))].join(', ')}) is being calculated for ${candidates.length} candidates. Retrying shortly.`,
     );
   };
-  options.signal?.addEventListener('abort', lookup.abandon, { once: true });
+  // A scan whose client left neither waits on nor answers for its reads; settling the lookup also
+  // stops the pending answer's timer, so its windows are not held for a poll that never comes.
+  const cancel = (): void => lookup.cancel(options.signal?.reason);
+  if (options.signal?.aborted) cancel();
+  else options.signal?.addEventListener('abort', cancel, { once: true });
   let byWindow: WindowEntries;
   try {
     // The poll after a pending answer is served from the cache, so a request larger than the
@@ -530,7 +618,7 @@ export const enrichScannerCustomExtremes = async (
       options.signal,
     );
   } finally {
-    options.signal?.removeEventListener('abort', lookup.abandon);
+    options.signal?.removeEventListener('abort', cancel);
   }
   const readings: WindowReadings = { levels: new Map(), unreachable: new Map() };
   for (const request of requests) {
