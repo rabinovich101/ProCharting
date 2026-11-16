@@ -174,9 +174,10 @@ export const prioritizeActiveSeries = async (db: Db): Promise<void> => {
 };
 
 /**
- * Whether a history step ends its walk's priority: the window was verified empty at the provider
- * and in storage, so the walk is below the series' stored history (the step that writes the
- * inception marker), or the cycle ended. Tail priority belongs to the live and census lanes.
+ * Whether a history step ends its walk's priority: the window held nothing the provider could serve
+ * and storage held nothing, so the walk is below the series' stored history (the step that writes
+ * the inception marker), or the cycle ended, completed or stopped at a window the provider cannot
+ * verify. Tail priority belongs to the live and census lanes.
  */
 export const endsHistoryPriority = (
   job: Pick<AuditJob, 'mode'>,
@@ -184,6 +185,8 @@ export const endsHistoryPriority = (
 ): boolean =>
   job.mode === 'history' &&
   (outcome.details.reason === 'verified-empty-history' ||
+    outcome.details.reason === 'provider-invalid-only' ||
+    outcome.details.historyCycleEnded === true ||
     (outcome.nextCursor === null &&
       (outcome.status === 'healthy' || outcome.status === 'repaired')));
 

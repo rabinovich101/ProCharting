@@ -1389,6 +1389,8 @@ export const updateFirstTradeTime = async (
  * verified on its previous step (`windowStart`..`windowEnd`). Only a first stored candle inside that
  * window is marked: one below it is a stored cluster the provider does not serve, and one above it
  * was stored after the walk passed its dates, possibly from a later depth than the listing.
+ * `refusedFirstTime` is a first stored candle that proves nothing about the listing: SIP's first
+ * daily session, where a stock whose earlier history Yahoo no longer serves starts.
  */
 export const markHistoryStartVerified = async (
   db: Db,
@@ -1397,6 +1399,7 @@ export const markHistoryStartVerified = async (
   interval: Interval,
   windowStart: number,
   windowEnd: number,
+  refusedFirstTime: number | null = null,
 ): Promise<void> => {
   await db.query(
     `update public.market_ingestion_state as state
@@ -1408,7 +1411,8 @@ export const markHistoryStartVerified = async (
               order by time
               limit 1) as first_candle
       where state.venue = $1 and state.symbol = $2 and state.interval = $3
-        and first_candle.time between $4 and $5`,
-    [venue, symbol, interval, windowStart, windowEnd],
+        and first_candle.time between $4 and $5
+        and first_candle.time is distinct from $6::bigint`,
+    [venue, symbol, interval, windowStart, windowEnd, refusedFirstTime],
   );
 };

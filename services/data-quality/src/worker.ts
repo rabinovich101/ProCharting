@@ -45,6 +45,11 @@ export const auditDelayMs = (
   result: AuditOutcome,
   config: Pick<QualityConfig, 'pollMs' | 'recheckMs' | 'historyRecheckMs'>,
 ): number => {
+  // A walk that stopped at a window the provider cannot verify starts its next cycle like one that
+  // finished, instead of descending to that window again after a short backoff.
+  if (job.mode === 'history' && result.details.historyCycleEnded === true) {
+    return config.historyRecheckMs;
+  }
   if (result.status === 'unresolved' || result.status === 'unavailable') {
     return Math.min(6 * 3_600_000, 30_000 * 2 ** Math.min(job.attempts, 10));
   }
@@ -248,7 +253,11 @@ export class QualityWorker {
         changed: 0,
         remaining: 0,
         nextCursor: job.cursor,
-        details: { reason: 'audit_failed', errorCategory: errorCategory(error) },
+        details: {
+          reason: 'audit_failed',
+          errorCategory: errorCategory(error),
+          ...(errorCode(error) ? { errorCode: errorCode(error) } : {}),
+        },
       };
     }
     const saved = await completeAuditJob(
@@ -271,29 +280,41 @@ export class QualityWorker {
       logQualityEvent('info', 'audit_deferred', {
         series: auditJobKey(job),
         reason: 'concurrent-change',
+        conflict: outcome.details.conflict ?? null,
       });
       await this.auditSeriesQuote(job);
       return;
     }
-    if (outcome.status === 'healthy') await resolveQualityIssues(this.db, [auditJobKey(job)]);
+    // Rows the provider serves invalid stay on record as their own kind, even on a history step that
+    // passed over them: the lake has a hole there that no repair can fill.
+    const invalidRows =
+      outcome.details.reason === 'provider-invalid-candles' ||
+      outcome.details.reason === 'provider-invalid-only';
+    if (outcome.status === 'healthy' && !invalidRows)
+      await resolveQualityIssues(this.db, [auditJobKey(job)]);
     else
       await saveQualityIssue(
         this.db,
         'candles',
         {
           key: auditJobKey(job),
-          kind: outcome.status === 'unavailable' ? 'provider_unavailable' : 'candle_gap',
+          kind: invalidRows
+            ? 'provider_invalid_candles'
+            : outcome.status === 'unavailable'
+              ? 'provider_unavailable'
+              : 'candle_gap',
           venue: job.venue,
           symbol: job.symbol,
           interval: job.interval,
           details,
         },
-        outcome.status === 'repaired',
+        outcome.status === 'repaired' && !invalidRows,
       );
     this.state.completed += 1;
-    if (outcome.status === 'unresolved' || outcome.status === 'unavailable') this.state.failed += 1;
-    if (outcome.status !== 'healthy')
-      logQualityEvent(outcome.status === 'repaired' ? 'info' : 'warn', 'candle_audit', {
+    const failed = outcome.status === 'unresolved' || outcome.status === 'unavailable';
+    if (failed) this.state.failed += 1;
+    if (outcome.status !== 'healthy' || invalidRows)
+      logQualityEvent(failed ? 'warn' : 'info', 'candle_audit', {
         series: auditJobKey(job),
         status: outcome.status,
         ...details,

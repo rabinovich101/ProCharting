@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import {
   logFetchWindow,
   markHistoryStartVerified,
@@ -18,6 +19,7 @@ import {
 } from '../../market-data/src/intervals.ts';
 import { settledCandleBatchEndTime } from '../../market-data/src/candle-batch-settlement.ts';
 import {
+  ALPACA_DAILY_CANONICAL_HISTORY_START_MS,
   ALPACA_SIP_DELAY_MS,
   clampStockHistoryStart,
   fetchStockCandlesForPersistence,
@@ -46,12 +48,36 @@ const AUDIT_SAMPLE_LIMIT = 20;
  */
 const STORED_BASIS_TOLERANCE = 0.01;
 
+/**
+ * A history window may pass with invalid provider rows only while they are at most this share of
+ * its settled rows. The highest share among the walks they stopped on 2026-11-15 was 0.29; a
+ * parser or validation regression would invalidate most rows and must still stop the walk.
+ */
+const MAX_INVALID_SHARE = 0.5;
+
+/**
+ * A history window whose only provider rows are invalid counts as empty when it holds at most this
+ * many (listing-day placeholders: one or two on 2026-11-15).
+ */
+const MAX_INVALID_ONLY_ROWS = 5;
+
+/**
+ * Consecutive failed attempts after which a window the provider serves empty, over stored history,
+ * ends the history cycle instead of being retried (a provider gap, not a glitch).
+ */
+const STORED_HISTORY_RETRIES = 2;
+
+/** Immediate retries of a serialization failure, which PostgreSQL leaves to the application. */
+const SERIALIZATION_RETRIES = 2;
+
 export interface CandleAuditJob {
   venue: Venue;
   symbol: string;
   interval: Interval;
   mode: 'tail' | 'history';
   cursor: number | null;
+  /** Consecutive failed attempts at this job's current window, as the job row counts them. */
+  attempts?: number;
 }
 
 export interface CandleAuditOptions {
@@ -112,7 +138,11 @@ export interface CandleAuditIo {
 
 export type CandleAuditPersistence =
   | { status: 'saved'; initial: Candle[]; final: Candle[]; persisted: CandleUpsertResult }
-  | { status: 'concurrent-change' };
+  | {
+      status: 'concurrent-change';
+      /** `revision`: a writer moved the series; `serialization`: SQLSTATE 40001 or 40P01. */
+      conflict: 'revision' | 'serialization';
+    };
 
 /** Capture before provider IO so a delayed response cannot overwrite a newer ingestion. */
 export const captureCandleAuditRevision = async (
@@ -153,7 +183,7 @@ export const persistAuditedCandles = async (
     );
     if ((await captureCandleAuditRevision(client, job)) !== expectedRevision) {
       await client.query('rollback');
-      return { status: 'concurrent-change' };
+      return { status: 'concurrent-change', conflict: 'revision' };
     }
     const initial = await selectRangeSourcedCandles(
       client,
@@ -195,7 +225,7 @@ export const persistAuditedCandles = async (
       'code' in error &&
       (error.code === '40001' || error.code === '40P01')
     ) {
-      return { status: 'concurrent-change' };
+      return { status: 'concurrent-change', conflict: 'serialization' };
     }
     throw error;
   } finally {
@@ -400,6 +430,9 @@ export const defaultCandleAuditIo: CandleAuditIo = {
       job.interval,
       previousWindow.start,
       previousWindow.end,
+      // A stock stored from SIP's first daily session on is one whose earlier history Yahoo no
+      // longer serves (LEG, AVB: Yahoo lists them from 2026-07-17), not a listing that day.
+      job.venue === 'stocks' ? ALPACA_DAILY_CANONICAL_HISTORY_START_MS : null,
     ),
 };
 
@@ -488,21 +521,31 @@ export const auditCandleSeries = async (
     job.venue === 'stocks' && job.interval === '1d' && candle.time > settledThrough;
   const unsettled = inWindow.filter(isUnsettledStockSession);
   const inRange = inWindow.filter((candle) => !isUnsettledStockSession(candle));
-  const valid = inRange.filter(
-    (candle) =>
-      validateCandle(candle, {
-        allowNonPositivePrices: venueAllowsNonPositivePrices(job.venue),
-      }) === null,
-  );
+  const validation = inRange.map((candle) => ({
+    candle,
+    rule: validateCandle(candle, {
+      allowNonPositivePrices: venueAllowsNonPositivePrices(job.venue),
+    }),
+  }));
+  const valid = validation.flatMap(({ candle, rule }) => (rule === null ? [candle] : []));
+  // A row the lake's CHECK constraints refuse (Yahoo's open outside its own high and low, zero
+  // prices): it can never be stored, so it is the provider's defect, kept here with its rule.
+  const invalid = validation.flatMap(({ candle, rule }) => (rule === null ? [] : [{ candle, rule }]));
   const candles = dedupeAndSort(valid);
   Object.assign(details, {
     providers: batch.providers,
     providerCoverageStart: batch.coverageStart,
     providerCoverageEnd: batch.coverageEnd,
     providerDegraded: batch.degraded,
-    invalid: inRange.length - valid.length,
+    invalid: invalid.length,
     unsettledSkipped: unsettled.length,
   });
+  if (invalid.length > 0) {
+    details.invalidTimes = invalid.slice(0, AUDIT_SAMPLE_LIMIT).map(({ candle }) => candle.time);
+    const rules: Record<string, number> = {};
+    for (const { rule } of invalid) rules[rule] = (rules[rule] ?? 0) + 1;
+    details.invalidRules = rules;
+  }
   // SIP daily extremes Yahoo does not reach. Refuted ones arrive already clamped and are
   // repaired by the comparison below like any revision; the rest are kept as SIP sent them
   // and only reported, because no second independent source settles them.
@@ -551,9 +594,16 @@ export const auditCandleSeries = async (
     }
   }
   if (candles.length === 0) {
+    // Every row the provider serves is a settled invalid one, as for a listing day's zero-price
+    // placeholder (XSUN, PTAIY): the lake could store none of them, so the window is as empty as one
+    // without rows.
+    const onlyInvalidRows =
+      invalid.length > 0 &&
+      invalid.length <= MAX_INVALID_ONLY_ROWS &&
+      batch.candles.length === invalid.length;
     if (
       job.mode === 'history' &&
-      batch.candles.length === 0 &&
+      (batch.candles.length === 0 || onlyInvalidRows) &&
       !batch.degraded &&
       !incompleteCoverage
     ) {
@@ -569,7 +619,13 @@ export const auditCandleSeries = async (
         // The walk verified the window above this one on its previous step, so a series whose first
         // stored candle lies there starts at the provider's first bar. Only a daily window (819
         // days) is long enough to rule out a trading halt; an aimed window is not part of the walk.
-        if (job.interval === '1d' && !options.window) {
+        // An invalid row with a price is a session the lake lacks, so only a window without any
+        // price (empty, or no-trade placeholders) can mark the start.
+        const priceless = invalid.every(
+          ({ candle }) =>
+            candle.volume === 0 && Math.min(candle.open, candle.high, candle.low, candle.close) <= 0,
+        );
+        if (job.interval === '1d' && !options.window && priceless) {
           await io.recordHistoryStart?.(db, job, {
             start: window.end + 1,
             end: window.end + 1 + auditWindowSpanMs(job),
@@ -578,17 +634,27 @@ export const auditCandleSeries = async (
         return {
           ...base,
           status: 'healthy',
-          details: { ...details, providerEmpty: true, reason: 'verified-empty-history' },
+          details: {
+            ...details,
+            providerEmpty: batch.candles.length === 0,
+            reason: batch.candles.length === 0 ? 'verified-empty-history' : 'provider-invalid-only',
+          },
         };
       }
+      // The provider serves nothing storable where the lake holds rows. A transient answer clears
+      // on a retry; a provider gap does not: Yahoo lists LEG and AVB from 2026-07-17 and serves no
+      // earlier bar, while the lake holds decades of them. After the retries the cycle ends here,
+      // so the walk never steps below a window it could not verify and marks no start from one.
+      const endsCycle = !options.window && (job.attempts ?? 0) >= STORED_HISTORY_RETRIES;
       return {
         ...base,
-        status: 'unresolved',
-        nextCursor: job.cursor,
+        status: endsCycle ? 'unavailable' : 'unresolved',
+        nextCursor: endsCycle ? null : job.cursor,
         details: {
           ...details,
           historyCycleCompleted: false,
-          providerEmpty: true,
+          ...(endsCycle ? { historyCycleEnded: true } : {}),
+          providerEmpty: batch.candles.length === 0,
           reason: 'provider-empty-for-stored-history',
           storedCount: stored.length,
         },
@@ -615,7 +681,7 @@ export const auditCandleSeries = async (
   let final: Candle[];
   let persisted: CandleUpsertResult;
   if (io.persistAndRead && expectedRevision !== undefined) {
-    const reconciliation = await io.persistAndRead(
+    let reconciliation = await io.persistAndRead(
       db,
       job,
       window,
@@ -623,13 +689,38 @@ export const auditCandleSeries = async (
       expectedRevision,
       options.signal,
     );
+    // A serialization failure says nothing about this series: the serializable transaction is
+    // simply to be run again, after the one it conflicted with. The revision check inside still
+    // refuses a write that a newer one overtook.
+    for (
+      let retry = 1;
+      retry <= SERIALIZATION_RETRIES &&
+      reconciliation.status === 'concurrent-change' &&
+      reconciliation.conflict === 'serialization';
+      retry += 1
+    ) {
+      await delay(100 * retry, undefined, { signal: options.signal });
+      reconciliation = await io.persistAndRead(
+        db,
+        job,
+        window,
+        candles,
+        expectedRevision,
+        options.signal,
+      );
+    }
     if (reconciliation.status === 'concurrent-change') {
       return {
         ...base,
         status: 'unresolved',
         checked: candles.length,
         nextCursor: job.cursor,
-        details: { ...details, historyCycleCompleted: false, reason: 'concurrent-change' },
+        details: {
+          ...details,
+          historyCycleCompleted: false,
+          reason: 'concurrent-change',
+          conflict: reconciliation.conflict,
+        },
       };
     }
     ({ initial, final, persisted } = reconciliation);
@@ -663,10 +754,29 @@ export const auditCandleSeries = async (
       : 0;
   const defectCount = before.remaining - expectedLiveUpdates;
   const after = compareCandles(candles, final, isSameCandle);
-  const isUnresolved =
-    after.remaining > 0 || batch.degraded || valid.length !== inRange.length || incompleteCoverage;
+  // A stored row at a time the provider serves only invalid is one the provider no longer vouches for.
+  const storedTimes = new Set(final.map((candle) => candle.time));
+  const invalidStoredTimes = invalid
+    .map(({ candle }) => candle.time)
+    .filter((time) => storedTimes.has(time));
+  // In a settled history window an invalid row is a permanent provider defect: Yahoo serves the same
+  // rows on every retry, and the lake can never store them. The walk reports them and moves on,
+  // unless they are most of the window (a parser or validation regression) or the lake holds a row
+  // there the provider no longer vouches for. The tail keeps retrying: a recent row can be restated.
+  const invalidBlocks =
+    invalid.length > 0 &&
+    (job.mode !== 'history' ||
+      options.window !== undefined ||
+      invalid.length > MAX_INVALID_SHARE * inRange.length ||
+      invalidStoredTimes.length > 0);
+  const isUnresolved = after.remaining > 0 || batch.degraded || invalidBlocks || incompleteCoverage;
+  const invalidReason =
+    invalid.length > 0 && after.remaining === 0 && !batch.degraded && !incompleteCoverage
+      ? { reason: 'provider-invalid-candles' }
+      : {};
   // The receipt ends before the first skipped session, so a gap-fill that needs it still fetches.
-  if (!isUnresolved) {
+  // A window holding an unstorable row is not recorded as covered.
+  if (!isUnresolved && invalid.length === 0) {
     await io.recordCoverage?.(
       db,
       job,
@@ -685,6 +795,10 @@ export const auditCandleSeries = async (
     nextCursor: isUnresolved ? job.cursor : window.nextCursor,
     details: {
       ...details,
+      ...invalidReason,
+      ...(invalidStoredTimes.length > 0
+        ? { invalidStoredTimes: invalidStoredTimes.slice(0, AUDIT_SAMPLE_LIMIT) }
+        : {}),
       historyCycleCompleted: !isUnresolved && job.mode === 'history' && window.nextCursor === null,
       revised: before.revised.length,
       expectedLiveUpdates,
