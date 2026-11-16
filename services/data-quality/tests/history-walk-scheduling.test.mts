@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { config } from '../src/config.ts';
 import { endsHistoryPriority } from '../src/db.ts';
 import type { AuditJob, AuditOutcome, WorkerState } from '../src/types.ts';
-import { auditDelayMs, QualityWorker } from '../src/worker.ts';
+import { auditDelayMs, carryMarkableFirstTime, QualityWorker } from '../src/worker.ts';
 
 const outcome = (
   status: AuditOutcome['status'],
@@ -37,35 +37,49 @@ test('a history walk keeps its priority until it passes below its stored history
     endsHistoryPriority(history, outcome('healthy', 1_600_000_000_000, 'provider-invalid-only')),
     true,
   );
-  // A walk stopped at a window the provider cannot verify has ended its cycle.
-  assert.equal(
-    endsHistoryPriority(history, {
-      status: 'unavailable',
-      nextCursor: null,
-      details: { reason: 'provider-empty-for-stored-history', historyCycleEnded: true },
-    }),
-    true,
-  );
   // Tail priority belongs to the live and census lanes.
   assert.equal(endsHistoryPriority({ mode: 'tail' }, outcome('healthy', null)), false);
 });
 
-test('a walk stopped at an unverifiable window starts its next cycle a day later', () => {
+test('backoff retries one window; a step that moved the cursor continues at once', () => {
   const settings = { pollMs: 1_000, recheckMs: 900_000, historyRecheckMs: 86_400_000 };
-  const history = { mode: 'history' as const, attempts: 2 } as AuditJob;
-  const stopped: AuditOutcome = {
+  const history = { mode: 'history' as const, cursor: 5_000, attempts: 2 } as AuditJob;
+  const failure = (nextCursor: number | null): AuditOutcome => ({
     status: 'unavailable',
     checked: 0,
     missing: 0,
     changed: 0,
     remaining: 0,
-    nextCursor: null,
-    details: { reason: 'provider-empty-for-stored-history', historyCycleEnded: true },
-  };
-  assert.equal(auditDelayMs(history, stopped, settings), 86_400_000);
-  // Still retrying the same window: the ordinary backoff.
-  const retried = { ...stopped, status: 'unresolved' as const, nextCursor: 5, details: {} };
-  assert.equal(auditDelayMs(history, retried, settings), 120_000);
+    nextCursor,
+    details: { reason: 'provider-empty-for-stored-history' },
+  });
+  // Stepped past a window the provider could not verify: the next window is due at once.
+  assert.equal(auditDelayMs(history, failure(4_000), settings), 1_000);
+  // Still on the same window: the ordinary backoff.
+  assert.equal(auditDelayMs(history, failure(5_000), settings), 120_000);
+});
+
+test('a retry of the same window keeps the candle the window above vouched for', () => {
+  const history = { mode: 'history' as const, cursor: 5_000, markableFirstTime: 6_000 } as AuditJob;
+  const outcome = (nextCursor: number | null, details: Record<string, unknown> = {}): AuditOutcome => ({
+    status: 'unavailable',
+    checked: 0,
+    missing: 0,
+    changed: 0,
+    remaining: 0,
+    nextCursor,
+    details,
+  });
+  const retried = outcome(5_000, { reason: 'provider-error' });
+  carryMarkableFirstTime(history, retried);
+  assert.equal(retried.details.markableFirstTime, 6_000);
+  // A step that moved on records what its own window vouches for.
+  const moved = outcome(4_000, { markableFirstTime: null });
+  carryMarkableFirstTime(history, moved);
+  assert.equal(moved.details.markableFirstTime, null);
+  const tail = outcome(null);
+  carryMarkableFirstTime({ ...history, mode: 'tail', cursor: null }, tail);
+  assert.equal('markableFirstTime' in tail.details, false);
 });
 
 test('the history turn claims prioritized walks first, then the ordinary queue, then the tail', async () => {

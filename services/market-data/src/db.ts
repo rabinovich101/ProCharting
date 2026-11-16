@@ -1386,20 +1386,17 @@ export const updateFirstTradeTime = async (
 /**
  * Marks a series' first stored candle as the provider's first bar. Data-quality history mode calls
  * it when a whole window proved empty, at the provider and in storage, right below the window it
- * verified on its previous step (`windowStart`..`windowEnd`). Only a first stored candle inside that
- * window is marked: one below it is a stored cluster the provider does not serve, and one above it
- * was stored after the walk passed its dates, possibly from a later depth than the listing.
- * `refusedFirstTime` is a first stored candle that proves nothing about the listing: SIP's first
- * daily session, where a stock whose earlier history Yahoo no longer serves starts.
+ * verified on its previous step, with the candle that window vouched for (`firstTime`: the
+ * provider's first priced bar there, nothing stored before it). The marker is written only while
+ * that candle is still the series' first stored one: a stored cluster below the empty window, or a
+ * row stored after the walk passed its dates, leaves it unwritten.
  */
 export const markHistoryStartVerified = async (
   db: Db,
   venue: Venue,
   symbol: string,
   interval: Interval,
-  windowStart: number,
-  windowEnd: number,
-  refusedFirstTime: number | null = null,
+  firstTime: number,
 ): Promise<void> => {
   await db.query(
     `update public.market_ingestion_state as state
@@ -1411,8 +1408,7 @@ export const markHistoryStartVerified = async (
               order by time
               limit 1) as first_candle
       where state.venue = $1 and state.symbol = $2 and state.interval = $3
-        and first_candle.time between $4 and $5
-        and first_candle.time is distinct from $6::bigint`,
-    [venue, symbol, interval, windowStart, windowEnd, refusedFirstTime],
+        and first_candle.time = $4`,
+    [venue, symbol, interval, firstTime],
   );
 };

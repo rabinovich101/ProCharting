@@ -11,6 +11,8 @@ export interface AuditJob {
   cursor: number | null;
   attempts: number;
   token: string;
+  /** From the job's last result: the candle the window above vouched for as a first bar. */
+  markableFirstTime?: number | null;
 }
 
 export interface QualityIssue {

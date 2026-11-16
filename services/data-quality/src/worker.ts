@@ -45,17 +45,30 @@ export const auditDelayMs = (
   result: AuditOutcome,
   config: Pick<QualityConfig, 'pollMs' | 'recheckMs' | 'historyRecheckMs'>,
 ): number => {
-  // A walk that stopped at a window the provider cannot verify starts its next cycle like one that
-  // finished, instead of descending to that window again after a short backoff.
-  if (job.mode === 'history' && result.details.historyCycleEnded === true) {
-    return config.historyRecheckMs;
-  }
-  if (result.status === 'unresolved' || result.status === 'unavailable') {
+  // Backoff is for retrying one window. A history step that moved the cursor, even past a window
+  // the provider could not verify, continues like any other step.
+  const movedOn = job.mode === 'history' && result.nextCursor !== job.cursor;
+  if (!movedOn && (result.status === 'unresolved' || result.status === 'unavailable')) {
     return Math.min(6 * 3_600_000, 30_000 * 2 ** Math.min(job.attempts, 10));
   }
   if (job.mode === 'history')
     return result.nextCursor === null ? config.historyRecheckMs : config.pollMs;
   return config.recheckMs;
+};
+
+/**
+ * A history step that keeps its cursor retries the same window, so the window above it, and the
+ * candle that window vouched for as a first bar, are unchanged: the job's next result keeps it.
+ */
+export const carryMarkableFirstTime = (job: AuditJob, outcome: AuditOutcome): void => {
+  if (
+    job.mode === 'history' &&
+    outcome.nextCursor === job.cursor &&
+    !('markableFirstTime' in outcome.details) &&
+    typeof job.markableFirstTime === 'number'
+  ) {
+    outcome.details.markableFirstTime = job.markableFirstTime;
+  }
 };
 
 /** How long one lake consistency pass may hold its lease before another worker may retry it. */
@@ -220,8 +233,17 @@ export class QualityWorker {
       this.config.concurrency,
       priorityFirst,
     );
-    if (jobs.length === 0 && priorityFirst)
-      jobs = await claimAuditJobs(this.db, mode, this.config.intervals, this.config.concurrency);
+    // A batch the prioritized jobs do not fill takes the rest from the ordinary queue.
+    if (jobs.length < this.config.concurrency && priorityFirst)
+      jobs = [
+        ...jobs,
+        ...(await claimAuditJobs(
+          this.db,
+          mode,
+          this.config.intervals,
+          this.config.concurrency - jobs.length,
+        )),
+      ];
     if (jobs.length === 0) {
       jobs = await claimAuditJobs(
         this.db,
@@ -260,6 +282,7 @@ export class QualityWorker {
         },
       };
     }
+    carryMarkableFirstTime(job, outcome);
     const saved = await completeAuditJob(
       this.db,
       job,

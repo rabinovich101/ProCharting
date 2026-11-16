@@ -62,8 +62,9 @@ const MAX_INVALID_SHARE = 0.5;
 const MAX_INVALID_ONLY_ROWS = 5;
 
 /**
- * Consecutive failed attempts after which a window the provider serves empty, over stored history,
- * ends the history cycle instead of being retried (a provider gap, not a glitch).
+ * Immediate re-asks of a window the provider answers empty while the lake stores rows there. A
+ * glitch clears within them; a provider gap (Yahoo serves LEG and AVB only from 2026-07-17) does
+ * not, and the walk then steps past the window without verifying it.
  */
 const STORED_HISTORY_RETRIES = 2;
 
@@ -76,8 +77,11 @@ export interface CandleAuditJob {
   interval: Interval;
   mode: 'tail' | 'history';
   cursor: number | null;
-  /** Consecutive failed attempts at this job's current window, as the job row counts them. */
-  attempts?: number;
+  /**
+   * The candle the window above this one vouches for as the provider's first bar, from the walk's
+   * previous step (`details.markableFirstTime`); null or absent when it vouches for none.
+   */
+  markableFirstTime?: number | null;
 }
 
 export interface CandleAuditOptions {
@@ -94,6 +98,8 @@ export interface CandleAuditOptions {
    * small cannot rebase a series stored on an older price basis.
    */
   storedBasisOnly?: boolean;
+  /** How many times this step already re-asked an empty answer over stored history. */
+  storedHistoryRetry?: number;
 }
 
 export interface CandleAuditWindow {
@@ -126,14 +132,10 @@ export interface CandleAuditIo {
     candles: readonly SourcedCandle[],
   ) => Promise<void>;
   /**
-   * Marks the series' first stored candle as the provider's first bar when it lies in
-   * `previousWindow`, the window the history walk verified right before an empty one.
+   * Marks the series' first stored candle as the provider's first bar when it is `firstTime`, the
+   * candle the window verified right before an empty one vouched for.
    */
-  recordHistoryStart?: (
-    db: Db,
-    job: CandleAuditJob,
-    previousWindow: { start: number; end: number },
-  ) => Promise<void>;
+  recordHistoryStart?: (db: Db, job: CandleAuditJob, firstTime: number) => Promise<void>;
 }
 
 export type CandleAuditPersistence =
@@ -422,19 +424,13 @@ export const defaultCandleAuditIo: CandleAuditIo = {
       ),
     );
   },
-  recordHistoryStart: (db, job, previousWindow) =>
-    markHistoryStartVerified(
-      db,
-      job.venue,
-      job.symbol,
-      job.interval,
-      previousWindow.start,
-      previousWindow.end,
-      // A stock stored from SIP's first daily session on is one whose earlier history Yahoo no
-      // longer serves (LEG, AVB: Yahoo lists them from 2026-07-17), not a listing that day.
-      job.venue === 'stocks' ? ALPACA_DAILY_CANONICAL_HISTORY_START_MS : null,
-    ),
+  recordHistoryStart: (db, job, firstTime) =>
+    markHistoryStartVerified(db, job.venue, job.symbol, job.interval, firstTime),
 };
+
+/** A row with no price at all: zero volume and a zero price (a no-trade placeholder). */
+const isPriceless = (candle: Candle): boolean =>
+  candle.volume === 0 && Math.min(candle.open, candle.high, candle.low, candle.close) <= 0;
 
 /**
  * Compares actual provider candles with canonical storage, repairs through the
@@ -616,20 +612,20 @@ export const auditCandleSeries = async (
         window.end,
       );
       if (stored.length === 0) {
-        // The walk verified the window above this one on its previous step, so a series whose first
-        // stored candle lies there starts at the provider's first bar. Only a daily window (819
-        // days) is long enough to rule out a trading halt; an aimed window is not part of the walk.
-        // An invalid row with a price is a session the lake lacks, so only a window without any
-        // price (empty, or no-trade placeholders) can mark the start.
-        const priceless = invalid.every(
-          ({ candle }) =>
-            candle.volume === 0 && Math.min(candle.open, candle.high, candle.low, candle.close) <= 0,
-        );
-        if (job.interval === '1d' && !options.window && priceless) {
-          await io.recordHistoryStart?.(db, job, {
-            start: window.end + 1,
-            end: window.end + 1 + auditWindowSpanMs(job),
-          });
+        // The walk verified the window above this one on its previous step. The candle that window
+        // vouched for (the provider's first priced bar there, with nothing stored before it) is
+        // the provider's first bar if it is still the series' first stored candle. Only a daily
+        // window (819 days) is long enough to rule out a trading halt; an aimed window is not part
+        // of the walk; a cycle's first window has none above it. An invalid row with a price is a
+        // session the lake lacks, so only a window without any price can mark the start.
+        if (
+          job.interval === '1d' &&
+          !options.window &&
+          job.cursor !== null &&
+          typeof job.markableFirstTime === 'number' &&
+          invalid.every(({ candle }) => isPriceless(candle))
+        ) {
+          await io.recordHistoryStart?.(db, job, job.markableFirstTime);
         }
         return {
           ...base,
@@ -638,25 +634,30 @@ export const auditCandleSeries = async (
             ...details,
             providerEmpty: batch.candles.length === 0,
             reason: batch.candles.length === 0 ? 'verified-empty-history' : 'provider-invalid-only',
+            ...(job.mode === 'history' && !options.window ? { markableFirstTime: null } : {}),
           },
         };
       }
-      // The provider serves nothing storable where the lake holds rows. A transient answer clears
-      // on a retry; a provider gap does not: Yahoo lists LEG and AVB from 2026-07-17 and serves no
-      // earlier bar, while the lake holds decades of them. After the retries the cycle ends here,
-      // so the walk never steps below a window it could not verify and marks no start from one.
-      const endsCycle = !options.window && (job.attempts ?? 0) >= STORED_HISTORY_RETRIES;
+      // The provider serves nothing storable where the lake holds rows. A glitch clears when the
+      // window is asked again; a provider gap does not: Yahoo lists LEG and AVB from 2026-07-17 and
+      // serves no earlier bar, while the lake holds decades of them. The walk then steps past the
+      // window unverified, and vouches for no candle in it.
+      const retry = options.storedHistoryRetry ?? 0;
+      if (!options.window && retry < STORED_HISTORY_RETRIES) {
+        await delay(500 * (retry + 1), undefined, { signal: options.signal });
+        return auditCandleSeries(db, job, { ...options, storedHistoryRetry: retry + 1 }, io);
+      }
       return {
         ...base,
-        status: endsCycle ? 'unavailable' : 'unresolved',
-        nextCursor: endsCycle ? null : job.cursor,
+        status: options.window ? 'unresolved' : 'unavailable',
+        nextCursor: options.window ? job.cursor : window.nextCursor,
         details: {
           ...details,
           historyCycleCompleted: false,
-          ...(endsCycle ? { historyCycleEnded: true } : {}),
           providerEmpty: batch.candles.length === 0,
           reason: 'provider-empty-for-stored-history',
           storedCount: stored.length,
+          ...(options.window ? {} : { markableFirstTime: null }),
         },
       };
     }
@@ -774,6 +775,32 @@ export const auditCandleSeries = async (
     invalid.length > 0 && after.remaining === 0 && !batch.degraded && !incompleteCoverage
       ? { reason: 'provider-invalid-candles' }
       : {};
+  // The candle this window vouches for as the provider's first bar, should the walk's next window be
+  // empty: the provider's first valid row here, when nothing is stored before it (a stored row the
+  // provider does not serve is unverified: a reused ticker's old company, legacy rows Yahoo dropped)
+  // and no invalid row with a price precedes it. A stock's first row from SIP's era in a window
+  // reaching below SIP's first session also needs Yahoo to serve rows here: an empty Yahoo answer
+  // there (Yahoo serves LEG only from 2026-07-17) says nothing about the listing.
+  const firstValid = candles[0]?.time;
+  const firstStored = final.reduce<number | undefined>(
+    (earliest, candle) => (earliest === undefined || candle.time < earliest ? candle.time : earliest),
+    undefined,
+  );
+  const yahooServesWindow =
+    candles.some((candle) => candle.sourceProvider === 'yahoo') ||
+    (batch.referenceCandles?.length ?? 0) > 0;
+  const vouchesFirstBar =
+    firstValid !== undefined &&
+    firstStored === firstValid &&
+    !invalid.some(({ candle }) => candle.time < firstValid && !isPriceless(candle)) &&
+    (job.venue !== 'stocks' ||
+      window.start >= ALPACA_DAILY_CANONICAL_HISTORY_START_MS ||
+      firstValid < ALPACA_DAILY_CANONICAL_HISTORY_START_MS ||
+      yahooServesWindow);
+  const markable =
+    job.mode === 'history' && !options.window && !isUnresolved
+      ? { markableFirstTime: vouchesFirstBar ? firstValid : null }
+      : {};
   // The receipt ends before the first skipped session, so a gap-fill that needs it still fetches.
   // A window holding an unstorable row is not recorded as covered.
   if (!isUnresolved && invalid.length === 0) {
@@ -796,6 +823,7 @@ export const auditCandleSeries = async (
     details: {
       ...details,
       ...invalidReason,
+      ...markable,
       ...(invalidStoredTimes.length > 0
         ? { invalidStoredTimes: invalidStoredTimes.slice(0, AUDIT_SAMPLE_LIMIT) }
         : {}),

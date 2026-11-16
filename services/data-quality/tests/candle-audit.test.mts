@@ -10,7 +10,10 @@ import {
 import { INTERVALS, INTERVAL_MS } from '../../market-data/src/intervals.ts';
 import { VENUES, type Candle, type SourcedCandle } from '../../market-data/src/types.ts';
 import type { Db } from '../../market-data/src/db.ts';
-import { fetchStockCandlesForPersistence } from '../../market-data/src/upstream/stocks.ts';
+import {
+  fetchStockCandlesForPersistence,
+  type StockCandleFetchResult,
+} from '../../market-data/src/upstream/stocks.ts';
 
 const now = Date.UTC(2026, 8, 21, 15, 0);
 const day = 86_400_000;
@@ -287,19 +290,20 @@ test('a fully covered empty historical window verifies absence without creating 
   assert.equal(state().reads, 1);
 });
 
-test('an empty daily history window marks the first stored candle from the window verified above it', async () => {
+test('an empty daily history window marks the candle the window above vouched for', async () => {
   const walk = { ...job, mode: 'history' as const };
   const first = planCandleAuditWindow({ ...walk, cursor: null }, now);
-  const second = { ...walk, cursor: first.nextCursor };
+  const listing = first.start + 10 * day;
+  const second = { ...walk, cursor: first.nextCursor, markableFirstTime: listing };
   const audit = async (
     auditJob: CandleAuditJob,
     stored: Candle[] = [],
     aimed?: { start: number; end: number },
   ) => {
-    const marked: Array<{ start: number; end: number }> = [];
+    const marked: number[] = [];
     const { io } = harness([], stored, auditJob);
-    io.recordHistoryStart = async (_db, _job, previousWindow) => {
-      marked.push(previousWindow);
+    io.recordHistoryStart = async (_db, _job, firstTime) => {
+      marked.push(firstTime);
     };
     const result = await auditCandleSeries(
       db,
@@ -307,38 +311,58 @@ test('an empty daily history window marks the first stored candle from the windo
       { now, timeoutMs: 1000, ...(aimed ? { window: aimed } : {}) },
       io,
     );
-    return { reason: result.details.reason, marked };
+    return { reason: result.details.reason, marked, markable: result.details.markableFirstTime };
   };
 
-  // The window above an empty one is exactly the window the walk audited on its previous step.
+  // The previous step vouched for the listing; the empty window below it marks that candle and
+  // vouches for nothing itself.
   assert.deepEqual(await audit(second), {
     reason: 'verified-empty-history',
-    marked: [{ start: first.start, end: first.end }],
+    marked: [listing],
+    markable: null,
   });
+  // The window above vouched for no candle (stored rows the provider did not serve, a SIP-era first
+  // row Yahoo does not confirm), or the walk has just started a cycle: nothing is marked.
+  assert.deepEqual((await audit({ ...second, markableFirstTime: null })).marked, []);
+  assert.deepEqual((await audit({ ...second, cursor: null })).marked, []);
   // A weekly window is not marked; only an 819-day daily window rules out a trading halt.
-  assert.deepEqual(await audit({ ...second, interval: '1w' }), {
-    reason: 'verified-empty-history',
-    marked: [],
-  });
+  assert.deepEqual((await audit({ ...second, interval: '1w' })).marked, []);
   // An aimed window is not a step of the walk.
   const planned = planCandleAuditWindow(second, now);
-  assert.deepEqual(await audit(second, [], { start: planned.end - 10 * day, end: planned.end }), {
-    reason: 'verified-empty-history',
-    marked: [],
-  });
-  // A stored row the provider does not serve stops the walk and marks nothing.
-  assert.deepEqual(await audit(second, [candle(planned.end - day)]), {
-    reason: 'provider-empty-for-stored-history',
-    marked: [],
-  });
+  assert.deepEqual(
+    await audit(second, [], { start: planned.end - 10 * day, end: planned.end }),
+    { reason: 'verified-empty-history', marked: [], markable: undefined },
+  );
 });
 
 test('an empty provider response cannot vouch for stored history or unserved ranges', async () => {
   const historical = { ...job, mode: 'history' as const, cursor: now - 100 * day };
+  const planned = planCandleAuditWindow(historical, now);
+  let fetches = 0;
   const { io } = harness([], [candle(now - 101 * day)], historical);
+  const fetchEmpty = io.fetch;
+  io.fetch = async (...args) => {
+    fetches += 1;
+    return fetchEmpty(...args);
+  };
+  // Asked again twice, then the walk steps past the window unverified, vouching for nothing.
   const contradiction = await auditCandleSeries(db, historical, { now, timeoutMs: 1000 }, io);
-  assert.equal(contradiction.status, 'unresolved');
-  assert.equal(contradiction.nextCursor, historical.cursor);
+  assert.equal(fetches, 3);
+  assert.equal(contradiction.status, 'unavailable');
+  assert.equal(contradiction.details.reason, 'provider-empty-for-stored-history');
+  assert.equal(contradiction.nextCursor, planned.nextCursor);
+  assert.equal(contradiction.details.markableFirstTime, null);
+  // An aimed window is not a step of the walk: it keeps failing and is not asked again.
+  fetches = 0;
+  const aimed = await auditCandleSeries(
+    db,
+    historical,
+    { now, timeoutMs: 1000, window: { start: planned.start, end: planned.end } },
+    io,
+  );
+  assert.equal(fetches, 1);
+  assert.equal(aimed.status, 'unresolved');
+  assert.equal(aimed.nextCursor, historical.cursor);
   const missingCoverage = harness([], [], historical);
   const fetch = missingCoverage.io.fetch;
   missingCoverage.io.fetch = async (...args) => ({ ...(await fetch(...args)), coverageStart: now });
@@ -349,6 +373,7 @@ test('an empty provider response cannot vouch for stored history or unserved ran
     missingCoverage.io,
   );
   assert.equal(unavailable.status, 'unavailable');
+  assert.equal(unavailable.nextCursor, historical.cursor);
 });
 
 test('degraded and truncated provider batches repair available rows but do not claim coverage', async () => {
@@ -763,22 +788,23 @@ test('invalid rows still hold a history window when they are most of it or the l
 test('a history window holding only a priceless placeholder is empty and marks the history start', async () => {
   const walk = { ...job, mode: 'history' as const };
   const first = planCandleAuditWindow({ ...walk, cursor: null }, now);
-  const second = { ...walk, cursor: first.nextCursor };
+  const listing = first.start + 10 * day;
+  const second = { ...walk, cursor: first.nextCursor, markableFirstTime: listing };
   const planned = planCandleAuditWindow(second, now);
   const audit = async (rows: SourcedCandle[], stored: Candle[] = []) => {
-    const marked: Array<{ start: number; end: number }> = [];
+    const marked: number[] = [];
     const { io } = harness(rows, stored, second);
-    io.recordHistoryStart = async (_db, _job, previousWindow) => {
-      marked.push(previousWindow);
+    io.recordHistoryStart = async (_db, _job, firstTime) => {
+      marked.push(firstTime);
     };
     const result = await auditCandleSeries(db, second, { now, timeoutMs: 1000 }, io);
     return { result, marked };
   };
-  const listing = await audit([placeholder(planned.end - day)]);
-  assert.equal(listing.result.status, 'healthy');
-  assert.equal(listing.result.details.reason, 'provider-invalid-only');
-  assert.equal(listing.result.nextCursor, planned.nextCursor);
-  assert.deepEqual(listing.marked, [{ start: first.start, end: first.end }]);
+  const placeholderOnly = await audit([placeholder(planned.end - day)]);
+  assert.equal(placeholderOnly.result.status, 'healthy');
+  assert.equal(placeholderOnly.result.details.reason, 'provider-invalid-only');
+  assert.equal(placeholderOnly.result.nextCursor, planned.nextCursor);
+  assert.deepEqual(placeholderOnly.marked, [listing]);
   // An invalid row with a price is a session the lake lacks: the walk moves on, marking nothing.
   const priced = await audit([staleOpen(planned.end - day)]);
   assert.equal(priced.result.details.reason, 'provider-invalid-only');
@@ -786,41 +812,53 @@ test('a history window holding only a priceless placeholder is empty and marks t
   assert.deepEqual(priced.marked, []);
   // Rows stored where the provider serves nothing storable are not verified by it.
   const storedRows = await audit([placeholder(planned.end - day)], [candle(planned.end - 2 * day)]);
-  assert.equal(storedRows.result.status, 'unresolved');
+  assert.equal(storedRows.result.status, 'unavailable');
   assert.equal(storedRows.result.details.reason, 'provider-empty-for-stored-history');
   assert.deepEqual(storedRows.marked, []);
 });
 
-test('a window the provider serves empty over stored history ends the cycle after its retries', async () => {
+test('a history window vouches only for a first bar the provider serves with nothing stored before it', async () => {
   const historical = { ...job, mode: 'history' as const, cursor: now - 100 * day };
-  const stored = [candle(now - 101 * day)];
-  const attempt = async (attempts: number, aimed = false) => {
-    const auditJob = { ...historical, attempts };
-    const { io } = harness([], stored, auditJob);
-    const planned = planCandleAuditWindow(auditJob, now);
-    return auditCandleSeries(
-      db,
-      auditJob,
-      { now, timeoutMs: 1000, ...(aimed ? { window: { start: planned.start, end: planned.end } } : {}) },
-      io,
-    );
+  const planned = planCandleAuditWindow(historical, now);
+  const listing = planned.end - 3 * day;
+  const rows = [candle(listing), candle(listing + day), candle(listing + 2 * day)];
+  const markable = async (
+    provider: SourcedCandle[],
+    stored: Candle[] = [],
+    auditJob: CandleAuditJob = historical,
+    batch: Partial<StockCandleFetchResult> = {},
+  ) => {
+    const { io } = harness(provider, stored, auditJob);
+    const fetch = io.fetch;
+    io.fetch = async (...args) => ({ ...(await fetch(...args)), ...batch });
+    return (await auditCandleSeries(db, auditJob, { now, timeoutMs: 1000 }, io)).details
+      .markableFirstTime;
   };
-  for (const attempts of [0, 1]) {
-    const retried = await attempt(attempts);
-    assert.equal(retried.status, 'unresolved');
-    assert.equal(retried.nextCursor, historical.cursor, 'a transient empty answer is retried');
-    assert.equal(retried.details.historyCycleEnded, undefined);
-  }
-  const ended = await attempt(2);
-  assert.equal(ended.status, 'unavailable');
-  assert.equal(ended.details.reason, 'provider-empty-for-stored-history');
-  assert.equal(ended.nextCursor, null, 'the walk never steps below a window it could not verify');
-  assert.equal(ended.details.historyCycleEnded, true);
-  assert.equal(ended.details.historyCycleCompleted, false);
-  // An aimed window is not a step of the walk and never ends a cycle.
-  const aimed = await attempt(2, true);
-  assert.equal(aimed.status, 'unresolved');
-  assert.equal(aimed.details.historyCycleEnded, undefined);
+  assert.equal(await markable(rows), listing);
+  // An older stored row the provider does not serve: a reused ticker's old company, legacy rows.
+  assert.equal(await markable(rows, [candle(listing - 30 * day)]), null);
+  // A priced invalid row before the first valid one: the provider's first priced bar is not stored.
+  assert.equal(await markable([staleOpen(listing - day), ...rows]), null);
+  // A priceless placeholder before it does not count.
+  assert.equal(await markable([placeholder(listing - day), ...rows]), listing);
+  // A stock's window reaching below SIP's first session, whose first row is SIP's and in which Yahoo
+  // served nothing (Yahoo lists LEG only from 2026-07-17), vouches for nothing.
+  const sipStart = Date.UTC(2020, 6, 27, 13, 30);
+  const straddle = { ...historical, cursor: sipStart + 300 * day };
+  const straddleWindow = planCandleAuditWindow(straddle, now);
+  assert.ok(straddleWindow.start < sipStart);
+  const sipRows = [sipStart + day, sipStart + 2 * day].map((time) => ({
+    ...candle(time),
+    sourceProvider: 'alpaca_sip' as const,
+  }));
+  assert.equal(await markable(sipRows, [], straddle, { referenceCandles: [] }), null);
+  // The same rows with Yahoo serving the window (a listing after SIP's start) vouch for the first.
+  assert.equal(
+    await markable(sipRows, [], straddle, { referenceCandles: [candle(sipStart + day)] }),
+    sipStart + day,
+  );
+  // Tail steps vouch for nothing.
+  assert.equal(await markable([candle(settledSession)], [], job), undefined);
 });
 
 test('a serialization failure is retried at once; the revision check still decides', async () => {

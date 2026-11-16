@@ -1252,7 +1252,7 @@ test('inception markers update an existing state row and never move its bounds',
   } as unknown as Db;
 
   await updateFirstTradeTime(db, 'stocks', 'AAPL', '1d', -1_325_583_000_000);
-  await markHistoryStartVerified(db, 'stocks', 'AAPL', '1d', 1_000, 2_000);
+  await markHistoryStartVerified(db, 'stocks', 'AAPL', '1d', 1_500);
   const [firstTrade, historyStart] = calls;
   // An insert would create a state row with null bounds, which discovery reads as a series.
   for (const call of calls) {
@@ -1262,11 +1262,8 @@ test('inception markers update an existing state row and never move its bounds',
   assert.deepEqual(firstTrade!.values, ['stocks', 'AAPL', '1d', -1_325_583_000_000]);
   // The nightly sweep and the tail audit restate the same value on every pass.
   assert.match(firstTrade!.text, /first_trade_time is distinct from \$4/);
-  assert.deepEqual(historyStart!.values, ['stocks', 'AAPL', '1d', 1_000, 2_000, null]);
+  assert.deepEqual(historyStart!.values, ['stocks', 'AAPL', '1d', 1_500]);
   assert.match(historyStart!.text, /order by time\s+limit 1/);
-  assert.match(historyStart!.text, /first_candle\.time between \$4 and \$5/);
-  // A refused first candle (a stock's first SIP session) is never marked.
-  assert.match(historyStart!.text, /first_candle\.time is distinct from \$6::bigint/);
-  await markHistoryStartVerified(db, 'stocks', 'LEG', '1d', 1_000, 2_000, 1_500);
-  assert.deepEqual(calls[2]!.values, ['stocks', 'LEG', '1d', 1_000, 2_000, 1_500]);
+  // Only the candle the window above vouched for, while it is still the first stored one.
+  assert.match(historyStart!.text, /first_candle\.time = \$4/);
 });
