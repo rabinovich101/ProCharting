@@ -328,8 +328,10 @@ test('a window the listing did not trade in is the folded bar alone', async () =
     { ...empty, symbol: 'GAPPED', bar_previous_time: THURSDAY },
     // A history-only request never read the window, so its empty range proves nothing.
     { ...empty, symbol: 'PRESET', history_only: true },
+    // The lake stored the bar's own session, so the stored window stands and the bar is not used.
+    { ...empty, symbol: 'STORED', high: 150, low: 90, complete: true, latest: FRIDAY },
   ]);
-  const requests = ['SPARSE', 'GAPPED', 'PRESET'].map((symbol) => ({
+  const requests = ['SPARSE', 'GAPPED', 'PRESET', 'STORED'].map((symbol) => ({
     symbol,
     period: '30D' as const,
     asOf: FRIDAY,
@@ -340,6 +342,7 @@ test('a window the listing did not trade in is the folded bar alone', async () =
     { symbol: 'SPARSE', period: '30D', high: 160, low: 95, complete: true, listedInsideWindow: false },
     { symbol: 'GAPPED', ...incomplete, listedInsideWindow: false },
     { symbol: 'PRESET', ...incomplete, listedInsideWindow: false },
+    { symbol: 'STORED', period: '30D', high: 150, low: 90, complete: true, listedInsideWindow: false },
   ]);
   const expired = await selectDailyExtremeWindows(
     db,
