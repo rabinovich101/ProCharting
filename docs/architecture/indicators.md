@@ -103,19 +103,32 @@ anchored keys and bands: `packages/scanner-core/src/vwap.ts` (runtime imports st
 - `VWAPOK` is written on every row the writer ran on, so a scan tells "computed, out of reach" from
   "not rebuilt yet" (audited by `services/data-quality/src/scanner-audit.ts`).
 - A value is written only when its period start is inside the tail or the tail is the whole
-  history (`isCompleteVwapHistory`, `services/scanner/src/snapshot-worker.ts`). No tail is whole
-  unless the stored daily series reaches the listing's first bar by the lake's [listing inception
-  marker](market-data-lake.md#listing-inception-marker), as for All-time high/low: 1d is whole
-  exactly then, intraday never (provider retention), 1w/1M only when a short read also starts in
-  the period of the first daily bar. A short read alone proves nothing: 1w/1M backfill in
-  five-year windows. Daily rows carry `FROMLISTING` (`SCANNER_FROM_LISTING_KEY`): 1 when the daily
-  series reaches inception, 0 when the lake has not proven it. Other intervals carry none.
+  history (`isCompleteVwapHistory`, set in `services/scanner/src/snapshot-worker.ts`). A tail is
+  whole when it is everything stored back to the daily series' start (`isWholeStoredVwapHistory`)
+  and the stored daily series reaches the listing's first bar by the lake's [listing inception
+  marker](market-data-lake.md#listing-inception-marker), as for All-time high/low. The first part
+  holds for 1d always, for intraday never (provider retention), and for 1w/1M only when a short
+  read also starts in the period of the first daily bar. A short read alone proves nothing: 1w/1M
+  backfill in five-year windows. Daily rows carry `FROMLISTING` (`SCANNER_FROM_LISTING_KEY`): 1
+  when the daily series reaches inception, 0 when the lake has not proven it yet, -1 when it never
+  can (a listing from before 1970). Other intervals carry none. VWAP readiness reads the
+  `VWAPWAIT` marks below, not this key.
+- Where the tail is everything stored but the daily series is not proven to reach inception
+  (`markHistoryWaits`), the snapshot marks each bar whose anchor period opens at or before the
+  tail's first bar: `VWAPWAIT` plus the anchor's suffix (`scannerVwapWaitKey`: `VWAPWAIT@Y`,
+  `VWAPWAIT@10Y`, `VWAPWAIT@E`; Session's is the bare `VWAPWAIT`), in `values` for the latest bar
+  and in `previous_values` for the bar before it. That is a daily row, or a 1w/1M row that passes
+  `isWholeStoredVwapHistory`; never an intraday row or a 1w/1M read cut by its limit, which no
+  lake history extends. A pre-1970 listing is marked too, since deeper history can still close
+  its gap, unless the walk verified the provider has nothing before its first stored bar.
+  Earnings waits only when its release is on or before the first bar; the bar before the report
+  never waits.
 - Earnings (stocks only) from `scanner_fundamentals.earnings_date`: only the latest release is
   known, so the report bar has no `[1]` value; a new release arrives with the next candle change.
 - Every new `SCANNER_ALGO_VERSION` must join `SCANNER_ACCURATE_EXTREME_VERSIONS` and
   `SCANNER_ACCURATE_CANDLESTICK_VERSIONS` (`packages/scanner-core/src/version.ts`), or candlestick
-  filters stop matching rebuilt rows. Anchored keys exist from `scanner-v12`, `FROMLISTING` from
-  `scanner-v14`.
+  filters stop matching rebuilt rows. Anchored keys exist from `scanner-v12`, `FROMLISTING` and
+  `VWAPWAIT` from `scanner-v14`.
 - Query `line` is `vwap | upper | lower`, and `vwap` must stay first: a chip saved without a line
   takes the first entry. `parseScannerVwapOptions` rejects unknown keys, negative multipliers and
   Dividends/Splits; absent `vwapOptions` mean defaults, so old chips stay valid. A Session chip
@@ -123,12 +136,15 @@ anchored keys and bands: `packages/scanner-core/src/vwap.ts` (runtime imports st
 - Readiness (`services/scanner/src/scan.ts`): only a chip reading more than the bare `VWAP` key
   (another anchor, or a Standard Deviation band) checks `VWAPOK|<tf>`. Unmarked rows are counted
   in a candidate pass without those chips, or the "N of M being calculated" count reads zero.
-  Interactive scans warn and mark coverage incomplete; strict scans refuse. A daily chip's marked
-  row with no value and `FROMLISTING` 0 is incomplete the same way ("Anchored VWAP values need
-  daily history the lake does not hold yet for N of M candidates. Results are incomplete."), except
-  under Earnings, where a missing release date looks the same and is permanent. Any other marked
-  row without a value gets one warning per chip ("… The condition cannot match them."), never a
-  refusal.
+  Interactive scans warn and mark coverage incomplete; strict scans refuse. A computed row
+  (`VWAPOK` 1) is incomplete the same way when the value the chip reads is missing and its
+  `VWAPWAIT` mark is set, or, for a cross, when the previous bar's value is missing and that bar's
+  mark in `previous_values` is set (`awaitsListingHistory`): "Anchored VWAP values need daily
+  history the lake does not hold yet for N of M candidates. Results are incomplete." The scan
+  checks this on every timeframe; only 1d, 1w and 1M rows carry the marks. Any other computed row
+  without a value gets one warning per chip ("VWAP <Anchor> <tf> has no value for N of M
+  candidates: … The condition cannot match them."), never a refusal: a zero-volume period, a read
+  limit, provider retention, no earnings date.
 - Editor (`features/scanner/lib/scanner-vwap-editor.ts`): presets are worded from the price's side
   but stored as plot against price (Price above VWAP is `lt`); defaults are not stored. New filters
   seed from the active chart pane's first VWAP (`lib/chart-vwap-settings.ts`; Dividends/Splits

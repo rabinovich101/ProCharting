@@ -332,10 +332,13 @@ export const drainSnapshotQueue = async (
         const marker = inceptionMarkers?.get(entry.symbol) ?? NO_LISTING_INCEPTION_MARKER;
         // The daily series' first stored candle: the unlimited daily tail's own first bar, or the
         // probe a weekly or monthly row makes. A folded session bar is appended, never first.
-        const dailyReachesListing = reachesListingInception(
-          unit.interval === '1d' ? entry.candles[0]?.time : dailyStarts?.get(entry.symbol),
-          marker,
-        );
+        const firstDailyTime =
+          unit.interval === '1d' ? entry.candles[0]?.time : dailyStarts?.get(entry.symbol);
+        const dailyReachesListing = reachesListingInception(firstDailyTime, marker);
+        // The walk verified the provider has nothing earlier. Only a listing before 1970 can then
+        // still miss inception, and no history will ever arrive for it.
+        const providerHasNoEarlierHistory =
+          firstDailyTime !== undefined && firstDailyTime === marker.historyStartTime;
         const wholeStored = isWholeStoredVwapHistory(
           unit.interval,
           entry.candles,
@@ -355,7 +358,8 @@ export const drainSnapshotQueue = async (
             : undefined,
           usSession,
           isCompleteVwapHistory: wholeStored && dailyReachesListing,
-          vwapHistoryWaitsOnLake: wholeStored && !dailyReachesListing,
+          vwapHistoryWaitsOnLake:
+            wholeStored && !dailyReachesListing && !providerHasNoEarlierHistory,
           listingPredatesLake: unit.interval === '1d' && listingPredatesLake(marker),
           earningsTime: earningsTimes?.get(entry.symbol),
           trendlineOptions,

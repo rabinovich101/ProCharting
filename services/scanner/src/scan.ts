@@ -876,7 +876,7 @@ const awaitsListingHistory = (row: ScannerRow, filter: ScannerFieldFilter): bool
  * Earnings on indices is its own sentence, because no amount of history would answer it. For the
  * rest, the rows counted are ready rows with no value: the timeframe's stored history cannot reach
  * the anchor's period (a Decade on 1-minute bars, a weekly read cut by its limit), or, for Earnings,
- * no release date is known for them. A daily row that waits on the lake's history
+ * no release date is known for them. A row that waits on the lake's history
  * (`awaitsListingHistory`) is incomplete instead, and not counted here.
  */
 const describeUnreachableVwapFilters = (

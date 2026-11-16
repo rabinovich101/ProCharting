@@ -783,26 +783,46 @@ test('a daily history the lake has not proven to start at the listing has no All
   assert.equal(verified.values['High.All'], 999);
   assert.equal(verified.values.FROMLISTING, 1);
 
-  for (const [label, marker, fromListing] of [
-    ['no marker', undefined, 0],
+  for (const [label, marker, fromListing, waits] of [
+    ['no marker', undefined, 0, 1],
     // Listed in 1995 and stored only from 2024: never deepened.
-    ['long-listed', { first_trade_time: Date.UTC(1995, 1, 1, 14, 30), history_start_time: null }, 0],
+    [
+      'long-listed',
+      { first_trade_time: Date.UTC(1995, 1, 1, 14, 30), history_start_time: null },
+      0,
+      1,
+    ],
     // Verified once, then older candles were stored below it.
-    ['stale mark', { first_trade_time: null, history_start_time: LISTING + 7 * DAY_MS }, 0],
-    // Before 1970 no stored history ever reaches the listing: -1, not "not yet".
-    ['pre-1970', { first_trade_time: Date.UTC(1962, 0, 2, 14, 30), history_start_time: LISTING }, -1],
+    ['stale mark', { first_trade_time: null, history_start_time: LISTING + 7 * DAY_MS }, 0, 1],
+    // Before 1970 no stored history ever reaches the listing: -1, not "not yet". A deeper history
+    // could still reach a Decade or Century opening.
+    [
+      'pre-1970',
+      { first_trade_time: Date.UTC(1962, 0, 2, 14, 30), history_start_time: null },
+      -1,
+      1,
+    ],
+    // The walk verified the provider has nothing before 2024, so no history ever arrives: the gap
+    // is permanent and unmarked.
+    [
+      'pre-1970, provider verified empty below',
+      { first_trade_time: Date.UTC(1962, 0, 2, 14, 30), history_start_time: LISTING },
+      -1,
+      undefined,
+    ],
   ] as const) {
     const { values, db } = await drainDaily(marker);
     assert.equal(values['High.All'], undefined, label);
     assert.equal(values['Low.All'], undefined, label);
     assert.equal(values.FROMLISTING, fromListing, label);
     // A Century or Decade that opened before the first stored bar has no value, and the bar is
-    // marked as waiting on the lake. A period opening inside the tail still has one, unmarked: the
-    // first bar is 2023-12-31 in New York, so 2024 opens after it.
+    // marked as waiting on the lake where more history could still arrive. A period opening inside
+    // the tail still has one, unmarked: the first bar is 2023-12-31 in New York, so 2024 opens
+    // after it.
     assert.equal(values['VWAP@100Y'], undefined, label);
     assert.equal(values['VWAP@10Y'], undefined, label);
-    assert.equal(values['VWAPWAIT@100Y'], 1, label);
-    assert.equal(values['VWAPWAIT@10Y'], 1, label);
+    assert.equal(values['VWAPWAIT@100Y'], waits, label);
+    assert.equal(values['VWAPWAIT@10Y'], waits, label);
     assert.equal(typeof values['VWAP@Y'], 'number', label);
     assert.equal(values['VWAPWAIT@Y'], undefined, label);
     assert.equal(typeof values['VWAP@W'], 'number', label);

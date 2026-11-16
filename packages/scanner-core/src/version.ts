@@ -30,9 +30,9 @@ export const SCANNER_ALGO_VERSION = 'scanner-v14';
  * by the exchange's calendar); an older row serves the previous definition until rebuilt, which is
  * closer to right than a blank column. V14 reads the lake's listing-inception marker: All-time
  * extremes, and VWAP periods opening before the first stored bar, need a daily history that reaches
- * the listing, and daily rows say whether theirs does (`FROMLISTING`). Readers retain older rows
- * during rebuilds, but gate corrected metric families separately so those fields remain unavailable
- * until recomputed.
+ * the listing. Daily rows say whether theirs does (`FROMLISTING`), and a VWAP bar that more lake
+ * history would answer carries a `VWAPWAIT` mark. Readers retain older rows during rebuilds, but
+ * gate corrected metric families separately so those fields remain unavailable until recomputed.
  */
 export const scannerCompatibleAlgoVersions = (algoVersion: string): readonly string[] => {
   if (algoVersion === 'scanner-v14')

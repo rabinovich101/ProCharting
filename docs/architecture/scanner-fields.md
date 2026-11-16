@@ -106,8 +106,9 @@ Trend Line fields in [auto-trend-lines.md](auto-trend-lines.md).
   limit).
 - Exports run with `strictProviders` and `completeLocalSeries`: a failed group or incomplete local
   series (budgets belong to the engine) fails the export, never a partial file. A permanent gap is
-  not incomplete: a listing the lake proves younger than a price-extreme window is left out and the
-  export succeeds (see Price extremes below).
+  not incomplete: a listing the lake proves younger than a price-extreme window, or one listed
+  before 1970 under an All-time chip, is left out and the export succeeds (see Price extremes
+  below).
 - `lib/scannerTable.ts` owns the column allowlist, formatting and caps: CSV 50,000 rows / 2,000,000
   cells, PDF 2,000 rows / 80,000 cells and at most 16 columns so A4 landscape stays readable (then
   it points to CSV). Nothing is silently truncated. Computed columns export only with a matching
@@ -262,8 +263,16 @@ Trend Line fields in [auto-trend-lines.md](auto-trend-lines.md).
   yet, a long-listed series the lake never deepened, one with no marker or a stale
   `history_start_time`, and a pre-1970 listing.
 - The snapshot writes the `All` levels only for a daily series that reaches inception, so never for
-  a pre-1970 listing. A row without them is incomplete for an All-time chip, never young, and those
-  strict calls refuse it.
+  a pre-1970 listing. The daily row's `FROMLISTING`, a base column every scan row carries
+  (`BASE_TECHNICAL_COLUMNS`), holds the answer: 1 when its stored history reaches inception, 0 when
+  the lake has not proven it yet, -1 when it never can, because `first_trade_time` is before 1970
+  and the lake stores no earlier candle. An All-time chip treats a -1 row (IBM, KO, ^GSPC) as a
+  permanent gap, not an incomplete one: the scan leaves it out of `localSeries`, says so once ("N
+  of M candidates listed before 1970, earlier than the lake stores, so these conditions cannot
+  match them."), and strict calls succeed without it. Any other row without the levels is
+  incomplete for an All-time chip, never young, and those strict calls refuse it. Whether a
+  pre-1970 listing should instead get levels from the lake's history since 1970 is an open product
+  question for the owner.
 - `priceRangePercent` is the consolidation screen: (window high − window low) / window low × 100,
   from the daily wicks, the current daily candle included, with the six numeric conditions. The
   window rides in `length`; `timeframe`, `line`, `length2` and targets are refused, as are negative
