@@ -19259,6 +19259,58 @@ ask the owner before building a 202 answer or precomputing more windows. Branch
       (a period nobody has used, no narrowing) must answer 200, or 202 and then 200 on a poll, never
       503. The scanner log must show no `abandoned` line for it.
 
+# Data quality: a charted symbol's quote is audited once per recheck, not every 20 s (2026-11-15)
+
+Found while verifying #723: HON alone logged about 150 `quote_audit` warns an hour, against at most
+3 for any other symbol.
+
+- [x] Find what re-claims `stocks:HON:1d:tail` every 15 to 25 seconds.
+- [x] Find why HON's snapshot has no `previousCloseTime`.
+- [x] Fix: a per-symbol interval on the per-series quote audit (`auditSeriesQuote`, `worker.ts`).
+- [x] Tests: two worker tests; a live-claim reproduction against PostgreSQL.
+- [x] Docs: data-quality README, `market-data-lake.md`, the ARCHITECTURE index, the data-quality
+      feature map.
+- [ ] Production after deploy: data-quality's snapshot requests for HON and VRT fall from about
+      70 to about 2 per 30 minutes while their charts stay open.
+
+## Review
+
+- **Cause of the cadence.** HON's daily chart is open. market-data logs
+  `GET /candles?venue=stocks&symbol=HON&interval=1d&limit=10&refreshTail=true` every 10 s from two
+  or three SSE relay streams: 264 to 946 an hour since the container started at 06:29:54Z (its
+  logs reach no further back). Each poll writes a live claim, so `prioritizeActiveSeries` (every
+  10 s) pulls the series' tail job forward once its `checked_at` is 15 s old. The candle audit runs
+  every 15 to 25 s, healthy and unlogged, and `auditSeriesQuote` ran after every one of them.
+- **Not HON-specific.** Caddy, 30 minutes of data-quality's `ProCharting/1.0` snapshot requests:
+  HON 72, VRT 66, the sentinel batch 6, every other symbol at most 2. VRT's daily chart is streamed
+  too (170 polls); its audits are healthy, so it logged nothing.
+- **Why HON warns.** HON went ex-dividend on Friday 2026-11-13 ($0.70). Yahoo's official previous
+  close is 222.75 = 223.45 (the 11-12 raw close) − 0.70, so the snapshot route's documented rule
+  leaves `previousCloseTime` null and the audit ends `snapshot_provenance_unavailable`. MMM shows
+  the same (186.24 − 0.78 = 185.46); GE, with no dividend, is dated. Not a defect: the audit
+  compares unadjusted closes, and the time is dated again once Monday's session trades. HON was
+  not a repeater on 2026-11-14, which fits a chart opened later; the logs no longer reach back to
+  show it.
+- **Fix.** The worker keeps, per symbol, the start of the candle audit whose quote audit last
+  completed. It skips the quote audit until `DATA_QUALITY_RECHECK_MS` (15 min) has passed between
+  candle audit starts. A healthy or repaired series' ordinary recheck (`next_check_at` is the
+  completion plus the recheck) and a census promotion (`checked_at` older than the recheck) start
+  its audits at least that far apart, so they always reach the quote. Sooner turns skip it: the live
+  lane's, a failed or concurrent-change audit's backoff retries (30 s doubling), and a forced
+  re-queue. A failed or refused quote audit starts no interval. The check comes before the hold
+  read, so no database work runs inside the interval. Unchanged: the live lane itself (by design;
+  each candle audit is a Yahoo 8-day chart request plus Alpaca calendar and SIP requests), the #723
+  hold, and the snapshot route.
+- **Verification.**
+  - data-quality `npm test`: 103 tests, 0 failures, 14 skipped (database-gated). `tsc` clean.
+  - Mutation check: without the interval check, the new live-lane test fails (4 quote audits, not 3).
+  - Reproduction, 80 s each, against a tmpfs `postgres:16` with migration 037, the real claim,
+    priority and completion SQL, stub audits, and a live HON claim refreshed every 10 s. Before
+    (worker at 6fea5bd0): 4 candle audits and 4 HON quote audits, at 0, 20, 40 and 60 s. After:
+    the same 4 candle audits and 1 HON quote audit.
+  - No browser run: the change is inside the data-quality worker, with no app route or UI change.
+    The production Caddy and log counts after deploy are the end-to-end check.
+
 # Scanner: young listings, All-time and VWAP read the listing-inception marker (2026-11-15)
 
 ## Ask

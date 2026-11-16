@@ -40,6 +40,13 @@ The private service monitors persisted OHLCV, daily quote consistency, and scann
   `service:quote-worker:<SYM>` issue even after a database fault (`quote-worker.test.mts`).
   `quote-operations.test.mts` proves the hold in PostgreSQL: one issue row, the audit claim
   released at once, a hold row about 1 h out.
+- A non-sentinel symbol's per-series quote is audited at most once per `DATA_QUALITY_RECHECK_MS`,
+  counted between candle audit starts, though the live lane re-audits a charted series' candles
+  every 15 to 25 s. A failed or refused audit, or a failed recovery write, starts no interval; the
+  interval is measured from the candle audit's start and is checked before the hold read
+  (`quote-worker.test.mts`). In production, count data-quality's `ProCharting/1.0` snapshot
+  requests per symbol in the Caddy log: a non-sentinel symbol whose daily chart is open should
+  show about 2 per 30 minutes, not about 70.
 - Run `quote-operations.test.mts` with an owned empty
   `DATA_QUALITY_QUOTE_TEST_DATABASE_URL` named `data_quality_quote_test` and
   `DATA_QUALITY_BROWSER_TEST=1`. It uses real loopback snapshot/operations HTTP
