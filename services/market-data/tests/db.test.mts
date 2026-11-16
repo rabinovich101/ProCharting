@@ -1262,7 +1262,11 @@ test('inception markers update an existing state row and never move its bounds',
   assert.deepEqual(firstTrade!.values, ['stocks', 'AAPL', '1d', -1_325_583_000_000]);
   // The nightly sweep and the tail audit restate the same value on every pass.
   assert.match(firstTrade!.text, /first_trade_time is distinct from \$4/);
-  assert.deepEqual(historyStart!.values, ['stocks', 'AAPL', '1d', 1_000, 2_000]);
+  assert.deepEqual(historyStart!.values, ['stocks', 'AAPL', '1d', 1_000, 2_000, null]);
   assert.match(historyStart!.text, /order by time\s+limit 1/);
   assert.match(historyStart!.text, /first_candle\.time between \$4 and \$5/);
+  // A refused first candle (a stock's first SIP session) is never marked.
+  assert.match(historyStart!.text, /first_candle\.time is distinct from \$6::bigint/);
+  await markHistoryStartVerified(db, 'stocks', 'LEG', '1d', 1_000, 2_000, 1_500);
+  assert.deepEqual(calls[2]!.values, ['stocks', 'LEG', '1d', 1_000, 2_000, 1_500]);
 });

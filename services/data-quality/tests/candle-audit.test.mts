@@ -253,12 +253,14 @@ test('revision capture precedes provider IO and a rejected write is never report
   io.persistAndRead = async (_db, _job, _window, _candles, expectedRevision) => {
     calls.push('persist');
     assert.equal(expectedRevision, '7');
-    return { status: 'concurrent-change' };
+    return { status: 'concurrent-change', conflict: 'revision' };
   };
   const result = await auditCandleSeries(db, job, { now, timeoutMs: 1000 }, io);
+  // A writer moved the series: no retry, the step waits for its next turn.
   assert.deepEqual(calls, ['revision', 'provider', 'persist']);
   assert.equal(result.status, 'unresolved');
   assert.equal(result.details.reason, 'concurrent-change');
+  assert.equal(result.details.conflict, 'revision');
   assert.equal(result.changed, 0);
   assert.equal(state().writes, 0);
   assert.equal(state().receipts, 0);
@@ -683,4 +685,172 @@ test("a weekly audit stores the forming week Yahoo serves impossible, from the s
       else process.env[key] = value;
     }
   }
+});
+
+// SRGZ 2015-03-30 as Yahoo serves it: a single print (H=L=C 0.19) whose open is the day before's.
+const staleOpen = (time: number): SourcedCandle => ({
+  time,
+  open: 0.13,
+  high: 0.19,
+  low: 0.19,
+  close: 0.19,
+  volume: 1635,
+  sourceProvider: 'yahoo',
+});
+// PTAIY 2010-06-16: a listing day Yahoo lists with no price at all.
+const placeholder = (time: number): SourcedCandle => ({
+  time,
+  open: 0,
+  high: 0,
+  low: 0,
+  close: 0,
+  volume: 0,
+  sourceProvider: 'yahoo',
+});
+
+test('a settled history window passes over rows the provider serves invalid and names them', async () => {
+  const historical = { ...job, mode: 'history' as const, cursor: now - 100 * day };
+  const planned = planCandleAuditWindow(historical, now);
+  const before = candle(planned.end - 3 * day);
+  const bad = staleOpen(planned.end - 2 * day);
+  const after = candle(planned.end - day);
+  const { io, state } = harness([before, bad, after], [before], historical);
+  const result = await auditCandleSeries(db, historical, { now, timeoutMs: 1000 }, io);
+  assert.equal(result.status, 'repaired');
+  assert.equal(result.nextCursor, planned.nextCursor, 'the walk moves on');
+  assert.equal(result.details.reason, 'provider-invalid-candles');
+  assert.equal(result.details.invalid, 1);
+  assert.deepEqual(result.details.invalidTimes, [bad.time]);
+  assert.deepEqual(result.details.invalidRules, {
+    'low must be less than or equal to open and close': 1,
+  });
+  assert.equal(state().receipts, 0, 'a window holding an unstorable row is not recorded as covered');
+  assert.deepEqual(state().stored, [before, after]);
+
+  // The tail keeps failing on the same row: a recent row can still be restated.
+  const tail = harness([candle(settledSession - day), staleOpen(settledSession)]);
+  const tailResult = await auditCandleSeries(db, job, { now, timeoutMs: 1000 }, tail.io);
+  assert.equal(tailResult.status, 'unresolved');
+  assert.equal(tailResult.details.reason, 'provider-invalid-candles');
+  assert.equal(tailResult.nextCursor, null);
+});
+
+test('invalid rows still hold a history window when they are most of it or the lake holds one', async () => {
+  const historical = { ...job, mode: 'history' as const, cursor: now - 100 * day };
+  const planned = planCandleAuditWindow(historical, now);
+  // A parser or validation regression shows as a window of mostly invalid rows.
+  const mostly = harness(
+    [candle(planned.end - 3 * day), staleOpen(planned.end - 2 * day), staleOpen(planned.end - day)],
+    [],
+    historical,
+  );
+  const regression = await auditCandleSeries(db, historical, { now, timeoutMs: 1000 }, mostly.io);
+  assert.equal(regression.status, 'unresolved');
+  assert.equal(regression.nextCursor, historical.cursor);
+  // A stored row where the provider serves an invalid one is no longer vouched for.
+  const bad = staleOpen(planned.end - 2 * day);
+  const vouched = harness(
+    [candle(planned.end - 3 * day), bad, candle(planned.end - day)],
+    [candle(bad.time)],
+    historical,
+  );
+  const stored = await auditCandleSeries(db, historical, { now, timeoutMs: 1000 }, vouched.io);
+  assert.equal(stored.status, 'unresolved');
+  assert.equal(stored.nextCursor, historical.cursor);
+  assert.deepEqual(stored.details.invalidStoredTimes, [bad.time]);
+});
+
+test('a history window holding only a priceless placeholder is empty and marks the history start', async () => {
+  const walk = { ...job, mode: 'history' as const };
+  const first = planCandleAuditWindow({ ...walk, cursor: null }, now);
+  const second = { ...walk, cursor: first.nextCursor };
+  const planned = planCandleAuditWindow(second, now);
+  const audit = async (rows: SourcedCandle[], stored: Candle[] = []) => {
+    const marked: Array<{ start: number; end: number }> = [];
+    const { io } = harness(rows, stored, second);
+    io.recordHistoryStart = async (_db, _job, previousWindow) => {
+      marked.push(previousWindow);
+    };
+    const result = await auditCandleSeries(db, second, { now, timeoutMs: 1000 }, io);
+    return { result, marked };
+  };
+  const listing = await audit([placeholder(planned.end - day)]);
+  assert.equal(listing.result.status, 'healthy');
+  assert.equal(listing.result.details.reason, 'provider-invalid-only');
+  assert.equal(listing.result.nextCursor, planned.nextCursor);
+  assert.deepEqual(listing.marked, [{ start: first.start, end: first.end }]);
+  // An invalid row with a price is a session the lake lacks: the walk moves on, marking nothing.
+  const priced = await audit([staleOpen(planned.end - day)]);
+  assert.equal(priced.result.details.reason, 'provider-invalid-only');
+  assert.equal(priced.result.nextCursor, planned.nextCursor);
+  assert.deepEqual(priced.marked, []);
+  // Rows stored where the provider serves nothing storable are not verified by it.
+  const storedRows = await audit([placeholder(planned.end - day)], [candle(planned.end - 2 * day)]);
+  assert.equal(storedRows.result.status, 'unresolved');
+  assert.equal(storedRows.result.details.reason, 'provider-empty-for-stored-history');
+  assert.deepEqual(storedRows.marked, []);
+});
+
+test('a window the provider serves empty over stored history ends the cycle after its retries', async () => {
+  const historical = { ...job, mode: 'history' as const, cursor: now - 100 * day };
+  const stored = [candle(now - 101 * day)];
+  const attempt = async (attempts: number, aimed = false) => {
+    const auditJob = { ...historical, attempts };
+    const { io } = harness([], stored, auditJob);
+    const planned = planCandleAuditWindow(auditJob, now);
+    return auditCandleSeries(
+      db,
+      auditJob,
+      { now, timeoutMs: 1000, ...(aimed ? { window: { start: planned.start, end: planned.end } } : {}) },
+      io,
+    );
+  };
+  for (const attempts of [0, 1]) {
+    const retried = await attempt(attempts);
+    assert.equal(retried.status, 'unresolved');
+    assert.equal(retried.nextCursor, historical.cursor, 'a transient empty answer is retried');
+    assert.equal(retried.details.historyCycleEnded, undefined);
+  }
+  const ended = await attempt(2);
+  assert.equal(ended.status, 'unavailable');
+  assert.equal(ended.details.reason, 'provider-empty-for-stored-history');
+  assert.equal(ended.nextCursor, null, 'the walk never steps below a window it could not verify');
+  assert.equal(ended.details.historyCycleEnded, true);
+  assert.equal(ended.details.historyCycleCompleted, false);
+  // An aimed window is not a step of the walk and never ends a cycle.
+  const aimed = await attempt(2, true);
+  assert.equal(aimed.status, 'unresolved');
+  assert.equal(aimed.details.historyCycleEnded, undefined);
+});
+
+test('a serialization failure is retried at once; the revision check still decides', async () => {
+  const settled = candle(settledSession);
+  const run = async (conflicts: Array<'serialization' | 'revision'>) => {
+    let calls = 0;
+    const { io } = harness([settled]);
+    io.captureRevision = async () => '3';
+    io.persistAndRead = async () => {
+      calls += 1;
+      const conflict = conflicts[calls - 1];
+      if (conflict) return { status: 'concurrent-change', conflict };
+      return {
+        status: 'saved',
+        initial: [],
+        final: [settled],
+        persisted: { changed: 1, rejected: 0 },
+      };
+    };
+    const result = await auditCandleSeries(db, job, { now, timeoutMs: 1000 }, io);
+    return { result, calls };
+  };
+  const once = await run(['serialization']);
+  assert.equal(once.calls, 2);
+  assert.equal(once.result.status, 'repaired');
+  const always = await run(['serialization', 'serialization', 'serialization']);
+  assert.equal(always.calls, 3);
+  assert.equal(always.result.details.reason, 'concurrent-change');
+  assert.equal(always.result.details.conflict, 'serialization');
+  const overtaken = await run(['serialization', 'revision']);
+  assert.equal(overtaken.calls, 2);
+  assert.equal(overtaken.result.details.conflict, 'revision');
 });

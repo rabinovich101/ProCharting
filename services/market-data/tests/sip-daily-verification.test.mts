@@ -640,3 +640,33 @@ test('a first daily request across the Alpaca floor refuses KODK 2020-07-28 insi
     },
   );
 });
+
+test('a daily window across the Alpaca floor is covered from its start when Yahoo has nothing before it', async () => {
+  // USX on 2026-11-15: SIP serves the sessions from 2020-07-27, Yahoo answers the whole window with
+  // no data. Its empty answer covers the prefix, so the history walk can pass the window.
+  const start = Date.parse('2020-07-01T00:00:00Z');
+  const end = Date.parse('2020-07-28T13:30:00Z');
+  await withProviders(
+    {
+      symbol: 'USX',
+      date: '2020-07-28',
+      sessionOpen: '2020-07-28T13:30:00Z',
+      sessionClose: '2020-07-28T20:00:00Z',
+      sip: [4.04, 4.1, 4, 4.05, 120_000],
+      yahoo: [],
+      yahooNoData: true,
+      bars30: [],
+    },
+    async () => {
+      const result = await fetchStockCandlesWithProvider('USX', '1d', start, end, 10_000, 1_000);
+      assert.deepEqual(
+        result.candles.map((candle) => [new Date(candle.time).toISOString(), candle.sourceProvider]),
+        [['2020-07-28T13:30:00.000Z', 'alpaca_sip']],
+      );
+      assert.equal(result.coverageStart, start);
+      assert.equal(result.coverageEnd, end);
+      assert.deepEqual(result.providers, ['yahoo', 'alpaca']);
+      assert.equal(result.degraded, false);
+    },
+  );
+});

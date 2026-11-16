@@ -27,6 +27,7 @@ import {
   type Db,
 } from '../../market-data/src/db.ts';
 import {
+  ALPACA_DAILY_CANONICAL_HISTORY_START_MS,
   canonicalizePeriodCandles,
   type StockCandleFetchResult,
 } from '../../market-data/src/upstream/stocks.ts';
@@ -1433,6 +1434,15 @@ test(
           const deeperCursor = window('LATE', secondCursor).nextCursor!;
           assert.equal((await audit('LATE', deeperCursor)).details.reason, 'verified-empty-history');
           assert.equal((await state('LATE')).history_start_time, null);
+
+          // A stock stored from SIP's first daily session on is one Yahoo no longer serves earlier
+          // history for (LEG lists from 2026-07-17 at Yahoo), not a listing that day.
+          const sipStart = ALPACA_DAILY_CANONICAL_HISTORY_START_MS;
+          await seed('TRUNC', [sipStart, sipStart + 3 * day, sipStart + 4 * day]);
+          const belowSip = sipStart - 10 * day;
+          assert.ok(window('TRUNC', belowSip).end + 1 <= sipStart);
+          assert.equal((await audit('TRUNC', belowSip)).details.reason, 'verified-empty-history');
+          assert.equal((await state('TRUNC')).history_start_time, null);
 
           // The receipt of a window that holds candles records Yahoo's claim and moves no marker.
           const holding = (firstTradeTime?: number) =>

@@ -3,8 +3,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import { config } from '../src/config.ts';
 import { endsHistoryPriority } from '../src/db.ts';
-import type { AuditOutcome, WorkerState } from '../src/types.ts';
-import { QualityWorker } from '../src/worker.ts';
+import type { AuditJob, AuditOutcome, WorkerState } from '../src/types.ts';
+import { auditDelayMs, QualityWorker } from '../src/worker.ts';
 
 const outcome = (
   status: AuditOutcome['status'],
@@ -32,8 +32,40 @@ test('a history walk keeps its priority until it passes below its stored history
   // A failed first window keeps its null cursor and its priority: it has verified nothing.
   assert.equal(endsHistoryPriority(history, outcome('unavailable', null, 'provider-error')), false);
   assert.equal(endsHistoryPriority(history, outcome('unresolved', null)), false);
+  // A window holding only a priceless placeholder is below the stored history too.
+  assert.equal(
+    endsHistoryPriority(history, outcome('healthy', 1_600_000_000_000, 'provider-invalid-only')),
+    true,
+  );
+  // A walk stopped at a window the provider cannot verify has ended its cycle.
+  assert.equal(
+    endsHistoryPriority(history, {
+      status: 'unavailable',
+      nextCursor: null,
+      details: { reason: 'provider-empty-for-stored-history', historyCycleEnded: true },
+    }),
+    true,
+  );
   // Tail priority belongs to the live and census lanes.
   assert.equal(endsHistoryPriority({ mode: 'tail' }, outcome('healthy', null)), false);
+});
+
+test('a walk stopped at an unverifiable window starts its next cycle a day later', () => {
+  const settings = { pollMs: 1_000, recheckMs: 900_000, historyRecheckMs: 86_400_000 };
+  const history = { mode: 'history' as const, attempts: 2 } as AuditJob;
+  const stopped: AuditOutcome = {
+    status: 'unavailable',
+    checked: 0,
+    missing: 0,
+    changed: 0,
+    remaining: 0,
+    nextCursor: null,
+    details: { reason: 'provider-empty-for-stored-history', historyCycleEnded: true },
+  };
+  assert.equal(auditDelayMs(history, stopped, settings), 86_400_000);
+  // Still retrying the same window: the ordinary backoff.
+  const retried = { ...stopped, status: 'unresolved' as const, nextCursor: 5, details: {} };
+  assert.equal(auditDelayMs(history, retried, settings), 120_000);
 });
 
 test('the history turn claims prioritized walks first, then the ordinary queue, then the tail', async () => {
