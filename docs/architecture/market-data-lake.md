@@ -503,7 +503,14 @@ series under A-B hold older candles below it (2026-11-14). Migration 053 adds th
   provider does not serve. One above the window above was stored after the walk passed its dates,
   perhaps from a later depth than the listing. Daily only: an 819-day window rules out a trading
   halt, intraday windows do not. Each boundary pass rewrites it, so it follows the current first
-  candle.
+  candle. Since #727 each history step records the candle its window vouches for
+  (`details.markableFirstTime`): the provider's first valid row there, when nothing is stored
+  before it and no invalid row with a price precedes it. A stock's window reaching below SIP's
+  first daily session vouches for a SIP-era first row only when Yahoo serves rows in it (Yahoo
+  serves LEG only from 2026-07-17). The next step, if its window is empty at the provider and in
+  storage (or holds only no-trade placeholders, volume 0 and a zero price), marks exactly that
+  candle, and only while it is still the series' first stored one. A window the provider answers
+  empty over stored rows is stepped past unverified and vouches for nothing.
 - Both are UPDATEs of an existing row. An insert would create a state row with null bounds, which
   discovery and the scanner inventory read as a series.
 
@@ -545,6 +552,14 @@ whose first stored candle is under 600 days old were already below that candle, 
 finished a cycle (most cursors were at 1995-1997). They get `history_start_time` on their next
 cycle's boundary pass. Until then `first_trade_time` covers the series whose first candle matches
 Yahoo's claim. Walks that are stuck (2,093) or never started (196) verify nothing until they move.
+#727 unstuck them (`docs/runbooks/data-quality.md`, "Stuck or never-started history walks") and
+`docs/runbooks/2026-11-15-history-walk-restart.sql` restarts, with priority, the walk of every
+stock whose scanner row has no stored candle at the 52W opening, so step 1 deepens a shallow
+series and step 2 marks a young one.
+
+Yahoo's own claim is wrong for a cluster of long-listed symbols: on 2026-11-15 it listed LEG, AVB,
+EQR, QRVO, WBD, PSKY, DBRG, BBBY, CCO, LXP and BZH from 2026-07-17 and served none of their earlier
+bars, so `first_trade_time` holds 2026-07-17 for them (40 of the first 1,731 values).
 
 ## Data-quality service (`services/data-quality`)
 
@@ -586,6 +601,15 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
   `only-unsettled-candles` and records no receipt. Indices keep persisting the row: they take no
   session bar, and the New York cutoff would hold back an eastern index's settled day. A charted
   stock's forming row is kept current by the live path alone.
+- History walks (#727): a settled history row the provider serves invalid is reported
+  (`provider-invalid-candles`, issue kind `provider_invalid_candles`) and passed, unless invalid
+  rows are over half the window or the lake stores a row at that time; the tail keeps retrying
+  it. A window the provider answers empty over stored rows is asked again twice within the
+  step, then stepped past unverified. A serialization failure is retried twice before the step
+  is deferred. The history turn claims prioritized walks first and fills the batch from the
+  ordinary queue: discovery gives a new daily walk a day of `priority_until`, an operator can
+  restart chosen walks with it, and it ends when a step passes below the series' stored history
+  or the cycle ends.
 - Recent `market_fetch_windows` claims promote tail jobs until attempts exceed
   `PRIORITY_MAX_ATTEMPTS` (3). `/status` sweep ages are measured (null while any series is
   unreached); recheck intervals are floors, not freshness guarantees. An optional secret enables

@@ -7,6 +7,15 @@ export const auditJobKey = (
 ): string => `${job.venue}:${job.symbol}:${job.interval}:${job.mode}`;
 
 /**
+ * How long a new daily history walk keeps the history lane's priority. Every unfinished walk is due
+ * again a second after its step, so without it a new series waits a whole round of the universe
+ * (about four days on 2026-11-15) for each step. A new daily listing needs two steps for the
+ * inception marker; the priority ends earlier when the walk passes below its stored history.
+ * Other intervals keep the ordinary queue: an intraday walk has hundreds of non-empty windows.
+ */
+export const NEW_HISTORY_WALK_PRIORITY_MS = 86_400_000;
+
+/**
  * The catalogue seeds series even when no candle has ever been stored for that
  * symbol, but only for `catalogueIntervals`. Every other interval is seeded from
  * series that already exist: seeding the whole catalogue with intraday jobs is
@@ -44,8 +53,10 @@ export const discoverAuditJobs = async (
     signal?.throwIfAborted();
     // Commit bounded batches so a timeout or restart retains completed discovery work.
     const result = await db.query(
-      `insert into public.data_quality_jobs (venue, symbol, interval, mode)
-       select instruments.venue, instruments.symbol, timeframe, mode
+      `insert into public.data_quality_jobs (venue, symbol, interval, mode, priority_until)
+       select instruments.venue, instruments.symbol, timeframe, mode,
+         case when mode = 'history' and timeframe = '1d'
+           then now() + $4::double precision * interval '1 millisecond' end
        from jsonb_to_recordset($1::jsonb) as instruments(venue text, symbol text)
        cross join unnest($2::text[]) timeframe
        cross join unnest(array['tail','history']) mode
@@ -59,7 +70,7 @@ export const discoverAuditJobs = async (
            where (state.venue, state.symbol, state.interval)
              = (instruments.venue, instruments.symbol, timeframe)))
        on conflict do nothing`,
-      [JSON.stringify(page.rows), intervals, catalogueIntervals],
+      [JSON.stringify(page.rows), intervals, catalogueIntervals, NEW_HISTORY_WALK_PRIORITY_MS],
     );
     const inserted = result.rowCount ?? 0;
     added += inserted;
@@ -133,7 +144,8 @@ export const claimAuditJobs = async (
        from due where (job.venue,job.symbol,job.interval,job.mode) =
          (due.venue,due.symbol,due.interval,due.mode)
        returning job.venue, job.symbol, job.interval, job.mode, job.cursor,
-         job.attempts, job.lease_token as token`,
+         job.attempts, job.lease_token as token,
+         (job.result->'details'->>'markableFirstTime')::double precision as "markableFirstTime"`,
     [mode, intervals, count, token, activeOnly],
   );
   return result.rows;
@@ -163,6 +175,21 @@ export const prioritizeActiveSeries = async (db: Db): Promise<void> => {
         or job.checked_at < now() - make_interval(secs => 15 * greatest(job.attempts, 1)))`);
 };
 
+/**
+ * Whether a history step ends its walk's priority: the window held nothing the provider could serve
+ * and storage held nothing, so the walk is below the series' stored history (the step that writes
+ * the inception marker), or the cycle ended. Tail priority belongs to the live and census lanes.
+ */
+export const endsHistoryPriority = (
+  job: Pick<AuditJob, 'mode'>,
+  outcome: Pick<AuditOutcome, 'status' | 'nextCursor' | 'details'>,
+): boolean =>
+  job.mode === 'history' &&
+  (outcome.details.reason === 'verified-empty-history' ||
+    outcome.details.reason === 'provider-invalid-only' ||
+    (outcome.nextCursor === null &&
+      (outcome.status === 'healthy' || outcome.status === 'repaired')));
+
 /** A crashed or replaced worker cannot finish a newer owner's job. */
 export const completeAuditJob = async (
   db: Db,
@@ -170,11 +197,16 @@ export const completeAuditJob = async (
   outcome: AuditOutcome,
   delayMs: number,
 ): Promise<boolean> => {
-  const failed = outcome.status === 'unresolved' || outcome.status === 'unavailable';
+  // Attempts count retries of one window: a history step that moved the cursor, even past a
+  // window the provider could not verify, starts the next window afresh.
+  const retrying =
+    (outcome.status === 'unresolved' || outcome.status === 'unavailable') &&
+    outcome.nextCursor === job.cursor;
   const result = await db.query(
     `update public.data_quality_jobs set cursor = $6, checked_at = now(), status = $7,
        result = $8::jsonb, next_check_at = now() + $9::double precision * interval '1 millisecond',
        attempts = case when $10 then attempts + 1 else 0 end,
+       priority_until = case when $11 then null else priority_until end,
        lease_token = null, locked_until = null
      where venue = $1 and symbol = $2 and interval = $3 and mode = $4 and lease_token = $5
        and locked_until > now() returning 1`,
@@ -188,7 +220,8 @@ export const completeAuditJob = async (
       outcome.status,
       JSON.stringify(outcome),
       delayMs,
-      failed,
+      retrying,
+      endsHistoryPriority(job, outcome),
     ],
   );
   return (result.rowCount ?? 0) > 0;

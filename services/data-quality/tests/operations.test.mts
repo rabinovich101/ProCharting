@@ -320,6 +320,7 @@ test(
       await db.query("delete from public.data_quality_jobs where symbol in ('SWEPT','SWEPT2','UNREACHED')");
       await verifyWorkerRecovery(db);
       await verifyDiscoveryRecovery(db);
+      await verifyHistoryWalkPriority(db);
     } finally {
       await db.query(`drop table if exists data_quality_events,data_quality_issues,data_quality_jobs,
         data_quality_leases,data_quality_github_issues,market_series_revisions,
@@ -387,6 +388,76 @@ async function verifyDiscoveryRecovery(db: pg.Pool): Promise<void> {
   await assert.rejects(discoverAuditJobs(db, ['1d'], ['1d'], AbortSignal.abort()), {
     name: 'AbortError',
   });
+}
+
+/**
+ * A new history walk starts prioritized, so its first steps do not wait a round of the universe,
+ * and the priority ends at the step that finds a window empty below its stored history.
+ */
+async function verifyHistoryWalkPriority(db: pg.Pool): Promise<void> {
+  const { rows: seeded } = await db.query(`select mode, count(*)::int total,
+      count(*) filter (where priority_until between now() + interval '23 hours'
+                                               and now() + interval '25 hours')::int prioritized,
+      count(*) filter (where priority_until is null)::int ordinary
+    from data_quality_jobs where symbol like 'ZDISC%' group by mode order by mode`);
+  assert.deepEqual(
+    seeded,
+    [
+      { mode: 'history', total: 206, prioritized: 205, ordinary: 1 },
+      { mode: 'tail', total: 206, prioritized: 0, ordinary: 206 },
+    ],
+    'discovery prioritizes a new daily history walk for a day; intraday walks and tails stay ordinary',
+  );
+  // Only ZDISC002's walk is prioritized; every other history walk is due earlier.
+  await db.query(`update data_quality_jobs set locked_until = null, lease_token = null,
+      priority_until = null, next_check_at = now() - interval '1 hour'`);
+  await db.query(`update data_quality_jobs set priority_until = now() + interval '1 day',
+      next_check_at = now()
+    where (venue, symbol, interval, mode) = ('stocks', 'ZDISC002', '1d', 'history')`);
+  const step = async (outcome: Partial<AuditOutcome>): Promise<void> => {
+    const [claimed] = await claimAuditJobs(db, 'history', ['1d'], 1, true);
+    assert.equal(claimed?.symbol, 'ZDISC002', 'the prioritized walk is claimed first');
+    assert.equal(
+      await completeAuditJob(
+        db,
+        claimed,
+        {
+          status: 'healthy',
+          checked: 0,
+          missing: 0,
+          changed: 0,
+          remaining: 0,
+          nextCursor: 1_000,
+          details: {},
+          ...outcome,
+        },
+        0,
+      ),
+      true,
+    );
+  };
+  const priority = async (): Promise<boolean> =>
+    (
+      await db.query(`select priority_until is not null as prioritized from data_quality_jobs
+        where (venue, symbol, interval, mode) = ('stocks', 'ZDISC002', '1d', 'history')`)
+    ).rows[0].prioritized;
+  // Step 1 repairs the newest window: the walk keeps its place at the head of the lane, and the
+  // next claim carries the candle that window vouched for.
+  await step({ status: 'repaired', nextCursor: 2_000, details: { markableFirstTime: 2_500 } });
+  assert.equal(await priority(), true);
+  const [next] = await claimAuditJobs(db, 'history', ['1d'], 1, true);
+  assert.equal(next?.markableFirstTime, 2_500);
+  await db.query(`update data_quality_jobs set locked_until = null, lease_token = null
+    where (venue, symbol, interval, mode) = ('stocks', 'ZDISC002', '1d', 'history')`);
+  // Step 2 finds the window below empty at the provider and in storage.
+  await step({ nextCursor: 1_000, details: { reason: 'verified-empty-history' } });
+  assert.equal(await priority(), false, 'the walk below its stored history yields the lane');
+  assert.deepEqual(await claimAuditJobs(db, 'history', ['1d'], 1, true), []);
+  assert.equal(
+    (await claimAuditJobs(db, 'history', ['1d'], 1)).length,
+    1,
+    'the ordinary history queue still serves every other walk',
+  );
 }
 
 async function verifyWorkerRecovery(db: pg.Pool): Promise<void> {

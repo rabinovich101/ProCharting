@@ -31,7 +31,7 @@ const ALPACA_TRADING_BASE = 'https://api.alpaca.markets';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const ALPACA_HISTORY_START_MS = Date.UTC(2020, 6, 27);
-const ALPACA_DAILY_CANONICAL_HISTORY_START_MS = Date.UTC(2020, 6, 27, 13, 30);
+export const ALPACA_DAILY_CANONICAL_HISTORY_START_MS = Date.UTC(2020, 6, 27, 13, 30);
 // The configured Alpaca plan exposes consolidated SIP history with a 15-minute
 // delay. IEX is real-time but is only one exchange and is not canonical OHLCV.
 export const ALPACA_SIP_DELAY_MS = 15 * 60 * 1000;
@@ -2968,12 +2968,20 @@ export const fetchStockCandlesWithProvider = async (
           ? yahooResult.candles
           : yahooResult.candles.filter((candle) => verified.withheld.has(candle.time));
         if (yahooRows.length === 0) {
+          // Yahoo answered the range before SIP's history with no rows, so that prefix is covered
+          // and empty. Reporting SIP's coverage alone left every daily history window across SIP's
+          // start incomplete for a symbol Yahoo serves nothing for there (327 stuck walks,
+          // 2026-11-15).
           return {
             candles: verified.candles,
             provider: alpacaResult.provider,
-            providers: alpacaResult.providers,
-            coverageStart: alpacaResult.coverageStart,
-            coverageEnd: alpacaResult.coverageEnd,
+            providers: withPrefix ? ['yahoo', 'alpaca'] : alpacaResult.providers,
+            coverageStart: withPrefix
+              ? Math.min(yahooResult.coverageStart, alpacaResult.coverageStart)
+              : alpacaResult.coverageStart,
+            coverageEnd: withPrefix
+              ? Math.max(yahooResult.coverageEnd, alpacaResult.coverageEnd)
+              : alpacaResult.coverageEnd,
             degraded: alpacaResult.degraded || verified.degraded,
             disputes: verified.disputes,
             referenceCandles: yahooResult.candles,

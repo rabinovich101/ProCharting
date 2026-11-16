@@ -45,12 +45,30 @@ export const auditDelayMs = (
   result: AuditOutcome,
   config: Pick<QualityConfig, 'pollMs' | 'recheckMs' | 'historyRecheckMs'>,
 ): number => {
-  if (result.status === 'unresolved' || result.status === 'unavailable') {
+  // Backoff is for retrying one window. A history step that moved the cursor, even past a window
+  // the provider could not verify, continues like any other step.
+  const movedOn = job.mode === 'history' && result.nextCursor !== job.cursor;
+  if (!movedOn && (result.status === 'unresolved' || result.status === 'unavailable')) {
     return Math.min(6 * 3_600_000, 30_000 * 2 ** Math.min(job.attempts, 10));
   }
   if (job.mode === 'history')
     return result.nextCursor === null ? config.historyRecheckMs : config.pollMs;
   return config.recheckMs;
+};
+
+/**
+ * A history step that keeps its cursor retries the same window, so the window above it, and the
+ * candle that window vouched for as a first bar, are unchanged: the job's next result keeps it.
+ */
+export const carryMarkableFirstTime = (job: AuditJob, outcome: AuditOutcome): void => {
+  if (
+    job.mode === 'history' &&
+    outcome.nextCursor === job.cursor &&
+    !('markableFirstTime' in outcome.details) &&
+    typeof job.markableFirstTime === 'number'
+  ) {
+    outcome.details.markableFirstTime = job.markableFirstTime;
+  }
 };
 
 /** How long one lake consistency pass may hold its lease before another worker may retry it. */
@@ -211,15 +229,28 @@ export class QualityWorker {
   private async auditCandles(): Promise<boolean> {
     const turn = this.historyTurn++ % 4;
     const mode = turn === 3 ? 'history' : 'tail';
+    // Prioritized jobs go first on three turns of four: charted and census-suspect tail series on
+    // turns 0 and 1, new and restarted history walks on the history turn. Turn 2 keeps the
+    // ordinary tail rotation moving.
+    const priorityFirst = turn !== 2;
     let jobs = await claimAuditJobs(
       this.db,
       mode,
       this.config.intervals,
       this.config.concurrency,
-      turn < 2,
+      priorityFirst,
     );
-    if (jobs.length === 0 && turn < 2)
-      jobs = await claimAuditJobs(this.db, mode, this.config.intervals, this.config.concurrency);
+    // A batch the prioritized jobs do not fill takes the rest from the ordinary queue.
+    if (jobs.length < this.config.concurrency && priorityFirst)
+      jobs = [
+        ...jobs,
+        ...(await claimAuditJobs(
+          this.db,
+          mode,
+          this.config.intervals,
+          this.config.concurrency - jobs.length,
+        )),
+      ];
     if (jobs.length === 0) {
       jobs = await claimAuditJobs(
         this.db,
@@ -251,9 +282,14 @@ export class QualityWorker {
         changed: 0,
         remaining: 0,
         nextCursor: job.cursor,
-        details: { reason: 'audit_failed', errorCategory: errorCategory(error) },
+        details: {
+          reason: 'audit_failed',
+          errorCategory: errorCategory(error),
+          ...(errorCode(error) ? { errorCode: errorCode(error) } : {}),
+        },
       };
     }
+    carryMarkableFirstTime(job, outcome);
     const saved = await completeAuditJob(
       this.db,
       job,
@@ -274,29 +310,41 @@ export class QualityWorker {
       logQualityEvent('info', 'audit_deferred', {
         series: auditJobKey(job),
         reason: 'concurrent-change',
+        conflict: outcome.details.conflict ?? null,
       });
       await this.auditSeriesQuote(job, started);
       return;
     }
-    if (outcome.status === 'healthy') await resolveQualityIssues(this.db, [auditJobKey(job)]);
+    // Rows the provider serves invalid stay on record as their own kind, even on a history step that
+    // passed over them: the lake has a hole there that no repair can fill.
+    const invalidRows =
+      outcome.details.reason === 'provider-invalid-candles' ||
+      outcome.details.reason === 'provider-invalid-only';
+    if (outcome.status === 'healthy' && !invalidRows)
+      await resolveQualityIssues(this.db, [auditJobKey(job)]);
     else
       await saveQualityIssue(
         this.db,
         'candles',
         {
           key: auditJobKey(job),
-          kind: outcome.status === 'unavailable' ? 'provider_unavailable' : 'candle_gap',
+          kind: invalidRows
+            ? 'provider_invalid_candles'
+            : outcome.status === 'unavailable'
+              ? 'provider_unavailable'
+              : 'candle_gap',
           venue: job.venue,
           symbol: job.symbol,
           interval: job.interval,
           details,
         },
-        outcome.status === 'repaired',
+        outcome.status === 'repaired' && !invalidRows,
       );
     this.state.completed += 1;
-    if (outcome.status === 'unresolved' || outcome.status === 'unavailable') this.state.failed += 1;
-    if (outcome.status !== 'healthy')
-      logQualityEvent(outcome.status === 'repaired' ? 'info' : 'warn', 'candle_audit', {
+    const failed = outcome.status === 'unresolved' || outcome.status === 'unavailable';
+    if (failed) this.state.failed += 1;
+    if (outcome.status !== 'healthy' || invalidRows)
+      logQualityEvent(failed ? 'warn' : 'info', 'candle_audit', {
         series: auditJobKey(job),
         status: outcome.status,
         ...details,

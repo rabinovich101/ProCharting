@@ -27,6 +27,7 @@ import {
   type Db,
 } from '../../market-data/src/db.ts';
 import {
+  ALPACA_DAILY_CANONICAL_HISTORY_START_MS,
   canonicalizePeriodCandles,
   type StockCandleFetchResult,
 } from '../../market-data/src/upstream/stocks.ts';
@@ -1346,11 +1347,12 @@ test(
             symbol: string,
             cursor: number | null,
             batch: Partial<StockCandleFetchResult> = {},
+            markableFirstTime: number | null = null,
           ) => {
             const planned = window(symbol, cursor);
             return auditCandleSeries(
               db,
-              { ...walk, symbol, cursor },
+              { ...walk, symbol, cursor, markableFirstTime },
               { now, timeoutMs: 1000 },
               {
                 ...defaultCandleAuditIo,
@@ -1404,10 +1406,18 @@ test(
             verified: true,
           });
 
-          // The empty window right below the window that holds the listing marks its first candle.
+          // Step 1: the window holding the listing vouches for its first candle.
           assert.ok(listing >= first.start);
           await seed('YOUNG', sessions);
-          assert.equal((await audit('YOUNG', secondCursor)).details.reason, 'verified-empty-history');
+          const stepOne = await audit('YOUNG', null, {
+            candles: sessions.map((time) => candle(time)),
+          });
+          assert.equal(stepOne.details.markableFirstTime, listing);
+          // Step 2: the empty window right below marks it.
+          assert.equal(
+            (await audit('YOUNG', secondCursor, {}, listing)).details.reason,
+            'verified-empty-history',
+          );
           assert.deepEqual(await state('YOUNG'), young(null));
 
           // A stored cluster below the empty window is history the provider does not serve.
@@ -1422,7 +1432,7 @@ test(
             sessions.map((time) => candle(time)),
           );
           assert.equal(
-            (await audit('CLUSTER', secondCursor)).details.reason,
+            (await audit('CLUSTER', secondCursor, {}, listing)).details.reason,
             'verified-empty-history',
           );
           assert.equal((await state('CLUSTER')).history_start_time, null);
@@ -1433,6 +1443,28 @@ test(
           const deeperCursor = window('LATE', secondCursor).nextCursor!;
           assert.equal((await audit('LATE', deeperCursor)).details.reason, 'verified-empty-history');
           assert.equal((await state('LATE')).history_start_time, null);
+
+          // A stock whose window across SIP's first session holds only SIP rows, with Yahoo serving
+          // nothing there (LEG is listed from 2026-07-17 at Yahoo), vouches for no first bar, so the
+          // empty window below it marks nothing.
+          const sipStart = ALPACA_DAILY_CANONICAL_HISTORY_START_MS;
+          const sipSessions = [sipStart + day, sipStart + 2 * day, sipStart + 3 * day];
+          await seed('TRUNC', sipSessions);
+          const straddleCursor = sipStart + 300 * day;
+          assert.ok(window('TRUNC', straddleCursor).start < sipStart);
+          const straddle = await audit('TRUNC', straddleCursor, {
+            candles: sipSessions.map((time) => ({ ...candle(time), sourceProvider: 'alpaca_sip' })),
+            providers: ['yahoo', 'alpaca'],
+            referenceCandles: [],
+          });
+          assert.equal(straddle.details.markableFirstTime, null);
+          const belowSip = window('TRUNC', straddleCursor).nextCursor!;
+          assert.equal(
+            (await audit('TRUNC', belowSip, {}, straddle.details.markableFirstTime as null))
+              .details.reason,
+            'verified-empty-history',
+          );
+          assert.equal((await state('TRUNC')).history_start_time, null);
 
           // The receipt of a window that holds candles records Yahoo's claim and moves no marker.
           const holding = (firstTradeTime?: number) =>
@@ -1452,7 +1484,11 @@ test(
           // The next pass re-verifies against the current first candle.
           const earlier = listing - 2 * day;
           await upsertCandlesDetailed(db, 'stocks', 'YOUNG', '1d', [candle(earlier)]);
-          await audit('YOUNG', secondCursor);
+          await audit('YOUNG', secondCursor, {}, earlier);
+          assert.equal((await state('YOUNG')).history_start_time, earlier);
+          // A vouched candle that is no longer the first stored one marks nothing.
+          await upsertCandlesDetailed(db, 'stocks', 'YOUNG', '1d', [candle(earlier - day)]);
+          await audit('YOUNG', secondCursor, {}, earlier);
           assert.equal((await state('YOUNG')).history_start_time, earlier);
         },
       );

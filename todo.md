@@ -19518,3 +19518,42 @@ Branch `claude/wonderful-saha-ce1f87`, draft PR #726, on main after #722 and #72
       2026-11-15, and only the data-quality audit writes theirs).
 - [ ] After merge and deploy: re-measure strict 30D/52W/All exports in production, and check that
       054's trigger queues rows when the sweep writes `first_trade_time`.
+
+# Data quality: stuck and never-started stock 1d history walks (2026-11-15)
+
+Session `intelligent-clarke-300c1e`, for the listing inception marker (#720) and the owner's "Fix
+data first" choice. Production access read-only, except the owner-approved restart below.
+
+- [x] Measure the stuck classes read-only: 2,047 stuck stocks 1d history walks and 160 never run
+  (1,343 invalid rows, 327 incomplete coverage, 198 concurrent-change, 89 audit_failed, 69
+  provider-empty-for-stored-history, 21 unavailable).
+- [x] Root causes: invalid Yahoo rows hold the cursor forever (workflow-verified, 26 windows
+  replayed); the SIP path dropped Yahoo's empty-prefix coverage; Yahoo truncated LEG, AVB, EQR and
+  others to 2026-07-17; serializable transactions gave up on 40001; the FIFO queued new walks
+  behind a four-day round.
+- [x] Audit: pass settled invalid rows in history (guards: half the window, stored rows), treat
+  priceless placeholder-only windows as empty, step past stored history the provider no longer
+  serves (asked again twice first), retry serialization failures, record `conflict` and
+  `errorCode`.
+- [x] Marker: each step records the first bar its window vouches for (`markableFirstTime`); the
+  next empty step marks exactly that candle. Review (two reviewers) found false-marker paths in
+  the first version: SIP-era first rows Yahoo does not confirm, stored rows Yahoo never served,
+  and re-anchored windows after a cycle end. All three are closed by this rule.
+- [x] Fetch: an empty Yahoo prefix counts as covered.
+- [x] Scheduling: the history turn serves prioritized walks first and fills the batch from the
+  ordinary queue; new daily walks get a day of priority.
+- [x] Restart SQL `docs/runbooks/2026-11-15-history-walk-restart.sql` (dry run checked on a scratch
+  database).
+- [ ] Deploy, run the restart (owner said "Yes, after deploy"), recount read-only, send the
+  52W residual and the index fill to the scanner session (`local_1da47365`).
+
+## Review
+
+- Tests: data-quality unit 95 pass (14 Postgres skipped without URLs); the operations and candle
+  Postgres suites pass against a throwaway PostgreSQL 15 (32); market-data 602 pass.
+- Not addressed: EAPH and SW time out in the window across 2020-07-27 on every attempt (SIP
+  verification inside the 12 s fetch budget); `first_trade_time` keeps Yahoo's false 2026-07-17
+  for the truncated symbols; 1w/1M tail jobs are never deferred, so the tail queue stays days
+  behind (542 1w tail "repaired" outcomes in 90 minutes, unexplained); the 15 persistent
+  concurrent-change walks now record whether the conflict was a revision or a serialization
+  failure, to be read after deploy.
