@@ -517,23 +517,27 @@ sha256_stream() {
   fi
 }
 
-# Hash the exact SQL selected for a phase plus this runner. Historical migration
-# files deliberately remain replayable: editing one changes the fingerprint and
-# causes the complete phase to run again. The database stores the result only
-# after every selected file succeeds.
+# The fingerprint the phase-replay runner recorded once the first FILE_COUNT files of a phase had
+# succeeded. That runner hashed its own bytes too, so they come from
+# phase-fingerprint-runner.sh.txt, a byte-for-byte copy of this script from before the per-file
+# ledger. The copy is only hashed, never run.
 migration_phase_fingerprint() (
   fingerprint_phase="$1"
+  fingerprint_file_count="$2"
   {
     printf 'phase=%s\n' "$fingerprint_phase"
     printf 'runner=infra/supabase/scripts/supabase.sh\n'
-    cat "$SCRIPT_DIR/supabase.sh"
+    cat "$SCRIPT_DIR/phase-fingerprint-runner.sh.txt"
 
+    fingerprint_files_hashed=0
     for fingerprint_migration in "$MIGRATIONS_DIR"/*.sql; do
       [ -f "$fingerprint_migration" ] || continue
       fingerprint_name="$(basename "$fingerprint_migration")"
       migration_matches_phase "$fingerprint_phase" "$fingerprint_name" || continue
+      [ "$fingerprint_files_hashed" -lt "$fingerprint_file_count" ] || break
       printf '\nfile=%s\n' "$fingerprint_name"
       cat "$fingerprint_migration"
+      fingerprint_files_hashed=$((fingerprint_files_hashed + 1))
     done
   } | sha256_stream
 )
@@ -545,48 +549,101 @@ migration_db_psql() {
   )
 }
 
-ensure_migration_fingerprint_table() {
+ensure_applied_migrations_table() {
   migration_db_psql -q <<'SQL'
 create schema if not exists procharting_internal;
 revoke all on schema procharting_internal from public;
 
-create table if not exists procharting_internal.migration_phase_fingerprints (
-  phase text primary key,
-  fingerprint text not null check (fingerprint ~ '^[0-9a-f]{64}$'),
+create table if not exists procharting_internal.applied_migrations (
+  file_name text primary key,
+  sha256 text not null check (sha256 ~ '^[0-9a-f]{64}$'),
   applied_at timestamptz not null default now()
 );
 
-revoke all on table procharting_internal.migration_phase_fingerprints from public;
+revoke all on table procharting_internal.applied_migrations from public;
 SQL
 }
 
-migration_phase_fingerprint_applied() {
-  applied_phase="$1"
-  expected_fingerprint="$2"
-  applied_fingerprint="$(
-    migration_db_psql -qAt \
-      -v migration_phase="$applied_phase" <<'SQL'
+# One "file_name sha256" line per applied migration file.
+list_applied_migrations() {
+  migration_db_psql -qAt <<'SQL'
+select file_name || ' ' || sha256
+from procharting_internal.applied_migrations
+order by file_name;
+SQL
+}
+
+record_applied_migration() {
+  migration_db_psql -q \
+    -v migration_file_name="$1" \
+    -v migration_sha256="$2" <<'SQL'
+insert into procharting_internal.applied_migrations (file_name, sha256, applied_at)
+values (:'migration_file_name', :'migration_sha256', now())
+on conflict (file_name) do update
+set sha256 = excluded.sha256,
+    applied_at = excluded.applied_at;
+SQL
+}
+
+# The phase-replay runner's fingerprint for a phase, or nothing where it never ran.
+recorded_migration_phase_fingerprint() {
+  migration_db_psql -qAt -v migration_phase="$1" <<'SQL'
+select to_regclass('procharting_internal.migration_phase_fingerprints') is not null
+  as has_phase_fingerprints \gset
+\if :has_phase_fingerprints
 select fingerprint
 from procharting_internal.migration_phase_fingerprints
 where phase = :'migration_phase';
+\endif
 SQL
-  )"
-
-  [ "$applied_fingerprint" = "$expected_fingerprint" ]
 }
 
-record_migration_phase_fingerprint() {
-  recorded_phase="$1"
-  recorded_fingerprint="$2"
-  migration_db_psql -q \
-    -v migration_phase="$recorded_phase" \
-    -v migration_fingerprint="$recorded_fingerprint" <<'SQL'
-insert into procharting_internal.migration_phase_fingerprints (phase, fingerprint, applied_at)
-values (:'migration_phase', :'migration_fingerprint', now())
-on conflict (phase) do update
-set fingerprint = excluded.fingerprint,
-    applied_at = excluded.applied_at;
-SQL
+# A database the phase-replay runner migrated has its fingerprint for the phase and no
+# applied_migrations row for any file of it. That runner recorded a fingerprint only after every
+# file of the phase succeeded, and files are only appended, so the fingerprint covers some prefix
+# of today's files: those are recorded as applied without running them. A fingerprint that
+# matches no prefix stops the phase instead of replaying it on a live database.
+import_migration_phase_fingerprint() {
+  import_phase="$1"
+  import_applied_migrations="$2"
+
+  import_file_count=0
+  for import_migration in "$MIGRATIONS_DIR"/*.sql; do
+    [ -f "$import_migration" ] || continue
+    import_name="$(basename "$import_migration")"
+    migration_matches_phase "$import_phase" "$import_name" || continue
+    if printf '%s\n' "$import_applied_migrations" |
+      awk -v name="$import_name" '$1 == name { found = 1 } END { exit !found }'; then
+      return 0
+    fi
+    import_file_count=$((import_file_count + 1))
+  done
+  [ "$import_file_count" -gt 0 ] || return 0
+
+  import_recorded_fingerprint="$(recorded_migration_phase_fingerprint "$import_phase")" || return 1
+  [ -n "$import_recorded_fingerprint" ] || return 0
+
+  import_matched_count="$import_file_count"
+  while [ "$import_matched_count" -gt 0 ] &&
+    [ "$(migration_phase_fingerprint "$import_phase" "$import_matched_count")" != "$import_recorded_fingerprint" ]; do
+    import_matched_count=$((import_matched_count - 1))
+  done
+  if [ "$import_matched_count" -eq 0 ]; then
+    echo "ERROR: the $import_phase fingerprint recorded by the phase-replay runner matches no prefix of today's migration files." >&2
+    echo "Nothing was run. To run every $import_phase file once and record it, set PROCHARTS_MIGRATION_FORCE=1." >&2
+    return 1
+  fi
+
+  import_recorded_count=0
+  for import_migration in "$MIGRATIONS_DIR"/*.sql; do
+    [ -f "$import_migration" ] || continue
+    import_name="$(basename "$import_migration")"
+    migration_matches_phase "$import_phase" "$import_name" || continue
+    [ "$import_recorded_count" -lt "$import_matched_count" ] || break
+    record_applied_migration "$import_name" "$(sha256_stream < "$import_migration")" || return 1
+    import_recorded_count=$((import_recorded_count + 1))
+  done
+  echo "Recorded $import_matched_count $import_phase migrations from the phase-replay fingerprint without running them."
 }
 
 apply_migrations() {
@@ -596,44 +653,68 @@ apply_migrations() {
     all|pre-market-data|post-market-data) ;;
     *) die "Unknown migration phase: $phase" ;;
   esac
+  # Every migration statement waits at most this long for a lock. A waiting ALTER queues every
+  # later reader of its table behind it, so an unbounded wait stalls the lake for as long as the
+  # longest open transaction runs (16.5 minutes on 2026-11-15).
+  migration_lock_timeout="${PROCHARTS_MIGRATION_LOCK_TIMEOUT:-5s}"
+  case "$migration_lock_timeout" in
+    ""|*[!0-9a-z]*) die "PROCHARTS_MIGRATION_LOCK_TIMEOUT must be a PostgreSQL duration such as 5s or 500ms." ;;
+  esac
 
   ensure_runtime
   require_cmd docker
 
-  ensure_migration_fingerprint_table
-
-  pre_fingerprint="$(migration_phase_fingerprint pre-market-data)"
-  post_fingerprint="$(migration_phase_fingerprint post-market-data)"
-  migrations_current=false
+  # Each step is checked explicitly: errexit is off when a caller runs this function inside a
+  # condition, and a failed ledger read would otherwise look like an empty ledger and replay
+  # every file on a live database.
+  ensure_applied_migrations_table || return 1
 
   if [ "${PROCHARTS_MIGRATION_FORCE:-0}" != "1" ]; then
+    applied_migrations="$(list_applied_migrations)" || return 1
     case "$phase" in
-      pre-market-data)
-        migration_phase_fingerprint_applied "$phase" "$pre_fingerprint" && migrations_current=true
-        ;;
-      post-market-data)
-        migration_phase_fingerprint_applied "$phase" "$post_fingerprint" && migrations_current=true
-        ;;
       all)
-        if migration_phase_fingerprint_applied pre-market-data "$pre_fingerprint" &&
-          migration_phase_fingerprint_applied post-market-data "$post_fingerprint"; then
-          migrations_current=true
-        fi
+        import_migration_phase_fingerprint pre-market-data "$applied_migrations" || return 1
+        import_migration_phase_fingerprint post-market-data "$applied_migrations" || return 1
         ;;
+      *) import_migration_phase_fingerprint "$phase" "$applied_migrations" || return 1 ;;
     esac
   fi
+  applied_migrations="$(list_applied_migrations)" || return 1
 
-  if [ "$migrations_current" = true ]; then
-    echo "Supabase $phase migrations unchanged; already applied."
-    return 0
-  fi
-
+  # Files already applied with their current contents are skipped, so a deploy runs only what it
+  # adds. An edited file runs again together with every later file of the phase: later files may
+  # have changed what it creates, and re-running them restores their result.
+  # PROCHARTS_MIGRATION_FORCE=1 runs every file.
   found=false
+  pending_migrations=""
   for migration in "$MIGRATIONS_DIR"/*.sql; do
     [ -f "$migration" ] || continue
     migration_name="$(basename "$migration")"
     migration_matches_phase "$phase" "$migration_name" || continue
+    case "$migration_name" in
+      *[!A-Za-z0-9_.-]*) die "Unexpected migration file name: $migration_name" ;;
+    esac
     found=true
+    migration_sha256="$(sha256_stream < "$migration")"
+    [ "${#migration_sha256}" -eq 64 ] || die "Could not hash $migration_name."
+    if [ -z "$pending_migrations" ] && [ "${PROCHARTS_MIGRATION_FORCE:-0}" != "1" ] &&
+      printf '%s\n' "$applied_migrations" | grep -Fqx -- "$migration_name $migration_sha256"; then
+      continue
+    fi
+    pending_migrations="$pending_migrations $migration_name:$migration_sha256"
+  done
+
+  if [ "$found" = false ]; then
+    echo "No Supabase $phase migrations found."
+    return 0
+  fi
+  if [ -z "$pending_migrations" ]; then
+    echo "Supabase $phase migrations unchanged; already applied."
+    return 0
+  fi
+
+  for pending_migration in $pending_migrations; do
+    migration_name="${pending_migration%%:*}"
     echo "Applying $migration_name..."
     # Checked explicitly rather than left to `set -e`: errexit is suppressed
     # whenever a caller runs this function inside a condition, and the ledger
@@ -641,34 +722,26 @@ apply_migrations() {
     # applied again".
     if ! (
       cd "$RUNTIME_DIR"
-      docker compose exec -T db psql -U postgres -d postgres -v ON_ERROR_STOP=1 < "$migration"
+      docker compose exec -T db psql -U postgres -d postgres -v ON_ERROR_STOP=1 \
+        -c "set lock_timeout = '$migration_lock_timeout'" -f - < "$MIGRATIONS_DIR/$migration_name"
     ); then
-      echo "ERROR: $migration_name failed; not recording the $phase fingerprint." >&2
+      echo "ERROR: $migration_name failed; not recording the $phase migrations." >&2
       return 1
     fi
   done
 
-  if [ "$found" = true ]; then
-    echo "Reloading PostgREST schema cache..."
-    if ! (
-      cd "$RUNTIME_DIR"
-      docker compose exec -T db psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "notify pgrst, 'reload schema';"
-    ); then
-      echo "ERROR: PostgREST schema reload failed; not recording the $phase fingerprint." >&2
-      return 1
-    fi
-
-    case "$phase" in
-      pre-market-data) record_migration_phase_fingerprint "$phase" "$pre_fingerprint" ;;
-      post-market-data) record_migration_phase_fingerprint "$phase" "$post_fingerprint" ;;
-      all)
-        record_migration_phase_fingerprint pre-market-data "$pre_fingerprint"
-        record_migration_phase_fingerprint post-market-data "$post_fingerprint"
-        ;;
-    esac
-  else
-    echo "No Supabase $phase migrations found."
+  echo "Reloading PostgREST schema cache..."
+  if ! (
+    cd "$RUNTIME_DIR"
+    docker compose exec -T db psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "notify pgrst, 'reload schema';"
+  ); then
+    echo "ERROR: PostgREST schema reload failed; not recording the $phase migrations." >&2
+    return 1
   fi
+
+  for pending_migration in $pending_migrations; do
+    record_applied_migration "${pending_migration%%:*}" "${pending_migration#*:}" || return 1
+  done
 }
 
 case "${1:-help}" in

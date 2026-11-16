@@ -83,6 +83,35 @@ complete and retire the repair first or put the compatible follow-up in the
 post-market-data phase. Use all-phase `migrate` only for a fresh/local runtime
 with no older writer still polling.
 
+`migrate` runs a file only when it is new or its contents changed since it last
+succeeded. `procharting_internal.applied_migrations` stores each applied file's
+SHA-256, written once its phase and the PostgREST schema reload have succeeded;
+a failed phase records nothing. A phase runs from its first new or edited file
+to its end: a new file runs alone, and an edited file runs again with every
+later file of its phase, which may have changed what it creates. Every file must
+stay replayable, because an edit or `PROCHARTS_MIGRATION_FORCE=1` (every file of
+the phase) runs it again against the current schema.
+
+Each file runs with `lock_timeout` set to 5 s (`PROCHARTS_MIGRATION_LOCK_TIMEOUT`).
+A statement that waits for a strong lock queues every later statement on its
+table, readers included, so a lock it cannot get in time fails the phase instead.
+`scripts/deploy-vm.sh` runs such a phase again, up to three attempts. A file that
+has to wait, such as one with `CREATE INDEX CONCURRENTLY`, sets its own
+`lock_timeout`. The timeout bounds waiting, not holding: guard DDL by the
+catalog, and add a constraint `NOT VALID` before `VALIDATE`, as 048, 049 and 053
+do, so a replay takes no strong lock and a first run holds one only briefly.
+
+Before the ledger, the runner re-ran every file of a phase whenever any file
+changed, and kept one fingerprint per phase in
+`procharting_internal.migration_phase_fingerprints`. A phase with no
+`applied_migrations` row imports that fingerprint: the files whose prefix
+reproduces it are recorded without running, and only newer files run.
+`scripts/phase-fingerprint-runner.sh.txt` is a byte-for-byte copy of the old
+runner for this; it is hashed, never run. A fingerprint that matches no prefix
+stops the phase with nothing run; `PROCHARTS_MIGRATION_FORCE=1` then runs every
+file once. `scripts/tests/supabase-migration-runner.test.sh` covers the ledger,
+the import and the lock timeout against a real PostgreSQL.
+
 The wrapper always layers `docker-compose.auth-policy.yml` after the generated
 upstream Compose files. Use this wrapper for lifecycle operations; invoking
 `runtime/run.sh` or `docker compose` directly omits the project-owned Auth

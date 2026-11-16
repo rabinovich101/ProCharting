@@ -37,12 +37,19 @@ if [[ "${DEPLOY_TEST_DOCKER_MODE:-healthy}" == "migration_reload_fail" &&
   "$*" == *"notify pgrst"* ]]; then
   exit 1
 fi
-# PostgreSQL picks a replayed migration as a deadlock victim: once, or on every attempt.
-if [[ "${DEPLOY_TEST_DOCKER_MODE:-healthy}" == migration_deadlock_* &&
+# PostgreSQL cancels a migration statement, once or on every attempt: as a deadlock victim, after
+# waiting PROCHARTS_MIGRATION_LOCK_TIMEOUT for a lock, or at its statement timeout.
+case "${DEPLOY_TEST_DOCKER_MODE:-healthy}" in
+  migration_deadlock_*) migration_cancel_error='deadlock detected' ;;
+  migration_lock_timeout_*) migration_cancel_error='canceling statement due to lock timeout' ;;
+  migration_statement_timeout_*) migration_cancel_error='canceling statement due to statement timeout' ;;
+  *) migration_cancel_error='' ;;
+esac
+if [[ -n "$migration_cancel_error" &&
   "$*" == *"compose exec -T db psql"* && "$*" != *" -q"* && "$*" != *"notify pgrst"* ]] &&
-  [[ "$DEPLOY_TEST_DOCKER_MODE" == migration_deadlock_always || ! -e "$DEPLOY_TEST_LOG.deadlock" ]]; then
-  : > "$DEPLOY_TEST_LOG.deadlock"
-  echo 'ERROR:  deadlock detected' >&2
+  [[ "$DEPLOY_TEST_DOCKER_MODE" == *_always || ! -e "$DEPLOY_TEST_LOG.migration-canceled" ]]; then
+  : > "$DEPLOY_TEST_LOG.migration-canceled"
+  echo "ERROR:  $migration_cancel_error" >&2
   exit 3
 fi
 
@@ -520,109 +527,238 @@ SUPABASE_DIR="$REPO_ROOT/infra/supabase"
 MIGRATIONS_DIR="$SUPABASE_DIR/migrations"
 RUNTIME_DIR="$TEST_ROOT/runtime"
 
-pre_fingerprint="$(migration_phase_fingerprint pre-market-data)"
-post_fingerprint="$(migration_phase_fingerprint post-market-data)"
-if [[ ! "$pre_fingerprint" =~ ^[0-9a-f]{64}$ ||
-  ! "$post_fingerprint" =~ ^[0-9a-f]{64}$ ||
-  "$pre_fingerprint" == "$post_fingerprint" ]]; then
-  echo "Expected deterministic, phase-specific migration fingerprints." >&2
+# Production recorded these fingerprints with the phase-replay runner, whose bytes
+# phase-fingerprint-runner.sh.txt keeps. The first deploy of the per-file ledger imports them, so
+# the first 52 pre-market-data files and 025 must keep reproducing them until then. Delete this
+# check with that file once production records applied_migrations.
+if [[ "$(migration_phase_fingerprint pre-market-data 52)" != \
+  3a90b761276d92de6d17712d8cd973e485baca665252bb56b15a154c675ab610 ||
+  "$(migration_phase_fingerprint post-market-data 1)" != \
+  1ecc43ac0ebed9df6a8eb2dee6ec6b1f74cda60c45faf280724e83bca12a1ac1 ]]; then
+  echo "Expected the migration files to reproduce production's phase-replay fingerprints." >&2
   exit 1
 fi
 
+# "file_name sha256" for every file of a phase, as list_applied_migrations prints them.
+phase_migration_ledger() {
+  local phase="$1" migration migration_name
+  for migration in "$MIGRATIONS_DIR"/*.sql; do
+    migration_name="$(basename "$migration")"
+    migration_matches_phase "$phase" "$migration_name" || continue
+    printf '%s %s\n' "$migration_name" "$(sha256_stream < "$migration")"
+  done
+}
+
+# The Docker stub keeps no rows, so these tests read and record the ledger through a file.
+fake_applied_migrations="$TEST_ROOT/applied-migrations"
+use_fake_applied_migrations() {
+  list_applied_migrations() { cat "$fake_applied_migrations"; }
+  record_applied_migration() { printf '%s %s\n' "$1" "$2" >> "$fake_applied_migrations"; }
+}
+pre_migration_count="$(phase_migration_ledger pre-market-data | wc -l | tr -d ' ')"
+last_pre_migration="$(phase_migration_ledger pre-market-data | tail -n 1 | cut -d' ' -f1)"
+
+phase_migration_ledger pre-market-data > "$fake_applied_migrations"
 migration_skip_output="$(
-  migration_phase_fingerprint_applied() { return 0; }
+  use_fake_applied_migrations
   apply_migrations pre-market-data
 )"
 if [[ "$migration_skip_output" != *"migrations unchanged; already applied."* ||
-  "$migration_skip_output" == *"Applying 001_chart_layouts.sql..."* ]]; then
+  "$migration_skip_output" == *"Applying "* ]]; then
   echo "Expected an unchanged migration phase to skip historical SQL." >&2
   exit 1
 fi
 
 migration_force_output="$(
-  migration_phase_fingerprint_applied() { return 0; }
+  use_fake_applied_migrations
   PROCHARTS_MIGRATION_FORCE=1 apply_migrations pre-market-data
 )"
-if [[ "$migration_force_output" != *"Applying 001_chart_layouts.sql..."* ]]; then
-  echo "Expected the migration force control to replay the selected phase." >&2
+if [[ "$(grep -c '^Applying ' <<< "$migration_force_output")" != "$pre_migration_count" ]]; then
+  echo "Expected the migration force control to run every file of the phase." >&2
   exit 1
 fi
 
+# A new file runs alone.
+phase_migration_ledger pre-market-data | sed '$d' > "$fake_applied_migrations"
+migration_new_file_output="$(
+  use_fake_applied_migrations
+  apply_migrations pre-market-data
+)"
+if [[ "$(grep -c '^Applying ' <<< "$migration_new_file_output")" != 1 ||
+  "$migration_new_file_output" != *"Applying $last_pre_migration..."* ]] ||
+  ! grep -Fqx "$(phase_migration_ledger pre-market-data | tail -n 1)" "$fake_applied_migrations"; then
+  echo "Expected only the new migration to run and be recorded." >&2
+  exit 1
+fi
+
+# An edited file runs again with every later file of the phase, and nothing before it.
+phase_migration_ledger pre-market-data |
+  sed "s/^006_market_data_candles\.sql .*/006_market_data_candles.sql $(printf '%064d' 0)/" \
+    > "$fake_applied_migrations"
+migration_edited_output="$(
+  use_fake_applied_migrations
+  apply_migrations pre-market-data
+)"
+if [[ "$migration_edited_output" != *"Applying 006_market_data_candles.sql..."* ||
+  "$migration_edited_output" != *"Applying $last_pre_migration..."* ||
+  "$migration_edited_output" == *"Applying 005_proscript_indicators.sql..."* ]]; then
+  echo "Expected an edited migration to run with every later file of its phase." >&2
+  exit 1
+fi
+
+# A database the phase-replay runner migrated: its fingerprint covers every file but the last, as
+# after a release that added one migration. The covered files are recorded without running.
+: > "$fake_applied_migrations"
+recorded_prefix_fingerprint="$(migration_phase_fingerprint pre-market-data "$((pre_migration_count - 1))")"
+migration_import_output="$(
+  use_fake_applied_migrations
+  recorded_migration_phase_fingerprint() { printf '%s\n' "$recorded_prefix_fingerprint"; }
+  apply_migrations pre-market-data
+)"
+if [[ "$migration_import_output" != \
+  *"Recorded $((pre_migration_count - 1)) pre-market-data migrations from the phase-replay fingerprint without running them."* ||
+  "$(grep -c '^Applying ' <<< "$migration_import_output")" != 1 ||
+  "$migration_import_output" != *"Applying $last_pre_migration..."* ]] ||
+  [[ "$(sort -u "$fake_applied_migrations")" != "$(phase_migration_ledger pre-market-data | sort)" ]]; then
+  echo "Expected the phase-replay fingerprint to record its files and run only the newer one." >&2
+  exit 1
+fi
+
+# A fingerprint that matches no prefix of today's files stops the phase without running anything;
+# the force control runs every file instead.
+: > "$fake_applied_migrations"
+if migration_mismatch_output="$(
+  use_fake_applied_migrations
+  recorded_migration_phase_fingerprint() { printf '%064d\n' 0; }
+  apply_migrations pre-market-data 2>&1
+)"; then
+  echo "Expected an unknown phase-replay fingerprint to stop the phase." >&2
+  exit 1
+fi
+if [[ "$migration_mismatch_output" != *"matches no prefix of today's migration files"* ||
+  "$migration_mismatch_output" == *"Applying "* ]] || [[ -s "$fake_applied_migrations" ]]; then
+  echo "Expected an unknown phase-replay fingerprint to run and record nothing." >&2
+  exit 1
+fi
+migration_mismatch_force_output="$(
+  use_fake_applied_migrations
+  recorded_migration_phase_fingerprint() { printf '%064d\n' 0; }
+  PROCHARTS_MIGRATION_FORCE=1 apply_migrations pre-market-data
+)"
+if [[ "$(grep -c '^Applying ' <<< "$migration_mismatch_force_output")" != "$pre_migration_count" ]]; then
+  echo "Expected the force control to run every file despite an unknown fingerprint." >&2
+  exit 1
+fi
+
+# Every file waits at most PROCHARTS_MIGRATION_LOCK_TIMEOUT for a lock.
 : > "$DEPLOY_TEST_LOG"
+: > "$fake_applied_migrations"
+(
+  use_fake_applied_migrations
+  apply_migrations post-market-data >/dev/null
+)
+if ! grep -Fq "set lock_timeout = '5s'" "$DEPLOY_TEST_LOG"; then
+  echo "Expected each migration file to run with a 5s lock timeout." >&2
+  exit 1
+fi
 if (
-  record_migration_phase_fingerprint() {
-    printf 'recorded-migration-fingerprint\n' >> "$DEPLOY_TEST_LOG"
-  }
+  PROCHARTS_MIGRATION_LOCK_TIMEOUT="5s'; select 1; --"
+  apply_migrations post-market-data
+) >/dev/null 2>&1; then
+  echo "Expected a malformed lock timeout to be refused." >&2
+  exit 1
+fi
+
+: > "$fake_applied_migrations"
+if (
+  use_fake_applied_migrations
   export DEPLOY_TEST_DOCKER_MODE=migration_apply_fail
   apply_migrations pre-market-data
 ); then
   echo "Expected a failed migration file to fail the phase." >&2
   exit 1
 fi
-if grep -Fq "recorded-migration-fingerprint" "$DEPLOY_TEST_LOG"; then
-  echo "A failed migration phase still recorded its fingerprint." >&2
+if [[ -s "$fake_applied_migrations" ]]; then
+  echo "A failed migration phase still recorded its files." >&2
   exit 1
 fi
 
-# A deadlock victim rolls back and every migration file is replayable, so the
-# deployer runs the phase again; a deadlock on every attempt still fails it.
+# A deadlock victim or a statement past its lock timeout rolls back, and every migration file is
+# replayable, so the deployer runs the phase again; failing on every attempt still fails it.
 : > "$DEPLOY_TEST_LOG"
-rm -f "$DEPLOY_TEST_LOG.deadlock"
+rm -f "$DEPLOY_TEST_LOG.migration-canceled"
 deadlock_retry_output="$(
   export DEPLOY_TEST_DOCKER_MODE=migration_deadlock_once
-  MIGRATION_DEADLOCK_RETRY_SECONDS=0
+  MIGRATION_RETRY_SECONDS=0
   PROCHARTING_SUPABASE_RUNTIME_DIR="$TEST_ROOT/runtime" run_supabase_migrations pre-market-data
 )"
 if [[ "$deadlock_retry_output" != \
-  *"Supabase pre-market-data migrations lost a deadlock; retrying in 0s (attempt 2 of 3)..."* ]] ||
-  ! grep -Fq "migration_fingerprint=" "$DEPLOY_TEST_LOG"; then
-  echo "Expected a deadlocked migration phase to run again and record its fingerprint." >&2
+  *"Supabase pre-market-data migrations lost a deadlock or a lock wait; retrying in 0s (attempt 2 of 3)..."* ]] ||
+  ! grep -Fq "migration_sha256=" "$DEPLOY_TEST_LOG"; then
+  echo "Expected a deadlocked migration phase to run again and record its files." >&2
   exit 1
 fi
 
 : > "$DEPLOY_TEST_LOG"
-if deadlock_fail_output="$(
-  export DEPLOY_TEST_DOCKER_MODE=migration_deadlock_always
-  MIGRATION_DEADLOCK_RETRY_SECONDS=0
+rm -f "$DEPLOY_TEST_LOG.migration-canceled"
+lock_timeout_retry_output="$(
+  export DEPLOY_TEST_DOCKER_MODE=migration_lock_timeout_once
+  MIGRATION_RETRY_SECONDS=0
   PROCHARTING_SUPABASE_RUNTIME_DIR="$TEST_ROOT/runtime" run_supabase_migrations pre-market-data
-)"; then
-  echo "Expected a migration phase that deadlocks on every attempt to fail." >&2
-  exit 1
-fi
-if [[ "$deadlock_fail_output" != *"(attempt 3 of 3)..."* ||
-  "$deadlock_fail_output" == *"(attempt 4 of 3)"* ]] ||
-  grep -Fq "migration_fingerprint=" "$DEPLOY_TEST_LOG"; then
-  echo "Expected three attempts and no recorded fingerprint after repeated deadlocks." >&2
-  exit 1
-fi
-rm -f "$DEPLOY_TEST_LOG.deadlock"
-
-# Any other failure fails the phase at once.
-: > "$DEPLOY_TEST_LOG"
-if other_failure_output="$(
-  export DEPLOY_TEST_DOCKER_MODE=migration_apply_fail
-  MIGRATION_DEADLOCK_RETRY_SECONDS=0
-  PROCHARTING_SUPABASE_RUNTIME_DIR="$TEST_ROOT/runtime" run_supabase_migrations pre-market-data
-)" || [[ "$other_failure_output" == *"lost a deadlock"* ]]; then
-  echo "Expected a non-deadlock migration failure to fail the phase without a retry." >&2
+)"
+if [[ "$lock_timeout_retry_output" != *"lost a deadlock or a lock wait; retrying in 0s (attempt 2 of 3)..."* ]] ||
+  ! grep -Fq "migration_sha256=" "$DEPLOY_TEST_LOG"; then
+  echo "Expected a migration phase that timed out on a lock to run again and record its files." >&2
   exit 1
 fi
 
-# The fingerprint is recorded after the schema reload, so that step guards the
-# ledger too: a stale PostgREST cache must be retried, not skipped forever.
-: > "$DEPLOY_TEST_LOG"
+for always_mode in migration_deadlock_always migration_lock_timeout_always; do
+  : > "$DEPLOY_TEST_LOG"
+  if retry_fail_output="$(
+    export DEPLOY_TEST_DOCKER_MODE="$always_mode"
+    MIGRATION_RETRY_SECONDS=0
+    PROCHARTING_SUPABASE_RUNTIME_DIR="$TEST_ROOT/runtime" run_supabase_migrations pre-market-data
+  )"; then
+    echo "Expected a migration phase that fails on every attempt ($always_mode) to fail." >&2
+    exit 1
+  fi
+  if [[ "$retry_fail_output" != *"(attempt 3 of 3)..."* ||
+    "$retry_fail_output" == *"(attempt 4 of 3)"* ]] ||
+    grep -Fq "migration_sha256=" "$DEPLOY_TEST_LOG"; then
+    echo "Expected three attempts and no recorded file after $always_mode." >&2
+    exit 1
+  fi
+done
+rm -f "$DEPLOY_TEST_LOG.migration-canceled"
+
+# Any other failure fails the phase at once, including a statement timeout: 025's whole-lake sweep
+# would only time out again.
+for single_failure_mode in migration_apply_fail migration_statement_timeout_always; do
+  : > "$DEPLOY_TEST_LOG"
+  if other_failure_output="$(
+    export DEPLOY_TEST_DOCKER_MODE="$single_failure_mode"
+    MIGRATION_RETRY_SECONDS=0
+    PROCHARTING_SUPABASE_RUNTIME_DIR="$TEST_ROOT/runtime" run_supabase_migrations pre-market-data
+  )" || [[ "$other_failure_output" == *"retrying in"* ]]; then
+    echo "Expected $single_failure_mode to fail the phase without a retry." >&2
+    exit 1
+  fi
+done
+rm -f "$DEPLOY_TEST_LOG.migration-canceled"
+
+# Files are recorded after the schema reload, so that step guards the ledger
+# too: a stale PostgREST cache must be retried, not skipped forever.
+: > "$fake_applied_migrations"
 if (
-  record_migration_phase_fingerprint() {
-    printf 'recorded-migration-fingerprint\n' >> "$DEPLOY_TEST_LOG"
-  }
+  use_fake_applied_migrations
   export DEPLOY_TEST_DOCKER_MODE=migration_reload_fail
   apply_migrations pre-market-data
 ); then
   echo "Expected a failed PostgREST schema reload to fail the phase." >&2
   exit 1
 fi
-if grep -Fq "recorded-migration-fingerprint" "$DEPLOY_TEST_LOG"; then
-  echo "A failed schema reload still recorded its migration fingerprint." >&2
+if [[ -s "$fake_applied_migrations" ]]; then
+  echo "A failed schema reload still recorded its migration files." >&2
   exit 1
 fi
 

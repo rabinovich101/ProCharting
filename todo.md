@@ -19139,3 +19139,79 @@ branch `claude/agitated-driscoll-08085b`.
 - [ ] Dash keys `-U/-W/-R` 404 at Yahoo, which wants `-UN/-WT/-RI`. Find which discovery source
       writes the dash spelling. `yahooDotSuffixAlternative` maps `.W`/`.R` to `-W`/`-R`, which
       Yahoo also 404s.
+
+# Migrations: a deploy runs only new or edited files, each with a 5 s lock timeout (2026-11-15)
+
+## Ask
+
+Find why re-applying `006_market_data_candles.sql` in PR #720's deploy took 16.5 minutes, what it
+blocked in production, and change the migration replay so it neither takes strong table locks nor
+waits without a bound. Branch `claude/quirky-heyrovsky-793611`.
+
+## Checklist
+
+- [x] Time 006 per statement: Deploy VM log command tags (run 43683666754) and
+      `pg_stat_statements`, which the 06:00 UTC reboot reset at 06:01:36.
+- [x] Name the lock holder (`pg_stat_statements`) and measure user impact: Caddy log (URI, status,
+      duration only), the health API's app logs, the scanner container log, with the previous
+      day's post-reboot window as the control.
+- [x] Reproduce on a disposable PostgreSQL with the old runner: a 30 s reader of `market_candles`,
+      a forced replay, a third session's `select` queued behind the waiting ALTER.
+- [x] Runner (`infra/supabase/scripts/supabase.sh`): per-file ledger
+      `procharting_internal.applied_migrations`; a phase runs from its first new or edited file;
+      `lock_timeout` 5 s per file (`PROCHARTS_MIGRATION_LOCK_TIMEOUT`); one-time import of the
+      phase-replay fingerprints by prefix search over `phase-fingerprint-runner.sh.txt`, a verbatim
+      copy of the old runner; a fingerprint that matches no prefix stops the phase.
+- [x] Deployer (`scripts/deploy-vm.sh`): retry a phase on `canceling statement due to lock
+      timeout` as well as `deadlock detected`, never on a statement timeout
+      (`PROCHARTS_MIGRATION_RETRY_SECONDS`, renamed from `..._DEADLOCK_RETRY_SECONDS`).
+- [x] Tests: `deploy-vm.test.sh` (ledger decisions, import, mismatch, retries, production's two
+      fingerprints); new `scripts/tests/supabase-migration-runner.test.sh` against a real
+      PostgreSQL, added to CI.
+- [x] Docs: `infra/supabase/README.md`, `deploy-and-infra.md` (Migrations, release steps 6 and 8),
+      `market-data-lake.md`, the ARCHITECTURE index.
+
+## Review
+
+- **What waited.** The phase-replay runner re-ran all 52 pre-market-data files whenever any file
+  changed. PR #720 added 053, so 006 ran again at 06:10:48:
+  - `create index if not exists market_fetch_windows_recent_idx`: 90.1 s (06:10:49 to 06:12:19).
+    007 drops that index, so every replay rebuilt it under SHARE, which blocks every write to
+    `market_fetch_windows`. Earlier replays spent 20 to 137 s on it.
+  - `alter table public.market_candles enable row level security`: 906.3 s waiting for ACCESS
+    EXCLUSIVE (06:12:19 to 06:27:25), although RLS was already on.
+- **Holder.** The scanner's two inserts into `scanner_refresh_queue` that read `market_candles`:
+  `enqueueStaleSeries`, its startup sweep that groups the whole lake (1 call, 1,337.9 s, about
+  06:05:07 to 06:27:25 on the cold disk), and `enqueueSessionBarRefreshes` (up to 1,184.6 s).
+  The ALTER got its lock when they ended.
+- **Contributing cause.** The VM reboots at 06:00 UTC; PR #720 merged at 06:02 and its migrations
+  started at 06:10, inside the post-reboot cold-disk window.
+- **Users.** Every new statement on `market_candles` queued behind the waiting ALTER.
+  - `/api/ready`: 12 of 12 probes answered 503 after 3 s from 06:11:38 to 06:26:42, then 200 at
+    06:27:54. The same window on 2026-11-14 (reboot, no migration) was 200 throughout.
+  - It began at 06:11:26, during the index rebuild, before the ALTER waited: lake writes to
+    `market_fetch_windows` blocked and the lake pool ran out ("timeout exceeded when trying to
+    connect" for HON 1d at 06:11:26 and 06:21:28).
+  - Charts: HON 1d answered 502 after 5.01 s at 06:16:14 and the retry was aborted at 06:17:07.
+    These were the only candle requests in the window (Sunday morning).
+  - Not caused by the migration: scanner scans abandoned from 06:05 to 06:21 (the same as the
+    previous morning), and the `/api/stocks/snapshots` 502s (steady before, during and after;
+    fixed by #721 and #723).
+- **Why a lock timeout alone is not enough.** It bounds waiting, not holding: the index rebuild
+  held its lock while it worked. Skipping applied files removes both.
+- **Fix.** A deploy runs only new or edited migration files, each statement waiting at most 5 s
+  for a lock. The first deploy imports production's phase fingerprints and runs nothing.
+- **Postgres logs.** `log_min_messages = fatal` (command line) and `log_lock_waits = off`, so the
+  Postgres log records no statement or lock timeouts.
+
+- [ ] After this PR deploys: the Deploy VM log must show "Recorded 52 pre-market-data migrations
+      from the phase-replay fingerprint without running them", the same for 1 post-market-data
+      migration, and no `Applying 001`. Then delete `phase-fingerprint-runner.sh.txt`, the import
+      and the fingerprint check in `deploy-vm.test.sh`; drop
+      `procharting_internal.migration_phase_fingerprints` one release later.
+- [ ] Scanner: `enqueueStaleSeries` (`services/scanner/src/db.ts`) groups the whole of
+      `market_candles` at every start. After the daily reboot it ran 22 minutes, holding ACCESS
+      SHARE on the lake (any DDL waits) and pinning vacuum's horizon.
+- [ ] A forced deploy (`PROCHARTS_FORCE_DEPLOY=1`) still re-runs 006's index rebuild under SHARE.
+- [ ] Postgres logs no ERRORs (`log_min_messages = fatal`) and no lock waits; consider
+      `log_lock_waits = on` so the next stall names its holder.
