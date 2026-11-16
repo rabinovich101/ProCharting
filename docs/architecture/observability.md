@@ -135,7 +135,7 @@ priority. Journal queries request only allowlisted fields and read newest entrie
 Shared redaction applies on ingestion and archive reads; the app applies it again before
 admin/API/MCP responses, including during a rolling deployment with an older collector.
 
-`diagnostics.mjs` checks application `/api/ready`, a public limit-one stock scan, scanner interval
+`diagnostics.mjs` checks application `/api/ready`, a public 20-row stock scan, scanner interval
 and indicator coverage/freshness, a read-only SPY candle sample, data-quality status/issues/metrics,
 backtest queue/progress and host memory/load/disk. Market-data exposes authenticated, aggregate
 `GET /operations/backtests`, using a read-only database transaction with a 1.5-second statement
@@ -143,7 +143,8 @@ deadline. Worker progress records successful polling and lease renewal. Host loa
 not CPU utilization; representative SPY/stock checks do not prove every symbol or market.
 
 Thresholds are explicit: stock intervals need at least 95% settled coverage with no old versions;
-scanner writers and indicator sweeps must update within 48 hours. The SPY sample allows seven
+scanner writers and indicator sweeps must update within 48 hours. The stock scan accepts 1-100
+priced stock rows, since the app clamps `limit` to 20-100. The SPY sample allows seven
 calendar days for market closures. Data-quality audit checks honor the reported maximum sweep age
 and configured scanner cadence. Backtest progress honors poll/lease cadence; queue age uses at
 least ten minutes. Host memory/disk usage degrades at 90%; five-minute load degrades above 1.5 per
