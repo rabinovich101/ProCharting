@@ -457,8 +457,9 @@ To return to a release before this service existed: stop data-quality, set
 before reading candles and stores it with its result; an older scanner does not, and the audit will
 read every snapshot as stale and requeue the universe.
 
-Migrations are replayable by design — `infra/supabase/scripts/supabase.sh` fingerprints the whole
-phase, so editing any migration re-runs all of them. Migration 037 and 038 are both idempotent.
+Migrations are replayable by design: `infra/supabase/scripts/supabase.sh` runs an edited migration
+again together with every later file of its phase, and a forced deploy runs all of them. Migration
+037 and 038 are both idempotent.
 Rolling the schema back is not normally necessary and is not the first thing to reach for.
 
 ## Wrong moves

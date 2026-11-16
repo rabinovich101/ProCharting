@@ -1,7 +1,8 @@
 \set ON_ERROR_STOP on
 
--- Every deploy that changes any migration replays the whole pre-market-data phase. A replay must
--- not read market_candles in full, and must leave its rows, constraints and seeds as they were.
+-- A pre-market-data file runs again after an edit of it or of an earlier file, after a failed
+-- attempt, and in a forced deploy. A replay must not read market_candles in full, and must leave its
+-- rows, constraints and seeds as they were.
 -- Run this integration fixture in a fresh disposable PostgreSQL database.
 set client_min_messages = warning;
 

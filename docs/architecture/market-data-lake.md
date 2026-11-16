@@ -667,20 +667,24 @@ Release steps: [deploy-and-infra.md](deploy-and-infra.md#release-sequence); host
 - The image copies the root `package.json` so NodeNext compiles ProScript as ESM, then imports it
   to verify `compileProScript`; CI's market-data job runs tests, build, the release-gate harness
   and the production Docker build.
-- `infra/supabase/scripts/supabase.sh` fingerprints each migration phase over its SQL plus the
-  runner (one row per phase in `procharting_internal.migration_phase_fingerprints`), so editing a
-  historical migration or the runner replays the phase. The fingerprint is written only after
-  every step is checked explicitly, not via `set -e`, since a missed failure would mean "never
-  applied again". Editing `supabase.sh` replays the post-market-data phase, whose 025 sweeps the
-  whole lake and has hit its 10-minute timeout; keep changes out of it until that replay is cheap.
-- A replay reads no `market_candles` rows (026 re-adds its venue constraint only when it lacks the
-  widened venues: re-adding holds ACCESS EXCLUSIVE through a whole-lake validation). New
-  migrations on that table must keep `infra/supabase/tests/market_candles_replay.test.sql` (via
+- `infra/supabase/scripts/supabase.sh` records each applied migration file's SHA-256 in
+  `procharting_internal.applied_migrations`, so a deploy runs a phase from its first new or edited
+  file, each statement with a 5 s `lock_timeout` ([deploy-and-infra.md](deploy-and-infra.md#migrations)). Rows are written only
+  after every step is checked explicitly, not via `set -e`: a missed failure would mean "never
+  applied again", and a failed ledger read must not look like an empty ledger. Editing
+  `supabase.sh` no longer runs any migration.
+- A replay of pre-market-data files (an edited file with every later file of its phase, a failed
+  attempt, or a forced deploy) reads no `market_candles` rows (026 re-adds its venue constraint only
+  when it lacks the widened venues: re-adding holds ACCESS EXCLUSIVE through a whole-lake
+  validation). The post-market-data phase is different: 025 sweeps and deletes from the whole lake on
+  every run, under a 10-minute statement timeout. New migrations on that table must keep
+  `infra/supabase/tests/market_candles_replay.test.sql` (via
   `scripts/tests/supabase-migrations.test.sh`) green: zero scans, unchanged rows and OIDs, no
   reseeding.
-- `run_supabase_migrations` (`scripts/deploy-vm.sh`) retries a phase only on `deadlock detected`:
-  three attempts, 10 s apart (`PROCHARTS_MIGRATION_DEADLOCK_RETRY_SECONDS`), safe because every
-  file is replayable.
+- `run_supabase_migrations` (`scripts/deploy-vm.sh`) retries a phase on `deadlock detected` or
+  `canceling statement due to lock timeout`: three attempts, 10 s apart
+  (`PROCHARTS_MIGRATION_RETRY_SECONDS`), safe because every file is replayable. 025's statement
+  timeout is not retried.
 
 ## Known gaps and open items
 
