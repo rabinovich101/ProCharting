@@ -301,6 +301,55 @@ test('a custom window ending at a folded bar includes it and is complete', async
   assert.match(statements[0], /left join public\.scanner_session_bars/);
 });
 
+test('a window the listing did not trade in is the folded bar alone', async () => {
+  // The series' last stored candle is before the window opens, and the row's snapshot time is
+  // Friday's session bar. The window read found no stored candle inside the window.
+  const lastTrade = THURSDAY - 9 * DAY;
+  const opened = THURSDAY - 8 * DAY;
+  const empty = {
+    period: '30D',
+    high: null,
+    low: null,
+    complete: false,
+    predates: true,
+    reached: lastTrade,
+    history_only: false,
+    as_of: FRIDAY,
+    opened,
+    latest: null,
+    bar_time: FRIDAY,
+    bar_previous_time: lastTrade,
+    bar_high: 160,
+    bar_low: 95,
+  };
+  const { db } = tailDb([
+    { ...empty, symbol: 'SPARSE' },
+    // The provider traded a session after the lake's newest candle, so the lake missed it.
+    { ...empty, symbol: 'GAPPED', bar_previous_time: THURSDAY },
+    // A history-only request never read the window, so its empty range proves nothing.
+    { ...empty, symbol: 'PRESET', history_only: true },
+  ]);
+  const requests = ['SPARSE', 'GAPPED', 'PRESET'].map((symbol) => ({
+    symbol,
+    period: '30D' as const,
+    asOf: FRIDAY,
+    opened,
+  }));
+  const incomplete = { period: '30D', high: null, low: null, complete: false };
+  assert.deepEqual(await selectDailyExtremeWindows(db, 'stocks', requests, FRIDAY_NOON), [
+    { symbol: 'SPARSE', period: '30D', high: 160, low: 95, complete: true, listedInsideWindow: false },
+    { symbol: 'GAPPED', ...incomplete, listedInsideWindow: false },
+    { symbol: 'PRESET', ...incomplete, listedInsideWindow: false },
+  ]);
+  const expired = await selectDailyExtremeWindows(
+    db,
+    'stocks',
+    requests,
+    FRIDAY + SESSION_BAR_MAX_AGE_MS + 1,
+  );
+  assert.deepEqual(expired[0], { symbol: 'SPARSE', ...incomplete, listedInsideWindow: false });
+});
+
 test('a listing younger than the window is current while the folded bar continues it', async () => {
   const opened = THURSDAY - 30 * DAY;
   // Both series list inside the window, as the lake's marker proves, and were last stored on
