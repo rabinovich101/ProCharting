@@ -19830,3 +19830,68 @@ the check, not the app.
 - **Reading a red scanner check.** Until this deploy, `scanner-functional degraded` said nothing
   about the scanner. Real scanner trouble also shows in the scanner's own "abandoned by its client"
   log lines.
+
+# Scanner: a custom-window read runs on while a scan holds its windows (2026-11-16)
+
+## Ask
+
+A read-only check of #732 found that a custom-window read stopped 30 s after the latest "being
+calculated" answer, while that answer holds the scan's windows for five minutes. A caller that asks
+again later than 30 s, such as an MCP `scan_market` agent, got one or two batches read per call. On a
+long read the first batches aged past the hold before the last landed, so the scan was never served.
+The browser and exports poll every 2 s and were not affected. User: "Fix it here". Branch
+`claude/scanner-read-runs-while-held`.
+
+## Checklist
+
+- [x] `services/scanner/src/price-extremes.ts`: a read stops before its next round only when no scan
+      waits on a later round and no scan holds a window still pending on such a round. `wantedAt`
+      and `READ_UNWANTED_AFTER_MS` are removed.
+- [x] A window a later read took over counts for that read only, so a narrower scan's hold no longer
+      carries an orphaned long read on (the check's third finding).
+- [x] `services/scanner/tests/custom-price-extremes.test.mts`:
+      - A caller asking again two minutes after its pending answer is served, with nothing read twice.
+      - A narrow scan's hold does not keep a long read going once the long scan's own hold ends.
+      - The existing stop test now lets the five-minute hold end before the first round lands.
+- [x] `docs/architecture/scanner-engine.md`: the stop rule, and the 30 s rule it replaces with its date.
+- [ ] PR, CI, merge.
+
+## Review
+
+- **The finding.** Simulation of the real file (virtual clock, one query slot, 30 s per batch),
+  2,500 windows, asked again every 120 s:
+  - Before #732: served at 256 s.
+  - With #732: not served after 40 minutes; 13,500 of 16,000 window reads were repeats.
+  Two skeptic agents reproduced it.
+- **Fix measured in the same simulation** (`main` = before #732, `head` = #732, `fix` = this change):
+  - Slow callers: in all 40 slow-caller runs, `fix` matches `main`'s time and read count. These are
+    1,000-6,000 windows at 20-40 s per batch, asked again 2-180 s after each answer.
+  - `head` was never served in 11 runs that `main` served, and was up to 2.9 times slower in 10 more.
+  - The 5 runs all three fail (6,000 windows; 2,500 at 40 s per batch asked every 180 s) are the
+    documented five-minute design limit.
+  - Browser polling: identical in all three.
+  - A client that leaves before its first answer: identical.
+  - A 3,000-window scan left at 60 s, two narrower scans, then the same scan again at 200 s: the
+    re-run is served at once with `fix` (`main` 28 s, `head` 66 s).
+  - Randomized runs, 30 seeds of overlapping clients with aborts and one failed batch each: no
+    ownership mismatch, no leftover pending window, busy slot, waiting batch or timer, no scan served
+    incomplete, and no unhandled rejection.
+    `fix` served 129 of 147 clients and `head` 128; the rest aborted or gave up by design.
+- **Trade-off.** An orphaned read now runs at most five minutes past its last pending answer. It ran
+  30 s with #732, and its whole run before it (16-33 min for a cold 730D read of the whole universe).
+  Shortest-first still puts every shorter read ahead of it at each batch, so another scan waits at
+  most for the batch in flight.
+- **Cost.** The stop check reads the holds of the windows still pending on the read and stops at the
+  first held one. A full pass over a whole-universe read (24,449 windows) takes about 7 ms, and runs
+  once, when the read stops.
+- **Tests.**
+  - On main the two new tests fail and the other 53 pass.
+  - Counting any held window, taken over or not, fails the narrow-scan test.
+  - Scanner suite: 949 pass, 0 fail, 22 skipped (the Postgres-backed ones need a database); `tsc` clean.
+  - 80 copies of the test file run 40 at a time: 0 failures.
+- **Left open (low).** A narrow scan waiting on a long read's round can stall while shorter reads keep
+  the slot busy:
+  - The round is marked running before its batch has the slot.
+  - Shortest-first ranks that batch by the long read's size, not by the narrow scan waiting on it.
+  - It needs several users running different custom periods at once. The simulation's case is
+    unchanged by this fix: 266 s against 85 s before #732.

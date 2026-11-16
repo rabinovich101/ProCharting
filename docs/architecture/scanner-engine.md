@@ -321,11 +321,16 @@ monthly tiers need more daily history than a request reads) are precomputed per 
     windows still pending on it, not those a later read took over. A narrower scan waits only for
     the round in flight and reads the rest itself, one batch behind that round. It never waits for
     the read's later rounds, and it fails with the read only when that round in flight fails.
-  - A read stops before its next round once no scan waits on it and none has wanted it for 30 s.
-    A scan wants it when it starts the read, when it joins it wide, and when its pending answer
-    holds the read's windows. An orphaned long read, whose browser gave up, no longer holds the
-    one query slot for the rest of its run. Its unread windows stop being pending, so the next
-    scan that needs them reads them itself.
+  - A read stops before its next round once no scan waits on a later round and no scan holds a
+    window it has still to land. A window a later read took over counts for that read only, so a
+    narrower scan's hold never carries the long read on. A caller that asks again within the
+    five-minute hold, such as an MCP agent, finds the read landed or still running. An orphaned
+    long read, whose browser gave up, stops within five minutes of its last pending answer instead
+    of holding the one query slot for the rest of its run. Its unread windows stop being pending,
+    so the next scan that needs them reads them itself.
+  - Until 2026-11-16 a read stopped 30 s after the latest pending answer. A caller asking again
+    later than that got one or two batches read per call, and on a long read the first batches aged
+    past the hold before the last landed, so it was never served.
   - A failed read fails the round in flight and every later one, and nothing else. Its finished
     rounds stay cached. A failure that no scan is waiting on is logged ("custom price-window read
     failed with no scan waiting on it").

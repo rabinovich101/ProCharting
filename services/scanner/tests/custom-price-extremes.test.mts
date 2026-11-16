@@ -1277,8 +1277,8 @@ test('a read nobody wants any more stops before its next round', async (context)
   const { clock, db, rows, started, settle } = heldRead(context, 2, ['S0']);
   const options = { ...OPTIONS, pendingAfterMs: 5 };
   await assert.rejects(enrichScannerCustomExtremes(db, rows, query(), options), ScannerPendingError);
-  // The scan's client stopped polling; the first round lands 40 s later.
-  clock.now += 40_000;
+  // The scan's client stopped polling; the first round lands after its five-minute hold ended.
+  clock.now += 301_000;
   settle('S0');
   await settled();
   assert.deepEqual(started, ['S0'], 'its later rounds never ran');
@@ -1298,6 +1298,42 @@ test('a read whose scan still polls keeps going', async (context) => {
   settle('S0');
   await settled();
   assert.deepEqual(started, ['S0', 'S500', 'S1000']);
+});
+
+test('a read runs on while its scan holds the windows, so a caller asking minutes later is served', async (context) => {
+  // An MCP agent asks again at its own pace, not every 2 s as the browser does.
+  const { clock, db, rows, started, settle } = heldRead(context, 2, ['S0']);
+  const options = { ...OPTIONS, pendingAfterMs: 5 };
+  await assert.rejects(enrichScannerCustomExtremes(db, rows, query(), options), ScannerPendingError);
+  // The first round lands 40 s after the pending answer, with nobody polling meanwhile.
+  clock.now += 40_000;
+  settle('S0');
+  await settled();
+  assert.deepEqual(started, ['S0', 'S500', 'S1000'], 'the read ran on into the cache');
+  // Two minutes after its pending answer the caller asks again: past the TTL, inside the hold.
+  clock.now += 80_000;
+  const served = await enrichScannerCustomExtremes(db, rows, query(), options);
+  assert.deepEqual(served.coverage, { candidates: 1_500, evaluated: 1_500, complete: true });
+  assert.deepEqual(started, ['S0', 'S500', 'S1000'], 'nothing was read again');
+});
+
+test('a narrow scan\'s hold does not carry on a long read nobody else wants', async (context) => {
+  const { clock, db, rows, started, settle } = heldRead(context, 2, ['S0']);
+  const options = { ...OPTIONS, pendingAfterMs: 5 };
+  await assert.rejects(enrichScannerCustomExtremes(db, rows, query(), options), ScannerPendingError);
+  // Near the end of the long scan's hold, a narrow scan waits on the round in flight for ten
+  // windows and takes ten windows of the next round over into its own read.
+  clock.now += 290_000;
+  await assert.rejects(
+    enrichScannerCustomExtremes(db, [...rows.slice(0, 10), ...rows.slice(600, 610)], query(), options),
+    ScannerPendingError,
+  );
+  // The long scan's hold has ended. The narrow scan's runs on, but its windows land with the round
+  // in flight or belong to its own read.
+  clock.now += 20_000;
+  settle('S0');
+  await settled();
+  assert.deepEqual(started, ['S0', 'S600'], 'the long read stopped; the narrow read ran');
 });
 
 test('a scan whose client left neither answers pending nor holds its windows', async (context) => {
