@@ -8,9 +8,12 @@ import {
   type ScannerRow,
 } from '../../../packages/scanner-core/src/index.ts';
 import { selectDailyExtremeWindows, type DbQueryExecutor } from '../src/db.ts';
+import { ScannerPendingError } from '../src/multi-timeframe-levels.ts';
 import {
   SCANNER_CUSTOM_EXTREME_CACHE_TTL_MS,
+  SCANNER_CUSTOM_EXTREME_CACHE_WINDOWS,
   enrichScannerCustomExtremes,
+  scannerCustomExtremeWaiters,
 } from '../src/price-extremes.ts';
 
 const OPTIONS = { venue: 'stocks' as const, maintainedIntervals: ['1d'], concurrency: 3 };
@@ -586,31 +589,28 @@ test('failed coalesced loads are evicted and release their database slots for re
   assert.equal(attempts, 2);
 });
 
-test('cache capacity evicts old selections without ever truncating their result sets', async () => {
+test('cache capacity evicts the oldest windows without ever truncating a result set', async () => {
   const { db, calls } = fakeExtremes();
-  const rows = [row('AAPL', 133)];
-  for (let period = 1; period <= 9; period += 1) {
-    const result = await enrichScannerCustomExtremes(
+  const rows = Array.from({ length: SCANNER_CUSTOM_EXTREME_CACHE_WINDOWS / 2 + 1 }, (_, index) =>
+    row(`S${index}`, 133),
+  );
+  const read = (length: string) =>
+    enrichScannerCustomExtremes(
       db,
       rows,
-      query({
-        fieldFilters: [
-          { field: 'percentAboveLow', operator: 'gte', value: '30', length: `${period}W` },
-        ],
-      }),
+      query({ fieldFilters: [{ field: 'percentAboveLow', operator: 'gte', value: '30', length }] }),
       OPTIONS,
     );
-    assert.equal(result.rows.length, 1);
+  for (const length of ['1W', '2W']) {
+    assert.equal((await read(length)).coverage.evaluated, rows.length);
   }
-  await enrichScannerCustomExtremes(
-    db,
-    rows,
-    query({
-      fieldFilters: [{ field: 'percentAboveLow', operator: 'gte', value: '30', length: '1W' }],
-    }),
-    OPTIONS,
+  // Two windows more than the cache holds were read, so the two oldest 1W windows went.
+  const before = calls.length;
+  assert.equal((await read('1W')).coverage.evaluated, rows.length);
+  assert.deepEqual(
+    calls.slice(before).flatMap((call) => call.parameters[1] as string[]),
+    ['S0', 'S1'],
   );
-  assert.equal(calls.length, 10);
 });
 
 test('a custom-window Price range reads both levels the window query returns', async () => {
@@ -680,4 +680,495 @@ test('a precomputed Price range needs both sides and never reads levels from the
     applyScannerQuery(result.rows, rangeQuery).rows.map(({ symbol }) => symbol),
     ['TIGHT'],
   );
+});
+
+/**
+ * Holds every window query until `release`, recording each batch's symbols as it starts. By
+ * default the hold also ends by itself after 500 ms, so a scan that wrongly waits fails its
+ * assertion, not by hanging. `null` leaves the release to the test alone.
+ */
+const heldExtremes = (failSafeMs: number | null = 500) => {
+  const { db: underlying } = fakeExtremes();
+  const started: string[][] = [];
+  let release = (): void => {};
+  const held = new Promise<void>((resolve) => {
+    const failSafe = failSafeMs === null ? undefined : setTimeout(resolve, failSafeMs);
+    release = () => {
+      clearTimeout(failSafe);
+      resolve();
+    };
+  });
+  const db = {
+    query: async (sql: string, parameters: unknown[]) => {
+      started.push(parameters[1] as string[]);
+      await held;
+      return underlying.query(sql, parameters);
+    },
+  } as DbQueryExecutor;
+  return { db, started, release: () => release() };
+};
+const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+test('a read that outlasts the pending threshold answers pending and serves the next poll', async () => {
+  const { db, started, release } = heldExtremes();
+  const rows = [row('AAPL', 133), row('MSFT', 133)];
+  const options = { ...OPTIONS, pendingAfterMs: 5 };
+  await assert.rejects(
+    enrichScannerCustomExtremes(db, rows, query(), options),
+    (error: unknown) =>
+      error instanceof ScannerPendingError &&
+      error.message ===
+        'Price high/low data (50W) is being calculated for 2 candidates. Retrying shortly.',
+  );
+  // A poll while the read runs joins it instead of starting another.
+  await assert.rejects(enrichScannerCustomExtremes(db, rows, query(), options), ScannerPendingError);
+  assert.deepEqual(started, [['AAPL', 'MSFT']]);
+  release();
+  await settled();
+  const served = await enrichScannerCustomExtremes(db, rows, query(), options);
+  assert.deepEqual(served.coverage, { candidates: 2, evaluated: 2, complete: true });
+  assert.equal(served.rows[0].technicals?.['Low.50W'], 100);
+  assert.equal(started.length, 1);
+});
+
+test('a poll reads only the windows whose snapshot time moved and joins the running read', async () => {
+  const { db, started, release } = heldExtremes();
+  const rows = [row('AAPL', 133), row('MSFT', 133), row('NVDA', 133)];
+  const options = { ...OPTIONS, pendingAfterMs: 5 };
+  await assert.rejects(enrichScannerCustomExtremes(db, rows, query(), options), ScannerPendingError);
+  const moved = [rows[0], rows[1], { ...rows[2], asOf: AS_OF + 86_400_000 }];
+  await assert.rejects(enrichScannerCustomExtremes(db, moved, query(), options), ScannerPendingError);
+  assert.deepEqual(started, [['AAPL', 'MSFT', 'NVDA'], ['NVDA']]);
+  release();
+  await settled();
+  const served = await enrichScannerCustomExtremes(db, moved, query(), options);
+  assert.deepEqual(served.coverage, { candidates: 3, evaluated: 3, complete: true });
+  assert.equal(started.length, 2);
+});
+
+test('a request larger than the cache waits for its read instead of answering pending', async () => {
+  // No fail-safe: building 100,002 requests can outlast one, and the read would then land before
+  // the 1 ms pending timer. `release` at 20 ms always comes after that timer.
+  const { db, release } = heldExtremes(null);
+  const rows = Array.from({ length: SCANNER_CUSTOM_EXTREME_CACHE_WINDOWS / 2 + 1 }, (_, index) =>
+    row(`S${index}`, 133),
+  );
+  const filters: NonNullable<ScannerQuery['fieldFilters']> = [
+    { field: 'percentAboveLow', operator: 'gte', value: '30', length: '1W' },
+    { field: 'percentOffHigh', operator: 'lte', value: '50', length: '2W' },
+  ];
+  const result = enrichScannerCustomExtremes(db, rows, query({ fieldFilters: filters }), {
+    ...OPTIONS,
+    pendingAfterMs: 1,
+  });
+  setTimeout(release, 20);
+  assert.deepEqual((await result).coverage, {
+    candidates: rows.length,
+    evaluated: rows.length,
+    complete: true,
+  });
+});
+
+test('custom-window queries leave one of the pool\'s connections free', async () => {
+  for (const [max, expected] of [
+    [2, 1],
+    [3, 2],
+    [5, 4],
+  ]) {
+    const { db: underlying } = fakeExtremes();
+    let active = 0;
+    let peak = 0;
+    const db = {
+      options: { max },
+      query: async (sql: string, parameters: unknown[]) => {
+        active += 1;
+        peak = Math.max(peak, active);
+        try {
+          await new Promise((resolve) => setTimeout(resolve, 1));
+          return await underlying.query(sql, parameters);
+        } finally {
+          active -= 1;
+        }
+      },
+    } as unknown as DbQueryExecutor;
+    const rows = Array.from({ length: 2_501 }, (_, index) => row(`S${index}`, 133));
+    const results = await Promise.all(
+      [50, 49].map((weeks) =>
+        enrichScannerCustomExtremes(
+          db,
+          rows,
+          query({
+            fieldFilters: [
+              { field: 'percentAboveLow', operator: 'gte', value: '30', length: `${weeks}W` },
+            ],
+          }),
+          { ...OPTIONS, concurrency: 4 },
+        ),
+      ),
+    );
+    assert.equal(peak, expected, `a pool of ${max}`);
+    for (const result of results) assert.equal(result.coverage.complete, true);
+  }
+});
+
+test('a read that fails keeps the rounds that landed, and the retry reads only the rest', async () => {
+  const { db: underlying } = fakeExtremes();
+  const started: string[][] = [];
+  let failures = 1;
+  // A pool of two runs one query at a time, so each round is one batch of 500.
+  const db = {
+    options: { max: 2 },
+    query: async (sql: string, parameters: unknown[]) => {
+      const symbols = parameters[1] as string[];
+      started.push(symbols);
+      if (symbols[0] === 'S500' && failures > 0) {
+        failures -= 1;
+        throw new Error('timeout exceeded when trying to connect');
+      }
+      return underlying.query(sql, parameters);
+    },
+  } as unknown as DbQueryExecutor;
+  const rows = Array.from({ length: 1_000 }, (_, index) => row(`S${index}`, 133));
+  await assert.rejects(
+    enrichScannerCustomExtremes(db, rows, query(), OPTIONS),
+    /timeout exceeded when trying to connect/,
+  );
+  const retried = await enrichScannerCustomExtremes(db, rows, query(), OPTIONS);
+  assert.deepEqual(retried.coverage, { candidates: 1_000, evaluated: 1_000, complete: true });
+  assert.deepEqual(
+    started.map((symbols) => `${symbols[0]}+${symbols.length}`),
+    ['S0+500', 'S500+500', 'S500+500'],
+  );
+});
+
+test('a read that fails after its pending answer is logged', async (context) => {
+  const logged: unknown[][] = [];
+  context.mock.method(console, 'error', (...args: unknown[]) => {
+    logged.push(args);
+  });
+  let fail = (_error: Error): void => {};
+  const db = {
+    query: () =>
+      new Promise((_resolve, reject) => {
+        fail = reject;
+        // A scan that wrongly waits fails the assertion below instead of hanging.
+        setTimeout(() => reject(new Error('fail-safe')), 500);
+      }),
+  } as unknown as DbQueryExecutor;
+  await assert.rejects(
+    enrichScannerCustomExtremes(db, [row('AAPL', 133)], query(), { ...OPTIONS, pendingAfterMs: 5 }),
+    ScannerPendingError,
+  );
+  fail(new Error('timeout exceeded when trying to connect'));
+  await settled();
+  assert.equal(logged.length, 1);
+  assert.match(String(logged[0][0]), /custom price-window read failed with no scan waiting on it/);
+  assert.match(String(logged[0][1]), /timeout exceeded when trying to connect/);
+});
+
+test('a scan that answered pending keeps its windows together for the poll', async (context) => {
+  // The 50W window is read first; a second chip's 2Y read then lands after 50W's TTL would end.
+  // Without holding them together each poll would find one of the two expired.
+  let now = AS_OF;
+  context.mock.method(Date, 'now', () => now);
+  const { db: underlying } = fakeExtremes();
+  const started: string[][] = [];
+  let hold: Promise<void> | null = null;
+  let release = (): void => {};
+  // The production pool: two connections, one window query at a time.
+  const db = {
+    options: { max: 2 },
+    query: async (sql: string, parameters: unknown[]) => {
+      started.push(parameters[1] as string[]);
+      if (hold) await hold;
+      return underlying.query(sql, parameters);
+    },
+  } as unknown as DbQueryExecutor;
+  const oneWindow: NonNullable<ScannerQuery['fieldFilters']> = [
+    { field: 'percentAboveLow', operator: 'gte', value: '30', length: '50W' },
+  ];
+  const twoWindows: NonNullable<ScannerQuery['fieldFilters']> = [
+    ...oneWindow,
+    { field: 'percentOffHigh', operator: 'lte', value: '50', length: '2Y' },
+  ];
+  const rows = [row('AAPL', 133)];
+  const options = { ...OPTIONS, pendingAfterMs: 5 };
+  await enrichScannerCustomExtremes(db, rows, query({ fieldFilters: oneWindow }), options);
+  now += 25_000;
+  hold = new Promise<void>((resolve) => {
+    const failSafe = setTimeout(resolve, 500);
+    release = () => {
+      clearTimeout(failSafe);
+      resolve();
+    };
+  });
+  await assert.rejects(
+    enrichScannerCustomExtremes(db, rows, query({ fieldFilters: twoWindows }), options),
+    ScannerPendingError,
+  );
+  // A poll 40 s after the 50W read, while 2Y still reads: the held 50W window is not read again.
+  now += 15_000;
+  await assert.rejects(
+    enrichScannerCustomExtremes(db, rows, query({ fieldFilters: twoWindows }), options),
+    ScannerPendingError,
+  );
+  assert.equal(started.length, 2, 'the poll during the 2Y read re-read nothing');
+  hold = null;
+  release();
+  await settled();
+  now += 2_000;
+  const polled = await enrichScannerCustomExtremes(
+    db,
+    rows,
+    query({ fieldFilters: twoWindows }),
+    options,
+  );
+  assert.deepEqual(polled.coverage, { candidates: 1, evaluated: 1, complete: true });
+  assert.equal(started.length, 2, 'the poll re-read neither window');
+});
+
+/**
+ * A fake pool of `poolMax` connections reading 1,500 candidates in batches S0, S500 and S1000: one
+ * batch per round at the production capacity of one query (`poolMax` 2), two at 3. A batch named
+ * in `held` waits until the test settles it, so a read can be stopped at any round.
+ */
+const heldRead = (
+  context: { mock: { method: typeof test.mock.method } },
+  poolMax: number,
+  held: readonly string[],
+) => {
+  const clock = { now: AS_OF };
+  context.mock.method(Date, 'now', () => clock.now);
+  const { db: underlying } = fakeExtremes();
+  const started: string[] = [];
+  const holds = new Map<string, { promise: Promise<void>; settle: (failure?: Error) => void }>();
+  for (const symbol of held) {
+    let settle = (_failure?: Error): void => {};
+    const promise = new Promise<void>((resolve, reject) => {
+      // A scan that wrongly waits fails its assertions instead of hanging.
+      const failSafe = setTimeout(resolve, 500);
+      settle = (failure) => {
+        clearTimeout(failSafe);
+        if (failure) reject(failure);
+        else resolve();
+      };
+    });
+    promise.catch(() => undefined);
+    holds.set(symbol, { promise, settle: (failure) => settle(failure) });
+  }
+  const db = {
+    options: { max: poolMax },
+    query: async (sql: string, parameters: unknown[]) => {
+      const symbols = parameters[1] as string[];
+      started.push(symbols[0]);
+      const hold = holds.get(symbols[0]);
+      if (hold) await hold.promise;
+      return underlying.query(sql, parameters);
+    },
+  } as unknown as DbQueryExecutor;
+  const rows = Array.from({ length: 1_500 }, (_, index) => row(`S${index}`, 133));
+  const settle = (symbol: string, failure?: Error) => holds.get(symbol)?.settle(failure);
+  return { clock, db, rows, started, settle };
+};
+
+for (const poolMax of [2, 3]) {
+  const pool = `a pool of ${poolMax}`;
+
+  test(`${pool}: a poll during a long read re-reads none of its landed rounds`, async (context) => {
+    const { clock, db, rows, started, settle } = heldRead(context, poolMax, ['S1000']);
+    const options = { ...OPTIONS, pendingAfterMs: 5 };
+    await assert.rejects(enrichScannerCustomExtremes(db, rows, query(), options), ScannerPendingError);
+    assert.deepEqual(started, ['S0', 'S500', 'S1000']);
+    clock.now += 40_000;
+    await assert.rejects(enrichScannerCustomExtremes(db, rows, query(), options), ScannerPendingError);
+    settle('S1000');
+    await settled();
+    clock.now += 2_000;
+    const polled = await enrichScannerCustomExtremes(db, rows, query(), options);
+    assert.deepEqual(polled.coverage, { candidates: 1_500, evaluated: 1_500, complete: true });
+    assert.deepEqual(started, ['S0', 'S500', 'S1000'], 'nothing was read twice');
+  });
+
+  test(`${pool}: a narrow scan takes windows a running read landed, without waiting or re-reading`, async (context) => {
+    const { clock, db, rows, started, settle } = heldRead(context, poolMax, ['S1000']);
+    const options = { ...OPTIONS, pendingAfterMs: 5 };
+    await assert.rejects(enrichScannerCustomExtremes(db, rows, query(), options), ScannerPendingError);
+    clock.now += 40_000;
+    const narrow = await enrichScannerCustomExtremes(db, rows.slice(0, 10), query(), options);
+    assert.deepEqual(narrow.coverage, { candidates: 10, evaluated: 10, complete: true });
+    settle('S1000');
+    await settled();
+    assert.deepEqual(started, ['S0', 'S500', 'S1000']);
+  });
+
+  test(`${pool}: a failed long read fails only the scans waiting on the round that failed`, async (context) => {
+    const { clock, db, rows, started, settle } = heldRead(context, poolMax, ['S1000']);
+    const options = { ...OPTIONS, pendingAfterMs: 5 };
+    await assert.rejects(enrichScannerCustomExtremes(db, rows, query(), options), ScannerPendingError);
+    clock.now += 40_000;
+    const waiting = enrichScannerCustomExtremes(db, rows.slice(1_000, 1_010), query(), {
+      ...OPTIONS,
+      pendingAfterMs: 400,
+    });
+    // A narrow scan in flight on landed rounds while the long read fails.
+    const narrow = enrichScannerCustomExtremes(db, rows.slice(0, 10), query(), {
+      ...OPTIONS,
+      pendingAfterMs: 400,
+    });
+    settle('S1000', new Error('connection terminated'));
+    await assert.rejects(waiting, /connection terminated/);
+    assert.deepEqual((await narrow).coverage, { candidates: 10, evaluated: 10, complete: true });
+    assert.deepEqual(started, ['S0', 'S500', 'S1000']);
+  });
+
+  test(`${pool}: a narrow scan reads a late-round window itself instead of waiting for the long read`, async (context) => {
+    const { db, rows, started, settle } = heldRead(context, poolMax, ['S0']);
+    const options = { ...OPTIONS, pendingAfterMs: 5 };
+    await assert.rejects(enrichScannerCustomExtremes(db, rows, query(), options), ScannerPendingError);
+    const narrow = enrichScannerCustomExtremes(db, rows.slice(1_200, 1_201), query(), {
+      ...OPTIONS,
+      pendingAfterMs: 400,
+    });
+    settle('S0');
+    assert.deepEqual((await narrow).coverage, { candidates: 1, evaluated: 1, complete: true });
+    assert.ok(started.includes('S1200'), 'the narrow scan read its own window');
+    await settled();
+    assert.ok(
+      started.indexOf('S1200') < started.indexOf('S1000'),
+      'one batch behind the round in flight, before the long read reached it',
+    );
+  });
+
+  test(`${pool}: a narrow scan survives the long read failing at a round it did not need`, async (context) => {
+    const { db, rows, settle } = heldRead(context, poolMax, ['S0']);
+    const options = { ...OPTIONS, pendingAfterMs: 5 };
+    await assert.rejects(enrichScannerCustomExtremes(db, rows, query(), options), ScannerPendingError);
+    const narrow = enrichScannerCustomExtremes(db, rows.slice(1_200, 1_201), query(), {
+      ...OPTIONS,
+      pendingAfterMs: 400,
+    });
+    settle('S0', new Error('connection terminated'));
+    assert.deepEqual((await narrow).coverage, { candidates: 1, evaluated: 1, complete: true });
+  });
+
+  test(`${pool}: a poll waits on rounds, not windows, and leaves no waiter after its pending answer`, async (context) => {
+    const { db, rows, settle } = heldRead(context, poolMax, ['S0']);
+    const options = { ...OPTIONS, pendingAfterMs: 5 };
+    await assert.rejects(enrichScannerCustomExtremes(db, rows, query(), options), ScannerPendingError);
+    assert.equal(scannerCustomExtremeWaiters(db), 0, 'the first scan let go when it answered');
+    const poll = enrichScannerCustomExtremes(db, rows, query(), options);
+    // 1,500 windows in three rounds (two at a pool of 3): one waiter per round.
+    assert.equal(scannerCustomExtremeWaiters(db), poolMax === 2 ? 3 : 2);
+    await assert.rejects(poll, ScannerPendingError);
+    assert.equal(scannerCustomExtremeWaiters(db), 0, 'nothing of the poll stays after its 202');
+    settle('S0');
+  });
+}
+
+test('a held window is read again once its reading is five minutes old', async (context) => {
+  // 50W is read alone; a later scan adds 2Y, whose read stays held, so every poll answers pending
+  // and renews the hold. The hold never serves a reading more than five minutes after its read.
+  let now = AS_OF;
+  context.mock.method(Date, 'now', () => now);
+  const { db: underlying } = fakeExtremes();
+  const started: string[][] = [];
+  let hold: Promise<void> | null = null;
+  let release = (): void => {};
+  const db = {
+    query: async (sql: string, parameters: unknown[]) => {
+      started.push(parameters[2] as string[]);
+      if (hold && (parameters[2] as string[]).includes('2Y')) await hold;
+      return underlying.query(sql, parameters);
+    },
+  } as DbQueryExecutor;
+  const oneWindow: NonNullable<ScannerQuery['fieldFilters']> = [
+    { field: 'percentAboveLow', operator: 'gte', value: '30', length: '50W' },
+  ];
+  const twoWindows: NonNullable<ScannerQuery['fieldFilters']> = [
+    ...oneWindow,
+    { field: 'percentOffHigh', operator: 'lte', value: '50', length: '2Y' },
+  ];
+  const rows = [row('AAPL', 133)];
+  const options = { ...OPTIONS, pendingAfterMs: 5 };
+  await enrichScannerCustomExtremes(db, rows, query({ fieldFilters: oneWindow }), options);
+  hold = new Promise<void>((resolve) => {
+    const failSafe = setTimeout(resolve, 500);
+    release = () => {
+      clearTimeout(failSafe);
+      resolve();
+    };
+  });
+  now += 25_000;
+  const poll = () =>
+    assert.rejects(
+      enrichScannerCustomExtremes(db, rows, query({ fieldFilters: twoWindows }), options),
+      ScannerPendingError,
+    );
+  await poll();
+  now = AS_OF + 250_000;
+  await poll();
+  assert.deepEqual(started, [['50W'], ['2Y']], 'held at 250 s, 50W is not read again');
+  now = AS_OF + 310_000;
+  await poll();
+  assert.deepEqual(started, [['50W'], ['2Y'], ['50W']], 'past five minutes it is');
+  release();
+  await settled();
+});
+
+test('a later pending answer renews the hold on a scan\'s windows', async (context) => {
+  // 50W is read at t=0. A scan adding 2Y answers pending at 10 s and again at 200 s; 2Y lands at
+  // 200 s. At 320 s the first hold (to 310 s) has ended, but the renewed one (to 500 s) still
+  // covers 2Y; 50W is past five minutes after its read either way.
+  let now = AS_OF;
+  context.mock.method(Date, 'now', () => now);
+  const { db: underlying } = fakeExtremes();
+  const started: string[][] = [];
+  let hold: Promise<void> | null = null;
+  let release = (): void => {};
+  const db = {
+    options: { max: 2 },
+    query: async (sql: string, parameters: unknown[]) => {
+      started.push(parameters[2] as string[]);
+      if (hold && (parameters[2] as string[]).includes('2Y')) await hold;
+      return underlying.query(sql, parameters);
+    },
+  } as unknown as DbQueryExecutor;
+  const oneWindow: NonNullable<ScannerQuery['fieldFilters']> = [
+    { field: 'percentAboveLow', operator: 'gte', value: '30', length: '50W' },
+  ];
+  const twoWindows: NonNullable<ScannerQuery['fieldFilters']> = [
+    ...oneWindow,
+    { field: 'percentOffHigh', operator: 'lte', value: '50', length: '2Y' },
+  ];
+  const rows = [row('AAPL', 133)];
+  const options = { ...OPTIONS, pendingAfterMs: 5 };
+  await enrichScannerCustomExtremes(db, rows, query({ fieldFilters: oneWindow }), options);
+  hold = new Promise<void>((resolve) => {
+    const failSafe = setTimeout(resolve, 500);
+    release = () => {
+      clearTimeout(failSafe);
+      resolve();
+    };
+  });
+  const poll = () =>
+    assert.rejects(
+      enrichScannerCustomExtremes(db, rows, query({ fieldFilters: twoWindows }), options),
+      ScannerPendingError,
+    );
+  now = AS_OF + 10_000;
+  await poll();
+  now = AS_OF + 200_000;
+  await poll();
+  hold = null;
+  release();
+  await settled();
+  now = AS_OF + 320_000;
+  const served = await enrichScannerCustomExtremes(
+    db,
+    rows,
+    query({ fieldFilters: twoWindows }),
+    options,
+  );
+  assert.deepEqual(served.coverage, { candidates: 1, evaluated: 1, complete: true });
+  assert.deepEqual(started, [['50W'], ['2Y'], ['50W']], 'only 50W, past five minutes, is read again');
 });

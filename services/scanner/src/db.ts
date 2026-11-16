@@ -776,6 +776,12 @@ export interface DailyExtremeResult {
  * A series with no stored candle at or before the window's opening never runs the range read. Its
  * newest stored candle is read instead, to tell a current series that starts inside the window from
  * one that is stale or absent: only the first is `startsInsideWindow`.
+ *
+ * The history probe asks for the newest candle at or before `opened` (a backward index scan with a
+ * limit), so it reads the index page and the heap row beside the window. An `exists` probe reads the
+ * series' first candle instead, whose pages nothing else reads: on production (2026-11-14) that
+ * probe was about 7 ms of cold reads per symbol, 3.5 s of a 3.8 s batch of 500, against about
+ * 0.2 ms for this one.
  */
 export const selectDailyExtremeWindows = async (
   db: DbQueryExecutor,
@@ -804,11 +810,11 @@ export const selectDailyExtremeWindows = async (
             }
        from requested
        cross join lateral (
-         select exists (
-           select 1 from public.market_candles as history
+         select (
+           select max(history.time) from public.market_candles as history
             where history.venue = $1 and history.symbol = requested.symbol
               and history.interval = '1d' and history.time <= requested.opened
-         ) as predates
+         ) is not null as predates
          offset 0
        ) as history
        cross join lateral (

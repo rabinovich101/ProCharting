@@ -21,11 +21,12 @@ const inFlight = new Map<string, PendingLevelCalculation>();
 const DELIVERY_TTL_MS = 30_000;
 const MAX_IN_FLIGHT_SCANS = 4;
 
+/** A shared calculation outlived the request; the server answers 202 and the client polls. */
 export class ScannerPendingError extends Error {
-  constructor() {
-    super(
-      'Custom SNR levels are being calculated for the complete stock universe. Retrying shortly.',
-    );
+  constructor(
+    message = 'Custom SNR levels are being calculated for the complete stock universe. Retrying shortly.',
+  ) {
+    super(message);
   }
 }
 
