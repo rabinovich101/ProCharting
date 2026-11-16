@@ -19639,5 +19639,16 @@ stored candle inside it, and its session bar continues the lake's newest candle.
   preset levels do.
 - Suites: service `npm test` 941 pass / 21 skipped; the Postgres suites 19/19 on Postgres 15;
   `tsc` clean.
-- [ ] After deploy: public `GET /api/scanner` with a New high 30D chip. The "unavailable for 9 of
-      N" warning should be gone, or name only rows whose bar does not continue the lake.
+- [x] After deploy: check the nine one symbol at a time, with public `GET /api/scanner` using
+      `query=<symbol>` and a New high 30D chip. The universe-wide count no longer isolates them:
+      since #726 it also counts series without a proving marker (1M at 07:26Z: "unavailable for 464
+      of 5413"), and while the scanner-v14 rebuild ran a universe 30D scan answered 202 from 07:31
+      to 07:54Z. Done 2026-11-16, 07:57:52Z, after Deploy VM run 43825195904 finished at 07:57:24Z:
+      - AHCTS, DPFD, IEMIF, ISXAF, NXRA and SSGUF answer 200 with no warning. Their 30D levels are
+        Friday's bar alone (AHCTS 7.7 / 7.7). Each row's `as_of` is that bar, and its
+        `previous_time` equals the lake's newest candle.
+      - ISPFF answers 200 with no warning: its bar expired and its row now ends at its last stored
+        candle (2026-10-01).
+      - AHSRS and AOTTS still warn, not because of this fold. Their bars expired, and the v14 rebuild
+        rebuilt each row on its single stored candle. With no inception marker, #726 keeps a series
+        that starts inside the window incomplete.
