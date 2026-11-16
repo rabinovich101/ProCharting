@@ -230,6 +230,29 @@ test('PostgreSQL folds and paces session bars as the predicate says', { skip: !d
       );
     });
 
+    await t.test('a window the listing did not trade in is the bar alone', async () => {
+      // The window opens after Thursday's candle, so no stored candle lies inside it. AAPL's bar
+      // follows its Thursday and is the whole window; STALE stopped on Wednesday, so its bar folds
+      // over nothing; a history-only request never reads the window.
+      const opened = THURSDAY + 60 * 60_000;
+      const results = await selectDailyExtremeWindows(
+        db,
+        'stocks',
+        [
+          { symbol: 'AAPL', period: '30D', asOf: FRIDAY, opened },
+          { symbol: 'STALE', period: '30D', asOf: FRIDAY, opened },
+          { symbol: 'AAPL', period: '1M', asOf: FRIDAY, opened, historyOnly: true },
+        ],
+        NOW,
+      );
+      const incomplete = { high: null, low: null, complete: false, listedInsideWindow: false };
+      assert.deepEqual(results, [
+        { symbol: 'AAPL', period: '30D', high: 122, low: 118, complete: true, listedInsideWindow: false },
+        { symbol: 'STALE', period: '30D', ...incomplete },
+        { symbol: 'AAPL', period: '1M', ...incomplete },
+      ]);
+    });
+
     await t.test('the pacer queues the stalest rows a recompute would change, within its budget', async () => {
       await db.query(
         `insert into public.scanner_refresh_queue (venue, symbol, interval, enqueued_at)

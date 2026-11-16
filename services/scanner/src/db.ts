@@ -855,7 +855,10 @@ export interface DailyExtremeResult {
  *
  * A `stocks` row built on a session bar has that bar's key as its snapshot time, which no stored
  * candle carries. When the bar still folds over the stored window, its high and low join the window
- * and the window is complete, as `selectCandleTails` would have read it.
+ * and the window is complete, as `selectCandleTails` would have read it. A listing that has not
+ * traded since before the window opened holds no stored candle inside it. There the bar folds over
+ * the newest stored candle before the opening, which the history probe returns, and is the window's
+ * only session.
  *
  * A series with no stored candle at or before the window's opening never runs the range read. Its
  * newest and first stored candles and the lake's listing-inception marker are read instead. Only a
@@ -887,8 +890,8 @@ export const selectDailyExtremeWindows = async (
      )
      select requested.symbol, requested.period, extremes.high, extremes.low,
             coalesce(extremes.latest = requested.as_of, false) as complete,
-            history.predates, newest.time as newest, first.time as first_time,
-            state.first_trade_time, state.history_start_time,
+            history.predates, history.reached, newest.time as newest, first.time as first_time,
+            state.first_trade_time, state.history_start_time, requested.history_only,
             requested.as_of, requested.opened, extremes.latest${
               sessionBar
                 ? `,
@@ -898,11 +901,10 @@ export const selectDailyExtremeWindows = async (
             }
        from requested
        cross join lateral (
-         select (
-           select max(history.time) from public.market_candles as history
-            where history.venue = $1 and history.symbol = requested.symbol
-              and history.interval = '1d' and history.time <= requested.opened
-         ) is not null as predates
+         select max(history.time) as reached, max(history.time) is not null as predates
+           from public.market_candles as history
+          where history.venue = $1 and history.symbol = requested.symbol
+            and history.interval = '1d' and history.time <= requested.opened
          offset 0
        ) as history
        cross join lateral (
@@ -958,6 +960,8 @@ export const selectDailyExtremeWindows = async (
     result.rows as Array<
       Omit<DailyExtremeResult, 'listedInsideWindow'> & {
         predates?: boolean;
+        reached?: number | null;
+        history_only?: boolean;
         newest?: number | null;
         first_time?: number | null;
         first_trade_time?: number | null;
@@ -1022,6 +1026,21 @@ export const selectDailyExtremeWindows = async (
         complete: true,
         listedInsideWindow: false,
       };
+    }
+    if (
+      window.history_only === false &&
+      window.latest === null &&
+      typeof barTime === 'number' &&
+      typeof previousTime === 'number' &&
+      typeof barHigh === 'number' &&
+      typeof barLow === 'number' &&
+      barTime === window.as_of &&
+      barTime >= (window.opened ?? Number.POSITIVE_INFINITY) &&
+      // No stored candle lies inside the window, so the newest one at or before the bar is the one
+      // the history probe found before the opening.
+      sessionBarFoldsOver({ time: barTime, previousTime }, window.reached, now)
+    ) {
+      return { symbol, period, high: barHigh, low: barLow, complete: true, listedInsideWindow: false };
     }
     return { symbol, period, high, low, complete, listedInsideWindow: false };
   });
