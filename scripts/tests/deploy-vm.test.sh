@@ -527,18 +527,6 @@ SUPABASE_DIR="$REPO_ROOT/infra/supabase"
 MIGRATIONS_DIR="$SUPABASE_DIR/migrations"
 RUNTIME_DIR="$TEST_ROOT/runtime"
 
-# Production recorded these fingerprints with the phase-replay runner, whose bytes
-# phase-fingerprint-runner.sh.txt keeps. The first deploy of the per-file ledger imports them, so
-# the first 52 pre-market-data files and 025 must keep reproducing them until then. Delete this
-# check with that file once production records applied_migrations.
-if [[ "$(migration_phase_fingerprint pre-market-data 52)" != \
-  3a90b761276d92de6d17712d8cd973e485baca665252bb56b15a154c675ab610 ||
-  "$(migration_phase_fingerprint post-market-data 1)" != \
-  1ecc43ac0ebed9df6a8eb2dee6ec6b1f74cda60c45faf280724e83bca12a1ac1 ]]; then
-  echo "Expected the migration files to reproduce production's phase-replay fingerprints." >&2
-  exit 1
-fi
-
 # "file_name sha256" for every file of a phase, as list_applied_migrations prints them.
 phase_migration_ledger() {
   local phase="$1" migration migration_name
@@ -603,92 +591,6 @@ if [[ "$migration_edited_output" != *"Applying 006_market_data_candles.sql..."* 
   "$migration_edited_output" != *"Applying $last_pre_migration..."* ||
   "$migration_edited_output" == *"Applying 005_proscript_indicators.sql..."* ]]; then
   echo "Expected an edited migration to run with every later file of its phase." >&2
-  exit 1
-fi
-
-# A database the phase-replay runner migrated: its fingerprint covers every file but the last, as
-# after a release that added one migration. The covered files are recorded without running.
-: > "$fake_applied_migrations"
-recorded_prefix_fingerprint="$(migration_phase_fingerprint pre-market-data "$((pre_migration_count - 1))")"
-migration_import_output="$(
-  use_fake_applied_migrations
-  recorded_migration_phase_fingerprint() { printf '%s\n' "$recorded_prefix_fingerprint"; }
-  apply_migrations pre-market-data
-)"
-if [[ "$migration_import_output" != \
-  *"Recorded $((pre_migration_count - 1)) pre-market-data migrations from the phase-replay fingerprint without running them."* ||
-  "$(grep -c '^Applying ' <<< "$migration_import_output")" != 1 ||
-  "$migration_import_output" != *"Applying $last_pre_migration..."* ]] ||
-  [[ "$(sort -u "$fake_applied_migrations")" != "$(phase_migration_ledger pre-market-data | sort)" ]]; then
-  echo "Expected the phase-replay fingerprint to record its files and run only the newer one." >&2
-  exit 1
-fi
-
-# Production's first deploy of the ledger: both fingerprints cover every file of their phase, so
-# every file is recorded and none runs.
-: > "$fake_applied_migrations"
-: > "$DEPLOY_TEST_LOG"
-production_import_output="$(
-  use_fake_applied_migrations
-  recorded_migration_phase_fingerprint() {
-    if [[ "$1" == pre-market-data ]]; then
-      echo 3a90b761276d92de6d17712d8cd973e485baca665252bb56b15a154c675ab610
-    elif [[ "$1" == post-market-data ]]; then
-      echo 1ecc43ac0ebed9df6a8eb2dee6ec6b1f74cda60c45faf280724e83bca12a1ac1
-    fi
-  }
-  apply_migrations pre-market-data
-  apply_migrations post-market-data
-)"
-if [[ "$production_import_output" != *"Recorded 52 pre-market-data migrations from the phase-replay fingerprint without running them."* ||
-  "$production_import_output" != *"Recorded 1 post-market-data migrations from the phase-replay fingerprint without running them."* ||
-  "$(grep -c 'migrations unchanged; already applied.' <<< "$production_import_output")" != 2 ||
-  "$production_import_output" == *"Applying "* ]] ||
-  [[ "$(wc -l < "$fake_applied_migrations" | tr -d ' ')" != 53 ]]; then
-  echo "Expected production's first deploy to record 52 + 1 migrations and run none." >&2
-  exit 1
-fi
-
-# An import that fails to record runs and records nothing, so the next run imports again rather
-# than replaying the files it missed.
-: > "$fake_applied_migrations"
-if (
-  use_fake_applied_migrations
-  record_applied_migrations() { return 1; }
-  recorded_migration_phase_fingerprint() { printf '%s\n' "$recorded_prefix_fingerprint"; }
-  apply_migrations pre-market-data
-) > "$TEST_ROOT/failed-import.out" 2>&1; then
-  echo "Expected a failed import to fail the phase." >&2
-  exit 1
-fi
-if grep -q '^Applying ' "$TEST_ROOT/failed-import.out" || [[ -s "$fake_applied_migrations" ]]; then
-  echo "Expected a failed import to run and record nothing." >&2
-  exit 1
-fi
-
-# A fingerprint that matches no prefix of today's files stops the phase without running anything;
-# the force control runs every file instead.
-: > "$fake_applied_migrations"
-if migration_mismatch_output="$(
-  use_fake_applied_migrations
-  recorded_migration_phase_fingerprint() { printf '%064d\n' 0; }
-  apply_migrations pre-market-data 2>&1
-)"; then
-  echo "Expected an unknown phase-replay fingerprint to stop the phase." >&2
-  exit 1
-fi
-if [[ "$migration_mismatch_output" != *"matches no prefix of today's migration files"* ||
-  "$migration_mismatch_output" == *"Applying "* ]] || [[ -s "$fake_applied_migrations" ]]; then
-  echo "Expected an unknown phase-replay fingerprint to run and record nothing." >&2
-  exit 1
-fi
-migration_mismatch_force_output="$(
-  use_fake_applied_migrations
-  recorded_migration_phase_fingerprint() { printf '%064d\n' 0; }
-  PROCHARTS_MIGRATION_FORCE=1 apply_migrations pre-market-data
-)"
-if [[ "$(grep -c '^Applying ' <<< "$migration_mismatch_force_output")" != "$pre_migration_count" ]]; then
-  echo "Expected the force control to run every file despite an unknown fingerprint." >&2
   exit 1
 fi
 
