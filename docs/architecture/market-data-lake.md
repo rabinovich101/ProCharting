@@ -624,7 +624,9 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
   response; `chartPreviousClose` belongs to the history window and must not supply a daily return.
   A missing official baseline fails the symbol; a failed daily-provenance fetch only drops
   provenance, and empty candle arrays with valid metadata are usable. `previousCloseTime` is set
-  only when the preceding raw row closes at the official close. The snapshot cache is versioned.
+  only when the preceding raw row closes at the official close. On a dividend's ex-date Yahoo's
+  official previous close is the prior close less the dividend (HON on 2026-11-13: 223.45 − 0.70 = 222.75),
+  so the time stays null until the next session trades. The snapshot cache is versioned.
   Watchlist and details share this return; extended-hours moves stay relative to the regular close.
 - A symbol fails for one of three reasons (`app/procharts/app/api/stocks/snapshot-failures.ts`). `not_found` is
   Yahoo's `Not Found` on every spelling: delisted names, and dash keys such as `FTRA-U` that Yahoo
@@ -640,7 +642,12 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
 - For US equities and ETFs the monitor checks the real snapshot response against the unadjusted
   Yahoo close of the prior session (named by Alpaca's calendar); missing evidence or an unresolved
   split basis is unavailable, never healthy. A leased five-minute pass covers the
-  `DATA_QUALITY_QUOTE_SYMBOLS` sentinels; other stocks follow their daily tail audit. Mismatches and
+  `DATA_QUALITY_QUOTE_SYMBOLS` sentinels; other stocks follow their daily tail audit, at most once
+  per `DATA_QUALITY_RECHECK_MS` per symbol, counted between candle audit starts (`auditSeriesQuote`,
+  `worker.ts`). A healthy series' ordinary recheck and a census promotion start its candle audits at
+  least `DATA_QUALITY_RECHECK_MS` apart and always reach the quote; sooner turns skip it: the live
+  lane's (a charted series every 15 to 25 seconds), a failing audit's backoff retries and a forced
+  re-queue. Mismatches and
   unavailable evidence share `service/quote_consistency/stocks`; only a verified healthy result
   resolves it, and worker failures use separate keys. When the route's 404 names the audited
   symbol as `not_found` or `no_quote_baseline`, the outcome is unavailable with reason
@@ -670,20 +677,24 @@ Release steps: [deploy-and-infra.md](deploy-and-infra.md#release-sequence); host
 - The image copies the root `package.json` so NodeNext compiles ProScript as ESM, then imports it
   to verify `compileProScript`; CI's market-data job runs tests, build, the release-gate harness
   and the production Docker build.
-- `infra/supabase/scripts/supabase.sh` fingerprints each migration phase over its SQL plus the
-  runner (one row per phase in `procharting_internal.migration_phase_fingerprints`), so editing a
-  historical migration or the runner replays the phase. The fingerprint is written only after
-  every step is checked explicitly, not via `set -e`, since a missed failure would mean "never
-  applied again". Editing `supabase.sh` replays the post-market-data phase, whose 025 sweeps the
-  whole lake and has hit its 10-minute timeout; keep changes out of it until that replay is cheap.
-- A replay reads no `market_candles` rows (026 re-adds its venue constraint only when it lacks the
-  widened venues: re-adding holds ACCESS EXCLUSIVE through a whole-lake validation). New
-  migrations on that table must keep `infra/supabase/tests/market_candles_replay.test.sql` (via
+- `infra/supabase/scripts/supabase.sh` records each applied migration file's SHA-256 in
+  `procharting_internal.applied_migrations`, so a deploy runs a phase from its first new or edited
+  file, each statement with a 5 s `lock_timeout` ([deploy-and-infra.md](deploy-and-infra.md#migrations)). Rows are written only
+  after every step is checked explicitly, not via `set -e`: a missed failure would mean "never
+  applied again", and a failed ledger read must not look like an empty ledger. Editing
+  `supabase.sh` no longer runs any migration.
+- A replay of pre-market-data files (an edited file with every later file of its phase, a failed
+  attempt, or a forced deploy) reads no `market_candles` rows (026 re-adds its venue constraint only
+  when it lacks the widened venues: re-adding holds ACCESS EXCLUSIVE through a whole-lake
+  validation). The post-market-data phase is different: 025 sweeps and deletes from the whole lake on
+  every run, under a 10-minute statement timeout. New migrations on that table must keep
+  `infra/supabase/tests/market_candles_replay.test.sql` (via
   `scripts/tests/supabase-migrations.test.sh`) green: zero scans, unchanged rows and OIDs, no
   reseeding.
-- `run_supabase_migrations` (`scripts/deploy-vm.sh`) retries a phase only on `deadlock detected`:
-  three attempts, 10 s apart (`PROCHARTS_MIGRATION_DEADLOCK_RETRY_SECONDS`), safe because every
-  file is replayable.
+- `run_supabase_migrations` (`scripts/deploy-vm.sh`) retries a phase on `deadlock detected` or
+  `canceling statement due to lock timeout`: three attempts, 10 s apart
+  (`PROCHARTS_MIGRATION_RETRY_SECONDS`), safe because every file is replayable. 025's statement
+  timeout is not retried.
 
 ## Known gaps and open items
 

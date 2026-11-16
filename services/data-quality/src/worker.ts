@@ -219,6 +219,13 @@ export class QualityWorker {
 
   private historyTurn = 0;
 
+  /**
+   * Per symbol, the start of the candle audit whose quote audit last completed or found the symbol
+   * held. One entry per audited stock, so the stock catalogue bounds it. A restart empties it, so a
+   * symbol audited within the interval before the restart can be audited once more.
+   */
+  private readonly quoteCheckedAt = new Map<string, number>();
+
   private async auditCandles(): Promise<boolean> {
     const turn = this.historyTurn++ % 4;
     const mode = turn === 3 ? 'history' : 'tail';
@@ -305,7 +312,7 @@ export class QualityWorker {
         reason: 'concurrent-change',
         conflict: outcome.details.conflict ?? null,
       });
-      await this.auditSeriesQuote(job);
+      await this.auditSeriesQuote(job, started);
       return;
     }
     // Rows the provider serves invalid stay on record as their own kind, even on a history step that
@@ -351,7 +358,7 @@ export class QualityWorker {
         series: auditJobKey(job),
         ...disputes,
       });
-    await this.auditSeriesQuote(job);
+    await this.auditSeriesQuote(job, started);
   }
 
   /** Every stock series against itself across intervals; see `lake-consistency.ts`. */
@@ -438,7 +445,16 @@ export class QualityWorker {
     return true;
   }
 
-  private async auditSeriesQuote(job: AuditJob): Promise<void> {
+  /**
+   * A daily stock's quote audit after its candle audit, at most once per `recheckMs`.
+   *
+   * A quote's baseline changes once a session. The interval is counted between candle audit
+   * starts. A healthy or repaired series' ordinary recheck and a session census promotion start
+   * its candle audits at least `recheckMs` apart, so they always reach the quote. Turns that come
+   * sooner skip it: the live lane's, which re-audits a charted series every 15 to 25 seconds, a
+   * failed or concurrent-change audit's backoff retries, and a forced re-queue.
+   */
+  private async auditSeriesQuote(job: AuditJob, candleStartedAt: number): Promise<void> {
     if (
       !this.config.quoteAuditEnabled ||
       this.controller.signal.aborted ||
@@ -450,6 +466,8 @@ export class QualityWorker {
     ) {
       return;
     }
+    const checkedAt = this.quoteCheckedAt.get(job.symbol);
+    if (checkedAt !== undefined && candleStartedAt - checkedAt < this.config.recheckMs) return;
     try {
       // A held symbol is not asked again. Reading the hold proves this worker reaches its database
       // for the symbol, so it also recovers the symbol's worker failure.
@@ -458,6 +476,8 @@ export class QualityWorker {
         (await this.auditQuotes([job.symbol], QUOTE_NOT_QUOTED_COOLDOWN_MS))
       ) {
         await resolveQualityIssues(this.db, [`service:quote-worker:${job.symbol}`]);
+        // Only after the recovery is written: a failure here must be retried on the next turn.
+        this.quoteCheckedAt.set(job.symbol, candleStartedAt);
       }
     } catch (error) {
       if (this.controller.signal.aborted) return;

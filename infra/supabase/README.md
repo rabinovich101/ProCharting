@@ -83,6 +83,46 @@ complete and retire the repair first or put the compatible follow-up in the
 post-market-data phase. Use all-phase `migrate` only for a fresh/local runtime
 with no older writer still polling.
 
+`procharting_internal.applied_migrations` stores the SHA-256 of each applied
+file, written once its phase and the PostgREST schema reload have succeeded; a
+failed phase records nothing. `migrate` runs a phase from its first file that is
+missing from that table or has changed, to the end of the phase, and skips the
+files before it. So a new file runs alone only when it sorts after every file of
+its phase: give it the next number. A new file numbered lower, a renamed file or
+an edited one runs again with every later file of its phase.
+
+Every file must stay replayable, because it runs again against the current
+schema after an edit of it or of an earlier file, after a failed phase (its
+retry and the next deploy run every unrecorded file, including files and
+statements that succeeded before the failure), and in a forced run
+(`PROCHARTS_MIGRATION_FORCE=1`, or `PROCHARTS_SUPABASE_MIGRATIONS=force` for a
+deploy), which runs every file of the phase.
+
+Each file runs with `lock_timeout` set to 5 s (`PROCHARTS_MIGRATION_LOCK_TIMEOUT`).
+A statement waiting for ACCESS EXCLUSIVE queues every later statement on its
+table, readers included (one waiting for SHARE queues the writers), so a lock it
+cannot get in time fails the phase instead. `scripts/deploy-vm.sh` runs such a
+phase again, up to three attempts, unless the run was forced. The timeout bounds
+waiting, not holding: guard DDL by the catalog, and add a constraint `NOT VALID`
+before `VALIDATE`, as 048, 049 and 053 do. A `CREATE INDEX CONCURRENTLY` must set
+its own `lock_timeout` (or 0): it waits for every older transaction, and one
+cancelled by the timeout leaves an invalid index that `if not exists` then skips
+forever, so drop an invalid leftover by catalog check before building, as 038
+does.
+
+Before the ledger, the runner re-ran every file of a phase whenever any file
+changed, and kept one fingerprint per phase in
+`procharting_internal.migration_phase_fingerprints`. A phase with no
+`applied_migrations` row imports that fingerprint: the files whose prefix
+reproduces it are recorded in one statement without running, and only newer
+files run. `infra/supabase/scripts/phase-fingerprint-runner.sh.txt` is a
+byte-for-byte copy of the old runner for this; it is hashed, never run. A
+fingerprint that matches no prefix stops the phase with nothing run: record the
+files the database has applied in `applied_migrations` rather than forcing a
+replay of the whole phase on a live database.
+`scripts/tests/supabase-migration-runner.test.sh` covers the ledger, the import
+and the lock timeout against a real PostgreSQL.
+
 The wrapper always layers `docker-compose.auth-policy.yml` after the generated
 upstream Compose files. Use this wrapper for lifecycle operations; invoking
 `runtime/run.sh` or `docker compose` directly omits the project-owned Auth

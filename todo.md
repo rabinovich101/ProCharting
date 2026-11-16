@@ -19258,6 +19258,162 @@ ask the owner before building a 202 answer or precomputing more windows. Branch
       (a period nobody has used, no narrowing) must answer 200, or 202 and then 200 on a poll, never
       503. The scanner log must show no `abandoned` line for it.
 
+# Data quality: a charted symbol's quote is audited once per recheck, not every 20 s (2026-11-15)
+
+Found while verifying #723: HON alone logged about 150 `quote_audit` warns an hour, against at most
+3 for any other symbol.
+
+- [x] Find what re-claims `stocks:HON:1d:tail` every 15 to 25 seconds.
+- [x] Find why HON's snapshot has no `previousCloseTime`.
+- [x] Fix: a per-symbol interval on the per-series quote audit (`auditSeriesQuote`, `worker.ts`).
+- [x] Tests: two worker tests; a live-claim reproduction against PostgreSQL.
+- [x] Docs: data-quality README, `market-data-lake.md`, the ARCHITECTURE index, the data-quality
+      feature map.
+- [ ] Production after deploy: data-quality's snapshot requests for HON and VRT fall from about
+      70 to about 2 per 30 minutes while their charts stay open.
+
+## Review
+
+- **Cause of the cadence.** HON's daily chart is open. market-data logs
+  `GET /candles?venue=stocks&symbol=HON&interval=1d&limit=10&refreshTail=true` every 10 s from two
+  or three SSE relay streams: 264 to 946 an hour since the container started at 06:29:54Z (its
+  logs reach no further back). Each poll writes a live claim, so `prioritizeActiveSeries` (every
+  10 s) pulls the series' tail job forward once its `checked_at` is 15 s old. The candle audit runs
+  every 15 to 25 s, healthy and unlogged, and `auditSeriesQuote` ran after every one of them.
+- **Not HON-specific.** Caddy, 30 minutes of data-quality's `ProCharting/1.0` snapshot requests:
+  HON 72, VRT 66, the sentinel batch 6, every other symbol at most 2. VRT's daily chart is streamed
+  too (170 polls); its audits are healthy, so it logged nothing.
+- **Why HON warns.** HON went ex-dividend on Friday 2026-11-13 ($0.70). Yahoo's official previous
+  close is 222.75 = 223.45 (the 11-12 raw close) − 0.70, so the snapshot route's documented rule
+  leaves `previousCloseTime` null and the audit ends `snapshot_provenance_unavailable`. MMM shows
+  the same (186.24 − 0.78 = 185.46); GE, with no dividend, is dated. Not a defect: the audit
+  compares unadjusted closes, and the time is dated again once Monday's session trades. HON was
+  not a repeater on 2026-11-14, which fits a chart opened later; the logs no longer reach back to
+  show it.
+- **Fix.** The worker keeps, per symbol, the start of the candle audit whose quote audit last
+  completed. It skips the quote audit until `DATA_QUALITY_RECHECK_MS` (15 min) has passed between
+  candle audit starts. A healthy or repaired series' ordinary recheck (`next_check_at` is the
+  completion plus the recheck) and a census promotion (`checked_at` older than the recheck) start
+  its audits at least that far apart, so they always reach the quote. Sooner turns skip it: the live
+  lane's, a failed or concurrent-change audit's backoff retries (30 s doubling), and a forced
+  re-queue. A failed or refused quote audit starts no interval. The check comes before the hold
+  read, so no database work runs inside the interval. Unchanged: the live lane itself (by design;
+  each candle audit is a Yahoo 8-day chart request plus Alpaca calendar and SIP requests), the #723
+  hold, and the snapshot route.
+- **Verification.**
+  - data-quality `npm test`: 103 tests, 0 failures, 14 skipped (database-gated). `tsc` clean.
+  - Mutation check: without the interval check, the new live-lane test fails (4 quote audits, not 3).
+  - Reproduction, 80 s each, against a tmpfs `postgres:16` with migration 037, the real claim,
+    priority and completion SQL, stub audits, and a live HON claim refreshed every 10 s. Before
+    (worker at 6fea5bd0): 4 candle audits and 4 HON quote audits, at 0, 20, 40 and 60 s. After:
+    the same 4 candle audits and 1 HON quote audit.
+  - No browser run: the change is inside the data-quality worker, with no app route or UI change.
+    The production Caddy and log counts after deploy are the end-to-end check.
+
+# Migrations: a deploy runs only new or edited files, each with a 5 s lock timeout (2026-11-15)
+
+## Ask
+
+Find why re-applying `006_market_data_candles.sql` in PR #720's deploy took 16.5 minutes, what it
+blocked in production, and change the migration replay so it neither takes strong table locks nor
+waits without a bound. Branch `claude/quirky-heyrovsky-793611`.
+
+## Checklist
+
+- [x] Time 006 per statement: Deploy VM log command tags (run 43683666754) and
+      `pg_stat_statements`, which the 06:00 UTC reboot reset at 06:01:36.
+- [x] Name the lock holder (`pg_stat_statements`) and measure user impact: Caddy log (URI, status,
+      duration only), the health API's app logs, the scanner container log, with the previous
+      day's post-reboot window as the control.
+- [x] Reproduce on a disposable PostgreSQL with the old runner: a 30 s reader of `market_candles`,
+      a forced replay, a third session's `select` queued behind the waiting ALTER.
+- [x] Runner (`infra/supabase/scripts/supabase.sh`): per-file ledger
+      `procharting_internal.applied_migrations`; a phase runs from its first new or edited file;
+      `lock_timeout` 5 s per file (`PROCHARTS_MIGRATION_LOCK_TIMEOUT`); one-time import of the
+      phase-replay fingerprints by prefix search over `phase-fingerprint-runner.sh.txt`, a verbatim
+      copy of the old runner; a fingerprint that matches no prefix stops the phase.
+- [x] Deployer (`scripts/deploy-vm.sh`): retry a phase on `canceling statement due to lock
+      timeout` as well as `deadlock detected`, never on a statement timeout
+      (`PROCHARTS_MIGRATION_RETRY_SECONDS`, renamed from `..._DEADLOCK_RETRY_SECONDS`).
+- [x] Tests: `deploy-vm.test.sh` (ledger decisions, import, mismatch, retries, production's two
+      fingerprints); new `scripts/tests/supabase-migration-runner.test.sh` against a real
+      PostgreSQL, added to CI.
+- [x] Docs: `infra/supabase/README.md`, `deploy-and-infra.md` (Migrations, release steps 6 and 8),
+      `market-data-lake.md`, the ARCHITECTURE index.
+
+## Review
+
+- **What waited.** The phase-replay runner re-ran all 52 pre-market-data files whenever any file
+  changed. PR #720 added 053, so 006 ran again at 06:10:48:
+  - `create index if not exists market_fetch_windows_recent_idx`: 90.1 s (06:10:49 to 06:12:19).
+    007 drops that index, so every replay rebuilt it under SHARE, which blocks every write to
+    `market_fetch_windows`. Earlier replays spent 20 to 137 s on it.
+  - `alter table public.market_candles enable row level security`: 906.3 s waiting for ACCESS
+    EXCLUSIVE (06:12:19 to 06:27:25), although RLS was already on.
+- **Holder.** The scanner's two inserts into `scanner_refresh_queue` that read `market_candles`:
+  `enqueueStaleSeries`, its startup sweep that groups the whole lake (1 call, 1,337.9 s, about
+  06:05:07 to 06:27:25 on the cold disk), and `enqueueSessionBarRefreshes` (up to 1,184.6 s).
+  The ALTER got its lock when they ended.
+- **Contributing cause.** The VM reboots at 06:00 UTC; PR #720 merged at 06:02 and its migrations
+  started at 06:10, inside the post-reboot cold-disk window.
+- **Users.** Every new statement on `market_candles` queued behind the waiting ALTER.
+  - `/api/ready`: 12 of 12 probes answered 503 after 3 s from 06:11:38 to 06:26:42, then 200 at
+    06:27:54. The same window on 2026-11-14 (reboot, no migration) was 200 throughout.
+  - It began at 06:11:26, during the index rebuild, before the ALTER waited: lake writes to
+    `market_fetch_windows` blocked and the lake pool ran out ("timeout exceeded when trying to
+    connect" for HON 1d at 06:11:26 and 06:21:28).
+  - Charts: HON 1d answered 502 after 5.01 s at 06:16:14 and the retry was aborted at 06:17:07.
+    These were the only candle requests in the window (Sunday morning).
+  - Not caused by the migration: scanner scans abandoned from 06:05 to 06:21 (the same as the
+    previous morning), and the `/api/stocks/snapshots` 502s (steady before, during and after;
+    fixed by #721 and #723).
+- **Why a lock timeout alone is not enough.** It bounds waiting, not holding: the index rebuild
+  held its lock while it worked. Skipping applied files removes both.
+- **Fix.** A deploy runs only new or edited migration files, each statement waiting at most 5 s
+  for a lock. The first deploy imports production's phase fingerprints and runs nothing.
+- **Postgres logs.** `log_min_messages = fatal` (command line) and `log_lock_waits = off`, so the
+  Postgres log records no statement or lock timeouts.
+
+- **Review (5 read-only reviewers, each finding checked by a skeptic; the Postgres-locking lens was
+  cut off by the usage limit).** Fixed:
+  - The import wrote one ledger row per `docker exec`; an interrupted import left a prefix and
+    the next deploy replayed the rest of the phase, 006 included. All rows are now one statement.
+  - The mismatch error named `PROCHARTS_MIGRATION_FORCE`, which `deploy-vm.sh` overwrites. It now
+    names both controls, says forcing replays the whole phase, and points to recording by hand.
+  - A forced run is no longer retried: every attempt repeated every file (006's rebuild, 025's
+    sweep).
+  - The real-PostgreSQL reader usually arrived before the ALTER queued, so its check tested
+    nothing. It now waits until the ALTER is waiting and checks 1 to 5 s against a 4 s timeout.
+  - New stub tests: production's first deploy (52 + 1 recorded, nothing run), a failed import
+    records nothing, a non-default lock timeout reaches psql for every file, a forced run is not
+    retried.
+  - Docs: a new file runs alone only when it sorts last in its phase; failed attempts re-run
+    files too; a forced deploy runs 025's lake sweep; `CREATE INDEX CONCURRENTLY` needs its own
+    `lock_timeout` (an invalid index otherwise survives `if not exists`); three stale passages in
+    `scanner-engine.md`, `runbooks/data-quality.md` and `runbooks/scanner-fundamentals-bloat-reclaim.md`.
+  - Not changed: 021's comment about the old runner. Editing an applied migration now re-runs it
+    and every later file.
+- **Verification.** `deploy-vm.test.sh` (macOS bash 3.2) and `supabase-migration-runner.test.sh`
+  (postgres:15-alpine on tmpfs) pass. Mutation: with the per-file `lock_timeout` set to 0 the real
+  test fails ("Expected the new file to fail on its lock timeout"). A dry run on a disposable
+  database holding production's two fingerprints recorded 52 + 1 files and ran none while a 30 s
+  transaction held `market_candles`; a later ACCESS EXCLUSIVE file failed at 5 s and a concurrent
+  reader waited 4.55 s.
+
+- [ ] After this PR deploys: the Deploy VM log must show "Recorded 52 pre-market-data migrations
+      from the phase-replay fingerprint without running them", the same for 1 post-market-data
+      migration, and no `Applying 001`. Then delete `phase-fingerprint-runner.sh.txt`, the import,
+      the fingerprint pin and import cases in `deploy-vm.test.sh`, and the import cases in
+      `supabase-migration-runner.test.sh`; drop `procharting_internal.migration_phase_fingerprints`
+      one release later.
+- [ ] Scanner: `enqueueStaleSeries` (`services/scanner/src/db.ts`) groups the whole of
+      `market_candles` at every start. After the daily reboot it ran 22 minutes, holding ACCESS
+      SHARE on the lake (any DDL waits) and pinning vacuum's horizon.
+- [ ] A forced deploy (`PROCHARTS_FORCE_DEPLOY=1`) still re-runs 006's index rebuild under SHARE
+      and 025's lake sweep.
+- [ ] Postgres logs no ERRORs (`log_min_messages = fatal`) and no lock waits; consider
+      `log_lock_waits = on` so the next stall names its holder.
+
 # Data quality: stuck and never-started stock 1d history walks (2026-11-15)
 
 Session `intelligent-clarke-300c1e`, for the listing inception marker (#720) and the owner's "Fix

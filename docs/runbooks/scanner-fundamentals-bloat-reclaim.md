@@ -19,8 +19,9 @@ but keeps the pages, and a sequential scan still reads all of them. Only a table
 space: `VACUUM FULL` (blocking, proven here on 2026-09-21) or `pg_repack` (mostly online, only if
 the extension and its client are installed).
 
-Never put either one in a migration. The runner replays the migration phase whenever any migration
-changes, and a blocking rewrite there would hold every deploy.
+Never put either one in a migration. A blocking rewrite there would hold the deploy that adds it,
+and again every deploy that re-runs the file: an edit of an earlier file, a failed attempt, or a
+forced deploy.
 
 ## Order
 
