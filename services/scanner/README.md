@@ -97,6 +97,8 @@ current bar rather than the projected tip.
 Statement-level triggers on `market_candles` (migration 021) enqueue the exact series a candle write
 touched. The worker drains that queue with `FOR UPDATE SKIP LOCKED`, so more than one worker or
 replica can run without coordinating. The data-quality service also audits readiness and requeues missing work.
+A change to a stock's or index's daily listing-inception marker changes no candle, so a row-level
+trigger on `market_ingestion_state` (migration 054) queues that symbol's `1d`, `1w` and `1M` series.
 
 The queue coalesces on the series primary key, and inherits a useful property of `upsertCandles`'
 `is distinct from` guard: a byte-identical rewrite of the forming candle appears in no transition
@@ -173,7 +175,17 @@ the symbol returns.
 `strict: true` — the export and MCP paths — refuses anything an interactive scan reports as
 incomplete. An export that quietly dropped a condition would look complete and be wrong. Permanent
 gaps are not incomplete and are disclosed in both modes: old fundamentals, an interval a symbol has
-no series for, an anchor or price window that opens before a symbol's stored history.
+no series for, a price window that opens before a symbol's listing, a VWAP anchor that opens before
+a weekly, monthly or intraday series' stored history.
+
+A price window counts as opening before the listing only when the series is current and the lake's
+listing-inception marker proves that its stored daily history reaches the listing
+([market-data-lake.md](../../docs/architecture/market-data-lake.md#listing-inception-marker)).
+Without that proof these are incomplete, and strict scans refuse them: a price window that opens
+before the first stored daily candle, All-time levels (the snapshot writes them only for a series
+whose history reaches the listing), and a daily VWAP anchor other than Earnings with no value on a
+row whose `FROMLISTING` is 0. For a listing from before 1970 the marker never gives that proof, so
+it never has All-time levels.
 
 ## Configuration
 

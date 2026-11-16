@@ -272,22 +272,85 @@ for "consolidation" finds it).
       - an oversized request waiting; one pool connection left free; rounds cached before a
         failure; a failure nobody waits on logged.
     - `scan.test.mts`: the budget is shared with custom SNR levels.
-    - `price-extremes-postgres`: the history probe is a backward index scan under a `Limit`.
+    - `price-extremes-postgres`: the history probe is a backward index scan under a `Limit`. Where
+      no stored candle reaches a window's opening, the read adds one primary-key lookup of the
+      listing-inception marker (`market_ingestion_state`) per window and, only where the marker
+      could prove inception, one forward index entry for the series' first stored candle ("the
+      first-candle probe reads one index entry, and not for a deep series"). Only these local
+      plans pin the shapes; there is no production measurement yet.
   - **Live:**
     `GET /api/scanner?assets=stocks&filters=[{"field":"percentOffHigh","operator":"lte","value":"50","length":"37D"}]`,
     with a period nobody has used, answers 200, or 202 and then 200 on a poll. The scanner log has
     no `abandoned` line for it.
-  - **Presets.** Precomputed windows (1M, 3M, 6M, 52W, All) do not read candle ranges per scan; a
-    row the snapshot left without the window's levels costs one or two index probes.
-- **Young listings (New high, New low and Price range alike):** a listing whose stored daily history
-  starts after the window opens is left out, never "incomplete". The notice reads `The stored
-  daily history of N of M candidates starts after the 30D window opens, so these conditions cannot
-  match them.` (quiet notice box, no `Incomplete results` bar, footer `All results loaded`), and a
-  CSV/PDF export or `scan_market` of the screen succeeds. A stale or missing latest daily bar
-  still shows `Price high/low data (…) is unavailable …` and strict calls answer 503 with that
-  sentence only. Service proof: `services/scanner` `custom-price-extremes`, `scan` (strict),
-  `price-extremes-postgres` and `session-bars-postgres` tests; a live check needs a scanner
-  service over a database holding one listing younger than the window.
+  - **Presets.** Precomputed windows (1M, 3M, 6M, 52W, All) do not read candle ranges per scan. A
+    row the snapshot left without a 1M, 3M, 6M or 52W window's levels costs the history probe and,
+    where no stored candle reaches the opening, the newest-candle probe, the marker lookup and at
+    most one first-candle read. `All` has no opening instant, so a row without All-time levels is
+    never asked (see All-time levels below).
+- **Young listings (New high, New low and Price range alike):**
+  - **Rule.** For a custom window, or a 1M, 3M, 6M or 52W preset the snapshot left without levels,
+    a series with no stored daily candle at or before the window's opening is left out, never
+    "incomplete", only when it is current (its newest stored candle is the row's own bar, or a
+    session bar folds over it) and its stored daily history reaches inception by the lake's
+    [listing-inception marker](../../../../docs/architecture/market-data-lake.md#listing-inception-marker):
+    its first stored candle equals `history_start_time`, or lies within one day (inclusive) either
+    side of `first_trade_time`.
+  - **Notice.** `N of M candidates listed after the 30D window opened, so these conditions cannot
+    match them.` (quiet notice box, no `Incomplete results` bar, footer `All results loaded`), and
+    a CSV/PDF export or `scan_market` of the screen succeeds.
+  - **Incomplete.** Every other series without a candle at the opening shows `Price high/low data
+    (…) is unavailable …`, and strict calls answer 503 with that sentence only: a long-listed
+    series the lake never deepened, one with no marker, one whose only marker is a stale
+    `history_start_time` (no longer the first stored candle), a listing from before 1970 (negative
+    `first_trade_time`, even with a verified history start), and a stale or absent series. A marker
+    change reaches a cached window after the cache's 30 s TTL, or up to 5 minutes while a pending
+    scan holds it for its polls.
+  - **Service proof** (`services/scanner` tests):
+    - `listing-inception`: the reader contract (a day either side of the first trade, a verified
+      start only while it is the first stored candle, never before 1970 or without a marker).
+    - `custom-price-extremes`: "a listing younger than a custom window is excluded, not
+      incomplete", "a current series the lake has not proven to start at its listing stays
+      incomplete".
+    - `scan` (strict): "a listing younger than the window never refuses a strict export",
+      "a long-listed series the lake never deepened refuses a strict export".
+    - `price-extremes-postgres`: "only a series the lake proves listed inside the window is young;
+      the rest stay incomplete".
+    - `session-bars-postgres`: "a listing younger than the window is current only while the bar
+      folds".
+  - **Live.** Needs a scanner service over a database holding one listing younger than the window
+    whose `1d` `market_ingestion_state` row carries a marker that proves inception (migration 053);
+    without one, the listing reads as incomplete. Read-only production baseline, 2026-11-15 10:20Z:
+    1,640 of 24,637 stock 1d series and 0 of 12 index series had a marker. Of 3,135 scanner 1d rows
+    with no 52W reading, 217 were marked and 152 of those reach inception. Of the 65 that do not,
+    about 45 are long-listed symbols stored only from Nov 2026 (VRTC, LOGQ, MSHE) and about 15 are
+    young listings whose Yahoo first-trade date is days to weeks after the first bar Yahoo serves.
+  - **Not covered.** Nine sparse OTC series (AHCTS, AHSRS, AOTTS, DPFD, IEMIF, ISPFF, ISXAF, NXRA,
+    SSGUF) whose 30D window has no stored candle but whose session bar folds over the newest one
+    stay incomplete; that fold is handled separately. No measured case backs the contract's
+    after-side tolerance (a first stored candle a day after Yahoo's claim). The S/R levels'
+    `history_complete` rule (`selectSupportResistanceCandleTails`) does not read the marker: it
+    treats stored daily history as complete.
+- **All-time levels (`High.All`/`Low.All`):** the snapshot writes them only for a daily series whose
+  stored history reaches inception. The scan never asks the lake about `All`, so a row without them
+  is incomplete for an All-time chip, and a strict scan refuses. A pre-1970 listing therefore never
+  gets them, and a strict `New high All` over a universe that includes one refuses; whether that
+  should change for pre-1970 listings is an open question with the owner.
+  - **Marker refresh.** Migration 054's trigger `market_ingestion_state_inception_scanner_enqueue`
+    queues a symbol's 1d, 1w and 1M snapshot refreshes (those with a `market_ingestion_state` row)
+    when a stock's or index's daily `first_trade_time` or `history_start_time` changes, and
+    resets a claim's lease as the candle triggers (021) do. A marker write changes no candle, so the
+    candle triggers do not queue it.
+  - **Rebuild.** `Price high/low data is still being calculated for N symbols.` counts only rows
+    whose extremes are withheld (versions outside `SCANNER_ACCURATE_EXTREME_VERSIONS`), so the
+    `scanner-v14` rebuild does not make a strict scan with a preset chip refuse. `scanner-v13` rows
+    keep serving their levels, All-time ones possibly from a shallow history, until recomputed.
+  - **Service proof:** `snapshot-worker` ("a daily history the lake has not proven to start at the
+    listing has no All-time levels"), `scan` ("an additive rebuild keeps serving preset extremes to
+    a strict scan"), and `SCANNER_INCEPTION_REFRESH_TEST_DATABASE_URL=… npm test`, which runs
+    `inception-refresh-postgres.test.mts` on an empty database: a new first trade queues the daily,
+    weekly and monthly snapshots; a verified history start queues only when the start moves; candle
+    bookkeeping, other intervals and other venues queue nothing; a claimed series is raised again,
+    as a new candle raises it; a replay keeps the same trigger.
 
 ## Two-hour timeframe
 
@@ -482,7 +545,9 @@ open, high, low and change.
 `scanner-vwap`: `Add filter` → `Volume-Weighted Average Price (VWAP)`. The filter screens the VWAP,
 its Upper Band or its Lower Band on (H + L + C)/3 with the chart study's anchor and band settings.
 Snapshot keys: bare `VWAP` (Session), `VWAP.sd`, `VWAP@<W|M|Q|Y|10Y|100Y|E>`, `VWAP.sd@<…>`,
-plus the `VWAPOK` readiness marker (`scanner-v12`).
+plus the `VWAPOK` readiness marker (`scanner-v12`) and, on daily rows only, `FROMLISTING`
+(`scanner-v14`): 1 when the stored daily history reaches inception (see Young listings under
+[Price range](#price-range)), 0 when the lake has not proven it.
 
 - **Run:** `rtk pnpm --dir app/procharts exec playwright test tests/e2e/scanner.spec.ts -g "VWAP" --trace on`.
   Two cases. The AAPL mock row carries `VWAP: 205`, `VWAP@Y: 190` and `VWAP.sd@Y: 5`, and the real
@@ -518,22 +583,42 @@ plus the `VWAPOK` readiness marker (`scanner-v12`).
     browser's layout cache); with no VWAP on the chart it opens on the defaults.
   - Service warnings shown above the results: `Anchored VWAP values are being calculated for N of M candidates…`
     while the v12 rebuild runs (strict exports refuse), and one
-    `VWAP <Anchor> <tf> has no value for N of M candidates: …` per chip whose rows cannot reach
-    the anchor; Earnings on indices has its own sentence.
+    `VWAP <Anchor> <tf> has no value for N of M candidates: …` per chip whose computed rows cannot
+    reach the anchor (weekly, monthly and intraday history, or no known earnings date); Earnings on
+    indices has its own sentence.
+  - A daily chip's computed row (`VWAPOK` 1) with no value and `FROMLISTING` 0 waits on the lake:
+    it is incomplete, not "cannot match", and the scan warns `Anchored VWAP values need daily
+    history the lake does not hold yet for N of M candidates. Results are incomplete.` Strict
+    exports and MCP `scan_market` refuse. Earnings is left out of this rule, because a missing
+    release date looks the same and is permanent.
 - **Service tests:**
   - `rtk proxy node --experimental-strip-types --test services/scanner/tests/vwap-snapshot.test.mts services/scanner/tests/snapshot-worker.test.mts services/scanner/tests/scan.test.mts services/scanner/tests/snapshot-keys.test.mts`:
     key writing, honest absence on every tail length, the Earnings report bar on daily, weekly
-    and monthly bars, the 1w/1M completeness rule (including the ^GSPC case), readiness warnings
-    and the pinned key set. `vwap-snapshot.test.mts` also checks the chart engine and the writer
+    and monthly bars, the completeness rule below, readiness warnings and the pinned key set (with
+    `FROMLISTING`). `vwap-snapshot.test.mts` also checks the chart engine and the writer
     restart Earnings on the same weekly and monthly bar.
+  - The completeness rule: a tail counts as the whole history, so its first bar opens every VWAP
+    period, only when the daily series reaches inception. On 1d that alone decides, and the row
+    writes `FROMLISTING`; 1w/1M also need a tail shorter than its read limit whose first bar falls
+    in the first daily bar's week or month (including the ^GSPC case). Cases in
+    `snapshot-worker.test.mts`: "a daily history the lake has not proven to start at the listing has
+    no All-time levels", "a weekly tail is the whole history only while the daily one reaches the
+    listing"; in `scan.test.mts`: "a computed daily row whose history the lake has not proven waits
+    on the lake".
+  - Migration 054 re-queues a series' 1d, 1w and 1M snapshots when its marker changes; its
+    Postgres test is under All-time levels in [Price range](#price-range).
   - `rtk pnpm --dir app/procharts run test:scanner-vwap` (query validation, identity, band
     evaluation) and `rtk pnpm --dir app/procharts run test:scanner-vwap-mcp` (`scan_market`
     passes `vwapOptions` and rejects bad ones).
   - `services/data-quality` `scanner-audit` tests count `VWAPOK` as a readiness marker.
 - **Live parity:** run the local scanner service (see [data-quality operations](data-quality.md)),
-  let the snapshot worker rebuild rows to `scanner-v12` or later, then compare `POST /scan` result sets
-  with values recomputed from the lake's candles. Decade and Century depend on how far the
-  lake's daily history reaches; the local lake starts most daily series in 2021.
+  let the snapshot worker rebuild rows to `scanner-v14` or later, then compare `POST /scan` result sets
+  with values recomputed from the lake's candles. A daily row from before `scanner-v14` may hold
+  Decade, Century or Year values accumulated from a shallow series' first stored bar, which are
+  wrong. Decade and Century depend on how far the lake's daily history reaches and on the marker:
+  on a daily row, a calendar period that opens before the first stored bar has a value only at
+  `FROMLISTING` 1, and at 0 a daily chip on it waits on the lake. The local lake starts most daily
+  series in 2021.
 - **Theme and width:** check the dialog in dark and light and at 390px; the gallery reference is
   `design/gallery/components/scanner-vwap-editor.html`.
 

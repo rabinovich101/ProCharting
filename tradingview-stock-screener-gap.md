@@ -172,14 +172,14 @@ responses. Sizes are for one working session, tests and docs included.
 
 ## Parity defects in shipped fields
 
-Found while verifying the items above. None is fixed yet.
+Found while verifying the items above. The All-time row is partly fixed; the others are not.
 
 | Field | Defect | Evidence |
 |---|---|---|
 | `enterpriseValue` | Fetches `enterprise_value_fq` (quarter-end); TradingView's column is `enterprise_value_current` | AAPL 4,198B vs 5,000B; MSFT 2,828B vs 3,885B. One string, same path |
 | `totalRevenue`, `grossProfit`, `netIncome` | Unsuffixed columns are fiscal-year; TradingView's Income statement columns show TTM | AAPL revenue 416.16B vs 466.82B TTM. TradingView's preset bands use FY, and switching changes values in saved screens, so this needs a decision |
 | `performance1y`, `performance6m` | TradingView falls back to since-inception for young listings; ours returns nothing | GOOGN 6M = Y = 5Y = All upstream |
-| `newHigh` / `newLow` "All time" | Reads the lake's history, not the listing's | Symbols backfilled from 2021 can report false all-time highs |
+| `newHigh` / `newLow` "All time" | All-time levels are written only for a series whose stored daily history reaches listing inception (the lake's [listing inception marker](docs/architecture/market-data-lake.md#listing-inception-marker)), never for a pre-1970 listing. A row without them is incomplete for the chip, and a strict scan refuses | 2026-11-15: 1,640 of 24,637 stock daily series had a marker (5 of them pre-1970), and 0 of 12 index series. A series with no marker never reaches inception |
 | `volumeChangePercent` | Yahoo's volumes differ slightly from TradingView's | JPM, KO, TSLA, AMZN within 0.05 points on the same session |
 
 ---

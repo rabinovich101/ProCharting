@@ -26,7 +26,8 @@ An API pod builds none of the financials clients.
   registries `scanner_trendline_settings` (031/032), `scanner_proscript_signals` (035),
   `scanner_volume_zone_settings` (036); `044` the `financials_*` tables; `045` the quote and Yahoo
   sources (`financials_source_status`, `financials_source_failures`, three run counters); `047`
-  `scanner_session_bars` ([Session bars](#session-bars)).
+  `scanner_session_bars` ([Session bars](#session-bars)); `054` a refresh trigger on
+  `market_ingestion_state` ([Refresh queue](#refresh-queue-and-snapshot-worker)).
 - Endpoints (`server.ts`): dependency-free `/live`, `/health` (schema and leadership),
   `/coverage?venue=`, `POST /scan`, `/symbols`, `/symbols/classification`, `/financials?symbol=`.
   The browser service keeps cancelled or malformed responses out of React row updates; malformed
@@ -105,8 +106,19 @@ select a.state, left(a.query, 60) from pg_locks l join pg_stat_activity a using 
   rest flatten into it (`Stoch.K_5_3_3`); these are TradingView's column names, so a value means
   what a TradingView scan means. Anchored VWAPs use `@` (`VWAP@Y`), and `VWAPOK` separates a row not
   yet rebuilt from history too short for the anchor. `scannerIndicatorColumn()` gives writer and
-  matchers most keys; base keys, `MACD.signal`/`MACD.hist` and `VWAPOK` are literals or shared
-  constants. `previous_values` lags a bar.
+  matchers most keys; base keys, `MACD.signal`/`MACD.hist`, `VWAPOK` and `FROMLISTING` are literals
+  or shared constants. `previous_values` lags a bar.
+- `FROMLISTING` (`SCANNER_FROM_LISTING_KEY`), on `1d` rows only: 1 when the stored daily history
+  reaches listing inception ([Eligibility](#price-extremes-and-performance-columns)), 0 when the
+  lake has not proven it. `isCompleteVwapHistory` requires inception on every interval, so without
+  it a VWAP period opening before the first stored bar has no value
+  ([indicators.md](indicators.md#scanner-vwap-filter)). A daily VWAP chip on a computed row
+  (`VWAPOK` 1) with no value and `FROMLISTING` 0 is incomplete, not unmatchable: the scan warns
+  "Anchored VWAP values need daily history the lake does not hold yet for N of M candidates.
+  Results are incomplete." and strict scans refuse. Earnings is left out: a missing release date
+  looks the same and is permanent. Weekly, monthly and intraday rows carry no `FROMLISTING`; their
+  missing values keep the "VWAP … has no value for N of M candidates: … The condition cannot match
+  them." disclosure.
 - Settings are the chart's shipped defaults (`INDICATOR_DEFINITIONS`), so a hit is the event the
   chart draws; changing one is a `SCANNER_ALGO_VERSION` bump. MACD is stored at 12/26/9 only.
 - Indexed scalars are GENERATED from `values`, so they cannot drift. `atrPercent` has no stored
@@ -125,7 +137,7 @@ monthly tiers need more daily history than a request reads) are precomputed per 
 
 ## Algo versions and rebuilds
 
-`packages/scanner-core/src/version.ts` owns `SCANNER_ALGO_VERSION` (`scanner-v13`) and
+`packages/scanner-core/src/version.ts` owns `SCANNER_ALGO_VERSION` (`scanner-v14`) and
 `scannerCompatibleAlgoVersions`; reads accept only compatible versions.
 
 - Bump on any change that can move a value **and on a purely additive key**: `enqueueStaleSeries`
@@ -135,6 +147,10 @@ monthly tiers need more daily history than a request reads) are precomputed per 
 - `rows.ts` gates by writing version: extremes need `SCANNER_ACCURATE_EXTREME_VERSIONS`, `Candle.*`
   needs `SCANNER_ACCURATE_CANDLESTICK_VERSIONS`. A bump that leaves those families alone must add
   its version to both lists, or New high/New low or every pattern filter goes dark for the rebuild.
+  `BaseRowsResult.upgrading` counts only rows whose extremes are withheld, so a bump that keeps the
+  previous version in the extremes list does not raise it. While it is above zero, a scan with a
+  preset extreme chip (52W/1M/3M/6M/All) warns "Price high/low data is still being calculated for
+  N symbols. Results are incomplete until the refresh finishes." and a strict scan refuses.
 - `tests/snapshot-keys.test.mts` pins the written key set to a literal list carrying the version and
   asserts every `BASE_TECHNICAL_COLUMNS` entry is written. It excludes trend-line
   level/cross/touch/candidate keys, which `npm run test:indicators` gates.
@@ -146,11 +162,12 @@ monthly tiers need more daily history than a request reads) are precomputed per 
 
 ## Price extremes and performance columns
 
-- `High.*`/`Low.*` (`52W` = 364 days; `1M`/`3M`/`6M` calendar months; `All` = stored daily history,
-  not listing inception) come from the daily base row; a series shorter than the window has no key
-  and is ineligible for that window (below). `All` has its own whole-series query
-  (`selectCandleExtremes`), because the 1,000-bar `SCANNER_SNAPSHOT_BARS` tail would make it a
-  four-year high.
+- `High.*`/`Low.*` (`52W` = 364 days; `1M`/`3M`/`6M` calendar months; `All` = the whole stored
+  daily history, written only when it reaches listing inception) come from the daily base row; a
+  series shorter than the window has no key and is ineligible for that window or incomplete
+  (below). `All` has its own whole-series query (`selectCandleExtremes`), because the 1,000-bar
+  `SCANNER_SNAPSHOT_BARS` tail would make it a four-year high. A v13 row keeps serving its All-time
+  levels, possibly from a history short of the listing, until the rebuild recomputes it.
 - `Perf.*` follow TradingView, with dates from exchange-local days (`resolveExchangeDays`), not
   millisecond arithmetic, because daily bars are stamped 13:30Z or 14:30Z by season. A young listing
   gets no key where TradingView uses since-inception (the root `tradingview-stock-screener-gap.md`).
@@ -171,35 +188,56 @@ monthly tiers need more daily history than a request reads) are precomputed per 
   candidate cap; query concurrency is bounded on the API pool (two connections on a worker replica).
   Results never mutate the shared cached base rows.
 - **Eligibility.** A candidate without a window's levels is one of two cases, and
-  `selectDailyExtremeWindows` tells them apart:
-  - *Starts inside the window* (`startsInsideWindow`): no stored daily candle at or before the
-    window's opening instant, and the series is current — its newest stored candle is the row's
-    `as_of`, or the session bar folds over it. A listing younger than the window, or one the lake
-    holds only from a later date. It can never read the window, so it leaves
-    `coverage.candidates` (the sparse-series model of `refine.ts`) and is disclosed once per
-    window: "The stored daily history of N of M candidates starts after the 30D window opens, so
-    these conditions cannot match them." Chips are ANDed, so one such window rules the row out.
-  - *Incomplete*: stale (the window does not end at the row's `as_of`), no stored candles at all,
-    or not computed yet. It keeps the "Price high/low data (…) is unavailable … Results are
-    incomplete." warning, and strict scans (export, MCP) refuse it with that sentence only.
-  - Known limit: a long-listed symbol the lake has not deepened also "starts inside" the window.
-    The lake now records inception (`first_trade_time`, `history_start_time`), but this query does
-    not read it yet. The follow-up applies the reader contract in
-    [market-data-lake.md](market-data-lake.md#listing-inception-marker): only a series whose stored
-    history reaches inception is young; any other series without a candle at the opening is
-    incomplete.
+  `selectDailyExtremeWindows` tells them apart with the lake's listing-inception marker
+  ([market-data-lake.md](market-data-lake.md#listing-inception-marker)):
+  - *Listed inside the window* (`listedInsideWindow`): no stored daily candle at or before the
+    window's opening instant; the series is current (its newest stored candle is the row's
+    `as_of`, or the session bar folds over it); and its stored daily history reaches inception
+    (`reachesListingInception`, `listing-inception.ts`): the first stored candle equals
+    `history_start_time`, or lies within one day of `first_trade_time` on either side (inclusive,
+    86,400,000 ms). Such a series is a listing younger than the window and can never read it, so
+    it leaves `coverage.candidates` (the sparse-series model of `refine.ts`) and is disclosed once
+    per window, never refused: "N of M candidates listed after the 30D window opened, so these
+    conditions cannot match them." Chips are ANDed, so one such window rules the row out.
+  - *Incomplete*: every other candidate without the levels. Stale (the window does not end at the
+    row's `as_of`), no stored candles at all, or not computed yet; or no candle at the opening and
+    no proof of inception: a long-listed series the lake never deepened, no marker, a
+    `history_start_time` that is no longer the first stored candle, or a listing before 1970 (a
+    negative `first_trade_time`), which never reaches inception even when a history start is
+    verified. It keeps the "Price high/low data (…) is unavailable … Results are incomplete."
+    warning, and strict scans (export, MCP) refuse it with that sentence only.
+  - For `All`, the snapshot writes `High.All`/`Low.All` only for a daily series whose stored history
+    reaches inception. `All` has no opening instant, so the scan never asks the lake about it: a
+    row without the levels is incomplete for an All-time chip, with the same warning, and a strict
+    scan refuses. A pre-1970 listing therefore never gets All-time levels, and a strict "New high
+    All" over a universe that includes one refuses. Whether that should change for pre-1970
+    listings is an open question with the owner.
+  - Known limits: nine sparse OTC series (AHCTS, AHSRS, AOTTS, DPFD, IEMIF, ISPFF, ISXAF, NXRA,
+    SSGUF) hold candles before their 30D window and none inside it, while their session bar folds
+    over the newest one. The session-bar fold applies only to a window holding a stored candle, so
+    they stay incomplete. The after-side tolerance (a first stored candle up to a day after
+    Yahoo's claim counts) has no measured case behind it. The S/R levels' `history_complete` rule
+    (`selectSupportResistanceCandleTails`) does not read the marker: it treats stored daily history
+    as complete.
+  - Marker coverage on 2026-11-15 (production, read-only): 1,640 of 24,637 stock `1d` series had a
+    marker (1,620 `first_trade_time`, 5 pre-1970, 20 `history_start_time`), and 0 of 12 index
+    series. Of 3,135 daily rows without a 52W reading, 217 were marked and 152 of those reach
+    inception. Of the 65 marked rows that do not, about 45 are long-listed symbols stored only from
+    Nov 2026 (VRTC listed 1995, LOGQ 1999, MSHE 2000) and about 15 are young listings whose Yahoo
+    first-trade date is days to weeks after the first bar Yahoo serves.
 - The history probe is its own lateral (`offset 0`, so it runs once per window). The range read
-  runs only when the series reaches the window; the newest-candle probe only when it does not.
-  Preset windows keep their snapshot levels: for a row without them the lake is asked with
-  `historyOnly`, which never runs the range read, so an extremes rollout (every row withheld) costs
-  index probes, not range reads. `All` has no opening instant; a row without it stays incomplete.
-  No snapshot key and no algo bump.
+  runs only when the series reaches the window; the newest-candle probe and the marker lookup only
+  when it does not, and the first-candle probe only when the marker could prove inception
+  (`first_trade_time >= 0`, or no `first_trade_time` and a `history_start_time`). Preset windows
+  keep their snapshot levels: for a row without them the lake is asked with `historyOnly`, which
+  never runs the range read, so an extremes rollout (every row withheld) costs index probes, not
+  range reads. The window reads add no snapshot key and need no algo bump.
 - Custom-window levels reach the rows only at that step, after the coverage passes in `scan.ts`
   (SNR, trend lines, ProScript, S/R Vol zones, VWAP, candlesticks). Those passes therefore defer
   extreme chips (`matchesKnownExtremes`): a row narrows on one only once it carries the window's
   levels. Judged there like other chips, a 30-day chip matched no row, emptied every pass, and left
-  a pending sweep unclaimed and unreported. A row whose history starts inside the window never
-  carries those levels, so those passes still count it.
+  a pending sweep unclaimed and unreported. A row listed after the window opened never carries
+  those levels, so those passes still count it.
 - **Cold reads.** Measured on production on 2026-11-14 (PostgreSQL 15, `market_candles` 14 GB of
   heap behind 128 MB of `shared_buffers`), 500-stock 30D batches. The history probe used to be a
   forward `exists`, which reads each series' first daily candle, whose index and heap pages nothing
@@ -209,7 +247,13 @@ monthly tiers need more daily history than a request reads) are precomputed per 
   own pages. A cold small-cap batch fell from 4.05 s to 0.30 s. The whole universe (24,449 stocks,
   30D) summed 12.6 s over 49 batches, with the OS cache mostly warm. `price-extremes-postgres`
   pins the plan shape. A long window stays costly cold because the window itself is read: 730D
-  took 4–8 s per 100 stocks.
+  took 4–8 s per 100 stocks. A window with no stored candle at its opening adds one primary-key
+  lookup of `market_ingestion_state` (a lateral with a limit, so the planner cannot turn it into a
+  scan of every daily state row) and, where the marker could prove inception, one forward index
+  read of the series' first stored candle. Unlike the old `exists` probe, that read never runs for
+  a series with a candle at the opening, and the candle it finds lies after the opening, near
+  pages the scan reads anyway. Local plan tests in `price-extremes-postgres` pin both shapes;
+  neither is measured on production yet.
 - **Pending answer.** The extremes read therefore answers HTTP 202 (`ScannerPendingError`: "Price
   high/low data (30D) is being calculated for N candidates. Retrying shortly.") once the scan's
   pending budget passes, and runs on into the cache.
@@ -223,7 +267,9 @@ monthly tiers need more daily history than a request reads) are precomputed per 
     queue behind them.
   - The cache is per window, keyed (venue, symbol, period, `as_of`, `historyOnly`), with a 30 s TTL
     and 100,000 windows. A read registers each round of batches before it starts, lands each round
-    into the cache as it completes, and wakes the scans waiting on that round.
+    into the cache as it completes, and wakes the scans waiting on that round. The key leaves out
+    the inception marker, so a marker change reaches a cached window only after its TTL, or after
+    up to five minutes while a pending scan holds the window for its polls.
   - A request takes whatever has landed at once. For windows another read has not landed, it waits
     on that read's rounds, not on each window, but only when it needs at least half of what the
     read has left: the read's own polls, or a scan as wide. A narrower scan waits only for the round
@@ -333,6 +379,17 @@ the cold read is not cancelled.
 - Triggers on `market_candles` enqueue the exact series a write touched, coalesced on the series
   key. `upsertCandles`' `is distinct from` guard keeps byte-identical rewrites (the 10 s live-tail
   poll) from enqueueing. The data-quality service also requeues missing work.
+- Daily rows depend on the listing-inception marker for All-time levels, `FROMLISTING` and VWAP
+  completeness; weekly and monthly rows depend on it for VWAP completeness. A marker write changes
+  no candle: the nightly sweep and the audit write `first_trade_time` after the candles of the same
+  response, and history mode writes `history_start_time` where it found no candle. Migration 054
+  therefore adds the row-level trigger `market_ingestion_state_inception_scanner_enqueue`, after an
+  update of either marker column, when a `1d` `stocks` or `indices` marker value changed. Its
+  function `enqueue_scanner_refresh_from_inception_marker()` queues the symbol's `1d`, `1w` and `1M`
+  refreshes (those with a `market_ingestion_state` row) and resets a claim's lease, as the candle
+  triggers do. It is replay-safe: the function is replaced in place and the trigger is created only
+  when the catalog lacks it, so a replay takes no lock (`tests/inception-refresh-postgres.test.mts`,
+  `SCANNER_INCEPTION_REFRESH_TEST_DATABASE_URL`).
 - `claimRefreshBatch` leases with `FOR UPDATE SKIP LOCKED`, so replicas need no coordination.
   Producers re-raise by moving `enqueued_at`; `completeRefresh` deletes only if it still matches the
   claim, so a candle arriving mid-claim is not lost. `enqueueTrendlineSweep` moves it on leased rows

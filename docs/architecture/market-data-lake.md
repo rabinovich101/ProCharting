@@ -513,10 +513,9 @@ claims 1972, yet Yahoo serves no bar from 2019 to 2024-08-20. DBCCD and PIIIW cl
 candles the lake stores. Six are stored shallower than their listing: their walk is in progress or
 stuck.
 
-**Reader contract** (the scanner does not read the marker yet). A series' stored history *reaches
-inception* when its first stored candle equals `history_start_time`, or lies within one day of
-`first_trade_time` on either side. Read the first stored candle with a primary-key probe
-(`order by time limit 1`), never `oldest_time`.
+**Reader contract.** A series' stored history *reaches inception* when its first stored candle
+equals `history_start_time`, or lies within one day of `first_trade_time` on either side. Read the
+first stored candle with a primary-key probe (`order by time limit 1`), never `oldest_time`.
 
 - A series that reaches inception and has no stored candle at or before a window's opening instant
   is younger than the window: ineligible, excluded and disclosed.
@@ -524,6 +523,13 @@ inception* when its first stored candle equals `history_start_time`, or lies wit
   marker, or with a stale `history_start_time` (it no longer equals the first stored candle).
 - `All` and VWAP Decade/Century are complete only for a series that reaches inception. A listing
   older than the lake's first storable candle (`time > 0`; ^GSPC lists in 1928) never reaches it.
+
+**Scanner.** The scanner applies the contract to price windows (New high, New low, Price range)
+and All-time levels ([scanner-engine.md](scanner-engine.md#price-extremes-and-performance-columns))
+and to anchored VWAP ([indicators.md](indicators.md#scanner-vwap-filter)). A marker write changes
+no candle, so the `market_candles` triggers (021) do not fire for it. Migration 054's trigger on
+`market_ingestion_state` re-queues the symbol's `1d`, `1w` and `1M` snapshots when a stock or index
+`1d` marker value changes.
 
 **Population.** No backfill script. `first_trade_time` fills on the first nightly sweep (stocks) and
 the tail audits (indices). On 2026-11-14 the `1d` history walks of 4,332 of the 4,435 stock series
@@ -669,11 +675,18 @@ Release steps: [deploy-and-infra.md](deploy-and-infra.md#release-sequence); host
   exited before `logHeldClientErrors`. Its writes through `upsertCandlesDetailed` are covered. Open
   in todo.md.
 
-- The scanner does not read the [listing inception marker](#listing-inception-marker) yet:
-  `selectDailyExtremeWindows` still treats a current series without a candle at a window's opening
-  as a young listing, and `isCompleteVwapHistory` (true for every `1d` series) and the `All`
-  extremes still treat stored history as complete. Stuck (2,093) and unstarted (196) `1d` history
-  walks cannot verify inception. Open in todo.md.
+- Stuck (2,093) and unstarted (196) `1d` history walks cannot verify inception until they move
+  ([listing inception marker](#listing-inception-marker)). Until then a long-listed series the lake
+  has not deepened, or a young one whose first stored candle does not match `first_trade_time`, is
+  incomplete for the scanner's All-time levels and for any price window or daily anchored VWAP
+  period that opens before that candle: a strict scan (export, MCP) refuses while it is a
+  candidate. Open in todo.md.
+- A listing from before 1970 (negative `first_trade_time`) never reaches inception, even with a
+  verified `history_start_time`. It gets no All-time levels, so a strict scan with an All-time chip
+  (New high All, for one) refuses over a universe that includes it. Whether that should change for
+  pre-1970 listings is an open question with the owner.
+- The contract accepts a first stored candle up to a day after `first_trade_time`; no measured case
+  backs that side of the tolerance.
 
 - History fills run in the request path: `prioritizeActiveSeries`
   (`services/data-quality/src/db.ts`) promotes only `mode = 'tail'` jobs, so a cold `/api/stocks`

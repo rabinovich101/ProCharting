@@ -27,7 +27,8 @@ begin
   insert into public.scanner_refresh_queue (venue, symbol, interval, enqueued_at)
   select state.venue, state.symbol, state.interval, clock_timestamp()
     from public.market_ingestion_state as state
-   where state.venue = new.venue
+   where state.venue in ('stocks', 'indices')
+     and state.venue = new.venue
      and state.symbol = new.symbol
      and state.interval in ('1d', '1w', '1M')
   on conflict (venue, symbol, interval) do update set

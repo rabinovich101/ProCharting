@@ -19060,9 +19060,10 @@ in production. Wiring the scanner is a follow-up PR. Branch `claude/lake-incepti
 - **No browser run.** Nothing user-facing changes: the scanner does not read the columns yet.
 - Suites: market-data 601 pass / 8 skipped; data-quality 119 pass / 7 skipped, with the Postgres
   suites on Postgres 17; both `tsc` builds clean.
-- [ ] Scanner follow-up: apply the reader contract in `market-data-lake.md` ("Listing inception
+- [x] Scanner follow-up: apply the reader contract in `market-data-lake.md` ("Listing inception
       marker") to `selectDailyExtremeWindows`, `isCompleteVwapHistory` (VWAP Decade/Century) and the
-      `All` extremes. Only a series whose stored history reaches inception is young.
+      `All` extremes. Only a series whose stored history reaches inception is young. Done in PR #726
+      (entry "Scanner: young listings, All-time and VWAP read the listing-inception marker").
 - [ ] After deploy, read-only: count `1d` rows with `first_trade_time` after the first nightly sweep,
       and rows with `history_start_time` after the walks' next cycle.
 - [ ] Unstick the 2,093 stuck `1d` history walks (1,333 unresolved with no reason, 328 incomplete
@@ -19257,3 +19258,80 @@ ask the owner before building a 202 answer or precomputing more windows. Branch
 - [ ] After deploy: `GET /api/scanner?assets=stocks&filters=[{"field":"percentOffHigh","operator":"lte","value":"50","length":"37D"}]`
       (a period nobody has used, no narrowing) must answer 200, or 202 and then 200 on a poll, never
       503. The scanner log must show no `abandoned` line for it.
+
+# Scanner: young listings, All-time and VWAP read the listing-inception marker (2026-11-15)
+
+## Ask
+
+Make the scanner use the lake's listing-inception marker (#720). A series counts as a young listing
+for a dated price window only when its stored daily history is known to reach inception. Every other
+series without a candle at a window's opening stays incomplete. `All` and VWAP follow the same proof.
+Branch `claude/wonderful-saha-ce1f87`, draft PR #726, on main after #722 and #725.
+
+## Checklist
+
+- [x] Measure the marker fill read-only before wiring. At 2026-11-15 10:20Z, 1,640 of 24,637 stock
+      `1d` series had a marker (6.7%) and 0 of 12 indices did. Reported to the owner, who chose "Fix
+      data first": the data-quality walks session deepens and marks the lake, and this PR merges
+      after a re-measure. Numbers: shared notes `scanner-inception-marker-fill-2026-11-15.md`.
+- [x] `selectDailyExtremeWindows`: young means current and reaching inception. The marker is one
+      primary-key probe per window without a candle at its opening, and the first candle one
+      forward index entry when the marker could prove it. `startsInsideWindow` became
+      `listedInsideWindow`. The new disclosure reads "N of M candidates listed after the 30D window
+      opened, so these conditions cannot match them."
+- [x] Snapshot: All-time levels only for a daily series that reaches inception.
+      `isCompleteVwapHistory` requires it on every interval. Daily rows carry `FROMLISTING`.
+- [x] Scan: a daily VWAP chip on a computed row without a value and `FROMLISTING` 0 is incomplete
+      ("Anchored VWAP values need daily history the lake does not hold yet ...").
+- [x] Migration 054: a daily marker change re-queues the symbol's `1d`, `1w` and `1M` snapshots.
+- [x] `scanner-v14`. `upgrading` counts only rows whose extremes are withheld, so the rebuild no longer
+      refuses strict scans with a preset extreme chip.
+- [x] Tests: unit fakes, the extremes and session-bar Postgres suites, the snapshot worker and key
+      set, and a new `inception-refresh-postgres` suite with its own CI database.
+- [x] Docs: scanner-engine, market-data-lake, indicators, scanner-fields, the scanner README, the
+      data-quality runbook, the feature map, the ARCHITECTURE index, the MCP docs and the screener
+      gap list.
+- [x] Local end-to-end run against the real scanner service.
+- [x] Adversarial review.
+- [ ] Merge once the walks session's fix has run and a re-measure shows few unproven series.
+
+## Review
+
+- **Measured first, then asked.** Wiring the contract at 6.7% fill would have made strict dated,
+  `All` and VWAP exports refuse for weeks. Of 217 marked rows without a 52W reading, 152 reach
+  inception. Of the 65 that do not, about 45 are long-listed symbols stored only from Nov 2026
+  (VRTC 1995, LOGQ 1999, MSHE 2000), which #718 excluded as young. About 15 are young listings
+  whose Yahoo first trade falls days to weeks after the first bar Yahoo serves.
+- **End to end, local, real service.**
+  - Setup: a disposable `postgres:15` with every migration, the scanner on `:8197`, and six
+    series.
+  - Snapshot: the long histories and YOUNG got `FROMLISTING` 1, `High.All` and `VWAP@100Y`.
+    SHALLOW (a 1995 listing stored for 12 sessions) and NOMARK got 0 and neither value.
+  - Strict 30D, 1M, All and VWAP Decade each answered 503, naming 2 of 5 or 2 of 6. The interactive
+    30D scan answered 200 with "1 of 6 candidates listed after the 30D window opened".
+  - Writing NOMARK's first trade: the trigger queued it, and it turned young.
+  - Deepening SHALLOW: strict 30D and 1M answered 200 once the 30 s window cache expired.
+  - Verifying SHALLOW's history start: queued again, and strict All and VWAP Decade answered 200,
+    6 of 6.
+- **Plan check.** The first marker join matched `symbol` as a join filter, scanning every daily
+  state row per window. It is now a lateral with a limit, a primary-key probe gated per window. The
+  extremes Postgres suite pins both probe shapes.
+- **Suites.**
+  - `services/scanner`, with the three affected Postgres suites on `postgres:15` (tmpfs): 960 pass,
+    0 fail, 18 skipped (other Postgres suites without their database URLs). `tsc` clean.
+  - App: `test:scanner` 69, `test:scanner-export` 25, `test:mcp-scanner` 13, `test:scanner-vwap` 13,
+    `test:scanner-vwap-mcp` 3, `tsc --noEmit` clean.
+  - `services/data-quality`: 87 pass, 14 skipped.
+- **Mutation check.** Restoring the old `upgrading` count fails "an additive rebuild keeps serving
+  preset extremes to a strict scan".
+- **No browser run.** A local `next dev` against the local scanner needs a `.claude/launch.json`
+  entry, and that configuration edit was refused. The app shows the service's warnings verbatim
+  (`ScannerNotices` parses only the truncation warning). The service-level run above is the proof.
+- [ ] Pre-1970 listings never reach inception, so they never get All-time levels, and a strict
+      "New high All" over a universe holding one refuses. The contract question is with the owner.
+- [ ] The S/R levels' `history_complete` rule (`selectSupportResistanceCandleTails`) still treats
+      stored daily history as complete.
+- [ ] The reader contract accepts a first stored candle a day after Yahoo's claim. No measured case
+      needs that side.
+- [ ] After merge and deploy: re-measure strict 30D/52W/All exports in production, and check that
+      054's trigger queues rows when the sweep writes `first_trade_time`.
