@@ -271,6 +271,10 @@ for "consolidation" finds it).
         old;
       - an oversized request waiting; one pool connection left free; rounds cached before a
         failure; a failure nobody waits on logged.
+      - at a pool of 2: a short read taking the slot ahead of a long read's next round; a read
+        nobody wants stopping before its next round, and one still polled going on; a scan whose
+        client left holding nothing; a long read's own poll staying wide after other reads take
+        over some of its windows; a batch leaving out windows another read landed.
     - `scan.test.mts`: the budget is shared with custom SNR levels.
     - `price-extremes-postgres`: the history probe is a backward index scan under a `Limit`. Where
       no stored candle reaches a window's opening, the read adds one primary-key lookup of the
