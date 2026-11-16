@@ -96,7 +96,7 @@ jobs:
           patterns=(
             '^(packages/|benchmarks/|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|package\.json$|tsconfig.*\.json$|vite\.facade\.config\.ts$|scripts/write-root-facade-types\.cjs$|\.eslintrc\.json$|\.prettierrc$)'
             '^(services/market-data/|services/python-runner/|packages/proscript/|scripts/|infra/github-runner/|infra/outage-monitor/|infra/supabase/|infra/proxy/|infra/redis/|infra/kubernetes/base/redis\.yaml$|services/[^/]+\.ts$|package\.json$|docker-compose\.yml$|\.dockerignore$)'
-            '^(services/scanner/|packages/scanner-core/|packages/proscript/|services/[^/]+\.ts$|package\.json$|\.dockerignore$)'
+            '^(services/scanner/|packages/scanner-core/|packages/proscript/|infra/supabase/migrations/|services/[^/]+\.ts$|package\.json$|\.dockerignore$)'
             '^(services/data-quality/|services/market-data/|services/scanner/|packages/|services/[^/]+\.ts$|package\.json$|\.dockerignore$)'
             '^(app/procharts/|services/observability/|packages/scanner-core/|packages/proscript/|design/tokens\.css$|Dockerfile$|\.dockerignore$|scripts/report-observability\.mjs$|scripts/deploy-observability\.sh$)'
             '^services/python-runner/'
@@ -295,6 +295,7 @@ jobs:
       SCANNER_FINANCIALS_WORKER_TEST_DATABASE_URL: postgresql://postgres:scanner-ci@127.0.0.1:5432/scanner_financials_worker_test
       SCANNER_SESSION_BARS_TEST_DATABASE_URL: postgresql://postgres:scanner-ci@127.0.0.1:5432/scanner_session_bars_test
       SCANNER_TWO_HOUR_TEST_DATABASE_URL: postgresql://postgres:scanner-ci@127.0.0.1:5432/scanner_two_hour_test
+      SCANNER_INCEPTION_REFRESH_TEST_DATABASE_URL: postgresql://postgres:scanner-ci@127.0.0.1:5432/scanner_inception_refresh_test
 
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -324,7 +325,7 @@ jobs:
           docker exec "${{ job.services.postgres.id }}" \
             psql -U postgres -c "create role $role nologin"
         done
-        for database in scanner_trendline_test scanner_queue_test scanner_snapshot_test scanner_extremes_test scanner_snr_test scanner_api_pool_test scanner_fundamentals_test scanner_symbol_directory_test scanner_identity_test scanner_financials_test scanner_financials_worker_test scanner_session_bars_test scanner_two_hour_test; do
+        for database in scanner_trendline_test scanner_queue_test scanner_snapshot_test scanner_extremes_test scanner_snr_test scanner_api_pool_test scanner_fundamentals_test scanner_symbol_directory_test scanner_identity_test scanner_financials_test scanner_financials_worker_test scanner_session_bars_test scanner_two_hour_test scanner_inception_refresh_test; do
           docker exec "${{ job.services.postgres.id }}" \
             psql -U postgres -c "create database $database"
         done

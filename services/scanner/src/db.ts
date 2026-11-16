@@ -3,6 +3,7 @@ import pg from 'pg';
 import {
   SESSION_BAR_MAX_AGE_MS,
   SESSION_BAR_OPEN_OFFSET_MS,
+  SCANNER_FROM_LISTING_KEY,
   foldSessionBar,
   scannerCompatibleAlgoVersions,
   sessionBarFoldsOver,
@@ -11,6 +12,11 @@ import {
   type SessionBar,
 } from '../../../packages/scanner-core/src/index.ts';
 import type { Interval, SnapshotInterval, Venue } from './intervals.ts';
+import {
+  FIRST_TRADE_TOLERANCE_MS,
+  reachesListingInception,
+  type ListingInceptionMarker,
+} from './listing-inception.ts';
 
 export type Db = pg.Pool;
 export type DbQueryExecutor = Pick<Db, 'query'>;
@@ -706,6 +712,84 @@ export const selectFirstDailyCandleTimes = async (
 };
 
 /**
+ * Each symbol's listing-inception marker, read from its daily `market_ingestion_state` row
+ * (migration 053). A symbol without the row, or with neither column set, has no entry.
+ */
+export const selectListingInceptionMarkers = async (
+  db: DbQueryExecutor,
+  venue: Venue,
+  symbols: readonly string[],
+): Promise<Map<string, ListingInceptionMarker>> => {
+  const markers = new Map<string, ListingInceptionMarker>();
+  if (symbols.length === 0) return markers;
+  const result = await db.query(
+    `select symbol, first_trade_time, history_start_time
+       from public.market_ingestion_state
+      where venue = $1 and symbol = any($2::text[]) and interval = '1d'
+        and (first_trade_time is not null or history_start_time is not null)`,
+    [venue, symbols],
+  );
+  for (const row of result.rows as Array<{
+    symbol: string;
+    first_trade_time: number | null;
+    history_start_time: number | null;
+  }>) {
+    markers.set(row.symbol, {
+      firstTradeTime: row.first_trade_time,
+      historyStartTime: row.history_start_time,
+    });
+  }
+  return markers;
+};
+
+/**
+ * Each symbol's stored daily `FROMLISTING`, so a recompute can tell whether its answer moved. A
+ * symbol without a daily row, or a row written before the key existed, has no entry.
+ */
+export const selectStoredFromListing = async (
+  db: DbQueryExecutor,
+  venue: Venue,
+  symbols: readonly string[],
+): Promise<Map<string, number>> => {
+  const stored = new Map<string, number>();
+  if (symbols.length === 0) return stored;
+  const result = await db.query(
+    `select symbol, (values ->> $3)::float8 as from_listing
+       from public.scanner_metrics
+      where venue = $1 and interval = '1d' and symbol = any($2::text[]) and values ? $3`,
+    [venue, symbols, SCANNER_FROM_LISTING_KEY],
+  );
+  for (const row of result.rows as Array<{ symbol: string; from_listing: number }>) {
+    stored.set(row.symbol, row.from_listing);
+  }
+  return stored;
+};
+
+/**
+ * Queues the weekly and monthly snapshots of symbols whose daily answer to "does the stored history
+ * reach the listing" moved. Their VWAP completeness follows it, and nothing else queues them for
+ * it: a marker or a deeper daily history changes no weekly or monthly candle.
+ */
+export const enqueueListingDependents = async (
+  db: DbQueryExecutor,
+  venue: Venue,
+  symbols: readonly string[],
+): Promise<void> => {
+  if (symbols.length === 0) return;
+  await db.query(
+    `insert into public.scanner_refresh_queue (venue, symbol, interval, enqueued_at)
+     select state.venue, state.symbol, state.interval, clock_timestamp()
+       from public.market_ingestion_state as state
+      where state.venue = $1 and state.symbol = any($2::text[]) and state.interval in ('1w', '1M')
+     on conflict (venue, symbol, interval) do update set
+       enqueued_at = excluded.enqueued_at,
+       locked_until = null,
+       attempts = 0`,
+    [venue, symbols],
+  );
+};
+
+/**
  * The whole stored history's extremes for a symbol batch, which is what "All Time" means here:
  * every candle the lake holds for the series. It is a separate read because the snapshot's tail
  * is bounded at `snapshotBars`, and an all-time high computed from that tail would silently be a
@@ -757,11 +841,11 @@ export interface DailyExtremeResult {
   /** The window is covered up to the row's own bar, so its levels are readable. */
   complete: boolean;
   /**
-   * The series is current, but its stored daily history starts after the window opens: a listing
-   * younger than the window, or one the lake holds only from a later date. It has no reading for
-   * the window, and unlike an incomplete window it gains none by waiting.
+   * The series is current and its stored daily history reaches the listing's first bar, which is
+   * after the window opens: a listing younger than the window. It has no reading for the window,
+   * and unlike an incomplete window it gains none by waiting.
    */
-  startsInsideWindow: boolean;
+  listedInsideWindow: boolean;
 }
 
 /**
@@ -774,8 +858,11 @@ export interface DailyExtremeResult {
  * and the window is complete, as `selectCandleTails` would have read it.
  *
  * A series with no stored candle at or before the window's opening never runs the range read. Its
- * newest stored candle is read instead, to tell a current series that starts inside the window from
- * one that is stale or absent: only the first is `startsInsideWindow`.
+ * newest and first stored candles and the lake's listing-inception marker are read instead. Only a
+ * current series whose stored history reaches the listing's first bar is `listedInsideWindow`. A
+ * series stale or absent, one the lake holds from a later date than its listing, and one without a
+ * marker all stay incomplete. The first-candle probe runs only where the marker could prove a
+ * listing after the opening, and that candle lies after it, beside the pages the scan reads anyway.
  *
  * The history probe asks for the newest candle at or before `opened` (a backward index scan with a
  * limit), so it reads the index page and the heap row beside the window. An `exists` probe reads the
@@ -800,7 +887,8 @@ export const selectDailyExtremeWindows = async (
      )
      select requested.symbol, requested.period, extremes.high, extremes.low,
             coalesce(extremes.latest = requested.as_of, false) as complete,
-            history.predates, newest.time as newest,
+            history.predates, newest.time as newest, first.time as first_time,
+            state.first_trade_time, state.history_start_time,
             requested.as_of, requested.opened, extremes.latest${
               sessionBar
                 ? `,
@@ -830,7 +918,27 @@ export const selectDailyExtremeWindows = async (
           where not history.predates
             and newest.venue = $1 and newest.symbol = requested.symbol
             and newest.interval = '1d' and newest.time <= requested.as_of
-       ) as newest${
+       ) as newest
+       left join lateral (
+         -- A lateral with a limit is never flattened into a join, so the marker is one
+         -- primary-key probe per window, never a scan of every daily state row.
+         select marker.first_trade_time, marker.history_start_time
+           from public.market_ingestion_state as marker
+          where not history.predates
+            and marker.venue = $1 and marker.symbol = requested.symbol and marker.interval = '1d'
+          limit 1
+       ) as state on true
+       cross join lateral (
+         -- Every stored candle lies after the opening here, so only a marker after it (Yahoo's
+         -- first trade within the tolerance, or a verified start) can prove the listing that young.
+         select min(first.time) as time
+           from public.market_candles as first
+          where not history.predates
+            and (state.first_trade_time is null or state.first_trade_time >= 0)
+            and (state.first_trade_time > requested.opened - ${FIRST_TRADE_TOLERANCE_MS}
+                 or state.history_start_time > requested.opened)
+            and first.venue = $1 and first.symbol = requested.symbol and first.interval = '1d'
+       ) as first${
          sessionBar
            ? `
        left join public.scanner_session_bars as bar on bar.symbol = requested.symbol`
@@ -848,9 +956,12 @@ export const selectDailyExtremeWindows = async (
   );
   return (
     result.rows as Array<
-      Omit<DailyExtremeResult, 'startsInsideWindow'> & {
+      Omit<DailyExtremeResult, 'listedInsideWindow'> & {
         predates?: boolean;
         newest?: number | null;
+        first_time?: number | null;
+        first_trade_time?: number | null;
+        history_start_time?: number | null;
         as_of?: number;
         opened?: number;
         latest?: number | null;
@@ -867,8 +978,9 @@ export const selectDailyExtremeWindows = async (
       bar_high: barHigh,
       bar_low: barLow,
     } = window;
-    // Only an explicit answer that no stored candle reaches the window opens this path; a series
-    // that is stale or absent stays incomplete rather than ineligible.
+    // Only an explicit answer that no stored candle reaches the window opens this path. A series
+    // that is stale or absent, or whose stored history may not start at the listing, stays
+    // incomplete rather than ineligible.
     if (window.predates === false) {
       const current =
         window.newest === window.as_of ||
@@ -882,7 +994,12 @@ export const selectDailyExtremeWindows = async (
         high: null,
         low: null,
         complete: false,
-        startsInsideWindow: current,
+        listedInsideWindow:
+          current &&
+          reachesListingInception(window.first_time, {
+            firstTradeTime: window.first_trade_time ?? null,
+            historyStartTime: window.history_start_time ?? null,
+          }),
       };
     }
     if (
@@ -903,10 +1020,10 @@ export const selectDailyExtremeWindows = async (
         high: Math.max(high, barHigh),
         low: Math.min(low, barLow),
         complete: true,
-        startsInsideWindow: false,
+        listedInsideWindow: false,
       };
     }
-    return { symbol, period, high, low, complete, startsInsideWindow: false };
+    return { symbol, period, high, low, complete, listedInsideWindow: false };
   });
 };
 

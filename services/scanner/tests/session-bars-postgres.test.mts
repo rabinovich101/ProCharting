@@ -58,6 +58,11 @@ test('PostgreSQL folds and paces session bars as the predicate says', { skip: !d
         venue text not null, symbol text not null, interval text not null,
         enqueued_at timestamptz not null default now(), attempts integer not null default 0,
         locked_until timestamptz, last_error text, primary key (venue, symbol, interval));
+      create table public.market_ingestion_state (
+        venue text not null, symbol text not null, interval text not null,
+        oldest_time bigint, newest_time bigint,
+        first_trade_time bigint, history_start_time bigint, history_start_verified_at timestamptz,
+        primary key (venue, symbol, interval));
     `);
     await db.query(
       await readFile(
@@ -82,6 +87,14 @@ test('PostgreSQL folds and paces session bars as the predicate says', { skip: !d
       `insert into public.market_candles values ('stocks', 'MSFT', '1d', $1, 100, 104, 98, 103, 2000)`,
       [FRIDAY_QUOTE_CLOCK],
     );
+    // AAPL and STALE list on their first stored candle, as Yahoo's first trade says.
+    for (const symbol of ['AAPL', 'STALE']) {
+      await db.query(
+        `insert into public.market_ingestion_state (venue, symbol, interval, first_trade_time)
+         values ('stocks', $1, '1d', $2)`,
+        [symbol, THURSDAY - 3 * DAY],
+      );
+    }
     await db.query(
       `insert into public.market_candles values ('indices', '^GSPC', '1d', $1, 1, 1, 1, 1, 0)`,
       [THURSDAY],
@@ -177,7 +190,7 @@ test('PostgreSQL folds and paces session bars as the predicate says', { skip: !d
         high: 122,
         low: 99,
         complete: true,
-        startsInsideWindow: false,
+        listedInsideWindow: false,
       });
       assert.deepEqual(lake, {
         symbol: 'MSFT',
@@ -185,13 +198,13 @@ test('PostgreSQL folds and paces session bars as the predicate says', { skip: !d
         high: 104,
         low: 98,
         complete: true,
-        startsInsideWindow: false,
+        listedInsideWindow: false,
       });
     });
 
-    await t.test('a series starting inside the window is current only while the bar folds', async () => {
-      // Both histories start three sessions before Thursday, after this window opens. AAPL's bar
-      // follows its Thursday; STALE stopped on Wednesday, so its bar folds over nothing.
+    await t.test('a listing younger than the window is current only while the bar folds', async () => {
+      // Both list three sessions before Thursday, after this window opens. AAPL's bar follows its
+      // Thursday; STALE stopped on Wednesday, so its bar folds over nothing.
       const opened = THURSDAY - 10 * DAY;
       const results = await selectDailyExtremeWindows(
         db,
@@ -205,14 +218,14 @@ test('PostgreSQL folds and paces session bars as the predicate says', { skip: !d
         NOW,
       );
       assert.deepEqual(
-        results.map(({ symbol, complete, startsInsideWindow }) => ({
+        results.map(({ symbol, complete, listedInsideWindow }) => ({
           symbol,
           complete,
-          startsInsideWindow,
+          listedInsideWindow,
         })),
         [
-          { symbol: 'AAPL', complete: false, startsInsideWindow: true },
-          { symbol: 'STALE', complete: false, startsInsideWindow: false },
+          { symbol: 'AAPL', complete: false, listedInsideWindow: true },
+          { symbol: 'STALE', complete: false, listedInsideWindow: false },
         ],
       );
     });

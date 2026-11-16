@@ -2,7 +2,7 @@
 --
 -- Read-only. Every market_candles read is keyed by (venue, symbol, interval) through a lateral
 -- join, so nothing scans the lake by venue and interval alone. The gap set is the exact
--- population of the scan warning: daily rows at a v13-compatible version whose symbol has no
+-- population of the scan warning: daily rows at a v14-compatible version whose symbol has no
 -- compatible 1w row (services/scanner/src/rows.ts loadScannerTechnicals, scan.ts
 -- snapshotConditionCoverage).
 --
@@ -21,8 +21,8 @@ set local lock_timeout = '3s';
 
 with compatible(version) as (
   select unnest(array[
-    'scanner-v13', 'scanner-v12', 'scanner-v11', 'scanner-v10', 'scanner-v9', 'scanner-v8',
-    'scanner-v7', 'scanner-v6', 'scanner-v5', 'scanner-v4', 'scanner-v3'
+    'scanner-v14', 'scanner-v13', 'scanner-v12', 'scanner-v11', 'scanner-v10', 'scanner-v9',
+    'scanner-v8', 'scanner-v7', 'scanner-v6', 'scanner-v5', 'scanner-v4', 'scanner-v3'
   ])
 ),
 gap as (

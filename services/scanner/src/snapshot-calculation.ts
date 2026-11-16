@@ -5,6 +5,7 @@ import {
   scannerVolumeLevelSnapshotValues,
   scannerVolumeZoneSnapshotValues,
   scannerVwapSnapshotValues,
+  SCANNER_FROM_LISTING_KEY,
   type AutomaticTrendLineOptions,
   type Candle,
   type VolumeZoneOptions,
@@ -55,6 +56,13 @@ export interface SnapshotCalculation {
   usSession: boolean;
   /** Whether the tail's first bar may open every VWAP period; see `isCompleteVwapHistory`. */
   isCompleteVwapHistory: boolean;
+  /**
+   * The tail is everything stored and only the lake's proof of the listing is missing, so a VWAP
+   * period opening at or before its first bar waits on history (`scannerVwapWaitKey`).
+   */
+  vwapHistoryWaitsOnLake?: boolean;
+  /** A daily row whose listing predates the lake's first storable candle (`FROMLISTING` -1). */
+  listingPredatesLake?: boolean;
   /** The latest earnings release, for stocks that have one. */
   earningsTime?: number;
   trendlineOptions: AutomaticTrendLineOptions[];
@@ -145,11 +153,21 @@ export const calculateSnapshotMetrics = (request: SnapshotCalculation): SeriesMe
   const vwap = scannerVwapSnapshotValues(candles, {
     timeZone,
     isCompleteHistory: request.isCompleteVwapHistory,
+    markHistoryWaits: request.vwapHistoryWaitsOnLake === true,
     earningsTime: request.earningsTime,
     barPeriod: NATIVE_BAR_PERIODS[request.interval],
   });
   Object.assign(metrics.values, vwap.values);
   Object.assign(metrics.previousValues, vwap.previousValues);
+  // The daily tail is the whole stored series, so whether it is the listing's whole history is
+  // exactly whether its VWAP periods may open on its first bar.
+  if (request.interval === '1d') {
+    metrics.values[SCANNER_FROM_LISTING_KEY] = request.listingPredatesLake
+      ? -1
+      : request.isCompleteVwapHistory
+        ? 1
+        : 0;
+  }
   // Auto trend lines, for every settings set a scan has registered. They live here rather
   // than in `computeSeriesMetrics` because each set reads its own window out of the tail
   // above, which is wider than the one the base metrics are computed from.

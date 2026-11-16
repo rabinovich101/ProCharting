@@ -1,6 +1,7 @@
 import {
   AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS,
   SCANNER_ALGO_VERSION,
+  SCANNER_FROM_LISTING_KEY,
   getExchangePeriodKey,
   requiredTrendlineBars,
   type Candle,
@@ -17,6 +18,9 @@ import {
   selectCandleTails,
   selectFirstDailyCandleTimes,
   selectLatestEarningsTimes,
+  selectListingInceptionMarkers,
+  selectStoredFromListing,
+  enqueueListingDependents,
   upsertSnapshotRows,
   type ClaimedSeries,
   type Db,
@@ -27,6 +31,11 @@ import {
 import { CancellableSleep } from './cancellable-sleep.ts';
 import { selectScannerUsSessionSymbols } from './candlestick-timeframes.ts';
 import { DERIVED_SNAPSHOT_INTERVALS, type Interval, type Venue } from './intervals.ts';
+import {
+  NO_LISTING_INCEPTION_MARKER,
+  listingPredatesLake,
+  reachesListingInception,
+} from './listing-inception.ts';
 import type { SeriesExtremes, SeriesMetrics } from './metrics.ts';
 import {
   loadProScriptSignalSets,
@@ -66,6 +75,10 @@ const groupKey = (venue: string, interval: string): string => `${venue}|${interv
 const writesTwoHourRows = (venue: Venue, interval: Interval): boolean =>
   venue === 'stocks' && interval === DERIVED_SNAPSHOT_INTERVALS['2h'].source;
 
+/** Daily, weekly and monthly rows depend on whether the daily series starts at the listing. */
+const readsListingInception = (interval: Interval): boolean =>
+  interval === '1d' || NATIVE_BAR_PERIODS[interval] !== undefined;
+
 /** The shipped default set, always computed, ahead of every set a scan has registered. */
 const withDefaultTrendlineSet = (registered: readonly TrendlineSettingSet[]): TrendlineSettingSet[] => [
   { signature: '', options: AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS },
@@ -79,21 +92,22 @@ const withDefaultTrendlineSet = (registered: readonly TrendlineSettingSet[]): Tr
 const STOPPED_RELEASE_NOTE = 'released: snapshot worker stopped';
 
 /**
- * Whether a series' tail is the instrument's whole history, so its first bar may open every VWAP
- * period.
+ * Whether a series' tail is everything the lake stores back to where its daily series starts, so
+ * its first bar may open every VWAP period once the daily series is proven to start at the listing
+ * (`reachesListingInception`). Without that proof the tail is not the whole history, but the gap is
+ * the lake's to close.
  *
- * - 1d: the read has no limit, and the stored daily series is taken as the listing's whole
- *   history, as the All-time high/low filters take it.
+ * - 1d: the read has no limit, so the tail is the whole stored daily series.
  * - 1w/1M: market-data backfills them in five-year windows and pages further back only when a
  *   chart asks, so a read shorter than its limit proves only that nothing more is stored. The tail
- *   counts as whole when it is everything stored and its first bar's week or month holds the first
- *   daily bar, so both series start at the listing. A weekly or monthly series that starts earlier
+ *   counts when it is everything stored and its first bar's week or month holds the first daily
+ *   bar, so both series start at the same place. A weekly or monthly series that starts earlier
  *   proves the daily one is not the whole history (^GSPC on the local lake: 1w from April 2025, 1d
  *   from five bars in August 2026), which leaves nothing to measure the weekly one against.
  * - Intraday: capped by the provider's retention (30 days of 1m, 60 of 5m-30m, 730 of 1h-12h;
  *   `YAHOO_MAX_LOOKBACK_MS` in services/market-data), so the first stored bar is not the listing's.
  */
-const isCompleteVwapHistory = (
+const isWholeStoredVwapHistory = (
   interval: Interval,
   candles: readonly Candle[],
   readLimit: number,
@@ -292,6 +306,13 @@ export const drainSnapshotQueue = async (
         NATIVE_BAR_PERIODS[unit.interval] === undefined
           ? undefined
           : selectFirstDailyCandleTimes(db, unit.venue, symbols),
+        // Whether the daily series starts at the listing, which the All-time extremes and every
+        // VWAP period opening before the first stored bar need.
+        readsListingInception(unit.interval)
+          ? selectListingInceptionMarkers(db, unit.venue, symbols)
+          : undefined,
+        // The daily answer stored before this recompute, which weekly and monthly rows follow.
+        unit.interval === '1d' ? selectStoredFromListing(db, unit.venue, symbols) : undefined,
       ]);
       const readValue = <T>(result: PromiseSettledResult<T>): T => {
         if (result.status === 'rejected') throw result.reason;
@@ -302,24 +323,44 @@ export const drainSnapshotQueue = async (
       const usSessionSymbols = readValue(reads[2]);
       const earningsTimes = readValue(reads[3]);
       const dailyStarts = readValue(reads[4]);
+      const inceptionMarkers = readValue(reads[5]);
+      const storedFromListing = readValue(reads[6]);
       signal?.throwIfAborted();
       const rows: SnapshotRow[] = [];
       for (const entry of series) {
         const usSession = usSessionSymbols?.has(entry.symbol) ?? false;
+        const marker = inceptionMarkers?.get(entry.symbol) ?? NO_LISTING_INCEPTION_MARKER;
+        // The daily series' first stored candle: the unlimited daily tail's own first bar, or the
+        // probe a weekly or monthly row makes. A folded session bar is appended, never first.
+        const firstDailyTime =
+          unit.interval === '1d' ? entry.candles[0]?.time : dailyStarts?.get(entry.symbol);
+        const dailyReachesListing = reachesListingInception(firstDailyTime, marker);
+        // The walk verified the provider has nothing earlier. Only a listing before 1970 can then
+        // still miss inception, and no history will ever arrive for it.
+        const providerHasNoEarlierHistory =
+          firstDailyTime !== undefined && firstDailyTime === marker.historyStartTime;
+        const wholeStored = isWholeStoredVwapHistory(
+          unit.interval,
+          entry.candles,
+          bars,
+          dailyStarts?.get(entry.symbol),
+          VENUE_TIME_ZONES[unit.venue],
+        );
         const metrics = await calculate({
           candles: entry.candles,
           venue: unit.venue,
           interval: unit.interval,
           metricBars: options.bars,
-          extremes: withTailExtremes(allTime?.get(entry.symbol), entry.candles.at(-1)),
+          // A history that may not start at the listing has no All-time extremes. The row then
+          // reads as incomplete for an All-time filter, not as a shorter history's levels.
+          extremes: dailyReachesListing
+            ? withTailExtremes(allTime?.get(entry.symbol), entry.candles.at(-1))
+            : undefined,
           usSession,
-          isCompleteVwapHistory: isCompleteVwapHistory(
-            unit.interval,
-            entry.candles,
-            bars,
-            dailyStarts?.get(entry.symbol),
-            VENUE_TIME_ZONES[unit.venue],
-          ),
+          isCompleteVwapHistory: wholeStored && dailyReachesListing,
+          vwapHistoryWaitsOnLake:
+            wholeStored && !dailyReachesListing && !providerHasNoEarlierHistory,
+          listingPredatesLake: unit.interval === '1d' && listingPredatesLake(marker),
           earningsTime: earningsTimes?.get(entry.symbol),
           trendlineOptions,
           volumeZoneOptions,
@@ -377,6 +418,16 @@ export const drainSnapshotQueue = async (
         // captures `x` before suspending. The count is resolved first, then applied.
         const written = await writeInOrder(() => upsertSnapshotRows(db, rows));
         summary.written += written;
+      }
+      if (storedFromListing) {
+        const moved = rows
+          .filter(
+            (row) =>
+              row.interval === '1d' &&
+              storedFromListing.get(row.symbol) !== row.values[SCANNER_FROM_LISTING_KEY],
+          )
+          .map((row) => row.symbol);
+        await enqueueListingDependents(db, unit.venue, moved);
       }
       done.push(...keys);
     } catch (error) {

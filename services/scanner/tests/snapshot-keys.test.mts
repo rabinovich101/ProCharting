@@ -45,7 +45,7 @@ const SNAPSHOT_KEYS = {
    * The version the list below was captured at. A key set that changed without this changing is a
    * rollout that reaches no existing row; see `packages/scanner-core/src/version.ts`.
    */
-  version: 'scanner-v13',
+  version: 'scanner-v14',
   keys: [
   'ADX', 'ADX+DI', 'ADX+DI[1]', 'ADX-DI', 'ADX-DI[1]', 'ADX[1]', 'ATLOK', 'ATR', 'ATR[1]',
   'BB.basis', 'BB.basis[1]', 'BB.basis_50', 'BB.basis_50[1]', 'BB.lower', 'BB.lower[1]',
@@ -102,6 +102,7 @@ const SNAPSHOT_KEYS = {
   'EMA300[1]', 'EMA30[1]', 'EMA34', 'EMA34[1]', 'EMA3[1]', 'EMA40', 'EMA40[1]', 'EMA5', 'EMA50',
   'EMA50[1]', 'EMA55', 'EMA55[1]', 'EMA5[1]', 'EMA6', 'EMA60', 'EMA60[1]', 'EMA6[1]', 'EMA7',
   'EMA75', 'EMA75[1]', 'EMA7[1]', 'EMA8', 'EMA89', 'EMA89[1]', 'EMA8[1]', 'EMA9', 'EMA9[1]',
+  'FROMLISTING',
   'High.1M', 'High.3M', 'High.52W', 'High.6M', 'High.All', 'HullMA20', 'HullMA200', 'HullMA200[1]',
   'HullMA20[1]', 'HullMA9', 'HullMA9[1]', 'Ichimoku.BLine', 'Ichimoku.BLine[1]',
   'Ichimoku.CLine', 'Ichimoku.CLine[1]', 'Ichimoku.Lead1', 'Ichimoku.Lead1[1]',
