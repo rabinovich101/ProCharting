@@ -330,3 +330,84 @@ test('a held symbol is not asked again, and reading its hold recovers its worker
     await worker.stop();
   }
 });
+
+test('a series the live lane re-audits asks its quote again only after the recheck interval', async () => {
+  const run = fixture([stockJob('IBM')]);
+  let ibmAttempts = 0;
+  const symbols: string[] = [];
+  const worker = new QualityWorker(
+    run.db as never,
+    {
+      ...config,
+      quoteAuditEnabled: true,
+      quoteSymbols: ['ALAB'],
+      pollMs: 5,
+      recheckMs: 15 * 60_000,
+    },
+    run.state,
+    {
+      candles: async () => healthyCandles,
+      scanner: async () => ({ checked: 0, queued: 0, issues: [], complete: true }),
+      quotes: async (_db, options) => {
+        symbols.push(...options.symbols);
+        if (options.symbols[0] === 'IBM') {
+          ibmAttempts += 1;
+          if (ibmAttempts === 1) throw new Error('unexpected quote failure');
+          if (ibmAttempts === 2) return { checked: 0, healthy: 0, mismatched: 0, unavailable: 0 };
+        }
+        return { checked: 1, healthy: 0, mismatched: 0, unavailable: 1 };
+      },
+    },
+  );
+  // Each re-claim below arrives milliseconds after the last, as the live lane's do.
+  const reclaim = async (symbol: string, completed: number) => {
+    run.addJobs(stockJob(symbol));
+    await eventually(() => run.state.completed === completed);
+  };
+  worker.start();
+  try {
+    await eventually(() => run.issues.get('service:quote-worker:IBM') === 'open');
+    // A failed audit and a refused one start no interval: both re-claims ask again.
+    await reclaim('IBM', 2);
+    await eventually(() => ibmAttempts === 2);
+    await reclaim('IBM', 3);
+    await eventually(() => ibmAttempts === 3);
+    assert.equal(run.issues.get('service:quote-worker:IBM'), 'resolved');
+    await reclaim('IBM', 4);
+    // Turns run one at a time, so MSFT's quote proves IBM's fourth turn has finished.
+    await reclaim('MSFT', 5);
+    await eventually(() => symbols.includes('MSFT'));
+    assert.equal(ibmAttempts, 3, 'a completed audit holds the quote for the recheck interval');
+    assert.deepEqual(symbols, ['IBM', 'IBM', 'IBM', 'MSFT']);
+  } finally {
+    await worker.stop();
+  }
+});
+
+test('a series audited again after the recheck interval asks its quote again', async () => {
+  const run = fixture([stockJob('IBM')]);
+  const symbols: string[] = [];
+  const worker = new QualityWorker(
+    run.db as never,
+    { ...config, quoteAuditEnabled: true, quoteSymbols: ['ALAB'], pollMs: 5, recheckMs: 1 },
+    run.state,
+    {
+      candles: async () => healthyCandles,
+      scanner: async () => ({ checked: 0, queued: 0, issues: [], complete: true }),
+      quotes: async (_db, options) => {
+        symbols.push(...options.symbols);
+        return { checked: 1, healthy: 1, mismatched: 0, unavailable: 0 };
+      },
+    },
+  );
+  worker.start();
+  try {
+    await eventually(() => symbols.length === 1);
+    await delay(5);
+    run.addJobs(stockJob('IBM'));
+    await eventually(() => symbols.length === 2);
+    assert.deepEqual(symbols, ['IBM', 'IBM']);
+  } finally {
+    await worker.stop();
+  }
+});
