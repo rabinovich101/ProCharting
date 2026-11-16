@@ -223,6 +223,15 @@ export const releaseRefresh = async (
  * while markets are closed. Their existing values stay readable until replacement is ready.
  *
  * It also covers a first install and any series that was ingested while no worker was running.
+ *
+ * The series list is `market_series_revisions`, one row per series, which the candle triggers of
+ * migration 037 write on every insert, update and delete. It used to be a `group by` over
+ * `market_candles`: a sequential scan of the whole heap (14 GB, 73M rows on 2026-11-16) that ran
+ * 25-60 minutes on every leader start, longer behind a cold cache, and held the disk the scans
+ * read from. The revisions read took 58 ms on production. A series whose candles were all
+ * deleted keeps its revisions row, so it is queued too: the worker finds too little history,
+ * removes any leftover snapshot row and completes the entry. On 2026-11-16, 22 of 75,547 keys had
+ * no snapshot row at any version.
  */
 export const enqueueStaleSeries = async (
   db: DbQueryExecutor,
@@ -232,18 +241,14 @@ export const enqueueStaleSeries = async (
   const result = await db.query(
     `insert into public.scanner_refresh_queue (venue, symbol, interval)
      select lake.venue, lake.symbol, lake.interval
-       from (
-         select venue, symbol, interval
-           from public.market_candles
-          where venue in ('stocks', 'indices') and interval = any($1::text[])
-          group by venue, symbol, interval
-       ) as lake
+       from public.market_series_revisions as lake
        left join public.scanner_metrics as current
               on current.venue = lake.venue
              and current.symbol = lake.symbol
              and current.interval = lake.interval
              and current.algo_version = $2
-      where current.symbol is null
+      where lake.venue in ('stocks', 'indices') and lake.interval = any($1::text[])
+        and current.symbol is null
      on conflict (venue, symbol, interval) do update set
        enqueued_at = now(),
        locked_until = null,
@@ -283,9 +288,9 @@ const PENDING_TWO_HOUR_ROWS_SQL = `from public.scanner_metrics as hourly
  * tail or a listing that left the US exchanges sends the `2h` key to `gone`. Only a rollback leaves
  * such a row, because the older build rewrites or deletes the `1h` row alone.
  *
- * Nothing else would reach them: the lake holds no `2h` candles for `enqueueStaleSeries` to find, and
+ * Nothing else would reach them: the lake holds no `2h` series for `enqueueStaleSeries` to find, and
  * on a closed market no candle write queues the source either. It reads `scanner_metrics` alone, so
- * it costs a scan of the hourly rows rather than a walk of the lake. A leased series is re-raised
+ * it costs a scan of the hourly rows. A leased series is re-raised
  * the way the settings sweeps re-raise one, so the request outlives the claim.
  */
 export const enqueuePendingTwoHourRows = async (

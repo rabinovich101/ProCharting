@@ -150,8 +150,8 @@ const workerLeader = workersEnabled
           },
           sweepStaleSeries: async () => {
             if (!config.snapshotWorkerEnabled) return 0;
-            // The derived rows first: a read of the hourly snapshot rows, queued ahead of the lake
-            // walk below, which takes far longer. On a closed market nothing else would queue them.
+            // The derived rows first: a read of the hourly snapshot rows, queued ahead of the series
+            // read below. On a closed market nothing else would queue them.
             const twoHourSources = scannerMaintainedIntervals(config.snapshotIntervals).includes('2h')
               ? await enqueuePendingTwoHourRows(lockClient, SCANNER_ALGO_VERSION)
               : 0;

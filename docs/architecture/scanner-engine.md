@@ -88,11 +88,19 @@ Known gaps (todo.md, "Scanner: performance and production checks"):
   05:38 UTC on 2026-10-06 are not named yet; the `pg_stat_statements` query in
   [deploy-and-infra.md](deploy-and-infra.md#vm-102-daily-reboot) names them.
 
-The activation sweep
-(`enqueueStaleSeries`, on the lock session) takes 25-60 minutes and inserts nothing, and `stop()`
-cannot interrupt it. The dead-client check protects a handover only when the outgoing leader's image
-runs it; until the todo.md item confirms that, check before a scanner deploy that the leader's lock
-session is idle:
+The activation sweep (`enqueueStaleSeries`, on the lock session) lists the lake's series from
+`market_series_revisions`, one row per series written by the candle triggers (migration 037), and
+queues each one without a snapshot row at the current algo version. On production it read 75,547
+series in 58 ms (2026-11-16). Until then it grouped `market_candles`: a sequential scan of the
+14 GB heap on every leader start, 25-60 minutes and over an hour behind the cold cache after the
+06:00 UTC reboot. It held the disk the scans read from, and on 2026-11-15 a migration's
+`ACCESS EXCLUSIVE` waited behind it (todo.md, "Migrations: a deploy runs only new or edited
+files"). A series whose candles were all
+deleted keeps its revisions row, so the sweep queues it, and the worker removes any leftover
+snapshot row and completes the entry. `stop()` still cannot interrupt the sweep, which no longer
+matters at that length. The dead-client check protects a handover only when the outgoing leader's
+image runs it; until the todo.md item confirms that, check before a scanner deploy that the
+leader's lock session is idle:
 
 ```sql
 select a.state, left(a.query, 60) from pg_locks l join pg_stat_activity a using (pid)
@@ -468,7 +476,8 @@ the cold read is not cancelled.
   - 2h trend-line sets register under `2h` (052). Their sweep queues the `1h` source and checks
     the `1h` revision.
   - No algo-version bump: the rows are new and the base-row watermark reads `1d` only.
-  - The fill: leader activation runs `enqueuePendingTwoHourRows` before the lake walk. It queues:
+  - The fill: leader activation runs `enqueuePendingTwoHourRows` before the stale-series sweep. It
+    queues:
     - hourly rows marked `Candle.Ready|120` whose `2h` row is missing or stamped apart;
     - the source of any `2h` row whose `1h` row is gone or unmarked, which that job then deletes.
 

@@ -619,9 +619,11 @@ needs production access or a live session to confirm.
   ("VM 102 daily reboot") before a crash restart clears it. If they were the scan's shared
   watermark and base-row reads, `/coverage` and `/symbols` can still be starved after a cold start
   (scanner-engine.md, Known gaps). Source: scanner API pool starvation fix (2026-10-06).
-- [ ] The stale-series sweep on the scanner's lock session runs 25-60 min and inserts nothing, and
+- [x] The stale-series sweep on the scanner's lock session runs 25-60 min and inserts nothing, and
   `stop()` cannot cancel worker activation, so a deploy can SIGKILL a leader mid-sweep. Source: same
-  entry, old log L16975-16976.
+  entry, old log L16975-16976. Done 2026-11-16: the sweep reads `market_series_revisions` (58 ms on
+  production), so a deploy no longer lands mid-sweep ("Scanner: the startup sweep reads one row per
+  series").
 - [ ] Until #570's dead-client lock check has shipped once, check that the leader's lock session is
   idle before a scanner deploy (query in docs/architecture/scanner-engine.md, "Database pools and
   worker leadership"). Source: same entry, old log L16977.
@@ -19412,9 +19414,11 @@ waits without a bound. Branch `claude/quirky-heyrovsky-793611`.
       the fingerprint pin and import cases in `deploy-vm.test.sh`, and the import cases in
       `supabase-migration-runner.test.sh`; drop `procharting_internal.migration_phase_fingerprints`
       one release later.
-- [ ] Scanner: `enqueueStaleSeries` (`services/scanner/src/db.ts`) groups the whole of
+- [x] Scanner: `enqueueStaleSeries` (`services/scanner/src/db.ts`) groups the whole of
       `market_candles` at every start. After the daily reboot it ran 22 minutes, holding ACCESS
-      SHARE on the lake (any DDL waits) and pinning vacuum's horizon.
+      SHARE on the lake (any DDL waits) and pinning vacuum's horizon. Done 2026-11-16: it reads
+      `market_series_revisions` and never touches `market_candles` ("Scanner: the startup sweep
+      reads one row per series").
 - [ ] A forced deploy (`PROCHARTS_FORCE_DEPLOY=1`) still re-runs 006's index rebuild under SHARE
       and 025's lake sweep.
 - [ ] Postgres logs no ERRORs (`log_min_messages = fatal`) and no lock waits; consider
@@ -19685,3 +19689,50 @@ Follow-up review of #722 on main (`services/scanner/src/price-extremes.ts`): fiv
 - **Stopping.** "Wanted" means one of three things: a wide join, the start, or a pending answer holding the read's windows. The browser's polls renew it every cycle, so 30 s covers a cycle with room to spare.
 - **Duplicates.** A batch reuses only windows landed after its read registered. A taken-over window that has not landed yet is still read, because a scan that joined this read for it must find it in the round.
 - Suites: as reported in the PR.
+
+# Scanner: the startup sweep reads one row per series (2026-11-16)
+
+## Ask
+
+From 06:01 UTC on 2026-11-16 the production scanner failed its health checks: the observability
+scan and coverage probes timed out about every 75 s, and host load was about 12 on 4 CPUs. The
+#727 session found the cause read-only: the leader-start sweep `enqueueStaleSeries` grouped all of
+`market_candles` (14 GB, 73M rows) to list the series. That is a parallel sequential scan plus a
+hash aggregate spilling to disk. It ran 72 minutes on the cold disk after the 06:00 reboot,
+alongside #726's v14 rebuild, and each later restart (the #729 and #730 deploys) started it again.
+The user asked to fix it here.
+
+## Checklist
+
+- [x] `enqueueStaleSeries` lists series from `market_series_revisions` instead of grouping
+      `market_candles`. That table has one row per series, written by migration 037's candle
+      triggers on every insert, update and delete. Unchanged: the anti-join on `scanner_metrics`
+      at the current algo version, the venues and intervals, the upsert.
+- [x] Production, read-only (2026-11-16):
+  - The new select read 75,547 series and returned 38,164 to queue in 58 ms. The old sweep
+    (pid 10871) had been reading for 41 minutes at the time.
+  - 22 of the 75,547 keys had no snapshot row at any version.
+  - No stock or index snapshot row (2h excluded) lacks a revisions row.
+  - The three `market_series_revision_*` triggers are enabled, and `market_candles` is not
+    partitioned.
+- [x] Postgres test in `refresh-queue-postgres.test.mts`, on a database with no `market_candles`:
+  - queued: the older-version series, the missing one and the index;
+  - skipped: the current series, an interval outside the list and a non-lake venue;
+  - a stale lease is lifted.
+  - On main it fails with `relation "public.market_candles" does not exist`.
+- [x] Scanner suite: 949 pass, 0 fail, 20 skipped (Postgres suites without their URLs). The `tsc`
+      build is clean.
+- [x] Docs: the activation-sweep paragraph and the 2h-fill wording in scanner-engine.md, comments
+      in db.ts and index.ts, and the two Open items about this sweep ticked.
+- [ ] PR, CI and merge.
+- [ ] After the deploy, on production: no `market_candles` group-by in `pg_stat_activity`, and
+      `[scanner] queued N series` logged within seconds of `acquired worker leadership`.
+
+## Review
+
+- **Semantics.** The revisions table holds every series that has candles. Its rows stay when
+  candles are deleted, so a series with all candles deleted is queued too. The worker then finds
+  too little history, sends the key to `gone`, removes any leftover snapshot row and completes the
+  entry. The data-quality scanner audit already lists series from this table.
+- **Unchanged.** The v14 rebuild still churns the base-row cache; the 2026-09-14 brownout item in
+  Open items stays open. This change removes only the startup scan that ran beside the rebuild.
