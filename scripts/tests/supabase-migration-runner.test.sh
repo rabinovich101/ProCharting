@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# `supabase.sh migrate` against a real PostgreSQL: the per-file ledger, the import of a
-# phase-replay fingerprint, and the lock timeout that keeps a migration from queueing every
-# reader of a table behind a long transaction (006 on 2026-11-15).
+# `supabase.sh migrate` against a real PostgreSQL: the per-file ledger, and the lock timeout
+# that keeps a migration from queueing every reader of a table behind a long transaction (006 on
+# 2026-11-15).
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 TEST_ROOT="$(mktemp -d)"
@@ -168,46 +168,6 @@ output="$(migrate pre-market-data)"
   fail "Expected only the new file to run once the lock was free."
 [[ "$(sql -c "select count(*) from procharting_internal.applied_migrations where file_name = '999_lock_probe.sql'")" == 1 ]] ||
   fail "Expected the new file to be recorded."
-
-# A database the phase-replay runner migrated has its fingerprint and no ledger rows. The
-# fingerprint covers every file but the newest, so only that one runs.
-covered_count="$pre_count"
-covered_fingerprint="$(
-  # shellcheck disable=SC1090
-  source "$RUNNER" help >/dev/null
-  SCRIPT_DIR="$TEST_ROOT/supabase/scripts"
-  MIGRATIONS_DIR="$MIGRATIONS"
-  migration_phase_fingerprint pre-market-data "$covered_count"
-)"
-sql <<SQL
-truncate procharting_internal.applied_migrations;
-create table procharting_internal.migration_phase_fingerprints (
-  phase text primary key,
-  fingerprint text not null,
-  applied_at timestamptz not null default now()
-);
-insert into procharting_internal.migration_phase_fingerprints (phase, fingerprint)
-values ('pre-market-data', '$covered_fingerprint');
-SQL
-output="$(migrate pre-market-data)"
-[[ "$output" == *"Recorded $covered_count pre-market-data migrations from the phase-replay fingerprint without running them."* &&
-  "$(applying_count "$output")" == 1 && "$output" == *"Applying 999_lock_probe.sql..."* ]] ||
-  fail "Expected the fingerprint's files to be recorded and only the newer file to run, got: $output"
-[[ "$(sql -c 'select count(*) from procharting_internal.applied_migrations')" == "$((pre_count + 1))" ]] ||
-  fail "Expected every pre-market-data file to be recorded after the import."
-
-# A fingerprint that matches no prefix of today's files stops the phase and runs nothing.
-sql <<SQL
-truncate procharting_internal.applied_migrations;
-update procharting_internal.migration_phase_fingerprints set fingerprint = repeat('0', 64);
-SQL
-migrate_status=0
-output="$(migrate pre-market-data 2>&1)" || migrate_status=$?
-(( migrate_status != 0 )) || fail "Expected an unknown fingerprint to stop the phase."
-[[ "$output" == *"matches no prefix of today's migration files"* && "$(applying_count "$output")" == 0 ]] ||
-  fail "Expected an unknown fingerprint to run nothing, got: $output"
-[[ "$(sql -c 'select count(*) from procharting_internal.applied_migrations')" == 0 ]] ||
-  fail "An unknown fingerprint recorded files."
 
 # The force control runs every file and records the ledger.
 output="$(PROCHARTS_MIGRATION_FORCE=1 migrate pre-market-data)"

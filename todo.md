@@ -19401,7 +19401,7 @@ waits without a bound. Branch `claude/quirky-heyrovsky-793611`.
   transaction held `market_candles`; a later ACCESS EXCLUSIVE file failed at 5 s and a concurrent
   reader waited 4.55 s.
 
-- [ ] After this PR deploys: the Deploy VM log must show "Recorded 52 pre-market-data migrations
+- [x] After this PR deploys: the Deploy VM log must show "Recorded 52 pre-market-data migrations
       from the phase-replay fingerprint without running them", the same for 1 post-market-data
       migration, and no `Applying 001`. Then delete `phase-fingerprint-runner.sh.txt`, the import,
       the fingerprint pin and import cases in `deploy-vm.test.sh`, and the import cases in
@@ -19557,3 +19557,34 @@ data first" choice. Production access read-only, except the owner-approved resta
   behind (542 1w tail "repaired" outcomes in 90 minutes, unexplained); the 15 persistent
   concurrent-change walks now record whether the conflict was a revision or a serialization
   failure, to be read after deploy.
+
+# Migrations: remove the one-time fingerprint import (2026-11-16)
+
+## Ask
+
+#728's first-deploy test failed CI on main once #726 added 054 (`deploy-vm.test.sh:648`,
+"Expected production's first deploy to record 52 + 1 migrations and run none"). Production has
+imported, so remove the import instead of re-pinning a test of it. Branch
+`claude/remove-phase-fingerprint-import`.
+
+## Checklist
+
+- [x] Confirm the import from the Deploy VM logs: run 43813449957 logged "Recorded 52
+      pre-market-data migrations ..." and "Recorded 1 post-market-data migrations ..." and ran
+      nothing; run 43813872039 ran only `054_scanner_refresh_on_listing_inception.sql`, with no
+      second import, so the ledger was in use. (SSH was unavailable: the key was not loaded.)
+- [x] `supabase.sh`: delete `migration_phase_fingerprint`, `recorded_migration_phase_fingerprint`
+      and `import_migration_phase_fingerprint`, and delete `phase-fingerprint-runner.sh.txt`.
+- [x] Tests: delete the fingerprint pin and the five import cases from `deploy-vm.test.sh`, and the
+      import and mismatch cases from `supabase-migration-runner.test.sh`.
+- [x] Docs: `infra/supabase/README.md`, `deploy-and-infra.md`, the ARCHITECTURE index.
+
+## Review
+
+- **Why not re-pin the test.** It rehearsed an import that has happened and will not run again in
+  production: the ledger has rows, so the import returned at once on every later deploy.
+- **What changes.** A database with no `applied_migrations` row now runs every file once instead
+  of importing: a fresh install, or a local database the phase-replay runner migrated. Each
+  statement still waits at most 5 s for a lock.
+- **Left in place.** `procharting_internal.migration_phase_fingerprints` stays in production
+  unread; dropping it would be a destructive change with nothing to gain.
