@@ -19006,9 +19006,14 @@ while building PR #715. Branch `claude/nifty-shannon-13e764`.
   therefore also "starts inside" long custom windows (past about 500 days), and so do never-swept
   dot keys. It used to make every strict export of the screen refuse. Now it is left out and
   counted in the notice. Telling the two apart needs a durable inception marker in the lake.
-- [ ] After deploy: run public `GET /api/scanner` with a 30D and a 1M chip, once during US market
+- [x] After deploy: run public `GET /api/scanner` with a 30D and a 1M chip, once during US market
       hours. The "unavailable for 29 of N" warning should become the notice; any `unavailable for`
-      left names stale or absent series, not young ones.
+      left names stale or absent series, not young ones. Done 2026-11-15 (Sunday, Friday's bars
+      still folding, so the session-bar path ran): 1M answered 200 with the notice and no warning;
+      warm 30D gave the notice for 504 of 24,488 and "unavailable for 9 of 23,984". The nine were
+      not stale: sparse OTC series with no stored candle inside the window whose session bar
+      continues the lake's newest candle. Fixed in "Scanner: a window a sparse listing did not trade
+      in is its session bar alone (2026-11-16)" below.
 - Suites: service `npm test` 888 pass / 19 skipped; the two Postgres suites 15/15 on Postgres 15;
   `tsc` clean.
 
@@ -19557,3 +19562,46 @@ data first" choice. Production access read-only, except the owner-approved resta
   behind (542 1w tail "repaired" outcomes in 90 minutes, unexplained); the 15 persistent
   concurrent-change walks now record whether the conflict was a revision or a serialization
   failure, to be read after deploy.
+
+# Scanner: a window a sparse listing did not trade in is its session bar alone (2026-11-16)
+
+## Ask
+
+Follow-up to PR #718's post-deploy check, approved by the owner ("Yes, after #722"). On production
+(2026-11-15) a universe-wide strict 30D export still refused because of nine sparse OTC series
+(AHCTS, AHSRS, AOTTS, DPFD, IEMIF, ISPFF, ISXAF, NXRA, SSGUF): each reaches the window but holds no
+stored candle inside it, and its session bar continues the lake's newest candle. Branch
+`claude/scanner-empty-window-session-bar`.
+
+## Checklist
+
+- [x] Measure read-only on production (30D, all 24,488 scanner-v13 rows, the scanner's fold rule in
+      SQL): exactly those nine are incomplete, all with no stored candle in the window and a bar
+      whose `previous_time` equals the lake's newest candle.
+- [x] `selectDailyExtremeWindows`: the history lateral returns `max(time)` at or before the opening
+      (`reached`) beside `predates`. When a non-history-only window read found no stored candle,
+      a bar at `as_of`, inside the window, that folds over `reached` is the window: its high and
+      low, complete.
+- [x] Tests: unit (sparse, gap, history-only, stored session, expired bar) and Postgres.
+- [x] Live strict scan; docs (`scanner-engine.md`, data-quality runbook, verify feature map).
+
+## Review
+
+- **Cause.** The predating branch folded the session bar only into a stored window
+  (`high !== null`). A window with no stored candle stayed incomplete, although the snapshot's own
+  preset windows (`selectCandleTails` + `foldSessionBar`) read the same bar as its only session.
+- **Live** (disposable Postgres 15 with every migration, the real service, snapshot worker on).
+  OLDA and OLDB trade daily through Fri 2026-11-13; SPARSE last traded 2026-10-02, with a Friday
+  bar that continues it. Main: strict New high / New low 30D answered 503 "unavailable for 1 of
+  3". Fixed: 200, SPARSE's 30D levels 12.5 / 10.5, the bar's own and equal to its 1M preset
+  levels. With the worker off, SPARSE's bar pointed at a session the lake lacks and OLDB's newest
+  candle deleted: 503 "unavailable for 2 of 3", and the interactive scan matched OLDA only.
+- **Mutations.** Removing the new branch, dropping the history-only guard, folding over `latest`
+  instead of `reached`, and dropping the empty-window guard each fail a test.
+- **Plan unchanged.** `price-extremes-postgres` still pins one backward index probe under a `Limit`
+  per window and the loop counts of every lateral.
+- **Review:** pending.
+- Suites: service `npm test` 941 pass / 21 skipped; the Postgres suites 19/19 on Postgres 15;
+  `tsc` clean.
+- [ ] After deploy: public `GET /api/scanner` with a New high 30D chip. The "unavailable for 9 of
+      N" warning should be gone, or name only rows whose bar does not continue the lake.

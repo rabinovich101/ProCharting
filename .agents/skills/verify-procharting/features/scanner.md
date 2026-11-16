@@ -327,10 +327,18 @@ for "consolidation" finds it).
     with no 52W reading, 217 were marked and 152 of those reach inception. Of the 65 that do not,
     about 45 are long-listed symbols stored only from Nov 2026 (VRTC, LOGQ, MSHE) and about 15 are
     young listings whose Yahoo first-trade date is days to weeks after the first bar Yahoo serves.
-  - **Not covered.** Nine sparse OTC series (AHCTS, AHSRS, AOTTS, DPFD, IEMIF, ISPFF, ISXAF, NXRA,
-    SSGUF) whose 30D window has no stored candle but whose session bar folds over the newest one
-    stay incomplete; that fold is handled separately. No measured case backs the contract's
-    after-side tolerance (a first stored candle a day after Yahoo's claim). The S/R levels'
+  - **Sparse listings.** A series that reaches the window but holds no stored candle inside it, on a
+    row built from a session bar that folds over its newest candle (a listing that last traded
+    before the window opened), reads the bar as the whole window: the bar's high and low, complete.
+    Production had nine on 2026-11-15 (AHCTS, AHSRS, AOTTS, DPFD, IEMIF, ISPFF, ISXAF, NXRA, SSGUF);
+    until 2026-11-16 each made every universe-wide strict 30D export refuse. Proof: `session-bars`
+    "a window the listing did not trade in is the folded bar alone" (also a gap, history-only,
+    stored-session and expired-bar case) and `session-bars-postgres` "a window the listing did not
+    trade in is the bar alone". Live: a strict 30D `POST /scan` over a listing whose last trade is
+    before the window and whose bar continues it answers 200 with the bar's levels, the same as its
+    1M preset; point the bar's `previous_time` at a session the lake lacks and it answers 503.
+  - **Not covered.** No measured case backs the contract's after-side tolerance (a first stored
+    candle a day after Yahoo's claim). The S/R levels'
     `history_complete` rule (`selectSupportResistanceCandleTails`) does not read the marker: it
     treats stored daily history as complete.
 - **All-time levels (`High.All`/`Low.All`):** the snapshot writes them only for a daily series whose

@@ -233,11 +233,17 @@ monthly tiers need more daily history than a request reads) are precomputed per 
     of a pre-1970 listing such as IBM, KO or ^GSPC once its marker is written; without a marker its
     `FROMLISTING` is 0 and it stays incomplete. Whether pre-1970 listings should instead get levels
     from the lake's history since 1970 is an open question with the owner.
-  - Known limits: nine sparse OTC series (AHCTS, AHSRS, AOTTS, DPFD, IEMIF, ISPFF, ISXAF, NXRA,
-    SSGUF) hold candles before their 30D window and none inside it, while their session bar folds
-    over the newest one. The session-bar fold applies only to a window holding a stored candle, so
-    they stay incomplete. The after-side tolerance (a first stored candle up to a day after
-    Yahoo's claim counts) has no measured case behind it. The S/R levels' `history_complete` rule
+  - *A window the listing did not trade in*: a series reaches the window but holds no stored candle
+    inside it, and its row was built on a session bar (a sparse listing whose last trade was before
+    the opening). When the bar sits at `as_of` and folds over the newest stored candle before the
+    opening (`reached`, the history probe's own reading), the bar is the window's only session: its
+    high and low are the levels and the window is complete, as the snapshot's preset windows read it
+    through `foldSessionBar`. A history-only request, an expired bar and a bar whose previous
+    session the lake lacks stay incomplete. On 2026-11-15 this was nine OTC series (AHCTS, AHSRS,
+    AOTTS, DPFD, IEMIF, ISPFF, ISXAF, NXRA, SSGUF), and each made every universe-wide strict 30D
+    export refuse until 2026-11-16.
+  - Known limits: the after-side tolerance (a first stored candle up to a day after Yahoo's claim
+    counts) has no measured case behind it. The S/R levels' `history_complete` rule
     (`selectSupportResistanceCandleTails`) does not read the marker: it treats stored daily history
     as complete.
   - Marker coverage on 2026-11-15 (production, read-only): 1,640 of 24,637 stock `1d` series had a
@@ -246,8 +252,10 @@ monthly tiers need more daily history than a request reads) are precomputed per 
     inception. Of the 65 marked rows that do not, about 45 are long-listed symbols stored only from
     Nov 2026 (VRTC listed 1995, LOGQ 1999, MSHE 2000) and about 15 are young listings whose Yahoo
     first-trade date is days to weeks after the first bar Yahoo serves.
-- The history probe is its own lateral (`offset 0`, so it runs once per window). The range read
-  runs only when the series reaches the window; the newest-candle probe and the marker lookup only
+- The history probe is its own lateral (`offset 0`, so it runs once per window). It returns the
+  newest candle at or before the opening (`reached`) and whether there is one (`predates`). The
+  range read runs only when the series reaches the window; the newest-candle probe and the marker
+  lookup only
   when it does not, and the first-candle probe only where the marker could prove a listing after
   the window's opening: `first_trade_time` null or at least 0, and `first_trade_time` later than
   one day before the opening or `history_start_time` after it. A long-listed series, such as one
@@ -266,7 +274,7 @@ monthly tiers need more daily history than a request reads) are precomputed per 
   forward `exists`, which reads each series' first daily candle, whose index and heap pages nothing
   else reads: about 7 ms of cold reads per symbol, 3.5 s of a 3.8 s batch. The 22-row window took
   0.13–0.26 s and the session-bar join 6 ms. The probe now asks for the newest candle at or before
-  the opening (`max(time) … is not null`, a backward index scan under a `Limit`), beside the window's
+  the opening (`max(time)`, a backward index scan under a `Limit`), beside the window's
   own pages. A cold small-cap batch fell from 4.05 s to 0.30 s. The whole universe (24,449 stocks,
   30D) summed 12.6 s over 49 batches, with the OS cache mostly warm. `price-extremes-postgres`
   pins the plan shape. A long window stays costly cold because the window itself is read: 730D
@@ -494,6 +502,8 @@ Design and the rejected options: `docs/reviews/2026-10-18-scanner-intraday-formi
     place. A limited read drops its oldest bar to keep its length.
   - The snapshot worker merges the folded bar into the All-time extremes; `selectDailyExtremeWindows`
     adds it to a custom New high / New low window that ends at it and counts the window complete.
+    A window with no stored candle inside it is the bar alone when the bar folds over the newest
+    stored candle before the opening.
   - Not folded: custom 1W/1M SNR levels (`selectSupportResistanceCandleTails` aggregates stored
     dailies and caches by candle revision) and the 1w/1M snapshot rows.
 - **Pacing.** Each cycle `enqueueSessionBarRefreshes` queues at most
