@@ -19724,9 +19724,16 @@ The user asked to fix it here.
       build is clean.
 - [x] Docs: the activation-sweep paragraph and the 2h-fill wording in scanner-engine.md, comments
       in db.ts and index.ts, and the two Open items about this sweep ticked.
-- [ ] PR, CI and merge.
-- [ ] After the deploy, on production: no `market_candles` group-by in `pg_stat_activity`, and
-      `[scanner] queued N series` logged within seconds of `acquired worker leadership`.
+- [x] PR #733, merged 08:41 UTC. Its CI `scanner` job failed on #732's timing-dependent test, not
+      on this change (fixed in the next entry).
+- [x] After the deploy, on production (2026-11-16):
+  - The scanner restarted at 08:49:34.18. It logged `acquired worker leadership` at 08:49:34.45
+    and `queued 34826 series with no current snapshot row` at 08:49:36.29, so the sweep took
+    under 2 s.
+  - No `market_candles` group-by in `pg_stat_activity`.
+  - No `abandoned by its client` lines since the restart.
+  - At 08:58: 41,094 rows on v14 and 34,623 still on v13, with 52,040 queued. A public stock scan
+    answered in 2.8 s.
 
 ## Review
 
@@ -19736,3 +19743,42 @@ The user asked to fix it here.
   entry. The data-quality scanner audit already lists series from this table.
 - **Unchanged.** The v14 rebuild still churns the base-row cache; the 2026-09-14 brownout item in
   Open items stays open. This change removes only the startup scan that ran beside the rebuild.
+- **Adversarial review (read-only).** No finding. Every candle writer in the repo is plain DML,
+  and none disables triggers or sets `session_replication_role`. The 037 seed shares a transaction
+  with the trigger DDL, so no write falls between them.
+- **Health check.** The health API's `scanner-functional` check stays red after the fix. It has
+  been red since #589 (2026-10-05): it asks `/api/scanner` for `limit=1`, the app clamps the limit
+  to 20, and the check accepts at most 1 row. A separate session fixes the check.
+
+# Scanner: two custom-window tests wait for the read, not the 5 ms pending timer (2026-11-16)
+
+## Ask
+
+CI's `scanner` job failed on #732's and #733's PRs on "a pool of 2: a poll during a long read
+re-reads none of its landed rounds". It passed locally and on main's push run for #732. The user
+asked to make it reliable here.
+
+## Checklist
+
+- [x] Cause:
+  - In `services/scanner/tests/custom-price-extremes.test.mts`, the scan answers pending after a
+    5 ms timer.
+  - #732 hands the query slot to the next round with `setImmediate`.
+  - At a pool of 2 (one query at a time), the read needs two handoffs to reach its held batch S1000.
+    On a busy machine the timer fires first.
+  - Two tests acted at that moment: one asserts the read reached S1000, and "a failed long read
+    fails only the scans waiting on the round that failed" sends narrow scans that need S1000 in
+    flight.
+- [x] Reproduced: 40 parallel runs of the file on this Mac (14 cores) failed 10 times (7 and 3,
+      both at a pool of 2).
+- [x] Fix: both tests call the file's existing `settled()` (20 event-loop turns) after the first
+      pending answer. Every other test either holds the first batch, which starts at once, or
+      already calls `settled()` before asserting.
+- [x] With the fix: 80 parallel runs, 0 failures. The assertions are unchanged, so a read that
+      never reaches S1000 still fails them.
+- [ ] PR, CI, merge.
+
+## Review
+
+- Test-only. `price-extremes.ts` is unchanged, and production timing is seconds per round, not a
+  5 ms race.

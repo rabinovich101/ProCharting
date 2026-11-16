@@ -1054,6 +1054,9 @@ for (const poolMax of [2, 3]) {
     const { clock, db, rows, started, settle } = heldRead(context, poolMax, ['S1000']);
     const options = { ...OPTIONS, pendingAfterMs: 5 };
     await assert.rejects(enrichScannerCustomExtremes(db, rows, query(), options), ScannerPendingError);
+    // The 5 ms pending answer is a timer, and each round's handoff is a `setImmediate`, so on a
+    // busy machine the answer comes before the read reaches its held round. Wait for the read.
+    await settled();
     assert.deepEqual(started, ['S0', 'S500', 'S1000']);
     clock.now += 40_000;
     await assert.rejects(enrichScannerCustomExtremes(db, rows, query(), options), ScannerPendingError);
@@ -1081,6 +1084,8 @@ for (const poolMax of [2, 3]) {
     const { clock, db, rows, started, settle } = heldRead(context, poolMax, ['S1000']);
     const options = { ...OPTIONS, pendingAfterMs: 5 };
     await assert.rejects(enrichScannerCustomExtremes(db, rows, query(), options), ScannerPendingError);
+    // As above: the scans below need S1000 to be the round in flight, not a later one.
+    await settled();
     clock.now += 40_000;
     const waiting = enrichScannerCustomExtremes(db, rows.slice(1_000, 1_010), query(), {
       ...OPTIONS,
