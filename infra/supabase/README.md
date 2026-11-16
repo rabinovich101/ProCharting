@@ -110,17 +110,11 @@ cancelled by the timeout leaves an invalid index that `if not exists` then skips
 forever, so drop an invalid leftover by catalog check before building, as 038
 does.
 
-Before the ledger, the runner re-ran every file of a phase whenever any file
-changed, and kept one fingerprint per phase in
-`procharting_internal.migration_phase_fingerprints`. A phase with no
-`applied_migrations` row imports that fingerprint: the files whose prefix
-reproduces it are recorded in one statement without running, and only newer
-files run. `infra/supabase/scripts/phase-fingerprint-runner.sh.txt` is a
-byte-for-byte copy of the old runner for this; it is hashed, never run. A
-fingerprint that matches no prefix stops the phase with nothing run: record the
-files the database has applied in `applied_migrations` rather than forcing a
-replay of the whole phase on a live database.
-`scripts/tests/supabase-migration-runner.test.sh` covers the ledger, the import
+A database with no `applied_migrations` row runs every file of the phase once:
+a fresh install, or a local database migrated by the earlier phase-replay
+runner. That runner's `procharting_internal.migration_phase_fingerprints` table
+is no longer read; production's ledger was imported from it without running
+any file. `scripts/tests/supabase-migration-runner.test.sh` covers the ledger
 and the lock timeout against a real PostgreSQL.
 
 The wrapper always layers `docker-compose.auth-policy.yml` after the generated

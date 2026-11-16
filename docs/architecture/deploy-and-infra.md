@@ -407,14 +407,10 @@ catalog and validate constraints separately, as 048, 049 and 053 do. A `CREATE I
 sets its own `lock_timeout`: cancelled by the 5 s default, it leaves an invalid index that
 `if not exists` skips on every later run (see 038).
 
-**Import from the phase-replay runner.** Before the ledger, the runner re-ran every file of a phase
-whenever any file changed, and recorded one fingerprint per phase (its files plus its own bytes) in
-`procharting_internal.migration_phase_fingerprints`. A phase with no `applied_migrations` row
-imports that fingerprint: the files whose prefix reproduces it are recorded in one statement
-without running (`infra/supabase/scripts/phase-fingerprint-runner.sh.txt` keeps the old runner's
-bytes), and only newer files run. A fingerprint that matches no prefix stops the phase with nothing
-run; recording the applied files by hand avoids replaying the whole phase on the live database.
-`deploy-vm.test.sh` pins production's two fingerprints.
+**A database with no `applied_migrations` row runs every file once:** a fresh install, or a local
+database migrated by the earlier phase-replay runner, which re-ran every file of a phase whenever
+any file changed. Its `procharting_internal.migration_phase_fingerprints` table is no longer read;
+production's ledger was imported from it without running any file.
 
 ### Runtime configuration
 

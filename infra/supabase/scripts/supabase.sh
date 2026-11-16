@@ -517,31 +517,6 @@ sha256_stream() {
   fi
 }
 
-# The fingerprint the phase-replay runner recorded once the first FILE_COUNT files of a phase had
-# succeeded. That runner hashed its own bytes too, so they come from
-# phase-fingerprint-runner.sh.txt, a byte-for-byte copy of this script from before the per-file
-# ledger. The copy is only hashed, never run.
-migration_phase_fingerprint() (
-  fingerprint_phase="$1"
-  fingerprint_file_count="$2"
-  {
-    printf 'phase=%s\n' "$fingerprint_phase"
-    printf 'runner=infra/supabase/scripts/supabase.sh\n'
-    cat "$SCRIPT_DIR/phase-fingerprint-runner.sh.txt"
-
-    fingerprint_files_hashed=0
-    for fingerprint_migration in "$MIGRATIONS_DIR"/*.sql; do
-      [ -f "$fingerprint_migration" ] || continue
-      fingerprint_name="$(basename "$fingerprint_migration")"
-      migration_matches_phase "$fingerprint_phase" "$fingerprint_name" || continue
-      [ "$fingerprint_files_hashed" -lt "$fingerprint_file_count" ] || break
-      printf '\nfile=%s\n' "$fingerprint_name"
-      cat "$fingerprint_migration"
-      fingerprint_files_hashed=$((fingerprint_files_hashed + 1))
-    done
-  } | sha256_stream
-)
-
 migration_db_psql() {
   (
     cd "$RUNTIME_DIR"
@@ -587,75 +562,6 @@ set sha256 = excluded.sha256,
 SQL
 }
 
-# The phase-replay runner's fingerprint for a phase, or nothing where it never ran.
-recorded_migration_phase_fingerprint() {
-  migration_db_psql -qAt -v migration_phase="$1" <<'SQL'
-select to_regclass('procharting_internal.migration_phase_fingerprints') is not null
-  as has_phase_fingerprints \gset
-\if :has_phase_fingerprints
-select fingerprint
-from procharting_internal.migration_phase_fingerprints
-where phase = :'migration_phase';
-\endif
-SQL
-}
-
-# A database the phase-replay runner migrated has its fingerprint for the phase and no
-# applied_migrations row for any file of it. That runner recorded a fingerprint only after every
-# file of the phase succeeded, and files are only appended, so the fingerprint covers some prefix
-# of today's files: those are recorded as applied without running them. A fingerprint that
-# matches no prefix stops the phase instead of replaying it on a live database.
-import_migration_phase_fingerprint() {
-  import_phase="$1"
-  import_applied_migrations="$2"
-
-  import_file_count=0
-  for import_migration in "$MIGRATIONS_DIR"/*.sql; do
-    [ -f "$import_migration" ] || continue
-    import_name="$(basename "$import_migration")"
-    migration_matches_phase "$import_phase" "$import_name" || continue
-    if printf '%s\n' "$import_applied_migrations" |
-      awk -v name="$import_name" '$1 == name { found = 1 } END { exit !found }'; then
-      return 0
-    fi
-    import_file_count=$((import_file_count + 1))
-  done
-  [ "$import_file_count" -gt 0 ] || return 0
-
-  import_recorded_fingerprint="$(recorded_migration_phase_fingerprint "$import_phase")" || return 1
-  [ -n "$import_recorded_fingerprint" ] || return 0
-
-  import_matched_count="$import_file_count"
-  while [ "$import_matched_count" -gt 0 ] &&
-    [ "$(migration_phase_fingerprint "$import_phase" "$import_matched_count")" != "$import_recorded_fingerprint" ]; do
-    import_matched_count=$((import_matched_count - 1))
-  done
-  if [ "$import_matched_count" -eq 0 ]; then
-    echo "ERROR: the $import_phase fingerprint recorded by the phase-replay runner matches no prefix of today's migration files." >&2
-    echo "Nothing was run. Record the files this database has applied in procharting_internal.applied_migrations." >&2
-    echo "Forcing every file (PROCHARTS_SUPABASE_MIGRATIONS=force for a deploy, PROCHARTS_MIGRATION_FORCE=1 for supabase.sh) re-runs the whole phase on the live database." >&2
-    return 1
-  fi
-
-  # All of them in one statement: a partial import would hide the rest of the prefix from the next
-  # run, which would then replay those files.
-  import_entries=""
-  import_recorded_count=0
-  for import_migration in "$MIGRATIONS_DIR"/*.sql; do
-    [ -f "$import_migration" ] || continue
-    import_name="$(basename "$import_migration")"
-    migration_matches_phase "$import_phase" "$import_name" || continue
-    [ "$import_recorded_count" -lt "$import_matched_count" ] || break
-    case "$import_name" in
-      *[!A-Za-z0-9_.-]*) die "Unexpected migration file name: $import_name" ;;
-    esac
-    import_entries="$import_entries $import_name:$(sha256_stream < "$import_migration")"
-    import_recorded_count=$((import_recorded_count + 1))
-  done
-  record_applied_migrations "$import_entries" || return 1
-  echo "Recorded $import_matched_count $import_phase migrations from the phase-replay fingerprint without running them."
-}
-
 apply_migrations() {
   phase="${1:-all}"
   [ "$#" -le 1 ] || die "migrate accepts at most one phase."
@@ -679,16 +585,6 @@ apply_migrations() {
   # every file on a live database.
   ensure_applied_migrations_table || return 1
 
-  if [ "${PROCHARTS_MIGRATION_FORCE:-0}" != "1" ]; then
-    applied_migrations="$(list_applied_migrations)" || return 1
-    case "$phase" in
-      all)
-        import_migration_phase_fingerprint pre-market-data "$applied_migrations" || return 1
-        import_migration_phase_fingerprint post-market-data "$applied_migrations" || return 1
-        ;;
-      *) import_migration_phase_fingerprint "$phase" "$applied_migrations" || return 1 ;;
-    esac
-  fi
   applied_migrations="$(list_applied_migrations)" || return 1
 
   # Files already applied with their current contents are skipped, so a deploy runs only what it
