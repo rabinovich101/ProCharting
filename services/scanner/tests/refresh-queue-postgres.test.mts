@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import pg from 'pg';
 
-import { claimRefreshBatch, completeRefresh, releaseRefresh } from '../src/db.ts';
+import {
+  claimRefreshBatch,
+  completeRefresh,
+  enqueueStaleSeries,
+  releaseRefresh,
+} from '../src/db.ts';
 
 const databaseUrl = process.env.SCANNER_QUEUE_TEST_DATABASE_URL;
 
@@ -80,3 +85,84 @@ test('PostgreSQL keeps a request raised during a claim', { skip: !databaseUrl },
     await db.end();
   }
 });
+
+/**
+ * The stale-series sweep runs on every leader start, on the lock session. It used to group
+ * `market_candles` to list the series: a sequential scan of the whole heap that held the disk for
+ * 25-60 minutes after each deploy and after the daily reboot (2026-11-16: over an hour, behind
+ * the v14 rebuild). It now lists them from `market_series_revisions`, one row per series. This
+ * database has no `market_candles` table at all, so a sweep that still reads it fails here.
+ */
+test(
+  'the stale-series sweep lists series from the revisions table, never from the candles',
+  { skip: !databaseUrl },
+  async () => {
+    const db = new pg.Client({ connectionString: databaseUrl });
+    await db.connect();
+    try {
+      await db.query('begin');
+      const existing = await db.query(
+        `select to_regclass('public.scanner_refresh_queue') as queue,
+                to_regclass('public.market_candles') as candles`,
+      );
+      assert.equal(existing.rows[0].queue, null, 'Use an empty disposable database');
+      assert.equal(existing.rows[0].candles, null, 'The sweep must not need the candle table');
+      await db.query(`create table public.scanner_refresh_queue (
+        venue text not null, symbol text not null, interval text not null,
+        enqueued_at timestamptz not null default now(), attempts integer not null default 0,
+        locked_until timestamptz, last_error text,
+        primary key (venue, symbol, interval)
+      )`);
+      // Migration 037's shape; its candle triggers write one row per series on every change.
+      await db.query(`create table public.market_series_revisions (
+        venue text not null, symbol text not null, interval text not null,
+        revision bigint not null default 1,
+        updated_at timestamptz not null default clock_timestamp(),
+        changed_from bigint,
+        primary key (venue, symbol, interval)
+      )`);
+      await db.query(`create table public.scanner_metrics (
+        venue text not null, symbol text not null, interval text not null,
+        algo_version text not null,
+        primary key (venue, symbol, interval)
+      )`);
+      await db.query(
+        `insert into public.market_series_revisions (venue, symbol, interval) values
+           ('stocks', 'AAPL', '1d'), ('stocks', 'MSFT', '1d'), ('stocks', 'NVDA', '1d'),
+           ('indices', 'SPX', '1d'), ('stocks', 'NVDA', '1m'), ('crypto', 'BTCUSDT', '1d')`,
+      );
+      await db.query(
+        `insert into public.scanner_metrics (venue, symbol, interval, algo_version) values
+           ('stocks', 'AAPL', '1d', 'v-current'), ('stocks', 'MSFT', '1d', 'v-old')`,
+      );
+      // A lease a stopped leader left behind is lifted, as the sweep always did.
+      await db.query(
+        `insert into public.scanner_refresh_queue
+           (venue, symbol, interval, enqueued_at, attempts, locked_until)
+         values ('stocks', 'MSFT', '1d', now() - interval '1 hour', 3, now() + interval '1 hour')`,
+      );
+
+      assert.equal(await enqueueStaleSeries(db, ['1d', '1w'], 'v-current'), 3);
+
+      const queue = await db.query(
+        `select venue, symbol, interval, attempts, locked_until, enqueued_at = now() as raised
+           from public.scanner_refresh_queue order by venue, symbol, interval`,
+      );
+      assert.deepEqual(
+        queue.rows.map((row: { venue: string; symbol: string; interval: string }) =>
+          `${row.venue}:${row.symbol}:${row.interval}`,
+        ),
+        ['indices:SPX:1d', 'stocks:MSFT:1d', 'stocks:NVDA:1d'],
+        'AAPL is current, NVDA 1m is outside the intervals and crypto is not a lake venue',
+      );
+      const msft = queue.rows.find((row: { symbol: string }) => row.symbol === 'MSFT');
+      assert.deepEqual(
+        { attempts: msft.attempts, lockedUntil: msft.locked_until, raised: msft.raised },
+        { attempts: 0, lockedUntil: null, raised: true },
+      );
+    } finally {
+      await db.query('rollback').catch(() => {});
+      await db.end();
+    }
+  },
+);
