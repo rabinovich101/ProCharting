@@ -19271,11 +19271,16 @@ data first" choice. Production access read-only, except the owner-approved resta
   others to 2026-07-17; serializable transactions gave up on 40001; the FIFO queued new walks
   behind a four-day round.
 - [x] Audit: pass settled invalid rows in history (guards: half the window, stored rows), treat
-  priceless placeholder-only windows as empty, end the cycle at stored history the provider no
-  longer serves, retry serialization failures, record `conflict` and `errorCode`.
-- [x] Fetch: an empty Yahoo prefix counts as covered; a stock first stored at SIP's first session
-  is never marked.
-- [x] Scheduling: the history turn serves prioritized walks first; new walks get a day of priority.
+  priceless placeholder-only windows as empty, step past stored history the provider no longer
+  serves (asked again twice first), retry serialization failures, record `conflict` and
+  `errorCode`.
+- [x] Marker: each step records the first bar its window vouches for (`markableFirstTime`); the
+  next empty step marks exactly that candle. Review (two reviewers) found false-marker paths in
+  the first version: SIP-era first rows Yahoo does not confirm, stored rows Yahoo never served,
+  and re-anchored windows after a cycle end. All three are closed by this rule.
+- [x] Fetch: an empty Yahoo prefix counts as covered.
+- [x] Scheduling: the history turn serves prioritized walks first and fills the batch from the
+  ordinary queue; new daily walks get a day of priority.
 - [x] Restart SQL `docs/runbooks/2026-11-15-history-walk-restart.sql` (dry run checked on a scratch
   database).
 - [ ] Deploy, run the restart (owner said "Yes, after deploy"), recount read-only, send the

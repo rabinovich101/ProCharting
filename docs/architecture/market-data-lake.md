@@ -503,13 +503,14 @@ series under A-B hold older candles below it (2026-11-14). Migration 053 adds th
   provider does not serve. One above the window above was stored after the walk passed its dates,
   perhaps from a later depth than the listing. Daily only: an 819-day window rules out a trading
   halt, intraday windows do not. Each boundary pass rewrites it, so it follows the current first
-  candle. Since #727 it is the first bar the provider serves with a price: a window whose only
-  rows are no-trade placeholders (volume 0, a zero price; PTAIY 2010-06-16) counts as empty, and
-  a settled invalid row the walk passes (an open outside its own range) is a session the lake can
-  never hold. A stock whose first stored candle is SIP's first daily session (2020-07-27 13:30Z)
-  is never marked: that is where a stock starts whose earlier history Yahoo no longer serves.
-  A walk ends its cycle at a window the provider serves empty over stored rows, so it never
-  marks a start below a window it could not verify.
+  candle. Since #727 each history step records the candle its window vouches for
+  (`details.markableFirstTime`): the provider's first valid row there, when nothing is stored
+  before it and no invalid row with a price precedes it. A stock's window reaching below SIP's
+  first daily session vouches for a SIP-era first row only when Yahoo serves rows in it (Yahoo
+  serves LEG only from 2026-07-17). The next step, if its window is empty at the provider and in
+  storage (or holds only no-trade placeholders, volume 0 and a zero price), marks exactly that
+  candle, and only while it is still the series' first stored one. A window the provider answers
+  empty over stored rows is stepped past unverified and vouches for nothing.
 - Both are UPDATEs of an existing row. An insert would create a state row with null bounds, which
   discovery and the scanner inventory read as a series.
 
@@ -589,11 +590,12 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
 - History walks (#727): a settled history row the provider serves invalid is reported
   (`provider-invalid-candles`, issue kind `provider_invalid_candles`) and passed, unless invalid
   rows are over half the window or the lake stores a row at that time; the tail keeps retrying
-  it. A window the provider serves empty over stored rows is retried twice, then ends the cycle
-  (`historyCycleEnded`). A serialization failure is retried twice before the step is deferred.
-  The history turn claims prioritized walks first: discovery gives a new walk a day of
-  `priority_until`, an operator can restart chosen walks with it, and it ends when a step passes
-  below the series' stored history or the cycle ends.
+  it. A window the provider answers empty over stored rows is asked again twice within the
+  step, then stepped past unverified. A serialization failure is retried twice before the step
+  is deferred. The history turn claims prioritized walks first and fills the batch from the
+  ordinary queue: discovery gives a new daily walk a day of `priority_until`, an operator can
+  restart chosen walks with it, and it ends when a step passes below the series' stored history
+  or the cycle ends.
 - Recent `market_fetch_windows` claims promote tail jobs until attempts exceed
   `PRIORITY_MAX_ATTEMPTS` (3). `/status` sweep ages are measured (null while any series is
   unreached); recheck intervals are floors, not freshness guarantees. An optional secret enables

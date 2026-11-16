@@ -275,20 +275,21 @@ auditor does since #727:
 | --- | --- | --- | --- |
 | `invalid` > 0, no reason | 1,343 | Yahoo serves a settled row the lake's CHECK constraints refuse: an open outside its own high and low (SRGZ 2015-03-30 O 0.13 with H=L=C 0.19, a Yahoo-wide stale-open day for OTC names; CAGR's frozen open), or zero prices. The same rows come back on every retry. | `provider-invalid-candles`: the step passes and names the rows (`invalidTimes`, `invalidRules`, issue kind `provider_invalid_candles`). It still holds when invalid rows are over half the window or the lake stores a row at that time. The tail keeps retrying. |
 | `no-provider-candles` with `invalid` | 18 | The window's only rows are invalid, mostly a listing day's zero-price placeholder (XSUN, PTAIY). | `provider-invalid-only`: empty when nothing is stored. Only a priceless placeholder (volume 0, a zero price) may mark the start. |
-| `incompleteCoverage` | 327 | Windows across 2020-07-27 (SIP's daily start) whose prefix Yahoo answers with no rows: the SIP path reported SIP's coverage only. | Yahoo's empty answer covers the prefix. A stock whose first stored candle is SIP's first session (2020-07-27 13:30Z) is never marked: Yahoo no longer serves its earlier history. |
+| `incompleteCoverage` | 327 | Windows across 2020-07-27 (SIP's daily start) whose prefix Yahoo answers with no rows: the SIP path reported SIP's coverage only. | Yahoo's empty answer covers the prefix. Such a window vouches for a SIP-era first bar only when Yahoo serves rows in it, so a stock Yahoo no longer serves earlier history for is never marked at its first SIP session. |
 | `concurrent-change` | 198 | A write moved the series, or the serializable transaction failed (`40001`). 15 walks needing ~500 inserts failed on every attempt. | `details.conflict` is `revision` or `serialization`. A serialization failure is retried twice at once. |
 | `audit_failed` | 89 | Database errors around the daily 06:00Z VM reboot and deploys; 71 at their first attempt. | `details.errorCode` carries the SQLSTATE. |
-| `provider-empty-for-stored-history` | 69 | Yahoo serves nothing where the lake stores rows, mostly `legacy` rows. Yahoo lists LEG, AVB, EQR, QRVO, WBD, PSKY, DBRG, BBBY, CCO, LXP and BZH from 2026-07-17 and answers "Data doesn't exist" for their earlier ranges. | Retried twice, then the cycle ends at that window (`unavailable`, `historyCycleEnded`) and the next one starts after `DATA_QUALITY_HISTORY_RECHECK_MS`. The walk never steps below a window it could not verify. |
+| `provider-empty-for-stored-history` | 69 | Yahoo serves nothing where the lake stores rows, mostly `legacy` rows. Yahoo lists LEG, AVB, EQR, QRVO, WBD, PSKY, DBRG, BBBY, CCO, LXP and BZH from 2026-07-17 and answers "Data doesn't exist" for their earlier ranges. | Asked again twice within the step, then the walk steps past the window unverified (`unavailable`, cursor moved). The window vouches for no first bar, so no history start is marked from it. |
 | `provider-error` (timeout) | 3 | EAPH and SW time out in the window across 2020-07-27 on every attempt. | Not addressed; see todo.md. |
-| `pending` | 160 | Every unfinished walk is due again a second after its step, so a new job waited a whole round of the universe (about four days). | The history turn serves prioritized walks first, and discovery gives a new walk a day of priority, which ends when a step passes below its stored history. |
+| `pending` | 160 | Every unfinished walk is due again a second after its step, so a new job waited a whole round of the universe (about four days). | The history turn serves prioritized walks first (filling the batch from the ordinary queue), and discovery gives a new daily walk a day of priority, which ends when a step passes below its stored history. |
 
 **Restart and prioritize walks** (one-time, owner-approved 2026-11-15, "Fix data first"):
 `docs/runbooks/2026-11-15-history-walk-restart.sql`. Run it only after the #727 release is live on
 data-quality. It restarts and prioritizes the `1d` walk of every stock whose scanner row lacks
 `High.52W` (3,144 on 2026-11-15), prioritizes never-checked walks (495) and moves the other stuck
-stock `1d` walks to the head of the ordinary queue (2,019). The dry run prints the counts and rolls
-back; `-v apply=1` commits. Two steps per restarted walk at 450-930 history steps an hour is about
-8-16 hours, during which the ordinary history queue waits. Watch it drain:
+stock `1d` walks to the head of the ordinary queue (2,019); those run once the prioritized walks
+no longer fill the history turns. The dry run prints the counts and rolls back; `-v apply=1`
+commits. Two steps per restarted walk at 450-930 history steps an hour is about 8-16 hours. Watch
+it drain:
 
 ```sql
 select count(*) filter (where priority_until > now()) as prioritized,
