@@ -74,6 +74,24 @@ export const scannerVwapKey = (
  */
 export const SCANNER_VWAP_READY_KEY = 'VWAPOK';
 
+/**
+ * Written on daily rows: whether the stored daily series reaches the listing's first bar, as the
+ * lake's listing-inception marker proves. 1 when it does; 0 when the lake has not proven it yet;
+ * -1 when it never can, because the listing predates the lake's first storable candle (1970). A row
+ * at -1 has no All-time levels and never will, so an All-time chip discloses it rather than waiting.
+ */
+export const SCANNER_FROM_LISTING_KEY = 'FROMLISTING';
+
+/**
+ * The marker that an anchor's value on this bar waits on lake history: its period opens at or
+ * before the tail's first bar, and the lake could still prove or extend that history. Written in
+ * `values` for the latest bar and in `previous_values` for the bar before it, only where the
+ * snapshot was told the gap can close (`markHistoryWaits`). A scan counts such a row as incomplete
+ * rather than as one the condition cannot match.
+ */
+export const scannerVwapWaitKey = (anchor: ScannerVwapAnchor): string =>
+  `VWAPWAIT${SCANNER_VWAP_ANCHOR_SUFFIXES[anchor]}`;
+
 export interface ScannerVwapSnapshotContext {
   /** IANA zone of the venue's exchange. Sessions and calendar periods follow its local dates. */
   timeZone: string;
@@ -82,6 +100,13 @@ export interface ScannerVwapSnapshotContext {
    * `na(src[1])` does. False for a tail cut by a read limit or by a provider's retention window.
    */
   isCompleteHistory: boolean;
+  /**
+   * The tail is everything stored and only the lake's proof of the listing is missing, so a period
+   * opening at or before its first bar waits on history rather than being out of reach for good:
+   * write `scannerVwapWaitKey` for it. False for a tail cut by a read limit or a provider's
+   * retention window, which no lake history extends.
+   */
+  markHistoryWaits?: boolean;
   /** Epoch milliseconds of the most recent earnings release, when known. */
   earningsTime?: number | null;
   /**
@@ -230,11 +255,24 @@ export const scannerVwapSnapshotValues = (
 
   for (const anchor of SCANNER_VWAP_ANCHORS) {
     let reachable: ReachableBars;
+    // The bars whose period opens at or before the tail's first bar, which only history answers.
+    let waits: { current: boolean; previous: boolean };
     if (anchor === 'earnings') {
       if (earningsReportBar === null) continue;
       reachable = findReachableEarningsBars(earningsReportBar, last, context.isCompleteHistory);
+      // A release on or before the first bar. The bar before the report belongs to the release
+      // before it, which is unknown however deep the history, so it never waits.
+      waits = { current: earningsReportBar === 0 && !context.isCompleteHistory, previous: false };
     } else {
       reachable = findReachableCalendarBars(days, anchor, context.isCompleteHistory);
+      waits = {
+        current: !reachable.isCurrentReachable,
+        previous: last >= 1 && !reachable.isPreviousReachable,
+      };
+    }
+    if (context.markHistoryWaits) {
+      if (waits.current) values[scannerVwapWaitKey(anchor)] = 1;
+      if (waits.previous) previousValues[scannerVwapWaitKey(anchor)] = 1;
     }
     if (!reachable.isCurrentReachable && !reachable.isPreviousReachable) continue;
 

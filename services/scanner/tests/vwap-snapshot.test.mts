@@ -11,6 +11,7 @@ import {
   getExchangePeriodKey,
   scannerVwapKey,
   scannerVwapSnapshotValues,
+  scannerVwapWaitKey,
   type Candle,
   type ScannerVwapAnchor,
 } from '../../../packages/scanner-core/src/index.ts';
@@ -320,6 +321,51 @@ test('the earnings value from a tail equals the full-history value with every re
     assert.equal(snapshot.previousValues['VWAP@E'], full.vwap.at(-2));
   }
   assert.ok(written > 10);
+});
+
+test('a tail the lake can still extend marks the bars whose period its first bar cuts', () => {
+  // Weekdays from Monday 2025-11-03 through Friday 2026-01-02, the first session of 2026.
+  const candles = dailyBars(Date.UTC(2025, 10, 3), Date.UTC(2026, 0, 2));
+  const year = scannerVwapWaitKey('year');
+  const decade = scannerVwapWaitKey('decade');
+  const marked = scannerVwapSnapshotValues(candles, {
+    timeZone: NEW_YORK,
+    isCompleteHistory: false,
+    markHistoryWaits: true,
+  });
+  // 2026 opens on the latest bar, inside the tail: a value, no mark. The bar before it belongs to
+  // 2025, which opened before the first bar: no value, marked in `previous_values`.
+  assert.equal(typeof marked.values[scannerVwapKey('year', 'average')], 'number');
+  assert.equal(marked.values[year], undefined);
+  assert.equal(marked.previousValues[scannerVwapKey('year', 'average')], undefined);
+  assert.equal(marked.previousValues[year], 1);
+  // The 2020 decade opened before the first bar on both.
+  assert.equal(marked.values[decade], 1);
+  assert.equal(marked.previousValues[decade], 1);
+
+  // A release before the first bar: only the latest period is known, so only it waits.
+  const earnings = scannerVwapSnapshotValues(candles, {
+    timeZone: NEW_YORK,
+    isCompleteHistory: false,
+    markHistoryWaits: true,
+    earningsTime: Date.UTC(2025, 9, 28, 20),
+  });
+  assert.equal(earnings.values[scannerVwapWaitKey('earnings')], 1);
+  assert.equal(earnings.previousValues[scannerVwapWaitKey('earnings')], undefined);
+
+  // A gap no lake history closes (a read limit, a provider's retention) is never marked, and a
+  // complete history has nothing to wait for.
+  for (const context of [
+    { timeZone: NEW_YORK, isCompleteHistory: false },
+    { timeZone: NEW_YORK, isCompleteHistory: true, markHistoryWaits: true },
+  ]) {
+    const values = scannerVwapSnapshotValues(candles, context);
+    const keys = [...Object.keys(values.values), ...Object.keys(values.previousValues)];
+    assert.deepEqual(
+      keys.filter((key) => key.startsWith('VWAPWAIT')),
+      [],
+    );
+  }
 });
 
 test('the ready marker is written even when no anchor is reachable', () => {

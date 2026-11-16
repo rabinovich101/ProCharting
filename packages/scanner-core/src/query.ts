@@ -24,6 +24,7 @@ import {
   SCANNER_VWAP_READY_KEY,
   isScannerVwapAnchor,
   scannerVwapKey,
+  scannerVwapWaitKey,
   type ScannerVwapAnchor,
   type ScannerVwapStatistic,
 } from './vwap-snapshot.ts';
@@ -1163,6 +1164,19 @@ export const scannerVwapReadyColumn = (filter: ScannerFieldFilter): string | nul
 };
 
 /**
+ * The markers that a VWAP filter's value waits on lake history (`scannerVwapWaitKey`): on the
+ * latest bar, and on the bar before it, which a cross reads. Null for a filter with no ready marker.
+ */
+export const scannerVwapWaitColumns = (
+  filter: ScannerFieldFilter,
+): { current: string; previous: string } | null => {
+  if (scannerVwapReadyColumn(filter) === null) return null;
+  const key = scannerVwapWaitKey(resolveScannerVwapOptions(filter.vwapOptions).anchor);
+  const suffix = indicatorTimeframeSuffix(filter.timeframe);
+  return { current: `${key}${suffix}`, previous: `${key}[1]${suffix}` };
+};
+
+/**
  * What a comparable-indicator filter measures against: a typed number, one of the bar's
  * prices, or another indicator. Mirrors TradingView's `TARGET` list.
  */
@@ -1471,7 +1485,7 @@ export const resolveScannerIndicatorValue = (
 };
 
 /** The previous bar's value of the filter's own indicator, used by the cross conditions. */
-const resolveScannerPreviousIndicatorValue = (
+export const resolveScannerPreviousIndicatorValue = (
   row: ScannerRow,
   filter: ScannerFieldFilter,
 ): number | undefined => {

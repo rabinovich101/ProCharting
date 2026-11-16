@@ -97,6 +97,14 @@ current bar rather than the projected tip.
 Statement-level triggers on `market_candles` (migration 021) enqueue the exact series a candle write
 touched. The worker drains that queue with `FOR UPDATE SKIP LOCKED`, so more than one worker or
 replica can run without coordinating. The data-quality service also audits readiness and requeues missing work.
+A change to a stock's or index's daily listing-inception marker changes no candle, so a row-level
+trigger on `market_ingestion_state` (migration 054) queues that symbol's `1d` series. It queues
+that one row only, so it cannot wait on the scanner's batch delete in a lock cycle. Weekly and
+monthly VWAP completeness follows the daily answer, so before a daily recompute the worker reads
+each symbol's stored `FROMLISTING` (`selectStoredFromListing`). Where the new value differs, or the
+old row lacks the key, it queues that symbol's `1w` and `1M` series that have a
+`market_ingestion_state` row (`enqueueListingDependents`). That also covers a deeper daily history
+from candle writes, which changes no marker.
 
 The queue coalesces on the series primary key, and inherits a useful property of `upsertCandles`'
 `is distinct from` guard: a byte-identical rewrite of the forming candle appears in no transition
@@ -173,7 +181,20 @@ the symbol returns.
 `strict: true` — the export and MCP paths — refuses anything an interactive scan reports as
 incomplete. An export that quietly dropped a condition would look complete and be wrong. Permanent
 gaps are not incomplete and are disclosed in both modes: old fundamentals, an interval a symbol has
-no series for, an anchor or price window that opens before a symbol's stored history.
+no series for, a price window that opens before a symbol's listing, All-time levels for a listing
+from before 1970, and a VWAP value no lake history can supply (a zero-volume period, a read limit,
+provider retention, no earnings date).
+
+A price window counts as opening before the listing only when the series is current and the lake's
+listing-inception marker proves that its stored daily history reaches the listing
+([market-data-lake.md](../../docs/architecture/market-data-lake.md#listing-inception-marker)).
+Without that proof these are incomplete, and strict scans refuse them: a price window that opens
+before the first stored daily candle, All-time levels (the snapshot writes them only for a series
+whose history reaches the listing), and a missing VWAP value whose bar the snapshot marked as
+waiting on lake history (`VWAPWAIT`: the anchor period opens at or before the tail's first bar,
+and the tail is everything stored). For a listing from before 1970 the marker never gives that
+proof: its daily row's `FROMLISTING` is -1, and an All-time chip discloses it rather than waiting.
+Its VWAP waits remain, because deeper history can still close them.
 
 ## Configuration
 

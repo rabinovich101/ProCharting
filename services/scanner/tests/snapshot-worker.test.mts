@@ -39,6 +39,13 @@ interface Recorded {
   tailLimits: Array<number | null>;
   earningsReads: string[][];
   firstDailyReads: string[][];
+  markerReads: string[][];
+  /**
+   * The lake's listing-inception marker per symbol. A symbol without an entry answers a marker at
+   * its first daily candle (its listing), unless `unmarked` is set, when it answers none.
+   */
+  inceptionMarkers: Record<string, { first_trade_time: number | null; history_start_time: number | null }>;
+  unmarked: boolean;
   sourceRevision: number;
   advanceSourceRevisionOnRead: boolean;
 }
@@ -68,6 +75,9 @@ const fakeDb = (
     tailLimits: [],
     earningsReads: [],
     firstDailyReads: [],
+    markerReads: [],
+    inceptionMarkers: {},
+    unmarked: false,
     sourceRevision: 7,
     advanceSourceRevisionOnRead: false,
   };
@@ -120,6 +130,24 @@ const fakeDb = (
               ? []
               : [{ symbol, first_daily_time: String(firstDailyTimes[symbol]) }],
           ),
+        };
+      }
+      if (text.includes('select symbol, first_trade_time, history_start_time')) {
+        const symbols = params[1] as string[];
+        recorded.markerReads.push(symbols);
+        return {
+          rows: symbols.flatMap((symbol) => {
+            const firstDaily =
+              firstDailyTimes[symbol] ??
+              candlesBySymbol[symbol]?.[0]?.time ??
+              candleRows(symbol, bars[symbol] ?? 0)[0]?.time;
+            const marker =
+              recorded.inceptionMarkers[symbol] ??
+              (recorded.unmarked || firstDaily === undefined
+                ? undefined
+                : { first_trade_time: firstDaily, history_start_time: null });
+            return marker ? [{ symbol, ...marker }] : [];
+          }),
         };
       }
       if (text.includes('max(high) as high')) {
@@ -723,6 +751,148 @@ test('full-history extremes are read only for the daily rows the filters consume
   for (const row of db.recorded.upserted.filter((row) => row.interval !== '1d')) {
     assert.equal((row.values as Record<string, number>)['High.All'], undefined);
   }
+});
+
+test('a daily history the lake has not proven to start at the listing has no All-time levels', async () => {
+  const LISTING = Date.UTC(2024, 0, 1);
+  const drainDaily = async (marker?: { first_trade_time: number | null; history_start_time: number | null }) => {
+    const db = fakeDb(
+      [
+        { venue: 'stocks', symbol: 'AAPL', interval: '1d' },
+        { venue: 'stocks', symbol: 'AAPL', interval: '1h' },
+      ],
+      { AAPL: 300 },
+    );
+    db.recorded.unmarked = true;
+    if (marker) db.recorded.inceptionMarkers.AAPL = marker;
+    await drainSnapshotQueue(db as never, { ...OPTIONS, intervals: ['1d', '1h'] });
+    const daily = db.recorded.upserted.find((row) => row.interval === '1d');
+    return { db, values: daily?.values as Record<string, number> };
+  };
+
+  // The stored series starts on 2024-01-01, and Yahoo lists the symbol there: the whole history.
+  const listing = await drainDaily({ first_trade_time: LISTING, history_start_time: null });
+  assert.equal(listing.values['High.All'], 999);
+  assert.equal(listing.values.FROMLISTING, 1);
+  assert.equal(typeof listing.values['VWAP@100Y'], 'number');
+  // Only the daily, weekly and monthly units read the marker.
+  assert.deepEqual(listing.db.recorded.markerReads, [['AAPL']]);
+
+  // The data-quality walk verified 2024-01-01 as the provider's first bar.
+  const verified = await drainDaily({ first_trade_time: null, history_start_time: LISTING });
+  assert.equal(verified.values['High.All'], 999);
+  assert.equal(verified.values.FROMLISTING, 1);
+
+  for (const [label, marker, fromListing, waits] of [
+    ['no marker', undefined, 0, 1],
+    // Listed in 1995 and stored only from 2024: never deepened.
+    [
+      'long-listed',
+      { first_trade_time: Date.UTC(1995, 1, 1, 14, 30), history_start_time: null },
+      0,
+      1,
+    ],
+    // Verified once, then older candles were stored below it.
+    ['stale mark', { first_trade_time: null, history_start_time: LISTING + 7 * DAY_MS }, 0, 1],
+    // Before 1970 no stored history ever reaches the listing: -1, not "not yet". A deeper history
+    // could still reach a Decade or Century opening.
+    [
+      'pre-1970',
+      { first_trade_time: Date.UTC(1962, 0, 2, 14, 30), history_start_time: null },
+      -1,
+      1,
+    ],
+    // The walk verified the provider has nothing before 2024, so no history ever arrives: the gap
+    // is permanent and unmarked.
+    [
+      'pre-1970, provider verified empty below',
+      { first_trade_time: Date.UTC(1962, 0, 2, 14, 30), history_start_time: LISTING },
+      -1,
+      undefined,
+    ],
+  ] as const) {
+    const { values, db } = await drainDaily(marker);
+    assert.equal(values['High.All'], undefined, label);
+    assert.equal(values['Low.All'], undefined, label);
+    assert.equal(values.FROMLISTING, fromListing, label);
+    // A Century or Decade that opened before the first stored bar has no value, and the bar is
+    // marked as waiting on the lake where more history could still arrive. A period opening inside
+    // the tail still has one, unmarked: the first bar is 2023-12-31 in New York, so 2024 opens
+    // after it.
+    assert.equal(values['VWAP@100Y'], undefined, label);
+    assert.equal(values['VWAP@10Y'], undefined, label);
+    assert.equal(values['VWAPWAIT@100Y'], waits, label);
+    assert.equal(values['VWAPWAIT@10Y'], waits, label);
+    assert.equal(typeof values['VWAP@Y'], 'number', label);
+    assert.equal(values['VWAPWAIT@Y'], undefined, label);
+    assert.equal(typeof values['VWAP@W'], 'number', label);
+    assert.equal(values.VWAPOK, 1, label);
+    const hourly = db.recorded.upserted.find((row) => row.interval === '1h')?.values as Record<
+      string,
+      number
+    >;
+    assert.equal(hourly['VWAPWAIT@100Y'], undefined, `${label}: retention, not the lake, cuts 1h`);
+  }
+  // A proven history never waits.
+  assert.equal(listing.values['VWAPWAIT@100Y'], undefined);
+});
+
+test('a daily answer that moves re-queues the weekly and monthly rows that follow it', async () => {
+  const db = fakeDb([{ venue: 'stocks', symbol: 'AAPL', interval: '1d' }], { AAPL: 300 });
+  const queued: unknown[][] = [];
+  const query = db.query;
+  db.query = async (text: string, params: unknown[] = []) => {
+    if (text.includes("state.interval in ('1w', '1M')")) queued.push(params);
+    return query(text, params);
+  };
+  // No stored answer yet (a row from before scanner-v14): the new one counts as moved.
+  await drainSnapshotQueue(db as never, OPTIONS);
+  assert.deepEqual(queued, [['stocks', ['AAPL']]]);
+});
+
+test('a weekly tail is the whole history only while the daily one reaches the listing', async () => {
+  const dailyStart = Date.parse('2024-01-03T14:30:00Z');
+  const db = fakeDb(
+    [{ venue: 'stocks', symbol: 'AAPL', interval: '1w' }],
+    {},
+    [],
+    { AAPL: weeklyRows(120) },
+    undefined,
+    {},
+    { AAPL: dailyStart },
+  );
+  // The weekly tail starts in the daily series' first week, but Yahoo lists the symbol in 1995.
+  db.recorded.inceptionMarkers.AAPL = {
+    first_trade_time: Date.UTC(1995, 1, 1, 14, 30),
+    history_start_time: null,
+  };
+  await drainSnapshotQueue(db as never, { ...OPTIONS, intervals: ['1w'] });
+  const values = db.recorded.upserted[0].values as Record<string, number>;
+  assert.equal(values['VWAP@100Y'], undefined);
+  assert.equal(values['VWAP@10Y'], undefined);
+  // Only the daily proof is missing, so the gap is the lake's to close.
+  assert.equal(values['VWAPWAIT@100Y'], 1);
+  assert.equal(values['VWAPWAIT@10Y'], 1);
+  assert.equal(values.FROMLISTING, undefined, 'only daily rows carry it');
+  assert.equal(values.VWAPOK, 1);
+
+  // A weekly read cut by its limit is never whole, so its gap is permanent and unmarked.
+  const probe = await drainWeekly(weeklyRows(2), {});
+  const readLimit = probe.db.recorded.tailLimits[0] as number;
+  const cut = fakeDb(
+    [{ venue: 'stocks', symbol: 'AAPL', interval: '1w' }],
+    {},
+    [],
+    { AAPL: weeklyRows(readLimit) },
+    undefined,
+    {},
+    { AAPL: dailyStart },
+  );
+  cut.recorded.inceptionMarkers.AAPL = { first_trade_time: Date.UTC(1995, 1, 1, 14, 30), history_start_time: null };
+  await drainSnapshotQueue(cut as never, { ...OPTIONS, intervals: ['1w'] });
+  const cutValues = cut.recorded.upserted[0].values as Record<string, number>;
+  assert.equal(cutValues['VWAP@100Y'], undefined);
+  assert.equal(cutValues['VWAPWAIT@100Y'], undefined);
 });
 
 test('one daily refresh builds all six SNR levels from full history without native W/M series', async () => {

@@ -6,6 +6,7 @@ import {
   isScannerFieldFilterActive,
   isScannerPrecomputedExtremePeriod,
   matchesScannerFieldFilter,
+  SCANNER_FROM_LISTING_KEY,
   scannerExtremeColumn,
   scannerExtremePeriodOf,
   scannerExtremeWindowStart,
@@ -94,9 +95,9 @@ export const SCANNER_CUSTOM_EXTREME_CACHE_WINDOWS = 100_000;
  */
 const HELD_FOR_POLL_MAX_AGE_MS = 5 * 60_000;
 /**
- * What the lake answered for one window: its levels; `unreachable` when the stored daily history
- * starts after the window opens; null when the window is missing or incomplete, or when a
- * history-only request found the history reaching it.
+ * What the lake answered for one window: its levels; `unreachable` when the series was listed after
+ * the window opens; null when the window is missing or incomplete, or when a history-only request
+ * found the history reaching it.
  */
 type WindowReading = { high: number; low: number } | 'unreachable' | null;
 interface WindowEntry {
@@ -110,7 +111,7 @@ type WindowEntries = Map<string, WindowEntry>;
 interface WindowReadings {
   /** Each symbol's levels for its complete custom windows, keyed as the rows' technicals are. */
   levels: Map<string, Record<string, number>>;
-  /** Each symbol's windows that open before its stored daily history starts: never readable. */
+  /** Each symbol's windows that open before its listing's first bar: never readable. */
   unreachable: Map<string, Set<ScannerExtremePeriod>>;
 }
 /** One round of a running read: the batches it sends together. */
@@ -185,7 +186,7 @@ const windowKey = (
 ): string => JSON.stringify([venue, symbol, period, asOf, historyOnly === true]);
 
 const readingOf = (result: DailyExtremeResult): WindowReading => {
-  if (result.startsInsideWindow) return 'unreachable';
+  if (result.listedInsideWindow) return 'unreachable';
   // A precomputed window's levels come from the snapshot; the lake was asked only whether the
   // row's history reaches it.
   if (
@@ -431,10 +432,11 @@ const settleOrPending = <T>(
  * costly technical refinement. SQL returns only aggregated levels, so a thinly traded candidate
  * costs the same as a large cap and is never dropped to meet a history-download cap.
  *
- * A candidate whose stored daily history starts after a window it needs opens can never match, so
- * it leaves the coverage count and is disclosed instead, as the refine pass treats a symbol with no
- * series. A window missing for any other reason (stale, absent, or not computed yet) stays
- * incomplete, and a strict scan refuses it.
+ * A candidate listed after a window it needs opens can never match, so it leaves the coverage count
+ * and is disclosed instead, as the refine pass treats a symbol with no series. The lake's
+ * listing-inception marker is what proves the listing that young. A window missing for any other
+ * reason stays incomplete, and a strict scan refuses it: stale, absent, not computed yet, or stored
+ * from a later date than the listing (or with no marker to tell).
  */
 export const enrichScannerCustomExtremes = async (
   db: DbQueryExecutor,
@@ -470,6 +472,8 @@ export const enrichScannerCustomExtremes = async (
     ),
   );
   const requests: DailyExtremeRequest[] = [];
+  // Rows whose listing predates the lake's first storable candle: All-time levels never arrive.
+  const listedBeforeLake = new Set<string>();
   if (options.maintainedIntervals.includes('1d')) {
     for (const row of candidates) {
       if (
@@ -484,12 +488,18 @@ export const enrichScannerCustomExtremes = async (
         if (opened !== null) requests.push({ symbol: row.symbol, period, asOf: row.asOf, opened });
       }
       // A precomputed window the snapshot left without levels: the lake says whether the row's
-      // history starts inside it or the levels are still to come. `All` has no opening instant,
-      // so a row without it is never asked and stays incomplete.
+      // listing is younger than it or the levels are still to come. `All` has no opening instant,
+      // so the lake is never asked. A row whose listing predates the lake never gains All-time
+      // levels and is disclosed; any other row without them stays incomplete.
       const unread = fixedFilters.filter((filter) => !hasScannerExtremeLevels(row, filter));
       for (const period of new Set(unread.map(scannerExtremePeriodOf))) {
         const opened = scannerExtremeWindowStart(row.asOf, period);
-        if (opened === null) continue;
+        if (opened === null) {
+          if (period === 'All' && row.technicals?.[SCANNER_FROM_LISTING_KEY] === -1) {
+            listedBeforeLake.add(row.symbol);
+          }
+          continue;
+        }
         requests.push({ symbol: row.symbol, period, asOf: row.asOf, opened, historyOnly: true });
       }
     }
@@ -537,6 +547,12 @@ export const enrichScannerCustomExtremes = async (
     }
   }
 
+  for (const symbol of listedBeforeLake) {
+    const unreachable = readings.unreachable.get(symbol) ?? new Set();
+    unreachable.add('All');
+    readings.unreachable.set(symbol, unreachable);
+  }
+
   const windows = [...new Set(extremeFilters.map(scannerExtremePeriodOf))];
   const unreachableCounts = new Map<ScannerExtremePeriod, number>();
   let unreachableRows = 0;
@@ -572,11 +588,12 @@ export const enrichScannerCustomExtremes = async (
       ];
   const disclosures = windows.flatMap((period) => {
     const count = unreachableCounts.get(period) ?? 0;
-    return count === 0
-      ? []
-      : [
-          `The stored daily history of ${count} of ${candidates.length} candidates starts after the ${period} window opens, so these conditions cannot match them.`,
-        ];
+    if (count === 0) return [];
+    return [
+      period === 'All'
+        ? `${count} of ${candidates.length} candidates listed before 1970, earlier than the lake stores, so these conditions cannot match them.`
+        : `${count} of ${candidates.length} candidates listed after the ${period} window opened, so these conditions cannot match them.`,
+    ];
   });
   return {
     rows: enriched,

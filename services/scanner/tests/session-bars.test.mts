@@ -287,7 +287,7 @@ test('a custom window ending at a folded bar includes it and is complete', async
       high: 160,
       low: 90,
       complete: true,
-      startsInsideWindow: false,
+      listedInsideWindow: false,
     },
     {
       symbol: 'MSFT',
@@ -295,16 +295,16 @@ test('a custom window ending at a folded bar includes it and is complete', async
       high: 150,
       low: 90,
       complete: false,
-      startsInsideWindow: false,
+      listedInsideWindow: false,
     },
   ]);
   assert.match(statements[0], /left join public\.scanner_session_bars/);
 });
 
-test('a series starting inside the window is current while the folded bar continues it', async () => {
+test('a listing younger than the window is current while the folded bar continues it', async () => {
   const opened = THURSDAY - 30 * DAY;
-  // Both series start inside the window and were last stored on Thursday. The row's snapshot time
-  // is Friday's session bar, which no stored candle carries.
+  // Both series list inside the window, as the lake's marker proves, and were last stored on
+  // Thursday. The row's snapshot time is Friday's session bar, which no stored candle carries.
   const startsInside = {
     period: '1M',
     high: null,
@@ -312,6 +312,9 @@ test('a series starting inside the window is current while the folded bar contin
     complete: false,
     predates: false,
     newest: THURSDAY,
+    first_time: THURSDAY - 7 * DAY,
+    first_trade_time: THURSDAY - 7 * DAY,
+    history_start_time: null,
     as_of: FRIDAY,
     opened,
     latest: null,
@@ -333,14 +336,14 @@ test('a series starting inside the window is current while the folded bar contin
     FRIDAY_NOON,
   );
   assert.deepEqual(
-    results.map(({ symbol, complete, startsInsideWindow }) => ({
+    results.map(({ symbol, complete, listedInsideWindow }) => ({
       symbol,
       complete,
-      startsInsideWindow,
+      listedInsideWindow,
     })),
     [
-      { symbol: 'IPO', complete: false, startsInsideWindow: true },
-      { symbol: 'LAGGING', complete: false, startsInsideWindow: false },
+      { symbol: 'IPO', complete: false, listedInsideWindow: true },
+      { symbol: 'LAGGING', complete: false, listedInsideWindow: false },
     ],
   );
 });
