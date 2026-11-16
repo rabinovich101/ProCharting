@@ -146,12 +146,19 @@ const parseTechnicalProjectionKeys = (sql: string, params: readonly unknown[]): 
     String(params[Number(parameter) - 1]),
   );
 
+/** Each projection's fixture key: a `previous_values` read is the column's `[1]` form. */
+const parseTechnicalProjectionColumns = (sql: string, params: readonly unknown[]): string[] =>
+  [...sql.matchAll(/(previous_values|values) ->> \$(\d+)/g)].map(([, source, parameter]) => {
+    const key = String(params[Number(parameter) - 1]);
+    return source === 'previous_values' ? `${key}[1]` : key;
+  });
+
 const fakeDb = (state: FakeState) =>
   ({
     query: async (text: string, params: unknown[] = []) => {
       if (text.includes('from public.scanner_metrics') && text.includes(' as "c0"')) {
         state.technicalReads.push([text, params]);
-        const keys = parseTechnicalProjectionKeys(text, params);
+        const keys = parseTechnicalProjectionColumns(text, params);
         const interval = String(params[1]);
         // Postgres hands back one row per snapshot row, values or not, so the row set is what the
         // interval holds rather than what happens to carry a value. The daily set is the base set;
@@ -2159,12 +2166,7 @@ test('an anchored VWAP band is answered from the average and its deviation', asy
     ...OPTIONS,
     strict: true,
   });
-  assert.deepEqual(requestedTechnicalKeys().sort(), [
-    'FROMLISTING',
-    'VWAP.sd@Y',
-    'VWAP@Y',
-    'VWAPOK',
-  ]);
+  assert.deepEqual(requestedTechnicalKeys().sort(), ['VWAP.sd@Y', 'VWAP@Y', 'VWAPOK', 'VWAPWAIT@Y']);
   assert.deepEqual(
     result.rows.map((row) => row.symbol),
     ['AAPL'],
@@ -2214,12 +2216,16 @@ test('a computed row with no value for its anchor is disclosed once per chip', a
   assert.equal(result.coverage.localSeries.complete, true, 'permanent absence is not a wait');
 });
 
-test('a computed daily row whose history the lake has not proven waits on the lake', async () => {
-  // MSFT's stored daily history starts inside the year, and the lake has not proven its listing
-  // starts there too, so its Year VWAP is missing for want of history.
+test('a computed row whose anchor waits on lake history is incomplete, not unmatched', async () => {
+  // MSFT's Year opens before its first stored bar, and the lake could still prove or extend that
+  // history: the snapshot marked the bar. NVDA has no value either, but no mark: a zero-volume year
+  // or a gap no history closes, which stays a permanent "cannot match".
+  state.baseRows = [...state.baseRows, baseRow('NVDA')];
+  state.metricsCount = state.baseRows.length;
   state.technicals = {
-    AAPL: { 'VWAP@Y': 100, 'VWAP.sd@Y': 5, VWAPOK: 1, FROMLISTING: 1 },
-    MSFT: { VWAPOK: 1, FROMLISTING: 0 },
+    AAPL: { 'VWAP@Y': 100, 'VWAP.sd@Y': 5, VWAPOK: 1 },
+    MSFT: { VWAPOK: 1, 'VWAPWAIT@Y': 1 },
+    NVDA: { VWAPOK: 1 },
   };
   const request = query({ fieldFilters: [VWAP_YEAR_LOWER] });
   const interactive = await runScan(fakeDb(state), request, OPTIONS);
@@ -2228,27 +2234,55 @@ test('a computed daily row whose history the lake has not proven waits on the la
     ['AAPL'],
   );
   assert.deepEqual(interactive.warnings, [
-    'Anchored VWAP values need daily history the lake does not hold yet for 1 of 2 candidates. Results are incomplete.',
+    'Anchored VWAP values need daily history the lake does not hold yet for 1 of 3 candidates. Results are incomplete.',
+    'VWAP Year 1D has no value for 1 of 3 candidates: their stored 1D history does not reach the start of the current year. The condition cannot match them.',
   ]);
   assert.deepEqual(interactive.coverage.localSeries, {
-    candidates: 2,
-    evaluated: 1,
+    candidates: 3,
+    evaluated: 2,
     complete: false,
   });
   await assert.rejects(
     () => runScan(fakeDb(state), request, { ...OPTIONS, strict: true }),
-    /need daily history the lake does not hold yet for 1 of 2/,
+    /need daily history the lake does not hold yet for 1 of 3/,
   );
+});
 
-  // A weekly chip has no such key: its tail is also cut by a read limit, so a gap stays permanent.
-  state.technicalReads = [];
-  const weekly = await runScan(
-    fakeDb(state),
-    query({ fieldFilters: [{ ...VWAP_YEAR_LOWER, timeframe: '1W' }] }),
-    OPTIONS,
+test('a cross waits on lake history when the bar before has no value', async () => {
+  // The first session of a year: the current bar has its Year value, the bar before belongs to the
+  // year before, which opened before MSFT's first stored bar.
+  state.technicals = {
+    AAPL: { 'VWAP@Y': 100, 'VWAP@Y[1]': 101, VWAPOK: 1 },
+    MSFT: { 'VWAP@Y': 120, VWAPOK: 1, 'VWAPWAIT@Y[1]': 1 },
+  };
+  const crossing = query({
+    fieldFilters: [
+      {
+        field: 'vwap',
+        operator: 'crossesUp',
+        value: '',
+        target: 'price',
+        line: 'vwap',
+        vwapOptions: { anchor: 'year', bandsMode: 'stdev', bandMultiplier: 1 },
+      },
+    ],
+  });
+  const result = await runScan(fakeDb(state), crossing, OPTIONS);
+  assert.ok(
+    state.technicalReads.some(([sql, params]) =>
+      parseTechnicalProjectionColumns(sql, params).includes('VWAPWAIT@Y[1]'),
+    ),
   );
-  assert.ok(!requestedTechnicalKeys().some((key) => key.startsWith('FROMLISTING')));
-  assert.ok(!weekly.warnings.some((warning) => warning.includes('lake does not hold yet')));
+  assert.ok(
+    result.warnings.includes(
+      'Anchored VWAP values need daily history the lake does not hold yet for 1 of 2 candidates. Results are incomplete.',
+    ),
+    result.warnings.join(' | '),
+  );
+  await assert.rejects(
+    () => runScan(fakeDb(state), crossing, { ...OPTIONS, strict: true }),
+    /need daily history the lake does not hold yet/,
+  );
 });
 
 test('a Percentage band on Session reads only the bare key', async () => {
@@ -2319,7 +2353,7 @@ test('a weekly anchored VWAP reads the weekly row and discloses symbols without 
     }),
     { ...OPTIONS, maintainedIntervals: ['1d', '1h', '1w'] },
   );
-  assert.deepEqual(requestedTechnicalKeys().sort(), ['VWAP@M', 'VWAPOK', 'close']);
+  assert.deepEqual(requestedTechnicalKeys().sort(), ['VWAP@M', 'VWAPOK', 'VWAPWAIT@M', 'close']);
   assert.ok(
     result.warnings.includes(
       'The scanner snapshot does not maintain a 1w series for 1 of 2 candidates, so this condition cannot match them.',

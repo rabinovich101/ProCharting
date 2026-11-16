@@ -3,6 +3,7 @@ import pg from 'pg';
 import {
   SESSION_BAR_MAX_AGE_MS,
   SESSION_BAR_OPEN_OFFSET_MS,
+  SCANNER_FROM_LISTING_KEY,
   foldSessionBar,
   scannerCompatibleAlgoVersions,
   sessionBarFoldsOver,
@@ -11,7 +12,11 @@ import {
   type SessionBar,
 } from '../../../packages/scanner-core/src/index.ts';
 import type { Interval, SnapshotInterval, Venue } from './intervals.ts';
-import { reachesListingInception, type ListingInceptionMarker } from './listing-inception.ts';
+import {
+  FIRST_TRADE_TOLERANCE_MS,
+  reachesListingInception,
+  type ListingInceptionMarker,
+} from './listing-inception.ts';
 
 export type Db = pg.Pool;
 export type DbQueryExecutor = Pick<Db, 'query'>;
@@ -738,6 +743,53 @@ export const selectListingInceptionMarkers = async (
 };
 
 /**
+ * Each symbol's stored daily `FROMLISTING`, so a recompute can tell whether its answer moved. A
+ * symbol without a daily row, or a row written before the key existed, has no entry.
+ */
+export const selectStoredFromListing = async (
+  db: DbQueryExecutor,
+  venue: Venue,
+  symbols: readonly string[],
+): Promise<Map<string, number>> => {
+  const stored = new Map<string, number>();
+  if (symbols.length === 0) return stored;
+  const result = await db.query(
+    `select symbol, (values ->> $3)::float8 as from_listing
+       from public.scanner_metrics
+      where venue = $1 and interval = '1d' and symbol = any($2::text[]) and values ? $3`,
+    [venue, symbols, SCANNER_FROM_LISTING_KEY],
+  );
+  for (const row of result.rows as Array<{ symbol: string; from_listing: number }>) {
+    stored.set(row.symbol, row.from_listing);
+  }
+  return stored;
+};
+
+/**
+ * Queues the weekly and monthly snapshots of symbols whose daily answer to "does the stored history
+ * reach the listing" moved. Their VWAP completeness follows it, and nothing else queues them for
+ * it: a marker or a deeper daily history changes no weekly or monthly candle.
+ */
+export const enqueueListingDependents = async (
+  db: DbQueryExecutor,
+  venue: Venue,
+  symbols: readonly string[],
+): Promise<void> => {
+  if (symbols.length === 0) return;
+  await db.query(
+    `insert into public.scanner_refresh_queue (venue, symbol, interval, enqueued_at)
+     select state.venue, state.symbol, state.interval, clock_timestamp()
+       from public.market_ingestion_state as state
+      where state.venue = $1 and state.symbol = any($2::text[]) and state.interval in ('1w', '1M')
+     on conflict (venue, symbol, interval) do update set
+       enqueued_at = excluded.enqueued_at,
+       locked_until = null,
+       attempts = 0`,
+    [venue, symbols],
+  );
+};
+
+/**
  * The whole stored history's extremes for a symbol batch, which is what "All Time" means here:
  * every candle the lake holds for the series. It is a separate read because the snapshot's tail
  * is bounded at `snapshotBars`, and an all-time high computed from that tail would silently be a
@@ -809,8 +861,8 @@ export interface DailyExtremeResult {
  * newest and first stored candles and the lake's listing-inception marker are read instead. Only a
  * current series whose stored history reaches the listing's first bar is `listedInsideWindow`. A
  * series stale or absent, one the lake holds from a later date than its listing, and one without a
- * marker all stay incomplete. The first-candle probe runs only for a series with a marker, and that
- * candle lies after the window's opening, beside the pages the scan reads anyway.
+ * marker all stay incomplete. The first-candle probe runs only where the marker could prove a
+ * listing after the opening, and that candle lies after it, beside the pages the scan reads anyway.
  *
  * The history probe asks for the newest candle at or before `opened` (a backward index scan with a
  * limit), so it reads the index page and the heap row beside the window. An `exists` probe reads the
@@ -877,11 +929,14 @@ export const selectDailyExtremeWindows = async (
           limit 1
        ) as state on true
        cross join lateral (
+         -- Every stored candle lies after the opening here, so only a marker after it (Yahoo's
+         -- first trade within the tolerance, or a verified start) can prove the listing that young.
          select min(first.time) as time
            from public.market_candles as first
           where not history.predates
-            and (state.first_trade_time >= 0
-                 or (state.first_trade_time is null and state.history_start_time is not null))
+            and (state.first_trade_time is null or state.first_trade_time >= 0)
+            and (state.first_trade_time > requested.opened - ${FIRST_TRADE_TOLERANCE_MS}
+                 or state.history_start_time > requested.opened)
             and first.venue = $1 and first.symbol = requested.symbol and first.interval = '1d'
        ) as first${
          sessionBar

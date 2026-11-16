@@ -37,10 +37,12 @@ import {
   scannerVolumeZoneColumns,
   scannerVolumeZoneOptionsSuffix,
   scannerVolumeZoneReadyColumn,
-  scannerVwapFromListingColumn,
   scannerVwapReadyColumn,
+  scannerVwapWaitColumns,
+  isScannerCrossOperator,
   parseScannerVwapOptions,
   resolveScannerIndicatorValue,
+  resolveScannerPreviousIndicatorValue,
   normalizeAutomaticTrendLineOptions,
   SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
   VWAP_ANCHOR_LABELS,
@@ -849,22 +851,22 @@ const snapshotConditionCoverage = <Request extends { timeframe: string }>(
 };
 
 /**
- * A computed daily row whose calendar-anchored VWAP has no value because the lake has not proven its
- * stored history starts at the listing (`SCANNER_FROM_LISTING_KEY` is 0). The period opens before
- * the first stored bar, and the value waits on the lake, so the row is incomplete rather than one
- * the condition cannot match. Earnings is left out: a missing release date looks the same and is
- * permanent.
+ * A computed row whose VWAP value this filter reads is missing because its anchor's period opens
+ * at or before the tail's first bar while the lake could still prove or extend that history: the
+ * snapshot marks exactly those bars (`scannerVwapWaitKey`). The value waits on the lake, so the row
+ * is incomplete rather than one the condition cannot match. A cross also reads the bar before.
  */
 const awaitsListingHistory = (row: ScannerRow, filter: ScannerFieldFilter): boolean => {
   const ready = scannerVwapReadyColumn(filter);
-  const fromListing = scannerVwapFromListingColumn(filter);
+  const waits = scannerVwapWaitColumns(filter);
+  if (ready === null || waits === null || row.technicals?.[ready] !== 1) return false;
+  if (resolveScannerIndicatorValue(row, filter) === undefined && row.technicals?.[waits.current] === 1) {
+    return true;
+  }
   return (
-    ready !== null &&
-    fromListing !== null &&
-    parseScannerVwapOptions(filter.vwapOptions)?.anchor !== 'earnings' &&
-    row.technicals?.[ready] === 1 &&
-    row.technicals?.[fromListing] === 0 &&
-    resolveScannerIndicatorValue(row, filter) === undefined
+    isScannerCrossOperator(filter.operator) &&
+    resolveScannerPreviousIndicatorValue(row, filter) === undefined &&
+    row.technicals?.[waits.previous] === 1
   );
 };
 
@@ -1030,7 +1032,13 @@ export const runScan = async (
       scannerProScriptSignalColumn('sell', request.indicatorId, request.sourceHash, request.timeframe),
     ]),
     ...vwapRequests.map((request) => request.column),
-    ...new Set(vwapFilters.flatMap((filter) => scannerVwapFromListingColumn(filter) ?? [])),
+    ...new Set(
+      vwapFilters.flatMap((filter) => {
+        const waits = scannerVwapWaitColumns(filter);
+        if (waits === null) return [];
+        return isScannerCrossOperator(filter.operator) ? [waits.current, waits.previous] : [waits.current];
+      }),
+    ),
   ];
   const technicals = await loadScannerTechnicals(
     db,

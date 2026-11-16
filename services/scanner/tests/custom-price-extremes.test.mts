@@ -117,6 +117,30 @@ test('a preset the snapshot left empty asks the lake only whether the history re
   }
 });
 
+test('All-time levels a listing older than the lake can never have are disclosed, not awaited', async () => {
+  const { db, calls } = fakeExtremes();
+  const highs = query({ fieldFilters: [{ field: 'newHigh', operator: 'is', value: 'All' }] });
+  const candidates = [
+    { ...row('VALID'), technicals: { 'High.All': 151, FROMLISTING: 1 } },
+    // Listed in 1962: the lake stores nothing before 1970, so no history ever proves the listing.
+    { ...row('IBM'), technicals: { FROMLISTING: -1 } },
+    // Not proven yet: the marker or a deeper history may still arrive.
+    { ...row('PENDING'), technicals: { FROMLISTING: 0 } },
+  ];
+  const result = await enrichScannerCustomExtremes(db, candidates, highs, OPTIONS);
+  assert.equal(calls.length, 0, 'All has no opening instant, so the lake is never asked');
+  assert.deepEqual(result.coverage, { candidates: 2, evaluated: 1, complete: false });
+  assert.match(result.warnings[0], /\(All\) is unavailable for 1 of 2 candidates/);
+  assert.deepEqual(result.disclosures, [
+    '1 of 3 candidates listed before 1970, earlier than the lake stores, so these conditions cannot match them.',
+  ]);
+
+  // Without the pending row nothing waits, so a strict scan has nothing to refuse.
+  const settled = await enrichScannerCustomExtremes(db, candidates.slice(0, 2), highs, OPTIONS);
+  assert.deepEqual(settled.coverage, { candidates: 1, evaluated: 1, complete: true });
+  assert.deepEqual(settled.warnings, []);
+});
+
 /** Window rows as the SQL returns them, one shape per symbol; unlisted symbols get no row. */
 const fakeWindows = (shapes: Record<string, Record<string, unknown>>) => {
   const calls: Array<{ sql: string; parameters: unknown[] }> = [];

@@ -3,6 +3,12 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import pg from 'pg';
 
+import {
+  enqueueListingDependents,
+  selectListingInceptionMarkers,
+  selectStoredFromListing,
+} from '../src/db.ts';
+
 const databaseUrl = process.env.SCANNER_INCEPTION_REFRESH_TEST_DATABASE_URL;
 const migrationDirectory = new URL('../../../infra/supabase/migrations/', import.meta.url);
 const readMigration = (name: string) => readFile(new URL(name, migrationDirectory), 'utf8');
@@ -26,9 +32,9 @@ const MIGRATIONS = [
 
 /**
  * Migration 054 against the real tables: a change to a daily series' listing-inception marker
- * queues that symbol's daily, weekly and monthly snapshots, and nothing else does. The statements
- * are market-data's marker writers (`updateFirstTradeTime`, `markHistoryStartVerified`) and the
- * bound update every candle write makes.
+ * queues that symbol's daily snapshot, and nothing else does. The statements are market-data's
+ * marker writers (`updateFirstTradeTime`, `markHistoryStartVerified`) and the bound update every
+ * candle write makes. Also the snapshot worker's own reads and writes around the marker.
  *
  * Not one transaction: 053 and 054 commit on their own, as they do on deploy. The database must be
  * empty and dedicated; everything the suite creates is dropped at the end.
@@ -57,7 +63,8 @@ await test(
         `insert into public.market_ingestion_state (venue, symbol, interval, oldest_time, newest_time)
          values ('stocks', 'AAPL', '1d', 1, 2), ('stocks', 'AAPL', '1w', 1, 2),
                 ('stocks', 'AAPL', '1M', 1, 2), ('stocks', 'AAPL', '1h', 1, 2),
-                ('stocks', 'MSFT', '1d', 1, 2), ('forex', 'EURUSD', '1d', 1, 2)`,
+                ('stocks', 'MSFT', '1d', 1, 2), ('indices', '^N225', '1d', 1, 2),
+                ('forex', 'EURUSD', '1d', 1, 2)`,
       );
       const queued = async () =>
         (
@@ -85,10 +92,14 @@ await test(
           [symbol, time],
         );
 
-      await t.test('a new first trade queues the daily, weekly and monthly snapshots', async () => {
+      await t.test('a new first trade queues the daily snapshot, for stocks and indices', async () => {
         await clearQueue();
         await writeFirstTrade('stocks', 'AAPL', '1d', 345_479_400_000);
-        assert.deepEqual(await queued(), ['stocks:AAPL:1M', 'stocks:AAPL:1d', 'stocks:AAPL:1w']);
+        // One row: the weekly and monthly rows follow the daily answer from the snapshot worker.
+        assert.deepEqual(await queued(), ['stocks:AAPL:1d']);
+        await clearQueue();
+        await writeFirstTrade('indices', '^N225', '1d', -631_152_000_000);
+        assert.deepEqual(await queued(), ['indices:^N225:1d']);
         // The writer skips an unchanged value, and the trigger would ignore it anyway.
         await clearQueue();
         await writeFirstTrade('stocks', 'AAPL', '1d', 345_479_400_000);
@@ -141,6 +152,36 @@ await test(
         assert.ok(after.enqueued_at > before, 'the claim sees a newer request and keeps the row');
         assert.equal(after.attempts, 0);
         assert.equal(after.locked_until, null);
+      });
+
+      await t.test('the snapshot worker reads the marker and queues the rows that follow it', async () => {
+        await clearQueue();
+        const markers = await selectListingInceptionMarkers(db, 'stocks', ['AAPL', 'MSFT', 'NONE']);
+        assert.deepEqual(Object.fromEntries(markers), {
+          AAPL: { firstTradeTime: 345_479_400_000, historyStartTime: null },
+          MSFT: { firstTradeTime: null, historyStartTime: 1_680_000_000_000 },
+        });
+        assert.deepEqual(
+          Object.fromEntries(await selectListingInceptionMarkers(db, 'indices', ['^N225'])),
+          { '^N225': { firstTradeTime: -631_152_000_000, historyStartTime: null } },
+        );
+
+        await db.query(
+          `insert into public.scanner_metrics
+             (venue, symbol, interval, as_of, algo_version, candle_revision, bars,
+              open, high, low, close, volume, values)
+           values ('stocks', 'AAPL', '1d', 1, 'scanner-v14', 1, 1, 1, 1, 1, 1, 1, '{"FROMLISTING": -1}'),
+                  ('stocks', 'MSFT', '1d', 1, 'scanner-v13', 1, 1, 1, 1, 1, 1, 1, '{}')`,
+        );
+        assert.deepEqual(
+          Object.fromEntries(await selectStoredFromListing(db, 'stocks', ['AAPL', 'MSFT'])),
+          { AAPL: -1 },
+          'a row from before the key has no stored answer',
+        );
+
+        // AAPL holds weekly and monthly series; MSFT only a daily one.
+        await enqueueListingDependents(db, 'stocks', ['AAPL', 'MSFT']);
+        assert.deepEqual(await queued(), ['stocks:AAPL:1M', 'stocks:AAPL:1w']);
       });
 
       await t.test('a replay keeps the trigger and takes no new one', async () => {

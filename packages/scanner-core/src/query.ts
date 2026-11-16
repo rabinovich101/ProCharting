@@ -21,10 +21,10 @@ import {
 } from './candlestick-patterns.ts';
 import { VWAP_BANDS_MODES, calculateVwapBand, type VwapBandsMode } from './vwap.ts';
 import {
-  SCANNER_FROM_LISTING_KEY,
   SCANNER_VWAP_READY_KEY,
   isScannerVwapAnchor,
   scannerVwapKey,
+  scannerVwapWaitKey,
   type ScannerVwapAnchor,
   type ScannerVwapStatistic,
 } from './vwap-snapshot.ts';
@@ -1164,14 +1164,17 @@ export const scannerVwapReadyColumn = (filter: ScannerFieldFilter): string | nul
 };
 
 /**
- * The daily row's `SCANNER_FROM_LISTING_KEY` for a daily VWAP filter that has a ready marker, or
- * null for any other filter.
+ * The markers that a VWAP filter's value waits on lake history (`scannerVwapWaitKey`): on the
+ * latest bar, and on the bar before it, which a cross reads. Null for a filter with no ready marker.
  */
-export const scannerVwapFromListingColumn = (filter: ScannerFieldFilter): string | null =>
-  scannerVwapReadyColumn(filter) !== null &&
-  (filter.timeframe ?? SCANNER_DEFAULT_INDICATOR_TIMEFRAME) === SCANNER_DEFAULT_INDICATOR_TIMEFRAME
-    ? SCANNER_FROM_LISTING_KEY
-    : null;
+export const scannerVwapWaitColumns = (
+  filter: ScannerFieldFilter,
+): { current: string; previous: string } | null => {
+  if (scannerVwapReadyColumn(filter) === null) return null;
+  const key = scannerVwapWaitKey(resolveScannerVwapOptions(filter.vwapOptions).anchor);
+  const suffix = indicatorTimeframeSuffix(filter.timeframe);
+  return { current: `${key}${suffix}`, previous: `${key}[1]${suffix}` };
+};
 
 /**
  * What a comparable-indicator filter measures against: a typed number, one of the bar's
@@ -1482,7 +1485,7 @@ export const resolveScannerIndicatorValue = (
 };
 
 /** The previous bar's value of the filter's own indicator, used by the cross conditions. */
-const resolveScannerPreviousIndicatorValue = (
+export const resolveScannerPreviousIndicatorValue = (
   row: ScannerRow,
   filter: ScannerFieldFilter,
 ): number | undefined => {

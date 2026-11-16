@@ -1,17 +1,18 @@
 -- Re-snapshots a stock or index when its listing-inception marker (053) changes.
 --
 -- A daily snapshot row carries All-time extremes, and VWAP periods that open before its first
--- stored bar, only when the stored history reaches the listing. Weekly and monthly rows borrow that
--- from the daily series. The snapshot reads the marker once per refresh, and refreshes are queued
--- by candle writes (021). A marker write changes no candle: the nightly sweep and the data-quality
--- audit write first_trade_time after the candles of the same response, and history mode writes
--- history_start_time where it found no candle at all. Without this trigger a row computed before
--- its marker arrived keeps the old answer until the series' next candle, and for good once the
--- symbol stops trading.
+-- stored bar, only when the stored history reaches the listing. The snapshot reads the marker once
+-- per refresh, and refreshes are queued by candle writes (021). A marker write changes no candle:
+-- the nightly sweep and the data-quality audit write first_trade_time after the candles of the same
+-- response, and history mode writes history_start_time where it found no candle at all. Without this
+-- trigger a row computed before its marker arrived keeps the old answer until the series' next
+-- candle, and for good once the symbol stops trading.
 --
 -- Row-level and narrow. It fires only on an UPDATE that names a marker column (market-data's
 -- `updateFirstTradeTime` and `markHistoryStartVerified`), never on the bound updates of every
--- candle write, and only when a daily marker value changed.
+-- candle write, and only when a daily marker value changed. It queues the daily row alone, one row,
+-- so it cannot wait on the scanner's batch delete in a lock cycle. Weekly and monthly rows follow
+-- the daily answer: the snapshot worker queues them when that answer moves.
 --
 -- Replay-safe: the function is replaced in place, and the trigger is created only when the catalog
 -- lacks it, so a replay takes no lock on market_ingestion_state.
@@ -25,12 +26,8 @@ language plpgsql
 as $$
 begin
   insert into public.scanner_refresh_queue (venue, symbol, interval, enqueued_at)
-  select state.venue, state.symbol, state.interval, clock_timestamp()
-    from public.market_ingestion_state as state
-   where state.venue in ('stocks', 'indices')
-     and state.venue = new.venue
-     and state.symbol = new.symbol
-     and state.interval in ('1d', '1w', '1M')
+  select new.venue, new.symbol, new.interval, clock_timestamp()
+   where new.venue in ('stocks', 'indices')
   on conflict (venue, symbol, interval) do update set
     enqueued_at = excluded.enqueued_at,
     locked_until = null,

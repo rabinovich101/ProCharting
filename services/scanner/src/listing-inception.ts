@@ -19,6 +19,13 @@ export const NO_LISTING_INCEPTION_MARKER: ListingInceptionMarker = {
 };
 
 /**
+ * A listing from before 1970, which the lake can never hold from its first bar: it stores no candle
+ * before the epoch.
+ */
+export const listingPredatesLake = (marker: ListingInceptionMarker): boolean =>
+  marker.firstTradeTime !== null && marker.firstTradeTime < 0;
+
+/**
  * Whether a series' stored daily history reaches the listing's first bar: its first stored candle
  * is the verified history start, or lies within a day of Yahoo's first trade. This is the lake's
  * reader contract (docs/architecture/market-data-lake.md, "Listing inception marker").
@@ -32,7 +39,7 @@ export const reachesListingInception = (
   marker: ListingInceptionMarker,
 ): boolean => {
   if (typeof firstStoredTime !== 'number' || !Number.isFinite(firstStoredTime)) return false;
-  if (marker.firstTradeTime !== null && marker.firstTradeTime < 0) return false;
+  if (listingPredatesLake(marker)) return false;
   if (marker.historyStartTime !== null && firstStoredTime === marker.historyStartTime) return true;
   return (
     marker.firstTradeTime !== null &&

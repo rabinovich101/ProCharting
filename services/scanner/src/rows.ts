@@ -5,6 +5,7 @@ import {
   SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
   SCANNER_DEFAULT_MULTI_TIMEFRAME_LEVEL_COLUMNS,
   SCANNER_EXTREME_COLUMNS,
+  SCANNER_FROM_LISTING_KEY,
   type ScannerRow,
 } from '../../../packages/scanner-core/src/index.ts';
 
@@ -72,6 +73,8 @@ export const BASE_TECHNICAL_COLUMNS: readonly string[] = [
   // The price extremes ride every row for the same reason: they take no parameters, so there is
   // nothing to fetch dynamically, and six filters read the same ten numbers.
   ...SCANNER_EXTREME_COLUMNS,
+  // Why a row has no All-time levels: -1 is a listing older than the lake, which never gets them.
+  SCANNER_FROM_LISTING_KEY,
 ];
 
 /** Numeric fundamentals that populate named `ScannerRow` props, keyed by that same prop name. */

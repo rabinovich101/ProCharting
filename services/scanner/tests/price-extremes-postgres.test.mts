@@ -493,6 +493,7 @@ test(
           { symbol: 'HISTORY', period: '30D', asOf: AS_OF, opened: AS_OF - 30 * DAY },
           { symbol: 'UNMARKED', period: '30D', asOf: AS_OF, opened: AS_OF - 30 * DAY },
           { symbol: 'SHALLOW', period: '30D', asOf: AS_OF, opened: AS_OF - 30 * DAY },
+          { symbol: 'SHORT', period: '30D', asOf: AS_OF, opened: AS_OF - 30 * DAY },
         ]);
         interface ProbePlan {
           Alias?: string;
@@ -517,7 +518,7 @@ test(
         // The marker is a primary-key lookup per window, run only where no candle reaches it.
         assert.equal(found.marker?.length, 1, 'The plan has one marker lookup');
         assert.match(found.marker[0].probe['Index Cond'] ?? '', /symbol = /);
-        assert.equal(found.marker[0].probe['Actual Loops'], 2, 'for UNMARKED and SHALLOW');
+        assert.equal(found.marker[0].probe['Actual Loops'], 3, 'for UNMARKED, SHALLOW and SHORT');
         // The first candle: one forward index entry under min()'s limit, behind the window's gate.
         assert.equal(found.first?.length, 1, 'The plan has one first-candle probe');
         const [gate, limit] = found.first[0].ancestors;
@@ -526,7 +527,8 @@ test(
         assert.equal(limit['Node Type'], 'Limit');
         assert.match(found.first[0].probe['Node Type'] ?? '', /^Index (Only )?Scan$/);
         assert.equal(found.first[0].probe['Scan Direction'], 'Forward');
-        // HISTORY reaches the window and UNMARKED has no marker: only SHALLOW is probed.
+        // HISTORY reaches the window and UNMARKED has no marker. SHALLOW's 1995 listing cannot prove
+        // a listing after the opening, so only SHORT's first candle is read.
         assert.equal(found.first[0].probe['Actual Loops'], 1);
       });
     } finally {

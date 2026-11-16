@@ -6,6 +6,7 @@ import {
   isScannerFieldFilterActive,
   isScannerPrecomputedExtremePeriod,
   matchesScannerFieldFilter,
+  SCANNER_FROM_LISTING_KEY,
   scannerExtremeColumn,
   scannerExtremePeriodOf,
   scannerExtremeWindowStart,
@@ -471,6 +472,8 @@ export const enrichScannerCustomExtremes = async (
     ),
   );
   const requests: DailyExtremeRequest[] = [];
+  // Rows whose listing predates the lake's first storable candle: All-time levels never arrive.
+  const listedBeforeLake = new Set<string>();
   if (options.maintainedIntervals.includes('1d')) {
     for (const row of candidates) {
       if (
@@ -485,12 +488,18 @@ export const enrichScannerCustomExtremes = async (
         if (opened !== null) requests.push({ symbol: row.symbol, period, asOf: row.asOf, opened });
       }
       // A precomputed window the snapshot left without levels: the lake says whether the row's
-      // history starts inside it or the levels are still to come. `All` has no opening instant,
-      // so a row without it is never asked and stays incomplete.
+      // listing is younger than it or the levels are still to come. `All` has no opening instant,
+      // so the lake is never asked. A row whose listing predates the lake never gains All-time
+      // levels and is disclosed; any other row without them stays incomplete.
       const unread = fixedFilters.filter((filter) => !hasScannerExtremeLevels(row, filter));
       for (const period of new Set(unread.map(scannerExtremePeriodOf))) {
         const opened = scannerExtremeWindowStart(row.asOf, period);
-        if (opened === null) continue;
+        if (opened === null) {
+          if (period === 'All' && row.technicals?.[SCANNER_FROM_LISTING_KEY] === -1) {
+            listedBeforeLake.add(row.symbol);
+          }
+          continue;
+        }
         requests.push({ symbol: row.symbol, period, asOf: row.asOf, opened, historyOnly: true });
       }
     }
@@ -538,6 +547,12 @@ export const enrichScannerCustomExtremes = async (
     }
   }
 
+  for (const symbol of listedBeforeLake) {
+    const unreachable = readings.unreachable.get(symbol) ?? new Set();
+    unreachable.add('All');
+    readings.unreachable.set(symbol, unreachable);
+  }
+
   const windows = [...new Set(extremeFilters.map(scannerExtremePeriodOf))];
   const unreachableCounts = new Map<ScannerExtremePeriod, number>();
   let unreachableRows = 0;
@@ -573,11 +588,12 @@ export const enrichScannerCustomExtremes = async (
       ];
   const disclosures = windows.flatMap((period) => {
     const count = unreachableCounts.get(period) ?? 0;
-    return count === 0
-      ? []
-      : [
-          `${count} of ${candidates.length} candidates listed after the ${period} window opened, so these conditions cannot match them.`,
-        ];
+    if (count === 0) return [];
+    return [
+      period === 'All'
+        ? `${count} of ${candidates.length} candidates listed before 1970, earlier than the lake stores, so these conditions cannot match them.`
+        : `${count} of ${candidates.length} candidates listed after the ${period} window opened, so these conditions cannot match them.`,
+    ];
   });
   return {
     rows: enriched,
