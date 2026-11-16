@@ -80,9 +80,18 @@ test('scanner coverage rejects missing daily rows, stale writers, versions and u
 
 test('functional samples validate results and bounded OHLCV without fetching providers', () => {
   const row = { venue: 'stocks', assetGroup: 'stocks', symbol: 'SPY', price: 610 };
+  // The app serves at least 20 rows whatever limit the request asks for.
+  const page = Array.from({ length: 20 }, () => row);
   assert.equal(assessScannerSample({ rows: [row], total: 9000 }).status, 'healthy');
-  assert.equal(assessScannerSample({ rows: [], total: 0 }).status, 'degraded');
-  assert.equal(assessScannerSample({ rows: [row, row], total: 2 }).status, 'degraded');
+  assert.equal(assessScannerSample({ rows: page, total: 24517 }).status, 'healthy');
+  for (const payload of [
+    { rows: [], total: 0 },
+    { rows: page, total: 19 },
+    { rows: Array.from({ length: 101 }, () => row), total: 24517 },
+    { rows: [...page.slice(1), { ...row, price: null }], total: 24517 },
+    { rows: [...page.slice(1), { ...row, venue: 'crypto' }], total: 24517 },
+  ])
+    assert.equal(assessScannerSample(payload).status, 'degraded');
   const sample = (candles) => ({ requested: 1, coverage: 1, series: [{ symbol: 'SPY', candles }] });
   assert.equal(
     assessCandleSample(sample([[NOW - 86400000, 600, 615, 590, 610, 1000]]), NOW).status,

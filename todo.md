@@ -19782,3 +19782,51 @@ asked to make it reliable here.
 
 - Test-only. `price-extremes.ts` is unchanged, and production timing is seconds per round, not a
   5 ms race.
+
+# Health API: the public stock scan check stops failing on every run (2026-11-16)
+
+The health API's `scanner-functional` check ("Public stock scan") had been degraded since #589
+added it on 2026-10-05. It asked for `/api/scanner?assets=stocks&limit=1` and accepted at most one
+row. The app clamps `limit` to 20-100 rows (`packages/scanner-core/src/query.ts`), so every run got
+20 rows and reported "Public stock scan returned empty or invalid rows." During the 2026-11-16
+scanner slowdown (fixed by #733) that red looked like evidence of an outage. The session that
+diagnosed the slowdown started this one so that a red status means something again. The fix is in
+the check, not the app.
+
+## Checklist
+
+- [x] `services/observability/src/diagnostics.mjs`: the probe asks for `limit=20`, the app's
+      smallest page. `assessScannerSample` accepts 1-100 rows, the app's page range. Unchanged:
+      `total` must be a count of at least the row count, and every row must be a priced stock row.
+      The healthy detail now gives the row count and the total.
+- [x] `services/observability/tests/diagnostics.test.mjs`: a 20-row page is healthy. Degraded: an
+      empty page, `total` below the row count, 101 rows, one unpriced row, one non-stock row. The
+      20-row case failed on the old code (expected healthy, actual degraded).
+- [x] `docs/architecture/observability.md`: "limit-one stock scan" is now "20-row stock scan", and
+      the thresholds paragraph states the 1-100 row rule.
+- [ ] PR, CI and merge.
+- [ ] After the deploy, the health API reports `scanner-functional` healthy with the new detail,
+      and its open incident resolves after two healthy snapshots.
+
+## Review
+
+- **Evidence on production (read-only).** The public scan returned 20 rows (45,981 bytes) for both
+  `limit=1` and `limit=20`, total 24,517, and all 20 rows pass the row rule. The collector's own
+  `collectDiagnostics`, run locally against the public origin: the old code reported degraded,
+  "returned empty or invalid rows" (3.7 s); the new code reported healthy, "returned 20 valid
+  priced rows (total 24517)" (2.7 s).
+- **Why accept up to 100 but ask for 20.** Requiring exactly the app's minimum page would turn the
+  check red again if that minimum changed. Asking for 100 would put a page near 230 KB against
+  `readProbe`'s 256 KiB cap.
+- **Why every row is validated.** `scripts/scanner-availability-monitor.mjs` validates every row of
+  the same 20-row page every five minutes. Its only incident, #636, was timeouts, never invalid
+  rows.
+- **Tests.** `node --test services/observability/tests/*.test.mjs`: 72 pass, 0 fail. CI runs the
+  same command (`ci.yml` "Test read-only observability collector").
+- **Not changed.** The app. `ARCHITECTURE.md` (its observability line does not describe this
+  check), `docs/runbooks/health-api-access.md` and the verify-procharting health feature map do
+  not state the rule. No browser check: no app route or page changed, and the Admin Health page
+  shows the same check row from the same snapshot.
+- **Reading a red scanner check.** Until this deploy, `scanner-functional degraded` said nothing
+  about the scanner. Real scanner trouble also shows in the scanner's own "abandoned by its client"
+  log lines.

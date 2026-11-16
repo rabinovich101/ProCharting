@@ -75,12 +75,16 @@ export function assessScannerCoverage(payload, nowMs, maxAgeMs = 2 * DAY_MS) {
   return incomplete || stale || incompleteSweeps ? degraded(detail) : healthy(detail);
 }
 
+/**
+ * The app clamps `limit` to 20-100 rows (packages/scanner-core/src/query.ts), so any page in that
+ * range is valid.
+ */
 export function assessScannerSample(payload) {
   const rows = payload?.rows;
   const valid =
     Array.isArray(rows) &&
     rows.length > 0 &&
-    rows.length <= 1 &&
+    rows.length <= 100 &&
     isCount(payload.total) &&
     payload.total >= rows.length &&
     rows.every(
@@ -93,7 +97,9 @@ export function assessScannerSample(payload) {
         Number.isFinite(row.price),
     );
   return valid
-    ? healthy('Public stock scan returned a valid priced row (limit 1).')
+    ? healthy(
+        `Public stock scan returned ${rows.length} valid priced rows (total ${payload.total}).`,
+      )
     : degraded('Public stock scan returned empty or invalid rows.');
 }
 
@@ -386,7 +392,7 @@ export async function collectDiagnostics(dependencies = {}) {
       'Public stock scan',
       'scanner',
       publicOrigin,
-      '/api/scanner?assets=stocks&limit=1',
+      '/api/scanner?assets=stocks&limit=20',
       assessScannerSample,
       { timeoutMs: 12000 },
     ),
