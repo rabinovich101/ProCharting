@@ -204,14 +204,18 @@ export class QualityWorker {
   private async auditCandles(): Promise<boolean> {
     const turn = this.historyTurn++ % 4;
     const mode = turn === 3 ? 'history' : 'tail';
+    // Prioritized jobs go first on three turns of four: charted and census-suspect tail series on
+    // turns 0 and 1, new and restarted history walks on the history turn. Turn 2 keeps the
+    // ordinary tail rotation moving.
+    const priorityFirst = turn !== 2;
     let jobs = await claimAuditJobs(
       this.db,
       mode,
       this.config.intervals,
       this.config.concurrency,
-      turn < 2,
+      priorityFirst,
     );
-    if (jobs.length === 0 && turn < 2)
+    if (jobs.length === 0 && priorityFirst)
       jobs = await claimAuditJobs(this.db, mode, this.config.intervals, this.config.concurrency);
     if (jobs.length === 0) {
       jobs = await claimAuditJobs(
