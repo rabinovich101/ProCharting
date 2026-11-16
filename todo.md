@@ -19631,7 +19631,12 @@ stored candle inside it, and its session bar continues the lake's newest candle.
   instead of `reached`, and dropping the empty-window guard each fail a test.
 - **Plan unchanged.** `price-extremes-postgres` still pins one backward index probe under a `Limit`
   per window and the loop counts of every lateral.
-- **Review:** pending.
+- **Review.** The four-lens review workflow did not run: every reviewer hit the account's weekly
+  usage limit before returning. A self-review of the same lenses found no defect. `reached` equals
+  the newest stored candle at or before `as_of` whenever the window read is empty. The probe's
+  plan and loop counts are pinned. The new branch never overlaps the stored-window fold or
+  `listedInsideWindow`. Bar levels feed New high / New low, distance and Price range the way
+  preset levels do.
 - Suites: service `npm test` 941 pass / 21 skipped; the Postgres suites 19/19 on Postgres 15;
   `tsc` clean.
 - [ ] After deploy: public `GET /api/scanner` with a New high 30D chip. The "unavailable for 9 of
