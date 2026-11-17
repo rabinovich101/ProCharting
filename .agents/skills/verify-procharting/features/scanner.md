@@ -303,9 +303,9 @@ for "consolidation" finds it).
     session bar folds over it) and its stored daily history reaches inception by the lake's
     [listing-inception marker](../../../../docs/architecture/market-data-lake.md#listing-inception-marker):
     its first stored candle equals `history_start_time`, or lies within one day (inclusive) either
-    side of `first_trade_time`, and no weekly or monthly bar with volume falls in an earlier week or
-    month (compared in New York's calendar after moving the bar's key a day and the candle's 12
-    hours on; see the contract).
+    side of `first_trade_time`, and no weekly or monthly bar with volume traded before it (a weekly
+    bar keyed seven days or more before it, or a monthly bar from an earlier month; see the
+    contract).
   - **Notice.** `N of M candidates listed after the 30D window opened, so these conditions cannot
     match them.` (quiet notice box, no `Incomplete results` bar, footer `All results loaded`), and
     a CSV/PDF export or `scan_market` of the screen succeeds.
@@ -321,9 +321,10 @@ for "consolidation" finds it).
   - **Service proof** (`services/scanner` tests):
     - `listing-inception`: the reader contract (a day either side of the first trade, a verified
       start only while it is the first stored candle, never before 1970 or without a marker), and
-      older weekly or monthly trades defeating both markers (SGTSF, HYPAF, JXADF, IHRPF, SHLFF, a
-      Tokyo Monday candle) but never a bar from the candle's own week or month (AAPL, ^KS11, ^HSI,
-      BTC-USD).
+      older weekly or monthly trades defeating both markers (SGTSF, HYPAF, JXADF, IHRPF, SHLFF,
+      Tokyo and Auckland Monday candles, Tokyo's 1 February, Yahoo's year-start week grid) but never
+      a bar from the candle's own week or month (AAPL, ^KS11, ^HSI, BTC-USD, a US month's last
+      session, a Thursday-keyed grid week), and ^SPX staying before 1970.
     - `custom-price-extremes`: "a listing younger than a custom window is excluded, not
       incomplete", "a current series the lake has not proven to start at its listing stays
       incomplete".
@@ -358,14 +359,13 @@ for "consolidation" finds it).
 - **All-time levels (`High.All`/`Low.All`):** the snapshot writes them only for a daily series whose
   stored history reaches inception. The daily row's `FROMLISTING` says whether it does: 1 when it
   does, 0 when the lake has not proven it yet, -1 when it never can, because the listing predates
-  the lake's first storable candle (a negative `first_trade_time`, before 1970). Weekly or monthly
-  bars with volume from an earlier period than the first daily bar keep it at 0, for good once the
-  walk verified the start (169 of 14,510 rows at 1 on 2026-11-17, all with a verified start), so
-  those rows stay incomplete for All-time chips and a strict All-time scan refuses while one is a
-  candidate. `FROMLISTING` is in
-  `BASE_TECHNICAL_COLUMNS`, so every base row carries it. The scan never asks the lake about `All`,
-  so a row without All-time levels is incomplete for an All-time chip, and a strict scan refuses,
-  unless the row is at -1.
+  the lake's first storable candle (a negative `first_trade_time`, before 1970). A weekly or monthly
+  bar with volume that traded before the first daily bar keeps it at 0, for good once the walk
+  verified the start (169 of 14,510 rows at 1 on 2026-11-17, all with a verified start), so those
+  rows stay incomplete for All-time chips and a strict All-time scan refuses while one is a
+  candidate. `FROMLISTING` is in `BASE_TECHNICAL_COLUMNS`, so every base row carries it. The scan
+  never asks the lake about `All`, so a row without All-time levels is incomplete for an All-time
+  chip, and a strict scan refuses, unless the row is at -1.
   - **Pre-1970 listings.** A row at `FROMLISTING` -1 can never gain All-time levels, so it leaves
     the coverage count and is disclosed once, never refused: `N of M candidates listed before 1970,
     earlier than the lake stores, so these conditions cannot match them.` Its M is every
@@ -382,7 +382,8 @@ for "consolidation" finds it).
     recompute (`selectStoredFromListing`) and, when the new answer differs from the stored one or
     none is stored, queues that symbol's 1w and 1M series that have a `market_ingestion_state` row
     (`enqueueListingDependents`). That also covers a deeper daily history from candle writes, which
-    changes no marker.
+    changes no marker. The stored row's VWAP wait marks count too: a walk that verifies a start
+    older weekly or monthly trades disprove keeps `FROMLISTING` at 0 and drops only the marks.
   - **Rebuild.** `Price high/low data is still being calculated for N symbols.` counts only rows
     whose extremes are withheld (versions outside `SCANNER_ACCURATE_EXTREME_VERSIONS`), so the
     `scanner-v14` rebuild does not make a strict scan with a preset chip refuse. `scanner-v13` rows
@@ -393,7 +394,9 @@ for "consolidation" finds it).
     answer that moves re-queues the weekly and monthly rows that follow it"; "weekly or monthly
     trades a period before the first daily bar undo the proof of the listing", "only series a
     marker proves are probed for older weekly or monthly trades", "a weekly row follows the same
-    proof, so an older monthly trade leaves its Century open"),
+    proof, so an older monthly trade leaves its Century open", "a listing before 1970 stays -1
+    whatever its weekly or monthly bars, and is never probed", "a daily row whose wait marks move
+    re-queues its weekly and monthly rows, though its answer stays"),
     `custom-price-extremes` ("All-time levels a listing older than the lake can never have are
     disclosed, not awaited"), `scan` ("an additive rebuild keeps serving preset extremes to a strict
     scan"), and `SCANNER_INCEPTION_REFRESH_TEST_DATABASE_URL=… npm test`, which runs
@@ -401,8 +404,9 @@ for "consolidation" finds it).
     snapshot alone, for stocks and indices; a verified history start queues only when the start
     moves; candle bookkeeping, other intervals and other venues queue nothing; a claimed series is
     raised again, as a new candle raises it; the worker's marker and stored-`FROMLISTING` reads and
-    its weekly and monthly queueing run against the real tables; the period-bar probe returns only
-    weekly and monthly bars with volume before its bound; a replay keeps the same trigger.
+    its weekly and monthly queueing run against the real tables (the stored answer includes whether
+    the row's VWAP waits on lake history); the period-bar probe returns only weekly and monthly bars
+    with volume before its bound; a replay keeps the same trigger.
     CI's scanner job runs this suite, and because the scanner's Postgres suites apply real
     migration files, a change under `infra/supabase/migrations/` also starts that job.
 

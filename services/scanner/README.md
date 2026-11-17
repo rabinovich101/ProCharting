@@ -186,7 +186,8 @@ from before 1970, and a VWAP value no lake history can supply (a zero-volume per
 provider retention, no earnings date).
 
 A price window counts as opening before the listing only when the series is current and the lake's
-listing-inception marker proves that its stored daily history reaches the listing
+listing-inception marker proves that its stored daily history reaches the listing, with no weekly
+or monthly bar with volume traded before its first daily candle
 ([market-data-lake.md](../../docs/architecture/market-data-lake.md#listing-inception-marker)).
 Without that proof these are incomplete, and strict scans refuse them: a price window that opens
 before the first stored daily candle, All-time levels (the snapshot writes them only for a series
@@ -194,7 +195,12 @@ whose history reaches the listing), and a missing VWAP value whose bar the snaps
 waiting on lake history (`VWAPWAIT`: the anchor period opens at or before the tail's first bar,
 and the tail is everything stored). For a listing from before 1970 the marker never gives that
 proof: its daily row's `FROMLISTING` is -1, and an All-time chip discloses it rather than waiting.
-Its VWAP waits remain, because deeper history can still close them.
+Its VWAP waits remain, because deeper history can still close them. A listing whose weekly or
+monthly bars traded before its daily history is a permanent gap that strict scans still refuse,
+for All-time levels and for a price window opening before its first daily candle: its
+`FROMLISTING` stays 0. Once the walk verifies its start, Yahoo's daily endpoint adds nothing and
+its VWAP waits are dropped, so a VWAP chip reads the value as missing rather than waiting. Whether
+to disclose it for prices too is open in todo.md.
 
 ## Configuration
 

@@ -154,9 +154,9 @@ anchored keys and bands: `packages/scanner-core/src/vwap.ts` (runtime imports st
 
 - No indicator-output Source; no tick/second timeframes or timeframes below the chart's.
 - On the chart, Decade/Century assume complete daily history (the first loaded bar opens the
-  period). In the scanner, a period opening before a series' first stored bar has a value only
-  when the lake's listing inception marker proves the daily series starts at the listing. Non-US
-  indices (^N225, ^HSI) use New York dates.
+  period). In the scanner, a period opening before a series' first stored bar has a value only when
+  the lake's reader contract proves the daily series starts at the listing: its inception marker,
+  and no weekly or monthly trade before that bar. Non-US indices (^N225, ^HSI) use New York dates.
 - SEC dates are wrong or missing for non-quarterly 2.02 filers, bad `reportDate` filers, 6-K
   issuers, pre-2004-08-23 releases, and frequent filers (five pages ≈ 18 months).
 - Scanner Source is fixed and lacks Dividends/Splits (no such history in the lake). A short

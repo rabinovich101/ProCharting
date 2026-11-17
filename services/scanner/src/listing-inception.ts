@@ -1,7 +1,4 @@
-import {
-  getExchangePeriodKey,
-  type VwapBarPeriod,
-} from '../../../packages/scanner-core/src/index.ts';
+import { getExchangePeriodKey } from '../../../packages/scanner-core/src/index.ts';
 
 /**
  * How far a series' first stored daily candle may sit from Yahoo's first-trade instant, either side,
@@ -38,45 +35,51 @@ export const NO_FIRST_TRADED_PERIOD_BARS: FirstTradedPeriodBars = {
 };
 
 /**
- * The calendar the two keys are compared in, and how far each is moved first. The lake keys a
- * weekly or monthly bar at local midnight on its period's first day, which New York sees on the day
- * before for an exchange east of it (^KS11's December opens on 30 November at 10:00), or at a thin
- * listing's lone print (HYPAF, 2026-08-17 20:00Z). It keys a daily candle at its session's local
- * open. A bar key one day on, and a daily key 12 hours on, land in New York on the bar's first day
- * (or the day after) and on the session's own date, for every exchange from UTC-6 to UTC+13: their
- * weeks and months compare as the exchange's own. In UTC a US candle 12 hours on is the next date.
+ * A weekly bar holds the seven days from its key, whatever weekday that is. The lake keys a week at
+ * local Monday midnight, which New York sees on Sunday for an exchange east of it, and Yahoo once
+ * keyed a year's weeks from 1 January's weekday (#655), so a weekly bar keyed at least seven days
+ * before the daily candle traded before it, in any zone.
  */
-const PERIOD_CALENDAR_TIME_ZONE = 'America/New_York';
-const PERIOD_BAR_KEY_SHIFT_MS = 86_400_000;
-const DAILY_KEY_SHIFT_MS = 12 * 3_600_000;
-
-const isPeriodBarEarlier = (
-  barTime: number | null,
-  dailyTime: number,
-  period: VwapBarPeriod,
-): boolean =>
-  barTime !== null &&
-  getExchangePeriodKey(barTime + PERIOD_BAR_KEY_SHIFT_MS, period, PERIOD_CALENDAR_TIME_ZONE) <
-    getExchangePeriodKey(dailyTime + DAILY_KEY_SHIFT_MS, period, PERIOD_CALENDAR_TIME_ZONE);
+const WEEKLY_BAR_SPAN_MS = 7 * 86_400_000;
 
 /**
- * Whether a weekly or monthly bar with volume falls in an earlier week or month than the first
- * stored daily candle: the provider served trades the daily series does not hold. Yahoo's daily
- * endpoint can be empty where its monthly one is not, below a thin listing's late daily coverage
- * (IHRPF: monthly bars from 2022-11, daily from 2026-01-02) and inside a multi-year run of null
- * daily bars (SGTSF: 2,021 days), so a verified history start proves only that the daily endpoint
- * has nothing older.
+ * Months differ in length, and a thin listing's monthly bar is keyed at its lone print (HYPAF,
+ * 2026-08-17 20:00Z; SHLFF, 2026-08-25 13:30Z), so months compare as calendar months. Otherwise the
+ * lake keys a month at local midnight on its first day, which New York sees on the day before for
+ * an exchange east of it (^KS11's December 1996 opens there on 30 November at 10:00), and a daily
+ * candle at its session's local open. Moved one day and 12 hours on, the two keys land in New York
+ * on the month's first day (or the day after) and on the session's own date, for every exchange
+ * from UTC-6 to UTC+13. UTC would not do: a US candle 12 hours on is the next date there.
+ */
+const MONTH_CALENDAR_TIME_ZONE = 'America/New_York';
+const MONTHLY_BAR_KEY_SHIFT_MS = 86_400_000;
+const DAILY_KEY_SHIFT_MS = 12 * 3_600_000;
+
+const calendarMonthKey = (time: number): number =>
+  getExchangePeriodKey(time, 'month', MONTH_CALENDAR_TIME_ZONE);
+
+/**
+ * Whether a weekly bar keyed a week or more before the first stored daily candle, or a monthly bar
+ * from an earlier month, traded: the provider served trades the daily series does not hold.
+ * Yahoo's daily endpoint can be empty where its monthly one is not, below a thin listing's late
+ * daily coverage (IHRPF: monthly bars from 2022-11, daily from 2026-01-02) and inside a multi-year
+ * run of null daily bars (SGTSF: 2,021 days), so a verified history start proves only that the
+ * daily endpoint has nothing older.
  *
- * It never flags a bar from the candle's own period. It misses two cases: a lone print keyed on the
- * last day of a period when the daily history starts in the next one, and a non-US daily candle
- * keyed at local midnight instead of its session's open.
+ * It never flags a bar from the candle's own week or month. It misses a lone print keyed on a
+ * month's last day when the daily history starts in the next month, a non-US daily candle keyed at
+ * local midnight on a month's first day, and a weekly bar keyed at a lone print less than a week
+ * before the candle (the lake keys weeks at Mondays).
  */
 export const periodBarsPredateDaily = (
   firstStoredTime: number,
   tradedPeriodBars: FirstTradedPeriodBars,
 ): boolean =>
-  isPeriodBarEarlier(tradedPeriodBars.weekTime, firstStoredTime, 'week') ||
-  isPeriodBarEarlier(tradedPeriodBars.monthTime, firstStoredTime, 'month');
+  (tradedPeriodBars.weekTime !== null &&
+    tradedPeriodBars.weekTime + WEEKLY_BAR_SPAN_MS <= firstStoredTime) ||
+  (tradedPeriodBars.monthTime !== null &&
+    calendarMonthKey(tradedPeriodBars.monthTime + MONTHLY_BAR_KEY_SHIFT_MS) <
+      calendarMonthKey(firstStoredTime + DAILY_KEY_SHIFT_MS));
 
 /**
  * A listing from before 1970, which the lake can never hold from its first bar: it stores no candle
@@ -88,8 +91,8 @@ export const listingPredatesLake = (marker: ListingInceptionMarker): boolean =>
 /**
  * Whether a series' stored daily history reaches the listing's first bar: its first stored candle
  * is the verified history start, or lies within a day of Yahoo's first trade, and no weekly or
- * monthly bar with volume falls in an earlier period than that candle. This is the lake's reader
- * contract (docs/architecture/market-data-lake.md, "Listing inception marker").
+ * monthly bar with volume traded before that candle (`periodBarsPredateDaily`). This is the lake's
+ * reader contract (docs/architecture/market-data-lake.md, "Listing inception marker").
  *
  * A listing from before 1970 never reaches it, because the lake stores no candle before the epoch,
  * even where a walk verified a start after a long provider gap. A verified history start that no

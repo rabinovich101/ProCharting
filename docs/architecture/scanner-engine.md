@@ -120,9 +120,9 @@ select a.state, left(a.query, 60) from pg_locks l join pg_stat_activity a using 
   `BASE_TECHNICAL_COLUMNS`, so every base row carries it: 1 when the stored daily history reaches
   listing inception ([Eligibility](#price-extremes-and-performance-columns)), 0 when the lake has
   not proven it yet, -1 when it never can because the listing predates the lake's first storable
-  candle (a negative `first_trade_time`, before 1970). Weekly or monthly bars with volume from an
-  earlier period than the first daily bar keep it at 0 (`periodBarsPredateDaily`). Scans read it
-  for All-time chips, never for VWAP.
+  candle (a negative `first_trade_time`, before 1970). A weekly or monthly bar with volume that
+  traded before the first daily bar keeps it at 0 (`periodBarsPredateDaily`). Scans read it for
+  All-time chips, never for VWAP.
 - `isCompleteVwapHistory` is `isWholeStoredVwapHistory(…) && dailyReachesListing`. The first is
   structural: `1d` always; `1w`/`1M` when the read is everything stored (shorter than its limit) and
   its first bar's week or month holds the first daily bar; intraday never. Without both, a VWAP
@@ -222,9 +222,9 @@ monthly tiers need more daily history than a request reads) are precomputed per 
     or the session bar folds over it); and its stored daily history reaches inception
     (`reachesListingInception`, `listing-inception.ts`): the first stored candle equals
     `history_start_time`, or lies within one day of `first_trade_time` on either side (inclusive,
-    86,400,000 ms), and no weekly or monthly bar with volume falls in an earlier week or month
-    (`periodBarsPredateDaily`; the lake doc's reader contract has the calendar). Such a series is a
-    listing younger than the window and can never read it, so it leaves `coverage.candidates` (the
+    86,400,000 ms), and no weekly or monthly bar with volume traded before it
+    (`periodBarsPredateDaily`; the lake doc's reader contract has the comparison). Such a series is
+    a listing younger than the window and can never read it, so it leaves `coverage.candidates` (the
     sparse-series model of `refine.ts`) and is disclosed once per window, never refused: "N of M
     candidates listed after the 30D window opened, so these conditions cannot match them." Chips are
     ANDed, so one such window rules the row out.
@@ -462,10 +462,13 @@ the cold read is not cancelled.
   only when the catalog lacks it, so a replay takes no lock
   (`tests/inception-refresh-postgres.test.mts`, `SCANNER_INCEPTION_REFRESH_TEST_DATABASE_URL`).
 - The snapshot worker queues the weekly and monthly rows. For a daily unit it reads each symbol's
-  stored `FROMLISTING` before the recompute (`selectStoredFromListing`); when the new answer
-  differs, or the old row lacks the key, it queues that symbol's `1w` and `1M` series that have a
-  `market_ingestion_state` row (`enqueueListingDependents`). That also covers a deeper daily
-  history from candle writes, which changes no marker, when it moves that answer.
+  stored `FROMLISTING`, and whether that row's VWAP waits on lake history (any
+  `scannerVwapWaitKey`), before the recompute (`selectStoredFromListing`). When either differs from
+  the new row, or the old row lacks the key, it queues that symbol's `1w` and `1M` series that have
+  a `market_ingestion_state` row (`enqueueListingDependents`). That also covers a deeper daily
+  history from candle writes, which changes no marker, when it moves that answer, and a walk that
+  verifies a start which older weekly or monthly trades disprove: `FROMLISTING` stays 0 and only
+  the wait marks go (the weekly and monthly rows' marks follow them).
 - `claimRefreshBatch` leases with `FOR UPDATE SKIP LOCKED`, so replicas need no coordination.
   Producers re-raise by moving `enqueued_at`; `completeRefresh` deletes only if it still matches the
   claim, so a candle arriving mid-claim is not lost. `enqueueTrendlineSweep` moves it on leased rows

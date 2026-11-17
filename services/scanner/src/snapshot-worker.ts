@@ -23,6 +23,7 @@ import {
   selectStoredFromListing,
   enqueueListingDependents,
   upsertSnapshotRows,
+  waitsOnLakeHistory,
   type ClaimedSeries,
   type Db,
   type SeriesKey,
@@ -447,12 +448,18 @@ export const drainSnapshotQueue = async (
         summary.written += written;
       }
       if (storedFromListing) {
+        // The answer also moves when only the wait marks do: a walk that verifies a start which
+        // older weekly or monthly trades disprove keeps `FROMLISTING` at 0 and drops the marks.
         const moved = rows
-          .filter(
-            (row) =>
-              row.interval === '1d' &&
-              storedFromListing.get(row.symbol) !== row.values[SCANNER_FROM_LISTING_KEY],
-          )
+          .filter((row) => {
+            if (row.interval !== '1d') return false;
+            const stored = storedFromListing.get(row.symbol);
+            return (
+              stored === undefined ||
+              stored.fromListing !== row.values[SCANNER_FROM_LISTING_KEY] ||
+              stored.waitsOnHistory !== waitsOnLakeHistory(row.values)
+            );
+          })
           .map((row) => row.symbol);
         await enqueueListingDependents(db, unit.venue, moved);
       }

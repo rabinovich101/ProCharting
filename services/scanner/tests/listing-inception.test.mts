@@ -218,12 +218,46 @@ test('a weekly or monthly bar with volume a whole period before the first daily 
     }),
     true,
   );
-  // A Tokyo listing whose first daily candle opens Monday 2011-01-31 at 09:00 (00:00Z), Sunday
-  // evening in New York, and whose weekly bar for the week before is keyed at that week's Tokyo
-  // midnight. Only the 12 hours added to the daily key put the candle in its own week.
+  // A lone print keyed on a month's second-to-last day, 30 July, against a daily history from
+  // 3 August.
   assert.equal(
-    periodBarsPredateDaily(Date.UTC(2011, 0, 31), {
-      weekTime: Date.UTC(2011, 0, 23, 15),
+    periodBarsPredateDaily(Date.UTC(2026, 7, 3, 13, 30), {
+      weekTime: null,
+      monthTime: Date.UTC(2026, 6, 30, 20),
+    }),
+    true,
+  );
+  // A Tokyo listing whose first daily candle opens Tuesday 2011-02-01 at 09:00 (00:00Z), the
+  // evening of 31 January in New York, with January's bar keyed at Tokyo's midnight. Only the 12
+  // hours added to the daily key put the candle in February.
+  assert.equal(
+    periodBarsPredateDaily(Date.UTC(2011, 1, 1), {
+      weekTime: null,
+      monthTime: Date.UTC(2010, 11, 31, 15),
+    }),
+    true,
+  );
+  // Weekly bars from the week before, keyed at Tokyo's and Auckland's Monday midnight (Sunday in
+  // UTC), against a first daily candle at the next Monday's open: seven days and more.
+  for (const [daily, weekTime] of [
+    [Date.UTC(2011, 0, 31), Date.UTC(2011, 0, 23, 15)],
+    [Date.UTC(2026, 0, 4, 21), Date.UTC(2025, 11, 28, 11)],
+  ]) {
+    assert.equal(periodBarsPredateDaily(daily, { weekTime, monthTime: null }), true);
+  }
+  // A daily candle keyed at UTC midnight (BTC-USD) exactly seven days after the week before's key.
+  assert.equal(
+    periodBarsPredateDaily(Date.UTC(2014, 8, 15), {
+      weekTime: Date.UTC(2014, 8, 8),
+      monthTime: null,
+    }),
+    true,
+  );
+  // Yahoo's year-start grid keyed 2026's weeks from Thursday 1 January (#655): the bucket before a
+  // Monday 5 January start traded earlier.
+  assert.equal(
+    periodBarsPredateDaily(Date.UTC(2026, 0, 5, 14, 30), {
+      weekTime: Date.UTC(2025, 11, 25, 5),
       monthTime: null,
     }),
     true,
@@ -258,6 +292,33 @@ test("a weekly or monthly bar from the first daily candle's own period proves no
   const hsiDaily = Date.UTC(1986, 11, 31, 1, 30);
   assert.equal(
     periodBarsPredateDaily(hsiDaily, { weekTime: null, monthTime: Date.UTC(1986, 10, 30, 16) }),
+    false,
+  );
+  // A US listing whose first daily candle is a month's last session: still that month in New York,
+  // though the next day in UTC.
+  for (const [daily, monthTime] of [
+    [Date.UTC(2026, 6, 31, 13, 30), Date.UTC(2026, 6, 1, 4)],
+    [Date.UTC(2026, 11, 31, 14, 30), Date.UTC(2026, 11, 1, 5)],
+  ]) {
+    assert.equal(periodBarsPredateDaily(daily, { weekTime: null, monthTime }), false);
+  }
+  // Yahoo's year-start grid: a weekly bar keyed Thursday 1 January holds the 5 January start in its
+  // seven days, though Monday 5 January opens the next ISO week.
+  assert.equal(
+    periodBarsPredateDaily(Date.UTC(2026, 0, 5, 14, 30), {
+      weekTime: Date.UTC(2026, 0, 1, 5),
+      monthTime: null,
+    }),
+    false,
+  );
+  // ^SPX: listed in 1927, with weekly bars from 1970 and monthly bars from 1985 before its daily
+  // history (2013-05-13). It predates the lake, which the period bars do not change.
+  assert.equal(
+    reachesListingInception(
+      Date.UTC(2013, 4, 13, 13, 30),
+      { firstTradeTime: Date.UTC(1927, 11, 30, 15), historyStartTime: null },
+      { weekTime: Date.UTC(1970, 0, 5, 5), monthTime: Date.UTC(1985, 0, 1, 5) },
+    ),
     false,
   );
   // BTC-USD, keyed at UTC midnight: its first weekly (2014-09-15) and monthly (2014-09-01) bars are

@@ -4,8 +4,10 @@ import {
   SESSION_BAR_MAX_AGE_MS,
   SESSION_BAR_OPEN_OFFSET_MS,
   SCANNER_FROM_LISTING_KEY,
+  SCANNER_VWAP_ANCHORS,
   foldSessionBar,
   scannerCompatibleAlgoVersions,
+  scannerVwapWaitKey,
   sessionBarFoldsOver,
   type Candle,
   type ScannerExtremePeriod,
@@ -792,33 +794,52 @@ export const selectListingInceptionMarkers = async (
   return markers;
 };
 
+/** A daily row's stored answer about the listing, which its weekly and monthly rows follow. */
+export interface StoredListingAnswer {
+  fromListing: number;
+  /** Any anchor's VWAP on the row waits on lake history (`scannerVwapWaitKey`). */
+  waitsOnHistory: boolean;
+}
+
+const VWAP_WAIT_KEYS = SCANNER_VWAP_ANCHORS.map(scannerVwapWaitKey);
+
+/** Whether any anchor's VWAP in `values` waits on lake history. */
+export const waitsOnLakeHistory = (values: Readonly<Record<string, number>>): boolean =>
+  VWAP_WAIT_KEYS.some((key) => values[key] !== undefined);
+
 /**
- * Each symbol's stored daily `FROMLISTING`, so a recompute can tell whether its answer moved. A
- * symbol without a daily row, or a row written before the key existed, has no entry.
+ * Each symbol's stored daily `FROMLISTING`, and whether that row's VWAP waits on lake history, so a
+ * recompute can tell whether its answer moved. A symbol without a daily row, or a row written
+ * before the key existed, has no entry.
  */
 export const selectStoredFromListing = async (
   db: DbQueryExecutor,
   venue: Venue,
   symbols: readonly string[],
-): Promise<Map<string, number>> => {
-  const stored = new Map<string, number>();
+): Promise<Map<string, StoredListingAnswer>> => {
+  const stored = new Map<string, StoredListingAnswer>();
   if (symbols.length === 0) return stored;
   const result = await db.query(
-    `select symbol, (values ->> $3)::float8 as from_listing
+    `select symbol, (values ->> $3)::float8 as from_listing, values ?| $4::text[] as waits
        from public.scanner_metrics
       where venue = $1 and interval = '1d' and symbol = any($2::text[]) and values ? $3`,
-    [venue, symbols, SCANNER_FROM_LISTING_KEY],
+    [venue, symbols, SCANNER_FROM_LISTING_KEY, VWAP_WAIT_KEYS],
   );
-  for (const row of result.rows as Array<{ symbol: string; from_listing: number }>) {
-    stored.set(row.symbol, row.from_listing);
+  for (const row of result.rows as Array<{
+    symbol: string;
+    from_listing: number;
+    waits: boolean;
+  }>) {
+    stored.set(row.symbol, { fromListing: row.from_listing, waitsOnHistory: row.waits });
   }
   return stored;
 };
 
 /**
- * Queues the weekly and monthly snapshots of symbols whose daily answer to "does the stored history
- * reach the listing" moved. Their VWAP completeness follows it, and nothing else queues them for
- * it: a marker or a deeper daily history changes no weekly or monthly candle.
+ * Queues the weekly and monthly snapshots of symbols whose daily answer moved: whether the stored
+ * history reaches the listing, or whether its gap can still close. Their VWAP completeness and wait
+ * marks follow it, and nothing else queues them for it: a marker or a deeper daily history changes
+ * no weekly or monthly candle.
  */
 export const enqueueListingDependents = async (
   db: DbQueryExecutor,

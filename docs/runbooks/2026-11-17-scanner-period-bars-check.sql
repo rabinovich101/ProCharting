@@ -1,8 +1,9 @@
 -- READ-ONLY. The check after 2026-11-17-scanner-period-bars-requeue.sql, once the scanner queue
 -- has drained. It applies the reader's period-bar rule (`periodBarsPredateDaily` in
--- services/scanner/src/listing-inception.ts) in SQL: each series' first weekly and monthly bars
--- with volume before its first stored daily candle, the bar's key moved one day on and the daily
--- candle's 12 hours on, then weeks (Monday) and months compared in New York's calendar.
+-- services/scanner/src/listing-inception.ts) in SQL to each series' first weekly and monthly bars
+-- with volume before its first stored daily candle: a weekly bar keyed seven days or more before
+-- that candle, or a monthly bar from an earlier month in New York's calendar once the bar's key is
+-- moved one day on and the candle's 12 hours on.
 --
 -- 1. FROMLISTING of the 1d rows with a verified history start. On 2026-11-17, before the release:
 --    3,190 at 1.
@@ -75,8 +76,7 @@ period_bars as (
 )
 select venue, count(*) as still_at_one, array_agg(symbol order by symbol) as symbols
   from period_bars
- where date_trunc('week', to_timestamp((week_time + 86400000) / 1000.0) at time zone 'America/New_York')
-         < date_trunc('week', daily_date)
+ where week_time + 7 * 86400000::bigint <= first_daily
     or date_trunc('month', to_timestamp((month_time + 86400000) / 1000.0) at time zone 'America/New_York')
          < date_trunc('month', daily_date)
  group by venue

@@ -50,6 +50,8 @@ interface Recorded {
   periodBarReads: string[][];
   /** Each symbol's first weekly and monthly bars with volume; the probe returns those before its bound. */
   tradedPeriodBars: Record<string, { week_time: number | null; month_time: number | null }>;
+  /** Each symbol's stored daily answer; a symbol without one has no row or a row before the key. */
+  storedListingAnswers: Record<string, { from_listing: number; waits: boolean }>;
   sourceRevision: number;
   advanceSourceRevisionOnRead: boolean;
 }
@@ -84,6 +86,7 @@ const fakeDb = (
     unmarked: false,
     periodBarReads: [],
     tradedPeriodBars: {},
+    storedListingAnswers: {},
     sourceRevision: 7,
     advanceSourceRevisionOnRead: false,
   };
@@ -124,6 +127,14 @@ const fakeDb = (
               ? []
               : [{ symbol, earnings_date: String(earningsTimes[symbol]) }],
           ),
+        };
+      }
+      if (text.includes('as from_listing')) {
+        return {
+          rows: (params[1] as string[]).flatMap((symbol) => {
+            const stored = recorded.storedListingAnswers[symbol];
+            return stored ? [{ symbol, ...stored }] : [];
+          }),
         };
       }
       if (text.includes('as week_time')) {
@@ -959,6 +970,49 @@ test('weekly or monthly trades a period before the first daily bar undo the proo
   });
   assert.equal(near.values.FROMLISTING, 1);
   assert.equal(near.values['High.All'], 999);
+});
+
+test('a listing before 1970 stays -1 whatever its weekly or monthly bars, and is never probed', async () => {
+  // ^SPX: Yahoo lists it in 1927, the lake holds weekly bars from 1970 and monthly ones from 1985,
+  // and its daily history starts in 2013.
+  const db = fakeDb([{ venue: 'stocks', symbol: 'AAPL', interval: '1d' }], { AAPL: 300 });
+  db.recorded.inceptionMarkers.AAPL = {
+    first_trade_time: Date.UTC(1927, 11, 30, 15),
+    history_start_time: null,
+  };
+  db.recorded.tradedPeriodBars.AAPL = {
+    week_time: Date.UTC(1970, 0, 5, 5),
+    month_time: Date.UTC(1985, 0, 1, 5),
+  };
+  await drainSnapshotQueue(db as never, OPTIONS);
+  assert.equal((db.recorded.upserted[0].values as Record<string, number>).FROMLISTING, -1);
+  assert.deepEqual(db.recorded.periodBarReads, []);
+});
+
+test('a daily row whose wait marks move re-queues its weekly and monthly rows, though its answer stays', async () => {
+  const LISTING = Date.UTC(2024, 0, 1);
+  const drain = async (stored: { from_listing: number; waits: boolean }) => {
+    const db = fakeDb([{ venue: 'stocks', symbol: 'AAPL', interval: '1d' }], { AAPL: 300 });
+    // The walk has just verified the start, which older monthly trades disprove: 0 for good.
+    db.recorded.inceptionMarkers.AAPL = { first_trade_time: null, history_start_time: LISTING };
+    db.recorded.tradedPeriodBars.AAPL = { week_time: null, month_time: Date.UTC(2022, 10, 1, 4) };
+    db.recorded.storedListingAnswers.AAPL = stored;
+    const queued: unknown[][] = [];
+    const query = db.query;
+    db.query = async (text: string, params: unknown[] = []) => {
+      if (text.includes("state.interval in ('1w', '1M')")) queued.push(params);
+      return query(text, params);
+    };
+    await drainSnapshotQueue(db as never, OPTIONS);
+    const values = db.recorded.upserted[0].values as Record<string, number>;
+    assert.equal(values.FROMLISTING, 0);
+    assert.equal(values['VWAPWAIT@100Y'], undefined);
+    return queued;
+  };
+  // Computed while only a first trade proved it, the row waited on the lake; now it does not.
+  assert.deepEqual(await drain({ from_listing: 0, waits: true }), [['stocks', ['AAPL']]]);
+  // Nothing moved, so nothing is queued.
+  assert.deepEqual(await drain({ from_listing: 0, waits: false }), []);
 });
 
 test('only series a marker proves are probed for older weekly or monthly trades', async () => {

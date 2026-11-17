@@ -258,11 +258,11 @@ Trend Line fields in [auto-trend-lines.md](auto-trend-lines.md).
   folds over it), and its stored daily history reaches inception by the lake's [listing inception
   marker](market-data-lake.md#listing-inception-marker): its first stored candle equals
   `history_start_time`, or lies within a day of `first_trade_time` either side, and no weekly or
-  monthly bar with volume is from an earlier week or month. A listing from before 1970 never reaches
-  it. Every other series without a reading is incomplete, and those strict calls refuse it: one
-  whose latest daily bar is stale or missing, one not computed yet, a long-listed series the lake
-  never deepened, one with no marker or a stale `history_start_time`, one whose weekly or monthly
-  bars trade before its daily history, and a pre-1970 listing.
+  monthly bar with volume traded before it. A listing from before 1970 never reaches it. Every other
+  series without a reading is incomplete, and those strict calls refuse it: one whose latest daily
+  bar is stale or missing, one not computed yet, a long-listed series the lake never deepened, one
+  with no marker or a stale `history_start_time`, one whose weekly or monthly bars trade before its
+  daily history, and a pre-1970 listing.
 - The snapshot writes the `All` levels only for a daily series that reaches inception, so never for
   a pre-1970 listing. The daily row's `FROMLISTING`, a base column every scan row carries
   (`BASE_TECHNICAL_COLUMNS`), holds the answer: 1 when its stored history reaches inception, 0 when

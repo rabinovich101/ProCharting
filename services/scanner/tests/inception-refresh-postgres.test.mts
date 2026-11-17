@@ -172,11 +172,16 @@ await test(
              (venue, symbol, interval, as_of, algo_version, candle_revision, bars,
               open, high, low, close, volume, values)
            values ('stocks', 'AAPL', '1d', 1, 'scanner-v14', 1, 1, 1, 1, 1, 1, 1, '{"FROMLISTING": -1}'),
-                  ('stocks', 'MSFT', '1d', 1, 'scanner-v13', 1, 1, 1, 1, 1, 1, 1, '{}')`,
+                  ('stocks', 'MSFT', '1d', 1, 'scanner-v13', 1, 1, 1, 1, 1, 1, 1, '{}'),
+                  ('stocks', 'NVDA', '1d', 1, 'scanner-v14', 1, 1, 1, 1, 1, 1, 1,
+                   '{"FROMLISTING": 0, "VWAPWAIT@100Y": 1}')`,
         );
         assert.deepEqual(
-          Object.fromEntries(await selectStoredFromListing(db, 'stocks', ['AAPL', 'MSFT'])),
-          { AAPL: -1 },
+          Object.fromEntries(await selectStoredFromListing(db, 'stocks', ['AAPL', 'MSFT', 'NVDA'])),
+          {
+            AAPL: { fromListing: -1, waitsOnHistory: false },
+            NVDA: { fromListing: 0, waitsOnHistory: true },
+          },
           'a row from before the key has no stored answer',
         );
 

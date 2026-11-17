@@ -4,10 +4,10 @@
 -- the queued rows under the old rule and spends the queue entries.
 --
 -- Why: the rule moves the FROMLISTING answer, the All-time levels and the VWAP completeness of the
--- stock 1d rows whose weekly or monthly bars trade in an earlier period than their first daily
--- candle: 169 of the 14,510 1d rows at FROMLISTING 1 on 2026-11-17 (read-only), all with a verified
--- history start. A snapshot row is recomputed only when its candles or its marker change, so a thin
--- listing can keep the old answer for days.
+-- stock 1d rows whose weekly or monthly bars traded before their first daily candle: 169 of the
+-- 14,510 1d rows at FROMLISTING 1 on 2026-11-17 (read-only), all with a verified history start.
+-- A snapshot row is recomputed only when its candles or its marker change, so a thin listing can
+-- keep the old answer for days.
 -- - Not a migration: scripts/deploy-vm.sh applies migrations before it deploys the scanner, and with
 --   the queue empty (0 rows on 2026-11-17) the old worker would claim the rows within seconds.
 -- - No algo bump: that re-queues every snapshot row (about 75,000 keys) for about 170 answers.
