@@ -19950,7 +19950,28 @@ coarse-history check, with All-time meaning the price history the provider serve
       owner-approved) and `2026-11-17-scanner-period-bars-check.sql` (read-only).
 - [x] Review workflow: four lenses, each finding checked by a skeptic. All 11 findings held and are
       fixed below.
-- [ ] PR #737: CI, merge, deploy; then the runbook with the owner's OK.
+- [x] PR #737: merged 2026-11-17 12:05:11Z (squash 391ed123 of head 6be60ebd) and deployed by Deploy
+      VM run 44079846827; the scanner ran `procharting-scanner:sha-391ed123`, healthy. At 12:19Z the
+      queue held 6 1d, 1 1w and 1 1M rows: no re-queue wave from the wait comparison.
+- [x] Runbook, with the owner's OK (given in this session; the auto-mode classifier refused the same
+      approval relayed from another session):
+      - Dry run at 12:20Z: 3,190 rows. Applied at 12:34:03Z: 3,188. Two had left `FROMLISTING` 1
+        through ordinary refreshes in between.
+      - Drain: the 1d queue went from 3,198 to 16 by 12:49Z. The 1w and 1M dependents peaked at 213
+        and 195 and drained with it.
+      - Verified-start rows at 1 fell from 3,190 to 3,021, which is 3,190 minus 169.
+      - `2026-11-17-scanner-period-bars-check.sql` at 12:49Z:
+        - 169 verified-start rows at 0 and 3,021 at 1;
+        - 0 rows still at 1 that the rule flags;
+        - SGTSF, PXSTF, MBAY, IHRPF, EMETD, SPQS, PNXPF, HYPAF, JXADF and SHLFF at 0 without
+          All-time levels;
+        - ^KS11, AAPL and BTC-USD at 1 with them.
+      - The public strict New high All (MCP `scan_market`) refused before and after: "unavailable for
+        8957 of 9270 candidates" at 12:20Z, "8676 of 8961" at 12:49Z. The count fell, though the 169
+        lost their levels.
+        - In the same 30 minutes the tail audit wrote 648 Yahoo first trades, and about 438 rows moved
+          from 0 to 1. Stock 1d rows at 1 went from 15,596 to 15,865.
+        - The universe-wide count does not isolate this change; the check SQL does.
 
 ## Review
 
