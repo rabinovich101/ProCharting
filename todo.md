@@ -19966,7 +19966,7 @@ coarse-history check, with All-time meaning the price history the provider serve
   for about 4,000 other rows at 0. A young one is no longer "listed after the window opened" for a
   52W or custom window, but incomplete. Both are open items above.
 - **Re-queue.** A snapshot row is recomputed only when its candles or marker change. The thin names
-  were last recomputed on 2026-11-16, while AAPL was recomputed today. A migration cannot do the
+  were last recomputed on 2026-11-16, AAPL on the morning of 2026-11-17. A migration cannot do the
   catch-up: `deploy-vm.sh` applies migrations before it deploys the scanner, and with the queue
   empty (0 rows) the old worker would claim the rows within seconds. An algo bump would re-queue
   about 75,000 keys for 169 answers. The runbook re-queues the 3,190 verified-start rows at 1 after
