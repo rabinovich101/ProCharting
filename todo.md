@@ -20060,19 +20060,21 @@ that stopped between 2021 and September 2026. User: "Yes, fix it here". Branch
     `scanner-engine.md`. The same claim was in the scanner README, a worker comment and a test
     comment.
 - [x] Production, read-only (2026-11-17):
-  - 884 of 24,547 stock rows were more than 8 days behind the session most rows share, and 0 of
-    12 index rows.
+  - 757 of 24,547 stock rows were more than 14 days behind the session most rows share (884 more
+    than 8 days), and 0 of 12 index rows.
   - The nine names were 75 to 2,013 days behind.
-  - 94 of the 884 are still in `symbol_directory`, all OTC.
+  - 23 of the 757 are still in `symbol_directory`, all OTC.
   - 4,459 live rows were 3 days behind, after the nightly run killed by the 06:00Z reboot.
+  - No `as_of` more than 8 days old held more than 40 rows.
 - [x] `services/scanner/src/scan.ts`:
   - `runScan` answers from `withoutInactiveListings`: the cached rows without those more than
-    `SCANNER_INACTIVE_AFTER_MS` (8 days) before the snapshot's session.
+    `SCANNER_INACTIVE_AFTER_MS` (14 days) before the snapshot's session, unless
+    `SCANNER_STALLED_SESSION_MIN_ROWS` (100) rows share that `as_of`.
   - The session is the `as_of` most rows share, clamped to the scan clock.
   - `coverage.universe` and the rebuilding notice count that view.
   - No SQL, cache, migration or version change.
 - [x] `services/scanner/tests/scan.test.mts`:
-  - Five new tests.
+  - Seven new tests.
   - The ProScript scan-clock test's INACTIVE row moved inside the cutoff, with its signal 36 days
     old, so it still guards that rule.
 - [x] Docs:
@@ -20085,14 +20087,18 @@ that stopped between 2021 and September 2026. User: "Yes, fix it here". Branch
   - `GET /api/scanner?assets=stocks&limit=20&query=ALXN` returns no row. On 2026-11-17 it returned
     ALXN dated 2021-07-20.
   - The Price range 1M at most 10% pages list none of the nine.
+  - A strict `scan_market` of Price range 1M on production (POST `/api/mcp`) names fewer than the
+    102 stocks without levels it named on 2026-11-17. No strict scan succeeded on the local copy, so
+    only the unit tests cover that path.
 
 ## Review
 
 - **Rule.**
-  - 8 days is data-quality's `SUSPECT_WINDOW_MS`.
-  - It covers a four-day market closure plus three nightly runs that fail or stop early.
+  - 14 days covers Lunar New Year closures abroad and, in the US, a four-day closure plus a week of
+    nightly runs that fail or stop early. A fresh delisting still answers for up to two weeks.
   - It is measured against the session most rows share, not the newest row. So neither a missed
     nightly run, when only charted rows advance, nor a lake outage can hide current stocks.
+  - A group of 100 or more rows on one old `as_of` is a stalled refresh, not delistings, and stays.
 - **Scope.**
   - Every scan, not only Price range. A row past the cutoff is out of the rows, the totals and
     `coverage.universe`, gets no custom-window read, and never makes a strict export or
@@ -20100,26 +20106,42 @@ that stopped between 2021 and September 2026. User: "Yes, fix it here". Branch
   - `/coverage`, the sweeps and data-quality still count every row.
   - It is not a listing status. A dormant OTC name that trades again returns with its next snapshot.
 - **Proof.**
-  - Scanner suite: 962 pass, 0 fail, 22 skipped (the Postgres suites need a database); `tsc` clean.
+  - Scanner suite: 964 pass, 0 fail, 22 skipped (the Postgres suites need a database); `tsc` clean.
   - Mutations:
-    - Removing the gate fails 4 new tests.
+    - Removing the gate fails 6 new tests.
     - The newest row as the session fails the rows-running-ahead test.
     - Dropping the clock clamp fails the future-dated test.
+    - Dropping the 100-row rule fails the stall catch-up test.
+    - Counting the rebuilding notice from the whole snapshot fails its test.
     - A signal window counted from the row's own `as_of` fails both ProScript scan-clock tests.
   - Local service on production rows:
     - Setup: Postgres 15 on tmpfs with every migration, and a read-only copy of 24,559 daily rows
-      plus fundamentals and the directory. Main and the branch ran side by side with every worker
-      off.
-    - Unfiltered stocks went from 24,547 to 23,663 rows. The oldest row moved from 2021-02-26 to
-      2026-11-09.
-    - Price range 1M at most 10% went from 10,135 to 9,711 matches, and the nine names left.
-    - AAPL, SPY, BRK-B and the Friday-dated ITGR, MSGS and NWE stayed. Indices stayed at 12.
-    - Strict scans refused in both, because the copy has no lake candles: on 313 candidates on main
-      and 181 on the branch.
+      plus fundamentals and the directory. Main, the first 8-day commit and the branch ran side by
+      side with every worker off.
+    - Unfiltered stocks went from 24,547 to 23,790 rows. The oldest row moved from 2021-02-26 to
+      2026-11-02.
+    - Price range 1M at most 10% went from 10,135 to 9,780 matches, and the nine names left.
+    - AAPL, SPY, TSLA, XOM, BRK-B and the Friday-dated ITGR, MSGS and NWE stayed. Indices stayed at
+      12.
+    - Stall check: the session's S-Z rows (3,743) moved 21 days back. The branch still returned
+      23,790 rows with SPY, TSLA and XOM. The 8-day commit returned 19,920 and still read complete.
+    - Strict scans refused in all builds, because the copy has no lake candles: on 313 candidates on
+      main and 205 on the branch.
 - **Strict exports.**
-  - 691 of the 8,766 stock rows without a proven listing start are more than 8 days behind, and
+  - 613 of the 8,766 stock rows without a proven listing start are more than 14 days behind, and
     they leave strict candidate sets.
-  - 8,075 remain, so whole-market strict All-time scans still refuse. The wait-or-loosen decision
+  - 8,153 remain, so whole-market strict All-time scans still refuse. The wait-or-loosen decision
     is still open.
 - **Row ceiling.** An unpaginated scan refuses above 25,000 matches. The unfiltered stocks scan was
-  24,547 rows and is now 23,663.
+  24,547 rows and is now 23,790.
+- **Adversarial review** (three lenses, a skeptic per finding):
+  - Two findings survived, and both changed the rule:
+    - Catching up after a stall longer than the cutoff hid every row the run had not reached once
+      the caught-up rows outnumbered them, with `complete` true. Fixed by the 100-row rule.
+    - Lunar New Year and Golden Week closures can keep a listed Shanghai or Taipei row more than 8
+      days behind. Fixed by 14 days.
+  - Refuted: a missing test for a held inactive row on the delta path (the code never filters the
+    cache), and the ProScript fixture losing its guard (ACTIVE alone catches a row-anchored window).
+  - Not changed (low): the rebuild warning for precomputed extremes still counts every snapshot row.
+    A version bump queues dead series in the same statement as all the others
+    (`enqueueStaleSeries`), so they rebuild in the same wave.

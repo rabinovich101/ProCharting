@@ -17,6 +17,7 @@ import {
   clearScannerRowCache,
   runScan,
   SCANNER_INACTIVE_AFTER_MS,
+  SCANNER_STALLED_SESSION_MIN_ROWS,
   ScannerPendingError,
   ScanUnavailableError,
   ScanValidationError,
@@ -2592,7 +2593,7 @@ const SESSION_AS_OF = 1_700_000_000_000;
 const bySymbol = (overrides: Partial<ScannerQuery> = {}) =>
   query({ limit: 0, sort: 'symbol', direction: 'asc', ...overrides });
 
-test('a listing whose last bar trails the session by more than eight days answers no scan', async () => {
+test('a listing whose last bar trails the session by more than two weeks answers no scan', async () => {
   state.baseRows = [
     ...state.baseRows,
     // One nightly run behind, the way a run killed partway leaves the stocks it never reached.
@@ -2645,6 +2646,7 @@ test('the session is the as_of most rows share, so rows running ahead cannot ret
     result.rows.map(({ symbol }) => symbol),
     ['AAPL', 'CHARTED', 'MSFT', 'NVDA'],
   );
+  assert.equal(result.coverage.asOf, SESSION_AS_OF + 20 * DAY_MS, 'coverage.asOf is still the newest row');
 });
 
 test('a future-dated session cannot move the cutoff past the scan clock', async () => {
@@ -2666,8 +2668,8 @@ test('a held row ages out as the session moves on, without a rewrite or a univer
   const first = await runScan(db, bySymbol(), OPTIONS);
   assert.equal(first.total, 3, 'five days behind is inside the cutoff');
 
-  // The worker writes the next session for the stocks that trade; STOPPED gets no candle.
-  const nextSession = SESSION_AS_OF + 4 * DAY_MS;
+  // Ten days on, the worker has written each new session for the stocks that trade; STOPPED got none.
+  const nextSession = SESSION_AS_OF + 10 * DAY_MS;
   state.baseRows = state.baseRows.map((row) =>
     row.symbol === 'STOPPED'
       ? row
@@ -2705,4 +2707,36 @@ test('a strict custom-window scan neither reads nor waits on an inactive listing
   const result = await runScan(db, highs, { ...OPTIONS, strict: true });
   assert.deepEqual([...new Set(requested)].sort(), ['AAPL', 'MSFT'], 'its window is never read');
   assert.equal(result.coverage.localSeries.complete, true);
+});
+
+test('a refresh catching up after a stall never hides the listings it has not reached', async () => {
+  // The lake stalled for three weeks; the catch-up run has moved just over half the rows so far.
+  const stalled = SESSION_AS_OF - 21 * DAY_MS;
+  const caughtUp = Array.from({ length: SCANNER_STALLED_SESSION_MIN_ROWS + 1 }, (_, index) =>
+    baseRow(`NEW${String(index).padStart(3, '0')}`),
+  );
+  const notReached = Array.from({ length: SCANNER_STALLED_SESSION_MIN_ROWS }, (_, index) =>
+    baseRow(`OLD${String(index).padStart(3, '0')}`, { as_of: stalled }),
+  );
+  state.baseRows = [
+    ...caughtUp,
+    ...notReached,
+    baseRow('ALXN', { as_of: Date.UTC(2021, 6, 20, 13, 30) }),
+  ];
+  state.metricsCount = state.baseRows.length;
+  const result = await runScan(fakeDb(state), bySymbol(), { ...OPTIONS, strict: true });
+  assert.equal(result.total, caughtUp.length + notReached.length, 'the unreached listings stay');
+  assert.equal(result.rows.some(({ symbol }) => symbol === 'ALXN'), false, 'a delisting still leaves');
+});
+
+test('the rebuilding notice counts the rows the scan can answer from', async () => {
+  state.baseRows = [...state.baseRows, baseRow('ALXN', { as_of: Date.UTC(2021, 6, 20, 13, 30) })];
+  state.metricsCount = state.baseRows.length;
+  state.missingSnapshots = 12_000;
+  const result = await runScan(fakeDb(state), query(), OPTIONS);
+  assert.ok(
+    result.warnings.some((warning) =>
+      warning.includes('2 symbols are available and 12000 are awaiting snapshots'),
+    ),
+  );
 });

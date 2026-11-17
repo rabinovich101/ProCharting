@@ -412,31 +412,36 @@ pinned to their deal price read as tight Price range consolidations (ALXN, CERN,
 PXD, EA, WBS and APGE on the default 1M page).
 
 - `runScan` answers from `withoutInactiveListings(base.rows, scanTime)`: the cached rows without
-  those whose `as_of` is more than `SCANNER_INACTIVE_AFTER_MS` (8 days) before the snapshot's
-  session. Every later step sees only that view: coverage passes, sweep claims, custom-window reads,
-  the strict check, refinement and `applyScannerQuery`. `coverage.universe` counts it;
+  those whose `as_of` is more than `SCANNER_INACTIVE_AFTER_MS` (14 days) before the snapshot's
+  session, unless `SCANNER_STALLED_SESSION_MIN_ROWS` (100) rows share that `as_of`. Every later step
+  sees only that view: coverage passes, sweep claims, custom-window reads, the strict check,
+  refinement and `applyScannerQuery`. `coverage.universe` and the rebuilding notice count it;
   `coverage.asOf` is still the newest row.
 - The session is the `as_of` most rows share, the later one on a tie (the rule `/coverage` reports),
   clamped to the scan's clock. It is not the newest row: charted series, foreign listings and
   calendar-day keys (BTC-USD, futures) run ahead of the bulk, and after a missed nightly run only
-  charted rows advance. When the whole lake stalls, the session stalls with it, so an ingestion
-  outage leaves nothing out that was current.
-- 8 days is data-quality's tail reach (`SUSPECT_WINDOW_MS`), past which it treats a series as
-  inactive rather than late. It covers a four-day market closure plus three nightly runs that fail
-  or stop early. On 2026-11-17 the 4,459 rows still on Friday's candle (the run killed by the 06:00Z
-  reboot) were 3 days behind.
+  charted rows advance. When the whole lake stalls, the session stalls with it.
+- Listings stop a few to a session: on 2026-11-17 no `as_of` more than 8 days old held more than 40
+  rows. A stalled refresh leaves thousands on one session, and its catch-up moves them a symbol at a
+  time, so the moved rows can outnumber the rest before the run ends. The 100-row rule keeps the
+  rows it has not reached: with 3,743 stocks pushed three weeks back in a copy of production, the
+  rule kept all 23,790 rows, and without it the scan returned 19,920 and still read as complete.
+  The cost: 100 or more listings that really stop on the same date are never left out.
+- 14 days covers the longest scheduled closures abroad (Lunar New Year shuts Shanghai and Taipei
+  for more than a week) and, in the US, a four-day closure plus a week of nightly runs that fail or
+  stop early. On 2026-11-17 the 4,459 rows still on Friday's candle (the run killed by the 06:00Z
+  reboot) were 3 days behind. A fresh delisting still answers for up to two weeks.
 - Filtered per scan, never in the cached set: `patchBaseRows` proves a merge by row count, and a row
   ages past the cutoff without being rewritten. A listing that trades again returns with its next
   snapshot. No warning is added, and an inactive row never makes a strict scan refuse.
-- It is not a listing status. On 2026-11-17 it left out 884 of 24,547 stock rows and no index row.
-  94 of the 884 are still in `symbol_directory`: OTC funds, stocks and receipts with no bar for
-  over a week, such as POPMF. No NYSE, NASDAQ or AMEX row was left out. Directory absence alone
-  says nothing: 1,614 rows that traded on 2026-11-16 are not in the directory (OTC names, warrants,
-  units, foreign listings).
+- It is not a listing status. On 2026-11-17 it left out 757 of 24,547 stock rows and no index row.
+  23 of the 757 are still in `symbol_directory`: OTC names with no bar for over two weeks. No NYSE,
+  NASDAQ or AMEX row was left out. Directory absence alone says nothing: 1,614 rows with a bar for
+  2026-11-16 are not in the directory (OTC names, warrants, units, foreign listings).
 - `/coverage`, the sweep registries and data-quality still count every row.
 - Tests: `tests/scan.test.mts` (the cutoff and its boundary, the session against rows running
   ahead, the clock clamp, a held row aging out through a patch, a strict custom-window scan that no
-  longer reads an inactive row).
+  longer reads an inactive row, a catch-up after a stall, the rebuilding notice).
 
 ## Admission and abandoned scans
 

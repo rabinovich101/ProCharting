@@ -476,11 +476,20 @@ export const clearScannerRowCache = (): void => {
  *
  * The snapshot keeps a row for every series the lake holds, and every window opens from the row's
  * own last bar, so a delisted stock answered every scan from its final weeks: a take-private
- * pinned to its deal price read as a tight consolidation for years. Eight days is data-quality's
- * tail reach (`SUSPECT_WINDOW_MS`), past which it treats a series as inactive rather than late, and
- * it covers a four-day market closure plus three nightly runs that fail or stop early.
+ * pinned to its deal price read as a tight consolidation for years. Two weeks covers the longest
+ * scheduled closures abroad (Lunar New Year shuts Shanghai and Taipei for more than a week) and, in
+ * the US, a four-day closure plus a week of nightly runs that fail or stop early.
  */
-export const SCANNER_INACTIVE_AFTER_MS = 8 * 86_400_000;
+export const SCANNER_INACTIVE_AFTER_MS = 14 * 86_400_000;
+
+/**
+ * How many rows sharing one old `as_of` make it a stalled refresh rather than delistings. Listings
+ * stop a few to a session: on 2026-11-17 no old `as_of` held more than 40 rows. A stalled refresh
+ * leaves thousands on one session, and its catch-up moves them a symbol at a time; without this,
+ * once the caught-up rows outnumbered the rest, every listing the run had not reached would leave
+ * scans that still read as complete.
+ */
+export const SCANNER_STALLED_SESSION_MIN_ROWS = 100;
 
 /**
  * The session the snapshot is at: the `as_of` most rows share, the later one on a tie, which is
@@ -488,37 +497,45 @@ export const SCANNER_INACTIVE_AFTER_MS = 8 * 86_400_000;
  * foreign listings and calendar-day keys run ahead of the bulk, and after a missed nightly run only
  * they advance, so the newest row would retire every stock nobody charts.
  */
-const snapshotSessionAsOf = (rows: readonly ScannerRow[]): number | null => {
-  const counts = new Map<number, number>();
-  for (const row of rows) {
-    if (row.asOf !== undefined) counts.set(row.asOf, (counts.get(row.asOf) ?? 0) + 1);
-  }
+const snapshotSessionAsOf = (rowCountByAsOf: ReadonlyMap<number, number>): number | null => {
   let session: number | null = null;
-  let sessionRows = 0;
-  for (const [asOf, count] of counts) {
-    if (count > sessionRows || (count === sessionRows && session !== null && asOf > session)) {
+  let sessionRowCount = 0;
+  for (const [asOf, count] of rowCountByAsOf) {
+    const isLaterTie = count === sessionRowCount && session !== null && asOf > session;
+    if (count > sessionRowCount || isLaterTie) {
       session = asOf;
-      sessionRows = count;
+      sessionRowCount = count;
     }
   }
   return session;
 };
 
 /**
- * The rows a scan answers from: the snapshot without the listings whose last bar trails its session
- * by more than `SCANNER_INACTIVE_AFTER_MS`. A listing that trades again returns with its next
- * snapshot. Filtered per scan rather than in the cached set, because the delta read that patches the
- * cache returns only rewritten rows and a row ages past the cutoff without being rewritten. The
- * session is clamped to the scan's clock, so a future-dated key cannot move the cutoff forward.
+ * The rows a scan answers from: the snapshot without the listings whose last bar trails its
+ * session by more than `SCANNER_INACTIVE_AFTER_MS`, unless `SCANNER_STALLED_SESSION_MIN_ROWS` rows
+ * share that bar. A listing that trades again returns with its next snapshot. Filtered per scan
+ * rather than in the cached set, because the delta read that patches the cache returns only
+ * rewritten rows and a row ages past the cutoff without being rewritten. The session is clamped to
+ * the scan's clock, so a future-dated key cannot move the cutoff forward.
  */
 const withoutInactiveListings = (
   rows: readonly ScannerRow[],
   scanTime: number,
 ): readonly ScannerRow[] => {
-  const session = snapshotSessionAsOf(rows);
+  const rowCountByAsOf = new Map<number, number>();
+  for (const row of rows) {
+    if (row.asOf === undefined) continue;
+    rowCountByAsOf.set(row.asOf, (rowCountByAsOf.get(row.asOf) ?? 0) + 1);
+  }
+  const session = snapshotSessionAsOf(rowCountByAsOf);
   if (session === null) return rows;
   const cutoff = Math.min(session, scanTime) - SCANNER_INACTIVE_AFTER_MS;
-  return rows.filter((row) => row.asOf === undefined || row.asOf >= cutoff);
+  return rows.filter(
+    (row) =>
+      row.asOf === undefined ||
+      row.asOf >= cutoff ||
+      (rowCountByAsOf.get(row.asOf) ?? 0) >= SCANNER_STALLED_SESSION_MIN_ROWS,
+  );
 };
 
 const mergeTechnicals = (

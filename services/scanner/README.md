@@ -120,9 +120,9 @@ the event loop that serves scans, `/health` and the leadership heartbeat. Candle
 and queue bookkeeping stay on the main thread.
 
 A series with no stored candle has its snapshot row deleted. A series that stopped trading keeps its
-row at its last bar; scans leave out any row whose last bar is more than 8 days before the
-snapshot's session (`SCANNER_INACTIVE_AFTER_MS` in `src/scan.ts`), so a delisted symbol stops
-answering.
+row at its last bar; scans leave out any row whose last bar is more than 14 days before the
+snapshot's session (`SCANNER_INACTIVE_AFTER_MS` in `src/scan.ts`), unless 100 rows share that
+bar (a stalled refresh), so a delisted symbol stops answering.
 
 ## Intervals
 

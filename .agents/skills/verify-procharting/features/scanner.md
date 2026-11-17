@@ -20,7 +20,7 @@ Users filter markets, save a screen, reopen it, and export matching results.
   with a Price range chip, and sort by its band.
 - `scanner-session-bars`: during and after the US session a stock nobody charts scans on today's
   15-minute delayed bar, not the previous close.
-- `scanner-inactive-listings`: a stock whose last bar is more than 8 days before the session most
+- `scanner-inactive-listings`: a stock whose last bar is more than 14 days before the session most
   rows share (a delisting, a stopped OTC name) answers no scan, so a delisted take-private no
   longer reads as a Price range consolidation.
 - `scanner-presets`: save and reopen a named screen; a saved condition the scanner cannot read
@@ -318,7 +318,7 @@ for "consolidation" finds it).
     `history_start_time` (no longer the first stored candle), a listing whose weekly or monthly
     bars traded before its daily history starts (HYPAF, SHLFF), a listing from before 1970
     (negative `first_trade_time`, even with a verified history start), and a stale or absent
-    series. A row more than 8 days behind the session never gets here
+    series. A row more than 14 days behind the session never gets here
     ([Inactive listings](#inactive-listings)). A marker
     change reaches a cached window after the cache's 30 s TTL, or up to 5 minutes while a pending
     scan holds it for its polls.
@@ -748,25 +748,30 @@ from that bar; a stored row for the session always wins.
 ## Inactive listings
 
 `scanner-inactive-listings`: every scan answers from the snapshot without the rows whose `as_of` is
-more than 8 days before the session most rows share
-(`docs/architecture/scanner-engine.md#inactive-listings`). Such a row is left out of the rows,
-`total` and `coverage.universe`, gets no custom-window read and never makes a strict call refuse.
-A listing that trades again returns with its next snapshot.
+more than 14 days before the session most rows share, unless 100 rows share that `as_of` (a
+stalled refresh) (`docs/architecture/scanner-engine.md#inactive-listings`). Such a row is left out
+of the rows, `total` and `coverage.universe`, gets no custom-window read and never makes a strict
+call refuse. A listing that trades again returns with its next snapshot.
 
 - **Service tests:** `rtk proxy node --experimental-strip-types --test services/scanner/tests/scan.test.mts`
   (the cutoff and its boundary, the session against rows running ahead, the clock clamp, a held row
-  aging out through a delta patch, a strict custom-window scan that no longer reads the row).
+  aging out through a delta patch, a strict custom-window scan that no longer reads the row, a
+  catch-up after a stall, the rebuilding notice).
 - **Local service on production rows:** start Postgres 15 with its data on tmpfs, apply
   `infra/supabase/migrations/*.sql` (only `002_user_profiles` fails without Supabase auth), and
   copy production's `scanner_metrics` (`interval = '1d'`, stocks and indices),
   `scanner_fundamentals`, `symbol_directory` and the newest `scanner_fundamentals_runs` with
   read-only `copy ... to stdout`. Run main and the branch side by side with every
-  `SCANNER_*_WORKER_ENABLED=0` and `POST /scan` the same bodies to both. On 2026-11-17 the
-  unfiltered stocks scan went from 24,547 to 23,663 rows (884 rows more than 8 days behind, oldest
-  2021-02-26, to none, oldest 2026-11-09). Price range 1M at most 10% went from 10,135 to 9,711
-  matches, and ALXN, CERN, ABMD, FLIR, CTXS, PXD, EA, WBS and APGE left. AAPL, SPY, BRK-B and the
-  Friday-dated ITGR, MSGS and NWE stayed. Strict scans need the lake's candles, which this copy
-  lacks.
+  `SCANNER_*_WORKER_ENABLED=0` and `POST /scan` the same bodies to both; ask twice after a change to
+  the copy, since the first answer may come from rows held up to 60 s. On 2026-11-17:
+  - The unfiltered stocks scan went from 24,547 to 23,790 rows (757 rows more than 14 days behind,
+    oldest 2021-02-26, to none, oldest 2026-11-02).
+  - Price range 1M at most 10% went from 10,135 to 9,780 matches, and ALXN, CERN, ABMD, FLIR, CTXS,
+    PXD, EA, WBS and APGE left. AAPL, SPY, TSLA, XOM, BRK-B and the Friday-dated ITGR, MSGS and NWE
+    stayed.
+  - Stall check: with the S-Z rows of the session moved 21 days back (3,743 rows), the branch still
+    returned 23,790 rows with SPY, TSLA and XOM; without the 100-row rule it returned 19,920.
+  - Strict scans need the lake's candles, which this copy lacks.
 - **Live:** `GET /api/scanner?assets=stocks&limit=20&filters=[{"field":"priceRangePercent","operator":"lte","value":"10","length":"1M"}]`
   (no sign-in), paged with `offset`, lists none of those nine, and `query=ALXN` returns no row.
 
