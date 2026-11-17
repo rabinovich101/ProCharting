@@ -35,10 +35,12 @@ export const NO_FIRST_TRADED_PERIOD_BARS: FirstTradedPeriodBars = {
 };
 
 /**
- * A weekly bar holds the seven days from its key, whatever weekday that is. The lake keys a week at
- * local Monday midnight, which New York sees on Sunday for an exchange east of it, and Yahoo once
- * keyed a year's weeks from 1 January's weekday (#655), so a weekly bar keyed at least seven days
- * before the daily candle traded before it, in any zone.
+ * A weekly bar's trades lie before its key plus seven days, whatever weekday the key is. The lake
+ * keys a week at local Monday midnight (Sunday in New York for an exchange east of it), a week on
+ * Yahoo's 1 January grid at that year's first weekday (#655; stored rows await repair), and a thin
+ * name's anchorless row at its last trade (AIIOW). A weekly bar keyed at least seven days before
+ * the daily candle therefore traded before it, in any zone, where an ISO week would misread the
+ * grid.
  */
 const WEEKLY_BAR_SPAN_MS = 7 * 86_400_000;
 
@@ -66,10 +68,11 @@ const calendarMonthKey = (time: number): number =>
  * run of null daily bars (SGTSF: 2,021 days), so a verified history start proves only that the
  * daily endpoint has nothing older.
  *
- * It never flags a bar from the candle's own week or month. It misses a lone print keyed on a
+ * It never flags a bar from the candle's own week or month. It misses a monthly print keyed on a
  * month's last day when the daily history starts in the next month, a non-US daily candle keyed at
- * local midnight on a month's first day, and a weekly bar keyed at a lone print less than a week
- * before the candle (the lake keys weeks at Mondays).
+ * local midnight on a month's first day, and a weekly row keyed at its last trade (an anchorless
+ * thin name's) less than seven days before the candle, unless that trade falls in an earlier
+ * month.
  */
 export const periodBarsPredateDaily = (
   firstStoredTime: number,

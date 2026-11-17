@@ -991,10 +991,14 @@ test('a listing before 1970 stays -1 whatever its weekly or monthly bars, and is
 
 test('a daily row whose wait marks move re-queues its weekly and monthly rows, though its answer stays', async () => {
   const LISTING = Date.UTC(2024, 0, 1);
-  const drain = async (stored: { from_listing: number; waits: boolean }) => {
+  // The walk has verified the start, which older monthly trades disprove: 0 for good, no marks.
+  const verified = { first_trade_time: null, history_start_time: LISTING };
+  const drain = async (
+    stored: { from_listing: number; waits: boolean },
+    marker: { first_trade_time: number | null; history_start_time: number | null } = verified,
+  ) => {
     const db = fakeDb([{ venue: 'stocks', symbol: 'AAPL', interval: '1d' }], { AAPL: 300 });
-    // The walk has just verified the start, which older monthly trades disprove: 0 for good.
-    db.recorded.inceptionMarkers.AAPL = { first_trade_time: null, history_start_time: LISTING };
+    db.recorded.inceptionMarkers.AAPL = marker;
     db.recorded.tradedPeriodBars.AAPL = { week_time: null, month_time: Date.UTC(2022, 10, 1, 4) };
     db.recorded.storedListingAnswers.AAPL = stored;
     const queued: unknown[][] = [];
@@ -1006,13 +1010,20 @@ test('a daily row whose wait marks move re-queues its weekly and monthly rows, t
     await drainSnapshotQueue(db as never, OPTIONS);
     const values = db.recorded.upserted[0].values as Record<string, number>;
     assert.equal(values.FROMLISTING, 0);
-    assert.equal(values['VWAPWAIT@100Y'], undefined);
+    assert.equal(values['VWAPWAIT@100Y'], marker === verified ? undefined : 1);
     return queued;
   };
   // Computed while only a first trade proved it, the row waited on the lake; now it does not.
   assert.deepEqual(await drain({ from_listing: 0, waits: true }), [['stocks', ['AAPL']]]);
   // Nothing moved, so nothing is queued.
   assert.deepEqual(await drain({ from_listing: 0, waits: false }), []);
+  // Proven only by a first trade that agrees, the row still waits on the lake: a recompute that
+  // keeps waiting queues nothing, and one whose stored row did not wait queues the dependents.
+  const firstTradeOnly = { first_trade_time: LISTING, history_start_time: null };
+  assert.deepEqual(await drain({ from_listing: 0, waits: true }, firstTradeOnly), []);
+  assert.deepEqual(await drain({ from_listing: 0, waits: false }, firstTradeOnly), [
+    ['stocks', ['AAPL']],
+  ]);
 });
 
 test('only series a marker proves are probed for older weekly or monthly trades', async () => {

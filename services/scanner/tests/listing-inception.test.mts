@@ -302,15 +302,22 @@ test("a weekly or monthly bar from the first daily candle's own period proves no
   ]) {
     assert.equal(periodBarsPredateDaily(daily, { weekTime: null, monthTime }), false);
   }
+  // A weekly bar holds the seven days from its key: BTC-USD's Monday bar against a first daily
+  // candle on the Sunday after, and a millisecond short of the next Monday.
+  for (const daily of [Date.UTC(2014, 8, 21), Date.UTC(2014, 8, 22) - 1]) {
+    assert.equal(
+      periodBarsPredateDaily(daily, { weekTime: Date.UTC(2014, 8, 15), monthTime: null }),
+      false,
+    );
+  }
   // Yahoo's year-start grid: a weekly bar keyed Thursday 1 January holds the 5 January start in its
-  // seven days, though Monday 5 January opens the next ISO week.
-  assert.equal(
-    periodBarsPredateDaily(Date.UTC(2026, 0, 5, 14, 30), {
-      weekTime: Date.UTC(2026, 0, 1, 5),
-      monthTime: null,
-    }),
-    false,
-  );
+  // seven days, though Monday 5 January opens the next ISO week, and the Wednesday 7 January one.
+  for (const daily of [Date.UTC(2026, 0, 5, 14, 30), Date.UTC(2026, 0, 7, 14, 30)]) {
+    assert.equal(
+      periodBarsPredateDaily(daily, { weekTime: Date.UTC(2026, 0, 1, 5), monthTime: null }),
+      false,
+    );
+  }
   // ^SPX: listed in 1927, with weekly bars from 1970 and monthly bars from 1985 before its daily
   // history (2013-05-13). It predates the lake, which the period bars do not change.
   assert.equal(

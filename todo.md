@@ -6658,9 +6658,9 @@ do: the tests #649 misses, the full list of damaged series, and the `repair-adju
   only after `persistAndRead` has committed, and refusing there would take a second provider
   fetch. #649 put it there too, before any write and before the coverage receipt.
 - **Tolerance.** The brief asked for the consistency tolerance (5%); #649 uses 1%. Every basis
-  change seen was 2x to 1600x. Both clamp shapes keep the close. Where 1% and 5% differ: a SIP
-  close restated by 1-5% now leaves its bad extreme unrepaired and logs `off-stored-basis`.
-  None of the 35 changed rows was such a case. Left at 1%.
+  change seen was 2x to 1600x. Both clamp shapes keep the close. Where 1% and 5% differ: a SIP close
+  restated by 1-5% now leaves its bad extreme unrepaired and logs `off-stored-basis`. None of the 35
+  changed rows was such a case. Left at 1%.
 - **Tests.** `services/data-quality` `npm test`, with `DATA_QUALITY_CANDLE_TEST_DATABASE_URL` on
   a disposable `postgres:16`: 120 tests, 108 pass, 12 skipped (other database URLs), 0 fail.
   `tsc` clean. Each of 9 mutations of `main` fails at least one test: no check, no `abs`, high
@@ -19971,13 +19971,16 @@ coarse-history check, with All-time meaning the price history the provider serve
     weeks by calendar too. Weeks use the span because a weekly bar holds the seven days from its
     key whatever the weekday, and Yahoo once keyed a year's weeks from 1 January's weekday (#655):
     a calendar week would flag a listing whose first daily candle falls in such a bar's second ISO
-    week (the lake session's point). No first weekly bar in production is keyed off Monday today.
+    week (the lake session's point; those stored rows still await repair, open above). None of the
+    first weekly bars before a daily start was keyed off Monday on 2026-11-17.
   - The 12 hours on the daily key decide a Tokyo listing that starts on the 1st of a month: its
     09:00 open is the evening of the 31st in New York.
-  - Known misses: a lone monthly print keyed on a month's last day when the daily history starts in
-    the next month, a non-US daily candle keyed at local midnight on a month's first day, and a
-    weekly bar keyed at a lone print less than a week before the candle (none seen; weeks are keyed
-    at Mondays).
+  - Known misses: a monthly print keyed on a month's last day when the daily history starts in the
+    next month, a non-US daily candle keyed at local midnight on a month's first day, and a weekly
+    row keyed at its last trade less than seven days before the candle, unless that trade falls in
+    an earlier month. Thin names' anchorless Yahoo rows are keyed there (AIIOW, open above); the
+    ISO-week form caught them but misreads the grid. A second skeptic pass on the second commit
+    (re-queue and weekly span) found only this text, and test gaps now closed.
 - **Consequences.** The 169 move to 0: no All-time levels, and no value and no wait mark for each
   calendar-anchored VWAP period that opens at or before the first daily bar (Decade and Century;
   Year too for a listing whose daily history starts this year, such as IHRPF, HYPAF, SHLFF, JXADF
@@ -20011,6 +20014,7 @@ coarse-history check, with All-time meaning the price history the provider serve
     `inception-refresh-postgres` 8/8.
   - With the rule line removed, the reader test, 2 of the new worker tests and the Postgres period
     bar case fail. Without the wait comparison, the wait-mark test fails.
-  - Every variant the review found surviving (a UTC, London or Tokyo calendar; a daily shift of 18
-    or 24 hours) now fails a test, as do a weekly span of 8 days, a strict weekly `<` and a `<=`
-    month.
+  - Every variant the reviews found surviving now fails a test: a UTC, London or Tokyo calendar; a
+    daily shift of 18 or 24 hours; a weekly span of 4.4 to 6 days; a re-queue on the stored marks
+    alone (a wave on every recompute of a waiting row) or only when marks disappear. So do a weekly
+    span of 8 days, a strict weekly `<` and a `<=` month.

@@ -534,21 +534,24 @@ the period bars with probes bounded by it (`selectFirstTradedPeriodBars`, `listi
   it serves and below the first trade it claims (EMETD and SPQS have a first trade that agrees with
   their daily start, and earlier weekly or monthly trades). A bar with no volume is a placeholder
   and counts for nothing.
-- Traded before it (`periodBarsPredateDaily`) means a weekly bar keyed seven days or more before
-  the candle, or a monthly bar from an earlier month. A weekly bar holds the seven days from its
-  key, whatever weekday that is: the lake keys weeks at local Monday midnight (Sunday in New York
-  for an exchange east of it), and Yahoo once keyed a year's weeks from 1 January's weekday (#655).
-  Months differ in length, and a thin listing's monthly bar is keyed at its lone print (HYPAF,
-  2026-08-17 20:00Z), so months compare as calendar months, in New York's calendar after moving the
-  bar's key one day on and the candle's key 12 hours on. Bars are keyed at local midnight on the
-  month's first day (^KS11's December 1996 bar at 30 November 15:00Z) and daily candles at the
-  session's local open, so the moved keys land on the month's first day (or the day after) and on
-  the session's own date, for every exchange from UTC-6 to UTC+13.
+- Traded before it (`periodBarsPredateDaily`) means a weekly bar keyed seven days or more before the
+  candle, or a monthly bar from an earlier month. A weekly bar's trades lie before its key plus
+  seven days, whatever weekday the key is: the lake keys weeks at local Monday midnight (Sunday in
+  New York for an exchange east of it), weeks on Yahoo's 1 January grid at the year's first weekday
+  (#655; the stored rows still await repair), and a thin name's anchorless rows at its last trade
+  (AIIOW). An ISO-week comparison would misread the grid. Months differ in length, and a thin
+  listing's monthly bar is keyed at its lone print (HYPAF, 2026-08-17 20:00Z), so months compare as
+  calendar months, in New York's calendar after moving the bar's key one day on and the candle's key
+  12 hours on. Bars are keyed at local midnight on the month's first day (^KS11's December 1996 bar
+  at 30 November 15:00Z) and daily candles at the session's local open, so the moved keys land on
+  the month's first day (or the day after) and on the session's own date, for every exchange from
+  UTC-6 to UTC+13.
 - Other forms counted on the same rows: a 31-day margin for months misses SHLFF (one print on
   2026-08-25, daily bars from 2026-09-22), and a plain New York calendar flags ^KS11 and BTC-USD
-  (keyed at 00:00Z). Known misses: a lone monthly print keyed on a month's last day when the daily
-  history starts in the next month, a non-US daily candle keyed at local midnight on a month's
-  first day, and a weekly bar keyed at a lone print less than a week before the candle.
+  (keyed at 00:00Z). Known misses: a monthly print keyed on a month's last day when the daily
+  history starts in the next month, a non-US daily candle keyed at local midnight on a month's first
+  day, and a weekly row keyed at its last trade (an anchorless thin name's) less than seven days
+  before the candle, unless that trade falls in an earlier month.
 - On 2026-11-17 the check flagged 169 of the 14,510 daily rows at `FROMLISTING` 1 (read-only), all
   with a verified start: 163 whose Yahoo first trade is years earlier (SGTSF, PXSTF, MBAY, IHRPF)
   and 6 whose first trade agrees (EMETD, SPQS, PNXPF, HYPAF, JXADF, SHLFF). No index.
