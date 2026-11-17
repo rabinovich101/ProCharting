@@ -16,6 +16,7 @@ import {
 import {
   clearScannerRowCache,
   runScan,
+  SCANNER_INACTIVE_AFTER_MS,
   ScannerPendingError,
   ScanUnavailableError,
   ScanValidationError,
@@ -1818,14 +1819,17 @@ for (const timeframe of ['1D', '1W'] as const) {
         return scanTime;
       },
     };
+    // INACTIVE stopped a week ago, inside SCANNER_INACTIVE_AFTER_MS, so the scan still evaluates
+    // it. Its signal is 29 days before its own last bar: inside a window counted from that bar,
+    // outside the one counted from the scan.
     state.baseRows = [
       baseRow('ACTIVE', { as_of: scanTime }),
-      baseRow('INACTIVE', { as_of: scanTime - 400 * day }),
+      baseRow('INACTIVE', { as_of: scanTime - 7 * day }),
     ];
     const signalColumn = scannerProScriptSignalColumn('buy', INDICATOR_ID, SOURCE_HASH);
     const technicals = {
       ACTIVE: { [READY_COLUMN]: 1, [signalColumn]: scanTime - 30 * day },
-      INACTIVE: { [READY_COLUMN]: 1, [signalColumn]: scanTime - 400 * day },
+      INACTIVE: { [READY_COLUMN]: 1, [signalColumn]: scanTime - 36 * day },
     };
     if (timeframe === '1D') state.technicals = technicals;
     else state.technicalsByInterval['1w'] = technicals;
@@ -2580,4 +2584,125 @@ test('without hourly snapshots a 2h column is unsupported, not pending', async (
   assert.equal(result.warnings.length, 1);
   assert.match(result.warnings[0]!, /does not maintain RSI\|120/);
   assert.equal(state.pendingTwoHourReads, 0);
+});
+
+const DAY_MS = 86_400_000;
+/** `baseRow`'s `as_of`, the session every fixture row shares unless a test moves it. */
+const SESSION_AS_OF = 1_700_000_000_000;
+const bySymbol = (overrides: Partial<ScannerQuery> = {}) =>
+  query({ limit: 0, sort: 'symbol', direction: 'asc', ...overrides });
+
+test('a listing whose last bar trails the session by more than eight days answers no scan', async () => {
+  state.baseRows = [
+    ...state.baseRows,
+    // One nightly run behind, the way a run killed partway leaves the stocks it never reached.
+    baseRow('LAGGING', { as_of: SESSION_AS_OF - 3 * DAY_MS }),
+    baseRow('BOUNDARY', { as_of: SESSION_AS_OF - SCANNER_INACTIVE_AFTER_MS }),
+    baseRow('JUSTPAST', { as_of: SESSION_AS_OF - SCANNER_INACTIVE_AFTER_MS - 1 }),
+    // A take-private whose last bar is from 2021.
+    baseRow('ALXN', { as_of: Date.UTC(2021, 6, 20, 13, 30) }),
+  ];
+  state.metricsCount = state.baseRows.length;
+  const result = await runScan(fakeDb(state), bySymbol(), OPTIONS);
+  assert.deepEqual(
+    result.rows.map(({ symbol }) => symbol),
+    ['AAPL', 'BOUNDARY', 'LAGGING', 'MSFT'],
+  );
+  assert.equal(result.total, 4);
+  assert.equal(result.coverage.universe, 4, 'the universe is the rows the scan answered from');
+  assert.equal(result.coverage.asOf, SESSION_AS_OF);
+});
+
+test('a delisted stock pinned to its deal price no longer reads as a consolidation', async () => {
+  state.baseRows = [...state.baseRows, baseRow('ALXN', { as_of: Date.UTC(2021, 6, 20, 13, 30) })]
+    .map((row) => ({
+      ...row,
+      // Its final month sat at the deal price, so its own 1M window is 1% wide.
+      metric_values: { 'High.1M': row.symbol === 'MSFT' ? 140 : 101, 'Low.1M': 100 },
+    }));
+  state.metricsCount = state.baseRows.length;
+  const request = query({
+    fieldFilters: [{ field: 'priceRangePercent', operator: 'lte', value: '10', length: '1M' }],
+  });
+  const result = await runScan(fakeDb(state), request, OPTIONS);
+  assert.deepEqual(result.rows.map(({ symbol }) => symbol), ['AAPL']);
+});
+
+test('the session is the as_of most rows share, so rows running ahead cannot retire the rest', async () => {
+  // Weeks of failed nightly runs: one charted series kept advancing on live bars while every other
+  // stock stayed on its last settled candle, and the scan clock moved on with it.
+  state.baseRows = [
+    ...state.baseRows,
+    baseRow('NVDA'),
+    baseRow('CHARTED', { as_of: SESSION_AS_OF + 20 * DAY_MS }),
+  ];
+  state.metricsCount = state.baseRows.length;
+  const result = await runScan(fakeDb(state), bySymbol(), {
+    ...OPTIONS,
+    now: () => SESSION_AS_OF + 30 * DAY_MS,
+  });
+  assert.deepEqual(
+    result.rows.map(({ symbol }) => symbol),
+    ['AAPL', 'CHARTED', 'MSFT', 'NVDA'],
+  );
+});
+
+test('a future-dated session cannot move the cutoff past the scan clock', async () => {
+  // Most rows keyed ahead of the scan, as a provider with a broken clock would leave them.
+  state.baseRows = [
+    baseRow('AAPL', { as_of: SESSION_AS_OF + 30 * DAY_MS }),
+    baseRow('MSFT', { as_of: SESSION_AS_OF + 30 * DAY_MS }),
+    baseRow('LAGGING', { as_of: SESSION_AS_OF - 3 * DAY_MS }),
+  ];
+  state.metricsCount = state.baseRows.length;
+  const result = await runScan(fakeDb(state), bySymbol(), OPTIONS);
+  assert.deepEqual(result.rows.map(({ symbol }) => symbol), ['AAPL', 'LAGGING', 'MSFT']);
+});
+
+test('a held row ages out as the session moves on, without a rewrite or a universe re-read', async () => {
+  state.baseRows = [...state.baseRows, baseRow('STOPPED', { as_of: SESSION_AS_OF - 5 * DAY_MS })];
+  state.metricsCount = state.baseRows.length;
+  const db = fakeDb(state);
+  const first = await runScan(db, bySymbol(), OPTIONS);
+  assert.equal(first.total, 3, 'five days behind is inside the cutoff');
+
+  // The worker writes the next session for the stocks that trade; STOPPED gets no candle.
+  const nextSession = SESSION_AS_OF + 4 * DAY_MS;
+  state.baseRows = state.baseRows.map((row) =>
+    row.symbol === 'STOPPED'
+      ? row
+      : { ...row, as_of: nextSession, updated_at: '2026-01-02T00:00:00.000Z' },
+  );
+  state.metricsWatermark = '2026-01-02T00:00:00.000Z';
+
+  // strict, so the refresh is awaited rather than left running behind the held rows.
+  const after = await runScan(db, bySymbol(), { ...OPTIONS, now: () => nextSession, strict: true });
+  assert.equal(state.deltaLoads, 1, 'the refresh read the delta');
+  assert.equal(state.baseLoads - state.deltaLoads, 1, 'and never re-read the universe');
+  assert.deepEqual(after.rows.map(({ symbol }) => symbol), ['AAPL', 'MSFT']);
+  assert.equal(after.coverage.universe, 2);
+});
+
+test('a strict custom-window scan neither reads nor waits on an inactive listing', async () => {
+  state.baseRows = [...state.baseRows, baseRow('WBS', { as_of: SESSION_AS_OF - 89 * DAY_MS })];
+  state.metricsCount = state.baseRows.length;
+  // Its window would be incomplete, which refuses a strict export when the row is a candidate.
+  const windows = withWindowRows(state, {
+    AAPL: WINDOW_LEVELS,
+    MSFT: WINDOW_LEVELS,
+    WBS: WINDOW_STALE,
+  }) as { query: (text: string, params?: unknown[]) => Promise<unknown> };
+  const requested: string[] = [];
+  const db = {
+    query: (text: string, params: unknown[] = []) => {
+      if (text.includes('as windows(symbol, period, as_of, opened')) {
+        requested.push(...(params[1] as string[]));
+      }
+      return windows.query(text, params);
+    },
+  } as never;
+  const highs = query({ limit: 0, fieldFilters: [{ field: 'newHigh', operator: 'is', value: '30D' }] });
+  const result = await runScan(db, highs, { ...OPTIONS, strict: true });
+  assert.deepEqual([...new Set(requested)].sort(), ['AAPL', 'MSFT'], 'its window is never read');
+  assert.equal(result.coverage.localSeries.complete, true);
 });

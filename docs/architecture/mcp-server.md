@@ -67,7 +67,9 @@ fetching data, not provider availability. `scan_market` passes every filter sett
 membership filters combine as a union and narrow to stocks. Invalid or inactive filters are
 rejected, not dropped, so a screen never silently broadens. Caps: 20 filters, 100 rows. Pagination
 re-runs the live query. The strict executor rejects incomplete required calculations, and a catalog
-field may still lack history, completed custom snapshots or provider parity. Read-only. See
+field may still lack history, completed custom snapshots or provider parity. A row whose last bar is
+more than 8 days before the snapshot's session is left out and never refuses a call
+([scanner-engine.md](scanner-engine.md#inactive-listings)). Read-only. See
 [scanner-engine.md](scanner-engine.md), [scanner-fields.md](scanner-fields.md).
 
 ## Private health MCP

@@ -735,7 +735,7 @@ test('a series with no usable history has its snapshot removed, not left stale',
     { GONE: 0, AAPL: 300 },
   );
   const summary = await drainSnapshotQueue(db as never, OPTIONS);
-  // A delisted symbol must stop answering scans rather than keep answering with old numbers.
+  // An emptied series loses its row. A delisted one keeps its last bar and the scan leaves it out.
   assert.deepEqual(db.recorded.deleted, ['GONE']);
   assert.equal(summary.written, 1);
   // Removal is still finished work: it leaves the queue with everything else.

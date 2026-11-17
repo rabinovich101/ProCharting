@@ -403,6 +403,41 @@ The UI re-runs the query per 100-row page, so base rows are cached per venue by 
   scan); a full read's real cost is parsing ~13k `values` documents in Node. todo.md: measure it on
   production-shaped rows, check the 60 s window at production size, stop rebuild brownouts.
 
+## Inactive listings
+
+The snapshot keeps a row for every series the lake holds, including series that stopped: a
+delisting, a ticker change, an OTC name that no longer trades. Every window opens from the row's own
+last bar, so until 2026-11-17 such a row answered every scan from its final weeks. Take-privates
+pinned to their deal price read as tight Price range consolidations (ALXN, CERN, ABMD, FLIR, CTXS,
+PXD, EA, WBS and APGE on the default 1M page).
+
+- `runScan` answers from `withoutInactiveListings(base.rows, scanTime)`: the cached rows without
+  those whose `as_of` is more than `SCANNER_INACTIVE_AFTER_MS` (8 days) before the snapshot's
+  session. Every later step sees only that view: coverage passes, sweep claims, custom-window reads,
+  the strict check, refinement and `applyScannerQuery`. `coverage.universe` counts it;
+  `coverage.asOf` is still the newest row.
+- The session is the `as_of` most rows share, the later one on a tie (the rule `/coverage` reports),
+  clamped to the scan's clock. It is not the newest row: charted series, foreign listings and
+  calendar-day keys (BTC-USD, futures) run ahead of the bulk, and after a missed nightly run only
+  charted rows advance. When the whole lake stalls, the session stalls with it, so an ingestion
+  outage leaves nothing out that was current.
+- 8 days is data-quality's tail reach (`SUSPECT_WINDOW_MS`), past which it treats a series as
+  inactive rather than late. It covers a four-day market closure plus three nightly runs that fail
+  or stop early. On 2026-11-17 the 4,459 rows still on Friday's candle (the run killed by the 06:00Z
+  reboot) were 3 days behind.
+- Filtered per scan, never in the cached set: `patchBaseRows` proves a merge by row count, and a row
+  ages past the cutoff without being rewritten. A listing that trades again returns with its next
+  snapshot. No warning is added, and an inactive row never makes a strict scan refuse.
+- It is not a listing status. On 2026-11-17 it left out 884 of 24,547 stock rows and no index row.
+  94 of the 884 are still in `symbol_directory`: OTC funds, stocks and receipts with no bar for
+  over a week, such as POPMF. No NYSE, NASDAQ or AMEX row was left out. Directory absence alone
+  says nothing: 1,614 rows that traded on 2026-11-16 are not in the directory (OTC names, warrants,
+  units, foreign listings).
+- `/coverage`, the sweep registries and data-quality still count every row.
+- Tests: `tests/scan.test.mts` (the cutoff and its boundary, the session against rows running
+  ahead, the clock clamp, a held row aging out through a patch, a strict custom-window scan that no
+  longer reads an inactive row).
+
 ## Admission and abandoned scans
 
 `POST /scan` admits at most `SCANNER_SCAN_MAX_IN_FLIGHT` (16) scans and answers the rest 429
@@ -476,7 +511,9 @@ the cold read is not cancelled.
   `tests/trendline-settings-postgres.test.mts`).
 - A dirty series is recomputed from its stored tail, never from persisted recursive state (see
   migration 021). A daily row reads its whole stored history, unbounded (VWAP, levels, S/R Vol
-  tiers). Too little history deletes the row, so a delisted symbol stops answering.
+  tiers). Only a series with no stored candle loses its row (a single candle still makes one). A
+  series that stopped keeps its row at its last bar, and scans leave it out
+  ([Inactive listings](#inactive-listings)).
 - Snapshot upserts run one at a time (`writeInOrder`): each stamps `updated_at = now()` (statement
   start), so overlapping upserts could commit out of stamp order and a base-row patch would miss
   the late one. Candle reads and calculation stay concurrent.
@@ -673,7 +710,8 @@ not a deployment migration or automatic response to an alert.
   `SCANNER_FUNDAMENTALS_MIN_PRUNE_ROWS` (5,000) rows were returned (rows written is no measure: an
   unchanged refresh writes nothing). Otherwise `markOmittedFundamentalsRows` runs instead.
   `normalizeFundamentalsPayload` throws on zero stock rows before any write.
-- Pruned symbols are mostly inactive OTC names the screener also omits; their metrics rows stay.
+- Pruned symbols are mostly inactive OTC names the screener also omits; their metrics rows stay,
+  and scans leave such a row out once it trails the session ([Inactive listings](#inactive-listings)).
   Refreshing them by ticker was rejected as extra provider traffic.
 
 ## Symbol directory and classification
