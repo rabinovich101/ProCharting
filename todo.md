@@ -298,6 +298,19 @@ needs production access or a live session to confirm.
 - [ ] Seed /scanner filters from the Supabase `chart_layouts` row as well as the local layout cache,
   so studies set on other devices apply. Source: Scanner trend line settings open on the chart's own
   arguments (2026-09-16), old log L10117.
+- [ ] Rows the period-bar rule holds at `FROMLISTING` 0 for good (a verified start, and weekly or
+  monthly trades from an earlier period: 169 on 2026-11-17) count as incomplete, so every strict
+  All-time scan refuses while one is a candidate. Decide whether to disclose them as -1 rows are,
+  or to take their All-time levels from the stored monthly bars. Source: Scanner: older weekly or
+  monthly trades undo a listing's inception proof (2026-11-17).
+- [ ] A `1w` or `1M` candle write does not queue the symbol's 1d snapshot, so a daily row learns of
+  older weekly or monthly trades only at its next daily candle or marker change (days for a thin
+  listing). Source: same entry.
+- [ ] "All-time" means the price history the provider serves (owner, 2026-11-17). If it should mean
+  "since the listing", the listing-date research in the shared side-session note lists what that
+  needs: a first trade that contradicts a verified start voids it, a list of Yahoo data-start dates
+  (1972-06-01, 1980-01-02, 1980-03-17, 1980-03-18, 1981-12-31), a 1970 floor, and -1 disclosure
+  wording; about 8-13% of first-trade-proven rows would stay undetectable. Source: same entry.
 - [ ] After an interval change the candlestick checklist menu stays attached to the removed chip
   (`positionFilterDialog`, ScannerClient.tsx); re-anchor it to the new chip. Source: Scanner
   candlestick checklist: live chip and in-place ticks (2026-09-30), old log L16455.
@@ -19895,3 +19908,77 @@ The browser and exports poll every 2 s and were not affected. User: "Fix it here
   - Shortest-first ranks that batch by the long read's size, not by the narrow scan waiting on it.
   - It needs several users running different custom periods at once. The simulation's case is
     unchanged by this fix: 266 s against 85 s before #732.
+
+# Scanner: older weekly or monthly trades undo a listing's inception proof (2026-11-17)
+
+PR #726's reader takes a verified history start, or a first trade within a day of the first stored
+candle, as proof that a daily series starts at the listing. A verified start says only that Yahoo's
+daily endpoint has nothing older. Below a thin OTC listing's late daily coverage, and inside a
+multi-year run of null daily bars, Yahoo's weekly and monthly endpoints serve older trades, and the
+lake already stores them. Those rows serve All-time levels and Decade or Century VWAP from a
+truncated daily history, and strict scans treat them as complete. User: "Yes, fix it here" (the
+coarse-history check, with All-time meaning the price history the provider serves). Branch
+`claude/scanner-coarse-history`.
+
+## Checklist
+
+- [x] `services/scanner/src/listing-inception.ts`: `periodBarsPredateDaily`, and a required third
+      argument of `reachesListingInception` (`FirstTradedPeriodBars`), so neither caller keeps the
+      old rule. Periods are compared in New York's calendar after moving the bar's key a day and
+      the daily key 12 hours.
+- [x] `services/scanner/src/db.ts`: `selectFirstTradedPeriodBars`, two primary-key probes per series
+      bounded by its first daily candle; two gated laterals in `selectDailyExtremeWindows`'
+      young-listing path.
+- [x] `services/scanner/src/snapshot-worker.ts`: the 1d, 1w and 1M units probe only the series a
+      marker proves, after the batch's tails. `providerHasNoEarlierHistory` is now
+      `providerHasNoEarlierDailyBars`.
+- [x] Tests: `listing-inception`, `snapshot-worker` (3 new), `price-extremes-postgres` (the period
+      bar case, the probes' plan), `inception-refresh-postgres` (the probe on the real table).
+- [x] Docs: `market-data-lake.md` (the 819-day sentence, the daily-only meaning of a verified start,
+      the contract), `scanner-engine.md`, `scanner-fields.md`, `indicators.md`, the verify feature
+      map, ARCHITECTURE.md.
+- [x] Runbook: `docs/runbooks/2026-11-17-scanner-period-bars-requeue.sql` (post-deploy,
+      owner-approved) and `2026-11-17-scanner-period-bars-check.sql` (read-only).
+- [ ] PR, CI, merge, deploy; then the runbook with the owner's OK.
+
+## Review
+
+- **Count.** Production, read-only, 2026-11-17: the rule flags 169 of the 14,510 daily rows at
+  `FROMLISTING` 1, all with a verified start. 163 have a Yahoo first trade years earlier (SGTSF,
+  PXSTF, MBAY, IHRPF), and 6 a first trade that agrees with the daily start (EMETD, SPQS, PNXPF,
+  HYPAF, JXADF, SHLFF). 115 of the 169 trade more than a year before their daily history. No index.
+  The runbook's check SQL, which applies the rule independently, returns the same 169.
+- **Why this comparison.** Three forms were counted on the same rows:
+  - A fixed margin (31 days for a month, 7 for a week) flags 168. It misses SHLFF: one print on
+    2026-08-25 and daily bars from 2026-09-22, an earlier month 28 days before.
+  - A plain New York calendar flags 171. It adds two false positives: ^KS11 (keyed at Seoul's
+    midnight, the day before in New York) and BTC-USD (keyed at 00:00Z).
+  - The shipped form moves the bar's key a day and the daily key 12 hours before comparing New York
+    weeks and months, so both land on their own exchange's date, for exchanges from UTC-6 to UTC+13.
+    It flags 169, including SHLFF, with neither false positive. A Tokyo listing whose first daily
+    candle opens on a Monday needs the 12 hours: without them the candle falls in the week before
+    in New York.
+  - Known misses: a lone print keyed on the last day of a period when the daily history starts in
+    the next one, and a non-US daily candle keyed at local midnight.
+- **Consequences.** The 169 move to 0: no All-time levels, Decade and Century VWAP with no value and
+  no wait mark (Yahoo's daily endpoint is empty below them, so no daily history will arrive). They
+  stay at 0, so strict All-time scans refuse while one is a candidate. Those scans already refuse
+  for about 4,000 other rows at 0. A young one is no longer "listed after the window opened" for a
+  52W or custom window, but incomplete. Both are open items above.
+- **Re-queue.** A snapshot row is recomputed only when its candles or marker change. The thin names
+  were last recomputed on 2026-11-16, while AAPL was recomputed today. A migration cannot do the
+  catch-up: `deploy-vm.sh` applies migrations before it deploys the scanner, and with the queue
+  empty (0 rows) the old worker would claim the rows within seconds. An algo bump would re-queue
+  about 75,000 keys for 169 answers. The runbook re-queues the 3,190 verified-start rows at 1 after
+  the deploy, with the owner's OK. The worker then queues 1w and 1M only where the answer moves.
+- **Cost.** The worker probes a series only when a marker proves it. On production, a batch of 200
+  such stock series read their period bars in 7 ms, with 701 of 2,000 buffers outside shared
+  buffers. Cold, the 14,510-row export ran at about 20-35 ms per probe, against the batch's own
+  daily tail read. The custom-window probes run only where the first-candle probe ran (the plan
+  test pins it).
+- **Tests.**
+  - Scanner suite: 954 pass, 0 fail, 22 skipped (Postgres suites without a database); `tsc` clean.
+  - Postgres 15 on tmpfs: `price-extremes-postgres` 12/12, `session-bars-postgres` 8/8,
+    `inception-refresh-postgres` 8/8.
+  - With the rule line removed, the 3 new worker tests, the reader test and the Postgres period-bar
+    case fail.

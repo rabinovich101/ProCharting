@@ -5,6 +5,7 @@ import pg from 'pg';
 
 import {
   enqueueListingDependents,
+  selectFirstTradedPeriodBars,
   selectListingInceptionMarkers,
   selectStoredFromListing,
 } from '../src/db.ts';
@@ -182,6 +183,50 @@ await test(
         // AAPL holds weekly and monthly series; MSFT only a daily one.
         await enqueueListingDependents(db, 'stocks', ['AAPL', 'MSFT']);
         assert.deepEqual(await queued(), ['stocks:AAPL:1M', 'stocks:AAPL:1w']);
+      });
+
+      await t.test('the period-bar probe returns traded weekly and monthly bars before the bound', async () => {
+        // PXSTF's shape: daily bars from 2026-09-22, monthly and weekly bars from 2010.
+        const firstDaily = Date.UTC(2026, 8, 22, 13, 30);
+        const candles: Array<[string, string, number, number]> = [
+          // An untraded placeholder month comes first and is skipped.
+          ['TRADED', '1M', Date.UTC(2010, 7, 1, 4), 0],
+          ['TRADED', '1M', Date.UTC(2010, 8, 1, 4), 500],
+          ['TRADED', '1w', Date.UTC(2010, 8, 6, 4), 300],
+          // A daily row is never a period bar, however early.
+          ['TRADED', '1d', Date.UTC(2009, 0, 5, 14, 30), 900],
+          ['UNTRADED', '1M', Date.UTC(2020, 0, 1, 5), 0],
+          // At and after the bound: the daily series' own start, not before it.
+          ['AT_BOUND', '1M', firstDaily, 100],
+          ['AT_BOUND', '1w', Date.UTC(2026, 8, 28, 4), 100],
+        ];
+        await db.query(
+          `insert into public.market_candles
+             (venue, symbol, interval, time, open, high, low, close, volume)
+           select 'stocks', symbol, interval, time, 1, 1, 1, 1, volume
+             from unnest($1::text[], $2::text[], $3::bigint[], $4::float8[])
+               as fixture(symbol, interval, time, volume)`,
+          [
+            candles.map(([symbol]) => symbol),
+            candles.map(([, interval]) => interval),
+            candles.map(([, , time]) => time),
+            candles.map(([, , , volume]) => volume),
+          ],
+        );
+        try {
+          const periodBars = await selectFirstTradedPeriodBars(
+            db,
+            'stocks',
+            new Map(['TRADED', 'UNTRADED', 'AT_BOUND', 'NONE'].map((symbol) => [symbol, firstDaily])),
+          );
+          assert.deepEqual(Object.fromEntries(periodBars), {
+            TRADED: { weekTime: Date.UTC(2010, 8, 6, 4), monthTime: Date.UTC(2010, 8, 1, 4) },
+          });
+          assert.equal((await selectFirstTradedPeriodBars(db, 'stocks', new Map())).size, 0);
+        } finally {
+          await db.query("delete from public.market_candles where venue = 'stocks'");
+          await clearQueue();
+        }
       });
 
       await t.test('a replay keeps the trigger and takes no new one', async () => {

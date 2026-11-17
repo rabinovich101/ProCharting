@@ -46,6 +46,10 @@ interface Recorded {
    */
   inceptionMarkers: Record<string, { first_trade_time: number | null; history_start_time: number | null }>;
   unmarked: boolean;
+  /** `symbol@before` of every probe for weekly and monthly bars with volume before a daily start. */
+  periodBarReads: string[][];
+  /** Each symbol's first weekly and monthly bars with volume; the probe returns those before its bound. */
+  tradedPeriodBars: Record<string, { week_time: number | null; month_time: number | null }>;
   sourceRevision: number;
   advanceSourceRevisionOnRead: boolean;
 }
@@ -78,6 +82,8 @@ const fakeDb = (
     markerReads: [],
     inceptionMarkers: {},
     unmarked: false,
+    periodBarReads: [],
+    tradedPeriodBars: {},
     sourceRevision: 7,
     advanceSourceRevisionOnRead: false,
   };
@@ -118,6 +124,19 @@ const fakeDb = (
               ? []
               : [{ symbol, earnings_date: String(earningsTimes[symbol]) }],
           ),
+        };
+      }
+      if (text.includes('as week_time')) {
+        const symbols = params[1] as string[];
+        const befores = params[2] as number[];
+        recorded.periodBarReads.push(symbols.map((symbol, index) => `${symbol}@${befores[index]}`));
+        return {
+          rows: symbols.flatMap((symbol, index) => {
+            const bars = recorded.tradedPeriodBars[symbol];
+            const before = (time: number | null) => (time !== null && time < befores[index] ? time : null);
+            const row = bars && { symbol, week_time: before(bars.week_time), month_time: before(bars.month_time) };
+            return row && (row.week_time !== null || row.month_time !== null) ? [row] : [];
+          }),
         };
       }
       // Before the tail branch: this read is a lateral join too.
@@ -893,6 +912,97 @@ test('a weekly tail is the whole history only while the daily one reaches the li
   const cutValues = cut.recorded.upserted[0].values as Record<string, number>;
   assert.equal(cutValues['VWAP@100Y'], undefined);
   assert.equal(cutValues['VWAPWAIT@100Y'], undefined);
+});
+
+test('weekly or monthly trades a period before the first daily bar undo the proof of the listing', async () => {
+  const LISTING = Date.UTC(2024, 0, 1);
+  const drainDaily = async (
+    marker: { first_trade_time: number | null; history_start_time: number | null },
+    tradedPeriodBars?: { week_time: number | null; month_time: number | null },
+  ) => {
+    const db = fakeDb([{ venue: 'stocks', symbol: 'AAPL', interval: '1d' }], { AAPL: 300 });
+    db.recorded.inceptionMarkers.AAPL = marker;
+    if (tradedPeriodBars) db.recorded.tradedPeriodBars.AAPL = tradedPeriodBars;
+    await drainSnapshotQueue(db as never, OPTIONS);
+    return { db, values: db.recorded.upserted[0].values as Record<string, number> };
+  };
+  const verified = { first_trade_time: null, history_start_time: LISTING };
+
+  // IHRPF's shape: a verified daily start, and monthly bars with volume years before it.
+  const monthly = await drainDaily(verified, { week_time: null, month_time: Date.UTC(2022, 10, 1, 4) });
+  assert.deepEqual(monthly.db.recorded.periodBarReads, [[`AAPL@${LISTING}`]]);
+  assert.equal(monthly.values.FROMLISTING, 0);
+  assert.equal(monthly.values['High.All'], undefined);
+  assert.equal(monthly.values['Low.All'], undefined);
+  // Yahoo's daily endpoint has nothing older, so no daily history closes the gap: a Century or
+  // Decade has no value and no wait mark, as for a pre-1970 listing whose start was verified.
+  assert.equal(monthly.values['VWAP@100Y'], undefined);
+  assert.equal(monthly.values['VWAPWAIT@100Y'], undefined);
+  assert.equal(monthly.values['VWAPWAIT@10Y'], undefined);
+  assert.equal(typeof monthly.values['VWAP@Y'], 'number');
+
+  // A first trade that agrees with the daily start, and a weekly bar with volume two weeks before
+  // it. Nothing verified the daily endpoint empty below the start, so the gap waits on the lake.
+  const weekly = await drainDaily(
+    { first_trade_time: LISTING, history_start_time: null },
+    { week_time: LISTING - 14 * DAY_MS, month_time: null },
+  );
+  assert.equal(weekly.values.FROMLISTING, 0);
+  assert.equal(weekly.values['High.All'], undefined);
+  assert.equal(weekly.values['VWAPWAIT@100Y'], 1);
+
+  // Bars from the daily start's own week and month prove nothing, even keyed before it: Tokyo's
+  // midnight on 1 January is 31 December in New York.
+  const near = await drainDaily(verified, {
+    week_time: Date.UTC(2023, 11, 31, 15),
+    month_time: Date.UTC(2023, 11, 31, 15),
+  });
+  assert.equal(near.values.FROMLISTING, 1);
+  assert.equal(near.values['High.All'], 999);
+});
+
+test('only series a marker proves are probed for older weekly or monthly trades', async () => {
+  const db = fakeDb(
+    [
+      { venue: 'stocks', symbol: 'AAPL', interval: '1d' },
+      { venue: 'stocks', symbol: 'MSFT', interval: '1d' },
+      { venue: 'stocks', symbol: 'AAPL', interval: '1h' },
+    ],
+    { AAPL: 300, MSFT: 300 },
+  );
+  // Listed in 1995 and stored only from 2024: no marker proves it, so nothing can overturn one.
+  db.recorded.inceptionMarkers.MSFT = { first_trade_time: Date.UTC(1995, 1, 1, 14, 30), history_start_time: null };
+  await drainSnapshotQueue(db as never, { ...OPTIONS, intervals: ['1d', '1h'] });
+  // One probe, for the daily unit's proven series; an hourly unit reads no listing proof at all.
+  assert.deepEqual(db.recorded.periodBarReads, [[`AAPL@${Date.UTC(2024, 0, 1)}`]]);
+});
+
+test('a weekly row follows the same proof, so an older monthly trade leaves its Century open', async () => {
+  const dailyStart = Date.parse('2024-01-03T14:30:00Z');
+  const drain = async (tradedPeriodBars?: { week_time: number | null; month_time: number | null }) => {
+    const db = fakeDb(
+      [{ venue: 'stocks', symbol: 'AAPL', interval: '1w' }],
+      {},
+      [],
+      { AAPL: weeklyRows(120) },
+      undefined,
+      {},
+      { AAPL: dailyStart },
+    );
+    db.recorded.inceptionMarkers.AAPL = { first_trade_time: null, history_start_time: dailyStart };
+    if (tradedPeriodBars) db.recorded.tradedPeriodBars.AAPL = tradedPeriodBars;
+    await drainSnapshotQueue(db as never, { ...OPTIONS, intervals: ['1w'] });
+    return { db, values: db.recorded.upserted[0].values as Record<string, number> };
+  };
+  // The weekly tail starts in the daily series' first week, and the walk verified the daily start.
+  const proven = await drain();
+  assert.deepEqual(proven.db.recorded.periodBarReads, [[`AAPL@${dailyStart}`]]);
+  assert.equal(typeof proven.values['VWAP@100Y'], 'number');
+  // IHRPF's shape: monthly trades from 2022-11, which the weekly tail alone cannot show.
+  const older = await drain({ week_time: null, month_time: Date.UTC(2022, 10, 1, 4) });
+  assert.equal(older.values['VWAP@100Y'], undefined);
+  assert.equal(older.values['VWAPWAIT@100Y'], undefined, 'no daily history will arrive');
+  assert.equal(typeof older.values['VWAP@Y'], 'number');
 });
 
 test('one daily refresh builds all six SNR levels from full history without native W/M series', async () => {

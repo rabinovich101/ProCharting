@@ -102,17 +102,17 @@ anchored keys and bands: `packages/scanner-core/src/vwap.ts` (runtime imports st
   anchored keys is not part of the column grammar (`parseTechnicalColumn`).
 - `VWAPOK` is written on every row the writer ran on, so a scan tells "computed, out of reach" from
   "not rebuilt yet" (audited by `services/data-quality/src/scanner-audit.ts`).
-- A value is written only when its period start is inside the tail or the tail is the whole
-  history (`isCompleteVwapHistory`, set in `services/scanner/src/snapshot-worker.ts`). A tail is
-  whole when it is everything stored back to the daily series' start (`isWholeStoredVwapHistory`)
-  and the stored daily series reaches the listing's first bar by the lake's [listing inception
-  marker](market-data-lake.md#listing-inception-marker), as for All-time high/low. The first part
-  holds for 1d always, for intraday never (provider retention), and for 1w/1M only when a short
-  read also starts in the period of the first daily bar. A short read alone proves nothing: 1w/1M
-  backfill in five-year windows. Daily rows carry `FROMLISTING` (`SCANNER_FROM_LISTING_KEY`): 1
-  when the daily series reaches inception, 0 when the lake has not proven it yet, -1 when it never
-  can (a listing from before 1970). Other intervals carry none. VWAP readiness reads the
-  `VWAPWAIT` marks below, not this key.
+- A value is written only when its period start is inside the tail or the tail is the whole history
+  (`isCompleteVwapHistory`, set in `services/scanner/src/snapshot-worker.ts`). A tail is whole when
+  it is everything stored back to the daily series' start (`isWholeStoredVwapHistory`) and the
+  stored daily series reaches the listing's first bar by the lake's [listing inception
+  marker](market-data-lake.md#listing-inception-marker), as for All-time high/low; older weekly or
+  monthly trades disprove that. The first part holds for 1d always, for intraday never (provider
+  retention), and for 1w/1M only when a short read also starts in the period of the first daily bar.
+  A short read alone proves nothing: 1w/1M backfill in five-year windows. Daily rows carry
+  `FROMLISTING` (`SCANNER_FROM_LISTING_KEY`): 1 when the daily series reaches inception, 0 when the
+  lake has not proven it yet, -1 when it never can (a listing from before 1970). Other intervals
+  carry none. VWAP readiness reads the `VWAPWAIT` marks below, not this key.
 - Where the tail is everything stored but the daily series is not proven to reach inception
   (`markHistoryWaits`), the snapshot marks each bar whose anchor period opens at or before the
   tail's first bar: `VWAPWAIT` plus the anchor's suffix (`scannerVwapWaitKey`: `VWAPWAIT@Y`,

@@ -15,6 +15,7 @@ import type { Interval, SnapshotInterval, Venue } from './intervals.ts';
 import {
   FIRST_TRADE_TOLERANCE_MS,
   reachesListingInception,
+  type FirstTradedPeriodBars,
   type ListingInceptionMarker,
 } from './listing-inception.ts';
 
@@ -717,6 +718,50 @@ export const selectFirstDailyCandleTimes = async (
 };
 
 /**
+ * Each symbol's first weekly and first monthly bar with volume stored before the given first daily
+ * candle, which `reachesListingInception` weighs against it (`periodBarsPredateDaily`). A bar with
+ * no volume is a placeholder, not a trade. Two primary-key probes per symbol, each bounded by the
+ * daily candle, so a series whose period bars start beside its daily one reads a leaf page or two.
+ * A symbol with neither bar has no entry.
+ */
+export const selectFirstTradedPeriodBars = async (
+  db: DbQueryExecutor,
+  venue: Venue,
+  firstDailyTimes: ReadonlyMap<string, number>,
+): Promise<Map<string, FirstTradedPeriodBars>> => {
+  const periodBars = new Map<string, FirstTradedPeriodBars>();
+  if (firstDailyTimes.size === 0) return periodBars;
+  const result = await db.query(
+    `select requested.symbol, weekly.time as week_time, monthly.time as month_time
+       from unnest($2::text[], $3::bigint[]) as requested(symbol, before_time)
+       left join lateral (
+         select time from public.market_candles
+          where venue = $1 and symbol = requested.symbol and interval = '1w'
+            and time < requested.before_time and volume > 0
+          order by time asc
+          limit 1
+       ) as weekly on true
+       left join lateral (
+         select time from public.market_candles
+          where venue = $1 and symbol = requested.symbol and interval = '1M'
+            and time < requested.before_time and volume > 0
+          order by time asc
+          limit 1
+       ) as monthly on true
+      where weekly.time is not null or monthly.time is not null`,
+    [venue, [...firstDailyTimes.keys()], [...firstDailyTimes.values()]],
+  );
+  for (const row of result.rows as Array<{
+    symbol: string;
+    week_time: number | null;
+    month_time: number | null;
+  }>) {
+    periodBars.set(row.symbol, { weekTime: row.week_time, monthTime: row.month_time });
+  }
+  return periodBars;
+};
+
+/**
  * Each symbol's listing-inception marker, read from its daily `market_ingestion_state` row
  * (migration 053). A symbol without the row, or with neither column set, has no entry.
  */
@@ -871,6 +916,9 @@ export interface DailyExtremeResult {
  * series stale or absent, one the lake holds from a later date than its listing, and one without a
  * marker all stay incomplete. The first-candle probe runs only where the marker could prove a
  * listing after the opening, and that candle lies after it, beside the pages the scan reads anyway.
+ * Where it ran, two more probes read the first weekly and monthly bars with volume before that
+ * candle: a listing whose coarser bars traded a whole period earlier is not that young
+ * (`periodBarsPredateDaily`), and stays incomplete.
  *
  * The history probe asks for the newest candle at or before `opened` (a backward index scan with a
  * limit), so it reads the index page and the heap row beside the window. An `exists` probe reads the
@@ -896,7 +944,9 @@ export const selectDailyExtremeWindows = async (
      select requested.symbol, requested.period, extremes.high, extremes.low,
             coalesce(extremes.latest = requested.as_of, false) as complete,
             history.predates, history.reached, newest.time as newest, first.time as first_time,
-            state.first_trade_time, state.history_start_time, requested.history_only,
+            state.first_trade_time, state.history_start_time,
+            traded_week.time as first_traded_week_time,
+            traded_month.time as first_traded_month_time, requested.history_only,
             requested.as_of, requested.opened, extremes.latest${
               sessionBar
                 ? `,
@@ -945,7 +995,23 @@ export const selectDailyExtremeWindows = async (
             and (state.first_trade_time > requested.opened - ${FIRST_TRADE_TOLERANCE_MS}
                  or state.history_start_time > requested.opened)
             and first.venue = $1 and first.symbol = requested.symbol and first.interval = '1d'
-       ) as first${
+       ) as first
+       cross join lateral (
+         -- Only where the first candle was read: the first weekly and monthly bars with volume
+         -- before it. One a whole period older disproves a listing that young.
+         select min(weekly.time) as time
+           from public.market_candles as weekly
+          where first.time is not null
+            and weekly.venue = $1 and weekly.symbol = requested.symbol and weekly.interval = '1w'
+            and weekly.time < first.time and weekly.volume > 0
+       ) as traded_week
+       cross join lateral (
+         select min(monthly.time) as time
+           from public.market_candles as monthly
+          where first.time is not null
+            and monthly.venue = $1 and monthly.symbol = requested.symbol and monthly.interval = '1M'
+            and monthly.time < first.time and monthly.volume > 0
+       ) as traded_month${
          sessionBar
            ? `
        left join public.scanner_session_bars as bar on bar.symbol = requested.symbol`
@@ -971,6 +1037,8 @@ export const selectDailyExtremeWindows = async (
         first_time?: number | null;
         first_trade_time?: number | null;
         history_start_time?: number | null;
+        first_traded_week_time?: number | null;
+        first_traded_month_time?: number | null;
         as_of?: number;
         opened?: number;
         latest?: number | null;
@@ -1005,10 +1073,17 @@ export const selectDailyExtremeWindows = async (
         complete: false,
         listedInsideWindow:
           current &&
-          reachesListingInception(window.first_time, {
-            firstTradeTime: window.first_trade_time ?? null,
-            historyStartTime: window.history_start_time ?? null,
-          }),
+          reachesListingInception(
+            window.first_time,
+            {
+              firstTradeTime: window.first_trade_time ?? null,
+              historyStartTime: window.history_start_time ?? null,
+            },
+            {
+              weekTime: window.first_traded_week_time ?? null,
+              monthTime: window.first_traded_month_time ?? null,
+            },
+          ),
       };
     }
     if (

@@ -19,6 +19,8 @@ import { computeSeriesMetrics } from '../src/metrics.ts';
 const DAY = 86_400_000;
 const AS_OF = Date.UTC(2026, 8, 4, 13, 30);
 const databaseUrl = process.env.SCANNER_EXTREMES_TEST_DATABASE_URL;
+/** Young listings verified at AS_OF whose weekly or monthly bars may say otherwise. */
+const PERIOD_BAR_SYMBOLS = ['MONTHS_EARLIER', 'UNTRADED_MONTHS', 'WEEK_EARLIER', 'SAME_WEEK'];
 
 interface PlanNode {
   Alias?: string;
@@ -55,6 +57,7 @@ test(
       await db.query(`create table public.market_candles (
       venue text not null, symbol text not null, interval text not null,
       time bigint not null, high double precision not null, low double precision not null,
+      volume double precision not null default 0,
       primary key (venue, symbol, interval, time)
     )`);
       // The listing-inception marker (migrations 006 and 053) the window read joins for a series
@@ -100,9 +103,15 @@ test(
         { symbol: 'GAP', time: AS_OF - 10 * DAY, high: 500, low: 5 },
         { symbol: 'GAP', time: AS_OF, high: 125, low: 75 },
         // Each stored only at AS_OF (STALE_MARK also six hours before): the marker cases below.
-        ...['SHALLOW', 'UNMARKED', 'VERIFIED', 'PRE_1970', 'DAY_AFTER', 'TWO_DAYS_AFTER'].map(
-          (symbol) => ({ symbol, time: AS_OF, high: 120, low: 80 }),
-        ),
+        ...[
+          'SHALLOW',
+          'UNMARKED',
+          'VERIFIED',
+          'PRE_1970',
+          'DAY_AFTER',
+          'TWO_DAYS_AFTER',
+          ...PERIOD_BAR_SYMBOLS,
+        ].map((symbol) => ({ symbol, time: AS_OF, high: 120, low: 80 })),
         { symbol: 'STALE_MARK', time: AS_OF - 6 * 3_600_000, high: 120, low: 80 },
         { symbol: 'STALE_MARK', time: AS_OF, high: 120, low: 80 },
       ];
@@ -131,6 +140,8 @@ test(
         ['PRE_1970', Date.UTC(1962, 0, 2, 14, 30), AS_OF],
         ['DAY_AFTER', AS_OF + DAY, null],
         ['TWO_DAYS_AFTER', AS_OF + 2 * DAY, null],
+        // Verified from AS_OF, with the weekly and monthly bars inserted below.
+        ...PERIOD_BAR_SYMBOLS.map((symbol): [string, null, number] => [symbol, null, AS_OF]),
       ];
       await db.query(
         `insert into public.market_ingestion_state
@@ -142,6 +153,29 @@ test(
           markers.map(([symbol]) => symbol),
           markers.map(([, firstTradeTime]) => firstTradeTime),
           markers.map(([, , historyStartTime]) => historyStartTime),
+        ],
+      );
+      // Weekly and monthly bars of the verified series (`selectFirstTradedPeriodBars`'s inputs).
+      const periodBars: Array<[string, string, number, number]> = [
+        // IHRPF's shape: monthly trades more than a year before the first daily candle.
+        ['MONTHS_EARLIER', '1M', Date.UTC(2025, 4, 1, 4), 225],
+        // A placeholder with no volume is not a trade.
+        ['UNTRADED_MONTHS', '1M', Date.UTC(2025, 4, 1, 4), 0],
+        // AS_OF is Friday 2026-09-04: the week before it, and its own week, keyed at New York's
+        // Monday midnight.
+        ['WEEK_EARLIER', '1w', Date.UTC(2026, 7, 24, 4), 100],
+        ['SAME_WEEK', '1w', Date.UTC(2026, 7, 31, 4), 100],
+      ];
+      await db.query(
+        `insert into public.market_candles (venue, symbol, interval, time, high, low, volume)
+         select 'stocks', symbol, interval, time, 120, 80, volume
+           from unnest($1::text[], $2::text[], $3::bigint[], $4::float8[])
+             as fixture(symbol, interval, time, volume)`,
+        [
+          periodBars.map(([symbol]) => symbol),
+          periodBars.map(([, interval]) => interval),
+          periodBars.map(([, , time]) => time),
+          periodBars.map(([, , , volume]) => volume),
         ],
       );
 
@@ -358,6 +392,38 @@ test(
       );
 
       await t.test(
+        'a weekly or monthly trade a period before the first daily candle keeps the series incomplete',
+        async () => {
+          const results = await selectDailyExtremeWindows(
+            db,
+            'stocks',
+            PERIOD_BAR_SYMBOLS.map((symbol) => ({
+              symbol,
+              period: '1D',
+              asOf: AS_OF,
+              opened: AS_OF - DAY,
+            })),
+          );
+          assert.deepEqual(
+            Object.fromEntries(
+              results.map(({ symbol, complete, listedInsideWindow }) => [
+                symbol,
+                { complete, listedInsideWindow },
+              ]),
+            ),
+            {
+              // The listing traded before its daily history starts, so it is not that young.
+              MONTHS_EARLIER: { complete: false, listedInsideWindow: false },
+              WEEK_EARLIER: { complete: false, listedInsideWindow: false },
+              // A bar without volume, or one from the first daily candle's own week, proves nothing.
+              UNTRADED_MONTHS: { complete: false, listedInsideWindow: true },
+              SAME_WEEK: { complete: false, listedInsideWindow: true },
+            },
+          );
+        },
+      );
+
+      await t.test(
         'a history-only request never runs the range read, even for a long series',
         async () => {
           let statement = '';
@@ -407,6 +473,8 @@ test(
           assert.deepEqual(loops.history, [2], 'the history probe runs once per window');
           assert.deepEqual(loops.newest, [1], 'the newest candle is read only for SHORT');
           assert.deepEqual(loops.first, [1], 'and its first candle, since it has a marker');
+          assert.deepEqual(loops.weekly, [1], 'and only then its first weekly bar before it');
+          assert.deepEqual(loops.monthly, [1], 'and its first monthly bar before it');
         },
       );
       await t.test('uncovered windows never execute the candle-range aggregate scan', async () => {
@@ -508,7 +576,7 @@ test(
         const found: Record<string, Array<{ ancestors: ProbePlan[]; probe: ProbePlan }>> = {};
         const visit = (node: ProbePlan, ancestors: ProbePlan[]): void => {
           for (const child of node.Plans ?? []) {
-            if (child.Alias === 'first' || child.Alias === 'marker') {
+            if (['first', 'marker', 'weekly', 'monthly'].includes(child.Alias ?? '')) {
               (found[child.Alias] ??= []).push({ ancestors: [node, ...ancestors], probe: child });
             }
             visit(child, [node, ...ancestors]);
@@ -530,6 +598,18 @@ test(
         // HISTORY reaches the window and UNMARKED has no marker. SHALLOW's 1995 listing cannot prove
         // a listing after the opening, so only SHORT's first candle is read.
         assert.equal(found.first[0].probe['Actual Loops'], 1);
+        // Its first weekly and monthly bars before that candle: one forward index probe each under
+        // min()'s limit, gated on the first candle, so again only SHORT's are read.
+        for (const alias of ['weekly', 'monthly']) {
+          assert.equal(found[alias]?.length, 1, `The plan has one ${alias} probe`);
+          const [periodGate, periodLimit] = found[alias][0].ancestors;
+          assert.equal(periodGate['Node Type'], 'Result', alias);
+          assert.match(periodGate['One-Time Filter'] ?? '', /IS NOT NULL/, alias);
+          assert.equal(periodLimit['Node Type'], 'Limit', alias);
+          assert.match(found[alias][0].probe['Node Type'] ?? '', /^Index (Only )?Scan$/, alias);
+          assert.equal(found[alias][0].probe['Scan Direction'], 'Forward', alias);
+          assert.equal(found[alias][0].probe['Actual Loops'], 1, alias);
+        }
       });
     } finally {
       await db.query('rollback');
