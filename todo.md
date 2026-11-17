@@ -20082,14 +20082,24 @@ that stopped between 2021 and September 2026. User: "Yes, fix it here". Branch
     symbols.
   - `indicators.md`, `mcp-server.md`, `ARCHITECTURE.md` and `services/scanner/README.md`.
   - The feature map: `scanner.md` and `features/README.md`.
-- [ ] PR, CI, merge.
-- [ ] After the deploy:
-  - `GET /api/scanner?assets=stocks&limit=20&query=ALXN` returns no row. On 2026-11-17 it returned
-    ALXN dated 2021-07-20.
-  - The Price range 1M at most 10% pages list none of the nine.
-  - A strict `scan_market` of Price range 1M on production (POST `/api/mcp`) names fewer than the
-    102 stocks without levels it named on 2026-11-17. No strict scan succeeded on the local copy, so
-    only the unit tests cover that path.
+- [x] PR #739, merged 2026-11-17 16:32 UTC (312e9e55); Deploy VM succeeded at 16:43 UTC.
+- [x] After the deploy, production read-only checks at 16:34 (old build) and 16:43 UTC (new build):
+  - The unfiltered stocks total fell from 24,547 to 23,786.
+  - Price range 1M at most 10% fell from 10,036 to 9,701 matches.
+  - The text search found ALXN, CERN, ABMD, FLIR, CTXS, PXD, WBS, APGE and EA before the deploy
+    (last bars 2021-05-13 to 2026-09-02) and none of them after it. EA has no fundamentals row, so
+    its name is its ticker and the search is `EA EA`.
+  - AAPL, TSLA, XOM and SPY stayed (TSLA and SPY on Friday's candle, 4 days behind).
+  - The strict scan's rebuilding notice now counts the active rows ("23786 symbols are available").
+- [x] A strict `scan_market` of Price range 1M on production (POST `/api/mcp`) names fewer than the
+  102 stocks without levels it named on 2026-11-17.
+  - From 16:35 to 17:02 UTC every call refused with "The scanner is rebuilding: ... 4 (then 6) are
+    awaiting snapshots". Those are new OTC listings (SHIFF, NATUF, OTGLF, BSHVF, FJTNF, ETCIA)
+    queued behind about 3,100 daily rows (1,011 of them queued at 15:55). The queue drained at 100
+    to 190 rows a minute.
+  - At 17:33 UTC: "Price high/low data (1M) is unavailable for 67 of 9724 candidates". That is 35
+    fewer than the 102 before. The call still refuses; the remaining rows are the open
+    wait-or-loosen decision.
 
 ## Review
 
