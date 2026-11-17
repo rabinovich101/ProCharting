@@ -146,14 +146,7 @@ interface ReadRound {
 interface WindowRead {
   /** Windows still pending on the read: not landed, and not taken over by a later read. */
   unlanded: number;
-  /** When a scan last wanted all of it: its start, a wide join, a pending answer holding its windows. */
-  wantedAt: number;
 }
-/**
- * A read stops at its next round once no scan waits on it and none has wanted it for this long:
- * the scans behind it stopped polling, and its rounds would only hold the query slot.
- */
-const READ_UNWANTED_AFTER_MS = 30_000;
 interface ExtremeCache {
   entries: WindowEntries;
   /** Windows a running read has not landed yet, and the round that will land each. */
@@ -184,18 +177,15 @@ const isServable = (cache: ExtremeCache, key: string, entry: WindowEntry, now: n
   (now < (cache.holds.get(key) ?? 0) && now < entry.readAt + HELD_FOR_POLL_MAX_AGE_MS);
 
 /**
- * Holds a scan's windows for the polls after its "being calculated" answer, and marks the reads
- * still landing them as wanted.
+ * Holds a scan's windows for the polls after its "being calculated" answer. A read runs on while a
+ * scan holds a window it has still to land.
  */
 const holdForPoll = (db: DbQueryExecutor, keys: readonly string[]): void => {
   const cache = cacheFor(db);
-  const now = Date.now();
-  const until = now + HELD_FOR_POLL_MAX_AGE_MS;
+  const until = Date.now() + HELD_FOR_POLL_MAX_AGE_MS;
   for (const key of keys) {
     cache.holds.delete(key);
     cache.holds.set(key, until);
-    const pendingWindow = cache.pending.get(key);
-    if (pendingWindow) pendingWindow.read.wantedAt = now;
   }
   while (cache.holds.size > SCANNER_CUSTOM_EXTREME_CACHE_WINDOWS) {
     const oldest = cache.holds.keys().next().value;
@@ -247,7 +237,8 @@ const wake = (round: ReadRound): void => {
  * Reads the windows a round of batches at a time. Every round is registered as pending before the
  * read starts; each lands into the cache as it completes and wakes the scans waiting on it. A
  * failure fails the round in flight and every later one, and is logged when no scan waits on them.
- * A read nobody wants any more stops before its next round.
+ * A read stops before its next round once no scan waits on a later round or holds a window it has
+ * still to land: the scans behind it stopped polling, and its rounds would only hold the query slot.
  */
 const startWindowRead = (
   db: DbQueryExecutor,
@@ -263,7 +254,7 @@ const startWindowRead = (
     Math.min(customQueryCapacity(db), Math.floor(requestedConcurrency)),
   );
   const registeredAt = Date.now();
-  const read: WindowRead = { unlanded: 0, wantedAt: registeredAt };
+  const read: WindowRead = { unlanded: 0 };
   const rounds: Array<{ round: ReadRound; batches: Array<readonly DailyExtremeRequest[]> }> = [];
   for (let offset = 0; offset < requests.length; offset += batchSize * concurrency) {
     const round: ReadRound = { state: 'queued', entries: new Map(), waiters: new Set() };
@@ -301,14 +292,24 @@ const startWindowRead = (
     }
     return waited;
   };
+  // A window a later read took over counts for that read: a scan holding it needs this one no more.
+  const wanted = (from: number): boolean => {
+    const now = Date.now();
+    return rounds.slice(from).some(
+      ({ round, batches }) =>
+        round.waiters.size > 0 ||
+        batches.some((batch) =>
+          batch.some((request) => {
+            const key = windowKey(venue, request);
+            return cache.pending.get(key)?.round === round && now < (cache.holds.get(key) ?? 0);
+          }),
+        ),
+    );
+  };
   void (async () => {
     for (let index = 0; index < rounds.length; index += 1) {
       const { round, batches } = rounds[index];
-      if (
-        index > 0 &&
-        Date.now() - read.wantedAt > READ_UNWANTED_AFTER_MS &&
-        rounds.slice(index).every(({ round: later }) => later.waiters.size === 0)
-      ) {
+      if (index > 0 && !wanted(index)) {
         fail(index, new Error('The custom price-window read stopped: no scan wanted it any more.'));
         return;
       }
@@ -427,7 +428,6 @@ const lookUpWindows = (
   const waits: Array<{ key: string; round: ReadRound }> = [];
   for (const [read, windows] of joined) {
     const wide = windows.length * 2 >= read.unlanded;
-    if (wide) read.wantedAt = now;
     for (const window of windows) {
       if (wide || window.round.state === 'running') waits.push(window);
       else missing.push(window.request);
