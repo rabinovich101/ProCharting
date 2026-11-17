@@ -283,8 +283,10 @@ for "consolidation" finds it).
       stored candle ("the first-candle probe reads one index entry, and not for a deep series").
       That needs a `first_trade_time` that is null or not negative, and either a `first_trade_time`
       later than one day before the opening or a `history_start_time` after the opening. A series
-      listed in 1995 is classified incomplete without reading its first candle. Only these local
-      plans pin the shapes; there is no production measurement yet.
+      listed in 1995 is classified incomplete without reading its first candle. Where the first
+      candle was read, one forward index probe each reads the first weekly and monthly bars with
+      volume before it, gated the same way. Only these local plans pin the shapes; there is no
+      production measurement yet.
   - **Live:**
     `GET /api/scanner?assets=stocks&filters=[{"field":"percentOffHigh","operator":"lte","value":"50","length":"37D"}]`,
     with a period nobody has used, answers 200, or 202 and then 200 on a poll. The scanner log has
@@ -301,27 +303,36 @@ for "consolidation" finds it).
     session bar folds over it) and its stored daily history reaches inception by the lake's
     [listing-inception marker](../../../../docs/architecture/market-data-lake.md#listing-inception-marker):
     its first stored candle equals `history_start_time`, or lies within one day (inclusive) either
-    side of `first_trade_time`.
+    side of `first_trade_time`, and no weekly or monthly bar with volume traded before it (a weekly
+    bar keyed seven days or more before it, or a monthly bar from an earlier month; see the
+    contract).
   - **Notice.** `N of M candidates listed after the 30D window opened, so these conditions cannot
     match them.` (quiet notice box, no `Incomplete results` bar, footer `All results loaded`), and
     a CSV/PDF export or `scan_market` of the screen succeeds.
   - **Incomplete.** Every other series without a candle at the opening shows `Price high/low data
     (…) is unavailable …`, and strict calls answer 503 with that sentence only: a long-listed
     series the lake never deepened, one with no marker, one whose only marker is a stale
-    `history_start_time` (no longer the first stored candle), a listing from before 1970 (negative
-    `first_trade_time`, even with a verified history start), and a stale or absent series. A marker
+    `history_start_time` (no longer the first stored candle), a listing whose weekly or monthly
+    bars traded before its daily history starts (HYPAF, SHLFF), a listing from before 1970
+    (negative `first_trade_time`, even with a verified history start), and a stale or absent
+    series. A marker
     change reaches a cached window after the cache's 30 s TTL, or up to 5 minutes while a pending
     scan holds it for its polls.
   - **Service proof** (`services/scanner` tests):
     - `listing-inception`: the reader contract (a day either side of the first trade, a verified
-      start only while it is the first stored candle, never before 1970 or without a marker).
+      start only while it is the first stored candle, never before 1970 or without a marker), and
+      older weekly or monthly trades defeating both markers (SGTSF, HYPAF, JXADF, IHRPF, SHLFF,
+      Tokyo and Auckland Monday candles, Tokyo's 1 February, Yahoo's year-start week grid) but never
+      a bar from the candle's own week or month (AAPL, ^KS11, ^HSI, BTC-USD, a US month's last
+      session, a Thursday-keyed grid week), and ^SPX staying before 1970.
     - `custom-price-extremes`: "a listing younger than a custom window is excluded, not
       incomplete", "a current series the lake has not proven to start at its listing stays
       incomplete".
     - `scan` (strict): "a listing younger than the window never refuses a strict export",
       "a long-listed series the lake never deepened refuses a strict export".
     - `price-extremes-postgres`: "only a series the lake proves listed inside the window is young;
-      the rest stay incomplete".
+      the rest stay incomplete", "a weekly or monthly trade a period before the first daily candle
+      keeps the series incomplete" (a placeholder bar with no volume does not).
     - `session-bars-postgres`: "a listing younger than the window is current only while the bar
       folds".
   - **Live.** Needs a scanner service over a database holding one listing younger than the window
@@ -348,10 +359,13 @@ for "consolidation" finds it).
 - **All-time levels (`High.All`/`Low.All`):** the snapshot writes them only for a daily series whose
   stored history reaches inception. The daily row's `FROMLISTING` says whether it does: 1 when it
   does, 0 when the lake has not proven it yet, -1 when it never can, because the listing predates
-  the lake's first storable candle (a negative `first_trade_time`, before 1970). `FROMLISTING` is in
-  `BASE_TECHNICAL_COLUMNS`, so every base row carries it. The scan never asks the lake about `All`,
-  so a row without All-time levels is incomplete for an All-time chip, and a strict scan refuses,
-  unless the row is at -1.
+  the lake's first storable candle (a negative `first_trade_time`, before 1970). A weekly or monthly
+  bar with volume that traded before the first daily bar keeps it at 0, for good once the walk
+  verified the start (169 of 14,510 rows at 1 on 2026-11-17, all with a verified start), so those
+  rows stay incomplete for All-time chips and a strict All-time scan refuses while one is a
+  candidate. `FROMLISTING` is in `BASE_TECHNICAL_COLUMNS`, so every base row carries it. The scan
+  never asks the lake about `All`, so a row without All-time levels is incomplete for an All-time
+  chip, and a strict scan refuses, unless the row is at -1.
   - **Pre-1970 listings.** A row at `FROMLISTING` -1 can never gain All-time levels, so it leaves
     the coverage count and is disclosed once, never refused: `N of M candidates listed before 1970,
     earlier than the lake stores, so these conditions cannot match them.` Its M is every
@@ -368,7 +382,8 @@ for "consolidation" finds it).
     recompute (`selectStoredFromListing`) and, when the new answer differs from the stored one or
     none is stored, queues that symbol's 1w and 1M series that have a `market_ingestion_state` row
     (`enqueueListingDependents`). That also covers a deeper daily history from candle writes, which
-    changes no marker.
+    changes no marker. The stored row's VWAP wait marks count too: a walk that verifies a start
+    older weekly or monthly trades disprove keeps `FROMLISTING` at 0 and drops only the marks.
   - **Rebuild.** `Price high/low data is still being calculated for N symbols.` counts only rows
     whose extremes are withheld (versions outside `SCANNER_ACCURATE_EXTREME_VERSIONS`), so the
     `scanner-v14` rebuild does not make a strict scan with a preset chip refuse. `scanner-v13` rows
@@ -376,7 +391,12 @@ for "consolidation" finds it).
     This is deliberate: withholding them would make strict All scans refuse for the whole rebuild.
   - **Service proof:** `snapshot-worker` ("a daily history the lake has not proven to start at the
     listing has no All-time levels", with `FROMLISTING` 0, and -1 for a pre-1970 listing; "a daily
-    answer that moves re-queues the weekly and monthly rows that follow it"),
+    answer that moves re-queues the weekly and monthly rows that follow it"; "weekly or monthly
+    trades a period before the first daily bar undo the proof of the listing", "only series a
+    marker proves are probed for older weekly or monthly trades", "a weekly row follows the same
+    proof, so an older monthly trade leaves its Century open", "a listing before 1970 stays -1
+    whatever its weekly or monthly bars, and is never probed", "a daily row whose wait marks move
+    re-queues its weekly and monthly rows, though its answer stays"),
     `custom-price-extremes` ("All-time levels a listing older than the lake can never have are
     disclosed, not awaited"), `scan` ("an additive rebuild keeps serving preset extremes to a strict
     scan"), and `SCANNER_INCEPTION_REFRESH_TEST_DATABASE_URL=… npm test`, which runs
@@ -384,7 +404,9 @@ for "consolidation" finds it).
     snapshot alone, for stocks and indices; a verified history start queues only when the start
     moves; candle bookkeeping, other intervals and other venues queue nothing; a claimed series is
     raised again, as a new candle raises it; the worker's marker and stored-`FROMLISTING` reads and
-    its weekly and monthly queueing run against the real tables; a replay keeps the same trigger.
+    its weekly and monthly queueing run against the real tables (the stored answer includes whether
+    the row's VWAP waits on lake history); the period-bar probe returns only weekly and monthly bars
+    with volume before its bound; a replay keeps the same trigger.
     CI's scanner job runs this suite, and because the scanner's Postgres suites apply real
     migration files, a change under `infra/supabase/migrations/` also starts that job.
 
@@ -636,21 +658,21 @@ Service tests).
     key set (with `FROMLISTING`). `vwap-snapshot.test.mts` also checks the chart engine and the
     writer restart Earnings on the same weekly and monthly bar.
   - The completeness rule: a tail counts as the whole history, so its first bar opens every VWAP
-    period (`isCompleteVwapHistory`), only when it is everything stored and the daily series
-    reaches inception. Everything stored is `isWholeStoredVwapHistory`: always on 1d; on 1w/1M a
-    tail shorter than its read limit whose first bar falls in the first daily bar's week or month
-    (a series that starts before the daily one, as ^GSPC's 1w does on the local lake, does not
-    count); never on intraday, which the provider's retention cuts. Where the tail is everything
-    stored and only the inception proof is missing (`markHistoryWaits`), the snapshot marks the
-    latest bar, and the bar before it, wherever that bar's period opens at or before the first
-    bar. Earnings marks only the latest bar, and only when its release is on or before the first
-    bar. Intraday rows and a weekly or monthly read cut by its limit get no marks.
-    Cases: in `vwap-snapshot.test.mts`, "a tail the lake can still extend marks the bars whose
-    period its first bar cuts"; in `snapshot-worker.test.mts`, "a daily history the lake has not
-    proven to start at the listing has no All-time levels", "a weekly tail is the whole history
-    only while the daily one reaches the listing"; in `scan.test.mts`, "a computed row whose anchor
-    waits on lake history is incomplete, not unmatched", "a cross waits on lake history when the
-    bar before has no value".
+    period (`isCompleteVwapHistory`), only when it is everything stored and the daily series reaches
+    inception (which older weekly or monthly trades disprove). Everything stored is
+    `isWholeStoredVwapHistory`: always on 1d; on 1w/1M a tail shorter than its read limit whose
+    first bar falls in the first daily bar's week or month (a series that starts before the daily
+    one, as ^GSPC's 1w does on the local lake, does not count); never on intraday, which the
+    provider's retention cuts. Where the tail is everything stored and only the inception proof is
+    missing (`markHistoryWaits`), the snapshot marks the latest bar, and the bar before it, wherever
+    that bar's period opens at or before the first bar. Earnings marks only the latest bar, and only
+    when its release is on or before the first bar. Intraday rows and a weekly or monthly read cut
+    by its limit get no marks. Cases: in `vwap-snapshot.test.mts`, "a tail the lake can still extend
+    marks the bars whose period its first bar cuts"; in `snapshot-worker.test.mts`, "a daily history
+    the lake has not proven to start at the listing has no All-time levels", "a weekly tail is the
+    whole history only while the daily one reaches the listing"; in `scan.test.mts`, "a computed row
+    whose anchor waits on lake history is incomplete, not unmatched", "a cross waits on lake history
+    when the bar before has no value".
   - Migration 054 re-queues a series' 1d snapshot when its marker changes, and the snapshot worker
     re-queues its 1w and 1M snapshots when the daily `FROMLISTING` answer moves (in
     `snapshot-worker.test.mts`: "a daily answer that moves re-queues the weekly and monthly rows
@@ -660,16 +682,18 @@ Service tests).
     passes `vwapOptions` and rejects bad ones).
   - `services/data-quality` `scanner-audit` tests count `VWAPOK` as a readiness marker.
 - **Live parity:** run the local scanner service (see [data-quality operations](data-quality.md)),
-  let the snapshot worker rebuild rows to `scanner-v14` or later, then compare `POST /scan` result sets
-  with values recomputed from the lake's candles. A daily row from before `scanner-v14` may hold
-  Decade, Century or Year values accumulated from a shallow series' first stored bar, which are
-  wrong. Decade and Century depend on how far the lake's daily history reaches and on the marker:
-  on a daily row, a calendar period that opens at or before the first stored bar has a value only
-  when the history reaches inception (`FROMLISTING` 1). At 0 or -1 that bar carries its
-  `VWAPWAIT@<…>` mark and a chip on it waits on the lake. A -1 row is marked too: a deeper history,
-  back to 1970 at most, can still reach a Decade or Century opening. It is not marked once the walk
-  verified the provider has nothing before its first stored bar (`history_start_time`), because no
-  history will arrive. The local lake starts most daily series in 2021.
+  let the snapshot worker rebuild rows to `scanner-v14` or later, then compare `POST /scan` result
+  sets with values recomputed from the lake's candles. A daily row from before `scanner-v14` may
+  hold Decade, Century or Year values accumulated from a shallow series' first stored bar, which are
+  wrong. Decade and Century depend on how far the lake's daily history reaches and on the marker: on
+  a daily row, a calendar period that opens at or before the first stored bar has a value only when
+  the history reaches inception (`FROMLISTING` 1). At 0 or -1 that bar carries its `VWAPWAIT@<…>`
+  mark and a chip on it waits on the lake. A -1 row is marked too: a deeper history, back to 1970 at
+  most, can still reach a Decade or Century opening. It is not marked once the walk verified that
+  Yahoo's daily endpoint has nothing before its first stored bar (`history_start_time`), because no
+  daily history will arrive: a pre-1970 listing, or one whose weekly or monthly bars trade earlier
+  (snapshot-worker: "weekly or monthly trades a period before the first daily bar undo the proof of
+  the listing"). The local lake starts most daily series in 2021.
 - **Theme and width:** check the dialog in dark and light and at 390px; the gallery reference is
   `design/gallery/components/scanner-vwap-editor.html`.
 

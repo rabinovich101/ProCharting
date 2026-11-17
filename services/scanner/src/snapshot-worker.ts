@@ -17,11 +17,13 @@ import {
   selectCandleExtremes,
   selectCandleTails,
   selectFirstDailyCandleTimes,
+  selectFirstTradedPeriodBars,
   selectLatestEarningsTimes,
   selectListingInceptionMarkers,
   selectStoredFromListing,
   enqueueListingDependents,
   upsertSnapshotRows,
+  waitsOnLakeHistory,
   type ClaimedSeries,
   type Db,
   type SeriesKey,
@@ -32,6 +34,7 @@ import { CancellableSleep } from './cancellable-sleep.ts';
 import { selectScannerUsSessionSymbols } from './candlestick-timeframes.ts';
 import { DERIVED_SNAPSHOT_INTERVALS, type Interval, type Venue } from './intervals.ts';
 import {
+  NO_FIRST_TRADED_PERIOD_BARS,
   NO_LISTING_INCEPTION_MARKER,
   listingPredatesLake,
   reachesListingInception,
@@ -326,18 +329,43 @@ export const drainSnapshotQueue = async (
       const inceptionMarkers = readValue(reads[5]);
       const storedFromListing = readValue(reads[6]);
       signal?.throwIfAborted();
+      // The daily series' first stored candle: the unlimited daily tail's own first bar, or the
+      // probe a weekly or monthly row makes. A folded session bar is appended, never first.
+      const firstDailyTimes = new Map<string, number>();
+      for (const entry of series) {
+        const time =
+          unit.interval === '1d' ? entry.candles[0]?.time : dailyStarts?.get(entry.symbol);
+        if (time !== undefined) firstDailyTimes.set(entry.symbol, time);
+      }
+      // An older weekly or monthly trade can only overturn a marker's proof, so only the series a
+      // marker proves are probed for one: after the tail read, which holds a daily row's first bar.
+      const markerProvenStarts = new Map(
+        [...firstDailyTimes].filter(
+          ([symbol, time]) =>
+            inceptionMarkers !== undefined &&
+            reachesListingInception(
+              time,
+              inceptionMarkers.get(symbol) ?? NO_LISTING_INCEPTION_MARKER,
+              NO_FIRST_TRADED_PERIOD_BARS,
+            ),
+        ),
+      );
+      const tradedPeriodBars = await selectFirstTradedPeriodBars(db, unit.venue, markerProvenStarts);
+      signal?.throwIfAborted();
       const rows: SnapshotRow[] = [];
       for (const entry of series) {
         const usSession = usSessionSymbols?.has(entry.symbol) ?? false;
         const marker = inceptionMarkers?.get(entry.symbol) ?? NO_LISTING_INCEPTION_MARKER;
-        // The daily series' first stored candle: the unlimited daily tail's own first bar, or the
-        // probe a weekly or monthly row makes. A folded session bar is appended, never first.
-        const firstDailyTime =
-          unit.interval === '1d' ? entry.candles[0]?.time : dailyStarts?.get(entry.symbol);
-        const dailyReachesListing = reachesListingInception(firstDailyTime, marker);
-        // The walk verified the provider has nothing earlier. Only a listing before 1970 can then
-        // still miss inception, and no history will ever arrive for it.
-        const providerHasNoEarlierHistory =
+        const firstDailyTime = firstDailyTimes.get(entry.symbol);
+        const dailyReachesListing = reachesListingInception(
+          firstDailyTime,
+          marker,
+          tradedPeriodBars.get(entry.symbol) ?? NO_FIRST_TRADED_PERIOD_BARS,
+        );
+        // The walk verified that Yahoo's daily endpoint has nothing earlier, so no daily history
+        // will arrive. A listing before 1970, or one whose weekly or monthly bars traded earlier,
+        // then misses inception for good.
+        const providerHasNoEarlierDailyBars =
           firstDailyTime !== undefined && firstDailyTime === marker.historyStartTime;
         const wholeStored = isWholeStoredVwapHistory(
           unit.interval,
@@ -359,7 +387,7 @@ export const drainSnapshotQueue = async (
           usSession,
           isCompleteVwapHistory: wholeStored && dailyReachesListing,
           vwapHistoryWaitsOnLake:
-            wholeStored && !dailyReachesListing && !providerHasNoEarlierHistory,
+            wholeStored && !dailyReachesListing && !providerHasNoEarlierDailyBars,
           listingPredatesLake: unit.interval === '1d' && listingPredatesLake(marker),
           earningsTime: earningsTimes?.get(entry.symbol),
           trendlineOptions,
@@ -420,12 +448,18 @@ export const drainSnapshotQueue = async (
         summary.written += written;
       }
       if (storedFromListing) {
+        // The answer also moves when only the wait marks do: a walk that verifies a start which
+        // older weekly or monthly trades disprove keeps `FROMLISTING` at 0 and drops the marks.
         const moved = rows
-          .filter(
-            (row) =>
-              row.interval === '1d' &&
-              storedFromListing.get(row.symbol) !== row.values[SCANNER_FROM_LISTING_KEY],
-          )
+          .filter((row) => {
+            if (row.interval !== '1d') return false;
+            const stored = storedFromListing.get(row.symbol);
+            return (
+              stored === undefined ||
+              stored.fromListing !== row.values[SCANNER_FROM_LISTING_KEY] ||
+              stored.waitsOnHistory !== waitsOnLakeHistory(row.values)
+            );
+          })
           .map((row) => row.symbol);
         await enqueueListingDependents(db, unit.venue, moved);
       }

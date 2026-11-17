@@ -501,12 +501,16 @@ series under A-B hold older candles below it (2026-11-14). Migration 053 adds th
   mode when a `1d` window is empty at the provider and in storage and that candle lies in the window
   the walk verified on its previous step. A first candle below the empty window is a cluster the
   provider does not serve. One above the window above was stored after the walk passed its dates,
-  perhaps from a later depth than the listing. Daily only: an 819-day window rules out a trading
-  halt, intraday windows do not. Each boundary pass rewrites it, so it follows the current first
-  candle. Since #727 each history step records the candle its window vouches for
-  (`details.markableFirstTime`): the provider's first valid row there, when nothing is stored
-  before it and no invalid row with a price precedes it. A stock's window reaching below SIP's
-  first daily session vouches for a SIP-era first row only when Yahoo serves rows in it (Yahoo
+  perhaps from a later depth than the listing. Daily only, because intraday windows are too short to
+  tell a listing's start from a pause. Even an empty 819-day window proves only that Yahoo's daily
+  endpoint has nothing older, not that no price is older: a run of null daily bars can be longer
+  (SGTSF: 2,021 days, 2019-02-13 to 2024-08-26), and below a thin listing's late daily coverage
+  Yahoo's monthly endpoint still serves trades (IHRPF: monthly bars from 2022-11, daily from
+  2026-01-02). The reader contract below checks for those. Each boundary pass rewrites it, so it
+  follows the current first candle. Since #727 each history step records the candle its window
+  vouches for (`details.markableFirstTime`): the provider's first valid row there, when nothing is
+  stored before it and no invalid row with a price precedes it. A stock's window reaching below
+  SIP's first daily session vouches for a SIP-era first row only when Yahoo serves rows in it (Yahoo
   serves LEG only from 2026-07-17). The next step, if its window is empty at the provider and in
   storage (or holds only no-trade placeholders, volume 0 and a zero price), marks exactly that
   candle, and only while it is still the series' first stored one. A window the provider answers
@@ -521,30 +525,66 @@ candles the lake stores. Six are stored shallower than their listing: their walk
 stuck.
 
 **Reader contract.** A series' stored history *reaches inception* when its first stored candle
-equals `history_start_time`, or lies within one day of `first_trade_time` on either side. Read the
-first stored candle with a primary-key probe (`order by time limit 1`), never `oldest_time`.
+equals `history_start_time`, or lies within one day of `first_trade_time` on either side, and no
+`1w` or `1M` bar with volume that the lake holds traded before that candle. Read the
+first stored candle with a primary-key probe (`order by time limit 1`), never `oldest_time`, and
+the period bars with probes bounded by it (`selectFirstTradedPeriodBars`, `listing-inception.ts`).
 
+- Older weekly or monthly trades outrank both markers. Yahoo serves them below the first daily bar
+  it serves and below the first trade it claims (EMETD and SPQS have a first trade that agrees with
+  their daily start, and earlier weekly or monthly trades). A bar with no volume is a placeholder
+  and counts for nothing.
+- Traded before it (`periodBarsPredateDaily`) means a weekly bar keyed seven days or more before the
+  candle, or a monthly bar from an earlier month. A weekly bar's trades lie before its key plus
+  seven days, whatever weekday the key is: the lake keys weeks at local Monday midnight (Sunday in
+  New York for an exchange east of it), weeks on Yahoo's 1 January grid at the year's first weekday
+  (#655; the stored rows still await repair), and a thin name's anchorless rows at its last trade
+  (AIIOW). An ISO-week comparison would misread the grid. Months differ in length, and a thin
+  listing's monthly bar is keyed at its lone print (HYPAF, 2026-08-17 20:00Z), so months compare as
+  calendar months, in New York's calendar after moving the bar's key one day on and the candle's key
+  12 hours on. Bars are keyed at local midnight on the month's first day (^KS11's December 1996 bar
+  at 30 November 15:00Z) and daily candles at the session's local open, so the moved keys land on
+  the month's first day (or the day after) and on the session's own date, for every exchange from
+  UTC-6 to UTC+13.
+- Other forms counted on the same rows: a 31-day margin for months misses SHLFF (one print on
+  2026-08-25, daily bars from 2026-09-22), and a plain New York calendar flags ^KS11 and BTC-USD
+  (keyed at 00:00Z). Known misses: a monthly print keyed on a month's last day when the daily
+  history starts in the next month, a non-US daily candle keyed at local midnight on a month's first
+  day, and a weekly row keyed at its last trade (an anchorless thin name's) less than seven days
+  before the candle, unless that trade falls in an earlier month.
+- On 2026-11-17 the check flagged 169 of the 14,510 daily rows at `FROMLISTING` 1 (read-only), all
+  with a verified start: 163 whose Yahoo first trade is years earlier (SGTSF, PXSTF, MBAY, IHRPF)
+  and 6 whose first trade agrees (EMETD, SPQS, PNXPF, HYPAF, JXADF, SHLFF). No index.
 - A series that reaches inception and has no stored candle at or before a window's opening instant
   is younger than the window: ineligible, excluded and disclosed.
 - Any other series without such a candle is *incomplete*: never deepened, stale, without either
-  marker, or with a stale `history_start_time` (it no longer equals the first stored candle).
+  marker, with a stale `history_start_time` (it no longer equals the first stored candle), or with
+  weekly or monthly trades older than its daily history.
 - `All`, and a VWAP period that opens at or before the first stored candle, are complete only for
   a series that reaches inception. A listing older than the lake's first storable candle
   (`time > 0`; ^GSPC lists in 1928) never reaches it.
 
-**Scanner.** The scanner applies the contract to price windows (New high, New low, Price range)
-and All-time levels ([scanner-engine.md](scanner-engine.md#price-extremes-and-performance-columns))
-and to anchored VWAP ([indicators.md](indicators.md#scanner-vwap-filter)). Each daily snapshot row
+**Scanner.** The scanner applies the contract to price windows (New high, New low, Price range) and
+All-time levels ([scanner-engine.md](scanner-engine.md#price-extremes-and-performance-columns)) and
+to anchored VWAP ([indicators.md](indicators.md#scanner-vwap-filter)). Each daily snapshot row
 stores the answer as `FROMLISTING`: 1 when its history reaches inception, 0 when the lake has not
-proven it yet, -1 when it never can (negative `first_trade_time`). A marker write changes no
+proven it yet, -1 when it never can (negative `first_trade_time`). A row whose weekly or monthly
+bars trade earlier than its daily history stays at 0, for good once the walk verified its start,
+because Yahoo's daily endpoint has nothing older. Scans count it incomplete, so a strict All-time
+scan refuses while it is a candidate; whether to disclose it instead, as a -1 row is, is open in
+todo.md. The snapshot reads the period bars of the series a marker proves when it computes a daily,
+weekly or monthly row. A `1w` or `1M` candle write queues only that row, so a daily row sees older
+period bars at its next refresh (a new daily candle or a marker change). A marker write changes no
 candle, so the `market_candles` triggers (021) do not fire for it. Migration 054's trigger on
 `market_ingestion_state` queues only the symbol's `1d` snapshot when a stock or index `1d` marker
 value changes: one row, so it cannot wait on the scanner's batch delete in a lock cycle. The
 snapshot worker queues the `1w` and `1M` rows. Before a daily recompute it reads each symbol's
-stored `FROMLISTING` (`selectStoredFromListing`); when the new value differs, or the old row lacks
-the key, it queues that symbol's weekly and monthly series that have a `market_ingestion_state`
-row (`enqueueListingDependents`). That also covers a daily history deepened by candle writes,
-which changes no marker.
+stored `FROMLISTING` and whether that row's VWAP waits on lake history (`selectStoredFromListing`).
+When either differs from the new row, or the old row lacks the key, it queues that symbol's weekly
+and monthly series that have a `market_ingestion_state` row (`enqueueListingDependents`). That also
+covers a daily history deepened by candle writes, which changes no marker, and a walk that verifies
+a start older period bars disprove, which moves only the wait marks: the answer stays 0, and the
+daily endpoint will add nothing.
 
 **Population.** No backfill script. `first_trade_time` fills on the first nightly sweep (stocks) and
 the tail audits (indices). On 2026-11-14 the `1d` history walks of 4,332 of the 4,435 stock series

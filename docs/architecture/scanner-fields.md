@@ -250,18 +250,19 @@ Trend Line fields in [auto-trend-lines.md](auto-trend-lines.md).
   Their window is a calendar period, never the scan's timeframe: `52W`, `1M`, `3M`, `6M`, `All`
   (precomputed on the daily row) or a count with `D`/`W`/`M`/`Y` (read per scan); a chip naming
   none reads `52W`. Engine side: [scanner-engine.md](scanner-engine.md#price-extremes-and-performance-columns).
-- A listing younger than the window has no reading for it. It never matches and is not
-  "incomplete": the scan leaves it out of `localSeries`, says so in a notice ("N of M candidates
-  listed after the 30D window opened, so these conditions cannot match them."), and an export or
-  `scan_market` succeeds without it. A series counts as young only when it has no stored daily
-  candle at or before the window's opening, is current (its newest stored candle is the row's own
-  bar, or a session bar folds over it), and its stored daily history reaches inception by the
-  lake's [listing inception marker](market-data-lake.md#listing-inception-marker): its first stored
-  candle equals `history_start_time`, or lies within a day of `first_trade_time` either side. A
-  listing from before 1970 never reaches it. Every other series without a reading is incomplete,
-  and those strict calls refuse it: one whose latest daily bar is stale or missing, one not computed
-  yet, a long-listed series the lake never deepened, one with no marker or a stale
-  `history_start_time`, and a pre-1970 listing.
+- A listing younger than the window has no reading for it. It never matches and is not "incomplete":
+  the scan leaves it out of `localSeries`, says so in a notice ("N of M candidates listed after the
+  30D window opened, so these conditions cannot match them."), and an export or `scan_market`
+  succeeds without it. A series counts as young only when it has no stored daily candle at or before
+  the window's opening, is current (its newest stored candle is the row's own bar, or a session bar
+  folds over it), and its stored daily history reaches inception by the lake's [listing inception
+  marker](market-data-lake.md#listing-inception-marker): its first stored candle equals
+  `history_start_time`, or lies within a day of `first_trade_time` either side, and no weekly or
+  monthly bar with volume traded before it. A listing from before 1970 never reaches it. Every other
+  series without a reading is incomplete, and those strict calls refuse it: one whose latest daily
+  bar is stale or missing, one not computed yet, a long-listed series the lake never deepened, one
+  with no marker or a stale `history_start_time`, one whose weekly or monthly bars trade before its
+  daily history, and a pre-1970 listing.
 - The snapshot writes the `All` levels only for a daily series that reaches inception, so never for
   a pre-1970 listing. The daily row's `FROMLISTING`, a base column every scan row carries
   (`BASE_TECHNICAL_COLUMNS`), holds the answer: 1 when its stored history reaches inception, 0 when
