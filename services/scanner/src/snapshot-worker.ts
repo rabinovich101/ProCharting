@@ -412,8 +412,8 @@ export const drainSnapshotQueue = async (
           previousValues: computed.previousValues,
         });
         const key = { venue: unit.venue, symbol: entry.symbol, interval: unit.interval };
-        // Too little history to describe anything. Removing the row is deliberate: a stale snapshot
-        // for a delisted or emptied series would keep answering scans with numbers nothing backs.
+        // No stored candle to describe, so the row goes. A series that stopped keeps its row at its
+        // last bar instead, and scans leave it out (`SCANNER_INACTIVE_AFTER_MS` in scan.ts).
         if (metrics) rows.push(toRow(key, metrics));
         else gone.push(key);
         if (twoHourSets) {

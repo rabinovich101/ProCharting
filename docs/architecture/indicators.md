@@ -358,7 +358,9 @@ that conjunction crosses from false to true; a sell marker occurs when close cro
 0.9 times SMA150. These are independent indicator events, not a position ledger. A recent buy
 does not establish that the setup still holds or that a later sell has not occurred. Signal age
 uses the current scan time, so an inactive symbol cannot keep an old event inside a recent window.
-This does not determine listing status or impose a separate quote-age cutoff.
+This does not determine listing status. Separately, every scan leaves out a row whose last bar is
+more than 14 days before the snapshot's session
+([scanner-engine.md](scanner-engine.md#inactive-listings)).
 
 ## Volume footprint, session volume profile and TPO
 

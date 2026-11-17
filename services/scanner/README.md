@@ -119,8 +119,10 @@ line takes about a second. It runs on a worker-thread pool (`SCANNER_SNAPSHOT_CP
 the event loop that serves scans, `/health` and the leadership heartbeat. Candle reads, row writes
 and queue bookkeeping stay on the main thread.
 
-A series with too little history has its snapshot row deleted rather than left stale: a delisted
-symbol must stop answering scans, not keep answering with numbers nothing backs.
+A series with no stored candle has its snapshot row deleted. A series that stopped trading keeps its
+row at its last bar; scans leave out any row whose last bar is more than 14 days before the
+snapshot's session (`SCANNER_INACTIVE_AFTER_MS` in `src/scan.ts`), unless 100 rows share that
+bar (a stalled refresh), so a delisted symbol stops answering.
 
 ## Intervals
 

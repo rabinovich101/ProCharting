@@ -137,6 +137,7 @@ export interface ScanOptions {
 }
 
 export interface ScanCoverage {
+  /** Rows the scan answered from: the snapshot without its inactive listings. */
   universe: number;
   matched: number;
   asOf: number | null;
@@ -468,6 +469,73 @@ export const clearScannerRowCache = (): void => {
   inFlightBaseRows.clear();
   inFlightWatermarks.clear();
   clearScannerCustomExtremeCache();
+};
+
+/**
+ * How far a row's last bar may trail the snapshot's session before scans stop answering from it.
+ *
+ * The snapshot keeps a row for every series the lake holds, and every window opens from the row's
+ * own last bar, so a delisted stock answered every scan from its final weeks: a take-private
+ * pinned to its deal price read as a tight consolidation for years. Two weeks covers the longest
+ * scheduled closures abroad (Lunar New Year shuts Shanghai and Taipei for more than a week) and, in
+ * the US, a four-day closure plus a week of nightly runs that fail or stop early.
+ */
+export const SCANNER_INACTIVE_AFTER_MS = 14 * 86_400_000;
+
+/**
+ * How many rows sharing one old `as_of` make it a stalled refresh rather than delistings. Listings
+ * stop a few to a session: on 2026-11-17 no old `as_of` held more than 40 rows. A stalled refresh
+ * leaves thousands on one session, and its catch-up moves them a symbol at a time; without this,
+ * once the caught-up rows outnumbered the rest, every listing the run had not reached would leave
+ * scans that still read as complete.
+ */
+export const SCANNER_STALLED_SESSION_MIN_ROWS = 100;
+
+/**
+ * The session the snapshot is at: the `as_of` most rows share, the later one on a tie, which is
+ * the rule `selectSnapshotCoverage` reports for `/coverage`. Not the newest row: charted series,
+ * foreign listings and calendar-day keys run ahead of the bulk, and after a missed nightly run only
+ * they advance, so the newest row would retire every stock nobody charts.
+ */
+const snapshotSessionAsOf = (rowCountByAsOf: ReadonlyMap<number, number>): number | null => {
+  let session: number | null = null;
+  let sessionRowCount = 0;
+  for (const [asOf, count] of rowCountByAsOf) {
+    const isLaterTie = count === sessionRowCount && session !== null && asOf > session;
+    if (count > sessionRowCount || isLaterTie) {
+      session = asOf;
+      sessionRowCount = count;
+    }
+  }
+  return session;
+};
+
+/**
+ * The rows a scan answers from: the snapshot without the listings whose last bar trails its
+ * session by more than `SCANNER_INACTIVE_AFTER_MS`, unless `SCANNER_STALLED_SESSION_MIN_ROWS` rows
+ * share that bar. A listing that trades again returns with its next snapshot. Filtered per scan
+ * rather than in the cached set, because the delta read that patches the cache returns only
+ * rewritten rows and a row ages past the cutoff without being rewritten. The session is clamped to
+ * the scan's clock, so a future-dated key cannot move the cutoff forward.
+ */
+const withoutInactiveListings = (
+  rows: readonly ScannerRow[],
+  scanTime: number,
+): readonly ScannerRow[] => {
+  const rowCountByAsOf = new Map<number, number>();
+  for (const row of rows) {
+    if (row.asOf === undefined) continue;
+    rowCountByAsOf.set(row.asOf, (rowCountByAsOf.get(row.asOf) ?? 0) + 1);
+  }
+  const session = snapshotSessionAsOf(rowCountByAsOf);
+  if (session === null) return rows;
+  const cutoff = Math.min(session, scanTime) - SCANNER_INACTIVE_AFTER_MS;
+  return rows.filter(
+    (row) =>
+      row.asOf === undefined ||
+      row.asOf >= cutoff ||
+      (rowCountByAsOf.get(row.asOf) ?? 0) >= SCANNER_STALLED_SESSION_MIN_ROWS,
+  );
 };
 
 const mergeTechnicals = (
@@ -940,11 +1008,12 @@ export const runScan = async (
       'The scanner snapshot is empty. The market-data lake has no settled candles for this venue yet.',
     );
   }
+  const activeRows = withoutInactiveListings(base.rows, scanTime);
 
   // Completeness belongs to this exact row set. A newer queue count must not mark cached rows
   // complete while the worker is replacing their missing or older-version snapshots.
   if (base.missing > 0) {
-    const message = `The scanner is rebuilding: ${base.rows.length} symbols are available and ${base.missing} are awaiting snapshots. Results are incomplete until the refresh finishes.`;
+    const message = `The scanner is rebuilding: ${activeRows.length} symbols are available and ${base.missing} are awaiting snapshots. Results are incomplete until the refresh finishes.`;
     if (options.strict) throw new ScanUnavailableError(message);
     warnings.push(message);
   }
@@ -1094,7 +1163,7 @@ export const runScan = async (
     warnings.push(`Fundamental data is ${minutes} minute${minutes === 1 ? '' : 's'} old.`);
   }
 
-  const rows = mergeTechnicals(base.rows, technicals.bySymbol);
+  const rows = mergeTechnicals(activeRows, technicals.bySymbol);
 
   const candlestickFilters = (query.fieldFilters ?? []).filter(
     (filter) => filter.field === 'candlestickPattern' && isScannerFieldFilterActive(filter),
@@ -1510,7 +1579,7 @@ export const runScan = async (
     updatedAt: Date.now(),
     warnings,
     coverage: {
-      universe: base.rows.length,
+      universe: activeRows.length,
       matched: result.total,
       asOf: base.asOf,
       fundamentals: {
