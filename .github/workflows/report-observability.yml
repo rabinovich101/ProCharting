@@ -10,6 +10,7 @@ on:
         Publish Kubernetes Images,
         Maintain Daily Market Data,
         Scanner availability,
+        Domain registration,
         CI runner,
       ]
     types: [completed]

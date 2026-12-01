@@ -1,0 +1,65 @@
+name: Domain registration
+
+on:
+  # Two attempts a day: GitHub drops many scheduled runs, and the first alert comes 30 days early.
+  schedule:
+    - cron: '37 4,16 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Print the decision and write no issue
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - '.github/workflows/domain-registration.yml'
+      - 'scripts/domain-registration-monitor.mjs'
+      - 'scripts/tests/domain-registration-monitor.test.mjs'
+      - 'scripts/tests/fixtures/rdap-thefiscalwire-com-expired.json'
+
+permissions:
+  contents: read
+
+# Serialize incident changes, including manual runs.
+concurrency:
+  group: domain-registration-${{ github.event_name == 'pull_request' && github.ref || 'production' }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 22
+      - run: node --test scripts/tests/domain-registration-monitor.test.mjs
+
+  monitor:
+    if: github.event_name != 'pull_request'
+    # Reads the registry (rdap.verisign.com), never our own domain, so it works while the domain is down.
+    runs-on: procharts-ci
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 22
+      - name: Check the registration and reconcile its incident
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          DOMAIN_REGISTRATION_DOMAIN: ${{ vars.DOMAIN_REGISTRATION_DOMAIN }}
+          DOMAIN_REGISTRATION_NAMESERVERS: ${{ vars.DOMAIN_REGISTRATION_NAMESERVERS }}
+          # The @-mention in each stage comment is what emails the assignee.
+          DOMAIN_REGISTRATION_ASSIGNEE: ${{ vars.DOMAIN_REGISTRATION_ASSIGNEE || github.repository_owner }}
+          DOMAIN_REGISTRATION_DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
+        run: node scripts/domain-registration-monitor.mjs

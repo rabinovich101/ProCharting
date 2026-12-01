@@ -236,6 +236,7 @@ jobs:
         bash scripts/tests/github-runner-scanner-dispatch.test.sh
         node --test scripts/tests/ci-runner-budget.test.mjs
         node --test scripts/tests/outage-monitor.test.mjs
+        node --test scripts/tests/domain-registration-monitor.test.mjs
 
     - name: Build production market-data image
       run: docker build --tag procharting-market-data:ci -f services/market-data/Dockerfile .

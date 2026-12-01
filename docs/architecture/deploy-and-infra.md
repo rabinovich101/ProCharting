@@ -325,6 +325,63 @@ Limits:
   the way an outside client's request does, and Cloudflare answers any client 530 then.
   `global_fetch_strictly_public` only matters for a zone the Worker is routed on; it is kept so
   that a future route cannot make the probes skip the tunnel.
+- Whether its probes would see a delegation loss is unverified. When `thefiscalwire.com` expired
+  on 2026-12-01, Cloudflare's edge kept serving both sites to any client that reached it (see
+  "Domain registration" below), and a Worker's subrequest may reach the edge the same way. The
+  domain registration monitor reads the registry instead.
+
+### Domain registration
+
+Both sites live under `thefiscalwire.com`, registered at Namecheap on 2025-12-01 15:04:51Z for one
+year at a time, so it expires every 1 December. The registry delegates it to Cloudflare's
+`ben.ns.cloudflare.com` and `itzel.ns.cloudflare.com`. An expired registration or a changed
+delegation takes both sites down while every server stays healthy. Owner steps, symptoms and the
+Cloudflare deadlines: [docs/runbooks/domain-expiry.md](../runbooks/domain-expiry.md).
+
+Incident, 2026-12-01 (UTC):
+- **15:04:51.** The registration expired.
+- **15:19:49.** The registry's "last changed" time. Namecheap replaced the delegation with its
+  parking pair `dns101/dns102.registrar-servers.com`, which answer `ns1/ns2.lander.d.parity.domains`
+  and serve a parking page. TLS to both sites failed from then on.
+- **19:17.** Read by hand, the registry record still showed expiration 2026-12-01T15:04:51Z and
+  `client transfer prohibited`. `curl --resolve` to Cloudflare's edge (104.21.1.1) got 200 from
+  `/api/ready` and `/api/health`, so nothing on our side had failed.
+- **Why no alert.** No check read the registration or the delegation. The outage Worker is not
+  deployed. GitHub created no scheduled scanner monitor run between 03:58Z and 19:27Z, and the
+  VM 104 dispatch timer is not installed. Workflow-failure reports go to `PROCHARTS_TELEMETRY_URL`,
+  which is on the same domain.
+
+`.github/workflows/domain-registration.yml` runs `scripts/domain-registration-monitor.mjs` on
+`procharts-ci` at 04:37Z and 16:37Z and on dispatch. GitHub drops many scheduled runs; with a
+30-day lead two attempts a day are enough.
+- **Source.** One GET to `https://rdap.verisign.com/com/v1/domain/<domain>` (15 s deadline). It
+  reads the `expiration` event and `nameservers[].ldhName`, compared with the expected pair
+  case-insensitively as a set. It never reads our own domain, so it works while the domain is
+  down.
+- **Healthy** needs both: more than 30 days to expiry and the expected nameservers. A renewed date
+  with the parking nameservers stays unhealthy.
+- **Unreadable** (network error, non-200, no expiration event or date, no nameservers) fails the
+  run and changes no issue: the registry is read before any GitHub call.
+- **Incident.** One issue by `github-actions[bot]`, found by its marker, assigned to
+  `DOMAIN_REGISTRATION_ASSIGNEE` or the repository owner. Stages are announced once each in a
+  comment that @-mentions the assignee: 30, 14, 7, 3 and 1 days left, expired, and delegation
+  changed. A run announces only a stage more severe than any already announced, so a first run
+  that finds the domain expired posts one comment. The stages already announced are read from
+  the issue's marker comments, open or closed, since the last "Recovered" comment, whose reset
+  marker ends an episode; the monitor keeps no other state. The body is rewritten when a stage is
+  announced or the registry's date or nameservers change.
+- **Close.** The first healthy check comments "Recovered" and closes the issue; the next year's
+  30-day stage reopens it. An issue closed by hand stays closed until a new stage is due (a more
+  severe expiry stage, or a delegation change not yet announced), which then reopens it once.
+  If the domain is healthy again while the issue is closed by hand, the "Recovered" comment is
+  posted on the closed issue so the next episode announces every stage again.
+- **Exit code.** A readable registry exits 0 even when unhealthy; the issue is the alert. A red
+  run means the registry or GitHub could not be read or written.
+- **Settings.** Repository variables `DOMAIN_REGISTRATION_DOMAIN` (a `.com` name; default
+  `thefiscalwire.com`) and `DOMAIN_REGISTRATION_NAMESERVERS` (default the Cloudflare pair), and a
+  `dry_run` dispatch input that prints the decision and writes nothing.
+- **Limits.** It runs on VM 104, so a VM 104 outage stops it. It checks one `.com` domain at
+  Verisign's RDAP service, not certificates or other domains.
 
 ### App gate and cutover
 
