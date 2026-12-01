@@ -867,6 +867,11 @@ needs production access or a live session to confirm.
   then confirm `workflow_dispatch` runs arrive about every 5 min and the next 08:00 reboot
   reopens and closes #636 within about 10 min. Source: Finish Codex's health-watch investigation (2026-10-06); Scanner monitor
   dispatch timer (2026-10-19).
+  Still not installed on 2026-12-01: GitHub created no scheduled run between 03:58Z and 19:27Z,
+  so the 2026-12-01 domain outage went unreported for over four hours.
+- [ ] Owner: turn on auto-renew for `thefiscalwire.com` at Namecheap, with a payment method that
+  will still be valid next December. The registration expired on 2026-12-01 and took both sites
+  down (docs/runbooks/domain-expiry.md). Source: Domain registration monitor (2026-12-01).
 - [x] Reuse the running observability collector when its image and rendered runtime env are
   unchanged, as deploy-vm.sh already does for scanner, data-quality and market-data.
   deploy-observability.sh swaps it on every Deploy VM run (63 runs from 10-06 to 10-19; about 6 in
@@ -8548,6 +8553,8 @@ Cloudflare 530 for about 8 h and nothing alerted. Evidence:
   finding.
 - [ ] Owner: create the GitHub App, `wrangler login` (scoped, keyring), store the key
   (infra/outage-monitor/README.md). Commit the client ID in `wrangler.jsonc` in a small PR.
+  Still not deployed on 2026-12-01, so the domain outage that day went unreported for over four
+  hours.
 - [ ] Deploy, check the first `wrangler tail` summary is `"ok":true`, and run the alert drill: a
   404 path opens an `[Outage drill]` issue, a healthy path closes it, then delete the drill Worker
   and the `.pem`. The user chose to merge first and deploy later, so until this is done the alert
@@ -20155,3 +20162,91 @@ that stopped between 2021 and September 2026. User: "Yes, fix it here". Branch
   - Not changed (low): the rebuild warning for precomputed extremes still counts every snapshot row.
     A version bump queues dead series in the same statement as all the others
     (`enqueueStaleSeries`), so they rebuild in the same wave.
+
+# Domain registration monitor (2026-12-01)
+
+## Ask
+
+`thefiscalwire.com` expired at Namecheap on 2026-12-01 15:04:51Z, and at 15:19:49Z the registry
+delegation moved to Namecheap's parking nameservers, so both sites failed TLS. Nothing alerted
+for over four hours. Build the early-warning check that reads the registry, with its runbook and
+docs, and open a PR. Renewing the domain is the owner's step, not this task.
+
+## Checklist
+
+- [x] Read `CLAUDE.md`, `docs/guidelines.md`, `.github/workflows/scanner-availability.yml`,
+  `scripts/scanner-availability-monitor.mjs`, its test, and "Outage monitoring" in
+  `docs/architecture/deploy-and-infra.md`.
+- [x] `scripts/domain-registration-monitor.mjs`: the check and its incident reconcile.
+- [x] `scripts/tests/domain-registration-monitor.test.mjs`, with a fixture of the real expired
+  RDAP answer.
+- [x] `.github/workflows/domain-registration.yml`.
+- [x] Wire the test into `ci.yml` next to the other `node --test scripts/tests/*.test.mjs` lines,
+  and add the new workflow's name to the `workflows:` list in `report-observability.yml`.
+- [x] `docs/runbooks/domain-expiry.md`.
+- [x] `docs/architecture/deploy-and-infra.md` and the `ARCHITECTURE.md` index.
+- [x] `todo.md`: this section with a Review, plus Open items.
+- [ ] Live dry run against the real domain; PR; CI green; report to the parent.
+
+## Review
+
+- **What it does.** `scripts/domain-registration-monitor.mjs` makes one GET to
+  `https://rdap.verisign.com/com/v1/domain/thefiscalwire.com` (15 s deadline, `redirect: 'error'`,
+  no token, no project User-Agent). Healthy needs more than 30 days to the `expiration` event and
+  the registry nameservers equal to `ben.ns.cloudflare.com,itzel.ns.cloudflare.com` as a
+  case-insensitive set. It then reconciles one GitHub issue, as the scanner monitor does.
+  `.github/workflows/domain-registration.yml` runs it on `procharts-ci` at 04:37Z and 16:37Z and
+  on dispatch (with a `dry_run` box); pull requests run only the unit test on `ubuntu-latest`.
+- **Choices.**
+  - Thresholds compare milliseconds: exactly 30 days left is unhealthy, 30 days plus 1 ms is
+    healthy. Days are shown rounded up, so "N days left" matches the stage named N.
+  - A run announces only an expiry stage more severe than every one already announced, plus
+    `delegation_changed` once. A first run that finds the domain expired posts one comment naming
+    `expired` and `delegation_changed`, not seven.
+  - Stage state lives in marker comments. A reset marker in the "Recovered" comment and in the
+    first comment after an open or reopen starts a new episode, so next year's 30-day stage
+    announces again on the same issue, also after a hand close. The issue is found only among
+    `github-actions[bot]` issues and stages only in its comments.
+  - Every stage comment @-mentions the assignee, including right after an open: a reopen sends no
+    assignment notification.
+  - An empty or missing nameserver list counts as unreadable and fails the run; it does not
+    alert as "delegation changed". The same goes for a missing or unparsable expiration date.
+  - A readable registry exits 0 even when unhealthy. The issue is the alert; a red run means the
+    check could not read the registry or write the issue. The scanner monitor exits 1 instead;
+    that is about 60 red runs over a 30-day warning here.
+  - Domain names are limited to `.com`, since the URL is Verisign's `.com` RDAP service.
+  - The GitHub client and the marker lookup (about 40 lines) are duplicated from the scanner
+    monitor rather than shared: its client is not exported and has its own User-Agent, and its
+    lookup has no author filter. The scanner monitor is unchanged.
+- **Evidence.**
+  - `node --test scripts/tests/domain-registration-monitor.test.mjs`: 15 pass. The neighbouring
+    `outage-monitor`, `scanner-availability-monitor` and `ci-runner-budget` tests: 59 pass.
+  - Mutations, each restored afterwards: dropping the nameserver condition fails 2 tests,
+    dropping the episode reset 1, `<=` to `<` 2, announcing every run 1, no reset on reopen 1, a
+    case-sensitive compare 3.
+  - Live dry run at 2026-12-01T19:27Z, reading the real issue list with a user token:
+
+    ```
+    Domain thefiscalwire.com: needs attention.
+    Expiration: 2026-12-01T15:04:51.000Z (already expired); stage: expired.
+    Nameservers: dns101.registrar-servers.com, dns102.registrar-servers.com; expected: ben.ns.cloudflare.com, itzel.ns.cloudflare.com; delegation_changed: true.
+    New stages: expired, delegation_changed.
+    Incident: dry run, would create.
+    ```
+
+    The domain was still expired, and the monitor reported expired and delegation changed.
+  - The fixture is the registry's answer fetched at 19:23Z (`last update of RDAP database`).
+- **Not verified.**
+  - The monitor job itself: the schedule and `workflow_dispatch` exist only once the file is on
+    `main`. Not run yet: the job on `procharts-ci`, reaching `rdap.verisign.com` from VM 104, the
+    issue write with the job's token, and the @-mention email.
+  - The first run after merge opens the issue if the domain is still expired or parked.
+  - Whether the registry's expiration date moves on its own after expiry was not observed.
+  - This change has no UI and no app behaviour, so Playwright and the `verify-procharting`
+    browser flow have nothing to exercise.
+
+## Open items
+
+- [ ] After merge, dispatch **Domain registration** with `dry_run`, then without it, and check
+  the job ran on `procharts-ci`, the summary matches the registry, and the issue and its first
+  stage comment exist (or that a healthy domain wrote nothing).

@@ -227,3 +227,25 @@ runs with event `workflow_dispatch`, and VM 104 administration.
    (`gh api repos/rabinovich101/ProCharting/issues/636/timeline`) in `todo.md`.
 5. A rejected token shows as a failed `procharts-ci-scanner-dispatch.service` with GitHub's
    message in its journal. Never paste the token into a browser, URL or log to test this.
+
+## Domain registration monitor
+
+Entry points: **Actions -> Domain registration** (`.github/workflows/domain-registration.yml`),
+`scripts/domain-registration-monitor.mjs`, repository variables `DOMAIN_REGISTRATION_DOMAIN`,
+`DOMAIN_REGISTRATION_NAMESERVERS`, `DOMAIN_REGISTRATION_ASSIGNEE`, and the issue
+`[Domain] thefiscalwire.com registration needs attention`. Runbook:
+`docs/runbooks/domain-expiry.md`.
+
+1. Run `node --test scripts/tests/domain-registration-monitor.test.mjs`. Against the registry's
+   real answer from 2026-12-01 (`scripts/tests/fixtures/rdap-thefiscalwire-com-expired.json`) and
+   a fake GitHub it covers each stage boundary, a far expiry with the parking nameservers staying
+   unhealthy, one comment per stage, recovery closing the issue, the yearly reopen, a hand-closed
+   issue, an unreadable registry answer touching no issue, and the dry run.
+2. Locally, with no token: `DOMAIN_REGISTRATION_DRY_RUN=1 node
+   scripts/domain-registration-monitor.mjs` prints the registry facts, the stages and the planned
+   action, and writes nothing. With `GITHUB_REPOSITORY` and `GITHUB_TOKEN` set it also reads the
+   existing issue and its comments.
+3. After merge, dispatch the workflow with `dry_run` ticked and read the job log: the job runs on
+   `procharts-ci` and prints the same summary. A dispatch without `dry_run` writes the issue.
+4. No browser flow applies: the monitor has no UI. Read the issue and its comments with
+   `gh issue view <n> --comments`.
