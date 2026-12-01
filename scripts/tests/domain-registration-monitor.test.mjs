@@ -323,14 +323,36 @@ test('the monitor walks every stage once, closes on renewal and reopens the next
   assert.ok(comments().at(-1).body.includes(EPISODE_RESET_MARKER));
   assert.equal((await run()).incident.action, 'none');
 
-  // A year later the same issue reopens and announces the 30-day stage again.
-  nowMs = Date.parse('2027-12-01T15:04:51Z') - 29 * DAY_MS;
+  // A year later the same issue reopens and announces every stage again, although last year's
+  // comments already carry each of these markers.
+  const nextExpiresMs = Date.parse('2027-12-01T15:04:51Z');
+  state.record = recordWith({ expiresAt: '2027-12-01T15:04:51Z', nameservers: EXPECTED });
+  nowMs = nextExpiresMs - 29 * DAY_MS;
   const nextYear = await run();
   assert.deepEqual(nextYear.incident, { action: 'reopened', number: 1 });
   assert.equal(state.issues.length, 1);
   assert.equal(state.issues[0].state, 'open');
   assert.ok(comments().at(-1).body.includes('stage=days_30'));
   assert.ok(comments().at(-1).body.startsWith('@owner '));
+  for (const [days, stage] of [
+    [14, 'days_14'],
+    [7, 'days_7'],
+    [3, 'days_3'],
+    [1, 'days_1'],
+    [0, 'expired'],
+  ]) {
+    nowMs = nextExpiresMs - days * DAY_MS;
+    const commentCount = comments().length;
+    assert.deepEqual((await run()).plan.newStages, [stage], `${stage} announces again next year`);
+    assert.equal(comments().length, commentCount + 1);
+    assert.ok(comments().at(-1).body.startsWith('@owner '));
+  }
+  // The registrar parks it again: delegation_changed was announced last year, and again now.
+  state.record = recordWith({
+    expiresAt: '2027-12-01T15:04:51Z',
+    nameservers: ['dns101.registrar-servers.com', 'dns102.registrar-servers.com'],
+  });
+  assert.deepEqual((await run()).plan.newStages, ['delegation_changed']);
 });
 
 test('a hand-closed incident reopens with a fresh episode', async () => {
