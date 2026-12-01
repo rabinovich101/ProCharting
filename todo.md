@@ -20205,7 +20205,9 @@ docs, and open a PR. Renewing the domain is the owner's step, not this task.
     `expired` and `delegation_changed`, not seven.
   - Stage state lives in marker comments. A reset marker in the "Recovered" comment and in the
     first comment after an open or reopen starts a new episode, so next year's 30-day stage
-    announces again on the same issue, also after a hand close. The issue is found only among
+    announces again on the same issue, also after a hand close. The parent session asked for
+    this scoping; the yearly test walks a full episode, recovers, and checks that every stage and
+    `delegation_changed` announce again. The issue is found only among
     `github-actions[bot]` issues and stages only in its comments.
   - Every stage comment @-mentions the assignee, including right after an open: a reopen sends no
     assignment notification.
@@ -20222,7 +20224,7 @@ docs, and open a PR. Renewing the domain is the owner's step, not this task.
   - `node --test scripts/tests/domain-registration-monitor.test.mjs`: 15 pass. The neighbouring
     `outage-monitor`, `scanner-availability-monitor` and `ci-runner-budget` tests: 59 pass.
   - Mutations, each restored afterwards: dropping the nameserver condition fails 2 tests,
-    dropping the episode reset 1, `<=` to `<` 2, announcing every run 1, no reset on reopen 1, a
+    dropping the episode reset 2, `<=` to `<` 2, announcing every run 1, no reset on reopen 1, a
     case-sensitive compare 3.
   - Live dry run at 2026-12-01T19:27Z, reading the real issue list with a user token:
 
