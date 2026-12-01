@@ -20186,7 +20186,8 @@ docs, and open a PR. Renewing the domain is the owner's step, not this task.
 - [x] `docs/runbooks/domain-expiry.md`.
 - [x] `docs/architecture/deploy-and-infra.md` and the `ARCHITECTURE.md` index.
 - [x] `todo.md`: this section with a Review, plus Open items.
-- [ ] Live dry run against the real domain; PR; CI green; report to the parent.
+- [x] Live dry run against the real domain; PR #741; CI green on `1626a336` (every job, including
+  `market-data`, which runs the new test, and the workflow's own `test`); report to the parent.
 
 ## Review
 
