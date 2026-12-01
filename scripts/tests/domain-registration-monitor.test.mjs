@@ -355,23 +355,64 @@ test('the monitor walks every stage once, closes on renewal and reopens the next
   assert.deepEqual((await run()).plan.newStages, ['delegation_changed']);
 });
 
-test('a hand-closed incident reopens with a fresh episode', async () => {
+test('a hand close is respected until the next stage, and an unseen recovery still resets', async () => {
   const { state, fetchImpl } = createFakeGitHub();
-  const env = { GITHUB_REPOSITORY: 'owner/repository', GITHUB_TOKEN: 'test-token' };
-  state.record = expiredRecord;
-  await runDomainMonitor({ env, fetchImpl, nowMs: () => EXPIRES_MS + DAY_MS, log: () => {} });
+  let nowMs = EXPIRES_MS - 30 * DAY_MS;
+  const run = () =>
+    runDomainMonitor({
+      env: {
+        GITHUB_REPOSITORY: 'owner/repository',
+        GITHUB_TOKEN: 'test-token',
+        DOMAIN_REGISTRATION_ASSIGNEE: 'owner',
+      },
+      fetchImpl,
+      nowMs: () => nowMs,
+      log: () => {},
+    });
+  const comments = () => state.comments.get(1) ?? [];
+  state.record = recordWith({ nameservers: EXPECTED });
+  assert.equal((await run()).incident.action, 'created');
+  const writesAfterCreate = state.writes.length;
+
+  // (1) The owner closes it by hand at 30 days: later runs in the same stage write nothing.
   state.issues[0].state = 'closed';
-  state.record = recordWith({ nameservers: EXPECTED, expiresAt: '2027-12-01T15:04:51Z' });
-  const nowMs = Date.parse('2027-12-01T15:04:51Z') - 20 * DAY_MS;
-  await runDomainMonitor({ env, fetchImpl, nowMs: () => nowMs, log: () => {} });
+  for (const step of [0.5, 1, 1.5, 2]) {
+    nowMs = EXPIRES_MS - (30 - step) * DAY_MS;
+    assert.equal((await run()).incident.action, 'none');
+  }
+  assert.equal(state.writes.length, writesAfterCreate);
+  assert.equal(state.issues[0].state, 'closed');
+
+  // (2) The 14-day stage reopens it once and announces only that stage.
+  nowMs = EXPIRES_MS - 14 * DAY_MS;
+  const reopened = await run();
+  assert.deepEqual(reopened.incident, { action: 'reopened', number: 1 });
+  assert.deepEqual(reopened.plan.newStages, ['days_14']);
   assert.equal(state.issues[0].state, 'open');
-  const reopenComment = state.comments.get(1).at(-1).body;
-  assert.ok(reopenComment.includes(EPISODE_RESET_MARKER));
-  assert.ok(reopenComment.includes('stage=days_30'));
-  assert.ok(!reopenComment.startsWith('@'), 'no assignee, no mention');
-  // The old episode's "expired" marker must not hide the 14-day stage.
-  await runDomainMonitor({ env, fetchImpl, nowMs: () => nowMs + 7 * DAY_MS, log: () => {} });
-  assert.ok(state.comments.get(1).at(-1).body.includes('stage=days_14'));
+  assert.ok(comments().at(-1).body.startsWith('@owner '));
+  assert.ok(!comments().at(-1).body.includes(EPISODE_RESET_MARKER), 'a reopen keeps the episode');
+  assert.equal((await run()).incident.action, 'unchanged');
+  assert.equal(comments().length, 2);
+
+  // (3) Closed by hand again, then renewed: one reset comment, and the issue stays closed.
+  state.issues[0].state = 'closed';
+  state.record = healthyRecord;
+  nowMs += DAY_MS;
+  assert.deepEqual((await run()).incident, { action: 'reset', number: 1 });
+  assert.equal(state.issues[0].state, 'closed');
+  assert.equal(comments().length, 3);
+  assert.ok(comments().at(-1).body.startsWith('Recovered at '));
+  assert.ok(comments().at(-1).body.includes(EPISODE_RESET_MARKER));
+  assert.equal(state.writes.at(-1).method, 'POST', 'no PATCH reopens or closes it');
+  assert.equal((await run()).incident.action, 'none');
+  assert.equal(comments().length, 3);
+
+  // The following year's 30-day stage reopens the issue and announces it.
+  nowMs = Date.parse('2027-12-01T15:04:51Z') - 30 * DAY_MS;
+  const nextYear = await run();
+  assert.deepEqual(nextYear.incident, { action: 'reopened', number: 1 });
+  assert.deepEqual(nextYear.plan.newStages, ['days_30']);
+  assert.ok(comments().at(-1).body.startsWith('@owner '));
 });
 
 test('a registry failure touches no issue and fails the run', async () => {

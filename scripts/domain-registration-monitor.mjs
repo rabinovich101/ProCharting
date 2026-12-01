@@ -3,7 +3,7 @@ import { appendFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 
 export const INCIDENT_MARKER = '<!-- procharts-domain-registration:v1 -->';
-/** Ends an episode: written in the recovered comment and in the first comment after an open. */
+/** Ends an episode: written only in the "Recovered" comment. */
 export const EPISODE_RESET_MARKER = '<!-- procharts-domain-registration:reset -->';
 const STAGE_MARKER_PATTERN = /<!-- procharts-domain-registration:stage=([a-z0-9_]+) -->/g;
 const ISSUE_AUTHOR = 'github-actions[bot]';
@@ -87,8 +87,8 @@ export function assessRegistration({ registration, expectedNameservers, nowMs })
 }
 
 /**
- * Stages already announced in the current episode. The reset marker starts a new episode, so the
- * same issue announces every stage again when it reopens the next year, even after a hand close.
+ * Stages already announced in the current episode. The reset marker in the "Recovered" comment
+ * starts a new episode, so the same issue announces every stage again the next year.
  */
 export function announcedStages(comments) {
   const announced = new Set();
@@ -106,12 +106,17 @@ function stageRank(name) {
 
 /**
  * Pure decision. Only an expiry stage more severe than every announced one is new, so a first
- * run that finds the domain already expired posts one comment, not six.
+ * run that finds the domain already expired posts one comment, not six. A hand-closed issue stays
+ * closed until a new stage is due, and a recovery seen only after a hand close still ends the
+ * episode, with a "Recovered" comment on the closed issue.
  */
 export function planDomainIncident({ incident, comments, assessment }) {
   const isOpen = incident?.state === 'open';
-  if (assessment.healthy) return { action: isOpen ? 'close' : 'none', newStages: [] };
-  const announced = isOpen ? announcedStages(comments) : new Set();
+  const announced = incident ? announcedStages(comments) : new Set();
+  if (assessment.healthy) {
+    if (isOpen) return { action: 'close', newStages: [] };
+    return { action: announced.size > 0 ? 'reset' : 'none', newStages: [] };
+  }
   const newStages = [];
   const announcedRank = Math.max(-1, ...[...announced].map(stageRank));
   if (assessment.expiryStage && stageRank(assessment.expiryStage) > announcedRank) {
@@ -120,6 +125,7 @@ export function planDomainIncident({ incident, comments, assessment }) {
   if (assessment.delegationChanged && !announced.has(DELEGATION_STAGE.name)) {
     newStages.push(DELEGATION_STAGE.name);
   }
+  if (incident && !isOpen && newStages.length === 0) return { action: 'none', newStages };
   const action = !incident ? 'create' : isOpen ? 'update' : 'reopen';
   return { action, newStages };
 }
@@ -155,15 +161,7 @@ function incidentBody({ domain, assessment, checkedAt, runUrl, repository }) {
   ].join('\n');
 }
 
-function stageComment({
-  newStages,
-  resetEpisode,
-  assignee,
-  domain,
-  assessment,
-  checkedAt,
-  runUrl,
-}) {
+function stageComment({ newStages, assignee, domain, assessment, checkedAt, runUrl }) {
   const labels = newStages.map(
     (name) => [...EXPIRY_STAGES, DELEGATION_STAGE].find((stage) => stage.name === name).label,
   );
@@ -172,7 +170,6 @@ function stageComment({
     '',
     ...incidentFacts({ domain, assessment, checkedAt, runUrl }),
     '',
-    ...(resetEpisode ? [EPISODE_RESET_MARKER] : []),
     ...newStages.map((name) => `<!-- procharts-domain-registration:stage=${name} -->`),
   ].join('\n');
 }
@@ -267,7 +264,7 @@ export async function applyDomainIncident({
   assignee,
 }) {
   if (plan.action === 'none') return { action: 'none', number: incident?.number ?? null };
-  if (plan.action === 'close') {
+  if (plan.action === 'close' || plan.action === 'reset') {
     // Comment first: its marker resets the announced stages even if the close itself fails.
     await github('POST', `/issues/${incident.number}/comments`, {
       body: [
@@ -277,6 +274,8 @@ export async function applyDomainIncident({
         EPISODE_RESET_MARKER,
       ].join('\n'),
     });
+    // A hand-closed issue only gets the comment, so the next episode announces every stage.
+    if (plan.action === 'reset') return { action: 'reset', number: incident.number };
     await github('PATCH', `/issues/${incident.number}`, {
       state: 'closed',
       state_reason: 'completed',
@@ -309,7 +308,6 @@ export async function applyDomainIncident({
     await github('POST', `/issues/${number}/comments`, {
       body: stageComment({
         newStages: plan.newStages,
-        resetEpisode: plan.action !== 'update',
         assignee,
         domain,
         assessment,
@@ -364,10 +362,9 @@ export async function runDomainMonitor({
   const assessment = assessRegistration({ registration, expectedNameservers, nowMs: checkedMs });
   const github = hasGitHub ? createGitHubClient({ repository, token, fetchImpl }) : null;
   const incident = github ? await findDomainIncident(github) : null;
-  const comments =
-    incident?.state === 'open'
-      ? await listPages(github, `/issues/${incident.number}/comments?`, 10)
-      : [];
+  const comments = incident
+    ? await listPages(github, `/issues/${incident.number}/comments?`, 10)
+    : [];
   const plan = planDomainIncident({ incident, comments, assessment });
   const runUrl = /^\d+$/.test(env.GITHUB_RUN_ID ?? '')
     ? `https://github.com/${repository}/actions/runs/${env.GITHUB_RUN_ID}`

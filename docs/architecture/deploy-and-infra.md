@@ -367,10 +367,14 @@ Incident, 2026-12-01 (UTC):
   comment that @-mentions the assignee: 30, 14, 7, 3 and 1 days left, expired, and delegation
   changed. A run announces only a stage more severe than any already announced, so a first run
   that finds the domain expired posts one comment. The stages already announced are read from
-  marker comments since the last reset marker, which the "Recovered" comment and the first
-  comment after an open or reopen carry; the monitor keeps no other state. The body is rewritten
-  when a stage is announced or the registry's date or nameservers change. The first healthy check
-  comments "Recovered" and closes the issue; the next year's 30-day stage reopens it.
+  the issue's marker comments, open or closed, since the last "Recovered" comment, whose reset
+  marker ends an episode; the monitor keeps no other state. The body is rewritten when a stage is
+  announced or the registry's date or nameservers change.
+- **Close.** The first healthy check comments "Recovered" and closes the issue; the next year's
+  30-day stage reopens it. An issue closed by hand stays closed until a new stage is due (a more
+  severe expiry stage, or a delegation change not yet announced), which then reopens it once.
+  If the domain is healthy again while the issue is closed by hand, the "Recovered" comment is
+  posted on the closed issue so the next episode announces every stage again.
 - **Exit code.** A readable registry exits 0 even when unhealthy; the issue is the alert. A red
   run means the registry or GitHub could not be read or written.
 - **Settings.** Repository variables `DOMAIN_REGISTRATION_DOMAIN` (a `.com` name; default

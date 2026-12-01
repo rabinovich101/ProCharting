@@ -102,3 +102,6 @@ When the zone entered Moved on 2026-12-01 was not recorded. Count from the deleg
    ([health-api-access.md](health-api-access.md)) to check that nothing else broke meanwhile.
 5. Run **Actions → Domain registration → Run workflow**. Its first healthy check comments
    "Recovered" and closes the issue. A dry run (the `dry_run` box) prints the decision only.
+
+Closing the issue by hand (for example once auto-renew is on and will handle the renewal) is
+respected: it stays closed until the next stage is due, which reopens it with an @-mention.

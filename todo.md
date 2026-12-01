@@ -20203,12 +20203,16 @@ docs, and open a PR. Renewing the domain is the owner's step, not this task.
   - A run announces only an expiry stage more severe than every one already announced, plus
     `delegation_changed` once. A first run that finds the domain expired posts one comment naming
     `expired` and `delegation_changed`, not seven.
-  - Stage state lives in marker comments. A reset marker in the "Recovered" comment and in the
-    first comment after an open or reopen starts a new episode, so next year's 30-day stage
-    announces again on the same issue, also after a hand close. The parent session asked for
-    this scoping; the yearly test walks a full episode, recovers, and checks that every stage and
-    `delegation_changed` announce again. The issue is found only among
-    `github-actions[bot]` issues and stages only in its comments.
+  - Stage state lives in marker comments, read for an open or a closed issue. A reset marker in
+    the "Recovered" comment starts a new episode, so next year's 30-day stage announces again on
+    the same issue. The parent session asked for this scoping; the yearly test walks a full
+    episode, recovers, and checks that every stage and `delegation_changed` announce again. The
+    issue is found only among `github-actions[bot]` issues and stages only in its comments.
+  - A hand close is respected until the next stage is due (parent review of #741). Without it, an
+    issue the owner closes inside the 30-day window, for example because auto-renew will renew,
+    would reopen with an @-mention twice a day, up to about 60 times. A reopen keeps the episode.
+    A recovery seen only while the issue is closed by hand posts the "Recovered" comment on the
+    closed issue, so next year still announces every stage.
   - Every stage comment @-mentions the assignee, including right after an open: a reopen sends no
     assignment notification.
   - An empty or missing nameserver list counts as unreadable and fails the run; it does not
@@ -20224,8 +20228,10 @@ docs, and open a PR. Renewing the domain is the owner's step, not this task.
   - `node --test scripts/tests/domain-registration-monitor.test.mjs`: 15 pass. The neighbouring
     `outage-monitor`, `scanner-availability-monitor` and `ci-runner-budget` tests: 59 pass.
   - Mutations, each restored afterwards: dropping the nameserver condition fails 2 tests,
-    dropping the episode reset 2, `<=` to `<` 2, announcing every run 1, no reset on reopen 1, a
-    case-sensitive compare 3.
+    dropping the episode reset 2, `<=` to `<` 3, announcing every run 2, a case-sensitive
+    compare 4. For the hand-close paths: reopening a hand-closed issue on every run, counting
+    nothing on a closed issue, no reset after an unseen recovery, and a reset that also closes
+    each fail 1.
   - Live dry run at 2026-12-01T19:27Z, reading the real issue list with a user token:
 
     ```

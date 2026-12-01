@@ -240,7 +240,8 @@ Entry points: **Actions -> Domain registration** (`.github/workflows/domain-regi
    real answer from 2026-12-01 (`scripts/tests/fixtures/rdap-thefiscalwire-com-expired.json`) and
    a fake GitHub it covers each stage boundary, a far expiry with the parking nameservers staying
    unhealthy, one comment per stage, recovery closing the issue, the yearly reopen, a hand-closed
-   issue, an unreadable registry answer touching no issue, and the dry run.
+   issue staying closed until the next stage and a recovery seen only after a hand close, an
+   unreadable registry answer touching no issue, and the dry run.
 2. Locally, with no token: `DOMAIN_REGISTRATION_DRY_RUN=1 node
    scripts/domain-registration-monitor.mjs` prints the registry facts, the stages and the planned
    action, and writes nothing. With `GITHUB_REPOSITORY` and `GITHUB_TOKEN` set it also reads the
