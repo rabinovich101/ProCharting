@@ -36,8 +36,8 @@ const geistMono = localFont({
 });
 
 export const metadata: Metadata = {
-  title: "ProCharting Market Desk",
-  description: "Live ProCharting canvas market test app",
+  title: "TradingVoo Market Desk",
+  description: "Live TradingVoo canvas market test app",
 };
 
 // The chart canvas implements its own pan and pinch-zoom (`handleTouchStart` /

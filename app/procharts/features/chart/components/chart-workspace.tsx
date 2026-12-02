@@ -1247,7 +1247,7 @@ const QUICK_ACTIONS: QuickAction[] = [
   { id: 'community', label: 'Community', description: 'Open the community availability page' },
   { id: 'notifications', label: 'Notifications', description: 'Open the notification availability page' },
   { id: 'products', label: 'Products', description: 'Open the product availability page' },
-  { id: 'help', label: 'Help', description: 'Open ProCharting documentation' },
+  { id: 'help', label: 'Help', description: 'Open TradingVoo documentation' },
   { id: 'signOut', label: 'Sign out', description: 'End this account session' },
   { id: 'reset', label: 'Reset chart view', description: 'Restore automatic view' },
 ];

@@ -20,7 +20,7 @@ import { accountStyles as styles } from './account-styles';
 
 type AccountView = 'chooser' | 'login' | 'signup' | 'recover' | 'confirmation';
 const titles: Record<AccountView, string> = {
-  chooser: 'Welcome to ProCharting',
+  chooser: 'Welcome to TradingVoo',
   login: 'Log in',
   signup: 'Create your account',
   recover: 'Reset your password',
@@ -174,7 +174,7 @@ export function AccountScreen({
               </View>
               <View style={styles.identityCopy}>
                 <Text style={styles.identityName}>
-                  {auth.user.displayName || auth.user.email || 'ProCharting account'}
+                  {auth.user.displayName || auth.user.email || 'TradingVoo account'}
                 </Text>
                 {auth.user.email ? <Text style={styles.copy}>{auth.user.email}</Text> : null}
               </View>

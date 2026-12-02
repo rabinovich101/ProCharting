@@ -1,7 +1,7 @@
 import { formatPrice, getPriceDecimals } from './price-format';
 import { stripExchangePrefix } from './symbol-venue';
 
-const PRODUCT_TITLE = 'ProCharting';
+const PRODUCT_TITLE = 'TradingVoo';
 
 interface ChartDocumentTitleInput {
   symbol: string;

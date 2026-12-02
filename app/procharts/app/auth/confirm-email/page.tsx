@@ -5,8 +5,8 @@ import { EmailConfirmationPage } from '@/features/auth/components/EmailConfirmat
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
-  title: 'Confirm email | ProCharting',
-  description: 'Confirm the email address for your ProCharting account.',
+  title: 'Confirm email | TradingVoo',
+  description: 'Confirm the email address for your TradingVoo account.',
   robots: { index: false, follow: false },
 };
 

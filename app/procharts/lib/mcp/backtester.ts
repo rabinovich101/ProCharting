@@ -52,7 +52,7 @@ const PATHS = {
 
 export const BACKTESTER_NOT_CONFIGURED =
   'The durable US-stock backtester is not configured. Set PROCHARTING_API_URL to a ' +
-  'ProCharting deployment (for example https://tradingvoo.com), or ' +
+  'TradingVoo deployment (for example https://tradingvoo.com), or ' +
   'MARKET_DATA_URL to a self-hosted market-data service. Unlike backtest_proscript, a ' +
   'durable run sends the strategy source to that host.';
 
@@ -121,7 +121,7 @@ const raiseForStatus = async (
   if (response.status === 401) {
     throw new Error(
       serviceError ||
-        'The ProCharting app requires a signed-in access token. Set PROCHARTING_ACCESS_TOKEN or use a trusted MARKET_DATA_URL.',
+        'The TradingVoo app requires a signed-in access token. Set PROCHARTING_ACCESS_TOKEN or use a trusted MARKET_DATA_URL.',
     );
   }
   if (response.status === 404) {

@@ -21,9 +21,9 @@ export function WatchlistHeader({
         >
           <Icon name="more" size={22} />
         </Pressable>
-        <View style={styles.brand} accessibilityLabel="ProCharting">
+        <View style={styles.brand} accessibilityLabel="TradingVoo">
           <Icon name="brand" size={22} />
-          <Text style={styles.brandName}>ProCharting</Text>
+          <Text style={styles.brandName}>TradingVoo</Text>
         </View>
         <Pressable
           accessibilityRole="button"

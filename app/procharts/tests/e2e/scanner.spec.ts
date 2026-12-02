@@ -315,7 +315,7 @@ const rows = [
 
 const fulfillScannerExport = async (route: Route) => {
   const format = new URL(route.request().url()).pathname.endsWith('/pdf') ? 'pdf' : 'csv';
-  const filename = `procharts-scanner-test.${format}`;
+  const filename = `tradingvoo-scanner-test.${format}`;
   await route.fulfill({
     status: 200,
     headers: {
@@ -1014,7 +1014,7 @@ test('downloads the current scanner result set as CSV and PDF', async ({ page })
   expect(payload.columns.map((column) => column.key)).toEqual(
     expect.arrayContaining(['symbol', 'name', 'sector']),
   );
-  expect(csvDownload.suggestedFilename()).toBe('procharts-scanner-test.csv');
+  expect(csvDownload.suggestedFilename()).toBe('tradingvoo-scanner-test.csv');
   const csvPath = await csvDownload.path();
   expect(csvPath).not.toBeNull();
   expect(await readFile(csvPath!, 'utf8')).toContain('"AAPL","Apple Inc."');
@@ -1028,7 +1028,7 @@ test('downloads the current scanner result set as CSV and PDF', async ({ page })
   const pdfDownloadPromise = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export scanner results as PDF' }).click();
   const [, pdfDownload] = await Promise.all([pdfRequestPromise, pdfDownloadPromise]);
-  expect(pdfDownload.suggestedFilename()).toBe('procharts-scanner-test.pdf');
+  expect(pdfDownload.suggestedFilename()).toBe('tradingvoo-scanner-test.pdf');
   const pdfPath = await pdfDownload.path();
   expect(pdfPath).not.toBeNull();
   expect((await readFile(pdfPath!)).subarray(0, 5).toString('ascii')).toBe('%PDF-');

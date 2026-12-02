@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Brand logo — TradingVoo DS</title>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300..900&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../../tokens.css" />
+<link rel="stylesheet" href="../preview.css" />
+<style>
+  .pc-brand-options { display: grid; gap: 28px; }
+  .pc-brand-option > h2 { margin: 0 0 4px; }
+  .pc-brand-themes { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pc-brand-stage {
+    background: var(--surface-0);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    color: var(--text-strong);
+    display: grid;
+    gap: 20px;
+    padding: 24px;
+  }
+  .pc-brand-row { align-items: center; display: flex; flex-wrap: wrap; gap: 24px; }
+  .pc-brand-caption { color: var(--text-muted); font-size: var(--type-label-dense-size); margin: 0; }
+
+  /* Lockup: mark + wordmark. Size comes from font-size on the lockup. */
+  .pc-brand-lockup {
+    --brand-ink: var(--text-strong);
+    --brand-accent: var(--accent);
+    --brand-on-accent: var(--accent-contrast);
+    align-items: center;
+    color: var(--brand-ink);
+    display: inline-flex;
+    font-family: var(--font-ui);
+    font-size: 44px;
+    font-weight: 700;
+    gap: 0.28em;
+    letter-spacing: -0.015em;
+    line-height: 1;
+    white-space: nowrap;
+  }
+  .pc-brand-lockup.is-header { font-size: 24px; }
+  .pc-brand-mark { display: block; flex: 0 0 auto; height: 1.3em; width: 1.3em; }
+  .pc-brand-mark.is-64 { height: 64px; width: 64px; }
+  .pc-brand-mark.is-32 { height: 32px; width: 32px; }
+  .pc-brand-mark.is-16 { height: 16px; width: 16px; }
+  .pc-brand-word-accent { color: var(--brand-accent); }
+  .pc-brand-oo { display: inline-block; height: 1em; vertical-align: -0.24em; width: 1.24em; }
+
+  /* Option A keeps the old logo's gradient; it lives in the artwork, not in tokens. */
+  .pc-brand-lockup.is-a .pc-brand-word {
+    background: linear-gradient(90deg, #2563eb 0%, #0ea5e9 48%, #14d9b0 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  /* Monochrome mask (account menu chooser): one ink, the tile's letter knocked out. */
+  .pc-brand-lockup.is-mono {
+    --brand-accent: var(--text-strong);
+    --brand-on-accent: var(--surface-0);
+  }
+  .pc-brand-lockup.is-mono.is-a .pc-brand-word { background: none; color: var(--text-strong); }
+</style>
+</head>
+<body class="spec-page">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <linearGradient id="brand-a-gradient" x1="0" y1="1" x2="1" y2="0">
+        <stop offset="0%" stop-color="#2563EB" />
+        <stop offset="55%" stop-color="#0EA5E9" />
+        <stop offset="100%" stop-color="#14D9B0" />
+      </linearGradient>
+    </defs>
+    <!-- A · Rising V: the right arm of the V ends in an up arrow. -->
+    <symbol id="brand-mark-a" viewBox="0 0 64 64">
+      <path d="M10 18 L27 50 L51 13" fill="none" stroke="url(#brand-a-gradient)" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" />
+      <path d="M37 11 H53 V27" fill="none" stroke="url(#brand-a-gradient)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" />
+    </symbol>
+    <symbol id="brand-mark-a-mono" viewBox="0 0 64 64">
+      <path d="M10 18 L27 50 L51 13" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" />
+      <path d="M37 11 H53 V27" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" />
+    </symbol>
+    <!-- B · Lime tile: a V whose right arm stands higher than the left. -->
+    <symbol id="brand-mark-b" viewBox="0 0 64 64">
+      <rect width="64" height="64" rx="14" style="fill: var(--brand-accent)" />
+      <path d="M12 23 H24 L31.5 40 L41 12 H53 L37.5 52 H26 Z" style="fill: var(--brand-on-accent)" />
+    </symbol>
+    <!-- C · Candle oo: two candles, the second one higher. -->
+    <symbol id="brand-mark-c" viewBox="0 0 64 64">
+      <g fill="none" stroke-linecap="round">
+        <circle cx="21" cy="37" r="10" stroke-width="6" style="stroke: var(--brand-ink)" />
+        <path d="M21 15 V24 M21 50 V58" stroke-width="3.5" style="stroke: var(--brand-ink)" />
+        <circle cx="45" cy="27" r="10" stroke-width="6" style="stroke: var(--brand-accent)" />
+        <path d="M45 5 V14 M45 40 V48" stroke-width="3.5" style="stroke: var(--brand-accent)" />
+      </g>
+    </symbol>
+    <!-- The same two candles sized to sit in the wordmark as "oo" (baseline at y=76). -->
+    <symbol id="brand-oo" viewBox="0 0 124 100">
+      <g fill="none" stroke-linecap="round">
+        <circle cx="30" cy="50" r="19.5" stroke-width="15" style="stroke: var(--brand-ink)" />
+        <path d="M30 10 V20 M30 80 V92" stroke-width="7" style="stroke: var(--brand-ink)" />
+        <circle cx="92" cy="40" r="19.5" stroke-width="15" style="stroke: var(--brand-accent)" />
+        <path d="M92 3 V10 M92 70 V84" stroke-width="7" style="stroke: var(--brand-accent)" />
+      </g>
+    </symbol>
+  </svg>
+
+  <header class="spec-header">
+    <h1>Brand logo</h1>
+    <span class="crumb">design/gallery/components/brand-logo.html · three options, one ships</span>
+  </header>
+
+  <main class="pc-brand-options">
+    <section class="spec-section pc-brand-option" data-option="a">
+      <h2>A · Rising V</h2>
+      <p class="spec-note">The V's right arm ends in an up arrow. Keeps the blue → teal gradient of the old logo.</p>
+      <div class="pc-brand-themes">
+        <div class="pc-brand-stage" data-theme="dark">
+          <div class="pc-brand-row"><span class="pc-brand-lockup is-a"><svg class="pc-brand-mark"><use href="#brand-mark-a" /></svg><span class="pc-brand-word">TradingVoo</span></span></div>
+          <div class="pc-brand-row"><span class="pc-brand-lockup is-a is-header"><svg class="pc-brand-mark"><use href="#brand-mark-a" /></svg><span class="pc-brand-word">TradingVoo</span></span><svg class="pc-brand-mark is-64"><use href="#brand-mark-a" /></svg><svg class="pc-brand-mark is-32"><use href="#brand-mark-a" /></svg><svg class="pc-brand-mark is-16"><use href="#brand-mark-a" /></svg></div>
+          <div class="pc-brand-row"><span class="pc-brand-lockup is-a is-header is-mono"><svg class="pc-brand-mark"><use href="#brand-mark-a-mono" /></svg><span class="pc-brand-word">TradingVoo</span></span></div>
+          <p class="pc-brand-caption">Dark · lockup, header size, mark at 64 / 32 / 16, one-color</p>
+        </div>
+        <div class="pc-brand-stage" data-theme="light">
+          <div class="pc-brand-row"><span class="pc-brand-lockup is-a"><svg class="pc-brand-mark"><use href="#brand-mark-a" /></svg><span class="pc-brand-word">TradingVoo</span></span></div>
+          <div class="pc-brand-row"><span class="pc-brand-lockup is-a is-header"><svg class="pc-brand-mark"><use href="#brand-mark-a" /></svg><span class="pc-brand-word">TradingVoo</span></span><svg class="pc-brand-mark is-64"><use href="#brand-mark-a" /></svg><svg class="pc-brand-mark is-32"><use href="#brand-mark-a" /></svg><svg class="pc-brand-mark is-16"><use href="#brand-mark-a" /></svg></div>
+          <div class="pc-brand-row"><span class="pc-brand-lockup is-a is-header is-mono"><svg class="pc-brand-mark"><use href="#brand-mark-a-mono" /></svg><span class="pc-brand-word">TradingVoo</span></span></div>
+          <p class="pc-brand-caption">Light · same rows</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="spec-section pc-brand-option" data-option="b">
+      <h2>B · Lime tile</h2>
+      <p class="spec-note">A V with a taller right arm on the accent tile. Uses only the app's own colors: lime in dark, violet in light.</p>
+      <div class="pc-brand-themes">
+        <div class="pc-brand-stage" data-theme="dark">
+          <div class="pc-brand-row"><span class="pc-brand-lockup is-b"><svg class="pc-brand-mark"><use href="#brand-mark-b" /></svg><span class="pc-brand-word">Trading<span class="pc-brand-word-accent">Voo</span></span></span></div>
+          <div class="pc-brand-row"><span class="pc-brand-lockup is-b is-header"><svg class="pc-brand-mark"><use href="#brand-mark-b" /></svg><span class="pc-brand-word">Trading<span class="pc-brand-word-accent">Voo</span></span></span><span class="pc-brand-lockup"><svg class="pc-brand-mark is-64"><use href="#brand-mark-b" /></svg><svg class="pc-brand-mark is-32"><use href="#brand-mark-b" /></svg><svg class="pc-brand-mark is-16"><use href="#brand-mark-b" /></svg></span></div>
+          <div class="pc-brand-row"><span class="pc-brand-lockup is-b is-header is-mono"><svg class="pc-brand-mark"><use href="#brand-mark-b" /></svg><span class="pc-brand-word">Trading<span class="pc-brand-word-accent">Voo</span></span></span></div>
+          <p class="pc-brand-caption">Dark · lockup, header size, mark at 64 / 32 / 16, one-color</p>
+        </div>
+        <div class="pc-brand-stage" data-theme="light">
+          <div class="pc-brand-row"><span class="pc-brand-lockup is-b"><svg class="pc-brand-mark"><use href="#brand-mark-b" /></svg><span class="pc-brand-word">Trading<span class="pc-brand-word-accent">Voo</span></span></span></div>
+          <div class="pc-brand-row"><span class="pc-brand-lockup is-b is-header"><svg class="pc-brand-mark"><use href="#brand-mark-b" /></svg><span class="pc-brand-word">Trading<span class="pc-brand-word-accent">Voo</span></span></span><span class="pc-brand-lockup"><svg class="pc-brand-mark is-64"><use href="#brand-mark-b" /></svg><svg class="pc-brand-mark is-32"><use href="#brand-mark-b" /></svg><svg class="pc-brand-mark is-16"><use href="#brand-mark-b" /></svg></span></div>
+          <div class="pc-brand-row"><span class="pc-brand-lockup is-b is-header is-mono"><svg class="pc-brand-mark"><use href="#brand-mark-b" /></svg><span class="pc-brand-word">Trading<span class="pc-brand-word-accent">Voo</span></span></span></div>
+          <p class="pc-brand-caption">Light · same rows</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="spec-section pc-brand-option" data-option="c">
+      <h2>C · Candle oo</h2>
+      <p class="spec-note">The two "o" of Voo are candles; the second closes higher. The mark is the same pair.</p>
+      <div class="pc-brand-themes">
+        <div class="pc-brand-stage" data-theme="dark">
+          <div class="pc-brand-row"><span class="pc-brand-lockup is-c"><span class="pc-brand-word">TradingV<svg class="pc-brand-oo" role="img" aria-label="oo"><use href="#brand-oo" /></svg></span></span></div>
+          <div class="pc-brand-row"><span class="pc-brand-lockup is-c is-header"><span class="pc-brand-word">TradingV<svg class="pc-brand-oo" role="img" aria-label="oo"><use href="#brand-oo" /></svg></span></span><span class="pc-brand-lockup"><svg class="pc-brand-mark is-64"><use href="#brand-mark-c" /></svg><svg class="pc-brand-mark is-32"><use href="#brand-mark-c" /></svg><svg class="pc-brand-mark is-16"><use href="#brand-mark-c" /></svg></span></div>
+          <div class="pc-brand-row"><span class="pc-brand-lockup is-c is-header is-mono"><span class="pc-brand-word">TradingV<svg class="pc-brand-oo" role="img" aria-label="oo"><use href="#brand-oo" /></svg></span></span></div>
+          <p class="pc-brand-caption">Dark · lockup, header size, mark at 64 / 32 / 16, one-color</p>
+        </div>
+        <div class="pc-brand-stage" data-theme="light">
+          <div class="pc-brand-row"><span class="pc-brand-lockup is-c"><span class="pc-brand-word">TradingV<svg class="pc-brand-oo" role="img" aria-label="oo"><use href="#brand-oo" /></svg></span></span></div>
+          <div class="pc-brand-row"><span class="pc-brand-lockup is-c is-header"><span class="pc-brand-word">TradingV<svg class="pc-brand-oo" role="img" aria-label="oo"><use href="#brand-oo" /></svg></span></span><span class="pc-brand-lockup"><svg class="pc-brand-mark is-64"><use href="#brand-mark-c" /></svg><svg class="pc-brand-mark is-32"><use href="#brand-mark-c" /></svg><svg class="pc-brand-mark is-16"><use href="#brand-mark-c" /></svg></span></div>
+          <div class="pc-brand-row"><span class="pc-brand-lockup is-c is-header is-mono"><span class="pc-brand-word">TradingV<svg class="pc-brand-oo" role="img" aria-label="oo"><use href="#brand-oo" /></svg></span></span></div>
+          <p class="pc-brand-caption">Light · same rows</p>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

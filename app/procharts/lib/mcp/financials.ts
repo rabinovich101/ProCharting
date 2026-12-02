@@ -146,7 +146,7 @@ const RATE_LIMIT_RETRY_SECONDS = 60;
 const REVALIDATION_CACHE_LIMIT = 8;
 
 export const FINANCIALS_NOT_CONFIGURED =
-  'get_financials needs PROCHARTING_API_URL (an HTTPS ProCharting deployment, or loopback HTTP ' +
+  'get_financials needs PROCHARTING_API_URL (an HTTPS TradingVoo deployment, or loopback HTTP ' +
   'for local development) and PROCHARTING_ACCESS_TOKEN (the access token of a signed-in session).';
 
 // ---------------------------------------------------------------------------------------------

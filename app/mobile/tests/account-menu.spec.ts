@@ -128,7 +128,7 @@ test('native Menu preserves Watchlist state and persists the website account thr
   await page.getByRole('button', { name: 'Search watchlist' }).click();
   await page.getByPlaceholder('Search symbol or name').fill('apple');
   await openMenu(page);
-  await expect(page.getByRole('heading', { name: 'Welcome to ProCharting' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Welcome to TradingVoo' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Email', exact: true })).toBeEnabled();
   await page.screenshot({ path: testInfo.outputPath('native-menu.png') });
   await page.getByRole('button', { name: 'Back', exact: true }).click();

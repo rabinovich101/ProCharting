@@ -307,7 +307,7 @@ const installBacktesterMocks = async (page: Page, options: MockOptions = {}) => 
     const url = new URL(request.url());
     const format = url.pathname.endsWith('/csv') ? 'csv' : 'pdf';
     const preflight = url.searchParams.get('preflight') === '1';
-    const filename = `procharting-backtest-${currentRunId}-2026-08-08.${format}`;
+    const filename = `tradingvoo-backtest-${currentRunId}-2026-08-08.${format}`;
     exportRequests.push({
       format,
       method: request.method(),
@@ -347,7 +347,7 @@ const installBacktesterMocks = async (page: Page, options: MockOptions = {}) => 
               'symbol_result,,,',
               'trade,,,',
             ].join('\r\n') + '\r\n'
-          : '%PDF-1.7\n% ProCharting backtest report fixture\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n',
+          : '%PDF-1.7\n% TradingVoo backtest report fixture\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n',
     });
   };
 
@@ -1508,7 +1508,7 @@ test.describe('advanced backtester', () => {
 
     const [csvDownload] = await Promise.all([page.waitForEvent('download'), csvButton.click()]);
     await expect.poll(() => mocks.exportRequests.length).toBe(2);
-    expect(csvDownload.suggestedFilename()).toBe(`procharting-backtest-${runId}-2026-08-08.csv`);
+    expect(csvDownload.suggestedFilename()).toBe(`tradingvoo-backtest-${runId}-2026-08-08.csv`);
     const csvPath = await csvDownload.path();
     if (!csvPath) throw new Error('The CSV download did not produce a local file.');
     const csv = await readFile(csvPath, 'utf8');
@@ -1519,12 +1519,12 @@ test.describe('advanced backtester', () => {
     expect(csv).toContain('trade');
 
     const [pdfDownload] = await Promise.all([page.waitForEvent('download'), pdfButton.click()]);
-    expect(pdfDownload.suggestedFilename()).toBe(`procharting-backtest-${runId}-2026-08-08.pdf`);
+    expect(pdfDownload.suggestedFilename()).toBe(`tradingvoo-backtest-${runId}-2026-08-08.pdf`);
     const pdfPath = await pdfDownload.path();
     if (!pdfPath) throw new Error('The PDF download did not produce a local file.');
     const pdf = await readFile(pdfPath);
     expect(pdf.subarray(0, 5).toString('ascii')).toBe('%PDF-');
-    expect(pdf.toString('utf8')).toContain('ProCharting backtest report fixture');
+    expect(pdf.toString('utf8')).toContain('TradingVoo backtest report fixture');
     expect(mocks.exportRequests).toMatchObject([
       {
         format: 'csv',

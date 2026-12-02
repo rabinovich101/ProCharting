@@ -62,7 +62,7 @@ const mockBacktesterUniverse = async (page: Page) => {
   });
 };
 
-test.describe('ProCharting documentation', () => {
+test.describe('TradingVoo documentation', () => {
   test.beforeEach(async ({ page }) => {
     await page.route('https://www.googletagmanager.com/**', async (route) => {
       await route.fulfill({ status: 200, contentType: 'application/javascript', body: '' });
@@ -82,16 +82,16 @@ test.describe('ProCharting documentation', () => {
     await page.goto('/backtester');
 
     const docsLink = page.getByRole('link', {
-      name: 'Open ProCharting documentation',
+      name: 'Open TradingVoo documentation',
     });
     await expect(docsLink).toBeVisible();
     await expect(docsLink).toHaveAttribute('href', '/docs');
     await docsLink.click();
 
     await expect(page).toHaveURL(/\/docs$/, { timeout: 30_000 });
-    await expect(page).toHaveTitle('ProCharting Documentation | ProCharting Docs');
+    await expect(page).toHaveTitle('TradingVoo Documentation | TradingVoo Docs');
     await expect(
-      page.getByRole('heading', { level: 1, name: 'ProCharting Documentation' }),
+      page.getByRole('heading', { level: 1, name: 'TradingVoo Documentation' }),
     ).toBeVisible();
 
     const sidebar = page.locator('aside.nextra-sidebar');
@@ -123,7 +123,7 @@ test.describe('ProCharting documentation', () => {
     await sidebar.getByRole('link', { name: 'Connect MCP server', exact: true }).click();
     await expect(page).toHaveURL(/\/docs\/mcp-server$/);
     await expect(
-      page.getByRole('heading', { level: 1, name: 'Connect the ProCharting MCP server' }),
+      page.getByRole('heading', { level: 1, name: 'Connect the TradingVoo MCP server' }),
     ).toBeVisible();
     await expect(page.locator('pre').first()).toContainText(
       'https://tradingvoo.com/api/mcp',
@@ -228,7 +228,7 @@ test.describe('ProCharting documentation', () => {
 
     await expect(page).toHaveURL(/\/docs\/mcp-server$/);
     await expect(
-      page.getByRole('heading', { level: 1, name: 'Connect the ProCharting MCP server' }),
+      page.getByRole('heading', { level: 1, name: 'Connect the TradingVoo MCP server' }),
     ).toBeVisible();
     await expect(page.locator('pre').first()).toBeVisible();
     await expect(page.getByRole('button', { name: 'Toggle word wrap' }).first()).toBeVisible();

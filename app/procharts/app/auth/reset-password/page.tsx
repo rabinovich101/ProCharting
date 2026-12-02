@@ -5,8 +5,8 @@ import { PasswordResetClient } from '@/features/auth/components/PasswordResetCli
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
-  title: 'Reset password | ProCharting',
-  description: 'Securely update the password for your ProCharting account.',
+  title: 'Reset password | TradingVoo',
+  description: 'Securely update the password for your TradingVoo account.',
   robots: { index: false, follow: false },
 };
 

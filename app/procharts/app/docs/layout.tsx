@@ -8,11 +8,11 @@ import { DocsThemeBoundary } from './docs-theme-boundary';
 
 export const metadata: Metadata = {
   title: {
-    default: 'ProCharting Docs',
-    template: '%s | ProCharting Docs',
+    default: 'TradingVoo Docs',
+    template: '%s | TradingVoo Docs',
   },
   description:
-    'Connect an AI client to the ProCharting MCP server or build safe Python strategies in the Backtester.',
+    'Connect an AI client to the TradingVoo MCP server or build safe Python strategies in the Backtester.',
 };
 
 export default async function DocsLayout({ children }: { children: ReactNode }) {
@@ -20,7 +20,7 @@ export default async function DocsLayout({ children }: { children: ReactNode }) 
     <Navbar
       logo={
         <span>
-          <strong>ProCharting</strong> <span style={{ opacity: 0.6 }}>Docs</span>
+          <strong>TradingVoo</strong> <span style={{ opacity: 0.6 }}>Docs</span>
         </span>
       }
       logoLink="/docs"
@@ -39,7 +39,7 @@ export default async function DocsLayout({ children }: { children: ReactNode }) 
           }}
           footer={
             <Footer>
-              ProCharting Docs · MCP server and Python SDK · {new Date().getFullYear()}
+              TradingVoo Docs · MCP server and Python SDK · {new Date().getFullYear()}
             </Footer>
           }
           navbar={navbar}

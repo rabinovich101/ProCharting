@@ -22,7 +22,7 @@ export default function GlobalError({ error }: { error: Error; reset: () => void
         <RouteErrorScreen
           body="Reload the page, or head back to the chart. If this keeps happening the deployment is likely mid-release."
           label="Application error"
-          title="ProCharting failed to start."
+          title="TradingVoo failed to start."
         />
       </body>
     </html>

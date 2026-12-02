@@ -8,7 +8,7 @@ import { AdminShell, AdminTopbar } from '../../admin-shell';
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
-  title: 'Health API Tokens | ProCharting Admin',
+  title: 'Health API Tokens | TradingVoo Admin',
   description: 'Manage read-only access to service health and project logs.',
 };
 

@@ -47,8 +47,8 @@ test('maps exact symbols and starts both venues in parallel', async (t) => {
   assert.ok(result.every(({ quoteStatus }) => quoteStatus === 'ready'));
   assert.equal(result[0]?.price, 5000);
   assert.equal(result[0]?.marketSession, 'closed');
-  assert.equal(result[0]?.source, 'Yahoo Finance via ProCharting');
-  assert.equal(result[7]?.source, 'Binance via ProCharting');
+  assert.equal(result[0]?.source, 'Yahoo Finance via TradingVoo');
+  assert.equal(result[7]?.source, 'Binance via TradingVoo');
   assert.ok(
     result.every(({ receivedAt, quoteTime }) => Number.isFinite(receivedAt) && quoteTime === undefined),
   );
@@ -88,7 +88,7 @@ test('partial failures retain previous quotes and receipt time as stale', async 
     changePercent: 1.3,
     quoteStatus: 'ready',
     receivedAt: 1000,
-    source: 'Binance via ProCharting',
+    source: 'Binance via TradingVoo',
   };
   const [apple, missing, crypto] = await fetchWatchlistQuotes([
     asset('AAPL'), asset('MSFT'), previous,

@@ -157,7 +157,7 @@ SMTP_PORT=587
 SMTP_USER=resend
 SMTP_PASS=<resend-api-key>
 SMTP_ADMIN_EMAIL=noreply@tradingvoo.com
-SMTP_SENDER_NAME=ProCharts
+SMTP_SENDER_NAME=TradingVoo
 ```
 
 For the production VM runtime, run it from the VM checkout with the production

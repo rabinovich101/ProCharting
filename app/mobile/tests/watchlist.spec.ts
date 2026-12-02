@@ -125,7 +125,7 @@ test('the one collection carries every market, and sorting and quote details wor
   await expect(page.getByTestId('symbol-ticker')).toHaveText('AAPL');
   await page.getByTestId('symbol-details').click();
   await expect(page.getByText('212.34', { exact: true }).last()).toBeVisible();
-  await expect(page.getByText('Yahoo Finance via ProCharting')).toBeVisible();
+  await expect(page.getByText('Yahoo Finance via TradingVoo')).toBeVisible();
   await expect(page.getByText('Prices may be delayed.', { exact: true })).toBeVisible();
   await waitForSlideIn(page.getByRole('button', { name: 'Close quote details' }));
   await page.getByRole('button', { name: 'Close quote details' }).click();

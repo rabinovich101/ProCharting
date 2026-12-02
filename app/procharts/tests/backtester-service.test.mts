@@ -870,7 +870,7 @@ test(
       requestedPath = request.url ?? '';
       response.writeHead(200, {
         'cache-control': 'private, no-store',
-        'content-disposition': `attachment; filename="procharting-backtest-${runId}.csv"`,
+        'content-disposition': `attachment; filename="tradingvoo-backtest-${runId}.csv"`,
         'content-length': '12',
         'content-type': 'text/csv; charset=utf-8',
         'x-content-type-options': 'nosniff',
@@ -904,7 +904,7 @@ test(
       assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
       assert.equal(
         response.headers.get('content-disposition'),
-        `attachment; filename="procharting-backtest-${runId}.csv"`,
+        `attachment; filename="tradingvoo-backtest-${runId}.csv"`,
       );
       assert.equal(requestedPath, `/backtests/${runId}/export/csv`);
 

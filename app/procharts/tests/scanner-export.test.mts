@@ -563,7 +563,7 @@ test('creates a Unicode-capable PDF and a deterministic safe filename', async ()
   assert.equal(pdf.subarray(0, 5).toString('ascii'), '%PDF-');
   assert.ok(pdf.byteLength > 2_000);
   assert.ok((pdf.toString('latin1').match(/\/Type\s*\/Page\b/g) ?? []).length > 1);
-  assert.equal(scannerExportFilename('pdf', generatedAt), 'procharts-scanner-20260812-102030Z.pdf');
+  assert.equal(scannerExportFilename('pdf', generatedAt), 'tradingvoo-scanner-20260812-102030Z.pdf');
 });
 
 test('stops PDF generation when its request is cancelled', async () => {

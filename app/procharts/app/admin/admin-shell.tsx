@@ -63,7 +63,7 @@ export function AdminTopbar({ active }: { active: AdminSection }) {
       <Link className="admin-brand" href="/admin/users">
         <ProChartingLogo className="admin-brand-logo" />
         <span>
-          <strong>ProCharting Admin</strong>
+          <strong>TradingVoo Admin</strong>
           <small>Operations console</small>
         </span>
       </Link>

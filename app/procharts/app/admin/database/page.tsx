@@ -22,8 +22,8 @@ import {
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Admin Database | ProCharting",
-  description: "Table, relation, and feature explorer for the ProCharting Supabase database",
+  title: "Admin Database | TradingVoo",
+  description: "Table, relation, and feature explorer for the TradingVoo Supabase database",
 };
 
 interface AdminDatabasePageProps {

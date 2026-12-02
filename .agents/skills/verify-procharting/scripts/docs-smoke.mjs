@@ -22,9 +22,9 @@ async function doctor() {
     );
   }
   const response = await fetch(`${baseUrl}/docs`, { signal: AbortSignal.timeout(60_000) });
-  if (!response.ok || !(await response.text()).includes('ProCharting Documentation')) {
+  if (!response.ok || !(await response.text()).includes('TradingVoo Documentation')) {
     throw new Error(
-      `Expected ProCharting documentation at ${baseUrl}/docs; HTTP ${response.status}`,
+      `Expected TradingVoo documentation at ${baseUrl}/docs; HTTP ${response.status}`,
     );
   }
   return {
@@ -107,7 +107,7 @@ async function drive() {
     await recordAction('Open documentation directly', async () => {
       await page.goto(`${baseUrl}/docs`);
       await expect(
-        page.getByRole('heading', { level: 1, name: 'ProCharting Documentation' }),
+        page.getByRole('heading', { level: 1, name: 'TradingVoo Documentation' }),
       ).toBeVisible();
       await page.screenshot({ path: path.join(outputDirectory, 'before.png') });
       await writeFile(
@@ -122,7 +122,7 @@ async function drive() {
         .click();
       await expect(page).toHaveURL(`${baseUrl}/docs/mcp-server`);
       await expect(
-        page.getByRole('heading', { level: 1, name: 'Connect the ProCharting MCP server' }),
+        page.getByRole('heading', { level: 1, name: 'Connect the TradingVoo MCP server' }),
       ).toBeVisible();
       await expect(page.getByRole('heading', { level: 2, name: 'Codex' })).toBeVisible();
       await expect(page.getByRole('heading', { level: 2, name: 'Claude Code' })).toBeVisible();

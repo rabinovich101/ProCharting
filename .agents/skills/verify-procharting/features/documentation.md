@@ -31,7 +31,7 @@ The standalone smoke uses signed-out documentation without a backend or search i
   link, and the 390px menu. Inspect the captured Console and Network failures as well.
 - **Direct entry, navigation, and persisted theme:** start the standalone server and run
   `rtk proxy node .agents/skills/verify-procharting/scripts/docs-smoke.mjs drive .cache/verification/docs-smoke`.
-  Its first view must show the level-one heading `ProCharting Documentation`.
+  Its first view must show the level-one heading `TradingVoo Documentation`.
 - **Navigate:** click `aside.nextra-sidebar`'s link `Connect MCP server` with `exact: true`.
   Require `/docs/mcp-server`, the heading `Connect the ProCharting MCP server`, and the
   level-two headings `Codex` and `Claude Code`.

@@ -416,7 +416,7 @@ export function AuthDialog({
         <div className="header-modal-title auth-dialog-title">
           <div className="auth-dialog-title-copy">
             {isMenu ? <span className="account-brand" aria-hidden="true" /> : <span>{copy.eyebrow}</span>}
-            <h2 id="auth-dialog-title">{providerStep ? 'Welcome to ProCharting' : copy.title}</h2>
+            <h2 id="auth-dialog-title">{providerStep ? 'Welcome to TradingVoo' : copy.title}</h2>
             <small id="auth-dialog-description" hidden={providerStep}>
               {copy.description}
             </small>

@@ -8,8 +8,8 @@ import { AdminPageHero, AdminShell, AdminTopbar } from "../admin-shell";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Admin Settings | ProCharting",
-  description: "ProCharting admin security settings",
+  title: "Admin Settings | TradingVoo",
+  description: "TradingVoo admin security settings",
 };
 
 type SearchParamValue = string | string[] | undefined;

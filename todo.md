@@ -20300,3 +20300,50 @@ pointed at Namecheap's parking pair, and the owner bought `tradingvoo.com` for P
   `/auth/v1/authorize` for GitHub and Google sends `redirect_uri=https://tradingvoo.com/auth/v1/callback`
   and both providers open their login page without a redirect error; Resend shows `tradingvoo.com`
   Verified, and a Forgot-password email from the live site reached the owner's inbox.
+
+# Rebrand to TradingVoo (2026-12-02)
+
+After the move to `tradingvoo.com` the owner renamed the product. Spelling: `TradingVoo`.
+
+- [x] GitHub failure emails ("Run failed: Report workflow health"): the repository variable
+  `PROCHARTS_TELEMETRY_URL` still named the old host. Set to `https://tradingvoo.com/api/telemetry`;
+  the next runs passed.
+- [x] Alert issues #636 (scanner) and #742 (domain): both monitors were run by hand against the new
+  host and closed their issues.
+- [x] Web app: page titles, tab title suffix, sign-in chooser, email-confirmation and reset pages
+  (the tile letter is now `T`), admin, docs layout and MDX prose, MCP tool descriptions, scanner
+  and backtest PDF titles and metadata, Python SDK compiler messages.
+- [x] Download names: `tradingvoo-backtest-*`, `tradingvoo-scanner-*`, `tradingvoo-logs-*`.
+- [x] Mobile app: display name, header label, sign-in copy, quote source labels.
+- [x] Design gallery specimens and the Supabase mail sender default (`TradingVoo`).
+- [x] Logo: three options drawn (`design/gallery/components/brand-logo.html`,
+  `design/proposals/brand-logo.md`).
+- [ ] Owner: pick a logo option. Then the wordmark SVG, `favicon.ico`, the account-menu mask and the
+  mobile `brand` icon are replaced (the favicon is still the framework default).
+- [ ] Owner: live auth mail still shows the sender name `ProCharts`. On VM 102, in
+  `/home/ooo/procharts-supabase/runtime/.env` set `SMTP_SENDER_NAME=TradingVoo`, then
+  `docker compose -f docker-compose.yml up -d --no-deps auth`.
+- [ ] Owner, Cloudflare zone `tradingvoo.com`: turn on "Always Use HTTPS" (`http://tradingvoo.com/`
+  answers 200 without a redirect); add a `www` record or redirect (none exists); add a `_dmarc` TXT
+  record (none exists).
+- [ ] Owner: redeploy the outage monitor Worker (`infra/outage-monitor/README.md` § Deploy); #743
+  changed `wrangler.jsonc` and nothing deploys it on merge. Update `PROCHARTS_HEALTH_URL` in the
+  main checkout's `.env` to the new host.
+- [ ] Owner: rename the Google and GitHub OAuth apps' display names if they still say ProCharts.
+
+## Review
+
+- Kept on purpose: repository name, README/LICENSE/CONTRIBUTING, `@procharting/*` packages, the
+  `procharting` Python module and MCP alias, `PROCHARTS_*`/`PROCHARTING_*` variables, storage keys,
+  cookies, `X-Client-Info` values, User-Agent strings, the mobile scheme and bundle id, runner labels,
+  image names, issue markers. The rule is in `docs/architecture/deploy-and-infra.md`.
+- Live checks on 2026-12-02: `/`, `/docs`, `/scanner`, `/backtester`, `/admin`,
+  `/auth/reset-password`, `/api/ready`, `/api/health`, `/api/scanner`, `/api/binance` answer 200;
+  Google authorize redirects with `redirect_uri=https://tradingvoo.com/auth/v1/callback`; Resend
+  DKIM and SPF records resolve; registry expiry 2027-12-02, nameservers `ben`/`itzel`.
+- Tests: app unit suites (document-title, scanner-export, backtester-service, mcp-backtester,
+  mcp-scanner, mcp-financials, health) and `tsc`; market-data export, server and backtests; python
+  runner 74/74; mobile watchlist-api 12/12. Playwright: docs, admin-users, account-menu,
+  deep-link-symbol, email-auth, signed-out-auth: 56 passed. Failed locally: the known signed-out
+  baseline (12), two docs tests that need the Pagefind build index (search, a 503), and
+  `account-menu.spec.ts:236` (logout notice text; the logout code is not in this change).

@@ -419,7 +419,7 @@ class _Compiler:
             if statement.level != 0 or statement.module != "procharting":
                 _raise_at(statement, 'Only "from procharting import ..." imports are allowed.')
             if not statement.names:
-                _raise_at(statement, "Import at least one ProCharting SDK name.")
+                _raise_at(statement, "Import at least one TradingVoo SDK name.")
             for alias in statement.names:
                 if alias.asname is not None:
                     _raise_at(statement, "Import aliases are not allowed.")
@@ -427,9 +427,9 @@ class _Compiler:
                     if alias.name in SDK_NAMES:
                         _raise_at(
                             statement,
-                            f'"{alias.name}" is not part of the ProCharting {self.kind} SDK.',
+                            f'"{alias.name}" is not part of the TradingVoo {self.kind} SDK.',
                         )
-                    _raise_at(statement, f'"{alias.name}" is not part of the ProCharting SDK.')
+                    _raise_at(statement, f'"{alias.name}" is not part of the TradingVoo SDK.')
                 if alias.name in imported:
                     _raise_at(statement, f'"{alias.name}" is imported more than once.')
                 imported.add(alias.name)
@@ -464,7 +464,7 @@ class _Compiler:
         if isinstance(call.func, ast.Attribute):
             _raise_at(call.func, "Attribute access is not allowed.")
         if not isinstance(call.func, ast.Name):
-            _raise_at(call.func, "Only direct ProCharting SDK calls are allowed.")
+            _raise_at(call.func, "Only direct TradingVoo SDK calls are allowed.")
         name = call.func.id
         _ExpressionRenderer._validate_identifier(name, call.func)
         if name not in self.sdk_names:
@@ -704,7 +704,7 @@ class _Compiler:
             _raise_at(statement, "Context managers and exception handlers are not allowed.")
         _raise_at(
             statement,
-            "Only ProCharting imports, simple series assignments, and SDK calls are allowed.",
+            "Only TradingVoo imports, simple series assignments, and SDK calls are allowed.",
         )
 
 

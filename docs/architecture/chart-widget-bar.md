@@ -263,7 +263,7 @@ watchlist Advanced view, which that button used to open, stays on the watchlist'
 
 `ChartWorkspace` derives the string: `formatChartDocumentTitle`
 (`features/chart/lib/document-title.ts`, `tests/document-title.test.mts`) prints
-`TICKER price ▲ +1.24% | ProCharting` from the active symbol and `resolveWatchlistQuote()` at tick
+`TICKER price ▲ +1.24% | TradingVoo` from the active symbol and `resolveWatchlistQuote()` at tick
 precision, dropping change, then price, when missing. The effect depends only on that string,
 restores the original title on unmount and adds no state, layout field or endpoint.
 

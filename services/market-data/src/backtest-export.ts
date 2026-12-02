@@ -369,7 +369,7 @@ const generatedFilename = (
   run: BacktestRunResource,
   format: BacktestExportFormat,
   generatedAt: Date,
-): string => `procharting-backtest-${run.id}-${generatedAt.toISOString().slice(0, 10)}.${format}`;
+): string => `tradingvoo-backtest-${run.id}-${generatedAt.toISOString().slice(0, 10)}.${format}`;
 
 const RESULT_EXPORT_SQL = `
   select target.ordinal, target.symbol, result.status, result.bars_used,
@@ -751,7 +751,7 @@ const writeBacktestPdf = async (
       .font('ReportBold')
       .fontSize(9)
       .fillColor(PDF_COLORS.ink)
-      .text('ProCharting Backtest Report', margin, 18, { lineBreak: false });
+      .text('TradingVoo Backtest Report', margin, 18, { lineBreak: false });
     document
       .font('ReportRegular')
       .fontSize(6.5)
@@ -793,7 +793,7 @@ const writeBacktestPdf = async (
     .font('ReportBold')
     .fontSize(19)
     .fillColor(PDF_COLORS.ink)
-    .text('ProCharting Backtest Report', margin, 26, { lineBreak: false });
+    .text('TradingVoo Backtest Report', margin, 26, { lineBreak: false });
   document
     .font('ReportRegular')
     .fontSize(7.2)
@@ -1109,10 +1109,10 @@ export const createBacktestExportFromSource = (
     bufferPages: false,
     compress: true,
     info: {
-      Author: 'ProCharting',
-      Creator: 'ProCharting Backtester',
+      Author: 'TradingVoo',
+      Creator: 'TradingVoo Backtester',
       Subject: `Backtest run ${run.id}`,
-      Title: `ProCharting Backtest Report - ${run.id}`,
+      Title: `TradingVoo Backtest Report - ${run.id}`,
     },
     layout: 'landscape',
     margin: 0,

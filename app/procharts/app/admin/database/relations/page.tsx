@@ -23,8 +23,8 @@ import {
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Admin Relations | ProCharting",
-  description: "Foreign-key diagram for the ProCharting Supabase database",
+  title: "Admin Relations | TradingVoo",
+  description: "Foreign-key diagram for the TradingVoo Supabase database",
 };
 
 interface AdminRelationsPageProps {

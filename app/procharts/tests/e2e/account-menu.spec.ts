@@ -190,7 +190,7 @@ test('logs in from the guest chooser, persists the shared session, and stays log
   const requests = await installAuthMocks(page);
   await page.goto('/');
   const chooser = await openGuestMenu(page);
-  await expect(chooser.getByRole('heading', { name: 'Welcome to ProCharting' })).toBeVisible();
+  await expect(chooser.getByRole('heading', { name: 'Welcome to TradingVoo' })).toBeVisible();
   for (const name of ['Continue with Google', 'Continue with GitHub', 'Email', 'Sign up']) {
     await expect(chooser.getByRole('button', { name, exact: true })).toBeVisible();
   }

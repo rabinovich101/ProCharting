@@ -23,7 +23,7 @@ import {
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Admin Table | ProCharting",
+  title: "Admin Table | TradingVoo",
   description: "Columns, relations, policies, and rows for one database table",
 };
 

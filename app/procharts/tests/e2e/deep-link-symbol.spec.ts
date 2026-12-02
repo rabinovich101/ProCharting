@@ -349,13 +349,13 @@ test('the browser title follows live daily quotes while the watchlist is closed'
   );
 
   await page.goto('/?symbol=BTCUSDT');
-  await expect(page).toHaveTitle('BTCUSDT 2,929.00 ▲ +1.00% | ProCharting');
+  await expect(page).toHaveTitle('BTCUSDT 2,929.00 ▲ +1.00% | TradingVoo');
 
   await symbolButton(page).click();
   await page.getByRole('textbox', { name: 'Search symbols' }).fill('ETHUSDT');
   await page.getByRole('option').first().click();
 
-  await expect(page).toHaveTitle('ETHUSDT 2,929.00 ▼ -0.98% | ProCharting');
+  await expect(page).toHaveTitle('ETHUSDT 2,929.00 ▼ -0.98% | TradingVoo');
 });
 
 test('an unknown venue prefix is not charted as a Binance pair', async ({ page }) => {

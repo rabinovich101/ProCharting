@@ -14,8 +14,8 @@ import {
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Admin Users | ProCharting",
-  description: "Server-side ProCharting account administration",
+  title: "Admin Users | TradingVoo",
+  description: "Server-side TradingVoo account administration",
 };
 
 interface AdminUsersPageProps {

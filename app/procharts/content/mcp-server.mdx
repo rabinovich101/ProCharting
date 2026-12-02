@@ -1,13 +1,13 @@
 ---
 title: Connect the MCP server
-description: Connect Codex, Claude Code, or any Streamable HTTP MCP client to ProCharting.
+description: Connect Codex, Claude Code, or any Streamable HTTP MCP client to TradingVoo.
 ---
 
 import { Callout, Steps } from 'nextra/components';
 
-# Connect the ProCharting MCP server
+# Connect the TradingVoo MCP server
 
-Connect any AI client that supports **Streamable HTTP MCP** to ProCharting's public server. The
+Connect any AI client that supports **Streamable HTTP MCP** to TradingVoo's public server. The
 hosted endpoint needs no repository checkout, local build, Node.js installation, API key, or sign-in.
 
 ```text copy
@@ -91,7 +91,7 @@ Configuration screens and file locations differ by client, but the requirements 
 remote server URL and Streamable HTTP support. Native and server-side clients can connect directly;
 a browser page cannot call the endpoint cross-origin.
 
-For a self-hosted deployment, replace the hostname with the HTTPS origin serving ProCharting and
+For a self-hosted deployment, replace the hostname with the HTTPS origin serving TradingVoo and
 keep `/api/mcp` as the path.
 
 ## Available capabilities
@@ -276,7 +276,7 @@ default universe is the Russell 3000; you can instead name an index, add a marke
 pass explicit symbols. For example:
 
 ```text copy
-Use the ProCharting MCP to scan the Russell 3000 for enterLong matches on 1d bars with 300 bars of
+Use the TradingVoo MCP to scan the Russell 3000 for enterLong matches on 1d bars with 300 bars of
 history. Sort by POLE descending and use this ProScript:
 
 strategy "SPREAD 50/150 v6"
@@ -306,7 +306,7 @@ environment variables, or a durable run identifier.
 | Hosted HTTP | The fastest public setup                                 | A Streamable HTTP MCP client                      |
 | Local stdio | Development, strategy privacy, and self-hosted workflows | A repository checkout, Node.js, and a local build |
 
-Tool arguments sent to the hosted MCP server are processed by the public ProCharting deployment.
+Tool arguments sent to the hosted MCP server are processed by the public TradingVoo deployment.
 Use the local stdio server when strategy source or parameters must stay on your machine. The full
 [local installation guide](https://github.com/rabinovich101/ProCharting#local-installation-privacy-and-self-hosting)
 covers the build, client registration, and optional durable-backtester settings.

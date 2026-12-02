@@ -1,4 +1,4 @@
-"""AST-only compiler for the bounded ProCharting Python strategy SDK."""
+"""AST-only compiler for the bounded TradingVoo Python strategy SDK."""
 
 from .compiler import CompilerError, RUNTIME_VERSION, compile_strategy
 

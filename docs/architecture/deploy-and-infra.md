@@ -342,6 +342,13 @@ monitor below no longer watches. An expired registration or a changed delegation
 down while every server stays healthy. Owner steps, symptoms and the Cloudflare deadlines:
 [docs/runbooks/domain-expiry.md](../runbooks/domain-expiry.md).
 
+Naming since 2026-12-02: users see the product as **TradingVoo** (page titles, sign-in, docs pages,
+PDF and CSV exports, the mobile app's labels, the auth mail sender name). The repository, package
+scopes (`@procharting/*`), the Python SDK module (`procharting`), environment variables
+(`PROCHARTS_*`, `PROCHARTING_*`), browser storage keys, cookies, the mobile URL scheme and bundle id,
+runner labels and image names keep the old name: renaming any of them breaks saved data, sign-in
+or deploys.
+
 Incident that led to the move: `thefiscalwire.com` expired on 2026-12-01 (below). It was renewed on
 2026-12-02 08:25Z, but its delegation still pointed at Namecheap's parking pair, and the owner moved
 ProCharts to the new domain instead.

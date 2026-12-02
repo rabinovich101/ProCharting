@@ -312,7 +312,7 @@ test('CSV export includes complete metadata, summary, symbol results, and trade 
   assert.equal(resource.contentType, 'text/csv; charset=utf-8');
   assert.equal(
     resource.filename,
-    'procharting-backtest-11111111-1111-4111-8111-111111111111-2026-08-08.csv',
+    'tradingvoo-backtest-11111111-1111-4111-8111-111111111111-2026-08-08.csv',
   );
   const buffer = await collectStream(resource.stream);
   const csv = buffer.toString('utf8');
@@ -498,7 +498,7 @@ test('PDF export produces a valid multi-page document', async () => {
   assert.equal(resource.contentType, 'application/pdf');
   assert.equal(
     resource.filename,
-    'procharting-backtest-11111111-1111-4111-8111-111111111111-2026-08-08.pdf',
+    'tradingvoo-backtest-11111111-1111-4111-8111-111111111111-2026-08-08.pdf',
   );
   assert.ok(buffer.length > 20_000, 'embedded Unicode fonts should produce a substantial PDF');
   const binary = buffer.toString('latin1');
@@ -537,7 +537,7 @@ test(
 
     assert.ok(pages.length > 1, 'the summary and result table should remain multi-page');
     pages.forEach((page, index) => {
-      assert.match(page, /ProCharting Backtest Report/u);
+      assert.match(page, /TradingVoo Backtest Report/u);
       assert.match(page, new RegExp(`Page ${index + 1}(?:\\D|$)`, 'u'));
     });
   },
@@ -555,7 +555,7 @@ test(
     });
     const normalized = text.replace(/\s+/gu, ' ');
 
-    assert.match(normalized, /ProCharting Backtest Report/u);
+    assert.match(normalized, /TradingVoo Backtest Report/u);
     assert.match(normalized, /Engine Created \(UTC\) proscript-v1 2026-01-01 00:00:00Z/u);
     assert.match(normalized, /STRATEGY HASH/u);
     assert.match(normalized, new RegExp('a'.repeat(64), 'u'));

@@ -2024,7 +2024,7 @@ test('report exports require a terminal run with at least one processed result',
   assert.equal(report.contentType, 'text/csv; charset=utf-8');
   assert.match(
     report.filename,
-    new RegExp(`^procharting-backtest-${row.id}-\\d{4}-\\d{2}-\\d{2}\\.csv$`, 'u'),
+    new RegExp(`^tradingvoo-backtest-${row.id}-\\d{4}-\\d{2}-\\d{2}\\.csv$`, 'u'),
   );
   report.stream.destroy();
 

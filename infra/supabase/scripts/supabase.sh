@@ -371,7 +371,7 @@ import_resend_smtp() {
     current_sender_name="$(read_env_value SMTP_SENDER_NAME "$env_file" || true)"
     case "$current_sender_name" in
       ""|fake_sender)
-        sender_name="ProCharts"
+        sender_name="TradingVoo"
         ;;
       *)
         sender_name="$current_sender_name"
