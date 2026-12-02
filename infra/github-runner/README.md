@@ -167,12 +167,26 @@ Create it only when no branch predates the main-only guards of `deploy-vm.yml` (
 `git fetch --prune origin && git branch -r --no-contains 96a9e60f` must print nothing; delete or
 update from `main` any branch it lists.
 
+`report-observability.yml` skips its GitHub-hosted job for a healthy or superseded Scanner
+availability run. Keep that skip while the timer is installed: without it the timer's 288
+runs a day bill about 8,600 hosted minutes a month.
+
+From a workstation checkout, copy this directory from `origin/main` to VM 104 and open a
+shell there. The guest agent gives the DHCP address:
+
+```bash
+vm104=$(ssh proxmox 'qm guest cmd 104 network-get-interfaces' | python3 -c 'import json,sys; print(next(a["ip-address"] for i in json.load(sys.stdin) if i["name"] == "eth0" for a in i["ip-addresses"] if a["ip-address-type"] == "ipv4"))')
+git fetch origin && git archive origin/main infra/github-runner | ssh -J proxmox "runner@$vm104" 'rm -rf procharts-install && mkdir procharts-install && tar -x -C procharts-install'
+ssh -t -J proxmox "runner@$vm104"
+```
+
 On VM 104, write the token without putting it in shell history or a command line, then
-install from a copy of this directory:
+install:
 
 ```bash
 read -rsp 'Token: ' token && printf '%s\n' "$token" | sudo install -D -m 0600 /dev/stdin /etc/procharts-ci/scanner-dispatch.token; unset token
-sudo bash infra/github-runner/install-scanner-dispatch.sh
+sudo bash procharts-install/infra/github-runner/install-scanner-dispatch.sh
+rm -rf procharts-install
 ```
 
 The installer refuses other hostnames and a token file that is missing, empty, or not

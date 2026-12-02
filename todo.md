@@ -869,6 +869,8 @@ needs production access or a live session to confirm.
   dispatch timer (2026-10-19).
   Still not installed on 2026-12-01: GitHub created no scheduled run between 03:58Z and 19:27Z,
   so the 2026-12-01 domain outage went unreported for over four hours.
+  Confirmed on VM 104 on 2026-12-02 (units not found). Install only after the reporter skip is
+  on `main`; the commands are in "Scanner monitor runs a few times a day (2026-12-02)" below.
 - [ ] Owner: turn on auto-renew for `thefiscalwire.com` at Namecheap, with a payment method that
   will still be valid next December. The registration expired on 2026-12-01 and took both sites
   down (docs/runbooks/domain-expiry.md). Source: Domain registration monitor (2026-12-01).
@@ -20347,3 +20349,83 @@ After the move to `tradingvoo.com` the owner renamed the product. Spelling: `Tra
   deep-link-symbol, email-auth, signed-out-auth: 56 passed. Failed locally: the known signed-out
   baseline (12), two docs tests that need the Pagefind build index (search, a 503), and
   `account-menu.spec.ts:236` (logout notice text; the logout code is not in this change).
+
+# Scanner monitor runs a few times a day (2026-12-02)
+
+`scanner-availability.yml` is designed to run every five minutes and runs 2 to 4 times a day.
+Find the cause and fix it.
+
+- [x] Run history over six weeks, by event
+- [x] VM 104, read-only: timer, service, script, token, journal
+- [x] Name the cause
+- [x] Check what an install would cost before handing it over
+- [x] `report-observability.yml`: skip healthy and superseded monitor runs; test
+- [x] deploy-and-infra.md, observability.md, runner README, feature map, the Open item
+- [ ] Owner: create the token and install the timer on VM 104 (commands below)
+- [ ] After the install: runs about five minutes apart, and a healthy run's reporter job `skipped`
+
+## Review
+
+- **Cause.** #660's dispatch timer was never installed on VM 104. Only GitHub's schedule runs,
+  and GitHub sheds it.
+  - VM 104 (2026-12-02 13:49Z, up 29 days): `procharts-ci-scanner-dispatch.timer` and `.service`
+    "could not be found"; `/usr/local/lib/procharts-ci/` holds `cleanup.sh` and
+    `job-completed.sh` only; `/etc/procharts-ci/` does not exist; the journal has no entries.
+  - `gh run list --event workflow_dispatch`: two runs ever, 2026-10-05 (before #660) and the
+    manual one on 2026-12-02 11:21Z.
+  - Scheduled runs per day: 4 to 8 in late October, 3 to 5 in the first three weeks of November,
+    2 on 2026-11-30 and 2026-12-01, none on 2026-12-02 by 13:58Z. The hourly `ci-runner.yml` cron got 1 to 4 a day
+    over the same days, so the shedding is repository-wide and not about this workflow's cron.
+- **Why the install could not be handed over as written.** `report-observability.yml` starts on
+  every completed Scanner availability run, and its job is GitHub-hosted (run 46870593523, after
+  the 11:21Z dispatch, ran on `ubuntu-latest` for about 10 s, billed as one minute). At 288 runs a day that is
+  about 8,600 minutes a month against a CI budget of 1,000. #660's review did not count it.
+- **Fix.** The `report` job is skipped when the triggering run is Scanner availability and
+  concluded `success` or `cancelled` (a dispatch superseded while the runner was busy). A failed
+  run is still reported.
+  - Nothing reads the monitor's success events: the collector's `ci` source has one last-seen
+    time for all workflows and goes stale after 48 h (`service-registry.json`), and success
+    events are stored as `info` log entries.
+  - Rejected: moving the reporter to `procharts-ci` for this workflow. It doubles the jobs and
+    the job-completed prunes on the one runner for events nobody reads.
+  - The skipped reporter runs still appear in the Actions list.
+- **Not fixed.** Nothing alerts when the timer is missing, its token expires or its service
+  fails; that is how six weeks passed. The check is `systemctl is-active` on VM 104 and the
+  `workflow_dispatch` run list. A token expiry will bring the sparse schedule back silently.
+- **Tests.** `node --test scripts/tests/scanner-availability-monitor.test.mjs` 13/13: the new
+  case evaluates the workflow's `if` for seven name and conclusion pairs, and five mutations of
+  the expression each failed it. `domain-registration-monitor.test.mjs` 15/15.
+  `github-runner-scanner-dispatch.test.sh` passed (systemd part skipped on macOS). Both workflow
+  files parse as YAML.
+  - Not proven before merge: `workflow_run` workflows run the default branch's copy, so the
+    skip itself can only be seen on `main`.
+  - No browser check: no app route or UI changed.
+- **Owner steps, in order.** VM 104 has passwordless sudo for `runner`, curl 8.5.0 and
+  systemd 255. `git branch -r --no-contains 96a9e60f` printed nothing on 2026-12-02.
+  1. Merge this entry's PR.
+  2. Create the token: GitHub -> Settings -> Developer settings -> Fine-grained tokens ->
+     Generate new token; resource owner `rabinovich101`; only repository `ProCharting`;
+     repository permission **Actions: Read and write**; set an expiry date.
+  3. On the workstation, in the main checkout:
+     ```bash
+     git fetch --prune origin && git branch -r --no-contains 96a9e60f
+     ```
+     It must print nothing. Then:
+     ```bash
+     vm104=$(ssh proxmox 'qm guest cmd 104 network-get-interfaces' | python3 -c 'import json,sys; print(next(a["ip-address"] for i in json.load(sys.stdin) if i["name"] == "eth0" for a in i["ip-addresses"] if a["ip-address-type"] == "ipv4"))')
+     git archive origin/main infra/github-runner | ssh -J proxmox "runner@$vm104" 'rm -rf procharts-install && mkdir procharts-install && tar -x -C procharts-install'
+     ssh -t -J proxmox "runner@$vm104"
+     ```
+  4. On VM 104 (paste the token at the prompt):
+     ```bash
+     read -rsp 'Token: ' token && printf '%s\n' "$token" | sudo install -D -m 0600 /dev/stdin /etc/procharts-ci/scanner-dispatch.token; unset token
+     sudo bash procharts-install/infra/github-runner/install-scanner-dispatch.sh
+     rm -rf procharts-install
+     ```
+     The installer dispatches once, so a rejected token fails it there.
+  5. Back on the workstation, ten minutes later:
+     ```bash
+     gh run list --repo rabinovich101/ProCharting --workflow scanner-availability.yml --event workflow_dispatch --limit 6
+     gh run list --repo rabinovich101/ProCharting --workflow report-observability.yml --limit 6 --json conclusion,createdAt
+     ```
+     Expect monitor runs about five minutes apart and reporter runs with conclusion `skipped`.

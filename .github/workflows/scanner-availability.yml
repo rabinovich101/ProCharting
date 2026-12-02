@@ -9,6 +9,7 @@ on:
   pull_request:
     paths:
       - '.github/workflows/scanner-availability.yml'
+      - '.github/workflows/report-observability.yml'
       - 'scripts/scanner-availability-monitor.mjs'
       - 'scripts/tests/scanner-availability-monitor.test.mjs'
 

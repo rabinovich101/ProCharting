@@ -166,7 +166,13 @@ Before release, parse the workflow YAML and check these hold:
 - Node remains 22, and permissions remain `contents: read`;
 - `timeout-minutes` stays at 2 or more, because the reporter's retry schedule is sized to it
   (worst case about 75 s plus about 10 s of setup);
-- the completion trigger invokes `scripts/report-observability.mjs`.
+- the completion trigger invokes `scripts/report-observability.mjs`;
+- the `report` job's `if` skips a Scanner availability run that concluded `success` or
+  `cancelled` and nothing else. `node --test scripts/tests/scanner-availability-monitor.test.mjs`
+  evaluates the expression for each case, and `scanner-availability.yml`'s PR trigger runs it
+  when the reporter workflow changes. After merge, a healthy monitor run must be followed by a
+  **Report workflow health** run whose `report` job is `skipped`, and a failed one by a job
+  that ran.
 
 `npm run test:health` in `app/procharts` covers the reporter's retry rules in
 `tests/telemetry.test.mts`. CI runs it in the app job, which `ci.yml` also selects when
@@ -211,7 +217,11 @@ runs with event `workflow_dispatch`, and VM 104 administration.
    each of 11 mutations (unknown key, bad value, token in argv, no token check, `User=gha`,
    cadence drift, wrong ref, no fail flag, failure logged as success, installer dropping the
    timer or the mode check) failed it.
-2. After the user installs it on VM 104: `systemctl list-timers
+2. Whether it is installed at all: on VM 104 (`ssh -J proxmox runner@<guest-agent IP>`),
+   `systemctl is-active procharts-ci-scanner-dispatch.timer` prints `active`. `Unit ... could
+   not be found` with no `workflow_dispatch` runs means only GitHub's sparse schedule checks the
+   scanner (the state from 2026-10-19 to at least 2026-12-02).
+   After the user installs it on VM 104: `systemctl list-timers
    procharts-ci-scanner-dispatch.timer` shows the next tick at a minute ending in 3 or 8, and
    `journalctl -u procharts-ci-scanner-dispatch.service` logs `Dispatched
    scanner-availability.yml on main.` per tick.
