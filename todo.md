@@ -20318,8 +20318,7 @@ After the move to `tradingvoo.com` the owner renamed the product. Spelling: `Tra
 - [x] Design gallery specimens and the Supabase mail sender default (`TradingVoo`).
 - [x] Logo: three options drawn (`design/gallery/components/brand-logo.html`,
   `design/proposals/brand-logo.md`).
-- [ ] Owner: pick a logo option. Then the wordmark SVG, `favicon.ico`, the account-menu mask and the
-  mobile `brand` icon are replaced (the favicon is still the framework default).
+- [x] Owner picked option B, the lime tile (2026-12-02). See "TradingVoo logo" below.
 - [ ] Owner: live auth mail still shows the sender name `ProCharts`. On VM 102, in
   `/home/ooo/procharts-supabase/runtime/.env` set `SMTP_SENDER_NAME=TradingVoo`, then
   `docker compose -f docker-compose.yml up -d --no-deps auth`.
@@ -20347,3 +20346,40 @@ After the move to `tradingvoo.com` the owner renamed the product. Spelling: `Tra
   deep-link-symbol, email-auth, signed-out-auth: 56 passed. Failed locally: the known signed-out
   baseline (12), two docs tests that need the Pagefind build index (search, a 503), and
   `account-menu.spec.ts:236` (logout notice text; the logout code is not in this change).
+
+# TradingVoo logo (2026-12-02)
+
+The owner chose option B from `design/gallery/components/brand-logo.html`: a rounded accent tile
+with a V whose right arm stands higher, then "TradingVoo" in Rubik 700.
+
+- [x] `components/brand-logo.tsx`: `BrandLogo` (lockup) and `BrandMark` (tile) as inline SVG painted
+  with `--accent`, `--accent-contrast`, `--text-strong`, so the theme colors it. The wordmark is
+  outlined from `app/fonts/rubik-variable.woff2`.
+- [x] Chart legend, scanner, backtester and admin headers use it; the old blue drop shadows are
+  gone. The admin console maps the three tokens to its own palette.
+- [x] `public/tradingvoo_logo_mask.svg` for one-color CSS masks (account menu, chart gloss sweep);
+  `procharts_logo_transparent_vector.svg` deleted.
+- [x] `favicon.ico`: the tile at 16, 32 and 48 (was the framework default icon).
+- [x] Auth recovery pages show the tile instead of a letter; the mobile `brand` icon is the tile.
+- [x] Gallery page, index card, `design/DESIGN.md` § Brand logo; the proposal file is removed.
+
+## Review
+
+- App against gallery, one Playwright run: box size, path data and computed fills are equal for
+  the chart legend (dark, light), scanner (dark, light), backtester, admin and the reset page's
+  mark; element screenshots of scanner, backtester, admin and the mark differ by 0 pixels.
+- Found by that run: the admin logo painted solid black, because `.admin-shell` defines none of the
+  terminal tokens. Fixed with the console palette.
+- Account menu: same mask file, 178 x 44 box, same ink. Its pixels differ from the gallery's inline
+  drawing along the edges (about 7 to 15%): the app paints a CSS mask at a fractional x, the
+  gallery draws vectors, and `file://` cannot load a CSS mask.
+- Selenium (headless Chrome) against Playwright: gallery page 0.36% of pixels differ, the reset
+  page's brand 0.32%, all edge smoothing. Selenium also shows the lockup in the chart legend.
+- fontkit 2.0.4 does not vary WOFF2 glyphs; the first outline came out Light. The generator applies
+  the gvar deltas itself, and its advance for "TradingVoo" at 700 (5628.1) matches Chromium's
+  (5630.6).
+- Tests: `tsc`, design-token-parity, `stock-symbols.spec.ts:465` (now asserts no filter),
+  admin-users, email-auth, account-menu (its `:236` still fails locally only; it passed in CI on
+  #745).
+- Not checked: the mobile icon on a Simulator. It is one path; the gallery specimen renders it and
+  CI's Mobile app job runs the Expo web specs.

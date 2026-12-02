@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
+import { BrandMark } from '@/components/brand-logo';
+
 import { createSupabaseRecoveryClient } from '../lib/supabaseBrowserClient';
 import {
   formatPasswordSecurityMessage,
@@ -371,7 +373,7 @@ export function PasswordResetClient() {
       <section className="auth-recovery-shell" aria-labelledby="password-reset-title">
         <aside className="auth-recovery-brief">
           <a className="auth-recovery-brand" href="/" aria-label="TradingVoo market desk">
-            <span aria-hidden="true">T</span>
+            <BrandMark className="auth-recovery-brand-mark" />
             <strong>TradingVoo</strong>
           </a>
           <div>

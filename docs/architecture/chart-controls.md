@@ -93,7 +93,7 @@ clicks a legend context-menu item.
 
 ## Brand overlay
 
-`InstrumentLegend` renders `public/procharts_logo_transparent_vector.svg` as an aria-hidden image
+`InstrumentLegend` renders `BrandLogo` (`components/brand-logo.tsx`, an aria-hidden inline SVG)
 in pane 0 only, gated by `showChartLogo`. A saved `showBuySellButtons` maps to `showChartLogo` and
 is dropped; the logo row has no trading actions.
 

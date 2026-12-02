@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { ProChartingLogo } from "@/components/brand-logo";
+import { BrandLogo } from "@/components/brand-logo";
 
 type AdminSection = "users" | "database" | "health" | "settings";
 
@@ -61,7 +61,7 @@ export function AdminTopbar({ active }: { active: AdminSection }) {
   return (
     <header className="admin-topbar">
       <Link className="admin-brand" href="/admin/users">
-        <ProChartingLogo className="admin-brand-logo" />
+        <BrandLogo className="admin-brand-logo" />
         <span>
           <strong>TradingVoo Admin</strong>
           <small>Operations console</small>
