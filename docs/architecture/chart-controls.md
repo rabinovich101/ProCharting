@@ -168,16 +168,28 @@ the live panes instead.
   under the grid and series, in the price pane and each indicator pane; not for Renko, Kagi and
   the other price-driven styles. `data-candle-scenario-band="first:last"` on the price canvas
   lists the shaded bar indexes for specs.
-- **Panel.** Absolutely positioned inside the chart's grid cell (`grid-column` gives it the cell
-  as containing block), so its rows cannot grow the stage; hidden with the rail and the replay bar
-  under the Financials view.
+- **Panel.** `.candle-scenario-panel`, absolutely positioned inside the chart's grid cell
+  (`grid-column` gives it the cell as containing block), so its rows cannot grow the stage; hidden
+  with the rail and the replay bar under the Financials view. Its grip drags it as a `transform`
+  kept in the component, clamped to `.chart-layout-grid`'s rect on every move, on window resize and
+  when a row is added. Docked, it covers the left of a bottom indicator pane, legend included, which
+  is what the grip is for. Fields are `<input>`s, so the document hotkeys skip them
+  (`isEditableKeyboardTarget`).
 
-Known limits: wheel zoom anchors on the live series' newest bar, not the last added one; an added
-bar on a stock chart is labelled with the slot's extrapolated time, which can fall on a closed day;
-the price line and its countdown follow the last displayed bar.
+Known limits:
 
-Tests: `tests/candle-scenario.test.mts` (`npm run test:candle-scenario`),
-`tests/e2e/candle-scenario.spec.ts`.
+- Wheel zoom anchors on the live series' newest bar, not the last added one.
+- An added bar on a stock chart is labelled with the slot's extrapolated time, which can fall on a
+  closed day.
+- The price line and its countdown follow the last displayed bar.
+- An added bar has no volume: Volume candles draw it one pixel wide, and Volume footprint draws no
+  cells for it. The price-driven styles (Renko, Kagi, Line break, Point & figure, Range) show no
+  band, and how they draw added bars was not inspected.
+- A study that does not follow still reads the frozen bar as redrawn, so its last value moves
+  with that bar's edited prices.
+
+Tests: `tests/candle-scenario.test.mts` (`npm run test:candle-scenario`, in CI's unit list),
+`tests/e2e/candle-scenario.spec.ts` (local only: CI's one web e2e job runs `pane-stale.spec.ts`).
 
 ## Header dialog stack
 

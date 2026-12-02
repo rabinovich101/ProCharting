@@ -13,7 +13,7 @@ export interface CandleScenarioBandPaintEnv {
   endIndex: number;
 }
 
-/** DESIGN.md § What-if candles: `whatif-band` opacity and `whatif-edge` dash. */
+/** DESIGN.md § What-if candles: `candle-scenario-band` opacity and `candle-scenario-edge` dash. */
 const BAND_OPACITY = 0.07;
 const EDGE_DASH = [4, 4];
 

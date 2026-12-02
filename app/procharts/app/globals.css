@@ -12105,7 +12105,7 @@ button.watchlist-advanced-row:hover {
 
 /* Out of flow inside the chart's grid cell: a list of rows must not grow the stage. Column
    tracks .chart-layout-grid, as the replay bar's does. */
-.whatif-panel {
+.candle-scenario-panel {
   background: color-mix(in srgb, var(--surface-1) 97%, #000000);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
@@ -12123,26 +12123,35 @@ button.watchlist-advanced-row:hover {
   z-index: 24;
 }
 
-.chart-stage[data-has-drawing-rail="true"] .whatif-panel {
+.chart-stage[data-has-drawing-rail="true"] .candle-scenario-panel {
   grid-column: 2;
 }
 
 @media (max-width: 640px) {
-  .whatif-panel {
+  .candle-scenario-panel {
     bottom: calc(31px + var(--space-6));
     max-height: calc(100% - 31px - 2 * var(--space-6));
   }
 }
 
-.whatif-head {
+.candle-scenario-head {
   align-items: center;
   display: flex;
   gap: var(--space-1);
   min-height: 36px;
-  padding: var(--space-1) var(--space-3) var(--space-1) var(--space-5);
+  padding: var(--space-1) var(--space-3);
 }
 
-.whatif-title {
+/* The grip moves the panel inside the plot. Two classes, as for the Add button below. */
+.replay-btn.candle-scenario-grip {
+  cursor: grab;
+  min-width: 20px;
+  padding: 0;
+  touch-action: none;
+}
+.replay-btn.candle-scenario-grip:active { cursor: grabbing; }
+
+.candle-scenario-title {
   color: var(--text-strong);
   flex: 1 1 auto;
   font-size: var(--type-control-size);
@@ -12152,15 +12161,15 @@ button.watchlist-advanced-row:hover {
   margin: 0;
 }
 
-.whatif-cols,
-.whatif-row {
+.candle-scenario-cols,
+.candle-scenario-row {
   align-items: center;
   display: grid;
   gap: var(--space-2);
   grid-template-columns: 36px repeat(4, minmax(0, 1fr)) 28px;
 }
 
-.whatif-cols {
+.candle-scenario-cols {
   color: var(--text-muted);
   font-size: var(--type-micro-cap-size);
   font-weight: var(--type-micro-cap-weight);
@@ -12172,7 +12181,7 @@ button.watchlist-advanced-row:hover {
 }
 
 /* Six rows, then the list scrolls. The 3px block padding keeps a focused well's glow unclipped. */
-.whatif-rows {
+.candle-scenario-rows {
   align-content: start;
   display: grid;
   gap: var(--space-2);
@@ -12181,7 +12190,7 @@ button.watchlist-advanced-row:hover {
   padding: 3px var(--space-3) 3px var(--space-5);
 }
 
-.whatif-label {
+.candle-scenario-label {
   color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-mono-dense-size);
@@ -12190,7 +12199,7 @@ button.watchlist-advanced-row:hover {
 }
 
 /* Prices are values that change, so the wells read as mono. */
-.whatif-well {
+.candle-scenario-well {
   background: var(--surface-0);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
@@ -12207,12 +12216,12 @@ button.watchlist-advanced-row:hover {
   width: 100%;
 }
 
-.whatif-well:focus {
+.candle-scenario-well:focus {
   border-color: var(--accent);
   box-shadow: var(--glow-accent);
 }
 
-.whatif-foot {
+.candle-scenario-foot {
   border-top: 1px solid var(--border-subtle);
   display: flex;
   margin-top: var(--space-1);
@@ -12220,7 +12229,7 @@ button.watchlist-advanced-row:hover {
 }
 
 /* Two classes: the button's own padding rule comes later in the sheet. */
-.replay-btn.whatif-add { padding: 0 var(--space-3); }
+.replay-btn.candle-scenario-add { padding: 0 var(--space-3); }
 
 /* ---------- bar replay ----------
    Spec: DESIGN.md § Bar replay, drawn in design/gallery/components/bar-replay.html.
@@ -13991,7 +14000,7 @@ button.watchlist-advanced-row:hover {
 
   .chart-stage[data-has-drawing-rail="true"] .chart-layout-grid,
   .chart-stage[data-has-drawing-rail="true"] .replay-bar,
-  .chart-stage[data-has-drawing-rail="true"] .whatif-panel {
+  .chart-stage[data-has-drawing-rail="true"] .candle-scenario-panel {
     grid-column: 1;
   }
 
@@ -17326,7 +17335,7 @@ button.fin-fact-label:focus-visible {
 }
 
 .chart-stage[data-workspace-view='financials'] > :is(.mobile-rail-tab, .chart-layout-grid),
-.chart-stage[data-workspace-view='financials'] > .chart-stage-slot > :is(.drawing-tool-rail, .replay-bar, .whatif-panel) {
+.chart-stage[data-workspace-view='financials'] > .chart-stage-slot > :is(.drawing-tool-rail, .replay-bar, .candle-scenario-panel) {
   visibility: hidden;
 }
 

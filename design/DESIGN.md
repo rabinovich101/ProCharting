@@ -2146,7 +2146,7 @@ components:
     backgroundColor: "{colors.accent}"
     border: "1px solid {colors.accent}"
     tick: "{colors.accent-contrast}"
-  whatif-panel:
+  candle-scenario-panel:
     backgroundColor: "color-mix(in srgb, {colors.surface-1} 97%, #000000)"
     border: "1px solid {colors.border-strong}"
     rounded: "{rounded.md}"
@@ -2155,28 +2155,33 @@ components:
     maxWidth: "the plot less {spacing.s6} each side"
     dock: "bottom-left of the chart's grid cell, {spacing.s6} from the plot edge and {spacing.s6} above the time axis"
     buttons: "replay-btn"
-  whatif-head:
+  candle-scenario-head:
     minHeight: 36px
-    padding: "{spacing.s1} {spacing.s3} {spacing.s1} {spacing.s5}"
+    padding: "{spacing.s1} {spacing.s3}"
     gap: "{spacing.s1}"
     typography: "{typography.control}"
     textColor: "{colors.text-strong}"
-  whatif-cols:
+  candle-scenario-grip:
+    skin: "replay-btn"
+    minWidth: 20px
+    padding: 0
+    cursor: "grab, grabbing while held"
+  candle-scenario-cols:
     columns: "36px, four equal wells, 28px"
     gap: "{spacing.s2}"
     minHeight: 20px
     padding: "0 {spacing.s3} 0 {spacing.s5}"
     typography: "{typography.micro-cap}"
     textColor: "{colors.text-muted}"
-  whatif-rows:
+  candle-scenario-rows:
     gap: "{spacing.s2}"
     maxHeight: 194px
     padding: "3px {spacing.s3} 3px {spacing.s5}"
-  whatif-label:
+  candle-scenario-label:
     typography: "{typography.mono-dense}"
     fontFamily: mono
     textColor: "{colors.text-muted}"
-  whatif-well:
+  candle-scenario-well:
     backgroundColor: "{colors.surface-0}"
     textColor: "{colors.text-strong}"
     border: "1px solid {colors.border-strong}"
@@ -2186,14 +2191,14 @@ components:
     numericVariant: tabular-nums
     height: 28px
     padding: "0 {spacing.s3}"
-  whatif-well-focused:
+  candle-scenario-well-focused:
     border: "1px solid {colors.accent}"
     shadow: "{glow-accent}"
-  whatif-foot:
+  candle-scenario-foot:
     border: "1px solid {colors.border-subtle} on the top edge"
     marginTop: "{spacing.s1}"
     padding: "{spacing.s2} {spacing.s3}"
-  whatif-band:
+  candle-scenario-band:
     backgroundColor: "color-mix(in srgb, {colors.text-muted} 7%, transparent)"
     edge: "1px dashed {colors.accent}, 4px on and 4px off, on the frozen bar's left cell edge"
   mobile-shell:
@@ -4291,7 +4296,7 @@ chrome cannot drift:
 Drawings stay visible past the replay cutoff. A trendline projected into the future is
 the whole point of replaying up to it.
 
-### What-if candles (`whatif-*`)
+### What-if candles (`candle-scenario-*`)
 
 > Drawn in `gallery/components/what-if-candles.html`. Reference: written intent, no
 > TradingView counterpart.
@@ -4307,7 +4312,13 @@ stage with. It docks bottom-left of the chart's grid cell, `{spacing.s6}` from t
 and `{spacing.s6}` above the time axis: the bars it edits are at the right edge, and the left
 of the plot is the oldest history on screen. 388px wide, never wider than the plot.
 
-Anatomy, top to bottom: head (title · Reset · Exit) · column heads · rows · foot (Add candle).
+Anatomy, top to bottom: head (grip · title · Reset · Exit) · column heads · rows · foot (Add
+candle).
+
+- **The grip moves the panel.** Docked bottom-left it covers the left of whatever indicator
+  pane sits there, legend included, so the head leads with a grip, as the drawing toolbar does:
+  drag it and the panel goes anywhere inside the chart's grid cell and never out of it. It
+  returns inside when the window shrinks, and keeps its place until the page reloads.
 
 - **One row per bar**: a label, then Open, High, Low and Close wells, then a remove button.
   The first row is the frozen bar, labelled `Last`, and has no remove button: without it there
@@ -4328,7 +4339,7 @@ Anatomy, top to bottom: head (title · Reset · Exit) · column heads · rows ·
 
 **The canvas mark** reads its colours from the same tokens as the chrome:
 
-- `whatif-band` — the frozen bar's cell through the last added bar's cell sits on
+- `candle-scenario-band` — the frozen bar's cell through the last added bar's cell sits on
   `{colors.text-muted}` at 7%, the plot's full height, in the price pane and in every indicator
   pane, under the grid and the series. Nothing is shaded past the last added bar. Its left
   edge, where the real bars end, is a 1px dashed `{colors.accent}` line. A study that does not

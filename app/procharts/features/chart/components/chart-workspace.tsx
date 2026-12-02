@@ -4764,7 +4764,7 @@ function ChartWorkspaceContent() {
   // A what-if scenario lasts while its pane still shows the series it froze and still carries a
   // study that follows it. A symbol, timeframe or session switch, a replay, or removing the last
   // such study ends it.
-  const candleScenarioHasStudy =
+  const hasCandleScenarioStudy =
     activeCandleScenario !== null &&
     (paneIndicatorsByPane[activeCandleScenario.paneIndex] ?? []).some(
       (indicator) =>
@@ -4772,8 +4772,8 @@ function ChartWorkspaceContent() {
         followsCandleScenario(getIndicatorDefinition(indicator.definitionId).formula),
     );
   useEffect(() => {
-    if (candleScenario && !candleScenarioHasStudy) setCandleScenario(null);
-  }, [candleScenario, candleScenarioHasStudy]);
+    if (candleScenario && !hasCandleScenarioStudy) setCandleScenario(null);
+  }, [candleScenario, hasCandleScenarioStudy]);
   const getVisibleIndicatorsForPane = (paneIndex: number) =>
     getIndicatorsForPane(paneIndex).filter((indicator) => indicator.visible);
   const getOscillatorIndicatorsForPane = (paneIndex: number) =>
@@ -5393,7 +5393,7 @@ function ChartWorkspaceContent() {
       // A what-if scenario's added bars reach only the studies that follow it. Every other study
       // is computed up to the frozen bar and holds no value after it. `pane.candles` is rebuilt
       // whenever the scenario changes, so the cache's candles check covers this too.
-      const candlesBeforeScenarioBars =
+      const candlesThroughFrozenBar =
         activeCandleScenario?.paneIndex === paneIndex
           ? pane.candles.slice(
               0,
@@ -5411,12 +5411,12 @@ function ChartWorkspaceContent() {
         replayCutoff,
         seriesById: paneIndicators.reduce<Record<string, IndicatorComputedSeries>>((seriesById, indicator) => {
           const followsScenario =
-            candlesBeforeScenarioBars.length === pane.candles.length ||
+            candlesThroughFrozenBar.length === pane.candles.length ||
             (!indicator.proScript &&
               followsCandleScenario(getIndicatorDefinition(indicator.definitionId).formula));
           const series = computeIndicatorSeries(
             indicator,
-            followsScenario ? pane.candles : candlesBeforeScenarioBars,
+            followsScenario ? pane.candles : candlesThroughFrozenBar,
             {
               supportResistanceSources: sources,
               timeframe: pane.timeframe,

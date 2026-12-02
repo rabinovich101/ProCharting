@@ -17,71 +17,74 @@
   <svg style="display:none" aria-hidden="true">
     <symbol id="w-reset" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /></symbol>
     <symbol id="w-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></symbol>
+    <symbol id="w-grip" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="12" r="1" /><circle cx="9" cy="5" r="1" /><circle cx="9" cy="19" r="1" /><circle cx="15" cy="12" r="1" /><circle cx="15" cy="5" r="1" /><circle cx="15" cy="19" r="1" /></symbol>
     <symbol id="w-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14" /><path d="M12 5v14" /></symbol>
   </svg>
 
   <section class="spec-section">
-    <h2>whatif-panel — floating editor (388px, rounded + shadow-menu)</h2>
+    <h2>candle-scenario-panel — floating editor (388px, rounded + shadow-menu)</h2>
     <div class="spec-row" style="align-items: flex-start;">
       <div class="spec-item">
-        <section class="pc-whatif-panel" data-specimen="entry" aria-label="What-if candles">
-          <header class="pc-whatif-head">
-            <h2 class="pc-whatif-title">What-if candles</h2>
+        <section class="pc-candle-scenario-panel" data-specimen="entry" aria-label="What-if candles">
+          <header class="pc-candle-scenario-head">
+            <button class="pc-replay-btn pc-candle-scenario-grip" type="button" aria-label="Move what-if candles"><svg><use href="#w-grip"/></svg></button>
+            <h2 class="pc-candle-scenario-title">What-if candles</h2>
             <button class="pc-replay-btn" type="button" aria-label="Reset what-if candles"><svg><use href="#w-reset"/></svg></button>
             <button class="pc-replay-btn" type="button" aria-label="Exit what-if candles"><svg><use href="#w-close"/></svg></button>
           </header>
-          <div class="pc-whatif-cols" aria-hidden="true"><span>Bar</span><span>Open</span><span>High</span><span>Low</span><span>Close</span></div>
-          <div class="pc-whatif-rows">
-            <div class="pc-whatif-row">
-              <span class="pc-whatif-label">Last</span>
-              <input class="pc-whatif-well" type="number" value="104.25" aria-label="Open, last bar" />
-              <input class="pc-whatif-well" type="number" value="106.8" aria-label="High, last bar" />
-              <input class="pc-whatif-well" type="number" value="103.9" aria-label="Low, last bar" />
-              <input class="pc-whatif-well" type="number" value="105.6" aria-label="Close, last bar" />
+          <div class="pc-candle-scenario-cols" aria-hidden="true"><span>Bar</span><span>Open</span><span>High</span><span>Low</span><span>Close</span></div>
+          <div class="pc-candle-scenario-rows">
+            <div class="pc-candle-scenario-row">
+              <span class="pc-candle-scenario-label">Last</span>
+              <input class="pc-candle-scenario-well" type="number" value="104.25" aria-label="Open, last bar" />
+              <input class="pc-candle-scenario-well" type="number" value="106.8" aria-label="High, last bar" />
+              <input class="pc-candle-scenario-well" type="number" value="103.9" aria-label="Low, last bar" />
+              <input class="pc-candle-scenario-well" type="number" value="105.6" aria-label="Close, last bar" />
             </div>
           </div>
-          <footer class="pc-whatif-foot">
-            <button class="pc-replay-btn pc-whatif-add" type="button"><svg><use href="#w-plus"/></svg><span>Add candle</span></button>
+          <footer class="pc-candle-scenario-foot">
+            <button class="pc-replay-btn pc-candle-scenario-add" type="button"><svg><use href="#w-plus"/></svg><span>Add candle</span></button>
           </footer>
         </section>
         <span class="spec-tag">on entry — the newest bar is frozen and is the only row; it has no remove button</span>
       </div>
 
       <div class="spec-item">
-        <section class="pc-whatif-panel" data-specimen="editing" aria-label="What-if candles">
-          <header class="pc-whatif-head">
-            <h2 class="pc-whatif-title">What-if candles</h2>
+        <section class="pc-candle-scenario-panel" data-specimen="editing" aria-label="What-if candles">
+          <header class="pc-candle-scenario-head">
+            <button class="pc-replay-btn pc-candle-scenario-grip" type="button" aria-label="Move what-if candles"><svg><use href="#w-grip"/></svg></button>
+            <h2 class="pc-candle-scenario-title">What-if candles</h2>
             <button class="pc-replay-btn is-hover" type="button" aria-label="Reset what-if candles"><svg><use href="#w-reset"/></svg></button>
             <button class="pc-replay-btn" type="button" aria-label="Exit what-if candles"><svg><use href="#w-close"/></svg></button>
           </header>
-          <div class="pc-whatif-cols" aria-hidden="true"><span>Bar</span><span>Open</span><span>High</span><span>Low</span><span>Close</span></div>
-          <div class="pc-whatif-rows">
-            <div class="pc-whatif-row">
-              <span class="pc-whatif-label">Last</span>
-              <input class="pc-whatif-well" type="number" value="104.25" aria-label="Open, last bar" />
-              <input class="pc-whatif-well" type="number" value="112.3" aria-label="High, last bar" />
-              <input class="pc-whatif-well" type="number" value="103.9" aria-label="Low, last bar" />
-              <input class="pc-whatif-well" type="number" value="112.3" aria-label="Close, last bar" />
+          <div class="pc-candle-scenario-cols" aria-hidden="true"><span>Bar</span><span>Open</span><span>High</span><span>Low</span><span>Close</span></div>
+          <div class="pc-candle-scenario-rows">
+            <div class="pc-candle-scenario-row">
+              <span class="pc-candle-scenario-label">Last</span>
+              <input class="pc-candle-scenario-well" type="number" value="104.25" aria-label="Open, last bar" />
+              <input class="pc-candle-scenario-well" type="number" value="112.3" aria-label="High, last bar" />
+              <input class="pc-candle-scenario-well" type="number" value="103.9" aria-label="Low, last bar" />
+              <input class="pc-candle-scenario-well" type="number" value="112.3" aria-label="Close, last bar" />
             </div>
-            <div class="pc-whatif-row">
-              <span class="pc-whatif-label">+1</span>
-              <input class="pc-whatif-well" type="number" value="112.3" aria-label="Open, bar +1" />
-              <input class="pc-whatif-well" type="number" value="121.7" aria-label="High, bar +1" />
-              <input class="pc-whatif-well" type="number" value="112.3" aria-label="Low, bar +1" />
-              <input class="pc-whatif-well is-focus" type="number" value="121.7" aria-label="Close, bar +1" />
+            <div class="pc-candle-scenario-row">
+              <span class="pc-candle-scenario-label">+1</span>
+              <input class="pc-candle-scenario-well" type="number" value="112.3" aria-label="Open, bar +1" />
+              <input class="pc-candle-scenario-well" type="number" value="121.7" aria-label="High, bar +1" />
+              <input class="pc-candle-scenario-well" type="number" value="112.3" aria-label="Low, bar +1" />
+              <input class="pc-candle-scenario-well is-focus" type="number" value="121.7" aria-label="Close, bar +1" />
               <button class="pc-replay-btn" type="button" aria-label="Remove bar +1"><svg style="height: 14px; width: 14px;"><use href="#w-close"/></svg></button>
             </div>
-            <div class="pc-whatif-row">
-              <span class="pc-whatif-label">+2</span>
-              <input class="pc-whatif-well" type="number" value="121.7" aria-label="Open, bar +2" />
-              <input class="pc-whatif-well" type="number" value="121.7" aria-label="High, bar +2" />
-              <input class="pc-whatif-well" type="number" value="121.7" aria-label="Low, bar +2" />
-              <input class="pc-whatif-well" type="number" value="121.7" aria-label="Close, bar +2" />
+            <div class="pc-candle-scenario-row">
+              <span class="pc-candle-scenario-label">+2</span>
+              <input class="pc-candle-scenario-well" type="number" value="121.7" aria-label="Open, bar +2" />
+              <input class="pc-candle-scenario-well" type="number" value="121.7" aria-label="High, bar +2" />
+              <input class="pc-candle-scenario-well" type="number" value="121.7" aria-label="Low, bar +2" />
+              <input class="pc-candle-scenario-well" type="number" value="121.7" aria-label="Close, bar +2" />
               <button class="pc-replay-btn is-hover" type="button" aria-label="Remove bar +2"><svg style="height: 14px; width: 14px;"><use href="#w-close"/></svg></button>
             </div>
           </div>
-          <footer class="pc-whatif-foot">
-            <button class="pc-replay-btn pc-whatif-add" type="button"><svg><use href="#w-plus"/></svg><span>Add candle</span></button>
+          <footer class="pc-candle-scenario-foot">
+            <button class="pc-replay-btn pc-candle-scenario-add" type="button"><svg><use href="#w-plus"/></svg><span>Add candle</span></button>
           </footer>
         </section>
         <span class="spec-tag">two bars added · Close of +1 focused (accent border + glow) · Reset and a remove button hovered · +2 just added, flat at the previous close</span>
@@ -89,40 +92,41 @@
     </div>
     <div class="spec-row" style="align-items: flex-start;">
       <div class="spec-item">
-        <section class="pc-whatif-panel" data-specimen="full" aria-label="What-if candles">
-          <header class="pc-whatif-head">
-            <h2 class="pc-whatif-title">What-if candles</h2>
+        <section class="pc-candle-scenario-panel" data-specimen="full" aria-label="What-if candles">
+          <header class="pc-candle-scenario-head">
+            <button class="pc-replay-btn pc-candle-scenario-grip" type="button" aria-label="Move what-if candles"><svg><use href="#w-grip"/></svg></button>
+            <h2 class="pc-candle-scenario-title">What-if candles</h2>
             <button class="pc-replay-btn" type="button" aria-label="Reset what-if candles"><svg><use href="#w-reset"/></svg></button>
             <button class="pc-replay-btn" type="button" aria-label="Exit what-if candles"><svg><use href="#w-close"/></svg></button>
           </header>
-          <div class="pc-whatif-cols" aria-hidden="true"><span>Bar</span><span>Open</span><span>High</span><span>Low</span><span>Close</span></div>
-          <div class="pc-whatif-rows">
-            <div class="pc-whatif-row"><span class="pc-whatif-label">+93</span><input class="pc-whatif-well" type="number" value="98123.45" /><input class="pc-whatif-well" type="number" value="98410.1" /><input class="pc-whatif-well" type="number" value="97880" /><input class="pc-whatif-well" type="number" value="98300.5" /><button class="pc-replay-btn" type="button" aria-label="Remove bar +93"><svg style="height: 14px; width: 14px;"><use href="#w-close"/></svg></button></div>
-            <div class="pc-whatif-row"><span class="pc-whatif-label">+94</span><input class="pc-whatif-well" type="number" value="98300.5" /><input class="pc-whatif-well" type="number" value="98720" /><input class="pc-whatif-well" type="number" value="98250" /><input class="pc-whatif-well" type="number" value="98655.25" /><button class="pc-replay-btn" type="button" aria-label="Remove bar +94"><svg style="height: 14px; width: 14px;"><use href="#w-close"/></svg></button></div>
-            <div class="pc-whatif-row"><span class="pc-whatif-label">+95</span><input class="pc-whatif-well" type="number" value="98655.25" /><input class="pc-whatif-well" type="number" value="98655.25" /><input class="pc-whatif-well" type="number" value="97990" /><input class="pc-whatif-well" type="number" value="98020.75" /><button class="pc-replay-btn" type="button" aria-label="Remove bar +95"><svg style="height: 14px; width: 14px;"><use href="#w-close"/></svg></button></div>
-            <div class="pc-whatif-row"><span class="pc-whatif-label">+96</span><input class="pc-whatif-well" type="number" value="98020.75" /><input class="pc-whatif-well" type="number" value="98500" /><input class="pc-whatif-well" type="number" value="98020.75" /><input class="pc-whatif-well" type="number" value="98444" /><button class="pc-replay-btn" type="button" aria-label="Remove bar +96"><svg style="height: 14px; width: 14px;"><use href="#w-close"/></svg></button></div>
-            <div class="pc-whatif-row"><span class="pc-whatif-label">+97</span><input class="pc-whatif-well" type="number" value="98444" /><input class="pc-whatif-well" type="number" value="99010.5" /><input class="pc-whatif-well" type="number" value="98400" /><input class="pc-whatif-well" type="number" value="98990" /><button class="pc-replay-btn" type="button" aria-label="Remove bar +97"><svg style="height: 14px; width: 14px;"><use href="#w-close"/></svg></button></div>
-            <div class="pc-whatif-row"><span class="pc-whatif-label">+98</span><input class="pc-whatif-well" type="number" value="98990" /><input class="pc-whatif-well" type="number" value="99240" /><input class="pc-whatif-well" type="number" value="98870.5" /><input class="pc-whatif-well" type="number" value="99102.25" /><button class="pc-replay-btn" type="button" aria-label="Remove bar +98"><svg style="height: 14px; width: 14px;"><use href="#w-close"/></svg></button></div>
-            <div class="pc-whatif-row"><span class="pc-whatif-label">+99</span><input class="pc-whatif-well" type="number" value="99102.25" /><input class="pc-whatif-well" type="number" value="99102.25" /><input class="pc-whatif-well" type="number" value="99102.25" /><input class="pc-whatif-well" type="number" value="99102.25" /><button class="pc-replay-btn" type="button" aria-label="Remove bar +99"><svg style="height: 14px; width: 14px;"><use href="#w-close"/></svg></button></div>
+          <div class="pc-candle-scenario-cols" aria-hidden="true"><span>Bar</span><span>Open</span><span>High</span><span>Low</span><span>Close</span></div>
+          <div class="pc-candle-scenario-rows">
+            <div class="pc-candle-scenario-row"><span class="pc-candle-scenario-label">+93</span><input class="pc-candle-scenario-well" type="number" value="98123.45" /><input class="pc-candle-scenario-well" type="number" value="98410.1" /><input class="pc-candle-scenario-well" type="number" value="97880" /><input class="pc-candle-scenario-well" type="number" value="98300.5" /><button class="pc-replay-btn" type="button" aria-label="Remove bar +93"><svg style="height: 14px; width: 14px;"><use href="#w-close"/></svg></button></div>
+            <div class="pc-candle-scenario-row"><span class="pc-candle-scenario-label">+94</span><input class="pc-candle-scenario-well" type="number" value="98300.5" /><input class="pc-candle-scenario-well" type="number" value="98720" /><input class="pc-candle-scenario-well" type="number" value="98250" /><input class="pc-candle-scenario-well" type="number" value="98655.25" /><button class="pc-replay-btn" type="button" aria-label="Remove bar +94"><svg style="height: 14px; width: 14px;"><use href="#w-close"/></svg></button></div>
+            <div class="pc-candle-scenario-row"><span class="pc-candle-scenario-label">+95</span><input class="pc-candle-scenario-well" type="number" value="98655.25" /><input class="pc-candle-scenario-well" type="number" value="98655.25" /><input class="pc-candle-scenario-well" type="number" value="97990" /><input class="pc-candle-scenario-well" type="number" value="98020.75" /><button class="pc-replay-btn" type="button" aria-label="Remove bar +95"><svg style="height: 14px; width: 14px;"><use href="#w-close"/></svg></button></div>
+            <div class="pc-candle-scenario-row"><span class="pc-candle-scenario-label">+96</span><input class="pc-candle-scenario-well" type="number" value="98020.75" /><input class="pc-candle-scenario-well" type="number" value="98500" /><input class="pc-candle-scenario-well" type="number" value="98020.75" /><input class="pc-candle-scenario-well" type="number" value="98444" /><button class="pc-replay-btn" type="button" aria-label="Remove bar +96"><svg style="height: 14px; width: 14px;"><use href="#w-close"/></svg></button></div>
+            <div class="pc-candle-scenario-row"><span class="pc-candle-scenario-label">+97</span><input class="pc-candle-scenario-well" type="number" value="98444" /><input class="pc-candle-scenario-well" type="number" value="99010.5" /><input class="pc-candle-scenario-well" type="number" value="98400" /><input class="pc-candle-scenario-well" type="number" value="98990" /><button class="pc-replay-btn" type="button" aria-label="Remove bar +97"><svg style="height: 14px; width: 14px;"><use href="#w-close"/></svg></button></div>
+            <div class="pc-candle-scenario-row"><span class="pc-candle-scenario-label">+98</span><input class="pc-candle-scenario-well" type="number" value="98990" /><input class="pc-candle-scenario-well" type="number" value="99240" /><input class="pc-candle-scenario-well" type="number" value="98870.5" /><input class="pc-candle-scenario-well" type="number" value="99102.25" /><button class="pc-replay-btn" type="button" aria-label="Remove bar +98"><svg style="height: 14px; width: 14px;"><use href="#w-close"/></svg></button></div>
+            <div class="pc-candle-scenario-row"><span class="pc-candle-scenario-label">+99</span><input class="pc-candle-scenario-well" type="number" value="99102.25" /><input class="pc-candle-scenario-well" type="number" value="99102.25" /><input class="pc-candle-scenario-well" type="number" value="99102.25" /><input class="pc-candle-scenario-well" type="number" value="99102.25" /><button class="pc-replay-btn" type="button" aria-label="Remove bar +99"><svg style="height: 14px; width: 14px;"><use href="#w-close"/></svg></button></div>
           </div>
-          <footer class="pc-whatif-foot">
-            <button class="pc-replay-btn pc-whatif-add is-disabled" type="button"><svg><use href="#w-plus"/></svg><span>Add candle</span></button>
+          <footer class="pc-candle-scenario-foot">
+            <button class="pc-replay-btn pc-candle-scenario-add is-disabled" type="button"><svg><use href="#w-plus"/></svg><span>Add candle</span></button>
           </footer>
         </section>
         <span class="spec-tag">at the 100-bar cap — the list holds six rows and scrolls · Add candle disabled (45%)</span>
       </div>
     </div>
-    <p class="spec-note">Docks bottom-left of the chart's grid cell, 12px in from the plot edge and 12px above the time axis. It floats, so it rounds and casts <code>--shadow-menu</code>, like the replay bar; the two never share the stage. Its buttons are <code>replay-btn</code>. Prices are values that change, so the wells and the bar labels are mono (<code>{typography.mono-dense}</code>, tabular numerals). A row shows the bar as it is drawn: a Close typed above the High carries the High with it. There is no spinner arrow on any well (<a href="inputs.html">number-input</a>).</p>
+    <p class="spec-note">Docks bottom-left of the chart's grid cell, 12px in from the plot edge and 12px above the time axis; the grip that leads the head drags it anywhere inside that cell, never out of it. It floats, so it rounds and casts <code>--shadow-menu</code>, like the replay bar; the two never share the stage. Its buttons are <code>replay-btn</code>. Prices are values that change, so the wells and the bar labels are mono (<code>{typography.mono-dense}</code>, tabular numerals). A row shows the bar as it is drawn: a Close typed above the High carries the High with it. There is no spinner arrow on any well (<a href="inputs.html">number-input</a>).</p>
   </section>
 
   <section class="spec-section">
-    <h2>whatif-band — canvas mark behind the frozen and added bars</h2>
+    <h2>candle-scenario-band — canvas mark behind the frozen and added bars</h2>
     <div class="spec-row" style="align-items: flex-start;">
       <div class="spec-item">
         <div class="spec-stage" style="padding: 0; width: 388px;">
           <div style="display: flex; height: 96px;">
             <div style="flex: 1 1 auto;"></div>
-            <div class="pc-whatif-band" style="flex: 0 0 34%;"></div>
+            <div class="pc-candle-scenario-band" style="flex: 0 0 34%;"></div>
             <div style="flex: 0 0 12%;"></div>
           </div>
         </div>

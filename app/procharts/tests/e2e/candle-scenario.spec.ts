@@ -6,21 +6,21 @@ import { signInAsTestUser } from './support/session';
  * What-if candles freeze the newest bar, let the user redraw it and add bars after it, and
  * recalculate Bollinger Bands over the result. The properties that matter:
  *
- * - the frozen bar holds while the feed keeps revising the real one;
+ * - the frozen bar stays the newest bar on screen while the feed moves on behind it;
  * - Bollinger Bands on every hypothetical bar are the bands of the bars on screen, checked here
  *   against the definition (20-bar SMA, two population deviations), not against the app;
  * - a study that does not follow the scenario stops at the frozen bar;
  * - leaving returns the live series.
  *
- * The fixture is a deterministic daily series ending on today's bar, so the feed's revision of
- * that bar reaches the browser tab title (a live price) while the chart stays frozen.
+ * The fixture is a deterministic daily series ending on yesterday's bar. The mock feed then opens
+ * today's bar: a live price, so it reaches the browser tab title, while the chart stays frozen.
  */
 
 const DAY_MS = 86_400_000;
 const BAR_COUNT = 120;
 const LAST_INDEX = BAR_COUNT - 1;
 const TODAY = Math.floor(Date.now() / DAY_MS) * DAY_MS;
-const START = TODAY - LAST_INDEX * DAY_MS;
+const START = TODAY - BAR_COUNT * DAY_MS;
 
 interface Bar {
   time: number;
@@ -110,7 +110,7 @@ const installMarketMocks = async (page: Page) => {
 
     Object.assign(window, {
       WebSocket: MockWebSocket,
-      /** The feed revises one daily bar on every open socket. */
+      /** The feed delivers one daily bar on every open socket. */
       __emitDailyBar: (bar: {
         time: number;
         open: number;
@@ -211,6 +211,12 @@ const readBollingerLegend = (page: Page) =>
 const readCandleCount = (page: Page) =>
   priceCanvas(page).evaluate((node) => Number(node.dataset.candleCount));
 
+const readView = (page: Page) =>
+  priceCanvas(page).evaluate((node) => ({
+    start: Number(node.dataset.viewStart),
+    end: Number(node.dataset.viewEnd),
+  }));
+
 const openBollingerMenu = async (page: Page) => {
   const more = page.getByRole('button', { name: 'More actions for Bollinger Bands' });
   await more.focus();
@@ -266,12 +272,14 @@ test.describe('what-if candles', () => {
     );
     expect(await readBollingerLegend(page)).toEqual(bollingerBands(closes));
 
-    // The feed revises today's bar. The tab title is a live price and follows it; the chart
-    // does not.
+    // The feed opens today's bar behind the frozen one. The tab title is a live price and
+    // follows it; the chart keeps its bars and its view.
+    const todayBar = { time: TODAY, open: lastBar.close, high: 190.5, low: 97.2, close: 188.75 };
+    const frozenView = await readView(page);
     await page.evaluate(
       (bar) =>
         (window as unknown as { __emitDailyBar: (bar: unknown) => void }).__emitDailyBar(bar),
-      { time: lastBar.time, open: lastBar.open, high: 190.5, low: lastBar.low, close: 188.75 },
+      todayBar,
     );
     await expect.poll(() => page.title()).toContain('188.75');
     await clearChartHover(page);
@@ -279,6 +287,21 @@ test.describe('what-if candles', () => {
       [lastBar.open, lastBar.high, lastBar.low, lastBar.close].map(formatPrice),
     );
     expect(await readCandleCount(page)).toBe(BAR_COUNT);
+    expect(await readView(page)).toEqual(frozenView);
+
+    // Typing in a field is typing: no chart hotkey sees it. E would arm the Extended line tool
+    // and Ctrl/Cmd+Z would undo adding RSI.
+    const closeField = panel(page).getByRole('spinbutton', { name: 'Close, last bar' });
+    await closeField.click();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type('101.5');
+    await page.keyboard.press('e');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.press('Delete');
+    await page.keyboard.press('ControlOrMeta+z');
+    expect((await priceCanvas(page).getAttribute('data-active-drawing-tool')) ?? '').toBe('');
+    await expect(legendRow(page, 'Relative Strength Index')).toBeVisible();
+    await expect(panel(page)).toBeVisible();
 
     // Redraw the frozen bar: a close above its high carries the high with it.
     const frozenClose = round2(lastBar.high + 6);
@@ -342,18 +365,81 @@ test.describe('what-if candles', () => {
       .poll(() => readLegendOhlc(page))
       .toEqual([lastBar.open, lastBar.high, lastBar.low, lastBar.close].map(formatPrice));
 
-    // Leaving returns the live series, feed revision included.
+    // Leaving returns the live series: today's bar is there, and in frame.
     await panel(page).getByRole('button', { name: 'Exit what-if candles' }).click();
     await expect(panel(page)).toBeHidden();
     await expect(priceCanvas(page)).not.toHaveAttribute('data-candle-scenario-band');
+    await expect.poll(() => readCandleCount(page)).toBe(BAR_COUNT + 1);
+    const liveView = await readView(page);
+    expect(liveView.start).toBeLessThan(BAR_COUNT);
+    expect(liveView.end).toBeGreaterThanOrEqual(BAR_COUNT + 1);
     await clearChartHover(page);
     await expect
       .poll(() => readLegendOhlc(page))
-      .toEqual([lastBar.open, 190.5, lastBar.low, 188.75].map(formatPrice));
+      .toEqual([todayBar.open, todayBar.high, todayBar.low, todayBar.close].map(formatPrice));
     await expect
       .poll(() => readBollingerLegend(page))
-      .toEqual(bollingerBands([...closes.slice(0, LAST_INDEX), 188.75]));
+      .toEqual(bollingerBands([...closes, todayBar.close]));
     expect(pageErrors).toEqual([]);
+  });
+
+  test('the panel moves inside the plot, and a reload keeps no hypothetical bar', async ({
+    page,
+  }) => {
+    await openChart(page);
+    await addIndicator(page, 'Bollinger Bands', /^Bollinger Bands SMA envelope/, 'Bollinger Bands');
+    await startScenario(page);
+    await panel(page).getByRole('button', { name: 'Add candle' }).click();
+    await panel(page).getByRole('button', { name: 'Add candle' }).click();
+    await expect.poll(() => readCandleCount(page)).toBe(BAR_COUNT + 2);
+
+    const readBoxes = () =>
+      page.evaluate(() => {
+        const box = (selector: string) => {
+          const rect = document.querySelector(selector)!.getBoundingClientRect();
+          return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
+        };
+        return { panel: box('.candle-scenario-panel'), plot: box('.chart-layout-grid') };
+      });
+    const dragGrip = async (deltaX: number, deltaY: number) => {
+      const grip = await panel(page)
+        .getByRole('button', { name: 'Move what-if candles' })
+        .boundingBox();
+      const startX = grip!.x + grip!.width / 2;
+      const startY = grip!.y + grip!.height / 2;
+      await page.mouse.move(startX, startY);
+      await page.mouse.down();
+      await page.mouse.move(startX + deltaX, startY + deltaY, { steps: 8 });
+      await page.mouse.up();
+    };
+
+    const docked = await readBoxes();
+    await dragGrip(260, -180);
+    const moved = await readBoxes();
+    expect(moved.panel.left - docked.panel.left).toBeCloseTo(260, 0);
+    expect(moved.panel.top - docked.panel.top).toBeCloseTo(-180, 0);
+
+    // Dragged past every edge, it stops at the plot's.
+    await dragGrip(4000, -4000);
+    const topRight = await readBoxes();
+    expect(topRight.panel.right).toBeCloseTo(topRight.plot.right, 0);
+    expect(topRight.panel.top).toBeCloseTo(topRight.plot.top, 0);
+    await dragGrip(-4000, 4000);
+    const bottomLeft = await readBoxes();
+    expect(bottomLeft.panel.left).toBeCloseTo(bottomLeft.plot.left, 0);
+    expect(bottomLeft.panel.bottom).toBeCloseTo(bottomLeft.plot.bottom, 0);
+    // The fields still work where it was dropped.
+    await fillPrice(page, 'Close, bar +2', 140.5);
+    await expect(panel(page).getByRole('spinbutton', { name: 'High, bar +2' })).toHaveValue(
+      '140.5',
+    );
+
+    // Nothing of a scenario is stored.
+    await page.reload();
+    await expect(priceCanvas(page)).toBeVisible();
+    await expect.poll(() => readCandleCount(page)).toBe(BAR_COUNT);
+    await expect(panel(page)).toBeHidden();
+    await expect(priceCanvas(page)).not.toHaveAttribute('data-candle-scenario-band');
   });
 
   test('a replay, a timeframe switch or removing the study ends the scenario', async ({ page }) => {

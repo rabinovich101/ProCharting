@@ -28,10 +28,12 @@ export const MAX_SCENARIO_BARS = 100;
  * bar. A formula belongs here only when it reads nothing but the bars' prices: a hypothetical bar
  * has no volume, session or benchmark behind it.
  */
-const SCENARIO_FORMULAS: ReadonlySet<IndicatorFormula> = new Set<IndicatorFormula>(['bb']);
+const SCENARIO_FOLLOWING_FORMULAS: ReadonlySet<IndicatorFormula> = new Set<IndicatorFormula>([
+  'bb',
+]);
 
 export const followsCandleScenario = (formula: IndicatorFormula): boolean =>
-  SCENARIO_FORMULAS.has(formula);
+  SCENARIO_FOLLOWING_FORMULAS.has(formula);
 
 export interface ScenarioBar {
   /** Stable while other bars are added or removed, so a row keeps its fields. */

@@ -435,12 +435,18 @@ oscillator pane, against SPY) and `pps` (Person's Pivot Study, price pane, arrow
 - **Drive:** signed in, add Bollinger Bands, then the legend row's `More actions for Bollinger
   Bands` → `What-if candles`. The panel is the region `What-if candles`: fields `Open, last bar`
   … `Close, bar +2`, buttons `Add candle`, `Remove bar +N`, `Reset what-if candles`,
-  `Exit what-if candles`. The same menu row reads `Exit what-if candles` while it is on.
+  `Exit what-if candles`, and the grip `Move what-if candles`. The same menu row reads
+  `Exit what-if candles` while it is on.
 - **States to require:**
   - Starting changes nothing on the chart; the price canvas gets
     `data-candle-scenario-band="N:N"`.
-  - The feed revising the newest bar moves the tab title, not the chart's legend OHLC or
-    `data-candle-count`.
+  - The feed opening a new bar moves the tab title, not the chart's legend OHLC,
+    `data-candle-count`, `data-view-start` or `data-view-end`. After Exit the count is one higher
+    and that bar is in frame.
+  - Keys typed in a field (E, Backspace, Delete, Ctrl/Cmd+Z) reach nothing else:
+    `data-active-drawing-tool` stays empty and no study is removed.
+  - The grip drags `.candle-scenario-panel` by the pointer's distance and stops at
+    `.chart-layout-grid`'s edges. A reload shows `data-candle-count` of the real series and no panel.
   - A Close typed above the High shows the same value in the High field.
   - Each added bar opens flat at the previous close; `data-candle-count` grows by one and the
     band's last index with it.
@@ -457,8 +463,10 @@ oscillator pane, against SPY) and `pps` (Person's Pivot Study, price pane, arrow
   - The legend's actions need a signed-in chart (`signInAsTestUser`).
   - Use prices under 1,000 in a fixture: the indicator legend prints larger values compactly
     (`73.1K`), which cannot be compared to two decimals.
-  - A fixture whose last daily bar is today's lets the tab title carry the live close; an older
-    tail leaves the title without a price.
+  - The tab title carries a price only while the newest bar is open. End the fixture on
+    yesterday's bar and have the mock feed open today's: the title then proves the tick arrived.
+  - The spec is not in CI. A check on real data is the same flow without market mocks on BTCUSDT
+    1m, waiting past a minute boundary.
   - Park the pointer off the plot before reading a legend, or it reads the hovered bar.
 
 ## Touch navigation bar
