@@ -213,7 +213,10 @@ Each tick logs `Dispatched scanner-availability.yml on main.` From a workstation
 list shows runs about five minutes apart while the runner is idle, and the reporter runs
 that follow healthy ones say `skipped`. A rejected token
 (HTTP 401 or 403) fails the service, prints GitHub's message in the journal, and shows in
-`systemctl --failed`. Until it is replaced, only the sparse GitHub schedule runs.
+`systemctl --failed`. Until it is replaced, only the sparse GitHub schedule runs, and the
+first scheduled run that finds no dispatched run from the last 20 minutes opens the issue
+`[Scanner] Five-minute checks stopped: VM 104 dispatch is not running`. A scheduled run closes
+it once dispatches resume, which can take hours.
 
 To rotate, write the new token with the same `read ... install` line, prove it with
 `sudo systemctl start procharts-ci-scanner-dispatch.service`, then revoke the old token.

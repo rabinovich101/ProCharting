@@ -5,11 +5,14 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 import {
+  DISPATCH_INCIDENT_MARKER,
   INCIDENT_MARKER,
   checkScannerAvailability,
+  findLatestDispatch,
   findScannerIncident,
   probeScanner,
   runScannerMonitor,
+  syncDispatchIncident,
   syncScannerIncident,
 } from '../scanner-availability-monitor.mjs';
 
@@ -292,6 +295,7 @@ test('workflow isolates PR tests and fixes monitoring to the separate runner VM 
   assert.match(workflow, /monitor:\n\s+if: github.event_name != 'pull_request'/);
   assert.match(workflow, /runs-on: procharts-ci/);
   assert.match(workflow, /issues: write/);
+  assert.match(workflow, /^\s+actions: read$/m);
   assert.match(workflow, /cancel-in-progress: false/);
   assert.match(
     workflow,
@@ -314,4 +318,136 @@ test('health reporter spends no hosted job on a healthy or superseded monitor ru
       "github.event.workflow_run.conclusion != 'cancelled')",
   );
   assert.match(reporter, /runs-on: ubuntu-latest/);
+});
+
+const dispatchRuns = (createdAt) => ({
+  total_count: createdAt ? 1 : 0,
+  workflow_runs: createdAt ? [{ created_at: createdAt }] : [],
+});
+
+test('latest dispatch reads one dispatched run on main and rejects a malformed list', async () => {
+  const paths = [];
+  const latest = await findLatestDispatch(async (method, path) => {
+    paths.push(`${method} ${path}`);
+    return dispatchRuns('2026-10-05T09:58:00Z');
+  });
+  assert.equal(latest, '2026-10-05T09:58:00Z');
+  assert.deepEqual(paths, [
+    'GET /actions/workflows/scanner-availability.yml/runs?event=workflow_dispatch&branch=main&per_page=1',
+  ]);
+  assert.equal(await findLatestDispatch(async () => dispatchRuns(null)), null);
+  await assert.rejects(
+    findLatestDispatch(async () => ({})),
+    /invalid run list/,
+  );
+  await assert.rejects(
+    findLatestDispatch(async () => dispatchRuns('yesterday')),
+    /invalid run/,
+  );
+});
+
+test('a dispatch older than 20 minutes, or none, opens the dispatch issue; a fresh one closes it', async () => {
+  let latest = null;
+  let issue = null;
+  const writes = [];
+  const github = async (method, path, body) => {
+    if (path.startsWith('/actions/')) return dispatchRuns(latest);
+    if (method === 'GET') return issue ? [issue] : [];
+    writes.push({ method, path, body });
+    issue = { ...issue, ...body, number: 9 };
+    return issue;
+  };
+  const sync = () => syncDispatchIncident({ github, checkedAt, runUrl, assignee: 'owner' });
+
+  const never = await sync();
+  assert.equal(never.action, 'created');
+  assert.equal(never.healthy, false);
+  assert.ok(writes[0].body.body.startsWith(DISPATCH_INCIDENT_MARKER));
+  assert.ok(!writes[0].body.body.includes(INCIDENT_MARKER), 'never mistaken for the scanner issue');
+  assert.ok(writes[0].body.body.includes('Newest: none.'));
+  assert.match(writes[0].body.title, /dispatch is not running/);
+  assert.deepEqual(writes[0].body.assignees, ['owner']);
+
+  latest = '2026-10-05T09:39:59.000Z'; // 20 min 1 s before checkedAt
+  assert.equal((await sync()).action, 'unchanged');
+  assert.equal(writes.length, 1);
+
+  latest = '2026-10-05T09:40:00.000Z'; // exactly 20 min
+  const fresh = await sync();
+  assert.deepEqual([fresh.action, fresh.healthy], ['closed', true]);
+  assert.equal(writes[1].body.state, 'closed');
+  assert.ok(writes[1].body.body.includes('Dispatch verified at 2026-10-05T10:00:00.000Z'));
+
+  assert.equal((await sync()).action, 'none');
+  latest = '2026-10-05T09:00:00Z';
+  assert.equal((await sync()).action, 'reopened');
+  assert.equal(writes[2].body.state, 'open');
+});
+
+test('only scheduled runs check the dispatch, after the scanner incident and without failing it', async () => {
+  const calls = [];
+  const issues = [];
+  const fetchImpl = async (url, init) => {
+    if (url.startsWith('https://tradingvoo.com/'))
+      return new Response(JSON.stringify(healthyPayload));
+    calls.push(
+      `${init.method} ${url.replace('https://api.github.com/repos/owner/repository', '')}`,
+    );
+    if (url.includes('/actions/')) return new Response(JSON.stringify(dispatchRuns(null)));
+    if (init.method === 'GET') return new Response(JSON.stringify(issues));
+    const created = { ...JSON.parse(init.body), number: 11 };
+    issues.push(created);
+    return new Response(JSON.stringify(created), { status: 201 });
+  };
+  const run = (eventName) =>
+    runScannerMonitor({
+      env: {
+        GITHUB_REPOSITORY: 'owner/repository',
+        GITHUB_TOKEN: 'test-token',
+        ...(eventName ? { GITHUB_EVENT_NAME: eventName } : {}),
+      },
+      fetchImpl,
+      wait: noWait,
+      nowMs: () => Date.parse(checkedAt),
+      log: () => {},
+    });
+
+  for (const eventName of ['workflow_dispatch', undefined]) {
+    const result = await run(eventName);
+    assert.equal(result.dispatch, undefined);
+  }
+  assert.ok(calls.every((call) => !call.includes('/actions/')));
+
+  calls.length = 0;
+  const scheduled = await run('schedule');
+  assert.equal(scheduled.healthy, true, 'a stopped dispatch does not fail the scanner check');
+  assert.equal(scheduled.incident.action, 'none');
+  assert.equal(scheduled.dispatch.action, 'created');
+  assert.ok(
+    calls.indexOf(
+      'GET /actions/workflows/scanner-availability.yml/runs?event=workflow_dispatch&branch=main&per_page=1',
+    ) > calls.findIndex((call) => call.startsWith('GET /issues')),
+  );
+  assert.deepEqual(
+    calls.filter((call) => !call.startsWith('GET')),
+    ['POST /issues'],
+  );
+});
+
+test('a lost dispatch-issue create recovers only an issue with the dispatch marker', async () => {
+  const lostCreate = (listed) => async (method, path) => {
+    if (path.startsWith('/actions/')) return dispatchRuns(null);
+    if (method === 'POST') throw new TypeError('response lost after creation');
+    return listed.shift() ?? [];
+  };
+  await assert.rejects(
+    syncDispatchIncident({ github: lostCreate([[], [openIncident]]), checkedAt }),
+    /response lost/,
+  );
+  const dispatchIssue = { number: 9, state: 'open', body: `${DISPATCH_INCIDENT_MARKER}\nStopped.` };
+  const recovered = await syncDispatchIncident({
+    github: lostCreate([[], [dispatchIssue]]),
+    checkedAt,
+  });
+  assert.deepEqual([recovered.action, recovered.number], ['recovered', 9]);
 });
