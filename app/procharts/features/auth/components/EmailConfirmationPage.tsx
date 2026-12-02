@@ -101,12 +101,21 @@ export function EmailConfirmationPage() {
     setStatus('', 'info');
     try {
       const { error } = await supabase.auth.signOut();
-      if (error) {
+      // A failed remote logout still removes the local session, so only a remaining
+      // session means this device is signed in.
+      if (error && (await supabase.auth.getSession()).data.session) {
         setStatus('Sign-out could not be completed. Check your connection and try again.', 'error');
         return;
       }
       if (email) setPending(persistPendingEmailConfirmation(email));
-      setStatus('Signed out. This confirmation checkpoint will remain when you return.', 'success');
+      if (error) {
+        setStatus(
+          'You are logged out on this device. Other sessions could not be signed out.',
+          'error',
+        );
+      } else {
+        setStatus('Signed out. This confirmation checkpoint will remain when you return.', 'success');
+      }
       window.requestAnimationFrame(() => statusRef.current?.focus());
     } catch {
       setStatus('Sign-out could not be completed. Check your connection and try again.', 'error');

@@ -546,6 +546,39 @@ test.describe('email authentication', () => {
     await expect(page.getByText(TEST_USER_EMAIL, { exact: true })).toBeVisible();
   });
 
+  test('reports a failed remote sign-out while this device stays signed out', async ({ page }) => {
+    const authRequests = await installAuthMocks(page, { logoutFailures: 1 });
+    await seedUnconfirmedBrowserSession(page);
+    await page.goto('/');
+
+    await expect(page).toHaveURL(`${E2E_BASE_URL}${EMAIL_CONFIRMATION_PATH}`);
+    await expect
+      .poll(() =>
+        page.evaluate(
+          (storageKey) => window.localStorage.getItem(storageKey),
+          PENDING_EMAIL_CONFIRMATION_STORAGE_KEY,
+        ),
+      )
+      .toBe(JSON.stringify({ email: TEST_USER_EMAIL, version: 1 }));
+    await page.getByRole('button', { name: `Sign out of ${TEST_USER_EMAIL}` }).click();
+    const notice = page.getByRole('region', { name: 'Check your inbox' }).getByRole('alert');
+    await expect(notice).toHaveText(
+      'You are logged out on this device. Other sessions could not be signed out.',
+    );
+    await expect(notice).toBeFocused();
+    await expect(page.getByRole('button', { name: `Sign out of ${TEST_USER_EMAIL}` })).toHaveCount(0);
+    expect(findAuthRequests(authRequests, 'POST', '/auth/v1/logout')).toHaveLength(1);
+    expect(
+      await page.evaluate((storageKey) => window.localStorage.getItem(storageKey), AUTH_STORAGE_KEY),
+    ).toBeNull();
+    expect(
+      await page.evaluate(
+        (storageKey) => window.localStorage.getItem(storageKey),
+        PENDING_EMAIL_CONFIRMATION_STORAGE_KEY,
+      ),
+    ).toBe(JSON.stringify({ email: TEST_USER_EMAIL, version: 1 }));
+  });
+
   test('clears the checkpoint when a confirmed session returns', async ({ page }) => {
     await installAuthMocks(page);
     await installChartMocks(page);
