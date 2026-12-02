@@ -548,7 +548,7 @@ components:
     scope: "React Native app; same project accounts as the website"
     appearance: "Light shipping; --mobile-* colors and platform system typography"
     anatomy: "Safe area / Back 44px / scrollable welcome and form / footer 64px + bottom inset"
-    brand: "Existing native chart-bar mark, 44px, mobile icon color"
+    brand: "brand-logo tile on the 24 grid, V knocked out, 44px, mobile icon color"
     welcome: "20px/500, 26px line height, centered, 8px mark gap, 40px bottom gap"
     content: "24px vertical and 16px horizontal inset"
     action: "48px minimum, 12px radius and icon gap, 16px horizontal inset, native label18"
@@ -6817,7 +6817,7 @@ reference; the shipping native app uses light appearance.
 - Respect platform safe areas and the operating system status bar; do not draw
   fake time, battery, camera island or device frame in the app.
 - Keep a 48px fixed top bar with a 44px options target and 44px search target.
-  The centered brand pairs a 22px chart-bar mark with 16px/600 **ProCharting**
+  The centered brand pairs the 22px brand tile (`brand-logo`) with 16px/600 **TradingVoo**
   text and a 5px gap. Header horizontal inset is 6px. Search reveals a local
   symbol/company field. The screen respects native safe areas, with a 12px
   minimum top inset and 8px minimum bottom inset for web parity.

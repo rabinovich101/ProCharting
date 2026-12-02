@@ -20379,7 +20379,11 @@ with a V whose right arm stands higher, then "TradingVoo" in Rubik 700.
   the gvar deltas itself, and its advance for "TradingVoo" at 700 (5628.1) matches Chromium's
   (5630.6).
 - Tests: `tsc`, design-token-parity, `stock-symbols.spec.ts:465` (now asserts no filter),
-  admin-users, email-auth, account-menu (its `:236` still fails locally only; it passed in CI on
-  #745).
+  admin-users, email-auth, account-menu.
+- `account-menu.spec.ts:236` (failed remote logout) fails, and it fails the same way on `743ae655`,
+  the commit before the rename: the menu says "Could not log out. Please try again." where the
+  spec expects the device to be signed out. CI does not run it: the only web e2e spec in `ci.yml`
+  is `pane-stale.spec.ts`. Not fixed here.
 - Not checked: the mobile icon on a Simulator. It is one path; the gallery specimen renders it and
-  CI's Mobile app job runs the Expo web specs.
+  CI's Mobile app job runs the Expo web specs. The mobile name and icon reach users only with a
+  new native build.
