@@ -7,7 +7,7 @@ renderer support across WebGPU, WebGL2, and Canvas 2D paths.
 
 The public hosted app is available at:
 
-https://procharts.thefiscalwire.com
+https://tradingvoo.com
 
 This repository documents Docker-based evaluation and self-hosting only.
 
@@ -146,7 +146,7 @@ Use the hosted app URL when you have a license for hosted embedding:
 
 ```html
 <iframe
-  src="https://procharts.thefiscalwire.com"
+  src="https://tradingvoo.com"
   title="ProCharting market chart"
   loading="lazy"
   allowfullscreen
@@ -206,11 +206,11 @@ chart application.
 The public hosted endpoint is:
 
 ```text
-https://procharts.thefiscalwire.com/api/mcp
+https://tradingvoo.com/api/mcp
 ```
 
 It requires no repository checkout, local build, Node.js installation, API key,
-or authentication. See the [public MCP guide](https://procharts.thefiscalwire.com/docs/mcp-server)
+or authentication. See the [public MCP guide](https://tradingvoo.com/docs/mcp-server)
 or [Public Hosted Installation](#public-hosted-installation) for the quickest setup. Public
 availability does not change the license terms.
 
@@ -250,7 +250,7 @@ explicit symbols or choose an index and market-cap universe, evaluate any declar
 signal, and sort matches by a named strategy series. Every result uses one common completed `asOf`
 bar and reports cached-history coverage; callers receive matches and evidence, not a durable run,
 SSH access, database credentials, or server environment variables. The
-[public MCP guide](https://procharts.thefiscalwire.com/docs/mcp-server#scan-any-proscript-condition)
+[public MCP guide](https://tradingvoo.com/docs/mcp-server#scan-any-proscript-condition)
 includes the complete `SPREAD 50/150 v6` example.
 
 `backtest_proscript` is synchronous and tests one symbol, returning full detail
@@ -281,7 +281,7 @@ additionally restricted to the trusted local stdio transport. For a local stdio 
 
 | Variable                            | Meaning                                                                                                                                     |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PROCHARTING_API_URL`               | A ProCharting deployment, for example `https://procharts.thefiscalwire.com`.                                                                |
+| `PROCHARTING_API_URL`               | A ProCharting deployment, for example `https://tradingvoo.com`.                                                                |
 | `PROCHARTING_ACCESS_TOKEN`          | A signed-in Supabase access token for authenticated app requests. Sent only to HTTPS app URLs or loopback HTTP, never to `MARKET_DATA_URL`. |
 | `MARKET_DATA_URL`                   | A self-hosted market-data service. Takes precedence when both are set.                                                                      |
 | `PROCHARTING_MCP_ENABLE_RUNS`       | `1` allows starting and cancelling runs. Starting a run is the only write these tools perform.                                              |
@@ -295,7 +295,7 @@ backtest is executed and stored there. The other tools keep the local stdio guar
 
 ```bash
 claude mcp add procharting-local \
-  --env PROCHARTING_API_URL=https://procharts.thefiscalwire.com \
+  --env PROCHARTING_API_URL=https://tradingvoo.com \
   --env PROCHARTING_ACCESS_TOKEN=<supabase-access-token> \
   --env PROCHARTING_MCP_ENABLE_RUNS=1 \
   -- node /absolute/path/to/ProCharting/packages/mcp/dist/index.js
@@ -335,7 +335,7 @@ The hosted endpoint is public, stateless, and uses the Streamable HTTP MCP
 transport:
 
 ```text
-https://procharts.thefiscalwire.com/api/mcp
+https://tradingvoo.com/api/mcp
 ```
 
 This is a protocol endpoint, not a web page; opening it directly in a browser
@@ -360,7 +360,7 @@ Open a new terminal, then register and verify the public server:
 ```bash
 codex --version
 codex mcp add procharting \
-  --url https://procharts.thefiscalwire.com/api/mcp
+  --url https://tradingvoo.com/api/mcp
 codex mcp get procharting
 ```
 
@@ -380,7 +380,7 @@ Use `user` scope so the public server is available from every directory:
 
 ```bash
 claude mcp add --scope user --transport http procharting \
-  https://procharts.thefiscalwire.com/api/mcp
+  https://tradingvoo.com/api/mcp
 claude mcp get procharting
 ```
 
@@ -396,7 +396,7 @@ into the existing `mcpServers` object:
 {
   "mcpServers": {
     "procharting": {
-      "url": "https://procharts.thefiscalwire.com/api/mcp"
+      "url": "https://tradingvoo.com/api/mcp"
     }
   }
 }

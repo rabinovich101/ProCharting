@@ -11,7 +11,7 @@ Connect any AI client that supports **Streamable HTTP MCP** to ProCharting's pub
 hosted endpoint needs no repository checkout, local build, Node.js installation, API key, or sign-in.
 
 ```text copy
-https://procharts.thefiscalwire.com/api/mcp
+https://tradingvoo.com/api/mcp
 ```
 
 <Callout>
@@ -29,7 +29,7 @@ transport.
 
 ### Enter the endpoint
 
-Use `https://procharts.thefiscalwire.com/api/mcp` as the server URL. No headers, API key, or
+Use `https://tradingvoo.com/api/mcp` as the server URL. No headers, API key, or
 authentication settings are required.
 
 ### Restart or reconnect
@@ -50,7 +50,7 @@ available, then register and inspect the server:
 
 ```bash copy
 codex mcp add procharting \
-  --url https://procharts.thefiscalwire.com/api/mcp
+  --url https://tradingvoo.com/api/mcp
 codex mcp get procharting
 ```
 
@@ -67,7 +67,7 @@ Use `user` scope to make the server available from every directory:
 
 ```bash copy
 claude mcp add --scope user --transport http procharting \
-  https://procharts.thefiscalwire.com/api/mcp
+  https://tradingvoo.com/api/mcp
 claude mcp get procharting
 ```
 
@@ -81,7 +81,7 @@ Add the following entry to the client's existing `mcpServers` object:
 {
   "mcpServers": {
     "procharting": {
-      "url": "https://procharts.thefiscalwire.com/api/mcp"
+      "url": "https://tradingvoo.com/api/mcp"
     }
   }
 }

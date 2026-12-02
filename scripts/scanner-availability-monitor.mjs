@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 export const INCIDENT_MARKER = '<!-- procharts-scanner-availability:v1 -->';
 const INCIDENT_TITLE = '[Scanner] Public stock scan unavailable or slow';
 const DEFAULT_SCANNER_URL =
-  'https://procharts.thefiscalwire.com/api/scanner?assets=stocks&limit=20';
+  'https://tradingvoo.com/api/scanner?assets=stocks&limit=20';
 
 /** Probe the user-facing route, including body parsing, under the app's own deadline. */
 export async function probeScanner({

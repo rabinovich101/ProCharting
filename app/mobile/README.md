@@ -151,7 +151,7 @@ watchlist editing is currently provided by the website.
 
 ## Market data
 
-The default native API origin is `https://procharts.thefiscalwire.com`. To use a development
+The default native API origin is `https://tradingvoo.com`. To use a development
 backend, pass a public origin when starting Metro, without adding credentials to the app:
 
 ```sh

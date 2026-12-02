@@ -308,12 +308,12 @@ if [[ "${DEPLOY_TEST_CURL_MODE:-healthy}" == slow_shared_health && "$url" == *"/
 fi
 if [[ "${DEPLOY_TEST_CURL_MODE:-healthy}" == empty_public &&
   "$url" == http://127.0.0.1:3000/* &&
-  "$*" == *"--header Host: procharts.thefiscalwire.com"* ]]; then
+  "$*" == *"--header Host: tradingvoo.com"* ]]; then
   exit 0
 fi
 if [[ "${DEPLOY_TEST_CURL_MODE:-healthy}" == host_matcher_empty &&
   "$url" == http://127.0.0.1:3000/* &&
-  "$*" == *"--header Host: procharts.thefiscalwire.com"* &&
+  "$*" == *"--header Host: tradingvoo.com"* &&
   -f "${DEPLOY_TEST_ACTIVE_CADDYFILE:-}" ]] &&
   grep -Fq 'http://127.0.0.1:3000 {' "$DEPLOY_TEST_ACTIVE_CADDYFILE"; then
   exit 0
@@ -427,7 +427,7 @@ source "$REPO_ROOT/scripts/deploy-vm.sh"
 PUBLIC_HOST='invalid.example.test/path'
 unset PROCHARTS_PUBLIC_HOST
 configure_caddy_public_host
-[[ "$CADDY_PUBLIC_HOST" == procharts.thefiscalwire.com ]]
+[[ "$CADDY_PUBLIC_HOST" == tradingvoo.com ]]
 PROCHARTS_PUBLIC_HOST='https://invalid.example.test'
 if configure_caddy_public_host; then
   echo "Expected an invalid namespaced public Host to be rejected." >&2
@@ -870,7 +870,7 @@ printf '%s\n' 'SUPABASE_URL=http://10.20.30.40:8000' > "$admin_supabase_env_sour
   start_app_container blue ghcr.io/example/procharting-app:sha-test sha-test
 )
 assert_log_contains '--env SUPABASE_URL=http://kong:8000'
-assert_log_contains '--env PROCHARTS_PUBLIC_ORIGIN=https://procharts.thefiscalwire.com'
+assert_log_contains '--env PROCHARTS_PUBLIC_ORIGIN=https://tradingvoo.com'
 
 printf '%s\n' \
   'SUPABASE_URL=http://10.20.30.40:8000' \
@@ -1026,7 +1026,7 @@ assert_log_contains "logs --tail=120 market-data"
 : > "$DEPLOY_TEST_LOG"
 MARKET_DATA_URL="http://127.0.0.1:8080"
 DEPLOY_TEST_CURL_MODE=healthy probe_deployed_app
-assert_log_contains "--header Host: procharts.thefiscalwire.com"
+assert_log_contains "--header Host: tradingvoo.com"
 if DEPLOY_TEST_CURL_MODE=empty_public probe_deployed_app; then
   echo "Expected an empty public HTTP 200 response to fail deployment." >&2
   exit 1
@@ -1581,7 +1581,7 @@ sed 's/__ACTIVE_PORT__/3003/g' "$BAD_CADDYFILE_TEMPLATE" > "$CADDYFILE"
 loopback_page="$(DEPLOY_TEST_CURL_MODE=host_matcher_empty curl -fsS "http://127.0.0.1:3000/")"
 [[ -n "$loopback_page" ]]
 public_page="$(DEPLOY_TEST_CURL_MODE=host_matcher_empty curl -fsS \
-  --header 'Host: procharts.thefiscalwire.com' "http://127.0.0.1:3000/")"
+  --header 'Host: tradingvoo.com' "http://127.0.0.1:3000/")"
 [[ -z "$public_page" ]]
 cp "$GOOD_CADDYFILE" "$CADDYFILE"
 : > "$DEPLOY_TEST_LOG"
@@ -1593,7 +1593,7 @@ if DEPLOY_TEST_CURL_MODE=host_matcher_empty DEPLOY_TEST_ACTIVE_SLOT=none deploy_
 fi
 unset DEPLOY_TEST_PM2_NAME
 CADDYFILE_TEMPLATE="$GOOD_CADDYFILE_TEMPLATE"
-assert_log_contains "--header Host: procharts.thefiscalwire.com"
+assert_log_contains "--header Host: tradingvoo.com"
 assert_log_count 2 "caddy reload"
 assert_log_count 2 "docker rm -f procharts-app-blue"
 assert_log_count 0 "docker rm -f procharts-app-green"
@@ -1635,7 +1635,7 @@ assert_log_contains "--publish 127.0.0.1:3001:3000"
 assert_log_contains "caddy adapt"
 assert_log_contains "caddy reload"
 assert_log_contains "pm2 delete procharts-demo"
-assert_log_before "curl -fsS --max-time 10 --header Host: procharts.thefiscalwire.com http://127.0.0.1:3000/" "pm2 delete procharts-demo"
+assert_log_before "curl -fsS --max-time 10 --header Host: tradingvoo.com http://127.0.0.1:3000/" "pm2 delete procharts-demo"
 if ! grep -Fq "reverse_proxy 127.0.0.1:3001" "$CADDYFILE"; then
   echo "Expected the rendered Caddyfile to point at the blue slot port." >&2
   exit 1

@@ -8,7 +8,7 @@ limits: [`docs/architecture/deploy-and-infra.md`](../../docs/architecture/deploy
 
 | Setting (`wrangler.jsonc` vars) | Value |
 | --- | --- |
-| `SITE_URLS` | `https://procharts.thefiscalwire.com/api/ready`, `https://thefiscalwire.com/api/health` |
+| `SITE_URLS` | `https://tradingvoo.com/api/ready`, `https://thefiscalwire.com/api/health` |
 | `OUTAGE_MINUTES` | 10: a site failing this long, with no pass of `RECOVERY_MINUTES`, opens or reopens the issue |
 | `RECOVERY_MINUTES` | 2: a pass this long ends a site's down episode; every site up this long closes the issue |
 | `INCIDENT_ASSIGNEE` | `rabinovich101`: assigned on a new issue, @-mentioned on an existing one |
@@ -81,7 +81,7 @@ returns 404:
 ```bash
 npx --yes wrangler@4.148.0 deploy --config infra/outage-monitor/wrangler.jsonc \
   --name procharts-outage-monitor-drill \
-  --var SITE_URLS:https://procharts.thefiscalwire.com/api/outage-monitor-drill \
+  --var SITE_URLS:https://tradingvoo.com/api/outage-monitor-drill \
   --var OUTAGE_MINUTES:1 --var INCIDENT_KEY:site-outage-drill \
   --var "INCIDENT_TITLE:[Outage drill] Alert path test"
 openssl pkcs8 -topk8 -nocrypt -in ~/Downloads/<app>.private-key.pem | npx --yes wrangler@4.148.0 secret put GITHUB_APP_PRIVATE_KEY --config infra/outage-monitor/wrangler.jsonc --name procharts-outage-monitor-drill
@@ -97,7 +97,7 @@ npx --yes wrangler@4.148.0 tail procharts-outage-monitor-drill
    ```bash
    npx --yes wrangler@4.148.0 deploy --config infra/outage-monitor/wrangler.jsonc \
      --name procharts-outage-monitor-drill \
-     --var SITE_URLS:https://procharts.thefiscalwire.com/api/ready \
+     --var SITE_URLS:https://tradingvoo.com/api/ready \
      --var OUTAGE_MINUTES:1 --var INCIDENT_KEY:site-outage-drill \
      --var "INCIDENT_TITLE:[Outage drill] Alert path test"
    ```

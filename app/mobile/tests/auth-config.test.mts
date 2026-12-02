@@ -5,7 +5,7 @@ import { fetchAuthConfig } from '../features/auth/api/auth-config-api.ts';
 import { createAuthFetch } from '../features/auth/lib/auth-fetch.ts';
 import { getAuthApiOrigin, validateAuthConfig } from '../features/auth/lib/auth-config.ts';
 
-const origin = 'https://procharts.thefiscalwire.com';
+const origin = 'https://tradingvoo.com';
 const publicKey = 'sb_publishable_native_test';
 const jwt = (role: string) =>
   ['header', Buffer.from(JSON.stringify({ role })).toString('base64url'), 'signature'].join('.');

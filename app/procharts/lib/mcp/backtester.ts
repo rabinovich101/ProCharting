@@ -52,7 +52,7 @@ const PATHS = {
 
 export const BACKTESTER_NOT_CONFIGURED =
   'The durable US-stock backtester is not configured. Set PROCHARTING_API_URL to a ' +
-  'ProCharting deployment (for example https://procharts.thefiscalwire.com), or ' +
+  'ProCharting deployment (for example https://tradingvoo.com), or ' +
   'MARKET_DATA_URL to a self-hosted market-data service. Unlike backtest_proscript, a ' +
   'durable run sends the strategy source to that host.';
 

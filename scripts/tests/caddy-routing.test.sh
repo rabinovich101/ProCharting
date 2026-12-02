@@ -72,7 +72,7 @@ probe_host() {
 
 ready=0
 for _attempt in {1..20}; do
-  if [[ "$(probe_host procharts.thefiscalwire.com 2>/dev/null || true)" == caddy-routing-marker ]]; then
+  if [[ "$(probe_host tradingvoo.com 2>/dev/null || true)" == caddy-routing-marker ]]; then
     ready=1
     break
   fi

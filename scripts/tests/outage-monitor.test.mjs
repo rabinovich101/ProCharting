@@ -11,7 +11,7 @@ import {
   runOutageCheck,
 } from '../../infra/outage-monitor/outage-monitor.mjs';
 
-const READY_URL = 'https://procharts.thefiscalwire.com/api/ready';
+const READY_URL = 'https://tradingvoo.com/api/ready';
 const NEWS_URL = 'https://thefiscalwire.com/api/health';
 const BOT_LOGIN = 'procharts-outage-alert[bot]';
 const REPO_PATH = '/repos/rabinovich101/ProCharting';
@@ -445,7 +445,7 @@ describe('runOutageCheck', () => {
     assert.ok(issue.body.startsWith('<!-- procharts-site-outage:v1 -->'));
     assert.match(
       issue.body,
-      /procharts\.thefiscalwire\.com\/api\/ready: failing since 2026-10-21T01:35:00\.000Z \(last check: HTTP 530/,
+      /tradingvoo\.com\/api\/ready: failing since 2026-10-21T01:35:00\.000Z \(last check: HTTP 530/,
     );
     assert.match(issue.body, /thefiscalwire\.com\/api\/health: failing since/);
     // A new issue notifies through its assignment, so it gets no extra mention.

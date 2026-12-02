@@ -58,7 +58,7 @@ const args = new Map(
 );
 const CACHE = args.get('cache') ?? '.oscillator-parity';
 const SAMPLE = Number(args.get('symbols') ?? 320);
-const APP = args.get('base') ?? 'https://procharts.thefiscalwire.com';
+const APP = args.get('base') ?? 'https://tradingvoo.com';
 
 const STOCHASTIC_PLOTS = ['k', 'd'] as const;
 const STOCHASTIC_RSI_PLOTS = ['srK', 'srD'] as const;

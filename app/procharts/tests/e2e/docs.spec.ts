@@ -112,7 +112,7 @@ test.describe('ProCharting documentation', () => {
       }),
     ).toBeVisible();
     await expect(page.locator('pre').first()).toContainText(
-      'https://procharts.thefiscalwire.com/api/mcp',
+      'https://tradingvoo.com/api/mcp',
     );
     await expect(page.getByRole('button', { name: 'Copy code' }).first()).toBeVisible();
     await expect(page.getByRole('link', { name: 'Edit this page on GitHub' })).toHaveAttribute(
@@ -126,7 +126,7 @@ test.describe('ProCharting documentation', () => {
       page.getByRole('heading', { level: 1, name: 'Connect the ProCharting MCP server' }),
     ).toBeVisible();
     await expect(page.locator('pre').first()).toContainText(
-      'https://procharts.thefiscalwire.com/api/mcp',
+      'https://tradingvoo.com/api/mcp',
     );
     await expect(page.getByRole('heading', { level: 2, name: 'Codex' })).toBeVisible();
     await expect(page.getByRole('heading', { level: 2, name: 'Claude Code' })).toBeVisible();

@@ -96,7 +96,7 @@ config.server.enhanceMiddleware = (middleware, server) => {
     try {
       const upstream = new URL(
         incoming.pathname + incoming.search,
-        process.env.EXPO_PUBLIC_API_URL || 'https://procharts.thefiscalwire.com',
+        process.env.EXPO_PUBLIC_API_URL || 'https://tradingvoo.com',
       );
       const headers = {};
       let requestBody;

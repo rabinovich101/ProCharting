@@ -244,7 +244,7 @@ test('complete monitor opens one incident, keeps it, then closes after two healt
   let scannerCalls = 0;
   const writes = [];
   const fetchImpl = async (url, init) => {
-    if (url.startsWith('https://procharts.thefiscalwire.com/')) {
+    if (url.startsWith('https://tradingvoo.com/')) {
       scannerCalls += 1;
       assert.equal(init.headers.Authorization, undefined, 'GitHub token never reaches the scanner');
       return new Response(

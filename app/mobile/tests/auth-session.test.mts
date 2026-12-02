@@ -61,7 +61,7 @@ test('the real SDK persists a password session, restores it, and removes it even
       values.delete(key);
     },
   });
-  const origin = 'https://procharts.thefiscalwire.com';
+  const origin = 'https://tradingvoo.com';
   const requests: string[] = [];
   const user = {
     id: '00000000-0000-4000-8000-000000000012',

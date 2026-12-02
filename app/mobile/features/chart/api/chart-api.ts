@@ -1,7 +1,7 @@
 import type { Venue } from '../../watchlist/api/watchlist-api';
 import type { Candle } from '../types/chart';
 
-const DEFAULT_API_URL = 'https://procharts.thefiscalwire.com';
+const DEFAULT_API_URL = 'https://tradingvoo.com';
 const REQUEST_TIMEOUT_MS = 15_000;
 
 /**

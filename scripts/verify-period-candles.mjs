@@ -37,7 +37,7 @@ const positiveInteger = (value, name) => {
   return parsed;
 };
 
-const base = args.get('base') ?? 'https://procharts.thefiscalwire.com';
+const base = args.get('base') ?? 'https://tradingvoo.com';
 const symbols = (args.get('symbols') ?? 'APP,AAPL,NVDA,MSFT,AMZN,META,GOOGL,TSLA')
   .split(',')
   .map((symbol) => symbol.trim().toUpperCase())

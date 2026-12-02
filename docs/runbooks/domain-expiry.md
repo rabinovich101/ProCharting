@@ -1,14 +1,15 @@
 # Domain registration expiry or delegation loss
 
-`thefiscalwire.com` is registered at Namecheap (registered 2025-12-01 15:04:51Z, for a year at a
-time) and delegated to Cloudflare's nameservers `ben.ns.cloudflare.com` and
-`itzel.ns.cloudflare.com`. Both `thefiscalwire.com` and `procharts.thefiscalwire.com` depend on
-that registration. On 2026-12-01 it expired, and both sites went dark although every server was
-healthy. Timeline: [deploy-and-infra.md](../architecture/deploy-and-infra.md), "Domain
-registration".
+ProCharts is served at `tradingvoo.com`, registered at Namecheap (2026-12-02 09:54:51Z, for a year
+at a time) and delegated to Cloudflare's nameservers `ben.ns.cloudflare.com` and
+`itzel.ns.cloudflare.com`. Until 2026-12-02 it was `procharts.thefiscalwire.com`; on 2026-12-01
+`thefiscalwire.com` expired and the site went dark although every server was healthy. The
+examples below are from that incident: replace `thefiscalwire.com` with `tradingvoo.com` and
+`procharts.thefiscalwire.com` with `tradingvoo.com` when you run them. Timeline:
+[deploy-and-infra.md](../architecture/deploy-and-infra.md), "Domain registration".
 
 The `Domain registration` workflow (`.github/workflows/domain-registration.yml`) reads the
-registry twice a day and opens the issue `[Domain] thefiscalwire.com registration needs
+registry twice a day and opens the issue `[Domain] tradingvoo.com registration needs
 attention` 30 days before expiry or as soon as the registry nameservers change. That issue links
 here.
 

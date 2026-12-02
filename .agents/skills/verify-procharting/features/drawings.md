@@ -47,7 +47,7 @@ below come from its recordings (AVGO 1D, 2026-09-23) and the defaults its site s
   (TradingView: 0.7389899566819221); an info line from 21 Apr 2025 @405.81 to 24 Mar 2026 @210.21
   reads `−195.60 (−48.20%), −19,560` and `232 bars (337d)`. Distance and angle depend on zoom.
   A local AVGO chart needs candles: `/api/stocks` reads `MARKET_DATA_URL`, so run a small Node
-  server that answers `GET /candles` by proxying `https://procharts.thefiscalwire.com/api/stocks`
+  server that answers `GET /candles` by proxying `https://tradingvoo.com/api/stocks`
   (pass `symbol`, `interval`, `limit`, `endTime`, `startTime`, add `confirm=true`, return the
   tuple array with `x-market-data-refresh: fresh`) and point `MARKET_DATA_URL` at it in
   `app/procharts/.env.local`; remove both afterwards. The unit test

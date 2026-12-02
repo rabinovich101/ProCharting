@@ -43,7 +43,7 @@ const healthyRecord = recordWith({
 
 async function assess(record, nowMs) {
   const registration = await fetchRegistration({
-    domain: 'thefiscalwire.com',
+    domain: 'tradingvoo.com',
     fetchImpl: async () => new Response(JSON.stringify(record)),
   });
   return assessRegistration({ registration, expectedNameservers: EXPECTED, nowMs });
@@ -122,7 +122,7 @@ test('the right nameservers do not hide an expired registration', async () => {
 });
 
 test('an unreadable registry answer throws', async () => {
-  const read = (fetchImpl) => fetchRegistration({ domain: 'thefiscalwire.com', fetchImpl });
+  const read = (fetchImpl) => fetchRegistration({ domain: 'tradingvoo.com', fetchImpl });
   const noExpiration = structuredClone(expiredRecord);
   noExpiration.events = noExpiration.events.filter((event) => event.eventAction !== 'expiration');
   const badDate = recordWith({ expiresAt: 'not a date' });
@@ -157,13 +157,13 @@ test('an unreadable registry answer throws', async () => {
 test('the registry request asks for RDAP JSON, refuses redirects and has a deadline', async () => {
   let request;
   await fetchRegistration({
-    domain: 'thefiscalwire.com',
+    domain: 'tradingvoo.com',
     fetchImpl: async (url, init) => {
       request = { url, init };
       return new Response(JSON.stringify(expiredRecord));
     },
   });
-  assert.equal(request.url, 'https://rdap.verisign.com/com/v1/domain/thefiscalwire.com');
+  assert.equal(request.url, 'https://rdap.verisign.com/com/v1/domain/tradingvoo.com');
   assert.equal(request.init.headers.Accept, 'application/rdap+json');
   assert.equal(request.init.headers.Authorization, undefined);
   assert.equal(request.init.redirect, 'error');
@@ -264,12 +264,12 @@ test('the monitor walks every stage once, closes on renewal and reopens the next
 
   nowMs = EXPIRES_MS - 30 * DAY_MS;
   assert.deepEqual((await run()).incident, { action: 'created', number: 1 });
-  assert.equal(state.issues[0].title, '[Domain] thefiscalwire.com registration needs attention');
+  assert.equal(state.issues[0].title, '[Domain] tradingvoo.com registration needs attention');
   assert.deepEqual(state.issues[0].assignees, ['owner']);
   assert.ok(state.issues[0].body.includes('docs/runbooks/domain-expiry.md'));
   assert.ok(state.issues[0].body.includes('ben.ns.cloudflare.com, itzel.ns.cloudflare.com'));
   assert.equal(comments().length, 1);
-  assert.match(comments()[0].body, /^@owner `thefiscalwire\.com`: 30 days or fewer/);
+  assert.match(comments()[0].body, /^@owner `tradingvoo\.com`: 30 days or fewer/);
   assert.ok(comments()[0].body.includes('stage=days_30'));
 
   // The next run in the same stage repeats nothing.
@@ -482,7 +482,7 @@ test('settings come from env with the committed defaults when a variable is empt
     nowMs: () => EXPIRES_MS,
     log: () => {},
   });
-  assert.equal(requested, 'https://rdap.verisign.com/com/v1/domain/thefiscalwire.com');
+  assert.equal(requested, 'https://rdap.verisign.com/com/v1/domain/tradingvoo.com');
   assert.deepEqual(result.assessment.expectedNameservers, EXPECTED);
   const custom = await runDomainMonitor({
     env: {

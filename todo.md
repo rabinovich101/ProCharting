@@ -20259,3 +20259,38 @@ docs, and open a PR. Renewing the domain is the owner's step, not this task.
 - [ ] After merge, dispatch **Domain registration** with `dry_run`, then without it, and check
   the job ran on `procharts-ci`, the summary matches the registry, and the issue and its first
   stage comment exist (or that a healthy domain wrote nothing).
+
+# Move ProCharts to tradingvoo.com (2026-12-02)
+
+`thefiscalwire.com` expired on 2026-12-01. It was renewed on 2026-12-02, but its delegation still
+pointed at Namecheap's parking pair, and the owner bought `tradingvoo.com` for ProCharts.
+
+- [x] Cloudflare: zone `tradingvoo.com` active on `ben`/`itzel`; parking A and `www` CNAME deleted;
+  apex CNAME to the `tradingvoo` tunnel (proxied); route `tradingvoo.com` -> `http://127.0.0.1:3000`.
+- [x] VM 102: `cloudflared` service reinstalled with the new tunnel's token (the old tunnel was
+  deleted in the dashboard). 4 connections registered.
+- [x] VM 102: Supabase runtime `.env` (`SUPABASE_PUBLIC_URL`, `API_EXTERNAL_URL`, `SITE_URL`,
+  `SMTP_ADMIN_EMAIL`) switched, backup `.env.bak-20261202-domain`; `supabase-auth` recreated,
+  healthy, callbacks now `https://tradingvoo.com/auth/v1/callback`.
+- [x] Code defaults: deploy and Caddy scripts, monitors, data-quality, Kubernetes, mobile app,
+  MCP docs, README, tests. Domain registration monitor now watches `tradingvoo.com`.
+- [ ] Owner: Google OAuth client, add `https://tradingvoo.com/auth/v1/callback`.
+- [ ] Owner: GitHub OAuth App, set the callback to `https://tradingvoo.com/auth/v1/callback`.
+- [ ] Owner: Resend, add and verify `tradingvoo.com` (its DNS records go in the Cloudflare zone).
+  Until then sign-up and reset emails fail.
+- [ ] Owner: decide the `thefiscalwire.com` zone (delete, or restore its delegation and redirect
+  `procharts.thefiscalwire.com` to `tradingvoo.com`). Installed mobile builds call the old host.
+- [ ] Optional: `NEXT_PUBLIC_SUPABASE_URL` in `/etc/procharts/app.env` (root-owned) still names the
+  old host. Only a fallback: the deploy passes `SUPABASE_URL` and `PROCHARTS_PUBLIC_ORIGIN`.
+
+## Review
+
+- `https://tradingvoo.com/api/ready` answered 200 through the new tunnel before any code change
+  (Caddy matches any Host). The app's sign-in origin switches with the deploy of this change,
+  because `scripts/deploy-vm.sh` derives `PROCHARTS_PUBLIC_ORIGIN` from its default host.
+- Found: the running `supabase-auth` has none of the `docker-compose.auth-policy.yml` settings
+  (`GOTRUE_URI_ALLOW_LIST` empty before and after the recreate). Not changed here.
+- Tests: domain, outage and scanner monitors (60/60), `deploy-vm.test.sh`, `caddy-routing.test.sh`,
+  `oauth-redirect` (7/7), data-quality quote config (3/3), mobile auth-config and watchlist-api.
+  `oauth-flow` and `auth-session` need `app/mobile` installed; CI's Mobile app job runs them.
+- Historical evidence (benchmarks, QA, verification JSON, old todo entries) keeps the old host.

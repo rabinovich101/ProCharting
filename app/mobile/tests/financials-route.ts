@@ -10,7 +10,7 @@ import { routeTelemetry } from './telemetry-route';
  * listing's kind, and `/api/financials` answered from the website's committed fixtures. Every
  * request to either route is logged.
  */
-const WEBSITE = 'https://procharts.thefiscalwire.com';
+const WEBSITE = 'https://tradingvoo.com';
 const EMAIL = 'financials-native@example.invalid';
 const PUBLIC_KEY = 'sb_publishable_native_e2e_key';
 const USER = {

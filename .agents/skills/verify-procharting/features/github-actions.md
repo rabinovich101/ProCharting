@@ -233,7 +233,7 @@ runs with event `workflow_dispatch`, and VM 104 administration.
 Entry points: **Actions -> Domain registration** (`.github/workflows/domain-registration.yml`),
 `scripts/domain-registration-monitor.mjs`, repository variables `DOMAIN_REGISTRATION_DOMAIN`,
 `DOMAIN_REGISTRATION_NAMESERVERS`, `DOMAIN_REGISTRATION_ASSIGNEE`, and the issue
-`[Domain] thefiscalwire.com registration needs attention`. Runbook:
+`[Domain] tradingvoo.com registration needs attention`. Runbook:
 `docs/runbooks/domain-expiry.md`.
 
 1. Run `node --test scripts/tests/domain-registration-monitor.test.mjs`. Against the registry's

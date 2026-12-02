@@ -355,7 +355,7 @@ import_resend_smtp() {
     current_sender="$(read_env_value SMTP_ADMIN_EMAIL "$env_file" || true)"
     case "$current_sender" in
       ""|admin@example.com|example@example.com)
-        sender_email="noreply@thefiscalwire.com"
+        sender_email="noreply@tradingvoo.com"
         ;;
       *)
         sender_email="$current_sender"

@@ -56,7 +56,7 @@ rewrite provider quotes.
 | Variable | Default |
 | --- | --- |
 | `DATA_QUALITY_QUOTE_AUDIT_ENABLED` | `1` |
-| `DATA_QUALITY_QUOTE_SNAPSHOT_URL` | `https://procharts.thefiscalwire.com/api/stocks/snapshots` |
+| `DATA_QUALITY_QUOTE_SNAPSHOT_URL` | `https://tradingvoo.com/api/stocks/snapshots` |
 | `DATA_QUALITY_QUOTE_AUDIT_MS` | `300000` |
 | `DATA_QUALITY_QUOTE_SYMBOLS` | `ALAB,SPY,QQQ,IWM,APP,VST,STRL,NVDA,CRM,SKHY,MU,AAOI,MRNA,META,SMCI,AMZN,WDC,AAPL,MSFT` |
 

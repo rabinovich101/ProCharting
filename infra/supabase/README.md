@@ -156,7 +156,7 @@ SMTP_HOST=smtp.resend.com
 SMTP_PORT=587
 SMTP_USER=resend
 SMTP_PASS=<resend-api-key>
-SMTP_ADMIN_EMAIL=noreply@thefiscalwire.com
+SMTP_ADMIN_EMAIL=noreply@tradingvoo.com
 SMTP_SENDER_NAME=ProCharts
 ```
 
@@ -206,7 +206,7 @@ loopback development. Production therefore requires this exact HTTPS origin in
 its ignored runtime configuration:
 
 ```sh
-SITE_URL=https://procharts.thefiscalwire.com
+SITE_URL=https://tradingvoo.com
 ```
 
 Apply the policy on the production VM without editing or copying generated
@@ -313,7 +313,7 @@ The matching Docker Compose passthrough must include
 `GOTRUE_EXTERNAL_GOOGLE_ENABLED`, `GOTRUE_EXTERNAL_GOOGLE_CLIENT_ID`,
 `GOTRUE_EXTERNAL_GOOGLE_SECRET`, and
 `GOTRUE_EXTERNAL_GOOGLE_REDIRECT_URI`. The Google Cloud OAuth client must allow
-`https://procharts.thefiscalwire.com/auth/v1/callback`.
+`https://tradingvoo.com/auth/v1/callback`.
 
 For GitHub OAuth, the runtime uses the same public callback boundary. Set the
 ignored runtime `.env` values:
@@ -328,7 +328,7 @@ The matching Docker Compose passthrough must include
 `GOTRUE_EXTERNAL_GITHUB_ENABLED`, `GOTRUE_EXTERNAL_GITHUB_CLIENT_ID`,
 `GOTRUE_EXTERNAL_GITHUB_SECRET`, and
 `GOTRUE_EXTERNAL_GITHUB_REDIRECT_URI`. The GitHub OAuth App must allow
-`https://procharts.thefiscalwire.com/auth/v1/callback`; if GitHub shows
+`https://tradingvoo.com/auth/v1/callback`; if GitHub shows
 `The redirect_uri is not associated with this application` while Supabase
 reports `external.github: true`, update the GitHub OAuth App callback URL or
 use the GitHub client ID/secret from the app that already allows that callback.

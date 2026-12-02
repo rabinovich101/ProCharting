@@ -15,7 +15,7 @@ const args = Object.fromEntries(
     return [arg.slice(2, split < 0 ? undefined : split), split < 0 ? 'true' : arg.slice(split + 1)];
   }),
 );
-const baseUrl = args.url || 'https://procharts.thefiscalwire.com';
+const baseUrl = args.url || 'https://tradingvoo.com';
 const output = path.resolve(
   args.output || path.join(root, 'docs/benchmarks/2026-09-12/browser-results.jsonl'),
 );
