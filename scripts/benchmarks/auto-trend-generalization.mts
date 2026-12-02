@@ -203,7 +203,7 @@ async function readFixtures() {
           if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
         }
         if (process.argv.includes('--fetch') && (!fixture || process.argv.includes('--refresh'))) {
-          const source = `https://procharts.thefiscalwire.com/api/stocks?symbol=${symbol}&interval=${interval}&limit=1500&partial=true`;
+          const source = `https://tradingvoo.com/api/stocks?symbol=${symbol}&interval=${interval}&limit=1500&partial=true`;
           for (let attempt = 0; attempt < 3; attempt += 1) {
             const response = await fetch(source, { signal: AbortSignal.timeout(20000) });
             if (!response.ok) {

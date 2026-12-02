@@ -8,7 +8,7 @@ export const EPISODE_RESET_MARKER = '<!-- procharts-domain-registration:reset --
 const STAGE_MARKER_PATTERN = /<!-- procharts-domain-registration:stage=([a-z0-9_]+) -->/g;
 const ISSUE_AUTHOR = 'github-actions[bot]';
 const RUNBOOK_PATH = 'docs/runbooks/domain-expiry.md';
-const DEFAULT_DOMAIN = 'thefiscalwire.com';
+const DEFAULT_DOMAIN = 'tradingvoo.com';
 const DEFAULT_NAMESERVERS = 'ben.ns.cloudflare.com,itzel.ns.cloudflare.com';
 const DAY_MS = 86_400_000;
 export const RENEWAL_LEAD_DAYS = 30;

@@ -1,7 +1,7 @@
 import type { QuoteRequest } from '../../watchlist/api/watchlist-api';
 import type { WatchlistAsset } from '../../watchlist/types/watchlist';
 
-const DEFAULT_API_URL = 'https://procharts.thefiscalwire.com';
+const DEFAULT_API_URL = 'https://tradingvoo.com';
 const REQUEST_TIMEOUT_MS = 12_000;
 const RESULT_LIMIT = 30;
 /** Quotes the catalog is ranked by: a USDT pair is what a symbol search usually means. */

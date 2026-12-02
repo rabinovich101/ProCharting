@@ -4,7 +4,7 @@
   "name": "procharts-outage-monitor",
   "main": "outage-monitor.mjs",
   "compatibility_date": "2026-09-01",
-  // The Worker has no route on thefiscalwire.com, so its probes already enter that zone like any
+  // The Worker has no route on either zone, so its probes already enter each zone like any
   // visitor's request. The flag keeps it that way if a route on the zone is ever added.
   "compatibility_flags": ["global_fetch_strictly_public"],
   // No HTTP surface: the Worker only runs on its cron.
@@ -17,7 +17,7 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["OutageMonitor"] }],
   "observability": { "enabled": true },
   "vars": {
-    "SITE_URLS": "https://procharts.thefiscalwire.com/api/ready,https://thefiscalwire.com/api/health",
+    "SITE_URLS": "https://tradingvoo.com/api/ready,https://thefiscalwire.com/api/health",
     "OUTAGE_MINUTES": "10",
     "RECOVERY_MINUTES": "2",
     "INCIDENT_KEY": "site-outage",

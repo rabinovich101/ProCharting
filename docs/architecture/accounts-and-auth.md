@@ -16,7 +16,7 @@ sync. Paths are relative to `app/procharts/`, except `infra/`, `scripts/` and `d
   `actions/checkout` never touches root-owned volumes. The runtime `.env`, locally too, holds
   `GOOGLE_*`, `GITHUB_*` and `SMTP_*`, which Compose passes to Auth as `GOTRUE_EXTERNAL_*` and
   `GOTRUE_SMTP_*`. Production auth mail (signup, invite, recovery, email change) is Resend from a
-  verified `@thefiscalwire.com` sender; its key never reaches the app or the repo. Locally the app
+  verified `@tradingvoo.com` sender (until 2026-12-02, `@thefiscalwire.com`); its key never reaches the app or the repo. Locally the app
   reads `NEXT_PUBLIC_SUPABASE_URL` and the anon or publishable key from its `.env.local`.
 
 ## Schema and RLS
@@ -52,7 +52,7 @@ sync. Paths are relative to `app/procharts/`, except `infra/`, `scripts/` and `d
 - `next.config.ts` rewrites the Supabase API paths (`/auth/v1`, `/rest/v1`, …) to Kong at
   build-time `PROCHARTS_SUPABASE_PROXY_TARGET` (default `http://127.0.0.1:8000`, `http://kong:8000`
   in production images; [deploy-and-infra.md](deploy-and-infra.md#runtime-configuration)). The one
-  production origin, `https://procharts.thefiscalwire.com`, must be Supabase's public auth URL, and
+  production origin, `https://tradingvoo.com`, must be Supabase's public auth URL, and
   Google and GitHub must allow `<origin>/auth/v1/callback`. Direct external Supabase browser
   deployments are unsupported; they bypass the same-origin policies below.
 - OAuth gotchas: `provider is not enabled` means the provider is off inside Auth; GitHub's

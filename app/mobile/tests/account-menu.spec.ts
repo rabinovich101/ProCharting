@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { openMenu } from './modal-slide';
 import { routeTelemetry } from './telemetry-route';
 
-const WEBSITE = 'https://procharts.thefiscalwire.com';
+const WEBSITE = 'https://tradingvoo.com';
 const EMAIL = 'native-account@example.invalid';
 const PASSWORD = 'old-password';
 const PUBLIC_KEY = 'sb_publishable_native_e2e_key';

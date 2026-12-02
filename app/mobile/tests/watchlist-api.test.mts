@@ -242,7 +242,7 @@ test('uses the public backend by default and accepts the public Expo URL overrid
     process.env.EXPO_PUBLIC_API_URL = 'https://custom.example/';
     await fetchWatchlistQuotes([asset('AAPL')]);
     assert.deepEqual(calls, [
-      'https://procharts.thefiscalwire.com/api/stocks/snapshots?symbols=AAPL',
+      'https://tradingvoo.com/api/stocks/snapshots?symbols=AAPL',
       'https://custom.example/api/stocks/snapshots?symbols=AAPL',
     ]);
   } finally {

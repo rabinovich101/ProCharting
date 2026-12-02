@@ -8,7 +8,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const baseUrl = 'https://procharts.thefiscalwire.com';
+const baseUrl = 'https://tradingvoo.com';
 const allowed = ['venue', 'suite', 'seconds', 'output-dir', 'market-state'];
 const help = `Usage: node scripts/benchmarks/run-chart-benchmark.mjs [options]
   --venue=crypto|stocks|both       Default: stocks

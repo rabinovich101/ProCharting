@@ -10,7 +10,7 @@ import {
   secureOAuthUrl,
 } from '../features/auth/lib/oauth-flow.ts';
 
-const origin = 'https://procharts.thefiscalwire.com';
+const origin = 'https://tradingvoo.com';
 const state = 'ab'.repeat(32);
 const sha256 = async (value: string): Promise<string> =>
   createHash('sha256').update(value).digest('base64');

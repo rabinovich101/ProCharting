@@ -9,7 +9,7 @@ HOST="${PROCHARTS_HOST:-127.0.0.1}"
 # The public port, now owned by Caddy. Cloudflare Tunnel still targets it, so the
 # edge is unchanged; the app itself moved behind Caddy onto the two slot ports.
 PORT="${PROCHARTS_PORT:-3000}"
-CADDY_PUBLIC_HOST="${PROCHARTS_PUBLIC_HOST:-procharts.thefiscalwire.com}"
+CADDY_PUBLIC_HOST="${PROCHARTS_PUBLIC_HOST:-tradingvoo.com}"
 ENV_FILE="${PROCHARTS_ENV_FILE:-/etc/procharts/app.env}"
 
 # --- Blue-green release -------------------------------------------------------
@@ -139,7 +139,7 @@ MIGRATION_RETRY_ATTEMPTS=3
 MIGRATION_RETRY_SECONDS="${PROCHARTS_MIGRATION_RETRY_SECONDS:-10}"
 
 configure_caddy_public_host() {
-  CADDY_PUBLIC_HOST="${PROCHARTS_PUBLIC_HOST:-procharts.thefiscalwire.com}"
+  CADDY_PUBLIC_HOST="${PROCHARTS_PUBLIC_HOST:-tradingvoo.com}"
   [[ "$CADDY_PUBLIC_HOST" =~ ^[A-Za-z0-9.-]+$ ]] || {
     echo "PROCHARTS_PUBLIC_HOST must be a hostname without a scheme, port, or path." >&2
     return 1

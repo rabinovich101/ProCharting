@@ -1,6 +1,6 @@
 import type { WatchlistAsset } from '../types/watchlist';
 
-const DEFAULT_API_URL = 'https://procharts.thefiscalwire.com';
+const DEFAULT_API_URL = 'https://tradingvoo.com';
 const REQUEST_TIMEOUT_MS = 12_000;
 const INDEX_SYMBOLS: Readonly<Record<string, string>> = {
   SPX: '^GSPC',

@@ -1000,7 +1000,7 @@ compare its screenshot with Playwright's.
 
   ```bash
   npx -y @modelcontextprotocol/inspector --cli \
-    -e PROCHARTING_API_URL=https://procharts.thefiscalwire.com \
+    -e PROCHARTING_API_URL=https://tradingvoo.com \
     -e PROCHARTING_ACCESS_TOKEN="$PROCHARTING_ACCESS_TOKEN" \
     node packages/mcp/dist/index.js \
     --method tools/call --tool-name get_financials --tool-arg symbol=AAPL

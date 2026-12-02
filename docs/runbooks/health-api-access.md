@@ -1,6 +1,6 @@
 # Health API and MCP access
 
-Open [Admin Health](https://procharts.thefiscalwire.com/admin/health), sign in, and
+Open [Admin Health](https://tradingvoo.com/admin/health), sign in, and
 choose **API tokens**. Enter a name such as `Codex diagnostics`, choose an expiration,
 and select **Generate token**. Copy the secret before dismissing it; it cannot be shown
 again. The token list lets you inspect last use and revoke access.
@@ -10,7 +10,7 @@ again. The token list lets you inspect last use and revoke access.
 The generated `.env` snippet contains:
 
 ```dotenv
-PROCHARTS_HEALTH_URL=https://procharts.thefiscalwire.com/api/observability
+PROCHARTS_HEALTH_URL=https://tradingvoo.com/api/observability
 PROCHARTS_HEALTH_TOKEN=replace-with-your-generated-token
 ```
 
@@ -46,13 +46,13 @@ curl --fail-with-body --silent --show-error --get \
 ## MCP connection
 
 Use the Streamable HTTP URL
-`https://procharts.thefiscalwire.com/api/observability/mcp` with the same bearer token.
+`https://tradingvoo.com/api/observability/mcp` with the same bearer token.
 For Codex, put this server entry in your MCP configuration and make the token available
 in the Codex process environment:
 
 ```toml
 [mcp_servers.procharts_health]
-url = "https://procharts.thefiscalwire.com/api/observability/mcp"
+url = "https://tradingvoo.com/api/observability/mcp"
 bearer_token_env_var = "PROCHARTS_HEALTH_TOKEN"
 ```
 

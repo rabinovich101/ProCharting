@@ -1,6 +1,6 @@
 import { isPublicSupabaseKey } from '../../../../procharts/features/auth/lib/public-auth-key.ts';
 
-export const DEFAULT_AUTH_API_ORIGIN = 'https://procharts.thefiscalwire.com';
+export const DEFAULT_AUTH_API_ORIGIN = 'https://tradingvoo.com';
 
 export interface MobileAuthConfig {
   url: string;

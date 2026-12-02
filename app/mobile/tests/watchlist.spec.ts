@@ -9,7 +9,7 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/api/auth/config', (route) =>
     route.fulfill({
       json: {
-        url: 'https://procharts.thefiscalwire.com',
+        url: 'https://tradingvoo.com',
         publishableKey: 'sb_publishable_native_e2e_key',
       },
     }),

@@ -1,6 +1,6 @@
 import type { FinancialsAnswer } from '../../../../procharts/features/financials/lib/financials-poll.ts';
 
-const DEFAULT_API_URL = 'https://procharts.thefiscalwire.com';
+const DEFAULT_API_URL = 'https://tradingvoo.com';
 const REQUEST_TIMEOUT_MS = 15_000;
 const FINANCIALS_PATH = '/api/financials';
 

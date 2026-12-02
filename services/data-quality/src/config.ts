@@ -34,7 +34,7 @@ const quoteSymbols = (): string[] => {
 const quoteSnapshotUrl = (): string => {
   const raw =
     process.env.DATA_QUALITY_QUOTE_SNAPSHOT_URL?.trim() ||
-    'https://procharts.thefiscalwire.com/api/stocks/snapshots';
+    'https://tradingvoo.com/api/stocks/snapshots';
   const url = new URL(raw);
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
     throw new Error('DATA_QUALITY_QUOTE_SNAPSHOT_URL must be an HTTP(S) URL without credentials.');

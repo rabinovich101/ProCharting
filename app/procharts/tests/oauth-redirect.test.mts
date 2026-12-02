@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import { buildOAuthReturnUrl, stripOAuthError } from '../features/auth/lib/oauth-redirect.ts';
 
-const ORIGIN = 'https://procharts.thefiscalwire.com';
+const ORIGIN = 'https://tradingvoo.com';
 // What GoTrue redirected to on 2026-10-02 after a code exchange failed.
 const FAILURE = 'error=server_error&error_code=unexpected_failure&error_description=Unable+to+exchange+external+code%3A+4%2F0Ab';
 const FAILED_REDIRECT = `${ORIGIN}/?${FAILURE}&symbol=STOCK:HON#${FAILURE}&sb=`;

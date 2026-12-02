@@ -25,7 +25,7 @@ test('quote auditing defaults to a five-minute production snapshot check includi
   const config = JSON.parse(result.stdout);
   assert.equal(config.quoteAuditEnabled, true);
   assert.equal(config.quoteAuditMs, 300_000);
-  assert.equal(config.quoteSnapshotUrl, 'https://procharts.thefiscalwire.com/api/stocks/snapshots');
+  assert.equal(config.quoteSnapshotUrl, 'https://tradingvoo.com/api/stocks/snapshots');
   assert.ok(config.quoteSymbols.includes('ALAB'));
   assert.equal(config.quoteSymbols.length, 19);
 });

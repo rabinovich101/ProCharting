@@ -92,7 +92,7 @@ near 100% until the toolkit's 10-minute default, which on 2026-10-21 cost admin-
 
 ## VM deployment
 
-VM 102 serves `procharts.thefiscalwire.com`. Caddy owns `127.0.0.1:3000` and proxies to the live app
+VM 102 serves `tradingvoo.com`. Caddy owns `127.0.0.1:3000` and proxies to the live app
 container; Cloudflare Tunnel publishes that port with no inbound VM ports. The Caddy label must be
 host-agnostic `http://:3000` with `bind 127.0.0.1`: cloudflared keeps the public Host, and a
 `http://127.0.0.1:3000` label returns an empty 200 to tunnel traffic. Caddy-path probes send
@@ -263,7 +263,7 @@ scheduled fallback queued for 5 hours. A host-wide outage needs a checker that r
 `infra/outage-monitor/` ([README](../../infra/outage-monitor/README.md)) is a Cloudflare Worker.
 It is not deployed yet: deploying waits on the owner's GitHub App and `wrangler login` (todo.md).
 
-- **Probes.** Its cron (`* * * * *`) probes `https://procharts.thefiscalwire.com/api/ready` and
+- **Probes.** Its cron (`* * * * *`) probes `https://tradingvoo.com/api/ready` and
   `https://thefiscalwire.com/api/health` from Cloudflare's edge. Only HTTP 200 counts as up.
   Redirects are not followed, and the probe deadline is 10 s.
 - **Down episodes.** A site's episode starts at its first failed probe. Only a pass of 2 minutes
@@ -332,11 +332,19 @@ Limits:
 
 ### Domain registration
 
-Both sites live under `thefiscalwire.com`, registered at Namecheap on 2025-12-01 15:04:51Z for one
-year at a time, so it expires every 1 December. The registry delegates it to Cloudflare's
-`ben.ns.cloudflare.com` and `itzel.ns.cloudflare.com`. An expired registration or a changed
-delegation takes both sites down while every server stays healthy. Owner steps, symptoms and the
-Cloudflare deadlines: [docs/runbooks/domain-expiry.md](../runbooks/domain-expiry.md).
+ProCharts lives at `tradingvoo.com` since 2026-12-02: registered at Namecheap on
+2026-12-02 09:54:51Z for one year at a time, delegated to Cloudflare's `ben.ns.cloudflare.com` and
+`itzel.ns.cloudflare.com`. The apex is a proxied CNAME to the `tradingvoo` tunnel
+(`d87ddb4c-18fc-44bc-8895-6c8c26977ac6.cfargotunnel.com`), whose one route sends `tradingvoo.com`
+to `http://127.0.0.1:3000`. VM 102's `cloudflared` service runs that tunnel's token. Before the
+move it served `procharts.thefiscalwire.com`; the news site stays on `thefiscalwire.com`, which the
+monitor below no longer watches. An expired registration or a changed delegation takes the site
+down while every server stays healthy. Owner steps, symptoms and the Cloudflare deadlines:
+[docs/runbooks/domain-expiry.md](../runbooks/domain-expiry.md).
+
+Incident that led to the move: `thefiscalwire.com` expired on 2026-12-01 (below). It was renewed on
+2026-12-02 08:25Z, but its delegation still pointed at Namecheap's parking pair, and the owner moved
+ProCharts to the new domain instead.
 
 Incident, 2026-12-01 (UTC):
 - **15:04:51.** The registration expired.
@@ -378,7 +386,7 @@ Incident, 2026-12-01 (UTC):
 - **Exit code.** A readable registry exits 0 even when unhealthy; the issue is the alert. A red
   run means the registry or GitHub could not be read or written.
 - **Settings.** Repository variables `DOMAIN_REGISTRATION_DOMAIN` (a `.com` name; default
-  `thefiscalwire.com`) and `DOMAIN_REGISTRATION_NAMESERVERS` (default the Cloudflare pair), and a
+  `tradingvoo.com`) and `DOMAIN_REGISTRATION_NAMESERVERS` (default the Cloudflare pair), and a
   `dry_run` dispatch input that prints the decision and writes nothing.
 - **Limits.** It runs on VM 104, so a VM 104 outage stops it. It checks one `.com` domain at
   Verisign's RDAP service, not certificates or other domains.

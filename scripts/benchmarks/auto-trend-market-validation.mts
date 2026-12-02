@@ -116,7 +116,7 @@ async function readFixtures() {
     for (const interval of ['1d', '1w'] as const) {
       const path = join(output, 'fixtures', `${symbol}-${interval}.json`);
       if (process.argv.includes('--fetch')) {
-        const url = `https://procharts.thefiscalwire.com/api/stocks?symbol=${symbol}&interval=${interval}&limit=1500&partial=true`;
+        const url = `https://tradingvoo.com/api/stocks?symbol=${symbol}&interval=${interval}&limit=1500&partial=true`;
         const response = await fetch(url, { signal: AbortSignal.timeout(20000) });
         assert.equal(response.status, 200, `${symbol}/${interval}: HTTP ${response.status}`);
         const fixture: Fixture = {

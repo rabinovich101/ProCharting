@@ -18,7 +18,7 @@ then open only the topic you need.
 
 ## What runs where
 
-Production is VM 102, serving `procharts.thefiscalwire.com` through Cloudflare Tunnel. The VM
+Production is VM 102, serving `tradingvoo.com` through Cloudflare Tunnel. The VM
 builds nothing: CI pushes images to GHCR and `scripts/deploy-vm.sh` releases them.
 
 | Component | Code | Role |
