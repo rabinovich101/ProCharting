@@ -63,11 +63,13 @@ test.describe("admin users panel", () => {
     await expect(page.getByRole("link", { name: /TradingVoo Admin/ })).toBeVisible();
     const logo = page.locator(".admin-brand-logo");
     await expect(logo).toBeVisible();
-    await expect(logo).toHaveAttribute("src", "/procharts_logo_transparent_vector.svg");
+    await expect(logo).toHaveAttribute("data-brand-logo", "tradingvoo");
     await expect
       .poll(() =>
         logo.evaluate(
-          (image) => image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0,
+          (logoElement) =>
+            logoElement instanceof SVGSVGElement &&
+            logoElement.getBoundingClientRect().width > 0,
         ),
       )
       .toBe(true);

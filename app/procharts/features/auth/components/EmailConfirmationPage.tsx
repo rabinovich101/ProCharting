@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 
+import { BrandMark } from '@/components/brand-logo';
+
 import {
   EMAIL_CONFIRMATION_PATH,
   isUserWaitingForEmailConfirmation,
@@ -130,7 +132,7 @@ export function EmailConfirmationPage() {
       <section className="auth-recovery-shell" aria-labelledby="email-confirmation-title">
         <aside className="auth-recovery-brief email-confirmation-brief">
           <div className="auth-recovery-brand" aria-label="TradingVoo">
-            <span aria-hidden="true">T</span>
+            <BrandMark className="auth-recovery-brand-mark" />
             <strong>TradingVoo</strong>
           </div>
 

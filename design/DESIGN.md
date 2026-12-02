@@ -548,7 +548,7 @@ components:
     scope: "React Native app; same project accounts as the website"
     appearance: "Light shipping; --mobile-* colors and platform system typography"
     anatomy: "Safe area / Back 44px / scrollable welcome and form / footer 64px + bottom inset"
-    brand: "Existing native chart-bar mark, 44px, mobile icon color"
+    brand: "brand-logo tile on the 24 grid, V knocked out, 44px, mobile icon color"
     welcome: "20px/500, 26px line height, centered, 8px mark gap, 40px bottom gap"
     content: "24px vertical and 16px horizontal inset"
     action: "48px minimum, 12px radius and icon gap, 16px horizontal inset, native label18"
@@ -2219,8 +2219,19 @@ components:
     backMinHeight: 44px
     headerPadding: "{spacing.s4} {spacing.s4} 0"
     bodyPadding: "{spacing.s9} {spacing.s7}"
+  brand-logo:
+    lockup: "712 x 130 view box: 130 tile, 28 gap, wordmark; contained in its box, never stretched"
+    tile: "130 square, radius 28.44 (the mark's 64 grid, radius 14, scaled)"
+    tileColor: "{colors.accent}"
+    tileLetterColor: "{colors.accent-contrast}"
+    wordmark: "TradingVoo, Rubik 700 outlined at 100 units per em, tracking -1.5, baseline 100"
+    wordmarkTradingColor: "{colors.text-strong}"
+    wordmarkVooColor: "{colors.accent}"
+    oneColor: "tradingvoo_logo_mask.svg as a CSS mask, V knocked out, painted {colors.text-strong}"
+    boxes: "chart legend 126 x 30; admin 148 x 42; scanner 122 x 32 (106 x 28 narrow); backtester 114 x 30 (98 x 26 narrow); account menu 178 x 44; auth pages mark 30"
+    favicon: "the tile at 16, 32 and 48 in dark-theme values"
   account-welcome:
-    logo: "existing wordmark as monochrome mask, 178 x 44px, contain"
+    logo: "brand-logo one-color mask, 178 x 44px, contain"
     logoColor: "{colors.text-strong}"
     typography: "{typography.heading-sm}"
     alignment: center
@@ -3317,10 +3328,31 @@ Dialog shell for pickers, settings, auth.
   `1000000000` reads `1B`. The number is unchanged, so the rewrite does not
   re-screen, clear the list or drop an Add all notice.
 
+### Brand logo (`brand-logo`)
+
+Drawn in `gallery/components/brand-logo.html`; the owner chose it from three options on
+2026-12-02. The mark is a rounded tile in `{colors.accent}` holding a V whose right arm stands
+higher than the left, in `{colors.accent-contrast}`. The wordmark reads TradingVoo in Rubik 700:
+"Trading" in `{colors.text-strong}`, "Voo" in `{colors.accent}`. The theme swaps the values, so
+the tile is lime in dark and violet in light. The wordmark is outlined to paths from
+`app/fonts/rubik-variable.woff2`, so it needs no font at render time.
+
+- `BrandLogo` draws the lockup inline, so it reads the theme's tokens. Each surface gives it a
+  box and the lockup is contained in it, centered, never stretched.
+- `BrandMark` draws the tile alone where the wordmark does not fit (auth pages, 30px).
+- One-color uses: `public/tradingvoo_logo_mask.svg` as a CSS mask (the account menu, the chart
+  badge's gloss sweep). Its V is knocked out so the letter stays visible in one ink.
+- `favicon.ico` is the tile in dark-theme values at 16, 32 and 48.
+- The native app's `brand` icon is the same tile on the 24 grid with the V knocked out.
+- The admin console is single-theme with its own palette, so there the tile is
+  `{colors-admin.admin-green}`, its V `{colors-admin.admin-bg}` and "Trading"
+  `{colors-admin.admin-ink}`.
+- No glow or drop shadow around the logo. The mark must not be redrawn as a "TV" monogram.
+
 ### Account menu and mobile sign-in (`account-surface`)
 
 Drawn in `gallery/components/account-menu.html`, reviewed against the supplied
-TradingView mobile recording. The existing ProCharting wordmark keeps its 2100:520
+TradingView mobile recording. The TradingVoo lockup (`brand-logo`) keeps its 712:130
 aspect ratio inside a 178 x 44px box and renders as a `text-strong` monochrome mask.
 The GitHub mark uses the same token and its existing asset as an 18px mask inside
 a 22px box. Both marks remain legible in either theme without changing shared
@@ -6785,7 +6817,7 @@ reference; the shipping native app uses light appearance.
 - Respect platform safe areas and the operating system status bar; do not draw
   fake time, battery, camera island or device frame in the app.
 - Keep a 48px fixed top bar with a 44px options target and 44px search target.
-  The centered brand pairs a 22px chart-bar mark with 16px/600 **ProCharting**
+  The centered brand pairs the 22px brand tile (`brand-logo`) with 16px/600 **TradingVoo**
   text and a 5px gap. Header horizontal inset is 6px. Search reveals a local
   symbol/company field. The screen respects native safe areas, with a 12px
   minimum top inset and 8px minimum bottom inset for web parity.

@@ -5118,7 +5118,7 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; appe
 }
 .pc-account-auth-body { flex: 1; padding: var(--space-9) var(--space-7); }
 .pc-account-welcome { align-items: center; display: flex; flex-direction: column; gap: var(--space-4); margin-bottom: 40px; text-align: center; }
-.pc-account-logo { background: var(--text-strong); height: 44px; mask: url('../../app/procharts/public/procharts_logo_transparent_vector.svg') center / contain no-repeat; width: 178px; }
+.pc-account-logo { background: var(--text-strong); height: 44px; mask: url('../../app/procharts/public/tradingvoo_logo_mask.svg') center / contain no-repeat; width: 178px; }
 .pc-account-welcome h2,
 .pc-account-identity h2 {
   font-size: var(--type-heading-sm-size);
@@ -8754,3 +8754,47 @@ line.pc-fin-hatch { stroke: color-mix(in srgb, var(--s) 30%, var(--fin-bg)); str
 .pc-session-bar.is-up { background: var(--chart-bull); }
 .pc-session-bar.is-down { background: var(--chart-bear); }
 .pc-session-bar.is-line { background: var(--accent); margin-left: 0; width: var(--pc-session-cell); }
+
+/* ---- Brand logo (components/brand-logo.html) ---------------------------- */
+.pc-brand-themes { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.pc-brand-stage {
+  background: var(--surface-0);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--text-strong);
+  display: grid;
+  gap: 20px;
+  padding: 24px;
+}
+.pc-brand-row { align-items: flex-end; display: flex; flex-wrap: wrap; gap: 24px; }
+.pc-brand-use { display: grid; gap: 6px; justify-items: start; margin: 0; }
+.pc-brand-use figcaption { color: var(--text-muted); font-size: var(--type-label-dense-size); }
+.pc-brand-lockup,
+.pc-brand-mark {
+  --brand-accent: var(--accent);
+  --brand-ink: var(--text-strong);
+  --brand-on-accent: var(--accent-contrast);
+  display: block;
+}
+.pc-brand-lockup[data-brand-size='display'] { height: 57px; width: 312px; }
+.pc-brand-lockup[data-brand-size='chart'] { height: 30px; width: 126px; }
+.pc-brand-lockup[data-brand-size='admin'] { height: 42px; width: 148px; }
+/* The admin console is single-theme with its own palette (.admin-scope). */
+.pc-brand-console { background: var(--admin-panel); border-radius: var(--radius-sm); padding: 8px; }
+.pc-brand-console .pc-brand-lockup {
+  --brand-accent: var(--admin-green);
+  --brand-ink: var(--admin-ink);
+  --brand-on-accent: var(--admin-bg);
+}
+.pc-brand-lockup[data-brand-size='scanner'] { height: 32px; width: 122px; }
+.pc-brand-lockup[data-brand-size='backtester'] { height: 30px; width: 114px; }
+.pc-brand-lockup[data-brand-size='account'] { height: 44px; width: 178px; }
+/* The account menu paints the lockup through tradingvoo_logo_mask.svg: one ink, the V knocked out. */
+.pc-brand-lockup[data-brand-tone='one-color'] {
+  --brand-accent: var(--text-strong);
+  --brand-on-accent: var(--surface-0);
+}
+.pc-brand-mark[data-brand-size='64'] { height: 64px; width: 64px; }
+.pc-brand-mark[data-brand-size='32'] { height: 32px; width: 32px; }
+.pc-brand-mark[data-brand-size='30'] { height: 30px; width: 30px; }
+.pc-brand-mark[data-brand-size='16'] { height: 16px; width: 16px; }

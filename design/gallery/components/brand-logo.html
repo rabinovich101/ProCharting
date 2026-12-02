@@ -7,167 +7,67 @@
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300..900&display=swap" rel="stylesheet" />
 <link rel="stylesheet" href="../../tokens.css" />
 <link rel="stylesheet" href="../preview.css" />
-<style>
-  .pc-brand-options { display: grid; gap: 28px; }
-  .pc-brand-option > h2 { margin: 0 0 4px; }
-  .pc-brand-themes { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .pc-brand-stage {
-    background: var(--surface-0);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    color: var(--text-strong);
-    display: grid;
-    gap: 20px;
-    padding: 24px;
-  }
-  .pc-brand-row { align-items: center; display: flex; flex-wrap: wrap; gap: 24px; }
-  .pc-brand-caption { color: var(--text-muted); font-size: var(--type-label-dense-size); margin: 0; }
-
-  /* Lockup: mark + wordmark. Size comes from font-size on the lockup. */
-  .pc-brand-lockup {
-    --brand-ink: var(--text-strong);
-    --brand-accent: var(--accent);
-    --brand-on-accent: var(--accent-contrast);
-    align-items: center;
-    color: var(--brand-ink);
-    display: inline-flex;
-    font-family: var(--font-ui);
-    font-size: 44px;
-    font-weight: 700;
-    gap: 0.28em;
-    letter-spacing: -0.015em;
-    line-height: 1;
-    white-space: nowrap;
-  }
-  .pc-brand-lockup.is-header { font-size: 24px; }
-  .pc-brand-mark { display: block; flex: 0 0 auto; height: 1.3em; width: 1.3em; }
-  .pc-brand-mark.is-64 { height: 64px; width: 64px; }
-  .pc-brand-mark.is-32 { height: 32px; width: 32px; }
-  .pc-brand-mark.is-16 { height: 16px; width: 16px; }
-  .pc-brand-word-accent { color: var(--brand-accent); }
-  .pc-brand-oo { display: inline-block; height: 1em; vertical-align: -0.24em; width: 1.24em; }
-
-  /* Option A keeps the old logo's gradient; it lives in the artwork, not in tokens. */
-  .pc-brand-lockup.is-a .pc-brand-word {
-    background: linear-gradient(90deg, #2563eb 0%, #0ea5e9 48%, #14d9b0 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-  }
-
-  /* Monochrome mask (account menu chooser): one ink, the tile's letter knocked out. */
-  .pc-brand-lockup.is-mono {
-    --brand-accent: var(--text-strong);
-    --brand-on-accent: var(--surface-0);
-  }
-  .pc-brand-lockup.is-mono.is-a .pc-brand-word { background: none; color: var(--text-strong); }
-</style>
 </head>
 <body class="spec-page">
   <svg width="0" height="0" style="position:absolute" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
-    <defs>
-      <linearGradient id="brand-a-gradient" x1="0" y1="1" x2="1" y2="0">
-        <stop offset="0%" stop-color="#2563EB" />
-        <stop offset="55%" stop-color="#0EA5E9" />
-        <stop offset="100%" stop-color="#14D9B0" />
-      </linearGradient>
-    </defs>
-    <!-- A · Rising V: the right arm of the V ends in an up arrow. -->
-    <symbol id="brand-mark-a" viewBox="0 0 64 64">
-      <path d="M10 18 L27 50 L51 13" fill="none" stroke="url(#brand-a-gradient)" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" />
-      <path d="M37 11 H53 V27" fill="none" stroke="url(#brand-a-gradient)" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" />
+    <!-- Same paths as app/procharts/components/brand-logo.tsx: the tile on a 64 grid scaled to 130,
+         the wordmark Rubik 700 at 100 units per em, tracking -1.5, baseline 100. -->
+    <symbol id="brand-lockup" viewBox="0 0 712 130">
+      <rect width="130" height="130" rx="28.44" style="fill: var(--brand-accent)" />
+      <path d="M24.38 46.72H48.75L63.98 81.25L83.28 24.38H107.66L76.17 105.63H52.81Z" style="fill: var(--brand-on-accent)" />
+      <path d="M182.9 100Q181.8 100 181.1 99.3Q180.4 98.6 180.4 97.5L180.4 45.7L162.6 45.7Q161.5 45.7 160.8 44.95Q160.1 44.2 160.1 43.2L160.1 32.5Q160.1 31.4 160.8 30.7Q161.5 30 162.6 30L216.4 30Q217.5 30 218.2 30.7Q218.9 31.4 218.9 32.5L218.9 43.2Q218.9 44.2 218.2 44.95Q217.5 45.7 216.4 45.7L198.6 45.7L198.6 97.5Q198.6 98.6 197.9 99.3Q197.2 100 196.1 100ZM222.7 100Q221.6 100 220.9 99.3Q220.2 98.6 220.2 97.5L220.2 50.5Q220.2 49.5 220.9 48.75Q221.6 48 222.7 48L234.2 48Q235.3 48 236 48.75Q236.7 49.5 236.7 50.5L236.7 54.5Q239.4 51.4 243.15 49.7Q246.9 48 251.6 48L256 48Q257 48 257.75 48.7Q258.5 49.4 258.5 50.5L258.5 60.8Q258.5 61.8 257.75 62.55Q257 63.3 256 63.3L246.3 63.3Q242.2 63.3 239.95 65.55Q237.7 67.8 237.7 71.9L237.7 97.5Q237.7 98.6 236.95 99.3Q236.2 100 235.1 100ZM278.86 101Q273.46 101 269.21 98.95Q264.96 96.9 262.46 93.4Q259.96 89.9 259.96 85.5Q259.96 78.4 265.76 74.25Q271.56 70.1 281.16 68.6L293.66 66.7L293.66 65.3Q293.66 61.7 292.16 59.8Q290.66 57.9 286.66 57.9Q283.86 57.9 282.11 59Q280.36 60.1 279.36 62Q278.46 63.3 276.86 63.3L265.66 63.3Q264.56 63.3 263.96 62.65Q263.36 62 263.46 61.1Q263.46 59.3 264.81 56.95Q266.16 54.6 268.96 52.3Q271.76 50 276.16 48.5Q280.56 47 286.76 47Q293.26 47 297.86 48.5Q302.46 50 305.31 52.7Q308.16 55.4 309.56 59.05Q310.96 62.7 310.96 67.1L310.96 97.5Q310.96 98.6 310.21 99.3Q309.46 100 308.46 100L296.86 100Q295.76 100 295.06 99.3Q294.36 98.6 294.36 97.5L294.36 94Q293.06 95.9 290.86 97.5Q288.66 99.1 285.71 100.05Q282.76 101 278.86 101ZM283.56 89.6Q286.46 89.6 288.81 88.35Q291.16 87.1 292.51 84.45Q293.86 81.8 293.86 77.8L293.86 76.4L285.36 77.9Q280.66 78.7 278.51 80.35Q276.36 82 276.36 84.2Q276.36 85.9 277.36 87.1Q278.36 88.3 279.96 88.95Q281.56 89.6 283.56 89.6ZM340.14 101Q335.34 101 331.49 99.45Q327.64 97.9 324.89 94.85Q322.14 91.8 320.64 87.45Q319.14 83.1 318.94 77.5Q318.84 75.5 318.84 73.95Q318.84 72.4 318.94 70.5Q319.14 65.1 320.64 60.8Q322.14 56.5 324.84 53.4Q327.54 50.3 331.44 48.65Q335.34 47 340.14 47Q345.14 47 348.74 48.65Q352.34 50.3 354.84 52.9L354.84 31.5Q354.84 30.4 355.54 29.7Q356.24 29 357.34 29L369.54 29Q370.54 29 371.29 29.7Q372.04 30.4 372.04 31.5L372.04 97.5Q372.04 98.6 371.29 99.3Q370.54 100 369.54 100L358.24 100Q357.14 100 356.44 99.3Q355.74 98.6 355.74 97.5L355.74 94.3Q353.34 97.2 349.54 99.1Q345.74 101 340.14 101ZM345.54 87.6Q348.94 87.6 350.89 86.15Q352.84 84.7 353.79 82.4Q354.74 80.1 354.84 77.4Q354.94 75.4 354.94 73.6Q354.94 71.8 354.84 69.9Q354.74 67.4 353.74 65.25Q352.74 63.1 350.74 61.75Q348.74 60.4 345.54 60.4Q342.24 60.4 340.29 61.8Q338.34 63.2 337.54 65.6Q336.74 68 336.54 70.9Q336.24 74 336.54 77.1Q336.74 80 337.54 82.4Q338.34 84.8 340.29 86.2Q342.24 87.6 345.54 87.6ZM384.8 100Q383.7 100 383 99.3Q382.3 98.6 382.3 97.5L382.3 50.5Q382.3 49.4 383 48.7Q383.7 48 384.8 48L396.6 48Q397.6 48 398.35 48.7Q399.1 49.4 399.1 50.5L399.1 97.5Q399.1 98.6 398.35 99.3Q397.6 100 396.6 100ZM384.7 40.5Q383.6 40.5 382.9 39.8Q382.2 39.1 382.2 38L382.2 29.1Q382.2 28 382.9 27.25Q383.6 26.5 384.7 26.5L396.6 26.5Q397.7 26.5 398.45 27.25Q399.2 28 399.2 29.1L399.2 38Q399.2 39.1 398.45 39.8Q397.7 40.5 396.6 40.5ZM411.85 100Q410.75 100 410.05 99.3Q409.35 98.6 409.35 97.5L409.35 50.5Q409.35 49.4 410.05 48.7Q410.75 48 411.85 48L423.35 48Q424.45 48 425.15 48.7Q425.85 49.4 425.85 50.5L425.85 54.3Q428.45 51.2 432.65 49.1Q436.85 47 442.55 47Q448.35 47 452.8 49.6Q457.25 52.2 459.8 57.25Q462.35 62.3 462.35 69.6L462.35 97.5Q462.35 98.6 461.6 99.3Q460.85 100 459.85 100L447.25 100Q446.25 100 445.5 99.3Q444.75 98.6 444.75 97.5L444.75 70.2Q444.75 65.5 442.5 62.95Q440.25 60.4 435.85 60.4Q431.75 60.4 429.3 62.95Q426.85 65.5 426.85 70.2L426.85 97.5Q426.85 98.6 426.1 99.3Q425.35 100 424.35 100ZM497.6 122Q489.9 122 484.85 120Q479.8 118 476.85 115.2Q473.9 112.4 472.6 109.65Q471.3 106.9 471.2 105.3Q471.1 104.2 471.9 103.5Q472.7 102.8 473.8 102.8L486.5 102.8Q487.4 102.8 488.05 103.25Q488.7 103.7 489.1 104.8Q489.6 105.9 490.45 107.1Q491.3 108.3 492.85 109.05Q494.4 109.8 497.1 109.8Q500.1 109.8 502.1 108.85Q504.1 107.9 505.1 105.75Q506.1 103.6 506.1 100L506.1 93.3Q503.8 95.8 500.2 97.35Q496.6 98.9 491.5 98.9Q486.4 98.9 482.5 97.4Q478.6 95.9 476 92.9Q473.4 89.9 471.95 85.6Q470.5 81.3 470.2 75.7Q470.1 73.1 470.2 70.5Q470.5 65.1 471.9 60.8Q473.3 56.5 475.95 53.4Q478.6 50.3 482.5 48.65Q486.4 47 491.5 47Q496.9 47 500.75 49.05Q504.6 51.1 507.1 54.2L507.1 50.5Q507.1 49.5 507.8 48.75Q508.5 48 509.6 48L521.1 48Q522.2 48 522.95 48.75Q523.7 49.5 523.7 50.5L523.7 98.6Q523.7 106.2 520.6 111.4Q517.5 116.6 511.7 119.3Q505.9 122 497.6 122ZM496.9 85.9Q500.1 85.9 502.1 84.5Q504.1 83.1 505.05 80.9Q506 78.7 506.1 76.2Q506.2 75.1 506.2 73.1Q506.2 71.1 506.1 70.1Q506 67.5 505.05 65.3Q504.1 63.1 502.1 61.75Q500.1 60.4 496.9 60.4Q493.6 60.4 491.65 61.8Q489.7 63.2 488.85 65.6Q488 68 487.8 70.9Q487.7 73.1 487.8 75.4Q488 78.3 488.85 80.7Q489.7 83.1 491.65 84.5Q493.6 85.9 496.9 85.9Z" style="fill: var(--brand-ink)" />
+      <path d="M555.11 100Q553.41 100 552.41 99.1Q551.41 98.2 551.01 97L530.61 33Q530.41 32.5 530.41 32.1Q530.41 31.3 531.06 30.65Q531.71 30 532.61 30L545.01 30Q546.61 30 547.51 30.9Q548.41 31.8 548.61 32.6L562.71 78.8L576.91 32.6Q577.21 31.8 578.06 30.9Q578.91 30 580.51 30L592.91 30Q593.81 30 594.46 30.65Q595.11 31.3 595.11 32.1Q595.11 32.5 594.91 33L574.51 97Q574.11 98.2 573.16 99.1Q572.21 100 570.41 100ZM621.31 101Q612.91 101 607.16 98.3Q601.41 95.6 598.36 90.55Q595.31 85.5 594.91 78.5Q594.81 76.5 594.81 73.95Q594.81 71.4 594.91 69.5Q595.31 62.4 598.51 57.4Q601.71 52.4 607.46 49.7Q613.21 47 621.31 47Q629.51 47 635.26 49.7Q641.01 52.4 644.21 57.4Q647.41 62.4 647.81 69.5Q647.91 71.4 647.91 73.95Q647.91 76.5 647.81 78.5Q647.41 85.5 644.36 90.55Q641.31 95.6 635.56 98.3Q629.81 101 621.31 101ZM621.31 88.8Q625.81 88.8 627.86 86.1Q629.91 83.4 630.21 78Q630.31 76.5 630.31 74Q630.31 71.5 630.21 70Q629.91 64.7 627.86 61.95Q625.81 59.2 621.31 59.2Q616.91 59.2 614.81 61.95Q612.71 64.7 612.51 70Q612.41 71.5 612.41 74Q612.41 76.5 612.51 78Q612.71 83.4 614.81 86.1Q616.91 88.8 621.31 88.8ZM680.86 101Q672.46 101 666.71 98.3Q660.96 95.6 657.91 90.55Q654.86 85.5 654.46 78.5Q654.36 76.5 654.36 73.95Q654.36 71.4 654.46 69.5Q654.86 62.4 658.06 57.4Q661.26 52.4 667.01 49.7Q672.76 47 680.86 47Q689.06 47 694.81 49.7Q700.56 52.4 703.76 57.4Q706.96 62.4 707.36 69.5Q707.46 71.4 707.46 73.95Q707.46 76.5 707.36 78.5Q706.96 85.5 703.91 90.55Q700.86 95.6 695.11 98.3Q689.36 101 680.86 101ZM680.86 88.8Q685.36 88.8 687.41 86.1Q689.46 83.4 689.76 78Q689.86 76.5 689.86 74Q689.86 71.5 689.76 70Q689.46 64.7 687.41 61.95Q685.36 59.2 680.86 59.2Q676.46 59.2 674.36 61.95Q672.26 64.7 672.06 70Q671.96 71.5 671.96 74Q671.96 76.5 672.06 78Q672.26 83.4 674.36 86.1Q676.46 88.8 680.86 88.8Z" style="fill: var(--brand-accent)" />
     </symbol>
-    <symbol id="brand-mark-a-mono" viewBox="0 0 64 64">
-      <path d="M10 18 L27 50 L51 13" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" />
-      <path d="M37 11 H53 V27" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" />
-    </symbol>
-    <!-- B · Lime tile: a V whose right arm stands higher than the left. -->
-    <symbol id="brand-mark-b" viewBox="0 0 64 64">
-      <rect width="64" height="64" rx="14" style="fill: var(--brand-accent)" />
-      <path d="M12 23 H24 L31.5 40 L41 12 H53 L37.5 52 H26 Z" style="fill: var(--brand-on-accent)" />
-    </symbol>
-    <!-- C · Candle oo: two candles, the second one higher. -->
-    <symbol id="brand-mark-c" viewBox="0 0 64 64">
-      <g fill="none" stroke-linecap="round">
-        <circle cx="21" cy="37" r="10" stroke-width="6" style="stroke: var(--brand-ink)" />
-        <path d="M21 15 V24 M21 50 V58" stroke-width="3.5" style="stroke: var(--brand-ink)" />
-        <circle cx="45" cy="27" r="10" stroke-width="6" style="stroke: var(--brand-accent)" />
-        <path d="M45 5 V14 M45 40 V48" stroke-width="3.5" style="stroke: var(--brand-accent)" />
-      </g>
-    </symbol>
-    <!-- The same two candles sized to sit in the wordmark as "oo" (baseline at y=76). -->
-    <symbol id="brand-oo" viewBox="0 0 124 100">
-      <g fill="none" stroke-linecap="round">
-        <circle cx="30" cy="50" r="19.5" stroke-width="15" style="stroke: var(--brand-ink)" />
-        <path d="M30 10 V20 M30 80 V92" stroke-width="7" style="stroke: var(--brand-ink)" />
-        <circle cx="92" cy="40" r="19.5" stroke-width="15" style="stroke: var(--brand-accent)" />
-        <path d="M92 3 V10 M92 70 V84" stroke-width="7" style="stroke: var(--brand-accent)" />
-      </g>
+    <symbol id="brand-mark" viewBox="0 0 130 130">
+      <rect width="130" height="130" rx="28.44" style="fill: var(--brand-accent)" />
+      <path d="M24.38 46.72H48.75L63.98 81.25L83.28 24.38H107.66L76.17 105.63H52.81Z" style="fill: var(--brand-on-accent)" />
     </symbol>
   </svg>
 
   <header class="spec-header">
     <h1>Brand logo</h1>
-    <span class="crumb">design/gallery/components/brand-logo.html · three options, one ships</span>
+    <span class="crumb">components/brand-logo.tsx · BrandLogo, BrandMark · public/tradingvoo_logo_mask.svg</span>
   </header>
 
-  <main class="pc-brand-options">
-    <section class="spec-section pc-brand-option" data-option="a">
-      <h2>A · Rising V</h2>
-      <p class="spec-note">The V's right arm ends in an up arrow. Keeps the blue → teal gradient of the old logo.</p>
-      <div class="pc-brand-themes">
+  <section class="spec-section">
+    <h2>Lime tile lockup</h2>
+    <p class="spec-note">The tile takes <code>--accent</code>, its V <code>--accent-contrast</code>, "Trading" <code>--text-strong</code>, "Voo" <code>--accent</code>. The theme swaps the values. Every box contains the lockup (712 : 130) without stretching it.</p>
+    <div class="pc-brand-themes">
         <div class="pc-brand-stage" data-theme="dark">
-          <div class="pc-brand-row"><span class="pc-brand-lockup is-a"><svg class="pc-brand-mark"><use href="#brand-mark-a" /></svg><span class="pc-brand-word">TradingVoo</span></span></div>
-          <div class="pc-brand-row"><span class="pc-brand-lockup is-a is-header"><svg class="pc-brand-mark"><use href="#brand-mark-a" /></svg><span class="pc-brand-word">TradingVoo</span></span><svg class="pc-brand-mark is-64"><use href="#brand-mark-a" /></svg><svg class="pc-brand-mark is-32"><use href="#brand-mark-a" /></svg><svg class="pc-brand-mark is-16"><use href="#brand-mark-a" /></svg></div>
-          <div class="pc-brand-row"><span class="pc-brand-lockup is-a is-header is-mono"><svg class="pc-brand-mark"><use href="#brand-mark-a-mono" /></svg><span class="pc-brand-word">TradingVoo</span></span></div>
-          <p class="pc-brand-caption">Dark · lockup, header size, mark at 64 / 32 / 16, one-color</p>
+          <div class="pc-brand-row"><svg class="pc-brand-lockup" data-brand-size="display" aria-hidden="true"><use href="#brand-lockup" /></svg></div>
+          <div class="pc-brand-row">
+            <figure class="pc-brand-use"><svg class="pc-brand-lockup" data-brand-size="chart" aria-hidden="true"><use href="#brand-lockup" /></svg><figcaption>chart legend · 126 × 30</figcaption></figure>
+            <figure class="pc-brand-use"><span class="admin-scope pc-brand-console"><svg class="pc-brand-lockup" data-brand-size="admin" aria-hidden="true"><use href="#brand-lockup" /></svg></span><figcaption>admin console · 148 × 42 · console palette</figcaption></figure>
+            <figure class="pc-brand-use"><svg class="pc-brand-lockup" data-brand-size="scanner" aria-hidden="true"><use href="#brand-lockup" /></svg><figcaption>scanner · 122 × 32</figcaption></figure>
+            <figure class="pc-brand-use"><svg class="pc-brand-lockup" data-brand-size="backtester" aria-hidden="true"><use href="#brand-lockup" /></svg><figcaption>backtester · 114 × 30</figcaption></figure>
+          </div>
+          <div class="pc-brand-row">
+            <figure class="pc-brand-use"><svg class="pc-brand-mark" data-brand-size="64" aria-hidden="true"><use href="#brand-mark" /></svg><figcaption>mark · 64</figcaption></figure>
+            <figure class="pc-brand-use"><svg class="pc-brand-mark" data-brand-size="32" aria-hidden="true"><use href="#brand-mark" /></svg><figcaption>favicon · 32</figcaption></figure>
+            <figure class="pc-brand-use"><svg class="pc-brand-mark" data-brand-size="30" aria-hidden="true"><use href="#brand-mark" /></svg><figcaption>auth pages · 30</figcaption></figure>
+            <figure class="pc-brand-use"><svg class="pc-brand-mark" data-brand-size="16" aria-hidden="true"><use href="#brand-mark" /></svg><figcaption>favicon · 16</figcaption></figure>
+            <figure class="pc-brand-use"><svg class="pc-brand-lockup" data-brand-size="account" data-brand-tone="one-color" aria-hidden="true"><use href="#brand-lockup" /></svg><figcaption>account menu · one color · 178 × 44</figcaption></figure>
+          </div>
+          <p class="spec-note">Dark</p>
         </div>
         <div class="pc-brand-stage" data-theme="light">
-          <div class="pc-brand-row"><span class="pc-brand-lockup is-a"><svg class="pc-brand-mark"><use href="#brand-mark-a" /></svg><span class="pc-brand-word">TradingVoo</span></span></div>
-          <div class="pc-brand-row"><span class="pc-brand-lockup is-a is-header"><svg class="pc-brand-mark"><use href="#brand-mark-a" /></svg><span class="pc-brand-word">TradingVoo</span></span><svg class="pc-brand-mark is-64"><use href="#brand-mark-a" /></svg><svg class="pc-brand-mark is-32"><use href="#brand-mark-a" /></svg><svg class="pc-brand-mark is-16"><use href="#brand-mark-a" /></svg></div>
-          <div class="pc-brand-row"><span class="pc-brand-lockup is-a is-header is-mono"><svg class="pc-brand-mark"><use href="#brand-mark-a-mono" /></svg><span class="pc-brand-word">TradingVoo</span></span></div>
-          <p class="pc-brand-caption">Light · same rows</p>
+          <div class="pc-brand-row"><svg class="pc-brand-lockup" data-brand-size="display" aria-hidden="true"><use href="#brand-lockup" /></svg></div>
+          <div class="pc-brand-row">
+            <figure class="pc-brand-use"><svg class="pc-brand-lockup" data-brand-size="chart" aria-hidden="true"><use href="#brand-lockup" /></svg><figcaption>chart legend · 126 × 30</figcaption></figure>
+            <figure class="pc-brand-use"><span class="admin-scope pc-brand-console"><svg class="pc-brand-lockup" data-brand-size="admin" aria-hidden="true"><use href="#brand-lockup" /></svg></span><figcaption>admin console · 148 × 42 · console palette</figcaption></figure>
+            <figure class="pc-brand-use"><svg class="pc-brand-lockup" data-brand-size="scanner" aria-hidden="true"><use href="#brand-lockup" /></svg><figcaption>scanner · 122 × 32</figcaption></figure>
+            <figure class="pc-brand-use"><svg class="pc-brand-lockup" data-brand-size="backtester" aria-hidden="true"><use href="#brand-lockup" /></svg><figcaption>backtester · 114 × 30</figcaption></figure>
+          </div>
+          <div class="pc-brand-row">
+            <figure class="pc-brand-use"><svg class="pc-brand-mark" data-brand-size="64" aria-hidden="true"><use href="#brand-mark" /></svg><figcaption>mark · 64</figcaption></figure>
+            <figure class="pc-brand-use"><svg class="pc-brand-mark" data-brand-size="32" aria-hidden="true"><use href="#brand-mark" /></svg><figcaption>favicon · 32</figcaption></figure>
+            <figure class="pc-brand-use"><svg class="pc-brand-mark" data-brand-size="30" aria-hidden="true"><use href="#brand-mark" /></svg><figcaption>auth pages · 30</figcaption></figure>
+            <figure class="pc-brand-use"><svg class="pc-brand-mark" data-brand-size="16" aria-hidden="true"><use href="#brand-mark" /></svg><figcaption>favicon · 16</figcaption></figure>
+            <figure class="pc-brand-use"><svg class="pc-brand-lockup" data-brand-size="account" data-brand-tone="one-color" aria-hidden="true"><use href="#brand-lockup" /></svg><figcaption>account menu · one color · 178 × 44</figcaption></figure>
+          </div>
+          <p class="spec-note">Light</p>
         </div>
-      </div>
-    </section>
-
-    <section class="spec-section pc-brand-option" data-option="b">
-      <h2>B · Lime tile</h2>
-      <p class="spec-note">A V with a taller right arm on the accent tile. Uses only the app's own colors: lime in dark, violet in light.</p>
-      <div class="pc-brand-themes">
-        <div class="pc-brand-stage" data-theme="dark">
-          <div class="pc-brand-row"><span class="pc-brand-lockup is-b"><svg class="pc-brand-mark"><use href="#brand-mark-b" /></svg><span class="pc-brand-word">Trading<span class="pc-brand-word-accent">Voo</span></span></span></div>
-          <div class="pc-brand-row"><span class="pc-brand-lockup is-b is-header"><svg class="pc-brand-mark"><use href="#brand-mark-b" /></svg><span class="pc-brand-word">Trading<span class="pc-brand-word-accent">Voo</span></span></span><span class="pc-brand-lockup"><svg class="pc-brand-mark is-64"><use href="#brand-mark-b" /></svg><svg class="pc-brand-mark is-32"><use href="#brand-mark-b" /></svg><svg class="pc-brand-mark is-16"><use href="#brand-mark-b" /></svg></span></div>
-          <div class="pc-brand-row"><span class="pc-brand-lockup is-b is-header is-mono"><svg class="pc-brand-mark"><use href="#brand-mark-b" /></svg><span class="pc-brand-word">Trading<span class="pc-brand-word-accent">Voo</span></span></span></div>
-          <p class="pc-brand-caption">Dark · lockup, header size, mark at 64 / 32 / 16, one-color</p>
-        </div>
-        <div class="pc-brand-stage" data-theme="light">
-          <div class="pc-brand-row"><span class="pc-brand-lockup is-b"><svg class="pc-brand-mark"><use href="#brand-mark-b" /></svg><span class="pc-brand-word">Trading<span class="pc-brand-word-accent">Voo</span></span></span></div>
-          <div class="pc-brand-row"><span class="pc-brand-lockup is-b is-header"><svg class="pc-brand-mark"><use href="#brand-mark-b" /></svg><span class="pc-brand-word">Trading<span class="pc-brand-word-accent">Voo</span></span></span><span class="pc-brand-lockup"><svg class="pc-brand-mark is-64"><use href="#brand-mark-b" /></svg><svg class="pc-brand-mark is-32"><use href="#brand-mark-b" /></svg><svg class="pc-brand-mark is-16"><use href="#brand-mark-b" /></svg></span></div>
-          <div class="pc-brand-row"><span class="pc-brand-lockup is-b is-header is-mono"><svg class="pc-brand-mark"><use href="#brand-mark-b" /></svg><span class="pc-brand-word">Trading<span class="pc-brand-word-accent">Voo</span></span></span></div>
-          <p class="pc-brand-caption">Light · same rows</p>
-        </div>
-      </div>
-    </section>
-
-    <section class="spec-section pc-brand-option" data-option="c">
-      <h2>C · Candle oo</h2>
-      <p class="spec-note">The two "o" of Voo are candles; the second closes higher. The mark is the same pair.</p>
-      <div class="pc-brand-themes">
-        <div class="pc-brand-stage" data-theme="dark">
-          <div class="pc-brand-row"><span class="pc-brand-lockup is-c"><span class="pc-brand-word">TradingV<svg class="pc-brand-oo" role="img" aria-label="oo"><use href="#brand-oo" /></svg></span></span></div>
-          <div class="pc-brand-row"><span class="pc-brand-lockup is-c is-header"><span class="pc-brand-word">TradingV<svg class="pc-brand-oo" role="img" aria-label="oo"><use href="#brand-oo" /></svg></span></span><span class="pc-brand-lockup"><svg class="pc-brand-mark is-64"><use href="#brand-mark-c" /></svg><svg class="pc-brand-mark is-32"><use href="#brand-mark-c" /></svg><svg class="pc-brand-mark is-16"><use href="#brand-mark-c" /></svg></span></div>
-          <div class="pc-brand-row"><span class="pc-brand-lockup is-c is-header is-mono"><span class="pc-brand-word">TradingV<svg class="pc-brand-oo" role="img" aria-label="oo"><use href="#brand-oo" /></svg></span></span></div>
-          <p class="pc-brand-caption">Dark · lockup, header size, mark at 64 / 32 / 16, one-color</p>
-        </div>
-        <div class="pc-brand-stage" data-theme="light">
-          <div class="pc-brand-row"><span class="pc-brand-lockup is-c"><span class="pc-brand-word">TradingV<svg class="pc-brand-oo" role="img" aria-label="oo"><use href="#brand-oo" /></svg></span></span></div>
-          <div class="pc-brand-row"><span class="pc-brand-lockup is-c is-header"><span class="pc-brand-word">TradingV<svg class="pc-brand-oo" role="img" aria-label="oo"><use href="#brand-oo" /></svg></span></span><span class="pc-brand-lockup"><svg class="pc-brand-mark is-64"><use href="#brand-mark-c" /></svg><svg class="pc-brand-mark is-32"><use href="#brand-mark-c" /></svg><svg class="pc-brand-mark is-16"><use href="#brand-mark-c" /></svg></span></div>
-          <div class="pc-brand-row"><span class="pc-brand-lockup is-c is-header is-mono"><span class="pc-brand-word">TradingV<svg class="pc-brand-oo" role="img" aria-label="oo"><use href="#brand-oo" /></svg></span></span></div>
-          <p class="pc-brand-caption">Light · same rows</p>
-        </div>
-      </div>
-    </section>
-  </main>
+    </div>
+  </section>
 </body>
 </html>
