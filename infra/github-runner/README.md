@@ -167,12 +167,26 @@ Create it only when no branch predates the main-only guards of `deploy-vm.yml` (
 `git fetch --prune origin && git branch -r --no-contains 96a9e60f` must print nothing; delete or
 update from `main` any branch it lists.
 
+`report-observability.yml` skips its GitHub-hosted job for a healthy or superseded Scanner
+availability run. Keep that skip while the timer is installed: without it the timer's 288
+runs a day bill about 8,600 hosted minutes a month.
+
+From a workstation checkout, copy this directory from `origin/main` to VM 104 and open a
+shell there. The guest agent gives the DHCP address:
+
+```bash
+vm104=$(ssh proxmox 'qm guest cmd 104 network-get-interfaces' | python3 -c 'import json,sys; print(next(a["ip-address"] for i in json.load(sys.stdin) if i["name"] == "eth0" for a in i["ip-addresses"] if a["ip-address-type"] == "ipv4"))')
+git fetch origin && git archive origin/main infra/github-runner | ssh -J proxmox "runner@$vm104" 'rm -rf procharts-install && mkdir procharts-install && tar -x -C procharts-install'
+ssh -t -J proxmox "runner@$vm104"
+```
+
 On VM 104, write the token without putting it in shell history or a command line, then
-install from a copy of this directory:
+install:
 
 ```bash
 read -rsp 'Token: ' token && printf '%s\n' "$token" | sudo install -D -m 0600 /dev/stdin /etc/procharts-ci/scanner-dispatch.token; unset token
-sudo bash infra/github-runner/install-scanner-dispatch.sh
+sudo bash procharts-install/infra/github-runner/install-scanner-dispatch.sh
+rm -rf procharts-install
 ```
 
 The installer refuses other hostnames and a token file that is missing, empty, or not
@@ -192,10 +206,12 @@ Check it:
 systemctl list-timers procharts-ci-scanner-dispatch.timer
 journalctl -u procharts-ci-scanner-dispatch.service -n 20
 gh run list --repo rabinovich101/ProCharting --workflow scanner-availability.yml --event workflow_dispatch --limit 12
+gh run list --repo rabinovich101/ProCharting --workflow report-observability.yml --limit 6 --json conclusion,createdAt
 ```
 
 Each tick logs `Dispatched scanner-availability.yml on main.` From a workstation, the run
-list shows runs about five minutes apart while the runner is idle. A rejected token
+list shows runs about five minutes apart while the runner is idle, and the reporter runs
+that follow healthy ones say `skipped`. A rejected token
 (HTTP 401 or 403) fails the service, prints GitHub's message in the journal, and shows in
 `systemctl --failed`. Until it is replaced, only the sparse GitHub schedule runs.
 

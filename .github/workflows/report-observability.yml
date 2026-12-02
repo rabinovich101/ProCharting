@@ -21,6 +21,12 @@ permissions:
 
 jobs:
   report:
+    # A healthy or superseded Scanner availability run is not reported. The VM 104 dispatch
+    # timer makes about 288 of them a day, and each report bills a full GitHub-hosted minute.
+    if: >-
+      github.event.workflow_run.name != 'Scanner availability' ||
+      (github.event.workflow_run.conclusion != 'success' &&
+      github.event.workflow_run.conclusion != 'cancelled')
     # Never execute code or artifacts from the triggering pull request.
     runs-on: ubuntu-latest
     timeout-minutes: 2

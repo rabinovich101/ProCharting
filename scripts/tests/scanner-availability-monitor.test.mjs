@@ -297,4 +297,21 @@ test('workflow isolates PR tests and fixes monitoring to the separate runner VM 
     workflow,
     /SCANNER_MONITOR_ASSIGNEE: \$\{\{ vars.SCANNER_MONITOR_ASSIGNEE \|\| github.repository_owner \}\}/,
   );
+  assert.match(workflow, /^\s+- '\.github\/workflows\/report-observability\.yml'$/m);
+});
+
+test('health reporter spends no hosted job on a healthy or superseded monitor run', async () => {
+  const reporter = await readFile(
+    new URL('../../.github/workflows/report-observability.yml', import.meta.url),
+    'utf8',
+  );
+  const condition = reporter.match(/\n  report:\n(?:\s+#.*\n)*\s+if: >-\n((?:\s{6}.*\n)+)/)?.[1];
+  // Exact text: nothing before merge evaluates a workflow_run expression.
+  assert.equal(
+    condition?.trim().replace(/\s+/g, ' '),
+    "github.event.workflow_run.name != 'Scanner availability' || " +
+      "(github.event.workflow_run.conclusion != 'success' && " +
+      "github.event.workflow_run.conclusion != 'cancelled')",
+  );
+  assert.match(reporter, /runs-on: ubuntu-latest/);
 });

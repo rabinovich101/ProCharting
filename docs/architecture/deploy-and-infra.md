@@ -217,6 +217,21 @@ dispatch"). Limits:
   outage GitHub also sends a "run failed" email about every five minutes, beside the issue.
 - About 288 runs a day appear in the Actions list. On 2026-10-19 a healthy run took 14 s,
   a recovery run 29 s and a failing run 93 s.
+- `report-observability.yml` starts after every monitor run, and its `report` job is
+  GitHub-hosted, billed as a full minute. At 288 runs a day that is about 8,600 minutes a
+  month, against a CI budget of 1,000 (Runner placement). The job is therefore skipped for a
+  Scanner availability run that concluded `success` or `cancelled` (a dispatch superseded
+  while the runner was busy); a failed run is still reported. The skipped reporter runs appear
+  in the Actions list and bill nothing. The health collector needs no success events from the
+  monitor: its `ci` source goes stale after 48 hours without any workflow event, and CI and
+  CI runner events arrive far more often.
+- Nothing reports a missing or failing timer. It stayed uninstalled from #660 (2026-10-19)
+  to at least 2026-12-02 (`systemctl status` on VM 104: unit not found; no
+  `workflow_dispatch` run in between) with no alert, and the schedule alone produced 2 to 4
+  runs a day in late November 2026. GitHub sheds the hourly `ci-runner.yml` cron the same
+  way (1 to 4 runs a day). Check with `systemctl is-active
+  procharts-ci-scanner-dispatch.timer` on VM 104 and the `workflow_dispatch` run list
+  (runner README).
 
 Dispatch needs a stored credential, which the job itself never did:
 
