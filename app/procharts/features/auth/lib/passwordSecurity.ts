@@ -27,6 +27,7 @@ const PASSWORD_BLOCKED_TERMS = [
   'default',
   'procharting',
   'procharts',
+  'tradingvoo',
   'binance',
   'tradingview',
 ] as const;

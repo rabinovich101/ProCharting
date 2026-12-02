@@ -58,7 +58,7 @@ configuration stays in `app.json`.
 
 For a physical iPhone, sign into Xcode with your Apple Account, connect and unlock
 the phone, trust the computer, and enable Developer Mode. Use automatically managed
-signing with your Personal Team in the generated `ios/ProCharting.xcworkspace`, then
+signing with your Personal Team in the generated `ios/TradingVoo.xcworkspace`, then
 run `pnpm ios --device --no-bundler`. A free Personal Team supports local testing;
 its provisioning profile expires after seven days, requiring a rebuild and reinstall. If iOS blocks
 the installed app as untrusted, open **Settings → General → VPN & Device Management**,
