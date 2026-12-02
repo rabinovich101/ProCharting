@@ -169,7 +169,7 @@ Before release, parse the workflow YAML and check these hold:
 - the completion trigger invokes `scripts/report-observability.mjs`;
 - the `report` job's `if` skips a Scanner availability run that concluded `success` or
   `cancelled` and nothing else. `node --test scripts/tests/scanner-availability-monitor.test.mjs`
-  evaluates the expression for each case, and `scanner-availability.yml`'s PR trigger runs it
+  pins the expression's exact text, and `scanner-availability.yml`'s PR trigger runs it
   when the reporter workflow changes. After merge, a healthy monitor run must be followed by a
   **Report workflow health** run whose `report` job is `skipped`, and a failed one by a job
   that ran.

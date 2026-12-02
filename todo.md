@@ -20393,37 +20393,51 @@ Find the cause and fix it.
   fails; that is how six weeks passed. The check is `systemctl is-active` on VM 104 and the
   `workflow_dispatch` run list. A token expiry will bring the sparse schedule back silently.
 - **Tests.** `node --test scripts/tests/scanner-availability-monitor.test.mjs` 13/13: the new
-  case evaluates the workflow's `if` for seven name and conclusion pairs, and five mutations of
-  the expression each failed it. `domain-registration-monitor.test.mjs` 15/15.
+  case pins the exact text of the workflow's `if`, and five mutations of the expression each
+  failed it. `domain-registration-monitor.test.mjs` 15/15.
   `github-runner-scanner-dispatch.test.sh` passed (systemd part skipped on macOS). Both workflow
   files parse as YAML.
+  - `gh workflow run report-observability.yml --ref claude/beautiful-kare-2e970d` (run
+    46897958942) loaded the branch's copy: GitHub accepted the `if`, the job ran with no
+    `workflow_run` and logged `Observability: reported`.
   - Not proven before merge: `workflow_run` workflows run the default branch's copy, so the
-    skip itself can only be seen on `main`.
+    skip itself can only be seen on `main` (owner step 2).
   - No browser check: no app route or UI changed.
 - **Owner steps, in order.** VM 104 has passwordless sudo for `runner`, curl 8.5.0 and
   systemd 255. `git branch -r --no-contains 96a9e60f` printed nothing on 2026-12-02.
-  1. Merge this entry's PR.
-  2. Create the token: GitHub -> Settings -> Developer settings -> Fine-grained tokens ->
-     Generate new token; resource owner `rabinovich101`; only repository `ProCharting`;
-     repository permission **Actions: Read and write**; set an expiry date.
+  1. Merge #747.
+  2. Prove the skip on `main` with one manual run, before anything dispatches every five minutes:
+     ```bash
+     gh workflow run scanner-availability.yml --repo rabinovich101/ProCharting --ref main
+     ```
+     Two minutes later:
+     ```bash
+     gh run list --repo rabinovich101/ProCharting --workflow report-observability.yml --limit 3 --json conclusion,createdAt
+     ```
+     The run created right after the monitor finished must say `skipped`. If it says `success`,
+     stop and do not install.
   3. On the workstation, in the main checkout:
      ```bash
      git fetch --prune origin && git branch -r --no-contains 96a9e60f
      ```
-     It must print nothing. Then:
+     It must print nothing; delete or update from `main` any branch it lists.
+  4. Create the token: GitHub -> Settings -> Developer settings -> Fine-grained tokens ->
+     Generate new token; resource owner `rabinovich101`; only repository `ProCharting`;
+     repository permission **Actions: Read and write**; set an expiry date.
+  5. Copy the installer to VM 104 and open a shell there:
      ```bash
      vm104=$(ssh proxmox 'qm guest cmd 104 network-get-interfaces' | python3 -c 'import json,sys; print(next(a["ip-address"] for i in json.load(sys.stdin) if i["name"] == "eth0" for a in i["ip-addresses"] if a["ip-address-type"] == "ipv4"))')
      git archive origin/main infra/github-runner | ssh -J proxmox "runner@$vm104" 'rm -rf procharts-install && mkdir procharts-install && tar -x -C procharts-install'
      ssh -t -J proxmox "runner@$vm104"
      ```
-  4. On VM 104 (paste the token at the prompt):
+  6. On VM 104 (paste the token at the prompt):
      ```bash
      read -rsp 'Token: ' token && printf '%s\n' "$token" | sudo install -D -m 0600 /dev/stdin /etc/procharts-ci/scanner-dispatch.token; unset token
      sudo bash procharts-install/infra/github-runner/install-scanner-dispatch.sh
      rm -rf procharts-install
      ```
      The installer dispatches once, so a rejected token fails it there.
-  5. Back on the workstation, ten minutes later:
+  7. Back on the workstation, ten minutes later:
      ```bash
      gh run list --repo rabinovich101/ProCharting --workflow scanner-availability.yml --event workflow_dispatch --limit 6
      gh run list --repo rabinovich101/ProCharting --workflow report-observability.yml --limit 6 --json conclusion,createdAt

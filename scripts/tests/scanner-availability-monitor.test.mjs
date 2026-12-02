@@ -306,20 +306,12 @@ test('health reporter spends no hosted job on a healthy or superseded monitor ru
     'utf8',
   );
   const condition = reporter.match(/\n  report:\n(?:\s+#.*\n)*\s+if: >-\n((?:\s{6}.*\n)+)/)?.[1];
-  assert.ok(condition, 'the report job needs a job-level if');
-  // The same expression evaluated as GitHub does: a missing workflow_run compares as ''.
-  const runsReport = (name, conclusion) =>
-    Function(
-      'github',
-      `return ${condition.replace(/\s+/g, ' ').replace(/(github(?:\.\w+)+)/g, "($1 ?? '')")};`,
-    )({ event: { workflow_run: { name, conclusion } } });
-  assert.equal(runsReport('Scanner availability', 'success'), false);
-  assert.equal(runsReport('Scanner availability', 'cancelled'), false);
-  assert.equal(runsReport('Scanner availability', 'failure'), true);
-  assert.equal(runsReport('Scanner availability', 'timed_out'), true);
-  assert.equal(runsReport('CI', 'success'), true);
-  assert.equal(runsReport('Domain registration', 'cancelled'), true);
-  // A manual dispatch of the reporter has no workflow_run.
-  assert.equal(runsReport(undefined, undefined), true);
+  // Exact text: nothing before merge evaluates a workflow_run expression.
+  assert.equal(
+    condition?.trim().replace(/\s+/g, ' '),
+    "github.event.workflow_run.name != 'Scanner availability' || " +
+      "(github.event.workflow_run.conclusion != 'success' && " +
+      "github.event.workflow_run.conclusion != 'cancelled')",
+  );
   assert.match(reporter, /runs-on: ubuntu-latest/);
 });

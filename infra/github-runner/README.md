@@ -206,10 +206,12 @@ Check it:
 systemctl list-timers procharts-ci-scanner-dispatch.timer
 journalctl -u procharts-ci-scanner-dispatch.service -n 20
 gh run list --repo rabinovich101/ProCharting --workflow scanner-availability.yml --event workflow_dispatch --limit 12
+gh run list --repo rabinovich101/ProCharting --workflow report-observability.yml --limit 6 --json conclusion,createdAt
 ```
 
 Each tick logs `Dispatched scanner-availability.yml on main.` From a workstation, the run
-list shows runs about five minutes apart while the runner is idle. A rejected token
+list shows runs about five minutes apart while the runner is idle, and the reporter runs
+that follow healthy ones say `skipped`. A rejected token
 (HTTP 401 or 403) fails the service, prints GitHub's message in the journal, and shows in
 `systemctl --failed`. Until it is replaced, only the sparse GitHub schedule runs.
 
