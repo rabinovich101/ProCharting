@@ -20274,9 +20274,11 @@ pointed at Namecheap's parking pair, and the owner bought `tradingvoo.com` for P
   healthy, callbacks now `https://tradingvoo.com/auth/v1/callback`.
 - [x] Code defaults: deploy and Caddy scripts, monitors, data-quality, Kubernetes, mobile app,
   MCP docs, README, tests. Domain registration monitor now watches `tradingvoo.com`.
-- [ ] Owner: Google OAuth client, add `https://tradingvoo.com/auth/v1/callback`.
-- [ ] Owner: GitHub OAuth App, set the callback to `https://tradingvoo.com/auth/v1/callback`.
-- [ ] Owner: Resend, add and verify `tradingvoo.com` (its DNS records go in the Cloudflare zone).
+- [x] Owner: Google OAuth client, add `https://tradingvoo.com/auth/v1/callback`.
+- [x] Owner: GitHub OAuth App, set the callback to `https://tradingvoo.com/auth/v1/callback`.
+  Its only callback had been `http://localhost:8000/auth/v1/callback` (0 users), so GitHub login
+  had never worked in production.
+- [x] Owner: Resend, add and verify `tradingvoo.com` (its DNS records go in the Cloudflare zone).
   Until then sign-up and reset emails fail.
 - [ ] Owner: decide the `thefiscalwire.com` zone (delete, or restore its delegation and redirect
   `procharts.thefiscalwire.com` to `tradingvoo.com`). Installed mobile builds call the old host.
@@ -20294,3 +20296,7 @@ pointed at Namecheap's parking pair, and the owner bought `tradingvoo.com` for P
   `oauth-redirect` (7/7), data-quality quote config (3/3), mobile auth-config and watchlist-api.
   `oauth-flow` and `auth-session` need `app/mobile` installed; CI's Mobile app job runs them.
 - Historical evidence (benchmarks, QA, verification JSON, old todo entries) keeps the old host.
+- After #743 deployed (2026-12-02): the live app has `PROCHARTS_PUBLIC_ORIGIN=https://tradingvoo.com`;
+  `/auth/v1/authorize` for GitHub and Google sends `redirect_uri=https://tradingvoo.com/auth/v1/callback`
+  and both providers open their login page without a redirect error; Resend shows `tradingvoo.com`
+  Verified, and a Forgot-password email from the live site reached the owner's inbox.
