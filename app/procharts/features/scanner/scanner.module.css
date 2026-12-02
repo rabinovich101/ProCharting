@@ -44,13 +44,8 @@
 }
 .brandLogo {
   display: block;
-  filter:
-    drop-shadow(0 0 1px rgba(2, 8, 23, 0.98))
-    drop-shadow(0 0 2px rgba(2, 8, 23, 0.88))
-    drop-shadow(0 0 3px rgba(22, 184, 234, 0.36));
   flex: 0 0 auto;
   height: 32px;
-  object-fit: contain;
   width: 122px;
 }
 .brandLockup div {

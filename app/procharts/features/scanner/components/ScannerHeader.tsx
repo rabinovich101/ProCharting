@@ -1,5 +1,5 @@
 import { ArrowLeft } from 'lucide-react';
-import { ProChartingLogo } from '@/components/brand-logo';
+import { BrandLogo } from '@/components/brand-logo';
 
 import styles from '../scanner.module.css';
 
@@ -7,7 +7,7 @@ export function ScannerHeader() {
   return (
     <header className={styles.topbar}>
       <div className={styles.brandLockup}>
-        <ProChartingLogo className={styles.brandLogo} />
+        <BrandLogo className={styles.brandLogo} />
         <div>
           <span>Screener</span>
         </div>

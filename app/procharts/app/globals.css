@@ -2527,16 +2527,10 @@ button.watchlist-advanced-row:hover {
   text-decoration: none;
 }
 
-.auth-recovery-brand > span {
-  align-items: center;
-  background: var(--accent);
-  border-radius: var(--radius-xs);
-  color: var(--accent-contrast);
-  display: inline-flex;
-  font-family: var(--font-mono);
-  font-weight: 700;
+.auth-recovery-brand-mark {
+  display: block;
+  flex: 0 0 auto;
   height: 30px;
-  justify-content: center;
   width: 30px;
 }
 
@@ -4363,7 +4357,7 @@ button.watchlist-advanced-row:hover {
 }
 
 .chart-brand-badge::after {
-  -webkit-mask: url('/procharts_logo_transparent_vector.svg') center / contain no-repeat;
+  -webkit-mask: url('/tradingvoo_logo_mask.svg') center / contain no-repeat;
   animation: chart-brand-gloss-sweep 1100ms cubic-bezier(0.22, 1, 0.36, 1) 450ms both;
   background: linear-gradient(
     105deg,
@@ -4374,7 +4368,7 @@ button.watchlist-advanced-row:hover {
   background-size: 260% 100%;
   content: '';
   inset: 2px 7px;
-  mask: url('/procharts_logo_transparent_vector.svg') center / contain no-repeat;
+  mask: url('/tradingvoo_logo_mask.svg') center / contain no-repeat;
   mix-blend-mode: screen;
   pointer-events: none;
   position: absolute;
@@ -4383,12 +4377,7 @@ button.watchlist-advanced-row:hover {
 
 .chart-brand-logo {
   display: block;
-  filter:
-    drop-shadow(0 0 1px rgba(2, 8, 23, 0.98))
-    drop-shadow(0 0 2px rgba(2, 8, 23, 0.88))
-    drop-shadow(0 0 3px rgba(22, 184, 234, 0.36));
   height: 100%;
-  object-fit: contain;
   position: relative;
   width: 100%;
   z-index: 1;
@@ -9084,11 +9073,14 @@ button.watchlist-advanced-row:hover {
   padding: 6px 8px;
 }
 
+/* The console has its own palette, so the logo's three tokens take console values here. */
 .admin-brand-logo {
+  --accent: var(--admin-green);
+  --accent-contrast: var(--admin-bg);
+  --text-strong: var(--admin-ink);
   display: block;
   flex: 0 0 auto;
   height: 42px;
-  object-fit: contain;
   width: 148px;
 }
 
@@ -14251,7 +14243,7 @@ button.watchlist-advanced-row:hover {
 .account-brand {
   background: var(--text-strong);
   height: 44px;
-  mask: url('/procharts_logo_transparent_vector.svg') center / contain no-repeat;
+  mask: url('/tradingvoo_logo_mask.svg') center / contain no-repeat;
   width: 178px;
 }
 

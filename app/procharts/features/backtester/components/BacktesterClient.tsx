@@ -11,7 +11,7 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from 'react';
-import { ProChartingLogo } from '@/components/brand-logo';
+import { BrandLogo } from '@/components/brand-logo';
 import { NumberInput } from '@/components/ui/number-input';
 import { DEFAULT_PROSCRIPT_SOURCE } from '@/lib/strategy';
 import { BACKTESTER_MAX_BARS } from '@/lib/mcp/backtesterVocabulary';
@@ -856,7 +856,7 @@ function BacktesterWorkspace() {
             accent action share a 48px band (design/DESIGN.md § Workbench). */}
         <header className={`${labStyles.header} ${styles.workbenchHeader}`}>
           <div className={styles.brandLockup}>
-            <ProChartingLogo className={styles.brandLogo} />
+            <BrandLogo className={styles.brandLogo} />
           </div>
           <span aria-hidden="true" className={styles.railDivider} />
           <div className={labStyles.titleGroup}>

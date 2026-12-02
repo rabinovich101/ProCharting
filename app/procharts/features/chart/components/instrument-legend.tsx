@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Check, Settings } from 'lucide-react';
 import { createPortal } from 'react-dom';
 
-import { ProChartingLogo } from '@/components/brand-logo';
+import { BrandLogo } from '@/components/brand-logo';
 import { isPaneTailStale, type FeedUnconfirmedSince } from '@/features/chart/lib/candle-series';
 import { formatCompact } from '@/features/chart/lib/number-format';
 import { formatPrice, getPriceDecimals } from '@/features/chart/lib/price-format';
@@ -319,7 +319,7 @@ export function InstrumentLegend({
       {showPrimaryChartLogo && (
         <div className="chart-brand-row">
           <div className="chart-brand-badge" aria-hidden="true">
-            <ProChartingLogo className="chart-brand-logo" />
+            <BrandLogo className="chart-brand-logo" />
           </div>
           <span ref={setToggleHost} className="indicator-legend-toggle-host" />
         </div>
