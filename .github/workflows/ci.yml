@@ -470,6 +470,7 @@ jobs:
         npm run test:timezones &&
         npm run test:extended-hours &&
         npm run test:replay &&
+        npm run test:candle-scenario &&
         npm run test:symbol-expressions &&
         npm run test:document-title &&
         npm run test:symbol-search-ranking &&

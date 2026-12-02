@@ -11,6 +11,7 @@ import {
 import { ChevronDown, ChevronUp, Eye, EyeOff, MoreHorizontal, Settings, Trash2 } from 'lucide-react';
 import { createPortal } from 'react-dom';
 
+import { followsCandleScenario } from '@/features/chart/lib/candle-scenario';
 import { formatIndicatorNumber } from '@/features/chart/lib/painters/indicators';
 import type { Candle } from '@/features/chart/types/market';
 import type {
@@ -82,6 +83,12 @@ interface IndicatorLegendProps {
   duplicateIndicator: (indicatorId: string) => void;
   removeIndicator: (indicatorId: string) => void;
   moveIndicator: (indicatorId: string, direction: -1 | 1, visualGroupIds?: string[]) => void;
+  /** Whether this pane is drawing a what-if scenario (DESIGN.md § What-if candles). */
+  isCandleScenarioActive: boolean;
+  /** False while something else owns the series, so a scenario cannot start (bar replay). */
+  canStartCandleScenario: boolean;
+  startCandleScenario: (paneIndex: number) => void;
+  closeCandleScenario: () => void;
 }
 
 interface PriceLegendStackProps {
@@ -255,6 +262,10 @@ export function IndicatorLegend({
   duplicateIndicator,
   removeIndicator,
   moveIndicator,
+  isCandleScenarioActive,
+  canStartCandleScenario,
+  startCandleScenario,
+  closeCandleScenario,
 }: IndicatorLegendProps) {
   const {
     collapsed: indicatorLegendCollapsed,
@@ -498,6 +509,20 @@ export function IndicatorLegend({
                   {favoriteIndicatorIds.includes(indicator.definitionId)
                     ? 'Remove from favorites'
                     : 'Add to favorites'}
+                </button>
+              )}
+              {!indicator.proScript && followsCandleScenario(definition.formula) && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={!isCandleScenarioActive && !canStartCandleScenario}
+                  onClick={() => {
+                    if (isCandleScenarioActive) closeCandleScenario();
+                    else startCandleScenario(paneIndex);
+                    setMoreTarget(null);
+                  }}
+                >
+                  {isCandleScenarioActive ? 'Exit what-if candles' : 'What-if candles'}
                 </button>
               )}
               <button type="button" role="menuitem" onClick={() => duplicateIndicator(indicator.id)}>

@@ -20576,3 +20576,88 @@ unnoticed, and an expired token would do the same. Make the monitor report it.
   - Not proven before merge: the monitor job does not run on pull requests, so `actions: read`
     with the job's token is first exercised on `main`.
   - No browser check: no app route or UI changed.
+
+# What-if candles for Bollinger Bands (2026-12-02)
+
+Request: a mode, for Bollinger Bands now and moving averages later, that freezes the last
+candle, lets the user set its OHLC, add candles after it with their own OHLC, and plots the
+bands over those candles.
+
+- [x] Map how Bollinger Bands, the live tail and bar replay read `pane.candles`
+- [x] Audit the readers of `displayPanes` and `paneStatesRef` before the seam carries invented bars
+- [x] `features/chart/lib/candle-scenario.ts` and `tests/candle-scenario.test.mts`
+- [x] Workspace: state, the `displayPanes` seam, indicator series, gates, view following
+- [x] Canvas band (`lib/painters/candle-scenario-band.ts`), price pane and indicator panes
+- [x] Design flow: gallery page, `preview.css` recipes, DESIGN.md § What-if candles
+- [x] Panel (`candle-scenario-panel.tsx`), legend menu row, app CSS
+- [x] `tests/e2e/candle-scenario.spec.ts`, CI's unit list
+- [x] App to gallery parity probe, both themes; phone width
+- [x] chart-controls.md, ARCHITECTURE.md, both feature-map files
+- [x] Second pass: a real bar arriving behind the frozen one, an indicator pane under the panel
+      (the grip), reload, real keystrokes, the 21 chart styles, a live 1m feed
+- [x] One name: CSS and DESIGN.md `candle-scenario-*`, as the code
+
+## Review
+
+- **What it is.** Bollinger Bands' legend `⋯` menu has **What-if candles**. It freezes the pane's
+  newest bar and opens a floating panel with one row of Open/High/Low/Close fields for that bar
+  and an **Add candle** button for bars after it. Bollinger Bands are recalculated over the bars
+  on screen. Reset returns to the frozen bar; Exit, a symbol, timeframe or session switch, Bar
+  replay, or removing the last Bollinger Bands ends it. Signed in only, like every legend action.
+- **Where it lives.** The scenario is applied in the `displayPanes` memo, replay's seam, so
+  `chartPanes` is never written. The fetch, repair and persistence paths already read
+  `chartPanes` or `livePaneStatesRef` (replay forced that), which is why the seam could take
+  invented bars with three gates: no follow-latest scrolling, no alert snapshots, no `Stale` chip.
+- **Scope of "only Bollinger Bands".** My reading: the bars are drawn on the chart, but only a
+  study in `followsCandleScenario` (`bb`) is computed over them. Every other study is computed up
+  to the frozen bar and padded with empty values, so the default SMA 20 reads `-` on an added
+  bar. Extending to a moving average is adding its formula to that set, for a formula that reads
+  only prices.
+- **Decisions.**
+  - The frozen bar is a copy taken at the start; an unedited bar would otherwise keep ticking.
+  - Stored prices are what was typed and the drawn bar is derived (high and low contain open and
+    close); the stored bar is settled when the edit ends. Pushing high and low on every keystroke
+    left a wick at `1` while typing `105`.
+  - An added bar takes the slot's existing time-axis time and has no volume.
+  - The panel is absolutely positioned inside the chart's grid cell so its rows cannot grow the
+    stage, and reuses `replay-btn`. No new token: the band is `text-muted` at 7% with the replay
+    marks' accent for its edge.
+  - Docked bottom-left, the panel covered a bottom indicator pane's legend (seen with RSI
+    stacked), so its head got a grip that drags it inside the plot, as the drawing toolbar has.
+  - The design was drawn and promoted in this session without the owner's review, and the first
+    app code was written before the gallery page; the gallery page and DESIGN.md are for that
+    review.
+- **Verification.**
+  - `npm run test:candle-scenario`: 19/19, including Bollinger values on five hypothetical bars
+    against a 20-bar SMA and population deviation written out in the test.
+  - `playwright test tests/e2e/candle-scenario.spec.ts`: 3/3. The mock feed opens today's bar
+    behind the frozen one: the tab title follows it, the chart's bars and view do not, and Exit
+    shows it in frame. Also: keys typed in a field arm no tool and undo nothing, the grip's drag
+    and its clamp at the plot's edges, and a reload that keeps no bar.
+  - The same flow without market mocks on Binance BTCUSDT 1m, across a minute boundary: the
+    legend, bar count and view held while the title went 59,704.00 to 59,716.22; Exit showed the
+    new real bar. Run from a temporary spec, not committed.
+  - Eight related suites (bar replay, pane stale, chart alerts, extended hours, context menu, MA
+    distance, PMC/PPS): 37/37.
+  - All 21 chart styles switched with a scenario on: no page error; the band is painted for the
+    16 time-based ones.
+  - App to gallery probe (20 elements, rects and computed styles, both themes): the differences
+    left are the label inside the reused `replay-btn` and the page-wide ones (preflight's
+    `border-style`, the root font size on text-less containers). It found two real ones, fixed:
+    the Add button's padding lost to the later `.replay-btn` rule, and three inherited line
+    heights.
+  - Screenshots in both themes at 1440x900 and at 390x844. `tsc` clean; `eslint` reports no new
+    error (the one error, an unused `SessionVolumeProfile` import, is on `main`).
+- **Limits.**
+  - Nothing is persisted: a reload ends the scenario.
+  - Wheel zoom anchors on the live series' newest bar, not the last added one.
+  - On a stock chart an added bar's time is the slot's extrapolated time and can fall on a
+    closed day.
+  - No reference image exists for this feature, so the comparison is app to gallery, not to a
+    TradingView capture. Selenium was not run.
+  - An added bar has no volume: Volume candles draw it one pixel wide and Volume footprint
+    draws nothing for it.
+  - `candle-scenario.spec.ts` does not run in CI (its one web e2e job runs `pane-stale.spec.ts`);
+    the unit suite does.
+  - Not checked: a stock chart's live feed, split layouts with two panes of one symbol, a touch
+    drag of the grip, the native app (it has no indicators).

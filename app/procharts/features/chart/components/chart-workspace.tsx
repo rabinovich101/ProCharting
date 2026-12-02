@@ -397,6 +397,21 @@ import {
   getDrawingAnchorLogicalIndex,
   getTimeAtVirtualIndex,
 } from '@/features/chart/lib/drawing-anchors';
+import {
+  appendScenarioBar,
+  applyCandleScenario,
+  createCandleScenario,
+  followsCandleScenario,
+  getScenarioStartIndex,
+  isCandleScenarioTarget,
+  padIndicatorSeries,
+  removeScenarioBar,
+  resetCandleScenario,
+  settleScenarioBar,
+  updateScenarioBar,
+  type CandleScenario,
+  type ScenarioPriceField,
+} from '@/features/chart/lib/candle-scenario';
 import { PALETTES } from '@/features/chart/lib/palettes';
 import { clamp, maxOf, minOf } from '@/features/chart/lib/math';
 import {
@@ -483,6 +498,7 @@ import {
 } from '@/features/chart/lib/painters/series';
 import { paintDrawingsOnSurface } from '@/features/chart/lib/painters/drawings';
 import { drawSessionBands } from '@/features/chart/lib/painters/session-bands';
+import { drawCandleScenarioBand } from '@/features/chart/lib/painters/candle-scenario-band';
 import {
   getEffectiveTradingHours,
   getExtendedHoursCandleCloseTime,
@@ -714,6 +730,7 @@ import {
   type MarketSession,
 } from './market-session';
 import { ReplayDialogs } from './replay-dialogs';
+import { CandleScenarioPanel } from './candle-scenario-panel';
 import { ReplayToolbar } from './replay-toolbar';
 import { Widgetbar } from './widgetbar';
 import { SymbolLogo } from './symbol-logo';
@@ -3311,13 +3328,18 @@ function ChartWorkspaceContent() {
   /** Untruncated panes, for the few callers that must see past the replay cursor. */
   const livePaneStatesRef = useRef<ChartPaneState[]>([]);
   const replayActiveRef = useRef(false);
+  /** The what-if scenario the chart is drawing, or null. Mirrors `activeCandleScenario`. */
+  const candleScenarioRef = useRef<CandleScenario | null>(null);
   /**
    * Whether an arriving live bar should scroll the view to keep the newest candle in
    * frame. During replay the view is pinned to the replay cursor instead, so a bar
-   * closing in the real market must not drag the chart forward under the trader.
+   * closing in the real market must not drag the chart forward under the trader. A what-if
+   * scenario pins it the same way: the feed's bars arrive behind the frozen one.
    */
   const shouldFollowLatestCandle = (viewRange: ViewRange, candleCount: number) =>
-    !replayActiveRef.current && isLatestCandleVisible(viewRange, candleCount);
+    !replayActiveRef.current &&
+    !candleScenarioRef.current &&
+    isLatestCandleVisible(viewRange, candleCount);
   const historyBackfillRef = useRef<Map<string, HistoryBackfillState>>(new Map());
   const paneCandleLoadsRef = useRef<Map<number, PaneCandleLoad>>(new Map());
   const paneCandleLoadGenerationRef = useRef(0);
@@ -3479,10 +3501,44 @@ function ChartWorkspaceContent() {
   // is up. Shared with the legend so the two can never disagree about what is on screen.
   const replayTruncated = isReplayTruncating(replay);
 
+  // What-if candles. `null` = off. Like replay it never writes to `chartPanes`: the frozen and
+  // added bars are laid over a copy below. See features/chart/lib/candle-scenario.ts.
+  const [candleScenario, setCandleScenario] = useState<CandleScenario | null>(null);
+  const candleScenarioPane = candleScenario ? chartPanes[candleScenario.paneIndex] : undefined;
+  // Applied only to the series it was started on, and never under a replay.
+  const activeCandleScenario =
+    candleScenario &&
+    candleScenarioPane &&
+    replay === null &&
+    isCandleScenarioTarget(candleScenario, {
+      paneIndex: candleScenario.paneIndex,
+      symbol: candleScenarioPane.symbol,
+      timeframe: candleScenarioPane.timeframe,
+      tradingHours: getEffectiveTradingHours(candleScenarioPane),
+    })
+      ? candleScenario
+      : null;
+  candleScenarioRef.current = activeCandleScenario;
+
   // The single seam between live state and everything that draws. Truncating from the
   // right preserves index space, so view ranges, drawing anchors and indicator series all
-  // stay valid — no consumer below this line needs to know replay exists.
+  // stay valid — no consumer below this line needs to know replay exists. A what-if scenario
+  // goes through the same seam: it truncates at the frozen bar, then adds its own bars.
   const displayPanes = useMemo(() => {
+    if (activeCandleScenario) {
+      return chartPanes.map((pane, paneIndex) =>
+        paneIndex === activeCandleScenario.paneIndex
+          ? {
+              ...pane,
+              candles: applyCandleScenario(
+                pane.candles,
+                activeCandleScenario,
+                timeframeToMilliseconds(pane.timeframe),
+              ),
+            }
+          : pane,
+      );
+    }
     if (!replay || !replayTruncated) return chartPanes;
 
     return chartPanes.map((pane) => {
@@ -3507,7 +3563,7 @@ function ChartWorkspaceContent() {
 
       return candles === pane.candles ? pane : { ...pane, candles };
     });
-  }, [chartPanes, replay, replayTruncated, replaySubBars]);
+  }, [chartPanes, replay, replayTruncated, replaySubBars, activeCandleScenario]);
 
   const [legendRenderVersion, setLegendRenderVersion] = useState(0);
   /**
@@ -4705,6 +4761,19 @@ function ChartWorkspaceContent() {
     [activeIndicators, paneCount]
   );
   const getIndicatorsForPane = (paneIndex: number) => paneIndicatorsByPane[paneIndex] ?? [];
+  // A what-if scenario lasts while its pane still shows the series it froze and still carries a
+  // study that follows it. A symbol, timeframe or session switch, a replay, or removing the last
+  // such study ends it.
+  const hasCandleScenarioStudy =
+    activeCandleScenario !== null &&
+    (paneIndicatorsByPane[activeCandleScenario.paneIndex] ?? []).some(
+      (indicator) =>
+        !indicator.proScript &&
+        followsCandleScenario(getIndicatorDefinition(indicator.definitionId).formula),
+    );
+  useEffect(() => {
+    if (candleScenario && !hasCandleScenarioStudy) setCandleScenario(null);
+  }, [candleScenario, hasCandleScenarioStudy]);
   const getVisibleIndicatorsForPane = (paneIndex: number) =>
     getIndicatorsForPane(paneIndex).filter((indicator) => indicator.visible);
   const getOscillatorIndicatorsForPane = (paneIndex: number) =>
@@ -5321,6 +5390,17 @@ function ChartWorkspaceContent() {
           ? benchmark.filter((candle) => getCandleCloseTime(candle.time, pane.timeframe) <= replayCutoff)
           : benchmark;
 
+      // A what-if scenario's added bars reach only the studies that follow it. Every other study
+      // is computed up to the frozen bar and holds no value after it. `pane.candles` is rebuilt
+      // whenever the scenario changes, so the cache's candles check covers this too.
+      const candlesThroughFrozenBar =
+        activeCandleScenario?.paneIndex === paneIndex
+          ? pane.candles.slice(
+              0,
+              getScenarioStartIndex(pane.candles.length, activeCandleScenario) + 1,
+            )
+          : pane.candles;
+
       return {
         candles: pane.candles,
         indicators: paneIndicators,
@@ -5330,17 +5410,28 @@ function ChartWorkspaceContent() {
         live: supportResistanceLive,
         replayCutoff,
         seriesById: paneIndicators.reduce<Record<string, IndicatorComputedSeries>>((seriesById, indicator) => {
-          seriesById[indicator.id] = computeIndicatorSeries(indicator, pane.candles, {
-            supportResistanceSources: sources,
-            timeframe: pane.timeframe,
-            live: supportResistanceLive,
-            asOfTime: replayCutoff ?? Date.now(),
-            // The symbol and timeframe ride on the pane, so the cache's candles check covers them.
-            timeZone: getSymbolExchangeTimeZone(pane.symbol),
-            sessionOpenMinutes: getPaneSessionOpenMinutes(pane),
-            vwapEventDates: eventDates,
-            benchmarkCandles: revealedBenchmark,
-          });
+          const followsScenario =
+            candlesThroughFrozenBar.length === pane.candles.length ||
+            (!indicator.proScript &&
+              followsCandleScenario(getIndicatorDefinition(indicator.definitionId).formula));
+          const series = computeIndicatorSeries(
+            indicator,
+            followsScenario ? pane.candles : candlesThroughFrozenBar,
+            {
+              supportResistanceSources: sources,
+              timeframe: pane.timeframe,
+              live: supportResistanceLive,
+              asOfTime: replayCutoff ?? Date.now(),
+              // The symbol and timeframe ride on the pane, so the cache's candles check covers them.
+              timeZone: getSymbolExchangeTimeZone(pane.symbol),
+              sessionOpenMinutes: getPaneSessionOpenMinutes(pane),
+              vwapEventDates: eventDates,
+              benchmarkCandles: revealedBenchmark,
+            },
+          );
+          seriesById[indicator.id] = followsScenario
+            ? series
+            : padIndicatorSeries(series, pane.candles.length);
           return seriesById;
         }, {}),
       };
@@ -5357,6 +5448,7 @@ function ChartWorkspaceContent() {
     supportResistanceLive,
     replay,
     replaySubBars,
+    activeCandleScenario,
   ]);
   const chartAlertSnapshots = useMemo<ChartAlertRuntimeSnapshot[]>(() => {
     return displayPanes.flatMap((pane, paneIndex) => {
@@ -5470,7 +5562,10 @@ function ChartWorkspaceContent() {
     enableSound: enableChartAlertSound,
   } = useChartAlerts(
     authUser?.id ?? null,
-    isAuthenticated && !replay ? chartAlertSnapshots : EMPTY_CHART_ALERT_SNAPSHOTS
+    // A replayed or what-if bar is not a price the market printed, so it fires nothing.
+    isAuthenticated && !replay && !activeCandleScenario
+      ? chartAlertSnapshots
+      : EMPTY_CHART_ALERT_SNAPSHOTS
   );
   // A render is the coarse "something the canvas draws may have changed" signal. It is
   // deliberately unconditional: the canvas reads a dozen refs that mirror state, and
@@ -6067,6 +6162,19 @@ function ChartWorkspaceContent() {
         candleSpacing,
         visibleIndexedCandles,
         xForIndex,
+      });
+    }
+    const paneCandleScenario = candleScenarioRef.current;
+    if (paneCandleScenario?.paneIndex === paneIndex && !NON_STANDARD_CHART_STYLES.has(chartStyle)) {
+      drawCandleScenarioBand({
+        ctx,
+        palette,
+        chartArea,
+        dpr,
+        candleSpacing,
+        xForIndex,
+        startIndex: getScenarioStartIndex(pane.candles.length, paneCandleScenario),
+        endIndex: pane.candles.length - 1,
       });
     }
 
@@ -7570,6 +7678,80 @@ function ChartWorkspaceContent() {
     }
     setReplaySaveOnLeave(true);
     setReplayLeaveOpen(true);
+  };
+
+  /**
+   * Keeps the newest displayed bar where it sits when a what-if scenario changes how many bars
+   * the pane draws, the way an arriving live bar is followed. A view scrolled away is left alone.
+   */
+  const followDisplayedCandleCount = (paneIndex: number, nextCandleCount: number) => {
+    const displayedPane = paneStatesRef.current[paneIndex];
+    if (!displayedPane) return;
+    const { viewRange, candles } = displayedPane;
+    if (
+      candles.length === nextCandleCount ||
+      !isLatestCandleVisible(viewRange, candles.length)
+    ) {
+      return;
+    }
+
+    const futureBars = Math.max(0, viewRange.endIndex - candles.length);
+    const startIndex = nextCandleCount + futureBars - viewRange.candlesPerView;
+    setChartPanes((current) =>
+      current.map((pane, index) =>
+        index === paneIndex
+          ? {
+              ...pane,
+              viewRange: {
+                ...pane.viewRange,
+                startIndex,
+                endIndex: startIndex + pane.viewRange.candlesPerView,
+              },
+            }
+          : pane,
+      ),
+    );
+  };
+
+  const startCandleScenario = (paneIndex: number) => {
+    const pane = livePaneStatesRef.current[paneIndex];
+    if (!pane || replayRef.current) return;
+    setCandleScenario(
+      createCandleScenario(
+        {
+          paneIndex,
+          symbol: pane.symbol,
+          timeframe: pane.timeframe,
+          tradingHours: getEffectiveTradingHours(pane),
+        },
+        pane.candles,
+      ),
+    );
+  };
+
+  /** Back to the live series, with its newest bar where the scenario's newest bar sat. */
+  const closeCandleScenario = () => {
+    const scenario = candleScenarioRef.current;
+    const livePane = scenario ? livePaneStatesRef.current[scenario.paneIndex] : undefined;
+    if (scenario && livePane) followDisplayedCandleCount(scenario.paneIndex, livePane.candles.length);
+    setCandleScenario(null);
+  };
+
+  const updateCandleScenario = (update: (scenario: CandleScenario) => CandleScenario) => {
+    const scenario = candleScenarioRef.current;
+    if (!scenario) return;
+
+    const displayedPane = paneStatesRef.current[scenario.paneIndex];
+    const barCountChange = update(scenario).bars.length - scenario.bars.length;
+    if (displayedPane && barCountChange !== 0) {
+      followDisplayedCandleCount(
+        scenario.paneIndex,
+        displayedPane.candles.length + barCountChange,
+      );
+    }
+    // Applied to the state's own value: a field can change a price and end its edit in one event,
+    // before the ref above has seen the first of the two.
+    setCandleScenario((current) => (current ? update(current) : current));
   };
 
   // Playback clock. Each tick is one step, so the speed menu's "N upd per 1 sec" is
@@ -14189,6 +14371,26 @@ function ChartWorkspaceContent() {
       delete canvas.dataset.sessionBands;
     }
 
+    // What-if candles: the frozen bar and the bars added after it sit on their own band.
+    const paneCandleScenario = candleScenarioRef.current;
+    if (paneCandleScenario?.paneIndex === paneIndex && !isNonStandardChartStyle) {
+      const scenarioStartIndex = getScenarioStartIndex(pane.candles.length, paneCandleScenario);
+      drawCandleScenarioBand({
+        ctx,
+        palette,
+        chartArea,
+        dpr,
+        candleSpacing,
+        xForIndex,
+        startIndex: scenarioStartIndex,
+        endIndex: pane.candles.length - 1,
+      });
+      // QA surface: the band's first and last bar index, so a spec can tell what was shaded.
+      canvas.dataset.candleScenarioBand = `${scenarioStartIndex}:${pane.candles.length - 1}`;
+    } else {
+      delete canvas.dataset.candleScenarioBand;
+    }
+
     ctx.font = getCanvasFont(axisFontSize);
     ctx.lineWidth = 1;
 
@@ -15864,7 +16066,9 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
       formatSymbol={(symbol) => formatSymbol(symbol, symbolSearchOptions)}
       formatTimeframeLabel={formatTimeframeLabel}
       stockSessions={stockSessions}
-      replayTruncated={replayTruncated}
+      // A pane under a what-if scenario ends on the user's bars, as a replayed pane ends on its
+      // cursor: neither tail can say whether the feed is behind.
+      replayTruncated={replayTruncated || activeCandleScenario?.paneIndex === paneIndex}
       setActivePaneIndex={setActivePaneIndex}
       setLegendMenu={setLegendMenu}
     />
@@ -15938,6 +16142,10 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
       duplicateIndicator={duplicateIndicator}
       removeIndicator={removeIndicator}
       moveIndicator={moveIndicator}
+      isCandleScenarioActive={activeCandleScenario?.paneIndex === paneIndex}
+      canStartCandleScenario={replay === null}
+      startCandleScenario={startCandleScenario}
+      closeCandleScenario={closeCandleScenario}
     />
   );
   const retryPane = (paneIndex: number) => {
@@ -16662,6 +16870,38 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
     />
   );
 
+  const renderCandleScenarioPanel = () => {
+    const scenarioPane = activeCandleScenario
+      ? displayPanes[activeCandleScenario.paneIndex]
+      : undefined;
+
+    return (
+      <CandleScenarioPanel
+        scenario={activeCandleScenario}
+        barTimeLabels={
+          activeCandleScenario && scenarioPane
+            ? scenarioPane.candles
+                .slice(getScenarioStartIndex(scenarioPane.candles.length, activeCandleScenario))
+                .map((candle) =>
+                  formatAxisTimeLabel(candle.time, scenarioPane.timeframe, resolvedTimeZone),
+                )
+            : []
+        }
+        onBarPriceChange={(barId: number, field: ScenarioPriceField, price: number) =>
+          updateCandleScenario((scenario) => updateScenarioBar(scenario, barId, field, price))
+        }
+        onBarEditEnd={(barId) =>
+          updateCandleScenario((scenario) => settleScenarioBar(scenario, barId))
+        }
+        onBarAdd={() => updateCandleScenario(appendScenarioBar)}
+        onBarRemove={(barId) =>
+          updateCandleScenario((scenario) => removeScenarioBar(scenario, barId))
+        }
+        onScenarioReset={() => updateCandleScenario(resetCandleScenario)}
+        onScenarioClose={closeCandleScenario}
+      />
+    );
+  };
   const renderReplayToolbar = () => (
     <ReplayToolbar
       replay={replay}
@@ -17146,6 +17386,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
         renderPaneOverlays={renderPaneOverlays}
         renderReplayDialogs={renderReplayDialogs}
         renderReplayToolbar={renderReplayToolbar}
+        renderCandleScenarioPanel={renderCandleScenarioPanel}
         renderWidgetbar={renderWidgetbar}
         resetView={resetView}
         saveProScriptIndicator={saveProScriptIndicator}

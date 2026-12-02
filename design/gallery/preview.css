@@ -3104,6 +3104,125 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; appe
    reference, where the glyph reads as a hole rather than a stroked outline. */
 .pc-replay-watermark > svg { height: 0.74em; width: 0.74em; }
 
+/* ---------- what-if candles ----------
+ * Parity rule: the panel, its rows and its wells mirror the `.candle-scenario-*` rules in
+ * app/procharts/app/globals.css value for value. The panel's buttons are `pc-replay-btn`.
+ * In the app the panel is positioned in the chart's grid cell; here it sits in the page flow. */
+
+.pc-candle-scenario-panel {
+  background: color-mix(in srgb, var(--surface-1) 97%, #000000);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-menu);
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  width: 388px;
+}
+
+.pc-candle-scenario-head {
+  align-items: center;
+  display: flex;
+  gap: var(--space-1);
+  min-height: 36px;
+  padding: var(--space-1) var(--space-3);
+}
+
+/* The grip moves the panel inside the plot. Two classes, as for the Add button below. */
+.pc-replay-btn.pc-candle-scenario-grip {
+  cursor: grab;
+  min-width: 20px;
+  padding: 0;
+  touch-action: none;
+}
+.pc-replay-btn.pc-candle-scenario-grip:active { cursor: grabbing; }
+
+.pc-candle-scenario-title {
+  color: var(--text-strong);
+  flex: 1 1 auto;
+  font-size: var(--type-control-size);
+  font-weight: var(--type-control-weight);
+  letter-spacing: var(--type-control-tracking);
+  line-height: var(--type-control-leading);
+  margin: 0;
+}
+
+.pc-candle-scenario-cols,
+.pc-candle-scenario-row {
+  align-items: center;
+  display: grid;
+  gap: var(--space-2);
+  grid-template-columns: 36px repeat(4, minmax(0, 1fr)) 28px;
+}
+
+.pc-candle-scenario-cols {
+  color: var(--text-muted);
+  font-size: var(--type-micro-cap-size);
+  font-weight: var(--type-micro-cap-weight);
+  letter-spacing: var(--type-micro-cap-tracking);
+  line-height: var(--type-micro-cap-leading);
+  min-height: 20px;
+  padding: 0 var(--space-3) 0 var(--space-5);
+  text-transform: uppercase;
+}
+
+/* Six rows, then the list scrolls. The 3px block padding keeps a focused well's glow unclipped. */
+.pc-candle-scenario-rows {
+  align-content: start;
+  display: grid;
+  gap: var(--space-2);
+  max-height: 194px;
+  overflow-y: auto;
+  padding: 3px var(--space-3) 3px var(--space-5);
+}
+
+.pc-candle-scenario-label {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--type-mono-dense-size);
+  font-weight: var(--type-mono-dense-weight);
+  line-height: var(--type-mono-dense-leading);
+}
+
+/* Prices are values that change, so the wells read as mono. */
+.pc-candle-scenario-well {
+  background: var(--surface-0);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--text-strong);
+  font-family: var(--font-mono);
+  font-size: var(--type-mono-dense-size);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--type-mono-dense-weight);
+  height: 28px;
+  min-width: 0;
+  outline: 0;
+  padding: 0 var(--space-3);
+  transition: border-color var(--motion-ui), box-shadow var(--motion-ui);
+  width: 100%;
+}
+.pc-candle-scenario-well:focus,
+.pc-candle-scenario-well.is-focus {
+  border-color: var(--accent);
+  box-shadow: var(--glow-accent);
+}
+
+.pc-candle-scenario-foot {
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  margin-top: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+}
+
+/* Two classes: the button's own padding rule comes later in the sheet. */
+.pc-replay-btn.pc-candle-scenario-add { padding: 0 var(--space-3); }
+
+/* Canvas marks. The chart paints them; the recipes keep their colours beside the tokens. The
+   band washes the frozen bar and the bars added after it, the edge marks where real bars end. */
+.pc-candle-scenario-band {
+  background: color-mix(in srgb, var(--text-muted) 7%, transparent);
+  border-left: 1px dashed var(--accent);
+}
+
 /* ---------- replay date picker ---------- */
 
 /* minmax(0, 1fr) rather than the implicit column: a bare `display: grid` sizes its
