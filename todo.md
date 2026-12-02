@@ -20347,6 +20347,57 @@ After the move to `tradingvoo.com` the owner renamed the product. Spelling: `Tra
   baseline (12), two docs tests that need the Pagefind build index (search, a 503), and
   `account-menu.spec.ts:236` (logout notice text; the logout code is not in this change).
 
+# Failed remote logout keeps the device signed in (2026-12-02)
+
+`account-menu.spec.ts:236` failed on every run on `main`. With `POST /auth/v1/logout` answering
+503, the account menu said `Could not log out. Please try again.` instead of
+`You are logged out on this device. Other sessions could not be signed out.`
+
+- [x] Reproduce on `main`'s lock: 1 failed (`:236`), 3 passed.
+- [x] Find the root cause in the installed `@supabase/auth-js`.
+- [x] Bump `@supabase/supabase-js` in `app/procharts` from 2.107.0 to 2.114.0 (the mobile app's
+  version).
+- [x] Email-confirmation page: after a failed remote sign-out that cleared the local session, show
+  the same notice, keep the checkpoint, and focus the notice.
+- [x] New e2e test for that page; `auth-logout` added to the verify feature map.
+- [x] Run `account-menu.spec.ts`, `email-auth.spec.ts`, `tsc`.
+
+## Review
+
+- Root cause: `app/procharts/package-lock.json` pinned auth-js 2.107.0. Its `_signOut` returns a
+  5xx error from `/logout` before it calls `_removeSession()`, so the session stayed and
+  `handleSignOut` took the `Could not log out` branch. auth-js 2.110.2 changed this: the local
+  session is removed first and the error is still returned (checked by unpacking 2.110.1 and
+  2.110.2). The spec, `design/DESIGN.md` § Account menu, the mobile app (on 2.114.0, same 503
+  test green in CI) and the comment in `PasswordResetClient.tsx` all assume the newer behaviour.
+  The spec was added in `be02f81d` with 2.107.0 already locked, so it never passed on web.
+- Not done: an app-side `signOut({ scope: 'local' })` fallback. In 2.107.0 that call also posts
+  to `/logout`, so it fails the same way.
+- `handleSignOut` in `chart-workspace.tsx` is unchanged. The `SIGNED_OUT` listener clears
+  `authSessionRef`, resets indicators to the guest set, clears chart history and closes
+  Financials, the same path a sign-out from another tab takes. It does not run
+  `closeAlertDialog` or `dismissChartAlertToast`; neither does a sign-out from another tab.
+- The lockfile change is limited to the `@supabase/*` packages (plus `@supabase/phoenix` 0.4.5).
+  They now declare `node >=22`; the Dockerfile and CI use Node 22.
+- Tests: `account-menu.spec.ts` 4/4 in every run after the bump (`:236` failed before it).
+  Three full runs of `account-menu` + `email-auth` (29 tests: 4 + 24 existing + 1 new) each ended
+  28 passed, 1 failed, and never with all 29 green. Run 1: the new test (strict-mode locator, fixed).
+  Run 2: the new test (`toBeFocused`). Run 3: `:384` `toHaveURL`, which passed 2/2 on rerun.
+  The two sign-out tests with `--repeat-each=4 --workers=2`: 11 passed, 1 failed (the existing
+  checkpoint test, `toBeFocused`). `tsc --noEmit` is clean; `test:auth-middleware` 22/22 and
+  `test:password-security` 4/4 pass.
+- The `toBeFocused` miss predates this change. On `main`'s lock (auth-js 2.107.0), "keeps the
+  checkpoint after sign-out" with `--repeat-each=10 --workers=2` had 1 `toBeFocused` miss and 2
+  `toHaveURL` timeouts. The notice text renders, but focus from
+  `requestAnimationFrame(() => statusRef.current?.focus())` sometimes never lands.
+
+## Open items
+
+- [ ] `EmailConfirmationPage` status focus race: after Sign out, the notice sometimes does not get
+  focus under parallel Playwright load (the miss also happens on auth-js 2.107.0). Find out why the
+  frame callback misses (is `statusRef.current` null, or is the node replaced?) and focus once the
+  notice is mounted.
+
 # TradingVoo logo (2026-12-02)
 
 The owner chose option B from `design/gallery/components/brand-logo.html`: a rounded accent tile

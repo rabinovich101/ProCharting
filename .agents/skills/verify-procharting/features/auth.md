@@ -11,6 +11,10 @@ Users sign in with Google or GitHub (OAuth) or with email and password, from the
   `Continue with Google` sends a `redirect_to` without them that keeps the page's own params
   (`symbol`), and the tab signs in.
 - `auth-email`: email signup, login, the confirmation checkpoint and password recovery.
+- `auth-logout`: when `POST /auth/v1/logout` fails (5xx), auth-js (2.110.2 and later) still
+  removes the local session. The account menu and the email-confirmation page then say
+  `You are logged out on this device. Other sessions could not be signed out.`, and a reload
+  stays signed out. `Could not log out. Please try again.` appears only while a session remains.
 
 ## How to get to it (user POV)
 
@@ -30,6 +34,8 @@ Users sign in with Google or GitHub (OAuth) or with email and password, from the
   `Signed in as e2e-email@example.com. Sign out`.
 - **Return URL and address-bar cleanup helpers:** `npm --prefix app/procharts run test:auth-middleware`
   (`tests/oauth-redirect.test.mts`).
+- **Failed remote logout:** `account-menu.spec.ts -g "failed remote logout"` and
+  `email-auth.spec.ts -g "failed remote sign-out"`. Both answer `/auth/v1/logout` with a 503.
 - **Email flows:** the rest of `email-auth.spec.ts`. `signed-out-auth.spec.ts` covers the guest
   chrome and the dialog's provider buttons.
 
