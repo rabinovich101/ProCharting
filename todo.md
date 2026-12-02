@@ -871,6 +871,8 @@ needs production access or a live session to confirm.
   so the 2026-12-01 domain outage went unreported for over four hours.
   Confirmed on VM 104 on 2026-12-02 (units not found). Install only after the reporter skip is
   on `main`; the commands are in "Scanner monitor runs a few times a day (2026-12-02)" below.
+  Until it is installed, scheduled runs keep the issue "[Scanner] Five-minute checks stopped: VM
+  104 dispatch is not running" open ("Scanner dispatch alert (2026-12-02)").
 - [ ] Owner: turn on auto-renew for `thefiscalwire.com` at Namecheap, with a payment method that
   will still be valid next December. The registration expired on 2026-12-01 and took both sites
   down (docs/runbooks/domain-expiry.md). Source: Domain registration monitor (2026-12-01).
@@ -20534,3 +20536,43 @@ Find the cause and fix it.
      gh run list --repo rabinovich101/ProCharting --workflow report-observability.yml --limit 6 --json conclusion,createdAt
      ```
      Expect monitor runs about five minutes apart and reporter runs with conclusion `skipped`.
+
+# Scanner dispatch alert (2026-12-02)
+
+Nothing reported that the VM 104 dispatch timer was missing, so six weeks of sparse checks went
+unnoticed, and an expired token would do the same. Make the monitor report it.
+
+- [x] Choose where the check runs and what it reads
+- [x] `scanner-availability-monitor.mjs`: shared issue sync; dispatch check on scheduled runs
+- [x] Workflow: `actions: read` for the monitor job
+- [x] Tests, including mutations
+- [x] deploy-and-infra.md, runner README, both feature maps, the Open item
+- [ ] After merge: the first scheduled run opens the dispatch issue (the timer is not installed)
+- [ ] After the owner installs the timer: a scheduled run closes it
+
+## Review
+
+- **Check.** A run started by `schedule` lists this workflow's newest `workflow_dispatch` run on
+  `main`. None, or none in the last 20 minutes, opens or reopens one issue with its own marker
+  (`procharts-scanner-dispatch:v1`), assigned like the scanner issue. A fresh one closes it.
+  - Read through GitHub, not on VM 104, so one rule covers a timer never installed, stopped or
+    failing, and a token expired or revoked.
+  - Only scheduled runs check: a dispatched run proves its own dispatch, and checking there
+    would add an issue listing every five minutes.
+  - The check runs after the scanner incident is synced and logged, and a stopped dispatch does
+    not fail the run: the issue is the alert, and a failing run would add a "run failed" email
+    and a health failure event at each scheduled run. A GitHub lookup error does fail the run.
+- **Refactor.** `syncScannerIncident`'s open/close/reopen/lost-create logic moved into a
+  private `syncIncident` that both issues use; `findScannerIncident` takes a marker. The scanner
+  issue's text and behaviour are unchanged, and the existing tests pass unmodified.
+- **Limits.** It opens and closes only when GitHub's schedule fires, hours late. A manual
+  `gh workflow run` masks a dead timer for 20 minutes. A VM 104 outage stops every run.
+- **Tests.** `node --test scripts/tests/scanner-availability-monitor.test.mjs` 17/17 (four new
+  cases). Of eight mutations, seven failed the suite; the survivor removed the explicit
+  `latestDispatchAt !== null` guard, which is equivalent because `NaN <= x` is false.
+  - `findLatestDispatch` run read-only against the real repository returned 2026-12-02 14:26:30Z
+    (the manual run after #747), 44 minutes old: the first scheduled run after merge will open
+    the issue.
+  - Not proven before merge: the monitor job does not run on pull requests, so `actions: read`
+    with the job's token is first exercised on `main`.
+  - No browser check: no app route or UI changed.

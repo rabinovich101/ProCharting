@@ -7,6 +7,11 @@ export const INCIDENT_MARKER = '<!-- procharts-scanner-availability:v1 -->';
 const INCIDENT_TITLE = '[Scanner] Public stock scan unavailable or slow';
 const DEFAULT_SCANNER_URL =
   'https://tradingvoo.com/api/scanner?assets=stocks&limit=20';
+export const DISPATCH_INCIDENT_MARKER = '<!-- procharts-scanner-dispatch:v1 -->';
+const DISPATCH_INCIDENT_TITLE =
+  '[Scanner] Five-minute checks stopped: VM 104 dispatch is not running';
+// procharts-ci-scanner-dispatch.timer dispatches every five minutes; four missed ticks is dead.
+const DISPATCH_MAX_AGE_MS = 20 * 60_000;
 
 /** Probe the user-facing route, including body parsing, under the app's own deadline. */
 export async function probeScanner({
@@ -105,7 +110,7 @@ function createGitHubClient({ repository, token, fetchImpl = fetch }) {
 }
 
 /** REST listing avoids the search index delay after an uncertain create response. */
-export async function findScannerIncident(github) {
+export async function findScannerIncident(github, marker = INCIDENT_MARKER) {
   for (let page = 1; page <= 100; page += 1) {
     const issues = await github(
       'GET',
@@ -117,7 +122,7 @@ export async function findScannerIncident(github) {
         !issue.pull_request &&
         Number.isSafeInteger(issue.number) &&
         typeof issue.body === 'string' &&
-        issue.body.includes(INCIDENT_MARKER),
+        issue.body.includes(marker),
     );
     if (incident) return incident;
     if (issues.length < 100) return null;
@@ -146,28 +151,30 @@ function incidentBody({ attempts, checkedAt, runUrl, url }) {
   ].join('\n');
 }
 
-export async function syncScannerIncident({
+/** One issue per marker: opened or reopened while failing, closed with a note once healthy. */
+async function syncIncident({
   github,
   incident,
-  result,
-  checkedAt,
-  runUrl,
-  url = DEFAULT_SCANNER_URL,
-  assignee = '',
+  healthy,
+  title,
+  openBody,
+  recoveryNote,
+  marker,
+  assignee,
 }) {
-  if (result.healthy) {
+  if (healthy) {
     if (incident?.state !== 'open') return { action: 'none', number: incident?.number ?? null };
     await github('PATCH', `/issues/${incident.number}`, {
       state: 'closed',
       state_reason: 'completed',
-      body: `${incident.body}\n\nRecovery verified at ${checkedAt} with two consecutive healthy scans.${runUrl ? ` [Monitor run](${runUrl}).` : ''}`,
+      body: `${incident.body}\n\n${recoveryNote}`,
     });
     return { action: 'closed', number: incident.number };
   }
   if (incident?.state === 'open') return { action: 'unchanged', number: incident.number };
   const body = {
-    title: INCIDENT_TITLE,
-    body: incidentBody({ ...result, checkedAt, runUrl, url }),
+    title,
+    body: openBody,
     state: 'open',
     ...(assignee ? { assignees: [assignee] } : {}),
   };
@@ -182,10 +189,81 @@ export async function syncScannerIncident({
     return { action: 'created', number: created.number };
   } catch (error) {
     // Never retry a POST whose response may have been lost. The next run also lists all states.
-    const recovered = await findScannerIncident(github);
+    const recovered = await findScannerIncident(github, marker);
     if (recovered?.state === 'open') return { action: 'recovered', number: recovered.number };
     throw error;
   }
+}
+
+export async function syncScannerIncident({
+  github,
+  incident,
+  result,
+  checkedAt,
+  runUrl,
+  url = DEFAULT_SCANNER_URL,
+  assignee = '',
+}) {
+  return syncIncident({
+    github,
+    incident,
+    healthy: result.healthy,
+    title: INCIDENT_TITLE,
+    openBody: result.healthy ? '' : incidentBody({ ...result, checkedAt, runUrl, url }),
+    recoveryNote: `Recovery verified at ${checkedAt} with two consecutive healthy scans.${runUrl ? ` [Monitor run](${runUrl}).` : ''}`,
+    marker: INCIDENT_MARKER,
+    assignee,
+  });
+}
+
+/** Created time of the newest dispatched run of this workflow on main, or null if none exists. */
+export async function findLatestDispatch(github) {
+  const page = await github(
+    'GET',
+    '/actions/workflows/scanner-availability.yml/runs?event=workflow_dispatch&branch=main&per_page=1',
+  );
+  if (!Array.isArray(page?.workflow_runs)) throw new Error('GitHub returned an invalid run list.');
+  const createdAt = page.workflow_runs[0]?.created_at;
+  if (createdAt === undefined) return null;
+  if (!Number.isFinite(Date.parse(createdAt))) throw new Error('GitHub returned an invalid run.');
+  return createdAt;
+}
+
+function dispatchIncidentBody({ latestDispatchAt, checkedAt, runUrl }) {
+  return [
+    DISPATCH_INCIDENT_MARKER,
+    `No dispatched run of \`scanner-availability.yml\` on \`main\` in the 20 minutes before ${checkedAt}. Newest: ${latestDispatchAt ?? 'none'}.`,
+    '',
+    "`procharts-ci-scanner-dispatch.timer` on VM 104 should dispatch one every five minutes. Until it does, only GitHub's own schedule checks the scanner, a few times a day.",
+    '',
+    'On VM 104:',
+    '- `systemctl status procharts-ci-scanner-dispatch.timer procharts-ci-scanner-dispatch.service`',
+    '- `journalctl -u procharts-ci-scanner-dispatch.service -n 20`: HTTP 401 or 403 means the token expired or was revoked.',
+    '',
+    'Install and token rotation: `infra/github-runner/README.md`, "Scanner monitor dispatch".',
+    '',
+    ...(runUrl ? [`[Monitor run](${runUrl})`, ''] : []),
+    'This issue closes when a scheduled run finds a dispatched run from the last 20 minutes.',
+  ].join('\n');
+}
+
+/** Run from scheduled runs only: a dispatched run proves its own dispatch. */
+export async function syncDispatchIncident({ github, checkedAt, runUrl, assignee = '' }) {
+  const latestDispatchAt = await findLatestDispatch(github);
+  const healthy =
+    latestDispatchAt !== null &&
+    Date.parse(checkedAt) - Date.parse(latestDispatchAt) <= DISPATCH_MAX_AGE_MS;
+  const update = await syncIncident({
+    github,
+    incident: await findScannerIncident(github, DISPATCH_INCIDENT_MARKER),
+    healthy,
+    title: DISPATCH_INCIDENT_TITLE,
+    openBody: dispatchIncidentBody({ latestDispatchAt, checkedAt, runUrl }),
+    recoveryNote: `Dispatch verified at ${checkedAt}: newest dispatched run ${latestDispatchAt}.${runUrl ? ` [Monitor run](${runUrl}).` : ''}`,
+    marker: DISPATCH_INCIDENT_MARKER,
+    assignee,
+  });
+  return { ...update, healthy, latestDispatchAt };
 }
 
 export async function runScannerMonitor({
@@ -234,7 +312,18 @@ export async function runScannerMonitor({
   ].join('\n');
   log(summary);
   if (env.GITHUB_STEP_SUMMARY) await appendFile(env.GITHUB_STEP_SUMMARY, `${summary}\n`);
-  return { ...result, incident: update };
+  // After the scanner incident is settled, so a failure here never delays the scanner alert.
+  if (env.GITHUB_EVENT_NAME !== 'schedule') return { ...result, incident: update };
+  const dispatch = await syncDispatchIncident({
+    github,
+    checkedAt: new Date(nowMs()).toISOString(),
+    runUrl,
+    assignee,
+  });
+  const dispatchSummary = `Dispatch: ${dispatch.healthy ? 'running' : 'stopped'}; newest ${dispatch.latestDispatchAt ?? 'none'}. Incident: ${dispatch.action}${dispatch.number ? ` (#${dispatch.number})` : ''}.`;
+  log(dispatchSummary);
+  if (env.GITHUB_STEP_SUMMARY) await appendFile(env.GITHUB_STEP_SUMMARY, `${dispatchSummary}\n`);
+  return { ...result, incident: update, dispatch };
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {

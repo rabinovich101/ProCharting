@@ -220,7 +220,12 @@ runs with event `workflow_dispatch`, and VM 104 administration.
 2. Whether it is installed at all: on VM 104 (`ssh -J proxmox runner@<guest-agent IP>`),
    `systemctl is-active procharts-ci-scanner-dispatch.timer` prints `active`. `Unit ... could
    not be found` with no `workflow_dispatch` runs means only GitHub's sparse schedule checks the
-   scanner (the state from 2026-10-19 to at least 2026-12-02).
+   scanner (the state from 2026-10-19 to at least 2026-12-02). Scheduled runs report that
+   state themselves: their job summary has a `Dispatch: stopped; newest ...` line, and the
+   issue `[Scanner] Five-minute checks stopped: VM 104 dispatch is not running` is open.
+   `node --test scripts/tests/scanner-availability-monitor.test.mjs` covers the 20-minute
+   boundary, a list with no dispatch, open/keep/close/reopen, the lost-create recovery, and
+   that only `schedule` runs check while a stopped dispatch never fails the run.
    After the user installs it on VM 104: `systemctl list-timers
    procharts-ci-scanner-dispatch.timer` shows the next tick at a minute ending in 3 or 8, and
    `journalctl -u procharts-ci-scanner-dispatch.service` logs `Dispatched

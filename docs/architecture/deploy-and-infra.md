@@ -225,13 +225,23 @@ dispatch"). Limits:
   in the Actions list and bill nothing. The health collector needs no success events from the
   monitor: its `ci` source goes stale after 48 hours without any workflow event, and CI and
   CI runner events arrive far more often.
-- Nothing reports a missing or failing timer. It stayed uninstalled from #660 (2026-10-19)
-  to at least 2026-12-02 (`systemctl status` on VM 104: unit not found; no
+- A stopped timer is reported by the scheduled runs. The timer stayed uninstalled from #660
+  (2026-10-19) to at least 2026-12-02 (`systemctl status` on VM 104: unit not found; no
   `workflow_dispatch` run in between) with no alert, and the schedule alone produced 2 to 4
   runs a day in late November 2026. GitHub sheds the hourly `ci-runner.yml` cron the same
-  way (1 to 4 runs a day). Check with `systemctl is-active
-  procharts-ci-scanner-dispatch.timer` on VM 104 and the `workflow_dispatch` run list
-  (runner README).
+  way (1 to 4 runs a day). Since then:
+  - A run started by the `schedule` event lists this workflow's newest `workflow_dispatch`
+    run on `main` (`actions: read`). None, or none in the last 20 minutes (four missed
+    ticks), opens or reopens a second issue, `[Scanner] Five-minute checks stopped: VM 104
+    dispatch is not running`, with its own marker and the same assignee. A scheduled run that
+    finds a fresh one closes it. It covers a timer that was never installed, is stopped, or
+    whose token expired or was revoked.
+  - The check runs after the scanner incident is settled and does not fail the run, so the
+    reporter still skips it and only the issue alerts. A lookup error does fail the run.
+  - It runs only when GitHub's schedule fires, so it opens and closes hours late, as sparse as
+    the fallback itself. A dispatched run proves its own dispatch and skips the check.
+  - A manual `gh workflow run` counts as a dispatch for 20 minutes. A VM 104 outage stops the
+    runner too, so no run reports it.
 
 Dispatch needs a stored credential, which the job itself never did:
 

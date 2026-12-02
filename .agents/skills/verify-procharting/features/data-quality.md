@@ -12,6 +12,8 @@
   replace the database audits below.
   Three failed probes open an issue assigned to the repository owner; two healthy
   probes close it. Email delivery follows the owner's GitHub preferences.
+  A scheduled run that finds no dispatched run from the last 20 minutes opens a
+  second issue for the stopped timer (github-actions.md, step 2).
 - After merge, dispatch the workflow and inspect its status, elapsed time, and
   incident action. Do not manufacture a production outage to test notifications.
   A healthy run does not prove real GitHub issue delivery during an outage.

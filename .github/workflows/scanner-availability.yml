@@ -43,6 +43,8 @@ jobs:
     runs-on: procharts-ci
     timeout-minutes: 4
     permissions:
+      # Scheduled runs list this workflow's dispatched runs to check the VM 104 timer.
+      actions: read
       contents: read
       issues: write
     steps:
