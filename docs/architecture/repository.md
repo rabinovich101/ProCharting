@@ -106,8 +106,10 @@ and the app's `../../../packages/...` imports all assume that depth.
 - Scanner presets: [scanner-fields.md](scanner-fields.md#presets). Backtester request, polling
   and cancellation stay in `BacktesterClient`. The admin users Supabase query is server-only, in
   `app/admin/users/admin-users-data.ts`.
-- `components/brand-logo.tsx` is the logo on every route header; pages pass only a sizing class.
-  It stays transparent; Scanner and Backtester add the chart's outline shadow for light headers.
+- `components/brand-logo.tsx` is the logo on every route header: `BrandLogo` (tile and TradingVoo
+  wordmark) and `BrandMark` (tile alone). Both are inline SVG painted with the theme's tokens;
+  pages pass only a sizing class. One-color CSS masks use `public/tradingvoo_logo_mask.svg`.
+  Spec: `design/DESIGN.md` § Brand logo.
 - `components/ui` holds copy-owned shadcn/ui primitives, adopted selectively: admin buttons and
   inputs use a `legacy` variant keeping their classes; default variants map onto the `globals.css`
   palette, so there is no second theme. Chart rails, overlays, scanner tables, backtester ledgers

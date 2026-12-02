@@ -489,11 +489,12 @@ test('stock symbol selection uses stock-specific display labels', async ({ page 
   const chartBadge = page.locator('.chart-brand-badge');
   const chartLogo = chartBadge.locator('.chart-brand-logo');
   await expect(chartLogo).toBeVisible();
-  await expect(chartLogo).toHaveAttribute('src', '/procharts_logo_transparent_vector.svg');
+  await expect(chartLogo).toHaveAttribute('data-brand-logo', 'tradingvoo');
   await expect
     .poll(() =>
       chartLogo.evaluate(
-        (image) => image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0,
+        (logoElement) =>
+          logoElement instanceof SVGSVGElement && logoElement.getBoundingClientRect().width > 0,
       ),
     )
     .toBe(true);
@@ -511,13 +512,8 @@ test('stock symbol selection uses stock-specific display labels', async ({ page 
       }),
     )
     .toBe(true);
-  await expect
-    .poll(() =>
-      chartLogo.evaluate(
-        (logo) => (getComputedStyle(logo).filter.match(/drop-shadow\(/g) ?? []).length,
-      ),
-    )
-    .toBeGreaterThanOrEqual(2);
+  // The lockup is painted with theme tokens and carries no outline shadow (DESIGN.md § Brand logo).
+  await expect(chartLogo).toHaveCSS('filter', 'none');
   await expect(page.getByRole('button', { name: /^(?:Buy|Sell) AAPL at/ })).toHaveCount(0);
 
   await page.emulateMedia({ reducedMotion: 'reduce' });

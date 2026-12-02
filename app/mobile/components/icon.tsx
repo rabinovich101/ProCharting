@@ -11,7 +11,12 @@ type Glyph = {
 };
 
 const glyphs: Record<IconName, Glyph> = {
-  brand: { d: 'M3 20V12H7V20ZM10 20V7H14V20ZM17 20V3H21V20Z', fill: true },
+  // The TradingVoo tile with its V knocked out: the tile runs counter-clockwise, the V clockwise.
+  brand: {
+    d: 'M6.94 3A3.94 3.94 0 0 0 3 6.94V17.06A3.94 3.94 0 0 0 6.94 21H17.06A3.94 3.94 0 0 0 21 17.06V6.94A3.94 3.94 0 0 0 17.06 3ZM6.38 9.47H9.75L11.86 14.25L14.53 6.38H17.91L13.55 17.63H10.31Z',
+    fill: true,
+    strokeWidth: 0,
+  },
   watchlist: { d: 'M5 3H19V22L12 18L5 22ZM8 7H16M8 11H16M8 15H16', fill: true },
   chart: { d: 'M4 4V20H20M7 14L11 8L15 12L20 3' },
   explore: { d: 'M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12ZM15.5 8.5L13.5 13.5L8.5 15.5L10.5 10.5Z' },
