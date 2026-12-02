@@ -20375,13 +20375,26 @@ After the move to `tradingvoo.com` the owner renamed the product. Spelling: `Tra
 - Not done: an app-side `signOut({ scope: 'local' })` fallback. In 2.107.0 that call also posts
   to `/logout`, so it fails the same way.
 - `handleSignOut` in `chart-workspace.tsx` is unchanged. The `SIGNED_OUT` listener clears
-  `authSessionRef`, resets indicators to the guest set and clears chart history, the same path a
-  sign-out from another tab takes.
+  `authSessionRef`, resets indicators to the guest set, clears chart history and closes
+  Financials, the same path a sign-out from another tab takes. It does not run
+  `closeAlertDialog` or `dismissChartAlertToast`; neither does a sign-out from another tab.
 - The lockfile change is limited to the `@supabase/*` packages (plus `@supabase/phoenix` 0.4.5).
   They now declare `node >=22`; the Dockerfile and CI use Node 22.
-- Tests: `account-menu.spec.ts` 4/4 (`:236` fails before the bump, passes after).
-  `email-auth.spec.ts` 25/25 plus the new test; it passed 4/4 with `--repeat-each=4`.
-  `tsc --noEmit` is clean; `test:auth-middleware` 22/22 and `test:password-security` 4/4 pass.
-- Flakes seen on a cold dev server, in tests this change does not touch: `:384` `toHaveURL`
-  (passed 2/2 on rerun) and the `toBeFocused` check in "keeps the checkpoint after sign-out" (1 of 4
-  repeats). The new test hit the same `toBeFocused` miss once on a cold server.
+- Tests: `account-menu.spec.ts` 4/4 in every run after the bump (`:236` failed before it).
+  Three full runs of `account-menu` + `email-auth` (29 tests: 4 + 24 existing + 1 new) each ended
+  28 passed, 1 failed, and never with all 29 green. Run 1: the new test (strict-mode locator, fixed).
+  Run 2: the new test (`toBeFocused`). Run 3: `:384` `toHaveURL`, which passed 2/2 on rerun.
+  The two sign-out tests with `--repeat-each=4 --workers=2`: 11 passed, 1 failed (the existing
+  checkpoint test, `toBeFocused`). `tsc --noEmit` is clean; `test:auth-middleware` 22/22 and
+  `test:password-security` 4/4 pass.
+- The `toBeFocused` miss predates this change. On `main`'s lock (auth-js 2.107.0), "keeps the
+  checkpoint after sign-out" with `--repeat-each=10 --workers=2` had 1 `toBeFocused` miss and 2
+  `toHaveURL` timeouts. The notice text renders, but focus from
+  `requestAnimationFrame(() => statusRef.current?.focus())` sometimes never lands.
+
+## Open items
+
+- [ ] `EmailConfirmationPage` status focus race: after Sign out, the notice sometimes does not get
+  focus under parallel Playwright load (the miss also happens on auth-js 2.107.0). Find out why the
+  frame callback misses (is `statusRef.current` null, or is the node replaced?) and focus once the
+  notice is mounted.
