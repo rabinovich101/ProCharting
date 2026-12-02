@@ -513,7 +513,7 @@ plot(close)"""
         source = """from procharting import indicator, plot, enter_long
 indicator("Ribbon")
 plot(close)"""
-        self.assert_compile_error(source, "not part of the procharting indicator sdk")
+        self.assert_compile_error(source, "not part of the tradingvoo indicator sdk")
 
     def test_strategy_calls_are_rejected_even_when_unimported(self) -> None:
         source = """from procharting import indicator, plot
@@ -543,7 +543,7 @@ strategy("Ribbon")
 enter_long(close > open)"""
         with self.assertRaises(CompilerError) as caught:
             compile_strategy(source)
-        self.assertIn("not part of the ProCharting strategy SDK", caught.exception.message)
+        self.assertIn("not part of the TradingVoo strategy SDK", caught.exception.message)
 
     def test_title_rules_match_the_strategy_declaration(self) -> None:
         self.assert_compile_error(

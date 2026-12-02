@@ -18,7 +18,7 @@ function exportHealthLogs(entries: HealthLogEntry[]) {
   );
   const downloadLink = document.createElement('a');
   downloadLink.href = downloadUrl;
-  downloadLink.download = `procharting-logs-${new Date().toISOString().replaceAll(':', '-')}.json`;
+  downloadLink.download = `tradingvoo-logs-${new Date().toISOString().replaceAll(':', '-')}.json`;
   downloadLink.click();
   URL.revokeObjectURL(downloadUrl);
 }

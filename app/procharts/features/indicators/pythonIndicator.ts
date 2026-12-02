@@ -5,7 +5,7 @@
  * lowers both, and the two files differ only in which SDK surface they teach.
  */
 
-export const DEFAULT_PYTHON_INDICATOR_SOURCE = `# Python beta — AST-only ProCharting SDK
+export const DEFAULT_PYTHON_INDICATOR_SOURCE = `# Python beta — AST-only TradingVoo SDK
 from procharting import indicator, ema, plot
 
 indicator("EMA ribbon", overlay=True)

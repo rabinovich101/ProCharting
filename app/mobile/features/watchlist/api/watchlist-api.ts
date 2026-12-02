@@ -24,12 +24,12 @@ const BINANCE_SYMBOLS = new Set([
 const VENUES = {
   stocks: {
     path: '/api/stocks/snapshots',
-    source: 'Yahoo Finance via ProCharting',
+    source: 'Yahoo Finance via TradingVoo',
     maxSymbols: 50,
   },
   binance: {
     path: '/api/binance/ticker24',
-    source: 'Binance via ProCharting',
+    source: 'Binance via TradingVoo',
     maxSymbols: 40,
   },
 } as const;

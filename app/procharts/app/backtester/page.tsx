@@ -9,7 +9,7 @@ import { BacktesterClient } from '@/features/backtester/components/BacktesterCli
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
-  title: 'Advanced Backtesting | ProCharting',
+  title: 'Advanced Backtesting | TradingVoo',
   description:
     'Run ProScript strategies across selected stocks or the US-listed universe, plus sandboxed Python beta strategies on selected symbols.',
 };

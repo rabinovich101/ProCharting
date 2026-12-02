@@ -9,8 +9,8 @@ import { SqlConsole } from "./sql-console";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Admin SQL | ProCharting",
-  description: "Read-only SQL console for the ProCharting Supabase database",
+  title: "Admin SQL | TradingVoo",
+  description: "Read-only SQL console for the TradingVoo Supabase database",
 };
 
 interface AdminSqlPageProps {

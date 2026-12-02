@@ -895,7 +895,7 @@ function BacktesterWorkspace() {
             {runActionPending ? 'Working…' : runButtonLabel}
           </button>
           <Link
-            aria-label="Open ProCharting documentation"
+            aria-label="Open TradingVoo documentation"
             className={styles.backLink}
             href="/docs"
           >

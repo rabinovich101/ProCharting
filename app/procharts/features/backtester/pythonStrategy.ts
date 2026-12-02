@@ -1,4 +1,4 @@
-export const DEFAULT_PYTHON_STRATEGY_SOURCE = `# Python beta — AST-only ProCharting SDK
+export const DEFAULT_PYTHON_STRATEGY_SOURCE = `# Python beta — AST-only TradingVoo SDK
 from procharting import strategy, ema, crossover, crossunder, enter_long, exit_long
 
 strategy(

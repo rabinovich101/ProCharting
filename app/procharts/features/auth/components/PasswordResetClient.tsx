@@ -370,9 +370,9 @@ export function PasswordResetClient() {
     <main className="chart-terminal auth-recovery-page" data-theme="dark">
       <section className="auth-recovery-shell" aria-labelledby="password-reset-title">
         <aside className="auth-recovery-brief">
-          <a className="auth-recovery-brand" href="/" aria-label="ProCharting market desk">
-            <span aria-hidden="true">P</span>
-            <strong>ProCharting</strong>
+          <a className="auth-recovery-brand" href="/" aria-label="TradingVoo market desk">
+            <span aria-hidden="true">T</span>
+            <strong>TradingVoo</strong>
           </a>
           <div>
             <span className="auth-recovery-eyebrow">Credential control</span>
@@ -476,7 +476,7 @@ export function PasswordResetClient() {
                 </span>
                 <div>
                   <strong>Credential rotation complete</strong>
-                  <p>Use the new password the next time you log in to ProCharting.</p>
+                  <p>Use the new password the next time you log in to TradingVoo.</p>
                 </div>
               </div>
             ) : null}

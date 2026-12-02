@@ -354,10 +354,10 @@ test('chart tools switch the chart type and reach the quote details', async ({ p
   await page.getByTestId('chart-tools').click();
   await waitForSlideIn(tools);
   await page.getByTestId('chart-tools-details').click();
-  await expect(page.getByText('Yahoo Finance via ProCharting')).toBeVisible();
+  await expect(page.getByText('Yahoo Finance via TradingVoo')).toBeVisible();
   await waitForSlideIn(page.getByRole('button', { name: 'Close quote details' }));
   await page.getByRole('button', { name: 'Close quote details' }).click();
-  await expect(page.getByText('Yahoo Finance via ProCharting')).toHaveCount(0);
+  await expect(page.getByText('Yahoo Finance via TradingVoo')).toHaveCount(0);
 });
 
 test('searching charts a symbol the watchlist does not carry, and quotes it', async ({ page }) => {

@@ -103,7 +103,7 @@ interface DownloadScannerExportOptions {
 const scannerExportFilename = (response: Response, format: ScannerExportFormat) => {
   const disposition = response.headers.get('content-disposition');
   const match = disposition?.match(/filename="?([^";]+)"?/i);
-  return match?.[1] ?? `procharts-scanner-results.${format}`;
+  return match?.[1] ?? `tradingvoo-scanner-results.${format}`;
 };
 
 export async function downloadScannerExport({

@@ -1010,7 +1010,7 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
   {
     name: 'scan_market',
     description:
-      'Scan ProCharting stocks, indices, crypto spot and futures with the shared scanner engine. ' +
+      'Scan TradingVoo stocks, indices, crypto spot and futures with the shared scanner engine. ' +
       'Call get_scanner_capabilities first to discover supported field settings and index IDs. ' +
       'Returns rows, total, nextOffset, appliedQuery, warnings and optional localSeries coverage. ' +
       'Reuse appliedQuery and nextOffset for paging; prices can change between calls. ' +
@@ -1458,7 +1458,7 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
   {
     name: 'get_financials',
     description:
-      "Read one US stock's financials as the ProCharting Financials view shows them, from SEC " +
+      "Read one US stock's financials as the TradingVoo Financials view shows them, from SEC " +
       "10-K/10-Q filings and settled daily closes: the overview's SEC cards (valuation ratios, " +
       'performance, revenue to profit conversion, dividend history, debt level and coverage, ' +
       'financial position), financial statements (income, balance sheet, cash flow), statistics ' +

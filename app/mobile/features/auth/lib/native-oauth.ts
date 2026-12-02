@@ -14,11 +14,11 @@ export async function loginWithNativeProvider(
 ): Promise<void> {
   if (Platform.OS === 'web')
     throw new NativeOAuthError(
-      'Google and GitHub sign-in are available in the installed ProCharting app. Use the website to sign in from a browser.',
+      'Google and GitHub sign-in are available in the installed TradingVoo app. Use the website to sign in from a browser.',
     );
   if (Constants.executionEnvironment === ExecutionEnvironment.StoreClient)
     throw new NativeOAuthError(
-      'Google and GitHub sign-in require the installed ProCharting app or a development build. Expo Go does not support this callback.',
+      'Google and GitHub sign-in require the installed TradingVoo app or a development build. Expo Go does not support this callback.',
     );
   // The SDK must never reach its Math.random verifier fallback on a native runtime.
   if (typeof globalThis.crypto === 'undefined') {

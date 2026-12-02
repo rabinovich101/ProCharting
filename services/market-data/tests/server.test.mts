@@ -989,7 +989,7 @@ test('backtest HTTP routes expose the documented universe/job/results/trades/exp
       assert.equal(signal.aborted, false);
       return {
         contentType: 'text/csv; charset=utf-8',
-        filename: `procharting-backtest-${id}-2026-08-08.csv`,
+        filename: `tradingvoo-backtest-${id}-2026-08-08.csv`,
         stream: Readable.from(['record_type,run_id\r\n', `report,${id}\r\n`]),
       };
     },
@@ -1101,7 +1101,7 @@ test('backtest HTTP routes expose the documented universe/job/results/trades/exp
     assert.equal(exportResponse.headers.get('x-content-type-options'), 'nosniff');
     assert.equal(
       exportResponse.headers.get('content-disposition'),
-      `attachment; filename="procharting-backtest-${run.id}-2026-08-08.csv"`,
+      `attachment; filename="tradingvoo-backtest-${run.id}-2026-08-08.csv"`,
     );
     assert.equal(await exportResponse.text(), `record_type,run_id\r\nreport,${run.id}\r\n`);
 

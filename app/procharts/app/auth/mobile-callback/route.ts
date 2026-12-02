@@ -12,7 +12,7 @@ export function GET(request: Request): Response {
   };
   if (!callback) {
     return Response.json(
-      { error: 'This app sign-in link is invalid. Start sign-in again in ProCharting.' },
+      { error: 'This app sign-in link is invalid. Start sign-in again in TradingVoo.' },
       { status: 400, headers },
     );
   }

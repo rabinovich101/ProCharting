@@ -120,9 +120,9 @@ export function EmailConfirmationPage() {
     <main className="chart-terminal auth-recovery-page email-confirmation-page" data-theme="dark">
       <section className="auth-recovery-shell" aria-labelledby="email-confirmation-title">
         <aside className="auth-recovery-brief email-confirmation-brief">
-          <div className="auth-recovery-brand" aria-label="ProCharting">
-            <span aria-hidden="true">P</span>
-            <strong>ProCharting</strong>
+          <div className="auth-recovery-brand" aria-label="TradingVoo">
+            <span aria-hidden="true">T</span>
+            <strong>TradingVoo</strong>
           </div>
 
           <div>
@@ -196,7 +196,7 @@ export function EmailConfirmationPage() {
               <li>
                 <span aria-hidden="true">1</span>
                 <div>
-                  <strong>Look for a ProCharting message</strong>
+                  <strong>Look for a TradingVoo message</strong>
                   <p>
                     Check your inbox and spam folder. If no message arrives, log in or reset your
                     password.

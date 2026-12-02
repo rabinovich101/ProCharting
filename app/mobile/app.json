@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "ProCharting",
+    "name": "TradingVoo",
     "slug": "procharting-mobile",
     "scheme": "procharting",
     "version": "0.1.0",
@@ -14,7 +14,7 @@
       "package": "com.procharting.mobile"
     },
     "web": {
-      "name": "ProCharting Watchlist",
+      "name": "TradingVoo Watchlist",
       "bundler": "metro"
     }
   }

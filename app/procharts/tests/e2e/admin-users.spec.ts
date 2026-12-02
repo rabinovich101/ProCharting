@@ -31,7 +31,7 @@ test.describe("admin users panel", () => {
   test("renders a visible admin login page", async ({ page }) => {
     await page.goto("/admin");
 
-    await expect(page.getByRole("heading", { name: "ProCharting admin" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "TradingVoo admin" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Enter the console" })).toBeVisible();
     await expect(page.getByLabel("Username")).toBeVisible();
     await expect(page.getByLabel("Password")).toBeVisible();
@@ -53,14 +53,14 @@ test.describe("admin users panel", () => {
     await page.goto("/admin/users");
 
     await expect(page).toHaveURL(/\/admin\?next=%2Fadmin%2Fusers/);
-    await expect(page.getByRole("heading", { name: "ProCharting admin" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "TradingVoo admin" })).toBeVisible();
   });
 
   test("allows form login and logout with an HTTP-only admin session", async ({ page }) => {
     await loginAsAdmin(page);
 
     await expect(page.getByRole("heading", { name: "User administration" })).toBeVisible();
-    await expect(page.getByRole("link", { name: /ProCharting Admin/ })).toBeVisible();
+    await expect(page.getByRole("link", { name: /TradingVoo Admin/ })).toBeVisible();
     const logo = page.locator(".admin-brand-logo");
     await expect(logo).toBeVisible();
     await expect(logo).toHaveAttribute("src", "/procharts_logo_transparent_vector.svg");

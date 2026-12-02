@@ -1,6 +1,6 @@
 import { RouteErrorScreen } from '@/components/route-error-screen';
 
-export const metadata = { title: 'Page not found | ProCharting' };
+export const metadata = { title: 'Page not found | TradingVoo' };
 
 /**
  * 404. Uses the dashed `empty-state` card rather than `route-error`'s negative one --

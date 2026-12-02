@@ -11,8 +11,8 @@ import { AdminShell } from "./admin-shell";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Admin Login | ProCharting",
-  description: "Secure ProCharting admin entry",
+  title: "Admin Login | TradingVoo",
+  description: "Secure TradingVoo admin entry",
 };
 
 type SearchParamValue = string | string[] | undefined;
@@ -68,7 +68,7 @@ export default async function AdminLoginPage({ searchParams }: AdminLoginPagePro
             Market desk
           </Link>
           <span className="admin-eyebrow">Admin entry</span>
-          <h1 id="admin-login-title">ProCharting admin</h1>
+          <h1 id="admin-login-title">TradingVoo admin</h1>
           <p>Restricted operations console for account data, saved chart layouts, and access review.</p>
 
           <dl className="admin-login-proof" aria-label="Admin access safeguards">

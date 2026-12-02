@@ -111,10 +111,10 @@ const compactTimestamp = (date: Date) =>
     .replace(/\.\d{3}Z$/, 'Z');
 
 export const scannerExportFilename = (format: ScannerExportFormat, generatedAt: Date) =>
-  `procharts-scanner-${compactTimestamp(generatedAt)}.${format}`;
+  `tradingvoo-scanner-${compactTimestamp(generatedAt)}.${format}`;
 
 const reportTitle = (title: string) =>
-  title === 'All markets' ? 'ProCharts Scanner Results' : `ProCharts Scanner - ${title}`;
+  title === 'All markets' ? 'TradingVoo Scanner Results' : `TradingVoo Scanner - ${title}`;
 
 const pdfCellValue = (row: ScannerRow, column: ScannerTableColumn) =>
   formatScannerTableValue(row, column).replaceAll('—', '-');
@@ -128,8 +128,8 @@ export const createScannerPdf = (
       autoFirstPage: true,
       compress: true,
       info: {
-        Author: 'ProCharting',
-        Creator: 'ProCharting Scanner',
+        Author: 'TradingVoo',
+        Creator: 'TradingVoo Scanner',
         Subject: `${input.viewLabel} scanner results`,
         Title: reportTitle(input.title),
       },

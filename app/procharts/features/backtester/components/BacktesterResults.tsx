@@ -455,7 +455,7 @@ export function GuidePanel({
     <div aria-labelledby={tabId} className={labStyles.guide} id={panelId} role="tabpanel">
       <p className={labStyles.guideIntro}>
         {python
-          ? 'Python beta offers familiar syntax through a deliberately restricted, non-executing ProCharting SDK.'
+          ? 'Python beta offers familiar syntax through a deliberately restricted, non-executing TradingVoo SDK.'
           : BACKTESTER_GUIDE_INTRO}
       </p>
       {(python ? PYTHON_STRATEGY_GUIDE : BACKTESTER_GUIDE_SECTIONS).map((section) => (
