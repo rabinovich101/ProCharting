@@ -300,6 +300,7 @@ interface ChartStageProps<TPane extends ChartStagePane> {
   renderPaneOverlays: (paneIndex: number, attachLegendRef: boolean) => ReactNode;
   renderReplayDialogs: () => ReactNode;
   renderReplayToolbar: () => ReactNode;
+  renderCandleScenarioPanel: () => ReactNode;
   renderWidgetbar: () => ReactNode;
   resetView: (paneIndex?: number) => void;
   saveProScriptIndicator: (program: PublishIndicatorRequest) => Promise<void>;
@@ -423,6 +424,7 @@ export function ChartStage<TPane extends ChartStagePane>({
   renderPaneOverlays,
   renderReplayDialogs,
   renderReplayToolbar,
+  renderCandleScenarioPanel,
   renderWidgetbar,
   resetView,
   saveProScriptIndicator,
@@ -1421,6 +1423,7 @@ export function ChartStage<TPane extends ChartStagePane>({
         {renderContentToolDialog()}
         <div className="chart-stage-slot" inert={financialsViewOpen}>
           {renderReplayToolbar()}
+          {renderCandleScenarioPanel()}
         </div>
       </section>
       <ChartContextMenu

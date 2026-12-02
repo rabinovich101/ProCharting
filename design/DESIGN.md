@@ -2146,6 +2146,56 @@ components:
     backgroundColor: "{colors.accent}"
     border: "1px solid {colors.accent}"
     tick: "{colors.accent-contrast}"
+  whatif-panel:
+    backgroundColor: "color-mix(in srgb, {colors.surface-1} 97%, #000000)"
+    border: "1px solid {colors.border-strong}"
+    rounded: "{rounded.md}"
+    shadow: "{shadow-menu}"
+    width: 388px
+    maxWidth: "the plot less {spacing.s6} each side"
+    dock: "bottom-left of the chart's grid cell, {spacing.s6} from the plot edge and {spacing.s6} above the time axis"
+    buttons: "replay-btn"
+  whatif-head:
+    minHeight: 36px
+    padding: "{spacing.s1} {spacing.s3} {spacing.s1} {spacing.s5}"
+    gap: "{spacing.s1}"
+    typography: "{typography.control}"
+    textColor: "{colors.text-strong}"
+  whatif-cols:
+    columns: "36px, four equal wells, 28px"
+    gap: "{spacing.s2}"
+    minHeight: 20px
+    padding: "0 {spacing.s3} 0 {spacing.s5}"
+    typography: "{typography.micro-cap}"
+    textColor: "{colors.text-muted}"
+  whatif-rows:
+    gap: "{spacing.s2}"
+    maxHeight: 194px
+    padding: "3px {spacing.s3} 3px {spacing.s5}"
+  whatif-label:
+    typography: "{typography.mono-dense}"
+    fontFamily: mono
+    textColor: "{colors.text-muted}"
+  whatif-well:
+    backgroundColor: "{colors.surface-0}"
+    textColor: "{colors.text-strong}"
+    border: "1px solid {colors.border-strong}"
+    rounded: "{rounded.sm}"
+    typography: "{typography.mono-dense}"
+    fontFamily: mono
+    numericVariant: tabular-nums
+    height: 28px
+    padding: "0 {spacing.s3}"
+  whatif-well-focused:
+    border: "1px solid {colors.accent}"
+    shadow: "{glow-accent}"
+  whatif-foot:
+    border: "1px solid {colors.border-subtle} on the top edge"
+    marginTop: "{spacing.s1}"
+    padding: "{spacing.s2} {spacing.s3}"
+  whatif-band:
+    backgroundColor: "color-mix(in srgb, {colors.text-muted} 7%, transparent)"
+    edge: "1px dashed {colors.accent}, 4px on and 4px off, on the frozen bar's left cell edge"
   mobile-shell:
     height: 100dvh
     overflow: hidden
@@ -4240,6 +4290,53 @@ chrome cannot drift:
 
 Drawings stay visible past the replay cutoff. A trendline projected into the future is
 the whole point of replaying up to it.
+
+### What-if candles (`whatif-*`)
+
+> Drawn in `gallery/components/what-if-candles.html`. Reference: written intent, no
+> TradingView counterpart.
+
+What-if candles freeze the newest bar of a pane, let the trader redraw it and add bars after
+it, and recalculate Bollinger Bands over the result. It is entered from the study's `⋯` menu
+(**What-if candles**, which reads **Exit what-if candles** while it is on, and is disabled
+while bar replay is open), so the row exists only on a study that follows a scenario. Its
+chrome is one floating panel and one mark painted on the canvas.
+
+**The panel floats, so it rounds and shadows**, like the replay bar, which it never shares the
+stage with. It docks bottom-left of the chart's grid cell, `{spacing.s6}` from the plot edge
+and `{spacing.s6}` above the time axis: the bars it edits are at the right edge, and the left
+of the plot is the oldest history on screen. 388px wide, never wider than the plot.
+
+Anatomy, top to bottom: head (title · Reset · Exit) · column heads · rows · foot (Add candle).
+
+- **One row per bar**: a label, then Open, High, Low and Close wells, then a remove button.
+  The first row is the frozen bar, labelled `Last`, and has no remove button: without it there
+  is no scenario. The bars after it are labelled `+1`, `+2`, by their distance from it, with
+  the slot's time-axis label as the row's tooltip.
+- **Labels and prices are mono.** They are values that change, so rule 5 applies:
+  `{typography.mono-dense}` with tabular numerals. The wells are `number-input`: no spinner
+  arrows, and a field keeps what is typed while it is focused.
+- **A row shows the bar as it is drawn.** A bar's high and low always contain its open and
+  close, so a Close typed above the High carries the High with it, and a High typed below the
+  body reads as the body's top when the edit ends. A half-typed Open or Close (`1` on the way
+  to `105`) leaves no wick behind.
+- **A new bar is flat at the previous close**, the price the next bar would open at.
+- **The list holds six rows and then scrolls**, so the panel never covers the plot's height.
+  At the 100-bar cap Add candle is disabled (45%).
+- The buttons are `replay-btn`: Reset drops every added bar and returns the frozen bar to the
+  prices it was frozen at; Exit returns the live series.
+
+**The canvas mark** reads its colours from the same tokens as the chrome:
+
+- `whatif-band` — the frozen bar's cell through the last added bar's cell sits on
+  `{colors.text-muted}` at 7%, the plot's full height, in the price pane and in every indicator
+  pane, under the grid and the series. Nothing is shaded past the last added bar. Its left
+  edge, where the real bars end, is a 1px dashed `{colors.accent}` line. A study that does not
+  follow the scenario draws no value inside the band, so the band is also what explains why
+  its line stops. Renko, Kagi and the other price-driven styles have no time axis to shade.
+
+While a scenario is on, the pane's `Stale` chip is not shown and chart alerts do not fire: the
+bars on screen are not prices the market printed.
 
 ### Price-axis badges (`axis-badge`, `axis-tick`)
 

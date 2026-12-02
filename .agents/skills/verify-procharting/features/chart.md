@@ -78,6 +78,9 @@ must continue to describe the selected market as saved layouts and data arrive.
   breadth rows first), chart from `/api/breadth` on 1D, 1W and 1M, and never reach a quote,
   ticker, stream or asset-details request. Family-wide queries (`breadth`, `stocks`) hit the
   50-row search cap and list 50 of 78.
+- `chart-what-if-candles`: from the Bollinger Bands legend row, freeze the newest bar, redraw it
+  and add bars after it; Bollinger Bands are recalculated over them and every other study stops
+  at the frozen bar. See [What-if candles](#what-if-candles).
 - `chart-sr-ratio`: S/R Vol and SNR draw on a ratio with a stock or index leg (`AAPL/SPY`,
   `IBM/KO`). Ratios do not deep-link, so type the ratio into Symbol search and press Enter, then
   add the studies through `Indicators, N active` (signed in; `signInAsTestUser`). The daily walk
@@ -418,6 +421,45 @@ oscillator pane, against SPY) and `pps` (Person's Pivot Study, price pane, arrow
     stub must answer SPY as well as the charted symbol.
   - The PPS arrow rule reproduces thinkorswim on SKHY only; compare a second thinkorswim chart
     before calling it confirmed.
+
+## What-if candles
+
+`chart-what-if-candles`: `features/chart/lib/candle-scenario.ts`, the panel
+`features/chart/components/candle-scenario-panel.tsx`; rules in
+`docs/architecture/chart-controls.md` § What-if candles, spec in DESIGN.md § What-if candles.
+
+- **Run:**
+  - `rtk pnpm --dir app/procharts run test:candle-scenario`: the scenario rules, and Bollinger
+    Bands over a scenario against the definition.
+  - `rtk pnpm --dir app/procharts exec playwright test tests/e2e/candle-scenario.spec.ts --trace on`.
+- **Drive:** signed in, add Bollinger Bands, then the legend row's `More actions for Bollinger
+  Bands` → `What-if candles`. The panel is the region `What-if candles`: fields `Open, last bar`
+  … `Close, bar +2`, buttons `Add candle`, `Remove bar +N`, `Reset what-if candles`,
+  `Exit what-if candles`. The same menu row reads `Exit what-if candles` while it is on.
+- **States to require:**
+  - Starting changes nothing on the chart; the price canvas gets
+    `data-candle-scenario-band="N:N"`.
+  - The feed revising the newest bar moves the tab title, not the chart's legend OHLC or
+    `data-candle-count`.
+  - A Close typed above the High shows the same value in the High field.
+  - Each added bar opens flat at the previous close; `data-candle-count` grows by one and the
+    band's last index with it.
+  - The Bollinger Bands legend on the last added bar equals a 20-bar SMA and two population
+    deviations of the closes on screen.
+  - A study that does not follow (RSI, SMA) shows no digits and no `NaN` in its legend on an
+    added bar.
+  - Exit, a timeframe switch, opening Bar replay and removing the last Bollinger Bands each close
+    the panel and restore the live bars; during a replay the menu row is disabled.
+- **Proof:** legend text, field values, the two canvas `data-` attributes, no page errors. The
+  band, the added candles and the bands running through them are a visual check: screenshot both
+  themes through the stored layout's `theme`, not by poking `data-theme`.
+- **Gotchas:**
+  - The legend's actions need a signed-in chart (`signInAsTestUser`).
+  - Use prices under 1,000 in a fixture: the indicator legend prints larger values compactly
+    (`73.1K`), which cannot be compared to two decimals.
+  - A fixture whose last daily bar is today's lets the tab title carry the live close; an older
+    tail leaves the title without a price.
+  - Park the pointer off the plot before reading a legend, or it reads the hovered bar.
 
 ## Touch navigation bar
 
