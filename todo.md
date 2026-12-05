@@ -20661,3 +20661,65 @@ bands over those candles.
     the unit suite does.
   - Not checked: a stock chart's live feed, split layouts with two panes of one symbol, a touch
     drag of the grip, the native app (it has no indicators).
+
+# What-if candles for SMA and EMA (2026-12-05)
+
+Request: give SMA and EMA the What-if candles mode that #750 added to Bollinger Bands.
+
+- [x] Read #750: one set, `followsCandleScenario`, gates the legend menu row, the scenario's
+      lifetime and which studies are computed over the added bars
+- [x] Check SMA/EMA read only prices: their `source` options are all price fields
+- [x] Add `sma` and `ema` to the set in `features/chart/lib/candle-scenario.ts`
+- [x] Unit test: SMA and EMA on five hypothetical bars against references written in the test
+- [x] E2E: start from the default SMA's menu with no Bollinger Bands, SMA 20 and EMA 9 legends on
+      the added bars, exit from the EMA row; the "removing the study ends it" step now removes
+      Bollinger Bands, then the default SMA
+- [x] Screenshots in both themes; chart-controls.md, DESIGN.md, gallery note, ARCHITECTURE.md,
+      both feature-map files
+- [x] Pre-merge review (a workflow: app behaviour, tests and docs reviewers, each checked by a
+      refuting verifier) and its fixes: `indicator-pane-sizes.spec.ts`' SMA menu list, the stale
+      e2e title, and `startCandleScenario` ending a scenario on another pane the way Exit does
+
+## Review
+
+- **What changed.** `SCENARIO_FOLLOWING_FORMULAS` holds `bb`, `sma` and `ema`. No component
+  changed: the legend's `⋯` row, the scenario's end-when-no-follower-is-left effect and the
+  per-study compute all read that set.
+- **Behaviour change to know.** The signed-in default layout carries an SMA 20, which now follows
+  the scenario. Removing Bollinger Bands no longer ends a scenario while that SMA is on the pane;
+  removing the last of the three does. The default SMA no longer reads `-` on an added bar.
+- **Left out on purpose.** WMA, SMMA, Moving Average Ribbon, EMA Cross, MA Cross and the other
+  moving averages stay outside the set. Each is one more formula in it when wanted.
+- **Verification.**
+  - `test:candle-scenario`: 20/20 (one new test: SMA and EMA against a 9-bar SMA and an EMA
+    seeded with the SMA of its first 9 values, written out in the test; bars before the frozen
+    one equal the live series).
+  - `playwright test tests/e2e/candle-scenario.spec.ts`: 4/4. Before the e2e change the old
+    step "remove Bollinger Bands, the panel closes" failed, as expected from the default SMA.
+  - `tsc --noEmit` clean, Prettier clean on the changed source files.
+  - Screenshots at 1440x900 in light and dark (theme set through the stored layout, then a
+    reload): the SMA row's menu has the item, and both lines run through the shaded band.
+    Taken from a temporary spec, deleted after.
+- **Pre-merge review.** Three reviewers, each followed by a verifier told to refute. Confirmed and
+  fixed in this PR:
+  - `indicator-pane-sizes.spec.ts` ("a hover pointer keeps the four inline actions…") asserted an
+    SMA row's menu as exactly four items. SMA rows now carry `What-if candles`; the list has it.
+    CI never runs that spec, so only a local run would have shown it.
+  - The e2e title "…removing the study ends the scenario" now says "the last study that follows".
+  - Split layouts: the default SMA is on every pane, so every pane now offers the row. Starting
+    on pane 2 while pane 1 had a scenario replaced it without Exit's view step, leaving pane 1 one
+    slot too far right per added bar (the review worked out worse cases from the code). This was
+    already the case in #750 with Bollinger Bands added to two panes; #752 made it the default
+    path. `startCandleScenario` now calls `closeCandleScenario` first when a scenario is on. New
+    e2e: with the fix pane 1's view moves back by the 3 removed bars; with the line taken out
+    the same test reads `[0, 0]` and fails.
+  - Not real, per the verifiers: the e2e header's EMA-seed clause names the reference, and the
+    unit test (1e-9 tolerance) is what pins the seed.
+- **Verification after the fixes.** `tsc --noEmit` clean; `test:candle-scenario` 20/20;
+  `candle-scenario.spec.ts` 5/5; `indicator-pane-sizes.spec.ts` 20/21. The failure is :1109
+  "collapsed bottom panes stay hoverable…": 429 resource errors, failing on main in the
+  2026-11-10 full-suite run (then :1107) and in the e2e baseline. Prettier would change none of
+  the edited lines.
+- **Limits.** As #750: the spec is not in CI, nothing is persisted, an added bar has no volume.
+  Removing the last follower still ends a scenario without Exit's view step (#750's effect,
+  unchanged here).

@@ -4302,10 +4302,10 @@ the whole point of replaying up to it.
 > TradingView counterpart.
 
 What-if candles freeze the newest bar of a pane, let the trader redraw it and add bars after
-it, and recalculate Bollinger Bands over the result. It is entered from the study's `⋯` menu
-(**What-if candles**, which reads **Exit what-if candles** while it is on, and is disabled
-while bar replay is open), so the row exists only on a study that follows a scenario. Its
-chrome is one floating panel and one mark painted on the canvas.
+it, and recalculate Bollinger Bands, SMA and EMA over the result. It is entered from the
+study's `⋯` menu (**What-if candles**, which reads **Exit what-if candles** while it is on, and
+is disabled while bar replay is open), so the row exists only on a study that follows a
+scenario. Its chrome is one floating panel and one mark painted on the canvas.
 
 **The panel floats, so it rounds and shadows**, like the replay bar, which it never shares the
 stage with. It docks bottom-left of the chart's grid cell, `{spacing.s6}` from the plot edge

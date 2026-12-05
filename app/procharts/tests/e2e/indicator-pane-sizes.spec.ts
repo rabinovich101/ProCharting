@@ -491,8 +491,10 @@ test.describe('indicator pane sizes', () => {
     const menu = page.getByRole('menu', { name: /actions$/ });
     await expect(menu).toBeVisible();
     // The touch-only entries stay out of a mouse's menu — and out of its a11y tree.
+    // The rows are SMAs, which follow a what-if scenario, so the menu offers one.
     expect(await menu.getByRole('menuitem').allInnerTexts()).toEqual([
       'Add to favorites',
+      'What-if candles',
       'Duplicate',
       'Move up',
       'Move down',

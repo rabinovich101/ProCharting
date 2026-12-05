@@ -30,6 +30,8 @@ export const MAX_SCENARIO_BARS = 100;
  */
 const SCENARIO_FOLLOWING_FORMULAS: ReadonlySet<IndicatorFormula> = new Set<IndicatorFormula>([
   'bb',
+  'sma',
+  'ema',
 ]);
 
 export const followsCandleScenario = (formula: IndicatorFormula): boolean =>

@@ -299,9 +299,11 @@ test('a scenario belongs to one pane, symbol, timeframe and session', () => {
   assert.equal(isCandleScenarioTarget(scenario, { ...TARGET, tradingHours: 'extended' }), false);
 });
 
-test('only Bollinger Bands follow a scenario', () => {
-  assert.equal(followsCandleScenario('bb'), true);
-  for (const formula of ['sma', 'ema', 'bb-percent', 'bb-width', 'rsi', 'vwap'] as const) {
+test('Bollinger Bands, SMA and EMA follow a scenario', () => {
+  for (const formula of ['bb', 'sma', 'ema'] as const) {
+    assert.equal(followsCandleScenario(formula), true);
+  }
+  for (const formula of ['wma', 'smma', 'bb-percent', 'bb-width', 'rsi', 'vwap'] as const) {
     assert.equal(followsCandleScenario(formula), false);
   }
 });
@@ -346,6 +348,61 @@ test('Bollinger Bands over the scenario match the definition on every hypothetic
   // The bars before the frozen one read the same as without a scenario.
   const live = computeIndicatorSeries(bollingerIndicator, candles, { timeframe: '1h' });
   assert.deepEqual(basis!.values.slice(0, 59), live.lines[0]!.values.slice(0, 59));
+});
+
+/** SMA of `closes` ending at `index`, straight from the definition. */
+const referenceSma = (closes: number[], index: number, period: number) =>
+  closes.slice(index - period + 1, index + 1).reduce((sum, close) => sum + close, 0) / period;
+
+/** EMA of `closes` at every index: an SMA seed over the first `period`, then 2 / (period + 1). */
+const referenceEma = (closes: number[], period: number) => {
+  const alpha = 2 / (period + 1);
+  const values: number[] = [];
+  let previous = referenceSma(closes, period - 1, period);
+  for (let index = period - 1; index < closes.length; index += 1) {
+    if (index > period - 1) previous = alpha * closes[index]! + (1 - alpha) * previous;
+    values[index] = previous;
+  }
+  return values;
+};
+
+const movingAverageIndicator = (definitionId: 'sma' | 'ema'): ActiveIndicator => ({
+  id: `${definitionId}-test`,
+  definitionId,
+  visible: true,
+  settings: { ...getIndicatorDefinition(definitionId).defaults },
+});
+
+test('SMA and EMA over the scenario match the definition on every hypothetical bar', () => {
+  const candles = buildCandles(60);
+  let scenario = startScenario(candles);
+  scenario = updateScenarioBar(scenario, scenario.bars[0]!.id, 'close', 88);
+  for (const close of [84.5, 91, 97.25, 93]) {
+    scenario = appendScenarioBar(scenario);
+    const added = scenario.bars[scenario.bars.length - 1]!;
+    scenario = settleScenarioBar(updateScenarioBar(scenario, added.id, 'close', close), added.id);
+  }
+  const displayed = applyCandleScenario(candles, scenario, HOUR_MS);
+  const closes = displayed.map((bar) => bar.close);
+  const period = Number(getIndicatorDefinition('sma').defaults.period);
+  assert.equal(period, Number(getIndicatorDefinition('ema').defaults.period));
+  assert.equal(displayed.length, 64);
+
+  const sma = computeIndicatorSeries(movingAverageIndicator('sma'), displayed, { timeframe: '1h' });
+  const ema = computeIndicatorSeries(movingAverageIndicator('ema'), displayed, { timeframe: '1h' });
+  const expectedEma = referenceEma(closes, period);
+  for (let index = 59; index < 64; index += 1) {
+    assert.ok(Math.abs(sma.lines[0]!.values[index]! - referenceSma(closes, index, period)) < 1e-9);
+    assert.ok(Math.abs(ema.lines[0]!.values[index]! - expectedEma[index]!) < 1e-9);
+  }
+  // The bars before the frozen one read the same as without a scenario.
+  for (const definitionId of ['sma', 'ema'] as const) {
+    const scenarioLine = (definitionId === 'sma' ? sma : ema).lines[0]!.values;
+    const live = computeIndicatorSeries(movingAverageIndicator(definitionId), candles, {
+      timeframe: '1h',
+    });
+    assert.deepEqual(scenarioLine.slice(0, 59), live.lines[0]!.values.slice(0, 59));
+  }
 });
 
 test('a study that stops at the frozen bar is padded with empty values', () => {
