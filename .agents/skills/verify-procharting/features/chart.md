@@ -458,10 +458,11 @@ oscillator pane, against SPY) and `pps` (Person's Pivot Study, price pane, arrow
   - A study that does not follow (RSI) shows no digits and no `NaN` in its legend on an added bar.
   - Exit, a timeframe switch, opening Bar replay and removing the last study that follows (with
     the default layout: Bollinger Bands, then the SMA) each close the panel and restore the live
-    bars; removing one follower while another is left keeps it. In `2 charts vertical split`,
-    starting from pane 2's SMA while pane 1 has a scenario moves the panel to pane 2, and pane 1's
-    `data-view-start`/`data-view-end` move back by the bars that went away, as on Exit. During a
-    replay the menu row is disabled.
+    bars; removing one follower while another is left keeps it. Removing the last one moves
+    `data-view-start`/`data-view-end` back by the added bars, as Exit does. In `2 charts vertical
+    split`, starting from pane 2's SMA while pane 1 has a scenario moves the panel to pane 2, and
+    pane 1's `data-view-start`/`data-view-end` move back by the bars that went away, as on Exit.
+    During a replay the menu row is disabled.
 - **Proof:** legend text, field values, the two canvas `data-` attributes, no page errors. The
   band, the added candles and the bands running through them are a visual check: screenshot both
   themes through the stored layout's `theme`, not by poking `data-theme`.

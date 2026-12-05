@@ -511,13 +511,26 @@ test.describe('what-if candles', () => {
     await expect.poll(() => readCandleCount(page)).toBe(BAR_COUNT);
 
     // The scenario lasts while one study that follows it is left: removing Bollinger Bands
-    // leaves the default SMA, removing that ends it.
+    // leaves the default SMA. Removing that ends it as Exit does: the live bars come back and the
+    // view moves back by the bars that went away.
     await startScenario(page);
+    const addedBars = 2;
+    for (let added = 0; added < addedBars; added += 1) {
+      await panel(page).getByRole('button', { name: 'Add candle' }).click();
+    }
+    await expect.poll(() => readCandleCount(page)).toBe(BAR_COUNT + addedBars);
     await removeStudy(page, 'Bollinger Bands');
     await expect(panel(page)).toBeVisible();
+    const scenarioView = await readView(page);
     await removeStudy(page, DEFAULT_SMA);
     await expect(panel(page)).toBeHidden();
     await expect.poll(() => readCandleCount(page)).toBe(BAR_COUNT);
+    await expect
+      .poll(async () => {
+        const view = await readView(page);
+        return [view.start - scenarioView.start, view.end - scenarioView.end];
+      })
+      .toEqual([-addedBars, -addedBars]);
   });
 
   test('starting on another pane ends the running scenario the way Exit does', async ({ page }) => {

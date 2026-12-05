@@ -159,15 +159,18 @@ the live panes instead.
   benchmark. The scenario lasts while one of them is left on the pane: the signed-in default
   layout carries an SMA 20, so removing Bollinger Bands alone does not end it.
 - **Gates.** `activeCandleScenario` is the scenario only while its pane shows the series it froze
-  (symbol, timeframe, effective session) and no replay is open; an effect drops it otherwise, and
-  when the pane has no study left that follows it. While it is on: `shouldFollowLatestCandle` is
+  (symbol, timeframe, effective session) and no replay is open; an effect drops it otherwise. When
+  the pane has no study left that follows it, the same effect ends it through
+  `closeCandleScenario`, as Exit does. While it is on: `shouldFollowLatestCandle` is
   false, chart alerts get no snapshots, the pane's `Stale` chip is off, and the legend's menu item
   cannot start one during a replay.
 - **View.** `followDisplayedCandleCount` keeps the newest displayed bar where it sits when bars
   are added, removed or reset, and on exit puts the live series' newest bar there. A view scrolled
   away from the newest bar is left alone. There is one scenario at a time: starting one on another
   pane (the default SMA puts the row on every pane of a split layout) first ends the running one
-  through `closeCandleScenario`, so that pane's view returns as it does on Exit.
+  through `closeCandleScenario`, so that pane's view returns as it does on Exit. Removing the last
+  study that follows does the same. A switch or a replay changes the pane's bars anyway, so there
+  the scenario is only dropped.
 - **Paint.** The band (`palette.text` at 7%, a dashed accent edge) is drawn with the session bands,
   under the grid and series, in the price pane and each indicator pane; not for Renko, Kagi and
   the other price-driven styles. `data-candle-scenario-band="first:last"` on the price canvas

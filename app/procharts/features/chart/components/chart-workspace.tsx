@@ -4772,8 +4772,13 @@ function ChartWorkspaceContent() {
         followsCandleScenario(getIndicatorDefinition(indicator.definitionId).formula),
     );
   useEffect(() => {
-    if (candleScenario && !hasCandleScenarioStudy) setCandleScenario(null);
-  }, [candleScenario, hasCandleScenarioStudy]);
+    if (!candleScenario || hasCandleScenarioStudy) return;
+    // The last study that follows it is gone: end it as Exit does, so the pane's newest live bar
+    // goes where the scenario's newest bar sat. A switch or a replay changes what the pane draws
+    // anyway, so there the scenario is only dropped.
+    if (activeCandleScenario) closeCandleScenario();
+    else setCandleScenario(null);
+  }, [candleScenario, hasCandleScenarioStudy, activeCandleScenario]);
   const getVisibleIndicatorsForPane = (paneIndex: number) =>
     getIndicatorsForPane(paneIndex).filter((indicator) => indicator.visible);
   const getOscillatorIndicatorsForPane = (paneIndex: number) =>

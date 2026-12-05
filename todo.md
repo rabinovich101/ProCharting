@@ -20723,3 +20723,29 @@ Request: give SMA and EMA the What-if candles mode that #750 added to Bollinger 
 - **Limits.** As #750: the spec is not in CI, nothing is persisted, an added bar has no volume.
   Removing the last follower still ends a scenario without Exit's view step (#750's effect,
   unchanged here).
+
+# What-if candles: removing the last follower ends the scenario as Exit does (2026-12-05)
+
+Request: the follow-up to #752. Removing the last study that follows a what-if scenario ended it
+without Exit's view step, leaving the pane's view too far right by the bars that went away.
+
+- [x] Find the path: the effect beside `hasCandleScenarioStudy` in `chart-workspace.tsx` is the one
+      place every removal reaches (the legend's Remove, undo, a template, a layout), and it only
+      cleared the state
+- [x] End it through `closeCandleScenario` when the scenario is still on its pane; keep the plain
+      drop for a switch or a replay, which change the pane's bars anyway
+- [x] E2E: the removal step adds two bars first and requires the view to move back by them; with
+      the old effect the same test reads `[0, 0]` and fails
+- [x] chart-controls.md (Gates, View) and the feature map
+
+## Review
+
+- **What changed.** The effect that ends a scenario when its pane has no follower left now calls
+  `closeCandleScenario` while `activeCandleScenario` is set, the same function as Exit. It runs
+  after the render, when `paneStatesRef` (displayed) and `livePaneStatesRef` (live) are that
+  render's values, so `followDisplayedCandleCount` moves the view by the same amount as Exit.
+  When the scenario is no longer active (a symbol, timeframe or session switch, a replay, a pane
+  gone), it is dropped as before.
+- **Verification.** `tsc --noEmit` clean; `test:candle-scenario` 20/20;
+  `candle-scenario.spec.ts` 5/5. Negative control: with the old effect the removal step fails
+  with `[0, 0]` for `[-2, -2]`. Prettier would change none of the edited lines.
