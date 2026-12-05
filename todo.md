@@ -20723,3 +20723,46 @@ Request: give SMA and EMA the What-if candles mode that #750 added to Bollinger 
 - **Limits.** As #750: the spec is not in CI, nothing is persisted, an added bar has no volume.
   Removing the last follower still ends a scenario without Exit's view step (#750's effect,
   unchanged here).
+
+# What-if candles: removing the last follower ends the scenario as Exit does (2026-12-05)
+
+Request: the follow-up to #752. Removing the last study that follows a what-if scenario ended it
+without Exit's view step, leaving the pane's view too far right by the bars that went away. The
+pre-merge review found the same defect on opening Bar replay; fixed here too.
+
+- [x] Find the path: the effect beside `hasCandleScenarioStudy` in `chart-workspace.tsx` is the one
+      place every removal reaches (the legend's Remove, undo, a template, a layout), and it only
+      cleared the state
+- [x] End it through `closeCandleScenario` when the scenario is still on its pane; keep the plain
+      drop for a switch or a replay, which change the pane's bars anyway
+- [x] E2E: the removal step adds two bars first and requires the view to move back by them; with
+      the old effect the same test reads `[0, 0]` and fails
+- [x] chart-controls.md (Gates, View) and the feature map
+- [x] Pre-merge review (workflow: app behaviour, tests, docs; each checked by a refuting verifier)
+- [x] `openReplay` closes a scenario first; the e2e replay step adds two bars and requires the view
+      to move back by them while the start bar is picked
+
+## Review
+
+- **What changed.** The effect that ends a scenario when its pane has no follower left now calls
+  `closeCandleScenario` while `activeCandleScenario` is set, the same function as Exit. It runs
+  after the render, when `paneStatesRef` (displayed) and `livePaneStatesRef` (live) are that
+  render's values, so `followDisplayedCandleCount` moves the view by the same amount as Exit.
+  `openReplay` calls `closeCandleScenario` first as well: the effect cannot do that step under a
+  replay, because `activeCandleScenario` is already null there. A symbol, timeframe or session
+  switch (which reloads the series and resets the view) and a restored layout without the pane
+  still only drop the scenario. A pane removed through the Layout menu goes through the close
+  branch first and is then sliced away; the end state is the old one.
+- **Pre-merge review.** No behaviour bug in the first commit. Confirmed nits, all fixed:
+  - The comment and chart-controls.md said "a replay changes the pane's bars anyway". A freshly
+    opened Bar replay (start bar not yet picked) draws the live bars in the scenario's view, too far
+    right by the added bars (#750's behaviour). Fixed in code, not reworded: `openReplay` closes the
+    scenario first. On the resume path `focusReplayCursor` then sets every pane's view, so its
+    view still wins.
+  - The feature map said the view moves back "by the added bars"; it moves by the bars that went
+    away (the added bars, less any bar the feed opened meanwhile).
+  - This entry said "a pane gone" is dropped; that is true only for a restored layout.
+- **Verification.** `tsc --noEmit` clean; `test:candle-scenario` 20/20;
+  `candle-scenario.spec.ts` 5/5 and `bar-replay.spec.ts` 7/7. Negative controls: with the old
+  effect the removal step fails with `[0, 0]` for `[-2, -2]`; without the `openReplay` line the
+  replay step fails the same way. Prettier would change none of the edited lines.

@@ -4772,8 +4772,14 @@ function ChartWorkspaceContent() {
         followsCandleScenario(getIndicatorDefinition(indicator.definitionId).formula),
     );
   useEffect(() => {
-    if (candleScenario && !hasCandleScenarioStudy) setCandleScenario(null);
-  }, [candleScenario, hasCandleScenarioStudy]);
+    if (!candleScenario || hasCandleScenarioStudy) return;
+    // The last study that follows it is gone: end it as Exit does, so the pane's newest live bar
+    // goes where the scenario's newest bar sat. Otherwise the pane no longer shows the frozen
+    // series (a symbol, timeframe or session switch reloads it and resets the view; a restored
+    // layout can drop the pane), so the scenario is only dropped. openReplay closes it first.
+    if (activeCandleScenario) closeCandleScenario();
+    else setCandleScenario(null);
+  }, [candleScenario, hasCandleScenarioStudy, activeCandleScenario]);
   const getVisibleIndicatorsForPane = (paneIndex: number) =>
     getIndicatorsForPane(paneIndex).filter((indicator) => indicator.visible);
   const getOscillatorIndicatorsForPane = (paneIndex: number) =>
@@ -7613,6 +7619,9 @@ function ChartWorkspaceContent() {
 
   const openReplay = () => {
     if (!requireAuthenticatedAction('replay')) return;
+    // Replay owns the series while it is open, so a what-if scenario ends here as Exit ends it.
+    // While the start bar is picked, the live bars then sit where Exit puts them.
+    if (candleScenarioRef.current) closeCandleScenario();
 
     setHeaderPanel(null);
     setOpenMenu(null);
