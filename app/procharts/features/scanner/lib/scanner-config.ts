@@ -1856,7 +1856,7 @@ const bollingerBandsPresets = (length: string): FilterPreset[] => [
   {
     id: 'upper-crosses-down-price',
     title: 'Upper crosses down Price',
-    description: 'Upper-band breakout',
+    description: 'Overbought re-entry',
     filter: { line: 'upper', operator: 'crossesDown', value: '', target: 'price' },
   },
   {
@@ -1874,7 +1874,7 @@ const bollingerBandsPresets = (length: string): FilterPreset[] => [
   {
     id: 'lower-crosses-up-price',
     title: 'Lower crosses up Price',
-    description: 'Lower-band breakdown',
+    description: 'Oversold re-entry',
     filter: { line: 'lower', operator: 'crossesUp', value: '', target: 'price' },
   },
   {

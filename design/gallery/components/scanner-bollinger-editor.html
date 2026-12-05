@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Scanner Bollinger Bands filter — TradingVoo DS</title>
+  <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300..900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../../tokens.css" />
+  <link rel="stylesheet" href="../preview.css" />
+</head>
+<body class="spec-page pc-scanner-vwap-page">
+  <header class="spec-header"><div><span class="crumb">Workbench</span><h1>Scanner Bollinger Bands filter</h1></div><button class="pc-btn-toolbar" data-theme-toggle type="button">◑ Light</button></header>
+
+  <section class="spec-section" id="bollinger-presets">
+    <h2>One-tap conditions — Length and Timeframe under the title</h2>
+    <div class="pc-scanner-extreme-gallery">
+      <div class="pc-scanner-filter-panel pc-scanner-vwap-panel" role="dialog" aria-label="Bollinger Bands filter" data-extreme-editor data-bollinger-editor style="position: static">
+        <div class="pc-scanner-filter-panel-head pc-scanner-bb-head"><button type="button" aria-label="Back to filter list">←</button><div class="pc-scanner-bb-title"><strong>Bollinger Bands</strong><div class="pc-scanner-bb-params" aria-label="Indicator parameters"><label class="pc-scanner-bb-param"><span aria-hidden="true">20</span><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg><select aria-label="Length"><option>10</option><option selected>20</option><option>50</option><option>100</option><option>200</option></select></label><label class="pc-scanner-bb-param is-hover"><span aria-hidden="true">1 day</span><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg><select aria-label="Timeframe"><option>1 minute</option><option>5 minutes</option><option>15 minutes</option><option>30 minutes</option><option>1 hour</option><option>2 hours</option><option>4 hours</option><option selected>1 day</option><option>1 week</option><option>1 month</option></select></label></div></div><button type="button" aria-label="Close filters">×</button></div>
+        <div class="pc-scanner-extreme-body">
+          <label class="pc-scanner-filter-panel-search"><span aria-hidden="true">⌕</span><input type="search" aria-label="Search conditions" placeholder="Search" /></label>
+          <div class="pc-scanner-vwap-presets" aria-label="Preset conditions">
+            <button class="pc-scanner-filter-option is-described" type="button" aria-pressed="false"><span class="pc-menu-copy"><span>Upper below Price</span><small>Upper band proximity</small></span></button>
+            <button class="pc-scanner-filter-option is-described is-hover" type="button" aria-pressed="false"><span class="pc-menu-copy"><span>Upper below Price by 0% to 5%</span><small>Mild upper band proximity</small></span></button>
+            <button class="pc-scanner-filter-option is-described is-selected" type="button" aria-pressed="true"><span class="pc-menu-copy"><span>Upper crosses down Price</span><small>Overbought re-entry</small></span><span class="pc-scanner-filter-option-check" aria-hidden="true">✓</span></button>
+            <button class="pc-scanner-filter-option is-described" type="button" aria-pressed="false"><span class="pc-menu-copy"><span>Basis below Price</span><small>Bullish bias</small></span></button>
+            <button class="pc-scanner-filter-option is-described" type="button" aria-pressed="false"><span class="pc-menu-copy"><span>Basis above Price</span><small>Bearish bias</small></span></button>
+            <button class="pc-scanner-filter-option is-described" type="button" aria-pressed="false"><span class="pc-menu-copy"><span>Lower crosses up Price</span><small>Oversold re-entry</small></span></button>
+            <button class="pc-scanner-filter-option is-described" type="button" aria-pressed="false"><span class="pc-menu-copy"><span>Lower above Price by 0% to 5%</span><small>Lower band proximity</small></span></button>
+            <button class="pc-scanner-filter-option is-described" type="button" aria-pressed="false"><span class="pc-menu-copy"><span>Lower above Price</span><small>Lower band overextension</small></span></button>
+            <button class="pc-scanner-filter-option is-described" type="button" aria-pressed="false"><span class="pc-menu-copy"><span>Upper above Lower by 100% or more</span><small>High volatility</small></span></button>
+            <button class="pc-scanner-filter-option is-described" type="button" aria-pressed="false"><span class="pc-menu-copy"><span>Upper above Lower by 0% to 20%</span><small>Compressed volatility</small></span></button>
+          </div>
+          <div class="pc-scanner-extreme-actions"><button class="pc-scanner-vwap-manual" type="button"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 5H3" /><path d="M12 19H3" /><path d="M14 3v4" /><path d="M16 17v4" /><path d="M21 12h-9" /><path d="M21 19h-5" /><path d="M21 5h-7" /><path d="M8 10v4" /><path d="M8 12H3" /></svg>Manual setup</button></div>
+        </div>
+      </div>
+    </div>
+    <p class="spec-note">TradingView's Bollinger Bands anatomy. Length and Timeframe are quiet words with a
+      caret on a second title line, in <code>--text-muted</code>; hover lifts the word to
+      <code>--surface-2</code> and <code>--text-strong</code> (Timeframe shows it), and keyboard focus draws the
+      2px <code>--focus-ring</code>. The word is the selected option, and a transparent native select covers it,
+      so the caret sits right after the text. Each preset names its own plot, so the list has no Plot control.
+      The captions are TradingView's: <b>Upper crosses down Price</b> is <b>Overbought re-entry</b> and
+      <b>Lower crosses up Price</b> is <b>Oversold re-entry</b>.</p>
+  </section>
+
+  <section class="spec-section" id="bollinger-manual">
+    <h2>Manual setup — Plot, Condition, Target, Value stacked without captions</h2>
+    <div class="pc-scanner-extreme-gallery">
+      <div class="pc-scanner-filter-panel pc-scanner-vwap-panel" role="dialog" aria-label="Bollinger Bands manual setup, new" data-extreme-editor data-manual-editor data-bollinger-editor style="position: static">
+        <div class="pc-scanner-filter-panel-head pc-scanner-bb-head"><button type="button" aria-label="Back to preset conditions">←</button><div class="pc-scanner-bb-title"><strong>Bollinger Bands</strong><div class="pc-scanner-bb-params" aria-label="Indicator parameters"><label class="pc-scanner-bb-param"><span aria-hidden="true">20</span><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg><select aria-label="Length"><option>10</option><option selected>20</option><option>50</option><option>100</option><option>200</option></select></label><label class="pc-scanner-bb-param"><span aria-hidden="true">1 day</span><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg><select aria-label="Timeframe"><option>1 hour</option><option selected>1 day</option><option>1 week</option></select></label></div></div><button type="button" aria-label="Close filters">×</button></div>
+        <div class="pc-scanner-extreme-body pc-scanner-bb-stack">
+          <label class="pc-scanner-extreme-field"><span>Plot</span><select aria-label="Plot"><option value="upper">Upper</option><option value="basis" selected>Basis</option><option value="lower">Lower</option></select></label>
+          <label class="pc-scanner-extreme-field"><span>Condition</span><select aria-label="Condition"><option>Above</option><option selected>Above or equal</option><option>Below</option><option>Below or equal</option><option>Crosses</option><option>Crosses up</option><option>Crosses down</option><option>Between</option><option>Outside</option><option>Equal</option><option>Above %</option><option>Below %</option></select></label>
+          <label class="pc-scanner-extreme-field"><span>Target</span><select aria-label="Target"><optgroup label="Target"><option selected>Value</option><option>Open</option><option>High</option><option>Low</option><option>Price</option></optgroup><optgroup label="Indicators"><option>Bollinger Bands</option><option>Simple moving average</option></optgroup></select></label>
+          <div class="pc-scanner-extreme-field is-well"><span>Value</span><div class="pc-scanner-filter-value"><input aria-label="Value" placeholder="Enter value" /><span aria-hidden="true">USD</span></div></div>
+          <div class="pc-scanner-extreme-actions"><button type="button" class="is-disabled" disabled>Apply</button></div>
+        </div>
+      </div>
+      <div class="pc-scanner-filter-panel pc-scanner-vwap-panel" role="dialog" aria-label="Bollinger Bands manual setup, band width" data-extreme-editor data-manual-editor data-bollinger-editor style="position: static">
+        <div class="pc-scanner-filter-panel-head pc-scanner-bb-head"><button type="button" aria-label="Back to preset conditions">←</button><div class="pc-scanner-bb-title"><strong>Bollinger Bands</strong><div class="pc-scanner-bb-params" aria-label="Indicator parameters"><label class="pc-scanner-bb-param"><span aria-hidden="true">50</span><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg><select aria-label="Length"><option>20</option><option selected>50</option></select></label><label class="pc-scanner-bb-param is-focus"><span aria-hidden="true">1 hour</span><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg><select aria-label="Timeframe"><option selected>1 hour</option><option>1 day</option></select></label></div></div><button type="button" aria-label="Close filters">×</button></div>
+        <div class="pc-scanner-extreme-body pc-scanner-bb-stack">
+          <label class="pc-scanner-extreme-field"><span>Plot</span><select aria-label="Plot"><option selected>Upper</option><option>Basis</option><option>Lower</option></select></label>
+          <label class="pc-scanner-extreme-field"><span>Condition</span><select aria-label="Condition"><option selected>Above %</option><option>Below %</option></select></label>
+          <div class="pc-scanner-bb-target">
+            <label class="pc-scanner-extreme-field"><span>Target</span><select aria-label="Target"><option selected>Bollinger Bands</option></select></label>
+            <label class="pc-scanner-extreme-field"><span>Target length</span><select aria-label="Target length"><option selected>50</option></select></label>
+            <label class="pc-scanner-extreme-field"><span>Target timeframe</span><select aria-label="Target timeframe"><option selected>1 hour</option></select></label>
+            <label class="pc-scanner-extreme-field"><span>Target line</span><select aria-label="Target line"><option selected>Lower</option></select></label>
+          </div>
+          <div class="pc-scanner-extreme-range">
+            <label class="pc-scanner-extreme-field is-captioned"><span>From %</span><input aria-label="From percent" value="5" /></label>
+            <label class="pc-scanner-extreme-field is-captioned"><span>To %</span><input aria-label="To percent" value="15" /></label>
+          </div>
+          <p class="pc-scanner-extreme-hint">How far BB sits above the target. Leave To empty to keep the band open-ended.</p>
+          <div class="pc-scanner-extreme-actions"><button type="button">Apply</button></div>
+        </div>
+      </div>
+    </div>
+    <p class="spec-note">A new condition opens on <b>Basis / Above or equal / Value</b> with an empty
+      "Enter value" well, as TradingView's does. Plot, Condition, Target and the single Value well are 34px boxes,
+      10px apart, with no caption; the caption stays in the accessibility tree as the control's name. Target comes
+      before the bounds. A series target puts its length, timeframe and line on one row of three under it. The
+      From % / To % pair and Between's From / To keep their micro-cap captions, because two bare wells side by side
+      would not say which is which. The close button, the Apply footer and the unit inside the well are the
+      scanner's own and stay as every other filter has them.</p>
+  </section>
+
+  <script src="../preview.js"></script>
+</body>
+</html>

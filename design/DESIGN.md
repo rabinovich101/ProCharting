@@ -1198,6 +1198,17 @@ components:
   scanner-vwap-settings-disabled:
     opacity: 0.45
     appliesTo: "Bands Calculation Mode and Bands Multiplier while Plot is VWAP; values kept; the visible note is referenced by aria-describedby"
+  scanner-bollinger-editor:
+    inherits: scanner-extreme-editor
+    reference: "gallery/components/scanner-bollinger-editor.html"
+    header: "back arrow / title over a second line of quiet parameters / close; 9px 8px 5px padding, items aligned to the top, title 5px down so the buttons centre on it (63px tall)"
+    headerParameters: "Length and Timeframe: the selected option as {typography.body-dense} {colors.text-muted} text with a 13px caret 2px after it, 22px tall, 4px 0 3px padding, {rounded.sm}, {spacing.s3} apart; a transparent native select covers each word; hover {colors.surface-2} + {colors.text-strong}; keyboard focus 2px {colors.focus-ring}"
+    presets: "Upper below Price, Upper below Price by 0% to 5%, Upper crosses down Price (Overbought re-entry), Basis below Price, Basis above Price, Lower crosses up Price (Oversold re-entry), Lower above Price by 0% to 5%, Lower above Price, Upper above Lower by 100% or more, Upper above Lower by 0% to 20%"
+    presetParameters: "none in the body; each preset names its plot"
+    manualOrder: "Plot / Condition / Target (+ length, timeframe, line on one row) / Value or From % + To % / hint / Apply"
+    manualField: "34px box, 0 9px padding, {spacing.s5} apart, caption visually hidden but kept as the accessible name; a single Value row is its own well"
+    captionedFields: "From % / To % and Between's From / To keep their micro-cap captions"
+    opening: "a new condition: Basis / Above or equal / Value / empty Enter value well; a saved chip reopens on its own plot"
   scanner-vwap-settings-invalid:
     border: "1px solid {colors.negative}"
     message: "Bands Multiplier: enter 0 or more."
@@ -6056,6 +6067,20 @@ settings rather than the one-tap list. Unlike the trend-line panel, this one ope
 for a new filter however custom its geometry, and expanded only for a saved chip that carries one:
 the explanation above it is six lines long in this editor, and opening six inputs under that would
 push Apply out of the 560px panel on arrival.
+
+**The Bollinger Bands filter** (`scanner-bollinger-editor`) is drawn in
+`scanner-bollinger-editor.html` and follows TradingView's screener popup for this indicator. Length
+and Timeframe are not a labelled row in the body: they are quiet words with a caret on the title's
+second line ("20 ⌄ 1 day ⌄"). Each word is the selected option, and a transparent native select
+covers it, so the caret sits right after the text and the whole word opens the list. The one-tap
+list has no Plot control, because every preset names its plot. Its captions are TradingView's,
+including **Overbought re-entry** for Upper crosses down Price and **Oversold re-entry** for Lower
+crosses up Price. Manual setup stacks Plot, Condition, Target and Value as 34px boxes, 10px apart,
+with no visible caption; the caption stays as the control's accessible name. Target comes before
+the bounds. A new condition opens on Basis / Above or equal / Value with an empty "Enter value"
+well, as TradingView's does. The close button, the Apply footer and the unit inside the well stay
+the scanner's own. Only this indicator uses this anatomy; every other indicator keeps the labelled
+parameters row.
 
 **The VWAP filter** (`scanner-vwap-editor`, `scanner-vwap-settings`) is drawn in
 `scanner-vwap-editor.html` and reviewed with Playwright and Selenium in both themes and at 390px

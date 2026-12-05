@@ -183,6 +183,11 @@ Trend Line fields in [auto-trend-lines.md](auto-trend-lines.md).
   validation, `scan_market` and the snapshot worker (`services/scanner/src/metrics.ts`). A new
   length is an additive key and needs a `SCANNER_ALGO_VERSION` bump.
 - Editors offer the ten `SCANNER_INDICATOR_TIMEFRAMES` (default 1D); SMA/EMA Cross default to 9/21.
+- Bollinger Bands is the one indicator whose editor follows TradingView's popup
+  (`isBollingerLayout` in `ScannerClient.tsx`, spec `scanner-bollinger-editor`): Length and
+  Timeframe sit under the dialog title, the one-tap list has no Plot, and Manual setup stacks Plot,
+  Condition, Target and Value without visible captions. A new condition opens on Basis; a saved chip
+  without a `line` still reads the default plot, Upper.
 - "2 hours" (`|120`) means a verified US listing's hourly bars regrouped at the 09:30 New York
   open, the way TradingView draws them. "Verified" means a `symbol_directory` exchange in the US
   list, with the bars on that grid.

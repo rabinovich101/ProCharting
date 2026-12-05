@@ -20766,3 +20766,37 @@ pre-merge review found the same defect on opening Bar replay; fixed here too.
   `candle-scenario.spec.ts` 5/5 and `bar-replay.spec.ts` 7/7. Negative controls: with the old
   effect the removal step fails with `[0, 0]` for `[-2, -2]`; without the `openReplay` line the
   replay step fails the same way. Prettier would change none of the edited lines.
+
+# Scanner Bollinger Bands popup in TradingView's layout (2026-12-05)
+
+Request: a screen recording compares TradingView's Bollinger Bands screener popup with ours; the
+user chose "all three differences, BB only": the layout, two preset captions and the opening plot.
+
+- [x] Read the recording frame by frame (TradingView preset list, Manual setup, Plot list; ours)
+- [x] Draw `scanner-bollinger-editor` in `design/gallery/components/scanner-bollinger-editor.html`
+      and promote it in `design/DESIGN.md`
+- [x] Length and Timeframe as words with a caret under the dialog title; no Plot in the one-tap list
+- [x] Manual setup stacks Plot / Condition / Target / Value without visible captions; Target before
+      the percent bounds
+- [x] Captions: Upper crosses down Price = Overbought re-entry, Lower crosses up Price = Oversold
+      re-entry
+- [x] A new condition opens on Basis; a saved chip without a line still reads Upper
+- [x] E2E, feature map, scanner-fields.md
+
+## Review
+
+- **What changed.** `isBollingerLayout` in `ScannerClient.tsx` moves Length and Timeframe into the
+  dialog title (`.dialogParameters`: the selected option as text plus a caret, a transparent native
+  select over it), drops the labelled parameters row for this one field, and in Manual setup renders
+  Plot first in a `.stackedFields` editor whose captions are visually hidden but stay the accessible
+  names. The From % / To % block became `percentBoundFields`, rendered after Target for this field
+  only. Every other indicator keeps its layout. Kept as the scanner's own: the close button (not a
+  trash icon), the Apply footer, the USD unit in the well, no help icon.
+- **Parity.** TradingView frames cropped from the recording and scaled by row height: title to
+  parameters 24px (ours 23), divider to first row 17 (ours 16), row gap 9.7 (ours 10), row 34. App and
+  gallery measured in Playwright in both themes: header 63px, title y15, parameters y36 (38 and 53px
+  wide), rows 34px on a 44px pitch, identical. Selenium (headless Chrome) renders the gallery page the
+  same way in both themes.
+- **Verification.** `tsc --noEmit` clean. `scanner-filter-presets.test.mts` and `scanner.test.mts`
+  pass. `scanner.spec.ts` 117/117 (4.5 min). The Bollinger e2e now also asserts the two captions, the two header comboboxes, no Plot in the
+  list, and the Basis / Above or equal / Value / "Enter value" opening.
