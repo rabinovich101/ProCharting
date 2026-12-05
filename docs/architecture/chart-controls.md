@@ -169,8 +169,10 @@ the live panes instead.
   away from the newest bar is left alone. There is one scenario at a time: starting one on another
   pane (the default SMA puts the row on every pane of a split layout) first ends the running one
   through `closeCandleScenario`, so that pane's view returns as it does on Exit. Removing the last
-  study that follows does the same. A switch or a replay changes the pane's bars anyway, so there
-  the scenario is only dropped.
+  study that follows does the same, and so does opening Bar replay (`openReplay` closes the
+  scenario first, so the live bars sit where Exit puts them while the start bar is picked). A
+  symbol, timeframe or session switch reloads the series and resets the view, and a restored layout
+  can drop the pane, so there the scenario is only dropped.
 - **Paint.** The band (`palette.text` at 7%, a dashed accent edge) is drawn with the session bands,
   under the grid and series, in the price pane and each indicator pane; not for Renko, Kagi and
   the other price-driven styles. `data-candle-scenario-band="first:last"` on the price canvas

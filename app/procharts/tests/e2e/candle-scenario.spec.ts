@@ -483,11 +483,24 @@ test.describe('what-if candles', () => {
     await page.getByRole('menuitem', { name: 'Exit what-if candles' }).click();
     await expect(panel(page)).toBeHidden();
 
-    // Bar replay owns the series while it is open.
+    // Bar replay owns the series while it is open. Opening it ends the scenario as Exit does: while
+    // the start bar is picked, the live bars sit where Exit puts them.
     await startScenario(page);
+    for (let added = 0; added < 2; added += 1) {
+      await panel(page).getByRole('button', { name: 'Add candle' }).click();
+    }
+    await expect.poll(() => readCandleCount(page)).toBe(BAR_COUNT + 2);
+    const viewBeforeReplay = await readView(page);
     await page.getByRole('button', { name: 'Bar replay' }).click();
     await expect(page.locator('.replay-bar')).toBeVisible();
     await expect(panel(page)).toBeHidden();
+    await expect.poll(() => readCandleCount(page)).toBe(BAR_COUNT);
+    await expect
+      .poll(async () => {
+        const view = await readView(page);
+        return [view.start - viewBeforeReplay.start, view.end - viewBeforeReplay.end];
+      })
+      .toEqual([-2, -2]);
     await openBollingerMenu(page);
     await expect(
       page.getByRole('menuitem', { name: 'What-if candles', exact: true }),
