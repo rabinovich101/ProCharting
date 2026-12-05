@@ -128,7 +128,7 @@ backdrop and the save checkbox in the leave dialog. The checkbox `<input>` is hi
 
 ## What-if candles
 
-Entered from the `⋯` menu of a study that follows a scenario (today Bollinger Bands only), so
+Entered from the `⋯` menu of a study that follows a scenario (Bollinger Bands, SMA and EMA), so
 like every legend action it needs a signed-in session. `features/chart/lib/candle-scenario.ts`
 (tested by `tests/candle-scenario.test.mts`) owns the state and every rule; the scenario lives in
 `ChartWorkspace` (`candleScenario`), `candle-scenario-panel.tsx` is the editor,
@@ -151,11 +151,13 @@ the live panes instead.
   high and low contain its open and close, and the stored bar becomes the drawn one when a field's
   edit ends, so a half-typed price leaves no wick. A price at or below zero is refused unless the
   series trades there. 100 bars at most.
-- **Which studies follow.** `followsCandleScenario(formula)`: a set holding `bb`. A study in it is
-  computed over the displayed bars. Every other study is computed over the bars up to the frozen
-  one (as redrawn) and padded with empty values (`padIndicatorSeries`), so its line stops at the
-  band's edge and its legend reads `-` there. Add a formula to the set only if it reads nothing
-  but the bars' prices: a hypothetical bar has no volume, session or benchmark.
+- **Which studies follow.** `followsCandleScenario(formula)`: a set holding `bb`, `sma` and
+  `ema`. A study in it is computed over the displayed bars. Every other study is computed over
+  the bars up to the frozen one (as redrawn) and padded with empty values (`padIndicatorSeries`),
+  so its line stops at the band's edge and its legend reads `-` there. Add a formula to the set
+  only if it reads nothing but the bars' prices: a hypothetical bar has no volume, session or
+  benchmark. The scenario lasts while one of them is left on the pane: the signed-in default
+  layout carries an SMA 20, so removing Bollinger Bands alone does not end it.
 - **Gates.** `activeCandleScenario` is the scenario only while its pane shows the series it froze
   (symbol, timeframe, effective session) and no replay is open; an effect drops it otherwise, and
   when the pane has no study left that follows it. While it is on: `shouldFollowLatestCandle` is

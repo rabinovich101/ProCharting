@@ -78,9 +78,9 @@ must continue to describe the selected market as saved layouts and data arrive.
   breadth rows first), chart from `/api/breadth` on 1D, 1W and 1M, and never reach a quote,
   ticker, stream or asset-details request. Family-wide queries (`breadth`, `stocks`) hit the
   50-row search cap and list 50 of 78.
-- `chart-what-if-candles`: from the Bollinger Bands legend row, freeze the newest bar, redraw it
-  and add bars after it; Bollinger Bands are recalculated over them and every other study stops
-  at the frozen bar. See [What-if candles](#what-if-candles).
+- `chart-what-if-candles`: from the Bollinger Bands, SMA or EMA legend row, freeze the newest
+  bar, redraw it and add bars after it; those three studies are recalculated over them and every
+  other study stops at the frozen bar. See [What-if candles](#what-if-candles).
 - `chart-sr-ratio`: S/R Vol and SNR draw on a ratio with a stock or index leg (`AAPL/SPY`,
   `IBM/KO`). Ratios do not deep-link, so type the ratio into Symbol search and press Enter, then
   add the studies through `Indicators, N active` (signed in; `signInAsTestUser`). The daily walk
@@ -430,11 +430,12 @@ oscillator pane, against SPY) and `pps` (Person's Pivot Study, price pane, arrow
 
 - **Run:**
   - `rtk pnpm --dir app/procharts run test:candle-scenario`: the scenario rules, and Bollinger
-    Bands over a scenario against the definition.
+    Bands, SMA and EMA over a scenario against their definitions.
   - `rtk pnpm --dir app/procharts exec playwright test tests/e2e/candle-scenario.spec.ts --trace on`.
 - **Drive:** signed in, add Bollinger Bands, then the legend row's `More actions for Bollinger
-  Bands` → `What-if candles`. The panel is the region `What-if candles`: fields `Open, last bar`
-  … `Close, bar +2`, buttons `Add candle`, `Remove bar +N`, `Reset what-if candles`,
+  Bands` → `What-if candles`. The signed-in default SMA 20 (`Moving Average Simple`) and an added
+  EMA (`Moving Average Exponential`) carry the same menu row. The panel is the region
+  `What-if candles`: fields `Open, last bar` … `Close, bar +2`, buttons `Add candle`, `Remove bar +N`, `Reset what-if candles`,
   `Exit what-if candles`, and the grip `Move what-if candles`. The same menu row reads
   `Exit what-if candles` while it is on.
 - **States to require:**
@@ -452,10 +453,13 @@ oscillator pane, against SPY) and `pps` (Person's Pivot Study, price pane, arrow
     band's last index with it.
   - The Bollinger Bands legend on the last added bar equals a 20-bar SMA and two population
     deviations of the closes on screen.
-  - A study that does not follow (RSI, SMA) shows no digits and no `NaN` in its legend on an
-    added bar.
-  - Exit, a timeframe switch, opening Bar replay and removing the last Bollinger Bands each close
-    the panel and restore the live bars; during a replay the menu row is disabled.
+  - The SMA and EMA legends on the last added bar equal a 20-bar SMA and a 9-bar EMA (seeded with
+    the SMA of its first 9 closes) of the closes on screen.
+  - A study that does not follow (RSI) shows no digits and no `NaN` in its legend on an added bar.
+  - Exit, a timeframe switch, opening Bar replay and removing the last study that follows (with
+    the default layout: Bollinger Bands, then the SMA) each close the panel and restore the live
+    bars; removing one follower while another is left keeps it; during a replay the menu row is
+    disabled.
 - **Proof:** legend text, field values, the two canvas `data-` attributes, no page errors. The
   band, the added candles and the bands running through them are a visual check: screenshot both
   themes through the stored layout's `theme`, not by poking `data-theme`.

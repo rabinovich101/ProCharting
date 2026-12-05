@@ -4,11 +4,12 @@ import { signInAsTestUser } from './support/session';
 
 /**
  * What-if candles freeze the newest bar, let the user redraw it and add bars after it, and
- * recalculate Bollinger Bands over the result. The properties that matter:
+ * recalculate Bollinger Bands, SMA and EMA over the result. The properties that matter:
  *
  * - the frozen bar stays the newest bar on screen while the feed moves on behind it;
- * - Bollinger Bands on every hypothetical bar are the bands of the bars on screen, checked here
- *   against the definition (20-bar SMA, two population deviations), not against the app;
+ * - Bollinger Bands, SMA and EMA on every hypothetical bar are computed from the bars on screen,
+ *   checked here against the definitions (Bollinger: 20-bar SMA, two population deviations; EMA:
+ *   seeded with the SMA of its first bars), not against the app;
  * - a study that does not follow the scenario stops at the frozen bar;
  * - leaving returns the live series.
  *
@@ -66,6 +67,18 @@ const bollingerBands = (closes: number[]) => {
   const deviation = Math.sqrt(window.reduce((sum, close) => sum + (close - basis) ** 2, 0) / 20);
 
   return [basis, basis + 2 * deviation, basis - 2 * deviation].map((value) => value.toFixed(2));
+};
+
+/** SMA of the last `period` of `closes`, as the legend prints it. */
+const simpleMovingAverage = (closes: number[], period: number) =>
+  (closes.slice(-period).reduce((sum, close) => sum + close, 0) / period).toFixed(2);
+
+/** EMA on the last of `closes`: an SMA seed over the first `period`, then 2 / (period + 1). */
+const exponentialMovingAverage = (closes: number[], period: number) => {
+  const alpha = 2 / (period + 1);
+  let value = closes.slice(0, period).reduce((sum, close) => sum + close, 0) / period;
+  for (const close of closes.slice(period)) value = alpha * close + (1 - alpha) * value;
+  return value.toFixed(2);
 };
 
 const installMarketMocks = async (page: Page) => {
@@ -217,14 +230,30 @@ const readView = (page: Page) =>
     end: Number(node.dataset.viewEnd),
   }));
 
-const openBollingerMenu = async (page: Page) => {
-  const more = page.getByRole('button', { name: 'More actions for Bollinger Bands' });
+/** The signed-in default layout carries a 20-bar SMA on close. */
+const DEFAULT_SMA = 'Moving Average Simple';
+const EMA = 'Moving Average Exponential';
+
+const readLegendValues = (page: Page, name: string) =>
+  legendRow(page, name).locator('.indicator-legend-value').allInnerTexts();
+
+const openStudyMenu = async (page: Page, name: string) => {
+  const more = page.getByRole('button', { name: `More actions for ${name}` });
   await more.focus();
   await more.press('Enter');
 };
 
-const startScenario = async (page: Page) => {
-  await openBollingerMenu(page);
+const openBollingerMenu = (page: Page) => openStudyMenu(page, 'Bollinger Bands');
+
+const removeStudy = async (page: Page, name: string) => {
+  const remove = page.getByRole('button', { name: `Remove ${name}` });
+  await remove.focus();
+  await remove.press('Enter');
+  await expect(legendRow(page, name)).toBeHidden();
+};
+
+const startScenario = async (page: Page, studyName = 'Bollinger Bands') => {
+  await openStudyMenu(page, studyName);
   await page.getByRole('menuitem', { name: 'What-if candles', exact: true }).click();
   await expect(panel(page)).toBeVisible();
 };
@@ -479,12 +508,70 @@ test.describe('what-if candles', () => {
     }
     await expect.poll(() => readCandleCount(page)).toBe(BAR_COUNT);
 
-    // Removing the only study that follows the scenario.
+    // The scenario lasts while one study that follows it is left: removing Bollinger Bands
+    // leaves the default SMA, removing that ends it.
     await startScenario(page);
-    const remove = page.getByRole('button', { name: 'Remove Bollinger Bands' });
-    await remove.focus();
-    await remove.press('Enter');
+    await removeStudy(page, 'Bollinger Bands');
+    await expect(panel(page)).toBeVisible();
+    await removeStudy(page, DEFAULT_SMA);
     await expect(panel(page)).toBeHidden();
     await expect.poll(() => readCandleCount(page)).toBe(BAR_COUNT);
+  });
+
+  test('SMA and EMA are recalculated over the scenario', async ({ page }) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', (error) => pageErrors.push(error.message));
+
+    await openChart(page);
+    await addIndicator(page, EMA, /^Moving Average Exponential Exponential moving average/, EMA);
+    await clearChartHover(page);
+
+    const closes = BARS.map((bar) => bar.close);
+    await expect
+      .poll(() => readLegendValues(page, DEFAULT_SMA))
+      .toEqual([simpleMovingAverage(closes, 20)]);
+    await expect
+      .poll(() => readLegendValues(page, EMA))
+      .toEqual([exponentialMovingAverage(closes, 9)]);
+
+    // Started from the SMA's own menu, with no Bollinger Bands on the chart.
+    await expect(legendRow(page, 'Bollinger Bands')).toHaveCount(0);
+    await startScenario(page, DEFAULT_SMA);
+
+    const frozenClose = round2(BARS[LAST_INDEX]!.close - 7.5);
+    await fillPrice(page, 'Close, last bar', frozenClose);
+    const addedCloses = [
+      round2(frozenClose - 4.2),
+      round2(frozenClose + 11.35),
+      round2(frozenClose + 2),
+    ];
+    for (const [offset, close] of addedCloses.entries()) {
+      await panel(page).getByRole('button', { name: 'Add candle' }).click();
+      await fillPrice(page, `Close, bar +${offset + 1}`, close);
+    }
+    await expect.poll(() => readCandleCount(page)).toBe(BAR_COUNT + addedCloses.length);
+
+    const scenarioCloses = [...closes.slice(0, LAST_INDEX), frozenClose, ...addedCloses];
+    await clearChartHover(page);
+    await expect
+      .poll(() => readLegendValues(page, DEFAULT_SMA))
+      .toEqual([simpleMovingAverage(scenarioCloses, 20)]);
+    await expect
+      .poll(() => readLegendValues(page, EMA))
+      .toEqual([exponentialMovingAverage(scenarioCloses, 9)]);
+
+    // Both rows offer the exit; either one ends it, and the lines return to the live closes.
+    await openStudyMenu(page, EMA);
+    await page.getByRole('menuitem', { name: 'Exit what-if candles' }).click();
+    await expect(panel(page)).toBeHidden();
+    await expect.poll(() => readCandleCount(page)).toBe(BAR_COUNT);
+    await clearChartHover(page);
+    await expect
+      .poll(() => readLegendValues(page, DEFAULT_SMA))
+      .toEqual([simpleMovingAverage(closes, 20)]);
+    await expect
+      .poll(() => readLegendValues(page, EMA))
+      .toEqual([exponentialMovingAverage(closes, 9)]);
+    expect(pageErrors).toEqual([]);
   });
 });
