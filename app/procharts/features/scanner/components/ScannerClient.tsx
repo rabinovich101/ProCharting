@@ -1070,7 +1070,15 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
       );
     } else if (isScannerIndicatorField(field)) {
       setEditingLength(length);
-      setEditingLine(existing?.line ?? scannerIndicatorDefaultLine(field) ?? '');
+      // A new Bollinger Bands condition opens on Basis, as the reference does. A saved chip with
+      // no line still reads the default plot, so only a new one takes Basis.
+      setEditingLine(
+        existing
+          ? (existing.line ?? scannerIndicatorDefaultLine(field) ?? '')
+          : field === 'bollingerBands'
+            ? 'basis'
+            : (scannerIndicatorDefaultLine(field) ?? ''),
+      );
       setEditingLength2(
         isScannerCrossField(field) ? (existing?.length2 ?? SCANNER_CROSS_DEFAULT_SLOW_LENGTH) : '',
       );
@@ -1912,6 +1920,11 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
     editingField && isScannerMovingAverageField(editingField) ? editingField : null;
   const comparableIndicatorField: ScannerComparableIndicatorField | null =
     editingField && isScannerComparableIndicatorField(editingField) ? editingField : null;
+  /**
+   * `scanner-bollinger-editor`: Length and Timeframe sit under the title, and Manual setup stacks
+   * Plot, Condition, Target and Value without captions, as the reference screener lays it out.
+   */
+  const isBollingerLayout = editingField === 'bollingerBands';
   const contextualPresetSet =
     editingField && !movingAverageField && editingField !== 'bollingerBands'
       ? contextualFilterPresetSet(editingField)
@@ -2080,6 +2093,57 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
   const editingCompactsQuantity = editingField !== null && isCompactQuantityField(editingField);
 
   /** One numeric value: the field it is typed into and the unit it carries. */
+  /** The From % / To % bounds of an Above % or Below % condition, with their hint. */
+  const percentBoundFields = (
+    <>
+      <div className={styles.valueFields}>
+        <label className={styles.editorField} data-invalid={editingValueInvalid || undefined}>
+          <span>From %</span>
+          <input
+            aria-label="From percent"
+            aria-invalid={editingValueInvalid || undefined}
+            aria-describedby={editingValueInvalid ? VALUE_ERROR_ID : undefined}
+            type="text"
+            inputMode="decimal"
+            value={editingValue}
+            onChange={(event) => setEditingValue(event.target.value)}
+            placeholder="0"
+            autoFocus
+          />
+        </label>
+        <label className={styles.editorField} data-invalid={editingValueToInvalid || undefined}>
+          <span>To %</span>
+          <input
+            aria-label="To percent"
+            aria-invalid={editingValueToInvalid || undefined}
+            aria-describedby={editingValueToInvalid ? VALUE_ERROR_ID : undefined}
+            type="text"
+            inputMode="decimal"
+            value={editingValueTo}
+            onChange={(event) => setEditingValueTo(event.target.value)}
+            placeholder="Any"
+          />
+        </label>
+      </div>
+      {editingValueError && (
+        <p
+          className={`${styles.numericHint} ${styles.valueError}`}
+          id={VALUE_ERROR_ID}
+          role="alert"
+        >
+          {editingValueError.message}
+        </p>
+      )}
+      <p className={styles.numericHint}>
+        How far{' '}
+        {comparableIndicatorField
+          ? INDICATOR_SHORT_LABELS[comparableIndicatorField]
+          : 'the average'}{' '}
+        sits {editingOperator === 'abovePercent' ? 'above' : 'below'} the target. Leave To empty to
+        keep the band open-ended.
+      </p>
+    </>
+  );
   const renderValueField = (
     label: string,
     value: string,
@@ -2284,7 +2348,13 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
                         : 'Filters'
                   }
                 >
-                  <div className={styles.filterDialogHeader}>
+                  <div
+                    className={
+                      isBollingerLayout
+                        ? `${styles.filterDialogHeader} ${styles.tallHeader}`
+                        : styles.filterDialogHeader
+                    }
+                  >
                     {editingField && (
                       <button
                         type="button"
@@ -2304,6 +2374,46 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
                     <div className={styles.filterDialogTitle}>
                       <strong>{editingDialogTitle}</strong>
                       {editingDialogContext && <span>{editingDialogContext}</span>}
+                      {isBollingerLayout && (
+                        <div className={styles.dialogParameters} aria-label="Indicator parameters">
+                          <label className={styles.dialogParameter}>
+                            <span aria-hidden="true">{editingLength}</span>
+                            <ChevronDown size={13} strokeWidth={2} aria-hidden="true" />
+                            <select
+                              aria-label="Length"
+                              value={editingLength}
+                              onChange={(event) => setEditingLength(event.target.value)}
+                            >
+                              {SCANNER_INDICATOR_LENGTHS.bollingerBands.map((length) => (
+                                <option key={length} value={length}>
+                                  {length}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label className={styles.dialogParameter}>
+                            <span aria-hidden="true">
+                              {INDICATOR_TIMEFRAME_LABELS[editingTimeframe]}
+                            </span>
+                            <ChevronDown size={13} strokeWidth={2} aria-hidden="true" />
+                            <select
+                              aria-label="Timeframe"
+                              value={editingTimeframe}
+                              onChange={(event) =>
+                                changeEditingTimeframe(
+                                  event.target.value as ScannerIndicatorTimeframe,
+                                )
+                              }
+                            >
+                              {SCANNER_INDICATOR_TIMEFRAMES.map((timeframe) => (
+                                <option key={timeframe} value={timeframe}>
+                                  {INDICATOR_TIMEFRAME_LABELS[timeframe]}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        </div>
+                      )}
                     </div>
                     <button
                       type="button"
@@ -2510,8 +2620,14 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
                       }
                     />
                   ) : (
-                    <div className={styles.filterEditor}>
-                      {isScannerIndicatorField(editingField) && (
+                    <div
+                      className={
+                        isBollingerLayout && !showingPresetList
+                          ? `${styles.filterEditor} ${styles.stackedFields}`
+                          : styles.filterEditor
+                      }
+                    >
+                      {isScannerIndicatorField(editingField) && !isBollingerLayout && (
                         <div
                           className={styles.indicatorParameters}
                           aria-label="Indicator parameters"
@@ -3068,6 +3184,22 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
                             </label>
                           ) : (
                             <>
+                              {isBollingerLayout && (
+                                <label className={styles.editorField}>
+                                  <span>Plot</span>
+                                  <select
+                                    aria-label="Plot"
+                                    value={editingLine}
+                                    onChange={(event) => setEditingLine(event.target.value)}
+                                  >
+                                    {SCANNER_INDICATOR_LINES.bollingerBands?.map((line) => (
+                                      <option key={line} value={line}>
+                                        {TARGET_LINE_LABELS[line] ?? line}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </label>
+                              )}
                               <label className={styles.editorField}>
                                 <span>Condition</span>
                                 <select
@@ -3085,66 +3217,9 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
                                   ))}
                                 </select>
                               </label>
-                              {isScannerPercentOperator(editingOperator) && (
-                                <>
-                                  <div className={styles.valueFields}>
-                                    <label
-                                      className={styles.editorField}
-                                      data-invalid={editingValueInvalid || undefined}
-                                    >
-                                      <span>From %</span>
-                                      <input
-                                        aria-label="From percent"
-                                        aria-invalid={editingValueInvalid || undefined}
-                                        aria-describedby={
-                                          editingValueInvalid ? VALUE_ERROR_ID : undefined
-                                        }
-                                        type="text"
-                                        inputMode="decimal"
-                                        value={editingValue}
-                                        onChange={(event) => setEditingValue(event.target.value)}
-                                        placeholder="0"
-                                        autoFocus
-                                      />
-                                    </label>
-                                    <label
-                                      className={styles.editorField}
-                                      data-invalid={editingValueToInvalid || undefined}
-                                    >
-                                      <span>To %</span>
-                                      <input
-                                        aria-label="To percent"
-                                        aria-invalid={editingValueToInvalid || undefined}
-                                        aria-describedby={
-                                          editingValueToInvalid ? VALUE_ERROR_ID : undefined
-                                        }
-                                        type="text"
-                                        inputMode="decimal"
-                                        value={editingValueTo}
-                                        onChange={(event) => setEditingValueTo(event.target.value)}
-                                        placeholder="Any"
-                                      />
-                                    </label>
-                                  </div>
-                                  {editingValueError && (
-                                    <p
-                                      className={`${styles.numericHint} ${styles.valueError}`}
-                                      id={VALUE_ERROR_ID}
-                                      role="alert"
-                                    >
-                                      {editingValueError.message}
-                                    </p>
-                                  )}
-                                  <p className={styles.numericHint}>
-                                    How far{' '}
-                                    {comparableIndicatorField
-                                      ? INDICATOR_SHORT_LABELS[comparableIndicatorField]
-                                      : 'the average'}{' '}
-                                    sits {editingOperator === 'abovePercent' ? 'above' : 'below'}{' '}
-                                    the target. Leave To empty to keep the band open-ended.
-                                  </p>
-                                </>
-                              )}
+                              {!isBollingerLayout &&
+                                isScannerPercentOperator(editingOperator) &&
+                                percentBoundFields}
                               {comparableIndicatorField && (
                                 <div className={styles.targetFields}>
                                   <label className={styles.editorField}>
@@ -3242,6 +3317,10 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
                                   )}
                                 </div>
                               )}
+                              {/* The reference names the target before the bounds. */}
+                              {isBollingerLayout &&
+                                isScannerPercentOperator(editingOperator) &&
+                                percentBoundFields}
                               {editingNeedsValue && !isScannerPercentOperator(editingOperator) && (
                                 <>
                                   <div className={styles.valueFields}>

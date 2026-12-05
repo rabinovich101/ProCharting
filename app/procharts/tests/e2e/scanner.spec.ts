@@ -1878,11 +1878,26 @@ test('builds and restores a Bollinger Bands comparison from the filter catalog',
   for (const title of presetTitles) {
     await expect(presets.getByText(title, { exact: true })).toBeVisible();
   }
+  await expect(presets.getByText('Overbought re-entry', { exact: true })).toBeVisible();
+  await expect(presets.getByText('Oversold re-entry', { exact: true })).toBeVisible();
+  // Each preset names its plot, so the one-tap list offers only Length and Timeframe, and those
+  // sit under the title.
+  const parameters = editor.getByLabel('Indicator parameters');
+  await expect(parameters.getByRole('combobox')).toHaveCount(2);
+  await expect(editor.getByRole('combobox', { name: 'Plot' })).toHaveCount(0);
 
-  await editor.getByRole('combobox', { name: 'Length' }).selectOption('50');
-  await editor.getByRole('combobox', { name: 'Timeframe' }).selectOption('60');
-  await editor.getByRole('combobox', { name: 'Plot' }).selectOption('upper');
+  await parameters.getByRole('combobox', { name: 'Length' }).selectOption('50');
+  await parameters.getByRole('combobox', { name: 'Timeframe' }).selectOption('60');
   await editor.getByRole('button', { name: 'Manual setup' }).click();
+  // A new condition opens on Basis / Above or equal / Value, as the reference does.
+  await expect(editor.getByRole('combobox', { name: 'Plot' })).toHaveValue('basis');
+  await expect(editor.getByRole('combobox', { name: 'Condition' })).toHaveValue('gte');
+  await expect(editor.getByRole('combobox', { name: 'Target', exact: true })).toHaveValue('value');
+  await expect(editor.getByRole('textbox', { name: 'Value' })).toHaveAttribute(
+    'placeholder',
+    'Enter value',
+  );
+  await editor.getByRole('combobox', { name: 'Plot' }).selectOption('upper');
   await editor.getByRole('combobox', { name: 'Condition' }).selectOption('abovePercent');
   await editor
     .getByRole('combobox', { name: 'Target', exact: true })

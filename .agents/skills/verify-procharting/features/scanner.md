@@ -15,6 +15,8 @@ Users filter markets, save a screen, reopen it, and export matching results.
 - `scanner-strategies`: screen stocks by a Community strategy's buy or sell marker.
 - `scanner-vwap`: screen price against an anchored VWAP or its bands with the chart study's
   Anchor Period, Bands Calculation Mode and multiplier.
+- `scanner-bollinger`: screen a Bollinger Bands plot against price, a value or another band, in
+  TradingView's popup layout.
 - `scanner-performance`: the Performance view's 1W/1M/3M/6M/YTD/1Y columns and their filters.
 - `scanner-price-range`: screen a consolidation, "the last N days/weeks/months stayed within X%",
   with a Price range chip, and sort by its band.
@@ -700,6 +702,24 @@ Service tests).
   the listing"). The local lake starts most daily series in 2021.
 - **Theme and width:** check the dialog in dark and light and at 390px; the gallery reference is
   `design/gallery/components/scanner-vwap-editor.html`.
+
+## Bollinger Bands
+
+`scanner-bollinger`: `Add filter` → `Bollinger Bands`. The dialog `Bollinger Bands filter` follows
+TradingView's popup (spec `scanner-bollinger-editor`, gallery
+`design/gallery/components/scanner-bollinger-editor.html`).
+
+- **Run:** `rtk pnpm --dir app/procharts exec playwright test tests/e2e/scanner.spec.ts -g "Bollinger Bands comparison" --trace on`.
+- **Drive:** the one-tap list shows ten presets; `Upper crosses down Price` reads
+  `Overbought re-entry` and `Lower crosses up Price` reads `Oversold re-entry`. The group
+  `Indicator parameters` under the title holds exactly two comboboxes, `Length` and `Timeframe`,
+  shown as words with a caret ("20 ⌄ 1 day ⌄"). There is no `Plot` combobox in the list.
+  `Manual setup` opens on `Plot` `basis`, `Condition` `gte`, `Target` `value` and an empty `Value`
+  with placeholder `Enter value`, stacked without visible captions (the captions are the controls'
+  accessible names). An Above % condition puts the target row before `From percent` / `To percent`.
+  A saved chip reopens on its own plot.
+- **Theme:** check dark and light; the header is 63px with the title at y15 and the parameters at
+  y36, the rows 34px on a 44px pitch.
 
 ## Performance
 

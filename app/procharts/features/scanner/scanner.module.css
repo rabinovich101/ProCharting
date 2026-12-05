@@ -421,6 +421,53 @@
   background: var(--surface-2);
   color: var(--text-strong);
 }
+/* `scanner-bollinger-editor`: Length and Timeframe as quiet words under the title, each with a
+   caret. The word is the selected option; a transparent select covers it, so the whole word opens
+   the native list and the caret sits right after the text rather than after the longest option. */
+.filterDialogHeader.tallHeader {
+  align-items: start;
+  padding: 9px 8px 5px;
+}
+.tallHeader .filterDialogTitle {
+  padding-top: 5px;
+}
+.dialogParameters {
+  display: flex;
+  gap: var(--space-3);
+  margin-left: calc(-1 * var(--space-2));
+}
+.dialogParameter {
+  align-items: center;
+  border-radius: 4px;
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  font-size: var(--type-body-dense-size);
+  gap: 2px;
+  height: 22px;
+  padding: 0 3px 0 var(--space-2);
+  position: relative;
+}
+.dialogParameter span {
+  color: inherit;
+  font-size: inherit;
+  white-space: nowrap;
+}
+.dialogParameter select {
+  cursor: pointer;
+  font: inherit;
+  inset: 0;
+  opacity: 0;
+  position: absolute;
+  width: 100%;
+}
+.dialogParameter:hover {
+  background: var(--surface-2);
+  color: var(--text-strong);
+}
+.dialogParameter:has(select:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+}
 
 .filterCatalog {
   flex: 1 1 auto;
@@ -732,6 +779,36 @@
 }
 .filterEditor .catalogSearch {
   margin-bottom: 0;
+}
+/* `scanner-bollinger-editor` Manual setup: Plot, Condition, Target and Value stack as 34px boxes
+   with no caption, 10px apart. The captions stay in the accessibility tree as the controls' names.
+   A single Value row drops its outer box, so its own well is the box. Between's From and To and the
+   percent bounds keep their captions, since two bare wells side by side would not say which is which. */
+.stackedFields {
+  gap: var(--space-5);
+}
+.stackedFields > .editorField,
+.stackedFields .targetFields > .editorField,
+.stackedFields .valueFields > div.editorField:only-child {
+  align-content: center;
+  min-height: 34px;
+  padding: 0 9px;
+  position: relative;
+}
+.stackedFields > .editorField > span,
+.stackedFields .targetFields > .editorField > span,
+.stackedFields .valueFields > div.editorField:only-child > span {
+  clip-path: inset(50%);
+  height: 1px;
+  overflow: hidden;
+  position: absolute;
+  white-space: nowrap;
+  width: 1px;
+}
+.stackedFields .valueFields > div.editorField:only-child {
+  border: 0;
+  box-shadow: none;
+  padding: 0;
 }
 .candlestickControls {
   align-items: center;
