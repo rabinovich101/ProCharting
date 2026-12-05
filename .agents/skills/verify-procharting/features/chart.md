@@ -458,13 +458,18 @@ oscillator pane, against SPY) and `pps` (Person's Pivot Study, price pane, arrow
   - A study that does not follow (RSI) shows no digits and no `NaN` in its legend on an added bar.
   - Exit, a timeframe switch, opening Bar replay and removing the last study that follows (with
     the default layout: Bollinger Bands, then the SMA) each close the panel and restore the live
-    bars; removing one follower while another is left keeps it; during a replay the menu row is
-    disabled.
+    bars; removing one follower while another is left keeps it. In `2 charts vertical split`,
+    starting from pane 2's SMA while pane 1 has a scenario moves the panel to pane 2, and pane 1's
+    `data-view-start`/`data-view-end` move back by the bars that went away, as on Exit. During a
+    replay the menu row is disabled.
 - **Proof:** legend text, field values, the two canvas `data-` attributes, no page errors. The
   band, the added candles and the bands running through them are a visual check: screenshot both
   themes through the stored layout's `theme`, not by poking `data-theme`.
 - **Gotchas:**
   - The legend's actions need a signed-in chart (`signInAsTestUser`).
+  - `indicator-pane-sizes.spec.ts` ("a hover pointer keeps the four inline actions…") lists an SMA
+    row's menu items exactly, `What-if candles` included. Adding a formula to the follow set or
+    taking one out changes that list.
   - Use prices under 1,000 in a fixture: the indicator legend prints larger values compactly
     (`73.1K`), which cannot be compared to two decimals.
   - The tab title carries a price only while the newest bar is open. End the fixture on

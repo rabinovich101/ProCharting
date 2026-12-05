@@ -471,7 +471,9 @@ test.describe('what-if candles', () => {
     await expect(priceCanvas(page)).not.toHaveAttribute('data-candle-scenario-band');
   });
 
-  test('a replay, a timeframe switch or removing the study ends the scenario', async ({ page }) => {
+  test('a replay, a timeframe switch or removing the last study that follows ends the scenario', async ({
+    page,
+  }) => {
     await openChart(page);
     await addIndicator(page, 'Bollinger Bands', /^Bollinger Bands SMA envelope/, 'Bollinger Bands');
 
@@ -516,6 +518,61 @@ test.describe('what-if candles', () => {
     await removeStudy(page, DEFAULT_SMA);
     await expect(panel(page)).toBeHidden();
     await expect.poll(() => readCandleCount(page)).toBe(BAR_COUNT);
+  });
+
+  test('starting on another pane ends the running scenario the way Exit does', async ({ page }) => {
+    await openChart(page);
+    await page.getByRole('button', { name: 'Layout setup' }).click();
+    await page.getByRole('menuitemradio', { name: '2 charts vertical split' }).click();
+    await expect(page.locator('.chart-layout-cell')).toHaveCount(2);
+
+    // `data-pane-index` counts from 1, the legend ids from 0. The default SMA is on both panes.
+    const paneCanvas = (pane: 1 | 2) =>
+      page.locator(`.chart-layout-cell[data-pane-index="${pane}"] canvas.chart-canvas`).first();
+    const readPaneView = (pane: 1 | 2) =>
+      paneCanvas(pane).evaluate((node) => ({
+        start: Number(node.dataset.viewStart),
+        end: Number(node.dataset.viewEnd),
+      }));
+    const startFromPane = async (pane: 1 | 2) => {
+      const more = page
+        .locator(`#price-indicator-legend-${pane - 1}`)
+        .getByRole('button', { name: `More actions for ${DEFAULT_SMA}` });
+      await more.focus();
+      await more.press('Enter');
+      await page.getByRole('menuitem', { name: 'What-if candles', exact: true }).click();
+      await expect(panel(page)).toBeVisible();
+    };
+
+    await startFromPane(1);
+    const addedBars = 3;
+    for (let added = 0; added < addedBars; added += 1) {
+      await panel(page).getByRole('button', { name: 'Add candle' }).click();
+    }
+    await expect(paneCanvas(1)).toHaveAttribute(
+      'data-candle-scenario-band',
+      `${LAST_INDEX}:${LAST_INDEX + addedBars}`,
+    );
+    const scenarioView = await readPaneView(1);
+
+    // The panel moves to pane 2's new scenario. Pane 1 is back on its live bars, with the newest
+    // one where the scenario's newest bar sat: the view moves back by the bars that went away.
+    await startFromPane(2);
+    await expect(paneCanvas(2)).toHaveAttribute(
+      'data-candle-scenario-band',
+      `${LAST_INDEX}:${LAST_INDEX}`,
+    );
+    await expect(panel(page).getByRole('group')).toHaveCount(1);
+    await expect(paneCanvas(1)).not.toHaveAttribute('data-candle-scenario-band');
+    await expect
+      .poll(() => paneCanvas(1).evaluate((node) => Number(node.dataset.candleCount)))
+      .toBe(BAR_COUNT);
+    await expect
+      .poll(async () => {
+        const view = await readPaneView(1);
+        return [view.start - scenarioView.start, view.end - scenarioView.end];
+      })
+      .toEqual([-addedBars, -addedBars]);
   });
 
   test('SMA and EMA are recalculated over the scenario', async ({ page }) => {

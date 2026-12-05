@@ -165,7 +165,9 @@ the live panes instead.
   cannot start one during a replay.
 - **View.** `followDisplayedCandleCount` keeps the newest displayed bar where it sits when bars
   are added, removed or reset, and on exit puts the live series' newest bar there. A view scrolled
-  away from the newest bar is left alone.
+  away from the newest bar is left alone. There is one scenario at a time: starting one on another
+  pane (the default SMA puts the row on every pane of a split layout) first ends the running one
+  through `closeCandleScenario`, so that pane's view returns as it does on Exit.
 - **Paint.** The band (`palette.text` at 7%, a dashed accent edge) is drawn with the session bands,
   under the grid and series, in the price pane and each indicator pane; not for Renko, Kagi and
   the other price-driven styles. `data-candle-scenario-band="first:last"` on the price canvas

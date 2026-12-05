@@ -7716,6 +7716,9 @@ function ChartWorkspaceContent() {
   const startCandleScenario = (paneIndex: number) => {
     const pane = livePaneStatesRef.current[paneIndex];
     if (!pane || replayRef.current) return;
+    // One scenario at a time: one running on another pane ends as Exit ends it, so that pane's
+    // newest live bar goes where its scenario's newest bar sat.
+    if (candleScenarioRef.current) closeCandleScenario();
     setCandleScenario(
       createCandleScenario(
         {
