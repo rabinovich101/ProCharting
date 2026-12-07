@@ -25,6 +25,15 @@ sync. Paths are relative to `app/procharts/`, except `infra/`, `scripts/` and `d
 - `public.chart_layouts` (migrations 001, 012): owner RLS; opaque `jsonb` `snapshot` so UI settings
   need no columns; never candles or live data; names non-blank, at most 120 chars. See
   [sync](#account-sync-publicchart_layouts).
+- `public.chart_alerts`, `public.chart_alert_events`, `public.chart_alert_email_outbox` (055):
+  account storage for chart alerts, not yet read by the app (`docs/plans/email-alerts.md`).
+  Owners write only the browser's columns of `chart_alerts` (column grants) and tombstone instead
+  of deleting. A `before` trigger refuses a write older than the stored `client_updated_at`, caps
+  100 live alerts per user (both `PT409`, HTTP 409 through PostgREST), and resets trigger state
+  when the evaluation settings change. Triggers are recorded only by
+  `claim_chart_alert_trigger()` (`SECURITY DEFINER`): one `UPDATE` applies `once` and the 60 s
+  throttle, the winner writes the event and, with email on, an outbox row. Events are owner
+  read and delete; the outbox is service role only.
 - `public.user_profiles` (002): one own-row RLS row per `auth.users` row (insert trigger, cascade).
 - `public.user_session_activity` (003): admin telemetry, no client grants, written only by
   `/api/user-tracking` with the service-role key after bearer validation; device markers only as an

@@ -20827,3 +20827,31 @@ Request: what needs to be set up so alerts can be sent by email; then "write the
 - **Limits.** Indicator conditions stay browser-only until phase 2; the server's 15 s poll can
   miss a crossing that reverses inside one cycle. Browser verification does not apply to a
   docs-only change.
+
+# Email alerts, workstream A: storage (2026-12-07)
+
+Request: "Yes, start" the email-alerts plan (`docs/plans/email-alerts.md`).
+
+- [x] Migration `055_chart_alerts.sql`: `chart_alerts`, `chart_alert_events`,
+      `chart_alert_email_outbox`, the write trigger and `claim_chart_alert_trigger()`
+- [x] `infra/supabase/tests/055_chart_alerts.test.sql`, wired into
+      `scripts/tests/supabase-migrations.test.sh`
+- [x] accounts-and-auth.md Schema and RLS; the plan's workstream A updated to what was built
+
+## Review
+
+- **What it is.** Tables only; the app and the service do not read them yet, so nothing changes
+  for users. The browser keeps owning alerts in localStorage until workstream B.
+- **Changes from the plan.** A `before update` trigger replaced the planned
+  `update_chart_alert()` function, so the browser writes alerts with plain upserts. The outbox
+  carries render inputs, not bodies, so the browser never supplies email content; the sender
+  renders and stores the email before its first attempt. No `expires_at` or
+  `last_condition_met` columns: expiry is in the definition, and the browser's evaluation loop
+  never reads `lastConditionMet`.
+- **Verification.** The test applies the migration twice on `postgres:15-alpine` (tmpfs; the
+  local Docker disk is full) and checks grants, RLS, the stale-write and 100-alert refusals,
+  `once`, the 60 s throttle, browser versus server source, email off and unsubscribed, the
+  reset rule, Clear log keeping queued email, and pruning to 500. Seven deliberate faults in the
+  migration each failed it. Not run against the Supabase image or through PostgREST; the PT409
+  to HTTP 409 mapping is from PostgREST's docs. No browser change, so browser verification does
+  not apply.
