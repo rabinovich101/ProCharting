@@ -302,9 +302,13 @@ test('workflow isolates PR tests and fixes monitoring to the separate runner VM 
     /SCANNER_MONITOR_ASSIGNEE: \$\{\{ vars.SCANNER_MONITOR_ASSIGNEE \|\| github.repository_owner \}\}/,
   );
   assert.match(workflow, /^\s+- '\.github\/workflows\/report-observability\.yml'$/m);
+  assert.match(
+    workflow,
+    /\n  test:\n\s+if: github.event_name == 'pull_request'\n(?:\s+#.*\n)*\s+runs-on: \$\{\{ github\.event_name == 'pull_request' && github\.event\.pull_request\.head\.repo\.full_name != github\.repository && 'ubuntu-latest' \|\| 'procharts-ci' \}\}\n/,
+  );
 });
 
-test('health reporter spends no hosted job on a healthy or superseded monitor run', async () => {
+test('health reporter runs on VM 104 and skips a healthy or superseded monitor run', async () => {
   const reporter = await readFile(
     new URL('../../.github/workflows/report-observability.yml', import.meta.url),
     'utf8',
@@ -317,7 +321,8 @@ test('health reporter spends no hosted job on a healthy or superseded monitor ru
       "(github.event.workflow_run.conclusion != 'success' && " +
       "github.event.workflow_run.conclusion != 'cancelled')",
   );
-  assert.match(reporter, /runs-on: ubuntu-latest/);
+  assert.match(reporter, /\n    runs-on: procharts-ci\n/);
+  assert.doesNotMatch(reporter, /ubuntu-latest/);
 });
 
 const dispatchRuns = (createdAt) => ({

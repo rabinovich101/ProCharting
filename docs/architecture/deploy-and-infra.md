@@ -64,6 +64,20 @@ Secret `CI_RUNNER_BUDGET_TOKEN` (fine-grained: account Plan read, repository Var
 the `gha` account with CI jobs, whenever VM 104 is rebuilt. Without it `CI_RUNNER` stays put and
 the job fails while hosted; the fallback is `gh variable set CI_RUNNER --body self-hosted`.
 
+`CI_RUNNER_MODE` is `self-hosted` since 2026-12-07. The account's 2,000 included minutes for
+December 2026 were used by 2026-12-04, by this repository's hosted CI on Dec 1-2 and by the
+account's other private repository. GitHub then refused every hosted job, with the annotation "The
+job was not started because recent account payments have failed or your spending limit needs to be
+increased." In `auto` mode the monitor moves CI back to hosted runners on the 1st of each month;
+`gh variable set CI_RUNNER_MODE --body auto` restores that. In pinned mode the script reads no usage.
+
+Outside `ci.yml`, `report-observability.yml`'s `report` job and the `monitor` and pull-request
+`test` jobs of `scanner-availability.yml` and `domain-registration.yml` run on `procharts-ci`. The
+two `test` jobs use the `changes` job's fork condition. What still resolves to `ubuntu-latest`:
+every job of a fork PR (CI and the two `test` jobs), Deploy Kubernetes and Publish Kubernetes
+Images (see GitHub Actions runner isolation). The two Kubernetes workflows cannot start while the
+account's included minutes are used.
+
 ## GitHub Actions runner isolation
 
 Proxmox VM 104 (`procharts-ci`) is the build boundary: 4 GB usable RAM, no application data, the
@@ -73,6 +87,14 @@ AAAA answers through loopback `dnsmasq`. VM 102 keeps the `procharts-vm` label (
 daily-tail jobs); ordinary CI never schedules there. Kubernetes publication stays GitHub-hosted
 because it verifies provenance with `--deny-self-hosted-runners`, and deployment because it writes
 the production kubeconfig into the job. Procedures: `infra/github-runner/README.md`.
+
+Secret `PROCHARTS_TELEMETRY_TOKEN` reaches VM 104 in the environment of `report-observability.yml`'s
+`report` job and shares the `gha` account with CI jobs, like `CI_RUNNER_BUDGET_TOKEN`; replace it
+whenever VM 104 is rebuilt. The app accepts it as the ingestion bearer of `POST /api/telemetry`
+when it equals `OBSERVABILITY_INGEST_TOKEN` or, if that is unset, SHA-256 of `procharts-telemetry:`
+plus the trimmed admin password (observability.md); in the second form the secret is derived from
+the admin password. In `/api/telemetry` it admits events of the closed schema from the `ci` and
+`mcp-client` sources, rate-limited per minute. It is not a health-read token.
 
 Docker state is disposable per job (test: `scripts/tests/github-runner-cleanup.test.sh`).
 `cleanup.sh` keeps the newest Playwright image via a never-started `procharts-ci.keep` container;
@@ -217,12 +239,14 @@ dispatch"). Limits:
   outage GitHub also sends a "run failed" email about every five minutes, beside the issue.
 - About 288 runs a day appear in the Actions list. On 2026-10-19 a healthy run took 14 s,
   a recovery run 29 s and a failing run 93 s.
-- `report-observability.yml` starts after every monitor run, and its `report` job is
-  GitHub-hosted, billed as a full minute. At 288 runs a day that is about 8,600 minutes a
-  month, against a CI budget of 1,000 (Runner placement). The job is therefore skipped for a
-  Scanner availability run that concluded `success` or `cancelled` (a dispatch superseded
-  while the runner was busy); a failed run is still reported. The skipped reporter runs appear
-  in the Actions list and bill nothing. The health collector needs no success events from the
+- `report-observability.yml` starts after every monitor run. Its `report` job was
+  GitHub-hosted until 2026-12-07 and billed as a full minute: at 288 runs a day about 8,600
+  minutes a month, against a CI budget of 1,000 (Runner placement). That is why the job is
+  skipped for a Scanner availability run that concluded `success` or `cancelled` (a dispatch
+  superseded while the runner was busy). It now runs on `procharts-ci`, and the skip stays
+  because each report would queue a second job on the one runner; a failed run is still
+  reported. The skipped reporter runs appear in the Actions list and start no job. The health
+  collector needs no success events from the
   monitor: its `ci` source goes stale after 48 hours without any workflow event, and CI and
   CI runner events arrive far more often.
 - A stopped timer is reported by the scheduled runs. The timer stayed uninstalled from #660
