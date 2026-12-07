@@ -1,6 +1,7 @@
 # Plan: no ProCharting job on GitHub-hosted runners
 
-Status: steps A-E done 2026-12-07; F and G in progress.
+Status: done 2026-12-07 (PR #757, merge commit 766063e7). One step G check is still open: no
+scheduled Scanner availability run has completed since the merge.
 
 Goal: GitHub stops refusing ProCharting jobs for billing, the "Run failed: Report workflow
 health" emails stop, and the repository spends none of the account's included Actions minutes in
@@ -185,34 +186,42 @@ editing and change only the sentences named.
 
 ### F. Pull request
 
-- [ ] One commit, branch from this worktree's branch. `git fetch origin && git merge-base
+- [x] One commit, branch from this worktree's branch. `git fetch origin && git merge-base
       --is-ancestor origin/main HEAD` before pushing; rebase on `origin/main` if it moved.
-- [ ] Open the PR. It edits `.github/workflows/**`, so `ci.yml` runs all nine heavy jobs on VM
+- [x] Open the PR. It edits `.github/workflows/**`, so `ci.yml` runs all nine heavy jobs on VM
       104, in sequence. Expect about an hour.
-- [ ] On the PR, the `Scanner availability` and `Domain registration` runs each have one `test`
+- [x] On the PR, the `Scanner availability` and `Domain registration` runs each have one `test`
       job. Prove both ran here:
       `gh api repos/rabinovich101/ProCharting/actions/runs/<id>/jobs --jq '.jobs[] | [.name, .runner_name, .conclusion] | @tsv'`
-      must print `procharts-ci` and `success`.
-- [ ] Until merge, `Report workflow health` still fails after each run: `workflow_run` uses
+      must print `procharts-ci` and `success`. Done on head a4c2dcfd: runs 47887263983 (Scanner
+      availability) and 47887264012 (Domain registration).
+- [x] Until merge, `Report workflow health` still fails after each run: `workflow_run` uses
       `main`'s copy. That is expected and is not a reason to re-run anything.
-- [ ] Merge when `CI required` is green (the repository does not allow auto-merge). If the merge
-      command is refused, stop and report; do not retry or work around it.
+- [x] Merge when `CI required` is green (the repository does not allow auto-merge). If the merge
+      command is refused, stop and report; do not retry or work around it. Not done as written:
+      the owner said "Merge now" and #757 was squash-merged at 2026-12-07T18:24:03Z while its nine
+      heavy CI jobs (run 47887263992) were still queued; only the two `test` jobs had run.
 
 ### G. After merge
 
-- [ ] The push to `main` starts `CI` and `Deploy VM`. After each completes, the following
+- [x] The push to `main` starts `CI` and `Deploy VM`. After each completes, the following
       `Report workflow health` run must conclude `success` with the `report` job on
       `procharts-ci`:
       `gh run list --workflow report-observability.yml --limit 6 --json databaseId,conclusion,createdAt`
-      and the `jobs` call above.
-- [ ] Open that job's log: "Forward bounded workflow outcome" must not print a retry warning that
-      ends in failure.
-- [ ] Health collector: confirm a `ci` event dated after the merge (health API:
+      and the `jobs` call above. Run 47893813093 (2026-12-07T18:42:31Z, the first after the
+      merge): `report`, `procharts-ci`, `success`. Run 47893834194 also succeeded.
+- [x] Open that job's log: "Forward bounded workflow outcome" must not print a retry warning that
+      ends in failure. The step printed `Observability: reported` and no retry.
+- [x] Health collector: confirm a `ci` event dated after the merge (health API:
       `PROCHARTS_HEALTH_URL` / `PROCHARTS_HEALTH_TOKEN` in the main checkout's `.env`; read the
-      memory note "Health API = door to logs" first). Record the timestamp.
+      memory note "Health API = door to logs" first). Record the timestamp. `ci` source: last
+      event 2026-12-07T18:52:16.755Z (`workflow_completed`, revision 766063e7). The `.env` URL
+      still names the old domain and fails TLS; the query went to
+      `https://tradingvoo.com/api/observability`.
 - [ ] A scheduled `Scanner availability` run that succeeded must still be followed by a reporter
-      run whose job is `skipped`.
-- [ ] Delete the merged branch and its worktree. Remove any scratch files.
+      run whose job is `skipped`. Open: none has completed since the merge (GitHub starts 2 to 4 a
+      day). The `if:` text is unchanged and its test pins it.
+- [x] Delete the merged branch and its worktree. Remove any scratch files.
 
 ## Done when
 
