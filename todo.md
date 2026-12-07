@@ -20934,3 +20934,41 @@ Request: "merge and continue to part 2" of `docs/plans/email-alerts.md`.
 - **Known limit.** An imported `once` alert that already fired keeps that state in the browser,
   but its account row starts at `trigger_count` 0 (owners cannot write trigger state). Noted for
   workstream C, together with a maximum age for pending outbox rows.
+
+# Email alerts, workstream C: the alerts service (2026-12-07)
+
+Request: "merge and continue to part 3" of `docs/plans/email-alerts.md`.
+
+- [x] `services/alerts`: config, logger, leader (scanner's lock class, own keys), venue routes,
+      candle source, evaluator, sender, email rendering and Resend call, health server, entry
+- [x] `chart-alerts.ts`: no imports (the service imports it); `shouldTriggerChartAlert` takes
+      the alert's time zone
+- [x] Dockerfile; CI job `alerts` (PostgreSQL 15, tests, build, image)
+- [x] `tests/units.test.mts`, `tests/postgres.test.mts`
+- [x] `docs/architecture/alerts.md`, ARCHITECTURE.md, the plan
+
+## Review
+
+- **What it is.** A service that, once deployed, checks every alert that has email on every
+  15 s and emails the owner when it fires. Not deployed: that is workstream E. Nothing can be
+  emailed yet either, because the dialog's email checkbox is still disabled (workstream D).
+- **Design change from the plan.** Candles come from the app's own candle routes, the ones the
+  chart calls, instead of the lake and the exchanges directly. Venue routing, freshness and
+  confirmation then have one owner.
+- **Verification.**
+  - `npm test` in `services/alerts`: 16/16 on `postgres:15-alpine` (tmpfs). A crossing is claimed
+    once as `server` and queues one email; an unconfirmed lake bar keeps the previous value; a
+    weekly schedule fires in Jerusalem's zone and not New York's; a send fails then retries
+    with the identical body and key; skips for an unconfirmed address and an unsubscribed
+    alert; the hourly cap; expiry; a 422 fails at once; the last retry fails.
+  - Three deliberate faults (no previous value, no time zone, no unsubscribe check) each fail
+    it.
+  - The Docker build stage, reproduced in a scratch folder (the local Docker disk is full):
+    `tsc` builds and the compiled shared files import as ES modules. The compiled service ran
+    against that Postgres: it took the lock, ran passes, answered `/health` 200 and logged
+    `leadership_ended` on SIGTERM.
+  - App: `tsc` clean, `test:chart-alerts` 22/22, `test:chart-alert-sync` 11/11.
+- **Not verified.** The image build itself (CI builds it); a real Resend call; the app's candle
+  routes answering the service in production.
+- **Open for D.** The unsubscribe route does not exist yet. An imported `once` alert that already
+  fired has `trigger_count` 0 in the account; D must align it before email can be switched on.
