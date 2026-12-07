@@ -20876,9 +20876,14 @@ sent the "Run failed" emails.
       YAML differs from origin/main only in the three `runs-on` values.
 - [x] E. deploy-and-infra.md, observability.md, infra/github-runner/README.md,
       features/github-actions.md updated; ARCHITECTURE.md rows still correct.
-- [ ] F. PR: both `test` jobs report `procharts-ci`; merged after `CI required`.
-- [ ] G. First `Report workflow health` run on `main` succeeds on `procharts-ci`; `ci` event in the
-      health collector.
+- [x] F. PR #757: both `test` jobs report `procharts-ci` on head a4c2dcfd (runs 47887263983,
+      47887264012). Merged as 766063e7 at 2026-12-07T18:24:03Z on the owner's "Merge now", before
+      the nine heavy CI jobs of run 47887263992 had started.
+- [x] G. First `Report workflow health` run after the merge, 47893813093 (18:42:31Z): `report` on
+      `procharts-ci`, `success`, log `Observability: reported`. Health collector `ci` source: last
+      event 2026-12-07T18:52:16.755Z. No GitHub email since the merge as of 18:41Z.
+- [ ] G, still open: a scheduled Scanner availability run that succeeds must be followed by a
+      reporter run whose job is `skipped`; none has completed since the merge.
 
 ## Review
 
