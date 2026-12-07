@@ -20972,3 +20972,30 @@ Request: "merge and continue to part 3" of `docs/plans/email-alerts.md`.
   routes answering the service in production.
 - **Open for D.** The unsubscribe route does not exist yet. An imported `once` alert that already
   fired has `trigger_count` 0 in the account; D must align it before email can be switched on.
+
+# Email alerts, workstream E: deploy the alerts service (2026-12-07)
+
+Request: "merge and continue to part 5" of `docs/plans/email-alerts.md`.
+
+- [x] `scripts/deploy-alerts.sh`, called from `deploy-vm.sh` after data-quality, failure tolerated
+- [x] `services/alerts/docker-compose.yml`; port 8097
+- [x] Alerts image in `deploy-vm.yml`; old tags pruned with the others
+- [x] `scripts/tests/deploy-alerts.test.sh` in CI; `deploy-vm.test.sh` keeps alerts off
+- [x] `docs/runbooks/alerts-email.md`; alerts.md § Deploy; deploy-and-infra.md; ARCHITECTURE.md
+
+## Review
+
+- **What it is.** Every release now also deploys the alerts service. It is optional: a failed
+  pull, start or health check is reported and the release carries on, and a rollback to a
+  release older than the service leaves its container running.
+- **What the owner must do.** Create the Resend sending key and add two lines to
+  `/etc/procharts/app.env` (`ALERTS_RESEND_API_KEY`, `ALERTS_UNSUBSCRIBE_SECRET`). A read-only
+  ssh check found `app.env` is `root:ooo 0640` and the `ooo` user has no sudo, so this cannot be
+  done from an agent session. The runbook has the commands; the key is read without echo and the
+  secret is generated on the VM.
+- **Decisions.** Port 8097, because observability's container listens on 8096 internally.
+  `ALERTS_APP_URL` is the public origin, as data-quality's quote audit uses it: Caddy is
+  loopback-only and the app slots change names. No Kubernetes manifest.
+- **Verification.** `deploy-alerts.test.sh` (off, healthy, missing runtime, three failed pulls,
+  failed start, failed probe, the call in deploy-vm.sh is tolerated) and `deploy-vm.test.sh` pass
+  locally. Not verified: a real deploy, which runs only after merge.

@@ -30,7 +30,7 @@ builds nothing: CI pushes images to GHCR and `scripts/deploy-vm.sh` releases the
 | Data quality | `services/data-quality` | Audits and repairs lake candles and scanner readiness |
 | Observability | `services/observability` | Private operational checks, incidents, retained logs and bounded client telemetry for Admin Health |
 | Python runner | `services/python-runner` | Sandboxed compiler for the Python strategy beta |
-| Alerts | `services/alerts` | Evaluates account chart alerts with email on and sends their emails; built, not deployed yet |
+| Alerts | `services/alerts` | Evaluates account chart alerts with email on and sends their emails through Resend; optional, deployed by `scripts/deploy-alerts.sh` |
 | Supabase | `infra/supabase` | Self-hosted Auth (GoTrue) and Postgres with RLS; the lake and scanner tables live here too |
 | Redis | `infra/redis`, `app/procharts/lib/redis-cache.ts` | Shared API cache, rate limits, distributed admission; one non-persistent instance both app slots use |
 

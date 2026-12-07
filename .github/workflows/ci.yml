@@ -228,6 +228,7 @@ jobs:
     - name: Test VM deployment and setup gates
       run: |
         bash scripts/tests/deploy-vm.test.sh
+        bash scripts/tests/deploy-alerts.test.sh
         bash scripts/tests/redis-compose.test.sh
         bash scripts/tests/supabase-migrations.test.sh
         bash scripts/tests/supabase-migration-runner.test.sh

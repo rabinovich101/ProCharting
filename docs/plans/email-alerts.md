@@ -225,21 +225,23 @@ routing, freshness and confirmation stay in one place.
       `Email unavailable`). **Alternative email** stays disabled.
 - [ ] Feature map: `.agents/skills/verify-procharting/features/chart.md`, alerts section.
 
-### E. Deploy and operations
+### E. Deploy and operations — built; needs the owner's two secrets
 
-- [ ] `scripts/deploy-vm.sh` block for the alerts service (pull, compose up, health gate,
-      recovery), modelled on data-quality's, plus `scripts/tests/deploy-vm.test.sh`.
-- [ ] `.github/workflows/ci.yml` (tests, image build) and the image publish workflow.
-- [ ] `infra/kubernetes/base/alerts.yaml`, kustomization, service account, network policy (egress:
-      Postgres, market-data, Resend, Binance, Bybit), `scripts/validate-kubernetes.py`.
-- [ ] Observability check: outbox backlog older than 5 minutes, or `failed` rows in the last hour.
-- [ ] Owner runbook `docs/runbooks/alerts-email.md`: the env file, the variables
-      (`ALERTS_RESEND_API_KEY`, `ALERTS_FROM_EMAIL`, `ALERTS_UNSUBSCRIBE_SECRET`,
-      `PROCHARTS_PUBLIC_ORIGIN`, `MARKET_DATA_URL`, database URL), and the exact commands.
-      `ALERTS_UNSUBSCRIBE_SECRET` also goes in `/etc/procharts/app.env`, since the app's
-      unsubscribe route verifies the same token.
-- [ ] `ARCHITECTURE.md` "What runs where" row, a new `docs/architecture/alerts.md`, and its row in
-      the topic table.
+- [x] `scripts/deploy-alerts.sh`, run by `scripts/deploy-vm.sh` after data-quality: pull,
+      `compose up --wait`, `/health`. Optional: a failure is reported and never fails or rolls
+      back a release (an older release has no alerts image). `PROCHARTS_ALERTS_DEPLOY=off` skips
+      it. `scripts/tests/deploy-alerts.test.sh`; `deploy-vm.test.sh` still passes.
+- [x] `services/alerts/docker-compose.yml` (port 8097: observability's container already uses
+      8096 internally) and the image in `.github/workflows/deploy-vm.yml`. The CI job came in C.
+- [x] `docs/runbooks/alerts-email.md`: the Resend key, the two `app.env` lines (root only; the
+      `ooo` user can read `app.env` but not write it, and has no sudo), how to apply and check.
+- [x] `docs/architecture/alerts.md` § Deploy, `deploy-and-infra.md` release sequence,
+      ARCHITECTURE.md.
+- Not done: Kubernetes manifests (that path has never been applied) and an observability check
+  on the outbox backlog.
+- `ALERTS_APP_URL` stays the public origin: Caddy listens on loopback only and the app slots
+  change container names, so there is no stable internal address. One request per distinct
+  series per 15 s pass.
 
 ### F. Verification
 

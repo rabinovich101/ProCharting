@@ -23,6 +23,7 @@ APP_IMAGE_REPO="${PROCHARTS_APP_IMAGE_REPO:-${IMAGE_NAMESPACE}/procharting-app}"
 MARKET_DATA_IMAGE_REPO="${PROCHARTS_MARKET_DATA_IMAGE_REPO:-${IMAGE_NAMESPACE}/procharting-market-data}"
 SCANNER_IMAGE_REPO="${PROCHARTS_SCANNER_IMAGE_REPO:-${IMAGE_NAMESPACE}/procharting-scanner}"
 DATA_QUALITY_IMAGE_REPO="${PROCHARTS_DATA_QUALITY_IMAGE_REPO:-${IMAGE_NAMESPACE}/procharting-data-quality}"
+ALERTS_IMAGE_REPO="${PROCHARTS_ALERTS_IMAGE_REPO:-${IMAGE_NAMESPACE}/procharting-alerts}"
 PYTHON_RUNNER_IMAGE_REPO="${PROCHARTS_PYTHON_RUNNER_IMAGE_REPO:-${IMAGE_NAMESPACE}/procharting-python-runner}"
 BLUE_PORT="${PROCHARTS_BLUE_PORT:-3001}"
 GREEN_PORT="${PROCHARTS_GREEN_PORT:-3002}"
@@ -931,6 +932,7 @@ prune_old_release_images() {
     "$MARKET_DATA_IMAGE_REPO" \
     "$SCANNER_IMAGE_REPO" \
     "$DATA_QUALITY_IMAGE_REPO" \
+    "$ALERTS_IMAGE_REPO" \
     "$PYTHON_RUNNER_IMAGE_REPO"; do
     prune_old_image_tags "$repository"
   done
@@ -2118,6 +2120,15 @@ run_post_market_data_migrations || exit 1
 # probe is only meaningful once that side is up.
 deploy_scanner_service || exit 1
 deploy_data_quality_service || exit 1
+
+# Alerts email is optional, like the collector below: a failure is reported and the release goes
+# on. A release older than the service has no alerts image, so a rollback leaves it running.
+if ! PROCHARTS_IMAGE_TAG="$IMAGE_TAG" \
+  PROCHARTS_ALERTS_IMAGE_REPO="$ALERTS_IMAGE_REPO" \
+  PROCHARTS_PUBLIC_ORIGIN="https://${CADDY_PUBLIC_HOST}" \
+  bash "$ROOT_DIR/scripts/deploy-alerts.sh"; then
+  echo 'Alerts service update unavailable; continuing without it.' >&2
+fi
 
 # Observability must not block product recovery, including rollback to a release predating its
 # image. Failed candidates retain the previous collector and the admin page reports availability.

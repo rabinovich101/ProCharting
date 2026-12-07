@@ -39,7 +39,7 @@ export interface AlertsConfig {
 }
 
 export const readAlertsConfig = (): AlertsConfig => ({
-  port: integer('PORT', 8096, 65535),
+  port: integer('PORT', 8097, 65535),
   databaseUrl: process.env.DATABASE_URL ?? '',
   enabled: process.env.ALERTS_ENABLED !== '0',
   appUrl: httpUrl('ALERTS_APP_URL', 'https://tradingvoo.com'),

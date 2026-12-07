@@ -1,0 +1,47 @@
+services:
+  alerts:
+    build:
+      context: ../..
+      dockerfile: services/alerts/Dockerfile
+    image: ${ALERTS_IMAGE:-procharting-alerts:local}
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:8097/health', { signal: AbortSignal.timeout(2000) }).then((response) => { if (!response.ok) process.exit(1); }).catch(() => process.exit(1));"
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 60s
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '5'
+    ports:
+      - '127.0.0.1:${ALERTS_PORT:-8097}:8097'
+    environment:
+      PORT: '8097'
+      DATABASE_URL: 'postgresql://postgres:${POSTGRES_PASSWORD:?export POSTGRES_PASSWORD from infra/supabase/runtime/.env}@supabase-db:5432/postgres'
+      ALERTS_ENABLED: '${ALERTS_ENABLED:-1}'
+      # The app's candle routes, as the chart calls them. The public origin, as data-quality's
+      # quote audit uses it: Caddy listens on loopback only and the app slots change names.
+      ALERTS_APP_URL: '${ALERTS_APP_URL:-https://tradingvoo.com}'
+      PROCHARTS_PUBLIC_ORIGIN: '${PROCHARTS_PUBLIC_ORIGIN:-https://tradingvoo.com}'
+      ALERTS_POLL_MS: '${ALERTS_POLL_MS:-15000}'
+      ALERTS_MAX_SERIES: '${ALERTS_MAX_SERIES:-200}'
+      ALERTS_RESEND_API_KEY: '${ALERTS_RESEND_API_KEY:-}'
+      ALERTS_FROM_EMAIL: '${ALERTS_FROM_EMAIL:-TradingVoo <alerts@tradingvoo.com>}'
+      ALERTS_UNSUBSCRIBE_SECRET: '${ALERTS_UNSUBSCRIBE_SECRET:-}'
+      ALERTS_EMAILS_PER_HOUR: '${ALERTS_EMAILS_PER_HOUR:-30}'
+      ALERTS_EMAILS_PER_DAY: '${ALERTS_EMAILS_PER_DAY:-200}'
+    networks:
+      - default
+      - supabase
+
+networks:
+  supabase:
+    external: true
+    name: supabase_default

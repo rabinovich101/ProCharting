@@ -40,7 +40,7 @@ WORKDIR /app
 ARG GIT_SHA="0000000000000000000000000000000000000000"
 LABEL org.opencontainers.image.revision="$GIT_SHA"
 ENV NODE_ENV=production
-ENV PORT=8096
+ENV PORT=8097
 
 COPY --from=runtime-deps /app/node_modules ./node_modules
 COPY --from=build /workspace/services/alerts/dist ./dist
@@ -48,6 +48,6 @@ COPY services/alerts/package.json ./
 
 USER node
 
-EXPOSE 8096
+EXPOSE 8097
 
 CMD ["node", "dist/services/alerts/src/index.js"]

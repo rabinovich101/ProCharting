@@ -1,7 +1,7 @@
 # Alerts service (`services/alerts`)
 
-Server-side evaluation of chart alerts that have email on, and the email sender. Built and
-tested; not deployed yet (`docs/plans/email-alerts.md`, workstream E). The browser runtime and
+Server-side evaluation of chart alerts that have email on, and the email sender. Deployed on
+VM 102 by `scripts/deploy-alerts.sh`; setup and checks: `docs/runbooks/alerts-email.md`. The browser runtime and
 account sync are in [chart-controls.md](chart-controls.md#chart-alerts); the tables are in
 [accounts-and-auth.md](accounts-and-auth.md#schema-and-rls).
 
@@ -11,7 +11,8 @@ account sync are in [chart-controls.md](chart-controls.md#chart-alerts); the tab
   alerts' own advisory lock keys (`PRCH`, `ALRT`). A follower serves health only. When the lock
   session is lost the process exits, and the container restart queues it for the lock again.
 - Every `ALERTS_POLL_MS` (15 s) the leader evaluates, then sends.
-- `GET /live`, `GET /health` (a leader must have finished a pass recently), `GET /status`.
+- `GET /live`, `GET /health` (a leader must have finished a pass recently), `GET /status`, on
+  port 8097 (`127.0.0.1:8097` on the VM; observability's container uses 8096 internally).
 
 ## Evaluation (`src/evaluate.ts`, `src/sources.ts`, `src/venues.ts`)
 
@@ -46,6 +47,21 @@ account sync are in [chart-controls.md](chart-controls.md#chart-alerts); the tab
   with `t` the base64url HMAC-SHA256 of `chart-alert-unsubscribe:<alert id>` under
   `ALERTS_UNSUBSCRIBE_SECRET`. The app route that checks it is not built yet.
 - Without `ALERTS_RESEND_API_KEY` and a 32-character `ALERTS_UNSUBSCRIBE_SECRET` nothing is sent.
+
+## Deploy
+
+- `.github/workflows/deploy-vm.yml` builds and pushes `procharting-alerts:sha-<commit>` with the
+  other images. `scripts/deploy-vm.sh` runs `scripts/deploy-alerts.sh` after data-quality: pull,
+  `compose up --wait` (`services/alerts/docker-compose.yml`, on the Supabase network, database
+  password from the Supabase runtime `.env`), `/health`. A failure is reported and never fails or
+  rolls back a release, so a rollback to a release older than the service leaves its container
+  running. `PROCHARTS_ALERTS_DEPLOY=off` skips it.
+- Secrets come from `app.env`, which the deploy exports: `ALERTS_RESEND_API_KEY` and
+  `ALERTS_UNSUBSCRIBE_SECRET` (the app's unsubscribe route reads the same one).
+- `ALERTS_APP_URL` defaults to the public origin: Caddy listens on loopback only and the app
+  slots change container names. Each pass makes one request per distinct series.
+- Kubernetes: not covered. `infra/kubernetes` has no alerts manifest; that path has never been
+  applied.
 
 ## Build and tests
 
