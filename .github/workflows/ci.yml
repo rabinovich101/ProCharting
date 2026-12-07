@@ -40,6 +40,7 @@ jobs:
       kubernetes: ${{ steps.filter.outputs.kubernetes }}
       mobile: ${{ steps.filter.outputs.mobile }}
       migrations: ${{ steps.filter.outputs.migrations }}
+      alerts: ${{ steps.filter.outputs.alerts }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -57,7 +58,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          keys=(packages market_data scanner data_quality app python_runner kubernetes mobile migrations)
+          keys=(packages market_data scanner data_quality app python_runner kubernetes mobile migrations alerts)
 
           run_everything() {
             echo "Running all areas: $1"
@@ -103,6 +104,7 @@ jobs:
             '^(infra/kubernetes/|scripts/validate-kubernetes\.py$|scripts/tests/kubernetes-manifests\.test\.sh$)'
             '^(app/mobile/|app/procharts/(features/auth/lib/|features/financials/(lib/|types\.ts$)|types/|lib/(telemetry-event|financial-number-format)\.ts$|tests/fixtures/financials/)|packages/scanner-core/src/financials/|design/tokens\.css$)'
             '^infra/supabase/migrations/'
+            '^(services/alerts/|services/market-data/src/|services/scanner/src/leader-lock\.ts$|services/graceful-shutdown\.ts$|app/procharts/features/chart/lib/chart-alerts\.ts$|app/procharts/lib/market-breadth\.ts$|infra/supabase/migrations/055_chart_alerts\.sql$|package\.json$|\.dockerignore$)'
           )
 
           echo "Resolved areas:"
@@ -384,6 +386,46 @@ jobs:
         run: npm test && npm run build
       - name: Build production data-quality image
         run: docker build --tag procharting-data-quality:ci -f services/data-quality/Dockerfile .
+
+  alerts:
+    needs: changes
+    if: needs.changes.outputs.alerts == 'true'
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || vars.CI_RUNNER == 'github-hosted') && 'ubuntu-latest' || 'procharts-ci' }}
+    timeout-minutes: 15
+    services:
+      postgres:
+        # Supabase's major version: migration 055 and the claim function run as they would there.
+        image: postgres:15-alpine
+        env:
+          POSTGRES_PASSWORD: alerts-ci
+          POSTGRES_DB: alerts_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      ALERTS_TEST_DATABASE_URL: postgresql://postgres:alerts-ci@127.0.0.1:5432/alerts_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Use Node.js 22
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: services/alerts/package-lock.json
+      - name: Install alerts dependencies
+        working-directory: services/alerts
+        run: npm ci
+      - name: Install shared service type dependencies
+        run: npm ci --prefix services/market-data && npm ci --prefix services/scanner
+      - name: Test and build alerts
+        working-directory: services/alerts
+        run: npm test && npm run build
+      - name: Build production alerts image
+        run: docker build --tag procharting-alerts:ci -f services/alerts/Dockerfile .
 
   admin-security:
     needs: changes
@@ -850,6 +892,7 @@ jobs:
       - market-data
       - scanner
       - data-quality
+      - alerts
       - admin-security
       - app-image
       - python-runner
