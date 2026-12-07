@@ -20800,3 +20800,30 @@ user chose "all three differences, BB only": the layout, two preset captions and
 - **Verification.** `tsc --noEmit` clean. `scanner-filter-presets.test.mts` and `scanner.test.mts`
   pass. `scanner.spec.ts` 117/117 (4.5 min). The Bollinger e2e now also asserts the two captions, the two header comboboxes, no Plot in the
   list, and the Basis / Above or equal / Value / "Enter value" opening.
+
+# Plan: chart alerts by email (2026-12-07)
+
+Request: what needs to be set up so alerts can be sent by email; then "write the plan".
+
+- [x] Map the alert runtime, storage, delivery channels and the evaluation functions
+- [x] Map the price sources a server can read (lake `GET /candles`, crypto kline REST), auth
+      schema, migrations rules and how data-quality is deployed
+- [x] Check Resend's idempotency keys and domain-scoped sending keys (Context7)
+- [x] Write `docs/plans/email-alerts.md`: decisions, owner setup, workstreams A–F with checklists
+
+## Review
+
+- **What it is.** A plan only; no code changed. `docs/plans/email-alerts.md` holds the decisions
+  and one checklist per workstream (storage, app sync, `services/alerts`, unsubscribe and dialog,
+  deploy, verification).
+- **Main decisions.** A new leader-locked `services/alerts` evaluates price and volume alerts by
+  polling the lake and Binance/Bybit; the database owns trigger state through one claim function,
+  so browser and server cannot both fire one trigger; email goes through an outbox with Resend
+  idempotency keys; a separate domain-scoped Resend key; recipients only with
+  `email_confirmed_at`; per-user caps and one-click unsubscribe.
+- **Corrections to the first answer in this session.** The domain is already verified in Resend
+  (auth mail uses it), so the owner step is to confirm it, not add it. The auth mail key must not
+  be reused. Accounts are not OAuth-only: email signup exists and is confirmed by GoTrue.
+- **Limits.** Indicator conditions stay browser-only until phase 2; the server's 15 s poll can
+  miss a crossing that reverses inside one cycle. Browser verification does not apply to a
+  docs-only change.
