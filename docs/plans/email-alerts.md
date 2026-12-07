@@ -1,6 +1,6 @@
 # Plan: chart alerts by email
 
-Status: proposed, not started. Written 2026-12-07.
+Status: workstream A (storage) done; B to F not started. Written 2026-12-07.
 
 Goal: a chart alert with **Send email** on reaches the account's email address when it triggers,
 whether or not a chart tab is open.
@@ -52,20 +52,19 @@ whether or not a chart tab is open.
      cycle. The worker caps distinct lake series per cycle (start at 200) and logs when the cap
      drops a series. This is the same load the SSE relay adds for one open chart.
 4. **The database owns trigger state.** Browser and server both evaluate, but neither writes
-   `trigger_count`, `last_triggered_at` or `last_condition_met` directly. Both call one SQL
-   function, `claim_chart_alert_trigger(alert_id, observed_at, values)`. It applies the `once`
+   `trigger_count` or `last_triggered_at` directly. Both call one SQL function,
+   `claim_chart_alert_trigger(alert_id, alert_name, condition_summary, message)`. It applies the `once`
    rule and the 60 s `every-time` throttle in one conditional `UPDATE ... RETURNING` and inserts an
-   event row when it wins. The browser shows its toast only for a claim it won, or for an event it
+   event row when it wins (built in migration 055; see workstream A). The browser shows its toast only for a claim it won, or for an event it
    reads back. One trigger is one event row, whoever saw it first.
    - Editing an alert's evaluation settings resets its trigger state today
-     (`haveEvaluationSettingsChanged` in `updateAlert`). In the database this is a second function,
-     `update_chart_alert(...)`, which writes the definition and resets the trigger columns in one
-     statement when those settings change.
+     (`haveEvaluationSettingsChanged` in `updateAlert`). In the database a `before update` trigger
+     on `chart_alerts` applies the same rule.
    - The limits the browser enforces today, 100 alerts per user and 500 log entries, now also
      bound the worker's load, so the database enforces them: an insert trigger for alerts and
      pruning of the oldest events.
 5. **Email goes through an outbox.** A won claim on an alert with email on also inserts an outbox
-   row in the same transaction, with the rendered subject and body stored on the row. The sender
+   row in the same transaction. The sender renders the email once and stores it on the row. It
    sends each row through Resend with `Idempotency-Key: alert-event/<event id>`. Resend keeps a key
    for 24 hours, replays only an identical request, and answers 409 to a reuse with a different
    body. Storing the rendered email keeps every retry identical, so a restart or the 08:00 VM
@@ -91,7 +90,7 @@ whether or not a chart tab is open.
     server-owned `email_unsubscribed_at` column that owners cannot write and the sender checks
     before every send. It does not flip `notifications.email`, because sync is last-write-wins on
     `updatedAt` and a stale tab would turn it back on. Turning email on again in the dialog clears
-    the column through `update_chart_alert`. The
+    the column (the same trigger). The
     message (up to 10,000 characters) is HTML-escaped and cut to 2,000 characters in the email,
     with a link to the chart.
 
@@ -109,32 +108,38 @@ whether or not a chart tab is open.
 
 Each workstream is one agent's task list. B, C and D depend on A. E depends on C. F runs last.
 
-### A. Storage (migration 055)
+### A. Storage (migration 055) — done
 
-- [ ] `infra/supabase/migrations/055_chart_alerts.sql`, additive only, safe while the previous
-      release serves:
-  - `public.chart_alerts`: `id uuid`, `user_id`, `client_id` (the browser id), `definition jsonb`
-    (the `ChartAlertDraftV1` fields, validated by the app), `time_zone text`, `email_enabled
-    boolean` (mirrors `notifications.email`, indexed for the worker), `paused`, `expires_at`,
-    `trigger_count`, `last_triggered_at`, `last_condition_met`, `created_at`, `updated_at`,
-    `deleted_at`. Owner RLS. Unique `(user_id, client_id)`, not partial (PostgREST `ON CONFLICT`
-    sends no `WHERE`; see `chart_layouts`, migration 012). `email_unsubscribed_at`. Owners cannot
-    update the trigger columns or `email_unsubscribed_at` directly: column grants, or a trigger
-    that keeps them. At most 100 live alerts per user (insert trigger).
-  - `public.chart_alert_events`: `id`, `alert_id`, `user_id`, `triggered_at`, `source`
-    (`browser` or `server`), `condition_summary`, `message`. Owner `SELECT` and `DELETE` (the
-    alerts page's **Clear log**). No direct inserts. The claim function prunes a user's events
-    beyond the newest 500.
-  - `procharting_internal.chart_alert_email_outbox`: `event_id` primary key, `user_id`,
-    `status` (`pending`, `sent`, `failed`, `capped`, `unsubscribed`), `subject`, `text_body`,
-    `html_body`, `attempts`, `next_attempt_at`, `provider_id`, `last_error`. No client grants.
-  - `claim_chart_alert_trigger(...)`: `SECURITY DEFINER` with a fixed `search_path`; checks that
-    the caller owns the alert (or is the service role); applies decision 4; writes the event and
-    the outbox row.
-  - `update_chart_alert(...)`: writes the definition; resets the trigger columns when evaluation
-    settings change; clears `email_unsubscribed_at` when email is switched on again.
-- [ ] Constraint and RLS checks against a real Postgres (the scanner's tmpfs PG15 recipe).
-- [ ] `docs/architecture/accounts-and-auth.md`, Schema and RLS: the three tables and the function.
+- [x] `infra/supabase/migrations/055_chart_alerts.sql`, additive only:
+  - `public.chart_alerts`: `client_id` (the browser id), `definition jsonb` (the
+    `ChartAlertDraftV1` fields), `time_zone` (validated as an IANA name), `paused`,
+    `client_updated_at` (the browser's `updatedAt`), trigger state (`trigger_count`,
+    `last_triggered_at`), `email_unsubscribed_at`, `email_enabled` (generated from
+    `notifications.email`), `deleted_at`. Owner RLS; unique `(user_id, client_id)`, not partial.
+    Owners may write only the browser's columns (column grants) and cannot hard-delete; they
+    tombstone. Expiry is read from `definition.expiresAt`, so it has no column.
+  - A `before insert or update` trigger: refuses a write older than the stored
+    `client_updated_at` (`PT409`, which PostgREST answers as HTTP 409); enforces 100 live alerts
+    per user (also `PT409`; an upsert of an existing alert does not count); resets trigger state
+    when the evaluation settings change, by the same rule as `haveEvaluationSettingsChanged`;
+    clears `email_unsubscribed_at` when email is switched on again. This replaced the planned
+    `update_chart_alert()` function, so the browser writes alerts with ordinary upserts.
+  - `public.chart_alert_events`: the log. Owner `SELECT` and `DELETE` (**Clear log**), no
+    inserts. The claim function keeps a user's newest 500.
+  - `public.chart_alert_email_outbox`: one row per email, service role only. It carries what the
+    sender needs to render the email (name, symbol, interval, conditions, message), so clearing
+    the log does not cancel it. The sender renders `subject`, `text_body` and `html_body` before
+    its first attempt and stores them; the browser never supplies email content.
+  - `claim_chart_alert_trigger(alert_id, alert_name, condition_summary, message)`: `SECURITY
+    DEFINER`. One `UPDATE ... RETURNING` applies paused, deleted, `once` and the 60 s throttle on
+    the database clock; the winner writes the event and, with email on and no unsubscribe, the
+    outbox row. A signed-in caller claims only its own alerts and is logged as `browser`; a
+    caller with no user id is `server`. Expiry and the weekly schedule stay the caller's checks.
+- [x] `infra/supabase/tests/055_chart_alerts.test.sql`, run by
+      `scripts/tests/supabase-migrations.test.sh` (CI's market-data job). Seven deliberate faults
+      in the migration (throttle, `once`, a column grant, the reset rule, pruning, the limit, the
+      stale-write check) each failed it.
+- [x] `docs/architecture/accounts-and-auth.md`, Schema and RLS.
 
 ### B. App: alerts move from localStorage to the account
 
@@ -173,8 +178,9 @@ Each workstream is one agent's task list. B, C and D depend on A. E depends on C
       claim function.
 - [ ] `sender.ts`: claims `pending` outbox rows with `FOR UPDATE SKIP LOCKED`; applies the caps;
       skips alerts with `email_unsubscribed_at` set; reads the address only when
-      `email_confirmed_at` is set; sends the stored subject and bodies (rendered once at claim
-      time, plain text plus escaped HTML); posts to `https://api.resend.com/emails` with the idempotency key and
+      `email_confirmed_at` is set; renders the subject and bodies (plain text plus escaped HTML)
+      before the first attempt and stores them on the row, so retries send the same request; posts
+      to `https://api.resend.com/emails` with the idempotency key and
       `List-Unsubscribe` and `List-Unsubscribe-Post` headers; retries with backoff and stops after
       5 attempts as `failed`.
 - [ ] Tests: evaluation parity with the browser on recorded bars, claim races (browser and server
