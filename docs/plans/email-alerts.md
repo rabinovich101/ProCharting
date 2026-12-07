@@ -136,23 +136,36 @@ Each workstream is one agent's task list. B, C and D depend on A. E depends on C
 - [ ] Constraint and RLS checks against a real Postgres (the scanner's tmpfs PG15 recipe).
 - [ ] `docs/architecture/accounts-and-auth.md`, Schema and RLS: the three tables and the function.
 
-### B. App: alerts move from localStorage to the account
+### B. App: alerts sync with the account — done
 
-- [ ] `features/chart/lib/chart-alert-sync.ts`: read, upsert and tombstone `chart_alerts` under
-      owner RLS, following `lib/chartLayoutSync.ts` (first read before any upload; last write wins
-      on the alert's `updatedAt`).
-- [ ] `use-chart-alerts.ts`: keep its public shape; replace the localStorage transaction with the
-      sync; trigger through `claim_chart_alert_trigger`; read events back for the log; refetch on
-      focus and every 60 s.
-- [ ] One-time import of an existing `procharting.chart-alerts:v1:<user>` value, keeping its ids
-      as `client_id`. The local value stays for one release after the upload succeeds, because
-      `scripts/rollback-vm.sh` returns to a release that reads only localStorage. A follow-up
-      release removes it.
-- [ ] Store `Intl.DateTimeFormat().resolvedOptions().timeZone` on create and edit.
-- [ ] `chart-alerts.ts`: `isWithinChartAlertSchedule(schedule, now, timeZone)` using `Intl`
-      weekday and minute; unit tests across DST changes and a midnight-wrapping window.
-- [ ] Unit tests: sync merge, import, claim outcomes. E2E: `tests/e2e/chart-alerts*` still pass
-      against a mocked `/rest/v1`.
+The design changed from the first draft: localStorage is not replaced. It stays the working copy
+under the existing cross-tab lock, and the account is a mirror. Alerts keep working when the
+account cannot be reached, and `scripts/rollback-vm.sh` to a release without sync still finds
+every alert.
+
+- [x] `features/chart/lib/chart-alert-sync.ts`: row mapping, `mergeChartAlerts` (last write wins
+      on `updatedAt`; on a tie the later trigger state of the two, so a `once` alert that fired
+      stays fired), `mergeChartAlertLogs`, and the calls: pull, one-row upsert, tombstone, clear
+      log, claim. Sync bookkeeping (unconfirmed deletes) lives under its own localStorage key.
+- [x] `use-chart-alerts.ts`: a sync worker per tab (on load, every 60 s, focus, online, after
+      each mutation). Nothing fires until the first pull settles. Triggers of alerts the account
+      holds go through `claim_chart_alert_trigger`; a refused claim fires nothing. An alert
+      created while the account is reachable waits for its save. When the account cannot be
+      reached, the runtime behaves as before.
+- [x] One-time import: the first successful pull pushes every local alert under its browser id.
+      Nothing is removed from localStorage.
+- [x] `time_zone` is sent with every upsert (`Intl.DateTimeFormat().resolvedOptions()`).
+- [x] `isWithinChartAlertSchedule(schedule, now, timeZone)`; unit tests in winter and summer
+      time and for an unknown zone. The overnight-window logic is the code that was already
+      there.
+- [x] `tests/chart-alert-sync.test.mts` (11 tests, CI unit list) and a new e2e test in
+      `tests/e2e/chart-alerts.spec.ts` against a mocked `/rest/v1`. The other four alert e2e
+      tests run with no account reachable and still pass.
+- Known limit: an imported `once` alert that already fired keeps that state in the browser (the
+  tie rule), but its account row starts at `trigger_count` 0, because owners cannot write trigger
+  state. Workstream C must not send email for such an alert. It can treat a `once` alert whose
+  row has never been claimed but was imported (`created_at` within the first sync) with care, or
+  the import can record the state through a service-side call.
 
 ### C. `services/alerts`
 
@@ -177,6 +190,8 @@ Each workstream is one agent's task list. B, C and D depend on A. E depends on C
       time, plain text plus escaped HTML); posts to `https://api.resend.com/emails` with the idempotency key and
       `List-Unsubscribe` and `List-Unsubscribe-Post` headers; retries with backoff and stops after
       5 attempts as `failed`.
+- [ ] A maximum age for `pending` outbox rows (say 1 hour): a row older than that is marked
+      `skipped`, so the service's first deploy cannot send a backlog.
 - [ ] Tests: evaluation parity with the browser on recorded bars, claim races (browser and server
       at once), restart with pending rows, caps, a 409 and a 5xx from Resend (mocked `fetch`).
 

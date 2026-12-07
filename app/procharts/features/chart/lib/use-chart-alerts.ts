@@ -1,6 +1,20 @@
 'use client';
 
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+
+import {
+  claimChartAlertTrigger,
+  clearChartAlertEvents,
+  mergeChartAlertLogs,
+  mergeChartAlerts,
+  pullChartAlerts,
+  pushChartAlert,
+  readChartAlertSyncState,
+  tombstoneChartAlert,
+  writeChartAlertSyncState,
+  type ChartAlertAccountSnapshot,
+} from './chart-alert-sync.ts';
 
 import {
   CHART_ALERT_EVERY_TIME_THROTTLE_MS,
@@ -29,6 +43,7 @@ import {
 export const CHART_ALERTS_STORAGE_KEY = `procharting.chart-alerts:v${CHART_ALERT_STORAGE_VERSION}`;
 
 const ALERT_TOAST_DURATION_MS = 6_000;
+const ACCOUNT_SYNC_INTERVAL_MS = 60_000;
 const MAX_PENDING_ALERT_TOASTS = CHART_ALERT_MAX_ALERTS;
 const MAX_ALERT_NAME_LENGTH = 240;
 const MAX_ALERT_MESSAGE_LENGTH = 10_000;
@@ -46,6 +61,13 @@ type ChartAlertStorageCommitGuard = () => void;
 type ChartAlertStorageTransactionTask<Result> = (
   assertCanCommit: ChartAlertStorageCommitGuard,
 ) => Promise<Result>;
+/**
+ * Account sync: `off` without a Supabase client; `pending` until the first pull settles, when
+ * evaluation waits so a stale local copy cannot fire an alert the account already fired;
+ * `ready` after a pull succeeds; `offline` while the account cannot be reached, when alerts
+ * run from this browser's copy alone, as they did before account sync.
+ */
+type ChartAlertSyncPhase = 'off' | 'pending' | 'ready' | 'offline';
 type ChartAlertLockManager = {
   request: <Result>(
     name: string,
@@ -477,6 +499,7 @@ const createTriggeredAlert = (
 export const useChartAlerts = (
   userId: string | null,
   snapshots: readonly ChartAlertRuntimeSnapshot[],
+  client: SupabaseClient | null = null,
 ): ChartAlertsRuntime => {
   const emptyStorage = useMemo(createEmptyChartAlertsStorage, []);
   const snapshotsByKey = useMemo(() => mergeChartAlertRuntimeSnapshots(snapshots), [snapshots]);
@@ -505,6 +528,20 @@ export const useChartAlerts = (
   const evaluationTaskRef = useRef<(() => Promise<void>) | null>(null);
   const evaluationRequestedRef = useRef(false);
   const evaluationWorkerRunningRef = useRef(false);
+  const syncPhaseRef = useRef<ChartAlertSyncPhase>('off');
+  /** Browser alert id to `chart_alerts.id`, for the alerts the account holds. */
+  const serverIdsRef = useRef(new Map<string, string>());
+  /** Alerts whose claim the account refused; skipped until the next pull adopts its state. */
+  const claimLostRef = useRef(new Set<string>());
+  const syncTaskRef = useRef<(() => Promise<void>) | null>(null);
+  const syncRequestedRef = useRef(false);
+  const syncWorkerRunningRef = useRef(false);
+  const clearEventsRequestedRef = useRef(false);
+  /**
+   * Alerts saved here while the account is reachable, not yet saved there. They wait, so their
+   * first trigger goes through a claim instead of firing from this browser alone.
+   */
+  const awaitingPushRef = useRef(new Set<string>());
 
   const applyStorage = useCallback((compacted: ReturnType<typeof compactChartAlertsStorage>) => {
     alertsRef.current = compacted.alerts;
@@ -622,6 +659,137 @@ export const useChartAlerts = (
       }
     })();
   }, []);
+
+  const requestAccountSync = useCallback(() => {
+    syncRequestedRef.current = true;
+    if (syncWorkerRunningRef.current) return;
+
+    syncWorkerRunningRef.current = true;
+    void (async () => {
+      try {
+        while (syncRequestedRef.current) {
+          syncRequestedRef.current = false;
+          const task = syncTaskRef.current;
+          if (!task) continue;
+          try {
+            await task();
+          } catch {
+            // A failed sync leaves this browser's copy in charge until the next attempt.
+          }
+        }
+      } finally {
+        syncWorkerRunningRef.current = false;
+      }
+    })();
+  }, []);
+
+  /**
+   * One round trip with the account: send a pending log clear, pull every alert and the
+   * newest log entries, merge them into this browser's copy under the storage lock, then send
+   * pending deletes and every local alert the account lacks or holds an older copy of. The
+   * first run also imports the alerts this browser saved before account sync existed.
+   */
+  const syncWithAccount = useCallback(async (): Promise<void> => {
+    if (!client || userId === null || !isRuntimeActive()) return;
+    const syncUserId = userId;
+    const generation = runtimeGenerationRef.current;
+    const isCurrent = () => generation === runtimeGenerationRef.current && isRuntimeActive();
+    const goOffline = () => {
+      if (!isCurrent()) return;
+      const wasWaiting = syncPhaseRef.current === 'pending' || awaitingPushRef.current.size > 0;
+      syncPhaseRef.current = 'offline';
+      awaitingPushRef.current.clear();
+      if (wasWaiting) requestEvaluation();
+    };
+
+    let snapshot: ChartAlertAccountSnapshot;
+    try {
+      if (clearEventsRequestedRef.current) {
+        clearEventsRequestedRef.current = false;
+        await clearChartAlertEvents(client, syncUserId);
+      }
+      snapshot = await pullChartAlerts(client, syncUserId);
+    } catch {
+      goOffline();
+      return;
+    }
+    if (!isCurrent()) return;
+
+    const merge = await withStorageTransaction(async (assertCanCommit) => {
+      if (!isCurrent()) return null;
+      const currentStorage = readLatestStorage();
+      const syncState = readChartAlertSyncState(syncUserId);
+      const result = mergeChartAlerts({
+        local: currentStorage.alerts,
+        remote: snapshot.alerts,
+        pendingDeletes: syncState.pendingDeletes,
+      });
+      const nextLogs = mergeChartAlertLogs(currentStorage.logs, snapshot.logs);
+      const unchanged =
+        serializeChartAlertsStorage({
+          version: CHART_ALERT_STORAGE_VERSION,
+          alerts: result.alerts,
+          logs: nextLogs,
+        }) === lastStorageValueRef.current;
+      // Rewriting an unchanged copy would reach every other tab as a storage event and reset
+      // its crossing detection, once a minute.
+      if (!unchanged) commitStorage(result.alerts, nextLogs, assertCanCommit);
+
+      const finished = [...result.settledDeletes, ...result.overruledDeletes];
+      if (finished.length > 0) {
+        const pendingDeletes = { ...syncState.pendingDeletes };
+        for (const clientId of finished) delete pendingDeletes[clientId];
+        writeChartAlertSyncState(syncUserId, { pendingDeletes });
+      }
+      return result;
+    });
+    if (!merge || !isCurrent()) return;
+
+    serverIdsRef.current = merge.serverIds;
+    claimLostRef.current.clear();
+    const merged = new Set(merge.alerts.map((alert) => alert.id));
+    for (const alertId of awaitingPushRef.current) {
+      if (!merged.has(alertId)) awaitingPushRef.current.delete(alertId);
+    }
+    const wasPending = syncPhaseRef.current !== 'ready';
+    syncPhaseRef.current = 'ready';
+    if (wasPending) requestEvaluation();
+
+    try {
+      for (const clientId of merge.toTombstone) {
+        const deletedAt = readChartAlertSyncState(syncUserId).pendingDeletes[clientId];
+        if (deletedAt === undefined) continue;
+        await tombstoneChartAlert(client, syncUserId, clientId, deletedAt);
+        if (!isCurrent()) return;
+        const pendingDeletes = { ...readChartAlertSyncState(syncUserId).pendingDeletes };
+        delete pendingDeletes[clientId];
+        writeChartAlertSyncState(syncUserId, { pendingDeletes });
+        serverIdsRef.current.delete(clientId);
+      }
+      for (const alert of merge.toPush) {
+        const saved = await pushChartAlert(client, syncUserId, alert);
+        if (!isCurrent()) return;
+        // A refused save (a newer copy elsewhere, or the account's alert limit) stays local
+        // and is settled by the next pull.
+        if (saved) serverIdsRef.current.set(saved.clientId, saved.serverId);
+        if (awaitingPushRef.current.delete(alert.id)) requestEvaluation();
+      }
+    } catch {
+      goOffline();
+    }
+  }, [
+    client,
+    commitStorage,
+    isRuntimeActive,
+    readLatestStorage,
+    requestEvaluation,
+    userId,
+    withStorageTransaction,
+  ]);
+
+  useEffect(() => {
+    syncTaskRef.current = syncWithAccount;
+  }, [syncWithAccount]);
 
   const resetDeliveries = useCallback(() => {
     for (const controller of webhookControllersRef.current) controller.abort();
@@ -863,6 +1031,11 @@ export const useChartAlerts = (
     logsRef.current = emptyStorage.logs;
     lastStorageValueRef.current = null;
     priorValuesRef.current.clear();
+    syncPhaseRef.current = 'off';
+    serverIdsRef.current = new Map();
+    claimLostRef.current.clear();
+    awaitingPushRef.current.clear();
+    clearEventsRequestedRef.current = false;
     resetDeliveries();
     clearToastQueue();
     setAlerts(emptyStorage.alerts);
@@ -887,11 +1060,25 @@ export const useChartAlerts = (
     logsRef.current = stored.logs;
     activeUserIdRef.current = userId;
     hydratedRef.current = true;
+    syncPhaseRef.current = client ? 'pending' : 'off';
     setAlerts(stored.alerts);
     setLogs(stored.logs);
     setHydratedUserId(userId);
     setHydrated(true);
-  }, [clearToastQueue, emptyStorage.alerts, emptyStorage.logs, resetDeliveries, userId]);
+  }, [client, clearToastQueue, emptyStorage.alerts, emptyStorage.logs, resetDeliveries, userId]);
+
+  useEffect(() => {
+    if (!runtimeHydrated || !client) return;
+    requestAccountSync();
+    const timer = window.setInterval(requestAccountSync, ACCOUNT_SYNC_INTERVAL_MS);
+    window.addEventListener('focus', requestAccountSync);
+    window.addEventListener('online', requestAccountSync);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', requestAccountSync);
+      window.removeEventListener('online', requestAccountSync);
+    };
+  }, [client, requestAccountSync, runtimeHydrated]);
 
   useEffect(() => {
     if (!runtimeHydrated || userId === null) return;
@@ -974,6 +1161,8 @@ export const useChartAlerts = (
     const generation = runtimeGenerationRef.current;
     const evaluateLatestSnapshots = async () => {
       if (generation !== runtimeGenerationRef.current || !isRuntimeActive()) return;
+      // The first pull settles before anything fires; its end requests an evaluation.
+      if (syncPhaseRef.current === 'pending') return;
 
       await withStorageTransaction(async (assertCanCommit) => {
         if (generation !== runtimeGenerationRef.current || !isRuntimeActive()) return;
@@ -982,13 +1171,14 @@ export const useChartAlerts = (
         const currentSnapshotsByKey = snapshotsByKeyRef.current;
         const now = Date.now();
         const observedAlertIds = new Set<string>();
-        const triggeredAlerts: TriggeredAlert[] = [];
-        let nextAlerts: ChartAlert[] | null = null;
+        const candidates: { index: number; next: ChartAlert; triggered: TriggeredAlert }[] = [];
         currentStorage.alerts.forEach((alert, index) => {
           if (
             alert.paused ||
             isChartAlertExpired(alert.expiresAt, now) ||
-            (alert.trigger === 'once' && alert.triggerCount > 0)
+            (alert.trigger === 'once' && alert.triggerCount > 0) ||
+            claimLostRef.current.has(alert.id) ||
+            awaitingPushRef.current.has(alert.id)
           ) {
             priorValuesRef.current.delete(alert.id);
             return;
@@ -1015,20 +1205,19 @@ export const useChartAlerts = (
           const evaluation = evaluateChartAlert(alert, evaluationFrame);
           if (!shouldTriggerChartAlert(alert, evaluation, now)) return;
 
-          const nextAlert = validateAlert({
-            ...alert,
-            lastTriggeredAt: now,
-            triggerCount: Math.min(Number.MAX_SAFE_INTEGER, alert.triggerCount + 1),
-          });
-          nextAlerts ??= [...currentStorage.alerts];
-          nextAlerts[index] = nextAlert;
-          triggeredAlerts.push(
-            createTriggeredAlert(
+          candidates.push({
+            index,
+            next: validateAlert({
+              ...alert,
+              lastTriggeredAt: now,
+              triggerCount: Math.min(Number.MAX_SAFE_INTEGER, alert.triggerCount + 1),
+            }),
+            triggered: createTriggeredAlert(
               alert,
               { ...resolvedSnapshot, previous: evaluationFrame.previous },
               now,
             ),
-          );
+          });
         });
 
         for (const alertId of priorValuesRef.current.keys()) {
@@ -1040,6 +1229,41 @@ export const useChartAlerts = (
           priorValuesRef.current.delete(oldestAlertId);
         }
 
+        if (candidates.length === 0) return;
+
+        // An alert the account holds fires only if the account records the trigger, so a
+        // second tab, another device or the alerts service cannot fire it twice. When the
+        // account cannot be reached, the trigger fires from this browser alone, as before.
+        const canClaim = client !== null && syncPhaseRef.current === 'ready';
+        const claims = await Promise.allSettled(
+          candidates.map(({ triggered }) => {
+            const serverId = serverIdsRef.current.get(triggered.alertBeforeTrigger.id);
+            return canClaim && client && serverId
+              ? claimChartAlertTrigger(client, serverId, triggered.log)
+              : Promise.reject(new Error('Not held by the account.'));
+          }),
+        );
+        if (generation !== runtimeGenerationRef.current || !isRuntimeActive()) return;
+
+        const triggeredAlerts: TriggeredAlert[] = [];
+        let nextAlerts: ChartAlert[] | null = null;
+        let claimLost = false;
+        candidates.forEach(({ index, next, triggered }, candidateIndex) => {
+          const claim = claims[candidateIndex];
+          if (claim?.status === 'fulfilled' && claim.value === null) {
+            claimLost = true;
+            claimLostRef.current.add(triggered.alertBeforeTrigger.id);
+            return;
+          }
+          nextAlerts ??= [...currentStorage.alerts];
+          nextAlerts[index] = next;
+          triggeredAlerts.push(
+            claim?.status === 'fulfilled' && claim.value !== null
+              ? { ...triggered, log: { ...triggered.log, id: claim.value } }
+              : triggered,
+          );
+        });
+        if (claimLost) requestAccountSync();
         if (triggeredAlerts.length === 0) return;
         const nextLogs = [...triggeredAlerts.map(({ log }) => log), ...currentStorage.logs].slice(
           0,
@@ -1066,10 +1290,12 @@ export const useChartAlerts = (
     };
   }, [
     alerts,
+    client,
     commitStorage,
     deliverTriggeredAlert,
     isRuntimeActive,
     readLatestStorage,
+    requestAccountSync,
     requestEvaluation,
     runtimeHydrated,
     snapshotsByKey,
@@ -1100,17 +1326,21 @@ export const useChartAlerts = (
           triggerCount: 0,
         });
         commitStorage([candidate, ...currentStorage.alerts], currentStorage.logs, assertCanCommit);
+        if (client && syncPhaseRef.current === 'ready') awaitingPushRef.current.add(candidate.id);
         return candidate;
       });
+      if (client) requestAccountSync();
       if (alert.notifications.sound.enabled) void enableSound();
       if (alert.notifications.browser) void requestBrowserNotificationPermission();
       return alert;
     },
     [
+      client,
       commitStorage,
       enableSound,
       isRuntimeActive,
       readLatestStorage,
+      requestAccountSync,
       requestBrowserNotificationPermission,
       withStorageTransaction,
     ],
@@ -1158,15 +1388,18 @@ export const useChartAlerts = (
       });
       if (!result) return null;
       const candidate = result;
+      if (client) requestAccountSync();
       if (candidate.notifications.sound.enabled) void enableSound();
       if (candidate.notifications.browser) void requestBrowserNotificationPermission();
       return candidate;
     },
     [
+      client,
       commitStorage,
       enableSound,
       isRuntimeActive,
       readLatestStorage,
+      requestAccountSync,
       requestBrowserNotificationPermission,
       withStorageTransaction,
     ],
@@ -1176,12 +1409,19 @@ export const useChartAlerts = (
     async (alertId: string): Promise<boolean> => {
       if (!isRuntimeActive()) return false;
       try {
-        return await withStorageTransaction(async (assertCanCommit) => {
-          if (!isRuntimeActive()) return false;
+        const deleted = await withStorageTransaction(async (assertCanCommit) => {
+          if (!isRuntimeActive() || userId === null) return false;
           const currentStorage = readLatestStorage();
           const nextAlerts = currentStorage.alerts.filter((alert) => alert.id !== alertId);
           if (nextAlerts.length === currentStorage.alerts.length) return false;
           commitStorage(nextAlerts, currentStorage.logs, assertCanCommit);
+          if (client) {
+            // Recorded before the account hears of it, so a pull cannot bring the alert back.
+            const { pendingDeletes } = readChartAlertSyncState(userId);
+            writeChartAlertSyncState(userId, {
+              pendingDeletes: { ...pendingDeletes, [alertId]: Date.now() },
+            });
+          }
           priorValuesRef.current.delete(alertId);
           pendingToastsRef.current = pendingToastsRef.current.filter(
             (pendingToast) => pendingToast.alertId !== alertId,
@@ -1191,18 +1431,29 @@ export const useChartAlerts = (
           }
           return true;
         });
+        if (deleted && client) requestAccountSync();
+        return deleted;
       } catch {
         return false;
       }
     },
-    [commitStorage, dismissToast, isRuntimeActive, readLatestStorage, withStorageTransaction],
+    [
+      client,
+      commitStorage,
+      dismissToast,
+      isRuntimeActive,
+      readLatestStorage,
+      requestAccountSync,
+      userId,
+      withStorageTransaction,
+    ],
   );
 
   const setAlertPaused = useCallback(
     async (alertId: string, paused: boolean): Promise<boolean> => {
       if (!isRuntimeActive()) return false;
       try {
-        return await withStorageTransaction(async (assertCanCommit) => {
+        const changed = await withStorageTransaction(async (assertCanCommit) => {
           if (!isRuntimeActive()) return false;
           const currentStorage = readLatestStorage();
           const index = currentStorage.alerts.findIndex((alert) => alert.id === alertId);
@@ -1219,11 +1470,20 @@ export const useChartAlerts = (
           priorValuesRef.current.delete(alertId);
           return true;
         });
+        if (changed && client) requestAccountSync();
+        return changed;
       } catch {
         return false;
       }
     },
-    [commitStorage, isRuntimeActive, readLatestStorage, withStorageTransaction],
+    [
+      client,
+      commitStorage,
+      isRuntimeActive,
+      readLatestStorage,
+      requestAccountSync,
+      withStorageTransaction,
+    ],
   );
 
   const pauseAlert = useCallback(
@@ -1243,10 +1503,21 @@ export const useChartAlerts = (
         const currentStorage = readLatestStorage();
         commitStorage(currentStorage.alerts, [], assertCanCommit);
       });
+      if (client) {
+        clearEventsRequestedRef.current = true;
+        requestAccountSync();
+      }
     } catch {
       // The widget displays persistenceError and leaves the current log intact.
     }
-  }, [commitStorage, isRuntimeActive, readLatestStorage, withStorageTransaction]);
+  }, [
+    client,
+    commitStorage,
+    isRuntimeActive,
+    readLatestStorage,
+    requestAccountSync,
+    withStorageTransaction,
+  ]);
 
   const visibleAlerts = runtimeHydrated ? alerts : emptyStorage.alerts;
   const visibleLogs = runtimeHydrated ? logs : emptyStorage.logs;

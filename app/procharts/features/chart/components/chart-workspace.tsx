@@ -5571,7 +5571,8 @@ function ChartWorkspaceContent() {
     // A replayed or what-if bar is not a price the market printed, so it fires nothing.
     isAuthenticated && !replay && !activeCandleScenario
       ? chartAlertSnapshots
-      : EMPTY_CHART_ALERT_SNAPSHOTS
+      : EMPTY_CHART_ALERT_SNAPSHOTS,
+    supabase
   );
   // A render is the coarse "something the canvas draws may have changed" signal. It is
   // deliberately unconditional: the canvas reads a dozen refs that mirror state, and

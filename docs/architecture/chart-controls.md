@@ -492,7 +492,8 @@ draft typing so edits do not repaint the workspace; `WidgetbarAlertsPage` shows 
 and delegates mutations to the runtime.
 
 - `features/chart/lib/chart-alerts.ts`: the pure domain. Up to 10 conditions AND together;
-  repeating alerts fire at most once a minute while true; expiry and schedules use local time.
+  repeating alerts fire at most once a minute while true; expiry and schedules use local time
+  (`isWithinChartAlertSchedule` takes an IANA zone for code that runs outside the browser).
   `resolveChartAlertPlaceholders` replaces only the documented message tokens, in one pass, and
   leaves unknown tokens untouched.
 - `features/chart/lib/use-chart-alerts.ts`: lifecycle and delivery. Key
@@ -513,9 +514,25 @@ and delegates mutations to the runtime.
 - Alerts run only while the chart is open with the source loaded. Replay supplies no snapshots,
   so it fires none, and monitoring restarts from a fresh baseline. Truth flips stay in refs; only
   triggers and mutations persist.
+- Account sync (`features/chart/lib/chart-alert-sync.ts`, tables from migration 055): the
+  localStorage copy stays the working copy, so alerts keep working when the account cannot be
+  reached, and a rollback to a release without sync finds every alert. Sync bookkeeping (deletes
+  the account has not confirmed) lives under `procharting.chart-alerts-sync:v1:user:<id>`, never
+  in the alerts payload, whose parser rejects unknown keys. One worker per tab pulls every alert
+  and the newest 500 events on load, every 60 s, on focus and online, and after each mutation;
+  merges under the storage lock (last write wins on the alert's `updatedAt`; on a tie the later
+  trigger state of the two); then sends pending tombstones and upserts one row per request
+  (`PT409` refusals stay local). The first pull imports alerts saved before sync existed.
+- Triggers of an alert the account holds go through `claim_chart_alert_trigger`: it fires only
+  when the account returns an event id (the Log entry takes that id); a `null` claim fires
+  nothing and the alert is skipped until the next pull adopts the account's trigger state. While
+  the first pull is pending nothing fires; an alert created while the account is reachable waits
+  for its own save, so its first trigger is claimed too. When the account cannot be reached the
+  runtime behaves as before sync. `persistenceError` reports local storage only, never sync.
 - Delivery: toast, Log, browser notifications, sound, and best-effort HTTPS webhooks without
   credentials or referrer, subject to CORS (the editor warns). Notification and sound permission
-  must be requested in the save gesture, before any await. Email is unavailable: it needs a
-  server-side worker that does not exist.
+  must be requested in the save gesture, before any await. Email is unavailable until the alerts
+  service (`docs/plans/email-alerts.md`, workstream C) exists.
 
-Tests: `tests/chart-alerts.test.mts`, `tests/e2e/chart-alerts.spec.ts`.
+Tests: `tests/chart-alerts.test.mts`, `tests/chart-alert-sync.test.mts`,
+`tests/e2e/chart-alerts.spec.ts`.
