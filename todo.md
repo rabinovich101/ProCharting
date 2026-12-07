@@ -842,7 +842,11 @@ needs production access or a live session to confirm.
   logs and record its shape in verify-procharting features/github-actions.md and
   docs/architecture/deploy-and-infra.md ("Runner placement"). Source: CI: GitHub-hosted runners
   until the free minutes run out, then VM 104 (2026-09-28), old log L13865. (unconfirmed: needs a
-  month-end run)
+  month-end run) 2026-12-07: a refused *reporter* job was recorded (Report workflow health run
+  47880590721: `failure`, empty `runner_name`, no steps, label `ubuntu-latest`, billing
+  annotation; features/github-actions.md). No refused CI job was captured, and with
+  `CI_RUNNER_MODE=self-hosted` CI no longer runs hosted, so one appears only if the mode returns
+  to `auto`.
 - [ ] Read-only check that docs/runbooks/postgres-wal-storage.md matches VM 102 (fstab WAL lines,
   Docker drop-in, retained pg_wal directory, retention settings); fix the runbook where it differs.
   Source: PostgreSQL WAL storage runbook (2026-09-28), old log L14515. (unconfirmed: needs VM
@@ -20855,3 +20859,37 @@ Request: "Yes, start" the email-alerts plan (`docs/plans/email-alerts.md`).
   migration each failed it. Not run against the Supabase image or through PostgREST; the PT409
   to HTTP 409 mapping is from PostgREST's docs. No browser change, so browser verification does
   not apply.
+
+# GitHub Actions: no ProCharting job on hosted runners (2026-12-07)
+
+Plan: docs/plans/actions-jobs-on-vm-104.md. GitHub refused every hosted job on the account after
+the December included minutes were used (2026-12-04); the refused `Report workflow health` jobs
+sent the "Run failed" emails.
+
+- [x] A. `CI_RUNNER_MODE=self-hosted`; ci-runner.yml run 47883352221 logged
+      `CI runner: self-hosted (CI_RUNNER_MODE pins self-hosted)` on `procharts-ci`.
+- [x] B. report-observability.yml `report` job on `procharts-ci`; comments rewritten; `if:`
+      unchanged.
+- [x] C. scanner-availability.yml and domain-registration.yml `test` jobs use ci.yml's fork
+      condition.
+- [x] D. Test assertions updated; both node test files and the dispatch shell test pass; parsed
+      YAML differs from origin/main only in the three `runs-on` values.
+- [x] E. deploy-and-infra.md, observability.md, infra/github-runner/README.md,
+      features/github-actions.md updated; ARCHITECTURE.md rows still correct.
+- [ ] F. PR: both `test` jobs report `procharts-ci`; merged after `CI required`.
+- [ ] G. First `Report workflow health` run on `main` succeeds on `procharts-ci`; `ci` event in the
+      health collector.
+
+## Review
+
+- Changed: `runs-on` of three jobs (reporter to `procharts-ci`; two PR `test` jobs to the
+  fork-conditional expression), their test assertions, and the docs above. The reporter's `if:`
+  text, triggers, permissions, timeout and steps are unchanged.
+- Repository setting: `CI_RUNNER_MODE` `auto` -> `self-hosted`. Return to `auto` with
+  `gh variable set CI_RUNNER_MODE --body auto`.
+- Still `ubuntu-latest`: fork PRs, Deploy Kubernetes, Publish Kubernetes Images. The two
+  Kubernetes workflows cannot start until the included minutes reset on 2027-01-01.
+- `PROCHARTS_TELEMETRY_TOKEN` now reaches VM 104 in the reporter's environment; replace it when
+  VM 104 is rebuilt.
+- Not changed: the other private repository's hosted jobs, the uninstalled VM 104 dispatch timer
+  (#751).
