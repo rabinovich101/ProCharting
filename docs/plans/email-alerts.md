@@ -1,6 +1,6 @@
 # Plan: chart alerts by email
 
-Status: workstreams A (storage), B (app sync) and C (alerts service, not deployed) done; D to F not started. Written 2026-12-07.
+Status: A, B and C merged or in review; E (deploy) built, waiting for the owner's two secrets; D (unsubscribe and dialog) built on its own branch, held until E delivers a real email; F not started. Written 2026-12-07.
 
 Goal: a chart alert with **Send email** on reaches the account's email address when it triggers,
 whether or not a chart tab is open.
