@@ -17,7 +17,8 @@ account sync are in [chart-controls.md](chart-controls.md#chart-alerts); the tab
 ## Evaluation (`src/evaluate.ts`, `src/sources.ts`, `src/venues.ts`)
 
 - Reads live, unpaused alerts with `email_enabled` and no `email_unsubscribed_at`.
-- Only price (`price.close`) and volume (`volume`): an alert that reads an indicator line, as a
+- Only price (`price.close`) and volume (`volume`), by `canEmailChartAlertConditions` in
+  `chart-alerts.ts`, which the dialog uses too: an alert that reads an indicator line, as a
   source or as a comparator, is skipped whole. Ratio expressions and market breadth series are
   skipped.
 - Candles come from the app's own candle routes at `ALERTS_APP_URL`, as the chart requests them
@@ -45,7 +46,9 @@ account sync are in [chart-controls.md](chart-controls.md#chart-alerts); the tab
   1, 2, 5 and 10 minutes, then `failed`; any other 4xx fails at once.
 - The unsubscribe link is `<PROCHARTS_PUBLIC_ORIGIN>/api/alerts/unsubscribe?alert=<id>&token=<t>`,
   with `t` the base64url HMAC-SHA256 of `chart-alert-unsubscribe:<alert id>` under
-  `ALERTS_UNSUBSCRIBE_SECRET`. The app route that checks it is not built yet.
+  `ALERTS_UNSUBSCRIBE_SECRET`. The app checks it in `/api/alerts/unsubscribe`
+  (`app/procharts/lib/chart-alert-unsubscribe.ts`); one token value is pinned in both test
+  suites.
 - Without `ALERTS_RESEND_API_KEY` and a 32-character `ALERTS_UNSUBSCRIBE_SECRET` nothing is sent.
 
 ## Deploy

@@ -1025,6 +1025,39 @@ export const formatChartAlertName = (
   sources: readonly ChartAlertSourceV1[] = [],
 ): string => alert.name.trim() || buildDefaultChartAlertName(alert, sources);
 
+/** The chart's ids for a pane's own price and volume, the only values a server can know. */
+export const CHART_ALERT_PRICE_SOURCE_ID = 'price.close';
+export const CHART_ALERT_VOLUME_SOURCE_ID = 'volume';
+const EMAIL_SOURCE_IDS: ReadonlySet<string> = new Set([
+  CHART_ALERT_PRICE_SOURCE_ID,
+  CHART_ALERT_VOLUME_SOURCE_ID,
+]);
+
+/**
+ * Whether email can be sent for these conditions. Emails come from services/alerts, which reads a
+ * bar's price and volume only: an indicator line is computed in the browser from inputs the
+ * account does not store. One condition or comparator that reads an indicator rules email out,
+ * because the server never evaluates part of an alert.
+ */
+export const canEmailChartAlertConditions = (
+  conditions: readonly ChartAlertConditionV1[],
+): boolean =>
+  conditions.length > 0 &&
+  conditions.every((condition) => {
+    if (condition.source.kind === 'indicator' || !EMAIL_SOURCE_IDS.has(condition.source.id)) {
+      return false;
+    }
+    const comparators =
+      condition.kind === 'comparison'
+        ? [condition.comparator]
+        : condition.kind === 'channel'
+          ? [condition.lower, condition.upper]
+          : [];
+    return comparators.every(
+      (comparator) => comparator.kind === 'value' || EMAIL_SOURCE_IDS.has(comparator.sourceId),
+    );
+  });
+
 export const formatChartAlertNotificationSummary = (
   notifications: ChartAlertNotificationsV1,
 ): string => {
@@ -1033,7 +1066,7 @@ export const formatChartAlertNotificationSummary = (
   if (notifications.inApp) enabled.push('Toast');
   if (notifications.sound.enabled) enabled.push('Sound');
   if (notifications.webhookUrl) enabled.push('Webhook');
-  if (notifications.email) enabled.push('Email unavailable');
+  if (notifications.email) enabled.push('Email');
   if (notifications.alternativeEmail) enabled.push('Alternative email unavailable');
   return enabled.length > 0 ? enabled.join(', ') : 'None';
 };
