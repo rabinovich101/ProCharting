@@ -20855,3 +20855,44 @@ Request: "Yes, start" the email-alerts plan (`docs/plans/email-alerts.md`).
   migration each failed it. Not run against the Supabase image or through PostgREST; the PT409
   to HTTP 409 mapping is from PostgREST's docs. No browser change, so browser verification does
   not apply.
+
+# Email alerts, workstream B: chart alerts sync with the account (2026-12-07)
+
+Request: "merge and continue to part 2" of `docs/plans/email-alerts.md`.
+
+- [x] Merge #756 (migration 055) after its CI went green
+- [x] `features/chart/lib/chart-alert-sync.ts`: row mapping, merge rules, pull, upsert,
+      tombstone, clear log, claim
+- [x] `use-chart-alerts.ts`: sync worker, first-pull gate, claims, wait for a new alert's save,
+      pending deletes, clear log
+- [x] `isWithinChartAlertSchedule(schedule, now, timeZone)`
+- [x] `tests/chart-alert-sync.test.mts` (CI unit list); e2e test `syncs alerts ...` in
+      `chart-alerts.spec.ts`
+- [x] chart-controls.md, accounts-and-auth.md, the plan, the feature map
+
+## Review
+
+- **What changed for users.** Signed-in alerts now follow the account across browsers and
+  devices. An alert fires once per trigger across all open tabs and devices: the account records
+  each trigger, and a tab whose claim is refused shows nothing. Email is still unavailable.
+- **Design change from the plan.** localStorage was kept as the working copy instead of being
+  replaced. The account mirrors it. This keeps the existing cross-tab lock, offline use, and
+  rollback (a release without sync still reads every alert), and the four existing alert e2e
+  tests run unchanged with no account reachable.
+- **Found while testing.** A new alert fired locally before its save reached the account, so its
+  first trigger skipped the claim. Fixed: an alert created while the account is reachable waits
+  for its save.
+- **Verification.**
+  - `test:chart-alert-sync` 11/11, `test:chart-alerts` 22/22, `tsc` clean, eslint no new
+    warning.
+  - `chart-alerts.spec.ts` 5/5 (the new test against mocked `/rest/v1` rows, events and the
+    claim RPC). Two deliberate faults (deliver on a refused claim; no wait for a new alert's
+    save) each fail it. The first fault passed the first version of the test, because the toast
+    it produced queued behind another; the test now checks the stored log.
+  - `chart-layout-account-sync.spec.ts` 8/8 (it answers every `/rest/v1` call with `[]`).
+- **Not verified.** Real PostgREST: column-grant upserts, `PT409`, and the embedded
+  `chart_alerts(client_id)` select. The local Docker disk is full, so no Supabase stack ran.
+  Migration 055 reaches production with this deploy; it has not run on the Supabase image.
+- **Known limit.** An imported `once` alert that already fired keeps that state in the browser,
+  but its account row starts at `trigger_count` 0 (owners cannot write trigger state). Noted for
+  workstream C, together with a maximum age for pending outbox rows.
