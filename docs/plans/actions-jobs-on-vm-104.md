@@ -1,6 +1,6 @@
 # Plan: no ProCharting job on GitHub-hosted runners
 
-Status: planned 2026-12-07, not started.
+Status: steps A-E done 2026-12-07; F and G in progress.
 
 Goal: GitHub stops refusing ProCharting jobs for billing, the "Run failed: Report workflow
 health" emails stop, and the repository spends none of the account's included Actions minutes in
@@ -63,8 +63,8 @@ Jobs that still name `ubuntu-latest`:
 
 ### A. Repository variable (no PR needed; CI is already on VM 104)
 
-- [ ] `gh variable set CI_RUNNER_MODE --repo rabinovich101/ProCharting --body self-hosted`
-- [ ] `gh workflow run ci-runner.yml --repo rabinovich101/ProCharting`, wait for the run, then
+- [x] `gh variable set CI_RUNNER_MODE --repo rabinovich101/ProCharting --body self-hosted`
+- [x] `gh workflow run ci-runner.yml --repo rabinovich101/ProCharting`, wait for the run, then
       read its "Choose the runner" log. Expected line:
       `CI runner: self-hosted (CI_RUNNER_MODE pins self-hosted)`. `gh variable list` must show
       `CI_RUNNER=self-hosted`, `CI_RUNNER_MODE=self-hosted`.
@@ -74,7 +74,7 @@ Jobs that still name `ubuntu-latest`:
 Only comments and `runs-on` change. `on:`, `permissions:`, the `if:` expression,
 `timeout-minutes: 2` and every step stay byte-identical.
 
-- [ ] Replace the comment above `if:` with:
+- [x] Replace the comment above `if:` with:
 
   ```yaml
     # A healthy or superseded Scanner availability run is not reported. The VM 104 dispatch
@@ -82,7 +82,7 @@ Only comments and `runs-on` change. `on:`, `permissions:`, the `if:` expression,
     # runner. The health collector needs no success events from the monitor.
   ```
 
-- [ ] Replace `# Never execute code or artifacts from the triggering pull request.` and
+- [x] Replace `# Never execute code or artifacts from the triggering pull request.` and
       `runs-on: ubuntu-latest` with:
 
   ```yaml
@@ -98,7 +98,7 @@ Only comments and `runs-on` change. `on:`, `permissions:`, the `if:` expression,
 
 ### C. `.github/workflows/scanner-availability.yml` and `domain-registration.yml`, job `test`
 
-- [ ] In both files replace the `test` job's `runs-on: ubuntu-latest` with (comment first):
+- [x] In both files replace the `test` job's `runs-on: ubuntu-latest` with (comment first):
 
   ```yaml
     # VM 104 for this repository's pull requests; a fork's code never reaches that guest.
@@ -110,12 +110,12 @@ Only comments and `runs-on` change. `on:`, `permissions:`, the `if:` expression,
 
 ### D. Tests
 
-- [ ] `scripts/tests/scanner-availability-monitor.test.mjs`, test at about line 307:
+- [x] `scripts/tests/scanner-availability-monitor.test.mjs`, test at about line 307:
   - rename to `'health reporter runs on VM 104 and skips a healthy or superseded monitor run'`;
   - replace `assert.match(reporter, /runs-on: ubuntu-latest/);` with
     `assert.match(reporter, /\n    runs-on: procharts-ci\n/);` and
     `assert.doesNotMatch(reporter, /ubuntu-latest/);`.
-- [ ] Same file, in the test that already reads `scanner-availability.yml` into `workflow` (it
+- [x] Same file, in the test that already reads `scanner-availability.yml` into `workflow` (it
       ends at about line 305), add:
 
   ```js
@@ -125,17 +125,17 @@ Only comments and `runs-on` change. `on:`, `permissions:`, the `if:` expression,
   );
   ```
 
-- [ ] `scripts/tests/domain-registration-monitor.test.mjs`, test at about line 510: replace the
+- [x] `scripts/tests/domain-registration-monitor.test.mjs`, test at about line 510: replace the
       `test:` assertion (`.../runs-on: ubuntu-latest/`) with the same regex as above, without the
       leading `\n  ` if the existing assertion has none. Rename the test only if its name states
       a runner for the unit-test job (today it does not).
-- [ ] Run, each file named explicitly (zsh passes an unquoted list variable as one argument):
+- [x] Run, each file named explicitly (zsh passes an unquoted list variable as one argument):
   `node --test scripts/tests/scanner-availability-monitor.test.mjs scripts/tests/domain-registration-monitor.test.mjs`
   and `bash scripts/tests/github-runner-scanner-dispatch.test.sh` (it reads
   `scanner-availability.yml`). All must pass.
-- [ ] Parse the three edited workflows as YAML and confirm, per file, that only `runs-on` of the
+- [x] Parse the three edited workflows as YAML and confirm, per file, that only `runs-on` of the
       named job differs from `origin/main` (compare the parsed objects, not the text).
-- [ ] `grep -rn "ubuntu-latest" .github/workflows` must list only: `ci.yml` (11 fork-conditional
+- [x] `grep -rn "ubuntu-latest" .github/workflows` must list only: `ci.yml` (11 fork-conditional
       expressions), the two new `test` expressions, `deploy-kubernetes.yml` and
       `publish-kubernetes-images.yml`.
 
@@ -144,7 +144,7 @@ Only comments and `runs-on` change. `on:`, `permissions:`, the `if:` expression,
 State what is true after the change; do not narrate the session. Read each passage before
 editing and change only the sentences named.
 
-- [ ] `docs/architecture/deploy-and-infra.md`
+- [x] `docs/architecture/deploy-and-infra.md`
   - "Runner placement": add that `CI_RUNNER_MODE` is `self-hosted` since 2026-12-07 and why (the
     2,000 included minutes were used by 2026-12-04 by this repository's hosted CI and the
     account's other private repository; GitHub then refused every hosted job; quote the
@@ -160,15 +160,15 @@ editing and change only the sentences named.
     `report` job's environment and shares the `gha` account with CI jobs, like
     `CI_RUNNER_BUDGET_TOKEN`; replace it when VM 104 is rebuilt. Say what the token permits only
     after reading `docs/architecture/observability.md` and the ingest route; do not guess.
-- [ ] `docs/architecture/observability.md:253-256`: the reporter's job runs on `procharts-ci`;
+- [x] `docs/architecture/observability.md:253-256`: the reporter's job runs on `procharts-ci`;
       "costs no hosted minutes while healthy" becomes the Decision 2 reason.
-- [ ] `infra/github-runner/README.md`
+- [x] `infra/github-runner/README.md`
   - runner table, `procharts-ci` purpose: add the monitors and the workflow health reporter;
   - "Workflow routing": the same facts as "Runner placement" above, in the README's wording,
     including that `CI_RUNNER_MODE` is pinned and how to return to `auto`;
   - lines 170–172 ("skips its GitHub-hosted job ... bill about 8,600 hosted minutes a month"):
     rewrite to the current reason. The instruction to keep the skip stays.
-- [ ] `.agents/skills/verify-procharting/features/github-actions.md`
+- [x] `.agents/skills/verify-procharting/features/github-actions.md`
   - "Runner placement (GitHub-hosted until the free minutes run out)": retitle to match the
     pinned mode; add the check `gh variable list` shows `CI_RUNNER_MODE=self-hosted` and a CI
     run's jobs all report `procharts-ci`;
@@ -177,8 +177,8 @@ editing and change only the sentences named.
   - Record the refused-job shape observed on 2026-12-07 for run 47880590721, job `report`:
     conclusion `failure`, `runner_name` empty, no steps, label `ubuntu-latest`, the annotation
     above. It was a reporter job, not a CI job; say so.
-- [ ] `ARCHITECTURE.md`: change only if a row's description becomes wrong.
-- [ ] `todo.md`: append a section `# GitHub Actions: no ProCharting job on hosted runners
+- [x] `ARCHITECTURE.md`: change only if a row's description becomes wrong. No row became wrong.
+- [x] `todo.md`: append a section `# GitHub Actions: no ProCharting job on hosted runners
       (2026-12-07)` with this checklist and a `## Review`. In "Deploy, infrastructure and CI
       runners", update the open item about finding a refused hosted CI job at month-end (about
       line 841) with what was observed; leave it open if it still asks for a refused *CI* job.

@@ -251,9 +251,10 @@ Native capture preserves the prior fatal handler. Stdio MCP sends optional heart
 tool outcomes over HTTPS while stdout remains JSON-RPC only. Set `PROCHARTS_TELEMETRY_URL` and
 `PROCHARTS_TELEMETRY_TOKEN` in the MCP client's environment to opt in. CI's workflow completion
 reporter uses the same-named repository variable and secret, reporting workflow/deployment
-outcomes without job-log contents. The reporter checks out trusted default-branch code. It skips
-a Scanner availability run that concluded `success` or `cancelled`, so the five-minute monitor
-costs no hosted minutes while healthy (deploy-and-infra.md, "Scanner availability monitoring").
+outcomes without job-log contents. The reporter's job runs on `procharts-ci` (VM 104) and checks
+out trusted default-branch code. It skips a Scanner availability run that concluded `success` or
+`cancelled`, so the five-minute monitor does not queue a second job per tick on the one runner while
+healthy (deploy-and-infra.md, "Scanner availability monitoring").
 `scripts/report-observability.mjs` handles failures as follows:
 
 - It retries a 5xx or a network failure after 5, 10 and 20 s. That covers the collector gap and

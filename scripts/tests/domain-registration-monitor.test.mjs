@@ -518,7 +518,7 @@ test('workflow runs the monitor on procharts-ci and only the unit test on pull r
   assert.match(workflow, /workflow_dispatch:/);
   assert.match(
     workflow,
-    /test:\n\s+if: github.event_name == 'pull_request'\n\s+runs-on: ubuntu-latest/,
+    /test:\n\s+if: github.event_name == 'pull_request'\n(?:\s+#.*\n)*\s+runs-on: \$\{\{ github\.event_name == 'pull_request' && github\.event\.pull_request\.head\.repo\.full_name != github\.repository && 'ubuntu-latest' \|\| 'procharts-ci' \}\}\n/,
   );
   assert.match(
     workflow,
