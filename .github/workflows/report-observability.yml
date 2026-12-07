@@ -22,13 +22,17 @@ permissions:
 jobs:
   report:
     # A healthy or superseded Scanner availability run is not reported. The VM 104 dispatch
-    # timer makes about 288 of them a day, and each report bills a full GitHub-hosted minute.
+    # timer makes about 288 of them a day, and each report would queue a second job on the one
+    # runner. The health collector needs no success events from the monitor.
     if: >-
       github.event.workflow_run.name != 'Scanner availability' ||
       (github.event.workflow_run.conclusion != 'success' &&
       github.event.workflow_run.conclusion != 'cancelled')
-    # Never execute code or artifacts from the triggering pull request.
-    runs-on: ubuntu-latest
+    # VM 104, not a GitHub-hosted runner: GitHub refuses hosted jobs once the account's included
+    # minutes are used, and this job follows every workflow run. workflow_run runs main's copy
+    # of this file and Checkout selects the default branch, so no pull-request code or artifact
+    # runs here.
+    runs-on: procharts-ci
     timeout-minutes: 2
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

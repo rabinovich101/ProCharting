@@ -73,7 +73,7 @@ Browser navigation alone is not evidence that server cleanup executed. Record
 the real job URL, hook result, and disk measurements in `todo.md`; remove owned
 browser artifacts and installation staging files afterward.
 
-## Runner placement (GitHub-hosted until the free minutes run out)
+## Runner placement (pinned to VM 104 since 2026-12-07)
 
 Entry points: repository **Settings** -> **Secrets and variables** -> **Actions** (`CI_RUNNER`,
 `CI_RUNNER_MODE`, `CI_GITHUB_MINUTES_QUOTA`, `CI_GITHUB_MINUTES_RESERVE`,
@@ -94,12 +94,23 @@ Entry points: repository **Settings** -> **Secrets and variables** -> **Actions*
    usage line and the decision. Without `CI_RUNNER_BUDGET_TOKEN` it must warn and leave
    `CI_RUNNER` alone when that already means VM 104, and fail when `CI_RUNNER` is `github-hosted`.
 
+5. In the pinned mode (`CI_RUNNER_MODE=self-hosted` since 2026-12-07), `gh variable list --repo
+   rabinovich101/ProCharting` shows `CI_RUNNER=self-hosted` and `CI_RUNNER_MODE=self-hosted`, the
+   **Choose the runner** log prints `CI runner: self-hosted (CI_RUNNER_MODE pins self-hosted)`,
+   and every job of a same-repository CI run reports `procharts-ci` in the `jobs` call of step 2.
+
 Steps 2 and 3 were done on PR #542 (run 36409597586): nine heavy jobs on `GitHub Actions N`, the
 two small jobs on `procharts-ci`, and the `python-runner` re-run (attempt 2) on `procharts-ci`.
 
 A refused job cannot be produced on demand without spending the account's included minutes, so
 the refused-job shape (`failure`, no runner, no steps) is covered only by the unit test until the
 first real month-end. When it happens, record the job's annotation text from the monitor log.
+
+Observed on 2026-12-07 for a reporter job, not a CI job: **Report workflow health** run
+47880590721, job `report` (then `ubuntu-latest`), concluded `failure` with an empty `runner_name`,
+no steps, label `ubuntu-latest`, and the annotation "The job was not started because recent
+account payments have failed or your spending limit needs to be increased. Please check the
+'Billing & plans' section in your settings". A refused hosted *CI* job has not been recorded yet.
 
 ## Deploy VM main-only dispatch
 
@@ -167,6 +178,10 @@ Before release, parse the workflow YAML and check these hold:
 - `timeout-minutes` stays at 2 or more, because the reporter's retry schedule is sized to it
   (worst case about 75 s plus about 10 s of setup);
 - the completion trigger invokes `scripts/report-observability.mjs`;
+- the `report` job's `runs-on` is `procharts-ci` (the same test asserts it and that the file has
+  no `ubuntu-latest`). After merge, `gh api repos/rabinovich101/ProCharting/actions/runs/<id>/jobs
+  --jq '.jobs[] | [.name, .runner_name, .conclusion] | @tsv'` on a reporter run prints `report`,
+  `procharts-ci`, `success`;
 - the `report` job's `if` skips a Scanner availability run that concluded `success` or
   `cancelled` and nothing else. `node --test scripts/tests/scanner-availability-monitor.test.mjs`
   pins the expression's exact text, and `scanner-availability.yml`'s PR trigger runs it

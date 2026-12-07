@@ -4,7 +4,7 @@ ProCharts uses two repository-scoped runners. They have distinct labels and trus
 
 | Runner label | Proxmox guest | Purpose |
 | --- | --- | --- |
-| `procharts-ci` | VM 104, `procharts-ci` | Trusted CI and VM release-image builds |
+| `procharts-ci` | VM 104, `procharts-ci` | Trusted CI, VM release-image builds, the scanner and domain monitors, and the workflow health reporter |
 | `procharts-vm` | VM 102, `procharts` | Production deployment and the scheduled market-data tail only |
 
 ## CI guest
@@ -24,6 +24,10 @@ The repository runner is registered with the single custom label `procharts-ci`.
 `.github/workflows/ci.yml` routes pushes and same-repository pull requests to `procharts-ci`. A fork pull request resolves to `ubuntu-latest`, so fork-controlled workflow code never reaches the persistent guest. `.github/workflows/deploy-vm.yml` builds images on `procharts-ci`, then deploys on `procharts-vm` only after the build succeeds.
 
 The nine heavy CI jobs run on `ubuntu-latest` instead while the repository variable `CI_RUNNER` is `github-hosted`. `.github/workflows/ci-runner.yml` runs on `procharts-ci` and sets it: `github-hosted` while the account's included Actions minutes last, `self-hosted` once `CI_GITHUB_MINUTES_QUOTA - CI_GITHUB_MINUTES_RESERVE` are used or GitHub refuses to start a hosted job. It then re-runs the refused run here. `changes`, `ci-required` and the monitor itself always run on `procharts-ci`, so VM 104 must stay online in both modes. `docs/architecture/deploy-and-infra.md` § Runner placement has the full rules.
+
+`CI_RUNNER_MODE` is pinned to `self-hosted` since 2026-12-07, so the heavy jobs stay on VM 104 every month. The account's 2,000 included minutes for December 2026 were used by 2026-12-04, by this repository's hosted CI and the account's other private repository, and GitHub then refused every hosted job ("The job was not started because recent account payments have failed or your spending limit needs to be increased."). To return to minute-based placement, run `gh variable set CI_RUNNER_MODE --repo rabinovich101/ProCharting --body auto` and then `gh workflow run ci-runner.yml --repo rabinovich101/ProCharting`.
+
+Other workflows on `procharts-ci`: `report-observability.yml`'s `report` job, and the `monitor` and pull-request `test` jobs of `scanner-availability.yml` and `domain-registration.yml`. The two `test` jobs use the same fork condition as `ci.yml`. Only fork pull requests, Deploy Kubernetes and Publish Kubernetes Images still resolve to `ubuntu-latest`.
 
 | Setting | Kind | Meaning |
 | --- | --- | --- |
@@ -167,9 +171,9 @@ Create it only when no branch predates the main-only guards of `deploy-vm.yml` (
 `git fetch --prune origin && git branch -r --no-contains 96a9e60f` must print nothing; delete or
 update from `main` any branch it lists.
 
-`report-observability.yml` skips its GitHub-hosted job for a healthy or superseded Scanner
-availability run. Keep that skip while the timer is installed: without it the timer's 288
-runs a day bill about 8,600 hosted minutes a month.
+`report-observability.yml` skips its `procharts-ci` job for a healthy or superseded Scanner
+availability run. Keep that skip while the timer is installed: without it each of the timer's
+288 runs a day queues a second job on this one runner.
 
 From a workstation checkout, copy this directory from `origin/main` to VM 104 and open a
 shell there. The guest agent gives the DHCP address:
