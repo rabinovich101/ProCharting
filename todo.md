@@ -20985,7 +20985,7 @@ Not index problems, not in this change (reported to the owner):
 - [x] F. Migration `057_chart_alert_email_outbox_alert_idx.sql`.
 - [x] G. `infra/supabase/scripts/postgres-memory.sql` + README section (owner-run).
 - [x] H. Docs: `docs/architecture/market-data-lake.md`, `ARCHITECTURE.md` if a row changes.
-- [ ] I. Service tests, lint, typecheck; PR; CI green; merge.
+- [x] I. Service tests, lint, typecheck; PR; CI green; merge.
 - [ ] J. After deploy (parent session, read-only): `last_autoanalyze` set on `market_candles`; the
       chart-read statement's buffers per call fall from ~9.5k to tens; discovery calls per pass
       fall from ~255 to 1; the period check reads ~15 buffers.
@@ -20994,7 +20994,8 @@ Not index problems, not in this change (reported to the owner):
 
 ## Review
 
-Branch `claude/db-audit-fixes-05be0a`. Items A–H as specified; I is ticked when CI is green.
+Branch `claude/db-audit-fixes-05be0a`, PR #761: every CI job green on `19b51363`, merged by hand
+(squash) as `8472e9bf` on 2026-12-08.
 
 - **A.** `selectRangeRows`, `selectLatestCandlesInRange`, `selectBounds`
   (`services/market-data/src/db.ts`): bounds are `(select $4::bigint)` / `(select $5::bigint)`;
