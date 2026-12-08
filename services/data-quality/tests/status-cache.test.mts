@@ -4,12 +4,14 @@ import { test } from 'node:test';
 import type { Db } from '../../market-data/src/db.ts';
 import { createQualityServer, QUALITY_STATUS_TTL_MS, reuseFor } from '../src/server.ts';
 
-test('reuseFor keeps a successful read for the TTL and reads again after it', async () => {
+test('reuseFor keeps a successful read for the TTL and reads again after it', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 0 });
   let reads = 0;
-  const read = reuseFor(30, async () => (reads += 1));
+  const read = reuseFor(1_000, async () => (reads += 1));
   assert.equal(await read(), 1);
+  t.mock.timers.tick(999);
   assert.equal(await read(), 1, 'inside the TTL the first value is reused');
-  await new Promise((resolve) => setTimeout(resolve, 40));
+  t.mock.timers.tick(1);
   assert.equal(await read(), 2, 'after the TTL the source is read again');
 });
 
