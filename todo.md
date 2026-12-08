@@ -20898,3 +20898,83 @@ sent the "Run failed" emails.
   VM 104 is rebuilt.
 - Not changed: the other private repository's hosted jobs, the uninstalled VM 104 dispatch timer
   (#751).
+
+# Database index and query audit (2026-12-08)
+
+Scope: production Postgres `postgres` (30 GB), schemas `public` and `procharting_internal`. Not
+covered: database `_supabase` (7.7 MB, Supabase internal), the `auth`/`storage`/`realtime` schemas
+(Supabase-owned), Redis (non-persistent cache, no indexes). Method: read-only over `ssh procharts`:
+`pg_stat_statements` (counters since 2026-12-05 13:51 UTC, 2.8 days), `pg_stat_user_tables`,
+`pg_stat_user_indexes`, `pg_stats`, and `EXPLAIN (ANALYZE, BUFFERS)` of candidate rewrites.
+
+## Findings
+
+1. **Chart range reads walk the wrong index.** `selectRangeRows`, `selectLatestCandlesInRange` and
+   `selectBounds` (`services/market-data/src/db.ts:880-980`) filter `venue, symbol, interval` and a
+   time range. `market_candles` has never been analyzed since the counters began; the `time`
+   histogram ends at 1791207000000 (2026-10-05). For a range that starts after the histogram, both
+   `market_candles_pk` and `market_candles_venue_interval_time_idx` are estimated at 1 row and cost
+   0.57..8.60, and the planner takes the census index: 129,108 rows filtered to return 6, 10,718
+   buffers, against 10 buffers on the primary key. The census index shows 26.8 billion tuples read
+   in 2.8 days. The chart read statement: 379,867 calls, 24,504 s, 3.6 billion buffers.
+   A range that starts inside the histogram plans on the primary key, so fresh statistics help, but
+   a live tail always starts after the last ANALYZE. Bounds written as `(select $4::bigint)` are
+   unknown at plan time, get the default range estimate, and plan on the primary key (verified on
+   production for all three readers).
+2. **`market_candles` statistics never refresh.** Default autoanalyze needs 7.3M changed rows
+   (10% of 73M); the table changes about 360k rows a day and the counters reset on a crash.
+3. **Weekly/monthly write check cannot use `market_candles_calendar_period_unique`.**
+   `services/market-data/src/db.ts:484-527` compares
+   `date_trunc(case when $3 = '1w' ...)`; the index expression is
+   `date_trunc(case when interval = '1w' ...)`. With the parameter the planner folds the CASE and
+   the expressions differ, so every call reads the whole series by primary key (2,400 rows, 445
+   buffers for AAPL 1w). With `stored.interval` in the CASE it is one index probe per incoming
+   candle (15 buffers). 116,162 calls, 29,952 s.
+4. **Data-quality discovery re-unions five tables per page.** `discoverAuditJobs`
+   (`services/data-quality/src/db.ts:26-80`) runs every 5 minutes and pages 25,695 instruments 100
+   at a time; each page sorts the full five-table union (264,556 rows, ~98k buffers). 204,716
+   calls, 28,598 s, 20 billion buffer hits; the paired insert added 276 rows in that time. The
+   whole list in one statement: 680 ms, 20,566 buffers.
+5. **`chart_alert_email_outbox.alert_id`** is a foreign key with `on delete cascade` and no index
+   (the only unindexed foreign key in `public`).
+6. **Instance memory settings are the image defaults:** `shared_buffers` 128 MB and
+   `effective_cache_size` 128 MB on a 20 GB VM (13 GB page cache). `track_io_timing` is off, so
+   `pg_stat_statements` cannot attribute read time.
+
+Not index problems, not in this change (reported to the owner):
+- The data directory is on `sdb` (1.6 TB, reported rotational): 94% utilised, 46 ms read await,
+  ~100 reads/s, I/O pressure `some` 84%, measured while a one-off universe `1d` tail backfill was
+  running. Four cold page reads took 1.7 s. WAL is already on the SSD volume.
+- Scanner candle tails (61,653 s) and `selectCandleExtremes` (39,324 s) use the primary key
+  correctly; their cost is cold heap reads. Extremes re-read every candle of each symbol on every
+  refresh: a design change (incremental extremes), not an index.
+- Readiness counts over `scanner_metrics.values` (10,680 s) detoast every row's JSONB per call.
+- The open item "Autovacuum never processes `market_candles`" stands (relallvisible 49%).
+- Indexes with 0 scans in 2.8 days (too short a window to drop on): `scanner_metrics_change_idx`,
+  `_close_idx`, `_relative_volume_idx`, `_rsi_idx`; `symbol_directory_industry_idx`,
+  `_sector_idx`, `_name_prefix_idx`; `market_series_revisions_updated_idx` (34 MB for 77k rows, and
+  it makes every revision update non-HOT); `scanner_refresh_queue_claimable_idx`.
+- `scanner_session_bars`: 104 MB heap for 17,181 rows.
+- `market_fetch_windows_provider_recent_idx` is used (`findRecentEmptyWindowCoveringEnd`); keep.
+- User-owned tables (`chart_layouts`, `scanner_presets`, `user_watchlists`,
+  `user_session_activity`, `chart_alerts*`, `proscript_indicators`): every filter column seen in the
+  index list has a matching index; checked by index shape, not by reading every call site.
+
+## Plan
+
+- [ ] A. `services/market-data/src/db.ts`: in `selectRangeRows`, `selectLatestCandlesInRange`,
+      `selectBounds`, write the two time bounds as `(select $4::bigint)` / `(select $5::bigint)`.
+- [ ] B. `services/market-data/src/db.ts:484-527`: stored side of the period match uses
+      `stored.interval` in the CASE, plus `stored.interval in ('1w', '1M')`.
+- [ ] C. Postgres regression test for A and B: the real SQL plans on `market_candles_pk` /
+      `market_candles_calendar_period_unique` for rows inserted after ANALYZE.
+- [ ] D. `services/data-quality/src/db.ts` `discoverAuditJobs`: read the instrument list once per
+      pass, page it in memory.
+- [ ] E. Migration `056_market_candles_autoanalyze.sql`: per-table autoanalyze threshold.
+- [ ] F. Migration `057_chart_alert_email_outbox_alert_idx.sql`.
+- [ ] G. `infra/supabase/scripts/postgres-memory.sql` + README section (owner-run).
+- [ ] H. Docs: `docs/architecture/market-data-lake.md`, `ARCHITECTURE.md` if a row changes.
+- [ ] I. Service tests, lint, typecheck; PR; CI green; merge.
+- [ ] J. After deploy (parent session, read-only): `last_autoanalyze` set on `market_candles`; the
+      chart-read statement's buffers per call fall from ~9.5k to tens; discovery calls per pass
+      fall from ~255 to 1; the period check reads ~15 buffers.
