@@ -20,6 +20,7 @@ not a claim that every ProCharting feature is covered.
 | --- | --- | --- |
 | [Chart and symbol selection](chart.md) | `/`, `/?symbol=...`, Symbol search | `deep-link-symbol.spec.ts`, `stock-symbols.spec.ts`, `market-breadth.spec.ts` |
 | [Number inputs](chart.md#number-inputs) | Indicator settings Inputs/Visibility, drawing settings, chart alert values, backtester Max bars | `undo-redo.spec.ts -g "cleared indicator Length"`, `chart-vwap-settings.spec.ts`, `auto-trend-lines.spec.ts`, `chart-alerts.spec.ts`, `backtester.spec.ts` |
+| [Chart alerts account sync](chart.md#chart-alerts-account-sync) | Signed in: Create alert, Widget bar → Alerts (Alerts and Log tabs), Pause, Delete, Clear log | `chart-alerts.spec.ts -g "syncs alerts"`, `test:chart-alert-sync`, `test:chart-alerts` |
 | [Chart touch navigation bar and reset gesture](chart.md#touch-navigation-bar) | A finger on the chart (phone or tablet), the bottom zoom/scroll/reset bar, two-finger double tap | `mobile-chart-shell.spec.ts`, `test:two-finger-double-tap` |
 | [Watchlists](watchlists.md) | Chart right panel, Add symbol, row remove control, symbol details widget, "Watchlist ⌄" menu (Recently used) | `watchlist-add-symbol.spec.ts`, `watchlist-layout-persistence.spec.ts`, `watchlist-recents.spec.ts`, `stock-symbols.spec.ts`, account-sync suites |
 | [Details performance tiles](watchlists.md#details-performance-tiles) | Chart right panel details, `/?symbol=STOCK:...`, Price / Total switch | `symbol-performance.spec.ts`, `test:widgetbar-performance-format`, `test:asset-details` |

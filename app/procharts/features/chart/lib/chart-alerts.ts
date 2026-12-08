@@ -881,18 +881,61 @@ export const resolveChartAlertExpiry = (
 const previousWeekday = (weekday: number): ChartAlertWeekday =>
   ((weekday + 6) % 7) as ChartAlertWeekday;
 
-/** Weekly schedules use the browser's local weekday/time and an exclusive end minute. */
+const WEEKDAY_BY_SHORT_NAME: Readonly<Record<string, ChartAlertWeekday>> = {
+  Sun: 0,
+  Mon: 1,
+  Tue: 2,
+  Wed: 3,
+  Thu: 4,
+  Fri: 5,
+  Sat: 6,
+};
+
+/** Weekday and minute of the day in an IANA zone; null for an unknown zone. */
+const readZonedWeekdayMinute = (
+  date: Date,
+  timeZone: string,
+): { weekday: ChartAlertWeekday; minute: number } | null => {
+  let parts: Intl.DateTimeFormatPart[];
+  try {
+    parts = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      weekday: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(date);
+  } catch {
+    return null;
+  }
+  const read = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((part) => part.type === type)?.value;
+  const weekday = WEEKDAY_BY_SHORT_NAME[read('weekday') ?? ''];
+  const hour = Number(read('hour'));
+  const minute = Number(read('minute'));
+  if (weekday === undefined || !Number.isInteger(hour) || !Number.isInteger(minute)) return null;
+  return { weekday, minute: hour * 60 + minute };
+};
+
+/**
+ * Weekly schedules are local weekday/time with an exclusive end minute: the browser's own
+ * zone, or `timeZone` (the zone the account stored with the alert) where the code does not
+ * run in the user's browser.
+ */
 export const isWithinChartAlertSchedule = (
   schedule: ChartAlertScheduleV1,
   now = Date.now(),
+  timeZone?: string,
 ): boolean => {
   if (schedule.kind === 'always') return true;
   if (!Number.isFinite(now)) return false;
 
   const date = new Date(now);
   if (!Number.isFinite(date.getTime())) return false;
-  const weekday = date.getDay() as ChartAlertWeekday;
-  const minute = date.getHours() * 60 + date.getMinutes();
+  const zoned = timeZone === undefined ? null : readZonedWeekdayMinute(date, timeZone);
+  if (timeZone !== undefined && !zoned) return false;
+  const weekday = zoned ? zoned.weekday : (date.getDay() as ChartAlertWeekday);
+  const minute = zoned ? zoned.minute : date.getHours() * 60 + date.getMinutes();
   const selectedDays = new Set(schedule.days);
 
   if (schedule.startMinute === schedule.endMinute) return selectedDays.has(weekday);
