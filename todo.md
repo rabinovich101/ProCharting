@@ -21249,6 +21249,71 @@ Request: "merge and continue to part 2" of `docs/plans/email-alerts.md`.
   but its account row starts at `trigger_count` 0 (owners cannot write trigger state). Noted for
   workstream C, together with a maximum age for pending outbox rows.
 
+# Email alerts, workstream C: the alerts service (2026-12-07)
+
+Request: "merge and continue to part 3" of `docs/plans/email-alerts.md`.
+
+- [x] `services/alerts`: config, logger, leader (scanner's lock class, own keys), venue routes,
+      candle source, evaluator, sender, email rendering and Resend call, health server, entry
+- [x] `chart-alerts.ts`: no imports (the service imports it); `shouldTriggerChartAlert` takes
+      the alert's time zone
+- [x] Dockerfile; CI job `alerts` (PostgreSQL 15, tests, build, image)
+- [x] `tests/units.test.mts`, `tests/postgres.test.mts`
+- [x] `docs/architecture/alerts.md`, ARCHITECTURE.md, the plan
+
+## Review
+
+- **What it is.** A service that, once deployed, checks every alert that has email on every
+  15 s and emails the owner when it fires. Not deployed: that is workstream E. Nothing can be
+  emailed yet either, because the dialog's email checkbox is still disabled (workstream D).
+- **Design change from the plan.** Candles come from the app's own candle routes, the ones the
+  chart calls, instead of the lake and the exchanges directly. Venue routing, freshness and
+  confirmation then have one owner.
+- **Verification.**
+  - `npm test` in `services/alerts`: 16/16 on `postgres:15-alpine` (tmpfs). A crossing is claimed
+    once as `server` and queues one email; an unconfirmed lake bar keeps the previous value; a
+    weekly schedule fires in Jerusalem's zone and not New York's; a send fails then retries
+    with the identical body and key; skips for an unconfirmed address and an unsubscribed
+    alert; the hourly cap; expiry; a 422 fails at once; the last retry fails.
+  - Three deliberate faults (no previous value, no time zone, no unsubscribe check) each fail
+    it.
+  - The Docker build stage, reproduced in a scratch folder (the local Docker disk is full):
+    `tsc` builds and the compiled shared files import as ES modules. The compiled service ran
+    against that Postgres: it took the lock, ran passes, answered `/health` 200 and logged
+    `leadership_ended` on SIGTERM.
+  - App: `tsc` clean, `test:chart-alerts` 22/22, `test:chart-alert-sync` 11/11.
+- **Not verified.** The image build itself (CI builds it); a real Resend call; the app's candle
+  routes answering the service in production.
+- **Open for D.** The unsubscribe route does not exist yet. An imported `once` alert that already
+  fired has `trigger_count` 0 in the account; D must align it before email can be switched on.
+
+# Email alerts, workstream E: deploy the alerts service (2026-12-07)
+
+Request: "merge and continue to part 5" of `docs/plans/email-alerts.md`.
+
+- [x] `scripts/deploy-alerts.sh`, called from `deploy-vm.sh` after data-quality, failure tolerated
+- [x] `services/alerts/docker-compose.yml`; port 8097
+- [x] Alerts image in `deploy-vm.yml`; old tags pruned with the others
+- [x] `scripts/tests/deploy-alerts.test.sh` in CI; `deploy-vm.test.sh` keeps alerts off
+- [x] `docs/runbooks/alerts-email.md`; alerts.md § Deploy; deploy-and-infra.md; ARCHITECTURE.md
+
+## Review
+
+- **What it is.** Every release now also deploys the alerts service. It is optional: a failed
+  pull, start or health check is reported and the release carries on, and a rollback to a
+  release older than the service leaves its container running.
+- **What the owner must do.** Create the Resend sending key and add two lines to
+  `/etc/procharts/app.env` (`ALERTS_RESEND_API_KEY`, `ALERTS_UNSUBSCRIBE_SECRET`). A read-only
+  ssh check found `app.env` is `root:ooo 0640` and the `ooo` user has no sudo, so this cannot be
+  done from an agent session. The runbook has the commands; the key is read without echo and the
+  secret is generated on the VM.
+- **Decisions.** Port 8097, because observability's container listens on 8096 internally.
+  `ALERTS_APP_URL` is the public origin, as data-quality's quote audit uses it: Caddy is
+  loopback-only and the app slots change names. No Kubernetes manifest.
+- **Verification.** `deploy-alerts.test.sh` (off, healthy, missing runtime, three failed pulls,
+  failed start, failed probe, the call in deploy-vm.sh is tolerated) and `deploy-vm.test.sh` pass
+  locally. Not verified: a real deploy, which runs only after merge.
+
 # Drop five unusable indexes (2026-12-08)
 
 Target 7 of the lake-writes plan. Production (read-only, 2026-12-08): all five have zero scans

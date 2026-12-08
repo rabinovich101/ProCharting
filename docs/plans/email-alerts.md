@@ -1,6 +1,6 @@
 # Plan: chart alerts by email
 
-Status: workstreams A (storage) and B (app sync) done; C to F not started. Written 2026-12-07.
+Status: A, B and C merged or in review; E (deploy) built, waiting for the owner's two secrets; D (unsubscribe and dialog) built on its own branch, held until E delivers a real email; F not started. Written 2026-12-07.
 
 Goal: a chart alert with **Send email** on reaches the account's email address when it triggers,
 whether or not a chart tab is open.
@@ -172,34 +172,47 @@ every alert.
   row has never been claimed but was imported (`created_at` within the first sync) with care, or
   the import can record the state through a service-side call.
 
-### C. `services/alerts`
+### C. `services/alerts` — done (built and tested; not deployed until E)
 
-- [ ] The image's build context and CI's path filter include
-      `app/procharts/features/chart/lib/chart-alerts.ts` and `features/chart/types/market.ts`,
-      which the service imports.
-- [ ] Layout like `services/data-quality`: `config.ts`, `db.ts`, `logger.ts`, `server.ts`
-      (`/health`, `/ready`), `index.ts`, `Dockerfile`, `docker-compose.yml`, `package.json`,
-      tests.
-- [ ] `leader.ts`: advisory lock leader; a follower only serves health.
-- [ ] `sources.ts`: groups active `email_enabled` alerts by `(venue, symbol, interval)`; lake
-      reads through `MARKET_DATA_URL` with `refreshTail=true`, using only fresh confirmed answers;
-      Binance and Bybit kline REST with a request budget; a cap on distinct series per cycle,
-      logged when hit.
-- [ ] `evaluate.ts`: imports the pure functions from `app/procharts/features/chart/lib/chart-alerts.ts`
-      by relative path; builds `{ current, previous }` the way `chartAlertSnapshots` does for
-      price and volume; skips any alert that references an indicator line (decision 2); calls the
-      claim function.
-- [ ] `sender.ts`: claims `pending` outbox rows with `FOR UPDATE SKIP LOCKED`; applies the caps;
-      skips alerts with `email_unsubscribed_at` set; reads the address only when
-      `email_confirmed_at` is set; renders the subject and bodies (plain text plus escaped HTML)
-      before the first attempt and stores them on the row, so retries send the same request; posts
-      to `https://api.resend.com/emails` with the idempotency key and
-      `List-Unsubscribe` and `List-Unsubscribe-Post` headers; retries with backoff and stops after
-      5 attempts as `failed`.
-- [ ] A maximum age for `pending` outbox rows (say 1 hour): a row older than that is marked
-      `skipped`, so the service's first deploy cannot send a backlog.
-- [ ] Tests: evaluation parity with the browser on recorded bars, claim races (browser and server
-      at once), restart with pending rows, caps, a 409 and a 5xx from Resend (mocked `fetch`).
+What changed from the first draft: candles come from the app's own candle routes (the same ones
+the chart and the mobile app call) instead of the lake and the exchanges directly, so venue
+routing, freshness and confirmation stay in one place.
+
+- [x] Layout like `services/data-quality`: `config.ts`, `logger.ts`, `server.ts` (`/live`,
+      `/health`, `/status`), `index.ts`, `worker.ts`, `Dockerfile`, `package.json`, tests. The
+      Docker build context carries the two shared app files (`chart-alerts.ts`, which now has no
+      imports, and `lib/market-breadth.ts`) without `app/procharts/package.json`, so they compile
+      as ES modules; the build imports the compiled files to prove it.
+- [x] Leader: `ScannerWorkerLeader` from `services/scanner/src/leader-lock.ts` with its own lock
+      keys (`PRCH`, `ALRT`). A follower serves health only; a lost session exits the process.
+- [x] `venues.ts`: chart symbol to app route, a copy of `symbol-venue.ts`'s table (that file
+      imports `@/` aliases). Ratio expressions and market breadth series are skipped.
+- [x] `sources.ts`: `GET <ALERTS_APP_URL><route>?symbol=&interval=&limit=2`; a lake series
+      counts only with `X-Candle-Confirmed: true`, crypto unless it says `false`. Each distinct
+      series is read once a pass; at most `ALERTS_MAX_SERIES` (200) series, logged when hit.
+- [x] `evaluate.ts`: the browser's pure functions by relative path; the previous value is what
+      this process saw on its last pass, so a restart or an edit cannot cross on its first pass,
+      and a pass with no fresh bar keeps the previous value. Weekly schedules use the alert's
+      stored zone (`shouldTriggerChartAlert(..., timeZone)`). Claims through
+      `claim_chart_alert_trigger` with no user id, logged as `server`.
+- [x] `sender.ts` and `email.ts`: leases due rows (`FOR UPDATE SKIP LOCKED`, then outside any
+      transaction); skips an unconfirmed recipient or an unsubscribed alert; caps 30 per hour and
+      200 per day; renders once and stores the email; Resend with
+      `Idempotency-Key: alert-event/<event id>`, `List-Unsubscribe` and
+      `List-Unsubscribe-Post`; retries 409, 429, 5xx and network failures after 1, 2, 5 and 10
+      minutes, then `failed`; any other 4xx fails at once.
+- [x] Pending rows older than `ALERTS_EMAIL_MAX_AGE_MS` (1 hour) become `skipped` /
+      `expired`, every pass, whether or not sending is configured.
+- [x] Without `ALERTS_RESEND_API_KEY` and a 32-character `ALERTS_UNSUBSCRIBE_SECRET` the service
+      evaluates and logs triggers but sends nothing.
+- [x] Tests: `tests/units.test.mts` (routes, parsing, confirmation, the indicator skip, the
+      token, escaping, Resend outcomes) and `tests/postgres.test.mts` against migration 055 on a
+      real PostgreSQL (`ALERTS_TEST_DATABASE_URL`). New CI job `alerts`.
+- Open for D: the unsubscribe link points at `/api/alerts/unsubscribe`, which does not exist
+  yet; nothing can be sent before D, because the email checkbox is still disabled.
+- Open for D: an imported `once` alert that already fired has `trigger_count` 0 in the account.
+  Before the dialog lets email be switched on, D must bring the account's trigger state up to the
+  browser's for such an alert, or the server can fire it again.
 
 ### D. App: unsubscribe and the dialog
 
@@ -212,21 +225,23 @@ every alert.
       `Email unavailable`). **Alternative email** stays disabled.
 - [ ] Feature map: `.agents/skills/verify-procharting/features/chart.md`, alerts section.
 
-### E. Deploy and operations
+### E. Deploy and operations — built; needs the owner's two secrets
 
-- [ ] `scripts/deploy-vm.sh` block for the alerts service (pull, compose up, health gate,
-      recovery), modelled on data-quality's, plus `scripts/tests/deploy-vm.test.sh`.
-- [ ] `.github/workflows/ci.yml` (tests, image build) and the image publish workflow.
-- [ ] `infra/kubernetes/base/alerts.yaml`, kustomization, service account, network policy (egress:
-      Postgres, market-data, Resend, Binance, Bybit), `scripts/validate-kubernetes.py`.
-- [ ] Observability check: outbox backlog older than 5 minutes, or `failed` rows in the last hour.
-- [ ] Owner runbook `docs/runbooks/alerts-email.md`: the env file, the variables
-      (`ALERTS_RESEND_API_KEY`, `ALERTS_FROM_EMAIL`, `ALERTS_UNSUBSCRIBE_SECRET`,
-      `PROCHARTS_PUBLIC_ORIGIN`, `MARKET_DATA_URL`, database URL), and the exact commands.
-      `ALERTS_UNSUBSCRIBE_SECRET` also goes in `/etc/procharts/app.env`, since the app's
-      unsubscribe route verifies the same token.
-- [ ] `ARCHITECTURE.md` "What runs where" row, a new `docs/architecture/alerts.md`, and its row in
-      the topic table.
+- [x] `scripts/deploy-alerts.sh`, run by `scripts/deploy-vm.sh` after data-quality: pull,
+      `compose up --wait`, `/health`. Optional: a failure is reported and never fails or rolls
+      back a release (an older release has no alerts image). `PROCHARTS_ALERTS_DEPLOY=off` skips
+      it. `scripts/tests/deploy-alerts.test.sh`; `deploy-vm.test.sh` still passes.
+- [x] `services/alerts/docker-compose.yml` (port 8097: observability's container already uses
+      8096 internally) and the image in `.github/workflows/deploy-vm.yml`. The CI job came in C.
+- [x] `docs/runbooks/alerts-email.md`: the Resend key, the two `app.env` lines (root only; the
+      `ooo` user can read `app.env` but not write it, and has no sudo), how to apply and check.
+- [x] `docs/architecture/alerts.md` § Deploy, `deploy-and-infra.md` release sequence,
+      ARCHITECTURE.md.
+- Not done: Kubernetes manifests (that path has never been applied) and an observability check
+  on the outbox backlog.
+- `ALERTS_APP_URL` stays the public origin: Caddy listens on loopback only and the app slots
+  change container names, so there is no stable internal address. One request per distinct
+  series per 15 s pass.
 
 ### F. Verification
 

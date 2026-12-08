@@ -185,7 +185,9 @@ guard still runs its own unguarded copy when dispatched, until it is deleted or 
 8. Apply `*.post-market-data.sql`, the phase for repairs that need the new market-data writer. They
    must be replay-safe (an edit, a failed attempt or a forced deploy runs them again) and fail fast
    rather than wait on a draining scanner's lock.
-9. Scanner, then data-quality, each reused when unchanged and healthy. Then the observability
+9. Scanner, then data-quality, each reused when unchanged and healthy. Then the alerts service
+   (`scripts/deploy-alerts.sh`): pull, `compose up --wait`, `/health`; a failure is reported and
+   never fails the deploy ([alerts.md](alerts.md#deploy)). Then the observability
    collector (`scripts/deploy-observability.sh`), reused when its image signature, rendered env,
    run options and network are unchanged and it is healthy and active. Otherwise a passive
    candidate replaces it, and a failed candidate keeps the old collector without failing the

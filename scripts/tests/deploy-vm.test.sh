@@ -2396,6 +2396,7 @@ PYTOKEN
     ENV_FILE="$token_env"
     export DEPLOY_TEST_OBSERVABILITY_CAPTURE="$token_capture"
     export PROCHARTS_OBSERVABILITY_DEPLOY=off
+    export PROCHARTS_ALERTS_DEPLOY=off
     configure_caddy_public_host() { :; }
     ensure_market_data_url_env() { :; }
     ensure_scanner_url_env() { :; }
