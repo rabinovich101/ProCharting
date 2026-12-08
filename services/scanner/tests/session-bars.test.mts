@@ -115,15 +115,17 @@ test('the provider payload keeps valid New York session bars in milliseconds', (
 
 const recordingDb = (failOn?: string) => {
   const statements: string[] = [];
+  const bindings: unknown[][] = [];
   const db: DbQueryExecutor = {
-    query: (async (sql: string) => {
+    query: (async (sql: string, params: unknown[] = []) => {
       statements.push(sql);
+      bindings.push(params);
       if (failOn && sql.includes(failOn)) throw new Error('write failed');
       if (sql.includes('count(*)::int as queued')) return { rows: [{ queued: 0 }], rowCount: 1 };
       return { rows: [], rowCount: 2 };
     }) as never,
   };
-  return { db, statements };
+  return { db, statements, bindings };
 };
 
 test('a refresh stores bars, drops expired ones and queues moved rows, in that order', async () => {
@@ -140,6 +142,45 @@ test('a refresh stores bars, drops expired ones and queues moved rows, in that o
   assert.match(statements[1], /delete from public\.scanner_session_bars/);
   assert.match(statements[2], /count\(\*\)::int as queued/);
   assert.match(statements[3], /insert into public\.scanner_refresh_queue/);
+});
+
+test('a refresh never stores a bar the expiry would delete', async () => {
+  const { db, statements, bindings } = recordingDb();
+  const expiredTime = FRIDAY_NOON - SESSION_BAR_MAX_AGE_MS - 1;
+  await refreshSessionBars(db, {
+    refreshMs: 60_000,
+    timeoutMs: 1_000,
+    refreshPerCycle: 100,
+    fetchBars: async () => [
+      { symbol: 'GONE', ...candle(expiredTime), previousTime: expiredTime - DAY },
+      { symbol: 'AAPL', ...candle(FRIDAY), previousTime: THURSDAY },
+    ],
+    now: () => FRIDAY_NOON,
+  });
+  const upsert = statements.findIndex((sql) =>
+    sql.includes('insert into public.scanner_session_bars'),
+  );
+  assert.notEqual(upsert, -1);
+  assert.deepEqual(bindings[upsert][0], ['AAPL']);
+  assert.deepEqual(bindings[upsert][1], [FRIDAY]);
+});
+
+test('a refresh with only expired bars issues no upsert and still expires and queues', async () => {
+  const { db, statements } = recordingDb();
+  const expiredTime = FRIDAY_NOON - SESSION_BAR_MAX_AGE_MS - 1;
+  const summary = await refreshSessionBars(db, {
+    refreshMs: 60_000,
+    timeoutMs: 1_000,
+    refreshPerCycle: 100,
+    fetchBars: async () => [
+      { symbol: 'GONE', ...candle(expiredTime), previousTime: expiredTime - DAY },
+    ],
+    now: () => FRIDAY_NOON,
+  });
+  assert.equal(summary.written, 0);
+  assert.ok(!statements.some((sql) => sql.includes('insert into public.scanner_session_bars')));
+  assert.ok(statements.some((sql) => sql.includes('delete from public.scanner_session_bars')));
+  assert.ok(statements.some((sql) => sql.includes('insert into public.scanner_refresh_queue')));
 });
 
 test('a failed fetch keeps the stored bars and still queues', async () => {

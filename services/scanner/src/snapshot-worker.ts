@@ -14,7 +14,6 @@ import {
   releaseRefresh,
   selectCandleRevision,
   selectCandleSourceRevisions,
-  selectCandleExtremes,
   selectCandleTails,
   selectFirstDailyCandleTimes,
   selectFirstTradedPeriodBars,
@@ -128,17 +127,22 @@ const isWholeStoredVwapHistory = (
 };
 
 /**
- * All-time extremes come from a read of stored candles, and a folded session bar
- * (`selectCandleTails`) is the tail's last candle without being stored, so it joins them here. A
- * stored last candle is already inside them, which makes this a no-op for every other row.
+ * The highest high and lowest low of a daily tail, which is the whole stored series plus a folded
+ * session bar (`selectCandleTails` with a null limit): the All-time levels. A loop rather than a
+ * spread, because a series holds up to ~15,000 candles. No candles, or a non-finite result, gives
+ * no extremes, so the row's `All` keys are not written.
  */
-const withTailExtremes = (
-  extremes: SeriesExtremes | undefined,
-  last: Candle | undefined,
-): SeriesExtremes | undefined =>
-  extremes && last
-    ? { high: Math.max(extremes.high, last.high), low: Math.min(extremes.low, last.low) }
-    : extremes;
+export const seriesExtremes = (candles: readonly Candle[]): SeriesExtremes | undefined => {
+  if (candles.length === 0) return undefined;
+  let high = -Infinity;
+  let low = Infinity;
+  // Math.max and Math.min carry a NaN through, as SQL's max and min do, so it ends in undefined.
+  for (const candle of candles) {
+    high = Math.max(high, candle.high);
+    low = Math.min(low, candle.low);
+  }
+  return Number.isFinite(high) && Number.isFinite(low) ? { high, low } : undefined;
+};
 
 const chunksOf = <T>(values: readonly T[], size: number): T[][] => {
   const chunks: T[][] = [];
@@ -291,14 +295,12 @@ export const drainSnapshotQueue = async (
         unit.interval,
       );
       signal?.throwIfAborted();
-      // Price-extreme filters always read daily base rows. Aggregating the unused intraday
-      // histories on every refresh adds a full-history read to the hottest queue entries.
-      // A failed read must not release the claim while its sibling queries still occupy the pool.
+      // Price-extreme filters always read daily base rows, so only daily rows carry All-time
+      // extremes. The daily tail is already the whole series, so they come from it and no second
+      // read is made. A failed read must not release the claim while its sibling queries still
+      // occupy the pool.
       const reads = await Promise.allSettled([
         selectCandleTails(db, unit.venue, symbols, unit.interval, unit.interval === '1d' ? null : bars),
-        unit.interval === '1d'
-          ? selectCandleExtremes(db, unit.venue, symbols, unit.interval)
-          : undefined,
         unit.interval === '1h' && unit.venue === 'stocks'
           ? selectScannerUsSessionSymbols(db, symbols)
           : undefined,
@@ -322,12 +324,11 @@ export const drainSnapshotQueue = async (
         return result.value;
       };
       const series = readValue(reads[0]);
-      const allTime = readValue(reads[1]);
-      const usSessionSymbols = readValue(reads[2]);
-      const earningsTimes = readValue(reads[3]);
-      const dailyStarts = readValue(reads[4]);
-      const inceptionMarkers = readValue(reads[5]);
-      const storedFromListing = readValue(reads[6]);
+      const usSessionSymbols = readValue(reads[1]);
+      const earningsTimes = readValue(reads[2]);
+      const dailyStarts = readValue(reads[3]);
+      const inceptionMarkers = readValue(reads[4]);
+      const storedFromListing = readValue(reads[5]);
       signal?.throwIfAborted();
       // The daily series' first stored candle: the unlimited daily tail's own first bar, or the
       // probe a weekly or monthly row makes. A folded session bar is appended, never first.
@@ -381,9 +382,10 @@ export const drainSnapshotQueue = async (
           metricBars: options.bars,
           // A history that may not start at the listing has no All-time extremes. The row then
           // reads as incomplete for an All-time filter, not as a shorter history's levels.
-          extremes: dailyReachesListing
-            ? withTailExtremes(allTime?.get(entry.symbol), entry.candles.at(-1))
-            : undefined,
+          extremes:
+            unit.interval === '1d' && dailyReachesListing
+              ? seriesExtremes(entry.candles)
+              : undefined,
           usSession,
           isCompleteVwapHistory: wholeStored && dailyReachesListing,
           vwapHistoryWaitsOnLake:

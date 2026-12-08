@@ -343,15 +343,19 @@ export interface SessionBarRow extends SessionBar {
 
 /**
  * Stores the bars of symbols the scanner holds a daily `stocks` row for, writing only new and
- * changed bars. The change filter sits in the `select`, as in `upsertFundamentals`: an
- * `on conflict ... where` would still lock and log every unchanged row each minute. Returns the
- * number of bars written.
+ * changed bars that `deleteExpiredSessionBars` would keep at the same `now`. The change filter
+ * sits in the `select`, as in `upsertFundamentals`: an `on conflict ... where` would still lock
+ * and log every unchanged row each minute. Returns the number of bars written.
  */
 export const upsertSessionBars = async (
   db: DbQueryExecutor,
   bars: readonly SessionBarRow[],
+  now: number,
 ): Promise<number> => {
-  if (bars.length === 0) return 0;
+  // A bar the expiry below would delete is never stored: the provider returns the last bar of a
+  // listing that stopped trading, and storing it re-inserts the row the delete has just removed.
+  const storable = bars.filter((bar) => bar.time >= now - SESSION_BAR_MAX_AGE_MS);
+  if (storable.length === 0) return 0;
   const result = await db.query(
     `insert into public.scanner_session_bars as stored
        (symbol, time, previous_time, open, high, low, close, volume, fetched_at)
@@ -381,14 +385,14 @@ export const upsertSessionBars = async (
        volume = excluded.volume,
        fetched_at = excluded.fetched_at`,
     [
-      bars.map((bar) => bar.symbol),
-      bars.map((bar) => bar.time),
-      bars.map((bar) => bar.previousTime),
-      bars.map((bar) => bar.open),
-      bars.map((bar) => bar.high),
-      bars.map((bar) => bar.low),
-      bars.map((bar) => bar.close),
-      bars.map((bar) => bar.volume),
+      storable.map((bar) => bar.symbol),
+      storable.map((bar) => bar.time),
+      storable.map((bar) => bar.previousTime),
+      storable.map((bar) => bar.open),
+      storable.map((bar) => bar.high),
+      storable.map((bar) => bar.low),
+      storable.map((bar) => bar.close),
+      storable.map((bar) => bar.volume),
     ],
   );
   return result.rowCount ?? 0;
@@ -858,37 +862,6 @@ export const enqueueListingDependents = async (
        attempts = 0`,
     [venue, symbols],
   );
-};
-
-/**
- * The whole stored history's extremes for a symbol batch, which is what "All Time" means here:
- * every candle the lake holds for the series. It is a separate read because the snapshot's tail
- * is bounded at `snapshotBars`, and an all-time high computed from that tail would silently be a
- * four-year high instead.
- *
- * One indexed range scan per symbol under the `(venue, symbol, interval, time)` primary key. A
- * symbol with no candles simply has no entry, and its `All` keys are then never written.
- */
-export const selectCandleExtremes = async (
-  db: DbQueryExecutor,
-  venue: Venue,
-  symbols: readonly string[],
-  interval: Interval,
-): Promise<Map<string, { high: number; low: number }>> => {
-  const extremes = new Map<string, { high: number; low: number }>();
-  if (symbols.length === 0) return extremes;
-  const result = await db.query(
-    `select symbol, max(high) as high, min(low) as low
-       from public.market_candles
-      where venue = $1 and symbol = any($2::text[]) and interval = $3
-      group by symbol`,
-    [venue, symbols, interval],
-  );
-  for (const row of result.rows as Array<{ symbol: string; high: number; low: number }>) {
-    if (!Number.isFinite(row.high) || !Number.isFinite(row.low)) continue;
-    extremes.set(row.symbol, { high: row.high, low: row.low });
-  }
-  return extremes;
 };
 
 export interface DailyExtremeRequest {

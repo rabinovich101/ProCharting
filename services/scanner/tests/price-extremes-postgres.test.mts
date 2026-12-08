@@ -9,12 +9,13 @@ import {
   type ScannerExtremePeriod,
 } from '../../../packages/scanner-core/src/index.ts';
 import {
-  selectCandleExtremes,
+  selectCandleTails,
   selectDailyExtremeWindows,
   type DailyExtremeRequest,
   type DbQueryExecutor,
 } from '../src/db.ts';
 import { computeSeriesMetrics } from '../src/metrics.ts';
+import { seriesExtremes } from '../src/snapshot-worker.ts';
 
 const DAY = 86_400_000;
 const AS_OF = Date.UTC(2026, 8, 4, 13, 30);
@@ -58,6 +59,8 @@ test(
       venue text not null, symbol text not null, interval text not null,
       time bigint not null, high double precision not null, low double precision not null,
       volume double precision not null default 0,
+      -- Only so the snapshot worker's tail read (selectCandleTails) runs here for All-time.
+      open double precision not null default 0, close double precision not null default 0,
       primary key (venue, symbol, interval, time)
     )`);
       // The listing-inception marker (migrations 006 and 053) the window read joins for a series
@@ -233,9 +236,9 @@ test(
       await t.test(
         'preset snapshots agree with the SQL calendar windows and all stored history',
         async () => {
-          const allTime = (await selectCandleExtremes(db, 'stocks', ['HISTORY'], '1d')).get(
-            'HISTORY',
-          );
+          // The snapshot worker's All-time levels: the whole daily tail, read with a null limit.
+          const [tail] = await selectCandleTails(db, 'stocks', ['HISTORY'], '1d', null);
+          const allTime = seriesExtremes(tail?.candles ?? []);
           assert.deepEqual(allTime, {
             high: Math.max(...history.map((candle) => candle.high)),
             low: Math.min(...history.map((candle) => candle.low)),

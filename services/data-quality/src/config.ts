@@ -87,6 +87,11 @@ export const config = {
   consistencyAuditMs: integer('DATA_QUALITY_CONSISTENCY_AUDIT_MS', 86_400_000, 604_800_000),
   /** Cadence of the whole-inventory pass; only it can recover an issue the partial pass cannot see. */
   scannerFullAuditMs: integer('DATA_QUALITY_SCANNER_FULL_AUDIT_MS', 3_600_000, 86_400_000),
+  /**
+   * Cadence of the discovery pass over every instrument, the check on the probe the other passes
+   * run. `1` makes every pass a full pass: the kill switch for the probe.
+   */
+  discoveryFullPassMs: integer('DATA_QUALITY_DISCOVERY_FULL_PASS_MS', 86_400_000, 604_800_000),
   alertWebhookUrl: process.env.DATA_QUALITY_ALERT_WEBHOOK_URL?.trim() ?? '',
   alertRepeatMs: integer('DATA_QUALITY_ALERT_REPEAT_MS', 3_600_000, 604_800_000),
   githubRepository:

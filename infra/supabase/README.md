@@ -60,6 +60,26 @@ The previous production values were `wal_compression=off`, `checkpoint_timeout=5
 To roll back, restore those values with `ALTER SYSTEM SET` and call `pg_reload_conf()`.
 The disposable PostgreSQL regression is `scripts/tests/market-data-wal.test.sh`.
 
+The memory settings are kept the same way and are applied by hand, not by a deploy. They were
+applied on production on 2026-12-08 09:36 UTC: `effective_cache_size` and `track_io_timing` are
+live, and `shared_buffers` waits for the next PostgreSQL restart. The command:
+
+```sh
+docker exec -i supabase-db psql -X -U supabase_admin -d postgres -v ON_ERROR_STOP=1 \
+  < infra/supabase/scripts/postgres-memory.sql
+```
+
+The VM has 20 GB of RAM with about 13 GB of page cache, while `shared_buffers` and
+`effective_cache_size` were both the image default of 128 MB. The script sets
+`shared_buffers=4GB`, `effective_cache_size=12GB` and `track_io_timing=on`;
+`track_io_timing` lets `pg_stat_statements` attribute read time per statement.
+`effective_cache_size` and `track_io_timing` take effect on reload. `shared_buffers` takes
+effect only after a PostgreSQL restart: until then `pg_settings` shows it with
+`pending_restart = true`, and the VM's daily reboot applies it. The previous production values
+were `shared_buffers=128MB`, `effective_cache_size=128MB` and `track_io_timing=off`. To roll
+back, restore those values with `ALTER SYSTEM SET`, call `pg_reload_conf()`, and restart
+PostgreSQL (or wait for the daily reboot) for `shared_buffers`.
+
 ```sh
 sh infra/supabase/scripts/supabase.sh start
 sh infra/supabase/scripts/supabase.sh status
