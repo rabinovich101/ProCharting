@@ -439,7 +439,7 @@ test(
       const deferred = await deferUnsuspectedSeries(
         db as never, 'stocks', '1d', ['SUSPECT'], DEFER, FLOOR,
       );
-      assert.equal(deferred, 2, 'only CLEAN and FARFUTURE qualify');
+      assert.equal(deferred, 1, 'only CLEAN is written: FARFUTURE already has a later check');
 
       const after = await jobs();
       assert.ok(after.CLEAN > 5 * 3_600 && after.CLEAN <= 6 * 3_600, 'a clean series skips the provider for the deferral window');
@@ -455,6 +455,56 @@ test(
          from public.data_quality_jobs where mode = 'history'`,
       );
       assert.ok(Number(history.rows[0].seconds) < 16 * 60, 'history keeps its own cadence');
+
+      // A deferral is rewritten only when it moves: every rewrite is a new row version and a new
+      // index entry, and this runs for every healthy series on every census tick.
+      assert.equal(
+        await deferUnsuspectedSeries(db as never, 'stocks', '1d', ['SUSPECT'], DEFER, FLOOR),
+        0,
+        'a second tick right after the first writes nothing',
+      );
+      await db.query(
+        `update public.data_quality_jobs set next_check_at = now() + interval '5 hours 30 minutes'
+         where symbol = 'CLEAN' and mode = 'tail'`,
+      );
+      assert.equal(
+        await deferUnsuspectedSeries(db as never, 'stocks', '1d', ['SUSPECT'], DEFER, FLOOR),
+        0,
+        'a rolling deferral within the slack of its target is left alone',
+      );
+      await db.query(
+        `update public.data_quality_jobs set next_check_at = now() + interval '4 hours 30 minutes'
+         where symbol = 'CLEAN' and mode = 'tail'`,
+      );
+      assert.equal(
+        await deferUnsuspectedSeries(db as never, 'stocks', '1d', ['SUSPECT'], DEFER, FLOOR),
+        1,
+        'a rolling deferral more than the slack behind its target is rewritten',
+      );
+      const rolled = await db.query<{ off: string }>(
+        `select abs(extract(epoch from next_check_at - (now() + interval '6 hours')))::text as off
+         from public.data_quality_jobs where symbol = 'CLEAN' and mode = 'tail'`,
+      );
+      assert.ok(Number(rolled.rows[0].off) < 1, 'the rewrite lands on now + deferMs');
+
+      // Once the floor caps the target, any move at all is written, so the audit comes due
+      // exactly at checked_at + floor, as it did before the slack existed.
+      await db.query(
+        `insert into public.data_quality_jobs
+           (venue, symbol, interval, mode, next_check_at, priority_until, checked_at, attempts)
+         values ('stocks','CAPPED','1d','tail', now() - interval '19 hours' + interval '23 hours 50 minutes',
+                 null, now() - interval '19 hours', 0)`,
+      );
+      assert.equal(
+        await deferUnsuspectedSeries(db as never, 'stocks', '1d', ['SUSPECT'], DEFER, FLOOR),
+        1,
+        'a capped deferral ten minutes short of the floor is written',
+      );
+      const atFloor = await db.query<{ exact: boolean }>(
+        `select next_check_at = checked_at + interval '24 hours' as exact
+         from public.data_quality_jobs where symbol = 'CAPPED' and mode = 'tail'`,
+      );
+      assert.equal(atFloor.rows[0].exact, true, 'a capped deferral reaches checked_at + floor exactly');
 
       // The floor is a ceiling on the deferral, not just an eligibility test: a series audited
       // 20 hours ago may only be pushed to 24 hours after that audit, not a further 6.

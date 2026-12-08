@@ -139,6 +139,14 @@ what the auditor *does* rather than only what it does first, so it is fenced:
   watching it. History keeps its own cadence entirely.
 - Deferral only ever moves a check later, so it cannot pull work in front of a promotion the
   live-chart lane just made.
+- A deferral row is rewritten only when it moves. While the target `now + DEFER_MS` rolls with the
+  clock, the row is written once it lags the target by more than an hour (or half of `DEFER_MS`,
+  if that is shorter), so the next check is never nearer than `DEFER_MS` minus that slack and a
+  deferred series cannot come due between census ticks. Once `checked_at + FLOOR_MS` caps the
+  target, any move is written, so the audit comes due at the floor exactly as before. A healthy
+  series is written about 19 times a day instead of on every 5-minute tick. The `deferred` count
+  in the `session_gap_candidates` log event is the number of rows written this tick, not the
+  number of healthy series.
 - It runs only when the window holds enough session times to mean something, which an empty census
   — every fresh deployment's starting state — does not. This also fails safe on its own: if the
   worker stops censusing, the window moves past every recorded time, the count falls to zero and
@@ -226,6 +234,13 @@ Port 8095 is private: loopback in Compose and no public Kubernetes ingress.
 | `GET /issues`                 | Latest 200 open issues with evidence and occurrence counts             |
 | `GET /issues?status=resolved` | Latest 200 recovered issues                                            |
 | `GET /metrics`                | Open issue count, audit/failure counters, last progress time           |
+
+The database part of `/status` (`jobs`, `coverage`, `issues`) and the open-issue count in
+`/metrics` are whole-table aggregates, so each is read at most once every 5 minutes
+(`QUALITY_STATUS_TTL_MS` in `src/server.ts`) and reused in between; `/status.readAt` says when that
+read happened. Concurrent polls share one read, and a failed read is not kept, so the next poll
+reads again and a database error still answers 503. `worker`, `seeding`, `verification` and the
+`/metrics` counters are in memory and always current.
 
 Retiring a job also resolves its incident: nothing else can ever close one once its job is gone. The whole-inventory sweep claims its lease for a single turn and records the full cadence only after it completes, so a sweep killed mid-flight costs one turn rather than the whole interval. A partial pass still recovers the settings-registry and fundamentals incidents, because those checks run in full on every pass. Discovery commits pages of 100 instruments so completed batches survive a timeout or restart. Maintenance incidents are scoped to active-series priority, discovery, notifications, and retention; each clears only after its own successful check. PostgreSQL failures include their SQLSTATE code in logs and incident details without raw error messages.
 
