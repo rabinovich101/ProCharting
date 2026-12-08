@@ -21546,3 +21546,59 @@ collector, ran three count statements that detoasted every `scanner_metrics.valu
   container (next deploy or a compose up of the scanner; `docker restart` keeps the old
   environment), or revert. After a week with no
   `ready-marker tally mismatch` line, set the shadow to `0` in a follow-up.
+
+# Scanner cache identity from trigger-kept revision rows (2026-12-08)
+
+Target 3 of the scanner-metric-reads plan (fingerprint query). `readWatermark` ran `count(*)` and
+`max(fetched_at)` over `scanner_fundamentals` and `symbol_directory` on every scan: two sequential
+scans of unindexed columns, 52,870 block reads per call on 2026-12-08.
+
+- [x] Writers checked on `origin/main` (235b5307): every write to the two tables is one of six
+  statements in `services/scanner/src/db.ts`: `upsertFundamentals`,
+  `deleteUnreturnedFundamentalsRows`, `markOmittedFundamentalsRows`, `upsertSymbolDirectory`,
+  `deleteStaleSymbolDirectoryRows`, `updateSymbolClassification`. No other service, script or
+  migration writes rows. The plan's 3.5 does not name `deleteStaleSymbolDirectoryRows`; the delete
+  trigger covers it and the new suite tests it. No writer uses TRUNCATE, which fires no trigger.
+- [x] `infra/supabase/migrations/061_scanner_source_revisions.sql`: the two-row table, seed rows,
+  `bump_scanner_source_revision` (insert, delete) and `bump_scanner_source_revision_on_refetch`
+  (update where `fetched_at` moved), three statement-level triggers per table guarded by the
+  catalog, RLS, grants to `service_role`. One transaction, 5 s lock timeout, replay-safe.
+- [x] `scan.ts` `readWatermark`: revisions by primary key, stamped `r<n>|r<n>`; flag off sends the
+  old statement byte for byte; every Nth read runs both in one statement and logs
+  `[scanner] source revision missed a change` when the tables moved and the revisions did not.
+  Shadow counter and sample are module-wide and reset by `clearScannerRowCache`.
+- [x] `config.ts`, `docker-compose.yml`: `SCANNER_SOURCE_REVISIONS_ENABLED` (on unless `0`),
+  `SCANNER_SOURCE_REVISION_SHADOW_EVERY` (50, `0` off).
+- [x] Tests: new `source-revisions-postgres.test.mts` (14 cases, real migration files);
+  `base-rows-identity-postgres.test.mts` runs its seven cases with the flag on and off, plus a plan
+  check that the statement scans neither table; `scan.test.mts` fake returns the revision columns,
+  plus flag-off, flag-on and shadow cases.
+- [x] CI: `SCANNER_SOURCE_REVISIONS_TEST_DATABASE_URL` and its database in the scanner job.
+- [x] Docs: `scanner-engine.md` (base-row cache), `services/scanner/README.md` (two variables).
+
+## Review
+
+- Red without the triggers: with the `do` block removed from 061, the flag-on identity cases
+  "changed fundamentals", "omission mark / prune" and "directory refresh" fail, and 8 of the 14
+  revision cases fail. Restored before the run below.
+- Run locally on a throwaway Postgres 15.18 (tmpfs) with every `SCANNER_*_TEST_DATABASE_URL` from
+  the CI job set: `npm test` in `services/scanner`, 1,169 tests, 1,167 pass, 0 fail, 2 skipped
+  (the plan check in the flag-off run, by design; `volume-zone-settings-postgres.test.mts`, whose
+  variable CI does not set either; it passes when given a database). `tsc -p tsconfig.json
+  --noEmit` clean. eslint on `scan.ts` and `config.ts`: 0 errors, one existing `console.info`
+  warning.
+- Migration order: the runner applies a phase from its first unrecorded file to the end, so 061
+  applies alone while 060 (#770) is unmerged. When 060 lands it sorts first and 061 runs again
+  after it; 061 is replay-safe (table `if not exists`, seed `do nothing`, guarded triggers), and
+  the new suite applies it twice.
+- An upsert that both inserts and updates moves a revision by 2 (both statement triggers fire).
+  Only the fact that it moved matters to the identity.
+- The identity no longer includes row counts; a delete moves the revision instead.
+- No algo-version bump. Turning the flag on or off changes the joined stamp's form once, which
+  costs one full base-row read per venue.
+- Rollback: `SCANNER_SOURCE_REVISIONS_ENABLED=0` in `app.env`, then recreate the scanner container
+  (next deploy or a compose up of the scanner; `docker restart` keeps the old environment). The
+  table and triggers can stay; dropping them needs a new migration.
+- Not done here (owner step in the plan): `vacuum (full, analyze) public.scanner_fundamentals` in a
+  quiet window. After a week with no `source revision missed a change` line, the shadow can be set
+  to `0` in a follow-up.
