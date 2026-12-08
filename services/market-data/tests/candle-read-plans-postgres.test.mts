@@ -103,11 +103,13 @@ test(
       'Use the dedicated disposable candle_read_plans_test database.',
     );
     const db = createDb(databaseUrl!, 2);
+    let ownsFixture = false;
     try {
       const existing = await db.query(
         "select count(*)::int as count from pg_tables where schemaname = 'public'",
       );
       assert.equal(existing.rows[0].count, 0, 'Use an empty disposable database');
+      ownsFixture = true;
       // Roles are cluster-wide, so a sibling test file may create them at the same moment.
       for (const role of ['anon', 'authenticated', 'service_role']) {
         await db.query(`do $$ begin create role ${role};
@@ -254,6 +256,24 @@ test(
         },
       );
     } finally {
+      // The database started empty, so everything in `public` is this fixture's.
+      if (ownsFixture) {
+        await db.query(`do $$
+          declare item record;
+          begin
+            for item in select tablename from pg_tables where schemaname = 'public' loop
+              execute format('drop table if exists public.%I cascade', item.tablename);
+            end loop;
+            for item in
+              select procedure.oid::regprocedure as signature
+                from pg_proc as procedure
+                join pg_namespace as namespace on namespace.oid = procedure.pronamespace
+               where namespace.nspname = 'public'
+            loop
+              execute format('drop function if exists %s cascade', item.signature);
+            end loop;
+          end $$`);
+      }
       await db.end();
     }
   },

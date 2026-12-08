@@ -21013,6 +21013,8 @@ Branch `claude/db-audit-fixes-05be0a`. Items A–H as specified; I is ticked whe
     `market_candles_venue_interval_time_idx` with `Index Cond` `venue, interval, time` (symbol as
     a filter); the 1w check's period index has `Index Cond` `venue, symbol, interval` only.
   - Green (new SQL, Postgres 15 and 17): all four pass.
+  - The test drops everything it created in `public` when it owned the empty database, so it
+    reruns on the same database (checked twice in a row).
 - **D.** `discoverAuditJobs` (`services/data-quality/src/db.ts`): one read of the union without
   cursor or `limit`, then 100-instrument slices through the unchanged insert. Kept: the venue
   comment, abort checks (stop before a batch, `throwIfAborted` after the read and at the end),
@@ -21036,10 +21038,11 @@ Branch `claude/db-audit-fixes-05be0a`. Items A–H as specified; I is ticked whe
   E) and the discovery bullet under Candle audits (D). `ARCHITECTURE.md` unchanged: its row stays
   accurate. No feature-map change.
 - **I (local).** market-data `npm test` with the breadth, breadth store and plan databases on
-  Postgres 17: 623 tests, 621 pass, 0 fail, 2 skipped (no `flock` on macOS; one test gated on a
-  variable CI does not set). data-quality `npm test` with the four CI databases: 142 tests, 135
+  Postgres 17: 623 tests, 621 pass, 0 fail, 2 skipped (no `flock` on macOS; the terminal-quote
+  repair test, gated on `TERMINAL_QUOTE_REPAIR_TEST_DATABASE_URL`, which uses its own temporary
+  table and none of the changed functions). data-quality `npm test` with the four CI databases: 142 tests, 135
   pass, 0 fail, 7 skipped (session census, gated on `DATA_QUALITY_SESSION_TEST_DATABASE_URL`, unset
-  in CI too). `npm run build` (tsc) clean for both; the changed test files type-check. eslint on
+  in CI too); run separately with that variable on Postgres 17, all 7 pass. `npm run build` (tsc) clean for both; the changed test files type-check. eslint on
   the two changed `db.ts` files reports one `no-unsafe-return` at `selectRangeRows`' `return
   result.rows`, present unchanged at HEAD (CI lint is warning-only). `supabase-migration-runner`
   passed (applies and replays 056/057). `supabase-migrations` and `market-data-wal` could not
