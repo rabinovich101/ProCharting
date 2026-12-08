@@ -30,6 +30,7 @@ builds nothing: CI pushes images to GHCR and `scripts/deploy-vm.sh` releases the
 | Data quality | `services/data-quality` | Audits and repairs lake candles and scanner readiness |
 | Observability | `services/observability` | Private operational checks, incidents, retained logs and bounded client telemetry for Admin Health |
 | Python runner | `services/python-runner` | Sandboxed compiler for the Python strategy beta |
+| Alerts | `services/alerts` | Evaluates account chart alerts with email on and sends their emails through Resend; optional, deployed by `scripts/deploy-alerts.sh` |
 | Supabase | `infra/supabase` | Self-hosted Auth (GoTrue) and Postgres with RLS; the lake and scanner tables live here too |
 | Redis | `infra/redis`, `app/procharts/lib/redis-cache.ts` | Shared API cache, rate limits, distributed admission; one non-persistent instance both app slots use |
 
@@ -46,7 +47,7 @@ See [deploy-and-infra.md](docs/architecture/deploy-and-infra.md#vm-102-daily-reb
 app/procharts/      Next.js product app (app/, features/, lib/, components/)
 app/mobile/         Expo native app
 packages/           @procharting/* charting library, proscript, scanner-core, mcp, prices
-services/           market-data, scanner, data-quality, python-runner
+services/           market-data, scanner, data-quality, python-runner, alerts
 infra/              supabase, kubernetes, proxy, github-runner
 design/             design system: DESIGN.md, tokens, gallery, WORKFLOW.md
 docs/architecture/  the topic files below
@@ -148,6 +149,7 @@ The product chart does not use the `@procharting/core` library. It paints its ow
 | [scanner-fields.md](docs/architecture/scanner-fields.md) | `/scanner` request path, paging, export, filter builder and its typed-value checks, field families (price extremes and the Price range consolidation screen among them), table views and the pinned header, presets |
 | [indicators.md](docs/architecture/indicators.md) | VWAP, MACD divergence, Moving Average Distance, PMC and PPS (John Person), Supertrend, slope, Custom ProScript indicators, community signals, volume studies |
 | [support-resistance.md](docs/architecture/support-resistance.md) | Multi-timeframe SNR, S/R Vol zones, S/R Breaks, and their scanner filters |
+| [alerts.md](docs/architecture/alerts.md) | The alerts service: leader lock, server-side evaluation of price and volume alerts through the app's candle routes, the claim, the email outbox sender (caps, expiry, Resend idempotency, unsubscribe token) |
 | [auto-trend-lines.md](docs/architecture/auto-trend-lines.md) | Trend line detector, chart study, scanner fields, settings and coverage |
 | [strategy-lab.md](docs/architecture/strategy-lab.md) | ProScript engine, Strategy Lab, `/backtester`, durable runs, Python beta, `/docs` |
 | [mcp-server.md](docs/architecture/mcp-server.md) | MCP tools, transports, capability discovery, candle windowing, durable runs, `get_financials` (stdio, SEC-only), the scan tools that return TradingView scan data |

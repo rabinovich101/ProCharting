@@ -1,4 +1,5 @@
-import type { Candle } from '../types/market.ts';
+// Shared with services/alerts, which imports this file by relative path: keep it free of
+// imports, the app's `@/` aliases included.
 
 export const CHART_ALERT_STORAGE_VERSION = 1 as const;
 export const CHART_ALERT_MAX_ALERTS = 100;
@@ -957,13 +958,14 @@ export const shouldTriggerChartAlert = (
   >,
   evaluation: ChartAlertConditionEvaluation,
   now = Date.now(),
+  timeZone?: string,
 ): boolean => {
   if (
     !Number.isFinite(now) ||
     alert.paused ||
     !evaluation.matches ||
     isChartAlertExpired(alert.expiresAt, now) ||
-    !isWithinChartAlertSchedule(alert.schedule, now)
+    !isWithinChartAlertSchedule(alert.schedule, now, timeZone)
   ) {
     return false;
   }
@@ -1042,7 +1044,15 @@ export interface ChartAlertPlaceholderContext {
   readonly interval?: string;
   readonly currency?: string;
   readonly time?: number | string | Date;
-  readonly candle?: Pick<Candle, 'time' | 'open' | 'high' | 'low' | 'close' | 'volume'>;
+  /** A bar's prices; the chart's `Candle` fits it. */
+  readonly candle?: {
+    readonly time: number;
+    readonly open: number;
+    readonly high: number;
+    readonly low: number;
+    readonly close: number;
+    readonly volume: number;
+  };
 }
 
 const formatPlaceholderTime = (value: number | string | Date | undefined): string => {
