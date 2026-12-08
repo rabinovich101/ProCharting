@@ -20898,3 +20898,158 @@ sent the "Run failed" emails.
   VM 104 is rebuilt.
 - Not changed: the other private repository's hosted jobs, the uninstalled VM 104 dispatch timer
   (#751).
+
+# Database index and query audit (2026-12-08)
+
+Scope: production Postgres `postgres` (30 GB), schemas `public` and `procharting_internal`. Not
+covered: database `_supabase` (7.7 MB, Supabase internal), the `auth`/`storage`/`realtime` schemas
+(Supabase-owned), Redis (non-persistent cache, no indexes). Method: read-only over `ssh procharts`:
+`pg_stat_statements` (counters since 2026-12-05 13:51 UTC, 2.8 days), `pg_stat_user_tables`,
+`pg_stat_user_indexes`, `pg_stats`, and `EXPLAIN (ANALYZE, BUFFERS)` of candidate rewrites.
+
+## Findings
+
+1. **Chart range reads walk the wrong index.** `selectRangeRows`, `selectLatestCandlesInRange` and
+   `selectBounds` (`services/market-data/src/db.ts:880-980`) filter `venue, symbol, interval` and a
+   time range. `market_candles` has never been analyzed since the counters began; the `time`
+   histogram ends at 1791207000000 (2026-10-05). For a range that starts after the histogram, both
+   `market_candles_pk` and `market_candles_venue_interval_time_idx` are estimated at 1 row and cost
+   0.57..8.60, and the planner takes the census index: 129,108 rows filtered to return 6, 10,718
+   buffers, against 10 buffers on the primary key. The census index shows 26.8 billion tuples read
+   in 2.8 days. The chart read statement: 379,867 calls, 24,504 s, 3.6 billion buffers.
+   A range that starts inside the histogram plans on the primary key, so fresh statistics help, but
+   a live tail always starts after the last ANALYZE. Bounds written as `(select $4::bigint)` are
+   unknown at plan time, get the default range estimate, and plan on the primary key (verified on
+   production for all three readers).
+2. **`market_candles` statistics never refresh.** Default autoanalyze needs 7.3M changed rows
+   (10% of 73M); the table changes about 360k rows a day and the counters reset on a crash.
+3. **Weekly/monthly write check cannot use `market_candles_calendar_period_unique`.**
+   `services/market-data/src/db.ts:484-527` compares
+   `date_trunc(case when $3 = '1w' ...)`; the index expression is
+   `date_trunc(case when interval = '1w' ...)`. With the parameter the planner folds the CASE and
+   the expressions differ, so every call reads the whole series by primary key (2,400 rows, 445
+   buffers for AAPL 1w). With `stored.interval` in the CASE it is one index probe per incoming
+   candle (15 buffers). 116,162 calls, 29,952 s.
+4. **Data-quality discovery re-unions five tables per page.** `discoverAuditJobs`
+   (`services/data-quality/src/db.ts:26-80`) runs every 5 minutes and pages 25,695 instruments 100
+   at a time; each page sorts the full five-table union (264,556 rows, ~98k buffers). 204,716
+   calls, 28,598 s, 20 billion buffer hits; the paired insert added 276 rows in that time. The
+   whole list in one statement: 680 ms, 20,566 buffers.
+5. **`chart_alert_email_outbox.alert_id`** is a foreign key with `on delete cascade` and no index
+   (the only unindexed foreign key in `public`).
+6. **Instance memory settings are the image defaults:** `shared_buffers` 128 MB and
+   `effective_cache_size` 128 MB on a 20 GB VM (13 GB page cache). `track_io_timing` is off, so
+   `pg_stat_statements` cannot attribute read time.
+
+Not index problems, not in this change (reported to the owner):
+- The data directory is on `sdb` (1.6 TB, reported rotational): 94% utilised, 46 ms read await,
+  ~100 reads/s, I/O pressure `some` 84%, measured while a one-off universe `1d` tail backfill was
+  running. Four cold page reads took 1.7 s. WAL is already on the SSD volume.
+- Scanner candle tails (61,653 s) and `selectCandleExtremes` (39,324 s) use the primary key
+  correctly; their cost is cold heap reads. Extremes re-read every candle of each symbol on every
+  refresh: a design change (incremental extremes), not an index.
+- Readiness counts over `scanner_metrics.values` (10,680 s) detoast every row's JSONB per call.
+- The open item "Autovacuum never processes `market_candles`" stands (relallvisible 49%).
+- Indexes with 0 scans in 2.8 days (too short a window to drop on): `scanner_metrics_change_idx`,
+  `_close_idx`, `_relative_volume_idx`, `_rsi_idx`; `symbol_directory_industry_idx`,
+  `_sector_idx`, `_name_prefix_idx`; `market_series_revisions_updated_idx` (34 MB for 77k rows, and
+  it makes every revision update non-HOT); `scanner_refresh_queue_claimable_idx`.
+- `scanner_session_bars`: 104 MB heap for 17,181 rows.
+- `market_fetch_windows_provider_recent_idx` is used (`findRecentEmptyWindowCoveringEnd`); keep.
+- User-owned tables (`chart_layouts`, `scanner_presets`, `user_watchlists`,
+  `user_session_activity`, `chart_alerts*`, `proscript_indicators`): every filter column seen in the
+  index list has a matching index; checked by index shape, not by reading every call site.
+
+## Plan
+
+- [x] A. `services/market-data/src/db.ts`: in `selectRangeRows`, `selectLatestCandlesInRange`,
+      `selectBounds`, write the two time bounds as `(select $4::bigint)` / `(select $5::bigint)`.
+- [x] B. `services/market-data/src/db.ts:484-527`: stored side of the period match uses
+      `stored.interval` in the CASE, plus `stored.interval in ('1w', '1M')`.
+- [x] C. Postgres regression test for A and B: the real SQL plans on `market_candles_pk` /
+      `market_candles_calendar_period_unique` for rows inserted after ANALYZE.
+- [x] D. `services/data-quality/src/db.ts` `discoverAuditJobs`: read the instrument list once per
+      pass, page it in memory.
+- [x] E. Migration `056_market_candles_autoanalyze.sql`: per-table autoanalyze threshold.
+- [x] F. Migration `057_chart_alert_email_outbox_alert_idx.sql`.
+- [x] G. `infra/supabase/scripts/postgres-memory.sql` + README section (owner-run).
+- [x] H. Docs: `docs/architecture/market-data-lake.md`, `ARCHITECTURE.md` if a row changes.
+- [ ] I. Service tests, lint, typecheck; PR; CI green; merge.
+- [ ] J. After deploy (parent session, read-only): `last_autoanalyze` set on `market_candles`; the
+      chart-read statement's buffers per call fall from ~9.5k to tens; discovery calls per pass
+      fall from ~255 to 1; the period check reads ~15 buffers.
+
+## Review
+
+Branch `claude/db-audit-fixes-05be0a`. Items A–H as specified; I is ticked when CI is green.
+
+- **A.** `selectRangeRows`, `selectLatestCandlesInRange`, `selectBounds`
+  (`services/market-data/src/db.ts`): bounds are `(select $4::bigint)` / `(select $5::bigint)`;
+  parameters, order and `${canonical}` unchanged. The reason is a comment at `selectRangeRows`,
+  referenced from the other two. `breadth.ts` and scanner queries untouched.
+- **B.** The `1w`/`1M` `rejectedResult` statement: stored side of the first period match uses
+  `stored.interval` in the CASE, plus `stored.interval in ('1w', '1M')`, with a one-line comment.
+  The stored expression is textually the index expression of
+  `024_market_candles_period_unique.sql`. Incoming side, provider ranking, forming-period
+  comparison, the delete and the upsert's SET list unchanged.
+- **C.** `services/market-data/tests/candle-read-plans-postgres.test.mts`, gated on the new
+  `CANDLE_READ_PLANS_TEST_DATABASE_URL` (database `candle_read_plans_test`), added to the
+  `market-data` CI job's `env` and to its `createdb` step (the breadth store variable is dedicated,
+  not generic). Fixture: migrations 006/007/013/016/017/018/024/037, the census index built with
+  the runbook's statement (no migration creates it), 200 symbols × 500 `1d` bars and 5 × 300 `1w`
+  bars, `analyze`, then 5 newer `1d` bars per symbol, `autovacuum_enabled = false` on the table so
+  no background analyze refreshes the statistics. No `enable_*` settings. The executor is wrapped
+  to capture the SQL text and values each reader sends; `explain (format json)` runs them with
+  their bind values.
+  - Fixture note: the first version put the `1w` bars past the daily maximum, so the histogram
+    covered the "newer" range and the old SQL planned on the primary key. Moving the daily series
+    after the weekly one reproduced the misplan.
+  - Assertion (2) refined: on this fixture the old 1w statement already used
+    `market_candles_calendar_period_unique`, but only on its leading columns
+    (`venue, symbol, interval`), reading the whole series (300 rows) like the primary key does on
+    production. The assertion requires the period index with a `date_trunc` condition in its
+    `Index Cond`, which is what B changes (one probe per incoming candle).
+  - Red (old SQL, Postgres 15 and 17): all four subtests fail. The three readers plan on
+    `market_candles_venue_interval_time_idx` with `Index Cond` `venue, interval, time` (symbol as
+    a filter); the 1w check's period index has `Index Cond` `venue, symbol, interval` only.
+  - Green (new SQL, Postgres 15 and 17): all four pass.
+  - The test drops everything it created in `public` when it owned the empty database, so it
+    reruns on the same database (checked twice in a row).
+- **D.** `discoverAuditJobs` (`services/data-quality/src/db.ts`): one read of the union without
+  cursor or `limit`, then 100-instrument slices through the unchanged insert. Kept: the venue
+  comment, abort checks (stop before a batch, `throwIfAborted` after the read and at the end),
+  `added`, and `afterProductiveBatch` after a productive batch (elapsed covers that insert). Doc
+  comment says the list is read once per pass and a new instrument waits for the next pass.
+  Tests: `discovery-pacing.test.mts` now serves 150 instruments from one read and asserts one
+  read, batches of 100 and 50, the pause before the second insert, the pause count and the
+  inserted total; `worker-recovery.test.mts` matched the old `limit 100` text and now matches
+  `order by venue, symbol` (not named in the brief, found by the suite).
+  `operations.test.mts` needed no change: its Postgres discovery recovery test passes as is.
+- **E.** `056_market_candles_autoanalyze.sql`: `autovacuum_analyze_scale_factor = 0`,
+  `autovacuum_analyze_threshold = 300000`, in `begin; set local lock_timeout = '5s'; … commit;`
+  like 053–055. No `analyze` statement. Applied and replayed on a throwaway Postgres 15.
+- **F.** `057_chart_alert_email_outbox_alert_idx.sql`. 056 and 057 were free on `origin/main`
+  and in the open PRs (#758, #759) on 2026-12-08. No test counts migration files.
+- **G.** `infra/supabase/scripts/postgres-memory.sql` and a README section after the WAL one.
+  Not applied anywhere but a throwaway Postgres 15: `shared_buffers` showed
+  `pending_restart = true`, the other two took effect on reload. Nothing auto-applies
+  `infra/supabase/scripts/*.sql`.
+- **H.** `docs/architecture/market-data-lake.md`: "Query plans and statistics" under Schema (A, B,
+  E) and the discovery bullet under Candle audits (D). `ARCHITECTURE.md` unchanged: its row stays
+  accurate. No feature-map change.
+- **I (local).** market-data `npm test` with the breadth, breadth store and plan databases on
+  Postgres 17: 623 tests, 621 pass, 0 fail, 2 skipped (no `flock` on macOS; the terminal-quote
+  repair test, gated on `TERMINAL_QUOTE_REPAIR_TEST_DATABASE_URL`, which uses its own temporary
+  table and none of the changed functions). data-quality `npm test` with the four CI databases: 142 tests, 135
+  pass, 0 fail, 7 skipped (session census, gated on `DATA_QUALITY_SESSION_TEST_DATABASE_URL`, unset
+  in CI too); run separately with that variable on Postgres 17, all 7 pass. `npm run build` (tsc) clean for both; the changed test files type-check. eslint on
+  the two changed `db.ts` files reports one `no-unsafe-return` at `selectRangeRows`' `return
+  result.rows`, present unchanged at HEAD (CI lint is warning-only). `supabase-migration-runner`
+  passed (applies and replays 056/057). `supabase-migrations` and `market-data-wal` could not
+  initdb on the full local Docker disk (22 MB free); scratch copies with the data directory on
+  tmpfs passed. Verify skill: its prescription for a lake read change is the market-data suite.
+  Also run: the lake's HTTP server against the throwaway Postgres 17, `GET /candles` AAPL 1d
+  (first from Yahoo, then from the database through the changed reads) and 1w (a write through the
+  changed period check), all 200. Not exercised: a browser chart (a local chart needs a lake; a
+  stub lake proxying production would not run this SQL).
+

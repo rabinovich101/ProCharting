@@ -490,8 +490,10 @@ const upsertCandlesWithExecutor = async (
           select 1
             from public.market_candles as stored
            where stored.venue = $1 and stored.symbol = $2 and stored.interval = $3
+             and stored.interval in ('1w', '1M')
+             -- Stored side: identical to market_candles_calendar_period_unique's expression (024).
              and date_trunc(
-                   case when $3 = '1w' then 'week' else 'month' end,
+                   case when stored.interval = '1w' then 'week' else 'month' end,
                    timezone('UTC', to_timestamp(stored.time / 1000.0))
                  ) = date_trunc(
                    case when $3 = '1w' then 'week' else 'month' end,
@@ -891,11 +893,17 @@ const selectRangeRows = async (
   const columns =
     'candle.time, candle.open, candle.high, candle.low, candle.close, candle.volume' +
     (withSourceProvider ? ', candle.source_provider as "sourceProvider"' : '');
+  // The bounds are scalar subqueries on purpose. A range that starts after the table's last
+  // ANALYZE is estimated at 1 row on both market_candles_pk and
+  // market_candles_venue_interval_time_idx; the planner then takes the second and filters on
+  // symbol (10,718 buffers instead of 10 on production). A subquery bound is unknown at plan time,
+  // so the range gets the default estimate and plans on the primary key. Removing the wrapper
+  // brings the misplan back (tests/candle-read-plans-postgres.test.mts).
   const result = await db.query(
     `select ${columns}
        from public.market_candles as candle
       where candle.venue = $1 and candle.symbol = $2 and candle.interval = $3
-        and candle.time >= $4 and candle.time <= $5
+        and candle.time >= (select $4::bigint) and candle.time <= (select $5::bigint)
         and ${canonical}
       order by candle.time asc`,
     [venue, symbol, interval, start, end],
@@ -935,13 +943,14 @@ export const selectLatestCandlesInRange = async (
   limit: number,
 ): Promise<Candle[]> => {
   const canonical = canonicalCandlePredicate('candle', interval, '$2');
+  // Subquery bounds keep this on the primary key; see selectRangeRows.
   const result = await db.query(
     `select time, open, high, low, close, volume
        from (
          select candle.time, candle.open, candle.high, candle.low, candle.close, candle.volume
            from public.market_candles as candle
           where candle.venue = $1 and candle.symbol = $2 and candle.interval = $3
-            and candle.time >= $4 and candle.time <= $5
+            and candle.time >= (select $4::bigint) and candle.time <= (select $5::bigint)
             and ${canonical}
           order by candle.time desc
           limit $6
@@ -967,11 +976,12 @@ export const selectBounds = async (
   end: number,
 ): Promise<CandleBounds> => {
   const canonical = canonicalCandlePredicate('candle', interval, '$2');
+  // Subquery bounds keep this on the primary key; see selectRangeRows.
   const result = await db.query(
     `select count(*)::int as count, min(candle.time) as min_time, max(candle.time) as max_time
        from public.market_candles as candle
       where candle.venue = $1 and candle.symbol = $2 and candle.interval = $3
-        and candle.time >= $4 and candle.time <= $5
+        and candle.time >= (select $4::bigint) and candle.time <= (select $5::bigint)
         and ${canonical}`,
     [venue, symbol, interval, start, end],
   );
