@@ -27,7 +27,9 @@ An API pod builds none of the financials clients.
   `scanner_volume_zone_settings` (036); `044` the `financials_*` tables; `045` the quote and Yahoo
   sources (`financials_source_status`, `financials_source_failures`, three run counters); `047`
   `scanner_session_bars` ([Session bars](#session-bars)); `054` a refresh trigger on
-  `market_ingestion_state` ([Refresh queue](#refresh-queue-and-snapshot-worker)).
+  `market_ingestion_state` ([Refresh queue](#refresh-queue-and-snapshot-worker)); `058` drops
+  `scanner_refresh_queue_claimable_idx` and the `symbol_directory` sector, industry and name-prefix
+  indexes, because no statement can use them (the claim orders by `enqueued_at`, the search is unanchored).
 - Endpoints (`server.ts`): dependency-free `/live`, `/health` (schema and leadership),
   `/coverage?venue=`, `POST /scan`, `/symbols`, `/symbols/classification`, `/financials?symbol=`.
   The browser service keeps cancelled or malformed responses out of React row updates; malformed
