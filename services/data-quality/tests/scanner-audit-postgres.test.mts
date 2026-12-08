@@ -471,15 +471,8 @@ test(
   },
 );
 
-test(
-  'PostgreSQL partial passes read only changed series and never recover an unexamined group',
-  { skip: !databaseUrl },
-  async () => {
-    const db = new pg.Client({ connectionString: databaseUrl });
-    await db.connect();
-    try {
-      await db.query('begin');
-      await db.query(`
+/** Two maintained series: QUIET's candles have not moved in a day, NOISY's moved a moment ago. */
+const PARTIAL_PASS_FIXTURE = `
       create table public.market_ingestion_state (venue text, symbol text, interval text);
       create table public.market_series_revisions (
         venue text, symbol text, interval text, revision bigint, updated_at timestamptz default now(),
@@ -516,7 +509,17 @@ test(
       insert into public.market_candles (venue, symbol, interval, time, open, high, low, close, volume)
         values ('stocks', 'QUIET', '1d', 1700000000000, 100, 110, 90, 105, 1000),
                ('stocks', 'NOISY', '1d', 1700000000000, 100, 110, 90, 105, 1000);
-      `);
+`;
+
+test(
+  'PostgreSQL partial passes read only changed series and never recover an unexamined group',
+  { skip: !databaseUrl },
+  async () => {
+    const db = new pg.Client({ connectionString: databaseUrl });
+    await db.connect();
+    try {
+      await db.query('begin');
+      await db.query(PARTIAL_PASS_FIXTURE);
 
       const recent = await auditScannerReadiness(db, {
         intervals: ['1d'],
@@ -539,6 +542,57 @@ test(
       assert.equal(degenerate.complete, true);
     } finally {
       await db.query('rollback');
+      await db.end();
+    }
+  },
+);
+
+test(
+  'PostgreSQL partial passes read the same changed series after 058 drops the updated_at index',
+  { skip: !databaseUrl },
+  async () => {
+    const db = new pg.Client({ connectionString: databaseUrl });
+    await db.connect();
+    // `drop index concurrently` refuses a transaction block, so this fixture is committed and
+    // dropped by hand instead of rolled back.
+    try {
+      const existing = await db.query("select to_regclass('public.scanner_metrics') as existing");
+      assert.equal(existing.rows[0].existing, null, 'Use an empty disposable database');
+      await db.query(PARTIAL_PASS_FIXTURE);
+      // As 037 creates it.
+      await db.query(
+        'create index market_series_revisions_updated_idx on public.market_series_revisions (updated_at)',
+      );
+      // The pass queues every series it read that lacks a snapshot, which here is every one.
+      const changedSymbols = async () => {
+        await db.query('delete from public.scanner_refresh_queue');
+        const recent = await auditScannerReadiness(db, { intervals: ['1d'], recentOnlyMs: 60_000 });
+        assert.equal(recent.checked, 1, 'only the series whose revision moved is read');
+        const queued = await db.query('select symbol from public.scanner_refresh_queue order by symbol');
+        return queued.rows.map((row) => row.symbol as string);
+      };
+      assert.deepEqual(await changedSymbols(), ['NOISY']);
+
+      // psql sends each statement on its own; one query carrying the whole file would be one
+      // transaction block.
+      const migration = await readFile(
+        new URL('../../../infra/supabase/migrations/058_drop_unusable_indexes.sql', import.meta.url),
+        'utf8',
+      );
+      for (const statement of migration.replace(/--[^\n]*/g, '').split(';')) {
+        if (statement.trim()) await db.query(statement);
+      }
+      const dropped = await db.query(
+        "select to_regclass('public.market_series_revisions_updated_idx') as index",
+      );
+      assert.equal(dropped.rows[0].index, null);
+      assert.deepEqual(await changedSymbols(), ['NOISY'], 'the pass never depended on the index');
+    } finally {
+      await db.query(`drop table if exists public.market_ingestion_state,
+        public.market_series_revisions, public.market_candles, public.scanner_metrics,
+        public.scanner_refresh_queue, public.scanner_trendline_settings,
+        public.scanner_volume_zone_settings, public.scanner_fundamentals,
+        public.scanner_fundamentals_runs, public.symbol_directory, public.scanner_session_bars`);
       await db.end();
     }
   },

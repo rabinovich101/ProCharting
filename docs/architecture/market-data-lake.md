@@ -40,6 +40,9 @@ that decide which bar is canonical, the repair CLIs, and how `services/data-qual
   `market_series_revisions` (037), bumped by statement-level triggers on every insert, rewrite and
   delete. 024: unique index `market_candles_calendar_period_unique`, one `1w`/`1M` row per UTC
   period. 029 (adjustment epochs) is unused at runtime.
+  058 drops `market_series_revisions_updated_idx`: the only `updated_at` filter compares with
+  `clock_timestamp()`, which cannot be an index condition, and the index made every revision bump
+  a non-HOT update.
 
 ### Query plans and statistics
 

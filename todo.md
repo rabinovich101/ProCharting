@@ -21206,3 +21206,56 @@ sections 4, 6 and 7. After item D (#761) the 5-minute discovery pass still ran a
 - Production plan (M2.1, measured read-only by the parent session, 2026-12-08 11:06 UTC, while a
   vacuum was loading the disk): 1.76 s, 125,650 buffer hits and 22,256 reads, 0 rows; a merge left
   join over `data_quality_jobs_pkey`. Under the plan's 200k-buffer limit, so no `work_mem` change.
+
+# Drop five unusable indexes (2026-12-08)
+
+Target 7 of the lake-writes plan. Production (read-only, 2026-12-08): all five have zero scans
+since the statistics epoch of 2026-12-05, and the code reading shows no statement can use them.
+
+- [x] `infra/supabase/migrations/058_drop_unusable_indexes.sql`: pre-market-data phase, no
+  transaction, `set lock_timeout = '5s'`, five `drop index concurrently if exists`.
+- [x] Runner check: `apply_migrations` (`infra/supabase/scripts/supabase.sh`) runs each file as
+  `psql -c "set lock_timeout = ..." -f -`, no `--single-transaction`, the same path 030 and 038
+  take for `create index concurrently`.
+- [x] `scanner-audit-postgres.test.mts`: the partial pass returns the same changed series before
+  and after 058 drops the index.
+- [x] `breadth-store-postgres.test.mts`: HOT proof for `record_market_series_revision`.
+- [x] Migration replay and SQL tests.
+- [x] Docs: `market-data-lake.md` and `scanner-engine.md` name 058 and the reason.
+
+## Review
+
+- Dropped: `market_series_revisions_updated_idx` (037), `scanner_refresh_queue_claimable_idx`
+  (021), `symbol_directory_sector_idx` and `symbol_directory_industry_idx` (027),
+  `symbol_directory_name_prefix_idx` (022). Kept: `symbol_directory_symbol_prefix_idx`,
+  `symbol_directory_market_cap_idx`, `data_quality_issues_open_idx`,
+  `market_series_revisions_breadth_marks_idx`, every primary key and every `scanner_metrics` index.
+- HOT proof (new subtest at the end of the breadth store test, which already loads 037): one
+  transaction inserts two `indices`/`1d` candles of a new series, so the trigger inserts the
+  revision row and then bumps it; fillfactor 50 leaves page room; the count is the change in
+  `pg_stat_get_xact_tuples_updated` / `_hot_updated` across the transaction (the xact counters also
+  hold a reused pooled backend's unflushed earlier transactions, which first showed as
+  `updated: 2`). With the index: `{ updated: 1, hot: 0 }`. Red: with the 058 apply step disabled
+  the second bump failed `hot: 0` against the expected `1`. Green: with 058 applied,
+  `{ updated: 1, hot: 1 }`.
+- Scanner audit: new test commits the partial-pass fixture (the drop refuses a transaction
+  block), creates the index as 037 does, and reads the refresh queue the pass fills: `['NOISY']`
+  before and after 058. The existing partial-pass test now shares the fixture
+  (`PARTIAL_PASS_FIXTURE`), assertions unchanged.
+- Results on a throwaway Postgres 15 (data directory on tmpfs, removed afterwards):
+  scanner-audit-postgres 4/4 pass; breadth-store-postgres 10/10 pass; the SQL tests that
+  `scripts/tests/supabase-migrations.test.sh` runs (025, `market_candles_replay`, 043, 044, 045,
+  046, 055) all pass, run on the tmpfs container because the script's own container failed at
+  `initdb` on the full local Docker disk; `supabase-migration-runner.test.sh` passes. 058 run
+  twice on the replay database through the runner's exact `psql -c ... -f -` form: the first run
+  dropped the two present targets and left `market_series_revisions_breadth_marks_idx` and the
+  primary keys; the second run only printed `does not exist, skipping`. No test asserted a dropped
+  index.
+- Rollback, by hand, one statement per index wanted back:
+  - `create index concurrently if not exists market_series_revisions_updated_idx on public.market_series_revisions (updated_at);`
+  - `create index concurrently if not exists scanner_refresh_queue_claimable_idx on public.scanner_refresh_queue (locked_until nulls first, enqueued_at);`
+  - `create index concurrently if not exists symbol_directory_sector_idx on public.symbol_directory (sector) where sector is not null;`
+  - `create index concurrently if not exists symbol_directory_industry_idx on public.symbol_directory (industry) where industry is not null;`
+  - `create index concurrently if not exists symbol_directory_name_prefix_idx on public.symbol_directory (upper(name) text_pattern_ops);`
+- After the deploy: the plan's section 8 queries (`n_tup_hot_upd` deltas over a day; the
+  `pg_stat_user_indexes` query returns no rows).

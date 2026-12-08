@@ -1728,6 +1728,70 @@ test(
           await assertCaughtUp('djia', 'after the replays');
         },
       );
+
+      await context.test(
+        'a revision bump is a HOT update once 058 drops the updated_at index',
+        async () => {
+          // Counts the revision row's updates in one transaction: the first candle of a series
+          // inserts its row, the second bumps it. An indices series leaves changed_from null, so
+          // only updated_at can block HOT. Fillfactor 50 leaves room on the page for the new tuple.
+          const bumpRevision = async (symbol: string) => {
+            const client = await db.connect();
+            // The xact counters also hold a reused backend's earlier, not yet flushed
+            // transactions, so the count is the change across this one.
+            const readCounts = async () =>
+              (
+                await client.query(
+                  `select pg_stat_get_xact_tuples_updated(oid)::int as updated,
+                          pg_stat_get_xact_tuples_hot_updated(oid)::int as hot
+                     from pg_class where oid = 'public.market_series_revisions'::regclass`,
+                )
+              ).rows[0] as { updated: number; hot: number };
+            try {
+              await client.query('begin');
+              const before = await readCounts();
+              for (const time of [sessionTime(1), sessionTime(2)]) {
+                await client.query(
+                  `insert into public.market_candles
+                     (venue, symbol, interval, time, open, high, low, close, volume, source_provider)
+                   values ('indices', $1, '1d', $2, 10, 10, 10, 10, 1000, 'yahoo')`,
+                  [symbol, time],
+                );
+              }
+              const after = await readCounts();
+              await client.query('commit');
+              return { updated: after.updated - before.updated, hot: after.hot - before.hot };
+            } finally {
+              client.release();
+            }
+          };
+          const indexExists = async () =>
+            (
+              await db.query(
+                "select to_regclass('public.market_series_revisions_updated_idx') is not null as exists",
+              )
+            ).rows[0].exists as boolean;
+
+          await db.query('alter table public.market_series_revisions set (fillfactor = 50)');
+          assert.equal(await indexExists(), true, '037 creates the updated_at index');
+          assert.deepEqual(await bumpRevision('HOTBEFORE'), { updated: 1, hot: 0 });
+
+          // `drop index concurrently` refuses a transaction block, and one query carrying the
+          // whole file is one; psql sends each statement on its own, and so does this.
+          const migration = await readFile(
+            new URL(
+              '../../../infra/supabase/migrations/058_drop_unusable_indexes.sql',
+              import.meta.url,
+            ),
+            'utf8',
+          );
+          for (const statement of migration.replace(/--[^\n]*/g, '').split(';')) {
+            if (statement.trim()) await db.query(statement);
+          }
+          assert.equal(await indexExists(), false);
+          assert.deepEqual(await bumpRevision('HOTAFTER'), { updated: 1, hot: 1 });
+        },
+      );
       assertNoStrayWarnings();
     } finally {
       if (server) {
