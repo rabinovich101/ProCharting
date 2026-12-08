@@ -237,6 +237,7 @@ jobs:
         bash scripts/tests/supabase-migrations.test.sh
         bash scripts/tests/supabase-migration-runner.test.sh
         bash scripts/tests/market-data-wal.test.sh
+        bash scripts/tests/lake-vacuum.test.sh
         bash scripts/tests/setup-vm-caddy.test.sh
         bash scripts/tests/caddy-routing.test.sh
         bash scripts/tests/github-runner-cleanup.test.sh
@@ -539,6 +540,7 @@ jobs:
         npm run test:axis-time-label &&
         npm run test:chart-alerts &&
         npm run test:chart-alert-sync &&
+        npm run test:chart-alert-unsubscribe &&
         npm run test:watchlist-columns &&
         npm run test:watchlist-symbols &&
         npm run test:watchlist-recents &&

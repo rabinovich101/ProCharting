@@ -81,4 +81,11 @@ docker exec --env PGPASSWORD="$POSTGRES_TEST_PASSWORD" "$CONTAINER_NAME" psql \
   -X -h 127.0.0.1 -U postgres -d chart_alerts -v ON_ERROR_STOP=1 \
   -f /workspace/infra/supabase/tests/055_chart_alerts.test.sql
 
+# Unsubscribe and the trigger-state raise for chart alerts.
+docker exec --env PGPASSWORD="$POSTGRES_TEST_PASSWORD" "$CONTAINER_NAME" createdb \
+  -h 127.0.0.1 -U postgres chart_alert_functions
+docker exec --env PGPASSWORD="$POSTGRES_TEST_PASSWORD" "$CONTAINER_NAME" psql \
+  -X -h 127.0.0.1 -U postgres -d chart_alert_functions -v ON_ERROR_STOP=1 \
+  -f /workspace/infra/supabase/tests/059_chart_alert_unsubscribe_and_trigger_raise.test.sql
+
 echo "Supabase migration tests passed"

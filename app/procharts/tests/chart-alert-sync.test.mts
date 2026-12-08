@@ -172,6 +172,8 @@ test('on a tie the later trigger state of the two wins, so a fired once alert st
   assert.equal(merged.alerts[0]?.lastTriggeredAt, NOW - 3_000);
   assert.equal(merged.toPush.length, 0);
 
+  assert.deepEqual(merged.toRaise.map((alert) => [alert.id, alert.triggerCount]), [['alert:a', 1]]);
+
   const serverFired = mergeChartAlerts({
     local: [createAlert('alert:a')],
     remote: [toRemote(createAlert('alert:a', { triggerCount: 4, lastTriggeredAt: NOW }))],
@@ -179,6 +181,7 @@ test('on a tie the later trigger state of the two wins, so a fired once alert st
   });
   assert.equal(serverFired.alerts[0]?.triggerCount, 4);
   assert.equal(serverFired.alerts[0]?.lastTriggeredAt, NOW);
+  assert.deepEqual(serverFired.toRaise, [], 'the account is ahead: nothing to raise');
 });
 
 test('pending deletes: tombstoned when live, settled when gone, overruled by a later edit', () => {

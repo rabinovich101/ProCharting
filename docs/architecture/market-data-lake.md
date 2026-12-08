@@ -65,7 +65,8 @@ that decide which bar is canonical, the repair CLIs, and how `services/data-qual
 - **Autoanalyze threshold (056).** `market_candles` analyzes after 300,000 changed rows
   (`autovacuum_analyze_scale_factor = 0`), about once a day. The default 10% (7.3M of 73M rows)
   never fired at about 360k changed rows a day with counters that reset on a crash, so the `time`
-  histogram stopped at 2026-10-05. VACUUM thresholds are unchanged.
+  histogram stopped at 2026-10-05. 056 leaves the VACUUM thresholds unchanged; see
+  "Deployment, migrations and host" for the vacuum scripts.
 
 ## Service and HTTP API
 
@@ -630,7 +631,9 @@ bars, so `first_trade_time` holds 2026-07-17 for them (40 of the first 1,731 val
 ## Data-quality service (`services/data-quality`)
 
 Private worker on port 8095 (`/status`, issue history, Prometheus metrics), deployed by both the
-VM and Kubernetes release paths. Config and rollback: `services/data-quality/README.md`. Diagnosing
+VM and Kubernetes release paths. The whole-table counts behind `/status` and the `/metrics` open
+issue gauge are read at most every 5 minutes and reused in between (`/status.readAt` gives the
+read time); worker state is always live. Config and rollback: `services/data-quality/README.md`. Diagnosing
 a gap or scanner readiness message: `docs/runbooks/data-quality.md`. Scanner audits (Auto Trend
 Lines and S/R Vol completion, source revisions, missing snapshots, algorithms, fundamentals) run
 where the revision moved, plus a whole-inventory pass that alone can prove recovery; see
@@ -692,7 +695,9 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
 - **Session census** (migration 038, `market_sessions`): a series missing a recent daily time its
   venue shares, or whose coverage stopped while the venue traded, joins the priority lane. It sees
   missing bars, not wrong values; complete series defer their next check, capped by
-  `DATA_QUALITY_UNSUSPECTED_FLOOR_MS`. Its `(venue, interval, time desc)` index is built out of
+  `DATA_QUALITY_UNSUSPECTED_FLOOR_MS`. A deferral row is rewritten only when it moves: by more than
+  an hour (at most half the deferral) while it rolls with the clock, by any amount once the floor
+  caps it, so the next check stays at least the deferral minus that slack away. Its `(venue, interval, time desc)` index is built out of
   band (a concurrent build outlasts a deploy and a cancelled one stays invalid; 038 drops an
   invalid leftover) per `docs/runbooks/data-quality.md` "Building the census index"; the production
   build is open in todo.md, and the census refuses to run without a valid index.
@@ -784,6 +789,19 @@ Release steps: [deploy-and-infra.md](deploy-and-infra.md#release-sequence); host
   `canceling statement due to lock timeout`: three attempts, 10 s apart
   (`PROCHARTS_MIGRATION_RETRY_SECONDS`), safe because every file is replayable. 025's statement
   timeout is not retried.
+- Vacuum of the lake is owner-run, never part of a deploy or a migration
+  ([infra/supabase/README.md](../../infra/supabase/README.md#operate)).
+  `infra/supabase/scripts/lake-vacuum.sql` vacuums one table per run (`market_candles`,
+  `market_fetch_windows`, `market_breadth_sessions`, `scanner_fundamentals_runs`,
+  `data_quality_leases` only), throttled by `vacuum_cost_delay` 1–100 ms with
+  `maintenance_work_mem = 256MB`. `infra/supabase/scripts/lake-autovacuum.sql` gives
+  `market_candles` fixed autovacuum thresholds (500k dead, 1M inserted rows, cost limit 20 at
+  20 ms) and leaves 056's analyze options; it is applied once a vacuum of the table has completed.
+  State on 2026-12-08: after 056's first autoanalyze (10:16 UTC) restored the dead-row counter
+  (about 39M), autovacuum started the table's first recorded vacuum at 10:17 UTC. At 64 MB of
+  `maintenance_work_mem` it needs about ten index passes of about two hours each, and the daily
+  06:00 UTC reboot interrupts it; autovacuum restarts it and skips pages already all-visible.
+  Regression: `scripts/tests/lake-vacuum.test.sh`.
 
 ## Known gaps and open items
 
