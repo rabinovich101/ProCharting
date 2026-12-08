@@ -387,9 +387,21 @@ The UI re-runs the query per 100-row page, so base rows are cached per venue by 
 
 - Identity (`readWatermark`) has three parts: membership (the `scanner_metrics` row count and the
   missing-snapshot count, not the queue's `max(enqueued_at)`, which every candle write moves), the
-  metrics stamp `max(updated_at)`, and joined stamps (`max(fetched_at)` and count of
-  `scanner_fundamentals` and `symbol_directory`; a delete moves a count, not a maximum). The
-  fundamentals stamp moves only when content changes ([Fundamentals](#fundamentals)).
+  metrics stamp `max(updated_at)`, and the joined stamp. The fundamentals stamp moves only when
+  content changes ([Fundamentals](#fundamentals)).
+- Joined stamp: two revision numbers in `public.scanner_source_revisions` (migration 061), read by
+  primary key and stamped `r<fundamentals>|r<directory>`. Statement-level triggers on
+  `scanner_fundamentals` and `symbol_directory` bump them in the writer's transaction: any insert or
+  delete, and any update that moves a row's `fetched_at`. So the omission mark and the
+  classification pass move nothing, as before; TRUNCATE fires no trigger and no writer uses it.
+  Before 061 the stamp was `max(fetched_at)` and `count(*)` of both tables, two sequential scans of
+  unindexed columns on every scan (about 52,000 block reads per call on 2026-12-08); an index on
+  `fetched_at` would make every fundamentals update non-HOT (039). `SCANNER_SOURCE_REVISIONS_ENABLED=0`
+  reads the tables again with the old statement text. Every
+  `SCANNER_SOURCE_REVISION_SHADOW_EVERY`th read (50) runs both in one statement and logs
+  `[scanner] source revision missed a change` when the table stamps moved since the previous shadow
+  read and both revisions did not. `tests/source-revisions-postgres.test.mts` runs each writer
+  against the real migration.
 - A membership change invalidates at once, and a `strict` scan never gets held rows. A moved metrics
   or joined stamp may be answered from held rows for `BASE_ROWS_MAX_STALE_MS` (60 s) while one
   shared re-read runs, since in a rebuild, or after a fundamentals refresh, a full read in front of
@@ -400,7 +412,8 @@ The UI re-runs the query per 100-row page, so base rows are cached per venue by 
   one transaction timestamp) and falls back to a full read when a joined stamp moved, the delta is
   empty, or the merged count disagrees. It is sound only because snapshot upserts commit in stamp
   order ([Refresh queue and snapshot worker](#refresh-queue-and-snapshot-worker)).
-  `tests/base-rows-identity-postgres.test.mts` checks which part of the identity each write moves.
+  `tests/base-rows-identity-postgres.test.mts` checks which part of the identity each write moves,
+  with the revisions on and off, and that the identity statement's plan scans neither joined table.
   Its saving was measured only on synthetic `values` (a 60-row index scan against a full sequential
   scan); a full read's real cost is parsing ~13k `values` documents in Node. todo.md: measure it on
   production-shaped rows, check the 60 s window at production size, stop rebuild brownouts.
@@ -695,8 +708,9 @@ the app's 20-second deadline. The independent
 [availability monitor](deploy-and-infra.md#scanner-availability-monitoring) exercises
 the public stock scan and manages incident/recovery notifications.
 
-Every stock scan waits for `readWatermark`, including its fundamentals count and
-maximum `fetched_at`. A changed fundamentals/directory fingerprint forces a full
+Every stock scan waits for `readWatermark`; since migration 061 its fundamentals and directory
+part is two primary-key reads (the shadow read every 50th call still scans both tables). A changed
+fundamentals/directory fingerprint forces a full
 base-row reload; the metrics-only delta cannot see changed joined values. Interactive
 requests may use held rows during refresh only within the existing 60-second
 confirmation bound. A bloated fundamentals heap therefore remains a latency risk

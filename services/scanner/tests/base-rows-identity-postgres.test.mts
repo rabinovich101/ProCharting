@@ -3,7 +3,8 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import pg from 'pg';
 
-import { SCANNER_ALGO_VERSION } from '../../../packages/scanner-core/src/index.ts';
+import { SCANNER_ALGO_VERSION, scannerCompatibleAlgoVersions } from '../../../packages/scanner-core/src/index.ts';
+import { config } from '../src/config.ts';
 import {
   deleteUnreturnedFundamentalsRows,
   markOmittedFundamentalsRows,
@@ -12,7 +13,7 @@ import {
   type FundamentalsRow,
   type SymbolDirectoryRow,
 } from '../src/db.ts';
-import { readWatermark, type SnapshotWatermark } from '../src/scan.ts';
+import { clearScannerRowCache, readWatermark, type SnapshotWatermark } from '../src/scan.ts';
 
 const databaseUrl = process.env.SCANNER_IDENTITY_TEST_DATABASE_URL;
 const migrationDirectory = new URL('../../../infra/supabase/migrations/', import.meta.url);
@@ -57,14 +58,25 @@ const directoryRow = (symbol: string): SymbolDirectoryRow => ({
  * Not one transaction: the upsert stamps `now()`, which is constant inside a transaction, so a
  * second write there could never move `max(fetched_at)`. The database must be empty and dedicated;
  * everything the suite creates is dropped at the end.
+ *
+ * Run twice: with the source revisions of migration 061 (the default) and with
+ * `SCANNER_SOURCE_REVISIONS_ENABLED=0`, which reads the tables' `max(fetched_at)` and `count(*)`.
+ * Every case states the same expectation for both.
  */
-await test(
-  'the base-row identity moves with what a scan returns, not with refresh stamps',
+for (const revisions of [true, false]) await test(
+  `the base-row identity moves with what a scan returns, not with refresh stamps (source revisions ${revisions ? 'on' : 'off'})`,
   { skip: !databaseUrl, timeout: 60_000 },
   async (t) => {
     const db = new pg.Client({ connectionString: databaseUrl });
     await db.connect();
     let ownsSchema = false;
+    const savedConfig = {
+      enabled: config.sourceRevisionsEnabled,
+      shadowEvery: config.sourceRevisionShadowEvery,
+    };
+    config.sourceRevisionsEnabled = revisions;
+    config.sourceRevisionShadowEvery = 0;
+    clearScannerRowCache();
     try {
       const existing = await db.query<{ total: number }>(
         "select count(*)::int as total from information_schema.tables where table_schema = 'public'",
@@ -85,6 +97,7 @@ await test(
         '022_symbol_directory.sql',
         '027_symbol_directory_classification.sql',
         '041_symbol_directory_fund_details.sql',
+        '061_scanner_source_revisions.sql',
       ]) {
         await db.query(await readMigration(migration));
       }
@@ -104,7 +117,14 @@ await test(
       );
       await upsertSymbolDirectory(db, ['AAPL', 'MSFT'].map(directoryRow), 'identity-test');
 
-      const identity = () => readWatermark(db as never, 'stocks', '1d');
+      const statements: string[] = [];
+      const recording = {
+        query: (text: string, params?: unknown[]) => {
+          statements.push(text);
+          return db.query(text, params);
+        },
+      };
+      const identity = () => readWatermark(recording as never, 'stocks', '1d');
       const parts = (watermark: SnapshotWatermark) => ({
         metrics: watermark.metricsWatermark,
         membership: watermark.membership,
@@ -205,7 +225,24 @@ await test(
         assert.notEqual(next.joinedWatermark, held.joinedWatermark);
         assert.equal(next.membership, held.membership);
       });
+
+      await t.test('the statement reads neither joined table in full', { skip: !revisions }, async () => {
+        const sent = statements.at(-1);
+        assert.ok(sent, 'the identity statement was recorded');
+        assert.match(sent, /scanner_source_revisions/);
+        // No scan node of any kind on either table: the plan reads only the two revision rows.
+        const plan = await db.query<{ 'QUERY PLAN': string }>(`explain ${sent}`, [
+          'stocks',
+          '1d',
+          scannerCompatibleAlgoVersions(SCANNER_ALGO_VERSION),
+        ]);
+        const text = plan.rows.map((row) => row['QUERY PLAN']).join('\n');
+        assert.doesNotMatch(text, / on (scanner_fundamentals|symbol_directory)\b/, text);
+        assert.match(text, /Index Scan using scanner_source_revisions_pkey/, text);
+      });
     } finally {
+      config.sourceRevisionsEnabled = savedConfig.enabled;
+      config.sourceRevisionShadowEvery = savedConfig.shadowEvery;
       if (ownsSchema) {
         await db.query(`do $$
           declare item record;

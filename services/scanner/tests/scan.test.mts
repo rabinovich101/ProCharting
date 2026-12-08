@@ -15,6 +15,7 @@ import {
 } from '../../../packages/scanner-core/src/index.ts';
 import {
   clearScannerRowCache,
+  readWatermark,
   runScan,
   SCANNER_INACTIVE_AFTER_MS,
   SCANNER_STALLED_SESSION_MIN_ROWS,
@@ -27,6 +28,7 @@ import { clearScannerRefineCache } from '../src/refine.ts';
 import { clearTrendlineSettingsCache } from '../src/trendline-settings.ts';
 import { clearVolumeZoneSettingsCache } from '../src/volume-zone-settings.ts';
 import { config } from '../src/config.ts';
+import { MISSING_SNAPSHOTS_SQL } from '../src/rows.ts';
 
 const OPTIONS = {
   now: () => 1_700_000_000_000,
@@ -274,6 +276,10 @@ const fakeDb = (state: FakeState) =>
               fundamentals_watermark: state.fundamentalsWatermark,
               directory_count: state.directoryCount,
               directory_watermark: state.directoryWatermark,
+              // Migration 061's revisions, moving whenever the table stamps above move, as the
+              // triggers make them.
+              fundamentals_revision: `${state.fundamentalsWatermark}#${state.fundamentalsCount}`,
+              directory_revision: `${state.directoryWatermark}#${state.directoryCount}`,
             },
           ],
         };
@@ -318,6 +324,8 @@ const fakeDb = (state: FakeState) =>
 let state: FakeState;
 
 beforeEach(() => {
+  config.sourceRevisionsEnabled = true;
+  config.sourceRevisionShadowEvery = 0;
   clearScannerRowCache();
   clearTrendlineSettingsCache();
   clearVolumeZoneSettingsCache();
@@ -2739,4 +2747,125 @@ test('the rebuilding notice counts the rows the scan can answer from', async () 
       warning.includes('2 symbols are available and 12000 are awaiting snapshots'),
     ),
   );
+});
+
+test('with the source revisions off, the identity reads the tables with the old statement', async () => {
+  config.sourceRevisionsEnabled = false;
+  config.sourceRevisionShadowEvery = 1;
+  const statements: string[] = [];
+  const db = {
+    query: async (text: string) => {
+      statements.push(text);
+      return {
+        rows: [{
+          metrics_count: 2,
+          metrics_watermark: 'm1',
+          missing_snapshots: 0,
+          fundamentals_count: 3,
+          fundamentals_watermark: 'f1',
+          directory_count: 4,
+          directory_watermark: 'd1',
+        }],
+      };
+    },
+  } as never;
+  const identity = await readWatermark(db, 'stocks', '1d');
+  // The statement before migration 061, byte for byte, so `pg_stat_statements` files a rollback
+  // under the queryid it had.
+  assert.deepEqual(statements, [
+    `select
+       (select count(*)::int from public.scanner_metrics
+         where venue = $1 and interval = $2) as metrics_count,
+       (select max(updated_at)::text from public.scanner_metrics
+         where venue = $1 and interval = $2) as metrics_watermark,
+       ${MISSING_SNAPSHOTS_SQL} as missing_snapshots,
+       (select count(*)::int from public.scanner_fundamentals) as fundamentals_count,
+       (select max(fetched_at)::text from public.scanner_fundamentals) as fundamentals_watermark,
+       (select count(*)::int from public.symbol_directory) as directory_count,
+       (select max(fetched_at)::text from public.symbol_directory) as directory_watermark`,
+  ]);
+  assert.equal(identity.joinedWatermark, 'f1|3|d1|4');
+  assert.equal(identity.watermark, 'm1|2|0|f1|3|d1|4');
+});
+
+test('with the source revisions on, the identity reads only the two revision rows', async () => {
+  const statements: string[] = [];
+  const db = {
+    query: async (text: string) => {
+      statements.push(text);
+      return {
+        rows: [{
+          metrics_count: 2,
+          metrics_watermark: 'm1',
+          missing_snapshots: 0,
+          fundamentals_revision: '7',
+          directory_revision: null,
+        }],
+      };
+    },
+  } as never;
+  const identity = await readWatermark(db, 'stocks', '1d');
+  assert.equal(statements.length, 1);
+  assert.match(statements[0], /from public\.scanner_source_revisions/);
+  assert.doesNotMatch(statements[0], /fetched_at|from public\.scanner_fundamentals|from public\.symbol_directory/);
+  // A missing revision row reads as '-' and turns into a number on the next write.
+  assert.equal(identity.joinedWatermark, 'r7|r-');
+  assert.equal(identity.membership, '2|0');
+});
+
+test('the shadow read warns only when the tables moved and the revisions did not', async () => {
+  config.sourceRevisionShadowEvery = 2;
+  let row: Record<string, unknown> = {
+    metrics_count: 2,
+    metrics_watermark: 'm1',
+    missing_snapshots: 0,
+    fundamentals_revision: '1',
+    directory_revision: '1',
+    fundamentals_count: 3,
+    fundamentals_watermark: 'f1',
+    directory_count: 4,
+    directory_watermark: 'd1',
+  };
+  const statements: string[] = [];
+  const db = {
+    query: async (text: string) => {
+      statements.push(text);
+      return { rows: [row] };
+    },
+  } as never;
+  const warnings: string[] = [];
+  const originalWarn = console.warn;
+  console.warn = (message: string) => warnings.push(message);
+  try {
+    const read = () => readWatermark(db, 'stocks', '1d');
+    const shadowed = () => statements.at(-1)?.includes('max(fetched_at)') ?? false;
+
+    await read();
+    assert.equal(shadowed(), false, 'the first read is not a shadow read');
+    const first = await read();
+    assert.equal(shadowed(), true, 'every second read is');
+    assert.equal(first.joinedWatermark, 'r1|r1', 'a shadow read still returns the revisions');
+    assert.deepEqual(warnings, [], 'the first sample has nothing to compare with');
+
+    // Both moved: a write the triggers counted.
+    row = { ...row, fundamentals_revision: '2', fundamentals_watermark: 'f2' };
+    await read();
+    await read();
+    assert.deepEqual(warnings, []);
+
+    // Only a revision moved: allowed, a revision may move more often than the stamps.
+    row = { ...row, directory_revision: '2' };
+    await read();
+    await read();
+    assert.deepEqual(warnings, []);
+
+    // Only the tables moved: a write the triggers missed.
+    row = { ...row, directory_count: 5 };
+    await read();
+    await read();
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /^\[scanner\] source revision missed a change /);
+  } finally {
+    console.warn = originalWarn;
+  }
 });

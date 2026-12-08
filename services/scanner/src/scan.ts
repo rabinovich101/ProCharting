@@ -55,6 +55,7 @@ import {
   type VolumeZoneOptions,
 } from '../../../packages/scanner-core/src/index.ts';
 
+import { config } from './config.ts';
 import {
   countPendingTwoHourRows,
   selectFundamentalsFreshness,
@@ -243,20 +244,97 @@ export interface SnapshotWatermark {
   readAt: number;
 }
 
+/** The statement's first three columns, which every variant shares. */
+const watermarkStatement = (joinedColumns: string): string => `select
+       (select count(*)::int from public.scanner_metrics
+         where venue = $1 and interval = $2) as metrics_count,
+       (select max(updated_at)::text from public.scanner_metrics
+         where venue = $1 and interval = $2) as metrics_watermark,
+       ${MISSING_SNAPSHOTS_SQL} as missing_snapshots,
+       ${joinedColumns}`;
+
+/** Two scans of unindexed columns on every call (about 52,000 block reads on 2026-12-08). */
+const TABLE_JOINED_COLUMNS = `(select count(*)::int from public.scanner_fundamentals) as fundamentals_count,
+       (select max(fetched_at)::text from public.scanner_fundamentals) as fundamentals_watermark,
+       (select count(*)::int from public.symbol_directory) as directory_count,
+       (select max(fetched_at)::text from public.symbol_directory) as directory_watermark`;
+
+/** Two primary-key reads of the rows migration 061's triggers bump. */
+const REVISION_JOINED_COLUMNS = `(select revision::text from public.scanner_source_revisions
+         where source = 'scanner_fundamentals') as fundamentals_revision,
+       (select revision::text from public.scanner_source_revisions
+         where source = 'symbol_directory') as directory_revision`;
+
+interface SourceRevisionSample {
+  fundamentalsRevision: string;
+  directoryRevision: string;
+  tableJoined: string;
+}
+
+/** Identity reads since the last shadow read, and that read's sample. Not per venue or interval:
+ * the joined tables are global. */
+let identityReadsSinceShadow = 0;
+let previousShadowSample: SourceRevisionSample | null = null;
+
+const clearSourceRevisionShadow = (): void => {
+  identityReadsSinceShadow = 0;
+  previousShadowSample = null;
+};
+
+const sourceRevisionShadowDue = (): boolean => {
+  const every = config.sourceRevisionShadowEvery;
+  if (every <= 0) return false;
+  identityReadsSinceShadow = (identityReadsSinceShadow + 1) % every;
+  return identityReadsSinceShadow === 0;
+};
+
+const stampValue = (value: unknown): string =>
+  value === null || value === undefined ? '-' : String(value);
+
+/**
+ * Compares this shadow read with the previous one. The table stamps moving while both revisions
+ * stayed put means a write the triggers did not count, and held rows would be served stale. The
+ * reverse (a revision moved, the table stamps did not) is not logged: a revision may move more often
+ * than the stamps, never less.
+ */
+const compareSourceRevisionShadow = (sample: SourceRevisionSample): void => {
+  const previous = previousShadowSample;
+  previousShadowSample = sample;
+  if (previous === null) return;
+  if (
+    previous.tableJoined !== sample.tableJoined &&
+    previous.fundamentalsRevision === sample.fundamentalsRevision &&
+    previous.directoryRevision === sample.directoryRevision
+  ) {
+    console.warn(
+      `[scanner] source revision missed a change ${JSON.stringify({ previous, current: sample })}`,
+    );
+  }
+};
+
 /**
  * Identity of the cached row set and its completeness. It covers every source of base values: the
  * snapshot supplies price and technicals, the fundamentals table classification and valuation, and
  * the symbol directory the market of a fund or receipt. A change to any of them changes what a scan
  * should return.
  *
- * The fundamentals refresh writes only changed rows, so `max(fetched_at)` stays put on a refresh
- * that changed nothing. The directory stamp moves on every 6-hourly refresh, changed or not, which
- * costs one full read per refresh. The metrics stamp is safe to patch from only because snapshot
+ * The fundamentals and directory part is two revision numbers that migration 061's statement-level
+ * triggers bump in the writer's own transaction: on any insert or delete, and on any update that
+ * moves a row's `fetched_at`. With `SCANNER_SOURCE_REVISIONS_ENABLED=0` it is the tables'
+ * `max(fetched_at)` and `count(*)` again, read with the statement used before the revisions.
+ * The fundamentals refresh writes only changed rows, so either form stays put on a refresh that
+ * changed nothing. The directory stamp moves on every 6-hourly refresh, changed or not, which costs
+ * one full read per refresh. The metrics stamp is safe to patch from only because snapshot
  * upserts run one at a time (`snapshot-worker.ts`), so its order is commit order. The queue
  * contributes its missing-snapshot count rather than `max(enqueued_at)`: the ingestion trigger
  * moves that stamp on every candle write, many times a minute during a session, while the count is
  * the only thing in a base row set the queue decides. Counts sit beside the stamps because a delete
  * moves a set without moving its maximum.
+ *
+ * Every `SCANNER_SOURCE_REVISION_SHADOW_EVERY`th read with the revisions on also reads the table
+ * stamps in the same statement, so both come from one snapshot, and logs
+ * `[scanner] source revision missed a change` when the tables moved since the previous shadow read
+ * and the revisions did not.
  *
  * Exported for the PostgreSQL suite that proves which writes move it; a scan never calls it directly.
  */
@@ -266,32 +344,36 @@ export const readWatermark = async (
   interval: string,
 ): Promise<SnapshotWatermark> => {
   const readAt = Date.now();
-  const result = await db.query(
-    `select
-       (select count(*)::int from public.scanner_metrics
-         where venue = $1 and interval = $2) as metrics_count,
-       (select max(updated_at)::text from public.scanner_metrics
-         where venue = $1 and interval = $2) as metrics_watermark,
-       ${MISSING_SNAPSHOTS_SQL} as missing_snapshots,
-       (select count(*)::int from public.scanner_fundamentals) as fundamentals_count,
-       (select max(fetched_at)::text from public.scanner_fundamentals) as fundamentals_watermark,
-       (select count(*)::int from public.symbol_directory) as directory_count,
-       (select max(fetched_at)::text from public.symbol_directory) as directory_watermark`,
-    [venue, interval, scannerCompatibleAlgoVersions(SCANNER_ALGO_VERSION)],
-  );
+  const revisions = config.sourceRevisionsEnabled;
+  const shadow = revisions && sourceRevisionShadowDue();
+  const joinedColumns = !revisions
+    ? TABLE_JOINED_COLUMNS
+    : shadow
+      ? `${REVISION_JOINED_COLUMNS},\n       ${TABLE_JOINED_COLUMNS}`
+      : REVISION_JOINED_COLUMNS;
+  const result = await db.query(watermarkStatement(joinedColumns), [
+    venue,
+    interval,
+    scannerCompatibleAlgoVersions(SCANNER_ALGO_VERSION),
+  ]);
   const row = (result.rows[0] ?? {}) as Record<string, unknown>;
-  const stamp = (value: unknown): string => (value === null || value === undefined ? '-' : String(value));
-  const membership = [row.metrics_count, row.missing_snapshots].map(stamp).join('|');
-  const joinedWatermark = [
-    row.fundamentals_watermark,
-    row.fundamentals_count,
-    row.directory_watermark,
-    row.directory_count,
-  ]
-    .map(stamp)
-    .join('|');
+  const membership = [row.metrics_count, row.missing_snapshots].map(stampValue).join('|');
+  const tableJoined = (): string =>
+    [row.fundamentals_watermark, row.fundamentals_count, row.directory_watermark, row.directory_count]
+      .map(stampValue)
+      .join('|');
+  const fundamentalsStamp = `r${stampValue(row.fundamentals_revision)}`;
+  const directoryStamp = `r${stampValue(row.directory_revision)}`;
+  if (shadow) {
+    compareSourceRevisionShadow({
+      fundamentalsRevision: fundamentalsStamp,
+      directoryRevision: directoryStamp,
+      tableJoined: tableJoined(),
+    });
+  }
+  const joinedWatermark = revisions ? `${fundamentalsStamp}|${directoryStamp}` : tableJoined();
   return {
-    watermark: [stamp(row.metrics_watermark), membership, joinedWatermark].join('|'),
+    watermark: [stampValue(row.metrics_watermark), membership, joinedWatermark].join('|'),
     membership,
     joinedWatermark,
     metricsWatermark:
@@ -468,6 +550,7 @@ export const clearScannerRowCache = (): void => {
   baseRowsCache.clear();
   inFlightBaseRows.clear();
   inFlightWatermarks.clear();
+  clearSourceRevisionShadow();
   clearScannerCustomExtremeCache();
 };
 
