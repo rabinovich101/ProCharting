@@ -15,6 +15,7 @@ import {
   registerProScriptSignalSets,
   selectProScriptSweepCoverage,
 } from '../src/proscript-signals.ts';
+import { clearReadyMarkerTallies } from '../src/ready-marker-tally.ts';
 
 const databaseUrl = process.env.SCANNER_TRENDLINE_TEST_DATABASE_URL;
 const MIGRATION = new URL(
@@ -170,6 +171,36 @@ test('PostgreSQL binds a registered study to the published one and lets go when 
       coverage.map((row) => [row.indicatorId, row.title, row.readable, row.symbols, row.missing]),
       [[STUDY, 'A', true, 2, 1]],
     );
+
+    // With the snapshot's identity the same numbers come from the ready-marker tally, and an
+    // interval whose identity has not moved is answered again without reading its rows.
+    {
+      clearReadyMarkerTallies();
+      const snapshot = new Map(
+        (await db.query(
+          `select interval, count(*)::int as symbols from public.scanner_metrics
+            where venue = 'stocks' group by interval`,
+        )).rows.map((row) => [
+          String(row.interval),
+          { symbols: Number(row.symbols), newestUpdate: '2026-12-08 00:00:00+00' },
+        ]),
+      );
+      assert.deepEqual(await selectProScriptSweepCoverage(db, 'stocks', snapshot), coverage);
+      const tallyReads: unknown[][] = [];
+      const watched = {
+        query: (text: string, params: unknown[] = []) => {
+          if (text.includes('jsonb_object_keys')) tallyReads.push(params);
+          return db.query(text, params);
+        },
+      };
+      assert.deepEqual(await selectProScriptSweepCoverage(watched as never, 'stocks', snapshot), coverage);
+      assert.deepEqual(
+        tallyReads.filter((params) => snapshot.has(String(params[1]))),
+        [],
+        'an unchanged interval is not read again',
+      );
+      clearReadyMarkerTallies();
+    }
     await db.query(`update public.scanner_metrics set values = $1::jsonb where symbol = 'BBB'`, [
       JSON.stringify({ [scannerProScriptReadyColumn(STUDY, editedHash)]: 1 }),
     ]);

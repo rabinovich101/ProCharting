@@ -651,6 +651,24 @@ claim retried from observed markers.
   US trend-line sweep takes one to two minutes, a volume-zone sweep up to 25 min). Its reads run
   sequentially (a worker replica's API pool has two connections), and the trend-line ready marker
   comes from the writer's `scannerTrendlineReadyColumn`, never SQL concatenation.
+- `symbols` and `missing` come from `countReadyMarkers` (`src/ready-marker-tally.ts`), a tally per
+  registry, venue and interval held in the process: which wanted ready markers each row's `values`
+  carries. `/coverage` reads the snapshot coverage first and passes each interval's row count and
+  `newestUpdate` (`max(updated_at)::text`) as the tally's identity. An unchanged identity costs no
+  statement. A moved one reads only rows with `updated_at >=` the stamp the tally holds (inclusive:
+  rows sharing the stamp's microsecond may commit later), one detoast per row. The stamp is the
+  identity read before the rows, so rows written during the read are read again next time. A
+  merged size different from the row count (a delete), a changed set of markers, or a tally older
+  than six hours (`READY_MARKER_TALLY_MAX_AGE_MS`) reads the interval in full. Correctness rests on
+  every `values` write going through `upsertSnapshotRows`, which moves `updated_at`, in serialized
+  order. A restart starts with no tally. Before the tally each probe ran the count statements over
+  every row, about 585,000 buffer touches and 3.5 s per call.
+- `SCANNER_READY_MARKER_TALLY_ENABLED=0` runs those count statements (`countReadyMarkersBySql`,
+  text unchanged) on every call. `SCANNER_READY_MARKER_TALLY_SHADOW_EVERY` (40, `0` off) also runs
+  them on every Nth call per registry and interval; a difference logs `[scanner] ready-marker tally
+  mismatch` with both answers, returns the statement's answer and drops that tally. The statement
+  runs after the identity was read, so a mismatch while a sweep is writing can be timing, not drift.
+  Tests: `tests/ready-marker-tally-postgres.test.mts`.
 - `runScan` logs every claim; a recurring set is a sweep being lost (open todo.md check).
 
 ## Per-scan conditions (`refine.ts`)

@@ -15,6 +15,8 @@ import {
   registerVolumeZoneSettingSets,
   selectVolumeZoneSweepCoverage,
 } from '../src/volume-zone-settings.ts';
+import { config } from '../src/config.ts';
+import { clearReadyMarkerTallies } from '../src/ready-marker-tally.ts';
 
 interface Recorded {
   sql: Array<[string, unknown[]]>;
@@ -26,6 +28,8 @@ interface Recorded {
   claimable?: Array<{ signature: string }>;
   /** Per-ready-marker snapshot counts, as the coverage aggregate returns them. */
   coverage?: Array<Record<string, unknown>>;
+  /** Per-symbol ready markers, as the ready-marker tally's read returns them. */
+  present?: Array<Record<string, unknown>>;
   pruned: boolean;
 }
 
@@ -48,6 +52,10 @@ const fakeDb = (recorded: Recorded) =>
       }
       if (text.includes('unnest($2::text[]) as wanted(ready_column)')) {
         const rows = recorded.coverage ?? [];
+        return { rows, rowCount: rows.length };
+      }
+      if (text.includes('jsonb_object_keys(metrics.values)')) {
+        const rows = recorded.present ?? [];
         return { rows, rowCount: rows.length };
       }
       if (text.includes('select signature, options')) {
@@ -325,6 +333,56 @@ test('the sweep re-queues the daily snapshot only, and outlives a worker lease',
 });
 
 test('coverage counts the rows missing the marker the writer itself builds', async () => {
+  const recorded = recorder();
+  recorded.rows = [
+    { signature: DIALLED_SIGNATURE, options: DIALLED, swept_at: '2026-09-17 08:00:00+00' },
+  ];
+  recorded.present = [
+    { symbol: 'AAPL', ready: [`SRVZOK${DIALLED_SIGNATURE}`] },
+    { symbol: 'MSFT', ready: [] },
+  ];
+  clearReadyMarkerTallies();
+  const coverage = await selectVolumeZoneSweepCoverage(fakeDb(recorded), 'stocks');
+  assert.deepEqual(coverage, [
+    {
+      signature: DIALLED_SIGNATURE,
+      sweptAt: '2026-09-17 08:00:00+00',
+      readable: true,
+      symbols: 2,
+      missing: 1,
+    },
+  ]);
+  const read = recorded.sql.find(([text]) => text.includes('jsonb_object_keys(metrics.values)'));
+  assert.ok(read);
+  assert.deepEqual(
+    read[1],
+    ['stocks', '1d', [scannerVolumeZoneReadyColumn(DIALLED)]],
+    'a checker that re-derives the marker rule can agree with a broken writer',
+  );
+
+  // With the snapshot's identity the count is kept, and an unchanged daily interval asks nothing.
+  const snapshot = new Map([['1d', { symbols: 2, newestUpdate: '2026-09-17 08:00:00+00' }]]);
+  await selectVolumeZoneSweepCoverage(fakeDb(recorded), 'stocks', snapshot);
+  const statements = recorded.sql.length;
+  assert.deepEqual(
+    await selectVolumeZoneSweepCoverage(fakeDb(recorded), 'stocks', snapshot),
+    coverage,
+  );
+  assert.equal(
+    recorded.sql.filter(([text]) => text.includes('jsonb_object_keys')).length,
+    2,
+    'one full read without the identity, one with it, none for the unchanged repeat',
+  );
+  assert.equal(recorded.sql.length, statements + 1, 'only the registry was read again');
+  clearReadyMarkerTallies();
+});
+
+test('coverage with the tally switched off runs the count statement', async (t) => {
+  const enabled = config.readyMarkerTallyEnabled;
+  t.after(() => {
+    config.readyMarkerTallyEnabled = enabled;
+  });
+  config.readyMarkerTallyEnabled = false;
   const recorded = recorder();
   recorded.rows = [
     { signature: DIALLED_SIGNATURE, options: DIALLED, swept_at: '2026-09-17 08:00:00+00' },

@@ -152,6 +152,15 @@ export const config = {
   // served. Read once at start.
   financialsFundEnabled: process.env.SCANNER_FINANCIALS_FUND_ENABLED?.trim() !== '0',
 
+  // `/coverage` counts each registered set's ready markers from a tally this process keeps, and
+  // re-reads only the rows written since the stamp it holds (`ready-marker-tally.ts`). Set to 0 to
+  // run the full count statements on every call instead. Read once at start.
+  readyMarkerTallyEnabled: process.env.SCANNER_READY_MARKER_TALLY_ENABLED?.trim() !== '0',
+  // Every Nth tally call for one registry and interval also runs the full count statement, logs
+  // `[scanner] ready-marker tally mismatch` when the answers differ, and returns the statement's
+  // answer. 0 turns the comparison off.
+  readyMarkerTallyShadowEvery: countFromEnv(process.env.SCANNER_READY_MARKER_TALLY_SHADOW_EVERY, 40),
+
   scanMaxLimit: intFromEnv(process.env.SCANNER_SCAN_MAX_LIMIT, 500),
   scanMaxInFlight: intFromEnv(process.env.SCANNER_SCAN_MAX_IN_FLIGHT, 16),
   // Ceiling on an unpaginated response. Comfortably above the US universe, so it bounds a runaway

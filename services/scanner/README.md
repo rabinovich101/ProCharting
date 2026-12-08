@@ -27,7 +27,11 @@ Yahoo's dividend events as the payout fallback). No user request ever waits on a
 
 - `GET /health` — readiness plus the running `algoVersion` and the intervals the snapshot maintains.
 - `GET /coverage?venue=stocks` — per-interval symbol counts, the most-covered settled candle, how
-  many series are actually at it, and how many rows are on a stale algorithm version.
+  many series are actually at it, how many rows are on a stale algorithm version, and the oldest and
+  newest `updated_at` (`oldestUpdate`, `newestUpdate`). Per registered trend-line set, S/R Vol zone
+  geometry and ProScript study it reports `symbols` and `missing` from a ready-marker tally the
+  process keeps (`src/ready-marker-tally.ts`): an interval whose row count and `newestUpdate` have not
+  moved is answered without a statement, otherwise only rows written since the tally's stamp are read.
 - `GET /symbols?q=&limit=` — ranked symbol search over `symbol_directory`, for the chart's Symbol
   search dialog. One indexed query per keystroke, so it sits outside `/scan`'s in-flight admission
   control. Relevance tiers mirror the browser's ranking module; ties break on market cap.
@@ -249,6 +253,8 @@ to disclose it for prices too is open in todo.md.
 | `SCANNER_FINANCIALS_QUOTE_ENABLED` | on | on unless exactly `0`; `0` stops the worker's TradingView quote websocket and its symbol description calls (stored quote documents are still served; the `financials_source_status` row reads `disabled`). Pacing, budget and circuit are constants in `src/tradingview-quote.ts` and `src/tradingview-symbol-description.ts` |
 | `SCANNER_FINANCIALS_YAHOO_ENABLED` | on | on unless exactly `0`; `0` stops the worker's Yahoo dividend requests, the payout fallback. Limits are constants in `src/yahoo-dividends.ts` |
 | `SCANNER_FINANCIALS_FUND_ENABLED` | on | on unless exactly `0`; `0` stops a fund's two websocket sources: the quote websocket's fund session (`tradingview-fund`: fund info, classification, exposure, up to 1,000 holdings, payouts) and the chart websocket's AUM and flow series (`tradingview-fund-series`). Stored fund documents are still served; both status rows read `disabled`. Needs migration 046. Pacing and the fund session's 1,000,000-character cap are constants in `src/tradingview-quote.ts` and `src/tradingview-fund-series.ts` |
+| `SCANNER_READY_MARKER_TALLY_ENABLED` | on | on unless exactly `0`; `0` makes `/coverage` run the full ready-marker count statements on every call. Read once at start |
+| `SCANNER_READY_MARKER_TALLY_SHADOW_EVERY` | `40` | every Nth tally call per registry and interval also runs the full count statement; on a difference it logs `[scanner] ready-marker tally mismatch`, returns the statement's answer and drops that tally. `0` turns the comparison off |
 | `SCANNER_SCAN_MAX_LIMIT` | `500` | |
 | `SCANNER_SCAN_MAX_IN_FLIGHT` | `16` | beyond this, 429 |
 | `SCANNER_SCAN_MAX_BODY_BYTES` | `131072` | beyond this, 413 |

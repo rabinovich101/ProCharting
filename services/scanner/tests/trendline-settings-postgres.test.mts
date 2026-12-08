@@ -15,6 +15,7 @@ import {
   registerTrendlineSettingSets,
   selectTrendlineSweepCoverage,
 } from '../src/trendline-settings.ts';
+import { clearReadyMarkerTallies } from '../src/ready-marker-tally.ts';
 
 const databaseUrl = process.env.SCANNER_TRENDLINE_TEST_DATABASE_URL;
 const MIGRATIONS = [
@@ -225,6 +226,36 @@ test('PostgreSQL keeps the trend-line registry bounded and reports new sets exac
     assert.equal(defaults.readable, true);
     assert.equal(defaults.symbols, 2, 'AAPL and MSFT both hold a 1d snapshot row');
     assert.equal(defaults.missing, 1, 'MSFT carries no ready marker for this set');
+
+    // With the snapshot's identity the same numbers come from the ready-marker tally, and an
+    // interval whose identity has not moved is answered again without reading its rows.
+    {
+      clearReadyMarkerTallies();
+      const snapshot = new Map(
+        (await db.query(
+          `select interval, count(*)::int as symbols from public.scanner_metrics
+            where venue = 'stocks' group by interval`,
+        )).rows.map((row) => [
+          String(row.interval),
+          { symbols: Number(row.symbols), newestUpdate: '2026-12-08 00:00:00+00' },
+        ]),
+      );
+      assert.deepEqual(await selectTrendlineSweepCoverage(db, 'stocks', snapshot), coverage);
+      const tallyReads: unknown[][] = [];
+      const watched = {
+        query: (text: string, params: unknown[] = []) => {
+          if (text.includes('jsonb_object_keys')) tallyReads.push(params);
+          return db.query(text, params);
+        },
+      };
+      assert.deepEqual(await selectTrendlineSweepCoverage(watched as never, 'stocks', snapshot), coverage);
+      assert.deepEqual(
+        tallyReads.filter((params) => snapshot.has(String(params[1]))),
+        [],
+        'an unchanged interval is not read again',
+      );
+      clearReadyMarkerTallies();
+    }
 
     await db.query('delete from public.scanner_refresh_queue');
     assert.equal(await enqueueTrendlineSweep(db, 'stocks', '1d', ['']), 1);
