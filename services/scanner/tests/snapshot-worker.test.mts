@@ -25,6 +25,15 @@ const candleRows = (symbol: string, count: number) =>
     volume: 1_000 + index,
   }));
 
+/** The highest high and lowest low of `candleRows(symbol, count)`: the fake's whole daily series. */
+const candleRowsAllTime = (count: number) => {
+  const rows = candleRows('', count);
+  return {
+    high: Math.max(...rows.map((row) => row.high)),
+    low: Math.min(...rows.map((row) => row.low)),
+  };
+};
+
 interface Recorded {
   claims: number;
   upserted: Array<Record<string, unknown>>;
@@ -35,7 +44,8 @@ interface Recorded {
   released: string[];
   releaseErrors: string[];
   failNextTail: boolean;
-  extremeIntervals: string[];
+  /** The text of every statement the worker sent. */
+  statements: string[];
   tailLimits: Array<number | null>;
   earningsReads: string[][];
   firstDailyReads: string[][];
@@ -77,7 +87,7 @@ const fakeDb = (
     released: [],
     releaseErrors: [],
     failNextTail: false,
-    extremeIntervals: [],
+    statements: [],
     tailLimits: [],
     earningsReads: [],
     firstDailyReads: [],
@@ -93,6 +103,7 @@ const fakeDb = (
   const db = {
     recorded,
     query: async (text: string, params: unknown[] = []) => {
+      recorded.statements.push(text);
       // Match the claim by its `skip locked` subquery: the release statement also updates this
       // table, and a looser match would route it here.
       if (text.includes('for update skip locked')) {
@@ -180,10 +191,6 @@ const fakeDb = (
           }),
         };
       }
-      if (text.includes('max(high) as high')) {
-        recorded.extremeIntervals.push(String(params[2]));
-        return { rows: (params[1] as string[]).map((symbol) => ({ symbol, high: 999, low: 3 })) };
-      }
       if (text.includes('cross join lateral')) {
         recorded.tailLimits.push(params[3] as number | null);
         if (recorded.advanceSourceRevisionOnRead) recorded.sourceRevision += 1;
@@ -256,7 +263,7 @@ test('a failed read retains its claim until every sibling read settles', async (
   const started = new Promise<void>((resolve) => { siblingStarted = resolve; });
   const pendingSibling = new Promise<void>((resolve) => { finishSibling = resolve; });
   db.query = async (text: string, params: unknown[] = []) => {
-    if (text.includes('max(high) as high')) {
+    if (text.includes('select symbol, first_trade_time, history_start_time')) {
       siblingStarted();
       await pendingSibling;
     }
@@ -760,7 +767,7 @@ test('only maintained intervals are claimed', async () => {
   assert.equal(db.recorded.claims, 1);
 });
 
-test('full-history extremes are read only for the daily rows the filters consume', async () => {
+test('All-time extremes come from the daily tail, with no second read, and only on daily rows', async () => {
   const db = fakeDb(
     [
       { venue: 'stocks', symbol: 'AAPL', interval: '1d' },
@@ -774,10 +781,14 @@ test('full-history extremes are read only for the daily rows the filters consume
     intervals: ['1d', '1h', '1w'],
   });
   assert.equal(summary.written, 3);
-  assert.deepEqual(db.recorded.extremeIntervals, ['1d']);
+  assert.equal(
+    db.recorded.statements.some((text) => text.includes('max(high)')),
+    false,
+    'the daily tail is the whole series, so no extremes statement is sent',
+  );
   const daily = db.recorded.upserted.find((row) => row.interval === '1d');
-  assert.equal((daily?.values as Record<string, number>)['High.All'], 999);
-  assert.equal((daily?.values as Record<string, number>)['Low.All'], 3);
+  assert.equal((daily?.values as Record<string, number>)['High.All'], candleRowsAllTime(400).high);
+  assert.equal((daily?.values as Record<string, number>)['Low.All'], candleRowsAllTime(400).low);
   for (const row of db.recorded.upserted.filter((row) => row.interval !== '1d')) {
     assert.equal((row.values as Record<string, number>)['High.All'], undefined);
   }
@@ -802,7 +813,7 @@ test('a daily history the lake has not proven to start at the listing has no All
 
   // The stored series starts on 2024-01-01, and Yahoo lists the symbol there: the whole history.
   const listing = await drainDaily({ first_trade_time: LISTING, history_start_time: null });
-  assert.equal(listing.values['High.All'], 999);
+  assert.equal(listing.values['High.All'], candleRowsAllTime(300).high);
   assert.equal(listing.values.FROMLISTING, 1);
   assert.equal(typeof listing.values['VWAP@100Y'], 'number');
   // Only the daily, weekly and monthly units read the marker.
@@ -810,7 +821,7 @@ test('a daily history the lake has not proven to start at the listing has no All
 
   // The data-quality walk verified 2024-01-01 as the provider's first bar.
   const verified = await drainDaily({ first_trade_time: null, history_start_time: LISTING });
-  assert.equal(verified.values['High.All'], 999);
+  assert.equal(verified.values['High.All'], candleRowsAllTime(300).high);
   assert.equal(verified.values.FROMLISTING, 1);
 
   for (const [label, marker, fromListing, waits] of [
@@ -969,7 +980,7 @@ test('weekly or monthly trades a period before the first daily bar undo the proo
     month_time: Date.UTC(2023, 11, 31, 15),
   });
   assert.equal(near.values.FROMLISTING, 1);
-  assert.equal(near.values['High.All'], 999);
+  assert.equal(near.values['High.All'], candleRowsAllTime(300).high);
 });
 
 test('a listing before 1970 stays -1 whatever its weekly or monthly bars, and is never probed', async () => {
@@ -1204,8 +1215,8 @@ test('a daily stock row is built on the session bar the lake lacks, its high inc
     close: 100.5 + index,
     volume: 1_000 + index,
   }));
-  // The fake answers the extremes read with a stored high of 999; the bar's 1,500 is in no stored
-  // row, so only the fold can put it there.
+  // The stored highs end at 400; the bar's 1,500 is in no stored row, so only the folded bar in the
+  // daily tail can put it there.
   const bar = {
     time: barTime,
     open: 500,

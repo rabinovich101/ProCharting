@@ -261,6 +261,7 @@ The existing environment files are not changed by this implementation. Supply th
 | `DATA_QUALITY_UNSUSPECTED_FLOOR_MS` | `86400000`; every series is provider-audited at least this often |
 | `DATA_QUALITY_SCANNER_FULL_AUDIT_MS` | `3600000`; cadence of the whole-inventory pass |
 | `DATA_QUALITY_CONSISTENCY_AUDIT_MS` | `86400000`; cadence of the provider-free cross-interval check |
+| `DATA_QUALITY_DISCOVERY_FULL_PASS_MS` | `86400000`; cadence of the discovery pass over every instrument; `1` makes every pass a full pass |
 | `DATA_QUALITY_ALERT_REPEAT_MS`    | `3600000`                                     |
 | `DATA_QUALITY_RETENTION_DAYS`     | `30`                                          |
 
@@ -282,3 +283,5 @@ Audits request round-trip float8 text output inside their database transaction. 
 ### Discovery load
 
 After a batch adds jobs, discovery pauses for at least five seconds and four times that batch’s database work duration, leaving time for foreground candle requests. Pages that add no jobs continue immediately. Shutdown cancels the pause without undoing committed jobs. This pacing is per process; the shipped deployment uses one replica. Multiple replicas can overlap an expired discovery lease, so size their combined database load explicitly; inserts remain idempotent.
+
+A discovery pass first asks the database which instruments lack a job (`INCOMPLETE_INSTRUMENTS_SQL` in `src/db.ts`) and inserts only for those, so a fully seeded universe costs one read and no insert. Once per `DATA_QUALITY_DISCOVERY_FULL_PASS_MS` a pass inserts for every instrument instead, as the check on the probe. It holds the `discovery-full` lease for one hour up front and books the full cadence only after it completes, so a pass cut short is retried at the next turn. A full pass that adds rows logs `discovery_probe_missed` with the count: an instrument that appeared since the last pass lands there too, so one count is a signal to look at, and a count on every full pass is the probe's defect signature. Setting the variable to `1` makes every pass that holds the `discovery-full` lease a full pass, which is the pre-probe behaviour; while an interrupted full pass still holds that lease (up to an hour), passes use the probe.

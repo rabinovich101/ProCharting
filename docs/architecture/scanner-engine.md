@@ -191,8 +191,8 @@ monthly tiers need more daily history than a request reads) are precomputed per 
 - `High.*`/`Low.*` (`52W` = 364 days; `1M`/`3M`/`6M` calendar months; `All` = the whole stored
   daily history, written only when it reaches listing inception) come from the daily base row; a
   series shorter than the window has no key and is ineligible for that window or incomplete
-  (below). `All` has its own whole-series query (`selectCandleExtremes`), because the 1,000-bar
-  `SCANNER_SNAPSHOT_BARS` tail would make it a four-year high. A v13 row keeps serving its All-time
+  (below). `All` is computed from the daily tail, which is read whole (`selectCandleTails` with a
+  null limit), so no second read is made. A v13 row keeps serving its All-time
   levels, possibly from a history short of the listing, until the rebuild recomputes it: withholding
   them would refuse strict All scans for the whole rebuild.
 - `Perf.*` follow TradingView, with dates from exchange-local days (`resolveExchangeDays`), not
@@ -577,7 +577,11 @@ Design and the rejected options: `docs/reviews/2026-10-18-scanner-intraday-formi
   request. Outside the window a cycle only expires bars and queues.
 - **Storage.** `scanner_session_bars` (migration 047): one row per symbol that has a daily
   `stocks` row, rewritten only when the bar changes, expired after four days. It is never written to
-  `market_candles`.
+  `market_candles`. Expired bars are not stored: the scan also returns the last bar of a listing
+  that stopped trading, and `upsertSessionBars` drops any bar older than `SESSION_BAR_MAX_AGE_MS`
+  at the clock the cycle's delete uses, so the store and the expiry are exact complements. Before
+  this (2026-12-08) such bars were inserted and deleted again every cycle of a session, about
+  852k of each over 2.8 days, which grew the heap to 104 MB for 17k rows.
 - **Fold.** `sessionBarFoldsOver` (`packages/scanner-core/src/session-bar.ts`) decides, by New
   York date: the stored series holds the provider's previous session and nothing from the bar's
   own, and the bar is at most four days old. A series that stopped days ago takes no bar, because

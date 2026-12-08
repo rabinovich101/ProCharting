@@ -181,7 +181,7 @@ Before release, parse the workflow YAML and check these hold:
 - the `report` job's `runs-on` is `procharts-ci` (the same test asserts it and that the file has
   no `ubuntu-latest`). After merge, `gh api repos/rabinovich101/ProCharting/actions/runs/<id>/jobs
   --jq '.jobs[] | [.name, .runner_name, .conclusion] | @tsv'` on a reporter run prints `report`,
-  `procharts-ci`, `success`;
+  `procharts-ci`, `success` (run 47893813093 on 2026-12-07, the first after #757 merged);
 - the `report` job's `if` skips a Scanner availability run that concluded `success` or
   `cancelled` and nothing else. `node --test scripts/tests/scanner-availability-monitor.test.mjs`
   pins the expression's exact text, and `scanner-availability.yml`'s PR trigger runs it
