@@ -21495,3 +21495,54 @@ Plan: `.plans/lake-writes-and-maintenance.md`, Target 5 (kept outside the reposi
 - CI does not set `DATA_QUALITY_SESSION_TEST_DATABASE_URL`, so the deferral test runs only
   locally; it was run here.
 - Rollback: revert the commit. Neither step changes schema or data.
+
+# Scanner readiness counts from an in-process tally (2026-12-08)
+
+Target 1 of the scanner-metric-reads plan. `GET /coverage`, polled every 75 s by the observability
+collector, ran three count statements that detoasted every `scanner_metrics.values` document: about
+585,000 buffer touches and 3.5 s per call, 1,150 calls a day.
+
+- [x] Red first: new `ready-marker-tally-postgres.test.mts` against a stub that counted in full on
+  every call. Case 2 failed (the count statement ran on an unchanged snapshot) and case 3 failed
+  (a full count ran where only the changed rows should be read).
+- [x] `services/scanner/src/ready-marker-tally.ts`: `countReadyMarkers`, `countReadyMarkersBySql`
+  (both of today's statements, text unchanged), `clearReadyMarkerTallies`,
+  `READY_MARKER_TALLY_MAX_AGE_MS`, shadow comparison, test hook `readyMarkerTallyForTest`.
+- [x] `selectTrendlineSweepCoverage`, `selectProScriptSweepCoverage`,
+  `selectVolumeZoneSweepCoverage`: optional `snapshot` identity map, one `countReadyMarkers` call
+  per distinct interval.
+- [x] `selectSnapshotCoverage`: `max(updated_at)::text as newest_update`, `newestUpdate`.
+- [x] `handleCoverage`: builds the identity map from the coverage rows and passes it on.
+- [x] `config.ts`: `SCANNER_READY_MARKER_TALLY_ENABLED`, `SCANNER_READY_MARKER_TALLY_SHADOW_EVERY`.
+- [x] Tests: seven plan cases plus the flag-off case; one identity case in each settings test file;
+  a `server.test.mts` case for the wiring.
+- [x] CI: `SCANNER_READY_MARKER_TEST_DATABASE_URL` and its database in the scanner job.
+- [x] `services/scanner/docker-compose.yml`: the two variables, so `app.env` reaches the container
+  (the compose file lists each variable by name).
+- [x] Docs: `scanner-engine.md`, `services/scanner/README.md`, `ARCHITECTURE.md` index line.
+
+## Review
+
+- With an identity, an unchanged interval is answered without a statement. A moved one reads only
+  rows with `updated_at >=` the stamp, with one detoast per row. A delete, a changed set of
+  markers or a six-hour-old tally reads the interval in full. Without an identity every call
+  reads in full and nothing is kept. Flag off: today's statements on every call.
+- Shadow: counted per registry, venue and interval, so trend lines and ProScript (two intervals
+  each) shadow both intervals. A per-registry counter with two calls per probe would land on the
+  same interval every time. Each shadow call runs today's statement for one interval, so the
+  shared trend-line/ProScript queryid gets about four calls per 40 probes, not one.
+- With the flag off or without an identity, trend lines and ProScript run today's statement
+  once per interval rather than once for all intervals. The text is the same and so is the
+  total work.
+- `volume-zone-settings.test.mts`: the fake now answers the tally's read too. The old assertions
+  on the legacy statement moved to a flag-off case.
+- Not covered in CI: `SCANNER_VOLUME_ZONE_TEST_DATABASE_URL` is not set in the scanner job, so
+  `volume-zone-settings-postgres.test.mts` (and its new case) only runs locally.
+- Run locally on a throwaway Postgres 15 (tmpfs): `npm test` in `services/scanner` with every
+  `SCANNER_*_TEST_DATABASE_URL` set, 1,141 pass, 0 fail, 0 skipped; `tsc -p tsconfig.json
+  --noEmit` clean; eslint on the changed source files, 0 errors (one existing `console.info`
+  warning in `server.ts`).
+- Rollback: `SCANNER_READY_MARKER_TALLY_ENABLED=0` in `app.env`, then recreate the scanner
+  container (next deploy or a compose up of the scanner; `docker restart` keeps the old
+  environment), or revert. After a week with no
+  `ready-marker tally mismatch` line, set the shadow to `0` in a follow-up.

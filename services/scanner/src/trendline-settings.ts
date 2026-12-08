@@ -10,6 +10,11 @@ import {
 
 import type { DbQueryExecutor } from './db.ts';
 import { snapshotSourceInterval, type SnapshotInterval, type Venue } from './intervals.ts';
+import {
+  countReadyMarkers,
+  type ReadyMarkerCount,
+  type SnapshotIntervalIdentity,
+} from './ready-marker-tally.ts';
 
 /**
  * The Auto Trend Line settings sets the snapshot precomputes.
@@ -304,6 +309,7 @@ export interface TrendlineSweepCoverage {
 export const selectTrendlineSweepCoverage = async (
   db: DbQueryExecutor,
   venue: Venue,
+  snapshot?: ReadonlyMap<string, SnapshotIntervalIdentity>,
 ): Promise<TrendlineSweepCoverage[]> => {
   const registry = await db.query(
     `select interval, signature, options, swept_at::text as swept_at
@@ -333,25 +339,17 @@ export const selectTrendlineSweepCoverage = async (
   const readable = sets.filter(
     (set): set is typeof set & { readyColumn: string } => set.readyColumn !== null,
   );
-  const counts = new Map<string, { symbols: number; missing: number }>();
-  if (readable.length > 0) {
-    const result = await db.query(
-      `select wanted.interval,
-              wanted.ready_column,
-              count(*)::int as symbols,
-              count(*) filter (where not (metrics.values ? wanted.ready_column))::int as missing
-         from unnest($2::text[], $3::text[]) as wanted(interval, ready_column)
-         join public.scanner_metrics as metrics
-           on metrics.venue = $1 and metrics.interval = wanted.interval
-        group by wanted.interval, wanted.ready_column`,
-      [venue, readable.map((set) => set.interval), readable.map((set) => set.readyColumn)],
+  const counts = new Map<string, ReadyMarkerCount>();
+  for (const interval of new Set(readable.map((set) => set.interval))) {
+    const counted = await countReadyMarkers(
+      db,
+      'trendline',
+      venue,
+      interval,
+      readable.filter((set) => set.interval === interval).map((set) => set.readyColumn),
+      snapshot?.get(interval),
     );
-    for (const raw of result.rows as Array<Record<string, unknown>>) {
-      counts.set(`${String(raw.interval)}|${String(raw.ready_column)}`, {
-        symbols: Number(raw.symbols ?? 0),
-        missing: Number(raw.missing ?? 0),
-      });
-    }
+    for (const [readyColumn, count] of counted) counts.set(`${interval}|${readyColumn}`, count);
   }
 
   return sets.map(({ readyColumn, ...set }) => {
