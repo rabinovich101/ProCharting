@@ -365,6 +365,7 @@ jobs:
       DATA_QUALITY_SCANNER_TEST_DATABASE_URL: postgresql://postgres:quality-ci@127.0.0.1:5432/scanner_audit_test
       DATA_QUALITY_CANDLE_TEST_DATABASE_URL: postgresql://postgres:quality-ci@127.0.0.1:5432/candle_audit_test
       DATA_QUALITY_QUOTE_TEST_DATABASE_URL: postgresql://postgres:quality-ci@127.0.0.1:5432/data_quality_quote_test
+      DATA_QUALITY_DISCOVERY_TEST_DATABASE_URL: postgresql://postgres:quality-ci@127.0.0.1:5432/discovery_test
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Use Node.js 22
@@ -383,6 +384,7 @@ jobs:
           docker exec ${{ job.services.postgres.id }} createdb -U postgres scanner_audit_test
           docker exec ${{ job.services.postgres.id }} createdb -U postgres candle_audit_test
           docker exec ${{ job.services.postgres.id }} createdb -U postgres data_quality_quote_test
+          docker exec ${{ job.services.postgres.id }} createdb -U postgres discovery_test
       - name: Test and build data-quality
         working-directory: services/data-quality
         run: npm test && npm run build

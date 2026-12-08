@@ -74,6 +74,9 @@ export const carryMarkableFirstTime = (job: AuditJob, outcome: AuditOutcome): vo
 /** How long one lake consistency pass may hold its lease before another worker may retry it. */
 const CONSISTENCY_TURN_MS = 3_600_000;
 
+/** How long one full discovery pass may hold its lease before another worker may retry it. */
+const DISCOVERY_FULL_TURN_MS = 3_600_000;
+
 /**
  * Wait after each SIP daily re-verify. A session costs up to three Alpaca requests (calendar, 1Day,
  * 30-minute) on the key live charts share, so the sweep adds at most about 36 a minute. A thin
@@ -130,6 +133,10 @@ export class QualityWorker {
     }
     this.startMaintenance('active-series', 10_000, () => prioritizeActiveSeries(this.db));
     this.startMaintenance('discovery', 5 * 60_000, async () => {
+      // The full pass owns its own lease, like the scanner's full sweep: it is the check on the
+      // probe. Held for one turn up front and booked for the cadence only after it completes, so a
+      // pass cut short is retried at the next turn instead of skipping a day.
+      const full = await claimMaintenance(this.db, 'discovery-full', DISCOVERY_FULL_TURN_MS);
       const added = await discoverAuditJobs(
         this.db,
         this.config.intervals,
@@ -139,7 +146,14 @@ export class QualityWorker {
           delay(discoveryPauseMs(databaseElapsedMs), undefined, {
             signal: this.controller.signal,
           }),
+        full,
       );
+      if (full) {
+        await recordMaintenance(this.db, 'discovery-full', this.config.discoveryFullPassMs);
+        // A new instrument since the last pass also lands here; a count on every full pass is the
+        // probe's defect signature.
+        if (added > 0) logQualityEvent('warn', 'discovery_probe_missed', { added });
+      }
       const retired = await retireUnseededAuditJobs(this.db, this.config.catalogueIntervals);
       if (added > 0 || retired > 0)
         logQualityEvent('info', 'series_discovered', {

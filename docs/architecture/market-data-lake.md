@@ -643,6 +643,12 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
   that appears mid-pass is picked up by the next pass. Paging the union with a cursor re-sorted all
   of it for each of ~255 pages per pass (28,598 s of database time in 2.8 days, 2026-12-08). Its audit fetches extended hours, counts a Yahoo row as forming until SIP's delay has
   passed, and applies the Yahoo-over-Yahoo volume rule as for `stocks`.
+  A pass reads only the instruments that lack a job (`INCOMPLETE_INSTRUMENTS_SQL`: the series the
+  insert would want, anti-joined to the job count per series), so a seeded universe costs one read
+  instead of ~255 inserts that added 276 rows in 204k calls. Once per
+  `DATA_QUALITY_DISCOVERY_FULL_PASS_MS` (default a day, `discovery-full` lease) a pass inserts for
+  every instrument and logs `discovery_probe_missed` when it adds rows; `1` makes every pass a full
+  pass, except while an interrupted one still holds the lease (up to an hour).
 - Migration 037 adds series revisions, scanner `source_revision`, token-owned jobs, incidents and
   leases; its triggers precede the inventory bootstrap. The scanner reads the revision before the
   candles, so a racing write leaves its snapshot detectably stale. The bootstrap seeds revision 0
