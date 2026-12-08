@@ -630,9 +630,13 @@ needs production access or a live session to confirm.
   early rounds age past the five-minute hold before the last lands, and each retry re-reads them
   beside the original read. Options: keep a read's landed rounds for the scan that started it until
   it settles, or precompute long windows. Source: cold custom-window scans (2026-11-15).
-- [ ] Autovacuum never processes `market_candles` (49% all-visible, 695k dead rows, 20% threshold
-  ~14.6M). Lower its per-table thresholds in a deliberately scheduled change; the first vacuum of
-  the 14 GB table runs for hours. Source: cold custom-window scans (2026-11-14).
+- [ ] Vacuum of `market_candles`. Since 056's first autoanalyze (2026-12-08 10:16 UTC) restored
+  the dead-row counter (about 39M), autovacuum has been running the table's first recorded vacuum
+  (started 10:17 UTC): about ten index passes of about two hours at 64 MB `maintenance_work_mem`,
+  interrupted by each 06:00 UTC reboot and restarted by autovacuum. Left to run by the owner. Open:
+  run `infra/supabase/scripts/lake-vacuum.sql` on the four smaller lake tables; once a vacuum of
+  `market_candles` completes, apply `lake-autovacuum.sql` (infra/supabase/README.md, Operate).
+  Source: cold custom-window scans (2026-11-14); lake vacuum scripts (2026-12-08).
 - [ ] Name the statements that held both scanner API connections from 05:06 to 05:38 UTC on
   2026-10-06. Run the read-only `pg_stat_statements` query in docs/architecture/deploy-and-infra.md
   ("VM 102 daily reboot") before a crash restart clears it. If they were the scan's shared
@@ -21366,6 +21370,85 @@ since the statistics epoch of 2026-12-05, and the code reading shows no statemen
   - `create index concurrently if not exists symbol_directory_name_prefix_idx on public.symbol_directory (upper(name) text_pattern_ops);`
 - After the deploy: the plan's section 8 queries (`n_tup_hot_upd` deltas over a day; the
   `pg_stat_user_indexes` query returns no rows).
+
+# Email alerts, workstream D: unsubscribe and the Send email row (2026-12-07)
+
+Request: "merge and continue to part 4" of `docs/plans/email-alerts.md`.
+
+- [x] Migration 059: `unsubscribe_chart_alert_email`, `raise_chart_alert_trigger_state`; SQL test
+- [x] `lib/chart-alert-unsubscribe.ts`, `/api/alerts/unsubscribe`, `/alerts/unsubscribe` page
+- [x] Sync raises the account's trigger state where the browser's copy is ahead
+- [x] Design flow: gallery email row states, DESIGN.md **Email** and **Unsubscribe page**
+- [x] Dialog: *Send email* row; unavailable with a reason for indicator, ratio and breadth alerts
+- [x] `canEmailChartAlertConditions` shared by the dialog and services/alerts
+- [x] Tests: `test:chart-alert-unsubscribe`, sync and alert unit tests, three e2e tests
+- [x] Docs: the plan, chart-controls.md, alerts.md, accounts-and-auth.md, the feature map
+
+## Review
+
+- **What it is.** The last app piece before email can work: the checkbox, the unsubscribe link's
+  page and route, and two database functions. **Held back from merging** until the alerts service
+  is deployed and one real email has arrived: merged earlier, people could tick *Send email* and
+  get nothing.
+- **Unsubscribe that can be undone.** The link switches email off in the alert itself (and stamps
+  it), and moves the alert's version forward, so every browser picks it up on its next pull and
+  an older open tab cannot turn it back on. Ticking *Send email* again is an ordinary edit and
+  clears the stamp. Opening the link changes nothing; only the page's button or a mail client's
+  one-click POST does, because mail scanners open links.
+- **Imported alerts that already fired.** The browser now raises the account's trigger count to
+  its own for the same alert version, so a `once` alert that fired before sync cannot fire again
+  by email. Only upward, only for the owner.
+- **Verification.**
+  - SQL: `056_*.test.sql` and `055_chart_alerts.test.sql` pass on `postgres:15-alpine`; three
+    deliberate faults in 056 (no version check, no `now()` cap, no version bump on unsubscribe)
+    each fail it.
+  - Unit: `test:chart-alert-unsubscribe` 5/5 (pinned token, uuid check, 403/400/503/404/502, one
+    service-role call), `test:chart-alert-sync` 11/11, `test:chart-alerts` 22/22, services/alerts
+    units 10/10 (the same pinned token).
+  - E2E: `chart-alerts.spec.ts` 7/7 (email row both states; unsubscribe GET lands on the page
+    without a POST, the real route's 503 without a secret, a mocked success; the raise RPC with
+    the alert's version and count), `chart-layout-account-sync.spec.ts` 8/8. `tsc` clean; eslint
+    no new warning.
+  - Screenshots of the unsubscribe page beside `/auth/reset-password` at 1440x900 (idle, done) and
+    390x844: same shell, card, status line and footer. The first version showed an empty body band
+    and stacked the return link above the button; both fixed to match the reset page.
+- **Not verified.** A real Supabase: column grants, `PT409`, the service-role RPC through Kong.
+  The page is drawn only in dark (the recovery pages force `data-theme="dark"`).
+- **Not done.** A Log line for an email the cap held back (the browser does not read the outbox).
+
+# Lake vacuum scripts (target 6 of the lake writes and maintenance plan, 2026-12-08)
+
+- [x] Branch from current `origin/main`.
+- [x] `scripts/tests/lake-vacuum.test.sh` written first; red while the scripts did not exist.
+- [x] `infra/supabase/scripts/lake-vacuum.sql`: one table per run, throttled, with guards.
+- [x] `infra/supabase/scripts/lake-autovacuum.sql`: per-table autovacuum settings for `market_candles`.
+- [x] Test green on a disposable Postgres 15 (data directory on tmpfs); wired into CI after
+      `market-data-wal.test.sh`.
+- [x] `infra/supabase/README.md` (Operate), `docs/architecture/market-data-lake.md`, the open item above.
+
+## Review
+
+- `lake-vacuum.sql` is the plan's script with three additions the task asked for: a table
+  allow-list (the five lake tables), `-v delay` limited to integers 1–100 (0 would be
+  unthrottled) and `-v limit` to 1–10000. Each refusal, and a run without `-v table`, raises an
+  error, so psql with `ON_ERROR_STOP=1` exits 3; the plan's version exited 0 without `-v table`.
+  The integer checks use `substring(... from '^[0-9]+$')::int` because a `case` around the cast
+  is folded at plan time and still fails on `abc`.
+- `lake-autovacuum.sql` is the plan's statement. `alter table ... set (...)` changes only the
+  options it names, so 056's `autovacuum_analyze_scale_factor = 0` and
+  `autovacuum_analyze_threshold = 300000` stay; the test asserts both after apply and after the
+  README's `reset`. Its header now says it is applied after any completed vacuum of the table,
+  including the autovacuum pass running since 2026-12-08 10:17 UTC.
+- README text follows the plan with the changed state: no "never vacuumed" claim, the running
+  autovacuum pass, the daily 06:00 UTC reboot interrupting a vacuum, and how to cancel an
+  autovacuum before a deliberate single pass with 256 MB.
+- Test (`bash scripts/tests/lake-vacuum.test.sh`, local Docker, postgres:15 on tmpfs): six bad
+  inputs refused with the script's own message and no vacuum counted; `data_quality_leases` and a
+  stand-in `market_candles` vacuumed twice each (`vacuum_count` 2, `n_dead_tup` 0); the
+  autovacuum script applied twice gives the six options plus 056's two; `reset` leaves 056's two.
+  A manual run on `data_quality_leases` printed `tuples: 500 removed, 500 remain`.
+- Nothing was run on production.
+
 
 # Data-quality status reads and deferral rewrites (lake plan, Target 5, steps 5a and 5b)
 

@@ -1,6 +1,6 @@
 # Plan: chart alerts by email
 
-Status: A, B and C merged or in review; E (deploy) built, waiting for the owner's two secrets; D (unsubscribe and dialog) built on its own branch, held until E delivers a real email; F not started. Written 2026-12-07.
+Status: A, B, C and E merged and deployed; the alerts service runs without the owner's two secrets, so it sends nothing yet; D (unsubscribe and dialog) in review; F not started. Written 2026-12-07.
 
 Goal: a chart alert with **Send email** on reaches the account's email address when it triggers,
 whether or not a chart tab is open.
@@ -214,16 +214,31 @@ routing, freshness and confirmation stay in one place.
   Before the dialog lets email be switched on, D must bring the account's trigger state up to the
   browser's for such an alert, or the server can fire it again.
 
-### D. App: unsubscribe and the dialog
+### D. App: unsubscribe and the dialog — done (merge only after E delivers a real email)
 
-- [ ] `app/api/alerts/unsubscribe/route.ts`: `GET` shows a confirm page, `POST` (one-click)
-      verifies an HMAC token (`ALERTS_UNSUBSCRIBE_SECRET`, shared with the service) for
-      `(alert_id, user_id)` and sets email off. No sign-in needed.
-- [ ] Design flow first (`design/WORKFLOW.md`): the **Send email** row's enabled state, its note
-      for indicator conditions, and the "email paused: hourly limit" log line. Then
-      `chart-alert-dialog.tsx` and `formatChartAlertNotificationSummary` (`Email` instead of
-      `Email unavailable`). **Alternative email** stays disabled.
-- [ ] Feature map: `.agents/skills/verify-procharting/features/chart.md`, alerts section.
+- [x] Migration 059: `unsubscribe_chart_alert_email` (service role only) switches email off in the
+      definition, stamps `email_unsubscribed_at` and moves `client_updated_at` forward, so every
+      browser adopts it and an older copy cannot switch it back on (`PT409`). Switching email on
+      again in the dialog clears the stamp. `raise_chart_alert_trigger_state` (owner only, only
+      upward, only for the same version, `last_triggered_at` capped at `now()`).
+- [x] `lib/chart-alert-unsubscribe.ts` and `/api/alerts/unsubscribe`: GET changes nothing and
+      redirects to `/alerts/unsubscribe`; POST (one-click, or the page's button) checks the alert
+      id as a uuid and the token with `timingSafeEqual`, then calls the function through the
+      service role. 503 without a 32-character `ALERTS_UNSUBSCRIBE_SECRET` or the service-role
+      key. One token value is pinned in the app's and the service's tests.
+- [x] `/alerts/unsubscribe`: an instance of the account recovery page (brief, card, status line,
+      footer) with no element of its own.
+- [x] Browser sync raises the account's trigger state where the browser's copy of the same
+      version is ahead (tie merges, and alerts pushed for the first time).
+- [x] Design flow: gallery `chart-alerts.html` draws the email row's enabled and unavailable
+      states; DESIGN.md § Chart alerts gains **Email** and **Unsubscribe page**. Then the dialog:
+      *Send email* is a normal row; for an alert that reads an indicator, or a ratio or breadth
+      symbol, it is disabled with the reason, and saving stores email off.
+      `formatChartAlertNotificationSummary` says `Email`. *Alternative email* stays disabled.
+- [x] `canEmailChartAlertConditions` in `chart-alerts.ts`, used by the dialog and the service.
+- [x] Feature map: `chart.md` § Chart alerts account sync.
+- Not done: a Log line for an email the hourly or daily cap held back. The outbox records it as
+  `capped`; the browser does not read the outbox.
 
 ### E. Deploy and operations — built; needs the owner's two secrets
 
