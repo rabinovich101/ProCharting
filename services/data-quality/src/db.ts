@@ -22,6 +22,9 @@ export const NEW_HISTORY_WALK_PRIORITY_MS = 86_400_000;
  * the full-universe intraday ingestion that
  * services/market-data/scripts/backfill-us-market.sh refuses without
  * ALLOW_LARGE_BACKFILL=1.
+ *
+ * The instrument list is read once per pass and inserted 100 instruments at a time. An instrument
+ * that appears mid-pass is picked up by the next pass, 5 minutes later (`worker.ts`).
  */
 export const discoverAuditJobs = async (
   db: Db,
@@ -30,27 +33,25 @@ export const discoverAuditJobs = async (
   signal?: AbortSignal,
   afterProductiveBatch?: (databaseElapsedMs: number) => Promise<void>,
 ): Promise<number> => {
-  let cursor: { venue: string; symbol: string } | undefined;
+  // Only the venues data_quality_jobs admits (its CHECK, migrations 037 and 050): a row of any
+  // other in a batch would fail the CHECK and stop discovery for every symbol after it.
+  const instruments = await db.query<{ venue: string; symbol: string }>(
+    `select venue, symbol from (
+       select 'stocks' as venue, symbol from public.symbol_directory
+       union select 'stocks', symbol from public.scanner_fundamentals
+       union select venue, symbol from public.market_ingestion_state
+       union select venue, symbol from public.scanner_metrics
+       union select venue, symbol from public.market_series_revisions
+     ) instruments
+     where venue in ('stocks', 'indices', 'forex', 'commodities', 'bonds', 'stocks_extended')
+     order by venue, symbol`,
+  );
+  signal?.throwIfAborted();
   let added = 0;
-  while (!signal?.aborted) {
+  for (let offset = 0; offset < instruments.rows.length; offset += 100) {
+    if (signal?.aborted) break;
     const batchStartedAt = performance.now();
-    // Only the venues data_quality_jobs admits (its CHECK, migrations 037 and 050): a row of any
-    // other on a page would fail the CHECK and stop discovery for every symbol after it.
-    const page = await db.query<{ venue: string; symbol: string }>(
-      `select venue, symbol from (
-         select 'stocks' as venue, symbol from public.symbol_directory
-         union select 'stocks', symbol from public.scanner_fundamentals
-         union select venue, symbol from public.market_ingestion_state
-         union select venue, symbol from public.scanner_metrics
-         union select venue, symbol from public.market_series_revisions
-       ) instruments
-       where venue in ('stocks', 'indices', 'forex', 'commodities', 'bonds', 'stocks_extended')
-         and ($1::text is null or (venue, symbol) > ($1, $2::text))
-       order by venue, symbol limit 100`,
-      [cursor?.venue ?? null, cursor?.symbol ?? null],
-    );
-    if (page.rows.length === 0) break;
-    signal?.throwIfAborted();
+    const batch = instruments.rows.slice(offset, offset + 100);
     // Commit bounded batches so a timeout or restart retains completed discovery work.
     const result = await db.query(
       `insert into public.data_quality_jobs (venue, symbol, interval, mode, priority_until)
@@ -70,12 +71,12 @@ export const discoverAuditJobs = async (
            where (state.venue, state.symbol, state.interval)
              = (instruments.venue, instruments.symbol, timeframe)))
        on conflict do nothing`,
-      [JSON.stringify(page.rows), intervals, catalogueIntervals, NEW_HISTORY_WALK_PRIORITY_MS],
+      [JSON.stringify(batch), intervals, catalogueIntervals, NEW_HISTORY_WALK_PRIORITY_MS],
     );
     const inserted = result.rowCount ?? 0;
     added += inserted;
-    cursor = page.rows[page.rows.length - 1];
-    // Each INSERT has committed before yielding. Existing pages create no write burst to pace.
+    // Each INSERT has committed before yielding. Already-seeded batches create no write burst to
+    // pace.
     if (inserted > 0 && afterProductiveBatch) {
       await afterProductiveBatch(performance.now() - batchStartedAt);
     }

@@ -6,18 +6,24 @@ import { discoverAuditJobs } from '../src/db.ts';
 import type { WorkerState } from '../src/types.ts';
 import { discoveryPauseMs, QualityWorker } from '../src/worker.ts';
 
-const discoveryFixture = (insertedPerPage: number) => {
-  const state = { reads: 0, completedInserts: 0 };
+/** 150 instruments: one read, then an insert batch of 100 and one of 50. */
+const DISCOVERY_INSTRUMENTS = Array.from({ length: 150 }, (_, index) => ({
+  venue: 'stocks',
+  symbol: `SYM${String(index).padStart(3, '0')}`,
+}));
+
+const discoveryFixture = (insertedPerBatch: number) => {
+  const state = { reads: 0, completedInserts: 0, batchSizes: [] as number[] };
   const db = {
     async query(sql: string, params: unknown[] = []) {
-      if (sql.includes(') instruments') && sql.includes('limit 100')) {
-        const symbol = ['AAPL', 'MSFT'][state.reads++];
-        return { rows: symbol ? [{ venue: 'stocks', symbol }] : [], rowCount: symbol ? 1 : 0 };
+      if (sql.includes(') instruments') && sql.includes('order by venue, symbol')) {
+        state.reads += 1;
+        return { rows: DISCOVERY_INSTRUMENTS, rowCount: DISCOVERY_INSTRUMENTS.length };
       }
       if (sql.includes('insert into public.data_quality_jobs')) {
-        assert.equal((JSON.parse(String(params[0])) as unknown[]).length, 1);
+        state.batchSizes.push((JSON.parse(String(params[0])) as unknown[]).length);
         state.completedInserts += 1;
-        return { rows: [], rowCount: insertedPerPage };
+        return { rows: [], rowCount: insertedPerBatch };
       }
       throw new Error(`Unexpected discovery query: ${sql}`);
     },
@@ -25,7 +31,7 @@ const discoveryFixture = (insertedPerPage: number) => {
   return { db, state };
 };
 
-test('discovery completes the first insert before pausing and does not read the next page early', async () => {
+test('discovery reads the list once and pauses after each committed insert', async () => {
   const { db, state } = discoveryFixture(2);
   let releasePause!: () => void;
   let notifyPaused!: () => void;
@@ -45,18 +51,22 @@ test('discovery completes the first insert before pausing and does not read the 
   });
   await paused;
   try {
-    assert.equal(state.completedInserts, 1);
-    assert.equal(state.reads, 1, 'next page must wait until the production pause ends');
+    assert.equal(
+      state.completedInserts,
+      1,
+      'the next batch must wait until the production pause ends',
+    );
   } finally {
     releasePause();
   }
   assert.equal(await discovery, 4);
-  assert.equal(state.completedInserts, 2);
+  assert.equal(state.reads, 1, 'the instrument list is read once per pass');
+  assert.deepEqual(state.batchSizes, [100, 50]);
   assert.equal(elapsed.length, 2, 'each productive insert yields once');
   assert.ok(elapsed.every((value) => Number.isFinite(value) && value >= 0));
 });
 
-test('already-seeded discovery pages have no productive-batch pauses', async () => {
+test('already-seeded discovery batches have no productive-batch pauses', async () => {
   const { db, state } = discoveryFixture(0);
   let pauses = 0;
   assert.equal(
@@ -65,6 +75,7 @@ test('already-seeded discovery pages have no productive-batch pauses', async () 
     }),
     0,
   );
+  assert.equal(state.reads, 1);
   assert.equal(state.completedInserts, 2);
   assert.equal(pauses, 0);
 });
@@ -77,7 +88,7 @@ test('production discovery pauses at least five seconds and four times elapsed d
 });
 
 test(
-  'worker shutdown interrupts the productive discovery pause without starting another page',
+  'worker shutdown interrupts the productive discovery pause without starting another batch',
   { timeout: 2_000 },
   async () => {
     const discovery = discoveryFixture(2);
@@ -117,14 +128,18 @@ test(
         await delay(5);
       }
       await delay(20);
-      assert.equal(discovery.state.completedInserts, 1);
-      assert.equal(discovery.state.reads, 1, 'the worker is waiting after its committed batch');
+      assert.equal(
+        discovery.state.completedInserts,
+        1,
+        'the worker is waiting after its committed batch',
+      );
       const stoppingAt = performance.now();
       await worker.stop();
       assert.ok(
         performance.now() - stoppingAt < 500,
         'shutdown must interrupt the five-second pause',
       );
+      assert.equal(discovery.state.completedInserts, 1, 'shutdown starts no further batch');
       assert.equal(discovery.state.reads, 1);
       assert.equal(
         resolutions.includes('service:maintenance:discovery'),

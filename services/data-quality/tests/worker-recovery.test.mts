@@ -36,7 +36,7 @@ test('maintenance failures recover only after the same claimed action succeeds',
         }
         return { rows: [], rowCount: 0 };
       }
-      if (sql.includes(') instruments') && sql.includes('order by venue, symbol limit 100')) {
+      if (sql.includes(') instruments') && sql.includes('order by venue, symbol')) {
         discoveryAttempts += 1;
         if (discoveryAttempts === 1) {
           throw Object.assign(new Error('a private database error message'), { code: '57014' });

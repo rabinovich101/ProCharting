@@ -41,6 +41,29 @@ that decide which bar is canonical, the repair CLIs, and how `services/data-qual
   delete. 024: unique index `market_candles_calendar_period_unique`, one `1w`/`1M` row per UTC
   period. 029 (adjustment epochs) is unused at runtime.
 
+### Query plans and statistics
+
+- **Series range reads take subquery bounds.** `selectRangeRows` (`selectRangeCandles`,
+  `selectRangeSourcedCandles`), `selectLatestCandlesInRange` and `selectBounds` write their time
+  bounds as `(select $4::bigint)` / `(select $5::bigint)`. A range that starts after the table's
+  last ANALYZE is estimated at 1 row on both `market_candles_pk` and
+  `market_candles_venue_interval_time_idx` at equal cost, and the planner took the census index and
+  filtered on symbol (10,718 buffers instead of 10 on production, 2026-12-08). A live tail always
+  starts after the last ANALYZE. A subquery bound is unknown at plan time, gets the default range
+  estimate, and plans on the primary key.
+  `services/market-data/tests/candle-read-plans-postgres.test.mts` checks the plans on real
+  PostgreSQL with stale statistics.
+- **The `1w`/`1M` write check probes the period index.** The stored side of the period match in
+  `upsertCandles` is written exactly as `market_candles_calendar_period_unique`'s expression (024),
+  `date_trunc(case when interval = '1w' then 'week' else 'month' end, ...)`, with
+  `stored.interval in ('1w', '1M')` for the partial predicate. With `$3` in the CASE the planner
+  folds it to a constant, the expressions differ, and the index can serve only its leading
+  columns: the whole series was read for every write (445 buffers against 15 for AAPL `1w`).
+- **Autoanalyze threshold (056).** `market_candles` analyzes after 300,000 changed rows
+  (`autovacuum_analyze_scale_factor = 0`), about once a day. The default 10% (7.3M of 73M rows)
+  never fired at about 360k changed rows a day with counters that reset on a crash, so the `time`
+  histogram stopped at 2026-10-05. VACUUM thresholds are unchanged.
+
 ## Service and HTTP API
 
 Node 22 + TypeScript on `node:http`, no framework (`pdfkit` for backtest PDF export). `tsc` builds
@@ -613,9 +636,12 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
 ### Candle audits
 
 - Discovery (`discoverAuditJobs`) admits only the venues `data_quality_jobs` allows (037, and
-  `stocks_extended` from 050): a row of any other venue on a discovery page would fail the jobs
+  `stocks_extended` from 050): a row of any other venue in a discovery batch would fail the jobs
   CHECK and stop discovery for every later symbol. An extended-hours series gets intraday jobs
-  only. Its audit fetches extended hours, counts a Yahoo row as forming until SIP's delay has
+  only. Each pass (every 5 minutes, `worker.ts`) reads the five-table instrument union once and
+  inserts jobs 100 instruments at a time, pacing after each batch that inserted rows; an instrument
+  that appears mid-pass is picked up by the next pass. Paging the union with a cursor re-sorted all
+  of it for each of ~255 pages per pass (28,598 s of database time in 2.8 days, 2026-12-08). Its audit fetches extended hours, counts a Yahoo row as forming until SIP's delay has
   passed, and applies the Yahoo-over-Yahoo volume rule as for `stocks`.
 - Migration 037 adds series revisions, scanner `source_revision`, token-owned jobs, incidents and
   leases; its triggers precede the inventory bootstrap. The scanner reads the revision before the
