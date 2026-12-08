@@ -21167,7 +21167,8 @@ sections 4, 6 and 7. After item D (#761) the 5-minute discovery pass still ran a
 - [x] `src/config.ts`: `discoveryFullPassMs` from `DATA_QUALITY_DISCOVERY_FULL_PASS_MS`
       (default 86,400,000, maximum 604,800,000); `docker-compose.yml` and `README.md`.
 - [x] Tests: `discovery-pacing.test.mts` (probe fixture, two new tests),
-      `discovery-postgres.test.mts` (new, five cases), CI database `discovery_test`.
+      `discovery-postgres.test.mts` (new, five cases), CI database `discovery_test`,
+      `worker-recovery.test.mts` matcher.
 - [x] Docs: `docs/architecture/market-data-lake.md`, Candle audits.
 
 ## Review
@@ -21190,11 +21191,18 @@ sections 4, 6 and 7. After item D (#761) the 5-minute discovery pass still ran a
   and adding two random series, and asserts the probe's result equals the instruments of the keys
   the following full pass adds. 60 seeds passed. Three mutations of the probe (`< 1` for `< 2`, no
   extended-hours filter, no `market_ingestion_state` arm) each fail the test.
-- Results on a tmpfs Postgres 15 with all six data-quality test databases: 145 tests, 0 skipped.
+- Plan correction: section 6 says `operations.test.mts` reaches `discoverAuditJobs` through a fake
+  database. It uses a real Postgres and passes unchanged. The fake is in
+  `worker-recovery.test.mts`, which answered only D's read (`) instruments`); its matcher now
+  recognises the probe (`held.modes`), one line, assertions unchanged. The parent session approved
+  the edit, since the file is outside section 10.
+- Results on a tmpfs Postgres 15 with all six data-quality test databases: 145 tests, 145 pass,
+  0 skipped.
   `npm run build` clean. eslint on the three changed source files: one error at `worker.ts:518`
   (`Promise<void | boolean>` in `startMaintenance`, from 2026-09-23, not touched here).
 - Kill switch: `DATA_QUALITY_DISCOVERY_FULL_PASS_MS=1` makes every pass that holds the
   `discovery-full` lease a full pass. An interrupted full pass holds that lease for up to an hour,
   and passes in that window use the probe.
-- Not verified here: the probe's plan and cost on production. The parent session runs M2.1
-  (`explain (analyze, buffers)` with the production interval lists) before merging.
+- Production plan (M2.1, measured read-only by the parent session, 2026-12-08 11:06 UTC, while a
+  vacuum was loading the disk): 1.76 s, 125,650 buffer hits and 22,256 reads, 0 rows; a merge left
+  join over `data_quality_jobs_pkey`. Under the plan's 200k-buffer limit, so no `work_mem` change.
