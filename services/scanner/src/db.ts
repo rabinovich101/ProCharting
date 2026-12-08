@@ -860,37 +860,6 @@ export const enqueueListingDependents = async (
   );
 };
 
-/**
- * The whole stored history's extremes for a symbol batch, which is what "All Time" means here:
- * every candle the lake holds for the series. It is a separate read because the snapshot's tail
- * is bounded at `snapshotBars`, and an all-time high computed from that tail would silently be a
- * four-year high instead.
- *
- * One indexed range scan per symbol under the `(venue, symbol, interval, time)` primary key. A
- * symbol with no candles simply has no entry, and its `All` keys are then never written.
- */
-export const selectCandleExtremes = async (
-  db: DbQueryExecutor,
-  venue: Venue,
-  symbols: readonly string[],
-  interval: Interval,
-): Promise<Map<string, { high: number; low: number }>> => {
-  const extremes = new Map<string, { high: number; low: number }>();
-  if (symbols.length === 0) return extremes;
-  const result = await db.query(
-    `select symbol, max(high) as high, min(low) as low
-       from public.market_candles
-      where venue = $1 and symbol = any($2::text[]) and interval = $3
-      group by symbol`,
-    [venue, symbols, interval],
-  );
-  for (const row of result.rows as Array<{ symbol: string; high: number; low: number }>) {
-    if (!Number.isFinite(row.high) || !Number.isFinite(row.low)) continue;
-    extremes.set(row.symbol, { high: row.high, low: row.low });
-  }
-  return extremes;
-};
-
 export interface DailyExtremeRequest {
   symbol: string;
   period: ScannerExtremePeriod;

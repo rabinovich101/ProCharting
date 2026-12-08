@@ -191,8 +191,8 @@ monthly tiers need more daily history than a request reads) are precomputed per 
 - `High.*`/`Low.*` (`52W` = 364 days; `1M`/`3M`/`6M` calendar months; `All` = the whole stored
   daily history, written only when it reaches listing inception) come from the daily base row; a
   series shorter than the window has no key and is ineligible for that window or incomplete
-  (below). `All` has its own whole-series query (`selectCandleExtremes`), because the 1,000-bar
-  `SCANNER_SNAPSHOT_BARS` tail would make it a four-year high. A v13 row keeps serving its All-time
+  (below). `All` is computed from the daily tail, which is read whole (`selectCandleTails` with a
+  null limit), so no second read is made. A v13 row keeps serving its All-time
   levels, possibly from a history short of the listing, until the rebuild recomputes it: withholding
   them would refuse strict All scans for the whole rebuild.
 - `Perf.*` follow TradingView, with dates from exchange-local days (`resolveExchangeDays`), not

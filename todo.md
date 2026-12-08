@@ -20940,6 +20940,17 @@ covered: database `_supabase` (7.7 MB, Supabase internal), the `auth`/`storage`/
 6. **Instance memory settings are the image defaults:** `shared_buffers` 128 MB and
    `effective_cache_size` 128 MB on a 20 GB VM (13 GB page cache). `track_io_timing` is off, so
    `pg_stat_statements` cannot attribute read time.
+7. **The snapshot worker reads each daily series twice.** For a `1d` unit `drainSnapshotQueue`
+   (`services/scanner/src/snapshot-worker.ts`) calls
+   `selectCandleTails(..., unit.interval === '1d' ? null : bars)`, and a null limit returns the
+   whole stored series; in the same `Promise.allSettled` it calls `selectCandleExtremes`, which
+   reads every candle of the same series again for `max(high)`/`min(low)`. Over 2.8 days the two
+   statements show near-identical buffer counts (tails 127.4M hits and 5.60M reads; extremes
+   126.2M hits and 5.36M reads; 7,877 and 8,017 calls). The extremes statement: 39,324 s. A
+   read-only parity check on production (KO, PEP, IBM) gave identical high, low and row counts
+   from both reads. `market_candles_ohlcv_finite` is validated, so no stored high or low is NaN or
+   infinite. `docs/architecture/scanner-engine.md` still explains the separate query by a
+   1,000-bar tail, which no longer applies to `1d`.
 
 Not index problems, not in this change (reported to the owner):
 - The data directory is on `sdb` (1.6 TB, reported rotational): 94% utilised, 46 ms read await,
@@ -20978,6 +20989,8 @@ Not index problems, not in this change (reported to the owner):
 - [ ] J. After deploy (parent session, read-only): `last_autoanalyze` set on `market_candles`; the
       chart-read statement's buffers per call fall from ~9.5k to tens; discovery calls per pass
       fall from ~255 to 1; the period check reads ~15 buffers.
+- [x] K. services/scanner: compute All-time extremes from the daily series the tail read already
+      returned; remove selectCandleExtremes.
 
 ## Review
 
@@ -21052,4 +21065,42 @@ Branch `claude/db-audit-fixes-05be0a`. Items A–H as specified; I is ticked whe
   (first from Yahoo, then from the database through the changed reads) and 1w (a write through the
   changed period check), all 200. Not exercised: a browser chart (a local chart needs a lake; a
   stub lake proxying production would not run this SQL).
+- **K.** Its own branch and PR (`claude/db-audit-k-scanner-extremes`), stacked on the A–I branch
+  because this entry exists only there; merge it after #761.
+  - `services/scanner/src/snapshot-worker.ts`: the `selectCandleExtremes` entry and
+    `const allTime` are gone from the `Promise.allSettled` read; the later `reads[n]` moved down one
+    (`usSessionSymbols` 1, `earningsTimes` 2, `dailyStarts` 3, `inceptionMarkers` 4,
+    `storedFromListing` 5), checked against the array order. `extremes` is
+    `seriesExtremes(entry.candles)` for `1d` rows that reach the listing, otherwise `undefined`.
+    `seriesExtremes` (exported, next to where `withTailExtremes` was) is a plain loop; it returns
+    `undefined` for no candles or a non-finite result, and uses `Math.max`/`Math.min` so a NaN
+    carries through as SQL's `max`/`min` did. `withTailExtremes` and the import are removed. A
+    folded session bar needs a stored last candle (`sessionBarFoldsOver`), so the result equals
+    the old stored extremes joined with the last candle. `selectCandleTails`, `bars`, `calculate`,
+    `metrics.ts` and the algo version are unchanged.
+  - `services/scanner/src/db.ts`: `selectCandleExtremes` and its doc comment deleted; nothing else
+    in code used it. The root `tradingview-stock-screener-gap.md` still lists it in a file index
+    (line 751); left as is, not in the brief.
+  - Tests: `snapshot-worker.test.mts` records every statement; the extremes branch and
+    `extremeIntervals` are gone. The renamed test asserts no statement contains `max(high)`, the
+    `1d` row's `High.All`/`Low.All` equal the fake daily candles' highest high and lowest low, and
+    other rows have no `High.All`. The 999 expectations in the listing tests use the fake
+    candles' highest high. "a failed read retains its claim…" used the extremes read as its slow
+    sibling and now uses the listing-marker read. Red (old source): 4 of 45 fail, including "no
+    extremes statement is sent". Green: 45 of 45.
+    `price-extremes-postgres.test.mts` checks All-time with `selectCandleTails(…, null)` plus
+    `seriesExtremes` against the fixture's own max/min. Its trimmed `market_candles` fixture had no
+    `open`/`close`, which the tail read selects, so the two columns are appended with default 0
+    (the positional insert is unchanged).
+  - Docs: `docs/architecture/scanner-engine.md` "Price extremes and performance columns".
+    `ARCHITECTURE.md` and `docs/reviews/` unchanged.
+  - Effect: one statement and one pool connection fewer per daily unit and roughly half the
+    buffer traffic of a daily refresh. The disk reads do not disappear (both reads ran together
+    over the same pages), and this is not incremental: every daily refresh still reads the whole
+    series through `selectCandleTails`.
+  - Verified: `services/scanner` `npm test` with the 14 CI databases on Postgres 15: 1,127 tests,
+    1,126 pass, 0 fail, 1 skipped (the S/R Vol registry test, gated on a variable CI does not
+    set). `npm run build` clean; eslint clean on the two changed files; the two changed test files
+    type-check apart from a pre-existing error at `price-extremes-postgres.test.mts:583` in code
+    this change does not touch.
 
