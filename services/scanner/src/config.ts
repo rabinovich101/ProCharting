@@ -154,7 +154,8 @@ export const config = {
 
   // `/coverage` counts each registered set's ready markers from a tally this process keeps, and
   // re-reads only the rows written since the stamp it holds (`ready-marker-tally.ts`). Set to 0 to
-  // run the full count statements on every call instead. Read once at start.
+  // run the full count statements on every call instead. Read once at start, so a new value takes
+  // effect when the scanner container is recreated; a plain restart keeps the old environment.
   readyMarkerTallyEnabled: process.env.SCANNER_READY_MARKER_TALLY_ENABLED?.trim() !== '0',
   // Every Nth tally call for one registry and interval also runs the full count statement, logs
   // `[scanner] ready-marker tally mismatch` when the answers differ, and returns the statement's

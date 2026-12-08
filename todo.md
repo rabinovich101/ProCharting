@@ -21388,6 +21388,8 @@ collector, ran three count statements that detoasted every `scanner_metrics.valu
 - [x] Tests: seven plan cases plus the flag-off case; one identity case in each settings test file;
   a `server.test.mts` case for the wiring.
 - [x] CI: `SCANNER_READY_MARKER_TEST_DATABASE_URL` and its database in the scanner job.
+- [x] `services/scanner/docker-compose.yml`: the two variables, so `app.env` reaches the container
+  (the compose file lists each variable by name).
 - [x] Docs: `scanner-engine.md`, `services/scanner/README.md`, `ARCHITECTURE.md` index line.
 
 ## Review
@@ -21411,5 +21413,7 @@ collector, ran three count statements that detoasted every `scanner_metrics.valu
   `SCANNER_*_TEST_DATABASE_URL` set, 1,141 pass, 0 fail, 0 skipped; `tsc -p tsconfig.json
   --noEmit` clean; eslint on the changed source files, 0 errors (one existing `console.info`
   warning in `server.ts`).
-- Rollback: `SCANNER_READY_MARKER_TALLY_ENABLED=0` and restart, or revert. After a week with no
+- Rollback: `SCANNER_READY_MARKER_TALLY_ENABLED=0` in `app.env`, then recreate the scanner
+  container (next deploy or a compose up of the scanner; `docker restart` keeps the old
+  environment), or revert. After a week with no
   `ready-marker tally mismatch` line, set the shadow to `0` in a follow-up.

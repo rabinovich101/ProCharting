@@ -663,8 +663,9 @@ claim retried from observed markers.
   every `values` write going through `upsertSnapshotRows`, which moves `updated_at`, in serialized
   order. A restart starts with no tally. Before the tally each probe ran the count statements over
   every row, about 585,000 buffer touches and 3.5 s per call.
-- `SCANNER_READY_MARKER_TALLY_ENABLED=0` runs those count statements (`countReadyMarkersBySql`,
-  text unchanged) on every call. `SCANNER_READY_MARKER_TALLY_SHADOW_EVERY` (40, `0` off) also runs
+- `SCANNER_READY_MARKER_TALLY_ENABLED=0` (in `app.env`, then recreate the scanner container; a
+  restart keeps the old environment) runs those count statements (`countReadyMarkersBySql`, text
+  unchanged) on every call. `SCANNER_READY_MARKER_TALLY_SHADOW_EVERY` (40, `0` off) also runs
   them on every Nth call per registry and interval; a difference logs `[scanner] ready-marker tally
   mismatch` with both answers, returns the statement's answer and drops that tally. The statement
   runs after the identity was read, so a mismatch while a sweep is writing can be timing, not drift.

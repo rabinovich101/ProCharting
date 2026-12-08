@@ -584,6 +584,11 @@ So a scanner setting in `app.env` reaches the scanner, while the rest of `app.en
   ([financials.md](financials.md)). Empty or unset keeps the read on. It needs no new build, but
   like any scanner value it applies only once the scanner container is recreated, by the next
   deploy (below) or a compose up of the scanner; a `docker restart` keeps the old environment.
+- **`SCANNER_READY_MARKER_TALLY_ENABLED=0`** in `app.env` makes `/coverage` run the full
+  ready-marker count statements on every call instead of the in-process tally
+  ([scanner-engine.md](scanner-engine.md)). `SCANNER_READY_MARKER_TALLY_SHADOW_EVERY` (default 40,
+  `0` off) sets how often the tally is compared with those statements. Both apply once the scanner
+  container is recreated, as above.
 - **`SCANNER_FINANCIALS_QUOTE_ENABLED=0`** in `app.env` stops the financials worker's TradingView
   quote websocket. Stored quote documents are still served, and the source's
   `financials_source_status` row reads `disabled`
