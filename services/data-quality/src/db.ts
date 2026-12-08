@@ -15,6 +15,62 @@ export const auditJobKey = (
  */
 export const NEW_HISTORY_WALK_PRIORITY_MS = 86_400_000;
 
+// Only the venues data_quality_jobs admits (its CHECK, migrations 037 and 050): a row of any
+// other in a batch would fail the CHECK and stop discovery for every symbol after it.
+const ALL_INSTRUMENTS_SQL = `select venue, symbol from (
+       select 'stocks' as venue, symbol from public.symbol_directory
+       union select 'stocks', symbol from public.scanner_fundamentals
+       union select venue, symbol from public.market_ingestion_state
+       union select venue, symbol from public.scanner_metrics
+       union select venue, symbol from public.market_series_revisions
+     ) instruments
+     where venue in ('stocks', 'indices', 'forex', 'commodities', 'bonds', 'stocks_extended')
+     order by venue, symbol`;
+
+/**
+ * The instruments of `ALL_INSTRUMENTS_SQL` for which the insert in `discoverAuditJobs` adds at
+ * least one row: a wanted series with fewer than two jobs. Parameters: `[intervals,
+ * catalogueIntervals]`.
+ */
+export const INCOMPLETE_INSTRUMENTS_SQL = `with instruments as (
+  select venue, symbol from (
+    select 'stocks' as venue, symbol from public.symbol_directory
+    union select 'stocks', symbol from public.scanner_fundamentals
+    union select venue, symbol from public.market_ingestion_state
+    union select venue, symbol from public.scanner_metrics
+    union select venue, symbol from public.market_series_revisions
+  ) listed
+  where venue in ('stocks', 'indices', 'forex', 'commodities', 'bonds', 'stocks_extended')
+), wanted as (
+  -- Catalogue intervals are seeded for every instrument.
+  select instruments.venue, instruments.symbol, timeframe as interval
+    from instruments
+    cross join unnest($1::text[]) as timeframe
+   where timeframe = any($2::text[])
+  union
+  -- Every other interval only for a series that exists. Both tables are arms of \`instruments\`,
+  -- so each of their rows names an instrument of the list.
+  select venue, symbol, interval from public.market_series_revisions
+   where venue in ('stocks', 'indices', 'forex', 'commodities', 'bonds', 'stocks_extended')
+     and interval = any($1::text[])
+  union
+  select venue, symbol, interval from public.market_ingestion_state
+   where venue in ('stocks', 'indices', 'forex', 'commodities', 'bonds', 'stocks_extended')
+     and interval = any($1::text[])
+), held as (
+  select venue, symbol, interval, count(*) as modes
+    from public.data_quality_jobs
+   group by venue, symbol, interval
+)
+select distinct wanted.venue, wanted.symbol
+  from wanted
+  left join held using (venue, symbol, interval)
+ -- An extended-hours series is intraday only (1d and up are the regular session's).
+ where (wanted.venue <> 'stocks_extended' or wanted.interval not in ('1d', '1w', '1M'))
+   -- A series has two jobs, tail and history (the mode CHECK admits no other).
+   and coalesce(held.modes, 0) < 2
+ order by wanted.venue, wanted.symbol`;
+
 /**
  * The catalogue seeds series even when no candle has ever been stored for that
  * symbol, but only for `catalogueIntervals`. Every other interval is seeded from
@@ -25,6 +81,10 @@ export const NEW_HISTORY_WALK_PRIORITY_MS = 86_400_000;
  *
  * The instrument list is read once per pass and inserted 100 instruments at a time. An instrument
  * that appears mid-pass is picked up by the next pass, 5 minutes later (`worker.ts`).
+ *
+ * A pass reads only the instruments `INCOMPLETE_INSTRUMENTS_SQL` returns, those for which the
+ * insert adds at least one row. `everyInstrument` reads the whole list instead; the worker runs
+ * that full pass on its own cadence as the check on the probe.
  */
 export const discoverAuditJobs = async (
   db: Db,
@@ -32,19 +92,11 @@ export const discoverAuditJobs = async (
   catalogueIntervals: readonly string[],
   signal?: AbortSignal,
   afterProductiveBatch?: (databaseElapsedMs: number) => Promise<void>,
+  everyInstrument = false,
 ): Promise<number> => {
-  // Only the venues data_quality_jobs admits (its CHECK, migrations 037 and 050): a row of any
-  // other in a batch would fail the CHECK and stop discovery for every symbol after it.
   const instruments = await db.query<{ venue: string; symbol: string }>(
-    `select venue, symbol from (
-       select 'stocks' as venue, symbol from public.symbol_directory
-       union select 'stocks', symbol from public.scanner_fundamentals
-       union select venue, symbol from public.market_ingestion_state
-       union select venue, symbol from public.scanner_metrics
-       union select venue, symbol from public.market_series_revisions
-     ) instruments
-     where venue in ('stocks', 'indices', 'forex', 'commodities', 'bonds', 'stocks_extended')
-     order by venue, symbol`,
+    everyInstrument ? ALL_INSTRUMENTS_SQL : INCOMPLETE_INSTRUMENTS_SQL,
+    everyInstrument ? [] : [intervals, catalogueIntervals],
   );
   signal?.throwIfAborted();
   let added = 0;

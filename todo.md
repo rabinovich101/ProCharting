@@ -21150,3 +21150,59 @@ deleted the ones older than four days in the same cycle.
 - Open: the owner-run `vacuum (full, analyze) public.scanner_session_bars` and the pacing step.
   Verify 24 h after deploy (including a US session) with the plan's `pg_stat_user_tables` query:
   `n_tup_ins` and `n_tup_del` should grow by tens a day, not by 850k a session.
+
+# Data-quality discovery: probe for missing jobs (2026-12-08)
+
+Plan: `.plans/lake-writes-and-maintenance.md`, "Target 2: discovery insert in `discoverAuditJobs`",
+sections 4, 6 and 7. After item D (#761) the 5-minute discovery pass still ran about 255
+`insert … on conflict do nothing` statements (3,700 buffers each) and added 276 rows in 204k calls.
+
+- [x] `src/db.ts`: `INCOMPLETE_INSTRUMENTS_SQL` (the plan's text, parameters
+      `[intervals, catalogueIntervals]`), D's read moved unchanged into `ALL_INSTRUMENTS_SQL`,
+      `discoverAuditJobs(..., everyInstrument = false)` selects between them. Insert text,
+      parameters, slicing, abort checks, `added` and `afterProductiveBatch` unchanged.
+- [x] `src/worker.ts`: `discovery` claims `discovery-full` (`DISCOVERY_FULL_TURN_MS = 3_600_000`),
+      runs a full pass when it holds it, books `discoveryFullPassMs` only after the pass, logs
+      `discovery_probe_missed { added }` when a full pass adds rows.
+- [x] `src/config.ts`: `discoveryFullPassMs` from `DATA_QUALITY_DISCOVERY_FULL_PASS_MS`
+      (default 86,400,000, maximum 604,800,000); `docker-compose.yml` and `README.md`.
+- [x] Tests: `discovery-pacing.test.mts` (probe fixture, two new tests),
+      `discovery-postgres.test.mts` (new, five cases), CI database `discovery_test`,
+      `worker-recovery.test.mts` matcher.
+- [x] Docs: `docs/architecture/market-data-lake.md`, Candle audits.
+
+## Review
+
+- What changed: a discovery pass first reads the instruments for which the insert would add a row
+  (the wanted series per instrument, anti-joined to the job count per series) and inserts only for
+  those. A seeded universe now costs one read and no insert. Once a day a pass inserts for every
+  instrument, as D did, under its own `discovery-full` lease, held for an hour up front and booked
+  for the day only after the pass completes.
+- Red/green: "a fully seeded universe issues no insert" failed on D's code with `2 !== 0` (two
+  inserts for 150 instruments) and passes after the change. The fixture answers both reads, so the
+  existing two tests keep their assertions and record that the probe was sent.
+- Postgres test (`DATA_QUALITY_DISCOVERY_TEST_DATABASE_URL`, `discovery_test`): 30 instruments
+  over `stocks`, `indices` and `stocks_extended` plus a `crypto` series, migrations 037 and 050
+  over minimal source tables. Before any job the probe returns the 25 admitted instruments and
+  never the five extended-hours instruments with only daily series; after a full pass it returns
+  nothing (and those five hold no job); a deleted history job returns its instrument and one row is
+  re-added; a new `5m` series returns its instrument and two rows are added. The randomised case
+  (logged `DISCOVERY_PROBE_SEED`) runs four rounds of deleting 1/3, 1/20, 1/3, 1/50 of the jobs
+  and adding two random series, and asserts the probe's result equals the instruments of the keys
+  the following full pass adds. 60 seeds passed. Three mutations of the probe (`< 1` for `< 2`, no
+  extended-hours filter, no `market_ingestion_state` arm) each fail the test.
+- Plan correction: section 6 says `operations.test.mts` reaches `discoverAuditJobs` through a fake
+  database. It uses a real Postgres and passes unchanged. The fake is in
+  `worker-recovery.test.mts`, which answered only D's read (`) instruments`); its matcher now
+  recognises the probe (`held.modes`), one line, assertions unchanged. The parent session approved
+  the edit, since the file is outside section 10.
+- Results on a tmpfs Postgres 15 with all six data-quality test databases: 145 tests, 145 pass,
+  0 skipped.
+  `npm run build` clean. eslint on the three changed source files: one error at `worker.ts:518`
+  (`Promise<void | boolean>` in `startMaintenance`, from 2026-09-23, not touched here).
+- Kill switch: `DATA_QUALITY_DISCOVERY_FULL_PASS_MS=1` makes every pass that holds the
+  `discovery-full` lease a full pass. An interrupted full pass holds that lease for up to an hour,
+  and passes in that window use the probe.
+- Production plan (M2.1, measured read-only by the parent session, 2026-12-08 11:06 UTC, while a
+  vacuum was loading the disk): 1.76 s, 125,650 buffer hits and 22,256 reads, 0 rows; a merge left
+  join over `data_quality_jobs_pkey`. Under the plan's 200k-buffer limit, so no `work_mem` change.

@@ -12,12 +12,30 @@ const DISCOVERY_INSTRUMENTS = Array.from({ length: 150 }, (_, index) => ({
   symbol: `SYM${String(index).padStart(3, '0')}`,
 }));
 
-const discoveryFixture = (insertedPerBatch: number) => {
-  const state = { reads: 0, completedInserts: 0, batchSizes: [] as number[] };
+/**
+ * Answers both instrument reads: the probe with `incomplete` (every instrument unless given) and
+ * the full list with all 150, recording which one discovery sent.
+ */
+const discoveryFixture = (
+  insertedPerBatch: number,
+  incomplete: readonly { venue: string; symbol: string }[] = DISCOVERY_INSTRUMENTS,
+) => {
+  const state = {
+    reads: 0,
+    readKinds: [] as Array<'probe' | 'every'>,
+    completedInserts: 0,
+    batchSizes: [] as number[],
+  };
   const db = {
     async query(sql: string, params: unknown[] = []) {
+      if (sql.includes('held.modes')) {
+        state.reads += 1;
+        state.readKinds.push('probe');
+        return { rows: incomplete, rowCount: incomplete.length };
+      }
       if (sql.includes(') instruments') && sql.includes('order by venue, symbol')) {
         state.reads += 1;
+        state.readKinds.push('every');
         return { rows: DISCOVERY_INSTRUMENTS, rowCount: DISCOVERY_INSTRUMENTS.length };
       }
       if (sql.includes('insert into public.data_quality_jobs')) {
@@ -78,6 +96,23 @@ test('already-seeded discovery batches have no productive-batch pauses', async (
   assert.equal(state.reads, 1);
   assert.equal(state.completedInserts, 2);
   assert.equal(pauses, 0);
+});
+
+test('a fully seeded universe issues no insert', async () => {
+  const { db, state } = discoveryFixture(0, []);
+  assert.equal(await discoverAuditJobs(db as never, ['1d'], ['1d']), 0);
+  assert.equal(state.completedInserts, 0);
+  assert.deepEqual(state.readKinds, ['probe'], 'a probe pass reads only the incomplete instruments');
+});
+
+test('a full pass reads every instrument and inserts every slice', async () => {
+  const { db, state } = discoveryFixture(0, []);
+  assert.equal(
+    await discoverAuditJobs(db as never, ['1d'], ['1d'], undefined, undefined, true),
+    0,
+  );
+  assert.deepEqual(state.readKinds, ['every'], 'a full pass skips the probe');
+  assert.deepEqual(state.batchSizes, [100, 50]);
 });
 
 test('production discovery pauses at least five seconds and four times elapsed database work', () => {
