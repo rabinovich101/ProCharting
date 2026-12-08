@@ -10,6 +10,30 @@ const json = (response: ServerResponse, status: number, value: unknown): void =>
   response.end(JSON.stringify(value));
 };
 
+/** How long `/status` and `/metrics` reuse one read of their whole-table aggregates. */
+export const QUALITY_STATUS_TTL_MS = 5 * 60_000;
+
+/**
+ * Reuses one successful read for `ttlMs`; callers that arrive while it is in flight share it. A
+ * failed read is not kept.
+ */
+export const reuseFor = <T>(ttlMs: number, read: () => Promise<T>): (() => Promise<T>) => {
+  let kept: { at: number; value: T } | undefined;
+  let pending: Promise<T> | undefined;
+  return () => {
+    if (kept && Date.now() - kept.at < ttlMs) return Promise.resolve(kept.value);
+    pending ??= read()
+      .then((value) => {
+        kept = { at: Date.now(), value };
+        return value;
+      })
+      .finally(() => {
+        pending = undefined;
+      });
+    return pending;
+  };
+};
+
 /** Internal operations API: deployments must keep this port off the public ingress. */
 export const createQualityServer = (
   db: Db,
@@ -22,8 +46,22 @@ export const createQualityServer = (
     Partial<
       Pick<QualityConfig, 'quoteAuditEnabled' | 'quoteAuditMs' | 'quoteSymbols' | 'scannerAuditMs'>
     >,
-): Server =>
-  createHttpServer((request, response) => {
+  statusTtlMs = QUALITY_STATUS_TTL_MS,
+): Server => {
+  const readStatus = reuseFor(statusTtlMs, async () => ({
+    readAt: new Date().toISOString(),
+    ...(await selectQualityStatus(db)),
+  }));
+  const readOpenIssues = reuseFor(statusTtlMs, async () =>
+    Number(
+      (
+        await db.query<{ count: string }>(
+          `select count(*)::text as count from public.data_quality_issues where status = 'open'`,
+        )
+      ).rows[0]?.count ?? 0,
+    ),
+  );
+  return createHttpServer((request, response) => {
     void (async (): Promise<void> => {
       const url = new URL(request.url ?? '/', 'http://localhost');
       if (request.method !== 'GET') return json(response, 405, { error: 'Method not allowed' });
@@ -65,7 +103,7 @@ export const createQualityServer = (
               latestBatch: state.quoteAudit ?? null,
             },
           },
-          ...(await selectQualityStatus(db)),
+          ...(await readStatus()),
         });
       }
       if (url.pathname === '/issues') {
@@ -75,9 +113,7 @@ export const createQualityServer = (
         return json(response, 200, { issues: await selectQualityIssues(db, status) });
       }
       if (url.pathname === '/metrics') {
-        const status = await db.query<{ count: string }>(
-          `select count(*)::text as count from public.data_quality_issues where status = 'open'`,
-        );
+        const openIssues = await readOpenIssues();
         response.writeHead(200, {
           'Content-Type': 'text/plain; version=0.0.4',
           'Cache-Control': 'no-store',
@@ -85,7 +121,7 @@ export const createQualityServer = (
         response.end(
           [
             '# TYPE data_quality_open_issues gauge',
-            `data_quality_open_issues ${Number(status.rows[0]?.count ?? 0)}`,
+            `data_quality_open_issues ${openIssues}`,
             '# TYPE data_quality_audits_total counter',
             `data_quality_audits_total ${state.completed}`,
             '# TYPE data_quality_failures_total counter',
@@ -103,3 +139,4 @@ export const createQualityServer = (
       json(response, 503, { error: 'Quality service unavailable' });
     });
   });
+};

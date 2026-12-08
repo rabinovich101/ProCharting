@@ -21366,3 +21366,49 @@ since the statistics epoch of 2026-12-05, and the code reading shows no statemen
   - `create index concurrently if not exists symbol_directory_name_prefix_idx on public.symbol_directory (upper(name) text_pattern_ops);`
 - After the deploy: the plan's section 8 queries (`n_tup_hot_upd` deltas over a day; the
   `pg_stat_user_indexes` query returns no rows).
+
+# Data-quality status reads and deferral rewrites (lake plan, Target 5, steps 5a and 5b)
+
+Plan: `.plans/lake-writes-and-maintenance.md`, Target 5 (kept outside the repository). Step 5c
+(compacting the two tables) is owner-run maintenance and is not part of this change.
+
+- [x] 5a: `reuseFor` and `QUALITY_STATUS_TTL_MS` (5 min) in `services/data-quality/src/server.ts`;
+      `/status` aggregates and the `/metrics` open-issue count read through them; `readAt` added
+      to `/status`; `createQualityServer(..., statusTtlMs = QUALITY_STATUS_TTL_MS)`, 0 gives the
+      old behaviour. No env variable.
+- [x] 5b: `deferUnsuspectedSeries` writes a deferral only when it moves (slack
+      `min(1 h, deferMs / 2)` while rolling, any move once capped by the floor).
+- [x] Tests: new `tests/status-cache.test.mts`; `readAt` in `status-schema.test.mts`; four new
+      assertions in `session-coverage-postgres.test.mts`. `operations.test.mts` and
+      `quote-operations.test.mts` unchanged: they read only in-memory worker fields from `/status`
+      and `/metrics` once per server.
+- [x] Docs: `services/data-quality/README.md`, `docs/architecture/market-data-lake.md`.
+- [ ] Parent session: run the M5.3 query on production, merge, then the section 8 checks.
+
+## Review
+
+- `server.ts`: the three whole-table aggregates of `/status` and the open-issue count of
+  `/metrics` are read at most once per 5 minutes per server. Concurrent polls share one read; a
+  failed read is not kept, so a database error still answers 503 and the next poll reads again.
+  `worker`, `seeding`, `verification` and the `/metrics` counters stay live. `selectQualityStatus`
+  and `/issues` are unchanged.
+- `session-coverage.ts`: the five qualifying predicates and `floorMs` are unchanged. The `set` is
+  now the target itself (`least(now + defer, checked_at + floor)`); the new predicate holds only
+  when the stored value is behind the target by more than the slack (rolling) or at all (capped),
+  so a check never moves earlier and the final value is still `checked_at + floor`. With the
+  defaults (6 h, 1 h, 5 min ticks) the next check is never nearer than 4 h 55 min. The function's
+  return value, logged as `deferred` in `session_gap_candidates`, now counts rows written this
+  tick; nothing parses it.
+- Red first: before the change `status-cache.test.mts` failed on the missing exports,
+  `status-schema.test.mts` on the missing `readAt`, and each new count assertion in the deferral
+  test failed with `actual: 2` (the old rule rewrites CLEAN and FARFUTURE on every call).
+- Local results (throwaway Postgres 15 on tmpfs, removed afterwards): `npm test` in
+  `services/data-quality` with every test database set, 151 tests, 151 pass, 0 skipped;
+  `npm run build` (tsc) passes; operations and quote-operations rerun with
+  `DATA_QUALITY_BROWSER_TEST=1` (Playwright + CDP): 0 runtime exceptions, 0 failed requests.
+  `eslint services/data-quality/src` reports 10 errors, all in files this change does not touch
+  (`candle-audit.ts`, `lake-consistency.ts`, `quote-audit.ts`, `worker.ts`); none in `server.ts`
+  or `session-coverage.ts`.
+- CI does not set `DATA_QUALITY_SESSION_TEST_DATABASE_URL`, so the deferral test runs only
+  locally; it was run here.
+- Rollback: revert the commit. Neither step changes schema or data.

@@ -275,6 +275,12 @@ export const countSessionTimes = async (
 };
 
 /**
+ * How far a rolling deferral may lag `now + deferMs` before it is rewritten. The next check stays
+ * at least `deferMs - slack` away, so a deferred series never comes due between census ticks.
+ */
+const DEFER_REWRITE_SLACK_MS = 3_600_000;
+
+/**
  * Lets the audit spend its provider budget on series the lake has a reason to doubt.
  *
  * A series the census looked at and found complete has its next tail check pushed out, so the
@@ -302,11 +308,11 @@ export const deferUnsuspectedSeries = async (
   deferMs: number,
   floorMs: number,
 ): Promise<number> => {
+  const slackMs = Math.min(DEFER_REWRITE_SLACK_MS, Math.floor(deferMs / 2));
   const result = await db.query(
     `update public.data_quality_jobs job
-       set next_check_at = greatest(job.next_check_at,
-             least(now() + $4::double precision * interval '1 millisecond',
-                   job.checked_at + $5::double precision * interval '1 millisecond'))
+       set next_check_at = least(now() + $4::double precision * interval '1 millisecond',
+                                 job.checked_at + $5::double precision * interval '1 millisecond')
      where job.mode = 'tail' and job.venue = $1 and job.interval = $2
        and job.symbol <> all($3::text[])
        -- Two properties in one comparison: a series the audit has never reached has a null
@@ -315,8 +321,18 @@ export const deferUnsuspectedSeries = async (
        and job.checked_at > now() - $5::double precision * interval '1 millisecond'
        -- A failing series is on its own backoff, and a charted one belongs to the live lane.
        and job.attempts = 0
-       and (job.priority_until is null or job.priority_until <= now())`,
-    [venue, interval, [...suspects], deferMs, floorMs],
+       and (job.priority_until is null or job.priority_until <= now())
+       -- Rewrite only a deferral that moves: by at least the slack while it rolls with the clock, by
+       -- anything once the floor caps it. Every rewrite is a new row version and a new entry in
+       -- data_quality_jobs_due_idx, and this runs for every healthy series on every census tick.
+       and job.next_check_at <
+           least(now() + $4::double precision * interval '1 millisecond',
+                 job.checked_at + $5::double precision * interval '1 millisecond')
+           - case when job.checked_at + $5::double precision * interval '1 millisecond'
+                       <= now() + $4::double precision * interval '1 millisecond'
+                  then interval '0'
+                  else $6::double precision * interval '1 millisecond' end`,
+    [venue, interval, [...suspects], deferMs, floorMs, slackMs],
   );
   return result.rowCount ?? 0;
 };
