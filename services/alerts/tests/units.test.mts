@@ -150,6 +150,14 @@ test('an alert that reads an indicator line is skipped whole', () => {
   assert.equal(parseEmailAlertRow(row({ definition: { symbol: 7 } })), null);
 });
 
+test('the unsubscribe token matches the value the app checks', () => {
+  // The same literal is pinned in app/procharts/tests/chart-alert-unsubscribe.test.mts.
+  assert.equal(
+    createUnsubscribeToken('u'.repeat(32), '30000000-0000-4000-8000-000000000001'),
+    'CzF6pgy2K7fWLtiz_VYWo1e4UGXD6pxVhQg9vQzuL1I',
+  );
+});
+
 test('the unsubscribe token is stable, alert-bound and secret-bound', () => {
   const secret = 's'.repeat(32);
   const token = createUnsubscribeToken(secret, 'a1');

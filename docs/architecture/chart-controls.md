@@ -531,8 +531,17 @@ and delegates mutations to the runtime.
   runtime behaves as before sync. `persistenceError` reports local storage only, never sync.
 - Delivery: toast, Log, browser notifications, sound, and best-effort HTTPS webhooks without
   credentials or referrer, subject to CORS (the editor warns). Notification and sound permission
-  must be requested in the save gesture, before any await. Email is unavailable until the alerts
-  service (`docs/plans/email-alerts.md`, workstream C) exists.
+  must be requested in the save gesture, before any await. Email is sent by the alerts service
+  ([alerts.md](alerts.md)) to the account's confirmed address; the dialog offers it only when
+  `canEmailChartAlertConditions` holds and the symbol is not a ratio or breadth series, and saving
+  stores email off otherwise. Sync raises the account's trigger state
+  (`raise_chart_alert_trigger_state`) where this browser's copy of the same version is ahead, so
+  an alert that fired here cannot fire again by email.
+- Unsubscribe: every email links to `/api/alerts/unsubscribe`. GET changes nothing and redirects
+  to `/alerts/unsubscribe` (an instance of the account recovery page); its button, or a mail
+  client's one-click POST, checks the token (`lib/chart-alert-unsubscribe.ts`) and calls
+  `unsubscribe_chart_alert_email` with the service role. Email off then reaches every browser as
+  an ordinary newer edit.
 
 Tests: `tests/chart-alerts.test.mts`, `tests/chart-alert-sync.test.mts`,
 `tests/e2e/chart-alerts.spec.ts`.

@@ -21366,3 +21366,48 @@ since the statistics epoch of 2026-12-05, and the code reading shows no statemen
   - `create index concurrently if not exists symbol_directory_name_prefix_idx on public.symbol_directory (upper(name) text_pattern_ops);`
 - After the deploy: the plan's section 8 queries (`n_tup_hot_upd` deltas over a day; the
   `pg_stat_user_indexes` query returns no rows).
+
+# Email alerts, workstream D: unsubscribe and the Send email row (2026-12-07)
+
+Request: "merge and continue to part 4" of `docs/plans/email-alerts.md`.
+
+- [x] Migration 059: `unsubscribe_chart_alert_email`, `raise_chart_alert_trigger_state`; SQL test
+- [x] `lib/chart-alert-unsubscribe.ts`, `/api/alerts/unsubscribe`, `/alerts/unsubscribe` page
+- [x] Sync raises the account's trigger state where the browser's copy is ahead
+- [x] Design flow: gallery email row states, DESIGN.md **Email** and **Unsubscribe page**
+- [x] Dialog: *Send email* row; unavailable with a reason for indicator, ratio and breadth alerts
+- [x] `canEmailChartAlertConditions` shared by the dialog and services/alerts
+- [x] Tests: `test:chart-alert-unsubscribe`, sync and alert unit tests, three e2e tests
+- [x] Docs: the plan, chart-controls.md, alerts.md, accounts-and-auth.md, the feature map
+
+## Review
+
+- **What it is.** The last app piece before email can work: the checkbox, the unsubscribe link's
+  page and route, and two database functions. **Held back from merging** until the alerts service
+  is deployed and one real email has arrived: merged earlier, people could tick *Send email* and
+  get nothing.
+- **Unsubscribe that can be undone.** The link switches email off in the alert itself (and stamps
+  it), and moves the alert's version forward, so every browser picks it up on its next pull and
+  an older open tab cannot turn it back on. Ticking *Send email* again is an ordinary edit and
+  clears the stamp. Opening the link changes nothing; only the page's button or a mail client's
+  one-click POST does, because mail scanners open links.
+- **Imported alerts that already fired.** The browser now raises the account's trigger count to
+  its own for the same alert version, so a `once` alert that fired before sync cannot fire again
+  by email. Only upward, only for the owner.
+- **Verification.**
+  - SQL: `056_*.test.sql` and `055_chart_alerts.test.sql` pass on `postgres:15-alpine`; three
+    deliberate faults in 056 (no version check, no `now()` cap, no version bump on unsubscribe)
+    each fail it.
+  - Unit: `test:chart-alert-unsubscribe` 5/5 (pinned token, uuid check, 403/400/503/404/502, one
+    service-role call), `test:chart-alert-sync` 11/11, `test:chart-alerts` 22/22, services/alerts
+    units 10/10 (the same pinned token).
+  - E2E: `chart-alerts.spec.ts` 7/7 (email row both states; unsubscribe GET lands on the page
+    without a POST, the real route's 503 without a secret, a mocked success; the raise RPC with
+    the alert's version and count), `chart-layout-account-sync.spec.ts` 8/8. `tsc` clean; eslint
+    no new warning.
+  - Screenshots of the unsubscribe page beside `/auth/reset-password` at 1440x900 (idle, done) and
+    390x844: same shell, card, status line and footer. The first version showed an empty body band
+    and stacked the return link above the button; both fixed to match the reset page.
+- **Not verified.** A real Supabase: column grants, `PT409`, the service-role RPC through Kong.
+  The page is drawn only in dark (the recovery pages force `data-theme="dark"`).
+- **Not done.** A Log line for an email the cap held back (the browser does not read the outbox).

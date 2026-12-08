@@ -4256,6 +4256,20 @@ with a 3px accent edge. They float over the chart without moving it and never ta
 The log records the alert name, symbol, condition, triggered value, and mono timestamp whether
 or not a toast is still visible.
 
+**Email.** *Send email* is an ordinary delivery row: it sends to the account's confirmed email,
+also while no chart is open. The server can only read a bar's price and volume, so for an alert
+whose conditions read an indicator line, or whose symbol is a ratio expression or a market
+breadth index, the row takes the disabled state, reads *Send email — unavailable*, and its
+adjacent copy names the reason. Saving such an alert stores email off. *Alternative email*
+stays disabled. The specimen draws both states one above the other; the editor shows exactly
+one of them.
+
+**Unsubscribe page.** Every alert email links to `/alerts/unsubscribe`. That page is an
+instance of the account recovery page (brief panel, then the card with its title block, status
+line and footer), with no element of its own: one primary *Stop emails* action and a
+*Return to market desk* link. Opening the page changes nothing; the button does. Its result is
+the card's status line, success or error tone.
+
 Every actionable control exposes rest, hover, visible keyboard focus, and disabled states.
 Disabled delivery channels explain why they are unavailable in adjacent copy. The editor is a
 modal focus trap with an accessible name; the docked widget and toast retain normal document

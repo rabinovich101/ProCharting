@@ -486,6 +486,67 @@ test.describe('TradingView-style chart alerts', () => {
 
     await signInAsTestUser(page);
     await installAppMocks(page);
+    // A once alert this browser fired before account sync existed (on a symbol not on screen).
+    const firedAt = Date.now() - 3_600_000;
+    await page.addInitScript(
+      ({ storageKey, firedAt: firedTime }) => {
+        if (window.sessionStorage.getItem('procharting.e2e.fired-once-seeded')) return;
+        window.sessionStorage.setItem('procharting.e2e.fired-once-seeded', 'true');
+        window.localStorage.setItem(
+          storageKey,
+          JSON.stringify({
+            version: 1,
+            alerts: [
+              {
+                version: 1,
+                id: 'alert:fired-once',
+                symbol: 'ETHUSDT',
+                exchange: 'Binance',
+                interval: '1d',
+                currency: 'USDT',
+                conditions: [
+                  {
+                    kind: 'comparison',
+                    source: { id: 'price.close', label: 'Price', kind: 'price' },
+                    operator: 'greater-than',
+                    comparator: { kind: 'value', value: 1 },
+                  },
+                ],
+                trigger: 'once',
+                expiration: 'open-ended',
+                expiresAt: null,
+                schedule: { kind: 'always' },
+                notifications: {
+                  browser: false,
+                  inApp: true,
+                  sound: { enabled: false, cadence: 'once' },
+                  webhookUrl: null,
+                  email: false,
+                  alternativeEmail: false,
+                },
+                name: 'Fired before sync',
+                message: '',
+                paused: false,
+                createdAt: firedTime - 1_000,
+                updatedAt: firedTime - 1_000,
+                triggerCount: 1,
+                lastTriggeredAt: firedTime,
+              },
+            ],
+            logs: [],
+          }),
+        );
+      },
+      { storageKey: ALERT_STORAGE_KEY, firedAt },
+    );
+    const raises: Record<string, unknown>[] = [];
+    await page.route(
+      (url) => url.pathname === '/rest/v1/rpc/raise_chart_alert_trigger_state',
+      async (route) => {
+        raises.push(route.request().postDataJSON() as Record<string, unknown>);
+        await route.fulfill({ json: true });
+      },
+    );
     await page.route(
       (url) => url.pathname === '/rest/v1/chart_alerts',
       async (route) => {
@@ -576,6 +637,15 @@ test.describe('TradingView-style chart alerts', () => {
       timeout: 60_000,
     });
 
+    // The imported alert that already fired raises the account's copy of the same version.
+    await expect.poll(() => raises.length).toBeGreaterThanOrEqual(1);
+    expect(raises[0]).toEqual({
+      p_alert_id: rows.get('alert:fired-once')?.id,
+      p_client_updated_at: new Date(firedAt - 1_000).toISOString(),
+      p_trigger_count: 1,
+      p_last_triggered_at: new Date(firedAt).toISOString(),
+    });
+
     // The account's alert is adopted and fires through a claim the account recorded.
     await expect(
       page.getByRole('status').filter({ hasText: 'Saved on another device' }),
@@ -634,6 +704,92 @@ test.describe('TradingView-style chart alerts', () => {
     await expect.poll(() => tombstones).toContain(saved.client_id);
     expect(rows.get(saved.client_id)?.deleted_at).toBeTruthy();
     expect(userId).toBe(ALERT_STORAGE_KEY.split(':user:')[1]);
+  });
+
+  test('Send email can be switched on for a price alert and is unavailable for an indicator alert', async ({
+    page,
+  }) => {
+    await signInAsTestUser(page);
+    await installAppMocks(page);
+    await page.goto('/');
+    const createAlertButton = page.locator('.chart-topbar').getByRole('button', { name: 'Create alert', exact: true });
+    await expect(createAlertButton).toBeVisible({ timeout: 60_000 });
+
+    await createAlertButton.click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Condition 1 operator').selectOption('greater-than');
+    await dialog.getByLabel('Condition 1 comparator value').fill('1000000');
+    await dialog.getByRole('button', { name: /^Notifications/ }).click();
+    const email = dialog.getByRole('checkbox', { name: /^Send email Sends to your account email/ });
+    await expect(email).toBeEnabled();
+    await expect(email).not.toBeChecked();
+    await email.check();
+    await dialog.getByRole('button', { name: 'Apply', exact: true }).click();
+    await expect(dialog.getByRole('button', { name: /^Notifications/ })).toContainText('Email');
+    await dialog.getByRole('button', { name: 'Create', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    const stored = await page.evaluate(
+      (storageKey) =>
+        (JSON.parse(window.localStorage.getItem(storageKey) ?? '{}') as {
+          alerts?: { notifications: { email: boolean } }[];
+        }).alerts?.map((alert) => alert.notifications.email),
+      ALERT_STORAGE_KEY,
+    );
+    expect(stored).toEqual([true]);
+
+    // An indicator source: the server cannot compute it, so email is off and says why.
+    await createAlertButton.click();
+    const source = dialog.getByLabel('Condition 1 source');
+    const indicatorValue = await source.evaluate((select) => {
+      const option = [...(select as HTMLSelectElement).options].find((entry) => entry.textContent?.includes('·'));
+      return option?.value ?? null;
+    });
+    expect(indicatorValue, 'the default chart has an indicator line').not.toBeNull();
+    await source.selectOption(indicatorValue!);
+    await dialog.getByRole('button', { name: /^Notifications/ }).click();
+    const unavailable = dialog.getByRole('checkbox', { name: /^Send email — unavailable/ });
+    await expect(unavailable).toBeDisabled();
+    await expect(unavailable).not.toBeChecked();
+    await expect(dialog).toContainText('Email works for price and volume conditions. This alert reads an indicator.');
+  });
+
+  test('the unsubscribe link opens a confirm page, and only its button stops the emails', async ({ page }) => {
+    const alertId = '30000000-0000-4000-8000-000000000001';
+    const statusLine = page.locator('.auth-recovery-card .auth-dialog-status');
+    const posts: string[] = [];
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/alerts/unsubscribe') {
+        posts.push(request.url());
+      }
+    });
+
+    // The link from the email: GET changes nothing and lands on the confirm page.
+    await page.goto(`/api/alerts/unsubscribe?alert=${alertId}&token=abc`);
+    await expect(page).toHaveURL(new RegExp(`/alerts/unsubscribe\\?alert=${alertId}&token=abc$`));
+    await expect(page.getByRole('heading', { name: 'Stop emails for this alert' })).toBeVisible();
+    expect(posts).toEqual([]);
+
+    // This dev server has no ALERTS_UNSUBSCRIBE_SECRET: the real route answers 503.
+    await page.getByRole('button', { name: 'Stop emails' }).click();
+    await expect(statusLine).toHaveAttribute('data-tone', 'error');
+    await expect(statusLine).toContainText('Unsubscribing is not available right now.');
+    expect(posts).toHaveLength(1);
+
+    await page.route(
+      (url) => url.pathname === '/api/alerts/unsubscribe',
+      (route) =>
+        route.fulfill({ status: 200, json: { ok: true, message: 'Emails for this alert are off.' } }),
+    );
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(statusLine).toHaveAttribute('data-tone', 'success');
+    await expect(statusLine).toContainText('Emails for this alert are off.');
+    await expect(page.getByRole('button', { name: /Stop emails|Try again/ })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Return to market desk' })).toBeVisible();
+
+    // A link without its token says so and offers nothing to press.
+    await page.goto('/alerts/unsubscribe');
+    await expect(statusLine).toContainText('This unsubscribe link is incomplete.');
+    await expect(page.getByRole('button', { name: 'Stop emails' })).toHaveCount(0);
   });
 
   test('keeps the editor open and reports a durable-storage failure', async ({ page }) => {

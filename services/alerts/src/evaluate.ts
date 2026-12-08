@@ -1,6 +1,9 @@
 import type { Db } from '../../market-data/src/db.ts';
 import {
+  CHART_ALERT_PRICE_SOURCE_ID,
   CHART_ALERT_STORAGE_VERSION,
+  CHART_ALERT_VOLUME_SOURCE_ID,
+  canEmailChartAlertConditions,
   evaluateChartAlert,
   formatChartAlertConditions,
   formatChartAlertName,
@@ -15,11 +18,6 @@ import {
 } from '../../../app/procharts/features/chart/lib/chart-alerts.ts';
 import { fetchLatestBar, type FetchLike, type LatestBar, type LatestBarResult } from './sources.ts';
 import { resolveCandleRoute, type CandleRoute } from './venues.ts';
-
-/** The chart's own source ids for a pane's price and volume (`chartAlertSnapshots`). */
-export const PRICE_SOURCE_ID = 'price.close';
-export const VOLUME_SOURCE_ID = 'volume';
-const SERVER_SOURCE_IDS = new Set([PRICE_SOURCE_ID, VOLUME_SOURCE_ID]);
 
 export interface EmailAlertRow {
   readonly id: string;
@@ -51,26 +49,9 @@ export interface CycleStats {
   readonly refused: number;
 }
 
-/**
- * True when every value an alert reads is one the server can know: the bar's close or volume.
- * An indicator line is computed in the browser from inputs the account does not store, so an
- * alert that reads one is skipped whole, never evaluated on part of its conditions.
- */
+/** True when every value an alert reads is a bar's price or volume (shared with the dialog). */
 export const readsOnlyPriceAndVolume = (alert: ChartAlert): boolean =>
-  alert.conditions.every((condition) => {
-    if (condition.source.kind === 'indicator' || !SERVER_SOURCE_IDS.has(condition.source.id)) {
-      return false;
-    }
-    const comparators =
-      condition.kind === 'comparison'
-        ? [condition.comparator]
-        : condition.kind === 'channel'
-          ? [condition.lower, condition.upper]
-          : [];
-    return comparators.every(
-      (comparator) => comparator.kind === 'value' || SERVER_SOURCE_IDS.has(comparator.sourceId),
-    );
-  });
+  canEmailChartAlertConditions(alert.conditions);
 
 /** Validates a row through the parser the browser uses for localStorage. */
 export const parseEmailAlertRow = (row: EmailAlertRow): EmailAlert | null => {
@@ -129,8 +110,8 @@ export const loadEmailAlerts = async (db: Db): Promise<EmailAlert[]> => {
 };
 
 const valuesOf = (bar: LatestBar): ChartAlertSourceValues => ({
-  [PRICE_SOURCE_ID]: bar.close,
-  [VOLUME_SOURCE_ID]: bar.volume,
+  [CHART_ALERT_PRICE_SOURCE_ID]: bar.close,
+  [CHART_ALERT_VOLUME_SOURCE_ID]: bar.volume,
 });
 
 const sourcesOf = (alert: ChartAlert): ChartAlertSource[] => {

@@ -538,6 +538,7 @@ jobs:
         npm run test:axis-time-label &&
         npm run test:chart-alerts &&
         npm run test:chart-alert-sync &&
+        npm run test:chart-alert-unsubscribe &&
         npm run test:watchlist-columns &&
         npm run test:watchlist-symbols &&
         npm run test:watchlist-recents &&
