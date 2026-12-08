@@ -413,6 +413,229 @@ test.describe('TradingView-style chart alerts', () => {
     await secondPage.close();
   });
 
+  test('syncs alerts with the account and fires only triggers the account records', async ({
+    page,
+  }) => {
+    type Row = {
+      id: string;
+      client_id: string;
+      definition: Record<string, unknown>;
+      time_zone: string;
+      paused: boolean;
+      client_updated_at: string;
+      trigger_count: number;
+      last_triggered_at: string | null;
+      created_at: string;
+      deleted_at: string | null;
+    };
+    const userId = '00000000-0000-4000-8000-0000000000e2';
+    const rows = new Map<string, Row>();
+    const events: { id: string; triggered_at: string; alert_name: string; symbol: string;
+      condition_summary: string; message: string; chart_alerts: { client_id: string } }[] = [];
+    const upserts: Row[] = [];
+    const tombstones: string[] = [];
+    let refuseClaims = false;
+    let claimCount = 0;
+    let uuidCounter = 0;
+    const nextUuid = () =>
+      `00000000-0000-4000-8000-${(++uuidCounter).toString().padStart(12, '0')}`;
+
+    // An alert another device saved: every-time, always true, so it fires on the first bar.
+    const accountOnlyAt = new Date(Date.now() - 60_000).toISOString();
+    rows.set('alert:account-only', {
+      id: nextUuid(),
+      client_id: 'alert:account-only',
+      definition: {
+        version: 1,
+        symbol: 'BTCUSDT',
+        exchange: 'Binance',
+        interval: '1d',
+        currency: 'USDT',
+        conditions: [
+          {
+            kind: 'comparison',
+            source: { id: 'price.close', label: 'Price', kind: 'price' },
+            operator: 'greater-than',
+            comparator: { kind: 'value', value: -1 },
+          },
+        ],
+        trigger: 'every-time',
+        expiration: 'open-ended',
+        expiresAt: null,
+        schedule: { kind: 'always' },
+        notifications: {
+          browser: false,
+          inApp: true,
+          sound: { enabled: false, cadence: 'once' },
+          webhookUrl: null,
+          email: false,
+          alternativeEmail: false,
+        },
+        name: 'Saved on another device',
+        message: 'From the account',
+        createdAt: Date.parse(accountOnlyAt),
+      },
+      time_zone: 'UTC',
+      paused: false,
+      client_updated_at: accountOnlyAt,
+      trigger_count: 0,
+      last_triggered_at: null,
+      created_at: accountOnlyAt,
+      deleted_at: null,
+    });
+
+    await signInAsTestUser(page);
+    await installAppMocks(page);
+    await page.route(
+      (url) => url.pathname === '/rest/v1/chart_alerts',
+      async (route) => {
+        const request = route.request();
+        if (request.method() === 'GET') {
+          await route.fulfill({ json: [...rows.values()] });
+          return;
+        }
+        if (request.method() === 'POST') {
+          const body = request.postDataJSON() as Row | Row[];
+          const payload = Array.isArray(body) ? body[0]! : body;
+          const existing = rows.get(payload.client_id);
+          const row: Row = {
+            ...payload,
+            id: existing?.id ?? nextUuid(),
+            trigger_count: existing?.trigger_count ?? 0,
+            last_triggered_at: existing?.last_triggered_at ?? null,
+            created_at: existing?.created_at ?? new Date().toISOString(),
+          };
+          rows.set(row.client_id, row);
+          upserts.push(row);
+          await route.fulfill({ json: [row], status: 201 });
+          return;
+        }
+        if (request.method() === 'PATCH') {
+          const clientId = new URL(request.url()).searchParams.get('client_id')?.replace(/^eq\./, '');
+          const patch = request.postDataJSON() as Partial<Row>;
+          const row = clientId ? rows.get(clientId) : undefined;
+          if (row && clientId) {
+            rows.set(clientId, { ...row, ...patch });
+            tombstones.push(clientId);
+          }
+          await route.fulfill({ status: 204, body: '' });
+          return;
+        }
+        await route.fulfill({ status: 405, body: '' });
+      },
+    );
+    await page.route(
+      (url) => url.pathname === '/rest/v1/chart_alert_events',
+      async (route) => {
+        if (route.request().method() === 'DELETE') {
+          events.length = 0;
+          await route.fulfill({ status: 204, body: '' });
+          return;
+        }
+        await route.fulfill({ json: [...events].reverse() });
+      },
+    );
+    await page.route(
+      (url) => url.pathname === '/rest/v1/rpc/claim_chart_alert_trigger',
+      async (route) => {
+        const body = route.request().postDataJSON() as {
+          p_alert_id: string;
+          p_alert_name: string;
+          p_condition_summary: string;
+          p_message: string;
+        };
+        claimCount += 1;
+        const row = [...rows.values()].find((candidate) => candidate.id === body.p_alert_id);
+        if (!row) {
+          await route.fulfill({ json: null });
+          return;
+        }
+        // A refused claim stands for another device that recorded the trigger first.
+        row.trigger_count += 1;
+        row.last_triggered_at = new Date().toISOString();
+        if (refuseClaims) {
+          await route.fulfill({ json: null });
+          return;
+        }
+        const id = nextUuid();
+        events.push({
+          id,
+          triggered_at: row.last_triggered_at,
+          alert_name: body.p_alert_name,
+          symbol: String(row.definition.symbol),
+          condition_summary: body.p_condition_summary,
+          message: body.p_message,
+          chart_alerts: { client_id: row.client_id },
+        });
+        await route.fulfill({ json: id });
+      },
+    );
+
+    await page.goto('/');
+    await expect(page.getByRole('button', { name: 'Create alert', exact: true })).toBeVisible({
+      timeout: 60_000,
+    });
+
+    // The account's alert is adopted and fires through a claim the account recorded.
+    await expect(
+      page.getByRole('status').filter({ hasText: 'Saved on another device' }),
+    ).toContainText('From the account');
+    expect(claimCount).toBeGreaterThanOrEqual(1);
+    expect(events.map((event) => event.alert_name)).toContain('Saved on another device');
+    await openAlertsWidget(page);
+    await expect(page.getByRole('article').filter({ hasText: 'Saved on another device' })).toBeVisible();
+    const storedLogIds = await page.evaluate(
+      (storageKey) =>
+        (JSON.parse(window.localStorage.getItem(storageKey) ?? '{}') as { logs?: { id: string }[] })
+          .logs?.map((log) => log.id) ?? [],
+      ALERT_STORAGE_KEY,
+    );
+    expect(storedLogIds).toContain(events[0]!.id);
+
+    // A new alert is saved to the account with this browser's id and time zone. The account
+    // refuses its trigger, so this browser shows nothing for it.
+    refuseClaims = true;
+    await page.getByLabel('Chart controls').getByRole('button', { name: 'Create alert' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Condition 1 operator').selectOption('greater-than');
+    await dialog.getByLabel('Condition 1 comparator value').fill('-1');
+    await dialog.getByLabel('Alert trigger').selectOption('every-time');
+    await openMessageScreen(page);
+    await dialog.getByLabel('Alert name').fill('Refused by the account');
+    await dialog.getByRole('button', { name: 'Apply', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Create', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect
+      .poll(() => upserts.find((row) => row.definition.name === 'Refused by the account'))
+      .toBeTruthy();
+    const saved = upserts.find((row) => row.definition.name === 'Refused by the account')!;
+    expect(saved.client_id).toMatch(/^alert:/);
+    expect(saved.time_zone.length).toBeGreaterThan(0);
+    expect(Object.keys(saved.definition)).not.toContain('triggerCount');
+    await expect.poll(() => rows.get(saved.client_id)?.trigger_count ?? 0).toBeGreaterThanOrEqual(1);
+    await page.waitForTimeout(2_000);
+    await expect(page.getByRole('status').filter({ hasText: 'Refused by the account' })).toHaveCount(0);
+    await expect
+      .poll(async () => (await readStoredAlertState(page)).alerts.find(
+        (alert) => alert.name === 'Refused by the account',
+      )?.triggerCount)
+      .toBeGreaterThanOrEqual(1);
+    // Nothing was recorded for it here: the account's log has no entry, and neither does this
+    // browser's (a toast would only queue behind the first alert's, so the log is the check).
+    expect(
+      (await readStoredAlertState(page)).logs.filter((log) => log.alertName === 'Refused by the account'),
+    ).toEqual([]);
+
+    // Deleting tombstones the account's row.
+    const row = page.getByRole('article').filter({ hasText: 'Refused by the account' });
+    await row.hover();
+    await row.getByRole('button', { name: 'Delete Refused by the account' }).click();
+    await expect(row).toHaveCount(0);
+    await expect.poll(() => tombstones).toContain(saved.client_id);
+    expect(rows.get(saved.client_id)?.deleted_at).toBeTruthy();
+    expect(userId).toBe(ALERT_STORAGE_KEY.split(':user:')[1]);
+  });
+
   test('keeps the editor open and reports a durable-storage failure', async ({ page }) => {
     await page.addInitScript((alertStorageKey) => {
       const nativeSetItem = Storage.prototype.setItem;

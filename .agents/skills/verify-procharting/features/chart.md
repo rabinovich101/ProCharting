@@ -563,6 +563,24 @@ chart alert values, backtester Max bars) is `components/ui/number-input.tsx`. Sp
 - Scanner value wells are text inputs, not `NumberInput`: they keep typed text verbatim and have no
   chevron stepper (`Increase value` / `Decrease value` no longer exist).
 
+## Chart alerts account sync
+
+`chart-alerts-account-sync`: alerts are saved to the account (`public.chart_alerts`, migration
+055) as well as to the browser. The browser copy stays the working copy, so alerts keep working
+when the account cannot be reached.
+
+- **Run:** `rtk pnpm --dir app/procharts exec playwright test tests/e2e/chart-alerts.spec.ts`
+  (the `syncs alerts` test mocks `/rest/v1/chart_alerts`, `/rest/v1/chart_alert_events` and
+  `/rest/v1/rpc/claim_chart_alert_trigger`; the other tests run with no account reachable), then
+  `npm run test:chart-alert-sync`.
+- **States to require:** an alert that exists only in the account appears in Widget bar →
+  Alerts after load; a trigger fires a toast only when the claim returns an event id, and the Log
+  entry carries that id; a claim that returns `null` fires nothing and adds no Log entry; a newly
+  created alert is upserted with its browser id as `client_id` and a `time_zone`, and fires only
+  after that save; Delete sends a PATCH with `deleted_at`.
+- **Not covered:** real PostgREST and RLS (column grants, `PT409`). The migration is covered by
+  `infra/supabase/tests/055_chart_alerts.test.sql`.
+
 ## Gotchas
 
 - Signed-out charts restrict account-only timeframes and indicators. Use the account fixture

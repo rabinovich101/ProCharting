@@ -26,7 +26,9 @@ sync. Paths are relative to `app/procharts/`, except `infra/`, `scripts/` and `d
   need no columns; never candles or live data; names non-blank, at most 120 chars. See
   [sync](#account-sync-publicchart_layouts).
 - `public.chart_alerts`, `public.chart_alert_events`, `public.chart_alert_email_outbox` (055):
-  account storage for chart alerts, not yet read by the app (`docs/plans/email-alerts.md`).
+  account storage for chart alerts. The chart syncs to it from the browser's copy
+  ([chart-controls.md](chart-controls.md#chart-alerts)); no service reads it yet
+  (`docs/plans/email-alerts.md`).
   Owners write only the browser's columns of `chart_alerts` (column grants) and tombstone instead
   of deleting. A `before` trigger refuses a write older than the stored `client_updated_at`, caps
   100 live alerts per user (both `PT409`, HTTP 409 through PostgREST), and resets trigger state
