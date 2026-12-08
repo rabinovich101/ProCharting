@@ -21,6 +21,9 @@ const THURSDAY = Date.UTC(2026, 9, 15, 13, 30);
 const PREVIOUS_FRIDAY = Date.UTC(2026, 9, 9, 13, 30);
 const FRIDAY_QUOTE_CLOCK = Date.UTC(2026, 9, 16, 20, 0);
 const NOW = Date.UTC(2026, 9, 16, 16, 0);
+// The clock the first upserts store at: OLD's bar is still current then, so the reads below meet a
+// stored bar that has since aged past the limit.
+const OLD_BAR_STORED_AT = PREVIOUS_FRIDAY;
 
 const bar = (symbol: string, close: number, time = FRIDAY): SessionBarRow => ({
   symbol,
@@ -130,10 +133,14 @@ test('PostgreSQL folds and paces session bars as the predicate says', { skip: !d
         bar('STALE', 70),
         bar('NOROW', 10),
       ];
-      assert.equal(await upsertSessionBars(db, bars), 7);
-      assert.equal(await upsertSessionBars(db, bars), 0, 'an unchanged bar is not rewritten');
-      assert.equal(await upsertSessionBars(db, [bar('AAPL', 121)]), 1);
-      assert.equal(await upsertSessionBars(db, [bar('AAPL', 120)]), 1);
+      assert.equal(await upsertSessionBars(db, bars, OLD_BAR_STORED_AT), 7);
+      assert.equal(
+        await upsertSessionBars(db, bars, OLD_BAR_STORED_AT),
+        0,
+        'an unchanged bar is not rewritten',
+      );
+      assert.equal(await upsertSessionBars(db, [bar('AAPL', 121)], OLD_BAR_STORED_AT), 1);
+      assert.equal(await upsertSessionBars(db, [bar('AAPL', 120)], OLD_BAR_STORED_AT), 1);
       const stored = await db.query('select symbol from public.scanner_session_bars order by symbol');
       assert.deepEqual(
         stored.rows.map((row: { symbol: string }) => row.symbol),
@@ -294,6 +301,37 @@ test('PostgreSQL folds and paces session bars as the predicate says', { skip: !d
       assert.equal(await deleteExpiredSessionBars(db, NOW), 1);
       const left = await db.query(`select count(*)::int as count from public.scanner_session_bars`);
       assert.equal(left.rows[0].count, 6);
+    });
+
+    await t.test('a bar the expiry would delete is never stored', async () => {
+      // OLD has a daily row, so only the age filter keeps the provider's stale bar out; the other
+      // bars repeat what is stored, so no row may move.
+      const payload = [
+        bar('AAPL', 120),
+        bar('MSFT', 130),
+        bar('NVDA', 150),
+        bar('TSLA', 110),
+        bar('AMD', 90),
+        bar('STALE', 70),
+        bar('OLD', 50, PREVIOUS_FRIDAY),
+      ];
+      const versions = async () =>
+        (
+          await db.query(
+            `select symbol, ctid::text as ctid, xmin::text as xmin
+               from public.scanner_session_bars order by symbol`,
+          )
+        ).rows;
+      const count = async () =>
+        (await db.query(`select count(*)::int as count from public.scanner_session_bars`)).rows[0]
+          .count;
+      const before = await versions();
+      for (const cycle of [1, 2]) {
+        assert.equal(await upsertSessionBars(db, payload, NOW), 0, `cycle ${cycle} writes nothing`);
+        assert.equal(await count(), 6, `cycle ${cycle} does not insert OLD`);
+        assert.equal(await deleteExpiredSessionBars(db, NOW), 0, `cycle ${cycle} deletes nothing`);
+        assert.deepEqual(await versions(), before, `cycle ${cycle} leaves every row in place`);
+      }
     });
   } finally {
     await db.query('rollback').catch(() => {});

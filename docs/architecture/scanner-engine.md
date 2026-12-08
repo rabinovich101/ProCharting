@@ -577,7 +577,11 @@ Design and the rejected options: `docs/reviews/2026-10-18-scanner-intraday-formi
   request. Outside the window a cycle only expires bars and queues.
 - **Storage.** `scanner_session_bars` (migration 047): one row per symbol that has a daily
   `stocks` row, rewritten only when the bar changes, expired after four days. It is never written to
-  `market_candles`.
+  `market_candles`. Expired bars are not stored: the scan also returns the last bar of a listing
+  that stopped trading, and `upsertSessionBars` drops any bar older than `SESSION_BAR_MAX_AGE_MS`
+  at the clock the cycle's delete uses, so the store and the expiry are exact complements. Before
+  this (2026-12-08) such bars were inserted and deleted again every cycle of a session, about
+  852k of each over 2.8 days, which grew the heap to 104 MB for 17k rows.
 - **Fold.** `sessionBarFoldsOver` (`packages/scanner-core/src/session-bar.ts`) decides, by New
   York date: the stored series holds the provider's previous session and nothing from the bar's
   own, and the bar is at most four days old. A series that stopped days ago takes no bar, because

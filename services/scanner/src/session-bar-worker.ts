@@ -50,7 +50,9 @@ export interface SessionBarRefreshSummary {
   status: 'succeeded' | 'failed';
   /** Bars the provider returned that passed validation; 0 outside the fetch window. */
   fetched: number;
-  /** New or changed bars stored; unchanged ones and symbols without a daily row are not written. */
+  /**
+   * New or changed bars stored; unchanged or expired bars and symbols without a daily row are not.
+   */
   written: number;
   expired: number;
   queued: number;
@@ -80,8 +82,9 @@ export const refreshSessionBars = async (
     }
   }
   try {
-    const written = await upsertSessionBars(db, bars);
+    // One clock for all three statements, so a bar is stored exactly when the delete would keep it.
     const at = now();
+    const written = await upsertSessionBars(db, bars, at);
     const expired = await deleteExpiredSessionBars(db, at);
     const queued = await enqueueSessionBarRefreshes(db, options.refreshPerCycle, at);
     return {
