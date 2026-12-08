@@ -630,9 +630,13 @@ needs production access or a live session to confirm.
   early rounds age past the five-minute hold before the last lands, and each retry re-reads them
   beside the original read. Options: keep a read's landed rounds for the scan that started it until
   it settles, or precompute long windows. Source: cold custom-window scans (2026-11-15).
-- [ ] Autovacuum never processes `market_candles` (49% all-visible, 695k dead rows, 20% threshold
-  ~14.6M). Lower its per-table thresholds in a deliberately scheduled change; the first vacuum of
-  the 14 GB table runs for hours. Source: cold custom-window scans (2026-11-14).
+- [ ] Vacuum of `market_candles`. Since 056's first autoanalyze (2026-12-08 10:16 UTC) restored
+  the dead-row counter (about 39M), autovacuum has been running the table's first recorded vacuum
+  (started 10:17 UTC): about ten index passes of about two hours at 64 MB `maintenance_work_mem`,
+  interrupted by each 06:00 UTC reboot and restarted by autovacuum. Left to run by the owner. Open:
+  run `infra/supabase/scripts/lake-vacuum.sql` on the four smaller lake tables; once a vacuum of
+  `market_candles` completes, apply `lake-autovacuum.sql` (infra/supabase/README.md, Operate).
+  Source: cold custom-window scans (2026-11-14); lake vacuum scripts (2026-12-08).
 - [ ] Name the statements that held both scanner API connections from 05:06 to 05:38 UTC on
   2026-10-06. Run the read-only `pg_stat_statements` query in docs/architecture/deploy-and-infra.md
   ("VM 102 daily reboot") before a crash restart clears it. If they were the scan's shared
@@ -21366,3 +21370,37 @@ since the statistics epoch of 2026-12-05, and the code reading shows no statemen
   - `create index concurrently if not exists symbol_directory_name_prefix_idx on public.symbol_directory (upper(name) text_pattern_ops);`
 - After the deploy: the plan's section 8 queries (`n_tup_hot_upd` deltas over a day; the
   `pg_stat_user_indexes` query returns no rows).
+
+# Lake vacuum scripts (target 6 of the lake writes and maintenance plan, 2026-12-08)
+
+- [x] Branch from current `origin/main`.
+- [x] `scripts/tests/lake-vacuum.test.sh` written first; red while the scripts did not exist.
+- [x] `infra/supabase/scripts/lake-vacuum.sql`: one table per run, throttled, with guards.
+- [x] `infra/supabase/scripts/lake-autovacuum.sql`: per-table autovacuum settings for `market_candles`.
+- [x] Test green on a disposable Postgres 15 (data directory on tmpfs); wired into CI after
+      `market-data-wal.test.sh`.
+- [x] `infra/supabase/README.md` (Operate), `docs/architecture/market-data-lake.md`, the open item above.
+
+## Review
+
+- `lake-vacuum.sql` is the plan's script with three additions the task asked for: a table
+  allow-list (the five lake tables), `-v delay` limited to integers 1–100 (0 would be
+  unthrottled) and `-v limit` to 1–10000. Each refusal, and a run without `-v table`, raises an
+  error, so psql with `ON_ERROR_STOP=1` exits 3; the plan's version exited 0 without `-v table`.
+  The integer checks use `substring(... from '^[0-9]+$')::int` because a `case` around the cast
+  is folded at plan time and still fails on `abc`.
+- `lake-autovacuum.sql` is the plan's statement. `alter table ... set (...)` changes only the
+  options it names, so 056's `autovacuum_analyze_scale_factor = 0` and
+  `autovacuum_analyze_threshold = 300000` stay; the test asserts both after apply and after the
+  README's `reset`. Its header now says it is applied after any completed vacuum of the table,
+  including the autovacuum pass running since 2026-12-08 10:17 UTC.
+- README text follows the plan with the changed state: no "never vacuumed" claim, the running
+  autovacuum pass, the daily 06:00 UTC reboot interrupting a vacuum, and how to cancel an
+  autovacuum before a deliberate single pass with 256 MB.
+- Test (`bash scripts/tests/lake-vacuum.test.sh`, local Docker, postgres:15 on tmpfs): six bad
+  inputs refused with the script's own message and no vacuum counted; `data_quality_leases` and a
+  stand-in `market_candles` vacuumed twice each (`vacuum_count` 2, `n_dead_tup` 0); the
+  autovacuum script applied twice gives the six options plus 056's two; `reset` leaves 056's two.
+  A manual run on `data_quality_leases` printed `tuples: 500 removed, 500 remain`.
+- Nothing was run on production.
+
