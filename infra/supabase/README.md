@@ -60,8 +60,9 @@ The previous production values were `wal_compression=off`, `checkpoint_timeout=5
 To roll back, restore those values with `ALTER SYSTEM SET` and call `pg_reload_conf()`.
 The disposable PostgreSQL regression is `scripts/tests/market-data-wal.test.sh`.
 
-The memory settings are kept the same way. A change to this repository does not apply them; the
-owner runs the script:
+The memory settings are kept the same way and are applied by hand, not by a deploy. They were
+applied on production on 2026-12-08 09:36 UTC: `effective_cache_size` and `track_io_timing` are
+live, and `shared_buffers` waits for the next PostgreSQL restart. The command:
 
 ```sh
 docker exec -i supabase-db psql -X -U supabase_admin -d postgres -v ON_ERROR_STOP=1 \

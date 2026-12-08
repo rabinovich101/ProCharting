@@ -21044,9 +21044,11 @@ Branch `claude/db-audit-fixes-05be0a`. Items A–H as specified; I is ticked whe
 - **F.** `057_chart_alert_email_outbox_alert_idx.sql`. 056 and 057 were free on `origin/main`
   and in the open PRs (#758, #759) on 2026-12-08. No test counts migration files.
 - **G.** `infra/supabase/scripts/postgres-memory.sql` and a README section after the WAL one.
-  Not applied anywhere but a throwaway Postgres 15: `shared_buffers` showed
+  This change applied it only to a throwaway Postgres 15: `shared_buffers` showed
   `pending_restart = true`, the other two took effect on reload. Nothing auto-applies
-  `infra/supabase/scripts/*.sql`.
+  `infra/supabase/scripts/*.sql`. The parent session applied it on production on 2026-12-08
+  09:36 UTC with the owner's go-ahead: `effective_cache_size` 12GB and `track_io_timing` on are
+  live, `shared_buffers` 4GB waits for the next PostgreSQL restart. The README says so (in #762).
 - **H.** `docs/architecture/market-data-lake.md`: "Query plans and statistics" under Schema (A, B,
   E) and the discovery bullet under Candle audits (D). `ARCHITECTURE.md` unchanged: its row stays
   accurate. No feature-map change.
