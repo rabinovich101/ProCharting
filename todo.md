@@ -21107,3 +21107,46 @@ Branch `claude/db-audit-fixes-05be0a`, PR #761: every CI job green on `19b51363`
     type-check apart from a pre-existing error at `price-extremes-postgres.test.mts:583` in code
     this change does not touch.
 
+
+# Scanner session bars: expired bars are not stored (2026-12-08)
+
+Step 1 of "Target 5. Session bars" in the scanner metric reads plan. Production measured
+`scanner_session_bars` at 17,181 rows in a 104 MB heap with 852k inserts and 852k deletes in
+2.8 days: `upsertSessionBars` stored provider bars of any age and `deleteExpiredSessionBars`
+deleted the ones older than four days in the same cycle.
+
+- [x] `services/scanner/src/db.ts` `upsertSessionBars`: required `now: number`; keeps only bars with
+      `time >= now - SESSION_BAR_MAX_AGE_MS`; returns 0 without a statement when none remain. SQL
+      unchanged.
+- [x] `services/scanner/src/session-bar-worker.ts` `refreshSessionBars`: one `at = now()` before
+      the write, passed to the upsert, the delete and the enqueue.
+- [x] Every other caller updated (only `session-bars-postgres.test.mts`).
+- [x] Unit tests: a refresh with a bar 4 days + 1 ms old and a current bar binds the current bar
+      only; a refresh with only expired bars issues no upsert while the delete and the enqueue run.
+- [x] Postgres test: two cycles with OLD's stale bar in the payload leave every row's
+      `(ctid, xmin)` and `count(*)` as they were; the upsert and the delete return 0.
+- [x] Docs: `docs/architecture/scanner-engine.md` "Session bars", Storage bullet.
+- [ ] Owner, after deploy, outside US market hours:
+      `vacuum (full, analyze) public.scanner_session_bars;` (step 2).
+- [ ] Pacing of the candidate statement (step 3): not started.
+
+## Review
+
+- What changed: the store rule and the delete rule now use the same clock value and are exact
+  complements (`time >= at - MAX` stored, `time < at - MAX` deleted). Readers already ignored such
+  bars (`sessionBarFoldsOver`, `selectDailyExtremeWindows`, the candidate statement), so no stored
+  metric changes and `SCANNER_ALGO_VERSION` is unchanged. No migration, no config.
+- The existing Postgres upserts now pass `OLD_BAR_STORED_AT` (`PREVIOUS_FRIDAY`), a clock at which
+  OLD's bar is still current, so the later fold, pacer and delete assertions still meet a stored
+  bar that has since expired. `recordingDb` in `session-bars.test.mts` also records the bound
+  parameters.
+- Red (tests on the unchanged source): the two new unit tests and the new Postgres subtest fail
+  ("cycle 1 writes nothing": expected 0, actual 1; the upsert bound both symbols; the expired-only
+  refresh wrote 2). Green after the source change.
+- Results: `services/scanner` `npm test` against a throwaway Postgres 15 (tmpfs data directory,
+  the CI databases plus the volume-zone one): 1,130 tests, 1,130 pass, 0 fail, 0 skipped.
+  `npm run build` clean; `pnpm typecheck:packages` clean; eslint clean on the two changed source
+  files.
+- Open: the owner-run `vacuum (full, analyze) public.scanner_session_bars` and the pacing step.
+  Verify 24 h after deploy (including a US session) with the plan's `pg_stat_user_tables` query:
+  `n_tup_ins` and `n_tup_del` should grow by tens a day, not by 850k a session.

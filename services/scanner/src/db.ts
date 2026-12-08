@@ -343,15 +343,19 @@ export interface SessionBarRow extends SessionBar {
 
 /**
  * Stores the bars of symbols the scanner holds a daily `stocks` row for, writing only new and
- * changed bars. The change filter sits in the `select`, as in `upsertFundamentals`: an
- * `on conflict ... where` would still lock and log every unchanged row each minute. Returns the
- * number of bars written.
+ * changed bars that `deleteExpiredSessionBars` would keep at the same `now`. The change filter
+ * sits in the `select`, as in `upsertFundamentals`: an `on conflict ... where` would still lock
+ * and log every unchanged row each minute. Returns the number of bars written.
  */
 export const upsertSessionBars = async (
   db: DbQueryExecutor,
   bars: readonly SessionBarRow[],
+  now: number,
 ): Promise<number> => {
-  if (bars.length === 0) return 0;
+  // A bar the expiry below would delete is never stored: the provider returns the last bar of a
+  // listing that stopped trading, and storing it re-inserts the row the delete has just removed.
+  const storable = bars.filter((bar) => bar.time >= now - SESSION_BAR_MAX_AGE_MS);
+  if (storable.length === 0) return 0;
   const result = await db.query(
     `insert into public.scanner_session_bars as stored
        (symbol, time, previous_time, open, high, low, close, volume, fetched_at)
@@ -381,14 +385,14 @@ export const upsertSessionBars = async (
        volume = excluded.volume,
        fetched_at = excluded.fetched_at`,
     [
-      bars.map((bar) => bar.symbol),
-      bars.map((bar) => bar.time),
-      bars.map((bar) => bar.previousTime),
-      bars.map((bar) => bar.open),
-      bars.map((bar) => bar.high),
-      bars.map((bar) => bar.low),
-      bars.map((bar) => bar.close),
-      bars.map((bar) => bar.volume),
+      storable.map((bar) => bar.symbol),
+      storable.map((bar) => bar.time),
+      storable.map((bar) => bar.previousTime),
+      storable.map((bar) => bar.open),
+      storable.map((bar) => bar.high),
+      storable.map((bar) => bar.low),
+      storable.map((bar) => bar.close),
+      storable.map((bar) => bar.volume),
     ],
   );
   return result.rowCount ?? 0;
