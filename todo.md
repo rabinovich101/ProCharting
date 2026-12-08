@@ -21366,3 +21366,54 @@ since the statistics epoch of 2026-12-05, and the code reading shows no statemen
   - `create index concurrently if not exists symbol_directory_name_prefix_idx on public.symbol_directory (upper(name) text_pattern_ops);`
 - After the deploy: the plan's section 8 queries (`n_tup_hot_upd` deltas over a day; the
   `pg_stat_user_indexes` query returns no rows).
+
+# Fetch-window recent index swap, migration 060 (2026-12-08)
+
+Target 1, step 1a of the lake-writes plan. `market_fetch_windows` takes about 100k receipts a day,
+and `market_fetch_windows_provider_recent_idx` (007, 472 MB in production) took an entry for each.
+The only reader that needs `fetched_at` order is `findRecentEmptyWindowCoveringEnd`, whose
+predicate carries `bars = 0`. Step 1b (retention) is a separate task.
+
+- [x] `infra/supabase/migrations/060_market_fetch_windows_empty_recent_idx.sql`: the plan's SQL
+  as written. Pre-market-data phase, no transaction, `set lock_timeout = 0`, a guard that drops an
+  invalid leftover of the new index, `create index concurrently if not exists` for the partial
+  index, `drop index concurrently if exists` for the old one.
+- [x] Runner check: `apply_migrations` runs each file as `psql -c "set lock_timeout = ..." -f -`,
+  so the file's own `set lock_timeout = 0` applies to its statements. `supabase-migrations.test.sh`
+  lists only its SQL test files, not migrations: no change.
+- [x] `candle-read-plans-postgres.test.mts`: 060 added to the fixture, applied statement by
+  statement as `psql` sends it; catalog assertion and plan assertion for
+  `findRecentEmptyWindowCoveringEnd`.
+- [x] Migration applied twice on a disposable Postgres 15 with 001 to 058 applied.
+- [x] Docs: `market-data-lake.md`, Schema.
+
+## Review
+
+- No application code changed. `services/market-data/src/db.ts` is untouched; the reader's
+  predicate already matches the partial index. The two claim indexes are untouched.
+- Test: two new subtests in the existing candle read plans test. The catalog subtest asserts that
+  `market_fetch_windows_empty_recent_idx` exists with a definition ending `WHERE (bars = 0)` and
+  that `market_fetch_windows_provider_recent_idx` is gone. The plan subtest seeds 500 series of 100
+  windows (every 50th window empty, 2%), analyzes only `market_fetch_windows` (the candle subtests
+  need `market_candles` left unanalyzed), calls the reader, and asserts that its captured statement
+  plans with no `Seq Scan` on `market_fetch_windows` and on `market_fetch_windows_empty_recent_idx`.
+  The second check is from the brief; the plan asks only for the first. Both hold on Postgres 15
+  and 17.
+- Red: without 060 in the fixture, on Postgres 15 and 17 both new subtests failed. The catalog
+  subtest listed `provider_pk, provider_recent_idx, active_claim_idx, live_claim_idx`; the plan
+  subtest found the reader on `market_fetch_windows_provider_pk` (not on the old recent index, at
+  this fixture's size). Green: with 060, all 6 subtests pass on both versions. Full market-data
+  `npm test` with the plans database on Postgres 17 (CI's version): 609 pass, 0 fail, 8 skipped
+  (other Postgres suites without their database); `npm run build` passes.
+- Migration check, Postgres 15 on tmpfs, fresh database with roles `anon`, `authenticated`,
+  `service_role` and a stub `auth` schema: 001 to 058 applied in order, each as
+  `psql -X -v ON_ERROR_STOP=1 -c "set lock_timeout = '5s'" -f <file>`, none failed. 059 is not on
+  `main` (open PR #767) and was not applied. Then 060 twice: run 1 created the partial index
+  (valid) and dropped the old one; run 2 printed only the two `skipping` notices, exit 0. Replay:
+  007 recreated the old index, 060 dropped it again. Guard: with the new index marked invalid in
+  `pg_index`, 060 printed `dropped an invalid market_fetch_windows_empty_recent_idx` and rebuilt it
+  valid.
+- Rollback, by hand: `create index concurrently if not exists market_fetch_windows_provider_recent_idx on public.market_fetch_windows (venue, symbol, interval, provider, fetched_at desc);`
+- After the deploy: the plan's section 8 queries (`pg_stat_statements` for the receipt upsert,
+  queryid 9091617631174264157, reads and dirtied blocks per call as deltas over a day; index sizes
+  and scans from `pg_stat_user_indexes`; heap size and rows).

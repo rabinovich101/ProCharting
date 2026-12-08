@@ -4,6 +4,7 @@ import { test } from 'node:test';
 
 import {
   createDb,
+  findRecentEmptyWindowCoveringEnd,
   selectBounds,
   selectLatestCandlesInRange,
   selectRangeCandles,
@@ -93,6 +94,64 @@ const plannedIndexScans = async (db: Db, query: CapturedQuery): Promise<PlannedI
 const describeScans = (scans: readonly PlannedIndexScan[]): string =>
   scans.map((scan) => `${scan.indexName} [${scan.indexCond}]`).join('; ') || 'no index';
 
+/** The relation of every sequential scan in an EXPLAIN (FORMAT JSON) tree. */
+const collectSeqScanRelations = (node: unknown, relations: string[] = []): string[] => {
+  if (Array.isArray(node)) {
+    for (const child of node) collectSeqScanRelations(child, relations);
+  } else if (node !== null && typeof node === 'object') {
+    const fields = node as Record<string, unknown>;
+    if (fields['Node Type'] === 'Seq Scan' && typeof fields['Relation Name'] === 'string') {
+      relations.push(fields['Relation Name']);
+    }
+    for (const value of Object.values(fields)) collectSeqScanRelations(value, relations);
+  }
+  return relations;
+};
+
+/**
+ * The statements of a migration file, as `psql` sends them. One query carrying the whole file is
+ * an implicit transaction block, and `create index concurrently` refuses to run in one. Comments
+ * are stripped first because a semicolon inside one is not a boundary, and a dollar-quoted body is
+ * kept whole because every semicolon inside it belongs to it.
+ */
+const migrationStatements = (sql: string): string[] => {
+  const withoutComments = sql.replace(/--[^\n]*/g, '');
+  const statements: string[] = [];
+  let current = '';
+  let tag: string | null = null;
+  for (let index = 0; index < withoutComments.length; index += 1) {
+    const rest = withoutComments.slice(index);
+    const opening = tag === null ? rest.match(/^\$[A-Za-z_]*\$/) : null;
+    if (opening) {
+      tag = opening[0];
+      current += tag;
+      index += tag.length - 1;
+      continue;
+    }
+    if (tag !== null && rest.startsWith(tag)) {
+      current += tag;
+      index += tag.length - 1;
+      tag = null;
+      continue;
+    }
+    if (tag === null && withoutComments[index] === ';') {
+      if (current.trim()) statements.push(current.trim());
+      current = '';
+      continue;
+    }
+    current += withoutComments[index];
+  }
+  if (current.trim()) statements.push(current.trim());
+  return statements;
+};
+
+const FETCH_WINDOW_SERIES_COUNT = 500;
+const FETCH_WINDOWS_PER_SERIES = 100;
+/** Every 50th window is empty: 2% of the receipts, as the audit stream leaves few empty ones. */
+const EMPTY_WINDOW_EVERY = 50;
+/** `EMPTY_HISTORY_CACHE_MS` in backfill.ts. */
+const EMPTY_HISTORY_COOLDOWN_MS = 30 * DAY_MS;
+
 test(
   'PostgreSQL: series reads and the period write check plan on their own indexes after ANALYZE goes stale',
   { skip: !databaseUrl },
@@ -132,6 +191,17 @@ test(
             'utf8',
           ),
         );
+      }
+      for (const statement of migrationStatements(
+        await readFile(
+          new URL(
+            '../../../infra/supabase/migrations/060_market_fetch_windows_empty_recent_idx.sql',
+            import.meta.url,
+          ),
+          'utf8',
+        ),
+      )) {
+        await db.query(statement);
       }
       // Built by an operator rather than a migration (038, docs/runbooks/data-quality.md).
       await db.query(
@@ -252,6 +322,84 @@ test(
                 scan.indexCond.includes('date_trunc'),
             ),
             `the stored period match probes the period index by period; got ${describeScans(scans)}`,
+          );
+        },
+      );
+
+      await context.test(
+        '060 replaces the full recent fetch-window index with a partial index over empty windows',
+        async () => {
+          const indexes = await db.query(
+            `select indexname, indexdef from pg_indexes
+              where schemaname = 'public' and tablename = 'market_fetch_windows'`,
+          );
+          const definitions = new Map<string, string>(
+            indexes.rows.map((row) => [row.indexname as string, row.indexdef as string]),
+          );
+          assert.match(
+            definitions.get('market_fetch_windows_empty_recent_idx') ?? '',
+            /WHERE \(bars = 0\)$/,
+            `market_fetch_windows_empty_recent_idx is partial over empty windows; got ${[...definitions.keys()].join(', ')}`,
+          );
+          assert.ok(
+            !definitions.has('market_fetch_windows_provider_recent_idx'),
+            'market_fetch_windows_provider_recent_idx is dropped',
+          );
+        },
+      );
+
+      await context.test(
+        'findRecentEmptyWindowCoveringEnd plans on an index, not a scan of market_fetch_windows',
+        async () => {
+          await db.query(
+            `insert into public.market_fetch_windows
+               (venue, symbol, interval, provider, window_start, window_end, bars, fetched_at)
+             select 'stocks', 'FW' || lpad(series::text, 3, '0'), '1d', 'yahoo',
+                    $1::bigint + fetch_window * $2::bigint,
+                    $1::bigint + (fetch_window + 1) * $2::bigint - 1,
+                    case when fetch_window % $3::int = 0 then 0 else 20 end,
+                    now() - fetch_window * interval '1 minute'
+               from generate_series(0, $4::int - 1) as series
+               cross join generate_series(0, $5::int - 1) as fetch_window`,
+            [
+              FIRST_DAILY_TIME,
+              DAY_MS,
+              EMPTY_WINDOW_EVERY,
+              FETCH_WINDOW_SERIES_COUNT,
+              FETCH_WINDOWS_PER_SERIES,
+            ],
+          );
+          // Only this table: the candle reads above depend on market_candles staying unanalyzed.
+          await db.query('analyze public.market_fetch_windows');
+
+          const emptyWindowStart = FIRST_DAILY_TIME + EMPTY_WINDOW_EVERY * DAY_MS;
+          const { executor, captured } = capturingExecutor(db, (text) =>
+            text.includes('from public.market_fetch_windows'),
+          );
+          const found = await findRecentEmptyWindowCoveringEnd(
+            executor,
+            'stocks',
+            'FW042',
+            '1d',
+            'yahoo',
+            emptyWindowStart + DAY_MS / 2,
+            EMPTY_HISTORY_COOLDOWN_MS,
+          );
+          assert.deepEqual(found, { start: emptyWindowStart, end: emptyWindowStart + DAY_MS - 1 });
+          assert.equal(captured.length, 1, 'the reader sends one statement');
+          const result = await db.query(
+            `explain (format json) ${captured[0]!.text}`,
+            captured[0]!.values,
+          );
+          const plan = result.rows[0]['QUERY PLAN'];
+          const scans = collectIndexScans(plan);
+          assert.ok(
+            !collectSeqScanRelations(plan).includes('market_fetch_windows'),
+            `the reader must not scan the receipt heap; got ${describeScans(scans)}`,
+          );
+          assert.ok(
+            scans.some((scan) => scan.indexName === 'market_fetch_windows_empty_recent_idx'),
+            `the reader plans on market_fetch_windows_empty_recent_idx; got ${describeScans(scans)}`,
           );
         },
       );
