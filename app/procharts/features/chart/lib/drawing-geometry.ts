@@ -423,6 +423,31 @@ export const getArrowMarkerPolygon = (
     { x: from.x - perpX * tailHalfWidth, y: from.y - perpY * tailHalfWidth },
   ];
 };
+/**
+ * The two wing ends of TradingView's open (stroked, unfilled) arrowhead at `tip`, pointing
+ * away from `tail`. Each wing ends `5 x lineWidth` back along the segment and `5 x lineWidth`
+ * to one side, so it meets the line at 45 degrees. Returns null when the two points are
+ * less than 1 px apart and so give no direction.
+ */
+export const getOpenArrowHeadWings = (
+  tip: { x: number; y: number },
+  tail: { x: number; y: number },
+  lineWidth: number
+): [{ x: number; y: number }, { x: number; y: number }] | null => {
+  const length = Math.hypot(tip.x - tail.x, tip.y - tail.y);
+  if (length < 1) return null;
+
+  const unitX = (tip.x - tail.x) / length;
+  const unitY = (tip.y - tail.y) / length;
+  const normalX = -unitY;
+  const normalY = unitX;
+  const reach = 5 * lineWidth;
+
+  return [
+    { x: tip.x - reach * unitX + reach * normalX, y: tip.y - reach * unitY + reach * normalY },
+    { x: tip.x - reach * unitX - reach * normalX, y: tip.y - reach * unitY - reach * normalY },
+  ];
+};
 // Ellipse: first two anchors are the ends of the major axis, third sets the perpendicular radius.
 export const getEllipseGeometry = (
   first: { x: number; y: number },
