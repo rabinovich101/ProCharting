@@ -219,7 +219,10 @@ probe's 262,144-byte cap. Disabled auditing is unconfigured; more than 500 count
 malformed row is invalid. Open issues of the service-level kinds `worker_failed`,
 `financials_worker_stale` and `financials_source_degraded` degrade the check, naming each kind
 and count. Every other kind is a data finding that the auditor tracks and repairs: the detail
-counts them and they do not degrade the check.
+counts them and they do not degrade the check. A failed per-symbol quote audit also opens a
+`worker_failed` issue (key `service:quote-worker:<symbol>`, `services/data-quality/src/worker.ts`)
+and counts like any other. Production history to 2026-12-09 holds five, all resolved, all at the
+daily 06:00 UTC VM reboot.
 
 The scanner's financials worker reaches these checks only through data-quality:
 

@@ -361,7 +361,8 @@ function sentinelQualityStatus() {
       unchecked_wait_seconds: null,
     },
   ];
-  payload.verification.sweepWithinMs = { tail: 3600000, history: 2 * 86400000 };
+  // The data-quality defaults: 96 hours for tail jobs, seven days for history.
+  payload.verification.sweepWithinMs = { tail: 96 * 3600000, history: 7 * 86400000 };
   payload.verification.quotes.sentinelBatch = { checked: 5, mismatched: 0, unavailable: 0 };
   payload.verification.quotes.sentinelCompletedAt = NOW;
   // The tail jobs' latest batch no longer decides the sentinel's verdict.
@@ -386,17 +387,17 @@ test('data-quality sweeps use per-mode limits and split check ages (new payload)
     return assessQualityStatus(payload, NOW).status;
   };
   // Series that wait for a first check are judged by how long they have waited.
-  assert.equal(status('tail', { unchecked: 4, unchecked_wait_seconds: 3000 }), 'healthy');
-  assert.equal(status('tail', { unchecked: 4, unchecked_wait_seconds: 3601 }), 'degraded');
+  assert.equal(status('tail', { unchecked: 4, unchecked_wait_seconds: 96 * 3600 }), 'healthy');
+  assert.equal(status('tail', { unchecked: 4, unchecked_wait_seconds: 96 * 3600 + 1 }), 'degraded');
   assert.equal(status('tail', { unchecked: 4, unchecked_wait_seconds: null }), 'degraded');
   assert.equal(status('tail', { unchecked: 0, unchecked_wait_seconds: 99999 }), 'healthy');
-  assert.equal(status('tail', { oldest_check_age_seconds: 3601 }), 'degraded');
+  assert.equal(status('tail', { oldest_check_age_seconds: 96 * 3600 + 1 }), 'degraded');
   assert.equal(status('tail', { oldest_check_age_seconds: null }), 'healthy');
   // History has its own limit above the one-day floor.
-  assert.equal(status('history', { oldest_check_age_seconds: 1.5 * 86400 }), 'healthy');
-  assert.equal(status('history', { oldest_check_age_seconds: 2 * 86400 + 1 }), 'degraded');
+  assert.equal(status('history', { oldest_check_age_seconds: 7 * 86400 }), 'healthy');
+  assert.equal(status('history', { oldest_check_age_seconds: 7 * 86400 + 1 }), 'degraded');
   // A missing or non-positive mode limit falls back to guaranteedWithinMs (one day).
-  for (const sweepWithinMs of [undefined, { tail: 0 }, { tail: -1 }, { tail: '3600000' }]) {
+  for (const sweepWithinMs of [undefined, { tail: 0 }, { tail: -1 }, { tail: '345600000' }]) {
     assert.equal(status('tail', { oldest_check_age_seconds: 86400 }, { sweepWithinMs }), 'healthy');
     assert.equal(
       status('tail', { oldest_check_age_seconds: 86401 }, { sweepWithinMs }),

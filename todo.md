@@ -21838,3 +21838,9 @@ admin-health e2e spec and the health docs. No production access.
   (`toFixed(1)`); staleness counts only universe intervals that are present in the payload.
 - Not verified: the deployed collector, the sibling scanner and data-quality payloads in
   production, and the readiness URLs from inside the collector container.
+- Parent follow-up (2026-12-09): the three service-level kinds are written with exactly these
+  spellings in `services/data-quality/src`: `worker_failed` (`worker.ts:237` and `:523`, the
+  per-symbol `service:quote-worker:<symbol>`), `financials_worker_stale` (`scanner-audit.ts:338`)
+  and `financials_source_degraded` (`scanner-audit.ts:346`). `observability.md` notes that quote
+  audit failures count as `worker_failed`. The sweep fixture uses the new defaults, 96 h tail
+  and 7 days history. Collector `npm test` 83 pass. The parent merges; this PR is not merged here.
