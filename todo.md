@@ -21880,6 +21880,114 @@ Execution of the parent plan for the health page's degraded `quality-auditors` c
   parent's read-only production measurement of 13:54 UTC (oldest tail check 75.9 h on `1d`,
   history 121 h on `1w`/`1M`). The parent merges; this PR stops at green CI.
 
+# Health collector judges services and checks by their real signals (2026-12-09)
+
+Brief from the parent planning session: most red and amber items on `/admin/health` were the
+collector judging wrongly. Scope: `services/observability`, the app's health fallback test, the
+admin-health e2e spec and the health docs. No production access.
+
+- [x] Inventory: `alerts` entry (Compose project and service `alerts`, added to the project
+  allowlist in `matchesService`); `readinessUrl` on `supabase-rest` and `supabase-functions`;
+  `optional` on `supabase-analytics` and `supabase-vector`. 26 to 27 services.
+- [x] `serviceReadinessUrl` (`src/probes.mjs`): `http:` only, no credentials, query or hash,
+  hostname in the definition's `names`.
+- [x] `collectService`: the readiness URL is probed only when every matching container was
+  inspected, is running and has no Docker health check. Optional and absent with Docker up:
+  service and log source unconfigured.
+- [x] `server.mjs`: logical services unconfigured / healthy when fresh / degraded when stale.
+- [x] `assessScannerCoverage`: `newestUpdate`, old version on any interval, staleness on 1d/1w/1M
+  only, daily session coverage over active rows with the 20 hour settling window, the sweep rule
+  that ignores `sweptAt` when nothing is missing. Old payload: `atAsOf / symbols`.
+- [x] `assessQualityStatus`: per-mode `sweepWithinMs`, `oldest_check_age_seconds` and
+  `unchecked_wait_seconds` on new rows, `sentinelBatch`/`sentinelCompletedAt` when present.
+- [x] `quality-issues` reads `/status` ("Data-quality service issues"); degrades only on open
+  `worker_failed`, `financials_worker_stale`, `financials_source_degraded`.
+- [x] Tests for every rule with the old and the new payload; app count 26 to 27; e2e asserts the
+  Alerts card.
+- [x] Docs: `observability.md` (status keys, check rules, financials paragraph), collector README,
+  `features/health.md`.
+
+## Review
+
+- Collector: `npm test` in `services/observability` 83 pass, 0 fail. With `src/` and the registry
+  reset to `HEAD`, 11 fail (every new rule test plus the collector file, which imports the new
+  function); restored, 83 pass.
+- App: `npm run test:health` 39 pass, 0 fail (includes `health-snapshot.test.mts`, 10 pass).
+  `tsc --noEmit` in `app/procharts` passes with the two new optional registry keys; the fallback
+  reads only `id`, `name`, `description`.
+- `admin-health.spec.ts`: 7 of 7 pass against the local Next.js on port 3100. The real-backend
+  overview test now also asserts `alerts` in `/admin/health/data` and the visible Alerts card
+  (ARIA: "Alerts Unconfigured Chart alert evaluation and email ..."); the fallback returned 27
+  services. No console errors, runtime exceptions or request failures. Screenshots, test output
+  and `.next-e2e` removed after inspection; `tsconfig.json` unchanged.
+- Production numbers from the brief reproduce: 16,116 / 24,162 active rows = 66.7% degraded; a
+  2 hour old session with 9,000 plus 15,000 rows = 99.3% healthy.
+- Choices the brief left open: an old-shape coverage row beside new ones keeps today's rule
+  against `guaranteedWithinMs` (it does not use `sweepWithinMs`); `dailySessions` without a count
+  `inactive` falls back to the old ratio; the coverage percentage prints with one decimal
+  (`toFixed(1)`); staleness counts only universe intervals that are present in the payload.
+- Not verified: the deployed collector, the sibling scanner and data-quality payloads in
+  production, and the readiness URLs from inside the collector container.
+- Parent follow-up (2026-12-09): the three service-level kinds are written with exactly these
+  spellings in `services/data-quality/src`: `worker_failed` (`worker.ts:237` and `:523`, the
+  per-symbol `service:quote-worker:<symbol>`), `financials_worker_stale` (`scanner-audit.ts:338`)
+  and `financials_source_degraded` (`scanner-audit.ts:346`). `observability.md` notes that quote
+  audit failures count as `worker_failed`. The sweep fixture uses the new defaults, 96 h tail
+  and 7 days history. Collector `npm test` 83 pass. The parent merges; this PR is not merged here.
+
+## Chart legends let the pointer through (2026-12-09, Task A of docs/plans/chart-top-layer-and-path-tool.md)
+
+- [x] Reproduce on the local app (signed in, 7 SMA rows plus one Bollinger Bands row, 1400x900,
+  `elementFromPoint` on a 6 px grid over the instrument legend and the price stack). Before the fix,
+  with a trend line armed, every probe over the legends was taken by legend elements: 345 by
+  `.chart-brand-row` (the strip beside the logo), 403 by `.indicator-legend-overlay-price` (right of
+  shorter rows and the row gaps), 73 by `.instrument-legend-overlay`, 63 by `.instrument-legend-line`,
+  the rest by row and OHLC text. A pan or an anchor drag ended at the first legend it crossed
+  (`data-drag-mode` and `data-drawing-drag-mode` back to `none`).
+- [x] A1 `app/globals.css`: `.instrument-legend-overlay` and `.indicator-legend-overlay` are
+  `pointer-events: none`; `.instrument-legend-line` (`align-self: flex-start`),
+  `.indicator-legend-toggle-host` and `.indicator-legend-row` are `pointer-events: auto`.
+- [x] A2 `app/globals.css`: the `:has()` rule from the plan; while a canvas in the pane stack has a
+  non-empty `data-active-drawing-tool`, nothing in the legends takes the pointer.
+- [x] A3 `features/chart/components/chart-pane.tsx`: a left mouse press on `canvas.chart-canvas`
+  calls `setPointerCapture` before the mouse early return. Touch and pen untouched.
+- [x] New spec `tests/e2e/chart-legend-pointer-pass-through.spec.ts`, 7 tests: idle grid and point
+  probes (beside the logo, right of a short row, a row gap), armed grid and a two-click trend line
+  (OHLC text, then beside the logo), an anchor dragged across the rows (stored anchor in
+  `procharting.drawings` after release), a pan across the OHLC line (`data-view-start` during and
+  after release), a drag released over the widget bar, idle legend controls, wheel over a row.
+- [x] Existing specs against the baseline (detached worktree at 8f665762).
+- [x] Headed Chromium checks.
+- [x] Docs: `docs/architecture/chart-canvas.md` § Pane overlays and hit-testing; feature map
+  `.agents/skills/verify-procharting/features/chart.md` (`chart-legend-pointer-pass-through`).
+  `ARCHITECTURE.md` index line unchanged. `design/DESIGN.md` § Legends says nothing about the hit
+  area, so it is unchanged.
+
+Review:
+- New spec: red on the untouched tree (6 of 7 failed; the legend-controls test passed), A1+A2 made
+  the idle and armed grids green while the drag, pan and release tests stayed red, A3 made all 7
+  green. Final run 7/7.
+- Regression, 22 specs (`drawing-timeframe-anchors`, `drawing-persistence`, `drawing-thickness`,
+  `drawing-tv-parity`, `chart-context-menu` and the 17 specs that touch `indicator-legend` or
+  `instrument-legend`): branch 175 passed, 49 failed; baseline 175 passed, 49 failed; the two
+  failing-name lists are identical. The 49 are console-error checks (local 503/500 from unmocked
+  services) in signed-out-auth (12), snr-multi-timeframe (9), auto-trend-lines (9),
+  custom-indicators (7), chart-vwap-settings (7) and one each in production-main-page-repairs,
+  persons-studies, macd-divergence, ma-distance and indicator-pane-sizes.
+- Lint: app and root eslint clean on the changed TypeScript; `tsc --noEmit` clean.
+- Headed Chromium (throwaway spec, not committed): trend line with its first anchor beside the logo;
+  right-click on the plot opens the chart menu; double-click maximizes and restores the price pane;
+  a price-axis drag keeps rescaling with the pointer outside the canvas (`data-price-max` 157.05 to
+  166.43 over four outside moves) and ends `none` on release; a time-axis drag on the RSI pane keeps
+  moving `data-view-start` below the chart; touch (375x812, `hasTouch`, trusted CDP touch) pans
+  (`data-view-start` 199 to 224) and reveals the navigation bar.
+- Plan deviation: the plan's "the stack still scrolls with the wheel" is not the behavior at `main`.
+  The pane stack's non-passive wheel listener (`chart-workspace.tsx`, `handleWheel`) zooms the chart
+  and calls `preventDefault` over the legend rows, so an overflowing price stack is never
+  wheel-scrolled. The spec pins what `main` does (wheel over a row zooms); unchanged by this work.
+- Seen, not fixed (out of scope): the selected-drawing toolbar's default position covers the OHLC
+  line while a drawing is selected. Nothing else in the top band took the pointer in the armed grid.
+
 ## Path tool identical to TradingView (2026-12-09, plan Task B)
 
 Plan: `docs/plans/chart-top-layer-and-path-tool.md`, section "Task B". Branch
