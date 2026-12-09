@@ -24,6 +24,7 @@ export function matchesService(container, definition) {
       'market-data',
       'scanner',
       'data-quality',
+      'alerts',
       'observability',
       'redis',
     ].includes(project)

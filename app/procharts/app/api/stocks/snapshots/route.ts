@@ -122,21 +122,25 @@ const getVolume = ({ meta, candles }: YahooChartData) => {
 };
 
 const loadSnapshot = async (symbol: string, now: number): Promise<Ticker24Entry> => {
-  // Intraday metadata supplies the official previous close, independently of
-  // missing daily OHLC rows and the request window's chartPreviousClose.
+  // Intraday metadata supplies the previous close, independently of missing daily OHLC rows and
+  // the request window's chartPreviousClose; the daily chart dates it and, for a stock or ETF,
+  // replaces a metadata close that differs from the preceding session's official daily close.
   const [chartData, dailyChart] = await Promise.all([
     fetchSnapshotChart(symbol, '1h', now),
     fetchSnapshotChart(symbol, '1d', now).catch(() => null),
   ]);
   const lastPrice = chartData.meta.regularMarketPrice;
-  const previousClose = chartData.meta.previousClose;
-  if (lastPrice === undefined || previousClose === undefined || previousClose <= 0) {
+  const metaPreviousClose = chartData.meta.previousClose;
+  if (lastPrice === undefined || metaPreviousClose === undefined || metaPreviousClose <= 0) {
     throw new StockQuoteBaselineError(`Stock data service returned no quote baseline for ${symbol}.`);
   }
   const closeReference =
     dailyChart && chartData.meta.regularMarketTime !== undefined
-      ? getPreviousCloseReference({ ...dailyChart, meta: chartData.meta })
+      ? getPreviousCloseReference({ ...dailyChart, meta: chartData.meta }, chartData.candleTimes)
       : undefined;
+  // A dated reference is the preceding session's daily close, which wins over a metadata close
+  // that differs from it by a print; an undated one leaves the metadata close in place.
+  const previousClose = closeReference?.time != null ? closeReference.price : metaPreviousClose;
   const quoteTime =
     chartData.meta.regularMarketTime === undefined ? null : chartData.meta.regularMarketTime * 1000;
   const { highPrice, lowPrice } = resolveDayRange(

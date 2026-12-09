@@ -132,6 +132,24 @@ Legend only: watchlist rows read the quote plane, which stays correct. Tests:
 - Gotcha: the range test compares two Yahoo fields that may update at different instants, so a live
   price past a lagging day high could read `—` until a later poll (`todo.md` checks it in a live
   session). Tests: `tests/stock-snapshots.test.mts`. Logs: `service=app&query=stock_snapshot_failures`.
+- `previousClose` is Yahoo's hourly `meta.previousClose` unless the preceding daily row closes
+  elsewhere and is the session immediately before the quote's (the hourly bars' last earlier date
+  equals the row's date) with no dividend or split dated on the quote's session
+  (`getPreviousCloseReference`, `_lib.ts`, which reads the daily chart's `events`). Then the
+  displayed previous close is that row's official daily close, dated by `previousCloseTime`, and
+  the change is computed from it. The two can differ by a sub-cent print: MU on 2026-12-09 had
+  `meta.previousClose` 665.0546 against an official 12-08 close of 665.15 (Alpaca SIP agrees),
+  which left `previousCloseTime` null and the data-quality audit reporting
+  `snapshot_provenance_unavailable` every five minutes. On a dividend or split date the metadata
+  close (dividend-adjusted) stays the baseline, undated. A row that is not the preceding session
+  (Yahoo's daily answer skipped it) is never used. Only `EQUITY` and `ETF` swap: a currency,
+  crypto or index daily row is a different measurement (EURUSD=X, DX-Y.NYB, ^IXIC and BTC-USD all
+  differed on 2026-12-09), so those keep the metadata close. Fixture:
+  `tests/fixtures/stock-snapshot-mu-2026-12-09-{60m,1d}.json`.
+- Most open `snapshot_provenance_unavailable` issues have another cause this rule cannot fix: the
+  symbol's last quote is older than the 5-day `SNAPSHOT_LOOKBACK_MS` window (halted, delisted or
+  thinly traded listings, warrants, units, OTC), so no daily row precedes the quote date and the
+  time stays null.
 
 ## Price tick flash
 

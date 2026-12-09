@@ -429,9 +429,16 @@ export const qualitySchemaReady = async (db: Db): Promise<void> => {
 /**
  * `DATA_QUALITY_RECHECK_MS` is a floor on how soon a series may be re-examined, not a promise
  * about the universe: provider latency, rate limits and catalogue size set the real cadence, and
- * at full scale they are orders of magnitude apart. `coverage` carries the figure that is actually
- * true — how long ago the least recently checked series in each mode and interval was verified.
- * It is null while any series in that group has never been reached, because no sweep has finished.
+ * at full scale they are orders of magnitude apart. Each `coverage` row, per mode and interval,
+ * carries three ages:
+ *
+ * - `sweep_age_seconds`: how long ago the least recently checked series was verified. Null while
+ *   any series in the group has never been reached, because no sweep has finished.
+ * - `oldest_check_age_seconds`: the same age over the checked series only. Null only when no
+ *   series in the group was ever checked.
+ * - `unchecked_wait_seconds`: how long the longest-waiting never-checked series has been due. A
+ *   never-checked job's `next_check_at` is its creation time or earlier (`prioritizeActiveSeries`
+ *   only moves it earlier). Null when every series has been checked.
  */
 export const selectQualityStatus = async (db: Db): Promise<Record<string, unknown>> => {
   const [jobs, coverage, issues] = await Promise.all([
@@ -444,7 +451,10 @@ export const selectQualityStatus = async (db: Db): Promise<Record<string, unknow
       count(*) filter (where checked_at is null)::int as unchecked,
       case when count(*) filter (where checked_at is null) > 0 then null
         else floor(extract(epoch from now() - min(checked_at)))::bigint end as sweep_age_seconds,
-      floor(extract(epoch from now() - max(checked_at)))::bigint as newest_check_age_seconds
+      floor(extract(epoch from now() - max(checked_at)))::bigint as newest_check_age_seconds,
+      floor(extract(epoch from now() - min(checked_at)))::bigint as oldest_check_age_seconds,
+      floor(extract(epoch from now() - min(next_check_at) filter (where checked_at is null)))::bigint
+        as unchecked_wait_seconds
       from public.data_quality_jobs group by mode, interval order by mode, interval`),
     db.query(`select source, kind, status, count(*)::int as issues
       from public.data_quality_issues group by source, kind, status order by source, kind, status`),

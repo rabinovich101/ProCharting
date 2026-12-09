@@ -701,6 +701,20 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
   `PRIORITY_MAX_ATTEMPTS` (3). `/status` sweep ages are measured (null while any series is
   unreached); recheck intervals are floors, not freshness guarantees. An optional secret enables
   grouped GitHub issues; tokens never reach the browser.
+- `/status` coverage rows also carry `oldest_check_age_seconds` (over checked series, null only
+  when none was checked) and `unchecked_wait_seconds` (the longest-due never-checked series, from
+  its `next_check_at`, null when none waits), so new series waiting in the shared queue read apart
+  from a stuck sweep. `verification.sweepWithinMs` (`DATA_QUALITY_TAIL_SWEEP_SLO_MS` 96 h,
+  `DATA_QUALITY_HISTORY_SWEEP_SLO_MS` 7 days) is the target the health page compares sweeps with;
+  `verification.guaranteedWithinMs` stays the deferral ceiling. Basis, production 2026-12-09
+  13:54 UTC, oldest check per mode and interval: tail 75.9 h on `1d` (the queue's 52 h head plus
+  up to the 24 h floor), 52-58 h elsewhere; history 121 h on `1w`/`1M`, 97 h on `1d`, 88-119 h
+  intraday; never-checked waits up to 47.4 h (tail) and 53.0 h (history); 160,518 jobs, about
+  3,350 audits an hour, provider calls shared under Alpaca's 200 a minute. The defaults sit about
+  25% and 40% above that baseline, so the page reports a slowdown; they do not promise daily
+  verification. `verification.quotes.sentinelBatch`/`sentinelCompletedAt` hold the
+  sentinel quote batch apart from `latestBatch`, which the one-symbol audit after each daily tail
+  job overwrites.
 - **Session census** (migration 038, `market_sessions`): a series missing a recent daily time its
   venue shares, or whose coverage stopped while the venue traded, joins the priority lane. It sees
   missing bars, not wrong values; complete series defer their next check, capped by
@@ -727,9 +741,12 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
   response; `chartPreviousClose` belongs to the history window and must not supply a daily return.
   A missing official baseline fails the symbol; a failed daily-provenance fetch only drops
   provenance, and empty candle arrays with valid metadata are usable. `previousCloseTime` is set
-  only when the preceding raw row closes at the official close. On a dividend's ex-date Yahoo's
-  official previous close is the prior close less the dividend (HON on 2026-11-13: 223.45 − 0.70 = 222.75),
-  so the time stays null until the next session trades. The snapshot cache is versioned.
+  when the preceding raw row closes at `meta.previousClose`, or when it closes elsewhere but is the
+  session immediately before the quote's (named by the hourly bars), the instrument is an `EQUITY`
+  or `ETF`, and no dividend or split falls on the quote's session; then that row's close replaces `meta.previousClose` as the baseline (see
+  [quotes-and-symbols.md](quotes-and-symbols.md#snapshots-apistockssnapshots)). On a dividend's
+  ex-date Yahoo's previous close is the prior close less the dividend (HON on 2026-11-13: 223.45 −
+  0.70 = 222.75), so the time stays null until the next session trades. The snapshot cache is versioned.
   Watchlist and details share this return; extended-hours moves stay relative to the regular close.
 - A symbol fails for one of three reasons (`app/procharts/app/api/stocks/snapshot-failures.ts`). `not_found` is
   Yahoo's `Not Found` on every spelling: delisted names, and dash keys such as `FTRA-U` that Yahoo

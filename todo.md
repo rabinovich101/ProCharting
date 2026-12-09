@@ -21828,6 +21828,113 @@ the rows split between two sessions. Two additive fields give it what it needs.
   `server.test.mts`: 33/33 (1 new). The other real-Postgres suites that start the server
   (`database-pools`, `financials-refresh-postgres`, `snapshot-calculation-pool`): 82/82. `tsc --noEmit` passes. `ARCHITECTURE.md` index line still holds.
 
+## Data-quality `/status` fields for the quality-auditors check (2026-12-09)
+
+Execution of the parent plan for the health page's degraded `quality-auditors` check. Scope is
+`services/data-quality` only; the collector reads the new fields in a sibling PR.
+
+- [x] Sentinel quote batch: `WorkerState.sentinelQuoteAudit` and `lastSentinelQuoteAuditAt`
+  (initialised `null`). `auditQuotes` takes a `sentinel` flag, set only by the
+  `DATA_QUALITY_QUOTE_SYMBOLS` run, and writes them in the same synchronous step as `quoteAudit`.
+  `/status.verification.quotes` adds `sentinelCompletedAt` and `sentinelBatch`; `lastCompletedAt`
+  and `latestBatch` are unchanged.
+- [x] Sweep targets: `DATA_QUALITY_TAIL_SWEEP_SLO_MS` (96 h after the parent's correction; first
+  pushed as 72 h) and `DATA_QUALITY_HISTORY_SWEEP_SLO_MS`
+  (7 days), each at most 30 days. `/status.verification.sweepWithinMs: { tail, history }`;
+  `guaranteedWithinMs` unchanged. Both added to `docker-compose.yml`. The Kubernetes config map
+  lists only some settings (not the floor or deferral either), so it is unchanged.
+- [x] Coverage rows: `oldest_check_age_seconds` and `unchecked_wait_seconds` added to the per mode
+  and interval query; `sweep_age_seconds` and `newest_check_age_seconds` unchanged. Checked every
+  writer of `next_check_at`: the insert default `now()`, `least(..., now())` in
+  `prioritizeActiveSeries` and the census promotion, and deferral, which needs a non-null
+  `checked_at`. `completeAuditJob` always sets `checked_at`, so the brief's premise holds.
+- [x] `worker_failed` log line: `errorMessage`, the error's message redacted with
+  `redactText` from `services/observability/src/redaction.mjs`, then cut to 200 characters
+  (redacting first so a cut cannot split a credential out of its pattern). The issue row's
+  `details` are unchanged. `logQualityEvent` does not redact, so this needed `allowJs` in
+  `tsconfig.json` and a `COPY` of `redaction.mjs` in the Dockerfile build stage; the Dockerfile's
+  post-build import check now also loads the compiled logger.
+- [x] Tests: `quote-worker` (one-symbol audit after a sentinel run leaves the sentinel fields
+  alone; a sentinel run with `checked === 0` and per-job audits write nothing to them; the
+  `worker_failed` line carries a 200-character redacted message and the issue details do not),
+  `status-schema`, `status-cache`, `quote-operations`, `quote-config` (defaults, parse, rejects
+  `0`, `-1`, `1.5`, text and 30 days + 1 ms), `logger`, `operations` (Postgres: a mixed group
+  returns both new ages with `sweep_age_seconds` null; a fully checked group returns null
+  `unchecked_wait_seconds`; a never-checked group returns null `oldest_check_age_seconds`).
+- [x] Docs: `services/data-quality/README.md`, `docs/runbooks/data-quality.md`,
+  `docs/architecture/market-data-lake.md` (candle audits). `ARCHITECTURE.md` index line still holds.
+
+## Review
+
+- `npm test` in `services/data-quality` without databases: 130 tests, 114 pass, 0 fail, 16 skipped.
+  With a throwaway Postgres 17 on tmpfs and the five CI database variables: 160 tests, 153 pass,
+  0 fail, 7 skipped (session-coverage, whose variable CI does not set either). `npm run build`
+  passes; `dist/services/observability/src/redaction.mjs` is emitted and the compiled logger loads.
+- The production image was not built locally (Docker Desktop disk); CI's `data-quality` job runs
+  `docker build` on the PR.
+- Follow-up outside this scope: CI's `data_quality` path filter does not include
+  `services/observability/`, so a change to `redaction.mjs` alone would not rerun this service's
+  tests or image build. `.github/workflows` was out of bounds here.
+- No UI change, so no browser verification applies.
+- Parent correction (2026-12-09): tail default 96 h, not 72 h; docs and the config comment carry the
+  parent's read-only production measurement of 13:54 UTC (oldest tail check 75.9 h on `1d`,
+  history 121 h on `1w`/`1M`). The parent merges; this PR stops at green CI.
+
+# Health collector judges services and checks by their real signals (2026-12-09)
+
+Brief from the parent planning session: most red and amber items on `/admin/health` were the
+collector judging wrongly. Scope: `services/observability`, the app's health fallback test, the
+admin-health e2e spec and the health docs. No production access.
+
+- [x] Inventory: `alerts` entry (Compose project and service `alerts`, added to the project
+  allowlist in `matchesService`); `readinessUrl` on `supabase-rest` and `supabase-functions`;
+  `optional` on `supabase-analytics` and `supabase-vector`. 26 to 27 services.
+- [x] `serviceReadinessUrl` (`src/probes.mjs`): `http:` only, no credentials, query or hash,
+  hostname in the definition's `names`.
+- [x] `collectService`: the readiness URL is probed only when every matching container was
+  inspected, is running and has no Docker health check. Optional and absent with Docker up:
+  service and log source unconfigured.
+- [x] `server.mjs`: logical services unconfigured / healthy when fresh / degraded when stale.
+- [x] `assessScannerCoverage`: `newestUpdate`, old version on any interval, staleness on 1d/1w/1M
+  only, daily session coverage over active rows with the 20 hour settling window, the sweep rule
+  that ignores `sweptAt` when nothing is missing. Old payload: `atAsOf / symbols`.
+- [x] `assessQualityStatus`: per-mode `sweepWithinMs`, `oldest_check_age_seconds` and
+  `unchecked_wait_seconds` on new rows, `sentinelBatch`/`sentinelCompletedAt` when present.
+- [x] `quality-issues` reads `/status` ("Data-quality service issues"); degrades only on open
+  `worker_failed`, `financials_worker_stale`, `financials_source_degraded`.
+- [x] Tests for every rule with the old and the new payload; app count 26 to 27; e2e asserts the
+  Alerts card.
+- [x] Docs: `observability.md` (status keys, check rules, financials paragraph), collector README,
+  `features/health.md`.
+
+## Review
+
+- Collector: `npm test` in `services/observability` 83 pass, 0 fail. With `src/` and the registry
+  reset to `HEAD`, 11 fail (every new rule test plus the collector file, which imports the new
+  function); restored, 83 pass.
+- App: `npm run test:health` 39 pass, 0 fail (includes `health-snapshot.test.mts`, 10 pass).
+  `tsc --noEmit` in `app/procharts` passes with the two new optional registry keys; the fallback
+  reads only `id`, `name`, `description`.
+- `admin-health.spec.ts`: 7 of 7 pass against the local Next.js on port 3100. The real-backend
+  overview test now also asserts `alerts` in `/admin/health/data` and the visible Alerts card
+  (ARIA: "Alerts Unconfigured Chart alert evaluation and email ..."); the fallback returned 27
+  services. No console errors, runtime exceptions or request failures. Screenshots, test output
+  and `.next-e2e` removed after inspection; `tsconfig.json` unchanged.
+- Production numbers from the brief reproduce: 16,116 / 24,162 active rows = 66.7% degraded; a
+  2 hour old session with 9,000 plus 15,000 rows = 99.3% healthy.
+- Choices the brief left open: an old-shape coverage row beside new ones keeps today's rule
+  against `guaranteedWithinMs` (it does not use `sweepWithinMs`); `dailySessions` without a count
+  `inactive` falls back to the old ratio; the coverage percentage prints with one decimal
+  (`toFixed(1)`); staleness counts only universe intervals that are present in the payload.
+- Not verified: the deployed collector, the sibling scanner and data-quality payloads in
+  production, and the readiness URLs from inside the collector container.
+- Parent follow-up (2026-12-09): the three service-level kinds are written with exactly these
+  spellings in `services/data-quality/src`: `worker_failed` (`worker.ts:237` and `:523`, the
+  per-symbol `service:quote-worker:<symbol>`), `financials_worker_stale` (`scanner-audit.ts:338`)
+  and `financials_source_degraded` (`scanner-audit.ts:346`). `observability.md` notes that quote
+  audit failures count as `worker_failed`. The sweep fixture uses the new defaults, 96 h tail
+  and 7 days history. Collector `npm test` 83 pass. The parent merges; this PR is not merged here.
+
 # Snapshot route: bounded Yahoo attempts and retry (2026-12-09)
 
 ## Ask
@@ -21866,3 +21973,45 @@ liquid symbols (data-quality sentinel batches with all 19 symbols unavailable) a
   route-level deadline because queued fetches wait outside the 4 s attempt.
 - `extended=1` lookups still use the 12 s default (`attachExtendedQuotes`); market-data's Yahoo
   timeouts are separate.
+
+# Snapshot baseline: the preceding session's official daily close wins over a metadata print (2026-12-09)
+
+## Ask
+
+MU's snapshot had `previousCloseTime: null`, so the data-quality sentinel audit reported 1 of 19
+unavailable (`snapshot_provenance_unavailable`) every five minutes and kept `quality-auditors`
+degraded. Find the cause in the route's dated-baseline logic and fix it.
+
+## Checklist
+
+- [x] Capture Yahoo's MU answer (16:10 UTC): hourly `meta.previousClose` 665.0546, 12-08 daily row
+  665.15, last 12-08 hourly bar 665.00; the other 18 sentinels match exactly; MU has no dividend
+  (last ex-date in October).
+- [x] Independent close from the parent: Alpaca SIP 12-08 close 665.15.
+- [x] Rule (parent's decision): when the preceding daily row closes elsewhere, use its close and
+  date it if the hourly bars name that row's date as the preceding session and no dividend or split
+  falls on the quote's session. Dividend and split dates keep the metadata close, undated.
+- [x] Limit the swap to `EQUITY` and `ETF`: live, it fired for EURUSD=X, DX-Y.NYB, ^IXIC and
+  BTC-USD, whose daily close is a different measurement.
+- [x] Parse Yahoo's `events` into `corporateActionTimes`; `getPreviousCloseReference` takes the
+  hourly candle times.
+- [x] Tests: dividend and split dates stay undated (HON case), a differing preceding close
+  replaces the metadata close, a non-preceding row is never used, MU captured payloads.
+- [x] Docs: `quotes-and-symbols.md`, `market-data-lake.md`.
+- [ ] After deploy: `quote:stocks:MU` resolves at the next sentinel batch.
+
+## Review
+
+- Only MU of 13 probed open symbols fits this rule. AES, DSGR, BLFS, BNT, TECH and the warrants,
+  units and OTC samples (CINGW, BZFDW, IPXGW, PIIIW, PRLPQ, IPXGU, ENVFF) have a last quote days to
+  weeks old, older than the 5-day snapshot lookback, so no daily row precedes the quote date.
+  KCA.U answers 404 from Yahoo. Those stay `snapshot_provenance_unavailable`; not changed here.
+- The CRM, VST, SPY and IWM sightings earlier on 2026-12-09 have an unknown cause (the stall
+  episode or a session-rollover lag).
+- The dividend guard is proven with a fixture and a query made after HON's ex-date; whether Yahoo
+  lists the event during the ex-date session itself is unverified.
+- Shipped together with the bounded-attempts change in PR #786 (the parent's decision: one CI
+  run and one deploy); the `loadSnapshot` comment above `Promise.all` was updated in that merge.
+- After this, the audit's `previous_close` check compares Yahoo's daily close with itself when the
+  route takes the daily close, so it can no longer see a metadata print; dates and change
+  arithmetic are still checked.
