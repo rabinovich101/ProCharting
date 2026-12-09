@@ -21940,8 +21940,10 @@ the scanner timer. Option 1 needs no token but rebuilds exclusivity, logging, he
 catch-up and rollback on the host. Risk of 2b: GitHub's handling of `workflow_dispatch` under
 load is unproven here (3 dispatches ever), so the first night checks it.
 
-Coordination: the `nightly-rerun` session also edits `market-data-daily-tail.yml`; whichever PR
-merges second rebases.
+Coordination: the `nightly-rerun` session adds `market-data-daily-tail-retry.yml` and edits the
+daily-tail part of `deploy-and-infra.md`. This task does not touch that workflow file and expects a
+conflict in that doc section. The guard must let that retry through: a re-run keeps its run id,
+and a failed run never counts as the session's success.
 
 ## Checklist (after the owner picks)
 
@@ -21950,7 +21952,7 @@ merges second rebases.
 - [ ] Tests: guard, dispatch, YAML parse
 - [ ] Docs: deploy-and-infra.md, market-data-lake.md, infra/github-runner/README.md,
   ARCHITECTURE.md if the index changes, verify-procharting github-actions feature map
-- [ ] Commit, PR, merge, clean up
+- [ ] Commit, PR, green CI, report the PR link (the parent session merges)
 - [ ] Owner: token and install on VM 104 (both timers)
 
 ## Parent session: first-night checks on production (2b)
