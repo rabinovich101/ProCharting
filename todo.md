@@ -21806,8 +21806,8 @@ owner to choose; nothing else changes until then.
   takes Yahoo and SIP together. `stocks.ts:1000-1010` and `stocks.ts:37`: a SIP daily bar counts
   as settled only from its close plus 15 minutes, and `stocks.ts:2744` lets only settled SIP bars
   replace Yahoo's rows.
-- Yahoo's daily response keeps the forming day: `realignYahooDailyLiveQuote` (`stocks.ts:384`)
-  re-keys it, and `stocks.ts:1968` rebuilds it from minute bars when it is missing. The
+- Yahoo's daily response keeps the forming day: `realignYahooDailyLiveQuote` (`stocks.ts:383`)
+  re-keys it, and the function documented at `stocks.ts:1968` rebuilds it from minute bars when it is missing. The
   comment at `stocks.ts:2855` says so: "Keep Yahoo's rows, forming bar included".
 - `filterValidProviderCandles` (`types.ts:119`) only drops malformed candles, and
   `backfill.ts:386` upserts the tail.
@@ -21869,7 +21869,7 @@ the venue loop from `market-data-daily-tail.yml:73-106` out of an installed copy
 ### 2a. Keep the workflow; dispatch it from the Cloudflare Worker
 
 - `infra/outage-monitor` is not deployed (deploy-and-infra.md § Outage monitoring). Its GitHub
-  App has **Issues: Read and write** only (`infra/outage-monitor/README.md:25`). Dispatch needs
+  App has **Issues: Read and write** only (`infra/outage-monitor/README.md:26`). Dispatch needs
   **Actions: Read and write** added to the App, or a PAT stored as a Worker secret. The owner
   creates either, and deploys the Worker.
 - It runs off the Proxmox host, so it survives a VM 104 outage. That gains little: when the host
