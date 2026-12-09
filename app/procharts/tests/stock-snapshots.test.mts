@@ -47,6 +47,10 @@ const unknownToYahoo = new Set<string>();
 const badRequests = new Set<string>();
 /** Requests that never answer within the fetch timeout. */
 const timedOutRequests = new Set<string>();
+/** Attempts left that fail as undici fails a transport error: `TypeError` with a coded cause. */
+const transportFailures = new Map<string, { code: string; remaining: number }>();
+/** Attempts left that never answer until the caller's signal aborts them. */
+const stalledRequests = new Map<string, number>();
 /** Per-symbol `meta` fields laid over the defaults; an `undefined` value omits the key. */
 const metaOverrides = new Map<string, Record<string, number | string | undefined>>();
 /** Per-symbol hourly bar volumes, ahead of a daily fixture's `volume.bars` and the default. */
@@ -102,11 +106,34 @@ const chartPayload = (symbol: string, extended: boolean, interval: string | null
   };
 };
 
-globalThis.fetch = (async (input) => {
+globalThis.fetch = (async (input, init) => {
   const url = new URL(String(input));
   requestedUrls.push(url.toString());
   const symbol = decodeURIComponent(url.pathname.split('/').pop() ?? '');
   const interval = url.searchParams.get('interval');
+  const transport = transportFailures.get(`${symbol}:${interval}`);
+  if (transport && transport.remaining > 0) {
+    transport.remaining -= 1;
+    const cause = Object.assign(new Error('connect failed'), { code: transport.code });
+    throw new TypeError('fetch failed', { cause });
+  }
+  const stalls = stalledRequests.get(`${symbol}:${interval}`) ?? 0;
+  if (stalls > 0) {
+    stalledRequests.set(`${symbol}:${interval}`, stalls - 1);
+    const signal = init?.signal;
+    return new Promise<Response>((_, reject) => {
+      // `AbortSignal.timeout` does not keep the process alive; an open socket would.
+      const socket = setTimeout(() => reject(new Error('stall outlived the test')), 60_000);
+      signal?.addEventListener(
+        'abort',
+        () => {
+          clearTimeout(socket);
+          reject(signal.reason);
+        },
+        { once: true },
+      );
+    });
+  }
   if (failedRequests.has(`${symbol}:${interval}`)) {
     return new Response('Provider unavailable', { status: 503 });
   }
@@ -1000,4 +1027,61 @@ test('failed symbols are summarized in one warn line per window', async () => {
     [['warn', 'stock_snapshot_failures']],
   );
   assert.equal(flushSnapshotFailureSummary(), null);
+});
+
+const chartRequests = (symbol: string, interval: string) =>
+  requestedUrls.filter((url) => url.includes(`/${symbol}?`) && url.includes(`interval=${interval}`))
+    .length;
+
+test('a transport failure is retried once and the quote survives', async () => {
+  transportFailures.set('BLIP:60m', { code: 'UND_ERR_SOCKET', remaining: 1 });
+  assert.deepEqual(
+    (await snapshots('symbols=BLIP')).map((entry) => entry.symbol),
+    ['BLIP'],
+  );
+  assert.equal(chartRequests('BLIP', '60m'), 2);
+});
+
+test('an HTTP failure is not retried', async () => {
+  failedRequests.add('NORETRY:60m');
+  requestedUrls.length = 0;
+  assert.equal((await snapshotResponse('NORETRY')).status, 502);
+  assert.equal(chartRequests('NORETRY', '60m'), 1);
+});
+
+test('a transport failure on both attempts is logged with its cause code', async () => {
+  flushSnapshotFailureSummary();
+  transportFailures.set('CUT:60m', { code: 'UND_ERR_CONNECT_TIMEOUT', remaining: 2 });
+  transportFailures.set('CUT2:60m', { code: 'SOME_PROVIDER_TEXT', remaining: 2 });
+  assert.equal((await snapshotResponse('CUT,CUT2')).status, 502);
+  const write = process.stderr.write;
+  process.stderr.write = (() => true) as typeof process.stderr.write;
+  let summary: Record<string, unknown> | null;
+  try {
+    summary = flushSnapshotFailureSummary();
+  } finally {
+    process.stderr.write = write;
+  }
+  assert.deepEqual(summary?.upstreamErrors, { 'network:UND_ERR_CONNECT_TIMEOUT': 1, network: 1 });
+});
+
+test('a stalled Yahoo request cannot hold the batch past the audit budget', async () => {
+  // Recovers on its second attempt.
+  stalledRequests.set('STALLA:60m', 1);
+  // Stalls on every attempt; its symbol is left out instead of delaying the others.
+  stalledRequests.set('STALLB:60m', 2);
+  // A stalled daily chart drops only the dated baseline, and is retried too.
+  stalledRequests.set('STALLC:1d', 1);
+  const startedAt = performance.now();
+  const tickers = await snapshots('symbols=STALLA,STALLB,STALLC,FINE');
+  const elapsedMs = performance.now() - startedAt;
+  assert.deepEqual(
+    tickers.map((entry) => entry.symbol),
+    ['STALLA', 'STALLC', 'FINE'],
+  );
+  assert.equal(chartRequests('STALLA', '60m'), 2);
+  assert.equal(chartRequests('STALLB', '60m'), 2);
+  assert.equal(chartRequests('STALLC', '1d'), 2);
+  // Two 4 s attempts, well inside data-quality's 12 s fetch timeout.
+  assert.ok(elapsedMs < 9_500, `answered after ${Math.round(elapsedMs)} ms`);
 });

@@ -230,7 +230,10 @@ Find it with
 quote into one `stock_snapshot_failures` warn line per process and 15-minute window
 (`app/api/stocks/snapshot-failures.ts`). The line carries `responses` (status counts),
 `failedSymbols` and up to 10 `samples` per reason (`not_found`, `no_quote_baseline`,
-`upstream_error`), and `upstreamErrors` (`timeout`, `network`, `http_<status>`, `other`). A line
+`upstream_error`), and `upstreamErrors` (`timeout`, `network`, `http_<status>`, `other`; a
+`network` failure whose undici cause carries a known transport code reads `network:<code>`, e.g.
+`network:UND_ERR_CONNECT_TIMEOUT`, from the `NETWORK_CODES` allowlist in
+`lib/server-error-diagnostics.ts`). A failure counts only after the route's one retry. A line
 per symbol would overflow the 1,000-entry archive, because the data-quality auditor alone asks
 for about a thousand unquotable symbols a day. Those symbols answer 404, so they never produce
 `api_response_failed`. Find it with `service=app&query=stock_snapshot_failures`. Middleware generates

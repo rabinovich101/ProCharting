@@ -21789,3 +21789,42 @@ Postgres suites without their database); `npm run build` passes.
 a fresh database and replays them all with `PROCHARTS_MIGRATION_FORCE=1`, so 063 ran twice there
 (the second run printed `already exists, skipping`). The earlier 060 review above describes the
 superseded version that also dropped the full index.
+
+# Snapshot route: bounded Yahoo attempts and retry (2026-12-09)
+
+## Ask
+
+Find why `/api/stocks/snapshots` intermittently answers 502 with upstream `network` errors for
+liquid symbols (data-quality sentinel batches with all 19 symbols unavailable) and fix the cause.
+
+## Checklist
+
+- [x] Trace `upstreamErrors.network`: undici `TypeError: fetch failed` on the Yahoo chart fetch,
+  cause dropped.
+- [x] Request pattern: data-quality sends one 19-symbol request every 5 min plus one-symbol requests
+  after daily tail audits; the route fans each symbol into 2 Yahoo fetches, no retry, no deadline
+  under the caller's 12 s.
+- [x] Production evidence from the parent session: every 502 took 10.0-10.5 s (undici connect
+  timeout), the episode started about 11:50 UTC, market-data Yahoo timeouts in the same minutes,
+  sentinel batches at 13:44:59 and 13:55:00 were the audit's own 12 s abort (Caddy status 0).
+- [x] Per-attempt 4 s deadline and one retry on `timeout`/`network` for both charts.
+- [x] Log the undici cause code as `network:<code>` from the `NETWORK_CODES` allowlist.
+- [x] Tests in `tests/stock-snapshots.test.mts`; docs in `quotes-and-symbols.md`, `observability.md`.
+- [ ] After deploy: Caddy shows no `/api/stocks/snapshots` request of 9.5 s or longer and no status 0
+  at sentinel times; the 4-8.5 s band counts retries.
+- [ ] Decide whether to cap the route's Yahoo fan-out (see Review).
+
+## Review
+
+- Root cause in our code: one stalled Yahoo connection held the whole batch for undici's 10 s
+  connect timeout, with no retry and no deadline under the audit's 12 s, so one slow edge cost
+  every symbol. The trigger (slow TLS to Yahoo edge 87.248.119.252 seen from the VM) is upstream
+  and not proven.
+- A retry that succeeds is not logged, and a cut stall reads `timeout`, so the failure log alone
+  cannot confirm the fix; Caddy durations can.
+- Open: from a Mac, 38 simultaneous cold Yahoo fetches took 5.5-7.8 s and the same 38 capped at 8
+  in flight took 1.2-4.1 s. Production showed no request of 9.5 s or longer in 19 healthy hours,
+  so a cap is not shipped; it needs production duration buckets first, and a cap would also need a
+  route-level deadline because queued fetches wait outside the 4 s attempt.
+- `extended=1` lookups still use the 12 s default (`attachExtendedQuotes`); market-data's Yahoo
+  timeouts are separate.

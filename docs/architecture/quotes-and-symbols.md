@@ -108,6 +108,15 @@ Legend only: watchlist rows read the quote plane, which stays correct. Tests:
   and keep their last quote; the data-quality quote audit reads the 404's `unavailable` list. Every
   response carries `session` (watchlist row glyphs read it); `extendedChangePercent` (the move, not
   the price) only under `extended=1`; a failed extended lookup drops only the extended fields.
+- Each symbol's two Yahoo charts (hourly quote, daily dated baseline) run with a 4 s deadline per
+  attempt and one retry after a timeout or transport failure (`fetchSnapshotChart`); an HTTP
+  status, `not_found` or a missing baseline is not retried. The route answers when its slowest
+  symbol settles, so this keeps a stalled symbol from costing the whole batch: worst case about
+  8 s, inside the data-quality audit's 12 s fetch timeout. Why: on 2026-12-09 from 11:50 UTC
+  every 502 on this route took 10.0-10.5 s (undici's 10 s connect timeout, which covers TLS) and
+  several sentinel requests were aborted by the audit at 12 s, so all 19 symbols read unavailable.
+  The leading reading is slow TLS handshakes to one Yahoo edge, seen from the VM; not proven. The
+  `extended=1` lookup still uses the 12 s default.
 - `highPrice`, `lowPrice`, `volume`, `quoteVolume` are `null` instead of Yahoo's placeholder `0`.
   `resolveDayRange` nulls both ends when either is missing or a positive last lies outside the
   range; zero alone is not the test (some instruments print real zero or negative prices).
