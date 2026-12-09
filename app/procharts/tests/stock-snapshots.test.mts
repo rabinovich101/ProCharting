@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { after, test } from 'node:test';
 
 /**
@@ -33,6 +34,10 @@ const dailyFixtures = new Map<
     chartPreviousClose?: number;
     instrumentType?: string;
     omitCandles?: boolean;
+    // The hourly chart's own bar times; by default it shares the daily rows' times.
+    intradayTimestamps?: number[];
+    // Yahoo's `events` block, served with both charts.
+    events?: Record<string, Record<string, { date: number; amount?: number }>>;
     // Replaces the default day range; a side left undefined is absent from the payload.
     dayRange?: { high?: number; low?: number };
     // Replaces the default volume; `market` left undefined is absent from the payload.
@@ -47,10 +52,26 @@ const unknownToYahoo = new Set<string>();
 const badRequests = new Set<string>();
 /** Requests that never answer within the fetch timeout. */
 const timedOutRequests = new Set<string>();
+/** Attempts left that fail as undici fails a transport error: `TypeError` with a coded cause. */
+const transportFailures = new Map<string, { code: string; remaining: number }>();
+/** Attempts left that never answer until the caller's signal aborts them. */
+const stalledRequests = new Map<string, number>();
 /** Per-symbol `meta` fields laid over the defaults; an `undefined` value omits the key. */
 const metaOverrides = new Map<string, Record<string, number | string | undefined>>();
 /** Per-symbol hourly bar volumes, ahead of a daily fixture's `volume.bars` and the default. */
 const barVolumeOverrides = new Map<string, (number | null)[]>();
+/** Yahoo's raw answers captured from production, keyed `SYMBOL:interval`. */
+const capturedPayloads = new Map<string, unknown>(
+  (['60m', '1d'] as const).map((interval) => [
+    `MU:${interval}`,
+    JSON.parse(
+      readFileSync(
+        new URL(`./fixtures/stock-snapshot-mu-2026-12-09-${interval}.json`, import.meta.url),
+        'utf8',
+      ),
+    ),
+  ]),
+);
 
 const chartPayload = (symbol: string, extended: boolean, interval: string | null) => {
   const fixture = extended ? undefined : dailyFixtures.get(symbol);
@@ -59,10 +80,15 @@ const chartPayload = (symbol: string, extended: boolean, interval: string | null
     ? { pre: PRE, regular: REGULAR }
     : { pre: { start: (now - DAY_MS) / 1000, end: (now - DAY_MS + 60) / 1000 }, regular: REGULAR };
   // Extended data has one regular bar followed by a print inside the live pre window.
+  const intradayTimestamps = interval === '60m' ? fixture?.intradayTimestamps : undefined;
   const timestamps = extended
     ? [(now - 7_200_000) / 1000, (now - 30_000) / 1000]
-    : (fixture?.timestamps ?? [(now - DAY_MS) / 1000, now / 1000]);
-  const closes = extended ? [309.38, 312.15] : (fixture?.closes ?? [303.42, 309.38]);
+    : (intradayTimestamps ?? fixture?.timestamps ?? [(now - DAY_MS) / 1000, now / 1000]);
+  const closes = extended
+    ? [309.38, 312.15]
+    : intradayTimestamps
+      ? intradayTimestamps.map(() => fixture?.price ?? 309.38)
+      : (fixture?.closes ?? [303.42, 309.38]);
   return {
     chart: {
       result: [
@@ -83,6 +109,7 @@ const chartPayload = (symbol: string, extended: boolean, interval: string | null
             ...metaOverrides.get(symbol),
           },
           timestamp: fixture?.omitCandles ? undefined : timestamps,
+          events: fixture?.events,
           indicators: fixture?.omitCandles
             ? undefined
             : {
@@ -102,11 +129,34 @@ const chartPayload = (symbol: string, extended: boolean, interval: string | null
   };
 };
 
-globalThis.fetch = (async (input) => {
+globalThis.fetch = (async (input, init) => {
   const url = new URL(String(input));
   requestedUrls.push(url.toString());
   const symbol = decodeURIComponent(url.pathname.split('/').pop() ?? '');
   const interval = url.searchParams.get('interval');
+  const transport = transportFailures.get(`${symbol}:${interval}`);
+  if (transport && transport.remaining > 0) {
+    transport.remaining -= 1;
+    const cause = Object.assign(new Error('connect failed'), { code: transport.code });
+    throw new TypeError('fetch failed', { cause });
+  }
+  const stalls = stalledRequests.get(`${symbol}:${interval}`) ?? 0;
+  if (stalls > 0) {
+    stalledRequests.set(`${symbol}:${interval}`, stalls - 1);
+    const signal = init?.signal;
+    return new Promise<Response>((_, reject) => {
+      // `AbortSignal.timeout` does not keep the process alive; an open socket would.
+      const socket = setTimeout(() => reject(new Error('stall outlived the test')), 60_000);
+      signal?.addEventListener(
+        'abort',
+        () => {
+          clearTimeout(socket);
+          reject(signal.reason);
+        },
+        { once: true },
+      );
+    });
+  }
   if (failedRequests.has(`${symbol}:${interval}`)) {
     return new Response('Provider unavailable', { status: 503 });
   }
@@ -121,6 +171,8 @@ globalThis.fetch = (async (input) => {
     const error = { code: 'Bad Request', description: "Data doesn't exist for startDate" };
     return new Response(JSON.stringify({ chart: { result: null, error } }), { status: 400 });
   }
+  const captured = capturedPayloads.get(`${symbol}:${interval}`);
+  if (captured) return new Response(JSON.stringify(captured), { status: 200 });
   const extended = url.searchParams.get('includePrePost') === 'true';
   return new Response(JSON.stringify(chartPayload(symbol, extended, interval)), { status: 200 });
 }) as typeof fetch;
@@ -618,21 +670,90 @@ test('an intraday quote failure omits that symbol instead of falling back to dai
   );
 });
 
-test('an adjusted or otherwise mismatched daily close cannot date the official baseline', async () => {
-  dailyFixtures.set('ADJUSTED', {
-    timestamps: ['2026-09-22T13:30:00Z', '2026-09-23T13:30:00Z'].map(
-      (time) => Date.parse(time) / 1000,
-    ),
+const sessionTimes = (times: readonly string[]) => times.map((time) => Date.parse(time) / 1000);
+
+for (const [symbol, events] of [
+  ['HONDIV', { dividends: { ex: { date: Date.parse('2026-09-23T13:30:00Z') / 1000, amount: 0.7 } } }],
+  ['SPLIT', { splits: { split: { date: Date.parse('2026-09-23T13:30:00Z') / 1000 } } }],
+] as const) {
+  test(`${symbol}: on a dividend or split date Yahoo's adjusted close stays the baseline, undated`, async () => {
+    // HON on 2026-11-13: official previous close 222.75 = 223.45 close less the 0.70 dividend.
+    dailyFixtures.set(symbol, {
+      timestamps: sessionTimes(['2026-09-22T13:30:00Z', '2026-09-23T13:30:00Z']),
+      closes: [223.45, 224.97],
+      price: 224.97,
+      previousClose: 222.75,
+      quoteTime,
+      timezone: 'America/New_York',
+      events,
+    });
+    const [ticker] = await snapshots(`symbols=${symbol}`);
+    assert.equal(ticker!.previousClose, 222.75);
+    assert.equal((ticker!.priceChange as number).toFixed(2), '2.22');
+    assert.equal(ticker!.previousCloseTime, null);
+  });
+}
+
+test('a differing close of the immediately preceding session replaces the metadata close', async () => {
+  dailyFixtures.set('PRINT', {
+    timestamps: sessionTimes(['2026-09-22T13:30:00Z', '2026-09-23T13:30:00Z']),
+    closes: [200, 202],
+    price: 202,
+    previousClose: 199.9046,
+    quoteTime,
+    timezone: 'America/New_York',
+  });
+  const [ticker] = await snapshots('symbols=PRINT');
+  assert.equal(ticker!.previousClose, 200);
+  assert.equal(ticker!.previousCloseTime, Date.parse('2026-09-22T13:30:00Z'));
+  assert.equal(ticker!.priceChange, 2);
+  assert.equal(ticker!.priceChangePercent, 1);
+});
+
+for (const instrumentType of ['CURRENCY', 'INDEX', 'CRYPTOCURRENCY', 'FUTURE']) {
+  test(`a ${instrumentType} daily close never replaces the metadata close`, async () => {
+    // EURUSD=X on 2026-12-09: daily row 1.08714 against meta.previousClose 1.0867.
+    const symbol = `NOSWAP${instrumentType.slice(0, 3)}`;
+    dailyFixtures.set(symbol, {
+      timestamps: sessionTimes(['2026-09-22T13:30:00Z', '2026-09-23T13:30:00Z']),
+      closes: [200, 202],
+      price: 202,
+      previousClose: 199.9046,
+      quoteTime,
+      timezone: 'America/New_York',
+      instrumentType,
+    });
+    const [ticker] = await snapshots(`symbols=${symbol}`);
+    assert.equal(ticker!.previousClose, 199.9046);
+    assert.equal(ticker!.previousCloseTime, null);
+  });
+}
+
+test('a daily row that is not the immediately preceding session never replaces the metadata close', async () => {
+  // Yahoo's daily answer lacks 2026-09-22 although the hourly chart traded it.
+  dailyFixtures.set('GAPPED', {
+    timestamps: sessionTimes(['2026-09-21T13:30:00Z', '2026-09-23T13:30:00Z']),
+    intradayTimestamps: sessionTimes(['2026-09-22T19:30:00Z', '2026-09-23T14:30:00Z']),
     closes: [200, 101],
     price: 101,
     previousClose: 100,
     quoteTime,
     timezone: 'America/New_York',
   });
-  const [ticker] = await snapshots('symbols=ADJUSTED');
-  assert.equal(ticker!.priceChangePercent, 1);
+  const [ticker] = await snapshots('symbols=GAPPED');
   assert.equal(ticker!.previousClose, 100);
+  assert.equal(ticker!.priceChangePercent, 1);
   assert.equal(ticker!.previousCloseTime, null);
+});
+
+test('MU 2026-12-09: the official 12-08 close replaces a sub-cent metadata print', async () => {
+  // Captured from Yahoo at 16:10 UTC: meta.previousClose 665.0546, daily row 665.15. Alpaca's SIP
+  // close for 2026-12-08 is 665.15 too.
+  const [ticker] = await snapshots('symbols=MU');
+  assert.equal((ticker!.previousClose as number).toFixed(2), '665.15');
+  assert.equal(ticker!.previousCloseTime, Date.parse('2026-12-08T14:30:00Z'));
+  assert.equal(ticker!.quoteTime, 1796832651 * 1000);
+  assert.equal(((ticker!.priceChange as number) + 665.15).toFixed(2), '738.90');
 });
 
 test('extended=1 attaches the pre-market move measured off the regular close', async () => {
@@ -1000,4 +1121,61 @@ test('failed symbols are summarized in one warn line per window', async () => {
     [['warn', 'stock_snapshot_failures']],
   );
   assert.equal(flushSnapshotFailureSummary(), null);
+});
+
+const chartRequests = (symbol: string, interval: string) =>
+  requestedUrls.filter((url) => url.includes(`/${symbol}?`) && url.includes(`interval=${interval}`))
+    .length;
+
+test('a transport failure is retried once and the quote survives', async () => {
+  transportFailures.set('BLIP:60m', { code: 'UND_ERR_SOCKET', remaining: 1 });
+  assert.deepEqual(
+    (await snapshots('symbols=BLIP')).map((entry) => entry.symbol),
+    ['BLIP'],
+  );
+  assert.equal(chartRequests('BLIP', '60m'), 2);
+});
+
+test('an HTTP failure is not retried', async () => {
+  failedRequests.add('NORETRY:60m');
+  requestedUrls.length = 0;
+  assert.equal((await snapshotResponse('NORETRY')).status, 502);
+  assert.equal(chartRequests('NORETRY', '60m'), 1);
+});
+
+test('a transport failure on both attempts is logged with its cause code', async () => {
+  flushSnapshotFailureSummary();
+  transportFailures.set('CUT:60m', { code: 'UND_ERR_CONNECT_TIMEOUT', remaining: 2 });
+  transportFailures.set('CUT2:60m', { code: 'SOME_PROVIDER_TEXT', remaining: 2 });
+  assert.equal((await snapshotResponse('CUT,CUT2')).status, 502);
+  const write = process.stderr.write;
+  process.stderr.write = (() => true) as typeof process.stderr.write;
+  let summary: Record<string, unknown> | null;
+  try {
+    summary = flushSnapshotFailureSummary();
+  } finally {
+    process.stderr.write = write;
+  }
+  assert.deepEqual(summary?.upstreamErrors, { 'network:UND_ERR_CONNECT_TIMEOUT': 1, network: 1 });
+});
+
+test('a stalled Yahoo request cannot hold the batch past the audit budget', async () => {
+  // Recovers on its second attempt.
+  stalledRequests.set('STALLA:60m', 1);
+  // Stalls on every attempt; its symbol is left out instead of delaying the others.
+  stalledRequests.set('STALLB:60m', 2);
+  // A stalled daily chart drops only the dated baseline, and is retried too.
+  stalledRequests.set('STALLC:1d', 1);
+  const startedAt = performance.now();
+  const tickers = await snapshots('symbols=STALLA,STALLB,STALLC,FINE');
+  const elapsedMs = performance.now() - startedAt;
+  assert.deepEqual(
+    tickers.map((entry) => entry.symbol),
+    ['STALLA', 'STALLC', 'FINE'],
+  );
+  assert.equal(chartRequests('STALLA', '60m'), 2);
+  assert.equal(chartRequests('STALLB', '60m'), 2);
+  assert.equal(chartRequests('STALLC', '1d'), 2);
+  // Two 4 s attempts, well inside data-quality's 12 s fetch timeout.
+  assert.ok(elapsedMs < 9_500, `answered after ${Math.round(elapsedMs)} ms`);
 });

@@ -27,6 +27,34 @@ const SNAPSHOT_LOOKBACK_MS = 5 * 24 * 60 * 60 * 1000;
 // One extended lookup is a whole intraday payload, so they run in bounded waves rather
 // than fifty at once. Only symbols actually in `pre`/`post` ever reach this path.
 const EXTENDED_CONCURRENCY = 8;
+// The route answers only when its slowest symbol settles, and a stalled Yahoo connection waits
+// out undici's 10 s connect timeout (every production 502 on 2026-12-09 took 10.0-10.5 s; slow
+// TLS handshakes to one Yahoo edge are the leading reading). Two 4 s attempts keep the whole
+// answer near 8 s, inside the data-quality audit's 12 s budget, and give a stall a second try.
+const SNAPSHOT_ATTEMPT_MS = 4_000;
+const SNAPSHOT_ATTEMPTS = 2;
+
+/** Only a timeout or a transport failure may answer differently on a new connection. */
+const isRetryableSnapshotError = (error: unknown) => {
+  const failure = describeSnapshotFailure('', error);
+  return (
+    failure.reason === 'upstream_error' &&
+    (failure.upstream === 'timeout' || failure.upstream?.startsWith('network') === true)
+  );
+};
+
+const fetchSnapshotChart = async (symbol: string, interval: string, now: number) => {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await fetchYahooChartData(symbol, interval, now, now - SNAPSHOT_LOOKBACK_MS, {
+        allowEmptyCandles: true,
+        signal: AbortSignal.timeout(SNAPSHOT_ATTEMPT_MS),
+      });
+    } catch (error) {
+      if (attempt >= SNAPSHOT_ATTEMPTS || !isRetryableSnapshotError(error)) throw error;
+    }
+  }
+};
 
 interface Ticker24Entry {
   symbol: string;
@@ -94,23 +122,25 @@ const getVolume = ({ meta, candles }: YahooChartData) => {
 };
 
 const loadSnapshot = async (symbol: string, now: number): Promise<Ticker24Entry> => {
-  // Intraday metadata supplies the official previous close, independently of
-  // missing daily OHLC rows and the request window's chartPreviousClose.
+  // Intraday metadata supplies the previous close, independently of missing daily OHLC rows and
+  // the request window's chartPreviousClose; the daily chart dates it and, for a stock or ETF,
+  // replaces a metadata close that differs from the preceding session's official daily close.
   const [chartData, dailyChart] = await Promise.all([
-    fetchYahooChartData(symbol, '1h', now, now - SNAPSHOT_LOOKBACK_MS, { allowEmptyCandles: true }),
-    fetchYahooChartData(symbol, '1d', now, now - SNAPSHOT_LOOKBACK_MS, {
-      allowEmptyCandles: true,
-    }).catch(() => null),
+    fetchSnapshotChart(symbol, '1h', now),
+    fetchSnapshotChart(symbol, '1d', now).catch(() => null),
   ]);
   const lastPrice = chartData.meta.regularMarketPrice;
-  const previousClose = chartData.meta.previousClose;
-  if (lastPrice === undefined || previousClose === undefined || previousClose <= 0) {
+  const metaPreviousClose = chartData.meta.previousClose;
+  if (lastPrice === undefined || metaPreviousClose === undefined || metaPreviousClose <= 0) {
     throw new StockQuoteBaselineError(`Stock data service returned no quote baseline for ${symbol}.`);
   }
   const closeReference =
     dailyChart && chartData.meta.regularMarketTime !== undefined
-      ? getPreviousCloseReference({ ...dailyChart, meta: chartData.meta })
+      ? getPreviousCloseReference({ ...dailyChart, meta: chartData.meta }, chartData.candleTimes)
       : undefined;
+  // A dated reference is the preceding session's daily close, which wins over a metadata close
+  // that differs from it by a print; an undated one leaves the metadata close in place.
+  const previousClose = closeReference?.time != null ? closeReference.price : metaPreviousClose;
   const quoteTime =
     chartData.meta.regularMarketTime === undefined ? null : chartData.meta.regularMarketTime * 1000;
   const { highPrice, lowPrice } = resolveDayRange(

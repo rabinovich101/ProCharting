@@ -22203,3 +22203,84 @@ no-edit rule on `market-data-daily-tail.yml` for one step. The retry stays as br
   this repo, so its Docker health check is not shown here. If it has none, the step reports
   `supabase-db is no-healthcheck`, waits 20 minutes and fails every night. Check on the VM:
   `docker inspect --format '{{.State.Health.Status}}' supabase-db`.
+
+# Snapshot route: bounded Yahoo attempts and retry (2026-12-09)
+
+## Ask
+
+Find why `/api/stocks/snapshots` intermittently answers 502 with upstream `network` errors for
+liquid symbols (data-quality sentinel batches with all 19 symbols unavailable) and fix the cause.
+
+## Checklist
+
+- [x] Trace `upstreamErrors.network`: undici `TypeError: fetch failed` on the Yahoo chart fetch,
+  cause dropped.
+- [x] Request pattern: data-quality sends one 19-symbol request every 5 min plus one-symbol requests
+  after daily tail audits; the route fans each symbol into 2 Yahoo fetches, no retry, no deadline
+  under the caller's 12 s.
+- [x] Production evidence from the parent session: every 502 took 10.0-10.5 s (undici connect
+  timeout), the episode started about 11:50 UTC, market-data Yahoo timeouts in the same minutes,
+  sentinel batches at 13:44:59 and 13:55:00 were the audit's own 12 s abort (Caddy status 0).
+- [x] Per-attempt 4 s deadline and one retry on `timeout`/`network` for both charts.
+- [x] Log the undici cause code as `network:<code>` from the `NETWORK_CODES` allowlist.
+- [x] Tests in `tests/stock-snapshots.test.mts`; docs in `quotes-and-symbols.md`, `observability.md`.
+- [ ] After deploy: Caddy shows no `/api/stocks/snapshots` request of 9.5 s or longer and no status 0
+  at sentinel times; the 4-8.5 s band counts retries.
+- [ ] Decide whether to cap the route's Yahoo fan-out (see Review).
+
+## Review
+
+- Root cause in our code: one stalled Yahoo connection held the whole batch for undici's 10 s
+  connect timeout, with no retry and no deadline under the audit's 12 s, so one slow edge cost
+  every symbol. The trigger (slow TLS to Yahoo edge 87.248.119.252 seen from the VM) is upstream
+  and not proven.
+- A retry that succeeds is not logged, and a cut stall reads `timeout`, so the failure log alone
+  cannot confirm the fix; Caddy durations can.
+- Open: from a Mac, 38 simultaneous cold Yahoo fetches took 5.5-7.8 s and the same 38 capped at 8
+  in flight took 1.2-4.1 s. Production showed no request of 9.5 s or longer in 19 healthy hours,
+  so a cap is not shipped; it needs production duration buckets first, and a cap would also need a
+  route-level deadline because queued fetches wait outside the 4 s attempt.
+- `extended=1` lookups still use the 12 s default (`attachExtendedQuotes`); market-data's Yahoo
+  timeouts are separate.
+
+# Snapshot baseline: the preceding session's official daily close wins over a metadata print (2026-12-09)
+
+## Ask
+
+MU's snapshot had `previousCloseTime: null`, so the data-quality sentinel audit reported 1 of 19
+unavailable (`snapshot_provenance_unavailable`) every five minutes and kept `quality-auditors`
+degraded. Find the cause in the route's dated-baseline logic and fix it.
+
+## Checklist
+
+- [x] Capture Yahoo's MU answer (16:10 UTC): hourly `meta.previousClose` 665.0546, 12-08 daily row
+  665.15, last 12-08 hourly bar 665.00; the other 18 sentinels match exactly; MU has no dividend
+  (last ex-date in October).
+- [x] Independent close from the parent: Alpaca SIP 12-08 close 665.15.
+- [x] Rule (parent's decision): when the preceding daily row closes elsewhere, use its close and
+  date it if the hourly bars name that row's date as the preceding session and no dividend or split
+  falls on the quote's session. Dividend and split dates keep the metadata close, undated.
+- [x] Limit the swap to `EQUITY` and `ETF`: live, it fired for EURUSD=X, DX-Y.NYB, ^IXIC and
+  BTC-USD, whose daily close is a different measurement.
+- [x] Parse Yahoo's `events` into `corporateActionTimes`; `getPreviousCloseReference` takes the
+  hourly candle times.
+- [x] Tests: dividend and split dates stay undated (HON case), a differing preceding close
+  replaces the metadata close, a non-preceding row is never used, MU captured payloads.
+- [x] Docs: `quotes-and-symbols.md`, `market-data-lake.md`.
+- [ ] After deploy: `quote:stocks:MU` resolves at the next sentinel batch.
+
+## Review
+
+- Only MU of 13 probed open symbols fits this rule. AES, DSGR, BLFS, BNT, TECH and the warrants,
+  units and OTC samples (CINGW, BZFDW, IPXGW, PIIIW, PRLPQ, IPXGU, ENVFF) have a last quote days to
+  weeks old, older than the 5-day snapshot lookback, so no daily row precedes the quote date.
+  KCA.U answers 404 from Yahoo. Those stay `snapshot_provenance_unavailable`; not changed here.
+- The CRM, VST, SPY and IWM sightings earlier on 2026-12-09 have an unknown cause (the stall
+  episode or a session-rollover lag).
+- The dividend guard is proven with a fixture and a query made after HON's ex-date; whether Yahoo
+  lists the event during the ex-date session itself is unverified.
+- Shipped together with the bounded-attempts change in PR #786 (the parent's decision: one CI
+  run and one deploy); the `loadSnapshot` comment above `Promise.all` was updated in that merge.
+- After this, the audit's `previous_close` check compares Yahoo's daily close with itself when the
+  route takes the daily close, so it can no longer see a metadata print; dates and change
+  arithmetic are still checked.

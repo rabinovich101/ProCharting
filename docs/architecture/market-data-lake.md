@@ -745,9 +745,12 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
   response; `chartPreviousClose` belongs to the history window and must not supply a daily return.
   A missing official baseline fails the symbol; a failed daily-provenance fetch only drops
   provenance, and empty candle arrays with valid metadata are usable. `previousCloseTime` is set
-  only when the preceding raw row closes at the official close. On a dividend's ex-date Yahoo's
-  official previous close is the prior close less the dividend (HON on 2026-11-13: 223.45 − 0.70 = 222.75),
-  so the time stays null until the next session trades. The snapshot cache is versioned.
+  when the preceding raw row closes at `meta.previousClose`, or when it closes elsewhere but is the
+  session immediately before the quote's (named by the hourly bars), the instrument is an `EQUITY`
+  or `ETF`, and no dividend or split falls on the quote's session; then that row's close replaces `meta.previousClose` as the baseline (see
+  [quotes-and-symbols.md](quotes-and-symbols.md#snapshots-apistockssnapshots)). On a dividend's
+  ex-date Yahoo's previous close is the prior close less the dividend (HON on 2026-11-13: 223.45 −
+  0.70 = 222.75), so the time stays null until the next session trades. The snapshot cache is versioned.
   Watchlist and details share this return; extended-hours moves stay relative to the regular close.
 - A symbol fails for one of three reasons (`app/procharts/app/api/stocks/snapshot-failures.ts`). `not_found` is
   Yahoo's `Not Found` on every spelling: delisted names, and dash keys such as `FTRA-U` that Yahoo
