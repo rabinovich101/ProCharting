@@ -21887,3 +21887,16 @@ Not determinable from code alone:
 - Whether the scanner or the `Audit bellwether freshness` step (`AUDIT_MAX_SESSIONS_BEHIND=1`)
   treats a stored forming bar as that session's settled bar.
 - That the next sweep reaches every symbol before it is cancelled in turn.
+
+**Parent additions (2026-12-09).** Do not merge; the parent merges one at a time. The condition
+stays `conclusion == 'failure'`. The workflow comment and `deploy-and-infra.md` now name two
+cases it leaves out:
+- A nightly run cancelled as the replaced pending run of `procharts-vm-deploy` concludes
+  `cancelled` and is not re-run. GitHub's workflow-syntax `concurrency` docs (Context7): the
+  default `queue: single` keeps at most one pending run, and a newly queued run cancels and
+  replaces it.
+- A re-run started before VM 102's services are back exits 2 (`backfill-us-market.sh:224-228`
+  with no running market-data container; `backfill.ts:557-566` and `:594-597` on a database
+  error). That failure is attempt 2, so it is not re-run, and nothing reports it. I asked the
+  parent whether to delay the POST by 15 min; it did not answer, so the briefed version
+  (immediate POST, 5 min timeout) ships.

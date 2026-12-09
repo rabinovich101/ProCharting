@@ -178,6 +178,15 @@ first-attempt failure is re-run, whatever the cause, because the sweep is idempo
   `procharts-vm-deploy` group. The group holds one pending run: a deploy queued while the re-run is
   pending cancels the re-run (which is then not retried), and a re-run queued while a deploy is
   pending cancels that deploy. The scheduled run already behaves this way.
+- Not re-run: a nightly run still pending in `procharts-vm-deploy` when another run queues in that
+  group is cancelled by GitHub (the group's default `queue: single` keeps one pending run and
+  cancels the one it replaces) and concludes `cancelled`. Re-running `cancelled` would also re-run
+  a run the owner cancelled by hand, so the condition stays `failure`.
+- The re-run can start before VM 102's services are back after the reboot.
+  `backfill-us-market.sh` exits 2 when no market-data container is running, and `backfill.ts`
+  exits 2 when its first database query fails (Postgres accepted connections about 2.5 min after
+  boot in the 2026-10-06 measurement). Such a second failure is not re-run and nothing reports
+  it, because `report-observability.yml` does not watch this workflow.
 - A dispatch from a branch other than `main` fails `Require main` and is re-run once, failing the
   same way.
 - The late start itself is not fixed: the trigger is still GitHub's schedule. A run that starts

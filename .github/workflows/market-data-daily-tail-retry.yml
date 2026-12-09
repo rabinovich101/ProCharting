@@ -2,9 +2,10 @@ name: Retry Daily Market Data
 
 # GitHub creates the 21:30 UTC scheduled run of Maintain Daily Market Data hours late (measured
 # start times 00:54 to 21:02 UTC the next day), and the production VM reboots every day at
-# 08:00 Asia/Jerusalem (06:00 UTC in winter, 05:00 in summer). A run still going then loses its runner, the step ends with "The operation was
-# canceled" and the run concludes `failure`. Nothing retried it, so every stock the sweep had not
-# reached yet stayed a session behind until the next night.
+# 08:00 Asia/Jerusalem (06:00 UTC in winter, 05:00 in summer). A run still going then loses its
+# runner, the step ends with "The operation was canceled" and the run concludes `failure`.
+# Nothing retried it, so every stock the sweep had not reached yet stayed a session behind until
+# the next night.
 #
 # This re-runs the failed jobs of any first-attempt failure, whatever the cause: the job is
 # idempotent and resumable (REFRESH=1 TAIL_ONLY=1 under a flock), so a second pass only fills
@@ -16,6 +17,14 @@ name: Retry Daily Market Data
 # rebooted, and for the `procharts-vm-deploy` concurrency group. That group holds one pending run:
 # a deploy queued while the re-run is pending cancels the re-run, and a re-run queued while a
 # deploy is pending cancels the deploy.
+#
+# Not covered:
+# - A nightly run still pending in `procharts-vm-deploy` when another run queues in that group is
+#   cancelled by GitHub and concludes `cancelled`. That is not re-run: re-running `cancelled`
+#   would also re-run a run the owner cancelled by hand.
+# - The re-run can start before VM 102's services are up after the reboot. The backfill exits 2
+#   when no market-data container is running yet or Postgres refuses the connection, and that
+#   second failure is not re-run.
 on:
   workflow_run:
     # Matched by the workflow's name, not its file: renaming it there silently disables this.
