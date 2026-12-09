@@ -143,12 +143,13 @@ succeeded), rollback-path run 39256116051 and build-path run 39265517616 (both f
 
 ## Daily tail main-only dispatch
 
-Entry point: **Actions -> Maintain Daily Market Data -> Run workflow** (branch picker, no inputs).
+Entry point: **Actions -> Maintain Daily Market Data -> Run workflow** (branch picker, `force`
+checkbox).
 
 1. Parse `.github/workflows/market-data-daily-tail.yml` (`ruby -ryaml`; Psych reads `on:` as
-   `true`) and compare it with main's copy. Step 0 of `daily-tail` must be `Require main` with
-   `id: require-main`, before Checkout, with `WORKFLOW_REF: ${{ github.ref }}` in `env:` and no
-   `${{` in its `run:`. `Audit bellwether freshness` must have
+   `true`) and compare it with main's copy. Step 0 of both `session-guard` and `daily-tail` must
+   be `Require main`, before Checkout, with `WORKFLOW_REF: ${{ github.ref }}` in `env:` and no
+   `${{` in its `run:`; in `daily-tail` it has `id: require-main`. `Audit bellwether freshness` must have
    `if: always() && steps.require-main.outcome == 'success'`. Triggers, concurrency and the other
    steps must be unchanged. Run the extracted `run:` with `bash --noprofile --norc -eo pipefail`:
    `refs/heads/main` exits 0; another branch, `refs/heads/main-x`, a tag and an empty ref exit 1.
@@ -162,6 +163,42 @@ Entry point: **Actions -> Maintain Daily Market Data -> Run workflow** (branch p
    the deploy group. The first scheduled run after a change to the guard must show `Require main`
    `success` and `Audit bellwether freshness` run: `success` or `failure`, never `skipped`. A
    skipped audit on main means its `if:` never passes, and the audit is silently off.
+
+## Daily tail dispatch and session guard
+
+Entry points: `infra/github-runner/procharts-ci-daily-tail-dispatch.{service,timer}`,
+`scanner-dispatch.sh market-data-daily-tail.yml`, the `session-guard` job of
+`.github/workflows/market-data-daily-tail.yml` (`scripts/market-data-daily-tail-guard.mjs`), and
+**Actions -> Maintain Daily Market Data** runs with event `workflow_dispatch`.
+
+1. Run `node --test scripts/tests/market-data-daily-tail-guard.test.mjs`. It covers the latest
+   weekday 21:30 UTC tick, the 09:30-16:15 New York window in EST and EDT, a skip while the
+   session is open and `force` overriding it, a skip after another run's success since the tick,
+   an earlier failure or the same run id (the retry) still refreshing, the missing-dispatch
+   warning on a `schedule` run, an unreadable or refused run list refreshing, the run-list
+   request, and the workflow text (guard job first, `actions: read`, fail-open, `daily-tail`
+   gated on `needs.session-guard.outputs.run == 'true'`, the `force` input). On 2026-12-09
+   each of 7 mutations (settlement at 16:00, own run counted, tick window widened, any
+   conclusion counted, warning on every event, Saturday as a tick day, refused read accepted)
+   failed it.
+2. Run `bash scripts/tests/github-runner-scanner-dispatch.test.sh`. It checks the daily-tail
+   request (`{"ref":"main"}` to `market-data-daily-tail.yml/dispatches`), the allowlist refusing
+   any other workflow, `OnCalendar=Mon..Fri *-*-* 21:30:00 UTC` against the workflow's cron,
+   `Persistent=true`, the credential delivery, and that the installer enables both timers and
+   never starts the daily-tail service. On 2026-12-09 it passed under Ubuntu 24.04's systemd 255
+   in Docker (apt cache on tmpfs), and 6 mutations failed it.
+3. The guard cannot run live before merge: `Require main` refuses a branch dispatch, and a
+   dispatch from `main` starts the real refresh. Never dispatch from `main` to test it.
+4. After the owner installs the timer: on VM 104, `systemctl list-timers
+   procharts-ci-daily-tail-dispatch.timer` shows the next weekday 21:30 UTC. After that tick,
+   `gh run list --repo rabinovich101/ProCharting --workflow market-data-daily-tail.yml --limit 3
+   --json event,createdAt,conclusion` shows a `workflow_dispatch` run created within a minute or
+   two of 21:30, and the late `schedule` run's `Check the session` job logs `Skipping the
+   refresh. Run <id> (workflow_dispatch) already refreshed since ...` with `Refresh 1D candles`
+   skipped and the run `success`.
+5. Without the timer, a `schedule` run's `Check the session` log starts with `::warning::No
+   workflow_dispatch run since`; one created between 14:30 and 21:15 UTC (13:30-20:15 in EDT)
+   logs `Skipping the refresh. The New York session is open`.
 
 ## Workflow health reporter: action policy and delivery retries
 
@@ -215,7 +252,8 @@ and authenticated delivery evidence rather than rerunning chart or admin browser
 ## Scanner monitor dispatch timer
 
 Entry points: `infra/github-runner/` (`procharts-ci-scanner-dispatch.timer`, `.service`,
-`scanner-dispatch.sh`, `install-scanner-dispatch.sh`), **Actions -> Scanner availability**
+`scanner-dispatch.sh`, `install-scanner-dispatch.sh`, which also installs the daily-tail timer:
+see "Daily tail dispatch and session guard"), **Actions -> Scanner availability**
 runs with event `workflow_dispatch`, and VM 104 administration.
 
 1. Run `rtk proxy bash scripts/tests/github-runner-scanner-dispatch.test.sh`. With a fake

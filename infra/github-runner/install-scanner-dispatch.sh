@@ -10,7 +10,7 @@ script_directory="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 token_file=/etc/procharts-ci/scanner-dispatch.token
 
 command -v curl >/dev/null
-# The token is written by hand (README.md, "Scanner monitor dispatch"), never passed to
+# The token is written by hand (README.md, "Workflow dispatch timers"), never passed to
 # this script, so it stays out of shell history and the repository.
 if [[ ! -s $token_file || $(stat -c '%u %a' "$token_file") != '0 600' ]]; then
   echo "Write the dispatch token to $token_file first (owner root, mode 0600)." >&2

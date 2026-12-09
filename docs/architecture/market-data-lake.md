@@ -492,7 +492,9 @@ chart availability and scanner/backtest coverage (`docs/qa/stock-chart-recovery-
   production pins an immutable GHCR `sha-` tag), avoiding daily VM build-cache growth, and refuses
   to run without one, since the compose default `procharting-market-data:local` can be stale.
 - `.github/workflows/market-data-daily-tail.yml` ("Maintain Daily Market Data") is the only
-  scheduled candle sweep: `1d`, cron 21:30 UTC weekdays (GitHub starts it 23:15Z-02:40Z),
+  scheduled candle sweep: `1d`, dispatched at 21:30 UTC weekdays by a timer on VM 104, with the
+  cron as a late fallback and a session guard that skips a run while the New York session is open
+  or after the night's run succeeded ([deploy-and-infra.md](deploy-and-infra.md#daily-tail-dispatch)),
   `TAIL_ONLY=1`, `MAX_WINDOWS=1`, `BUILD_IMAGE=0`, `USE_ALPACA=1`, `SLEEP_MS=400`, a 2 GiB disk
   floor, over `stocks`, `forex`, `commodities`, `bonds` (not `indices`). It shares the
   `procharts-vm-deploy` concurrency group and runs up to 360 minutes (the stocks leg takes about

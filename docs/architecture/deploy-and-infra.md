@@ -226,8 +226,8 @@ the way it sheds scheduled runs; the run list after installation is to confirm t
 (todo.md). The job, its per-run `issues: write` token and its concurrency group are
 unchanged. The schedule stays as the fallback: a dead timer or an expired token degrades
 to the sparse schedule rather than to no checks. Units, installer and token setup are in
-`infra/github-runner/` ([README](../../infra/github-runner/README.md), "Scanner monitor
-dispatch"). Limits:
+`infra/github-runner/` ([README](../../infra/github-runner/README.md), "Workflow
+dispatch timers"). Limits:
 
 - A dispatched run waits behind any CI job on the one runner. The concurrency group keeps
   one pending run and cancels the older one, so during a CI job longer than five minutes
@@ -303,6 +303,57 @@ fail the workflow. The scan checks default stock availability, not every filter,
 market, account flow, or data-freshness guarantee. See
 [`scanner-availability-incident.md`](../verification/scanner-availability-incident.md)
 for the incident evidence and maintenance plan.
+
+### Daily tail dispatch
+
+`market-data-daily-tail.yml` ("Maintain Daily Market Data") has cron `30 21 * * 1-5`. GitHub
+created its last 30 scheduled runs (late October to 2026-12-09) 3.5 to 23.5 hours late, the delay
+growing over that time. Every run's `createdAt` equals its `startedAt`, so GitHub creates the event
+late; the `procharts-vm` runner does not hold it. A refresh takes about 2 h 35 min. A late run
+leaves the scanner a session behind for up to a day, some runs fell inside the New York session,
+and 7 of the 30 were killed by VM 102's 06:00 UTC reboot.
+
+`procharts-ci-daily-tail-dispatch.timer` on VM 104 dispatches the workflow on `main` at 21:30 UTC
+on weekdays (`OnCalendar=Mon..Fri *-*-* 21:30:00 UTC`, `Persistent=true`). It shares the scanner
+timer's script and token; units, installer and the owner's install steps are in
+`infra/github-runner/` ([README](../../infra/github-runner/README.md), "Workflow dispatch
+timers"). The job still runs on `procharts-vm` inside `procharts-vm-deploy`, so its logs, the
+bellwether audit, the failure email, `report-observability.yml` and `Retry Daily Market Data`
+work as before. The schedule stays as the fallback.
+
+21:30 UTC is the earliest start that is right all year. A run while the session is open stores
+today's forming bar for every stock: without `--to` the window ends now (`backfill.ts:171`); a
+window ending inside the SIP delay fetches Yahoo and SIP together (`stocks.ts:2770`); only settled
+SIP bars, from the close plus 15 minutes, replace Yahoo's rows (`stocks.ts:1000-1010`, `:2744`);
+Yahoo's daily response keeps the forming day (`realignYahooDailyLiveQuote`); and a 1d row is
+replaced outright by the next write (`db.ts:381`, `:428-446`). The bar settles at 16:15 New York,
+21:15 UTC in EST and 20:15 UTC in EDT.
+
+A `session-guard` job (`scripts/market-data-daily-tail-guard.mjs`) runs first on `procharts-vm`
+with `actions: read` and decides whether `daily-tail` runs:
+
+- While the New York session is open (weekdays 09:30 to 16:15 `America/New_York`; holidays count
+  as open days) it skips. The next 21:30 dispatch refreshes the settled session.
+- When another run of this workflow on `main` (a different run id) concluded `success` since the
+  latest weekday 21:30 UTC tick, it skips. A failed run does not count, and `Retry Daily Market
+  Data` re-runs the same run id, so the retry always refreshes. A re-run of failed jobs keeps the
+  guard job's first answer.
+- A `schedule` run that finds no `workflow_dispatch` run since that tick refreshes and prints a
+  `::warning::` that the VM 104 dispatch did not arrive.
+- The dispatch input `force` bypasses both skips. A run list GitHub will not return, or a guard
+  that cannot run, refreshes with a warning: a duplicate refresh costs less than a lost session.
+- A skip leaves `daily-tail` skipped and the run `success`, so nothing re-runs it.
+
+Limits:
+
+- With the token missing, expired or revoked, or VM 104 down, the dispatch never arrives and the
+  refresh starts as late as before; the guard only drops the late runs that fall inside the
+  session. Nothing alerts at once: the warning sits in the late run, and `/admin/health` shows a
+  stale daily session through the scanner coverage check.
+- GitHub's handling of `workflow_dispatch` events under load is unmeasured here: before this, the
+  repository had 3 dispatch runs in total, all manual.
+- The stocks leg now runs from about 21:30 to 00:05 UTC, so forex, commodities and bonds (Yahoo
+  only) run after about 00:05 UTC instead of whenever the schedule fired.
 
 ### Outage monitoring
 
