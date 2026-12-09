@@ -1146,12 +1146,19 @@ export const limitCandles = (candles: readonly StockCandle[], limit = 1000) => {
 };
 
 /**
+ * Instruments whose daily row closes at the exchange's official close. A currency, crypto or index
+ * daily row is a different measurement from `meta.previousClose` (a rounded or snapshot value), so
+ * a disagreement there says nothing about which is right.
+ */
+const OFFICIAL_DAILY_CLOSE_TYPES = new Set(['EQUITY', 'ETF']);
+
+/**
  * Preserve the selected baseline's provenance for quote consistency audits.
  *
  * The baseline is `meta.previousClose`, dated by the preceding daily row when that row closes at
- * it. When the row closes elsewhere, its close replaces `meta.previousClose` only if
- * `intradayCandleTimes` show the row is the session immediately before the quote's and no
- * dividend or split falls on the quote's session. Yahoo's metadata can carry a sub-cent print as
+ * it. When the row closes elsewhere, its close replaces `meta.previousClose` only for a stock or
+ * ETF, only if `intradayCandleTimes` show the row is the session immediately before the quote's,
+ * and only if no dividend or split falls on the quote's session. Yahoo's metadata can carry a sub-cent print as
  * the close (MU on 2026-12-09: 665.0546 against the official 665.15), while on an ex-date it
  * carries the dividend-adjusted close, which must stay undated.
  *
@@ -1209,6 +1216,8 @@ export const getPreviousCloseReference = (
       if (
         candle &&
         candle.close > 0 &&
+        meta.instrumentType !== undefined &&
+        OFFICIAL_DAILY_CLOSE_TYPES.has(meta.instrumentType) &&
         precedingIntradayTime !== undefined &&
         dateFormatter.format(precedingIntradayTime) === rowDate &&
         !corporateActionTimes?.some((actionTime) => dateFormatter.format(actionTime) === quoteDate)

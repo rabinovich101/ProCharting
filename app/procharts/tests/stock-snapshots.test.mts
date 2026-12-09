@@ -56,6 +56,18 @@ const timedOutRequests = new Set<string>();
 const metaOverrides = new Map<string, Record<string, number | string | undefined>>();
 /** Per-symbol hourly bar volumes, ahead of a daily fixture's `volume.bars` and the default. */
 const barVolumeOverrides = new Map<string, (number | null)[]>();
+/** Yahoo's raw answers captured from production, keyed `SYMBOL:interval`. */
+const capturedPayloads = new Map<string, unknown>(
+  (['60m', '1d'] as const).map((interval) => [
+    `MU:${interval}`,
+    JSON.parse(
+      readFileSync(
+        new URL(`./fixtures/stock-snapshot-mu-2026-12-09-${interval}.json`, import.meta.url),
+        'utf8',
+      ),
+    ),
+  ]),
+);
 
 const chartPayload = (symbol: string, extended: boolean, interval: string | null) => {
   const fixture = extended ? undefined : dailyFixtures.get(symbol);
@@ -113,26 +125,11 @@ const chartPayload = (symbol: string, extended: boolean, interval: string | null
   };
 };
 
-/** Yahoo's raw answers captured from production, keyed `SYMBOL:interval`. */
-const capturedPayloads = new Map<string, unknown>(
-  (['60m', '1d'] as const).map((interval) => [
-    `MU:${interval}`,
-    JSON.parse(
-      readFileSync(
-        new URL(`./fixtures/stock-snapshot-mu-2026-12-09-${interval}.json`, import.meta.url),
-        'utf8',
-      ),
-    ),
-  ]),
-);
-
 globalThis.fetch = (async (input) => {
   const url = new URL(String(input));
   requestedUrls.push(url.toString());
   const symbol = decodeURIComponent(url.pathname.split('/').pop() ?? '');
   const interval = url.searchParams.get('interval');
-  const captured = capturedPayloads.get(`${symbol}:${interval}`);
-  if (captured) return new Response(JSON.stringify(captured), { status: 200 });
   if (failedRequests.has(`${symbol}:${interval}`)) {
     return new Response('Provider unavailable', { status: 503 });
   }
@@ -147,6 +144,8 @@ globalThis.fetch = (async (input) => {
     const error = { code: 'Bad Request', description: "Data doesn't exist for startDate" };
     return new Response(JSON.stringify({ chart: { result: null, error } }), { status: 400 });
   }
+  const captured = capturedPayloads.get(`${symbol}:${interval}`);
+  if (captured) return new Response(JSON.stringify(captured), { status: 200 });
   const extended = url.searchParams.get('includePrePost') === 'true';
   return new Response(JSON.stringify(chartPayload(symbol, extended, interval)), { status: 200 });
 }) as typeof fetch;
@@ -683,6 +682,25 @@ test('a differing close of the immediately preceding session replaces the metada
   assert.equal(ticker!.priceChange, 2);
   assert.equal(ticker!.priceChangePercent, 1);
 });
+
+for (const instrumentType of ['CURRENCY', 'INDEX', 'CRYPTOCURRENCY', 'FUTURE']) {
+  test(`a ${instrumentType} daily close never replaces the metadata close`, async () => {
+    // EURUSD=X on 2026-12-09: daily row 1.08714 against meta.previousClose 1.0867.
+    const symbol = `NOSWAP${instrumentType.slice(0, 3)}`;
+    dailyFixtures.set(symbol, {
+      timestamps: sessionTimes(['2026-09-22T13:30:00Z', '2026-09-23T13:30:00Z']),
+      closes: [200, 202],
+      price: 202,
+      previousClose: 199.9046,
+      quoteTime,
+      timezone: 'America/New_York',
+      instrumentType,
+    });
+    const [ticker] = await snapshots(`symbols=${symbol}`);
+    assert.equal(ticker!.previousClose, 199.9046);
+    assert.equal(ticker!.previousCloseTime, null);
+  });
+}
 
 test('a daily row that is not the immediately preceding session never replaces the metadata close', async () => {
   // Yahoo's daily answer lacks 2026-09-22 although the hourly chart traded it.

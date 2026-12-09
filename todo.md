@@ -21952,6 +21952,8 @@ degraded. Find the cause in the route's dated-baseline logic and fix it.
 - [x] Rule (parent's decision): when the preceding daily row closes elsewhere, use its close and
   date it if the hourly bars name that row's date as the preceding session and no dividend or split
   falls on the quote's session. Dividend and split dates keep the metadata close, undated.
+- [x] Limit the swap to `EQUITY` and `ETF`: live, it fired for EURUSD=X, DX-Y.NYB, ^IXIC and
+  BTC-USD, whose daily close is a different measurement.
 - [x] Parse Yahoo's `events` into `corporateActionTimes`; `getPreviousCloseReference` takes the
   hourly candle times.
 - [x] Tests: dividend and split dates stay undated (HON case), a differing preceding close
@@ -21967,6 +21969,11 @@ degraded. Find the cause in the route's dated-baseline logic and fix it.
   KCA.U answers 404 from Yahoo. Those stay `snapshot_provenance_unavailable`; not changed here.
 - The CRM, VST, SPY and IWM sightings earlier on 2026-12-09 have an unknown cause (the stall
   episode or a session-rollover lag).
+- The dividend guard is proven with a fixture and a query made after HON's ex-date; whether Yahoo
+  lists the event during the ex-date session itself is unverified.
+- The comment above `Promise.all` in `loadSnapshot` still says the hourly metadata supplies the
+  official previous close; it sits in lines PR #786 rewrites, so the second of the two to merge
+  fixes it.
 - After this, the audit's `previous_close` check compares Yahoo's daily close with itself when the
   route takes the daily close, so it can no longer see a metadata print; dates and change
   arithmetic are still checked.
