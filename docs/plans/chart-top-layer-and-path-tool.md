@@ -12,6 +12,17 @@ session: record progress and the review in `todo.md`.
 
 Paths below are relative to `app/procharts/` unless they start with `docs/`, `.agents/` or `todo.md`.
 
+## Status
+
+| Task | State | Pull request |
+| --- | --- | --- |
+| A: legends must not block the chart | Merged 2026-12-09 | #789 |
+| B: Path tool identical to TradingView | Merged 2026-12-09 | #788 |
+| C: shared drawing look, all tools | Not started: no code yet. Its session was parked until A and B merged and resumes from `main`. | none yet |
+
+The checklists and reviews of Tasks A and B are in `todo.md` ("Chart legends let the pointer
+through" and "Path tool identical to TradingView").
+
 ## Shared rules for both sessions
 
 - Follow the repository `CLAUDE.md`, `docs/guidelines.md` and
@@ -103,13 +114,13 @@ same band), the eraser and the zoom marquee under legend text.
 
 ### Checklist
 
-- [ ] Reproduce first on the local app, signed in, with at least 7 price-pane indicators at a
+- [x] Reproduce first on the local app, signed in, with at least 7 price-pane indicators at a
       1300 px wide or wider window: run the `elementFromPoint` grid over the top 220 px of the
       price pane and record which classes take the pointer.
-- [ ] A1 CSS.
-- [ ] A2 CSS.
-- [ ] A3 pointer capture.
-- [ ] New spec `tests/e2e/chart-legend-pointer-pass-through.spec.ts` (auth and market mocks as in
+- [x] A1 CSS.
+- [x] A2 CSS.
+- [x] A3 pointer capture.
+- [x] New spec `tests/e2e/chart-legend-pointer-pass-through.spec.ts` (auth and market mocks as in
       `tests/e2e/drawing-timeframe-anchors.spec.ts`):
   - idle: every grid point outside a legend line, a legend row and the collapse toggle resolves to
     the canvas, including the strip beside the logo and the space right of the shortest row;
@@ -124,15 +135,15 @@ same band), the eraser and the zoom marquee under legend text.
   - idle controls still work: right-click on the OHLC line opens `.legend-context-menu`, the
     collapse toggle collapses and expands, hovering a row reveals its actions and its settings
     button opens the dialog, the stack still scrolls with the wheel when taller than the pane.
-- [ ] Existing specs pass: `drawing-timeframe-anchors`, `drawing-persistence`,
+- [x] Existing specs pass: `drawing-timeframe-anchors`, `drawing-persistence`,
       `drawing-thickness`, and every spec that touches a legend (grep `indicator-legend` and
       `instrument-legend` under `tests/e2e`). Compare against the baseline failures at `main`, not
       against zero.
-- [ ] Manual checks in a real browser: double-click on the price pane still maximizes it,
+- [x] Manual checks in a real browser: double-click on the price pane still maximizes it,
       right-click on the plot still opens the chart menu, price-axis and time-axis drags work and
       continue outside the canvas, touch emulation (mobile preset) still pans and reveals the
       navigation controls.
-- [ ] Docs, `todo.md` review, PR, CI, merge, cleanup.
+- [x] Docs, `todo.md` review, PR, CI, merge, cleanup.
 
 ## Task B: Path tool identical to TradingView
 
@@ -237,22 +248,22 @@ Do not edit `app/globals.css`, `chart-pane.tsx` or `chart-stage.tsx`.
 
 ### Checklist
 
-- [ ] Baseline before any edit: the all-tools pixel harness from the project memory
+- [x] Baseline before any edit: the all-tools pixel harness from the project memory
       `drawing-painter-pixel-verification` (seed every drawing kind through
       `localStorage['procharting.drawings']` on a 10-column grid, wait for `data-drawings-count`,
       two animation frames, FNV-1a hash of the canvas per grid cell). Record per-cell hashes at the
       parent commit, default settings and the variant with stats, text and price labels on.
-- [ ] B1 finish gesture.
-- [ ] B2 painter and geometry.
-- [ ] B3 default and migration.
-- [ ] B4 toolbar and dialog.
-- [ ] Unit tests in `tests/drawing-tv-parity.test.mts` (run with `pnpm run test:drawing-tv-parity`;
+- [x] B1 finish gesture.
+- [x] B2 painter and geometry.
+- [x] B3 default and migration.
+- [x] B4 toolbar and dialog.
+- [x] Unit tests in `tests/drawing-tv-parity.test.mts` (run with `pnpm run test:drawing-tv-parity`;
       imports of the drawing modules need `tests/tsconfig.json`):
       `getOpenArrowHeadWings((0,0) tip, (-10,0) tail, 2)` gives `(-10,-10)` and `(-10,10)`; a
       diagonal case; coincident points give `null`; the default right end of a path is `'arrow'`;
       the migration turns an old `'none'` into `'arrow'` and keeps a `'none'` saved after the
       cut-over.
-- [ ] e2e in `tests/e2e/drawing-tv-parity.spec.ts`:
+- [x] e2e in `tests/e2e/drawing-tv-parity.spec.ts`:
   - three clicks then a click on the third point: one drawing, 3 stored anchors, tool disarmed,
     drawing selected;
   - two clicks then a double-click elsewhere: 3 stored anchors, no two equal;
@@ -264,16 +275,112 @@ Do not edit `app/globals.css`, `chart-pane.tsx` or `chart-stage.tsx`.
     arrowhead; toggling the left end on adds one at the first point;
   - a seeded legacy path (`rightEnd: 'none'`, `updatedAt` before the cut-over) paints an arrowhead;
     a seeded legacy path with text and `alertEnabled` keeps its Text and Alert buttons.
-- [ ] Pixel harness after the change: every cell except the path's hashes the same as the baseline,
+- [x] Pixel harness after the change: every cell except the path's hashes the same as the baseline,
       in both variants.
-- [ ] Visual comparison with the reference crops, in the light theme at 2 px, with Playwright and
+- [x] Visual comparison with the reference crops, in the light theme at 2 px, with Playwright and
       with Selenium: idle, selected and while drawing. Measure on a zoomed screenshot: each wing
       14 px plus or minus 1, 45 degrees plus or minus 2, stroke as thick as the line, no fill.
       Repeat at 1 px and 4 px (wings 7 px and 28 px) and in the dark theme. Iterate until it
       matches.
-- [ ] Real-browser checks: an indicator-pane path (RSI or MACD pane) finishes the same way; undo
+- [x] Real-browser checks: an indicator-pane path (RSI or MACD pane) finishes the same way; undo
       and redo of a path; a path survives reload and a timeframe change; touch emulation: taps
       place points and a tap on the last point finishes.
-- [ ] `pnpm run test:drawing-storage`, `test:line-probe`, lint, the existing drawing e2e specs
+- [x] `pnpm run test:drawing-storage`, `test:line-probe`, lint, the existing drawing e2e specs
       against the baseline at `main`.
+- [x] Docs, `todo.md` review, PR, CI, merge, cleanup.
+
+## Task C: shared drawing look identical to TradingView, all tools
+
+Added 2026-12-09 after the owner answered "Yes, match all tools" to the items Task B left out.
+Session: Opus, effort high. Starts only after the Task A and Task B pull requests are merged: it
+edits their files. Branch from `origin/main` after both merges, with this plan commit merged in.
+
+### Evidence
+
+Recording 4, TradingView, light theme, 2 px line, measured from raw pixels (the recording's chroma
+is subsampled, so colour edges are good to about 1 px). Reference crops are in the folder named in
+Task B; `handle-tv-left-ours-right-16x.png` shows one handle of each at 16x.
+
+| # | Aspect | TradingView | Ours now |
+| --- | --- | --- | --- |
+| 1 | Handle | Ring 12 px across, 2 px stroke, inner hole 8 px: radius 5 at the stroke centre. Fill is the chart background, stroke `#2962FF`. | Radius 4.5, stroke 1.6: 10.6 px across (`lib/drawing-tools.ts:59`, `painters/drawings.ts:273-298`). |
+| 2 | Selected line | Same width as idle: the blue coverage across the path's segments is 20.29 selected against 20.24 idle on the same pixel rows. | `selected ? lineWidth + 0.6 : lineWidth` at 18 places in `painters/drawings.ts`; the arrow-mark glyph also grows from 20 to 22 px (line 830). |
+| 3 | Hover | Handles appear on a drawing under the pointer without selecting it; the line does not change. | Handles only when selected. The hover state keeps the hit target, not the drawing (`chart-workspace.tsx:11590-11605`, indicator panes at `11660`). |
+| 4 | Arrow ends | Open V with the Task B geometry on every line end. | Filled triangle in `drawDrawingArrowEnd` (`painters/drawings.ts:253-272`), used by the Arrow tool (921-922) and the classic lines (2101-2102). |
+| 5 | Toolbar line-colour button | Pencil icon with a colour bar under it: bar about 21x3 px, 4 px below the icon (`tv-toolbar-2x.png`). | Round 16 px colour swatch (`selected-drawing-toolbar.tsx:1595-1603`, `.drawing-color-swatch` at `globals.css:6728`). |
+
+Not covered, and to be listed in the report: the glow TradingView draws around the handle under
+the pointer, the anchor price tooltip, the fat Arrow marker, the fib trend line's selected opacity
+(`painters/drawings.ts:1494`), and the colour button of the plain Text tool (it stays a swatch: a
+second T would sit beside the Text button).
+
+### Design
+
+C1. Handle size. `DRAWING_HANDLE_RADIUS` becomes 5 and `drawDrawingHandle` strokes at 2. The
+square channel handle keeps `side = 2 x radius`. Two sizes are derived from the constant and are
+not anchor handles; keep their current absolute values: `LINE_PROBE_DOT_RADIUS`
+(`painters/line-probe.ts:23`, 2.25) and the regression trend's minor ring
+(`drawDrawingMinorHandle`, 3.5). Check `drawing-geometry.ts` for hit tests that use the radius.
+
+C2. No thickening. Replace every `selected ? x + 0.6 : x` width in `painters/drawings.ts` with
+`x`, and make the arrow-mark glyph 20 px in both states. Hit tests are unchanged.
+
+C3. Handles on hover.
+- `PaneHoverState` gains `hoveredDrawingId: string | null` (`createPaneHoverState`,
+  `chart-workspace.tsx:2160`). Set it where `drawingHoverTarget` is set, for the price pane
+  (11590-11605) and the indicator panes (11660 onward): the hit drawing's id when it is not locked
+  and no drawing drag is running, otherwise `null`. Reset paths already replace the whole state.
+- `paintDrawingsOnSurface` takes `hoveredDrawingId` (both call sites, 6285 and 14661). A hovered
+  drawing gets its handles and nothing else: no stats, no price labels, no selected-only parts.
+  `drawDrawingHandle` has 25 call sites that pass `selected`; do not change them. Keep one
+  per-drawing flag inside the painter closure, set in the loop at line 2163 before `drawDrawing`,
+  and have `drawDrawingHandle` return early only when the drawing is neither selected nor hovered.
+- No handles while a drawing tool is armed (the hit test is already skipped then) and none for a
+  locked drawing.
+
+C4. One arrowhead. `drawDrawingArrowEnd` draws the open V with `getOpenArrowHeadWings` from Task
+B. Fold Task B's path-only helper into it so one function remains, and keep its signature.
+
+C5. Toolbar colour button. When the button targets the line colour, show the `Pencil` icon
+(already imported from lucide in this file) over a colour bar; the plain Text tool keeps the
+swatch. This is a new chrome element: follow `design/WORKFLOW.md` (proposal, gallery drawing in
+both themes and all states, `design/DESIGN.md`, tokens only, then the app CSS).
+
+Files: `features/chart/lib/painters/drawings.ts`, `features/chart/lib/painters/line-probe.ts`,
+`features/chart/lib/drawing-tools.ts`, `features/chart/lib/drawing-geometry.ts` (only if a hit
+test reads the radius), `features/chart/components/chart-workspace.tsx`, the type that declares
+`PaneHoverState`, `features/chart/components/selected-drawing-toolbar.tsx`, `app/globals.css`
+(the colour button only), `design/` (proposal, gallery, `DESIGN.md`), `tests/drawing-tv-parity.test.mts`,
+`tests/e2e/drawing-tv-parity.spec.ts`, any spec whose expectation this changes,
+`.agents/skills/verify-procharting/features/drawings.md`, `docs/architecture/chart-canvas.md`,
+`todo.md`.
+
+### Checklist
+
+- [ ] Gate: `gh pr list --state merged` shows the Task A and Task B pull requests merged. If not,
+      report "waiting" and end the turn; the parent session resumes you.
+- [ ] `git merge origin/main`; confirm `getOpenArrowHeadWings` exists.
+- [ ] Baseline with the all-tools pixel harness (project memory
+      `drawing-painter-pixel-verification`) at that commit: every kind unselected, default
+      settings; the same with `leftEnd` and `rightEnd` set to `'arrow'`; and each kind selected.
+- [ ] C1 to C5.
+- [ ] Harness after the change:
+  - unselected, default: identical to the baseline in every cell except the Arrow tool's;
+  - unselected with arrow ends: only cells whose painter draws arrow ends differ;
+  - selected: measure on zoomed screenshots, for a trend line, a rectangle, a parallel channel
+    (round and square handles), a fib retracement and a brush: handle 12 px across with a 2 px
+    stroke, and the line's stroke coverage equal selected and unselected.
+- [ ] Hover e2e in `tests/e2e/drawing-tv-parity.spec.ts`: moving the pointer onto an unselected
+      trend line paints handles (canvas differs from the not-hovered frame at the anchor points)
+      while `data-selected-drawing` stays empty; moving away restores the frame; a locked drawing
+      and an armed tool show none; the same on an indicator pane.
+- [ ] Arrow ends: Arrow tool and a trend line with both ends on, at 1, 2 and 4 px, light and dark:
+      wings `5 x lineWidth x sqrt(2)` long at 45 degrees, stroked, not filled. Compare 2 px with
+      `tv-arrowhead-12x.png`.
+- [ ] Colour button: gallery and app match in both themes; compare with `tv-toolbar-2x.png`; the
+      colour menu still opens and the bar follows the drawing's colour.
+- [ ] Visual comparison with Playwright and with Selenium, as the owner's rule requires.
+- [ ] `pnpm run test:drawing-tv-parity`, `test:line-probe`, `test:drawing-storage`,
+      `test:design-token-parity`, lint, every drawing e2e spec against the baseline at `main`
+      (`drawing-thickness.spec.ts` selects drawings: check its expectations).
 - [ ] Docs, `todo.md` review, PR, CI, merge, cleanup.
