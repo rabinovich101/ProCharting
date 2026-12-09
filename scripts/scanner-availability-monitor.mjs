@@ -240,7 +240,7 @@ function dispatchIncidentBody({ latestDispatchAt, checkedAt, runUrl }) {
     '- `systemctl status procharts-ci-scanner-dispatch.timer procharts-ci-scanner-dispatch.service`',
     '- `journalctl -u procharts-ci-scanner-dispatch.service -n 20`: HTTP 401 or 403 means the token expired or was revoked.',
     '',
-    'Install and token rotation: `infra/github-runner/README.md`, "Scanner monitor dispatch".',
+    'Install and token rotation: `infra/github-runner/README.md`, "Workflow dispatch timers".',
     '',
     ...(runUrl ? [`[Monitor run](${runUrl})`, ''] : []),
     'This issue closes when a scheduled run finds a dispatched run from the last 20 minutes.',

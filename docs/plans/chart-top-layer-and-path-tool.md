@@ -12,6 +12,17 @@ session: record progress and the review in `todo.md`.
 
 Paths below are relative to `app/procharts/` unless they start with `docs/`, `.agents/` or `todo.md`.
 
+## Status
+
+| Task | State | Pull request |
+| --- | --- | --- |
+| A: legends must not block the chart | Merged 2026-12-09 | #789 |
+| B: Path tool identical to TradingView | Merged 2026-12-09 | #788 |
+| C: shared drawing look, all tools | Not started: no code yet. Its session was parked until A and B merged and resumes from `main`. | none yet |
+
+The checklists and reviews of Tasks A and B are in `todo.md` ("Chart legends let the pointer
+through" and "Path tool identical to TradingView").
+
 ## Shared rules for both sessions
 
 - Follow the repository `CLAUDE.md`, `docs/guidelines.md` and
@@ -103,13 +114,13 @@ same band), the eraser and the zoom marquee under legend text.
 
 ### Checklist
 
-- [ ] Reproduce first on the local app, signed in, with at least 7 price-pane indicators at a
+- [x] Reproduce first on the local app, signed in, with at least 7 price-pane indicators at a
       1300 px wide or wider window: run the `elementFromPoint` grid over the top 220 px of the
       price pane and record which classes take the pointer.
-- [ ] A1 CSS.
-- [ ] A2 CSS.
-- [ ] A3 pointer capture.
-- [ ] New spec `tests/e2e/chart-legend-pointer-pass-through.spec.ts` (auth and market mocks as in
+- [x] A1 CSS.
+- [x] A2 CSS.
+- [x] A3 pointer capture.
+- [x] New spec `tests/e2e/chart-legend-pointer-pass-through.spec.ts` (auth and market mocks as in
       `tests/e2e/drawing-timeframe-anchors.spec.ts`):
   - idle: every grid point outside a legend line, a legend row and the collapse toggle resolves to
     the canvas, including the strip beside the logo and the space right of the shortest row;
@@ -124,15 +135,15 @@ same band), the eraser and the zoom marquee under legend text.
   - idle controls still work: right-click on the OHLC line opens `.legend-context-menu`, the
     collapse toggle collapses and expands, hovering a row reveals its actions and its settings
     button opens the dialog, the stack still scrolls with the wheel when taller than the pane.
-- [ ] Existing specs pass: `drawing-timeframe-anchors`, `drawing-persistence`,
+- [x] Existing specs pass: `drawing-timeframe-anchors`, `drawing-persistence`,
       `drawing-thickness`, and every spec that touches a legend (grep `indicator-legend` and
       `instrument-legend` under `tests/e2e`). Compare against the baseline failures at `main`, not
       against zero.
-- [ ] Manual checks in a real browser: double-click on the price pane still maximizes it,
+- [x] Manual checks in a real browser: double-click on the price pane still maximizes it,
       right-click on the plot still opens the chart menu, price-axis and time-axis drags work and
       continue outside the canvas, touch emulation (mobile preset) still pans and reveals the
       navigation controls.
-- [ ] Docs, `todo.md` review, PR, CI, merge, cleanup.
+- [x] Docs, `todo.md` review, PR, CI, merge, cleanup.
 
 ## Task B: Path tool identical to TradingView
 
@@ -237,22 +248,22 @@ Do not edit `app/globals.css`, `chart-pane.tsx` or `chart-stage.tsx`.
 
 ### Checklist
 
-- [ ] Baseline before any edit: the all-tools pixel harness from the project memory
+- [x] Baseline before any edit: the all-tools pixel harness from the project memory
       `drawing-painter-pixel-verification` (seed every drawing kind through
       `localStorage['procharting.drawings']` on a 10-column grid, wait for `data-drawings-count`,
       two animation frames, FNV-1a hash of the canvas per grid cell). Record per-cell hashes at the
       parent commit, default settings and the variant with stats, text and price labels on.
-- [ ] B1 finish gesture.
-- [ ] B2 painter and geometry.
-- [ ] B3 default and migration.
-- [ ] B4 toolbar and dialog.
-- [ ] Unit tests in `tests/drawing-tv-parity.test.mts` (run with `pnpm run test:drawing-tv-parity`;
+- [x] B1 finish gesture.
+- [x] B2 painter and geometry.
+- [x] B3 default and migration.
+- [x] B4 toolbar and dialog.
+- [x] Unit tests in `tests/drawing-tv-parity.test.mts` (run with `pnpm run test:drawing-tv-parity`;
       imports of the drawing modules need `tests/tsconfig.json`):
       `getOpenArrowHeadWings((0,0) tip, (-10,0) tail, 2)` gives `(-10,-10)` and `(-10,10)`; a
       diagonal case; coincident points give `null`; the default right end of a path is `'arrow'`;
       the migration turns an old `'none'` into `'arrow'` and keeps a `'none'` saved after the
       cut-over.
-- [ ] e2e in `tests/e2e/drawing-tv-parity.spec.ts`:
+- [x] e2e in `tests/e2e/drawing-tv-parity.spec.ts`:
   - three clicks then a click on the third point: one drawing, 3 stored anchors, tool disarmed,
     drawing selected;
   - two clicks then a double-click elsewhere: 3 stored anchors, no two equal;
@@ -264,19 +275,19 @@ Do not edit `app/globals.css`, `chart-pane.tsx` or `chart-stage.tsx`.
     arrowhead; toggling the left end on adds one at the first point;
   - a seeded legacy path (`rightEnd: 'none'`, `updatedAt` before the cut-over) paints an arrowhead;
     a seeded legacy path with text and `alertEnabled` keeps its Text and Alert buttons.
-- [ ] Pixel harness after the change: every cell except the path's hashes the same as the baseline,
+- [x] Pixel harness after the change: every cell except the path's hashes the same as the baseline,
       in both variants.
-- [ ] Visual comparison with the reference crops, in the light theme at 2 px, with Playwright and
+- [x] Visual comparison with the reference crops, in the light theme at 2 px, with Playwright and
       with Selenium: idle, selected and while drawing. Measure on a zoomed screenshot: each wing
       14 px plus or minus 1, 45 degrees plus or minus 2, stroke as thick as the line, no fill.
       Repeat at 1 px and 4 px (wings 7 px and 28 px) and in the dark theme. Iterate until it
       matches.
-- [ ] Real-browser checks: an indicator-pane path (RSI or MACD pane) finishes the same way; undo
+- [x] Real-browser checks: an indicator-pane path (RSI or MACD pane) finishes the same way; undo
       and redo of a path; a path survives reload and a timeframe change; touch emulation: taps
       place points and a tap on the last point finishes.
-- [ ] `pnpm run test:drawing-storage`, `test:line-probe`, lint, the existing drawing e2e specs
+- [x] `pnpm run test:drawing-storage`, `test:line-probe`, lint, the existing drawing e2e specs
       against the baseline at `main`.
-- [ ] Docs, `todo.md` review, PR, CI, merge, cleanup.
+- [x] Docs, `todo.md` review, PR, CI, merge, cleanup.
 
 ## Task C: shared drawing look identical to TradingView, all tools
 

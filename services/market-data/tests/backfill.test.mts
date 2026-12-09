@@ -71,6 +71,11 @@ test('parseArgs validates bulk-run options instead of silently dropping mistakes
   assert.equal(args.cacheUnsupported, true);
   assert.equal(parseArgs(['--symbols=AAPL']).tailOnly, false);
   assert.equal(parseArgs(['--symbols=AAPL', '--to=2026-08-07']).cacheUnsupported, false);
+  // The nightly session guard's bound: 1 ms before today's 09:30 New York open.
+  assert.equal(
+    parseArgs(['--symbols=AAPL', '--to=2026-12-09T14:29:59.999Z']).to,
+    Date.parse('2026-12-09T14:30:00Z') - 1,
+  );
 
   assert.throws(
     () => parseArgs(['--symbols=AAPL', '--intervals=1d,2h']),

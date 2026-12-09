@@ -145,8 +145,8 @@ every service is pulled at the same tag, and those images were never pushed.
 Both jobs start with `Require main`, which fails the job when `github.ref` is not `refs/heads/main`,
 before Checkout. A dispatch from another branch or a tag therefore neither builds nor deploys, and
 a rollback must be dispatched from `main`; from there it still takes any existing `sha-` tag. The
-other dispatchable workflow on `procharts-vm`, `market-data-daily-tail.yml`, starts its one job
-with the same `Require main` step. A schedule always runs on `main` and passes it. The job's
+other dispatchable workflow on `procharts-vm`, `market-data-daily-tail.yml`, starts both of its
+jobs (`session-guard`, then `daily-tail`) with the same `Require main` step. A schedule always runs on `main` and passes it. The job's
 `Audit bellwether freshness` step runs under `always()`, so it also requires that guard to have
 succeeded: after a refused ref Checkout is skipped, and the script on disk would be whatever an
 earlier job left in the runner's persistent workspace. A dispatch runs the dispatched ref's copy of
@@ -275,8 +275,8 @@ the way it sheds scheduled runs; the run list after installation is to confirm t
 (todo.md). The job, its per-run `issues: write` token and its concurrency group are
 unchanged. The schedule stays as the fallback: a dead timer or an expired token degrades
 to the sparse schedule rather than to no checks. Units, installer and token setup are in
-`infra/github-runner/` ([README](../../infra/github-runner/README.md), "Scanner monitor
-dispatch"). Limits:
+`infra/github-runner/` ([README](../../infra/github-runner/README.md), "Workflow
+dispatch timers"). Limits:
 
 - A dispatched run waits behind any CI job on the one runner. The concurrency group keeps
   one pending run and cancels the older one, so during a CI job longer than five minutes
@@ -352,6 +352,82 @@ fail the workflow. The scan checks default stock availability, not every filter,
 market, account flow, or data-freshness guarantee. See
 [`scanner-availability-incident.md`](../verification/scanner-availability-incident.md)
 for the incident evidence and maintenance plan.
+
+### Daily tail dispatch
+
+`market-data-daily-tail.yml` ("Maintain Daily Market Data") has cron `30 21 * * 1-5`. GitHub
+created its last 30 scheduled runs (late October to 2026-12-09) 3.5 to 23.5 hours late, the delay
+growing over that time. Every run's `createdAt` equals its `startedAt`, so GitHub creates the event
+late; the `procharts-vm` runner does not hold it. A refresh takes about 2 h 35 min. A late run
+leaves the scanner a session behind for up to a day, some runs fell inside the New York session,
+and 7 of the 30 were killed by VM 102's 06:00 UTC reboot.
+
+`procharts-ci-daily-tail-dispatch.timer` on VM 104 dispatches the workflow on `main` at 21:30 UTC
+on weekdays (`OnCalendar=Mon..Fri *-*-* 21:30:00 UTC`, `Persistent=true`). It shares the scanner
+timer's script and token; units, installer and the owner's install steps are in
+`infra/github-runner/` ([README](../../infra/github-runner/README.md), "Workflow dispatch
+timers"). The job still runs on `procharts-vm` inside `procharts-vm-deploy`, so its logs, the
+bellwether audit, the failure email, `report-observability.yml` and `Retry Daily Market Data`
+work as before. The schedule stays as the fallback.
+
+21:30 UTC is the earliest start that is right all year. A run while the session is open stores
+today's forming bar for every stock: without `--to` the window ends now (`backfill.ts:171`); a
+window ending inside the SIP delay fetches Yahoo and SIP together (`stocks.ts:2770`); only settled
+SIP bars, from the close plus 15 minutes, replace Yahoo's rows (`stocks.ts:1000-1010`, `:2744`);
+Yahoo's daily response keeps the forming day (`realignYahooDailyLiveQuote`); and a 1d row is
+replaced outright by the next write (`db.ts:381`, `:428-446`). The bar settles at 16:15 New York,
+21:15 UTC in EST and 20:15 UTC in EDT.
+
+A `session-guard` job (`scripts/market-data-daily-tail-guard.mjs`) runs first on `procharts-vm`
+with `actions: read` and decides whether `daily-tail` runs, and up to when:
+
+- While the New York session is open (weekdays 09:30 to 16:15 `America/New_York`; holidays count
+  as open days) the run refreshes the settled sessions only. The guard outputs `to` = 1 ms before
+  today's 09:30 New York open; `daily-tail` passes it as `TO` to `backfill-us-market.sh`, which
+  passes `--to` to `backfill.ts` (`parseArgs`, `backfill.ts:171`). The Yahoo fetch keeps keys up
+  to and including its end (`stocks.ts:2688`) and today's stock key is the open itself, hence the
+  1 ms. `stocks-upstream.test.mts` ("a daily persistence fetch ending 1 ms before today's open
+  stores no forming bar") proves it with a Yahoo response that carries today's live row. The job
+  is then named `Refresh settled 1D candles`, and its bellwether audit uses
+  `AUDIT_MAX_SESSIONS_BEHIND=2`, because a bellwether a user viewed already holds today's forming
+  bar.
+  - Forex, commodities and bonds are Yahoo only, and their daily keys fall before 09:30 New York,
+    so the bound does not drop their forming row. They store it as every run does today: both
+    markets are still trading at 21:30 UTC.
+  - A stock that already holds today's forming bar (a user viewed it) is past the bound, so the
+    settled-only run leaves it alone (`backfill.ts:355`); the next full run refreshes it.
+- It skips when another run's refresh job succeeded since the latest weekday 21:30 UTC tick. The
+  guard reads each earlier run's jobs (`/actions/runs/{id}/jobs`) and tells the two refreshes
+  apart by job name: `Refresh 1D candles` (full) satisfies every later run; `Refresh settled 1D
+  candles` satisfies only a later settled-only run, because it did not fetch today's session. A
+  run the guard skipped concludes `success` with its refresh job skipped, so it never counts, and
+  neither does a failed refresh. `Retry Daily Market Data` re-runs the same run id, which the
+  guard excludes, and a re-run of failed jobs keeps the guard job's first answer.
+- A `schedule` run that finds no `workflow_dispatch` run since that tick refreshes and prints a
+  `::warning::` that the VM 104 dispatch did not arrive.
+- The dispatch input `force` refreshes up to now, bypassing both. A run list or jobs list GitHub
+  will not return, or a guard that cannot run, refreshes with a warning: a duplicate refresh costs
+  less than a lost session. (A guard that cannot run at all outputs no bound, so that run fetches
+  up to now.) `daily-tail` runs unless the guard answered `run=false`
+  (`needs.session-guard.outputs.run != 'false'`): a guard step that exits 0 without writing its
+  outputs refreshes instead of ending the run `success` with nothing refreshed, which the retry
+  would never see. A failed guard job still skips `daily-tail` through the implicit `success()`.
+- A skip leaves `daily-tail` skipped and the run `success`, so nothing re-runs it.
+- On any ref but `main`, `Require main` is the first step of `session-guard` and `daily-tail`
+  needs `session-guard`, so nothing from the branch runs beyond the refusal
+  (`market-data-daily-tail-guard.test.mjs` pins the order). Once #785 is on `main`, a refused
+  branch dispatch is re-run once by `Retry Daily Market Data`, so it shows two failed attempts.
+
+Limits:
+
+- With the token missing, expired or revoked, or VM 104 down, the dispatch never arrives and the
+  refresh starts as late as before; the guard only bounds the late runs that fall inside the
+  session to the settled sessions. Nothing alerts at once: the warning sits in the late run, and `/admin/health` shows a
+  stale daily session through the scanner coverage check.
+- GitHub's handling of `workflow_dispatch` events under load is unmeasured here: before this, the
+  repository had 3 dispatch runs in total, all manual.
+- The stocks leg now runs from about 21:30 to 00:05 UTC, so forex, commodities and bonds (Yahoo
+  only) run after about 00:05 UTC instead of whenever the schedule fired.
 
 ### Outage monitoring
 

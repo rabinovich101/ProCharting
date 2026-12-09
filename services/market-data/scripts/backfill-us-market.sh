@@ -21,6 +21,9 @@
 #   MARKET_DATA_IMAGE pin the image explicitly; with BUILD_IMAGE=0 and no pin the runner
 #               reads the reference off the running lake container and fails if there is none
 #   TAIL_ONLY   1 = refresh recent tails without walking older history (default 0)
+#   TO          end of the fetch window as an ISO UTC time, passed as backfill.ts --to (default:
+#               now). The nightly workflow's session guard sets it to 1 ms before today's 09:30
+#               New York open while the session is open, so the run stores no forming daily bar.
 #   USE_ALPACA  1 = load optional credentials from PROCHARTS_ENV_FILE (default 0)
 #   ALLOW_LARGE_BACKFILL=1 acknowledges full-universe intraday storage scale
 #   MIN_FREE_GB minimum free host disk (default 200 Yahoo / 1000 Alpaca; 0 skips)
@@ -49,6 +52,7 @@ USE_ALPACA="${USE_ALPACA:-0}"
 REFRESH="${REFRESH:-1}"
 BUILD_IMAGE="${BUILD_IMAGE:-1}"
 TAIL_ONLY="${TAIL_ONLY:-0}"
+TO="${TO:-}"
 
 # The market-data image the deployed lake is actually running.
 #
@@ -111,6 +115,11 @@ if [[ "$BUILD_IMAGE" != "0" && "$BUILD_IMAGE" != "1" ]]; then
 fi
 if [[ "$TAIL_ONLY" != "0" && "$TAIL_ONLY" != "1" ]]; then
   echo "[us-backfill] TAIL_ONLY must be 0 or 1." >&2
+  exit 1
+fi
+
+if [[ -n "$TO" && ! "$TO" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,3})?Z$ ]]; then
+  echo "[us-backfill] TO must be an ISO UTC time such as 2026-12-09T14:29:59.999Z." >&2
   exit 1
 fi
 
@@ -202,6 +211,9 @@ SYMBOLS_FILE="$(cd "$(dirname "$SYMBOLS_FILE")" && pwd)/$(basename "$SYMBOLS_FIL
 SYMBOL_COUNT="$(awk 'NF && $1 !~ /^#/ { count += 1 } END { print count + 0 }' "$SYMBOLS_FILE")"
 INTERVAL_COUNT="$(wc -w <<< "$INTERVALS" | tr -d ' ')"
 echo "[us-backfill] venue $VENUE: $SYMBOL_COUNT symbols x $INTERVAL_COUNT intervals; order: $INTERVALS"
+if [[ -n "$TO" ]]; then
+  echo "[us-backfill] fetch window ends at $TO"
+fi
 
 if [[ "$BUILD_IMAGE" == "1" ]]; then
   echo "[us-backfill] building current market-data image"
@@ -244,7 +256,8 @@ for interval in $INTERVALS; do
       --intervals="$interval" \
       --sleep-ms="$SLEEP_MS" \
       --max-windows="$MAX_WINDOWS" \
-      --tail-only="$TAIL_ONLY"; then
+      --tail-only="$TAIL_ONLY" \
+      ${TO:+"--to=$TO"}; then
     continue
   else
     RUN_STATUS=$?

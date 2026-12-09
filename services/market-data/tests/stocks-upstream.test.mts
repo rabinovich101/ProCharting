@@ -923,6 +923,105 @@ test('daily SIP uses the calendar close for early-close settlement', async () =>
   }
 });
 
+// The nightly workflow's session guard (scripts/market-data-daily-tail-guard.mjs) passes
+// --to = today's 09:30 New York open minus 1 ms while the session is open. The fetch must then
+// return the settled sessions and nothing for today, even though Yahoo's response carries today's
+// live row stamped with the quote clock (which `realignYahooDailyLiveQuote` re-keys to the open).
+test('a daily persistence fetch ending 1 ms before today\'s open stores no forming bar', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const originalKey = process.env.ALPACA_API_KEY;
+  const originalSecret = process.env.ALPACA_SECRET_KEY;
+  const yesterdayOpen = Date.parse('2026-12-08T14:30:00Z');
+  const todayOpen = Date.parse('2026-12-09T14:30:00Z');
+  const now = Date.parse('2026-12-09T17:00:00Z');
+  process.env.ALPACA_API_KEY = 'test-key';
+  process.env.ALPACA_SECRET_KEY = 'test-secret';
+  Date.now = () => now;
+  globalThis.fetch = (async (input) => {
+    const hostname = new URL(String(input)).hostname;
+    if (hostname === 'api.alpaca.markets') {
+      return new Response(
+        JSON.stringify([
+          { date: '2026-12-08', open: '09:30', close: '16:00' },
+          { date: '2026-12-09', open: '09:30', close: '16:00' },
+        ]),
+        { status: 200 },
+      );
+    }
+    if (hostname === 'data.alpaca.markets') {
+      return new Response(
+        JSON.stringify({
+          bars: [{ t: '2026-12-08T05:00:00Z', o: 597, h: 597, l: 515, c: 559, v: 450_028 }],
+          next_page_token: null,
+        }),
+        { status: 200 },
+      );
+    }
+    const payload = yahooPayload([yesterdayOpen / 1000, now / 1000], [559, 561]);
+    Object.assign(payload.chart.result[0]!, {
+      meta: {
+        exchangeTimezoneName: 'America/New_York',
+        regularMarketTime: now / 1000,
+        currentTradingPeriod: {
+          regular: { start: todayOpen / 1000, end: Date.parse('2026-12-09T21:00:00Z') / 1000 },
+        },
+      },
+    });
+    return new Response(JSON.stringify(payload), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    // Unbounded, as the nightly run fetched before the guard: today's forming bar is stored.
+    const unbounded = await fetchStockCandlesForPersistence(
+      'UI',
+      '1d',
+      yesterdayOpen - DAY,
+      now,
+      100,
+      1_000,
+    );
+    assert.deepEqual(
+      unbounded.candles.map((candle) => candle.time),
+      [yesterdayOpen, todayOpen],
+    );
+
+    const bounded = await fetchStockCandlesForPersistence(
+      'UI',
+      '1d',
+      yesterdayOpen - DAY,
+      todayOpen - 1,
+      100,
+      1_000,
+    );
+    assert.deepEqual(
+      bounded.candles.map((candle) => candle.time),
+      [yesterdayOpen],
+    );
+    // The settled session is still SIP's bar.
+    assert.equal(bounded.candles[0]!.volume, 450_028);
+    assert.equal(bounded.coverageEnd, todayOpen - 1);
+
+    // At the open itself the bound would keep today's row: the range check is inclusive.
+    const atOpen = await fetchStockCandlesForPersistence(
+      'UI',
+      '1d',
+      yesterdayOpen - DAY,
+      todayOpen,
+      100,
+      1_000,
+    );
+    assert.ok(atOpen.candles.some((candle) => candle.time === todayOpen));
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+    if (originalKey === undefined) delete process.env.ALPACA_API_KEY;
+    else process.env.ALPACA_API_KEY = originalKey;
+    if (originalSecret === undefined) delete process.env.ALPACA_SECRET_KEY;
+    else process.env.ALPACA_SECRET_KEY = originalSecret;
+  }
+});
+
 test('Alpaca inclusive key ranges keep the one-minute candle immediately before a head boundary', async () => {
   const originalFetch = globalThis.fetch;
   const originalNow = Date.now;

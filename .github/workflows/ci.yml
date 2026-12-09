@@ -250,6 +250,7 @@ jobs:
         node --test scripts/tests/outage-monitor.test.mjs
         node --test scripts/tests/domain-registration-monitor.test.mjs
         node --test scripts/tests/market-data-daily-tail-retry.test.mjs
+        node --test scripts/tests/market-data-daily-tail-guard.test.mjs
 
     - name: Build production market-data image
       run: docker build --tag procharting-market-data:ci -f services/market-data/Dockerfile .
