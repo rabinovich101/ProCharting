@@ -301,10 +301,15 @@ test(
       assert.ok('jobs' in (await selectQualityStatus(db)));
       // The measured sweep age is what /status offers in place of reading DATA_QUALITY_RECHECK_MS
       // as a cadence, so a group still holding an unreached series must report no age at all.
-      await db.query(`insert into public.data_quality_jobs (venue, symbol, interval, mode, checked_at)
-        values ('stocks','SWEPT','1w','tail', now() - interval '3 hours'),
-               ('stocks','SWEPT2','1w','tail', now() - interval '1 minute'),
-               ('stocks','UNREACHED','1M','tail', null)`);
+      await db.query(`insert into public.data_quality_jobs
+          (venue, symbol, interval, mode, checked_at, next_check_at)
+        values ('stocks','SWEPT','1w','tail', now() - interval '3 hours', now()),
+               ('stocks','SWEPT2','1w','tail', now() - interval '1 minute', now()),
+               ('stocks','UNREACHED','1M','tail', null, now() - interval '2 days'),
+               ('stocks','UNREACHED2','1M','tail', null, now() - interval '1 hour'),
+               ('stocks','REACHED','1M','tail', now() - interval '5 hours', now()),
+               ('stocks','REACHED2','1M','tail', now() - interval '30 minutes', now()),
+               ('stocks','NEVER','12h','tail', null, now() - interval '20 minutes')`);
       const coverage = (await selectQualityStatus(db)).coverage as Array<Record<string, unknown>>;
       const swept = coverage.find((row) => row.interval === '1w');
       assert.equal(Number(swept?.unchecked), 0);
@@ -312,12 +317,26 @@ test(
         Number(swept?.sweep_age_seconds) >= 10_000,
         'the sweep age follows the least recently checked series, not the most recent',
       );
+      assert.equal(swept?.unchecked_wait_seconds, null, 'nothing in the group is waiting unchecked');
+      assert.ok(Number(swept?.oldest_check_age_seconds) >= 10_000);
+      assert.equal(swept?.oldest_check_age_seconds, swept?.sweep_age_seconds);
+      const mixed = coverage.find((row) => row.interval === '1M');
       assert.equal(
-        coverage.find((row) => row.interval === '1M')?.sweep_age_seconds,
+        mixed?.sweep_age_seconds,
         null,
         'a group holding an unreached series has completed no sweep to report',
       );
-      await db.query("delete from public.data_quality_jobs where symbol in ('SWEPT','SWEPT2','UNREACHED')");
+      const oldestCheck = Number(mixed?.oldest_check_age_seconds);
+      assert.ok(oldestCheck >= 18_000 && oldestCheck < 18_100, String(oldestCheck));
+      const uncheckedWait = Number(mixed?.unchecked_wait_seconds);
+      assert.ok(uncheckedWait >= 172_800 && uncheckedWait < 172_900, String(uncheckedWait));
+      assert.ok(Number(mixed?.newest_check_age_seconds) < 1_900);
+      const never = coverage.find((row) => row.interval === '12h');
+      assert.equal(never?.oldest_check_age_seconds, null, 'no series in the group was ever checked');
+      assert.equal(never?.sweep_age_seconds, null);
+      assert.ok(Number(never?.unchecked_wait_seconds) >= 1_200);
+      await db.query(`delete from public.data_quality_jobs
+        where symbol in ('SWEPT','SWEPT2','UNREACHED','UNREACHED2','REACHED','REACHED2','NEVER')`);
       await verifyWorkerRecovery(db);
       await verifyDiscoveryRecovery(db);
       await verifyHistoryWalkPriority(db);

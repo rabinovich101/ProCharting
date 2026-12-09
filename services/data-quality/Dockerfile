@@ -12,6 +12,8 @@ COPY package.json ./package.json
 COPY --from=deps /workspace/services/data-quality/node_modules ./node_modules
 COPY services/data-quality/package.json services/data-quality/tsconfig.json ./services/data-quality/
 COPY services/graceful-shutdown.ts ./services/graceful-shutdown.ts
+# The logger redacts error messages with the collector's shared rules.
+COPY services/observability/src/redaction.mjs ./services/observability/src/redaction.mjs
 COPY services/data-quality/src ./services/data-quality/src
 COPY services/market-data/package.json ./services/market-data/package.json
 COPY services/market-data/src ./services/market-data/src
@@ -25,7 +27,7 @@ WORKDIR /workspace/services/data-quality
 # server.
 RUN npm run build && \
     node --input-type=module -e \
-      "const shutdown = await import('./dist/services/graceful-shutdown.js'); if (typeof shutdown.runGracefulShutdown !== 'function') throw new Error('Compiled graceful-shutdown ESM export is missing.'); const core = await import('./dist/packages/scanner-core/src/index.js'); if (typeof core.parseScannerTrendlineOptions !== 'function') throw new Error('Compiled scanner-core ESM export is missing.');"
+      "const shutdown = await import('./dist/services/graceful-shutdown.js'); if (typeof shutdown.runGracefulShutdown !== 'function') throw new Error('Compiled graceful-shutdown ESM export is missing.'); const core = await import('./dist/packages/scanner-core/src/index.js'); if (typeof core.parseScannerTrendlineOptions !== 'function') throw new Error('Compiled scanner-core ESM export is missing.'); const logger = await import('./dist/services/data-quality/src/logger.js'); if (typeof logger.errorMessage !== 'function') throw new Error('Compiled logger or its shared redaction is missing.');"
 
 FROM node:22-bookworm-slim AS runtime-deps
 
