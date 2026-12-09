@@ -21934,3 +21934,56 @@ admin-health e2e spec and the health docs. No production access.
   and `financials_source_degraded` (`scanner-audit.ts:346`). `observability.md` notes that quote
   audit failures count as `worker_failed`. The sweep fixture uses the new defaults, 96 h tail
   and 7 days history. Collector `npm test` 83 pass. The parent merges; this PR is not merged here.
+
+## Chart legends let the pointer through (2026-12-09, Task A of docs/plans/chart-top-layer-and-path-tool.md)
+
+- [x] Reproduce on the local app (signed in, 7 SMA rows plus one Bollinger Bands row, 1400x900,
+  `elementFromPoint` on a 6 px grid over the instrument legend and the price stack). Before the fix,
+  with a trend line armed, every probe over the legends was taken by legend elements: 345 by
+  `.chart-brand-row` (the strip beside the logo), 403 by `.indicator-legend-overlay-price` (right of
+  shorter rows and the row gaps), 73 by `.instrument-legend-overlay`, 63 by `.instrument-legend-line`,
+  the rest by row and OHLC text. A pan or an anchor drag ended at the first legend it crossed
+  (`data-drag-mode` and `data-drawing-drag-mode` back to `none`).
+- [x] A1 `app/globals.css`: `.instrument-legend-overlay` and `.indicator-legend-overlay` are
+  `pointer-events: none`; `.instrument-legend-line` (`align-self: flex-start`),
+  `.indicator-legend-toggle-host` and `.indicator-legend-row` are `pointer-events: auto`.
+- [x] A2 `app/globals.css`: the `:has()` rule from the plan; while a canvas in the pane stack has a
+  non-empty `data-active-drawing-tool`, nothing in the legends takes the pointer.
+- [x] A3 `features/chart/components/chart-pane.tsx`: a left mouse press on `canvas.chart-canvas`
+  calls `setPointerCapture` before the mouse early return. Touch and pen untouched.
+- [x] New spec `tests/e2e/chart-legend-pointer-pass-through.spec.ts`, 7 tests: idle grid and point
+  probes (beside the logo, right of a short row, a row gap), armed grid and a two-click trend line
+  (OHLC text, then beside the logo), an anchor dragged across the rows (stored anchor in
+  `procharting.drawings` after release), a pan across the OHLC line (`data-view-start` during and
+  after release), a drag released over the widget bar, idle legend controls, wheel over a row.
+- [x] Existing specs against the baseline (detached worktree at 8f665762).
+- [x] Headed Chromium checks.
+- [x] Docs: `docs/architecture/chart-canvas.md` § Pane overlays and hit-testing; feature map
+  `.agents/skills/verify-procharting/features/chart.md` (`chart-legend-pointer-pass-through`).
+  `ARCHITECTURE.md` index line unchanged. `design/DESIGN.md` § Legends says nothing about the hit
+  area, so it is unchanged.
+
+Review:
+- New spec: red on the untouched tree (6 of 7 failed; the legend-controls test passed), A1+A2 made
+  the idle and armed grids green while the drag, pan and release tests stayed red, A3 made all 7
+  green. Final run 7/7.
+- Regression, 22 specs (`drawing-timeframe-anchors`, `drawing-persistence`, `drawing-thickness`,
+  `drawing-tv-parity`, `chart-context-menu` and the 17 specs that touch `indicator-legend` or
+  `instrument-legend`): branch 175 passed, 49 failed; baseline 175 passed, 49 failed; the two
+  failing-name lists are identical. The 49 are console-error checks (local 503/500 from unmocked
+  services) in signed-out-auth (12), snr-multi-timeframe (9), auto-trend-lines (9),
+  custom-indicators (7), chart-vwap-settings (7) and one each in production-main-page-repairs,
+  persons-studies, macd-divergence, ma-distance and indicator-pane-sizes.
+- Lint: app and root eslint clean on the changed TypeScript; `tsc --noEmit` clean.
+- Headed Chromium (throwaway spec, not committed): trend line with its first anchor beside the logo;
+  right-click on the plot opens the chart menu; double-click maximizes and restores the price pane;
+  a price-axis drag keeps rescaling with the pointer outside the canvas (`data-price-max` 157.05 to
+  166.43 over four outside moves) and ends `none` on release; a time-axis drag on the RSI pane keeps
+  moving `data-view-start` below the chart; touch (375x812, `hasTouch`, trusted CDP touch) pans
+  (`data-view-start` 199 to 224) and reveals the navigation bar.
+- Plan deviation: the plan's "the stack still scrolls with the wheel" is not the behavior at `main`.
+  The pane stack's non-passive wheel listener (`chart-workspace.tsx`, `handleWheel`) zooms the chart
+  and calls `preventDefault` over the legend rows, so an overflowing price stack is never
+  wheel-scrolled. The spec pins what `main` does (wheel over a row zooms); unchanged by this work.
+- Seen, not fixed (out of scope): the selected-drawing toolbar's default position covers the OHLC
+  line while a drawing is selected. Nothing else in the top band took the pointer in the armed grid.
