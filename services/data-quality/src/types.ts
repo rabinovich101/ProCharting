@@ -47,6 +47,10 @@ export interface WorkerState {
     mismatched: number;
     unavailable: number;
   };
+  /** Completion time of the latest sentinel batch (`DATA_QUALITY_QUOTE_SYMBOLS`). */
+  lastSentinelQuoteAuditAt?: number | null;
+  /** Latest sentinel batch; per-job one-symbol audits after a daily tail job never write it. */
+  sentinelQuoteAudit?: WorkerState['quoteAudit'] | null;
   completed: number;
   failed: number;
   stopping: boolean;

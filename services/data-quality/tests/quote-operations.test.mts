@@ -213,6 +213,13 @@ test(
       const status = await (await fetch(`${operationsBase}/status`)).json();
       assert.deepEqual(status.worker.quoteAudit, state.quoteAudit);
       assert.equal(status.worker.lastQuoteAuditAt, state.lastQuoteAuditAt);
+      assert.deepEqual(status.verification.quotes.latestBatch, state.quoteAudit);
+      assert.equal(status.verification.quotes.sentinelBatch, null, 'no sentinel batch ran here');
+      assert.equal(status.verification.quotes.sentinelCompletedAt, null);
+      assert.deepEqual(status.verification.sweepWithinMs, {
+        tail: config.tailSweepSloMs,
+        history: config.historySweepSloMs,
+      });
 
       let verifyBrowserRecovery: (() => Promise<void>) | undefined;
       if (process.env.DATA_QUALITY_BROWSER_TEST === '1') {
