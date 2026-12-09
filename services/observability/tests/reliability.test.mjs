@@ -338,6 +338,44 @@ test('event ingestion authenticates, validates, persists redacted data and expos
   });
 });
 
+test('logical services are healthy on fresh telemetry, degraded when stale, unconfigured without any', async () => {
+  await withServer({}, async (origin) => {
+    const minutesAgo = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
+    const events = [
+      { service: 'web-client', timestamp: minutesAgo(1) },
+      { service: 'mobile', timestamp: minutesAgo(20) },
+      // CI allows 48 hours between workflow events.
+      { service: 'ci', timestamp: minutesAgo(20) },
+    ].map((event) => ({ ...event, level: 'info', event: 'heartbeat', heartbeat: true }));
+    assert.equal(
+      (
+        await fetch(`${origin}/events`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ events }),
+        })
+      ).status,
+      202,
+    );
+    const output = await (await fetch(`${origin}/snapshot?schema=2`, { headers })).json();
+    const service = (id) => output.services.find((item) => item.id === id);
+    const source = (id) => output.logs.sources.find((item) => item.service === id);
+    assert.equal(service('web-client').status, 'healthy');
+    assert.equal(source('web-client').status, 'available');
+    assert.match(service('web-client').detail, /^Telemetry received\. Last event /);
+    assert.equal(service('mobile').status, 'degraded');
+    assert.equal(source('mobile').status, 'stale');
+    assert.match(service('mobile').detail, /^Telemetry is stale\. Last event /);
+    assert.equal(service('ci').status, 'healthy');
+    assert.equal(service('mcp-client').status, 'unconfigured');
+    assert.equal(source('mcp-client').status, 'unconfigured');
+    assert.equal(
+      service('mcp-client').detail,
+      'No telemetry received; this surface is not monitored yet.',
+    );
+  });
+});
+
 test('background collection persists without dashboard requests and passive candidates do not write', async () => {
   const archive = await createArchive();
   await withServer({ archive, background: true, collectionIntervalMs: 20 }, async () => {

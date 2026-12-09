@@ -21879,3 +21879,58 @@ Execution of the parent plan for the health page's degraded `quality-auditors` c
 - Parent correction (2026-12-09): tail default 96 h, not 72 h; docs and the config comment carry the
   parent's read-only production measurement of 13:54 UTC (oldest tail check 75.9 h on `1d`,
   history 121 h on `1w`/`1M`). The parent merges; this PR stops at green CI.
+
+# Health collector judges services and checks by their real signals (2026-12-09)
+
+Brief from the parent planning session: most red and amber items on `/admin/health` were the
+collector judging wrongly. Scope: `services/observability`, the app's health fallback test, the
+admin-health e2e spec and the health docs. No production access.
+
+- [x] Inventory: `alerts` entry (Compose project and service `alerts`, added to the project
+  allowlist in `matchesService`); `readinessUrl` on `supabase-rest` and `supabase-functions`;
+  `optional` on `supabase-analytics` and `supabase-vector`. 26 to 27 services.
+- [x] `serviceReadinessUrl` (`src/probes.mjs`): `http:` only, no credentials, query or hash,
+  hostname in the definition's `names`.
+- [x] `collectService`: the readiness URL is probed only when every matching container was
+  inspected, is running and has no Docker health check. Optional and absent with Docker up:
+  service and log source unconfigured.
+- [x] `server.mjs`: logical services unconfigured / healthy when fresh / degraded when stale.
+- [x] `assessScannerCoverage`: `newestUpdate`, old version on any interval, staleness on 1d/1w/1M
+  only, daily session coverage over active rows with the 20 hour settling window, the sweep rule
+  that ignores `sweptAt` when nothing is missing. Old payload: `atAsOf / symbols`.
+- [x] `assessQualityStatus`: per-mode `sweepWithinMs`, `oldest_check_age_seconds` and
+  `unchecked_wait_seconds` on new rows, `sentinelBatch`/`sentinelCompletedAt` when present.
+- [x] `quality-issues` reads `/status` ("Data-quality service issues"); degrades only on open
+  `worker_failed`, `financials_worker_stale`, `financials_source_degraded`.
+- [x] Tests for every rule with the old and the new payload; app count 26 to 27; e2e asserts the
+  Alerts card.
+- [x] Docs: `observability.md` (status keys, check rules, financials paragraph), collector README,
+  `features/health.md`.
+
+## Review
+
+- Collector: `npm test` in `services/observability` 83 pass, 0 fail. With `src/` and the registry
+  reset to `HEAD`, 11 fail (every new rule test plus the collector file, which imports the new
+  function); restored, 83 pass.
+- App: `npm run test:health` 39 pass, 0 fail (includes `health-snapshot.test.mts`, 10 pass).
+  `tsc --noEmit` in `app/procharts` passes with the two new optional registry keys; the fallback
+  reads only `id`, `name`, `description`.
+- `admin-health.spec.ts`: 7 of 7 pass against the local Next.js on port 3100. The real-backend
+  overview test now also asserts `alerts` in `/admin/health/data` and the visible Alerts card
+  (ARIA: "Alerts Unconfigured Chart alert evaluation and email ..."); the fallback returned 27
+  services. No console errors, runtime exceptions or request failures. Screenshots, test output
+  and `.next-e2e` removed after inspection; `tsconfig.json` unchanged.
+- Production numbers from the brief reproduce: 16,116 / 24,162 active rows = 66.7% degraded; a
+  2 hour old session with 9,000 plus 15,000 rows = 99.3% healthy.
+- Choices the brief left open: an old-shape coverage row beside new ones keeps today's rule
+  against `guaranteedWithinMs` (it does not use `sweepWithinMs`); `dailySessions` without a count
+  `inactive` falls back to the old ratio; the coverage percentage prints with one decimal
+  (`toFixed(1)`); staleness counts only universe intervals that are present in the payload.
+- Not verified: the deployed collector, the sibling scanner and data-quality payloads in
+  production, and the readiness URLs from inside the collector container.
+- Parent follow-up (2026-12-09): the three service-level kinds are written with exactly these
+  spellings in `services/data-quality/src`: `worker_failed` (`worker.ts:237` and `:523`, the
+  per-symbol `service:quote-worker:<symbol>`), `financials_worker_stale` (`scanner-audit.ts:338`)
+  and `financials_source_degraded` (`scanner-audit.ts:346`). `observability.md` notes that quote
+  audit failures count as `worker_failed`. The sweep fixture uses the new defaults, 96 h tail
+  and 7 days history. Collector `npm test` 83 pass. The parent merges; this PR is not merged here.

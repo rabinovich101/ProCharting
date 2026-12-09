@@ -12,6 +12,7 @@ const numericCount = (value) =>
 const healthy = (detail) => ({ status: 'healthy', detail });
 const degraded = (detail) => ({ status: 'degraded', detail });
 const unconfigured = (detail) => ({ status: 'unconfigured', detail });
+const isRecord = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 export function assessReadiness(payload) {
   if (!Array.isArray(payload?.dependencies) || payload.status !== 'ready')
@@ -24,18 +25,55 @@ export function assessReadiness(payload) {
     : healthy('App release, market data, scanner, and Supabase readiness passed.');
 }
 
+/**
+ * Data-quality seeds exactly these intervals for every catalogue symbol
+ * (`CATALOGUE_SEEDED_INTERVALS` in services/data-quality/src/config.ts). Other intervals hold only
+ * charted series, so their newest update says nothing about the universe.
+ */
+const UNIVERSE_INTERVALS = ['1d', '1w', '1M'];
+/** A daily session this recent may still be open or settling, so the prior one still counts. */
+const SETTLING_SESSION_MS = 20 * HOUR_MS;
+const SETTLED_COVERAGE_RATIO = 0.95;
+const SWEEP_REGISTRIES = ['trendlines', 'volumeZones', 'indicatorSignals'];
+
+/** Null when the newer payload (`dailySessions` plus a per-row `inactive` count) is malformed. */
+function dailySessionCoverage(daily, sessions, nowMs) {
+  if (
+    sessions.length > 3 ||
+    daily.inactive > daily.symbols ||
+    sessions.some(
+      (session, index) =>
+        !Number.isFinite(session?.asOf) ||
+        session.asOf > nowMs + MINUTE_MS ||
+        !isCount(session.symbols) ||
+        (index > 0 && session.asOf >= sessions[index - 1].asOf),
+    )
+  )
+    return null;
+  const active = daily.symbols - daily.inactive;
+  if (active === 0 || sessions.length === 0) return { ratio: 0, rows: active };
+  const [newest, previous] = sessions;
+  const current =
+    nowMs - newest.asOf <= SETTLING_SESSION_MS && previous
+      ? newest.symbols + previous.symbols
+      : newest.symbols;
+  return { ratio: Math.min(1, current / active), rows: active };
+}
+
 /** Coverage timestamps are worker update times, not candle ages, which pause on closed markets. */
 export function assessScannerCoverage(payload, nowMs, maxAgeMs = 2 * DAY_MS) {
   const rows = payload?.coverage;
   if (!Array.isArray(rows) || rows.length === 0 || rows.length > 64)
     return degraded('No bounded scanner interval coverage was returned.');
-  if (!rows.some((row) => row.interval === '1d'))
-    return degraded('Daily scanner coverage is missing.');
-  let incomplete = 0;
+  const daily = rows.find((row) => row.interval === '1d');
+  if (!daily) return degraded('Daily scanner coverage is missing.');
+  const invalid = degraded(
+    'Scanner interval coverage contains invalid or missing counts/timestamps.',
+  );
+  let oldVersions = 0;
   let stale = 0;
-  let oldestAgeMs = 0;
   for (const row of rows) {
-    const updatedAt = Date.parse(row.oldestUpdate);
+    const updatedAt = Date.parse(row.newestUpdate);
     if (
       !isCount(row.symbols) ||
       row.symbols === 0 ||
@@ -46,33 +84,40 @@ export function assessScannerCoverage(payload, nowMs, maxAgeMs = 2 * DAY_MS) {
       row.asOf > nowMs + MINUTE_MS ||
       !Number.isFinite(updatedAt)
     )
-      return degraded('Scanner interval coverage contains invalid or missing counts/timestamps.');
-    if (row.atAsOf / row.symbols < 0.95 || row.staleVersion > 0) incomplete += 1;
+      return invalid;
+    if (row.staleVersion > 0) oldVersions += 1;
     const ageMs = nowMs - updatedAt;
-    oldestAgeMs = Math.max(oldestAgeMs, ageMs);
-    if (ageMs < -MINUTE_MS || ageMs > maxAgeMs) stale += 1;
+    if (UNIVERSE_INTERVALS.includes(row.interval) && (ageMs < -MINUTE_MS || ageMs > maxAgeMs))
+      stale += 1;
   }
-  const registries = ['trendlines', 'volumeZones', 'indicatorSignals'];
+  const sessionPayload = Array.isArray(payload.dailySessions) && isCount(daily.inactive);
+  const coverage = sessionPayload
+    ? dailySessionCoverage(daily, payload.dailySessions, nowMs)
+    : { ratio: daily.atAsOf / daily.symbols, rows: daily.symbols };
+  if (!coverage) return invalid;
   let incompleteSweeps = 0;
-  for (const key of registries) {
+  for (const key of SWEEP_REGISTRIES) {
     if (!Array.isArray(payload[key]) || payload[key].length > 1000)
       return degraded(`Scanner ${key} coverage is missing or exceeds the bound.`);
-    incompleteSweeps += payload[key].filter(
-      (row) =>
+    incompleteSweeps += payload[key].filter((row) => {
+      const sweptAt = Date.parse(row.sweptAt);
+      // A complete registry stays complete between sweeps; only owed symbols need a recent sweep.
+      return (
         !row.readable ||
         !isCount(row.missing) ||
-        row.missing > 0 ||
         !isCount(row.symbols) ||
         row.symbols === 0 ||
-        !Number.isFinite(Date.parse(row.sweptAt)) ||
-        nowMs - Date.parse(row.sweptAt) > maxAgeMs ||
-        Date.parse(row.sweptAt) > nowMs + MINUTE_MS,
-    ).length;
+        sweptAt > nowMs + MINUTE_MS ||
+        (row.missing > 0 && !(nowMs - sweptAt <= maxAgeMs))
+      );
+    }).length;
   }
+  const behind = coverage.ratio < SETTLED_COVERAGE_RATIO;
   const detail =
-    `${rows.length} intervals; ${incomplete} below 95% settled coverage or old version; ` +
-    `${stale} stale intervals; ${incompleteSweeps} incomplete indicator sweeps; oldest update ${Math.round(oldestAgeMs / HOUR_MS)}h.`;
-  return incomplete || stale || incompleteSweeps ? degraded(detail) : healthy(detail);
+    `1d: ${(coverage.ratio * 100).toFixed(1)}% of ${coverage.rows} ${sessionPayload ? 'active rows' : 'rows'} ` +
+    `at the latest settled session (95% required); ${oldVersions} intervals on an old version; ` +
+    `${stale} stale universe intervals; ${incompleteSweeps} incomplete sweeps.`;
+  return behind || oldVersions || stale || incompleteSweeps ? degraded(detail) : healthy(detail);
 }
 
 /**
@@ -163,6 +208,7 @@ export function assessQualityStatus(payload, nowMs) {
     due += Number(job.due);
     unchecked += Number(job.unchecked);
   }
+  const sweepWithinMs = payload.verification.sweepWithinMs;
   for (const row of payload.coverage) {
     if (
       !numericCount(row.unchecked) ||
@@ -170,7 +216,24 @@ export function assessQualityStatus(payload, nowMs) {
       (row.sweep_age_seconds !== null && !numericCount(row.sweep_age_seconds))
     )
       return degraded('Data-quality sweep ages or counts are invalid.');
-    if (
+    if ('oldest_check_age_seconds' in row) {
+      // Newer rows report the oldest checked series and the longest wait for a first check apart.
+      const checkedAgeSeconds = row.oldest_check_age_seconds;
+      const waitSeconds = row.unchecked_wait_seconds;
+      if (
+        (checkedAgeSeconds !== null && !numericCount(checkedAgeSeconds)) ||
+        (waitSeconds !== null && !numericCount(waitSeconds))
+      )
+        return degraded('Data-quality sweep ages or counts are invalid.');
+      const modeLimitMs = sweepWithinMs?.[row.mode];
+      const limitMs = Number.isFinite(modeLimitMs) && modeLimitMs > 0 ? modeLimitMs : floorMs;
+      if (
+        (checkedAgeSeconds !== null && Number(checkedAgeSeconds) * 1000 > limitMs) ||
+        (Number(row.unchecked) > 0 &&
+          (waitSeconds === null || Number(waitSeconds) * 1000 > limitMs))
+      )
+        overdue += 1;
+    } else if (
       Number(row.unchecked) > 0 ||
       row.sweep_age_seconds === null ||
       Number(row.sweep_age_seconds) * 1000 > floorMs
@@ -188,34 +251,70 @@ export function assessQualityStatus(payload, nowMs) {
     scannerAuditAgeMs < -MINUTE_MS ||
     scannerAuditAgeMs > scannerDeadlineMs;
   const quotes = payload.verification?.quotes;
+  // Newer payloads report the sentinel batch apart from the tail jobs' latest batch.
+  const sentinel = isRecord(quotes) && 'sentinelBatch' in quotes;
+  const batch = sentinel ? quotes.sentinelBatch : quotes?.latestBatch;
+  const completedAt = sentinel ? quotes.sentinelCompletedAt : quotes?.lastCompletedAt;
   const quoteStale =
     quotes?.enabled !== true ||
-    !Number.isFinite(quotes.lastCompletedAt) ||
+    !Number.isFinite(completedAt) ||
     !Number.isFinite(quotes.sentinelCadenceMs) ||
     quotes.sentinelCadenceMs <= 0 ||
-    nowMs - quotes.lastCompletedAt > Math.max(15 * MINUTE_MS, quotes.sentinelCadenceMs * 3) ||
-    quotes.lastCompletedAt > nowMs + MINUTE_MS ||
-    !quotes.latestBatch ||
-    !isCount(quotes.latestBatch.checked) ||
-    quotes.latestBatch.checked === 0 ||
-    !isCount(quotes.latestBatch.mismatched) ||
-    !isCount(quotes.latestBatch.unavailable) ||
-    quotes.latestBatch.mismatched > 0 ||
-    quotes.latestBatch.unavailable > 0;
+    nowMs - completedAt > Math.max(15 * MINUTE_MS, quotes.sentinelCadenceMs * 3) ||
+    completedAt > nowMs + MINUTE_MS ||
+    !batch ||
+    !isCount(batch.checked) ||
+    batch.checked === 0 ||
+    !isCount(batch.mismatched) ||
+    !isCount(batch.unavailable) ||
+    batch.mismatched > 0 ||
+    batch.unavailable > 0;
   const detail =
-    `${due} due jobs; ${unchecked} unchecked; ${overdue} interval sweeps outside policy; ` +
-    `scanner auditor ${scannerStale ? 'stale' : 'current'}; quote auditor ${quoteStale ? 'disabled, stale, or failing' : 'current'}.`;
+    `${due} due jobs; ${unchecked} awaiting a first check; ${overdue} interval sweeps outside policy; ` +
+    `scanner auditor ${scannerStale ? 'stale' : 'current'}; quote ${sentinel ? 'sentinel' : 'auditor'} ${quoteStale ? 'disabled, stale, or failing' : 'current'}.`;
   return overdue || scannerStale || quoteStale ? degraded(detail) : healthy(detail);
 }
 
+/**
+ * Kinds that mean a data-quality or scanner worker is down. Every other kind is a data finding
+ * that the auditor tracks and repairs, so it does not degrade the service check.
+ */
+const SERVICE_ISSUE_KINDS = [
+  'worker_failed',
+  'financials_worker_stale',
+  'financials_source_degraded',
+];
+
+/** Reads the per-kind counts in `/status`; the open-issue list can exceed the probe's byte cap. */
 export function assessQualityIssues(payload) {
-  if (!Array.isArray(payload?.issues) || payload.issues.length > 200)
+  if (payload?.enabled !== true) return unconfigured('Data-quality auditing is disabled.');
+  const rows = payload.issues;
+  if (
+    !Array.isArray(rows) ||
+    rows.length > 500 ||
+    rows.some(
+      (row) =>
+        typeof row?.kind !== 'string' ||
+        typeof row.status !== 'string' ||
+        !numericCount(row.issues),
+    )
+  )
     return degraded('Data-quality issue inventory is invalid.');
-  return payload.issues.length
-    ? degraded(
-        `${payload.issues.length}${payload.issues.length === 200 ? '+' : ''} open data-quality issue(s). See the private data-quality API for details.`,
-      )
-    : healthy('No open data-quality issues.');
+  const serviceCounts = new Map();
+  let dataIssues = 0;
+  for (const row of rows) {
+    if (row.status !== 'open') continue;
+    if (SERVICE_ISSUE_KINDS.includes(row.kind))
+      serviceCounts.set(row.kind, (serviceCounts.get(row.kind) ?? 0) + Number(row.issues));
+    else dataIssues += Number(row.issues);
+  }
+  const serviceIssues = [...serviceCounts.values()].reduce((sum, count) => sum + count, 0);
+  const tracked = `${dataIssues} open data issue(s) are tracked by the auditor.`;
+  if (serviceIssues === 0) return healthy(`No open service-level issue. ${tracked}`);
+  const kinds = SERVICE_ISSUE_KINDS.filter((kind) => serviceCounts.get(kind) > 0)
+    .map((kind) => `${kind} ${serviceCounts.get(kind)}`)
+    .join(', ');
+  return degraded(`${serviceIssues} open service-level issue(s): ${kinds}. ${tracked}`);
 }
 
 export function assessQualityMetrics(text, nowMs) {
@@ -426,10 +525,10 @@ export async function collectDiagnostics(dependencies = {}) {
     ),
     http(
       'quality-issues',
-      'Open data-quality issues',
+      'Data-quality service issues',
       'data-quality',
       qualityOrigin,
-      '/issues?status=open',
+      '/status',
       assessQualityIssues,
     ),
     http(
