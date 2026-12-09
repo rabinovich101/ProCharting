@@ -21947,21 +21947,73 @@ and a failed run never counts as the session's success.
 
 ## Checklist (after the owner picks)
 
-- [ ] Owner picks an option
-- [ ] Implement it (2b: guard script and step, dispatch script parameter, two units, installer)
-- [ ] Tests: guard, dispatch, YAML parse
-- [ ] Docs: deploy-and-infra.md, market-data-lake.md, infra/github-runner/README.md,
-  ARCHITECTURE.md if the index changes, verify-procharting github-actions feature map
-- [ ] Commit, PR, green CI, report the PR link (the parent session merges)
-- [ ] Owner: token and install on VM 104 (both timers)
+- [x] Owner picks an option: 2b (owner and parent session, 2026-12-09), with the parent's changes
+  below
+- [x] Guard: `scripts/market-data-daily-tail-guard.mjs`, run by a `session-guard` job ahead of
+  `daily-tail` (not a step: a skipped job leaves the run `success` and needs no `if:` on each
+  step); `force` input; `actions: read` on that job only
+- [x] Dispatch: `scanner-dispatch.sh` takes the workflow as its argument (allowlist of two);
+  `procharts-ci-daily-tail-dispatch.{service,timer}`; `install-scanner-dispatch.sh` installs and
+  enables both timers and never starts the daily-tail service
+- [x] Tests: `market-data-daily-tail-guard.test.mjs` (13), `github-runner-scanner-dispatch.test.sh`
+  extended; guard test wired into `ci.yml`
+- [x] Docs: deploy-and-infra.md ("Daily tail dispatch"), market-data-lake.md,
+  infra/github-runner/README.md ("Workflow dispatch timers", owner steps), ARCHITECTURE.md index,
+  verify-procharting github-actions feature map
+- [ ] Merge `origin/main` once #785 lands; update `market-data-daily-tail-retry.test.mjs`'s step
+  list for the new job
+- [ ] PR, green CI, report the PR link (the parent session merges)
+- [ ] Owner: token and install on VM 104 (README steps 1-6)
+
+Changes the parent session made to the design before implementation:
+
+- No "VM 104 dispatch missing" failure. A failed attempt 1 is re-run by
+  `market-data-daily-tail-retry.yml` (#785), so a failing fallback would run the 2.5 h refresh
+  twice and fail both. The fallback refreshes and prints a `::warning::` instead; a dead
+  dispatcher shows on `/admin/health` through the scanner coverage check (#781).
+- A skipped run concludes `success`, so the retry never re-runs it.
+- `market-data-daily-tail-retry.yml` is not edited here.
 
 ## Parent session: first-night checks on production (2b)
 
 - `systemctl list-timers 'procharts-ci-*'` on VM 104 lists the daily-tail timer for 21:30 UTC.
 - `gh run list --workflow market-data-daily-tail.yml --limit 3 --json event,createdAt,startedAt`
   shows a `workflow_dispatch` run created within a minute or two of 21:30Z.
-- That run ends before 06:00Z and its audit step passes.
-- The late scheduled run, when it arrives, logs the guard's skip and concludes `success`.
+- That run's `Check the session` job logs `Refreshing.` with no warning, and the refresh ends
+  before 06:00Z with its audit step passing.
+- The late scheduled run, when it arrives, logs `Skipping the refresh. Run <id>
+  (workflow_dispatch) already refreshed since ...`, `Refresh 1D candles` is skipped and the run
+  concludes `success`; `Retry Daily Market Data` does not start a job for it.
 - Forex, commodities and bonds now start around 00:05Z: check their newest 1d rows hold the
   session that just ended, since the Yahoo gap after 00:00Z is documented only for stocks.
 - `/admin/health` shows the run's `ci` event.
+- Before the token is installed: a scheduled run's `Check the session` job prints the
+  missing-dispatch warning, or skips if it was created while the New York session was open.
+
+## Review
+
+- **What changed.** A timer on VM 104 dispatches `market-data-daily-tail.yml` at 21:30 UTC on
+  weekdays with the scanner dispatch's script and token. A new `session-guard` job decides
+  whether the refresh runs. The schedule stays as the fallback. Nothing else in the refresh job
+  changed.
+- **Guard decisions, in order:** `force` refreshes; New York session open (weekdays
+  09:30-16:15) skips; unreadable run list refreshes with a warning; another run's `success` since
+  the latest weekday 21:30 UTC tick skips; a `schedule` run with no `workflow_dispatch` since that
+  tick refreshes with a warning; otherwise it refreshes. A guard that cannot run at all refreshes
+  with a warning. A re-run of failed jobs reuses the guard job's first answer, so the retry after
+  the 06:00 reboot refreshes even if it starts late.
+- **Safe without the token.** Nothing is installed on VM 104 until the owner runs the installer,
+  and the installer refuses without a token file. Without it, the schedule runs as today, minus
+  the runs that start inside the New York session.
+- **Tests.** `node --test scripts/tests/market-data-daily-tail-guard.test.mjs`: 13/13; 7 mutations
+  of the guard each failed it. `bash scripts/tests/github-runner-scanner-dispatch.test.sh`: pass
+  on macOS (systemd part skipped) and in an Ubuntu 24.04 container with systemd 255
+  (`systemd-analyze verify` of all four units clean; `systemd-analyze calendar` gives Mon, Tue,
+  Wed 21:30 UTC after a Friday 22:00 base); 6 mutations each failed it.
+  `scanner-availability-monitor.test.mjs` 17/17 after its README anchor text changed. The workflow
+  parses with Ruby's YAML. actionlint was not run (pulling its image was refused).
+- **Not proven before merge.** The guard job runs only from `main` (`Require main`), and a
+  dispatch from `main` starts the real refresh, so its first live run is the next scheduled or
+  dispatched run after merge. That GitHub creates a timer's `workflow_dispatch` event promptly is
+  unmeasured: the repository has 3 dispatch runs, all manual.
+- No browser check: no app route or UI changed.
