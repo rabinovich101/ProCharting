@@ -21603,6 +21603,28 @@ scans of unindexed columns, 52,870 block reads per call on 2026-12-08.
   quiet window. After a week with no `source revision missed a change` line, the shadow can be set
   to `0` in a follow-up.
 
+# Drop four unused scanner_metrics indexes (2026-12-09)
+
+Target 6 of the scanner-metric-reads plan. Production on 2026-12-09: `scanner_metrics_change_idx`,
+`_close_idx`, `_relative_volume_idx` and `_rsi_idx` show `idx_scan = 0` (about 41 MB).
+
+- [x] Search: every `scanner_metrics` reader in `services/`, `packages/`, `app/`, `scripts/`,
+  migrations and runbooks. None filters or orders by `change_percent`, `close`,
+  `relative_volume` or `rsi`.
+- [x] `infra/supabase/migrations/062_scanner_metrics_drop_unused_indexes.sql`: no transaction,
+  `set lock_timeout = '5s'`, four `drop index concurrently if exists`.
+- [x] `scripts/tests/supabase-migration-runner.test.sh`: after all pre-market-data files, the
+  table has exactly the primary key and the traded, coverage and watermark indexes. Red without 062.
+- [x] Docs: `scanner-engine.md` index list and the HOT note.
+
+## Review
+
+- Dropped four indexes; no code change, no flag, no algo-version bump. Generated columns stay.
+- Updates stay non-HOT (`updated_at` is a watermark index key); the saving is four index
+  insertions per snapshot update and 41 MB.
+- Rollback: a new migration with `create index concurrently if not exists` and the 019 definition.
+- A replay of 019 rebuilds the four with plain `create index` before 062 drops them again.
+
 # market_fetch_windows retention, off by default (2026-12-09)
 
 Lake plan target 1, step 1b. `public.market_fetch_windows` kept every fetch receipt (5.2M rows,
