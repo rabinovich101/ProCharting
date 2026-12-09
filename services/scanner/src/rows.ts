@@ -361,6 +361,274 @@ export const loadScannerBaseRows = async (
   return { rows, watermark, asOf, upgrading, upgradingSymbols, missing };
 };
 
+/*
+ * The same base rows read per source: the snapshot, the fundamentals and the directory each by
+ * their own statement, joined in `composeScannerRow`. `scan.ts` holds each part under its own stamp,
+ * so a fundamentals refresh re-reads the fundamentals table and not the ~25,000 snapshot documents.
+ *
+ * `loadScannerBaseRows` above stays as it is: it is the path with `SCANNER_BASE_ROWS_BY_SOURCE=0`
+ * and the oracle the shadow comparison checks this path against, so the two share no mapping code.
+ * The functions below copy its expressions; the characterization tests hold them equal.
+ */
+
+/** The `scanner_metrics` part of a base row, as `loadScannerBaseRows` maps it. */
+export interface MetricsBaseRow {
+  symbol: string;
+  algoVersion: string;
+  updatedAt: string;
+  asOf: number | null;
+  price: number;
+  volume: number;
+  high: number;
+  low: number;
+  quoteVolume: number;
+  change: number;
+  changePercent: number;
+  technicals: Record<string, number>;
+  /** The `BASE_METRIC_FIELDS` values present, in that array's order. */
+  metricProps: Array<readonly [string, number]>;
+  changeFromOpen?: number;
+  volumeChange?: number;
+  volumeChangePercent?: number;
+}
+
+/** The `scanner_fundamentals` part of a base row, as `loadScannerBaseRows` maps it. */
+export interface FundamentalsBaseRow {
+  name: string | undefined;
+  /** The stored string, untrimmed: the SQL falls back to the exchange only on exactly `''`. */
+  market: string | null;
+  currency: string | undefined;
+  indexIds: string[];
+  iconUrl: string | undefined;
+  sector: string | undefined;
+  industry: string | undefined;
+  country: string | undefined;
+  /** The `FUNDAMENTAL_FIELDS` values present, in that array's order. */
+  fundamentalProps: Array<readonly [string, number]>;
+  earningsNextDate: number | undefined;
+  earningsDate: number | undefined;
+}
+
+export const toMetricsBaseRow = (raw: Record<string, unknown>): MetricsBaseRow => {
+  const symbol = String(raw.symbol);
+  const algoVersion = String(raw.algo_version);
+  const metricValues = (raw.metric_values ?? {}) as Record<string, unknown>;
+  const price = finite(raw.close) ?? 0;
+  const volume = finite(raw.volume) ?? 0;
+  const updatedAt = raw.updated_at instanceof Date ? raw.updated_at.toISOString() : String(raw.updated_at ?? '');
+
+  const technicals: Record<string, number> = {};
+  for (const column of BASE_TECHNICAL_COLUMNS) {
+    if (!SCANNER_ACCURATE_EXTREME_VERSIONS.includes(algoVersion) && SCANNER_EXTREME_COLUMNS.includes(column)) {
+      continue;
+    }
+    const value = finite(metricValues[column]);
+    if (value !== undefined) technicals[column] = value;
+  }
+
+  const metricProps: Array<readonly [string, number]> = [];
+  for (const [prop, key] of BASE_METRIC_FIELDS) {
+    const value = finite(metricValues[key]);
+    if (value !== undefined) metricProps.push([prop, value]);
+  }
+
+  const row: MetricsBaseRow = {
+    symbol,
+    algoVersion,
+    updatedAt,
+    asOf: finite(raw.as_of) ?? null,
+    price,
+    volume,
+    high: finite(raw.high) ?? 0,
+    low: finite(raw.low) ?? 0,
+    quoteVolume: finite(raw.quote_volume) ?? price * volume,
+    change: finite(metricValues.change_abs) ?? 0,
+    changePercent: finite(metricValues.change) ?? 0,
+    technicals,
+    metricProps,
+  };
+  const close = finite(raw.close);
+  const open = finite(metricValues.open);
+  if (close !== undefined && open !== undefined && open > 0) row.changeFromOpen = close - open;
+  const lastVolume = finite(raw.volume);
+  const previousVolume = finite(raw.previous_volume);
+  if (lastVolume !== undefined && previousVolume !== undefined) {
+    row.volumeChange = lastVolume - previousVolume;
+    if (previousVolume > 0) {
+      row.volumeChangePercent = ((lastVolume - previousVolume) / previousVolume) * 100;
+    }
+  }
+  return row;
+};
+
+export const toFundamentalsBaseRow = (raw: Record<string, unknown>): FundamentalsBaseRow => {
+  const fundamentalValues = (raw.fundamental_values ?? {}) as Record<string, unknown>;
+  const fundamentalProps: Array<readonly [string, number]> = [];
+  for (const prop of FUNDAMENTAL_FIELDS) {
+    const value = finite(fundamentalValues[prop]);
+    if (value !== undefined) fundamentalProps.push([prop, value]);
+  }
+  return {
+    name: text(raw.name),
+    market: typeof raw.market === 'string' ? raw.market : null,
+    currency: text(raw.currency),
+    indexIds: Array.isArray(raw.index_ids) ? raw.index_ids.map(String).filter(Boolean) : [],
+    iconUrl: text(raw.icon_url),
+    sector: text(raw.sector),
+    industry: text(raw.industry),
+    country: text(raw.country),
+    fundamentalProps,
+    earningsNextDate: finite(raw.earnings_next_date),
+    earningsDate: finite(raw.earnings_date),
+  };
+};
+
+/**
+ * The row `loadScannerBaseRows` returns for the same three rows, key for key and in the same key
+ * order. `fundamentals` is undefined for a symbol with no fundamentals row (the left join's nulls).
+ * `exchange` is the directory's, applied only to stocks as the join condition does, and only when
+ * the fundamentals market is absent or exactly `''`, as `coalesce(nullif(market, ''), exchange)`.
+ */
+export const composeScannerRow = (
+  venue: Venue,
+  metrics: MetricsBaseRow,
+  fundamentals: FundamentalsBaseRow | undefined,
+  exchange: string | null | undefined,
+): ScannerRow => {
+  const symbol = metrics.symbol;
+  const market =
+    fundamentals?.market != null && fundamentals.market !== ''
+      ? fundamentals.market
+      : venue === 'stocks'
+        ? exchange
+        : undefined;
+  const row: ScannerRow = {
+    id: `${venue === 'indices' ? 'INDEX:' : 'STOCK:'}${symbol}`,
+    symbol,
+    name: fundamentals?.name ?? symbol,
+    assetGroup: venue === 'indices' ? 'indices' : 'stocks',
+    venue,
+    market: text(market) ?? '',
+    currency: fundamentals?.currency ?? 'USD',
+    price: metrics.price,
+    ...(metrics.asOf === null ? {} : { asOf: metrics.asOf }),
+    change: metrics.change,
+    changePercent: metrics.changePercent,
+    high: metrics.high,
+    low: metrics.low,
+    volume: metrics.volume,
+    quoteVolume: metrics.quoteVolume,
+    technicals: metrics.technicals,
+  };
+
+  // The optional props in the order the mapper above adds them: classification, metric props, the
+  // absolute moves, fundamental props, earnings dates.
+  const optional: Record<string, unknown> = {};
+  if (fundamentals) {
+    if (fundamentals.indexIds.length > 0) optional.indexIds = [...fundamentals.indexIds];
+    if (fundamentals.iconUrl) optional.iconUrl = fundamentals.iconUrl;
+    for (const key of ['sector', 'industry', 'country'] as const) {
+      const value = fundamentals[key];
+      if (value !== undefined) optional[key] = value;
+    }
+  }
+  for (const [prop, value] of metrics.metricProps) optional[prop] = value;
+  if (metrics.changeFromOpen !== undefined) optional.changeFromOpen = metrics.changeFromOpen;
+  if (metrics.volumeChange !== undefined) optional.volumeChange = metrics.volumeChange;
+  if (metrics.volumeChangePercent !== undefined) optional.volumeChangePercent = metrics.volumeChangePercent;
+  if (fundamentals) {
+    for (const [prop, value] of fundamentals.fundamentalProps) optional[prop] = value;
+    if (fundamentals.earningsNextDate !== undefined) optional.earningsNextDate = fundamentals.earningsNextDate;
+    if (fundamentals.earningsDate !== undefined) optional.earningsDate = fundamentals.earningsDate;
+  }
+  return Object.assign(row, optional);
+};
+
+export interface MetricsRowsResult {
+  rows: MetricsBaseRow[];
+  /** As `BaseRowsResult.upgradingSymbols`: the rows in this read whose extremes are withheld. */
+  upgradingSymbols: string[];
+  /** Daily queued series with no compatible snapshot, counted in the same database snapshot. */
+  missing: number;
+  asOf: number | null;
+}
+
+/**
+ * The snapshot part of `loadScannerBaseRows`: the same projection, predicate, `since` bound and
+ * queue count, without the two joins.
+ */
+export const loadScannerMetricsRows = async (
+  db: DbQueryExecutor,
+  venue: Venue,
+  algoVersion: string,
+  since?: string | null,
+): Promise<MetricsRowsResult> => {
+  const interval = SCANNER_TIMEFRAME_TO_INTERVAL[SCANNER_DEFAULT_INDICATOR_TIMEFRAME] ?? '1d';
+  const result = await db.query(
+    `select metrics.symbol,
+            metrics.algo_version,
+            metrics.as_of,
+            metrics.close,
+            metrics.high,
+            metrics.low,
+            metrics.volume,
+            metrics.previous_values ->> 'volume' as previous_volume,
+            metrics.quote_volume,
+            metrics.values as metric_values,
+            metrics.updated_at,
+            ${MISSING_SNAPSHOTS_SQL} as missing_snapshots
+       from public.scanner_metrics as metrics
+      where metrics.venue = $1
+        and metrics.interval = $2
+        and metrics.algo_version = any($3::text[])${
+          since ? '\n        and metrics.updated_at >= $4::timestamptz' : ''
+        }`,
+    since
+      ? [venue, interval, scannerCompatibleAlgoVersions(algoVersion), since]
+      : [venue, interval, scannerCompatibleAlgoVersions(algoVersion)],
+  );
+  const first = result.rows[0] as { missing_snapshots?: number } | undefined;
+  const upgradingSymbols: string[] = [];
+  let asOf: number | null = null;
+  const rows = (result.rows as Array<Record<string, unknown>>).map((raw) => {
+    const row = toMetricsBaseRow(raw);
+    if (!SCANNER_ACCURATE_EXTREME_VERSIONS.includes(row.algoVersion)) upgradingSymbols.push(row.symbol);
+    if (row.asOf !== null && (asOf === null || row.asOf > asOf)) asOf = row.asOf;
+    return row;
+  });
+  return { rows, upgradingSymbols, missing: Number(first?.missing_snapshots ?? 0), asOf };
+};
+
+/** Every fundamentals row, keyed by symbol (the table's primary key). */
+export const loadScannerFundamentalsRows = async (
+  db: DbQueryExecutor,
+): Promise<Map<string, FundamentalsBaseRow>> => {
+  const result = await db.query(
+    `select symbol, name, market, currency, sector, industry, country, icon_url, index_ids,
+            earnings_next_date, earnings_date, values as fundamental_values
+       from public.scanner_fundamentals`,
+  );
+  return new Map(
+    (result.rows as Array<Record<string, unknown>>).map((raw) => [
+      String(raw.symbol),
+      toFundamentalsBaseRow(raw),
+    ]),
+  );
+};
+
+/** Every directory exchange, keyed by symbol (the table's primary key). */
+export const loadScannerDirectoryExchanges = async (
+  db: DbQueryExecutor,
+): Promise<Map<string, string | null>> => {
+  const result = await db.query('select symbol, exchange from public.symbol_directory');
+  return new Map(
+    (result.rows as Array<{ symbol: unknown; exchange: unknown }>).map((raw) => [
+      String(raw.symbol),
+      typeof raw.exchange === 'string' ? raw.exchange : null,
+    ]),
+  );
+};
+
 /** A dynamic technical column decomposed into where its value actually lives. */
 export interface TechnicalColumnRequest {
   /** The column name as the app writes it, e.g. `SMA50|60`. */

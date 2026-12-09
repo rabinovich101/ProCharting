@@ -15,6 +15,8 @@ import {
 } from '../../../packages/scanner-core/src/index.ts';
 import {
   clearScannerRowCache,
+  loadBaseRowsCached,
+  readWatermark,
   runScan,
   SCANNER_INACTIVE_AFTER_MS,
   SCANNER_STALLED_SESSION_MIN_ROWS,
@@ -27,6 +29,7 @@ import { clearScannerRefineCache } from '../src/refine.ts';
 import { clearTrendlineSettingsCache } from '../src/trendline-settings.ts';
 import { clearVolumeZoneSettingsCache } from '../src/volume-zone-settings.ts';
 import { config } from '../src/config.ts';
+import { MISSING_SNAPSHOTS_SQL } from '../src/rows.ts';
 
 const OPTIONS = {
   now: () => 1_700_000_000_000,
@@ -94,16 +97,33 @@ interface FakeState {
   fundamentalsCount: number;
   fundamentalsAgeMs: number | null;
   baseRows: Array<Record<string, unknown>>;
+  /** Reads of the snapshot rows: the joined statement, or the by-source metrics statement. */
   baseLoads: number;
   /** Base reads that carried a `since` bound, i.e. took the incremental path. */
   deltaLoads: number;
+  /** The joined statement alone (`SCANNER_BASE_ROWS_BY_SOURCE=0`, or the shadow). */
+  legacyLoads: number;
+  /** The by-source fundamentals and directory statements. */
+  fundamentalsLoads: number;
+  directoryLoads: number;
+  /** symbol -> `symbol_directory.exchange`, served by the by-source directory statement. */
+  directoryExchanges: Record<string, string>;
+  /** Fails the by-source fundamentals statement while set. */
+  failFundamentalsLoad?: Error;
+  /** Holds the joined statement alone, so a test can see what does not wait on the shadow. */
+  holdLegacyLoad?: Promise<void>;
+  /** Rewrites a joined-statement row, to stand in for a mapping the composed path gets wrong. */
+  legacyRowOverride?: (row: Record<string, unknown>) => Record<string, unknown>;
   missingSnapshots: number;
   directoryWatermark: string | null;
   directoryCount: number;
   afterWatermarkRead?: () => void;
   watermarkReads: number;
   holdWatermarkRead?: Promise<void>;
-  /** Holds the universe re-read open, so a test can observe what a scan does while one runs. */
+  /**
+   * Holds the base-row refresh open, so a test can observe what a scan does while one runs: the
+   * joined statement and the three by-source statements.
+   */
   holdBaseLoad?: Promise<void>;
   /** Hourly rows whose `2h` row is missing or out of step, as the pending count answers. */
   pendingTwoHourRows: number;
@@ -274,6 +294,10 @@ const fakeDb = (state: FakeState) =>
               fundamentals_watermark: state.fundamentalsWatermark,
               directory_count: state.directoryCount,
               directory_watermark: state.directoryWatermark,
+              // Migration 061's revisions, moving whenever the table stamps above move, as the
+              // triggers make them.
+              fundamentals_revision: `${state.fundamentalsWatermark}#${state.fundamentalsCount}`,
+              directory_revision: `${state.directoryWatermark}#${state.directoryCount}`,
             },
           ],
         };
@@ -284,9 +308,28 @@ const fakeDb = (state: FakeState) =>
       }
       if (text.includes('scanner_fundamentals as fundamentals')) {
         state.baseLoads += 1;
+        state.legacyLoads += 1;
         // The service bounds the incremental read with $4; the bound is inclusive there, so it is
         // inclusive here too or the fake would flatter a delta the real query cannot produce.
         // Counted before the hold, so a test can see which kind of read is in flight.
+        const since = params[3] === undefined ? null : String(params[3]);
+        if (since !== null) state.deltaLoads += 1;
+        if (state.holdBaseLoad) await state.holdBaseLoad;
+        if (state.holdLegacyLoad) await state.holdLegacyLoad;
+        const selected =
+          since === null
+            ? state.baseRows
+            : state.baseRows.filter((row) => String(row.updated_at) >= since);
+        const override = state.legacyRowOverride ?? ((row: Record<string, unknown>) => row);
+        return {
+          rows: selected.map((row) => override({ ...row, missing_snapshots: state.missingSnapshots })),
+        };
+      }
+      // The by-source statements, served from the same fixture rows as the joined one above so the
+      // two paths see the same data. Each fixture row carries its fundamentals; a `null` there is
+      // what the left join returns for a symbol with no fundamentals row.
+      if (text.includes('metrics.values as metric_values')) {
+        state.baseLoads += 1;
         const since = params[3] === undefined ? null : String(params[3]);
         if (since !== null) state.deltaLoads += 1;
         if (state.holdBaseLoad) await state.holdBaseLoad;
@@ -296,6 +339,19 @@ const fakeDb = (state: FakeState) =>
             : state.baseRows.filter((row) => String(row.updated_at) >= since);
         return {
           rows: selected.map((row) => ({ ...row, missing_snapshots: state.missingSnapshots })),
+        };
+      }
+      if (text.includes('values as fundamental_values')) {
+        state.fundamentalsLoads += 1;
+        if (state.holdBaseLoad) await state.holdBaseLoad;
+        if (state.failFundamentalsLoad) throw state.failFundamentalsLoad;
+        return { rows: state.baseRows.map((row) => ({ ...row })) };
+      }
+      if (text.includes('select symbol, exchange from public.symbol_directory')) {
+        state.directoryLoads += 1;
+        if (state.holdBaseLoad) await state.holdBaseLoad;
+        return {
+          rows: Object.entries(state.directoryExchanges).map(([symbol, exchange]) => ({ symbol, exchange })),
         };
       }
       if (text.includes('last_status')) {
@@ -318,6 +374,10 @@ const fakeDb = (state: FakeState) =>
 let state: FakeState;
 
 beforeEach(() => {
+  config.sourceRevisionsEnabled = true;
+  config.sourceRevisionShadowEvery = 0;
+  config.baseRowsBySource = true;
+  config.baseRowsShadowEvery = 0;
   clearScannerRowCache();
   clearTrendlineSettingsCache();
   clearVolumeZoneSettingsCache();
@@ -342,6 +402,10 @@ beforeEach(() => {
     baseRows: [baseRow('AAPL'), baseRow('MSFT', { quote_volume: 50_000 })],
     baseLoads: 0,
     deltaLoads: 0,
+    legacyLoads: 0,
+    fundamentalsLoads: 0,
+    directoryLoads: 0,
+    directoryExchanges: {},
     missingSnapshots: 0,
     directoryWatermark: '2026-01-01T00:00:00.000Z',
     directoryCount: 2,
@@ -434,7 +498,24 @@ test('the last upgrade cannot mark an older cached high/low result complete', as
   assert.deepEqual(refreshed.warnings, []);
 });
 
-test('queue changes invalidate cached completeness even when metric rows are unchanged', async () => {
+/**
+ * Registers a base-row cache case twice: with the per-source reads (the default) and with
+ * `SCANNER_BASE_ROWS_BY_SOURCE=0`, the single joined read the flag rolls back to.
+ */
+const cacheTest = (
+  name: string,
+  ...args: [(bySource: boolean) => Promise<void>] | [{ timeout: number }, (bySource: boolean) => Promise<void>]
+): void => {
+  const [options, body] = args.length === 1 ? [{}, args[0]] : args;
+  for (const bySource of [true, false]) {
+    test(`${name} (by source ${bySource ? 'on' : 'off'})`, options, async () => {
+      config.baseRowsBySource = bySource;
+      await body(bySource);
+    });
+  }
+};
+
+cacheTest('queue changes invalidate cached completeness even when metric rows are unchanged', async () => {
   const db = fakeDb(state);
   await runScan(db, query(), OPTIONS);
   state.missingSnapshots = 1;
@@ -450,7 +531,7 @@ test('queue changes invalidate cached completeness even when metric rows are unc
   assert.equal(state.baseLoads, 3);
 });
 
-test('the base row set is cached until the snapshot or the fundamentals move', async () => {
+cacheTest('the base row set is cached until the snapshot or the fundamentals move', async (bySource) => {
   const db = fakeDb(state);
   await runScan(db, query(), OPTIONS);
   await runScan(db, query({ offset: 50 }), OPTIONS);
@@ -462,17 +543,20 @@ test('the base row set is cached until the snapshot or the fundamentals move', a
   assert.equal(state.baseLoads, 2);
 
   // A fundamentals refresh changes what a scan should return even though no candle moved.
+  // By source, that re-reads the fundamentals alone and re-joins the snapshot rows already held.
   state.fundamentalsWatermark = '2026-01-03T00:00:00.000Z';
   await runScan(db, query(), OPTIONS);
-  assert.equal(state.baseLoads, 3);
+  assert.equal(state.baseLoads, bySource ? 2 : 3);
+  if (bySource) assert.equal(state.fundamentalsLoads, 2);
 
   // So does a directory refresh: it supplies the market of every fund and receipt.
   state.directoryWatermark = '2026-01-04T00:00:00.000Z';
   await runScan(db, query(), OPTIONS);
-  assert.equal(state.baseLoads, 4);
+  assert.equal(state.baseLoads, bySource ? 2 : 4);
+  if (bySource) assert.deepEqual([state.fundamentalsLoads, state.directoryLoads], [2, 2]);
 });
 
-test('a change in what awaits a snapshot is never answered from held rows', async () => {
+cacheTest('a change in what awaits a snapshot is never answered from held rows', async () => {
   const db = fakeDb(state);
   await runScan(db, query(), OPTIONS);
   assert.equal(state.baseLoads, 1);
@@ -485,7 +569,7 @@ test('a change in what awaits a snapshot is never answered from held rows', asyn
 });
 
 // Bounded like the rebuild test below: a regression blocks the first scan on the held read forever.
-test('a fundamentals refresh is answered from the rows already held', { timeout: 5_000 }, async () => {
+cacheTest('a fundamentals refresh is answered from the rows already held', { timeout: 5_000 }, async (bySource) => {
   const db = fakeDb(state);
   const marketCapFilter = query({
     fieldFilters: [{ field: 'marketCap', operator: 'gt', value: '0' }],
@@ -510,12 +594,15 @@ test('a fundamentals refresh is answered from the rows already held', { timeout:
   try {
     const during = await runScan(db, marketCapFilter, OPTIONS);
     assert.equal(during.total, 2, 'answered from the held rows without waiting');
-    assert.equal(state.baseLoads, 2, 'and started exactly one re-read');
+    // By source, the re-read is the fundamentals statement and the snapshot rows are not read.
+    const reads = () => (bySource ? state.fundamentalsLoads : state.baseLoads);
+    assert.equal(reads(), 2, 'and started exactly one re-read');
+    assert.equal(state.baseLoads, bySource ? 1 : 2);
     assert.equal(state.deltaLoads, 0, 'a joined-table move is never patched by a metrics delta');
 
     const alsoDuring = await runScan(db, marketCapFilter, OPTIONS);
     assert.equal(alsoDuring.total, 2);
-    assert.equal(state.baseLoads, 2, 'the in-flight re-read is shared, never duplicated');
+    assert.equal(reads(), 2, 'the in-flight re-read is shared, never duplicated');
   } finally {
     release();
     state.holdBaseLoad = undefined;
@@ -529,7 +616,7 @@ test('a fundamentals refresh is answered from the rows already held', { timeout:
   );
 });
 
-test('a deletion invalidates the cache even though no timestamp moved', async () => {
+cacheTest('a deletion invalidates the cache even though no timestamp moved', async () => {
   const db = fakeDb(state);
   await runScan(db, query(), OPTIONS);
   state.baseRows = [baseRow('AAPL')];
@@ -541,7 +628,7 @@ test('a deletion invalidates the cache even though no timestamp moved', async ()
 
 // Bounded: if the staleness path regresses, the first scan blocks on the held re-read forever.
 // Without the timeout that hangs the whole file instead of naming the test that broke.
-test('a rebuild is answered from the rows already held rather than waiting for the re-read', { timeout: 5_000 }, async () => {
+cacheTest('a rebuild is answered from the rows already held rather than waiting for the re-read', { timeout: 5_000 }, async () => {
   const db = fakeDb(state);
   await runScan(db, query(), OPTIONS);
   assert.equal(state.baseLoads, 1);
@@ -588,7 +675,7 @@ const withClock = async (body: (advance: (ms: number) => void) => Promise<void>)
 };
 
 // Bounded: a regression blocks on the held re-read forever instead of failing.
-test('held rows that scans keep confirming stay servable past a minute', { timeout: 5_000 }, async () => {
+cacheTest('held rows that scans keep confirming stay servable past a minute', { timeout: 5_000 }, async (bySource) => {
   await withClock(async (advance) => {
     const db = fakeDb(state);
     await runScan(db, query(), OPTIONS);
@@ -607,7 +694,7 @@ test('held rows that scans keep confirming stay servable past a minute', { timeo
     try {
       const during = await runScan(db, query(), OPTIONS);
       assert.equal(during.total, 2, 'answered from the held rows');
-      assert.equal(state.baseLoads, 2, 'with one re-read behind them');
+      assert.equal(bySource ? state.fundamentalsLoads : state.baseLoads, 2, 'with one re-read behind them');
     } finally {
       release();
       state.holdBaseLoad = undefined;
@@ -615,7 +702,7 @@ test('held rows that scans keep confirming stay servable past a minute', { timeo
   });
 });
 
-test('held rows nobody confirmed for a minute are re-read before answering', async () => {
+cacheTest('held rows nobody confirmed for a minute are re-read before answering', async (bySource) => {
   await withClock(async (advance) => {
     const db = fakeDb(state);
     await runScan(db, query(), OPTIONS);
@@ -639,11 +726,11 @@ test('held rows nobody confirmed for a minute are re-read before answering', asy
       state.holdBaseLoad = undefined;
     }
     assert.equal((await scan).total, 2);
-    assert.equal(state.baseLoads, 2);
+    assert.equal(bySource ? state.fundamentalsLoads : state.baseLoads, 2);
   });
 });
 
-test('a strict scan during a rebuild re-reads instead of answering from held rows', async () => {
+cacheTest('a strict scan during a rebuild re-reads instead of answering from held rows', async () => {
   const db = fakeDb(state);
   await runScan(db, query(), OPTIONS);
   assert.equal(state.baseLoads, 1);
@@ -654,7 +741,7 @@ test('a strict scan during a rebuild re-reads instead of answering from held row
   assert.equal(state.baseLoads, 2);
 });
 
-test('a rebuild patches the held rows instead of re-reading the universe', async () => {
+cacheTest('a rebuild patches the held rows instead of re-reading the universe', async () => {
   const db = fakeDb(state);
   await runScan(db, query(), OPTIONS);
   assert.equal(state.baseLoads, 1);
@@ -682,7 +769,7 @@ test('a rebuild patches the held rows instead of re-reading the universe', async
   );
 });
 
-test('a patch reports the upgrading count of the universe, not of the delta', async () => {
+cacheTest('a patch reports the upgrading count of the universe, not of the delta', async () => {
   state.baseRows = state.baseRows.map((row) => ({ ...row, algo_version: 'scanner-v4' }));
   const db = fakeDb(state);
   const highs = query({ fieldFilters: [{ field: 'newHigh', operator: 'is', value: '52W' }] });
@@ -706,7 +793,7 @@ test('a patch reports the upgrading count of the universe, not of the delta', as
   assert.equal(state.deltaLoads, 1);
 });
 
-test('an additive rebuild keeps serving preset extremes to a strict scan', async () => {
+cacheTest('an additive rebuild keeps serving preset extremes to a strict scan', async () => {
   // The universe still holds the previous version's rows, whose extremes are the current definition.
   state.baseRows = state.baseRows.map((row) => ({
     ...row,
@@ -719,7 +806,7 @@ test('an additive rebuild keeps serving preset extremes to a strict scan', async
   assert.equal(result.coverage.localSeries.complete, true);
 });
 
-test('a deletion falls back to a full read without paying for a delta first', async () => {
+cacheTest('a deletion falls back to a full read without paying for a delta first', async () => {
   const db = fakeDb(state);
   await runScan(db, query(), OPTIONS);
   state.baseRows = [baseRow('AAPL')];
@@ -731,7 +818,7 @@ test('a deletion falls back to a full read without paying for a delta first', as
   assert.equal(state.baseLoads, 2);
 });
 
-test('a fundamentals deletion is never patched over by a metrics delta', async () => {
+cacheTest('a fundamentals deletion is never patched over by a metrics delta', async (bySource) => {
   // AAPL's metrics predate the watermark, so the inclusive delta bound cannot re-read it: a patch
   // would serve the AAPL row held in the cache, and the row assertion below would see it.
   state.baseRows = state.baseRows.map((row) =>
@@ -757,12 +844,323 @@ test('a fundamentals deletion is never patched over by a metrics delta', async (
   state.metricsWatermark = '2026-01-02T00:00:00.000Z';
 
   const after = await runScan(db, marketCapFilter, { ...OPTIONS, strict: true });
-  assert.equal(state.deltaLoads, 0, 'a changed fundamentals set must not be answered by a delta');
+  // The joined read refuses the delta outright. By source, the delta patches MSFT's metrics and
+  // the fundamentals are re-read under their own moved stamp, and every row is re-joined to them --
+  // not only the delta's -- so AAPL loses the deleted fundamentals all the same.
+  assert.equal(state.deltaLoads, bySource ? 1 : 0, 'a changed fundamentals set must not be answered by a delta alone');
+  if (bySource) assert.equal(state.fundamentalsLoads, 2);
   assert.deepEqual(
     after.rows.map((row) => row.symbol),
     ['MSFT'],
     'the pruned symbol no longer matches on fundamentals it does not have',
   );
+});
+
+cacheTest('a patch reads from the held stamp, so a row written between two refreshes is not skipped', async () => {
+  const db = fakeDb(state);
+  await runScan(db, query(), OPTIONS);
+  // Two batches land before the next refresh: AAPL at T2, MSFT at T3. The refresh sees only T3 as
+  // the current stamp; a delta from there would miss AAPL and still match the row count.
+  state.baseRows = state.baseRows.map((row) =>
+    row.symbol === 'AAPL'
+      ? { ...row, close: 222, updated_at: '2026-01-02T00:00:00.000Z' }
+      : { ...row, close: 333, updated_at: '2026-01-03T00:00:00.000Z' },
+  );
+  state.metricsWatermark = '2026-01-03T00:00:00.000Z';
+  const after = await runScan(db, query({ limit: 0 }), { ...OPTIONS, strict: true });
+  assert.equal(state.deltaLoads, 1, 'patched');
+  assert.deepEqual(
+    after.rows.map((row) => [row.symbol, row.price]).sort(),
+    [['AAPL', 222], ['MSFT', 333]],
+  );
+});
+
+cacheTest('a delete and an insert that keep the count are read in full, not patched', async () => {
+  const db = fakeDb(state);
+  await runScan(db, query(), OPTIONS);
+  // MSFT is deleted and NVDA inserted between refreshes: the count stays 2. A delta returns NVDA
+  // but can never return the deleted MSFT, so only the merged size shows the held set is wrong.
+  state.baseRows = [
+    state.baseRows[0]!,
+    baseRow('NVDA', { updated_at: '2026-01-02T00:00:00.000Z' }),
+  ];
+  state.metricsWatermark = '2026-01-02T00:00:00.000Z';
+  const after = await runScan(db, query({ limit: 0 }), { ...OPTIONS, strict: true });
+  assert.equal(state.deltaLoads, 1, 'the delta was tried');
+  assert.equal(state.baseLoads - state.deltaLoads, 2, 'then the snapshot was read in full');
+  assert.deepEqual(after.rows.map((row) => row.symbol).sort(), ['AAPL', 'NVDA']);
+});
+
+test('by source: a refresh that fails after patching leaves the held entry as it was', async () => {
+  const db = fakeDb(state);
+  await runScan(db, query(), OPTIONS);
+  // The entry a concurrent scan would be answered from, the same object the cache holds.
+  const held = await loadBaseRowsCached(db, 'stocks', false);
+  const snapshot = (entry: typeof held) => ({
+    metrics: [...(entry.metricsRows ?? new Map()).values()].map((row) => [row.symbol, row.price, row.algoVersion]),
+    rows: entry.rows.map((row) => [row.symbol, row.price]),
+    upgrading: entry.upgrading,
+    upgradingSymbols: [...entry.upgradingSymbols],
+  });
+  const before = snapshot(held);
+  assert.deepEqual(before.upgradingSymbols, []);
+
+  // One refresh patches MSFT (rewritten at an older version, so it joins the upgrading set) and
+  // then fails on the fundamentals read that the same refresh needs.
+  state.baseRows = state.baseRows.map((row) =>
+    row.symbol === 'MSFT'
+      ? { ...row, close: 555, algo_version: 'scanner-v4', updated_at: '2026-01-02T00:00:00.000Z' }
+      : row,
+  );
+  state.metricsWatermark = '2026-01-02T00:00:00.000Z';
+  state.fundamentalsWatermark = '2026-01-02T00:00:00.000Z';
+  state.failFundamentalsLoad = new Error('fundamentals read failed');
+  await assert.rejects(
+    () => runScan(db, query(), { ...OPTIONS, strict: true }),
+    /fundamentals read failed/,
+  );
+  assert.equal(state.deltaLoads, 1, 'the patch ran before the failure');
+  assert.deepEqual(snapshot(held), before);
+});
+
+/** Base-row statements issued so far, by kind. */
+const loadCounts = () => ({
+  metrics: state.baseLoads - state.legacyLoads,
+  delta: state.deltaLoads,
+  fundamentals: state.fundamentalsLoads,
+  directory: state.directoryLoads,
+  legacy: state.legacyLoads,
+});
+
+test('by source: a fundamentals-only move reads the fundamentals and no snapshot row', async () => {
+  const db = fakeDb(state);
+  await runScan(db, query(), OPTIONS);
+  assert.deepEqual(loadCounts(), { metrics: 1, delta: 0, fundamentals: 1, directory: 1, legacy: 0 });
+
+  state.fundamentalsWatermark = '2026-01-02T00:00:00.000Z';
+  state.baseRows = state.baseRows.map((row) =>
+    row.symbol === 'AAPL'
+      ? { ...row, sector: 'Electronic Technology', fundamental_values: { marketCap: 5_000_000 } }
+      : row,
+  );
+  const after = await runScan(db, query({ limit: 0 }), { ...OPTIONS, strict: true });
+  assert.deepEqual(loadCounts(), { metrics: 1, delta: 0, fundamentals: 2, directory: 1, legacy: 0 });
+  const aapl = after.rows.find((row) => row.symbol === 'AAPL');
+  assert.equal(aapl?.marketCap, 5_000_000, 'the re-read fundamentals are the ones served');
+  assert.equal(aapl?.sector, 'Electronic Technology');
+});
+
+test('by source: a directory-only move reads the directory and no snapshot row', async () => {
+  // A fund: no fundamentals market, so the directory exchange is its market.
+  state.baseRows = state.baseRows.map((row) => (row.symbol === 'AAPL' ? { ...row, market: '' } : row));
+  const db = fakeDb(state);
+  const before = await runScan(db, query({ limit: 0 }), OPTIONS);
+  assert.equal(before.rows.find((row) => row.symbol === 'AAPL')?.market, '');
+
+  state.directoryExchanges = { AAPL: 'NYSE Arca' };
+  state.directoryWatermark = '2026-01-02T00:00:00.000Z';
+  const after = await runScan(db, query({ limit: 0 }), { ...OPTIONS, strict: true });
+  assert.deepEqual(loadCounts(), { metrics: 1, delta: 0, fundamentals: 1, directory: 2, legacy: 0 });
+  assert.equal(after.rows.find((row) => row.symbol === 'AAPL')?.market, 'NYSE Arca');
+  assert.equal(after.rows.find((row) => row.symbol === 'MSFT')?.market, 'NASDAQ');
+});
+
+test('by source: a metrics move reads the delta and neither joined source', async () => {
+  const db = fakeDb(state);
+  await runScan(db, query(), OPTIONS);
+  state.baseRows = state.baseRows.map((row) =>
+    row.symbol === 'MSFT' ? { ...row, close: 555, updated_at: '2026-01-02T00:00:00.000Z' } : row,
+  );
+  state.metricsWatermark = '2026-01-02T00:00:00.000Z';
+  const after = await runScan(db, query({ limit: 0 }), { ...OPTIONS, strict: true });
+  assert.deepEqual(loadCounts(), { metrics: 2, delta: 1, fundamentals: 1, directory: 1, legacy: 0 });
+  assert.equal(after.rows.find((row) => row.symbol === 'MSFT')?.price, 555);
+  assert.equal(after.rows.find((row) => row.symbol === 'MSFT')?.marketCap, 1_000_000, 'still joined');
+  assert.equal(after.rows.find((row) => row.symbol === 'AAPL')?.price, 100);
+});
+
+test('by source: a metrics delete reads the whole snapshot again', async () => {
+  const db = fakeDb(state);
+  await runScan(db, query(), OPTIONS);
+  state.baseRows = [baseRow('AAPL')];
+  state.metricsCount = 1;
+  const after = await runScan(db, query(), OPTIONS);
+  assert.equal(after.total, 1);
+  assert.deepEqual(loadCounts(), { metrics: 2, delta: 0, fundamentals: 1, directory: 1, legacy: 0 });
+});
+
+test('with SCANNER_BASE_ROWS_BY_SOURCE=0 a scan issues the joined statement only', async () => {
+  config.baseRowsBySource = false;
+  const db = fakeDb(state);
+  await runScan(db, query(), OPTIONS);
+  state.fundamentalsWatermark = '2026-01-02T00:00:00.000Z';
+  await runScan(db, query(), { ...OPTIONS, strict: true });
+  assert.deepEqual(loadCounts(), { metrics: 0, delta: 0, fundamentals: 0, directory: 0, legacy: 2 });
+});
+
+test('by source: both venues share one fundamentals read, and only stocks read the directory', async () => {
+  const db = fakeDb(state);
+  const indices = { ...OPTIONS, venue: 'indices' as const };
+  await Promise.all([runScan(db, query(), OPTIONS), runScan(db, query(), indices)]);
+  assert.deepEqual(loadCounts(), { metrics: 2, delta: 0, fundamentals: 1, directory: 1, legacy: 0 });
+
+  state.fundamentalsWatermark = '2026-01-02T00:00:00.000Z';
+  await Promise.all([
+    runScan(db, query(), { ...OPTIONS, strict: true }),
+    runScan(db, query(), { ...indices, strict: true }),
+  ]);
+  assert.deepEqual(loadCounts(), { metrics: 2, delta: 0, fundamentals: 2, directory: 1, legacy: 0 });
+});
+
+test('by source: a failed fundamentals read keeps the held rows and is retried', async () => {
+  const db = fakeDb(state);
+  const marketCapFilter = query({
+    limit: 0,
+    fieldFilters: [{ field: 'marketCap', operator: 'gt', value: '0' }],
+  });
+  await runScan(db, marketCapFilter, OPTIONS);
+  state.fundamentalsWatermark = '2026-01-02T00:00:00.000Z';
+  state.baseRows = state.baseRows.map((row) =>
+    row.symbol === 'AAPL' ? { ...row, fundamental_values: null } : row,
+  );
+  state.failFundamentalsLoad = new Error('fundamentals read failed');
+  await assert.rejects(
+    () => runScan(db, marketCapFilter, { ...OPTIONS, strict: true }),
+    /fundamentals read failed/,
+  );
+  // The held entry is the one read before the move: an interactive scan may still answer from it.
+  const held = await runScan(db, marketCapFilter, OPTIONS);
+  assert.equal(held.total, 2);
+
+  state.failFundamentalsLoad = undefined;
+  const fundamentalsBefore = state.fundamentalsLoads;
+  const after = await runScan(db, marketCapFilter, { ...OPTIONS, strict: true });
+  assert.equal(state.fundamentalsLoads, fundamentalsBefore + 1, 'a failed read is not held');
+  assert.deepEqual(
+    after.rows.map((row) => row.symbol),
+    ['MSFT'],
+  );
+});
+
+/** Collects `console.warn` lines for the length of `body`. */
+const withWarnings = async (body: (warnings: string[]) => Promise<void>): Promise<void> => {
+  const warnings: string[] = [];
+  const original = console.warn;
+  console.warn = (...args: unknown[]) => {
+    warnings.push(args.map(String).join(' '));
+  };
+  try {
+    await body(warnings);
+  } finally {
+    console.warn = original;
+  }
+};
+
+const settle = async (done: () => boolean): Promise<void> => {
+  for (let turn = 0; turn < 100 && !done(); turn += 1) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.ok(done(), 'settled');
+};
+
+test('by source: a fundamentals read for an older stamp is waited out, never shared', { timeout: 5_000 }, async () => {
+  const db = fakeDb(state);
+  const indices = { ...OPTIONS, venue: 'indices' as const };
+  const marketCaps = (rows: Array<{ symbol: string; marketCap?: number }>) =>
+    rows.map((row) => [row.symbol, row.marketCap]);
+  await runScan(db, query(), OPTIONS);
+  await runScan(db, query(), indices);
+  assert.equal(state.fundamentalsLoads, 1, 'both venues share the first read');
+
+  let release = (): void => {};
+  state.holdBaseLoad = new Promise<void>((resolve) => {
+    release = () => resolve();
+  });
+  try {
+    state.fundamentalsWatermark = '2026-01-02T00:00:00.000Z';
+    const stocks = runScan(db, query({ limit: 0 }), { ...OPTIONS, strict: true });
+    await settle(() => state.fundamentalsLoads === 2);
+
+    // A second refresh lands while the first read is held. The indices scan read the newer stamp,
+    // so the read in flight, started for the older one, is not proof of its rows.
+    state.fundamentalsWatermark = '2026-01-03T00:00:00.000Z';
+    state.baseRows = state.baseRows.map((row) => ({ ...row, fundamental_values: { marketCap: 7 } }));
+    const later = runScan(db, query({ limit: 0, assetGroups: ['indices'] }), { ...indices, strict: true });
+    for (let turn = 0; turn < 10; turn += 1) await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(state.fundamentalsLoads, 2, 'one read at a time');
+
+    release();
+    state.holdBaseLoad = undefined;
+    await stocks;
+    const indexRows = await later;
+    assert.equal(state.fundamentalsLoads, 3, 'the newer stamp read its own rows after the first');
+    assert.deepEqual(marketCaps(indexRows.rows), [['AAPL', 7], ['MSFT', 7]]);
+  } finally {
+    release();
+    state.holdBaseLoad = undefined;
+  }
+});
+
+test('by source: the shadow compares the joined read with the composed rows', async () => {
+  config.baseRowsShadowEvery = 1;
+  await withWarnings(async (warnings) => {
+    const db = fakeDb(state);
+    await runScan(db, query(), OPTIONS);
+    await settle(() => warnings.some((line) => line.includes('base-row source shadow')));
+    assert.equal(state.legacyLoads, 1);
+    assert.deepEqual(warnings, ['[scanner] base-row source shadow: 0 of 2 rows differ']);
+
+    // A mapping the composed path got wrong is counted and named.
+    state.legacyRowOverride = (row) => (row.symbol === 'AAPL' ? { ...row, close: 1 } : row);
+    state.fundamentalsWatermark = '2026-01-02T00:00:00.000Z';
+    await runScan(db, query(), { ...OPTIONS, strict: true });
+    await settle(() => warnings.length === 2);
+    assert.equal(
+      warnings[1],
+      '[scanner] base-row source shadow: 1 of 2 rows differ {"venue":"stocks","symbols":["AAPL"]}',
+    );
+  });
+});
+
+test('by source: a scan never waits on the shadow, and one shadow runs at a time', { timeout: 5_000 }, async () => {
+  config.baseRowsShadowEvery = 1;
+  let release = (): void => {};
+  state.holdLegacyLoad = new Promise<void>((resolve) => {
+    release = () => resolve();
+  });
+  await withWarnings(async (warnings) => {
+    try {
+      const db = fakeDb(state);
+      await runScan(db, query(), { ...OPTIONS, strict: true });
+      await settle(() => state.legacyLoads === 1);
+      state.fundamentalsWatermark = '2026-01-02T00:00:00.000Z';
+      const result = await runScan(db, query(), { ...OPTIONS, strict: true });
+      assert.equal(result.total, 2, 'answered while the shadow read is held');
+      assert.equal(state.fundamentalsLoads, 2);
+      assert.equal(state.legacyLoads, 1, 'no second shadow while one runs');
+    } finally {
+      release();
+      state.holdLegacyLoad = undefined;
+    }
+    await settle(() => warnings.length === 1);
+    assert.deepEqual(warnings, ['[scanner] base-row source shadow: 0 of 2 rows differ']);
+  });
+});
+
+test('by source: the shadow cadence counts refreshes that read fundamentals', async () => {
+  config.baseRowsShadowEvery = 2;
+  await withWarnings(async () => {
+    const db = fakeDb(state);
+    await runScan(db, query(), OPTIONS);
+    // A metrics move reads no fundamentals, so it does not count.
+    advanceSnapshot(state, '2026-01-02T00:00:00.000Z');
+    await runScan(db, query(), { ...OPTIONS, strict: true });
+    await settle(() => true);
+    assert.equal(state.legacyLoads, 0);
+    state.fundamentalsWatermark = '2026-01-03T00:00:00.000Z';
+    await runScan(db, query(), { ...OPTIONS, strict: true });
+    await settle(() => state.legacyLoads === 1);
+  });
 });
 
 test('filters, sorting and paging come from the app own evaluator', async () => {
@@ -2739,4 +3137,125 @@ test('the rebuilding notice counts the rows the scan can answer from', async () 
       warning.includes('2 symbols are available and 12000 are awaiting snapshots'),
     ),
   );
+});
+
+test('with the source revisions off, the identity reads the tables with the old statement', async () => {
+  config.sourceRevisionsEnabled = false;
+  config.sourceRevisionShadowEvery = 1;
+  const statements: string[] = [];
+  const db = {
+    query: async (text: string) => {
+      statements.push(text);
+      return {
+        rows: [{
+          metrics_count: 2,
+          metrics_watermark: 'm1',
+          missing_snapshots: 0,
+          fundamentals_count: 3,
+          fundamentals_watermark: 'f1',
+          directory_count: 4,
+          directory_watermark: 'd1',
+        }],
+      };
+    },
+  } as never;
+  const identity = await readWatermark(db, 'stocks', '1d');
+  // The statement before migration 061, byte for byte, so `pg_stat_statements` files a rollback
+  // under the queryid it had.
+  assert.deepEqual(statements, [
+    `select
+       (select count(*)::int from public.scanner_metrics
+         where venue = $1 and interval = $2) as metrics_count,
+       (select max(updated_at)::text from public.scanner_metrics
+         where venue = $1 and interval = $2) as metrics_watermark,
+       ${MISSING_SNAPSHOTS_SQL} as missing_snapshots,
+       (select count(*)::int from public.scanner_fundamentals) as fundamentals_count,
+       (select max(fetched_at)::text from public.scanner_fundamentals) as fundamentals_watermark,
+       (select count(*)::int from public.symbol_directory) as directory_count,
+       (select max(fetched_at)::text from public.symbol_directory) as directory_watermark`,
+  ]);
+  assert.equal(identity.joinedWatermark, 'f1|3|d1|4');
+  assert.equal(identity.watermark, 'm1|2|0|f1|3|d1|4');
+});
+
+test('with the source revisions on, the identity reads only the two revision rows', async () => {
+  const statements: string[] = [];
+  const db = {
+    query: async (text: string) => {
+      statements.push(text);
+      return {
+        rows: [{
+          metrics_count: 2,
+          metrics_watermark: 'm1',
+          missing_snapshots: 0,
+          fundamentals_revision: '7',
+          directory_revision: null,
+        }],
+      };
+    },
+  } as never;
+  const identity = await readWatermark(db, 'stocks', '1d');
+  assert.equal(statements.length, 1);
+  assert.match(statements[0], /from public\.scanner_source_revisions/);
+  assert.doesNotMatch(statements[0], /fetched_at|from public\.scanner_fundamentals|from public\.symbol_directory/);
+  // A missing revision row reads as '-' and turns into a number on the next write.
+  assert.equal(identity.joinedWatermark, 'r7|r-');
+  assert.equal(identity.membership, '2|0');
+});
+
+test('the shadow read warns only when the tables moved and the revisions did not', async () => {
+  config.sourceRevisionShadowEvery = 2;
+  let row: Record<string, unknown> = {
+    metrics_count: 2,
+    metrics_watermark: 'm1',
+    missing_snapshots: 0,
+    fundamentals_revision: '1',
+    directory_revision: '1',
+    fundamentals_count: 3,
+    fundamentals_watermark: 'f1',
+    directory_count: 4,
+    directory_watermark: 'd1',
+  };
+  const statements: string[] = [];
+  const db = {
+    query: async (text: string) => {
+      statements.push(text);
+      return { rows: [row] };
+    },
+  } as never;
+  const warnings: string[] = [];
+  const originalWarn = console.warn;
+  console.warn = (message: string) => warnings.push(message);
+  try {
+    const read = () => readWatermark(db, 'stocks', '1d');
+    const shadowed = () => statements.at(-1)?.includes('max(fetched_at)') ?? false;
+
+    await read();
+    assert.equal(shadowed(), false, 'the first read is not a shadow read');
+    const first = await read();
+    assert.equal(shadowed(), true, 'every second read is');
+    assert.equal(first.joinedWatermark, 'r1|r1', 'a shadow read still returns the revisions');
+    assert.deepEqual(warnings, [], 'the first sample has nothing to compare with');
+
+    // Both moved: a write the triggers counted.
+    row = { ...row, fundamentals_revision: '2', fundamentals_watermark: 'f2' };
+    await read();
+    await read();
+    assert.deepEqual(warnings, []);
+
+    // Only a revision moved: allowed, a revision may move more often than the stamps.
+    row = { ...row, directory_revision: '2' };
+    await read();
+    await read();
+    assert.deepEqual(warnings, []);
+
+    // Only the tables moved: a write the triggers missed.
+    row = { ...row, directory_count: 5 };
+    await read();
+    await read();
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /^\[scanner\] source revision missed a change /);
+  } finally {
+    console.warn = originalWarn;
+  }
 });

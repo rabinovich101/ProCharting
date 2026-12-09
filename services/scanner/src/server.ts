@@ -304,9 +304,23 @@ export const createServer = (db: Db, options: ServerOptions): http.Server<typeof
       const coverage = await read((client) =>
         selectSnapshotCoverage(client, venue, SCANNER_ALGO_VERSION),
       );
-      const trendlines = await read((client) => selectTrendlineSweepCoverage(client, venue));
-      const volumeZones = await read((client) => selectVolumeZoneSweepCoverage(client, venue));
-      const indicatorSignals = await read((client) => selectProScriptSweepCoverage(client, venue));
+      // Each interval's row count and newest write, read before the registries: the identity the
+      // ready-marker tallies are checked against, so an unchanged interval costs no statement.
+      const snapshot = new Map(
+        coverage.map((row) => [
+          row.interval,
+          { symbols: row.symbols, newestUpdate: row.newestUpdate },
+        ]),
+      );
+      const trendlines = await read((client) =>
+        selectTrendlineSweepCoverage(client, venue, snapshot),
+      );
+      const volumeZones = await read((client) =>
+        selectVolumeZoneSweepCoverage(client, venue, snapshot),
+      );
+      const indicatorSignals = await read((client) =>
+        selectProScriptSweepCoverage(client, venue, snapshot),
+      );
       return json(res, 200, {
         venue,
         algoVersion: SCANNER_ALGO_VERSION,

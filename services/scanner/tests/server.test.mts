@@ -4,8 +4,12 @@ import type { AddressInfo } from 'node:net';
 
 import {
   DEFAULT_SCANNER_FILTERS,
+  normalizeAutomaticTrendLineOptions,
   SCANNER_ALGO_VERSION,
+  SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
+  scannerTrendlineReadyColumn,
 } from '../../../packages/scanner-core/src/index.ts';
+import { clearReadyMarkerTallies } from '../src/ready-marker-tally.ts';
 import { clearScannerRowCache } from '../src/scan.ts';
 import { createServer } from '../src/server.ts';
 import { clearScannerRefineCache } from '../src/refine.ts';
@@ -126,7 +130,14 @@ const db = withClients({
         ],
       };
     }
-    if (text.includes('scanner_fundamentals as fundamentals')) {
+    // The joined base-row read, and the by-source reads (`SCANNER_BASE_ROWS_BY_SOURCE`), which take
+    // the columns they need from the same row.
+    if (
+      text.includes('scanner_fundamentals as fundamentals') ||
+      text.includes('metrics.values as metric_values') ||
+      text.includes('values as fundamental_values') ||
+      text === 'select symbol, exchange from public.symbol_directory'
+    ) {
       if (baseLoadGate) await baseLoadGate;
       return {
         rows: [
@@ -475,6 +486,61 @@ test('coverage reports what each registered trend-line set actually reached', as
   assert.ok(Array.isArray(body.trendlines), 'a filter matching nobody must be a number somewhere');
 });
 
+test('coverage hands the identity of each interval to the ready-marker tallies', async (t) => {
+  // The probe asks every 75 s. Between two asks with no snapshot write the interval's row count and
+  // newest `updated_at` are unchanged, so the second ask must not read `scanner_metrics` values.
+  clearReadyMarkerTallies();
+  t.after(clearReadyMarkerTallies);
+  const readyColumn = scannerTrendlineReadyColumn(
+    SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
+    normalizeAutomaticTrendLineOptions({}),
+  );
+  const tallyReads: unknown[][] = [];
+  const query = async (sql: string, params: unknown[] = []) => {
+    if (sql.includes('scanner_trendline_settings')) {
+      return {
+        rows: [{
+          interval: '1d', signature: '', options: normalizeAutomaticTrendLineOptions({}),
+          swept_at: '2026-12-08 09:00:00+00',
+        }],
+      };
+    }
+    if (sql.includes('jsonb_object_keys')) {
+      tallyReads.push(params);
+      return { rows: [{ symbol: 'AAPL', ready: [readyColumn] }, { symbol: 'MSFT', ready: [] }] };
+    }
+    if (sql.includes('as newest_update')) {
+      return {
+        rows: [{
+          interval: '1d', symbols: 2, as_of: 1, at_as_of: 2, stale_version: 0,
+          oldest_update: '2026-12-08 09:00:00.000001+00',
+          newest_update: '2026-12-08 10:00:00.123456+00',
+        }],
+      };
+    }
+    return { rows: [] };
+  };
+  const server = createServer(withClients({ query }) as never, OPTIONS as never);
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  try {
+    const { port } = server.address() as AddressInfo;
+    const ask = async () =>
+      (await (await fetch(`http://127.0.0.1:${port}/coverage?venue=stocks`)).json()) as Record<string, any>;
+    const first = await ask();
+    assert.equal(first.coverage[0].newestUpdate, '2026-12-08 10:00:00.123456+00');
+    assert.deepEqual(
+      first.trendlines.map((set: Record<string, unknown>) => [set.interval, set.symbols, set.missing]),
+      [['1d', 2, 1]],
+    );
+    assert.equal(tallyReads.length, 1, 'the first ask reads the interval once');
+    const second = await ask();
+    assert.deepEqual(second.trendlines, first.trendlines);
+    assert.equal(tallyReads.length, 1, 'an unchanged interval is not read again');
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
 test('coverage rejects an unknown venue', async () => {
   assert.equal((await fetch(`${base}/coverage?venue=crypto`)).status, 400);
   assert.equal((await fetch(`${base}/coverage?venue=stocks`)).status, 200);
@@ -550,7 +616,8 @@ test('a client that leaves releases its slot without cancelling the shared base-
   let freshnessReads = 0;
   const countingDb = {
     query: (text: string, params?: unknown[]) => {
-      if (text.includes('scanner_fundamentals as fundamentals')) baseReads += 1;
+      // The snapshot rows: the joined read, or the by-source metrics read.
+      if (text.includes('metrics.values as metric_values')) baseReads += 1;
       if (text.includes('last_status')) freshnessReads += 1;
       return (db as { query: (text: string, params?: unknown[]) => unknown }).query(text, params);
     },

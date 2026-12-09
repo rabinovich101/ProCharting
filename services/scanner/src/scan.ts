@@ -55,6 +55,7 @@ import {
   type VolumeZoneOptions,
 } from '../../../packages/scanner-core/src/index.ts';
 
+import { config } from './config.ts';
 import {
   countPendingTwoHourRows,
   selectFundamentalsFreshness,
@@ -70,7 +71,17 @@ import {
 } from './intervals.ts';
 import { refineScannerRows, type RefineCoverage } from './refine.ts';
 import { clearScannerCustomExtremeCache, enrichScannerCustomExtremes } from './price-extremes.ts';
-import { loadScannerBaseRows, loadScannerTechnicals, MISSING_SNAPSHOTS_SQL } from './rows.ts';
+import {
+  composeScannerRow,
+  loadScannerBaseRows,
+  loadScannerDirectoryExchanges,
+  loadScannerFundamentalsRows,
+  loadScannerMetricsRows,
+  loadScannerTechnicals,
+  MISSING_SNAPSHOTS_SQL,
+  type FundamentalsBaseRow,
+  type MetricsBaseRow,
+} from './rows.ts';
 import { waitUnlessAborted } from './wait-unless-aborted.ts';
 import { buildSupportDistanceDiagnostics } from './support-distance-diagnostics.ts';
 import {
@@ -181,6 +192,17 @@ interface BaseRowsCacheEntry {
    * this old, which is what `BASE_ROWS_MAX_STALE_MS` bounds.
    */
   confirmedAt: number;
+  /*
+   * The parts the by-source path (`SCANNER_BASE_ROWS_BY_SOURCE`) composed `rows` from. Absent on an
+   * entry the single joined read built, which that path then treats as holding no metrics part.
+   */
+  /** The snapshot part of `rows`, in the same order, keyed by symbol. */
+  metricsRows?: Map<string, MetricsBaseRow>;
+  /** `metricsWatermark|membership` at the read: equal means the snapshot part is current. */
+  metricsIdentity?: string;
+  /** The fundamentals and directory stamps the rows were composed at. */
+  fundamentalsStamp?: string;
+  directoryStamp?: string;
 }
 
 /**
@@ -236,6 +258,9 @@ export interface SnapshotWatermark {
    * a patch refuses when they move. They never add or remove a row.
    */
   joinedWatermark: string;
+  /** The two halves of `joinedWatermark`, which the by-source path holds and reloads apart. */
+  fundamentalsStamp: string;
+  directoryStamp: string;
   metricsWatermark: string | null;
   /** `scanner_metrics` alone, which is what a patched row set must be provably equal to. */
   metricsCount: number;
@@ -243,20 +268,97 @@ export interface SnapshotWatermark {
   readAt: number;
 }
 
+/** The statement's first three columns, which every variant shares. */
+const watermarkStatement = (joinedColumns: string): string => `select
+       (select count(*)::int from public.scanner_metrics
+         where venue = $1 and interval = $2) as metrics_count,
+       (select max(updated_at)::text from public.scanner_metrics
+         where venue = $1 and interval = $2) as metrics_watermark,
+       ${MISSING_SNAPSHOTS_SQL} as missing_snapshots,
+       ${joinedColumns}`;
+
+/** Two scans of unindexed columns on every call (about 52,000 block reads on 2026-12-08). */
+const TABLE_JOINED_COLUMNS = `(select count(*)::int from public.scanner_fundamentals) as fundamentals_count,
+       (select max(fetched_at)::text from public.scanner_fundamentals) as fundamentals_watermark,
+       (select count(*)::int from public.symbol_directory) as directory_count,
+       (select max(fetched_at)::text from public.symbol_directory) as directory_watermark`;
+
+/** Two primary-key reads of the rows migration 061's triggers bump. */
+const REVISION_JOINED_COLUMNS = `(select revision::text from public.scanner_source_revisions
+         where source = 'scanner_fundamentals') as fundamentals_revision,
+       (select revision::text from public.scanner_source_revisions
+         where source = 'symbol_directory') as directory_revision`;
+
+interface SourceRevisionSample {
+  fundamentalsRevision: string;
+  directoryRevision: string;
+  tableJoined: string;
+}
+
+/** Identity reads since the last shadow read, and that read's sample. Not per venue or interval:
+ * the joined tables are global. */
+let identityReadsSinceShadow = 0;
+let previousShadowSample: SourceRevisionSample | null = null;
+
+const clearSourceRevisionShadow = (): void => {
+  identityReadsSinceShadow = 0;
+  previousShadowSample = null;
+};
+
+const sourceRevisionShadowDue = (): boolean => {
+  const every = config.sourceRevisionShadowEvery;
+  if (every <= 0) return false;
+  identityReadsSinceShadow = (identityReadsSinceShadow + 1) % every;
+  return identityReadsSinceShadow === 0;
+};
+
+const stampValue = (value: unknown): string =>
+  value === null || value === undefined ? '-' : String(value);
+
+/**
+ * Compares this shadow read with the previous one. The table stamps moving while both revisions
+ * stayed put means a write the triggers did not count, and held rows would be served stale. The
+ * reverse (a revision moved, the table stamps did not) is not logged: a revision may move more often
+ * than the stamps, never less.
+ */
+const compareSourceRevisionShadow = (sample: SourceRevisionSample): void => {
+  const previous = previousShadowSample;
+  previousShadowSample = sample;
+  if (previous === null) return;
+  if (
+    previous.tableJoined !== sample.tableJoined &&
+    previous.fundamentalsRevision === sample.fundamentalsRevision &&
+    previous.directoryRevision === sample.directoryRevision
+  ) {
+    console.warn(
+      `[scanner] source revision missed a change ${JSON.stringify({ previous, current: sample })}`,
+    );
+  }
+};
+
 /**
  * Identity of the cached row set and its completeness. It covers every source of base values: the
  * snapshot supplies price and technicals, the fundamentals table classification and valuation, and
  * the symbol directory the market of a fund or receipt. A change to any of them changes what a scan
  * should return.
  *
- * The fundamentals refresh writes only changed rows, so `max(fetched_at)` stays put on a refresh
- * that changed nothing. The directory stamp moves on every 6-hourly refresh, changed or not, which
- * costs one full read per refresh. The metrics stamp is safe to patch from only because snapshot
+ * The fundamentals and directory part is two revision numbers that migration 061's statement-level
+ * triggers bump in the writer's own transaction: on any insert or delete, and on any update that
+ * moves a row's `fetched_at`. With `SCANNER_SOURCE_REVISIONS_ENABLED=0` it is the tables'
+ * `max(fetched_at)` and `count(*)` again, read with the statement used before the revisions.
+ * The fundamentals refresh writes only changed rows, so either form stays put on a refresh that
+ * changed nothing. The directory stamp moves on every 6-hourly refresh, changed or not, which costs
+ * one full read per refresh. The metrics stamp is safe to patch from only because snapshot
  * upserts run one at a time (`snapshot-worker.ts`), so its order is commit order. The queue
  * contributes its missing-snapshot count rather than `max(enqueued_at)`: the ingestion trigger
  * moves that stamp on every candle write, many times a minute during a session, while the count is
  * the only thing in a base row set the queue decides. Counts sit beside the stamps because a delete
  * moves a set without moving its maximum.
+ *
+ * Every `SCANNER_SOURCE_REVISION_SHADOW_EVERY`th read with the revisions on also reads the table
+ * stamps in the same statement, so both come from one snapshot, and logs
+ * `[scanner] source revision missed a change` when the tables moved since the previous shadow read
+ * and the revisions did not.
  *
  * Exported for the PostgreSQL suite that proves which writes move it; a scan never calls it directly.
  */
@@ -266,34 +368,43 @@ export const readWatermark = async (
   interval: string,
 ): Promise<SnapshotWatermark> => {
   const readAt = Date.now();
-  const result = await db.query(
-    `select
-       (select count(*)::int from public.scanner_metrics
-         where venue = $1 and interval = $2) as metrics_count,
-       (select max(updated_at)::text from public.scanner_metrics
-         where venue = $1 and interval = $2) as metrics_watermark,
-       ${MISSING_SNAPSHOTS_SQL} as missing_snapshots,
-       (select count(*)::int from public.scanner_fundamentals) as fundamentals_count,
-       (select max(fetched_at)::text from public.scanner_fundamentals) as fundamentals_watermark,
-       (select count(*)::int from public.symbol_directory) as directory_count,
-       (select max(fetched_at)::text from public.symbol_directory) as directory_watermark`,
-    [venue, interval, scannerCompatibleAlgoVersions(SCANNER_ALGO_VERSION)],
-  );
+  const revisions = config.sourceRevisionsEnabled;
+  const shadow = revisions && sourceRevisionShadowDue();
+  const joinedColumns = !revisions
+    ? TABLE_JOINED_COLUMNS
+    : shadow
+      ? `${REVISION_JOINED_COLUMNS},\n       ${TABLE_JOINED_COLUMNS}`
+      : REVISION_JOINED_COLUMNS;
+  const result = await db.query(watermarkStatement(joinedColumns), [
+    venue,
+    interval,
+    scannerCompatibleAlgoVersions(SCANNER_ALGO_VERSION),
+  ]);
   const row = (result.rows[0] ?? {}) as Record<string, unknown>;
-  const stamp = (value: unknown): string => (value === null || value === undefined ? '-' : String(value));
-  const membership = [row.metrics_count, row.missing_snapshots].map(stamp).join('|');
-  const joinedWatermark = [
-    row.fundamentals_watermark,
-    row.fundamentals_count,
-    row.directory_watermark,
-    row.directory_count,
-  ]
-    .map(stamp)
-    .join('|');
+  const membership = [row.metrics_count, row.missing_snapshots].map(stampValue).join('|');
+  const tableFundamentals = (): string =>
+    [row.fundamentals_watermark, row.fundamentals_count].map(stampValue).join('|');
+  const tableDirectory = (): string =>
+    [row.directory_watermark, row.directory_count].map(stampValue).join('|');
+  const tableJoined = (): string => `${tableFundamentals()}|${tableDirectory()}`;
+  const fundamentalsRevision = `r${stampValue(row.fundamentals_revision)}`;
+  const directoryRevision = `r${stampValue(row.directory_revision)}`;
+  if (shadow) {
+    compareSourceRevisionShadow({
+      fundamentalsRevision,
+      directoryRevision,
+      tableJoined: tableJoined(),
+    });
+  }
+  const fundamentalsStamp = revisions ? fundamentalsRevision : tableFundamentals();
+  const directoryStamp = revisions ? directoryRevision : tableDirectory();
+  const joinedWatermark = `${fundamentalsStamp}|${directoryStamp}`;
   return {
-    watermark: [stamp(row.metrics_watermark), membership, joinedWatermark].join('|'),
+    watermark: [stampValue(row.metrics_watermark), membership, joinedWatermark].join('|'),
     membership,
     joinedWatermark,
+    fundamentalsStamp,
+    directoryStamp,
     metricsWatermark:
       row.metrics_watermark === null || row.metrics_watermark === undefined
         ? null
@@ -372,6 +483,252 @@ const patchBaseRows = async (
   };
 };
 
+/*
+ * The by-source path (`SCANNER_BASE_ROWS_BY_SOURCE`, on by default). The joined read above re-reads
+ * every snapshot row whenever fundamentals or the directory move, because a delta keyed on
+ * `metrics.updated_at` cannot see them. The fundamentals refresh writes some row on nearly every
+ * minute of a session, so that was a full read of ~25,000 snapshot documents after most refreshes
+ * (1,180 in 3.4 days on 2026-12-08). Here each source is held under its own stamp and the rows are
+ * joined in process: a fundamentals move re-reads the fundamentals table, a directory move the
+ * directory, and a metrics move is still patched from its delta.
+ *
+ * Each part is read after the identity read that stamps it, so each is at least as new as its
+ * stamp, as for the joined read. The parts can come from reads taken moments apart; no base-row
+ * value depends on two tables agreeing at one instant.
+ */
+
+/** A source held under the stamp read before its rows, and the one read of it in flight. */
+interface SourceCache<T> {
+  held: { stamp: string; value: T } | null;
+  inFlight: { stamp: string; promise: Promise<T> } | null;
+}
+
+/** Shared by both venues: the tables are global. */
+const fundamentalsSource: SourceCache<Map<string, FundamentalsBaseRow>> = { held: null, inFlight: null };
+const directorySource: SourceCache<Map<string, string | null>> = { held: null, inFlight: null };
+const NO_EXCHANGES: ReadonlyMap<string, string | null> = new Map();
+
+const clearSourceCaches = (): void => {
+  for (const cache of [fundamentalsSource, directorySource] as Array<SourceCache<unknown>>) {
+    cache.held = null;
+    cache.inFlight = null;
+  }
+};
+
+/**
+ * The source at exactly `stamp`, and whether this call read it. A held value or a read in flight
+ * is reused only for an equal stamp; a read for another stamp is waited out first, so there is one
+ * read of each source at a time. A failed read stores nothing and rejects the caller's refresh.
+ */
+const loadSource = async <T>(
+  cache: SourceCache<T>,
+  stamp: string,
+  read: () => Promise<T>,
+): Promise<{ value: T; read: boolean }> => {
+  for (;;) {
+    if (cache.held?.stamp === stamp) return { value: cache.held.value, read: false };
+    const inFlight = cache.inFlight;
+    if (!inFlight) break;
+    if (inFlight.stamp === stamp) return { value: await inFlight.promise, read: false };
+    await inFlight.promise.catch(() => {});
+  }
+  const slot = { stamp, promise: read() };
+  cache.inFlight = slot;
+  try {
+    const value = await slot.promise;
+    // A reset while this read ran (`clearScannerRowCache`) must not be undone by it.
+    if (cache.inFlight === slot) cache.held = { stamp, value };
+    return { value, read: true };
+  } finally {
+    if (cache.inFlight === slot) cache.inFlight = null;
+  }
+};
+
+const metricsIdentityOf = (watermark: SnapshotWatermark): string =>
+  `${watermark.metricsWatermark ?? '-'}|${watermark.membership}`;
+
+interface MetricsPart {
+  rows: Map<string, MetricsBaseRow>;
+  upgradingSymbols: Set<string>;
+  missing: number;
+  asOf: number | null;
+  /** The rows a patch re-read, or null after a full read. */
+  delta: MetricsBaseRow[] | null;
+}
+
+/**
+ * `patchBaseRows` for the snapshot part, with every refusal kept except the joined-stamp one: the
+ * fundamentals and directory are re-joined from their own sources, so their move no longer stops
+ * a metrics patch. Works on copies, so the held entry a concurrent scan may be reading is never
+ * changed and a failed refresh leaves it whole.
+ */
+const patchMetricsRows = async (
+  db: Db,
+  venue: Venue,
+  heldRows: Map<string, MetricsBaseRow>,
+  cached: BaseRowsCacheEntry,
+  current: SnapshotWatermark,
+): Promise<MetricsPart | null> => {
+  if (cached.metricsWatermark === null) return null;
+  if (current.metricsCount < heldRows.size) return null;
+  const delta = await loadScannerMetricsRows(db, venue, SCANNER_ALGO_VERSION, cached.metricsWatermark);
+  if (delta.rows.length === 0) return null;
+
+  const merged = new Map(heldRows);
+  for (const row of delta.rows) merged.set(row.symbol, row);
+  if (merged.size !== current.metricsCount) return null;
+
+  const upgradingSymbols = new Set(cached.upgradingSymbols);
+  const behind = new Set(delta.upgradingSymbols);
+  for (const row of delta.rows) {
+    if (behind.has(row.symbol)) upgradingSymbols.add(row.symbol);
+    else upgradingSymbols.delete(row.symbol);
+  }
+  return {
+    rows: merged,
+    upgradingSymbols,
+    missing: delta.missing,
+    asOf:
+      delta.asOf !== null && (cached.asOf === null || delta.asOf > cached.asOf)
+        ? delta.asOf
+        : cached.asOf,
+    delta: delta.rows,
+  };
+};
+
+const refreshBaseRowsBySource = async (
+  db: Db,
+  venue: Venue,
+  current: SnapshotWatermark,
+  cached?: BaseRowsCacheEntry,
+): Promise<{ entry: BaseRowsCacheEntry; fundamentalsRead: boolean }> => {
+  const heldRows = cached?.metricsRows;
+  const metricsIdentity = metricsIdentityOf(current);
+  let metrics: MetricsPart | null = null;
+  if (cached && heldRows) {
+    metrics =
+      cached.metricsIdentity === metricsIdentity
+        ? {
+            rows: heldRows,
+            upgradingSymbols: cached.upgradingSymbols,
+            missing: cached.missing,
+            asOf: cached.asOf,
+            delta: [],
+          }
+        : await patchMetricsRows(db, venue, heldRows, cached, current);
+  }
+  if (!metrics) {
+    const loaded = await loadScannerMetricsRows(db, venue, SCANNER_ALGO_VERSION);
+    metrics = {
+      rows: new Map(loaded.rows.map((row) => [row.symbol, row])),
+      upgradingSymbols: new Set(loaded.upgradingSymbols),
+      missing: loaded.missing,
+      asOf: loaded.asOf,
+      delta: null,
+    };
+  }
+
+  // One read after another, so a refresh never holds more than one pool connection.
+  const fundamentals = await loadSource(fundamentalsSource, current.fundamentalsStamp, () =>
+    loadScannerFundamentalsRows(db),
+  );
+  const exchanges =
+    venue === 'stocks'
+      ? (
+          await loadSource(directorySource, current.directoryStamp, () =>
+            loadScannerDirectoryExchanges(db),
+          )
+        ).value
+      : NO_EXCHANGES;
+  const compose = (row: MetricsBaseRow): ScannerRow =>
+    composeScannerRow(venue, row, fundamentals.value.get(row.symbol), exchanges.get(row.symbol));
+
+  // Only the re-read symbols need composing when the other two sources are where the held rows
+  // were composed at. Any other case composes every row: a moved fundamentals or directory stamp
+  // changes rows the delta never returned.
+  let rows: ScannerRow[];
+  if (
+    cached &&
+    heldRows &&
+    metrics.delta !== null &&
+    cached.fundamentalsStamp === current.fundamentalsStamp &&
+    cached.directoryStamp === current.directoryStamp
+  ) {
+    const bySymbol = new Map(cached.rows.map((row) => [row.symbol, row]));
+    for (const row of metrics.delta) bySymbol.set(row.symbol, compose(row));
+    rows = [...bySymbol.values()];
+  } else {
+    rows = [...metrics.rows.values()].map(compose);
+  }
+
+  return {
+    entry: {
+      watermark: current.watermark,
+      membership: current.membership,
+      rows,
+      asOf: metrics.asOf,
+      upgrading: metrics.upgradingSymbols.size,
+      upgradingSymbols: metrics.upgradingSymbols,
+      missing: metrics.missing,
+      joinedWatermark: current.joinedWatermark,
+      metricsWatermark: current.metricsWatermark,
+      confirmedAt: current.readAt,
+      metricsRows: metrics.rows,
+      metricsIdentity,
+      fundamentalsStamp: current.fundamentalsStamp,
+      directoryStamp: current.directoryStamp,
+    },
+    fundamentalsRead: fundamentals.read,
+  };
+};
+
+/** By-source refreshes that read fundamentals since the last shadow comparison, and that one in flight. */
+let fundamentalsReadsSinceShadow = 0;
+let baseRowsShadow: Promise<void> | null = null;
+
+const baseRowsShadowDue = (): boolean => {
+  const every = config.baseRowsShadowEvery;
+  if (every <= 0) return false;
+  fundamentalsReadsSinceShadow = (fundamentalsReadsSinceShadow + 1) % every;
+  return fundamentalsReadsSinceShadow === 0;
+};
+
+/**
+ * Runs the joined read and logs how many of its rows differ from the composed `entry`. Started after
+ * the refresh has stored and returned the entry, never awaited by a scan, one at a time, and it
+ * changes nothing a scan returns. A write landing between the two reads explains a small count; a
+ * mapping defect shows as a large one.
+ */
+const startBaseRowsShadow = (db: Db, venue: Venue, entry: BaseRowsCacheEntry): void => {
+  if (baseRowsShadow) return;
+  const run = (async (): Promise<void> => {
+    const legacy = await loadScannerBaseRows(db, venue, SCANNER_ALGO_VERSION);
+    const composed = new Map(entry.rows.map((row) => [row.symbol, row]));
+    const joined = new Map(legacy.rows.map((row) => [row.symbol, row]));
+    const symbols = new Set([...composed.keys(), ...joined.keys()]);
+    const differing: string[] = [];
+    for (const symbol of symbols) {
+      const left = composed.get(symbol);
+      const right = joined.get(symbol);
+      if (!left || !right || JSON.stringify(left) !== JSON.stringify(right)) differing.push(symbol);
+    }
+    console.warn(
+      `[scanner] base-row source shadow: ${differing.length} of ${symbols.size} rows differ` +
+        (differing.length > 0 ? ` ${JSON.stringify({ venue, symbols: differing.slice(0, 3) })}` : ''),
+    );
+  })();
+  baseRowsShadow = run;
+  void run
+    .catch((error: unknown) => {
+      console.warn(
+        `[scanner] base-row source shadow failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    })
+    .finally(() => {
+      if (baseRowsShadow === run) baseRowsShadow = null;
+    });
+};
+
 const refreshBaseRows = (
   db: Db,
   venue: Venue,
@@ -381,7 +738,14 @@ const refreshBaseRows = (
 ): Promise<BaseRowsCacheEntry> => {
   const existing = inFlightBaseRows.get(key);
   if (existing) return existing;
+  let shadowDue = false;
   const work = (async (): Promise<BaseRowsCacheEntry> => {
+    if (config.baseRowsBySource) {
+      const refreshed = await refreshBaseRowsBySource(db, venue, current, cached);
+      shadowDue = refreshed.fundamentalsRead && baseRowsShadowDue();
+      baseRowsCache.set(key, refreshed.entry);
+      return refreshed.entry;
+    }
     const patched = cached ? await patchBaseRows(db, venue, cached, current) : null;
     if (patched) {
       baseRowsCache.set(key, patched);
@@ -411,6 +775,12 @@ const refreshBaseRows = (
     .finally(() => {
       if (inFlightBaseRows.get(key) === work) inFlightBaseRows.delete(key);
     });
+  void work.then(
+    (entry) => {
+      if (shadowDue) startBaseRowsShadow(db, venue, entry);
+    },
+    () => {},
+  );
   return work;
 };
 
@@ -418,8 +788,11 @@ const refreshBaseRows = (
  * `strict` is an export or a complete-series scan: it refuses a set it cannot certify, so it must
  * read the snapshot as it is now. An interactive scan reports the same shortfall as a warning and
  * is the one the rebuild brownout actually hurts, so only it may answer from held rows.
+ *
+ * Exported for the PostgreSQL suite that compares its rows with the joined read; a scan reaches it
+ * through `runScan`.
  */
-const loadBaseRowsCached = async (
+export const loadBaseRowsCached = async (
   db: Db,
   venue: Venue,
   strict: boolean,
@@ -468,6 +841,10 @@ export const clearScannerRowCache = (): void => {
   baseRowsCache.clear();
   inFlightBaseRows.clear();
   inFlightWatermarks.clear();
+  clearSourceRevisionShadow();
+  clearSourceCaches();
+  fundamentalsReadsSinceShadow = 0;
+  baseRowsShadow = null;
   clearScannerCustomExtremeCache();
 };
 
