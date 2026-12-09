@@ -68,7 +68,7 @@ const countingServer = (statusTtlMs?: number) => {
       catalogueIntervals: ['1d'],
       unsuspectedDeferMs: 21_600_000,
       unsuspectedFloorMs: 86_400_000,
-      tailSweepSloMs: 259_200_000,
+      tailSweepSloMs: 345_600_000,
       historySweepSloMs: 604_800_000,
     },
     statusTtlMs,
@@ -103,7 +103,7 @@ test('two /status and /metrics polls inside the TTL read the database once', asy
       assert.equal(response.status, 200);
       // The configured targets are not part of the cached read, so every poll carries them.
       assert.deepEqual((await response.json()).verification.sweepWithinMs, {
-        tail: 259_200_000,
+        tail: 345_600_000,
         history: 604_800_000,
       });
       assert.equal((await fetch(`${base}/metrics`)).status, 200);

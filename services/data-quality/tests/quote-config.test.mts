@@ -61,11 +61,11 @@ test('quote configuration rejects unsupported symbols, oversized batches, and un
   }
 });
 
-test('sweep targets default to 72 hours for tail and 7 days for history, settable up to 30 days', () => {
+test('sweep targets default to 96 hours for tail and 7 days for history, settable up to 30 days', () => {
   const defaults = readConfig();
   assert.equal(defaults.status, 0, defaults.stderr);
   const config = JSON.parse(defaults.stdout);
-  assert.equal(config.tailSweepSloMs, 72 * 3_600_000);
+  assert.equal(config.tailSweepSloMs, 96 * 3_600_000);
   assert.equal(config.historySweepSloMs, 7 * 86_400_000);
   const set = readConfig({
     DATA_QUALITY_TAIL_SWEEP_SLO_MS: '86400000',

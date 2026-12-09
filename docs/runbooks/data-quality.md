@@ -414,7 +414,7 @@ The census sees absent bars and nothing else. A restated close, an unapplied spl
 is invisible to it, and on an unsuspected series is caught only when the deferral floor expires —
 `verification.guaranteedWithinMs` on `/status`, 24 h by default. That is a deferral ceiling, not
 how old a sweep gets: provider capacity sets that, and `/status` reports the owner-facing target per
-mode as `verification.sweepWithinMs` (`DATA_QUALITY_TAIL_SWEEP_SLO_MS`, 72 h, and
+mode as `verification.sweepWithinMs` (`DATA_QUALITY_TAIL_SWEEP_SLO_MS`, 96 h, and
 `DATA_QUALITY_HISTORY_SWEEP_SLO_MS`, 7 days).
 
 To check one now, force the audit as in [A specific symbol has a gap](#a-specific-symbol-has-a-gap);

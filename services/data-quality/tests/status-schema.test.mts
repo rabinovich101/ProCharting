@@ -32,7 +32,7 @@ test('operations status exposes the configured scanner cadence for freshness con
       catalogueIntervals: ['1d'],
       unsuspectedDeferMs: 60000,
       unsuspectedFloorMs: 86400000,
-      tailSweepSloMs: 259200000,
+      tailSweepSloMs: 345600000,
       historySweepSloMs: 604800000,
       scannerAuditMs: 3600000,
     },
@@ -46,7 +46,7 @@ test('operations status exposes the configured scanner cadence for freshness con
     const status = await response.json();
     assert.equal(status.verification.scannerCadenceMs, 3600000);
     assert.equal(status.verification.guaranteedWithinMs, 86400000);
-    assert.deepEqual(status.verification.sweepWithinMs, { tail: 259200000, history: 604800000 });
+    assert.deepEqual(status.verification.sweepWithinMs, { tail: 345600000, history: 604800000 });
     assert.equal(status.verification.quotes.lastCompletedAt, now);
     assert.deepEqual(status.verification.quotes.latestBatch.symbols, ['IBM']);
     assert.equal(status.verification.quotes.sentinelCompletedAt, now - 1000);
@@ -78,7 +78,7 @@ test('operations status reports null sentinel fields before the first sentinel b
       catalogueIntervals: ['1d'],
       unsuspectedDeferMs: 60000,
       unsuspectedFloorMs: 86400000,
-      tailSweepSloMs: 259200000,
+      tailSweepSloMs: 345600000,
       historySweepSloMs: 604800000,
     },
   );

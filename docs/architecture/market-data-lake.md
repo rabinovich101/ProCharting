@@ -704,11 +704,15 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
 - `/status` coverage rows also carry `oldest_check_age_seconds` (over checked series, null only
   when none was checked) and `unchecked_wait_seconds` (the longest-due never-checked series, from
   its `next_check_at`, null when none waits), so new series waiting in the shared queue read apart
-  from a stuck sweep. `verification.sweepWithinMs` (`DATA_QUALITY_TAIL_SWEEP_SLO_MS` 72 h,
+  from a stuck sweep. `verification.sweepWithinMs` (`DATA_QUALITY_TAIL_SWEEP_SLO_MS` 96 h,
   `DATA_QUALITY_HISTORY_SWEEP_SLO_MS` 7 days) is the target the health page compares sweeps with;
-  `verification.guaranteedWithinMs` stays the deferral ceiling. Basis, 2026-12-09: 160,518 jobs,
-  about 3,350 audits an hour, tail sweeps 52 h, history sweeps up to 118 h, provider calls shared
-  under Alpaca's 200 a minute. `verification.quotes.sentinelBatch`/`sentinelCompletedAt` hold the
+  `verification.guaranteedWithinMs` stays the deferral ceiling. Basis, production 2026-12-09
+  13:54 UTC, oldest check per mode and interval: tail 75.9 h on `1d` (the queue's 52 h head plus
+  up to the 24 h floor), 52-58 h elsewhere; history 121 h on `1w`/`1M`, 97 h on `1d`, 88-119 h
+  intraday; never-checked waits up to 47.4 h (tail) and 53.0 h (history); 160,518 jobs, about
+  3,350 audits an hour, provider calls shared under Alpaca's 200 a minute. The defaults sit about
+  25% and 40% above that baseline, so the page reports a slowdown; they do not promise daily
+  verification. `verification.quotes.sentinelBatch`/`sentinelCompletedAt` hold the
   sentinel quote batch apart from `latestBatch`, which the one-symbol audit after each daily tail
   job overwrites.
 - **Session census** (migration 038, `market_sessions`): a series missing a recent daily time its

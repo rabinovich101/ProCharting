@@ -101,10 +101,15 @@ export const config = {
   /**
    * Age the oldest tail check may reach before the health page calls the tail sweep overdue.
    * `unsuspectedFloorMs` is a deferral ceiling, not a sweep promise: provider capacity sets the
-   * real sweep time.
+   * real sweep time. Production on 2026-12-09: oldest tail check 75.9 h on `1d` (the queue's 52 h
+   * plus up to the 24 h floor), 52-58 h elsewhere; 96 h is about 25% above that baseline, so the
+   * page reports a slowdown, not a claim that every series is verified daily.
    */
-  tailSweepSloMs: integer('DATA_QUALITY_TAIL_SWEEP_SLO_MS', 72 * 3_600_000, 30 * 86_400_000),
-  /** The same target for history checks; see `tailSweepSloMs`. */
+  tailSweepSloMs: integer('DATA_QUALITY_TAIL_SWEEP_SLO_MS', 96 * 3_600_000, 30 * 86_400_000),
+  /**
+   * The same target for history checks; see `tailSweepSloMs`. Oldest history check on
+   * 2026-12-09: 121 h on `1w`/`1M`; 7 days is about 40% above it.
+   */
   historySweepSloMs: integer('DATA_QUALITY_HISTORY_SWEEP_SLO_MS', 7 * 86_400_000, 30 * 86_400_000),
   /** Cadence of the provider-free cross-interval check of every stock series (lake-consistency.ts). */
   consistencyAuditMs: integer('DATA_QUALITY_CONSISTENCY_AUDIT_MS', 86_400_000, 604_800_000),

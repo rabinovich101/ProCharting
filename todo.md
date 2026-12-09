@@ -21800,7 +21800,8 @@ Execution of the parent plan for the health page's degraded `quality-auditors` c
   `DATA_QUALITY_QUOTE_SYMBOLS` run, and writes them in the same synchronous step as `quoteAudit`.
   `/status.verification.quotes` adds `sentinelCompletedAt` and `sentinelBatch`; `lastCompletedAt`
   and `latestBatch` are unchanged.
-- [x] Sweep targets: `DATA_QUALITY_TAIL_SWEEP_SLO_MS` (72 h) and `DATA_QUALITY_HISTORY_SWEEP_SLO_MS`
+- [x] Sweep targets: `DATA_QUALITY_TAIL_SWEEP_SLO_MS` (96 h after the parent's correction; first
+  pushed as 72 h) and `DATA_QUALITY_HISTORY_SWEEP_SLO_MS`
   (7 days), each at most 30 days. `/status.verification.sweepWithinMs: { tail, history }`;
   `guaranteedWithinMs` unchanged. Both added to `docker-compose.yml`. The Kubernetes config map
   lists only some settings (not the floor or deferral either), so it is unchanged.
@@ -21837,3 +21838,6 @@ Execution of the parent plan for the health page's degraded `quality-auditors` c
   `services/observability/`, so a change to `redaction.mjs` alone would not rerun this service's
   tests or image build. `.github/workflows` was out of bounds here.
 - No UI change, so no browser verification applies.
+- Parent correction (2026-12-09): tail default 96 h, not 72 h; docs and the config comment carry the
+  parent's read-only production measurement of 13:54 UTC (oldest tail check 75.9 h on `1d`,
+  history 121 h on `1w`/`1M`). The parent merges; this PR stops at green CI.
