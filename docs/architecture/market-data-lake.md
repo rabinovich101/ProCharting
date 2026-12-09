@@ -494,7 +494,8 @@ chart availability and scanner/backtest coverage (`docs/qa/stock-chart-recovery-
   to run without one, since the compose default `procharting-market-data:local` can be stale.
 - `.github/workflows/market-data-daily-tail.yml` ("Maintain Daily Market Data") is the only
   scheduled candle sweep: `1d`, dispatched at 21:30 UTC weekdays by a timer on VM 104, with the
-  cron as a late fallback and a session guard that skips a run after the night's refresh
+  cron as a fallback that GitHub starts late (00:54Z-21:02Z the next day, measured over the 30
+  runs before 2026-12-09) and a session guard that skips a run after the night's refresh
   succeeded, and while the New York session is open ends the fetch window 1 ms before that day's
   09:30 open (`TO`, `--to`) so no forming stock bar is stored
   ([deploy-and-infra.md](deploy-and-infra.md#daily-tail-dispatch)),
@@ -503,6 +504,9 @@ chart availability and scanner/backtest coverage (`docs/qa/stock-chart-recovery-
   `procharts-vm-deploy` concurrency group and runs up to 360 minutes (the stocks leg takes about
   2.5 h), so a deploy can queue behind it. Status 10 does not fail the job (warrants, units and
   rights Yahoo cannot serve keep stocks at 10).
+  - **Retry.** A first attempt that fails, such as one the daily 08:00 Asia/Jerusalem VM reboot cancels, is re-run
+    once by `market-data-daily-tail-retry.yml`; see
+    [deploy-and-infra.md](deploy-and-infra.md#daily-tail-retry).
   - **Why SIP.** It is the only source of unviewed stocks' daily bars, and so of the scanner's.
     From about 00:00Z until Yahoo restates the day (00:30Z-02:00Z, varying by night) Yahoo has
     no valid row for the session that just closed, and `recoverFormingDailyCandle` stops once SIP
@@ -746,9 +750,12 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
   response; `chartPreviousClose` belongs to the history window and must not supply a daily return.
   A missing official baseline fails the symbol; a failed daily-provenance fetch only drops
   provenance, and empty candle arrays with valid metadata are usable. `previousCloseTime` is set
-  only when the preceding raw row closes at the official close. On a dividend's ex-date Yahoo's
-  official previous close is the prior close less the dividend (HON on 2026-11-13: 223.45 − 0.70 = 222.75),
-  so the time stays null until the next session trades. The snapshot cache is versioned.
+  when the preceding raw row closes at `meta.previousClose`, or when it closes elsewhere but is the
+  session immediately before the quote's (named by the hourly bars), the instrument is an `EQUITY`
+  or `ETF`, and no dividend or split falls on the quote's session; then that row's close replaces `meta.previousClose` as the baseline (see
+  [quotes-and-symbols.md](quotes-and-symbols.md#snapshots-apistockssnapshots)). On a dividend's
+  ex-date Yahoo's previous close is the prior close less the dividend (HON on 2026-11-13: 223.45 −
+  0.70 = 222.75), so the time stays null until the next session trades. The snapshot cache is versioned.
   Watchlist and details share this return; extended-hours moves stay relative to the regular close.
 - A symbol fails for one of three reasons (`app/procharts/app/api/stocks/snapshot-failures.ts`). `not_found` is
   Yahoo's `Not Found` on every spelling: delisted names, and dash keys such as `FTRA-U` that Yahoo

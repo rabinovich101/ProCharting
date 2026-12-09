@@ -47,6 +47,7 @@ import {
   getChannelFillSegments,
   getDrawingRenderedSegments,
   getEllipseGeometry,
+  getOpenArrowHeadWings,
   getParallelChannelHandles,
   getRectangleCorners,
   getRegressionTrendScreenModel,
@@ -268,6 +269,30 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
     ctx.lineTo(tip.x - Math.cos(angle + Math.PI / 6) * size, tip.y - Math.sin(angle + Math.PI / 6) * size);
     ctx.closePath();
     ctx.fill();
+    ctx.restore();
+  };
+  // TradingView's path end: an open V stroked like the line, never filled. The wings are sized
+  // from the drawing's own width; `strokeWidth` is the width the path itself was stroked with.
+  const drawDrawingOpenArrowEnd = (
+    drawing: ChartDrawing,
+    tip: { x: number; y: number },
+    tail: { x: number; y: number },
+    strokeWidth: number
+  ) => {
+    const wings = getOpenArrowHeadWings(tip, tail, drawing.lineWidth);
+    if (!wings) return;
+
+    ctx.save();
+    ctx.strokeStyle = getDrawingStrokeColor(drawing);
+    ctx.lineWidth = strokeWidth;
+    ctx.lineJoin = 'miter';
+    ctx.lineCap = 'butt';
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.moveTo(wings[0].x, wings[0].y);
+    ctx.lineTo(tip.x, tip.y);
+    ctx.lineTo(wings[1].x, wings[1].y);
+    ctx.stroke();
     ctx.restore();
   };
   const drawDrawingHandle = (
@@ -760,8 +785,7 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
     drawing: ChartDrawing,
     points: Array<{ x: number; y: number }>,
     selected: boolean,
-    smooth: boolean,
-    arrowEnd = false
+    smooth: boolean
   ) => {
     if (points.length < 2) return;
 
@@ -787,12 +811,6 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.restore();
-
-    if (arrowEnd) {
-      const tip = points[points.length - 1]!;
-      const tail = points[points.length - 2]!;
-      drawDrawingArrowEnd(drawing, tip, tail, 'arrow');
-    }
   };
   const drawShapePolygon = (
     drawing: ChartDrawing,
@@ -881,7 +899,8 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
   const drawShapeDrawing = (
     drawing: ChartDrawing,
     points: Array<{ x: number; y: number }>,
-    selected: boolean
+    selected: boolean,
+    pending = false
   ) => {
     const [first, second, third] = points;
     if (!first) return;
@@ -903,7 +922,29 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
     if (drawing.kind === 'brush' || drawing.kind === 'highlighter') {
       drawShapePath(drawing, points, selected, true);
     } else if (drawing.kind === 'path') {
-      drawShapePath(drawing, points, selected, false, true);
+      drawShapePath(drawing, points, selected, false);
+      // Each arrow points along its end segment. A path finished by the old double-click
+      // stored its last point twice, so the direction comes from the nearest point that is
+      // not on top of the tip.
+      const strokeWidth = selected ? drawing.lineWidth + 0.6 : drawing.lineWidth;
+      const findTail = (tip: { x: number; y: number }, candidates: Array<{ x: number; y: number }>) =>
+        candidates.find((point) => Math.hypot(point.x - tip.x, point.y - tip.y) >= 1);
+      if (drawing.leftEnd === 'arrow') {
+        const tail = findTail(first, points.slice(1));
+        if (tail) drawDrawingOpenArrowEnd(drawing, first, tail, strokeWidth);
+      }
+      // While placing, a cursor resting on the last placed point gives the preview segment no
+      // direction: the arrow sits on that point along the segment before it, as TradingView's.
+      const cursor = points[points.length - 1]!;
+      const lastPlaced = points[points.length - 2];
+      const tip =
+        pending && lastPlaced && Math.hypot(cursor.x - lastPlaced.x, cursor.y - lastPlaced.y) < 1
+          ? lastPlaced
+          : cursor;
+      if (drawing.rightEnd === 'arrow') {
+        const tail = findTail(tip, points.slice(0, points.indexOf(tip)).reverse());
+        if (tail) drawDrawingOpenArrowEnd(drawing, tip, tail, strokeWidth);
+      }
     } else if (drawing.kind === 'polyline') {
       if (arePolylinePointsClosed(points)) {
         drawShapePolygon(drawing, points.slice(0, -1), selected);
@@ -993,7 +1034,9 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
       const last = points[points.length - 1];
       if (last && last !== first) drawDrawingHandle(last, selected);
     } else {
-      points.forEach((point) => drawDrawingHandle(point, selected));
+      // A path being placed shows handles on its placed points only, not at the cursor.
+      const handlePoints = pending && drawing.kind === 'path' ? points.slice(0, -1) : points;
+      handlePoints.forEach((point) => drawDrawingHandle(point, selected));
     }
 
     if (drawing.showPriceLabels && !isFreehandDrawingTool(drawing.kind)) {
@@ -2022,7 +2065,7 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
       // Shape tools render stage previews (e.g. the baseline of an ellipse) before all anchors exist.
       if (points.length < Math.min(2, getRequiredDrawingAnchorCount(drawing.kind))) return;
 
-      drawShapeDrawing(drawing, points, selected);
+      drawShapeDrawing(drawing, points, selected, pending);
       return;
     }
 

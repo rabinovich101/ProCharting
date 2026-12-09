@@ -1,4 +1,5 @@
 import { logProjectEvent } from '@/lib/project-logger';
+import { NETWORK_CODES } from '@/lib/server-error-diagnostics';
 import { YahooSymbolNotFoundError } from './_lib';
 
 /**
@@ -15,7 +16,11 @@ export type StockSnapshotFailureReason = 'not_found' | 'no_quote_baseline' | 'up
 export interface StockSnapshotFailure {
   symbol: string;
   reason: StockSnapshotFailureReason;
-  /** `upstream_error` only: `timeout`, `network`, `http_<status>` or `other`. */
+  /**
+   * `upstream_error` only: `timeout`, `network`, `http_<status>` or `other`. A `network` failure
+   * whose cause carries a known transport code reads `network:<code>`, e.g.
+   * `network:UND_ERR_CONNECT_TIMEOUT` for undici's 10 s connect-and-TLS timeout.
+   */
   upstream?: string;
 }
 
@@ -26,7 +31,14 @@ const describeUpstreamError = (error: unknown): string => {
   if (!(error instanceof Error)) return 'other';
   if (error.name === 'TimeoutError' || error.name === 'AbortError') return 'timeout';
   if ('status' in error && typeof error.status === 'number') return `http_${error.status}`;
-  return error.name === 'TypeError' ? 'network' : 'other';
+  if (error.name !== 'TypeError') return 'other';
+  // undici rejects every transport failure as `TypeError: fetch failed` and names it in the cause.
+  const cause: unknown = error.cause;
+  const code =
+    cause instanceof Error && 'code' in cause && typeof cause.code === 'string'
+      ? cause.code
+      : undefined;
+  return code && NETWORK_CODES.has(code) ? `network:${code}` : 'network';
 };
 
 export const describeSnapshotFailure = (symbol: string, error: unknown): StockSnapshotFailure => {

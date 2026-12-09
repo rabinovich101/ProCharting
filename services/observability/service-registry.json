@@ -25,6 +25,12 @@
     "compose": ["data-quality"]
   },
   {
+    "id": "alerts",
+    "name": "Alerts",
+    "description": "Chart alert evaluation and email",
+    "compose": ["alerts"]
+  },
+  {
     "id": "python-runner",
     "name": "Python runner",
     "description": "Isolated strategy compiler",
@@ -59,7 +65,8 @@
     "id": "supabase-rest",
     "name": "Supabase REST",
     "description": "PostgREST data API",
-    "names": ["supabase-rest"]
+    "names": ["supabase-rest"],
+    "readinessUrl": "http://supabase-rest:3000/"
   },
   {
     "id": "supabase-realtime",
@@ -95,13 +102,15 @@
     "id": "supabase-analytics",
     "name": "Supabase Analytics",
     "description": "Supabase log analytics",
-    "names": ["supabase-analytics"]
+    "names": ["supabase-analytics"],
+    "optional": true
   },
   {
     "id": "supabase-vector",
     "name": "Supabase log collector",
     "description": "Supabase Vector pipeline",
-    "names": ["supabase-vector"]
+    "names": ["supabase-vector"],
+    "optional": true
   },
   {
     "id": "supabase-imgproxy",
@@ -113,7 +122,8 @@
     "id": "supabase-functions",
     "name": "Edge functions",
     "description": "Supabase edge function runtime",
-    "names": ["supabase-edge-functions"]
+    "names": ["supabase-edge-functions"],
+    "readinessUrl": "http://supabase-edge-functions:9000/hello"
   },
   {
     "id": "caddy",

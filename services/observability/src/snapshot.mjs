@@ -1,7 +1,13 @@
 import { collectDiagnostics } from './diagnostics.mjs';
 import { createHash } from 'node:crypto';
 import { redactText, redactValue } from './redaction.mjs';
-import { appHealthUrl, probeHttp, probeRedis, publicHealthUrl } from './probes.mjs';
+import {
+  appHealthUrl,
+  probeHttp,
+  probeRedis,
+  publicHealthUrl,
+  serviceReadinessUrl,
+} from './probes.mjs';
 import {
   decodeDockerLogs,
   dockerLogLines,
@@ -16,6 +22,7 @@ import {
 
 export const ENTRY_LIMIT = 500;
 const LEVELS = ['debug', 'info', 'warn', 'error', 'unknown'];
+const OPTIONAL_ABSENT_DETAIL = 'Optional component is not deployed on this host.';
 
 export function parseFilters(parameters) {
   const service = parameters.get('service') || '';
@@ -256,12 +263,16 @@ export async function collectSnapshot(filters, dependencies = {}) {
         (container) => /^[a-f0-9]{64}$/.test(container.Id) && matchesService(container, definition),
       )
       .slice(0, 4);
-    let health = {
-      status: 'unavailable',
-      detail: dockerUnavailable
-        ? 'Container runtime is unavailable.'
-        : 'No matching container is present.',
-    };
+    // Upstream Supabase moved some components to an optional compose file; absent is not down.
+    const optionalAbsent = definition.optional === true && !dockerUnavailable && !matching.length;
+    let health = optionalAbsent
+      ? { status: 'unconfigured', detail: OPTIONAL_ABSENT_DETAIL }
+      : {
+          status: 'unavailable',
+          detail: dockerUnavailable
+            ? 'Container runtime is unavailable.'
+            : 'No matching container is present.',
+        };
     let available = false;
     let failedSources = 0;
     const failures = [];
@@ -298,6 +309,22 @@ export async function collectSnapshot(filters, dependencies = {}) {
       }
     }
     if (matching.length) health = summarizeContainerHealth(matching, inspections);
+    // Docker's own health check wins; the registry readiness URL covers images that define none.
+    const readinessUrl = serviceReadinessUrl(definition);
+    if (
+      readinessUrl &&
+      matching.length &&
+      inspections.length === matching.length &&
+      inspections.every((inspection) => inspection.State?.Running && !inspection.State.Health)
+    ) {
+      const ready = await httpProbe(readinessUrl, controller.signal);
+      health = {
+        status: ready ? 'healthy' : 'degraded',
+        detail: ready
+          ? 'Readiness probe answered; the container defines no Docker health check.'
+          : 'Process is running; its readiness probe failed.',
+      };
+    }
     if (definition.id === 'app') {
       const results = await Promise.all(
         matching
@@ -397,7 +424,13 @@ export async function collectSnapshot(filters, dependencies = {}) {
         ? { uptimeSeconds: Math.floor((Date.now() - Math.max(...started)) / 1000) }
         : {}),
     });
-    if (selected) {
+    if (selected && optionalAbsent) {
+      sources.push({
+        service: definition.id,
+        status: 'unconfigured',
+        detail: OPTIONAL_ABSENT_DETAIL,
+      });
+    } else if (selected) {
       sources.push({
         service: definition.id,
         ...(failures.length ? { failures } : {}),

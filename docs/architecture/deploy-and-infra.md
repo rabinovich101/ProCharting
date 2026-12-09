@@ -154,6 +154,55 @@ the workflow, so each guard holds only on refs that carry it. A branch cut befor
 guard still runs its own unguarded copy when dispatched, until it is deleted or updated from
 `main`, and merged branches are not deleted automatically here.
 
+### Daily tail retry
+
+GitHub creates the 21:30 UTC scheduled run of `market-data-daily-tail.yml` hours late: the 30 runs
+before 2026-12-09 started between 00:54 and 21:02 UTC the next day. A run takes about 2 h 35 min,
+and the [VM 102 daily reboot](#vm-102-daily-reboot) at 06:00 UTC (winter) takes its runner away:
+the step ends with "The operation was canceled" and the run concludes `failure` at about 06:00:20.
+7 of those 30 runs ended that way (11-10, 11-17, 11-24 to 11-27, 12-09); on 12-09 7,634 of about
+24,000 active stocks were left a session behind, and nothing retried until the next night.
+
+`.github/workflows/market-data-daily-tail-retry.yml` ("Retry Daily Market Data") runs on
+`workflow_run` `completed` of that workflow, on `procharts-ci` (VM 104, which does not reboot with
+VM 102), with `actions: write` and `contents: read`. When the run concluded `failure` on attempt 1
+it POSTs `/repos/{owner}/{repo}/actions/runs/{run_id}/rerun-failed-jobs` with `curl` and
+`GITHUB_TOKEN`, the same call `scripts/ci-runner-budget.mjs` makes on that runner. Any
+first-attempt failure is re-run, whatever the cause, because the sweep is idempotent and resumable
+(`REFRESH=1 TAIL_ONLY=1` under a `flock`). The re-run is attempt 2 and is never re-run again.
+
+- The re-run keeps the original run's `GITHUB_REF` and `GITHUB_SHA` (GitHub's re-run docs), so a
+  scheduled run's re-run is on `refs/heads/main` and passes `Require main`. It checks out that
+  first attempt's commit, not the current `main`.
+- It waits for a `procharts-vm` runner, which returns once VM 102 has booted, and for the
+  `procharts-vm-deploy` group. The group holds one pending run: a deploy queued while the re-run is
+  pending cancels the re-run (which is then not retried), and a re-run queued while a deploy is
+  pending cancels that deploy. The scheduled run already behaves this way.
+- Not re-run: a nightly run still pending in `procharts-vm-deploy` when another run queues in that
+  group is cancelled by GitHub (the group's default `queue: single` keeps one pending run and
+  cancels the one it replaces) and concludes `cancelled`. Re-running `cancelled` would also re-run
+  a run the owner cancelled by hand, so the condition stays `failure`.
+- After the reboot the `procharts-vm` runner returns before the services, and the refresh would
+  fail at once: `backfill-us-market.sh` exits 2 with no running market-data container, and
+  `backfill.ts` exits 2 when its first database query fails. So `market-data-daily-tail.yml` runs
+  `Wait for the lake and the database` between Checkout and the refresh. Every 10 s it checks
+  that the market-data container the script picks (its lookup, copied verbatim and kept equal by
+  `scripts/tests/market-data-daily-tail-retry.test.mjs`) and `supabase-db` both have Docker
+  health `healthy`. Normally that holds on the first poll. After 20 minutes it names whichever is
+  not ready and fails, which skips the refresh; `Audit bellwether freshness` still runs. Postgres
+  has taken from 42 s to about 8 min to accept connections after a reboot. market-data's own
+  health check (`/health`) already fails while the database refuses connections. The wait also
+  covers a first attempt that GitHub starts just after the reboot.
+- Not covered: the data disk stays saturated for about 40 minutes after the reboot, so a re-run
+  started then runs slower. A failed attempt 2 is not re-run. It is still reported, because
+  `report-observability.yml` watches `Maintain Daily Market Data` (not this retry workflow), and
+  on the health page the scanner snapshot stays a session behind.
+- A dispatch from a branch other than `main` fails `Require main` and is re-run once, failing the
+  same way.
+- The late start itself is not fixed: the trigger is still GitHub's schedule. A run that starts
+  after about 03:25 UTC still loses its first attempt to the reboot, and one that starts during the
+  US session stores the forming day's Yahoo bar, which the next sweep replaces with the settled one.
+
 ### Release sequence
 
 `scripts/deploy-vm.sh` `main()`:

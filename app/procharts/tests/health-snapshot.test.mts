@@ -174,7 +174,7 @@ test('missing collector reports no logs and does not invent dependency readiness
   assert.equal(snapshot.services.find(({ id }) => id === 'observability')?.status, 'unconfigured');
   assert.deepEqual(snapshot.logs.entries, []);
   assert.ok(snapshot.logs.sources.every(({ status }) => status === 'unconfigured'));
-  assert.equal(snapshot.services.length, 26);
+  assert.equal(snapshot.services.length, 27);
   assert.deepEqual(
     snapshot.logs.sources.map(({ service }) => service),
     snapshot.services.map(({ id }) => id),

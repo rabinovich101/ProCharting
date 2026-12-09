@@ -21880,6 +21880,411 @@ Execution of the parent plan for the health page's degraded `quality-auditors` c
   parent's read-only production measurement of 13:54 UTC (oldest tail check 75.9 h on `1d`,
   history 121 h on `1w`/`1M`). The parent merges; this PR stops at green CI.
 
+# Health collector judges services and checks by their real signals (2026-12-09)
+
+Brief from the parent planning session: most red and amber items on `/admin/health` were the
+collector judging wrongly. Scope: `services/observability`, the app's health fallback test, the
+admin-health e2e spec and the health docs. No production access.
+
+- [x] Inventory: `alerts` entry (Compose project and service `alerts`, added to the project
+  allowlist in `matchesService`); `readinessUrl` on `supabase-rest` and `supabase-functions`;
+  `optional` on `supabase-analytics` and `supabase-vector`. 26 to 27 services.
+- [x] `serviceReadinessUrl` (`src/probes.mjs`): `http:` only, no credentials, query or hash,
+  hostname in the definition's `names`.
+- [x] `collectService`: the readiness URL is probed only when every matching container was
+  inspected, is running and has no Docker health check. Optional and absent with Docker up:
+  service and log source unconfigured.
+- [x] `server.mjs`: logical services unconfigured / healthy when fresh / degraded when stale.
+- [x] `assessScannerCoverage`: `newestUpdate`, old version on any interval, staleness on 1d/1w/1M
+  only, daily session coverage over active rows with the 20 hour settling window, the sweep rule
+  that ignores `sweptAt` when nothing is missing. Old payload: `atAsOf / symbols`.
+- [x] `assessQualityStatus`: per-mode `sweepWithinMs`, `oldest_check_age_seconds` and
+  `unchecked_wait_seconds` on new rows, `sentinelBatch`/`sentinelCompletedAt` when present.
+- [x] `quality-issues` reads `/status` ("Data-quality service issues"); degrades only on open
+  `worker_failed`, `financials_worker_stale`, `financials_source_degraded`.
+- [x] Tests for every rule with the old and the new payload; app count 26 to 27; e2e asserts the
+  Alerts card.
+- [x] Docs: `observability.md` (status keys, check rules, financials paragraph), collector README,
+  `features/health.md`.
+
+## Review
+
+- Collector: `npm test` in `services/observability` 83 pass, 0 fail. With `src/` and the registry
+  reset to `HEAD`, 11 fail (every new rule test plus the collector file, which imports the new
+  function); restored, 83 pass.
+- App: `npm run test:health` 39 pass, 0 fail (includes `health-snapshot.test.mts`, 10 pass).
+  `tsc --noEmit` in `app/procharts` passes with the two new optional registry keys; the fallback
+  reads only `id`, `name`, `description`.
+- `admin-health.spec.ts`: 7 of 7 pass against the local Next.js on port 3100. The real-backend
+  overview test now also asserts `alerts` in `/admin/health/data` and the visible Alerts card
+  (ARIA: "Alerts Unconfigured Chart alert evaluation and email ..."); the fallback returned 27
+  services. No console errors, runtime exceptions or request failures. Screenshots, test output
+  and `.next-e2e` removed after inspection; `tsconfig.json` unchanged.
+- Production numbers from the brief reproduce: 16,116 / 24,162 active rows = 66.7% degraded; a
+  2 hour old session with 9,000 plus 15,000 rows = 99.3% healthy.
+- Choices the brief left open: an old-shape coverage row beside new ones keeps today's rule
+  against `guaranteedWithinMs` (it does not use `sweepWithinMs`); `dailySessions` without a count
+  `inactive` falls back to the old ratio; the coverage percentage prints with one decimal
+  (`toFixed(1)`); staleness counts only universe intervals that are present in the payload.
+- Not verified: the deployed collector, the sibling scanner and data-quality payloads in
+  production, and the readiness URLs from inside the collector container.
+- Parent follow-up (2026-12-09): the three service-level kinds are written with exactly these
+  spellings in `services/data-quality/src`: `worker_failed` (`worker.ts:237` and `:523`, the
+  per-symbol `service:quote-worker:<symbol>`), `financials_worker_stale` (`scanner-audit.ts:338`)
+  and `financials_source_degraded` (`scanner-audit.ts:346`). `observability.md` notes that quote
+  audit failures count as `worker_failed`. The sweep fixture uses the new defaults, 96 h tail
+  and 7 days history. Collector `npm test` 83 pass. The parent merges; this PR is not merged here.
+
+## Chart legends let the pointer through (2026-12-09, Task A of docs/plans/chart-top-layer-and-path-tool.md)
+
+- [x] Reproduce on the local app (signed in, 7 SMA rows plus one Bollinger Bands row, 1400x900,
+  `elementFromPoint` on a 6 px grid over the instrument legend and the price stack). Before the fix,
+  with a trend line armed, every probe over the legends was taken by legend elements: 345 by
+  `.chart-brand-row` (the strip beside the logo), 403 by `.indicator-legend-overlay-price` (right of
+  shorter rows and the row gaps), 73 by `.instrument-legend-overlay`, 63 by `.instrument-legend-line`,
+  the rest by row and OHLC text. A pan or an anchor drag ended at the first legend it crossed
+  (`data-drag-mode` and `data-drawing-drag-mode` back to `none`).
+- [x] A1 `app/globals.css`: `.instrument-legend-overlay` and `.indicator-legend-overlay` are
+  `pointer-events: none`; `.instrument-legend-line` (`align-self: flex-start`),
+  `.indicator-legend-toggle-host` and `.indicator-legend-row` are `pointer-events: auto`.
+- [x] A2 `app/globals.css`: the `:has()` rule from the plan; while a canvas in the pane stack has a
+  non-empty `data-active-drawing-tool`, nothing in the legends takes the pointer.
+- [x] A3 `features/chart/components/chart-pane.tsx`: a left mouse press on `canvas.chart-canvas`
+  calls `setPointerCapture` before the mouse early return. Touch and pen untouched.
+- [x] New spec `tests/e2e/chart-legend-pointer-pass-through.spec.ts`, 7 tests: idle grid and point
+  probes (beside the logo, right of a short row, a row gap), armed grid and a two-click trend line
+  (OHLC text, then beside the logo), an anchor dragged across the rows (stored anchor in
+  `procharting.drawings` after release), a pan across the OHLC line (`data-view-start` during and
+  after release), a drag released over the widget bar, idle legend controls, wheel over a row.
+- [x] Existing specs against the baseline (detached worktree at 8f665762).
+- [x] Headed Chromium checks.
+- [x] Docs: `docs/architecture/chart-canvas.md` § Pane overlays and hit-testing; feature map
+  `.agents/skills/verify-procharting/features/chart.md` (`chart-legend-pointer-pass-through`).
+  `ARCHITECTURE.md` index line unchanged. `design/DESIGN.md` § Legends says nothing about the hit
+  area, so it is unchanged.
+
+Review:
+- New spec: red on the untouched tree (6 of 7 failed; the legend-controls test passed), A1+A2 made
+  the idle and armed grids green while the drag, pan and release tests stayed red, A3 made all 7
+  green. Final run 7/7.
+- Regression, 22 specs (`drawing-timeframe-anchors`, `drawing-persistence`, `drawing-thickness`,
+  `drawing-tv-parity`, `chart-context-menu` and the 17 specs that touch `indicator-legend` or
+  `instrument-legend`): branch 175 passed, 49 failed; baseline 175 passed, 49 failed; the two
+  failing-name lists are identical. The 49 are console-error checks (local 503/500 from unmocked
+  services) in signed-out-auth (12), snr-multi-timeframe (9), auto-trend-lines (9),
+  custom-indicators (7), chart-vwap-settings (7) and one each in production-main-page-repairs,
+  persons-studies, macd-divergence, ma-distance and indicator-pane-sizes.
+- Lint: app and root eslint clean on the changed TypeScript; `tsc --noEmit` clean.
+- Headed Chromium (throwaway spec, not committed): trend line with its first anchor beside the logo;
+  right-click on the plot opens the chart menu; double-click maximizes and restores the price pane;
+  a price-axis drag keeps rescaling with the pointer outside the canvas (`data-price-max` 157.05 to
+  166.43 over four outside moves) and ends `none` on release; a time-axis drag on the RSI pane keeps
+  moving `data-view-start` below the chart; touch (375x812, `hasTouch`, trusted CDP touch) pans
+  (`data-view-start` 199 to 224) and reveals the navigation bar.
+- Plan deviation: the plan's "the stack still scrolls with the wheel" is not the behavior at `main`.
+  The pane stack's non-passive wheel listener (`chart-workspace.tsx`, `handleWheel`) zooms the chart
+  and calls `preventDefault` over the legend rows, so an overflowing price stack is never
+  wheel-scrolled. The spec pins what `main` does (wheel over a row zooms); unchanged by this work.
+- Seen, not fixed (out of scope): the selected-drawing toolbar's default position covers the OHLC
+  line while a drawing is selected. Nothing else in the top band took the pointer in the armed grid.
+
+## Path tool identical to TradingView (2026-12-09, plan Task B)
+
+Plan: `docs/plans/chart-top-layer-and-path-tool.md`, section "Task B". Branch
+`claude/path-tool-tv-parity-f8c6e0`.
+
+- [x] Baseline before any edit: all-tools pixel harness (80 kinds on a 10-column grid seeded through
+  `localStorage['procharting.drawings']`, FNV-1a per grid cell), default and rich variants
+  (stats, text, price labels, fib price labels, midline on). Drawing-free canvas hashed the same
+  across a reload; a second default run matched cell for cell.
+- [x] B1 finish gesture: `handleMouseDown`, variable-anchor branch, path only. A click with
+  `event.detail >= 2`, within `DRAWING_HIT_TOLERANCE` of the last placed point, or whose snapped
+  anchor lands there (magnet on), finishes with the placed anchors (2 or more) and appends none;
+  with 1 anchor it does nothing.
+- [x] B2 painter: `getOpenArrowHeadWings` (`drawing-geometry.ts`), `drawDrawingOpenArrowEnd`
+  (stroked V, miter join, butt cap, the path's stroke width and colour), the path honours
+  `leftEnd`/`rightEnd`, `drawShapePath` lost its `arrowEnd` parameter, no handle on the cursor
+  point of a pending path. The arrow takes its direction from the nearest point at least 1 px
+  from the tip, so legacy paths whose last anchor was stored twice keep their arrow.
+  `drawDrawingArrowEnd` is unchanged.
+- [x] B3: `getDefaultDrawingRightEnd('path')` is `'arrow'`; `migratePathRightEnd` with
+  `PATH_LINE_ENDS_SINCE = Date.UTC(2026, 11, 10)` runs in `sanitizeSavedDrawings`, which every
+  load path uses (local storage, storage events, legacy layouts).
+- [x] B4 toolbar and dialog: for a path, no Text button (unless it has text), no Alert button
+  (unless `alertEnabled`), tabs Style and Visibility (Text only for a path with text), end
+  toggles shown, Price labels and Info hidden unless used. The tab list and panel read the
+  effective tab, so a stored tab the path lacks shows Style.
+- [x] Unit tests (`test:drawing-tv-parity`), e2e cases in `drawing-tv-parity.spec.ts`.
+- [x] Pixel harness after the change: only the `path` cell differs, in both variants.
+- [x] Visual comparison with the reference crops, Playwright and Selenium, light and dark, 1/2/4 px.
+- [x] Real-browser checks: RSI-pane path, undo/redo, reload, 4h timeframe, touch taps.
+- [x] Touch release replay (`handleTouchEnd`): the touch-move threshold is 5 px and the finish
+  radius 8 px, so a tap whose finger lifted 5 to 8 px from where it landed finished the path at
+  the release (before this change it appended a near-duplicate point). For a pending path a
+  release within `DRAWING_HIT_TOLERANCE` of the touch start is now the same tap and is not
+  replayed. New e2e case drives it with CDP touch events; it fails without the fix.
+- [x] Parent's additions: (a) while placing, a cursor within 1 px of the last placed point draws
+  the arrow on that point along the segment before it (none with one point placed), as frames
+  3 to 5 of `tv-finish-gesture-15fps.png`; (b) "Apply saved style" on a path keeps the path's own
+  `leftEnd`/`rightEnd` (a preset never saved from a path carries 'none'); saving is unchanged;
+  (c) `design/DESIGN.md` does not list the drawing toolbar's buttons or the drawing dialog's
+  tabs per tool, so it is unchanged.
+- [x] `features/drawings.md` updated. `docs/architecture/chart-canvas.md` does not describe the
+  path painter, so it is unchanged.
+
+Review:
+- Unit: `test:drawing-tv-parity` 23/23 (5 new), `test:drawing-storage` 17/17, `test:line-probe`
+  16/16. `tsc --noEmit` clean. ESLint on the touched files: the one error is the pre-existing
+  unused `SessionVolumeProfile` import (same at the base); the only new warnings are
+  non-null assertions in the style of the surrounding code.
+- e2e: `drawing-tv-parity` 12/12 (9 new; the first 6 fail at the base commit, the touch-wobble
+  and apply-style cases fail without their fixes; the cursor-on-last-point case pins the
+  behaviour, which before differed by under 1 px), `drawing-thickness` 3/3,
+  `drawing-timeframe-anchors` 1/1, `undo-redo` 11/11, `drawing-persistence` 16/16. The first four
+  ran on a throwaway config on port 3199 because another session held 3100;
+  `drawing-persistence` needs the 3100 origin and ran there.
+- Arrowhead, measured on canvas pixels (Playwright, horizontal last segment, ink-weighted row
+  centroids): 2px wing 14.22 px at 45.0 degrees (TradingView: 14.1 px nominal, 14.3/14.4
+  measured); 4px 27.8 px at 45.2; 1px 6.7 px; the same numbers in the dark theme. Only the 2px
+  arrowhead is measured from TradingView's recording; at 1px and 4px the checks confirm the
+  `5 x lineWidth` rule applied at other widths, not TradingView itself. No fill
+  between the wings. Selenium (live BTCUSDT, seeded path): 2px outer extent 13.9/14.0 px at
+  about 45.5 degrees, 4px about 28 px; toolbar and dialog as TradingView's.
+- Selenium limits: it has no coordinate clicks or JS, so the path was seeded and selected through
+  the Object tree. "While drawing" was not reachable there (Playwright covered it). Its dark
+  capture is the selected 2px path only; the 1px and 4px captures came out light because the
+  theme did not survive the seed page's reload. The selected-state arrow was judged visually,
+  because the handle (same blue) skews the pixel trace; the idle and drawing states were measured.
+- Chromium holds back touchmove events inside its ~15 px touch slop, so the touch-wobble test
+  leaves the slop and comes back to 6 px. iOS Safari delivers small moves directly; no device run.
+- Found while testing: a click in the top-left legend area does not reach the canvas, so a path
+  point placed there is lost. That is Task A (legend pointer pass-through), not changed here.
+- Not changed, shared by other tools: "Reset style" in the dialog's Template menu applies
+  `DEFAULT_DRAWING_STYLE_PRESET` (`rightEnd: 'none'`), so it removes a path's arrow, as it
+  already did for the Arrow tool.
+- Until `PATH_LINE_ENDS_SINCE` passes, a path whose right end is turned off comes back with its
+  arrow after a reload. Move the constant forward if the merge slips past 2026-12-09.
+
+## Retry the nightly daily tail (2026-12-09)
+
+The 21:30 UTC schedule of "Maintain Daily Market Data" starts 00:54-21:02 UTC the next day, and
+the 06:00 UTC VM 102 reboot cancels any run still going (7 of the last 30, each `failure` on
+attempt 1). Nothing retried them. Scope: one automatic re-run; moving the trigger off GitHub's
+schedule is a separate owner decision.
+
+- [x] Read `CLAUDE.md`, `docs/guidelines.md`, `market-data-daily-tail.yml`, `ci-runner.yml` and
+  `scripts/ci-runner-budget.mjs` (how the API is called on `procharts-ci`).
+- [x] Checked GitHub's docs through Context7 (`/websites/github_en_actions`).
+- [x] New `.github/workflows/market-data-daily-tail-retry.yml`: `workflow_run` `completed`, job
+  only when `conclusion == 'failure' && run_attempt == 1`, `procharts-ci`, 5 min, `actions: write`
+  and `contents: read`, workflow-level `permissions: {}`, no checkout, run id through `env`.
+- [x] New `scripts/tests/market-data-daily-tail-retry.test.mjs`, added to `ci.yml`'s script tests.
+- [x] `docs/architecture/deploy-and-infra.md` "Daily tail retry"; pointer and corrected start
+  range in `docs/architecture/market-data-lake.md`. `ARCHITECTURE.md` index line still correct.
+- [x] Part 2 answer below (no code change).
+
+## Review
+
+**Deviation from the brief.** The step calls the REST endpoint
+`POST /repos/{owner}/{repo}/actions/runs/{run_id}/rerun-failed-jobs` with `curl`, not
+`gh run rerun --failed`. `ci-runner.yml` reruns through `scripts/ci-runner-budget.mjs:362-366`
+(Node `fetch` against that endpoint), nothing in the repo shows `gh` on VM 104, and
+`infra/github-runner/install-scanner-dispatch.sh:12` requires `curl` there. The token header goes
+in on stdin as in `infra/github-runner/scanner-dispatch.sh`, and the run id is checked to be
+digits before use.
+
+**Docs relied on** (docs.github.com via Context7):
+- events-that-trigger-workflows, `workflow_run`: `GITHUB_SHA` last commit on the default branch,
+  `GITHUB_REF` the default branch; triggers only if the workflow file is on the default branch;
+  `github.event.workflow_run.conclusion` in a job `if`.
+- events-that-trigger-workflows, `schedule`: `GITHUB_REF` is the default branch; scheduled
+  workflows run only on the default branch.
+- re-run-workflows-and-jobs: a re-run uses the same `GITHUB_SHA` and `GITHUB_REF` as the original
+  event and the original actor's privileges; re-runs are possible up to 30 days after the run.
+  With the schedule row this settles that a re-run of a scheduled run has `github.ref` =
+  `refs/heads/main`, so `Require main` passes. It also means the re-run checks out the first
+  attempt's commit, not current `main`.
+- workflow-syntax, `concurrency`: one running and, by default (`queue: single`), one pending run
+  per group; a newly queued run cancels the pending one. So a deploy queued while the re-run waits
+  cancels the re-run, and the reverse. Documented in the file comment and the architecture doc.
+- `run_attempt` as a field of `github.event.workflow_run` was not shown in the fetched docs
+  excerpt; it is the REST workflow-run object's field and the same one `ci-runner-budget.mjs`
+  reads (`run.run_attempt`).
+
+**Not changed, noted.** `market-data-daily-tail.yml` still says "The job starts 23:15Z-02:40Z" in
+the `USE_ALPACA` comment; the brief forbids touching that file's steps and env, so it stays. A
+dispatch from a branch other than `main` fails `Require main` and is re-run once, failing again.
+
+**Tests.**
+- `node --test scripts/tests/market-data-daily-tail-retry.test.mjs`: 3/3 pass. It pins the
+  trigger and that `workflows:` equals the nightly workflow's `name:` (a rename would silently
+  stop the retry), the exact `if`, runner, timeout, the two permissions and nothing wider, no
+  checkout, no `${{` in the `run:` block, and that `report-observability.yml` does not list it.
+- The workflow YAML parses (js-yaml 4.1.0). The step's script ran against a stub `curl`: it
+  POSTs `.../actions/runs/123/rerun-failed-jobs` with the token on stdin, and exits 1 on a
+  non-numeric run id.
+- CI has no actionlint or yamllint step and neither is installed locally; not run.
+- The workflow cannot run before merge: `workflow_run` reads the file from the default branch.
+  The first real check is the next failed nightly run.
+- No app behaviour changed, so verify-procharting and browser checks do not apply.
+
+**Part 2: a run started during the US session, `INTERVALS=1d REFRESH=1 TAIL_ONLY=1
+MAX_WINDOWS=1 USE_ALPACA=1`.**
+
+Yes, it stores the forming session's daily bar, and the next sweep replaces it.
+
+- The script runs `backfill.js` with `--tail-only` and `--max-windows`
+  (`services/market-data/scripts/backfill-us-market.sh:241-247`); `--to` is not passed, so
+  `to = Date.now()` (`services/market-data/src/backfill.ts:171`).
+- The tail window ends at `to`, the live edge (`backfill.ts:200-215`, `361-369`), and the fetch
+  goes through `fetchStockCandlesForPersistence` (`backfill.ts:265-276`).
+- A window ending now is never SIP-complete (`upstream/stocks.ts:681-686`), so with Alpaca
+  credentials it fetches Yahoo and Alpaca together (`upstream/stocks.ts:2770-2810`). The merge
+  keeps Yahoo's rows and replaces only those whose SIP bar is settled, open plus 6.5 h plus 15 min
+  (`upstream/stocks.ts:2728-2747`, `1000-1009`). "Yahoo owns forming bars" (`:2729`). Yahoo's
+  running-session row is kept, or rebuilt from its minute candles when Yahoo returns a null
+  placeholder (`recoverFormingDailyCandle`, `upstream/stocks.ts:1968-1991`, called at `:2663`).
+  Only invalid OHLC is filtered out (`types.ts:119-131`).
+- `upsertCandles` writes it with `source_provider = 'yahoo'` (`db.ts:421-455`).
+- Replacement: the next sweep's tail window starts one interval before
+  `max(newest_time, tail_cursor)` (`backfill.ts:355-369`, `planTailWindow` `:200-215`). Both are
+  at most the earlier run's fetch time, so the window covers the forming bar's key (the 09:30 New York session open, 14:30Z in
+  winter; a live-quote key is moved back onto it, `upstream/stocks.ts:347-360`). On conflict the row is updated when the new provider rank is at least the stored
+  one (`yahoo` 2, `alpaca_sip` 3; `db.ts:428-447`); for `1d`, high, low and volume are replaced,
+  not merged (the max/min merge is only for `1w`/`1M`, `db.ts:381-399`). By then the session is
+  settled, so the SIP row replaces it, or Yahoo's restated row if SIP is missing.
+- Until that next sweep, the lake holds a partial bar for that session.
+
+Not determinable from code alone:
+- What Yahoo and Alpaca actually return mid-session for each symbol.
+- Whether another writer replaces the row sooner, such as chart gap-fill or the live relay
+  persisting a viewed symbol.
+- Whether the scanner or the `Audit bellwether freshness` step (`AUDIT_MAX_SESSIONS_BEHIND=1`)
+  treats a stored forming bar as that session's settled bar.
+- That the next sweep reaches every symbol before it is cancelled in turn.
+
+**Parent additions (2026-12-09).** Do not merge; the parent merges one at a time. The condition
+stays `conclusion == 'failure'`. The workflow comment and `deploy-and-infra.md` now name two
+cases it leaves out:
+- A nightly run cancelled as the replaced pending run of `procharts-vm-deploy` concludes
+  `cancelled` and is not re-run. GitHub's workflow-syntax `concurrency` docs (Context7): the
+  default `queue: single` keeps at most one pending run, and a newly queued run cancels and
+  replaces it.
+- A re-run started before VM 102's services are back exits 2 (`backfill-us-market.sh:224-228`
+  with no running market-data container; `backfill.ts:557-566` and `:594-597` on a database
+  error). That failure is attempt 2, so it is not re-run, and nothing reports it. I asked the
+  parent whether to delay the POST by 15 min; it did not answer, so the briefed version
+  (immediate POST, 5 min timeout) ships.
+
+**Parent decision 2 (2026-12-09): readiness wait in the nightly workflow.** The parent lifted the
+no-edit rule on `market-data-daily-tail.yml` for one step. The retry stays as briefed.
+- [x] `Wait for the lake and the database` between Checkout and the refresh, `timeout-minutes:
+  25`. Every 10 s it requires Docker health `healthy` on the market-data container and on
+  `supabase-db`; after 20 min it names whichever is not ready and exits 1. It uses
+  `docker inspect` only. The diff to that file is 52 added lines and no other change.
+- [x] The container lookup is the two commands of `resolve_deployed_market_data_image`
+  (`backfill-us-market.sh:61-80`), copied verbatim with its comment. The script cannot be sourced
+  (its top level runs the backfill), and that function returns the image, not the container,
+  so reusing it would need a change under `services/**`. A test keeps the two copies equal
+  instead.
+- [x] market-data's health check calls `/health`, which answers 503 while `healthCheck(db)`
+  fails (`services/market-data/src/server.ts:1123-1133`; compose `healthcheck`
+  `services/market-data/docker-compose.yml:66-74`). Both conditions stay anyway.
+- [x] Tests: `node --test scripts/tests/market-data-daily-tail-retry.test.mjs` 4/4 pass. The new
+  test pins the step order, the timeout, the 20 min deadline, no `docker exec`, no `${{`, the
+  lookup equality, and the audit's `if:`. The step's script ran against a stub `docker` in four
+  cases: ready via compose, ready via the label fallback, not ready with the container missing
+  and the database starting, and an unhealthy lake (deadline shortened). It exits 0, 0, 1, 1 with
+  the expected messages.
+- [x] `deploy-and-infra.md` "Daily tail retry" and the retry workflow comment updated. Correction
+  to the earlier note: a failed attempt 2 is reported, because `report-observability.yml`
+  watches `Maintain Daily Market Data`.
+- Unverified: `supabase-db` comes from the Supabase runtime compose on the VM, which is not in
+  this repo, so its Docker health check is not shown here. If it has none, the step reports
+  `supabase-db is no-healthcheck`, waits 20 minutes and fails every night. Check on the VM:
+  `docker inspect --format '{{.State.Health.Status}}' supabase-db`.
+
+# Snapshot route: bounded Yahoo attempts and retry (2026-12-09)
+
+## Ask
+
+Find why `/api/stocks/snapshots` intermittently answers 502 with upstream `network` errors for
+liquid symbols (data-quality sentinel batches with all 19 symbols unavailable) and fix the cause.
+
+## Checklist
+
+- [x] Trace `upstreamErrors.network`: undici `TypeError: fetch failed` on the Yahoo chart fetch,
+  cause dropped.
+- [x] Request pattern: data-quality sends one 19-symbol request every 5 min plus one-symbol requests
+  after daily tail audits; the route fans each symbol into 2 Yahoo fetches, no retry, no deadline
+  under the caller's 12 s.
+- [x] Production evidence from the parent session: every 502 took 10.0-10.5 s (undici connect
+  timeout), the episode started about 11:50 UTC, market-data Yahoo timeouts in the same minutes,
+  sentinel batches at 13:44:59 and 13:55:00 were the audit's own 12 s abort (Caddy status 0).
+- [x] Per-attempt 4 s deadline and one retry on `timeout`/`network` for both charts.
+- [x] Log the undici cause code as `network:<code>` from the `NETWORK_CODES` allowlist.
+- [x] Tests in `tests/stock-snapshots.test.mts`; docs in `quotes-and-symbols.md`, `observability.md`.
+- [ ] After deploy: Caddy shows no `/api/stocks/snapshots` request of 9.5 s or longer and no status 0
+  at sentinel times; the 4-8.5 s band counts retries.
+- [ ] Decide whether to cap the route's Yahoo fan-out (see Review).
+
+## Review
+
+- Root cause in our code: one stalled Yahoo connection held the whole batch for undici's 10 s
+  connect timeout, with no retry and no deadline under the audit's 12 s, so one slow edge cost
+  every symbol. The trigger (slow TLS to Yahoo edge 87.248.119.252 seen from the VM) is upstream
+  and not proven.
+- A retry that succeeds is not logged, and a cut stall reads `timeout`, so the failure log alone
+  cannot confirm the fix; Caddy durations can.
+- Open: from a Mac, 38 simultaneous cold Yahoo fetches took 5.5-7.8 s and the same 38 capped at 8
+  in flight took 1.2-4.1 s. Production showed no request of 9.5 s or longer in 19 healthy hours,
+  so a cap is not shipped; it needs production duration buckets first, and a cap would also need a
+  route-level deadline because queued fetches wait outside the 4 s attempt.
+- `extended=1` lookups still use the 12 s default (`attachExtendedQuotes`); market-data's Yahoo
+  timeouts are separate.
+
+# Snapshot baseline: the preceding session's official daily close wins over a metadata print (2026-12-09)
+
+## Ask
+
+MU's snapshot had `previousCloseTime: null`, so the data-quality sentinel audit reported 1 of 19
+unavailable (`snapshot_provenance_unavailable`) every five minutes and kept `quality-auditors`
+degraded. Find the cause in the route's dated-baseline logic and fix it.
+
+## Checklist
+
+- [x] Capture Yahoo's MU answer (16:10 UTC): hourly `meta.previousClose` 665.0546, 12-08 daily row
+  665.15, last 12-08 hourly bar 665.00; the other 18 sentinels match exactly; MU has no dividend
+  (last ex-date in October).
+- [x] Independent close from the parent: Alpaca SIP 12-08 close 665.15.
+- [x] Rule (parent's decision): when the preceding daily row closes elsewhere, use its close and
+  date it if the hourly bars name that row's date as the preceding session and no dividend or split
+  falls on the quote's session. Dividend and split dates keep the metadata close, undated.
+- [x] Limit the swap to `EQUITY` and `ETF`: live, it fired for EURUSD=X, DX-Y.NYB, ^IXIC and
+  BTC-USD, whose daily close is a different measurement.
+- [x] Parse Yahoo's `events` into `corporateActionTimes`; `getPreviousCloseReference` takes the
+  hourly candle times.
+- [x] Tests: dividend and split dates stay undated (HON case), a differing preceding close
+  replaces the metadata close, a non-preceding row is never used, MU captured payloads.
+- [x] Docs: `quotes-and-symbols.md`, `market-data-lake.md`.
+- [ ] After deploy: `quote:stocks:MU` resolves at the next sentinel batch.
+
+## Review
+
+- Only MU of 13 probed open symbols fits this rule. AES, DSGR, BLFS, BNT, TECH and the warrants,
+  units and OTC samples (CINGW, BZFDW, IPXGW, PIIIW, PRLPQ, IPXGU, ENVFF) have a last quote days to
+  weeks old, older than the 5-day snapshot lookback, so no daily row precedes the quote date.
+  KCA.U answers 404 from Yahoo. Those stay `snapshot_provenance_unavailable`; not changed here.
+- The CRM, VST, SPY and IWM sightings earlier on 2026-12-09 have an unknown cause (the stall
+  episode or a session-rollover lag).
+- The dividend guard is proven with a fixture and a query made after HON's ex-date; whether Yahoo
+  lists the event during the ex-date session itself is unverified.
+- Shipped together with the bounded-attempts change in PR #786 (the parent's decision: one CI
+  run and one deploy); the `loadSnapshot` comment above `Promise.all` was updated in that merge.
+- After this, the audit's `previous_close` check compares Yahoo's daily close with itself when the
+  route takes the daily close, so it can no longer see a metadata print; dates and change
+  arithmetic are still checked.
+
 # Punctual trigger for the nightly daily-bar refresh (2026-12-09)
 
 `market-data-daily-tail.yml` has cron `30 21 * * 1-5`. GitHub created its last 30 scheduled runs
@@ -22161,3 +22566,9 @@ Changes the parent session made to the design before implementation:
   - That GitHub creates a timer's `workflow_dispatch` event promptly is unmeasured: the
     repository has 3 dispatch runs, all manual.
 - No browser check: no app route or UI changed.
+- Merged origin/main after #785, #786 and #782 (2026-12-09 21:10Z): conflicts in `ci.yml` (both test
+  lines kept), `market-data-lake.md` (main's measured cron delay kept beside the dispatch text) and
+  this file (main's entries first). `market-data-daily-tail-retry.test.mjs` now reads the step list
+  per job: `session-guard` is Require main, Checkout, Decide whether to refresh; `daily-tail` keeps
+  #785's Wait step between Checkout and the refresh. Guard and retry tests 21/21, dispatch shell
+  test, scanner-availability-monitor 17/17, market-data 605 pass / 0 fail.
