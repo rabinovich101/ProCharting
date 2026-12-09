@@ -21790,6 +21790,96 @@ a fresh database and replays them all with `PROCHARTS_MIGRATION_FORCE=1`, so 063
 (the second run printed `already exists, skipping`). The earlier 060 review above describes the
 superseded version that also dropped the full index.
 
+# Scanner `/coverage`: inactive rows and the newest daily sessions (2026-12-09)
+
+The health collector cannot judge the daily snapshot from the modal `as_of` alone: listings that
+stopped more than 14 days ago count against its threshold, and while a new session is folded in
+the rows split between two sessions. Two additive fields give it what it needs.
+
+- [x] `selectSnapshotCoverage` (`services/scanner/src/db.ts`) takes `inactiveAfterMs` and returns
+  `inactive` per interval: rows with `as_of < best.as_of - inactiveAfterMs`, zero when `best.as_of`
+  is null. The one caller (`server.ts`) passes `SCANNER_INACTIVE_AFTER_MS`.
+- [x] New `selectDailySessions(db, venue, minRows)`: the three newest `1d` `as_of` values at least
+  `minRows` rows share, newest first, every algo version. `server.ts` passes
+  `SCANNER_STALLED_SESSION_MIN_ROWS` and returns it as top-level `dailySessions`.
+- [x] Both statements run on the first read's lease and read-only transaction, under
+  `COVERAGE_STATEMENT_TIMEOUT_MS`; the second does not start once the client has left.
+- [x] Ready-marker identity (row count, `newestUpdate`) unchanged.
+- [x] Tests: `ready-marker-tally-postgres.test.mts` (inactive boundary, daily sessions),
+  `server.test.mts` (response fields, statement placement and parameters).
+- [x] Docs: `docs/architecture/scanner-engine.md` (`/coverage` bounded reads, per-set report).
+
+## Review
+
+- Same lease, not a fifth read: `handleCoverage`'s first `read` callback runs
+  `selectSnapshotCoverage` then `selectDailySessions` on one client inside its `begin read only` /
+  `set local statement_timeout` transaction, with `clientDisconnect.signal.throwIfAborted()`
+  between them. A probe still takes four leases; the existing four-lease and abandon tests pass
+  unchanged. Cost: the timeout is per statement, so that one lease can hold its connection for up
+  to 16 s instead of 8 s (stated in `scanner-engine.md`).
+- Additive only: `coverage[]` gains `inactive`; the body gains `dailySessions`. No migration, no
+  `SCANNER_ALGO_VERSION` change. `db.ts` does not import `scan.ts`; the thresholds are arguments.
+- Tests: `services/scanner` `npm test`: 1040 tests, 1004 pass, 0 fail, 36 skipped (Postgres suites
+  without a database). `ready-marker-tally-postgres.test.mts` on Postgres 15 (tmpfs): 12/12 pass,
+  3 new: a row exactly 14 days before the session is active and one 1 ms older is inactive; an
+  interval with only an old algo version has `asOf` null and `inactive` 0; groups of 100/100/99/100
+  plus 150 on an old version return the newest three qualifying sessions (99 left out), another
+  venue's and another interval's rows are not counted, no `1d` rows returns `[]`.
+  `server.test.mts`: 33/33 (1 new). The other real-Postgres suites that start the server
+  (`database-pools`, `financials-refresh-postgres`, `snapshot-calculation-pool`): 82/82. `tsc --noEmit` passes. `ARCHITECTURE.md` index line still holds.
+
+## Data-quality `/status` fields for the quality-auditors check (2026-12-09)
+
+Execution of the parent plan for the health page's degraded `quality-auditors` check. Scope is
+`services/data-quality` only; the collector reads the new fields in a sibling PR.
+
+- [x] Sentinel quote batch: `WorkerState.sentinelQuoteAudit` and `lastSentinelQuoteAuditAt`
+  (initialised `null`). `auditQuotes` takes a `sentinel` flag, set only by the
+  `DATA_QUALITY_QUOTE_SYMBOLS` run, and writes them in the same synchronous step as `quoteAudit`.
+  `/status.verification.quotes` adds `sentinelCompletedAt` and `sentinelBatch`; `lastCompletedAt`
+  and `latestBatch` are unchanged.
+- [x] Sweep targets: `DATA_QUALITY_TAIL_SWEEP_SLO_MS` (96 h after the parent's correction; first
+  pushed as 72 h) and `DATA_QUALITY_HISTORY_SWEEP_SLO_MS`
+  (7 days), each at most 30 days. `/status.verification.sweepWithinMs: { tail, history }`;
+  `guaranteedWithinMs` unchanged. Both added to `docker-compose.yml`. The Kubernetes config map
+  lists only some settings (not the floor or deferral either), so it is unchanged.
+- [x] Coverage rows: `oldest_check_age_seconds` and `unchecked_wait_seconds` added to the per mode
+  and interval query; `sweep_age_seconds` and `newest_check_age_seconds` unchanged. Checked every
+  writer of `next_check_at`: the insert default `now()`, `least(..., now())` in
+  `prioritizeActiveSeries` and the census promotion, and deferral, which needs a non-null
+  `checked_at`. `completeAuditJob` always sets `checked_at`, so the brief's premise holds.
+- [x] `worker_failed` log line: `errorMessage`, the error's message redacted with
+  `redactText` from `services/observability/src/redaction.mjs`, then cut to 200 characters
+  (redacting first so a cut cannot split a credential out of its pattern). The issue row's
+  `details` are unchanged. `logQualityEvent` does not redact, so this needed `allowJs` in
+  `tsconfig.json` and a `COPY` of `redaction.mjs` in the Dockerfile build stage; the Dockerfile's
+  post-build import check now also loads the compiled logger.
+- [x] Tests: `quote-worker` (one-symbol audit after a sentinel run leaves the sentinel fields
+  alone; a sentinel run with `checked === 0` and per-job audits write nothing to them; the
+  `worker_failed` line carries a 200-character redacted message and the issue details do not),
+  `status-schema`, `status-cache`, `quote-operations`, `quote-config` (defaults, parse, rejects
+  `0`, `-1`, `1.5`, text and 30 days + 1 ms), `logger`, `operations` (Postgres: a mixed group
+  returns both new ages with `sweep_age_seconds` null; a fully checked group returns null
+  `unchecked_wait_seconds`; a never-checked group returns null `oldest_check_age_seconds`).
+- [x] Docs: `services/data-quality/README.md`, `docs/runbooks/data-quality.md`,
+  `docs/architecture/market-data-lake.md` (candle audits). `ARCHITECTURE.md` index line still holds.
+
+## Review
+
+- `npm test` in `services/data-quality` without databases: 130 tests, 114 pass, 0 fail, 16 skipped.
+  With a throwaway Postgres 17 on tmpfs and the five CI database variables: 160 tests, 153 pass,
+  0 fail, 7 skipped (session-coverage, whose variable CI does not set either). `npm run build`
+  passes; `dist/services/observability/src/redaction.mjs` is emitted and the compiled logger loads.
+- The production image was not built locally (Docker Desktop disk); CI's `data-quality` job runs
+  `docker build` on the PR.
+- Follow-up outside this scope: CI's `data_quality` path filter does not include
+  `services/observability/`, so a change to `redaction.mjs` alone would not rerun this service's
+  tests or image build. `.github/workflows` was out of bounds here.
+- No UI change, so no browser verification applies.
+- Parent correction (2026-12-09): tail default 96 h, not 72 h; docs and the config comment carry the
+  parent's read-only production measurement of 13:54 UTC (oldest tail check 75.9 h on `1d`,
+  history 121 h on `1w`/`1M`). The parent merges; this PR stops at green CI.
+
 # Health collector judges services and checks by their real signals (2026-12-09)
 
 Brief from the parent planning session: most red and amber items on `/admin/health` were the

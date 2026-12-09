@@ -41,7 +41,12 @@ export const createQualityServer = (
   enabled: boolean,
   coverage: Pick<
     QualityConfig,
-    'intervals' | 'catalogueIntervals' | 'unsuspectedDeferMs' | 'unsuspectedFloorMs'
+    | 'intervals'
+    | 'catalogueIntervals'
+    | 'unsuspectedDeferMs'
+    | 'unsuspectedFloorMs'
+    | 'tailSweepSloMs'
+    | 'historySweepSloMs'
   > &
     Partial<
       Pick<QualityConfig, 'quoteAuditEnabled' | 'quoteAuditMs' | 'quoteSymbols' | 'scannerAuditMs'>
@@ -90,6 +95,9 @@ export const createQualityServer = (
           verification: {
             unsuspectedDeferMs: coverage.unsuspectedDeferMs,
             guaranteedWithinMs: coverage.unsuspectedFloorMs,
+            // The owner-facing target per mode: the age `coverage` rows may reach before a sweep
+            // is overdue. Provider capacity, not the floor above, sets how long a sweep takes.
+            sweepWithinMs: { tail: coverage.tailSweepSloMs, history: coverage.historySweepSloMs },
             scannerCadenceMs: coverage.scannerAuditMs ?? null,
             quotes: {
               enabled: coverage.quoteAuditEnabled ?? null,
@@ -101,6 +109,9 @@ export const createQualityServer = (
               unsupported: 'unavailable',
               lastCompletedAt: state.lastQuoteAuditAt ?? null,
               latestBatch: state.quoteAudit ?? null,
+              // The sentinel batch alone; `latestBatch` may be a one-symbol per-job audit.
+              sentinelCompletedAt: state.lastSentinelQuoteAuditAt ?? null,
+              sentinelBatch: state.sentinelQuoteAudit ?? null,
             },
           },
           ...(await readStatus()),
