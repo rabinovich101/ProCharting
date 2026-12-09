@@ -21879,3 +21879,58 @@ Execution of the parent plan for the health page's degraded `quality-auditors` c
 - Parent correction (2026-12-09): tail default 96 h, not 72 h; docs and the config comment carry the
   parent's read-only production measurement of 13:54 UTC (oldest tail check 75.9 h on `1d`,
   history 121 h on `1w`/`1M`). The parent merges; this PR stops at green CI.
+
+## Path tool identical to TradingView (2026-12-09, plan Task B)
+
+Plan: `docs/plans/chart-top-layer-and-path-tool.md`, section "Task B". Branch
+`claude/path-tool-tv-parity-f8c6e0`.
+
+- [x] Baseline before any edit: all-tools pixel harness (80 kinds on a 10-column grid seeded through
+  `localStorage['procharting.drawings']`, FNV-1a per grid cell), default and rich variants
+  (stats, text, price labels, fib price labels, midline on). Drawing-free canvas hashed the same
+  across a reload; a second default run matched cell for cell.
+- [x] B1 finish gesture: `handleMouseDown`, variable-anchor branch, path only. A click with
+  `event.detail >= 2`, within `DRAWING_HIT_TOLERANCE` of the last placed point, or whose snapped
+  anchor lands there (magnet on), finishes with the placed anchors (2 or more) and appends none;
+  with 1 anchor it does nothing.
+- [x] B2 painter: `getOpenArrowHeadWings` (`drawing-geometry.ts`), `drawDrawingOpenArrowEnd`
+  (stroked V, miter join, butt cap, the path's stroke width and colour), the path honours
+  `leftEnd`/`rightEnd`, `drawShapePath` lost its `arrowEnd` parameter, no handle on the cursor
+  point of a pending path. The arrow takes its direction from the nearest point at least 1 px
+  from the tip, so legacy paths whose last anchor was stored twice keep their arrow.
+  `drawDrawingArrowEnd` is unchanged.
+- [x] B3: `getDefaultDrawingRightEnd('path')` is `'arrow'`; `migratePathRightEnd` with
+  `PATH_LINE_ENDS_SINCE = Date.UTC(2026, 11, 10)` runs in `sanitizeSavedDrawings`, which every
+  load path uses (local storage, storage events, legacy layouts).
+- [x] B4 toolbar and dialog: for a path, no Text button (unless it has text), no Alert button
+  (unless `alertEnabled`), tabs Style and Visibility (Text only for a path with text), end
+  toggles shown, Price labels and Info hidden unless used. The tab list and panel read the
+  effective tab, so a stored tab the path lacks shows Style.
+- [x] Unit tests (`test:drawing-tv-parity`), e2e cases in `drawing-tv-parity.spec.ts`.
+- [x] Pixel harness after the change: only the `path` cell differs, in both variants.
+- [x] Visual comparison with the reference crops, Playwright and Selenium, light and dark, 1/2/4 px.
+- [x] Real-browser checks: RSI-pane path, undo/redo, reload, 4h timeframe, touch taps.
+- [x] `features/drawings.md` updated. `docs/architecture/chart-canvas.md` does not describe the
+  path painter, so it is unchanged.
+
+Review:
+- Unit: `test:drawing-tv-parity` 23/23 (5 new), `test:drawing-storage` 17/17, `test:line-probe`
+  16/16. `tsc --noEmit` clean. ESLint on the touched files: the one error is the pre-existing
+  unused `SessionVolumeProfile` import (same at the base); the only new warnings are
+  non-null assertions in the style of the surrounding code.
+- e2e: `drawing-tv-parity` 9/9 (6 new; all 6 fail at the base commit), `drawing-thickness` 3/3,
+  `drawing-timeframe-anchors` 1/1, `undo-redo` 11/11, `drawing-persistence` 16/16. The first four
+  ran on a throwaway config on port 3199 because another session held 3100;
+  `drawing-persistence` needs the 3100 origin and ran there.
+- Arrowhead, measured on canvas pixels (Playwright, horizontal last segment, ink-weighted row
+  centroids): 2px wing 14.22 px at 45.0 degrees (TradingView: 14.1 px nominal, 14.3/14.4
+  measured); 4px 27.8 px at 45.2; 1px 6.7 px; the same numbers in the dark theme. No fill
+  between the wings. Selenium (live BTCUSDT, seeded path): 2px outer extent 13.9/14.0 px at
+  about 45.5 degrees, 4px about 28 px; toolbar and dialog as TradingView's.
+- Found while testing: a click in the top-left legend area does not reach the canvas, so a path
+  point placed there is lost. That is Task A (legend pointer pass-through), not changed here.
+- Not changed, shared by other tools: "Reset style" in the dialog's Template menu applies
+  `DEFAULT_DRAWING_STYLE_PRESET` (`rightEnd: 'none'`), so it removes a path's arrow, as it
+  already did for the Arrow tool.
+- Until `PATH_LINE_ENDS_SINCE` passes, a path whose right end is turned off comes back with its
+  arrow after a reload. Move the constant forward if the merge slips past 2026-12-09.
