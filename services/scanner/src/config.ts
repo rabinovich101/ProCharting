@@ -152,6 +152,26 @@ export const config = {
   // served. Read once at start.
   financialsFundEnabled: process.env.SCANNER_FINANCIALS_FUND_ENABLED?.trim() !== '0',
 
+  // `/coverage` counts each registered set's ready markers from a tally this process keeps, and
+  // re-reads only the rows written since the stamp it holds (`ready-marker-tally.ts`). Set to 0 to
+  // run the full count statements on every call instead. Read once at start, so a new value takes
+  // effect when the scanner container is recreated; a plain restart keeps the old environment.
+  readyMarkerTallyEnabled: process.env.SCANNER_READY_MARKER_TALLY_ENABLED?.trim() !== '0',
+  // Every Nth tally call for one registry and interval also runs the full count statement, logs
+  // `[scanner] ready-marker tally mismatch` when the answers differ, and returns the statement's
+  // answer. 0 turns the comparison off.
+  readyMarkerTallyShadowEvery: countFromEnv(process.env.SCANNER_READY_MARKER_TALLY_SHADOW_EVERY, 40),
+
+  // The scan's cache identity reads the fundamentals and directory revisions that migration 061's
+  // triggers keep, two primary-key reads, instead of `count(*)` and `max(fetched_at)` over both
+  // tables. Set to 0 to read the tables again. Read once at start, so a new value takes effect when
+  // the scanner container is recreated; a plain restart keeps the old environment.
+  sourceRevisionsEnabled: process.env.SCANNER_SOURCE_REVISIONS_ENABLED?.trim() !== '0',
+  // Every Nth identity read also runs the table statement in the same snapshot and logs
+  // `[scanner] source revision missed a change` when the tables moved and the revisions did not.
+  // 0 turns the comparison off.
+  sourceRevisionShadowEvery: countFromEnv(process.env.SCANNER_SOURCE_REVISION_SHADOW_EVERY, 50),
+
   scanMaxLimit: intFromEnv(process.env.SCANNER_SCAN_MAX_LIMIT, 500),
   scanMaxInFlight: intFromEnv(process.env.SCANNER_SCAN_MAX_IN_FLIGHT, 16),
   // Ceiling on an unpaginated response. Comfortably above the US universe, so it bounds a runaway

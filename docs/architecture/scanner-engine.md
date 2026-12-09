@@ -30,6 +30,16 @@ An API pod builds none of the financials clients.
   `market_ingestion_state` ([Refresh queue](#refresh-queue-and-snapshot-worker)); `058` drops
   `scanner_refresh_queue_claimable_idx` and the `symbol_directory` sector, industry and name-prefix
   indexes, because no statement can use them (the claim orders by `enqueued_at`, the search is unanchored).
+- `scanner_metrics` indexes after `062`: the primary key `(venue, symbol, interval)`,
+  `scanner_metrics_traded_idx` `(venue, interval, quote_volume desc, symbol)`,
+  `scanner_metrics_coverage_idx` `(venue, interval, algo_version, as_of)` and
+  `scanner_metrics_watermark_idx` `(venue, interval, updated_at desc)`. `062` drops 019's
+  `change_idx`, `close_idx`, `relative_volume_idx` and `rsi_idx`: scans filter and sort in process,
+  and no query has those columns in a predicate or an ordering (`idx_scan = 0` on 2026-12-09). The
+  generated columns stay. Snapshot updates are still never HOT: every update sets `updated_at`,
+  a key of the watermark index, and the table has the default fillfactor. The drop saves four of
+  eight index insertions per update and about 41 MB. A replay of 019 recreates the four and `062`
+  drops them again.
 - Endpoints (`server.ts`): dependency-free `/live`, `/health` (schema and leadership),
   `/coverage?venue=`, `POST /scan`, `/symbols`, `/symbols/classification`, `/financials?symbol=`.
   The browser service keeps cancelled or malformed responses out of React row updates; malformed
@@ -387,9 +397,21 @@ The UI re-runs the query per 100-row page, so base rows are cached per venue by 
 
 - Identity (`readWatermark`) has three parts: membership (the `scanner_metrics` row count and the
   missing-snapshot count, not the queue's `max(enqueued_at)`, which every candle write moves), the
-  metrics stamp `max(updated_at)`, and joined stamps (`max(fetched_at)` and count of
-  `scanner_fundamentals` and `symbol_directory`; a delete moves a count, not a maximum). The
-  fundamentals stamp moves only when content changes ([Fundamentals](#fundamentals)).
+  metrics stamp `max(updated_at)`, and the joined stamp. The fundamentals stamp moves only when
+  content changes ([Fundamentals](#fundamentals)).
+- Joined stamp: two revision numbers in `public.scanner_source_revisions` (migration 061), read by
+  primary key and stamped `r<fundamentals>|r<directory>`. Statement-level triggers on
+  `scanner_fundamentals` and `symbol_directory` bump them in the writer's transaction: any insert or
+  delete, and any update that moves a row's `fetched_at`. So the omission mark and the
+  classification pass move nothing, as before; TRUNCATE fires no trigger and no writer uses it.
+  Before 061 the stamp was `max(fetched_at)` and `count(*)` of both tables, two sequential scans of
+  unindexed columns on every scan (about 52,000 block reads per call on 2026-12-08); an index on
+  `fetched_at` would make every fundamentals update non-HOT (039). `SCANNER_SOURCE_REVISIONS_ENABLED=0`
+  reads the tables again with the old statement text. Every
+  `SCANNER_SOURCE_REVISION_SHADOW_EVERY`th read (50) runs both in one statement and logs
+  `[scanner] source revision missed a change` when the table stamps moved since the previous shadow
+  read and both revisions did not. `tests/source-revisions-postgres.test.mts` runs each writer
+  against the real migration.
 - A membership change invalidates at once, and a `strict` scan never gets held rows. A moved metrics
   or joined stamp may be answered from held rows for `BASE_ROWS_MAX_STALE_MS` (60 s) while one
   shared re-read runs, since in a rebuild, or after a fundamentals refresh, a full read in front of
@@ -400,7 +422,8 @@ The UI re-runs the query per 100-row page, so base rows are cached per venue by 
   one transaction timestamp) and falls back to a full read when a joined stamp moved, the delta is
   empty, or the merged count disagrees. It is sound only because snapshot upserts commit in stamp
   order ([Refresh queue and snapshot worker](#refresh-queue-and-snapshot-worker)).
-  `tests/base-rows-identity-postgres.test.mts` checks which part of the identity each write moves.
+  `tests/base-rows-identity-postgres.test.mts` checks which part of the identity each write moves,
+  with the revisions on and off, and that the identity statement's plan scans neither joined table.
   Its saving was measured only on synthetic `values` (a 60-row index scan against a full sequential
   scan); a full read's real cost is parsing ~13k `values` documents in Node. todo.md: measure it on
   production-shaped rows, check the 60 s window at production size, stop rebuild brownouts.
@@ -651,6 +674,25 @@ claim retried from observed markers.
   US trend-line sweep takes one to two minutes, a volume-zone sweep up to 25 min). Its reads run
   sequentially (a worker replica's API pool has two connections), and the trend-line ready marker
   comes from the writer's `scannerTrendlineReadyColumn`, never SQL concatenation.
+- `symbols` and `missing` come from `countReadyMarkers` (`src/ready-marker-tally.ts`), a tally per
+  registry, venue and interval held in the process: which wanted ready markers each row's `values`
+  carries. `/coverage` reads the snapshot coverage first and passes each interval's row count and
+  `newestUpdate` (`max(updated_at)::text`) as the tally's identity. An unchanged identity costs no
+  statement. A moved one reads only rows with `updated_at >=` the stamp the tally holds (inclusive:
+  rows sharing the stamp's microsecond may commit later), one detoast per row. The stamp is the
+  identity read before the rows, so rows written during the read are read again next time. A
+  merged size different from the row count (a delete), a changed set of markers, or a tally older
+  than six hours (`READY_MARKER_TALLY_MAX_AGE_MS`) reads the interval in full. Correctness rests on
+  every `values` write going through `upsertSnapshotRows`, which moves `updated_at`, in serialized
+  order. A restart starts with no tally. Before the tally each probe ran the count statements over
+  every row, about 585,000 buffer touches and 3.5 s per call.
+- `SCANNER_READY_MARKER_TALLY_ENABLED=0` (in `app.env`, then recreate the scanner container; a
+  restart keeps the old environment) runs those count statements (`countReadyMarkersBySql`, text
+  unchanged) on every call. `SCANNER_READY_MARKER_TALLY_SHADOW_EVERY` (40, `0` off) also runs
+  them on every Nth call per registry and interval; a difference logs `[scanner] ready-marker tally
+  mismatch` with both answers, returns the statement's answer and drops that tally. The statement
+  runs after the identity was read, so a mismatch while a sweep is writing can be timing, not drift.
+  Tests: `tests/ready-marker-tally-postgres.test.mts`.
 - `runScan` logs every claim; a recurring set is a sweep being lost (open todo.md check).
 
 ## Per-scan conditions (`refine.ts`)
@@ -676,8 +718,9 @@ the app's 20-second deadline. The independent
 [availability monitor](deploy-and-infra.md#scanner-availability-monitoring) exercises
 the public stock scan and manages incident/recovery notifications.
 
-Every stock scan waits for `readWatermark`, including its fundamentals count and
-maximum `fetched_at`. A changed fundamentals/directory fingerprint forces a full
+Every stock scan waits for `readWatermark`; since migration 061 its fundamentals and directory
+part is two primary-key reads (the shadow read every 50th call still scans both tables). A changed
+fundamentals/directory fingerprint forces a full
 base-row reload; the metrics-only delta cannot see changed joined values. Interactive
 requests may use held rows during refresh only within the existing 60-second
 confirmation bound. A bloated fundamentals heap therefore remains a latency risk

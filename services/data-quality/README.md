@@ -139,6 +139,14 @@ what the auditor *does* rather than only what it does first, so it is fenced:
   watching it. History keeps its own cadence entirely.
 - Deferral only ever moves a check later, so it cannot pull work in front of a promotion the
   live-chart lane just made.
+- A deferral row is rewritten only when it moves. While the target `now + DEFER_MS` rolls with the
+  clock, the row is written once it lags the target by more than an hour (or half of `DEFER_MS`,
+  if that is shorter), so the next check is never nearer than `DEFER_MS` minus that slack and a
+  deferred series cannot come due between census ticks. Once `checked_at + FLOOR_MS` caps the
+  target, any move is written, so the audit comes due at the floor exactly as before. A healthy
+  series is written about 19 times a day instead of on every 5-minute tick. The `deferred` count
+  in the `session_gap_candidates` log event is the number of rows written this tick, not the
+  number of healthy series.
 - It runs only when the window holds enough session times to mean something, which an empty census
   — every fresh deployment's starting state — does not. This also fails safe on its own: if the
   worker stops censusing, the window moves past every recorded time, the count falls to zero and
@@ -227,6 +235,13 @@ Port 8095 is private: loopback in Compose and no public Kubernetes ingress.
 | `GET /issues?status=resolved` | Latest 200 recovered issues                                            |
 | `GET /metrics`                | Open issue count, audit/failure counters, last progress time           |
 
+The database part of `/status` (`jobs`, `coverage`, `issues`) and the open-issue count in
+`/metrics` are whole-table aggregates, so each is read at most once every 5 minutes
+(`QUALITY_STATUS_TTL_MS` in `src/server.ts`) and reused in between; `/status.readAt` says when that
+read happened. Concurrent polls share one read, and a failed read is not kept, so the next poll
+reads again and a database error still answers 503. `worker`, `seeding`, `verification` and the
+`/metrics` counters are in memory and always current.
+
 Retiring a job also resolves its incident: nothing else can ever close one once its job is gone. The whole-inventory sweep claims its lease for a single turn and records the full cadence only after it completes, so a sweep killed mid-flight costs one turn rather than the whole interval. A partial pass still recovers the settings-registry and fundamentals incidents, because those checks run in full on every pass. Discovery commits pages of 100 instruments so completed batches survive a timeout or restart. Maintenance incidents are scoped to active-series priority, discovery, notifications, and retention; each clears only after its own successful check. PostgreSQL failures include their SQLSTATE code in logs and incident details without raw error messages.
 
 `data_quality_jobs` stores cursors, outcomes, retries and token-owned leases. `data_quality_issues` holds current incident state and recurrence counts; `data_quality_events` retains transitions and diagnostic details for 30 days by default. JSON logs carry the service, event, severity, series, counts, duration, and safe error category. Raw provider bodies, credentials, and URLs are not included in audit errors.
@@ -264,6 +279,8 @@ The existing environment files are not changed by this implementation. Supply th
 | `DATA_QUALITY_DISCOVERY_FULL_PASS_MS` | `86400000`; cadence of the discovery pass over every instrument; `1` makes every pass a full pass |
 | `DATA_QUALITY_ALERT_REPEAT_MS`    | `3600000`                                     |
 | `DATA_QUALITY_RETENTION_DAYS`     | `30`                                          |
+| `DATA_QUALITY_FETCH_WINDOW_RETENTION_DAYS` | `0` (off); days a `market_fetch_windows` receipt with bars is kept; above `0`, a daily `fetch-window-retention` lease deletes at most 50,000 older receipts |
+| `DATA_QUALITY_FETCH_WINDOW_EMPTY_RETENTION_DAYS` | `31`; days an empty receipt is kept; the service refuses to start below `31` while retention is on |
 
 The existing Alpaca credential variables are forwarded by deployment. Without them the canonical provider layer reports its actual fallback/degraded coverage. Leases expire after five minutes; completion requires the matching unexpired token. A series a chart is requesting keeps its priority through three failed attempts, overriding at most four minutes of backoff, and its recheck floor grows with each attempt so a failing provider is not polled every fifteen seconds. Provider failures back off from 30 seconds to six hours. Shutdown cancels network work and drains workers under the shared service deadline.
 

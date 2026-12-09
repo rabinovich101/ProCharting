@@ -35,7 +35,9 @@ sync. Paths are relative to `app/procharts/`, except `infra/`, `scripts/` and `d
   when the evaluation settings change. Triggers are recorded only by
   `claim_chart_alert_trigger()` (`SECURITY DEFINER`): one `UPDATE` applies `once` and the 60 s
   throttle, the winner writes the event and, with email on, an outbox row. Events are owner
-  read and delete; the outbox is service role only.
+  read and delete; the outbox is service role only. Migration 059 adds
+  `unsubscribe_chart_alert_email` (service role only; the unsubscribe route) and
+  `raise_chart_alert_trigger_state` (owner only, upward only, same version only).
 - `public.user_profiles` (002): one own-row RLS row per `auth.users` row (insert trigger, cascade).
 - `public.user_session_activity` (003): admin telemetry, no client grants, written only by
   `/api/user-tracking` with the service-role key after bearer validation; device markers only as an

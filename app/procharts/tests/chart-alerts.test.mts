@@ -514,7 +514,7 @@ test('formats readable condition, name, and notification summaries', () => {
       email: true,
       alternativeEmail: true,
     }),
-    'Browser, Toast, Sound, Webhook, Email unavailable, Alternative email unavailable',
+    'Browser, Toast, Sound, Webhook, Email, Alternative email unavailable',
   );
 });
 

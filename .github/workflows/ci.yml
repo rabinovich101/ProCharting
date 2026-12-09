@@ -186,7 +186,8 @@ jobs:
     runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || vars.CI_RUNNER == 'github-hosted') && 'ubuntu-latest' || 'procharts-ci' }}
     timeout-minutes: 20
     # The breadth store tests apply the real migrations and run the worker against Postgres; the
-    # candle read plan test checks which index the lake's series reads plan on.
+    # candle read plan test checks which index the lake's series reads plan on; the fetch-window
+    # retention test runs the receipt prune against the real table.
     # Host port 5433 keeps clear of the data-quality job's service on a shared runner.
     services:
       postgres:
@@ -205,6 +206,7 @@ jobs:
       BREADTH_TEST_DATABASE_URL: postgresql://postgres:market-data-ci@127.0.0.1:5433/breadth_test
       BREADTH_STORE_TEST_DATABASE_URL: postgresql://postgres:market-data-ci@127.0.0.1:5433/breadth_store_test
       CANDLE_READ_PLANS_TEST_DATABASE_URL: postgresql://postgres:market-data-ci@127.0.0.1:5433/candle_read_plans_test
+      FETCH_WINDOW_RETENTION_TEST_DATABASE_URL: postgresql://postgres:market-data-ci@127.0.0.1:5433/fetch_window_retention_test
 
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -220,10 +222,11 @@ jobs:
       working-directory: services/market-data
       run: npm ci
 
-    - name: Create the breadth store and candle read plan test databases
+    - name: Create the breadth store, candle read plan and fetch-window retention test databases
       run: |
         docker exec ${{ job.services.postgres.id }} createdb -U postgres breadth_store_test
         docker exec ${{ job.services.postgres.id }} createdb -U postgres candle_read_plans_test
+        docker exec ${{ job.services.postgres.id }} createdb -U postgres fetch_window_retention_test
 
     - name: Test and build market-data
       working-directory: services/market-data
@@ -237,6 +240,8 @@ jobs:
         bash scripts/tests/supabase-migrations.test.sh
         bash scripts/tests/supabase-migration-runner.test.sh
         bash scripts/tests/market-data-wal.test.sh
+        bash scripts/tests/lake-vacuum.test.sh
+        bash scripts/tests/market-fetch-windows-purge.test.sh
         bash scripts/tests/setup-vm-caddy.test.sh
         bash scripts/tests/caddy-routing.test.sh
         bash scripts/tests/github-runner-cleanup.test.sh
@@ -304,6 +309,8 @@ jobs:
       SCANNER_SESSION_BARS_TEST_DATABASE_URL: postgresql://postgres:scanner-ci@127.0.0.1:5432/scanner_session_bars_test
       SCANNER_TWO_HOUR_TEST_DATABASE_URL: postgresql://postgres:scanner-ci@127.0.0.1:5432/scanner_two_hour_test
       SCANNER_INCEPTION_REFRESH_TEST_DATABASE_URL: postgresql://postgres:scanner-ci@127.0.0.1:5432/scanner_inception_refresh_test
+      SCANNER_READY_MARKER_TEST_DATABASE_URL: postgresql://postgres:scanner-ci@127.0.0.1:5432/scanner_ready_marker_test
+      SCANNER_SOURCE_REVISIONS_TEST_DATABASE_URL: postgresql://postgres:scanner-ci@127.0.0.1:5432/scanner_source_revisions_test
 
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -333,7 +340,7 @@ jobs:
           docker exec "${{ job.services.postgres.id }}" \
             psql -U postgres -c "create role $role nologin"
         done
-        for database in scanner_trendline_test scanner_queue_test scanner_snapshot_test scanner_extremes_test scanner_snr_test scanner_api_pool_test scanner_fundamentals_test scanner_symbol_directory_test scanner_identity_test scanner_financials_test scanner_financials_worker_test scanner_session_bars_test scanner_two_hour_test scanner_inception_refresh_test; do
+        for database in scanner_trendline_test scanner_queue_test scanner_snapshot_test scanner_extremes_test scanner_snr_test scanner_api_pool_test scanner_fundamentals_test scanner_symbol_directory_test scanner_identity_test scanner_financials_test scanner_financials_worker_test scanner_session_bars_test scanner_two_hour_test scanner_inception_refresh_test scanner_ready_marker_test scanner_source_revisions_test; do
           docker exec "${{ job.services.postgres.id }}" \
             psql -U postgres -c "create database $database"
         done
@@ -538,6 +545,7 @@ jobs:
         npm run test:axis-time-label &&
         npm run test:chart-alerts &&
         npm run test:chart-alert-sync &&
+        npm run test:chart-alert-unsubscribe &&
         npm run test:watchlist-columns &&
         npm run test:watchlist-symbols &&
         npm run test:watchlist-recents &&

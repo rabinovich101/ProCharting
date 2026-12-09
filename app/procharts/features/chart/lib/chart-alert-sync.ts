@@ -80,6 +80,11 @@ export interface ChartAlertMergeResult {
   readonly settledDeletes: string[];
   /** Pending deletes an edit made elsewhere after the delete overruled. */
   readonly overruledDeletes: string[];
+  /**
+   * Alerts whose trigger state here is ahead of the account's copy of the same version: fired
+   * here while the account was unreachable, or before the alert was imported.
+   */
+  readonly toRaise: ChartAlert[];
 }
 
 const parseTime = (value: string | null): number | null => {
@@ -207,6 +212,11 @@ const withLaterTriggerState = (theirs: ChartAlert, mine: ChartAlert): ChartAlert
   };
 };
 
+/** True when `mine` has fired more often, or more recently, than `theirs`. */
+export const isTriggerStateAhead = (mine: ChartAlert, theirs: ChartAlert): boolean =>
+  mine.triggerCount > theirs.triggerCount ||
+  (mine.lastTriggeredAt ?? -1) > (theirs.lastTriggeredAt ?? -1);
+
 /**
  * Last write wins per alert, on the browser's `updatedAt`, which the account stores as
  * `client_updated_at`. On a tie the account's definition is kept with the later trigger
@@ -232,6 +242,7 @@ export const mergeChartAlerts = ({
   const toTombstone: string[] = [];
   const settledDeletes: string[] = [];
   const overruledDeletes: string[] = [];
+  const toRaise: ChartAlert[] = [];
 
   for (const entry of remote) serverIds.set(entry.clientId, entry.serverId);
 
@@ -271,7 +282,9 @@ export const mergeChartAlerts = ({
       continue;
     }
     if (theirs.updatedAt === mine.updatedAt) {
-      merged.set(id, withLaterTriggerState(theirs.alert, mine));
+      const later = withLaterTriggerState(theirs.alert, mine);
+      merged.set(id, later);
+      if (isTriggerStateAhead(later, theirs.alert)) toRaise.push(later);
       continue;
     }
     merged.set(id, mine);
@@ -289,6 +302,7 @@ export const mergeChartAlerts = ({
     toTombstone,
     settledDeletes,
     overruledDeletes,
+    toRaise: toRaise.filter((alert) => kept.has(alert.id)),
   };
 };
 
@@ -429,6 +443,28 @@ export const tombstoneChartAlert = async (
     .eq('client_id', clientId)
     .abortSignal(timeout());
   if (error && error.code !== 'PT409') throw error;
+};
+
+/**
+ * Raises the account's trigger state of one alert version to this browser's. The account takes
+ * it only upward, only for the owner, and only while `updatedAt` still names its stored version
+ * (migration 059). Throws when the account cannot be reached.
+ */
+export const raiseChartAlertTriggerState = async (
+  client: SupabaseClient,
+  serverId: string,
+  alert: Pick<ChartAlert, 'updatedAt' | 'triggerCount' | 'lastTriggeredAt'>,
+): Promise<void> => {
+  const { error } = await client
+    .rpc('raise_chart_alert_trigger_state', {
+      p_alert_id: serverId,
+      p_client_updated_at: toIso(alert.updatedAt),
+      p_trigger_count: alert.triggerCount,
+      p_last_triggered_at:
+        alert.lastTriggeredAt === undefined ? null : toIso(alert.lastTriggeredAt),
+    })
+    .abortSignal(timeout());
+  if (error) throw error;
 };
 
 export const clearChartAlertEvents = async (

@@ -8,6 +8,11 @@ import {
 
 import type { DbQueryExecutor } from './db.ts';
 import type { Venue } from './intervals.ts';
+import {
+  countReadyMarkers,
+  type ReadyMarkerCount,
+  type SnapshotIntervalIdentity,
+} from './ready-marker-tally.ts';
 
 /**
  * The S/R Vol zone geometries the snapshot precomputes.
@@ -248,6 +253,7 @@ export interface VolumeZoneSweepCoverage {
 export const selectVolumeZoneSweepCoverage = async (
   db: DbQueryExecutor,
   venue: Venue,
+  snapshot?: ReadonlyMap<string, SnapshotIntervalIdentity>,
 ): Promise<VolumeZoneSweepCoverage[]> => {
   const registry = await db.query(
     `select signature, options, swept_at::text as swept_at
@@ -271,25 +277,17 @@ export const selectVolumeZoneSweepCoverage = async (
   const readable = sets.filter(
     (set): set is typeof set & { readyColumn: string } => set.readyColumn !== null,
   );
-  const counts = new Map<string, { symbols: number; missing: number }>();
-  if (readable.length > 0) {
-    const result = await db.query(
-      `select wanted.ready_column,
-              count(*)::int as symbols,
-              count(*) filter (where not (metrics.values ? wanted.ready_column))::int as missing
-         from unnest($2::text[]) as wanted(ready_column)
-         join public.scanner_metrics as metrics
-           on metrics.venue = $1 and metrics.interval = '1d'
-        group by wanted.ready_column`,
-      [venue, readable.map((set) => set.readyColumn)],
-    );
-    for (const raw of result.rows as Array<Record<string, unknown>>) {
-      counts.set(String(raw.ready_column), {
-        symbols: Number(raw.symbols ?? 0),
-        missing: Number(raw.missing ?? 0),
-      });
-    }
-  }
+  const counts =
+    readable.length > 0
+      ? await countReadyMarkers(
+          db,
+          'volume-zone',
+          venue,
+          '1d',
+          readable.map((set) => set.readyColumn),
+          snapshot?.get('1d'),
+        )
+      : new Map<string, ReadyMarkerCount>();
 
   return sets.map(({ readyColumn, ...set }) => {
     const counted = readyColumn === null ? undefined : counts.get(readyColumn);

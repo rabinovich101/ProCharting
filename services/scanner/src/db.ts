@@ -1221,6 +1221,8 @@ export interface SnapshotCoverage {
   atAsOf: number;
   staleVersion: number;
   oldestUpdate: string | null;
+  /** The interval's newest `updated_at`: the stamp the ready-marker tally reads its delta from. */
+  newestUpdate: string | null;
 }
 
 /**
@@ -1250,7 +1252,8 @@ export const selectSnapshotCoverage = async (
             best.as_of,
             count(*) filter (where metrics.as_of = best.as_of)::int as at_as_of,
             count(*) filter (where metrics.algo_version <> $2)::int as stale_version,
-            min(metrics.updated_at)::text as oldest_update
+            min(metrics.updated_at)::text as oldest_update,
+            max(metrics.updated_at)::text as newest_update
        from public.scanner_metrics as metrics
        left join best on best.interval = metrics.interval
       where metrics.venue = $1
@@ -1265,6 +1268,10 @@ export const selectSnapshotCoverage = async (
     atAsOf: Number(row.at_as_of),
     staleVersion: Number(row.stale_version),
     oldestUpdate: row.oldest_update === null ? null : String(row.oldest_update),
+    newestUpdate:
+      row.newest_update === null || row.newest_update === undefined
+        ? null
+        : String(row.newest_update),
   }));
 };
 

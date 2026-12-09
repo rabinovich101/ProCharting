@@ -8,8 +8,10 @@ import {
   clearChartAlertEvents,
   mergeChartAlertLogs,
   mergeChartAlerts,
+  isTriggerStateAhead,
   pullChartAlerts,
   pushChartAlert,
+  raiseChartAlertTriggerState,
   readChartAlertSyncState,
   tombstoneChartAlert,
   writeChartAlertSyncState,
@@ -766,13 +768,25 @@ export const useChartAlerts = (
         writeChartAlertSyncState(syncUserId, { pendingDeletes });
         serverIdsRef.current.delete(clientId);
       }
+      const toRaise = [...merge.toRaise];
       for (const alert of merge.toPush) {
         const saved = await pushChartAlert(client, syncUserId, alert);
         if (!isCurrent()) return;
         // A refused save (a newer copy elsewhere, or the account's alert limit) stays local
         // and is settled by the next pull.
-        if (saved) serverIdsRef.current.set(saved.clientId, saved.serverId);
+        if (saved) {
+          serverIdsRef.current.set(saved.clientId, saved.serverId);
+          // A new account row starts unfired; an alert that already fired here must not be able
+          // to fire again from the account (the alerts service reads its trigger state).
+          if (saved.alert && isTriggerStateAhead(alert, saved.alert)) toRaise.push(alert);
+        }
         if (awaitingPushRef.current.delete(alert.id)) requestEvaluation();
+      }
+      for (const alert of toRaise) {
+        const serverId = serverIdsRef.current.get(alert.id);
+        if (!serverId) continue;
+        await raiseChartAlertTriggerState(client, serverId, alert);
+        if (!isCurrent()) return;
       }
     } catch {
       goOffline();

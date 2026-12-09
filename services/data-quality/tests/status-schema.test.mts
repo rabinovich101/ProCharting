@@ -31,7 +31,12 @@ test('operations status exposes the configured scanner cadence for freshness con
       `http://127.0.0.1:${(server.address() as AddressInfo).port}/status`,
     );
     assert.equal(response.status, 200);
-    assert.equal((await response.json()).verification.scannerCadenceMs, 3600000);
+    const status = await response.json();
+    assert.equal(status.verification.scannerCadenceMs, 3600000);
+    assert.ok(
+      !Number.isNaN(Date.parse(status.readAt)),
+      'readAt says when the database counts were read',
+    );
   } finally {
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));

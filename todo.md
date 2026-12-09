@@ -630,9 +630,13 @@ needs production access or a live session to confirm.
   early rounds age past the five-minute hold before the last lands, and each retry re-reads them
   beside the original read. Options: keep a read's landed rounds for the scan that started it until
   it settles, or precompute long windows. Source: cold custom-window scans (2026-11-15).
-- [ ] Autovacuum never processes `market_candles` (49% all-visible, 695k dead rows, 20% threshold
-  ~14.6M). Lower its per-table thresholds in a deliberately scheduled change; the first vacuum of
-  the 14 GB table runs for hours. Source: cold custom-window scans (2026-11-14).
+- [ ] Vacuum of `market_candles`. Since 056's first autoanalyze (2026-12-08 10:16 UTC) restored
+  the dead-row counter (about 39M), autovacuum has been running the table's first recorded vacuum
+  (started 10:17 UTC): about ten index passes of about two hours at 64 MB `maintenance_work_mem`,
+  interrupted by each 06:00 UTC reboot and restarted by autovacuum. Left to run by the owner. Open:
+  run `infra/supabase/scripts/lake-vacuum.sql` on the four smaller lake tables; once a vacuum of
+  `market_candles` completes, apply `lake-autovacuum.sql` (infra/supabase/README.md, Operate).
+  Source: cold custom-window scans (2026-11-14); lake vacuum scripts (2026-12-08).
 - [ ] Name the statements that held both scanner API connections from 05:06 to 05:38 UTC on
   2026-10-06. Run the read-only `pg_stat_statements` query in docs/architecture/deploy-and-infra.md
   ("VM 102 daily reboot") before a crash restart clears it. If they were the scan's shared
@@ -21366,6 +21370,300 @@ since the statistics epoch of 2026-12-05, and the code reading shows no statemen
   - `create index concurrently if not exists symbol_directory_name_prefix_idx on public.symbol_directory (upper(name) text_pattern_ops);`
 - After the deploy: the plan's section 8 queries (`n_tup_hot_upd` deltas over a day; the
   `pg_stat_user_indexes` query returns no rows).
+
+# Email alerts, workstream D: unsubscribe and the Send email row (2026-12-07)
+
+Request: "merge and continue to part 4" of `docs/plans/email-alerts.md`.
+
+- [x] Migration 059: `unsubscribe_chart_alert_email`, `raise_chart_alert_trigger_state`; SQL test
+- [x] `lib/chart-alert-unsubscribe.ts`, `/api/alerts/unsubscribe`, `/alerts/unsubscribe` page
+- [x] Sync raises the account's trigger state where the browser's copy is ahead
+- [x] Design flow: gallery email row states, DESIGN.md **Email** and **Unsubscribe page**
+- [x] Dialog: *Send email* row; unavailable with a reason for indicator, ratio and breadth alerts
+- [x] `canEmailChartAlertConditions` shared by the dialog and services/alerts
+- [x] Tests: `test:chart-alert-unsubscribe`, sync and alert unit tests, three e2e tests
+- [x] Docs: the plan, chart-controls.md, alerts.md, accounts-and-auth.md, the feature map
+
+## Review
+
+- **What it is.** The last app piece before email can work: the checkbox, the unsubscribe link's
+  page and route, and two database functions. **Held back from merging** until the alerts service
+  is deployed and one real email has arrived: merged earlier, people could tick *Send email* and
+  get nothing.
+- **Unsubscribe that can be undone.** The link switches email off in the alert itself (and stamps
+  it), and moves the alert's version forward, so every browser picks it up on its next pull and
+  an older open tab cannot turn it back on. Ticking *Send email* again is an ordinary edit and
+  clears the stamp. Opening the link changes nothing; only the page's button or a mail client's
+  one-click POST does, because mail scanners open links.
+- **Imported alerts that already fired.** The browser now raises the account's trigger count to
+  its own for the same alert version, so a `once` alert that fired before sync cannot fire again
+  by email. Only upward, only for the owner.
+- **Verification.**
+  - SQL: `056_*.test.sql` and `055_chart_alerts.test.sql` pass on `postgres:15-alpine`; three
+    deliberate faults in 056 (no version check, no `now()` cap, no version bump on unsubscribe)
+    each fail it.
+  - Unit: `test:chart-alert-unsubscribe` 5/5 (pinned token, uuid check, 403/400/503/404/502, one
+    service-role call), `test:chart-alert-sync` 11/11, `test:chart-alerts` 22/22, services/alerts
+    units 10/10 (the same pinned token).
+  - E2E: `chart-alerts.spec.ts` 7/7 (email row both states; unsubscribe GET lands on the page
+    without a POST, the real route's 503 without a secret, a mocked success; the raise RPC with
+    the alert's version and count), `chart-layout-account-sync.spec.ts` 8/8. `tsc` clean; eslint
+    no new warning.
+  - Screenshots of the unsubscribe page beside `/auth/reset-password` at 1440x900 (idle, done) and
+    390x844: same shell, card, status line and footer. The first version showed an empty body band
+    and stacked the return link above the button; both fixed to match the reset page.
+- **Not verified.** A real Supabase: column grants, `PT409`, the service-role RPC through Kong.
+  The page is drawn only in dark (the recovery pages force `data-theme="dark"`).
+- **Not done.** A Log line for an email the cap held back (the browser does not read the outbox).
+
+# Lake vacuum scripts (target 6 of the lake writes and maintenance plan, 2026-12-08)
+
+- [x] Branch from current `origin/main`.
+- [x] `scripts/tests/lake-vacuum.test.sh` written first; red while the scripts did not exist.
+- [x] `infra/supabase/scripts/lake-vacuum.sql`: one table per run, throttled, with guards.
+- [x] `infra/supabase/scripts/lake-autovacuum.sql`: per-table autovacuum settings for `market_candles`.
+- [x] Test green on a disposable Postgres 15 (data directory on tmpfs); wired into CI after
+      `market-data-wal.test.sh`.
+- [x] `infra/supabase/README.md` (Operate), `docs/architecture/market-data-lake.md`, the open item above.
+
+## Review
+
+- `lake-vacuum.sql` is the plan's script with three additions the task asked for: a table
+  allow-list (the five lake tables), `-v delay` limited to integers 1–100 (0 would be
+  unthrottled) and `-v limit` to 1–10000. Each refusal, and a run without `-v table`, raises an
+  error, so psql with `ON_ERROR_STOP=1` exits 3; the plan's version exited 0 without `-v table`.
+  The integer checks use `substring(... from '^[0-9]+$')::int` because a `case` around the cast
+  is folded at plan time and still fails on `abc`.
+- `lake-autovacuum.sql` is the plan's statement. `alter table ... set (...)` changes only the
+  options it names, so 056's `autovacuum_analyze_scale_factor = 0` and
+  `autovacuum_analyze_threshold = 300000` stay; the test asserts both after apply and after the
+  README's `reset`. Its header now says it is applied after any completed vacuum of the table,
+  including the autovacuum pass running since 2026-12-08 10:17 UTC.
+- README text follows the plan with the changed state: no "never vacuumed" claim, the running
+  autovacuum pass, the daily 06:00 UTC reboot interrupting a vacuum, and how to cancel an
+  autovacuum before a deliberate single pass with 256 MB.
+- Test (`bash scripts/tests/lake-vacuum.test.sh`, local Docker, postgres:15 on tmpfs): six bad
+  inputs refused with the script's own message and no vacuum counted; `data_quality_leases` and a
+  stand-in `market_candles` vacuumed twice each (`vacuum_count` 2, `n_dead_tup` 0); the
+  autovacuum script applied twice gives the six options plus 056's two; `reset` leaves 056's two.
+  A manual run on `data_quality_leases` printed `tuples: 500 removed, 500 remain`.
+- Nothing was run on production.
+
+
+# Data-quality status reads and deferral rewrites (lake plan, Target 5, steps 5a and 5b)
+
+Plan: `.plans/lake-writes-and-maintenance.md`, Target 5 (kept outside the repository). Step 5c
+(compacting the two tables) is owner-run maintenance and is not part of this change.
+
+- [x] 5a: `reuseFor` and `QUALITY_STATUS_TTL_MS` (5 min) in `services/data-quality/src/server.ts`;
+      `/status` aggregates and the `/metrics` open-issue count read through them; `readAt` added
+      to `/status`; `createQualityServer(..., statusTtlMs = QUALITY_STATUS_TTL_MS)`, 0 gives the
+      old behaviour. No env variable.
+- [x] 5b: `deferUnsuspectedSeries` writes a deferral only when it moves (slack
+      `min(1 h, deferMs / 2)` while rolling, any move once capped by the floor).
+- [x] Tests: new `tests/status-cache.test.mts`; `readAt` in `status-schema.test.mts`; four new
+      assertions in `session-coverage-postgres.test.mts`. `operations.test.mts` and
+      `quote-operations.test.mts` unchanged: they read only in-memory worker fields from `/status`
+      and `/metrics` once per server.
+- [x] Docs: `services/data-quality/README.md`, `docs/architecture/market-data-lake.md`.
+- [ ] Parent session: run the M5.3 query on production, merge, then the section 8 checks.
+
+## Review
+
+- `server.ts`: the three whole-table aggregates of `/status` and the open-issue count of
+  `/metrics` are read at most once per 5 minutes per server. Concurrent polls share one read; a
+  failed read is not kept, so a database error still answers 503 and the next poll reads again.
+  `worker`, `seeding`, `verification` and the `/metrics` counters stay live. `selectQualityStatus`
+  and `/issues` are unchanged.
+- `session-coverage.ts`: the five qualifying predicates and `floorMs` are unchanged. The `set` is
+  now the target itself (`least(now + defer, checked_at + floor)`); the new predicate holds only
+  when the stored value is behind the target by more than the slack (rolling) or at all (capped),
+  so a check never moves earlier and the final value is still `checked_at + floor`. With the
+  defaults (6 h, 1 h, 5 min ticks) the next check is never nearer than 4 h 55 min. The function's
+  return value, logged as `deferred` in `session_gap_candidates`, now counts rows written this
+  tick; nothing parses it.
+- Red first: before the change `status-cache.test.mts` failed on the missing exports,
+  `status-schema.test.mts` on the missing `readAt`, and each new count assertion in the deferral
+  test failed with `actual: 2` (the old rule rewrites CLEAN and FARFUTURE on every call).
+- Local results (throwaway Postgres 15 on tmpfs, removed afterwards): `npm test` in
+  `services/data-quality` with every test database set, 151 tests, 151 pass, 0 skipped;
+  `npm run build` (tsc) passes; operations and quote-operations rerun with
+  `DATA_QUALITY_BROWSER_TEST=1` (Playwright + CDP): 0 runtime exceptions, 0 failed requests.
+  `eslint services/data-quality/src` reports 10 errors, all in files this change does not touch
+  (`candle-audit.ts`, `lake-consistency.ts`, `quote-audit.ts`, `worker.ts`); none in `server.ts`
+  or `session-coverage.ts`.
+- CI does not set `DATA_QUALITY_SESSION_TEST_DATABASE_URL`, so the deferral test runs only
+  locally; it was run here.
+- Rollback: revert the commit. Neither step changes schema or data.
+
+# Scanner readiness counts from an in-process tally (2026-12-08)
+
+Target 1 of the scanner-metric-reads plan. `GET /coverage`, polled every 75 s by the observability
+collector, ran three count statements that detoasted every `scanner_metrics.values` document: about
+585,000 buffer touches and 3.5 s per call, 1,150 calls a day.
+
+- [x] Red first: new `ready-marker-tally-postgres.test.mts` against a stub that counted in full on
+  every call. Case 2 failed (the count statement ran on an unchanged snapshot) and case 3 failed
+  (a full count ran where only the changed rows should be read).
+- [x] `services/scanner/src/ready-marker-tally.ts`: `countReadyMarkers`, `countReadyMarkersBySql`
+  (both of today's statements, text unchanged), `clearReadyMarkerTallies`,
+  `READY_MARKER_TALLY_MAX_AGE_MS`, shadow comparison, test hook `readyMarkerTallyForTest`.
+- [x] `selectTrendlineSweepCoverage`, `selectProScriptSweepCoverage`,
+  `selectVolumeZoneSweepCoverage`: optional `snapshot` identity map, one `countReadyMarkers` call
+  per distinct interval.
+- [x] `selectSnapshotCoverage`: `max(updated_at)::text as newest_update`, `newestUpdate`.
+- [x] `handleCoverage`: builds the identity map from the coverage rows and passes it on.
+- [x] `config.ts`: `SCANNER_READY_MARKER_TALLY_ENABLED`, `SCANNER_READY_MARKER_TALLY_SHADOW_EVERY`.
+- [x] Tests: seven plan cases plus the flag-off case; one identity case in each settings test file;
+  a `server.test.mts` case for the wiring.
+- [x] CI: `SCANNER_READY_MARKER_TEST_DATABASE_URL` and its database in the scanner job.
+- [x] `services/scanner/docker-compose.yml`: the two variables, so `app.env` reaches the container
+  (the compose file lists each variable by name).
+- [x] Docs: `scanner-engine.md`, `services/scanner/README.md`, `ARCHITECTURE.md` index line.
+
+## Review
+
+- With an identity, an unchanged interval is answered without a statement. A moved one reads only
+  rows with `updated_at >=` the stamp, with one detoast per row. A delete, a changed set of
+  markers or a six-hour-old tally reads the interval in full. Without an identity every call
+  reads in full and nothing is kept. Flag off: today's statements on every call.
+- Shadow: counted per registry, venue and interval, so trend lines and ProScript (two intervals
+  each) shadow both intervals. A per-registry counter with two calls per probe would land on the
+  same interval every time. Each shadow call runs today's statement for one interval, so the
+  shared trend-line/ProScript queryid gets about four calls per 40 probes, not one.
+- With the flag off or without an identity, trend lines and ProScript run today's statement
+  once per interval rather than once for all intervals. The text is the same and so is the
+  total work.
+- `volume-zone-settings.test.mts`: the fake now answers the tally's read too. The old assertions
+  on the legacy statement moved to a flag-off case.
+- Not covered in CI: `SCANNER_VOLUME_ZONE_TEST_DATABASE_URL` is not set in the scanner job, so
+  `volume-zone-settings-postgres.test.mts` (and its new case) only runs locally.
+- Run locally on a throwaway Postgres 15 (tmpfs): `npm test` in `services/scanner` with every
+  `SCANNER_*_TEST_DATABASE_URL` set, 1,141 pass, 0 fail, 0 skipped; `tsc -p tsconfig.json
+  --noEmit` clean; eslint on the changed source files, 0 errors (one existing `console.info`
+  warning in `server.ts`).
+- Rollback: `SCANNER_READY_MARKER_TALLY_ENABLED=0` in `app.env`, then recreate the scanner
+  container (next deploy or a compose up of the scanner; `docker restart` keeps the old
+  environment), or revert. After a week with no
+  `ready-marker tally mismatch` line, set the shadow to `0` in a follow-up.
+
+# Scanner cache identity from trigger-kept revision rows (2026-12-08)
+
+Target 3 of the scanner-metric-reads plan (fingerprint query). `readWatermark` ran `count(*)` and
+`max(fetched_at)` over `scanner_fundamentals` and `symbol_directory` on every scan: two sequential
+scans of unindexed columns, 52,870 block reads per call on 2026-12-08.
+
+- [x] Writers checked on `origin/main` (235b5307): every write to the two tables is one of six
+  statements in `services/scanner/src/db.ts`: `upsertFundamentals`,
+  `deleteUnreturnedFundamentalsRows`, `markOmittedFundamentalsRows`, `upsertSymbolDirectory`,
+  `deleteStaleSymbolDirectoryRows`, `updateSymbolClassification`. No other service, script or
+  migration writes rows. The plan's 3.5 does not name `deleteStaleSymbolDirectoryRows`; the delete
+  trigger covers it and the new suite tests it. No writer uses TRUNCATE, which fires no trigger.
+- [x] `infra/supabase/migrations/061_scanner_source_revisions.sql`: the two-row table, seed rows,
+  `bump_scanner_source_revision` (insert, delete) and `bump_scanner_source_revision_on_refetch`
+  (update where `fetched_at` moved), three statement-level triggers per table guarded by the
+  catalog, RLS, grants to `service_role`. One transaction, 5 s lock timeout, replay-safe.
+- [x] `scan.ts` `readWatermark`: revisions by primary key, stamped `r<n>|r<n>`; flag off sends the
+  old statement byte for byte; every Nth read runs both in one statement and logs
+  `[scanner] source revision missed a change` when the tables moved and the revisions did not.
+  Shadow counter and sample are module-wide and reset by `clearScannerRowCache`.
+- [x] `config.ts`, `docker-compose.yml`: `SCANNER_SOURCE_REVISIONS_ENABLED` (on unless `0`),
+  `SCANNER_SOURCE_REVISION_SHADOW_EVERY` (50, `0` off).
+- [x] Tests: new `source-revisions-postgres.test.mts` (14 cases, real migration files);
+  `base-rows-identity-postgres.test.mts` runs its seven cases with the flag on and off, plus a plan
+  check that the statement scans neither table; `scan.test.mts` fake returns the revision columns,
+  plus flag-off, flag-on and shadow cases.
+- [x] CI: `SCANNER_SOURCE_REVISIONS_TEST_DATABASE_URL` and its database in the scanner job.
+- [x] Docs: `scanner-engine.md` (base-row cache), `services/scanner/README.md` (two variables).
+
+## Review
+
+- Red without the triggers: with the `do` block removed from 061, the flag-on identity cases
+  "changed fundamentals", "omission mark / prune" and "directory refresh" fail, and 8 of the 14
+  revision cases fail. Restored before the run below.
+- Run locally on a throwaway Postgres 15.18 (tmpfs) with every `SCANNER_*_TEST_DATABASE_URL` from
+  the CI job set: `npm test` in `services/scanner`, 1,169 tests, 1,167 pass, 0 fail, 2 skipped
+  (the plan check in the flag-off run, by design; `volume-zone-settings-postgres.test.mts`, whose
+  variable CI does not set either; it passes when given a database). `tsc -p tsconfig.json
+  --noEmit` clean. eslint on `scan.ts` and `config.ts`: 0 errors, one existing `console.info`
+  warning.
+- Migration order: the runner applies a phase from its first unrecorded file to the end, so 061
+  applies alone while 060 (#770) is unmerged. When 060 lands it sorts first and 061 runs again
+  after it; 061 is replay-safe (table `if not exists`, seed `do nothing`, guarded triggers), and
+  the new suite applies it twice.
+- An upsert that both inserts and updates moves a revision by 2 (both statement triggers fire).
+  Only the fact that it moved matters to the identity.
+- The identity no longer includes row counts; a delete moves the revision instead.
+- No algo-version bump. Turning the flag on or off changes the joined stamp's form once, which
+  costs one full base-row read per venue.
+- Rollback: `SCANNER_SOURCE_REVISIONS_ENABLED=0` in `app.env`, then recreate the scanner container
+  (next deploy or a compose up of the scanner; `docker restart` keeps the old environment). The
+  table and triggers can stay; dropping them needs a new migration.
+- Not done here (owner step in the plan): `vacuum (full, analyze) public.scanner_fundamentals` in a
+  quiet window. After a week with no `source revision missed a change` line, the shadow can be set
+  to `0` in a follow-up.
+
+# Drop four unused scanner_metrics indexes (2026-12-09)
+
+Target 6 of the scanner-metric-reads plan. Production on 2026-12-09: `scanner_metrics_change_idx`,
+`_close_idx`, `_relative_volume_idx` and `_rsi_idx` show `idx_scan = 0` (about 41 MB).
+
+- [x] Search: every `scanner_metrics` reader in `services/`, `packages/`, `app/`, `scripts/`,
+  migrations and runbooks. None filters or orders by `change_percent`, `close`,
+  `relative_volume` or `rsi`.
+- [x] `infra/supabase/migrations/062_scanner_metrics_drop_unused_indexes.sql`: no transaction,
+  `set lock_timeout = '5s'`, four `drop index concurrently if exists`.
+- [x] `scripts/tests/supabase-migration-runner.test.sh`: after all pre-market-data files, the
+  table has exactly the primary key and the traded, coverage and watermark indexes. Red without 062.
+- [x] Docs: `scanner-engine.md` index list and the HOT note.
+
+## Review
+
+- Dropped four indexes; no code change, no flag, no algo-version bump. Generated columns stay.
+- Updates stay non-HOT (`updated_at` is a watermark index key); the saving is four index
+  insertions per snapshot update and 41 MB.
+- Rollback: a new migration with `create index concurrently if not exists` and the 019 definition.
+- A replay of 019 rebuilds the four with plain `create index` before 062 drops them again.
+
+# market_fetch_windows retention, off by default (2026-12-09)
+
+Lake plan target 1, step 1b. `public.market_fetch_windows` kept every fetch receipt (5.2M rows,
+504 MB heap, 894 MB of indexes) although no reader looks further back than 1 hour for a receipt
+with bars or 30 days for an empty one, so its indexes stay cold and the receipt upsert averages
+about 100 ms.
+
+- [x] `services/market-data/src/db.ts`: `pruneFetchWindows(db, retentionDays, emptyRetentionDays,
+  limit)` after `logFetchWindow`, the plan's statement (delete by `ctid` of rows with no claim
+  past retention for their kind).
+- [x] `services/data-quality/src/config.ts`: `fetchWindowRetentionDays` (unset or `0` = off) and
+  `fetchWindowEmptyRetentionDays` (default 31; startup error below 31 while retention is on).
+- [x] `services/data-quality/src/worker.ts`: `fetch-window-retention` maintenance, once a day
+  under its own lease, 50,000 rows per run, started only when retention is above 0.
+- [x] `docker-compose.yml` and README env table: the two variables.
+- [x] `infra/supabase/scripts/market-fetch-windows-purge.sql` (2000-page ranges, one transaction
+  each, `-v keep_days=7 -v keep_empty_days=31`, bad values refused) and the owner runbook in
+  `infra/supabase/README.md`, with the `vacuum (full, verbose)` step.
+- [x] Tests: `services/market-data/tests/fetch-window-retention-postgres.test.mts`,
+  `services/data-quality/tests/fetch-window-retention.test.mts`,
+  `scripts/tests/market-fetch-windows-purge.test.sh`; CI wiring in the market-data job.
+- [x] Docs: `docs/architecture/market-data-lake.md` (Deployment, migrations and host).
+
+## Review
+
+- Merging deletes nothing: `DATA_QUALITY_FETCH_WINDOW_RETENTION_DAYS` defaults to `0`, and at `0`
+  the maintenance is not started. To turn it on, purge the backlog with the script, run
+  `vacuum (full)`, then set the variable (for example `7`) in the data-quality environment and
+  recreate the container. Rollback: set it to `0` and recreate the container.
+- No grant migration. The services connect as `postgres`, which owns the table; the tests run the
+  delete as `postgres` against a table built from 006, 007 and 016.
+- Departure from the plan: 50,000 rows a day is below the about 100k receipts a day the plan
+  measured, so the daily prune alone falls behind; the limit is as instructed and needs a decision
+  (a higher limit or a shorter cadence) before the prune is relied on.
+- A released claim that never completed keeps `fetched_at = to_timestamp(0)` with its bucket
+  cleared, so the next prune removes it; no reader matches such a row, and the next claim inserts
+  it again.
+- Existing fake-database worker tests needed no change: at the default 0 the new maintenance
+  never claims its lease.
 
 # Fetch-window recent index swap, migration 060 (2026-12-08)
 

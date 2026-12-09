@@ -80,6 +80,113 @@ were `shared_buffers=128MB`, `effective_cache_size=128MB` and `track_io_timing=o
 back, restore those values with `ALTER SYSTEM SET`, call `pg_reload_conf()`, and restart
 PostgreSQL (or wait for the daily reboot) for `shared_buffers`.
 
+Vacuum of the candle lake is run by the owner, not by a deploy. Until 2026-12-08 no autovacuum
+of `market_candles` was recorded: its default triggers are 20% of the table (14.6M rows) and the
+change counters reset on a crash. Migration 056 made autoanalyze run after 300,000 changed rows;
+the first autoanalyze (2026-12-08 10:16 UTC) restored the dead-row counter (about 39M) and
+autovacuum started a vacuum of `market_candles` at 10:17 UTC on its own. With the 64 MB
+`maintenance_work_mem` autovacuum uses, that pass needs about ten index passes of roughly two
+hours each. The VM's daily 06:00 UTC reboot interrupts a running vacuum, manual or automatic;
+autovacuum starts again afterwards and skips the heap pages already marked all-visible.
+
+`scripts/lake-vacuum.sql` vacuums one table per run, throttled. Use it for the four smaller
+tables, smallest first, and use those runs to see what the disk tolerates:
+
+```sh
+for table in data_quality_leases scanner_fundamentals_runs market_breadth_sessions \
+             market_fetch_windows; do
+  docker exec -i supabase-db psql -X -U supabase_admin -d postgres -v ON_ERROR_STOP=1 \
+    -v table="$table" < infra/supabase/scripts/lake-vacuum.sql
+done
+```
+
+Use it on `market_candles` only for a deliberate single pass at a chosen time: it sets
+`maintenance_work_mem = 256MB`, so the index phase runs in fewer passes than autovacuum's.
+An autovacuum already on the table makes the script fail at its 5 s `lock_timeout`; cancel that
+autovacuum first (the command below, with `query ilike 'autovacuum: VACUUM public.market_candles%'`)
+and start the script at once, before the launcher picks the table again:
+
+```sh
+docker exec -i supabase-db psql -X -U supabase_admin -d postgres -v ON_ERROR_STOP=1 \
+  -v table=market_candles < infra/supabase/scripts/lake-vacuum.sql
+```
+
+The script accepts only these five tables, `-v delay=` from 1 to 100 and `-v limit=` from 1 to
+10000, and refuses a run without `-v table`. It sets `vacuum_cost_delay` (a manual `VACUUM` is
+otherwise unthrottled): with the default `-v delay=20` it reads at most about 4 MB/s and dirties
+about 1.3 MB/s. Pass `-v delay=40` to halve that. `market_candles` takes about 3 to 4 hours at
+20 ms and twice that at 40 ms; the four small tables take minutes. Start after the 06:00 UTC
+reboot and outside US market hours. `VACUUM` does not block reads or writes, but it blocks DDL on
+its table: do not deploy a migration that touches the table while it runs (the migration would
+fail its 5 s `lock_timeout`).
+
+Watch it from a second session:
+
+```sql
+select relid::regclass, phase, heap_blks_total, heap_blks_scanned, heap_blks_vacuumed,
+       index_vacuum_count from pg_stat_progress_vacuum;
+```
+
+and the disk with `iostat -x 5` on the host (`sdb`). To stop it:
+
+```sql
+select pg_cancel_backend(pid) from pg_stat_activity where query ilike 'vacuum (verbose%';
+```
+
+Cancelling is safe. Pages already cleaned and marked all-visible stay so, and the next run skips
+them; only the table's frozen-transaction horizon is not advanced. After a vacuum of
+`market_candles` has completed (this script's or autovacuum's: `last_vacuum` or
+`last_autovacuum` in `pg_stat_user_tables`), apply the per-table autovacuum thresholds once:
+
+```sh
+docker exec -i supabase-db psql -X -U supabase_admin -d postgres -v ON_ERROR_STOP=1 \
+  < infra/supabase/scripts/lake-autovacuum.sql
+```
+
+They make autovacuum visit `market_candles` every few days at the same I/O ceiling, and leave
+056's analyze settings as they are. Verify with
+`select reloptions from pg_class where relname = 'market_candles'` and, later,
+`last_autovacuum` in `pg_stat_user_tables`. To roll back:
+`alter table public.market_candles reset (autovacuum_vacuum_scale_factor,
+autovacuum_vacuum_threshold, autovacuum_vacuum_insert_scale_factor,
+autovacuum_vacuum_insert_threshold, autovacuum_vacuum_cost_delay, autovacuum_vacuum_cost_limit);`
+The disposable PostgreSQL regression is `scripts/tests/lake-vacuum.test.sh`.
+
+The one-time purge of old `market_fetch_windows` receipts is run by the owner, not by a deploy,
+before the data-quality service's daily prune is turned on
+(`DATA_QUALITY_FETCH_WINDOW_RETENTION_DAYS`, off by default). The table kept every fetch receipt
+(5.2M rows, 504 MB heap, 894 MB of indexes), although no reader looks further back than 1 hour
+for a receipt with bars or 30 days for an empty one. The command:
+
+```sh
+docker exec -i supabase-db psql -X -U supabase_admin -d postgres -v ON_ERROR_STOP=1 \
+  -v keep_days=7 -v keep_empty_days=31 < infra/supabase/scripts/market-fetch-windows-purge.sql
+```
+
+It deletes every receipt that holds no claim and whose `fetched_at` is older than `keep_days`
+(default 7, 1 to 365) for a row with bars, or older than `keep_empty_days` (default 31, 31 to
+365) for an empty one. Identity rows (`window_start = 0 and window_end = 0`, and the negative
+bootstrap sentinels) follow the same rule; the next live claim or receipt recreates them. The
+deleted rows cannot be restored, and with them goes the evidence the queries in
+`docs/runbooks/yahoo-1wk-year-start-census.sql` and `docs/runbooks/2026-10-19-yahoo-1wk-year-start-repair.sql`
+read. The script walks the heap in ranges of 2000
+pages, one transaction per range, and prints `removed N rows`. Cancelling it keeps the ranges
+already deleted; a second run removes nothing more.
+
+A delete does not shrink the table. Afterwards, outside US market hours, rewrite it:
+
+```sh
+docker exec -i supabase-db psql -X -U supabase_admin -d postgres -v ON_ERROR_STOP=1 \
+  -c "set lock_timeout = '5s'" -c 'vacuum (full, verbose) public.market_fetch_windows'
+```
+
+`vacuum (full)` holds an ACCESS EXCLUSIVE lock for the rewrite (seconds for under a million live
+rows). Live-tail claims wait for it, and a chart read that refreshes its tail waits with them for
+up to its 8 s timeout. If the lock is not granted within 5 s it fails without changing anything;
+run it again. Check the result with
+`select pg_size_pretty(pg_total_relation_size('public.market_fetch_windows'))`.
+The disposable PostgreSQL regression is `scripts/tests/market-fetch-windows-purge.test.sh`.
+
 ```sh
 sh infra/supabase/scripts/supabase.sh start
 sh infra/supabase/scripts/supabase.sh status

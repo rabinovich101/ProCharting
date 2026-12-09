@@ -10,6 +10,20 @@ const integer = (name: string, fallback: number, maximum: number): number => {
   return parsed;
 };
 
+/**
+ * `market_fetch_windows` retention. Unset or `0` turns the daily prune off. The empty-receipt
+ * retention must stay above the 30-day reader in backfill.ts (`EMPTY_HISTORY_CACHE_MS`).
+ */
+const fetchWindowRetention = (): { days: number; emptyDays: number } => {
+  const off = process.env.DATA_QUALITY_FETCH_WINDOW_RETENTION_DAYS?.trim() === '0';
+  const days = off ? 0 : integer('DATA_QUALITY_FETCH_WINDOW_RETENTION_DAYS', 0, 365);
+  const emptyDays = integer('DATA_QUALITY_FETCH_WINDOW_EMPTY_RETENTION_DAYS', 31, 365);
+  if (days > 0 && emptyDays < 31) {
+    throw new Error('DATA_QUALITY_FETCH_WINDOW_EMPTY_RETENTION_DAYS must be at least 31.');
+  }
+  return { days, emptyDays };
+};
+
 const intervals = (name: string): string[] => {
   const raw = process.env[name]?.trim();
   const selected = raw ? [...new Set(raw.split(',').map((value) => value.trim()))] : [...INTERVALS];
@@ -47,6 +61,7 @@ const quoteSnapshotUrl = (): string => {
 // intraday there, so only these three are seeded for uningested symbols.
 const CATALOGUE_SEEDED_INTERVALS = ['1d', '1w', '1M'];
 const auditIntervals = intervals('DATA_QUALITY_INTERVALS');
+const fetchWindowRetentionDays = fetchWindowRetention();
 
 export const config = {
   port: integer('PORT', 8095, 65535),
@@ -98,6 +113,10 @@ export const config = {
     process.env.DATA_QUALITY_GITHUB_REPOSITORY?.trim() ?? 'rabinovich101/ProCharting',
   githubToken: process.env.DATA_QUALITY_GITHUB_TOKEN?.trim() ?? '',
   retentionDays: integer('DATA_QUALITY_RETENTION_DAYS', 30, 365),
+  /** Days a `market_fetch_windows` receipt with bars is kept; `0` (default) turns the prune off. */
+  fetchWindowRetentionDays: fetchWindowRetentionDays.days,
+  /** Days an empty receipt is kept; at least 31 while the prune is on. */
+  fetchWindowEmptyRetentionDays: fetchWindowRetentionDays.emptyDays,
 };
 
 export type QualityConfig = typeof config;
