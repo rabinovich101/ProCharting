@@ -30,6 +30,14 @@ below come from its recordings (AVGO 1D, 2026-09-23) and the defaults its site s
   saved before `PATH_LINE_ENDS_SINCE` (`lib/drawing-tools.ts`) with `rightEnd: 'none'` load
   with `'arrow'`, because they were always painted with one.
 
+- `drawing-shared-look` (every tool): handles are 12px rings with a 2px stroke (radius 5), shown
+  when a drawing is selected and also while the pointer is on an unlocked drawing that is not
+  selected (no stats, labels or other selected-only parts); none while a tool is armed or for a
+  locked drawing. A selected line is as wide as an idle one. Every line end set to arrow is the
+  open V above (the Arrow tool, trend lines, rays, paths, all with left/right ends). The floating
+  toolbar's line-colour button is a pencil over a 22x3px bar in the drawing's colour; the plain
+  Text tool keeps the round swatch.
+
 ## How to get to it (user POV)
 
 - Chart left rail: the line-tools group button (`… drawing tool group`), then the menu items
@@ -60,7 +68,7 @@ below come from its recordings (AVGO 1D, 2026-09-23) and the defaults its site s
   `page.mouse.dblclick` for a double-click. Require the stored anchor count and no two equal
   anchors, `data-active-drawing-tool=""` and `data-selected-drawing` starting `path|` after the
   finish. For the arrowhead, end the path with a horizontal segment and count `#2962ff` ink 7px
-  back and 7px to each side of the tip (clear of the 4.5px handle); move the pointer away first,
+  back and 7px to each side of the tip (clear of the 6px ring of the handle); move the pointer away first,
   because the hover handle covers the end. Strong magnet: set
   `localStorage['procharting.drawingMagnetMode'] = 'strong'` and reload. Legacy paths: seed
   `rightEnd: 'none'` with an `updatedAt` before the cut-over, including one whose last anchor is
@@ -76,6 +84,15 @@ below come from its recordings (AVGO 1D, 2026-09-23) and the defaults its site s
   tuple array with `x-market-data-refresh: fresh`) and point `MARKET_DATA_URL` at it in
   `app/procharts/.env.local`; remove both afterwards. The unit test
   `tests/drawing-tv-parity.test.mts` pins the same numbers without it.
+- **Hover handles:** place a diagonal trend line, deselect it, and read the canvas pixel at an
+  anchor: the line's ink with the pointer away, the handle fill (`#150f23` dark, white light) with
+  the pointer on the line's midpoint, while `data-selected-drawing` stays empty. Read pixels, do
+  not diff whole frames: the crosshair, probe dot and axis label repaint on every move. The same
+  on an RSI pane (seed the indicator in `TEST_ACCOUNT_LAYOUT_STORAGE_KEY` and reload).
+- **Arrow ends:** seed `trend-line` and `arrow` drawings with both ends `'arrow'` at 1, 2 and 4px,
+  tips on pixel centres, and compare against the drawing-free frame: ink 4w back and 4w aside,
+  air 4w back 2w aside (inside the V) and 6w back 6w aside (past the wing). Switch the theme with
+  `setChartThemeThroughLayout`.
 - **Unit:** `rtk pnpm --dir app/procharts run test:drawing-tv-parity`.
 - **Proof:** screenshots of each placement stage and the selected state beside the TradingView
   frames, in both themes (switch the theme through the saved layout and reload, not by

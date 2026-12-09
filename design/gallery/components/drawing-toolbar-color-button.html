@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Drawing toolbar colour button — ProCharting DS</title>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@300..900&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="../../tokens.css" />
+<link rel="stylesheet" href="../preview.css" />
+</head>
+<body class="spec-page">
+  <header class="spec-header">
+    <div><span class="crumb">Components</span><h1>Drawing toolbar colour button</h1></div>
+    <button class="pc-btn-toolbar" data-theme-toggle type="button">◑ Light</button>
+  </header>
+
+  <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+    <!-- lucide-react 1.17 Pencil, the icon the app renders. -->
+    <symbol id="icon-pencil" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" /><path d="m15 5 4 4" /></symbol>
+    <symbol id="icon-grip" viewBox="0 0 24 24"><circle cx="9" cy="12" r="1" /><circle cx="9" cy="5" r="1" /><circle cx="9" cy="19" r="1" /><circle cx="15" cy="12" r="1" /><circle cx="15" cy="5" r="1" /><circle cx="15" cy="19" r="1" /></symbol>
+    <symbol id="icon-bookmark" viewBox="0 0 24 24"><path d="M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z" /></symbol>
+  </svg>
+
+  <section class="spec-section">
+    <h2>drawing-toolbar-color-button — in the floating toolbar</h2>
+    <div class="spec-row">
+      <div class="spec-item">
+        <div class="pc-drawing-toolbar">
+          <button class="pc-drawing-toolbar-btn" type="button" aria-label="Move drawing toolbar"><svg width="17" height="17"><use href="#icon-grip" /></svg></button>
+          <button class="pc-drawing-toolbar-btn" type="button" aria-label="Drawing templates"><svg width="16" height="16"><use href="#icon-bookmark" /></svg></button>
+          <span class="pc-drawing-toolbar-divider" aria-hidden="true"></span>
+          <button class="pc-drawing-toolbar-btn pc-drawing-color-button" type="button" aria-label="Drawing line color">
+            <svg width="20" height="20"><use href="#icon-pencil" /></svg>
+            <span class="pc-drawing-color-bar is-accent"></span>
+          </button>
+          <button class="pc-drawing-toolbar-btn is-wide" type="button" aria-label="Drawing line width"><span class="pc-drawing-line-sample"></span><span class="pc-drawing-toolbar-value">2px</span></button>
+        </div>
+        <span class="spec-tag">a line drawing: pencil over the line colour (interactive: hover, focus, click)</span>
+      </div>
+      <div class="spec-item">
+        <div class="pc-drawing-toolbar">
+          <button class="pc-drawing-toolbar-btn" type="button" aria-label="Move drawing toolbar"><svg width="17" height="17"><use href="#icon-grip" /></svg></button>
+          <button class="pc-drawing-toolbar-btn" type="button" aria-label="Drawing templates"><svg width="16" height="16"><use href="#icon-bookmark" /></svg></button>
+          <span class="pc-drawing-toolbar-divider" aria-hidden="true"></span>
+          <button class="pc-drawing-toolbar-btn" type="button" aria-label="Drawing text color"><span class="pc-drawing-color-swatch is-bull"></span></button>
+        </div>
+        <span class="spec-tag">the plain Text tool keeps the round swatch (text colour)</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="spec-section">
+    <h2>States (forced)</h2>
+    <div class="spec-row">
+      <div class="spec-item">
+        <div class="pc-drawing-toolbar"><button class="pc-drawing-toolbar-btn pc-drawing-color-button" type="button"><svg width="20" height="20"><use href="#icon-pencil" /></svg><span class="pc-drawing-color-bar is-accent"></span></button></div>
+        <span class="spec-tag">rest</span>
+      </div>
+      <div class="spec-item">
+        <div class="pc-drawing-toolbar"><button class="pc-drawing-toolbar-btn pc-drawing-color-button is-hover" type="button"><svg width="20" height="20"><use href="#icon-pencil" /></svg><span class="pc-drawing-color-bar is-accent"></span></button></div>
+        <span class="spec-tag">hover</span>
+      </div>
+      <div class="spec-item">
+        <div class="pc-drawing-toolbar"><button class="pc-drawing-toolbar-btn pc-drawing-color-button is-active" type="button"><svg width="20" height="20"><use href="#icon-pencil" /></svg><span class="pc-drawing-color-bar is-accent"></span></button></div>
+        <span class="spec-tag">open (colour menu shown)</span>
+      </div>
+      <div class="spec-item">
+        <div class="pc-drawing-toolbar"><button class="pc-drawing-toolbar-btn pc-drawing-color-button is-focus" type="button"><svg width="20" height="20"><use href="#icon-pencil" /></svg><span class="pc-drawing-color-bar is-accent"></span></button></div>
+        <span class="spec-tag">keyboard focus</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="spec-section">
+    <h2>The bar follows the drawing's colour</h2>
+    <div class="spec-row">
+      <div class="spec-item">
+        <div class="pc-drawing-toolbar"><button class="pc-drawing-toolbar-btn pc-drawing-color-button" type="button"><svg width="20" height="20"><use href="#icon-pencil" /></svg><span class="pc-drawing-color-bar is-accent"></span></button></div>
+        <span class="spec-tag">sample: --accent</span>
+      </div>
+      <div class="spec-item">
+        <div class="pc-drawing-toolbar"><button class="pc-drawing-toolbar-btn pc-drawing-color-button" type="button"><svg width="20" height="20"><use href="#icon-pencil" /></svg><span class="pc-drawing-color-bar is-bull"></span></button></div>
+        <span class="spec-tag">sample: --chart-bull</span>
+      </div>
+      <div class="spec-item">
+        <div class="pc-drawing-toolbar"><button class="pc-drawing-toolbar-btn pc-drawing-color-button" type="button"><svg width="20" height="20"><use href="#icon-pencil" /></svg><span class="pc-drawing-color-bar is-bear"></span></button></div>
+        <span class="spec-tag">sample: --chart-bear</span>
+      </div>
+    </div>
+    <p class="spec-note">
+      TradingView's button (recording 4): a pencil with 17px of ink, 4px of air, then a bar about
+      22px by 3px with round ends in the drawing's colour, centred under the pencil. Here: the
+      toolbar's 30px button, the lucide Pencil in a 20px box (17px of ink), a 3px gap from the box,
+      a 22px by 3px bar with a 2px radius. The bar is user data, as the swatch was: the app paints
+      it with the drawing's own colour; these samples use tokens. The plain Text tool keeps the
+      16px round swatch: its button sets the text colour.
+    </p>
+  </section>
+
+  <script src="../preview.js"></script>
+</body>
+</html>

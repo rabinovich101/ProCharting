@@ -2168,6 +2168,7 @@ const createPaneHoverState = (): PaneHoverState => ({
   pointerX: null,
   pointerY: null,
   drawingHoverTarget: null,
+  hoveredDrawingId: null,
   indicatorId: null,
 });
 const KNOWN_VENUE_PREFIXES = new Set(Object.values(VENUE_PREFIXES));
@@ -6296,6 +6297,9 @@ function ChartWorkspaceContent() {
       palette,
       drawings,
       selectedDrawingId,
+      // No hover handles while a tool is armed: the hover state can still name the drawing
+      // the pointer was on when the tool was picked.
+      hoveredDrawingId: activeDrawingTool ? null : getPaneHoverState(paneIndex).hoveredDrawingId,
       pendingDrawing,
       drawingTextEditor,
       chartArea,
@@ -11607,6 +11611,7 @@ function ChartWorkspaceContent() {
       pointerX: x,
       pointerY: y,
       drawingHoverTarget,
+      hoveredDrawingId: drawingHit && !drawingHit.drawing.locked ? drawingHit.drawing.id : null,
       indicatorId: null,
     };
     // The crosshair follows the pointer continuously, but the legend below only changes
@@ -11679,6 +11684,7 @@ function ChartWorkspaceContent() {
       pointerX: x,
       pointerY: y,
       drawingHoverTarget,
+      hoveredDrawingId: drawingHit && !drawingHit.drawing.locked ? drawingHit.drawing.id : null,
       indicatorId,
     };
     // Same split as the price pane: repaint per move, re-render per hovered bar.
@@ -14711,6 +14717,9 @@ function ChartWorkspaceContent() {
       palette,
       drawings,
       selectedDrawingId,
+      // No hover handles while a tool is armed: the hover state can still name the drawing
+      // the pointer was on when the tool was picked.
+      hoveredDrawingId: activeDrawingTool ? null : getPaneHoverState(paneIndex).hoveredDrawingId,
       pendingDrawing,
       drawingTextEditor,
       chartArea,

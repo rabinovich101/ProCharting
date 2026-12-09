@@ -8,11 +8,13 @@ import {
 import { getDrawingRenderedSegments, getOpenArrowHeadWings } from '../features/chart/lib/drawing-geometry.ts';
 import { buildDrawingStatsRows, getDrawingStatsCardLayout } from '../features/chart/lib/drawing-stats.ts';
 import {
+  DRAWING_HANDLE_RADIUS,
   getDefaultDrawingLeftEnd,
   getDefaultDrawingRightEnd,
   migratePathRightEnd,
   PATH_LINE_ENDS_SINCE,
 } from '../features/chart/lib/drawing-tools.ts';
+import { LINE_PROBE_DOT_RADIUS } from '../features/chart/lib/painters/line-probe.ts';
 import {
   dragParallelChannelHandle,
   normalizeParallelChannelAnchors,
@@ -390,4 +392,11 @@ test('a path saved before its ends became settings keeps the arrow it was painte
   // Other tools are left alone.
   assert.equal(migratePathRightEnd('trend-line', 'none', before), 'none');
   assert.equal(migratePathRightEnd('polyline', 'none', undefined), 'none');
+});
+
+test("anchor handles are TradingView's ring and the probe dot keeps its size", () => {
+  // TradingView at 2px: a ring 12px across with a 2px stroke, so radius 5 at the stroke centre.
+  assert.equal(DRAWING_HANDLE_RADIUS, 5);
+  // The probe dot is not an anchor handle: its 4.5px core stays as it was before the handle grew.
+  assert.equal(LINE_PROBE_DOT_RADIUS, 2.25);
 });

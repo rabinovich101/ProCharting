@@ -127,6 +127,8 @@ export interface DrawingSurfacePaintEnv {
   palette: Palette;
   drawings: ChartDrawing[];
   selectedDrawingId: string | null;
+  /** The drawing under the pointer, which shows its handles without being selected. */
+  hoveredDrawingId: string | null;
   pendingDrawing: PendingDrawing | null;
   drawingTextEditor: DrawingTextEditorState | null;
   chartArea: ChartCanvasArea;
@@ -213,6 +215,7 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
     palette,
     drawings,
     selectedDrawingId,
+    hoveredDrawingId,
     pendingDrawing,
     drawingTextEditor,
     chartArea,
@@ -251,6 +254,8 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
     }
   };
   const getDrawingStrokeColor = (drawing: ChartDrawing) => hexToRgba(drawing.color, drawing.opacity);
+  // TradingView's line end on every tool: an open V stroked like the line, never filled, its
+  // wings sized from the drawing's own width.
   const drawDrawingArrowEnd = (
     drawing: ChartDrawing,
     tip: { x: number; y: number },
@@ -259,32 +264,12 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
   ) => {
     if (endType !== 'arrow') return;
 
-    const angle = Math.atan2(tip.y - tail.y, tip.x - tail.x);
-    const size = Math.max(8, drawing.lineWidth * 4.2);
-    ctx.save();
-    ctx.fillStyle = getDrawingStrokeColor(drawing);
-    ctx.beginPath();
-    ctx.moveTo(tip.x, tip.y);
-    ctx.lineTo(tip.x - Math.cos(angle - Math.PI / 6) * size, tip.y - Math.sin(angle - Math.PI / 6) * size);
-    ctx.lineTo(tip.x - Math.cos(angle + Math.PI / 6) * size, tip.y - Math.sin(angle + Math.PI / 6) * size);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-  };
-  // TradingView's path end: an open V stroked like the line, never filled. The wings are sized
-  // from the drawing's own width; `strokeWidth` is the width the path itself was stroked with.
-  const drawDrawingOpenArrowEnd = (
-    drawing: ChartDrawing,
-    tip: { x: number; y: number },
-    tail: { x: number; y: number },
-    strokeWidth: number
-  ) => {
     const wings = getOpenArrowHeadWings(tip, tail, drawing.lineWidth);
     if (!wings) return;
 
     ctx.save();
     ctx.strokeStyle = getDrawingStrokeColor(drawing);
-    ctx.lineWidth = strokeWidth;
+    ctx.lineWidth = drawing.lineWidth;
     ctx.lineJoin = 'miter';
     ctx.lineCap = 'butt';
     ctx.setLineDash([]);
@@ -295,16 +280,19 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
     ctx.stroke();
     ctx.restore();
   };
+  // True while the drawing being painted is the one under the pointer: TradingView shows its
+  // handles, and nothing else, without selecting it. Set per drawing in the loop below.
+  let paintingHoveredDrawing = false;
   const drawDrawingHandle = (
     point: { x: number; y: number },
     selected: boolean,
     shape: ParallelChannelHandleShape = 'circle'
   ) => {
-    if (!selected) return;
+    if (!selected && !paintingHoveredDrawing) return;
 
     ctx.fillStyle = theme === 'dark' ? '#150f23' : '#ffffff';
     ctx.strokeStyle = DRAWING_DEFAULT_COLOR;
-    ctx.lineWidth = 1.6;
+    ctx.lineWidth = 2;
     ctx.beginPath();
     if (shape === 'square') {
       // TradingView's rail-midpoint handle: a rounded square as wide as the circle handles.
@@ -321,13 +309,14 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
     ctx.stroke();
   };
   // The small rings TradingView puts on a selected regression trend's upper-line ends. They are
-  // not grab targets.
+  // not grab targets, and keep their size when the anchor handles grow.
+  const REGRESSION_MINOR_HANDLE_RADIUS = 3.5;
   const drawDrawingMinorHandle = (point: { x: number; y: number }) => {
     ctx.fillStyle = theme === 'dark' ? '#150f23' : '#ffffff';
     ctx.strokeStyle = palette.text;
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.arc(point.x, point.y, DRAWING_HANDLE_RADIUS - 1, 0, Math.PI * 2);
+    ctx.arc(point.x, point.y, REGRESSION_MINOR_HANDLE_RADIUS, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
   };
@@ -619,7 +608,7 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
 
     model.lines.forEach((line) => {
       ctx.strokeStyle = hexToRgba(line.color, line.muted ? drawing.opacity * 0.38 : drawing.opacity);
-      ctx.lineWidth = line.muted ? 1 : selected ? drawing.lineWidth + 0.6 : drawing.lineWidth;
+      ctx.lineWidth = line.muted ? 1 : drawing.lineWidth;
       if (line.muted) {
         ctx.setLineDash([]);
       } else {
@@ -634,7 +623,7 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
 
     model.arcs.forEach((arc) => {
       ctx.strokeStyle = hexToRgba(arc.color, drawing.opacity);
-      ctx.lineWidth = selected ? drawing.lineWidth + 0.6 : drawing.lineWidth;
+      ctx.lineWidth = drawing.lineWidth;
       applyDrawingLineStyle(drawing);
       ctx.beginPath();
       ctx.arc(arc.cx, arc.cy, arc.radius, arc.startAngle, arc.endAngle);
@@ -646,7 +635,7 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
       if (polyline.points.length < 2) return;
 
       ctx.strokeStyle = hexToRgba(polyline.color, drawing.opacity);
-      ctx.lineWidth = selected ? drawing.lineWidth + 0.6 : drawing.lineWidth;
+      ctx.lineWidth = drawing.lineWidth;
       applyDrawingLineStyle(drawing);
       ctx.beginPath();
       polyline.points.forEach((point, index) => {
@@ -710,7 +699,7 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
 
     model.lines.forEach((line) => {
       ctx.strokeStyle = hexToRgba(line.color, line.dashed ? drawing.opacity * 0.72 : drawing.opacity);
-      ctx.lineWidth = line.dashed ? Math.max(1, drawing.lineWidth - 1) : selected ? drawing.lineWidth + 0.6 : drawing.lineWidth;
+      ctx.lineWidth = line.dashed ? Math.max(1, drawing.lineWidth - 1) : drawing.lineWidth;
       if (line.dashed) {
         ctx.setLineDash([5, 4]);
       } else {
@@ -725,7 +714,7 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
 
     model.arcs.forEach((arc) => {
       ctx.strokeStyle = hexToRgba(arc.color, drawing.opacity);
-      ctx.lineWidth = selected ? drawing.lineWidth + 0.6 : drawing.lineWidth;
+      ctx.lineWidth = drawing.lineWidth;
       applyDrawingLineStyle(drawing);
       ctx.beginPath();
       ctx.arc(arc.cx, arc.cy, arc.radius, arc.startAngle, arc.endAngle);
@@ -737,7 +726,7 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
       if (polyline.points.length < 2) return;
 
       ctx.strokeStyle = hexToRgba(polyline.color, polyline.muted ? drawing.opacity * 0.4 : drawing.opacity);
-      ctx.lineWidth = polyline.muted ? 1 : selected ? drawing.lineWidth + 0.6 : drawing.lineWidth;
+      ctx.lineWidth = polyline.muted ? 1 : drawing.lineWidth;
       applyDrawingLineStyle(drawing);
       ctx.beginPath();
       polyline.points.forEach((point, index) => {
@@ -784,14 +773,13 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
   const drawShapePath = (
     drawing: ChartDrawing,
     points: Array<{ x: number; y: number }>,
-    selected: boolean,
     smooth: boolean
   ) => {
     if (points.length < 2) return;
 
     ctx.save();
     ctx.strokeStyle = getDrawingStrokeColor(drawing);
-    ctx.lineWidth = selected ? drawing.lineWidth + 0.6 : drawing.lineWidth;
+    ctx.lineWidth = drawing.lineWidth;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     applyDrawingLineStyle(drawing);
@@ -814,15 +802,14 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
   };
   const drawShapePolygon = (
     drawing: ChartDrawing,
-    polygon: Array<{ x: number; y: number }>,
-    selected: boolean
+    polygon: Array<{ x: number; y: number }>
   ) => {
     if (polygon.length < 3) return;
 
     ctx.save();
     ctx.fillStyle = getShapeFillStyle(drawing);
     ctx.strokeStyle = getDrawingStrokeColor(drawing);
-    ctx.lineWidth = selected ? drawing.lineWidth + 0.6 : drawing.lineWidth;
+    ctx.lineWidth = drawing.lineWidth;
     applyDrawingLineStyle(drawing);
     ctx.beginPath();
     polygon.forEach((point, index) => {
@@ -842,10 +829,9 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
   const drawShapeArrowMarkGlyph = (
     drawing: ChartDrawing,
     point: { x: number; y: number },
-    selected: boolean,
     direction: 'up' | 'down'
   ) => {
-    const height = selected ? 22 : 20;
+    const height = 20;
     const width = height * 0.78;
     const sign = direction === 'up' ? 1 : -1;
 
@@ -872,10 +858,9 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
   const drawShapeArrowMarkerArrow = (
     drawing: ChartDrawing,
     from: { x: number; y: number },
-    to: { x: number; y: number },
-    selected: boolean
+    to: { x: number; y: number }
   ) => {
-    const polygon = getArrowMarkerPolygon(from, to, selected ? drawing.lineWidth + 0.6 : drawing.lineWidth);
+    const polygon = getArrowMarkerPolygon(from, to, drawing.lineWidth);
     if (!polygon) return;
 
     ctx.save();
@@ -908,7 +893,7 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
     const drawSegmentPreview = (from: { x: number; y: number }, to: { x: number; y: number }) => {
       ctx.save();
       ctx.strokeStyle = getDrawingStrokeColor(drawing);
-      ctx.lineWidth = selected ? drawing.lineWidth + 0.6 : drawing.lineWidth;
+      ctx.lineWidth = drawing.lineWidth;
       ctx.lineCap = 'round';
       applyDrawingLineStyle(drawing);
       ctx.beginPath();
@@ -920,18 +905,17 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
     };
 
     if (drawing.kind === 'brush' || drawing.kind === 'highlighter') {
-      drawShapePath(drawing, points, selected, true);
+      drawShapePath(drawing, points, true);
     } else if (drawing.kind === 'path') {
-      drawShapePath(drawing, points, selected, false);
+      drawShapePath(drawing, points, false);
       // Each arrow points along its end segment. A path finished by the old double-click
       // stored its last point twice, so the direction comes from the nearest point that is
       // not on top of the tip.
-      const strokeWidth = selected ? drawing.lineWidth + 0.6 : drawing.lineWidth;
       const findTail = (tip: { x: number; y: number }, candidates: Array<{ x: number; y: number }>) =>
         candidates.find((point) => Math.hypot(point.x - tip.x, point.y - tip.y) >= 1);
       if (drawing.leftEnd === 'arrow') {
         const tail = findTail(first, points.slice(1));
-        if (tail) drawDrawingOpenArrowEnd(drawing, first, tail, strokeWidth);
+        if (tail) drawDrawingArrowEnd(drawing, first, tail, drawing.leftEnd);
       }
       // While placing, a cursor resting on the last placed point gives the preview segment no
       // direction: the arrow sits on that point along the segment before it, as TradingView's.
@@ -943,29 +927,29 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
           : cursor;
       if (drawing.rightEnd === 'arrow') {
         const tail = findTail(tip, points.slice(0, points.indexOf(tip)).reverse());
-        if (tail) drawDrawingOpenArrowEnd(drawing, tip, tail, strokeWidth);
+        if (tail) drawDrawingArrowEnd(drawing, tip, tail, drawing.rightEnd);
       }
     } else if (drawing.kind === 'polyline') {
       if (arePolylinePointsClosed(points)) {
-        drawShapePolygon(drawing, points.slice(0, -1), selected);
+        drawShapePolygon(drawing, points.slice(0, -1));
       } else {
-        drawShapePath(drawing, points, selected, false);
+        drawShapePath(drawing, points, false);
       }
     } else if (drawing.kind === 'arrow-mark-up') {
-      drawShapeArrowMarkGlyph(drawing, first, selected, 'up');
+      drawShapeArrowMarkGlyph(drawing, first, 'up');
     } else if (drawing.kind === 'arrow-mark-down') {
-      drawShapeArrowMarkGlyph(drawing, first, selected, 'down');
+      drawShapeArrowMarkGlyph(drawing, first, 'down');
     } else if (drawing.kind === 'arrow-marker' && second) {
-      drawShapeArrowMarkerArrow(drawing, first, second, selected);
+      drawShapeArrowMarkerArrow(drawing, first, second);
     } else if (drawing.kind === 'arrow' && second) {
       drawSegmentPreview(first, second);
       drawDrawingArrowEnd(drawing, first, second, drawing.leftEnd);
       drawDrawingArrowEnd(drawing, second, first, drawing.rightEnd);
     } else if (drawing.kind === 'rectangle' && second) {
-      drawShapePolygon(drawing, getRectangleCorners(first, second), selected);
+      drawShapePolygon(drawing, getRectangleCorners(first, second));
     } else if (drawing.kind === 'rotated-rectangle' && second) {
       if (third) {
-        drawShapePolygon(drawing, getRotatedRectangleCorners(first, second, third), selected);
+        drawShapePolygon(drawing, getRotatedRectangleCorners(first, second, third));
       } else {
         drawSegmentPreview(first, second);
       }
@@ -974,7 +958,7 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
       ctx.save();
       ctx.fillStyle = getShapeFillStyle(drawing);
       ctx.strokeStyle = getDrawingStrokeColor(drawing);
-      ctx.lineWidth = selected ? drawing.lineWidth + 0.6 : drawing.lineWidth;
+      ctx.lineWidth = drawing.lineWidth;
       applyDrawingLineStyle(drawing);
       ctx.beginPath();
       ctx.arc(first.x, first.y, Math.max(1, radius), 0, Math.PI * 2);
@@ -988,7 +972,7 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
         ctx.save();
         ctx.fillStyle = getShapeFillStyle(drawing);
         ctx.strokeStyle = getDrawingStrokeColor(drawing);
-        ctx.lineWidth = selected ? drawing.lineWidth + 0.6 : drawing.lineWidth;
+        ctx.lineWidth = drawing.lineWidth;
         applyDrawingLineStyle(drawing);
         ctx.beginPath();
         ctx.ellipse(centerX, centerY, radiusX, radiusY, rotation, 0, Math.PI * 2);
@@ -1001,7 +985,7 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
       }
     } else if (drawing.kind === 'triangle' && second) {
       if (third) {
-        drawShapePolygon(drawing, [first, second, third], selected);
+        drawShapePolygon(drawing, [first, second, third]);
       } else {
         drawSegmentPreview(first, second);
       }
@@ -1021,12 +1005,12 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
         ctx.closePath();
         ctx.fill();
         ctx.restore();
-        drawShapePath(drawing, curvePoints, selected, false);
+        drawShapePath(drawing, curvePoints, false);
       } else {
         drawSegmentPreview(first, second);
       }
     } else if ((drawing.kind === 'curve' || drawing.kind === 'double-curve') && second) {
-      drawShapePath(drawing, getShapeCurvePoints(drawing.kind, points), selected, false);
+      drawShapePath(drawing, getShapeCurvePoints(drawing.kind, points), false);
     }
 
     if (isFreehandDrawingTool(drawing.kind)) {
@@ -1312,7 +1296,7 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
     ctx.fillStyle = palette.redSoft;
     ctx.fillRect(left, Math.min(entry.y, stop.y), zoneWidth, Math.max(1, Math.abs(stop.y - entry.y)));
 
-    ctx.lineWidth = selected ? drawing.lineWidth + 0.6 : drawing.lineWidth;
+    ctx.lineWidth = drawing.lineWidth;
     ctx.strokeStyle = hexToRgba(FIB_DEFAULT_TREND_COLOR, Math.min(1, drawing.opacity + 0.1));
     ctx.beginPath();
     ctx.moveTo(left, entry.y);
@@ -1393,7 +1377,7 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
     const curve = sampleForecastCurve(start, end);
     ctx.save();
     ctx.strokeStyle = getDrawingStrokeColor(drawing);
-    ctx.lineWidth = selected ? drawing.lineWidth + 0.6 : drawing.lineWidth;
+    ctx.lineWidth = drawing.lineWidth;
     applyDrawingLineStyle(drawing);
     ctx.beginPath();
     curve.forEach((point, index) => {
@@ -1584,7 +1568,7 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
     ctx.fill();
 
     ctx.strokeStyle = getDrawingStrokeColor(drawing);
-    ctx.lineWidth = selected ? drawing.lineWidth + 0.6 : drawing.lineWidth;
+    ctx.lineWidth = drawing.lineWidth;
     applyDrawingLineStyle(drawing);
     ctx.beginPath();
     polygon.forEach((point, index) => {
@@ -1613,7 +1597,7 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
     const series = computeAnchoredVwap(candles, logicalIndexForDrawingAnchor(anchor));
     ctx.save();
     ctx.strokeStyle = getDrawingStrokeColor(drawing);
-    ctx.lineWidth = selected ? drawing.lineWidth + 0.6 : drawing.lineWidth;
+    ctx.lineWidth = drawing.lineWidth;
     applyDrawingLineStyle(drawing);
     ctx.beginPath();
     series.forEach((sample, index) => {
@@ -1802,7 +1786,7 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
     ctx.fillStyle = hexToRgba(measureBodyColor, fullMeasure ? 0.18 : 0.12);
     ctx.fillRect(left, top, Math.max(1, right - left), Math.max(1, bottom - top));
     ctx.strokeStyle = strokeColor;
-    ctx.lineWidth = selected ? drawing.lineWidth + 0.6 : drawing.lineWidth;
+    ctx.lineWidth = drawing.lineWidth;
     applyDrawingLineStyle(drawing);
 
     if (includesPrice) {
@@ -2128,7 +2112,7 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
         return;
       }
       ctx.strokeStyle = segment.muted ? hexToRgba(drawing.color, drawing.opacity * 0.56) : getDrawingStrokeColor(drawing);
-      ctx.lineWidth = selected ? drawing.lineWidth + 0.6 : drawing.lineWidth;
+      ctx.lineWidth = drawing.lineWidth;
       applyDrawingLineStyle(drawing);
       if (segment.muted && drawing.lineStyle === 'solid') {
         ctx.setLineDash([drawing.lineWidth * 2.5, drawing.lineWidth * 2.5]);
@@ -2202,8 +2186,11 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
       shouldRenderDrawingForTimeframe(drawing, timeframe)
   );
 
-  visiblePaneDrawings
-    .forEach((drawing) => drawDrawing(drawing, drawing.id === selectedDrawingId));
+  visiblePaneDrawings.forEach((drawing) => {
+    paintingHoveredDrawing = drawing.id === hoveredDrawingId;
+    drawDrawing(drawing, drawing.id === selectedDrawingId);
+  });
+  paintingHoveredDrawing = false;
 
   if (
     pendingDrawing &&

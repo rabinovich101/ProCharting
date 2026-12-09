@@ -22284,3 +22284,61 @@ degraded. Find the cause in the route's dated-baseline logic and fix it.
 - After this, the audit's `previous_close` check compares Yahoo's daily close with itself when the
   route takes the daily close, so it can no longer see a metadata print; dates and change
   arithmetic are still checked.
+
+# Task C: shared drawing look identical to TradingView, all tools (2026-12-09)
+
+## Ask
+
+Plan `docs/plans/chart-top-layer-and-path-tool.md`, section "Task C": the five things Task B left
+out, for all 80 drawing tools (owner: "Yes, match all tools").
+
+## Checklist
+
+- [x] Gate: Task A (#789) and Task B (#788) merged; `origin/main` merged in; `getOpenArrowHeadWings`
+  and Task B's `drawDrawingOpenArrowEnd` present.
+- [x] Baselines at 56e5bcb0 with a throwaway all-tools harness (each kind rendered alone, canvas PNG):
+  unselected default, unselected with both ends `'arrow'`, selected.
+- [x] C1: `DRAWING_HANDLE_RADIUS` 5, handle stroke 2; `LINE_PROBE_DOT_RADIUS` fixed at 2.25 and the
+  regression trend's minor ring at 3.5. No hit test reads the radius.
+- [x] C2: the 19 `selected ? lineWidth + 0.6 : lineWidth` widths are `lineWidth` (the 19th was
+  Task B's path stroke); the arrow-mark glyph is 20px in both states; the `selected` parameter this
+  left unused in four shape helpers is gone.
+- [x] C3: `PaneHoverState.hoveredDrawingId`, set by both hover updaters (unlocked hit, no drag),
+  passed to `paintDrawingsOnSurface` (null while a tool is armed); one per-drawing flag in the
+  painter, `drawDrawingHandle` returns early only when neither selected nor hovered.
+- [x] C4: `drawDrawingArrowEnd` is the open V; the path calls it, so one function remains.
+- [x] C5: proposal, gallery page `drawing-toolbar-color-button.html` (both themes, all states),
+  `DESIGN.md` entry, then the app (pencil over a 22x3 bar; the plain Text tool keeps the swatch).
+  Gallery handle sample and line-probe prose updated for the 12px handle.
+- [x] Harness after, measurements, e2e cases, Playwright and Selenium comparison.
+- [x] Docs: `docs/architecture/chart-canvas.md`, `features/drawings.md`.
+
+## Review
+
+- Harness (80 kinds, pixel-exact PNG compare against the baseline): unselected default identical
+  for 79 kinds, only the Arrow tool differs; with arrow ends exactly the 10 kinds whose painter
+  draws line ends differ (arrow, trend-line, ray, info-line, extended-line, trend-angle,
+  horizontal-line, horizontal-ray, vertical-line, cross-line), the path is identical; every
+  selected kind differs. Emoji compared by element screenshot (its image taints the canvas):
+  identical. Regression trend selected and emoji selected were not captured (snapped anchor missed
+  by the click; tainted canvas).
+- Hover sweep over all 80 kinds: 79 show handles with the pointer on the first anchor; the
+  regression trend shows them on its fitted line (its anchor is not on the line). No locked drawing
+  reports a hover target.
+- Measured at device scale 4: round handles 12.0px across with a 2.0px stroke (trend line,
+  rectangle, fib retracement, brush, channel corner); channel rail-midpoint square 12px outer side;
+  stroke coverage selected = idle for all five tools; arrow wing 7.25 / 14.25 / 28.5px at
+  1 / 2 / 4px (5 x w x sqrt 2 = 7.07 / 14.14 / 28.28, 0.25px resolution), nothing filled inside.
+- Tests: `test:drawing-tv-parity` 24/24, `test:line-probe` 16/16, `test:drawing-storage` 17/17,
+  `test:design-token-parity` pass. E2E (11 specs: drawing-*, fib-extension,
+  chart-legend-pointer-pass-through, chart-context-menu, undo-redo, indicator-pane-sizes,
+  chart-alerts, signed-out-auth): 13 failures at baseline 56e5bcb0 (signed-out-auth x12,
+  indicator-pane-sizes x1), the same 13 after; the three new cases pass and fail on the baseline.
+  Lint: 7 errors and 269 warnings on both trees (none added); the root `lint` script stops on the
+  missing `services/observability/src` pattern before reaching ESLint.
+- Colour button: app and gallery equal in box, icon box, bar box, radius, ink, fill and stroke in
+  rest, hover and open, both themes; no pixel over 24 levels apart. The menu opens and the bar takes
+  a picked colour. Selenium renders the gallery buttons pixel-identical to Playwright and renders the
+  app snapshot with the pencil and the picked colour.
+- Not covered (plan): the glow around the handle under the pointer, the anchor price tooltip, the
+  fat Arrow marker, the fib trend line's selected opacity, the plain Text tool's colour button.

@@ -8,7 +8,6 @@
  */
 import { getCanvasFont, getUiFontStack } from '@/features/chart/lib/canvas-text';
 import { hexToRgba } from '@/features/chart/lib/color';
-import { DRAWING_HANDLE_RADIUS } from '@/features/chart/lib/drawing-tools';
 import { clamp } from '@/features/chart/lib/math';
 import { getDigitCentreOffset } from '@/features/chart/lib/painters/axis-badge';
 import { PRICE_SCALE_FONT_WEIGHT } from '@/features/chart/lib/price-axis';
@@ -16,11 +15,12 @@ import type { LineProbeHit } from '@/features/chart/lib/line-probe';
 import type { ChartCanvasArea, Palette } from '@/features/chart/types/rendering';
 
 /**
- * Half the anchor handle a drawing shows at each end when it is selected. The probe is a
+ * Smaller than the anchor handle a drawing shows at each end (radius 5). The probe is a
  * read-out, not a grab target, so it has to read as the smaller of the two marks even when
- * both sit on the same line.
+ * both sit on the same line. Fixed, not derived from the handle: TradingView's larger handle
+ * left the dot as it was.
  */
-export const LINE_PROBE_DOT_RADIUS = DRAWING_HANDLE_RADIUS / 2;
+export const LINE_PROBE_DOT_RADIUS = 2.25;
 export const LINE_PROBE_RING_WIDTH = 1;
 /** How long the dot takes to appear. Long enough to read as a fade, short enough to feel live. */
 export const LINE_PROBE_TRANSITION_MS = 120;

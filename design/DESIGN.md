@@ -1545,6 +1545,23 @@ components:
     textColor: "the drawing's own colour"
     typography: "12px/400"
     anchor: "centred on the start bar, baseline 21px below the lower band's start"
+  drawing-toolbar-color-button:
+    size: 30px
+    rounded: "{rounded.sm}"
+    textColor: "{colors.text-muted}"
+    icon: "lucide Pencil, 20px box (17px of ink), stroke 1.85"
+    gap: 3px
+    barWidth: 22px
+    barHeight: 3px
+    barRounded: 2px
+    barColor: "the drawing's own colour"
+    usedBy: "the floating drawing toolbar's line-colour button; the plain Text tool keeps the 16px round swatch"
+  drawing-toolbar-color-button-hover:
+    backgroundColor: "{colors.surface-2}"
+    textColor: "{colors.text-strong}"
+  drawing-toolbar-color-button-active:
+    backgroundColor: "{colors.surface-2}"
+    textColor: "{colors.text-strong}"
   earnings-marker:
     size: "24px box (a 28-unit icon at 24/28), centred on the bar, bottom 2px above the plot's bottom edge"
     shape: "house up = EPS met or beat; house down = missed; rounded square = no estimate, or the next report"
@@ -4601,10 +4618,11 @@ line crosses the hovered bar's column. Reading it off the pointer's own x would 
 price between two bars, which is not a price the chart has. One dot at a time: the probe
 follows the bar the crosshair is on.
 
-**The dot is half the drawing's anchor handle.** A selected drawing shows a 9px handle at
-each end, and the two marks can sit on the same line at the same time. The handle is a grab
-target and the probe is a read-out, so the read-out has to be the quieter of the pair — it
-is sized at exactly half the handle's radius rather than to a number of its own.
+**The dot is the quieter mark beside the drawing's anchor handle.** A selected or hovered
+drawing shows TradingView's handle at each anchor: a ring 12px across with a 2px stroke
+(radius 5 at the stroke centre), and the two marks can sit on the same line at the same time.
+The handle is a grab target and the probe is a read-out, so the read-out stays the quieter of
+the pair: its core keeps a 2.25px radius, fixed rather than derived from the handle.
 
 **It arrives, it does not blink on.** Over 120ms the whole mark fades from transparent while
 the dot grows from 40% to full size, on an ease-out curve so most of the movement is over in
@@ -4657,6 +4675,24 @@ segment does not cross. It is not clamped to the plot. Pointing at the card grab
 **The regression trend's Pearson's R** is printed unrounded (`0.7389899566819221`) in the
 drawing's colour at 12px/400, centred on the start bar with its baseline 21px below the lower
 band's start. No background: it sits on the plot like an axis number.
+
+### Drawing toolbar colour button (`drawing-toolbar-color-button`)
+
+> Drawn in `gallery/components/drawing-toolbar-color-button.html`.
+
+The floating drawing toolbar's line-colour button, as TradingView draws it: a pencil with a bar
+under it in the drawing's colour. The pencil names the action and the bar shows its value, so
+the button reads as "line colour: this" rather than as a colour sample.
+
+**Inside the toolbar's own button.** The 30px button, its radius and its states are the
+toolbar's: rest in `{colors.text-muted}`, hover, keyboard focus and the open menu on
+`{colors.surface-2}` with `{colors.text-strong}` ink. In it, the lucide Pencil in a 20px box
+(17px of ink, TradingView's size), 3px of air, then a 22px by 3px bar with a 2px radius, the two
+centred in a column.
+
+**The bar is user data.** It takes the drawing's own colour, as the old swatch did, and changes
+the moment a colour is picked. The plain Text tool keeps the 16px round swatch: its button sets
+the text colour and sits beside the Text button, where a pencil would read as a second T.
 
 ### Chart earnings markers (`earnings-marker`, `earnings-card`)
 

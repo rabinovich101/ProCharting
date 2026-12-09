@@ -59,7 +59,7 @@
   </section>
 
   <section class="spec-section">
-    <h2>probe-dot against the drawing handle — half the radius</h2>
+    <h2>probe-dot against the drawing handle — the quieter mark</h2>
     <div class="spec-row">
       <div class="spec-item">
         <div class="pc-probe-stage">
@@ -70,7 +70,7 @@
           <span class="pc-probe-column" style="left: 170px"></span>
           <span class="pc-probe-dot" style="left: 170px; top: 50%"></span>
         </div>
-        <span class="spec-tag">a selected trend line — 9px handles at each end, a 4.5px dot between them</span>
+        <span class="spec-tag">a selected trend line — 12px handles at each end, a 4.5px dot between them</span>
       </div>
 
       <div class="spec-item">
@@ -84,10 +84,10 @@
       </div>
     </div>
     <p class="spec-note">
-      A selected drawing shows a handle at each anchor, and both marks can sit on the same line
-      at once. The handle is something to grab; the dot is something to read. So the dot is
-      sized at exactly half the handle's radius rather than to a number of its own — change the
-      handle and the dot follows it.
+      A selected or hovered drawing shows a handle at each anchor (TradingView's ring: 12px across,
+      2px stroke), and both marks can sit on the same line at once. The handle is something to
+      grab; the dot is something to read, so the dot stays the quieter mark: a fixed 2.25px
+      radius, not derived from the handle.
     </p>
   </section>
 

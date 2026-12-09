@@ -1,5 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
+import { TEST_ACCOUNT_LAYOUT_STORAGE_KEY } from './support/chart-layout-storage';
+import { setChartThemeThroughLayout } from './support/financials';
 import { signInAsTestUser } from './support/session';
 
 /**
@@ -641,4 +643,237 @@ test.describe('path on a touch screen', () => {
     await expect.poll(async () => (await readPaths(page))[0]?.anchors.length).toBe(3);
     expectDistinctAnchors((await readPaths(page))[0]!.anchors);
   });
+});
+
+type Rgb = [number, number, number];
+type Point = { x: number; y: number };
+
+/** The canvas pixels under viewport points, in the canvas's own backing-store resolution. */
+const readCanvasPixels = (canvas: Locator, points: Point[]) =>
+  canvas.evaluate((element, viewportPoints) => {
+    const target = element as HTMLCanvasElement;
+    const rect = target.getBoundingClientRect();
+    const context = target.getContext('2d')!;
+    return viewportPoints.map(({ x, y }) => {
+      const [red, green, blue] = context.getImageData(
+        Math.floor((x - rect.left) * (target.width / rect.width)),
+        Math.floor((y - rect.top) * (target.height / rect.height)),
+        1,
+        1,
+      ).data;
+      return [red!, green!, blue!] as Rgb;
+    });
+  }, points);
+
+const colourDistance = (left: Rgb, right: Rgb) =>
+  Math.abs(left[0] - right[0]) + Math.abs(left[1] - right[1]) + Math.abs(left[2] - right[2]);
+
+/** The handle's fill is the chart ground: `#150f23` dark, white light. */
+const HANDLE_FILL: Record<string, Rgb> = { dark: [0x15, 0x0f, 0x23], light: [0xff, 0xff, 0xff] };
+
+/** Waits two frames: the render loop repaints on the frame after the change that dirtied it. */
+const settleFrames = (page: Page) =>
+  page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+
+/** The centre pixel of the anchor: the handle's fill when handles show, the line's ink when not. */
+const readAnchorCentre = async (page: Page, canvas: Locator, anchor: Point) => {
+  await settleFrames(page);
+  return (await readCanvasPixels(canvas, [anchor]))[0]!;
+};
+
+/**
+ * Places a trend line by two clicks on `canvas`, then deselects it with a click on an empty
+ * spot of the same canvas. The line runs diagonally so the crosshair row and column at its
+ * midpoint miss both anchors.
+ */
+const placeDeselectedTrendLine = async (page: Page, canvas: Locator, from: Point, to: Point, empty: Point) => {
+  await openLineTool(page, 'Trendline');
+  await page.mouse.click(from.x, from.y);
+  await page.mouse.move(to.x, to.y, { steps: 6 });
+  await page.mouse.click(to.x, to.y);
+  await expect(canvas).toHaveAttribute('data-drawings-count', '1');
+  await page.mouse.click(empty.x, empty.y);
+  await expect(page.locator('canvas.chart-canvas').first()).toHaveAttribute('data-selected-drawing', '');
+};
+
+/**
+ * Hover: TradingView shows a drawing's handles while the pointer is on it, without selecting it
+ * and without changing the line.
+ */
+const expectHandlesOnHover = async (page: Page, canvas: Locator, from: Point, to: Point, away: Point) => {
+  const priceCanvas = page.locator('canvas.chart-canvas').first();
+  const theme = (await page.locator('.chart-terminal').getAttribute('data-theme')) ?? 'light';
+  const middle = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
+
+  await page.mouse.move(away.x, away.y);
+  const idle = await readAnchorCentre(page, canvas, from);
+  // The line's ink runs through the anchor: nothing like the handle's fill.
+  expect(colourDistance(idle, HANDLE_FILL[theme]!)).toBeGreaterThan(100);
+
+  await page.mouse.move(middle.x, middle.y, { steps: 4 });
+  await expect(canvas).toHaveAttribute('data-drawing-hover-target', 'body');
+  await expect.poll(async () => colourDistance(await readAnchorCentre(page, canvas, from), HANDLE_FILL[theme]!)).toBeLessThan(30);
+  expect(colourDistance(await readAnchorCentre(page, canvas, to), HANDLE_FILL[theme]!)).toBeLessThan(30);
+  await expect(priceCanvas).toHaveAttribute('data-selected-drawing', '');
+
+  await page.mouse.move(away.x, away.y, { steps: 4 });
+  await expect.poll(async () => colourDistance(await readAnchorCentre(page, canvas, from), idle)).toBeLessThan(12);
+};
+
+test('a drawing under the pointer shows its handles without being selected', async ({ page }) => {
+  const canvas = page.locator('canvas.chart-canvas').first();
+  const box = (await canvas.boundingBox())!;
+  const from = { x: box.x + box.width * 0.3, y: box.y + box.height * 0.62 };
+  const to = { x: box.x + box.width * 0.5, y: box.y + box.height * 0.38 };
+  const away = { x: box.x + box.width * 0.75, y: box.y + box.height * 0.85 };
+  const middle = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
+  await placeDeselectedTrendLine(page, canvas, from, to, away);
+  const theme = (await page.locator('.chart-terminal').getAttribute('data-theme')) ?? 'light';
+  const showsHandle = async () => colourDistance(await readAnchorCentre(page, canvas, from), HANDLE_FILL[theme]!) < 30;
+
+  await expectHandlesOnHover(page, canvas, from, to, away);
+
+  // An armed tool shows no hover handles: the click would place a point, not grab the line.
+  await openLineTool(page, 'Trendline');
+  await expect(canvas).toHaveAttribute('data-active-drawing-tool', 'trend-line');
+  await page.mouse.move(middle.x, middle.y, { steps: 4 });
+  expect(await showsHandle()).toBe(false);
+  await page.keyboard.press('Escape');
+  await expect(canvas).toHaveAttribute('data-active-drawing-tool', '');
+
+  // A locked drawing cannot be grabbed, so it shows none either.
+  await page.mouse.click(middle.x, middle.y);
+  await expect(canvas).toHaveAttribute('data-selected-drawing', /^trend-line\|unlocked/);
+  await page.getByRole('button', { name: 'Lock drawing' }).click();
+  await expect(canvas).toHaveAttribute('data-selected-drawing', /^trend-line\|locked/);
+  await page.mouse.click(away.x, away.y);
+  await expect(canvas).toHaveAttribute('data-selected-drawing', '');
+  await page.mouse.move(middle.x, middle.y, { steps: 4 });
+  await expect(canvas).toHaveAttribute('data-drawing-hover-target', 'none');
+  expect(await showsHandle()).toBe(false);
+});
+
+test('a drawing on an indicator pane shows its handles on hover too', async ({ page }) => {
+  await page.evaluate((storageKey) => {
+    const stored = JSON.parse(window.localStorage.getItem(storageKey) ?? '{"layouts":[],"activeId":null}');
+    const layout = stored.layouts[0];
+    layout.indicators = [
+      { id: 'rsi-hover', definitionId: 'rsi', visible: true, settings: { period: 14, source: 'close', color: '#7e57c2' } },
+    ];
+    layout.updatedAt = Date.now();
+    window.localStorage.setItem(storageKey, JSON.stringify(stored));
+  }, TEST_ACCOUNT_LAYOUT_STORAGE_KEY);
+  await page.reload();
+  const rsiCanvas = page.locator('.chart-indicator-pane-row canvas.chart-indicator-canvas').first();
+  await expect(rsiCanvas).toBeVisible();
+  const box = (await rsiCanvas.boundingBox())!;
+  // Left of the pane's centred zoom and scroll bar, which takes the pointer over the middle.
+  const from = { x: box.x + box.width * 0.1, y: box.y + box.height * 0.62 };
+  const to = { x: box.x + box.width * 0.33, y: box.y + box.height * 0.3 };
+  const away = { x: box.x + box.width * 0.85, y: box.y + box.height * 0.6 };
+  await placeDeselectedTrendLine(page, rsiCanvas, from, to, away);
+
+  await expectHandlesOnHover(page, rsiCanvas, from, to, away);
+});
+
+test("every line end's arrowhead is TradingView's open V at 1, 2 and 4px, in both themes", async ({ page }) => {
+  const canvas = page.locator('canvas.chart-canvas').first();
+  const widths = [1, 2, 4];
+  // Ink must change the pixel; air must leave it as the drawing-free frame had it.
+  const results: Array<{ theme: string; width: number; kind: string; ink: number[]; air: number[] }> = [];
+
+  for (const theme of ['light', 'dark'] as const) {
+    await setChartThemeThroughLayout(page, theme);
+    await expect(canvas).toHaveAttribute('data-drawings-count', '0');
+    const mapping = await readPlotMapping(canvas);
+    const box = (await canvas.boundingBox())!;
+    // Tips on pixel centres, so every wing sample lands on one.
+    const at = (fractionX: number, fractionY: number) => ({
+      x: Math.round(box.x + box.width * fractionX) + 0.5,
+      y: Math.round(box.y + box.height * fractionY) + 0.5,
+    });
+    const rows = widths.map((width, index) => {
+      const y = 0.25 + index * 0.22;
+      return {
+        width,
+        trend: [at(0.12, y), at(0.36, y)] as const,
+        arrow: [at(0.46, y), at(0.7, y)] as const,
+      };
+    });
+    const toAnchor = (point: Point) => ({ logicalIndex: mapping.logicalIndex(point.x), price: mapping.price(point.y) });
+    const seed = rows.flatMap((row) =>
+      (['trend', 'arrow'] as const).map((key) => ({
+        // Ids differ per theme: clearing storage after the first pass journals its ids as deleted.
+        id: `arrow-ends-${theme}-${key}-${row.width}`,
+        kind: key === 'trend' ? 'trend-line' : 'arrow',
+        paneIndex: 0,
+        symbol: 'BTCUSDT',
+        anchors: row[key].map(toAnchor),
+        lineWidth: row.width,
+        leftEnd: 'arrow',
+        rightEnd: 'arrow',
+        createdAt: 1_700_000_000_000,
+        updatedAt: 1_700_000_000_000,
+      })),
+    );
+
+    // Each tip, with the direction its arrow points: wing samples 4w back and 4w aside (on the
+    // wing), 6w back and 6w aside (past the wing's end), and 4w back 2w aside (inside the V, where
+    // a filled head would be).
+    const samples = rows.flatMap((row) =>
+      (['trend', 'arrow'] as const).flatMap((key) =>
+        [
+          { tip: row[key][1], direction: 1 },
+          { tip: row[key][0], direction: -1 },
+        ].map(({ tip, direction }) => {
+          const w = row.width;
+          const back = (distance: number) => tip.x - direction * distance * w;
+          return {
+            width: w,
+            kind: key,
+            ink: [
+              { x: back(4), y: tip.y - 4 * w },
+              { x: back(4), y: tip.y + 4 * w },
+            ],
+            air: [
+              { x: back(4), y: tip.y - 2 * w },
+              { x: back(4), y: tip.y + 2 * w },
+              { x: back(6), y: tip.y - 6 * w },
+              { x: back(6), y: tip.y + 6 * w },
+            ],
+          };
+        }),
+      ),
+    );
+
+    await page.mouse.move(2, 2);
+    await settleFrames(page);
+    const groundInk = await readCanvasPixels(canvas, samples.flatMap((sample) => sample.ink));
+    const groundAir = await readCanvasPixels(canvas, samples.flatMap((sample) => sample.air));
+
+    await page.evaluate((drawings) => window.localStorage.setItem('procharting.drawings', JSON.stringify(drawings)), seed);
+    await page.reload();
+    await expect(canvas).toHaveAttribute('data-drawings-count', String(seed.length));
+    await page.mouse.move(2, 2);
+    await settleFrames(page);
+    const inkPixels = await readCanvasPixels(canvas, samples.flatMap((sample) => sample.ink));
+    const airPixels = await readCanvasPixels(canvas, samples.flatMap((sample) => sample.air));
+
+    samples.forEach((sample, index) => {
+      results.push({
+        theme,
+        width: sample.width,
+        kind: sample.kind,
+        ink: [0, 1].map((offset) => colourDistance(inkPixels[index * 2 + offset]!, groundInk[index * 2 + offset]!)),
+        air: [0, 1, 2, 3].map((offset) => colourDistance(airPixels[index * 4 + offset]!, groundAir[index * 4 + offset]!)),
+      });
+    });
+    await page.evaluate(() => window.localStorage.setItem('procharting.drawings', '[]'));
+  }
+
+  expect(new Set(results.map((result) => result.theme))).toEqual(new Set(['light', 'dark']));
+  for (const result of results) {
+    for (const ink of result.ink) expect(ink, JSON.stringify(result)).toBeGreaterThan(90);
+    for (const air of result.air) expect(air, JSON.stringify(result)).toBeLessThan(24);
+  }
 });
