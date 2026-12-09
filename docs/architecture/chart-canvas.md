@@ -192,6 +192,19 @@ tests and scale drags derive from the canvas's own `mousemove`, and an invisible
 them inside its box. The band that reveals the zoom/scroll cluster is `pointer-events: none`;
 `ChartPane` hit-tests its rect from a bubbled `mousemove`.
 
+The legends follow the same rule (`app/globals.css`): `.instrument-legend-overlay` and
+`.indicator-legend-overlay` are `pointer-events: none`, and only their content takes the pointer:
+`.instrument-legend-line` (sized to its text by `align-self: flex-start`), each
+`.indicator-legend-row` and `.indicator-legend-toggle-host`. The strip beside the logo, the space
+right of a short row and the gaps between rows reach the canvas. While a canvas in the pane stack
+has a non-empty `data-active-drawing-tool`, a `:has()` rule turns the legends fully click-through,
+so a point can be placed on the OHLC text too. `ChartPane`'s capture-phase `pointerdown` calls
+`setPointerCapture` for a left mouse press on a `canvas.chart-canvas`: the canvas ends every drag on
+`mouseleave`, and without capture a pan, an anchor drag or a scale drag stopped at the first element
+above the canvas. Touch and pen are not captured. Coverage:
+`chart-legend-pointer-pass-through.spec.ts`. A wheel over a legend row zooms the chart (the pane
+stack's own non-passive wheel listener), so an overflowing price stack is not wheel-scrolled.
+
 Oscillator panes are stacked canvases sharing `paneHoverStatesRef`: the vertical crosshair is synced
 across the stack, horizontal guides stay on the hovered canvas. The grid gutter track between panes
 in `.chart-pane-stack` (`--chart-pane-gap-height`) doubles as the resize handle. Pane legends and

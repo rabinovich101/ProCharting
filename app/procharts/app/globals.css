@@ -4110,7 +4110,9 @@ button.watchlist-advanced-row:hover {
   /* The plot, not the viewport: the price scale, the widget bar and the rail all sit
      between the two, and a legend measured against `100vw` runs underneath them. */
   max-width: min(850px, calc(100% - var(--chart-price-axis-width, 64px) - 16px));
-  pointer-events: auto;
+  /* The box spans the OHLC line and the logo row; only its content takes the pointer, so
+     the empty strip beside the logo reaches the canvas below. */
+  pointer-events: none;
   position: absolute;
   top: 4px;
   user-select: none;
@@ -4119,9 +4121,11 @@ button.watchlist-advanced-row:hover {
 
 .instrument-legend-line {
   align-items: baseline;
+  align-self: flex-start;
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+  pointer-events: auto;
 }
 
 .instrument-legend-title {
@@ -4322,6 +4326,7 @@ button.watchlist-advanced-row:hover {
 
 .indicator-legend-toggle-host {
   display: inline-flex;
+  pointer-events: auto;
 }
 
 .indicator-legend-toggle {
@@ -4576,7 +4581,8 @@ button.watchlist-advanced-row:hover {
   gap: 3px;
   left: 8px;
   max-width: min(760px, calc(100% - var(--chart-price-axis-width, 64px) - 16px));
-  pointer-events: auto;
+  /* Rows take the pointer, not the space right of a short row or the gaps between rows. */
+  pointer-events: none;
   position: absolute;
   top: 64px;
 }
@@ -4621,7 +4627,16 @@ button.watchlist-advanced-row:hover {
      content and walks straight through the overlay's max-width — under the price scale,
      taking its actions off the plot with it. */
   max-width: 100%;
+  pointer-events: auto;
   position: relative;
+}
+
+/* A drawing tool is armed: the next click in the pane places a point, wherever it lands. */
+.chart-pane-stack:has(.chart-canvas[data-active-drawing-tool]:not([data-active-drawing-tool='']))
+  :is(.instrument-legend-overlay, .indicator-legend-overlay),
+.chart-pane-stack:has(.chart-canvas[data-active-drawing-tool]:not([data-active-drawing-tool='']))
+  :is(.instrument-legend-overlay, .indicator-legend-overlay) * {
+  pointer-events: none;
 }
 
 .indicator-legend-main {
