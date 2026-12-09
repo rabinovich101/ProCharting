@@ -5,8 +5,14 @@ import {
   computeRegressionTrend,
   snapRegressionTrendLogicalIndex,
 } from '../features/chart/lib/drawing-analytics.ts';
-import { getDrawingRenderedSegments } from '../features/chart/lib/drawing-geometry.ts';
+import { getDrawingRenderedSegments, getOpenArrowHeadWings } from '../features/chart/lib/drawing-geometry.ts';
 import { buildDrawingStatsRows, getDrawingStatsCardLayout } from '../features/chart/lib/drawing-stats.ts';
+import {
+  getDefaultDrawingLeftEnd,
+  getDefaultDrawingRightEnd,
+  migratePathRightEnd,
+  PATH_LINE_ENDS_SINCE,
+} from '../features/chart/lib/drawing-tools.ts';
 import {
   dragParallelChannelHandle,
   normalizeParallelChannelAnchors,
@@ -314,4 +320,74 @@ test('stats card is sized and placed like TradingView', () => {
   const twoRows = getDrawingStatsCardLayout([120, 100], { x: 10, y: 10 }, { x: 10, y: 10 }, 'center', bounds);
   assert.equal(twoRows?.height, 68);
   assert.equal(twoRows?.width, 174);
+});
+
+const sortPoints = (points: Array<{ x: number; y: number }>) =>
+  points.map((point) => [Number(point.x.toFixed(9)), Number(point.y.toFixed(9))]).sort((a, b) => a[0]! - b[0]! || a[1]! - b[1]!);
+
+test("a path's open arrowhead wings end 5 x lineWidth back and 5 x lineWidth aside", () => {
+  // TradingView at 2px: each wing is 14.1px long at 45 degrees to the line.
+  const wings = getOpenArrowHeadWings({ x: 0, y: 0 }, { x: -10, y: 0 }, 2);
+  assert.ok(wings);
+  assert.deepEqual(sortPoints(wings), [
+    [-10, -10],
+    [-10, 10],
+  ]);
+  wings.forEach((wing) => close(Math.hypot(wing.x, wing.y), Math.SQRT2 * 10));
+});
+
+test('the arrowhead turns with a diagonal end segment and scales with the width', () => {
+  // At 1px the reach is 5: 5 back along the unit vector (1, 1) / sqrt(2) and 5 along the
+  // normal (-1, 1) / sqrt(2), either way.
+  const unit = Math.SQRT1_2;
+  const wings = getOpenArrowHeadWings({ x: 100, y: 100 }, { x: 50, y: 50 }, 1);
+  assert.ok(wings);
+  assert.deepEqual(
+    sortPoints(wings),
+    sortPoints([
+      { x: 100 - 5 * unit - 5 * unit, y: 100 - 5 * unit + 5 * unit },
+      { x: 100 - 5 * unit + 5 * unit, y: 100 - 5 * unit - 5 * unit },
+    ])
+  );
+  // Each wing makes 45 degrees with the segment and is 5 * sqrt(2) long.
+  wings.forEach((wing) => {
+    const backX = 100 - wing.x;
+    const backY = 100 - wing.y;
+    close(Math.hypot(backX, backY), 5 * Math.SQRT2);
+    const cosine = (backX * unit + backY * unit) / Math.hypot(backX, backY);
+    close((Math.acos(cosine) * 180) / Math.PI, 45);
+  });
+  // At 4px the reach is 20px.
+  const wide = getOpenArrowHeadWings({ x: 0, y: 0 }, { x: 0, y: 30 }, 4);
+  assert.deepEqual(sortPoints(wide!), [
+    [-20, 20],
+    [20, 20],
+  ]);
+});
+
+test('coincident points give no arrowhead', () => {
+  assert.equal(getOpenArrowHeadWings({ x: 5, y: 5 }, { x: 5, y: 5 }, 2), null);
+  assert.equal(getOpenArrowHeadWings({ x: 5, y: 5 }, { x: 5.5, y: 5.5 }, 2), null);
+});
+
+test('a new path ends in an arrow on the right and nothing on the left', () => {
+  assert.equal(getDefaultDrawingRightEnd('path'), 'arrow');
+  assert.equal(getDefaultDrawingLeftEnd('path'), 'none');
+  assert.equal(getDefaultDrawingRightEnd('arrow'), 'arrow');
+  assert.equal(getDefaultDrawingRightEnd('polyline'), 'none');
+  assert.equal(getDefaultDrawingRightEnd('trend-line'), 'none');
+});
+
+test('a path saved before its ends became settings keeps the arrow it was painted with', () => {
+  const before = PATH_LINE_ENDS_SINCE - 1;
+  assert.equal(migratePathRightEnd('path', 'none', before), 'arrow');
+  assert.equal(migratePathRightEnd('path', 'none', undefined), 'arrow');
+  assert.equal(migratePathRightEnd('path', 'none', Number.NaN), 'arrow');
+  // A 'none' saved at or after the cut-over was chosen and stays.
+  assert.equal(migratePathRightEnd('path', 'none', PATH_LINE_ENDS_SINCE), 'none');
+  assert.equal(migratePathRightEnd('path', 'none', PATH_LINE_ENDS_SINCE + 86_400_000), 'none');
+  assert.equal(migratePathRightEnd('path', 'arrow', before), 'arrow');
+  // Other tools are left alone.
+  assert.equal(migratePathRightEnd('trend-line', 'none', before), 'none');
+  assert.equal(migratePathRightEnd('polyline', 'none', undefined), 'none');
 });

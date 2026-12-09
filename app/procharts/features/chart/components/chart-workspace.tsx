@@ -353,6 +353,7 @@ import {
   isTextMenuDrawingTool,
   isTwoAnchorDrawingTool,
   isVariableAnchorShapeDrawingTool,
+  migratePathRightEnd,
   POSITION_PRICE_TICK,
   PRICE_PANE_ONLY_DRAWING_TOOLS,
   REGRESSION_TREND_DEVIATION,
@@ -2032,7 +2033,11 @@ const sanitizeSavedDrawings = (drawings: unknown, paneCount: number): ChartDrawi
         lineStyle: isDrawingLineStyle(drawing.lineStyle) ? drawing.lineStyle : DRAWING_DEFAULT_LINE_STYLE,
         extend: isDrawingExtendMode(drawing.extend) ? drawing.extend : 'none',
         leftEnd: isDrawingArrowEnd(drawing.leftEnd) ? drawing.leftEnd : getDefaultDrawingLeftEnd(drawing.kind),
-        rightEnd: isDrawingArrowEnd(drawing.rightEnd) ? drawing.rightEnd : getDefaultDrawingRightEnd(drawing.kind),
+        rightEnd: migratePathRightEnd(
+          drawing.kind,
+          isDrawingArrowEnd(drawing.rightEnd) ? drawing.rightEnd : getDefaultDrawingRightEnd(drawing.kind),
+          drawing.updatedAt
+        ),
         text: drawing.kind === 'emoji' && textValue.trim().length === 0 ? DEFAULT_EMOJI_DRAWING_VALUE : textValue,
         showText: drawing.showText === true || isTextDrawingTool(drawing.kind),
         textColor: typeof drawing.textColor === 'string' ? drawing.textColor : DRAWING_DEFAULT_TEXT_COLOR,
@@ -12186,14 +12191,16 @@ function ChartWorkspaceContent() {
     });
   };
   const applyDrawingStylePreset = () => {
+    // A preset saved from a line carries 'none' ends; applied to a path it would strip the
+    // arrow every path is drawn with, so a path keeps its own ends.
+    const keepsOwnEnds = drawingsRef.current.find((drawing) => drawing.id === selectedDrawingId)?.kind === 'path';
     patchSelectedDrawing({
       color: drawingStylePreset.color,
       opacity: drawingStylePreset.opacity,
       lineWidth: drawingStylePreset.lineWidth,
       lineStyle: drawingStylePreset.lineStyle,
       extend: drawingStylePreset.extend,
-      leftEnd: drawingStylePreset.leftEnd,
-      rightEnd: drawingStylePreset.rightEnd,
+      ...(keepsOwnEnds ? {} : { leftEnd: drawingStylePreset.leftEnd, rightEnd: drawingStylePreset.rightEnd }),
     });
     setDrawingToolbarStatus('Drawing template applied');
   };
@@ -12781,6 +12788,32 @@ function ChartWorkspaceContent() {
               addCompletedDrawing(
                 createChartDrawing(paneIndex, activeDrawingTool, [...pendingDrawing.anchors, { ...firstAnchor }], surfaceId)
               );
+              event.preventDefault();
+              return;
+            }
+          }
+          // A path finishes, as TradingView's does, on a click at its last placed point: the
+          // second click of a double-click or a slow click back on that point. That click adds
+          // no point. The snapped anchor is compared too, because with the magnet on the pointer
+          // can sit away from the point it snaps to.
+          if (activeDrawingTool === 'path') {
+            const lastPoint = getDrawingPointForAnchor(
+              paneIndex,
+              pendingDrawing.anchors[pendingDrawing.anchors.length - 1]!,
+              surfaceId
+            );
+            const isOnLastPoint = (point: { x: number; y: number } | null) =>
+              lastPoint !== null &&
+              point !== null &&
+              Math.hypot(point.x - lastPoint.x, point.y - lastPoint.y) <= DRAWING_HIT_TOLERANCE;
+            if (
+              event.detail >= 2 ||
+              isOnLastPoint({ x, y }) ||
+              isOnLastPoint(getDrawingPointForAnchor(paneIndex, anchor, surfaceId))
+            ) {
+              if (pendingDrawing.anchors.length >= 2) {
+                addCompletedDrawing(createChartDrawing(paneIndex, activeDrawingTool, pendingDrawing.anchors, surfaceId));
+              }
               event.preventDefault();
               return;
             }
@@ -13893,11 +13926,22 @@ function ChartWorkspaceContent() {
     const drawingGesture = touchGestureRef.current;
     if (drawingGesture.mode === 'drawing') {
       const releasedTouch = event.changedTouches[0];
+      // A path finishes on a click at its last point, and the touch start has just placed one:
+      // a release that wobbled no further than that finish radius is still the same tap.
+      const canvasRect = event.currentTarget.getBoundingClientRect();
+      const isPathTapWobble =
+        pendingDrawingRef.current?.tool === 'path' &&
+        releasedTouch !== undefined &&
+        Math.hypot(
+          releasedTouch.clientX - canvasRect.left - drawingGesture.startX,
+          releasedTouch.clientY - canvasRect.top - drawingGesture.startY
+        ) <= DRAWING_HIT_TOLERANCE;
       // A finger that travelled drew a shape rather than tapping, so commit the anchor it
       // released on — the closing click of the mouse flow. Tools that own the whole drag
       // (measure, freehand, marquee zoom) already hold their own state and must not get one.
       if (
         drawingGesture.hasMoved &&
+        !isPathTapWobble &&
         releasedTouch &&
         pendingDrawingRef.current !== null &&
         freehandDrawingRef.current === null &&

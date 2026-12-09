@@ -294,3 +294,351 @@ test('the info line always shows its stats card, and the card grabs the line', a
   await page.mouse.click(cardPoint.x, cardPoint.y);
   await expect(canvas).toHaveAttribute('data-selected-drawing', /^info-line\|/);
 });
+
+interface SavedPath {
+  id: string;
+  anchors: Anchor[];
+  leftEnd: string;
+  rightEnd: string;
+}
+
+const readPaths = (page: Page) =>
+  page.evaluate(() =>
+    (JSON.parse(window.localStorage.getItem('procharting.drawings') ?? '[]') as Array<SavedPath & { kind: string }>).filter(
+      (entry) => entry.kind === 'path',
+    ),
+  );
+
+const openPathTool = async (page: Page) => {
+  await page.getByRole('button', { name: /^(Brush|Path) drawing tool group$/ }).click();
+  await page.getByRole('menuitemradio', { name: /^Path/ }).click();
+};
+
+/** Places path points with real clicks, moving the pointer between them as a user does. */
+const clickPoints = async (page: Page, points: Array<{ x: number; y: number }>) => {
+  for (const point of points) {
+    await page.mouse.move(point.x, point.y, { steps: 6 });
+    await page.mouse.click(point.x, point.y);
+  }
+};
+
+const expectDistinctAnchors = (anchors: Anchor[]) => {
+  const keys = anchors.map((anchor) => `${anchor.logicalIndex.toFixed(4)},${anchor.price.toFixed(4)}`);
+  expect(new Set(keys).size, 'no two stored anchors are equal').toBe(keys.length);
+};
+
+/**
+ * Counts path-blue pixels (the default #2962ff and its anti-aliased tints) in a 3x3 box around
+ * each point, given in page coordinates. Two frames are awaited because the render is rAF-gated.
+ */
+const countBlueInk = (canvas: Locator, box: { x: number; y: number }, points: Array<{ x: number; y: number }>) =>
+  canvas.evaluate(
+    async (element, [origin, targets]) => {
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const target = element as HTMLCanvasElement;
+      const ratio = target.width / target.clientWidth;
+      const context = target.getContext('2d')!;
+      return targets.map((point) => {
+        const data = context.getImageData(
+          Math.round((point.x - origin.x) * ratio) - 1,
+          Math.round((point.y - origin.y) * ratio) - 1,
+          3,
+          3,
+        ).data;
+        let count = 0;
+        for (let index = 0; index < data.length; index += 4) {
+          if (data[index + 2]! > 180 && data[index + 2]! - data[index]! > 60) count += 1;
+        }
+        return count;
+      });
+    },
+    [box, points] as const,
+  );
+
+/**
+ * Two points on each wing of an open arrowhead at `tip` whose last segment runs along x in
+ * `direction` (+1 rightward, -1 leftward): 7px back and 7px aside, clear of the 4.5px handle.
+ */
+const wingProbes = (tip: { x: number; y: number }, direction: 1 | -1) => [
+  { x: tip.x - 7 * direction, y: tip.y - 7 },
+  { x: tip.x - 7 * direction, y: tip.y + 7 },
+];
+
+test('a path finishes on a click at its last point and adds no point for it', async ({ page }) => {
+  const canvas = page.locator('canvas.chart-canvas').first();
+  const box = (await canvas.boundingBox())!;
+  const points = [
+    { x: box.x + box.width * 0.2, y: box.y + box.height * 0.6 },
+    { x: box.x + box.width * 0.35, y: box.y + box.height * 0.3 },
+    { x: box.x + box.width * 0.5, y: box.y + box.height * 0.55 },
+  ];
+
+  await openPathTool(page);
+  await clickPoints(page, points);
+  await expect(canvas).toHaveAttribute('data-drawings-count', '0');
+  // A slow second click on the third point finishes the path with the three points placed.
+  await page.mouse.click(points[2]!.x, points[2]!.y);
+  await expect(canvas).toHaveAttribute('data-drawings-count', '1');
+  await expect(canvas).toHaveAttribute('data-active-drawing-tool', '');
+  await expect(canvas).toHaveAttribute('data-selected-drawing', /^path\|/);
+
+  await expect.poll(async () => (await readPaths(page))[0]?.anchors.length).toBe(3);
+  const [saved] = await readPaths(page);
+  expectDistinctAnchors(saved!.anchors);
+  expect(saved!.rightEnd, "TradingView's path ends in an arrow").toBe('arrow');
+  expect(saved!.leftEnd).toBe('none');
+});
+
+test('a double-click adds its point once and finishes the path', async ({ page }) => {
+  const canvas = page.locator('canvas.chart-canvas').first();
+  const box = (await canvas.boundingBox())!;
+  const third = { x: box.x + box.width * 0.55, y: box.y + box.height * 0.4 };
+
+  await openPathTool(page);
+  await clickPoints(page, [
+    { x: box.x + box.width * 0.2, y: box.y + box.height * 0.6 },
+    { x: box.x + box.width * 0.35, y: box.y + box.height * 0.3 },
+  ]);
+  await page.mouse.move(third.x, third.y, { steps: 6 });
+  await page.mouse.dblclick(third.x, third.y);
+  await expect(canvas).toHaveAttribute('data-drawings-count', '1');
+
+  await expect.poll(async () => (await readPaths(page))[0]?.anchors.length).toBe(3);
+  expectDistinctAnchors((await readPaths(page))[0]!.anchors);
+});
+
+test('a path with one point ignores a click on that point, and Escape keeps what is placed', async ({ page }) => {
+  const canvas = page.locator('canvas.chart-canvas').first();
+  const box = (await canvas.boundingBox())!;
+  const first = { x: box.x + box.width * 0.25, y: box.y + box.height * 0.5 };
+  const second = { x: box.x + box.width * 0.45, y: box.y + box.height * 0.35 };
+
+  await openPathTool(page);
+  await clickPoints(page, [first]);
+  await page.mouse.click(first.x, first.y);
+  await page.waitForTimeout(200);
+  await expect(canvas).toHaveAttribute('data-drawings-count', '0');
+  await expect(canvas).toHaveAttribute('data-active-drawing-tool', 'path');
+
+  await clickPoints(page, [second]);
+  await page.keyboard.press('Escape');
+  await expect(canvas).toHaveAttribute('data-drawings-count', '1');
+  await expect.poll(async () => (await readPaths(page))[0]?.anchors.length).toBe(2);
+  expectDistinctAnchors((await readPaths(page))[0]!.anchors);
+});
+
+test('with the magnet on a path finish stores no duplicate point', async ({ page }) => {
+  await page.evaluate(() => window.localStorage.setItem('procharting.drawingMagnetMode', 'strong'));
+  await page.reload();
+  const canvas = page.locator('canvas.chart-canvas').first();
+  await expect(canvas).toHaveAttribute('data-drawings-count', '0');
+  const box = (await canvas.boundingBox())!;
+  const first = { x: box.x + box.width * 0.2, y: box.y + box.height * 0.6 };
+  const second = { x: box.x + box.width * 0.35, y: box.y + box.height * 0.3 };
+  const third = { x: box.x + box.width * 0.55, y: box.y + box.height * 0.45 };
+
+  // A double-click: its first click snaps and adds the point, its second finishes.
+  await openPathTool(page);
+  await clickPoints(page, [first, second]);
+  await page.mouse.move(third.x, third.y, { steps: 6 });
+  await page.mouse.dblclick(third.x, third.y);
+  await expect(canvas).toHaveAttribute('data-drawings-count', '1');
+  await expect.poll(async () => (await readPaths(page))[0]?.anchors.length).toBe(3);
+  expectDistinctAnchors((await readPaths(page))[0]!.anchors);
+
+  // A slow click at the same pointer position snaps to the same price: it finishes too,
+  // even when the snapped point sits away from the pointer.
+  await openPathTool(page);
+  await clickPoints(page, [
+    { x: box.x + box.width * 0.62, y: box.y + box.height * 0.7 },
+    { x: box.x + box.width * 0.75, y: box.y + box.height * 0.25 },
+  ]);
+  await page.mouse.click(box.x + box.width * 0.75, box.y + box.height * 0.25);
+  await expect(canvas).toHaveAttribute('data-drawings-count', '2');
+  await expect.poll(async () => (await readPaths(page))[1]?.anchors.length).toBe(2);
+  expectDistinctAnchors((await readPaths(page))[1]!.anchors);
+});
+
+test("a path's toolbar and settings are TradingView's, and its ends can be toggled", async ({ page }) => {
+  const pageErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+  const canvas = page.locator('canvas.chart-canvas').first();
+  const box = (await canvas.boundingBox())!;
+  // Horizontal end segments make the arrowhead wings easy to find.
+  const y = box.y + box.height * 0.18;
+  const first = { x: box.x + box.width * 0.3, y };
+  const middle = { x: box.x + box.width * 0.45, y };
+  const last = { x: box.x + box.width * 0.6, y };
+
+  await openPathTool(page);
+  await clickPoints(page, [first, middle, last]);
+  await page.mouse.click(last.x, last.y);
+  await expect(canvas).toHaveAttribute('data-selected-drawing', /^path\|/);
+  // The pointer would otherwise hold the hover handle over the end being measured.
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.9);
+
+  expect(Math.min(...(await countBlueInk(canvas, box, wingProbes(last, 1)))), 'the right arrowhead is painted').toBeGreaterThan(0);
+  expect(Math.max(...(await countBlueInk(canvas, box, wingProbes(first, -1)))), 'no left arrowhead').toBe(0);
+
+  await expect(page.getByRole('button', { name: 'Drawing text settings' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Add alert to drawing' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Drawing line color' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Drawing settings' }).click();
+  const tabs = page.getByRole('tablist', { name: 'Drawing settings tabs' }).getByRole('tab');
+  await expect(tabs).toHaveText(['Style', 'Visibility']);
+  await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByText('Price labels', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Stats', { exact: true })).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Toggle right arrow end' }).click();
+  await expect.poll(async () => (await readPaths(page))[0]?.rightEnd).toBe('none');
+  await expect.poll(async () => Math.max(...(await countBlueInk(canvas, box, wingProbes(last, 1))))).toBe(0);
+
+  await page.getByRole('button', { name: 'Toggle left arrow end' }).click();
+  await expect.poll(async () => (await readPaths(page))[0]?.leftEnd).toBe('arrow');
+  await expect
+    .poll(async () => Math.min(...(await countBlueInk(canvas, box, wingProbes(first, -1)))))
+    .toBeGreaterThan(0);
+
+  expect(pageErrors).toEqual([]);
+});
+
+test('while placing, a cursor on the last point shows the arrow there along the segment before it', async ({ page }) => {
+  const canvas = page.locator('canvas.chart-canvas').first();
+  const box = (await canvas.boundingBox())!;
+  const y = box.y + box.height * 0.2;
+  const first = { x: box.x + box.width * 0.3, y };
+  const second = { x: box.x + box.width * 0.5, y };
+
+  await openPathTool(page);
+  await clickPoints(page, [first]);
+  // One point placed and the cursor on it: no segment, so no arrow.
+  expect(Math.max(...(await countBlueInk(canvas, box, wingProbes(first, 1)))), 'no arrow at one point').toBe(0);
+  await clickPoints(page, [second]);
+  // The cursor rests on the point just placed: the arrow points along first -> second.
+  await expect
+    .poll(async () => Math.min(...(await countBlueInk(canvas, box, wingProbes(second, 1)))))
+    .toBeGreaterThan(0);
+  await expect(canvas).toHaveAttribute('data-drawings-count', '0');
+});
+
+test("applying a saved style to a path keeps the path's arrow", async ({ page }) => {
+  const canvas = page.locator('canvas.chart-canvas').first();
+  const box = (await canvas.boundingBox())!;
+  const points = [
+    { x: box.x + box.width * 0.3, y: box.y + box.height * 0.5 },
+    { x: box.x + box.width * 0.45, y: box.y + box.height * 0.3 },
+  ];
+
+  await openPathTool(page);
+  await clickPoints(page, points);
+  await page.mouse.click(points[1]!.x, points[1]!.y);
+  await expect(canvas).toHaveAttribute('data-selected-drawing', /^path\|/);
+  await expect.poll(async () => (await readPaths(page))[0]?.rightEnd).toBe('arrow');
+
+  // No style was ever saved, so the preset is the default one, whose right end is 'none'.
+  await page.getByRole('button', { name: 'Drawing settings' }).click();
+  await page.getByLabel('Drawing template action').selectOption('apply');
+  await page.getByRole('button', { name: 'Ok' }).click();
+  await page.waitForTimeout(300);
+  expect((await readPaths(page))[0]!.rightEnd).toBe('arrow');
+  expect((await readPaths(page))[0]!.leftEnd).toBe('none');
+});
+
+test('paths saved before the change keep their arrow and the controls they use', async ({ page }) => {
+  const canvas = page.locator('canvas.chart-canvas').first();
+  const box = (await canvas.boundingBox())!;
+  const map = await readPlotMapping(canvas);
+  const toAnchor = (point: { x: number; y: number }) => ({
+    logicalIndex: map.logicalIndex(point.x),
+    price: map.price(point.y),
+  });
+  // Three legacy paths in separate bands; each ends with a horizontal segment.
+  const rows = [0.15, 0.4, 0.65].map((fraction) => box.y + box.height * fraction);
+  const plainTip = { x: box.x + box.width * 0.55, y: rows[0]! };
+  const doubledTip = { x: box.x + box.width * 0.55, y: rows[1]! };
+  const legacy = (id: string, row: number, extra: Record<string, unknown>, doubled = false) => {
+    const tip = { x: box.x + box.width * 0.55, y: row };
+    const anchors = [
+      toAnchor({ x: box.x + box.width * 0.25, y: row + 40 }),
+      toAnchor({ x: box.x + box.width * 0.4, y: row }),
+      toAnchor(tip),
+    ];
+    return {
+      id,
+      kind: 'path',
+      paneIndex: 0,
+      symbol: 'BTCUSDT',
+      anchors: doubled ? [...anchors, toAnchor(tip)] : anchors,
+      leftEnd: 'none',
+      rightEnd: 'none',
+      // Saved well before the ends became settings.
+      createdAt: Date.UTC(2026, 9, 1),
+      updatedAt: Date.UTC(2026, 9, 1),
+      ...extra,
+    };
+  };
+  await page.evaluate(
+    (drawings) => window.localStorage.setItem('procharting.drawings', JSON.stringify(drawings)),
+    [
+      legacy('legacy-plain', rows[0]!, {}),
+      // The old double-click stored the last point twice.
+      legacy('legacy-doubled', rows[1]!, {}, true),
+      legacy('legacy-text-alert', rows[2]!, { showText: true, text: 'Target', alertEnabled: true }),
+    ],
+  );
+  await page.reload();
+  await expect(canvas).toHaveAttribute('data-drawings-count', '3');
+
+  expect(Math.min(...(await countBlueInk(canvas, box, wingProbes(plainTip, 1)))), 'legacy path arrow').toBeGreaterThan(0);
+  expect(Math.min(...(await countBlueInk(canvas, box, wingProbes(doubledTip, 1)))), 'doubled last point arrow').toBeGreaterThan(0);
+
+  // Select the text-and-alert path on its last segment: it keeps its Text and Alert buttons.
+  await page.mouse.click(box.x + box.width * 0.47, rows[2]!);
+  await expect(canvas).toHaveAttribute('data-selected-drawing', /^path\|/);
+  await expect(page.getByRole('button', { name: 'Drawing text settings' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add alert to drawing' })).toBeVisible();
+  await page.getByRole('button', { name: 'Drawing settings' }).click();
+  await expect(page.getByRole('tablist', { name: 'Drawing settings tabs' }).getByRole('tab')).toHaveText([
+    'Style',
+    'Text',
+    'Visibility',
+  ]);
+});
+
+test.describe('path on a touch screen', () => {
+  test.use({ hasTouch: true });
+
+  test('a tap whose finger wobbles places one point, and a tap on the last point finishes', async ({ page }) => {
+    const canvas = page.locator('canvas.chart-canvas').first();
+    const box = (await canvas.boundingBox())!;
+    const points = [
+      { x: box.x + box.width * 0.3, y: box.y + box.height * 0.6 },
+      { x: box.x + box.width * 0.45, y: box.y + box.height * 0.3 },
+      { x: box.x + box.width * 0.6, y: box.y + box.height * 0.5 },
+    ];
+    const client = await page.context().newCDPSession(page);
+    // A tap whose finger lifts 6px from where it landed: past the 5px touch-move threshold,
+    // inside the 8px radius that finishes a path. Chromium holds back touchmove inside its
+    // ~15px slop (iOS Safari does not), so the finger leaves the slop and comes back.
+    const wobblyTap = async (point: { x: number; y: number }) => {
+      await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: point.x, y: point.y }] });
+      await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: point.x + 20, y: point.y }] });
+      await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: point.x + 6, y: point.y }] });
+      await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      // Past the double-tap window, so each tap is a tap of its own.
+      await page.waitForTimeout(450);
+    };
+
+    await openPathTool(page);
+    for (const point of points) await wobblyTap(point);
+    await expect(canvas).toHaveAttribute('data-drawings-count', '0');
+    await expect(canvas).toHaveAttribute('data-active-drawing-tool', 'path');
+
+    await page.touchscreen.tap(points[2]!.x, points[2]!.y);
+    await expect(canvas).toHaveAttribute('data-drawings-count', '1');
+    await expect.poll(async () => (await readPaths(page))[0]?.anchors.length).toBe(3);
+    expectDistinctAnchors((await readPaths(page))[0]!.anchors);
+  });
+});
