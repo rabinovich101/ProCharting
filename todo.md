@@ -21915,6 +21915,12 @@ Plan: `docs/plans/chart-top-layer-and-path-tool.md`, section "Task B". Branch
   the release (before this change it appended a near-duplicate point). For a pending path a
   release within `DRAWING_HIT_TOLERANCE` of the touch start is now the same tap and is not
   replayed. New e2e case drives it with CDP touch events; it fails without the fix.
+- [x] Parent's additions: (a) while placing, a cursor within 1 px of the last placed point draws
+  the arrow on that point along the segment before it (none with one point placed), as frames
+  3 to 5 of `tv-finish-gesture-15fps.png`; (b) "Apply saved style" on a path keeps the path's own
+  `leftEnd`/`rightEnd` (a preset never saved from a path carries 'none'); saving is unchanged;
+  (c) `design/DESIGN.md` does not list the drawing toolbar's buttons or the drawing dialog's
+  tabs per tool, so it is unchanged.
 - [x] `features/drawings.md` updated. `docs/architecture/chart-canvas.md` does not describe the
   path painter, so it is unchanged.
 
@@ -21923,14 +21929,17 @@ Review:
   16/16. `tsc --noEmit` clean. ESLint on the touched files: the one error is the pre-existing
   unused `SessionVolumeProfile` import (same at the base); the only new warnings are
   non-null assertions in the style of the surrounding code.
-- e2e: `drawing-tv-parity` 10/10 (7 new; the first 6 fail at the base commit, the touch-wobble
-  case fails without its fix), `drawing-thickness` 3/3,
+- e2e: `drawing-tv-parity` 12/12 (9 new; the first 6 fail at the base commit, the touch-wobble
+  and apply-style cases fail without their fixes; the cursor-on-last-point case pins the
+  behaviour, which before differed by under 1 px), `drawing-thickness` 3/3,
   `drawing-timeframe-anchors` 1/1, `undo-redo` 11/11, `drawing-persistence` 16/16. The first four
   ran on a throwaway config on port 3199 because another session held 3100;
   `drawing-persistence` needs the 3100 origin and ran there.
 - Arrowhead, measured on canvas pixels (Playwright, horizontal last segment, ink-weighted row
   centroids): 2px wing 14.22 px at 45.0 degrees (TradingView: 14.1 px nominal, 14.3/14.4
-  measured); 4px 27.8 px at 45.2; 1px 6.7 px; the same numbers in the dark theme. No fill
+  measured); 4px 27.8 px at 45.2; 1px 6.7 px; the same numbers in the dark theme. Only the 2px
+  arrowhead is measured from TradingView's recording; at 1px and 4px the checks confirm the
+  `5 x lineWidth` rule applied at other widths, not TradingView itself. No fill
   between the wings. Selenium (live BTCUSDT, seeded path): 2px outer extent 13.9/14.0 px at
   about 45.5 degrees, 4px about 28 px; toolbar and dialog as TradingView's.
 - Selenium limits: it has no coordinate clicks or JS, so the path was seeded and selected through

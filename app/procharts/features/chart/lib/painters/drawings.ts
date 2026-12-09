@@ -933,10 +933,17 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
         const tail = findTail(first, points.slice(1));
         if (tail) drawDrawingOpenArrowEnd(drawing, first, tail, strokeWidth);
       }
-      const last = points[points.length - 1]!;
+      // While placing, a cursor resting on the last placed point gives the preview segment no
+      // direction: the arrow sits on that point along the segment before it, as TradingView's.
+      const cursor = points[points.length - 1]!;
+      const lastPlaced = points[points.length - 2];
+      const tip =
+        pending && lastPlaced && Math.hypot(cursor.x - lastPlaced.x, cursor.y - lastPlaced.y) < 1
+          ? lastPlaced
+          : cursor;
       if (drawing.rightEnd === 'arrow') {
-        const tail = findTail(last, points.slice(0, -1).reverse());
-        if (tail) drawDrawingOpenArrowEnd(drawing, last, tail, strokeWidth);
+        const tail = findTail(tip, points.slice(0, points.indexOf(tip)).reverse());
+        if (tail) drawDrawingOpenArrowEnd(drawing, tip, tail, strokeWidth);
       }
     } else if (drawing.kind === 'polyline') {
       if (arePolylinePointsClosed(points)) {

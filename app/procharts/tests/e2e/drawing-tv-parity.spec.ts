@@ -504,6 +504,48 @@ test("a path's toolbar and settings are TradingView's, and its ends can be toggl
   expect(pageErrors).toEqual([]);
 });
 
+test('while placing, a cursor on the last point shows the arrow there along the segment before it', async ({ page }) => {
+  const canvas = page.locator('canvas.chart-canvas').first();
+  const box = (await canvas.boundingBox())!;
+  const y = box.y + box.height * 0.2;
+  const first = { x: box.x + box.width * 0.3, y };
+  const second = { x: box.x + box.width * 0.5, y };
+
+  await openPathTool(page);
+  await clickPoints(page, [first]);
+  // One point placed and the cursor on it: no segment, so no arrow.
+  expect(Math.max(...(await countBlueInk(canvas, box, wingProbes(first, 1)))), 'no arrow at one point').toBe(0);
+  await clickPoints(page, [second]);
+  // The cursor rests on the point just placed: the arrow points along first -> second.
+  await expect
+    .poll(async () => Math.min(...(await countBlueInk(canvas, box, wingProbes(second, 1)))))
+    .toBeGreaterThan(0);
+  await expect(canvas).toHaveAttribute('data-drawings-count', '0');
+});
+
+test("applying a saved style to a path keeps the path's arrow", async ({ page }) => {
+  const canvas = page.locator('canvas.chart-canvas').first();
+  const box = (await canvas.boundingBox())!;
+  const points = [
+    { x: box.x + box.width * 0.3, y: box.y + box.height * 0.5 },
+    { x: box.x + box.width * 0.45, y: box.y + box.height * 0.3 },
+  ];
+
+  await openPathTool(page);
+  await clickPoints(page, points);
+  await page.mouse.click(points[1]!.x, points[1]!.y);
+  await expect(canvas).toHaveAttribute('data-selected-drawing', /^path\|/);
+  await expect.poll(async () => (await readPaths(page))[0]?.rightEnd).toBe('arrow');
+
+  // No style was ever saved, so the preset is the default one, whose right end is 'none'.
+  await page.getByRole('button', { name: 'Drawing settings' }).click();
+  await page.getByLabel('Drawing template action').selectOption('apply');
+  await page.getByRole('button', { name: 'Ok' }).click();
+  await page.waitForTimeout(300);
+  expect((await readPaths(page))[0]!.rightEnd).toBe('arrow');
+  expect((await readPaths(page))[0]!.leftEnd).toBe('none');
+});
+
 test('paths saved before the change keep their arrow and the controls they use', async ({ page }) => {
   const canvas = page.locator('canvas.chart-canvas').first();
   const box = (await canvas.boundingBox())!;

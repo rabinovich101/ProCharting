@@ -12191,14 +12191,16 @@ function ChartWorkspaceContent() {
     });
   };
   const applyDrawingStylePreset = () => {
+    // A preset saved from a line carries 'none' ends; applied to a path it would strip the
+    // arrow every path is drawn with, so a path keeps its own ends.
+    const keepsOwnEnds = drawingsRef.current.find((drawing) => drawing.id === selectedDrawingId)?.kind === 'path';
     patchSelectedDrawing({
       color: drawingStylePreset.color,
       opacity: drawingStylePreset.opacity,
       lineWidth: drawingStylePreset.lineWidth,
       lineStyle: drawingStylePreset.lineStyle,
       extend: drawingStylePreset.extend,
-      leftEnd: drawingStylePreset.leftEnd,
-      rightEnd: drawingStylePreset.rightEnd,
+      ...(keepsOwnEnds ? {} : { leftEnd: drawingStylePreset.leftEnd, rightEnd: drawingStylePreset.rightEnd }),
     });
     setDrawingToolbarStatus('Drawing template applied');
   };

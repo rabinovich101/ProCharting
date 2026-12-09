@@ -20,7 +20,9 @@ below come from its recordings (AVGO 1D, 2026-09-23) and the defaults its site s
 - `drawing-path`: clicks place points; a click on the last placed point (a slow click, the
   second click of a double-click, or a tap) finishes with the points already placed and adds
   none for that click. One point plus a click on it does nothing; Escape finishes with what is
-  placed. While drawing, handles sit on placed points only and the arrowhead follows the cursor.
+  placed. While drawing, handles sit on placed points only and the arrowhead follows the cursor;
+  with the cursor on the last placed point the arrow sits there along the segment before it.
+  "Apply saved style" leaves a path's ends alone.
   Ends: left plain, right an open stroked arrowhead (each wing `5 x lineWidth` back and aside,
   45 degrees, 14.1px at 2px). The floating toolbar has no Text and no Alert button and the
   settings dialog has only Style and Visibility, with left and right end toggles in Style;
