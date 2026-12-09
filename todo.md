@@ -21603,6 +21603,68 @@ scans of unindexed columns, 52,870 block reads per call on 2026-12-08.
   quiet window. After a week with no `source revision missed a change` line, the shadow can be set
   to `0` in a follow-up.
 
+# Drop four unused scanner_metrics indexes (2026-12-09)
+
+Target 6 of the scanner-metric-reads plan. Production on 2026-12-09: `scanner_metrics_change_idx`,
+`_close_idx`, `_relative_volume_idx` and `_rsi_idx` show `idx_scan = 0` (about 41 MB).
+
+- [x] Search: every `scanner_metrics` reader in `services/`, `packages/`, `app/`, `scripts/`,
+  migrations and runbooks. None filters or orders by `change_percent`, `close`,
+  `relative_volume` or `rsi`.
+- [x] `infra/supabase/migrations/062_scanner_metrics_drop_unused_indexes.sql`: no transaction,
+  `set lock_timeout = '5s'`, four `drop index concurrently if exists`.
+- [x] `scripts/tests/supabase-migration-runner.test.sh`: after all pre-market-data files, the
+  table has exactly the primary key and the traded, coverage and watermark indexes. Red without 062.
+- [x] Docs: `scanner-engine.md` index list and the HOT note.
+
+## Review
+
+- Dropped four indexes; no code change, no flag, no algo-version bump. Generated columns stay.
+- Updates stay non-HOT (`updated_at` is a watermark index key); the saving is four index
+  insertions per snapshot update and 41 MB.
+- Rollback: a new migration with `create index concurrently if not exists` and the 019 definition.
+- A replay of 019 rebuilds the four with plain `create index` before 062 drops them again.
+
+# market_fetch_windows retention, off by default (2026-12-09)
+
+Lake plan target 1, step 1b. `public.market_fetch_windows` kept every fetch receipt (5.2M rows,
+504 MB heap, 894 MB of indexes) although no reader looks further back than 1 hour for a receipt
+with bars or 30 days for an empty one, so its indexes stay cold and the receipt upsert averages
+about 100 ms.
+
+- [x] `services/market-data/src/db.ts`: `pruneFetchWindows(db, retentionDays, emptyRetentionDays,
+  limit)` after `logFetchWindow`, the plan's statement (delete by `ctid` of rows with no claim
+  past retention for their kind).
+- [x] `services/data-quality/src/config.ts`: `fetchWindowRetentionDays` (unset or `0` = off) and
+  `fetchWindowEmptyRetentionDays` (default 31; startup error below 31 while retention is on).
+- [x] `services/data-quality/src/worker.ts`: `fetch-window-retention` maintenance, once a day
+  under its own lease, 50,000 rows per run, started only when retention is above 0.
+- [x] `docker-compose.yml` and README env table: the two variables.
+- [x] `infra/supabase/scripts/market-fetch-windows-purge.sql` (2000-page ranges, one transaction
+  each, `-v keep_days=7 -v keep_empty_days=31`, bad values refused) and the owner runbook in
+  `infra/supabase/README.md`, with the `vacuum (full, verbose)` step.
+- [x] Tests: `services/market-data/tests/fetch-window-retention-postgres.test.mts`,
+  `services/data-quality/tests/fetch-window-retention.test.mts`,
+  `scripts/tests/market-fetch-windows-purge.test.sh`; CI wiring in the market-data job.
+- [x] Docs: `docs/architecture/market-data-lake.md` (Deployment, migrations and host).
+
+## Review
+
+- Merging deletes nothing: `DATA_QUALITY_FETCH_WINDOW_RETENTION_DAYS` defaults to `0`, and at `0`
+  the maintenance is not started. To turn it on, purge the backlog with the script, run
+  `vacuum (full)`, then set the variable (for example `7`) in the data-quality environment and
+  recreate the container. Rollback: set it to `0` and recreate the container.
+- No grant migration. The services connect as `postgres`, which owns the table; the tests run the
+  delete as `postgres` against a table built from 006, 007 and 016.
+- Departure from the plan: 50,000 rows a day is below the about 100k receipts a day the plan
+  measured, so the daily prune alone falls behind; the limit is as instructed and needs a decision
+  (a higher limit or a shorter cadence) before the prune is relied on.
+- A released claim that never completed keeps `fetched_at = to_timestamp(0)` with its bucket
+  cleared, so the next prune removes it; no reader matches such a row, and the next claim inserts
+  it again.
+- Existing fake-database worker tests needed no change: at the default 0 the new maintenance
+  never claims its lease.
+
 # Scanner base rows held per source (2026-12-09)
 
 Plan target 2, step A (scanner metric reads, sections 2.4 to 2.7, without item 9). A fundamentals

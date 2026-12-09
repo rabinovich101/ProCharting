@@ -1224,6 +1224,35 @@ export const logFetchWindow = async (
   );
 };
 
+/**
+ * Deletes receipts past retention for their kind and returns the count. Every reader bounds
+ * `fetched_at`: 10 s and 30 s for live identities, `FETCH_WINDOW_COOLDOWN_MS` (1 h) for a row with
+ * bars, and 30 days (`EMPTY_HISTORY_CACHE_MS` in backfill.ts) for an empty one, so `retentionDays`
+ * must stay at 1 or more and `emptyRetentionDays` above 30. A row holding a claim is kept. A pruned
+ * identity row is recreated by the next claim or receipt.
+ *
+ * Deletes by `ctid`: a claim or receipt that updates a selected row first gives it a new `ctid`,
+ * so the delete skips that row instead of removing the fresh version.
+ */
+export const pruneFetchWindows = async (
+  db: Db,
+  retentionDays: number,
+  emptyRetentionDays: number,
+  limit: number,
+): Promise<number> => {
+  const result = await db.query(
+    `delete from public.market_fetch_windows
+      where ctid = any(array(
+        select ctid from public.market_fetch_windows
+         where claim_token is null
+           and fetched_at < now() - $1::double precision * interval '1 day'
+           and (bars > 0 or fetched_at < now() - $2::double precision * interval '1 day')
+         limit $3))`,
+    [retentionDays, emptyRetentionDays, limit],
+  );
+  return result.rowCount ?? 0;
+};
+
 export interface IngestionState {
   oldestTime: number | null;
   newestTime: number | null;

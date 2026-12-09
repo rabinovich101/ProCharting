@@ -1,5 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import type { Db } from '../../market-data/src/db.ts';
+import { pruneFetchWindows, type Db } from '../../market-data/src/db.ts';
 import { auditCandleSeries, stockDailySessionAudit } from './candle-audit.ts';
 import { isQuoteAuditSymbol, type QualityConfig } from './config.ts';
 import {
@@ -76,6 +76,13 @@ const CONSISTENCY_TURN_MS = 3_600_000;
 
 /** How long one full discovery pass may hold its lease before another worker may retry it. */
 const DISCOVERY_FULL_TURN_MS = 3_600_000;
+
+/**
+ * `market_fetch_windows` rows the daily prune deletes at most. The backlog is removed once by
+ * `infra/supabase/scripts/market-fetch-windows-purge.sql`, which the owner runs before turning the
+ * prune on.
+ */
+const FETCH_WINDOW_PRUNE_LIMIT = 50_000;
 
 /**
  * Wait after each SIP daily re-verify. A session costs up to three Alpaca requests (calendar, 1Day,
@@ -188,6 +195,16 @@ export class QualityWorker {
     this.startMaintenance('retention', 3_600_000, () =>
       pruneQualityEvents(this.db, this.config.retentionDays),
     );
+    if (this.config.fetchWindowRetentionDays > 0) {
+      this.startMaintenance('fetch-window-retention', 86_400_000, async () => {
+        await pruneFetchWindows(
+          this.db,
+          this.config.fetchWindowRetentionDays,
+          this.config.fetchWindowEmptyRetentionDays,
+          FETCH_WINDOW_PRUNE_LIMIT,
+        );
+      });
+    }
     this.tasks.push(
       this.supervise('scanner', async () => {
         if (!(await claimMaintenance(this.db, 'scanner', this.config.scannerAuditMs))) return false;

@@ -30,6 +30,16 @@ An API pod builds none of the financials clients.
   `market_ingestion_state` ([Refresh queue](#refresh-queue-and-snapshot-worker)); `058` drops
   `scanner_refresh_queue_claimable_idx` and the `symbol_directory` sector, industry and name-prefix
   indexes, because no statement can use them (the claim orders by `enqueued_at`, the search is unanchored).
+- `scanner_metrics` indexes after `062`: the primary key `(venue, symbol, interval)`,
+  `scanner_metrics_traded_idx` `(venue, interval, quote_volume desc, symbol)`,
+  `scanner_metrics_coverage_idx` `(venue, interval, algo_version, as_of)` and
+  `scanner_metrics_watermark_idx` `(venue, interval, updated_at desc)`. `062` drops 019's
+  `change_idx`, `close_idx`, `relative_volume_idx` and `rsi_idx`: scans filter and sort in process,
+  and no query has those columns in a predicate or an ordering (`idx_scan = 0` on 2026-12-09). The
+  generated columns stay. Snapshot updates are still never HOT: every update sets `updated_at`,
+  a key of the watermark index, and the table has the default fillfactor. The drop saves four of
+  eight index insertions per update and about 41 MB. A replay of 019 recreates the four and `062`
+  drops them again.
 - Endpoints (`server.ts`): dependency-free `/live`, `/health` (schema and leadership),
   `/coverage?venue=`, `POST /scan`, `/symbols`, `/symbols/classification`, `/financials?symbol=`.
   The browser service keeps cancelled or malformed responses out of React row updates; malformed
