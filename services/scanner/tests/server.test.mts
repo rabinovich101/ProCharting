@@ -130,7 +130,14 @@ const db = withClients({
         ],
       };
     }
-    if (text.includes('scanner_fundamentals as fundamentals')) {
+    // The joined base-row read, and the by-source reads (`SCANNER_BASE_ROWS_BY_SOURCE`), which take
+    // the columns they need from the same row.
+    if (
+      text.includes('scanner_fundamentals as fundamentals') ||
+      text.includes('metrics.values as metric_values') ||
+      text.includes('values as fundamental_values') ||
+      text === 'select symbol, exchange from public.symbol_directory'
+    ) {
       if (baseLoadGate) await baseLoadGate;
       return {
         rows: [
@@ -609,7 +616,8 @@ test('a client that leaves releases its slot without cancelling the shared base-
   let freshnessReads = 0;
   const countingDb = {
     query: (text: string, params?: unknown[]) => {
-      if (text.includes('scanner_fundamentals as fundamentals')) baseReads += 1;
+      // The snapshot rows: the joined read, or the by-source metrics read.
+      if (text.includes('metrics.values as metric_values')) baseReads += 1;
       if (text.includes('last_status')) freshnessReads += 1;
       return (db as { query: (text: string, params?: unknown[]) => unknown }).query(text, params);
     },

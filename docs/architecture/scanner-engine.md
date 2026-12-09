@@ -427,6 +427,36 @@ The UI re-runs the query per 100-row page, so base rows are cached per venue by 
   Its saving was measured only on synthetic `values` (a 60-row index scan against a full sequential
   scan); a full read's real cost is parsing ~13k `values` documents in Node. todo.md: measure it on
   production-shaped rows, check the 60 s window at production size, stop rebuild brownouts.
+- By source (`SCANNER_BASE_ROWS_BY_SOURCE`, on unless `0`). The joined stamp moved on most
+  fundamentals refreshes during a session, and `patchBaseRows` refuses that case, so nearly every
+  scan after a refresh re-read all ~25,000 snapshot documents (1,180 full reads in 3.4 days on
+  2026-12-08). The by-source path reads the three tables with separate statements
+  (`loadScannerMetricsRows`, `loadScannerFundamentalsRows`, `loadScannerDirectoryExchanges` in
+  `rows.ts`) and joins them in process with `composeScannerRow`, which returns the joined row key
+  for key and in key order, `market` included (`coalesce(nullif(market, ''), exchange)`, the
+  exchange for stocks only). The entry keeps the snapshot part (`metricsRows`) beside the composed
+  rows. `SnapshotWatermark` splits the joined stamp into `fundamentalsStamp` and `directoryStamp`
+  (the two revisions, or each table's `max(fetched_at)|count(*)` with the revisions off); the joined
+  stamp is still their concatenation, so the identity string did not change.
+
+  | Moved | Re-read | Composed again |
+  | --- | --- | --- |
+  | metrics stamp or membership | the delta (`updated_at >=` the held stamp), or the whole snapshot when `patchBaseRows` would refuse for any reason other than the joined stamp | the delta's rows; every row if a joined stamp also moved |
+  | fundamentals stamp | the fundamentals table (11k rows) | every row |
+  | directory stamp | the directory (stocks only) | every row |
+
+  The fundamentals and directory are held once for both venues under the stamp read before their
+  rows, with one read of each in flight; a read for another stamp waits for the one running. A
+  failed read stores nothing, rejects that refresh and leaves the held entry; the next scan retries.
+  The held entry is never changed in place: a patch works on copies and the new entry replaces it
+  in one assignment, as before. Parts can come from reads taken moments apart; each is at least as
+  new as its stamp. `loadScannerBaseRows` stays unchanged as the `0` path and as the shadow oracle:
+  every `SCANNER_BASE_ROWS_SHADOW_EVERY`th refresh that re-read fundamentals (100) runs it after the
+  refresh has returned, one at a time, never awaited by a scan, and logs
+  `[scanner] base-row source shadow: <n> of <m> rows differ` (with up to three symbols when `n > 0`).
+  A write between the two reads explains a small `n`. `tests/rows.test.mts` and the PostgreSQL case
+  in `tests/base-rows-identity-postgres.test.mts` compare composed rows with the joined statement's;
+  `tests/scan.test.mts` runs every cache case with the flag on and off.
 
 ## Inactive listings
 
@@ -720,8 +750,9 @@ the public stock scan and manages incident/recovery notifications.
 
 Every stock scan waits for `readWatermark`; since migration 061 its fundamentals and directory
 part is two primary-key reads (the shadow read every 50th call still scans both tables). A changed
-fundamentals/directory fingerprint forces a full
-base-row reload; the metrics-only delta cannot see changed joined values. Interactive
+fundamentals/directory fingerprint re-reads that table only and re-joins the held snapshot rows
+(by source, the default); with `SCANNER_BASE_ROWS_BY_SOURCE=0` it forces a full base-row reload,
+because the metrics-only delta cannot see changed joined values. Interactive
 requests may use held rows during refresh only within the existing 60-second
 confirmation bound. A bloated fundamentals heap therefore remains a latency risk
 even after change-only writes ship. Reclaiming that existing storage is an explicit
