@@ -21987,3 +21987,80 @@ Review:
   wheel-scrolled. The spec pins what `main` does (wheel over a row zooms); unchanged by this work.
 - Seen, not fixed (out of scope): the selected-drawing toolbar's default position covers the OHLC
   line while a drawing is selected. Nothing else in the top band took the pointer in the armed grid.
+
+## Path tool identical to TradingView (2026-12-09, plan Task B)
+
+Plan: `docs/plans/chart-top-layer-and-path-tool.md`, section "Task B". Branch
+`claude/path-tool-tv-parity-f8c6e0`.
+
+- [x] Baseline before any edit: all-tools pixel harness (80 kinds on a 10-column grid seeded through
+  `localStorage['procharting.drawings']`, FNV-1a per grid cell), default and rich variants
+  (stats, text, price labels, fib price labels, midline on). Drawing-free canvas hashed the same
+  across a reload; a second default run matched cell for cell.
+- [x] B1 finish gesture: `handleMouseDown`, variable-anchor branch, path only. A click with
+  `event.detail >= 2`, within `DRAWING_HIT_TOLERANCE` of the last placed point, or whose snapped
+  anchor lands there (magnet on), finishes with the placed anchors (2 or more) and appends none;
+  with 1 anchor it does nothing.
+- [x] B2 painter: `getOpenArrowHeadWings` (`drawing-geometry.ts`), `drawDrawingOpenArrowEnd`
+  (stroked V, miter join, butt cap, the path's stroke width and colour), the path honours
+  `leftEnd`/`rightEnd`, `drawShapePath` lost its `arrowEnd` parameter, no handle on the cursor
+  point of a pending path. The arrow takes its direction from the nearest point at least 1 px
+  from the tip, so legacy paths whose last anchor was stored twice keep their arrow.
+  `drawDrawingArrowEnd` is unchanged.
+- [x] B3: `getDefaultDrawingRightEnd('path')` is `'arrow'`; `migratePathRightEnd` with
+  `PATH_LINE_ENDS_SINCE = Date.UTC(2026, 11, 10)` runs in `sanitizeSavedDrawings`, which every
+  load path uses (local storage, storage events, legacy layouts).
+- [x] B4 toolbar and dialog: for a path, no Text button (unless it has text), no Alert button
+  (unless `alertEnabled`), tabs Style and Visibility (Text only for a path with text), end
+  toggles shown, Price labels and Info hidden unless used. The tab list and panel read the
+  effective tab, so a stored tab the path lacks shows Style.
+- [x] Unit tests (`test:drawing-tv-parity`), e2e cases in `drawing-tv-parity.spec.ts`.
+- [x] Pixel harness after the change: only the `path` cell differs, in both variants.
+- [x] Visual comparison with the reference crops, Playwright and Selenium, light and dark, 1/2/4 px.
+- [x] Real-browser checks: RSI-pane path, undo/redo, reload, 4h timeframe, touch taps.
+- [x] Touch release replay (`handleTouchEnd`): the touch-move threshold is 5 px and the finish
+  radius 8 px, so a tap whose finger lifted 5 to 8 px from where it landed finished the path at
+  the release (before this change it appended a near-duplicate point). For a pending path a
+  release within `DRAWING_HIT_TOLERANCE` of the touch start is now the same tap and is not
+  replayed. New e2e case drives it with CDP touch events; it fails without the fix.
+- [x] Parent's additions: (a) while placing, a cursor within 1 px of the last placed point draws
+  the arrow on that point along the segment before it (none with one point placed), as frames
+  3 to 5 of `tv-finish-gesture-15fps.png`; (b) "Apply saved style" on a path keeps the path's own
+  `leftEnd`/`rightEnd` (a preset never saved from a path carries 'none'); saving is unchanged;
+  (c) `design/DESIGN.md` does not list the drawing toolbar's buttons or the drawing dialog's
+  tabs per tool, so it is unchanged.
+- [x] `features/drawings.md` updated. `docs/architecture/chart-canvas.md` does not describe the
+  path painter, so it is unchanged.
+
+Review:
+- Unit: `test:drawing-tv-parity` 23/23 (5 new), `test:drawing-storage` 17/17, `test:line-probe`
+  16/16. `tsc --noEmit` clean. ESLint on the touched files: the one error is the pre-existing
+  unused `SessionVolumeProfile` import (same at the base); the only new warnings are
+  non-null assertions in the style of the surrounding code.
+- e2e: `drawing-tv-parity` 12/12 (9 new; the first 6 fail at the base commit, the touch-wobble
+  and apply-style cases fail without their fixes; the cursor-on-last-point case pins the
+  behaviour, which before differed by under 1 px), `drawing-thickness` 3/3,
+  `drawing-timeframe-anchors` 1/1, `undo-redo` 11/11, `drawing-persistence` 16/16. The first four
+  ran on a throwaway config on port 3199 because another session held 3100;
+  `drawing-persistence` needs the 3100 origin and ran there.
+- Arrowhead, measured on canvas pixels (Playwright, horizontal last segment, ink-weighted row
+  centroids): 2px wing 14.22 px at 45.0 degrees (TradingView: 14.1 px nominal, 14.3/14.4
+  measured); 4px 27.8 px at 45.2; 1px 6.7 px; the same numbers in the dark theme. Only the 2px
+  arrowhead is measured from TradingView's recording; at 1px and 4px the checks confirm the
+  `5 x lineWidth` rule applied at other widths, not TradingView itself. No fill
+  between the wings. Selenium (live BTCUSDT, seeded path): 2px outer extent 13.9/14.0 px at
+  about 45.5 degrees, 4px about 28 px; toolbar and dialog as TradingView's.
+- Selenium limits: it has no coordinate clicks or JS, so the path was seeded and selected through
+  the Object tree. "While drawing" was not reachable there (Playwright covered it). Its dark
+  capture is the selected 2px path only; the 1px and 4px captures came out light because the
+  theme did not survive the seed page's reload. The selected-state arrow was judged visually,
+  because the handle (same blue) skews the pixel trace; the idle and drawing states were measured.
+- Chromium holds back touchmove events inside its ~15 px touch slop, so the touch-wobble test
+  leaves the slop and comes back to 6 px. iOS Safari delivers small moves directly; no device run.
+- Found while testing: a click in the top-left legend area does not reach the canvas, so a path
+  point placed there is lost. That is Task A (legend pointer pass-through), not changed here.
+- Not changed, shared by other tools: "Reset style" in the dialog's Template menu applies
+  `DEFAULT_DRAWING_STYLE_PRESET` (`rightEnd: 'none'`), so it removes a path's arrow, as it
+  already did for the Arrow tool.
+- Until `PATH_LINE_ENDS_SINCE` passes, a path whose right end is turned off comes back with its
+  arrow after a reload. Move the constant forward if the merge slips past 2026-12-09.
