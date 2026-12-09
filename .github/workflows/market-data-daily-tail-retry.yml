@@ -2,7 +2,7 @@ name: Retry Daily Market Data
 
 # GitHub creates the 21:30 UTC scheduled run of Maintain Daily Market Data hours late (measured
 # start times 00:54 to 21:02 UTC the next day), and the production VM reboots every day at
-# 06:00 UTC. A run still going at 06:00 loses its runner, the step ends with "The operation was
+# 08:00 Asia/Jerusalem (06:00 UTC in winter, 05:00 in summer). A run still going then loses its runner, the step ends with "The operation was
 # canceled" and the run concludes `failure`. Nothing retried it, so every stock the sweep had not
 # reached yet stayed a session behind until the next night.
 #

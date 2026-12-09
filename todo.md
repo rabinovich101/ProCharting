@@ -21873,12 +21873,12 @@ Yes, it stores the forming session's daily bar, and the next sweep replaces it.
 - `upsertCandles` writes it with `source_provider = 'yahoo'` (`db.ts:421-455`).
 - Replacement: the next sweep's tail window starts one interval before
   `max(newest_time, tail_cursor)` (`backfill.ts:355-369`, `planTailWindow` `:200-215`). Both are
-  at most the earlier run's fetch time, so the window covers the forming bar's key (13:30Z of
-  that day). On conflict the row is updated when the new provider rank is at least the stored
+  at most the earlier run's fetch time, so the window covers the forming bar's key (the 09:30 New York session open, 14:30Z in
+  winter; a live-quote key is moved back onto it, `upstream/stocks.ts:347-360`). On conflict the row is updated when the new provider rank is at least the stored
   one (`yahoo` 2, `alpaca_sip` 3; `db.ts:428-447`); for `1d`, high, low and volume are replaced,
   not merged (the max/min merge is only for `1w`/`1M`, `db.ts:381-399`). By then the session is
   settled, so the SIP row replaces it, or Yahoo's restated row if SIP is missing.
-- Until that next sweep, the lake and the scanner hold a partial bar for that session.
+- Until that next sweep, the lake holds a partial bar for that session.
 
 Not determinable from code alone:
 - What Yahoo and Alpaca actually return mid-session for each symbol.

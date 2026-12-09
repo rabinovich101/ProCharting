@@ -499,7 +499,7 @@ chart availability and scanner/backtest coverage (`docs/qa/stock-chart-recovery-
   `procharts-vm-deploy` concurrency group and runs up to 360 minutes (the stocks leg takes about
   2.5 h), so a deploy can queue behind it. Status 10 does not fail the job (warrants, units and
   rights Yahoo cannot serve keep stocks at 10).
-  - **Retry.** A first attempt that fails, such as one the 06:00 UTC VM reboot cancels, is re-run
+  - **Retry.** A first attempt that fails, such as one the daily 08:00 Asia/Jerusalem VM reboot cancels, is re-run
     once by `market-data-daily-tail-retry.yml`; see
     [deploy-and-infra.md](deploy-and-infra.md#daily-tail-retry).
   - **Why SIP.** It is the only source of unviewed stocks' daily bars, and so of the scanner's.

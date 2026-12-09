@@ -182,7 +182,7 @@ first-attempt failure is re-run, whatever the cause, because the sweep is idempo
   same way.
 - The late start itself is not fixed: the trigger is still GitHub's schedule. A run that starts
   after about 03:25 UTC still loses its first attempt to the reboot, and one that starts during the
-  US session stores the forming day's bar (see `todo.md`, "Retry the nightly daily tail").
+  US session stores the forming day's Yahoo bar, which the next sweep replaces with the settled one.
 - `.github/workflows/report-observability.yml` does not watch the retry workflow.
 
 ### Release sequence
