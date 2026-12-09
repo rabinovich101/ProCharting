@@ -1,0 +1,15 @@
+# Installed by install-scanner-dispatch.sh.
+[Unit]
+Description=Dispatch the nightly daily-bar refresh at 21:30 UTC on weekdays
+
+[Timer]
+# The time of market-data-daily-tail.yml's cron (30 21 * * 1-5): after the 16:15 New York SIP
+# settlement in both EST and EDT.
+OnCalendar=Mon..Fri *-*-* 21:30:00 UTC
+AccuracySec=1s
+# A tick missed while VM 104 was off is sent once at boot. The workflow's session guard skips it
+# if it arrives while the New York session is open or after the night's refresh already succeeded.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

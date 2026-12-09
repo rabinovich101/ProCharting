@@ -1,0 +1,13 @@
+# Installed by install-scanner-dispatch.sh and started by procharts-ci-daily-tail-dispatch.timer.
+[Unit]
+Description=Dispatch the ProCharts nightly daily-bar refresh workflow
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+# Same throwaway account and token as procharts-ci-scanner-dispatch.service.
+DynamicUser=yes
+LoadCredential=github-token:/etc/procharts-ci/scanner-dispatch.token
+ExecStart=/usr/local/lib/procharts-ci/scanner-dispatch.sh market-data-daily-tail.yml
+TimeoutStartSec=60s

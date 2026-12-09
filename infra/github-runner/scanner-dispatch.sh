@@ -1,11 +1,23 @@
 #!/usr/bin/env bash
-# Run by procharts-ci-scanner-dispatch.service every five minutes. GitHub drops most runs
-# of scanner-availability.yml's own schedule; it does not shed workflow_dispatch events that way.
+# Run by procharts-ci-scanner-dispatch.service every five minutes and by
+# procharts-ci-daily-tail-dispatch.service at 21:30 UTC on weekdays. GitHub creates the scheduled
+# runs of both workflows hours late or not at all; it does not shed workflow_dispatch events that way.
+#
+#   scanner-dispatch.sh [scanner-availability.yml | market-data-daily-tail.yml]
 set -euo pipefail
 
-dispatch_scanner_monitor() {
+dispatch_workflow() {
+  local workflow="${1:-scanner-availability.yml}"
   local token_file="${CREDENTIALS_DIRECTORY:-}/github-token" token
 
+  # The token can dispatch any workflow, so this names the two it is installed for.
+  case "$workflow" in
+    scanner-availability.yml | market-data-daily-tail.yml) ;;
+    *)
+      echo "Refusing to dispatch $workflow: only scanner-availability.yml and market-data-daily-tail.yml." >&2
+      return 1
+      ;;
+  esac
   if [[ -z ${CREDENTIALS_DIRECTORY:-} || ! -s $token_file ]]; then
     echo 'The github-token credential is missing; run this through its systemd service.' >&2
     return 1
@@ -25,11 +37,11 @@ dispatch_scanner_monitor() {
       --header 'X-GitHub-Api-Version: 2022-11-28' \
       --header 'Content-Type: application/json' \
       --data '{"ref":"main"}' \
-      https://api.github.com/repos/rabinovich101/ProCharting/actions/workflows/scanner-availability.yml/dispatches ||
+      "https://api.github.com/repos/rabinovich101/ProCharting/actions/workflows/$workflow/dispatches" ||
     return
-  echo 'Dispatched scanner-availability.yml on main.'
+  echo "Dispatched $workflow on main."
 }
 
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
-  dispatch_scanner_monitor
+  dispatch_workflow "$@"
 fi
