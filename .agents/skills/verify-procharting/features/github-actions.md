@@ -156,13 +156,15 @@ checkbox).
 2. Live, only from a branch that carries the guard, and only while the `procharts-vm-deploy`
    group is idle (the same `gh run list` checks as Deploy VM step 2). A scheduled run can start
    hours after its 21:30 UTC cron and runs for hours, so the idle check decides, not the clock.
-3. `gh workflow run market-data-daily-tail.yml --ref <branch>`. `daily-tail` must fail at
-   `Require main`, with Checkout, `Refresh completed daily candles` and `Audit bellwether
-   freshness` all `skipped`. Read conclusions with the `gh run view` command in Deploy VM step 5.
+3. `gh workflow run market-data-daily-tail.yml --ref <branch>`. `session-guard` must fail at
+   `Require main` with its Checkout and `Decide whether to refresh` `skipped`, and `daily-tail`
+   must be `skipped` whole. Read conclusions with the `gh run view` command in Deploy VM step 5.
 4. Never dispatch from `main` to test: that runs the real 1D refresh, which takes hours and holds
-   the deploy group. The first scheduled run after a change to the guard must show `Require main`
-   `success` and `Audit bellwether freshness` run: `success` or `failure`, never `skipped`. A
-   skipped audit on main means its `if:` never passes, and the audit is silently off.
+   the deploy group. The first run after a change to the guard whose `Check the session` job
+   logs `Refreshing.` must show `Require main` `success` and `Audit bellwether freshness` run:
+   `success` or `failure`, never `skipped`. A skipped audit in a refreshing run means its `if:`
+   never passes, and the audit is silently off. A run the session guard skipped has the whole
+   `daily-tail` job `skipped`, audit included, and that is expected.
 
 ## Daily tail dispatch and session guard
 

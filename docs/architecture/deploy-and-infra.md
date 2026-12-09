@@ -145,8 +145,8 @@ every service is pulled at the same tag, and those images were never pushed.
 Both jobs start with `Require main`, which fails the job when `github.ref` is not `refs/heads/main`,
 before Checkout. A dispatch from another branch or a tag therefore neither builds nor deploys, and
 a rollback must be dispatched from `main`; from there it still takes any existing `sha-` tag. The
-other dispatchable workflow on `procharts-vm`, `market-data-daily-tail.yml`, starts its one job
-with the same `Require main` step. A schedule always runs on `main` and passes it. The job's
+other dispatchable workflow on `procharts-vm`, `market-data-daily-tail.yml`, starts both of its
+jobs (`session-guard`, then `daily-tail`) with the same `Require main` step. A schedule always runs on `main` and passes it. The job's
 `Audit bellwether freshness` step runs under `always()`, so it also requires that guard to have
 succeeded: after a refused ref Checkout is skipped, and the script on disk would be whatever an
 earlier job left in the runner's persistent workspace. A dispatch runs the dispatched ref's copy of
