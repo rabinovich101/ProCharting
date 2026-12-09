@@ -21789,3 +21789,101 @@ Postgres suites without their database); `npm run build` passes.
 a fresh database and replays them all with `PROCHARTS_MIGRATION_FORCE=1`, so 063 ran twice there
 (the second run printed `already exists, skipping`). The earlier 060 review above describes the
 superseded version that also dropped the full index.
+
+## Retry the nightly daily tail (2026-12-09)
+
+The 21:30 UTC schedule of "Maintain Daily Market Data" starts 00:54-21:02 UTC the next day, and
+the 06:00 UTC VM 102 reboot cancels any run still going (7 of the last 30, each `failure` on
+attempt 1). Nothing retried them. Scope: one automatic re-run; moving the trigger off GitHub's
+schedule is a separate owner decision.
+
+- [x] Read `CLAUDE.md`, `docs/guidelines.md`, `market-data-daily-tail.yml`, `ci-runner.yml` and
+  `scripts/ci-runner-budget.mjs` (how the API is called on `procharts-ci`).
+- [x] Checked GitHub's docs through Context7 (`/websites/github_en_actions`).
+- [x] New `.github/workflows/market-data-daily-tail-retry.yml`: `workflow_run` `completed`, job
+  only when `conclusion == 'failure' && run_attempt == 1`, `procharts-ci`, 5 min, `actions: write`
+  and `contents: read`, workflow-level `permissions: {}`, no checkout, run id through `env`.
+- [x] New `scripts/tests/market-data-daily-tail-retry.test.mjs`, added to `ci.yml`'s script tests.
+- [x] `docs/architecture/deploy-and-infra.md` "Daily tail retry"; pointer and corrected start
+  range in `docs/architecture/market-data-lake.md`. `ARCHITECTURE.md` index line still correct.
+- [x] Part 2 answer below (no code change).
+
+## Review
+
+**Deviation from the brief.** The step calls the REST endpoint
+`POST /repos/{owner}/{repo}/actions/runs/{run_id}/rerun-failed-jobs` with `curl`, not
+`gh run rerun --failed`. `ci-runner.yml` reruns through `scripts/ci-runner-budget.mjs:362-366`
+(Node `fetch` against that endpoint), nothing in the repo shows `gh` on VM 104, and
+`infra/github-runner/install-scanner-dispatch.sh:12` requires `curl` there. The token header goes
+in on stdin as in `infra/github-runner/scanner-dispatch.sh`, and the run id is checked to be
+digits before use.
+
+**Docs relied on** (docs.github.com via Context7):
+- events-that-trigger-workflows, `workflow_run`: `GITHUB_SHA` last commit on the default branch,
+  `GITHUB_REF` the default branch; triggers only if the workflow file is on the default branch;
+  `github.event.workflow_run.conclusion` in a job `if`.
+- events-that-trigger-workflows, `schedule`: `GITHUB_REF` is the default branch; scheduled
+  workflows run only on the default branch.
+- re-run-workflows-and-jobs: a re-run uses the same `GITHUB_SHA` and `GITHUB_REF` as the original
+  event and the original actor's privileges; re-runs are possible up to 30 days after the run.
+  With the schedule row this settles that a re-run of a scheduled run has `github.ref` =
+  `refs/heads/main`, so `Require main` passes. It also means the re-run checks out the first
+  attempt's commit, not current `main`.
+- workflow-syntax, `concurrency`: one running and, by default (`queue: single`), one pending run
+  per group; a newly queued run cancels the pending one. So a deploy queued while the re-run waits
+  cancels the re-run, and the reverse. Documented in the file comment and the architecture doc.
+- `run_attempt` as a field of `github.event.workflow_run` was not shown in the fetched docs
+  excerpt; it is the REST workflow-run object's field and the same one `ci-runner-budget.mjs`
+  reads (`run.run_attempt`).
+
+**Not changed, noted.** `market-data-daily-tail.yml` still says "The job starts 23:15Z-02:40Z" in
+the `USE_ALPACA` comment; the brief forbids touching that file's steps and env, so it stays. A
+dispatch from a branch other than `main` fails `Require main` and is re-run once, failing again.
+
+**Tests.**
+- `node --test scripts/tests/market-data-daily-tail-retry.test.mjs`: 3/3 pass. It pins the
+  trigger and that `workflows:` equals the nightly workflow's `name:` (a rename would silently
+  stop the retry), the exact `if`, runner, timeout, the two permissions and nothing wider, no
+  checkout, no `${{` in the `run:` block, and that `report-observability.yml` does not list it.
+- The workflow YAML parses (js-yaml 4.1.0). The step's script ran against a stub `curl`: it
+  POSTs `.../actions/runs/123/rerun-failed-jobs` with the token on stdin, and exits 1 on a
+  non-numeric run id.
+- CI has no actionlint or yamllint step and neither is installed locally; not run.
+- The workflow cannot run before merge: `workflow_run` reads the file from the default branch.
+  The first real check is the next failed nightly run.
+- No app behaviour changed, so verify-procharting and browser checks do not apply.
+
+**Part 2: a run started during the US session, `INTERVALS=1d REFRESH=1 TAIL_ONLY=1
+MAX_WINDOWS=1 USE_ALPACA=1`.**
+
+Yes, it stores the forming session's daily bar, and the next sweep replaces it.
+
+- The script runs `backfill.js` with `--tail-only` and `--max-windows`
+  (`services/market-data/scripts/backfill-us-market.sh:241-247`); `--to` is not passed, so
+  `to = Date.now()` (`services/market-data/src/backfill.ts:171`).
+- The tail window ends at `to`, the live edge (`backfill.ts:200-215`, `361-369`), and the fetch
+  goes through `fetchStockCandlesForPersistence` (`backfill.ts:265-276`).
+- A window ending now is never SIP-complete (`upstream/stocks.ts:681-686`), so with Alpaca
+  credentials it fetches Yahoo and Alpaca together (`upstream/stocks.ts:2770-2810`). The merge
+  keeps Yahoo's rows and replaces only those whose SIP bar is settled, open plus 6.5 h plus 15 min
+  (`upstream/stocks.ts:2728-2747`, `1000-1009`). "Yahoo owns forming bars" (`:2729`). Yahoo's
+  running-session row is kept, or rebuilt from its minute candles when Yahoo returns a null
+  placeholder (`recoverFormingDailyCandle`, `upstream/stocks.ts:1968-1991`, called at `:2663`).
+  Only invalid OHLC is filtered out (`types.ts:119-131`).
+- `upsertCandles` writes it with `source_provider = 'yahoo'` (`db.ts:421-455`).
+- Replacement: the next sweep's tail window starts one interval before
+  `max(newest_time, tail_cursor)` (`backfill.ts:355-369`, `planTailWindow` `:200-215`). Both are
+  at most the earlier run's fetch time, so the window covers the forming bar's key (13:30Z of
+  that day). On conflict the row is updated when the new provider rank is at least the stored
+  one (`yahoo` 2, `alpaca_sip` 3; `db.ts:428-447`); for `1d`, high, low and volume are replaced,
+  not merged (the max/min merge is only for `1w`/`1M`, `db.ts:381-399`). By then the session is
+  settled, so the SIP row replaces it, or Yahoo's restated row if SIP is missing.
+- Until that next sweep, the lake and the scanner hold a partial bar for that session.
+
+Not determinable from code alone:
+- What Yahoo and Alpaca actually return mid-session for each symbol.
+- Whether another writer replaces the row sooner, such as chart gap-fill or the live relay
+  persisting a viewed symbol.
+- Whether the scanner or the `Audit bellwether freshness` step (`AUDIT_MAX_SESSIONS_BEHIND=1`)
+  treats a stored forming bar as that session's settled bar.
+- That the next sweep reaches every symbol before it is cancelled in turn.

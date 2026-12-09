@@ -154,6 +154,37 @@ the workflow, so each guard holds only on refs that carry it. A branch cut befor
 guard still runs its own unguarded copy when dispatched, until it is deleted or updated from
 `main`, and merged branches are not deleted automatically here.
 
+### Daily tail retry
+
+GitHub creates the 21:30 UTC scheduled run of `market-data-daily-tail.yml` hours late: the 30 runs
+before 2026-12-09 started between 00:54 and 21:02 UTC the next day. A run takes about 2 h 35 min,
+and the [VM 102 daily reboot](#vm-102-daily-reboot) at 06:00 UTC (winter) takes its runner away:
+the step ends with "The operation was canceled" and the run concludes `failure` at about 06:00:20.
+7 of those 30 runs ended that way (11-10, 11-17, 11-24 to 11-27, 12-09); on 12-09 7,634 of about
+24,000 active stocks were left a session behind, and nothing retried until the next night.
+
+`.github/workflows/market-data-daily-tail-retry.yml` ("Retry Daily Market Data") runs on
+`workflow_run` `completed` of that workflow, on `procharts-ci` (VM 104, which does not reboot with
+VM 102), with `actions: write` and `contents: read`. When the run concluded `failure` on attempt 1
+it POSTs `/repos/{owner}/{repo}/actions/runs/{run_id}/rerun-failed-jobs` with `curl` and
+`GITHUB_TOKEN`, the same call `scripts/ci-runner-budget.mjs` makes on that runner. Any
+first-attempt failure is re-run, whatever the cause, because the sweep is idempotent and resumable
+(`REFRESH=1 TAIL_ONLY=1` under a `flock`). The re-run is attempt 2 and is never re-run again.
+
+- The re-run keeps the original run's `GITHUB_REF` and `GITHUB_SHA` (GitHub's re-run docs), so a
+  scheduled run's re-run is on `refs/heads/main` and passes `Require main`. It checks out that
+  first attempt's commit, not the current `main`.
+- It waits for a `procharts-vm` runner, which returns once VM 102 has booted, and for the
+  `procharts-vm-deploy` group. The group holds one pending run: a deploy queued while the re-run is
+  pending cancels the re-run (which is then not retried), and a re-run queued while a deploy is
+  pending cancels that deploy. The scheduled run already behaves this way.
+- A dispatch from a branch other than `main` fails `Require main` and is re-run once, failing the
+  same way.
+- The late start itself is not fixed: the trigger is still GitHub's schedule. A run that starts
+  after about 03:25 UTC still loses its first attempt to the reboot, and one that starts during the
+  US session stores the forming day's bar (see `todo.md`, "Retry the nightly daily tail").
+- `.github/workflows/report-observability.yml` does not watch the retry workflow.
+
 ### Release sequence
 
 `scripts/deploy-vm.sh` `main()`:

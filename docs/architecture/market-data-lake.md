@@ -492,12 +492,16 @@ chart availability and scanner/backtest coverage (`docs/qa/stock-chart-recovery-
   production pins an immutable GHCR `sha-` tag), avoiding daily VM build-cache growth, and refuses
   to run without one, since the compose default `procharting-market-data:local` can be stale.
 - `.github/workflows/market-data-daily-tail.yml` ("Maintain Daily Market Data") is the only
-  scheduled candle sweep: `1d`, cron 21:30 UTC weekdays (GitHub starts it 23:15Z-02:40Z),
+  scheduled candle sweep: `1d`, cron 21:30 UTC weekdays (GitHub starts it 00:54Z-21:02Z the next
+  day, measured over the 30 runs before 2026-12-09),
   `TAIL_ONLY=1`, `MAX_WINDOWS=1`, `BUILD_IMAGE=0`, `USE_ALPACA=1`, `SLEEP_MS=400`, a 2 GiB disk
   floor, over `stocks`, `forex`, `commodities`, `bonds` (not `indices`). It shares the
   `procharts-vm-deploy` concurrency group and runs up to 360 minutes (the stocks leg takes about
   2.5 h), so a deploy can queue behind it. Status 10 does not fail the job (warrants, units and
   rights Yahoo cannot serve keep stocks at 10).
+  - **Retry.** A first attempt that fails, such as one the 06:00 UTC VM reboot cancels, is re-run
+    once by `market-data-daily-tail-retry.yml`; see
+    [deploy-and-infra.md](deploy-and-infra.md#daily-tail-retry).
   - **Why SIP.** It is the only source of unviewed stocks' daily bars, and so of the scanner's.
     From about 00:00Z until Yahoo restates the day (00:30Z-02:00Z, varying by night) Yahoo has
     no valid row for the session that just closed, and `recoverFormingDailyCandle` stops once SIP
