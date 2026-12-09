@@ -18,7 +18,17 @@ import {
   scannerMaintainedIntervals,
   snapshotSourceInterval,
 } from '../src/intervals.ts';
-import { loadScannerBaseRows, loadScannerTechnicals, parseTechnicalColumn } from '../src/rows.ts';
+import {
+  composeScannerRow,
+  loadScannerBaseRows,
+  loadScannerDirectoryExchanges,
+  loadScannerFundamentalsRows,
+  loadScannerMetricsRows,
+  loadScannerTechnicals,
+  parseTechnicalColumn,
+  toFundamentalsBaseRow,
+  toMetricsBaseRow,
+} from '../src/rows.ts';
 import { FUNDAMENTAL_COLUMNS, normalizeFundamentalsPayload } from '../src/tradingview.ts';
 
 /** Minimal stand-in for the pg pool: records queries and replays canned rows. */
@@ -517,4 +527,143 @@ test('an older compatible row keeps the extremes it computed correctly', async (
   assert.equal(stale.rows.length, 1);
   assert.equal(stale.rows[0]?.technicals?.SMA50, 480);
   assert.equal('High.52W' in (stale.rows[0]?.technicals ?? {}), false);
+});
+
+/*
+ * The by-source rows (`SCANNER_BASE_ROWS_BY_SOURCE`) against the joined read: the same row, key
+ * for key and in the same key order, from the same three table rows. The joined row is built the
+ * way the statement builds it, `coalesce(nullif(fundamentals.market, ''), directory.exchange)`
+ * with the directory joined for stocks only; the PostgreSQL suite checks the same against the real
+ * statement.
+ */
+const metricsPart = (symbol: string, algoVersion: string, overrides: Record<string, unknown> = {}) => ({
+  symbol,
+  algo_version: algoVersion,
+  as_of: 1_700_000_000_000,
+  close: 101.5,
+  high: 103,
+  low: 99,
+  volume: 2_000_000,
+  previous_volume: '1600000',
+  quote_volume: 203_000_000,
+  metric_values: {
+    open: 100,
+    change: 1.5,
+    change_abs: 1.5,
+    SMA20: 98,
+    SMA50: 95,
+    RSI: 61,
+    'MACD.macd': 0.4,
+    'High.52W': 120,
+    'Low.52W': 80,
+    'Perf.W': 2.1,
+    gap: 0.3,
+    average_volume_10d_calc: 1_800_000,
+    candle_flag_not_projected: 1,
+  },
+  updated_at: '2026-01-01T00:00:00.123Z',
+  ...overrides,
+});
+
+const fundamentalsPart = (symbol: string, overrides: Record<string, unknown> = {}) => ({
+  symbol,
+  name: `${symbol} Inc`,
+  market: 'NASDAQ',
+  currency: 'USD',
+  sector: 'Technology Services',
+  industry: 'Packaged Software',
+  country: 'United States',
+  icon_url: 'https://example.test/icon.svg',
+  index_ids: ['SP:SPX', 'NASDAQ:NDX'],
+  earnings_next_date: 1_700_500_000_000,
+  earnings_date: 1_699_000_000_000,
+  fundamental_values: { marketCap: 3e12, peRatio: 31.2, dividendYield: 0.5, notAField: 7 },
+  ...overrides,
+});
+
+const FUNDAMENTALS_COLUMNS = [
+  'name', 'currency', 'sector', 'industry', 'country', 'icon_url', 'index_ids',
+  'earnings_next_date', 'earnings_date', 'fundamental_values',
+] as const;
+
+/** The row the joined statement hands back for these three rows. */
+const joinedRow = (
+  venue: 'stocks' | 'indices',
+  metrics: Record<string, unknown>,
+  fundamentals: Record<string, unknown> | undefined,
+  exchange: string | undefined,
+) => {
+  const fundamentalsMarket = fundamentals?.market;
+  const directoryExchange = venue === 'stocks' ? exchange : undefined;
+  return {
+    ...metrics,
+    missing_snapshots: 0,
+    ...Object.fromEntries(FUNDAMENTALS_COLUMNS.map((column) => [column, fundamentals?.[column] ?? null])),
+    market:
+      typeof fundamentalsMarket === 'string' && fundamentalsMarket !== ''
+        ? fundamentalsMarket
+        : (directoryExchange ?? null),
+  };
+};
+
+test('a composed base row is the joined row, key for key and in key order', async () => {
+  const cases: Array<{
+    label: string;
+    venue: 'stocks' | 'indices';
+    metrics: Record<string, unknown>;
+    fundamentals?: Record<string, unknown>;
+    exchange?: string;
+  }> = [
+    { label: 'stock with fundamentals', venue: 'stocks', metrics: metricsPart('AAPL', SCANNER_ALGO_VERSION), fundamentals: fundamentalsPart('AAPL'), exchange: 'NASDAQ' },
+    { label: 'fund with a directory exchange only', venue: 'stocks', metrics: metricsPart('SPY', SCANNER_ALGO_VERSION), exchange: 'NYSE Arca' },
+    { label: 'stock in neither table', venue: 'stocks', metrics: metricsPart('ZZZ', SCANNER_ALGO_VERSION, { previous_volume: null, metric_values: {} }) },
+    { label: 'index, whose venue skips the directory', venue: 'indices', metrics: metricsPart('SPX', SCANNER_ALGO_VERSION), fundamentals: fundamentalsPart('SPX', { market: '' }), exchange: 'CBOE' },
+    { label: 'empty fundamentals market falls back to the exchange', venue: 'stocks', metrics: metricsPart('BRK.B', SCANNER_ALGO_VERSION), fundamentals: fundamentalsPart('BRK.B', { market: '' }), exchange: 'NYSE' },
+    { label: 'whitespace market does not fall back', venue: 'stocks', metrics: metricsPart('WS', SCANNER_ALGO_VERSION), fundamentals: fundamentalsPart('WS', { market: '   ', name: '' }), exchange: 'NYSE' },
+    { label: 'older version withholds the extremes', venue: 'stocks', metrics: metricsPart('OLD', 'scanner-v3', { as_of: null, quote_volume: null }), fundamentals: fundamentalsPart('OLD', { index_ids: [], icon_url: null, sector: '  ', fundamental_values: {} }) },
+  ];
+  for (const { label, venue, metrics, fundamentals, exchange } of cases) {
+    const legacy = await loadScannerBaseRows(
+      fakeDb([[joinedRow(venue, metrics, fundamentals, exchange)]]),
+      venue,
+      SCANNER_ALGO_VERSION,
+    );
+    const composed = composeScannerRow(
+      venue,
+      toMetricsBaseRow(metrics),
+      fundamentals ? toFundamentalsBaseRow(fundamentals) : undefined,
+      exchange,
+    );
+    assert.deepStrictEqual(composed, legacy.rows[0], label);
+    assert.deepEqual(Object.keys(composed), Object.keys(legacy.rows[0] ?? {}), `${label}: key order`);
+    assert.equal(JSON.stringify(composed), JSON.stringify(legacy.rows[0]), label);
+  }
+});
+
+test('the by-source readers project the joined statement\'s columns, without the joins', async () => {
+  const db = fakeDb([
+    [{ ...metricsPart('AAPL', SCANNER_ALGO_VERSION), missing_snapshots: 3 }, metricsPart('OLD', 'scanner-v3', { as_of: 1_800_000_000_000 })],
+    [fundamentalsPart('AAPL')],
+    [{ symbol: 'SPY', exchange: 'NYSE Arca' }],
+  ]);
+  const metrics = await loadScannerMetricsRows(db, 'stocks', SCANNER_ALGO_VERSION, '2026-01-01 00:00:00.123456+00');
+  assert.deepEqual(metrics.rows.map((row) => row.symbol), ['AAPL', 'OLD']);
+  assert.deepEqual(metrics.upgradingSymbols, ['OLD']);
+  assert.equal(metrics.missing, 3);
+  assert.equal(metrics.asOf, 1_800_000_000_000);
+  const metricsCall = db.calls[0];
+  assert.match(metricsCall!.text, /metrics\.updated_at >= \$4::timestamptz/);
+  assert.doesNotMatch(metricsCall!.text, /join public\.(scanner_fundamentals|symbol_directory)/);
+  assert.equal(metricsCall!.params[3], '2026-01-01 00:00:00.123456+00', 'the stamp is bound as read');
+  assert.deepEqual(metricsCall!.params.slice(0, 3), ['stocks', '1d', scannerCompatibleAlgoVersions(SCANNER_ALGO_VERSION)]);
+
+  const fundamentals = await loadScannerFundamentalsRows(db);
+  assert.equal(fundamentals.get('AAPL')?.market, 'NASDAQ');
+  assert.match(db.calls[1]!.text, /values as fundamental_values\s+from public\.scanner_fundamentals/);
+  const exchanges = await loadScannerDirectoryExchanges(db);
+  assert.deepEqual([...exchanges], [['SPY', 'NYSE Arca']]);
+  assert.equal(db.calls[2]!.text, 'select symbol, exchange from public.symbol_directory');
+
+  const full = await loadScannerMetricsRows(fakeDb([[]]), 'stocks', SCANNER_ALGO_VERSION);
+  assert.deepEqual(full, { rows: [], upgradingSymbols: [], missing: 0, asOf: null });
 });

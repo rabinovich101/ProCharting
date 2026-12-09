@@ -21602,3 +21602,45 @@ scans of unindexed columns, 52,870 block reads per call on 2026-12-08.
 - Not done here (owner step in the plan): `vacuum (full, analyze) public.scanner_fundamentals` in a
   quiet window. After a week with no `source revision missed a change` line, the shadow can be set
   to `0` in a follow-up.
+
+# Scanner base rows held per source (2026-12-09)
+
+Plan target 2, step A (scanner metric reads, sections 2.4 to 2.7, without item 9). A fundamentals
+refresh moved the joined stamp, which `patchBaseRows` refuses, so the next scan re-read every
+snapshot row: 1,180 full reads in 3.4 days on 2026-12-08.
+
+- [x] `rows.ts`: `toMetricsBaseRow`, `toFundamentalsBaseRow`, `composeScannerRow` (same values,
+  key order and `market` rule as the joined statement); readers `loadScannerMetricsRows`,
+  `loadScannerFundamentalsRows`, `loadScannerDirectoryExchanges`. `loadScannerBaseRows` unchanged.
+- [x] `scan.ts`: `SnapshotWatermark.fundamentalsStamp` / `directoryStamp` (halves of the unchanged
+  joined stamp, both forms); entry keeps `metricsRows`, `metricsIdentity` and the two stamps;
+  `refreshBaseRowsBySource` keeps, patches or fully reads the snapshot part, reloads only the moved
+  source, composes the delta or every row; source caches shared by both venues, one read at a time,
+  stored only on success; shadow every Nth fundamentals-reading refresh, after the refresh returns,
+  one at a time. `loadBaseRowsCached` exported for the PostgreSQL suite, logic unchanged.
+- [x] `config.ts`, `docker-compose.yml`, `README.md`: `SCANNER_BASE_ROWS_BY_SOURCE` (on unless `0`),
+  `SCANNER_BASE_ROWS_SHADOW_EVERY` (100, `0` off).
+- [x] Tests: `rows.test.mts` characterization (seven fixtures) and reader statements;
+  `scan.test.mts` fake serves the three statements, the 14 cache cases run with the flag on and off,
+  ten by-source cases (each kind of move, flag off, two venues, failed read, shadow);
+  `server.test.mts` fake serves the new statements; `base-rows-identity-postgres.test.mts` asserts
+  the two stamps and compares composed rows with the joined statement after each kind of write.
+- [x] Docs: `scanner-engine.md` (base-row cache), `ARCHITECTURE.md` index line.
+
+## Review
+
+- Local run on a throwaway Postgres 15 (tmpfs) with every scanner `*_TEST_DATABASE_URL` set: 1,197
+  tests, 1,196 pass, 0 fail, 1 skipped (the identity plan check with revisions off, by design).
+  Without databases: 1,030 tests, 997 pass, 33 skipped. Baseline on `main` without databases: 1,004
+  tests, 971 pass, 33 skipped. `tsc --noEmit` clean; eslint on `services/scanner/src` at the
+  baseline count (34 errors, 12 warnings, none in the changed lines).
+- Mutation checks: composing only the delta after a joined-stamp move fails five `scan.test.mts`
+  cases; a `market` rule that trims before the fallback fails the characterization test and the
+  PostgreSQL case.
+- Item 9 (compatible count) not implemented, per M2b. The PostgreSQL case shows why it matters
+  where such rows exist: a `scanner-v0` row makes every patch fall back to the full read on both
+  paths.
+- Deviation: `loadBaseRowsCached` is exported (as `readWatermark` is) so the PostgreSQL suite can
+  drive the cached path without `runScan`'s other tables.
+- No algo-version bump, no migration. Rollback: `SCANNER_BASE_ROWS_BY_SOURCE=0` in `app.env`, then
+  recreate the scanner container. Remove the joined path and the shadow after a clean week.
