@@ -102,6 +102,11 @@ done
 output="$(migrate pre-market-data)"
 [[ "$(applying_count "$output")" == "$pre_count" ]] ||
   fail "Expected a fresh database to run all $pre_count pre-market-data files."
+# 062 drops the four scanner_metrics indexes from 019 that no query uses.
+scanner_metrics_indexes="$(sql -c "select string_agg(indexname, ',' order by indexname) from pg_indexes
+  where schemaname = 'public' and tablename = 'scanner_metrics'")"
+[[ "$scanner_metrics_indexes" == "scanner_metrics_coverage_idx,scanner_metrics_pk,scanner_metrics_traded_idx,scanner_metrics_watermark_idx" ]] ||
+  fail "Expected only the four used scanner_metrics indexes, got: $scanner_metrics_indexes"
 output="$(migrate post-market-data)"
 [[ "$output" == *"Applying 025_market_candles_intraday_live_quote_cleanup.post-market-data.sql..."* ]] ||
   fail "Expected a fresh database to run 025."
