@@ -24,7 +24,7 @@ added on 2026-10-05; none of the three has ever been healthy.
 | Alerts service | not listed | `alerts-alerts-1` runs healthy since #759 but is in neither `service-registry.json` nor the Compose allowlist in `sources.mjs`. | inventory gap |
 | `quality-issues` | unavailable | The probe downloads `/issues?status=open` (200 rows). Twelve samples ranged 218,666 to 265,771 bytes against the probe's 262,144 cap. Under the cap the rule still reads "any open issue is degraded" with 22,262 open. | check bug |
 | `quality-auditors`: quote auditor | degraded | `latestBatch` is overwritten by the one-symbol audit that follows every daily tail job, so one unquotable symbol reads as the auditor failing. Separately the 19-symbol sentinel batch itself failed whole twice in 45 minutes (`/api/stocks/snapshots` answered 502, upstream `network`). | check bug, plus a real intermittent fault |
-| `quality-auditors`: sweeps | degraded | 22 of 22 sweeps are older than the 24 h figure the service calls `guaranteedWithinMs`. Measured: tail 52 h, history 88 to 118 h, 3,350 audits an hour against 160,518 jobs. The Alpaca Basic limit (200 calls a minute, shared with the lake and the nightly job) leaves no room to double it. New series wait in the same queue, so 488 are unchecked. | capacity against policy |
+| `quality-auditors`: sweeps | degraded | 22 of 22 sweeps are older than the 24 h figure the service calls `guaranteedWithinMs`. Measured oldest check: tail 76 h (`1d`; 52 to 58 h elsewhere), history 121 h (`1w`, `1M`; 88 to 119 h elsewhere), 3,350 audits an hour against 160,518 jobs. The queue heads are 52 h (tail) and 97 h (history) past due. The Alpaca Basic limit (200 calls a minute, shared with the lake and the nightly job) leaves no room to double it. New series wait in the same queue, so 488 are unchecked. | capacity against policy |
 | `scanner-coverage`: sweeps | degraded | All five registered sets have `missing: 0`. The rule calls a set incomplete when `sweptAt` is older than 48 h; `scanner-engine.md` defines a defect as `missing` above zero on an old sweep. | check bug |
 | `scanner-coverage`: stale | degraded | `oldestUpdate` is the minimum over every row; 996 daily rows belong to listings that stopped more than 14 days ago and never update. Intraday intervals hold about 200 charted series with no universe-wide producer. | check bug |
 | `scanner-coverage`: 95% | degraded | 16,116 of 25,158 daily rows were at the 12-08 session, 7,634 at 12-07. Real: the nightly job was killed. On a good night 23,750 of 24,162 active rows (98.3%) reach the session, but the 996 inactive rows pull the all-rows figure to 94.4%. | real defect, plus a check bug |
@@ -48,7 +48,7 @@ design or to a measured number, and each session writes the rule into the archit
   `financials_source_degraded`); the open data-issue total is reported, not judged. It will read
   degraded while the lake-consistency issue is open, which is true.
 - **`quality-auditors`:** judges the sentinel batch, and judges sweeps and first-check waits
-  against targets the service reports per mode (72 h tail, 7 d history, both environment-tunable).
+  against targets the service reports per mode (96 h tail, 7 d history, both environment-tunable). These sit about 25% and 40% above today's oldest check: they report a slowdown from the measured baseline, not daily verification of every series.
 - **`scanner-coverage`:** daily rows are judged against the newest session at least 100 rows
   share, over active rows; a session younger than 20 h may still be settling, so rows at the
   previous session count until then. Old versions fail on every interval. Staleness reads the
@@ -88,7 +88,7 @@ Opus 5.5 for all four. Effort is set per task.
 `services/data-quality`, its README and `docs/architecture/market-data-lake.md`.
 
 - [ ] `verification.quotes.sentinelBatch` and `sentinelCompletedAt`, written only by the sentinel run.
-- [ ] `verification.sweepWithinMs.{tail,history}` from two new settings (72 h, 7 d).
+- [ ] `verification.sweepWithinMs.{tail,history}` from two new settings (96 h, 7 d).
 - [ ] `coverage[].oldest_check_age_seconds` and `coverage[].unchecked_wait_seconds`.
 - [ ] `worker_failed` log line carries a bounded, redacted error message, so the
   lake-consistency failure can be read after the next reboot.
@@ -105,18 +105,26 @@ Opus 5.5 for all four. Effort is set per task.
 ## Order and deploys
 
 Tasks 2, 3 and 4 touch separate files and run in parallel with task 1; task 1 accepts both payload
-shapes, so merge order does not matter. Every merge deploys through the `procharts-vm-deploy`
-group, which the nightly job holds for about 2.5 hours from its start. The parent session checks
-the production page after each deploy and does not dispatch a catch-up nightly run while merges
-are in flight.
+shapes, so merge order does not matter. Sessions stop at a green PR. The parent session merges
+one PR at a time and waits for its deploy to finish before the next: every merge deploys through
+the `procharts-vm-deploy` group, the nightly job holds that group for about 2.5 hours, and a
+pending run in the group is cancelled when another queues behind it. The parent checks the
+production page after each deploy and does not dispatch a catch-up nightly run while merges are
+in flight.
 
 ## Expected page after all four deploy
 
-- Healthy: REST, edge functions, web clients, CI, alerts (new).
+- Healthy: REST, edge functions, CI, alerts (new). Web clients: healthy while a browser has
+  reported in the last 15 minutes, degraded otherwise.
 - Unconfigured: analytics, log collector, mobile, MCP clients, notification delivery.
-- `quality-auditors`: healthy while the sentinel batch passes.
-- `quality-issues`: degraded while `service:maintenance:lake-consistency` is open, otherwise healthy.
-- `scanner-coverage`: degraded until a nightly run completes, then healthy.
+- `quality-auditors`: healthy while the sentinel batch passes and the sweeps stay inside 96 h and
+  7 d. A failed sentinel batch (two of nine in the sampled 45 minutes) turns it degraded for up to
+  five minutes.
+- `quality-issues`: degraded while a `worker_failed` issue is open. All 15 on record were raised
+  at the 06:00 UTC reboot; the lake-consistency one stays open for hours, until a full pass ends.
+- `scanner-coverage`: degraded from 20 h after a session opens (about 10:30 UTC) until the nightly
+  run for it has completed. Four of the seven December runs finished after that hour, so this
+  check stays red on most mornings until the nightly trigger is moved.
 
 ## Open after this work
 
@@ -125,6 +133,7 @@ are in flight.
 - [ ] `/api/stocks/snapshots` answers 502 with upstream `network` errors a few times an hour.
 - [ ] `service:maintenance:lake-consistency`: read the new log line after the next 06:00 UTC reboot.
 - [ ] Owner steps: alert webhook URL and token for Deploy VM; MCP telemetry variables.
-- [ ] Owner decision: audit sweep targets of 72 h and 7 d, or 24 h with more provider capacity.
+- [ ] Owner decision: audit sweep targets of 96 h and 7 d, or 24 h with about three times the
+  provider throughput.
 - [ ] `FUNCTIONS_VERIFY_JWT` is `false` and `/functions/v1/*` is public; only the sample `hello`
   function is deployed.
