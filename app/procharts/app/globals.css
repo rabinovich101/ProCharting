@@ -6749,6 +6749,21 @@ button.watchlist-advanced-row:hover {
   width: 16px;
 }
 
+/* The line-colour button: a pencil (20px box, 17px of ink) over a bar in the drawing's
+ * colour, as TradingView draws it. design/DESIGN.md `drawing-toolbar-color-button`. */
+.drawing-floating-toolbar .drawing-color-button {
+  flex-direction: column;
+  gap: 3px;
+}
+
+.drawing-color-bar {
+  border-radius: 2px;
+  display: block;
+  flex: 0 0 auto;
+  height: 3px;
+  width: 22px;
+}
+
 .drawing-line-sample {
   background: currentColor;
   display: block;

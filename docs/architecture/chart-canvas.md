@@ -130,6 +130,15 @@ Pinned by `tests/drawing-tv-parity.test.mts` and `tests/e2e/drawing-tv-parity.sp
   stats on; painter and hit test share its layout, so clicking the card grabs the line. Position
   `center` exists only for these two tools; older info lines saved as `right` load as `center`.
   Colours: `--chart-drawing-stats-*` (`design/tokens.css`, DESIGN.md "Drawing stats card").
+- **Shared look, every tool** (`lib/painters/drawings.ts`): anchor handles are TradingView's ring,
+  `DRAWING_HANDLE_RADIUS` 5 with a 2px stroke (12px across); the probe dot (2.25) and the
+  regression trend's minor rings (3.5) are fixed sizes, not derived from it. A selected line is as
+  wide as an idle one. Every line end is one open V, `drawDrawingArrowEnd` with
+  `getOpenArrowHeadWings` (`lib/drawing-geometry.ts`).
+- **Hover handles**: `PaneHoverState.hoveredDrawingId` is the unlocked drawing the hit test found
+  under the pointer (null during a drag and while a tool is armed), set by both hover updaters in
+  `components/chart-workspace.tsx` and passed to `paintDrawingsOnSurface`. The painter keeps one
+  per-drawing flag, so a hovered drawing gets its handles and nothing else selected-only.
 
 ## Drawing persistence and scoping
 

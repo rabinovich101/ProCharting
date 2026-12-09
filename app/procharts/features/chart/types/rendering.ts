@@ -149,6 +149,8 @@ export interface PaneHoverState {
   pointerX: number | null;
   pointerY: number | null;
   drawingHoverTarget: DrawingHoverTarget;
+  /** The unlocked drawing under the pointer, which shows its handles; null during a drag. */
+  hoveredDrawingId: string | null;
   indicatorId: string | null;
 }
 

@@ -1620,8 +1620,17 @@ export function SelectedDrawingToolbar({
         aria-expanded={activeDrawingToolbarMenu === 'color'}
         data-active={activeDrawingToolbarMenu === 'color'}
         onClick={() => toggleDrawingToolbarMenu('color')}
+        className={toolbarColorTargetsText ? undefined : 'drawing-color-button'}
       >
-        <span className="drawing-color-swatch" style={{ backgroundColor: toolbarColorValue }} aria-hidden="true" />
+        {toolbarColorTargetsText ? (
+          <span className="drawing-color-swatch" style={{ backgroundColor: toolbarColorValue }} aria-hidden="true" />
+        ) : (
+          <>
+            {/* TradingView's line-colour button: a pencil over a bar in the drawing's colour. */}
+            <Pencil className="drawing-toolbar-icon" size={20} aria-hidden="true" />
+            <span className="drawing-color-bar" style={{ backgroundColor: toolbarColorValue }} aria-hidden="true" />
+          </>
+        )}
       </button>
       {offersTextControls && (
         <button
