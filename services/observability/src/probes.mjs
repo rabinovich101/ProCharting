@@ -94,6 +94,30 @@ export function appHealthUrl(name) {
   return `http://${name}:3000/api/health`;
 }
 
+/**
+ * A registry readiness URL is plain HTTP to one of the service's own container names, so an
+ * inventory edit cannot point the collector at another host or carry credentials.
+ */
+export function serviceReadinessUrl(definition) {
+  const value = definition?.readinessUrl;
+  if (typeof value !== 'string' || /[?#]/.test(value)) return null;
+  try {
+    const url = new URL(value);
+    if (
+      url.protocol !== 'http:' ||
+      url.username ||
+      url.password ||
+      url.search ||
+      url.hash ||
+      !definition.names?.includes(url.hostname)
+    )
+      return null;
+    return url.href;
+  } catch {
+    return null;
+  }
+}
+
 export function publicHealthUrl(origin) {
   try {
     const url = new URL(origin);
