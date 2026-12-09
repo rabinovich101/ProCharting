@@ -526,7 +526,11 @@ breadth kernel does (open in todo.md). Waiting for a pool connection is bounded 
 
 `/coverage` is bounded that way. Each of its four reads leases a client for one read-only
 transaction with `set local statement_timeout = 8000` (`COVERAGE_STATEMENT_TIMEOUT_MS`), so the
-connection goes back between reads and carries no timeout afterwards. 8 s is the observability
+connection goes back between reads and carries no timeout afterwards. The first read runs two
+statements on its lease: the per-interval snapshot coverage, then the daily sessions; the second
+does not start once the client has left. The timeout is per statement, so that lease can hold its
+connection for up to 16 s, past the 10 s acquisition timeout; the daily-sessions statement reads
+only the `1d` rows of one venue. 8 s is the observability
 probe's whole budget, and under the 10 s acquisition timeout, so a scan queued behind a coverage
 read still gets the connection. When the client leaves, no further read starts, and the server logs
 `coverage abandoned by its client after <n>ms`. A read already running ends at its timeout.
@@ -699,6 +703,15 @@ claim retried from observed markers.
   complete.
 - Progress counts only symbols with a series at that interval (others are disclosed, not refused):
   counting the whole universe would re-claim a full sweep every retry window, forever.
+- `/coverage` reports per snapshot interval (`coverage[]`) the row count, the `asOf` most
+  current-version rows share (the later one on a tie), `atAsOf`, `staleVersion`, `inactive`, and
+  the oldest and newest `updated_at`. `inactive` counts the interval's rows whose `as_of` is more
+  than `SCANNER_INACTIVE_AFTER_MS` (14 days) before that `asOf`, exactly 14 days still active, zero
+  when no current-version row gives an `asOf`: the listings scans leave out, so a coverage check can
+  judge active rows only. Top-level `dailySessions` lists the three newest `1d` `as_of` values that
+  at least `SCANNER_STALLED_SESSION_MIN_ROWS` (100) rows share, newest first, over every algo
+  version, `[]` without such a session. While a new session is folded in, the rows split between it
+  and the one before, so the modal `asOf` alone cannot say the snapshot is current.
 - `/coverage` reports `sweptAt` and `missing` per set for `trendlines`, `volumeZones` and
   `indicatorSignals`. **`missing` above zero with `sweptAt` older than one sweep is a defect** (a
   US trend-line sweep takes one to two minutes, a volume-zone sweep up to 25 min). Its reads run

@@ -1,3 +1,5 @@
+import { redactText } from '../../observability/src/redaction.mjs';
+
 export type LogLevel = 'info' | 'warn' | 'error';
 
 /** Only bounded, named diagnostics cross this boundary; upstream bodies and credentials do not. */
@@ -27,3 +29,15 @@ export const errorCode = (error: unknown): string | undefined => {
     ? error.code
     : undefined;
 };
+
+/** Longest error message a log line carries. */
+export const ERROR_MESSAGE_MAX_LENGTH = 200;
+
+/**
+ * The error's message for a log line, never an issue row: redacted with the collector's shared
+ * rules first, so a cut cannot split a credential out of its pattern, then cut to 200 characters.
+ */
+export const errorMessage = (error: unknown): string | undefined =>
+  error instanceof Error && error.message
+    ? redactText(error.message).slice(0, ERROR_MESSAGE_MAX_LENGTH)
+    : undefined;

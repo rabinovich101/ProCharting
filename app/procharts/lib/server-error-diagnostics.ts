@@ -13,7 +13,8 @@ export const SERVER_DIAGNOSTIC_CODES = [
 ] as const;
 export type ServerDiagnosticCode = (typeof SERVER_DIAGNOSTIC_CODES)[number];
 
-const NETWORK_CODES = new Set([
+/** Transport error codes safe to log; any other code is dropped as possibly provider text. */
+export const NETWORK_CODES: ReadonlySet<string> = new Set([
   'ECONNREFUSED',
   'ECONNRESET',
   'ETIMEDOUT',
@@ -22,6 +23,7 @@ const NETWORK_CODES = new Set([
   'UND_ERR_CONNECT_TIMEOUT',
   'UND_ERR_HEADERS_TIMEOUT',
   'UND_ERR_BODY_TIMEOUT',
+  'UND_ERR_SOCKET',
   'ABORT_ERR',
 ]);
 

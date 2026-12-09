@@ -191,7 +191,14 @@ export function ChartPane({
         event.pointerType !== 'mouse' && !isOnControls ? performance.now() : null;
     }
     setNavigationInput(stack, event.pointerType === 'mouse' ? 'mouse' : 'touch');
-    if (event.pointerType === 'mouse') return;
+    if (event.pointerType === 'mouse') {
+      // The canvas ends its drag on `mouseleave`, so a pan or an anchor drag used to stop at
+      // the first legend it crossed. Captured, the canvas keeps the mouse until release.
+      if (event.button === 0 && target?.matches('canvas.chart-canvas')) {
+        target.setPointerCapture(event.pointerId);
+      }
+      return;
+    }
     // A tap on another control in the pane (the price-scale menu, a legend action) does not
     // reveal the bar: iOS Safari drops the click of a tap that makes content appear.
     if (

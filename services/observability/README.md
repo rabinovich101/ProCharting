@@ -5,10 +5,13 @@ The browser never receives the collector token or reaches the Docker socket.
 
 ## Sources and health checks
 
-The fixed inventory covers the web app, market-data, scanner, data-quality, Python runner,
-Redis, Supabase containers, Caddy, Cloudflare Tunnel, and this collector. Missing or stopped
-services remain visible. Docker readiness checks determine service health; running without a
-readiness check is degraded. App containers also receive a bounded `/api/health` request.
+The fixed inventory covers the web app, market-data, scanner, data-quality, chart alerts,
+Python runner, Redis, Supabase containers, Caddy, Cloudflare Tunnel, and this collector. Missing
+or stopped services remain visible. Docker readiness checks determine service health; running
+without a readiness check is degraded. A registry `readinessUrl` (Supabase REST and edge functions)
+replaces the missing Docker check with one GET to the service's own container name. An `optional`
+service that is not deployed (Supabase analytics and Vector) is unconfigured. App containers also
+receive a bounded `/api/health` request.
 Redis receives a PING, authenticated when `REDIS_URL` carries credentials. Caddy and cloudflared share an end-to-end public
 `/api/health` probe: it proves the tunnel/proxy/app path, and cannot attribute a failure to one
 host process.

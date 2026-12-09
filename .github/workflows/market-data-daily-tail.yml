@@ -39,6 +39,58 @@ jobs:
         with:
           clean: false
 
+      # After the 06:00 UTC VM reboot this runner comes back before the services. The refresh
+      # would then fail at once: backfill-us-market.sh exits 2 with no running market-data
+      # container, and backfill.ts:557-566 treats a refused database as fatal. This waits for
+      # both, polling every 10 s. Normally both are healthy already and it passes on the first
+      # poll. The container lookup is backfill-us-market.sh's resolve_deployed_market_data_image,
+      # copied verbatim (scripts/tests/market-data-daily-tail-retry.test.mjs keeps them equal).
+      # market-data's health check (`/health`, server.ts) already fails while the database
+      # refuses connections; supabase-db's own health is checked too.
+      - name: Wait for the lake and the database
+        timeout-minutes: 25
+        run: |
+          set -uo pipefail
+          RUNTIME_DIR="${PROCHARTING_SUPABASE_RUNTIME_DIR:-/home/ooo/procharts-supabase/runtime}"
+          COMPOSE_FILE="$PWD/services/market-data/docker-compose.yml"
+          find_lake_container() {
+            local container
+            container="$(
+              MARKET_DATA_PORT=8080 docker compose \
+                --env-file "$RUNTIME_DIR/.env" \
+                -f "$COMPOSE_FILE" \
+                ps --status running -q market-data 2>/dev/null | head -n 1
+            )"
+            # A differently-named Compose project still labels its containers by service.
+            if [[ -z "$container" ]]; then
+              container="$(
+                docker ps --filter 'label=com.docker.compose.service=market-data' \
+                  --filter 'status=running' -q 2>/dev/null | head -n 1
+              )"
+            fi
+            printf '%s\n' "$container"
+          }
+          health_of() {
+            docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}no-healthcheck{{end}}' "$1" 2>/dev/null ||
+              echo missing
+          }
+          deadline=$((SECONDS + 20 * 60))
+          while :; do
+            lake="$(find_lake_container)"
+            lake_health="$([[ -n "$lake" ]] && health_of "$lake" || echo 'not running')"
+            db_health="$(health_of supabase-db)"
+            if [[ "$lake_health" == healthy && "$db_health" == healthy ]]; then
+              echo "market-data ($lake) and supabase-db are healthy."
+              exit 0
+            fi
+            if (( SECONDS >= deadline )); then
+              echo "Not ready after 20 minutes: market-data is $lake_health, supabase-db is $db_health." >&2
+              exit 1
+            fi
+            echo "Waiting: market-data is $lake_health, supabase-db is $db_health."
+            sleep 10
+          done
+
       - name: Refresh completed daily candles
         env:
           BUILD_IMAGE: '0'

@@ -5,6 +5,18 @@ must continue to describe the selected market as saved layouts and data arrive.
 
 ## Sub-features
 
+- `chart-legend-pointer-pass-through`: only legend content takes the pointer: the OHLC line,
+  each price indicator row and the collapse toggle. The strip beside the logo, the space right of
+  a short row and the gaps between rows reach the price canvas (`elementFromPoint` returns
+  `[data-pane-row="price"] canvas.chart-canvas`). With a drawing tool armed
+  (`data-active-drawing-tool` non-empty) nothing in the legends takes the pointer, so a trend
+  line's first anchor can be placed on the OHLC text and its second beside the logo. A left mouse
+  drag that starts on a chart canvas is pointer-captured: an anchor dragged across the rows keeps
+  `data-drawing-drag-mode`, a pan across the OHLC line keeps moving `data-view-start`, and a drag
+  released over the widget bar ends there (`data-drag-mode` back to `none`). Right-click on the
+  OHLC line, the collapse toggle, row actions and a wheel over a row (zooms the chart) still work.
+  Run `chart-legend-pointer-pass-through.spec.ts` (signed in, 1400x900, 7 SMA rows plus one
+  Bollinger Bands row so the SMA rows leave an empty strip on their right).
 - `chart-touch-navigation`: on a touch screen the zoom/scroll/reset bar is hidden until a finger
   touches the pane, fades 3s after the last lift, and a two-finger double tap resets the view.
   See [Touch navigation bar](#touch-navigation-bar).

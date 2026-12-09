@@ -347,6 +347,11 @@ test.describe('admin service health and project logs', () => {
       expect(snapshot.logs.sources.some((source) => source.status !== 'available')).toBe(true);
       await expect(page.getByRole('link', { name: /Web app/ })).toBeVisible();
       await expect(page.getByRole('link', { name: /Scanner/ })).toBeVisible();
+      // The fallback renders the whole shared inventory, including the alerts project.
+      expect(snapshot.services.map((service) => service.id)).toContain('alerts');
+      await expect(
+        page.getByRole('link', { name: /Chart alert evaluation and email/ }),
+      ).toBeVisible();
       await expect.poll(() => diagnostics.healthResponses.length).toBeGreaterThan(0);
       await fs.mkdir(PROOF_DIRECTORY, { recursive: true });
       await fs.writeFile(

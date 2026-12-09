@@ -273,6 +273,24 @@ export function SelectedDrawingToolbar({
   const pointOne = drawingCoordinatePoints[0];
   const pointTwo = drawingCoordinatePoints[1];
   const usesTabbedSettingsDialog = true;
+  // TradingView's path has no text, alert, coordinates, price labels or stats. A path saved
+  // with any of them in use keeps that control, so it can still be edited or turned off.
+  const isPathDrawing = drawing.kind === 'path';
+  const offersTextControls = !isPathDrawing || Boolean(drawing.showText && drawing.text);
+  const offersAlertControl = !isTextToolDrawing && (!isPathDrawing || drawing.alertEnabled);
+  const offersPriceLabelsControl = !isPathDrawing || drawing.showPriceLabels;
+  const offersStatsControls =
+    drawing.kind !== 'regression-trend' &&
+    (!isPathDrawing || Object.values(drawing.stats).some((value) => value === true));
+  const settingsTabs = isPathDrawing
+    ? DRAWING_SETTINGS_TABS.filter(
+        (tab) => tab.value === 'style' || tab.value === 'visibility' || (tab.value === 'text' && offersTextControls)
+      )
+    : DRAWING_SETTINGS_TABS;
+  // The selected tab is shared by every drawing; one this drawing does not have shows Style.
+  const activeSettingsTab = settingsTabs.some((tab) => tab.value === activeDrawingSettingsTab)
+    ? activeDrawingSettingsTab
+    : 'style';
   const closeDrawingSettingsDialog = () => {
     setActiveDrawingToolbarMenu(null);
     setDrawingToolbarStatus('');
@@ -332,7 +350,7 @@ export function SelectedDrawingToolbar({
     </div>
   );
   const renderDrawingSettingsTabPanel = () => {
-    if (activeDrawingSettingsTab === 'style' && isTextToolDrawing) {
+    if (activeSettingsTab === 'style' && isTextToolDrawing) {
       const tableRows = clamp(drawing.tableRows ?? TEXT_TABLE_DEFAULT_ROWS, 1, TEXT_TABLE_MAX_ROWS);
       const tableCols = clamp(drawing.tableCols ?? TEXT_TABLE_DEFAULT_COLS, 1, TEXT_TABLE_MAX_COLS);
       const updateTableSize = (rows: number, cols: number) => {
@@ -449,7 +467,7 @@ export function SelectedDrawingToolbar({
       );
     }
 
-    if (activeDrawingSettingsTab === 'style') {
+    if (activeSettingsTab === 'style') {
       return (
         <div className="drawing-settings-tab-panel">
           <div className="drawing-settings-row">
@@ -478,7 +496,8 @@ export function SelectedDrawingToolbar({
               {/* Channels never paint arrow ends (the painter skips them), so offering the
                   toggles here would be a dead control. */}
               {((isClassicLineDrawingTool(drawing.kind) && !isChannelDrawingTool(drawing.kind)) ||
-                drawing.kind === 'arrow') && (
+                drawing.kind === 'arrow' ||
+                isPathDrawing) && (
                 <>
                   <button
                     type="button"
@@ -709,17 +728,19 @@ export function SelectedDrawingToolbar({
               )}
             </>
           )}
-          <label className="drawing-settings-checkbox-row">
-            <input
-              type="checkbox"
-              checked={drawing.showPriceLabels}
-              onChange={(event) => patchSelectedDrawing({ showPriceLabels: event.target.checked })}
-            />
-            <span>Price labels</span>
-          </label>
+          {offersPriceLabelsControl && (
+            <label className="drawing-settings-checkbox-row">
+              <input
+                type="checkbox"
+                checked={drawing.showPriceLabels}
+                onChange={(event) => patchSelectedDrawing({ showPriceLabels: event.target.checked })}
+              />
+              <span>Price labels</span>
+            </label>
+          )}
           {/* The regression trend has no stats (TradingView's has none), and its painter draws
               no card, so these controls would do nothing there. */}
-          {drawing.kind !== 'regression-trend' && (
+          {offersStatsControls && (
             <>
               <span className="drawing-settings-section-label">Info</span>
               <label className="drawing-settings-row">
@@ -775,7 +796,7 @@ export function SelectedDrawingToolbar({
       );
     }
 
-    if (activeDrawingSettingsTab === 'text') {
+    if (activeSettingsTab === 'text') {
       return (
         <div className="drawing-settings-tab-panel">
           <div className="drawing-settings-text-toolbar">
@@ -864,7 +885,7 @@ export function SelectedDrawingToolbar({
       );
     }
 
-    if (activeDrawingSettingsTab === 'coordinates') {
+    if (activeSettingsTab === 'coordinates') {
       return (
         <div className="drawing-settings-tab-panel">
           {drawingCoordinatePoints.map((point, index) => (
@@ -965,13 +986,13 @@ export function SelectedDrawingToolbar({
           </button>
         </div>
         <div className="drawing-settings-tabs" role="tablist" aria-label="Drawing settings tabs">
-          {DRAWING_SETTINGS_TABS.map((tab) => (
+          {settingsTabs.map((tab) => (
             <button
               key={tab.value}
               type="button"
               role="tab"
-              aria-selected={activeDrawingSettingsTab === tab.value}
-              data-active={activeDrawingSettingsTab === tab.value}
+              aria-selected={activeSettingsTab === tab.value}
+              data-active={activeSettingsTab === tab.value}
               onClick={() => setActiveDrawingSettingsTab(tab.value)}
             >
               {tab.label}
@@ -1602,16 +1623,18 @@ export function SelectedDrawingToolbar({
       >
         <span className="drawing-color-swatch" style={{ backgroundColor: toolbarColorValue }} aria-hidden="true" />
       </button>
-      <button
-        type="button"
-        aria-label="Drawing text settings"
-        title="Text"
-        aria-expanded={activeDrawingToolbarMenu === 'text'}
-        data-active={activeDrawingToolbarMenu === 'text'}
-        onClick={() => toggleDrawingToolbarMenu('text')}
-      >
-        <Type className="drawing-toolbar-icon" size={16} strokeWidth={2} aria-hidden="true" />
-      </button>
+      {offersTextControls && (
+        <button
+          type="button"
+          aria-label="Drawing text settings"
+          title="Text"
+          aria-expanded={activeDrawingToolbarMenu === 'text'}
+          data-active={activeDrawingToolbarMenu === 'text'}
+          onClick={() => toggleDrawingToolbarMenu('text')}
+        >
+          <Type className="drawing-toolbar-icon" size={16} strokeWidth={2} aria-hidden="true" />
+        </button>
+      )}
       {supportsLineWidth && (
         <button
           type="button"
@@ -1648,7 +1671,7 @@ export function SelectedDrawingToolbar({
       >
         <Settings className="drawing-toolbar-icon" size={16} strokeWidth={2} aria-hidden="true" />
       </button>
-      {!isTextToolDrawing && (
+      {offersAlertControl && (
         <button
           type="button"
           aria-label="Add alert to drawing"
