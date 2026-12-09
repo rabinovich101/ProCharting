@@ -21715,3 +21715,31 @@ predicate carries `bars = 0`. Step 1b (retention) is a separate task.
 - After the deploy: the plan's section 8 queries (`pg_stat_statements` for the receipt upsert,
   queryid 9091617631174264157, reads and dirtied blocks per call as deltas over a day; index sizes
   and scans from `pg_stat_user_indexes`; heap size and rows).
+
+## Rework (2026-12-09): add the partial index, keep the full one, renumber to 063
+
+Parent order after the gate measurement: the 1 h cooldown reader `wasWindowFetchedRecently`
+(`gapfill.ts`) plans on `market_fetch_windows_provider_recent_idx` at 4 buffers on production's
+heaviest series; its primary-key fallback costs about 3,190. The drop waits for the purge of
+receipts past retention, which the owner has not approved. Only 15,955 rows have `bars = 0`, so
+the partial index alone is small and stays cached.
+
+- [x] Merged `origin/main` (0f0abb9e); `todo.md` conflict resolved with main's entries first.
+- [x] Renamed the migration to `063_market_fetch_windows_empty_recent_idx.sql` (061 and 062 are
+  applied on production; a lower number would make the runner replay both). Removed the
+  `drop index concurrently` of the full index; kept the guard and the concurrent create. New
+  header comment says the drop is a later migration.
+- [x] `candle-read-plans-postgres.test.mts`: fixture reads 063; the catalog subtest expects both
+  indexes; new subtest: `wasWindowFetchedRecently` with the 1 h cooldown plans on
+  `market_fetch_windows_provider_recent_idx` or the primary key, with no `Seq Scan`.
+- [x] `market-data-lake.md` (Schema) rewritten for 063 and the deferred drop. No other reference
+  to `060_` in the repository; `supabase-migration-runner.test.sh` counts pre-market-data files
+  itself and needs no change.
+
+Review: candle read plans test 8/8 pass on Postgres 15 and 17 (tmpfs). Full market-data
+`npm test` with the plans database on Postgres 17: 619 tests, 610 pass, 0 fail, 9 skipped (other
+Postgres suites without their database); `npm run build` passes.
+`scripts/tests/supabase-migration-runner.test.sh` passes; it applies every pre-market-data file to
+a fresh database and replays them all with `PROCHARTS_MIGRATION_FORCE=1`, so 063 ran twice there
+(the second run printed `already exists, skipping`). The earlier 060 review above describes the
+superseded version that also dropped the full index.

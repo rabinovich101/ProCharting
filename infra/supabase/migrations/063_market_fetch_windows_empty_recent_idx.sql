@@ -1,12 +1,14 @@
--- Replaces market_fetch_windows_provider_recent_idx (007) with a partial index over empty windows.
+-- Adds a partial index over empty fetch windows for findRecentEmptyWindowCoveringEnd
+-- (services/market-data/src/db.ts), whose predicate carries `bars = 0`. Few receipts are empty, so
+-- the index is small and stays cached, and a receipt with bars never writes to it.
 --
--- The only reader that needs fetched_at order is findRecentEmptyWindowCoveringEnd
--- (services/market-data/src/db.ts), whose predicate carries `bars = 0`. Every other reader is a
--- primary-key range or point read. The full index received an entry for every receipt the audit
--- writes (about 100k a day) and for every live-tail completion, for one backfill-only reader.
+-- market_fetch_windows_provider_recent_idx (007) stays: the 1 h cooldown reader
+-- (wasWindowFetchedRecently, gapfill.ts) plans on it, and its primary-key fallback reads thousands
+-- of buffers on a series with many windows until receipts past retention have been purged.
+-- Dropping it is a later migration.
 --
 -- No explicit transaction: concurrent index DDL cannot run inside one, and each statement is
--- idempotent. A replay of 007 recreates the old index; this file then drops it again.
+-- idempotent.
 set lock_timeout = 0;
 
 do $$
@@ -26,5 +28,3 @@ end $$;
 create index concurrently if not exists market_fetch_windows_empty_recent_idx
   on public.market_fetch_windows (venue, symbol, interval, provider, fetched_at desc)
   where bars = 0;
-
-drop index concurrently if exists public.market_fetch_windows_provider_recent_idx;

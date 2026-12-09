@@ -43,13 +43,15 @@ that decide which bar is canonical, the repair CLIs, and how `services/data-qual
   058 drops `market_series_revisions_updated_idx`: the only `updated_at` filter compares with
   `clock_timestamp()`, which cannot be an index condition, and the index made every revision bump
   a non-HOT update.
-  060 replaces `market_fetch_windows_provider_recent_idx` (007, every receipt) with
-  `market_fetch_windows_empty_recent_idx` on `(venue, symbol, interval, provider, fetched_at desc)
-  where bars = 0`. Its one reader is `findRecentEmptyWindowCoveringEnd` (backfill CLI), whose
-  predicate carries `bars = 0`; every other reader goes by the primary key or a claim index, so a
-  receipt with bars (the audit stream) now writes one index fewer. Both statements are concurrent
-  and run outside a transaction; an invalid leftover from an interrupted build is dropped on the
-  next run. `candle-read-plans-postgres.test.mts` asserts the catalog and the reader's plan.
+  063 adds `market_fetch_windows_empty_recent_idx` on `(venue, symbol, interval, provider,
+  fetched_at desc) where bars = 0` for `findRecentEmptyWindowCoveringEnd` (backfill CLI), whose
+  predicate carries `bars = 0`. Few receipts are empty, so it stays small and a receipt with bars
+  never writes to it. `market_fetch_windows_provider_recent_idx` (007) stays: the 1 h cooldown
+  reader `wasWindowFetchedRecently` plans on it (4 buffers on production's heaviest series against
+  about 3,190 for the primary-key fallback). Dropping it waits for the purge of receipts past
+  retention and is a later migration. 063 builds concurrently, outside a transaction, and drops an
+  invalid leftover of an interrupted build on the next run. `candle-read-plans-postgres.test.mts`
+  asserts both indexes and both readers' plans.
 
 ### Query plans and statistics
 

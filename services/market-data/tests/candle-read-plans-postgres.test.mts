@@ -9,6 +9,7 @@ import {
   selectLatestCandlesInRange,
   selectRangeCandles,
   upsertCandlesInTransaction,
+  wasWindowFetchedRecently,
   type Db,
   type DbQueryExecutor,
 } from '../src/db.ts';
@@ -151,6 +152,8 @@ const FETCH_WINDOWS_PER_SERIES = 100;
 const EMPTY_WINDOW_EVERY = 50;
 /** `EMPTY_HISTORY_CACHE_MS` in backfill.ts. */
 const EMPTY_HISTORY_COOLDOWN_MS = 30 * DAY_MS;
+/** `fetchWindowCooldownMs` default in config.ts (`FETCH_WINDOW_COOLDOWN_MS`). */
+const FETCH_WINDOW_COOLDOWN_MS = 3_600_000;
 
 test(
   'PostgreSQL: series reads and the period write check plan on their own indexes after ANALYZE goes stale',
@@ -195,7 +198,7 @@ test(
       for (const statement of migrationStatements(
         await readFile(
           new URL(
-            '../../../infra/supabase/migrations/060_market_fetch_windows_empty_recent_idx.sql',
+            '../../../infra/supabase/migrations/063_market_fetch_windows_empty_recent_idx.sql',
             import.meta.url,
           ),
           'utf8',
@@ -327,7 +330,7 @@ test(
       );
 
       await context.test(
-        '060 replaces the full recent fetch-window index with a partial index over empty windows',
+        '063 adds a partial fetch-window index over empty windows and keeps the full one',
         async () => {
           const indexes = await db.query(
             `select indexname, indexdef from pg_indexes
@@ -341,9 +344,10 @@ test(
             /WHERE \(bars = 0\)$/,
             `market_fetch_windows_empty_recent_idx is partial over empty windows; got ${[...definitions.keys()].join(', ')}`,
           );
+          // The 1 h cooldown reader needs it until receipts past retention are purged.
           assert.ok(
-            !definitions.has('market_fetch_windows_provider_recent_idx'),
-            'market_fetch_windows_provider_recent_idx is dropped',
+            definitions.has('market_fetch_windows_provider_recent_idx'),
+            'market_fetch_windows_provider_recent_idx stays',
           );
         },
       );
@@ -400,6 +404,48 @@ test(
           assert.ok(
             scans.some((scan) => scan.indexName === 'market_fetch_windows_empty_recent_idx'),
             `the reader plans on market_fetch_windows_empty_recent_idx; got ${describeScans(scans)}`,
+          );
+        },
+      );
+
+      await context.test(
+        'the 1 h cooldown reader keeps its index plan, not a scan of market_fetch_windows',
+        async () => {
+          // Reads the receipts the previous subtest seeded and analyzed; window 10 was fetched
+          // 10 minutes ago.
+          const windowStart = FIRST_DAILY_TIME + 10 * DAY_MS;
+          const { executor, captured } = capturingExecutor(db, (text) =>
+            text.includes('from public.market_fetch_windows'),
+          );
+          const fetched = await wasWindowFetchedRecently(
+            executor,
+            'stocks',
+            'FW042',
+            '1d',
+            'yahoo',
+            windowStart,
+            windowStart + DAY_MS - 1,
+            FETCH_WINDOW_COOLDOWN_MS,
+          );
+          assert.equal(fetched, true);
+          assert.equal(captured.length, 1, 'the reader sends one statement');
+          const result = await db.query(
+            `explain (format json) ${captured[0]!.text}`,
+            captured[0]!.values,
+          );
+          const plan = result.rows[0]['QUERY PLAN'];
+          const scans = collectIndexScans(plan);
+          assert.ok(
+            !collectSeqScanRelations(plan).includes('market_fetch_windows'),
+            `the reader must not scan the receipt heap; got ${describeScans(scans)}`,
+          );
+          assert.ok(
+            scans.some(
+              (scan) =>
+                scan.indexName === 'market_fetch_windows_provider_recent_idx' ||
+                scan.indexName === 'market_fetch_windows_provider_pk',
+            ),
+            `the reader plans on the full recent index or the primary key; got ${describeScans(scans)}`,
           );
         },
       );
