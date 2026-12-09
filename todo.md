@@ -21789,3 +21789,177 @@ Postgres suites without their database); `npm run build` passes.
 a fresh database and replays them all with `PROCHARTS_MIGRATION_FORCE=1`, so 063 ran twice there
 (the second run printed `already exists, skipping`). The earlier 060 review above describes the
 superseded version that also dropped the full index.
+
+# Punctual trigger for the nightly daily-bar refresh (2026-12-09)
+
+`market-data-daily-tail.yml` has cron `30 21 * * 1-5`. GitHub created its last 30 scheduled runs
+3.5 to 23.5 hours late. On every run `createdAt` equals `startedAt` (`gh run list --workflow
+market-data-daily-tail.yml --json createdAt,startedAt`), so GitHub creates the event late; the
+runner does not hold it. A run takes about 2 h 35 m. Runs that start late either run during the
+open US session or are killed by VM 102's 06:00 UTC reboot (7 of 30). The design below asks the
+owner to choose; nothing else changes until then.
+
+## Does a run during the open session store a forming daily bar? Yes.
+
+- `backfill.ts:171`: without `--to`, the window ends at `Date.now()`.
+- `stocks.ts:2770`: a window that ends within the SIP delay is not "SIP complete", so the fetch
+  takes Yahoo and SIP together. `stocks.ts:1000-1010` and `stocks.ts:37`: a SIP daily bar counts
+  as settled only from its close plus 15 minutes, and `stocks.ts:2744` lets only settled SIP bars
+  replace Yahoo's rows.
+- Yahoo's daily response keeps the forming day: `realignYahooDailyLiveQuote` (`stocks.ts:384`)
+  re-keys it, and `stocks.ts:1968` rebuilds it from minute bars when it is missing. The
+  comment at `stocks.ts:2855` says so: "Keep Yahoo's rows, forming bar included".
+- `filterValidProviderCandles` (`types.ts:119`) only drops malformed candles, and
+  `backfill.ts:386` upserts the tail.
+- `db.ts:381` merges only 1w/1M rows. A 1d row is replaced by any later write of equal or higher
+  rank (`db.ts:428-446`). The forming Yahoo row therefore stays until a later fetch replaces it
+  with the settled SIP bar.
+- Effect: a mid-session run writes today's partial bar for every stock in the universe, and the
+  scanner reads it as the newest session until the next run. Forex, commodities and bonds are
+  Yahoo only and keep their forming row the same way.
+- Start time: the SIP bar settles at 16:15 New York, which is 21:15Z in EST and 20:15Z in EDT, so
+  21:30Z is the earliest start that is correct all year. An early close (13:00) settles sooner.
+  Keep 21:30Z.
+
+## Options
+
+### 1. Timer on VM 102, installed by `scripts/deploy-vm.sh`
+
+The deploy installs a `systemd --user` timer, or a line in the runner user's crontab, that runs
+the venue loop from `market-data-daily-tail.yml:73-106` out of an installed copy of the scripts.
+
+- **What it runs from.** `backfill-us-market.sh:32-41` resolves the compose file, `symbols/` and
+  `fetch-us-symbols.mjs` relative to its own path, so the copy needs
+  `services/market-data/{docker-compose.yml,scripts/,symbols/}`. The audit script needs the same
+  layout. The deploy would copy them to a versioned directory such as `~/.procharts/daily-tail/`.
+- **Exclusivity with a deploy.** The concurrency group now covers four things: (a) the shared
+  runner workspace, because both jobs check out into the same `_work` directory with
+  `clean: false` (`deploy-vm.yml:175`, `market-data-daily-tail.yml:37`); (b) migrations
+  running while the sweep writes; (c) deploy gates measured under the sweep's load; (d) the
+  lake container being recreated while `docker compose run --rm` one-off containers use it. The
+  installed copy removes (a). For (b) to (d), `deploy-vm.sh` takes no host lock, and the
+  deploy job times out at 30 minutes (`deploy-vm.yml:158`). A shared `flock` would either make a
+  deploy fail while the sweep runs (2.5 h) or make the timer skip a night when a deploy runs.
+  Whether a lake recreate stops a running `compose run` container is not verified.
+- **Output and health.** The collector reads journals only with `--unit` (`sources.mjs:155`)
+  and allows three system units (`sources.mjs:238`). A user unit logs under
+  `_SYSTEMD_USER_UNIT`, which `--unit` does not match, so a new reader path, an allowlist entry
+  and a `service-registry.json` entry are needed. A crontab line logs nowhere the collector
+  reads. A failed run would not appear on `/admin/health` either, because that comes from
+  `report-observability.yml`'s `workflow_run` event. The host script would have to post the same
+  `ci` event to `/api/telemetry` itself, with the token derived from the admin password in
+  `app.env` (deploy-and-infra.md, "Secret `PROCHARTS_TELEMETRY_TOKEN`").
+- **Catch-up.** A user timer with `Persistent=true` fires once after boot for a missed tick, but
+  only with lingering enabled (`loginctl enable-linger`, needs sudo). A run killed by the 06:00
+  reboot is not "missed" and is not repeated. Cron has no catch-up.
+- **Rollback.** `rollback-vm.sh:35` re-runs the same checkout's `deploy-vm.sh` with an older
+  image, so a rollback reinstalls the timer. Reverting the PR leaves the timer installed unless
+  `deploy-vm.sh` keeps an explicit uninstall step.
+- **Lost.** Actions run logs and links, the failure email, the bellwether audit as a red run, and
+  the sibling session's rerun after a failure, which hangs off the workflow.
+- **Changes.** Workflow: drop the schedule or keep it as fallback. `scripts/deploy-vm.sh`:
+  install, uninstall, lock. New host runner script, telemetry client and collector reader.
+  `deploy-and-infra.md` § Release sequence and a new section. New runbook for the host job.
+- **Owner by hand.** `loginctl enable-linger <runner user>` (unverified: the runner user's name,
+  linger, sudo and cron on VM 102 are unknown from this session).
+- **Tests without production.** `scripts/tests/deploy-vm.test.sh` for install and uninstall with
+  stubbed `systemctl`; `node --test` for the collector reader; nothing proves the timer fires
+  until the first night.
+
+### 2a. Keep the workflow; dispatch it from the Cloudflare Worker
+
+- `infra/outage-monitor` is not deployed (deploy-and-infra.md § Outage monitoring). Its GitHub
+  App has **Issues: Read and write** only (`infra/outage-monitor/README.md:25`). Dispatch needs
+  **Actions: Read and write** added to the App, or a PAT stored as a Worker secret. The owner
+  creates either, and deploys the Worker.
+- It runs off the Proxmox host, so it survives a VM 104 outage. That gains little: when the host
+  is down, VM 102 cannot run the job anyway.
+- Workflow, scripts, docs and tests: as in 2b, plus a Worker cron handler and its test.
+
+### 2b. Keep the workflow; dispatch it from a timer on VM 104 (recommended)
+
+The pattern already exists for `scanner-availability.yml`: `infra/github-runner/scanner-dispatch.sh`,
+`procharts-ci-scanner-dispatch.{service,timer}`, `install-scanner-dispatch.sh` and
+`scripts/tests/github-runner-scanner-dispatch.test.sh`.
+
+- **Token.** The same fine-grained token with **Actions: Read and write** on ProCharting. That
+  permission covers every workflow, so one token serves both timers. It is not installed yet:
+  the scanner timer has waited on this owner step since 2026-10-19 (only 3 `workflow_dispatch`
+  runs exist, the last on 2026-12-02). The owner creates it; one installer installs both timers.
+- **Timer.** `OnCalendar=Mon..Fri *-*-* 21:30:00 UTC`, `Persistent=true` so a tick missed while
+  VM 104 was down is sent at boot. The job then runs on `procharts-vm` (VM 102) as today, inside
+  the concurrency group, with its logs, failure email, audit and `report-observability.yml` event
+  unchanged.
+- **Script.** `scanner-dispatch.sh` takes the workflow file from an environment variable set in
+  each unit (default `scanner-availability.yml`), so both units share one script.
+- **Session guard in the job, for every trigger.** A new first step after `Require main`:
+  - Skip while New York's regular session is open (weekday 09:30 to 16:15
+    `America/New_York`), so a late schedule or a catch-up dispatch never writes forming bars.
+  - Skip when another run of this workflow (a different run id) concluded `success` after the
+    most recent 21:30Z weekday tick. This needs `actions: read`. A failed run does not count, so
+    the sibling session's rerun after a failure still goes through.
+  - A `workflow_dispatch` input `force` bypasses both.
+  - The bellwether audit (`audit-tail-freshness.sh`) cannot key the guard: it ranks bellwethers
+    against the newest bar they hold and covers stocks only.
+- **Schedule.** Kept as the fallback. A dead timer or an expired token degrades to today's late
+  runs, minus the mid-session ones.
+- **A dead dispatcher.** A scheduled run that the guard does not skip found no successful run
+  for the session, which means the dispatch did not happen or failed. It runs the sweep, then
+  fails its last step with "VM 104 dispatch missing", so `report-observability.yml` reports a
+  failure on `/admin/health`.
+- **Changes.** Workflow: guard step, `force` input, `actions: read`, comments with the measured
+  delay (the "starts 23:15Z-02:40Z" comment at `market-data-daily-tail.yml:56` is out of date).
+  `infra/github-runner/`: parameterized script, two new units, installer installs both.
+  `scripts/`: guard script plus test. `docs/architecture/deploy-and-infra.md` § Scanner
+  availability monitoring generalised to both timers, and `market-data-lake.md` § daily tail.
+  `infra/github-runner/README.md` install steps. No new runbook; the README holds the
+  procedure, as for the scanner timer.
+- **Owner by hand.** The existing token-and-install steps (todo.md, "Scanner monitor dispatch
+  timer" review), once, for both timers.
+- **Tests without production.** Extend the dispatch test (stub `curl`; check the URL names
+  `market-data-daily-tail.yml` and the body is `{"ref":"main"}`); a guard test with a stubbed
+  `gh` and injected clock covering open session, earlier success, earlier failure, `force` and
+  the dead-dispatcher case; YAML parse; `systemd-analyze calendar` in CI's Linux job (the
+  existing test skips the systemd part on macOS). The guard cannot be run live before merge:
+  `Require main` refuses a branch dispatch.
+
+### 3. Keep the schedule and add a second cron with a skip guard
+
+- It does not make the run punctual. GitHub sheds schedules repository-wide (the five-minute
+  scanner cron got 2 to 5 runs a day in November, the hourly `ci-runner.yml` 1 to 4), so a
+  second cron is delayed the same way. The guard only removes duplicate runs.
+- Changes: one cron line and the guard from 2b. No owner step. Not recommended alone; its guard
+  is part of 2b.
+
+## Recommendation
+
+2b. It keeps the workflow as the executor, so logs, the failure email, the audit, the health
+event, the concurrency group with deploys and the sibling session's rerun all keep working. The
+code is a copy of a tested pattern. It needs one owner step, and that step is already owed for
+the scanner timer. Option 1 needs no token but rebuilds exclusivity, logging, health reporting,
+catch-up and rollback on the host. Risk of 2b: GitHub's handling of `workflow_dispatch` under
+load is unproven here (3 dispatches ever), so the first night checks it.
+
+Coordination: the `nightly-rerun` session also edits `market-data-daily-tail.yml`; whichever PR
+merges second rebases.
+
+## Checklist (after the owner picks)
+
+- [ ] Owner picks an option
+- [ ] Implement it (2b: guard script and step, dispatch script parameter, two units, installer)
+- [ ] Tests: guard, dispatch, YAML parse
+- [ ] Docs: deploy-and-infra.md, market-data-lake.md, infra/github-runner/README.md,
+  ARCHITECTURE.md if the index changes, verify-procharting github-actions feature map
+- [ ] Commit, PR, merge, clean up
+- [ ] Owner: token and install on VM 104 (both timers)
+
+## Parent session: first-night checks on production (2b)
+
+- `systemctl list-timers 'procharts-ci-*'` on VM 104 lists the daily-tail timer for 21:30 UTC.
+- `gh run list --workflow market-data-daily-tail.yml --limit 3 --json event,createdAt,startedAt`
+  shows a `workflow_dispatch` run created within a minute or two of 21:30Z.
+- That run ends before 06:00Z and its audit step passes.
+- The late scheduled run, when it arrives, logs the guard's skip and concludes `success`.
+- Forex, commodities and bonds now start around 00:05Z: check their newest 1d rows hold the
+  session that just ended, since the Yahoo gap after 00:00Z is documented only for stocks.
+- `/admin/health` shows the run's `ci` event.
