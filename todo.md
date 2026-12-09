@@ -21624,3 +21624,43 @@ Target 6 of the scanner-metric-reads plan. Production on 2026-12-09: `scanner_me
   insertions per snapshot update and 41 MB.
 - Rollback: a new migration with `create index concurrently if not exists` and the 019 definition.
 - A replay of 019 rebuilds the four with plain `create index` before 062 drops them again.
+
+# market_fetch_windows retention, off by default (2026-12-09)
+
+Lake plan target 1, step 1b. `public.market_fetch_windows` kept every fetch receipt (5.2M rows,
+504 MB heap, 894 MB of indexes) although no reader looks further back than 1 hour for a receipt
+with bars or 30 days for an empty one, so its indexes stay cold and the receipt upsert averages
+about 100 ms.
+
+- [x] `services/market-data/src/db.ts`: `pruneFetchWindows(db, retentionDays, emptyRetentionDays,
+  limit)` after `logFetchWindow`, the plan's statement (delete by `ctid` of rows with no claim
+  past retention for their kind).
+- [x] `services/data-quality/src/config.ts`: `fetchWindowRetentionDays` (unset or `0` = off) and
+  `fetchWindowEmptyRetentionDays` (default 31; startup error below 31 while retention is on).
+- [x] `services/data-quality/src/worker.ts`: `fetch-window-retention` maintenance, once a day
+  under its own lease, 50,000 rows per run, started only when retention is above 0.
+- [x] `docker-compose.yml` and README env table: the two variables.
+- [x] `infra/supabase/scripts/market-fetch-windows-purge.sql` (2000-page ranges, one transaction
+  each, `-v keep_days=7 -v keep_empty_days=31`, bad values refused) and the owner runbook in
+  `infra/supabase/README.md`, with the `vacuum (full, verbose)` step.
+- [x] Tests: `services/market-data/tests/fetch-window-retention-postgres.test.mts`,
+  `services/data-quality/tests/fetch-window-retention.test.mts`,
+  `scripts/tests/market-fetch-windows-purge.test.sh`; CI wiring in the market-data job.
+- [x] Docs: `docs/architecture/market-data-lake.md` (Deployment, migrations and host).
+
+## Review
+
+- Merging deletes nothing: `DATA_QUALITY_FETCH_WINDOW_RETENTION_DAYS` defaults to `0`, and at `0`
+  the maintenance is not started. To turn it on, purge the backlog with the script, run
+  `vacuum (full)`, then set the variable (for example `7`) in the data-quality environment and
+  recreate the container. Rollback: set it to `0` and recreate the container.
+- No grant migration. The services connect as `postgres`, which owns the table; the tests run the
+  delete as `postgres` against a table built from 006, 007 and 016.
+- Departure from the plan: 50,000 rows a day is below the about 100k receipts a day the plan
+  measured, so the daily prune alone falls behind; the limit is as instructed and needs a decision
+  (a higher limit or a shorter cadence) before the prune is relied on.
+- A released claim that never completed keeps `fetched_at = to_timestamp(0)` with its bucket
+  cleared, so the next prune removes it; no reader matches such a row, and the next claim inserts
+  it again.
+- Existing fake-database worker tests needed no change: at the default 0 the new maintenance
+  never claims its lease.
