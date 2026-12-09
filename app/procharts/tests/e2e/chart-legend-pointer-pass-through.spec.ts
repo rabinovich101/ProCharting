@@ -295,6 +295,15 @@ const readSelectedAnchors = async (page: Page) => {
     });
 };
 
+/** The first anchor of the one drawing the chart has persisted. */
+const readStoredStartAnchor = (page: Page) =>
+  page.evaluate(() => {
+    const stored = JSON.parse(window.localStorage.getItem('procharting.drawings') ?? '[]') as Array<{
+      anchors: Array<{ logicalIndex: number; price: number }>;
+    }>;
+    return stored.length === 1 ? stored[0].anchors[0] : null;
+  });
+
 const readCrosshairIndex = async (page: Page) =>
   Number(await priceCanvas(page).getAttribute('data-crosshair-index'));
 
@@ -393,6 +402,8 @@ test.describe('chart legends let the pointer through to the canvas', () => {
     await expect(canvas).toHaveAttribute('data-drawings-count', '1');
     await expect(canvas).toHaveAttribute('data-active-drawing-tool', '');
     const [startBefore] = await readSelectedAnchors(page);
+    await expect.poll(() => readStoredStartAnchor(page)).not.toBeNull();
+    const storedBefore = await readStoredStartAnchor(page);
 
     await page.mouse.move(start.x, start.y, { steps: 3 });
     await expect(canvas).toHaveAttribute('data-drawing-hover-target', 'start');
@@ -417,11 +428,17 @@ test.describe('chart legends let the pointer through to the canvas', () => {
     const releaseIndex = await readCrosshairIndex(page);
     await page.mouse.up();
 
-    await expect(canvas).toHaveAttribute('data-drawing-drag-mode', 'none');
+    // The stored anchor is the proof: it moved all the way to the release point over a row.
+    await expect
+      .poll(async () => (await readStoredStartAnchor(page))?.price)
+      .toBeGreaterThan(storedBefore?.price ?? Infinity);
+    const storedAfter = await readStoredStartAnchor(page);
     const [startAfter] = await readSelectedAnchors(page);
+    expect(storedAfter?.price).toBeCloseTo(startAfter.price, 1);
     expect(Math.abs(startAfter.logicalIndex - releaseIndex)).toBeLessThanOrEqual(1);
     expect(startAfter.logicalIndex).toBeLessThan(startBefore.logicalIndex);
     expect(startAfter.price).toBeGreaterThan(startBefore.price);
+    await expect(canvas).toHaveAttribute('data-drawing-drag-mode', 'none');
   });
 
   test('a pan dragged across the OHLC line keeps moving the view', async ({ page }) => {
@@ -431,6 +448,7 @@ test.describe('chart legends let the pointer through to the canvas', () => {
     const { line } = points;
     const stride = (line.right - line.left - 40) / 5;
 
+    const viewStartBeforePan = await readViewStart(page);
     await page.mouse.move(from.x, from.y);
     await page.mouse.down();
     await page.mouse.move(line.right - 20, line.y, { steps: 12 });
@@ -447,6 +465,9 @@ test.describe('chart legends let the pointer through to the canvas', () => {
     }
     await page.mouse.up();
 
+    // After release the view sits where the last move over the line left it.
+    expect(await readViewStart(page)).toBe(viewStarts[viewStarts.length - 1]);
+    expect(viewStarts[viewStarts.length - 1]).not.toBe(viewStartBeforePan);
     // Every move along the line kept dragging the view.
     for (let step = 1; step < viewStarts.length; step += 1) {
       expect(viewStarts[step], `view start after move ${step}`).not.toBe(viewStarts[step - 1]);
