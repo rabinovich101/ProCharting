@@ -331,7 +331,7 @@ Everything in `/issues` has a `kind`. What each one means:
 | `scanner_indicator_pending` | A ready marker (`ATLOK`, `SRVZOK`, a registered geometry) is missing. | A sweep has not reached it. Self-healing unless flat for hours. |
 | `scanner_settings_invalid` | A registry row's signature disagrees with its options. | The next scan rewrites it. Persistent = look at `scanner_trendline_settings` / `scanner_volume_zone_settings` by hand. |
 | `scanner_fundamentals_stale` | No succeeded fundamentals refresh within the threshold, or a listed symbol the refreshes have left out whose last confirmation (`unconfirmed_since`) is older than it. An unchanged row's old `fetched_at` is normal: the refresh only writes changed rows. | Fundamentals worker in the scanner service, not here. `scanner_fundamentals_runs` shows the run status and `rows_fetched`. |
-| `worker_failed` | A maintenance action threw. | `details.errorCode` carries the SQLSTATE. Clears only after that same action succeeds. |
+| `worker_failed` | A maintenance action threw. | `details.errorCode` carries the SQLSTATE. The `worker_failed` log line also carries `errorMessage`: the error's message, redacted and cut to 200 characters (log only, never the issue row). Clears only after that same action succeeds. |
 | `period_extreme_mismatch` | A settled week/month and its daily bars disagree on the high or low by more than 5%. | See [Wrong values, not missing ones](#wrong-values-not-missing-ones). `details.samples` names the period and the daily bar. |
 | `period_close_mismatch` | A settled period's close is more than 5% from its last daily close: two adjustment bases, or the last daily session is missing. | `details.samples[].sessions` below the period's trading days means a gap (see [A specific symbol has a gap](#a-specific-symbol-has-a-gap)); a steady ratio across many periods means two bases. |
 | `duplicate_daily_session` | Two daily rows for one New York session. | `repair-daily --venue=stocks`: dry run, apply, dry run again, exec'd in the running lake ([commands](../../services/market-data/README.md#repair-duplicate-daily-sessions)). |
@@ -412,7 +412,10 @@ for the cause.
 
 The census sees absent bars and nothing else. A restated close, an unapplied split or a wrong volume
 is invisible to it, and on an unsuspected series is caught only when the deferral floor expires —
-`verification.guaranteedWithinMs` on `/status`, 24 h by default.
+`verification.guaranteedWithinMs` on `/status`, 24 h by default. That is a deferral ceiling, not
+how old a sweep gets: provider capacity sets that, and `/status` reports the owner-facing target per
+mode as `verification.sweepWithinMs` (`DATA_QUALITY_TAIL_SWEEP_SLO_MS`, 96 h, and
+`DATA_QUALITY_HISTORY_SWEEP_SLO_MS`, 7 days).
 
 To check one now, force the audit as in [A specific symbol has a gap](#a-specific-symbol-has-a-gap);
 the audit compares actual provider values, not just presence.

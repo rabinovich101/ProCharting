@@ -180,7 +180,10 @@ export function createObservabilityServer({
       if (source) Object.assign(source, { status, detail, lastSeenAt });
       const service = result.services?.find((item) => item.id === definition.id);
       if (service)
-        Object.assign(service, { status: !lastSeenAt ? 'unconfigured' : 'degraded', detail });
+        Object.assign(service, {
+          status: !lastSeenAt ? 'unconfigured' : stale ? 'degraded' : 'healthy',
+          detail,
+        });
     }
     const metadata = archive.metadata();
     result.logs = {

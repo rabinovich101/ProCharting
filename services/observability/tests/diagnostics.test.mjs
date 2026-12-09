@@ -33,8 +33,8 @@ test('readiness requires actual dependency results, even when optional-ready app
   assert.equal(assessReadiness({ status: 'ok' }).status, 'degraded');
 });
 
-test('scanner coverage rejects missing daily rows, stale writers, versions and unreadable indicator sweeps', () => {
-  const payload = {
+function coveragePayload() {
+  return {
     coverage: [
       {
         interval: '1d',
@@ -42,40 +42,224 @@ test('scanner coverage rejects missing daily rows, stale writers, versions and u
         atAsOf: 99,
         asOf: NOW - 86400000,
         staleVersion: 0,
-        oldestUpdate: timestamp,
+        newestUpdate: timestamp,
       },
     ],
     trendlines: [],
     volumeZones: [],
     indicatorSignals: [],
   };
-  assert.equal(assessScannerCoverage(payload, NOW).status, 'healthy');
+}
+
+const withDaily = (payload, patch) => ({
+  ...payload,
+  coverage: [{ ...payload.coverage[0], ...patch }, ...payload.coverage.slice(1)],
+});
+
+test('scanner coverage validates rows, old versions and the old settled-coverage payload', () => {
+  const payload = coveragePayload();
+  const result = assessScannerCoverage(payload, NOW);
+  assert.equal(result.status, 'healthy');
+  assert.equal(
+    result.detail,
+    '1d: 99.0% of 100 rows at the latest settled session (95% required); 0 intervals on an old version; 0 stale universe intervals; 0 incomplete sweeps.',
+  );
   assert.equal(assessScannerCoverage({ ...payload, coverage: [] }, NOW).status, 'degraded');
+  const invalid = 'Scanner interval coverage contains invalid or missing counts/timestamps.';
+  for (const patch of [
+    { asOf: null },
+    { symbols: '100' },
+    { atAsOf: 101 },
+    { newestUpdate: undefined },
+    { newestUpdate: 'not a time' },
+  ])
+    assert.equal(assessScannerCoverage(withDaily(payload, patch), NOW).detail, invalid);
+  // oldestUpdate is no longer read: a stale oldest row inside a fresh interval is normal.
+  assert.equal(
+    assessScannerCoverage(withDaily(payload, { oldestUpdate: '2020-01-01' }), NOW).status,
+    'healthy',
+  );
+  assert.equal(
+    assessScannerCoverage(withDaily(payload, { interval: '1h' }), NOW).detail,
+    'Daily scanner coverage is missing.',
+  );
+  assert.equal(assessScannerCoverage(withDaily(payload, { atAsOf: 94 }), NOW).status, 'degraded');
+  assert.equal(assessScannerCoverage(withDaily(payload, { atAsOf: 95 }), NOW).status, 'healthy');
+  const oldVersion = assessScannerCoverage(withDaily(payload, { staleVersion: 1 }), NOW);
+  assert.equal(oldVersion.status, 'degraded');
+  assert.match(oldVersion.detail, /1 intervals on an old version/);
+  // An old version degrades any interval; settled coverage is judged on 1d only.
+  const hourly = { ...payload.coverage[0], interval: '1h', atAsOf: 10 };
+  assert.equal(
+    assessScannerCoverage({ ...payload, coverage: [payload.coverage[0], hourly] }, NOW).status,
+    'healthy',
+  );
   assert.equal(
     assessScannerCoverage(
-      {
-        ...payload,
-        trendlines: [{ readable: false, missing: 0, symbols: 100, sweptAt: timestamp }],
-      },
+      { ...payload, coverage: [payload.coverage[0], { ...hourly, staleVersion: 2 }] },
       NOW,
     ).status,
     'degraded',
   );
-  for (const patch of [
-    { atAsOf: 94 },
-    { staleVersion: 1 },
-    { asOf: null },
-    { symbols: '100' },
-    { oldestUpdate: '2026-09-01' },
-    { oldestUpdate: '2027-01-01' },
-    { interval: '1h' },
-  ]) {
+});
+
+test('scanner staleness covers only the universe-wide 1d, 1w and 1M intervals', () => {
+  const payload = coveragePayload();
+  const longAgo = new Date(NOW - 3 * 86400000).toISOString();
+  const future = new Date(NOW + 2 * 60000).toISOString();
+  for (const newestUpdate of [longAgo, future]) {
+    const result = assessScannerCoverage(withDaily(payload, { newestUpdate }), NOW);
+    assert.equal(result.status, 'degraded');
+    assert.match(result.detail, /1 stale universe intervals/);
+  }
+  const row = (interval) => ({ ...payload.coverage[0], interval, newestUpdate: longAgo });
+  for (const interval of ['1w', '1M'])
     assert.equal(
-      assessScannerCoverage({ ...payload, coverage: [{ ...payload.coverage[0], ...patch }] }, NOW)
+      assessScannerCoverage({ ...payload, coverage: [payload.coverage[0], row(interval)] }, NOW)
         .status,
       'degraded',
     );
-  }
+  // A charted-only interval keeps its rows between chart reads.
+  for (const interval of ['1h', '4h', '15m'])
+    assert.equal(
+      assessScannerCoverage({ ...payload, coverage: [payload.coverage[0], row(interval)] }, NOW)
+        .status,
+      'healthy',
+    );
+  assert.equal(
+    assessScannerCoverage(
+      withDaily(payload, { newestUpdate: new Date(NOW - 47 * 3600000).toISOString() }),
+      NOW,
+    ).status,
+    'healthy',
+  );
+});
+
+test('daily session coverage uses active rows and the settling session (new payload)', () => {
+  // Production on 2026-12-09 13:30 UTC: the newest session is 23 h old and alone is 66.7%.
+  const productionNow = 1796823040000;
+  const production = {
+    ...coveragePayload(),
+    coverage: [
+      {
+        interval: '1d',
+        symbols: 25158,
+        inactive: 996,
+        atAsOf: 16116,
+        asOf: 1796740200000,
+        staleVersion: 0,
+        newestUpdate: new Date(productionNow - 60000).toISOString(),
+      },
+    ],
+    dailySessions: [
+      { asOf: 1796740200000, symbols: 16116 },
+      { asOf: 1796653800000, symbols: 7634 },
+      { asOf: 1796394600000, symbols: 213 },
+    ],
+  };
+  const result = assessScannerCoverage(production, productionNow);
+  assert.equal(result.status, 'degraded');
+  assert.equal(
+    result.detail,
+    '1d: 66.7% of 24162 active rows at the latest settled session (95% required); 0 intervals on an old version; 0 stale universe intervals; 0 incomplete sweeps.',
+  );
+  // Two hours after the open, the prior session still counts: (9000 + 15000) / 24162 = 99.3%.
+  const settling = {
+    ...production,
+    dailySessions: [
+      { asOf: productionNow - 2 * 3600000, symbols: 9000 },
+      { asOf: productionNow - 26 * 3600000, symbols: 15000 },
+    ],
+  };
+  const settlingResult = assessScannerCoverage(settling, productionNow);
+  assert.equal(settlingResult.status, 'healthy');
+  assert.match(settlingResult.detail, /^1d: 99\.3% of 24162 active rows/);
+  // The 20 hour window is inclusive.
+  settling.dailySessions[0].asOf = productionNow - 20 * 3600000;
+  assert.equal(assessScannerCoverage(settling, productionNow).status, 'healthy');
+  settling.dailySessions[0].asOf = productionNow - 20 * 3600000 - 1;
+  assert.equal(assessScannerCoverage(settling, productionNow).status, 'degraded');
+  // A lone newest session is all there is; above 100% clamps.
+  assert.equal(
+    assessScannerCoverage(
+      { ...production, dailySessions: [{ asOf: productionNow - 3600000, symbols: 30000 }] },
+      productionNow,
+    ).detail,
+    '1d: 100.0% of 24162 active rows at the latest settled session (95% required); 0 intervals on an old version; 0 stale universe intervals; 0 incomplete sweeps.',
+  );
+  // Behind: no session, or no active rows.
+  assert.equal(
+    assessScannerCoverage({ ...production, dailySessions: [] }, productionNow).status,
+    'degraded',
+  );
+  assert.equal(
+    assessScannerCoverage(withDaily(production, { inactive: 25158 }), productionNow).status,
+    'degraded',
+  );
+  const invalid = 'Scanner interval coverage contains invalid or missing counts/timestamps.';
+  const sessions = production.dailySessions;
+  for (const candidate of [
+    { ...production, dailySessions: [...sessions, { asOf: 1796300000000, symbols: 1 }] },
+    { ...production, dailySessions: [sessions[1], sessions[0]] },
+    { ...production, dailySessions: [sessions[0], sessions[0]] },
+    { ...production, dailySessions: [{ asOf: productionNow + 120000, symbols: 1 }] },
+    { ...production, dailySessions: [{ asOf: null, symbols: 1 }] },
+    { ...production, dailySessions: [{ asOf: productionNow, symbols: -1 }] },
+    { ...production, dailySessions: [null] },
+    withDaily(production, { inactive: 25159 }),
+  ])
+    assert.equal(assessScannerCoverage(candidate, productionNow).detail, invalid);
+  // Without a count of inactive rows the old atAsOf ratio applies: 16116 / 25158.
+  const mixed = withDaily(production, { inactive: undefined });
+  assert.match(assessScannerCoverage(mixed, productionNow).detail, /^1d: 64\.1% of 25158 rows /);
+});
+
+test('registry sweeps owe a recent sweep only while symbols are missing', () => {
+  const payload = coveragePayload();
+  const sweep = (patch) => ({
+    readable: true,
+    missing: 0,
+    symbols: 100,
+    sweptAt: timestamp,
+    ...patch,
+  });
+  const status = (row) =>
+    assessScannerCoverage({ ...payload, trendlines: [row], volumeZones: [row] }, NOW).status;
+  const old = new Date(NOW - 3 * 86400000).toISOString();
+  for (const row of [
+    sweep({}),
+    sweep({ sweptAt: null }),
+    sweep({ sweptAt: old }),
+    sweep({ missing: 3, sweptAt: new Date(NOW - 47 * 3600000).toISOString() }),
+  ])
+    assert.equal(status(row), 'healthy');
+  for (const row of [
+    sweep({ readable: false }),
+    sweep({ missing: '0' }),
+    sweep({ symbols: 0 }),
+    sweep({ symbols: null }),
+    sweep({ sweptAt: new Date(NOW + 2 * 60000).toISOString() }),
+    sweep({ missing: 1, sweptAt: null }),
+    sweep({ missing: 1, sweptAt: 'not a time' }),
+    sweep({ missing: 1, sweptAt: old }),
+  ])
+    assert.equal(status(row), 'degraded');
+  const result = assessScannerCoverage(
+    { ...payload, indicatorSignals: [sweep({ missing: 1, sweptAt: null }), sweep({})] },
+    NOW,
+  );
+  assert.match(result.detail, /1 incomplete sweeps\.$/);
+  assert.equal(
+    assessScannerCoverage({ ...payload, volumeZones: undefined }, NOW).detail,
+    'Scanner volumeZones coverage is missing or exceeds the bound.',
+  );
+  assert.equal(
+    assessScannerCoverage(
+      { ...payload, trendlines: Array.from({ length: 1001 }, () => sweep({})) },
+      NOW,
+    ).status,
+    'degraded',
+  );
 });
 
 test('functional samples validate results and bounded OHLCV without fetching providers', () => {
@@ -125,7 +309,12 @@ function qualityStatus() {
 }
 
 test('data-quality health accounts for auditors, complete sweeps, and stale progress', () => {
-  assert.equal(assessQualityStatus(qualityStatus(), NOW).status, 'healthy');
+  const current = assessQualityStatus(qualityStatus(), NOW);
+  assert.equal(current.status, 'healthy');
+  assert.equal(
+    current.detail,
+    '10 due jobs; 0 awaiting a first check; 0 interval sweeps outside policy; scanner auditor current; quote auditor current.',
+  );
   const unchecked = qualityStatus();
   unchecked.coverage[0].unchecked = 1;
   assert.equal(assessQualityStatus(unchecked, NOW).status, 'degraded');
@@ -142,14 +331,194 @@ test('data-quality health accounts for auditors, complete sweeps, and stale prog
   hourlyScanner.worker.lastScannerAuditAt = NOW - 181 * 60000;
   assert.equal(assessQualityStatus(hourlyScanner, NOW).status, 'degraded');
   assert.equal(assessQualityStatus({ enabled: false }, NOW).status, 'unconfigured');
-  assert.equal(assessQualityIssues({ issues: [] }).status, 'healthy');
-  assert.equal(assessQualityIssues({ issues: [{ status: 'open' }] }).status, 'degraded');
   const metrics = `data_quality_open_issues 0\ndata_quality_audits_total 100\ndata_quality_failures_total 3\ndata_quality_last_progress_seconds ${NOW / 1000}\n`;
   assert.equal(assessQualityMetrics(metrics, NOW).status, 'healthy');
   assert.equal(assessQualityMetrics(metrics, NOW + 121000).status, 'degraded');
   assert.equal(
     assessQualityMetrics(metrics.replace('audits_total', 'wrong'), NOW).status,
     'degraded',
+  );
+});
+
+/** The newer `/status`: per-mode sweep limits, split check ages and a separate sentinel batch. */
+function sentinelQualityStatus() {
+  const payload = qualityStatus();
+  payload.coverage = [
+    {
+      mode: 'tail',
+      series: 100,
+      unchecked: 0,
+      sweep_age_seconds: 60,
+      oldest_check_age_seconds: 60,
+      unchecked_wait_seconds: null,
+    },
+    {
+      mode: 'history',
+      series: 100,
+      unchecked: 0,
+      sweep_age_seconds: 60,
+      oldest_check_age_seconds: 60,
+      unchecked_wait_seconds: null,
+    },
+  ];
+  // The data-quality defaults: 96 hours for tail jobs, seven days for history.
+  payload.verification.sweepWithinMs = { tail: 96 * 3600000, history: 7 * 86400000 };
+  payload.verification.quotes.sentinelBatch = { checked: 5, mismatched: 0, unavailable: 0 };
+  payload.verification.quotes.sentinelCompletedAt = NOW;
+  // The tail jobs' latest batch no longer decides the sentinel's verdict.
+  payload.verification.quotes.latestBatch = { checked: 1, mismatched: 1, unavailable: 0 };
+  return payload;
+}
+
+test('data-quality sweeps use per-mode limits and split check ages (new payload)', () => {
+  const current = assessQualityStatus(sentinelQualityStatus(), NOW);
+  assert.equal(current.status, 'healthy');
+  assert.equal(
+    current.detail,
+    '10 due jobs; 0 awaiting a first check; 0 interval sweeps outside policy; scanner auditor current; quote sentinel current.',
+  );
+  const status = (mode, patch, verification = {}) => {
+    const payload = sentinelQualityStatus();
+    Object.assign(
+      payload.coverage.find((row) => row.mode === mode),
+      patch,
+    );
+    Object.assign(payload.verification, verification);
+    return assessQualityStatus(payload, NOW).status;
+  };
+  // Series that wait for a first check are judged by how long they have waited.
+  assert.equal(status('tail', { unchecked: 4, unchecked_wait_seconds: 96 * 3600 }), 'healthy');
+  assert.equal(status('tail', { unchecked: 4, unchecked_wait_seconds: 96 * 3600 + 1 }), 'degraded');
+  assert.equal(status('tail', { unchecked: 4, unchecked_wait_seconds: null }), 'degraded');
+  assert.equal(status('tail', { unchecked: 0, unchecked_wait_seconds: 99999 }), 'healthy');
+  assert.equal(status('tail', { oldest_check_age_seconds: 96 * 3600 + 1 }), 'degraded');
+  assert.equal(status('tail', { oldest_check_age_seconds: null }), 'healthy');
+  // History has its own limit above the one-day floor.
+  assert.equal(status('history', { oldest_check_age_seconds: 7 * 86400 }), 'healthy');
+  assert.equal(status('history', { oldest_check_age_seconds: 7 * 86400 + 1 }), 'degraded');
+  // A missing or non-positive mode limit falls back to guaranteedWithinMs (one day).
+  for (const sweepWithinMs of [undefined, { tail: 0 }, { tail: -1 }, { tail: '345600000' }]) {
+    assert.equal(status('tail', { oldest_check_age_seconds: 86400 }, { sweepWithinMs }), 'healthy');
+    assert.equal(
+      status('tail', { oldest_check_age_seconds: 86401 }, { sweepWithinMs }),
+      'degraded',
+    );
+  }
+  for (const patch of [
+    { oldest_check_age_seconds: 'soon' },
+    { oldest_check_age_seconds: -1 },
+    { unchecked_wait_seconds: 1.5 },
+  ]) {
+    const payload = sentinelQualityStatus();
+    Object.assign(payload.coverage[0], patch);
+    assert.equal(
+      assessQualityStatus(payload, NOW).detail,
+      'Data-quality sweep ages or counts are invalid.',
+    );
+  }
+  // An old row keeps the old rule even beside new ones.
+  const mixed = sentinelQualityStatus();
+  mixed.coverage.push({ mode: 'tail', series: 1, unchecked: 1, sweep_age_seconds: null });
+  assert.equal(assessQualityStatus(mixed, NOW).status, 'degraded');
+});
+
+test('the quote sentinel batch replaces the latest batch when reported (new payload)', () => {
+  const status = (patch) => {
+    const payload = sentinelQualityStatus();
+    Object.assign(payload.verification.quotes, patch);
+    return assessQualityStatus(payload, NOW);
+  };
+  for (const patch of [
+    { sentinelBatch: null },
+    { sentinelBatch: { checked: 0, mismatched: 0, unavailable: 0 } },
+    { sentinelBatch: { checked: 5, mismatched: 1, unavailable: 0 } },
+    { sentinelBatch: { checked: 5, mismatched: 0, unavailable: 1 } },
+    { sentinelCompletedAt: null },
+    { sentinelCompletedAt: NOW - 3600000 },
+    { sentinelCompletedAt: NOW + 120000 },
+    // The old completion time no longer counts once the sentinel reports its own.
+    { sentinelCompletedAt: undefined, lastCompletedAt: NOW },
+  ]) {
+    const result = status(patch);
+    assert.equal(result.status, 'degraded');
+    assert.match(result.detail, /quote sentinel disabled, stale, or failing\.$/);
+  }
+  const old = qualityStatus();
+  old.verification.quotes.latestBatch.mismatched = 1;
+  assert.match(
+    assessQualityStatus(old, NOW).detail,
+    /quote auditor disabled, stale, or failing\.$/,
+  );
+});
+
+test('data-quality issues degrade only on service-level kinds', () => {
+  const row = (kind, issues, status = 'open') => ({ source: 'scanner', kind, status, issues });
+  assert.deepEqual(assessQualityIssues({ enabled: false, issues: [] }), {
+    status: 'unconfigured',
+    detail: 'Data-quality auditing is disabled.',
+  });
+  assert.equal(assessQualityIssues({ issues: [] }).status, 'unconfigured');
+  assert.deepEqual(assessQualityIssues({ enabled: true, issues: [] }), {
+    status: 'healthy',
+    detail: 'No open service-level issue. 0 open data issue(s) are tracked by the auditor.',
+  });
+  // Data findings and resolved service issues leave the service healthy.
+  assert.deepEqual(
+    assessQualityIssues({
+      enabled: true,
+      issues: [
+        row('missing_bars', 4),
+        { ...row('price_mismatch', '3'), source: 'lake' },
+        row('worker_failed', 9, 'resolved'),
+        row('missing_bars', 7, 'resolved'),
+      ],
+    }),
+    {
+      status: 'healthy',
+      detail: 'No open service-level issue. 7 open data issue(s) are tracked by the auditor.',
+    },
+  );
+  assert.deepEqual(
+    assessQualityIssues({
+      enabled: true,
+      issues: [
+        row('financials_source_degraded', 2),
+        { ...row('worker_failed', 1), source: 'lake' },
+        row('missing_bars', 5),
+        { ...row('financials_source_degraded', 1), source: 'lake' },
+      ],
+    }),
+    {
+      status: 'degraded',
+      detail:
+        '4 open service-level issue(s): worker_failed 1, financials_source_degraded 3. 5 open data issue(s) are tracked by the auditor.',
+    },
+  );
+  assert.equal(
+    assessQualityIssues({ enabled: true, issues: [row('financials_worker_stale', 1)] }).status,
+    'degraded',
+  );
+  for (const issues of [
+    undefined,
+    {},
+    Array.from({ length: 501 }, () => row('missing_bars', 1)),
+    [row(1, 1)],
+    [{ ...row('missing_bars', 1), status: null }],
+    [row('missing_bars', -1)],
+    [row('missing_bars', 1.5)],
+    [row('missing_bars', 'many')],
+    [null],
+  ])
+    assert.deepEqual(assessQualityIssues({ enabled: true, issues }), {
+      status: 'degraded',
+      detail: 'Data-quality issue inventory is invalid.',
+    });
+  assert.equal(
+    assessQualityIssues({
+      enabled: true,
+      issues: Array.from({ length: 500 }, () => row('missing_bars', 1)),
+    }).status,
+    'healthy',
   );
 });
 
@@ -216,6 +585,28 @@ test('missing configuration produces visible unconfigured checks and never probe
     'https://example.com?url=other',
   ])
     assert.equal(diagnosticUrl(origin, '/status'), null);
+});
+
+test('the data-quality issue check reads the bounded /status counts, not the open-issue list', async () => {
+  const requests = [];
+  const checks = await collectDiagnostics({
+    env: {},
+    nowMs: NOW,
+    qualityOrigin: 'http://data-quality:8080',
+    readProbe: async (url) => {
+      requests.push(url);
+      return { enabled: true, issues: [] };
+    },
+  });
+  assert.deepEqual(requests.sort(), [
+    'http://data-quality:8080/metrics',
+    'http://data-quality:8080/status',
+    'http://data-quality:8080/status',
+  ]);
+  const issues = checks.find((check) => check.id === 'quality-issues');
+  assert.equal(issues.name, 'Data-quality service issues');
+  assert.equal(issues.service, 'data-quality');
+  assert.equal(issues.status, 'healthy');
 });
 
 test('collection uses only the fixed read-only candle request and authenticated aggregate route', async () => {

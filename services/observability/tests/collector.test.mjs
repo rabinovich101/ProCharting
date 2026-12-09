@@ -16,7 +16,7 @@ import {
   SERVICE_DEFINITIONS,
 } from '../src/sources.mjs';
 import { createObservabilityServer } from '../src/server.mjs';
-import { appHealthUrl, publicHealthUrl } from '../src/probes.mjs';
+import { appHealthUrl, publicHealthUrl, serviceReadinessUrl } from '../src/probes.mjs';
 
 test('nested credentials, request payloads and common plaintext credentials are redacted', () => {
   const value = redactLogValue({
@@ -117,6 +117,18 @@ test('Docker selection refuses unrelated projects, and API refuses mutations or 
     ),
     true,
   );
+  // Chart alerts run as their own Compose project, infra/alerts.
+  const alerts = SERVICE_DEFINITIONS.find((service) => service.id === 'alerts');
+  const labels = (project, service) => ({
+    Labels: {
+      'com.docker.compose.project': project,
+      'com.docker.compose.service': service,
+    },
+  });
+  assert.equal(matchesService(labels('alerts', 'alerts'), alerts), true);
+  assert.equal(matchesService(labels('alerts', 'worker'), alerts), false);
+  assert.equal(matchesService(labels('unrelated', 'alerts'), alerts), false);
+  assert.equal(matchesService(labels('alerts', 'alerts'), scanner), false);
   await assert.rejects(readDocker('/containers/abc/exec'), /Unsupported Docker read/);
   await assert.rejects(readDocker('/images/json'), /Unsupported Docker read/);
 });
@@ -285,4 +297,142 @@ test('HTTP boundary authenticates logs, rejects writes and bounds concurrent col
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));
   }
+});
+
+test("registry readiness URLs are plain HTTP to one of the service's own container names", () => {
+  const byId = (id) => SERVICE_DEFINITIONS.find((service) => service.id === id);
+  assert.equal(serviceReadinessUrl(byId('supabase-rest')), 'http://supabase-rest:3000/');
+  assert.equal(
+    serviceReadinessUrl(byId('supabase-functions')),
+    'http://supabase-edge-functions:9000/hello',
+  );
+  assert.equal(serviceReadinessUrl(byId('scanner')), null);
+  const names = ['supabase-rest'];
+  for (const readinessUrl of [
+    undefined,
+    42,
+    'not a url',
+    'https://supabase-rest:3000/',
+    'file:///etc/passwd',
+    'http://user@supabase-rest:3000/',
+    'http://user:secret@supabase-rest:3000/',
+    'http://supabase-rest:3000/?probe=1',
+    'http://supabase-rest:3000/?',
+    'http://supabase-rest:3000/#ready',
+    'http://supabase-kong:8000/',
+    'http://supabase-rest.example.com/',
+  ])
+    assert.equal(serviceReadinessUrl({ names, readinessUrl }), null);
+  assert.equal(serviceReadinessUrl({ readinessUrl: 'http://supabase-rest:3000/' }), null);
+});
+
+function dockerWith(containers, inspection) {
+  return async (path) => {
+    if (path.startsWith('/containers/json'))
+      return { buffer: Buffer.from(JSON.stringify(containers)) };
+    if (path.endsWith('/json')) return { buffer: Buffer.from(JSON.stringify(inspection)) };
+    return { buffer: Buffer.from(`${new Date().toISOString()} info ready\n`) };
+  };
+}
+
+async function readinessSnapshot(inspection, ready) {
+  const probed = [];
+  const container = { Id: 'c'.repeat(64), Names: ['/supabase-rest'], Labels: {} };
+  const result = await collectSnapshot(parseFilters(new URLSearchParams('service=supabase-rest')), {
+    readDocker: dockerWith([container], inspection),
+    collectDiagnostics: async () => [],
+    probeHttp: async (url) => {
+      probed.push(url);
+      return ready;
+    },
+  });
+  return { service: result.services.find(({ id }) => id === 'supabase-rest'), probed };
+}
+
+test('a running container without a Docker health check is judged by its readiness URL', async () => {
+  const running = {
+    Config: { Tty: true },
+    State: { Running: true, StartedAt: new Date().toISOString() },
+  };
+  const passed = await readinessSnapshot(running, true);
+  assert.deepEqual(passed.probed, ['http://supabase-rest:3000/']);
+  assert.equal(passed.service.status, 'healthy');
+  assert.equal(
+    passed.service.detail,
+    'Readiness probe answered; the container defines no Docker health check.',
+  );
+  const failed = await readinessSnapshot(running, false);
+  assert.equal(failed.service.status, 'degraded');
+  assert.equal(failed.service.detail, 'Process is running; its readiness probe failed.');
+  // Docker's own verdict wins whenever the image defines a health check.
+  for (const [health, status] of [
+    ['healthy', 'healthy'],
+    ['unhealthy', 'degraded'],
+    ['starting', 'degraded'],
+  ]) {
+    const checked = await readinessSnapshot(
+      { ...running, State: { ...running.State, Health: { Status: health } } },
+      true,
+    );
+    assert.deepEqual(checked.probed, []);
+    assert.equal(checked.service.status, status);
+  }
+  const stopped = await readinessSnapshot({ ...running, State: { Running: false } }, true);
+  assert.deepEqual(stopped.probed, []);
+  assert.equal(stopped.service.status, 'unavailable');
+});
+
+test('an optional component that is not deployed is unconfigured, not unavailable', async () => {
+  const result = await collectSnapshot(parseFilters(new URLSearchParams()), {
+    readDocker: dockerWith([], {}),
+    readJournal: async () => {
+      throw new Error('no journal');
+    },
+    readAccessLog: async () => {
+      throw new Error('no access log');
+    },
+    collectDiagnostics: async () => [],
+    probeHttp: async () => false,
+  });
+  const detail = 'Optional component is not deployed on this host.';
+  for (const id of ['supabase-analytics', 'supabase-vector']) {
+    assert.deepEqual(
+      [result.services.find((service) => service.id === id)].map(({ status, detail }) => ({
+        status,
+        detail,
+      })),
+      [{ status: 'unconfigured', detail }],
+    );
+    assert.deepEqual(
+      result.logs.sources.find((source) => source.service === id),
+      {
+        service: id,
+        status: 'unconfigured',
+        detail,
+      },
+    );
+  }
+  // A required component that is missing stays unavailable.
+  assert.equal(result.services.find(({ id }) => id === 'supabase-rest').status, 'unavailable');
+  assert.equal(result.services.find(({ id }) => id === 'alerts').status, 'unavailable');
+  // Without Docker, nothing can be said about an optional component either.
+  const offline = await collectSnapshot(parseFilters(new URLSearchParams()), {
+    readDocker: async () => {
+      throw new Error('offline');
+    },
+    readJournal: async () => {
+      throw new Error('offline');
+    },
+    readAccessLog: async () => {
+      throw new Error('offline');
+    },
+    collectDiagnostics: async () => [],
+  });
+  const analytics = offline.services.find(({ id }) => id === 'supabase-analytics');
+  assert.equal(analytics.status, 'unavailable');
+  assert.equal(analytics.detail, 'Container runtime is unavailable.');
+  assert.equal(
+    offline.logs.sources.find(({ service }) => service === 'supabase-analytics').status,
+    'unavailable',
+  );
 });

@@ -9,6 +9,7 @@
     "outDir": "dist",
     "rootDir": "../..",
     "strict": true,
+    "allowJs": true,
     "noUncheckedIndexedAccess": false,
     "skipLibCheck": true,
     "esModuleInterop": true,

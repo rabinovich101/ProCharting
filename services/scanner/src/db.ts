@@ -1220,6 +1220,8 @@ export interface SnapshotCoverage {
   asOf: number | null;
   atAsOf: number;
   staleVersion: number;
+  /** Rows whose `as_of` trails `asOf` by more than the inactive window: listings that stopped. */
+  inactive: number;
   oldestUpdate: string | null;
   /** The interval's newest `updated_at`: the stamp the ready-marker tally reads its delta from. */
   newestUpdate: string | null;
@@ -1228,12 +1230,14 @@ export interface SnapshotCoverage {
 /**
  * Coverage per interval at the version this process is running: how many series exist, the most
  * covered settled candle, and how many are actually at it. A scan reports these so a thin snapshot
- * is visible instead of looking like a small market.
+ * is visible instead of looking like a small market. `inactiveAfterMs` is the scans' own window
+ * (`SCANNER_INACTIVE_AFTER_MS`), passed in because scan.ts imports this module.
  */
 export const selectSnapshotCoverage = async (
   db: DbQueryExecutor,
   venue: Venue,
   algoVersion: string,
+  inactiveAfterMs: number,
 ): Promise<SnapshotCoverage[]> => {
   const result = await db.query(
     `with current as (
@@ -1252,6 +1256,7 @@ export const selectSnapshotCoverage = async (
             best.as_of,
             count(*) filter (where metrics.as_of = best.as_of)::int as at_as_of,
             count(*) filter (where metrics.algo_version <> $2)::int as stale_version,
+            count(*) filter (where metrics.as_of < best.as_of - $4::bigint)::int as inactive,
             min(metrics.updated_at)::text as oldest_update,
             max(metrics.updated_at)::text as newest_update
        from public.scanner_metrics as metrics
@@ -1259,7 +1264,7 @@ export const selectSnapshotCoverage = async (
       where metrics.venue = $1
       group by metrics.interval, best.as_of
       order by metrics.interval`,
-    [venue, algoVersion, scannerCompatibleAlgoVersions(algoVersion)],
+    [venue, algoVersion, scannerCompatibleAlgoVersions(algoVersion), inactiveAfterMs],
   );
   return (result.rows as Array<Record<string, unknown>>).map((row) => ({
     interval: String(row.interval),
@@ -1267,11 +1272,44 @@ export const selectSnapshotCoverage = async (
     asOf: row.as_of === null || row.as_of === undefined ? null : Number(row.as_of),
     atAsOf: Number(row.at_as_of),
     staleVersion: Number(row.stale_version),
+    inactive: Number(row.inactive ?? 0),
     oldestUpdate: row.oldest_update === null ? null : String(row.oldest_update),
     newestUpdate:
       row.newest_update === null || row.newest_update === undefined
         ? null
         : String(row.newest_update),
+  }));
+};
+
+export interface DailySession {
+  asOf: number;
+  symbols: number;
+}
+
+/**
+ * The three newest `1d` sessions at least `minRows` rows share, newest first, over every algo
+ * version. A session being folded in splits the rows between it and the one before, so the modal
+ * `as_of` alone cannot say whether the snapshot is current. `minRows` is
+ * `SCANNER_STALLED_SESSION_MIN_ROWS`: fewer rows on one `as_of` are listings that stopped.
+ */
+export const selectDailySessions = async (
+  db: DbQueryExecutor,
+  venue: Venue,
+  minRows: number,
+): Promise<DailySession[]> => {
+  const result = await db.query(
+    `select as_of, count(*)::int as symbols
+       from public.scanner_metrics
+      where venue = $1 and interval = '1d'
+      group by as_of
+     having count(*) >= $2
+      order by as_of desc
+      limit 3`,
+    [venue, minRows],
+  );
+  return (result.rows as Array<Record<string, unknown>>).map((row) => ({
+    asOf: Number(row.as_of),
+    symbols: Number(row.symbols),
   }));
 };
 
