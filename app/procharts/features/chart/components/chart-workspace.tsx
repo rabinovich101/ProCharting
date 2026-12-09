@@ -13924,11 +13924,22 @@ function ChartWorkspaceContent() {
     const drawingGesture = touchGestureRef.current;
     if (drawingGesture.mode === 'drawing') {
       const releasedTouch = event.changedTouches[0];
+      // A path finishes on a click at its last point, and the touch start has just placed one:
+      // a release that wobbled no further than that finish radius is still the same tap.
+      const canvasRect = event.currentTarget.getBoundingClientRect();
+      const isPathTapWobble =
+        pendingDrawingRef.current?.tool === 'path' &&
+        releasedTouch !== undefined &&
+        Math.hypot(
+          releasedTouch.clientX - canvasRect.left - drawingGesture.startX,
+          releasedTouch.clientY - canvasRect.top - drawingGesture.startY
+        ) <= DRAWING_HIT_TOLERANCE;
       // A finger that travelled drew a shape rather than tapping, so commit the anchor it
       // released on — the closing click of the mouse flow. Tools that own the whole drag
       // (measure, freehand, marquee zoom) already hold their own state and must not get one.
       if (
         drawingGesture.hasMoved &&
+        !isPathTapWobble &&
         releasedTouch &&
         pendingDrawingRef.current !== null &&
         freehandDrawingRef.current === null &&

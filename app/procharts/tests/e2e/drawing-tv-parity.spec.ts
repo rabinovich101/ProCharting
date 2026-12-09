@@ -564,3 +564,39 @@ test('paths saved before the change keep their arrow and the controls they use',
     'Visibility',
   ]);
 });
+
+test.describe('path on a touch screen', () => {
+  test.use({ hasTouch: true });
+
+  test('a tap whose finger wobbles places one point, and a tap on the last point finishes', async ({ page }) => {
+    const canvas = page.locator('canvas.chart-canvas').first();
+    const box = (await canvas.boundingBox())!;
+    const points = [
+      { x: box.x + box.width * 0.3, y: box.y + box.height * 0.6 },
+      { x: box.x + box.width * 0.45, y: box.y + box.height * 0.3 },
+      { x: box.x + box.width * 0.6, y: box.y + box.height * 0.5 },
+    ];
+    const client = await page.context().newCDPSession(page);
+    // A tap whose finger lifts 6px from where it landed: past the 5px touch-move threshold,
+    // inside the 8px radius that finishes a path. Chromium holds back touchmove inside its
+    // ~15px slop (iOS Safari does not), so the finger leaves the slop and comes back.
+    const wobblyTap = async (point: { x: number; y: number }) => {
+      await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: point.x, y: point.y }] });
+      await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: point.x + 20, y: point.y }] });
+      await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: point.x + 6, y: point.y }] });
+      await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      // Past the double-tap window, so each tap is a tap of its own.
+      await page.waitForTimeout(450);
+    };
+
+    await openPathTool(page);
+    for (const point of points) await wobblyTap(point);
+    await expect(canvas).toHaveAttribute('data-drawings-count', '0');
+    await expect(canvas).toHaveAttribute('data-active-drawing-tool', 'path');
+
+    await page.touchscreen.tap(points[2]!.x, points[2]!.y);
+    await expect(canvas).toHaveAttribute('data-drawings-count', '1');
+    await expect.poll(async () => (await readPaths(page))[0]?.anchors.length).toBe(3);
+    expectDistinctAnchors((await readPaths(page))[0]!.anchors);
+  });
+});

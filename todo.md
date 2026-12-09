@@ -21910,6 +21910,11 @@ Plan: `docs/plans/chart-top-layer-and-path-tool.md`, section "Task B". Branch
 - [x] Pixel harness after the change: only the `path` cell differs, in both variants.
 - [x] Visual comparison with the reference crops, Playwright and Selenium, light and dark, 1/2/4 px.
 - [x] Real-browser checks: RSI-pane path, undo/redo, reload, 4h timeframe, touch taps.
+- [x] Touch release replay (`handleTouchEnd`): the touch-move threshold is 5 px and the finish
+  radius 8 px, so a tap whose finger lifted 5 to 8 px from where it landed finished the path at
+  the release (before this change it appended a near-duplicate point). For a pending path a
+  release within `DRAWING_HIT_TOLERANCE` of the touch start is now the same tap and is not
+  replayed. New e2e case drives it with CDP touch events; it fails without the fix.
 - [x] `features/drawings.md` updated. `docs/architecture/chart-canvas.md` does not describe the
   path painter, so it is unchanged.
 
@@ -21918,7 +21923,8 @@ Review:
   16/16. `tsc --noEmit` clean. ESLint on the touched files: the one error is the pre-existing
   unused `SessionVolumeProfile` import (same at the base); the only new warnings are
   non-null assertions in the style of the surrounding code.
-- e2e: `drawing-tv-parity` 9/9 (6 new; all 6 fail at the base commit), `drawing-thickness` 3/3,
+- e2e: `drawing-tv-parity` 10/10 (7 new; the first 6 fail at the base commit, the touch-wobble
+  case fails without its fix), `drawing-thickness` 3/3,
   `drawing-timeframe-anchors` 1/1, `undo-redo` 11/11, `drawing-persistence` 16/16. The first four
   ran on a throwaway config on port 3199 because another session held 3100;
   `drawing-persistence` needs the 3100 origin and ran there.
@@ -21927,6 +21933,13 @@ Review:
   measured); 4px 27.8 px at 45.2; 1px 6.7 px; the same numbers in the dark theme. No fill
   between the wings. Selenium (live BTCUSDT, seeded path): 2px outer extent 13.9/14.0 px at
   about 45.5 degrees, 4px about 28 px; toolbar and dialog as TradingView's.
+- Selenium limits: it has no coordinate clicks or JS, so the path was seeded and selected through
+  the Object tree. "While drawing" was not reachable there (Playwright covered it). Its dark
+  capture is the selected 2px path only; the 1px and 4px captures came out light because the
+  theme did not survive the seed page's reload. The selected-state arrow was judged visually,
+  because the handle (same blue) skews the pixel trace; the idle and drawing states were measured.
+- Chromium holds back touchmove events inside its ~15 px touch slop, so the touch-wobble test
+  leaves the slop and comes back to 6 px. iOS Safari delivers small moves directly; no device run.
 - Found while testing: a click in the top-left legend area does not reach the canvas, so a path
   point placed there is lost. That is Task A (legend pointer pass-through), not changed here.
 - Not changed, shared by other tools: "Reset style" in the dialog's Template menu applies
