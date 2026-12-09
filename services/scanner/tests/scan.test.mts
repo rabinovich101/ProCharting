@@ -15,6 +15,7 @@ import {
 } from '../../../packages/scanner-core/src/index.ts';
 import {
   clearScannerRowCache,
+  loadBaseRowsCached,
   readWatermark,
   runScan,
   SCANNER_INACTIVE_AFTER_MS,
@@ -853,6 +854,73 @@ cacheTest('a fundamentals deletion is never patched over by a metrics delta', as
     ['MSFT'],
     'the pruned symbol no longer matches on fundamentals it does not have',
   );
+});
+
+cacheTest('a patch reads from the held stamp, so a row written between two refreshes is not skipped', async () => {
+  const db = fakeDb(state);
+  await runScan(db, query(), OPTIONS);
+  // Two batches land before the next refresh: AAPL at T2, MSFT at T3. The refresh sees only T3 as
+  // the current stamp; a delta from there would miss AAPL and still match the row count.
+  state.baseRows = state.baseRows.map((row) =>
+    row.symbol === 'AAPL'
+      ? { ...row, close: 222, updated_at: '2026-01-02T00:00:00.000Z' }
+      : { ...row, close: 333, updated_at: '2026-01-03T00:00:00.000Z' },
+  );
+  state.metricsWatermark = '2026-01-03T00:00:00.000Z';
+  const after = await runScan(db, query({ limit: 0 }), { ...OPTIONS, strict: true });
+  assert.equal(state.deltaLoads, 1, 'patched');
+  assert.deepEqual(
+    after.rows.map((row) => [row.symbol, row.price]).sort(),
+    [['AAPL', 222], ['MSFT', 333]],
+  );
+});
+
+cacheTest('a delete and an insert that keep the count are read in full, not patched', async () => {
+  const db = fakeDb(state);
+  await runScan(db, query(), OPTIONS);
+  // MSFT is deleted and NVDA inserted between refreshes: the count stays 2. A delta returns NVDA
+  // but can never return the deleted MSFT, so only the merged size shows the held set is wrong.
+  state.baseRows = [
+    state.baseRows[0]!,
+    baseRow('NVDA', { updated_at: '2026-01-02T00:00:00.000Z' }),
+  ];
+  state.metricsWatermark = '2026-01-02T00:00:00.000Z';
+  const after = await runScan(db, query({ limit: 0 }), { ...OPTIONS, strict: true });
+  assert.equal(state.deltaLoads, 1, 'the delta was tried');
+  assert.equal(state.baseLoads - state.deltaLoads, 2, 'then the snapshot was read in full');
+  assert.deepEqual(after.rows.map((row) => row.symbol).sort(), ['AAPL', 'NVDA']);
+});
+
+test('by source: a refresh that fails after patching leaves the held entry as it was', async () => {
+  const db = fakeDb(state);
+  await runScan(db, query(), OPTIONS);
+  // The entry a concurrent scan would be answered from, the same object the cache holds.
+  const held = await loadBaseRowsCached(db, 'stocks', false);
+  const snapshot = (entry: typeof held) => ({
+    metrics: [...(entry.metricsRows ?? new Map()).values()].map((row) => [row.symbol, row.price, row.algoVersion]),
+    rows: entry.rows.map((row) => [row.symbol, row.price]),
+    upgrading: entry.upgrading,
+    upgradingSymbols: [...entry.upgradingSymbols],
+  });
+  const before = snapshot(held);
+  assert.deepEqual(before.upgradingSymbols, []);
+
+  // One refresh patches MSFT (rewritten at an older version, so it joins the upgrading set) and
+  // then fails on the fundamentals read that the same refresh needs.
+  state.baseRows = state.baseRows.map((row) =>
+    row.symbol === 'MSFT'
+      ? { ...row, close: 555, algo_version: 'scanner-v4', updated_at: '2026-01-02T00:00:00.000Z' }
+      : row,
+  );
+  state.metricsWatermark = '2026-01-02T00:00:00.000Z';
+  state.fundamentalsWatermark = '2026-01-02T00:00:00.000Z';
+  state.failFundamentalsLoad = new Error('fundamentals read failed');
+  await assert.rejects(
+    () => runScan(db, query(), { ...OPTIONS, strict: true }),
+    /fundamentals read failed/,
+  );
+  assert.equal(state.deltaLoads, 1, 'the patch ran before the failure');
+  assert.deepEqual(snapshot(held), before);
 });
 
 /** Base-row statements issued so far, by kind. */
