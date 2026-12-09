@@ -21710,3 +21710,82 @@ snapshot row: 1,180 full reads in 3.4 days on 2026-12-08.
   drive the cached path without `runScan`'s other tables.
 - No algo-version bump, no migration. Rollback: `SCANNER_BASE_ROWS_BY_SOURCE=0` in `app.env`, then
   recreate the scanner container. Remove the joined path and the shadow after a clean week.
+
+# Fetch-window recent index swap, migration 060 (2026-12-08)
+
+Target 1, step 1a of the lake-writes plan. `market_fetch_windows` takes about 100k receipts a day,
+and `market_fetch_windows_provider_recent_idx` (007, 472 MB in production) took an entry for each.
+The only reader that needs `fetched_at` order is `findRecentEmptyWindowCoveringEnd`, whose
+predicate carries `bars = 0`. Step 1b (retention) is a separate task.
+
+- [x] `infra/supabase/migrations/060_market_fetch_windows_empty_recent_idx.sql`: the plan's SQL
+  as written. Pre-market-data phase, no transaction, `set lock_timeout = 0`, a guard that drops an
+  invalid leftover of the new index, `create index concurrently if not exists` for the partial
+  index, `drop index concurrently if exists` for the old one.
+- [x] Runner check: `apply_migrations` runs each file as `psql -c "set lock_timeout = ..." -f -`,
+  so the file's own `set lock_timeout = 0` applies to its statements. `supabase-migrations.test.sh`
+  lists only its SQL test files, not migrations: no change.
+- [x] `candle-read-plans-postgres.test.mts`: 060 added to the fixture, applied statement by
+  statement as `psql` sends it; catalog assertion and plan assertion for
+  `findRecentEmptyWindowCoveringEnd`.
+- [x] Migration applied twice on a disposable Postgres 15 with 001 to 058 applied.
+- [x] Docs: `market-data-lake.md`, Schema.
+
+## Review
+
+- No application code changed. `services/market-data/src/db.ts` is untouched; the reader's
+  predicate already matches the partial index. The two claim indexes are untouched.
+- Test: two new subtests in the existing candle read plans test. The catalog subtest asserts that
+  `market_fetch_windows_empty_recent_idx` exists with a definition ending `WHERE (bars = 0)` and
+  that `market_fetch_windows_provider_recent_idx` is gone. The plan subtest seeds 500 series of 100
+  windows (every 50th window empty, 2%), analyzes only `market_fetch_windows` (the candle subtests
+  need `market_candles` left unanalyzed), calls the reader, and asserts that its captured statement
+  plans with no `Seq Scan` on `market_fetch_windows` and on `market_fetch_windows_empty_recent_idx`.
+  The second check is from the brief; the plan asks only for the first. Both hold on Postgres 15
+  and 17.
+- Red: without 060 in the fixture, on Postgres 15 and 17 both new subtests failed. The catalog
+  subtest listed `provider_pk, provider_recent_idx, active_claim_idx, live_claim_idx`; the plan
+  subtest found the reader on `market_fetch_windows_provider_pk` (not on the old recent index, at
+  this fixture's size). Green: with 060, all 6 subtests pass on both versions. Full market-data
+  `npm test` with the plans database on Postgres 17 (CI's version): 609 pass, 0 fail, 8 skipped
+  (other Postgres suites without their database); `npm run build` passes.
+- Migration check, Postgres 15 on tmpfs, fresh database with roles `anon`, `authenticated`,
+  `service_role` and a stub `auth` schema: 001 to 058 applied in order, each as
+  `psql -X -v ON_ERROR_STOP=1 -c "set lock_timeout = '5s'" -f <file>`, none failed. 059 is not on
+  `main` (open PR #767) and was not applied. Then 060 twice: run 1 created the partial index
+  (valid) and dropped the old one; run 2 printed only the two `skipping` notices, exit 0. Replay:
+  007 recreated the old index, 060 dropped it again. Guard: with the new index marked invalid in
+  `pg_index`, 060 printed `dropped an invalid market_fetch_windows_empty_recent_idx` and rebuilt it
+  valid.
+- Rollback, by hand: `create index concurrently if not exists market_fetch_windows_provider_recent_idx on public.market_fetch_windows (venue, symbol, interval, provider, fetched_at desc);`
+- After the deploy: the plan's section 8 queries (`pg_stat_statements` for the receipt upsert,
+  queryid 9091617631174264157, reads and dirtied blocks per call as deltas over a day; index sizes
+  and scans from `pg_stat_user_indexes`; heap size and rows).
+
+## Rework (2026-12-09): add the partial index, keep the full one, renumber to 063
+
+Parent order after the gate measurement: the 1 h cooldown reader `wasWindowFetchedRecently`
+(`gapfill.ts`) plans on `market_fetch_windows_provider_recent_idx` at 4 buffers on production's
+heaviest series; its primary-key fallback costs about 3,190. The drop waits for the purge of
+receipts past retention, which the owner has not approved. Only 15,955 rows have `bars = 0`, so
+the partial index alone is small and stays cached.
+
+- [x] Merged `origin/main` (0f0abb9e); `todo.md` conflict resolved with main's entries first.
+- [x] Renamed the migration to `063_market_fetch_windows_empty_recent_idx.sql` (061 and 062 are
+  applied on production; a lower number would make the runner replay both). Removed the
+  `drop index concurrently` of the full index; kept the guard and the concurrent create. New
+  header comment says the drop is a later migration.
+- [x] `candle-read-plans-postgres.test.mts`: fixture reads 063; the catalog subtest expects both
+  indexes; new subtest: `wasWindowFetchedRecently` with the 1 h cooldown plans on
+  `market_fetch_windows_provider_recent_idx` or the primary key, with no `Seq Scan`.
+- [x] `market-data-lake.md` (Schema) rewritten for 063 and the deferred drop. No other reference
+  to `060_` in the repository; `supabase-migration-runner.test.sh` counts pre-market-data files
+  itself and needs no change.
+
+Review: candle read plans test 8/8 pass on Postgres 15 and 17 (tmpfs). Full market-data
+`npm test` with the plans database on Postgres 17: 619 tests, 610 pass, 0 fail, 9 skipped (other
+Postgres suites without their database); `npm run build` passes.
+`scripts/tests/supabase-migration-runner.test.sh` passes; it applies every pre-market-data file to
+a fresh database and replays them all with `PROCHARTS_MIGRATION_FORCE=1`, so 063 ran twice there
+(the second run printed `already exists, skipping`). The earlier 060 review above describes the
+superseded version that also dropped the full index.
