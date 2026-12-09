@@ -21790,6 +21790,44 @@ a fresh database and replays them all with `PROCHARTS_MIGRATION_FORCE=1`, so 063
 (the second run printed `already exists, skipping`). The earlier 060 review above describes the
 superseded version that also dropped the full index.
 
+# Scanner `/coverage`: inactive rows and the newest daily sessions (2026-12-09)
+
+The health collector cannot judge the daily snapshot from the modal `as_of` alone: listings that
+stopped more than 14 days ago count against its threshold, and while a new session is folded in
+the rows split between two sessions. Two additive fields give it what it needs.
+
+- [x] `selectSnapshotCoverage` (`services/scanner/src/db.ts`) takes `inactiveAfterMs` and returns
+  `inactive` per interval: rows with `as_of < best.as_of - inactiveAfterMs`, zero when `best.as_of`
+  is null. The one caller (`server.ts`) passes `SCANNER_INACTIVE_AFTER_MS`.
+- [x] New `selectDailySessions(db, venue, minRows)`: the three newest `1d` `as_of` values at least
+  `minRows` rows share, newest first, every algo version. `server.ts` passes
+  `SCANNER_STALLED_SESSION_MIN_ROWS` and returns it as top-level `dailySessions`.
+- [x] Both statements run on the first read's lease and read-only transaction, under
+  `COVERAGE_STATEMENT_TIMEOUT_MS`; the second does not start once the client has left.
+- [x] Ready-marker identity (row count, `newestUpdate`) unchanged.
+- [x] Tests: `ready-marker-tally-postgres.test.mts` (inactive boundary, daily sessions),
+  `server.test.mts` (response fields, statement placement and parameters).
+- [x] Docs: `docs/architecture/scanner-engine.md` (`/coverage` bounded reads, per-set report).
+
+## Review
+
+- Same lease, not a fifth read: `handleCoverage`'s first `read` callback runs
+  `selectSnapshotCoverage` then `selectDailySessions` on one client inside its `begin read only` /
+  `set local statement_timeout` transaction, with `clientDisconnect.signal.throwIfAborted()`
+  between them. A probe still takes four leases; the existing four-lease and abandon tests pass
+  unchanged. Cost: the timeout is per statement, so that one lease can hold its connection for up
+  to 16 s instead of 8 s (stated in `scanner-engine.md`).
+- Additive only: `coverage[]` gains `inactive`; the body gains `dailySessions`. No migration, no
+  `SCANNER_ALGO_VERSION` change. `db.ts` does not import `scan.ts`; the thresholds are arguments.
+- Tests: `services/scanner` `npm test`: 1040 tests, 1004 pass, 0 fail, 36 skipped (Postgres suites
+  without a database). `ready-marker-tally-postgres.test.mts` on Postgres 15 (tmpfs): 12/12 pass,
+  3 new: a row exactly 14 days before the session is active and one 1 ms older is inactive; an
+  interval with only an old algo version has `asOf` null and `inactive` 0; groups of 100/100/99/100
+  plus 150 on an old version return the newest three qualifying sessions (99 left out), another
+  venue's and another interval's rows are not counted, no `1d` rows returns `[]`.
+  `server.test.mts`: 33/33 (1 new). The other real-Postgres suites that start the server
+  (`database-pools`, `financials-refresh-postgres`, `snapshot-calculation-pool`): 82/82. `tsc --noEmit` passes. `ARCHITECTURE.md` index line still holds.
+
 # Snapshot route: bounded Yahoo attempts and retry (2026-12-09)
 
 ## Ask
