@@ -292,12 +292,27 @@ test('the workflow runs the guard first and gates the refresh job on its answer'
   assert.match(guard, /\|\| \{\n.*::warning::.*\n.*echo 'run=true' >> "\$GITHUB_OUTPUT"/);
   assert.match(
     workflow,
-    /\n {2}daily-tail:\n(?: {4}#.*\n)* {4}name: .+\n {4}needs: session-guard\n {4}if: needs\.session-guard\.outputs\.run == 'true'\n/,
+    /\n {2}daily-tail:\n(?: {4}#.*\n)* {4}name: .+\n {4}needs: session-guard\n(?: {4}#.*\n)* {4}if: needs\.session-guard\.outputs\.run != 'false'\n/,
   );
   assert.match(
     workflow,
     /\n {6}force:\n {8}description: .+\n {8}type: boolean\n {8}default: false\n/,
   );
+});
+
+// Only an explicit `run=false` may skip the refresh. A guard step that exits 0 without writing its
+// outputs leaves `run` empty; skipping then would end the run `success` with nothing refreshed,
+// and the retry workflow would never fire.
+test('the refresh runs unless the guard explicitly answered false', async () => {
+  const workflow = await readWorkflow();
+  const condition = jobText(workflow, 'daily-tail').match(/\n {4}if: (.+)\n/)?.[1];
+  const parsed = condition?.match(/^needs\.session-guard\.outputs\.run (==|!=) '([a-z]*)'$/);
+  assert.ok(parsed, `unexpected daily-tail condition: ${condition}`);
+  const [, operator, literal] = parsed;
+  const refreshes = (output) => (operator === '==' ? output === literal : output !== literal);
+  assert.equal(refreshes('true'), true);
+  assert.equal(refreshes('false'), false);
+  assert.equal(refreshes(''), true, 'an empty output must refresh');
 });
 
 test('on any ref but main nothing from the branch runs before Require main refuses it', async () => {

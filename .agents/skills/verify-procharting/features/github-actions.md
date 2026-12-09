@@ -180,12 +180,17 @@ Entry points: `infra/github-runner/procharts-ci-daily-tail-dispatch.{service,tim
    and a settled-only one only later settled-only runs, a failed or guard-skipped refresh never
    counting, the missing-dispatch warning on a `schedule` run, unreadable run or jobs lists
    refreshing, the run-list and jobs requests, and the workflow text: `Require main` first in
-   both jobs with nothing from the repository before it, `daily-tail` needing `session-guard`,
+   both jobs with nothing from the repository before it, `daily-tail` needing `session-guard`
+   and running unless the guard answered `run=false` (an empty output refreshes),
    the refresh job's two names matching the guard's constants, `TO` and the audit threshold.
    On 2026-12-09 each of 8 mutations of the guard (settled counted as full, bound at the open,
    a renamed job, own run counted, completed-status filter dropped, any non-failure counted,
-   settlement at 16:00, refused read accepted) and 2 of the workflow (Checkout before `Require
-   main`, `needs` dropped) failed it.
+   settlement at 16:00, refused read accepted) and 3 of the workflow (Checkout before `Require
+   main`, `needs` dropped, gate back to `== 'true'`) failed it. Run the guard as the workflow does,
+   from the repository root with no token: `GITHUB_OUTPUT=$(mktemp) GITHUB_EVENT_NAME=schedule
+   node scripts/market-data-daily-tail-guard.mjs`, then read the file: it must hold a `run=` and a
+   `to=` line. Production's runner has Node 18.19.1; on 2026-12-09 this passed under 18.19.1 and
+   22.22.
    `services/market-data`: `node --experimental-strip-types --test tests/stocks-upstream.test.mts`
    ("a daily persistence fetch ending 1 ms before today's open stores no forming bar"; moving the
    range check to `endTime + 1` fails it), `tests/backfill-runner.test.mts` (`TO` reaches every

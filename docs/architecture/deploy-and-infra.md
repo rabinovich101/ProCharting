@@ -359,7 +359,10 @@ with `actions: read` and decides whether `daily-tail` runs, and up to when:
 - The dispatch input `force` refreshes up to now, bypassing both. A run list or jobs list GitHub
   will not return, or a guard that cannot run, refreshes with a warning: a duplicate refresh costs
   less than a lost session. (A guard that cannot run at all outputs no bound, so that run fetches
-  up to now.)
+  up to now.) `daily-tail` runs unless the guard answered `run=false`
+  (`needs.session-guard.outputs.run != 'false'`): a guard step that exits 0 without writing its
+  outputs refreshes instead of ending the run `success` with nothing refreshed, which the retry
+  would never see. A failed guard job still skips `daily-tail` through the implicit `success()`.
 - A skip leaves `daily-tail` skipped and the run `success`, so nothing re-runs it.
 - On any ref but `main`, `Require main` is the first step of `session-guard` and `daily-tail`
   needs `session-guard`, so nothing from the branch runs beyond the refusal

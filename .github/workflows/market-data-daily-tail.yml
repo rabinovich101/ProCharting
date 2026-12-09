@@ -77,7 +77,10 @@ jobs:
     # FULL_REFRESH_JOB and SETTLED_REFRESH_JOB in scripts/market-data-daily-tail-guard.mjs.
     name: ${{ needs.session-guard.outputs.to != '' && 'Refresh settled 1D candles' || 'Refresh 1D candles' }}
     needs: session-guard
-    if: needs.session-guard.outputs.run == 'true'
+    # Only an explicit run=false skips. An empty output (a guard that exited 0 without writing it)
+    # refreshes; a failed guard job (Require main on another ref) still skips through the implicit
+    # success().
+    if: needs.session-guard.outputs.run != 'false'
     runs-on: [self-hosted, procharts-vm]
     timeout-minutes: 360
 

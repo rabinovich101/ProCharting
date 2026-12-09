@@ -22058,6 +22058,11 @@ and a failed run never counts as the session's success.
 - [x] Guard fix found while doing follow-up 1: a run the guard skipped concludes `success`, so the
   first version counted it as "already refreshed". The guard now reads each earlier run's jobs
   and counts only a refresh job that concluded `success`.
+- [x] Parent review: `daily-tail` runs unless the guard answered `run=false`
+  (`!= 'false'`, was `== 'true'`), so a guard that exits 0 without writing outputs refreshes
+  instead of silently skipping. Test asserts the empty-output case; reverting the gate fails it.
+  Guard run as a CLI from the repository root with no token under Node 18.19.1 (production's)
+  and 22.22: both write `run=` and `to=`.
 - [ ] Merge `origin/main` once #785 lands; update `market-data-daily-tail-retry.test.mjs`'s step
   list for the new job
 - [ ] PR, green CI, report the PR link (the parent session merges)
@@ -22130,8 +22135,14 @@ Changes the parent session made to the design before implementation:
   and the installer refuses without a token file. Without it, the schedule runs as today, except
   that runs starting inside the New York session store no forming stock bars.
 - **Tests.**
-  - `node --test scripts/tests/market-data-daily-tail-guard.test.mjs`: 16/16. 8 guard mutations
-    and 2 workflow mutations (Checkout before `Require main`, `needs` dropped) each failed it.
+  - `node --test scripts/tests/market-data-daily-tail-guard.test.mjs`: 17/17 under Node 22.22
+    and 18.19.1. 8 guard mutations and 3 workflow mutations (Checkout before `Require main`,
+    `needs` dropped, the gate back to `== 'true'`) each failed it.
+  - The guard CLI, run as the workflow runs it (repository root, `GITHUB_OUTPUT` a temp file),
+    wrote `run=true` and `to=<bound>` with no token on Node 18.19.1 and 22.22, and `run=true`
+    and an empty `to=` with `FORCE=true`. With a token on Node 18.19.1 it read the real run list
+    and warned that no dispatch had arrived since 2026-12-08 21:30Z (true: only a failed
+    schedule run since).
   - `bash scripts/tests/github-runner-scanner-dispatch.test.sh` passes on macOS (systemd part
     skipped) and in an Ubuntu 24.04 container with systemd 255:
     - `systemd-analyze verify` is clean for all four units.
