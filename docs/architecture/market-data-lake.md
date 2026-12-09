@@ -802,6 +802,25 @@ Release steps: [deploy-and-infra.md](deploy-and-infra.md#release-sequence); host
   `maintenance_work_mem` it needs about ten index passes of about two hours each, and the daily
   06:00 UTC reboot interrupts it; autovacuum restarts it and skips pages already all-visible.
   Regression: `scripts/tests/lake-vacuum.test.sh`.
+- `market_fetch_windows` retention. Every reader bounds `fetched_at` (10 s and 30 s for live
+  identities, 1 h for a receipt with bars, 30 days for an empty one in the backfill CLI), yet every
+  receipt was kept: 5.2M rows, 504 MB heap, 894 MB of indexes, about 100k new rows a day.
+  `pruneFetchWindows` (`services/market-data/src/db.ts`) deletes, by `ctid`, at most a given number
+  of rows that hold no claim and whose `fetched_at` is older than the retention for their kind; a
+  claim or receipt that updates a selected row first gives it a new `ctid`, so the delete skips
+  it. The data-quality worker runs it once a day under the `fetch-window-retention` lease, 50,000
+  rows per run, only when `DATA_QUALITY_FETCH_WINDOW_RETENTION_DAYS` is above `0` (default `0`:
+  not started). `DATA_QUALITY_FETCH_WINDOW_EMPTY_RETENTION_DAYS` (default 31) must be at least 31
+  while it is on, or the service refuses to start. A pruned identity row is recreated by the next
+  claim or receipt. This supersedes the no-DELETE stance in 016's comment: the services connect as
+  `postgres`, which owns the table, so no grant is involved. The backlog is removed once by the
+  owner with `infra/supabase/scripts/market-fetch-windows-purge.sql` (the same rule in 2000-page
+  ranges, one transaction each) followed by `vacuum (full)`
+  ([infra/supabase/README.md](../../infra/supabase/README.md#operate)). Old receipts read by the
+  `docs/runbooks/yahoo-1wk-year-start-*.sql` queries go with them. Regressions:
+  `services/market-data/tests/fetch-window-retention-postgres.test.mts`,
+  `services/data-quality/tests/fetch-window-retention.test.mts`,
+  `scripts/tests/market-fetch-windows-purge.test.sh`.
 
 ## Known gaps and open items
 
