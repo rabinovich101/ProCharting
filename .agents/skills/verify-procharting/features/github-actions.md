@@ -174,15 +174,23 @@ Entry points: `infra/github-runner/procharts-ci-daily-tail-dispatch.{service,tim
 **Actions -> Maintain Daily Market Data** runs with event `workflow_dispatch`.
 
 1. Run `node --test scripts/tests/market-data-daily-tail-guard.test.mjs`. It covers the latest
-   weekday 21:30 UTC tick, the 09:30-16:15 New York window in EST and EDT, a skip while the
-   session is open and `force` overriding it, a skip after another run's success since the tick,
-   an earlier failure or the same run id (the retry) still refreshing, the missing-dispatch
-   warning on a `schedule` run, an unreadable or refused run list refreshing, the run-list
-   request, and the workflow text (guard job first, `actions: read`, fail-open, `daily-tail`
-   gated on `needs.session-guard.outputs.run == 'true'`, the `force` input). On 2026-12-09
-   each of 7 mutations (settlement at 16:00, own run counted, tick window widened, any
-   conclusion counted, warning on every event, Saturday as a tick day, refused read accepted)
-   failed it.
+   weekday 21:30 UTC tick, the 09:30-16:15 New York window and the settled bound (1 ms before
+   09:30 New York) in EST, EDT and the days after each change, a settled-only run while the
+   session is open and `force` refreshing up to now, a full refresh satisfying every later run
+   and a settled-only one only later settled-only runs, a failed or guard-skipped refresh never
+   counting, the missing-dispatch warning on a `schedule` run, unreadable run or jobs lists
+   refreshing, the run-list and jobs requests, and the workflow text: `Require main` first in
+   both jobs with nothing from the repository before it, `daily-tail` needing `session-guard`,
+   the refresh job's two names matching the guard's constants, `TO` and the audit threshold.
+   On 2026-12-09 each of 8 mutations of the guard (settled counted as full, bound at the open,
+   a renamed job, own run counted, completed-status filter dropped, any non-failure counted,
+   settlement at 16:00, refused read accepted) and 2 of the workflow (Checkout before `Require
+   main`, `needs` dropped) failed it.
+   `services/market-data`: `node --experimental-strip-types --test tests/stocks-upstream.test.mts`
+   ("a daily persistence fetch ending 1 ms before today's open stores no forming bar"; moving the
+   range check to `endTime + 1` fails it), `tests/backfill-runner.test.mts` (`TO` reaches every
+   interval as `--to`, and a malformed `TO` stops before Docker) and `tests/backfill.test.mts`
+   (`parseArgs` reads the ISO bound).
 2. Run `bash scripts/tests/github-runner-scanner-dispatch.test.sh`. It checks the daily-tail
    request (`{"ref":"main"}` to `market-data-daily-tail.yml/dispatches`), the allowlist refusing
    any other workflow, `OnCalendar=Mon..Fri *-*-* 21:30:00 UTC` against the workflow's cron,
@@ -199,8 +207,11 @@ Entry points: `infra/github-runner/procharts-ci-daily-tail-dispatch.{service,tim
    refresh. Run <id> (workflow_dispatch) already refreshed since ...` with `Refresh 1D candles`
    skipped and the run `success`.
 5. Without the timer, a `schedule` run's `Check the session` log starts with `::warning::No
-   workflow_dispatch run since`; one created between 14:30 and 21:15 UTC (13:30-20:15 in EDT)
-   logs `Skipping the refresh. The New York session is open`.
+   workflow_dispatch run since`. One that starts between 14:30 and 21:15 UTC (13:30-20:15 in EDT)
+   logs `The New York session is open (09:30-16:15), so this refreshes the settled sessions only,
+   up to <date>T14:29:59.999Z`, its refresh job is named `Refresh settled 1D candles`, and the
+   `daily tail — stocks` group logs `[us-backfill] fetch window ends at <that time>`. Read the newest 1d row of a
+   stock nobody viewed: it is the previous session, never today's.
 
 ## Workflow health reporter: action policy and delivery retries
 

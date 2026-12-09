@@ -330,25 +330,47 @@ replaced outright by the next write (`db.ts:381`, `:428-446`). The bar settles a
 21:15 UTC in EST and 20:15 UTC in EDT.
 
 A `session-guard` job (`scripts/market-data-daily-tail-guard.mjs`) runs first on `procharts-vm`
-with `actions: read` and decides whether `daily-tail` runs:
+with `actions: read` and decides whether `daily-tail` runs, and up to when:
 
 - While the New York session is open (weekdays 09:30 to 16:15 `America/New_York`; holidays count
-  as open days) it skips. The next 21:30 dispatch refreshes the settled session.
-- When another run of this workflow on `main` (a different run id) concluded `success` since the
-  latest weekday 21:30 UTC tick, it skips. A failed run does not count, and `Retry Daily Market
-  Data` re-runs the same run id, so the retry always refreshes. A re-run of failed jobs keeps the
-  guard job's first answer.
+  as open days) the run refreshes the settled sessions only. The guard outputs `to` = 1 ms before
+  today's 09:30 New York open; `daily-tail` passes it as `TO` to `backfill-us-market.sh`, which
+  passes `--to` to `backfill.ts` (`parseArgs`, `backfill.ts:171`). The Yahoo fetch keeps keys up
+  to and including its end (`stocks.ts:2688`) and today's stock key is the open itself, hence the
+  1 ms. `stocks-upstream.test.mts` ("a daily persistence fetch ending 1 ms before today's open
+  stores no forming bar") proves it with a Yahoo response that carries today's live row. The job
+  is then named `Refresh settled 1D candles`, and its bellwether audit uses
+  `AUDIT_MAX_SESSIONS_BEHIND=2`, because a bellwether a user viewed already holds today's forming
+  bar.
+  - Forex, commodities and bonds are Yahoo only, and their daily keys fall before 09:30 New York,
+    so the bound does not drop their forming row. They store it as every run does today: both
+    markets are still trading at 21:30 UTC.
+  - A stock that already holds today's forming bar (a user viewed it) is past the bound, so the
+    settled-only run leaves it alone (`backfill.ts:355`); the next full run refreshes it.
+- It skips when another run's refresh job succeeded since the latest weekday 21:30 UTC tick. The
+  guard reads each earlier run's jobs (`/actions/runs/{id}/jobs`) and tells the two refreshes
+  apart by job name: `Refresh 1D candles` (full) satisfies every later run; `Refresh settled 1D
+  candles` satisfies only a later settled-only run, because it did not fetch today's session. A
+  run the guard skipped concludes `success` with its refresh job skipped, so it never counts, and
+  neither does a failed refresh. `Retry Daily Market Data` re-runs the same run id, which the
+  guard excludes, and a re-run of failed jobs keeps the guard job's first answer.
 - A `schedule` run that finds no `workflow_dispatch` run since that tick refreshes and prints a
   `::warning::` that the VM 104 dispatch did not arrive.
-- The dispatch input `force` bypasses both skips. A run list GitHub will not return, or a guard
-  that cannot run, refreshes with a warning: a duplicate refresh costs less than a lost session.
+- The dispatch input `force` refreshes up to now, bypassing both. A run list or jobs list GitHub
+  will not return, or a guard that cannot run, refreshes with a warning: a duplicate refresh costs
+  less than a lost session. (A guard that cannot run at all outputs no bound, so that run fetches
+  up to now.)
 - A skip leaves `daily-tail` skipped and the run `success`, so nothing re-runs it.
+- On any ref but `main`, `Require main` is the first step of `session-guard` and `daily-tail`
+  needs `session-guard`, so nothing from the branch runs beyond the refusal
+  (`market-data-daily-tail-guard.test.mjs` pins the order). Once #785 is on `main`, a refused
+  branch dispatch is re-run once by `Retry Daily Market Data`, so it shows two failed attempts.
 
 Limits:
 
 - With the token missing, expired or revoked, or VM 104 down, the dispatch never arrives and the
-  refresh starts as late as before; the guard only drops the late runs that fall inside the
-  session. Nothing alerts at once: the warning sits in the late run, and `/admin/health` shows a
+  refresh starts as late as before; the guard only bounds the late runs that fall inside the
+  session to the settled sessions. Nothing alerts at once: the warning sits in the late run, and `/admin/health` shows a
   stale daily session through the scanner coverage check.
 - GitHub's handling of `workflow_dispatch` events under load is unmeasured here: before this, the
   repository had 3 dispatch runs in total, all manual.

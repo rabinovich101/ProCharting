@@ -21998,6 +21998,14 @@ and a failed run never counts as the session's success.
 - [x] Docs: deploy-and-infra.md ("Daily tail dispatch"), market-data-lake.md,
   infra/github-runner/README.md ("Workflow dispatch timers", owner steps), ARCHITECTURE.md index,
   verify-procharting github-actions feature map
+- [x] Parent follow-up 1: while the session is open, refresh the settled sessions only. The end
+  bound needed only `TO` passed through `backfill-us-market.sh` as the existing `--to`; proven by
+  a test (below). The guard tells a settled-only refresh from a full one by the refresh job's name.
+- [x] Parent follow-up 2: test that on any ref but main nothing runs before `Require main`; PR
+  note on the retry's second failed attempt
+- [x] Guard fix found while doing follow-up 1: a run the guard skipped concludes `success`, so the
+  first version counted it as "already refreshed". The guard now reads each earlier run's jobs
+  and counts only a refresh job that concluded `success`.
 - [ ] Merge `origin/main` once #785 lands; update `market-data-daily-tail-retry.test.mjs`'s step
   list for the new job
 - [ ] PR, green CI, report the PR link (the parent session merges)
@@ -22017,8 +22025,8 @@ Changes the parent session made to the design before implementation:
 - `systemctl list-timers 'procharts-ci-*'` on VM 104 lists the daily-tail timer for 21:30 UTC.
 - `gh run list --workflow market-data-daily-tail.yml --limit 3 --json event,createdAt,startedAt`
   shows a `workflow_dispatch` run created within a minute or two of 21:30Z.
-- That run's `Check the session` job logs `Refreshing.` with no warning, and the refresh ends
-  before 06:00Z with its audit step passing.
+- That run's `Check the session` job logs `Refreshing up to now.` with no warning, its refresh job
+  is `Refresh 1D candles`, and it ends before 06:00Z with its audit step passing.
 - The late scheduled run, when it arrives, logs `Skipping the refresh. Run <id>
   (workflow_dispatch) already refreshed since ...`, `Refresh 1D candles` is skipped and the run
   concludes `success`; `Retry Daily Market Data` does not start a job for it.
@@ -22026,32 +22034,67 @@ Changes the parent session made to the design before implementation:
   session that just ended, since the Yahoo gap after 00:00Z is documented only for stocks.
 - `/admin/health` shows the run's `ci` event.
 - Before the token is installed: a scheduled run's `Check the session` job prints the
-  missing-dispatch warning, or skips if it was created while the New York session was open.
+  missing-dispatch warning. One that starts while the New York session is open runs as `Refresh
+  settled 1D candles`, logs `[us-backfill] fetch window ends at <date>T14:29:59.999Z` in each
+  venue group, and afterwards a stock nobody viewed has the previous session as its newest 1d
+  row, not today's.
 
 ## Review
 
 - **What changed.** A timer on VM 104 dispatches `market-data-daily-tail.yml` at 21:30 UTC on
   weekdays with the scanner dispatch's script and token. A new `session-guard` job decides
-  whether the refresh runs. The schedule stays as the fallback. Nothing else in the refresh job
-  changed.
-- **Guard decisions, in order:** `force` refreshes; New York session open (weekdays
-  09:30-16:15) skips; unreadable run list refreshes with a warning; another run's `success` since
-  the latest weekday 21:30 UTC tick skips; a `schedule` run with no `workflow_dispatch` since that
-  tick refreshes with a warning; otherwise it refreshes. A guard that cannot run at all refreshes
-  with a warning. A re-run of failed jobs reuses the guard job's first answer, so the retry after
-  the 06:00 reboot refreshes even if it starts late.
+  whether the refresh runs and up to when. The schedule stays as the fallback.
+- **Guard decisions, in order:**
+  - `force` refreshes up to now.
+  - The New York session is open (weekdays 09:30-16:15): the refresh runs settled-only, with
+    `TO` = 1 ms before today's 09:30 New York open.
+  - The run list or a jobs list can't be read: refresh with a warning.
+  - Another run's refresh job succeeded since the latest weekday 21:30 UTC tick: skip. A full
+    refresh satisfies any later run; a settled-only one satisfies only a later settled-only run.
+  - A `schedule` run with no `workflow_dispatch` since that tick: refresh with a warning.
+  - Otherwise: refresh up to now.
+
+  A guard that cannot run at all refreshes up to now with a warning. A re-run of failed jobs
+  reuses the guard job's first answer.
+- **Bounded run, end to end.** `backfill.ts` already took `--to` (`backfill.ts:171`). The only new
+  plumbing is `TO` in `backfill-us-market.sh`, validated as an ISO UTC time and passed as
+  `--to`. The bound is 1 ms early because the Yahoo fetch keeps keys up to and including its end
+  (`stocks.ts:2688`) and today's stock key is the 09:30 open. The proof is a test in
+  `stocks-upstream.test.mts`, with a Yahoo response carrying today's live row stamped with the
+  quote clock:
+  - Unbounded, it returns yesterday and today.
+  - Bounded at open minus 1 ms, only yesterday, as SIP's bar.
+  - Bounded at the open, it keeps today.
+
+  Moving the range check to `endTime + 1` fails it. The settled-only run's audit uses
+  `AUDIT_MAX_SESSIONS_BEHIND=2`: with 1 it would fail whenever a viewed bellwether held today's
+  forming bar, and the retry would repeat the 2.5 h run.
+- **Forex, commodities, bonds.** These are Yahoo only, and their daily keys fall before 09:30
+  New York, so the bound does not drop their forming rows. They store them as every run does
+  today, including the 21:30 UTC one, since both markets are still trading then.
+- **Settled-only gap.** A stock that already holds today's forming bar (someone viewed it) is past
+  the bound, so `backfill.ts:355` skips it. The next full run refreshes it.
 - **Safe without the token.** Nothing is installed on VM 104 until the owner runs the installer,
-  and the installer refuses without a token file. Without it, the schedule runs as today, minus
-  the runs that start inside the New York session.
-- **Tests.** `node --test scripts/tests/market-data-daily-tail-guard.test.mjs`: 13/13; 7 mutations
-  of the guard each failed it. `bash scripts/tests/github-runner-scanner-dispatch.test.sh`: pass
-  on macOS (systemd part skipped) and in an Ubuntu 24.04 container with systemd 255
-  (`systemd-analyze verify` of all four units clean; `systemd-analyze calendar` gives Mon, Tue,
-  Wed 21:30 UTC after a Friday 22:00 base); 6 mutations each failed it.
-  `scanner-availability-monitor.test.mjs` 17/17 after its README anchor text changed. The workflow
-  parses with Ruby's YAML. actionlint was not run (pulling its image was refused).
-- **Not proven before merge.** The guard job runs only from `main` (`Require main`), and a
-  dispatch from `main` starts the real refresh, so its first live run is the next scheduled or
-  dispatched run after merge. That GitHub creates a timer's `workflow_dispatch` event promptly is
-  unmeasured: the repository has 3 dispatch runs, all manual.
+  and the installer refuses without a token file. Without it, the schedule runs as today, except
+  that runs starting inside the New York session store no forming stock bars.
+- **Tests.**
+  - `node --test scripts/tests/market-data-daily-tail-guard.test.mjs`: 16/16. 8 guard mutations
+    and 2 workflow mutations (Checkout before `Require main`, `needs` dropped) each failed it.
+  - `bash scripts/tests/github-runner-scanner-dispatch.test.sh` passes on macOS (systemd part
+    skipped) and in an Ubuntu 24.04 container with systemd 255:
+    - `systemd-analyze verify` is clean for all four units.
+    - `systemd-analyze calendar` gives Mon, Tue and Wed 21:30 UTC after a Friday 22:00 base.
+    - 6 mutations each failed it.
+  - `services/market-data` `npm test`: 615 tests, 605 pass, 0 fail, 10 skipped (Postgres suites).
+  - `scanner-availability-monitor.test.mjs`: 17/17.
+  - `readRunsSince`'s list request against the real API returned the six runs since 2026-12-01
+    21:30Z.
+  - The workflow parses with Ruby's YAML. actionlint was not run: pulling its image was refused.
+- **Not proven before merge.**
+  - The guard job runs only from `main` (`Require main`), and a dispatch from `main` starts the
+    real refresh. Its first live run is the next scheduled or dispatched run after merge.
+  - The parent session runs the branch dispatch that proves GitHub accepts the workflow.
+  - GitHub has not yet evaluated the dynamic job name and the `to` output.
+  - That GitHub creates a timer's `workflow_dispatch` event promptly is unmeasured: the
+    repository has 3 dispatch runs, all manual.
 - No browser check: no app route or UI changed.

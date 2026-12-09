@@ -25,11 +25,16 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Decides whether this run refreshes (scripts/market-data-daily-tail-guard.mjs): not while the
-  # New York session is open, when the refresh would store forming daily bars, and not after
-  # another run of this workflow succeeded since the latest 21:30 UTC tick. A skip leaves
-  # daily-tail skipped and the run `success`, so Retry Daily Market Data does not re-run it. A
-  # re-run of failed jobs keeps this job's answer.
+  # Decides whether this run refreshes and up to when (scripts/market-data-daily-tail-guard.mjs).
+  # While the New York session is open it refreshes the settled sessions only, ending the fetch
+  # window 1 ms before today's 09:30 New York open, so no forming daily bar is stored. It skips
+  # when another run's refresh job succeeded since the latest 21:30 UTC tick (a settled-only
+  # refresh satisfies only another settled-only one). A skip leaves daily-tail skipped and the run
+  # `success`, so Retry Daily Market Data does not re-run it. A re-run of failed jobs keeps this
+  # job's answer.
+  #
+  # Require main is this job's first step and daily-tail needs this job, so on any other ref
+  # nothing from the branch runs beyond the refusal.
   session-guard:
     name: Check the session
     runs-on: [self-hosted, procharts-vm]
@@ -39,6 +44,7 @@ jobs:
       contents: read
     outputs:
       run: ${{ steps.guard.outputs.run }}
+      to: ${{ steps.guard.outputs.to }}
 
     steps:
       - name: Require main
@@ -67,7 +73,9 @@ jobs:
           }
 
   daily-tail:
-    name: Refresh 1D candles
+    # The guard reads earlier runs' refresh by this name: keep both strings in step with
+    # FULL_REFRESH_JOB and SETTLED_REFRESH_JOB in scripts/market-data-daily-tail-guard.mjs.
+    name: ${{ needs.session-guard.outputs.to != '' && 'Refresh settled 1D candles' || 'Refresh 1D candles' }}
     needs: session-guard
     if: needs.session-guard.outputs.run == 'true'
     runs-on: [self-hosted, procharts-vm]
@@ -105,6 +113,8 @@ jobs:
           # The stocks leg takes about 2.5 h instead of 1.5 h.
           SLEEP_MS: '400'
           TAIL_ONLY: '1'
+          # Empty refreshes up to now; set while the New York session is open (see session-guard).
+          TO: ${{ needs.session-guard.outputs.to }}
           # SIP supplies the session that just closed. The stocks leg runs from 21:30Z to about
           # 00:05Z, and from about 00:00Z until Yahoo restates the day Yahoo has no valid row for
           # it, so a Yahoo-only sweep left every unviewed stock (and the scanner) one session behind.
@@ -165,6 +175,8 @@ jobs:
       - name: Audit bellwether freshness
         if: always() && steps.require-main.outcome == 'success'
         env:
-          # The run is after the close, so every bellwether must hold the settled session.
-          AUDIT_MAX_SESSIONS_BEHIND: '1'
+          # After the close every bellwether must hold the settled session. A settled-only run
+          # (session open) uses the script's in-session threshold: a bellwether a user viewed
+          # already holds today's forming bar, so the others are one session behind it.
+          AUDIT_MAX_SESSIONS_BEHIND: ${{ needs.session-guard.outputs.to != '' && '2' || '1' }}
         run: bash services/market-data/scripts/audit-tail-freshness.sh

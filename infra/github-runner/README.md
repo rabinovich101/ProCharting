@@ -163,8 +163,9 @@ with no timers, or with a missing or expired token, the scanner monitor runs onl
 sparse schedule and the daily tail starts hours late, as before. A dead daily-tail timer shows up
 as a `::warning::` in the late scheduled run ("the VM 104 dispatch ... did not arrive") and on
 `/admin/health` through the scanner coverage check. The daily-tail timer has `Persistent=true`: a
-tick missed while this VM was off is sent at boot, and the workflow's session guard skips it while
-the New York session is open or after that night's run already succeeded. The timers do not touch
+tick missed while this VM was off is sent at boot. The workflow's session guard skips it after
+that night's refresh already succeeded, and while the New York session is open it refreshes only
+the settled sessions, so no forming daily bar is stored. The timers do not touch
 the runner service, so they can be installed while a job runs. Each scanner monitor job also runs
 the job-completed cleanup above, so the prune runs about every five minutes while the runner is
 otherwise idle.

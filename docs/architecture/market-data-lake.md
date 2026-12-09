@@ -484,7 +484,8 @@ chart availability and scanner/backtest coverage (`docs/qa/stock-chart-recovery-
 - `services/market-data/scripts/backfill-us-market.sh` is the `flock`ed, resumable runner over the
   NASDAQ Trader directory (`services/market-data/scripts/fetch-us-symbols.mjs`): `VENUE`,
   `INTERVALS` (all 11, sequential), `REFRESH=0|1`, `TAIL_ONLY`, `MAX_WINDOWS`, `MIN_FREE_GB`,
-  `USE_ALPACA=1` (credentials from `PROCHARTS_ENV_FILE`). Exit 0 complete, 10 partial series
+  `USE_ALPACA=1` (credentials from `PROCHARTS_ENV_FILE`), `TO` (an ISO UTC end passed as
+  `backfill.ts --to`; default now). Exit 0 complete, 10 partial series
   failures, others fatal; a build that exits 10 is reported as 2 so it cannot pass as partial.
   Universe intraday runs need `ALLOW_LARGE_BACKFILL=1`; universe-wide intraday, weekly and monthly
   maintenance needs a capacity-approved producer.
@@ -493,8 +494,10 @@ chart availability and scanner/backtest coverage (`docs/qa/stock-chart-recovery-
   to run without one, since the compose default `procharting-market-data:local` can be stale.
 - `.github/workflows/market-data-daily-tail.yml` ("Maintain Daily Market Data") is the only
   scheduled candle sweep: `1d`, dispatched at 21:30 UTC weekdays by a timer on VM 104, with the
-  cron as a late fallback and a session guard that skips a run while the New York session is open
-  or after the night's run succeeded ([deploy-and-infra.md](deploy-and-infra.md#daily-tail-dispatch)),
+  cron as a late fallback and a session guard that skips a run after the night's refresh
+  succeeded, and while the New York session is open ends the fetch window 1 ms before that day's
+  09:30 open (`TO`, `--to`) so no forming stock bar is stored
+  ([deploy-and-infra.md](deploy-and-infra.md#daily-tail-dispatch)),
   `TAIL_ONLY=1`, `MAX_WINDOWS=1`, `BUILD_IMAGE=0`, `USE_ALPACA=1`, `SLEEP_MS=400`, a 2 GiB disk
   floor, over `stocks`, `forex`, `commodities`, `bonds` (not `indices`). It shares the
   `procharts-vm-deploy` concurrency group and runs up to 360 minutes (the stocks leg takes about
