@@ -156,9 +156,13 @@ test('quote monitoring claims its configured lease and only successful work reco
     assert.equal(run.issues.get(key), 'open', 'skipped work cannot recover a worker issue');
     assert.equal(run.state.lastQuoteAuditAt, undefined);
     assert.equal(run.state.quoteAudit, undefined);
+    assert.equal(run.state.sentinelQuoteAudit, undefined, 'a sentinel checking nothing writes nothing');
+    assert.equal(run.state.lastSentinelQuoteAuditAt, undefined);
     run.allowQuoteClaim();
     await eventually(() => run.issues.get(key) === 'resolved');
     assert.equal(attempts, 3);
+    assert.deepEqual(run.state.sentinelQuoteAudit, run.state.quoteAudit);
+    assert.equal(run.state.lastSentinelQuoteAuditAt, run.state.lastQuoteAuditAt);
     assert.deepEqual(cooldowns, [undefined, undefined, undefined], 'sentinels are never held back');
     assert.deepEqual(run.state.quoteAudit, {
       symbols: ['ALAB'],
@@ -257,6 +261,8 @@ test('a quote worker error recovers only when its symbol is actually checked', a
     assert.equal(run.state.quoteAudit, undefined);
     run.addJobs(stockJob('MSFT'));
     await eventually(() => run.state.quoteAudit?.symbols[0] === 'MSFT');
+    assert.equal(run.state.sentinelQuoteAudit, undefined, 'a per-job audit is not the sentinel');
+    assert.equal(run.state.lastSentinelQuoteAuditAt, undefined);
     assert.equal(run.issues.get(key), 'open', 'another symbol cannot recover IBM');
     assert.equal(run.resolutions.includes(key), false);
     run.addJobs(stockJob('IBM'));
@@ -410,4 +416,101 @@ test('a series audited again after the recheck interval asks its quote again', a
   } finally {
     await worker.stop();
   }
+});
+
+test('a one-symbol audit after the sentinel run replaces the latest batch but not the sentinel batch', async () => {
+  const run = fixture();
+  const worker = new QualityWorker(
+    run.db as never,
+    { ...config, quoteAuditEnabled: true, quoteSymbols: ['ALAB', 'SPY'], pollMs: 5 },
+    run.state,
+    {
+      candles: async () => healthyCandles,
+      scanner: async () => ({ checked: 0, queued: 0, issues: [], complete: true }),
+      quotes: async (_db, options) =>
+        options.symbols[0] === 'IBM'
+          ? { checked: 1, healthy: 0, mismatched: 0, unavailable: 1 }
+          : { checked: 2, healthy: 2, mismatched: 0, unavailable: 0 },
+    },
+  );
+  run.allowQuoteClaim();
+  worker.start();
+  try {
+    await eventually(() => run.state.sentinelQuoteAudit !== undefined);
+    const sentinelBatch = {
+      symbols: ['ALAB', 'SPY'],
+      checked: 2,
+      healthy: 2,
+      mismatched: 0,
+      unavailable: 0,
+    };
+    assert.deepEqual(run.state.sentinelQuoteAudit, sentinelBatch);
+    const sentinelCompletedAt = run.state.lastSentinelQuoteAuditAt;
+    assert.ok(sentinelCompletedAt);
+    await delay(2);
+    run.addJobs(stockJob('IBM'));
+    await eventually(() => run.state.quoteAudit?.symbols[0] === 'IBM');
+    assert.deepEqual(run.state.quoteAudit, {
+      symbols: ['IBM'],
+      checked: 1,
+      healthy: 0,
+      mismatched: 0,
+      unavailable: 1,
+    });
+    assert.ok(Number(run.state.lastQuoteAuditAt) > sentinelCompletedAt);
+    assert.deepEqual(run.state.sentinelQuoteAudit, sentinelBatch);
+    assert.equal(run.state.lastSentinelQuoteAuditAt, sentinelCompletedAt);
+  } finally {
+    await worker.stop();
+  }
+});
+
+test('worker_failed logs a redacted message cut to 200 characters and keeps it off the issue row', async () => {
+  const run = fixture();
+  const secret = 'Bearer abc.def.ghi';
+  const worker = new QualityWorker(
+    run.db as never,
+    { ...config, quoteAuditEnabled: true, quoteSymbols: ['ALAB'], pollMs: 5 },
+    run.state,
+    {
+      candles: async () => healthyCandles,
+      scanner: async () => ({ checked: 0, queued: 0, issues: [], complete: true }),
+      quotes: async () => {
+        throw new Error(`fetch postgresql://quality:hunter2@db/x failed: ${secret} ${'x'.repeat(400)}`);
+      },
+    },
+  );
+  const lines: Record<string, unknown>[] = [];
+  const issueDetails: string[] = [];
+  const query = run.db.query.bind(run.db);
+  run.db.query = async (sql: string, params: unknown[] = []) => {
+    if (sql.includes('insert into public.data_quality_issues')) issueDetails.push(String(params[7]));
+    return query(sql, params);
+  };
+  const write = process.stderr.write;
+  process.stderr.write = ((chunk: string) => {
+    for (const line of String(chunk).split('\n')) {
+      if (line.includes('"event":"worker_failed"')) lines.push(JSON.parse(line));
+    }
+    return true;
+  }) as typeof process.stderr.write;
+  run.allowQuoteClaim();
+  worker.start();
+  try {
+    await eventually(() => lines.length > 0 && issueDetails.length > 0);
+  } finally {
+    await worker.stop();
+    process.stderr.write = write;
+  }
+  const message = String(lines[0]!.errorMessage);
+  assert.equal(lines[0]!.worker, 'maintenance:quotes');
+  assert.equal(lines[0]!.errorCategory, 'Error');
+  assert.equal(message.length, 200);
+  assert.ok(message.startsWith('fetch postgresql://[REDACTED]@db/x failed: [REDACTED] x'), message);
+  assert.equal(message.includes('hunter2'), false);
+  assert.equal(message.includes('abc.def.ghi'), false);
+  assert.deepEqual(JSON.parse(issueDetails[0]!), {
+    worker: 'maintenance:quotes',
+    errorCategory: 'Error',
+  });
 });

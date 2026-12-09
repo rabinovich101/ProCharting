@@ -12,6 +12,7 @@ import {
   healthCheck,
   logHeldClientErrors,
   searchSymbolDirectory,
+  selectDailySessions,
   selectSnapshotCoverage,
   selectSymbolClassification,
   selectSymbolDirectoryFreshness,
@@ -24,7 +25,14 @@ import { RefineLimitError } from './refine.ts';
 import { selectProScriptSweepCoverage } from './proscript-signals.ts';
 import { selectTrendlineSweepCoverage } from './trendline-settings.ts';
 import { selectVolumeZoneSweepCoverage } from './volume-zone-settings.ts';
-import { runScan, ScanUnavailableError, ScanValidationError, type ScanOptions } from './scan.ts';
+import {
+  runScan,
+  SCANNER_INACTIVE_AFTER_MS,
+  SCANNER_STALLED_SESSION_MIN_ROWS,
+  ScanUnavailableError,
+  ScanValidationError,
+  type ScanOptions,
+} from './scan.ts';
 import { ScannerPendingError } from './multi-timeframe-levels.ts';
 import { buildSupportDistanceDiagnostics } from './support-distance-diagnostics.ts';
 
@@ -301,9 +309,19 @@ export const createServer = (db: Db, options: ServerOptions): http.Server<typeof
       // than its own pool can hand it: that starves only itself, and it did -- it is what fails
       // the deploy's readiness probe and then fails the rollback identically, because both
       // images share the pool split.
-      const coverage = await read((client) =>
-        selectSnapshotCoverage(client, venue, SCANNER_ALGO_VERSION),
-      );
+      // The daily sessions share the snapshot read's lease and transaction, so a probe still takes
+      // four leases; a client that left during the first statement stops the second.
+      const { coverage, dailySessions } = await read(async (client) => {
+        const perInterval = await selectSnapshotCoverage(
+          client,
+          venue,
+          SCANNER_ALGO_VERSION,
+          SCANNER_INACTIVE_AFTER_MS,
+        );
+        clientDisconnect.signal.throwIfAborted();
+        const sessions = await selectDailySessions(client, venue, SCANNER_STALLED_SESSION_MIN_ROWS);
+        return { coverage: perInterval, dailySessions: sessions };
+      });
       // Each interval's row count and newest write, read before the registries: the identity the
       // ready-marker tallies are checked against, so an unchanged interval costs no statement.
       const snapshot = new Map(
@@ -325,6 +343,7 @@ export const createServer = (db: Db, options: ServerOptions): http.Server<typeof
         venue,
         algoVersion: SCANNER_ALGO_VERSION,
         coverage,
+        dailySessions,
         trendlines,
         volumeZones,
         indicatorSignals,

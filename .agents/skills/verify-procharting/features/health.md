@@ -30,7 +30,7 @@ verify production Docker, systemd journals, proxy logs, alert delivery or provid
 | Feature ID | User action | Expected result / second observable view |
 | --- | --- | --- |
 | health-access | Open overview/detail/API without an admin session | Pages redirect to admin login; API returns JSON 401 with no logs |
-| health-overview | Sign in and click Health | Service health appears; missing collector is unconfigured; local app process is degraded without readiness evidence; no fabricated logs |
+| health-overview | Sign in and click Health | Service health appears with all 27 registry services, including the Alerts card ("Chart alert evaluation and email"); missing collector is unconfigured; local app process is degraded without readiness evidence; no fabricated logs |
 | health-service | Open every card, selector, or detail deep link | Service heading, scoped count summary, operational checks, incidents, source details and API query agree; All services restores overview |
 | health-filters | Change Level, Time range, and Search logs | Requests carry selected filters; a 30-minute-old fixture appears for Last hour and disappears for Last 15 minutes |
 | health-operations | Open overview and Scanner detail | Checks show status/detail/time; incident history shows open/resolved episodes; detail shows only scanner checks/incidents |
@@ -73,6 +73,16 @@ traces, downloads, and task-created Next output after inspection per the parent 
   - `unavailable` means the collector's `REDIS_URL` did not answer.
 - `node --experimental-strip-types --test services/market-data/tests/backtest-health.test.mts services/market-data/tests/backtests.test.mts services/market-data/tests/server.test.mts`
 - `node --experimental-strip-types --test services/data-quality/tests/status-schema.test.mts`
+- Collector status rules (`collector.test.mjs`, `reliability.test.mjs`): a registry `readinessUrl`
+  is probed only for running containers without a Docker health check, and rejected unless it is
+  plain HTTP to the service's own name; an `optional` service with no container is unconfigured
+  while Docker answers; logical services are unconfigured, healthy on fresh telemetry and degraded
+  when stale; `alerts` matches Compose project and service `alerts`.
+- Operational check rules (`diagnostics.test.mjs`) run each of `scanner-coverage`,
+  `quality-auditors` and `quality-issues` against the payload before and after the scanner and
+  data-quality fields of 2026-12-09 (`dailySessions`, `inactive`, `sweepWithinMs`,
+  `sentinelBatch`, `oldest_check_age_seconds`), including the production numbers of that day.
+  These fixtures do not prove what the deployed services return.
 - Collector diagnostic tests exercise a real loopback HTTP server for streaming byte overflow,
   stalled response deadlines and redirect rejection. Backtest health tests exercise the real
   private HTTP route with a fake database: auth happens before reads, the transaction is read-only,

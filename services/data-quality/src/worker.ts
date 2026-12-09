@@ -20,7 +20,7 @@ import {
 } from './db.ts';
 import { syncGitHubIssues } from './github-issues.ts';
 import { auditLakeConsistency, type SipDailySession } from './lake-consistency.ts';
-import { errorCategory, errorCode, logQualityEvent } from './logger.ts';
+import { errorCategory, errorCode, errorMessage, logQualityEvent } from './logger.ts';
 import { sendQualityNotifications } from './notifications.ts';
 import { auditStockQuotes } from './quote-audit.ts';
 import { isNotQuotedSymbolHeld } from './quote-store.ts';
@@ -135,7 +135,7 @@ export class QualityWorker {
     this.tasks.push(this.supervise('candles', () => this.auditCandles()));
     if (this.config.quoteAuditEnabled) {
       this.startMaintenance('quotes', this.config.quoteAuditMs, () =>
-        this.auditQuotes(this.config.quoteSymbols),
+        this.auditQuotes(this.config.quoteSymbols, undefined, true),
       );
     }
     this.startMaintenance('active-series', 10_000, () => prioritizeActiveSeries(this.db));
@@ -231,6 +231,7 @@ export class QualityWorker {
           worker: name,
           errorCategory: errorCategory(error),
           errorCode: errorCode(error),
+          errorMessage: errorMessage(error),
         });
         await saveQualityIssue(this.db, 'service', {
           key: `service:${name}`,
@@ -459,7 +460,16 @@ export class QualityWorker {
     }
   }
 
-  private async auditQuotes(symbols: string[], notQuotedCooldownMs?: number): Promise<boolean> {
+  /**
+   * `sentinel` marks the `DATA_QUALITY_QUOTE_SYMBOLS` batch. Its result is also kept apart, set in
+   * the same synchronous step as `quoteAudit`, so the one-symbol audits that follow daily tail jobs
+   * cannot replace it on `/status`.
+   */
+  private async auditQuotes(
+    symbols: string[],
+    notQuotedCooldownMs?: number,
+    sentinel = false,
+  ): Promise<boolean> {
     const summary = await this.audits.quotes(this.db, {
       snapshotUrl: this.config.quoteSnapshotUrl,
       symbols,
@@ -468,8 +478,13 @@ export class QualityWorker {
       ...(notQuotedCooldownMs ? { notQuotedCooldownMs } : {}),
     });
     if (summary.checked === 0) return false;
+    const completedAt = Date.now();
     this.state.quoteAudit = { symbols: [...symbols], ...summary };
-    this.state.lastQuoteAuditAt = Date.now();
+    this.state.lastQuoteAuditAt = completedAt;
+    if (sentinel) {
+      this.state.sentinelQuoteAudit = { symbols: [...symbols], ...summary };
+      this.state.lastSentinelQuoteAuditAt = completedAt;
+    }
     if (summary.mismatched > 0 || summary.unavailable > 0) {
       logQualityEvent('warn', 'quote_audit', { symbols, ...summary });
     }

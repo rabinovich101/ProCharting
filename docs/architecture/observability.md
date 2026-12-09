@@ -72,7 +72,32 @@ The saved app environment file is not modified by this feature.
 
 Health reports distinguish healthy, degraded, unavailable, and unconfigured. A running process
 without a readiness check is degraded. `service-registry.json` is the shared inventory for the
-collector and the app fallback: 22 VM services plus browser, mobile, client MCP and CI telemetry.
+collector and the app fallback: 23 VM services plus browser, mobile, client MCP and CI telemetry.
+The VM services include `alerts`, the chart alert evaluation and email worker: Compose project
+`alerts`, service `alerts`, which defines a Docker health check.
+
+Three registry keys change how a service is judged:
+
+- **`readinessUrl`.** For an image that defines no Docker health check, the collector sends one
+  GET to this URL when every matching container was inspected and is running. A 2xx answer within
+  three seconds is healthy ("Readiness probe answered; the container defines no Docker health
+  check."); anything else is degraded ("Process is running; its readiness probe failed.").
+  `serviceReadinessUrl` (`src/probes.mjs`) accepts only `http:` with no credentials, query or
+  hash, to a hostname in the service's own `names`. A container with a Docker health check keeps
+  Docker's verdict and is not probed. Two services carry one, both answering 200 on the VM's
+  `supabase_default` network on 2026-12-09: Supabase REST (`http://supabase-rest:3000/`) and edge
+  functions (`http://supabase-edge-functions:9000/hello`). `hello` is the upstream sample function
+  with `VERIFY_JWT` false; removing it from the functions volume turns the edge-functions card
+  degraded.
+- **`optional`.** Upstream Supabase moved analytics (`supabase-analytics`) and the log collector
+  (`supabase-vector`) to an optional compose file, and the VM does not run them. When Docker
+  answers and no container matches, the service and its log source are unconfigured: "Optional
+  component is not deployed on this host." Without Docker both stay unavailable.
+- **`logical`.** Web clients, mobile clients, MCP clients and CI have no process to inspect. Each is
+  unconfigured until its first telemetry event, healthy while the newest event is at most
+  `staleMinutes` old (15 by default, 2,880 for CI) and degraded after that. The detail and the log
+  source status (`available`, `stale`, `unconfigured`) say which.
+
 Redis is the `redis` Compose project (`infra/redis`): its container supplies readiness and logs, and
 a PING to `REDIS_URL` decides its status. Its `redis-server.service` journal is read only when no
 Redis container exists, for a Redis on the host.
@@ -82,7 +107,7 @@ every 60 seconds; concurrent readers share collection and filters read the retai
 The independent scanner availability monitor continues to exercise the public scanner.
 
 If the collector is absent, unreachable, or returns an invalid or oversized snapshot, the app
-preserves all 26 service definitions, reports stale collection and separately probes configured app dependencies. The responding app process is degraded until readiness is known. A missing
+preserves all 27 service definitions, reports stale collection and separately probes configured app dependencies. The responding app process is degraded until readiness is known. A missing
 source produces no invented log entries. Collector requests have a twelve-second deadline and
 a two-MiB response ceiling; fallback probes have independent three-second deadlines.
 
@@ -142,19 +167,68 @@ backtest queue/progress and host memory/load/disk. Market-data exposes authentic
 deadline. Worker progress records successful polling and lease renewal. Host load is pressure,
 not CPU utilization; representative SPY/stock checks do not prove every symbol or market.
 
-Thresholds are explicit: stock intervals need at least 95% settled coverage with no old versions;
-scanner writers and indicator sweeps must update within 48 hours. The stock scan accepts 1-100
-priced stock rows, since the app clamps `limit` to 20-100. The SPY sample allows seven
-calendar days for market closures. Data-quality audit checks honor the reported maximum sweep age
-and configured scanner cadence. Backtest progress honors poll/lease cadence; queue age uses at
+Thresholds are explicit. The stock scan accepts 1-100 priced stock rows, since the app clamps
+`limit` to 20-100. The SPY sample allows seven calendar days for market closures. Backtest progress honors poll/lease cadence; queue age uses at
 least ten minutes. Host memory/disk usage degrades at 90%; five-minute load degrades above 1.5 per
 CPU. Disk coverage is the archive volume filesystem, not every mounted disk.
+
+`scanner-coverage` (`assessScannerCoverage`, scanner `/coverage?venue=stocks`) is degraded when
+any of these holds. The detail is one sentence, for example "1d: 98.3% of 24162 active rows at the
+latest settled session (95% required); 0 intervals on an old version; 0 stale universe intervals;
+0 incomplete sweeps."
+
+- **Behind.** Below 95% of the `1d` rows at the latest settled session. When the scanner reports
+  `dailySessions` (up to three newest `1d` `as_of` values shared by at least 100 rows, newest
+  first) and a per-row `inactive` count, the base is the active rows (`symbols - inactive`). A
+  newest session at most 20 hours old may still be open or settling, so the session before it
+  counts too: `current = newest + previous`; after 20 hours `current = newest`. The ratio is
+  capped at 1. No session or no active row is behind. An older scanner without those fields is
+  judged by `atAsOf / symbols`, and the detail says `rows` instead of `active rows`. On 2026-12-09
+  13:30 UTC the newest session was 23 hours old and held 16,116 of 24,162 active rows: 66.7%.
+- **Old version.** Any interval with `staleVersion > 0`.
+- **Stale.** `1d`, `1w` or `1M` with `newestUpdate` more than 48 hours old or more than a minute
+  ahead. Data-quality seeds exactly these intervals for every catalogue symbol
+  (`CATALOGUE_SEEDED_INTERVALS` in `services/data-quality/src/config.ts`); other intervals hold
+  only charted series, whose rows wait for a chart read. `oldestUpdate` is not read.
+- **Incomplete sweep.** A `trendlines`, `volumeZones` or `indicatorSignals` row that is unreadable,
+  has no symbols, has a `sweptAt` more than a minute ahead, or owes symbols (`missing > 0`) with no
+  sweep in the last 48 hours. A row with `missing` 0 is complete whatever its `sweptAt`, the rule
+  in [scanner-engine.md](scanner-engine.md).
+
+A malformed row or session list (more than three sessions, `asOf` not strictly descending or
+ahead, a non-count, `inactive` above `symbols`) is degraded as invalid data.
+
+`quality-auditors` (`assessQualityStatus`, data-quality `/status`):
+
+- **Sweeps.** A coverage row's limit is `verification.sweepWithinMs[row.mode]` when that is a
+  positive number, else `verification.guaranteedWithinMs` (required). A row that reports
+  `oldest_check_age_seconds` is outside policy when that age exceeds the limit, or when series
+  await a first check (`unchecked > 0`) and `unchecked_wait_seconds` is null or exceeds the limit.
+  An older row is outside policy when any series is unchecked or `sweep_age_seconds` is null or
+  above `guaranteedWithinMs`.
+- **Scanner auditor.** Its last audit is within the larger of 15 minutes and three scanner
+  cadences.
+- **Quote sentinel.** When `verification.quotes` has `sentinelBatch`, that batch and
+  `sentinelCompletedAt` must be within the larger of 15 minutes and three sentinel cadences, with
+  at least one quote checked and none mismatched or unavailable. An older payload applies the same
+  clauses to `latestBatch` and `lastCompletedAt`, and the detail says "quote auditor".
+
+`quality-issues` ("Data-quality service issues", `assessQualityIssues`) reads the per-kind counts
+in `/status`. The open-issue list (`/issues?status=open`) was 218-266 KB on 2026-12-09, across the
+probe's 262,144-byte cap. Disabled auditing is unconfigured; more than 500 count rows or a
+malformed row is invalid. Open issues of the service-level kinds `worker_failed`,
+`financials_worker_stale` and `financials_source_degraded` degrade the check, naming each kind
+and count. Every other kind is a data finding that the auditor tracks and repairs: the detail
+counts them and they do not degrade the check. A failed per-symbol quote audit also opens a
+`worker_failed` issue (key `service:quote-worker:<symbol>`, `services/data-quality/src/worker.ts`)
+and counts like any other. Production history to 2026-12-09 holds five, all resolved, all at the
+daily 06:00 UTC VM reboot.
 
 The scanner's financials worker reaches these checks only through data-quality:
 
 - **The audit.** `financials_worker_stale` (`services/data-quality/src/scanner-audit.ts`) reads
   `financials_worker_heartbeat`. It opens an issue when the last beat is more than 10 minutes old.
-  The open issue degrades the `quality-issues` check like any other.
+  `financials_worker_stale` is a service-level kind: an open one degrades `quality-issues`.
 - **Silent cases.** The audit is silent when the heartbeat row is missing (the worker was never
   enabled) or the table is missing (migration 044 not applied).
 - **The quote, Yahoo and fund sources.** `financials_source_degraded` (the same file) reads
@@ -230,7 +304,10 @@ Find it with
 quote into one `stock_snapshot_failures` warn line per process and 15-minute window
 (`app/api/stocks/snapshot-failures.ts`). The line carries `responses` (status counts),
 `failedSymbols` and up to 10 `samples` per reason (`not_found`, `no_quote_baseline`,
-`upstream_error`), and `upstreamErrors` (`timeout`, `network`, `http_<status>`, `other`). A line
+`upstream_error`), and `upstreamErrors` (`timeout`, `network`, `http_<status>`, `other`; a
+`network` failure whose undici cause carries a known transport code reads `network:<code>`, e.g.
+`network:UND_ERR_CONNECT_TIMEOUT`, from the `NETWORK_CODES` allowlist in
+`lib/server-error-diagnostics.ts`). A failure counts only after the route's one retry. A line
 per symbol would overflow the 1,000-entry archive, because the data-quality auditor alone asks
 for about a thousand unquotable symbols a day. Those symbols answer 404, so they never produce
 `api_response_failed`. Find it with `service=app&query=stock_snapshot_failures`. Middleware generates
