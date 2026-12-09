@@ -4,7 +4,8 @@ import pg from 'pg';
 
 import { SCANNER_ALGO_VERSION } from '../../../packages/scanner-core/src/index.ts';
 import { config } from '../src/config.ts';
-import { selectSnapshotCoverage } from '../src/db.ts';
+import { selectDailySessions, selectSnapshotCoverage } from '../src/db.ts';
+import { SCANNER_INACTIVE_AFTER_MS, SCANNER_STALLED_SESSION_MIN_ROWS } from '../src/scan.ts';
 import {
   READY_MARKER_TALLY_MAX_AGE_MS,
   clearReadyMarkerTallies,
@@ -37,7 +38,9 @@ const counts = (counted: Map<string, { symbols: number; missing: number }>) =>
 
 /** The identity exactly as `/coverage` hands it over: read by `selectSnapshotCoverage`. */
 const identityOf = async (db: pg.Client, interval: string) => {
-  const row = (await selectSnapshotCoverage(db, 'stocks', SCANNER_ALGO_VERSION)).find(
+  const row = (
+    await selectSnapshotCoverage(db, 'stocks', SCANNER_ALGO_VERSION, SCANNER_INACTIVE_AFTER_MS)
+  ).find(
     (entry) => entry.interval === interval,
   );
   assert.ok(row, `the fixture holds ${interval} rows`);
@@ -249,4 +252,72 @@ withSnapshot('the flag off runs the count statement on every call and keeps noth
   for (const { text } of recorded.sql) assert.match(text, /unnest\(\$2::text\[\]\) as wanted\(ready_column\)/);
   assert.deepEqual(counts(counted), { M1: { symbols: 4, missing: 2 } });
   assert.equal(readyMarkerTallyForTest('volume-zone', 'stocks', '1d'), undefined);
+});
+
+/** `count` rows of one venue/interval at one `as_of`, under symbols `<prefix>0..`. */
+const insertGroup = async (
+  db: pg.Client,
+  group: { venue?: string; interval?: string; prefix: string; asOf: number; count: number; algoVersion?: string },
+): Promise<void> => {
+  await db.query(
+    `insert into public.scanner_metrics (venue, symbol, interval, as_of, algo_version, updated_at)
+     select $1, $2 || n, $3, $4, $5, '2026-12-08 10:00:00+00' from generate_series(0, $6 - 1) as n`,
+    [
+      group.venue ?? 'stocks',
+      group.prefix,
+      group.interval ?? '1d',
+      group.asOf,
+      group.algoVersion ?? SCANNER_ALGO_VERSION,
+      group.count,
+    ],
+  );
+};
+
+const SESSION_AS_OF = Date.UTC(2026, 11, 8, 14, 30);
+
+withSnapshot('coverage counts a row inactive only once it trails the session by more than the window', async (db) => {
+  await db.query('delete from public.scanner_metrics');
+  await insertGroup(db, { prefix: 'NOW', asOf: SESSION_AS_OF, count: 5 });
+  await insertGroup(db, { prefix: 'EDGE', asOf: SESSION_AS_OF - SCANNER_INACTIVE_AFTER_MS, count: 1 });
+  await insertGroup(db, { prefix: 'GONE', asOf: SESSION_AS_OF - SCANNER_INACTIVE_AFTER_MS - 1, count: 1 });
+  // Only an old algo version: no current row gives the interval an `as_of`, so nothing is inactive.
+  await insertGroup(db, { interval: '1w', prefix: 'OLD', asOf: 1, count: 3, algoVersion: 'retired-version' });
+  const coverage = await selectSnapshotCoverage(db, 'stocks', SCANNER_ALGO_VERSION, SCANNER_INACTIVE_AFTER_MS);
+  const byInterval = Object.fromEntries(coverage.map((row) => [row.interval, row]));
+  assert.equal(byInterval['1d'].asOf, SESSION_AS_OF);
+  assert.equal(byInterval['1d'].symbols, 7);
+  assert.equal(byInterval['1d'].atAsOf, 5);
+  assert.equal(byInterval['1d'].inactive, 1, 'exactly the window is still active; 1 ms past it is not');
+  assert.equal(byInterval['1w'].asOf, null);
+  assert.equal(byInterval['1w'].inactive, 0);
+});
+
+withSnapshot('daily sessions are the three newest 1d as_of values enough rows share, newest first', async (db) => {
+  const day = 86_400_000;
+  await db.query('delete from public.scanner_metrics');
+  const min = SCANNER_STALLED_SESSION_MIN_ROWS;
+  await insertGroup(db, { prefix: 'A', asOf: SESSION_AS_OF - 4 * day, count: min });
+  await insertGroup(db, { prefix: 'B', asOf: SESSION_AS_OF - 3 * day, count: min });
+  await insertGroup(db, { prefix: 'C', asOf: SESSION_AS_OF - 2 * day, count: min - 1 });
+  await insertGroup(db, { prefix: 'D', asOf: SESSION_AS_OF - day, count: min });
+  // Every algo version counts: the collector reports old versions on their own.
+  await insertGroup(db, { prefix: 'E', asOf: SESSION_AS_OF, count: min + 50, algoVersion: 'retired-version' });
+  // Neither another venue nor another interval adds to a session.
+  await insertGroup(db, { venue: 'indices', prefix: 'F', asOf: SESSION_AS_OF - 2 * day, count: min });
+  await insertGroup(db, { interval: '1w', prefix: 'G', asOf: SESSION_AS_OF - 2 * day, count: min });
+  assert.equal(min, 100);
+  assert.deepEqual(await selectDailySessions(db, 'stocks', min), [
+    { asOf: SESSION_AS_OF, symbols: 150 },
+    { asOf: SESSION_AS_OF - day, symbols: 100 },
+    { asOf: SESSION_AS_OF - 3 * day, symbols: 100 },
+  ]);
+  assert.deepEqual(await selectDailySessions(db, 'indices', min), [
+    { asOf: SESSION_AS_OF - 2 * day, symbols: 100 },
+  ]);
+});
+
+withSnapshot('daily sessions are empty without daily rows', async (db) => {
+  await db.query("delete from public.scanner_metrics where interval = '1d'");
+  await insertGroup(db, { interval: '1w', prefix: 'W', asOf: SESSION_AS_OF, count: SCANNER_STALLED_SESSION_MIN_ROWS });
+  assert.deepEqual(await selectDailySessions(db, 'stocks', SCANNER_STALLED_SESSION_MIN_ROWS), []);
 });

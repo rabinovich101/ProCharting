@@ -541,6 +541,69 @@ test('coverage hands the identity of each interval to the ready-marker tallies',
   }
 });
 
+test('coverage adds inactive rows and the newest daily sessions on the snapshot read', async () => {
+  const sessions = [
+    { as_of: 1_765_204_200_000, symbols: 16_116 },
+    { as_of: 1_765_117_800_000, symbols: 7_634 },
+  ];
+  const leases: Array<Array<{ sql: string; params: unknown[] }>> = [];
+  const db = {
+    connect: async () => {
+      const statements: Array<{ sql: string; params: unknown[] }> = [];
+      leases.push(statements);
+      return {
+        on: () => {},
+        off: () => {},
+        release: () => {},
+        query: async (sql: string, params: unknown[] = []) => {
+          statements.push({ sql, params });
+          if (sql.includes('as newest_update')) {
+            return {
+              rows: [{
+                interval: '1d', symbols: 25_158, as_of: sessions[0].as_of, at_as_of: 16_116,
+                stale_version: 0, inactive: 996,
+                oldest_update: '2026-12-08 09:00:00+00', newest_update: '2026-12-08 10:00:00+00',
+              }],
+            };
+          }
+          if (sql.includes('having count(*) >= $2')) return { rows: sessions };
+          return { rows: [] };
+        },
+      };
+    },
+  };
+  const server = createServer(db as never, OPTIONS as never);
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  try {
+    const { port } = server.address() as AddressInfo;
+    const body = (await (await fetch(`http://127.0.0.1:${port}/coverage?venue=stocks`)).json()) as Record<string, any>;
+    // Additive: every field the probe read before is still there.
+    assert.deepEqual(Object.keys(body).sort(), [
+      'algoVersion', 'coverage', 'dailySessions', 'indicatorSignals', 'trendlines', 'venue', 'volumeZones',
+    ]);
+    assert.deepEqual(body.coverage, [{
+      interval: '1d', symbols: 25_158, asOf: sessions[0].as_of, atAsOf: 16_116, staleVersion: 0,
+      inactive: 996, oldestUpdate: '2026-12-08 09:00:00+00', newestUpdate: '2026-12-08 10:00:00+00',
+    }]);
+    assert.deepEqual(body.dailySessions, [
+      { asOf: sessions[0].as_of, symbols: 16_116 },
+      { asOf: sessions[1].as_of, symbols: 7_634 },
+    ]);
+    // Both statements run on the first lease, inside its read-only transaction.
+    assert.equal(leases.length, 4);
+    const first = leases[0];
+    assert.equal(first[0].sql, 'begin read only');
+    assert.match(first[1].sql, /^set local statement_timeout = /);
+    assert.match(first[2].sql, /as newest_update/);
+    assert.equal(first[2].params[3], 14 * 86_400_000);
+    assert.match(first[3].sql, /having count\(\*\) >= \$2/);
+    assert.deepEqual(first[3].params, ['stocks', 100]);
+    assert.equal(first.at(-1)?.sql, 'commit');
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
 test('coverage rejects an unknown venue', async () => {
   assert.equal((await fetch(`${base}/coverage?venue=crypto`)).status, 400);
   assert.equal((await fetch(`${base}/coverage?venue=stocks`)).status, 200);
