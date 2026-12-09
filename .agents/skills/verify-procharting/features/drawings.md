@@ -1,7 +1,7 @@
-# Chart drawings: parallel channel, regression trend, info line
+# Chart drawings: parallel channel, regression trend, info line, path
 
-Users place these three line tools from the left rail's line-tools menu and expect them to
-look and behave as they do on TradingView. Ground truth is TradingView itself; the numbers
+Users place the three line tools from the left rail's line-tools menu, and the path from the
+shapes menu, and expect them to look and behave as they do on TradingView. Ground truth is TradingView itself; the numbers
 below come from its recordings (AVGO 1D, 2026-09-23) and the defaults its site ships.
 
 ## Sub-features
@@ -17,11 +17,23 @@ below come from its recordings (AVGO 1D, 2026-09-23) and the defaults its site s
 - `drawing-info-line`: an always-visible stats card, `Δ (Δ%), ticks` / `N bars (span),
   distance: P px` / `angle°`, 12px right of the midpoint on the side the line does not cross;
   pointing at the card grabs the line.
+- `drawing-path`: clicks place points; a click on the last placed point (a slow click, the
+  second click of a double-click, or a tap) finishes with the points already placed and adds
+  none for that click. One point plus a click on it does nothing; Escape finishes with what is
+  placed. While drawing, handles sit on placed points only and the arrowhead follows the cursor.
+  Ends: left plain, right an open stroked arrowhead (each wing `5 x lineWidth` back and aside,
+  45 degrees, 14.1px at 2px). The floating toolbar has no Text and no Alert button and the
+  settings dialog has only Style and Visibility, with left and right end toggles in Style;
+  a path that already uses text, an alert, price labels or stats keeps those controls. Paths
+  saved before `PATH_LINE_ENDS_SINCE` (`lib/drawing-tools.ts`) with `rightEnd: 'none'` load
+  with `'arrow'`, because they were always painted with one.
 
 ## How to get to it (user POV)
 
 - Chart left rail: the line-tools group button (`… drawing tool group`), then the menu items
   `Parallel channel`, `Regression trend`, `Info line`.
+- Path: the shapes group button (`Brush drawing tool group` until another shape is used), then
+  `Path`. Also on an indicator pane (RSI, MACD).
 
 ## Driving it with Playwright
 
@@ -42,6 +54,16 @@ below come from its recordings (AVGO 1D, 2026-09-23) and the defaults its site s
   the neighbouring bar.
 - **Info line:** require `stats.position: 'center'` and `alwaysShow: true`, then deselect and
   click the card area: `data-selected-drawing` must start with `info-line|`.
+- **Path:** use `page.mouse.click` for a slow click (it always sends `detail: 1`) and
+  `page.mouse.dblclick` for a double-click. Require the stored anchor count and no two equal
+  anchors, `data-active-drawing-tool=""` and `data-selected-drawing` starting `path|` after the
+  finish. For the arrowhead, end the path with a horizontal segment and count `#2962ff` ink 7px
+  back and 7px to each side of the tip (clear of the 4.5px handle); move the pointer away first,
+  because the hover handle covers the end. Strong magnet: set
+  `localStorage['procharting.drawingMagnetMode'] = 'strong'` and reload. Legacy paths: seed
+  `rightEnd: 'none'` with an `updatedAt` before the cut-over, including one whose last anchor is
+  stored twice (the old double-click). Until `PATH_LINE_ENDS_SINCE` has passed, a path toggled
+  to `'none'` comes back with its arrow after a reload; do not assert across a reload there.
 - **Exact TradingView numbers (live data):** on `/?symbol=STOCK:AVGO` 1D, a regression trend from
   Wed 30 Apr 2025 to Mon 23 Mar 2026 stores 255.13 and 373.63 and prints R 0.738989956681922
   (TradingView: 0.7389899566819221); an info line from 21 Apr 2025 @405.81 to 24 Mar 2026 @210.21

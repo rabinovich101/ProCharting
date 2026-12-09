@@ -455,7 +455,23 @@ const FREEHAND_DRAWING_LINE_WIDTH_OPTIONS = [2, 4, 8, 12, 16, 24];
 export const getDrawingLineWidthOptions = (kind: DrawingToolId): readonly number[] =>
   isFreehandDrawingTool(kind) ? FREEHAND_DRAWING_LINE_WIDTH_OPTIONS : CLASSIC_DRAWING_LINE_WIDTH_OPTIONS;
 export const getDefaultDrawingLeftEnd = (_kind: DrawingToolId): DrawingArrowEnd => 'none';
-export const getDefaultDrawingRightEnd = (kind: DrawingToolId): DrawingArrowEnd => (kind === 'arrow' ? 'arrow' : 'none');
+export const getDefaultDrawingRightEnd = (kind: DrawingToolId): DrawingArrowEnd =>
+  kind === 'arrow' || kind === 'path' ? 'arrow' : 'none';
+// Before this date every path was painted with an arrow at its last point whatever its stored
+// `rightEnd`, which was always 'none'. Set to 00:00 UTC of the day after the change merged.
+export const PATH_LINE_ENDS_SINCE = Date.UTC(2026, 11, 10);
+/**
+ * The right end a saved drawing loads with. A path last saved before its ends became settings
+ * keeps the arrow it was always painted with; a 'none' saved after that date was chosen.
+ */
+export const migratePathRightEnd = (
+  kind: DrawingToolId,
+  rightEnd: DrawingArrowEnd,
+  updatedAt: number | undefined
+): DrawingArrowEnd =>
+  kind === 'path' && rightEnd === 'none' && !(Number.isFinite(updatedAt) && updatedAt! >= PATH_LINE_ENDS_SINCE)
+    ? 'arrow'
+    : rightEnd;
 const DRAWING_HIT_TARGETS_BY_ANCHOR_INDEX = ['start', 'end', 'third', 'fourth', 'fifth', 'sixth', 'seventh'] as const;
 export const getDrawingHitTargetForAnchorIndex = (index: number): DrawingHitTarget | null =>
   DRAWING_HIT_TARGETS_BY_ANCHOR_INDEX[index] ?? null;
