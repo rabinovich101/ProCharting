@@ -145,6 +145,8 @@ export interface YahooChartData {
   meta: YahooChartMeta;
   latestCandleTime?: number;
   candleTimes?: number[];
+  /** Epoch ms of the dividends and splits Yahoo lists in the window (`events=div,splits`). */
+  corporateActionTimes?: number[];
 }
 
 interface YahooSearchQuote {
@@ -1059,7 +1061,23 @@ const parseYahooChartData = (
     meta: parsedMeta,
     latestCandleTime,
     candleTimes: candleTimes.sort((a, b) => a - b),
+    corporateActionTimes: parseCorporateActionTimes((firstResult as { events?: unknown }).events),
   };
+};
+
+/** The ex-dates of the dividends and the dates of the splits in a chart's `events`. */
+const parseCorporateActionTimes = (events: unknown): number[] => {
+  if (!events || typeof events !== 'object') return [];
+  const times: number[] = [];
+  for (const kind of ['dividends', 'splits'] as const) {
+    const entries = (events as Record<string, unknown>)[kind];
+    if (!entries || typeof entries !== 'object') continue;
+    for (const entry of Object.values(entries)) {
+      const date = toFiniteNumber((entry as { date?: unknown } | null)?.date);
+      if (date !== undefined) times.push(date * 1000);
+    }
+  }
+  return times;
 };
 
 const aggregateCandles = (candles: readonly StockCandle[], intervalMs: number): StockCandle[] => {
@@ -1129,14 +1147,22 @@ export const limitCandles = (candles: readonly StockCandle[], limit = 1000) => {
 
 /**
  * Preserve the selected baseline's provenance for quote consistency audits.
+ *
+ * The baseline is `meta.previousClose`, dated by the preceding daily row when that row closes at
+ * it. When the row closes elsewhere, its close replaces `meta.previousClose` only if
+ * `intradayCandleTimes` show the row is the session immediately before the quote's and no
+ * dividend or split falls on the quote's session. Yahoo's metadata can carry a sub-cent print as
+ * the close (MU on 2026-12-09: 665.0546 against the official 665.15), while on an ex-date it
+ * carries the dividend-adjusted close, which must stay undated.
+ *
+ * @param intradayCandleTimes - Candle times of the quote's intraday chart, which name the
+ *   preceding session independently of the daily rows.
  * @returns The close and its candle time in milliseconds, or an undated provider fallback.
  */
-export const getPreviousCloseReference = ({
-  candles,
-  meta,
-  latestCandleTime,
-  candleTimes,
-}: YahooChartData) => {
+export const getPreviousCloseReference = (
+  { candles, meta, latestCandleTime, candleTimes, corporateActionTimes }: YahooChartData,
+  intradayCandleTimes?: readonly number[],
+) => {
   const previousClose = meta.previousClose ?? meta.chartPreviousClose;
   const fallback = previousClose === undefined ? undefined : { price: previousClose, time: null };
   // Yahoo can publish a fresh quote while its matching daily OHLC row is null.
@@ -1174,6 +1200,20 @@ export const getPreviousCloseReference = ({
           Math.fround(candle.close) === Math.fround(meta.previousClose))
       ) {
         return { price: meta.previousClose ?? candle.close, time };
+      }
+      const rowDate = dateFormatter.format(time);
+      const precedingIntradayTime = intradayCandleTimes?.findLast(
+        (intradayTime) =>
+          intradayTime < tradingTime && dateFormatter.format(intradayTime) !== quoteDate,
+      );
+      if (
+        candle &&
+        candle.close > 0 &&
+        precedingIntradayTime !== undefined &&
+        dateFormatter.format(precedingIntradayTime) === rowDate &&
+        !corporateActionTimes?.some((actionTime) => dateFormatter.format(actionTime) === quoteDate)
+      ) {
+        return { price: candle.close, time };
       }
       return fallback;
     }

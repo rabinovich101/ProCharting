@@ -21934,3 +21934,39 @@ admin-health e2e spec and the health docs. No production access.
   and `financials_source_degraded` (`scanner-audit.ts:346`). `observability.md` notes that quote
   audit failures count as `worker_failed`. The sweep fixture uses the new defaults, 96 h tail
   and 7 days history. Collector `npm test` 83 pass. The parent merges; this PR is not merged here.
+
+# Snapshot baseline: the preceding session's official daily close wins over a metadata print (2026-12-09)
+
+## Ask
+
+MU's snapshot had `previousCloseTime: null`, so the data-quality sentinel audit reported 1 of 19
+unavailable (`snapshot_provenance_unavailable`) every five minutes and kept `quality-auditors`
+degraded. Find the cause in the route's dated-baseline logic and fix it.
+
+## Checklist
+
+- [x] Capture Yahoo's MU answer (16:10 UTC): hourly `meta.previousClose` 665.0546, 12-08 daily row
+  665.15, last 12-08 hourly bar 665.00; the other 18 sentinels match exactly; MU has no dividend
+  (last ex-date in October).
+- [x] Independent close from the parent: Alpaca SIP 12-08 close 665.15.
+- [x] Rule (parent's decision): when the preceding daily row closes elsewhere, use its close and
+  date it if the hourly bars name that row's date as the preceding session and no dividend or split
+  falls on the quote's session. Dividend and split dates keep the metadata close, undated.
+- [x] Parse Yahoo's `events` into `corporateActionTimes`; `getPreviousCloseReference` takes the
+  hourly candle times.
+- [x] Tests: dividend and split dates stay undated (HON case), a differing preceding close
+  replaces the metadata close, a non-preceding row is never used, MU captured payloads.
+- [x] Docs: `quotes-and-symbols.md`, `market-data-lake.md`.
+- [ ] After deploy: `quote:stocks:MU` resolves at the next sentinel batch.
+
+## Review
+
+- Only MU of 13 probed open symbols fits this rule. AES, DSGR, BLFS, BNT, TECH and the warrants,
+  units and OTC samples (CINGW, BZFDW, IPXGW, PIIIW, PRLPQ, IPXGU, ENVFF) have a last quote days to
+  weeks old, older than the 5-day snapshot lookback, so no daily row precedes the quote date.
+  KCA.U answers 404 from Yahoo. Those stay `snapshot_provenance_unavailable`; not changed here.
+- The CRM, VST, SPY and IWM sightings earlier on 2026-12-09 have an unknown cause (the stall
+  episode or a session-rollover lag).
+- After this, the audit's `previous_close` check compares Yahoo's daily close with itself when the
+  route takes the daily close, so it can no longer see a metadata print; dates and change
+  arithmetic are still checked.

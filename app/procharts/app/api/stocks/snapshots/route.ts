@@ -103,14 +103,17 @@ const loadSnapshot = async (symbol: string, now: number): Promise<Ticker24Entry>
     }).catch(() => null),
   ]);
   const lastPrice = chartData.meta.regularMarketPrice;
-  const previousClose = chartData.meta.previousClose;
-  if (lastPrice === undefined || previousClose === undefined || previousClose <= 0) {
+  const metaPreviousClose = chartData.meta.previousClose;
+  if (lastPrice === undefined || metaPreviousClose === undefined || metaPreviousClose <= 0) {
     throw new StockQuoteBaselineError(`Stock data service returned no quote baseline for ${symbol}.`);
   }
   const closeReference =
     dailyChart && chartData.meta.regularMarketTime !== undefined
-      ? getPreviousCloseReference({ ...dailyChart, meta: chartData.meta })
+      ? getPreviousCloseReference({ ...dailyChart, meta: chartData.meta }, chartData.candleTimes)
       : undefined;
+  // A dated reference is the preceding session's daily close, which wins over a metadata close
+  // that differs from it by a print; an undated one leaves the metadata close in place.
+  const previousClose = closeReference?.time != null ? closeReference.price : metaPreviousClose;
   const quoteTime =
     chartData.meta.regularMarketTime === undefined ? null : chartData.meta.regularMarketTime * 1000;
   const { highPrice, lowPrice } = resolveDayRange(

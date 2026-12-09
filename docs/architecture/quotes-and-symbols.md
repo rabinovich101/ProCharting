@@ -108,6 +108,22 @@ Legend only: watchlist rows read the quote plane, which stays correct. Tests:
   and keep their last quote; the data-quality quote audit reads the 404's `unavailable` list. Every
   response carries `session` (watchlist row glyphs read it); `extendedChangePercent` (the move, not
   the price) only under `extended=1`; a failed extended lookup drops only the extended fields.
+- `previousClose` is Yahoo's hourly `meta.previousClose` unless the preceding daily row closes
+  elsewhere and is the session immediately before the quote's (the hourly bars' last earlier date
+  equals the row's date) with no dividend or split dated on the quote's session
+  (`getPreviousCloseReference`, `_lib.ts`, which reads the daily chart's `events`). Then the
+  displayed previous close is that row's official daily close, dated by `previousCloseTime`, and
+  the change is computed from it. The two can differ by a sub-cent print: MU on 2026-12-09 had
+  `meta.previousClose` 665.0546 against an official 12-08 close of 665.15 (Alpaca SIP agrees),
+  which left `previousCloseTime` null and the data-quality audit reporting
+  `snapshot_provenance_unavailable` every five minutes. On a dividend or split date the metadata
+  close (dividend-adjusted) stays the baseline, undated. A row that is not the preceding session
+  (Yahoo's daily answer skipped it) is never used. Fixture:
+  `tests/fixtures/stock-snapshot-mu-2026-12-09-{60m,1d}.json`.
+- Most open `snapshot_provenance_unavailable` issues have another cause this rule cannot fix: the
+  symbol's last quote is older than the 5-day `SNAPSHOT_LOOKBACK_MS` window (halted, delisted or
+  thinly traded listings, warrants, units, OTC), so no daily row precedes the quote date and the
+  time stays null.
 - `highPrice`, `lowPrice`, `volume`, `quoteVolume` are `null` instead of Yahoo's placeholder `0`.
   `resolveDayRange` nulls both ends when either is missing or a positive last lies outside the
   range; zero alone is not the test (some instruments print real zero or negative prices).
