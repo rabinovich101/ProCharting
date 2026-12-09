@@ -5,7 +5,7 @@ import { test } from 'node:test';
 const readConfig = (overrides: Record<string, string> = {}) => {
   const env = { ...process.env };
   for (const key of Object.keys(env)) {
-    if (key.startsWith('DATA_QUALITY_QUOTE_')) delete env[key];
+    if (key.startsWith('DATA_QUALITY_QUOTE_') || key.endsWith('_SWEEP_SLO_MS')) delete env[key];
   }
   return spawnSync(
     process.execPath,
@@ -58,5 +58,27 @@ test('quote configuration rejects unsupported symbols, oversized batches, and un
   ]) {
     const result = readConfig(settings);
     assert.notEqual(result.status, 0, JSON.stringify(settings));
+  }
+});
+
+test('sweep targets default to 72 hours for tail and 7 days for history, settable up to 30 days', () => {
+  const defaults = readConfig();
+  assert.equal(defaults.status, 0, defaults.stderr);
+  const config = JSON.parse(defaults.stdout);
+  assert.equal(config.tailSweepSloMs, 72 * 3_600_000);
+  assert.equal(config.historySweepSloMs, 7 * 86_400_000);
+  const set = readConfig({
+    DATA_QUALITY_TAIL_SWEEP_SLO_MS: '86400000',
+    DATA_QUALITY_HISTORY_SWEEP_SLO_MS: String(30 * 86_400_000),
+  });
+  assert.equal(set.status, 0, set.stderr);
+  assert.equal(JSON.parse(set.stdout).tailSweepSloMs, 86_400_000);
+  assert.equal(JSON.parse(set.stdout).historySweepSloMs, 30 * 86_400_000);
+  for (const name of ['DATA_QUALITY_TAIL_SWEEP_SLO_MS', 'DATA_QUALITY_HISTORY_SWEEP_SLO_MS']) {
+    for (const value of ['0', '-1', '1.5', 'soon', String(30 * 86_400_000 + 1)]) {
+      const result = readConfig({ [name]: value });
+      assert.notEqual(result.status, 0, `${name}=${value}`);
+      assert.match(result.stderr, new RegExp(name));
+    }
   }
 });

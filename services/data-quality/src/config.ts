@@ -98,6 +98,14 @@ export const config = {
    * accepted; to turn deferral off set `DATA_QUALITY_UNSUSPECTED_DEFER_MS` to its minimum.
    */
   unsuspectedFloorMs: integer('DATA_QUALITY_UNSUSPECTED_FLOOR_MS', 86_400_000, 604_800_000),
+  /**
+   * Age the oldest tail check may reach before the health page calls the tail sweep overdue.
+   * `unsuspectedFloorMs` is a deferral ceiling, not a sweep promise: provider capacity sets the
+   * real sweep time.
+   */
+  tailSweepSloMs: integer('DATA_QUALITY_TAIL_SWEEP_SLO_MS', 72 * 3_600_000, 30 * 86_400_000),
+  /** The same target for history checks; see `tailSweepSloMs`. */
+  historySweepSloMs: integer('DATA_QUALITY_HISTORY_SWEEP_SLO_MS', 7 * 86_400_000, 30 * 86_400_000),
   /** Cadence of the provider-free cross-interval check of every stock series (lake-consistency.ts). */
   consistencyAuditMs: integer('DATA_QUALITY_CONSISTENCY_AUDIT_MS', 86_400_000, 604_800_000),
   /** Cadence of the whole-inventory pass; only it can recover an issue the partial pass cannot see. */

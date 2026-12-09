@@ -33,6 +33,8 @@ const state: WorkerState = {
   lastProgressAt: Date.now(),
   lastScannerAuditAt: null,
   lastQuoteAuditAt: null,
+  lastSentinelQuoteAuditAt: null,
+  sentinelQuoteAudit: null,
   completed: 0,
   failed: 0,
   stopping: false,

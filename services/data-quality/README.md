@@ -30,7 +30,10 @@ series' next ordinary audit, which deferral can push out to
 `DATA_QUALITY_UNSUSPECTED_FLOOR_MS`. The interval is kept in memory, so after a
 restart a symbol audited shortly before it can be audited once more.
 `/status.verification.quotes` reports the scope, configured symbols/cadence, and
-latest completed batch. US-listed `EQUITY`/`ETF` instruments in
+latest completed batch (`latestBatch`, `lastCompletedAt`). That is often the one-symbol
+audit after a daily tail job, so the sentinel batch is also reported on its own:
+`sentinelBatch` and `sentinelCompletedAt`, null until the first sentinel run checks a
+symbol. Per-job audits never write them. US-listed `EQUITY`/`ETF` instruments in
 `America/New_York` are supported. Other calendars and overnight futures are
 explicitly unverified. Existing Alpaca credentials are required for the calendar.
 
@@ -83,7 +86,7 @@ lifecycle through the private operations API with Chromium/DevTools. See
 - Two of every four scheduling turns prefer series recently requested by live charts; another serves the ordinary tail queue and another serves history. Live request claims identify activity; the auditor cannot promote itself through its own writes. Failed checks retain their cursor and use bounded exponential retry.
 - The history turn serves prioritized walks first (`priority_until` on a `history` job). Discovery gives every new daily history walk a day of priority, so a new listing's first steps do not wait a round of the universe; a batch the prioritized walks do not fill takes ordinary jobs. A walk keeps it until a step finds a window empty at the provider and in storage (`verified-empty-history`, the step that writes the [inception marker](../../docs/architecture/market-data-lake.md#listing-inception-marker)) or its cycle ends. An operator restarts and prioritizes chosen walks with `docs/runbooks/2026-11-15-history-walk-restart.sql`. While prioritized walks are due, the ordinary history queue waits.
 
-`DATA_QUALITY_RECHECK_MS` is a floor on how soon a series may be re-examined, **not a universe-wide freshness guarantee**, and at full scale the two are orders of magnitude apart. Do not read it as a cadence: `/status` reports `coverage`, whose `sweepAgeSeconds` per mode and interval is how long ago the least recently checked series was verified, and is null while any series in that group has never been reached. Provider latency, rate limits, catalogue size, and concurrency determine sweep time. At 13,012 symbols and eleven intervals, two workers with a one-second batch delay need at least 26.5 hours for an ordinary tail sweep even with instant provider calls and no active-series demand. Initial history coverage takes longer. Active series receive priority; `/status` reports due and unchecked jobs so backlog is visible. Repairs start within an audit when a confirmed difference is found. Increase capacity only within provider and database limits.
+`DATA_QUALITY_RECHECK_MS` is a floor on how soon a series may be re-examined, **not a universe-wide freshness guarantee**, and at full scale the two are orders of magnitude apart. Do not read it as a cadence: `/status` reports `coverage`, one row per mode and interval with three ages. `sweep_age_seconds` is how long ago the least recently checked series was verified, and is null while any series in that group has never been reached. `oldest_check_age_seconds` is the same age over the checked series only, null only when none was ever checked. `unchecked_wait_seconds` is how long the longest-waiting never-checked series has been due (a never-checked job's `next_check_at` is its creation time or earlier), null when none is waiting. A newly seeded series waits in the same queue as every other, so these two tell a two-day wait for new series from a stuck queue. The target the health page compares these ages with is `verification.sweepWithinMs` (`tail`, `history`), from `DATA_QUALITY_TAIL_SWEEP_SLO_MS` and `DATA_QUALITY_HISTORY_SWEEP_SLO_MS`. `verification.guaranteedWithinMs` is the deferral ceiling (`DATA_QUALITY_UNSUSPECTED_FLOOR_MS`), not a sweep promise. The defaults, 72 hours for tail and 7 days for history, come from production on 2026-12-09: 160,518 jobs, about 3,350 audits an hour, tail sweeps 52 hours old and history sweeps 88 to 118 hours, with provider calls shared with the lake and the nightly job under Alpaca Basic's 200 a minute. Provider latency, rate limits, catalogue size, and concurrency determine sweep time. At 13,012 symbols and eleven intervals, two workers with a one-second batch delay need at least 26.5 hours for an ordinary tail sweep even with instant provider calls and no active-series demand. Initial history coverage takes longer. Active series receive priority; `/status` reports due and unchecked jobs so backlog is visible. Repairs start within an audit when a confirmed difference is found. Increase capacity only within provider and database limits.
 
 ## Suspecting a gap without a provider
 
@@ -230,7 +233,7 @@ Port 8095 is private: loopback in Compose and no public Kubernetes ingress.
 | ----------------------------- | ---------------------------------------------------------------------- |
 | `GET /live`                   | Process liveness, independent of database availability                 |
 | `GET /health`                 | Required schema and worker progress                                    |
-| `GET /status`                 | Job states, measured sweep age per mode/interval, seeding coverage, grouped issues |
+| `GET /status`                 | Job states, measured sweep, oldest-check and unchecked-wait ages per mode/interval, sweep targets, seeding coverage, grouped issues |
 | `GET /issues`                 | Latest 200 open issues with evidence and occurrence counts             |
 | `GET /issues?status=resolved` | Latest 200 recovered issues                                            |
 | `GET /metrics`                | Open issue count, audit/failure counters, last progress time           |
@@ -274,6 +277,8 @@ The existing environment files are not changed by this implementation. Supply th
 | `DATA_QUALITY_SESSION_PRIORITY_MS` | `900000`; how long a suspect holds the priority lane |
 | `DATA_QUALITY_UNSUSPECTED_DEFER_MS` | `21600000`; how long a trusted series skips the provider |
 | `DATA_QUALITY_UNSUSPECTED_FLOOR_MS` | `86400000`; every series is provider-audited at least this often |
+| `DATA_QUALITY_TAIL_SWEEP_SLO_MS` | `259200000` (72 h, maximum 30 days); age the oldest tail check may reach before the health page calls the sweep overdue; `/status.verification.sweepWithinMs.tail` |
+| `DATA_QUALITY_HISTORY_SWEEP_SLO_MS` | `604800000` (7 days, maximum 30 days); the same for history; `/status.verification.sweepWithinMs.history` |
 | `DATA_QUALITY_SCANNER_FULL_AUDIT_MS` | `3600000`; cadence of the whole-inventory pass |
 | `DATA_QUALITY_CONSISTENCY_AUDIT_MS` | `86400000`; cadence of the provider-free cross-interval check |
 | `DATA_QUALITY_DISCOVERY_FULL_PASS_MS` | `86400000`; cadence of the discovery pass over every instrument; `1` makes every pass a full pass |

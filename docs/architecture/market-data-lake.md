@@ -701,6 +701,16 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
   `PRIORITY_MAX_ATTEMPTS` (3). `/status` sweep ages are measured (null while any series is
   unreached); recheck intervals are floors, not freshness guarantees. An optional secret enables
   grouped GitHub issues; tokens never reach the browser.
+- `/status` coverage rows also carry `oldest_check_age_seconds` (over checked series, null only
+  when none was checked) and `unchecked_wait_seconds` (the longest-due never-checked series, from
+  its `next_check_at`, null when none waits), so new series waiting in the shared queue read apart
+  from a stuck sweep. `verification.sweepWithinMs` (`DATA_QUALITY_TAIL_SWEEP_SLO_MS` 72 h,
+  `DATA_QUALITY_HISTORY_SWEEP_SLO_MS` 7 days) is the target the health page compares sweeps with;
+  `verification.guaranteedWithinMs` stays the deferral ceiling. Basis, 2026-12-09: 160,518 jobs,
+  about 3,350 audits an hour, tail sweeps 52 h, history sweeps up to 118 h, provider calls shared
+  under Alpaca's 200 a minute. `verification.quotes.sentinelBatch`/`sentinelCompletedAt` hold the
+  sentinel quote batch apart from `latestBatch`, which the one-symbol audit after each daily tail
+  job overwrites.
 - **Session census** (migration 038, `market_sessions`): a series missing a recent daily time its
   venue shares, or whose coverage stopped while the venue traded, joins the priority lane. It sees
   missing bars, not wrong values; complete series defer their next check, capped by
