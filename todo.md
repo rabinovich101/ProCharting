@@ -21815,7 +21815,8 @@ the rows split between two sessions. Two additive fields give it what it needs.
   `selectSnapshotCoverage` then `selectDailySessions` on one client inside its `begin read only` /
   `set local statement_timeout` transaction, with `clientDisconnect.signal.throwIfAborted()`
   between them. A probe still takes four leases; the existing four-lease and abandon tests pass
-  unchanged.
+  unchanged. Cost: the timeout is per statement, so that one lease can hold its connection for up
+  to 16 s instead of 8 s (stated in `scanner-engine.md`).
 - Additive only: `coverage[]` gains `inactive`; the body gains `dailySessions`. No migration, no
   `SCANNER_ALGO_VERSION` change. `db.ts` does not import `scan.ts`; the thresholds are arguments.
 - Tests: `services/scanner` `npm test`: 1040 tests, 1004 pass, 0 fail, 36 skipped (Postgres suites
@@ -21824,4 +21825,5 @@ the rows split between two sessions. Two additive fields give it what it needs.
   interval with only an old algo version has `asOf` null and `inactive` 0; groups of 100/100/99/100
   plus 150 on an old version return the newest three qualifying sessions (99 left out), another
   venue's and another interval's rows are not counted, no `1d` rows returns `[]`.
-  `server.test.mts`: 33/33 (1 new). `tsc --noEmit` passes. `ARCHITECTURE.md` index line still holds.
+  `server.test.mts`: 33/33 (1 new). The other real-Postgres suites that start the server
+  (`database-pools`, `financials-refresh-postgres`, `snapshot-calculation-pool`): 82/82. `tsc --noEmit` passes. `ARCHITECTURE.md` index line still holds.

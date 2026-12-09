@@ -528,7 +528,9 @@ breadth kernel does (open in todo.md). Waiting for a pool connection is bounded 
 transaction with `set local statement_timeout = 8000` (`COVERAGE_STATEMENT_TIMEOUT_MS`), so the
 connection goes back between reads and carries no timeout afterwards. The first read runs two
 statements on its lease: the per-interval snapshot coverage, then the daily sessions; the second
-does not start once the client has left. 8 s is the observability
+does not start once the client has left. The timeout is per statement, so that lease can hold its
+connection for up to 16 s, past the 10 s acquisition timeout; the daily-sessions statement reads
+only the `1d` rows of one venue. 8 s is the observability
 probe's whole budget, and under the 10 s acquisition timeout, so a scan queued behind a coverage
 read still gets the connection. When the client leaves, no further read starts, and the server logs
 `coverage abandoned by its client after <n>ms`. A read already running ends at its timeout.
