@@ -49,8 +49,11 @@ const lookupLines = (text) => {
 
 test('nightly tail waits for the lake and the database before the refresh', async () => {
   const nightly = await readWorkflow('market-data-daily-tail.yml');
-  const steps = [...nightly.matchAll(/^ {6}- name: (.+)$/gm)].map((match) => match[1]);
-  assert.deepEqual(steps, [
+  const stepNames = (job) => [...job.matchAll(/^ {6}- name: (.+)$/gm)].map((match) => match[1]);
+  const [guardJob, tailJob] = nightly.split(/^ {2}daily-tail:$/m);
+  assert.ok(tailJob, 'the workflow has a daily-tail job');
+  assert.deepEqual(stepNames(guardJob), ['Require main', 'Checkout', 'Decide whether to refresh']);
+  assert.deepEqual(stepNames(tailJob), [
     'Require main',
     'Checkout',
     'Wait for the lake and the database',

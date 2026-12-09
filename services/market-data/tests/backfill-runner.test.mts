@@ -36,6 +36,7 @@ const runHarness = async (
   runningContainer = 'market-data-container',
   containerImage = 'ghcr.io/rabinovich101/procharting-market-data:sha-deployed',
   marketDataImage: string | null = null,
+  to: string | null = null,
 ) => {
   const root = await mkdtemp(join(tmpdir(), 'procharting-backfill-runner-'));
   const cleanup = () => rm(root, { recursive: true, force: true });
@@ -62,11 +63,13 @@ const runHarness = async (
       `#!/usr/bin/env bash
 interval=""
 tail_only=""
+to="(none)"
 subcommand=""
 for arg in "$@"; do
   case "$arg" in
     --intervals=*) interval="\${arg#*=}" ;;
     --tail-only=*) tail_only="\${arg#*=}" ;;
+    --to=*) to="\${arg#*=}" ;;
     ps|inspect|run|build) [[ -z "$subcommand" ]] && subcommand="$arg" ;;
   esac
 done
@@ -86,6 +89,7 @@ if [[ -z "$interval" ]]; then
 fi
 printf 'interval:%s\\n' "$interval" >> "$FAKE_DOCKER_LOG"
 printf 'tail-only:%s\\n' "$tail_only" >> "$FAKE_DOCKER_LOG"
+printf 'to:%s\\n' "$to" >> "$FAKE_DOCKER_LOG"
 printf 'image:%s\\n' "\${MARKET_DATA_IMAGE:-}" >> "$FAKE_DOCKER_LOG"
 status=0
 IFS=',' read -r -a entries <<< "\${FAKE_DOCKER_STATUSES:-}"
@@ -131,6 +135,7 @@ exit "\${FAKE_FLOCK_STATUS:-0}"
         FAKE_DOCKER_CONTAINER_IMAGE: containerImage,
         PROCHARTS_ENV_FILE: appEnvFile,
         ...(marketDataImage === null ? {} : { MARKET_DATA_IMAGE: marketDataImage }),
+        ...(to === null ? {} : { TO: to }),
       },
     });
     const dockerCalls = (await readFile(dockerLog, 'utf8').catch(() => ''))
@@ -150,6 +155,9 @@ exit "\${FAKE_FLOCK_STATUS:-0}"
       tailOnly: dockerCalls
         .filter((call) => call.startsWith('tail-only:'))
         .map((call) => call.slice('tail-only:'.length)),
+      to: dockerCalls
+        .filter((call) => call.startsWith('to:'))
+        .map((call) => call.slice('to:'.length)),
       result,
       runtimeLockExists: await readFile(runtimeLock, 'utf8').then(
         () => true,
@@ -300,6 +308,64 @@ test('full-US runner rejects an invalid BUILD_IMAGE value before Docker work', a
     assert.match(harness.result.stderr, /BUILD_IMAGE must be 0 or 1/);
   } finally {
     await harness.cleanup();
+  }
+});
+
+test('TO bounds every interval run with --to, and is absent unless set', async () => {
+  const unbounded = await runHarness('1d=0,1w=0');
+  try {
+    assert.equal(unbounded.result.status, 0);
+    assert.deepEqual(unbounded.to, ['(none)', '(none)']);
+  } finally {
+    await unbounded.cleanup();
+  }
+  const bound = '2026-12-09T14:29:59.999Z';
+  const bounded = await runHarness(
+    '1d=0,1w=0',
+    0,
+    0,
+    '0',
+    null,
+    '0',
+    '0',
+    '1',
+    'market-data-container',
+    'ghcr.io/rabinovich101/procharting-market-data:sha-deployed',
+    null,
+    bound,
+  );
+  try {
+    assert.equal(bounded.result.status, 0);
+    assert.deepEqual(bounded.to, [bound, bound]);
+    assert.match(bounded.result.stdout, /fetch window ends at 2026-12-09T14:29:59\.999Z/);
+  } finally {
+    await bounded.cleanup();
+  }
+});
+
+test('full-US runner rejects a TO that is not an ISO UTC time before Docker work', async () => {
+  for (const to of ['2026-12-09', 'now', '2026-12-09T09:30:00-05:00', '--from=0']) {
+    const harness = await runHarness(
+      '1d=0,1w=0',
+      0,
+      0,
+      '0',
+      null,
+      '0',
+      '0',
+      '1',
+      'market-data-container',
+      'ghcr.io/rabinovich101/procharting-market-data:sha-deployed',
+      null,
+      to,
+    );
+    try {
+      assert.equal(harness.result.status, 1, to);
+      assert.deepEqual(harness.intervals, []);
+      assert.match(harness.result.stderr, /TO must be an ISO UTC time/);
+    } finally {
+      await harness.cleanup();
+    }
   }
 });
 

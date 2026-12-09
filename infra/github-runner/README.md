@@ -5,7 +5,7 @@ ProCharts uses two repository-scoped runners. They have distinct labels and trus
 | Runner label | Proxmox guest | Purpose |
 | --- | --- | --- |
 | `procharts-ci` | VM 104, `procharts-ci` | Trusted CI, VM release-image builds, the scanner and domain monitors, and the workflow health reporter |
-| `procharts-vm` | VM 102, `procharts` | Production deployment and the scheduled market-data tail only |
+| `procharts-vm` | VM 102, `procharts` | Production deployment and the nightly market-data tail only |
 
 ## CI guest
 
@@ -146,88 +146,108 @@ workstation key through `proxmox`; `runner` and `root` have locked passwords.
 The guest IP is DHCP-managed, so discover it with the guest agent rather than
 the obsolete workstation `104vm` alias.
 
-### Scanner monitor dispatch
+### Workflow dispatch timers
 
-GitHub drops most runs of `scanner-availability.yml`'s five-minute schedule (see "Scanner
-availability monitoring" in `docs/architecture/deploy-and-infra.md`).
-`procharts-ci-scanner-dispatch.timer` starts `procharts-ci-scanner-dispatch.service` at
-minutes 03, 08, ..., 58. The service runs `scanner-dispatch.sh`, which sends one
-`workflow_dispatch` event for that workflow on `main`, and the monitor job then runs on
-this runner as before. The timer does not touch the runner service, so it can be installed
-while a job runs. Each monitor job also runs the job-completed cleanup above, so the prune
-now runs about every five minutes while the runner is otherwise idle.
+GitHub creates the scheduled runs of two workflows late or not at all (see "Scanner availability
+monitoring" and "Daily tail dispatch" in `docs/architecture/deploy-and-infra.md`). Two timers on
+this VM send a `workflow_dispatch` event for each one on `main` instead:
 
-The service needs a fine-grained personal access token:
+| Timer | When | Workflow | Runs on |
+| --- | --- | --- | --- |
+| `procharts-ci-scanner-dispatch.timer` | minutes 03, 08, ..., 58 | `scanner-availability.yml` | this runner |
+| `procharts-ci-daily-tail-dispatch.timer` | 21:30 UTC, Monday to Friday | `market-data-daily-tail.yml` | `procharts-vm` (VM 102) |
 
-1. GitHub -> **Settings** -> **Developer settings** -> **Fine-grained tokens** ->
-   **Generate new token**.
-2. Resource owner `rabinovich101`, **Only select repositories** -> `ProCharting`.
-3. Repository permissions: **Actions: Read and write**. GitHub adds **Metadata: Read**.
-   Grant nothing else.
-4. Set an expiry date.
+Both services run `scanner-dispatch.sh`, which takes the workflow file as its argument and refuses
+any other workflow. The workflows keep their schedules as a fallback, so the timers can be absent:
+with no timers, or with a missing or expired token, the scanner monitor runs only on GitHub's
+sparse schedule and the daily tail starts hours late, as before. A dead daily-tail timer shows up
+as a `::warning::` in the late scheduled run ("the VM 104 dispatch ... did not arrive") and on
+`/admin/health` through the scanner coverage check. The daily-tail timer has `Persistent=true`: a
+tick missed while this VM was off is sent at boot. The workflow's session guard skips it after
+that night's refresh already succeeded, and while the New York session is open it refreshes only
+the settled sessions, so no forming daily bar is stored. The timers do not touch
+the runner service, so they can be installed while a job runs. Each scanner monitor job also runs
+the job-completed cleanup above, so the prune runs about every five minutes while the runner is
+otherwise idle.
 
-Create it only when no branch predates the main-only guards of `deploy-vm.yml` (#662) and
-`market-data-daily-tail.yml` (#665): a dispatch runs the named branch's copy of the workflow.
-`git fetch --prune origin && git branch -r --no-contains 96a9e60f` must print nothing; delete or
-update from `main` any branch it lists.
+Both services read one fine-grained token, **Actions: Read and write** on `ProCharting` only, from
+`/etc/procharts-ci/scanner-dispatch.token` (root, 0600). They run as a systemd `DynamicUser`, not
+`gha`: `LoadCredential=` copies the token into a directory only that service can read, and the
+script sends it to `curl` on stdin, so it never appears in a process's arguments. Docker access
+makes `gha` root-equivalent, so file permissions do not hide the token from CI jobs.
+`deploy-and-infra.md` lists what a leaked token allows. `report-observability.yml` skips its job
+for a healthy or superseded Scanner availability run; keep that skip while the scanner timer is
+installed, or each of its 288 runs a day queues a second job on this one runner.
 
-`report-observability.yml` skips its `procharts-ci` job for a healthy or superseded Scanner
-availability run. Keep that skip while the timer is installed: without it each of the timer's
-288 runs a day queues a second job on this one runner.
+#### Install (owner)
 
-From a workstation checkout, copy this directory from `origin/main` to VM 104 and open a
-shell there. The guest agent gives the DHCP address:
+1. On the workstation, in the main checkout. It must print nothing; a dispatch runs the named
+   branch's copy of a workflow, so delete or update from `main` any branch it lists:
+
+   ```bash
+   git fetch --prune origin && git branch -r --no-contains 96a9e60f
+   ```
+
+2. GitHub -> **Settings** -> **Developer settings** -> **Fine-grained tokens** -> **Generate new
+   token**: resource owner `rabinovich101`, **Only select repositories** -> `ProCharting`,
+   repository permission **Actions: Read and write** (nothing else), and an expiry date.
+3. Copy this directory from `origin/main` to VM 104 and open a shell there:
+
+   ```bash
+   vm104=$(ssh proxmox 'qm guest cmd 104 network-get-interfaces' | python3 -c 'import json,sys; print(next(a["ip-address"] for i in json.load(sys.stdin) if i["name"] == "eth0" for a in i["ip-addresses"] if a["ip-address-type"] == "ipv4"))')
+   git archive origin/main infra/github-runner | ssh -J proxmox "runner@$vm104" 'rm -rf procharts-install && mkdir procharts-install && tar -x -C procharts-install'
+   ssh -t -J proxmox "runner@$vm104"
+   ```
+
+4. On VM 104, paste the token at the prompt, then install. The installer dispatches the scanner
+   monitor once, so a rejected token fails it there; it never dispatches the daily tail.
+
+   ```bash
+   read -rsp 'Token: ' token && printf '%s\n' "$token" | sudo install -D -m 0600 /dev/stdin /etc/procharts-ci/scanner-dispatch.token; unset token
+   sudo bash procharts-install/infra/github-runner/install-scanner-dispatch.sh
+   rm -rf procharts-install
+   ```
+
+5. Ten minutes later, on the workstation: monitor runs about five minutes apart, and the
+   reporter runs after healthy ones `skipped`:
+
+   ```bash
+   gh run list --repo rabinovich101/ProCharting --workflow scanner-availability.yml --event workflow_dispatch --limit 6
+   gh run list --repo rabinovich101/ProCharting --workflow report-observability.yml --limit 6 --json conclusion,createdAt
+   ```
+
+6. After the next weekday 21:30 UTC: a `workflow_dispatch` run created within a minute or two of
+   21:30:
+
+   ```bash
+   gh run list --repo rabinovich101/ProCharting --workflow market-data-daily-tail.yml --limit 3 --json event,createdAt,conclusion
+   ```
+
+The installer refuses other hostnames and a token file that is missing, empty, or not root-owned
+with mode 0600. It installs the script under `/usr/local/lib/procharts-ci/` and the four units
+under `/etc/systemd/system/`, then enables both timers.
+
+#### Check, rotate, remove
 
 ```bash
-vm104=$(ssh proxmox 'qm guest cmd 104 network-get-interfaces' | python3 -c 'import json,sys; print(next(a["ip-address"] for i in json.load(sys.stdin) if i["name"] == "eth0" for a in i["ip-addresses"] if a["ip-address-type"] == "ipv4"))')
-git fetch origin && git archive origin/main infra/github-runner | ssh -J proxmox "runner@$vm104" 'rm -rf procharts-install && mkdir procharts-install && tar -x -C procharts-install'
-ssh -t -J proxmox "runner@$vm104"
+systemctl list-timers 'procharts-ci-*-dispatch.timer'
+journalctl -u procharts-ci-scanner-dispatch.service -u procharts-ci-daily-tail-dispatch.service -n 20
 ```
 
-On VM 104, write the token without putting it in shell history or a command line, then
-install:
-
-```bash
-read -rsp 'Token: ' token && printf '%s\n' "$token" | sudo install -D -m 0600 /dev/stdin /etc/procharts-ci/scanner-dispatch.token; unset token
-sudo bash procharts-install/infra/github-runner/install-scanner-dispatch.sh
-rm -rf procharts-install
-```
-
-The installer refuses other hostnames and a token file that is missing, empty, or not
-root-owned with mode 0600. It installs the script under `/usr/local/lib/procharts-ci/` and
-both units under `/etc/systemd/system/`, dispatches once (a rejected token fails the
-install there), then enables the timer.
-
-The service runs as a systemd `DynamicUser`, not `gha`. `LoadCredential=` copies the token
-into a directory only that service can read, and the script sends it to `curl` on stdin, so
-it never appears in a process's arguments. Docker access makes `gha` root-equivalent, so
-file permissions do not hide the token from CI jobs. `deploy-and-infra.md` lists what a
-leaked token allows.
-
-Check it:
-
-```bash
-systemctl list-timers procharts-ci-scanner-dispatch.timer
-journalctl -u procharts-ci-scanner-dispatch.service -n 20
-gh run list --repo rabinovich101/ProCharting --workflow scanner-availability.yml --event workflow_dispatch --limit 12
-gh run list --repo rabinovich101/ProCharting --workflow report-observability.yml --limit 6 --json conclusion,createdAt
-```
-
-Each tick logs `Dispatched scanner-availability.yml on main.` From a workstation, the run
-list shows runs about five minutes apart while the runner is idle, and the reporter runs
-that follow healthy ones say `skipped`. A rejected token
-(HTTP 401 or 403) fails the service, prints GitHub's message in the journal, and shows in
-`systemctl --failed`. Until it is replaced, only the sparse GitHub schedule runs, and the
-first scheduled run that finds no dispatched run from the last 20 minutes opens the issue
-`[Scanner] Five-minute checks stopped: VM 104 dispatch is not running`. A scheduled run closes
-it once dispatches resume, which can take hours.
+Each tick logs `Dispatched <workflow> on main.` A rejected token (HTTP 401 or 403) fails the
+service, prints GitHub's message in the journal, and shows in `systemctl --failed`. Until it is
+replaced, both workflows fall back to their schedules. For the scanner, the first scheduled run
+that finds no dispatched run from the last 20 minutes opens the issue `[Scanner] Five-minute checks
+stopped: VM 104 dispatch is not running`, and a scheduled run closes it once dispatches resume,
+which can take hours. For the daily tail, the late scheduled run warns that the dispatch did not
+arrive.
 
 To rotate, write the new token with the same `read ... install` line, prove it with
-`sudo systemctl start procharts-ci-scanner-dispatch.service`, then revoke the old token.
-Replace it before its expiry date, and reinstall both token and timer whenever VM 104 is
-rebuilt. To remove the timer, run `sudo systemctl disable --now
-procharts-ci-scanner-dispatch.timer`, delete the two units, the script and the token file,
-run `sudo systemctl daemon-reload`, and revoke the token.
+`sudo systemctl start procharts-ci-scanner-dispatch.service`, then revoke the old token. Replace it
+before its expiry date, and reinstall both token and timers whenever VM 104 is rebuilt. To remove
+the timers, run `sudo systemctl disable --now procharts-ci-scanner-dispatch.timer
+procharts-ci-daily-tail-dispatch.timer`, delete the four units, the script and the token file, run
+`sudo systemctl daemon-reload`, and revoke the token.
 
 ### Restart and OOM policy
 
