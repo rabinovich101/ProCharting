@@ -22,9 +22,9 @@ name: Retry Daily Market Data
 # - A nightly run still pending in `procharts-vm-deploy` when another run queues in that group is
 #   cancelled by GitHub and concludes `cancelled`. That is not re-run: re-running `cancelled`
 #   would also re-run a run the owner cancelled by hand.
-# - The re-run can start before VM 102's services are up after the reboot. The backfill exits 2
-#   when no market-data container is running yet or Postgres refuses the connection, and that
-#   second failure is not re-run.
+# - A failed re-run (attempt 2) is not re-run. The nightly workflow waits for the lake and the
+#   database before its refresh, so a re-run that starts right after the reboot does not fail
+#   on services that are still starting.
 on:
   workflow_run:
     # Matched by the workflow's name, not its file: renaming it there silently disables this.

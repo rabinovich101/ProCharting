@@ -21900,3 +21900,31 @@ cases it leaves out:
   error). That failure is attempt 2, so it is not re-run, and nothing reports it. I asked the
   parent whether to delay the POST by 15 min; it did not answer, so the briefed version
   (immediate POST, 5 min timeout) ships.
+
+**Parent decision 2 (2026-12-09): readiness wait in the nightly workflow.** The parent lifted the
+no-edit rule on `market-data-daily-tail.yml` for one step. The retry stays as briefed.
+- [x] `Wait for the lake and the database` between Checkout and the refresh, `timeout-minutes:
+  25`. Every 10 s it requires Docker health `healthy` on the market-data container and on
+  `supabase-db`; after 20 min it names whichever is not ready and exits 1. It uses
+  `docker inspect` only. The diff to that file is 52 added lines and no other change.
+- [x] The container lookup is the two commands of `resolve_deployed_market_data_image`
+  (`backfill-us-market.sh:61-80`), copied verbatim with its comment. The script cannot be sourced
+  (its top level runs the backfill), and that function returns the image, not the container,
+  so reusing it would need a change under `services/**`. A test keeps the two copies equal
+  instead.
+- [x] market-data's health check calls `/health`, which answers 503 while `healthCheck(db)`
+  fails (`services/market-data/src/server.ts:1123-1133`; compose `healthcheck`
+  `services/market-data/docker-compose.yml:66-74`). Both conditions stay anyway.
+- [x] Tests: `node --test scripts/tests/market-data-daily-tail-retry.test.mjs` 4/4 pass. The new
+  test pins the step order, the timeout, the 20 min deadline, no `docker exec`, no `${{`, the
+  lookup equality, and the audit's `if:`. The step's script ran against a stub `docker` in four
+  cases: ready via compose, ready via the label fallback, not ready with the container missing
+  and the database starting, and an unhealthy lake (deadline shortened). It exits 0, 0, 1, 1 with
+  the expected messages.
+- [x] `deploy-and-infra.md` "Daily tail retry" and the retry workflow comment updated. Correction
+  to the earlier note: a failed attempt 2 is reported, because `report-observability.yml`
+  watches `Maintain Daily Market Data`.
+- Unverified: `supabase-db` comes from the Supabase runtime compose on the VM, which is not in
+  this repo, so its Docker health check is not shown here. If it has none, the step reports
+  `supabase-db is no-healthcheck`, waits 20 minutes and fails every night. Check on the VM:
+  `docker inspect --format '{{.State.Health.Status}}' supabase-db`.

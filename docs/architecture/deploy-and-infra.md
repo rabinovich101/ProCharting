@@ -182,17 +182,26 @@ first-attempt failure is re-run, whatever the cause, because the sweep is idempo
   group is cancelled by GitHub (the group's default `queue: single` keeps one pending run and
   cancels the one it replaces) and concludes `cancelled`. Re-running `cancelled` would also re-run
   a run the owner cancelled by hand, so the condition stays `failure`.
-- The re-run can start before VM 102's services are back after the reboot.
-  `backfill-us-market.sh` exits 2 when no market-data container is running, and `backfill.ts`
-  exits 2 when its first database query fails (Postgres accepted connections about 2.5 min after
-  boot in the 2026-10-06 measurement). Such a second failure is not re-run and nothing reports
-  it, because `report-observability.yml` does not watch this workflow.
+- After the reboot the `procharts-vm` runner returns before the services, and the refresh would
+  fail at once: `backfill-us-market.sh` exits 2 with no running market-data container, and
+  `backfill.ts` exits 2 when its first database query fails. So `market-data-daily-tail.yml` runs
+  `Wait for the lake and the database` between Checkout and the refresh. Every 10 s it checks
+  that the market-data container the script picks (its lookup, copied verbatim and kept equal by
+  `scripts/tests/market-data-daily-tail-retry.test.mjs`) and `supabase-db` both have Docker
+  health `healthy`. Normally that holds on the first poll. After 20 minutes it names whichever is
+  not ready and fails, which skips the refresh; `Audit bellwether freshness` still runs. Postgres
+  has taken from 42 s to about 8 min to accept connections after a reboot. market-data's own
+  health check (`/health`) already fails while the database refuses connections. The wait also
+  covers a first attempt that GitHub starts just after the reboot.
+- Not covered: the data disk stays saturated for about 40 minutes after the reboot, so a re-run
+  started then runs slower. A failed attempt 2 is not re-run. It is still reported, because
+  `report-observability.yml` watches `Maintain Daily Market Data` (not this retry workflow), and
+  on the health page the scanner snapshot stays a session behind.
 - A dispatch from a branch other than `main` fails `Require main` and is re-run once, failing the
   same way.
 - The late start itself is not fixed: the trigger is still GitHub's schedule. A run that starts
   after about 03:25 UTC still loses its first attempt to the reboot, and one that starts during the
   US session stores the forming day's Yahoo bar, which the next sweep replaces with the settled one.
-- `.github/workflows/report-observability.yml` does not watch the retry workflow.
 
 ### Release sequence
 

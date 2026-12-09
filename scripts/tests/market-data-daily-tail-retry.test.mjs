@@ -39,3 +39,43 @@ test('health reporter does not watch the retry', async () => {
   const reporter = await readWorkflow('report-observability.yml');
   assert.doesNotMatch(reporter, /Retry Daily Market Data/);
 });
+
+const lookupLines = (text) => {
+  const lines = text.split('\n').map((line) => line.trim());
+  const start = lines.indexOf('container="$(');
+  const end = lines.indexOf('fi', start);
+  return start < 0 || end < 0 ? null : lines.slice(start, end + 1);
+};
+
+test('nightly tail waits for the lake and the database before the refresh', async () => {
+  const nightly = await readWorkflow('market-data-daily-tail.yml');
+  const steps = [...nightly.matchAll(/^ {6}- name: (.+)$/gm)].map((match) => match[1]);
+  assert.deepEqual(steps, [
+    'Require main',
+    'Checkout',
+    'Wait for the lake and the database',
+    'Refresh completed daily candles',
+    'Audit bellwether freshness',
+  ]);
+  const wait = nightly.match(/- name: Wait for the lake and the database\n([\s\S]*?)\n {6}- name:/)?.[1];
+  assert.ok(wait);
+  assert.match(wait, /^ {8}timeout-minutes: 25$/m);
+  assert.match(wait, /deadline=\$\(\(SECONDS \+ 20 \* 60\)\)/);
+  assert.match(wait, /sleep 10/);
+  assert.match(wait, /health_of supabase-db/);
+  assert.doesNotMatch(wait, /docker exec|\$\{\{|^ {8}if:/m);
+  // The audit must still run when the wait fails.
+  assert.match(
+    nightly,
+    /- name: Audit bellwether freshness\n {8}if: always\(\) && steps\.require-main\.outcome == 'success'\n/,
+  );
+  const script = await readFile(
+    new URL('../../services/market-data/scripts/backfill-us-market.sh', import.meta.url),
+    'utf8',
+  );
+  const resolver = script.match(/^resolve_deployed_market_data_image\(\) \{\n([\s\S]*?)\n\}$/m)?.[1];
+  assert.ok(resolver);
+  // Same container the refresh would use: the lookup is a verbatim copy of the script's.
+  assert.deepEqual(lookupLines(wait), lookupLines(resolver));
+  assert.ok(lookupLines(wait)?.length > 5);
+});
