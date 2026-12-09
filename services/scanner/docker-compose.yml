@@ -81,6 +81,11 @@ services:
       # keeps the revision rows on. The shadow read compares the two every Nth read; `0` turns it off.
       SCANNER_SOURCE_REVISIONS_ENABLED: '${SCANNER_SOURCE_REVISIONS_ENABLED:-}'
       SCANNER_SOURCE_REVISION_SHADOW_EVERY: '${SCANNER_SOURCE_REVISION_SHADOW_EVERY:-}'
+      # `0` makes a scan re-read every snapshot row with its fundamentals and directory in one joined
+      # statement; empty keeps the per-source reads. The shadow runs the joined read after every Nth
+      # refresh that re-read fundamentals and logs how many rows differ; `0` turns it off.
+      SCANNER_BASE_ROWS_BY_SOURCE: '${SCANNER_BASE_ROWS_BY_SOURCE:-}'
+      SCANNER_BASE_ROWS_SHADOW_EVERY: '${SCANNER_BASE_ROWS_SHADOW_EVERY:-}'
     networks:
       - default
       - supabase

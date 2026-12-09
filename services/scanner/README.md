@@ -257,6 +257,8 @@ to disclose it for prices too is open in todo.md.
 | `SCANNER_READY_MARKER_TALLY_SHADOW_EVERY` | `40` | every Nth tally call per registry and interval also runs the full count statement; on a difference it logs `[scanner] ready-marker tally mismatch`, returns the statement's answer and drops that tally. `0` turns the comparison off |
 | `SCANNER_SOURCE_REVISIONS_ENABLED` | on | on unless exactly `0`; `0` makes the scan's cache identity read `count(*)` and `max(fetched_at)` of `scanner_fundamentals` and `symbol_directory` instead of the revision rows of migration 061. Read once at start: on the VM set it in `app.env` and recreate the scanner container |
 | `SCANNER_SOURCE_REVISION_SHADOW_EVERY` | `50` | every Nth identity read with the revisions on also reads the tables in the same statement and logs `[scanner] source revision missed a change` when the tables moved and the revisions did not. `0` turns the comparison off |
+| `SCANNER_BASE_ROWS_BY_SOURCE` | on | on unless exactly `0`; the scan's base rows are held per source and joined in process, so a fundamentals or directory move re-reads only that table and a metrics move is patched from its delta. `0` returns to one joined read of every snapshot row whenever any of the three moves. Read once at start: on the VM set it in `app.env` and recreate the scanner container |
+| `SCANNER_BASE_ROWS_SHADOW_EVERY` | `100` | every Nth by-source refresh that re-read fundamentals also runs the joined read in the background and logs `[scanner] base-row source shadow: <n> of <m> rows differ`. A scan never waits on it. `0` turns the comparison off |
 | `SCANNER_SCAN_MAX_LIMIT` | `500` | |
 | `SCANNER_SCAN_MAX_IN_FLIGHT` | `16` | beyond this, 429 |
 | `SCANNER_SCAN_MAX_BODY_BYTES` | `131072` | beyond this, 413 |

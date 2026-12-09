@@ -172,6 +172,15 @@ export const config = {
   // 0 turns the comparison off.
   sourceRevisionShadowEvery: countFromEnv(process.env.SCANNER_SOURCE_REVISION_SHADOW_EVERY, 50),
 
+  // The scan's base rows are held per source (snapshot, fundamentals, directory) and joined in
+  // process, so a fundamentals or directory refresh re-reads only that table. Set to 0 for the single
+  // joined read of every snapshot row. Read once at start, so a new value takes effect when the
+  // scanner container is recreated.
+  baseRowsBySource: process.env.SCANNER_BASE_ROWS_BY_SOURCE?.trim() !== '0',
+  // Every Nth by-source refresh that re-read fundamentals also runs the joined read in the
+  // background and logs `[scanner] base-row source shadow: <n> of <m> rows differ`. 0 turns it off.
+  baseRowsShadowEvery: countFromEnv(process.env.SCANNER_BASE_ROWS_SHADOW_EVERY, 100),
+
   scanMaxLimit: intFromEnv(process.env.SCANNER_SCAN_MAX_LIMIT, 500),
   scanMaxInFlight: intFromEnv(process.env.SCANNER_SCAN_MAX_IN_FLIGHT, 16),
   // Ceiling on an unpaginated response. Comfortably above the US universe, so it bounds a runaway
