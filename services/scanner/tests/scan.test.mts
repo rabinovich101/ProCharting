@@ -995,6 +995,44 @@ const settle = async (done: () => boolean): Promise<void> => {
   assert.ok(done(), 'settled');
 };
 
+test('by source: a fundamentals read for an older stamp is waited out, never shared', { timeout: 5_000 }, async () => {
+  const db = fakeDb(state);
+  const indices = { ...OPTIONS, venue: 'indices' as const };
+  const marketCaps = (rows: Array<{ symbol: string; marketCap?: number }>) =>
+    rows.map((row) => [row.symbol, row.marketCap]);
+  await runScan(db, query(), OPTIONS);
+  await runScan(db, query(), indices);
+  assert.equal(state.fundamentalsLoads, 1, 'both venues share the first read');
+
+  let release = (): void => {};
+  state.holdBaseLoad = new Promise<void>((resolve) => {
+    release = () => resolve();
+  });
+  try {
+    state.fundamentalsWatermark = '2026-01-02T00:00:00.000Z';
+    const stocks = runScan(db, query({ limit: 0 }), { ...OPTIONS, strict: true });
+    await settle(() => state.fundamentalsLoads === 2);
+
+    // A second refresh lands while the first read is held. The indices scan read the newer stamp,
+    // so the read in flight, started for the older one, is not proof of its rows.
+    state.fundamentalsWatermark = '2026-01-03T00:00:00.000Z';
+    state.baseRows = state.baseRows.map((row) => ({ ...row, fundamental_values: { marketCap: 7 } }));
+    const later = runScan(db, query({ limit: 0, assetGroups: ['indices'] }), { ...indices, strict: true });
+    for (let turn = 0; turn < 10; turn += 1) await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(state.fundamentalsLoads, 2, 'one read at a time');
+
+    release();
+    state.holdBaseLoad = undefined;
+    await stocks;
+    const indexRows = await later;
+    assert.equal(state.fundamentalsLoads, 3, 'the newer stamp read its own rows after the first');
+    assert.deepEqual(marketCaps(indexRows.rows), [['AAPL', 7], ['MSFT', 7]]);
+  } finally {
+    release();
+    state.holdBaseLoad = undefined;
+  }
+});
+
 test('by source: the shadow compares the joined read with the composed rows', async () => {
   config.baseRowsShadowEvery = 1;
   await withWarnings(async (warnings) => {

@@ -21622,21 +21622,22 @@ snapshot row: 1,180 full reads in 3.4 days on 2026-12-08.
   `SCANNER_BASE_ROWS_SHADOW_EVERY` (100, `0` off).
 - [x] Tests: `rows.test.mts` characterization (seven fixtures) and reader statements;
   `scan.test.mts` fake serves the three statements, the 14 cache cases run with the flag on and off,
-  ten by-source cases (each kind of move, flag off, two venues, failed read, shadow);
+  eleven by-source cases (each kind of move, flag off, two venues, failed read, a read for an
+  older stamp waited out, shadow);
   `server.test.mts` fake serves the new statements; `base-rows-identity-postgres.test.mts` asserts
   the two stamps and compares composed rows with the joined statement after each kind of write.
 - [x] Docs: `scanner-engine.md` (base-row cache), `ARCHITECTURE.md` index line.
 
 ## Review
 
-- Local run on a throwaway Postgres 15 (tmpfs) with every scanner `*_TEST_DATABASE_URL` set: 1,197
-  tests, 1,196 pass, 0 fail, 1 skipped (the identity plan check with revisions off, by design).
-  Without databases: 1,030 tests, 997 pass, 33 skipped. Baseline on `main` without databases: 1,004
+- Local run on a throwaway Postgres 15 (tmpfs) with every scanner `*_TEST_DATABASE_URL` set: 1,198
+  tests, 1,197 pass, 0 fail, 1 skipped (the identity plan check with revisions off, by design).
+  Without databases: 1,031 tests, 998 pass, 33 skipped. Baseline on `main` without databases: 1,004
   tests, 971 pass, 33 skipped. `tsc --noEmit` clean; eslint on `services/scanner/src` at the
   baseline count (34 errors, 12 warnings, none in the changed lines).
 - Mutation checks: composing only the delta after a joined-stamp move fails five `scan.test.mts`
   cases; a `market` rule that trims before the fallback fails the characterization test and the
-  PostgreSQL case.
+  PostgreSQL case; sharing a fundamentals read across stamps fails the older-stamp case.
 - Item 9 (compatible count) not implemented, per M2b. The PostgreSQL case shows why it matters
   where such rows exist: a `scanner-v0` row makes every patch fall back to the full read on both
   paths.
