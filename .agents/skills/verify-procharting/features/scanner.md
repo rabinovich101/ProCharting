@@ -1018,4 +1018,5 @@ per-tier fallback; a genuinely older row may retain that fallback.
   reloads with all five ticked.
 - Real page: a stock price reads `251.00 USD`, EPS `-0.27 USD`, Sector `Consumer services`. CSV
   keeps the stored sector text.
-- **Not covered:** the minus sign stays ASCII; TradingView prints U+2212.
+- A negative Chg %, Change or EPS cell reads `−2.08%`, `−0.36 USD`, `−5.41 USD` (U+2212); the
+  CSV of the same row reads `-2.08%` and is not formula-escaped.

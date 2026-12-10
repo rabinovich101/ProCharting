@@ -206,7 +206,7 @@ test('EPS and dividend per share print two decimals with their currency', () => 
   const eps = customColumn('epsDiluted');
   const dividend = TABLE_COLUMNS.dividends.find((column) => column.key === 'dividendPerShare')!;
   const incomeEps = TABLE_COLUMNS.incomeStatement.find((column) => column.key === 'epsDiluted')!;
-  assert.equal(formatScannerTableValue(stock({ epsDiluted: -0.2654 }), eps), '-0.27 USD');
+  assert.equal(formatScannerTableValue(stock({ epsDiluted: -0.2654 }), eps), '\u22120.27 USD');
   assert.equal(formatScannerTableValue(stock({ epsDiluted: 31.5588 }), eps), '31.56 USD');
   assert.equal(formatScannerTableValue(stock({ epsDiluted: -0.001 }), eps), '0.00 USD');
   assert.equal(formatScannerTableValue(stock({ epsDiluted: 1234.5 }), incomeEps), '1,234.50 USD');
@@ -228,4 +228,32 @@ test('the table prints a sector in sentence case; the shared value keeps the sto
     assert.equal(formatScannerTableValue(row, sector), stored);
   }
   assert.equal(formatScannerTableCell(stock({ sector: undefined }), sector), '—');
+});
+
+test('every numeric format prints a negative figure with U+2212', () => {
+  const negative = stock({
+    price: -1.5,
+    change: -0.36,
+    changePercent: -2.08,
+    epsDiluted: -5.4058,
+    volumeChangePercent: -12.4,
+    netIncome: -1_250_000_000,
+    peRatio: -3.456,
+    quoteVolume: -2_500,
+  });
+  const cases: Array<[ScannerTableColumn, string]> = [
+    [{ key: 'price', label: 'Price', format: 'price' }, '\u22121.50 USD'],
+    [{ key: 'change', label: 'Change', format: 'change' }, '\u22120.36 USD'],
+    [{ key: 'changePercent', label: 'Chg %', format: 'percent' }, '\u22122.08%'],
+    [{ key: 'epsDiluted', label: 'EPS', format: 'perShare' }, '\u22125.41 USD'],
+    [{ key: 'netIncome', label: 'Net income', format: 'compactCurrency' }, '\u22121.25B USD'],
+    [{ key: 'quoteVolume', label: 'Vol', format: 'compact' }, '\u22122.5K'],
+    [{ key: 'peRatio', label: 'P/E', format: 'ratio' }, '\u22123.46'],
+  ];
+  for (const [column, text] of cases) {
+    assert.equal(formatScannerTableValue(negative, column), text, column.format);
+  }
+  // Positive figures and text are untouched.
+  assert.equal(formatScannerTableValue(stock({ changePercent: 2.08 }), cases[2]![0]), '+2.08%');
+  assert.equal(formatScannerTableValue(stock({ sector: '-Odd' }), customColumn('sector')), '-Odd');
 });

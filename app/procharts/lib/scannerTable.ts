@@ -29,6 +29,7 @@ import {
   type ScannerTimeframePercentColumn,
   type ScannerVolumeLevelStrengthColumn,
 } from '@/lib/scanner';
+import { MINUS_SIGN } from '@/lib/financial-number-format';
 
 export const SCANNER_ASSET_LABELS: Record<ScannerAssetGroup, string> = {
   stocks: 'Stocks',
@@ -370,15 +371,7 @@ const formatAnalystRating = (value: number) => {
 
 const isMissingValue = (value: unknown) => value === undefined || value === null || value === '';
 
-export const formatScannerTableValue = (row: ScannerRow, column: ScannerTableColumn) => {
-  const value = scannerColumnValue(row, column);
-  if (column.key === 'assetGroup') return SCANNER_ASSET_LABELS[row.assetGroup];
-  if (isMissingValue(value)) {
-    // TradingView names an uncovered stock; other asset groups have no analyst coverage at all.
-    return column.format === 'analyst' && row.assetGroup === 'stocks' ? 'No rating' : '—';
-  }
-  if (column.format === 'text') return String(value);
-  if (typeof value !== 'number') return String(value);
+const formatScannerNumber = (value: number, row: ScannerRow, column: ScannerTableColumn) => {
   if (column.format === 'analyst') return formatAnalystRating(value);
   if (column.format === 'change') {
     return `${value > 0 ? '+' : ''}${formatChange(value, row.currency)}`;
@@ -402,6 +395,19 @@ export const formatScannerTableValue = (row: ScannerRow, column: ScannerTableCol
   }
   if (column.format === 'levelStrength') return formatScannerVolumeLevelStrength(value) ?? '—';
   return value.toLocaleString('en-US', { maximumFractionDigits: 2 });
+};
+
+export const formatScannerTableValue = (row: ScannerRow, column: ScannerTableColumn) => {
+  const value = scannerColumnValue(row, column);
+  if (column.key === 'assetGroup') return SCANNER_ASSET_LABELS[row.assetGroup];
+  if (isMissingValue(value)) {
+    // TradingView names an uncovered stock; other asset groups have no analyst coverage at all.
+    return column.format === 'analyst' && row.assetGroup === 'stocks' ? 'No rating' : '—';
+  }
+  if (column.format === 'text' || typeof value !== 'number') return String(value);
+  // A negative figure prints U+2212, as TradingView and the app's financials and watchlist
+  // tables do. CSV turns it back into a hyphen-minus (`scannerReport.server.ts`).
+  return formatScannerNumber(value, row, column).replace(/^-/u, MINUS_SIGN);
 };
 
 /**

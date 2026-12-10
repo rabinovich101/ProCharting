@@ -65,11 +65,13 @@ const escapeCsv = (value: string, sanitize = true) =>
   `"${(sanitize ? sanitizeSpreadsheetText(value) : value).replaceAll('"', '""')}"`;
 
 const csvCellValue = (row: ScannerRow, column: ScannerTableColumn) => {
-  const value = formatScannerTableValue(row, column);
+  const rawValue = scannerColumnValue(row, column);
+  // The table prints U+2212 for minus; a spreadsheet reads only a hyphen-minus as a number.
+  const formatted = formatScannerTableValue(row, column);
+  const value = typeof rawValue === 'number' ? formatted.replace(/^\u2212/u, '-') : formatted;
   // Provider-originated strings stay untrusted even if a future formatter expects a number.
   // Numeric values may legitimately format with a leading +, so only raw strings (and headings)
   // receive formula hardening.
-  const rawValue = scannerColumnValue(row, column);
   const safeNumericDisplay =
     typeof rawValue === 'number' &&
     /^[-+]?(?:\d{1,3}(?:,\d{3})*|\d+)(?:\.\d+)?(?:%|(?:\s[A-Z0-9]{1,12})?)?$/u.test(value);

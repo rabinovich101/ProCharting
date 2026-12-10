@@ -3517,7 +3517,7 @@ test('screens distance to the nearest Auto Trend Line, and the break itself', as
   await expect(page.getByText('NVIDIA Corporation')).toBeVisible();
   await expect(page.getByText('Apple Inc.')).toHaveCount(0);
   // The column still quotes the distance, so a breakout says how far past the line it already is.
-  await expect(page.getByRole('cell', { name: '-1.00%' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: '−1.00%' })).toBeVisible();
 
   // Manual setup exposes the crosses beside the numeric conditions, and drops the value inputs.
   await page.getByRole('button', { name: 'Trend % to R 1D crosses up' }).click();
