@@ -22745,3 +22745,32 @@ out of the owner's 5-index, market cap ≥ 2.5B screen because `fetchFundamental
 - Not run: a full `/scan` on the local service (no local `scanner_metrics`; production rows are
   off limits). The SQL over local `scanner_fundamentals` stands in for it.
 - No app code changed, so no browser run.
+
+# Scanner table display matches TradingView (Task B, 2026-12-10)
+
+Plan: `docs/plans/scanner-tradingview-parity.md`, Task B.
+
+- [x] Analyst rating on TradingView's 1 to 3 bands: label, tone, filter presets, unit `1–3`.
+- [x] Saved screens: old 1 to 5 preset bounds move to the band of the same name.
+- [x] A stock with no mark prints `No rating`.
+- [x] Stock price: two decimals from 1 up, four below; other asset groups unchanged.
+- [x] EPS dil TTM and Dividend/share: two decimals (`perShare` format).
+- [x] Sector cell in sentence case; CSV, PDF, API and filters keep the stored text.
+- [x] Index picker e2e: the five indexes reach the request and survive a saved screen.
+- [x] Docs: `docs/architecture/scanner-fields.md`, verify feature map.
+- [ ] Real `/scanner` page checked in Playwright and Selenium against the reference screenshot.
+
+## Review
+
+- Saved screens store raw bounds (`fieldFilters` in `procharting.scannerPresets` and
+  `scanner_presets.definition`), so `migrateScannerFilters` rewrites exactly the five old preset
+  shapes. It runs when a screen is selected, and storage changes at the next Save.
+- TradingView's anonymous screener, read 2026-12-10: EPS dil TTM `8.97 USD`, Div per share FQ
+  `0.27 USD` / `0.00 USD`, two decimals. Book value, revenue and free cash flow per share are not
+  table columns here, so they are unchanged.
+- All 21 provider sectors (one anonymous TradingView scan) read correctly in sentence case.
+- Minus sign: TradingView prints U+2212. The app's financials and watchlist tables do too, but
+  the scanner's Chg %, Change and Perf % cells print ASCII. Switching only the touched columns
+  would mix both signs in one row, so this PR keeps ASCII and the parent session decides.
+- `No rating` and the price and per-share decimals also reach CSV and PDF, because they share
+  `formatScannerTableValue`; the sector rewording is in the table cell only.

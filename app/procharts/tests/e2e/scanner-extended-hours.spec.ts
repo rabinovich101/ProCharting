@@ -309,26 +309,26 @@ test('the Extended hours view shows TradingView columns in order', async ({ page
   await expect(
     table.getByRole('link', { name: 'Open AAPL chart', exact: true }).getByRole('cell'),
   ).toHaveText([
-    /AAPL/, '330 USD', '-0.91%', '-0.10%', '436.66K', '329.23 USD', '-1.14%', '-0.46%', '18.4M',
+    /AAPL/, '330.00 USD', '-0.91%', '-0.10%', '436.66K', '329.23 USD', '-1.14%', '-0.46%', '18.4M',
     '-12.40%', '—', '—', '—',
   ]);
   // JPM: no extended-hours data, so every extended-hours cell is a dash rather than 0.
   await expect(
     table.getByRole('link', { name: 'Open JPM chart', exact: true }).getByRole('cell'),
   ).toHaveText([
-    /JPM/, '—', '—', '—', '—', '312.5 USD', '+0.39%', '+0.10%', '4.1M', '-5.00%', '—', '—', '—',
+    /JPM/, '—', '—', '—', '—', '312.50 USD', '+0.39%', '+0.10%', '4.1M', '-5.00%', '—', '—', '—',
   ]);
   // NVDA carries the illustrative post-market values; a signed positive pre-market gap.
   const nvdaCells = table.getByRole('link', { name: 'Open NVDA chart', exact: true }).getByRole('cell');
   await expect(nvdaCells.nth(1)).toHaveText('230.04 USD');
   await expect(nvdaCells.nth(3)).toHaveText('+0.88%');
   await expect(nvdaCells.nth(4)).toHaveText('1.44M');
-  await expect(nvdaCells.nth(10)).toHaveText('231.1 USD');
+  await expect(nvdaCells.nth(10)).toHaveText('231.10 USD');
   await expect(nvdaCells.nth(11)).toHaveText('+0.31%');
   await expect(nvdaCells.nth(12)).toHaveText('1.25M');
-  // Ford's sub-$100 price keeps four decimals, its pre-market price two.
+  // A stock price prints two decimals from 1 up, as TradingView's screener does.
   const fordCells = table.getByRole('link', { name: 'Open F chart', exact: true }).getByRole('cell');
   await expect(fordCells.nth(1)).toHaveText('12.01 USD');
   await expect(fordCells.nth(3)).toHaveText('-0.25%');
-  await expect(fordCells.nth(5)).toHaveText('11.9499 USD');
+  await expect(fordCells.nth(5)).toHaveText('11.95 USD');
 });

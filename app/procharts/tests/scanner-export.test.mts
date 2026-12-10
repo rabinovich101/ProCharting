@@ -83,7 +83,7 @@ test('serializes visible columns and keeps provider text inert in CSV', async ()
     generatedAt: new Date('2026-08-12T10:20:30.000Z'),
   });
   assert.ok(csv.startsWith('\uFEFF"Symbol","Name","Price","Change (1D)"\r\n'));
-  assert.match(csv, /"TEST","' \t=München 日本","210 USD","\+1\.20%"/);
+  assert.match(csv, /"TEST","' \t=München 日本","210.00 USD","\+1\.20%"/);
 });
 
 test('uses the server-owned format for provider text columns', () => {
@@ -444,7 +444,7 @@ test('exports every column of the Extended hours view in its table format', () =
   const extendedRow: ScannerRow = { ...row, premarketPrice: 330, premarketGapPercent: -0.1021 };
   const cell = (key: string) =>
     formatScannerTableValue(extendedRow, columns.find((column) => column.key === key)!);
-  assert.equal(cell('premarketPrice'), '330 USD');
+  assert.equal(cell('premarketPrice'), '330.00 USD');
   assert.equal(cell('premarketGapPercent'), '-0.10%');
   assert.equal(cell('postmarketPrice'), '—');
 });
