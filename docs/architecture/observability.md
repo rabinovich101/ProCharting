@@ -76,6 +76,13 @@ collector and the app fallback: 23 VM services plus browser, mobile, client MCP 
 The VM services include `alerts`, the chart alert evaluation and email worker: Compose project
 `alerts`, service `alerts`, which defines a Docker health check.
 
+A Compose one-off container (`docker compose run`, label `com.docker.compose.oneoff=True`) is a
+job, not an instance: `matchesService` refuses it, so it adds neither health nor logs to its
+service. The nightly daily-bar refresh runs one in the `market-data` project for about 2.5 hours;
+it inherits the service's health check without running the server, and Docker marks it unhealthy.
+Before 2026-12-10 that turned the Market data card degraded ("A running instance failed its
+readiness check.") for the length of every refresh. The job's output is in its workflow run log.
+
 Three registry keys change how a service is judged:
 
 - **`readinessUrl`.** For an image that defines no Docker health check, the collector sends one

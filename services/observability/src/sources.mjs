@@ -10,8 +10,13 @@ export const SERVICE_DEFINITIONS = JSON.parse(
   readFileSync(new URL('../service-registry.json', import.meta.url), 'utf8'),
 );
 
-/** Only repository-owned Compose projects and explicit production names are eligible. */
+/**
+ * Only repository-owned Compose projects and explicit production names are eligible. A
+ * `docker compose run` container is a job, not an instance: it inherits the service's health
+ * check without running the server, so Docker reports it unhealthy for as long as the job runs.
+ */
 export function matchesService(container, definition) {
+  if (container.Labels?.['com.docker.compose.oneoff'] === 'True') return false;
   if ((container.Names ?? []).some((name) => definition.names?.includes(name.replace(/^\//, ''))))
     return true;
   const service = container.Labels?.['com.docker.compose.service'];
