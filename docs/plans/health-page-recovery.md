@@ -143,7 +143,7 @@ and was closed.
 | CI | degraded | healthy | fresh telemetry |
 | Web clients | degraded | degraded while no browser is open | see Decisions |
 | Alerts | not listed | healthy | 27th service |
-| `quality-issues` | unavailable | healthy | degraded 23:20 to 00:20 UTC, see Verified |
+| `quality-issues` | unavailable | healthy | degraded after 23:20 UTC, healthy by 00:34 UTC, see Verified |
 | `quality-auditors` | degraded | healthy since 12-09 21:22 UTC | sentinel batch 19 of 19 |
 | `scanner-coverage` | degraded | degraded, 77.3% and rising | see Scanner coverage |
 | Market data | healthy | healthy | degraded during each refresh until #796, see One-off job containers |
@@ -163,8 +163,8 @@ and was closed.
   2026-12-09T21:30:00.000Z." and the refresh job was skipped.
 - `worker_failed` carries its message (#783): `maintenance:retention` failed at 12-09 23:20:14 UTC
   with `57014`, "canceling statement due to statement timeout" (the service's 45 s limit), while
-  the refresh was writing. `quality-issues` read degraded for that hour and healthy again after the
-  next hourly pass resolved the issue. No change: one timeout under the nightly write load, cleared
+  the refresh was writing. `quality-issues` read degraded after it and healthy again by 00:34 UTC,
+  once the next hourly pass had resolved the issue. No change: one timeout under the nightly write load, cleared
   by the worker's own retry.
 
 ### Scanner coverage
@@ -197,7 +197,8 @@ candidates and promoted 326 a pass. Measured on the scanner's `/coverage` (rows 
 | 02:48 | 14,733 | 3,973 | 5,097 | 77.3% |
 
 About 1,200 rows an hour leave 12-07. The check counts the 12-08 rows until 10:30 UTC and only the
-12-09 rows after it, so it can stay degraded through 12-10.
+12-09 rows after it: the figure drops to about 61% at 10:30 UTC (14,733 of 24,201 on the 02:48
+numbers) before it climbs again, and can stay degraded through 12-10.
 
 Until the audit has written both sessions for those rows the check reads degraded, which is true.
 Nothing is changed in the rule or the census. The cause is the missed nightly run, which #785
@@ -210,7 +211,8 @@ The refresh runs `docker compose run` in the `market-data` project; its containe
 service's health check without running the server and is `unhealthy` for the whole run. The
 collector counted it as an instance, so the card was degraded for 2.5 hours of every night. #796
 makes `matchesService` refuse a container labelled `com.docker.compose.oneoff=True`. It deployed
-at 02:54 UTC, after the night's last refresh; the card is checked during the next refresh.
+at 02:54 UTC, after the night's last refresh, and the running collector's `sources.mjs` holds the
+rule. The card itself is checked during the next refresh, after the 12-10 21:30 UTC tick.
 
 ### Decisions
 
@@ -242,6 +244,7 @@ at 02:54 UTC, after the night's last refresh; the card is checked during the nex
   dispatch timers", "Install (owner)"); `OBSERVABILITY_ALERT_WEBHOOK_URL` and
   `OBSERVABILITY_ALERT_WEBHOOK_TOKEN` for Deploy VM; `PROCHARTS_TELEMETRY_URL` and
   `PROCHARTS_TELEMETRY_TOKEN` in the MCP client's environment; `PROCHARTS_HEALTH_URL` in the
-  workstation `.env` still names the old domain (`https://tradingvoo.com/api/observability`).
+  workstation `.env` still names the old domain; it should be
+  `https://tradingvoo.com/api/observability`.
 - [ ] `FUNCTIONS_VERIFY_JWT` is `false` and `/functions/v1/*` is public; only the sample `hello`
   function is deployed. Not a health page item.
