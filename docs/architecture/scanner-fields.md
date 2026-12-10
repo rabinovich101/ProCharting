@@ -72,6 +72,11 @@ Trend Line fields in [auto-trend-lines.md](auto-trend-lines.md).
     1W reads the weekly row's own `change`, a different number under the same label.
   - `performance1w` and `performance1m` keep their meaning (`Perf.W` / `Perf.1M`, the rolling 7
     and 30 days) under "Perf %" in the Performance view.
+- During and after a US session a stock's quote columns (price, open, high, low, volume, change,
+  Chg %, gap, change from open, volume change, volatility, Rel vol, Chg % 1W / 1M, `Perf.*`) come
+  from its 15-minute delayed session bar on every scan, before filters and sorts; indicators stay
+  on the paced rebuild ([scanner-engine.md](scanner-engine.md#session-bars), "Overlay at read
+  time").
 - The Symbol column is frozen (`position: sticky; left: 0`) and must stay a real table cell, with
   its flex layout on the inner `.symbolCellContent`. A `display: flex` `<td>` stops sizing the
   column, so the table's spare width flows into it and the sticky header covers the titles that

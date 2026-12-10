@@ -765,7 +765,16 @@ Unit: `tradingview.test.mts` (request body, receipt row, duplicate ticker).
 `scanner-session-bars`: a daily stock row whose lake series holds the previous session but not
 today's is built on TradingView's delayed bar for today (`scanner_session_bars`,
 `docs/architecture/scanner-engine.md#session-bars`). Price, change and every indicator then come
-from that bar; a stored row for the session always wins.
+from that bar; a stored row for the session always wins. Between rebuilds every `stocks` scan lays
+the folding bar over the row's quote columns (price, volume, Chg %, Rel vol, Chg % 1W / 1M,
+`Perf.*`) before filtering and sorting.
+
+- **Overlay tests:** `services/scanner/tests/session-bar-overlay.test.mts` (both cases, the
+  unchanged row, no mutation), the scan case in `scan.test.mts` (a filter, a sort and a strict scan
+  read the overlaid price; `SCANNER_SESSION_BAR_OVERLAY_ENABLED=0` answers from the held rows), and
+  `session-bars-postgres.test.mts` (`selectFoldingSessionBars` returns what `sessionBarFoldsOver`
+  folds). Live: compare `GET /api/scanner` price and volume for a few symbols with TradingView's
+  delayed scan; they should agree to within the last minute's movement.
 
 - **Service tests:** `rtk proxy node --experimental-strip-types --test services/scanner/tests/session-bars.test.mts services/scanner/tests/snapshot-worker.test.mts`
   (predicate, normalizer, worker cycle, tail and custom-window folds, All-time high). With

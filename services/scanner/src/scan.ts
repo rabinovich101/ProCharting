@@ -22,6 +22,7 @@ import {
   isScannerExtremeField,
   isScannerVolumeLevelField,
   isScannerPrecomputedExtremePeriod,
+  overlaySessionBar,
   scannerExtremePeriodOf,
   requiredTrendlineBars,
   scannerMacdDivergenceColumn,
@@ -58,9 +59,11 @@ import {
 import { config } from './config.ts';
 import {
   countPendingTwoHourRows,
+  selectFoldingSessionBars,
   selectFundamentalsFreshness,
   type Db,
   type DbQueryExecutor,
+  type SessionBarRow,
 } from './db.ts';
 import {
   SCANNER_TIMEFRAME_TO_INTERVAL,
@@ -79,6 +82,7 @@ import {
   loadScannerMetricsRows,
   loadScannerTechnicals,
   MISSING_SNAPSHOTS_SQL,
+  sessionBarOverlayInputsOf,
   type FundamentalsBaseRow,
   type MetricsBaseRow,
 } from './rows.ts';
@@ -836,8 +840,97 @@ export const loadBaseRowsCached = async (
   return waitUnlessAborted(refreshBaseRows(db, venue, key, current, cached), signal);
 };
 
+/*
+ * The session-bar overlay (`SCANNER_SESSION_BAR_OVERLAY_ENABLED`, on unless `0`). A daily `stocks`
+ * row is rebuilt from its session bar by the paced queue, 100 rows a minute, so a pass over the
+ * universe takes hours while the bar itself is refetched every minute. Each scan therefore reads the
+ * bars that fold (`selectFoldingSessionBars`, the pacer's own predicate) and lays them over the held
+ * base rows' quote columns (`overlaySessionBar`) before anything filters, sorts, pages or exports
+ * them. Indicators stay on the paced rebuild. The held rows are never changed: the overlaid set is
+ * a new array, kept for the pair of held entry and bar read it was made from.
+ */
+
+/** How long one read of the folding bars answers scans. The bars move once a minute at most. */
+const SESSION_BAR_OVERLAY_MAX_AGE_MS = 15_000;
+
+interface FoldingBars {
+  readAt: number;
+  bySymbol: ReadonlyMap<string, SessionBarRow>;
+}
+
+let heldFoldingBars: FoldingBars | null = null;
+let foldingBarsInFlight: Promise<FoldingBars> | null = null;
+let overlaidBaseRows: {
+  entry: BaseRowsCacheEntry;
+  bars: FoldingBars;
+  rows: readonly ScannerRow[];
+  asOf: number | null;
+} | null = null;
+
+/** The folding bars at most `SESSION_BAR_OVERLAY_MAX_AGE_MS` old; concurrent scans share one read. */
+const loadFoldingBars = (db: Db, now: number): Promise<FoldingBars> => {
+  if (heldFoldingBars && Date.now() - heldFoldingBars.readAt < SESSION_BAR_OVERLAY_MAX_AGE_MS) {
+    return Promise.resolve(heldFoldingBars);
+  }
+  if (foldingBarsInFlight) return foldingBarsInFlight;
+  const readAt = Date.now();
+  const read = selectFoldingSessionBars(db, now).then((bars) => {
+    const loaded: FoldingBars = { readAt, bySymbol: new Map(bars.map((bar) => [bar.symbol, bar])) };
+    if (foldingBarsInFlight === read) heldFoldingBars = loaded;
+    return loaded;
+  });
+  foldingBarsInFlight = read;
+  void read
+    .catch(() => {})
+    .finally(() => {
+      if (foldingBarsInFlight === read) foldingBarsInFlight = null;
+    });
+  return read;
+};
+
+/**
+ * The base rows a scan answers from: for `stocks`, the held rows with their folding session bars
+ * laid over them, and the newest `asOf` among them. A failed bar read answers from the held rows
+ * and logs it, as a scan did before the overlay existed.
+ */
+const overlaySessionBars = async (
+  db: Db,
+  venue: Venue,
+  entry: BaseRowsCacheEntry,
+  now: number,
+  signal?: AbortSignal,
+): Promise<{ rows: readonly ScannerRow[]; asOf: number | null }> => {
+  if (venue !== 'stocks' || !config.sessionBarOverlayEnabled) {
+    return { rows: entry.rows, asOf: entry.asOf };
+  }
+  let bars: FoldingBars;
+  try {
+    bars = await waitUnlessAborted(loadFoldingBars(db, now), signal);
+  } catch (error) {
+    signal?.throwIfAborted();
+    console.warn(
+      `[scanner] session-bar overlay read failed: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    return { rows: entry.rows, asOf: entry.asOf };
+  }
+  const held = overlaidBaseRows;
+  if (held && held.entry === entry && held.bars === bars) return held;
+  let asOf: number | null = entry.asOf;
+  const rows = entry.rows.map((row) => {
+    const bar = bars.bySymbol.get(row.symbol);
+    const overlaid = bar ? overlaySessionBar(row, sessionBarOverlayInputsOf(row), bar) : row;
+    if (overlaid.asOf !== undefined && (asOf === null || overlaid.asOf > asOf)) asOf = overlaid.asOf;
+    return overlaid;
+  });
+  overlaidBaseRows = { entry, bars, rows, asOf };
+  return overlaidBaseRows;
+};
+
 /** Only for tests and for a deliberate operator reset; a scan never needs to clear its own cache. */
 export const clearScannerRowCache = (): void => {
+  heldFoldingBars = null;
+  foldingBarsInFlight = null;
+  overlaidBaseRows = null;
   baseRowsCache.clear();
   inFlightBaseRows.clear();
   inFlightWatermarks.clear();
@@ -1385,7 +1478,8 @@ export const runScan = async (
       'The scanner snapshot is empty. The market-data lake has no settled candles for this venue yet.',
     );
   }
-  const activeRows = withoutInactiveListings(base.rows, scanTime);
+  const overlay = await overlaySessionBars(db, options.venue, base, scanTime, signal);
+  const activeRows = withoutInactiveListings(overlay.rows, scanTime);
 
   // Completeness belongs to this exact row set. A newer queue count must not mark cached rows
   // complete while the worker is replacing their missing or older-version snapshots.
@@ -1958,7 +2052,7 @@ export const runScan = async (
     coverage: {
       universe: activeRows.length,
       matched: result.total,
-      asOf: base.asOf,
+      asOf: overlay.asOf,
       fundamentals: {
         symbols: freshness.symbols,
         ageMs: freshness.ageMs,

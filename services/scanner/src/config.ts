@@ -85,6 +85,9 @@ export const config = {
   // rebuilds, which saturated it; raise it only after measuring the worker's read time on VM 102.
   // 0 stores bars without queueing (docs/reviews/2026-10-18-scanner-intraday-forming-bar.md).
   sessionBarsRefreshPerCycle: countFromEnv(process.env.SCANNER_SESSION_BARS_REFRESH_PER_CYCLE, 100),
+  // Scans read the folding bars and lay them over the daily rows' quote columns, so price, change
+  // and volume are the bar's on every scan rather than after the paced rebuild (`scan.ts`).
+  sessionBarOverlayEnabled: process.env.SCANNER_SESSION_BAR_OVERLAY_ENABLED?.trim() !== '0',
 
   symbolDirectoryWorkerEnabled: process.env.SCANNER_SYMBOL_DIRECTORY_WORKER_ENABLED?.trim() !== '0',
   // A listing directory changes by the hour at most -- new tickers, renames, delistings. Refreshing

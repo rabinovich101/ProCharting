@@ -22768,7 +22768,15 @@ Plan: `docs/plans/scanner-tradingview-parity.md`, Task A. Three pull requests, i
     timeframe-suffixed columns in `loadScannerTechnicals`, divide by it; the stored value otherwise.
   - [x] Tests: GPI 2026-12-10 (469,862 over 143,057 = 3.28), fewer than 11 bars, both mappers
     equal, the suffixed-column SQL text; its expression checked once by hand on PostgreSQL 15.
-- [ ] A3 session-bar overlay when base rows are read.
+- [x] A3 session-bar overlay when base rows are read.
+  - [x] `sessionBarFoldsSql` shared by the pacer and `selectFoldingSessionBars` (adds
+    `previous_time < time`, which `sessionBarFoldsOver` has and the pacer's SQL lacked).
+  - [x] `overlaySessionBar` (pure, `session-bar.ts`): both cases, the unchanged case, missing inputs.
+  - [x] `scan.ts`: 15 s bar hold with one read in flight, memo per held entry and bar read, before
+    inactive listings, filters, sorts, paging, export and strict scans; `coverage.asOf` moves.
+  - [x] `SCANNER_SESSION_BAR_OVERLAY_ENABLED`; docs (Session bars, scanner-fields); feature map.
+  - [x] Tests: overlay arithmetic, the fold statement on PostgreSQL against the pacer's fixtures and
+    `sessionBarFoldsOver`, a scan whose filter, sort and strict path read overlaid rows.
 
 ## Review
 
@@ -22790,3 +22798,9 @@ Plan: `docs/plans/scanner-tradingview-parity.md`, Task A. Three pull requests, i
   Left as stored: `relative_volume_10d_calc[1]`, which no row stores at all, and the generated
   `relative_volume` column of migration 019, which no query reads. The audit
   (`services/data-quality/src/scanner-audit.ts`) never reads the key.
+- A3: the fold statement took 156-243 ms for 20,000 bars over 7.2 million candles on a local
+  PostgreSQL 15 (index-only probes, all visible). Production's `market_candles` sits behind 128 MB
+  of shared buffers, so a cold read there costs more; the pacer already runs the same probes every
+  minute. `updatedAt` in a scan response was already the scan's clock; `coverage.asOf` now follows
+  the bars. The Change % chip on another timeframe (`change|1W`) still reads the weekly row's own
+  `change` and is not overlaid.

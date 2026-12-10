@@ -410,6 +410,55 @@ export const deleteExpiredSessionBars = async (db: DbQueryExecutor, now: number)
 };
 
 /**
+ * The SQL form of `sessionBarFoldsOver` for the `scanner_session_bars` row aliased `bar`: at most
+ * `SESSION_BAR_MAX_AGE_MS` old and not from the future, after its previous key, a stored `1d`
+ * candle on or after the previous bar's New York date and none on or after the bar's. The three
+ * arguments are the placeholders bound to now, now minus the age limit, and
+ * `SESSION_BAR_OPEN_OFFSET_MS`. The pacer and the overlay read share it, so they fold the same bars.
+ */
+const sessionBarFoldsSql = (now: string, oldest: string, openOffset: string): string =>
+  `bar.time <= ${now} and bar.time >= ${oldest}
+            and bar.previous_time < bar.time
+            and not exists (
+              select 1 from public.market_candles as stored
+               where stored.venue = 'stocks' and stored.symbol = bar.symbol
+                 and stored.interval = '1d' and stored.time >= bar.time - ${openOffset}
+            )
+            and exists (
+              select 1 from public.market_candles as stored
+               where stored.venue = 'stocks' and stored.symbol = bar.symbol
+                 and stored.interval = '1d' and stored.time >= bar.previous_time - ${openOffset}
+            )`;
+
+/**
+ * Every stored session bar that folds over its symbol's stored daily series at `now`, for the
+ * overlay a scan applies to the base rows (`scan.ts`). No other condition: whether a row already
+ * shows the bar is the overlay's business.
+ */
+export const selectFoldingSessionBars = async (
+  db: DbQueryExecutor,
+  now: number,
+): Promise<SessionBarRow[]> => {
+  const result = await db.query(
+    `select bar.symbol, bar.time, bar.previous_time, bar.open, bar.high, bar.low, bar.close,
+            bar.volume
+       from public.scanner_session_bars as bar
+      where ${sessionBarFoldsSql('$1', '$2', '$3')}`,
+    [now, now - SESSION_BAR_MAX_AGE_MS, SESSION_BAR_OPEN_OFFSET_MS],
+  );
+  return (result.rows as Array<Record<string, unknown>>).map((row) => ({
+    symbol: String(row.symbol),
+    time: Number(row.time),
+    previousTime: Number(row.previous_time),
+    open: Number(row.open),
+    high: Number(row.high),
+    low: Number(row.low),
+    close: Number(row.close),
+    volume: Number(row.volume),
+  }));
+};
+
+/**
  * Queues at most `limit` daily `stocks` rows whose session bar moved since they were built, minus
  * what that queue already holds, so the snapshot worker never falls more than one cycle behind and
  * a charted symbol's own candle write still waits behind at most `limit` series.
@@ -445,21 +494,11 @@ export const enqueueSessionBarRefreshes = async (
            join public.scanner_metrics as metrics
              on metrics.venue = 'stocks' and metrics.interval = '1d'
             and metrics.symbol = bar.symbol
-          where bar.time <= $2 and bar.time >= $3
+          where ${sessionBarFoldsSql('$2', '$3', '$4')}
             and row(metrics.as_of, metrics.open, metrics.high, metrics.low, metrics.close,
                     metrics.volume)
                 is distinct from
                 row(bar.time, bar.open, bar.high, bar.low, bar.close, bar.volume)
-            and not exists (
-              select 1 from public.market_candles as stored
-               where stored.venue = 'stocks' and stored.symbol = bar.symbol
-                 and stored.interval = '1d' and stored.time >= bar.time - $4
-            )
-            and exists (
-              select 1 from public.market_candles as stored
-               where stored.venue = 'stocks' and stored.symbol = bar.symbol
-                 and stored.interval = '1d' and stored.time >= bar.previous_time - $4
-            )
             and not exists (
               select 1 from public.scanner_refresh_queue as queued
                where queued.venue = 'stocks' and queued.symbol = bar.symbol
