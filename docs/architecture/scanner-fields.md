@@ -61,10 +61,11 @@ Trend Line fields in [auto-trend-lines.md](auto-trend-lines.md).
   completed week or month before the one the row's bar falls in, by the venue's calendar (New
   York). The daily row stores the reference (`previous_week_close`, `previous_month_close`:
   the close of the last daily bar before the last bar's week or month, `metrics.ts`) and `rows.ts`
-  computes the percentage at read time. A row written before those keys reads the symbol's `1w`
-  and `1M` snapshot rows instead (`resolvePreviousPeriodClose`): a bar of the row's own period
-  gives its `previous_values.close`, a bar of the period before gives its `close`, any other bar
-  gives no value. The Custom view's "Chg % 1W / 1M" columns show and sort them. `performance1w` and
+  computes the percentage at read time. A row written before those keys has no value until its
+  next daily write. The `1w` / `1M` snapshot rows are not used: a stock's period candles are
+  written by chart reads and the candle audit, not the nightly daily sweep, so the previous
+  week's close there can be a mid-week close, and joining them added about 1.5 s to a full
+  base-row read (25,000 synthetic rows, 2026-12-10). The Custom view's "Chg % 1W / 1M" columns show and sort them. `performance1w` and
   `performance1m` keep their meaning (`Perf.W` / `Perf.1M`, the rolling 7 and 30 days) under
   "Perf %" in the Performance view.
 - The Symbol column is frozen (`position: sticky; left: 0`) and must stay a real table cell, with

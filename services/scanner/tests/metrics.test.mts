@@ -707,3 +707,18 @@ test('previous_week_close and previous_month_close are the closes before the las
   assert.equal(decemberOnly.values.previous_month_close, undefined);
   assert.equal(decemberOnly.values.previous_week_close, 100 + 4 + 0.11);
 });
+
+test('a UTC calendar (crypto) dates the week by UTC, not New York', () => {
+  // Bars at 02:00 UTC, 2026-12-01 to 2026-12-07: the last is Monday in UTC, Sunday evening in New York.
+  const candles = Array.from({ length: 7 }, (_, index) => ({
+    time: Date.UTC(2026, 11, 1 + index, 2),
+    open: 100,
+    high: 102,
+    low: 98,
+    close: 100 + index,
+    volume: 1_000,
+  }));
+  assert.equal(computeSeriesMetrics(candles)!.values.previous_week_close, 105);
+  assert.equal(computeSeriesMetrics(candles, null, 'Etc/UTC')!.values.previous_week_close, 105);
+  assert.equal(computeSeriesMetrics(candles, null, 'America/New_York')!.values.previous_week_close, undefined);
+});

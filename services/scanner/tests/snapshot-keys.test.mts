@@ -41,10 +41,10 @@ import { AAPL_DAILY_BARS } from './fixtures/aapl-daily.ts';
  * `missing` per registered settings set instead.
  *
  * Keys added without a bump, on purpose: `previous_week_close` and `previous_month_close` (Chg %
- * 1W / 1M). No filter matches on them. `rows.ts` reads them with a fallback to the `1w` / `1M` rows,
- * so a row without them keeps a value, and every trading daily row gains them at its next candle
- * write (the nightly sweep or the candle audit writes each new session), so a bump's rebuild buys
- * nothing here.
+ * 1W / 1M). No filter matches on them in the snapshot: `rows.ts` turns them into row fields, which a
+ * row without them simply lacks. Every trading daily row gains them at its next candle write (the
+ * nightly sweep or the candle audit writes each new session; the session-bar pacing sooner), so a
+ * bump's universe rebuild buys nothing but load.
  */
 const SNAPSHOT_KEYS = {
   /**

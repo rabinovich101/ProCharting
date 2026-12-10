@@ -7,14 +7,11 @@ import {
   SCANNER_EXTREME_COLUMNS,
   SCANNER_FROM_LISTING_KEY,
   periodChangePercent,
-  resolvePreviousPeriodClose,
-  type PeriodBarCloses,
   type ScannerRow,
 } from '../../../packages/scanner-core/src/index.ts';
 
 import type { DbQueryExecutor } from './db.ts';
 import { SCANNER_TIMEFRAME_TO_INTERVAL, type SnapshotInterval, type Venue } from './intervals.ts';
-import { VENUE_TIME_ZONES } from './snapshot-calculation.ts';
 
 /**
  * This module is the local replacement for the two `scanner.tradingview.com/america/scan` calls the
@@ -174,36 +171,6 @@ export const MISSING_SNAPSHOTS_SQL = `(select count(*)::int
                 and (pending_metrics.symbol is null
                      or not (pending_metrics.algo_version = any($3::text[]))))`;
 
-/**
- * The same symbol's `1w` and `1M` snapshot rows, the Chg % 1W and 1M references of a daily row that
- * does not carry its own yet (`readPeriodReferences`): each bar's key, its close and the close of
- * the bar before it. Primary-key lookups beside each daily row, so a delta
- * read stays an index range scan. Bound `$3` is the compatible algo versions, as for the daily row.
- */
-const PERIOD_BAR_COLUMNS = `week_bar.as_of as week_bar_time,
-            week_bar.close as week_bar_close,
-            week_bar.previous_values ->> 'close' as week_bar_previous_close,
-            month_bar.as_of as month_bar_time,
-            month_bar.close as month_bar_close,
-            month_bar.previous_values ->> 'close' as month_bar_previous_close`;
-const PERIOD_BAR_JOINS = `left join public.scanner_metrics as week_bar
-              on week_bar.venue = metrics.venue and week_bar.symbol = metrics.symbol
-             and week_bar.interval = '1w' and week_bar.algo_version = any($3::text[])
-       left join public.scanner_metrics as month_bar
-              on month_bar.venue = metrics.venue and month_bar.symbol = metrics.symbol
-             and month_bar.interval = '1M' and month_bar.algo_version = any($3::text[])`;
-
-const readPeriodBar = (raw: Record<string, unknown>, prefix: 'week' | 'month'): PeriodBarCloses | undefined => {
-  const time = finite(raw[`${prefix}_bar_time`]);
-  if (time === undefined) return undefined;
-  const bar: PeriodBarCloses = { time };
-  const close = finite(raw[`${prefix}_bar_close`]);
-  if (close !== undefined) bar.close = close;
-  const previousClose = finite(raw[`${prefix}_bar_previous_close`]);
-  if (previousClose !== undefined) bar.previousClose = previousClose;
-  return bar;
-};
-
 /** The closes Chg % 1W and 1M are measured from, for the daily row's own bar. */
 interface PeriodReferences {
   previousWeekClose?: number;
@@ -211,26 +178,14 @@ interface PeriodReferences {
 }
 
 /**
- * The daily row's own `previous_week_close` / `previous_month_close` (`metrics.ts`, from the daily
- * tail). A row written before those keys falls back to its `1w` / `1M` rows' bars, whose close can
- * be older than the daily tail's: a stock's period candles are written by chart reads and the
- * candle audit, not by the nightly daily sweep.
+ * The daily row's `previous_week_close` / `previous_month_close` (`metrics.ts`, from the daily
+ * tail). A row written before those keys has neither until its next daily write.
  */
-const readPeriodReferences = (
-  raw: Record<string, unknown>,
-  metricValues: Record<string, unknown>,
-  venue: Venue,
-  asOf: number | null,
-): PeriodReferences => {
+const readPeriodReferences = (metricValues: Record<string, unknown>): PeriodReferences => {
   const references: PeriodReferences = {};
-  const timeZone = VENUE_TIME_ZONES[venue];
-  const week =
-    finite(metricValues.previous_week_close) ??
-    (asOf === null ? undefined : resolvePreviousPeriodClose(asOf, readPeriodBar(raw, 'week'), 'week', timeZone));
+  const week = finite(metricValues.previous_week_close);
   if (week !== undefined && week > 0) references.previousWeekClose = week;
-  const month =
-    finite(metricValues.previous_month_close) ??
-    (asOf === null ? undefined : resolvePreviousPeriodClose(asOf, readPeriodBar(raw, 'month'), 'month', timeZone));
+  const month = finite(metricValues.previous_month_close);
   if (month !== undefined && month > 0) references.previousMonthClose = month;
   return references;
 };
@@ -304,7 +259,6 @@ export const loadScannerBaseRows = async (
             metrics.values as metric_values,
             metrics.updated_at,
             ${MISSING_SNAPSHOTS_SQL} as missing_snapshots,
-            ${PERIOD_BAR_COLUMNS},
             fundamentals.name,
             coalesce(nullif(fundamentals.market, ''), directory.exchange) as market,
             fundamentals.currency,
@@ -323,7 +277,6 @@ export const loadScannerBaseRows = async (
        -- it supplies their exchange; without it they reached the filters with no market at all.
        left join public.symbol_directory as directory
               on directory.symbol = metrics.symbol and metrics.venue = 'stocks'
-       ${PERIOD_BAR_JOINS}
       where metrics.venue = $1
         and metrics.interval = $2
         and metrics.algo_version = any($3::text[])${
@@ -426,7 +379,7 @@ export const loadScannerBaseRows = async (
         optional.volumeChangePercent = ((lastVolume - previousVolume) / previousVolume) * 100;
       }
     }
-    Object.assign(optional, periodChanges(price, readPeriodReferences(raw, metricValues, venue, rowAsOf)));
+    Object.assign(optional, periodChanges(price, readPeriodReferences(metricValues)));
     for (const prop of FUNDAMENTAL_FIELDS) {
       const value = finite(fundamentalValues[prop]);
       if (value !== undefined) optional[prop] = value;
@@ -495,7 +448,7 @@ export interface FundamentalsBaseRow {
   earningsDate: number | undefined;
 }
 
-export const toMetricsBaseRow = (raw: Record<string, unknown>, venue: Venue): MetricsBaseRow => {
+export const toMetricsBaseRow = (raw: Record<string, unknown>): MetricsBaseRow => {
   const symbol = String(raw.symbol);
   const algoVersion = String(raw.algo_version);
   const metricValues = (raw.metric_values ?? {}) as Record<string, unknown>;
@@ -544,7 +497,7 @@ export const toMetricsBaseRow = (raw: Record<string, unknown>, venue: Venue): Me
       row.volumeChangePercent = ((lastVolume - previousVolume) / previousVolume) * 100;
     }
   }
-  const references = readPeriodReferences(raw, metricValues, venue, row.asOf);
+  const references = readPeriodReferences(metricValues);
   Object.assign(row, references, periodChanges(price, references));
   return row;
 };
@@ -666,10 +619,8 @@ export const loadScannerMetricsRows = async (
             metrics.quote_volume,
             metrics.values as metric_values,
             metrics.updated_at,
-            ${MISSING_SNAPSHOTS_SQL} as missing_snapshots,
-            ${PERIOD_BAR_COLUMNS}
+            ${MISSING_SNAPSHOTS_SQL} as missing_snapshots
        from public.scanner_metrics as metrics
-       ${PERIOD_BAR_JOINS}
       where metrics.venue = $1
         and metrics.interval = $2
         and metrics.algo_version = any($3::text[])${
@@ -683,7 +634,7 @@ export const loadScannerMetricsRows = async (
   const upgradingSymbols: string[] = [];
   let asOf: number | null = null;
   const rows = (result.rows as Array<Record<string, unknown>>).map((raw) => {
-    const row = toMetricsBaseRow(raw, venue);
+    const row = toMetricsBaseRow(raw);
     if (!SCANNER_ACCURATE_EXTREME_VERSIONS.includes(row.algoVersion)) upgradingSymbols.push(row.symbol);
     if (row.asOf !== null && (asOf === null || row.asOf > asOf)) asOf = row.asOf;
     return row;
