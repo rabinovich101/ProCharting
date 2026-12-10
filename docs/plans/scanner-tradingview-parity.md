@@ -51,7 +51,8 @@ minutes of movement after every task here is done. After the close they agree.
   while a row lacks it, and every active daily row is rebuilt within one session.
 - **Chg % 1W / 1M become new row fields.** `performance1w` / `performance1m` keep their meaning and
   stay in the Performance view under "Perf %".
-- **Depositary receipts join the fundamentals fetch.** Funds stay out: the screen is a stock screen.
+- **Depositary receipts join the fundamentals fetch.** Funds stay out until a primary-listing rule
+  exists (`todo.md` open item "Scanner: primary-listing rule and non-ETF funds").
 - **Analyst rating uses TradingView's five bands on the 1 to 3 scale** in the label, the tone, the
   filter presets and the unit; saved screens that hold the old preset bounds are migrated.
 - **Split-basis repair is run by the parent session** for the listed symbols, dry run first, after
