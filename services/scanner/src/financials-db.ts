@@ -1090,9 +1090,9 @@ export const EARNINGS_RELEASE_RETRY_WINDOW_MS = 2 * 24 * 3_600_000;
 
 /**
  * Priority 1: a symbol whose company reported since TradingView was last asked. A stock's latest
- * release is `scanner_fundamentals.earnings_date` (epoch ms); any other listing (a depositary
- * receipt is not in that stock-only table) uses the next release date its stored TradingView
- * document announced, once that date has passed. Its first check after that date usually comes
+ * release is `scanner_fundamentals.earnings_date` (epoch ms), and so is a depositary receipt's. A
+ * listing outside that table (one the fundamentals fetch does not return) uses the next release
+ * date its stored TradingView document announced, once that date has passed. Its first check after that date usually comes
  * before TradingView publishes the release, and the document it stores still announces the passed
  * date (TradingView moves the release and next dates together), so the symbol is asked again every
  * `EARNINGS_RELEASE_RETRY_MS` until the document rolls, for at most

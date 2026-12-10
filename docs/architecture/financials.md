@@ -1842,8 +1842,9 @@ would raise it again every cycle. For the same reason a pass stores an `untyped`
 only a view raises it again, and the viewed-stale trigger leaves SEC documents alone while SEC is
 disabled.
 
-**A listing outside `scanner_fundamentals`** (a depositary receipt, about 140 of the 505 registry
-symbols on 2026-10-14) has only the release date its stored scan document announced. The trigger
+**A listing outside `scanner_fundamentals`** (until 2026-12-10 every depositary receipt, about 140
+of the 505 registry symbols on 2026-10-14; since `tradingview-fundamentals-v5` receipts carry
+`earnings_date` like stocks, and only a listing the fetch does not return is left here) has only the release date its stored scan document announced. The trigger
 raises it on its first cycle after that date, which usually comes before TradingView publishes the
 release: ASML on 2026-10-14 was checked at 05:50 UTC, 50 minutes after its 05:00 release, and
 TradingView still announced 05:00 with the July release; the stock line ASMLF got its release date
@@ -2762,7 +2763,7 @@ price. A judge panel chose where to join them (2026-10-10; `todo.md`, Financials
   captured close is outside [0.6, 1.67] (a split between capture and view) they show "—". The
   indicated yield is the payment frequency (snapped to 1, 2, 4 or 12 from `dividends_yield`) × the
   latest amount ÷ price. Capital structure's EV = market cap + `sum_for_enterprise_value`.
-  `scanner_fundamentals` is not used: it has no depositary-receipt rows and changes every minute.
+  `scanner_fundamentals` is not used: it changes every minute.
 - **Deploy convergence.** SEC documents confirmed in the 24 h before the Phase 3 deploy keep
   revision 1 until their next refresh. Meanwhile the six period-end-share rows show "—" and Dividend
   history shows "Dividend history isn't available for this company yet." Older documents rebuild on

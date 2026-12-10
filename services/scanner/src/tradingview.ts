@@ -207,20 +207,29 @@ const indexIdsValue = (value: unknown): string[] => {
   return Array.from(new Set(ids));
 };
 
+/**
+ * The instruments whose fundamentals the scanner stores: common and preferred stock plus depositary
+ * receipts (ASML, ARM, PDD), which TradingView's Stock Screener lists and its indexes contain.
+ * Funds stay out: the screen is a stock screen.
+ */
+const FUNDAMENTALS_TYPES = ['stock', 'dr'] as const;
+
 export const normalizeFundamentalsPayload = (payload: unknown): FundamentalsRow[] => {
   if (!isRecord(payload) || !Array.isArray(payload.data)) {
     throw new Error('The fundamentals provider returned an unexpected payload.');
   }
 
+  const allowedTypes = new Set<unknown>(FUNDAMENTALS_TYPES);
   const rows = new Map<string, FundamentalsRow>();
   for (const entry of payload.data) {
     if (!isRecord(entry) || !Array.isArray(entry.d)) continue;
     const fields = entry.d;
     const field = (column: FundamentalColumn): unknown => fields[COLUMN_INDEX.get(column) ?? -1];
     const symbol = textValue(field('name')).toUpperCase();
-    // The snapshot keys stocks by their upstream display ticker, so the join is exact. A non-stock
-    // instrument sharing a ticker must not overwrite the stock's fundamentals.
-    if (!/^[A-Z0-9][A-Z0-9.^-]{0,29}$/.test(symbol) || field('type') !== 'stock') continue;
+    // The snapshot keys stocks by their upstream display ticker, so the join is exact. A fund
+    // sharing a ticker must not overwrite the stock's fundamentals. When a ticker appears twice the
+    // request's market-cap sort puts the larger listing first, and the first row wins.
+    if (!/^[A-Z0-9][A-Z0-9.^-]{0,29}$/.test(symbol) || !allowedTypes.has(field('type'))) continue;
     if (rows.has(symbol)) continue;
 
     const values: Record<string, number> = {};
@@ -271,7 +280,7 @@ export const fetchFundamentals = async (timeoutMs: number): Promise<Fundamentals
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
-        filter: [{ left: 'type', operation: 'equal', right: 'stock' }],
+        filter: [{ left: 'type', operation: 'in_range', right: FUNDAMENTALS_TYPES }],
         options: { lang: 'en' },
         markets: ['america'],
         symbols: { query: { types: [] }, tickers: [] },

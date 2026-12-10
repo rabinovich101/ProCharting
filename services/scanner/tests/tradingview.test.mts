@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import {
   FUNDAMENTAL_COLUMNS,
   SYMBOL_CLASSIFICATION_COLUMNS,
+  fetchFundamentals,
   SYMBOL_DIRECTORY_COLUMNS,
   normalizeFundamentalsPayload,
   normalizeSymbolClassificationPayload,
@@ -80,6 +81,72 @@ test('non-stock instruments and malformed tickers are skipped', () => {
     rows.map((row) => row.symbol),
     ['MSFT'],
   );
+});
+
+test('a depositary receipt keeps its fundamentals under its own ticker', () => {
+  // ASML from america/scan on 2026-12-10: type dr, keyed by `name` like a stock, so it joins the
+  // snapshot row the lake already has and passes the market-cap and index filters.
+  const rows = normalizeFundamentalsPayload({
+    data: [
+      buildRow({
+        name: 'ASML',
+        type: 'dr',
+        description: 'ASML Holding N.V.',
+        exchange: 'NASDAQ',
+        sector: 'Electronic Technology',
+        indexes: [{ proname: 'NASDAQ:NDX' }, { proname: 'NASDAQ:IXIC' }],
+        market_cap_basic: 499_177_859_216.751,
+      }),
+    ],
+  });
+  assert.equal(rows.length, 1);
+  const [row] = rows;
+  assert.ok(row);
+  assert.equal(row.symbol, 'ASML');
+  assert.equal(row.sector, 'Electronic Technology');
+  assert.equal(row.values.marketCap, 499_177_859_216.751);
+  assert.deepEqual(row.indexIds, ['NASDAQ:NDX', 'NASDAQ:IXIC']);
+});
+
+test('a duplicate ticker keeps the first listing, and a fund never takes the ticker', () => {
+  // The request sorts by market cap descending, so the first row is the larger listing.
+  const rows = normalizeFundamentalsPayload({
+    data: [
+      buildRow({ name: 'DUAL', type: 'fund', description: 'Fund', market_cap_basic: 9 }),
+      buildRow({ name: 'DUAL', type: 'dr', description: 'Receipt', market_cap_basic: 5 }),
+      buildRow({ name: 'DUAL', type: 'stock', description: 'Stock', market_cap_basic: 1 }),
+    ],
+  });
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0]!.name, 'Receipt');
+});
+
+test('the fundamentals request asks for stock and depositary receipts, and checks completeness', async (t) => {
+  let sent: Record<string, unknown> = {};
+  const respond = (totalCount: number) =>
+    t.mock.method(globalThis, 'fetch', async (_url: unknown, init: { body: string }) => {
+      sent = JSON.parse(init.body) as Record<string, unknown>;
+      return new Response(
+        JSON.stringify({ totalCount, data: [buildRow({ name: 'ASML', type: 'dr' })] }),
+        { status: 200 },
+      );
+    });
+
+  respond(1);
+  const full = await fetchFundamentals(1_000);
+  assert.deepEqual(sent.filter, [{ left: 'type', operation: 'in_range', right: ['stock', 'dr'] }]);
+  assert.deepEqual(sent.sort, { sortBy: 'market_cap_basic', sortOrder: 'desc' });
+  // 13,531 stock and dr rows on 2026-12-10; the range must stay above the provider's count.
+  assert.deepEqual(sent.range, [0, 20_000]);
+  assert.equal(full.complete, true);
+  assert.deepEqual(
+    full.rows.map((row) => row.symbol),
+    ['ASML'],
+  );
+
+  t.mock.restoreAll();
+  respond(2);
+  assert.equal((await fetchFundamentals(1_000)).complete, false);
 });
 
 test('the first row wins a duplicate ticker', () => {
