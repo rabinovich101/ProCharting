@@ -22661,3 +22661,33 @@ check.", at 00:16 UTC while the lake answered normally. Found during the health 
   `sources.mjs` (13 of 14 in `collector.test.mjs`) and passes with the change.
 - Not visible in the local web app, so no browser run. Production is checked during the first
   refresh after the deploy: the Market data card must stay healthy while the run container exists.
+
+# Health page recovery: outcomes (2026-12-10)
+
+## Ask
+
+Close the health page recovery (`docs/plans/health-page-recovery.md`): record what the production
+page reads after #781, #783, #784, #785, #786, #787 and #796, and what stays open.
+
+## Checklist
+
+- [x] Tick the four tasks' items in the plan.
+- [x] "Outcomes (2026-12-10)": before and after table, production checks, the scanner coverage
+  chain, the one-off container finding, decisions.
+- [x] "Open after this work": owner steps and the one read left for after the 06:00 UTC reboot.
+
+## Review
+
+- Page at 12-10 02:49 UTC: 27 services, 22 healthy, 1 degraded (Web clients, no browser open), 4
+  unconfigured; 12 checks, 11 healthy, 1 degraded (`scanner-coverage`, 77.3%). On 12-09 13:30 UTC
+  it was 18 healthy, 4 degraded, 2 unavailable of 26 services and 9 healthy, 2 degraded, 1
+  unavailable of 12 checks.
+- `scanner-coverage` is not fixed by a code change. About 11,300 daily rows, mostly OTC, are
+  written by the data-quality tail audit and not by the nightly job; the audit is promoted for a
+  session only after the nightly job has written it. The 12-08 nightly run was killed by the
+  06:00 UTC reboot, so those rows fell two sessions behind and return at about 1,200 an hour.
+- Guard skip proven: run 48459491501 found run 48437703677 after the 21:30 UTC tick and skipped the
+  refresh job, 27 seconds in all.
+- #796 deployed at 02:54 UTC, after the night's last refresh ended. The Market data card is
+  confirmed at the next refresh (open item in the plan).
+- Documentation only; no app behavior changes, so no browser run.
