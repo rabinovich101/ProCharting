@@ -199,8 +199,6 @@ const FILTER_CATALOG: Array<{ title: string; fields: ScannerFilterField[] }> = [
       'price',
       'changePercent',
       'change',
-      'changePercent1w',
-      'changePercent1m',
       'open',
       'high',
       'low',

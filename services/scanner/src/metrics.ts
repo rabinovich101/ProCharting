@@ -178,7 +178,7 @@ const performanceOver = (
  * `change|1W` / `change|1M`. Null when the tail starts inside that period.
  */
 const closeBeforePeriod = (
-  candles: Candle[],
+  candles: readonly Candle[],
   days: readonly number[],
   period: 'week' | 'month',
 ): number | null => {
@@ -187,6 +187,22 @@ const closeBeforePeriod = (
     if (getCalendarPeriodKey(days[index], period) !== current) return candles[index].close;
   }
   return null;
+};
+
+/**
+ * A daily tail's `previous_week_close` and `previous_month_close` (Chg % 1W / 1M, read in
+ * `rows.ts`), dated in `timeZone`, UTC when absent. Absent keys are omitted.
+ */
+export const previousPeriodCloses = (
+  candles: readonly Candle[],
+  timeZone?: string,
+): Record<string, number> => {
+  const values: Record<string, number> = {};
+  if (candles.length === 0) return values;
+  const days = resolveExchangeDays(candles, timeZone);
+  put(values, 'previous_week_close', closeBeforePeriod(candles, days, 'week'));
+  put(values, 'previous_month_close', closeBeforePeriod(candles, days, 'month'));
+  return values;
 };
 
 /**
@@ -302,8 +318,6 @@ export const computeSeriesMetrics = (
     put(values, key, performanceOver(candles, days, windowDays));
   }
   put(values, 'Perf.YTD', performanceYtd(candles, last.time));
-  put(values, 'previous_week_close', closeBeforePeriod(candles, days, 'week'));
-  put(values, 'previous_month_close', closeBeforePeriod(candles, days, 'month'));
 
   for (const period of EXTREME_PERIODS) {
     const opened = scannerExtremeWindowStart(last.time, period);

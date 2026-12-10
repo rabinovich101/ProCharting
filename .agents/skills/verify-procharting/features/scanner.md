@@ -19,7 +19,7 @@ Users filter markets, save a screen, reopen it, and export matching results.
   TradingView's popup layout.
 - `scanner-performance`: the Performance view's 1W/1M/3M/6M/YTD/1Y columns and their filters.
 - `scanner-period-change`: the Custom view's Chg % 1W / 1M columns are TradingView's `change|1W` /
-  `change|1M` (`changePercent1w` / `changePercent1m`): sortable, filterable as Change % (1W) / (1M).
+  `change|1M` (`changePercent1w` / `changePercent1m`): sortable; filterable through the API and MCP only.
 - `scanner-price-range`: screen a consolidation, "the last N days/weeks/months stayed within X%",
   with a Price range chip, and sort by its band.
 - `scanner-session-bars`: during and after the US session a stock nobody charts scans on today's

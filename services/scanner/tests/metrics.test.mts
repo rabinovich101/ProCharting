@@ -21,7 +21,7 @@ import {
   simpleMovingAverageValues,
   type Candle,
 } from '../../../packages/scanner-core/src/index.ts';
-import { computeSeriesMetrics } from '../src/metrics.ts';
+import { computeSeriesMetrics, previousPeriodCloses } from '../src/metrics.ts';
 import {
   AAPL_DAILY_BARS,
   TRADINGVIEW_AAPL,
@@ -690,22 +690,22 @@ test('previous_week_close and previous_month_close are the closes before the las
   const november = [16, 17, 18, 19, 20, 23, 24, 25, 27, 30].map((day) => [10, day] as const);
   const december = [1, 2, 3, 4, 7, 8, 9, 10].map((day) => [11, day] as const);
   const candles = newYorkSessions([...november, ...december]);
-  const thursday = computeSeriesMetrics(candles, null, 'America/New_York')!;
+  const thursday = previousPeriodCloses(candles, 'America/New_York');
   // Friday 12-04 closes the week before; Monday 11-30 is November's last session.
-  assert.equal(thursday.values.previous_week_close, 100 + 4 + 0.11);
-  assert.equal(thursday.values.previous_month_close, 100 + 30 + 0.1);
+  assert.equal(thursday.previous_week_close, 100 + 4 + 0.11);
+  assert.equal(thursday.previous_month_close, 100 + 30 + 0.1);
 
   // On a week's first session the reference is the session before it; a holiday Thursday does not
   // move a week's last session.
-  const monday = computeSeriesMetrics(newYorkSessions([...november, [11, 1], [11, 2], [11, 3], [11, 4], [11, 7]]), null, 'America/New_York')!;
-  assert.equal(monday.values.previous_week_close, 100 + 4 + 0.11);
-  const afterThanksgiving = computeSeriesMetrics(newYorkSessions(november.slice(0, 9)), null, 'America/New_York')!;
-  assert.equal(afterThanksgiving.values.previous_week_close, 100 + 20 + 0.1);
+  const monday = previousPeriodCloses(newYorkSessions([...november, [11, 1], [11, 2], [11, 3], [11, 4], [11, 7]]), 'America/New_York');
+  assert.equal(monday.previous_week_close, 100 + 4 + 0.11);
+  const afterThanksgiving = previousPeriodCloses(newYorkSessions(november.slice(0, 9)), 'America/New_York');
+  assert.equal(afterThanksgiving.previous_week_close, 100 + 20 + 0.1);
 
   // A tail that starts inside the last bar's month has no month reference.
-  const decemberOnly = computeSeriesMetrics(newYorkSessions(december), null, 'America/New_York')!;
-  assert.equal(decemberOnly.values.previous_month_close, undefined);
-  assert.equal(decemberOnly.values.previous_week_close, 100 + 4 + 0.11);
+  const decemberOnly = previousPeriodCloses(newYorkSessions(december), 'America/New_York');
+  assert.equal(decemberOnly.previous_month_close, undefined);
+  assert.equal(decemberOnly.previous_week_close, 100 + 4 + 0.11);
 });
 
 test('a UTC calendar (crypto) dates the week by UTC, not New York', () => {
@@ -718,7 +718,7 @@ test('a UTC calendar (crypto) dates the week by UTC, not New York', () => {
     close: 100 + index,
     volume: 1_000,
   }));
-  assert.equal(computeSeriesMetrics(candles)!.values.previous_week_close, 105);
-  assert.equal(computeSeriesMetrics(candles, null, 'Etc/UTC')!.values.previous_week_close, 105);
-  assert.equal(computeSeriesMetrics(candles, null, 'America/New_York')!.values.previous_week_close, undefined);
+  assert.equal(previousPeriodCloses(candles).previous_week_close, 105);
+  assert.equal(previousPeriodCloses(candles, 'Etc/UTC').previous_week_close, 105);
+  assert.equal(previousPeriodCloses(candles, 'America/New_York').previous_week_close, undefined);
 });

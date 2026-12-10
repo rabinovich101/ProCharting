@@ -22755,8 +22755,8 @@ Plan: `docs/plans/scanner-tradingview-parity.md`, Task A. Three pull requests, i
 - [x] A1 `changePercent1w` / `changePercent1m` (TradingView's `change|1W` / `change|1M`).
   - [x] Daily rows store `previous_week_close` / `previous_month_close` from the daily tail
     (`metrics.ts`), no version bump; `rows.ts` computes the percentages at read time.
-  - [x] `ScannerRow` props, sort keys, filter fields; app labels, units, the Market data filter
-    group, export keys; the Custom view's "Chg % 1W / 1M" columns point at them and sort.
+  - [x] `ScannerRow` props, sort keys, filter fields (API and MCP; no picker entry); app labels,
+    units, export keys; the Custom view's "Chg % 1W / 1M" columns point at them and sort.
   - [x] Tests: AVGO 2026-12-10 (+2.40 / +0.15), New York week and month boundaries (holiday
     Thursday, a week's first session, a tail inside the month), a UTC (crypto) calendar, a row
     without the keys.

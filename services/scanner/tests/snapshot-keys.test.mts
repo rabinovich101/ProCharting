@@ -318,3 +318,24 @@ test('every column read on every row is a column the writer actually writes', ()
       'table cells reading them are permanently empty.',
   );
 });
+
+test('the Chg % 1W / 1M references are written on daily rows only', () => {
+  const request = {
+    candles: syntheticDailySeries(400),
+    venue: 'stocks' as const,
+    metricBars: 1_000,
+    usSession: false,
+    isCompleteVwapHistory: true,
+    trendlineOptions: [AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS],
+    volumeZoneOptions: [],
+    studies: [],
+  };
+  const daily = calculateSnapshotMetrics({ ...request, interval: '1d' })!;
+  assert.equal(typeof daily.values.previous_week_close, 'number');
+  assert.equal(typeof daily.values.previous_month_close, 'number');
+  for (const interval of ['1w', '1M', '1h'] as const) {
+    const other = calculateSnapshotMetrics({ ...request, interval })!;
+    assert.ok(!('previous_week_close' in other.values), interval);
+    assert.ok(!('previous_month_close' in other.values), interval);
+  }
+});
