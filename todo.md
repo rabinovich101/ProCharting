@@ -22704,3 +22704,44 @@ Plan, measured baseline, decisions and the task checklist: `docs/plans/scanner-t
 ## Review
 
 Pending; each task appends its own review entry.
+
+# Scanner parity Task C: depositary receipts in the fundamentals fetch (2026-12-10)
+
+Plan: `docs/plans/scanner-tradingview-parity.md` (Task C). 38 receipts (ASML, ARM, PDD, ...) dropped
+out of the owner's 5-index, market cap ≥ 2.5B screen because `fetchFundamentals` asked for
+`type = stock` only.
+
+- [x] Capture TradingView's instrument clause (anonymous Playwright, `america/metainfo` filter2)
+- [x] `fetchFundamentals`: `type in_range ['stock', 'dr']`; the normalizer keeps both types
+- [x] `FUNDAMENTALS_SOURCE_VERSION` to `tradingview-fundamentals-v5`
+- [x] Tests: request body, `complete`, receipt row, duplicate ticker against a fund
+- [x] Other readers of `scanner_fundamentals` checked
+- [x] Cost measured on a local Postgres; owner's screen count from local fundamentals
+- [x] `docs/architecture/scanner-engine.md` (Fundamentals), `financials.md`
+
+## Review
+
+- TradingView's Stock Screener type rule (metainfo filter2): (stock and common) or (stock and
+  preferred) or dr or (fund and none of etf, mutual), and none of pre-ipo. Stock + dr matches the
+  owner's screen exactly (1,244 symbols on both). The 657 closed-end and unit funds carry no index;
+  reported to the parent, left out as decided.
+- Provider rows: 11,884 → 13,531 (`totalCount` equals rows, under the 20,000 range), response
+  10.5 MB → 12.0 MB. Stored rows 11,528 → 13,175 (+14%), average tuple 1,400 → 1,422 bytes, table
+  36 → 42 MB. Rows rewritten per minute during the session: 2,651 → 2,874 (+8%). The version bump
+  rewrites every row once on the first refresh after deploy.
+- Local: fetch `complete: true`; ASML, ARM, PDD carry market cap, sector and `NASDAQ:IXIC`; the
+  5-index, ≥ 2.5B filter over local `scanner_fundamentals` gives 1,244.
+- Readers: the base-row join (`rows.ts`) gains sector, indexes and market cap for receipts (its
+  comment "Fundamentals cover stocks only" is now stale, Task A's file); the financials earnings
+  trigger moves receipts to the `earnings_date` path stocks use (850 of 1,647 receipts carry a
+  release date, 6,961 of 11,528 stocks; ASML, ARM, PDD, TSM, BABA all do), and the 30-minute
+  document retry now applies only to listings without a fundamentals row; the Earnings-anchored
+  VWAP (`selectLatestEarningsTimes`) now has a date for receipts. Breadth universes (own scan and
+  iShares lists), `/coverage` (reads `scanner_metrics`), directory and classification workers,
+  data-quality instrument lists (receipts already listed through `symbol_directory`), the
+  fundamentals stale audit, the MCP screen and alerts (no type assumption) are unaffected.
+- Scanner tests: all pass, including the Postgres-gated fundamentals and financials suites on
+  empty local databases, except a load-flaky `tradingview-quote` socket test that passes alone.
+- Not run: a full `/scan` on the local service (no local `scanner_metrics`; production rows are
+  off limits). The SQL over local `scanner_fundamentals` stands in for it.
+- No app code changed, so no browser run.

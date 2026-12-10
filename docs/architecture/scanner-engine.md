@@ -442,7 +442,7 @@ The UI re-runs the query per 100-row page, so base rows are cached per venue by 
   | Moved | Re-read | Composed again |
   | --- | --- | --- |
   | metrics stamp or membership | the delta (`updated_at >=` the held stamp), or the whole snapshot when `patchBaseRows` would refuse for any reason other than the joined stamp | the delta's rows; every row if a joined stamp also moved |
-  | fundamentals stamp | the fundamentals table (11k rows) | every row |
+  | fundamentals stamp | the fundamentals table (13k rows) | every row |
   | directory stamp | the directory (stocks only) | every row |
 
   The fundamentals and directory are held once for both venues under the stamp read before their
@@ -776,7 +776,10 @@ not a deployment migration or automatic response to an alert.
 
 - `fundamentals-worker.ts` (leader only) refreshes every `SCANNER_FUNDAMENTALS_REFRESH_MS` (60 s);
   `upsertFundamentals` (`db.ts`) is the only writer. Data older than `SCANNER_FUNDAMENTALS_STALE_MS`
-  (15 min) is a scan warning. Fundamentals cover `type = stock` only.
+  (15 min) is a scan warning. Fundamentals cover `type` `stock` and `dr` (`in_range`, since
+  `tradingview-fundamentals-v5`): depositary receipts such as ASML, ARM and PDD carry the market
+  cap, sector and index membership TradingView's Stock Screener filters them on. Funds stay out.
+  TradingView's screener also lists closed-end and unit funds (657 on 2026-12-10), none in an index.
 - The upsert writes only new rows, rows whose content changed (`is distinct from` over the stored
   value columns and `source_version`, not `fetched_at`) and rows marked unconfirmed. The filter sits
   in the `select`, because `on conflict ... do update ... where` still locks every conflicting row
@@ -804,10 +807,12 @@ not a deployment migration or automatic response to an alert.
 - The prune (`deleteUnreturnedFundamentalsRows`) deletes the stored symbols the payload did not
   contain. It compares symbols, not `fetched_at`, because an unchanged row is not rewritten. It runs
   only when the fetch is complete (`data.length` reaches the provider's `totalCount`; the request
-  asks `range: [0, 20_000]`, so a larger universe silently stops the prune) and at least
+  asks `range: [0, 20_000]` against 13,531 stock and dr rows on 2026-12-10, so a larger universe
+  silently stops the prune) and at least
   `SCANNER_FUNDAMENTALS_MIN_PRUNE_ROWS` (5,000) rows were returned (rows written is no measure: an
   unchanged refresh writes nothing). Otherwise `markOmittedFundamentalsRows` runs instead.
-  `normalizeFundamentalsPayload` throws on zero stock rows before any write.
+  `normalizeFundamentalsPayload` throws on zero stock or receipt rows before any write. A ticker
+  returned twice keeps its first row, the larger listing under the request's market-cap sort.
 - Pruned symbols are mostly inactive OTC names the screener also omits; their metrics rows stay,
   and scans leave such a row out once it trails the session ([Inactive listings](#inactive-listings)).
   Refreshing them by ticker was rejected as extra provider traffic.
@@ -818,7 +823,7 @@ not a deployment migration or automatic response to an alert.
 ([quotes-and-symbols.md](quotes-and-symbols.md#symbol-search)), asset-details classification and the
 Performance / Returns kind ([chart-widget-bar.md](chart-widget-bar.md#asset-details)) and the scan's
 `market` fallback. Two leader-only workers write it. It is a separate table from
-`scanner_fundamentals`, which keeps `type = 'stock'` only and answers scans, not keystrokes.
+`scanner_fundamentals`, which keeps `type` `stock` and `dr` only and answers scans, not keystrokes.
 
 - `SymbolDirectoryWorker` refreshes US `stock`, `fund` and `dr` listings every 6 h
   (`SCANNER_SYMBOL_DIRECTORY_REFRESH_MS`). A failure keeps the previous rows, and the prune is
