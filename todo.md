@@ -22758,7 +22758,7 @@ Plan: `docs/plans/scanner-tradingview-parity.md`, Task B.
 - [x] Sector cell in sentence case; CSV, PDF, API and filters keep the stored text.
 - [x] Index picker e2e: the five indexes reach the request and survive a saved screen.
 - [x] Docs: `docs/architecture/scanner-fields.md`, verify feature map.
-- [ ] Real `/scanner` page checked in Playwright and Selenium against the reference screenshot.
+- [x] Real `/scanner` page checked in Playwright and Selenium against the reference screenshot.
 
 ## Review
 
@@ -22774,3 +22774,11 @@ Plan: `docs/plans/scanner-tradingview-parity.md`, Task B.
   would mix both signs in one row, so this PR keeps ASCII and the parent session decides.
 - `No rating` and the price and per-share decimals also reach CSV and PDF, because they share
   `formatScannerTableValue`; the sector rewording is in the table cell only.
+- Real page: local `next dev` on a stub scanner that served production's public `/api/scanner` rows
+  for the owner's screen (1,206 rows). Playwright and Selenium read the same cells for the 11
+  reference symbols: e.g. SKYD `6.92 USD`, `-0.27 USD`, `Consumer services`, `Neutral`; FRHC
+  `No rating`; AMBP `4.50 USD`, `0.09 USD`, `Neutral`. Every label matches TradingView's.
+- Tests: unit `test:scanner` 69, `test:scanner-export` 25, `test:scanner-filter-presets` 8 (7 new),
+  `test:mcp-scanner` 13, all passing; scanner e2e specs 153 passing after the expected price-format
+  assertions were updated.
+
