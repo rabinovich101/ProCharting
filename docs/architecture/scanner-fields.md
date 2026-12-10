@@ -96,8 +96,12 @@ Stock Screener (checked against its anonymous screen, 2026-12-10):
 - **Sector**: the provider stores title case (`Health Technology`); the table cell prints sentence
   case (`Health technology`, `Non-energy minerals`), checked against all 21 provider sectors. CSV,
   PDF, the API, filters and the stored value keep the provider's text.
-- Negative numbers use the ASCII hyphen across the scanner table; TradingView and the app's
-  financials and watchlist tables print U+2212.
+- A negative figure in every numeric format prints U+2212 (`MINUS_SIGN` from
+  `lib/financial-number-format.ts`), as TradingView and the app's financials and watchlist tables
+  do; the table and the PDF (DejaVu Sans has the glyph) show it. CSV converts it back to a
+  hyphen-minus in `csvCellValue`, so a spreadsheet reads a number and the numeric guard regex in
+  `scannerReport.server.ts` still matches. Sorting, filtering and the API use the raw numbers;
+  nothing parses a formatted cell back.
 
 ## Presets
 

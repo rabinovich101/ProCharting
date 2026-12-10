@@ -22782,3 +22782,22 @@ Plan: `docs/plans/scanner-tradingview-parity.md`, Task B.
   `test:mcp-scanner` 13, all passing; scanner e2e specs 153 passing after the expected price-format
   assertions were updated.
 
+
+# Scanner table minus sign U+2212 (Task B follow-up, 2026-12-10)
+
+- [x] Every numeric scanner cell prints a negative figure with `MINUS_SIGN` (U+2212) from
+  `lib/financial-number-format.ts`.
+- [x] CSV converts it back to a hyphen-minus; the numeric guard regex is unchanged.
+- [x] PDF prints U+2212 (DejaVu Sans and DejaVu Sans Bold have the glyph).
+- [x] Tests for each format, CSV number and formula cases, e2e assertions updated.
+
+## Review
+
+- One place: `formatScannerTableValue` replaces a leading `-` on numeric output, so the table,
+  the PDF and every view share it. Text values (sector, name) are untouched.
+- Nothing parses a formatted cell: sort, filters, API and MCP use raw numbers; the CSV guard reads
+  the converted ASCII text.
+- Real page (stub scanner serving production rows): SKYD 1M `−17.72%`, EPS `−0.27 USD`; VKTX EPS
+  `−5.41 USD`; UEC Overview `−13.83%`, `−0.83 USD`, read identically in Playwright and Selenium.
+- Not changed: the Change column prints up to four decimals (`+0.1792 USD`); TradingView prints the
+  price's decimals there. Outside this task.
