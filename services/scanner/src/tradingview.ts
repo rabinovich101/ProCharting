@@ -35,6 +35,7 @@ export const FUNDAMENTAL_COLUMNS = [
   'name',
   'description',
   'type',
+  'typespecs',
   'exchange',
   'currency',
   'logoid',
@@ -207,29 +208,66 @@ const indexIdsValue = (value: unknown): string[] => {
   return Array.from(new Set(ids));
 };
 
+const typeIs = (type: string) => ({
+  expression: { left: 'type', operation: 'equal', right: type },
+});
+const typespecsMatch = (operation: 'has' | 'has_none_of', typespecs: string[]) => ({
+  expression: { left: 'typespecs', operation, right: typespecs },
+});
+const allOf = (...operands: object[]) => ({ operation: { operator: 'and', operands } });
+
 /**
- * The instruments whose fundamentals the scanner stores: common and preferred stock plus depositary
- * receipts (ASML, ARM, PDD), which TradingView's Stock Screener lists and its indexes contain.
- * Funds stay out: the screen is a stock screen.
+ * TradingView's Stock Screener instrument rule, as its own `america/metainfo` request sends it
+ * (captured 2026-12-10): common and preferred stock, depositary receipts (ASML, ARM, PDD), and
+ * funds that are neither ETFs nor mutual funds (closed-end and unit funds), never pre-IPO.
  */
-const FUNDAMENTALS_TYPES = ['stock', 'dr'] as const;
+const STOCK_SCREENER_FILTER = {
+  operator: 'and',
+  operands: [
+    {
+      operation: {
+        operator: 'or',
+        operands: [
+          allOf(typeIs('stock'), typespecsMatch('has', ['common'])),
+          allOf(typeIs('stock'), typespecsMatch('has', ['preferred'])),
+          allOf(typeIs('dr')),
+          allOf(typeIs('fund'), typespecsMatch('has_none_of', ['etf', 'mutual'])),
+        ],
+      },
+    },
+    typespecsMatch('has_none_of', ['pre-ipo']),
+  ],
+};
+
+/** `STOCK_SCREENER_FILTER` applied to one returned row, so a stray row is never stored. */
+const isStockScreenerInstrument = (type: unknown, typespecs: unknown): boolean => {
+  const specs: unknown[] = Array.isArray(typespecs) ? typespecs : [];
+  if (specs.includes('pre-ipo')) return false;
+  if (type === 'stock') return specs.includes('common') || specs.includes('preferred');
+  if (type === 'dr') return true;
+  return type === 'fund' && !specs.includes('etf') && !specs.includes('mutual');
+};
 
 export const normalizeFundamentalsPayload = (payload: unknown): FundamentalsRow[] => {
   if (!isRecord(payload) || !Array.isArray(payload.data)) {
     throw new Error('The fundamentals provider returned an unexpected payload.');
   }
 
-  const allowedTypes = new Set<unknown>(FUNDAMENTALS_TYPES);
   const rows = new Map<string, FundamentalsRow>();
   for (const entry of payload.data) {
     if (!isRecord(entry) || !Array.isArray(entry.d)) continue;
     const fields = entry.d;
     const field = (column: FundamentalColumn): unknown => fields[COLUMN_INDEX.get(column) ?? -1];
     const symbol = textValue(field('name')).toUpperCase();
-    // The snapshot keys stocks by their upstream display ticker, so the join is exact. A fund
+    // The snapshot keys stocks by their upstream display ticker, so the join is exact. An ETF
     // sharing a ticker must not overwrite the stock's fundamentals. When a ticker appears twice the
     // request's market-cap sort puts the larger listing first, and the first row wins.
-    if (!/^[A-Z0-9][A-Z0-9.^-]{0,29}$/.test(symbol) || !allowedTypes.has(field('type'))) continue;
+    if (
+      !/^[A-Z0-9][A-Z0-9.^-]{0,29}$/.test(symbol) ||
+      !isStockScreenerInstrument(field('type'), field('typespecs'))
+    ) {
+      continue;
+    }
     if (rows.has(symbol)) continue;
 
     const values: Record<string, number> = {};
@@ -280,7 +318,7 @@ export const fetchFundamentals = async (timeoutMs: number): Promise<Fundamentals
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
-        filter: [{ left: 'type', operation: 'in_range', right: FUNDAMENTALS_TYPES }],
+        filter2: STOCK_SCREENER_FILTER,
         options: { lang: 'en' },
         markets: ['america'],
         symbols: { query: { types: [] }, tickers: [] },

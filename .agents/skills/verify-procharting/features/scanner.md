@@ -598,7 +598,7 @@ open, high, low and change.
   `premarket_*` / `postmarket_*` column through the normalizer and `loadScannerBaseRows`, so a prop
   missing from either hand-kept list fails.
 - **Live parity:** start the local scanner as in the section above and wait for a run at
-  `tradingview-fundamentals-v5` in `scanner_fundamentals_runs`. Then compare `POST /scan` with
+  `tradingview-fundamentals-v6` in `scanner_fundamentals_runs`. Then compare `POST /scan` with
   `america/scan` fetched at the same moment. Pre-market values are frozen from the open, so the
   comparison is exact during the session. On 2026-10-01: 424 of 424 values equal, and every filter
   and sort result set equal. Post-market columns are null for every stock during the regular
@@ -741,14 +741,20 @@ York date minus 7/30/90/180/365 days; YTD against the open of the year's first b
   `CRWV`, and read the row (2026-09-25 close: `+9.72%`, `+0.81%`, `-7.97%`, `+11.71%`, `+18.48%`,
   `-32.66%`).
 
-## Depositary receipts
+## Depositary receipts and closed-end funds
 
-Fundamentals cover `type` `stock` and `dr` since `tradingview-fundamentals-v5` (2026-12-10). Check:
+Fundamentals cover `type` `stock` and `dr` since `tradingview-fundamentals-v5`, and closed-end and
+unit funds (TradingView's Stock Screener rule) since `tradingview-fundamentals-v6` (2026-12-10).
+Funds: a market cap floor with no other filter lists the same symbols as `america/scan` with the
+screener rule (market cap of 10B or more: 2,103 on both on 2026-12-10; TradingView's tickers with a
+`/`, mostly preferreds, are not scanner symbols). PHYS and DUKU show a market cap; SPY never does.
+Receipts:
 the five indexes SP:SPX, NASDAQ:NDX, DJ:DJI, NASDAQ:IXIC, TVC:RUT with market cap of 2.5B or more
 include ASML, ARM and PDD, with a market cap and a sector, and the count equals TradingView's Stock
 Screener for the same screen (1,244 on 2026-12-10). Anonymous `GET /api/scanner?assets=stocks&query=ASML`
 shows `marketCap` and `sector` once the fundamentals refresh has run on the deployed build.
-Unit: `tradingview.test.mts` (request body, receipt row, duplicate ticker).
+Unit: `tradingview.test.mts` (request body, receipt and fund rows, ETF and pre-IPO rows dropped,
+duplicate ticker).
 
 ## Session bars
 

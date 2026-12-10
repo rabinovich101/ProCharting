@@ -13,9 +13,11 @@ import {
 
 const at = (column: string) => FUNDAMENTAL_COLUMNS.indexOf(column as never);
 
+/** A row as the provider sends it; a stock is common stock unless the fixture says otherwise. */
 const buildRow = (overrides: Record<string, unknown>) => {
   const fields = new Array<unknown>(FUNDAMENTAL_COLUMNS.length).fill(null);
-  for (const [column, value] of Object.entries(overrides)) {
+  const typespecs = overrides.type === 'stock' ? { typespecs: ['common'] } : {};
+  for (const [column, value] of Object.entries({ ...typespecs, ...overrides })) {
     const index = at(column);
     if (index >= 0) fields[index] = value;
   }
@@ -69,17 +71,49 @@ test('a stock row maps onto the props the app reads', () => {
   assert.equal(row.earningsNextDate, 1_800_000_000_000);
 });
 
-test('non-stock instruments and malformed tickers are skipped', () => {
+test("instruments outside TradingView's Stock Screener and malformed tickers are skipped", () => {
   const rows = normalizeFundamentalsPayload({
     data: [
-      buildRow({ name: 'SPY', type: 'fund', description: 'S&P 500 ETF' }),
+      buildRow({ name: 'SPY', type: 'fund', typespecs: ['etf'], description: 'S&P 500 ETF' }),
+      buildRow({ name: 'VFIAX', type: 'fund', typespecs: ['mutual'] }),
+      buildRow({ name: 'NEWCO', type: 'stock', typespecs: ['common', 'pre-ipo'] }),
+      buildRow({ name: 'NOSPEC', type: 'stock', typespecs: [] }),
       buildRow({ name: 'not a ticker', type: 'stock' }),
       buildRow({ name: 'MSFT', type: 'stock', description: 'Microsoft' }),
+      buildRow({ name: 'JPM.PRD', type: 'stock', typespecs: ['preferred'] }),
     ],
   });
   assert.deepEqual(
     rows.map((row) => row.symbol),
-    ['MSFT'],
+    ['MSFT', 'JPM.PRD'],
+  );
+});
+
+test('a closed-end fund and a unit fund keep their fundamentals', () => {
+  // PHYS and SONN from america/scan on 2026-12-10. TradingView's Stock Screener lists both.
+  const rows = normalizeFundamentalsPayload({
+    data: [
+      buildRow({
+        name: 'PHYS',
+        type: 'fund',
+        typespecs: ['closedend'],
+        sector: 'Miscellaneous',
+        market_cap_basic: 14_100_000_000,
+      }),
+      buildRow({
+        name: 'SONN',
+        type: 'fund',
+        typespecs: ['unit'],
+        market_cap_basic: 110_100_000_000,
+      }),
+    ],
+  });
+  assert.deepEqual(
+    rows.map((row) => [row.symbol, row.sector, row.values.marketCap]),
+    [
+      ['PHYS', 'Miscellaneous', 14_100_000_000],
+      ['SONN', null, 110_100_000_000],
+    ],
   );
 });
 
@@ -108,11 +142,17 @@ test('a depositary receipt keeps its fundamentals under its own ticker', () => {
   assert.deepEqual(row.indexIds, ['NASDAQ:NDX', 'NASDAQ:IXIC']);
 });
 
-test('a duplicate ticker keeps the first listing, and a fund never takes the ticker', () => {
+test('a duplicate ticker keeps the first listing, and an ETF never takes the ticker', () => {
   // The request sorts by market cap descending, so the first row is the larger listing.
   const rows = normalizeFundamentalsPayload({
     data: [
-      buildRow({ name: 'DUAL', type: 'fund', description: 'Fund', market_cap_basic: 9 }),
+      buildRow({
+        name: 'DUAL',
+        type: 'fund',
+        typespecs: ['etf'],
+        description: 'ETF',
+        market_cap_basic: 9,
+      }),
       buildRow({ name: 'DUAL', type: 'dr', description: 'Receipt', market_cap_basic: 5 }),
       buildRow({ name: 'DUAL', type: 'stock', description: 'Stock', market_cap_basic: 1 }),
     ],
@@ -121,7 +161,7 @@ test('a duplicate ticker keeps the first listing, and a fund never takes the tic
   assert.equal(rows[0]!.name, 'Receipt');
 });
 
-test('the fundamentals request asks for stock and depositary receipts, and checks completeness', async (t) => {
+test('the fundamentals request sends the screener rule and checks completeness', async (t) => {
   let sent: Record<string, unknown> = {};
   const respond = (totalCount: number) =>
     t.mock.method(globalThis, 'fetch', async (_url: unknown, init: { body: string }) => {
@@ -134,9 +174,37 @@ test('the fundamentals request asks for stock and depositary receipts, and check
 
   respond(1);
   const full = await fetchFundamentals(1_000);
-  assert.deepEqual(sent.filter, [{ left: 'type', operation: 'in_range', right: ['stock', 'dr'] }]);
+  // The clause TradingView's own screener sends in its america/metainfo request (2026-12-10).
+  const expression = (left: string, operation: string, right: unknown) => ({
+    expression: { left, operation, right },
+  });
+  const allOf = (...operands: unknown[]) => ({ operation: { operator: 'and', operands } });
+  assert.equal(sent.filter, undefined);
+  assert.deepEqual(sent.filter2, {
+    operator: 'and',
+    operands: [
+      {
+        operation: {
+          operator: 'or',
+          operands: [
+            allOf(expression('type', 'equal', 'stock'), expression('typespecs', 'has', ['common'])),
+            allOf(
+              expression('type', 'equal', 'stock'),
+              expression('typespecs', 'has', ['preferred']),
+            ),
+            allOf(expression('type', 'equal', 'dr')),
+            allOf(
+              expression('type', 'equal', 'fund'),
+              expression('typespecs', 'has_none_of', ['etf', 'mutual']),
+            ),
+          ],
+        },
+      },
+      expression('typespecs', 'has_none_of', ['pre-ipo']),
+    ],
+  });
   assert.deepEqual(sent.sort, { sortBy: 'market_cap_basic', sortOrder: 'desc' });
-  // 13,531 stock and dr rows on 2026-12-10; the range must stay above the provider's count.
+  // 14,194 rows on 2026-12-10; the range must stay above the provider's count.
   assert.deepEqual(sent.range, [0, 20_000]);
   assert.equal(full.complete, true);
   assert.deepEqual(
@@ -166,7 +234,10 @@ test('an unusable payload throws instead of emptying the snapshot', () => {
   assert.throws(() => normalizeFundamentalsPayload({}), /unexpected payload/);
   assert.throws(() => normalizeFundamentalsPayload({ data: [] }), /no stock rows/);
   assert.throws(
-    () => normalizeFundamentalsPayload({ data: [buildRow({ name: 'ETF', type: 'fund' })] }),
+    () =>
+      normalizeFundamentalsPayload({
+        data: [buildRow({ name: 'ETF', type: 'fund', typespecs: ['etf'] })],
+      }),
     /no stock rows/,
   );
 });

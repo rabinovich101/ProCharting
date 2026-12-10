@@ -98,11 +98,12 @@ const fakeDb = (seed: Record<string, StoredFundamentals>) => {
   return db as typeof db & Db;
 };
 
-const providerRow = (symbol: string, type = 'stock') => ({
+const providerRow = (symbol: string, type = 'stock', typespecs = ['common']) => ({
   s: `NASDAQ:${symbol}`,
   d: FUNDAMENTAL_COLUMNS.map((column) => {
     if (column === 'name') return symbol;
     if (column === 'type') return type;
+    if (column === 'typespecs') return typespecs;
     if (column === 'market_cap_basic') return 1e12;
     return null;
   }),
@@ -287,7 +288,7 @@ test('a failed or empty fetch writes nothing and deletes nothing', async () => {
   const cases: Array<{ payload: unknown; status: number; error: RegExp }> = [
     { payload: {}, status: 503, error: /HTTP 503/ },
     // Complete by its own count, but no stocks: the normalizer refuses it before any write.
-    { payload: { totalCount: 1, data: [providerRow('SPY', 'fund')] }, status: 200, error: /no stock rows/ },
+    { payload: { totalCount: 1, data: [providerRow('SPY', 'fund', ['etf'])] }, status: 200, error: /no stock rows/ },
     { payload: { totalCount: 0, data: [] }, status: 200, error: /no stock rows/ },
   ];
 

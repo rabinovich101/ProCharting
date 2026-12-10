@@ -22745,3 +22745,32 @@ out of the owner's 5-index, market cap ≥ 2.5B screen because `fetchFundamental
 - Not run: a full `/scan` on the local service (no local `scanner_metrics`; production rows are
   off limits). The SQL over local `scanner_fundamentals` stands in for it.
 - No app code changed, so no browser run.
+
+# Scanner parity Task C2: closed-end and unit funds, TradingView's screener rule (2026-12-10)
+
+Parent decision after #799: mirror TradingView's Stock Screener instrument rule in the fundamentals
+fetch.
+
+- [x] Pre-check the 657 funds: stocks-venue rows exist (PHYS, PSLV, ADX, UTF, GOF, PDI, BTSGU, SONN
+  sampled, price but no market cap or sector); no reader treats a fundamentals row as a company
+- [x] Anonymous `america/scan` accepts the captured `filter2`: sent as `STOCK_SCREENER_FILTER`
+- [x] Normalizer applies the same rule per row (`typespecs` fetched); ETF and pre-IPO rows dropped
+- [x] `FUNDAMENTALS_SOURCE_VERSION` to `tradingview-fundamentals-v6`
+- [x] Fixtures: closed-end fund, unit fund, ETF, mutual fund, pre-IPO, stock without typespecs
+- [x] Size measured; symbol-set proof for market cap of 10B or more
+- [x] Plan decision line, `scanner-engine.md`, feature map
+
+## Review
+
+- Provider rows 13,531 → 14,194 (`totalCount` equals rows, range 20,000). Stored rows 13,180 →
+  13,834 (+654), average tuple 1,422 → 1,417 bytes, table 42 → 44 MB. Rows rewritten in the next
+  minute: 2,647 → 3,151 (one sample each, different minutes). The version bump rewrites every row
+  once.
+- Proof: market cap of 10B or more and no other filter. Local `scanner_fundamentals` and
+  `america/scan` with the rule hold the same 2,103 symbols (10 funds). TradingView also returns 140
+  tickers with a `/` (mostly preferreds), which the scanner's symbol check has always dropped.
+- Found: TradingView's default screen sets `is_primary_listing`, which is the `is_primary` column
+  (8,137 rows, its exact total), and drops GOOG, BRK.B, ASML and every unit fund. The owner's
+  1,244 screen had it off. The scanner has no primary-listing setting (open item for the parent).
+- Unit funds carry their issuer's market cap (DUKU 101B, SONN 110B), as on TradingView.
+- Scanner tests: 1,008 pass, 0 fail; Postgres-gated fundamentals and financials suites pass.

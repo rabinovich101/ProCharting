@@ -24,6 +24,7 @@ const productionWidthValues = (index: number): Record<string, number> => {
   const fields = FUNDAMENTAL_COLUMNS.map((column, position) => {
     if (column === 'name') return 'WIDTH';
     if (column === 'type') return 'stock';
+    if (column === 'typespecs') return ['common'];
     return (position + 1) * 1_234.567_890_123_4 + index / 7;
   });
   const [row] = normalizeFundamentalsPayload({ data: [{ s: 'NASDAQ:WIDTH', d: fields }] });
@@ -361,6 +362,7 @@ await test(
             d: FUNDAMENTAL_COLUMNS.map((column) => {
               if (column === 'name') return row.symbol;
               if (column === 'type') return 'stock';
+              if (column === 'typespecs') return ['common'];
               if (column === 'market_cap_basic') return row.values.marketCap;
               return null;
             }),

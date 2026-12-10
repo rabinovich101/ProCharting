@@ -349,7 +349,15 @@ test('every extended-hours column the fetch stores reaches the scanner row', asy
   );
   assert.equal(columns.length, 17);
   const fields = FUNDAMENTAL_COLUMNS.map((column, index) =>
-    column === 'name' ? 'TEST' : column === 'type' ? 'stock' : columns.includes(column) ? index + 0.5 : null,
+    column === 'name'
+      ? 'TEST'
+      : column === 'type'
+        ? 'stock'
+        : column === 'typespecs'
+          ? ['common']
+          : columns.includes(column)
+            ? index + 0.5
+            : null,
   );
   const [fetched] = normalizeFundamentalsPayload({ data: [{ s: 'NASDAQ:TEST', d: fields }] });
   assert.ok(fetched);

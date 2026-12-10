@@ -51,7 +51,11 @@ minutes of movement after every task here is done. After the close they agree.
   while a row lacks it, and every active daily row is rebuilt within one session.
 - **Chg % 1W / 1M become new row fields.** `performance1w` / `performance1m` keep their meaning and
   stay in the Performance view under "Perf %".
-- **Depositary receipts join the fundamentals fetch.** Funds stay out: the screen is a stock screen.
+- **The fundamentals fetch uses TradingView's Stock Screener instrument rule:** common and preferred
+  stock, depositary receipts, and funds that are neither ETFs nor mutual funds (closed-end and unit
+  funds), never pre-IPO. Source: the `filter2` of the screener's own `america/metainfo` request
+  (anonymous capture, 2026-12-10). Its `is_primary_listing` setting is not modelled; the owner's
+  screen (1,244) matches it off.
 - **Analyst rating uses TradingView's five bands on the 1 to 3 scale** in the label, the tone, the
   filter presets and the unit; saved screens that hold the old preset bounds are migrated.
 - **Split-basis repair is run by the parent session** for the listed symbols, dry run first, after

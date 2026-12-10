@@ -31,7 +31,7 @@ export interface FundamentalsRefreshSummary {
 }
 
 /** Identifies the shape of what was fetched, so a column change is visible in the run history. */
-export const FUNDAMENTALS_SOURCE_VERSION = 'tradingview-fundamentals-v5';
+export const FUNDAMENTALS_SOURCE_VERSION = 'tradingview-fundamentals-v6';
 
 /**
  * One refresh of the fundamentals snapshot.
