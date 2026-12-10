@@ -22761,7 +22761,13 @@ Plan: `docs/plans/scanner-tradingview-parity.md`, Task A. Three pull requests, i
     and month boundaries (holiday Thursday, Monday holiday, a month opening on a weekend, a week's
     first session), a tail with no bar before the period, a UTC (crypto) calendar, a row without
     the keys, keys on `1d` rows only.
-- [ ] A2 Rel vol as `volume / average_volume_10d_calc[1]`.
+- [x] A2 Rel vol as `volume / average_volume_10d_calc[1]`.
+  - [x] `metrics.ts` writes `average_volume_10d_calc` into `previous_values` (the 10 bars ending at
+    the prior bar), no version bump; stored `relative_volume_10d_calc` unchanged.
+  - [x] `rows.ts`: the base row's `relativeVolume10d` and its technical column, and the
+    timeframe-suffixed columns in `loadScannerTechnicals`, divide by it; the stored value otherwise.
+  - [x] Tests: GPI 2026-12-10 (469,862 over 143,057 = 3.28), fewer than 11 bars, both mappers
+    equal, the suffixed-column SQL text; its expression checked once by hand on PostgreSQL 15.
 - [ ] A3 session-bar overlay when base rows are read.
 
 ## Review
@@ -22779,3 +22785,8 @@ Plan: `docs/plans/scanner-tradingview-parity.md`, Task A. Three pull requests, i
   test of the pure helper.
 - `app/procharts/lib/scannerTable.ts` (Task B's file) gained two export keys and two formats, without
   which a CSV/PDF export of the Custom view would refuse the new columns.
+- A2: readers of `relative_volume_10d_calc` on TradingView's definition: the base row (prop and
+  technical column, so 1D filters and the Rel vol sort agree) and every timeframe-suffixed column.
+  Left as stored: `relative_volume_10d_calc[1]`, which no row stores at all, and the generated
+  `relative_volume` column of migration 019, which no query reads. The audit
+  (`services/data-quality/src/scanner-audit.ts`) never reads the key.
