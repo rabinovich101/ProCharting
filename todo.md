@@ -22691,3 +22691,16 @@ page reads after #781, #783, #784, #785, #786, #787 and #796, and what stays ope
 - #796 deployed at 02:54 UTC, after the night's last refresh ended. The Market data card is
   confirmed at the next refresh (open item in the plan).
 - Documentation only; no app behavior changes, so no browser run.
+
+# Scanner vs TradingView Stock Screener parity (2026-12-10)
+
+Plan, measured baseline, decisions and the task checklist: `docs/plans/scanner-tradingview-parity.md`.
+
+- [ ] Task A: scanner service values (Chg % 1W / 1M fields, Rel vol definition, session-bar overlay).
+- [ ] Task B: scanner table display (analyst rating bands, price and EPS decimals, sector case).
+- [ ] Task C: depositary receipts in the fundamentals fetch.
+- [ ] Parent: post-close and post-deploy comparisons; split-basis repair for the listed symbols.
+
+## Review
+
+Pending; each task appends its own review entry.
