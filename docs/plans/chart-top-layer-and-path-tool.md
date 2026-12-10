@@ -18,10 +18,12 @@ Paths below are relative to `app/procharts/` unless they start with `docs/`, `.a
 | --- | --- | --- |
 | A: legends must not block the chart | Merged 2026-12-09 | #789 |
 | B: Path tool identical to TradingView | Merged 2026-12-09 | #788 |
-| C: shared drawing look, all tools | Not started: no code yet. Its session was parked until A and B merged and resumes from `main`. | none yet |
+| C: shared drawing look, all tools | Merged 2026-12-09 | #794 |
 
-The checklists and reviews of Tasks A and B are in `todo.md` ("Chart legends let the pointer
-through" and "Path tool identical to TradingView").
+The checklists and reviews are in `todo.md` ("Chart legends let the pointer through", "Path tool
+identical to TradingView" and "Task C: shared drawing look identical to TradingView, all tools").
+All three are deployed; production serves the Task A and Task C style rules (checked
+2026-12-10).
 
 ## Shared rules for both sessions
 
@@ -357,30 +359,32 @@ test reads the radius), `features/chart/components/chart-workspace.tsx`, the typ
 
 ### Checklist
 
-- [ ] Gate: `gh pr list --state merged` shows the Task A and Task B pull requests merged. If not,
+- [x] Gate: `gh pr list --state merged` shows the Task A and Task B pull requests merged. If not,
       report "waiting" and end the turn; the parent session resumes you.
-- [ ] `git merge origin/main`; confirm `getOpenArrowHeadWings` exists.
-- [ ] Baseline with the all-tools pixel harness (project memory
+- [x] `git merge origin/main`; confirm `getOpenArrowHeadWings` exists.
+- [x] Baseline with the all-tools pixel harness (project memory
       `drawing-painter-pixel-verification`) at that commit: every kind unselected, default
       settings; the same with `leftEnd` and `rightEnd` set to `'arrow'`; and each kind selected.
-- [ ] C1 to C5.
-- [ ] Harness after the change:
+- [x] C1 to C5.
+- [x] Harness after the change:
   - unselected, default: identical to the baseline in every cell except the Arrow tool's;
   - unselected with arrow ends: only cells whose painter draws arrow ends differ;
   - selected: measure on zoomed screenshots, for a trend line, a rectangle, a parallel channel
     (round and square handles), a fib retracement and a brush: handle 12 px across with a 2 px
     stroke, and the line's stroke coverage equal selected and unselected.
-- [ ] Hover e2e in `tests/e2e/drawing-tv-parity.spec.ts`: moving the pointer onto an unselected
+  - not captured: the regression trend selected and the emoji selected cells (the click missed
+    the snapped anchor; the emoji image taints the canvas).
+- [x] Hover e2e in `tests/e2e/drawing-tv-parity.spec.ts`: moving the pointer onto an unselected
       trend line paints handles (canvas differs from the not-hovered frame at the anchor points)
       while `data-selected-drawing` stays empty; moving away restores the frame; a locked drawing
       and an armed tool show none; the same on an indicator pane.
-- [ ] Arrow ends: Arrow tool and a trend line with both ends on, at 1, 2 and 4 px, light and dark:
+- [x] Arrow ends: Arrow tool and a trend line with both ends on, at 1, 2 and 4 px, light and dark:
       wings `5 x lineWidth x sqrt(2)` long at 45 degrees, stroked, not filled. Compare 2 px with
       `tv-arrowhead-12x.png`.
-- [ ] Colour button: gallery and app match in both themes; compare with `tv-toolbar-2x.png`; the
+- [x] Colour button: gallery and app match in both themes; compare with `tv-toolbar-2x.png`; the
       colour menu still opens and the bar follows the drawing's colour.
-- [ ] Visual comparison with Playwright and with Selenium, as the owner's rule requires.
-- [ ] `pnpm run test:drawing-tv-parity`, `test:line-probe`, `test:drawing-storage`,
+- [x] Visual comparison with Playwright and with Selenium, as the owner's rule requires.
+- [x] `pnpm run test:drawing-tv-parity`, `test:line-probe`, `test:drawing-storage`,
       `test:design-token-parity`, lint, every drawing e2e spec against the baseline at `main`
       (`drawing-thickness.spec.ts` selects drawings: check its expectations).
-- [ ] Docs, `todo.md` review, PR, CI, merge, cleanup.
+- [x] Docs, `todo.md` review, PR, CI, merge, cleanup.
