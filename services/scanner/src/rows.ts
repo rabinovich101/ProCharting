@@ -273,8 +273,9 @@ export const loadScannerBaseRows = async (
        from public.scanner_metrics as metrics
        left join public.scanner_fundamentals as fundamentals
               on fundamentals.symbol = metrics.symbol
-       -- Fundamentals cover stocks and depositary receipts. The directory also lists funds, so
-       -- it supplies their exchange; without it they reached the filters with no market at all.
+       -- Fundamentals cover the instrument types fetchFundamentals requests (the TradingView Stock
+       -- Screener set). The directory supplies the exchange for every other listing; without it
+       -- they reached the filters with no market at all.
        left join public.symbol_directory as directory
               on directory.symbol = metrics.symbol and metrics.venue = 'stocks'
       where metrics.venue = $1

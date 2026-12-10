@@ -22757,9 +22757,10 @@ Plan: `docs/plans/scanner-tradingview-parity.md`, Task A. Three pull requests, i
     (`metrics.ts`), no version bump; `rows.ts` computes the percentages at read time.
   - [x] `ScannerRow` props, sort keys, filter fields (API and MCP; no picker entry); app labels,
     units, export keys; the Custom view's "Chg % 1W / 1M" columns point at them and sort.
-  - [x] Tests: AVGO 2026-12-10 (+2.40 / +0.15), New York week and month boundaries (holiday
-    Thursday, a week's first session, a tail inside the month), a UTC (crypto) calendar, a row
-    without the keys.
+  - [x] Tests: AVGO 2026-12-10 from daily closes (317.18 / 324.30, +2.40 / +0.15), New York week
+    and month boundaries (holiday Thursday, Monday holiday, a month opening on a weekend, a week's
+    first session), a tail with no bar before the period, a UTC (crypto) calendar, a row without
+    the keys, keys on `1d` rows only.
 - [ ] A2 Rel vol as `volume / average_volume_10d_calc[1]`.
 - [ ] A3 session-bar overlay when base rows are read.
 

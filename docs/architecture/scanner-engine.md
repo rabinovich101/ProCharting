@@ -185,7 +185,9 @@ monthly tiers need more daily history than a request reads) are precomputed per 
 - Exception: a daily key no snapshot filter reads may ship without a bump, because every daily row
   with a new session gains it at that candle write (the nightly sweep or the candle audit; the
   session-bar pacing sooner). `previous_week_close` / `previous_month_close` (Chg % 1W / 1M,
-  2026-12-10): a row without them has no Chg % 1W / 1M until then.
+  2026-12-10): a row without them has no Chg % 1W / 1M until then, at most one session; that gap
+  was accepted for one definition and no cache gap (no `1w` / `1M` fallback). Deploy note: a
+  deploy after Friday's nightly run leaves the two columns empty until Monday's session.
 - `rows.ts` gates by writing version: extremes need `SCANNER_ACCURATE_EXTREME_VERSIONS`, `Candle.*`
   needs `SCANNER_ACCURATE_CANDLESTICK_VERSIONS`. A bump that leaves those families alone must add
   its version to both lists, or New high/New low or every pattern filter goes dark for the rebuild.
