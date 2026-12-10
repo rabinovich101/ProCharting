@@ -670,3 +670,40 @@ test('the previous-bar reading of the new columns is the value one bar ago', () 
     assert.equal(full.previousValues[column], truncated.values[column], column);
   }
 });
+
+/** New York sessions keyed at 09:30 (14:30 UTC in winter), closing at 100 + the day of the month. */
+const newYorkSessions = (dates: ReadonlyArray<readonly [number, number]>): Candle[] =>
+  dates.map(([month, day]) => {
+    const close = 100 + day + month * 0.01;
+    return {
+      time: Date.UTC(2026, month, day, month >= 10 ? 14 : 13, 30),
+      open: close - 1,
+      high: close + 1,
+      low: close - 2,
+      close,
+      volume: 1_000_000,
+    };
+  });
+
+test('previous_week_close and previous_month_close are the closes before the last bar’s week and month', () => {
+  // 2026-11-16 to 2026-12-10, without Thanksgiving (Thursday 11-26).
+  const november = [16, 17, 18, 19, 20, 23, 24, 25, 27, 30].map((day) => [10, day] as const);
+  const december = [1, 2, 3, 4, 7, 8, 9, 10].map((day) => [11, day] as const);
+  const candles = newYorkSessions([...november, ...december]);
+  const thursday = computeSeriesMetrics(candles, null, 'America/New_York')!;
+  // Friday 12-04 closes the week before; Monday 11-30 is November's last session.
+  assert.equal(thursday.values.previous_week_close, 100 + 4 + 0.11);
+  assert.equal(thursday.values.previous_month_close, 100 + 30 + 0.1);
+
+  // On a week's first session the reference is the session before it; a holiday Thursday does not
+  // move a week's last session.
+  const monday = computeSeriesMetrics(newYorkSessions([...november, [11, 1], [11, 2], [11, 3], [11, 4], [11, 7]]), null, 'America/New_York')!;
+  assert.equal(monday.values.previous_week_close, 100 + 4 + 0.11);
+  const afterThanksgiving = computeSeriesMetrics(newYorkSessions(november.slice(0, 9)), null, 'America/New_York')!;
+  assert.equal(afterThanksgiving.values.previous_week_close, 100 + 20 + 0.1);
+
+  // A tail that starts inside the last bar's month has no month reference.
+  const decemberOnly = computeSeriesMetrics(newYorkSessions(december), null, 'America/New_York')!;
+  assert.equal(decemberOnly.values.previous_month_close, undefined);
+  assert.equal(decemberOnly.values.previous_week_close, 100 + 4 + 0.11);
+});

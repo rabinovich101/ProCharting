@@ -20,6 +20,7 @@ import {
   calculateStochasticSeries,
   calculateVwapValues,
   exponentialMovingAverageValues,
+  getCalendarPeriodKey,
   hullMovingAverageValues,
   resolveExchangeDays,
   scannerCandlestickPatternValues,
@@ -172,6 +173,23 @@ const performanceOver = (
 };
 
 /**
+ * The close of the last bar before the calendar week or month the last bar falls in, by the
+ * exchange-local `days`: TradingView's `close[1]|1W` / `close[1]|1M`, the reference of its
+ * `change|1W` / `change|1M`. Null when the tail starts inside that period.
+ */
+const closeBeforePeriod = (
+  candles: Candle[],
+  days: readonly number[],
+  period: 'week' | 'month',
+): number | null => {
+  const current = getCalendarPeriodKey(days[days.length - 1], period);
+  for (let index = candles.length - 2; index >= 0; index -= 1) {
+    if (getCalendarPeriodKey(days[index], period) !== current) return candles[index].close;
+  }
+  return null;
+};
+
+/**
  * The highest high or lowest low of the trailing window, or null when the series does not reach
  * back past the window's start -- the same distinction `performanceOver` draws, and for the same
  * reason: a listing eight months old has no 52-week high, it does not have a lower one.
@@ -284,6 +302,8 @@ export const computeSeriesMetrics = (
     put(values, key, performanceOver(candles, days, windowDays));
   }
   put(values, 'Perf.YTD', performanceYtd(candles, last.time));
+  put(values, 'previous_week_close', closeBeforePeriod(candles, days, 'week'));
+  put(values, 'previous_month_close', closeBeforePeriod(candles, days, 'month'));
 
   for (const period of EXTREME_PERIODS) {
     const opened = scannerExtremeWindowStart(last.time, period);

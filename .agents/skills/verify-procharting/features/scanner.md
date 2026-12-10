@@ -18,6 +18,8 @@ Users filter markets, save a screen, reopen it, and export matching results.
 - `scanner-bollinger`: screen a Bollinger Bands plot against price, a value or another band, in
   TradingView's popup layout.
 - `scanner-performance`: the Performance view's 1W/1M/3M/6M/YTD/1Y columns and their filters.
+- `scanner-period-change`: the Custom view's Chg % 1W / 1M columns are TradingView's `change|1W` /
+  `change|1M` (`changePercent1w` / `changePercent1m`): sortable, filterable as Change % (1W) / (1M).
 - `scanner-price-range`: screen a consolidation, "the last N days/weeks/months stayed within X%",
   with a Price range chip, and sort by its band.
 - `scanner-session-bars`: during and after the US session a stock nobody charts scans on today's
@@ -89,6 +91,11 @@ responses. Read its fixtures and selected cases before running a focused subset.
   `Chg % 1W …` / `Gap % 1W …`, and the custom view gains a sortable `change|1W` / `gap|1W`
   column while the chip is active. Gap % has no presets, so its editor opens on Condition and
   Value. Cases: `scanner.spec.ts -g "on a non-default timeframe"`.
+- **Chg % 1W / 1M:** in the Custom view, clicking the `Chg % 1W` or `Chg % 1M` header sends
+  `sort: 'changePercent1w'` / `'changePercent1m'`. Each is the price against the close of the
+  previous completed week or month, as TradingView's columns of that name (not the rolling
+  `Perf.W` / `Perf.1M` of the Performance view). Values: `services/scanner/tests/period-change.test.mts`
+  (AVGO on 2026-12-10: +2.40 and +0.15 at 324.79).
 - **Typed values:** in `Market capitalization filter` → `Manual setup`, type `1C`. Require
   `aria-invalid="true"` on `Value`, the alert `Value must be a number.`, a disabled `Apply`,
   and the typed text kept. Typing `1000000000` and pressing Tab must read `1B`;

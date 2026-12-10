@@ -22745,3 +22745,32 @@ out of the owner's 5-index, market cap ≥ 2.5B screen because `fetchFundamental
 - Not run: a full `/scan` on the local service (no local `scanner_metrics`; production rows are
   off limits). The SQL over local `scanner_fundamentals` stands in for it.
 - No app code changed, so no browser run.
+
+# Task A: scanner service values for TradingView parity (2026-12-10)
+
+Plan: `docs/plans/scanner-tradingview-parity.md`, Task A. Three pull requests, in order.
+
+## Checklist
+
+- [x] A1 `changePercent1w` / `changePercent1m` (TradingView's `change|1W` / `change|1M`).
+  - [x] Daily rows store `previous_week_close` / `previous_month_close` from the daily tail
+    (`metrics.ts`), no version bump; rows without them read their `1w` / `1M` rows (joined by
+    primary key in both base statements, `resolvePreviousPeriodClose`).
+  - [x] `ScannerRow` props, sort keys, filter fields; app labels, units, the Market data filter
+    group, export keys; the Custom view's "Chg % 1W / 1M" columns point at them and sort.
+  - [x] Tests: AVGO 2026-12-10 (+2.40 / +0.15), the three reference cases, New York week and month
+    boundaries, a UTC (crypto) calendar, no 1w/1M row, the daily key over a stale 1w row.
+- [ ] A2 Rel vol as `volume / average_volume_10d_calc[1]`.
+- [ ] A3 session-bar overlay when base rows are read.
+
+## Review
+
+- A1: the parent's plan took the reference from the `1w` / `1M` rows. Those rows follow the lake's
+  period candles, which for a stock nobody charts are written by chart reads and the candle audit,
+  not the nightly sweep (`market-data-daily-tail.yml` writes `1d` only), so a previous week's close
+  there can be a mid-week close. The daily tail always has the right one. The `1w` / `1M` rows stay
+  as the fallback until each row's next daily write.
+- No crypto venue exists in `services/scanner` (`VENUES` is stocks and indices); the UTC case is a
+  test of the pure helper.
+- `app/procharts/lib/scannerTable.ts` (Task B's file) gained two export keys and two formats, without
+  which a CSV/PDF export of the Custom view would refuse the new columns.

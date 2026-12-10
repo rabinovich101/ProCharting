@@ -56,6 +56,17 @@ Trend Line fields in [auto-trend-lines.md](auto-trend-lines.md).
   stock-only cells show an em dash. `lib/assetIcons.ts` owns the icon rules chart search and
   watchlists share (CoinCap for Binance and Bybit base assets) and the two-character fallback kept
   under every image; renderers hide only an image that fails to load, so every row keeps an icon.
+- Chg % 1W and Chg % 1M (`changePercent1w`, `changePercent1m`) are TradingView's `change|1W` and
+  `change|1M`: `(price / reference - 1) × 100`, where the reference is the close of the last
+  completed week or month before the one the row's bar falls in, by the venue's calendar (New
+  York). The daily row stores the reference (`previous_week_close`, `previous_month_close`:
+  the close of the last daily bar before the last bar's week or month, `metrics.ts`) and `rows.ts`
+  computes the percentage at read time. A row written before those keys reads the symbol's `1w`
+  and `1M` snapshot rows instead (`resolvePreviousPeriodClose`): a bar of the row's own period
+  gives its `previous_values.close`, a bar of the period before gives its `close`, any other bar
+  gives no value. The Custom view's "Chg % 1W / 1M" columns show and sort them. `performance1w` and
+  `performance1m` keep their meaning (`Perf.W` / `Perf.1M`, the rolling 7 and 30 days) under
+  "Perf %" in the Performance view.
 - The Symbol column is frozen (`position: sticky; left: 0`) and must stay a real table cell, with
   its flex layout on the inner `.symbolCellContent`. A `display: flex` `<td>` stops sizing the
   column, so the table's spare width flows into it and the sticky header covers the titles that

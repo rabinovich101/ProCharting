@@ -16,3 +16,4 @@ export * from './candlestick-patterns.ts';
 export * from './vwap.ts';
 export * from './vwap-snapshot.ts';
 export * from './session-bar.ts';
+export * from './period-change.ts';

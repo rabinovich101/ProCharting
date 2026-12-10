@@ -587,6 +587,68 @@ const FUNDAMENTALS_COLUMNS = [
 ] as const;
 
 /** The row the joined statement hands back for these three rows. */
+// AVGO on 2026-12-10 as production stored it: the daily row and its 1w and 1M rows' bars, in the
+// shapes `pg` returns (bigint and numeric as strings, `->>` as text).
+const AVGO_PERIOD_BARS = {
+  as_of: String(Date.UTC(2026, 11, 10, 14, 30)),
+  close: '324.79',
+  week_bar_time: '1796619600000',
+  week_bar_close: '316.37',
+  week_bar_previous_close: '317.18',
+  month_bar_time: '1796101200000',
+  month_bar_close: '316.37',
+  month_bar_previous_close: '324.3',
+};
+
+test('Chg % 1W and 1M read the week and month rows the base statements join', async () => {
+  const db = fakeDb([[{ ...metricsPart('AVGO', SCANNER_ALGO_VERSION, AVGO_PERIOD_BARS), missing_snapshots: 0 }]]);
+  const { rows } = await loadScannerMetricsRows(db, 'stocks', SCANNER_ALGO_VERSION);
+  const avgo = rows[0]!;
+  assert.equal(avgo.changePercent1w!.toFixed(2), '2.40');
+  assert.equal(avgo.changePercent1m!.toFixed(2), '0.15');
+  assert.equal(avgo.previousWeekClose, 317.18);
+  assert.equal(avgo.previousMonthClose, 324.3);
+  // Primary-key lookups beside the daily row, at the compatible versions the daily row is read at.
+  const text = db.calls[0]!.text;
+  assert.match(text, /week_bar\.interval = '1w' and week_bar\.algo_version = any\(\$3::text\[\]\)/);
+  assert.match(text, /month_bar\.interval = '1M' and month_bar\.algo_version = any\(\$3::text\[\]\)/);
+
+  // A row without either row, or with bars from another period, carries neither prop.
+  const bare = await loadScannerMetricsRows(
+    fakeDb([[{ ...metricsPart('NEW', SCANNER_ALGO_VERSION), missing_snapshots: 0 }]]),
+    'stocks',
+    SCANNER_ALGO_VERSION,
+  );
+  assert.ok(!('changePercent1w' in bare.rows[0]!));
+  assert.ok(!('changePercent1m' in bare.rows[0]!));
+  const stale = await loadScannerBaseRows(
+    fakeDb([[{ ...metricsPart('OLD', SCANNER_ALGO_VERSION, { ...AVGO_PERIOD_BARS, week_bar_time: '1795410000000', month_bar_time: '1790827200000' }), missing_snapshots: 0 }]]),
+    'stocks',
+    SCANNER_ALGO_VERSION,
+  );
+  assert.ok(!('changePercent1w' in stale.rows[0]!));
+  assert.ok(!('changePercent1m' in stale.rows[0]!));
+});
+
+test('the daily row’s own previous week and month closes win over its 1w and 1M rows', async () => {
+  // A 1w row built mid-week holds that day's close as its own; the daily tail's key is the week's.
+  const base = metricsPart('AVGO', SCANNER_ALGO_VERSION, AVGO_PERIOD_BARS);
+  const keyed = {
+    ...base,
+    metric_values: { ...base.metric_values, previous_week_close: 318, previous_month_close: 320 },
+    week_bar_time: String(1796619600000 - 7 * 86_400_000),
+    week_bar_close: '310.5',
+  };
+  const { rows } = await loadScannerMetricsRows(
+    fakeDb([[{ ...keyed, missing_snapshots: 0 }]]),
+    'stocks',
+    SCANNER_ALGO_VERSION,
+  );
+  assert.equal(rows[0]!.previousWeekClose, 318);
+  assert.equal(rows[0]!.previousMonthClose, 320);
+  assert.equal(rows[0]!.changePercent1w, (324.79 / 318 - 1) * 100);
+});
+
 const joinedRow = (
   venue: 'stocks' | 'indices',
   metrics: Record<string, unknown>,
@@ -616,6 +678,7 @@ test('a composed base row is the joined row, key for key and in key order', asyn
   }> = [
     { label: 'stock with fundamentals', venue: 'stocks', metrics: metricsPart('AAPL', SCANNER_ALGO_VERSION), fundamentals: fundamentalsPart('AAPL'), exchange: 'NASDAQ' },
     { label: 'fund with a directory exchange only', venue: 'stocks', metrics: metricsPart('SPY', SCANNER_ALGO_VERSION), exchange: 'NYSE Arca' },
+    { label: 'stock with its week and month bars', venue: 'stocks', metrics: metricsPart('AVGO', SCANNER_ALGO_VERSION, AVGO_PERIOD_BARS), fundamentals: fundamentalsPart('AVGO'), exchange: 'NASDAQ' },
     { label: 'stock in neither table', venue: 'stocks', metrics: metricsPart('ZZZ', SCANNER_ALGO_VERSION, { previous_volume: null, metric_values: {} }) },
     { label: 'index, whose venue skips the directory', venue: 'indices', metrics: metricsPart('SPX', SCANNER_ALGO_VERSION), fundamentals: fundamentalsPart('SPX', { market: '' }), exchange: 'CBOE' },
     { label: 'empty fundamentals market falls back to the exchange', venue: 'stocks', metrics: metricsPart('BRK.B', SCANNER_ALGO_VERSION), fundamentals: fundamentalsPart('BRK.B', { market: '' }), exchange: 'NYSE' },
@@ -630,7 +693,7 @@ test('a composed base row is the joined row, key for key and in key order', asyn
     );
     const composed = composeScannerRow(
       venue,
-      toMetricsBaseRow(metrics),
+      toMetricsBaseRow(metrics, venue),
       fundamentals ? toFundamentalsBaseRow(fundamentals) : undefined,
       exchange,
     );

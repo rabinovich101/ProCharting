@@ -39,6 +39,12 @@ import { AAPL_DAILY_BARS } from './fixtures/aapl-daily.ts';
  * below means changing it in the same commit as a version bump -- which is the thing that was
  * forgotten. The third is registry-shaped and cannot be a static list; `/coverage` reports
  * `missing` per registered settings set instead.
+ *
+ * Keys added without a bump, on purpose: `previous_week_close` and `previous_month_close` (Chg %
+ * 1W / 1M). No filter matches on them. `rows.ts` reads them with a fallback to the `1w` / `1M` rows,
+ * so a row without them keeps a value, and every trading daily row gains them at its next candle
+ * write (the nightly sweep or the candle audit writes each new session), so a bump's rebuild buys
+ * nothing here.
  */
 const SNAPSHOT_KEYS = {
   /**
@@ -135,7 +141,8 @@ const SNAPSHOT_KEYS = {
   'VWAP@M[1]', 'VWAP@Q', 'VWAP@Q[1]', 'VWAP@W', 'VWAP@W[1]', 'VWAP@Y', 'VWAP@Y[1]', 'VWAPOK',
   'VWAP[1]', 'VWMA', 'VWMA[1]', 'Volatility.D', 'average_volume_10d_calc', 'average_volume_30d_calc', 'change',
   'change_abs', 'change_from_open', 'close', 'close[1]', 'gap', 'high', 'high[1]', 'low',
-  'low[1]', 'open', 'open[1]', 'relative_volume_10d_calc', 'volume', 'volume[1]'
+  'low[1]', 'open', 'open[1]', 'previous_month_close', 'previous_week_close',
+  'relative_volume_10d_calc', 'volume', 'volume[1]'
   ],
 } as const;
 
