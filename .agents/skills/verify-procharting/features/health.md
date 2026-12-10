@@ -77,7 +77,10 @@ traces, downloads, and task-created Next output after inspection per the parent 
   is probed only for running containers without a Docker health check, and rejected unless it is
   plain HTTP to the service's own name; an `optional` service with no container is unconfigured
   while Docker answers; logical services are unconfigured, healthy on fresh telemetry and degraded
-  when stale; `alerts` matches Compose project and service `alerts`.
+  when stale; `alerts` matches Compose project and service `alerts`; a Compose one-off container
+  (`docker compose run`, label `com.docker.compose.oneoff=True`, such as the nightly refresh job in
+  the `market-data` project) matches no service, so the Market data card stays healthy during a
+  refresh.
 - Operational check rules (`diagnostics.test.mjs`) run each of `scanner-coverage`,
   `quality-auditors` and `quality-issues` against the payload before and after the scanner and
   data-quality fields of 2026-12-09 (`dailySessions`, `inactive`, `sweepWithinMs`,

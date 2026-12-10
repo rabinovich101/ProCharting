@@ -22630,3 +22630,34 @@ out, for all 80 drawing tools (owner: "Yes, match all tools").
   app snapshot with the pencil and the picked colour.
 - Not covered (plan): the glow around the handle under the pointer, the anchor price tooltip, the
   fat Arrow marker, the fib trend line's selected opacity, the plain Text tool's colour button.
+
+# Health collector: one-off job containers (2026-12-10)
+
+## Ask
+
+The Market data card on `/admin/health` read degraded, "A running instance failed its readiness
+check.", at 00:16 UTC while the lake answered normally. Found during the health page recovery
+(`docs/plans/health-page-recovery.md`).
+
+## Checklist
+
+- [x] Cause: the nightly refresh runs `docker compose run` in the `market-data` project. Its
+  container (`market-data-market-data-run-<id>`, label `com.docker.compose.oneoff=True`) inherits
+  the service's health check, runs the backfill CLI instead of the server, and is `unhealthy` for
+  the run's 2.5 hours. `matchesService` counted it as an instance beside the healthy
+  `market-data-market-data-1`.
+- [x] `matchesService` (`services/observability/src/sources.mjs`) refuses a container whose
+  `com.docker.compose.oneoff` label is `True`.
+- [x] Test in `collector.test.mjs`: the `market-data` definition matches its service container
+  with the label absent or `False`, and not with `True`.
+- [x] Docs: `docs/architecture/observability.md`, health feature map.
+
+## Review
+
+- A one-off container now adds neither health nor logs to its service. The refresh job's lines
+  (`[backfill] stocks:… 1d: done`) no longer enter the Market data log source; they are in the
+  workflow run log.
+- `services/observability`: `npm test` 83 of 83. The new assertion fails on the previous
+  `sources.mjs` (13 of 14 in `collector.test.mjs`) and passes with the change.
+- Not visible in the local web app, so no browser run. Production is checked during the first
+  refresh after the deploy: the Market data card must stay healthy while the run container exists.

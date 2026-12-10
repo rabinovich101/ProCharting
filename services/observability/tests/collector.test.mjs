@@ -129,6 +129,16 @@ test('Docker selection refuses unrelated projects, and API refuses mutations or 
   assert.equal(matchesService(labels('alerts', 'worker'), alerts), false);
   assert.equal(matchesService(labels('unrelated', 'alerts'), alerts), false);
   assert.equal(matchesService(labels('alerts', 'alerts'), scanner), false);
+  // The nightly refresh is `docker compose run` in the market-data project: a job, not an instance.
+  const marketData = SERVICE_DEFINITIONS.find((service) => service.id === 'market-data');
+  const oneOff = (value) => {
+    const container = labels('market-data', 'market-data');
+    container.Labels['com.docker.compose.oneoff'] = value;
+    return container;
+  };
+  assert.equal(matchesService(labels('market-data', 'market-data'), marketData), true);
+  assert.equal(matchesService(oneOff('False'), marketData), true);
+  assert.equal(matchesService(oneOff('True'), marketData), false);
   await assert.rejects(readDocker('/containers/abc/exec'), /Unsupported Docker read/);
   await assert.rejects(readDocker('/images/json'), /Unsupported Docker read/);
 });
