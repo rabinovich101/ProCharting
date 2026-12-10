@@ -130,7 +130,7 @@ const percentOf = (value: number, base: number | undefined): number | undefined 
  *
  * The rolling performance columns keep their anchor, `price / (1 + perf / 100)`. That is exact in
  * case 1; in case 2 the anchor is the row's, which can be one session off the bar's until the
- * rebuild reaches the row.
+ * rebuild reaches the row. A bar that opens a new year is its own YTD anchor.
  */
 export const overlaySessionBar = <Row extends ScannerRow>(
   row: Row,
@@ -193,6 +193,11 @@ export const overlaySessionBar = <Row extends ScannerRow>(
     const performance = row[field];
     if (performance === undefined || row.price <= 0 || performance <= -100) continue;
     set(field, (close / (row.price / (1 + performance / 100)) - 1) * 100);
+  }
+  // `Perf.YTD` is anchored at the open of the year's first bar (`metrics.ts`, UTC year): a bar that
+  // opens a new year is its own anchor.
+  if (previousSession && new Date(bar.time).getUTCFullYear() !== new Date(row.asOf).getUTCFullYear()) {
+    set('performanceYtd', percentOf(close - open, open));
   }
   return overlaid as Row;
 };

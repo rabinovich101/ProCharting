@@ -12,6 +12,7 @@ import {
   scannerProScriptSignalColumn,
   scannerTrendlineSnapshotValues,
   type ScannerQuery,
+  type ScannerRow,
 } from '../../../packages/scanner-core/src/index.ts';
 import {
   clearScannerRowCache,
@@ -473,6 +474,52 @@ test('a scan filters, sorts and exports on the folding session bar, not the held
   } finally {
     config.sessionBarOverlayEnabled = true;
   }
+});
+
+test('a row built from an earlier version of the bar is overlaid from its stored previous values', async () => {
+  for (const bySource of [true, false]) {
+    clearScannerRowCache();
+    config.baseRowsBySource = bySource;
+    state.metricsWatermark = '2026-01-01T00:00:00.000Z';
+    // Monday's row at 105 (+5 on Friday's 100), from an earlier version of the bar; only its
+    // previous_values and stored references can say what the bar is measured against.
+    state.baseRows = [
+      baseRow('AAPL', {
+        as_of: OVERLAY_MONDAY,
+        close: 105,
+        volume: 2_000,
+        previous_volume: '1000',
+        previous_average_volume_10d: '800',
+        metric_values: { change: 5, change_abs: 5, average_volume_10d_calc: 900, previous_week_close: 95 },
+      }),
+      baseRow('MSFT', { as_of: OVERLAY_MONDAY, close: 105 }),
+    ];
+    state.sessionBars = [
+      { symbol: 'AAPL', time: String(OVERLAY_MONDAY), previous_time: String(OVERLAY_FRIDAY), open: 101, high: 112, low: 100, close: 110, volume: 4_000 },
+    ];
+    const options = { ...OPTIONS, now: () => OVERLAY_NOW };
+    const db = fakeDb(state);
+    const expectAapl = (rows: readonly ScannerRow[], label: string) => {
+      const aapl = rows.find((row) => row.symbol === 'AAPL')!;
+      assert.equal(aapl.change, 10, label);
+      assert.equal(aapl.volumeChange, 3_000, label);
+      assert.equal(aapl.relativeVolume10d, 5, label);
+      assert.equal(aapl.changePercent1w!.toFixed(6), ((110 / 95 - 1) * 100).toFixed(6), label);
+    };
+    expectAapl((await runScan(db, query(), options)).rows, `bySource=${bySource}`);
+
+    // A delta patch keeps AAPL's held row, and with it what the row stored.
+    advanceSnapshot(state, '2026-01-02T00:00:00.000Z');
+    state.baseRows = state.baseRows.map((row) =>
+      row.symbol === 'MSFT' ? { ...row, close: 106 } : { ...row, updated_at: '2026-01-01T00:00:00.000Z' },
+    );
+    const deltaLoads = state.deltaLoads;
+    const patched = await runScan(db, query(), { ...options, strict: true });
+    assert.equal(state.deltaLoads, deltaLoads + 1, `bySource=${bySource}: a delta read`);
+    assert.equal(patched.rows.find((row) => row.symbol === 'MSFT')!.price, 106);
+    expectAapl(patched.rows, `bySource=${bySource} after a patch`);
+  }
+  config.baseRowsBySource = true;
 });
 
 test('indices take no session bar, and a failed bar read answers from the held rows', async () => {

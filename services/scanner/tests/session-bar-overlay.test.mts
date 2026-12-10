@@ -144,3 +144,18 @@ test('a row without its previous volume or 10-bar mean keeps its own', () => {
   assert.equal(overlaid.changePercent1m, undefined, 'no reference, no value');
   close(overlaid.changePercent, 10);
 });
+
+test('a bar that opens a new year is its own YTD anchor', () => {
+  // Thursday 2026-12-31 is the year's last session and Monday 2027-01-04 the next year's first.
+  const lastSession = Date.UTC(2026, 11, 31, 14, 30);
+  const firstSession = Date.UTC(2027, 0, 4, 14, 30);
+  const overlaid = overlaySessionBar(row({ asOf: lastSession, performanceYtd: 40 }), INPUTS, {
+    ...fridayBar,
+    time: firstSession,
+    previousTime: lastSession,
+  });
+  close(overlaid.performanceYtd, (9 / 101) * 100);
+  // Inside one year the stored anchor stays: 100 / 1.4.
+  const sameYear = overlaySessionBar(row({ performanceYtd: 40 }), INPUTS, fridayBar);
+  close(sameYear.performanceYtd, (110 / (100 / 1.4) - 1) * 100);
+});

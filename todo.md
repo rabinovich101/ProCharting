@@ -22771,12 +22771,15 @@ Plan: `docs/plans/scanner-tradingview-parity.md`, Task A. Three pull requests, i
 - [x] A3 session-bar overlay when base rows are read.
   - [x] `sessionBarFoldsSql` shared by the pacer and `selectFoldingSessionBars` (adds
     `previous_time < time`, which `sessionBarFoldsOver` has and the pacer's SQL lacked).
-  - [x] `overlaySessionBar` (pure, `session-bar.ts`): both cases, the unchanged case, missing inputs.
+  - [x] `overlaySessionBar` (pure, `session-bar.ts`): both cases, the unchanged case, missing inputs,
+    a bar that opens a new year (YTD).
   - [x] `scan.ts`: 15 s bar hold with one read in flight, memo per held entry and bar read, before
     inactive listings, filters, sorts, paging, export and strict scans; `coverage.asOf` moves.
   - [x] `SCANNER_SESSION_BAR_OVERLAY_ENABLED`; docs (Session bars, scanner-fields); feature map.
   - [x] Tests: overlay arithmetic, the fold statement on PostgreSQL against the pacer's fixtures and
-    `sessionBarFoldsOver`, a scan whose filter, sort and strict path read overlaid rows.
+    `sessionBarFoldsOver`, a scan whose filter, sort and strict path read overlaid rows, and a scan
+    that needs the stored previous values (both base-row paths, after a delta patch).
+    `services/data-quality` tests and build pass (it imports `session-bar.ts`).
 
 ## Review
 

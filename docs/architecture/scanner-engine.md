@@ -690,11 +690,16 @@ Design and the rejected options: `docs/reviews/2026-10-18-scanner-intraday-formi
     and its technical column, Chg % 1W / 1M (a bar in a new week or month measures from the row's
     close), the rolling `Perf.*` columns on their stored anchor (`price / (1 + perf / 100)`), and
     `asOf`. The anchor is exact for a row on the bar's date; for a row on the previous date it can
-    be one session off until the paced rebuild reaches the row. Indicators, averages, extremes,
-    trend lines and zones stay as stored.
+    be one session off until the paced rebuild reaches the row; a bar that opens a new year is its
+    own YTD anchor. Indicators, averages, extremes, trend lines and zones stay as stored.
+  - Stored extremes against the overlaid bar: a bar whose high passes the stored `High.*` level
+    matches New high (the filter reads the bar's high, as a rebuilt row would), and percent of
+    high can read above 100 until the rebuild stores the new level.
   - Cost: 156-243 ms for 20,000 bars over 7.2 million candles on a local PostgreSQL 15
-    (2026-12-10, two index probes per bar). A failed read logs
-    `[scanner] session-bar overlay read failed` and answers from the held rows. No writes.
+    (2026-12-10, two index probes per bar, a freshly vacuumed table: no heap fetches). The first
+    scan after the 15 s hold waits for the read; scans arriving meanwhile share it. A failed read
+    logs `[scanner] session-bar overlay read failed` and answers from the held rows, and the next
+    scan reads again. No writes.
   - `scanner-audit.ts` reads `scanner_metrics` directly, so the overlay does not change what it
     compares.
 - **Freshness.** Quote columns: TradingView's 15-minute delay, plus at most one fetch cycle (60 s),
