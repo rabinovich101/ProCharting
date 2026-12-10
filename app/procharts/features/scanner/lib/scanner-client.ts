@@ -7,6 +7,7 @@ import {
 } from '@/lib/scanner';
 import { isScannerIndexId } from '@/lib/scannerIndexes';
 import { scannerColumnValue, type ScannerTableColumn } from '@/lib/scannerTable';
+import { contextualFilterPresetSet } from './scanner-config';
 
 export const SCANNER_PAGE_SIZE = 100;
 
@@ -22,12 +23,51 @@ const LEGACY_INDICATOR_FILTERS: Partial<
   relativeVolume10d: { field: 'relativeVolume' },
 };
 
+/**
+ * Analyst rating presets once cut a 1 to 5 scale at 1.5 / 2.5 / 3.5 / 4.5, while the stored mark
+ * runs 1 to 3. A saved screen keeps the bounds it was saved with, so each old preset is moved to
+ * the band of the same name. Only these exact shapes move: a hand-typed bound is the user's own.
+ */
+const LEGACY_ANALYST_RATING_PRESETS: ReadonlyArray<{
+  id: string;
+  operator: ScannerFieldFilter['operator'];
+  value: string;
+  valueTo?: string;
+}> = [
+  { id: 'strong-buy', operator: 'lte', value: '1.5' },
+  { id: 'buy', operator: 'between', value: '1.5000000000000002', valueTo: '2.5' },
+  {
+    id: 'neutral',
+    operator: 'between',
+    value: '2.5000000000000004',
+    valueTo: '3.4999999999999996',
+  },
+  { id: 'sell', operator: 'between', value: '3.5', valueTo: '4.499999999999999' },
+  { id: 'strong-sell', operator: 'gte', value: '4.5' },
+];
+
+const migrateAnalystRatingFilter = (filter: ScannerFieldFilter): ScannerFieldFilter => {
+  if (filter.field !== 'analystRating') return filter;
+  const legacy = LEGACY_ANALYST_RATING_PRESETS.find(
+    (preset) =>
+      preset.operator === filter.operator &&
+      preset.value === filter.value &&
+      (preset.valueTo ?? '') === (filter.operator === 'between' ? (filter.valueTo ?? '') : ''),
+  );
+  if (!legacy) return filter;
+  const band = contextualFilterPresetSet('analystRating')?.presets.find(
+    (preset) => preset.id === legacy.id,
+  );
+  // Each old preset and its new band share an operator, so the band's bounds replace every bound.
+  return band ? { ...filter, ...band.filter } : filter;
+};
+
 export function migrateScannerFilters(filters: ScannerFilterState): ScannerFilterState {
   const indexIds = Array.from(new Set((filters.indexIds ?? []).filter(isScannerIndexId)));
   if ((filters.fieldFilters ?? []).length > 0) {
     const migratedFilters = (filters.fieldFilters ?? []).map((filter) => {
       const legacy = LEGACY_INDICATOR_FILTERS[filter.field];
-      return legacy ? { ...filter, ...legacy } : filter;
+      return migrateAnalystRatingFilter(legacy ? { ...filter, ...legacy } : filter);
     });
     const identities = new Set<string>();
     return {
@@ -82,7 +122,9 @@ export function getScannerTableValueTone(row: ScannerRow, column: ScannerTableCo
   const value = scannerColumnValue(row, column);
   if (typeof value !== 'number' || !column.tone) return undefined;
   if (column.tone === 'analyst') {
-    return value <= 2.5 ? 'positive' : value >= 3.5 ? 'negative' : 'flat';
+    // TradingView's bands on its 1 to 3 mark: Buy and Strong buy below 1.75, Sell and Strong
+    // sell from 2.25, Neutral between.
+    return value < 1.75 ? 'positive' : value >= 2.25 ? 'negative' : 'flat';
   }
   return value > 0 ? 'positive' : value < 0 ? 'negative' : 'flat';
 }

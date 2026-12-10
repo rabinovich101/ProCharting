@@ -76,6 +76,29 @@ Trend Line fields in [auto-trend-lines.md](auto-trend-lines.md).
   the other is ignored as an echo. Paging is untouched: `loadMoreRef` is still in the footer and
   its `IntersectionObserver` still watches the document.
 
+## Cell formats
+
+`formatScannerTableValue` (`lib/scannerTable.ts`) is shared by the table, CSV and PDF;
+`formatScannerTableCell` adds display-only rewording for the table. Both follow TradingView's
+Stock Screener (checked against its anonymous screen, 2026-12-10):
+
+- **Price** (`price` format: price, open, high, low, SMA/EMA, pre- and post-market price): a
+  `stocks` row prints exactly two decimals from 1 up and four below 1, grouped (`251.00 USD`,
+  `1,261.58 USD`, `0.5000 USD`), TradingView's `pricescale` for US listings. Other asset groups
+  keep the trimmed rule (two decimals from 100, four from 1, eight below).
+- **Per share** (`perShare` format: EPS dil TTM, Dividend/share): two decimals with the currency.
+  `signDisplay: 'negative'` keeps a tiny loss from printing `-0.00`. Book value, revenue and free
+  cash flow per share are filters only, not table columns.
+- **Analyst rating**: the stored value is TradingView's `recommendation_mark`, on a 1 to 3 scale.
+  Labels: Strong buy below 1.25, Buy from 1.25, Neutral from 1.75, Sell from 2.25, Strong sell
+  from 2.75 (lower bounds inclusive). Tone (`getScannerTableValueTone`) is positive below 1.75,
+  negative from 2.25. A stock row with no mark prints `No rating`; other asset groups print the dash.
+- **Sector**: the provider stores title case (`Health Technology`); the table cell prints sentence
+  case (`Health technology`, `Non-energy minerals`), checked against all 21 provider sectors. CSV,
+  PDF, the API, filters and the stored value keep the provider's text.
+- Negative numbers use the ASCII hyphen across the scanner table; TradingView and the app's
+  financials and watchlist tables print U+2212.
+
 ## Presets
 
 - Presets live in localStorage under `procharting.scannerPresets`
@@ -86,6 +109,10 @@ Trend Line fields in [auto-trend-lines.md](auto-trend-lines.md).
   filters and table-view id; pagination and dialogs stay transient.
 - The older filters-only shape still loads (no table view means Custom), so the format needs no
   migration; presets without `fieldFilters` migrate on load (`migrateScannerFilters`).
+- `migrateScannerFilters` also moves an Analyst rating chip saved with one of the old 1 to 5
+  preset bounds (`lte 1.5`, `between 1.5000000000000002 and 2.5`, `between 2.5000000000000004 and
+  3.4999999999999996`, `between 3.5 and 4.499999999999999`, `gte 4.5`) to the band of the same
+  name. A hand-typed bound is left alone.
 - A saved condition the request boundary refuses (see Filter builder) is dropped on load by
   `dropUnreadableScannerFilters` (`features/scanner/lib/scanner-unreadable-filters.ts`), and the
   preset status names it (`Removed a condition the scanner cannot read: Mkt cap "1C".`). Kept as an
@@ -165,6 +192,10 @@ Trend Line fields in [auto-trend-lines.md](auto-trend-lines.md).
   lives in refs, so repositioning never re-renders the table. `positionFilterDialog` skips a
   detached trigger (`isConnected`) instead of reading a zero rect. Escape returns focus to the
   opener or Add filter; removing a chip refocuses Add filter.
+- Analyst rating presets are TradingView's five bands on the 1 to 3 mark (`lte 1.2499999999999998`,
+  `between 1.25 and 1.7499999999999998`, ... `gte 2.75`). Each upper bound is the double just
+  below the next band's lower bound, so no mark falls in a gap or matches two presets; the manual
+  editor's unit reads `1–3`.
 - Analyst rating emits a `missing` condition for `No rating`. The evaluator extends an earnings
   date to the end of its UTC day because timestamps keep the release time. Every preset choice is
   a normal `ScannerFieldFilter`, so URL, presets, API, MCP and evaluator share it.

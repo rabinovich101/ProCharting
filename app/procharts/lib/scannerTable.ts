@@ -44,6 +44,7 @@ export const SCANNER_TABLE_VALUE_FORMATS = [
   'compactCurrency',
   'levelStrength',
   'percent',
+  'perShare',
   'price',
   'ratio',
   'text',
@@ -164,12 +165,12 @@ const SCANNER_EXPORT_COLUMN_FORMATS = {
   assetGroup: 'text',
   change: 'change',
   changePercent: 'percent',
-  dividendPerShare: 'price',
+  dividendPerShare: 'perShare',
   dividendYield: 'percent',
   ema20: 'price',
   ema50: 'price',
   enterpriseValue: 'compactCurrency',
-  epsDiluted: 'price',
+  epsDiluted: 'perShare',
   epsGrowth: 'percent',
   evToEbitda: 'ratio',
   gapPercent: 'percent',
@@ -317,17 +318,38 @@ const PRICE_FORMATTERS: Record<number, Intl.NumberFormat> = {
   4: new Intl.NumberFormat('en-US', { maximumFractionDigits: 4 }),
   8: new Intl.NumberFormat('en-US', { maximumFractionDigits: 8 }),
 };
+// A stock prints at TradingView's pricescale for US listings: two decimals from 1 up, four below.
+const STOCK_PRICE_FORMATTER = new Intl.NumberFormat('en-US', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+const SUB_DOLLAR_STOCK_PRICE_FORMATTER = new Intl.NumberFormat('en-US', {
+  minimumFractionDigits: 4,
+  maximumFractionDigits: 4,
+});
+// Per-share amounts (EPS, dividend per share) print two decimals, as TradingView's screener does.
+const PER_SHARE_FORMATTER = new Intl.NumberFormat('en-US', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+  signDisplay: 'negative',
+});
 const CHANGE_FORMATTER = new Intl.NumberFormat('en-US', { maximumFractionDigits: 4 });
 const COMPACT_FORMATTER = new Intl.NumberFormat('en-US', {
   notation: 'compact',
   maximumFractionDigits: 2,
 });
 
-const formatPrice = (value: number, currency: string) => {
+const withCurrency = (text: string, currency: string) => `${text}${currency ? ` ${currency}` : ''}`;
+
+const formatPrice = (value: number, row: ScannerRow) => {
   const absolute = Math.abs(value);
+  if (row.assetGroup === 'stocks') {
+    const formatter = absolute >= 1 ? STOCK_PRICE_FORMATTER : SUB_DOLLAR_STOCK_PRICE_FORMATTER;
+    return withCurrency(formatter.format(value), row.currency);
+  }
   const maximumFractionDigits = absolute >= 100 ? 2 : absolute >= 1 ? 4 : 8;
   const formatter = PRICE_FORMATTERS[maximumFractionDigits] ?? CHANGE_FORMATTER;
-  return `${formatter.format(value)}${currency ? ` ${currency}` : ''}`;
+  return withCurrency(formatter.format(value), row.currency);
 };
 
 const formatChange = (value: number, currency: string) =>
@@ -337,18 +359,24 @@ const formatCompact = (value: number) => COMPACT_FORMATTER.format(value);
 
 const formatPercent = (value: number) => `${value > 0 ? '+' : ''}${value.toFixed(2)}%`;
 
+/** TradingView's labels for its 1 to 3 recommendation mark; each lower bound is inclusive. */
 const formatAnalystRating = (value: number) => {
-  if (value <= 1.5) return 'Strong buy';
-  if (value <= 2.5) return 'Buy';
-  if (value < 3.5) return 'Neutral';
-  if (value < 4.5) return 'Sell';
+  if (value < 1.25) return 'Strong buy';
+  if (value < 1.75) return 'Buy';
+  if (value < 2.25) return 'Neutral';
+  if (value < 2.75) return 'Sell';
   return 'Strong sell';
 };
+
+const isMissingValue = (value: unknown) => value === undefined || value === null || value === '';
 
 export const formatScannerTableValue = (row: ScannerRow, column: ScannerTableColumn) => {
   const value = scannerColumnValue(row, column);
   if (column.key === 'assetGroup') return SCANNER_ASSET_LABELS[row.assetGroup];
-  if (value === undefined || value === null || value === '') return '—';
+  if (isMissingValue(value)) {
+    // TradingView names an uncovered stock; other asset groups have no analyst coverage at all.
+    return column.format === 'analyst' && row.assetGroup === 'stocks' ? 'No rating' : '—';
+  }
   if (column.format === 'text') return String(value);
   if (typeof value !== 'number') return String(value);
   if (column.format === 'analyst') return formatAnalystRating(value);
@@ -360,7 +388,10 @@ export const formatScannerTableValue = (row: ScannerRow, column: ScannerTableCol
     return `${formatCompact(value)}${row.currency ? ` ${row.currency}` : ''}`;
   }
   if (column.format === 'percent') return formatPercent(value);
-  if (column.format === 'price') return formatPrice(value, row.currency);
+  if (column.format === 'price') return formatPrice(value, row);
+  if (column.format === 'perShare') {
+    return withCurrency(PER_SHARE_FORMATTER.format(value), row.currency);
+  }
   if (column.format === 'trendDirection') {
     return value === 1 ? 'Up' : value === -1 ? 'Down' : '—';
   }
@@ -372,6 +403,20 @@ export const formatScannerTableValue = (row: ScannerRow, column: ScannerTableCol
   if (column.format === 'levelStrength') return formatScannerVolumeLevelStrength(value) ?? '—';
   return value.toLocaleString('en-US', { maximumFractionDigits: 2 });
 };
+
+/**
+ * The table prints a sector the way TradingView's screener does, in sentence case ("Health
+ * technology", "Non-energy minerals"); the provider stores title case. All 21 provider sectors
+ * read correctly under this rule. Exports, filters and the API keep the stored text.
+ */
+const sentenceCaseSector = (sector: string) =>
+  `${sector.charAt(0).toLocaleUpperCase('en-US')}${sector.slice(1).toLocaleLowerCase('en-US')}`;
+
+/** A table cell's text: the shared value format plus display-only rewording. */
+export const formatScannerTableCell = (row: ScannerRow, column: ScannerTableColumn) =>
+  column.key === 'sector' && typeof row.sector === 'string' && row.sector
+    ? sentenceCaseSector(row.sector)
+    : formatScannerTableValue(row, column);
 
 export const serializeScannerExportColumns = (
   columns: readonly ScannerTableColumn[],

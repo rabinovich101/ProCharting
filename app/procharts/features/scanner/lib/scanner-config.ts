@@ -489,7 +489,7 @@ const TABLE_COLUMNS: Record<ScannerTableView, ScannerTableColumn[]> = {
       sort: 'marketCap',
     },
     { key: 'peRatio', label: 'P/E', format: 'ratio', numeric: true, sort: 'peRatio' },
-    { key: 'epsDiluted', label: 'EPS dil', sublabel: 'TTM', format: 'price', numeric: true },
+    { key: 'epsDiluted', label: 'EPS dil', sublabel: 'TTM', format: 'perShare', numeric: true },
     { key: 'sector', label: 'Sector', format: 'text' },
     { key: 'analystRating', label: 'Analyst rating', format: 'analyst', tone: 'analyst' },
   ],
@@ -657,7 +657,7 @@ const TABLE_COLUMNS: Record<ScannerTableView, ScannerTableColumn[]> = {
     { key: 'symbol', label: 'Symbol', format: 'text', sort: 'symbol' },
     { key: 'price', label: 'Price', format: 'price', numeric: true, sort: 'price' },
     { key: 'dividendYield', label: 'Dividend yield', format: 'percent', numeric: true },
-    { key: 'dividendPerShare', label: 'Dividend/share', format: 'price', numeric: true },
+    { key: 'dividendPerShare', label: 'Dividend/share', format: 'perShare', numeric: true },
     { key: 'payoutRatio', label: 'Payout ratio', format: 'percent', numeric: true },
   ],
   profitability: [
@@ -677,7 +677,7 @@ const TABLE_COLUMNS: Record<ScannerTableView, ScannerTableColumn[]> = {
     { key: 'grossProfitGrowth', label: 'Gross profit growth', format: 'percent', numeric: true },
     { key: 'netIncome', label: 'Net income', format: 'compactCurrency', numeric: true },
     { key: 'netIncomeGrowth', label: 'Net income growth', format: 'percent', numeric: true },
-    { key: 'epsDiluted', label: 'Diluted EPS', format: 'price', numeric: true },
+    { key: 'epsDiluted', label: 'Diluted EPS', format: 'perShare', numeric: true },
     { key: 'epsGrowth', label: 'EPS growth', format: 'percent', numeric: true },
   ],
 };
@@ -835,7 +835,7 @@ const FILTER_INPUT_UNITS: Partial<Record<ScannerFilterField, string>> = {
   srMultiTimeframeSupportDistance: '%',
   trendlineResistanceDistance: '%',
   trendlineSupportDistance: '%',
-  analystRating: '1–5',
+  analystRating: '1–3',
 };
 
 const filterInputUnit = (field: ScannerFilterField) =>
@@ -1396,20 +1396,14 @@ const STATIC_FILTER_PRESET_SETS: Partial<Record<ScannerFilterField, FilterPreset
   analystRating: {
     title: 'Analyst rating',
     presets: [
-      filterPreset('strong-buy', 'Strong buy', undefined, 'lte', '1.5'),
-      // TradingView returns recommendation averages with up to six decimals. These are the
-      // next representable bounds around the display thresholds, so no score falls in a gap.
-      filterPreset('buy', 'Buy', undefined, 'between', '1.5000000000000002', '2.5'),
-      filterPreset(
-        'neutral',
-        'Neutral',
-        undefined,
-        'between',
-        '2.5000000000000004',
-        '3.4999999999999996',
-      ),
-      filterPreset('sell', 'Sell', undefined, 'between', '3.5', '4.499999999999999'),
-      filterPreset('strong-sell', 'Strong sell', undefined, 'gte', '4.5'),
+      // TradingView's recommendation mark runs 1 to 3 and is labelled in half-point bands from
+      // 1.25 to 2.75, each lower bound inclusive. An upper bound is the double just below the
+      // next band's lower bound, so no mark falls in a gap and none matches two presets.
+      filterPreset('strong-buy', 'Strong buy', undefined, 'lte', '1.2499999999999998'),
+      filterPreset('buy', 'Buy', undefined, 'between', '1.25', '1.7499999999999998'),
+      filterPreset('neutral', 'Neutral', undefined, 'between', '1.75', '2.2499999999999996'),
+      filterPreset('sell', 'Sell', undefined, 'between', '2.25', '2.7499999999999996'),
+      filterPreset('strong-sell', 'Strong sell', undefined, 'gte', '2.75'),
       filterPreset('no-rating', 'No rating', undefined, 'missing', ''),
     ],
   },
