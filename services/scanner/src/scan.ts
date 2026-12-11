@@ -850,8 +850,13 @@ export const loadBaseRowsCached = async (
  * a new array, kept for the pair of held entry and bar read it was made from.
  */
 
-/** How long one read of the folding bars answers scans. The bars move once a minute at most. */
+/** How long one read of the folding bars answers scans before a refresh starts. */
 const SESSION_BAR_OVERLAY_MAX_AGE_MS = 15_000;
+/**
+ * How old a held read may be and still answer while its refresh runs. Past this (a refresh keeps
+ * failing or hanging) a scan waits for the read, as the first scan after a start does.
+ */
+const SESSION_BAR_OVERLAY_STALE_LIMIT_MS = 60_000;
 
 interface FoldingBars {
   readAt: number;
@@ -867,11 +872,11 @@ let overlaidBaseRows: {
   asOf: number | null;
 } | null = null;
 
-/** The folding bars at most `SESSION_BAR_OVERLAY_MAX_AGE_MS` old; concurrent scans share one read. */
-const loadFoldingBars = (db: Db, now: number): Promise<FoldingBars> => {
-  if (heldFoldingBars && Date.now() - heldFoldingBars.readAt < SESSION_BAR_OVERLAY_MAX_AGE_MS) {
-    return Promise.resolve(heldFoldingBars);
-  }
+/**
+ * Starts one read of the folding bars, or joins the one running. A read that lands replaces the
+ * held one; a failed read keeps it and is logged once, however many scans wait on it.
+ */
+const readFoldingBars = (db: Db, now: number): Promise<FoldingBars> => {
   if (foldingBarsInFlight) return foldingBarsInFlight;
   const readAt = Date.now();
   const read = selectFoldingSessionBars(db, now).then((bars) => {
@@ -881,7 +886,11 @@ const loadFoldingBars = (db: Db, now: number): Promise<FoldingBars> => {
   });
   foldingBarsInFlight = read;
   void read
-    .catch(() => {})
+    .catch((error: unknown) => {
+      console.warn(
+        `[scanner] session-bar overlay read failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    })
     .finally(() => {
       if (foldingBarsInFlight === read) foldingBarsInFlight = null;
     });
@@ -889,9 +898,22 @@ const loadFoldingBars = (db: Db, now: number): Promise<FoldingBars> => {
 };
 
 /**
+ * The folding bars a scan overlays. A read under `SESSION_BAR_OVERLAY_MAX_AGE_MS` old answers as
+ * is; an older one under `SESSION_BAR_OVERLAY_STALE_LIMIT_MS` answers at once while one shared
+ * refresh runs behind it. With nothing held, or a held read past the limit, the scan waits.
+ */
+const loadFoldingBars = (db: Db, now: number): Promise<FoldingBars> => {
+  const held = heldFoldingBars;
+  const age = held ? Date.now() - held.readAt : Infinity;
+  if (held && age < SESSION_BAR_OVERLAY_MAX_AGE_MS) return Promise.resolve(held);
+  const read = readFoldingBars(db, now);
+  return held && age < SESSION_BAR_OVERLAY_STALE_LIMIT_MS ? Promise.resolve(held) : read;
+};
+
+/**
  * The base rows a scan answers from: for `stocks`, the held rows with their folding session bars
- * laid over them, and the newest `asOf` among them. A failed bar read answers from the held rows
- * and logs it, as a scan did before the overlay existed.
+ * laid over them, and the newest `asOf` among them. A failed bar read the scan waited on answers
+ * from the held rows (`readFoldingBars` logs it), as a scan did before the overlay existed.
  */
 const overlaySessionBars = async (
   db: Db,
@@ -906,11 +928,8 @@ const overlaySessionBars = async (
   let bars: FoldingBars;
   try {
     bars = await waitUnlessAborted(loadFoldingBars(db, now), signal);
-  } catch (error) {
+  } catch {
     signal?.throwIfAborted();
-    console.warn(
-      `[scanner] session-bar overlay read failed: ${error instanceof Error ? error.message : String(error)}`,
-    );
     return { rows: entry.rows, asOf: entry.asOf };
   }
   const held = overlaidBaseRows;

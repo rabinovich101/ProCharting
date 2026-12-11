@@ -773,10 +773,13 @@ the folding bar over the row's quote columns (price, volume, Chg %, Rel vol, Chg
 
 - **Overlay tests:** `services/scanner/tests/session-bar-overlay.test.mts` (both cases, the
   unchanged row, no mutation), the scan case in `scan.test.mts` (a filter, a sort and a strict scan
-  read the overlaid price; `SCANNER_SESSION_BAR_OVERLAY_ENABLED=0` answers from the held rows), and
-  `session-bars-postgres.test.mts` (`selectFoldingSessionBars` returns what `sessionBarFoldsOver`
+  read the overlaid price; `SCANNER_SESSION_BAR_OVERLAY_ENABLED=0` answers from the held rows), the
+  refresh cases there (past the 15 s hold a scan answers from the held bars during a slow refresh
+  and sees the new bars once it lands; past 60 s it waits; a failed refresh keeps the held bars and
+  logs once), and `session-bars-postgres.test.mts` (`selectFoldingSessionBars` returns what `sessionBarFoldsOver`
   folds). Live: compare `GET /api/scanner` price and volume for a few symbols with TradingView's
-  delayed scan; they should agree to within the last minute's movement.
+  delayed scan; they should agree to within the last minute's movement. Repeated identical calls a
+  few seconds apart should not alternate between a fast answer and one about 0.8 s slower.
 
 - **Service tests:** `rtk proxy node --experimental-strip-types --test services/scanner/tests/session-bars.test.mts services/scanner/tests/snapshot-worker.test.mts`
   (predicate, normalizer, worker cycle, tail and custom-window folds, All-time high). With
