@@ -10,7 +10,7 @@ import {
   type ScannerRow,
   type ScannerSort,
 } from '@/lib/scanner';
-import { formatScannerTableValue, type ScannerTableColumn } from '@/lib/scannerTable';
+import { formatScannerTableCell, type ScannerTableColumn } from '@/lib/scannerTable';
 
 import { useDetachedTableHeader } from '../hooks/use-detached-table-header';
 import { getScannerTableValueTone } from '../lib/scanner-client';
@@ -220,7 +220,7 @@ export const ScannerResultsTable = memo(function ScannerResultsTable({
                         data-tone={getScannerTableValueTone(row, column)}
                         key={`${column.key}:${column.levelFilterIdentity ?? column.sublabel ?? ''}`}
                       >
-                        {formatScannerTableValue(row, column)}
+                        {formatScannerTableCell(row, column)}
                       </td>
                     );
                   })}

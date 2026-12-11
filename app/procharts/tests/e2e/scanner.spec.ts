@@ -794,6 +794,112 @@ test('filters stocks by one or more searchable indices', async ({ page }) => {
   );
 });
 
+// The owner's TradingView screen ticks these five; /scanner must send all five and keep them.
+const TRADINGVIEW_SCREEN_INDEXES = [
+  'SPX - S&P 500',
+  'NDX - NASDAQ 100',
+  'DJI - Dow Jones Industrial Average',
+  'IXIC - NASDAQ Composite',
+  'RUT - Russell 2000',
+];
+const TRADINGVIEW_SCREEN_INDEX_IDS = 'SP:SPX,NASDAQ:NDX,DJ:DJI,NASDAQ:IXIC,TVC:RUT';
+
+const waitForIndexesRequest = (page: Page, indexes: string) =>
+  page.waitForRequest((request) => {
+    const requestUrl = new URL(request.url());
+    return (
+      requestUrl.pathname === '/api/scanner' && requestUrl.searchParams.get('indexes') === indexes
+    );
+  });
+
+test('sends the five indexes of the TradingView screen and keeps them in a saved screen', async ({
+  page,
+}) => {
+  await installMocks(page);
+  await page.goto('/scanner');
+  await expect(page.getByText('Apple Inc.')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Choose indices' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Choose indices' });
+  const allFiveRequest = waitForIndexesRequest(page, TRADINGVIEW_SCREEN_INDEX_IDS);
+  for (const name of TRADINGVIEW_SCREEN_INDEXES) {
+    await dialog.getByRole('checkbox', { name }).check();
+  }
+  await allFiveRequest;
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Index: 5 selected' })).toBeVisible();
+
+  await page.getByRole('textbox', { name: 'Preset name' }).fill('TradingView five');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('status')).toContainText('Preset saved locally');
+
+  await page.reload();
+  await expect(page.getByText('Apple Inc.')).toBeVisible();
+  const reloadedRequest = waitForIndexesRequest(page, TRADINGVIEW_SCREEN_INDEX_IDS);
+  await page
+    .getByRole('combobox', { name: 'Saved scanner presets' })
+    .selectOption({ label: 'TradingView five' });
+  await reloadedRequest;
+  await expect(page.getByRole('button', { name: 'Index: 5 selected' })).toBeVisible();
+  await page.getByRole('button', { name: 'Index: 5 selected' }).click();
+  for (const name of TRADINGVIEW_SCREEN_INDEXES) {
+    await expect(dialog.getByRole('checkbox', { name })).toBeChecked();
+  }
+});
+
+test('moves a saved analyst rating preset from the old 1 to 5 bounds to its band', async ({
+  page,
+}) => {
+  await installMocks(page);
+  await page.addInitScript(
+    ({ filters }) => {
+      window.localStorage.setItem(
+        'procharting.scannerPresets',
+        JSON.stringify([
+          { id: 'rated', name: 'Rated buys', filters, createdAt: 1, updatedAt: 2 },
+        ]),
+      );
+    },
+    {
+      filters: {
+        ...DEFAULT_SCANNER_FILTERS,
+        assetGroups: [...DEFAULT_SCANNER_FILTERS.assetGroups],
+        fieldFilters: [
+          {
+            field: 'analystRating',
+            operator: 'between',
+            value: '1.5000000000000002',
+            valueTo: '2.5',
+          },
+        ],
+      },
+    },
+  );
+
+  await page.goto('/scanner');
+  await expect(page.getByText('Apple Inc.')).toBeVisible();
+  const migratedRequest = page.waitForRequest((request) => {
+    const requestUrl = new URL(request.url());
+    return (
+      requestUrl.pathname === '/api/scanner' &&
+      (requestUrl.searchParams.get('filters') ?? '').includes('analystRating')
+    );
+  });
+  await page
+    .getByRole('combobox', { name: 'Saved scanner presets' })
+    .selectOption({ label: 'Rated buys' });
+  const filters = JSON.parse(
+    new URL((await migratedRequest).url()).searchParams.get('filters') ?? '[]',
+  ) as Array<Record<string, string>>;
+  expect(filters.find((filter) => filter.field === 'analystRating')).toEqual({
+    field: 'analystRating',
+    operator: 'between',
+    value: '1.25',
+    valueTo: '1.7499999999999998',
+  });
+  await expect(page.getByRole('button', { name: 'Analyst rating Buy' })).toBeVisible();
+});
+
 /** Serves 205 rows in pages of the requested size and records each requested offset. */
 const routeLazyScannerRows = async (page: Page) => {
   const requestOffsets: number[] = [];
@@ -1471,8 +1577,8 @@ test('applies categorical, missing-rating, and relative earnings presets', async
   expect(buyRatingFilters.find((filter) => filter.field === 'analystRating')).toEqual({
     field: 'analystRating',
     operator: 'between',
-    value: '1.5000000000000002',
-    valueTo: '2.5',
+    value: '1.25',
+    valueTo: '1.7499999999999998',
   });
   await expect(page.getByRole('button', { name: 'Analyst rating Buy' })).toBeVisible();
 
@@ -1799,7 +1905,7 @@ test('the Custom view shows and sorts TradingView’s Chg % 1W and 1M', async ({
   const resultsPanel = page.getByRole('region', { name: 'Scanner results' });
   const nvda = resultsPanel.locator('tbody tr', { hasText: 'NVDA' });
   await expect(nvda).toContainText('+2.40%');
-  await expect(nvda).toContainText('-0.15%');
+  await expect(nvda).toContainText('\u22120.15%');
 
   for (const [sort, sublabel] of [
     ['changePercent1w', '1W'],
@@ -3438,7 +3544,7 @@ test('screens distance to the nearest Auto Trend Line, and the break itself', as
   await expect(page.getByText('NVIDIA Corporation')).toBeVisible();
   await expect(page.getByText('Apple Inc.')).toHaveCount(0);
   // The column still quotes the distance, so a breakout says how far past the line it already is.
-  await expect(page.getByRole('cell', { name: '-1.00%' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: '−1.00%' })).toBeVisible();
 
   // Manual setup exposes the crosses beside the numeric conditions, and drops the value inputs.
   await page.getByRole('button', { name: 'Trend % to R 1D crosses up' }).click();
