@@ -83,7 +83,7 @@ test('serializes visible columns and keeps provider text inert in CSV', async ()
     generatedAt: new Date('2026-08-12T10:20:30.000Z'),
   });
   assert.ok(csv.startsWith('\uFEFF"Symbol","Name","Price","Change (1D)"\r\n'));
-  assert.match(csv, /"TEST","' \t=München 日本","210 USD","\+1\.20%"/);
+  assert.match(csv, /"TEST","' \t=München 日本","210.00 USD","\+1\.20%"/);
 });
 
 test('uses the server-owned format for provider text columns', () => {
@@ -101,6 +101,41 @@ test('hardens provider currency appended to a numeric display', async () => {
     generatedAt: new Date('2026-08-12T10:20:30.000Z'),
   });
   assert.match(csv, /"'\+1 \+WEBSERVICE\(""https:\/\/evil\.invalid""\)"/);
+});
+
+test('CSV prints a negative figure with a hyphen-minus so a spreadsheet reads a number', async () => {
+  const columns: ScannerTableColumn[] = [
+    { key: 'changePercent', label: 'Chg %', format: 'percent' },
+    { key: 'change', label: 'Change', format: 'change' },
+    { key: 'epsDiluted', label: 'EPS', format: 'perShare' },
+  ];
+  const negative = { ...row, changePercent: -2.08, change: -0.36, epsDiluted: -5.4058 };
+  // The table prints U+2212 ...
+  assert.deepEqual(
+    columns.map((column) => formatScannerTableValue(negative, column)),
+    ['\u22122.08%', '\u22120.36 USD', '\u22125.41 USD'],
+  );
+  const csv = await createScannerCsv({
+    rows: [negative],
+    columns,
+    title: 'All markets',
+    viewLabel: 'Custom',
+    generatedAt: new Date('2026-08-12T10:20:30.000Z'),
+  });
+  // ... and the CSV a hyphen-minus, unescaped because the guard still reads it as a number.
+  assert.ok(csv.includes('"-2.08%","-0.36 USD","-5.41 USD"'), csv);
+  assert.ok(!csv.includes('\u2212'));
+});
+
+test('hardens provider currency appended to a negative numeric display', async () => {
+  const csv = await createScannerCsv({
+    rows: [{ ...row, change: -1, currency: '+WEBSERVICE("https://evil.invalid")' }],
+    columns: [{ key: 'change', label: 'Change', format: 'change' }],
+    title: 'All markets',
+    viewLabel: 'Custom',
+    generatedAt: new Date('2026-08-12T10:20:30.000Z'),
+  });
+  assert.match(csv, /"'-1 \+WEBSERVICE\(""https:\/\/evil\.invalid""\)"/);
 });
 
 test('reconnects a serialized S/R column to its active filter', () => {
@@ -444,8 +479,8 @@ test('exports every column of the Extended hours view in its table format', () =
   const extendedRow: ScannerRow = { ...row, premarketPrice: 330, premarketGapPercent: -0.1021 };
   const cell = (key: string) =>
     formatScannerTableValue(extendedRow, columns.find((column) => column.key === key)!);
-  assert.equal(cell('premarketPrice'), '330 USD');
-  assert.equal(cell('premarketGapPercent'), '-0.10%');
+  assert.equal(cell('premarketPrice'), '330.00 USD');
+  assert.equal(cell('premarketGapPercent'), '\u22120.10%');
   assert.equal(cell('postmarketPrice'), '—');
 });
 
@@ -563,7 +598,10 @@ test('creates a Unicode-capable PDF and a deterministic safe filename', async ()
   assert.equal(pdf.subarray(0, 5).toString('ascii'), '%PDF-');
   assert.ok(pdf.byteLength > 2_000);
   assert.ok((pdf.toString('latin1').match(/\/Type\s*\/Page\b/g) ?? []).length > 1);
-  assert.equal(scannerExportFilename('pdf', generatedAt), 'tradingvoo-scanner-20260812-102030Z.pdf');
+  assert.equal(
+    scannerExportFilename('pdf', generatedAt),
+    'tradingvoo-scanner-20260812-102030Z.pdf',
+  );
 });
 
 test('stops PDF generation when its request is cancelled', async () => {
