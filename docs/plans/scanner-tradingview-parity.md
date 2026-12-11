@@ -75,7 +75,7 @@ green. No session reads or writes production. Questions go to the parent session
 - [x] A3 Session-bar overlay at base-row read: price, open, high, low, volume, quote volume,
   change, Chg %, gap, change from open, volume change, Rel vol, Chg % 1W / 1M and the rolling
   performance columns, applied before filters and sorts; base-row cache moves when bars move.
-  The pull request after #805.
+  #806.
 - [x] Tests, `docs/architecture/scanner-engine.md` and `scanner-fields.md`, feature map.
 
 ### Task B: scanner table display (Opus, medium) - one session, one pull request
@@ -112,7 +112,7 @@ Pending: the final comparison table, written by the parent session.
 - #805 Rel vol. It is `volume / average_volume_10d_calc[1]`, the key written into `previous_values`,
   with the stored `relative_volume_10d_calc` as the fallback. The base row, its technical column
   and every timeframe-suffixed column use it. There is no version bump.
-- A3 session-bar overlay. Each stock scan reads the folding `scanner_session_bars` rows, using the
+- #806 Session-bar overlay. Each stock scan reads the folding `scanner_session_bars` rows, using the
   pacer's predicate. The scan holds them for 15 s, shares one read in flight and memoises the
   overlaid rows by base and bars. It lays them over the base rows before filters and sorts. A
   failed read logs and answers with the stored rows, not overlaid.
