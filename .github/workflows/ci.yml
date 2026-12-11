@@ -104,7 +104,7 @@ jobs:
             '^(infra/kubernetes/|scripts/validate-kubernetes\.py$|scripts/tests/kubernetes-manifests\.test\.sh$)'
             '^(app/mobile/|app/procharts/(features/auth/lib/|features/financials/(lib/|types\.ts$)|types/|lib/(telemetry-event|financial-number-format)\.ts$|tests/fixtures/financials/)|packages/scanner-core/src/financials/|design/tokens\.css$)'
             '^infra/supabase/migrations/'
-            '^(services/alerts/|services/market-data/src/|services/scanner/src/leader-lock\.ts$|services/graceful-shutdown\.ts$|app/procharts/features/chart/lib/chart-alerts\.ts$|app/procharts/lib/market-breadth\.ts$|infra/supabase/migrations/055_chart_alerts\.sql$|package\.json$|\.dockerignore$)'
+            '^(services/alerts/|services/market-data/src/|services/scanner/src/leader-lock\.ts$|services/graceful-shutdown\.ts$|app/procharts/features/chart/lib/chart-alerts\.ts$|app/procharts/features/chart/lib/chart-alert-lines\.ts$|app/procharts/features/chart/lib/bar-index\.ts$|app/procharts/lib/market-breadth\.ts$|infra/supabase/migrations/055_chart_alerts\.sql$|package\.json$|\.dockerignore$)'
           )
 
           echo "Resolved areas:"

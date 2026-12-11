@@ -1,6 +1,6 @@
 # Plan: alerts that follow a drawn line
 
-Status: plan only. Written 2026-12-11.
+Status: A done; B, C, D not started. Written 2026-12-11.
 
 Goal: an alert made on a drawn line compares the price with the line itself. Dragging or
 reshaping the line moves the alert with it; deleting the line deletes the alert. It works in the
@@ -97,16 +97,23 @@ alerts.
 
 ## Work, in parts
 
-### A. Domain: the line comparator
+### A. Domain: the line comparator — done
 
-- [ ] `chart-alert-lines.ts`: line types, `lineFromDrawing(drawing, rail)` (the geometry table
-      above), `lineValueAtBar`. `getLogicalIndexAtTime` exported from `drawing-anchors.ts`.
-- [ ] `chart-alerts.ts`: comparator kind `drawing` in the type, parser and serializer;
-      `readComparatorValue` reads `drawing:<id>:<rail>`; condition summary says the line's
-      label. `canEmailChartAlertConditions` accepts it.
-- [ ] Tests: every line kind against the painter's segments on a session-gapped stock series
-      (1D and 4H), extents, extension, channels; parser round trip; an old-parser payload test
-      (risk above).
+- [x] `bar-index.ts`: the logical-index axis (`getLogicalIndexAtTime`, `getTimeAtVirtualIndex`)
+      moved out of `drawing-anchors.ts` with no imports, so the service can load it.
+- [x] `chart-alert-lines.ts`: `ChartAlertLine` (one or two points, `extendStart`, `extendEnd`),
+      `getChartAlertLineValueAtBar`, the parser, the frame key. `drawing-alert-lines.ts`:
+      `getDrawingAlertLine(drawing, rail, candles, intervalMs)` and the rails per kind (browser
+      only).
+- [x] `chart-alerts.ts`: comparator kind `drawing` in the type and parser;
+      `readComparatorValue` reads `drawing:<id>:<rail>`; the summary says the line's label.
+      `canEmailChartAlertConditions` still refuses it: that moves to C, when the server can
+      compute lines. The dialog keeps a line comparator it is given.
+- [x] Service: the Dockerfile copies the two new files; the CI path filter lists them.
+- [x] Tests: every line kind and rail against `getDrawingRenderedSegments` on session-gapped 1D
+      and 4H bars, a future anchor included (two planted bugs both fail it); extents; parser
+      round trip and rejects; a line alert through the account row, and the account restoring
+      it after an older tab wiped the local copy (nothing marks it deleted).
 
 ### B. Browser: link, follow, delete
 

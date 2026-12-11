@@ -1,5 +1,13 @@
-// Shared with services/alerts, which imports this file by relative path: keep it free of
-// imports, the app's `@/` aliases included.
+// Shared with services/alerts, which imports this file by relative path: import only files of
+// this folder by relative path (each one is copied in services/alerts/Dockerfile), never the
+// app's `@/` aliases.
+import {
+  getChartAlertLineValueKey,
+  isChartAlertLineRail,
+  parseChartAlertLine,
+  type ChartAlertLine,
+  type ChartAlertLineRail,
+} from './chart-alert-lines.ts';
 
 export const CHART_ALERT_STORAGE_VERSION = 1 as const;
 export const CHART_ALERT_MAX_ALERTS = 100;
@@ -107,7 +115,16 @@ export const CHART_ALERT_OPERATOR_LABELS: Readonly<Record<ChartAlertOperator, st
 
 export type ChartAlertComparatorV1 =
   | { readonly kind: 'value'; readonly value: number }
-  | { readonly kind: 'source'; readonly sourceId: string };
+  | { readonly kind: 'source'; readonly sourceId: string }
+  | {
+      readonly kind: 'drawing';
+      readonly drawingId: string;
+      readonly rail: ChartAlertLineRail;
+      /** What the condition summary calls the line, such as "Trend Line". */
+      readonly label: string;
+      /** The line's own points, kept current by the chart when the drawing changes. */
+      readonly line: ChartAlertLine;
+    };
 
 export type ChartAlertComparator = ChartAlertComparatorV1;
 
@@ -358,6 +375,18 @@ const parseComparator = (value: unknown): ChartAlertComparatorV1 | null => {
     isSafeId(value.sourceId)
   ) {
     return { kind: 'source', sourceId: value.sourceId };
+  }
+  if (
+    value.kind === 'drawing' &&
+    hasOnlyKeys(value, ['kind', 'drawingId', 'rail', 'label', 'line']) &&
+    isSafeId(value.drawingId) &&
+    isChartAlertLineRail(value.rail) &&
+    isBoundedString(value.label, MAX_LABEL_LENGTH)
+  ) {
+    const line = parseChartAlertLine(value.line);
+    return line
+      ? { kind: 'drawing', drawingId: value.drawingId, rail: value.rail, label: value.label, line }
+      : null;
   }
   return null;
 };
@@ -697,7 +726,14 @@ const readComparatorValue = (
   comparator: ChartAlertComparatorV1,
   values: ChartAlertSourceValues,
 ): number | undefined =>
-  comparator.kind === 'value' ? comparator.value : readSourceValue(values, comparator.sourceId);
+  comparator.kind === 'value'
+    ? comparator.value
+    : readSourceValue(
+        values,
+        comparator.kind === 'source'
+          ? comparator.sourceId
+          : getChartAlertLineValueKey(comparator.drawingId, comparator.rail),
+      );
 
 const isInsideChannel = (value: number, lower: number, upper: number): boolean => {
   const minimum = Math.min(lower, upper);
@@ -988,7 +1024,9 @@ const formatComparator = (
 ): string =>
   comparator.kind === 'value'
     ? formatChartAlertNumber(comparator.value)
-    : findSourceLabel(comparator.sourceId, sources);
+    : comparator.kind === 'drawing'
+      ? comparator.label
+      : findSourceLabel(comparator.sourceId, sources);
 
 export const formatChartAlertCondition = (
   condition: ChartAlertConditionV1,
@@ -1053,8 +1091,11 @@ export const canEmailChartAlertConditions = (
         : condition.kind === 'channel'
           ? [condition.lower, condition.upper]
           : [];
+    // A drawn line is evaluated by the server once it computes lines (plan line-alerts, C).
     return comparators.every(
-      (comparator) => comparator.kind === 'value' || EMAIL_SOURCE_IDS.has(comparator.sourceId),
+      (comparator) =>
+        comparator.kind === 'value' ||
+        (comparator.kind === 'source' && EMAIL_SOURCE_IDS.has(comparator.sourceId)),
     );
   });
 

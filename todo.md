@@ -22949,3 +22949,33 @@ line". Owner answers: every line drawing, flat and sloped; deleting a line delet
   evaluate it. The chart and the server compute a line's price with one shared function that
   counts bars the way the chart places anchors, which matters on stocks where nights and
   weekends are not bars.
+
+# Line alerts, part A: the line comparator (2026-12-11)
+
+Request: "Start part 1" of `docs/plans/line-alerts.md`.
+
+- [x] `bar-index.ts` (logical-index axis, no imports); `drawing-anchors.ts` imports it
+- [x] `chart-alert-lines.ts`: stored line, its price on a bar, parser
+- [x] `drawing-alert-lines.ts`: every line drawing and channel rail to stored points
+- [x] `chart-alerts.ts`: comparator kind `drawing`; dialog keeps one it is given
+- [x] Alerts service Dockerfile and CI filter list the new files
+- [x] Tests: `test:chart-alert-lines`, one more sync test
+
+## Review
+
+- **What it is.** The alert format can now hold a drawn line, with the line's own points, and
+  both the chart and the email server can compute the line's price on any bar. Nothing in the
+  app creates such an alert yet; that is part B.
+- **Same math as the chart.** The bar-counting code drawings are placed with moved, unchanged,
+  into `bar-index.ts`, and the alert uses it. The test paints every line kind with the chart's
+  own geometry code on stock bars with weekend gaps (1D and 4H) and checks the alert's price on
+  every bar, a future anchor included. Replacing the bar count with clock time, or the channel
+  midline's half with 0.6, fails it.
+- **Older tabs.** A tab on the previous release cannot read a line alert and drops it from its
+  local copy; nothing marks it deleted, so the account copy restores it on the next pull. Covered
+  by a sync test.
+- **Verification.** `tsc`; `test:chart-alerts` 22, `test:chart-alert-sync` 12,
+  `test:chart-alert-unsubscribe` 5, `test:chart-alert-lines` 6, `test:drawing-tv-parity` 24,
+  `test:line-probe` 16, `test:drawing-storage` 17; alerts service build plus an import of the
+  compiled files, its unit tests 10; Playwright `chart-alerts.spec.ts` 7 and
+  `drawing-timeframe-anchors.spec.ts` 1.
