@@ -1,0 +1,134 @@
+# Plan: alerts that follow a drawn line
+
+Status: plan only. Written 2026-12-11.
+
+Goal: an alert made on a drawn line compares the price with the line itself. Dragging or
+reshaping the line moves the alert with it; deleting the line deletes the alert. It works in the
+open chart and, with **Send email** on, in `services/alerts` when no chart is open.
+
+Owner decisions (2026-12-11): every line drawing, flat and sloped; deleting a line deletes its
+alerts.
+
+## Where things stand
+
+- An alert compares a source (price, volume, an indicator line) with a fixed `value` or with
+  another source (`ChartAlertComparator`, `features/chart/lib/chart-alerts.ts`). Nothing links an
+  alert to a drawing. An alert made at a line's price keeps that number after the line moves.
+- The selected-drawing toolbar's alarm button (`selected-drawing-toolbar.tsx`, menu `alert`) has
+  Condition, Frequency, Message and **Create alert**. It only sets `drawing.alertEnabled`. Nothing
+  reads that flag: no alert is saved, nothing is evaluated, nothing appears in the Alerts list.
+- A drawing anchor is `{ logicalIndex, price, time }`. The chart places it by bar count, not by
+  clock time: `getLogicalIndexAtTime` (`features/chart/lib/drawing-anchors.ts`) binary-searches
+  the loaded bars and extrapolates past either end at a spacing measured off the last 200 bars.
+  On stocks, closed sessions are not bars, so a sloped line's price on a bar depends on how many
+  bars lie between its anchors. A server that interpolated by clock time would disagree with the
+  chart across every night and weekend.
+- Line geometry by kind (`features/chart/lib/drawing-geometry.ts`):
+  - `horizontal-line`, `cross-line`: one price everywhere.
+  - `horizontal-ray`: one price from the anchor's bar to the right.
+  - `trend-line`, `info-line`, `trend-angle`, `arrow`: the segment between two anchors, extended
+    by `drawing.extend` (`trend-line` only; the others never extend).
+  - `ray`: from the first anchor through the second, to the right.
+  - `extended-line`: through both anchors, both ways.
+  - `regression-trend`: its stored anchors hold the fitted start and end prices; a segment.
+  - `parallel-channel`: a base line (anchors 1-2) and a rail shifted by the third anchor's
+    distance from the base, plus the 0.5 midline; `drawing.extend` applies to all three.
+  - `flat-top-bottom`: a sloped line (anchors 1-2) and a flat line at anchor 3's price, both
+    between the first two anchors' bars.
+  - `disjoint-channel`: two independent segments (anchors 1-2 and 3-4).
+  - `vertical-line` has no price; it is out of scope.
+
+## Decisions
+
+1. **A line is a comparator.** New comparator kind
+   `{ kind: 'drawing', drawingId, rail, label, line }`. `line` is the geometry the server needs:
+   `{ shape: 'flat' | 'segment', anchors: [{ time, price }, ...], extendLeft, extendRight }`,
+   where a channel is stored as the one rail the condition uses (`rail`: `base`, `offset`,
+   `middle`, `top`, `bottom`, `first`, `second`). A channel's Entering, Exiting, Inside and
+   Outside Channel operators take two rails of the same drawing as `lower` and `upper`.
+   Storing the rail's own two points keeps one evaluator for every kind.
+2. **One line function, shared.** `lineValueAtBar(line, candles, intervalMs, barIndex)` lives in a
+   new `features/chart/lib/chart-alert-lines.ts`. It maps each anchor's `time` to a bar index with
+   the same `getLogicalIndexAtTime` the chart draws with, then interpolates by bar index. It
+   returns `undefined` outside the line's extent (a non-extended segment after its second anchor,
+   a ray before its start), so the condition is simply not met there, as on the chart where the
+   line is not drawn. `services/alerts` imports it by relative path, as it imports
+   `chart-alerts.ts`, so the chart and the server cannot drift.
+3. **The browser keeps the stored line current.** When a linked drawing is created, dragged,
+   reshaped, its anchors edited in Settings, or moved by undo/redo, the workspace rewrites the
+   `line` of every alert that names the drawing (one `updateAlert` per alert, after the drag
+   ends, not on every pointer move). That is an evaluation change, so the alert re-arms
+   (`triggerCount` 0, prior values cleared), and sync pushes it to the account for the server.
+   While a drag is in progress the open chart already evaluates against the live drawing.
+4. **The browser evaluates against the live drawing.** `chartAlertSnapshots` adds one value per
+   linked line per pane: `drawing:<id>:<rail>` at the current and the previous bar, computed with
+   `lineValueAtBar` on the pane's loaded bars. The comparator reads that key. When the pane does
+   not show the drawing's symbol, the stored `line` and the pane's bars give the same answer.
+5. **The server counts bars.** For each series with a line alert, `services/alerts` keeps the
+   bars from the earliest anchor time to now in memory: one paged fetch through the app's candle
+   routes (`endTime` paging, at most 20,000 bars a series), then the existing two-bar read each
+   pass appends or replaces the newest bar. Anchors older than the cap are extrapolated at the
+   measured spacing, as the chart does past its loaded range. A restart refetches.
+6. **Deleting a line deletes its alerts.** Every path that removes a drawing (Delete, the
+   toolbar's trash, Object tree, Remove drawings, symbol-wide clears) deletes the alerts that
+   name it, after a confirm that says how many alerts go with it. Undo restores the drawing, not
+   the alerts; the confirm says so.
+7. **Entry points.** The toolbar's alarm button opens the real **Create alert** dialog with
+   Price, Crossing, and this line as the comparator (TradingView's "Add alert on Trend Line").
+   The fake Condition/Frequency/Message menu goes; `alertEnabled`, `alertCondition`,
+   `alertFrequency` and `alertMessage` stay in the drawing type for stored layouts and are no
+   longer shown. The dialog's comparator list gains the pane's lines by name ("Trend Line",
+   "Parallel Channel · Upper"). The alarm button shows as active when the line has an alert.
+8. **Scope limits.** Price-pane drawings only (a drawing on an RSI pane compares an indicator the
+   server cannot compute). Lines on a ratio or breadth symbol stay browser-only, as today for
+   those symbols. `vertical-line` gets no alarm button.
+
+## Risks
+
+- **Old tabs.** The alerts parser rejects an unknown comparator kind and, with it, the whole
+  stored payload. A tab still running the previous release would read the new payload as empty
+  and could write back only its own alerts. The account copy is the backstop: the next pull in a
+  new tab restores them. Part A checks this path in a test before anything ships.
+- **Bars the browser has not loaded.** If an anchor lies before the chart's loaded history, the
+  chart extrapolates and the server (which fetched that far) interpolates real bars, so the two can
+  differ until the chart loads that history. The server's answer is the correct one.
+- **Line on another timeframe.** An alert keeps the interval it was made on; the line's price on
+  that interval's bars is what counts, also when the chart now shows another timeframe.
+
+## Work, in parts
+
+### A. Domain: the line comparator
+
+- [ ] `chart-alert-lines.ts`: line types, `lineFromDrawing(drawing, rail)` (the geometry table
+      above), `lineValueAtBar`. `getLogicalIndexAtTime` exported from `drawing-anchors.ts`.
+- [ ] `chart-alerts.ts`: comparator kind `drawing` in the type, parser and serializer;
+      `readComparatorValue` reads `drawing:<id>:<rail>`; condition summary says the line's
+      label. `canEmailChartAlertConditions` accepts it.
+- [ ] Tests: every line kind against the painter's segments on a session-gapped stock series
+      (1D and 4H), extents, extension, channels; parser round trip; an old-parser payload test
+      (risk above).
+
+### B. Browser: link, follow, delete
+
+- [ ] `chartAlertSnapshots` adds linked line values per pane.
+- [ ] Drawing edits rewrite linked alerts' `line` once per gesture; deletes remove linked alerts
+      with the confirm.
+- [ ] Design flow (`design/WORKFLOW.md`): the alarm button's active state, the comparator list's
+      line entries, the delete confirm. Gallery `chart-alerts.html`, DESIGN.md.
+- [ ] Toolbar alarm button opens the dialog; the old menu goes.
+- [ ] E2E: make an alert on a trend line, drag the line, the alert's stored line follows and it
+      fires on the moved line; delete the line, the alert is gone. Stock symbol, not crypto.
+
+### C. Server: lines in `services/alerts`
+
+- [ ] Bar cache per series from the earliest anchor, paged, capped; appended each pass.
+- [ ] Evaluation fills `drawing:<id>:<rail>` from the cache; Dockerfile copies the new file.
+- [ ] Tests: the server's line price equals the browser's for the same bars; a restart rebuilds
+      the cache; a cap-exceeding anchor extrapolates like the chart.
+
+### D. Verification
+
+- [ ] Production: an alert on a trend line of a stock, moved once, fires in the chart and (once
+      the email secrets are on the server) by email.
+- [ ] Feature map `.agents/skills/verify-procharting/features/chart.md`;
+      `docs/architecture/chart-controls.md` § Chart alerts; `docs/architecture/alerts.md`.

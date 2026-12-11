@@ -22932,3 +22932,20 @@ Request: "i need you test i add an alerts but it don't work".
 - **Fix.** `docs/runbooks/alerts-email.md` suggested Greater Than a level already passed. That
   never fires: Greater Than and Less Than fire when the condition turns true, and the service's
   first pass uses the current price as the previous one. The recipe now uses Crossing.
+
+# Plan: alerts that follow a drawn line (2026-12-11)
+
+Request: "if i moved line after set of alert i want the alert price will update auto after the
+line". Owner answers: every line drawing, flat and sloped; deleting a line deletes its alerts.
+
+- [x] Read how drawings are anchored, painted and stored, and how alerts compare values
+- [x] Write `docs/plans/line-alerts.md` (parts A-D)
+
+## Review
+
+- **Finding.** The selected-drawing toolbar's **Create alert** only sets `drawing.alertEnabled`;
+  nothing reads it, so those alerts never fire and never reach the Alerts list.
+- **Design.** A line becomes an alert comparator that carries its own geometry, so the server can
+  evaluate it. The chart and the server compute a line's price with one shared function that
+  counts bars the way the chart places anchors, which matters on stocks where nights and
+  weekends are not bars.
