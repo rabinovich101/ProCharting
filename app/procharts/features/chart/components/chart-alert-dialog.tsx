@@ -25,6 +25,7 @@ import {
   type ChartAlertTrigger,
   type ChartAlertWeekday,
 } from '@/features/chart/lib/chart-alerts';
+import { getChartAlertLineValueKey } from '@/features/chart/lib/chart-alert-lines';
 import { getSymbolVenue, isDerivedVenue } from '@/features/chart/lib/symbol-venue';
 import { useDismissLayer } from '@/lib/useDismissLayer';
 
@@ -331,6 +332,8 @@ const validateComparator = (
   if (comparator.kind === 'value') {
     return Number.isFinite(comparator.value) ? null : 'Enter a valid numeric value.';
   }
+  // A drawn line carries its own points; the chart keeps them current.
+  if (comparator.kind === 'drawing') return null;
   if (comparator.sourceId === sourceId) return 'Choose a different comparison source.';
   return sources.some((source) => source.id === comparator.sourceId)
     ? null
@@ -476,14 +479,25 @@ function ComparatorEditor({
   sources,
   onChange,
 }: ComparatorEditorProps) {
+  const lineKey =
+    comparator.kind === 'drawing'
+      ? getChartAlertLineValueKey(comparator.drawingId, comparator.rail)
+      : null;
+  const selectedValue =
+    comparator.kind === 'value'
+      ? VALUE_COMPARATOR
+      : comparator.kind === 'source'
+        ? comparator.sourceId
+        : getChartAlertLineValueKey(comparator.drawingId, comparator.rail);
   return (
     <div className="chart-alert-cmp">
       <select
         aria-label={`${label} type`}
         className="chart-alert-select"
-        value={comparator.kind === 'value' ? VALUE_COMPARATOR : comparator.sourceId}
+        value={selectedValue}
         onChange={(event) => {
           const nextValue = event.target.value;
+          if (nextValue === lineKey) return;
           onChange(
             nextValue === VALUE_COMPARATOR
               ? { kind: 'value', value: 0 }
@@ -492,6 +506,9 @@ function ComparatorEditor({
         }}
       >
         <option value={VALUE_COMPARATOR}>Value</option>
+        {comparator.kind === 'drawing' && lineKey ? (
+          <option value={lineKey}>{comparator.label}</option>
+        ) : null}
         {sources
           .filter((source) => source.id !== sourceId)
           .map((source) => (

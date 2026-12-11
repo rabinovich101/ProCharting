@@ -148,6 +148,33 @@ test('first sync imports local alerts and adopts account-only alerts', () => {
   assert.equal(result.serverIds.has('alert:remote'), true);
 });
 
+test('a line alert survives the account round trip and a local copy an older tab wiped', () => {
+  const [condition] = createAlert('alert:base').conditions;
+  assert.equal(condition?.kind, 'comparison');
+  const line = createAlert('alert:line', {
+    conditions: [
+      {
+        ...(condition as Extract<typeof condition, { kind: 'comparison' }>),
+        comparator: {
+          kind: 'drawing',
+          drawingId: 'trend-line-1765000000000-abc123',
+          rail: 'base',
+          label: 'Trend Line',
+          line: { points: [{ time: NOW - 86_400_000, price: 90 }, { time: NOW, price: 95 }], extendStart: false, extendEnd: true },
+        },
+      },
+    ],
+  });
+  const remote = fromChartAlertRow(createRow(line));
+  assert.deepEqual(remote?.alert?.conditions, line.conditions);
+
+  // A tab on the release before line alerts reads the stored payload as empty and writes back
+  // only what it can read. Nothing marks the line alert deleted, so the account restores it.
+  const result = mergeChartAlerts({ local: [], remote: [remote!], pendingDeletes: {} });
+  assert.deepEqual(result.alerts.map((alert) => alert.id), ['alert:line']);
+  assert.deepEqual(result.toTombstone, []);
+});
+
 test('the newer edit wins on either side', () => {
   const mine = createAlert('alert:a', { name: 'Mine', updatedAt: NOW });
   const theirs = createAlert('alert:a', { name: 'Theirs', updatedAt: NOW - 1 });

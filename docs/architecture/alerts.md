@@ -26,7 +26,8 @@ account sync are in [chart-controls.md](chart-controls.md#chart-alerts); the tab
   per distinct series per pass, `limit=2`, at most `ALERTS_MAX_SERIES` series. A lake series
   counts only with `X-Candle-Confirmed: true`; crypto unless it says `false`.
 - The rules are the browser's: `app/procharts/features/chart/lib/chart-alerts.ts`, imported by
-  relative path, so that file must stay free of imports. The previous value is what this process
+  relative path, so that file may import only files of its own folder, by relative path
+  (`chart-alert-lines.ts`, `bar-index.ts`), and each one is copied in the Dockerfile. The previous value is what this process
   saw on its last pass, so the first pass after a start or an edit cannot cross; a crossing
   during downtime is not sent. A pass without a fresh bar keeps the previous value.
 - Weekly schedules use the alert's stored `time_zone`.
@@ -68,7 +69,8 @@ account sync are in [chart-controls.md](chart-controls.md#chart-alerts); the tab
 
 ## Build and tests
 
-- The Docker build copies `chart-alerts.ts` and `lib/market-breadth.ts` without
+- The Docker build copies `chart-alerts.ts`, `chart-alert-lines.ts`, `bar-index.ts` and
+  `lib/market-breadth.ts` without
   `app/procharts/package.json`, so they compile as ES modules under the root manifest; the build
   imports the compiled files to prove it.
 - `tests/units.test.mts`; `tests/postgres.test.mts` runs migration 055 on PostgreSQL 15

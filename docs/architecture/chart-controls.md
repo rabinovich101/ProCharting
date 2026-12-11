@@ -496,6 +496,15 @@ and delegates mutations to the runtime.
   (`isWithinChartAlertSchedule` takes an IANA zone for code that runs outside the browser).
   `resolveChartAlertPlaceholders` replaces only the documented message tokens, in one pass, and
   leaves unknown tokens untouched.
+- A comparator can be a drawn line (`kind: 'drawing'`, plan `docs/plans/line-alerts.md`): the
+  alert stores the line's own points (`features/chart/lib/chart-alert-lines.ts`) and reads its
+  price from the frame key `drawing:<id>:<rail>`. A line's price on a bar is computed on the
+  chart's logical-index axis (`features/chart/lib/bar-index.ts`, shared with
+  `drawing-anchors.ts`), so on a stock a sloped line counts bars, not clock time, and matches
+  where the chart paints it. `drawing-alert-lines.ts` turns each line drawing (and each line of a
+  channel) into those points; `tests/chart-alert-lines.test.mts` checks every kind against
+  `getDrawingRenderedSegments` on session-gapped 1D and 4H bars. Where the line does not reach the
+  bar it has no price and nothing crosses it.
 - `features/chart/lib/use-chart-alerts.ts`: lifecycle and delivery. Key
   `procharting.chart-alerts:v1:user:<encoded id>`, max 100 alerts, 500 log entries and 1,000,000
   characters (old logs are trimmed; an over-limit definition set is rejected). Writes are
