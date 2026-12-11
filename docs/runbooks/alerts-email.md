@@ -67,10 +67,13 @@ docker exec -i supabase-db psql -U postgres -d postgres -c "set default_transact
 ## First real email
 
 1. On tradingvoo.com, signed in with an account whose email is confirmed, create a price alert
-   that will fire soon (for example BTCUSDT 1m, Greater Than a price just below the current one,
-   Every time), and switch on **Notifications → Send email**.
-2. Within a pass or two (15 s each) the outbox row turns `sent` and the email arrives from
-   `alerts@tradingvoo.com`.
+   that will fire soon (for example BTCUSDT 1m, Crossing a price a few dollars from the current
+   one, Every time), and switch on **Notifications → Send email**. Not Greater Than or Less Than
+   a level the price is already past: those fire only when the condition turns true, and the
+   service's first pass takes the current price as the previous one. Touching the level exactly
+   is not a crossing either.
+2. Once the price crosses, within a pass (15 s) the outbox row turns `sent` and the email arrives
+   from `alerts@tradingvoo.com`.
 3. Its **Stop emails for this alert** link opens the confirm page; **Stop emails** turns the
    alert's email off, and the alert's Notifications show it off after the next sync.
 
