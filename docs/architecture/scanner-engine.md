@@ -696,16 +696,20 @@ Design and the rejected options: `docs/reviews/2026-10-18-scanner-intraday-formi
     matches New high (the filter reads the bar's high, as a rebuilt row would), and percent of
     high can read above 100 until the rebuild stores the new level.
   - Cost: 156-243 ms for 20,000 bars over 7.2 million candles on a local PostgreSQL 15
-    (2026-12-10, two index probes per bar, a freshly vacuumed table: no heap fetches). The first
-    scan after the 15 s hold waits for the read; scans arriving meanwhile share it. A failed read
-    logs `[scanner] session-bar overlay read failed` and answers from the held rows, and the next
-    scan reads again. No writes.
+    (2026-12-10, two index probes per bar, a freshly vacuumed table: no heap fetches); about 0.8 s
+    on production (2026-12-11, `GET /api/scanner` alternating 0.7-0.8 s and 1.55-1.62 s). So a scan
+    waits for the read only when nothing is held (the first scan after a start) or the held read is
+    60 s old or more. Past the 15 s hold a scan answers from the held read and starts one shared
+    background refresh, which replaces the held read when it lands. A failed read logs
+    `[scanner] session-bar overlay read failed` once and keeps the held read; a scan that waited on
+    it answers from the stored rows, not overlaid. No writes.
   - `scanner-audit.ts` reads `scanner_metrics` directly, so the overlay does not change what it
     compares.
-- **Freshness.** Quote columns: TradingView's 15-minute delay, plus at most one fetch cycle (60 s),
-  plus the overlay's 15 s hold. Indicators: 15 minutes plus one paced pass, `N / budget` minutes,
-  about 130 minutes over 13,000 rows at 100. The v8/v9 rebuilds sustained 240-360 rows a minute
-  with the worker saturated; measure the worker's read time on VM 102 before raising the budget.
+- **Freshness.** Quote columns: at most TradingView's 15-minute delay, plus one fetch cycle (60 s),
+  plus the overlay's 15 s hold, plus one background refresh. While refreshes fail, a held read
+  answers for up to 60 s. Indicators: 15 minutes plus one paced pass, `N / budget` minutes, about
+  130 minutes over 13,000 rows at 100. The v8/v9 rebuilds sustained 240-360 rows a minute with the
+  worker saturated; measure the worker's read time on VM 102 before raising the budget.
 - **Data quality.** `scanner-audit.ts` treats a daily stock row whose `as_of` is the key of a bar
   that still folds as current and skips its price comparison; the pacing refreshes prices.
   Without that rule every audit pass would re-queue every folded row. Release migration 047 and

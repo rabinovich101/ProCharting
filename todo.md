@@ -22893,3 +22893,22 @@ Plan: `docs/plans/scanner-tradingview-parity.md`, Task A. Three pull requests, i
   minute. `updatedAt` in a scan response was already the scan's clock; `coverage.asOf` now follows
   the bars. The Change % chip on another timeframe (`change|1W`) still reads the weekly row's own
   `change` and is not overlaid.
+
+# Scanner: session-bar overlay serves the held bars while it refreshes (2026-12-11)
+
+Follow-up to #806. On production the folding-bar read costs about 0.8 s, and before this change
+every scan after the 15 s hold waited for it.
+
+- [x] `scan.ts`: past the 15 s hold a scan answers from the held read and starts one shared
+  background refresh, which replaces the held read when it lands. With nothing held, or a held read
+  60 s old or more, the scan waits as before. A failed read is logged once and keeps the held read.
+- [x] Tests in `scan.test.mts`: a slow refresh, its landing, the 60 s bound, a failing refresh.
+- [x] `docs/architecture/scanner-engine.md` cost and Freshness bullets, feature map.
+
+## Review
+
+- The background read is the same single `db.query` statement as before, so the pool connection is
+  released when the statement ends. Its rejection is handled where it starts (the log), so a refresh
+  no scan waits on cannot raise an unhandled rejection.
+- The log moved from the waiting scan to the read: one line per failed read, not one per scan
+  that waited on it. The message is unchanged.

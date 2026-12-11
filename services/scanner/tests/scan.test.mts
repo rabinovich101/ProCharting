@@ -551,6 +551,166 @@ test('indices take no session bar, and a failed bar read answers from the held r
   }
 });
 
+/** AAPL's Monday bar over its Friday row, closing at `close`. */
+const overlayBar = (close: number) => ({
+  symbol: 'AAPL',
+  time: String(OVERLAY_MONDAY),
+  previous_time: String(OVERLAY_FRIDAY),
+  open: 101,
+  high: close + 2,
+  low: 100,
+  close,
+  volume: 4_000,
+});
+
+/** The fake database with the folding-bar read under the test's control: held open or failing. */
+const controlledBarReads = (fake: FakeState) => {
+  const healthy = fakeDb(fake) as { query: (text: string, params?: unknown[]) => Promise<unknown> };
+  let gate: Promise<void> | null = null;
+  let failure: Error | null = null;
+  let last: Promise<unknown> = Promise.resolve();
+  const control = {
+    started: 0,
+    db: {
+      query: (text: string, params: unknown[] = []) => {
+        if (!text.includes('from public.scanner_session_bars as bar')) return healthy.query(text, params);
+        control.started += 1;
+        const opened = gate;
+        const failing = failure;
+        last = (async () => {
+          if (opened) await opened;
+          if (failing) throw failing;
+          return healthy.query(text, params);
+        })();
+        return last;
+      },
+    } as never,
+    /** Holds every read started from now on until the returned release is called. */
+    hold: (): (() => void) => {
+      let release = () => {};
+      gate = new Promise((resolve) => {
+        release = resolve;
+      });
+      return () => {
+        gate = null;
+        release();
+      };
+    },
+    failWith: (error: Error | null) => {
+      failure = error;
+    },
+    /** Resolves once the latest read has landed and the scanner has taken its result. */
+    settled: async () => {
+      await last.catch(() => {});
+      await new Promise((resolve) => setImmediate(resolve));
+    },
+  };
+  return control;
+};
+
+const captureWarnings = async (body: (warnings: string[]) => Promise<void>): Promise<void> => {
+  const warn = console.warn;
+  const warnings: string[] = [];
+  console.warn = (message: string) => warnings.push(message);
+  try {
+    await body(warnings);
+  } finally {
+    console.warn = warn;
+  }
+};
+
+const overlayFailures = (warnings: readonly string[]) =>
+  warnings.filter((message) => message.includes('session-bar overlay read failed: bars down')).length;
+
+test('past the 15 s hold a scan answers from the held bars while one shared refresh runs', async () => {
+  state.baseRows = [baseRow('AAPL', { as_of: OVERLAY_FRIDAY }), baseRow('MSFT', { as_of: OVERLAY_FRIDAY })];
+  state.sessionBars = [overlayBar(110)];
+  const bars = controlledBarReads(state);
+  const aaplPrice = async () =>
+    (await runScan(bars.db, query(), { ...OPTIONS, now: () => OVERLAY_NOW })).rows.find(
+      (row) => row.symbol === 'AAPL',
+    )!.price;
+
+  await withClock(async (advance) => {
+    assert.equal(await aaplPrice(), 110, 'the first scan waits for the first read');
+    advance(16_000);
+    state.sessionBars = [overlayBar(120)];
+    const release = bars.hold();
+    assert.equal(await aaplPrice(), 110, 'answered from the held read while the refresh is open');
+    assert.equal(await aaplPrice(), 110);
+    assert.equal(bars.started, 2, 'scans during the refresh share it');
+    release();
+    await bars.settled();
+    assert.equal(await aaplPrice(), 120, 'the landed refresh replaces the held read');
+    assert.equal(bars.started, 2, 'the landed refresh starts a new hold');
+  });
+});
+
+test('a held read past 60 s makes the scan wait, and a failure there answers from the stored rows', async () => {
+  state.baseRows = [baseRow('AAPL', { as_of: OVERLAY_FRIDAY }), baseRow('MSFT', { as_of: OVERLAY_FRIDAY })];
+  state.sessionBars = [overlayBar(110)];
+  const bars = controlledBarReads(state);
+  const aaplPrice = async () =>
+    (await runScan(bars.db, query(), { ...OPTIONS, now: () => OVERLAY_NOW })).rows.find(
+      (row) => row.symbol === 'AAPL',
+    )!.price;
+
+  await withClock(async (advance) => {
+    assert.equal(await aaplPrice(), 110);
+    advance(61_000);
+    state.sessionBars = [overlayBar(120)];
+    const release = bars.hold();
+    let answered = false;
+    const waiting = aaplPrice().then((price) => {
+      answered = true;
+      return price;
+    });
+    while (bars.started < 2) await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(answered, false, 'the scan waits for the read');
+    release();
+    assert.equal(await waiting, 120);
+
+    advance(61_000);
+    bars.failWith(new Error('bars down'));
+    await captureWarnings(async (warnings) => {
+      assert.equal(await aaplPrice(), 100, 'the stored row, not overlaid');
+      assert.equal(overlayFailures(warnings), 1);
+    });
+  });
+});
+
+test('a failed refresh keeps the held bars and is logged once', async () => {
+  state.baseRows = [baseRow('AAPL', { as_of: OVERLAY_FRIDAY }), baseRow('MSFT', { as_of: OVERLAY_FRIDAY })];
+  state.sessionBars = [overlayBar(110)];
+  const bars = controlledBarReads(state);
+  const aaplPrice = async () =>
+    (await runScan(bars.db, query(), { ...OPTIONS, now: () => OVERLAY_NOW })).rows.find(
+      (row) => row.symbol === 'AAPL',
+    )!.price;
+
+  await withClock(async (advance) => {
+    assert.equal(await aaplPrice(), 110);
+    advance(16_000);
+    bars.failWith(new Error('bars down'));
+    await captureWarnings(async (warnings) => {
+      const release = bars.hold();
+      assert.equal(await aaplPrice(), 110);
+      assert.equal(await aaplPrice(), 110);
+      release();
+      await bars.settled();
+      assert.equal(bars.started, 2);
+      assert.equal(overlayFailures(warnings), 1, 'one log for the one failed read');
+
+      // The held read still answers, and the next scan tries again.
+      assert.equal(await aaplPrice(), 110);
+      await bars.settled();
+      assert.equal(bars.started, 3);
+      assert.equal(overlayFailures(warnings), 2);
+    });
+  });
+});
+
 test('paging bounds are enforced at the boundary', async () => {
   const db = fakeDb(state);
   await assert.rejects(
