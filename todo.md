@@ -992,6 +992,24 @@ needs production access or a live session to confirm.
 - [ ] Read TradingView's 'Penny stocks' and 'Pink sheet stocks' screen definitions and record in
   stock-screener-filters.md whether we can build them. Source: Gap docs: make the remaining
   TradingView screener gap readable (2026-09-26), old log L12917.
+- [ ] Scanner: primary-listing rule and non-ETF funds, for parity with TradingView's Stock Screener
+  on screens without an index filter. Measured 2026-12-10 (Task C of the parity plan, #799, #802
+  closed unmerged):
+  - TradingView's instrument clause (`filter2` of the screener's own `america/metainfo` request,
+    anonymous capture): (stock and typespecs has common) or (stock and typespecs has preferred) or
+    dr or (fund and typespecs has none of etf, mutual), and typespecs has none of pre-ipo.
+    Anonymous `america/scan` accepts it as `filter2`.
+  - The scan goes to `screener-facade` with `market_settings.is_primary_listing: true`. On
+    `america/scan` the clause with `is_primary = true` gives 8,137, the default screen's exact
+    total, so the setting matches the `is_primary` column; without it, 14,194. The owner's indexed
+    screen (5 indexes, market cap ≥ 2.5B) is 1,244 without `is_primary` and 1,192 with, so it had
+    the setting off. With it on, GOOG, BRK.B, TSM, ASML and every unit fund leave default screens.
+  - Funds: 657 (399 closed-end + 258 unit); 654 pass the symbol guard (4 contain `/`); 27 at 2.5B
+    or more; none carries an index. All eight sampled (PHYS, PSLV, ADX, UTF, GOF, PDI, BTSGU, SONN)
+    have stocks-venue rows without market cap or sector. Unit funds carry the issuer's market cap
+    (DUKU 101B, SONN 110B, PPLC 26B), so without the primary rule they rank among large caps.
+  - Funds join only together with a primary-listing rule, a product change of its own. #802 holds
+    the fund fetch (`STOCK_SCREENER_FILTER`, per-row rule, fixtures; +654 rows, 44 MB table).
 
 ### Chart: TradingView parity, features and architecture
 
@@ -22745,6 +22763,74 @@ out of the owner's 5-index, market cap ≥ 2.5B screen because `fetchFundamental
 - Not run: a full `/scan` on the local service (no local `scanner_metrics`; production rows are
   off limits). The SQL over local `scanner_fundamentals` stands in for it.
 - No app code changed, so no browser run.
+
+# Scanner parity Task C: follow-up text and the funds decision (2026-12-10)
+
+- [x] #802 (closed-end and unit funds) closed unmerged on the parent's decision; branch deleted
+- [x] Open item "Scanner: primary-listing rule and non-ETF funds" with the measurements
+- [x] Plan decision: funds stay out until a primary-listing rule exists
+- [x] Earnings trigger text: `financials-db.ts` comments and `financials.md` (priority table row,
+  the listing-outside paragraph) say receipts now take the `earnings_date` path
+
+## Review
+
+- Docs and comments only; no behaviour change, so no test or browser run beyond the scanner suite.
+
+# Scanner table display matches TradingView (Task B, 2026-12-10)
+
+Plan: `docs/plans/scanner-tradingview-parity.md`, Task B.
+
+- [x] Analyst rating on TradingView's 1 to 3 bands: label, tone, filter presets, unit `1–3`.
+- [x] Saved screens: old 1 to 5 preset bounds move to the band of the same name.
+- [x] A stock with no mark prints `No rating`.
+- [x] Stock price: two decimals from 1 up, four below; other asset groups unchanged.
+- [x] EPS dil TTM and Dividend/share: two decimals (`perShare` format).
+- [x] Sector cell in sentence case; CSV, PDF, API and filters keep the stored text.
+- [x] Index picker e2e: the five indexes reach the request and survive a saved screen.
+- [x] Docs: `docs/architecture/scanner-fields.md`, verify feature map.
+- [x] Real `/scanner` page checked in Playwright and Selenium against the reference screenshot.
+
+## Review
+
+- Saved screens store raw bounds (`fieldFilters` in `procharting.scannerPresets` and
+  `scanner_presets.definition`), so `migrateScannerFilters` rewrites exactly the five old preset
+  shapes. It runs when a screen is selected, and storage changes at the next Save.
+- TradingView's anonymous screener, read 2026-12-10: EPS dil TTM `8.97 USD`, Div per share FQ
+  `0.27 USD` / `0.00 USD`, two decimals. Book value, revenue and free cash flow per share are not
+  table columns here, so they are unchanged.
+- All 21 provider sectors (one anonymous TradingView scan) read correctly in sentence case.
+- Minus sign: TradingView prints U+2212. The app's financials and watchlist tables do too, but
+  the scanner's Chg %, Change and Perf % cells print ASCII. Switching only the touched columns
+  would mix both signs in one row, so this PR keeps ASCII and the parent session decides.
+- `No rating` and the price and per-share decimals also reach CSV and PDF, because they share
+  `formatScannerTableValue`; the sector rewording is in the table cell only.
+- Real page: local `next dev` on a stub scanner that served production's public `/api/scanner` rows
+  for the owner's screen (1,206 rows). Playwright and Selenium read the same cells for the 11
+  reference symbols: e.g. SKYD `6.92 USD`, `-0.27 USD`, `Consumer services`, `Neutral`; FRHC
+  `No rating`; AMBP `4.50 USD`, `0.09 USD`, `Neutral`. Every label matches TradingView's.
+- Tests: unit `test:scanner` 69, `test:scanner-export` 25, `test:scanner-filter-presets` 8 (7 new),
+  `test:mcp-scanner` 13, all passing; scanner e2e specs 153 passing after the expected price-format
+  assertions were updated.
+
+
+# Scanner table minus sign U+2212 (Task B follow-up, 2026-12-10)
+
+- [x] Every numeric scanner cell prints a negative figure with `MINUS_SIGN` (U+2212) from
+  `lib/financial-number-format.ts`.
+- [x] CSV converts it back to a hyphen-minus; the numeric guard regex is unchanged.
+- [x] PDF prints U+2212 (DejaVu Sans and DejaVu Sans Bold have the glyph).
+- [x] Tests for each format, CSV number and formula cases, e2e assertions updated.
+
+## Review
+
+- One place: `formatScannerTableValue` replaces a leading `-` on numeric output, so the table,
+  the PDF and every view share it. Text values (sector, name) are untouched.
+- Nothing parses a formatted cell: sort, filters, API and MCP use raw numbers; the CSV guard reads
+  the converted ASCII text.
+- Real page (stub scanner serving production rows): SKYD 1M `−17.72%`, EPS `−0.27 USD`; VKTX EPS
+  `−5.41 USD`; UEC Overview `−13.83%`, `−0.83 USD`, read identically in Playwright and Selenium.
+- Not changed: the Change column prints up to four decimals (`+0.1792 USD`); TradingView prints the
+  price's decimals there. Outside this task.
 
 # Task A: scanner service values for TradingView parity (2026-12-10)
 

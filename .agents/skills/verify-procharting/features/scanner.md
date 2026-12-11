@@ -27,6 +27,8 @@ Users filter markets, save a screen, reopen it, and export matching results.
 - `scanner-inactive-listings`: a stock whose last bar is more than 14 days before the session most
   rows share (a delisting, a stopped OTC name) answers no scan, so a delisted take-private no
   longer reads as a Price range consolidation.
+- `scanner-table-format`: Price, EPS dil TTM, Sector and Analyst rating cells print as
+  TradingView's Stock Screener does.
 - `scanner-presets`: save and reopen a named screen; a saved condition the scanner cannot read
   is dropped on load and named in the preset status.
 - `scanner-request-validation`: `/api/scanner`, its export and the scanner service answer 400
@@ -1009,3 +1011,22 @@ matches or missing calculations, and `scanner-support-distance-failed` for reque
 Weekly symbols without a maintained series belong in `unmaintainedCount`, not `missingCount`.
 Expected HTTP 202 progress is not a failure. Default `SRVZOK=1` with neither zone must suppress legacy
 per-tier fallback; a genuinely older row may retain that fallback.
+
+## Table cell format
+
+`scanner-table-format`. Unit: `rtk pnpm --dir app/procharts run test:scanner-filter-presets`
+(`tests/scanner-table-display.test.mts`). E2E:
+`rtk pnpm --dir app/procharts exec playwright test tests/e2e/scanner.spec.ts -g "five indexes|old 1 to 5 bounds|missing-rating"`.
+
+- Analyst rating label and tone at 1, 1.2499, 1.25, 1.7499, 1.75, 2.2499, 2.25, 2.7499, 2.75,
+  3 and missing: Strong buy / Buy (positive), Neutral (flat), Sell / Strong sell (negative), and
+  `No rating` for a stock with no mark. The five presets tile the scale through the real evaluator.
+- A local preset saved with the old Buy bounds (`1.5000000000000002`–`2.5`) loads as the chip
+  `Analyst rating Buy` and sends `1.25`–`1.7499999999999998`.
+- Ticking S&P 500, NASDAQ 100, Dow Jones Industrial Average, NASDAQ Composite and Russell 2000
+  sends `indexes=SP:SPX,NASDAQ:NDX,DJ:DJI,NASDAQ:IXIC,TVC:RUT` (catalogue order); a saved screen
+  reloads with all five ticked.
+- Real page: a stock price reads `251.00 USD`, EPS `-0.27 USD`, Sector `Consumer services`. CSV
+  keeps the stored sector text.
+- A negative Chg %, Change or EPS cell reads `−2.08%`, `−0.36 USD`, `−5.41 USD` (U+2212); the
+  CSV of the same row reads `-2.08%` and is not formula-escaped.
