@@ -699,3 +699,46 @@ test('the by-source readers project the joined statement\'s columns, without the
   const full = await loadScannerMetricsRows(fakeDb([[]]), 'stocks', SCANNER_ALGO_VERSION);
   assert.deepEqual(full, { rows: [], upgradingSymbols: [], missing: 0, asOf: null });
 });
+
+test('Rel vol is the volume over the mean of the 10 bars before it, the stored value without that mean', async () => {
+  // GPI on 2026-12-10: 469,862 against the previous ten's 143,057; the stored value used the ten
+  // ending at the bar itself.
+  const gpi = metricsPart('GPI', SCANNER_ALGO_VERSION, {
+    volume: '469862',
+    previous_average_volume_10d: '143057',
+  });
+  const stored = { ...gpi, metric_values: { ...gpi.metric_values, relative_volume_10d_calc: 2.65 } };
+  const legacy = await loadScannerBaseRows(
+    fakeDb([[{ ...joinedRow('stocks', stored, fundamentalsPart('GPI'), 'NYSE') }]]),
+    'stocks',
+    SCANNER_ALGO_VERSION,
+  );
+  const composed = composeScannerRow('stocks', toMetricsBaseRow(stored), toFundamentalsBaseRow(fundamentalsPart('GPI')), 'NYSE');
+  for (const row of [legacy.rows[0]!, composed]) {
+    assert.equal(row.relativeVolume10d!.toFixed(2), '3.28');
+    assert.equal(row.technicals.relative_volume_10d_calc, row.relativeVolume10d);
+  }
+  assert.equal(JSON.stringify(composed), JSON.stringify(legacy.rows[0]));
+
+  const notRebuilt = toMetricsBaseRow({ ...stored, previous_average_volume_10d: null });
+  assert.equal(notRebuilt.technicals.relative_volume_10d_calc, 2.65);
+  assert.deepEqual(notRebuilt.metricProps.find(([prop]) => prop === 'relativeVolume10d'), ['relativeVolume10d', 2.65]);
+});
+
+test('a timeframe-suffixed Rel vol reads the same definition; its previous bar stays as stored', async () => {
+  const db = fakeDb([[{ symbol: 'GPI', c0: '3.2845', c1: '1.2' }]]);
+  const result = await loadScannerTechnicals(
+    db,
+    'stocks',
+    ['relative_volume_10d_calc|60', 'relative_volume_10d_calc[1]|60'],
+    SCANNER_ALGO_VERSION,
+    ['1d', '1h'],
+  );
+  assert.deepEqual(result.bySymbol.GPI, {
+    'relative_volume_10d_calc|60': 3.2845,
+    'relative_volume_10d_calc[1]|60': 1.2,
+  });
+  const text = db.calls[0]!.text;
+  assert.match(text, /coalesce\(\(\(values ->> 'volume'\)::float8\s+\/ nullif\(\(previous_values ->> 'average_volume_10d_calc'\)::float8, 0\)\)::text,\s+values ->> \$4\) as "c0"/);
+  assert.match(text, /previous_values ->> \$5 as "c1"/);
+});

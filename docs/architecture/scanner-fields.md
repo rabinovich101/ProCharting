@@ -252,7 +252,13 @@ Stock Screener (checked against its anonymous screen, 2026-12-10):
 
   Details: scanner-engine.md § Refresh queue and snapshot worker.
   Legacy `sma20/50/200` and `ema20/50/200` migrate without changing period. ATR % is
-  `ATR / price × 100`. Relative Volume is a fixed 10-session value with only a timeframe; legacy
+  `ATR / price × 100`. Relative Volume is a fixed 10-session value with only a timeframe:
+  TradingView's `relative_volume_10d_calc`, the bar's volume over the mean of the 10 bars before
+  it (`previous_values.average_volume_10d_calc`, read as `average_volume_10d_calc[1]`). `rows.ts`
+  divides when rows are read, for the base row's `relativeVolume10d` and technical column and for
+  a timeframe-suffixed column; a row written before that key keeps its stored value, whose mean
+  includes the bar (5.7 % off at the median on 2026-12-10). `relative_volume_10d_calc[1]` is not
+  stored on any row. Legacy
   `relativeVolume10d` stays valid at the API/MCP boundary and becomes daily Relative Volume when a
   saved UI preset loads.
 - The bare TradingView key is not always the filter default. `SCANNER_INDICATOR_BARE_COLUMN_LENGTH`

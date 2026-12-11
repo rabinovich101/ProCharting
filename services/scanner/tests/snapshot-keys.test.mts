@@ -41,8 +41,9 @@ import { AAPL_DAILY_BARS } from './fixtures/aapl-daily.ts';
  * `missing` per registered settings set instead.
  *
  * Keys added without a bump, on purpose: `previous_week_close` and `previous_month_close` (Chg %
- * 1W / 1M). No filter matches on them in the snapshot: `rows.ts` turns them into row fields, which a
- * row without them simply lacks. Every trading daily row gains them at its next candle write (the
+ * 1W / 1M), and `average_volume_10d_calc` in `previous_values` (Rel vol's divisor). No filter
+ * matches on them in the snapshot: `rows.ts` turns them into row values, and a row without them
+ * lacks Chg % 1W / 1M or keeps its stored Rel vol. Every trading daily row gains them at its next candle write (the
  * nightly sweep or the candle audit writes each new session; the session-bar pacing sooner), so a
  * bump's universe rebuild buys nothing but load.
  */
@@ -139,7 +140,8 @@ const SNAPSHOT_KEYS = {
   'VWAP.sd@M[1]', 'VWAP.sd@Q', 'VWAP.sd@Q[1]', 'VWAP.sd@W', 'VWAP.sd@W[1]', 'VWAP.sd@Y',
   'VWAP.sd@Y[1]', 'VWAP.sd[1]', 'VWAP@100Y', 'VWAP@100Y[1]', 'VWAP@10Y', 'VWAP@10Y[1]', 'VWAP@M',
   'VWAP@M[1]', 'VWAP@Q', 'VWAP@Q[1]', 'VWAP@W', 'VWAP@W[1]', 'VWAP@Y', 'VWAP@Y[1]', 'VWAPOK',
-  'VWAP[1]', 'VWMA', 'VWMA[1]', 'Volatility.D', 'average_volume_10d_calc', 'average_volume_30d_calc', 'change',
+  'VWAP[1]', 'VWMA', 'VWMA[1]', 'Volatility.D', 'average_volume_10d_calc', 'average_volume_10d_calc[1]',
+  'average_volume_30d_calc', 'change',
   'change_abs', 'change_from_open', 'close', 'close[1]', 'gap', 'high', 'high[1]', 'low',
   'low[1]', 'open', 'open[1]', 'previous_month_close', 'previous_week_close',
   'relative_volume_10d_calc', 'volume', 'volume[1]'

@@ -98,6 +98,9 @@ responses. Read its fixtures and selected cases before running a focused subset.
   previous completed week or month, as TradingView's columns of that name (not the rolling
   `Perf.W` / `Perf.1M` of the Performance view). Values: `services/scanner/tests/period-change.test.mts`
   (AVGO on 2026-12-10: +2.40 and +0.15 at 324.79).
+- **Rel vol:** TradingView's `relative_volume_10d_calc`, the bar's volume over the mean of the 10
+  bars before it. `services/scanner/tests/rows.test.mts` and `metrics.test.mts` (GPI on
+  2026-12-10: 469,862 over 143,057 = 3.28; the old mean, which included the bar, gave 2.65).
 - **Typed values:** in `Market capitalization filter` → `Manual setup`, type `1C`. Require
   `aria-invalid="true"` on `Value`, the alert `Value must be a number.`, a disabled `Apply`,
   and the typed text kept. Typing `1000000000` and pressing Tab must read `1B`;

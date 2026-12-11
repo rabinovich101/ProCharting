@@ -171,6 +171,23 @@ export const MISSING_SNAPSHOTS_SQL = `(select count(*)::int
                 and (pending_metrics.symbol is null
                      or not (pending_metrics.algo_version = any($3::text[]))))`;
 
+/**
+ * TradingView's `relative_volume_10d_calc`: the bar's volume over the mean of the 10 bars before it
+ * (`previous_values.average_volume_10d_calc`). A row written before that key keeps its stored value,
+ * whose mean includes the bar itself.
+ */
+const readRelativeVolume = (
+  raw: Record<string, unknown>,
+  metricValues: Record<string, unknown>,
+): number | undefined => {
+  const volume = finite(raw.volume);
+  const previousAverage = finite(raw.previous_average_volume_10d);
+  if (volume !== undefined && previousAverage !== undefined && previousAverage > 0) {
+    return volume / previousAverage;
+  }
+  return finite(metricValues.relative_volume_10d_calc);
+};
+
 /** The closes Chg % 1W and 1M are measured from, for the daily row's own bar. */
 interface PeriodReferences {
   previousWeekClose?: number;
@@ -255,6 +272,7 @@ export const loadScannerBaseRows = async (
             metrics.low,
             metrics.volume,
             metrics.previous_values ->> 'volume' as previous_volume,
+            metrics.previous_values ->> 'average_volume_10d_calc' as previous_average_volume_10d,
             metrics.quote_volume,
             metrics.values as metric_values,
             metrics.updated_at,
@@ -325,7 +343,10 @@ export const loadScannerBaseRows = async (
         SCANNER_EXTREME_COLUMNS.includes(column)
       )
         continue;
-      const value = finite(metricValues[column]);
+      const value =
+        column === 'relative_volume_10d_calc'
+          ? readRelativeVolume(raw, metricValues)
+          : finite(metricValues[column]);
       if (value !== undefined) technicals[column] = value;
     }
 
@@ -363,7 +384,8 @@ export const loadScannerBaseRows = async (
       if (value !== undefined) optional[key] = value;
     }
     for (const [prop, key] of BASE_METRIC_FIELDS) {
-      const value = finite(metricValues[key]);
+      const value =
+        prop === 'relativeVolume10d' ? readRelativeVolume(raw, metricValues) : finite(metricValues[key]);
       if (value !== undefined) optional[prop] = value;
     }
     // The absolute moves are read off the bars the snapshot stored, so they need no metric key and no
@@ -462,13 +484,17 @@ export const toMetricsBaseRow = (raw: Record<string, unknown>): MetricsBaseRow =
     if (!SCANNER_ACCURATE_EXTREME_VERSIONS.includes(algoVersion) && SCANNER_EXTREME_COLUMNS.includes(column)) {
       continue;
     }
-    const value = finite(metricValues[column]);
+    const value =
+      column === 'relative_volume_10d_calc'
+        ? readRelativeVolume(raw, metricValues)
+        : finite(metricValues[column]);
     if (value !== undefined) technicals[column] = value;
   }
 
   const metricProps: Array<readonly [string, number]> = [];
   for (const [prop, key] of BASE_METRIC_FIELDS) {
-    const value = finite(metricValues[key]);
+    const value =
+      prop === 'relativeVolume10d' ? readRelativeVolume(raw, metricValues) : finite(metricValues[key]);
     if (value !== undefined) metricProps.push([prop, value]);
   }
 
@@ -617,6 +643,7 @@ export const loadScannerMetricsRows = async (
             metrics.low,
             metrics.volume,
             metrics.previous_values ->> 'volume' as previous_volume,
+            metrics.previous_values ->> 'average_volume_10d_calc' as previous_average_volume_10d,
             metrics.quote_volume,
             metrics.values as metric_values,
             metrics.updated_at,
@@ -775,7 +802,16 @@ export const loadScannerTechnicals = async (
     const projections = requests.map((request, index) => {
       params.push(request.key);
       const source = request.previous ? 'previous_values' : 'values';
-      const value = `${source} ->> $${params.length}`;
+      const stored = `${source} ->> $${params.length}`;
+      // Relative volume on TradingView's definition, as `readRelativeVolume` reads the daily one:
+      // over the mean of the 10 bars before the bar, while the row carries it. The previous bar's
+      // (`[1]`) needs the mean before that bar, which no row stores, so it stays as stored.
+      const value =
+        request.key === 'relative_volume_10d_calc' && !request.previous
+          ? `coalesce(((values ->> 'volume')::float8
+                       / nullif((previous_values ->> 'average_volume_10d_calc')::float8, 0))::text,
+                      ${stored})`
+          : stored;
       return request.key.startsWith('Candle.')
         ? `case when ${candlestickGuard} then ${value} end as "c${index}"`
         : `${value} as "c${index}"`;

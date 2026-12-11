@@ -188,6 +188,8 @@ monthly tiers need more daily history than a request reads) are precomputed per 
   2026-12-10): a row without them has no Chg % 1W / 1M until then, at most one session; that gap
   was accepted for one definition and no cache gap (no `1w` / `1M` fallback). Deploy note: a
   deploy after Friday's nightly run leaves the two columns empty until Monday's session.
+  `average_volume_10d_calc` in `previous_values` (Rel vol, 2026-12-10): a row without it keeps
+  its stored relative volume.
 - `rows.ts` gates by writing version: extremes need `SCANNER_ACCURATE_EXTREME_VERSIONS`, `Candle.*`
   needs `SCANNER_ACCURATE_CANDLESTICK_VERSIONS`. A bump that leaves those families alone must add
   its version to both lists, or New high/New low or every pattern filter goes dark for the rebuild.

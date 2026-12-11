@@ -763,3 +763,26 @@ test('a UTC calendar (crypto) dates the week by UTC, not New York', () => {
   assert.equal(previousPeriodCloses(candles, 'Etc/UTC').previous_week_close, 105);
   assert.equal(previousPeriodCloses(candles, 'America/New_York').previous_week_close, undefined);
 });
+
+test('previous_values.average_volume_10d_calc is the mean of the 10 bars before the last (GPI)', () => {
+  // GPI's last 11 daily volumes on 2026-12-10, oldest first. TradingView: Rel vol 3.24-3.28.
+  const volumes = [136_350, 68_882, 217_902, 143_707, 175_936, 109_508, 129_928, 163_177, 152_165, 133_015, 469_862];
+  const candles = buildCandles(30).map((candle, index, all) => ({
+    ...candle,
+    volume: index >= all.length - volumes.length ? volumes[index - (all.length - volumes.length)] : 100_000,
+  }));
+  const metrics = computeSeriesMetrics(candles)!;
+  const previousTen = volumes.slice(0, 10).reduce((sum, volume) => sum + volume, 0) / 10;
+  assert.equal(metrics.previousValues.average_volume_10d_calc, previousTen);
+  assert.equal(previousTen, 143_057);
+  assert.equal((469_862 / previousTen).toFixed(2), '3.28');
+  // The stored relative volume and the current mean are unchanged: their mean includes the bar.
+  const lastTen = volumes.slice(1).reduce((sum, volume) => sum + volume, 0) / 10;
+  assert.equal(metrics.values.average_volume_10d_calc, lastTen);
+  assert.equal(metrics.values.relative_volume_10d_calc, 469_862 / lastTen);
+
+  // Ten bars have a mean of their own but none before the last.
+  const short = computeSeriesMetrics(buildCandles(10))!;
+  assert.equal(typeof short.values.average_volume_10d_calc, 'number');
+  assert.equal(short.previousValues.average_volume_10d_calc, undefined);
+});

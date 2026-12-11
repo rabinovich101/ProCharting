@@ -309,6 +309,10 @@ export const computeSeriesMetrics = (
   const averageVolume30 = averageOfLast(volumes, 30);
   put(values, 'average_volume_10d_calc', averageVolume10);
   put(values, 'average_volume_30d_calc', averageVolume30);
+  // TradingView's `average_volume_10d_calc[1]`, the 10 bars ending at the prior bar: the divisor of
+  // its `relative_volume_10d_calc`, which `rows.ts` applies when rows are read. The stored relative
+  // volume below keeps today's bar in its mean, for rows and readers that lack this key.
+  put(previousValues, 'average_volume_10d_calc', averageOfLast(volumes.slice(0, -1), 10));
   if (averageVolume10 !== null && averageVolume10 > 0) {
     put(values, column('relativeVolume'), last.volume / averageVolume10);
   }
