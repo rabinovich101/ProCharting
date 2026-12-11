@@ -1831,7 +1831,7 @@ claimable. A 500-symbol prewarm therefore takes about 50 minutes.
 | Priority | Raised by | When |
 | --- | --- | --- |
 | 0 | A view (`GET /financials`) | A document the view needs is missing or was last confirmed more than 24 h ago, or the quote or Yahoo document is due by the shared rules ([Quote and Yahoo steps](#quote-and-yahoo-steps)) |
-| 1 | Earnings trigger | The company reported since TradingView was last asked. For a stock that is `scanner_fundamentals.earnings_date`; for anything else, the release date its stored TradingView document announced, asked again every 30 minutes until TradingView publishes it (below). No quote clause: the pass refetches the scan document first, and the quote's "reported since" rule then makes the quote document due in the same pass |
+| 1 | Earnings trigger | The company reported since TradingView was last asked. For a stock or a depositary receipt (since 2026-12-10) that is `scanner_fundamentals.earnings_date`, which moves when TradingView publishes the release; for a listing without a fundamentals row, the release date its stored TradingView document announced, asked again every 30 minutes until TradingView publishes it (below). No quote clause: the pass refetches the scan document first, and the quote's "reported since" rule then makes the quote document due in the same pass |
 | 2 | Viewed-stale trigger | Viewed in the last 7 days, and its TradingView document is missing, in another schema version or unconfirmed for 24 h. While SEC is enabled, the same for a company's SEC document, and a company whose CIK was never looked up. With 045, a company whose quote document is due (the quote clause below) |
 | 3 | Prewarm trigger | One of the `SCANNER_FINANCIALS_PREWARM_COUNT` (500) largest directory stocks and depositary receipts by market cap, excluding preferred, ETF and fund typespecs, with no TradingView document in the current schema version. While SEC is enabled, also one whose CIK was never looked up (it was prewarmed while SEC was disabled). A count of 0 prewarms nothing. A prewarm claim never fetches the quote or Yahoo |
 
@@ -1842,9 +1842,11 @@ would raise it again every cycle. For the same reason a pass stores an `untyped`
 only a view raises it again, and the viewed-stale trigger leaves SEC documents alone while SEC is
 disabled.
 
-**A listing outside `scanner_fundamentals`** (until 2026-12-10 every depositary receipt, about 140
-of the 505 registry symbols on 2026-10-14; since `tradingview-fundamentals-v5` receipts carry
-`earnings_date` like stocks, and only a listing the fetch does not return is left here) has only the release date its stored scan document announced. The trigger
+**A listing outside `scanner_fundamentals`** has only the release date its stored scan document
+announced. Since `tradingview-fundamentals-v5` (2026-12-10) the table holds stocks and depositary
+receipts, so this path is left to closed-end funds and listings the fetch does not return; until
+then it served every depositary receipt (about 140 of the 505 registry symbols on 2026-10-14), and
+the ASML measurement below dates from that time. The trigger
 raises it on its first cycle after that date, which usually comes before TradingView publishes the
 release: ASML on 2026-10-14 was checked at 05:50 UTC, 50 minutes after its 05:00 release, and
 TradingView still announced 05:00 with the July release; the stock line ASMLF got its release date
