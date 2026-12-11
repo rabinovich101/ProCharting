@@ -1077,9 +1077,11 @@ export const REFRESHABLE_LISTING = `s.view_kind <> 'none'
 
 /**
  * A listing outside `scanner_fundamentals` whose announced release has passed while its stored
- * TradingView document still announces it is asked again this often: TradingView shows a release
- * minutes to hours after the company publishes it (ASML 2026-10-14: still not shown 50 minutes
- * after 05:00 UTC; its ordinary shares' release date arrived about 3.5 hours after).
+ * TradingView document still announces it is asked again this often. Since 2026-12-10 that table
+ * holds stocks and depositary receipts, so this is a closed-end fund or a listing the fetch did not
+ * return. TradingView shows a release minutes to hours after the company publishes it (ASML
+ * 2026-10-14, then outside the table: still not shown 50 minutes after 05:00 UTC; its ordinary
+ * shares' release date arrived about 3.5 hours after).
  */
 export const EARNINGS_RELEASE_RETRY_MS = 30 * 60_000;
 /**
@@ -1092,8 +1094,9 @@ export const EARNINGS_RELEASE_RETRY_WINDOW_MS = 2 * 24 * 3_600_000;
  * Priority 1: a symbol whose company reported since TradingView was last asked. A stock's latest
  * release is `scanner_fundamentals.earnings_date` (epoch ms), and so is a depositary receipt's. A
  * listing outside that table (one the fundamentals fetch does not return) uses the next release
- * date its stored TradingView document announced, once that date has passed. Its first check after that date usually comes
- * before TradingView publishes the release, and the document it stores still announces the passed
+ * date its stored TradingView document announced, once that date has passed. Its first check after
+ * that date usually comes before TradingView publishes the release, and the document it stores
+ * still announces the passed
  * date (TradingView moves the release and next dates together), so the symbol is asked again every
  * `EARNINGS_RELEASE_RETRY_MS` until the document rolls, for at most
  * `EARNINGS_RELEASE_RETRY_WINDOW_MS`. A symbol never checked is left to the view and prewarm

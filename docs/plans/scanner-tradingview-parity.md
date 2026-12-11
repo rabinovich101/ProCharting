@@ -51,7 +51,8 @@ minutes of movement after every task here is done. After the close they agree.
   while a row lacks it, and every active daily row is rebuilt within one session.
 - **Chg % 1W / 1M become new row fields.** `performance1w` / `performance1m` keep their meaning and
   stay in the Performance view under "Perf %".
-- **Depositary receipts join the fundamentals fetch.** Funds stay out: the screen is a stock screen.
+- **Depositary receipts join the fundamentals fetch.** Funds stay out until a primary-listing rule
+  exists (`todo.md` open item "Scanner: primary-listing rule and non-ETF funds").
 - **Analyst rating uses TradingView's five bands on the 1 to 3 scale** in the label, the tone, the
   filter presets and the unit; saved screens that hold the old preset bounds are migrated.
 - **Split-basis repair is run by the parent session** for the listed symbols, dry run first, after
@@ -64,16 +65,18 @@ green. No session reads or writes production. Questions go to the parent session
 
 ### Task A: scanner service values (Opus, high) - one session, three pull requests in order
 
-- [ ] A1 `changePercent1w` / `changePercent1m`: read the 1w and 1M rows' reference close in
+- [x] A1 `changePercent1w` / `changePercent1m`: read the 1w and 1M rows' reference close in
   `loadScannerBaseRows`, compute at read time, add to `ScannerRow`, sort keys and filter fields,
-  point the Custom view's "Chg % 1W / 1M" columns at them.
-- [ ] A2 Rel vol on TradingView's definition: write `average_volume_10d_calc` into
+  point the Custom view's "Chg % 1W / 1M" columns at them. Shipped with the reference from the
+  daily tail instead (parent decision): #800.
+- [x] A2 Rel vol on TradingView's definition: write `average_volume_10d_calc` into
   `previous_values`, compute `relativeVolume10d` from it at read time with the old value as the
-  fallback.
-- [ ] A3 Session-bar overlay at base-row read: price, open, high, low, volume, quote volume,
+  fallback. #805.
+- [x] A3 Session-bar overlay at base-row read: price, open, high, low, volume, quote volume,
   change, Chg %, gap, change from open, volume change, Rel vol, Chg % 1W / 1M and the rolling
   performance columns, applied before filters and sorts; base-row cache moves when bars move.
-- [ ] Tests, `docs/architecture/scanner-engine.md` and `scanner-fields.md`, feature map.
+  The pull request after #805.
+- [x] Tests, `docs/architecture/scanner-engine.md` and `scanner-fields.md`, feature map.
 
 ### Task B: scanner table display (Opus, medium) - one session, one pull request
 
@@ -97,4 +100,27 @@ green. No session reads or writes production. Questions go to the parent session
 
 ## Review
 
-Pending.
+Pending: the final comparison table, written by the parent session.
+
+### Task A (2026-12-11)
+
+- #800 Chg % 1W / 1M. The daily snapshot stores `previous_week_close` and `previous_month_close`
+  (the last close before the bar's week or month in the exchange calendar). The row computes
+  `price / reference - 1`. There is no 1w/1M join, and the snapshot holds at most one session of
+  gap until the next daily write. There is no version bump. Rows gain the keys at their next daily
+  write, so the columns are empty for a row until then (deploy note in `scanner-engine.md`).
+- #805 Rel vol. It is `volume / average_volume_10d_calc[1]`, the key written into `previous_values`,
+  with the stored `relative_volume_10d_calc` as the fallback. The base row, its technical column
+  and every timeframe-suffixed column use it. There is no version bump.
+- A3 session-bar overlay. Each stock scan reads the folding `scanner_session_bars` rows, using the
+  pacer's predicate. The scan holds them for 15 s, shares one read in flight and memoises the
+  overlaid rows by base and bars. It lays them over the base rows before filters and sorts. A
+  failed read logs and answers with the stored rows, not overlaid.
+  `SCANNER_SESSION_BAR_OVERLAY_ENABLED=0` turns it off.
+  The fold statement takes 156-171 ms warm and 243 ms cold, for 20k bars over 7.2M candles on
+  local PostgreSQL 15. That is a best case: production's cold `market_candles` reads are slower.
+- Left on the old definition:
+  - `relative_volume_10d_calc[1]`, which no row stores.
+  - The generated `relative_volume` column of migration 019, which no query reads.
+  - The Change % filter at timeframe 1W, which reads the weekly row's own `change` and is not
+    overlaid.
