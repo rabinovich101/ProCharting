@@ -59,6 +59,8 @@ export const SCANNER_SORT_KEYS = [
   'changeFromOpen',
   'volumeChange',
   'volumeChangePercent',
+  'changePercent1w',
+  'changePercent1m',
   'premarketChangePercent',
   'postmarketChangePercent',
   'premarketVolume',
@@ -206,6 +208,8 @@ export const SCANNER_FILTER_FIELDS = [
   'changeFromOpen',
   'volumeChange',
   'volumeChangePercent',
+  'changePercent1w',
+  'changePercent1m',
   'premarketChangePercent',
   'postmarketChangePercent',
   'premarketVolume',
@@ -2272,6 +2276,8 @@ export const SCANNER_NUMERIC_FILTER_FIELDS: readonly ScannerFilterField[] = [
   'changeFromOpen',
   'volumeChange',
   'volumeChangePercent',
+  'changePercent1w',
+  'changePercent1m',
   'premarketChangePercent',
   'postmarketChangePercent',
   'premarketVolume',
@@ -2572,6 +2578,13 @@ export interface ScannerRow {
   /** Volume minus the previous daily bar's volume. */
   volumeChange?: number;
   volumeChangePercent?: number;
+  /**
+   * TradingView's `change|1W` / `change|1M`: the price against the close of the last completed
+   * week or month before the one the row's bar falls in, in percent. Not the rolling
+   * `performance1w` / `performance1m` (`Perf.W` / `Perf.1M`).
+   */
+  changePercent1w?: number;
+  changePercent1m?: number;
   premarketChangePercent?: number;
   postmarketChangePercent?: number;
   premarketVolume?: number;

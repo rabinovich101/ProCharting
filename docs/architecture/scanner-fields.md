@@ -56,6 +56,22 @@ Trend Line fields in [auto-trend-lines.md](auto-trend-lines.md).
   stock-only cells show an em dash. `lib/assetIcons.ts` owns the icon rules chart search and
   watchlists share (CoinCap for Binance and Bybit base assets) and the two-character fallback kept
   under every image; renderers hide only an image that fails to load, so every row keeps an icon.
+- Chg % 1W and Chg % 1M (`changePercent1w`, `changePercent1m`) are TradingView's `change|1W` and
+  `change|1M`: `(price / reference - 1) × 100`, where the reference is the close of the last
+  completed week or month before the one the row's bar falls in, by the venue's calendar (New
+  York). The daily row stores the reference (`previous_week_close`, `previous_month_close`: the
+  close of the last daily bar before the last bar's week or month, `previousPeriodCloses` in
+  `metrics.ts`, daily rows only) and `rows.ts` computes the percentage at read time. A row
+  written before those keys has no value until its next daily write.
+  - The `1w` / `1M` snapshot rows are not used: a stock's period candles are written by chart
+    reads and the candle audit, not the nightly daily sweep, so the previous week's close there
+    can be a mid-week close, and joining them added about 1.5 s to a full base-row read (25,000
+    synthetic rows, 2026-12-10).
+  - The Custom view's "Chg % 1W / 1M" columns show and sort them. The API and MCP accept them as
+    numeric filter fields; the filter picker has no entry, because its Change % with Timeframe
+    1W reads the weekly row's own `change`, a different number under the same label.
+  - `performance1w` and `performance1m` keep their meaning (`Perf.W` / `Perf.1M`, the rolling 7
+    and 30 days) under "Perf %" in the Performance view.
 - The Symbol column is frozen (`position: sticky; left: 0`) and must stay a real table cell, with
   its flex layout on the inner `.symbolCellContent`. A `display: flex` `<td>` stops sizing the
   column, so the table's spare width flows into it and the sticky header covers the titles that

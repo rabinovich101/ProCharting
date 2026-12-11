@@ -6,6 +6,7 @@ import {
   SCANNER_DEFAULT_MULTI_TIMEFRAME_LEVEL_COLUMNS,
   SCANNER_EXTREME_COLUMNS,
   SCANNER_FROM_LISTING_KEY,
+  periodChangePercent,
   type ScannerRow,
 } from '../../../packages/scanner-core/src/index.ts';
 
@@ -170,6 +171,38 @@ export const MISSING_SNAPSHOTS_SQL = `(select count(*)::int
                 and (pending_metrics.symbol is null
                      or not (pending_metrics.algo_version = any($3::text[]))))`;
 
+/** The closes Chg % 1W and 1M are measured from, for the daily row's own bar. */
+interface PeriodReferences {
+  previousWeekClose?: number;
+  previousMonthClose?: number;
+}
+
+/**
+ * The daily row's `previous_week_close` / `previous_month_close` (`metrics.ts`, from the daily
+ * tail). A row written before those keys has neither until its next daily write.
+ */
+const readPeriodReferences = (metricValues: Record<string, unknown>): PeriodReferences => {
+  const references: PeriodReferences = {};
+  const week = finite(metricValues.previous_week_close);
+  if (week !== undefined && week > 0) references.previousWeekClose = week;
+  const month = finite(metricValues.previous_month_close);
+  if (month !== undefined && month > 0) references.previousMonthClose = month;
+  return references;
+};
+
+/** Chg % 1W and 1M at `price`, keyed as the `ScannerRow` props; absent ones omitted. */
+const periodChanges = (
+  price: number,
+  references: PeriodReferences,
+): { changePercent1w?: number; changePercent1m?: number } => {
+  const changes: { changePercent1w?: number; changePercent1m?: number } = {};
+  const week = periodChangePercent(price, references.previousWeekClose);
+  if (week !== undefined) changes.changePercent1w = week;
+  const month = periodChangePercent(price, references.previousMonthClose);
+  if (month !== undefined) changes.changePercent1m = month;
+  return changes;
+};
+
 export interface BaseRowsResult {
   rows: ScannerRow[];
   /** Older rows in this exact result whose price extremes were withheld during rollout. */
@@ -240,8 +273,9 @@ export const loadScannerBaseRows = async (
        from public.scanner_metrics as metrics
        left join public.scanner_fundamentals as fundamentals
               on fundamentals.symbol = metrics.symbol
-       -- Fundamentals cover stocks only. The directory also lists funds and depositary receipts, so
-       -- it supplies their exchange; without it they reached the filters with no market at all.
+       -- Fundamentals cover the instrument types fetchFundamentals requests (the TradingView Stock
+       -- Screener set). The directory supplies the exchange for every other listing; without it
+       -- they reached the filters with no market at all.
        left join public.symbol_directory as directory
               on directory.symbol = metrics.symbol and metrics.venue = 'stocks'
       where metrics.venue = $1
@@ -346,6 +380,7 @@ export const loadScannerBaseRows = async (
         optional.volumeChangePercent = ((lastVolume - previousVolume) / previousVolume) * 100;
       }
     }
+    Object.assign(optional, periodChanges(price, readPeriodReferences(metricValues)));
     for (const prop of FUNDAMENTAL_FIELDS) {
       const value = finite(fundamentalValues[prop]);
       if (value !== undefined) optional[prop] = value;
@@ -390,6 +425,11 @@ export interface MetricsBaseRow {
   changeFromOpen?: number;
   volumeChange?: number;
   volumeChangePercent?: number;
+  /** The closes the two props below are measured from (`readPeriodReferences`). */
+  previousWeekClose?: number;
+  previousMonthClose?: number;
+  changePercent1w?: number;
+  changePercent1m?: number;
 }
 
 /** The `scanner_fundamentals` part of a base row, as `loadScannerBaseRows` maps it. */
@@ -458,6 +498,8 @@ export const toMetricsBaseRow = (raw: Record<string, unknown>): MetricsBaseRow =
       row.volumeChangePercent = ((lastVolume - previousVolume) / previousVolume) * 100;
     }
   }
+  const references = readPeriodReferences(metricValues);
+  Object.assign(row, references, periodChanges(price, references));
   return row;
 };
 
@@ -536,6 +578,8 @@ export const composeScannerRow = (
   if (metrics.changeFromOpen !== undefined) optional.changeFromOpen = metrics.changeFromOpen;
   if (metrics.volumeChange !== undefined) optional.volumeChange = metrics.volumeChange;
   if (metrics.volumeChangePercent !== undefined) optional.volumeChangePercent = metrics.volumeChangePercent;
+  if (metrics.changePercent1w !== undefined) optional.changePercent1w = metrics.changePercent1w;
+  if (metrics.changePercent1m !== undefined) optional.changePercent1m = metrics.changePercent1m;
   if (fundamentals) {
     for (const [prop, value] of fundamentals.fundamentalProps) optional[prop] = value;
     if (fundamentals.earningsNextDate !== undefined) optional.earningsNextDate = fundamentals.earningsNextDate;

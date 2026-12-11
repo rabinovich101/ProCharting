@@ -20,6 +20,7 @@ import {
   calculateStochasticSeries,
   calculateVwapValues,
   exponentialMovingAverageValues,
+  getCalendarPeriodKey,
   hullMovingAverageValues,
   resolveExchangeDays,
   scannerCandlestickPatternValues,
@@ -169,6 +170,39 @@ const performanceOver = (
   if (!anchor || !(anchor.open > 0)) return null;
   const close = candles[candles.length - 1].close;
   return ((close - anchor.open) / anchor.open) * 100;
+};
+
+/**
+ * The close of the last bar before the calendar week or month the last bar falls in, by the
+ * exchange-local `days`: TradingView's `close[1]|1W` / `close[1]|1M`, the reference of its
+ * `change|1W` / `change|1M`. Null when the tail starts inside that period.
+ */
+const closeBeforePeriod = (
+  candles: readonly Candle[],
+  days: readonly number[],
+  period: 'week' | 'month',
+): number | null => {
+  const current = getCalendarPeriodKey(days[days.length - 1], period);
+  for (let index = candles.length - 2; index >= 0; index -= 1) {
+    if (getCalendarPeriodKey(days[index], period) !== current) return candles[index].close;
+  }
+  return null;
+};
+
+/**
+ * A daily tail's `previous_week_close` and `previous_month_close` (Chg % 1W / 1M, read in
+ * `rows.ts`), dated in `timeZone`, UTC when absent. Absent keys are omitted.
+ */
+export const previousPeriodCloses = (
+  candles: readonly Candle[],
+  timeZone?: string,
+): Record<string, number> => {
+  const values: Record<string, number> = {};
+  if (candles.length === 0) return values;
+  const days = resolveExchangeDays(candles, timeZone);
+  put(values, 'previous_week_close', closeBeforePeriod(candles, days, 'week'));
+  put(values, 'previous_month_close', closeBeforePeriod(candles, days, 'month'));
+  return values;
 };
 
 /**

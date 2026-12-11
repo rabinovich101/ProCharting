@@ -182,6 +182,12 @@ monthly tiers need more daily history than a request reads) are precomputed per 
   enqueues only series without a row at the exact writer version, so an unbumped key reaches a
   symbol only when its candles change (never, on a closed market) and its filter silently matches
   nobody. List the old version as compatible so old rows answer while the worker enriches.
+- Exception: a daily key no snapshot filter reads may ship without a bump, because every daily row
+  with a new session gains it at that candle write (the nightly sweep or the candle audit; the
+  session-bar pacing sooner). `previous_week_close` / `previous_month_close` (Chg % 1W / 1M,
+  2026-12-10): a row without them has no Chg % 1W / 1M until then, at most one session; that gap
+  was accepted for one definition and no cache gap (no `1w` / `1M` fallback). Deploy note: a
+  deploy after Friday's nightly run leaves the two columns empty until Monday's session.
 - `rows.ts` gates by writing version: extremes need `SCANNER_ACCURATE_EXTREME_VERSIONS`, `Candle.*`
   needs `SCANNER_ACCURATE_CANDLESTICK_VERSIONS`. A bump that leaves those families alone must add
   its version to both lists, or New high/New low or every pattern filter goes dark for the rebuild.
@@ -412,6 +418,8 @@ The UI re-runs the query per 100-row page, so base rows are cached per venue by 
   `[scanner] source revision missed a change` when the table stamps moved since the previous shadow
   read and both revisions did not. `tests/source-revisions-postgres.test.mts` runs each writer
   against the real migration.
+- Chg % 1W / 1M read only the daily row's own `previous_week_close` / `previous_month_close`, so
+  they move with its `updated_at` and the identity covers them.
 - A membership change invalidates at once, and a `strict` scan never gets held rows. A moved metrics
   or joined stamp may be answered from held rows for `BASE_ROWS_MAX_STALE_MS` (60 s) while one
   shared re-read runs, since in a rebuild, or after a fundamentals refresh, a full read in front of

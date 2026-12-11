@@ -22831,3 +22831,37 @@ Plan: `docs/plans/scanner-tradingview-parity.md`, Task B.
   `−5.41 USD`; UEC Overview `−13.83%`, `−0.83 USD`, read identically in Playwright and Selenium.
 - Not changed: the Change column prints up to four decimals (`+0.1792 USD`); TradingView prints the
   price's decimals there. Outside this task.
+
+# Task A: scanner service values for TradingView parity (2026-12-10)
+
+Plan: `docs/plans/scanner-tradingview-parity.md`, Task A. Three pull requests, in order.
+
+## Checklist
+
+- [x] A1 `changePercent1w` / `changePercent1m` (TradingView's `change|1W` / `change|1M`).
+  - [x] Daily rows store `previous_week_close` / `previous_month_close` from the daily tail
+    (`metrics.ts`), no version bump; `rows.ts` computes the percentages at read time.
+  - [x] `ScannerRow` props, sort keys, filter fields (API and MCP; no picker entry); app labels,
+    units, export keys; the Custom view's "Chg % 1W / 1M" columns point at them and sort.
+  - [x] Tests: AVGO 2026-12-10 from daily closes (317.18 / 324.30, +2.40 / +0.15), New York week
+    and month boundaries (holiday Thursday, Monday holiday, a month opening on a weekend, a week's
+    first session), a tail with no bar before the period, a UTC (crypto) calendar, a row without
+    the keys, keys on `1d` rows only.
+- [ ] A2 Rel vol as `volume / average_volume_10d_calc[1]`.
+- [ ] A3 session-bar overlay when base rows are read.
+
+## Review
+
+- A1: the plan took the reference from the `1w` / `1M` rows. Those rows follow the lake's period
+  candles, which for a stock nobody charts are written by chart reads and the candle audit, not the
+  nightly sweep (`market-data-daily-tail.yml` writes `1d` only), so a previous week's close there
+  can be a mid-week close. The daily tail always has the right one. A fallback join to the `1w` /
+  `1M` rows for rows not rebuilt yet was built and measured: a full base-row read went from 2.1 s
+  to 3.7 s on 25,000 synthetic rows with production-sized documents (detoasting
+  `previous_values` of 50,000 period rows), so it was dropped. Rows show no Chg % 1W / 1M until
+  their next daily write after the deploy (the session-bar pacing during a session, the nightly
+  sweep at the latest).
+- No crypto venue exists in `services/scanner` (`VENUES` is stocks and indices); the UTC case is a
+  test of the pure helper.
+- `app/procharts/lib/scannerTable.ts` (Task B's file) gained two export keys and two formats, without
+  which a CSV/PDF export of the Custom view would refuse the new columns.

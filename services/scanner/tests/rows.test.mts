@@ -587,6 +587,37 @@ const FUNDAMENTALS_COLUMNS = [
 ] as const;
 
 /** The row the joined statement hands back for these three rows. */
+// AVGO on 2026-12-10: the previous week's and month's closes TradingView reports as
+// `close[1]|1W` / `close[1]|1M`, as the daily row stores them, at TradingView's price that day.
+const AVGO_PERIOD_CLOSES = { previous_week_close: 317.18, previous_month_close: 324.3 };
+const avgoMetricsPart = () => {
+  const base = metricsPart('AVGO', SCANNER_ALGO_VERSION, { close: '324.79' });
+  return { ...base, metric_values: { ...base.metric_values, ...AVGO_PERIOD_CLOSES } };
+};
+
+test('Chg % 1W and 1M measure the price against the daily row’s previous week and month closes', async () => {
+  const { rows } = await loadScannerMetricsRows(
+    fakeDb([[{ ...avgoMetricsPart(), missing_snapshots: 0 }]]),
+    'stocks',
+    SCANNER_ALGO_VERSION,
+  );
+  const avgo = rows[0]!;
+  // TradingView showed +2.40 and +0.15.
+  assert.equal(avgo.changePercent1w!.toFixed(2), '2.40');
+  assert.equal(avgo.changePercent1m!.toFixed(2), '0.15');
+  assert.equal(avgo.previousWeekClose, 317.18);
+  assert.equal(avgo.previousMonthClose, 324.3);
+
+  // A row written before the keys carries neither prop until its next daily write.
+  const legacy = await loadScannerBaseRows(
+    fakeDb([[{ ...metricsPart('OLD', SCANNER_ALGO_VERSION), missing_snapshots: 0 }]]),
+    'stocks',
+    SCANNER_ALGO_VERSION,
+  );
+  assert.ok(!('changePercent1w' in legacy.rows[0]!));
+  assert.ok(!('changePercent1m' in legacy.rows[0]!));
+});
+
 const joinedRow = (
   venue: 'stocks' | 'indices',
   metrics: Record<string, unknown>,
@@ -616,6 +647,7 @@ test('a composed base row is the joined row, key for key and in key order', asyn
   }> = [
     { label: 'stock with fundamentals', venue: 'stocks', metrics: metricsPart('AAPL', SCANNER_ALGO_VERSION), fundamentals: fundamentalsPart('AAPL'), exchange: 'NASDAQ' },
     { label: 'fund with a directory exchange only', venue: 'stocks', metrics: metricsPart('SPY', SCANNER_ALGO_VERSION), exchange: 'NYSE Arca' },
+    { label: 'stock with its week and month bars', venue: 'stocks', metrics: avgoMetricsPart(), fundamentals: fundamentalsPart('AVGO'), exchange: 'NASDAQ' },
     { label: 'stock in neither table', venue: 'stocks', metrics: metricsPart('ZZZ', SCANNER_ALGO_VERSION, { previous_volume: null, metric_values: {} }) },
     { label: 'index, whose venue skips the directory', venue: 'indices', metrics: metricsPart('SPX', SCANNER_ALGO_VERSION), fundamentals: fundamentalsPart('SPX', { market: '' }), exchange: 'CBOE' },
     { label: 'empty fundamentals market falls back to the exchange', venue: 'stocks', metrics: metricsPart('BRK.B', SCANNER_ALGO_VERSION), fundamentals: fundamentalsPart('BRK.B', { market: '' }), exchange: 'NYSE' },

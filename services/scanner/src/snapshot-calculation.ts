@@ -17,7 +17,12 @@ import {
   scannerSessionCandlestickValues,
 } from './candlestick-timeframes.ts';
 import { DERIVED_SNAPSHOT_INTERVALS, type SnapshotInterval, type Venue } from './intervals.ts';
-import { computeSeriesMetrics, type SeriesExtremes, type SeriesMetrics } from './metrics.ts';
+import {
+  computeSeriesMetrics,
+  previousPeriodCloses,
+  type SeriesExtremes,
+  type SeriesMetrics,
+} from './metrics.ts';
 import {
   scannerProScriptSignalSnapshotValues,
   type ProScriptSignalSet,
@@ -135,6 +140,7 @@ export const calculateSnapshotMetrics = (request: SnapshotCalculation): SeriesMe
   }
   if (request.interval === '1d') {
     Object.assign(metrics.values, scannerDefaultMultiTimeframeLevelValues(candles));
+    Object.assign(metrics.values, previousPeriodCloses(candles, timeZone));
     // The S/R Vol tiers read the same complete daily tail: the weekly and monthly level
     // sets are aggregated from it, and a monthly pivot needs years the base window lacks.
     Object.assign(metrics.values, scannerVolumeLevelSnapshotValues(candles));

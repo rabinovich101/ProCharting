@@ -39,6 +39,12 @@ import { AAPL_DAILY_BARS } from './fixtures/aapl-daily.ts';
  * below means changing it in the same commit as a version bump -- which is the thing that was
  * forgotten. The third is registry-shaped and cannot be a static list; `/coverage` reports
  * `missing` per registered settings set instead.
+ *
+ * Keys added without a bump, on purpose: `previous_week_close` and `previous_month_close` (Chg %
+ * 1W / 1M). No filter matches on them in the snapshot: `rows.ts` turns them into row fields, which a
+ * row without them simply lacks. Every trading daily row gains them at its next candle write (the
+ * nightly sweep or the candle audit writes each new session; the session-bar pacing sooner), so a
+ * bump's universe rebuild buys nothing but load.
  */
 const SNAPSHOT_KEYS = {
   /**
@@ -135,7 +141,8 @@ const SNAPSHOT_KEYS = {
   'VWAP@M[1]', 'VWAP@Q', 'VWAP@Q[1]', 'VWAP@W', 'VWAP@W[1]', 'VWAP@Y', 'VWAP@Y[1]', 'VWAPOK',
   'VWAP[1]', 'VWMA', 'VWMA[1]', 'Volatility.D', 'average_volume_10d_calc', 'average_volume_30d_calc', 'change',
   'change_abs', 'change_from_open', 'close', 'close[1]', 'gap', 'high', 'high[1]', 'low',
-  'low[1]', 'open', 'open[1]', 'relative_volume_10d_calc', 'volume', 'volume[1]'
+  'low[1]', 'open', 'open[1]', 'previous_month_close', 'previous_week_close',
+  'relative_volume_10d_calc', 'volume', 'volume[1]'
   ],
 } as const;
 
@@ -310,4 +317,25 @@ test('every column read on every row is a column the writer actually writes', ()
     'These columns are read off every snapshot row but nothing writes them, so the filters and ' +
       'table cells reading them are permanently empty.',
   );
+});
+
+test('the Chg % 1W / 1M references are written on daily rows only', () => {
+  const request = {
+    candles: syntheticDailySeries(400),
+    venue: 'stocks' as const,
+    metricBars: 1_000,
+    usSession: false,
+    isCompleteVwapHistory: true,
+    trendlineOptions: [AUTOMATIC_TREND_LINE_DEFAULT_OPTIONS],
+    volumeZoneOptions: [],
+    studies: [],
+  };
+  const daily = calculateSnapshotMetrics({ ...request, interval: '1d' })!;
+  assert.equal(typeof daily.values.previous_week_close, 'number');
+  assert.equal(typeof daily.values.previous_month_close, 'number');
+  for (const interval of ['1w', '1M', '1h'] as const) {
+    const other = calculateSnapshotMetrics({ ...request, interval })!;
+    assert.ok(!('previous_week_close' in other.values), interval);
+    assert.ok(!('previous_month_close' in other.values), interval);
+  }
 });

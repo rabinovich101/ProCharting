@@ -155,6 +155,8 @@ const rows = [
     price: 180,
     change: 6,
     changePercent: 3.45,
+    changePercent1w: 2.4,
+    changePercent1m: -0.15,
     high: 182,
     low: 174,
     volume: 80_000_000,
@@ -1893,6 +1895,31 @@ test('screens Change % on a non-default timeframe', async ({ page }) => {
   });
   await weeklyHeader.click();
   await sortedRequest;
+});
+
+test('the Custom view shows and sorts TradingView’s Chg % 1W and 1M', async ({ page }) => {
+  await installMocks(page);
+  await page.goto('/scanner');
+
+  // Not the rolling Perf.W / Perf.1M of the Performance view: the row's changePercent1w / 1m.
+  const resultsPanel = page.getByRole('region', { name: 'Scanner results' });
+  const nvda = resultsPanel.locator('tbody tr', { hasText: 'NVDA' });
+  await expect(nvda).toContainText('+2.40%');
+  await expect(nvda).toContainText('\u22120.15%');
+
+  for (const [sort, sublabel] of [
+    ['changePercent1w', '1W'],
+    ['changePercent1m', '1M'],
+  ] as const) {
+    const header = resultsPanel.locator(`thead button[data-sort="${sort}"]`);
+    await expect(header).toContainText(`Chg %${sublabel}`);
+    const sortedRequest = page.waitForRequest((request) => {
+      const requestUrl = new URL(request.url());
+      return requestUrl.pathname === '/api/scanner' && requestUrl.searchParams.get('sort') === sort;
+    });
+    await header.click();
+    await sortedRequest;
+  }
 });
 
 test('screens Gap % on a non-default timeframe', async ({ page }) => {

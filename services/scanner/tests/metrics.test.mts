@@ -21,7 +21,7 @@ import {
   simpleMovingAverageValues,
   type Candle,
 } from '../../../packages/scanner-core/src/index.ts';
-import { computeSeriesMetrics } from '../src/metrics.ts';
+import { computeSeriesMetrics, previousPeriodCloses } from '../src/metrics.ts';
 import {
   AAPL_DAILY_BARS,
   TRADINGVIEW_AAPL,
@@ -669,4 +669,97 @@ test('the previous-bar reading of the new columns is the value one bar ago', () 
   for (const column of columns) {
     assert.equal(full.previousValues[column], truncated.values[column], column);
   }
+});
+
+/** New York sessions keyed at 09:30 (14:30 UTC in winter), closing at 100 + the day of the month. */
+const newYorkSessions = (dates: ReadonlyArray<readonly [number, number]>): Candle[] =>
+  dates.map(([month, day]) => {
+    const close = 100 + day + month * 0.01;
+    return {
+      time: Date.UTC(2026, month, day, month >= 10 ? 14 : 13, 30),
+      open: close - 1,
+      high: close + 1,
+      low: close - 2,
+      close,
+      volume: 1_000_000,
+    };
+  });
+
+test('previous_week_close and previous_month_close are the closes before the last bar’s week and month', () => {
+  // 2026-11-16 to 2026-12-10, without Thanksgiving (Thursday 11-26).
+  const november = [16, 17, 18, 19, 20, 23, 24, 25, 27, 30].map((day) => [10, day] as const);
+  const december = [1, 2, 3, 4, 7, 8, 9, 10].map((day) => [11, day] as const);
+  const candles = newYorkSessions([...november, ...december]);
+  const thursday = previousPeriodCloses(candles, 'America/New_York');
+  // Friday 12-04 closes the week before; Monday 11-30 is November's last session.
+  assert.equal(thursday.previous_week_close, 100 + 4 + 0.11);
+  assert.equal(thursday.previous_month_close, 100 + 30 + 0.1);
+
+  // On a week's first session the reference is the session before it; a holiday Thursday does not
+  // move a week's last session.
+  const monday = previousPeriodCloses(newYorkSessions([...november, [11, 1], [11, 2], [11, 3], [11, 4], [11, 7]]), 'America/New_York');
+  assert.equal(monday.previous_week_close, 100 + 4 + 0.11);
+  const afterThanksgiving = previousPeriodCloses(newYorkSessions(november.slice(0, 9)), 'America/New_York');
+  assert.equal(afterThanksgiving.previous_week_close, 100 + 20 + 0.1);
+
+  // A tail that starts inside the last bar's month has no month reference.
+  const decemberOnly = previousPeriodCloses(newYorkSessions(december), 'America/New_York');
+  assert.equal(decemberOnly.previous_month_close, undefined);
+  assert.equal(decemberOnly.previous_week_close, 100 + 4 + 0.11);
+});
+
+/** One New York session per [month, day, close], keyed at 09:30 (EST from November). */
+const sessionsWithCloses = (sessions: ReadonlyArray<readonly [number, number, number]>): Candle[] =>
+  sessions.map(([month, day, close]) => ({
+    time: Date.UTC(2026, month, day, month >= 10 || month <= 1 ? 14 : 13, 30),
+    open: close,
+    high: close,
+    low: close,
+    close,
+    volume: 1_000,
+  }));
+
+test('AVGO: the daily closes TradingView reports as close[1]|1W and close[1]|1M', () => {
+  // Monday 11-30 closed November at 324.30 and Friday 12-04 closed the week at 317.18; the row is
+  // Wednesday 12-09.
+  const candles = sessionsWithCloses([
+    [10, 27, 330], [10, 30, 324.3], [11, 1, 322], [11, 2, 320], [11, 3, 318], [11, 4, 317.18],
+    [11, 7, 316], [11, 8, 315], [11, 9, 316.37],
+  ]);
+  assert.deepEqual(previousPeriodCloses(candles, 'America/New_York'), {
+    previous_week_close: 317.18,
+    previous_month_close: 324.3,
+  });
+});
+
+test('a Monday holiday and a month opening on a weekend keep the period before', () => {
+  // Monday 2026-01-19 (Martin Luther King Jr. Day) is closed: Tuesday's week closed Friday 01-16.
+  const afterHoliday = sessionsWithCloses([[0, 15, 10], [0, 16, 11], [0, 20, 12]]);
+  assert.equal(previousPeriodCloses(afterHoliday, 'America/New_York').previous_week_close, 11);
+  // 2026-11-01 is a Sunday: Monday 11-02 is November's first session and Friday 10-30 closed October.
+  const newMonth = sessionsWithCloses([[9, 29, 20], [9, 30, 21], [10, 2, 22]]);
+  const closes = previousPeriodCloses(newMonth, 'America/New_York');
+  assert.equal(closes.previous_month_close, 21);
+  assert.equal(closes.previous_week_close, 21);
+});
+
+test('a tail with no bar before the period has no reference', () => {
+  const thisWeek = sessionsWithCloses([[11, 7, 1], [11, 8, 2], [11, 9, 3]]);
+  assert.deepEqual(previousPeriodCloses(thisWeek, 'America/New_York'), {});
+  assert.deepEqual(previousPeriodCloses([], 'America/New_York'), {});
+});
+
+test('a UTC calendar (crypto) dates the week by UTC, not New York', () => {
+  // Bars at 02:00 UTC, 2026-12-01 to 2026-12-07: the last is Monday in UTC, Sunday evening in New York.
+  const candles = Array.from({ length: 7 }, (_, index) => ({
+    time: Date.UTC(2026, 11, 1 + index, 2),
+    open: 100,
+    high: 102,
+    low: 98,
+    close: 100 + index,
+    volume: 1_000,
+  }));
+  assert.equal(previousPeriodCloses(candles).previous_week_close, 105);
+  assert.equal(previousPeriodCloses(candles, 'Etc/UTC').previous_week_close, 105);
+  assert.equal(previousPeriodCloses(candles, 'America/New_York').previous_week_close, undefined);
 });
