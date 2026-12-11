@@ -22912,3 +22912,23 @@ every scan after the 15 s hold waited for it.
   no scan waits on cannot raise an unhandled rejection.
 - The log moved from the waiting scan to the read: one line per failed read, not one per scan
   that waited on it. The message is unchanged.
+
+# Alerts email runbook: a test alert that can fire (2026-12-11)
+
+Request: "i need you test i add an alerts but it don't work".
+
+- [x] Read the three production alerts, their events and the outbox (read-only)
+- [x] Compare each alert's level with the 5-minute bars since it was created
+- [x] Fix the runbook's first-email recipe
+
+## Review
+
+- **Finding.** The alerts work as built: none of the three levels was crossed after its alert was
+  created (ONDS's low touched 3.95 exactly, which is not a crossing; DUOL was created minutes
+  earlier and stayed below 170.67; BEAM traded far below 35.29). The service evaluates the two
+  with email on every 15 s with no fetch failures, and no event was recorded. Email could not
+  have been sent anyway: `sendingConfigured` is still false because `app.env` has neither
+  `ALERTS_RESEND_API_KEY` nor `ALERTS_UNSUBSCRIBE_SECRET`.
+- **Fix.** `docs/runbooks/alerts-email.md` suggested Greater Than a level already passed. That
+  never fires: Greater Than and Less Than fire when the condition turns true, and the service's
+  first pass uses the current price as the previous one. The recipe now uses Crossing.
