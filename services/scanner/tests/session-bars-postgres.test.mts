@@ -3,10 +3,12 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import pg from 'pg';
 
+import { sessionBarFoldsOver } from '../../../packages/scanner-core/src/index.ts';
 import {
   deleteExpiredSessionBars,
   enqueueSessionBarRefreshes,
   selectCandleTails,
+  selectFoldingSessionBars,
   selectDailyExtremeWindows,
   upsertSessionBars,
   type SessionBarRow,
@@ -258,6 +260,36 @@ test('PostgreSQL folds and paces session bars as the predicate says', { skip: !d
         { symbol: 'STALE', period: '30D', ...incomplete },
         { symbol: 'AAPL', period: '1M', ...incomplete },
       ]);
+    });
+
+    await t.test('the overlay reads exactly the bars that fold, as sessionBarFoldsOver says', async () => {
+      // MSFT's lake holds Friday, OLD's bar expired, STALE lacks Thursday. NVDA's row was built
+      // from its bar, which still folds: whether a row shows the bar is the overlay's business.
+      const folding = await selectFoldingSessionBars(db, NOW);
+      assert.deepEqual(folding.map((row) => row.symbol).sort(), ['AAPL', 'AMD', 'NVDA', 'TSLA']);
+      assert.deepEqual(
+        folding.find((row) => row.symbol === 'AAPL'),
+        { symbol: 'AAPL', time: FRIDAY, previousTime: THURSDAY, open: 119, high: 122, low: 118, close: 120, volume: 5_000 },
+      );
+      // The same answer from the TypeScript rule over each stored bar and its newest stored candle.
+      const stored = await db.query(
+        `select bar.symbol, bar.time, bar.previous_time,
+                (select max(time) from public.market_candles as candle
+                  where candle.venue = 'stocks' and candle.symbol = bar.symbol
+                    and candle.interval = '1d') as latest
+           from public.scanner_session_bars as bar`,
+      );
+      const byRule = (stored.rows as Array<{ symbol: string; time: string; previous_time: string; latest: string | null }>)
+        .filter((row) =>
+          sessionBarFoldsOver(
+            { time: Number(row.time), previousTime: Number(row.previous_time) },
+            row.latest === null ? null : Number(row.latest),
+            NOW,
+          ),
+        )
+        .map((row) => row.symbol)
+        .sort();
+      assert.deepEqual(byRule, ['AAPL', 'AMD', 'NVDA', 'TSLA']);
     });
 
     await t.test('the pacer queues the stalest rows a recompute would change, within its budget', async () => {

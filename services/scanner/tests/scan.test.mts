@@ -12,6 +12,7 @@ import {
   scannerProScriptSignalColumn,
   scannerTrendlineSnapshotValues,
   type ScannerQuery,
+  type ScannerRow,
 } from '../../../packages/scanner-core/src/index.ts';
 import {
   clearScannerRowCache,
@@ -129,6 +130,9 @@ interface FakeState {
   pendingTwoHourRows: number;
   /** How many times a scan asked for that count. */
   pendingTwoHourReads: number;
+  /** The folding session bars `selectFoldingSessionBars` answers, as stored rows. */
+  sessionBars: Array<Record<string, unknown>>;
+  sessionBarReads: number;
 }
 
 /** Moves the snapshot forward the way the worker does: the stamp and the rows together. */
@@ -178,6 +182,10 @@ const parseTechnicalProjectionColumns = (sql: string, params: readonly unknown[]
 const fakeDb = (state: FakeState) =>
   ({
     query: async (text: string, params: unknown[] = []) => {
+      if (text.includes('from public.scanner_session_bars as bar')) {
+        state.sessionBarReads += 1;
+        return { rows: state.sessionBars.map((bar) => ({ ...bar })) };
+      }
       if (text.includes('from public.scanner_metrics') && text.includes(' as "c0"')) {
         state.technicalReads.push([text, params]);
         const keys = parseTechnicalProjectionColumns(text, params);
@@ -411,7 +419,136 @@ beforeEach(() => {
     directoryCount: 2,
     pendingTwoHourRows: 0,
     pendingTwoHourReads: 0,
+    sessionBars: [],
+    sessionBarReads: 0,
   };
+});
+
+// A Monday session bar over AAPL's Friday row: Friday 2023-11-17 and Monday 2023-11-20 09:30 New
+// York, and a clock inside Monday's session.
+const OVERLAY_FRIDAY = Date.UTC(2023, 10, 17, 14, 30);
+const OVERLAY_MONDAY = Date.UTC(2023, 10, 20, 14, 30);
+const OVERLAY_NOW = Date.UTC(2023, 10, 20, 17, 0);
+
+test('a scan filters, sorts and exports on the folding session bar, not the held row', async () => {
+  state.baseRows = [
+    baseRow('AAPL', {
+      as_of: OVERLAY_FRIDAY,
+      close: 100,
+      volume: 1_000,
+      metric_values: { change: 1, change_abs: 1, average_volume_10d_calc: 800, previous_week_close: 95 },
+    }),
+    baseRow('MSFT', { as_of: OVERLAY_FRIDAY, close: 105, metric_values: { change: 2, change_abs: 2 } }),
+  ];
+  state.sessionBars = [
+    { symbol: 'AAPL', time: String(OVERLAY_MONDAY), previous_time: String(OVERLAY_FRIDAY), open: 101, high: 112, low: 100, close: 110, volume: 4_000 },
+  ];
+  const options = { ...OPTIONS, now: () => OVERLAY_NOW };
+  const db = fakeDb(state);
+
+  const gainers = await runScan(
+    db,
+    query({ fieldFilters: [{ field: 'changePercent', operator: 'gte', value: '5' }] }),
+    options,
+  );
+  assert.deepEqual(gainers.rows.map((row) => row.symbol), ['AAPL']);
+  const aapl = gainers.rows[0]!;
+  assert.equal(aapl.price, 110);
+  assert.equal(aapl.changePercent, 10);
+  assert.equal(aapl.asOf, OVERLAY_MONDAY);
+  assert.equal(aapl.relativeVolume10d, 5);
+  // A new week: Chg % 1W measures from Friday's close, the held row's price.
+  assert.equal(aapl.changePercent1w!.toFixed(9), '10.000000000');
+  assert.equal(gainers.coverage.asOf, OVERLAY_MONDAY);
+
+  // The strict path (export, MCP) sorts the same overlaid rows.
+  const byPrice = await runScan(db, query({ sort: 'price', direction: 'desc' }), { ...options, strict: true });
+  assert.deepEqual(byPrice.rows.map((row) => [row.symbol, row.price]), [['AAPL', 110], ['MSFT', 105]]);
+  assert.equal(state.sessionBarReads, 1, 'scans within the overlay window share one bar read');
+
+  // The held rows are not changed: with the overlay off a scan answers from them again.
+  config.sessionBarOverlayEnabled = false;
+  try {
+    const held = await runScan(db, query({ sort: 'price', direction: 'desc' }), options);
+    assert.deepEqual(held.rows.map((row) => [row.symbol, row.price]), [['MSFT', 105], ['AAPL', 100]]);
+  } finally {
+    config.sessionBarOverlayEnabled = true;
+  }
+});
+
+test('a row built from an earlier version of the bar is overlaid from its stored previous values', async () => {
+  for (const bySource of [true, false]) {
+    clearScannerRowCache();
+    config.baseRowsBySource = bySource;
+    state.metricsWatermark = '2026-01-01T00:00:00.000Z';
+    // Monday's row at 105 (+5 on Friday's 100), from an earlier version of the bar; only its
+    // previous_values and stored references can say what the bar is measured against.
+    state.baseRows = [
+      baseRow('AAPL', {
+        as_of: OVERLAY_MONDAY,
+        close: 105,
+        volume: 2_000,
+        previous_volume: '1000',
+        previous_average_volume_10d: '800',
+        metric_values: { change: 5, change_abs: 5, average_volume_10d_calc: 900, previous_week_close: 95 },
+      }),
+      baseRow('MSFT', { as_of: OVERLAY_MONDAY, close: 105 }),
+    ];
+    state.sessionBars = [
+      { symbol: 'AAPL', time: String(OVERLAY_MONDAY), previous_time: String(OVERLAY_FRIDAY), open: 101, high: 112, low: 100, close: 110, volume: 4_000 },
+    ];
+    const options = { ...OPTIONS, now: () => OVERLAY_NOW };
+    const db = fakeDb(state);
+    const expectAapl = (rows: readonly ScannerRow[], label: string) => {
+      const aapl = rows.find((row) => row.symbol === 'AAPL')!;
+      assert.equal(aapl.change, 10, label);
+      assert.equal(aapl.volumeChange, 3_000, label);
+      assert.equal(aapl.relativeVolume10d, 5, label);
+      assert.equal(aapl.changePercent1w!.toFixed(6), ((110 / 95 - 1) * 100).toFixed(6), label);
+    };
+    expectAapl((await runScan(db, query(), options)).rows, `bySource=${bySource}`);
+
+    // A delta patch keeps AAPL's held row, and with it what the row stored.
+    advanceSnapshot(state, '2026-01-02T00:00:00.000Z');
+    state.baseRows = state.baseRows.map((row) =>
+      row.symbol === 'MSFT' ? { ...row, close: 106 } : { ...row, updated_at: '2026-01-01T00:00:00.000Z' },
+    );
+    const deltaLoads = state.deltaLoads;
+    const patched = await runScan(db, query(), { ...options, strict: true });
+    assert.equal(state.deltaLoads, deltaLoads + 1, `bySource=${bySource}: a delta read`);
+    assert.equal(patched.rows.find((row) => row.symbol === 'MSFT')!.price, 106);
+    expectAapl(patched.rows, `bySource=${bySource} after a patch`);
+  }
+  config.baseRowsBySource = true;
+});
+
+test('indices take no session bar, and a failed bar read answers from the held rows', async () => {
+  state.sessionBars = [
+    { symbol: 'AAPL', time: String(OVERLAY_MONDAY), previous_time: String(OVERLAY_FRIDAY), open: 1, high: 1, low: 1, close: 1, volume: 1 },
+  ];
+  const index = await runScan(fakeDb(state), query(), { ...OPTIONS, venue: 'indices' as const });
+  assert.equal(state.sessionBarReads, 0);
+  assert.ok(index.rows.every((row) => row.price === 100));
+
+  const healthy = fakeDb(state) as { query: (text: string, params?: unknown[]) => Promise<unknown> };
+  const failing = {
+    query: async (text: string, params: unknown[] = []) => {
+      if (text.includes('from public.scanner_session_bars as bar')) throw new Error('bars down');
+      return healthy.query(text, params);
+    },
+  } as never;
+  clearScannerRowCache();
+  const warn = console.warn;
+  const warnings: string[] = [];
+  console.warn = (message: string) => warnings.push(message);
+  try {
+    const result = await runScan(failing, query(), { ...OPTIONS, now: () => OVERLAY_NOW });
+    assert.equal(result.total, 2);
+    assert.ok(result.rows.every((row) => row.price === 100));
+    assert.ok(warnings.some((message) => message.includes('session-bar overlay read failed: bars down')));
+  } finally {
+    console.warn = warn;
+  }
 });
 
 test('paging bounds are enforced at the boundary', async () => {

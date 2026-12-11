@@ -8,6 +8,7 @@ import {
   SCANNER_FROM_LISTING_KEY,
   periodChangePercent,
   type ScannerRow,
+  type SessionBarOverlayInputs,
 } from '../../../packages/scanner-core/src/index.ts';
 
 import type { DbQueryExecutor } from './db.ts';
@@ -187,6 +188,26 @@ const readRelativeVolume = (
   }
   return finite(metricValues.relative_volume_10d_calc);
 };
+
+/**
+ * What each base row stored for the session-bar overlay (`overlaySessionBar`) beyond its own
+ * fields, keyed by the row object both mappers return, so it follows a row through the cache's
+ * patches and leaves the row's shape, which the source shadow compares, untouched.
+ */
+const overlayInputsByRow = new WeakMap<ScannerRow, SessionBarOverlayInputs>();
+
+export const sessionBarOverlayInputsOf = (row: ScannerRow): SessionBarOverlayInputs =>
+  overlayInputsByRow.get(row) ?? {};
+
+const overlayInputs = (
+  previousVolume: number | undefined,
+  previousAverageVolume10d: number | undefined,
+  references: PeriodReferences,
+): SessionBarOverlayInputs => ({
+  ...(previousVolume === undefined ? {} : { previousVolume }),
+  ...(previousAverageVolume10d === undefined ? {} : { previousAverageVolume10d }),
+  ...references,
+});
 
 /** The closes Chg % 1W and 1M are measured from, for the daily row's own bar. */
 interface PeriodReferences {
@@ -402,7 +423,8 @@ export const loadScannerBaseRows = async (
         optional.volumeChangePercent = ((lastVolume - previousVolume) / previousVolume) * 100;
       }
     }
-    Object.assign(optional, periodChanges(price, readPeriodReferences(metricValues)));
+    const references = readPeriodReferences(metricValues);
+    Object.assign(optional, periodChanges(price, references));
     for (const prop of FUNDAMENTAL_FIELDS) {
       const value = finite(fundamentalValues[prop]);
       if (value !== undefined) optional[prop] = value;
@@ -412,7 +434,12 @@ export const loadScannerBaseRows = async (
     const earningsDate = finite(raw.earnings_date);
     if (earningsDate !== undefined) optional.earningsDate = earningsDate;
 
-    return Object.assign(row, optional);
+    const mapped = Object.assign(row, optional);
+    overlayInputsByRow.set(
+      mapped,
+      overlayInputs(previousVolume, finite(raw.previous_average_volume_10d), references),
+    );
+    return mapped;
   });
 
   return { rows, watermark, asOf, upgrading, upgradingSymbols, missing };
@@ -447,6 +474,9 @@ export interface MetricsBaseRow {
   changeFromOpen?: number;
   volumeChange?: number;
   volumeChangePercent?: number;
+  /** `previous_values`' volume and 10-bar mean, for the session-bar overlay. */
+  previousVolume?: number;
+  previousAverageVolume10d?: number;
   /** The closes the two props below are measured from (`readPeriodReferences`). */
   previousWeekClose?: number;
   previousMonthClose?: number;
@@ -524,6 +554,9 @@ export const toMetricsBaseRow = (raw: Record<string, unknown>): MetricsBaseRow =
       row.volumeChangePercent = ((lastVolume - previousVolume) / previousVolume) * 100;
     }
   }
+  if (previousVolume !== undefined) row.previousVolume = previousVolume;
+  const previousAverageVolume10d = finite(raw.previous_average_volume_10d);
+  if (previousAverageVolume10d !== undefined) row.previousAverageVolume10d = previousAverageVolume10d;
   const references = readPeriodReferences(metricValues);
   Object.assign(row, references, periodChanges(price, references));
   return row;
@@ -611,7 +644,15 @@ export const composeScannerRow = (
     if (fundamentals.earningsNextDate !== undefined) optional.earningsNextDate = fundamentals.earningsNextDate;
     if (fundamentals.earningsDate !== undefined) optional.earningsDate = fundamentals.earningsDate;
   }
-  return Object.assign(row, optional);
+  const composed = Object.assign(row, optional);
+  overlayInputsByRow.set(
+    composed,
+    overlayInputs(metrics.previousVolume, metrics.previousAverageVolume10d, {
+      ...(metrics.previousWeekClose === undefined ? {} : { previousWeekClose: metrics.previousWeekClose }),
+      ...(metrics.previousMonthClose === undefined ? {} : { previousMonthClose: metrics.previousMonthClose }),
+    }),
+  );
+  return composed;
 };
 
 export interface MetricsRowsResult {

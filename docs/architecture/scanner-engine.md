@@ -668,13 +668,44 @@ Design and the rejected options: `docs/reviews/2026-10-18-scanner-intraday-formi
 - **Pacing.** Each cycle `enqueueSessionBarRefreshes` queues at most
   `SCANNER_SESSION_BARS_REFRESH_PER_CYCLE` (default 100; 0 queues nothing) daily rows, minus what the
   daily `stocks` queue already holds. A candidate is a row whose bar folds (the predicate in SQL)
-  and that was not built from this bar. Stalest `updated_at` first, only series not already
+  and that was not built from this bar (`sessionBarFoldsSql`, which the overlay read shares).
+  Stalest `updated_at` first, only series not already
   queued, so it never moves another producer's `enqueued_at` and a charted symbol's own candle
   write waits behind at most one cycle of work. A looser "bar differs from row" test would fill the
   budget for ever with rows whose recompute reads the lake and writes an identical row.
-- **Freshness.** 15 minutes plus one pass, `N / budget` minutes: about 130 minutes over 13,000
-  rows at 100. The v8/v9 rebuilds sustained 240-360 rows a minute with the worker saturated;
-  measure the worker's read time on VM 102 before raising the budget.
+- **Overlay at read time** (`SCANNER_SESSION_BAR_OVERLAY_ENABLED`, on unless `0`). On 2026-12-10
+  the paced rows lagged their bars by hours (`updated_at` p50 17:57 against a 20:18 read; price
+  0.43 % off TradingView at the median, volume 0.61 of it). A `stocks` scan therefore reads every
+  bar that folds (`selectFoldingSessionBars`, the pacer's predicate, API pool), held for 15 s with
+  one read in flight, and lays it over the held base rows (`overlaySessionBar` in
+  `packages/scanner-core/src/session-bar.ts`) before inactive listings, filters, sorts, paging,
+  export and strict scans see them. The overlaid set is a new array memoized per held entry and
+  bar read; the held rows never change. `coverage.asOf` is the newest overlaid `asOf`.
+  - By New York date: a row on the bar's date was built from an earlier version of the bar
+    (previous close `price - change`, previous volume and 10-bar mean from its `previous_values`);
+    a row on the bar's previous date is the bar before (previous close its price, previous volume
+    its volume, 10-bar mean its `average_volume_10d_calc`). Any other row is left alone.
+  - Replaced: price, open, high, low, volume, quote volume (`close × volume`), change and Chg %,
+    gap, change from open and its percent, volume change and its percent, day volatility, Rel vol
+    and its technical column, Chg % 1W / 1M (a bar in a new week or month measures from the row's
+    close), the rolling `Perf.*` columns on their stored anchor (`price / (1 + perf / 100)`), and
+    `asOf`. The anchor is exact for a row on the bar's date; for a row on the previous date it can
+    be one session off until the paced rebuild reaches the row; a bar that opens a new year is its
+    own YTD anchor. Indicators, averages, extremes, trend lines and zones stay as stored.
+  - Stored extremes against the overlaid bar: a bar whose high passes the stored `High.*` level
+    matches New high (the filter reads the bar's high, as a rebuilt row would), and percent of
+    high can read above 100 until the rebuild stores the new level.
+  - Cost: 156-243 ms for 20,000 bars over 7.2 million candles on a local PostgreSQL 15
+    (2026-12-10, two index probes per bar, a freshly vacuumed table: no heap fetches). The first
+    scan after the 15 s hold waits for the read; scans arriving meanwhile share it. A failed read
+    logs `[scanner] session-bar overlay read failed` and answers from the held rows, and the next
+    scan reads again. No writes.
+  - `scanner-audit.ts` reads `scanner_metrics` directly, so the overlay does not change what it
+    compares.
+- **Freshness.** Quote columns: TradingView's 15-minute delay, plus at most one fetch cycle (60 s),
+  plus the overlay's 15 s hold. Indicators: 15 minutes plus one paced pass, `N / budget` minutes,
+  about 130 minutes over 13,000 rows at 100. The v8/v9 rebuilds sustained 240-360 rows a minute
+  with the worker saturated; measure the worker's read time on VM 102 before raising the budget.
 - **Data quality.** `scanner-audit.ts` treats a daily stock row whose `as_of` is the key of a bar
   that still folds as current and skips its price comparison; the pacing refreshes prices.
   Without that rule every audit pass would re-queue every folded row. Release migration 047 and
