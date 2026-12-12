@@ -23145,3 +23145,45 @@ while the chart showed VAC).
   Console during that flow: no page errors; three 500s from the harness's unmocked
   `/api/bybit`. ESLint: no new warnings; it cannot parse any `tests/*.mts` file, because
   `tsconfig.json` includes only `.ts` and `.tsx` (as on main).
+
+# Data-quality: the event retention delete walks the time index (2026-12-12)
+
+Request: "Yes, do both", after the review of the database index audit (#761 to #777): fix the
+`data_quality_events` cleanup query, and write the VM steps for a longer PostgreSQL stop timeout.
+
+- [x] `pruneQualityEvents` (`services/data-quality/src/db.ts`) orders its search by `occurred_at`
+- [x] Plan test `event-retention-postgres.test.mts`, database `event_retention_test` in the
+      data-quality CI job
+- [x] Production plan checked read-only: the ordered search uses `data_quality_events_time_idx`
+- [x] Runbook `docs/runbooks/postgres-stop-grace-period.md`; deploy-and-infra.md and the Supabase
+      README point to it
+- [ ] Owner: apply the runbook's two steps on VM 102 (recreates `db`, about a minute)
+- [ ] After the next 06:00 UTC reboot: no kill line for `supabase-db`, recovery count 0,
+      `stats_reset` unchanged (the runbook's Check section)
+
+## Review
+
+- **The delete.** The hourly prune ran `select id ... where occurred_at < cutoff limit 10000`.
+  When statistics overstated the expired events, the planner took a sequential scan with a limit
+  and read the whole table: production estimated 83,877 expired events while a few thousand
+  were. Its 3 passes on 2026-12-12 read 328,293 blocks from disk, 8.5 s each. The
+  `maintenance:retention` statement timeout of 2026-12-09 23:20 UTC
+  (docs/plans/health-page-recovery.md) was this statement under the nightly write load. Ordered
+  by `occurred_at`, the search walks the time index from the oldest event and stops at the
+  cutoff. On production (read-only EXPLAIN ANALYZE of the search) it took 2,367 buffers and
+  12 ms the first time and 1,238 buffers and 1.3 ms the second, for 615 expired events.
+- **The test.** 200,000 events, a quarter past retention, then ANALYZE; five passes delete the
+  expired ones and VACUUM runs without ANALYZE, so the planner still expects about 36,800
+  expired. The next pass on the old SQL read all 1,871 pages (a sequential scan under the Limit);
+  on the new SQL 5 buffers on PostgreSQL 15 and 6 on 17. Red on the old SQL, green on the new, on
+  both. On this small table the delete side is a hash join over a sequential scan, while on
+  production's table it probes the primary key, so the test checks the search and the buffers.
+- **Stop timeout.** Found in the same review: since `shared_buffers` went to 4 GB, Docker's
+  default 10 s stop timeout killed PostgreSQL at the reboots of 2026-12-10, 11 and 12, and each
+  crash restart emptied the statistics autovacuum and autoanalyze count with. The fix changes the
+  VM's generated runtime file, which only the owner edits. The steps were checked read-only on
+  VM 102: the edit on a copy resolves to `stop_grace_period: 1m15s`, the recreate keeps the
+  running image, and the runtime loads only `docker-compose.yml`.
+- **Verification.** data-quality `npm test` on PostgreSQL 17 with every test database and
+  `DATA_QUALITY_BROWSER_TEST=1`: 161 tests, 154 pass, 7 skipped (the session-coverage suites,
+  which have no database in CI either); `npm run build`.
