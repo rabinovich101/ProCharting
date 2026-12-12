@@ -619,6 +619,11 @@ points (`docs/plans/line-alerts.md`).
 - **Line price:** `test:chart-alert-lines` checks every line kind and channel line against the
   painted segments on session-gapped 1D and 4H stock bars. Use a stock symbol for any manual
   check of a sloped line: crypto has no session gaps.
+- **Every combination:** `npm run test:chart-alert-line-matrix` runs 1,970 line alerts (every
+  line drawing and channel line, every comparison and channel operator, AND with volume, Once and
+  Every time, stock 1D/4H and crypto 1m) through the chart's evaluation and the alerts service's,
+  against prices read off the painted segments. `chart-alerts.spec.ts -g "every line drawing"`
+  drives the alarm, dialog, follow and delete for every line drawing in the browser.
 - **Email:** *Send email* is enabled for a line alert (`-g "drawn line"` checks it); the alerts
   service prices the line on the series' bars (`services/alerts`, `npm test`,
   `tests/lines.test.mts`).

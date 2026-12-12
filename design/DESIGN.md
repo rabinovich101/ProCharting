@@ -4288,8 +4288,10 @@ flat top/bottom or disjoint channel) is a comparator, listed in the comparator s
 the sources and drawn as a plain `chart-alert-field` with no number field. Its name is the
 drawing's label, numbered when the pane has several of a kind (*Trendline 2*); a channel's lines
 lead with their place, so a field too narrow for the whole name still says which line
-(*Upper · Parallel channel*, *Lower ·*, *Middle ·*; *Top ·*, *Bottom ·* for flat top/bottom). The selected drawing's alarm button opens the editor as *Price Crossing* that line;
-it is offered only on those drawings on the price pane, and takes the toolbar's active state
+(*Upper · Parallel channel*, *Lower ·*, *Middle ·*; *Top ·*, *Bottom ·* for flat top/bottom).
+A channel's midline is offered only while the channel draws it. The selected drawing's alarm
+button opens the editor as *Price Crossing* that line; it is offered only on those drawings on
+the price pane, and takes the toolbar's active state
 (`{colors.surface-2}`, strong ink) while the line has an alert. There is no separate drawing
 alert menu. Moving the line moves the alert; deleting the line deletes it.
 

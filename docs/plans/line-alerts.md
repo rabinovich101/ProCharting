@@ -1,6 +1,6 @@
 # Plan: alerts that follow a drawn line
 
-Status: A, B and C done; D not started. Written 2026-12-11.
+Status: A, B and C done and deployed; D done except the signed-in production check and the first email, which need the owner. Written 2026-12-11.
 
 Goal: an alert made on a drawn line compares the price with the line itself. Dragging or
 reshaping the line moves the alert with it; deleting the line deletes the alert. It works in the
@@ -158,7 +158,26 @@ alerts.
 
 ### D. Verification
 
-- [ ] Production: an alert on a trend line of a stock, moved once, fires in the chart and (once
-      the email secrets are on the server) by email.
-- [ ] Feature map `.agents/skills/verify-procharting/features/chart.md`;
+- [x] Combination test `test:chart-alert-line-matrix`: every line drawing and channel line (21
+      drawings; one drawn into the future, one with its midline hidden, one 2,200 bars back on
+      crypto) on stock 1D, stock 4H and crypto 1m bars, every comparison operator, every channel
+      operator between two lines and between a value and a line, a line ANDed with volume, Once
+      and Every time: 1,970 alerts, run through the chart's evaluation and `AlertEvaluator` and
+      checked against prices read off the painted segments. Five planted bugs each fail it.
+- [x] It found two faults, both fixed:
+      - A channel with its midline hidden still offered *Middle*. Now offered only while drawn.
+      - A parallel channel drawn into the future with its width point between its points: the
+        alert stored the rail's distance as a fixed price, but the chart measures it on the bars
+        at hand, and on a stock the projected bars move as real ones arrive. The rail and midline
+        now store the width point (`ChartAlertLine.shift`), and the price function measures it
+        per bar as the painter does.
+- [x] E2E every line drawing: alarm → dialog on that line → create → Settings → Coordinates
+      moves the alert → Delete drawing and Remove drawings delete the alerts; a vertical line,
+      a rectangle and a fib retracement offer no alarm.
+- [x] Live, 2026-12-12: `AlertEvaluator` on tradingvoo.com's BTCUSDT 1m bars with a sloped line
+      1,500 bars long (its history paged to 2,000 bars) fired four times, each at a real crossing,
+      and held a fifth inside the one-minute limit; each trigger queued its email.
+- [ ] Production, signed in: an alert on a trend line, moved once, fires in the chart and, once
+      the email values are in `app.env`, by email. Needs the owner's sign-in in the browser.
+- [x] Feature map `.agents/skills/verify-procharting/features/chart.md`;
       `docs/architecture/chart-controls.md` § Chart alerts; `docs/architecture/alerts.md`.

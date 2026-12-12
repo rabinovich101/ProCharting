@@ -1,4 +1,3 @@
-import { getLogicalIndexAtTime } from '@/features/chart/lib/bar-index';
 import {
   getChartAlertLineValueKey,
   type ChartAlertLine,
@@ -107,24 +106,14 @@ export const getDrawingAlertLine = (
       const extendStart = drawing.extend === 'left' || drawing.extend === 'both';
       const extendEnd = drawing.extend === 'right' || drawing.extend === 'both';
       if (rail === 'base') return { points: [first, second], extendStart, extendEnd };
-      // The rail is the base shifted by the third anchor's distance from it on that anchor's
-      // bar; the midline by half of it.
-      const firstIndex = getLogicalIndexAtTime(first.time, candles, intervalMs);
-      const secondIndex = getLogicalIndexAtTime(second.time, candles, intervalMs);
-      const thirdIndex = getLogicalIndexAtTime(third.time, candles, intervalMs);
-      const span = secondIndex - firstIndex;
-      const baseAtThird =
-        Math.abs(span) < 1e-9
-          ? first.price
-          : first.price + ((second.price - first.price) * (thirdIndex - firstIndex)) / span;
-      const shift = (third.price - baseAtThird) * (rail === 'middle' ? 0.5 : 1);
+      // The rail is the base moved by the third point's distance from it, on that point's bar;
+      // the midline by half of it. Kept as the point, not as a price: the distance is measured
+      // on the bars at hand, as the chart paints it.
       return {
-        points: [
-          { time: first.time, price: first.price + shift },
-          { time: second.time, price: second.price + shift },
-        ],
+        points: [first, second],
         extendStart,
         extendEnd,
+        shift: { time: third.time, price: third.price, fraction: rail === 'middle' ? 0.5 : 1 },
       };
     }
     default:
@@ -165,7 +154,11 @@ export const getDrawingAlertLineOptions = (
   const ordered = [...drawings].sort((first, second) => first.createdAt - second.createdAt);
   for (const drawing of ordered) {
     if (drawing.indicatorId !== undefined) continue;
-    const rails = getDrawingAlertLineRails(drawing.kind);
+    // A channel's midline is offered only while the chart draws it. An alert already on it keeps
+    // following it.
+    const rails = getDrawingAlertLineRails(drawing.kind).filter(
+      (rail) => rail !== 'middle' || drawing.showMidline,
+    );
     const lines = rails.flatMap((rail) => {
       const line = getDrawingAlertLine(drawing, rail, candles, intervalMs);
       return line ? [{ rail, line }] : [];

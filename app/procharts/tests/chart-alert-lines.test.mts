@@ -372,3 +372,35 @@ test('the chart evaluates a line alert at the newest bar and the one before', ()
   });
   assert.equal(withoutBars?.current[key], undefined);
 });
+
+test('a channel offers its midline only while it is drawn', () => {
+  const series = SERIES['1d'];
+  const channel = drawing(
+    'parallel-channel',
+    [{ bar: 140, price: 100 }, { bar: 240, price: 160 }, { bar: 190, price: 110 }],
+    series,
+  );
+  const rails = (showMidline: boolean) =>
+    getDrawingAlertLineOptions([{ ...channel, showMidline }], series.candles, series.intervalMs, () => 'Parallel channel').map(
+      (option) => option.comparator.rail,
+    );
+  assert.deepEqual(rails(true), ['base', 'offset', 'middle']);
+  assert.deepEqual(rails(false), ['base', 'offset']);
+});
+
+test('a channel line keeps its width point, and a malformed one is rejected', () => {
+  const shifted = {
+    ...LINE_COMPARATOR,
+    rail: 'offset',
+    line: { ...LINE_COMPARATOR.line, shift: { time: 1, price: 5, fraction: 1 } },
+  };
+  assert.deepEqual(roundTrip(lineAlert(shifted))?.conditions[0], lineAlert(shifted).conditions[0]);
+  const bad = [
+    { ...shifted, line: { ...shifted.line, shift: { time: 1, price: 5, fraction: 0.3 } } },
+    { ...shifted, line: { ...shifted.line, shift: { time: 1, price: 5, fraction: 1, extra: 1 } } },
+    { ...shifted, line: { ...shifted.line, shift: { time: 1, price: Number.NaN, fraction: 1 } } },
+    // A shift moves a line through two points, never a flat one.
+    { ...shifted, line: { points: [{ time: 1, price: 10 }], extendStart: true, extendEnd: true, shift: { time: 1, price: 5, fraction: 1 } } },
+  ];
+  for (const comparator of bad) assert.equal(roundTrip(lineAlert(comparator)), null, JSON.stringify(comparator));
+});
