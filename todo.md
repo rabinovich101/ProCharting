@@ -23094,3 +23094,54 @@ Found while testing email end to end on production, at the owner's request ("tes
   email off for the test alert. The alerts service reports sending configured.
 - **Cleanup.** Both test alerts were marked deleted (a tombstone, so signed-in browsers drop them)
   and their events and outbox rows removed; the helper scripts on the server were removed.
+
+# Alerts list: email alerts the server watches showed Unmonitored (2026-12-12)
+
+Request: "i create an alert for some stock but i see some of them not monitoring can check the
+issue and fix" (screenshot: STOCK:INNV 1W, Price Crossing 8.75, Toast, Sound, Email, Unmonitored,
+while the chart showed VAC).
+
+- [x] Find how the Alerts list decides *Unmonitored*: only chart panes in the open tab counted
+- [x] Production, read only: the alerts service evaluates 2 alerts (INNV 1W, ONDS 1W, email on)
+- [x] `chart-alert-email.ts`: the dialog's Send email rule, shared, and `isEvaluatedByAlertsService`
+- [x] `use-chart-alerts.ts`: `monitoredAlertIds` also counts alerts the service evaluates
+- [x] Unit test; e2e: an email alert is *Active* with its chart closed (fails on main); email off,
+  a ratio symbol, and an unreachable account stay *Unmonitored*
+- [x] E2E of the reported flow: create an alert with Send email on, switch the chart to another
+  symbol, the alert stays *Active* (from the save's copy)
+- [x] naming-analyzer review of the new names
+- [ ] Owner decision: should the server also watch alerts with email off (BEAM 1W today)?
+
+## Review
+
+- **The cause.** `monitoredAlertIds` (`use-chart-alerts.ts`) held only alerts that a pane in this
+  tab evaluates, so any alert whose chart was not open read *Unmonitored*, with "Open STOCK:INNV ·
+  1w with this source to monitor it." The alerts service has evaluated every alert with email on
+  since it was deployed, and the list did not know that.
+- **Production state (read only).** The owner's account holds three live unfired alerts: INNV 1W
+  and ONDS 1W with email on, BEAM 1W with email off. Alerts service `/status`: leader, alerts 2,
+  series 2, unconfirmed 0, failed 0, sending configured. `/api/stocks?symbol=INNV&interval=1w`
+  answers `x-candle-confirmed: true`, so the service reads INNV every 15 s.
+- **The fix.** The hook keeps, in state, the ids whose account copy the service evaluates (email
+  on, not paused, price, volume or line conditions, not a ratio or breadth symbol), from each pull
+  and each save. `monitoredAlertIds` is that set plus the panes' set. The rule moved out of the
+  dialog into `features/chart/lib/chart-alert-email.ts`, which the dialog and the hook both use.
+  Expiry, pause and a fired once-only alert keep their own statuses as before.
+- **Still *Unmonitored*, correctly.** BEAM 1W has email off, so only a chart of BEAM 1W evaluates
+  it. Before the first pull, and while the account cannot be reached, only panes count.
+- **What reaches the user with the chart closed.** The email, and the Log entry at the next pull
+  (60 s). Toast and sound come only from a tab whose own claim wins.
+- **Known limit.** *Active* comes from the rule the service applies, not from the service's own
+  state: if the alerts service is down, the row still reads *Active*.
+- **Names.** naming-analyzer review: `serviceEvaluated` → `serviceEvaluatedIds`,
+  `publishServiceEvaluated` → `publishServiceEvaluatedIds`; in tests `closeSource` →
+  `priceCloseSource`, `accountRow` → `createAccountRow`, `createWeeklyStockAlertDefinition` →
+  `createWeeklyAlertDefinition` (it also builds the ratio alert), `email` → `emailEnabled`.
+- **Verification.** `tsc`; `test:chart-alerts` 23, `test:chart-alert-sync` 12,
+  `test:chart-alert-lines` 11, `test:chart-alert-line-matrix`, `test:chart-alert-unsubscribe` 5;
+  Playwright `chart-alerts.spec.ts` 11 of 11. The new e2e test fails on main's hook (INNV reads
+  *Unmonitored*), and fails at "Created with email, Active" with the save path's line removed.
+  Screenshot of the panel: INNV *Active*, BEAM and the ratio alert *Unmonitored* with their hint.
+  Console during that flow: no page errors; three 500s from the harness's unmocked
+  `/api/bybit`. ESLint: no new warnings; it cannot parse any `tests/*.mts` file, because
+  `tsconfig.json` includes only `.ts` and `.tsx` (as on main).

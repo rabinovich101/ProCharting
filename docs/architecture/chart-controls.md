@@ -538,6 +538,14 @@ and delegates mutations to the runtime.
 - Alerts run only while the chart is open with the source loaded. Replay supplies no snapshots,
   so it fires none, and monitoring restarts from a fresh baseline. Truth flips stay in refs; only
   triggers and mutations persist.
+- `monitoredAlertIds` (the Alerts list's *Active* versus *Unmonitored*) holds the live alerts that
+  a pane in this tab evaluates, plus those the alerts service evaluates. The second set is kept in
+  state, from the account's copy of each alert at the last pull or save:
+  `isEvaluatedByAlertsService` in `features/chart/lib/chart-alert-email.ts` (email on, not paused,
+  and `getChartAlertEmailUnavailableReason`, the dialog's Send email rule, is null). Before the
+  first pull, or with no account, only panes count. A trigger the service claims reaches the user
+  by email and in the Log at the next pull. Toast, sound and notifications come only from a tab
+  whose own claim wins.
 - Account sync (`features/chart/lib/chart-alert-sync.ts`, tables from migration 055): the
   localStorage copy stays the working copy, so alerts keep working when the account cannot be
   reached, and a rollback to a release without sync finds every alert. Sync bookkeeping (deletes
@@ -557,8 +565,8 @@ and delegates mutations to the runtime.
   credentials or referrer, subject to CORS (the editor warns). Notification and sound permission
   must be requested in the save gesture, before any await. Email is sent by the alerts service
   ([alerts.md](alerts.md)) to the account's confirmed address; the dialog offers it only when
-  `canEmailChartAlertConditions` holds and the symbol is not a ratio or breadth series, and saving
-  stores email off otherwise. Sync raises the account's trigger state
+  `getChartAlertEmailUnavailableReason` is null (`canEmailChartAlertConditions` holds and the
+  symbol is not a ratio or breadth series), and saving stores email off otherwise. Sync raises the account's trigger state
   (`raise_chart_alert_trigger_state`) where this browser's copy of the same version is ahead, so
   an alert that fired here cannot fire again by email.
 - Unsubscribe: every email links to `/api/alerts/unsubscribe`. GET changes nothing and redirects
