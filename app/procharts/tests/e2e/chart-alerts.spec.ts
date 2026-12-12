@@ -222,6 +222,43 @@ const readStoredAlertState = (page: Page) =>
     };
   }, ALERT_STORAGE_KEY);
 
+/** A once-only Price Crossing 8.75 alert on a weekly chart, as the account stores it. */
+const createWeeklyAlertDefinition = (
+  symbol: string,
+  name: string,
+  emailEnabled: boolean,
+  createdAt: number,
+) => ({
+  version: 1,
+  symbol,
+  exchange: 'Stocks',
+  interval: '1w',
+  currency: 'USD',
+  conditions: [
+    {
+      kind: 'comparison',
+      source: { id: 'price.close', label: 'Price', kind: 'price' },
+      operator: 'crossing',
+      comparator: { kind: 'value', value: 8.75 },
+    },
+  ],
+  trigger: 'once',
+  expiration: 'open-ended',
+  expiresAt: null,
+  schedule: { kind: 'always' },
+  notifications: {
+    browser: false,
+    inApp: true,
+    sound: { enabled: true, cadence: 'once' },
+    webhookUrl: null,
+    email: emailEnabled,
+    alternativeEmail: false,
+  },
+  name,
+  message: '',
+  createdAt,
+});
+
 test.describe('TradingView-style chart alerts', () => {
   test.describe.configure({ timeout: 90_000 });
 
@@ -755,6 +792,164 @@ test.describe('TradingView-style chart alerts', () => {
     );
   });
 
+  test('an alert the alerts service evaluates is Active with its chart closed', async ({
+    page,
+  }) => {
+    // The chart opens on BTCUSDT, so no pane has any of these symbols.
+    const savedAt = Date.now() - 60_000;
+    const createAccountRow = (id: string, symbol: string, name: string, emailEnabled: boolean) => ({
+      id,
+      client_id: `alert:${id}`,
+      definition: createWeeklyAlertDefinition(symbol, name, emailEnabled, savedAt),
+      time_zone: 'UTC',
+      paused: false,
+      client_updated_at: new Date(savedAt).toISOString(),
+      trigger_count: 0,
+      last_triggered_at: null,
+      created_at: new Date(savedAt).toISOString(),
+      deleted_at: null,
+    });
+    const rows = [
+      createAccountRow(
+        '10000000-0000-4000-8000-000000000001',
+        'STOCK:INNV',
+        'INNV with email',
+        true,
+      ),
+      createAccountRow(
+        '10000000-0000-4000-8000-000000000002',
+        'STOCK:BEAM',
+        'BEAM without email',
+        false,
+      ),
+      createAccountRow(
+        '10000000-0000-4000-8000-000000000003',
+        'BTCUSDT/ETHUSDT',
+        'Ratio with email',
+        true,
+      ),
+    ];
+    // Saves are answered but never added to the pull, so only a save can mark a new alert.
+    const savedNames: string[] = [];
+    await signInAsTestUser(page);
+    await installAppMocks(page);
+    await page.route(
+      (url) => url.pathname === '/rest/v1/chart_alerts',
+      async (route) => {
+        const request = route.request();
+        if (request.method() === 'GET') {
+          await route.fulfill({ json: rows });
+          return;
+        }
+        if (request.method() === 'POST') {
+          const body = request.postDataJSON() as unknown;
+          const payload = (Array.isArray(body) ? body[0] : body) as {
+            definition: { name: string };
+          };
+          savedNames.push(payload.definition.name);
+          await route.fulfill({
+            json: [
+              {
+                ...payload,
+                id: '10000000-0000-4000-8000-000000000004',
+                trigger_count: 0,
+                last_triggered_at: null,
+                created_at: new Date().toISOString(),
+              },
+            ],
+            status: 201,
+          });
+          return;
+        }
+        await route.fulfill({ status: 405, body: '' });
+      },
+    );
+    await page.route(
+      (url) => url.pathname === '/rest/v1/chart_alert_events',
+      async (route) => {
+        await route.fulfill({ json: [] });
+      },
+    );
+
+    await page.goto('/');
+    await expect(page.getByRole('button', { name: 'Create alert', exact: true })).toBeVisible({
+      timeout: 60_000,
+    });
+    await openAlertsWidget(page);
+
+    // Email on, price only, a symbol the service can request: the service watches it.
+    await expect(page.getByRole('article', { name: 'INNV with email, Active' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Pause INNV with email' })).toBeEnabled();
+    // Email off: only a chart of the symbol watches it.
+    await expect(
+      page.getByRole('article', { name: 'BEAM without email, Unmonitored' }),
+    ).toContainText('Open STOCK:BEAM · 1w with this source to monitor it.');
+    // Email on, but the service cannot request a ratio series.
+    await expect(
+      page.getByRole('article', { name: 'Ratio with email, Unmonitored' }),
+    ).toBeVisible();
+
+    // The reported flow: create an alert with Send email on, then leave its chart.
+    await page
+      .locator('.chart-topbar')
+      .getByRole('button', { name: 'Create alert', exact: true })
+      .click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Condition 1 operator').selectOption('greater-than');
+    await dialog.getByLabel('Condition 1 comparator value').fill('1000000');
+    await dialog.getByRole('button', { name: /^Notifications/ }).click();
+    await dialog.getByRole('checkbox', { name: /^Send email Sends to your account email/ }).check();
+    await dialog.getByRole('button', { name: 'Apply', exact: true }).click();
+    await openMessageScreen(page);
+    await dialog.getByLabel('Alert name').fill('Created with email');
+    await dialog.getByRole('button', { name: 'Apply', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Create', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect.poll(() => savedNames).toContain('Created with email');
+    await selectCryptoSymbol(page, 'ETHUSDT');
+    await expect(page.getByRole('article', { name: 'Created with email, Active' })).toBeVisible();
+  });
+
+  test('an email alert stays Unmonitored while the account cannot be reached', async ({ page }) => {
+    const savedAt = Date.now() - 60_000;
+    await signInAsTestUser(page);
+    await installAppMocks(page);
+    await page.addInitScript(
+      ({ storageKey, alert }) => {
+        if (window.sessionStorage.getItem('procharting.e2e.email-alert-seeded')) return;
+        window.sessionStorage.setItem('procharting.e2e.email-alert-seeded', 'true');
+        window.localStorage.setItem(
+          storageKey,
+          JSON.stringify({ version: 1, alerts: [alert], logs: [] }),
+        );
+      },
+      {
+        storageKey: ALERT_STORAGE_KEY,
+        alert: {
+          ...createWeeklyAlertDefinition('STOCK:INNV', 'INNV with email', true, savedAt),
+          id: 'alert:local-only',
+          paused: false,
+          updatedAt: savedAt,
+          triggerCount: 0,
+        },
+      },
+    );
+    // No route for /rest/v1/chart_alerts: the dev server answers 404, so the pull fails.
+    const pull = page.waitForResponse((response) =>
+      new URL(response.url()).pathname.endsWith('/rest/v1/chart_alerts'),
+    );
+
+    await page.goto('/');
+    await expect(page.getByRole('button', { name: 'Create alert', exact: true })).toBeVisible({
+      timeout: 60_000,
+    });
+    expect((await pull).ok()).toBe(false);
+    await openAlertsWidget(page);
+    await expect(page.getByRole('article', { name: 'INNV with email, Unmonitored' })).toContainText(
+      'Open STOCK:INNV · 1w with this source to monitor it.',
+    );
+  });
+
   test('the unsubscribe link opens a confirm page, and only its button stops the emails', async ({ page }) => {
     const alertId = '30000000-0000-4000-8000-000000000001';
     const statusLine = page.locator('.auth-recovery-card .auth-dialog-status');
@@ -766,6 +961,12 @@ test.describe('TradingView-style chart alerts', () => {
     });
 
     // The link from the email: GET changes nothing and lands on the confirm page.
+    // Relative, so behind the proxy it stays on the address the email link opened.
+    const redirect = await page.request.get(`/api/alerts/unsubscribe?alert=${alertId}&token=abc`, {
+      maxRedirects: 0,
+    });
+    expect(redirect.status()).toBe(303);
+    expect(redirect.headers().location).toBe(`/alerts/unsubscribe?alert=${alertId}&token=abc`);
     await page.goto(`/api/alerts/unsubscribe?alert=${alertId}&token=abc`);
     await expect(page).toHaveURL(new RegExp(`/alerts/unsubscribe\\?alert=${alertId}&token=abc$`));
     await expect(page.getByRole('heading', { name: 'Stop emails for this alert' })).toBeVisible();

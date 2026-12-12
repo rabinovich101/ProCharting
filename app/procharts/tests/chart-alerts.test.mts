@@ -37,6 +37,10 @@ import {
   type ChartAlertV1,
 } from '../features/chart/lib/chart-alerts.ts';
 import {
+  getChartAlertEmailUnavailableReason,
+  isEvaluatedByAlertsService,
+} from '../features/chart/lib/chart-alert-email.ts';
+import {
   CHART_ALERTS_STORAGE_KEY,
   areChartAlertSourcesCompatible,
   createLiveChartAlertEvaluationFrame,
@@ -805,4 +809,46 @@ test('rejects storage when bounded alert records alone exceed the size limit', (
 
   assert.throws(() => compactChartAlertsStorage(storage), RangeError);
   assert.throws(() => serializeChartAlertsStorage(storage), RangeError);
+});
+
+test('the alerts service evaluates an unpaused email alert it can read, charted or not', () => {
+  const priceCloseSource: ChartAlertSourceV1 = { id: 'price.close', label: 'Price', kind: 'price' };
+  const emailAlert = createAlert({
+    symbol: 'STOCK:INNV',
+    interval: '1w',
+    conditions: [
+      {
+        kind: 'comparison',
+        source: priceCloseSource,
+        operator: 'crossing',
+        comparator: valueComparator(8.75),
+      },
+    ],
+    notifications: { ...notifications, email: true },
+  });
+  const withSource = (source: ChartAlertSourceV1): ChartAlertV1 => ({
+    ...emailAlert,
+    conditions: [
+      { kind: 'comparison', source, operator: 'crossing', comparator: valueComparator(8.75) },
+    ],
+  });
+
+  assert.equal(isEvaluatedByAlertsService(emailAlert), true);
+  assert.equal(isEvaluatedByAlertsService({ ...emailAlert, symbol: 'INDEX:SPX' }), true);
+  // Email off: only a chart pane that has the source evaluates it.
+  assert.equal(isEvaluatedByAlertsService({ ...emailAlert, notifications }), false);
+  assert.equal(isEvaluatedByAlertsService({ ...emailAlert, paused: true }), false);
+  // The service computes no indicator and requests no ratio or breadth series.
+  assert.equal(isEvaluatedByAlertsService(withSource(indicatorSource)), false);
+  assert.equal(isEvaluatedByAlertsService({ ...emailAlert, symbol: 'BTCUSDT/ETHUSDT' }), false);
+  assert.equal(isEvaluatedByAlertsService({ ...emailAlert, symbol: 'INDEX:S5FI' }), false);
+  assert.equal(getChartAlertEmailUnavailableReason(emailAlert), null);
+  assert.equal(
+    getChartAlertEmailUnavailableReason({ ...emailAlert, symbol: 'INDEX:S5FI' }),
+    'Email is not available for ratio and market breadth charts.',
+  );
+  assert.equal(
+    getChartAlertEmailUnavailableReason(withSource(indicatorSource)),
+    'Email works for price, volume and drawn-line conditions. This alert reads an indicator.',
+  );
 });

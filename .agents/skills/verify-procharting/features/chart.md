@@ -590,10 +590,17 @@ when the account cannot be reached.
   entry carries that id; a claim that returns `null` fires nothing and adds no Log entry; a newly
   created alert is upserted with its browser id as `client_id` and a `time_zone`, and fires only
   after that save; Delete sends a PATCH with `deleted_at`.
+- **Monitored status:** with no pane charting it, an account alert with email on, price, volume
+  or line conditions and a symbol the alerts service can request reads *Active* (`article` named
+  `<name>, Active`, Pause enabled); with email off, or on a ratio or breadth symbol, it reads
+  *Unmonitored* with "Open `<symbol>` · `<interval>` with this source to monitor it."; with the
+  account unreachable an email alert stays *Unmonitored* (`-g "alerts service evaluates|cannot be
+  reached"`). The rule itself is `test:chart-alerts` ("the alerts service evaluates...").
 - **Email row:** Notifications → *Send email* is a checkable row for a price or volume alert
   (the Notifications summary then reads `Email`); with an indicator source it reads *Send email
   — unavailable* with its reason, disabled and unchecked (`-g "Send email"`).
-- **Unsubscribe:** `GET /api/alerts/unsubscribe?alert=<uuid>&token=<t>` lands on
+- **Unsubscribe:** `GET /api/alerts/unsubscribe?alert=<uuid>&token=<t>` answers 303 with a
+  relative `Location` (behind the proxy the app's own origin is `0.0.0.0:3000`) and lands on
   `/alerts/unsubscribe` without a POST; *Stop emails* POSTs once; on the dev server, which has no
   `ALERTS_UNSUBSCRIBE_SECRET`, the card's status line reads "Unsubscribing is not available right
   now." in the error tone; a mocked 200 shows the success tone and only *Return to market desk*
