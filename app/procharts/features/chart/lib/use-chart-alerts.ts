@@ -18,6 +18,7 @@ import {
   type ChartAlertAccountSnapshot,
 } from './chart-alert-sync.ts';
 import type { BarTime } from './bar-index.ts';
+import { isEvaluatedByAlertsService } from './chart-alert-email.ts';
 import { getChartAlertLineValueAtBar, getChartAlertLineValueKey } from './chart-alert-lines.ts';
 
 import {
@@ -57,6 +58,7 @@ const STORAGE_TRANSACTION_RETRY_MS = 50;
 const STORAGE_TRANSACTION_TIMEOUT_MS = 10_000;
 const CHART_ALERT_STORAGE_ERROR =
   'Chart alert changes could not be saved in this browser. Check site storage access and try again.';
+const NO_ALERT_IDS: ReadonlySet<string> = new Set();
 
 type AlertCandleSnapshot = NonNullable<ChartAlertPlaceholderContext['candle']>;
 type BrowserNotificationPermission = NotificationPermission | 'unsupported';
@@ -124,6 +126,10 @@ export interface ChartAlertsRuntime {
   readonly logs: readonly ChartAlertLogEntry[];
   readonly toast: ChartAlertToast | null;
   readonly hydrated: boolean;
+  /**
+   * Live alerts something evaluates now: a chart pane in this tab that has their source, or the
+   * alerts service, which reads the account's copy of every alert with email on.
+   */
   readonly monitoredAlertIds: ReadonlySet<string>;
   readonly persistenceError: string | null;
   readonly browserNotificationPermission: BrowserNotificationPermission;
@@ -541,6 +547,12 @@ export const useChartAlerts = (
   const [hydrated, setHydrated] = useState(false);
   const [hydratedUserId, setHydratedUserId] = useState<string | null>(null);
   const [persistenceError, setPersistenceError] = useState<string | null>(null);
+  /**
+   * Alerts whose account copy the alerts service evaluates, as of the last pull or save. State,
+   * not a ref: a chart with no ticks (a stock on a weekend) re-renders nothing else.
+   */
+  const [serviceEvaluatedAlertIds, setServiceEvaluatedAlertIds] =
+    useState<ReadonlySet<string>>(NO_ALERT_IDS);
   const [browserNotificationPermission, setBrowserNotificationPermission] =
     useState<BrowserNotificationPermission>('unsupported');
 
@@ -779,6 +791,21 @@ export const useChartAlerts = (
 
     serverIdsRef.current = merge.serverIds;
     claimLostRef.current.clear();
+    // The alerts service reads the account's copy of each alert, so that copy decides.
+    const serviceEvaluated = new Set(
+      snapshot.alerts.flatMap((entry) =>
+        entry.alert && isEvaluatedByAlertsService(entry.alert) ? [entry.clientId] : [],
+      ),
+    );
+    const publishServiceEvaluated = () => {
+      const next: ReadonlySet<string> = new Set(serviceEvaluated);
+      setServiceEvaluatedAlertIds((current) =>
+        current.size === next.size && [...next].every((alertId) => current.has(alertId))
+          ? current
+          : next,
+      );
+    };
+    publishServiceEvaluated();
     const merged = new Set(merge.alerts.map((alert) => alert.id));
     for (const alertId of awaitingPushRef.current) {
       if (!merged.has(alertId)) awaitingPushRef.current.delete(alertId);
@@ -809,6 +836,12 @@ export const useChartAlerts = (
           // A new account row starts unfired; an alert that already fired here must not be able
           // to fire again from the account (the alerts service reads its trigger state).
           if (saved.alert && isTriggerStateAhead(alert, saved.alert)) toRaise.push(alert);
+          if (saved.alert && isEvaluatedByAlertsService(saved.alert)) {
+            serviceEvaluated.add(saved.clientId);
+          } else {
+            serviceEvaluated.delete(saved.clientId);
+          }
+          publishServiceEvaluated();
         }
         if (awaitingPushRef.current.delete(alert.id)) requestEvaluation();
       }
@@ -1084,6 +1117,7 @@ export const useChartAlerts = (
     clearToastQueue();
     setAlerts(emptyStorage.alerts);
     setLogs(emptyStorage.logs);
+    setServiceEvaluatedAlertIds(NO_ALERT_IDS);
     setPersistenceError(null);
     setHydratedUserId(null);
     setHydrated(false);
@@ -1193,13 +1227,17 @@ export const useChartAlerts = (
       ) {
         continue;
       }
+      if (serviceEvaluatedAlertIds.has(alert.id)) {
+        monitored.add(alert.id);
+        continue;
+      }
       const snapshot = snapshotsByKey.get(getSnapshotKey(alert.symbol, alert.interval));
       if (snapshot && resolveChartAlertRuntimeSnapshot(alert, snapshot)) {
         monitored.add(alert.id);
       }
     }
     return monitored;
-  }, [alerts, runtimeHydrated, snapshotsByKey]);
+  }, [alerts, runtimeHydrated, serviceEvaluatedAlertIds, snapshotsByKey]);
 
   useEffect(() => {
     const generation = runtimeGenerationRef.current;

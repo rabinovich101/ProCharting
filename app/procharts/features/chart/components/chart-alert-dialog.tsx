@@ -8,7 +8,6 @@ import {
   CHART_ALERT_MAX_CONDITIONS,
   CHART_ALERT_OPERATOR_OPTIONS,
   buildDefaultChartAlertName,
-  canEmailChartAlertConditions,
   createDefaultChartAlertDraft,
   formatChartAlertConditions,
   formatChartAlertNotificationSummary,
@@ -25,25 +24,13 @@ import {
   type ChartAlertTrigger,
   type ChartAlertWeekday,
 } from '@/features/chart/lib/chart-alerts';
+import { getChartAlertEmailUnavailableReason } from '@/features/chart/lib/chart-alert-email';
 import { getChartAlertLineValueKey } from '@/features/chart/lib/chart-alert-lines';
 import type { DrawingAlertLineOption } from '@/features/chart/lib/drawing-alert-lines';
-import { getSymbolVenue, isDerivedVenue } from '@/features/chart/lib/symbol-venue';
 import { useDismissLayer } from '@/lib/useDismissLayer';
 
 const VALUE_COMPARATOR = '$value';
 const NO_LINES: readonly DrawingAlertLineOption[] = [];
-
-/** Why email cannot be sent for this alert, or null when it can (services/alerts' limits). */
-const getEmailUnavailableReason = (
-  draft: Pick<ChartAlertDraft, 'symbol' | 'conditions'>,
-): string | null => {
-  if (isDerivedVenue(getSymbolVenue(draft.symbol))) {
-    return 'Email is not available for ratio and market breadth charts.';
-  }
-  return canEmailChartAlertConditions(draft.conditions)
-    ? null
-    : 'Email works for price, volume and drawn-line conditions. This alert reads an indicator.';
-};
 const DEFAULT_INTERVAL = '1D';
 const ONE_DAY_MS = 24 * 60 * 60 * 1_000;
 
@@ -721,7 +708,7 @@ export function ChartAlertDialog({
     () => mergeConditionSources(sources, draft.conditions),
     [draft.conditions, sources],
   );
-  const emailUnavailableReason = getEmailUnavailableReason(draft);
+  const emailUnavailableReason = getChartAlertEmailUnavailableReason(draft);
 
   const closeDialog = () => {
     if (!isSaving) onClose();
@@ -951,7 +938,7 @@ export function ChartAlertDialog({
         ...draft.notifications,
         webhookUrl: draft.notifications.webhookUrl?.trim() || null,
         // The server cannot evaluate this alert, so it would never send the email.
-        email: draft.notifications.email && getEmailUnavailableReason(draft) === null,
+        email: draft.notifications.email && getChartAlertEmailUnavailableReason(draft) === null,
       },
     };
     setError(null);

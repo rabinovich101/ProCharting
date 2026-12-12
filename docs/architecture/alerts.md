@@ -18,9 +18,11 @@ account sync are in [chart-controls.md](chart-controls.md#chart-alerts); the tab
 
 - Reads live, unpaused alerts with `email_enabled` and no `email_unsubscribed_at`.
 - Only price (`price.close`), volume (`volume`) and drawn lines, by
-  `canEmailChartAlertConditions` in `chart-alerts.ts`, which the dialog uses too: an alert that
-  reads an indicator line, as a source or as a comparator, is skipped whole. Ratio expressions
-  and market breadth series are skipped.
+  `canEmailChartAlertConditions` in `chart-alerts.ts`, which the app uses too
+  (`features/chart/lib/chart-alert-email.ts`: the dialog's Send email row, and the Alerts list,
+  which shows an alert this service evaluates as *Active* while no chart of it is open): an alert
+  that reads an indicator line, as a source or as a comparator, is skipped whole. Ratio
+  expressions and market breadth series are skipped.
 - Drawn lines (`src/bar-history.ts`, plan `docs/plans/line-alerts.md`): a line's price on a bar
   depends on how many bars lie between its points, and on a stock nights and weekends are not
   bars. For each series a line alert reads, the service keeps the bar times from the line's
