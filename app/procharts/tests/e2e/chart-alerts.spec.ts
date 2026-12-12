@@ -223,10 +223,10 @@ const readStoredAlertState = (page: Page) =>
   }, ALERT_STORAGE_KEY);
 
 /** A once-only Price Crossing 8.75 alert on a weekly chart, as the account stores it. */
-const createWeeklyStockAlertDefinition = (
+const createWeeklyAlertDefinition = (
   symbol: string,
   name: string,
-  email: boolean,
+  emailEnabled: boolean,
   createdAt: number,
 ) => ({
   version: 1,
@@ -251,7 +251,7 @@ const createWeeklyStockAlertDefinition = (
     inApp: true,
     sound: { enabled: true, cadence: 'once' },
     webhookUrl: null,
-    email,
+    email: emailEnabled,
     alternativeEmail: false,
   },
   name,
@@ -792,13 +792,15 @@ test.describe('TradingView-style chart alerts', () => {
     );
   });
 
-  test('an alert the alerts service evaluates is Active with its chart closed', async ({ page }) => {
+  test('an alert the alerts service evaluates is Active with its chart closed', async ({
+    page,
+  }) => {
     // The chart opens on BTCUSDT, so no pane has any of these symbols.
     const savedAt = Date.now() - 60_000;
-    const accountRow = (id: string, symbol: string, name: string, email: boolean) => ({
+    const createAccountRow = (id: string, symbol: string, name: string, emailEnabled: boolean) => ({
       id,
       client_id: `alert:${id}`,
-      definition: createWeeklyStockAlertDefinition(symbol, name, email, savedAt),
+      definition: createWeeklyAlertDefinition(symbol, name, emailEnabled, savedAt),
       time_zone: 'UTC',
       paused: false,
       client_updated_at: new Date(savedAt).toISOString(),
@@ -808,17 +810,55 @@ test.describe('TradingView-style chart alerts', () => {
       deleted_at: null,
     });
     const rows = [
-      accountRow('10000000-0000-4000-8000-000000000001', 'STOCK:INNV', 'INNV with email', true),
-      accountRow('10000000-0000-4000-8000-000000000002', 'STOCK:BEAM', 'BEAM without email', false),
-      accountRow('10000000-0000-4000-8000-000000000003', 'BTCUSDT/ETHUSDT', 'Ratio with email', true),
+      createAccountRow(
+        '10000000-0000-4000-8000-000000000001',
+        'STOCK:INNV',
+        'INNV with email',
+        true,
+      ),
+      createAccountRow(
+        '10000000-0000-4000-8000-000000000002',
+        'STOCK:BEAM',
+        'BEAM without email',
+        false,
+      ),
+      createAccountRow(
+        '10000000-0000-4000-8000-000000000003',
+        'BTCUSDT/ETHUSDT',
+        'Ratio with email',
+        true,
+      ),
     ];
+    // Saves are answered but never added to the pull, so only a save can mark a new alert.
+    const savedNames: string[] = [];
     await signInAsTestUser(page);
     await installAppMocks(page);
     await page.route(
       (url) => url.pathname === '/rest/v1/chart_alerts',
       async (route) => {
-        if (route.request().method() === 'GET') {
+        const request = route.request();
+        if (request.method() === 'GET') {
           await route.fulfill({ json: rows });
+          return;
+        }
+        if (request.method() === 'POST') {
+          const body = request.postDataJSON() as unknown;
+          const payload = (Array.isArray(body) ? body[0] : body) as {
+            definition: { name: string };
+          };
+          savedNames.push(payload.definition.name);
+          await route.fulfill({
+            json: [
+              {
+                ...payload,
+                id: '10000000-0000-4000-8000-000000000004',
+                trigger_count: 0,
+                last_triggered_at: null,
+                created_at: new Date().toISOString(),
+              },
+            ],
+            status: 201,
+          });
           return;
         }
         await route.fulfill({ status: 405, body: '' });
@@ -841,11 +881,33 @@ test.describe('TradingView-style chart alerts', () => {
     await expect(page.getByRole('article', { name: 'INNV with email, Active' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Pause INNV with email' })).toBeEnabled();
     // Email off: only a chart of the symbol watches it.
-    await expect(page.getByRole('article', { name: 'BEAM without email, Unmonitored' })).toContainText(
-      'Open STOCK:BEAM · 1w with this source to monitor it.',
-    );
+    await expect(
+      page.getByRole('article', { name: 'BEAM without email, Unmonitored' }),
+    ).toContainText('Open STOCK:BEAM · 1w with this source to monitor it.');
     // Email on, but the service cannot request a ratio series.
-    await expect(page.getByRole('article', { name: 'Ratio with email, Unmonitored' })).toBeVisible();
+    await expect(
+      page.getByRole('article', { name: 'Ratio with email, Unmonitored' }),
+    ).toBeVisible();
+
+    // The reported flow: create an alert with Send email on, then leave its chart.
+    await page
+      .locator('.chart-topbar')
+      .getByRole('button', { name: 'Create alert', exact: true })
+      .click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Condition 1 operator').selectOption('greater-than');
+    await dialog.getByLabel('Condition 1 comparator value').fill('1000000');
+    await dialog.getByRole('button', { name: /^Notifications/ }).click();
+    await dialog.getByRole('checkbox', { name: /^Send email Sends to your account email/ }).check();
+    await dialog.getByRole('button', { name: 'Apply', exact: true }).click();
+    await openMessageScreen(page);
+    await dialog.getByLabel('Alert name').fill('Created with email');
+    await dialog.getByRole('button', { name: 'Apply', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Create', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect.poll(() => savedNames).toContain('Created with email');
+    await selectCryptoSymbol(page, 'ETHUSDT');
+    await expect(page.getByRole('article', { name: 'Created with email, Active' })).toBeVisible();
   });
 
   test('an email alert stays Unmonitored while the account cannot be reached', async ({ page }) => {
@@ -864,7 +926,7 @@ test.describe('TradingView-style chart alerts', () => {
       {
         storageKey: ALERT_STORAGE_KEY,
         alert: {
-          ...createWeeklyStockAlertDefinition('STOCK:INNV', 'INNV with email', true, savedAt),
+          ...createWeeklyAlertDefinition('STOCK:INNV', 'INNV with email', true, savedAt),
           id: 'alert:local-only',
           paused: false,
           updatedAt: savedAt,

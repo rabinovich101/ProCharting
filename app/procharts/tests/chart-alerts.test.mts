@@ -812,14 +812,14 @@ test('rejects storage when bounded alert records alone exceed the size limit', (
 });
 
 test('the alerts service evaluates an unpaused email alert it can read, charted or not', () => {
-  const closeSource: ChartAlertSourceV1 = { id: 'price.close', label: 'Price', kind: 'price' };
+  const priceCloseSource: ChartAlertSourceV1 = { id: 'price.close', label: 'Price', kind: 'price' };
   const emailAlert = createAlert({
     symbol: 'STOCK:INNV',
     interval: '1w',
     conditions: [
       {
         kind: 'comparison',
-        source: closeSource,
+        source: priceCloseSource,
         operator: 'crossing',
         comparator: valueComparator(8.75),
       },

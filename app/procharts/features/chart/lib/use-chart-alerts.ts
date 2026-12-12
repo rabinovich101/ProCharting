@@ -792,20 +792,20 @@ export const useChartAlerts = (
     serverIdsRef.current = merge.serverIds;
     claimLostRef.current.clear();
     // The alerts service reads the account's copy of each alert, so that copy decides.
-    const serviceEvaluated = new Set(
+    const serviceEvaluatedIds = new Set(
       snapshot.alerts.flatMap((entry) =>
         entry.alert && isEvaluatedByAlertsService(entry.alert) ? [entry.clientId] : [],
       ),
     );
-    const publishServiceEvaluated = () => {
-      const next: ReadonlySet<string> = new Set(serviceEvaluated);
+    const publishServiceEvaluatedIds = () => {
+      const next: ReadonlySet<string> = new Set(serviceEvaluatedIds);
       setServiceEvaluatedAlertIds((current) =>
         current.size === next.size && [...next].every((alertId) => current.has(alertId))
           ? current
           : next,
       );
     };
-    publishServiceEvaluated();
+    publishServiceEvaluatedIds();
     const merged = new Set(merge.alerts.map((alert) => alert.id));
     for (const alertId of awaitingPushRef.current) {
       if (!merged.has(alertId)) awaitingPushRef.current.delete(alertId);
@@ -837,11 +837,11 @@ export const useChartAlerts = (
           // to fire again from the account (the alerts service reads its trigger state).
           if (saved.alert && isTriggerStateAhead(alert, saved.alert)) toRaise.push(alert);
           if (saved.alert && isEvaluatedByAlertsService(saved.alert)) {
-            serviceEvaluated.add(saved.clientId);
+            serviceEvaluatedIds.add(saved.clientId);
           } else {
-            serviceEvaluated.delete(saved.clientId);
+            serviceEvaluatedIds.delete(saved.clientId);
           }
-          publishServiceEvaluated();
+          publishServiceEvaluatedIds();
         }
         if (awaitingPushRef.current.delete(alert.id)) requestEvaluation();
       }
