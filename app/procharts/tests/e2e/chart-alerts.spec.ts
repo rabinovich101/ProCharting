@@ -1104,7 +1104,7 @@ test.describe('TradingView-style chart alerts', () => {
       : secondPage;
     const toast = announcing.getByRole('status').filter({ hasText: 'BEAM toast and sound' });
     await expect(toast).toContainText('STOCK:BEAM crossed 8.75');
-    expect(await soundsPlayed()).toBe(1);
+    await expect.poll(soundsPlayed).toBe(1);
     await toast.getByRole('button', { name: 'Dismiss BEAM toast and sound alert' }).click();
 
     // Full syncs in both tabs bring the same event again: nothing is announced twice.

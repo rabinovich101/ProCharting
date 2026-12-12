@@ -567,8 +567,9 @@ and delegates mutations to the runtime.
   and the newest 500 events on load, every 60 s, on focus and online, after each mutation and a
   refused claim, and when the newest-event check finds an event its log lacks;
   merges under the storage lock (last write wins on the alert's `updatedAt`; on a tie the later
-  trigger state of the two); then sends pending tombstones and upserts one row per request
-  (`PT409` refusals stay local). The first pull imports alerts saved before sync existed.
+  trigger state of the two); then sends trigger-state raises, pending tombstones and upserts, one
+  row per request (`PT409` refusals stay local). The first pull imports alerts saved before sync
+  existed.
 - Triggers of an alert the account holds go through `claim_chart_alert_trigger`: it fires only
   when the account returns an event id (the Log entry takes that id); a `null` claim fires
   nothing and the alert is skipped until the next pull adopts the account's trigger state. While
@@ -584,7 +585,8 @@ and delegates mutations to the runtime.
   symbol is not a ratio or breadth series), and saving stores email off otherwise. Sync raises the account's trigger state
   (`raise_chart_alert_trigger_state`) where this browser's copy of the same version is ahead, so
   an alert that fired here cannot fire again from the account: the alerts service's first pass of
-  a version fires nothing, and the raise follows the save in the same sync.
+  a version fires nothing, each raise is the request right after its own save, and raises of
+  versions the sync does not save go before its tombstones and saves.
 - Unsubscribe: every email links to `/api/alerts/unsubscribe`. GET changes nothing and redirects
   to `/alerts/unsubscribe` (an instance of the account recovery page); its button, or a mail
   client's one-click POST, checks the token (`lib/chart-alert-unsubscribe.ts`) and calls

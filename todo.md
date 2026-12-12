@@ -118,6 +118,9 @@ needs production access or a live session to confirm.
 - [ ] Drop `chart_alerts_email_live_idx` (migration 055): the alerts service no longer filters on
   `email_enabled`, and nothing else reads that partial index (the sender joins by id). Source: same
   entry.
+- [ ] Chart alerts: a claim that times out in the browser but lands in the account fires twice
+  there: the browser fires alone (a `log:` entry), and the next pull announces the account's event
+  as a trigger recorded elsewhere (before, only a second Log row). Source: same entry.
 
 ### Market data: stored history and repairs
 
@@ -23200,6 +23203,10 @@ when the server fires it.
   from the second pass (15 s later), when the raise has long landed. The new Postgres case fails
   without the rule ("an imported Once alert that already fired..."). An open chart still fires a
   level alert the moment it is saved, as before.
+- **Raise right after its save.** The sync used to raise only after every save of the pass, and a
+  save that failed skipped every raise, so a first import of many alerts could leave more than a
+  pass between a save and its raise. Each raise is now the request right after its own save, and
+  raises of versions the sync does not save go before its tombstones and saves.
 - **Left open (Open items).** If the save lands and the raise fails, the account's copy stays
   unfired until the next pull retries the raise; the fix is one RPC that saves and raises.
   `chart_alerts_email_live_idx` is now unused.
@@ -23233,8 +23240,11 @@ when the server fires it.
   Postgres test 8 of 8 on a throwaway PostgreSQL 15 (migrations 055 and 059), `npm run build`.
   App: `tsc`; `test:chart-alerts` 23, `test:chart-alert-sync` 13, `test:chart-alert-lines` 11,
   `test:chart-alert-line-matrix` (1,970 combinations), `test:chart-alert-unsubscribe` 5; Playwright
-  `chart-alerts.spec.ts` 12 of 12. The new e2e test fails with the announcement removed, with the
-  15 s check slowed to hours (no toast within 30 s), and with the "new to this log" rule removed
-  (both tabs announce the event again after forced syncs: 2 toasts). Screenshots from that test:
+  `chart-alerts.spec.ts` 12 of 12 on the final tree (one earlier run, right after the dialog and
+  hook files changed, timed out at the first test's first dialog open on the recompiling dev
+  server; it passed in the runs before and after). The new e2e test fails with the announcement
+  removed, with the 15 s check slowed to hours (no toast within 30 s), and with the "new to this
+  log" rule removed (both tabs announce the event again after forced syncs: 2 toasts).
+  Screenshots from that test:
   BEAM 1W, email off, reads *Active* with the chart on BTCUSDT; the toast "BEAM toast and sound /
   STOCK:BEAM crossed 8.75" after the server event. ESLint: no new warnings.

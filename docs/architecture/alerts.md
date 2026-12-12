@@ -48,9 +48,9 @@ account sync are in [chart-controls.md](chart-controls.md#chart-alerts); the tab
   Greater Than that already holds: a crossing during downtime is not sent, and a browser that
   saves a version it already fired (an imported alert, or one fired while the account could not
   be reached) raises the account's trigger state (`raise_chart_alert_trigger_state`, migration
-  059) in the same sync, before the second pass. A save whose raise fails stays unfired in the
-  account until the next pull retries the raise (todo.md, Open items). A pass without a fresh bar
-  keeps the previous value.
+  059) in the request right after that save, well before the second pass. A save whose raise
+  fails stays unfired in the account until the next pull retries the raise (todo.md, Open items).
+  A pass without a fresh bar keeps the previous value.
 - Weekly schedules use the alert's stored `time_zone`.
 - Triggers go through `claim_chart_alert_trigger` with no user id (logged as `server`), the same
   function the browser calls, so a trigger is recorded once whoever sees it first.

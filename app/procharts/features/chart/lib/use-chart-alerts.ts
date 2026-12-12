@@ -842,6 +842,15 @@ export const useChartAlerts = (
     if (wasPending) requestEvaluation();
 
     try {
+      // Raises come first and each save's raise right after it: the alerts service reads the
+      // account's trigger state, and its second pass of a version (15 s on) could fire an alert
+      // that already fired here.
+      for (const alert of merge.toRaise) {
+        const serverId = serverIdsRef.current.get(alert.id);
+        if (!serverId) continue;
+        await raiseChartAlertTriggerState(client, serverId, alert);
+        if (!isCurrent()) return;
+      }
       for (const clientId of merge.toTombstone) {
         const deletedAt = readChartAlertSyncState(syncUserId).pendingDeletes[clientId];
         if (deletedAt === undefined) continue;
@@ -852,7 +861,6 @@ export const useChartAlerts = (
         writeChartAlertSyncState(syncUserId, { pendingDeletes });
         serverIdsRef.current.delete(clientId);
       }
-      const toRaise = [...merge.toRaise];
       for (const alert of merge.toPush) {
         const saved = await pushChartAlert(client, syncUserId, alert);
         if (!isCurrent()) return;
@@ -861,8 +869,11 @@ export const useChartAlerts = (
         if (saved) {
           serverIdsRef.current.set(saved.clientId, saved.serverId);
           // A new account row starts unfired; an alert that already fired here must not be able
-          // to fire again from the account (the alerts service reads its trigger state).
-          if (saved.alert && isTriggerStateAhead(alert, saved.alert)) toRaise.push(alert);
+          // to fire again from the account.
+          if (saved.alert && isTriggerStateAhead(alert, saved.alert)) {
+            await raiseChartAlertTriggerState(client, saved.serverId, alert);
+            if (!isCurrent()) return;
+          }
           if (saved.alert && isEvaluatedByAlertsService(saved.alert)) {
             serviceEvaluatedIds.add(saved.clientId);
           } else {
@@ -871,12 +882,6 @@ export const useChartAlerts = (
           publishServiceEvaluatedIds();
         }
         if (awaitingPushRef.current.delete(alert.id)) requestEvaluation();
-      }
-      for (const alert of toRaise) {
-        const serverId = serverIdsRef.current.get(alert.id);
-        if (!serverId) continue;
-        await raiseChartAlertTriggerState(client, serverId, alert);
-        if (!isCurrent()) return;
       }
     } catch {
       goOffline();
