@@ -1,6 +1,7 @@
 # Alerts service (`services/alerts`)
 
-Server-side evaluation of chart alerts that have email on, and the email sender. Deployed on
+Server-side evaluation of every account chart alert it can read, chart open or not, and the
+email sender. Deployed on
 VM 102 by `scripts/deploy-alerts.sh`; setup and checks: `docs/runbooks/alerts-email.md`. The browser runtime and
 account sync are in [chart-controls.md](chart-controls.md#chart-alerts); the tables are in
 [accounts-and-auth.md](accounts-and-auth.md#schema-and-rls).
@@ -16,7 +17,10 @@ account sync are in [chart-controls.md](chart-controls.md#chart-alerts); the tab
 
 ## Evaluation (`src/evaluate.ts`, `src/sources.ts`, `src/venues.ts`)
 
-- Reads live, unpaused alerts with `email_enabled` and no `email_unsubscribed_at`.
+- Reads every live, unpaused alert, email on or off. The claim queues an email only for an alert
+  with email on and not unsubscribed; an open tab of the account announces a trigger the service
+  records (toast, sound, browser notification) after its next pull, and posts no webhook
+  ([chart-controls.md](chart-controls.md#chart-alerts)).
 - Only price (`price.close`), volume (`volume`) and drawn lines, by
   `canEmailChartAlertConditions` in `chart-alerts.ts`, which the app uses too
   (`features/chart/lib/chart-alert-email.ts`: the dialog's Send email row, and the Alerts list,
@@ -39,8 +43,14 @@ account sync are in [chart-controls.md](chart-controls.md#chart-alerts); the tab
 - The rules are the browser's: `app/procharts/features/chart/lib/chart-alerts.ts`, imported by
   relative path, so that file may import only files of its own folder, by relative path
   (`chart-alert-lines.ts`, `bar-index.ts`, `timeframes.ts`), and each one is copied in the
-  Dockerfile. The previous value is what this process saw on its last pass, so the first pass after a start or an edit cannot cross; a crossing
-  during downtime is not sent. A pass without a fresh bar keeps the previous value.
+  Dockerfile. The previous value is what this process saw on its last pass. The first pass of an
+  alert version (after a start or an edit) only records its values and fires nothing, not even a
+  Greater Than that already holds: a crossing during downtime is not sent, and a browser that
+  saves a version it already fired (an imported alert, or one fired while the account could not
+  be reached) raises the account's trigger state (`raise_chart_alert_trigger_state`, migration
+  059) in the same sync, before the second pass. A save whose raise fails stays unfired in the
+  account until the next pull retries the raise (todo.md, Open items). A pass without a fresh bar
+  keeps the previous value.
 - Weekly schedules use the alert's stored `time_zone`.
 - Triggers go through `claim_chart_alert_trigger` with no user id (logged as `server`), the same
   function the browser calls, so a trigger is recorded once whoever sees it first.
@@ -87,5 +97,7 @@ account sync are in [chart-controls.md](chart-controls.md#chart-alerts); the tab
 - `tests/units.test.mts`; `tests/lines.test.mts` (history paging, cap, gaps, a line priced on
   paged bars equals the whole series, a full pass that fires a line alert); the app's
   `test:chart-alert-line-matrix` also runs `AlertEvaluator` over every line-alert combination;
-  `tests/postgres.test.mts` runs migration 055 on PostgreSQL 15
-  (`ALERTS_TEST_DATABASE_URL`). CI job `alerts`.
+  `tests/postgres.test.mts` runs migrations 055 and 059 on PostgreSQL 15
+  (`ALERTS_TEST_DATABASE_URL`): an alert with email off is claimed with no email queued, and an
+  imported Once alert that already fired is raised before the second pass and never claimed. CI
+  job `alerts`.

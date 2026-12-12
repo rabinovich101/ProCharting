@@ -28,7 +28,8 @@ export const getChartAlertEmailUnavailableReason = (
 
 /**
  * Whether services/alerts evaluates this copy of an alert, whether or not a chart shows its
- * symbol. Pass the account's copy: that is the one the service reads.
+ * symbol: every unpaused alert it can read, email on or off (the rule that offers Send email).
+ * Pass the account's copy: that is the one the service reads.
  */
 export const isEvaluatedByAlertsService = (alert: ChartAlert): boolean =>
-  alert.notifications.email && !alert.paused && getChartAlertEmailUnavailableReason(alert) === null;
+  !alert.paused && getChartAlertEmailUnavailableReason(alert) === null;

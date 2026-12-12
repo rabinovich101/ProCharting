@@ -103,6 +103,21 @@ needs production access or a live session to confirm.
   with no 20:00:01Z twin; if the twin remains, find why repair-daily skips CCRN. Source: FONR / CCRN
   / ZEUS: why a stale tail is served `confirmed: true` (2026-09-19), old log L10986. (unconfirmed:
   production check)
+- [ ] Chart alerts: save and raise in one step. A browser's save reaches the account unfired (055
+  resets trigger state) and the raise (`raise_chart_alert_trigger_state`, 059) is a second request.
+  If that request fails, the account's copy of an alert that already fired in the browser stays
+  unfired until the next pull retries the raise, and the alerts service, which now reads every
+  alert, can fire it meanwhile (its first pass of a version fires nothing, so only a failed raise
+  is exposed). Fix: one RPC that upserts and raises in one transaction. Source: Alerts service
+  watches every alert (2026-12-12).
+- [ ] Chart alerts: a webhook for a trigger the alerts service records. Webhooks stay browser-only
+  (SSRF) and go out only from the browser whose own claim recorded the trigger, so a trigger the
+  service records first posts none; with the service watching every alert, an open chart loses
+  that race now and then. Options: a per-event webhook claim (one browser posts, once across
+  devices), or server-side posting with SSRF guards. Source: same entry.
+- [ ] Drop `chart_alerts_email_live_idx` (migration 055): the alerts service no longer filters on
+  `email_enabled`, and nothing else reads that partial index (the sender joins by id). Source: same
+  entry.
 
 ### Market data: stored history and repairs
 
@@ -23110,7 +23125,8 @@ while the chart showed VAC).
 - [x] E2E of the reported flow: create an alert with Send email on, switch the chart to another
   symbol, the alert stays *Active* (from the save's copy)
 - [x] naming-analyzer review of the new names
-- [ ] Owner decision: should the server also watch alerts with email off (BEAM 1W today)?
+- [x] Owner decision: should the server also watch alerts with email off (BEAM 1W today)? Yes:
+  "Alerts service watches every alert; open tabs announce what it records (2026-12-12)"
 
 ## Review
 
@@ -23145,3 +23161,80 @@ while the chart showed VAC).
   Console during that flow: no page errors; three 500s from the harness's unmocked
   `/api/bybit`. ESLint: no new warnings; it cannot parse any `tests/*.mts` file, because
   `tsconfig.json` includes only `.ts` and `.tsx` (as on main).
+
+# Alerts service watches every alert; open tabs announce what it records (2026-12-12)
+
+Request (the owner's product call, from the session that fixed the *Unmonitored* label in #818):
+make `services/alerts` evaluate every live, unpaused chart alert it can read, not only alerts
+with email on, so an alert with only Toast and Sound (the owner's `STOCK:BEAM` 1W Price Crossing)
+is watched with its chart closed, as on TradingView, and an open tab plays its toast and sound
+when the server fires it.
+
+- [x] Check first: can a Once alert imported with a fired state fire again server-side?
+- [x] Service: the first pass of an alert version records its values and fires nothing
+- [x] Service: read every live, unpaused alert; `AlertRow`, `WatchedAlert`, `loadWatchedAlerts`,
+  `parseAlertRow`; the `ALERTS_MAX_SERIES` cap and its `series_cap_reached` log unchanged
+- [x] Postgres test: an email-off alert is claimed with no email queued; an imported fired Once
+  alert is raised before the second pass and never claimed (fails without the first-pass rule)
+- [x] Line-alert matrix: the server's expected answer starts one bar later
+- [x] Browser: `isEvaluatedByAlertsService` drops the email condition (*Active* with email off)
+- [x] Browser: a pull announces triggers recorded elsewhere, once across tabs, at most 2 min old
+- [x] Browser: a 15 s newest-event check between the 60 s syncs
+- [x] Webhook decision; the dialog's Webhook row says when it is sent
+- [x] E2E: announced once across two tabs with its sound, by the 15 s check; an older event is
+  not announced; an email-off alert with its chart closed reads *Active*
+- [x] Docs: alerts.md, chart-controls.md, ARCHITECTURE.md index line, verify map, alerts runbook
+- [x] naming-analyzer review of the new names
+- [ ] After the deploy, read only: alerts `/status` counts BEAM 1W too (`lastEvaluation.alerts`)
+
+## Review
+
+- **The import check (before widening).** A browser saves an alert, and the account stores it
+  unfired (055's write trigger resets trigger state); the raise (`raise_chart_alert_trigger_state`,
+  059) follows as a second request in the same sync. Greater Than, Less Than and Inside/Outside
+  Channel match on the service's first pass (previous = current), so a pass that read the row
+  between those two requests could fire an imported Once alert that already fired. That window
+  existed for email alerts already; widening would have opened it for every alert.
+- **The fix.** The first pass of a version only records its values (`if (!previous) continue` in
+  `AlertEvaluator.runCycle`). Crossings already needed a previous pass; level operators now fire
+  from the second pass (15 s later), when the raise has long landed. The new Postgres case fails
+  without the rule ("an imported Once alert that already fired..."). An open chart still fires a
+  level alert the moment it is saved, as before.
+- **Left open (Open items).** If the save lands and the raise fails, the account's copy stays
+  unfired until the next pull retries the raise; the fix is one RPC that saves and raises.
+  `chart_alerts_email_live_idx` is now unused.
+- **Service.** The query drops `email_enabled` and `email_unsubscribed_at`; the claim queues email
+  only for an alert with email on, so no extra email is possible. Renamed `EmailAlertRow` →
+  `AlertRow`, `EmailAlert` → `WatchedAlert` (naming-analyzer: "EvaluatedAlert" reads as an
+  evaluation result), `loadEmailAlerts` → `loadWatchedAlerts`, `parseEmailAlertRow` →
+  `parseAlertRow`.
+- **Browser delivery.** In `syncWithAccount`'s merge, under the storage lock, `findPulledTriggers`
+  (`chart-alert-sync.ts`) returns the events this merge added to the shared log, for alerts the
+  browser holds, at most 2 minutes from now (`CHART_ALERT_PULLED_TRIGGER_MAX_AGE_MS`), oldest
+  first, each with the trigger state before it for the sound cadence. That tab announces them
+  (`announceTrigger`: toast, browser notification, sound). The tab that merges an event first
+  commits it, so the others see it as known. A trigger this browser claimed is in its log under
+  the event id already. Another device announces once too, as TradingView shows a popup in every
+  open session.
+- **Webhook: not posted for these.** A webhook stays with the browser that recorded the trigger
+  (its own claim, or alone while offline), so it is posted once across devices. Posting it from
+  every tab that pulls an event would post it once per open device. Cost: a trigger the service
+  records before an open chart claims it posts none; the dialog's Webhook row now says "from a
+  chart tab that catches the trigger first, never from the server". Open item for an
+  exactly-once alternative.
+- **Latency.** Every 15 s a tab holding an alert the service watches reads only the newest event
+  id (`fetchNewestChartAlertEventId`, one indexed row) and starts a full sync when its log lacks
+  it; a refused claim starts one at once. So a server-recorded trigger is announced in about
+  15 s plus the service's own 15 s pass, not up to 60 s.
+- **Not checked.** Production reads (`ssh procharts`, alerts `/status`) were refused in this
+  session, so the count of alerts the service will start reading (and its series) is unknown here;
+  the `ALERTS_MAX_SERIES` cap (200) and its warning log still bound a pass.
+- **Verification.** `services/alerts`: `npm test` 17 pass (1 skipped: the Postgres test), the
+  Postgres test 8 of 8 on a throwaway PostgreSQL 15 (migrations 055 and 059), `npm run build`.
+  App: `tsc`; `test:chart-alerts` 23, `test:chart-alert-sync` 13, `test:chart-alert-lines` 11,
+  `test:chart-alert-line-matrix` (1,970 combinations), `test:chart-alert-unsubscribe` 5; Playwright
+  `chart-alerts.spec.ts` 12 of 12. The new e2e test fails with the announcement removed, with the
+  15 s check slowed to hours (no toast within 30 s), and with the "new to this log" rule removed
+  (both tabs announce the event again after forced syncs: 2 toasts). Screenshots from that test:
+  BEAM 1W, email off, reads *Active* with the chart on BTCUSDT; the toast "BEAM toast and sound /
+  STOCK:BEAM crossed 8.75" after the server event. ESLint: no new warnings.

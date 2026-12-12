@@ -877,13 +877,10 @@ test.describe('TradingView-style chart alerts', () => {
     });
     await openAlertsWidget(page);
 
-    // Email on, price only, a symbol the service can request: the service watches it.
+    // Price only, a symbol the service can request: the service watches it, email on or off.
     await expect(page.getByRole('article', { name: 'INNV with email, Active' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Pause INNV with email' })).toBeEnabled();
-    // Email off: only a chart of the symbol watches it.
-    await expect(
-      page.getByRole('article', { name: 'BEAM without email, Unmonitored' }),
-    ).toContainText('Open STOCK:BEAM · 1w with this source to monitor it.');
+    await expect(page.getByRole('article', { name: 'BEAM without email, Active' })).toBeVisible();
     // Email on, but the service cannot request a ratio series.
     await expect(
       page.getByRole('article', { name: 'Ratio with email, Unmonitored' }),
@@ -948,6 +945,181 @@ test.describe('TradingView-style chart alerts', () => {
     await expect(page.getByRole('article', { name: 'INNV with email, Unmonitored' })).toContainText(
       'Open STOCK:INNV · 1w with this source to monitor it.',
     );
+  });
+
+  test('a trigger the alerts service records is announced once across tabs, with its sound', async ({
+    context,
+    page,
+  }) => {
+    const savedAt = Date.now() - 3_600_000;
+    const iso = (time: number) => new Date(time).toISOString();
+    const createAccountRow = (
+      id: string,
+      name: string,
+      symbol: string,
+      fired: { count: number; at: string | null },
+    ) => ({
+      id,
+      client_id: `alert:${id}`,
+      // Toast and sound on, email off: before the change only an open chart of it watched it.
+      definition: createWeeklyAlertDefinition(symbol, name, false, savedAt),
+      time_zone: 'UTC',
+      paused: false,
+      client_updated_at: iso(savedAt),
+      trigger_count: fired.count,
+      last_triggered_at: fired.at,
+      created_at: iso(savedAt),
+      deleted_at: null,
+    });
+    const firedEarlierAt = iso(Date.now() - 1_800_000);
+    const rows = [
+      createAccountRow(
+        '10000000-0000-4000-8000-0000000000b1',
+        'BEAM toast and sound',
+        'STOCK:BEAM',
+        {
+          count: 0,
+          at: null,
+        },
+      ),
+      createAccountRow('10000000-0000-4000-8000-0000000000b2', 'ONDS fired earlier', 'STOCK:ONDS', {
+        count: 1,
+        at: firedEarlierAt,
+      }),
+    ];
+    const serverEvent = (id: string, row: (typeof rows)[number], triggeredAt: string) => ({
+      id,
+      triggered_at: triggeredAt,
+      alert_name: row.definition.name,
+      symbol: row.definition.symbol,
+      condition_summary: 'Price Crossing 8.75',
+      message: `${row.definition.symbol} crossed 8.75`,
+      chart_alerts: { client_id: row.client_id },
+    });
+    // Recorded half an hour ago while no browser was open: it joins the Log, unannounced.
+    const events = [serverEvent('20000000-0000-4000-8000-000000000001', rows[1]!, firedEarlierAt)];
+
+    // Both tabs share the account, so its routes are the context's.
+    await context.route(
+      (url) => url.pathname === '/rest/v1/chart_alerts',
+      async (route) => {
+        if (route.request().method() === 'GET') {
+          await route.fulfill({ json: rows });
+          return;
+        }
+        await route.fulfill({ status: 405, body: '' });
+      },
+    );
+    await context.route(
+      (url) => url.pathname === '/rest/v1/chart_alert_events',
+      async (route) => {
+        const newestFirst = [...events].sort((first, second) =>
+          second.triggered_at.localeCompare(first.triggered_at),
+        );
+        await route.fulfill({ json: newestFirst });
+      },
+    );
+    // Sounds are counted, not played: an oscillator start is one sound.
+    await context.addInitScript(() => {
+      const counter = window as typeof window & { __alertSounds?: number };
+      counter.__alertSounds = 0;
+      const param = { setValueAtTime() {}, exponentialRampToValueAtTime() {} };
+      class CountingAudioContext {
+        state = 'running';
+        currentTime = 0;
+        destination = {};
+        resume() {
+          return Promise.resolve();
+        }
+        close() {
+          return Promise.resolve();
+        }
+        createGain() {
+          return { gain: param, connect() {} };
+        }
+        createOscillator() {
+          return {
+            type: 'sine',
+            frequency: param,
+            connect() {},
+            start() {
+              counter.__alertSounds = (counter.__alertSounds ?? 0) + 1;
+            },
+            stop() {},
+          };
+        }
+      }
+      Object.assign(window, { AudioContext: CountingAudioContext });
+    });
+
+    await signInAsTestUser(page);
+    await installAppMocks(page);
+    await page.goto('/');
+    await expect(page.getByRole('button', { name: 'Create alert', exact: true })).toBeVisible({
+      timeout: 60_000,
+    });
+    // The chart shows BTCUSDT: no pane has either alert's symbol, and email is off.
+    await openAlertsWidget(page);
+    await expect(page.getByRole('article', { name: 'BEAM toast and sound, Active' })).toBeVisible();
+    await expect
+      .poll(async () => (await readStoredAlertState(page)).logs)
+      .toEqual([{ alertName: 'ONDS fired earlier', symbol: 'STOCK:ONDS' }]);
+
+    const secondPage = await context.newPage();
+    await signInAsTestUser(secondPage);
+    await installAppMocks(secondPage);
+    await secondPage.goto('/');
+    // It opens with the Alerts panel the first tab left open: the chart's own button.
+    await expect(
+      secondPage.getByLabel('Chart controls').getByRole('button', { name: 'Create alert' }),
+    ).toBeVisible({ timeout: 60_000 });
+    const pages = [page, secondPage];
+    const toastsOf = (title: string) =>
+      Promise.all(
+        pages.map((tab) => tab.getByRole('status').filter({ hasText: title }).count()),
+      ).then((counts) => counts.reduce((sum, count) => sum + count, 0));
+    const soundsPlayed = () =>
+      Promise.all(
+        pages.map((tab) =>
+          tab.evaluate(
+            () => (window as typeof window & { __alertSounds?: number }).__alertSounds ?? 0,
+          ),
+        ),
+      ).then((counts) => counts.reduce((sum, count) => sum + count, 0));
+    expect(await toastsOf('ONDS fired earlier')).toBe(0);
+
+    // The alerts service records a BEAM crossing while no chart of it is open.
+    const firedNowAt = iso(Date.now());
+    rows[0]!.trigger_count = 1;
+    rows[0]!.last_triggered_at = firedNowAt;
+    events.push(serverEvent('20000000-0000-4000-8000-000000000002', rows[0]!, firedNowAt));
+
+    // The 15 s event check finds it with no focus or reload; one tab announces it.
+    await expect.poll(() => toastsOf('BEAM toast and sound'), { timeout: 30_000 }).toBe(1);
+    const announcing = (await page
+      .getByRole('status')
+      .filter({ hasText: 'BEAM toast and sound' })
+      .count())
+      ? page
+      : secondPage;
+    const toast = announcing.getByRole('status').filter({ hasText: 'BEAM toast and sound' });
+    await expect(toast).toContainText('STOCK:BEAM crossed 8.75');
+    expect(await soundsPlayed()).toBe(1);
+    await toast.getByRole('button', { name: 'Dismiss BEAM toast and sound alert' }).click();
+
+    // Full syncs in both tabs bring the same event again: nothing is announced twice.
+    await Promise.all(
+      pages.map((tab) => tab.evaluate(() => window.dispatchEvent(new Event('focus')))),
+    );
+    await page.waitForTimeout(3_000);
+    expect(await toastsOf('BEAM toast and sound')).toBe(0);
+    expect(await toastsOf('ONDS fired earlier')).toBe(0);
+    expect(await soundsPlayed()).toBe(1);
+    expect((await readStoredAlertState(page)).logs).toEqual([
+      { alertName: 'BEAM toast and sound', symbol: 'STOCK:BEAM' },
+      { alertName: 'ONDS fired earlier', symbol: 'STOCK:ONDS' },
+    ]);
+    await secondPage.close();
   });
 
   test('the unsubscribe link opens a confirm page, and only its button stops the emails', async ({ page }) => {

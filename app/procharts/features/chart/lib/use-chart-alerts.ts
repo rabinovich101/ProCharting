@@ -6,6 +6,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   claimChartAlertTrigger,
   clearChartAlertEvents,
+  fetchNewestChartAlertEventId,
+  findPulledTriggers,
   mergeChartAlertLogs,
   mergeChartAlerts,
   isTriggerStateAhead,
@@ -16,6 +18,7 @@ import {
   tombstoneChartAlert,
   writeChartAlertSyncState,
   type ChartAlertAccountSnapshot,
+  type ChartAlertBeforeTrigger,
 } from './chart-alert-sync.ts';
 import type { BarTime } from './bar-index.ts';
 import { isEvaluatedByAlertsService } from './chart-alert-email.ts';
@@ -49,6 +52,11 @@ export const CHART_ALERTS_STORAGE_KEY = `procharting.chart-alerts:v${CHART_ALERT
 
 const ALERT_TOAST_DURATION_MS = 6_000;
 const ACCOUNT_SYNC_INTERVAL_MS = 60_000;
+/**
+ * How often a tab holding alerts the alerts service watches asks the account for its newest
+ * event between full syncs, so a trigger the service records is announced within seconds.
+ */
+const ACCOUNT_EVENT_CHECK_INTERVAL_MS = 15_000;
 const MAX_PENDING_ALERT_TOASTS = CHART_ALERT_MAX_ALERTS;
 const MAX_ALERT_NAME_LENGTH = 240;
 const MAX_ALERT_MESSAGE_LENGTH = 10_000;
@@ -128,7 +136,7 @@ export interface ChartAlertsRuntime {
   readonly hydrated: boolean;
   /**
    * Live alerts something evaluates now: a chart pane in this tab that has their source, or the
-   * alerts service, which reads the account's copy of every alert with email on.
+   * alerts service, which reads the account's copy of every unpaused alert it can evaluate.
    */
   readonly monitoredAlertIds: ReadonlySet<string>;
   readonly persistenceError: string | null;
@@ -586,6 +594,10 @@ export const useChartAlerts = (
    * first trigger goes through a claim instead of firing from this browser alone.
    */
   const awaitingPushRef = useRef(new Set<string>());
+  /** Toast, notification and sound for a trigger recorded elsewhere; set once they are defined. */
+  const announceTriggerRef = useRef<
+    (alertBeforeTrigger: ChartAlertBeforeTrigger, log: ChartAlertLogEntry) => void
+  >(() => undefined);
 
   const applyStorage = useCallback((compacted: ReturnType<typeof compactChartAlertsStorage>) => {
     alertsRef.current = compacted.alerts;
@@ -777,7 +789,9 @@ export const useChartAlerts = (
         }) === lastStorageValueRef.current;
       // Rewriting an unchanged copy would reach every other tab as a storage event and reset
       // its crossing detection, once a minute.
-      if (!unchanged) commitStorage(result.alerts, nextLogs, assertCanCommit);
+      const stored = unchanged
+        ? currentStorage
+        : commitStorage(result.alerts, nextLogs, assertCanCommit);
 
       const finished = [...result.settledDeletes, ...result.overruledDeletes];
       if (finished.length > 0) {
@@ -785,10 +799,23 @@ export const useChartAlerts = (
         for (const clientId of finished) delete pendingDeletes[clientId];
         writeChartAlertSyncState(syncUserId, { pendingDeletes });
       }
-      return result;
+      return {
+        ...result,
+        pulledTriggers: findPulledTriggers({
+          previousLogs: currentStorage.logs,
+          mergedLogs: stored.logs,
+          alerts: stored.alerts,
+          now: Date.now(),
+        }),
+      };
     });
     if (!merge || !isCurrent()) return;
 
+    // Triggers the alerts service or another device recorded: this tab's merge added them to the
+    // shared log, so no other tab of this browser announces them.
+    for (const { alertBeforeTrigger, log } of merge.pulledTriggers) {
+      announceTriggerRef.current(alertBeforeTrigger, log);
+    }
     serverIdsRef.current = merge.serverIds;
     claimLostRef.current.clear();
     // The alerts service reads the account's copy of each alert, so that copy decides.
@@ -983,7 +1010,7 @@ export const useChartAlerts = (
       return permission;
     }, [isRuntimeActive]);
 
-  const showBrowserNotification = useCallback((triggered: TriggeredAlert) => {
+  const showBrowserNotification = useCallback((alertId: string, log: ChartAlertLogEntry) => {
     if (typeof window === 'undefined' || !('Notification' in window)) return;
     const permission = window.Notification.permission;
     if (mountedRef.current) {
@@ -994,9 +1021,9 @@ export const useChartAlerts = (
     if (permission !== 'granted') return;
 
     try {
-      new window.Notification(triggered.log.alertName, {
-        body: triggered.log.message || triggered.log.conditionSummary,
-        tag: `chart-alert:${triggered.alertBeforeTrigger.id}`,
+      new window.Notification(log.alertName, {
+        body: log.message || log.conditionSummary,
+        tag: `chart-alert:${alertId}`,
         silent: true,
       });
     } catch {
@@ -1046,36 +1073,50 @@ export const useChartAlerts = (
       .finally(() => webhookControllersRef.current.delete(controller));
   }, []);
 
-  const deliverTriggeredAlert = useCallback(
-    (triggered: TriggeredAlert) => {
-      const notifications = triggered.alertBeforeTrigger.notifications;
+  /** Toast, browser notification and sound, by the alert's settings and prior trigger state. */
+  const announceTrigger = useCallback(
+    (alertBeforeTrigger: ChartAlertBeforeTrigger, log: ChartAlertLogEntry) => {
+      const notifications = alertBeforeTrigger.notifications;
       if (notifications.inApp && mountedRef.current && isRuntimeActive()) {
         enqueueToast({
-          id: triggered.log.id,
-          alertId: triggered.alertBeforeTrigger.id,
-          title: triggered.log.alertName,
-          message: triggered.log.message || triggered.log.conditionSummary,
-          triggeredAt: triggered.log.triggeredAt,
+          id: log.id,
+          alertId: alertBeforeTrigger.id,
+          title: log.alertName,
+          message: log.message || log.conditionSummary,
+          triggeredAt: log.triggeredAt,
         });
       }
-      if (notifications.browser) showBrowserNotification(triggered);
+      if (notifications.browser) showBrowserNotification(alertBeforeTrigger.id, log);
 
       const shouldPlaySound =
         notifications.sound.enabled &&
         (notifications.sound.cadence === 'every-trigger' ||
-          (notifications.sound.cadence === 'once' &&
-            triggered.alertBeforeTrigger.triggerCount === 0) ||
+          (notifications.sound.cadence === 'once' && alertBeforeTrigger.triggerCount === 0) ||
           (notifications.sound.cadence === 'every-minute' &&
-            (triggered.alertBeforeTrigger.lastTriggeredAt === undefined ||
-              triggered.log.triggeredAt - triggered.alertBeforeTrigger.lastTriggeredAt >=
+            (alertBeforeTrigger.lastTriggeredAt === undefined ||
+              log.triggeredAt - alertBeforeTrigger.lastTriggeredAt >=
                 CHART_ALERT_EVERY_TIME_THROTTLE_MS)));
       if (shouldPlaySound) playSound();
+    },
+    [enqueueToast, isRuntimeActive, playSound, showBrowserNotification],
+  );
+
+  useEffect(() => {
+    announceTriggerRef.current = announceTrigger;
+  }, [announceTrigger]);
+
+  const deliverTriggeredAlert = useCallback(
+    (triggered: TriggeredAlert) => {
+      announceTrigger(triggered.alertBeforeTrigger, triggered.log);
+      // Only the browser that recorded the trigger posts the webhook (its own claim, or alone
+      // while the account cannot be reached), so another device or tab never posts it again. A
+      // trigger the alerts service or another device recorded is announced without it.
       postWebhook(triggered);
 
       // Email flags are persisted for an honest unavailable editor state. This client runtime
       // deliberately has no email or alternative-email delivery branch.
     },
-    [enqueueToast, isRuntimeActive, playSound, postWebhook, showBrowserNotification],
+    [announceTrigger, postWebhook],
   );
 
   const runtimeHydrated = isChartAlertsHydratedForUser(userId, hydratedUserId, hydrated);
@@ -1157,6 +1198,34 @@ export const useChartAlerts = (
       window.removeEventListener('online', requestAccountSync);
     };
   }, [client, requestAccountSync, runtimeHydrated]);
+
+  // Between full syncs, a tab whose alerts the alerts service watches reads only the newest
+  // event id; one its log lacks starts a full sync, which announces the trigger.
+  const holdsServiceEvaluatedAlerts = serviceEvaluatedAlertIds.size > 0;
+  useEffect(() => {
+    if (!runtimeHydrated || !client || userId === null || !holdsServiceEvaluatedAlerts) return;
+    const checkUserId = userId;
+    let checking = false;
+    const checkForNewEvent = async () => {
+      // A sync in flight pulls the events anyway; while offline the full sync keeps retrying.
+      if (checking || syncWorkerRunningRef.current || syncPhaseRef.current !== 'ready') return;
+      checking = true;
+      try {
+        const newestEventId = await fetchNewestChartAlertEventId(client, checkUserId);
+        if (newestEventId && !logsRef.current.some((entry) => entry.id === newestEventId)) {
+          requestAccountSync();
+        }
+      } catch {
+        // The next full sync meets the same account and reports it offline if it is.
+      } finally {
+        checking = false;
+      }
+    };
+    const timer = window.setInterval(() => {
+      void checkForNewEvent();
+    }, ACCOUNT_EVENT_CHECK_INTERVAL_MS);
+    return () => window.clearInterval(timer);
+  }, [client, holdsServiceEvaluatedAlerts, requestAccountSync, runtimeHydrated, userId]);
 
   useEffect(() => {
     if (!runtimeHydrated || userId === null) return;
