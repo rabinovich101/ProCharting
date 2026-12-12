@@ -23071,3 +23071,21 @@ expected".
   fired at four real crossings and held one inside the one-minute limit.
 - **Verification.** `tsc`; alert and drawing unit suites; the matrix; alerts service tests 16;
   Playwright `chart-alerts.spec.ts` and `drawing-tv-parity.spec.ts` 24.
+
+# Alerts email: the unsubscribe link redirected to the app's internal address (2026-12-12)
+
+Found while testing email end to end on production, at the owner's request ("test it your self").
+
+- [x] `GET /api/alerts/unsubscribe` answers 303 with a relative `Location`
+- [x] E2E checks the header is relative (it read `http://localhost:3100/...` before the fix)
+
+## Review
+
+- **The bug.** The link in every alert email opened `https://0.0.0.0:3000/alerts/unsubscribe...`:
+  the route built its redirect from `request.nextUrl.origin`, which behind Caddy is the app's own
+  listen address. Locally the two are the same, so the e2e test passed.
+- **The fix.** A relative redirect; the browser resolves it against the address the email link
+  opened. No host header is trusted.
+- **Production test that found it.** Two test line alerts on the owner's account (BTCUSDT 1m,
+  email on) fired at 12:04 UTC and both emails arrived; the horizontal one, moved to a new price,
+  re-armed and fired again at 12:09 and that email arrived too (checked in the owner's Gmail).
