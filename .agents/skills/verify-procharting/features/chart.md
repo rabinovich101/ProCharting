@@ -593,7 +593,8 @@ when the account cannot be reached.
 - **Email row:** Notifications → *Send email* is a checkable row for a price or volume alert
   (the Notifications summary then reads `Email`); with an indicator source it reads *Send email
   — unavailable* with its reason, disabled and unchecked (`-g "Send email"`).
-- **Unsubscribe:** `GET /api/alerts/unsubscribe?alert=<uuid>&token=<t>` lands on
+- **Unsubscribe:** `GET /api/alerts/unsubscribe?alert=<uuid>&token=<t>` answers 303 with a
+  relative `Location` (behind the proxy the app's own origin is `0.0.0.0:3000`) and lands on
   `/alerts/unsubscribe` without a POST; *Stop emails* POSTs once; on the dev server, which has no
   `ALERTS_UNSUBSCRIBE_SECRET`, the card's status line reads "Unsubscribing is not available right
   now." in the error tone; a mocked 200 shows the success tone and only *Return to market desk*

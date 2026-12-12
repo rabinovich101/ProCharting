@@ -766,6 +766,12 @@ test.describe('TradingView-style chart alerts', () => {
     });
 
     // The link from the email: GET changes nothing and lands on the confirm page.
+    // Relative, so behind the proxy it stays on the address the email link opened.
+    const redirect = await page.request.get(`/api/alerts/unsubscribe?alert=${alertId}&token=abc`, {
+      maxRedirects: 0,
+    });
+    expect(redirect.status()).toBe(303);
+    expect(redirect.headers().location).toBe(`/alerts/unsubscribe?alert=${alertId}&token=abc`);
     await page.goto(`/api/alerts/unsubscribe?alert=${alertId}&token=abc`);
     await expect(page).toHaveURL(new RegExp(`/alerts/unsubscribe\\?alert=${alertId}&token=abc$`));
     await expect(page.getByRole('heading', { name: 'Stop emails for this alert' })).toBeVisible();
