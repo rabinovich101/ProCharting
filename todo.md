@@ -23008,3 +23008,25 @@ Request: "Start part 2" of `docs/plans/line-alerts.md`.
   `drawing-tv-parity.spec.ts` 15, `drawing-persistence`, `drawing-timeframe-anchors`, `undo-redo`,
   `chart-context-menu` (one load flake in the combined run, green alone); a screenshot of the
   dialog and toolbar in the app against the gallery specimen. Not covered: a mouse drag in e2e.
+
+# Line alerts, part C: the alerts service prices drawn lines (2026-12-12)
+
+Request: "Start part 3" of `docs/plans/line-alerts.md`.
+
+- [x] `services/alerts/src/bar-history.ts`: bar times per series from the oldest line point
+- [x] Evaluation adds each line's price at the newest bar; email allowed for line alerts
+- [x] Dockerfile copies `timeframes.ts`; CI filter
+- [x] `tests/lines.test.mts`; e2e checks the email row is enabled for a line alert
+
+## Review
+
+- **What it is.** With email on, an alert on a drawn line now fires from the server too, so
+  the email arrives with no chart open (once the owner's two `app.env` values are in place).
+- **Counting bars like the chart.** The service keeps each series' bar times from the line's
+  oldest point, paged back through the same candle routes the chart uses, and computes the line
+  price with the chart's own function. A missed stretch of bars drops the history and reloads it
+  rather than miscounting.
+- **Verification.** Service tests 16 (6 new; three planted bugs each caught); a live paging check
+  against tradingvoo.com for AAPL 1d, AAPL 1h and BTCUSDT 1h (identical to one large read); the
+  service compiled in the Docker image's layout and its modules imported; app `tsc`, alert unit
+  suites, Playwright `chart-alerts.spec.ts` 8.

@@ -22,6 +22,7 @@ COPY services/scanner/src/leader-lock.ts ./services/scanner/src/leader-lock.ts
 COPY app/procharts/features/chart/lib/chart-alerts.ts ./app/procharts/features/chart/lib/chart-alerts.ts
 COPY app/procharts/features/chart/lib/chart-alert-lines.ts ./app/procharts/features/chart/lib/chart-alert-lines.ts
 COPY app/procharts/features/chart/lib/bar-index.ts ./app/procharts/features/chart/lib/bar-index.ts
+COPY app/procharts/features/chart/lib/timeframes.ts ./app/procharts/features/chart/lib/timeframes.ts
 COPY app/procharts/lib/market-breadth.ts ./app/procharts/lib/market-breadth.ts
 WORKDIR /workspace/services/alerts
 # tsc exits 0 even when it emits a shared source as CommonJS; importing the compiled shared files

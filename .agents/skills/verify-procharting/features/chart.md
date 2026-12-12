@@ -619,6 +619,9 @@ points (`docs/plans/line-alerts.md`).
 - **Line price:** `test:chart-alert-lines` checks every line kind and channel line against the
   painted segments on session-gapped 1D and 4H stock bars. Use a stock symbol for any manual
   check of a sloped line: crypto has no session gaps.
+- **Email:** *Send email* is enabled for a line alert (`-g "drawn line"` checks it); the alerts
+  service prices the line on the series' bars (`services/alerts`, `npm test`,
+  `tests/lines.test.mts`).
 - **Not covered:** a mouse drag of the line in e2e (the drag path stamps the same `updatedAt`
   the settings edit does, and the follow pass waits for the drag to end); undo after delete,
   which restores the line but not its alerts.

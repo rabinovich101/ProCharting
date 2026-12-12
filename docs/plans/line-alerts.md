@@ -1,6 +1,6 @@
 # Plan: alerts that follow a drawn line
 
-Status: A and B done; C, D not started. Written 2026-12-11.
+Status: A, B and C done; D not started. Written 2026-12-11.
 
 Goal: an alert made on a drawn line compares the price with the line itself. Dragging or
 reshaping the line moves the alert with it; deleting the line deletes the alert. It works in the
@@ -140,12 +140,21 @@ alerts.
       drawing deletes the alert. It uses the suite's crypto fixture; session gaps are covered by
       the unit test. Disabling the follow step or the delete step fails it.
 
-### C. Server: lines in `services/alerts`
+### C. Server: lines in `services/alerts` — done
 
-- [ ] Bar cache per series from the earliest anchor, paged, capped; appended each pass.
-- [ ] Evaluation fills `drawing:<id>:<rail>` from the cache; Dockerfile copies the new file.
-- [ ] Tests: the server's line price equals the browser's for the same bars; a restart rebuilds
-      the cache; a cap-exceeding anchor extrapolates like the chart.
+- [x] `src/bar-history.ts`: bar times per series from the oldest line point, paged back with
+      `endTime` (1,000 a page, cap 20,000), advanced by each pass's two-bar read; a read that no
+      longer overlaps drops the history so the next pass reloads it. In memory; a restart pages
+      again. `fetchLatestBar` now also returns the read's bar times.
+- [x] Evaluation adds `drawing:<id>:<rail>` at the newest bar (`lineValuesAt`), from the same
+      `getChartAlertLineValueAtBar` the chart uses. `canEmailChartAlertConditions` accepts line
+      comparators, so the dialog's *Send email* works for line alerts.
+- [x] The Dockerfile copies `timeframes.ts`; the CI filter lists it.
+- [x] Tests (`tests/lines.test.mts`): paging stops at the oldest point and at the listing, the
+      cap, a failed page, append and gap, a sloped line on paged bars equals the whole series,
+      and a full pass that fires a line alert and re-arms after the line moves. Three planted
+      bugs each fail them. Live check: paging AAPL 1d and 1h and BTCUSDT 1h from tradingvoo.com
+      matches one large read bar for bar.
 
 ### D. Verification
 

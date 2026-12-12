@@ -11,7 +11,12 @@ export interface LatestBar {
 
 /** The newest bar of one series, or the reason there is none to evaluate this cycle. */
 export type LatestBarResult =
-  | { readonly ok: true; readonly bar: LatestBar }
+  | {
+      readonly ok: true;
+      readonly bar: LatestBar;
+      /** Every bar time in the response, oldest first: the bar before the newest shows a gap. */
+      readonly times: readonly number[];
+    }
   | { readonly ok: false; readonly reason: 'unconfirmed' | 'empty' | 'failed' };
 
 export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
@@ -46,8 +51,26 @@ export const parseLatestBar = (payload: unknown): LatestBar | null => {
   return latest;
 };
 
-export const buildCandleUrl = (appUrl: string, route: CandleRoute, interval: string): string => {
-  const query = new URLSearchParams({ symbol: route.symbol, interval, limit: '2' });
+/** The bar times of a candle response, oldest first, or null when one entry is malformed. */
+export const parseBarTimes = (payload: unknown): number[] | null => {
+  if (!Array.isArray(payload)) return null;
+  const times: number[] = [];
+  for (const entry of payload) {
+    const time = Array.isArray(entry) ? readNumber(entry[0]) : null;
+    if (time === null) return null;
+    times.push(time);
+  }
+  return [...new Set(times)].sort((first, second) => first - second);
+};
+
+export const buildCandleUrl = (
+  appUrl: string,
+  route: CandleRoute,
+  interval: string,
+  { limit = 2, endTime }: { limit?: number; endTime?: number } = {},
+): string => {
+  const query = new URLSearchParams({ symbol: route.symbol, interval, limit: String(limit) });
+  if (endTime !== undefined) query.set('endTime', String(endTime));
   const separator = route.endpoint.includes('?') ? '&' : '?';
   return `${appUrl}${route.endpoint}${separator}${query.toString()}`;
 };
@@ -76,11 +99,40 @@ export const fetchLatestBar = async (
     }
     const confirmedHeader = response.headers.get('x-candle-confirmed');
     const confirmed = route.lake ? confirmedHeader === 'true' : confirmedHeader !== 'false';
-    const bar = parseLatestBar(await response.json());
+    const payload: unknown = await response.json();
+    const bar = parseLatestBar(payload);
     if (!bar) return { ok: false, reason: 'empty' };
     if (!confirmed) return { ok: false, reason: 'unconfirmed' };
-    return { ok: true, bar };
+    return { ok: true, bar, times: parseBarTimes(payload) ?? [bar.time] };
   } catch {
     return { ok: false, reason: 'failed' };
+  }
+};
+
+/**
+ * One page of bar times ending at `endTime` (inclusive), oldest first: the same paging the chart
+ * uses to load older history. Null when the route fails.
+ */
+export const fetchBarTimes = async (
+  fetchImpl: FetchLike,
+  appUrl: string,
+  route: CandleRoute,
+  interval: string,
+  options: { limit: number; endTime?: number },
+  timeoutMs: number,
+): Promise<number[] | null> => {
+  try {
+    const response = await fetchImpl(buildCandleUrl(appUrl, route, interval, options), {
+      headers: { Accept: 'application/json' },
+      redirect: 'error',
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      return null;
+    }
+    return parseBarTimes(await response.json());
+  } catch {
+    return null;
   }
 };

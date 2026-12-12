@@ -17,18 +17,27 @@ account sync are in [chart-controls.md](chart-controls.md#chart-alerts); the tab
 ## Evaluation (`src/evaluate.ts`, `src/sources.ts`, `src/venues.ts`)
 
 - Reads live, unpaused alerts with `email_enabled` and no `email_unsubscribed_at`.
-- Only price (`price.close`) and volume (`volume`), by `canEmailChartAlertConditions` in
-  `chart-alerts.ts`, which the dialog uses too: an alert that reads an indicator line, as a
-  source or as a comparator, is skipped whole. Ratio expressions and market breadth series are
-  skipped.
+- Only price (`price.close`), volume (`volume`) and drawn lines, by
+  `canEmailChartAlertConditions` in `chart-alerts.ts`, which the dialog uses too: an alert that
+  reads an indicator line, as a source or as a comparator, is skipped whole. Ratio expressions
+  and market breadth series are skipped.
+- Drawn lines (`src/bar-history.ts`, plan `docs/plans/line-alerts.md`): a line's price on a bar
+  depends on how many bars lie between its points, and on a stock nights and weekends are not
+  bars. For each series a line alert reads, the service keeps the bar times from the line's
+  oldest point to now in memory: loaded by paging the same candle route back with `endTime`
+  (1,000 bars a page, at most 20,000 bars a series; an older point is extrapolated at the
+  measured spacing, as the chart does before its loaded bars), then advanced by each pass's
+  two-bar read. A read that no longer overlaps the history (the service missed bars) drops it, and
+  the next pass loads it again. The line's price on the newest bar comes from
+  `getChartAlertLineValueAtBar`, the function the chart uses. A restart pages again.
 - Candles come from the app's own candle routes at `ALERTS_APP_URL`, as the chart requests them
   (`venues.ts` copies `symbol-venue.ts`'s route table, which imports `@/` aliases). One request
   per distinct series per pass, `limit=2`, at most `ALERTS_MAX_SERIES` series. A lake series
   counts only with `X-Candle-Confirmed: true`; crypto unless it says `false`.
 - The rules are the browser's: `app/procharts/features/chart/lib/chart-alerts.ts`, imported by
   relative path, so that file may import only files of its own folder, by relative path
-  (`chart-alert-lines.ts`, `bar-index.ts`), and each one is copied in the Dockerfile. The previous value is what this process
-  saw on its last pass, so the first pass after a start or an edit cannot cross; a crossing
+  (`chart-alert-lines.ts`, `bar-index.ts`, `timeframes.ts`), and each one is copied in the
+  Dockerfile. The previous value is what this process saw on its last pass, so the first pass after a start or an edit cannot cross; a crossing
   during downtime is not sent. A pass without a fresh bar keeps the previous value.
 - Weekly schedules use the alert's stored `time_zone`.
 - Triggers go through `claim_chart_alert_trigger` with no user id (logged as `server`), the same
@@ -69,9 +78,11 @@ account sync are in [chart-controls.md](chart-controls.md#chart-alerts); the tab
 
 ## Build and tests
 
-- The Docker build copies `chart-alerts.ts`, `chart-alert-lines.ts`, `bar-index.ts` and
-  `lib/market-breadth.ts` without
+- The Docker build copies `chart-alerts.ts`, `chart-alert-lines.ts`, `bar-index.ts`,
+  `timeframes.ts` and `lib/market-breadth.ts` without
   `app/procharts/package.json`, so they compile as ES modules under the root manifest; the build
   imports the compiled files to prove it.
-- `tests/units.test.mts`; `tests/postgres.test.mts` runs migration 055 on PostgreSQL 15
+- `tests/units.test.mts`; `tests/lines.test.mts` (history paging, cap, gaps, a line priced on
+  paged bars equals the whole series, a full pass that fires a line alert);
+  `tests/postgres.test.mts` runs migration 055 on PostgreSQL 15
   (`ALERTS_TEST_DATABASE_URL`). CI job `alerts`.

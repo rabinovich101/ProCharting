@@ -750,7 +750,9 @@ test.describe('TradingView-style chart alerts', () => {
     const unavailable = dialog.getByRole('checkbox', { name: /^Send email — unavailable/ });
     await expect(unavailable).toBeDisabled();
     await expect(unavailable).not.toBeChecked();
-    await expect(dialog).toContainText('Email works for price and volume conditions. This alert reads an indicator.');
+    await expect(dialog).toContainText(
+      'Email works for price, volume and drawn-line conditions. This alert reads an indicator.',
+    );
   });
 
   test('the unsubscribe link opens a confirm page, and only its button stops the emails', async ({ page }) => {
@@ -854,7 +856,7 @@ test.describe('TradingView-style chart alerts', () => {
     await expect(dialog.getByLabel('Condition 1 operator')).toHaveValue('crossing');
     await expect(dialog.getByLabel('Condition 1 comparator value')).toHaveCount(0);
     await dialog.getByRole('button', { name: /^Notifications/ }).click();
-    await expect(dialog.getByText('Email is not available yet for alerts on drawn lines.')).toBeVisible();
+    await expect(dialog.getByRole('checkbox', { name: /^Send email Sends to your account email/ })).toBeEnabled();
     await dialog.getByRole('button', { name: 'Back' }).click();
     await dialog.getByLabel('Condition 1 operator').selectOption('greater-than');
     await dialog.getByLabel('Alert trigger').selectOption('every-time');
