@@ -1010,6 +1010,11 @@ What this means in practice:
 - The Postgres SIGKILL is the 10 s Compose stop timeout described in
   [postgres-wal-storage.md](../runbooks/postgres-wal-storage.md). Clean shutdowns (2026-10-04 and
   2026-10-05) skip crash recovery. On 2026-10-01 recovery took about 8 minutes.
+- Since `shared_buffers` went to 4 GB (2026-12-09), every reboot hits that timeout: 2026-12-10, 11
+  and 12 each ran crash recovery (about 1, 3 and 5 minutes). A crash restart also empties the
+  cumulative statistics and `pg_stat_statements`, so autovacuum and autoanalyze count from zero
+  each morning. [postgres-stop-grace-period.md](../runbooks/postgres-stop-grace-period.md) gives
+  `db` a 75 s stop grace period.
 
 ## Production Kubernetes boundary
 
