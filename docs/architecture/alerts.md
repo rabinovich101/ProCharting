@@ -83,6 +83,7 @@ account sync are in [chart-controls.md](chart-controls.md#chart-alerts); the tab
   `app/procharts/package.json`, so they compile as ES modules under the root manifest; the build
   imports the compiled files to prove it.
 - `tests/units.test.mts`; `tests/lines.test.mts` (history paging, cap, gaps, a line priced on
-  paged bars equals the whole series, a full pass that fires a line alert);
+  paged bars equals the whole series, a full pass that fires a line alert); the app's
+  `test:chart-alert-line-matrix` also runs `AlertEvaluator` over every line-alert combination;
   `tests/postgres.test.mts` runs migration 055 on PostgreSQL 15
   (`ALERTS_TEST_DATABASE_URL`). CI job `alerts`.

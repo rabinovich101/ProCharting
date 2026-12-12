@@ -888,6 +888,120 @@ test.describe('TradingView-style chart alerts', () => {
     await expect.poll(readLineAlerts).toEqual([]);
   });
 
+  test('every line drawing: alarm, dialog, follow and delete; other drawings offer no alarm', async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    const day = (bar: number) => Date.UTC(2026, 0, 1) + bar * 86_400_000;
+    const anchor = (bar: number, price: number) => ({ logicalIndex: bar, price, time: day(bar) });
+    const lines: Array<{ kind: string; anchors: ReturnType<typeof anchor>[]; extend?: string }> = [
+      { kind: 'horizontal-line', anchors: [anchor(200, 118)] },
+      { kind: 'horizontal-ray', anchors: [anchor(200, 119)] },
+      { kind: 'cross-line', anchors: [anchor(205, 120)] },
+      { kind: 'trend-line', anchors: [anchor(190, 112), anchor(230, 126)], extend: 'right' },
+      { kind: 'ray', anchors: [anchor(190, 113), anchor(220, 121)] },
+      { kind: 'extended-line', anchors: [anchor(180, 110), anchor(220, 122)] },
+      { kind: 'info-line', anchors: [anchor(195, 114), anchor(235, 124)] },
+      { kind: 'trend-angle', anchors: [anchor(196, 115), anchor(236, 123)] },
+      { kind: 'arrow', anchors: [anchor(197, 116), anchor(237, 127)] },
+      { kind: 'regression-trend', anchors: [anchor(180, 117), anchor(230, 122)] },
+      { kind: 'parallel-channel', anchors: [anchor(185, 110), anchor(225, 120), anchor(185, 104)], extend: 'right' },
+      { kind: 'flat-top-bottom', anchors: [anchor(185, 126), anchor(235, 121), anchor(210, 116)] },
+      { kind: 'disjoint-channel', anchors: [anchor(185, 110), anchor(230, 124), anchor(188, 104), anchor(232, 116)] },
+    ];
+    const others = [
+      { kind: 'vertical-line', anchors: [anchor(210, 115)] },
+      { kind: 'rectangle', anchors: [anchor(190, 110), anchor(220, 120)] },
+      { kind: 'fib-retracement', anchors: [anchor(190, 110), anchor(220, 125)] },
+    ];
+    const seeded = [...lines, ...others].map((drawing, index) => ({
+      ...drawing,
+      id: `${drawing.kind}-e2e-${index}`,
+      paneIndex: 0,
+      symbol: 'BTCUSDT',
+      createdAt: day(1) + index,
+      updatedAt: day(1) + index,
+    }));
+    await signInAsTestUser(page);
+    await installAppMocks(page);
+    await page.addInitScript((drawings) => {
+      if (window.sessionStorage.getItem('e2e.every-line.seeded')) return;
+      window.sessionStorage.setItem('e2e.every-line.seeded', 'true');
+      window.localStorage.setItem('procharting.drawings', JSON.stringify(drawings));
+    }, seeded);
+    await page.goto('/');
+    const canvas = page.locator('[data-pane-row="price"] canvas.chart-canvas').first();
+    await expect(canvas).toHaveAttribute('data-drawings-count', String(seeded.length), { timeout: 60_000 });
+
+    const readAlerts = () =>
+      page.evaluate((storageKey) => {
+        const stored = JSON.parse(window.localStorage.getItem(storageKey) ?? '{}') as {
+          alerts?: Array<{ conditions: Array<{ comparator: { drawingId?: string; rail?: string; line?: unknown } }> }>;
+        };
+        return (stored.alerts ?? []).map(({ conditions: [condition] }) => ({
+          drawingId: condition?.comparator.drawingId,
+          rail: condition?.comparator.rail,
+          line: JSON.stringify(condition?.comparator.line),
+        }));
+      }, ALERT_STORAGE_KEY);
+
+    await page.getByRole('button', { name: 'Object tree and data window' }).click();
+    const rows = page.locator('.wb-tree-row.wb-tree-drawing');
+    await expect(rows).toHaveCount(seeded.length);
+    const dialog = page.getByRole('dialog');
+
+    for (const [index, drawing] of seeded.entries()) {
+      await rows.nth(index).click();
+      const label = (await rows.nth(index).locator('.wb-tree-label').textContent())!;
+      const alarm = page.getByRole('button', { name: `Add alert on ${label}` });
+      if (index >= lines.length) {
+        await expect(page.getByRole('button', { name: 'Delete drawing', exact: true })).toBeVisible();
+        await expect(page.getByRole('button', { name: /^Add alert on / }), `${drawing.kind}: no alarm`).toHaveCount(0);
+        continue;
+      }
+      await expect(alarm, `${drawing.kind}: alarm`).toHaveAttribute('data-active', 'false');
+      await alarm.click();
+      await expect(dialog).toHaveAccessibleName('Create alert on');
+      const comparator = dialog.getByLabel('Condition 1 comparator type');
+      await expect(comparator, drawing.kind).toHaveValue(new RegExp(`^drawing:${drawing.id}:`));
+      await expect(comparator.locator('option:checked'), drawing.kind).toContainText(label);
+      await expect(dialog.getByLabel('Condition 1 operator')).toHaveValue('crossing');
+      await dialog.getByRole('button', { name: 'Create', exact: true }).click();
+      await expect(dialog).toBeHidden();
+      await expect.poll(async () => (await readAlerts()).length).toBe(index + 1);
+
+      // Moving the line moves its alert. A regression trend refits its prices, so it moves by bar.
+      const before = (await readAlerts()).find((alert) => alert.drawingId === drawing.id)!.line;
+      await rows.nth(index).click();
+      await expect(alarm).toHaveAttribute('data-active', 'true');
+      await page.getByRole('button', { name: 'Drawing settings' }).click();
+      await page.getByRole('tab', { name: 'Coordinates' }).click();
+      if (drawing.kind === 'regression-trend') {
+        await page.getByLabel('Point 1 bar').fill('175');
+      } else {
+        await page.getByLabel('Point 1 price').fill(String(drawing.anchors[0]!.price + 1.5));
+      }
+      await page.getByRole('button', { name: 'Ok', exact: true }).click();
+      await expect
+        .poll(async () => (await readAlerts()).find((alert) => alert.drawingId === drawing.id)!.line, drawing.kind)
+        .not.toBe(before);
+    }
+    expect((await readAlerts()).map(({ drawingId }) => drawingId).sort()).toEqual(
+      seeded.slice(0, lines.length).map(({ id }) => id).sort(),
+    );
+
+    // Deleting one line deletes its alert; Remove drawings deletes the rest with their alerts.
+    await rows.first().click();
+    await page.getByRole('button', { name: 'Delete drawing', exact: true }).click();
+    await expect.poll(async () => (await readAlerts()).length).toBe(lines.length - 1);
+    await page.keyboard.press('Escape');
+    const box = (await canvas.boundingBox())!;
+    await canvas.click({ button: 'right', position: { x: box.width * 0.2, y: box.height * 0.9 } });
+    await page.getByRole('menu', { name: /Chart actions for/ }).getByRole('menuitem', { name: /^Remove \d+ drawings?$/ }).click();
+    await expect(canvas).toHaveAttribute('data-drawings-count', '0');
+    await expect.poll(readAlerts).toEqual([]);
+  });
+
   test('keeps the editor open and reports a durable-storage failure', async ({ page }) => {
     await page.addInitScript((alertStorageKey) => {
       const nativeSetItem = Storage.prototype.setItem;

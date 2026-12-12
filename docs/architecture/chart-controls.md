@@ -501,7 +501,11 @@ and delegates mutations to the runtime.
   price from the frame key `drawing:<id>:<rail>`. A line's price on a bar is computed on the
   chart's logical-index axis (`features/chart/lib/bar-index.ts`, shared with
   `drawing-anchors.ts`), so on a stock a sloped line counts bars, not clock time, and matches
-  where the chart paints it. `drawing-alert-lines.ts` turns each line drawing (and each line of a
+  where the chart paints it. A parallel channel's rail and midline keep the channel's width point
+  (`shift`) rather than a fixed distance: the chart measures the distance on the bars at hand, which
+  moves on a stock as real bars replace projected ones. A hidden midline is not offered.
+  `test:chart-alert-line-matrix` runs every line, operator and trigger through the chart's and the
+  service's evaluation. `drawing-alert-lines.ts` turns each line drawing (and each line of a
   channel) into those points; `tests/chart-alert-lines.test.mts` checks every kind against
   `getDrawingRenderedSegments` on session-gapped 1D and 4H bars. Where the line does not reach the
   bar it has no price and nothing crosses it.

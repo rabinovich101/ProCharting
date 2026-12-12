@@ -23030,3 +23030,38 @@ Request: "Start part 3" of `docs/plans/line-alerts.md`.
   against tradingvoo.com for AAPL 1d, AAPL 1h and BTCUSDT 1h (identical to one large read); the
   service compiled in the Docker image's layout and its modules imported; app `tsc`, alert unit
   suites, Playwright `chart-alerts.spec.ts` 8.
+
+# Line alerts, part D: every combination (2026-12-12)
+
+Request: "make a test your self", then "test all combinations to be sure it's working as
+expected".
+
+- [x] Merged #812 (green) and confirmed its deploy: the alerts service runs the new image
+- [x] Live: `AlertEvaluator` on tradingvoo.com's BTCUSDT 1m bars with a paged sloped line
+- [x] `tests/chart-alert-line-matrix.test.mts`: 1,970 combinations, chart vs server vs expected
+- [x] Fixed what it found: hidden midline offered; channel rail drift on stocks (`shift`)
+- [x] E2E: every line drawing through alarm, dialog, follow, delete; no alarm on other drawings
+- [ ] Production signed-in check and the first email: need the owner's sign-in and `app.env`
+
+## Review
+
+- **What the combination test covers.**
+  - Lines: every line drawing and channel line, including a channel drawn into the future, a
+    channel with its midline hidden, and a line 2,200 bars back.
+  - Bars: stock 1D and 4H, where nights and weekends are not bars, and crypto 1m.
+  - Conditions: every comparison operator, every channel operator, and a line ANDed with volume.
+  - Triggers: Once and Every time.
+  - Every alert runs through the chart's own evaluation and through the alerts service's
+    `AlertEvaluator`, paging from a fake candle route. The expected answer reads each line's
+    price off the segments the chart paints. Five planted bugs each fail it (60 to 1,267
+    mismatches).
+- **Two real faults found and fixed.**
+  - A channel with its midline hidden still offered *Middle*.
+  - On a 4H stock chart, a channel drawn into the future with its width point between its
+    points drifted by a bar from where the chart draws it. The cause: the alert stored the
+    distance as a price, while the chart re-measures it as real bars replace projected ones. The
+    alert now keeps the width point.
+- **Live.** The service's evaluator on real BTCUSDT minute bars, with a 1,500-bar sloped line,
+  fired at four real crossings and held one inside the one-minute limit.
+- **Verification.** `tsc`; alert and drawing unit suites; the matrix; alerts service tests 16;
+  Playwright `chart-alerts.spec.ts` and `drawing-tv-parity.spec.ts` 24.
