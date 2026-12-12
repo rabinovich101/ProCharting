@@ -404,11 +404,18 @@ export const resolveScannerIssuesExcept = async (
   );
 };
 
+/**
+ * Deletes up to 10,000 events past retention, oldest first. The order makes the search walk
+ * data_quality_events_time_idx from the oldest event and stop at the cutoff. Without it, statistics
+ * taken before the last passes overstate the expired events, and the planner reads the whole table
+ * in a sequential scan with a limit (889 MB on every hourly pass in production, 2026-12-12).
+ */
 export const pruneQualityEvents = async (db: Db, retentionDays: number): Promise<void> => {
   await db.query(
     `delete from public.data_quality_events where id in (
        select id from public.data_quality_events
-       where occurred_at < now() - $1::double precision * interval '1 day' limit 10000
+       where occurred_at < now() - $1::double precision * interval '1 day'
+       order by occurred_at limit 10000
      )`,
     [retentionDays],
   );

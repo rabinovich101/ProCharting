@@ -80,6 +80,11 @@ were `shared_buffers=128MB`, `effective_cache_size=128MB` and `track_io_timing=o
 back, restore those values with `ALTER SYSTEM SET`, call `pg_reload_conf()`, and restart
 PostgreSQL (or wait for the daily reboot) for `shared_buffers`.
 
+With 4 GB of `shared_buffers` the shutdown checkpoint takes longer than Docker's default 10 s
+stop timeout, so the daily reboot killed PostgreSQL from 2026-12-10 on. The `db` service needs a
+longer stop grace period:
+[postgres-stop-grace-period.md](../../docs/runbooks/postgres-stop-grace-period.md).
+
 Vacuum of the candle lake is run by the owner, not by a deploy. Until 2026-12-08 no autovacuum
 of `market_candles` was recorded: its default triggers are 20% of the table (14.6M rows) and the
 change counters reset on a crash. Migration 056 made autoanalyze run after 300,000 changed rows;
