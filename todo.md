@@ -23089,3 +23089,8 @@ Found while testing email end to end on production, at the owner's request ("tes
 - **Production test that found it.** Two test line alerts on the owner's account (BTCUSDT 1m,
   email on) fired at 12:04 UTC and both emails arrived; the horizontal one, moved to a new price,
   re-armed and fired again at 12:09 and that email arrived too (checked in the owner's Gmail).
+- **Unsubscribe on production after the deploy of #816.** The email link answers 303 to
+  `/alerts/unsubscribe?...`; *Stop emails* on that page set `email_unsubscribed_at` and turned
+  email off for the test alert. The alerts service reports sending configured.
+- **Cleanup.** Both test alerts were marked deleted (a tombstone, so signed-in browsers drop them)
+  and their events and outbox rows removed; the helper scripts on the server were removed.
