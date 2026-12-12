@@ -1,6 +1,6 @@
 # Plan: alerts that follow a drawn line
 
-Status: A, B and C done and deployed; D done except the signed-in production check and the first email, which need the owner. Written 2026-12-11.
+Status: A, B, C and D done and deployed. Written 2026-12-11.
 
 Goal: an alert made on a drawn line compares the price with the line itself. Dragging or
 reshaping the line moves the alert with it; deleting the line deletes the alert. It works in the
@@ -177,7 +177,9 @@ alerts.
 - [x] Live, 2026-12-12: `AlertEvaluator` on tradingvoo.com's BTCUSDT 1m bars with a sloped line
       1,500 bars long (its history paged to 2,000 bars) fired four times, each at a real crossing,
       and held a fifth inside the one-minute limit; each trigger queued its email.
-- [ ] Production, signed in: an alert on a trend line, moved once, fires in the chart and, once
-      the email values are in `app.env`, by email. Needs the owner's sign-in in the browser.
+- [x] Production, 2026-12-12, on the owner's account: a horizontal-line and a trend-line alert on
+      BTCUSDT 1m fired and both emails arrived; the horizontal line, moved, re-armed and fired
+      again and that email arrived. The email's unsubscribe link (fixed in #816) opens the confirm
+      page and *Stop emails* turns email off for that alert. The test alerts were then deleted.
 - [x] Feature map `.agents/skills/verify-procharting/features/chart.md`;
       `docs/architecture/chart-controls.md` § Chart alerts; `docs/architecture/alerts.md`.
