@@ -12,12 +12,13 @@
  * `evaluateChartAlert`, `shouldTriggerChartAlert`); the server side is `services/alerts`'
  * `AlertEvaluator`, paging its bar history from a fake candle route and claiming through a fake
  * database. The expected answer reads each line's price off the segments the chart paints
- * (`getDrawingRenderedSegments`) and applies the operators as the dialog describes them.
+ * (`getDrawingRenderedSegments`) and applies the operators as the dialog describes them. The
+ * server's first pass of an alert only records its values, so its answer starts one bar later.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { AlertEvaluator, type EmailAlertRow } from '../../../services/alerts/src/evaluate.ts';
+import { AlertEvaluator, type AlertRow } from '../../../services/alerts/src/evaluate.ts';
 import { getLogicalIndexAtTime, getTimeAtVirtualIndex } from '../features/chart/lib/bar-index.ts';
 import { toChartAlertRow } from '../features/chart/lib/chart-alert-sync.ts';
 import {
@@ -429,7 +430,8 @@ const build = () => {
 const { scenarios, markets } = build();
 const marketOf = new Map(markets.map((market) => [market.symbol, market]));
 
-const expectedFires = (scenario: Scenario): number[] => {
+/** `firstFiringStep`: the first step that may fire; the service's first pass fires nothing. */
+const expectedFires = (scenario: Scenario, firstFiringStep = 0): number[] => {
   const market = marketOf.get(scenario.symbol)!;
   const fires: number[] = [];
   let count = 0;
@@ -448,7 +450,7 @@ const expectedFires = (scenario: Scenario): number[] => {
       expectedMatch(condition, current, previous ?? current),
     );
     previous = current;
-    if (!matches) continue;
+    if (!matches || step < firstFiringStep) continue;
     if (scenario.alert.trigger === 'every-time' && last !== undefined && now - last < 60_000) continue;
     fires.push(step);
     count += 1;
@@ -492,7 +494,7 @@ const browserFires = (scenario: Scenario): number[] => {
 
 const serverFires = async (): Promise<Map<string, number[]>> => {
   let step = 0;
-  const rows = new Map<string, EmailAlertRow & { key: string }>();
+  const rows = new Map<string, AlertRow & { key: string }>();
   scenarios.forEach((scenario, index) => {
     const row = toChartAlertRow(scenario.alert, 'user-1', 'UTC');
     rows.set(`server-${index}`, {
@@ -571,14 +573,17 @@ test(`${scenarios.length} line-alert combinations: the chart and the server fire
   let firing = 0;
   for (const scenario of scenarios) {
     const expected = expectedFires(scenario);
+    const expectedFromServer = expectedFires(scenario, 1);
     const browser = browserFires(scenario);
     const fromServer = server.get(scenario.key)!;
     if (expected.length > 0) firing += 1;
     if (JSON.stringify(browser) !== JSON.stringify(expected)) {
       failures.push(`chart  ${scenario.key}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(browser)}`);
     }
-    if (JSON.stringify(fromServer) !== JSON.stringify(expected)) {
-      failures.push(`server ${scenario.key}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(fromServer)}`);
+    if (JSON.stringify(fromServer) !== JSON.stringify(expectedFromServer)) {
+      failures.push(
+        `server ${scenario.key}: expected ${JSON.stringify(expectedFromServer)}, got ${JSON.stringify(fromServer)}`,
+      );
     }
   }
   assert.deepEqual(failures.slice(0, 40), [], `${failures.length} mismatches`);

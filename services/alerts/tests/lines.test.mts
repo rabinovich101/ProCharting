@@ -3,7 +3,7 @@ import test from 'node:test';
 
 import { getChartAlertLineValueAtBar } from '../../../app/procharts/features/chart/lib/chart-alert-lines.ts';
 import { BAR_HISTORY_CAP, BAR_HISTORY_PAGE, SeriesBarHistory } from '../src/bar-history.ts';
-import { AlertEvaluator, lineValuesAt, type EmailAlertRow } from '../src/evaluate.ts';
+import { AlertEvaluator, lineValuesAt, type AlertRow } from '../src/evaluate.ts';
 import type { CandleRoute } from '../src/venues.ts';
 
 const HOUR = 3_600_000;
@@ -119,7 +119,7 @@ test('a sloped line priced on paged history equals the same line on the whole se
   assert.ok(Math.abs(expected - (50 + 2_299 * 0.05)) < 1e-9);
 });
 
-const lineAlertRow = (price: number, updatedAt: number): EmailAlertRow => ({
+const lineAlertRow = (price: number, updatedAt: number): AlertRow => ({
   id: '00000000-0000-4000-8000-000000000001',
   client_id: 'alert:line',
   definition: {

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Deploys services/alerts, which evaluates chart alerts with email on and sends their emails.
+# Deploys services/alerts, which evaluates account chart alerts and sends their emails.
 # Optional: scripts/deploy-vm.sh reports a failure here and carries on, so alerts email can
 # never block or roll back a release. Its secrets (ALERTS_RESEND_API_KEY,
 # ALERTS_UNSUBSCRIBE_SECRET, ALERTS_FROM_EMAIL) come from app.env, which the caller has
