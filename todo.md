@@ -22714,14 +22714,20 @@ page reads after #781, #783, #784, #785, #786, #787 and #796, and what stays ope
 
 Plan, measured baseline, decisions and the task checklist: `docs/plans/scanner-tradingview-parity.md`.
 
-- [ ] Task A: scanner service values (Chg % 1W / 1M fields, Rel vol definition, session-bar overlay).
-- [ ] Task B: scanner table display (analyst rating bands, price and EPS decimals, sector case).
-- [ ] Task C: depositary receipts in the fundamentals fetch.
-- [ ] Parent: post-close and post-deploy comparisons; split-basis repair for the listed symbols.
+- [x] Task A: scanner service values (Chg % 1W / 1M fields, Rel vol definition, session-bar overlay).
+- [x] Task B: scanner table display (analyst rating bands, price and EPS decimals, sector case).
+- [x] Task C: depositary receipts in the fundamentals fetch.
+- [x] Parent: post-close comparison (2026-12-12).
+- [ ] Parent: comparison during an open session after #806 and #807, and the scan latency.
+- [ ] Parent: split-basis repair for the listed symbols (not approved, not run).
 
 ## Review
 
-Pending; each task appends its own review entry.
+Pull requests #799, #800, #801, #803, #804, #805, #806 and #807 are merged and deployed. With the
+market closed on 2026-12-12 the screen returns the same 1,248 symbols as TradingView, and Price,
+Chg %, Chg % 1W / 1M, Rel vol, market cap and the analyst mark agree at the 99th percentile. The
+rows that still differ, what was not verified and the decisions taken are in
+`docs/plans/scanner-tradingview-parity.md`, "Review".
 
 # Scanner parity Task C: depositary receipts in the fundamentals fetch (2026-12-10)
 
