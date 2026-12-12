@@ -602,6 +602,27 @@ when the account cannot be reached.
 - **Not covered:** real PostgREST and RLS (column grants, `PT409`). The migrations are covered by
   `infra/supabase/tests/055_chart_alerts.test.sql` and `056_*.test.sql`.
 
+## Alerts on drawn lines
+
+`chart-line-alerts`: a selected line drawing's alarm button (`Add alert on <drawing>`) opens
+Create alert as Price Crossing that line; every condition's comparator list also offers the
+pane's lines (`Trendline`, `Trendline 2`, `Upper · Parallel channel`). The alert stores the line's
+points (`docs/plans/line-alerts.md`).
+
+- **Run:** `rtk pnpm --dir app/procharts exec playwright test tests/e2e/chart-alerts.spec.ts -g
+  "drawn line"`, then `npm run test:chart-alert-lines`.
+- **States to require:** the alarm button only on line drawings of the price pane (not on a
+  path, a shape or text) and `data-active="true"` while the line has an alert; the dialog opens
+  with the line selected and no number field; Greater Than a line below the price fires; after
+  Settings → Coordinates moves the line and **Ok**, the stored `comparator.line` has the new
+  price and `triggerCount` is 0; deleting the line deletes the alert.
+- **Line price:** `test:chart-alert-lines` checks every line kind and channel line against the
+  painted segments on session-gapped 1D and 4H stock bars. Use a stock symbol for any manual
+  check of a sloped line: crypto has no session gaps.
+- **Not covered:** a mouse drag of the line in e2e (the drag path stamps the same `updatedAt`
+  the settings edit does, and the follow pass waits for the drag to end); undo after delete,
+  which restores the line but not its alerts.
+
 ## Gotchas
 
 - Signed-out charts restrict account-only timeframes and indicators. Use the account fixture

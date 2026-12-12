@@ -399,6 +399,12 @@ import {
   getTimeAtVirtualIndex,
 } from '@/features/chart/lib/drawing-anchors';
 import {
+  getAlertLineComparators,
+  getDrawingAlertLineOptions,
+  refreshAlertLines,
+  type DrawingAlertLineOption,
+} from '@/features/chart/lib/drawing-alert-lines';
+import {
   appendScenarioBar,
   applyCandleScenario,
   createCandleScenario,
@@ -1340,6 +1346,8 @@ const PRICE_CLOSE_ALERT_SOURCE: ChartAlertSource = {
 };
 const VOLUME_ALERT_SOURCE: ChartAlertSource = { id: 'volume', label: 'Volume', kind: 'volume' };
 const EMPTY_CHART_ALERT_SNAPSHOTS: readonly ChartAlertRuntimeSnapshot[] = [];
+// How long after a line stops moving its alerts are rewritten: one write per gesture, not per frame.
+const DRAWING_ALERT_FOLLOW_DELAY_MS = 400;
 
 const formatTimeframeLabel = (timeframe: string) =>
   TIMEFRAME_OPTIONS.find((option) => option.value === timeframe)?.label ?? timeframe;
@@ -3674,6 +3682,7 @@ function ChartWorkspaceContent() {
   const [widgetbarAlertsTab, setWidgetbarAlertsTab] = useState<WidgetbarAlertsTab>('alerts');
   const [alertDialogOpen, setAlertDialogOpen] = useState(false);
   const [alertDialogPriceOverride, setAlertDialogPriceOverride] = useState<number | null>(null);
+  const [alertDialogInitialLine, setAlertDialogInitialLine] = useState<DrawingAlertLineOption | null>(null);
   const [editingAlert, setEditingAlert] = useState<ChartAlert | null>(null);
   const [widgetbarObjectTreeTab, setWidgetbarObjectTreeTab] = useState<WidgetbarObjectTreeTab>('tree');
   const [strategyLabOpen, setStrategyLabOpen] = useState(false);
@@ -5553,6 +5562,8 @@ function ChartWorkspaceContent() {
         current: currentValues,
         previous: previousValues,
         sources,
+        bars: pane.candles,
+        intervalMs: timeframeToMilliseconds(pane.timeframe),
       }];
     });
   }, [displayPanes, paneIndicatorSeries, paneIndicatorsByPane, symbolSearchOptions]);
@@ -5777,6 +5788,64 @@ function ChartWorkspaceContent() {
     replaceChartHistory(step.history);
     applyChartHistorySnapshot(step.snapshot);
   };
+  // Deleting a line deletes the alerts on it (the owner's choice). Only edits the user makes go
+  // through setDrawingsWithHistory, so loading a layout or a change from another tab never does.
+  // Undo brings the line back, not its alerts.
+  const deleteLinkedAlertsOfRemovedDrawings = (
+    before: readonly ChartDrawing[],
+    after: readonly ChartDrawing[],
+  ) => {
+    const kept = new Set(after.map((drawing) => drawing.id));
+    const removed = new Set(before.filter((drawing) => !kept.has(drawing.id)).map((drawing) => drawing.id));
+    if (removed.size === 0) return;
+    for (const alert of chartAlerts) {
+      if (getAlertLineComparators(alert.conditions).some((line) => removed.has(line.drawingId))) {
+        void deleteAlert(alert.id);
+      }
+    }
+  };
+  // Moving or reshaping a line moves the alerts on it: a line edited after an alert was last saved
+  // (drags and settings edits stamp the drawing's `updatedAt`) is re-read into the alert, which
+  // re-arms it and syncs it to the account for the alerts service. Waits for a drag to end, so a
+  // gesture writes once. Runs on its own timer, read from refs: the workspace re-renders far more
+  // often than the delay, so a timer reset on every render would never fire.
+  const followLinkedLinesTimerRef = useRef(0);
+  const followLinkedLinesRef = useRef<() => void>(() => undefined);
+  followLinkedLinesRef.current = () => {
+    followLinkedLinesTimerRef.current = 0;
+    if (drawingDragRef.current.mode !== 'none') {
+      followLinkedLinesTimerRef.current = window.setTimeout(
+        () => followLinkedLinesRef.current(),
+        DRAWING_ALERT_FOLLOW_DELAY_MS,
+      );
+      return;
+    }
+    const drawingsById = new Map(drawingsRef.current.map((drawing) => [drawing.id, drawing]));
+    for (const alert of chartAlerts) {
+      const seriesPaneIndex = paneStatesRef.current.findIndex(
+        (pane) => pane.symbol === alert.symbol && pane.timeframe === alert.interval,
+      );
+      let conditions = alert.conditions;
+      for (const drawingId of new Set(getAlertLineComparators(alert.conditions).map((line) => line.drawingId))) {
+        const drawing = drawingsById.get(drawingId);
+        if (!drawing || drawing.updatedAt <= alert.updatedAt) continue;
+        const pane = paneStatesRef.current[seriesPaneIndex >= 0 ? seriesPaneIndex : drawing.paneIndex];
+        if (!pane) continue;
+        conditions =
+          refreshAlertLines(conditions, drawing, pane.candles, timeframeToMilliseconds(pane.timeframe)) ??
+          conditions;
+      }
+      if (conditions !== alert.conditions) void updateAlert(alert.id, { conditions });
+    }
+  };
+  useEffect(() => {
+    if (!chartAlertsHydrated || followLinkedLinesTimerRef.current) return;
+    followLinkedLinesTimerRef.current = window.setTimeout(
+      () => followLinkedLinesRef.current(),
+      DRAWING_ALERT_FOLLOW_DELAY_MS,
+    );
+  }, [chartAlerts, chartAlertsHydrated, drawings]);
+  useEffect(() => () => window.clearTimeout(followLinkedLinesTimerRef.current), []);
   const setDrawingsWithHistory = (
     nextDrawings: ChartDrawing[] | ((current: ChartDrawing[]) => ChartDrawing[]),
     label: string,
@@ -5794,6 +5863,7 @@ function ChartWorkspaceContent() {
     recordChartHistory(label);
     drawingsRef.current = resolved;
     setDrawings(resolved);
+    deleteLinkedAlertsOfRemovedDrawings(current, resolved);
     return resolved;
   };
   const hasDrawingChangedSince = (transaction: PendingChartHistoryTransaction) => {
@@ -15093,6 +15163,7 @@ function ChartWorkspaceContent() {
   const closeAlertDialog = () => {
     setAlertDialogOpen(false);
     setAlertDialogPriceOverride(null);
+    setAlertDialogInitialLine(null);
     setEditingAlert(null);
   };
   const openCreateAlert = (currentPrice?: number) => {
@@ -15101,6 +15172,34 @@ function ChartWorkspaceContent() {
     setAlertDialogPriceOverride(
       typeof currentPrice === 'number' && Number.isFinite(currentPrice) ? currentPrice : null,
     );
+    setAlertDialogInitialLine(null);
+    setEditingAlert(null);
+    setAlertDialogOpen(true);
+  };
+  // The lines a pane's alerts can compare with: its price-pane line drawings on its symbol.
+  const getPaneAlertLineOptions = (paneIndex: number) => {
+    const pane = paneStatesRef.current[paneIndex];
+    if (!pane) return [];
+    return getDrawingAlertLineOptions(
+      drawingsRef.current.filter(
+        (drawing) => drawing.paneIndex === paneIndex && shouldRenderDrawingForSymbol(drawing, pane.symbol),
+      ),
+      pane.candles,
+      timeframeToMilliseconds(pane.timeframe),
+      (kind) => DRAWING_TOOL_LABELS[kind],
+    );
+  };
+  // TradingView's "Add alert on Trend Line": the dialog opens as Price Crossing this line.
+  const openDrawingAlert = (drawing: ChartDrawing) => {
+    const line = getPaneAlertLineOptions(drawing.paneIndex).find(
+      (option) => option.comparator.drawingId === drawing.id,
+    );
+    if (!line || !requireAuthenticatedAction('alert')) return;
+    closeHeaderOverlays();
+    setActiveDrawingToolbarMenu(null);
+    setActivePaneIndex(drawing.paneIndex);
+    setAlertDialogPriceOverride(null);
+    setAlertDialogInitialLine(line);
     setEditingAlert(null);
     setAlertDialogOpen(true);
   };
@@ -15108,6 +15207,7 @@ function ChartWorkspaceContent() {
     if (!requireAuthenticatedAction('alert')) return;
     closeHeaderOverlays();
     setAlertDialogPriceOverride(null);
+    setAlertDialogInitialLine(null);
     setEditingAlert(alert);
     setAlertDialogOpen(true);
   };
@@ -16696,6 +16796,8 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
       setActiveDrawingToolbarMenu={setActiveDrawingToolbarMenu}
       setDrawingToolbarStatus={setDrawingToolbarStatus}
       toggleDrawingToolbarMenu={toggleDrawingToolbarMenu}
+      openDrawingAlert={openDrawingAlert}
+      drawingAlertIds={drawingAlertIds}
       toggleSelectedDrawingLock={toggleSelectedDrawingLock}
       updateSelectedDrawingAnchor={updateSelectedDrawingAnchor}
     />
@@ -17033,6 +17135,9 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
       retryPane={retryPane}
     />
   );
+  const drawingAlertIds = new Set(
+    chartAlerts.flatMap((alert) => getAlertLineComparators(alert.conditions).map((line) => line.drawingId)),
+  );
   const alertDialogSnapshot = editingAlert
     ? chartAlertSnapshots.find(
         (snapshot) => snapshot.symbol === editingAlert.symbol && snapshot.interval === editingAlert.interval
@@ -17052,6 +17157,13 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
   const alertDialogCurrentPrice =
     alertDialogPriceOverride ??
     (typeof alertDialogPrice === 'number' && Number.isFinite(alertDialogPrice) ? alertDialogPrice : 0);
+  const alertDialogPaneIndex = editingAlert
+    ? displayPanes.findIndex(
+        (pane) => pane.symbol === editingAlert.symbol && pane.timeframe === editingAlert.interval,
+      )
+    : activePaneIndex;
+  const alertDialogLines =
+    alertDialogOpen && alertDialogPaneIndex >= 0 ? getPaneAlertLineOptions(alertDialogPaneIndex) : [];
   const alertDialogSymbol = {
     symbol: editingAlert?.symbol ?? alertDialogSnapshot?.symbol ?? activeSymbol,
     exchange: editingAlert?.exchange ?? alertDialogSnapshot?.exchange,
@@ -17373,6 +17485,8 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
           currentPrice={alertDialogCurrentPrice}
           sources={alertDialogSources}
           existingAlert={editingAlert}
+          lines={alertDialogLines}
+          initialLine={alertDialogInitialLine}
           onSave={saveChartAlert}
           onClose={closeAlertDialog}
         />

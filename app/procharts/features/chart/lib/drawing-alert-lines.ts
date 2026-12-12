@@ -1,5 +1,14 @@
 import { getLogicalIndexAtTime } from '@/features/chart/lib/bar-index';
-import type { ChartAlertLine, ChartAlertLineRail } from '@/features/chart/lib/chart-alert-lines';
+import {
+  getChartAlertLineValueKey,
+  type ChartAlertLine,
+  type ChartAlertLineRail,
+} from '@/features/chart/lib/chart-alert-lines';
+import type {
+  ChartAlertComparator,
+  ChartAlertCondition,
+  ChartAlertDrawingComparator,
+} from '@/features/chart/lib/chart-alerts';
 import { getDrawingAnchorTime } from '@/features/chart/lib/drawing-anchors';
 import type { DrawingToolId } from '@/features/chart/types/drawing-tools';
 import type { ChartDrawing } from '@/features/chart/types/drawings';
@@ -121,4 +130,108 @@ export const getDrawingAlertLine = (
     default:
       return null;
   }
+};
+
+export interface DrawingAlertLineOption {
+  /** The comparator's frame key, unique per line of a drawing. */
+  readonly key: string;
+  readonly label: string;
+  readonly comparator: ChartAlertDrawingComparator;
+}
+
+const averagePrice = (line: ChartAlertLine) =>
+  line.points.reduce((sum, point) => sum + point.price, 0) / line.points.length;
+
+/** Which line of a two-line drawing is higher, so the list can say Upper and Lower. */
+const RAIL_PAIR_NAMES: Partial<Record<DrawingToolId, readonly [string, string]>> = {
+  'parallel-channel': ['Upper', 'Lower'],
+  'flat-top-bottom': ['Top', 'Bottom'],
+  'disjoint-channel': ['Upper', 'Lower'],
+};
+
+/**
+ * The lines an alert on this pane can compare with: every line drawing on the price pane, each
+ * line of a channel on its own, named by the drawing's label (numbered when a pane has several
+ * of a kind) and, for a channel, led by the line's place in it.
+ */
+export const getDrawingAlertLineOptions = (
+  drawings: readonly ChartDrawing[],
+  candles: readonly Candle[],
+  intervalMs: number,
+  labelFor: (kind: DrawingToolId) => string,
+): DrawingAlertLineOption[] => {
+  const options: DrawingAlertLineOption[] = [];
+  const countByKind = new Map<DrawingToolId, number>();
+  const ordered = [...drawings].sort((first, second) => first.createdAt - second.createdAt);
+  for (const drawing of ordered) {
+    if (drawing.indicatorId !== undefined) continue;
+    const rails = getDrawingAlertLineRails(drawing.kind);
+    const lines = rails.flatMap((rail) => {
+      const line = getDrawingAlertLine(drawing, rail, candles, intervalMs);
+      return line ? [{ rail, line }] : [];
+    });
+    if (lines.length === 0 || lines.length !== rails.length) continue;
+
+    const count = (countByKind.get(drawing.kind) ?? 0) + 1;
+    countByKind.set(drawing.kind, count);
+    const name = count === 1 ? labelFor(drawing.kind) : `${labelFor(drawing.kind)} ${count}`;
+    const pairNames = RAIL_PAIR_NAMES[drawing.kind];
+    const [one, other] = lines.filter(({ rail }) => rail !== 'middle');
+    const higher =
+      one && other && averagePrice(one.line) < averagePrice(other.line) ? other.rail : one?.rail;
+
+    for (const { rail, line } of lines) {
+      const place =
+        !pairNames ? null : rail === 'middle' ? 'Middle' : rail === higher ? pairNames[0] : pairNames[1];
+      // The place leads, so a field too narrow for the whole name still says which line.
+      const label = place ? `${place} · ${name}` : name;
+      options.push({
+        key: getChartAlertLineValueKey(drawing.id, rail),
+        label,
+        comparator: { kind: 'drawing', drawingId: drawing.id, rail, label, line },
+      });
+    }
+  }
+  return options;
+};
+
+/** The drawn lines an alert compares with, from every condition and channel boundary. */
+export const getAlertLineComparators = (
+  conditions: readonly ChartAlertCondition[],
+): ChartAlertDrawingComparator[] =>
+  conditions.flatMap((condition) =>
+    (condition.kind === 'comparison'
+      ? [condition.comparator]
+      : condition.kind === 'channel'
+        ? [condition.lower, condition.upper]
+        : []
+    ).filter((comparator): comparator is ChartAlertDrawingComparator => comparator.kind === 'drawing'),
+  );
+
+/**
+ * The conditions with every line of `drawing` re-read from it, or null when none changed. An
+ * alert on another symbol's series reads the drawing on that series' bars.
+ */
+export const refreshAlertLines = (
+  conditions: readonly ChartAlertCondition[],
+  drawing: ChartDrawing,
+  candles: readonly Candle[],
+  intervalMs: number,
+): ChartAlertCondition[] | null => {
+  let changed = false;
+  const refresh = (comparator: ChartAlertComparator): ChartAlertComparator => {
+    if (comparator.kind !== 'drawing' || comparator.drawingId !== drawing.id) return comparator;
+    const line = getDrawingAlertLine(drawing, comparator.rail, candles, intervalMs);
+    if (!line || JSON.stringify(line) === JSON.stringify(comparator.line)) return comparator;
+    changed = true;
+    return { ...comparator, line };
+  };
+  const next = conditions.map((condition): ChartAlertCondition => {
+    if (condition.kind === 'comparison') return { ...condition, comparator: refresh(condition.comparator) };
+    if (condition.kind === 'channel') {
+      return { ...condition, lower: refresh(condition.lower), upper: refresh(condition.upper) };
+    }
+    return condition;
+  });
+  return changed ? next : null;
 };

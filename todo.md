@@ -22979,3 +22979,32 @@ Request: "Start part 1" of `docs/plans/line-alerts.md`.
   `test:line-probe` 16, `test:drawing-storage` 17; alerts service build plus an import of the
   compiled files, its unit tests 10; Playwright `chart-alerts.spec.ts` 7 and
   `drawing-timeframe-anchors.spec.ts` 1.
+
+# Line alerts, part B: alerts on lines in the chart (2026-12-12)
+
+Request: "Start part 2" of `docs/plans/line-alerts.md`.
+
+- [x] Pane snapshots carry bars; the hook computes line prices from the alert's stored points
+- [x] Alarm button on a selected line opens Create alert as Price Crossing that line
+- [x] The dialog lists the pane's lines (numbered per kind; channel lines led by their place)
+- [x] Editing a line re-reads it into its alerts after the gesture; deleting a line deletes them
+- [x] Design flow: gallery specimen and DESIGN.md paragraph
+- [x] Tests: 3 more unit tests, one e2e test; the drawing parity spec updated for the removed menu
+
+## Review
+
+- **What changed for the user.** The alarm button on a selected line opens the real alert
+  dialog, already set to Price Crossing that line. Any condition can compare with any line on
+  the pane. Moving the line moves the alert (it re-arms); deleting the line deletes the alert.
+  The old alarm menu that saved nothing is gone; it now shows only on line drawings.
+- **Two plan changes.** The chart evaluates the alert's stored line, not the live drawing, so it
+  reads exactly what the server will read. Deleting has no confirm: every delete path would have
+  needed one, and the owner chose to delete the alert with the line.
+- **A bug found in testing.** The first follow step remembered each line's shape on first sight
+  and missed an edit made right after the alert was created; it now compares the drawing's edit
+  time with the alert's.
+- **Verification.** `tsc`; unit suites (`test:chart-alert-lines` 9, `test:chart-alerts` 22,
+  `test:chart-alert-sync` 12, drawing suites); Playwright `chart-alerts.spec.ts` 8,
+  `drawing-tv-parity.spec.ts` 15, `drawing-persistence`, `drawing-timeframe-anchors`, `undo-redo`,
+  `chart-context-menu` (one load flake in the combined run, green alone); a screenshot of the
+  dialog and toolbar in the app against the gallery specimen. Not covered: a mouse drag in e2e.

@@ -17,6 +17,8 @@ import {
   writeChartAlertSyncState,
   type ChartAlertAccountSnapshot,
 } from './chart-alert-sync.ts';
+import type { BarTime } from './bar-index.ts';
+import { getChartAlertLineValueAtBar, getChartAlertLineValueKey } from './chart-alert-lines.ts';
 
 import {
   CHART_ALERT_EVERY_TIME_THROTTLE_MS,
@@ -98,6 +100,9 @@ export interface ChartAlertRuntimeSnapshot {
   readonly time?: number | string | Date;
   readonly candle?: AlertCandleSnapshot;
   readonly sources?: readonly ChartAlertSource[];
+  /** The pane's bars and interval, for the price of a drawn line an alert compares with. */
+  readonly bars?: readonly BarTime[];
+  readonly intervalMs?: number;
 }
 
 export type ChartAlertMarketSnapshot = ChartAlertRuntimeSnapshot;
@@ -298,6 +303,8 @@ export const mergeChartAlertRuntimeSnapshots = (
     const currency = snapshot.currency ?? current.currency;
     const time = snapshot.time ?? current.time;
     const candle = snapshot.candle ?? current.candle;
+    const bars = snapshot.bars ?? current.bars;
+    const intervalMs = snapshot.intervalMs ?? current.intervalMs;
     const sources = mergeSnapshotSources(current.sources, snapshot.sources);
     merged.set(key, {
       symbol: snapshot.symbol,
@@ -310,6 +317,8 @@ export const mergeChartAlertRuntimeSnapshots = (
       ...(time === undefined ? {} : { time }),
       ...(candle === undefined ? {} : { candle }),
       ...(sources === undefined ? {} : { sources }),
+      ...(bars === undefined ? {} : { bars }),
+      ...(intervalMs === undefined ? {} : { intervalMs }),
     });
   }
   return merged;
@@ -384,6 +393,27 @@ export const resolveChartAlertRuntimeSnapshot = (
         ...(runtimeSource ?? persistedSource!),
         id: persistedId,
       });
+    }
+  }
+
+  // A drawn line's price on the newest bar and the one before, from the points the alert stores,
+  // exactly as services/alerts computes it. Where the line does not reach, it has no price.
+  const { bars, intervalMs } = snapshot;
+  if (bars && bars.length > 0 && intervalMs !== undefined) {
+    const lastIndex = bars.length - 1;
+    for (const condition of alert.conditions) {
+      const comparators =
+        condition.kind === 'comparison'
+          ? [condition.comparator]
+          : condition.kind === 'channel'
+            ? [condition.lower, condition.upper]
+            : [];
+      for (const comparator of comparators) {
+        if (comparator.kind !== 'drawing') continue;
+        const key = getChartAlertLineValueKey(comparator.drawingId, comparator.rail);
+        current[key] = getChartAlertLineValueAtBar(comparator.line, bars, intervalMs, lastIndex);
+        previous[key] = getChartAlertLineValueAtBar(comparator.line, bars, intervalMs, lastIndex - 1);
+      }
     }
   }
 

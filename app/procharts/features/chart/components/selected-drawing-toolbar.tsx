@@ -32,6 +32,7 @@ import {
   supportsDrawingLineWidth,
 } from '@/features/chart/lib/drawing-tools';
 import { colorToInputValue, hexToRgba } from '@/features/chart/lib/color';
+import { getDrawingAlertLineRails } from '@/features/chart/lib/drawing-alert-lines';
 import {
   TEXT_TABLE_DEFAULT_COLS,
   TEXT_TABLE_DEFAULT_ROWS,
@@ -42,8 +43,6 @@ import type { DrawingToolId } from '@/features/chart/types/drawing-tools';
 import type {
   ChartDrawing,
   ChartDrawingAnchor,
-  DrawingAlertCondition,
-  DrawingAlertFrequency,
   DrawingArrowEnd,
   DrawingExtendMode,
   DrawingLineStyle,
@@ -108,18 +107,6 @@ const DRAWING_STATS_SELECT_OPTIONS: Array<{ value: DrawingStatsSelectValue; labe
   { value: 'distance', label: 'Distance' },
   { value: 'angle', label: 'Angle' },
   { value: 'all', label: 'All stats' },
-];
-const DRAWING_ALERT_CONDITION_OPTIONS: Array<{ value: DrawingAlertCondition; label: string }> = [
-  { value: 'crossing', label: 'Crossing' },
-  { value: 'crossing-up', label: 'Crossing up' },
-  { value: 'crossing-down', label: 'Crossing down' },
-  { value: 'greater-than', label: 'Greater than' },
-  { value: 'less-than', label: 'Less than' },
-];
-const DRAWING_ALERT_FREQUENCY_OPTIONS: Array<{ value: DrawingAlertFrequency; label: string }> = [
-  { value: 'only-once', label: 'Only once' },
-  { value: 'once-per-bar', label: 'Once per bar' },
-  { value: 'once-per-bar-close', label: 'Once per bar close' },
 ];
 const DRAWING_VISIBILITY_OPTIONS: Array<{ value: DrawingVisibilityMode; label: string; description: string }> = [
   { value: 'all', label: 'All intervals', description: 'Visible on every chart interval' },
@@ -192,6 +179,10 @@ interface SelectedDrawingToolbarProps {
   toggleDrawingToolbarMenu: (menu: DrawingToolbarMenuId) => void;
   toggleSelectedDrawingLock: () => void;
   updateSelectedDrawingAnchor: (anchorIndex: number, updates: Partial<ChartDrawingAnchor>) => void;
+  /** Opens Create alert as Price Crossing this line. */
+  openDrawingAlert: (drawing: ChartDrawing) => void;
+  /** Drawings that have at least one alert on them. */
+  drawingAlertIds: ReadonlySet<string>;
 }
 
 /**
@@ -243,6 +234,8 @@ export function SelectedDrawingToolbar({
   toggleDrawingToolbarMenu,
   toggleSelectedDrawingLock,
   updateSelectedDrawingAnchor,
+  openDrawingAlert,
+  drawingAlertIds,
 }: SelectedDrawingToolbarProps) {
   const [visibilityRangeValues, setVisibilityRangeValues] = useState<Record<string, number>>({});
   const drawing = getSelectedDrawingForPane(paneIndex);
@@ -277,7 +270,9 @@ export function SelectedDrawingToolbar({
   // with any of them in use keeps that control, so it can still be edited or turned off.
   const isPathDrawing = drawing.kind === 'path';
   const offersTextControls = !isPathDrawing || Boolean(drawing.showText && drawing.text);
-  const offersAlertControl = !isTextToolDrawing && (!isPathDrawing || drawing.alertEnabled);
+  // Alerts compare a price with a line, so only line drawings on the price pane offer one.
+  const offersAlertControl =
+    drawing.indicatorId === undefined && getDrawingAlertLineRails(drawing.kind).length > 0;
   const offersPriceLabelsControl = !isPathDrawing || drawing.showPriceLabels;
   const offersStatsControls =
     drawing.kind !== 'regression-trend' &&
@@ -1407,61 +1402,6 @@ export function SelectedDrawingToolbar({
             )}
           </>
         )}
-        {activeDrawingToolbarMenu === 'alert' && (
-          <>
-            <strong>{DRAWING_TOOL_LABELS[drawing.kind]} alert</strong>
-            <label>
-              <span>Condition</span>
-              <select
-                value={drawing.alertCondition}
-                onChange={(event) =>
-                  patchSelectedDrawing({ alertCondition: event.target.value as DrawingAlertCondition })
-                }
-              >
-                {DRAWING_ALERT_CONDITION_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              <span>Frequency</span>
-              <select
-                value={drawing.alertFrequency}
-                onChange={(event) =>
-                  patchSelectedDrawing({ alertFrequency: event.target.value as DrawingAlertFrequency })
-                }
-              >
-                {DRAWING_ALERT_FREQUENCY_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="drawing-toolbar-stacked-label">
-              <span>Message</span>
-              <input
-                type="text"
-                maxLength={160}
-                value={drawing.alertMessage}
-                placeholder="Drawing crossed"
-                onChange={(event) => patchSelectedDrawing({ alertMessage: event.target.value })}
-              />
-            </label>
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                patchSelectedDrawing({ alertEnabled: !drawing.alertEnabled });
-                setDrawingToolbarStatus(drawing.alertEnabled ? 'Alert removed' : 'Alert created');
-              }}
-            >
-              {drawing.alertEnabled ? 'Remove alert' : 'Create alert'}
-            </button>
-          </>
-        )}
         {activeDrawingToolbarMenu === 'more' && (
           <div className="drawing-more-menu-shell">
             <div className="drawing-more-menu-branch">
@@ -1683,11 +1623,10 @@ export function SelectedDrawingToolbar({
       {offersAlertControl && (
         <button
           type="button"
-          aria-label="Add alert to drawing"
-          title="Add alert"
-          aria-expanded={activeDrawingToolbarMenu === 'alert'}
-          data-active={activeDrawingToolbarMenu === 'alert' || drawing.alertEnabled}
-          onClick={() => toggleDrawingToolbarMenu('alert')}
+          aria-label={`Add alert on ${DRAWING_TOOL_LABELS[drawing.kind]}`}
+          title={drawingAlertIds.has(drawing.id) ? 'Add another alert' : 'Add alert'}
+          data-active={drawingAlertIds.has(drawing.id)}
+          onClick={() => openDrawingAlert(drawing)}
         >
           <Bell className="drawing-toolbar-icon" size={16} strokeWidth={2} aria-hidden="true" />
         </button>

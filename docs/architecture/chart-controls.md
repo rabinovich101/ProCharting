@@ -505,6 +505,17 @@ and delegates mutations to the runtime.
   channel) into those points; `tests/chart-alert-lines.test.mts` checks every kind against
   `getDrawingRenderedSegments` on session-gapped 1D and 4H bars. Where the line does not reach the
   bar it has no price and nothing crosses it.
+- In the chart, each pane's snapshot carries its bars and interval, and
+  `resolveChartAlertRuntimeSnapshot` computes the line's price from the alert's stored points, as
+  the server does. The selected-drawing toolbar's alarm button (line drawings on the price pane
+  only) opens the dialog as Price Crossing that line (`openDrawingAlert`), and the dialog lists the
+  pane's lines (`getDrawingAlertLineOptions`). `chart-workspace.tsx` keeps alerts on their lines:
+  a drawing whose `updatedAt` is newer than an alert's is re-read into it (`refreshAlertLines`)
+  after any drag ends, on a timer read from refs, since the workspace re-renders faster than the
+  delay; and `setDrawingsWithHistory`, which every user delete goes through, deletes the alerts on
+  a removed line. Loading a layout or another tab's change does not go through it, so it never
+  deletes alerts. The drawing's old `alertEnabled`/`alertCondition`/`alertFrequency`/
+  `alertMessage` fields stay for stored layouts and are no longer shown.
 - `features/chart/lib/use-chart-alerts.ts`: lifecycle and delivery. Key
   `procharting.chart-alerts:v1:user:<encoded id>`, max 100 alerts, 500 log entries and 1,000,000
   characters (old logs are trimmed; an over-limit definition set is rejected). Writes are

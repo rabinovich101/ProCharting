@@ -15,7 +15,14 @@ import {
   serializeChartAlertsStorage,
   type ChartAlert,
 } from '../features/chart/lib/chart-alerts.ts';
-import { getDrawingAlertLine, getDrawingAlertLineRails } from '../features/chart/lib/drawing-alert-lines.ts';
+import {
+  getAlertLineComparators,
+  getDrawingAlertLine,
+  getDrawingAlertLineOptions,
+  getDrawingAlertLineRails,
+  refreshAlertLines,
+} from '../features/chart/lib/drawing-alert-lines.ts';
+import { resolveChartAlertRuntimeSnapshot } from '../features/chart/lib/use-chart-alerts.ts';
 import { getDrawingRenderedSegments } from '../features/chart/lib/drawing-geometry.ts';
 import type { DrawingToolId } from '../features/chart/types/drawing-tools.ts';
 import type { ChartDrawing, DrawingExtendMode } from '../features/chart/types/drawings.ts';
@@ -277,4 +284,91 @@ test('a malformed line comparator is rejected', () => {
     { ...LINE_COMPARATOR, line: { ...LINE_COMPARATOR.line, color: 'red' } },
   ];
   for (const comparator of bad) assert.equal(roundTrip(lineAlert(comparator)), null, JSON.stringify(comparator));
+});
+
+test('the dialog names each line: numbered per kind, channel lines led by their place', () => {
+  const series = SERIES['1d'];
+  const at = (kind: DrawingToolId, createdAt: number, anchors: Array<{ bar: number; price: number }>) => ({
+    ...drawing(kind, anchors, series),
+    id: `${kind}-${createdAt}`,
+    createdAt,
+  });
+  const options = getDrawingAlertLineOptions(
+    [
+      at('trend-line', 2, [{ bar: 150, price: 110 }, { bar: 230, price: 150 }]),
+      at('trend-line', 1, [{ bar: 150, price: 100 }, { bar: 230, price: 120 }]),
+      at('parallel-channel', 3, [{ bar: 140, price: 100 }, { bar: 240, price: 160 }, { bar: 190, price: 110 }]),
+      at('rectangle', 4, [{ bar: 140, price: 100 }, { bar: 240, price: 160 }]),
+      { ...at('horizontal-line', 5, [{ bar: 140, price: 100 }]), indicatorId: 'rsi-1' } as ChartDrawing,
+    ],
+    series.candles,
+    series.intervalMs,
+    (kind) => ({ 'trend-line': 'Trendline', 'parallel-channel': 'Parallel channel' })[kind as string] ?? kind,
+  );
+  assert.deepEqual(
+    options.map(({ key, label }) => [key, label]),
+    [
+      ['drawing:trend-line-1:base', 'Trendline'],
+      ['drawing:trend-line-2:base', 'Trendline 2'],
+      // The third point sits below the base line, so the base is the upper line.
+      ['drawing:parallel-channel-3:base', 'Upper · Parallel channel'],
+      ['drawing:parallel-channel-3:offset', 'Lower · Parallel channel'],
+      ['drawing:parallel-channel-3:middle', 'Middle · Parallel channel'],
+    ],
+  );
+  assert.equal(options[1]!.comparator.label, 'Trendline 2');
+});
+
+test('a moved line is re-read into the alert; an unchanged one leaves it alone', () => {
+  const series = SERIES['1d'];
+  const before = drawing('trend-line', [{ bar: 150, price: 110 }, { bar: 230, price: 150 }], series);
+  const [option] = getDrawingAlertLineOptions([before], series.candles, series.intervalMs, () => 'Trendline');
+  const conditions = lineAlert(option!.comparator).conditions;
+  assert.equal(refreshAlertLines(conditions, before, series.candles, series.intervalMs), null);
+
+  const moved = drawing('trend-line', [{ bar: 160, price: 115 }, { bar: 230, price: 150 }], series);
+  const refreshed = refreshAlertLines(conditions, moved, series.candles, series.intervalMs);
+  assert.ok(refreshed);
+  const [condition] = refreshed;
+  assert.ok(condition?.kind === 'comparison' && condition.comparator.kind === 'drawing');
+  assert.equal(condition.comparator.line.points[0].price, 115);
+  assert.equal(condition.comparator.label, 'Trendline', 'the name the alert was saved with stays');
+  assert.equal(getAlertLineComparators(refreshed).length, 1);
+  assert.equal(
+    refreshAlertLines(conditions, { ...moved, id: 'another' } as ChartDrawing, series.candles, series.intervalMs),
+    null,
+  );
+});
+
+test('the chart evaluates a line alert at the newest bar and the one before', () => {
+  const { candles, intervalMs } = SERIES['1d'];
+  const alert = lineAlert({
+    ...LINE_COMPARATOR,
+    line: {
+      points: [
+        { time: candles[290]!.time, price: 100 },
+        { time: candles[298]!.time, price: 108 },
+      ],
+      extendStart: false,
+      extendEnd: true,
+    },
+  });
+  const resolved = resolveChartAlertRuntimeSnapshot(alert, {
+    symbol: 'STOCK:AAPL',
+    interval: '1d',
+    current: { 'price.close': 120 },
+    previous: { 'price.close': 119 },
+    bars: candles,
+    intervalMs,
+  });
+  const key = getChartAlertLineValueKey(LINE_COMPARATOR.drawingId, 'base');
+  assert.equal(resolved?.current[key], 109);
+  assert.equal(resolved?.previous[key], 108);
+  const withoutBars = resolveChartAlertRuntimeSnapshot(alert, {
+    symbol: 'STOCK:AAPL',
+    interval: '1d',
+    current: { 'price.close': 120 },
+    previous: { 'price.close': 119 },
+  });
+  assert.equal(withoutBars?.current[key], undefined);
 });
