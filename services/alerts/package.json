@@ -4,7 +4,7 @@
   "private": true,
   "license": "UNLICENSED",
   "type": "module",
-  "description": "Evaluates account chart alerts that have email on and sends their emails through Resend.",
+  "description": "Evaluates account chart alerts while no chart is open and sends their emails through Resend.",
   "engines": {
     "node": ">=22.7"
   },

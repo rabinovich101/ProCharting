@@ -8,7 +8,10 @@ import { runSenderCycle, type SenderOptions } from '../src/sender.ts';
 import type { FetchLike } from '../src/sources.ts';
 
 const databaseUrl = process.env.ALERTS_TEST_DATABASE_URL;
-const MIGRATION = new URL('../../../infra/supabase/migrations/055_chart_alerts.sql', import.meta.url);
+const MIGRATIONS = [
+  '055_chart_alerts.sql',
+  '059_chart_alert_unsubscribe_and_trigger_raise.sql',
+].map((name) => new URL(`../../../infra/supabase/migrations/${name}`, import.meta.url));
 const USER_ID = '10000000-0000-4000-8000-000000000001';
 
 const definition = (overrides: Record<string, unknown> = {}) => ({
@@ -60,7 +63,7 @@ const prepare = async (db: Db): Promise<void> => {
       )::uuid
     $fn$;
   `);
-  await db.query(readFileSync(MIGRATION, 'utf8'));
+  for (const migration of MIGRATIONS) await db.query(readFileSync(migration, 'utf8'));
   await db.query(`truncate public.chart_alert_email_outbox, public.chart_alert_events,
                            public.chart_alerts, auth.users cascade`);
   await db.query(`insert into auth.users (id, email, email_confirmed_at)
@@ -124,6 +127,8 @@ test('alerts service against PostgreSQL', { skip: !databaseUrl }, async (t) => {
     await prepare(db);
     const alertId = await insertAlert(db, 'alert:cross');
     await insertAlert(db, 'alert:quiet', { notifications: { ...definition().notifications, email: false } });
+    await insertAlert(db, 'alert:paused');
+    await db.query(`update public.chart_alerts set paused = true where client_id = 'alert:paused'`);
     // An unconfirmed lake answer between two bars keeps the prior value, so the next fresh bar
     // still sees the crossing.
     const candles = scriptedCandles([99, 'unconfirmed', 101, 102]);
@@ -136,23 +141,87 @@ test('alerts service against PostgreSQL', { skip: !databaseUrl }, async (t) => {
     });
 
     const first = await evaluator.runCycle();
-    assert.equal(first.alerts, 1, 'only the alert with email on is loaded');
+    assert.equal(first.alerts, 2, 'every live, unpaused alert is loaded, email on or off');
+    assert.equal(first.series, 1, 'the two alerts read one series');
     assert.equal(first.claimed, 0, 'the first pass has no prior value and cannot cross');
     assert.equal((await evaluator.runCycle()).unconfirmed, 1);
-    assert.equal((await evaluator.runCycle()).claimed, 1);
+    assert.equal((await evaluator.runCycle()).claimed, 2);
     assert.equal((await evaluator.runCycle()).claimed, 0, '101 to 102 does not cross 100');
     assert.equal(candles.urls[0], 'https://app.test/api/stocks?symbol=AAPL&interval=1d&limit=2');
 
-    const { rows: events } = await db.query<{ source: string; message: string; alert_name: string }>(
-      'select source, message, alert_name from public.chart_alert_events where alert_id = $1',
-      [alertId],
+    const { rows: events } = await db.query<{ client_id: string; source: string; message: string }>(
+      `select alerts.client_id, events.source, events.message
+         from public.chart_alert_events events
+         join public.chart_alerts alerts on alerts.id = events.alert_id
+        order by alerts.client_id`,
     );
-    assert.deepEqual(events, [{ source: 'server', message: 'AAPL closed at 101', alert_name: 'AAPL above 100' }]);
-    const { rows: outbox } = await db.query<{ status: string }>(
-      'select status from public.chart_alert_email_outbox where alert_id = $1',
-      [alertId],
+    assert.deepEqual(events, [
+      { client_id: 'alert:cross', source: 'server', message: 'AAPL closed at 101' },
+      { client_id: 'alert:quiet', source: 'server', message: 'AAPL closed at 101' },
+    ]);
+    // The claim queues email only for the alert with email on.
+    const { rows: outbox } = await db.query<{ alert_id: string; status: string }>(
+      'select alert_id, status from public.chart_alert_email_outbox',
     );
-    assert.deepEqual(outbox, [{ status: 'pending' }]);
+    assert.deepEqual(outbox, [{ alert_id: alertId, status: 'pending' }]);
+  });
+
+  await t.test('an imported Once alert that already fired is raised before the service can fire it', async () => {
+    await prepare(db);
+    // Greater Than holds at every pass, so only the trigger state can keep it from firing.
+    const once = (name: string) => ({
+      trigger: 'once',
+      name,
+      notifications: { ...definition().notifications, email: false },
+      conditions: [
+        {
+          kind: 'comparison',
+          source: { id: 'price.close', label: 'Price', kind: 'price' },
+          operator: 'greater-than',
+          comparator: { kind: 'value', value: 100 },
+        },
+      ],
+    });
+    // The browser saves both; the account starts each unfired (055 resets trigger state).
+    const importedId = await insertAlert(db, 'alert:imported', once('Fired in the browser'));
+    await insertAlert(db, 'alert:fresh', once('Never fired'));
+    const evaluator = new AlertEvaluator({
+      db,
+      fetchImpl: scriptedCandles([105]).fetchImpl,
+      appUrl: 'https://app.test',
+      maxSeriesPerCycle: 10,
+      fetchTimeoutMs: 1_000,
+    });
+
+    // The service reads both versions before the browser's raise lands: it fires neither.
+    const first = await evaluator.runCycle();
+    assert.equal(first.alerts, 2);
+    assert.equal(first.claimed, 0, 'the first pass of a version only records its values');
+
+    // The browser raises the account's copy of the version it saved to its own trigger state.
+    const client = await db.connect();
+    try {
+      await client.query('begin');
+      await client.query(`select set_config('request.jwt.claim.sub', $1, true)`, [USER_ID]);
+      const { rows } = await client.query<{ raised: boolean }>(
+        `select public.raise_chart_alert_trigger_state(id, client_updated_at, 1, now()) as raised
+           from public.chart_alerts where id = $1`,
+        [importedId],
+      );
+      assert.deepEqual(rows, [{ raised: true }]);
+      await client.query('commit');
+    } finally {
+      client.release();
+    }
+
+    const second = await evaluator.runCycle();
+    assert.equal(second.alerts, 1, 'the raised Once alert is no longer read');
+    assert.equal(second.claimed, 1, 'the alert that never fired fires on the second pass');
+    const { rows: events } = await db.query<{ client_id: string }>(
+      `select alerts.client_id from public.chart_alert_events events
+         join public.chart_alerts alerts on alerts.id = events.alert_id`,
+    );
+    assert.deepEqual(events, [{ client_id: 'alert:fresh' }]);
   });
 
   await t.test('a weekly schedule is read in the alert owner time zone', async () => {

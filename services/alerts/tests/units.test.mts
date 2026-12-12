@@ -9,7 +9,7 @@ import {
   renderAlertEmail,
   sendAlertEmail,
 } from '../src/email.ts';
-import { parseEmailAlertRow, readsOnlyPriceAndVolume, type EmailAlertRow } from '../src/evaluate.ts';
+import { parseAlertRow, readsOnlyPriceAndVolume, type AlertRow } from '../src/evaluate.ts';
 import { retryDelayMinutes } from '../src/sender.ts';
 import { buildCandleUrl, fetchLatestBar, parseLatestBar } from '../src/sources.ts';
 import { resolveCandleRoute } from '../src/venues.ts';
@@ -46,7 +46,7 @@ const definition = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
-const row = (overrides: Partial<EmailAlertRow> = {}): EmailAlertRow => ({
+const row = (overrides: Partial<AlertRow> = {}): AlertRow => ({
   id: '00000000-0000-4000-8000-000000000001',
   client_id: 'alert:one',
   definition: definition(),
@@ -116,8 +116,18 @@ test('a lake series counts only when confirmed; crypto unless it opts out', asyn
   );
 });
 
+test('an alert is watched whatever its notifications', () => {
+  const toastOnly = definition({
+    notifications: { ...definition().notifications, email: false, sound: { enabled: true, cadence: 'once' } },
+  });
+  const parsed = parseAlertRow(row({ definition: toastOnly }));
+  assert.ok(parsed);
+  assert.equal(parsed.alert.notifications.email, false);
+  assert.equal(parsed.route.symbol, 'AAPL');
+});
+
 test('an alert that reads an indicator line is skipped whole', () => {
-  const parsed = parseEmailAlertRow(row());
+  const parsed = parseAlertRow(row());
   assert.ok(parsed);
   assert.equal(readsOnlyPriceAndVolume(parsed.alert), true);
   assert.equal(parsed.route.symbol, 'AAPL');
@@ -133,7 +143,7 @@ test('an alert that reads an indicator line is skipped whole', () => {
       },
     ],
   });
-  assert.equal(parseEmailAlertRow(row({ definition: withIndicator })), null);
+  assert.equal(parseAlertRow(row({ definition: withIndicator })), null);
 
   const priceAgainstIndicator = definition({
     conditions: [
@@ -145,9 +155,9 @@ test('an alert that reads an indicator line is skipped whole', () => {
       },
     ],
   });
-  assert.equal(parseEmailAlertRow(row({ definition: priceAgainstIndicator })), null);
-  assert.equal(parseEmailAlertRow(row({ definition: definition({ symbol: 'INDEX:S5FI' }) })), null);
-  assert.equal(parseEmailAlertRow(row({ definition: { symbol: 7 } })), null);
+  assert.equal(parseAlertRow(row({ definition: priceAgainstIndicator })), null);
+  assert.equal(parseAlertRow(row({ definition: definition({ symbol: 'INDEX:S5FI' }) })), null);
+  assert.equal(parseAlertRow(row({ definition: { symbol: 7 } })), null);
 });
 
 test('the unsubscribe token matches the value the app checks', () => {

@@ -587,15 +587,22 @@ when the account cannot be reached.
   `npm run test:chart-alert-sync`.
 - **States to require:** an alert that exists only in the account appears in Widget bar →
   Alerts after load; a trigger fires a toast only when the claim returns an event id, and the Log
-  entry carries that id; a claim that returns `null` fires nothing and adds no Log entry; a newly
+  entry carries that id; a claim that returns `null` fires nothing itself and adds no Log entry
+  (it starts a pull, which announces the winning event if the account holds one); a newly
   created alert is upserted with its browser id as `client_id` and a `time_zone`, and fires only
   after that save; Delete sends a PATCH with `deleted_at`.
-- **Monitored status:** with no pane charting it, an account alert with email on, price, volume
-  or line conditions and a symbol the alerts service can request reads *Active* (`article` named
-  `<name>, Active`, Pause enabled); with email off, or on a ratio or breadth symbol, it reads
+- **Monitored status:** with no pane charting it, an account alert with price, volume or line
+  conditions and a symbol the alerts service can request reads *Active*, email on or off
+  (`article` named `<name>, Active`, Pause enabled); on a ratio or breadth symbol it reads
   *Unmonitored* with "Open `<symbol>` · `<interval>` with this source to monitor it."; with the
   account unreachable an email alert stays *Unmonitored* (`-g "alerts service evaluates|cannot be
   reached"`). The rule itself is `test:chart-alerts` ("the alerts service evaluates...").
+- **Triggers the alerts service records:** a new account event for an alert this browser holds,
+  which it did not claim, shows its toast and plays its sound once across the browser's tabs,
+  within the 15 s newest-event check, with no focus or reload; dismissing it and forcing full
+  syncs in both tabs announces nothing again; an event older than 2 minutes only joins the Log
+  (`-g "announced once across tabs"`; the test counts sounds through a stubbed `AudioContext`).
+  The selection rule is `test:chart-alert-sync` ("a pull announces...").
 - **Email row:** Notifications → *Send email* is a checkable row for a price or volume alert
   (the Notifications summary then reads `Email`); with an indicator source it reads *Send email
   — unavailable* with its reason, disabled and unchecked (`-g "Send email"`).

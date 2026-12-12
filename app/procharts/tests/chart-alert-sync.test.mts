@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  CHART_ALERT_PULLED_TRIGGER_MAX_AGE_MS,
+  findPulledTriggers,
   fromChartAlertEventRow,
   fromChartAlertRow,
   mergeChartAlertLogs,
@@ -257,6 +259,73 @@ test('the account log replaces claimed entries; local-only entries stay', () => 
     '44444444-4444-4444-8444-444444444444',
     'log:offline',
   ]);
+});
+
+test('a pull announces recent triggers recorded elsewhere, once, for alerts held here', () => {
+  const entry = (id: string, alertId: string, triggeredAt: number): ChartAlertLogEntry => ({
+    version: CHART_ALERT_STORAGE_VERSION,
+    id,
+    alertId,
+    alertName: alertId,
+    symbol: 'STOCK:BEAM',
+    triggeredAt,
+    conditionSummary: 'Price Crossing 8.75',
+    message: '',
+  });
+  const repeating = createAlert('alert:repeating', {
+    trigger: 'every-time',
+    triggerCount: 4,
+    lastTriggeredAt: NOW - 5_000,
+  });
+  const once = createAlert('alert:once', {
+    trigger: 'once',
+    triggerCount: 1,
+    lastTriggeredAt: NOW - 2_000,
+  });
+  // This browser claimed one trigger itself; the pull brings the account's whole log.
+  const claimedHere = entry('event-mine', repeating.id, NOW - 130_000);
+  const previousLogs = [claimedHere];
+  const remoteLogs = [
+    entry('event-old', repeating.id, NOW - 600_000),
+    claimedHere,
+    entry('event-server-1', repeating.id, NOW - 65_000),
+    entry('event-server-2', repeating.id, NOW - 5_000),
+    entry('event-once', once.id, NOW - 2_000),
+    entry('event-deleted-alert', 'alert:deleted', NOW - 1_000),
+    entry('event-clock-ahead', once.id, NOW + CHART_ALERT_PULLED_TRIGGER_MAX_AGE_MS + 1),
+  ];
+  const mergedLogs = mergeChartAlertLogs(previousLogs, remoteLogs);
+  const pulled = findPulledTriggers({
+    previousLogs,
+    mergedLogs,
+    alerts: [repeating, once],
+    now: NOW,
+  });
+
+  assert.deepEqual(
+    pulled.map(({ log, alertBeforeTrigger }) => [
+      log.id,
+      alertBeforeTrigger.triggerCount,
+      alertBeforeTrigger.lastTriggeredAt,
+    ]),
+    [
+      // Oldest first, each with the trigger state before it, for the sound cadence.
+      ['event-server-1', 2, NOW - 130_000],
+      ['event-server-2', 3, NOW - 65_000],
+      ['event-once', 0, undefined],
+    ],
+  );
+  assert.equal(pulled[2]!.alertBeforeTrigger.notifications, once.notifications);
+  // Another tab merges after this one committed the log: nothing is new to it.
+  assert.deepEqual(
+    findPulledTriggers({
+      previousLogs: mergedLogs,
+      mergedLogs,
+      alerts: [repeating, once],
+      now: NOW,
+    }),
+    [],
+  );
 });
 
 test('a weekly schedule reads the stored zone when one is given', () => {

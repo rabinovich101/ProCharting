@@ -52,7 +52,8 @@ curl -s http://127.0.0.1:8097/status
 ```
 
 `"sendingConfigured": true` and `"leader": true` mean the service can send. `lastEvaluation`
-counts the alerts with email on, and the series it read, on its last pass. Its log:
+counts the alerts it watches (every live, unpaused alert it can evaluate, email on or off), and
+the series it read, on its last pass. Its log:
 
 ```bash
 docker logs --tail=50 alerts-alerts-1
@@ -69,9 +70,9 @@ docker exec -i supabase-db psql -U postgres -d postgres -c "set default_transact
 1. On tradingvoo.com, signed in with an account whose email is confirmed, create a price alert
    that will fire soon (for example BTCUSDT 1m, Crossing a price a few dollars from the current
    one, Every time), and switch on **Notifications → Send email**. Not Greater Than or Less Than
-   a level the price is already past: those fire only when the condition turns true, and the
-   service's first pass takes the current price as the previous one. Touching the level exactly
-   is not a crossing either.
+   a level the price is already past: the open chart fires that the moment it is saved, so it
+   tests the browser's claim, not the service (whose first pass of a new alert only records the
+   price). Touching the level exactly is not a crossing either.
 2. Once the price crosses, within a pass (15 s) the outbox row turns `sent` and the email arrives
    from `alerts@tradingvoo.com`.
 3. Its **Stop emails for this alert** link opens the confirm page; **Stop emails** turns the

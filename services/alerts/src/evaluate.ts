@@ -26,7 +26,7 @@ import { SeriesBarHistory, type SeriesBars } from './bar-history.ts';
 import { fetchLatestBar, type FetchLike, type LatestBar, type LatestBarResult } from './sources.ts';
 import { resolveCandleRoute, type CandleRoute } from './venues.ts';
 
-export interface EmailAlertRow {
+export interface AlertRow {
   readonly id: string;
   readonly client_id: string;
   readonly definition: unknown;
@@ -37,7 +37,8 @@ export interface EmailAlertRow {
   readonly last_triggered_at: Date | null;
 }
 
-export interface EmailAlert {
+/** An account alert this service evaluates, with the route that serves its candles. */
+export interface WatchedAlert {
   readonly serverId: string;
   readonly timeZone: string;
   /** Changes when the alert is edited, so a new version starts without a prior frame. */
@@ -60,8 +61,11 @@ export interface CycleStats {
 export const readsOnlyPriceAndVolume = (alert: ChartAlert): boolean =>
   canEmailChartAlertConditions(alert.conditions);
 
-/** Validates a row through the parser the browser uses for localStorage. */
-export const parseEmailAlertRow = (row: EmailAlertRow): EmailAlert | null => {
+/**
+ * Validates a row through the parser the browser uses for localStorage. Null for a row this
+ * service cannot evaluate: one that reads an indicator, or a symbol it cannot request.
+ */
+export const parseAlertRow = (row: AlertRow): WatchedAlert | null => {
   if (typeof row.definition !== 'object' || row.definition === null) return null;
   const { createdAt, ...draft } = row.definition as Record<string, unknown>;
   const updatedAt = row.client_updated_at.getTime();
@@ -101,17 +105,20 @@ export const parseEmailAlertRow = (row: EmailAlertRow): EmailAlert | null => {
   };
 };
 
-export const loadEmailAlerts = async (db: Db): Promise<EmailAlert[]> => {
-  const { rows } = await db.query<EmailAlertRow>(
+/**
+ * Every live, unpaused alert this service can evaluate, whatever its notifications: email is
+ * queued by the claim only for an alert with email on, and an open tab announces the rest.
+ */
+export const loadWatchedAlerts = async (db: Db): Promise<WatchedAlert[]> => {
+  const { rows } = await db.query<AlertRow>(
     `select id, client_id, definition, time_zone, paused, client_updated_at, trigger_count,
             last_triggered_at
        from public.chart_alerts
-      where deleted_at is null and not paused and email_enabled
-        and email_unsubscribed_at is null
+      where deleted_at is null and not paused
       order by id`,
   );
   return rows.flatMap((row) => {
-    const parsed = parseEmailAlertRow(row);
+    const parsed = parseAlertRow(row);
     return parsed ? [parsed] : [];
   });
 };
@@ -159,7 +166,7 @@ const sourcesOf = (alert: ChartAlert): ChartAlertSource[] => {
 };
 
 /** The log entry the browser would write for this trigger (`createTriggeredAlert`). */
-export const describeTrigger = (entry: EmailAlert, bar: LatestBar) => {
+export const describeTrigger = (entry: WatchedAlert, bar: LatestBar) => {
   const sources = sourcesOf(entry.alert);
   return {
     alertName: formatChartAlertName(entry.alert, sources).slice(0, 240),
@@ -186,10 +193,13 @@ export interface EvaluatorOptions {
 }
 
 /**
- * One server-side evaluation pass over every alert with email on. Each distinct series is read
- * once. Crossings compare against the value this process saw on its previous pass, as the
- * browser compares against its previous live value, so the first pass after a start or an edit
- * cannot cross: a crossing that happened while the service was down is not sent.
+ * One server-side evaluation pass over every watched alert. Each distinct series is read once.
+ * Conditions compare against the values this process saw on its previous pass, as the browser
+ * compares against its previous live values. The first pass of an alert version after a start or
+ * an edit only records its values and fires nothing, not even a Greater Than that already holds:
+ * a crossing that happened while the service was down is not sent, and the browser that saved
+ * the version has until the next pass to raise the trigger state it brought along (an alert that
+ * already fired there, `raise_chart_alert_trigger_state`, migration 059).
  */
 export class AlertEvaluator {
   private prior = new Map<string, ChartAlertSourceValues>();
@@ -208,7 +218,7 @@ export class AlertEvaluator {
   async runCycle(): Promise<CycleStats> {
     const { db, fetchImpl, appUrl, maxSeriesPerCycle, fetchTimeoutMs } = this.options;
     const now = (this.options.now ?? Date.now)();
-    const alerts = (await loadEmailAlerts(db)).filter(
+    const alerts = (await loadWatchedAlerts(db)).filter(
       ({ alert }) =>
         !isChartAlertExpired(alert.expiresAt, now) &&
         !(alert.trigger === 'once' && alert.triggerCount > 0),
@@ -216,7 +226,7 @@ export class AlertEvaluator {
 
     const seriesKeys = [...new Set(alerts.map(seriesKeyOf))].sort();
     const kept = new Set(seriesKeys.slice(0, maxSeriesPerCycle));
-    const routes = new Map<string, EmailAlert>();
+    const routes = new Map<string, WatchedAlert>();
     for (const entry of alerts) {
       const key = seriesKeyOf(entry);
       if (kept.has(key) && !routes.has(key)) routes.set(key, entry);
@@ -269,8 +279,9 @@ export class AlertEvaluator {
         ...valuesOf(result.bar),
         ...lineValuesAt(entry.alert, this.history.get(seriesKeyOf(entry)), result.bar.time),
       };
-      const previous = this.prior.get(entry.version) ?? current;
+      const previous = this.prior.get(entry.version);
       this.prior.set(entry.version, current);
+      if (!previous) continue;
       const evaluation = evaluateChartAlert(entry.alert, { current, previous });
       if (!shouldTriggerChartAlert(entry.alert, evaluation, now, entry.timeZone)) continue;
 
@@ -298,5 +309,5 @@ export class AlertEvaluator {
   }
 }
 
-const seriesKeyOf = (entry: EmailAlert): string =>
+const seriesKeyOf = (entry: WatchedAlert): string =>
   `${entry.route.endpoint}\u0000${entry.route.symbol}\u0000${entry.alert.interval}`;

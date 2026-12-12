@@ -324,6 +324,77 @@ export const mergeChartAlertLogs = (
     .slice(0, CHART_ALERT_MAX_LOG_ENTRIES);
 };
 
+/**
+ * How far from now a trigger recorded elsewhere may be for a pull to announce it. Older ones only
+ * join the Log, so a browser opened hours later does not replay them.
+ */
+export const CHART_ALERT_PULLED_TRIGGER_MAX_AGE_MS = 120_000;
+
+/** What announcing a trigger reads: the alert's settings and its trigger state before it. */
+export type ChartAlertBeforeTrigger = Pick<
+  ChartAlert,
+  'id' | 'notifications' | 'triggerCount' | 'lastTriggeredAt'
+>;
+
+export interface PulledTrigger {
+  readonly alertBeforeTrigger: ChartAlertBeforeTrigger;
+  readonly log: ChartAlertLogEntry;
+}
+
+/**
+ * Triggers recorded elsewhere (by the alerts service or another device) that a merge adds to this
+ * browser's log, for alerts this browser holds, oldest first. A trigger this browser claimed is
+ * in its log under the event id already, so it is never returned. Called under the storage lock
+ * with the log as it stood before the merge, so of all tabs only the one whose merge adds an
+ * event announces it.
+ */
+export const findPulledTriggers = ({
+  previousLogs,
+  mergedLogs,
+  alerts,
+  now,
+}: {
+  previousLogs: readonly ChartAlertLogEntry[];
+  mergedLogs: readonly ChartAlertLogEntry[];
+  alerts: readonly ChartAlert[];
+  now: number;
+}): PulledTrigger[] => {
+  const known = new Set(previousLogs.map((entry) => entry.id));
+  const alertsById = new Map(alerts.map((alert) => [alert.id, alert]));
+  const entriesLeft = new Map<string, number>();
+  for (const entry of mergedLogs) {
+    entriesLeft.set(entry.alertId, (entriesLeft.get(entry.alertId) ?? 0) + 1);
+  }
+  const previousTriggerAt = new Map<string, number>();
+  const pulled: PulledTrigger[] = [];
+  // Oldest first: the entries of the same alert still left are the newer ones.
+  for (const log of [...mergedLogs].reverse()) {
+    const newer = (entriesLeft.get(log.alertId) ?? 1) - 1;
+    entriesLeft.set(log.alertId, newer);
+    const earlierAt = previousTriggerAt.get(log.alertId);
+    previousTriggerAt.set(log.alertId, log.triggeredAt);
+    const alert = alertsById.get(log.alertId);
+    if (
+      !alert ||
+      known.has(log.id) ||
+      Math.abs(now - log.triggeredAt) > CHART_ALERT_PULLED_TRIGGER_MAX_AGE_MS
+    ) {
+      continue;
+    }
+    pulled.push({
+      alertBeforeTrigger: {
+        id: alert.id,
+        notifications: alert.notifications,
+        // The account's count includes this trigger and every newer one.
+        triggerCount: Math.max(0, alert.triggerCount - newer - 1),
+        ...(earlierAt === undefined ? {} : { lastTriggeredAt: earlierAt }),
+      },
+      log,
+    });
+  }
+  return pulled;
+};
+
 export const getChartAlertSyncStateKey = (userId: string): string =>
   `${CHART_ALERT_SYNC_STATE_KEY}:user:${encodeURIComponent(userId)}`;
 
@@ -402,6 +473,26 @@ export const pullChartAlerts = async (
       return entry ? [entry] : [];
     }),
   };
+};
+
+/**
+ * The id of the account's newest log event, or null when it has none: a cheap check between full
+ * pulls for a trigger recorded elsewhere. Throws when the account cannot be reached.
+ */
+export const fetchNewestChartAlertEventId = async (
+  client: SupabaseClient,
+  userId: string,
+): Promise<string | null> => {
+  const { data, error } = await client
+    .from('chart_alert_events')
+    .select('id')
+    .eq('user_id', userId)
+    .order('triggered_at', { ascending: false })
+    .limit(1)
+    .abortSignal(timeout());
+  if (error) throw error;
+  const row: unknown = Array.isArray(data) ? data[0] : null;
+  return isRecord(row) && typeof row.id === 'string' ? row.id : null;
 };
 
 /**

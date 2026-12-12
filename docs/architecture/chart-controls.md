@@ -535,26 +535,41 @@ and delegates mutations to the runtime.
   plotted histograms, with ids stable across restores (definition, value label, line index); an
   input change marks the alert unmonitored. Crossings compare against the last observed live
   values, and a new source starts with prior = current, so it cannot cross on its first frame.
-- Alerts run only while the chart is open with the source loaded. Replay supplies no snapshots,
-  so it fires none, and monitoring restarts from a fresh baseline. Truth flips stay in refs; only
-  triggers and mutations persist.
+- A tab evaluates an alert only while a pane has its source loaded. The alerts service
+  ([alerts.md](alerts.md)) also evaluates every unpaused account alert whose conditions and symbol
+  it can read, chart open or not; an alert on an indicator, a ratio expression or a breadth series
+  runs only in a tab. Replay supplies no snapshots, so it fires none, and monitoring restarts from
+  a fresh baseline. Truth flips stay in refs; only triggers and mutations persist.
 - `monitoredAlertIds` (the Alerts list's *Active* versus *Unmonitored*) holds the live alerts that
   a pane in this tab evaluates, plus those the alerts service evaluates. The second set is kept in
   state, from the account's copy of each alert at the last pull or save:
-  `isEvaluatedByAlertsService` in `features/chart/lib/chart-alert-email.ts` (email on, not paused,
-  and `getChartAlertEmailUnavailableReason`, the dialog's Send email rule, is null). Before the
-  first pull, or with no account, only panes count. A trigger the service claims reaches the user
-  by email and in the Log at the next pull. Toast, sound and notifications come only from a tab
-  whose own claim wins.
+  `isEvaluatedByAlertsService` in `features/chart/lib/chart-alert-email.ts` (not paused, and
+  `getChartAlertEmailUnavailableReason`, the dialog's Send email rule, is null; email on or off).
+  Before the first pull, or with no account, only panes count.
+- Triggers recorded elsewhere (by the alerts service or another device): a pull merges the
+  account's events into the shared log under the storage lock, and `findPulledTriggers`
+  (`chart-alert-sync.ts`) returns the ones that merge added, for alerts this browser holds and at
+  most 2 minutes from now (`CHART_ALERT_PULLED_TRIGGER_MAX_AGE_MS`). That tab announces them:
+  toast, browser notification and sound, the sound cadence read from the trigger state before
+  each event. The first tab to merge an event commits it, so no other tab of the browser
+  announces it; another device announces it once too. A trigger this browser claimed is in its
+  log under the event id already, and an older event only joins the Log, so a browser opened
+  later replays nothing. No webhook for these: it goes out only from the browser that recorded the
+  trigger, so it is posted once across devices, and a trigger the service records first posts
+  none (the dialog's Webhook row says so). Between the 60 s syncs, a tab holding an alert the
+  service evaluates reads only the newest event id every 15 s (`fetchNewestChartAlertEventId`)
+  and starts a full sync when its log lacks it; a refused claim starts one at once.
 - Account sync (`features/chart/lib/chart-alert-sync.ts`, tables from migration 055): the
   localStorage copy stays the working copy, so alerts keep working when the account cannot be
   reached, and a rollback to a release without sync finds every alert. Sync bookkeeping (deletes
   the account has not confirmed) lives under `procharting.chart-alerts-sync:v1:user:<id>`, never
   in the alerts payload, whose parser rejects unknown keys. One worker per tab pulls every alert
-  and the newest 500 events on load, every 60 s, on focus and online, and after each mutation;
+  and the newest 500 events on load, every 60 s, on focus and online, after each mutation and a
+  refused claim, and when the newest-event check finds an event its log lacks;
   merges under the storage lock (last write wins on the alert's `updatedAt`; on a tie the later
-  trigger state of the two); then sends pending tombstones and upserts one row per request
-  (`PT409` refusals stay local). The first pull imports alerts saved before sync existed.
+  trigger state of the two); then sends trigger-state raises, pending tombstones and upserts, one
+  row per request (`PT409` refusals stay local). The first pull imports alerts saved before sync
+  existed.
 - Triggers of an alert the account holds go through `claim_chart_alert_trigger`: it fires only
   when the account returns an event id (the Log entry takes that id); a `null` claim fires
   nothing and the alert is skipped until the next pull adopts the account's trigger state. While
@@ -562,13 +577,16 @@ and delegates mutations to the runtime.
   for its own save, so its first trigger is claimed too. When the account cannot be reached the
   runtime behaves as before sync. `persistenceError` reports local storage only, never sync.
 - Delivery: toast, Log, browser notifications, sound, and best-effort HTTPS webhooks without
-  credentials or referrer, subject to CORS (the editor warns). Notification and sound permission
+  credentials or referrer, subject to CORS (the editor warns), posted only by the browser that
+  recorded the trigger. Notification and sound permission
   must be requested in the save gesture, before any await. Email is sent by the alerts service
   ([alerts.md](alerts.md)) to the account's confirmed address; the dialog offers it only when
   `getChartAlertEmailUnavailableReason` is null (`canEmailChartAlertConditions` holds and the
   symbol is not a ratio or breadth series), and saving stores email off otherwise. Sync raises the account's trigger state
   (`raise_chart_alert_trigger_state`) where this browser's copy of the same version is ahead, so
-  an alert that fired here cannot fire again by email.
+  an alert that fired here cannot fire again from the account: the alerts service's first pass of
+  a version fires nothing, each raise is the request right after its own save, and raises of
+  versions the sync does not save go before its tombstones and saves.
 - Unsubscribe: every email links to `/api/alerts/unsubscribe`. GET changes nothing and redirects
   to `/alerts/unsubscribe` (an instance of the account recovery page); its button, or a mail
   client's one-click POST, checks the token (`lib/chart-alert-unsubscribe.ts`) and calls

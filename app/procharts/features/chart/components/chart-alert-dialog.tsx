@@ -1340,8 +1340,9 @@ export function ChartAlertDialog({
                     <span>
                       <strong>Webhook URL</strong>
                       <small>
-                        Sends an HTTPS POST while this chart tab is running. The endpoint must allow
-                        browser cross-origin requests (CORS).
+                        Sends an HTTPS POST from a chart tab that catches the trigger first, never
+                        from the server. The endpoint must allow browser cross-origin requests
+                        (CORS).
                       </small>
                     </span>
                   </label>

@@ -811,7 +811,7 @@ test('rejects storage when bounded alert records alone exceed the size limit', (
   assert.throws(() => serializeChartAlertsStorage(storage), RangeError);
 });
 
-test('the alerts service evaluates an unpaused email alert it can read, charted or not', () => {
+test('the alerts service evaluates an unpaused alert it can read, charted or not', () => {
   const priceCloseSource: ChartAlertSourceV1 = { id: 'price.close', label: 'Price', kind: 'price' };
   const emailAlert = createAlert({
     symbol: 'STOCK:INNV',
@@ -835,8 +835,8 @@ test('the alerts service evaluates an unpaused email alert it can read, charted 
 
   assert.equal(isEvaluatedByAlertsService(emailAlert), true);
   assert.equal(isEvaluatedByAlertsService({ ...emailAlert, symbol: 'INDEX:SPX' }), true);
-  // Email off: only a chart pane that has the source evaluates it.
-  assert.equal(isEvaluatedByAlertsService({ ...emailAlert, notifications }), false);
+  // Email off: watched all the same (toast and sound reach an open tab of the account).
+  assert.equal(isEvaluatedByAlertsService({ ...emailAlert, notifications }), true);
   assert.equal(isEvaluatedByAlertsService({ ...emailAlert, paused: true }), false);
   // The service computes no indicator and requests no ratio or breadth series.
   assert.equal(isEvaluatedByAlertsService(withSource(indicatorSource)), false);
