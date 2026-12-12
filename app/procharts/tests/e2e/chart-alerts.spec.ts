@@ -792,6 +792,100 @@ test.describe('TradingView-style chart alerts', () => {
     await expect(page.getByRole('button', { name: 'Stop emails' })).toHaveCount(0);
   });
 
+  test('an alert on a drawn line fires on it, follows it when it moves, and goes with it', async ({
+    page,
+  }) => {
+    const lineId = 'horizontal-line-e2e-alert';
+    await signInAsTestUser(page);
+    await installAppMocks(page);
+    // The mock's last close is 124.9; the line starts below it.
+    await page.addInitScript(
+      ({ id, time }) => {
+        if (window.sessionStorage.getItem('e2e.line-alert.seeded')) return;
+        window.sessionStorage.setItem('e2e.line-alert.seeded', 'true');
+        window.localStorage.setItem(
+          'procharting.drawings',
+          JSON.stringify([
+            {
+              id,
+              kind: 'horizontal-line',
+              paneIndex: 0,
+              symbol: 'BTCUSDT',
+              anchors: [{ logicalIndex: 200, price: 120, time }],
+              createdAt: time,
+              updatedAt: time,
+            },
+          ]),
+        );
+      },
+      { id: lineId, time: Date.UTC(2026, 0, 1) + 200 * 86_400_000 },
+    );
+    await page.goto('/');
+    const canvas = page.locator('[data-pane-row="price"] canvas.chart-canvas').first();
+    await expect(canvas).toHaveAttribute('data-drawings-count', '1', { timeout: 60_000 });
+
+    const readLineAlerts = () =>
+      page.evaluate((storageKey) => {
+        const stored = JSON.parse(window.localStorage.getItem(storageKey) ?? '{}') as {
+          alerts?: Array<{
+            triggerCount: number;
+            conditions: Array<{ comparator: { kind: string; drawingId?: string; line?: { points: Array<{ price: number }> } } }>;
+          }>;
+        };
+        return (stored.alerts ?? []).map((alert) => ({
+          kind: alert.conditions[0]?.comparator.kind,
+          drawingId: alert.conditions[0]?.comparator.drawingId,
+          price: alert.conditions[0]?.comparator.line?.points[0]?.price,
+          triggerCount: alert.triggerCount,
+        }));
+      }, ALERT_STORAGE_KEY);
+
+    await page.getByRole('button', { name: 'Object tree and data window' }).click();
+    await page.locator('.wb-tree-row.wb-tree-drawing').first().click();
+    const alarm = page.getByRole('button', { name: 'Add alert on Horizontal line' });
+    await expect(alarm).toHaveAttribute('data-active', 'false');
+    await alarm.click();
+
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toHaveAccessibleName('Create alert on');
+    const comparator = dialog.getByLabel('Condition 1 comparator type');
+    await expect(comparator).toHaveValue(`drawing:${lineId}:base`);
+    await expect(comparator.locator('option:checked')).toHaveText('Horizontal line');
+    await expect(dialog.getByLabel('Condition 1 operator')).toHaveValue('crossing');
+    await expect(dialog.getByLabel('Condition 1 comparator value')).toHaveCount(0);
+    await dialog.getByRole('button', { name: /^Notifications/ }).click();
+    await expect(dialog.getByText('Email is not available yet for alerts on drawn lines.')).toBeVisible();
+    await dialog.getByRole('button', { name: 'Back' }).click();
+    await dialog.getByLabel('Condition 1 operator').selectOption('greater-than');
+    await dialog.getByLabel('Alert trigger').selectOption('every-time');
+    await dialog.getByRole('button', { name: 'Create', exact: true }).click();
+    await expect(dialog).toBeHidden();
+
+    // 124.9 is above the line at 120, so it fires.
+    await expect
+      .poll(readLineAlerts)
+      .toEqual([{ kind: 'drawing', drawingId: lineId, price: 120, triggerCount: 1 }]);
+
+    // Moving the line to 130 moves the alert: it re-arms, and 124.9 is below the new line.
+    await page.locator('.wb-tree-row.wb-tree-drawing').first().click();
+    await expect(alarm).toHaveAttribute('data-active', 'true');
+    await page.getByRole('button', { name: 'Drawing settings' }).click();
+    await page.getByRole('tab', { name: 'Coordinates' }).click();
+    await page.getByLabel('Point 1 price').fill('130');
+    await page.getByRole('button', { name: 'Ok', exact: true }).click();
+    await expect
+      .poll(readLineAlerts)
+      .toEqual([{ kind: 'drawing', drawingId: lineId, price: 130, triggerCount: 0 }]);
+    await page.waitForTimeout(1_500);
+    expect((await readLineAlerts())[0]?.triggerCount).toBe(0);
+
+    // Deleting the line deletes its alert.
+    await page.locator('.wb-tree-row.wb-tree-drawing').first().click();
+    await page.getByRole('button', { name: 'Delete drawing', exact: true }).click();
+    await expect(canvas).toHaveAttribute('data-drawings-count', '0');
+    await expect.poll(readLineAlerts).toEqual([]);
+  });
+
   test('keeps the editor open and reports a durable-storage failure', async ({ page }) => {
     await page.addInitScript((alertStorageKey) => {
       const nativeSetItem = Storage.prototype.setItem;

@@ -267,6 +267,69 @@
     </section>
 
     <section class="spec-section">
+      <h2>Alert on a drawn line</h2>
+      <div class="pc-chart-alert-board">
+        <article
+          class="pc-chart-alert-editor"
+          role="dialog"
+          aria-label="Alert on a drawn line specimen"
+        >
+          <header class="pc-chart-alert-header">
+            <div class="pc-chart-alert-title">
+              <h3>Create alert on</h3>
+              <strong>AAPL</strong>
+            </div>
+            <button class="pc-chart-alert-icon" type="button" aria-label="Close alert editor">
+              <svg><use href="#ca-close" /></svg>
+            </button>
+          </header>
+          <div class="pc-chart-alert-body">
+            <div class="pc-chart-alert-condition-grid">
+              <span class="pc-chart-alert-label">Condition</span>
+              <div class="pc-chart-alert-condition-stack">
+                <div class="pc-chart-alert-condition">
+                  <button class="pc-chart-alert-field" type="button">Price</button>
+                  <button class="pc-chart-alert-field" type="button">Crossing</button>
+                  <button class="pc-chart-alert-field is-focus" type="button">Trendline</button>
+                </div>
+                <div class="pc-chart-alert-condition is-secondary">
+                  <span class="pc-chart-alert-and">AND</span>
+                  <button class="pc-chart-alert-field" type="button">Price</button>
+                  <button class="pc-chart-alert-field" type="button">Inside channel</button>
+                  <button class="pc-chart-alert-field" type="button">Lower · Parallel channel</button>
+                  <button class="pc-chart-alert-field is-hover" type="button">
+                    Upper · Parallel channel
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </article>
+        <div class="pc-chart-alert-state-strip" aria-label="Line alert button states">
+          <div class="pc-drawing-toolbar">
+            <button class="pc-drawing-toolbar-btn" type="button" aria-label="Add alert on Trendline">
+              <svg width="16" height="16"><use href="#ca-bell" /></svg>
+            </button>
+            <button
+              class="pc-drawing-toolbar-btn is-active"
+              type="button"
+              aria-label="Add another alert on Trendline"
+            >
+              <svg width="16" height="16"><use href="#ca-bell" /></svg>
+            </button>
+          </div>
+          <span>no alert · has an alert</span>
+        </div>
+      </div>
+      <p class="spec-note">
+        A line is a comparator like a value or a source: it has no number field, and its name is
+        the drawing's (numbered when the pane has several of a kind; a channel's line leads with
+        its place, so a narrow field still shows it). The alarm button on a selected line opens this editor as Price Crossing that
+        line, and shows the active state while the line has an alert.
+      </p>
+    </section>
+
+    <section class="spec-section">
       <h2>In-app delivery · control state strip</h2>
       <div class="pc-chart-alert-delivery-stage">
         <div class="pc-chart-alert-toast" role="status">

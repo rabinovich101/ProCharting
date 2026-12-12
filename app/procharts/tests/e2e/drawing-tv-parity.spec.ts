@@ -483,7 +483,7 @@ test("a path's toolbar and settings are TradingView's, and its ends can be toggl
   expect(Math.max(...(await countBlueInk(canvas, box, wingProbes(first, -1)))), 'no left arrowhead').toBe(0);
 
   await expect(page.getByRole('button', { name: 'Drawing text settings' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Add alert to drawing' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Add alert on / })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Drawing line color' })).toBeVisible();
 
   await page.getByRole('button', { name: 'Drawing settings' }).click();
@@ -596,11 +596,12 @@ test('paths saved before the change keep their arrow and the controls they use',
   expect(Math.min(...(await countBlueInk(canvas, box, wingProbes(plainTip, 1)))), 'legacy path arrow').toBeGreaterThan(0);
   expect(Math.min(...(await countBlueInk(canvas, box, wingProbes(doubledTip, 1)))), 'doubled last point arrow').toBeGreaterThan(0);
 
-  // Select the text-and-alert path on its last segment: it keeps its Text and Alert buttons.
+  // Select the text-and-alert path on its last segment: it keeps its Text button. The old alert
+  // flag never created an alert, and a path is not a line an alert can follow, so no alarm.
   await page.mouse.click(box.x + box.width * 0.47, rows[2]!);
   await expect(canvas).toHaveAttribute('data-selected-drawing', /^path\|/);
   await expect(page.getByRole('button', { name: 'Drawing text settings' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Add alert to drawing' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Add alert on / })).toHaveCount(0);
   await page.getByRole('button', { name: 'Drawing settings' }).click();
   await expect(page.getByRole('tablist', { name: 'Drawing settings tabs' }).getByRole('tab')).toHaveText([
     'Style',

@@ -26,10 +26,15 @@ import {
   type ChartAlertWeekday,
 } from '@/features/chart/lib/chart-alerts';
 import { getChartAlertLineValueKey } from '@/features/chart/lib/chart-alert-lines';
+import {
+  getAlertLineComparators,
+  type DrawingAlertLineOption,
+} from '@/features/chart/lib/drawing-alert-lines';
 import { getSymbolVenue, isDerivedVenue } from '@/features/chart/lib/symbol-venue';
 import { useDismissLayer } from '@/lib/useDismissLayer';
 
 const VALUE_COMPARATOR = '$value';
+const NO_LINES: readonly DrawingAlertLineOption[] = [];
 
 /** Why email cannot be sent for this alert, or null when it can (services/alerts' limits). */
 const getEmailUnavailableReason = (
@@ -38,8 +43,10 @@ const getEmailUnavailableReason = (
   if (isDerivedVenue(getSymbolVenue(draft.symbol))) {
     return 'Email is not available for ratio and market breadth charts.';
   }
-  return canEmailChartAlertConditions(draft.conditions)
-    ? null
+  if (canEmailChartAlertConditions(draft.conditions)) return null;
+  // The email service does not compute drawn lines yet (docs/plans/line-alerts.md, part C).
+  return getAlertLineComparators(draft.conditions).length > 0
+    ? 'Email is not available yet for alerts on drawn lines.'
     : 'Email works for price and volume conditions. This alert reads an indicator.';
 };
 const DEFAULT_INTERVAL = '1D';
@@ -137,6 +144,10 @@ export interface ChartAlertDialogProps {
   currentPrice: number;
   sources: readonly ChartAlertSource[];
   existingAlert?: ChartAlert | null;
+  /** The pane's drawn lines, offered as comparators. */
+  lines?: readonly DrawingAlertLineOption[];
+  /** A new alert opened from a line starts as Price Crossing that line. */
+  initialLine?: DrawingAlertLineOption | null;
   onSave: (draft: ChartAlertDraft) => void | Promise<void>;
   onClose: () => void;
 }
@@ -145,6 +156,7 @@ interface ConditionEditorProps {
   condition: ChartAlertCondition;
   currentPrice: number;
   label: string;
+  lines: readonly DrawingAlertLineOption[];
   sources: readonly ChartAlertSource[];
   sourceRef?: Ref<HTMLSelectElement>;
   onChange: (condition: ChartAlertCondition) => void;
@@ -153,6 +165,7 @@ interface ConditionEditorProps {
 interface ComparatorEditorProps {
   comparator: ChartAlertComparator;
   label: string;
+  lines: readonly DrawingAlertLineOption[];
   sourceId: string;
   sources: readonly ChartAlertSource[];
   onChange: (comparator: ChartAlertComparator) => void;
@@ -289,11 +302,12 @@ const createInitialDraft = (
   currentPrice: number,
   sources: readonly ChartAlertSource[],
   existingAlert?: ChartAlert | null,
+  initialLine?: DrawingAlertLineOption | null,
 ): ChartAlertDraft => {
   if (existingAlert) return copyAlertToDraft(existingAlert);
 
   const source = sources[0] ?? { id: 'price', label: 'Price', kind: 'price' as const };
-  return createDefaultChartAlertDraft({
+  const draft = createDefaultChartAlertDraft({
     source,
     currentValue: currentPrice,
     symbol: currentSymbol.symbol,
@@ -301,6 +315,17 @@ const createInitialDraft = (
     interval: currentSymbol.interval ?? DEFAULT_INTERVAL,
     currency: currentSymbol.currency ?? '',
   });
+  if (!initialLine) return draft;
+
+  const conditions: ChartAlertCondition[] = [
+    { kind: 'comparison', source, operator: 'crossing', comparator: initialLine.comparator },
+  ];
+  return {
+    ...draft,
+    conditions,
+    name: buildDefaultChartAlertName({ symbol: draft.symbol, conditions }, sources),
+    message: `{{ticker}} ${formatChartAlertConditions(conditions, sources)}`,
+  };
 };
 
 const mergeConditionSources = (
@@ -475,6 +500,7 @@ const formatScheduleSummary = (schedule: ChartAlertSchedule): string => {
 function ComparatorEditor({
   comparator,
   label,
+  lines,
   sourceId,
   sources,
   onChange,
@@ -497,6 +523,11 @@ function ComparatorEditor({
         value={selectedValue}
         onChange={(event) => {
           const nextValue = event.target.value;
+          const line = lines.find((option) => option.key === nextValue);
+          if (line) {
+            onChange(line.comparator);
+            return;
+          }
           if (nextValue === lineKey) return;
           onChange(
             nextValue === VALUE_COMPARATOR
@@ -506,7 +537,7 @@ function ComparatorEditor({
         }}
       >
         <option value={VALUE_COMPARATOR}>Value</option>
-        {comparator.kind === 'drawing' && lineKey ? (
+        {comparator.kind === 'drawing' && lineKey && !lines.some((option) => option.key === lineKey) ? (
           <option value={lineKey}>{comparator.label}</option>
         ) : null}
         {sources
@@ -516,6 +547,11 @@ function ComparatorEditor({
               {source.label}
             </option>
           ))}
+        {lines.map((line) => (
+          <option key={line.key} value={line.key}>
+            {line.label}
+          </option>
+        ))}
       </select>
       {comparator.kind === 'value' ? (
         <NumberInput
@@ -536,6 +572,7 @@ function ConditionEditor({
   condition,
   currentPrice,
   label,
+  lines,
   sources,
   sourceRef,
   onChange,
@@ -585,6 +622,7 @@ function ConditionEditor({
           comparator={condition.comparator}
           label={`${label} comparator`}
           onChange={(comparator) => onChange({ ...condition, comparator })}
+          lines={lines}
           sourceId={condition.source.id}
           sources={sources}
         />
@@ -596,6 +634,7 @@ function ConditionEditor({
             comparator={condition.lower}
             label={`${label} lower boundary`}
             onChange={(lower) => onChange({ ...condition, lower })}
+            lines={lines}
             sourceId={condition.source.id}
             sources={sources}
           />
@@ -603,6 +642,7 @@ function ConditionEditor({
             comparator={condition.upper}
             label={`${label} upper boundary`}
             onChange={(upper) => onChange({ ...condition, upper })}
+            lines={lines}
             sourceId={condition.source.id}
             sources={sources}
           />
@@ -640,6 +680,8 @@ export function ChartAlertDialog({
   currentPrice,
   sources,
   existingAlert,
+  lines = NO_LINES,
+  initialLine = null,
   onSave,
   onClose,
 }: ChartAlertDialogProps) {
@@ -659,7 +701,7 @@ export function ChartAlertDialog({
   const returnScreenRef = useRef<Exclude<DialogScreen, 'main'>>('add-condition');
   const mountedRef = useRef(true);
   const [draft, setDraft] = useState<ChartAlertDraft>(() =>
-    createInitialDraft(currentSymbol, currentPrice, sources, existingAlert),
+    createInitialDraft(currentSymbol, currentPrice, sources, existingAlert, initialLine),
   );
   const [screen, setScreen] = useState<DialogScreen>('main');
   const [pendingCondition, setPendingCondition] = useState<ChartAlertCondition>(() =>
@@ -999,6 +1041,7 @@ export function ChartAlertDialog({
                           label={`Condition ${index + 1}`}
                           onChange={(nextCondition) => updateCondition(index, nextCondition)}
                           sourceRef={index === 0 ? mainFocusRef : undefined}
+                          lines={lines}
                           sources={availableSources}
                         />
                         {index > 0 ? (
@@ -1153,6 +1196,7 @@ export function ChartAlertDialog({
                     setPendingCondition(condition);
                   }}
                   sourceRef={addFocusRef}
+                  lines={lines}
                   sources={availableSources}
                 />
               </section>

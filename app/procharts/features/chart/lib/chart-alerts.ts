@@ -127,6 +127,7 @@ export type ChartAlertComparatorV1 =
     };
 
 export type ChartAlertComparator = ChartAlertComparatorV1;
+export type ChartAlertDrawingComparator = Extract<ChartAlertComparatorV1, { kind: 'drawing' }>;
 
 export interface ChartAlertComparisonConditionV1 {
   readonly kind: 'comparison';

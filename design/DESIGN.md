@@ -4276,10 +4276,22 @@ or not a toast is still visible.
 **Email.** *Send email* is an ordinary delivery row: it sends to the account's confirmed email,
 also while no chart is open. The server can only read a bar's price and volume, so for an alert
 whose conditions read an indicator line, or whose symbol is a ratio expression or a market
-breadth index, the row takes the disabled state, reads *Send email — unavailable*, and its
+breadth index (and, until the alerts service computes drawn lines, an alert on a line), the row
+takes the disabled state, reads *Send email — unavailable*, and its
 adjacent copy names the reason. Saving such an alert stores email off. *Alternative email*
 stays disabled. The specimen draws both states one above the other; the editor shows exactly
 one of them.
+
+**Alerts on drawn lines.** A drawn line (horizontal line and ray, trend line, ray, extended
+line, info line, trend angle, arrow, regression trend, and each line of a parallel channel,
+flat top/bottom or disjoint channel) is a comparator, listed in the comparator select after
+the sources and drawn as a plain `chart-alert-field` with no number field. Its name is the
+drawing's label, numbered when the pane has several of a kind (*Trendline 2*); a channel's lines
+lead with their place, so a field too narrow for the whole name still says which line
+(*Upper · Parallel channel*, *Lower ·*, *Middle ·*; *Top ·*, *Bottom ·* for flat top/bottom). The selected drawing's alarm button opens the editor as *Price Crossing* that line;
+it is offered only on those drawings on the price pane, and takes the toolbar's active state
+(`{colors.surface-2}`, strong ink) while the line has an alert. There is no separate drawing
+alert menu. Moving the line moves the alert; deleting the line deletes it.
 
 **Unsubscribe page.** Every alert email links to `/alerts/unsubscribe`. That page is an
 instance of the account recovery page (brief panel, then the card with its title block, status

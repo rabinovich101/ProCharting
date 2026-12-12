@@ -1,6 +1,6 @@
 # Plan: alerts that follow a drawn line
 
-Status: A done; B, C, D not started. Written 2026-12-11.
+Status: A and B done; C, D not started. Written 2026-12-11.
 
 Goal: an alert made on a drawn line compares the price with the line itself. Dragging or
 reshaping the line moves the alert with it; deleting the line deletes the alert. It works in the
@@ -115,16 +115,30 @@ alerts.
       round trip and rejects; a line alert through the account row, and the account restoring
       it after an older tab wiped the local copy (nothing marks it deleted).
 
-### B. Browser: link, follow, delete
+### B. Browser: link, follow, delete — done
 
-- [ ] `chartAlertSnapshots` adds linked line values per pane.
-- [ ] Drawing edits rewrite linked alerts' `line` once per gesture; deletes remove linked alerts
-      with the confirm.
-- [ ] Design flow (`design/WORKFLOW.md`): the alarm button's active state, the comparator list's
-      line entries, the delete confirm. Gallery `chart-alerts.html`, DESIGN.md.
-- [ ] Toolbar alarm button opens the dialog; the old menu goes.
-- [ ] E2E: make an alert on a trend line, drag the line, the alert's stored line follows and it
-      fires on the moved line; delete the line, the alert is gone. Stock symbol, not crypto.
+- [x] Each pane's alert snapshot carries its bars and interval; the hook computes a line's price
+      from the alert's stored points (the same function the server will use), not from the live
+      drawing. Decision 4 changed: the chart and the server read one thing, so they cannot
+      disagree; during a drag the alert keeps the old line until the drag ends.
+- [x] A drawing edited after an alert was last saved (`updatedAt`, stamped by drags and settings
+      edits) is re-read into the alert once any drag has ended. A first version remembered each
+      line's shape when first seen and missed an edit made soon after the alert was created;
+      comparing edit times has no such window and survives a reload.
+- [x] Deleting a line deletes its alerts, in `setDrawingsWithHistory`, which every user delete
+      goes through. Decision 6 changed: no confirm. The owner chose "delete the alert too", and a
+      confirm would have had to intercept five delete paths; undo restores the line, not the
+      alerts (noted in the feature map).
+- [x] Design flow: gallery `chart-alerts.html` § Alert on a drawn line (a line comparator, a
+      channel condition, the alarm button with and without an alert, both themes); DESIGN.md
+      **Alerts on drawn lines**. A channel line's name leads with its place
+      (*Upper · Parallel channel*) so a narrow field still shows which line.
+- [x] The alarm button opens the dialog as Price Crossing the line; only line drawings on the
+      price pane offer it; the old Condition/Frequency/Message menu is gone.
+- [x] E2E `chart-alerts.spec.ts -g "drawn line"`: alarm → dialog with the line → fires; Settings →
+      Coordinates → Ok moves the line, the stored line follows and the alert re-arms; Delete
+      drawing deletes the alert. It uses the suite's crypto fixture; session gaps are covered by
+      the unit test. Disabling the follow step or the delete step fails it.
 
 ### C. Server: lines in `services/alerts`
 
