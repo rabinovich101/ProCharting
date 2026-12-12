@@ -4274,10 +4274,10 @@ The log records the alert name, symbol, condition, triggered value, and mono tim
 or not a toast is still visible.
 
 **Email.** *Send email* is an ordinary delivery row: it sends to the account's confirmed email,
-also while no chart is open. The server can only read a bar's price and volume, so for an alert
-whose conditions read an indicator line, or whose symbol is a ratio expression or a market
-breadth index (and, until the alerts service computes drawn lines, an alert on a line), the row
-takes the disabled state, reads *Send email — unavailable*, and its
+also while no chart is open. The server can read a bar's price and volume and a drawn line's
+stored points, so for an alert whose conditions read an indicator line, or whose symbol is a
+ratio expression or a market breadth index, the row takes the disabled state, reads
+*Send email — unavailable*, and its
 adjacent copy names the reason. Saving such an alert stores email off. *Alternative email*
 stays disabled. The specimen draws both states one above the other; the editor shows exactly
 one of them.

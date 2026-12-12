@@ -1092,11 +1092,12 @@ export const canEmailChartAlertConditions = (
         : condition.kind === 'channel'
           ? [condition.lower, condition.upper]
           : [];
-    // A drawn line is evaluated by the server once it computes lines (plan line-alerts, C).
+    // A drawn line carries its own points, which the service evaluates on the series' bars.
     return comparators.every(
       (comparator) =>
         comparator.kind === 'value' ||
-        (comparator.kind === 'source' && EMAIL_SOURCE_IDS.has(comparator.sourceId)),
+        comparator.kind === 'drawing' ||
+        EMAIL_SOURCE_IDS.has(comparator.sourceId),
     );
   });
 

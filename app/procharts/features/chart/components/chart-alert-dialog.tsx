@@ -26,10 +26,7 @@ import {
   type ChartAlertWeekday,
 } from '@/features/chart/lib/chart-alerts';
 import { getChartAlertLineValueKey } from '@/features/chart/lib/chart-alert-lines';
-import {
-  getAlertLineComparators,
-  type DrawingAlertLineOption,
-} from '@/features/chart/lib/drawing-alert-lines';
+import type { DrawingAlertLineOption } from '@/features/chart/lib/drawing-alert-lines';
 import { getSymbolVenue, isDerivedVenue } from '@/features/chart/lib/symbol-venue';
 import { useDismissLayer } from '@/lib/useDismissLayer';
 
@@ -43,11 +40,9 @@ const getEmailUnavailableReason = (
   if (isDerivedVenue(getSymbolVenue(draft.symbol))) {
     return 'Email is not available for ratio and market breadth charts.';
   }
-  if (canEmailChartAlertConditions(draft.conditions)) return null;
-  // The email service does not compute drawn lines yet (docs/plans/line-alerts.md, part C).
-  return getAlertLineComparators(draft.conditions).length > 0
-    ? 'Email is not available yet for alerts on drawn lines.'
-    : 'Email works for price and volume conditions. This alert reads an indicator.';
+  return canEmailChartAlertConditions(draft.conditions)
+    ? null
+    : 'Email works for price, volume and drawn-line conditions. This alert reads an indicator.';
 };
 const DEFAULT_INTERVAL = '1D';
 const ONE_DAY_MS = 24 * 60 * 60 * 1_000;

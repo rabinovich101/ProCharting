@@ -13,9 +13,16 @@ import {
   serializeChartAlertsStorage,
   shouldTriggerChartAlert,
   type ChartAlert,
+  type ChartAlertDrawingComparator,
   type ChartAlertSource,
   type ChartAlertSourceValues,
 } from '../../../app/procharts/features/chart/lib/chart-alerts.ts';
+import {
+  getChartAlertLineValueAtBar,
+  getChartAlertLineValueKey,
+} from '../../../app/procharts/features/chart/lib/chart-alert-lines.ts';
+import { timeframeToMilliseconds } from '../../../app/procharts/features/chart/lib/timeframes.ts';
+import { SeriesBarHistory, type SeriesBars } from './bar-history.ts';
 import { fetchLatestBar, type FetchLike, type LatestBar, type LatestBarResult } from './sources.ts';
 import { resolveCandleRoute, type CandleRoute } from './venues.ts';
 
@@ -114,6 +121,37 @@ const valuesOf = (bar: LatestBar): ChartAlertSourceValues => ({
   [CHART_ALERT_VOLUME_SOURCE_ID]: bar.volume,
 });
 
+/** The drawn lines an alert compares with. */
+export const lineComparatorsOf = (alert: ChartAlert): ChartAlertDrawingComparator[] =>
+  alert.conditions.flatMap((condition) =>
+    (condition.kind === 'comparison'
+      ? [condition.comparator]
+      : condition.kind === 'channel'
+        ? [condition.lower, condition.upper]
+        : []
+    ).filter((comparator): comparator is ChartAlertDrawingComparator => comparator.kind === 'drawing'),
+  );
+
+/**
+ * Each line's price on the series' newest bar, keyed as the browser keys it. A line the bars do
+ * not reach, or a series whose bars are not loaded, has no price: nothing crosses it.
+ */
+export const lineValuesAt = (
+  alert: ChartAlert,
+  series: SeriesBars | undefined,
+  barTime: number,
+): ChartAlertSourceValues => {
+  const values: Record<string, number | undefined> = {};
+  const bars = series?.bars ?? [];
+  const index = bars[bars.length - 1]?.time === barTime ? bars.length - 1 : -1;
+  const intervalMs = timeframeToMilliseconds(alert.interval);
+  for (const line of lineComparatorsOf(alert)) {
+    values[getChartAlertLineValueKey(line.drawingId, line.rail)] =
+      index < 0 ? undefined : getChartAlertLineValueAtBar(line.line, bars, intervalMs, index);
+  }
+  return values;
+};
+
 const sourcesOf = (alert: ChartAlert): ChartAlertSource[] => {
   const sources = new Map<string, ChartAlertSource>();
   for (const condition of alert.conditions) sources.set(condition.source.id, condition.source);
@@ -156,9 +194,15 @@ export interface EvaluatorOptions {
 export class AlertEvaluator {
   private prior = new Map<string, ChartAlertSourceValues>();
   private readonly options: EvaluatorOptions;
+  private readonly history: SeriesBarHistory;
 
   constructor(options: EvaluatorOptions) {
     this.options = options;
+    this.history = new SeriesBarHistory({
+      fetchImpl: options.fetchImpl,
+      appUrl: options.appUrl,
+      timeoutMs: options.fetchTimeoutMs,
+    });
   }
 
   async runCycle(): Promise<CycleStats> {
@@ -178,18 +222,31 @@ export class AlertEvaluator {
       if (kept.has(key) && !routes.has(key)) routes.set(key, entry);
     }
 
+    // A series a line alert reads needs its bars from the line's oldest point.
+    const lineFrom = new Map<string, number>();
+    for (const entry of alerts) {
+      for (const line of lineComparatorsOf(entry.alert)) {
+        const key = seriesKeyOf(entry);
+        const oldest = Math.min(...line.line.points.map((point) => point.time));
+        lineFrom.set(key, Math.min(lineFrom.get(key) ?? oldest, oldest));
+      }
+    }
+
     const bars = new Map<string, LatestBarResult>();
     const queue = [...routes.entries()];
     const workers = Array.from({ length: Math.min(this.options.concurrency ?? 8, queue.length) }, async () => {
       for (let next = queue.shift(); next; next = queue.shift()) {
         const [key, entry] = next;
-        bars.set(
-          key,
-          await fetchLatestBar(fetchImpl, appUrl, entry.route, entry.alert.interval, fetchTimeoutMs),
-        );
+        const result = await fetchLatestBar(fetchImpl, appUrl, entry.route, entry.alert.interval, fetchTimeoutMs);
+        bars.set(key, result);
+        const from = lineFrom.get(key);
+        if (from === undefined || !result.ok) continue;
+        this.history.advance(key, result.times);
+        await this.history.ensure(key, entry.route, entry.alert.interval, from);
       }
     });
     await Promise.all(workers);
+    this.history.keepOnly(new Set(lineFrom.keys()));
 
     let claimed = 0;
     let refused = 0;
@@ -208,7 +265,10 @@ export class AlertEvaluator {
       // No fresh bar this pass: keep the prior values, so the next fresh bar can still cross.
       if (!result.ok) continue;
 
-      const current = valuesOf(result.bar);
+      const current = {
+        ...valuesOf(result.bar),
+        ...lineValuesAt(entry.alert, this.history.get(seriesKeyOf(entry)), result.bar.time),
+      };
       const previous = this.prior.get(entry.version) ?? current;
       this.prior.set(entry.version, current);
       const evaluation = evaluateChartAlert(entry.alert, { current, previous });
