@@ -80,27 +80,78 @@ green. No session reads or writes production. Questions go to the parent session
 
 ### Task B: scanner table display (Opus, medium) - one session, one pull request
 
-- [ ] Analyst rating bands: label, tone, filter presets, unit, saved-screen migration, "No rating".
-- [ ] Price and EPS decimals, sector sentence case.
-- [ ] Index picker test: the five indexes of the owner's TradingView screen reach the request.
-- [ ] Playwright and Selenium comparison against the owner's TradingView screenshot.
+- [x] Analyst rating bands: label, tone, filter presets, unit, saved-screen migration, "No rating".
+- [x] Price and EPS decimals, sector sentence case.
+- [x] Index picker test: the five indexes of the owner's TradingView screen reach the request.
+- [x] Playwright and Selenium comparison against the owner's TradingView screenshot.
 
 ### Task C: depositary receipts (Opus, medium) - one session, one pull request
 
-- [ ] Widen the fundamentals fetch to `stock` and `dr`, keep `range` above `totalCount`, bump
+- [x] Widen the fundamentals fetch to `stock` and `dr`, keep `range` above `totalCount`, bump
   `FUNDAMENTALS_SOURCE_VERSION`, measure the row and WAL growth, tests and docs.
 
 ### Parent session
 
-- [ ] Start A, B and C; answer their questions.
-- [ ] After the close, rerun the comparison: what still differs is definitional.
-- [ ] After each deploy, rerun the comparison on production during a session.
-- [ ] Split-basis repair for the listed symbols (dry run, then the write) once the owner approves.
-- [ ] Final comparison table in the review below.
+- [x] Start A, B and C; answer their questions.
+- [x] After the close, rerun the comparison: what still differs is definitional.
+- [ ] After each deploy, rerun the comparison on production during a session (not done: the last
+  deploy landed after Friday's session; the next session is Monday 2026-12-14).
+- [ ] Split-basis repair for the listed symbols (dry run, then the write) once the owner approves
+  (not approved; not run).
+- [x] Final comparison table in the review below.
 
 ## Review
 
-Pending: the final comparison table, written by the parent session.
+### Parent session: comparison after every fix (2026-12-12, 11:50 UTC, market closed)
+
+Same method as the baseline, Friday 2026-12-11's session, pull requests #799, #800, #801, #804,
+#805, #806 and #807 deployed.
+
+| Column | Baseline 2026-12-10 (market open) | 2026-12-12 (market closed) |
+|---|---|---|
+| Symbols | 1,206 ours, 1,244 TradingView, 38 missing | 1,248 on both sides, none on one side only |
+| Price | median 0.43% apart, p95 2.4% | identical at p99; 5 rows differ |
+| Chg % | median 0.42 points apart, p95 2.25 | identical at p99; the same 5 rows differ |
+| Chg % 1W / 1M | other definition (AVGO -5.39 / +2.64 against +2.42 / +0.17) | every row has a value; identical at p99; SITM and CBSH differ on 1M |
+| Rel vol | median 5.7% off, p90 29% | median 0.0005 apart, p95 0.04 |
+| Volume | median 0.61 of TradingView's | median 0.02% apart, p95 3.0% |
+| Market cap, analyst mark | equal | equal on every row |
+
+What still differs, and why:
+
+- **Five rows on mid-session values** (VKTX, LSCC, MBLY, MU, QCOM). A chart of the symbol was open
+  during the session, which stores a forming daily bar in the lake, and a stored bar wins over the
+  session bar ("Limits" in `scanner-engine.md`, "Session bars"). The settled bar replaces it at the
+  nightly refresh. On 2026-12-10 and 2026-12-11 the 21:30 UTC dispatch from VM 104 did not arrive
+  (no `workflow_dispatch` run of `market-data-daily-tail.yml` at either tick); GitHub's late
+  schedule ran it about 13 and 14 hours later (and the owner approved one manual dispatch on
+  2026-12-11), so these rows stayed stale overnight both days.
+- **SITM's Chg % 1M (-66.5 against +0.49)** and the other split-basis symbols of baseline row 8:
+  the lake's pre-split history is not rebased. The repair was not approved and not run; the
+  automatic rebase stays the open `todo.md` item.
+- **Volume on about 5% of rows by more than 3%**: the session bar stops being fetched at 16:30 New
+  York and TradingView keeps adding late prints; the settled bar closes it.
+- **Intraday**, prices trail the owner's real-time TradingView by the feed's 15 minutes. Not
+  measured after the overlay: no session has run since #806 and #807 deployed.
+
+Not verified:
+
+- The overlay during an open session (freshness of Price, Chg % and Vol across the universe).
+- The scan latency after #807. Before it, on 2026-12-11 with the market closed, six calls took
+  0.70-0.81 s when the held bars were used and 1.55-1.62 s when the bar read ran. On 2026-12-12
+  eight calls took 0.70-1.67 s and one 5.3 s, measured while the late nightly refresh was writing
+  candles, so the figures say nothing about #807.
+- The table display on production (`/scanner` needs a sign-in the parent session does not have);
+  Task B verified it locally with Playwright and Selenium.
+
+Decisions taken during execution, beyond the plan above:
+
+- Chg % 1W / 1M read two keys on the daily row (`previous_week_close`, `previous_month_close`)
+  and never the 1w / 1M rows: for a stock nobody charts those rows can hold a mid-period close.
+- Funds stay out and the primary-listing rule is an open item (`todo.md`): TradingView's default
+  screen has primary listing on (8,137 rows against 14,194), ours has no such rule.
+- The scanner table prints U+2212 for negative figures; CSV keeps the ASCII hyphen.
+- #807: scans answer from the held session bars while one background read refreshes them.
 
 ### Task A (2026-12-11)
 
