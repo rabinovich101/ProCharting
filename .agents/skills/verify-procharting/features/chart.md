@@ -406,8 +406,9 @@ A failed page drops the whole history and the legend shows only the title and in
 
 ## ATR %
 
-`chart-atr-percent`: `atr-percent` in `app/procharts/lib/indicators.ts` plots
-`ATR / close * 100` per bar in its own pane; rules are in `docs/architecture/indicators.md`.
+`chart-atr-percent`: `atr-percent` in `app/procharts/lib/indicators.ts` shows `ATR / close * 100`
+as one value in the main chart's legend, with no pane and nothing drawn; rules are in
+`docs/architecture/indicators.md`.
 
 - **Run:**
   - `rtk pnpm --dir app/procharts run test:indicators`: the four smoothing types against naive
@@ -418,13 +419,16 @@ A failed page drops the whole history and the legend shows only the title and in
   `Average True Range Percent`. Hover the legend row and click
   `Settings for Average True Range Percent`; the dialog is `ATR %` with Length and Smoothing.
 - **States to require:**
-  - Defaults: pane canvas `ATR % 14 RMA indicator pane`, below the price row.
+  - Defaults: legend row `ATR % 14 RMA` inside the price row with exactly one value, and no
+    `.chart-indicator-pane-row`.
+  - Adding it leaves the price canvas pixel-identical (checked 2026-12-13 with `toDataURL` before
+    and after): no plot, no axis label, no change to the price-scale range.
   - The spec's bars open at the previous close with a range of body + 2, on the same rising wave
     as the MA Distance spec: `1.02` at 14 RMA on 1h; `1.07`, `0.84`, `0.67` at 7 EMA on 1h, 1D,
     1W (7 RMA would print `1.02` on 1h).
-  - Heikin Ashi, Line, Bars and Renko keep the pane and `0.67`: series compute on the real bars.
+  - Heikin Ashi, Line, Bars and Renko keep the legend value `0.67` and still open no pane: series compute on the real bars.
     Heikin Ashi bars would print `0.89`.
-- **Proof:** legend value text and the pane canvas `aria-label`, with no console or page errors.
+- **Proof:** legend value text and the absent pane row, with no console or page errors.
   A live check on real BTCUSDT 1D (2026-12-13) with ATR and ATR % both added printed ATR `3.29K`,
   ATR % `6.90` and last close 47,690.52: 3,290 / 47,690.52 * 100 = 6.90.
 - **Gotchas:**
@@ -432,6 +436,8 @@ A failed page drops the whole history and the legend shows only the title and in
   - The spec answers `/rest/v1/chart_alerts` and `/rest/v1/chart_alert_events` with `[]`: with no
     Supabase behind the dev server's proxy they return 500, which the console check catches.
     `ma-distance.spec.ts` lacks those routes and fails that check locally.
+  - The Style tab still lists a line-style control and `Labels on price scale`; neither has an
+    effect because the line is never drawn.
 
 ## PMC and PPS
 

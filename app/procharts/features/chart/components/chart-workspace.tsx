@@ -3144,7 +3144,7 @@ const getIndicatorLegendValues = ({
   // MACD's four-shade histogram) reads in the colour drawn there.
   const values: IndicatorLegendValue[] =
     computed?.lines
-      .filter((line) => !line.hidden)
+      .filter((line) => !line.hidden || line.legendOnly)
       .map((line) => ({
         label: line.label,
         color: (valueIndex >= 0 ? line.colors?.[valueIndex] : null) ?? line.color,

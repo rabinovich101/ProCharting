@@ -23325,3 +23325,28 @@ A new indicator, ATR %, that shows the last candle's ATR as a percentage.
 - **Found.** `ma-distance.spec.ts` fails its console check locally: the alerts store's
   `/rest/v1/chart_alerts` and `/rest/v1/chart_alert_events` calls 500 with no Supabase behind the
   proxy. The new spec routes both to `[]`; the old spec was left unchanged.
+
+# ATR % on the main chart legend (2026-12-13)
+
+## Ask
+ATR % (#820) opened a pane below the chart. The owner wanted it on the main chart, like Bollinger
+Bands, showing one value in the legend: the last candle's ATR as a percent of the close.
+
+## Checklist
+- [x] `IndicatorLineSeries.legendOnly`: a `hidden` line whose value the legend still shows
+- [x] Legend builder keeps `legendOnly` lines; drawing, range, magnet and alerts still skip them
+- [x] `atr-percent` moves to `pane: 'price'` with a `hidden` + `legendOnly` line
+- [x] Unit test: price pane, hidden + legendOnly
+- [x] E2E: no pane row, one legend value inside the price row, same values on 1h/1D/1W and chart types
+- [x] Pixel check: the price canvas is identical before and after adding ATR %
+- [x] Docs: indicators.md, DESIGN.md, verify-procharting chart.md
+
+## Review
+- `packages/scanner-core/src/indicators.ts`: new optional `legendOnly` on `IndicatorLineSeries`.
+- `chart-workspace.tsx` `getIndicatorLegendValues`: filter is `!line.hidden || line.legendOnly`.
+  Every other line consumer filters on `hidden`, so the value is never drawn or ranged.
+- `lib/indicators.ts`: `atr-percent` is a price-pane indicator; the math is unchanged.
+- `test:indicators` passes, `tsc --noEmit` is clean, `atr-percent.spec.ts` passes. A throwaway spec
+  compared the price canvas `toDataURL` before and after adding ATR %: identical.
+- The Style tab still shows a line-style control and `Labels on price scale` for ATR %; both do
+  nothing because the line is never drawn.

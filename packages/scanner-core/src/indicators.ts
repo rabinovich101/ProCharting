@@ -250,6 +250,8 @@ export interface IndicatorLineSeries {
   values: Array<number | null>;
   /** Keep this series available to fills without drawing or exposing it as an indicator value. */
   hidden?: boolean;
+  /** With `hidden`, still show this series' value in the legend and data window. */
+  legendOnly?: boolean;
   style?: IndicatorLineStyle;
   lineWidth?: number;
   /** Extend the latest available value across the visible plot. */

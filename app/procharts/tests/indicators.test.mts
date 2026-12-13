@@ -2104,14 +2104,18 @@ console.log('Average True Range Percent');
 
   const definition = getIndicatorDefinition('atr-percent');
   assert(definition.id === 'atr-percent', 'atr-percent is registered');
-  assert(definition.pane === 'oscillator', 'atr-percent plots in its own pane below the chart');
+  assert(definition.pane === 'price', 'atr-percent sits on the main chart, with no pane of its own');
   assert(
     definition.defaults.period === 14 && definition.defaults.smoothingType === 'RMA',
     'atr-percent defaults to a 14-bar RMA, the same ATR the scanner divides by price',
   );
 
   const computed = computeById('atr-percent');
-  assert(computed.lines.length === 1, 'atr-percent plots one line');
+  assert(computed.lines.length === 1, 'atr-percent has one value');
+  assert(
+    computed.lines[0].hidden === true && computed.lines[0].legendOnly === true,
+    'atr-percent is not drawn on the price scale and shows its value in the legend',
+  );
   assert(computed.lines[0].label === 'ATR %', `atr-percent line labelled ATR %, got ${computed.lines[0].label}`);
   assertSeriesEqual(computed.lines[0].values, refAtrPercent(refRMA(refTR(candles), 14)), 'atr-percent default (RMA 14)');
   assertSeriesEqual(

@@ -3,8 +3,9 @@ import { expect, test, type Page } from '@playwright/test';
 import { E2E_BASE_URL, signInAsTestUser } from './support/session';
 
 /**
- * Average True Range Percent end to end: its own pane below the chart, the Length / Smoothing
- * inputs, and the last bar's ATR as a percent of the last close on every timeframe and chart type.
+ * Average True Range Percent end to end: one value in the main chart's legend with no pane and no
+ * plot, the Length / Smoothing inputs, and the last bar's ATR as a percent of the last close on
+ * every timeframe and chart type.
  *
  * Each bar opens at the previous close and its range is the body plus one on each side, so the true
  * range follows the body of a rising wave and differs per bar, per timeframe and per smoothing.
@@ -171,7 +172,7 @@ const pick = async (page: Page, menuKey: 'timeframe' | 'chartStyle', value: stri
   await expect(page.locator(`#${menuKey}-menu`)).toBeHidden();
 };
 
-test('ATR % plots the ATR as a percent of the close below the chart on every timeframe', async ({ page }) => {
+test('ATR % shows the ATR as a percent of the close in the main chart legend on every timeframe', async ({ page }) => {
   const consoleErrors: string[] = [];
   const pageErrors: string[] = [];
   page.on('console', (message) => {
@@ -194,20 +195,20 @@ test('ATR % plots the ATR as a percent of the close below the chart on every tim
   await expect(page.getByRole('button', { name: 'Indicators, 3 active' })).toBeVisible();
   await picker.getByRole('button', { name: 'Close indicators' }).click();
 
+  // No pane opens below the chart: the value sits in the main chart's legend.
   const paneRow = page.locator('.chart-indicator-pane-row');
-  await expect(paneRow).toHaveCount(1);
-  await expect(paneRow.locator('canvas')).toHaveAttribute('aria-label', 'ATR % 14 RMA indicator pane');
-  const priceRowBottom = await page
-    .locator('.chart-price-pane-row')
-    .evaluate((row) => row.getBoundingClientRect().bottom);
-  const paneTop = await paneRow.evaluate((row) => row.getBoundingClientRect().top);
-  expect(paneTop).toBeGreaterThanOrEqual(priceRowBottom - 1);
+  await expect(paneRow).toHaveCount(0);
 
   const settingsButton = page.getByRole('button', { name: 'Settings for Average True Range Percent' });
   const legendRow = page.locator('.indicator-legend-row').filter({ has: settingsButton });
   const legendValue = legendRow.locator('.indicator-legend-value');
   await expect(legendRow.locator('.indicator-legend-title')).toContainText('ATR % 14 RMA');
+  await expect(legendValue).toHaveCount(1);
   await expect(legendValue).toHaveText(expectedLastAtrPercent('1h', 14, 'RMA'));
+  const priceRowBox = await page.locator('.chart-price-pane-row').boundingBox();
+  const legendBox = await legendRow.boundingBox();
+  expect(legendBox!.y).toBeGreaterThanOrEqual(priceRowBox!.y);
+  expect(legendBox!.y + legendBox!.height).toBeLessThanOrEqual(priceRowBox!.y + priceRowBox!.height);
 
   await legendRow.hover();
   await settingsButton.click();
@@ -223,7 +224,6 @@ test('ATR % plots the ATR as a percent of the close below the chart on every tim
   await expect(settings).toBeHidden();
 
   await expect(legendRow.locator('.indicator-legend-title')).toContainText('ATR % 7 EMA');
-  await expect(paneRow.locator('canvas')).toHaveAttribute('aria-label', 'ATR % 7 EMA indicator pane');
   await expect(legendValue).toHaveText(expectedLastAtrPercent('1h', 7, 'EMA'));
   expect(expectedLastAtrPercent('1h', 7, 'EMA')).not.toBe(expectedLastAtrPercent('1h', 7, 'RMA'));
 
@@ -232,11 +232,11 @@ test('ATR % plots the ATR as a percent of the close below the chart on every tim
     await expect(legendValue).toHaveText(expectedLastAtrPercent(timeframe, 7, 'EMA'));
   }
 
-  // Other chart types redraw the price pane only; ATR % stays on the real bars.
+  // Other chart types redraw the price bars only; ATR % stays on the real bars.
   const realBarsValue = expectedLastAtrPercent('1w', 7, 'EMA');
   for (const chartStyle of ['heikin-ashi', 'line', 'bars', 'renko']) {
     await pick(page, 'chartStyle', chartStyle);
-    await expect(paneRow).toHaveCount(1);
+    await expect(paneRow).toHaveCount(0);
     await expect(legendValue).toHaveText(realBarsValue);
   }
 

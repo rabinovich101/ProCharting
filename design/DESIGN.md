@@ -6221,8 +6221,8 @@ row, labelled `MA type`; the `#2962ff` line is an editable data color. No new ch
 introduced.
 
 The chart catalog exposes **Average True Range Percent** (`ATR %`) the same way: picker, input
-dialog (Length, Smoothing), oscillator pane and legend, with ATR's `#b71c1c` line as an editable
-data color. No new chrome token is introduced.
+dialog (Length, Smoothing) and one value in the main chart's legend, with no pane and no plot. ATR's
+`#b71c1c` is the editable color of that legend value. No new chrome token is introduced.
 
 The chart catalog exposes John Person's **Persons Market Catcher** (`PMC`) and **Person's Pivot
 Study** (`PPS`) through the existing picker, input dialog, panes and legend, in thinkorswim's own
