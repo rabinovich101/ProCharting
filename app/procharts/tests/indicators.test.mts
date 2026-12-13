@@ -2095,6 +2095,84 @@ const automaticTrendLineOptions = {
   assert(getIndicatorSettingLabel('atr', 'smoothingType') === 'Smoothing', 'atr keeps its Smoothing label');
 }
 
+// ---------- Average True Range Percent ----------
+
+console.log('Average True Range Percent');
+{
+  const refAtrPercent = (average: S): S =>
+    average.map((value, i) => (value === null || closes[i] === 0 ? null : (value / closes[i]) * 100));
+
+  const definition = getIndicatorDefinition('atr-percent');
+  assert(definition.id === 'atr-percent', 'atr-percent is registered');
+  assert(definition.pane === 'oscillator', 'atr-percent plots in its own pane below the chart');
+  assert(
+    definition.defaults.period === 14 && definition.defaults.smoothingType === 'RMA',
+    'atr-percent defaults to a 14-bar RMA, the same ATR the scanner divides by price',
+  );
+
+  const computed = computeById('atr-percent');
+  assert(computed.lines.length === 1, 'atr-percent plots one line');
+  assert(computed.lines[0].label === 'ATR %', `atr-percent line labelled ATR %, got ${computed.lines[0].label}`);
+  assertSeriesEqual(computed.lines[0].values, refAtrPercent(refRMA(refTR(candles), 14)), 'atr-percent default (RMA 14)');
+  assertSeriesEqual(
+    computed.lines[0].values,
+    refAtrPercent(averageTrueRangeValues(candles, 14)),
+    'atr-percent default equals the scanner ATR divided by the close',
+  );
+  const atrLine = computeById('atr').lines[0].values;
+  const lastIndex = candles.length - 1;
+  assert(
+    Math.abs((computed.lines[0].values[lastIndex] as number) - ((atrLine[lastIndex] as number) / closes[lastIndex]) * 100) < 1e-9,
+    'atr-percent last bar is the ATR pane last bar divided by the last close',
+  );
+
+  const references = { SMA: refSMA, EMA: refEMA, WMA: refWMA, RMA: refRMA };
+  for (const [smoothingType, reference] of Object.entries(references)) {
+    assertSeriesEqual(
+      computeById('atr-percent', { period: 20, smoothingType }).lines[0].values,
+      refAtrPercent(reference(refTR(candles), 20)),
+      `atr-percent ${smoothingType} 20`,
+    );
+  }
+
+  const makeBars = (bars: Array<[number, number, number]>): Candle[] =>
+    bars.map(([high, low, close], i) => ({ time: i * 86_400_000, open: close, high, low, close, volume: 1 }));
+
+  // True ranges 2, 2, 4, 4; RMA(2) 2, 3, 3.5 over closes 11, 14, 12.
+  const golden = computeIndicatorSeries(
+    { id: 'atr-percent-golden', definitionId: 'atr-percent', visible: true, settings: { period: 2 } },
+    makeBars([
+      [11, 9, 10],
+      [12, 10, 11],
+      [15, 11, 14],
+      [14, 10, 12],
+    ]),
+  );
+  assertSeriesEqual(golden.lines[0].values, [null, 200 / 11, 150 / 7, 175 / 6], 'golden atr-percent');
+
+  // True ranges 1, 2, 2; RMA(2) 1.5 over a zero close, then 1.75 over 2.
+  const zeroClose = computeIndicatorSeries(
+    { id: 'atr-percent-zero', definitionId: 'atr-percent', visible: true, settings: { period: 2 } },
+    makeBars([
+      [1, 0, 0],
+      [2, 0, 0],
+      [2, 1, 2],
+    ]),
+  );
+  assertSeriesEqual(zeroClose.lines[0].values, [null, null, 87.5], 'atr-percent leaves a gap on a zero close');
+
+  assert(
+    getIndicatorLegendSuffix(definition, {}) === '14 RMA',
+    `atr-percent legend shows length and smoothing, got ${getIndicatorLegendSuffix(definition, {})}`,
+  );
+  assert(
+    getIndicatorLegendSuffix(definition, { period: 7, smoothingType: 'EMA' }) === '7 EMA',
+    'atr-percent legend follows edited settings',
+  );
+  assert(getIndicatorSettingLabel('atr-percent', 'smoothingType') === 'Smoothing', 'atr-percent labels Smoothing');
+  assert(getIndicatorSettingLabel('atr-percent', 'period') === 'Length', 'atr-percent labels its period Length');
+}
+
 // ---------- volume-scored support & resistance ----------
 
 console.log('Volume-scored support & resistance');

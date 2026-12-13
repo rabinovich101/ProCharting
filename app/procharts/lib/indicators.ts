@@ -2000,6 +2000,17 @@ export const computeIndicatorSeries = (
         ],
       };
 
+    case 'atr-percent': {
+      const atr = smoothedAverageBy(trueRangeValues(candles), period, smoothingType);
+      // A zero close has no percent, so it plots a gap.
+      const atrPercent = atr.map((value, index) => {
+        const close = closes[index];
+        if (value === null || close === 0) return null;
+        return (value / close) * 100;
+      });
+      return { lines: [{ label: shortName, color, values: atrPercent }] };
+    }
+
     case 'adr': {
       const ranges = candles.map((candle) => candle.high - candle.low);
       return { lines: [{ label: shortName, color, values: simpleMovingAverageValues(ranges, period) }] };
@@ -2434,6 +2445,16 @@ const TECHNICAL_DEFINITIONS: IndicatorDefinition[] = [
     category: 'Volatility',
     pane: 'oscillator',
     formula: 'atr',
+    defaults: { period: 14, smoothingType: 'RMA', color: '#b71c1c' },
+  },
+  {
+    id: 'atr-percent',
+    name: 'Average True Range Percent',
+    shortName: 'ATR %',
+    description: 'Average true range as a percent of the close',
+    category: 'Volatility',
+    pane: 'oscillator',
+    formula: 'atr-percent',
     defaults: { period: 14, smoothingType: 'RMA', color: '#b71c1c' },
   },
   {
@@ -3776,6 +3797,7 @@ export const getIndicatorLegendSuffix = (definition: IndicatorDefinition, settin
     case 'adx':
       return `${period} ${period2}`;
     case 'atr':
+    case 'atr-percent':
       return `${period} ${settings.smoothingType ?? defaults.smoothingType ?? 'RMA'}`;
     case 'ma-distance':
       return `${period} ${source} ${settings.smoothingType ?? defaults.smoothingType ?? 'RMA'}`;

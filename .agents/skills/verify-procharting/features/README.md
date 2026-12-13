@@ -30,6 +30,7 @@ not a claim that every ProCharting feature is covered.
 | [Chart VWAP indicator](chart.md#vwap) | Indicators picker → VWAP, legend `Settings for VWAP`, `/?symbol=STOCK:...` for event anchors | `chart-vwap-settings.spec.ts`, `test:vwap`, `test:stock-events`, `test:snr` |
 | [Chart Auto Trend Lines](chart.md#auto-trend-lines) | Indicators picker → Auto Trend Lines, legend `Settings for Auto Trend Lines`, `/?symbol=STOCK:COST` on 1W | `auto-trend-lines.spec.ts`, `test:indicators` |
 | [Chart Moving Average Distance](chart.md#moving-average-distance) | Indicators picker → Moving Average Distance, legend `Settings for Moving Average Distance`, Timeframe and Chart type menus | `ma-distance.spec.ts`, `test:indicators` |
+| [Chart ATR %](chart.md#atr-) | Indicators picker → Average True Range Percent, legend `Settings for Average True Range Percent`, Timeframe and Chart type menus | `atr-percent.spec.ts`, `test:indicators` |
 | [Chart PMC and PPS (John Person)](chart.md#pmc-and-pps) | Indicators picker → Persons Market Catcher or Person's Pivot Study, `/?symbol=STOCK:SKHY` on 1D | `persons-studies.spec.ts`, `test:indicators` |
 | [Chart what-if candles](chart.md#what-if-candles) | Signed in, Bollinger Bands, SMA or EMA on the chart: the legend row's `More actions` → What-if candles, the floating OHLC panel | `candle-scenario.spec.ts`, `test:candle-scenario` |
 | [Chart S/R Vol and SNR](chart.md#sr-vol-and-snr) | Indicators picker → S/R Vol or SNR, `/?symbol=STOCK:IBM` (history from 1970) | `services/market-data` `npm test`, `test:health`, `test:snr`, `test:stock-route` |
@@ -57,7 +58,7 @@ not a claim that every ProCharting feature is covered.
 | [Chart drawings: parallel channel, regression trend, info line](drawings.md) | Chart left rail, line-tools menu | `drawing-tv-parity.spec.ts`, `test:drawing-tv-parity` |
 | [GitHub Actions runner cleanup, restart policy, placement and scanner dispatch](github-actions.md) | Actions job logs, Runners settings, Actions variables, **CI runner** and **Report workflow health** workflows, **Scanner availability** dispatched runs, VM 104 administration | `scripts/tests/github-runner-cleanup.test.sh`, `scripts/tests/github-runner-scanner-dispatch.test.sh`, `scripts/tests/ci-runner-budget.test.mjs`, `app/procharts/tests/telemetry.test.mts` (reporter retries), live job logs and disk measurements, `systemctl show` restart settings, container `oom_score_adj`, the stale-chip and app-image steps' `memory-report.sh` summaries |
 
-Native mobile, the other chart drawings, indicators other than VWAP, S/R Vol, SNR, Auto Trend Lines, Moving Average Distance, PMC and PPS, alerts, replay, custom strategies,
+Native mobile, the other chart drawings, indicators other than VWAP, S/R Vol, SNR, Auto Trend Lines, Moving Average Distance, ATR %, PMC and PPS, alerts, replay, custom strategies,
 backtest runs and results (beyond the universe picker), admin, and other MCP/service operations have additional tests elsewhere in the repo.
 Add a feature file when a task needs their reusable user-flow verification.
 

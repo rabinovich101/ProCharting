@@ -109,6 +109,7 @@ export type IndicatorFormula =
   | 'chop'
   | 'chop-zone'
   | 'atr'
+  | 'atr-percent'
   | 'adr'
   | 'hv'
   | 'mass'
