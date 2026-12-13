@@ -86,7 +86,7 @@ const lastAverage = (values: number[], length: number, smoothing: 'RMA' | 'EMA')
 /** The last bar's ATR as a percent of the last close, as the legend prints it. */
 const expectedLastAtrPercent = (interval: string, length: number, smoothing: 'RMA' | 'EMA') => {
   const bars = createBars(interval);
-  return ((lastAverage(trueRanges(bars), length, smoothing) / bars.at(-1)!.close) * 100).toFixed(2);
+  return `${((lastAverage(trueRanges(bars), length, smoothing) / bars.at(-1)!.close) * 100).toFixed(2)}%`;
 };
 
 const installChartMocks = async (page: Page) => {

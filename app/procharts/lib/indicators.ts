@@ -2010,7 +2010,7 @@ export const computeIndicatorSeries = (
       });
       // A percent drawn on the price scale would flatten the candles, so the value is shown in the
       // legend only.
-      return { lines: [{ label: shortName, color, values: atrPercent, hidden: true, legendOnly: true }] };
+      return { lines: [{ label: shortName, color, values: atrPercent, hidden: true, legendOnly: true, valueSuffix: '%' }] };
     }
 
     case 'adr': {

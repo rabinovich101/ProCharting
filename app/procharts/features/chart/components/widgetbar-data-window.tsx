@@ -183,6 +183,7 @@ export function WidgetbarDataWindow({
                 <span className="wb-dw-label">{entry.label}</span>
                 <span className="wb-dw-value" style={{ color: entry.color }}>
                   {typeof entry.value === 'number' ? formatIndicatorNumber(entry.value) : entry.value ?? '—'}
+                  {entry.suffix && Number.isFinite(entry.value) ? entry.suffix : null}
                 </span>
               </div>
             ))}

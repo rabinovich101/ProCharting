@@ -210,7 +210,8 @@ A zero close plots a gap.
   `hidden` keeps it out of drawing, the price-scale range, the magnet and alert sources;
   `legendOnly` lets the legend and data window still show its value. A percent on the price scale
   would flatten the candles.
-- Values print without a `%` suffix, like MA Distance %: `formatIndicatorNumber` has no unit.
+- The value prints with a `%` sign (`1.02%`): the line's `valueSuffix: '%'` reaches the legend
+  and data window through `IndicatorLegendValue.suffix`. No `%` is printed when there is no value.
 
 Tests: `tests/indicators.test.mts`, `tests/e2e/atr-percent.spec.ts`.
 

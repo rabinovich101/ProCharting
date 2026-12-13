@@ -95,6 +95,8 @@ export interface IndicatorLegendValue {
   label: string;
   color: string;
   value: number | null | undefined;
+  /** Printed after a numeric value, such as `%`. */
+  suffix?: string;
 }
 
 export interface ChartCanvasArea {

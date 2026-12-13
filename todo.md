@@ -23350,3 +23350,19 @@ Bands, showing one value in the legend: the last candle's ATR as a percent of th
   compared the price canvas `toDataURL` before and after adding ATR %: identical.
 - The Style tab still shows a line-style control and `Labels on price scale` for ATR %; both do
   nothing because the line is never drawn.
+
+# ATR % value with a % sign (2026-12-13)
+
+## Ask
+Add a `%` sign after the ATR % legend value.
+
+## Checklist
+- [x] `IndicatorLineSeries.valueSuffix` and `IndicatorLegendValue.suffix`
+- [x] Legend and data window print the suffix after a numeric value only
+- [x] `atr-percent` sets `valueSuffix: '%'`
+- [x] Unit test and e2e expect `1.02%`, `1.07%`, `0.84%`, `0.67%`
+- [x] Docs: indicators.md, verify-procharting chart.md
+
+## Review
+- The suffix is per line, so other indicators are unchanged; an empty value still prints `-`.
+- `test:indicators` passes, `tsc --noEmit` is clean, `atr-percent.spec.ts` passes with the `%` values.
