@@ -1,7 +1,7 @@
 # Indicators
 
 How built-in and custom indicators are computed, drawn and screened: shared indicator math, VWAP,
-MACD divergence, Moving Average Distance, Supertrend, the scanner slope condition, Custom ProScript
+MACD divergence, Moving Average Distance, ATR %, Supertrend, the scanner slope condition, Custom ProScript
 indicators and their scanner signals, and the footprint, session volume profile and TPO chart styles.
 
 ## Ownership
@@ -192,6 +192,22 @@ Defaults are Length 20, Source close, MA type SMA. A zero average plots a gap; P
 - Values print without a `%` suffix, like ROC and PPO: `formatIndicatorNumber` has no unit.
 
 Tests: `tests/indicators.test.mts`, `tests/e2e/ma-distance.spec.ts`.
+
+## ATR %
+
+`atr-percent` (`lib/indicators.ts`) plots in its own pane the ATR as a percent of the close:
+`ATR / close * 100`, one value per bar of the pane's timeframe, so the legend shows the last
+candle's value. Defaults are Length 14, Smoothing RMA, the same as the ATR indicator; with them the
+value equals the scanner's `ATR %` column (`ATR / price * 100`, `services/scanner/src/metrics.ts`).
+A zero close plots a gap.
+
+- The ATR is the ATR indicator's own expression: `smoothedAverageBy(trueRangeValues, period,
+  smoothingType)`, so Smoothing offers RMA, SMA, EMA and WMA and is labelled `Smoothing`.
+- Series compute on `pane.candles`, so the true range and the close come from the real bars on
+  every chart type.
+- Values print without a `%` suffix, like MA Distance %: `formatIndicatorNumber` has no unit.
+
+Tests: `tests/indicators.test.mts`, `tests/e2e/atr-percent.spec.ts`.
 
 ## Persons Market Catcher and Person's Pivot Study
 

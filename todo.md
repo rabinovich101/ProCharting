@@ -23290,3 +23290,38 @@ when the server fires it.
   Screenshots from that test:
   BEAM 1W, email off, reads *Active* with the chart on BTCUSDT; the toast "BEAM toast and sound /
   STOCK:BEAM crossed 8.75" after the server event. ESLint: no new warnings.
+
+# ATR % indicator (2026-12-13)
+
+## Ask
+
+A new indicator, ATR %, that shows the last candle's ATR as a percentage.
+
+## Checklist
+
+- [x] `atr-percent` formula in `lib/indicators.ts`: `ATR / close * 100`, ATR computed exactly as
+  the ATR indicator; zero close plots a gap.
+- [x] Definition (Volatility, oscillator pane, Length 14, Smoothing RMA, `#b71c1c`), legend suffix
+  `14 RMA`, `IndicatorFormula` union in `packages/scanner-core`.
+- [x] Unit tests in `tests/indicators.test.mts`.
+- [x] E2E spec `tests/e2e/atr-percent.spec.ts`.
+- [x] Live check against the ATR pane on real BTCUSDT 1D.
+- [x] Docs: `indicators.md`, `ARCHITECTURE.md`, `DESIGN.md`, verify-procharting feature map.
+
+## Review
+
+- **What.** New built-in indicator **Average True Range Percent** (`ATR %`) in its own pane: per
+  bar, `ATR(length, smoothing) / close * 100`. The legend and the price-scale label show the last
+  candle's value. Defaults Length 14, Smoothing RMA, the same as ATR, so the value equals the
+  scanner's ATR % column (`ATR / price * 100`). Smoothing offers RMA, SMA, EMA, WMA.
+- **Why no settings-dialog change.** The Smoothing select appears for any definition with a
+  `smoothingType` default, and `getIndicatorSettingLabel` already labels it `Smoothing`.
+- **Verification.** `tsc --noEmit` clean; `test:indicators` passes, including the new block (four
+  smoothing types vs references, scanner ATR / close, last bar vs ATR line, golden series
+  `[null, 200/11, 150/7, 175/6]`, zero-close gap, legend `14 RMA` / `7 EMA`, labels).
+  `atr-percent.spec.ts` passes: pane below the price row, `1.02` at 14 RMA on 1h, `1.07` / `0.84`
+  / `0.67` at 7 EMA on 1h / 1D / 1W, unchanged on Heikin Ashi, Line, Bars, Renko, no console
+  errors. Live BTCUSDT 1D with both indicators: ATR `3.29K`, ATR % `6.90`, last close 47,690.52.
+- **Found.** `ma-distance.spec.ts` fails its console check locally: the alerts store's
+  `/rest/v1/chart_alerts` and `/rest/v1/chart_alert_events` calls 500 with no Supabase behind the
+  proxy. The new spec routes both to `[]`; the old spec was left unchanged.
