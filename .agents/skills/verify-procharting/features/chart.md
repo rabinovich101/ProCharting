@@ -424,10 +424,10 @@ as one value in the main chart's legend, with no pane and nothing drawn; rules a
   - Adding it leaves the price canvas pixel-identical (checked 2026-12-13 with `toDataURL` before
     and after): no plot, no axis label, no change to the price-scale range.
   - The spec's bars open at the previous close with a range of body + 2, on the same rising wave
-    as the MA Distance spec: `1.02` at 14 RMA on 1h; `1.07`, `0.84`, `0.67` at 7 EMA on 1h, 1D,
-    1W (7 RMA would print `1.02` on 1h).
-  - Heikin Ashi, Line, Bars and Renko keep the legend value `0.67` and still open no pane: series compute on the real bars.
-    Heikin Ashi bars would print `0.89`.
+    as the MA Distance spec: `1.02%` at 14 RMA on 1h; `1.07%`, `0.84%`, `0.67%` at 7 EMA on 1h, 1D,
+    1W (7 RMA would print `1.02%` on 1h).
+  - Heikin Ashi, Line, Bars and Renko keep the legend value `0.67%` and still open no pane: series compute on the real bars.
+    Heikin Ashi bars would print `0.89%`.
 - **Proof:** legend value text and the absent pane row, with no console or page errors.
   A live check on real BTCUSDT 1D (2026-12-13) with ATR and ATR % both added printed ATR `3.29K`,
   ATR % `6.90` and last close 47,690.52: 3,290 / 47,690.52 * 100 = 6.90.

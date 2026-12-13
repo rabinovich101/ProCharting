@@ -2116,6 +2116,7 @@ console.log('Average True Range Percent');
     computed.lines[0].hidden === true && computed.lines[0].legendOnly === true,
     'atr-percent is not drawn on the price scale and shows its value in the legend',
   );
+  assert(computed.lines[0].valueSuffix === '%', 'atr-percent prints a % sign after its value');
   assert(computed.lines[0].label === 'ATR %', `atr-percent line labelled ATR %, got ${computed.lines[0].label}`);
   assertSeriesEqual(computed.lines[0].values, refAtrPercent(refRMA(refTR(candles), 14)), 'atr-percent default (RMA 14)');
   assertSeriesEqual(

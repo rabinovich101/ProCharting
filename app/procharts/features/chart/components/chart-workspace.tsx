@@ -3149,6 +3149,7 @@ const getIndicatorLegendValues = ({
         label: line.label,
         color: (valueIndex >= 0 ? line.colors?.[valueIndex] : null) ?? line.color,
         value: valueIndex >= 0 ? line.values[valueIndex] : null,
+        suffix: line.valueSuffix,
       })) ?? [];
   const histogramValue = valueIndex >= 0 ? computed?.histogram?.[valueIndex] : null;
 

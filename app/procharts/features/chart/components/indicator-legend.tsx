@@ -391,6 +391,7 @@ export function IndicatorLegend({
                   style={{ color: item.color }}
                 >
                   {formatIndicatorNumber(item.value)}
+                  {item.suffix && Number.isFinite(item.value) ? item.suffix : null}
                 </span>
               ))}
           </span>

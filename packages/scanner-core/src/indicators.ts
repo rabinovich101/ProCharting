@@ -252,6 +252,8 @@ export interface IndicatorLineSeries {
   hidden?: boolean;
   /** With `hidden`, still show this series' value in the legend and data window. */
   legendOnly?: boolean;
+  /** Printed after the value in the legend and data window, such as `%`. */
+  valueSuffix?: string;
   style?: IndicatorLineStyle;
   lineWidth?: number;
   /** Extend the latest available value across the visible plot. */
