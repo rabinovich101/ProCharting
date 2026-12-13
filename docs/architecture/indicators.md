@@ -195,9 +195,10 @@ Tests: `tests/indicators.test.mts`, `tests/e2e/ma-distance.spec.ts`.
 
 ## ATR %
 
-`atr-percent` (`lib/indicators.ts`) plots in its own pane the ATR as a percent of the close:
-`ATR / close * 100`, one value per bar of the pane's timeframe, so the legend shows the last
-candle's value. Defaults are Length 14, Smoothing RMA, the same as the ATR indicator; with them the
+`atr-percent` (`lib/indicators.ts`) is a main-chart indicator that shows one value in the legend:
+the ATR as a percent of the close, `ATR / close * 100`, computed per bar of the pane's timeframe.
+The legend shows the hovered bar's value, and the last candle's with no crosshair. It opens no pane
+and draws nothing. Defaults are Length 14, Smoothing RMA, the same as the ATR indicator; with them the
 value equals the scanner's `ATR %` column (`ATR / price * 100`, `services/scanner/src/metrics.ts`).
 A zero close plots a gap.
 
@@ -205,6 +206,10 @@ A zero close plots a gap.
   smoothingType)`, so Smoothing offers RMA, SMA, EMA and WMA and is labelled `Smoothing`.
 - Series compute on `pane.candles`, so the true range and the close come from the real bars on
   every chart type.
+- The line is `hidden` with `legendOnly` (`IndicatorLineSeries`, `packages/scanner-core`):
+  `hidden` keeps it out of drawing, the price-scale range, the magnet and alert sources;
+  `legendOnly` lets the legend and data window still show its value. A percent on the price scale
+  would flatten the candles.
 - Values print without a `%` suffix, like MA Distance %: `formatIndicatorNumber` has no unit.
 
 Tests: `tests/indicators.test.mts`, `tests/e2e/atr-percent.spec.ts`.

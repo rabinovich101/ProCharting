@@ -2008,7 +2008,9 @@ export const computeIndicatorSeries = (
         if (value === null || close === 0) return null;
         return (value / close) * 100;
       });
-      return { lines: [{ label: shortName, color, values: atrPercent }] };
+      // A percent drawn on the price scale would flatten the candles, so the value is shown in the
+      // legend only.
+      return { lines: [{ label: shortName, color, values: atrPercent, hidden: true, legendOnly: true }] };
     }
 
     case 'adr': {
@@ -2453,7 +2455,7 @@ const TECHNICAL_DEFINITIONS: IndicatorDefinition[] = [
     shortName: 'ATR %',
     description: 'Average true range as a percent of the close',
     category: 'Volatility',
-    pane: 'oscillator',
+    pane: 'price',
     formula: 'atr-percent',
     defaults: { period: 14, smoothingType: 'RMA', color: '#b71c1c' },
   },
