@@ -1360,6 +1360,96 @@ const settle = async (done: () => boolean): Promise<void> => {
   assert.ok(done(), 'settled');
 };
 
+/**
+ * `fakeDb` with the `scanner_metrics` warm-up's statements recorded in order among the snapshot
+ * reads: `prewarm:<mode>` for a pass, `metrics` for a full metrics read. `failPrewarm` decides
+ * which passes throw.
+ */
+const recordingPrewarm = (failPrewarm: (mode: string) => Error | undefined = () => undefined) => {
+  const base = fakeDb(state) as unknown as {
+    query: (text: string, params?: unknown[]) => Promise<unknown>;
+  };
+  const statements: string[] = [];
+  const db = {
+    query: async (text: string, params?: unknown[]) => {
+      const mode = text.match(/pg_prewarm\(relation, '(\w+)'\)/)?.[1];
+      if (mode !== undefined) {
+        assert.match(text, /^set local statement_timeout = 120000;/, 'each pass is bounded');
+        statements.push(`prewarm:${mode}`);
+        const failure = failPrewarm(mode);
+        if (failure) throw failure;
+        // pg's answer to a two-statement query: one result per statement.
+        return [{ rows: [] }, { rows: [{ blocks: 86_831 }] }];
+      }
+      if (text.includes('metrics.values as metric_values') && params?.[3] === undefined) {
+        statements.push('metrics');
+      }
+      return base.query(text, params);
+    },
+  } as never;
+  return { db, statements };
+};
+
+/** Collects `console.log` lines for the length of `body`. */
+const withLogs = async (body: (logs: string[]) => Promise<void>): Promise<void> => {
+  const logs: string[] = [];
+  const original = console.log;
+  console.log = (...args: unknown[]) => {
+    logs.push(args.map(String).join(' '));
+  };
+  try {
+    await body(logs);
+  } finally {
+    console.log = original;
+  }
+};
+
+test('the first read after a start warms scanner_metrics before it, once for both venues', async () => {
+  const { db, statements } = recordingPrewarm();
+  await withLogs(async (logs) => {
+    await runScan(db, query(), OPTIONS);
+    await runScan(db, query(), { ...OPTIONS, venue: 'indices' });
+    advanceSnapshot(state, '2026-01-02T00:00:00.000Z');
+    await runScan(db, query(), { ...OPTIONS, strict: true });
+    assert.deepEqual(
+      logs.filter((line) => line.includes('prewarm')).map((line) => line.replace(/\d+ ms$/, 'N ms')),
+      ['[scanner] scanner_metrics prewarm: 86831 blocks in N ms'],
+    );
+  });
+  // A read with rows already held never waits on a warm-up; only the cold start does.
+  assert.deepEqual(statements, ['prewarm:prefetch', 'prewarm:buffer', 'metrics', 'metrics']);
+});
+
+test('a failed warm-up is logged once and the cold read goes ahead', async () => {
+  const { db, statements } = recordingPrewarm(
+    () => new Error('function extensions.pg_prewarm(regclass, unknown) does not exist'),
+  );
+  await withWarnings(async (warnings) => {
+    const result = await runScan(db, query(), OPTIONS);
+    assert.equal(result.total, 2);
+    await runScan(db, query(), { ...OPTIONS, venue: 'indices' });
+    assert.deepEqual(
+      warnings.map((line) => line.replace(/after \d+ ms/, 'after N ms')),
+      [
+        '[scanner] scanner_metrics prewarm failed after N ms; reading cold: ' +
+          'function extensions.pg_prewarm(regclass, unknown) does not exist',
+      ],
+    );
+  });
+  assert.deepEqual(statements, ['prewarm:prefetch', 'prewarm:buffer', 'metrics', 'metrics']);
+});
+
+test('a build that refuses prefetch still warms scanner_metrics into shared buffers', async () => {
+  const { db, statements } = recordingPrewarm((mode) =>
+    mode === 'prefetch' ? new Error('prefetch is not supported by this build') : undefined,
+  );
+  await withWarnings(async (warnings) => {
+    await runScan(db, query(), OPTIONS);
+    assert.deepEqual(warnings, []);
+  });
+  assert.deepEqual(statements, ['prewarm:prefetch', 'prewarm:buffer', 'metrics']);
+});
+
 test('by source: a fundamentals read for an older stamp is waited out, never shared', { timeout: 5_000 }, async () => {
   const db = fakeDb(state);
   const indices = { ...OPTIONS, venue: 'indices' as const };

@@ -27,6 +27,18 @@ Users filter markets, save a screen, reopen it, and export matching results.
 - `scanner-inactive-listings`: a stock whose last bar is more than 14 days before the session most
   rows share (a delisting, a stopped OTC name) answers no scan, so a delisted take-private no
   longer reads as a Price range consolidation.
+- `scanner-cold-start`: after a restart (the 06:00 UTC daily reboot, a deploy), the first scan
+  waits for `scanner_metrics` to be read into memory in file order, then for the full read.
+  - Before 2026-12-16 the cold read alone took 875 s, and every scan in that time was abandoned.
+  - Proof:
+    - The scanner log line `[scanner] scanner_metrics prewarm: <blocks> blocks in <ms> ms` (health
+      API, `service=scanner`).
+    - The **Scanner availability** runs from 06:03 to 06:28 UTC.
+    - The full read's `max_exec_time` in `pg_stat_statements` (deploy-and-infra.md, "VM 102 daily
+      reboot").
+  - Locally: `services/scanner` `npm test` (`scan.test.mts`), and
+    `tests/metrics-prewarm-postgres.test.mts` with `SCANNER_PREWARM_TEST_DATABASE_URL`.
+  - A web check proves none of it.
 - `scanner-table-format`: Price, EPS dil TTM, Sector and Analyst rating cells print as
   TradingView's Stock Screener does.
 - `scanner-presets`: save and reopen a named screen; a saved condition the scanner cannot read
