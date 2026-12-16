@@ -901,6 +901,10 @@ needs production access or a live session to confirm.
   2026-12-16: still unset (`grep stop_grace_period` on the runtime compose file printed nothing),
   and that morning's reboot crash-recovered until about 06:05 UTC. The 06:03 Scanner availability
   run fails as long as this is open. Source: GitHub failure emails (2026-12-16).
+  Applied at the owner's request on 2026-12-16, 09:21 UTC: `stop_grace_period: 75s`, the
+  checkpoint, and the `db` recreate. The stop was clean and the statistics were kept
+  (docs/runbooks/postgres-stop-grace-period.md). Close this after the 2026-12-17 06:00 UTC
+  reboot shows no kill line.
 - [ ] `scanner-availability.yml` (`3-58/5`) got 3 scheduled runs in 12 h (2026-10-05 19:00Z to
   2026-10-06 07:00Z) and missed the 05:00-05:39Z outage. On 2026-10-19 its 05:12Z run reopened
   #636, which stayed open until the 10:45Z run although scans recovered at about 05:28Z.
@@ -23420,7 +23424,8 @@ The owner got failure emails from GitHub: find what goes wrong, plan, fix.
 - [x] Read the failure emails and the failed runs
 - [x] Health API logs for 06:00-06:40 UTC: scanner, Postgres, data-quality, market-data, alerts
 - [ ] Owner: SaveTheCat billing (github.com/settings/billing: payment method, or the Actions budget)
-- [ ] Owner: apply `docs/runbooks/postgres-stop-grace-period.md` on VM 102
+- [x] Owner: apply `docs/runbooks/postgres-stop-grace-period.md` on VM 102. Done at the owner's
+  request on 2026-12-16, 09:21 UTC.
 - [x] Owner: `ssh-add ~/.ssh/id_ed25519`, so the read-only checks below can run
 - [x] Read-only on VM 102:
   - `grep stop_grace_period` in the runtime compose file printed nothing.
@@ -23431,7 +23436,9 @@ The owner got failure emails from GitHub: find what goes wrong, plan, fix.
   owner), the migration runner test, a local scanner process
 - [x] Docs: scanner-engine.md, deploy-and-infra.md "VM 102 daily reboot", ARCHITECTURE.md,
   verify-procharting `scanner.md` and its README
-- [ ] PR merged after 07:30 UTC and deployed
+- [x] PR merged after 07:30 UTC and deployed (#823, merged 07:41, deployed 08:02).
+  - Production logged `scanner_metrics prewarm: 86831 blocks in 2245 ms` at 07:48.
+  - After the 09:21 `db` recreate it logged `86831 blocks in 951 ms`.
 - [ ] The next reboot shows the warm-up working (Open items, "Check the first reboot after the
   scanner warm-up deploys")
 
@@ -23481,3 +23488,32 @@ The owner got failure emails from GitHub: find what goes wrong, plan, fix.
   - SaveTheCat billing.
   - `docs/runbooks/postgres-stop-grace-period.md` on VM 102.
   - Approval for the `scanner_fundamentals` reclaim.
+
+# Postgres stop grace period applied on VM 102 (2026-12-16)
+
+## Ask
+After #823 the owner asked to apply `docs/runbooks/postgres-stop-grace-period.md` without being
+asked at each step.
+
+## Checklist
+- [x] Pre-check: the running `db` container's compose config hash equals the file's, so a
+  recreate changes nothing else
+- [x] Back up `docker-compose.yml` (`.bak-2026-12-16`) and add `stop_grace_period: 75s`.
+  Compose prints `1m15s`.
+- [x] Checkpoint (42 s), then `docker compose up -d --no-deps --force-recreate -t 75 db` (8 s).
+  `StopTimeout` reads 75.
+- [x] Verify:
+  - Healthy 6 s after the start, no `failed to exit` line, `stats_reset` still 06:01.
+  - Every service healthy in the health API.
+  - The scanner warmed up again (`86831 blocks in 951 ms`), and a public scan answered 200 in 3.6 s.
+- [ ] After the 2026-12-17 06:00 UTC reboot:
+  - no kill line;
+  - no "Hot standby mode is disabled";
+  - `stats_reset` unchanged.
+
+## Review
+- Only the VM's runtime compose file changed; the repo has only these notes.
+- The first edit attempt (pasted by the owner) did not reach the VM, so it was run over `ssh procharts`.
+- A read-only `grep -r` for the edit over `/home/ooo/procharts-supabase` outlived its 40 s ssh
+  timeout on the VM. It was found with `pgrep -x grep` and stopped. Search that tree with
+  `-maxdepth`, never `-r`: it holds the data directory and backups.

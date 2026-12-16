@@ -1,5 +1,19 @@
 # PostgreSQL stop grace period on VM 102
 
+**Status: applied on VM 102 at the owner's request on 2026-12-16, 09:21 UTC.**
+
+- Before the recreate, the running `db` container's
+  `com.docker.compose.config-hash` equalled `docker compose config --hash db`, so the recreate
+  changed nothing but this setting.
+- Backup: `docker-compose.yml.bak-2026-12-16`.
+- The checkpoint took 42 s and the recreate 8 s. Postgres was healthy 6 s after it started, and
+  `StopTimeout` reads `75`.
+- The stop was clean: no `failed to exit` line, and `pg_stat_bgwriter.stats_reset` stayed at the
+  06:01:55 start.
+- The scanner and alerts restarted on their own when the database went away.
+
+The first reboot with it is 2026-12-17 06:00 UTC. Confirm it with the commands under [Check](#check).
+
 Docker stops `supabase-db` with SIGINT and kills it when its stop timeout runs out. The pinned
 upstream `docker-compose.yml` sets no `stop_grace_period` on `db`, so the timeout is Docker's
 default of 10 seconds. A killed PostgreSQL runs crash recovery on its next start.
