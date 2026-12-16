@@ -1039,8 +1039,9 @@ Measured on 2026-12-16 (UTC), with the scanner monitor running every five minute
 - `scanner-availability.yml` catches every reboot since VM 104 started dispatching it every five
   minutes (2026-12-12). Each morning from 2026-12-13 to 2026-12-16 gave 4-5 failed runs, each one a
   "Run failed" email, plus the reopening and closing of issue #636.
-- The 06:03 run fails as long as Postgres crash-recovers: the stop grace period above is the fix
-  for that part.
+- The 06:03 run failed while Postgres crash-recovered. The stop grace period went in at
+  2026-12-16 09:21 UTC, with a clean stop that kept the statistics
+  ([postgres-stop-grace-period.md](../runbooks/postgres-stop-grace-period.md)).
 
 ## Production Kubernetes boundary
 
