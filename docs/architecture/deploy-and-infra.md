@@ -1016,6 +1016,32 @@ What this means in practice:
   each morning. [postgres-stop-grace-period.md](../runbooks/postgres-stop-grace-period.md) gives
   `db` a 75 s stop grace period.
 
+Measured on 2026-12-16 (UTC), with the scanner monitor running every five minutes:
+
+| Time           | Event                                                                                                   |
+| -------------- | ------------------------------------------------------------------------------------------------------- |
+| 06:00:02       | The scanner stops                                                                                       |
+| 06:01:54       | Postgres starts and runs crash recovery: VM 102 still has no stop grace period                          |
+| about 06:05    | Postgres accepts connections, and the scanner takes leadership                                          |
+| 06:06:54       | The first scan starts the cold full metrics read                                                        |
+| 06:07 to 06:24 | Every scan is abandoned at its client's deadline: about 10 s for the observability probe, 20 s for the monitor |
+| 06:28          | The monitor's run passes, with scans answering in 2.4 s                                                 |
+
+- `pg_stat_statements` named the slow read: the full `scanner_metrics` read, 875 s for 29,816 block
+  reads, one TOAST block at a time. The fundamentals read after it took 68 s. Its heap held 394 MB
+  for 13,335 rows, re-bloated since the 2026-10-05 reclaim
+  ([scanner-fundamentals-bloat-reclaim.md](../runbooks/scanner-fundamentals-bloat-reclaim.md)).
+- From 08:10 to 08:40 local, `sar` showed `sdb` 94-96% busy, about 115 reads per second, 42 ms
+  await and a queue of about 5. An hour later, `dd` read 55 MB/s sequentially from it.
+- Since migration 064 the scanner reads the table, its TOAST table and the TOAST index into
+  shared buffers, in file order, before that read
+  ([scanner-engine.md](scanner-engine.md#base-row-cache-scants)).
+- `scanner-availability.yml` catches every reboot since VM 104 started dispatching it every five
+  minutes (2026-12-12). Each morning from 2026-12-13 to 2026-12-16 gave 4-5 failed runs, each one a
+  "Run failed" email, plus the reopening and closing of issue #636.
+- The 06:03 run fails as long as Postgres crash-recovers: the stop grace period above is the fix
+  for that part.
+
 ## Production Kubernetes boundary
 
 `infra/kubernetes` is a provider-neutral delivery path for a managed or multi-node cluster; it

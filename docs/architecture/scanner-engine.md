@@ -97,8 +97,9 @@ Known gaps (todo.md, "Scanner: performance and production checks"):
   can still hold both request connections. Scans join those reads. `/coverage` and `/symbols` then
   wait out the 10 s acquisition timeout. `/health` no longer does, and `/coverage` reads are bounded
   (see "Admission and abandoned scans"). The statements that held both connections from 05:06 to
-  05:38 UTC on 2026-10-06 are not named yet; the `pg_stat_statements` query in
-  [deploy-and-infra.md](deploy-and-infra.md#vm-102-daily-reboot) names them.
+  05:38 UTC on 2026-10-06 are not named. The 2026-12-16 reboot named the slowest one: the
+  cold full metrics read, 875 s. See [Base-row cache](#base-row-cache-scants) for the warm-up in
+  front of it.
 
 The activation sweep (`enqueueStaleSeries`, on the lock session) lists the lake's series from
 `market_series_revisions`, one row per series written by the candle triggers (migration 037), and
@@ -467,6 +468,28 @@ The UI re-runs the query per 100-row page, so base rows are cached per venue by 
   A write between the two reads explains a small `n`. `tests/rows.test.mts` and the PostgreSQL case
   in `tests/base-rows-identity-postgres.test.mts` compare composed rows with the joined statement's;
   `tests/scan.test.mts` runs every cache case with the flag on and off.
+- Cold-start warm-up (`prewarmScannerMetrics` in `rows.ts`, migration 064). With no entry held,
+  the first read after a start fetches every daily row's `values` from the `scanner_metrics` TOAST
+  table one block at a time. After the 06:00 UTC reboot on 2026-12-16 that read took 875 s for
+  29,816 blocks: about 29 ms per seek on the saturated data disk. Every scan waited on it, so the
+  monitor saw the scanner down from about 06:05 to 06:25.
+  - Before that read, the scanner reads the heap, the TOAST table and the TOAST index whole, in
+    file order, with `extensions.pg_prewarm`. On 2026-12-16 these held 680 MB.
+  - First a `prefetch` pass asks the kernel for every block at once. Then a `buffer` pass loads the
+    blocks into shared buffers (4 GB on the VM).
+  - Each pass is one multi-statement query whose `set local statement_timeout` (120 s) ends with
+    the pass's implicit transaction.
+  - It runs once per process, shared by both venues, and never before `/health` or leadership.
+  - It logs `[scanner] scanner_metrics prewarm: <blocks> blocks in <ms> ms`. A failure (no
+    extension, no privilege, the timeout) logs `... prewarm failed after <ms> ms; reading cold:
+    <error>`, and the read goes ahead as before. A refused `prefetch` (a build without
+    `posix_fadvise`) is skipped silently.
+  - `postgres` may create `pg_prewarm` on Supabase (`supautils.privileged_extensions`). As the
+    table's owner it passes the extension's `SELECT` check on the TOAST table and index, without
+    superuser.
+  - Tests: `tests/metrics-prewarm-postgres.test.mts` runs it as a non-superuser owner against
+    PostgreSQL 15, and `tests/scan.test.mts` checks its order, its once-per-process rule and the
+    cold read after a failure.
 
 ## Inactive listings
 

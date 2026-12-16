@@ -82,6 +82,7 @@ import {
   loadScannerMetricsRows,
   loadScannerTechnicals,
   MISSING_SNAPSHOTS_SQL,
+  prewarmScannerMetrics,
   sessionBarOverlayInputsOf,
   type FundamentalsBaseRow,
   type MetricsBaseRow,
@@ -244,6 +245,35 @@ const BASE_ROWS_MAX_STALE_MS = 60_000;
 
 /** One reload at a time per venue; every other scan meanwhile reads the rows it is replacing. */
 const inFlightBaseRows = new Map<string, Promise<BaseRowsCacheEntry>>();
+
+/**
+ * How long each pass of the `scanner_metrics` warm-up may run. Past it, the cold read goes ahead with
+ * whatever is cached. On 2026-12-16 the three relations held 680 MB, and the data disk read 55 MB/s
+ * sequentially an hour after the reboot.
+ */
+const METRICS_PREWARM_TIMEOUT_MS = 120_000;
+/** The warm-up of this process: one, shared by every cold base-row read. It never rejects. */
+let metricsPrewarm: Promise<void> | null = null;
+
+/**
+ * The first base-row read after a start waits for this (`prewarmScannerMetrics`). A failure is
+ * logged, and the read then goes ahead cold, as it did before the warm-up existed.
+ */
+const prewarmMetricsOnce = (db: DbQueryExecutor): Promise<void> => {
+  metricsPrewarm ??= (async () => {
+    const startedAt = Date.now();
+    try {
+      const blocks = await prewarmScannerMetrics(db, METRICS_PREWARM_TIMEOUT_MS);
+      console.log(`[scanner] scanner_metrics prewarm: ${blocks} blocks in ${Date.now() - startedAt} ms`);
+    } catch (error) {
+      console.warn(
+        `[scanner] scanner_metrics prewarm failed after ${Date.now() - startedAt} ms; reading cold: ` +
+          (error instanceof Error ? error.message : String(error)),
+      );
+    }
+  })();
+  return metricsPrewarm;
+};
 /** Share the identity read too: a scan burst must not fill the API pool before row-read deduplication. */
 const inFlightWatermarks = new Map<string, Promise<SnapshotWatermark>>();
 
@@ -744,6 +774,8 @@ const refreshBaseRows = (
   if (existing) return existing;
   let shadowDue = false;
   const work = (async (): Promise<BaseRowsCacheEntry> => {
+    // Nothing held: the first read after a start, the one every scan waits for.
+    if (!cached) await prewarmMetricsOnce(db);
     if (config.baseRowsBySource) {
       const refreshed = await refreshBaseRowsBySource(db, venue, current, cached);
       shadowDue = refreshed.fundamentalsRead && baseRowsShadowDue();
@@ -953,6 +985,7 @@ export const clearScannerRowCache = (): void => {
   baseRowsCache.clear();
   inFlightBaseRows.clear();
   inFlightWatermarks.clear();
+  metricsPrewarm = null;
   clearSourceRevisionShadow();
   clearSourceCaches();
   fundamentalsReadsSinceShadow = 0;

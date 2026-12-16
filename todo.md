@@ -660,6 +660,21 @@ needs production access or a live session to confirm.
   ("VM 102 daily reboot") before a crash restart clears it. If they were the scan's shared
   watermark and base-row reads, `/coverage` and `/symbols` can still be starved after a cold start
   (scanner-engine.md, Known gaps). Source: scanner API pool starvation fix (2026-10-06).
+  2026-12-16: the query ran after that morning's reboot. The slowest read was the cold full
+  `scanner_metrics` read, 875 s; the warm-up in front of it is migration 064. Source: GitHub failure
+  emails (2026-12-16).
+- [ ] Check the first reboot after the scanner warm-up deploys (2026-12-17 06:00 UTC if it merges
+  on 2026-12-16):
+  - the health API's `[scanner] scanner_metrics prewarm:` line, with its block count and time;
+  - the full metrics read's `max_exec_time` in `pg_stat_statements`;
+  - the Scanner availability runs from 06:03 to 06:28 UTC.
+  Then tick the matching item in "GitHub failure emails" below. Source: GitHub failure emails
+  (2026-12-16).
+- [ ] `scanner_fundamentals` is re-bloated: 394 MB of heap for 13,335 rows on 2026-12-16, against
+  38.7 MB after the 2026-10-05 reclaim. Its cold read took 68 s after that morning's reboot. The
+  daily crash restarts reset autovacuum's counters, which may be why it is not kept down. The
+  reclaim needs the owner's approval (docs/runbooks/scanner-fundamentals-bloat-reclaim.md). Source:
+  GitHub failure emails (2026-12-16).
 - [x] The stale-series sweep on the scanner's lock session runs 25-60 min and inserts nothing, and
   `stop()` cannot cancel worker activation, so a deploy can SIGKILL a leader mid-sweep. Source: same
   entry, old log L16975-16976. Done 2026-11-16: the sweep reads `market_series_revisions` (58 ms on
@@ -883,6 +898,9 @@ needs production access or a live session to confirm.
 - [ ] Give `supabase-db` a stop grace period of about 120 s, or stop the stack cleanly before any
   scheduled reboot. Docker SIGKILLed Postgres after 10 s on the 2026-10-03 and 2026-10-06 reboots,
   and on 2026-10-01 crash recovery took about 8 min. Source: Finish Codex's health-watch investigation (2026-10-06).
+  2026-12-16: still unset (`grep stop_grace_period` on the runtime compose file printed nothing),
+  and that morning's reboot crash-recovered until about 06:05 UTC. The 06:03 Scanner availability
+  run fails as long as this is open. Source: GitHub failure emails (2026-12-16).
 - [ ] `scanner-availability.yml` (`3-58/5`) got 3 scheduled runs in 12 h (2026-10-05 19:00Z to
   2026-10-06 07:00Z) and missed the 05:00-05:39Z outage. On 2026-10-19 its 05:12Z run reopened
   #636, which stayed open until the 10:45Z run although scans recovered at about 05:28Z.
@@ -23366,3 +23384,100 @@ Add a `%` sign after the ATR % legend value.
 ## Review
 - The suffix is per line, so other indicators are unchanged; an empty value still prints `-`.
 - `test:indicators` passes, `tsc --noEmit` is clean, `atr-percent.spec.ts` passes with the `%` values.
+
+# GitHub failure emails: the scanner monitor every morning, SaveTheCat billing (2026-12-16)
+
+## Ask
+The owner got failure emails from GitHub: find what goes wrong, plan, fix.
+
+## Findings
+- **ProCharting "Scanner availability", every morning since 2026-12-13.** 4-5 failed runs from
+  06:03 to 06:23 UTC (08:03-08:23 Asia/Jerusalem), and issue #636 reopened at about 06:03 and
+  closed at about 06:28. Each failed run had three probes that timed out at 20 s.
+  - Cause: the daily 08:00 reboot of VM 102 (deploy-and-infra.md, "VM 102 daily reboot").
+  - Health API logs for 2026-12-16 show the sequence:
+    - The scanner stopped at 06:00:02.
+    - Postgres refused connections until about 06:05 with "Hot standby mode is disabled". That
+      is crash recovery: the 10 s stop timeout still kills it, so the #815 runbook
+      (`docs/runbooks/postgres-stop-grace-period.md`) is not applied yet.
+    - The scanner took leadership at 06:05.
+    - From 06:07 to 06:24 every scan was abandoned at its client's deadline (about 10 s for the
+      observability probe, about 20 s for the monitor).
+    - The 06:28 run passed, with scans answering in 2.4 s.
+  - Data-quality in the same window: about 300 candle audits. Its scanner worker hit a statement
+    timeout at 06:11, and its stocks session census hit one every 5 min until 06:36, none after.
+  - The outage itself is old: it was measured on 10-06, 10-19 and 10-22. The daily mail is new.
+    VM 104's five-minute dispatch started on 2026-12-12. Before that, GitHub's schedule ran 1-5
+    times a day and missed the window.
+- **ProCharting, 2026-12-14 13:38.** The run died in 0.3 s with "fetch failed", before any probe:
+  one GitHub API call from VM 104 failed. That is one run in about 1,000. No change.
+- **SaveTheCat "Checks".** Every job ends in 1-2 s with "The job was not started because recent
+  account payments have failed or your spending limit needs to be increased". The repository is
+  private and runs on GitHub-hosted runners, which draw on the account's paid minutes. This is an
+  owner action in GitHub billing; nothing changes in code.
+
+## Checklist
+- [x] Read the failure emails and the failed runs
+- [x] Health API logs for 06:00-06:40 UTC: scanner, Postgres, data-quality, market-data, alerts
+- [ ] Owner: SaveTheCat billing (github.com/settings/billing: payment method, or the Actions budget)
+- [ ] Owner: apply `docs/runbooks/postgres-stop-grace-period.md` on VM 102
+- [x] Owner: `ssh-add ~/.ssh/id_ed25519`, so the read-only checks below can run
+- [x] Read-only on VM 102:
+  - `grep stop_grace_period` in the runtime compose file printed nothing.
+  - `pg_stat_statements` counters started at the 06:01:54 crash restart.
+- [x] Name the reads that keep scans over 20 s from 06:05 to 06:25, and choose the scanner fix
+- [x] Fix: migration 064 (`pg_prewarm` in `extensions`) and the cold-start warm-up in `services/scanner`
+- [x] Tests: `scan.test.mts`, `metrics-prewarm-postgres.test.mts` (PostgreSQL 15, non-superuser
+  owner), the migration runner test, a local scanner process
+- [x] Docs: scanner-engine.md, deploy-and-infra.md "VM 102 daily reboot", ARCHITECTURE.md,
+  verify-procharting `scanner.md` and its README
+- [ ] PR merged after 07:30 UTC and deployed
+- [ ] The next reboot shows the warm-up working (Open items, "Check the first reboot after the
+  scanner warm-up deploys")
+
+## Review
+- **Cause of the ProCharting emails.** Every scan waited on the scanner's first full read of
+  `scanner_metrics` after the reboot. `pg_stat_statements` (its counters started at the 06:01:54
+  crash restart) gave that read as 875 s for 29,816 block reads, with one call. The plan is a
+  sequential scan of the 65 MB heap, plus one TOAST fetch per row for `values` and
+  `previous_values`. Those fetches are the random reads. `sar` for 08:10-08:40 local showed `sdb`
+  94-96% busy, about 115 reads/s, 42 ms await and a queue of about 5. An hour later `dd` read
+  55 MB/s sequentially from the same disk.
+- **Fix.** `prewarmScannerMetrics` (`rows.ts`) reads the heap, the TOAST table and the TOAST index
+  (680 MB on 2026-12-16) into shared buffers with `pg_prewarm`, in file order: first a `prefetch`
+  pass, then a `buffer` pass.
+  - Each pass is one two-statement query whose `set local statement_timeout = 120000` ends with
+    its implicit transaction. The PostgreSQL test proves the timeout does not outlive a failed pass.
+  - `scan.ts` runs it once per process, inside the first full base-row read, never before
+    `/health` or leadership.
+  - On failure it logs one line and the read goes ahead cold, as before.
+  - Migration 064 creates the extension in `extensions`. PostgREST exposes `public`, so the
+    extension stays out of it.
+- **Checked on production (read-only).**
+  - `pg_prewarm` is in `supautils.privileged_extensions`, so `postgres` may create it.
+  - Functions created in `extensions` grant EXECUTE to `postgres` by default ACL.
+  - `postgres` owns `scanner_metrics`, so it passes the extension's SELECT check on the TOAST
+    table and its index on 15.8 too. The non-owner index fix came in 15.15.
+- **Verification.**
+  - `services/scanner` `npm test`: 1,070 tests, 1,033 pass, 37 skipped (Postgres suites without a
+    URL).
+  - The three new `scan.test.mts` cases fail with the hook removed.
+  - `metrics-prewarm-postgres.test.mts` passes twice in a row on `postgres:15-alpine` (15.18) as a
+    non-superuser owner.
+  - `base-rows-identity-postgres.test.mts` passes on a database without the extension. It logs the
+    cold fallback.
+  - `scripts/tests/supabase-migration-runner.test.sh` passes with 064 in the set.
+  - A local scanner process on a database with every migration and 600 toasted rows logged
+    `scanner_metrics prewarm: 703 blocks` (17 heap + 675 TOAST + 11 index) before its first scan
+    answered 600 rows. The second scan did not warm up again.
+  - No browser check: the change is inside the scanner service, and the verify skill says a web
+    check does not prove scanner-service behavior.
+- **Not proven yet.** How long the warm-up takes on the cold disk under the morning load. That is
+  the next reboot (Open items).
+- **Expected after deploy.** From 06:05 to 06:25 the morning outage should shrink to about the
+  warm-up plus the 68 s fundamentals read. The 06:03 run keeps failing while Postgres crash-recovers,
+  so expect 1-2 failure emails a day until the owner applies the stop grace period runbook.
+- **Owner actions.**
+  - SaveTheCat billing.
+  - `docs/runbooks/postgres-stop-grace-period.md` on VM 102.
+  - Approval for the `scanner_fundamentals` reclaim.

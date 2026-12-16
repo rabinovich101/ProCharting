@@ -711,6 +711,61 @@ export const loadScannerMetricsRows = async (
   return { rows, upgradingSymbols, missing: Number(first?.missing_snapshots ?? 0), asOf };
 };
 
+/**
+ * `scanner_metrics`, its TOAST table and the TOAST table's index, found through the catalog. The
+ * TOAST names (`pg_toast.pg_toast_<oid>`) differ between databases.
+ */
+const SCANNER_METRICS_RELATIONS_SQL = `select metrics.oid::regclass as relation
+          from pg_class as metrics
+         where metrics.oid = 'public.scanner_metrics'::regclass
+        union all
+        select metrics.reltoastrelid::regclass
+          from pg_class as metrics
+         where metrics.oid = 'public.scanner_metrics'::regclass
+           and metrics.reltoastrelid <> 0
+        union all
+        select toast_index.indexrelid::regclass
+          from pg_class as metrics
+          join pg_index as toast_index on toast_index.indrelid = metrics.reltoastrelid
+         where metrics.oid = 'public.scanner_metrics'::regclass`;
+
+/**
+ * Reads `scanner_metrics`, its TOAST table and the TOAST index whole into shared buffers, in file
+ * order, with `extensions.pg_prewarm` (migration 064). Returns the blocks read.
+ *
+ * The full metrics read fetches each row's JSONB from the TOAST table one block at a time, in row
+ * order. On a cold disk each of those is a seek. After the reboot on 2026-12-16 the read took 875 s
+ * for 29,816 blocks, while the data disk answered sequential reads at about 55 MB/s.
+ *
+ * Two passes, each bounded by `timeoutMs`:
+ * - `prefetch` asks the kernel for every block at once, so the disk serves long sequential runs
+ *   even while other services keep it busy. Builds without `posix_fadvise` refuse it.
+ * - `buffer` then loads the blocks into shared buffers.
+ *
+ * Each pass is one multi-statement query, so it runs in an implicit transaction. `set local`
+ * therefore bounds only that pass and ends with it, even when the pass fails.
+ */
+export const prewarmScannerMetrics = async (
+  db: DbQueryExecutor,
+  timeoutMs: number,
+): Promise<number> => {
+  const pass = async (mode: 'prefetch' | 'buffer'): Promise<number> => {
+    // pg answers a multi-statement query with one result per statement.
+    const result: unknown = await db.query(
+      `set local statement_timeout = ${Math.max(1, Math.trunc(timeoutMs))};
+       select coalesce(sum(extensions.pg_prewarm(relation, '${mode}')), 0)::bigint as blocks
+         from (${SCANNER_METRICS_RELATIONS_SQL}) as relations`,
+    );
+    const last = (Array.isArray(result) ? result.at(-1) : result) as
+      | { rows?: Array<{ blocks?: unknown }> }
+      | undefined;
+    return Number(last?.rows?.[0]?.blocks ?? 0);
+  };
+  // The buffer pass alone still warms the table; it only reads one readahead window at a time.
+  await pass('prefetch').catch(() => 0);
+  return pass('buffer');
+};
+
 /** Every fundamentals row, keyed by symbol (the table's primary key). */
 export const loadScannerFundamentalsRows = async (
   db: DbQueryExecutor,
