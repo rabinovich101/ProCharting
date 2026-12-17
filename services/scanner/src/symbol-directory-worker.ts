@@ -6,7 +6,8 @@ import {
   type Db,
 } from './db.ts';
 import { CancellableSleep } from './cancellable-sleep.ts';
-import { fetchSymbolDirectory } from './tradingview.ts';
+import { resolveHomeExchanges } from './home-listings.ts';
+import { fetchForeignListings, fetchSymbolDirectory } from './tradingview.ts';
 
 export interface SymbolDirectoryWorkerOptions {
   refreshMs: number;
@@ -31,9 +32,27 @@ export interface SymbolDirectoryRefreshSummary {
  * Bumping it is safe: the prune deletes rows of another version only after a successful upsert of
  * at least `minPruneRows`, and that upsert has just restamped every listing the provider still
  * returns. The rows it removes are exactly the ones an unbumped run would remove. v2 added the fund
- * NAV total returns and the instrument typespecs.
+ * NAV total returns and the instrument typespecs; v3 the home exchange of a dual-listed share.
  */
-export const SYMBOL_DIRECTORY_SOURCE_VERSION = 'tradingview-directory-v2';
+export const SYMBOL_DIRECTORY_SOURCE_VERSION = 'tradingview-directory-v3';
+
+/**
+ * The foreign exchange each ordinary share also trades on, or null when the global listing table
+ * could not be read. That table is a second, larger request, and its failure must not cost the
+ * directory its refresh: the upsert then leaves the stored answers alone.
+ */
+const fetchHomeExchanges = async (
+  rows: Parameters<typeof resolveHomeExchanges>[0],
+  timeoutMs: number,
+): Promise<Map<string, string> | null> => {
+  try {
+    return resolveHomeExchanges(rows, await fetchForeignListings(timeoutMs));
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.warn(`[scanner] foreign listings fetch failed: ${message}`);
+    return null;
+  }
+};
 
 /**
  * One refresh of the searchable symbol directory.
@@ -51,7 +70,13 @@ export const refreshSymbolDirectory = async (
   const run = await startSymbolDirectoryRun(db, SYMBOL_DIRECTORY_SOURCE_VERSION);
   try {
     const rows = await fetchSymbolDirectory(options.timeoutMs);
-    const rowsWritten = await upsertSymbolDirectory(db, rows, SYMBOL_DIRECTORY_SOURCE_VERSION);
+    const homeExchanges = await fetchHomeExchanges(rows, options.timeoutMs);
+    const rowsWritten = await upsertSymbolDirectory(
+      db,
+      rows,
+      SYMBOL_DIRECTORY_SOURCE_VERSION,
+      homeExchanges,
+    );
     const rowsRemoved =
       rowsWritten >= options.minPruneRows
         ? await deleteStaleSymbolDirectoryRows(db, SYMBOL_DIRECTORY_SOURCE_VERSION, run.startedAt)

@@ -355,7 +355,7 @@ const fakeDb = (state: FakeState) =>
         if (state.failFundamentalsLoad) throw state.failFundamentalsLoad;
         return { rows: state.baseRows.map((row) => ({ ...row })) };
       }
-      if (text.includes('select symbol, exchange from public.symbol_directory')) {
+      if (/select symbol, exchange,[^;]*from public\.symbol_directory/.test(text)) {
         state.directoryLoads += 1;
         if (state.holdBaseLoad) await state.holdBaseLoad;
         return {

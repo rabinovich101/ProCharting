@@ -170,6 +170,7 @@ import {
   trendlineFilterSummary,
 } from '../lib/scanner-trendline-editor';
 import {
+  CHECKLIST_FILTER_SPECS,
   COMPARABLE_FILTERS,
   CROSS_DIRECTION_LABELS,
   FILTER_CATALOG,
@@ -261,10 +262,10 @@ import { ScannerExtremeEditor } from './scanner-extreme-editor';
 import { ScannerPriceRangeEditor } from './scanner-price-range-editor';
 import { ScannerCandlestickEditor, candlestickFilterSummary } from './scanner-candlestick-editor';
 import {
-  ScannerSectorEditor,
-  isSectorChecklistFilter,
-  sectorFilterSummary,
-} from './scanner-sector-editor';
+  ScannerChecklistEditor,
+  checklistFilterSummary,
+  isChecklistFilter,
+} from './scanner-checklist-editor';
 import { ScannerStrategyList } from './scanner-strategy-list';
 import { ScannerTrendlineEditor } from './scanner-trendline-editor';
 import { ScannerHeader } from './ScannerHeader';
@@ -1608,8 +1609,9 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
 
   const filterSummary = (filter: ScannerFieldFilter) => {
     if (isScannerCandlestickPatternField(filter.field)) return candlestickFilterSummary(filter);
-    if (filter.field === 'sector' && filter.values !== undefined) {
-      return sectorFilterSummary(filter);
+    const checklistSpec = CHECKLIST_FILTER_SPECS[filter.field];
+    if (checklistSpec && filter.values !== undefined) {
+      return checklistFilterSummary(checklistSpec, filter);
     }
     if (
       isScannerTrendlineLevelField(filter.field) &&
@@ -1861,13 +1863,23 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
         resolve: (row: ScannerRow) => resolveScannerPriceRange(row, period),
       };
     });
+    // A Country or Listing type chip shows what each row matched on. Sector is always there.
+    const listingColumns: ScannerTableColumn[] = (['country', 'listingType'] as const)
+      .filter((field) =>
+        activeFieldFilters.some(
+          (filter) => filter.field === field && isScannerFieldFilterActive(filter),
+        ),
+      )
+      .map((field) => ({ key: field, label: FILTER_LABELS[field], format: 'text' as const }));
     return tableView === 'custom' &&
-      (levelColumns.length > 0 ||
+      (listingColumns.length > 0 ||
+        levelColumns.length > 0 ||
         supertrendColumns.length > 0 ||
         timeframePercentColumns.length > 0 ||
         priceRangeColumns.length > 0)
       ? [
           ...TABLE_COLUMNS.custom,
+          ...listingColumns,
           ...levelColumns,
           ...supertrendColumns,
           ...timeframePercentColumns,
@@ -1942,6 +1954,7 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
   const editingExistingFilter = editingFilterIdentity
     ? activeFieldFilters.find((filter) => scannerFilterIdentity(filter) === editingFilterIdentity)
     : undefined;
+  const editingChecklistSpec = editingField ? CHECKLIST_FILTER_SPECS[editingField] : undefined;
   const selectedPresetId = editingExistingFilter
     ? matchingPresetId(
         editingField === 'vwap'
@@ -2523,13 +2536,17 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
                         setEditingFilterIdentity(hasPatterns ? nextIdentity : null);
                       }}
                     />
-                  ) : editingField === 'sector' &&
-                    isSectorChecklistFilter(editingExistingFilter) ? (
-                    <ScannerSectorEditor
+                  ) : editingChecklistSpec &&
+                    isChecklistFilter(editingChecklistSpec, editingExistingFilter) ? (
+                    <ScannerChecklistEditor
+                      // One list per field: a search typed for sectors must not filter countries.
+                      key={editingField}
+                      field={editingField}
+                      spec={editingChecklistSpec}
                       filter={editingExistingFilter}
                       onChange={(nextFilter) => {
-                        const hasSectors = (nextFilter.values?.length ?? 0) > 0;
-                        if (!hasSectors && !editingFilterIdentity) return;
+                        const hasValues = (nextFilter.values?.length ?? 0) > 0;
+                        if (!hasValues && !editingFilterIdentity) return;
                         const nextIdentity = scannerFilterIdentity(nextFilter);
                         const isEdited = (filter: ScannerFieldFilter) => {
                           const identity = scannerFilterIdentity(filter);
@@ -2540,15 +2557,15 @@ function ScannerWorkspace({ theme }: { theme: ThemeName }) {
                         let isPlaced = false;
                         const fieldFilters = activeFieldFilters.flatMap((filter) => {
                           if (!isEdited(filter)) return [filter];
-                          if (!hasSectors || isPlaced) return [];
+                          if (!hasValues || isPlaced) return [];
                           isPlaced = true;
                           return [nextFilter];
                         });
                         updateFilters({
                           fieldFilters:
-                            hasSectors && !isPlaced ? [...fieldFilters, nextFilter] : fieldFilters,
+                            hasValues && !isPlaced ? [...fieldFilters, nextFilter] : fieldFilters,
                         });
-                        setEditingFilterIdentity(hasSectors ? nextIdentity : null);
+                        setEditingFilterIdentity(hasValues ? nextIdentity : null);
                       }}
                     />
                   ) : isScannerTrendlineLevelField(editingField) && editingManual ? (

@@ -44,6 +44,7 @@ const directoryRow = (symbol: string): SymbolDirectoryRow => ({
   iconUrl: null,
   marketCap: 1_000_000,
   navTotalReturn: null,
+  isin: null,
 });
 
 /**
@@ -81,6 +82,7 @@ await test(
         '022_symbol_directory.sql',
         '027_symbol_directory_classification.sql',
         '041_symbol_directory_fund_details.sql',
+        '065_symbol_directory_home_listing.sql',
         '061_scanner_source_revisions.sql',
       ]) {
         await db.query(await readMigration(migration));

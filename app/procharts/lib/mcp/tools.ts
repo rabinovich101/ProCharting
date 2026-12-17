@@ -8,7 +8,6 @@ import {
   scannerPriceRangeColumn,
   scannerPriceRangePeriods,
   SCANNER_ASSET_GROUPS,
-  SCANNER_FILTER_FIELDS,
   type ScannerFieldFilter,
   type ScannerRow,
 } from '@/lib/scanner';
@@ -89,7 +88,7 @@ import {
   MCP_SCANNER_PRICE_RANGE_SORT_PATTERN,
 } from './scanner-capabilities';
 import { MCP_SCANNER_MAX_FILTERS, MCP_SCANNER_MAX_ROWS, parseMcpScannerQuery } from './scanner-input';
-import { MCP_SCANNER_FILTER_PROPERTIES } from './scanner-schema';
+import { MCP_SCANNER_FILTER_FIELDS, MCP_SCANNER_FILTER_PROPERTIES } from './scanner-schema';
 
 export interface McpToolDefinition {
   name: string;
@@ -1000,7 +999,7 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
       properties: {
         fields: {
           type: 'array',
-          items: { type: 'string', enum: [...SCANNER_FILTER_FIELDS] },
+          items: { type: 'string', enum: [...MCP_SCANNER_FILTER_FIELDS] },
           maxItems: MCP_SCANNER_MAX_FILTERS,
           description: 'Optional field names to describe. Omit to return all fields.',
         },

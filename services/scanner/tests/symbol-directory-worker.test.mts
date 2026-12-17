@@ -125,6 +125,76 @@ test('the prune cutoff is the database clock, so app-clock skew cannot empty the
   });
 });
 
+/** Answers each provider URL with its own payload, and records what the upsert was sent. */
+const refreshWithListings = async (listingsResponse: Response) => {
+  const upserts: unknown[][] = [];
+  const db = {
+    query: async (text: string, params: unknown[] = []) => {
+      if (text.includes('insert into public.symbol_directory_runs')) {
+        return { rows: [{ id: 3, started_at: new Date() }], rowCount: 1 };
+      }
+      if (text.includes('insert into public.symbol_directory')) upserts.push(params);
+      return { rows: [], rowCount: 2 };
+    },
+  } as unknown as Db;
+  const at = (column: string) => (SYMBOL_DIRECTORY_COLUMNS as readonly string[]).indexOf(column);
+  const directoryRow = (fields: Record<string, unknown>) => {
+    const d = new Array<unknown>(SYMBOL_DIRECTORY_COLUMNS.length).fill(null);
+    for (const [column, value] of Object.entries(fields)) d[at(column)] = value;
+    return { s: 'TEST', d };
+  };
+  const directory = {
+    data: [
+      directoryRow({ name: 'TSEM', type: 'stock', exchange: 'NASDAQ', country: 'Israel', isin: 'IL0010823792' }),
+      directoryRow({ name: 'CHKP', type: 'stock', exchange: 'NASDAQ', country: 'Israel', isin: 'IL0010824113' }),
+    ],
+  };
+  const realFetch = globalThis.fetch;
+  const realWarn = console.warn;
+  const warnings: string[] = [];
+  console.warn = (message: string) => void warnings.push(message);
+  globalThis.fetch = (async (url: string) =>
+    String(url).includes('/global/scan')
+      ? listingsResponse
+      : new Response(JSON.stringify(directory), { status: 200 })) as typeof globalThis.fetch;
+  try {
+    const summary = await refreshSymbolDirectory(db, { refreshMs: HOUR_MS, timeoutMs: 1_000, minPruneRows: 99 });
+    return { summary, upserts, warnings };
+  } finally {
+    globalThis.fetch = realFetch;
+    console.warn = realWarn;
+  }
+};
+
+test('a refresh stores each share\'s home exchange from the global listing table', async () => {
+  const { summary, upserts } = await refreshWithListings(
+    new Response(
+      JSON.stringify({
+        totalCount: 3,
+        data: [
+          { s: 'TASE:TSEM', d: ['IL0010823792', 'TASE', 'israel', 'Israel', false] },
+          { s: 'TASE:TEVA', d: ['IL0006290147', 'TASE', 'israel', 'Israel', true] },
+          { s: 'GETTEX:CHKP', d: ['IL0010824113', 'GETTEX', 'germany', 'Israel', false] },
+        ],
+      }),
+      { status: 200 },
+    ),
+  );
+  assert.equal(summary.status, 'succeeded');
+  assert.deepEqual(upserts[0]?.[0], ['TSEM', 'CHKP']);
+  assert.deepEqual(upserts[0]?.[11], ['TASE', null], 'Tel Aviv for TSEM; a mirror is not a listing');
+  assert.equal(upserts[0]?.[12], true, 'the pass read the table, so it owns both listing columns');
+});
+
+test('a failed listings fetch still refreshes the directory and leaves the stored answers alone', async () => {
+  const { summary, upserts, warnings } = await refreshWithListings(new Response('busy', { status: 503 }));
+  assert.equal(summary.status, 'succeeded');
+  assert.equal(summary.rowsWritten, 2);
+  assert.deepEqual(upserts[0]?.[11], [null, null]);
+  assert.equal(upserts[0]?.[12], false, 'the upsert must keep home_exchange and listings_fetched_at');
+  assert.match(warnings.join('\n'), /foreign listings fetch failed: The listings provider returned HTTP 503/);
+});
+
 test('a run reports the timestamp the database assigned it, not one made up here', async () => {
   const dbStartedAt = new Date(Date.now() - APP_CLOCK_LEAD_MS);
   const statements: string[] = [];

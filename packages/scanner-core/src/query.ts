@@ -198,6 +198,7 @@ export const SCANNER_FILTER_FIELDS = [
   'sector',
   'industry',
   'country',
+  'listingType',
   'averageVolume10d',
   'averageVolume30d',
   'relativeVolume',
@@ -1680,9 +1681,9 @@ export const SCANNER_TEXT_OPERATORS: readonly ScannerFilterOperator[] = ['is', '
 
 /**
  * Text fields whose one chip may hold several accepted values (`values`), matched when the row
- * equals any of them -- the reference screener's checklist. Sector only, for now.
+ * equals any of them -- the reference screener's checklist.
  */
-const SCANNER_MULTI_VALUE_FIELDS = ['sector'] as const;
+const SCANNER_MULTI_VALUE_FIELDS = ['sector', 'country', 'listingType'] as const;
 type ScannerMultiValueField = (typeof SCANNER_MULTI_VALUE_FIELDS)[number];
 
 const isScannerMultiValueField = (field: ScannerFilterField): field is ScannerMultiValueField =>
@@ -1717,10 +1718,28 @@ export const SCANNER_SECTORS = [
 ] as const;
 
 /**
+ * How a US listing relates to the company's other listings, as the Listing type checklist names
+ * it and a row carries it:
+ * - a depositary receipt stands for shares held abroad (TSM, ASML);
+ * - a dual-listed ordinary share also trades, under the same ISIN, on its primary exchange or one
+ *   in the company's home country (TSEM in Tel Aviv, RY in Toronto);
+ * - any other ordinary share is a US listing only.
+ * A row with none of these is a fund, or a share no listing pass has checked yet.
+ */
+export const SCANNER_LISTING_TYPES = [
+  'Depositary receipt',
+  'Dual-listed',
+  'US listing only',
+] as const;
+export type ScannerListingType = (typeof SCANNER_LISTING_TYPES)[number];
+
+/**
  * Bounds on a `values` list. The names are the data provider's vocabulary, not checked against
  * `SCANNER_SECTORS`, so the size and the length of each entry are what the boundary can hold to.
+ * The size leaves room for every country ticked at once, which is how "all but the United States"
+ * is built; the provider lists about 75.
  */
-const SCANNER_FILTER_VALUES_LIMIT = 64;
+const SCANNER_FILTER_VALUES_LIMIT = 128;
 const SCANNER_FILTER_VALUE_MAX_LENGTH = 80;
 
 export const isScannerCrossOperator = (operator: ScannerFilterOperator): boolean =>
@@ -2566,7 +2585,9 @@ export interface ScannerRow {
   open?: number;
   sector?: string;
   industry?: string;
+  /** The company's home country, not where the row trades: every stock row is a US listing. */
   country?: string;
+  listingType?: ScannerListingType;
   averageVolume10d?: number;
   averageVolume30d?: number;
   relativeVolume10d?: number;

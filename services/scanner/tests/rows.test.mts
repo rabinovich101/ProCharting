@@ -21,11 +21,12 @@ import {
 import {
   composeScannerRow,
   loadScannerBaseRows,
-  loadScannerDirectoryExchanges,
+  loadScannerDirectoryRows,
   loadScannerFundamentalsRows,
   loadScannerMetricsRows,
   loadScannerTechnicals,
   parseTechnicalColumn,
+  resolveScannerListingType,
   toFundamentalsBaseRow,
   toMetricsBaseRow,
 } from '../src/rows.ts';
@@ -618,14 +619,23 @@ test('Chg % 1W and 1M measure the price against the daily row’s previous week 
   assert.ok(!('changePercent1m' in legacy.rows[0]!));
 });
 
+/** A `symbol_directory` row as both readers select it. */
+interface DirectoryPart {
+  exchange: string;
+  instrument_type?: string;
+  home_exchange?: string | null;
+  listings_checked?: boolean;
+}
+
 const joinedRow = (
   venue: 'stocks' | 'indices',
   metrics: Record<string, unknown>,
   fundamentals: Record<string, unknown> | undefined,
-  exchange: string | undefined,
+  directory: DirectoryPart | undefined,
 ) => {
   const fundamentalsMarket = fundamentals?.market;
-  const directoryExchange = venue === 'stocks' ? exchange : undefined;
+  // The join condition: only a stock row reads the directory.
+  const joined = venue === 'stocks' ? directory : undefined;
   return {
     ...metrics,
     missing_snapshots: 0,
@@ -633,9 +643,18 @@ const joinedRow = (
     market:
       typeof fundamentalsMarket === 'string' && fundamentalsMarket !== ''
         ? fundamentalsMarket
-        : (directoryExchange ?? null),
+        : (joined?.exchange ?? null),
+    instrument_type: joined?.instrument_type ?? null,
+    home_exchange: joined?.home_exchange ?? null,
+    listings_checked: joined?.listings_checked ?? false,
   };
 };
+
+const directoryBaseRow = (directory: DirectoryPart | undefined) =>
+  directory && {
+    exchange: directory.exchange,
+    listingType: resolveScannerListingType(directory),
+  };
 
 test('a composed base row is the joined row, key for key and in key order', async () => {
   const cases: Array<{
@@ -643,20 +662,24 @@ test('a composed base row is the joined row, key for key and in key order', asyn
     venue: 'stocks' | 'indices';
     metrics: Record<string, unknown>;
     fundamentals?: Record<string, unknown>;
-    exchange?: string;
+    directory?: DirectoryPart;
+    listingType?: string;
   }> = [
-    { label: 'stock with fundamentals', venue: 'stocks', metrics: metricsPart('AAPL', SCANNER_ALGO_VERSION), fundamentals: fundamentalsPart('AAPL'), exchange: 'NASDAQ' },
-    { label: 'fund with a directory exchange only', venue: 'stocks', metrics: metricsPart('SPY', SCANNER_ALGO_VERSION), exchange: 'NYSE Arca' },
-    { label: 'stock with its week and month bars', venue: 'stocks', metrics: avgoMetricsPart(), fundamentals: fundamentalsPart('AVGO'), exchange: 'NASDAQ' },
+    { label: 'stock with fundamentals', venue: 'stocks', metrics: metricsPart('AAPL', SCANNER_ALGO_VERSION), fundamentals: fundamentalsPart('AAPL'), directory: { exchange: 'NASDAQ', instrument_type: 'stock', listings_checked: true }, listingType: 'US listing only' },
+    { label: 'dual-listed stock', venue: 'stocks', metrics: metricsPart('TSEM', SCANNER_ALGO_VERSION), fundamentals: fundamentalsPart('TSEM'), directory: { exchange: 'NASDAQ', instrument_type: 'stock', home_exchange: 'TASE', listings_checked: true }, listingType: 'Dual-listed' },
+    { label: 'depositary receipt, named by its type before any listing pass', venue: 'stocks', metrics: metricsPart('TSM', SCANNER_ALGO_VERSION), fundamentals: fundamentalsPart('TSM'), directory: { exchange: 'NYSE', instrument_type: 'dr' }, listingType: 'Depositary receipt' },
+    { label: 'stock no listing pass has checked', venue: 'stocks', metrics: metricsPart('NEW', SCANNER_ALGO_VERSION), fundamentals: fundamentalsPart('NEW'), directory: { exchange: 'NASDAQ', instrument_type: 'stock' } },
+    { label: 'fund with a directory exchange only', venue: 'stocks', metrics: metricsPart('SPY', SCANNER_ALGO_VERSION), directory: { exchange: 'NYSE Arca', instrument_type: 'fund', listings_checked: true } },
+    { label: 'stock with its week and month bars', venue: 'stocks', metrics: avgoMetricsPart(), fundamentals: fundamentalsPart('AVGO'), directory: { exchange: 'NASDAQ' } },
     { label: 'stock in neither table', venue: 'stocks', metrics: metricsPart('ZZZ', SCANNER_ALGO_VERSION, { previous_volume: null, metric_values: {} }) },
-    { label: 'index, whose venue skips the directory', venue: 'indices', metrics: metricsPart('SPX', SCANNER_ALGO_VERSION), fundamentals: fundamentalsPart('SPX', { market: '' }), exchange: 'CBOE' },
-    { label: 'empty fundamentals market falls back to the exchange', venue: 'stocks', metrics: metricsPart('BRK.B', SCANNER_ALGO_VERSION), fundamentals: fundamentalsPart('BRK.B', { market: '' }), exchange: 'NYSE' },
-    { label: 'whitespace market does not fall back', venue: 'stocks', metrics: metricsPart('WS', SCANNER_ALGO_VERSION), fundamentals: fundamentalsPart('WS', { market: '   ', name: '' }), exchange: 'NYSE' },
+    { label: 'index, whose venue skips the directory', venue: 'indices', metrics: metricsPart('SPX', SCANNER_ALGO_VERSION), fundamentals: fundamentalsPart('SPX', { market: '' }), directory: { exchange: 'CBOE', instrument_type: 'dr' } },
+    { label: 'empty fundamentals market falls back to the exchange', venue: 'stocks', metrics: metricsPart('BRK.B', SCANNER_ALGO_VERSION), fundamentals: fundamentalsPart('BRK.B', { market: '' }), directory: { exchange: 'NYSE' } },
+    { label: 'whitespace market does not fall back', venue: 'stocks', metrics: metricsPart('WS', SCANNER_ALGO_VERSION), fundamentals: fundamentalsPart('WS', { market: '   ', name: '' }), directory: { exchange: 'NYSE' } },
     { label: 'older version withholds the extremes', venue: 'stocks', metrics: metricsPart('OLD', 'scanner-v3', { as_of: null, quote_volume: null }), fundamentals: fundamentalsPart('OLD', { index_ids: [], icon_url: null, sector: '  ', fundamental_values: {} }) },
   ];
-  for (const { label, venue, metrics, fundamentals, exchange } of cases) {
+  for (const { label, venue, metrics, fundamentals, directory, listingType } of cases) {
     const legacy = await loadScannerBaseRows(
-      fakeDb([[joinedRow(venue, metrics, fundamentals, exchange)]]),
+      fakeDb([[joinedRow(venue, metrics, fundamentals, directory)]]),
       venue,
       SCANNER_ALGO_VERSION,
     );
@@ -664,8 +687,9 @@ test('a composed base row is the joined row, key for key and in key order', asyn
       venue,
       toMetricsBaseRow(metrics),
       fundamentals ? toFundamentalsBaseRow(fundamentals) : undefined,
-      exchange,
+      directoryBaseRow(directory),
     );
+    assert.equal(composed.listingType, listingType, `${label}: listing type`);
     assert.deepStrictEqual(composed, legacy.rows[0], label);
     assert.deepEqual(Object.keys(composed), Object.keys(legacy.rows[0] ?? {}), `${label}: key order`);
     assert.equal(JSON.stringify(composed), JSON.stringify(legacy.rows[0]), label);
@@ -676,7 +700,10 @@ test('the by-source readers project the joined statement\'s columns, without the
   const db = fakeDb([
     [{ ...metricsPart('AAPL', SCANNER_ALGO_VERSION), missing_snapshots: 3 }, metricsPart('OLD', 'scanner-v3', { as_of: 1_800_000_000_000 })],
     [fundamentalsPart('AAPL')],
-    [{ symbol: 'SPY', exchange: 'NYSE Arca' }],
+    [
+      { symbol: 'SPY', exchange: 'NYSE Arca', instrument_type: 'fund', home_exchange: null, listings_checked: true },
+      { symbol: 'TSEM', exchange: 'NASDAQ', instrument_type: 'stock', home_exchange: 'TASE', listings_checked: true },
+    ],
   ]);
   const metrics = await loadScannerMetricsRows(db, 'stocks', SCANNER_ALGO_VERSION, '2026-01-01 00:00:00.123456+00');
   assert.deepEqual(metrics.rows.map((row) => row.symbol), ['AAPL', 'OLD']);
@@ -692,9 +719,18 @@ test('the by-source readers project the joined statement\'s columns, without the
   const fundamentals = await loadScannerFundamentalsRows(db);
   assert.equal(fundamentals.get('AAPL')?.market, 'NASDAQ');
   assert.match(db.calls[1]!.text, /values as fundamental_values\s+from public\.scanner_fundamentals/);
-  const exchanges = await loadScannerDirectoryExchanges(db);
-  assert.deepEqual([...exchanges], [['SPY', 'NYSE Arca']]);
-  assert.equal(db.calls[2]!.text, 'select symbol, exchange from public.symbol_directory');
+  const directoryRows = await loadScannerDirectoryRows(db);
+  assert.deepEqual(
+    [...directoryRows],
+    [
+      ['SPY', { exchange: 'NYSE Arca', listingType: undefined }],
+      ['TSEM', { exchange: 'NASDAQ', listingType: 'Dual-listed' }],
+    ],
+  );
+  assert.match(
+    db.calls[2]!.text,
+    /^select symbol, exchange, instrument_type, home_exchange,\s+listings_fetched_at is not null as listings_checked\s+from public\.symbol_directory$/,
+  );
 
   const full = await loadScannerMetricsRows(fakeDb([[]]), 'stocks', SCANNER_ALGO_VERSION);
   assert.deepEqual(full, { rows: [], upgradingSymbols: [], missing: 0, asOf: null });
@@ -709,11 +745,11 @@ test('Rel vol is the volume over the mean of the 10 bars before it, the stored v
   });
   const stored = { ...gpi, metric_values: { ...gpi.metric_values, relative_volume_10d_calc: 2.65 } };
   const legacy = await loadScannerBaseRows(
-    fakeDb([[{ ...joinedRow('stocks', stored, fundamentalsPart('GPI'), 'NYSE') }]]),
+    fakeDb([[{ ...joinedRow('stocks', stored, fundamentalsPart('GPI'), { exchange: 'NYSE' }) }]]),
     'stocks',
     SCANNER_ALGO_VERSION,
   );
-  const composed = composeScannerRow('stocks', toMetricsBaseRow(stored), toFundamentalsBaseRow(fundamentalsPart('GPI')), 'NYSE');
+  const composed = composeScannerRow('stocks', toMetricsBaseRow(stored), toFundamentalsBaseRow(fundamentalsPart('GPI')), directoryBaseRow({ exchange: 'NYSE' }));
   for (const row of [legacy.rows[0]!, composed]) {
     assert.equal(row.relativeVolume10d!.toFixed(2), '3.28');
     assert.equal(row.technicals.relative_volume_10d_calc, row.relativeVolume10d);

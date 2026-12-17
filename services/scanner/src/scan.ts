@@ -77,13 +77,14 @@ import { clearScannerCustomExtremeCache, enrichScannerCustomExtremes } from './p
 import {
   composeScannerRow,
   loadScannerBaseRows,
-  loadScannerDirectoryExchanges,
+  loadScannerDirectoryRows,
   loadScannerFundamentalsRows,
   loadScannerMetricsRows,
   loadScannerTechnicals,
   MISSING_SNAPSHOTS_SQL,
   prewarmScannerMetrics,
   sessionBarOverlayInputsOf,
+  type DirectoryBaseRow,
   type FundamentalsBaseRow,
   type MetricsBaseRow,
 } from './rows.ts';
@@ -539,8 +540,8 @@ interface SourceCache<T> {
 
 /** Shared by both venues: the tables are global. */
 const fundamentalsSource: SourceCache<Map<string, FundamentalsBaseRow>> = { held: null, inFlight: null };
-const directorySource: SourceCache<Map<string, string | null>> = { held: null, inFlight: null };
-const NO_EXCHANGES: ReadonlyMap<string, string | null> = new Map();
+const directorySource: SourceCache<Map<string, DirectoryBaseRow>> = { held: null, inFlight: null };
+const NO_DIRECTORY_ROWS: ReadonlyMap<string, DirectoryBaseRow> = new Map();
 
 const clearSourceCaches = (): void => {
   for (const cache of [fundamentalsSource, directorySource] as Array<SourceCache<unknown>>) {
@@ -666,16 +667,21 @@ const refreshBaseRowsBySource = async (
   const fundamentals = await loadSource(fundamentalsSource, current.fundamentalsStamp, () =>
     loadScannerFundamentalsRows(db),
   );
-  const exchanges =
+  const directoryRows =
     venue === 'stocks'
       ? (
           await loadSource(directorySource, current.directoryStamp, () =>
-            loadScannerDirectoryExchanges(db),
+            loadScannerDirectoryRows(db),
           )
         ).value
-      : NO_EXCHANGES;
+      : NO_DIRECTORY_ROWS;
   const compose = (row: MetricsBaseRow): ScannerRow =>
-    composeScannerRow(venue, row, fundamentals.value.get(row.symbol), exchanges.get(row.symbol));
+    composeScannerRow(
+      venue,
+      row,
+      fundamentals.value.get(row.symbol),
+      directoryRows.get(row.symbol),
+    );
 
   // Only the re-read symbols need composing when the other two sources are where the held rows
   // were composed at. Any other case composes every row: a moved fundamentals or directory stamp

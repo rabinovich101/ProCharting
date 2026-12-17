@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
+  FOREIGN_LISTING_COLUMNS,
   FUNDAMENTAL_COLUMNS,
   SYMBOL_CLASSIFICATION_COLUMNS,
   fetchFundamentals,
   SYMBOL_DIRECTORY_COLUMNS,
+  normalizeForeignListingsPayload,
   normalizeFundamentalsPayload,
   normalizeSymbolClassificationPayload,
   normalizeSymbolDirectoryPayload,
@@ -354,6 +356,8 @@ test('the directory asks only for what search renders and ranks, plus fund detai
   }
   // `type = 'fund'` alone cannot tell an ETF from a closed-end fund; TradingView's rule needs both.
   assert.ok(directoryAt('typespecs') >= 0, 'typespecs is required');
+  // The join key to a share's listings on other markets.
+  assert.ok(directoryAt('isin') >= 0, 'isin is required');
 });
 
 test('the directory carries funds, which is why it is not the fundamentals snapshot', () => {
@@ -369,6 +373,7 @@ test('the directory carries funds, which is why it is not the fundamentals snaps
         logoid: 'spdr-s-p-500-etf-trust',
         market_cap_basic: 600_000_000_000,
         typespecs: ['etf'],
+        isin: 'US78462F1030',
         'nav_total_return.1M': 0.2582933452499656,
         'nav_total_return.3M': 5.552904425875289,
         'nav_total_return.YTD': 14.017481078504973,
@@ -411,7 +416,9 @@ test('the directory carries funds, which is why it is not the fundamentals snaps
       '3Y': 87.79540650243472,
       '5Y': 85.83402014829666,
     },
+    isin: 'US78462F1030',
   });
+  assert.equal(rows[1]?.isin, null, 'a row the provider sent no ISIN for');
   assert.equal(rows[1]?.navTotalReturn, null, 'a depositary receipt has no NAV series');
   assert.deepEqual(rows[1]?.typespecs, [], "a depositary receipt's [''] reads as no tokens");
 });
@@ -663,4 +670,46 @@ test('an empty classification payload is an error, not an empty write', () => {
   // Treating it as success would advance every freshness timestamp while writing nothing.
   assert.throws(() => normalizeSymbolClassificationPayload({ data: [] }), /returned no rows/);
   assert.throws(() => normalizeSymbolClassificationPayload({}), /unexpected payload/);
+});
+
+const listingsPayload = (rows: unknown[][], totalCount = rows.length) => ({
+  totalCount,
+  data: rows.map((fields) => ({ s: 'TEST', d: fields })),
+});
+
+test('foreign listings keep the share, its market and whether it is the primary listing', () => {
+  assert.deepEqual(FOREIGN_LISTING_COLUMNS, ['isin', 'exchange', 'market', 'country', 'is_primary']);
+  const listings = normalizeForeignListingsPayload(
+    listingsPayload([
+      ['IL0010823792', 'TASE', 'israel', 'Israel', false],
+      ['IL0006290147', 'TASE', 'israel', 'Israel', true],
+      // The US listing is the row being matched, not a listing to match it to.
+      ['IL0010823792', 'NASDAQ', 'america', 'Israel', true],
+      // No ISIN, no exchange or no market: nothing to match by or to name.
+      [null, 'LSE', 'uk', 'United Kingdom', true],
+      ['GB0000000001', '', 'uk', 'United Kingdom', true],
+      ['GB0000000002', 'LSE', null, 'United Kingdom', true],
+      ['DE0000000001', 'XETR', 'germany', null, null],
+    ]),
+  );
+  assert.deepEqual(listings, [
+    { isin: 'IL0010823792', exchange: 'TASE', market: 'israel', country: 'Israel', isPrimary: false },
+    { isin: 'IL0006290147', exchange: 'TASE', market: 'israel', country: 'Israel', isPrimary: true },
+    { isin: 'DE0000000001', exchange: 'XETR', market: 'germany', country: null, isPrimary: false },
+  ]);
+});
+
+test('a cut-short or empty listings table is refused, so no share reads as US only by accident', () => {
+  const row = ['IL0010823792', 'TASE', 'israel', 'Israel', false];
+  assert.throws(() => normalizeForeignListingsPayload(listingsPayload([row], 2)), /incomplete/);
+  assert.throws(
+    () => normalizeForeignListingsPayload({ data: [{ s: 'TEST', d: row }] }),
+    /incomplete/,
+    'a payload without its count cannot prove it is whole',
+  );
+  assert.throws(() => normalizeForeignListingsPayload({ totalCount: 0 }), /unexpected payload/);
+  assert.throws(
+    () => normalizeForeignListingsPayload(listingsPayload([['US0378331005', 'NASDAQ', 'america', 'United States', true]])),
+    /no foreign listings/,
+  );
 });

@@ -389,8 +389,8 @@ Stock Screener (checked against its anonymous screen, 2026-12-10):
 
 - Sector is a checklist of TradingView's 21 US sectors (`SCANNER_SECTORS` in
   `packages/scanner-core/src/query.ts`, so `lib/mcp` does not import from `features/`), stored as
-  one chip with a `values` list, accepted only on sector with `is` and an empty `value`: at most
-  64, each at most 80 characters, unique ignoring case. Rows match any value ignoring case; an
+  one chip with a `values` list, accepted only on a checklist field with `is` and an empty `value`:
+  at most 128, each at most 80 characters, unique ignoring case. Rows match any value ignoring case; an
   empty list is inactive. No SQL, cache or version change.
 - Names are not checked against the list: they are the provider's vocabulary, and a rejected
   filter drops its whole saved preset. The MCP schema advertises the `SCANNER_SECTORS` enum but the
@@ -399,8 +399,33 @@ Stock Screener (checked against its anonymous screen, 2026-12-10):
   `get_scanner_capabilities` lists them under `sectors`, since `values` on other fields lists
   allowed `value` strings.
 - A single-value `{ is, value: 'Finance' }` chip still validates and opens ticked;
-  `isSectorChecklistFilter` sends chips no box can show to the manual editor, since the first tick
-  would silently replace them. The editor (`scanner-sector-editor.tsx`) reads ticks from the live
-  chip each render and replaces the chip in place, so its anchored menu does not move along the
-  lane. All 21 ticked still excludes rows without a sector. Spec in `design/DESIGN.md`, gallery
+  `isChecklistFilter` sends chips no box can show to the manual editor, since the first tick
+  would silently replace them. The editor (`scanner-checklist-editor.tsx`, shared with Country and
+  Listing type through `CHECKLIST_FILTER_SPECS`) reads ticks from the live chip each render and
+  replaces the chip in place, so its anchored menu does not move along the lane. All 21 ticked
+  still excludes rows without a sector. Spec in `design/DESIGN.md`, gallery
   `design/gallery/components/scanner-sector-checklist.html`.
+
+## Country and Listing type
+
+- Both are checklists with the Sector chip's `values` shape (`SCANNER_MULTI_VALUE_FIELDS`). The
+  `values` bound is 128 so every country can be ticked at once: "all but the United States" is
+  Select all, then one untick.
+- **Country** is the company's home country (TradingView's country of registration), not where the
+  row trades: every stock row is a US listing. Rows come from `SCANNER_COUNTRIES`
+  (`features/scanner/lib/scanner-countries.ts`), the 74 names the provider had on 2026-12-17. The
+  scan matches a name whether or not it is listed, so a new country is missing from the checklist
+  only until that list is refreshed. A free-text `is not` / `contains` chip saved earlier still
+  works and opens in the manual editor.
+- **Listing type** (`listingType`, `SCANNER_LISTING_TYPES`) is `Depositary receipt`, `Dual-listed`
+  or `US listing only`, read from `symbol_directory`
+  ([scanner-engine.md](scanner-engine.md#home-listings)). A fund, a symbol outside the directory
+  and a share no listing pass has checked have none and match no value. "A foreign company that
+  also trades at home" is `Dual-listed` plus `Depositary receipt` (NICE is a receipt, TSEM a
+  dual-listed share).
+- An applied Country or Listing type chip adds its text column to the Custom view; the Overview
+  view always has both. Both keys are in the export allowlist (`lib/scannerTable.ts`).
+- Listing type is on screen only. It is derived from TradingView's listing table, which is licensed
+  for display, so `MCP_SCANNER_FILTER_FIELDS` (`lib/mcp/scanner-schema.ts`) leaves it out of the
+  tool schemas and `get_scanner_capabilities`, and `parseMcpScannerFilters` rejects it. The tools
+  also keep Country to a single `value`: a `values` list is refused on any field but sector.

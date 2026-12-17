@@ -7,6 +7,7 @@ import {
   SCANNER_EXTREME_COLUMNS,
   SCANNER_FROM_LISTING_KEY,
   periodChangePercent,
+  type ScannerListingType,
   type ScannerRow,
   type SessionBarOverlayInputs,
 } from '../../../packages/scanner-core/src/index.ts';
@@ -308,7 +309,10 @@ export const loadScannerBaseRows = async (
             fundamentals.index_ids,
             fundamentals.earnings_next_date,
             fundamentals.earnings_date,
-            fundamentals.values as fundamental_values
+            fundamentals.values as fundamental_values,
+            directory.instrument_type,
+            directory.home_exchange,
+            directory.listings_fetched_at is not null as listings_checked
        from public.scanner_metrics as metrics
        left join public.scanner_fundamentals as fundamentals
               on fundamentals.symbol = metrics.symbol
@@ -404,6 +408,8 @@ export const loadScannerBaseRows = async (
       const value = text(raw[key]);
       if (value !== undefined) optional[key] = value;
     }
+    const listingType = resolveScannerListingType(raw);
+    if (listingType !== undefined) optional.listingType = listingType;
     for (const [prop, key] of BASE_METRIC_FIELDS) {
       const value =
         prop === 'relativeVolume10d' ? readRelativeVolume(raw, metricValues) : finite(metricValues[key]);
@@ -482,6 +488,27 @@ export interface MetricsBaseRow {
   previousMonthClose?: number;
   changePercent1w?: number;
   changePercent1m?: number;
+}
+
+/**
+ * What a `symbol_directory` row says about its listing. A receipt is named by its type alone. An
+ * ordinary share needs a pass that read the global listing table: until one has, it is neither
+ * dual-listed nor US only, and the Listing type filter leaves it out instead of guessing.
+ */
+export const resolveScannerListingType = (raw: {
+  instrument_type?: unknown;
+  home_exchange?: unknown;
+  listings_checked?: unknown;
+}): ScannerListingType | undefined => {
+  if (raw.instrument_type === 'dr') return 'Depositary receipt';
+  if (raw.instrument_type !== 'stock' || raw.listings_checked !== true) return undefined;
+  return text(raw.home_exchange) === undefined ? 'US listing only' : 'Dual-listed';
+};
+
+/** The `symbol_directory` part of a base row, as `loadScannerBaseRows` maps it. */
+export interface DirectoryBaseRow {
+  exchange: string | null;
+  listingType: ScannerListingType | undefined;
 }
 
 /** The `scanner_fundamentals` part of a base row, as `loadScannerBaseRows` maps it. */
@@ -587,22 +614,22 @@ export const toFundamentalsBaseRow = (raw: Record<string, unknown>): Fundamental
 /**
  * The row `loadScannerBaseRows` returns for the same three rows, key for key and in the same key
  * order. `fundamentals` is undefined for a symbol with no fundamentals row (the left join's nulls).
- * `exchange` is the directory's, applied only to stocks as the join condition does, and only when
- * the fundamentals market is absent or exactly `''`, as `coalesce(nullif(market, ''), exchange)`.
+ * `directory` is the symbol's directory row, applied only to stocks as the join condition does.
+ * Its exchange is used only when the fundamentals market is absent or exactly `''`, as
+ * `coalesce(nullif(market, ''), exchange)`.
  */
 export const composeScannerRow = (
   venue: Venue,
   metrics: MetricsBaseRow,
   fundamentals: FundamentalsBaseRow | undefined,
-  exchange: string | null | undefined,
+  directory: DirectoryBaseRow | undefined,
 ): ScannerRow => {
   const symbol = metrics.symbol;
+  const stockDirectory = venue === 'stocks' ? directory : undefined;
   const market =
     fundamentals?.market != null && fundamentals.market !== ''
       ? fundamentals.market
-      : venue === 'stocks'
-        ? exchange
-        : undefined;
+      : stockDirectory?.exchange;
   const row: ScannerRow = {
     id: `${venue === 'indices' ? 'INDEX:' : 'STOCK:'}${symbol}`,
     symbol,
@@ -633,6 +660,7 @@ export const composeScannerRow = (
       if (value !== undefined) optional[key] = value;
     }
   }
+  if (stockDirectory?.listingType !== undefined) optional.listingType = stockDirectory.listingType;
   for (const [prop, value] of metrics.metricProps) optional[prop] = value;
   if (metrics.changeFromOpen !== undefined) optional.changeFromOpen = metrics.changeFromOpen;
   if (metrics.volumeChange !== undefined) optional.volumeChange = metrics.volumeChange;
@@ -783,15 +811,22 @@ export const loadScannerFundamentalsRows = async (
   );
 };
 
-/** Every directory exchange, keyed by symbol (the table's primary key). */
-export const loadScannerDirectoryExchanges = async (
+/** Every directory row a base row reads, keyed by symbol (the table's primary key). */
+export const loadScannerDirectoryRows = async (
   db: DbQueryExecutor,
-): Promise<Map<string, string | null>> => {
-  const result = await db.query('select symbol, exchange from public.symbol_directory');
+): Promise<Map<string, DirectoryBaseRow>> => {
+  const result = await db.query(
+    `select symbol, exchange, instrument_type, home_exchange,
+            listings_fetched_at is not null as listings_checked
+       from public.symbol_directory`,
+  );
   return new Map(
-    (result.rows as Array<{ symbol: unknown; exchange: unknown }>).map((raw) => [
+    (result.rows as Array<Record<string, unknown>>).map((raw) => [
       String(raw.symbol),
-      typeof raw.exchange === 'string' ? raw.exchange : null,
+      {
+        exchange: typeof raw.exchange === 'string' ? raw.exchange : null,
+        listingType: resolveScannerListingType(raw),
+      },
     ]),
   );
 };
