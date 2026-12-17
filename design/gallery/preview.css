@@ -6074,6 +6074,9 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; appe
 .pc-scanner-sector-panel > .pc-scanner-filter-panel-head button { align-items: center; display: flex; justify-content: center; }
 .pc-scanner-sector-panel .pc-candlestick-search input { padding: 0; }
 .pc-scanner-sector-panel .pc-candlestick-search input::placeholder { color: color-mix(in oklab, currentcolor 50%, transparent); opacity: 1; }
+/* A list shorter than the filter dialog's 260px minimum (Listing type has three rows): the rows
+   keep to the top and the footer to the bottom, as the app's flex column lays them out. */
+.pc-scanner-sector-panel.pc-scanner-short-list { grid-template-rows: auto auto 1fr auto; min-height: 260px; }
 
 /* Admin health: a single-theme operations surface using the admin token scope. */
 .pc-health {

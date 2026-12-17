@@ -47,6 +47,7 @@ const directoryRow = (
   iconUrl: null,
   marketCap: 1_000_000,
   navTotalReturn,
+  isin: null,
 });
 
 /**
@@ -97,6 +98,22 @@ await test(
         assert.equal(row.typespecs, null);
         assert.equal(row.navTotalReturn, null);
         assert.equal(row.sector, 'Miscellaneous');
+      });
+
+      const listingOf = async (symbol: string) =>
+        (
+          await db.query<{ home_exchange: string | null; checked: boolean }>(
+            `select home_exchange, listings_fetched_at is not null as checked
+               from public.symbol_directory where symbol = $1`,
+            [symbol],
+          )
+        ).rows[0];
+
+      await t.test('065 over a stored row leaves both listing columns NULL, and replays', async () => {
+        const homeListingMigration = await readMigration('065_symbol_directory_home_listing.sql');
+        await db.query(homeListingMigration);
+        await db.query(homeListingMigration);
+        assert.deepEqual(await listingOf('OLDETF'), { home_exchange: null, checked: false });
       });
 
       await t.test('the v2 upsert stores typespecs and NAV with one spelling each', async () => {
@@ -204,6 +221,43 @@ await test(
         },
       );
 
+      await t.test('only a pass that read the listing table writes the listing columns', async () => {
+        assert.deepEqual(await listingOf('AAPL'), { home_exchange: null, checked: false });
+
+        // A pass whose listings fetch failed: an existing row keeps NULL, and so does a new one.
+        const rows = [
+          directoryRow('AAPL', 'stock', ['common'], null),
+          directoryRow('TSEM', 'stock', ['common'], null),
+        ];
+        await upsertSymbolDirectory(db, rows, SYMBOL_DIRECTORY_SOURCE_VERSION, null);
+        assert.deepEqual(await listingOf('AAPL'), { home_exchange: null, checked: false });
+        assert.deepEqual(await listingOf('TSEM'), { home_exchange: null, checked: false });
+
+        await upsertSymbolDirectory(db, rows, SYMBOL_DIRECTORY_SOURCE_VERSION, new Map([['TSEM', 'TASE']]));
+        assert.deepEqual(await listingOf('TSEM'), { home_exchange: 'TASE', checked: true });
+        assert.deepEqual(
+          await listingOf('AAPL'),
+          { home_exchange: null, checked: true },
+          'checked and found none: a US listing only',
+        );
+
+        // The next pass cannot read the table: both answers stay, and a new row starts unchecked.
+        await upsertSymbolDirectory(
+          db,
+          [...rows, directoryRow('NVMI', 'stock', ['common'], null)],
+          SYMBOL_DIRECTORY_SOURCE_VERSION,
+          null,
+        );
+        assert.deepEqual(await listingOf('TSEM'), { home_exchange: 'TASE', checked: true });
+        assert.deepEqual(await listingOf('AAPL'), { home_exchange: null, checked: true });
+        assert.deepEqual(await listingOf('NVMI'), { home_exchange: null, checked: false });
+
+        // A share that left its home exchange is cleared by the pass that saw it gone.
+        await upsertSymbolDirectory(db, rows, SYMBOL_DIRECTORY_SOURCE_VERSION, new Map());
+        assert.deepEqual(await listingOf('TSEM'), { home_exchange: null, checked: true });
+        await upsertSymbolDirectory(db, rows, SYMBOL_DIRECTORY_SOURCE_VERSION, new Map([['TSEM', 'TASE']]));
+      });
+
       // Fundamentals cover stocks only, so funds, depositary receipts and pruned stocks used to reach
       // the scanner with `market: ''`, which matches no market condition. The directory knows the
       // exchange of every fund and receipt it lists.
@@ -255,6 +309,35 @@ await test(
           .map((row) => row.symbol)
           .sort();
         assert.deepEqual(matching, ['BLANK', 'MKTA', 'SPYX'], 'an unknown market still matches nothing');
+      });
+
+      await t.test('a scanner row reads its listing type from the directory', async () => {
+        await db.query(
+          `insert into public.scanner_metrics
+             (venue, symbol, interval, as_of, algo_version, candle_revision, bars, open, high, low, close, volume)
+           select 'stocks', symbol, '1d', 1, $1, 1, 1, 1, 1, 1, 1, 1
+             from unnest(array['TSEM', 'AAPL', 'ADRX', 'NVMI', 'SOXX']) as listed(symbol)`,
+          [SCANNER_ALGO_VERSION],
+        );
+        const rows = (await loadScannerBaseRows(db, 'stocks', SCANNER_ALGO_VERSION)).rows;
+        const listingTypes = Object.fromEntries(rows.map((row) => [row.symbol, row.listingType]));
+        assert.equal(listingTypes.TSEM, 'Dual-listed');
+        assert.equal(listingTypes.AAPL, 'US listing only');
+        assert.equal(listingTypes.ADRX, 'Depositary receipt', 'a receipt needs no listing pass');
+        assert.equal(listingTypes.NVMI, undefined, 'a share no listing pass has checked');
+        assert.equal(listingTypes.SOXX, undefined, 'a fund has no listing type');
+        assert.equal(listingTypes.GONE, undefined, 'a row the directory does not hold');
+
+        const dualOrReceipt = {
+          field: 'listingType',
+          operator: 'is',
+          value: '',
+          values: ['Dual-listed', 'Depositary receipt'],
+        } as const;
+        assert.deepEqual(
+          rows.filter((row) => matchesScannerFieldFilter(row, dualOrReceipt)).map((row) => row.symbol).sort(),
+          ['ADRX', 'TSEM'],
+        );
       });
     } finally {
       await db.query('rollback').catch(() => {});

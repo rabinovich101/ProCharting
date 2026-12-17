@@ -23517,3 +23517,56 @@ asked at each step.
 - A read-only `grep -r` for the edit over `/home/ooo/procharts-supabase` outlived its 40 s ssh
   timeout on the VM. It was found with `pgrep -x grep` and stopped. Search that tree with
   `-maxdepth`, never `-r`: it holds the data directory and backups.
+
+# Scanner: Country checklist and Listing type filter (2026-12-17)
+
+## Ask
+The owner asked what the scanner's Country filter does, and for a way to filter depositary
+receipts and dual-listed stocks (examples as written: "shky", "tsem"), combined with the
+company's country. Decision: build both, OTC included. No symbol SHKY exists in the US or global
+listing tables; it was read as SKHY (SK hynix, a NASDAQ depositary receipt). That reading is the
+session's, not the owner's.
+
+## Checklist
+- [x] Trace Country: it matched the company's home country as a free-text box with no list and no
+  column. Production returned 149 rows for `is Israel`, the same as TradingView.
+- [x] Measure the data: `type = dr` gives 1,654 receipts; TSEM is a `stock` primary on NASDAQ, so
+  dual listing needs the global listing table joined by ISIN.
+- [x] Migration `065`: `symbol_directory.home_exchange` and `listings_fetched_at`
+- [x] Directory pass: `isin` column, `fetchForeignListings`, `resolveHomeExchanges`
+  (home-country or primary listing, never a mirror venue), failure keeps the stored answers
+- [x] Scan rows: `listingType` on both read paths; `country` and `listingType` accept a `values`
+  list; the list bound is 128
+- [x] UI: one checklist editor for Sector, Country and Listing type; a column per applied chip in
+  Custom; both columns in Overview; export allowlist
+- [x] MCP tools leave `listingType` out (display-only data)
+- [x] Design: gallery specimens and `DESIGN.md`
+- [x] Tests: unit, Postgres-backed, Playwright; real page against a local scanner service
+- [x] Docs: `scanner-engine.md`, `scanner-fields.md`, the scanner feature map, the screener gap doc
+- [ ] After deploy: the first directory refresh fills the columns (seconds after the scanner
+  starts). Check `Country is Israel` + `Listing type is Dual-listed` on production.
+
+## Review
+- Country was not broken. It is now a searchable checklist of 74 countries, and it means the
+  company's home country, not where the row trades.
+- Listing type has three values. On 2026-12-17: 1,654 depositary receipts (383 on
+  NASDAQ/NYSE/AMEX), 3,608 dual-listed (255 on NASDAQ/NYSE/AMEX, the rest OTC foreign ordinaries),
+  8,099 US only. A fund and a share no pass has checked have no listing type.
+- A receipt has its own ISIN, so NICE reads Depositary receipt, not Dual-listed. "Foreign company
+  that also trades at home" is the two values ticked together.
+- Known limit: a share whose only other listing is a secondary one outside its home country reads
+  US listing only (Ormat, a US company, on TASE; a Chinese company with a non-primary Hong Kong
+  listing). Nothing in the listing table tells that listing from a mirror venue.
+- Depositary receipt works as soon as the build is live (it reads `instrument_type`, already
+  stored). Dual-listed and US listing only appear after the first directory pass on that build.
+- The directory pass now makes a second request (about 8 MB) every 6 h. It took 0.8 s locally.
+- No `SCANNER_ALGO_VERSION` bump: the data is in `symbol_directory`, not in `scanner_metrics`.
+- Verified: scanner service suite (1,041 pass, the 37 Postgres-gated ones skipped) plus its three
+  directory Postgres suites on a throwaway Postgres 15 (43 pass); app scanner, MCP and export unit
+  suites; all 157 scanner Playwright tests (3 new); app and gallery equal on 412 computed metrics
+  in both themes; Selenium and Playwright renderings of both gallery specimens within 0.5% of
+  pixels in both themes. `supabase-migration-runner.test.sh` and `deploy-vm.test.sh` pass.
+  `supabase-migrations.test.sh` could not start Postgres locally (Docker disk full); CI runs it.
+- The real-page run used a local scanner service whose directory worker read TradingView live.
+  Its prices were synthetic; only the listing data was real.
+

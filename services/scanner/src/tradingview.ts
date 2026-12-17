@@ -25,6 +25,8 @@ import {
  * technical value now comes from the local candle lake.
  */
 const SCAN_URL = 'https://scanner.tradingview.com/america/scan';
+/** Every market's listings. Read for foreign listings only: row identity stays on `SCAN_URL`. */
+const GLOBAL_SCAN_URL = 'https://scanner.tradingview.com/global/scan';
 
 /**
  * Only the columns OHLC cannot produce, plus the identity needed to join them to a snapshot row.
@@ -323,6 +325,9 @@ export const fetchFundamentals = async (timeoutMs: number): Promise<Fundamentals
  * details pane: `type = 'fund'` alone also covers closed-end funds, unit trusts and a REIT, so
  * TradingView's own ETF rule reads `type` and `typespecs` together. It is appended last so the
  * index of every earlier column stays put.
+ *
+ * `isin` is how an ordinary share is matched to its listings on other markets
+ * (`home-listings.ts`). Every US row carries one.
  */
 export const SYMBOL_DIRECTORY_COLUMNS = [
   'name',
@@ -340,6 +345,7 @@ export const SYMBOL_DIRECTORY_COLUMNS = [
   'nav_total_return.3Y',
   'nav_total_return.5Y',
   'typespecs',
+  'isin',
 ] as const;
 
 type SymbolDirectoryColumn = (typeof SYMBOL_DIRECTORY_COLUMNS)[number];
@@ -401,6 +407,7 @@ export const normalizeSymbolDirectoryPayload = (payload: unknown): SymbolDirecto
       navTotalReturn: readNavTotalReturn(
         (period) => numberValue(field(`nav_total_return.${period}`)) ?? null,
       ),
+      isin: textValue(field('isin')) || null,
     });
   }
 
@@ -430,6 +437,95 @@ export const fetchSymbolDirectory = async (timeoutMs: number): Promise<SymbolDir
       throw new Error(`The symbol directory provider returned HTTP ${response.status}.`);
     }
     return normalizeSymbolDirectoryPayload((await response.json()));
+  } finally {
+    clearTimeout(timeout);
+  }
+};
+
+/** One listing of an ordinary share on a market other than the US. */
+export interface ForeignListing {
+  isin: string;
+  exchange: string;
+  /** The provider's market code for the exchange, e.g. `israel` for TASE. */
+  market: string;
+  /** The company's country, the same on every listing of it. Not the exchange's. */
+  country: string | null;
+  /** Whether the provider treats this listing as the security's primary one. */
+  isPrimary: boolean;
+}
+
+export const FOREIGN_LISTING_COLUMNS = [
+  'isin',
+  'exchange',
+  'market',
+  'country',
+  'is_primary',
+] as const;
+
+type ForeignListingColumn = (typeof FOREIGN_LISTING_COLUMNS)[number];
+
+const FOREIGN_LISTING_COLUMN_INDEX = new Map<ForeignListingColumn, number>(
+  FOREIGN_LISTING_COLUMNS.map((column, index) => [column, index]),
+);
+
+/** The provider's market code for US listings, which `SCAN_URL` already covers. */
+const US_MARKET = 'america';
+
+export const normalizeForeignListingsPayload = (payload: unknown): ForeignListing[] => {
+  if (!isRecord(payload) || !Array.isArray(payload.data)) {
+    throw new Error('The listings provider returned an unexpected payload.');
+  }
+  // A cut-short table would read as "no foreign listing" for every share it dropped.
+  if (typeof payload.totalCount !== 'number' || payload.data.length < payload.totalCount) {
+    throw new Error('The listings provider returned an incomplete table.');
+  }
+
+  const listings: ForeignListing[] = [];
+  for (const entry of payload.data) {
+    if (!isRecord(entry) || !Array.isArray(entry.d)) continue;
+    const fields = entry.d;
+    const field = (column: ForeignListingColumn): unknown =>
+      fields[FOREIGN_LISTING_COLUMN_INDEX.get(column) ?? -1];
+    const isin = textValue(field('isin'));
+    const exchange = textValue(field('exchange'));
+    const market = textValue(field('market'));
+    if (!isin || !exchange || !market || market === US_MARKET) continue;
+    listings.push({
+      isin,
+      exchange,
+      market,
+      country: textValue(field('country')) || null,
+      isPrimary: field('is_primary') === true,
+    });
+  }
+
+  if (listings.length === 0) throw new Error('The listings provider returned no foreign listings.');
+  return listings;
+};
+
+/**
+ * Every ordinary-share listing outside the US, about 90,000 rows in one response. Depositary
+ * receipts are left out: a receipt has its own ISIN, so it never matches the share it represents.
+ */
+export const fetchForeignListings = async (timeoutMs: number): Promise<ForeignListing[]> => {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(GLOBAL_SCAN_URL, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        filter: [{ left: 'type', operation: 'equal', right: 'stock' }],
+        options: { lang: 'en' },
+        columns: FOREIGN_LISTING_COLUMNS,
+        range: [0, 250_000],
+      }),
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      throw new Error(`The listings provider returned HTTP ${response.status}.`);
+    }
+    return normalizeForeignListingsPayload(await response.json());
   } finally {
     clearTimeout(timeout);
   }

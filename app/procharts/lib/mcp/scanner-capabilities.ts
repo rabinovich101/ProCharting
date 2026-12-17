@@ -29,7 +29,6 @@ import {
   SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
   SCANNER_EXTREME_PERIOD_LIMITS,
   SCANNER_EXTREME_PERIODS,
-  SCANNER_FILTER_FIELDS,
   SCANNER_INDICATOR_DEFAULT_LENGTH,
   SCANNER_INDICATOR_LENGTHS,
   SCANNER_INDICATOR_LINES,
@@ -52,7 +51,7 @@ import {
   type ScannerFieldFilter,
 } from '@/lib/scanner';
 import { SCANNER_INDEXES } from '@/lib/scannerIndexes';
-import { MCP_SCANNER_FILTER_PROPERTIES } from './scanner-schema';
+import { MCP_SCANNER_FILTER_FIELDS, MCP_SCANNER_FILTER_PROPERTIES } from './scanner-schema';
 import {
   MCP_SCANNER_MAX_FILTERS,
   MCP_SCANNER_MAX_ROWS,
@@ -245,7 +244,7 @@ export const getScannerCapabilities = (args: Record<string, unknown>) => {
     requested !== undefined &&
     (!Array.isArray(requested) ||
       requested.length > MCP_SCANNER_MAX_FILTERS ||
-      requested.some((field) => !(SCANNER_FILTER_FIELDS as readonly unknown[]).includes(field)))
+      requested.some((field) => !(MCP_SCANNER_FILTER_FIELDS as readonly unknown[]).includes(field)))
   ) {
     throw new Error(
       `fields must be an array of at most ${MCP_SCANNER_MAX_FILTERS} supported scanner field names.`,
@@ -253,7 +252,7 @@ export const getScannerCapabilities = (args: Record<string, unknown>) => {
   }
   const fields =
     requested === undefined
-      ? SCANNER_FILTER_FIELDS
+      ? MCP_SCANNER_FILTER_FIELDS
       : Array.from(new Set(requested as ScannerFilterField[]));
   return {
     assetGroups: SCANNER_ASSET_GROUPS,

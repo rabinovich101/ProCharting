@@ -9,6 +9,8 @@ Users filter markets, save a screen, reopen it, and export matching results.
 - `scanner-support-calculations`: distinguish pending support geometry from completed empty scans and service failures.
 - `scanner-candlestick`: search all 44 candlestick patterns, choose an interval and match any selected pattern.
 - `scanner-sector`: tick several of the 21 sectors in one Sector chip and match any of them.
+- `scanner-listing-type`: tick countries and listing types (depositary receipt, dual-listed, US
+  listing only) and see the matched value in a column.
 - `scanner-fundamental-fields`: per-share, earnings yield, float, volume change and cash-flow filters.
 - `scanner-extended-hours`: the 17 pre- and post-market filters and TradingView's Extended hours
   column set.
@@ -523,6 +525,46 @@ The mock skips the validator, so validation is proven elsewhere:
 
 The design gallery `scanner-sector-checklist.html` supplies the dark and light states.
 MCP sends the same list; see [MCP](#mcp).
+
+## Country and Listing type checklists
+
+Run `rtk pnpm --dir app/procharts exec playwright test tests/e2e/scanner-listing-type.spec.ts --trace on`.
+The suite uses the Sector suite's account, preset and response fixtures. It has six mocked rows:
+a dual-listed Israeli share, an Israeli share listed in the US only, an Israeli and a Taiwanese
+depositary receipt, a US company and an ETF with neither a country nor a listing type.
+
+What it covers:
+
+- A country name finds `Country` in the `Filters` catalog search; `adr` finds `Listing type`.
+- The dialog `Country filter` has `Search countries` and one checkbox per name in
+  `SCANNER_COUNTRIES`, in order. The dialog `Listing type filter` has `Depositary receipt`,
+  `Dual-listed` and `US listing only`.
+- Each tick sends `{ field, operator: 'is', value: '', values: [...] }` in list order.
+- `Country is Israel` plus `Listing type is Dual-listed` leaves the one dual-listed Israeli share;
+  ticking `Depositary receipt` as well adds the Israeli receipt and the chip reads
+  `Listing type · 2 types` with the names in its `title`.
+- An applied chip adds its `Country` or `Listing type` column to the Custom view, and removing
+  the chip removes the column. The Overview view always shows both.
+- `Select all` then unticking `United States` sends every other country in one chip.
+- All three listing types ticked still hide the ETF.
+- A saved free-text `is not United States` chip keeps screening and opens in the manual
+  Condition/Value editor; a saved `is Israel` opens with Israel ticked.
+
+Proven elsewhere:
+
+- `node --experimental-strip-types --test app/procharts/tests/scanner-listing-type.test.mts`
+  covers matching, the combined filters, every country at once, and URL and preset round trips.
+- `services/scanner/tests/home-listings.test.mts` covers the dual-listing rule (home-country or
+  primary listing, never a mirror venue); `symbol-directory-worker.test.mts` and
+  `symbol-directory-postgres.test.mts` cover the fetch, the failed-fetch path and the stored
+  columns; `rows.test.mts` and `base-rows-identity-postgres.test.mts` cover the row's listing type
+  on both read paths.
+- `tests/mcp-scanner.test.mts`: the MCP tools neither describe nor accept `listingType`.
+
+Real page: with a local scanner service whose directory worker has run against TradingView,
+`Country is Israel` plus `Listing type is Dual-listed` returned 49 rows on 2026-12-17 (TEVA, ESLT,
+TSEM, NVMI, CAMT, ICL and the OTC ordinaries such as BLMIF), and neither CHKP nor NICE. Production
+shows a listing type only after the first directory refresh on the deployed build.
 
 ## Strategies
 

@@ -12,7 +12,7 @@ import {
   type ScannerQuery,
 } from '@/lib/scanner';
 import { isScannerIndexId, SCANNER_INDEXES } from '@/lib/scannerIndexes';
-import { MCP_SCANNER_FILTER_PROPERTIES } from './scanner-schema';
+import { MCP_SCANNER_FILTER_FIELDS, MCP_SCANNER_FILTER_PROPERTIES } from './scanner-schema';
 
 export const MCP_SCANNER_MAX_FILTERS = 20;
 export const MCP_SCANNER_MAX_ROWS = 100;
@@ -81,10 +81,18 @@ const parseMcpScannerFilters = (value: unknown): ScannerFieldFilter[] => {
     // Keep the documented legacy behavior of the all-timeframes Supertrend switch.
     if (candidate.field === 'supertrend' && candidate.allTimeframes === true)
       delete candidate.timeframe;
-    if (!isScannerFieldFilter(candidate)) {
+    if (
+      !isScannerFieldFilter(candidate) ||
+      // A field the screen has and these tools do not offer is as unknown here as a misspelt one.
+      !(MCP_SCANNER_FILTER_FIELDS as readonly string[]).includes(candidate.field)
+    ) {
       throw new Error(
         `${label} is invalid. Use get_scanner_capabilities for this field's supported settings.`,
       );
+    }
+    // The screen ticks countries as a list too; these tools offer the list for sector only.
+    if (candidate.values !== undefined && candidate.field !== 'sector') {
+      throw new Error(`${label}.values is supported for the sector field only.`);
     }
     if (
       candidate.values?.some(

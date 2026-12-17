@@ -439,6 +439,23 @@ test('accepts the current Custom and Income statement view columns', () => {
   );
 });
 
+test('exports the Overview view, its Country and Listing type columns included', () => {
+  const viewColumns = TABLE_COLUMNS.overview;
+  assert.deepEqual(
+    viewColumns.filter(({ key }) => key === 'country' || key === 'listingType'),
+    [
+      { key: 'country', label: 'Country', format: 'text' },
+      { key: 'listingType', label: 'Listing type', format: 'text' },
+    ],
+  );
+  const columns = parseScannerExportColumns(serializeScannerExportColumns(viewColumns), []);
+  assert.ok(columns);
+  assert.deepEqual(
+    columns.filter(({ key }) => key !== 'name').map(({ key, format }) => [key, format]),
+    viewColumns.map(({ key, format }) => [key, format]),
+  );
+});
+
 test('exports every column of the Extended hours view in its table format', () => {
   const viewColumns = TABLE_COLUMNS.extendedHours;
   const columns = parseScannerExportColumns(serializeScannerExportColumns(viewColumns), []);

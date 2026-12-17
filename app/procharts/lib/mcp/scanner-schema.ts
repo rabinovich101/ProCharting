@@ -42,8 +42,16 @@ const settingsSchema = (
   ),
 });
 
+/**
+ * The scanner fields the MCP tools offer. Listing type stays on screen: it is derived from the
+ * data provider's listing table, which is licensed for display, not for machine-driven use.
+ */
+export const MCP_SCANNER_FILTER_FIELDS = SCANNER_FILTER_FIELDS.filter(
+  (field) => field !== 'listingType',
+);
+
 export const MCP_SCANNER_FILTER_PROPERTIES = {
-  field: { type: 'string', enum: [...SCANNER_FILTER_FIELDS] },
+  field: { type: 'string', enum: [...MCP_SCANNER_FILTER_FIELDS] },
   operator: { type: 'string', enum: [...SCANNER_FILTER_OPERATORS] },
   value: { type: 'string', maxLength: 80 },
   patterns: {

@@ -97,7 +97,7 @@ Shipped fields that are narrower than TradingView's (🟡, counted as *have*):
 
 | Filter | What we lack | Path |
 |---|---|---|
-| Industry, Country, Exchange | Multi-select. Single `is` / `isNot` / `contains` only (Sector is a multi-select since #558; MCP since #560) | Query + UI |
+| Industry, Exchange | Multi-select. Single `is` / `isNot` / `contains` only (Sector is a multi-select since #558; MCP since #560; Country since the Listing type change, on screen only) | Query + UI |
 | Index | A filter ("not in the S&P 500"). It is a universe selector | Query + UI |
 | Performance % | 5Y and All time | Snapshot math |
 | Average volume | 90 days | Snapshot math |
@@ -255,7 +255,7 @@ universe rebuild.
 | Analyst rating | ✅ | `analystRating`, 1–5 from `recommendation_mark`, plus `missing` ("No rating") |
 | CFI classification | 🔵 | Not fetched |
 | Country of highest income | 🔵 | Not fetched |
-| Country or region of registration | ✅ | `country` — `is` / `isNot` / `contains` |
+| Country or region of registration | ✅ | `country` — a checklist of the provider's countries (`is` + `values`); a saved `isNot` / `contains` chip still works |
 | Exchange | ✅ | `market` (label reads "Market" — a naming mismatch worth fixing) |
 | Exchange market | 🔵 | Likely `submarket` on the scan response — mapping unverified, confirm before adding |
 | Free float | ✅ | `floatShares` |
@@ -635,7 +635,7 @@ Verified in `ScannerViewBar.tsx`, `ScannerHeader.tsx`, `ScannerIndexSelector.tsx
 
 | TradingView control | Status | Ours |
 |---|---|---|
-| Market / country selector | 🟠 | **US-only.** The scan endpoint is `america/scan`; venues are `stocks` / `indices`. Country exists only as a free-text filter. |
+| Market / country selector | 🟠 | **US-only.** The scan endpoint is `america/scan`; venues are `stocks` / `indices`. Country is a checklist of the company's home country, not a market selector. |
 | Multi-market selection | 🟠 | Same |
 | Watchlist as universe | 🟠 | **No watchlist selector anywhere in the scanner** — zero hits across `features/scanner`, `packages/scanner-core`, `services/scanner`. (Watchlists exist elsewhere in the product; they are not wired here.) |
 | Index as universe | ✅ | 50 indexes, OR-union. Selecting one forces `assetGroups: ['stocks']`. |
@@ -670,7 +670,7 @@ Extended hours matches TradingView's 13 columns since 2026-10-01; it had 6 befor
 | Greater / Less / Equal / Between | ✅ | `gt` `gte` `lt` `lte` `eq` `between` — plus `outside`, which TV lacks |
 | Not between | 🟡 | `outside` is the same thing, differently named |
 | Not equal | 🟡 | `isNot` for text; no numeric `neq` |
-| **In list / Not in list** | 🟠 | **Missing** except for Sector, whose `is` + `values` list is an "in list" (#558). Industry, country and market are single-value `is`. There is no "not in list". |
+| **In list / Not in list** | 🟠 | **Missing** except for Sector (#558), Country and Listing type, whose `is` + `values` list is an "in list". Industry and market are single-value `is`. There is no "not in list"; ticking all but one country stands in for it. |
 | Empty / Not empty | 🟡 | `missing` exists but is hard-restricted to `analystRating` ([query.ts:2217](packages/scanner-core/src/query.ts:2217)). TV allows it on any field, which matters because coverage is uneven. |
 | Crosses / above / below | ✅ | **Richer**: `crosses`, `crossesUp`, `crossesDown`, `abovePercent`, `belowPercent`, against 18 target series and across timeframes |
 

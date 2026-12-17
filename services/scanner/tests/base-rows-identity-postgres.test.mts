@@ -51,6 +51,7 @@ const directoryRow = (symbol: string): SymbolDirectoryRow => ({
   iconUrl: null,
   marketCap: 1_000_000,
   navTotalReturn: null,
+  isin: null,
 });
 
 /**
@@ -107,6 +108,7 @@ for (const revisions of [true, false]) await test(
         '022_symbol_directory.sql',
         '027_symbol_directory_classification.sql',
         '041_symbol_directory_fund_details.sql',
+        '065_symbol_directory_home_listing.sql',
         '061_scanner_source_revisions.sql',
       ]) {
         await db.query(await readMigration(migration));
@@ -325,10 +327,12 @@ for (const revisions of [true, false]) await test(
             ...['AAPL', 'MSFT'].map(directoryRow),
             { ...directoryRow('SPY'), exchange: 'NYSE Arca', instrumentType: 'fund' },
             { ...directoryRow('BRKB'), exchange: 'NYSE' },
-            { ...directoryRow('WS'), exchange: 'NYSE' },
+            { ...directoryRow('WS'), exchange: 'NYSE', instrumentType: 'dr' },
             { ...directoryRow('SPX'), exchange: 'CBOE' },
           ],
           'identity-test',
+          // A pass that read the listing table: MSFT stands in for a dual-listed share.
+          new Map([['MSFT', 'TASE']]),
         );
 
         const sent: string[] = [];
@@ -349,7 +353,7 @@ for (const revisions of [true, false]) await test(
                   : 'metrics'
                 : text.includes('values as fundamental_values')
                   ? 'fundamentals'
-                  : text === 'select symbol, exchange from public.symbol_directory'
+                  : /^select symbol, exchange,[^;]*from public\.symbol_directory$/.test(text)
                     ? 'directory'
                     : null,
           );
@@ -380,6 +384,11 @@ for (const revisions of [true, false]) await test(
         const first = await assertMatchesJoined('stocks');
         assert.deepEqual(reads(), ['metrics', 'fundamentals', 'directory'], 'a cold start reads each source');
         assert.equal(first.find((row) => row.symbol === 'BRKB')?.market, 'NYSE', 'empty market falls back');
+        const listingTypeOf = (symbol: string) => first.find((row) => row.symbol === symbol)?.listingType;
+        assert.equal(listingTypeOf('MSFT'), 'Dual-listed');
+        assert.equal(listingTypeOf('AAPL'), 'US listing only');
+        assert.equal(listingTypeOf('WS'), 'Depositary receipt');
+        assert.equal(listingTypeOf('SPY'), undefined, 'a fund has no listing type');
         assert.equal(first.find((row) => row.symbol === 'WS')?.market, '', 'whitespace market does not');
         assert.equal(first.find((row) => row.symbol === 'SPY')?.market, 'NYSE Arca');
         assert.ok(!first.some((row) => row.symbol === 'GONE'));

@@ -99,7 +99,7 @@ test('sector lists reject malformed selections and every other shape', () => {
     { values: ['Finance', 'finance'] },
     { values: ['Finance', ' Finance '] },
     { values: ['x'.repeat(81)] },
-    { values: Array.from({ length: 65 }, (_, index) => `Sector ${index}`) },
+    { values: Array.from({ length: 129 }, (_, index) => `Sector ${index}`) },
     { operator: 'isNot' },
     { operator: 'contains' },
     { value: 'Finance' },
@@ -114,12 +114,12 @@ test('sector lists reject malformed selections and every other shape', () => {
       false,
       JSON.stringify(patch),
     );
-  for (const field of ['industry', 'country', 'price', 'candlestickPattern'])
+  for (const field of ['industry', 'market', 'price', 'candlestickPattern'])
     assert.equal(isScannerFieldFilter({ ...sectorFilter(), field }), false, field);
   // A provider name the picker does not list is still a valid entry: the list is not closed.
   assert.equal(isScannerFieldFilter(sectorFilter({ values: ['Real Estate'] })), true);
   assert.equal(
-    isScannerFieldFilter(sectorFilter({ values: Array.from({ length: 64 }, (_, i) => `S${i}`) })),
+    isScannerFieldFilter(sectorFilter({ values: Array.from({ length: 128 }, (_, i) => `S${i}`) })),
     true,
   );
 });

@@ -3,6 +3,7 @@ import {
   SCANNER_DATE_FILTER_FIELDS,
   SCANNER_DEFAULT_INDICATOR_TIMEFRAME,
   SCANNER_EXTREME_PERIODS,
+  SCANNER_LISTING_TYPES,
   SCANNER_NUMERIC_FILTER_FIELDS,
   SCANNER_PIVOT_BARS_DEFAULT,
   SCANNER_MULTI_TIMEFRAME_PERIOD_DEFAULT,
@@ -35,6 +36,7 @@ import {
   type ScannerTableView,
 } from '@/lib/scanner';
 import type { ScannerTableColumn } from '@/lib/scannerTable';
+import { SCANNER_COUNTRIES } from './scanner-countries';
 import { extremePeriodText, extremeSide } from './scanner-extreme-editor';
 import { showsCustomTrendlineGeometry, trendlineOptionDraft } from './scanner-trendline-editor';
 import { volumeZoneParametersSummary } from './scanner-volume-zone-editor';
@@ -53,6 +55,7 @@ const FILTER_LABELS: Record<ScannerFilterField, string> = {
   sector: 'Sector',
   industry: 'Industry',
   country: 'Country',
+  listingType: 'Listing type',
   averageVolume10d: 'Average volume (10D)',
   averageVolume30d: 'Average volume (30D)',
   relativeVolume: 'Relative volume',
@@ -191,7 +194,7 @@ const STRATEGY_GROUP_TITLE = 'Strategies · Stocks';
 const FILTER_CATALOG: Array<{ title: string; fields: ScannerFilterField[] }> = [
   {
     title: 'Security info',
-    fields: ['market', 'currency', 'sector', 'industry', 'country'],
+    fields: ['market', 'currency', 'sector', 'industry', 'country', 'listingType'],
   },
   {
     title: 'Market data',
@@ -501,6 +504,8 @@ const TABLE_COLUMNS: Record<ScannerTableView, ScannerTableColumn[]> = {
     { key: 'symbol', label: 'Symbol', format: 'text', sort: 'symbol' },
     { key: 'assetGroup', label: 'Type', format: 'text' },
     { key: 'market', label: 'Market', format: 'text' },
+    { key: 'country', label: 'Country', format: 'text' },
+    { key: 'listingType', label: 'Listing type', format: 'text' },
     { key: 'price', label: 'Price', format: 'price', numeric: true, sort: 'price' },
     {
       key: 'changePercent',
@@ -1281,8 +1286,21 @@ const newExtremePresetSet = (kind: 'high' | 'low'): FilterPresetSet => ({
 const newExtremeFieldForDistance = (field: ScannerExtremeDistanceField): 'newHigh' | 'newLow' =>
   extremeSide(field) === 'high' ? 'newHigh' : 'newLow';
 
-/** The Sector checklist's rows: the shared list the MCP capability catalog also offers. */
-const SECTOR_OPTIONS = SCANNER_SECTORS;
+/** The rows one checklist filter offers, and the word its chip and labels count them by. */
+interface ChecklistFilterSpec {
+  options: readonly string[];
+  plural: string;
+}
+
+/**
+ * The filters edited as a checklist: one chip, matched when a row equals any ticked value.
+ * Sector's rows are the shared list the MCP capability catalog also offers.
+ */
+const CHECKLIST_FILTER_SPECS: Partial<Record<ScannerFilterField, ChecklistFilterSpec>> = {
+  sector: { options: SCANNER_SECTORS, plural: 'sectors' },
+  country: { options: SCANNER_COUNTRIES, plural: 'countries' },
+  listingType: { options: SCANNER_LISTING_TYPES, plural: 'types' },
+};
 
 const STATIC_FILTER_PRESET_SETS: Partial<Record<ScannerFilterField, FilterPresetSet>> = {
   price: {
@@ -2107,6 +2125,7 @@ const VOLUME_LEVEL_STRENGTH_LABELS: Record<number, string> = {
 /** Words traders search by that a filter's label does not contain. */
 const FILTER_SEARCH_TERMS: Partial<Record<ScannerFilterField, readonly string[]>> = {
   priceRangePercent: ['consolidation', 'sideways', 'tight range'],
+  listingType: ['adr', 'gdr', 'dual listed', 'cross listed', 'foreign listing'],
 };
 
 const filterFieldMatchesSearch = (field: ScannerFilterField, search: string): boolean => {
@@ -2119,8 +2138,9 @@ const filterFieldMatchesSearch = (field: ScannerFilterField, search: string): bo
       pattern.label.toLocaleLowerCase().includes(needle),
     );
   }
-  if (field === 'sector') {
-    return SECTOR_OPTIONS.some((sector) => sector.toLocaleLowerCase().includes(needle));
+  const checklistOptions = CHECKLIST_FILTER_SPECS[field]?.options;
+  if (checklistOptions) {
+    return checklistOptions.some((option) => option.toLocaleLowerCase().includes(needle));
   }
   return (contextualFilterPresetSet(field)?.presets ?? []).some((preset) =>
     preset.title.toLocaleLowerCase().includes(needle),
@@ -2151,7 +2171,7 @@ export {
   PROSCRIPT_SIGNAL_LABELS,
   NUMERIC_FILTERS,
   PRICE_TARGETS,
-  SECTOR_OPTIONS,
+  CHECKLIST_FILTER_SPECS,
   SLOPE_OPERATOR_LABELS,
   STRATEGY_GROUP_TITLE,
   TABLE_COLUMNS,
@@ -2174,5 +2194,6 @@ export {
   pivotBarsSummary,
   slopeSummary,
   targetSummary,
+  type ChecklistFilterSpec,
   type FilterPreset,
 };

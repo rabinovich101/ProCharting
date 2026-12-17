@@ -1063,6 +1063,7 @@ components:
     options: "The 21 TradingView US sectors, in TradingView's alphabetical order"
     searchInset: "10px below the header, 10px from each panel side"
     chip: "Sector is <name> for one; Sector · <n> sectors for two or more, the names in the tooltip; never All"
+    sameChecklist: "Country (the provider's home countries, alphabetical; chip counts countries) and Listing type (Depositary receipt, Dual-listed, US listing only; chip counts types)"
   scanner-strategies:
     inherits: scanner-filter-panel
     reference: "gallery/components/scanner-filter-builder.html#strategies"
@@ -6037,6 +6038,19 @@ the wording the one-tap list used before; two or more show their count,
 the count and never **All**: rows without a sector, crypto among them, still drop out.
 Rows keep their alphabetical position on reopen, as the candlestick list does. No new
 tokens are introduced.
+
+**Country** and **Listing type** are the same checklist with other rows, drawn in the same
+gallery page. Country lists the home countries of the US-listed stocks in alphabetical
+order: where the company is registered, not where the row trades. Its chip reads
+**Country is Israel** or **Country · 3 countries**. Listing type has three rows,
+**Depositary receipt**, **Dual-listed** (an ordinary share that also trades on its home
+exchange) and **US listing only**; its chip reads **Listing type is Dual-listed** or
+**Listing type · 2 types**. A free-text Country chip saved before the checklist (`is not`,
+`contains`) still opens in the manual editor. Listing type's three rows are shorter than the
+filter dialog's 260px minimum, so they keep to the top and the footer to the bottom
+(`pc-scanner-short-list` in the gallery). An applied Country or Listing type chip adds
+its text column to the Custom view; the Overview view always carries both. No new tokens
+are introduced.
 
 **Strategies** (`scanner-strategies`) are the Community scripts from the chart's Indicators
 menu that draw a `triangle_up` (buy) or `triangle_down` (sell) `plotshape` marker; a script that

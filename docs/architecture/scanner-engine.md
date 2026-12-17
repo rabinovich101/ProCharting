@@ -393,6 +393,9 @@ monthly tiers need more daily history than a request reads) are precomputed per 
   cannot express what the editor does not offer.
 - `rows.ts`: `market` falls back to `symbol_directory.exchange` (stocks venue only); a symbol in
   neither table gets `market: ''`, which no text operator matches.
+- `rows.ts`: `listingType` comes from the directory row too (`resolveScannerListingType`), in both
+  the joined statement and the by-source reader (`loadScannerDirectoryRows`), so it moves with the
+  directory stamp. See [Home listings](#home-listings).
 
 ## Base-row cache (`scan.ts`)
 
@@ -442,7 +445,7 @@ The UI re-runs the query per 100-row page, so base rows are cached per venue by 
   fundamentals refreshes during a session, and `patchBaseRows` refuses that case, so nearly every
   scan after a refresh re-read all ~25,000 snapshot documents (1,180 full reads in 3.4 days on
   2026-12-08). The by-source path reads the three tables with separate statements
-  (`loadScannerMetricsRows`, `loadScannerFundamentalsRows`, `loadScannerDirectoryExchanges` in
+  (`loadScannerMetricsRows`, `loadScannerFundamentalsRows`, `loadScannerDirectoryRows` in
   `rows.ts`) and joins them in process with `composeScannerRow`, which returns the joined row key
   for key and in key order, `market` included (`coalesce(nullif(market, ''), exchange)`, the
   exchange for stocks only). The entry keeps the snapshot part (`metricsRows`) beside the composed
@@ -914,6 +917,34 @@ Performance / Returns kind ([chart-widget-bar.md](chart-widget-bar.md#asset-deta
 - `GET /symbols?q=&limit=` (relevance tiers in SQL, by market cap) and
   `GET /symbols/classification?symbols=` (primary-key probes; every listed symbol returned,
   classified or not) sit outside `/scan` admission.
+
+### Home listings
+
+The scanner's Listing type filter ([scanner-fields.md](scanner-fields.md#country-and-listing-type))
+needs to know whether a US-listed ordinary share also trades abroad. TradingView's `type` gives a
+depositary receipt (`dr`) but not that: Tower Semiconductor is a `stock` whose primary listing is
+NASDAQ, and it trades in Tel Aviv under the same ISIN.
+
+- The 6 h directory pass also reads `scanner.tradingview.com/global/scan` (`fetchForeignListings`:
+  every non-US `stock` listing, about 92,000 rows and 8 MB, `isin`, `exchange`, `market`, `country`,
+  `is_primary`) and the directory request carries `isin`. Row identity stays on `/america/scan`;
+  the global table only feeds two derived columns (migration `065`): `home_exchange` and
+  `listings_fetched_at`.
+- `resolveHomeExchanges` (`home-listings.ts`) matches a `stock` row to a foreign listing with the
+  same ISIN that is either the security's primary listing or on a market in the company's home
+  country. German, Polish and Mexican venues mirror thousands of US shares under the same ISIN;
+  neither rule matches a mirror (AAPL and CHKP stay unmatched). A market's country is the one most
+  of its primary listings report, derived from the same table, because the provider names markets by
+  code (`israel`, `uk`, `rsa`) and countries by name.
+- Not found: a share whose only other listing is a secondary one outside its home country, which
+  nothing tells from a mirror: a US company also listed abroad (Ormat on TASE), or a company whose
+  second listing sits on a market that belongs to another country (a Chinese company with a
+  non-primary Hong Kong listing). A receipt is never matched: its ISIN is its own.
+- `listings_fetched_at` is null until a pass has read the table. A share is then neither
+  dual-listed nor US only, and the filter leaves it out. A failed or cut-short global fetch
+  (`totalCount` must be reached) is logged and swallowed: the directory still refreshes and both
+  columns keep the last answer. Measured 2026-12-17: 3,608 dual-listed (255 on NASDAQ/NYSE/AMEX,
+  the rest OTC foreign ordinaries), 1,654 receipts, 8,099 US only among the 13,361 scanned rows.
 
 ## Financials
 

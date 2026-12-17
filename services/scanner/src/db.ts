@@ -1643,6 +1643,8 @@ export interface SymbolDirectoryRow {
   marketCap: number | null;
   /** Null when every period is blank -- every stock and depositary receipt, and some funds. */
   navTotalReturn: NavTotalReturn | null;
+  /** Not stored: the identity pass matches a share to its foreign listings by it. */
+  isin: string | null;
 }
 
 /**
@@ -1650,7 +1652,7 @@ export interface SymbolDirectoryRow {
  * subtype the details pane decides its block kind with.
  */
 export interface SymbolDirectoryMatch
-  extends Omit<SymbolDirectoryRow, 'navTotalReturn' | 'typespecs'> {
+  extends Omit<SymbolDirectoryRow, 'navTotalReturn' | 'typespecs' | 'isin'> {
   /** Relevance tier; lower wins. Mirrors the client's `SYMBOL_MATCH_TIER`. */
   tier: number;
 }
@@ -1717,24 +1719,32 @@ export const finishSymbolDirectoryRun = async (
  * `jsonb_array_elements_text` subquery plus a `coalesce`, because an empty JSON array aggregates to
  * NULL. `string_to_array('', ',')` is `'{}'`, so a row with no tokens stores an empty array and
  * NULL stays reserved for rows no v2 pass has written. The parser drops any token holding a comma.
+ *
+ * `home_exchange` and `listings_fetched_at` are owned here as well, but only by a pass that read
+ * the global listing table. `homeExchanges` is that pass's answer for every row, keyed by symbol; a
+ * symbol absent from it has no such listing and is stored as null. `null` in its place means the
+ * table could not be read, and both columns then keep what the last pass that could read it wrote.
  */
 export const upsertSymbolDirectory = async (
   db: DbQueryExecutor,
   rows: readonly SymbolDirectoryRow[],
   sourceVersion: string,
+  homeExchanges: ReadonlyMap<string, string> | null = null,
 ): Promise<number> => {
   if (rows.length === 0) return 0;
   const result = await db.query(
     `insert into public.symbol_directory
        (symbol, name, exchange, instrument_type, currency, country, icon_url, market_cap,
-        nav_total_return, instrument_typespecs, source_version, fetched_at)
+        nav_total_return, instrument_typespecs, source_version, fetched_at,
+        home_exchange, listings_fetched_at)
      select symbol, name, exchange, instrument_type, currency, country, icon_url, market_cap,
-            nav_total_return::jsonb, string_to_array(instrument_typespecs, ','), $9, now()
+            nav_total_return::jsonb, string_to_array(instrument_typespecs, ','), $9, now(),
+            home_exchange, case when $13::boolean then now() end
        from unnest(
          $1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[],
-         $8::double precision[], $10::text[], $11::text[]
+         $8::double precision[], $10::text[], $11::text[], $12::text[]
        ) as rows(symbol, name, exchange, instrument_type, currency, country, icon_url, market_cap,
-                 nav_total_return, instrument_typespecs)
+                 nav_total_return, instrument_typespecs, home_exchange)
      on conflict (symbol) do update set
        name = excluded.name,
        exchange = excluded.exchange,
@@ -1746,7 +1756,11 @@ export const upsertSymbolDirectory = async (
        market_cap = excluded.market_cap,
        nav_total_return = excluded.nav_total_return,
        source_version = excluded.source_version,
-       fetched_at = now()`,
+       fetched_at = now(),
+       home_exchange = case when $13::boolean then excluded.home_exchange
+                            else symbol_directory.home_exchange end,
+       listings_fetched_at = case when $13::boolean then excluded.listings_fetched_at
+                                  else symbol_directory.listings_fetched_at end`,
     [
       rows.map((r) => r.symbol),
       rows.map((r) => r.name),
@@ -1759,6 +1773,8 @@ export const upsertSymbolDirectory = async (
       sourceVersion,
       rows.map((r) => (r.navTotalReturn === null ? null : JSON.stringify(r.navTotalReturn))),
       rows.map((r) => r.typespecs.join(',')),
+      rows.map((r) => homeExchanges?.get(r.symbol) ?? null),
+      homeExchanges !== null,
     ],
   );
   return result.rowCount ?? 0;

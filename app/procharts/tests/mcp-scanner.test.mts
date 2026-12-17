@@ -221,6 +221,46 @@ test('missing local coverage stays absent and a strict service failure stays an 
   responseCoverage = coverage;
 });
 
+test('listing type stays on screen: the tools neither describe it nor accept it', async () => {
+  scanRequests.length = 0;
+  assert.ok(scanner.SCANNER_FILTER_FIELDS.includes('listingType'), 'the screen has the field');
+  const catalog = (await callMcpTool('get_scanner_capabilities', {})) as {
+    fields: Array<{ field: string }>;
+  };
+  const offered = catalog.fields.map(({ field }) => field);
+  assert.equal(offered.includes('listingType'), false);
+  assert.equal(offered.length, scanner.SCANNER_FILTER_FIELDS.length - 1, 'and nothing else is hidden');
+  assert.equal(JSON.stringify(MCP_TOOL_DEFINITIONS).includes('listingType'), false);
+  await assert.rejects(
+    () => callMcpTool('get_scanner_capabilities', { fields: ['listingType'] }),
+    /supported scanner field names/,
+  );
+  const listingFilter = { field: 'listingType', operator: 'is', value: '', values: ['Dual-listed'] };
+  assert.equal(scanner.isScannerFieldFilter(listingFilter), true, 'a valid screen filter');
+  for (const filter of [listingFilter, { field: 'listingType', operator: 'is', value: 'Dual-listed' }]) {
+    await assert.rejects(
+      () => callMcpTool('scan_market', { assetGroups: ['stocks'], filters: [filter] }),
+      /filters\[0\] is invalid/,
+    );
+  }
+  // Country keeps its single value here; the screen's country list is not offered.
+  await assert.rejects(
+    () =>
+      callMcpTool('scan_market', {
+        assetGroups: ['stocks'],
+        filters: [{ field: 'country', operator: 'is', value: '', values: ['Israel'] }],
+      }),
+    /filters\[0\]\.values is supported for the sector field only/,
+  );
+  assert.doesNotThrow(() =>
+    parseMcpScannerQuery({
+      assetGroups: ['stocks'],
+      filters: [{ field: 'country', operator: 'is', value: 'Israel' }],
+    }),
+  );
+  assert.equal(scanRequests.length, 0);
+});
+
 test('invalid conditions fail before fetching rather than broadening the scan', async () => {
   const invalidArgs: Array<Record<string, unknown>> = [
     { filters: [{ field: 'price', operator: 'gt', value: 'not a number' }] },
