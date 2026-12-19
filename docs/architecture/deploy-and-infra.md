@@ -1043,6 +1043,36 @@ Measured on 2026-12-16 (UTC), with the scanner monitor running every five minute
   2026-12-16 09:21 UTC, with a clean stop that kept the statistics
   ([postgres-stop-grace-period.md](../runbooks/postgres-stop-grace-period.md)).
 
+Measured on 2026-12-19 (UTC), the third reboot with the warm-up and the 75 s stop grace period:
+
+| Time           | Event                                                                                              |
+| -------------- | -------------------------------------------------------------------------------------------------- |
+| 06:00:01       | Every container receives its stop signal                                                           |
+| 06:01:16       | Docker SIGKILLs `supabase-db`: "failed to exit within 1m15s of signal 2"                           |
+| 06:03:15       | Postgres starts crash recovery ("Hot standby mode is disabled"); the 06:03 run gets three 503s     |
+| 06:06:22       | Postgres accepts connections, and the scanner takes leadership                                     |
+| 06:07:03       | The first scan starts: identity read 52 s, then the `scanner_metrics` warm-up (708 MB in 70 s)     |
+| 06:09:22       | The warm-up ends; the fundamentals read follows (177 s, 46,187 blocks of a 394 MB heap)            |
+| about 06:12:20 | The first session-bar overlay read starts (424 s: two `market_candles` probes per bar)              |
+| 06:19:43       | The last abandoned scan                                                                            |
+| 06:23:27       | The monitor's run passes (2.8 s and 1.8 s) and closes #636                                         |
+
+- `pg_stat_statements` (empty from the 06:03:17 crash restart) gave each of those reads as one
+  cold call: calls times mean equals the maximum.
+- The 75 s grace period was not always enough. Docker killed `supabase-db` at 75 s on 12-17 and
+  12-19. On 12-18 the whole Docker stop took 33 s and Postgres stopped cleanly. The shutdown
+  checkpoint's length is not logged: `log_min_messages` is `fatal`, so `log_checkpoints` prints
+  nothing.
+- A clean stop alone did not shorten the outage: on 12-18 #636 still reopened at 06:04 and closed
+  at 06:18, as on 12-17 (06:03 to 06:18).
+- Since the fix the first scan waits for one warm-up of all three base-row tables before its
+  identity read (about 1.2 GB), and an interactive scan waits at most 3 s for the first
+  session-bar read, then answers from the stored rows with a warning
+  ([scanner-engine.md](scanner-engine.md#base-row-cache-scants)).
+- Expected on the next reboots: scans answer about two minutes after Postgres accepts
+  connections. The 06:03 run still fails, because the VM is still rebooting, so #636 still reopens
+  once a morning and should close at about 06:08-06:13.
+
 ## Production Kubernetes boundary
 
 `infra/kubernetes` is a provider-neutral delivery path for a managed or multi-node cluster; it

@@ -1161,7 +1161,10 @@ test('a failed support scan records field and geometry without search text', asy
     });
     assert.equal(response.status, 500);
     await response.arrayBuffer();
-    const diagnostics = warnings.map((line) => JSON.parse(line));
+    // The cold start's warm-up fails first on this database and logs its own line.
+    const diagnostics = warnings
+      .filter((line) => !line.startsWith('[scanner] base-row prewarm failed'))
+      .map((line) => JSON.parse(line));
     assert.deepEqual(
       diagnostics.map((event) => event.field),
       ['trendlineSupportDistance', 'srVolumeSupportDistance'],
