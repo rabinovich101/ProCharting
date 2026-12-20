@@ -98,8 +98,10 @@ Known gaps (todo.md, "Scanner: performance and production checks"):
   wait out the 10 s acquisition timeout. `/health` no longer does, and `/coverage` reads are bounded
   (see "Admission and abandoned scans"). The statements that held both connections from 05:06 to
   05:38 UTC on 2026-10-06 are not named. The 2026-12-16 reboot named the slowest one: the
-  cold full metrics read, 875 s. See [Base-row cache](#base-row-cache-scants) for the warm-up in
-  front of it.
+  cold full metrics read, 875 s. The 2026-12-19 reboot named the rest of the first scan's chain:
+  the identity read (52 s), the fundamentals read (177 s) and the session-bar overlay read (424 s).
+  See [Base-row cache](#base-row-cache-scants) for the warm-up in front of the first three and
+  [Session bars](#session-bars) for the 3 s bound on the last.
 
 The activation sweep (`enqueueStaleSeries`, on the lock session) lists the lake's series from
 `market_series_revisions`, one row per series written by the candle triggers (migration 037), and
@@ -471,28 +473,36 @@ The UI re-runs the query per 100-row page, so base rows are cached per venue by 
   A write between the two reads explains a small `n`. `tests/rows.test.mts` and the PostgreSQL case
   in `tests/base-rows-identity-postgres.test.mts` compare composed rows with the joined statement's;
   `tests/scan.test.mts` runs every cache case with the flag on and off.
-- Cold-start warm-up (`prewarmScannerMetrics` in `rows.ts`, migration 064). With no entry held,
-  the first read after a start fetches every daily row's `values` from the `scanner_metrics` TOAST
-  table one block at a time. After the 06:00 UTC reboot on 2026-12-16 that read took 875 s for
-  29,816 blocks: about 29 ms per seek on the saturated data disk. Every scan waited on it, so the
-  monitor saw the scanner down from about 06:05 to 06:25.
-  - Before that read, the scanner reads the heap, the TOAST table and the TOAST index whole, in
-    file order, with `extensions.pg_prewarm`. On 2026-12-16 these held 680 MB.
+- Cold-start warm-up (`prewarmBaseRowRelations` in `rows.ts`, migration 064). With no entry held,
+  the first scan after a start reads cold pages one block at a time. On the saturated data disk
+  after the 06:00 UTC reboot each block is a seek:
+  - 2026-12-16: the full metrics read fetched every daily row's `values` from the `scanner_metrics`
+    TOAST table, 875 s for 29,816 blocks. The monitor saw the scanner down from about 06:05 to 06:25.
+  - 2026-12-19, with only `scanner_metrics` warmed: the identity read before the warm-up took 52 s
+    (`scanner_metrics_coverage_idx` and the heap), the warm-up 70 s (708 MB), and the fundamentals
+    read after it 177 s for 46,187 blocks of its 394 MB heap.
+  - So the first scan with no entry held waits for the warm-up before its identity read. The
+    warm-up reads `scanner_metrics`, `scanner_fundamentals` and `symbol_directory` whole: each
+    heap, its TOAST table, the TOAST index and its indexes, in file order, with
+    `extensions.pg_prewarm`. On 2026-12-19 that was about 1.2 GB.
   - First a `prefetch` pass asks the kernel for every block at once. Then a `buffer` pass loads the
     blocks into shared buffers (4 GB on the VM).
-  - Each pass is one multi-statement query whose `set local statement_timeout` (120 s) ends with
+  - Each pass is one multi-statement query whose `set local statement_timeout` (300 s) ends with
     the pass's implicit transaction.
   - It runs once per process, shared by both venues, and never before `/health` or leadership.
-  - It logs `[scanner] scanner_metrics prewarm: <blocks> blocks in <ms> ms`. A failure (no
-    extension, no privilege, the timeout) logs `... prewarm failed after <ms> ms; reading cold:
-    <error>`, and the read goes ahead as before. A refused `prefetch` (a build without
+  - It logs `[scanner] base-row prewarm: <blocks> blocks in <ms> ms`. A failure (no extension, no
+    privilege, a missing table, the timeout) logs `... prewarm failed after <ms> ms; reading cold:
+    <error>`, and the reads go ahead as before. A refused `prefetch` (a build without
     `posix_fadvise`) is skipped silently.
   - `postgres` may create `pg_prewarm` on Supabase (`supautils.privileged_extensions`). As the
-    table's owner it passes the extension's `SELECT` check on the TOAST table and index, without
-    superuser.
-  - Tests: `tests/metrics-prewarm-postgres.test.mts` runs it as a non-superuser owner against
-    PostgreSQL 15, and `tests/scan.test.mts` checks its order, its once-per-process rule and the
-    cold read after a failure.
+    owner of the three tables and their indexes it passes the extension's `SELECT` check on every
+    relation, without superuser.
+  - Tests: `tests/metrics-prewarm-postgres.test.mts` runs it on the three tables as a
+    non-superuser owner against PostgreSQL 15, and `tests/scan.test.mts` checks that it comes
+    before the identity read, its once-per-process rule and the cold reads after a failure.
+  - The session-bar overlay read is left out on purpose: it probes `market_candles` (its 7.1 GB
+    primary key), which no warm-up can hold, and a scan no longer waits for it
+    ([Session bars](#session-bars), "Overlay at read time").
 
 ## Inactive listings
 
@@ -729,6 +739,13 @@ Design and the rejected options: `docs/reviews/2026-10-18-scanner-intraday-formi
     background refresh, which replaces the held read when it lands. A failed read logs
     `[scanner] session-bar overlay read failed` once and keeps the held read; a scan that waited on
     it answers from the stored rows, not overlaid. No writes.
+  - Cold, the first read after a start is minutes long: 424 s after the 2026-12-19 reboot, two
+    index probes per bar into the cold 7.1 GB `market_candles` primary key while the data disk was
+    saturated. Every scan used to wait for it. Now an interactive scan waits at most 3 s
+    (`SESSION_BAR_OVERLAY_FIRST_READ_WAIT_MS`) for that first read, then answers from the stored
+    rows with the warning "Session prices are still loading, so some prices, changes and volumes
+    may be out of date." The read runs on; the first scan after it lands is overlaid. A strict scan
+    (export, MCP) still waits for it. A held read past 60 s still makes every scan wait, as before.
   - `scanner-audit.ts` reads `scanner_metrics` directly, so the overlay does not change what it
     compares.
 - **Freshness.** Quote columns: at most TradingView's 15-minute delay, plus one fetch cycle (60 s),

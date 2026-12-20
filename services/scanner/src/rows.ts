@@ -740,30 +740,45 @@ export const loadScannerMetricsRows = async (
 };
 
 /**
- * `scanner_metrics`, its TOAST table and the TOAST table's index, found through the catalog. The
- * TOAST names (`pg_toast.pg_toast_<oid>`) differ between databases.
+ * The tables the first scan after a start reads before it can answer: `scanner_metrics` (the
+ * identity read's indexes, the full read's heap and TOAST), `scanner_fundamentals` and
+ * `symbol_directory` (each scanned whole). Each comes with its TOAST table, the TOAST index and its
+ * own indexes, found through the catalog: TOAST names (`pg_toast.pg_toast_<oid>`) differ between
+ * databases. A missing table fails the cast, so a renamed one cannot drop out unnoticed.
  */
-const SCANNER_METRICS_RELATIONS_SQL = `select metrics.oid::regclass as relation
-          from pg_class as metrics
-         where metrics.oid = 'public.scanner_metrics'::regclass
-        union all
-        select metrics.reltoastrelid::regclass
-          from pg_class as metrics
-         where metrics.oid = 'public.scanner_metrics'::regclass
-           and metrics.reltoastrelid <> 0
-        union all
-        select toast_index.indexrelid::regclass
-          from pg_class as metrics
-          join pg_index as toast_index on toast_index.indrelid = metrics.reltoastrelid
-         where metrics.oid = 'public.scanner_metrics'::regclass`;
+const BASE_ROW_RELATIONS_SQL = `with base_table as (
+          select tables.oid, tables.reltoastrelid, names.ordinal
+            from unnest('{public.scanner_metrics,public.scanner_fundamentals,public.symbol_directory}'::regclass[])
+                 with ordinality as names(relation, ordinal)
+            join pg_class as tables on tables.oid = names.relation
+        )
+        select parts.relation::regclass as relation
+          from (
+            select base_table.oid as relation, base_table.ordinal, 1 as part from base_table
+            union all
+            select base_table.reltoastrelid, base_table.ordinal, 2
+              from base_table
+             where base_table.reltoastrelid <> 0
+            union all
+            select toast_index.indexrelid, base_table.ordinal, 3
+              from base_table
+              join pg_index as toast_index on toast_index.indrelid = base_table.reltoastrelid
+            union all
+            select table_index.indexrelid, base_table.ordinal, 4
+              from base_table
+              join pg_index as table_index on table_index.indrelid = base_table.oid
+          ) as parts
+         order by parts.ordinal, parts.part`;
 
 /**
- * Reads `scanner_metrics`, its TOAST table and the TOAST index whole into shared buffers, in file
+ * Reads the base-row relations (`BASE_ROW_RELATIONS_SQL`) whole into shared buffers, in file
  * order, with `extensions.pg_prewarm` (migration 064). Returns the blocks read.
  *
- * The full metrics read fetches each row's JSONB from the TOAST table one block at a time, in row
- * order. On a cold disk each of those is a seek. After the reboot on 2026-12-16 the read took 875 s
- * for 29,816 blocks, while the data disk answered sequential reads at about 55 MB/s.
+ * On a cold disk every block a read fetches one at a time is a seek:
+ * - 2026-12-16: the full metrics read fetched each row's JSONB from the TOAST table in row order,
+ *   875 s for 29,816 blocks, while the data disk answered sequential reads at about 55 MB/s.
+ * - 2026-12-19, with only `scanner_metrics` warmed (708 MB in 70 s): the identity read before the
+ *   warm-up took 52 s, and the fundamentals read after it 177 s for 46,187 blocks of a 394 MB heap.
  *
  * Two passes, each bounded by `timeoutMs`:
  * - `prefetch` asks the kernel for every block at once, so the disk serves long sequential runs
@@ -773,7 +788,7 @@ const SCANNER_METRICS_RELATIONS_SQL = `select metrics.oid::regclass as relation
  * Each pass is one multi-statement query, so it runs in an implicit transaction. `set local`
  * therefore bounds only that pass and ends with it, even when the pass fails.
  */
-export const prewarmScannerMetrics = async (
+export const prewarmBaseRowRelations = async (
   db: DbQueryExecutor,
   timeoutMs: number,
 ): Promise<number> => {
@@ -782,14 +797,14 @@ export const prewarmScannerMetrics = async (
     const result: unknown = await db.query(
       `set local statement_timeout = ${Math.max(1, Math.trunc(timeoutMs))};
        select coalesce(sum(extensions.pg_prewarm(relation, '${mode}')), 0)::bigint as blocks
-         from (${SCANNER_METRICS_RELATIONS_SQL}) as relations`,
+         from (${BASE_ROW_RELATIONS_SQL}) as relations`,
     );
     const last = (Array.isArray(result) ? result.at(-1) : result) as
       | { rows?: Array<{ blocks?: unknown }> }
       | undefined;
     return Number(last?.rows?.[0]?.blocks ?? 0);
   };
-  // The buffer pass alone still warms the table; it only reads one readahead window at a time.
+  // The buffer pass alone still warms the tables; it only reads one readahead window at a time.
   await pass('prefetch').catch(() => 0);
   return pass('buffer');
 };

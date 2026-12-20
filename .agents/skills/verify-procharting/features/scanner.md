@@ -30,17 +30,27 @@ Users filter markets, save a screen, reopen it, and export matching results.
   rows share (a delisting, a stopped OTC name) answers no scan, so a delisted take-private no
   longer reads as a Price range consolidation.
 - `scanner-cold-start`: after a restart (the 06:00 UTC daily reboot, a deploy), the first scan
-  waits for `scanner_metrics` to be read into memory in file order, then for the full read.
-  - Before 2026-12-16 the cold read alone took 875 s, and every scan in that time was abandoned.
+  waits for `scanner_metrics`, `scanner_fundamentals` and `symbol_directory` to be read into memory
+  in file order, then for its identity and base-row reads. A stocks scan then waits at most 3 s for
+  the first session-bar read; past that it answers from the stored rows with the warning "Session
+  prices are still loading, so some prices, changes and volumes may be out of date." An export
+  waits for the read.
+  - Before 2026-12-16 the cold metrics read alone took 875 s. On 2026-12-19 the identity,
+    fundamentals and session-bar reads still took 52 s, 177 s and 424 s, and every scan in that
+    time was abandoned.
   - Proof:
-    - The scanner log line `[scanner] scanner_metrics prewarm: <blocks> blocks in <ms> ms` (health
-      API, `service=scanner`).
+    - The scanner log line `[scanner] base-row prewarm: <blocks> blocks in <ms> ms` (health API,
+      `service=scanner`).
     - The **Scanner availability** runs from 06:03 to 06:28 UTC.
-    - The full read's `max_exec_time` in `pg_stat_statements` (deploy-and-infra.md, "VM 102 daily
+    - Each read's `max_exec_time` in `pg_stat_statements` (deploy-and-infra.md, "VM 102 daily
       reboot").
   - Locally: `services/scanner` `npm test` (`scan.test.mts`), and
     `tests/metrics-prewarm-postgres.test.mts` with `SCANNER_PREWARM_TEST_DATABASE_URL`.
-  - A web check proves none of it.
+  - The 3 s bound on a real service: start the local scanner (workers off) on a database with every
+    migration, hold `lock table public.scanner_session_bars in access exclusive mode` in another
+    session, and `POST /scan` with `strict` false and true. Expect about 3 s, stored prices and the
+    warning for `strict: false`, and a wait for the lock with overlaid prices for `strict: true`.
+  - A web check proves none of it: the app shows the service's warnings as they come.
 - `scanner-table-format`: Price, EPS dil TTM, Sector and Analyst rating cells print as
   TradingView's Stock Screener does.
 - `scanner-presets`: save and reopen a named screen; a saved condition the scanner cannot read

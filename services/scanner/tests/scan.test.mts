@@ -21,6 +21,7 @@ import {
   runScan,
   SCANNER_INACTIVE_AFTER_MS,
   SCANNER_STALLED_SESSION_MIN_ROWS,
+  SESSION_BAR_OVERLAY_LOADING_WARNING,
   ScannerPendingError,
   ScanUnavailableError,
   ScanValidationError,
@@ -546,6 +547,8 @@ test('indices take no session bar, and a failed bar read answers from the held r
     assert.equal(result.total, 2);
     assert.ok(result.rows.every((row) => row.price === 100));
     assert.ok(warnings.some((message) => message.includes('session-bar overlay read failed: bars down')));
+    // A failed read is not a loading one.
+    assert.ok(!result.warnings.includes(SESSION_BAR_OVERLAY_LOADING_WARNING));
   } finally {
     console.warn = warn;
   }
@@ -709,6 +712,80 @@ test('a failed refresh keeps the held bars and is logged once', async () => {
       assert.equal(overlayFailures(warnings), 2);
     });
   });
+});
+
+const nextTurn = () => new Promise((resolve) => setImmediate(resolve));
+
+test('a scan stops waiting for a slow first bar read after 3 s and says so; the read answers later scans', async (t) => {
+  state.baseRows = [baseRow('AAPL', { as_of: OVERLAY_FRIDAY }), baseRow('MSFT', { as_of: OVERLAY_FRIDAY })];
+  state.sessionBars = [overlayBar(110)];
+  const bars = controlledBarReads(state);
+  const scan = () => runScan(bars.db, query(), { ...OPTIONS, now: () => OVERLAY_NOW });
+  const aaplPrice = (result: Awaited<ReturnType<typeof runScan>>) =>
+    result.rows.find((row) => row.symbol === 'AAPL')!.price;
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const release = bars.hold();
+
+  let answered = false;
+  const first = scan().then((result) => {
+    answered = true;
+    return result;
+  });
+  // The wait's timer starts in the same turn as the read.
+  while (bars.started < 1) await nextTurn();
+  t.mock.timers.tick(2_999);
+  await nextTurn();
+  assert.equal(answered, false, 'the scan waits up to the bound');
+  t.mock.timers.tick(1);
+  const stored = await first;
+  assert.equal(aaplPrice(stored), 100, 'the stored row, not overlaid');
+  assert.ok(stored.warnings.includes(SESSION_BAR_OVERLAY_LOADING_WARNING));
+
+  // A scan while the read still runs joins it and waits the same bound.
+  let joined = false;
+  const second = scan().then((result) => {
+    joined = true;
+    return result;
+  });
+  for (let turn = 0; turn < 50 && !joined; turn += 1) {
+    t.mock.timers.tick(3_000);
+    await nextTurn();
+  }
+  const alsoStored = await second;
+  assert.equal(aaplPrice(alsoStored), 100);
+  assert.ok(alsoStored.warnings.includes(SESSION_BAR_OVERLAY_LOADING_WARNING));
+  assert.equal(bars.started, 1, 'one read, left running by the scans that stopped waiting');
+
+  release();
+  await bars.settled();
+  const overlaid = await scan();
+  assert.equal(aaplPrice(overlaid), 110);
+  assert.ok(!overlaid.warnings.includes(SESSION_BAR_OVERLAY_LOADING_WARNING));
+  assert.equal(bars.started, 1, 'the landed read is held');
+});
+
+test('a strict scan waits for the first bar read however long it takes', async (t) => {
+  state.baseRows = [baseRow('AAPL', { as_of: OVERLAY_FRIDAY }), baseRow('MSFT', { as_of: OVERLAY_FRIDAY })];
+  state.sessionBars = [overlayBar(110)];
+  const bars = controlledBarReads(state);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const release = bars.hold();
+
+  let answered = false;
+  const pending = runScan(bars.db, query(), { ...OPTIONS, now: () => OVERLAY_NOW, strict: true }).then(
+    (result) => {
+      answered = true;
+      return result;
+    },
+  );
+  while (bars.started < 1) await nextTurn();
+  t.mock.timers.tick(60_000);
+  for (let turn = 0; turn < 10; turn += 1) await nextTurn();
+  assert.equal(answered, false, 'still waiting for the read');
+  release();
+  const result = await pending;
+  assert.equal(result.rows.find((row) => row.symbol === 'AAPL')!.price, 110);
+  assert.ok(!result.warnings.includes(SESSION_BAR_OVERLAY_LOADING_WARNING));
 });
 
 test('paging bounds are enforced at the boundary', async () => {
@@ -1361,9 +1438,9 @@ const settle = async (done: () => boolean): Promise<void> => {
 };
 
 /**
- * `fakeDb` with the `scanner_metrics` warm-up's statements recorded in order among the snapshot
- * reads: `prewarm:<mode>` for a pass, `metrics` for a full metrics read. `failPrewarm` decides
- * which passes throw.
+ * `fakeDb` with the base-row warm-up's statements recorded in order among the snapshot reads:
+ * `prewarm:<mode>` for a pass, `identity` for an identity read, `metrics` for a full metrics read.
+ * `failPrewarm` decides which passes throw.
  */
 const recordingPrewarm = (failPrewarm: (mode: string) => Error | undefined = () => undefined) => {
   const base = fakeDb(state) as unknown as {
@@ -1374,13 +1451,14 @@ const recordingPrewarm = (failPrewarm: (mode: string) => Error | undefined = () 
     query: async (text: string, params?: unknown[]) => {
       const mode = text.match(/pg_prewarm\(relation, '(\w+)'\)/)?.[1];
       if (mode !== undefined) {
-        assert.match(text, /^set local statement_timeout = 120000;/, 'each pass is bounded');
+        assert.match(text, /^set local statement_timeout = 300000;/, 'each pass is bounded');
         statements.push(`prewarm:${mode}`);
         const failure = failPrewarm(mode);
         if (failure) throw failure;
         // pg's answer to a two-statement query: one result per statement.
         return [{ rows: [] }, { rows: [{ blocks: 86_831 }] }];
       }
+      if (text.includes('as metrics_count')) statements.push('identity');
       if (text.includes('metrics.values as metric_values') && params?.[3] === undefined) {
         statements.push('metrics');
       }
@@ -1404,7 +1482,7 @@ const withLogs = async (body: (logs: string[]) => Promise<void>): Promise<void> 
   }
 };
 
-test('the first read after a start warms scanner_metrics before it, once for both venues', async () => {
+test('the first scan after a start warms the base-row tables before its identity read, once for both venues', async () => {
   const { db, statements } = recordingPrewarm();
   await withLogs(async (logs) => {
     await runScan(db, query(), OPTIONS);
@@ -1413,14 +1491,22 @@ test('the first read after a start warms scanner_metrics before it, once for bot
     await runScan(db, query(), { ...OPTIONS, strict: true });
     assert.deepEqual(
       logs.filter((line) => line.includes('prewarm')).map((line) => line.replace(/\d+ ms$/, 'N ms')),
-      ['[scanner] scanner_metrics prewarm: 86831 blocks in N ms'],
+      ['[scanner] base-row prewarm: 86831 blocks in N ms'],
     );
   });
-  // A read with rows already held never waits on a warm-up; only the cold start does.
-  assert.deepEqual(statements, ['prewarm:prefetch', 'prewarm:buffer', 'metrics', 'metrics']);
+  // A scan with rows already held never waits on a warm-up; only the cold start does.
+  assert.deepEqual(statements, [
+    'prewarm:prefetch',
+    'prewarm:buffer',
+    'identity',
+    'metrics',
+    'identity',
+    'metrics',
+    'identity',
+  ]);
 });
 
-test('a failed warm-up is logged once and the cold read goes ahead', async () => {
+test('a failed warm-up is logged once and the cold reads go ahead', async () => {
   const { db, statements } = recordingPrewarm(
     () => new Error('function extensions.pg_prewarm(regclass, unknown) does not exist'),
   );
@@ -1431,15 +1517,22 @@ test('a failed warm-up is logged once and the cold read goes ahead', async () =>
     assert.deepEqual(
       warnings.map((line) => line.replace(/after \d+ ms/, 'after N ms')),
       [
-        '[scanner] scanner_metrics prewarm failed after N ms; reading cold: ' +
+        '[scanner] base-row prewarm failed after N ms; reading cold: ' +
           'function extensions.pg_prewarm(regclass, unknown) does not exist',
       ],
     );
   });
-  assert.deepEqual(statements, ['prewarm:prefetch', 'prewarm:buffer', 'metrics', 'metrics']);
+  assert.deepEqual(statements, [
+    'prewarm:prefetch',
+    'prewarm:buffer',
+    'identity',
+    'metrics',
+    'identity',
+    'metrics',
+  ]);
 });
 
-test('a build that refuses prefetch still warms scanner_metrics into shared buffers', async () => {
+test('a build that refuses prefetch still warms the base-row tables into shared buffers', async () => {
   const { db, statements } = recordingPrewarm((mode) =>
     mode === 'prefetch' ? new Error('prefetch is not supported by this build') : undefined,
   );
@@ -1447,7 +1540,7 @@ test('a build that refuses prefetch still warms scanner_metrics into shared buff
     await runScan(db, query(), OPTIONS);
     assert.deepEqual(warnings, []);
   });
-  assert.deepEqual(statements, ['prewarm:prefetch', 'prewarm:buffer', 'metrics']);
+  assert.deepEqual(statements, ['prewarm:prefetch', 'prewarm:buffer', 'identity', 'metrics']);
 });
 
 test('by source: a fundamentals read for an older stamp is waited out, never shared', { timeout: 5_000 }, async () => {
@@ -3207,6 +3300,10 @@ test(
     const rejection = assert.rejects(abandoned, (error) => error === reason);
     const remaining = runScan(db, query(), OPTIONS);
     try {
+      // The first scan after a start warms the base-row tables before its identity read.
+      for (let turn = 0; turn < 50 && state.watermarkReads === 0; turn += 1) {
+        await new Promise((resolve) => setImmediate(resolve));
+      }
       controller.abort(reason);
       await rejection;
       assert.equal(

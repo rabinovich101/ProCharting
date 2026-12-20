@@ -82,7 +82,7 @@ import {
   loadScannerMetricsRows,
   loadScannerTechnicals,
   MISSING_SNAPSHOTS_SQL,
-  prewarmScannerMetrics,
+  prewarmBaseRowRelations,
   sessionBarOverlayInputsOf,
   type DirectoryBaseRow,
   type FundamentalsBaseRow,
@@ -248,32 +248,33 @@ const BASE_ROWS_MAX_STALE_MS = 60_000;
 const inFlightBaseRows = new Map<string, Promise<BaseRowsCacheEntry>>();
 
 /**
- * How long each pass of the `scanner_metrics` warm-up may run. Past it, the cold read goes ahead with
- * whatever is cached. On 2026-12-16 the three relations held 680 MB, and the data disk read 55 MB/s
- * sequentially an hour after the reboot.
+ * How long each pass of the base-row warm-up may run. Past it, the reads go ahead with whatever is
+ * cached. On 2026-12-19 the three tables held about 1.2 GB, and after that morning's reboot the
+ * busy data disk delivered the 708 MB of `scanner_metrics` alone in 70 s.
  */
-const METRICS_PREWARM_TIMEOUT_MS = 120_000;
+const BASE_ROWS_PREWARM_TIMEOUT_MS = 300_000;
 /** The warm-up of this process: one, shared by every cold base-row read. It never rejects. */
-let metricsPrewarm: Promise<void> | null = null;
+let baseRowsPrewarm: Promise<void> | null = null;
 
 /**
- * The first base-row read after a start waits for this (`prewarmScannerMetrics`). A failure is
- * logged, and the read then goes ahead cold, as it did before the warm-up existed.
+ * The first scan after a start waits for this (`prewarmBaseRowRelations`) before its identity
+ * read. A failure is logged, and the reads then go ahead cold, as they did before the warm-up
+ * existed.
  */
-const prewarmMetricsOnce = (db: DbQueryExecutor): Promise<void> => {
-  metricsPrewarm ??= (async () => {
+const prewarmBaseRowsOnce = (db: DbQueryExecutor): Promise<void> => {
+  baseRowsPrewarm ??= (async () => {
     const startedAt = Date.now();
     try {
-      const blocks = await prewarmScannerMetrics(db, METRICS_PREWARM_TIMEOUT_MS);
-      console.log(`[scanner] scanner_metrics prewarm: ${blocks} blocks in ${Date.now() - startedAt} ms`);
+      const blocks = await prewarmBaseRowRelations(db, BASE_ROWS_PREWARM_TIMEOUT_MS);
+      console.log(`[scanner] base-row prewarm: ${blocks} blocks in ${Date.now() - startedAt} ms`);
     } catch (error) {
       console.warn(
-        `[scanner] scanner_metrics prewarm failed after ${Date.now() - startedAt} ms; reading cold: ` +
+        `[scanner] base-row prewarm failed after ${Date.now() - startedAt} ms; reading cold: ` +
           (error instanceof Error ? error.message : String(error)),
       );
     }
   })();
-  return metricsPrewarm;
+  return baseRowsPrewarm;
 };
 /** Share the identity read too: a scan burst must not fill the API pool before row-read deduplication. */
 const inFlightWatermarks = new Map<string, Promise<SnapshotWatermark>>();
@@ -780,8 +781,6 @@ const refreshBaseRows = (
   if (existing) return existing;
   let shadowDue = false;
   const work = (async (): Promise<BaseRowsCacheEntry> => {
-    // Nothing held: the first read after a start, the one every scan waits for.
-    if (!cached) await prewarmMetricsOnce(db);
     if (config.baseRowsBySource) {
       const refreshed = await refreshBaseRowsBySource(db, venue, current, cached);
       shadowDue = refreshed.fundamentalsRead && baseRowsShadowDue();
@@ -843,6 +842,9 @@ export const loadBaseRowsCached = async (
   const key = `${venue}|${SCANNER_ALGO_VERSION}`;
   const interval = SCANNER_TIMEFRAME_TO_INTERVAL['1D'] ?? '1d';
   signal?.throwIfAborted();
+  // Nothing held: the first scan after a start, the one every scan waits for. The identity read
+  // below reads `scanner_metrics` indexes and heap, so the warm-up goes before it.
+  if (!baseRowsCache.has(key)) await waitUnlessAborted(prewarmBaseRowsOnce(db), signal);
   let watermarkRead = inFlightWatermarks.get(key);
   if (!watermarkRead) {
     watermarkRead = readWatermark(db, venue, interval);
@@ -895,6 +897,16 @@ const SESSION_BAR_OVERLAY_MAX_AGE_MS = 15_000;
  * failing or hanging) a scan waits for the read, as the first scan after a start does.
  */
 const SESSION_BAR_OVERLAY_STALE_LIMIT_MS = 60_000;
+/**
+ * How long an interactive scan waits for the first bar read after a start. Warm, the read took
+ * about 0.8 s on production (2026-12-11). Cold, after the 2026-12-19 reboot, it took 424 s: two
+ * `market_candles` index probes per bar on a saturated disk, while every scan waited. Past this
+ * wait the scan answers from the stored rows, as after a failed read, and says so. The read runs
+ * on and answers the scans after it lands. A strict scan (an export, the MCP) waits for it.
+ */
+const SESSION_BAR_OVERLAY_FIRST_READ_WAIT_MS = 3_000;
+export const SESSION_BAR_OVERLAY_LOADING_WARNING =
+  'Session prices are still loading, so some prices, changes and volumes may be out of date.';
 
 interface FoldingBars {
   readAt: number;
@@ -938,7 +950,8 @@ const readFoldingBars = (db: Db, now: number): Promise<FoldingBars> => {
 /**
  * The folding bars a scan overlays. A read under `SESSION_BAR_OVERLAY_MAX_AGE_MS` old answers as
  * is; an older one under `SESSION_BAR_OVERLAY_STALE_LIMIT_MS` answers at once while one shared
- * refresh runs behind it. With nothing held, or a held read past the limit, the scan waits.
+ * refresh runs behind it. With nothing held, or a held read past the limit, the scan waits:
+ * `overlaySessionBars` bounds an interactive scan's wait for the first read.
  */
 const loadFoldingBars = (db: Db, now: number): Promise<FoldingBars> => {
   const held = heldFoldingBars;
@@ -948,30 +961,56 @@ const loadFoldingBars = (db: Db, now: number): Promise<FoldingBars> => {
   return held && age < SESSION_BAR_OVERLAY_STALE_LIMIT_MS ? Promise.resolve(held) : read;
 };
 
+/** `work`'s value, or null when it has not settled within `ms`. A rejection within `ms` rejects. */
+const waitAtMost = <T>(work: Promise<T>, ms: number): Promise<T | null> =>
+  new Promise<T | null>((resolve, reject) => {
+    const timer = setTimeout(() => resolve(null), ms);
+    work.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+
 /**
  * The base rows a scan answers from: for `stocks`, the held rows with their folding session bars
  * laid over them, and the newest `asOf` among them. A failed bar read the scan waited on answers
- * from the held rows (`readFoldingBars` logs it), as a scan did before the overlay existed.
+ * from the held rows (`readFoldingBars` logs it), as a scan did before the overlay existed. So does
+ * an interactive scan whose wait for the first bar read after a start runs out
+ * (`SESSION_BAR_OVERLAY_FIRST_READ_WAIT_MS`); `barsLoading` reports that.
  */
 const overlaySessionBars = async (
   db: Db,
   venue: Venue,
   entry: BaseRowsCacheEntry,
   now: number,
+  strict: boolean,
   signal?: AbortSignal,
-): Promise<{ rows: readonly ScannerRow[]; asOf: number | null }> => {
-  if (venue !== 'stocks' || !config.sessionBarOverlayEnabled) {
-    return { rows: entry.rows, asOf: entry.asOf };
-  }
-  let bars: FoldingBars;
+): Promise<{ rows: readonly ScannerRow[]; asOf: number | null; barsLoading: boolean }> => {
+  const fromStoredRows = { rows: entry.rows, asOf: entry.asOf, barsLoading: false };
+  if (venue !== 'stocks' || !config.sessionBarOverlayEnabled) return fromStoredRows;
+  const nothingHeld = heldFoldingBars === null;
+  let bars: FoldingBars | null;
   try {
-    bars = await waitUnlessAborted(loadFoldingBars(db, now), signal);
+    const read = loadFoldingBars(db, now);
+    bars = await waitUnlessAborted(
+      nothingHeld && !strict ? waitAtMost(read, SESSION_BAR_OVERLAY_FIRST_READ_WAIT_MS) : read,
+      signal,
+    );
   } catch {
     signal?.throwIfAborted();
-    return { rows: entry.rows, asOf: entry.asOf };
+    return fromStoredRows;
   }
+  if (bars === null) return { ...fromStoredRows, barsLoading: true };
   const held = overlaidBaseRows;
-  if (held && held.entry === entry && held.bars === bars) return held;
+  if (held && held.entry === entry && held.bars === bars) {
+    return { rows: held.rows, asOf: held.asOf, barsLoading: false };
+  }
   let asOf: number | null = entry.asOf;
   const rows = entry.rows.map((row) => {
     const bar = bars.bySymbol.get(row.symbol);
@@ -980,7 +1019,7 @@ const overlaySessionBars = async (
     return overlaid;
   });
   overlaidBaseRows = { entry, bars, rows, asOf };
-  return overlaidBaseRows;
+  return { rows, asOf, barsLoading: false };
 };
 
 /** Only for tests and for a deliberate operator reset; a scan never needs to clear its own cache. */
@@ -991,7 +1030,7 @@ export const clearScannerRowCache = (): void => {
   baseRowsCache.clear();
   inFlightBaseRows.clear();
   inFlightWatermarks.clear();
-  metricsPrewarm = null;
+  baseRowsPrewarm = null;
   clearSourceRevisionShadow();
   clearSourceCaches();
   fundamentalsReadsSinceShadow = 0;
@@ -1536,7 +1575,15 @@ export const runScan = async (
       'The scanner snapshot is empty. The market-data lake has no settled candles for this venue yet.',
     );
   }
-  const overlay = await overlaySessionBars(db, options.venue, base, scanTime, signal);
+  const overlay = await overlaySessionBars(
+    db,
+    options.venue,
+    base,
+    scanTime,
+    options.strict === true,
+    signal,
+  );
+  if (overlay.barsLoading) warnings.push(SESSION_BAR_OVERLAY_LOADING_WARNING);
   const activeRows = withoutInactiveListings(overlay.rows, scanTime);
 
   // Completeness belongs to this exact row set. A newer queue count must not mark cached rows

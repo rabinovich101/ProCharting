@@ -663,18 +663,33 @@ needs production access or a live session to confirm.
   2026-12-16: the query ran after that morning's reboot. The slowest read was the cold full
   `scanner_metrics` read, 875 s; the warm-up in front of it is migration 064. Source: GitHub failure
   emails (2026-12-16).
-- [ ] Check the first reboot after the scanner warm-up deploys (2026-12-17 06:00 UTC if it merges
+- [x] Check the first reboot after the scanner warm-up deploys (2026-12-17 06:00 UTC if it merges
   on 2026-12-16):
   - the health API's `[scanner] scanner_metrics prewarm:` line, with its block count and time;
   - the full metrics read's `max_exec_time` in `pg_stat_statements`;
   - the Scanner availability runs from 06:03 to 06:28 UTC.
   Then tick the matching item in "GitHub failure emails" below. Source: GitHub failure emails
   (2026-12-16).
+  Checked on the 2026-12-19 reboot: `90623 blocks in 70152 ms`, and the full metrics read no
+  longer appears above 3 s. Scans still failed until about 06:20: the identity, fundamentals and
+  session-bar reads (52 s, 177 s, 424 s). Fixed in "Scanner: the rest of the cold start after the
+  daily reboot (2026-12-19)". Source: that entry.
+- [ ] Check the 2026-12-20 06:00 UTC reboot (the first with the 2026-12-19 fix deployed):
+  - the health API's `[scanner] base-row prewarm:` line: about 150,000 blocks, about 2 min;
+  - in `pg_stat_statements`, no identity, fundamentals or full metrics read above a few seconds;
+    the session-bar read may still be minutes long, but no scan waits on it;
+  - Scanner availability: the 06:03 run may fail (the VM is rebooting); #636 should close by
+    about 06:13, not 06:18-06:28 as on 2026-12-13 to 2026-12-19.
+  Source: Scanner: the rest of the cold start after the daily reboot (2026-12-19).
 - [ ] `scanner_fundamentals` is re-bloated: 394 MB of heap for 13,335 rows on 2026-12-16, against
   38.7 MB after the 2026-10-05 reclaim. Its cold read took 68 s after that morning's reboot. The
   daily crash restarts reset autovacuum's counters, which may be why it is not kept down. The
   reclaim needs the owner's approval (docs/runbooks/scanner-fundamentals-bloat-reclaim.md). Source:
   GitHub failure emails (2026-12-16).
+  2026-12-19: still 394 MB (50,475 blocks for 13,369 rows); its cold read took 177 s after that
+  morning's reboot. The warm-up now reads it (about a third of its 1.2 GB), so a reclaim would also
+  shorten the warm-up. Source: Scanner: the rest of the cold start after the daily reboot
+  (2026-12-19).
 - [x] The stale-series sweep on the scanner's lock session runs 25-60 min and inserts nothing, and
   `stop()` cannot cancel worker activation, so a deploy can SIGKILL a leader mid-sweep. Source: same
   entry, old log L16975-16976. Done 2026-11-16: the sweep reads `market_series_revisions` (58 ms on
@@ -905,6 +920,13 @@ needs production access or a live session to confirm.
   checkpoint, and the `db` recreate. The stop was clean and the statistics were kept
   (docs/runbooks/postgres-stop-grace-period.md). Close this after the 2026-12-17 06:00 UTC
   reboot shows no kill line.
+  2026-12-19: not closed. Docker still killed `supabase-db` at 75 s on 12-17 and 12-19 ("failed to
+  exit within 1m15s of signal 2"), and Postgres crash-recovered until 06:06 on 12-19. On 12-18 it
+  stopped cleanly (the Docker stop took 33 s). The shutdown checkpoint's length is not logged
+  (`log_min_messages` is `fatal`). Options for the owner: a longer grace period, which needs
+  docker.service's `TimeoutStopSec` (90 s) raised as root, or a `CHECKPOINT` a few minutes before
+  08:00 so the shutdown has less to write. Source: Scanner: the rest of the cold start after the
+  daily reboot (2026-12-19).
 - [ ] `scanner-availability.yml` (`3-58/5`) got 3 scheduled runs in 12 h (2026-10-05 19:00Z to
   2026-10-06 07:00Z) and missed the 05:00-05:39Z outage. On 2026-10-19 its 05:12Z run reopened
   #636, which stayed open until the 10:45Z run although scans recovered at about 05:28Z.
@@ -23439,8 +23461,9 @@ The owner got failure emails from GitHub: find what goes wrong, plan, fix.
 - [x] PR merged after 07:30 UTC and deployed (#823, merged 07:41, deployed 08:02).
   - Production logged `scanner_metrics prewarm: 86831 blocks in 2245 ms` at 07:48.
   - After the 09:21 `db` recreate it logged `86831 blocks in 951 ms`.
-- [ ] The next reboot shows the warm-up working (Open items, "Check the first reboot after the
-  scanner warm-up deploys")
+- [x] The next reboot shows the warm-up working (Open items, "Check the first reboot after the
+  scanner warm-up deploys"). 2026-12-19: it did, and three more cold reads remained ("Scanner:
+  the rest of the cold start after the daily reboot (2026-12-19)").
 
 ## Review
 - **Cause of the ProCharting emails.** Every scan waited on the scanner's first full read of
@@ -23510,6 +23533,7 @@ asked at each step.
   - no kill line;
   - no "Hot standby mode is disabled";
   - `stats_reset` unchanged.
+  Checked 2026-12-19: killed at 75 s on 12-17 and 12-19, clean on 12-18 (Open items).
 
 ## Review
 - Only the VM's runtime compose file changed; the repo has only these notes.
@@ -23570,3 +23594,90 @@ session's, not the owner's.
 - The real-page run used a local scanner service whose directory worker read TradingView live.
   Its prices were synthetic; only the listing data was real.
 
+
+# Scanner: the rest of the cold start after the daily reboot (2026-12-19)
+
+## Ask
+The owner asked to check the open GitHub issue and solve it. No issue was open: #636 "[Scanner]
+Public stock scan unavailable or slow" reopens at 06:03-06:04 UTC and closes at 06:18-06:28 every
+morning since 2026-12-13, including after #823's warm-up and the 75 s stop grace period.
+
+## Findings
+- 2026-12-19 (VM 102 reboot at 06:00:01): Docker killed `supabase-db` at 75 s, Postgres
+  crash-recovered until 06:06:22, and the 06:03 run got three 503s. From 06:07 to 06:19:43 every
+  scan was abandoned (about 10 s for the observability probe, 20 s for the monitor). The 06:23 run
+  passed and closed #636.
+- `pg_stat_statements` (empty from the 06:03:17 crash restart), one cold call each, in the order
+  the first scan runs them:
+  - identity read (`readWatermark`): 52 s, before the warm-up;
+  - warm-up of `scanner_metrics`: `90623 blocks in 70152 ms` (708 MB);
+  - full metrics read: no longer above 3 s, so #823 worked for it;
+  - fundamentals read (`loadScannerFundamentalsRows`): 177 s, 46,187 blocks of a 394 MB heap;
+  - session-bar overlay read (`selectFoldingSessionBars`): 424 s. Two index probes per bar into
+    the 7.1 GB `market_candles` primary key, which no warm-up can hold. Every stocks scan waited
+    for it, because nothing was held.
+- Their sum from the first scan at 06:07:03 lands at about 06:19:30, the end of the window.
+- 2026-12-18 shut Postgres down cleanly (no kill line) and the window was the same (06:04-06:18),
+  so the stop grace period alone does not shorten it.
+- Background I/O in the same window, all cold too: the session-bar pacer's enqueue (684 s), the
+  fundamentals upsert (305 s), the symbol directory refresh (124 s and 106 s), market-data and
+  data-quality reads. Left as is.
+- The 2026-12-18 19:08 failed run was GitHub answering 503 to the monitor's issue listing, not
+  the scanner.
+
+## Checklist
+- [x] Read #636's timeline, the failed runs and the scanner, Postgres and Docker logs on VM 102
+- [x] Name the cold reads with `pg_stat_statements`, relation sizes and `EXPLAIN` (read-only)
+- [x] Warm-up: `prewarmBaseRowRelations` reads `scanner_metrics`, `scanner_fundamentals` and
+  `symbol_directory` (heap, TOAST, TOAST index, indexes); 300 s per pass; log line
+  `[scanner] base-row prewarm:`
+- [x] The first scan waits for the warm-up before its identity read
+- [x] The overlay: an interactive scan waits at most 3 s for the first session-bar read, then
+  answers from the stored rows with "Session prices are still loading, so some prices, changes
+  and volumes may be out of date."; strict scans still wait
+- [x] Tests: `scan.test.mts` (order, the 3 s bound, strict wait, a failed read is not "loading"),
+  `metrics-prewarm-postgres.test.mts` on all three tables, a local scanner with the session-bar
+  table locked
+- [x] Docs: `scanner-engine.md`, `deploy-and-infra.md` ("VM 102 daily reboot"), `ARCHITECTURE.md`,
+  the verify skill's scanner feature map and index
+- [ ] Owner: the stop grace period still ends in a kill on some mornings (Open items)
+- [ ] The 2026-12-20 reboot (Open items)
+
+## Review
+- **Cause.** Every scan after the reboot waited on three more cold reads in a row: the identity
+  read, the fundamentals read and the session-bar overlay read. #823's warm-up covered only
+  `scanner_metrics`, and the overlay waited with nothing to fall back on.
+- **Fix** (`services/scanner/src/rows.ts`, `scan.ts`).
+  - The warm-up covers the three tables the first scan reads whole, and runs before the identity
+    read. A missing table fails the `regclass[]` cast, so a rename cannot drop a table silently.
+  - The pass timeout went from 120 s to 300 s: the busy disk delivered 708 MB in 70 s, and the
+    three tables are about 1.2 GB.
+  - The first session-bar read after a start bounds an interactive scan's wait to 3 s. A warm read
+    takes about 0.8 s, so a deploy restart keeps the overlay. A cold one answers from the stored
+    rows with a warning, as a failed read already did, and the read runs on for later scans. A
+    held read past 60 s still makes scans wait, unchanged.
+  - The session-bar table stays out of the warm-up: its read is off the first scan's path now, and
+    its probes into `market_candles` cannot be warmed.
+- **Verification.**
+  - `services/scanner` `npm test`: 1,080 tests, 1,043 pass, 37 skipped (Postgres suites without a
+    URL). With every Postgres suite enabled on a throwaway PostgreSQL 15.18: 1,251 tests, 1,249
+    pass, 2 skipped.
+  - `metrics-prewarm-postgres.test.mts` passes twice in a row as a non-superuser owner. It checks
+    the block count of all three tables, their TOAST tables and indexes, and that a renamed table
+    fails the warm-up.
+  - Three existing tests changed with the behavior: the warm-up's statement order and log line;
+    the cancelled-identity-read test now aborts once that read has started; one server test skips
+    the warm-up's failure line on a database that fails every query.
+  - A local scanner process on every migration, 300 stocks with folding bars, and
+    `scanner_session_bars` locked for 40 s: two interactive scans answered 200 in 3.1 s and 3.0 s
+    at the stored price with the warning; a strict scan waited 35.8 s and answered overlaid; the
+    scan after the lock ended answered in 48 ms, overlaid, with no warning. It logged
+    `base-row prewarm: 48 blocks in 24 ms`.
+  - No browser check. The app's `/api/scanner` needs `SCANNER_URL`, the existing launch config
+    does not set it, and an edit to `.claude/launch.json` was refused before. The app passes the
+    service's warnings through unchanged (`ScannerNotices`).
+- **Expected.** Scans answer about two minutes after Postgres accepts connections. The 06:03 run
+  can still fail while the VM reboots, so #636 should still reopen once a morning and close by
+  about 06:13.
+- **Not done.** The monitor still alerts on the planned reboot. Whether to skip or debounce it in
+  the reboot window is the owner's call.
