@@ -12,6 +12,7 @@ const DISPATCH_INCIDENT_TITLE =
   '[Scanner] Five-minute checks stopped: VM 104 dispatch is not running';
 // procharts-ci-scanner-dispatch.timer dispatches every five minutes; four missed ticks is dead.
 const DISPATCH_MAX_AGE_MS = 20 * 60_000;
+const GITHUB_READ_RETRY_DELAY_MS = 5_000;
 
 // VM 102 reboots at 08:00 Asia/Jerusalem from root's crontab (deploy-and-infra.md, "VM 102 daily
 // reboot"). A check that fails before 08:12 local is that reboot: it opens no incident and passes
@@ -112,9 +113,9 @@ export async function checkScannerAvailability({
   return { healthy: false, attempts };
 }
 
-function createGitHubClient({ repository, token, fetchImpl = fetch }) {
-  return async (method, path, body) => {
-    const response = await fetchImpl(`https://api.github.com/repos/${repository}${path}`, {
+export function createGitHubClient({ repository, token, fetchImpl = fetch, wait = delay }) {
+  const send = (method, path, body) =>
+    fetchImpl(`https://api.github.com/repos/${repository}${path}`, {
       method,
       headers: {
         Authorization: `Bearer ${token}`,
@@ -127,6 +128,15 @@ function createGitHubClient({ repository, token, fetchImpl = fetch }) {
       signal: AbortSignal.timeout(10_000),
       redirect: 'error',
     });
+  return async (method, path, body) => {
+    let response = await send(method, path, body);
+    // A read is retried once after a 5xx (GitHub answered one 503 on 2026-12-18). A write is
+    // never repeated: its first attempt may have been applied.
+    if (method === 'GET' && response.status >= 500) {
+      await response.body?.cancel();
+      await wait(GITHUB_READ_RETRY_DELAY_MS);
+      response = await send(method, path, body);
+    }
     if (!response.ok) {
       await response.body?.cancel();
       throw new Error(`GitHub ${method} ${path.split('?')[0]} failed: HTTP ${response.status}`);
@@ -312,7 +322,7 @@ export async function runScannerMonitor({
   if (assignee && !/^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(assignee)) {
     throw new Error('SCANNER_MONITOR_ASSIGNEE must be a GitHub username.');
   }
-  const github = createGitHubClient({ repository, token, fetchImpl });
+  const github = createGitHubClient({ repository, token, fetchImpl, wait });
   const incident = await findScannerIncident(github);
   const result = await checkScannerAvailability({
     needsRecovery: incident?.state === 'open',

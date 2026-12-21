@@ -8,6 +8,7 @@ import {
   DISPATCH_INCIDENT_MARKER,
   INCIDENT_MARKER,
   checkScannerAvailability,
+  createGitHubClient,
   findLatestDispatch,
   findScannerIncident,
   isInPlannedRebootWindow,
@@ -571,4 +572,49 @@ test('a scheduled run in the planned reboot window still checks the dispatch', a
   });
   assert.equal(result.plannedReboot, true);
   assert.deepEqual([result.dispatch.healthy, result.dispatch.action], [true, 'none']);
+});
+
+/** A GitHub client whose responses come from `statuses`, in order, recording calls and waits. */
+function githubClientAnswering(statuses) {
+  const calls = [];
+  const waits = [];
+  const github = createGitHubClient({
+    repository: 'owner/repository',
+    token: 'test-token',
+    fetchImpl: async (url, init) => {
+      calls.push(`${init.method} ${url.replace('https://api.github.com/repos/owner/repository', '')}`);
+      const status = statuses.shift();
+      return new Response(status === 200 ? '[]' : 'unavailable', { status });
+    },
+    wait: async (duration) => waits.push(duration),
+  });
+  return { github, calls, waits };
+}
+
+test('a GitHub read is retried once after a 5xx, then fails with the same error', async () => {
+  const recovered = githubClientAnswering([503, 200]);
+  assert.deepEqual(await recovered.github('GET', '/issues?state=all&page=1'), []);
+  assert.deepEqual(recovered.calls, ['GET /issues?state=all&page=1', 'GET /issues?state=all&page=1']);
+  assert.deepEqual(recovered.waits, [5_000]);
+
+  const failed = githubClientAnswering([503, 502]);
+  await assert.rejects(failed.github('GET', '/issues?state=all&page=1'), {
+    message: 'GitHub GET /issues failed: HTTP 502',
+  });
+  assert.equal(failed.calls.length, 2);
+});
+
+test('a GitHub 4xx read and every failed write are not retried', async () => {
+  for (const [method, status] of [
+    ['GET', 404],
+    ['POST', 503],
+    ['PATCH', 502],
+  ]) {
+    const client = githubClientAnswering([status, 200]);
+    await assert.rejects(client.github(method, '/issues/7', method === 'GET' ? undefined : {}), {
+      message: `GitHub ${method} /issues/7 failed: HTTP ${status}`,
+    });
+    assert.equal(client.calls.length, 1, `${method} ${status}`);
+    assert.deepEqual(client.waits, []);
+  }
 });

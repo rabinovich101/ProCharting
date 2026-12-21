@@ -259,7 +259,9 @@ assigns the repository owner, or `SCANNER_MONITOR_ASSIGNEE` when configured. Git
 notification preferences determine email delivery. An open incident needs two
 consecutive healthy probes to close; recurrence reopens the same issue. Unchanged
 failures do not add comments. A marker and direct paginated issue listing reconcile
-an uncertain create response without blindly retrying it.
+an uncertain create response without blindly retrying it. A GitHub read that answers 5xx
+is retried once after 5 s; a write is never repeated. On 2026-12-18 at 19:08 UTC a run
+failed on one 503 from the issue listing.
 
 VM 102 reboots at 08:00 Asia/Jerusalem every day ([VM 102 daily reboot](#vm-102-daily-reboot)),
 and the first run after that fails while the VM restarts. A check that fails from 08:00 to 08:12
