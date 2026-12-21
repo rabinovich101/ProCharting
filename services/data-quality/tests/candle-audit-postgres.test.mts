@@ -21,6 +21,13 @@ import {
 } from '../src/db.ts';
 import { auditLakeConsistency, type SipDailySession } from '../src/lake-consistency.ts';
 import {
+  buildStoredBasisIssue,
+  requestHistoryRebase,
+  selectStoredBasisState,
+  STORED_BASIS_MISMATCH,
+  storedBasisIssueKey,
+} from '../src/stored-basis.ts';
+import {
   updateIngestionState,
   upsertCandlesDetailed,
   wasWindowFetchedRecently,
@@ -1848,6 +1855,130 @@ test(
           const resumed = await sweep(cursor!);
           assert.equal(resumed.series, 5);
           assert.equal(await selectMaintenanceCursor(db, 'lake-consistency'), null);
+        },
+      );
+
+      await context.test(
+        'a stored-basis rebase restarts the walks no worker holds, and the state follows the daily one',
+        async () => {
+          await db.query(`delete from public.data_quality_jobs where symbol in ('BASIS', 'OTHER')`);
+          await db.query(
+            `insert into public.data_quality_jobs
+               (venue, symbol, interval, mode, cursor, attempts, next_check_at, checked_at, status,
+                lease_token, locked_until)
+             values
+               ('stocks', 'BASIS', '1d', 'history', 1700000000000, 4, now() + interval '1 day',
+                now() - interval '1 hour', 'unresolved', null, null),
+               ('stocks', 'BASIS', '1w', 'history', 1600000000000, 0, now() + interval '1 day',
+                now() - interval '1 hour', 'healthy', null, null),
+               ('stocks', 'BASIS', '1M', 'history', null, 0, now() + interval '1 day',
+                now() - interval '1 hour', 'healthy', null, now() - interval '1 minute'),
+               ('stocks', 'BASIS', '1h', 'history', 1690000000000, 2, now() + interval '1 day',
+                now() - interval '1 hour', 'healthy', null, null),
+               ('stocks_extended', 'BASIS', '5m', 'history', 1690000000000, 0,
+                now() + interval '1 day', now() - interval '1 hour', 'healthy', null, null),
+               ('stocks', 'BASIS', '4h', 'history', 1680000000000, 1, now() + interval '1 day',
+                now() - interval '1 hour', 'healthy', gen_random_uuid(), now() + interval '1 minute'),
+               ('stocks', 'BASIS', '1d', 'tail', 1500000000000, 3, now() + interval '1 day',
+                now() - interval '1 hour', 'healthy', null, null),
+               ('stocks', 'OTHER', '1d', 'history', 1700000000000, 4, now() + interval '1 day',
+                now() - interval '1 hour', 'healthy', null, null)`,
+          );
+          const jobs = async () =>
+            (
+              await db.query(
+                `select venue || ':' || symbol || ':' || interval || ':' || mode as job, cursor,
+                        attempts, next_check_at <= now() as due,
+                        coalesce(priority_until > now() + interval '1 day', false) as prioritized
+                   from public.data_quality_jobs where symbol in ('BASIS', 'OTHER')
+                  order by 1`,
+              )
+            ).rows;
+          const untouched = { due: false, prioritized: false };
+          const restarted = { cursor: null, attempts: 0, due: true };
+
+          assert.equal(await selectStoredBasisState(db, 'BASIS'), null);
+          const rebase = await requestHistoryRebase(db, 'BASIS');
+          assert.equal(rebase.restarted, 5);
+          const databaseNow = Number(
+            (await db.query(`select floor(extract(epoch from now()) * 1000)::bigint as now`))
+              .rows[0].now,
+          );
+          assert.ok(
+            rebase.requestedAt! <= databaseNow && rebase.requestedAt! > databaseNow - 5_000,
+          );
+          assert.deepEqual(await jobs(), [
+            // Daily, weekly and monthly walks take the history lane's priority; an expired lease
+            // (1M) does not hold a job.
+            { job: 'stocks:BASIS:1M:history', ...restarted, prioritized: true },
+            { job: 'stocks:BASIS:1d:history', ...restarted, prioritized: true },
+            { job: 'stocks:BASIS:1d:tail', cursor: 1500000000000, attempts: 3, ...untouched },
+            { job: 'stocks:BASIS:1h:history', ...restarted, prioritized: false },
+            { job: 'stocks:BASIS:1w:history', ...restarted, prioritized: true },
+            // A worker holds this one.
+            { job: 'stocks:BASIS:4h:history', cursor: 1680000000000, attempts: 1, ...untouched },
+            { job: 'stocks:OTHER:1d:history', cursor: 1700000000000, attempts: 4, ...untouched },
+            { job: 'stocks_extended:BASIS:5m:history', ...restarted, prioritized: false },
+          ]);
+
+          // The state: the issue's recorded sessions and request time, beside the daily walk.
+          const session = Date.parse('2026-02-02T14:30:00Z');
+          const sample = {
+            time: session,
+            verdict: 'off' as const,
+            storedClose: 10,
+            providerClose: 5,
+          };
+          await saveQualityIssue(
+            db,
+            'candles',
+            buildStoredBasisIssue('BASIS', STORED_BASIS_MISMATCH, [sample], rebase.requestedAt, 5),
+          );
+          const state = async () => selectStoredBasisState(db, 'BASIS');
+          assert.deepEqual(await state(), {
+            status: 'open',
+            kind: STORED_BASIS_MISMATCH,
+            sessions: [session],
+            rebaseRequestedAt: rebase.requestedAt,
+            // The walk has not stepped since the restart.
+            walkCycleCompleted: false,
+          });
+          const walk = (cursor: number | null, status: string) =>
+            db.query(
+              `update public.data_quality_jobs
+                  set cursor = $1, status = $2, checked_at = now() + interval '1 second'
+                where venue = 'stocks' and symbol = 'BASIS' and interval = '1d' and mode = 'history'`,
+              [cursor, status],
+            );
+          await walk(1650000000000, 'repaired');
+          assert.equal((await state())!.walkCycleCompleted, false, 'mid-walk');
+          await walk(null, 'unavailable');
+          assert.equal((await state())!.walkCycleCompleted, false, 'the first window failed');
+          await walk(null, 'repaired');
+          assert.equal((await state())!.walkCycleCompleted, true);
+
+          // A closed issue keeps its request time, which bounds the next restart.
+          await resolveQualityIssues(db, [storedBasisIssueKey('BASIS')]);
+          const closed = await state();
+          assert.equal(closed!.status, 'resolved');
+          assert.equal(closed!.rebaseRequestedAt, rebase.requestedAt);
+
+          // A worker holds the daily walk: the others restart and no request time is returned.
+          await db.query(
+            `update public.data_quality_jobs
+                set lease_token = gen_random_uuid(), locked_until = now() + interval '1 minute'
+              where venue = 'stocks' and symbol = 'BASIS' and interval = '1d' and mode = 'history'`,
+          );
+          assert.deepEqual(await requestHistoryRebase(db, 'BASIS'), {
+            restarted: 4,
+            requestedAt: null,
+          });
+          // A stock with no daily walk and no issue.
+          assert.equal(await selectStoredBasisState(db, 'NOSUCH'), null);
+          assert.deepEqual(await requestHistoryRebase(db, 'NOSUCH'), {
+            restarted: 0,
+            requestedAt: null,
+          });
         },
       );
     } finally {

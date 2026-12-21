@@ -113,6 +113,27 @@ export const config = {
   historySweepSloMs: integer('DATA_QUALITY_HISTORY_SWEEP_SLO_MS', 7 * 86_400_000, 30 * 86_400_000),
   /** Cadence of the provider-free cross-interval check of every stock series (lake-consistency.ts). */
   consistencyAuditMs: integer('DATA_QUALITY_CONSISTENCY_AUDIT_MS', 86_400_000, 604_800_000),
+  /** `0` turns the stored-basis probe off (stored-basis.ts). */
+  basisProbeEnabled: process.env.DATA_QUALITY_BASIS_PROBE_ENABLED !== '0',
+  /**
+   * How soon a stock is probed again, counted between its daily tail audits. An uncharted stock's
+   * tail audit comes about every three days, so this bounds the charted ones (a tail audit every
+   * 15 to 25 seconds). A probe is two single-session provider reads: about 8,300 stocks a day at
+   * four Alpaca requests each is 23 a minute, beside the 200 a minute the key allows.
+   */
+  basisProbeMs: integer('DATA_QUALITY_BASIS_PROBE_MS', 86_400_000, 30 * 86_400_000),
+  /** A restarted walk that never finishes its cycle is reported as unrepaired after this long. */
+  basisRebaseGraceMs: integer(
+    'DATA_QUALITY_BASIS_REBASE_GRACE_MS',
+    7 * 86_400_000,
+    30 * 86_400_000,
+  ),
+  /** A series flagged again sooner than this after a restart is reported, not restarted. */
+  basisRebaseRepeatMs: integer(
+    'DATA_QUALITY_BASIS_REBASE_REPEAT_MS',
+    7 * 86_400_000,
+    90 * 86_400_000,
+  ),
   /** Cadence of the whole-inventory pass; only it can recover an issue the partial pass cannot see. */
   scannerFullAuditMs: integer('DATA_QUALITY_SCANNER_FULL_AUDIT_MS', 3_600_000, 86_400_000),
   /**

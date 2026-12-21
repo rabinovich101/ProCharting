@@ -1,0 +1,303 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  buildStoredBasisIssue,
+  decideStoredBasis,
+  describeBasisRatios,
+  readBasisSample,
+  requestHistoryRebase,
+  selectStoredBasisState,
+  STORED_BASIS_MISMATCH,
+  STORED_BASIS_UNREPAIRED,
+  storedBasisIssueKey,
+  type BasisSample,
+  type StoredBasisState,
+} from '../src/stored-basis.ts';
+import type { AuditOutcome } from '../src/types.ts';
+
+const DAY = 86_400_000;
+const NOW = Date.UTC(2026, 11, 21, 21);
+// BITI's 2025-11-03 session: the lake stored 19.52 before its 2026-11-19 1:2 reverse split, and
+// SIP serves 39.04 since.
+const BITI_SESSION = Date.UTC(2025, 10, 3, 14, 30);
+const OTHER_SESSION = Date.UTC(2024, 5, 3, 13, 30);
+const POLICY = { graceMs: 7 * DAY, repeatMs: 7 * DAY };
+
+const outcome = (
+  status: AuditOutcome['status'],
+  details: Record<string, unknown> = {},
+): AuditOutcome => ({
+  status,
+  checked: 0,
+  missing: 0,
+  changed: 0,
+  remaining: 0,
+  nextCursor: null,
+  details,
+});
+
+const off = (time = BITI_SESSION, storedClose = 19.52, providerClose = 39.04): BasisSample => ({
+  time,
+  verdict: 'off',
+  storedClose,
+  providerClose,
+});
+const same = (time = BITI_SESSION): BasisSample => ({ time, verdict: 'same' });
+
+const state = (overrides: Partial<StoredBasisState> = {}): StoredBasisState => ({
+  status: 'open',
+  kind: STORED_BASIS_MISMATCH,
+  sessions: [BITI_SESSION],
+  rebaseRequestedAt: NOW - DAY,
+  walkCycleCompleted: false,
+  ...overrides,
+});
+
+test('an aimed audit reads as same, off, unserved or unknown', () => {
+  assert.deepEqual(
+    readBasisSample(
+      BITI_SESSION,
+      outcome('unresolved', {
+        reason: 'off-stored-basis',
+        offBasis: [{ time: BITI_SESSION, storedClose: 19.52, providerClose: 39.04 }],
+      }),
+    ),
+    off(),
+  );
+  assert.deepEqual(readBasisSample(BITI_SESSION, outcome('healthy')), same());
+  // A bad print clamped on the stored basis is still the stored basis.
+  assert.deepEqual(readBasisSample(BITI_SESSION, outcome('repaired')), same());
+  assert.deepEqual(
+    readBasisSample(
+      BITI_SESSION,
+      outcome('unavailable', {
+        reason: 'no-provider-candles',
+        providerDegraded: false,
+        incompleteCoverage: false,
+      }),
+    ),
+    { time: BITI_SESSION, verdict: 'unserved' },
+  );
+  // An empty answer from a failing provider leg proves nothing about the session.
+  assert.equal(
+    readBasisSample(
+      BITI_SESSION,
+      outcome('unavailable', {
+        reason: 'no-provider-candles',
+        providerDegraded: true,
+        incompleteCoverage: false,
+      }),
+    ).verdict,
+    'unknown',
+  );
+  assert.equal(
+    readBasisSample(BITI_SESSION, outcome('unavailable', { reason: 'provider-error' })).verdict,
+    'unknown',
+  );
+  assert.equal(
+    readBasisSample(BITI_SESSION, outcome('unresolved', { reason: 'concurrent-change' })).verdict,
+    'unknown',
+  );
+});
+
+test('the first sighting restarts the walks; matching sessions need nothing', () => {
+  assert.deepEqual(decideStoredBasis([off(), same(OTHER_SESSION)], null, NOW, POLICY), {
+    action: 'rebase',
+  });
+  assert.deepEqual(decideStoredBasis([same(), same(OTHER_SESSION)], null, NOW, POLICY), {
+    action: 'none',
+  });
+  // A stored session the provider no longer serves is not, alone, a basis mismatch.
+  assert.deepEqual(
+    decideStoredBasis([{ time: BITI_SESSION, verdict: 'unserved' }], null, NOW, POLICY),
+    { action: 'none' },
+  );
+});
+
+test('an open issue closes only when every recorded session matches', () => {
+  assert.deepEqual(decideStoredBasis([same()], state(), NOW, POLICY), { action: 'resolve' });
+  // One of two recorded sessions answered; the other could not be read.
+  assert.deepEqual(
+    decideStoredBasis(
+      [same(), { time: OTHER_SESSION, verdict: 'unknown' }],
+      state({ sessions: [BITI_SESSION, OTHER_SESSION] }),
+      NOW,
+      POLICY,
+    ),
+    { action: 'none' },
+  );
+  assert.deepEqual(
+    decideStoredBasis([same(OTHER_SESSION)], state({ sessions: [BITI_SESSION] }), NOW, POLICY),
+    { action: 'none' },
+  );
+});
+
+test('a series still off is restarted once, then reported as unrepaired', () => {
+  // The restart is still walking.
+  assert.deepEqual(decideStoredBasis([off()], state(), NOW, POLICY), {
+    action: 'report',
+    kind: STORED_BASIS_MISMATCH,
+  });
+  // The daily walk finished its cycle and the session is still off.
+  assert.deepEqual(decideStoredBasis([off()], state({ walkCycleCompleted: true }), NOW, POLICY), {
+    action: 'report',
+    kind: STORED_BASIS_UNREPAIRED,
+  });
+  // A walk stuck on one window never finishes its cycle.
+  assert.deepEqual(
+    decideStoredBasis([off()], state({ rebaseRequestedAt: NOW - 7 * DAY }), NOW, POLICY),
+    { action: 'report', kind: STORED_BASIS_UNREPAIRED },
+  );
+  // Unrepaired stays unrepaired: no second restart while the issue is open.
+  assert.deepEqual(
+    decideStoredBasis(
+      [off()],
+      state({ kind: STORED_BASIS_UNREPAIRED, rebaseRequestedAt: NOW - 60 * DAY }),
+      NOW,
+      POLICY,
+    ),
+    { action: 'report', kind: STORED_BASIS_UNREPAIRED },
+  );
+  // The provider stopped serving the recorded session: the walk cannot fix that either.
+  assert.deepEqual(
+    decideStoredBasis(
+      [{ time: BITI_SESSION, verdict: 'unserved' }],
+      state({ walkCycleCompleted: true }),
+      NOW,
+      POLICY,
+    ),
+    { action: 'report', kind: STORED_BASIS_UNREPAIRED },
+  );
+});
+
+test('a restart a worker deferred is asked again; a closed issue restarts only after the repeat window', () => {
+  assert.deepEqual(decideStoredBasis([off()], state({ rebaseRequestedAt: null }), NOW, POLICY), {
+    action: 'rebase',
+  });
+  const closed = (rebaseRequestedAt: number): StoredBasisState =>
+    state({ status: 'resolved', rebaseRequestedAt });
+  // Flagged again two days after a restart that closed the issue: another session is off.
+  assert.deepEqual(decideStoredBasis([off(OTHER_SESSION)], closed(NOW - 2 * DAY), NOW, POLICY), {
+    action: 'report',
+    kind: STORED_BASIS_UNREPAIRED,
+  });
+  // A later split of the same stock.
+  assert.deepEqual(decideStoredBasis([off(OTHER_SESSION)], closed(NOW - 30 * DAY), NOW, POLICY), {
+    action: 'rebase',
+  });
+});
+
+test('one price factor reads as constant, another instrument as varying', () => {
+  assert.deepEqual(describeBasisRatios([off(), off(OTHER_SESSION, 37.35, 74.7)]), {
+    ratios: [2, 2],
+    factor: 'constant',
+  });
+  // SUPN on 2026-12-21: the previous company's closes against Indivior's.
+  assert.deepEqual(
+    describeBasisRatios([off(BITI_SESSION, 25.04, 6.65), off(OTHER_SESSION, 29.55, 15)]),
+    { ratios: [0.265575, 0.507614], factor: 'varying' },
+  );
+  assert.deepEqual(describeBasisRatios([off()]), { ratios: [2], factor: 'unknown' });
+});
+
+test('the issue records the watched sessions and the restart', () => {
+  assert.deepEqual(buildStoredBasisIssue('BITI', STORED_BASIS_MISMATCH, [off()], NOW, 5), {
+    key: 'stored-basis:stocks:BITI',
+    kind: STORED_BASIS_MISMATCH,
+    venue: 'stocks',
+    symbol: 'BITI',
+    interval: '1d',
+    details: {
+      sessions: [{ time: BITI_SESSION, verdict: 'off', storedClose: 19.52, providerClose: 39.04 }],
+      ratios: [2],
+      factor: 'unknown',
+      rebaseRequestedAt: '2026-12-21T21:00:00.000Z',
+      restartedWalks: 5,
+    },
+  });
+});
+
+test('the state comes from the issue row and the daily walk', async () => {
+  const queries: unknown[][] = [];
+  const db = (row: Record<string, unknown> | undefined) => ({
+    query: async (_text: string, values: unknown[] = []) => {
+      queries.push(values);
+      return { rows: row ? [row] : [], rowCount: row ? 1 : 0 };
+    },
+  });
+  assert.equal(await selectStoredBasisState(db(undefined) as never, 'BITI'), null);
+  assert.deepEqual(queries[0], [storedBasisIssueKey('BITI'), 'BITI']);
+
+  const requestedAt = '2026-12-20T21:00:00.000Z';
+  const issue = {
+    status: 'open',
+    kind: STORED_BASIS_MISMATCH,
+    details: {
+      sessions: [{ time: BITI_SESSION }, { time: 'bad' }],
+      rebaseRequestedAt: requestedAt,
+    },
+  };
+  const walk = (walk_cursor: number | null, walk_checked_at: unknown, walk_status = 'healthy') =>
+    db({ ...issue, walk_cursor, walk_checked_at, walk_status }) as never;
+  // Right after the restart the cursor is null and the last check predates it.
+  assert.deepEqual(await selectStoredBasisState(walk(null, '2026-12-19T00:00:00.000Z'), 'BITI'), {
+    status: 'open',
+    kind: STORED_BASIS_MISMATCH,
+    sessions: [BITI_SESSION],
+    rebaseRequestedAt: Date.parse(requestedAt),
+    walkCycleCompleted: false,
+  });
+  const completed = async (database: never): Promise<boolean> =>
+    (await selectStoredBasisState(database, 'BITI'))!.walkCycleCompleted;
+  // Mid-walk.
+  assert.equal(await completed(walk(1_700_000_000_000, new Date(NOW), 'repaired')), false);
+  // The cycle ended after the restart, on a step that succeeded.
+  assert.equal(await completed(walk(null, new Date(NOW), 'healthy')), true);
+  assert.equal(await completed(walk(null, new Date(NOW), 'repaired')), true);
+  // The provider failed the first window: the cursor is still null and nothing was rewritten.
+  assert.equal(await completed(walk(null, new Date(NOW), 'unavailable')), false);
+  assert.equal(await completed(walk(null, new Date(NOW), 'unresolved')), false);
+  // No daily history job at all.
+  assert.equal(await completed(walk(null, null, null as never)), false);
+});
+
+test("a rebase restarts every history walk of the symbol and returns the database's time for the daily one", async () => {
+  const statements: { text: string; values: unknown[] }[] = [];
+  const db = (rows: { venue: string; interval: string; requested_at: string }[]) => ({
+    query: async (text: string, values: unknown[] = []) => {
+      statements.push({ text, values });
+      return { rows, rowCount: rows.length };
+    },
+  });
+  // pg returns a bigint as text unless a parser is set.
+  const requested_at = String(NOW);
+  assert.deepEqual(
+    await requestHistoryRebase(
+      db([
+        { venue: 'stocks', interval: '1d', requested_at },
+        { venue: 'stocks', interval: '1w', requested_at },
+        { venue: 'stocks_extended', interval: '5m', requested_at },
+      ]) as never,
+      'BITI',
+    ),
+    { restarted: 3, requestedAt: NOW },
+  );
+  const { text, values } = statements[0]!;
+  assert.deepEqual(values, ['BITI', 2 * DAY]);
+  assert.match(text, /job\.mode = 'history'/);
+  assert.match(text, /job\.venue in \('stocks', 'stocks_extended'\)/);
+  // Only a walk no worker holds, and priority only for the three short walks.
+  assert.match(text, /job\.locked_until is null or job\.locked_until <= now\(\)/);
+  assert.match(text, /when job\.interval in \('1d', '1w', '1M'\)/);
+  // A worker held the daily walk; an extended-hours 1d job is not the daily walk.
+  assert.deepEqual(
+    await requestHistoryRebase(
+      db([
+        { venue: 'stocks', interval: '1w', requested_at },
+        { venue: 'stocks_extended', interval: '1d', requested_at },
+      ]) as never,
+      'BITI',
+    ),
+    { restarted: 2, requestedAt: null },
+  );
+});
