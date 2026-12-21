@@ -55,6 +55,9 @@ export interface BasisSample {
 export const readBasisSample = (time: number, outcome: AuditOutcome): BasisSample => {
   const { reason } = outcome.details;
   if (reason === 'off-stored-basis') {
+    // A provider leg failed and another answered in its place (Yahoo for a rate-limited SIP): its
+    // close can differ from the stored one for that reason alone.
+    if (outcome.details.providerDegraded === true) return { time, verdict: 'unknown' };
     const evidence = (
       outcome.details.offBasis as
         | { time: number; storedClose: number; providerClose: number }[]
@@ -114,7 +117,9 @@ export type StoredBasisDecision =
  * session the provider still serves differently, or no longer serves, keeps it open: the restart
  * is still running (`stored_basis_mismatch`), or the walk finished its cycle or `graceMs` passed
  * (`stored_basis_unrepaired`), and then the series is never restarted again while the issue is
- * open. A provider answer that cannot be read changes nothing.
+ * open. A closed issue can reopen on other sessions: the recorded ones matched while the walk
+ * had older windows left, or a rewrite fixed one band of a ticker that changed hands. A provider
+ * answer that cannot be read changes nothing.
  */
 export const decideStoredBasis = (
   samples: readonly BasisSample[],
@@ -126,9 +131,13 @@ export const decideStoredBasis = (
   const requestedAt = state?.rebaseRequestedAt ?? null;
   if (state?.status !== 'open') {
     if (!isOff) return { action: 'none' };
-    return requestedAt !== null && now - requestedAt < policy.repeatMs
-      ? { action: 'report', kind: STORED_BASIS_UNREPAIRED }
-      : { action: 'rebase' };
+    if (requestedAt === null || now - requestedAt >= policy.repeatMs) return { action: 'rebase' };
+    // Off again soon after a restart that had closed the issue. A walk that finished its cycle
+    // left these sessions off; one still under way reaches them without a second restart.
+    return {
+      action: 'report',
+      kind: state?.walkCycleCompleted ? STORED_BASIS_UNREPAIRED : STORED_BASIS_MISMATCH,
+    };
   }
   const verdictOf = (time: number): BasisVerdict =>
     samples.find((sample) => sample.time === time)?.verdict ?? 'unknown';

@@ -797,7 +797,8 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
     one-session window with `storedBasisOnly`. A provider close more than 1% off the stored close
     is a mismatch, and that audit writes nothing. The check is on state, not on an event: a chart
     read rebases the tail before any audit sees it. A tail audit the provider did not answer
-    skips the probe.
+    skips the probe, and a session answered by a fallback provider (Yahoo for a rate-limited SIP)
+    is not counted either way.
   - **Repair.** A mismatch opens `stored_basis_mismatch` (key `stored-basis:stocks:<symbol>`, with
     both closes of each session) and restarts every history walk of the symbol, `stocks` and
     `stocks_extended`, that no worker holds (`requestHistoryRebase`); `1d`, `1w` and `1M` take the
@@ -807,7 +808,9 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
   - **Limit.** One restart per symbol per `DATA_QUALITY_BASIS_REBASE_REPEAT_MS` (7 days). A
     recorded session still off once the daily walk finished its cycle, or
     `DATA_QUALITY_BASIS_REBASE_GRACE_MS` (7 days) after the restart, turns the issue into
-    `stored_basis_unrepaired`, and the symbol is not restarted again while it is open. That is a
+    `stored_basis_unrepaired`, and the symbol is not restarted again while it is open. A closed
+    issue that another session reopens inside the 7 days gets no second restart: it is unrepaired
+    if the walk had finished, and under rewrite if the walk still has windows left. That is a
     [reused ticker](#reused-tickers) (a Yahoo row cannot replace a stored SIP row, and no audit
     deletes a row) or a walk that cannot move. The owner runs the reset runbook; the issue closes
     on the next probe after the series matches.

@@ -98,6 +98,18 @@ test('an aimed audit reads as same, off, unserved or unknown', () => {
     readBasisSample(BITI_SESSION, outcome('unresolved', { reason: 'concurrent-change' })).verdict,
     'unknown',
   );
+  // SIP was rate-limited and Yahoo answered in its place: its close is not SIP's verdict.
+  assert.equal(
+    readBasisSample(
+      BITI_SESSION,
+      outcome('unresolved', {
+        reason: 'off-stored-basis',
+        providerDegraded: true,
+        offBasis: [{ time: BITI_SESSION, storedClose: 19.52, providerClose: 20.1 }],
+      }),
+    ).verdict,
+    'unknown',
+  );
 });
 
 test('the first sighting restarts the walks; matching sessions need nothing', () => {
@@ -176,17 +188,26 @@ test('a restart a worker deferred is asked again; a closed issue restarts only a
   assert.deepEqual(decideStoredBasis([off()], state({ rebaseRequestedAt: null }), NOW, POLICY), {
     action: 'rebase',
   });
-  const closed = (rebaseRequestedAt: number): StoredBasisState =>
-    state({ status: 'resolved', rebaseRequestedAt });
-  // Flagged again two days after a restart that closed the issue: another session is off.
-  assert.deepEqual(decideStoredBasis([off(OTHER_SESSION)], closed(NOW - 2 * DAY), NOW, POLICY), {
-    action: 'report',
-    kind: STORED_BASIS_UNREPAIRED,
-  });
+  const closed = (rebaseRequestedAt: number, walkCycleCompleted: boolean): StoredBasisState =>
+    state({ status: 'resolved', rebaseRequestedAt, walkCycleCompleted });
+  // Another session is off two days after a restart that closed the issue. The walk finished:
+  // the rewrite left that session off (a ticker that changed hands, repaired in one band only).
+  assert.deepEqual(
+    decideStoredBasis([off(OTHER_SESSION)], closed(NOW - 2 * DAY, true), NOW, POLICY),
+    { action: 'report', kind: STORED_BASIS_UNREPAIRED },
+  );
+  // The walk is still on older windows (the recorded sessions matched first): it reaches this
+  // one without a second restart.
+  assert.deepEqual(
+    decideStoredBasis([off(OTHER_SESSION)], closed(NOW - 2 * DAY, false), NOW, POLICY),
+    { action: 'report', kind: STORED_BASIS_MISMATCH },
+  );
   // A later split of the same stock.
-  assert.deepEqual(decideStoredBasis([off(OTHER_SESSION)], closed(NOW - 30 * DAY), NOW, POLICY), {
-    action: 'rebase',
-  });
+  for (const completed of [true, false])
+    assert.deepEqual(
+      decideStoredBasis([off(OTHER_SESSION)], closed(NOW - 30 * DAY, completed), NOW, POLICY),
+      { action: 'rebase' },
+    );
 });
 
 test('one price factor reads as constant, another instrument as varying', () => {

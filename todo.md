@@ -23919,10 +23919,18 @@ the best way to solve it".
 
 ## Review
 - **Code.**
-  - `stored-basis.ts`: `readBasisSample` (same / off / unserved / unknown), `decideStoredBasis`
-    (none / resolve / rebase / report), `buildStoredBasisIssue`, `selectStoredBasisState` (the
-    issue row beside the daily walk), `requestHistoryRebase` (walks no worker holds; the
-    database's clock stamps the request).
+  - `stored-basis.ts`: `readBasisSample` (same / off / unserved / unknown; an off-basis answer
+    from a degraded provider batch is unknown, so Yahoo standing in for a rate-limited SIP opens
+    nothing), `decideStoredBasis` (none / resolve / rebase / report), `buildStoredBasisIssue`,
+    `selectStoredBasisState` (the issue row beside the daily walk), `requestHistoryRebase` (walks
+    no worker holds; the database's clock stamps the request).
+  - Own review after the tests passed: a closed issue reopened inside the repeat window was
+    reported unrepaired even while its walk still had older windows queued (likely in the first
+    days after deploy, when several hundred walks restart). It is now unrepaired only if the walk
+    had finished its cycle.
+  - Each rule was broken on purpose and a test failed for each: the cadence gate, the skip after
+    an unanswered tail, a failed first window read as a finished cycle, an unrepaired series
+    restarted, fresh sessions drawn for an open issue, a held walk restarted.
   - `candle-audit.ts`: an `off-stored-basis` answer also carries both closes (`offBasis`).
   - `worker.ts`: `probeStoredBasis` after `auditSeriesQuote`, gated per symbol in memory;
     `settleStoredBasis`; `reverifySipDaily` hands over an off-basis session unless an issue is
