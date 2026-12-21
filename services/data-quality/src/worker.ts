@@ -408,8 +408,9 @@ export class QualityWorker {
         ...disputes,
       });
     await this.auditSeriesQuote(job, started);
-    // A provider that just failed the tail audit would fail the probe too.
-    if (!failed) await this.probeStoredBasis(job, started);
+    // A provider that did not answer the tail audit would not answer the probe either. An
+    // unresolved tail (rows the audit could not reconcile) says nothing about older sessions.
+    if (outcome.status !== 'unavailable') await this.probeStoredBasis(job, started);
   }
 
   /** Every stock series against itself across intervals; see `lake-consistency.ts`. */

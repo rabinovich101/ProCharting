@@ -581,7 +581,7 @@ test('the stored-basis check degrades on a series the rewrite left off and on a 
     {
       status: 'degraded',
       detail:
-        '2 stock series still differ from the providers after their history was rewritten: each needs the reset in docs/runbooks/data-quality.md. 1 series being rewritten after a provider restatement.',
+        '2 stock series left on another price basis after their history was rewritten: each needs the reset in docs/runbooks/data-quality.md. 1 series being rewritten after a provider restatement.',
     },
   );
   // The probe completes a stock every few minutes; six hours without one is a stopped probe.

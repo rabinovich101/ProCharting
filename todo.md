@@ -23822,10 +23822,14 @@ to debug, analyze and fix it, expecting the same elsewhere.
   below, dry run, apply, backfill. Then `/api/stocks?symbol=SUPN&interval=1d&limit=1000` reads
   34.56 on 2026-10-26 (40.77 before). Afterwards drop its rows from
   `procharting_internal.reused_ticker_candles` when no longer wanted.
-- [ ] After the deploy and before the reset: one SUPN `1d` page read with `endTime` on the
+- [x] After the deploy and before the reset: one SUPN `1d` page read with `endTime` on the
   merged lake, then read-only SQL: the page's newest row is unchanged and its Alpaca receipt
   reads `bars = 0` (it read 1 on 2026-12-21 18:40Z). After the reset this proves nothing.
-- [ ] Turn the census above into a repair list. For the 71 series off Yahoo, run
+  Done 2026-12-21 20:43Z on build `7f052e56`: `endTime=1750253399999` answered 200 with 120 bars
+  in 0.88 s; the 2025-06-17 row stayed `alpaca_sip` 32.28/33.09/31.56/32.325; the receipt reads
+  `alpaca | 1750167000001 | 1750253399999 | bars 0`.
+- [x] (Superseded by the entry below: every stock was checked, and the probe repairs them.)
+  Turn the census above into a repair list. For the 71 series off Yahoo, run
   `repair-candle-adjustments.js --symbols=... --intervals=1d` as a dry run in the lake container
   (it compares each stored SIP row with what SIP serves now and writes nothing): rows it would
   replace are on an old basis; rows it reports unavailable while Yahoo serves another close are
@@ -23833,11 +23837,154 @@ to debug, analyze and fix it, expecting the same elsewhere.
   those whose Yahoo first trade moved: a holder older than the previous one, and a split with
   an unchanged first trade, are not in the 983. Alpaca's corporate-actions name changes would
   list reused tickers directly.
-- [ ] Detect a reused ticker without a person comparing charts: when a tail audit finds the
+- [x] (Done by the stored-basis probe in the entry below, on stored sessions older than the
+  tail instead of the tail window, which a chart read rebases first.)
+  Detect a reused ticker without a person comparing charts: when a tail audit finds the
   settled closes of its window off the stored ones by more than 1% and `first_trade_time`
   moved, open an issue naming the series. No automatic delete (#378).
 - [ ] SUPN's fundamentals: check the Financials view reads the new holder's SEC filings (the
   directory already names "Supernus, Inc.").
-- [ ] Series with single new-basis bars written by history pages before this fix (any split
+- [x] (The stored-basis probe restarts their walks; entry below.)
+  Series with single new-basis bars written by history pages before this fix (any split
   never rebased that someone scrolled) keep them until `repair-candle-adjustments` or the
   audit's walk rewrites the series.
+
+# Stored stock history on an old price basis: every-stock check, automatic probe and repair (2026-12-21)
+
+## Ask
+Owner, after the SUPN fix: "run on all stocks check one by one", then "fix all of them. and write
+a method or some statistically checks that alert as to health report or fix it by self. choose
+the best way to solve it".
+
+## Findings
+- **Every stock, one by one.** The scanner stores each stock's SMA 300/200/100/50/20 from the
+  lake's daily rows. Each of the 25,521 stock rows was compared with the same averages computed
+  from Yahoo's current daily series (one Yahoo request per stock from this machine, read-only SQL
+  for the scanner rows):
+  - same: 20,452;
+  - off by more than 1.5% on an average: 675. 471 have a split in Yahoo's record and 204 do not;
+    538 are off by more than 10%; 48 trade over $5M a day, 93 over $1M, 159 over $200k;
+  - not comparable: 4,394 (Yahoo's series ends before the stored one 2,513, Yahoo empty 938,
+    fewer than 20 bars 690, Yahoo shorter than the average 136, Yahoo error 117).
+  - Split months among the 471: 2026-09 41, 2026-10 87, 2026-11 144, 2026-12 143, earlier months
+    few. The history walk does rebase a series, slowly: a daily walk steps one 819-day window
+    about every 3.4 days and starts over only when its cycle ends.
+  - Liquid examples: SNDK (8:1, 2026-11-20), SOXX (3:1, 11-05), CTVA (6665:1000, 10-01), SITM
+    (3:1, 12-07), QUAL, MTUM, EFV, EFG, ITA, DXJ, BITO, QID, BITI, RWM, MSGS, ACH, PASG. Without
+    a split on record: APTV, DWAHY, HZN, INVVQ, KYCCF, STRS, SUPN, TXR, YUBCF.
+- **What SIP says about them.** `repair-candle-adjustments` as a dry run (no `--apply`) for the
+  first 174 of the 675, alphabetically:
+  - 82 hold SIP rows on an older basis: 66 at one factor, 12 at several factors or rebased in
+    part (CDT 80x to 1600x), 4 at one factor with stored sessions SIP no longer serves (ALPS 203);
+  - 69 hold no SIP rows (OTC names from Yahoo): only the history walk can rewrite them;
+  - 23 match SIP on the close (20 with other fields differing, 3 with nothing to replace): Yahoo
+    is the side that disagrees.
+  - The other 501 were not previewed: see "Production side effects" under Review.
+- **Why nothing caught it.** The live tail and the tail audit rewrite eight days. A chart read
+  rebases that tail before any audit runs, so no tail window ever shows the restatement. The
+  consistency sweep's one-session re-verify refuses an off-basis session and stops there.
+- **Design chosen.** A check on state, on the auditor's existing lanes, that repairs what a
+  rewrite can repair and reports what it cannot:
+  - after a stock's daily tail audit, ask the provider for two stored sessions older than 10
+    days, one from each half of the stored history, drawn afresh each time;
+  - a close more than 1% off restarts the symbol's history walks with priority (the audit
+    rewrites the series) and opens `stored_basis_mismatch`;
+  - the issue closes when its recorded sessions match; still off after the daily walk's cycle,
+    or 7 days, it becomes `stored_basis_unrepaired`, is never restarted again, and degrades a new
+    health check. That is a ticker that changed hands, whose reset deletes rows and stays the
+    owner's;
+  - nothing in the request path, no second writer, no automatic delete (#378 gated chart
+    requests on adjustment epochs and took stock charts down on 2026-09-08).
+- **Not chosen.** A corporate-actions feed misses reused tickers and restatements and adds a
+  provider. A dedicated sweep with its own cursor costs more code and loses "the chart you open
+  is checked now": a charted stock's tail audit runs every 15 to 25 s. Running
+  `repair-candle-adjustments --apply` for the list fixes SIP rows only, and its bulk form
+  cannot be run safely (below).
+
+## Checklist
+- [x] Compare every stock with Yahoo's current series (25,521 rows; 675 off).
+- [x] Classify with the lake's own SIP path (174 of 675 before it was stopped).
+- [x] `services/data-quality/src/stored-basis.ts`: sample reader, decision, issue, restart, state.
+- [x] `selectCandleTimesAtSpanShares` in `services/market-data/src/db.ts`, planned on the primary key.
+- [x] Worker: probe after a daily stock tail audit; the consistency sweep's off-basis answer
+  handed to the same handler; counters on `/status`.
+- [x] `quality-stored-basis` health check in `services/observability`.
+- [x] Settings in `docker-compose.yml`, the README table and a config test.
+- [x] Tests: decision table, worker with a fake database, real PostgreSQL, query plan, health rule.
+- [x] End to end on a local lake with production's SNDK and SUPN rows and real Yahoo.
+- [x] Docs: `market-data-lake.md`, `observability.md`, `runbooks/data-quality.md`,
+  `services/data-quality/README.md`, verify maps, `ARCHITECTURE.md`.
+- [ ] Merge, deploy, and read the probe's counts and issues in production.
+- [ ] SUPN's reset in production (owner-approved write; unchanged from the entry above).
+
+## Review
+- **Code.**
+  - `stored-basis.ts`: `readBasisSample` (same / off / unserved / unknown), `decideStoredBasis`
+    (none / resolve / rebase / report), `buildStoredBasisIssue`, `selectStoredBasisState` (the
+    issue row beside the daily walk), `requestHistoryRebase` (walks no worker holds; the
+    database's clock stamps the request).
+  - `candle-audit.ts`: an `off-stored-basis` answer also carries both closes (`offBasis`).
+  - `worker.ts`: `probeStoredBasis` after `auditSeriesQuote`, gated per symbol in memory;
+    `settleStoredBasis`; `reverifySipDaily` hands over an off-basis session unless an issue is
+    already open. A tail audit the provider did not answer skips the probe; an unresolved one
+    does not (found in the local run: SUPN's tail was unresolved and the probe never ran).
+  - `diagnostics.mjs`: `assessStoredBasis`. Degraded on any open `stored_basis_unrepaired`, or
+    when the probe completed no stock for 6 h; unconfigured against an older data-quality build.
+- **Tests.**
+  - data-quality `npm test`: 180 tests, 164 pass, 16 skipped without their databases; with
+    `DATA_QUALITY_CANDLE_TEST_DATABASE_URL` on PostgreSQL 17 the 32 cases of
+    `candle-audit-postgres.test.mts` pass, the new one among them.
+  - market-data `npm test` with `CANDLE_READ_PLANS_TEST_DATABASE_URL`: 631 tests, 622 pass, 9
+    skipped; `selectCandleTimesAtSpanShares` plans on `market_candles_pk` and not on
+    `market_candles_venue_interval_time_idx`.
+  - observability `npm test`: 84 pass.
+  - `tsc --noEmit` clean in both TypeScript services. ESLint reports three errors that are on
+    `main` too (`candle-audit.ts:2`, `worker.ts` `Promise<void | boolean>`, `db.ts:911`).
+- **Local end to end** (disposable PostgreSQL 17 on tmpfs, the real lake and data-quality
+  services without Alpaca variables, real Yahoo):
+  - SNDK seeded from production's `/api/stocks` answers: 435 of 466 daily rows at 8x (closes to
+    2,335, three stray new-basis bars from history pages). 21:38:43Z first probe: two sessions
+    off at ratio 0.125, three walks restarted. 21:38:47Z: no old-basis row left. 21:39:04Z: issue
+    resolved. All 466 stored closes equal Yahoo's, worst difference 0. The chart's price scale
+    read up to 2,542 before and 318 after (Playwright, `/?symbol=STOCK:SNDK`, whole listing).
+  - SUPN seeded as `alpaca_sip` rows with the grace at 40 s: mismatch with `factor: varying` at
+    21:45:00Z, still mismatch at 21:45:33Z, `stored_basis_unrepaired` at 21:46:34Z with one
+    restart in all. `collectDiagnostics` against that service reported `quality-stored-basis`
+    degraded. After the reset runbook and `backfill --symbols=SUPN --intervals=1d`: 3,013 daily
+    rows from 2014-12-29, 2026-10-26 closing 34.56, issue resolved at 21:47:31Z.
+  - Not run: SIP as the provider (the shared credentials are not used locally). SIP rows over
+    SIP rows rest on the mocked worker tests and the PostgreSQL case "an extended-hours series is
+    rewritten onto the provider's split-adjusted basis".
+- **Production side effects of this investigation, both stopped.**
+  - 21:00Z: the dry run for all 675 symbols at once. The tool lists its series with `select
+    distinct symbol, interval ... where symbol = any($1)`, which PostgreSQL planned as a parallel
+    sequential scan of `market_candles` for 675 symbols (an index scan for 7). It read for 8 min
+    31 s while two scanner base-row reads ran past 2 minutes. Cancelled with `pg_cancel_backend`
+    on that one statement.
+  - 21:10Z to 21:23Z: the same dry run six symbols at a time, with a 30 s statement timeout. It
+    refetches every stored SIP session and verifies each disputed extreme with intraday bars;
+    eight penny stocks drew 65 HTTP 429 answers from Alpaca (DVLT 18, AUMN 14, AIM 12, BNBX 10).
+    Stopped at 174 of 675. The lake falls back to Yahoo on a 429; no chart error was looked for.
+  - Read-only otherwise: the scanner rows, `data_quality_jobs` aggregates, three month-end closes
+    per stock in 213 chunks of 120, SNDK's `1d`/`1w`/`1M` through `/api/stocks` without `endTime`
+    after the close.
+- **After deploy.** Every stock is probed at its next daily tail audit, about 4 a minute and
+  2.5 days for all 26,407. A flagged stock's restarted walks go first on the history lane, which
+  stepped 342 daily stock walks in the hour measured; several hundred restarts in the first days
+  delay ordinary walks, and a restart adds no provider request of its own. Tickers that changed
+  hands end as `stored_basis_unrepaired` and turn the health check degraded until they are reset.
+
+## Open items
+- [ ] After deploy: `/status.verification.storedBasis` (completed rising, failed near zero), the
+  `stored_basis_*` counts by status over the first three days, and SNDK, SOXX and CTVA continuous
+  through `/api/stocks` once their issues resolve.
+- [ ] `stored_basis_unrepaired` after the first pass: decide each one with the runbook's "Stored
+  basis" section. Expected from the scan: SUPN, and to be confirmed CNL, LION, TLN, TXR, HZN.
+- [ ] `repair-candle-adjustments`: its series listing scans `market_candles` whole for a long
+  symbol list, and it has no request pacing (65 Alpaca 429s). Until both are fixed, run it one
+  symbol at a time.
+- [ ] The probe samples daily rows. A weekly or monthly series stuck on an old basis while its
+  daily series is right (SUPN's `1w`/`1M` walks are `unresolved` with 150 and 35 rows left) is
+  reported only by the consistency sweep's `period_close_mismatch`.
+- [ ] Stored rows from before a new holder's first trade read as "the provider serves nothing",
+  which is also how a provider gap reads; the probe does not flag them.

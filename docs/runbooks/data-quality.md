@@ -334,6 +334,8 @@ Everything in `/issues` has a `kind`. What each one means:
 | `worker_failed` | A maintenance action threw. | `details.errorCode` carries the SQLSTATE. The `worker_failed` log line also carries `errorMessage`: the error's message, redacted and cut to 200 characters (log only, never the issue row). Clears only after that same action succeeds. |
 | `period_extreme_mismatch` | A settled week/month and its daily bars disagree on the high or low by more than 5%. | See [Wrong values, not missing ones](#wrong-values-not-missing-ones). `details.samples` names the period and the daily bar. |
 | `period_close_mismatch` | A settled period's close is more than 5% from its last daily close: two adjustment bases, or the last daily session is missing. | `details.samples[].sessions` below the period's trading days means a gap (see [A specific symbol has a gap](#a-specific-symbol-has-a-gap)); a steady ratio across many periods means two bases. |
+| `stored_basis_mismatch` | A stock's stored daily closes are off what the provider serves for the same sessions (a split, a spin-off adjustment, a ticker that changed hands). Key `stored-basis:stocks:<symbol>`; `details.sessions` holds both closes, `details.factor` reads `constant` for one price factor and `varying` for another instrument's prices. | Self-repairing: the symbol's history walks were restarted (`details.rebaseRequestedAt`) and the issue closes on a later probe. See [Stored basis](#stored-basis). |
+| `stored_basis_unrepaired` | The same sessions are still off after the daily walk finished, or 7 days after the restart. The auditor does not restart the symbol again. | The owner's: [Stored basis](#stored-basis). Degrades the `quality-stored-basis` health check. |
 | `duplicate_daily_session` | Two daily rows for one New York session. | `repair-daily --venue=stocks`: dry run, apply, dry run again, exec'd in the running lake ([commands](../../services/market-data/README.md#repair-duplicate-daily-sessions)). |
 | `financials_worker_stale` | The scanner's financials worker has not beaten for more than 10 minutes (`financials_worker_heartbeat`). Key `scanner:financials-worker`; silent when the heartbeat row or the table is missing. | Repair `financials_worker_restart`, the operator's: the scanner service, not here. Check that the scanner runs and holds leadership, and read its log for `financials worker iteration failed`; restart the scanner container if the worker is wedged ([financials.md](../architecture/financials.md#operations)). |
 | `financials_source_degraded` | A financials source (`tradingview-quote`, `yahoo-dividends`, `tradingview-fund` or `tradingview-fund-series`, `financials_source_status`) needs a person. Key `scanner:financials-source:<source>`; silent when the table or row is missing or the source is `disabled`. `details.repair` names which rule fired. | `quote_protocol_review`: a 6 h protocol pause; TradingView's quote answer changed (for the fund rows: its fund session's fields, or its chart series names). Compare a live answer with the captured fields and fix the field list in code. `source_outage_review`: 3 failures in a row (`failures`), the last within 24 h and after the last success; read `last_error` and `reason` (`refused`, `timeout`, `rate-limited`, …). The source stays paused on its own circuit, and `SCANNER_FINANCIALS_QUOTE_ENABLED=0` / `SCANNER_FINANCIALS_YAHOO_ENABLED=0` / `SCANNER_FINANCIALS_FUND_ENABLED=0` switch it off. `source_status_writer`: the row is over 10 minutes old while the worker beats; an older scanner image (a rollback) or a failing status write. Check the scanner log for `financials source status write failed`. See [financials.md](../architecture/financials.md#operations). |
@@ -476,6 +478,44 @@ command is `npm run repair-adjustments -- ...`. A `period_extreme_mismatch` that
 it is one the guard could not prove: look for `provider_disagreement` in the logs. `confirmed`
 means SIP's intraday bars carry the print as well (NYSE 2023-01-24 busted opening trades, SNDL
 2021-02-11), and no automatic rule prefers Yahoo there.
+
+### Stored basis
+
+The stored-basis probe asks the provider for two stored daily sessions of a stock after its daily
+tail audit, older than the eight days the live tail rewrites
+([market-data-lake.md](../architecture/market-data-lake.md#candle-audits)). List what it holds
+open:
+
+```sql
+select symbol, kind, last_seen_at, details->>'factor' as factor,
+       details->>'rebaseRequestedAt' as restarted, details->'sessions' as sessions
+  from public.data_quality_issues
+ where status = 'open' and kind in ('stored_basis_mismatch', 'stored_basis_unrepaired')
+ order by kind desc, last_seen_at;
+```
+
+- **`stored_basis_mismatch`:** nothing to do. The daily, weekly and monthly walks run on the
+  history lane's priority and the issue closes when the recorded sessions match. A charted stock
+  is probed again within a day, any other at its next daily tail audit (about every 2.5 days).
+- **`stored_basis_unrepaired`:** decide which case it is from `details.sessions`.
+  1. One factor on every session (`factor: constant`, say 0.125 on both): a split the walk could
+     not finish. Read the daily walk
+     (`select status, attempts, result from public.data_quality_jobs where venue = 'stocks' and
+     symbol = '<symbol>' and interval = '1d' and mode = 'history'`); for stored SIP rows,
+     `repair-adjustments --symbols=<symbol> --intervals=1d` rewrites them in place
+     ([commands](../../services/market-data/README.md)). Run one symbol at a time: it refetches
+     every stored SIP session, and a list of symbols with disputed extremes exhausted Alpaca's 200
+     requests a minute on 2026-12-21.
+  2. Different factors, or a provider close with no relation to the stored one (`varying`): check
+     the name and first trade the providers give the ticker now. If it changed hands, run
+     `docs/runbooks/reused-ticker-series-reset.sql` (dry run, then `-v apply=1`, then the
+     backfill in its header). It deletes the stored series, so it stays a decision.
+  Either way the issue closes by itself on the next probe after the sessions match.
+- **The check stopped** (`quality-stored-basis` says the probe completed no stock for hours):
+  `/status.verification.storedBasis` shows `completed`, `failed` and `lastCompletedAt` since the
+  worker started. Read the worker log for `stored_basis_probe_failed`. The probe runs only after a
+  daily stock tail audit the provider answered, so a provider outage stops it too.
+- **Off switch:** `DATA_QUALITY_BASIS_PROBE_ENABLED=0`. Open issues stay as they are.
 
 ## Turning things off
 

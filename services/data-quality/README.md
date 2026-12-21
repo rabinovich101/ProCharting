@@ -199,6 +199,23 @@ charts share), and only an outcome other than `healthy` is logged (`sip_daily_re
 session whose provider close is more than 1% off the stored close is left alone
 (`off-stored-basis`): the series is stored on an older price basis, and writing that one session
 put it 2x to 1600x off its neighbours (9 sessions on 2026-10-18/19, DHY 2026-04-30 among them).
+That answer is handed to the stored-basis probe below, which restarts the series' walks.
+
+**The stored series against the provider's price basis** (`src/stored-basis.ts`). After a stock's
+daily tail audit, at most once per `DATA_QUALITY_BASIS_PROBE_MS` per symbol, the worker audits two
+stored sessions older than 10 days as one-session windows, one from each half of the stored
+history, drawn afresh each time. A provider close more than 1% off the stored close means the
+provider restated the history (a split, a spin-off adjustment, a ticker that changed hands) and
+the lake kept the old one beyond the eight days the live tail rewrites. The worker opens
+`stored_basis_mismatch` and restarts the symbol's history walks, with the history lane's priority
+for `1d`, `1w` and `1M`; the ordinary audit rewrites the series, and the issue closes when its
+recorded sessions match. A series still off after its daily walk finished, or
+`DATA_QUALITY_BASIS_REBASE_GRACE_MS` after the restart, becomes `stored_basis_unrepaired` and is
+not restarted again: a rewrite cannot replace a stored SIP row with a Yahoo row or delete a row no
+provider serves, which is what a ticker that changed hands needs
+(`docs/runbooks/reused-ticker-series-reset.sql`). `/status.verification.storedBasis` reports the
+probe's counts since the process started. Procedure: `docs/runbooks/data-quality.md`, "Stored
+basis".
 
 | Kind | Means | Seen on 2026-09-28 |
 | --- | --- | --- |
@@ -281,6 +298,10 @@ The existing environment files are not changed by this implementation. Supply th
 | `DATA_QUALITY_HISTORY_SWEEP_SLO_MS` | `604800000` (7 days, maximum 30 days); the same for history; `/status.verification.sweepWithinMs.history` |
 | `DATA_QUALITY_SCANNER_FULL_AUDIT_MS` | `3600000`; cadence of the whole-inventory pass |
 | `DATA_QUALITY_CONSISTENCY_AUDIT_MS` | `86400000`; cadence of the provider-free cross-interval check |
+| `DATA_QUALITY_BASIS_PROBE_ENABLED` | `1`; `0` turns the stored-basis probe off |
+| `DATA_QUALITY_BASIS_PROBE_MS` | `86400000` (maximum 30 days); how soon a stock is probed again, counted between its daily tail audits |
+| `DATA_QUALITY_BASIS_REBASE_GRACE_MS` | `604800000` (7 days, maximum 30); a restarted walk that never finishes its cycle is reported as `stored_basis_unrepaired` after this long |
+| `DATA_QUALITY_BASIS_REBASE_REPEAT_MS` | `604800000` (7 days, maximum 90); a stock flagged again sooner after a restart is reported, not restarted |
 | `DATA_QUALITY_DISCOVERY_FULL_PASS_MS` | `86400000`; cadence of the discovery pass over every instrument; `1` makes every pass a full pass |
 | `DATA_QUALITY_ALERT_REPEAT_MS`    | `3600000`                                     |
 | `DATA_QUALITY_RETENTION_DAYS`     | `30`                                          |

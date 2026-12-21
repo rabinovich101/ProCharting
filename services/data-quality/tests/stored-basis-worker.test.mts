@@ -299,14 +299,23 @@ test('only a daily stock tail audit that reached its provider is probed', async 
   assert.deepEqual(setup.stateReads, []);
   assert.deepEqual(setup.picks, []);
 
-  // The provider failed the tail audit itself: the probe would ask the same provider.
-  const failed = fixture({
+  // The provider did not answer the tail audit: the probe would ask the same provider.
+  const unavailable = fixture({
     jobs: [tailJob('SPY')],
     sessions: [OLDER_SESSION],
     tail: outcome('unavailable', { reason: 'provider-error' }),
   });
-  await run(failed, () => failed.completedJobs.length === 1);
-  assert.deepEqual(failed.picks, []);
+  await run(unavailable, () => unavailable.completedJobs.length === 1);
+  assert.deepEqual(unavailable.picks, []);
+
+  // A tail the audit could not reconcile had its provider's answer, so the probe still runs.
+  const unresolved = fixture({
+    jobs: [tailJob('SPY')],
+    sessions: [OLDER_SESSION],
+    tail: { ...outcome('unresolved'), remaining: 6 },
+  });
+  await run(unresolved, () => unresolved.state.storedBasisProbe?.completed === 1);
+  assert.equal(unresolved.picks.length, 1);
 
   const disabled = fixture({
     jobs: [tailJob('SPY')],
