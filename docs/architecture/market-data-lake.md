@@ -46,7 +46,9 @@ that decide which bar is canonical, the repair CLIs, and how `services/data-qual
   063 adds `market_fetch_windows_empty_recent_idx` on `(venue, symbol, interval, provider,
   fetched_at desc) where bars = 0` for `findRecentEmptyWindowCoveringEnd` (backfill CLI), whose
   predicate carries `bars = 0`. Few receipts are empty, so it stays small and a receipt with bars
-  never writes to it. `market_fetch_windows_provider_recent_idx` (007) stays: the 1 h cooldown
+  never writes to it. A chart history page's receipt is empty since 2026-12-21 (its fetch starts
+  after the page's newest stored bar; it held that one bar before), one per page a chart reads.
+  `market_fetch_windows_provider_recent_idx` (007) stays: the 1 h cooldown
   reader `wasWindowFetchedRecently` plans on it (4 buffers on production's heaviest series against
   about 3,190 for the primary-key fallback). Dropping it waits for the purge of receipts past
   retention and is a later migration. 063 builds concurrently, outside a transaction, and drops an
@@ -135,6 +137,15 @@ mirror it. Zero volume is valid. Rejected bars become gaps; prices are never fab
 - `refreshTail=true` re-fetches a rolling window spanning the stored maximum (eight days for 1d).
   Live refreshes claim one token-owned `market_fetch_windows` lease per series per 10 s bucket (a
   20 s lease recovers from a dead worker); a live provider operation is capped at 8 s.
+- A read without `refreshTail` whose newest stored row is older than `min(interval,
+  TAIL_STALE_CAP_MS)` before `endTime` fetches up to `endTime`. From that row when the series ends
+  there, so a series that stopped is extended and its last row, perhaps an unfinished session, is
+  restated. From 1 ms after it when the series stores a candle after `endTime` (`hasCandleAfter`,
+  `db.ts`): that row is settled history, and the fetch can only add a session the lake lacks. Every
+  chart history page is the second case, because it ends 1 ms before the first bar the chart holds
+  (`TV_HISTORY_PAGE_BARS`, 120). Until 2026-12-21 the fetch started at the row in both cases, so
+  each page replaced its newest bar with the provider's, alone, on whatever price basis the
+  provider serves now ([Reused tickers](#reused-tickers)).
 
 ### Refresh verdicts
 
@@ -244,6 +255,32 @@ Alpaca serves the dot form up to 1d; on Yahoo's `Not Found`, `fetchYahooCandles`
 `fetchYahooChartData` retry once as `X-Y` (`X-UN` for units). Warrants and rights get no 1w/1M
 (Yahoo has no history, Alpaca no weekly timeframe here).
 
+### Reused tickers
+
+A key is a ticker, and a ticker can pass to another company. Both providers then serve the new
+holder's whole price history under it: Yahoo by name, Alpaca through its `asof` symbol mapping,
+which is on by default (`fetchAlpacaCandles` sends no `asof`) and takes effect the day after the
+change. TradingView does the same.
+
+- SUPN, 2026-10-27: Indivior became "Supernus, Inc." and took the ticker of Supernus
+  Pharmaceuticals. The providers serve Indivior's history under SUPN from its first trade on
+  2014-12-29 (2024-12-20 closes 11.66; 2026-10-26 closes 34.56). On 2026-12-21 the lake still held
+  the previous company's bars up to 2026-10-26 (close 40.77).
+- Nothing detects the change, and no write path converges the stored series. The live tail
+  restates eight days. The audit rewrites a window only where the provider's rank allows it: a
+  Yahoo row never replaces a stored SIP row, so the SIP-era sessions the new holder traded only
+  off-exchange (Indivior before its 2023-06-12 Nasdaq listing) stay. No path deletes a row that no
+  provider serves any more (the previous company's sessions before the new holder's first trade).
+- The stored series therefore mixes two companies: a step at the change, and single bars of the
+  new holder wherever something refetched one session. A chart's history pages did that at every
+  page boundary until 2026-12-21 (Gap-fill above).
+- Repair: `docs/runbooks/reused-ticker-series-reset.sql`, owner-run. It copies the symbol's
+  candles to `procharting_internal.reused_ticker_candles`, deletes them with their fetch windows
+  and ingestion state for `stocks` and `stocks_extended`, and restarts the audit jobs; `backfill`
+  then refills `1d`, `1w` and `1M`. It refuses a series whose newest daily bar is older than 10
+  days, because a delisted symbol's stored rows are the only copy. A split is not this case: its
+  rows keep their keys (`repair-candle-adjustments`).
+
 ## SIP daily bad prints (`verifySipDailyCandles`)
 
 A SIP `1Day` bar can carry an extreme its own intraday bars never reach (SPY 2026-02-02 low
@@ -259,8 +296,9 @@ and prints SIP's intraday bars also carry (reported as `provider_disagreement`).
 candle audit fetches through this path, so an unrefused bad bar matches itself and reads `healthy`.
 
 The check runs only on a fetch, and nothing refetches a stored interior row: a chart refreshes
-its last 8 days and each history page's newest bar, and the audit's history walk returns to a
-window months later. A row stored before the check existed (SPY 2026-02-02, written 2026-08-07)
+its last 8 days (until 2026-12-21 also each history page's newest bar, see Gap-fill), and the
+audit's history walk returns to a window months later. A row stored before the check existed (SPY
+2026-02-02, written 2026-08-07)
 or through one of its unchecked branches therefore stayed until the lake consistency sweep began
 sending each SIP daily row that sticks out of its settled week or month back through the audit
 (see below).
@@ -900,4 +938,10 @@ Release steps: [deploy-and-infra.md](deploy-and-infra.md#release-sequence); host
 - The Alpaca request rate of the 1W/1M SIP rebuild is unmeasured.
 - Mixed split bases (MNST) need a cold-rollout-safe reconciliation; a symbol-wide gate is ruled out
   (see Stored-data caveats).
+- A [reused ticker](#reused-tickers) is found only when someone compares a chart with the
+  providers; the reset runbook is manual. A first census on 2026-12-21: of the 983 stock series
+  whose Yahoo first trade is later than their first stored bar, 71 store daily closes that
+  disagree with Yahoo's current series (SUPN, CNL, LION and TLN hold another instrument's; BITI is
+  2x off TradingView; for WBX the lake is the right side). Detection and the repair list are open
+  in todo.md.
 - Related review: `docs/reviews/2026-09-16-candle-pipeline-performance.md`.

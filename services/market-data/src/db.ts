@@ -989,6 +989,26 @@ export const selectBounds = async (
   return { count: row.count, minTime: row.min_time, maxTime: row.max_time };
 };
 
+/** Whether the series stores a candle after `time`: a page that ends there is not its tail. */
+export const hasCandleAfter = async (
+  db: Db,
+  venue: Venue,
+  symbol: string,
+  interval: Interval,
+  time: number,
+): Promise<boolean> => {
+  // A subquery bound keeps this on the primary key; see selectRangeRows.
+  const result = await db.query(
+    `select 1
+       from public.market_candles as candle
+      where candle.venue = $1 and candle.symbol = $2 and candle.interval = $3
+        and candle.time > (select $4::bigint)
+      limit 1`,
+    [venue, symbol, interval, time],
+  );
+  return result.rowCount !== null && result.rowCount > 0;
+};
+
 /**
  * The cooldown cutoff is computed in SQL rather than as `Date.now() - cooldownMs` here, because
  * `fetched_at` is written by `completeFetchWindowClaim` as `now()`. Subtracting on the app clock
