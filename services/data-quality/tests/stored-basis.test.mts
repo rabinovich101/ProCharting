@@ -148,11 +148,13 @@ test('a series still off is restarted once, then reported as unrepaired', () => 
     decideStoredBasis([off()], state({ rebaseRequestedAt: NOW - 7 * DAY }), NOW, POLICY),
     { action: 'report', kind: STORED_BASIS_UNREPAIRED },
   );
-  // Unrepaired stays unrepaired: no second restart while the issue is open.
+  // Unrepaired stays unrepaired: no second restart while the issue is open, and no way back to
+  // "being rewritten" while the walk's next cycle is under way (reported two days after a
+  // restart that had closed the issue, by the repeat rule below).
   assert.deepEqual(
     decideStoredBasis(
       [off()],
-      state({ kind: STORED_BASIS_UNREPAIRED, rebaseRequestedAt: NOW - 60 * DAY }),
+      state({ kind: STORED_BASIS_UNREPAIRED, rebaseRequestedAt: NOW - 2 * DAY }),
       NOW,
       POLICY,
     ),
