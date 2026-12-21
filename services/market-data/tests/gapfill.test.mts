@@ -467,14 +467,17 @@ type StoredCandle = [
 ];
 
 /**
- * Runs one `1d` history page read of SUPN against an in-memory series and a Yahoo answer, without
- * Alpaca credentials. Returns the page and the keys the read wrote.
+ * Runs one `1d` history page read of SUPN against an in-memory series and a Yahoo answer. Without
+ * `sip` the lake has no Alpaca credentials; with it Alpaca serves those daily bars for any window,
+ * `start` ignored, so the lake's own filters are what keep a session out. Returns the page, the
+ * keys the read wrote and the `start` of each Alpaca bars request.
  */
 const readSupnHistoryPage = async (
   stored: readonly StoredCandle[],
   provider: readonly StoredCandle[],
   end: number,
-): Promise<{ candles: StoredCandle[]; writtenTimes: number[] }> => {
+  sip?: readonly StoredCandle[],
+): Promise<{ candles: StoredCandle[]; writtenTimes: number[]; sipRequestStarts: number[] }> => {
   const originalFetch = globalThis.fetch;
   const originalNow = Date.now;
   const alpacaKeys = [
@@ -485,11 +488,48 @@ const readSupnHistoryPage = async (
   ] as const;
   const originalAlpacaValues = new Map(alpacaKeys.map((key) => [key, process.env[key]] as const));
   for (const key of alpacaKeys) delete process.env[key];
+  if (sip) {
+    process.env.ALPACA_API_KEY = 'test-key';
+    process.env.ALPACA_SECRET_KEY = 'test-secret';
+  }
 
   const series = new Map(stored.map((candle) => [candle[0], candle]));
   const writtenTimes: number[] = [];
+  const sipRequestStarts: number[] = [];
   Date.now = () => Date.UTC(2026, 11, 21, 19);
   globalThis.fetch = (async (input) => {
+    const url = new URL(String(input));
+    if (sip && url.hostname === 'api.alpaca.markets') {
+      // Every December session here opens at 09:30 New York, 14:30 UTC.
+      return new Response(
+        JSON.stringify(
+          sip.map(([time]) => ({
+            date: new Date(time).toISOString().slice(0, 10),
+            open: '09:30',
+            close: '16:00',
+          })),
+        ),
+        { status: 200 },
+      );
+    }
+    if (sip && url.hostname === 'data.alpaca.markets') {
+      sipRequestStarts.push(Date.parse(url.searchParams.get('start') ?? ''));
+      return new Response(
+        JSON.stringify({
+          // Alpaca keys a daily bar at New York midnight.
+          bars: sip.map(([time, o, h, l, c, v]) => ({
+            t: new Date(time - 9.5 * HOUR).toISOString(),
+            o,
+            h,
+            l,
+            c,
+            v,
+          })),
+          next_page_token: null,
+        }),
+        { status: 200 },
+      );
+    }
     assert.match(String(input), /query2\.finance\.yahoo\.com\/v8\/finance\/chart\/SUPN/);
     return new Response(
       JSON.stringify({
@@ -586,6 +626,7 @@ const readSupnHistoryPage = async (
         ],
       ),
       writtenTimes,
+      sipRequestStarts,
     };
   } finally {
     globalThis.fetch = originalFetch;
@@ -627,6 +668,25 @@ test('a history page keeps its newest stored session when the provider serves an
 
   assert.deepEqual(page.writtenTimes, [], 'one provider session must not replace a stored one');
   assert.deepEqual(page.candles, SUPERNUS_PHARMACEUTICALS);
+});
+
+test('a history page keeps its newest stored session when SIP serves another price basis', async () => {
+  // Production's case: both the stored row and the provider's are SIP rows, so rank allows the
+  // write. Indivior's 2024-12-19 and 2024-12-20 as TradingView shows them.
+  const page = await readSupnHistoryPage(
+    [...SUPERNUS_PHARMACEUTICALS, INDIVIOR[2]!],
+    INDIVIOR.slice(1, 3),
+    SUPN_DEC_20 - 1,
+    [
+      [SUPN_DEC_19, 11.52, 11.605, 11.2809, 11.54, 1_623_209],
+      [SUPN_DEC_20, 11.31, 11.7797, 11.285, 11.66, 1_655_300],
+    ],
+  );
+
+  assert.deepEqual(page.writtenTimes, [], 'one SIP session must not replace a stored one');
+  assert.deepEqual(page.candles, SUPERNUS_PHARMACEUTICALS);
+  // Asked from after the stored session's bar, keyed at New York midnight.
+  assert.deepEqual(page.sipRequestStarts, [SUPN_DEC_19 - 9.5 * HOUR + 1]);
 });
 
 test('a history page still stores a session the lake lacks after its newest row', async () => {

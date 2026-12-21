@@ -23774,12 +23774,14 @@ to debug, analyze and fix it, expecting the same elsewhere.
   older than the stored series is still fetched whole, so a restated series keeps a step at each
   of those edges until it is rebuilt.
 - **Verification.**
-  - `services/market-data` `npm test`: 628 tests, 619 pass, 9 skipped; with
+  - `services/market-data` `npm test`: 629 tests, 620 pass, 9 skipped; with
     `CANDLE_READ_PLANS_TEST_DATABASE_URL` on PostgreSQL 15 the plan test passes 9 of 9.
     `services/data-quality` `npm test`: 131 tests, 114 pass, 17 skipped. `tsc --noEmit` clean.
-  - Mutations: the fix removed fails 3 tests; `hasCandleAfter` forced true fails "a stale series
-    tail is still restated". The probe without its subquery bound still planned on the primary
-    key in the fixture, so the bound is kept for the reason `selectRangeRows` gives, unproven here.
+  - Mutations: the fix removed fails 4 tests, the SIP case among them (Alpaca's calendar and
+    bars mocked, the stored and the fetched row both `alpaca_sip`, as in production);
+    `hasCandleAfter` forced true fails "a stale series tail is still restated". The probe without
+    its subquery bound still planned on the primary key in the fixture, so the bound is kept for
+    the reason `selectRangeRows` gives, unproven here.
   - Real lake on a disposable PostgreSQL seeded with production's 1,000 SUPN daily rows (as
     `yahoo` rows: no SIP credentials locally, and a Yahoo row never replaces a SIP row), real
     Yahoo, the app on port 3100, Playwright zooming out to 1,140 loaded candles, 7 pages of 120:
@@ -23787,8 +23789,10 @@ to debug, analyze and fix it, expecting the same elsewhere.
       to 19.34, 2023-11-09 26.14 to 18.24, 2024-05-03 30.83 to 17.95, 2024-10-24 33.80 to 8.77,
       2025-04-21 30.29 to 8.81, 2025-10-10 49.00 to 23.78), and the screenshot showed them as
       the owner's did;
-    - the fix: 0 rows rewritten on the same 7 pages. Weekly, monthly, daily and hourly pages
-      read directly (an hourly one ending at a session open) changed nothing and logged no error.
+    - the fix: 0 rows rewritten on the same 7 pages. Only this daily run tells the two apart.
+      Weekly, monthly, daily and hourly pages read on the refilled series (an hourly one ending
+      at a session open) answered full pages and logged no error; the provider equals storage
+      there, so they show no regression, not the fix.
   - Reset runbook on that database: it refused `^GSPC`, an unknown symbol and a series 10 days
     stale; the dry run left 1,150 rows; apply copied and deleted 1,150 candles, 9 fetch windows
     and 1 state row. `backfill --symbols=SUPN --intervals=1d,1w,1M` then stored 3,013 daily rows
@@ -23797,8 +23801,10 @@ to debug, analyze and fix it, expecting the same elsewhere.
     TradingView's summary agrees on the first bar (2014-12-29, open 10.8), the low (1.75) and the
     high and close through 2023-07-21 (33.6, 24.13). Yahoo lists 2,155 daily rows there against
     TradingView's 1,463: untraded sessions it publishes as flat rows.
-  - Not run: the SIP path against Alpaca (the shared credentials are not used locally). The
-    request differs only in `start`, 1 ms later; `end` already carries milliseconds in production.
+  - Not run: the SIP path against Alpaca itself (the shared credentials are not used locally).
+    The request differs only in `start`, 1 ms later (`end` already carries milliseconds in
+    production), and the mocked case returns the stored session whatever `start` says: the lake's
+    own `candle.time >= startTime` filter drops it.
   - Browser console in both runs: 503 from `/api/indicators` and 500 from `/api/finnhub` (no
     Supabase or Finnhub locally), no chart error, no failed `/api/stocks` request.
 - **Production reads made.** One `/api/stocks?symbol=SUPN&interval=1d&limit=1000` without
@@ -23812,9 +23818,13 @@ to debug, analyze and fix it, expecting the same elsewhere.
 ## Open items
 - [ ] Owner-approved write: run `docs/runbooks/reused-ticker-series-reset.sql` for SUPN in
   production (dry run, `-v apply=1`, then the `backfill` line in its header). It deletes 4,623
-  candles (3,682 daily, 765 weekly, 176 monthly). Check
-  `/api/stocks?symbol=SUPN&interval=1d&limit=1000` reads 11.66 on 2024-12-20. Afterwards drop
-  its rows from `procharting_internal.reused_ticker_candles` when no longer wanted.
+  candles (3,682 daily, 765 weekly, 176 monthly). Order: merge, wait for Deploy VM, the check
+  below, dry run, apply, backfill. Then `/api/stocks?symbol=SUPN&interval=1d&limit=1000` reads
+  34.56 on 2026-10-26 (40.77 before). Afterwards drop its rows from
+  `procharting_internal.reused_ticker_candles` when no longer wanted.
+- [ ] After the deploy and before the reset: one SUPN `1d` page read with `endTime` on the
+  merged lake, then read-only SQL: the page's newest row is unchanged and its Alpaca receipt
+  reads `bars = 0` (it read 1 on 2026-12-21 18:40Z). After the reset this proves nothing.
 - [ ] Turn the census above into a repair list. For the 71 series off Yahoo, run
   `repair-candle-adjustments.js --symbols=... --intervals=1d` as a dry run in the lake container
   (it compares each stored SIP row with what SIP serves now and writes nothing): rows it would

@@ -224,7 +224,8 @@ company's.
      unchanged; rows before the seed's first bar are the head fill and are new.
   - Measured 2026-12-21 on SUPN's 1,000 production daily rows, 7 pages of 120: the code before
     the fix rewrote 6 rows, each a page's newest bar (2025-10-10 49.00 to 23.78); the fix rewrote
-    none. Weekly, monthly and hourly pages changed nothing either.
+    none. Only this daily run tells the two apart: weekly, monthly and hourly pages were read on
+    the refilled series, where the provider equals storage, and show full pages and no error.
 - **Series reset:** `docs/runbooks/reused-ticker-series-reset.sql` on the same database.
   - It refuses `^GSPC`, a symbol with no daily rows, and a series whose newest daily bar is older
     than 10 days.
@@ -234,8 +235,13 @@ company's.
   - `node --experimental-strip-types src/backfill.ts --symbols=SUPN --intervals=1d,1w,1M` then
     stores the providers' series (3,013 daily rows from 2014-12-29; 2024-12-20 at
     11.31/11.78/11.285/11.66, 2026-10-26 closing 34.56, as TradingView shows them).
-- **Production, after deploy:** the owner runs the reset runbook for the symbol (a user-approved
-  write), then checks a session before the change through `/api/stocks` without `endTime`.
+- **Production, after deploy:**
+  1. Before any reset, with the lake on the merged build: read one `endTime` page of a series
+     whose stored bars differ from the provider's, then check with read-only SQL that the page's
+     newest row is unchanged and its `market_fetch_windows` receipt reads `bars = 0`. After a
+     reset the provider equals storage and the read proves nothing.
+  2. The owner runs the reset runbook for the symbol (a user-approved write), then checks a
+     session before the change through `/api/stocks` without `endTime`.
 - **Expected to remain:** a series nobody reset keeps the previous company's rows and a step at
   the change. In the thin years Yahoo lists untraded sessions as flat rows TradingView omits
   (SUPN: 2,155 rows against 1,463 through 2023-07-21).

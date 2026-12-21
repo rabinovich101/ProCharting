@@ -46,7 +46,9 @@ that decide which bar is canonical, the repair CLIs, and how `services/data-qual
   063 adds `market_fetch_windows_empty_recent_idx` on `(venue, symbol, interval, provider,
   fetched_at desc) where bars = 0` for `findRecentEmptyWindowCoveringEnd` (backfill CLI), whose
   predicate carries `bars = 0`. Few receipts are empty, so it stays small and a receipt with bars
-  never writes to it. `market_fetch_windows_provider_recent_idx` (007) stays: the 1 h cooldown
+  never writes to it. A chart history page's receipt is empty since 2026-12-21 (its fetch starts
+  after the page's newest stored bar; it held that one bar before), one per page a chart reads.
+  `market_fetch_windows_provider_recent_idx` (007) stays: the 1 h cooldown
   reader `wasWindowFetchedRecently` plans on it (4 buffers on production's heaviest series against
   about 3,190 for the primary-key fallback). Dropping it waits for the purge of receipts past
   retention and is a later migration. 063 builds concurrently, outside a transaction, and drops an
@@ -937,6 +939,9 @@ Release steps: [deploy-and-infra.md](deploy-and-infra.md#release-sequence); host
 - Mixed split bases (MNST) need a cold-rollout-safe reconciliation; a symbol-wide gate is ruled out
   (see Stored-data caveats).
 - A [reused ticker](#reused-tickers) is found only when someone compares a chart with the
-  providers; the reset runbook is manual. Detection and a count of the affected series are open in
-  todo.md.
+  providers; the reset runbook is manual. A first census on 2026-12-21: of the 983 stock series
+  whose Yahoo first trade is later than their first stored bar, 71 store daily closes that
+  disagree with Yahoo's current series (SUPN, CNL, LION and TLN hold another instrument's; BITI is
+  2x off TradingView; for WBX the lake is the right side). Detection and the repair list are open
+  in todo.md.
 - Related review: `docs/reviews/2026-09-16-candle-pipeline-performance.md`.

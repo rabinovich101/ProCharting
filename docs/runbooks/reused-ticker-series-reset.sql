@@ -20,6 +20,9 @@
 -- `stocks` and `stocks_extended`, and restarts its audit jobs with two days of priority. The
 -- candle triggers queue the scanner rows. Fundamentals, alerts and drawings are not touched.
 --
+-- Run it when no Deploy VM run is in flight: a deploy replaces the lake container and ends step 4's
+-- exec. `backfill` resumes from market_ingestion_state, so run step 4 again if it was cut.
+--
 -- 1. Check the providers serve the new holder (Yahoo's name and first trade for the ticker):
 --      curl -s -A 'Mozilla/5.0 (compatible; ProChartingMarketData/1.0)' \
 --        'https://query2.finance.yahoo.com/v8/finance/chart/SUPN?interval=1d&range=5d' \
@@ -33,8 +36,8 @@
 --      ssh procharts 'docker exec "$(docker ps -q --filter label=com.docker.compose.service=market-data --filter label=com.docker.compose.oneoff=False)" node dist/services/market-data/src/backfill.js --symbols=SUPN --intervals=1d,1w,1M'
 --    Intraday series refill when a chart or their audit job next reads them.
 -- 5. Check a session before the change against the providers:
---      curl -s 'https://tradingvoo.com/api/stocks?symbol=SUPN&interval=1d&limit=1000' | grep -o '\[1734705000000[^]]*\]'
---    SUPN 2024-12-20 reads 11.31, 11.7797, 11.285, 11.66 (it read 35.x before).
+--      curl -s 'https://tradingvoo.com/api/stocks?symbol=SUPN&interval=1d&limit=1000' | grep -o '\[1793021400000[^]]*\]'
+--    SUPN 2026-10-26 reads 34.47, 34.65, 33.99, 34.56 (it read 40.72, 40.87, 39.575, 40.77 before).
 \set ON_ERROR_STOP on
 \if :{?symbol}
 \else
