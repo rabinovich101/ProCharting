@@ -4,6 +4,7 @@ import { config } from './config.ts';
 import {
   claimFetchWindow,
   completeFetchWindowClaim,
+  hasCandleAfter,
   isFetchWindowClaimHeld,
   logFetchWindow,
   releaseFetchWindowClaim,
@@ -79,15 +80,26 @@ export const tailCorrectionStart = (interval: Interval, maxTime: number): number
   return Math.max(0, maxTime - lookbackMs);
 };
 
+/** Whether a read's newest cached row is older than its window end by a stale interval. */
+export const isTailStale = (
+  maxTime: number,
+  request: GapRequest,
+  tailStaleCapMs: number,
+): boolean => maxTime < request.end - Math.min(INTERVAL_MS[request.interval], tailStaleCapMs);
+
 /**
  * Decides which ranges must be fetched upstream before re-reading the cache.
  * Coverage is boundary-based (head/tail) only — interior gaps are normal for
  * stocks (weekends, holidays) and must not trigger refetches.
+ *
+ * `hasLaterCandle`: the series stores a candle after `request.end`, as it does for every history
+ * page a chart requests (the page ends 1 ms before the first bar the chart holds).
  */
 export const planGapFill = (
   bounds: CandleBounds,
   request: GapRequest,
   tailStaleCapMs: number,
+  hasLaterCandle = false,
 ): FetchRange[] => {
   const intervalMs = INTERVAL_MS[request.interval];
   const fetches: FetchRange[] = [];
@@ -104,15 +116,19 @@ export const planGapFill = (
   // Tail: live reads include the cached maximum so a forming/finalized provider
   // bar can replace that exact row. Starting at maxTime + 1 permanently skipped
   // same-timestamp revisions.
-  const staleMs = Math.min(intervalMs, tailStaleCapMs);
   if (request.refreshTail) {
     fetches.push({
       start: tailCorrectionStart(request.interval, bounds.maxTime),
       end: request.end,
       refreshTail: true,
     });
-  } else if (bounds.maxTime < request.end - staleMs) {
-    fetches.push({ start: bounds.maxTime, end: request.end });
+  } else if (isTailStale(bounds.maxTime, request, tailStaleCapMs)) {
+    // The newest row of a page the series continues past is settled history, not a tail: only
+    // keys after it can be missing. Fetched with it, the provider's one session replaced a stored
+    // one whatever price basis the series is on. SUPN on 2026-12-21, after the ticker passed to
+    // another company: every 120-bar chart page left one of its bars among the previous
+    // company's.
+    fetches.push({ start: bounds.maxTime + (hasLaterCandle ? 1 : 0), end: request.end });
   }
 
   // Head: older bars than the cached minimum are wanted.
@@ -347,7 +363,14 @@ export const getLakeCandles = async (
   request.signal?.throwIfAborted();
   const initial = await readCached(db, request);
   request.signal?.throwIfAborted();
-  const fetches = planGapFill(boundsOf(initial), request, config.tailStaleCapMs);
+  const bounds = boundsOf(initial);
+  const hasLaterCandle =
+    !request.refreshTail &&
+    bounds.maxTime !== null &&
+    isTailStale(bounds.maxTime, request, config.tailStaleCapMs) &&
+    (await hasCandleAfter(db, request.venue, request.symbol, request.interval, request.end));
+  request.signal?.throwIfAborted();
+  const fetches = planGapFill(bounds, request, config.tailStaleCapMs, hasLaterCandle);
   if (request.allowPartial && initial.length > 0 && fetches.length > 0) {
     return { candles: initial, source: 'db', refresh: 'degraded' };
   }

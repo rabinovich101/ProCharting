@@ -191,6 +191,55 @@ the year's first Monday and takes the listing week from its daily bars.
   stuck (`unresolved`) job holds in a window it never reaches: pass A's window and pass B's
   window are each audited even when stuck, but nothing between them is.
 
+## Reused tickers and chart history pages
+
+A ticker that passes to another company keeps its lake key, and the providers serve the new
+holder's history under it (SUPN since 2026-10-27: Indivior's, 2024-12-20 close 11.66 where the
+lake held 35.x). A chart history page (`endTime`, 120 bars) must not replace its newest stored
+bar with the provider's: that left one bar of the new holder per page among the previous
+company's.
+
+- **Run:** `rtk proxy node --experimental-strip-types --test services/market-data/tests/gapfill.test.mts`.
+  - "a history page keeps its newest stored session when the provider serves another price
+    basis": nothing is written.
+  - "a history page still stores a session the lake lacks after its newest row": only the missing
+    session is written.
+  - "a stale series tail is still restated from its stored maximum": a series with nothing stored
+    after the page keeps the old rule.
+  - With `CANDLE_READ_PLANS_TEST_DATABASE_URL` (an empty `candle_read_plans_test` database),
+    `tests/candle-read-plans-postgres.test.mts` plans `hasCandleAfter` on `market_candles_pk`.
+- **Local lake and browser** (no production read; a production `endTime` read is a write):
+  1. Start `postgres:15-alpine` with its data directory on `--tmpfs`, create the roles `anon`,
+     `authenticated`, `service_role` and a `public.scanner_metrics` table, and apply the
+     migrations `candle-audit-postgres.test.mts` lists.
+  2. Seed `market_candles` with the stored series as `yahoo` rows. A lake without SIP credentials
+     fetches Yahoo, and a Yahoo row never replaces a stored SIP row.
+  3. From `services/market-data`: `DATABASE_URL=... PORT=18097 BACKTEST_WORKER_ENABLED=0 node
+     --experimental-strip-types src/index.ts`, with no Alpaca variables.
+  4. A throwaway spec with no market mocks, run as `MARKET_DATA_URL=http://127.0.0.1:18097 npx
+     playwright test <spec>`: open `/?symbol=STOCK:SUPN`, turn the wheel over the price pane
+     until `canvas[data-price-scale-min]` reports about 1,100 `loadedCandles`, and log each
+     `/api/stocks` request that carries `endTime`.
+  5. Compare the stored rows with the seed. Rows older than the eight-day live tail must be
+     unchanged; rows before the seed's first bar are the head fill and are new.
+  - Measured 2026-12-21 on SUPN's 1,000 production daily rows, 7 pages of 120: the code before
+    the fix rewrote 6 rows, each a page's newest bar (2025-10-10 49.00 to 23.78); the fix rewrote
+    none. Weekly, monthly and hourly pages changed nothing either.
+- **Series reset:** `docs/runbooks/reused-ticker-series-reset.sql` on the same database.
+  - It refuses `^GSPC`, a symbol with no daily rows, and a series whose newest daily bar is older
+    than 10 days.
+  - The dry run reports the counts and leaves the rows; `-v apply=1` copies them to
+    `procharting_internal.reused_ticker_candles` and deletes the candles, fetch windows and
+    ingestion state.
+  - `node --experimental-strip-types src/backfill.ts --symbols=SUPN --intervals=1d,1w,1M` then
+    stores the providers' series (3,013 daily rows from 2014-12-29; 2024-12-20 at
+    11.31/11.78/11.285/11.66, 2026-10-26 closing 34.56, as TradingView shows them).
+- **Production, after deploy:** the owner runs the reset runbook for the symbol (a user-approved
+  write), then checks a session before the change through `/api/stocks` without `endTime`.
+- **Expected to remain:** a series nobody reset keeps the previous company's rows and a step at
+  the change. In the thin years Yahoo lists untraded sessions as flat rows TradingView omits
+  (SUPN: 2,155 rows against 1,463 through 2023-07-21).
+
 ## Nightly daily sweep and scanner freshness
 
 The `Maintain Daily Market Data` workflow is the only writer of the settled daily bar for stocks

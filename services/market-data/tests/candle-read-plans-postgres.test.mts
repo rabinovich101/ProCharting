@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import {
   createDb,
   findRecentEmptyWindowCoveringEnd,
+  hasCandleAfter,
   selectBounds,
   selectLatestCandlesInRange,
   selectRangeCandles,
@@ -271,6 +272,13 @@ test(
             const bounds = await selectBounds(executor, 'stocks', symbol, '1d', start, end);
             assert.deepEqual(bounds, { count: NEWER_DAILY_BARS, minTime: start, maxTime: end });
             return [bounds];
+          },
+        ],
+        [
+          'hasCandleAfter',
+          async (executor) => {
+            assert.equal(await hasCandleAfter(executor, 'stocks', symbol, '1d', start), true);
+            return [true];
           },
         ],
       ];
