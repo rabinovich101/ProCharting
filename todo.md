@@ -23872,6 +23872,15 @@ the best way to solve it".
   - Liquid examples: SNDK (8:1, 2026-11-20), SOXX (3:1, 11-05), CTVA (6665:1000, 10-01), SITM
     (3:1, 12-07), QUAL, MTUM, EFV, EFG, ITA, DXJ, BITO, QID, BITI, RWM, MSGS, ACH, PASG. Without
     a split on record: APTV, DWAHY, HZN, INVVQ, KYCCF, STRS, SUPN, TXR, YUBCF.
+- **Older history, every stock.** The averages cover the last 300 sessions. A second pass read
+  three older month-end closes per stock from the lake (25,735 series) and compared each with the
+  close of Yahoo's monthly bar for that month (25,421 compared):
+  - same: 23,473; Yahoo has no bar for the month 983; no usable sample 212; Yahoo error 130;
+  - off: 623, of which 565 by more than 10% on a sample. 384 of the 565 are among the 675 above
+    and 181 are not (ADTX 0.02x on its oldest sample, ALPP 0.001x, AMSLF 5x on all three, ARKB
+    3x on its oldest).
+  - Together: 856 stocks with a recent average off Yahoo or an older close off by more than 10%;
+    906 counting the smaller disagreements.
 - **What SIP says about them.** `repair-candle-adjustments` as a dry run (no `--apply`) for the
   first 174 of the 675, alphabetically:
   - 82 hold SIP rows on an older basis: 66 at one factor, 12 at several factors or rebased in
@@ -23903,6 +23912,8 @@ the best way to solve it".
 
 ## Checklist
 - [x] Compare every stock with Yahoo's current series (25,521 rows; 675 off).
+- [x] Compare three older month-end closes of every stock with Yahoo's monthly bars (25,421
+  compared; 181 more off by over 10%).
 - [x] Classify with the lake's own SIP path (174 of 675 before it was stopped).
 - [x] `services/data-quality/src/stored-basis.ts`: sample reader, decision, issue, restart, state.
 - [x] `selectCandleTimesAtSpanShares` in `services/market-data/src/db.ts`, planned on the primary key.
