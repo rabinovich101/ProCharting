@@ -23692,7 +23692,8 @@ The owner asked whether the project needs graphify, then asked to remove it from
   files, and never refreshed. `main` was 739 commits ahead, with 2,539 tracked files against 1,011.
 - No graphify hook, git hook, CI step, script or config read the folder. The only references were
   `.gitignore`, `docs/architecture/repository.md` and the `ARCHITECTURE.md` index row.
-- CodeGraph (`.codegraph/`, untracked) indexes the same code and refreshes itself on file changes.
+- CodeGraph (`.codegraph/`, its index ignored by git) indexes the same code and refreshes itself on
+  file changes.
 - The global `/graphify` skill tells agents to query `graphify-out/` first when the folder exists,
   so the stale graph could answer for code that had since changed.
 
