@@ -674,13 +674,23 @@ needs production access or a live session to confirm.
   longer appears above 3 s. Scans still failed until about 06:20: the identity, fundamentals and
   session-bar reads (52 s, 177 s, 424 s). Fixed in "Scanner: the rest of the cold start after the
   daily reboot (2026-12-19)". Source: that entry.
-- [ ] Check the 2026-12-20 06:00 UTC reboot (the first with the 2026-12-19 fix deployed):
+- [ ] Check the 2026-12-21 06:00 UTC reboot (the first with the 2026-12-19 fix deployed; it
+  deployed on 2026-12-20 at 11:51 UTC, after that day's reboot):
   - the health API's `[scanner] base-row prewarm:` line: about 150,000 blocks, about 2 min;
+    2026-12-21: `152720 blocks in 108319 ms`, logged at 06:04:56;
   - in `pg_stat_statements`, no identity, fundamentals or full metrics read above a few seconds;
-    the session-bar read may still be minutes long, but no scan waits on it;
+    the session-bar read may still be minutes long, but no scan waits on it. Not read yet: it is
+    production SQL, the owner's to run (deploy-and-infra.md, "VM 102 daily reboot");
   - Scanner availability: the 06:03 run may fail (the VM is rebooting); #636 should close by
-    about 06:13, not 06:18-06:28 as on 2026-12-13 to 2026-12-19.
+    about 06:13, not 06:18-06:28 as on 2026-12-13 to 2026-12-19. 2026-12-21: the 06:03 run
+    failed (three 20 s timeouts), #636 reopened at 06:04:33 and closed at 06:08:33.
   Source: Scanner: the rest of the cold start after the daily reboot (2026-12-19).
+- [ ] The first 06:00 UTC reboot after the planned reboot window merges: no #636 reopen and no
+  failed Scanner availability run from 06:00 to 06:15 UTC. A 06:03 or 06:08 run whose probes fail
+  passes, with a `Planned reboot` line in its job summary. Then the first such morning on which
+  Docker kills `supabase-db` at 75 s (`journalctl -b -1 -u docker`: "failed to exit within
+  1m15s"): the 06:13 run must still pass. If it fails, the window's 08:12 end is too early.
+  Source: Scanner monitor: the planned 08:00 reboot window (2026-12-21).
 - [ ] `scanner_fundamentals` is re-bloated: 394 MB of heap for 13,335 rows on 2026-12-16, against
   38.7 MB after the 2026-10-05 reclaim. Its cold read took 68 s after that morning's reboot. The
   daily crash restarts reset autovacuum's counters, which may be why it is not kept down. The
@@ -23681,3 +23691,66 @@ morning since 2026-12-13, including after #823's warm-up and the 75 s stop grace
   about 06:13.
 - **Not done.** The monitor still alerts on the planned reboot. Whether to skip or debounce it in
   the reboot window is the owner's call.
+
+# Scanner monitor: the planned 08:00 reboot window (2026-12-21)
+
+## Ask
+Stop the daily 08:00 Asia/Jerusalem reboot of VM 102 from reopening #636 and failing a Scanner
+availability run every morning, while real outages still alert. First check the reboot after
+#826's deploy and size the window from it. The VM's root cron, the runtime compose file and
+production config stay as they are (the owner kept the reboot on 2026-10-19).
+
+## Findings
+- 2026-12-21, the first reboot with #826 (deployed 2026-12-20 at 11:51 UTC):
+  - 06:00:02 the scanner stopped. 06:03:04 Postgres started and accepted connections about 4 s
+    later; the scanner took leadership at 06:03:08.
+  - The 06:03 run timed out three times (20 s each) and reopened #636 at 06:04:33.
+  - `[scanner] base-row prewarm: 152720 blocks in 108319 ms` at 06:04:56. One more scan was
+    abandoned at 06:05:47 (9.6 s, another client).
+  - The 06:08 run passed (6.0 s, 5.0 s) and closed #636 at 06:08:33. The 06:13 run took 2.0 s.
+- Before #826, #636 closed at 06:18 (12-17, 12-18, 12-20) or 06:23 (12-19).
+- With no reopen inside the window, the 08:13 run starts with no open issue, so one healthy probe
+  of its three passes it. On 12-20 that run's third probe was healthy (2.3 s), so that morning,
+  before #826, would also have raised no alert. 12-19 (Postgres crash recovery, before #826)
+  would still alert: scans failed until 06:19:43.
+- One morning is not enough for a morning with crash recovery. On 12-21 Postgres accepted
+  connections about 4 s after it started; on 12-19 recovery put it about 3 min later. Adding the
+  108 s warm-up gives about 06:10, inside the margin, but that is a projection. Whether Docker
+  killed Postgres on 12-21 needs the Docker journal on VM 102; not read.
+
+## Checklist
+- [x] Read #636's timeline, the 05:50-06:40 UTC runs' probe lines, and the scanner and Postgres
+  logs (health API)
+- [x] Size the window: 08:00-08:12 Asia/Jerusalem
+- [x] Fast-forward the worktree to `main` (#826)
+- [x] `isInPlannedRebootWindow`, the `skipped` incident action, the job summary line and
+  `shouldFailRun` in `scripts/scanner-availability-monitor.mjs`
+- [x] Retry a GitHub GET once after a 5xx (separate commit)
+- [x] Tests: the window's edges in IST and IDT and on both clock-change days; a failure inside
+  (no write, the run passes) and outside (reopen, the run fails); an open issue inside
+  (unchanged, then closed); a scheduled run inside still checks the dispatch; the retry
+- [x] Docs: `deploy-and-infra.md` ("Scanner availability monitoring", "VM 102 daily reboot"), the
+  verify skill's GitHub Actions and scanner feature maps
+- [x] Open items: the 2026-12-21 check, and the first reboot after this merges
+- [ ] PR merged and deployed (the owner's merge)
+
+## Review
+- **Change.** A check that fails from 08:00 to 08:12 Asia/Jerusalem (06:00-06:12 UTC in winter,
+  05:00-05:12 UTC in summer) writes its probes and a `Planned reboot (08:00-08:12
+  Asia/Jerusalem)` line to the job summary, opens or reopens no issue, and passes. The time is
+  read once, after the probes, and converted with `Intl` as in
+  `services/scanner/src/quiet-window.ts`.
+- **Unchanged.** Outside the window nothing changes. An issue already open keeps its logic: a
+  failure leaves it open, two healthy probes close it. Scheduled runs still check the VM 104
+  dispatch. The exit code comes from `shouldFailRun`, which the tests call.
+- **Cost.** A real outage that starts between 08:00 and 08:12 is reported by the 08:13 run, about
+  ten minutes later than at other times.
+- **Retry.** A GitHub GET that answers 5xx is sent once more after 5 s: the 2026-12-18 19:08 UTC
+  run failed on one 503 from the issue listing. A 4xx and every POST or PATCH fail at once.
+- **Verification.** `node --test scripts/tests/scanner-availability-monitor.test.mjs`: 24/24
+  (17 before). Each of ten mutations failed it: an inclusive window end, a UTC clock, an exit
+  code that ignores the window, skipping an open issue, no window, a window that hides healthy
+  runs, retrying writes, no retry, retrying a 4xx, no wait before the retry. No browser check: the
+  change is a CI script with no page.
+- **Not verified.** The live run, on the first reboot after the merge (Open items), and a morning
+  with Postgres crash recovery since #826.
