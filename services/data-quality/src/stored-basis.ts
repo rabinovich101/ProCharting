@@ -6,9 +6,9 @@ import type { AuditOutcome, QualityIssue } from './types.ts';
  *
  * A split, a spin-off adjustment or a ticker passing to another company restates the provider's
  * whole history. The live tail and the tail audit rewrite the last eight days, and the rest keeps
- * the old prices until a history walk reaches it. On 2026-12-21, 675 of 25,521 stock series
- * disagreed with the providers this way (SNDK 8x before its 2026-11-20 split, SUPN on another
- * company's bars), and each chart history page added one new-basis bar among the old ones.
+ * the old prices until a history walk reaches it. On 2026-12-21 the stored averages of 675 of
+ * 25,521 stock series disagreed with Yahoo's series (SNDK 8x before its 2026-11-20 split, SUPN on
+ * another company's bars), and each chart history page had added one new-basis bar among the old.
  *
  * The check is on state, not on events: a chart read rebases the tail before any audit sees it,
  * so nothing in a tail window shows the restatement. Instead, after a stock's daily tail audit the
