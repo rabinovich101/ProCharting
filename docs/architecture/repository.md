@@ -1,7 +1,7 @@
 # Repository, packages and tooling
 
 Layout, package boundaries, the Next.js app's module structure, the design system layer,
-licensing, and verification tooling (typecheck, lint, e2e, skills, knowledge graph).
+licensing, and verification tooling (typecheck, lint, e2e, skills).
 
 ## Layout
 
@@ -12,7 +12,7 @@ licensing, and verification tooling (typecheck, lint, e2e, skills, knowledge gra
   ([mobile.md](mobile.md)). `app/mcp-*`: output of `scripts/mcp-*-sweep.mjs`.
 - `services/`: market-data, scanner, data-quality, python-runner. `benchmarks/`: private, depend
   on `@procharting/core`. `design/`: design system source of truth. `infra/`, `scripts/`:
-  deploy, runner and verification scripts. `graphify-out/`: generated graph, not used at runtime.
+  deploy, runner and verification scripts.
 
 ## Library versus product
 
@@ -226,13 +226,6 @@ code. The process and definition of done are in `design/WORKFLOW.md`.
 - `verify-procharting` owns launch instructions, a non-exhaustive feature map in `features/` and
   `scripts/docs-smoke.mjs` (port 3100, so sequential with the e2e suites; no account, so no
   signed-in surfaces; output in `.cache/verification/`, images inspected, then removed).
-
-## Repository knowledge graph (`graphify-out/`)
-
-A generated snapshot outside builds and runtime. Compare `built_at_commit` in `graph.json` with
-`git rev-parse HEAD`; refresh with `graphify update .`. `GRAPH_REPORT.md` records hubs, bridges
-and suggested investigations. Unresolved external/import endpoints are dropped, and above 5,000
-nodes `graph.html` shows only the community-aggregated view.
 
 ## Security notes
 

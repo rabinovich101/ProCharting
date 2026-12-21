@@ -23681,3 +23681,32 @@ morning since 2026-12-13, including after #823's warm-up and the 75 s stop grace
   about 06:13.
 - **Not done.** The monitor still alerts on the planned reboot. Whether to skip or debounce it in
   the reboot window is the owner's call.
+
+# Remove the committed graphify graph (2026-12-21)
+
+## Ask
+The owner asked whether the project needs graphify, then asked to remove it from the repo.
+
+## Findings
+- `graphify-out/` was committed once, on 2026-09-02 (`6df3a039`), built from `490beb98` and 756
+  files, and never refreshed. `main` was 739 commits ahead, with 2,539 tracked files against 1,011.
+- No graphify hook, git hook, CI step, script or config read the folder. The only references were
+  `.gitignore`, `docs/architecture/repository.md` and the `ARCHITECTURE.md` index row.
+- CodeGraph (`.codegraph/`, untracked) indexes the same code and refreshes itself on file changes.
+- The global `/graphify` skill tells agents to query `graphify-out/` first when the folder exists,
+  so the stale graph could answer for code that had since changed.
+
+## Checklist
+- [x] `git rm -r graphify-out` (209 tracked files, 13 MB)
+- [x] `.gitignore`: ignore the whole `graphify-out/`, so a local `/graphify` run stays out of git
+- [x] `docs/architecture/repository.md`: drop the layout mention and the "Repository knowledge
+  graph" section; `ARCHITECTURE.md`: drop "knowledge graph" from the `repository.md` row
+- [x] `git grep -i graphify` finds only `.gitignore` and `todo.md`
+
+## Review
+- This reverses the 2026-10-02 cleanup's choice to keep `graphify-out/` (line 1332 above).
+- The graphify CLI and the global `/graphify` skill stay installed on the owner's machine. A new
+  run writes `graphify-out/` locally and git ignores it.
+- No build, test or runtime path read the folder, so there is no browser check.
+- The main checkout keeps its two untracked guard files (`.graphify_python`, `.graphify_root`)
+  until the folder is deleted there by hand.
