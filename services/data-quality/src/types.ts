@@ -51,6 +51,16 @@ export interface WorkerState {
   lastSentinelQuoteAuditAt?: number | null;
   /** Latest sentinel batch; per-job one-symbol audits after a daily tail job never write it. */
   sentinelQuoteAudit?: WorkerState['quoteAudit'] | null;
+  /**
+   * The stored-basis probe since this process started (stored-basis.ts). `lastCompletedAt` is what
+   * tells a probe that stopped from one that finds nothing.
+   */
+  storedBasisProbe?: {
+    completed: number;
+    mismatched: number;
+    failed: number;
+    lastCompletedAt: number | null;
+  };
   completed: number;
   failed: number;
   stopping: boolean;

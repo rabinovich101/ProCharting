@@ -14,6 +14,7 @@ import {
   assessReadiness,
   assessScannerCoverage,
   assessScannerSample,
+  assessStoredBasis,
   collectDiagnostics,
   updateIncidents,
 } from '../src/diagnostics.mjs';
@@ -522,6 +523,114 @@ test('data-quality issues degrade only on service-level kinds', () => {
   );
 });
 
+test('the stored-basis check degrades on a series the rewrite left off and on a probe that stopped', () => {
+  const HOUR = 3600000;
+  const row = (kind, issues, status = 'open') => ({ source: 'candles', kind, status, issues });
+  const status = (issues, probe = {}, worker = {}) => ({
+    enabled: true,
+    worker: { startedAt: NOW - 3 * HOUR, ...worker },
+    issues,
+    verification: {
+      storedBasis: {
+        enabled: true,
+        cadenceMs: 86400000,
+        completed: 120,
+        mismatched: 3,
+        failed: 0,
+        lastCompletedAt: NOW - 120000,
+        ...probe,
+      },
+    },
+  });
+  assert.deepEqual(assessStoredBasis({ enabled: false }, NOW), {
+    status: 'unconfigured',
+    detail: 'Data-quality auditing is disabled.',
+  });
+  // A data-quality build from before the probe, or one with it switched off.
+  for (const payload of [{ enabled: true, issues: [] }, status([], { enabled: false })])
+    assert.deepEqual(assessStoredBasis(payload, NOW), {
+      status: 'unconfigured',
+      detail: 'The stored-basis probe is disabled.',
+    });
+  assert.deepEqual(assessStoredBasis(status([]), NOW), {
+    status: 'healthy',
+    detail:
+      'No stock series is left on another price basis. 0 series being rewritten after a provider restatement. Probe last completed 2 min ago.',
+  });
+  // Series under rewrite and other kinds are tracked findings; a resolved one is history.
+  assert.deepEqual(
+    assessStoredBasis(
+      status([
+        row('stored_basis_mismatch', 3),
+        row('stored_basis_unrepaired', 4, 'resolved'),
+        row('period_extreme_mismatch', 5770),
+      ]),
+      NOW,
+    ),
+    {
+      status: 'healthy',
+      detail:
+        'No stock series is left on another price basis. 3 series being rewritten after a provider restatement. Probe last completed 2 min ago.',
+    },
+  );
+  assert.deepEqual(
+    assessStoredBasis(
+      status([row('stored_basis_unrepaired', '2'), row('stored_basis_mismatch', 1)]),
+      NOW,
+    ),
+    {
+      status: 'degraded',
+      detail:
+        '2 stock series left on another price basis after their history was rewritten: each needs the reset in docs/runbooks/data-quality.md. 1 series being rewritten after a provider restatement.',
+    },
+  );
+  // The probe completes a stock every few minutes; six hours without one is a stopped probe.
+  assert.equal(
+    assessStoredBasis(status([], { lastCompletedAt: NOW - 6 * HOUR }), NOW).status,
+    'healthy',
+  );
+  assert.deepEqual(assessStoredBasis(status([], { lastCompletedAt: NOW - 7 * HOUR }), NOW), {
+    status: 'degraded',
+    detail:
+      'The stored-basis probe has completed no stock for 7h. 0 series being rewritten after a provider restatement.',
+  });
+  // After a restart the worker's start time stands in until the first probe completes.
+  assert.deepEqual(
+    assessStoredBasis(
+      status([], { completed: 0, lastCompletedAt: null }, { startedAt: NOW - 600000 }),
+      NOW,
+    ),
+    {
+      status: 'healthy',
+      detail:
+        'No stock series is left on another price basis. 0 series being rewritten after a provider restatement. Probe none completed since the worker started.',
+    },
+  );
+  assert.equal(
+    assessStoredBasis(
+      status(
+        [],
+        { completed: 0, failed: 40, lastCompletedAt: null },
+        { startedAt: NOW - 8 * HOUR },
+      ),
+      NOW,
+    ).status,
+    'degraded',
+  );
+  for (const payload of [
+    status(undefined),
+    status({}),
+    status([row(1, 1)]),
+    status([row('stored_basis_mismatch', 'many')]),
+    status([null]),
+    status([], {}, { startedAt: undefined }),
+  ])
+    assert.deepEqual(assessStoredBasis(payload, NOW), {
+      status: 'degraded',
+      detail: 'Stored-basis status lacks valid issue counts or the worker start time.',
+    });
+});
+
 test('backtest diagnostics separate idle queue, expired jobs, disabled workers and worker progress', () => {
   const payload = {
     queued: 0,
@@ -574,7 +683,7 @@ test('missing configuration produces visible unconfigured checks and never probe
       throw new Error('Unexpected fetch');
     },
   });
-  assert.equal(checks.length, 12);
+  assert.equal(checks.length, 13);
   assert.ok(
     checks.every((check) => check.status === 'unconfigured' && check.checkedAt === timestamp),
   );
@@ -600,6 +709,7 @@ test('the data-quality issue check reads the bounded /status counts, not the ope
   });
   assert.deepEqual(requests.sort(), [
     'http://data-quality:8080/metrics',
+    'http://data-quality:8080/status',
     'http://data-quality:8080/status',
     'http://data-quality:8080/status',
   ]);

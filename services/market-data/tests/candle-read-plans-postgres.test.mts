@@ -7,6 +7,7 @@ import {
   findRecentEmptyWindowCoveringEnd,
   hasCandleAfter,
   selectBounds,
+  selectCandleTimesAtSpanShares,
   selectLatestCandlesInRange,
   selectRangeCandles,
   upsertCandlesInTransaction,
@@ -281,6 +282,22 @@ test(
             return [true];
           },
         ],
+        [
+          'selectCandleTimesAtSpanShares',
+          async (executor) => {
+            // A quarter of the way from the first bar to `end`, and the bar before `end`.
+            const times = await selectCandleTimesAtSpanShares(
+              executor,
+              'stocks',
+              symbol,
+              '1d',
+              end,
+              [0.25, 0.999],
+            );
+            assert.deepEqual(times, [dailyTime(126), dailyTime(503)]);
+            return times;
+          },
+        ],
       ];
       for (const [name, read] of readers) {
         await context.test(
@@ -302,6 +319,31 @@ test(
           },
         );
       }
+
+      await context.test('span shares pick within one series and collapse repeats', async () => {
+        const pick = (
+          before: number,
+          shares: number[],
+          series = symbol,
+          interval = '1d' as const,
+        ) => selectCandleTimesAtSpanShares(db, 'stocks', series, interval, before, shares);
+        // The first bar, the newest bar at `before`, and a bar strictly between them.
+        assert.deepEqual(await pick(end, [0, 0.5, 1]), [dailyTime(0), dailyTime(252), end]);
+        // Both shares land on the same bar.
+        assert.deepEqual(await pick(end, [0.5, 0.5001]), [dailyTime(252)]);
+        // A bound between two bars takes the older one.
+        assert.deepEqual(await pick(dailyTime(10) + DAY_MS / 2, [1]), [dailyTime(10)]);
+        // Nothing stored before the bound, or no such series.
+        assert.deepEqual(await pick(dailyTime(0), [0, 1]), []);
+        assert.deepEqual(await pick(end, [0, 1], 'NOSUCH'), []);
+        assert.deepEqual(await pick(end, []), []);
+        // The weekly series of the same symbol keeps its own times.
+        const weekly = fixtureSymbol(1);
+        assert.deepEqual(await pick(FIRST_WEEKLY_TIME + 10 * WEEK_MS, [0, 1], weekly, '1w'), [
+          FIRST_WEEKLY_TIME,
+          FIRST_WEEKLY_TIME + 10 * WEEK_MS,
+        ]);
+      });
 
       await context.test(
         'the 1w write check probes market_candles_calendar_period_unique',

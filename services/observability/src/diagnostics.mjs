@@ -317,6 +317,52 @@ export function assessQualityIssues(payload) {
   return degraded(`${serviceIssues} open service-level issue(s): ${kinds}. ${tracked}`);
 }
 
+/** How long the stored-basis probe may go without completing one stock. */
+const STORED_BASIS_PROBE_STALE_MS = 6 * HOUR_MS;
+
+/**
+ * Stock series whose stored daily history is not what the providers serve: a split, a spin-off
+ * adjustment or a ticker that passed to another company (services/data-quality/src/stored-basis.ts).
+ * A series the auditor is rewriting is a tracked finding. One that is still off after its history
+ * was walked again needs the owner (docs/runbooks/data-quality.md, "Stored basis"), and so does a
+ * probe that stopped: without it nothing would report the next one.
+ */
+export function assessStoredBasis(payload, nowMs) {
+  if (payload?.enabled !== true) return unconfigured('Data-quality auditing is disabled.');
+  const probe = payload.verification?.storedBasis;
+  if (probe?.enabled !== true) return unconfigured('The stored-basis probe is disabled.');
+  const startedAt = payload.worker?.startedAt;
+  const rows = payload.issues;
+  if (
+    !Array.isArray(rows) ||
+    !Number.isFinite(startedAt) ||
+    rows.some((row) => typeof row?.kind !== 'string' || !numericCount(row.issues))
+  )
+    return degraded('Stored-basis status lacks valid issue counts or the worker start time.');
+  const open = (kind) =>
+    rows.reduce(
+      (sum, row) => (row.status === 'open' && row.kind === kind ? sum + Number(row.issues) : sum),
+      0,
+    );
+  const unrepaired = open('stored_basis_unrepaired');
+  const rewriting = `${open('stored_basis_mismatch')} series being rewritten after a provider restatement.`;
+  if (unrepaired > 0)
+    return degraded(
+      `${unrepaired} stock series left on another price basis after their history was rewritten: each needs the reset in docs/runbooks/data-quality.md. ${rewriting}`,
+    );
+  const lastCompletedAt = Number.isFinite(probe.lastCompletedAt) ? probe.lastCompletedAt : null;
+  const idleMs = nowMs - (lastCompletedAt ?? startedAt);
+  if (idleMs > STORED_BASIS_PROBE_STALE_MS)
+    return degraded(
+      `The stored-basis probe has completed no stock for ${Math.round(idleMs / HOUR_MS)}h. ${rewriting}`,
+    );
+  const last =
+    lastCompletedAt === null
+      ? 'none completed since the worker started'
+      : `last completed ${Math.round((nowMs - lastCompletedAt) / MINUTE_MS)} min ago`;
+  return healthy(`No stock series is left on another price basis. ${rewriting} Probe ${last}.`);
+}
+
 export function assessQualityMetrics(text, nowMs) {
   const metrics = new Map();
   for (const line of text.split('\n')) {
@@ -530,6 +576,14 @@ export async function collectDiagnostics(dependencies = {}) {
       qualityOrigin,
       '/status',
       assessQualityIssues,
+    ),
+    http(
+      'quality-stored-basis',
+      'Stored price history against the providers',
+      'data-quality',
+      qualityOrigin,
+      '/status',
+      assessStoredBasis,
     ),
     http(
       'quality-metrics',

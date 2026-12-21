@@ -5,7 +5,12 @@ import { test } from 'node:test';
 const readConfig = (overrides: Record<string, string> = {}) => {
   const env = { ...process.env };
   for (const key of Object.keys(env)) {
-    if (key.startsWith('DATA_QUALITY_QUOTE_') || key.endsWith('_SWEEP_SLO_MS')) delete env[key];
+    if (
+      key.startsWith('DATA_QUALITY_QUOTE_') ||
+      key.startsWith('DATA_QUALITY_BASIS_') ||
+      key.endsWith('_SWEEP_SLO_MS')
+    )
+      delete env[key];
   }
   return spawnSync(
     process.execPath,
@@ -80,5 +85,37 @@ test('sweep targets default to 96 hours for tail and 7 days for history, settabl
       assert.notEqual(result.status, 0, `${name}=${value}`);
       assert.match(result.stderr, new RegExp(name));
     }
+  }
+});
+
+test('the stored-basis probe is on by default, daily per stock, with a seven-day limit on restarts', () => {
+  const defaults = readConfig();
+  assert.equal(defaults.status, 0, defaults.stderr);
+  const config = JSON.parse(defaults.stdout);
+  assert.equal(config.basisProbeEnabled, true);
+  assert.equal(config.basisProbeMs, 86_400_000);
+  assert.equal(config.basisRebaseGraceMs, 7 * 86_400_000);
+  assert.equal(config.basisRebaseRepeatMs, 7 * 86_400_000);
+  const set = readConfig({
+    DATA_QUALITY_BASIS_PROBE_ENABLED: '0',
+    DATA_QUALITY_BASIS_PROBE_MS: '3600000',
+    DATA_QUALITY_BASIS_REBASE_GRACE_MS: '86400000',
+    DATA_QUALITY_BASIS_REBASE_REPEAT_MS: String(90 * 86_400_000),
+  });
+  assert.equal(set.status, 0, set.stderr);
+  const changed = JSON.parse(set.stdout);
+  assert.equal(changed.basisProbeEnabled, false);
+  assert.equal(changed.basisProbeMs, 3_600_000);
+  assert.equal(changed.basisRebaseGraceMs, 86_400_000);
+  assert.equal(changed.basisRebaseRepeatMs, 90 * 86_400_000);
+  for (const [name, value] of [
+    ['DATA_QUALITY_BASIS_PROBE_MS', '0'],
+    ['DATA_QUALITY_BASIS_PROBE_MS', String(30 * 86_400_000 + 1)],
+    ['DATA_QUALITY_BASIS_REBASE_GRACE_MS', 'soon'],
+    ['DATA_QUALITY_BASIS_REBASE_REPEAT_MS', String(90 * 86_400_000 + 1)],
+  ] as const) {
+    const result = readConfig({ [name]: value });
+    assert.notEqual(result.status, 0, `${name}=${value}`);
+    assert.match(result.stderr, new RegExp(name));
   }
 });

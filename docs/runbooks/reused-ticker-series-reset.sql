@@ -1,6 +1,9 @@
 -- OWNER-APPROVED ONLY. Deletes one stock symbol's stored candles so the lake stores the series the
 -- providers serve under that ticker today.
 --
+-- Found by: an open `stored_basis_unrepaired` issue (docs/runbooks/data-quality.md, "Stored
+-- basis"). The issue closes by itself on the next probe after the refill.
+--
 -- When: a ticker passed to another company. Yahoo, Alpaca (its `asof` mapping, from the day after
 -- the change) and TradingView then serve the new holder's whole price history under the ticker,
 -- and the lake still holds the previous company's rows. SUPN on 2026-10-27: Indivior became

@@ -266,7 +266,8 @@ change. TradingView does the same.
   Pharmaceuticals. The providers serve Indivior's history under SUPN from its first trade on
   2014-12-29 (2024-12-20 closes 11.66; 2026-10-26 closes 34.56). On 2026-12-21 the lake still held
   the previous company's bars up to 2026-10-26 (close 40.77).
-- Nothing detects the change, and no write path converges the stored series. The live tail
+- The [stored-basis probe](#candle-audits) reports the change; no write path converges the
+  stored series. The live tail
   restates eight days. The audit rewrites a window only where the provider's rank allows it: a
   Yahoo row never replaces a stored SIP row, so the SIP-era sessions the new holder traded only
   off-exchange (Indivior before its 2023-06-12 Nasdaq listing) stay. No path deletes a row that no
@@ -781,6 +782,51 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
   one, after a split the lake never rebased) is not written. The rest is reported only. A pass resumes after the last symbol it finished
   (`data_quality_leases.cursor`, migration 048) and reads a timed-out batch up to three times.
   Other repairs: audit windows or `repair-adjustments --symbols=... --intervals=1d`.
+- **Stored-basis probe** (`services/data-quality/src/stored-basis.ts`): whether a stock's stored
+  daily history is still what the providers serve. A split, a spin-off adjustment or a ticker
+  passing to another company restates the provider's whole history; the live tail and the tail
+  audit rewrite eight days, and the rest keeps the old prices until a history walk reaches it. A
+  daily walk steps one 819-day window about every 3.4 days (7,821 of 26,407 stepped in a day,
+  2026-12-21) and starts over only after its cycle ends. On that day the stored averages of 675
+  of 25,521 stock series disagreed with Yahoo's series (SNDK stored at 8x before its 2026-11-20
+  split). Of the first 174 asked of SIP, 82 held SIP rows on an older basis, 69 held no SIP rows
+  and 23 matched SIP.
+  - **Check.** After a stock's `1d` tail audit, at most once per `DATA_QUALITY_BASIS_PROBE_MS`
+    (24 h) per symbol and process, the worker picks two stored sessions older than 10 days, one
+    in each half of the stored history (`selectCandleTimesAtSpanShares`), and audits each as a
+    one-session window with `storedBasisOnly`. A provider close more than 1% off the stored close
+    is a mismatch, and that audit writes nothing. The check is on state, not on an event: a chart
+    read rebases the tail before any audit sees it. A tail audit the provider did not answer
+    skips the probe, and a session answered by a fallback provider (Yahoo for a rate-limited SIP)
+    is not counted either way.
+  - **Repair.** A mismatch opens `stored_basis_mismatch` (key `stored-basis:stocks:<symbol>`, with
+    both closes of each session) and restarts every history walk of the symbol, `stocks` and
+    `stocks_extended`, that no worker holds (`requestHistoryRebase`); `1d`, `1w` and `1M` take the
+    history lane's priority for two days. The ordinary audit then rewrites the series. While the
+    issue is open the probe asks its recorded sessions again, and closes it when all of them
+    match.
+  - **Limit.** One restart per symbol per `DATA_QUALITY_BASIS_REBASE_REPEAT_MS` (7 days). A
+    recorded session still off once the daily walk finished its cycle, or
+    `DATA_QUALITY_BASIS_REBASE_GRACE_MS` (7 days) after the restart, turns the issue into
+    `stored_basis_unrepaired`, and the symbol is not restarted again while it is open. A closed
+    issue that another session reopens inside the 7 days gets no second restart: it is unrepaired
+    if the walk had finished, and under rewrite if the walk still has windows left. That is a
+    [reused ticker](#reused-tickers) (a Yahoo row cannot replace a stored SIP row, and no audit
+    deletes a row) or a walk that cannot move. The owner runs the reset runbook; the issue closes
+    on the next probe after the series matches.
+  - **Reporting.** `/status.verification.storedBasis` carries the probe's counts since the worker
+    started; the `quality-stored-basis` check ([observability.md](observability.md)) is degraded
+    while any `stored_basis_unrepaired` issue is open, or when the probe has completed no stock
+    for 6 hours.
+  - **Cost.** Two one-session audits per probed stock, asked together, on the tail lane. Each is
+    one Alpaca and one Yahoo request, and up to three Alpaca requests when Yahoo disputes SIP's
+    extreme. Production reaches about 4 daily stock tail jobs a minute (26,407 jobs, each about
+    every 2.5 days, 2026-12-21): 9 to 26 Alpaca requests a minute of the key's 200. A charted
+    stock is probed on its first tail audit after a restart and then daily. Intraday walks restart
+    without priority; a deep intraday series is rewritten faster by `repair-adjustments`.
+  - Measured locally on 2026-12-21 (`.agents/skills/verify-procharting/features/data-quality.md`):
+    SNDK's 466 production daily rows, 435 of them 8x the provider's, matched Yahoo on every row
+    21 s after the first probe.
 
 ### Daily quote baseline and integrity
 
@@ -938,10 +984,11 @@ Release steps: [deploy-and-infra.md](deploy-and-infra.md#release-sequence); host
 - The Alpaca request rate of the 1W/1M SIP rebuild is unmeasured.
 - Mixed split bases (MNST) need a cold-rollout-safe reconciliation; a symbol-wide gate is ruled out
   (see Stored-data caveats).
-- A [reused ticker](#reused-tickers) is found only when someone compares a chart with the
-  providers; the reset runbook is manual. A first census on 2026-12-21: of the 983 stock series
-  whose Yahoo first trade is later than their first stored bar, 71 store daily closes that
-  disagree with Yahoo's current series (SUPN, CNL, LION and TLN hold another instrument's; BITI is
-  2x off TradingView; for WBX the lake is the right side). Detection and the repair list are open
-  in todo.md.
+- A [reused ticker](#reused-tickers) is reported by the stored-basis probe as
+  `stored_basis_unrepaired`; the reset runbook stays manual, because it deletes rows and a
+  provider's first-trade date is wrong often enough (566 of 983 series whose Yahoo first trade is
+  later than their first stored bar agree with Yahoo on price). The probe cannot see stored rows
+  from before the new holder's first trade: the provider serves nothing there, which is also how a
+  provider gap looks. It samples daily rows only; a weekly or monthly series is covered by its own
+  restarted walk and by the consistency sweep.
 - Related review: `docs/reviews/2026-09-16-candle-pipeline-performance.md`.

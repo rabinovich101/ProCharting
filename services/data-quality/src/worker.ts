@@ -1,5 +1,9 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import { pruneFetchWindows, type Db } from '../../market-data/src/db.ts';
+import {
+  pruneFetchWindows,
+  selectCandleTimesAtSpanShares,
+  type Db,
+} from '../../market-data/src/db.ts';
 import { auditCandleSeries, stockDailySessionAudit } from './candle-audit.ts';
 import { isQuoteAuditSymbol, type QualityConfig } from './config.ts';
 import {
@@ -37,6 +41,19 @@ import {
   SESSION_CENSUS_INTERVAL,
   SUSPECT_WINDOW_MS,
 } from './session-coverage.ts';
+import {
+  BASIS_PROBE_SETTLED_MS,
+  buildStoredBasisIssue,
+  decideStoredBasis,
+  readBasisSample,
+  requestHistoryRebase,
+  selectStoredBasisState,
+  STORED_BASIS_MISMATCH,
+  STORED_BASIS_UNREPAIRED,
+  storedBasisIssueKey,
+  type BasisSample,
+  type StoredBasisState,
+} from './stored-basis.ts';
 import type { AuditJob, AuditOutcome, WorkerState } from './types.ts';
 
 /** Backoff applies to failures, while unfinished history advances fairly behind other due series. */
@@ -391,6 +408,9 @@ export class QualityWorker {
         ...disputes,
       });
     await this.auditSeriesQuote(job, started);
+    // A provider that did not answer the tail audit would not answer the probe either. An
+    // unresolved tail (rows the audit could not reconcile) says nothing about older sessions.
+    if (outcome.status !== 'unavailable') await this.probeStoredBasis(job, started);
   }
 
   /** Every stock series against itself across intervals; see `lake-consistency.ts`. */
@@ -435,6 +455,14 @@ export class QualityWorker {
       // A healthy answer is the stored row confirmed (SIP's intraday bars carry the print, or no
       // reference disputes it); the open issue and the pass summary already say so.
       if (outcome.status === 'healthy') return;
+      // The provider serves this session on another price basis: the series needs its history
+      // walked again, which one session cannot do. An open issue is the probe's to settle.
+      if (outcome.details.reason === 'off-stored-basis' && this.config.basisProbeEnabled) {
+        const state = await selectStoredBasisState(this.db, symbol);
+        if (state?.status !== 'open') {
+          await this.settleStoredBasis(symbol, [readBasisSample(time, outcome)], state);
+        }
+      }
       const disputes = outcome.details.sipDailyDisputes as
         | { samples: { verdict: string }[] }
         | undefined;
@@ -542,6 +570,128 @@ export class QualityWorker {
         details: { reason: 'audit_failed', errorCategory: errorCategory(error) },
       }).catch(() => undefined);
     }
+  }
+
+  /** Per stock, the start of the daily tail audit whose stored-basis probe last completed. */
+  private readonly basisProbedAt = new Map<string, number>();
+
+  /**
+   * A stock's stored-basis probe after its daily tail audit, at most once per `basisProbeMs`
+   * (stored-basis.ts): two stored sessions older than the live tail, one from each half of the
+   * stored history, asked of the provider again. An open issue's recorded sessions are asked
+   * instead, so it closes only when they match.
+   */
+  private async probeStoredBasis(job: AuditJob, candleStartedAt: number): Promise<void> {
+    if (
+      !this.config.basisProbeEnabled ||
+      this.controller.signal.aborted ||
+      job.venue !== 'stocks' ||
+      job.interval !== '1d' ||
+      job.mode !== 'tail'
+    ) {
+      return;
+    }
+    const probedAt = this.basisProbedAt.get(job.symbol);
+    if (probedAt !== undefined && candleStartedAt - probedAt < this.config.basisProbeMs) return;
+    try {
+      const state = await selectStoredBasisState(this.db, job.symbol);
+      const sessions =
+        state?.status === 'open' && state.sessions.length > 0
+          ? state.sessions
+          : await selectCandleTimesAtSpanShares(
+              this.db,
+              'stocks',
+              job.symbol,
+              '1d',
+              candleStartedAt - BASIS_PROBE_SETTLED_MS,
+              // One session from each half of the stored history, drawn afresh on every probe: a
+              // series rewritten only in part is caught by a later draw.
+              [Math.random() / 2, 0.5 + Math.random() / 2],
+            );
+      // Asked together: the probe adds one provider round trip to the audit turn, not two.
+      const samples = await Promise.all(
+        sessions.map(async (time): Promise<BasisSample> => {
+          const { job: session, options } = stockDailySessionAudit(job.symbol, time);
+          const outcome = await this.audits.candles(this.db, session, {
+            now: Date.now(),
+            timeoutMs: this.config.fetchTimeoutMs,
+            signal: this.controller.signal,
+            ...options,
+          });
+          return readBasisSample(time, outcome);
+        }),
+      );
+      const isOff = await this.settleStoredBasis(job.symbol, samples, state);
+      this.basisProbedAt.set(job.symbol, candleStartedAt);
+      const probe = (this.state.storedBasisProbe ??= {
+        completed: 0,
+        mismatched: 0,
+        failed: 0,
+        lastCompletedAt: null,
+      });
+      probe.completed += 1;
+      if (isOff) probe.mismatched += 1;
+      probe.lastCompletedAt = Date.now();
+    } catch (error) {
+      if (this.controller.signal.aborted) return;
+      (this.state.storedBasisProbe ??= {
+        completed: 0,
+        mismatched: 0,
+        failed: 0,
+        lastCompletedAt: null,
+      }).failed += 1;
+      // The next tail audit probes again; one stock must not stop the audit turn.
+      logQualityEvent('warn', 'stored_basis_probe_failed', {
+        symbol: job.symbol,
+        errorCategory: errorCategory(error),
+        errorCode: errorCode(error),
+      });
+    }
+  }
+
+  /**
+   * Acts on one probe: restarts the walks, reports the series or closes its issue. Returns whether
+   * the series is reported as off its providers' basis.
+   */
+  private async settleStoredBasis(
+    symbol: string,
+    samples: readonly BasisSample[],
+    state: StoredBasisState | null,
+  ): Promise<boolean> {
+    const now = Date.now();
+    const decision = decideStoredBasis(samples, state, now, {
+      graceMs: this.config.basisRebaseGraceMs,
+      repeatMs: this.config.basisRebaseRepeatMs,
+    });
+    if (decision.action === 'none') return false;
+    if (decision.action === 'resolve') {
+      await resolveQualityIssues(this.db, [storedBasisIssueKey(symbol)]);
+      logQualityEvent('info', 'stored_basis', { symbol, status: 'resolved' });
+      return false;
+    }
+    let rebaseRequestedAt = state?.rebaseRequestedAt ?? null;
+    let restartedWalks: number | null = null;
+    if (decision.action === 'rebase') {
+      const rebase = await requestHistoryRebase(this.db, symbol);
+      restartedWalks = rebase.restarted;
+      // Null when a worker held the daily walk: the next probe asks again.
+      rebaseRequestedAt = rebase.requestedAt;
+    }
+    const kind = decision.action === 'report' ? decision.kind : STORED_BASIS_MISMATCH;
+    // An open issue keeps every session that does not match yet; a first sighting records the
+    // off ones.
+    const watched = samples.filter((sample) =>
+      state?.status === 'open' ? sample.verdict !== 'same' : sample.verdict === 'off',
+    );
+    const issue = buildStoredBasisIssue(symbol, kind, watched, rebaseRequestedAt, restartedWalks);
+    await saveQualityIssue(this.db, 'candles', issue);
+    logQualityEvent(kind === STORED_BASIS_UNREPAIRED ? 'warn' : 'info', 'stored_basis', {
+      symbol,
+      status: kind,
+      action: decision.action,
+      ...issue.details,
+    });
+    return true;
   }
 
   private startMaintenance(
