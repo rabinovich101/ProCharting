@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  BASIS_RULE_VERSION,
   buildStoredBasisIssue,
   decideStoredBasis,
   describeBasisRatios,
@@ -291,6 +292,7 @@ test('the issue records the watched sessions and the restart', () => {
       sessions: [{ time: BITI_SESSION, verdict: 'off', storedClose: 19.52, providerClose: 39.04 }],
       ratios: [2],
       factor: 'unknown',
+      rule: BASIS_RULE_VERSION,
       rebaseRequestedAt: '2026-12-21T21:00:00.000Z',
       restartedWalks: 5,
     },
@@ -314,6 +316,7 @@ test('the state comes from the issue row and the daily walk', async () => {
     kind: STORED_BASIS_MISMATCH,
     details: {
       sessions: [{ time: BITI_SESSION }, { time: 'bad' }],
+      rule: BASIS_RULE_VERSION,
       rebaseRequestedAt: requestedAt,
     },
   };
@@ -339,6 +342,39 @@ test('the state comes from the issue row and the daily walk', async () => {
   assert.equal(await completed(walk(null, new Date(NOW), 'unresolved')), false);
   // No daily history job at all.
   assert.equal(await completed(walk(null, null, null as never)), false);
+});
+
+test('a restart under an older rule does not count, so the series it wrote is walked again', async () => {
+  // FGL: restarted 2026-12-22 05:59Z on SIP's word, and closed once the lake held SIP's false price.
+  const issue = {
+    status: 'resolved',
+    kind: STORED_BASIS_MISMATCH,
+    details: {
+      sessions: [{ time: BITI_SESSION, verdict: 'off', storedClose: 0.4589, providerClose: 4.589 }],
+      rebaseRequestedAt: '2026-12-22T05:59:42.811Z',
+    },
+    walk_cursor: 1_514_803_667_527,
+    walk_checked_at: '2026-12-22T06:09:16.727Z',
+    walk_status: 'healthy',
+  };
+  const read = (row: Record<string, unknown>) =>
+    selectStoredBasisState({ query: async () => ({ rows: [row], rowCount: 1 }) } as never, 'FGL');
+  const at = Date.parse('2026-12-22T12:00:00Z');
+  const older = await read(issue);
+  assert.equal(older!.rebaseRequestedAt, null);
+  assert.deepEqual(decideStoredBasis([off()], older, at, POLICY), { action: 'rebase' });
+  // The same for one still open, or reported as unrepaired.
+  for (const kind of [STORED_BASIS_MISMATCH, STORED_BASIS_UNREPAIRED])
+    assert.deepEqual(
+      decideStoredBasis([off()], await read({ ...issue, status: 'open', kind }), at, POLICY),
+      { action: 'rebase' },
+    );
+  // Under today's rule the restart counts.
+  const current = await read({ ...issue, details: { ...issue.details, rule: BASIS_RULE_VERSION } });
+  assert.deepEqual(decideStoredBasis([off()], current, at, POLICY), {
+    action: 'report',
+    kind: STORED_BASIS_MISMATCH,
+  });
 });
 
 test("a rebase restarts every history walk of the symbol and returns the database's time for the daily one", async () => {

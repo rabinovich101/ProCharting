@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { config } from '../src/config.ts';
 import { createQualityServer } from '../src/server.ts';
 import {
+  BASIS_RULE_VERSION,
   STORED_BASIS_DISPUTED,
   STORED_BASIS_MISMATCH,
   STORED_BASIS_UNREPAIRED,
@@ -299,6 +300,7 @@ test('a probe asks for two stored sessions and restarts the walks of a stock off
     ],
     ratios: [0.15, 0.15],
     factor: 'constant',
+    rule: BASIS_RULE_VERSION,
     rebaseRequestedAt: '2026-12-21T21:30:00.000Z',
     restartedWalks: 3,
   });
@@ -378,6 +380,7 @@ test("an open issue's recorded sessions are asked again and close it once they m
       kind: STORED_BASIS_MISMATCH,
       details: {
         sessions: [{ time: OLDER_SESSION, verdict: 'off', storedClose: 61.2, providerClose: 9.18 }],
+        rule: BASIS_RULE_VERSION,
         rebaseRequestedAt: new Date(Date.now() - DAY).toISOString(),
       },
       walk_cursor: null,
@@ -410,6 +413,7 @@ test('a series still off after its walk finished is reported unrepaired and not 
         sessions: [
           { time: OLDER_SESSION, verdict: 'off', storedClose: 25.04, providerClose: 6.65 },
         ],
+        rule: BASIS_RULE_VERSION,
         rebaseRequestedAt: requestedAt,
       },
       walk_cursor: null,
@@ -425,6 +429,7 @@ test('a series still off after its walk finished is reported unrepaired and not 
     sessions: [{ time: OLDER_SESSION, verdict: 'off', storedClose: 25.04, providerClose: 6.65 }],
     ratios: [0.265575],
     factor: 'unknown',
+    rule: BASIS_RULE_VERSION,
     rebaseRequestedAt: requestedAt,
   });
 });
@@ -480,6 +485,7 @@ test('a stock neither provider proves is reported as disputed and not rewritten'
     ],
     ratios: [20],
     factor: 'unknown',
+    rule: BASIS_RULE_VERSION,
     rebaseRequestedAt: null,
   });
   await eventually(() => setup.state.storedBasisProbe!.completed > 0);

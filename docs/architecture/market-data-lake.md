@@ -862,7 +862,9 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
     `DATA_QUALITY_BASIS_REBASE_GRACE_MS` (7 days) after the restart, turns the issue into
     `stored_basis_unrepaired`, and the symbol is not restarted again while it is open. A closed
     issue that another session reopens inside the 7 days gets no second restart: it is unrepaired
-    if the walk had finished, and under rewrite if the walk still has windows left. That is a
+    if the walk had finished, and under rewrite if the walk still has windows left. A restart counts
+    only under the rule that made it (`BASIS_RULE_VERSION`, `details.rule`): the ones up to 2026-12-22
+    took SIP's price alone, so what they wrote wrongly (FGL, ENVX) is walked again. Unrepaired is a
     [reused ticker](#reused-tickers) (a Yahoo row cannot replace a stored SIP row SIP no longer
     serves, and no audit deletes a row without a replacement) or a walk that cannot move. The owner
     runs the reset runbook; the issue closes on the next probe after the series matches.

@@ -34,6 +34,13 @@ export const REBASE_PRIORITY_MS = 2 * DAY_MS;
 /** Off sessions kept on the issue, and probed again until they match. */
 const RECORDED_SESSION_LIMIT = 3;
 
+/**
+ * The rule the proven price comes from, kept on the issue. Raise it when the rule changes: a restart
+ * under an older one may have written another price, and does not count against the next. Until
+ * 2026-12-22 (no version) SIP's price was taken alone.
+ */
+export const BASIS_RULE_VERSION = 2;
+
 /** Detected, and the history walks were restarted. */
 export const STORED_BASIS_MISMATCH = 'stored_basis_mismatch';
 /** Still off after a restart: the walk cannot converge the series. */
@@ -110,7 +117,10 @@ export interface StoredBasisState {
   kind: string;
   /** The off sessions recorded on the issue. */
   sessions: number[];
-  /** When the walks were last restarted for this series; null when never, or when it was deferred. */
+  /**
+   * When the walks were last restarted for this series under today's rule; null when never, or when
+   * it was deferred.
+   */
   rebaseRequestedAt: number | null;
   /** The daily history walk finished a cycle after that restart. */
   walkCycleCompleted: boolean;
@@ -172,10 +182,10 @@ export const decideStoredBasis = (
     return { action: 'resolve' };
   }
   if (!isOff && !recorded.includes('unserved')) return { action: 'none' };
+  if (requestedAt === null || state.kind === STORED_BASIS_DISPUTED) return { action: 'rebase' };
   if (state.kind === STORED_BASIS_UNREPAIRED) {
     return { action: 'report', kind: STORED_BASIS_UNREPAIRED };
   }
-  if (requestedAt === null || state.kind === STORED_BASIS_DISPUTED) return { action: 'rebase' };
   return {
     action: 'report',
     kind:
@@ -230,6 +240,7 @@ export const buildStoredBasisIssue = (
         ...(yahooClose === undefined ? {} : { yahooClose }),
       })),
     ...describeBasisRatios(watched),
+    rule: BASIS_RULE_VERSION,
     rebaseRequestedAt:
       rebaseRequestedAt === null ? null : new Date(rebaseRequestedAt).toISOString(),
     ...(restartedWalks === null ? {} : { restartedWalks }),
@@ -261,7 +272,9 @@ export const selectStoredBasisState = async (
   if (!row) return null;
   const details = row.details ?? {};
   const requested =
-    typeof details.rebaseRequestedAt === 'string' ? Date.parse(details.rebaseRequestedAt) : NaN;
+    details.rule === BASIS_RULE_VERSION && typeof details.rebaseRequestedAt === 'string'
+      ? Date.parse(details.rebaseRequestedAt)
+      : NaN;
   const rebaseRequestedAt = Number.isFinite(requested) ? requested : null;
   const checkedAt = row.walk_checked_at === null ? NaN : new Date(row.walk_checked_at).getTime();
   const sessions = Array.isArray(details.sessions)
