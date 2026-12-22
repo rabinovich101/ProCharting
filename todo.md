@@ -24223,6 +24223,9 @@ rewrites prices, stop it from skipping stocks, and restore FGL's correct prices.
 - **Never moving an unproven price freezes it.** After an ordinary later split, stocks with an unproven
   stretch (HR, COSM, CBSH, SRXH) and stocks Yahoo does not hold (HKIT, AHT) kept a cliff that main would
   have removed. The stored series is the witness left: the rows above are already on the new price.
+- **Alpaca restates a stock the evening before a split, its last day included** (FRGT and IMTE, found in a
+  second review). So Alpaca's own newest day never shows today's price. A day the lake lacks waits
+  until Yahoo's next open proves it, or until another day follows on a stock Yahoo says nothing about.
 
 ## Checklist
 - [x] `sip-basis.ts`: which provider's daily prices hold, and since when.
@@ -24239,6 +24242,9 @@ rewrites prices, stop it from skipping stocks, and restore FGL's correct prices.
   one session traded since; no verdict across a gap the provider itself jumps in; an 11:10 dividend is a
   change of basis; traded days whose volume rounds to 0; weeks and months from the judged days; the
   probe looks past an open dispute, draws traded days only and gives a walk a second restart.
+- [x] After the review of the second version (11 findings, one refuted): no unproven day enters the lake
+  against the stored ones; the writer judges the series as the batch would leave it, from the newest
+  proven day on; an unrepaired stock is walked weekly; the GitHub issue text fits every type.
 - [x] Health text, `/status` (`spacingMs`, `passSymbol`), docs, runbook, verify map.
 - [x] Tests, each part switched off once to see them fail; a local run of the real worker; the chart.
 - [ ] Merge, deploy, restore FGL, read production.
@@ -24248,27 +24254,30 @@ rewrites prices, stop it from skipping stocks, and restore FGL's correct prices.
   at the first changeover it does not cross clearly smoother. A window whose sessions agree with Yahoo
   costs nothing more; otherwise both providers are asked for the days up to now, once per ten minutes
   and stock. The tail lane no longer carries the probe.
-- **Tests.** @@TESTS@@
+- **Tests.** With their databases on PostgreSQL 15: market-data 672 (670 pass, 2 skipped), data-quality
+  194 (178 pass, 16 skipped), observability 84. Each of 42 rules was broken on purpose; a test fails
+  every time.
 - **Local run, real worker, Yahoo live, Alpaca's production rows from a stand-in.** On a correct lake
   the previous build left 16 of FGL's 437 and 26 of ENVX's 1,498 days on the right price; this one
   changed none. On a copy of production's damaged rows it restored FGL (542 of 542 days) and ENVX
   (1,498), and rewrote SNDK, ITA, ITUB, CAN and EMBJ to the right price. COSM: disputed. With the old
-  build's closed issue rows in place, as in production, FGL and ENVX were restored within 25 s. A
-  second run of 95 s over the repaired copy rewrote no price twice.
+  build's closed issue rows in place, as in production, this build restored FGL and ENVX, their weeks
+  and months included.
 - **Real stocks through the real audit.** IDWM, ALUR, BFLR, AOMC, ACH and EVFM keep every stored day; FGL,
   ENVX, AIM, ITUB and SSBI are rewritten, SSBI on all 311 days before its stock dividend. Over 10,438
   simulated faults, right prices replaced by wrong ones fell from 115 cases to 32, and those are market
   moves of the factor's own size.
-- **A later split, day by day** (tail audit every morning and evening, then the walk), 12 stocks with
-  unproven days, splits of 1:20, 1:2 and 4:1: nine move whole. AVZO, FIEE and GORO keep the days before a
-  data gap of two years and are reported. A 1:10 split only Alpaca applies moves none of the 12.
+- **A later split, day by day** (tail audit every morning and evening, then the walk) on 15 stocks with
+  unproven days: 11 move whole, HR after a second walk where the split is 3:2. AVZO, FIEE, GORO and AOMC
+  keep the days before a data gap of years and are reported. A split only Alpaca applies (1:10, 2:1,
+  10:1) moved no day of the nine tried.
 - **Requests.** In 100 random stocks 32 of 218 history windows and 9 of 95 live windows need the second
   pair of requests.
 - **Restore rehearsed.** `reused-ticker-series-reset.sql -v symbol=FGL -v apply=1` and `backfill
   --symbols=FGL --intervals=1d,1w,1M` on the local copy: 1,751 rows copied and deleted, 542 daily rows
   from 2024-10-23 back, 114 weekly, 27 monthly; the 1,068 rows from before the listing are gone.
-- **Chart (Playwright, before and after on the same rows).** FGL's scale read 3,434 and then 343, its
-  20-day average 1.84 and then 0.74. SNDK's cliff from 800 to 100 is gone.
+- **Chart (Playwright, before and after on the same rows).** FGL's scale read 2,614 and then 343, SNDK's
+  2,537 and then 312.
 
 ## Open items
 - [ ] Alpaca repeats a price without volume for days before a listing (FGL 1,068 days from
