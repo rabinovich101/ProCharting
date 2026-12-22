@@ -24225,6 +24225,8 @@ rewrites prices, stop it from skipping stocks, and restore FGL's correct prices.
   refused basis is replaced by Yahoo's in one transaction.
 - [x] The probe: `stored_basis_disputed`; a pass over every stock with its position in
   `data_quality_leases`; charted stocks on every other turn; an unanswered probe counts as failed.
+- [x] A restart made under the one-provider rule does not count (`BASIS_RULE_VERSION`), so the series
+  the old build rewrote wrongly are walked again without a write by hand.
 - [x] Health text, `/status` (`spacingMs`, `passSymbol`), docs, runbook, verify map.
 - [x] Tests, each part switched off once to see them fail; a local run of the real worker; the chart.
 - [ ] Merge, deploy, restore FGL, read production.
@@ -24234,14 +24236,21 @@ rewrites prices, stop it from skipping stocks, and restore FGL's correct prices.
   at the first changeover it does not cross clearly smoother. A window whose sessions agree with Yahoo
   costs nothing more; otherwise both providers are asked for the days up to now, once per ten minutes
   and stock. The tail lane no longer carries the probe.
-- **Tests.** market-data 639 (629 pass, 10 skipped without their databases), data-quality 156 (139
-  pass, 17 skipped), observability 84; `candle-audit-postgres.test.mts` 34 on PostgreSQL 15. With the
+- **Tests.** market-data 639 (629 pass, 10 skipped without their databases), data-quality 191 with
+  `candle-audit-postgres.test.mts` on PostgreSQL 15 (175 pass, 16 skipped), observability 84. With the
   rule, the lead before a window, the replacement, the unproven guard, the saved position or the
   disputed result switched off, tests fail each time.
 - **Local run, real worker, Yahoo live, Alpaca's production rows from a stand-in.** On a correct lake
   the previous build left 16 of FGL's 437 and 26 of ENVX's 1,498 days on the right price; this one
   changed none. On a copy of production's damaged rows it restored FGL (542 of 542 days) and ENVX
-  (1,498), and rewrote SNDK, ITA, ITUB, CAN and EMBJ to the right price. COSM: disputed.
+  (1,498), and rewrote SNDK, ITA, ITUB, CAN and EMBJ to the right price. COSM: disputed. With the old
+  build's closed issue rows in place, as in production, FGL and ENVX were restored within 25 s. A
+  second run of 95 s over the repaired copy rewrote no price twice.
+- **Requests.** In 100 random stocks 8 of 218 history windows and none of 95 live windows need the
+  second pair of requests.
+- **Restore rehearsed.** `reused-ticker-series-reset.sql -v symbol=FGL -v apply=1` and `backfill
+  --symbols=FGL --intervals=1d,1w,1M` on the local copy: 1,751 rows copied and deleted, 542 daily rows
+  from 2024-10-23 back, 114 weekly, 27 monthly; the 1,068 rows from before the listing are gone.
 - **Chart (Playwright, before and after on the same rows).** FGL's scale read 3,434 and then 343, its
   20-day average 1.84 and then 0.74. SNDK's cliff from 800 to 100 is gone.
 
