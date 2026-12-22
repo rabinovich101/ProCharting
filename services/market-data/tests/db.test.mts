@@ -380,21 +380,68 @@ test('unproven prices replace stored ones a split left behind, and no others', a
     written: times(restated),
     heldBack: [],
   });
-  // That evening the split day is not stored yet: the one session after the stored ones decides.
-  assert.deepEqual((await write(old, restated)).heldBack, []);
   // An older window of the walk: the stored rows above it were rewritten first.
   assert.deepEqual((await write([...old, SPLIT_DAY, NEXT_DAY], QUIET_WEEK)).heldBack, []);
 
-  // Before the split day opens nothing shows whether the market follows Alpaca's restatement.
+  // Before the split day opens nothing shows whether the market follows Alpaca's restatement, nor
+  // does the last day before it where the lake lacks that one: Alpaca restated it as well.
   assert.deepEqual(await write(old, QUIET_WEEK), { written: [], heldBack: times(QUIET_WEEK) });
+  assert.deepEqual(await write(old, restated), { written: [], heldBack: times(restated) });
+  // Another session follows on the new price, or a proven one does.
+  assert.deepEqual((await write(old, [...restated, NEXT_DAY])).heldBack, []);
+  const { db, written } = storedLake(old);
+  await upsertCandlesDetailed(db, 'stocks', 'HR', '1d', [
+    ...QUIET_WEEK.map(unprovenSip),
+    { ...SPLIT_DAY, sourceProvider: 'yahoo' },
+  ]);
+  assert.equal(written.length, restated.length);
+  // A split both providers applied, before any stored day followed: the proven days lead the way.
+  const { db: early, written: moved } = storedLake(old);
+  await upsertCandlesDetailed(early, 'stocks', 'COSM', '1d', [
+    ...QUIET_WEEK.slice(0, 3).map(unprovenSip),
+    { ...QUIET_WEEK[3]!, sourceProvider: 'alpaca_sip' },
+  ]);
+  assert.equal(moved.length, QUIET_WEEK.length);
   // Alpaca applies a split that did not happen: its rows jump, the stored ones do not.
   const falseSplit = [...old, scaled(SPLIT_DAY, 1 / 250)];
+  const right = old.map((row) => scaled(row, 1 / 10));
+  assert.deepEqual(await write([...right, falseSplit[4]!], falseSplit), {
+    written: [SPLIT_DAY.time],
+    heldBack: times(QUIET_WEEK),
+  });
+  // Two sessions behind, a stock Yahoo has other prices for waits for the proof.
+  const { db: behind, written: none } = storedLake(old);
+  await upsertCandlesDetailed(behind, 'stocks', 'FGL', '1d', [
+    ...QUIET_WEEK.map(unprovenSip),
+    { ...unprovenSip(SPLIT_DAY), isDisputed: true },
+    unprovenSip(NEXT_DAY),
+  ]);
+  assert.deepEqual(none, []);
+  // The same where the lake lacks the last two sessions: the newer one is in today's prices.
+  assert.deepEqual(await write(right.slice(0, 3), falseSplit), {
+    written: [SPLIT_DAY.time],
+    heldBack: times(QUIET_WEEK),
+  });
+});
+
+test('stored days the batch leaves out still show what lies between its own', async () => {
+  // The audit drops refused days whose stored price is right. The stock doubled over them, so
+  // without them Alpaca's falsely doubled older days would seem to continue into the newest one.
+  const older = QUIET_WEEK.slice(0, 3);
+  const between = [day('2026-12-17', 4.2, 5.4), day('2026-12-18', 5.6, 8.1)];
+  const newest = day('2026-12-21', 8.2, 8.3);
+  const { db, written } = storedLake([...older, ...between, newest]);
+  const result = await upsertCandlesDetailed(db, 'stocks', 'CBSH', '1d', [
+    ...older.map((row) => unprovenSip(scaled(row, 2))),
+    { ...newest, sourceProvider: 'alpaca_sip' },
+  ]);
   assert.deepEqual(
-    await write([...old.map((row) => scaled(row, 1 / 10)), falseSplit[4]!], falseSplit),
-    {
-      written: [SPLIT_DAY.time],
-      heldBack: times(QUIET_WEEK),
-    },
+    [...result.heldBackTimes!],
+    older.map(({ time }) => time),
+  );
+  assert.deepEqual(
+    written.map(({ time }) => time),
+    [newest.time],
   );
 });
 
@@ -409,9 +456,9 @@ test('an unproven price fills a gap only on the basis of the stored prices aroun
   const withoutWednesday = right.filter((_, index) => index !== 2);
   assert.ok((await fill(withoutWednesday, right)).includes(QUIET_WEEK[2]!.time));
   assert.deepEqual(await fill(withoutWednesday, falselySplit), [SPLIT_DAY.time]);
-  // An empty series has no basis yet, and the newest session is in today's prices.
+  // An empty series has no basis yet. A new session enters with the stored days it agrees with.
   assert.equal((await fill([], falselySplit)).length, falselySplit.length);
-  assert.deepEqual(await fill(QUIET_WEEK, falselySplit), [SPLIT_DAY.time]);
+  assert.ok((await fill(QUIET_WEEK, right)).includes(SPLIT_DAY.time));
 });
 
 test("an unproven week follows the lake's own days, and without any its stored bar", async () => {

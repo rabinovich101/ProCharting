@@ -105,15 +105,16 @@ export const findTrustedDailyBasis = (
   if (sessions.length === 0) return { sipFrom: NEVER, yahooFrom: NEVER };
   const trusted: TrustedDailyBasis = { sipFrom: 0, yahooFrom: 0 };
   // The current distance between the providers, and the oldest session seen on it so far. It
-  // starts at the one session traded since the last shared one, in today's prices: on the day of a
-  // split only Yahoo has it, that night only SIP, and its open shows which provider's older prices
-  // it continues. Several are one provider's series on that provider's basis, and show nothing:
-  // Yahoo went on for years without SIP on IDWM, and always continues itself.
-  const later = [...sipCandles, ...yahooCandles].filter(
-    (candle) => candle.time > sessions[0].time && candle.open > 0 && isTradedSession(candle),
-  );
+  // starts at the running session, which only Yahoo has, in today's prices: on the day of a split
+  // its open shows which provider's older prices it continues. SIP's own last session shows nothing.
+  // Alpaca restates a stock the evening before a split, that session included. Nor do several of
+  // Yahoo's: it went on for years without SIP on IDWM, and always continues itself.
+  const isLater = (candle: Candle): boolean =>
+    candle.time > sessions[0].time && candle.open > 0 && isTradedSession(candle);
+  const later = yahooCandles.filter(isLater);
   let basis = 0;
-  let newer: Pick<Candle, 'time' | 'open'> | null = later.length === 1 ? later[0] : null;
+  let newer: Pick<Candle, 'time' | 'open'> | null =
+    later.length === 1 && !sipCandles.some(isLater) ? later[0] : null;
   // Sessions past `newer` that share another distance.
   let run: typeof sessions = [];
   for (const session of sessions) {

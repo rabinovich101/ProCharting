@@ -251,29 +251,36 @@ company's.
 A pass over every stock asks both providers for two stored sessions older than the eight days the
 live tail rewrites. Where Alpaca and Yahoo disagree, the one whose prices show no false jump counts
 (`services/market-data/src/upstream/sip-basis.ts`). A close more than 1% off restarts the symbol's
-history walks (`stored_basis_mismatch`); a price neither provider proves is kept and reported
-(`stored_basis_disputed`); a series still off after its walk stays open as `stored_basis_unrepaired`
-and degrades the `quality-stored-basis` health check (`services/data-quality/src/stored-basis.ts`).
+history walks (`stored_basis_mismatch`); a stored price that is one provider's, where neither is
+proven, is kept and reported (`stored_basis_disputed`); a series still off after two walks stays open
+as `stored_basis_unrepaired` and degrades the `quality-stored-basis` health check
+(`services/data-quality/src/stored-basis.ts`).
 
-- **Run:** `rtk proxy node --experimental-strip-types --test services/market-data/tests/sip-basis.test.mts services/market-data/tests/sip-basis-fetch.test.mts services/data-quality/tests/stored-basis.test.mts services/data-quality/tests/stored-basis-worker.test.mts services/data-quality/tests/candle-audit.test.mts`
+- **Run:** `rtk proxy node --experimental-strip-types --test services/market-data/tests/sip-basis.test.mts services/market-data/tests/sip-basis-fetch.test.mts services/data-quality/tests/stored-basis.test.mts services/data-quality/tests/stored-basis-worker.test.mts services/data-quality/tests/candle-audit.test.mts services/market-data/tests/settled-period-rebuild.test.mts services/market-data/tests/db.test.mts`
   and `(cd services/observability && npm test)`.
   - The rule, on prices the providers served on 2026-12-22: FGL and ENVX (Alpaca wrong), ITUB
     (Alpaca lacks an adjustment), CAN (Yahoo behind), COSM (both wrong), CBSH (unclear), FRGT on the
-    day of its split, one bad close, zero-volume rows.
+    day of its split, before the open and with a day only Alpaca has, IDWM (Yahoo went on for years alone), AOMC (a gap
+    of 814 days), SSBI (an 11:10 stock dividend), CETX (volumes rounded to 0), one bad close, one or two
+    sessions where the rows end, zero-volume rows.
   - The fetch: a refused session served from Yahoo, no second request where the providers agree or for
-    the newest session Yahoo lacks, a Yahoo that is unreadable or empty, the live tail with one session
-    before the split, weeks, a week with a refused day Yahoo has no row for.
-  - The decision table: first sighting restarts, an open issue closes only when every recorded
-    session matches, one restart per symbol, disputed never restarts, unrepaired after the walk's
-    cycle or the grace.
+    the newest session Yahoo lacks, that session once Yahoo has a later one, a restatement minutes after
+    a kept verdict, a Yahoo that is unreadable or empty, the live tail with one session before the
+    split, weeks built from Yahoo's days on Yahoo's or an unproven basis.
+  - The shared upsert (`db.test.mts`): unproven prices move the stored days a split left behind, in an
+    older window too, and not for a split only Alpaca applied; a new session waits for another one, and
+    for the proof where Yahoo contradicts it; gaps; weeks.
+  - The decision table: a wrong session restarts the walks, a passed one once more and then reads
+    unrepaired, an unrepaired one is walked weekly, an open issue closes only when every recorded
+    session matches, a dispute restarts nothing and hides nothing.
   - The worker with a fake database: every stock in turn, the position kept across a restart and a
     cut-short probe, charted stocks on every other turn, a failing one that must not hold the others,
     the spacing, unanswered probes counted as failed.
   - With `DATA_QUALITY_CANDLE_TEST_DATABASE_URL` (an empty `candle_audit_test` database),
     `candle-audit-postgres.test.mts` rewrites a damaged FGL from Yahoo's rows, leaves a correct one,
-    refuses unproven rows through the shared upsert, and lets Alpaca's rows back once they agree; it
-    also runs the pass's two selections, the restart
-    and the state read on real tables. With `CANDLE_READ_PLANS_TEST_DATABASE_URL`,
+    holds unproven rows back in the shared upsert, moves a stock Yahoo does not hold after its split,
+    and lets Alpaca's rows back once they agree; it also runs the pass's two selections, the restart and
+    the state read on real tables. With `CANDLE_READ_PLANS_TEST_DATABASE_URL`,
     `services/market-data/tests/candle-read-plans-postgres.test.mts` plans the session pick
     (`selectCandleTimesAtSpanShares`) on `market_candles_pk`.
 - **Local end to end** (Yahoo for real, no production write):

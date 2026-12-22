@@ -159,13 +159,17 @@ test("on the day of a split the session's open decides; before it opens nothing 
   const afterOpen = judge(FRGT, [candle('2026-12-22', 0.97, 0.95)]);
   assert.deepEqual(afterOpen.trusted, { sipFrom: 0, yahooFrom: at('2026-12-22') });
   assert.ok(Object.values(afterOpen.verdicts).every((verdict) => verdict === 'sip'));
-  // That night SIP has the settled session and Yahoo does not list it yet.
+  // SIP's own last session shows nothing: Yahoo drops a day for some hours after midnight UTC, and
+  // Alpaca restates a stock the evening before a split, that day included, whether it is real or not.
   const sip = FRGT.map(([date, open, close]) => candle(date, open, close));
   const yahoo = FRGT.map(([date, , , close]) => candle(date, close!, close!));
-  assert.deepEqual(findTrustedDailyBasis([...sip, candle('2026-12-22', 0.97, 0.95)], yahoo), {
-    sipFrom: 0,
-    yahooFrom: at('2026-12-22'),
-  });
+  const nothing = { sipFrom: NEVER, yahooFrom: NEVER };
+  assert.deepEqual(findTrustedDailyBasis(sip, yahoo.slice(0, -1)), nothing);
+  // Nor does Yahoo's running session once SIP has traded in between.
+  assert.deepEqual(
+    findTrustedDailyBasis(sip, [...yahoo.slice(0, -1), candle('2026-12-22', 0.97, 0.95)]),
+    nothing,
+  );
 });
 
 test("a provider's rows from after the other one stopped show nothing (IDWM)", () => {

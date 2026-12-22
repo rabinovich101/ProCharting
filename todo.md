@@ -24216,17 +24216,29 @@ rewrites prices, stop it from skipping stocks, and restore FGL's correct prices.
   matched neither provider).
 - **The spacing dropped stocks.** Since the 06:06Z restart 2,809 stocks were audited and 1,288 probed.
   A queue in memory would lose its backlog at the daily reboot, so the probe became a pass of its own.
+- **The first version could still delete right prices.** A review of it replayed real stocks: IDWM, ALUR,
+  BFLR and AOMC would have lost 2,818 right days, because Yahoo's rows from after Alpaca stopped were
+  compared with Yahoo itself, or a gap of 814 days was read as one night. Two providers prove a price
+  only across a day both of them lived through.
+- **Never moving an unproven price freezes it.** After an ordinary later split, stocks with an unproven
+  stretch (HR, COSM, CBSH, SRXH) and stocks Yahoo does not hold (HKIT, AHT) kept a cliff that main would
+  have removed. The stored series is the witness left: the rows above are already on the new price.
 
 ## Checklist
 - [x] `sip-basis.ts`: which provider's daily prices hold, and since when.
 - [x] The fetch serves Yahoo's row where SIP is refused and marks what neither proves, for `1d`, `1w`
   and `1M`, on the settled and the live path.
-- [x] The shared upsert: no unproven price over a stored one on another basis, for every writer.
+- [x] The shared upsert: an unproven price replaces a stored one only where the stored series shows the
+  split, for every writer; an unproven week or month follows the lake's days.
 - [x] The candle audit: a stored SIP row on a refused basis is replaced by Yahoo's in one transaction.
 - [x] The probe: `stored_basis_disputed`; a pass over every stock with its position in
   `data_quality_leases`; charted stocks on every other turn; an unanswered probe counts as failed.
 - [x] A restart made under the one-provider rule does not count (`BASIS_RULE_VERSION`), so the series
   the old build rewrote wrongly are walked again without a write by hand.
+- [x] After the review of the first version (29 findings confirmed, one refuted): today's price from the
+  one session traded since; no verdict across a gap the provider itself jumps in; an 11:10 dividend is a
+  change of basis; traded days whose volume rounds to 0; weeks and months from the judged days; the
+  probe looks past an open dispute, draws traded days only and gives a walk a second restart.
 - [x] Health text, `/status` (`spacingMs`, `passSymbol`), docs, runbook, verify map.
 - [x] Tests, each part switched off once to see them fail; a local run of the real worker; the chart.
 - [ ] Merge, deploy, restore FGL, read production.
@@ -24236,18 +24248,22 @@ rewrites prices, stop it from skipping stocks, and restore FGL's correct prices.
   at the first changeover it does not cross clearly smoother. A window whose sessions agree with Yahoo
   costs nothing more; otherwise both providers are asked for the days up to now, once per ten minutes
   and stock. The tail lane no longer carries the probe.
-- **Tests.** market-data 639 (629 pass, 10 skipped without their databases), data-quality 191 with
-  `candle-audit-postgres.test.mts` on PostgreSQL 15 (175 pass, 16 skipped), observability 84. With the
-  rule, the lead before a window, the replacement, the unproven guard, the saved position or the
-  disputed result switched off, tests fail each time.
+- **Tests.** @@TESTS@@
 - **Local run, real worker, Yahoo live, Alpaca's production rows from a stand-in.** On a correct lake
   the previous build left 16 of FGL's 437 and 26 of ENVX's 1,498 days on the right price; this one
   changed none. On a copy of production's damaged rows it restored FGL (542 of 542 days) and ENVX
   (1,498), and rewrote SNDK, ITA, ITUB, CAN and EMBJ to the right price. COSM: disputed. With the old
   build's closed issue rows in place, as in production, FGL and ENVX were restored within 25 s. A
   second run of 95 s over the repaired copy rewrote no price twice.
-- **Requests.** In 100 random stocks 8 of 218 history windows and none of 95 live windows need the
-  second pair of requests.
+- **Real stocks through the real audit.** IDWM, ALUR, BFLR, AOMC, ACH and EVFM keep every stored day; FGL,
+  ENVX, AIM, ITUB and SSBI are rewritten, SSBI on all 311 days before its stock dividend. Over 10,438
+  simulated faults, right prices replaced by wrong ones fell from 115 cases to 32, and those are market
+  moves of the factor's own size.
+- **A later split, day by day** (tail audit every morning and evening, then the walk), 12 stocks with
+  unproven days, splits of 1:20, 1:2 and 4:1: nine move whole. AVZO, FIEE and GORO keep the days before a
+  data gap of two years and are reported. A 1:10 split only Alpaca applies moves none of the 12.
+- **Requests.** In 100 random stocks 32 of 218 history windows and 9 of 95 live windows need the second
+  pair of requests.
 - **Restore rehearsed.** `reused-ticker-series-reset.sql -v symbol=FGL -v apply=1` and `backfill
   --symbols=FGL --intervals=1d,1w,1M` on the local copy: 1,751 rows copied and deleted, 542 daily rows
   from 2024-10-23 back, 114 weekly, 27 monthly; the 1,068 rows from before the listing are gone.

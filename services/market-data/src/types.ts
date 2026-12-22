@@ -80,6 +80,8 @@ export interface SourcedCandle extends Candle {
    * stored series and holds it back where it would put that on two price bases.
    */
   isUnproven?: true;
+  /** With `isUnproven`: Yahoo has the session too, on another price basis. */
+  isDisputed?: true;
 }
 
 export interface ValidateCandleOptions {

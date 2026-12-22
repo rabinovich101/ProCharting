@@ -65,6 +65,12 @@ const state = (overrides: Partial<StoredBasisState> = {}): StoredBasisState => (
   ...overrides,
 });
 
+const restart = (restarts: number) => ({
+  action: 'rebase',
+  kind: STORED_BASIS_MISMATCH,
+  restarts,
+});
+
 test('an aimed audit reads as same, off, unserved or unknown', () => {
   assert.deepEqual(
     readBasisSample(
@@ -149,10 +155,7 @@ test('an aimed audit reads as same, off, unserved or unknown', () => {
 });
 
 test('the first sighting restarts the walks; matching sessions need nothing', () => {
-  assert.deepEqual(decideStoredBasis([off(), same(OTHER_SESSION)], null, NOW, POLICY), {
-    action: 'rebase',
-    restarts: 1,
-  });
+  assert.deepEqual(decideStoredBasis([off(), same(OTHER_SESSION)], null, NOW, POLICY), restart(1));
   assert.deepEqual(decideStoredBasis([same(), same(OTHER_SESSION)], null, NOW, POLICY), {
     action: 'none',
   });
@@ -205,26 +208,25 @@ test('a session the walk passed and left off gets a second restart, then is repo
   );
   // It passed the session while nothing was proven, on the day of the split before the open.
   const passed = state({ walkedTo: BITI_SESSION - DAY });
-  assert.deepEqual(decideStoredBasis([off()], passed, NOW, POLICY), {
-    action: 'rebase',
-    restarts: 2,
-  });
+  assert.deepEqual(decideStoredBasis([off()], passed, NOW, POLICY), restart(2));
   assert.deepEqual(decideStoredBasis([off()], { ...passed, restarts: 2 }, NOW, POLICY), unrepaired);
   // A walk stuck on one window never gets there.
   const stuck = state({ rebaseRequestedAt: NOW - 7 * DAY });
-  assert.deepEqual(decideStoredBasis([off()], stuck, NOW, POLICY), {
-    action: 'rebase',
-    restarts: 2,
-  });
+  assert.deepEqual(decideStoredBasis([off()], stuck, NOW, POLICY), restart(2));
   assert.deepEqual(decideStoredBasis([off()], { ...stuck, restarts: 2 }, NOW, POLICY), unrepaired);
-  // It stays reported for as long as the issue is open, without another restart.
+  // It stays reported, also when the walk's next ordinary cycle has started at the top again.
   const reported = state({
     kind: STORED_BASIS_UNREPAIRED,
     restarts: 2,
-    walkedTo: 0,
-    rebaseRequestedAt: NOW - 90 * DAY,
+    walkedTo: BITI_SESSION + DAY,
+    rebaseRequestedAt: NOW - 2 * DAY,
   });
   assert.deepEqual(decideStoredBasis([off()], reported, NOW, POLICY), unrepaired);
+  // Once a week it is walked again: a later split of the stock leaves days a walk can fix.
+  assert.deepEqual(
+    decideStoredBasis([off()], { ...reported, rebaseRequestedAt: NOW - 7 * DAY }, NOW, POLICY),
+    { action: 'rebase', kind: STORED_BASIS_UNREPAIRED, restarts: 1 },
+  );
   // The provider stopped serving the recorded session: the walk cannot fix that either.
   assert.deepEqual(
     decideStoredBasis([{ time: BITI_SESSION, verdict: 'unserved' }], reported, NOW, POLICY),
@@ -238,10 +240,10 @@ test('a session the walk passed and left off gets a second restart, then is repo
 });
 
 test('a restart a worker deferred is asked again; a closed issue counts afresh after the repeat window', () => {
-  assert.deepEqual(decideStoredBasis([off()], state({ rebaseRequestedAt: null }), NOW, POLICY), {
-    action: 'rebase',
-    restarts: 1,
-  });
+  assert.deepEqual(
+    decideStoredBasis([off()], state({ rebaseRequestedAt: null }), NOW, POLICY),
+    restart(1),
+  );
   const closed = (rebaseRequestedAt: number, walkedTo: number): StoredBasisState =>
     state({ status: 'resolved', rebaseRequestedAt, walkedTo, restarts: 2 });
   // Another session is off two days after a restart that closed the issue. The walk passed it: the
@@ -260,7 +262,7 @@ test('a restart a worker deferred is asked again; a closed issue counts afresh a
   for (const walkedTo of [0, BITI_SESSION])
     assert.deepEqual(
       decideStoredBasis([off(OTHER_SESSION)], closed(NOW - 30 * DAY, walkedTo), NOW, POLICY),
-      { action: 'rebase', restarts: 1 },
+      restart(1),
     );
 });
 
@@ -268,10 +270,10 @@ test('a series no provider proves is only reported, and is walked once a session
   const report = { action: 'report', kind: STORED_BASIS_DISPUTED };
   assert.deepEqual(decideStoredBasis([disputed(), same(OTHER_SESSION)], null, NOW, POLICY), report);
   // Another session is off a proven price.
-  assert.deepEqual(decideStoredBasis([disputed(), off(OTHER_SESSION)], null, NOW, POLICY), {
-    action: 'rebase',
-    restarts: 1,
-  });
+  assert.deepEqual(
+    decideStoredBasis([disputed(), off(OTHER_SESSION)], null, NOW, POLICY),
+    restart(1),
+  );
   // After that walk only the disputed session is left. It is no failed rewrite, not even where the
   // series was reported as one.
   for (const kind of [STORED_BASIS_MISMATCH, STORED_BASIS_UNREPAIRED])
@@ -300,7 +302,7 @@ test('a series no provider proves is only reported, and is walked once a session
       NOW,
       POLICY,
     ),
-    { action: 'rebase', restarts: 1 },
+    restart(1),
   );
 });
 
@@ -439,13 +441,12 @@ test('a restart under an older rule does not count, so the series it wrote is wa
   assert.equal(older!.rebaseRequestedAt, null);
   // Nor do the sessions it recorded: they were off another price.
   assert.deepEqual(older!.sessions, []);
-  const restart = { action: 'rebase', restarts: 1 };
-  assert.deepEqual(decideStoredBasis([off()], older, at, POLICY), restart);
+  assert.deepEqual(decideStoredBasis([off()], older, at, POLICY), restart(1));
   // The same for one still open, or reported as unrepaired.
   for (const kind of [STORED_BASIS_MISMATCH, STORED_BASIS_UNREPAIRED])
     assert.deepEqual(
       decideStoredBasis([off()], await read({ ...issue, status: 'open', kind }), at, POLICY),
-      restart,
+      restart(1),
     );
   // Under today's rule both count.
   const current = await read({

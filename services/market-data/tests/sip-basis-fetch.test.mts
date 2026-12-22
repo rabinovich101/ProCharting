@@ -188,7 +188,12 @@ test('the newest session Yahoo serves hours late costs no second request', async
   );
   const now = Date.parse('2026-12-05T01:00:00Z');
   await withProviders({ now: '2026-12-05T01:00:00Z', sessions }, async (requests) => {
-    for (const date of ['2026-12-04', '2026-12-03']) {
+    // The day before it agrees, and speaks for it. A window of the newest session alone, as for a
+    // stock that did not trade the day before, asks for the older ones.
+    for (const [date, pairs] of [
+      ['2026-12-03', 1],
+      ['2026-12-04', 2],
+    ] as const) {
       const before = dailyRequests(requests);
       const result = await fetchStockCandlesForPersistence(
         'FGLJ',
@@ -202,7 +207,35 @@ test('the newest session Yahoo serves hours late costs no second request', async
       assert.deepEqual(brief([newest]), [['2026-12-04', 1.93, 'alpaca_sip']]);
       assert.equal(newest.isUnproven, undefined);
       const after = dailyRequests(requests);
-      assert.deepEqual([after.sip - before.sip, after.yahoo - before.yahoo], [1, 1]);
+      assert.deepEqual([after.sip - before.sip, after.yahoo - before.yahoo], [pairs, pairs]);
+    }
+  });
+});
+
+test('the evening before a split only Alpaca lists, its newest session is unproven', async () => {
+  // Alpaca has restated every session up to 2026-12-04 for a 1:10 split on 12-07. Yahoo has dropped
+  // 12-04 for the night, so Alpaca alone has that day.
+  const sessions = FGL.filter(([date]) => date >= '2026-11-30').map(
+    ([date, sip, yahoo]): SessionRow => {
+      const [open, high, low, close, volume] = sip!;
+      return [
+        date,
+        [open * 10, high * 10, low * 10, close * 10, volume / 10],
+        date === '2026-12-04' ? null : yahoo,
+      ];
+    },
+  );
+  await withProviders({ now: '2026-12-05T01:00:00Z', sessions }, async () => {
+    for (const date of ['2026-12-04', '2026-11-30']) {
+      const { candles } = await fetchStockCandlesForPersistence(
+        'FGLN',
+        '1d',
+        at(date),
+        Date.now(),
+        10_000,
+        5_000,
+      );
+      assert.ok(candles.length > 0 && candles.every((candle) => candle.isUnproven), date);
     }
   });
 });
@@ -235,6 +268,10 @@ test('the newest session is checked once Yahoo has a later one', async () => {
       ],
     );
     assert.deepEqual(dailyRequests(requests), { sip: 2, yahoo: 2 });
+    // Yahoo contradicts the older days and says nothing about 12-14.
+    const older = await fetchSession('FGLK', '2026-12-02');
+    assert.equal(older.candles[0]!.isDisputed, true);
+    assert.equal(live.candles[0]!.isDisputed, undefined);
   });
 });
 

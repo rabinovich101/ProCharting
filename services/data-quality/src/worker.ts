@@ -53,7 +53,6 @@ import {
   selectStoredBasisState,
   selectWatchedSamples,
   STORED_BASIS_DISPUTED,
-  STORED_BASIS_MISMATCH,
   STORED_BASIS_UNREPAIRED,
   storedBasisIssueKey,
   type BasisSample,
@@ -716,7 +715,7 @@ export class QualityWorker {
       rebaseRequestedAt = rebase.requestedAt;
       restarts = decision.restarts;
     }
-    const kind = decision.action === 'report' ? decision.kind : STORED_BASIS_MISMATCH;
+    const { kind } = decision;
     const issue = buildStoredBasisIssue(
       symbol,
       kind,

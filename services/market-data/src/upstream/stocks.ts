@@ -1421,9 +1421,9 @@ const sipBasisCache = new Map<string, { expiresAt: number; trusted: TrustedDaily
  * there is nothing to judge. Otherwise the providers part after the window or too close to its start
  * to tell, so both are asked for the sessions from before the window up to now.
  *
- * In a window that reaches now, the newest session needs no confirmation while Yahoo has no later
- * one: it is in today's prices. Yahoo serves it hours late, and the nightly sweep would ask twice
- * for every stock.
+ * In a window that reaches now, the newest session needs no confirmation of its own while Yahoo has
+ * no later one: Alpaca restates all sessions or none, so the others speak for it. Yahoo serves it
+ * hours late, and the nightly sweep would ask twice for every stock.
  */
 const findWindowDailyBasis = async (
   symbol: string,
@@ -1436,17 +1436,16 @@ const findWindowDailyBasis = async (
 ): Promise<TrustedDailyBasis> => {
   const yahooCloses = new Map(yahooCandles.map((candle) => [candle.time, candle.close]));
   const newestTime = Math.max(...sipCandles.map((candle) => candle.time));
-  const isNewestToday =
-    hasNewestSession && !yahooCandles.some((candle) => candle.time > newestTime);
-  const isConfirmed = sipCandles.every((candle) => {
-    const yahooClose = yahooCloses.get(candle.time);
-    return yahooClose === undefined
-      ? !isTradedSession(candle) || (isNewestToday && candle.time === newestTime)
-      : isSamePriceBasis(candle.close, yahooClose);
-  });
-  if (isConfirmed && (hasNewestSession || sipCandles.some(isTradedSession))) {
-    return { sipFrom: 0, yahooFrom: 0 };
-  }
+  const isNewestLate = hasNewestSession && !yahooCandles.some((candle) => candle.time > newestTime);
+  const isConfirmed =
+    sipCandles.some((candle) => yahooCloses.has(candle.time)) &&
+    sipCandles.every((candle) => {
+      const yahooClose = yahooCloses.get(candle.time);
+      return yahooClose === undefined
+        ? !isTradedSession(candle) || (isNewestLate && candle.time === newestTime)
+        : isSamePriceBasis(candle.close, yahooClose);
+    });
+  if (isConfirmed) return { sipFrom: 0, yahooFrom: 0 };
   const now = Date.now();
   const start = Math.max(
     utcDayStart(startTime) - SIP_BASIS_LEAD_MS,
@@ -1504,9 +1503,12 @@ const verifySipDailyWindow = async (
   const yahooByTime = new Map(yahooCandles.map((candle) => [candle.time, candle]));
   const refusedSipTimes = new Set<number>();
   const served = sip.candles.flatMap((candle): SourcedCandle[] => {
-    const verdict = judgeSipSession(trusted, candle, yahooByTime.get(candle.time));
+    const yahoo = yahooByTime.get(candle.time);
+    const verdict = judgeSipSession(trusted, candle, yahoo);
     if (verdict === 'sip') return [candle];
-    if (verdict === 'unproven') return [{ ...candle, isUnproven: true }];
+    if (verdict === 'unproven') {
+      return [{ ...candle, isUnproven: true, ...(yahoo ? { isDisputed: true } : {}) }];
+    }
     refusedSipTimes.add(candle.time);
     return [];
   });
@@ -3225,4 +3227,7 @@ export const fetchStockCandles = async (
       signal,
       validationOptions,
     )
-  ).candles.map(({ sourceProvider: _source, isUnproven: _isUnproven, ...candle }) => candle);
+  ).candles.map(
+    ({ sourceProvider: _source, isUnproven: _isUnproven, isDisputed: _isDisputed, ...candle }) =>
+      candle,
+  );

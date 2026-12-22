@@ -1461,14 +1461,19 @@ test(
               close: sip.close * factor,
               isUnproven: true as const,
             }));
-            const splitDay = { ...restated.at(-1)!, time: at('2026-12-03') };
+            const later = ['2026-12-03', '2026-12-04'].map((date) => ({
+              ...restated.at(-1)!,
+              time: at(date),
+            }));
             await upsertCandlesDetailed(db, 'stocks', 'QUIET', '1d', beforeSplit);
-            const beforeOpen = await upsertCandlesDetailed(db, 'stocks', 'QUIET', '1d', restated);
-            assert.equal(beforeOpen.changed, 0, 'before the split day opens nothing shows it');
-            await upsertCandlesDetailed(db, 'stocks', 'QUIET', '1d', [...restated, splitDay]);
+            for (const batch of [restated, [...restated, later[0]!]]) {
+              const waiting = await upsertCandlesDetailed(db, 'stocks', 'QUIET', '1d', batch);
+              assert.equal(waiting.changed, 0, 'Alpaca restates the evening before a split');
+            }
+            await upsertCandlesDetailed(db, 'stocks', 'QUIET', '1d', [...restated, ...later]);
             assert.deepEqual(
               await rowsOf('QUIET', '1d'),
-              [...restated, splitDay].map(({ isUnproven: _isUnproven, ...sip }) => sip),
+              [...restated, ...later].map(({ isUnproven: _isUnproven, ...sip }) => sip),
             );
 
             // A lake that was right before the false split stays as it is.

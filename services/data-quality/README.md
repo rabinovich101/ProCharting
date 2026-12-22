@@ -205,19 +205,20 @@ That answer is handed to the stored-basis probe below, which restarts the series
 audited daily stock series takes one stock per `DATA_QUALITY_BASIS_PROBE_SPACING_MS` and keeps its
 position in `data_quality_leases` (`stored-basis`), so a restart resumes it; every other turn goes
 first to a stock a chart is asking for, at most once per `DATA_QUALITY_BASIS_PROBE_MS`. The worker
-audits two stored sessions older than 10 days as one-session windows, one from each half of the
-stored history, drawn afresh each time. The price it compares is the one both providers agree on, or
-the provider's whose prices show no false jump (`services/market-data/src/upstream/sip-basis.ts`).
-More than 1% off the stored close means the
+audits two traded sessions older than 10 days as one-session windows, one from each half of the
+stored history, drawn afresh each time, and the recorded sessions of an open issue beside them. The
+price it compares is the one both providers agree on, or the provider's whose prices show no false
+jump (`services/market-data/src/upstream/sip-basis.ts`). More than 1% off the stored close means the
 provider restated the history (a split, a spin-off adjustment, a ticker that changed hands) and
 the lake kept the old one beyond the eight days the live tail rewrites. The worker opens
 `stored_basis_mismatch` and restarts the symbol's history walks, with the history lane's priority
-for `1d`, `1w` and `1M`; the ordinary audit rewrites the series, and the issue closes when its
-recorded sessions match. Where neither provider's price is proven, it opens
-`stored_basis_disputed` and rewrites nothing. A series still off after its daily walk finished, or
-`DATA_QUALITY_BASIS_REBASE_GRACE_MS` after the restart, becomes `stored_basis_unrepaired` and is
-not restarted again: a rewrite cannot replace a stored SIP row SIP no longer serves with a Yahoo row,
-or delete a row no provider serves, which is what a ticker that changed hands needs
+for `1d` and, an hour later, `1w` and `1M`; the ordinary audit rewrites the series, and the issue
+closes when its recorded sessions match. Where the providers disagree, neither is proven and the
+stored price is one of theirs, it opens `stored_basis_disputed` and rewrites nothing. A session the
+walk has passed and left off, or not reached within `DATA_QUALITY_BASIS_REBASE_GRACE_MS`, gets a
+second restart. Still off after that, the series becomes `stored_basis_unrepaired` and is walked once
+every `DATA_QUALITY_BASIS_REBASE_REPEAT_MS` only: a rewrite cannot replace a stored SIP row SIP no longer serves with a Yahoo row, or
+delete a row no provider serves, which is what a ticker that changed hands needs
 (`docs/runbooks/reused-ticker-series-reset.sql`). `/status.verification.storedBasis` reports the
 probe's counts since the process started and where its pass is. Procedure: `docs/runbooks/data-quality.md`, "Stored
 basis".

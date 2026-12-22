@@ -317,42 +317,76 @@ weeks after EMBJ's 4:1 and CAN's 1:25 split it still served the old prices, and 
 FRGT it applied the October 2026 splits to 2026 only.
 
 - **Rule** (`findTrustedDailyBasis`). Both providers quote the same price today. Walking back from
-  today, the first day from which their closes differ by more than 10% for three sessions in a row is
+  today, the first day from which their closes differ by more than 9% for three sessions in a row is
   a changeover. The market moved once across it, and the provider at fault also jumps by the whole
   factor. The one that moves at most half as far as the other is trusted before the changeover, the
   other is not. If neither is that clear, neither is trusted. The walk goes on to older changeovers
   with the trusted one. Without one traded session both hold, neither is trusted: SIP's word alone
-  proves nothing. On the day of a split no session has settled on the new prices; Yahoo's open of that
-  session decides, and until the open neither is trusted.
+  proves nothing.
+  - *Today's price* is the open of the running session, which Yahoo alone has. Before the open there is
+    none and neither provider is trusted. Nor is SIP's own last session one, in the hours after
+    midnight UTC when Yahoo drops that day: Alpaca restates a stock the evening before a split, that
+    session included, whether the split is real or not. Nor are several of Yahoo's: it has followed
+    IDWM over the counter since 2023, always continues itself, and its older rows are 100 times off.
+  - *A gap.* The provider judged smoother must not itself jump by half the factor between two of its
+    own trades inside the gap. AOMC left Alpaca for 814 days and fell 90%, so over the whole gap
+    Yahoo, which lacks its 1:25 split, seemed to move less; its own rows jump 23x inside.
+  - *Traded* is a session with volume or a price range: Alpaca's volumes are whole numbers after
+    later reverse splits, and 12,007 stored rows of traded days read 0.
+  - *Where the rows end*, one or two sessions can clear SIP and never refuse it.
 - **Result** (`judgeSipSession`). SIP's row stands where SIP is trusted or Yahoo's close agrees with
   it. Where only Yahoo is trusted, Yahoo's whole row is served, or nothing if Yahoo has none, and the
   session is listed in `StockCandleFetchResult.refusedSipTimes`. Where neither is, SIP's row is served
-  with `isUnproven`. A settled week or month with a refused day keeps Yahoo's bar; one with an
+  with `isUnproven`. Settled weeks and months are built from the days judged this way, Yahoo's
+  included, and keep SIP's rank so that they replace the ones built from false days; Yahoo's own
+  period bar is no source, because it opens at an unadjusted price around later splits. One with an
   unproven day is unproven.
-- **Requests.** Where Yahoo confirms every traded session, nothing more is asked. Otherwise both
-  providers are asked for the days from two weeks before the window up to now, because the changeover
-  can be later than the window (`findWindowDailyBasis`, kept 10 minutes per stock). In a window that
-  reaches now the newest session needs no confirmation: Yahoo serves it hours late, and the nightly
-  sweep would ask twice for every stock. In 100 random stocks (2026-12-22) 32 of 218 history windows
-  and 9 of 95 live windows needed the second pair.
-- **Writers.** Every one goes through the upsert in `db.ts`, which lets an unproven price fill a gap or
-  restate a row on its own basis, and never move a stored row to another (`withoutUnprovenMoves`). So a
-  fetch made while Yahoo is unreadable, when every SIP row is unproven, cannot undo a repair. The
-  candle audit alone replaces rows: for a refused session it keeps a stored SIP row whose close is
-  within 10% of Yahoo's (for a week or month its open too) and swaps any other for Yahoo's.
-  `repair-adjustments` treats an unproven row as unavailable. When Alpaca corrects a record, its rows
-  agree again and replace Yahoo's.
+- **Requests.** Where Yahoo confirms every session, nothing more is asked. Otherwise both providers are
+  asked for the days from two weeks before the window up to now, because the changeover can be later
+  than the window (`findWindowDailyBasis`, kept 10 minutes per stock, or until either provider
+  restates the window's first day). In a window that reaches now the newest session needs no
+  confirmation of its own while Yahoo has no later one, because Alpaca restates all sessions or none
+  and the others speak for it: Yahoo serves it hours late, and the nightly sweep would ask twice for
+  every stock. In 100 random stocks (2026-12-22) 32 of 218 history windows and 9 of 95 live windows
+  needed the second pair.
+- **Writers.** Every one goes through the upsert in `db.ts`, which judges unproven prices with the
+  stored series as the second witness (`selectHeldBackTimes`, the same rule).
+  - *A later split.* A stretch the providers quote apart stays as unproven as before, and so does every
+    price of a stock Yahoo does not hold. The batch's newest session, if proven, or the stored days
+    above are on the new price, so the older stored ones jump by the factor where SIP's do not, and
+    SIP's replace them, window after window down the walk.
+  - *A split only Alpaca applied* jumps in SIP's rows: the stored ones stay, and gaps between them are
+    not filled. So a fetch made while Yahoo is unreadable, when every SIP row is unproven, cannot undo a
+    repair.
+  - *A new session* enters with the stored days SIP still agrees with. Where it does not, it waits until
+    it is proven, usually by Yahoo's next open, or until another session follows on a stock Yahoo says
+    nothing about (`isDisputed` marks what Yahoo contradicts). Until then the chart lacks that day.
+  - *An unproven week or month* follows the lake's own days.
+
+  The audit does not count what was held back (`heldBackTimes`) as a defect. It alone replaces a row by
+  one of lower rank: for a refused session it keeps a stored SIP row whose close is within 9% of
+  Yahoo's and swaps any other for Yahoo's. `repair-adjustments` treats an unproven row as unavailable.
+  When Alpaca corrects a record, its rows agree again and replace Yahoo's.
 - **Evidence, 2026-12-22.** 490 stored series held 284 changeovers, and one provider was clearly
   smoother in nine of ten. In 15 of the 16 checked against TradingView, its prices were the smoother
   provider's (ADEA's were neither's). A real move close to the factor misleads the rule, such as a
   stock that halves on the day of a 1:2 split only one provider applied: over the 736 splits and
   spin-offs Yahoo lists since 2010 for 1,700 stocks, the market's own move that day would have done so
   once (AVZO, a 69% fall).
-- **Not covered.** A disagreement under 10% (a small spin-off or stock dividend), where SIP stands; a
-  stock Yahoo does not hold, whose stored prices then stay on their basis after a split and are
-  reported as disputed; intraday bars, which carry the same factor (about 240 stocks have intraday
-  series, none of the stocks found so far); Yahoo's rows before 2020-07-27, where SIP has none: if
-  Yahoo has not applied a split there, the chart keeps a step at that date (EMBJ, CAN).
+- **Not covered.**
+  - A disagreement under 9% (a small spin-off or stock dividend), where SIP stands. Small ones that add
+    up (CBSH's yearly 5%) end as unproven.
+  - Unproven days behind a data gap of years, after a later split: no stored day beside them shows the
+    jump (AVZO, FIEE, GORO, AOMC). They keep the old price and are reported as unrepaired.
+  - Unproven days the lake does not store and has no stored day among to compare with (an older chart
+    page of a new series while Yahoo is unreadable): stored as Alpaca sends them until the next walk.
+  - A wrong factor that equals the one Yahoo lacks: both providers then quote the same wrong price.
+  - A refused session Yahoo has no row for: a wrong stored price stays, because no audit deletes a row
+    without a replacement.
+  - Intraday bars, which carry the same factor (about 240 stocks have intraday series, none of the
+    stocks found so far).
+  - Yahoo's rows before 2020-07-27, where SIP has none: if Yahoo has not applied a split there, the
+    chart keeps a step at that date (EMBJ, CAN).
 
 ## Yahoo intraday live quotes
 
@@ -847,12 +881,14 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
     after each probe, so the daily reboot resumes it. Every other turn goes first to a stock a chart
     asked for in the last two minutes (`market_fetch_windows` claims), at most once per
     `DATA_QUALITY_BASIS_PROBE_MS` (24 h; an hour after a dispute or a failed probe) per process, so a
-    charted stock is probed within seconds. Until 2026-12-22 the probe followed each stock's tail audit and dropped the
-    stocks that came inside the spacing: 54% of those audited that morning (SOXX, QUAL and ITA among
-    them).
+    charted stock is probed within seconds. Until 2026-12-22 the probe followed each stock's tail audit
+    and dropped the stocks that came inside the spacing: 54% of those audited that morning (SOXX, QUAL
+    and ITA among them).
   - **Check.** Two stored sessions older than 10 days, one in each half of the stored history
-    (`selectCandleTimesAtSpanShares`), each audited as a one-session window with `storedBasisOnly`. A
-    close more than 1% off the stored one is a mismatch, and that audit writes nothing. The price
+    (`selectCandleTimesAtSpanShares`), and an open issue's recorded ones beside them, each audited as a
+    one-session window with `storedBasisOnly`. Only traded sessions are drawn: FGL holds 1,068 flat
+    rows from before its listing, which nothing can confirm. A close more than 1% off the stored one is
+    a mismatch, and that audit writes nothing. The price
     compared is the one the [basis check](#sip-daily-price-basis-upstreamsip-basists) trusts, so SIP's
     word alone rewrites nothing. The check is on state, not on an event: a chart read rebases the tail
     before any audit sees it. A session answered by a fallback provider (Yahoo for a rate-limited SIP)
@@ -861,24 +897,26 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
   - **Repair.** A mismatch opens `stored_basis_mismatch` (key `stored-basis:stocks:<symbol>`, with
     both closes of each session) and restarts every history walk of the symbol, `stocks` and
     `stocks_extended`, that no worker holds (`requestHistoryRebase`); `1d`, `1w` and `1M` take the
-    history lane's priority for two days. The ordinary audit then rewrites the series. While the
-    issue is open the probe asks its recorded sessions again, and closes it when all of them
-    match.
-  - **Disputed.** Where neither provider's price is proven, the probe opens `stored_basis_disputed`
-    with the stored, SIP and Yahoo closes and restarts nothing. The issue closes, or the walks
-    restart, once a price is proven. A stored price SIP agrees with and Yahoo has no row for is not
-    reported, and an unrepaired series stays reported as unrepaired.
-  - **Limit.** One restart per symbol per `DATA_QUALITY_BASIS_REBASE_REPEAT_MS` (7 days). A
-    recorded session still off once the daily walk finished its cycle, or
-    `DATA_QUALITY_BASIS_REBASE_GRACE_MS` (7 days) after the restart, turns the issue into
-    `stored_basis_unrepaired`, and the symbol is not restarted again while it is open. A closed
-    issue that another session reopens inside the 7 days gets no second restart: it is unrepaired
-    if the walk had finished, and under rewrite if the walk still has windows left. A restart counts
-    only under the rule that made it (`BASIS_RULE_VERSION`, `details.rule`): the ones up to 2026-12-22
-    took SIP's price alone, so what they wrote wrongly (FGL, ENVX) is walked again. Unrepaired is a
-    [reused ticker](#reused-tickers) (a Yahoo row cannot replace a stored SIP row SIP no longer
-    serves, and no audit deletes a row without a replacement) or a walk that cannot move. The owner
-    runs the reset runbook; the issue closes on the next probe after the series matches.
+    history lane's priority for two days, `1w` and `1M` an hour after `1d` because unproven weeks and
+    months follow the stored days. The ordinary audit then rewrites the series. The issue keeps up to
+    three sessions, the wrong ones first, and closes when every one the lake still stores matches.
+  - **Disputed.** Where the providers disagree, neither is proven and the stored price is one of
+    theirs, the probe opens `stored_basis_disputed` with the stored, SIP and Yahoo closes and restarts
+    nothing. A stored price that is neither's is a mismatch, whoever is right: a later split moved both.
+    The two fresh sessions keep a disputed stock's later splits visible. A stored price SIP agrees with
+    and Yahoo has no row for is not reported.
+  - **Limit.** A session the restarted daily walk has passed and left off, or not reached within
+    `DATA_QUALITY_BASIS_REBASE_GRACE_MS` (7 days), gets one more restart: a walk can pass while nothing
+    is proven, before a split day opens. Still off after that, the issue turns into
+    `stored_basis_unrepaired`, stays so and is walked once more every
+    `DATA_QUALITY_BASIS_REBASE_REPEAT_MS` (7 days), because a later split leaves days a walk can fix. A
+    closed or disputed issue counts its restarts afresh after the same time. A restart counts, and a recorded session is asked again, only under the rule that made it
+    (`BASIS_RULE_VERSION`, `details.rule`): the ones up to 2026-12-22 took SIP's price alone, so what
+    they wrote wrongly (FGL, ENVX) is walked again. Unrepaired is a [reused ticker](#reused-tickers) (a
+    Yahoo row cannot replace a stored SIP row SIP no longer serves, and no audit deletes a row without
+    a replacement), days behind a data gap, or a walk that cannot move. The owner decides
+    (`docs/runbooks/data-quality.md`, "Stored basis"); the issue closes on the next probe after the
+    series matches.
   - **Reporting.** `/status.verification.storedBasis` carries the probe's counts since the worker
     started and `passSymbol`, where the pass is; the `quality-stored-basis` check
     ([observability.md](observability.md)) is degraded while any `stored_basis_unrepaired` issue is

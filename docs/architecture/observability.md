@@ -241,7 +241,7 @@ stored-basis probe's state ([market-data-lake.md](market-data-lake.md#candle-aud
   still off the providers' prices, so it needs the owner (`docs/runbooks/data-quality.md`, "Stored
   basis"). Open `stored_basis_mismatch` and `stored_basis_disputed` issues are counted in the
   detail and do not degrade it: the auditor is rewriting the first, and it kept the stored prices of
-  the second because the providers disagree and neither is proven.
+  the second, which are one provider's, because the providers disagree and neither is proven.
 - A probe that has completed no stock for 6 hours degrades it, counted from
   `verification.storedBasis.lastCompletedAt`, or from `worker.startedAt` until the first one
   completes. Production completes 10 a minute at most. The detail names the stock its pass over

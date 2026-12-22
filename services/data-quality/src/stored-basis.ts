@@ -144,7 +144,7 @@ export interface StoredBasisPolicy {
 export type StoredBasisDecision =
   | { action: 'none' }
   | { action: 'resolve' }
-  | { action: 'rebase'; restarts: number }
+  | { action: 'rebase'; kind: StoredBasisKind; restarts: number }
   | { action: 'report'; kind: StoredBasisKind };
 
 /** The sessions a probe asks again until they match: those recorded on an open issue. */
@@ -170,7 +170,8 @@ const selectWrongSamples = (
  * A wrong session restarts the walks. Until the walk has passed it, it is being repaired
  * (`stored_basis_mismatch`). One the walk left wrong, or did not reach within `graceMs`, gets a
  * second restart, and then the series is reported (`stored_basis_unrepaired`) and left to the owner.
- * A closed or disputed issue counts its restarts afresh once `repeatMs` has passed.
+ * A closed or disputed issue counts its restarts afresh once `repeatMs` has passed. An unrepaired one
+ * stays reported and is walked once per `repeatMs`: a later split leaves days a walk can still fix.
  *
  * With no session wrong, a disputed one is reported and nothing is restarted. An issue closes when
  * every recorded session matches. A provider answer that cannot be read changes nothing.
@@ -194,16 +195,25 @@ export const decideStoredBasis = (
       : { action: 'none' };
   }
   const requestedAt = state?.rebaseRequestedAt ?? null;
-  if (state === null || requestedAt === null) return { action: 'rebase', restarts: 1 };
+  if (state === null || requestedAt === null) {
+    return { action: 'rebase', kind: STORED_BASIS_MISMATCH, restarts: 1 };
+  }
   const elapsedMs = now - requestedAt;
-  const isBeingRepaired = state.status === 'open' && state.kind !== STORED_BASIS_DISPUTED;
-  if (!isBeingRepaired && elapsedMs >= policy.repeatMs) return { action: 'rebase', restarts: 1 };
+  if (state.status === 'open' && state.kind === STORED_BASIS_UNREPAIRED) {
+    return elapsedMs >= policy.repeatMs
+      ? { action: 'rebase', kind: STORED_BASIS_UNREPAIRED, restarts: 1 }
+      : { action: 'report', kind: STORED_BASIS_UNREPAIRED };
+  }
+  const isBeingRepaired = state.status === 'open' && state.kind === STORED_BASIS_MISMATCH;
+  if (!isBeingRepaired && elapsedMs >= policy.repeatMs) {
+    return { action: 'rebase', kind: STORED_BASIS_MISMATCH, restarts: 1 };
+  }
   const isPassed = wrong.some(({ time }) => time > state.walkedTo);
   if (!isPassed && elapsedMs < policy.graceMs) {
     return { action: 'report', kind: STORED_BASIS_MISMATCH };
   }
   return state.restarts < RESTART_LIMIT
-    ? { action: 'rebase', restarts: state.restarts + 1 }
+    ? { action: 'rebase', kind: STORED_BASIS_MISMATCH, restarts: state.restarts + 1 }
     : { action: 'report', kind: STORED_BASIS_UNREPAIRED };
 };
 
