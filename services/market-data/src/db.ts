@@ -8,7 +8,7 @@ import {
   type Venue,
 } from './types.ts';
 import { canonicalPeriodOpen, type Interval } from './intervals.ts';
-import { isOnServedBasis } from './upstream/sip-basis.ts';
+import { findTrustedDailyBasis, isSamePriceBasis } from './upstream/sip-basis.ts';
 
 const { Pool } = pg;
 const DAY_MS = 86_400_000;
@@ -315,42 +315,84 @@ export const healthCheck = async (db: Db): Promise<boolean> => {
 export interface CandleUpsertResult {
   changed: number;
   rejected: number;
+  /** Times of the unproven SIP prices among the rejected ones, when there are any. */
+  heldBackTimes?: ReadonlySet<number>;
 }
 
+/** Stored days read past a daily batch, so the step from its newest row to the next one shows. */
+const UNPROVEN_BATCH_TAIL_MS = 14 * DAY_MS;
+
 /**
- * The candles without the unproven SIP prices (upstream/sip-basis.ts) that would move a stored row
- * to another price basis. Every writer comes through here, so a fetch made while Yahoo was
- * unreadable cannot undo what the audit repaired from Yahoo's rows.
+ * Times of a batch's unproven SIP prices (upstream/sip-basis.ts) that would put a stored series on
+ * two price bases. Every writer comes through here, so a fetch made while Yahoo was unreadable
+ * cannot undo what the audit repaired from Yahoo's rows.
+ *
+ * With no second provider to ask, the stored series is the second witness. Once a split has moved
+ * the stored rows above, those still on the old price jump by its factor and SIP's do not: SIP's
+ * replace them. A split only Alpaca applied jumps in SIP's rows, and the stored ones stay. A price
+ * on its stored row's basis always passes, and so does a session later than every stored one. A
+ * week or month follows the lake's own days, which were judged here; without any, its stored bar.
  */
-const withoutUnprovenMoves = async (
+const selectHeldBackTimes = async (
   db: DbQueryExecutor,
   venue: Venue,
   symbol: string,
   interval: Interval,
   candles: readonly SourcedCandle[],
-): Promise<readonly SourcedCandle[]> => {
-  const times = candles.flatMap((candle) => (candle.isUnproven ? [candle.time] : []));
-  if (times.length === 0) return candles;
-  // A week or month is one row whatever its key.
-  const isPeriod = interval === '1w' || interval === '1M';
-  const keyOf = (time: number): number => (isPeriod ? canonicalPeriodOpen(time, interval) : time);
-  const margin = isPeriod ? 31 * DAY_MS : 0;
-  const stored = new Map(
-    (
-      await selectRangeCandles(
+): Promise<ReadonlySet<number>> => {
+  const unproven = candles.filter((candle) => candle.isUnproven);
+  if (unproven.length === 0) return new Set();
+  const oldest = Math.min(...candles.map(({ time }) => time));
+  const newest = Math.max(...candles.map(({ time }) => time));
+  let isHeldBack: (candle: Candle) => boolean;
+  if (interval === '1w' || interval === '1M') {
+    /** First open and last close of the stored candles in each period. */
+    const readPeriods = async (storedInterval: Interval) => {
+      const periods = new Map<number, Pick<Candle, 'open' | 'close'>>();
+      for (const { time, open, close } of await selectRangeCandles(
         db,
         venue,
         symbol,
-        interval,
-        Math.min(...times) - margin,
-        Math.max(...times) + margin,
-      )
-    ).map((row) => [keyOf(row.time), row]),
-  );
-  return candles.filter((candle) => {
-    const row = candle.isUnproven ? stored.get(keyOf(candle.time)) : undefined;
-    return row === undefined || isOnServedBasis(interval, row, candle);
-  });
+        storedInterval,
+        canonicalPeriodOpen(oldest, interval),
+        newest + 31 * DAY_MS,
+      )) {
+        const period = canonicalPeriodOpen(time, interval);
+        periods.set(period, { open: periods.get(period)?.open ?? open, close });
+      }
+      return periods;
+    };
+    const fromBars = await readPeriods(interval);
+    const fromDays = await readPeriods('1d');
+    isHeldBack = ({ time, open, close }) => {
+      const period = canonicalPeriodOpen(time, interval);
+      const stored = fromDays.get(period) ?? fromBars.get(period);
+      return (
+        stored !== undefined &&
+        !(isSamePriceBasis(stored.open, open) && isSamePriceBasis(stored.close, close))
+      );
+    };
+  } else {
+    const stored = await selectRangeCandles(
+      db,
+      venue,
+      symbol,
+      interval,
+      oldest,
+      newest + UNPROVEN_BATCH_TAIL_MS,
+    );
+    const storedCloses = new Map(stored.map(({ time, close }) => [time, close]));
+    const newestStored = stored.at(-1)?.time ?? 0;
+    const { sipFrom } = findTrustedDailyBasis(
+      [...candles, ...stored.filter((row) => row.time > newest)],
+      stored,
+    );
+    isHeldBack = ({ time, close }) =>
+      time < sipFrom &&
+      time <= newestStored &&
+      !isSamePriceBasis(storedCloses.get(time) ?? 0, close);
+  }
+  return new Set(unproven.filter(isHeldBack).map(({ time }) => time));
 };
 
 const upsertCandlesWithExecutor = async (
@@ -360,9 +402,32 @@ const upsertCandlesWithExecutor = async (
   interval: Interval,
   incoming: readonly SourcedCandle[],
 ): Promise<CandleUpsertResult> => {
-  const candles = await withoutUnprovenMoves(db, venue, symbol, interval, incoming);
-  let rejected = incoming.length - candles.length;
-  if (candles.length === 0) return { changed: 0, rejected };
+  if (interval === '1w' || interval === '1M') {
+    await db.query(`select pg_advisory_xact_lock(hashtextextended($1, 0))`, [
+      JSON.stringify([venue, symbol, interval]),
+    ]);
+  }
+  const heldBackTimes = await selectHeldBackTimes(db, venue, symbol, interval, incoming);
+  if (heldBackTimes.size === 0) return writeCandles(db, venue, symbol, interval, incoming);
+  const { changed, rejected } = await writeCandles(
+    db,
+    venue,
+    symbol,
+    interval,
+    incoming.filter((candle) => !heldBackTimes.has(candle.time)),
+  );
+  return { changed, rejected: rejected + heldBackTimes.size, heldBackTimes };
+};
+
+/** Writes a judged batch. For weeks and months the caller holds the series lock. */
+const writeCandles = async (
+  db: DbQueryExecutor,
+  venue: Venue,
+  symbol: string,
+  interval: Interval,
+  candles: readonly SourcedCandle[],
+): Promise<CandleUpsertResult> => {
+  if (candles.length === 0) return { changed: 0, rejected: 0 };
 
   const times: number[] = [];
   const opens: number[] = [];
@@ -497,11 +562,8 @@ const upsertCandlesWithExecutor = async (
            )
        and not (${unclampedSipDaily})`;
   let acceptedIndexes = times.map((_, index) => index);
+  let rejected = 0;
   if (interval === '1w' || interval === '1M') {
-    await db.query(`select pg_advisory_xact_lock(hashtextextended($1, 0))`, [
-      JSON.stringify([venue, symbol, interval]),
-    ]);
-
     // A provider response can temporarily contain less of the forming period
     // than an earlier response. Classify every candidate while the series lock
     // is held and before deleting a moved key: ON CONFLICT only sees an exact
@@ -572,11 +634,10 @@ const upsertCandlesWithExecutor = async (
       rejectedResult.rows.map((row: Record<string, unknown>) => Number(row.ordinality) - 1),
     );
     acceptedIndexes = acceptedIndexes.filter((index) => !rejectedOrdinals.has(index));
-    const regressive = times.length - acceptedIndexes.length;
-    rejected += regressive;
-    if (regressive > 0) {
+    rejected = times.length - acceptedIndexes.length;
+    if (rejected > 0) {
       console.warn(
-        `[market-data] rejected ${String(regressive)} regressive period candle(s) ` +
+        `[market-data] rejected ${String(rejected)} regressive period candle(s) ` +
           `for ${venue}:${symbol} ${interval}`,
       );
     }
@@ -1049,9 +1110,11 @@ export const hasCandleAfter = async (
 };
 
 /**
- * Stored candle times of a series: for each `share` (0 to 1), the newest candle at or before that
- * fraction of the span from the series' first candle to `before`. A share that lands on a candle
- * another share already took adds nothing. Empty when the series stores nothing before `before`.
+ * Stored candle times of a series: for each `share` (0 to 1), the newest traded candle at or before
+ * that fraction of the span from the series' first one to `before`. A candle without a trade repeats
+ * an older price, or was never one: FGL holds 1,068 from before its listing. A share that lands on
+ * a candle another share already took adds nothing. Empty when the series stores no traded candle
+ * before `before`.
  *
  * Each pick is a one-sided bound with a limit on the primary key. Its bound depends on the
  * series' first candle, so the planner cannot weigh it against the (venue, interval, time) index.
@@ -1070,6 +1133,7 @@ export const selectCandleTimesAtSpanShares = async (
          select candle.time
            from public.market_candles as candle
           where candle.venue = $1 and candle.symbol = $2 and candle.interval = $3
+            and (candle.volume > 0 or candle.high > candle.low)
           order by candle.time limit 1
        ) as first_candle
        cross join unnest($5::float8[]) as share
@@ -1077,6 +1141,7 @@ export const selectCandleTimesAtSpanShares = async (
          select candle.time
            from public.market_candles as candle
           where candle.venue = $1 and candle.symbol = $2 and candle.interval = $3
+            and (candle.volume > 0 or candle.high > candle.low)
             and candle.time
                 <= first_candle.time + (($4::bigint - first_candle.time) * share)::bigint
           order by candle.time desc limit 1

@@ -1,4 +1,3 @@
-import type { Interval } from '../intervals.ts';
 import type { Candle } from '../types.ts';
 
 /**
@@ -22,10 +21,11 @@ import type { Candle } from '../types.ts';
 
 /**
  * Closes within this distance (natural log) are on one price basis. Yahoo's close of a penny stock
- * is off by up to 7% once later reverse splits multiply its rounding, and ENVX's wrong spin-off
- * adjustment was 14%. A smaller disagreement is not judged.
+ * is off by up to 7% once later reverse splits multiply its rounding, and an 11:10 stock dividend
+ * moves a close by 10%: at a limit of 10%, rounding put SSBI's days on either side of it. A smaller
+ * disagreement is not judged.
  */
-const BASIS_TOLERANCE = Math.log(1.1);
+const BASIS_TOLERANCE = Math.log(1.09);
 
 /** Sessions in a row on another basis that make a changeover: one bad close does not. */
 const CHANGEOVER_SESSIONS = 3;
@@ -47,13 +47,40 @@ export const isSamePriceBasis = (left: number, right: number): boolean =>
   left > 0 && right > 0 && Math.abs(Math.log(left / right)) <= BASIS_TOLERANCE;
 
 /**
- * Whether a stored row is on a served row's price basis. A week or month can open before a split its
- * close already reflects, so its open counts too. Highs and lows do not: on a thin stock the
- * providers' extremes differ by more than a small adjustment.
+ * Whether a session traded. One that did not repeats an older price and shows no move. Alpaca's
+ * volumes are whole numbers after later reverse splits, so a traded day can read 0 (12,007 of the
+ * flagged stocks' rows on 2026-12-22): its price range still shows it.
  */
-export const isOnServedBasis = (interval: Interval, stored: Candle, served: Candle): boolean =>
-  isSamePriceBasis(stored.close, served.close) &&
-  ((interval !== '1w' && interval !== '1M') || isSamePriceBasis(stored.open, served.open));
+export const isTradedSession = ({ high, low, volume }: Candle): boolean => volume > 0 || high > low;
+
+/**
+ * Whether a provider's own trades from one session to another include a step of half the factor or
+ * more in the factor's direction. The compared sessions can be far apart: AOMC left Alpaca for 814
+ * days and fell 90%, so its 1:25 split, which Yahoo's older rows lack, made Yahoo's move across the
+ * gap look small. Yahoo's own rows jump 23x inside it.
+ */
+const hasOwnStep = (
+  candles: readonly Candle[],
+  from: number,
+  to: number,
+  factor: number,
+): boolean => {
+  const trades = candles
+    .filter(
+      (candle) =>
+        candle.time >= from &&
+        candle.time <= to &&
+        candle.open > 0 &&
+        candle.close > 0 &&
+        isTradedSession(candle),
+    )
+    .sort((left, right) => left.time - right.time);
+  return trades.some(
+    (candle, index) =>
+      index > 0 &&
+      (Math.log(candle.open / trades[index - 1].close) / factor) * CLEAR_MOVE_RATIO >= 1,
+  );
+};
 
 /**
  * Walks both providers' daily rows back from today and stops trusting a provider at the first
@@ -66,11 +93,11 @@ export const findTrustedDailyBasis = (
   yahooCandles: readonly Candle[],
 ): TrustedDailyBasis => {
   const yahooCloses = new Map(yahooCandles.map((candle) => [candle.time, candle.close]));
-  // A SIP row without volume repeats an older price and shows no move.
   const sessions = sipCandles
-    .flatMap(({ time, open, close, volume }) => {
+    .flatMap((candle) => {
+      const { time, open, close } = candle;
       const yahooClose = yahooCloses.get(time) ?? 0;
-      return volume > 0 && open > 0 && close > 0 && yahooClose > 0
+      return isTradedSession(candle) && open > 0 && close > 0 && yahooClose > 0
         ? [{ time, open, close, offset: Math.log(close / yahooClose) }]
         : [];
     })
@@ -78,16 +105,15 @@ export const findTrustedDailyBasis = (
   if (sessions.length === 0) return { sipFrom: NEVER, yahooFrom: NEVER };
   const trusted: TrustedDailyBasis = { sipFrom: 0, yahooFrom: 0 };
   // The current distance between the providers, and the oldest session seen on it so far. It
-  // starts at the session after the last shared one, in today's prices: on the day of a split only
-  // Yahoo has it, and its open shows which provider's older prices it continues.
-  let basis = 0;
-  let newer: Pick<Candle, 'time' | 'open'> | null = yahooCandles.reduce<Candle | null>(
-    (next, candle) =>
-      candle.time > sessions[0].time && candle.open > 0 && (!next || candle.time < next.time)
-        ? candle
-        : next,
-    null,
+  // starts at the one session traded since the last shared one, in today's prices: on the day of a
+  // split only Yahoo has it, that night only SIP, and its open shows which provider's older prices
+  // it continues. Several are one provider's series on that provider's basis, and show nothing:
+  // Yahoo went on for years without SIP on IDWM, and always continues itself.
+  const later = [...sipCandles, ...yahooCandles].filter(
+    (candle) => candle.time > sessions[0].time && candle.open > 0 && isTradedSession(candle),
   );
+  let basis = 0;
+  let newer: Pick<Candle, 'time' | 'open'> | null = later.length === 1 ? later[0] : null;
   // Sessions past `newer` that share another distance.
   let run: typeof sessions = [];
   for (const session of sessions) {
@@ -98,18 +124,26 @@ export const findTrustedDailyBasis = (
     }
     if (run.length > 0 && Math.abs(session.offset - run[0].offset) > BASIS_TOLERANCE) run = [];
     run.push(session);
-    if (run.length < CHANGEOVER_SESSIONS) continue;
+    // Where the rows end, fewer sessions can clear SIP. They never refuse it.
+    const isShortRun = run.length < CHANGEOVER_SESSIONS;
+    if (isShortRun && session !== sessions[sessions.length - 1]) continue;
     const olderBasis = run.map(({ offset }) => offset).sort((left, right) => left - right)[
       Math.floor(run.length / 2)
     ];
+    const factor = olderBasis - basis;
     // Without a newer session there is no move to compare, and neither provider is smoother.
     const sipMove = newer ? Math.log(newer.open / run[0].close) : 0;
     // The same market move on Yahoo's prices: its distance to SIP changes across the changeover.
-    const yahooMove = newer ? sipMove + olderBasis - basis : 0;
+    const yahooMove = sipMove + factor;
     const isSipSmoother =
-      newer !== null && Math.abs(sipMove) * CLEAR_MOVE_RATIO <= Math.abs(yahooMove);
+      newer !== null &&
+      Math.abs(sipMove) * CLEAR_MOVE_RATIO <= Math.abs(yahooMove) &&
+      !hasOwnStep(sipCandles, run[0].time, newer.time, -factor);
     const isYahooSmoother =
-      newer !== null && Math.abs(yahooMove) * CLEAR_MOVE_RATIO <= Math.abs(sipMove);
+      newer !== null &&
+      !isShortRun &&
+      Math.abs(yahooMove) * CLEAR_MOVE_RATIO <= Math.abs(sipMove) &&
+      !hasOwnStep(yahooCandles, run[0].time, newer.time, factor);
     const changeover = newer?.time ?? NEVER;
     if (!isSipSmoother && trusted.sipFrom === 0) trusted.sipFrom = changeover;
     if (!isYahooSmoother && trusted.yahooFrom === 0) trusted.yahooFrom = changeover;

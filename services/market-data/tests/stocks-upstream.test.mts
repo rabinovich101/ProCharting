@@ -1211,7 +1211,7 @@ test('a first daily request across the Alpaca floor returns Yahoo prefix and who
       JSON.stringify(
         yahooPayload(
           yahooTimes.map((time) => time / 1000),
-          [10, 11, 12, 13, 14],
+          [10, 11, 12, 210.4, 225.4],
         ),
       ),
       { status: 200 },

@@ -2,14 +2,22 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   findTrustedDailyBasis,
-  isOnServedBasis,
   isSamePriceBasis,
   judgeSipSession,
 } from '../src/upstream/sip-basis.ts';
 import type { Candle } from '../src/types.ts';
 
-/** New York date, SIP open, SIP close, Yahoo close; null where Yahoo has no row. */
-type SessionRow = [date: string, sipOpen: number, sipClose: number, yahooClose: number | null];
+/**
+ * New York date, SIP open, SIP close, Yahoo close; null where Yahoo has no row. Yahoo's open is
+ * SIP's on Yahoo's basis, unless the row gives another one.
+ */
+type SessionRow = [
+  date: string,
+  sipOpen: number,
+  sipClose: number,
+  yahooClose: number | null,
+  yahooOpen?: number,
+];
 
 const at = (date: string): number => Date.parse(`${date}T14:30:00Z`);
 const candle = (date: string, open: number, close: number, volume = 1_000): Candle => ({
@@ -20,10 +28,13 @@ const candle = (date: string, open: number, close: number, volume = 1_000): Cand
   close,
   volume,
 });
+const NEVER = Number.MAX_SAFE_INTEGER;
 const judge = (rows: readonly SessionRow[], laterYahoo: readonly Candle[] = []) => {
   const sip = rows.map(([date, open, close]) => candle(date, open, close));
   const yahoo = [
-    ...rows.flatMap(([date, , , close]) => (close === null ? [] : [candle(date, close, close)])),
+    ...rows.flatMap(([date, sipOpen, sipClose, close, open]) =>
+      close === null ? [] : [candle(date, open ?? (sipOpen * close) / sipClose, close)],
+    ),
     ...laterYahoo,
   ];
   const trusted = findTrustedDailyBasis(sip, yahoo);
@@ -148,6 +159,123 @@ test("on the day of a split the session's open decides; before it opens nothing 
   const afterOpen = judge(FRGT, [candle('2026-12-22', 0.97, 0.95)]);
   assert.deepEqual(afterOpen.trusted, { sipFrom: 0, yahooFrom: at('2026-12-22') });
   assert.ok(Object.values(afterOpen.verdicts).every((verdict) => verdict === 'sip'));
+  // That night SIP has the settled session and Yahoo does not list it yet.
+  const sip = FRGT.map(([date, open, close]) => candle(date, open, close));
+  const yahoo = FRGT.map(([date, , , close]) => candle(date, close!, close!));
+  assert.deepEqual(findTrustedDailyBasis([...sip, candle('2026-12-22', 0.97, 0.95)], yahoo), {
+    sipFrom: 0,
+    yahooFrom: at('2026-12-22'),
+  });
+});
+
+test("a provider's rows from after the other one stopped show nothing (IDWM)", () => {
+  // Alpaca's rows end when the stock leaves the exchange, on the basis of the 1:100 split of
+  // 2025-07-10. Yahoo goes on over the counter and never applied that split to its older rows, so
+  // its next session follows its own last one smoothly.
+  const rows: SessionRow[] = [
+    ['2023-05-15', 42.24, 41.1, 0.41],
+    ['2023-05-16', 41.1, 42.12, 0.42],
+    ['2023-05-17', 40, 39.01, 0.39],
+    ['2023-05-18', 39, 43, 0.43],
+  ];
+  const yahooOnly = [
+    candle('2023-05-19', 0.5, 0.4),
+    candle('2023-05-22', 0.36, 0.39),
+    candle('2025-07-09', 0.74, 0.7),
+    candle('2025-07-10', 60, 60),
+  ];
+  assert.deepEqual(judge(rows, yahooOnly).trusted, { sipFrom: NEVER, yahooFrom: NEVER });
+  // A flat row without volume is no session: a stock that did not trade the day before its split.
+  const untraded = candle('2023-05-19', 0.43, 0.43, 0);
+  assert.deepEqual(judge(rows, [untraded]).trusted, { sipFrom: NEVER, yahooFrom: NEVER });
+});
+
+test('a provider that jumps inside a gap between two shared sessions is not the smoother one (AOMC)', () => {
+  // The stock left Alpaca for 814 days, fell 90% and split 1:25 on 2026-10-29. Yahoo's older rows
+  // lack the split: over the whole gap it moves less than SIP, whose rows are right.
+  const rows: SessionRow[] = [
+    ['2024-09-09', 103.5, 103, 4.12],
+    ['2024-09-10', 102.37, 105.25, 4.21],
+    ['2024-09-11', 105.5, 102, 4.08],
+    ['2026-12-04', 10.34, 10.48, 10.48],
+    ['2026-12-07', 11.03, 11.4, 11.4],
+  ];
+  const insideTheGap = [candle('2026-10-27', 0.504, 0.538), candle('2026-10-30', 12.35, 11.3)];
+  assert.deepEqual(judge(rows, insideTheGap).trusted, {
+    sipFrom: at('2026-12-04'),
+    yahooFrom: at('2026-12-04'),
+  });
+  // Without the jump the gap proves Yahoo right, as for AIM after 74 days.
+  assert.deepEqual(judge(rows).trusted, { sipFrom: at('2026-12-04'), yahooFrom: 0 });
+});
+
+test('an 11:10 stock dividend SIP lacks is refused on every session before it (SSBI)', () => {
+  // Each close is within a rounding of 10% off: 17.2909 against 19.02, 16.9455 against 18.64.
+  const { trusted, verdicts } = judge([
+    ['2021-10-11', 19.6263, 19.02, 17.2909],
+    ['2021-10-12', 18.69, 18.5, 16.8182],
+    ['2021-10-13', 19.3, 18.9, 17.1818],
+    ['2021-10-14', 18.78, 18.64, 16.9455],
+    ['2021-10-15', 18.6139, 18.71, 17.0091],
+    ['2021-10-27', 19.2, 19.1, 17.3636],
+    ['2021-10-28', 17.7, 17.1575, 17.16],
+    ['2021-10-29', 17.95, 17.45, 17.45],
+  ]);
+  assert.deepEqual(trusted, { sipFrom: at('2021-10-28'), yahooFrom: 0 });
+  assert.equal(
+    Object.values(verdicts).filter((verdict) => verdict === 'yahoo').length,
+    6,
+    'no session is left on the other basis',
+  );
+});
+
+test('a session whose volume was rounded away by later splits still counts (CETX)', () => {
+  // Alpaca divides volumes by every later reverse split and serves whole numbers. Had Yahoo not
+  // applied the 1:35 split of 2023-01-25, its older rows would read 35 times lower.
+  const sip = [
+    { ...candle('2023-01-18', 12_899_250, 13_110_930, 0), high: 13_825_350, low: 12_581_796 },
+    { ...candle('2023-01-19', 12_581_730, 12_006_225, 0), high: 12_899_250, low: 11_807_775 },
+    { ...candle('2023-01-20', 12_800_025, 10_259_865, 0), high: 12_892_635, low: 9_935_730 },
+    { ...candle('2023-01-25', 10_697_400, 10_111_500, 0), high: 11_793_600, low: 9_676_800 },
+    { ...candle('2023-01-26', 10_773_000, 11_151_000, 0), high: 12_719_700, low: 10_111_500 },
+  ];
+  const yahoo = sip.map((row) => {
+    const factor = row.time < at('2023-01-25') ? 1 / 35 : 1;
+    const { open, high, low, close } = row;
+    return {
+      ...row,
+      open: open * factor,
+      high: high * factor,
+      low: low * factor,
+      close: close * factor,
+    };
+  });
+  assert.deepEqual(findTrustedDailyBasis(sip, yahoo), {
+    sipFrom: 0,
+    yahooFrom: at('2023-01-25'),
+  });
+});
+
+test('where the rows end, one or two sessions can clear SIP and never refuse it', () => {
+  // A stock with a trade every two weeks: the window holds two sessions from before the split.
+  const falseSplit: SessionRow[] = [
+    ['2026-11-02', 51.2, 51.3, 5.13],
+    ['2026-11-18', 51.4, 51.9, 5.19],
+    ['2026-12-03', 5.2, 5.21, 5.21],
+    ['2026-12-10', 5.18, 5.22, 5.22],
+  ];
+  assert.deepEqual(judge(falseSplit).trusted, {
+    sipFrom: at('2026-12-03'),
+    yahooFrom: at('2026-12-03'),
+  });
+  assert.equal(judge(falseSplit).verdicts['2026-11-18'], 'unproven');
+  // Yahoo's close of a listing day is wrong, and SIP's goes on smoothly.
+  const badFirstClose: SessionRow[] = [
+    ['2026-12-01', 5.1, 5.13, 6.1, 5.1],
+    ['2026-12-02', 5.12, 5.19, 5.19],
+    ['2026-12-03', 5.2, 5.21, 5.21],
+  ];
+  assert.deepEqual(judge(badFirstClose).trusted, { sipFrom: 0, yahooFrom: at('2026-12-02') });
 });
 
 test('one bad close is not a changeover (IXHL 2024-10-01)', () => {
@@ -168,12 +296,7 @@ test('a bad close beside a changeover does not move it to a day the prices were 
   const { trusted } = judge([
     ['2026-11-20', 5.553, 4.589, 0.459],
     ...FGL.map(
-      ([date, open, close, yahoo]): SessionRow => [
-        date,
-        open,
-        close,
-        date === '2026-11-27' ? 2.4 : yahoo,
-      ],
+      (row): SessionRow => (row[0] === '2026-11-27' ? [row[0], row[1], row[2], 2.4, 0.651] : row),
     ),
   ]);
   assert.deepEqual(trusted, { sipFrom: at('2026-11-30'), yahooFrom: 0 });
@@ -193,7 +316,22 @@ test('without a traded session both providers hold, neither is proven', () => {
       flat.map((date) => candle(date, 1.75, 1.75, 0)),
       flat.map((date) => candle(date, 0.9, 0.9)),
     ),
-    { sipFrom: Number.MAX_SAFE_INTEGER, yahooFrom: Number.MAX_SAFE_INTEGER },
+    { sipFrom: NEVER, yahooFrom: NEVER },
+  );
+  // The repeated price is no changeover from the sessions before it, which both agree on.
+  const traded = ['2026-11-30', '2026-12-01', '2026-12-02'];
+  assert.deepEqual(
+    findTrustedDailyBasis(
+      [
+        ...traded.map((date) => candle(date, 1.75, 1.75)),
+        ...flat.map((date) => candle(date, 1.75, 1.75, 0)),
+      ],
+      [
+        ...traded.map((date) => candle(date, 1.75, 1.75)),
+        ...flat.map((date) => candle(date, 0.9, 0.9)),
+      ],
+    ),
+    { sipFrom: 0, yahooFrom: 0 },
   );
   // Yahoo does not hold the stock, or answered nothing.
   assert.deepEqual(
@@ -201,22 +339,13 @@ test('without a traded session both providers hold, neither is proven', () => {
       FGL.map(([date, open, close]) => candle(date, open, close)),
       [],
     ),
-    { sipFrom: Number.MAX_SAFE_INTEGER, yahooFrom: Number.MAX_SAFE_INTEGER },
+    { sipFrom: NEVER, yahooFrom: NEVER },
   );
 });
 
-test("a day's basis is its close; a week or month must open on it too", () => {
-  const served = { time: 1, open: 1.07, high: 1.49, low: 0.33, close: 0.54, volume: 1 };
-  // A single print makes the low of a thin stock's row, not another basis.
-  assert.equal(isOnServedBasis('1d', { ...served, open: 1.6, low: 0.2 }, served), true);
-  // FGL's November 2026: built from ten-times-too-high days up to the 27th, closing on the 30th.
-  assert.equal(isOnServedBasis('1M', { ...served, open: 10.7, high: 14.9 }, served), false);
-  assert.equal(isOnServedBasis('1M', { ...served, high: 1.9 }, served), true);
-  assert.equal(isOnServedBasis('1d', { ...served, close: 5.4 }, served), false);
-});
-
-test('two closes share a basis within 10%', () => {
+test('two closes share a basis within 9%', () => {
   assert.equal(isSamePriceBasis(2.649, 2.7), true, "CYAB: Yahoo's rounding after a 1:30 split");
+  assert.equal(isSamePriceBasis(18.64, 16.9455), false, 'SSBI: an 11:10 stock dividend');
   assert.equal(isSamePriceBasis(2.564, 2.97), false, 'ENVX');
   assert.equal(isSamePriceBasis(4.589, 0.4589), false, 'FGL');
   assert.equal(isSamePriceBasis(0, 1), false);

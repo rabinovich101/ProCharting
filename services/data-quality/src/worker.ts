@@ -49,7 +49,9 @@ import {
   requestHistoryRebase,
   selectChartedStocks,
   selectNextStock,
+  selectRecordedSessions,
   selectStoredBasisState,
+  selectWatchedSamples,
   STORED_BASIS_DISPUTED,
   STORED_BASIS_MISMATCH,
   STORED_BASIS_UNREPAIRED,
@@ -620,7 +622,7 @@ export class QualityWorker {
   /**
    * One stock's stored-basis probe (stored-basis.ts): two stored sessions older than the live tail,
    * one from each half of the stored history, asked of the providers again. An open issue's recorded
-   * sessions are asked instead, so it closes only when they match.
+   * sessions are asked too, so it closes only when they match, and later damage still shows.
    */
   private async probeStoredBasis(symbol: string): Promise<void> {
     const startedAt = Date.now();
@@ -638,33 +640,32 @@ export class QualityWorker {
     );
     try {
       const state = await selectStoredBasisState(this.db, symbol);
-      const sessions =
-        state?.status === 'open' && state.sessions.length > 0
-          ? state.sessions
-          : await selectCandleTimesAtSpanShares(
-              this.db,
-              'stocks',
-              symbol,
-              '1d',
-              startedAt - BASIS_PROBE_SETTLED_MS,
-              // One session from each half of the stored history, drawn afresh on every probe: a
-              // series rewritten only in part is caught by a later draw.
-              [Math.random() / 2, 0.5 + Math.random() / 2],
-            );
+      const drawn = await selectCandleTimesAtSpanShares(
+        this.db,
+        'stocks',
+        symbol,
+        '1d',
+        startedAt - BASIS_PROBE_SETTLED_MS,
+        // One session from each half of the stored history, drawn afresh on every probe: a
+        // series rewritten only in part is caught by a later draw.
+        [Math.random() / 2, 0.5 + Math.random() / 2],
+      );
       const samples = await Promise.all(
-        sessions.map(async (time): Promise<BasisSample> => {
-          const { job, options } = stockDailySessionAudit(symbol, time);
-          const outcome = await this.audits.candles(this.db, job, {
-            now: Date.now(),
-            timeoutMs: this.config.fetchTimeoutMs,
-            signal: this.controller.signal,
-            ...options,
-          });
-          return readBasisSample(time, outcome);
-        }),
+        [...new Set([...selectRecordedSessions(state), ...drawn])].map(
+          async (time): Promise<BasisSample> => {
+            const { job, options } = stockDailySessionAudit(symbol, time);
+            const outcome = await this.audits.candles(this.db, job, {
+              now: Date.now(),
+              timeoutMs: this.config.fetchTimeoutMs,
+              signal: this.controller.signal,
+              ...options,
+            });
+            return readBasisSample(time, outcome);
+          },
+        ),
       );
       if (samples.length > 0 && samples.every((sample) => sample.verdict === 'unknown')) {
-        throw new Error('None of the probed sessions could be read.');
+        throw new Error('No probed day could be read.');
       }
       const kind = await this.settleStoredBasis(symbol, samples, state);
       const isDisputed = kind === STORED_BASIS_DISPUTED;
@@ -706,22 +707,23 @@ export class QualityWorker {
       return null;
     }
     let rebaseRequestedAt = state?.rebaseRequestedAt ?? null;
+    let restarts = state?.restarts ?? 0;
     let restartedWalks: number | null = null;
     if (decision.action === 'rebase') {
       const rebase = await requestHistoryRebase(this.db, symbol);
       restartedWalks = rebase.restarted;
       // Null when a worker held the daily walk: the next probe asks again.
       rebaseRequestedAt = rebase.requestedAt;
+      restarts = decision.restarts;
     }
     const kind = decision.action === 'report' ? decision.kind : STORED_BASIS_MISMATCH;
-    // An open issue keeps every session that does not match yet; a first sighting records the
-    // off and disputed ones.
-    const watched = samples.filter((sample) =>
-      state?.status === 'open'
-        ? sample.verdict !== 'same'
-        : sample.verdict === 'off' || sample.verdict === 'disputed',
+    const issue = buildStoredBasisIssue(
+      symbol,
+      kind,
+      selectWatchedSamples(samples, state),
+      { rebaseRequestedAt, restarts },
+      restartedWalks,
     );
-    const issue = buildStoredBasisIssue(symbol, kind, watched, rebaseRequestedAt, restartedWalks);
     await saveQualityIssue(this.db, 'candles', issue);
     logQualityEvent(kind === STORED_BASIS_UNREPAIRED ? 'warn' : 'info', 'stored_basis', {
       symbol,

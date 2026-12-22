@@ -26,7 +26,7 @@ import {
   YAHOO_MAX_REQUEST_SPAN_MS,
   type StockCandleFetchResult,
 } from '../../market-data/src/upstream/stocks.ts';
-import { isOnServedBasis, isSamePriceBasis } from '../../market-data/src/upstream/sip-basis.ts';
+import { isSamePriceBasis } from '../../market-data/src/upstream/sip-basis.ts';
 import {
   dedupeAndSort,
   EXTENDED_HOURS_VENUE,
@@ -95,9 +95,9 @@ export interface CandleAuditOptions {
    */
   window?: { start: number; end: number };
   /**
-   * Writes nothing when a provider close is off the stored close by more than 1%, or when neither
-   * provider's price for the session is proven: a window this small cannot rebase a series stored on
-   * an older price basis.
+   * Writes nothing when a provider close is off the stored close by more than 1%, or when the
+   * providers disagree and neither is proven: a window this small cannot rebase a series stored on an
+   * older price basis.
    */
   storedBasisOnly?: boolean;
   /** How many times this step already re-asked an empty answer over stored history. */
@@ -598,16 +598,19 @@ export const auditCandleSeries = async (
         refusedSipTimes.has(candle.time) && row.sourceProvider === 'alpaca_sip'
           ? !isSamePriceBasis(candle.close, row.close)
           : Math.abs(candle.close / row.close - 1) > STORED_BASIS_TOLERANCE;
-      // Where Yahoo has no row either, nothing speaks against a stored price SIP agrees with.
+      // The providers disagree and the stored price is one of theirs: it may be the right one.
       const yahooClose = yahooCloses.get(candle.time);
-      const isDisputed = candle.isUnproven === true && yahooClose !== undefined;
+      const isDisputed =
+        candle.isUnproven === true &&
+        yahooClose !== undefined &&
+        (isSamePriceBasis(row.close, candle.close) || isSamePriceBasis(row.close, yahooClose));
       return isOffBasis || isDisputed
         ? [
             {
               time: candle.time,
               storedClose: row.close,
               providerClose: candle.close,
-              ...(candle.isUnproven ? { unproven: true, yahooClose } : {}),
+              ...(isDisputed ? { disputed: true, yahooClose } : {}),
             },
           ]
         : [];
@@ -719,12 +722,11 @@ export const auditCandleSeries = async (
       details: { ...details, historyCycleCompleted: false, reason: 'no-provider-candles' },
     };
   }
-  // What this audit may write, and compare the stored rows with. An unproven SIP price never moves a
-  // stored row to another basis. A refused one gives way to Yahoo's row, unless the stored SIP row is
-  // on Yahoo's basis: that row is right and more precise, and stands.
+  // Where SIP's price is refused, Yahoo's row replaces the stored SIP one, unless that is on Yahoo's
+  // basis: then it is right and more precise, and stands.
   let writableCandles = candles;
   const replacedSipTimes: number[] = [];
-  if (refusedSipTimes.size > 0 || unprovenCount > 0) {
+  if (refusedSipTimes.size > 0) {
     const stored = new Map(
       (await io.read(db, job.venue, job.symbol, job.interval, window.start, window.end)).map(
         (row: Candle & { sourceProvider?: string }) => [row.time, row],
@@ -732,12 +734,10 @@ export const auditCandleSeries = async (
     );
     writableCandles = candles.filter((candle) => {
       const row = stored.get(candle.time);
-      if (row === undefined) return true;
-      const isOnBasis = isOnServedBasis(job.interval, row, candle);
-      if (candle.isUnproven) return isOnBasis;
-      if (!refusedSipTimes.has(candle.time) || row.sourceProvider !== 'alpaca_sip') return true;
-      if (!isOnBasis) replacedSipTimes.push(candle.time);
-      return !isOnBasis;
+      if (!refusedSipTimes.has(candle.time) || row?.sourceProvider !== 'alpaca_sip') return true;
+      if (isSamePriceBasis(row.close, candle.close)) return false;
+      replacedSipTimes.push(candle.time);
+      return true;
     });
     options.signal?.throwIfAborted();
   }
@@ -797,9 +797,13 @@ export const auditCandleSeries = async (
     final = await io.read(db, job.venue, job.symbol, job.interval, window.start, window.end);
   }
   // Both reads use the merge's rule, so a stored forming bar that already holds the
-  // provider's extremes is neither a defect nor an unresolved repair.
+  // provider's extremes is neither a defect nor an unresolved repair. An unproven price the writer
+  // held back is no evidence against the stored row.
   const isSameCandle = holdsMergedCandle(job.interval, options.now, job.venue);
-  const before = compareCandles(writableCandles, initial, isSameCandle);
+  const comparedCandles = writableCandles.filter(
+    (candle) => !persisted.heldBackTimes?.has(candle.time),
+  );
+  const before = compareCandles(comparedCandles, initial, isSameCandle);
   const revisedTimes = new Set(before.revised);
   const expectedLiveUpdates =
     job.mode === 'tail'
@@ -819,12 +823,13 @@ export const auditCandleSeries = async (
         ).length
       : 0;
   const defectCount = before.remaining - expectedLiveUpdates;
-  const after = compareCandles(writableCandles, final, isSameCandle);
+  const after = compareCandles(comparedCandles, final, isSameCandle);
   // A stored row at a time the provider serves only invalid is one the provider no longer vouches for.
+  // Where SIP's price is refused, the invalid row is Yahoo's stand-in: SIP still serves the session.
   const storedTimes = new Set(final.map((candle) => candle.time));
   const invalidStoredTimes = invalid
     .map(({ candle }) => candle.time)
-    .filter((time) => storedTimes.has(time));
+    .filter((time) => storedTimes.has(time) && !refusedSipTimes.has(time));
   // In a settled history window an invalid row is a permanent provider defect: Yahoo serves the same
   // rows on every retry, and the lake can never store them. The walk reports them and moves on,
   // unless they are most of the window (a parser or validation regression) or the lake holds a row
@@ -843,9 +848,10 @@ export const auditCandleSeries = async (
   // The candle this window vouches for as the provider's first bar, should the walk's next window be
   // empty: the provider's first valid row here, when nothing is stored before it (a stored row the
   // provider does not serve is unverified: a reused ticker's old company, legacy rows Yahoo dropped)
-  // and no invalid row with a price precedes it. A stock's first row from SIP's era in a window
-  // reaching below SIP's first session also needs Yahoo to serve rows here: an empty Yahoo answer
-  // there (Yahoo serves LEG only from 2026-07-17) says nothing about the listing.
+  // and neither an invalid row with a price nor a refused SIP session Yahoo has no row for precedes
+  // it. A stock's first row from SIP's era in a window reaching below SIP's first session also needs
+  // Yahoo to serve rows here: an empty Yahoo answer there (Yahoo serves LEG only from 2026-07-17)
+  // says nothing about the listing.
   const firstValid = candles[0]?.time;
   const firstStored = final.reduce<number | undefined>(
     (earliest, candle) => (earliest === undefined || candle.time < earliest ? candle.time : earliest),
@@ -858,6 +864,7 @@ export const auditCandleSeries = async (
     firstValid !== undefined &&
     firstStored === firstValid &&
     !invalid.some(({ candle }) => candle.time < firstValid && !isPriceless(candle)) &&
+    ![...refusedSipTimes].some((time) => time < firstValid) &&
     (job.venue !== 'stocks' ||
       window.start >= ALPACA_DAILY_CANONICAL_HISTORY_START_MS ||
       firstValid < ALPACA_DAILY_CANONICAL_HISTORY_START_MS ||

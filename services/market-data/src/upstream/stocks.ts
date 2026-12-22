@@ -21,6 +21,7 @@ import {
 import {
   findTrustedDailyBasis,
   isSamePriceBasis,
+  isTradedSession,
   judgeSipSession,
   type TrustedDailyBasis,
 } from './sip-basis.ts';
@@ -706,9 +707,9 @@ export interface StockCandleFetchResult {
   /** Yahoo's daily rows for the range: the reference a settled SIP daily fetch was checked against. */
   referenceCandles?: SourcedCandle[];
   /**
-   * Daily sessions, or settled 1w/1M periods holding one, whose SIP price basis was refused
-   * (sip-basis.ts): Yahoo's row is served, or none where Yahoo has none. Sessions neither provider
-   * proves are served as SIP sent them, each candle marked `isUnproven`.
+   * Daily sessions whose SIP price basis was refused (sip-basis.ts): Yahoo's row is served, or none
+   * where Yahoo has none. Sessions neither provider proves are served as SIP sent them, each candle
+   * marked `isUnproven`.
    */
   refusedSipTimes?: ReadonlySet<number>;
   /**
@@ -1416,12 +1417,13 @@ const SIP_BASIS_CACHE_LIMIT = 1_024;
 const sipBasisCache = new Map<string, { expiresAt: number; trusted: TrustedDailyBasis }>();
 
 /**
- * The trusted basis of a daily window's SIP rows (sip-basis.ts). Where Yahoo confirms every traded
- * session, there is nothing to judge. Otherwise the providers part after the window or too close to
- * its start to tell, so both are asked for the sessions from before the window up to now.
+ * The trusted basis of a daily window's SIP rows (sip-basis.ts). Where Yahoo confirms every session,
+ * there is nothing to judge. Otherwise the providers part after the window or too close to its start
+ * to tell, so both are asked for the sessions from before the window up to now.
  *
- * In a window that reaches now, the newest session needs no confirmation: it is in today's prices.
- * Yahoo serves it hours late, and the nightly sweep would ask twice for every stock.
+ * In a window that reaches now, the newest session needs no confirmation while Yahoo has no later
+ * one: it is in today's prices. Yahoo serves it hours late, and the nightly sweep would ask twice
+ * for every stock.
  */
 const findWindowDailyBasis = async (
   symbol: string,
@@ -1434,20 +1436,24 @@ const findWindowDailyBasis = async (
 ): Promise<TrustedDailyBasis> => {
   const yahooCloses = new Map(yahooCandles.map((candle) => [candle.time, candle.close]));
   const newestTime = Math.max(...sipCandles.map((candle) => candle.time));
-  const traded = sipCandles.filter((candle) => candle.volume > 0);
-  const isConfirmed = traded.every(({ time, close }) => {
-    const yahooClose = yahooCloses.get(time);
+  const isNewestToday =
+    hasNewestSession && !yahooCandles.some((candle) => candle.time > newestTime);
+  const isConfirmed = sipCandles.every((candle) => {
+    const yahooClose = yahooCloses.get(candle.time);
     return yahooClose === undefined
-      ? hasNewestSession && time === newestTime
-      : isSamePriceBasis(close, yahooClose);
+      ? !isTradedSession(candle) || (isNewestToday && candle.time === newestTime)
+      : isSamePriceBasis(candle.close, yahooClose);
   });
-  if (isConfirmed && (traded.length > 0 || hasNewestSession)) return { sipFrom: 0, yahooFrom: 0 };
+  if (isConfirmed && (hasNewestSession || sipCandles.some(isTradedSession))) {
+    return { sipFrom: 0, yahooFrom: 0 };
+  }
   const now = Date.now();
   const start = Math.max(
     utcDayStart(startTime) - SIP_BASIS_LEAD_MS,
     ALPACA_DAILY_CANONICAL_HISTORY_START_MS,
   );
-  const cacheKey = `${symbol}:${String(start)}`;
+  // A provider that restates the older sessions meanwhile restates the window's first one.
+  const cacheKey = [symbol, start, sipCandles[0]?.close, yahooCandles[0]?.close].join(':');
   const cached = sipBasisCache.get(cacheKey);
   if (cached && cached.expiresAt > now) return cached.trusted;
   const [sip, yahoo] = await Promise.all([
@@ -1865,12 +1871,13 @@ const newYorkPeriodKey = (period: number): number => {
  *   - The providers adjust differently: every AMC week of 2020 closes 1.63 times its last SIP
  *     day, because SIP's history is adjusted for the 2022 APE distribution and Yahoo's is not.
  *
- * A period is rebuilt only when the daily response covers it whole, every daily bar in it is SIP,
- * and every session Yahoo's reference holds for it has a SIP bar. So these keep Yahoo's bar:
- * periods before 2020-07-27, whose daily rows are Yahoo's too; July 2020, which straddles the SIP
- * start; and a period with a session SIP has no bar for, whose Yahoo row the lake's 1D keeps (an
- * untraded day of a thin name, published by Yahoo as a flat zero-volume row). Without Yahoo's
- * reference nothing is rebuilt. The forming period stays Yahoo's.
+ * A period is rebuilt only when the daily response covers it whole, every daily bar in it is SIP or
+ * stands in for a SIP session on a refused basis (sip-basis.ts), and every session Yahoo's reference
+ * holds for it has a bar. So these keep Yahoo's bar: periods before 2020-07-27, whose daily rows are
+ * Yahoo's too; July 2020, which straddles the SIP start; and a period with a session SIP has no bar
+ * for, whose Yahoo row the lake's 1D keeps (an untraded day of a thin name, published by Yahoo as a
+ * flat zero-volume row). Without Yahoo's reference nothing is rebuilt. The forming period stays
+ * Yahoo's.
  *
  * A period holding a session where SIP and Yahoo disagree keeps Yahoo's bar too, whatever the
  * check's verdict. There the SIP day is the suspect one: NYSE's busted opening trades of
@@ -1888,7 +1895,8 @@ const newYorkPeriodKey = (period: number): number => {
  * Yahoo, which has not applied the split there, serves that week at 1.75-1.79. Its 04-30 is
  * disputed (SIP's 0.026 low, refuted and clamped to 17.6), so the 1.76 week used to stay beside
  * 17.6 dailies through every refetch. A week a split falls in is caught by its sessions, not its
- * close: Yahoo's DHY week of 2026-09-28 opens at 1.62 and closes at 16.07, as SIP does.
+ * close: Yahoo's DHY week of 2026-09-28 opens at 1.62 and closes at 16.07, as SIP does. A session on
+ * a refused basis counts as one: the days behind the bar are Yahoo's there, and right.
  *
  * A rebuilt bar is keyed at New York midnight of its first date and ranked as SIP, so a later
  * Yahoo response for that period cannot restore Yahoo's bar.
@@ -1933,16 +1941,17 @@ export const rebuildSettledPeriodCandles = (
       day.close,
     ]),
   );
+  const isRefused = (day: Candle): boolean => daily.refusedSipTimes?.has(day.time) ?? false;
   const offBasisPeriods = new Set(
     daily.candles
       .filter((day) => {
         const yahooClose = yahooCloses.get(exchangeDayStart(day.time, NEW_YORK_TIME_ZONE));
-        return yahooClose !== undefined && !sharesPriceBasis(day.close, yahooClose);
+        return (
+          isRefused(day) || (yahooClose !== undefined && !sharesPriceBasis(day.close, yahooClose))
+        );
       })
       .map((day) => newYorkPeriodOf(day.time, interval)),
   );
-  // A refused session can be missing from the days altogether, where Yahoo has no row for it.
-  const refusedPeriods = refusedPeriodsOf(daily.refusedSipTimes, interval);
   const daysByPeriod = new Map<number, SourcedCandle[]>();
   for (const day of [...daily.candles].sort((left, right) => left.time - right.time)) {
     const period = newYorkPeriodOf(day.time, interval);
@@ -1957,11 +1966,10 @@ export const rebuildSettledPeriodCandles = (
       period < coveredFrom ||
       periodDailyEnd(period, interval) > daily.coverageEnd ||
       incompletePeriods.has(period) ||
-      refusedPeriods.has(period) ||
       (disputedPeriods.has(period) &&
         !offBasisPeriods.has(period) &&
         sharesPriceBasis(days[days.length - 1].close, candle.close)) ||
-      days.some((day) => day.sourceProvider !== 'alpaca_sip')
+      days.some((day) => day.sourceProvider !== 'alpaca_sip' && !isRefused(day))
     ) {
       return candle;
     }
@@ -1980,13 +1988,6 @@ export const rebuildSettledPeriodCandles = (
 
 /** Yahoo quotes whole cents, so a SIP extreme within a cent of Yahoo's can be its rounding. */
 const YAHOO_QUOTE_STEP = 0.01;
-
-/** The New York periods that hold a refused SIP session. */
-const refusedPeriodsOf = (
-  refusedSipTimes: ReadonlySet<number> | undefined,
-  interval: '1w' | '1M',
-): ReadonlySet<number> =>
-  new Set([...(refusedSipTimes ?? [])].map((time) => newYorkPeriodOf(time, interval)));
 
 /**
  * Whether a SIP close and Yahoo's close of the same session are on one price basis: within the
@@ -2028,7 +2029,7 @@ const rebuildSettledPeriodsFromSip = async (
   budgetMs: number,
   signal?: AbortSignal,
   validationOptions: ValidateCandleOptions = {},
-): Promise<Pick<StockCandleFetchResult, 'candles' | 'degraded' | 'refusedSipTimes'> | null> => {
+): Promise<Pick<StockCandleFetchResult, 'candles' | 'degraded'> | null> => {
   if (timeZone !== NEW_YORK_TIME_ZONE || !hasAlpacaIntradayAccess(symbol, '1d')) return null;
   const formingPeriod = newYorkPeriodOf(now, interval);
   const settled = candles
@@ -2056,16 +2057,9 @@ const rebuildSettledPeriodsFromSip = async (
       validationOptions,
     );
     if (daily.degraded) return { candles: [...candles], degraded: true };
-    const refusedPeriods = refusedPeriodsOf(daily.refusedSipTimes, interval);
     return {
       candles: rebuildSettledPeriodCandles(candles, interval, daily, now),
       degraded: false,
-      refusedSipTimes: new Set(
-        candles.flatMap(({ time }) => {
-          const period = newYorkPeriodOf(time, interval);
-          return period < formingPeriod && refusedPeriods.has(period) ? [time] : [];
-        }),
-      ),
     };
   } catch {
     // Same contract as the forming recoveries: our own deadline or a failed request only costs
@@ -2865,7 +2859,6 @@ const fetchYahooCandles = async (
         }
       : {}),
     ...(firstTradeTime === undefined ? {} : { firstTradeTime }),
-    ...(sipRebuild?.refusedSipTimes ? { refusedSipTimes: sipRebuild.refusedSipTimes } : {}),
     degraded:
       (dailyRecovery?.degraded ?? periodRecovery?.degraded ?? false) ||
       (listingDaily?.degraded ?? false) ||
@@ -3030,9 +3023,7 @@ export const fetchStockCandlesForPersistence = async (
       alpacaResult.degraded ||
       providerLegRejected ||
       (verified?.degraded ?? false),
-    ...(verified
-      ? { disputes: verified.disputes, refusedSipTimes: verified.refusedSipTimes }
-      : {}),
+    ...(verified ? { disputes: verified.disputes, refusedSipTimes: verified.refusedSipTimes } : {}),
   };
 };
 

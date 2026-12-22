@@ -587,7 +587,10 @@ const judged = (
   stored: Candle[],
   batch: Partial<StockCandleFetchResult> = {},
 ) => {
-  const setup = harness([verdict === 'unproven' ? { ...served, isUnproven: true } : served], stored);
+  const setup = harness(
+    [verdict === 'unproven' ? { ...served, isUnproven: true } : served],
+    stored,
+  );
   const { io } = setup;
   return {
     ...setup,
@@ -602,24 +605,23 @@ const judged = (
   };
 };
 
-test('a stored price is not moved to a basis no provider proves, and a missing one is filled', async () => {
+test('a stored price that differs from one the writer held back is no defect', async () => {
   const options = { now, timeoutMs: 1000 };
-  const kept = judged(FGL_REFUSED, 'unproven', [FGL_STORED]);
-  const result = await auditCandleSeries(db, job, options, kept.io);
-  assert.equal(result.status, 'healthy');
-  assert.equal(result.changed, 0);
-  assert.deepEqual(result.details.sipBasis, { refused: 0, unproven: 1 });
-  assert.deepEqual(kept.state().stored, [FGL_STORED]);
+  const { io, state } = judged(FGL_REFUSED, 'unproven', [FGL_STORED]);
+  const kept = await auditCandleSeries(db, job, options, {
+    ...io,
+    upsert: async () => ({ changed: 0, rejected: 1, heldBackTimes: new Set([fglSession]) }),
+  });
+  assert.equal(kept.status, 'healthy');
+  assert.equal(kept.remaining, 0);
+  assert.equal(kept.details.rejected, 1);
+  assert.deepEqual(kept.details.sipBasis, { refused: 0, unproven: 1 });
+  assert.deepEqual(state().stored, [FGL_STORED]);
 
-  // A correction on the stored basis is not a move to another one.
-  const corrected = { ...FGL_STORED, volume: 247_791 };
-  const restated = judged(corrected, 'unproven', [FGL_STORED]);
-  assert.equal((await auditCandleSeries(db, job, options, restated.io)).status, 'repaired');
-  assert.deepEqual(restated.state().stored, [{ ...corrected, isUnproven: true }]);
-
-  const filled = judged(FGL_REFUSED, 'unproven', []);
-  assert.equal((await auditCandleSeries(db, job, options, filled.io)).status, 'repaired');
-  assert.deepEqual(filled.state().stored, [{ ...FGL_REFUSED, isUnproven: true }]);
+  // One the writer took is compared like any other.
+  const moved = await auditCandleSeries(db, job, options, io);
+  assert.equal(moved.status, 'repaired');
+  assert.deepEqual(state().stored, [{ ...FGL_REFUSED, isUnproven: true }]);
 });
 
 test("where SIP is refused, a stored SIP row on Yahoo's basis stands and a Yahoo row is restated", async () => {
@@ -665,38 +667,39 @@ test('an aimed audit compares a refused session with Yahoo and reports an unprov
   assert.equal(moved.details.reason, 'off-stored-basis');
   assert.equal(restated.state().writes, 0);
 
-  // Unproven even where the lake holds SIP's price: neither provider vouches for it.
-  const unproven = judged(FGL_REFUSED, 'unproven', [FGL_REFUSED], {
+  // Unproven, and the lake holds one of the two prices: it may be the right one.
+  for (const stored of [FGL_REFUSED, FGL_STORED]) {
+    const unproven = judged(FGL_REFUSED, 'unproven', [stored], { referenceCandles: [FGL_YAHOO] });
+    const disputed = await auditCandleSeries(db, job, options, unproven.io);
+    assert.equal(disputed.status, 'unresolved');
+    assert.deepEqual(disputed.details.offBasis, [
+      {
+        time: fglSession,
+        storedClose: stored.close,
+        providerClose: 4.589,
+        disputed: true,
+        yahooClose: 0.459,
+      },
+    ]);
+    assert.equal(unproven.state().writes, 0);
+  }
+  // It holds neither: a later split moved both, and the series needs a walk whoever is right.
+  const neither = judged(FGL_REFUSED, 'unproven', [{ ...FGL_STORED, close: 0.0459 }], {
     referenceCandles: [FGL_YAHOO],
   });
-  const disputed = await auditCandleSeries(db, job, options, unproven.io);
-  assert.equal(disputed.status, 'unresolved');
-  assert.deepEqual(disputed.details.offBasis, [
-    {
-      time: fglSession,
-      storedClose: 4.589,
-      providerClose: 4.589,
-      unproven: true,
-      yahooClose: 0.459,
-    },
+  const behind = await auditCandleSeries(db, job, options, neither.io);
+  assert.deepEqual(behind.details.offBasis, [
+    { time: fglSession, storedClose: 0.0459, providerClose: 4.589 },
   ]);
-  assert.equal(unproven.state().writes, 0);
 
-  // Yahoo holds no row: nothing speaks against a stored price SIP agrees with. Another one is kept
-  // and reported.
+  // Yahoo holds no row: nothing speaks against a stored price SIP agrees with, and nothing for one
+  // it does not.
   const alone = judged(FGL_REFUSED, 'unproven', [FGL_REFUSED]);
   assert.equal((await auditCandleSeries(db, job, options, alone.io)).status, 'healthy');
   const apart = judged(FGL_REFUSED, 'unproven', [FGL_STORED]);
-  const kept = await auditCandleSeries(db, job, options, apart.io);
-  assert.equal(kept.details.reason, 'off-stored-basis');
-  assert.deepEqual(kept.details.offBasis, [
-    {
-      time: fglSession,
-      storedClose: 0.4589,
-      providerClose: 4.589,
-      unproven: true,
-      yahooClose: undefined,
-    },
+  const alsoOff = await auditCandleSeries(db, job, options, apart.io);
+  assert.deepEqual(alsoOff.details.offBasis, [
+    { time: fglSession, storedClose: 0.4589, providerClose: 4.589 },
   ]);
   assert.deepEqual(apart.state().stored, [FGL_STORED]);
 });
@@ -930,6 +933,16 @@ test('invalid rows still hold a history window when they are most of it or the l
   assert.equal(stored.status, 'unresolved');
   assert.equal(stored.nextCursor, historical.cursor);
   assert.deepEqual(stored.details.invalidStoredTimes, [bad.time]);
+  // Unless the invalid row only stands in for a SIP session on a refused basis: SIP serves that
+  // one still, and the walk goes on to the older windows.
+  const { fetch } = vouched.io;
+  vouched.io.fetch = async (...request) => ({
+    ...(await fetch(...request)),
+    refusedSipTimes: new Set([bad.time]),
+  });
+  const refused = await auditCandleSeries(db, historical, { now, timeoutMs: 1000 }, vouched.io);
+  assert.equal(refused.nextCursor, planned.nextCursor);
+  assert.equal(refused.details.invalidStoredTimes, undefined);
 });
 
 test('a history window holding only a priceless placeholder is empty and marks the history start', async () => {
@@ -988,6 +1001,9 @@ test('a history window vouches only for a first bar the provider serves with not
   assert.equal(await markable([staleOpen(listing - day), ...rows]), null);
   // A priceless placeholder before it does not count.
   assert.equal(await markable([placeholder(listing - day), ...rows]), listing);
+  // SIP has an earlier session, on a refused basis, and Yahoo no row for it.
+  const earlierSip = { refusedSipTimes: new Set([listing - day]) };
+  assert.equal(await markable(rows, [], historical, earlierSip), null);
   // A stock's window reaching below SIP's first session, whose first row is SIP's and in which Yahoo
   // served nothing (Yahoo lists LEG only from 2026-07-17), vouches for nothing.
   const sipStart = Date.UTC(2020, 6, 27, 13, 30);

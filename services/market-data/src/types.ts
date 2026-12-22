@@ -76,8 +76,8 @@ export type CandleSourceProvider = (typeof CANDLE_SOURCE_PROVIDERS)[number];
 export interface SourcedCandle extends Candle {
   sourceProvider: CandleSourceProvider;
   /**
-   * A SIP price no second provider proves (upstream/sip-basis.ts). The upsert lets it fill a gap or
-   * restate a stored row on its own price basis, and never move one to another.
+   * A SIP price no second provider proves (upstream/sip-basis.ts). The upsert judges it against the
+   * stored series and holds it back where it would put that on two price bases.
    */
   isUnproven?: true;
 }

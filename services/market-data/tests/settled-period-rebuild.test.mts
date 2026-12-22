@@ -352,6 +352,22 @@ test('a period holding a disputed session keeps its Yahoo bar', () => {
     ),
     [yahoo],
   );
+  // Unless SIP's price basis is refused for a session of it. The stored week was built from that
+  // one, and Yahoo's bar, which ranks below it, could never replace it.
+  const monday = days[0]!.time;
+  const [rebuilt] = rebuildSettledPeriodCandles(
+    [yahoo],
+    '1w',
+    daily(
+      days.map((day) => (day.time === monday ? { ...day, sourceProvider: 'yahoo' } : day)),
+      yahoo.time,
+      Date.parse('2023-01-30T00:00:00Z'),
+      { disputes, refusedSipTimes: new Set([monday]) },
+    ),
+    NOW,
+  );
+  assert.equal(rebuilt!.sourceProvider, 'alpaca_sip');
+  assert.equal(rebuilt!.close, 342.1);
 });
 
 test("a disagreement Yahoo's whole-cent quotes explain does not keep the period on Yahoo", () => {

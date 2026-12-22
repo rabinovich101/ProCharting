@@ -64,6 +64,8 @@ interface IssueRow {
   status: 'open' | 'resolved';
   kind: string;
   details: Record<string, unknown>;
+  /** The recorded sessions the lake still stores. */
+  sessions: number[];
   walk_cursor: number | null;
   walk_checked_at: string | null;
   walk_status: string | null;
@@ -307,6 +309,7 @@ test('a probe asks for two stored sessions and restarts the walks of a stock off
     factor: 'constant',
     rule: BASIS_RULE_VERSION,
     rebaseRequestedAt: '2026-12-21T21:30:00.000Z',
+    restarts: 1,
     restartedWalks: 3,
   });
   const probe = setup.state.storedBasisProbe!;
@@ -375,7 +378,7 @@ test('a charted stock is probed ahead of the pass once, and never holds it up', 
   assert.deepEqual(setup.probed.slice(0, 6), ['SNDK', 'AAPL', 'SOXX', 'MSFT', 'QQQ', 'SNDK']);
 });
 
-test("an open issue's recorded sessions are asked again and close it once they match", async () => {
+test("an open issue's recorded sessions are asked again beside fresh ones and close it once all match", async () => {
   const setup = fixture({
     stocks: ['CTVA'],
     sessions: [NEWER_SESSION],
@@ -387,24 +390,65 @@ test("an open issue's recorded sessions are asked again and close it once they m
         sessions: [{ time: OLDER_SESSION, verdict: 'off', storedClose: 61.2, providerClose: 9.18 }],
         rule: BASIS_RULE_VERSION,
         rebaseRequestedAt: new Date(Date.now() - DAY).toISOString(),
+        restarts: 1,
       },
+      sessions: [OLDER_SESSION],
       walk_cursor: null,
       walk_checked_at: new Date().toISOString(),
       walk_status: 'repaired',
     },
   });
   await run(setup, () => setup.resolved.includes('stored-basis:stocks:CTVA'));
-  // The recorded session, not a fresh pick: a fresh one could match while the recorded stays off.
-  assert.deepEqual(setup.picks, []);
+  // The recorded one, because a fresh one could match while it stays off, and the other way round.
   assert.deepEqual(
     setup.sessionAudits.map((audit) => audit.window),
-    [{ start: OLDER_SESSION, end: OLDER_SESSION }],
+    [
+      { start: OLDER_SESSION, end: OLDER_SESSION },
+      { start: NEWER_SESSION, end: NEWER_SESSION },
+    ],
   );
   assert.deepEqual(setup.basisIssues(), []);
   assert.deepEqual(setup.rebases, []);
 });
 
-test('a series still off after its walk finished is reported unrepaired and not restarted again', async () => {
+test('a dispute does not hide a later split of the same stock', async () => {
+  // CBSH pays a 5% stock dividend every year, which SIP lacks: its older sessions stay disputed.
+  const dispute = {
+    time: OLDER_SESSION,
+    storedClose: 73.15,
+    providerClose: 73.15,
+    disputed: true,
+    yahooClose: 66.35,
+  };
+  const setup = fixture({
+    stocks: ['CBSH'],
+    sessions: [NEWER_SESSION],
+    overrides: { basisProbeSpacingMs: 60_000 },
+    answers: {
+      [OLDER_SESSION]: outcome('unresolved', { reason: 'off-stored-basis', offBasis: [dispute] }),
+      [NEWER_SESSION]: offBasis(NEWER_SESSION, 52.1, 26.05),
+    },
+    issue: {
+      status: 'open',
+      kind: STORED_BASIS_DISPUTED,
+      details: { rule: BASIS_RULE_VERSION, rebaseRequestedAt: null, restarts: 0 },
+      sessions: [OLDER_SESSION],
+      walk_cursor: null,
+      walk_checked_at: null,
+      walk_status: null,
+    },
+  });
+  await run(setup, () => setup.basisIssues().length > 0);
+  assert.deepEqual(setup.rebases, [['CBSH', 2 * DAY]]);
+  const [issue] = setup.basisIssues();
+  assert.equal(issue!.kind, STORED_BASIS_MISMATCH);
+  assert.deepEqual(
+    (issue!.details.sessions as { time: number }[]).map(({ time }) => time),
+    [NEWER_SESSION, OLDER_SESSION],
+  );
+});
+
+test('a series still off after its second walk is reported unrepaired and not restarted again', async () => {
   // SUPN: SIP has no bar of the new holder for the session, Yahoo serves it at another price, and
   // the walk cannot put Yahoo's row over the stored SIP row.
   const requestedAt = new Date(Date.now() - 3 * DAY).toISOString();
@@ -420,7 +464,9 @@ test('a series still off after its walk finished is reported unrepaired and not 
         ],
         rule: BASIS_RULE_VERSION,
         rebaseRequestedAt: requestedAt,
+        restarts: 2,
       },
+      sessions: [OLDER_SESSION],
       walk_cursor: null,
       walk_checked_at: new Date(Date.now() - 2 * DAY).toISOString(),
       walk_status: 'healthy',
@@ -436,6 +482,7 @@ test('a series still off after its walk finished is reported unrepaired and not 
     factor: 'unknown',
     rule: BASIS_RULE_VERSION,
     rebaseRequestedAt: requestedAt,
+    restarts: 2,
   });
 });
 
@@ -465,9 +512,9 @@ test('a stock neither provider proves is reported as disputed and not rewritten'
         offBasis: [
           {
             time: OLDER_SESSION,
-            storedClose: 20.7,
+            storedClose: 414,
             providerClose: 414,
-            unproven: true,
+            disputed: true,
             yahooClose: 1.035,
           },
         ],
@@ -483,15 +530,16 @@ test('a stock neither provider proves is reported as disputed and not rewritten'
       {
         time: OLDER_SESSION,
         verdict: 'disputed',
-        storedClose: 20.7,
+        storedClose: 414,
         providerClose: 414,
         yahooClose: 1.035,
       },
     ],
-    ratios: [20],
+    ratios: [1],
     factor: 'unknown',
     rule: BASIS_RULE_VERSION,
     rebaseRequestedAt: null,
+    restarts: 0,
   });
   await eventually(() => setup.state.storedBasisProbe!.completed > 0);
   assert.equal(setup.state.storedBasisProbe!.mismatched, 0);
@@ -500,7 +548,15 @@ test('a stock neither provider proves is reported as disputed and not rewritten'
 test('a charted stock is probed again an hour after a dispute, and a day after any other probe', async (context) => {
   const dispute = outcome('unresolved', {
     reason: 'off-stored-basis',
-    offBasis: [{ time: OLDER_SESSION, storedClose: 0.265, providerClose: 0.9926, unproven: true }],
+    offBasis: [
+      {
+        time: OLDER_SESSION,
+        storedClose: 0.265,
+        providerClose: 0.9926,
+        disputed: true,
+        yahooClose: 0.265,
+      },
+    ],
   });
   const reprobedAfter = async (answer: AuditOutcome, minutes: number): Promise<number> => {
     // FRGT before the open of 2026-12-22, the day of its split. The pass itself stays empty.
