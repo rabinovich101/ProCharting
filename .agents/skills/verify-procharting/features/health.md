@@ -83,7 +83,8 @@ traces, downloads, and task-created Next output after inspection per the parent 
   refresh.
 - `quality-stored-basis` (`assessStoredBasis`) is degraded while a `stored_basis_unrepaired`
   issue is open or the stored-basis probe has completed no stock for 6 hours, and unconfigured
-  against a data-quality build without the probe; `diagnostics.test.mjs` covers each state.
+  against a data-quality build without the probe. Series being rewritten or disputed are only counted
+  in its detail, beside the stock the pass reached; `diagnostics.test.mjs` covers each state.
 - Operational check rules (`diagnostics.test.mjs`) run each of `scanner-coverage`,
   `quality-auditors` and `quality-issues` against the payload before and after the scanner and
   data-quality fields of 2026-12-09 (`dailySessions`, `inactive`, `sweepWithinMs`,

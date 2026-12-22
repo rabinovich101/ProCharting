@@ -186,7 +186,8 @@ deployable. Transient failures (connection, body, 429, 5xx) get up to three atte
   as contiguous Alpaca history.
 - **Alpaca SIP**: US `1m`-`12h` and `1d` use `feed=sip`, `adjustment=split,spin-off` (cash
   dividends excluded; split-only leaves spikes at spin-offs, HON 2021-06-02); IEX is never
-  canonical (one exchange). Yahoo owns forming rows; an Alpaca row replaces the tuple only once its
+  canonical (one exchange). Daily prices pass a [basis check](#sip-daily-price-basis-upstreamsip-basists)
+  against Yahoo first, because some of Alpaca's adjustments are wrong or missing. Yahoo owns forming rows; an Alpaca row replaces the tuple only once its
   close is `ALPACA_SIP_DELAY_MS` (15 min) old. `1h`-`12h` build from `30Min` bars: hourly rows
   from the 09:30 New York open, higher intervals at Yahoo-compatible UTC-floor keys. Daily SIP
   keys sit at the 09:30 New York open; daily history before 2020-07-27
@@ -242,7 +243,9 @@ turns the venue into the provider's `tradingHours` argument, which `gapfill`, `b
 ### Provenance ranking
 
 The upsert ranks whole rows `alpaca_sip` > `yahoo` > `legacy` > `external`, allows settled
-same-source restatements, and never lets a Yahoo fallback downgrade a settled SIP row. Exception:
+same-source restatements, and never lets a Yahoo fallback downgrade a settled SIP row. Where SIP's
+price basis is refused, the candle audit deletes the stored SIP row in its own transaction and
+stores Yahoo's; no other writer does. Exception to the ranking:
 a Yahoo restatement of a US stock's stored Yahoo intraday row keeps the larger volume, because
 Yahoo re-serves NYSE and NYSE Arca minutes 15 minutes back with volume zeroed. The auditor applies
 the same rule (`selectRangeSourcedCandles`).
@@ -303,6 +306,43 @@ audit's history walk returns to a window months later. A row stored before the c
 or through one of its unchecked branches therefore stayed until the lake consistency sweep began
 sending each SIP daily row that sticks out of its settled week or month back through the audit
 (see below).
+
+## SIP daily price basis (`upstream/sip-basis.ts`)
+
+Alpaca restates a stock's whole SIP history for every split and spin-off it has on record, and some
+records are wrong or missing. FGL's bars before 2026-11-30 came ten times too high for a reverse
+split that did not happen, ENVX's before 2026-11-13 14% too low for a spin-off the price did not
+follow, and ITUB, HR, GGB, FBIN, FTV and CANG lack an adjustment. Yahoo is no referee by itself:
+weeks after EMBJ's 4:1 and CAN's 1:25 split it still served the old prices, and for GP, AMTD and
+FRGT it applied the October 2026 splits to 2026 only.
+
+- **Rule** (`findTrustedDailyBasis`). Both providers quote the same price today. Walking back from
+  today, the first day from which their closes differ by more than 10% for three sessions in a row is
+  a changeover. The market moved once across it, and the provider at fault also jumps by the whole
+  factor. The one that moves at most half as far as the other is trusted before the changeover, the
+  other is not. If neither is that clear, neither is trusted. The walk goes on to older changeovers
+  with the trusted one. On the day of a split no session has settled on the new prices; Yahoo's open
+  of that session decides, and until the open neither is trusted.
+- **Result** (`judgeSipSession`, `StockCandleFetchResult.sipBasisVerdicts`). SIP's row stands where
+  SIP is trusted or Yahoo's close agrees with it. Where only Yahoo is trusted (`yahoo`), Yahoo's
+  whole row is served, or nothing if Yahoo has none. Where neither is (`unproven`), SIP's row is
+  served and marked. A settled week or month with such a day keeps Yahoo's bar, or is marked, the
+  same way.
+- **Requests.** Sessions that agree with Yahoo cost nothing more. If any disagrees, or Yahoo shares
+  none, both providers are asked for the days from two weeks before the window up to now, because the
+  changeover can be later than the window (`findWindowDailyBasis`, kept 10 minutes per stock).
+- **Writers.** The candle audit writes no unproven price over a stored row on another basis. For a
+  `yahoo` session it keeps a stored SIP row that is on Yahoo's basis (within 10% on all four prices)
+  and replaces one that is not. SIP rows fetched while Yahoo is unreadable count as unproven. The live
+  tail and `backfill` store what the fetch returns, under the ordinary ranking. When Alpaca corrects a
+  record, its rows agree again and replace Yahoo's.
+- **Evidence, 2026-12-22.** 490 stored series held 284 changeovers, and one provider was clearly
+  smoother in nine of ten. In 15 of the 16 checked against TradingView, its prices were the smoother
+  provider's (ADEA's were neither's).
+- **Not covered.** A disagreement under 10% (a small spin-off or stock dividend); a stock Yahoo does
+  not hold; intraday bars, which carry the same factor (238 stocks have intraday series, none of the
+  stocks found so far); Yahoo's rows before 2020-07-27, where SIP has none: if Yahoo has not applied a
+  split there, the chart keeps a step at that date (EMBJ, CAN).
 
 ## Yahoo intraday live quotes
 
@@ -791,51 +831,55 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
   of 25,521 stock series disagreed with Yahoo's series (SNDK stored at 8x before its 2026-11-20
   split). Of the first 174 asked of SIP, 82 held SIP rows on an older basis, 69 held no SIP rows
   and 23 matched SIP.
-  - **Check.** After a stock's `1d` tail audit, at most once per `DATA_QUALITY_BASIS_PROBE_MS`
-    (24 h) per symbol and process, the worker picks two stored sessions older than 10 days, one
-    in each half of the stored history (`selectCandleTimesAtSpanShares`), and audits each as a
-    one-session window with `storedBasisOnly`. A provider close more than 1% off the stored close
-    is a mismatch, and that audit writes nothing. The check is on state, not on an event: a chart
-    read rebases the tail before any audit sees it. A tail audit the provider did not answer
-    skips the probe, and a session answered by a fallback provider (Yahoo for a rate-limited SIP)
-    is not counted either way.
+  - **Reach.** A pass over every audited daily stock series, in ticker order, one probe per
+    `DATA_QUALITY_BASIS_PROBE_SPACING_MS` (6 s): 26,421 stocks take about two days. The lease row
+    `stored-basis` in `data_quality_leases` paces it across workers and holds its position, saved
+    after each probe, so the daily reboot resumes it. Every other turn goes first to a stock a chart
+    asked for in the last two minutes (`market_fetch_windows` claims), at most once per
+    `DATA_QUALITY_BASIS_PROBE_MS` (24 h; an hour after a dispute) per process, so a charted stock is
+    probed within seconds.
+    Until 2026-12-22 the probe followed each stock's tail audit and dropped the stocks that came
+    inside the spacing: 54% of those audited that morning (SOXX, QUAL and ITA among them).
+  - **Check.** Two stored sessions older than 10 days, one in each half of the stored history
+    (`selectCandleTimesAtSpanShares`), each audited as a one-session window with `storedBasisOnly`. A
+    close more than 1% off the stored one is a mismatch, and that audit writes nothing. The price
+    compared is the one the [basis check](#sip-daily-price-basis-upstreamsip-basists) trusts, so SIP's
+    word alone rewrites nothing. The check is on state, not on an event: a chart read rebases the tail
+    before any audit sees it. A session answered by a fallback provider (Yahoo for a rate-limited SIP)
+    is not counted either way, and a probe that could read none of its sessions counts as `failed`; the
+    next pass takes the stock again.
   - **Repair.** A mismatch opens `stored_basis_mismatch` (key `stored-basis:stocks:<symbol>`, with
     both closes of each session) and restarts every history walk of the symbol, `stocks` and
     `stocks_extended`, that no worker holds (`requestHistoryRebase`); `1d`, `1w` and `1M` take the
     history lane's priority for two days. The ordinary audit then rewrites the series. While the
     issue is open the probe asks its recorded sessions again, and closes it when all of them
     match.
+  - **Disputed.** Where neither provider's price is proven, the probe opens `stored_basis_disputed`
+    with the stored, SIP and Yahoo closes and restarts nothing. The issue closes, or the walks
+    restart, once a price is proven.
   - **Limit.** One restart per symbol per `DATA_QUALITY_BASIS_REBASE_REPEAT_MS` (7 days). A
     recorded session still off once the daily walk finished its cycle, or
     `DATA_QUALITY_BASIS_REBASE_GRACE_MS` (7 days) after the restart, turns the issue into
     `stored_basis_unrepaired`, and the symbol is not restarted again while it is open. A closed
     issue that another session reopens inside the 7 days gets no second restart: it is unrepaired
     if the walk had finished, and under rewrite if the walk still has windows left. That is a
-    [reused ticker](#reused-tickers) (a Yahoo row cannot replace a stored SIP row, and no audit
-    deletes a row) or a walk that cannot move. The owner runs the reset runbook; the issue closes
-    on the next probe after the series matches.
+    [reused ticker](#reused-tickers) (a Yahoo row cannot replace a stored SIP row SIP no longer
+    serves, and no audit deletes a row without a replacement) or a walk that cannot move. The owner
+    runs the reset runbook; the issue closes on the next probe after the series matches.
   - **Reporting.** `/status.verification.storedBasis` carries the probe's counts since the worker
-    started; the `quality-stored-basis` check ([observability.md](observability.md)) is degraded
-    while any `stored_basis_unrepaired` issue is open, or when the probe has completed no stock
-    for 6 hours.
-  - **Cost.** Two one-session audits per probed stock, asked together, on the tail lane. Each is
-    a calendar and a bars request to Alpaca and a chart request to Yahoo, and intraday bars when
-    Yahoo disputes SIP's extreme. Probes of all stocks start at least
-    `DATA_QUALITY_BASIS_PROBE_SPACING_MS` (6 s) apart: at most 10 a minute, 20 bars requests of
-    the 200 a minute the key allows. A stock passed over for the spacing is probed at its next
-    tail audit. The lane's own pace is no bound: it audited 259 daily stock tails in an hour by
-    day (2026-12-21 21:20Z) and 1,157 in the hour after the nightly sweep, when the census
-    promotes most stock series. In its first 10 minutes in production, before the spacing, the
-    probe completed 212 stocks (22 a minute), found one mismatch (MXTLF, stored at a tenth of the
-    provider's close) and failed none; neither service logged a 429.
-  - **Reach.** A charted stock is probed on its next tail audit, usually seconds later. In the
-    hours after the nightly sweep several hundred promoted series are due before it, and a chart
-    opened once and closed loses its two-minute promotion first (SNDK, 2026-12-22 00:18Z). Every
-    stock is reached within about three days. Intraday walks restart without priority; a deep
-    intraday series is rewritten faster by `repair-adjustments`.
-  - Measured locally on 2026-12-21 (`.agents/skills/verify-procharting/features/data-quality.md`):
-    SNDK's 466 production daily rows, 435 of them 8x the provider's, matched Yahoo on every row
-    21 s after the first probe.
+    started and `passSymbol`, where the pass is; the `quality-stored-basis` check
+    ([observability.md](observability.md)) is degraded while any `stored_basis_unrepaired` issue is
+    open, or when the probe has completed no stock for 6 hours.
+  - **Cost.** Two one-session audits per probed stock, asked together. Each is a calendar and a bars
+    request to Alpaca and a chart request to Yahoo, as many again when the two disagree, and intraday
+    bars when Yahoo disputes SIP's extreme: 20 to 40 of the 200 bars requests a minute the key allows.
+  - Intraday walks restart without priority; a deep intraday series is rewritten faster by
+    `repair-adjustments`.
+  - Measured locally on 2026-12-22 with the real worker, Yahoo's live API and Alpaca's production rows
+    from a stand-in (`.agents/skills/verify-procharting/features/data-quality.md`): on a correct lake
+    the previous build rewrote FGL and ENVX onto Alpaca's false basis (421 of 437 and 1,472 of 1,498
+    days) and this one changed none; on the damaged lake it restored both, and rewrote SNDK, ITA, CAN,
+    EMBJ and ITUB.
 
 ### Daily quote baseline and integrity
 

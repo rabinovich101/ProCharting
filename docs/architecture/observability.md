@@ -239,11 +239,13 @@ stored-basis probe's state ([market-data-lake.md](market-data-lake.md#candle-aud
   build from before the probe is unconfigured.
 - Any open `stored_basis_unrepaired` issue degrades it: the auditor rewrote the series and it is
   still off the providers' prices, so it needs the owner (`docs/runbooks/data-quality.md`, "Stored
-  basis"). Open `stored_basis_mismatch` issues are counted in the detail and do not degrade it:
-  the auditor is rewriting those.
+  basis"). Open `stored_basis_mismatch` and `stored_basis_disputed` issues are counted in the
+  detail and do not degrade it: the auditor is rewriting the first, and it kept the stored prices of
+  the second because the providers disagree and neither is proven.
 - A probe that has completed no stock for 6 hours degrades it, counted from
   `verification.storedBasis.lastCompletedAt`, or from `worker.startedAt` until the first one
-  completes. Production completes several a minute, 10 at most.
+  completes. Production completes 10 a minute at most. The detail names the stock its pass over
+  every stock reached last (`passSymbol`).
 - Issue counts that are not counts, or a missing worker start time, are degraded as invalid.
 
 The scanner's financials worker reaches these checks only through data-quality:

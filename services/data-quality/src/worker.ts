@@ -55,6 +55,7 @@ import {
   STORED_BASIS_UNREPAIRED,
   storedBasisIssueKey,
   type BasisSample,
+  type StoredBasisKind,
   type StoredBasisState,
 } from './stored-basis.ts';
 import type { AuditJob, AuditOutcome, WorkerState } from './types.ts';
@@ -110,6 +111,12 @@ const FETCH_WINDOW_PRUNE_LIMIT = 50_000;
  * symbol can bring dozens of sessions in one batch.
  */
 const SIP_REVERIFY_SPACING_MS = 5_000;
+
+/**
+ * How soon a charted stock is probed again after a dispute. Most are settled within the day: on the
+ * day of a split nothing proves either provider's price until the session opens.
+ */
+export const DISPUTED_BASIS_REPROBE_MS = 3_600_000;
 
 /**
  * How long a per-series quote audit leaves a symbol alone after the snapshot route reports it has
@@ -577,23 +584,24 @@ export class QualityWorker {
     }
   }
 
-  /** Per stock, the start of its last completed stored-basis probe. The stock catalogue bounds it. */
-  private readonly basisProbedAt = new Map<string, number>();
+  /** Per stock, when a chart may have it probed again. The stock catalogue bounds it. */
+  private readonly basisProbeDueAt = new Map<string, number>();
 
   /** Whether the current stored-basis turn may go to a charted stock; every other one does not. */
   private isChartedBasisTurn = false;
 
   /**
    * The next stored-basis probe: the next stock of a pass over every audited daily stock series, or
-   * on every other turn a stock someone is charting, at most once per `basisProbeMs`. The pass
-   * keeps its place in the database, so a restart resumes it and no stock is left out.
+   * on every other turn a stock someone is charting, at most once per `basisProbeMs` (a disputed
+   * one per `DISPUTED_BASIS_REPROBE_MS`). The pass keeps its place in the database, so a restart
+   * resumes it and no stock is left out.
    */
   private async probeNextStock(): Promise<void> {
     this.isChartedBasisTurn = !this.isChartedBasisTurn;
     if (this.isChartedBasisTurn) {
       const now = Date.now();
       const charted = (await selectChartedStocks(this.db)).find(
-        (symbol) => now - (this.basisProbedAt.get(symbol) ?? 0) >= this.config.basisProbeMs,
+        (symbol) => now >= (this.basisProbeDueAt.get(symbol) ?? 0),
       );
       if (charted !== undefined) return this.probeStoredBasis(charted);
     }
@@ -652,10 +660,17 @@ export class QualityWorker {
       if (samples.length > 0 && samples.every((sample) => sample.verdict === 'unknown')) {
         throw new Error('None of the probed sessions could be read.');
       }
-      const isOff = await this.settleStoredBasis(symbol, samples, state);
-      this.basisProbedAt.set(symbol, startedAt);
+      const kind = await this.settleStoredBasis(symbol, samples, state);
+      const isDisputed = kind === STORED_BASIS_DISPUTED;
+      this.basisProbeDueAt.set(
+        symbol,
+        startedAt +
+          (isDisputed
+            ? Math.min(DISPUTED_BASIS_REPROBE_MS, this.config.basisProbeMs)
+            : this.config.basisProbeMs),
+      );
       probe.completed += 1;
-      if (isOff) probe.mismatched += 1;
+      if (kind !== null && !isDisputed) probe.mismatched += 1;
       probe.lastCompletedAt = Date.now();
     } catch (error) {
       if (this.controller.signal.aborted) return;
@@ -671,24 +686,24 @@ export class QualityWorker {
   }
 
   /**
-   * Acts on one probe: restarts the walks, reports the series or closes its issue. Returns whether
-   * the series is off a proven price basis.
+   * Acts on one probe: restarts the walks, reports the series or closes its issue. Returns the kind
+   * of the issue it saved, null when the series has none.
    */
   private async settleStoredBasis(
     symbol: string,
     samples: readonly BasisSample[],
     state: StoredBasisState | null,
-  ): Promise<boolean> {
+  ): Promise<StoredBasisKind | null> {
     const now = Date.now();
     const decision = decideStoredBasis(samples, state, now, {
       graceMs: this.config.basisRebaseGraceMs,
       repeatMs: this.config.basisRebaseRepeatMs,
     });
-    if (decision.action === 'none') return false;
+    if (decision.action === 'none') return null;
     if (decision.action === 'resolve') {
       await resolveQualityIssues(this.db, [storedBasisIssueKey(symbol)]);
       logQualityEvent('info', 'stored_basis', { symbol, status: 'resolved' });
-      return false;
+      return null;
     }
     let rebaseRequestedAt = state?.rebaseRequestedAt ?? null;
     let restartedWalks: number | null = null;
@@ -714,7 +729,7 @@ export class QualityWorker {
       action: decision.action,
       ...issue.details,
     });
-    return kind !== STORED_BASIS_DISPUTED;
+    return kind;
   }
 
   private startMaintenance(

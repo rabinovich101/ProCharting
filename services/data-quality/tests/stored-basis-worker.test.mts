@@ -486,6 +486,38 @@ test('a stock neither provider proves is reported as disputed and not rewritten'
   assert.equal(setup.state.storedBasisProbe!.mismatched, 0);
 });
 
+test('a charted stock is probed again an hour after a dispute, and a day after any other probe', async (context) => {
+  const dispute = outcome('unresolved', {
+    reason: 'off-stored-basis',
+    offBasis: [{ time: OLDER_SESSION, storedClose: 0.265, providerClose: 0.9926, unproven: true }],
+  });
+  const reprobedAfter = async (answer: AuditOutcome, minutes: number): Promise<number> => {
+    // FRGT before the open of 2026-12-22, the day of its split. The pass itself stays empty.
+    const setup = fixture({
+      charted: ['FRGT'],
+      sessions: [OLDER_SESSION],
+      answers: { [OLDER_SESSION]: answer },
+    });
+    let skippedMs = 0;
+    const realNow = Date.now;
+    context.mock.method(Date, 'now', () => realNow() + skippedMs);
+    await run(
+      setup,
+      () => setup.state.storedBasisProbe?.completed === 1,
+      async () => {
+        skippedMs = minutes * 60_000;
+        await delay(60);
+      },
+    );
+    context.mock.restoreAll();
+    return setup.probed.length;
+  };
+  assert.equal(await reprobedAfter(dispute, 50), 1);
+  assert.equal(await reprobedAfter(dispute, 61), 2);
+  assert.equal(await reprobedAfter(outcome('healthy'), 61), 1);
+  assert.equal(await reprobedAfter(outcome('healthy'), 24 * 60 + 1), 2);
+});
+
 test('a probe that fails or gets no answer is counted, and the pass goes on and comes back', async () => {
   const setup = fixture({
     stocks: ['MSFT', 'SPY'],
