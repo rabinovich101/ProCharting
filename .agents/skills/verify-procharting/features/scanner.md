@@ -41,7 +41,9 @@ Users filter markets, save a screen, reopen it, and export matching results.
   - Proof:
     - The scanner log line `[scanner] base-row prewarm: <blocks> blocks in <ms> ms` (health API,
       `service=scanner`).
-    - The **Scanner availability** runs from 06:03 to 06:28 UTC.
+    - The probe lines of the **Scanner availability** runs from 06:03 to 06:28 UTC. A run that
+      fails before 08:12 local still passes (deploy-and-infra.md, "Scanner availability
+      monitoring"), so read its job summary, not its result.
     - Each read's `max_exec_time` in `pg_stat_statements` (deploy-and-infra.md, "VM 102 daily
       reboot").
   - Locally: `services/scanner` `npm test` (`scan.test.mts`), and

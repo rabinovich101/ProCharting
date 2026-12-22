@@ -307,10 +307,15 @@ runs with event `workflow_dispatch`, and VM 104 administration.
    on `procharts-ci`. Issue writes still come from `github-actions[bot]`, so the issue
    timeline does not change actor.
 4. Do not manufacture a scanner outage. The live test is the next VM 102 reboot at 08:00
-   Asia/Jerusalem (05:00Z, 06:00Z from 2026-10-25): the incident issue should reopen within
-   about ten minutes of the first failing scan and close within about ten minutes of
-   recovery. Record both times against the issue timeline
-   (`gh api repos/rabinovich101/ProCharting/issues/636/timeline`) in `todo.md`.
+   Asia/Jerusalem (05:00Z in summer, 06:00Z in winter). A run that fails before 08:12 local
+   passes: its job summary has its three probes and a `Planned reboot (08:00-08:12
+   Asia/Jerusalem)` line, and the incident issue does not reopen. A failure from 08:12 on
+   reopens it within about ten minutes of the first failing scan, and it closes within about
+   ten minutes of recovery. Record the runs' probe lines (`gh run view <id> --log`) and the
+   issue timeline (`gh api repos/rabinovich101/ProCharting/issues/636/timeline`) in `todo.md`.
+   `node --test scripts/tests/scanner-availability-monitor.test.mjs` covers the window's
+   edges in summer and winter time, an open issue inside it, and the dispatch check of a
+   scheduled run inside it.
 5. A rejected token shows as a failed `procharts-ci-scanner-dispatch.service` with GitHub's
    message in its journal. Never paste the token into a browser, URL or log to test this.
 

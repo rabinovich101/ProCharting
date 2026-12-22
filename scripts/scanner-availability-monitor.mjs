@@ -12,6 +12,33 @@ const DISPATCH_INCIDENT_TITLE =
   '[Scanner] Five-minute checks stopped: VM 104 dispatch is not running';
 // procharts-ci-scanner-dispatch.timer dispatches every five minutes; four missed ticks is dead.
 const DISPATCH_MAX_AGE_MS = 20 * 60_000;
+const GITHUB_READ_RETRY_DELAY_MS = 5_000;
+
+// VM 102 reboots at 08:00 Asia/Jerusalem from root's crontab (deploy-and-infra.md, "VM 102 daily
+// reboot"). A check that fails before 08:12 local is that reboot: it opens no incident and passes
+// the run. On 2026-12-21 the 08:03 run failed and scans answered again by about 08:08. The window
+// is on the VM's local clock, computed with `Intl`, so it moves with daylight saving time.
+const PLANNED_REBOOT_TIME_ZONE = 'Asia/Jerusalem';
+const PLANNED_REBOOT_START_MS = 8 * 60 * 60_000;
+const PLANNED_REBOOT_END_MS = (8 * 60 + 12) * 60_000;
+const PLANNED_REBOOT_WINDOW = '08:00-08:12 Asia/Jerusalem';
+
+const rebootClockFormatter = new Intl.DateTimeFormat('en-US', {
+  timeZone: PLANNED_REBOOT_TIME_ZONE,
+  hourCycle: 'h23',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+});
+
+/** True from 08:00 (inclusive) to 08:12 (exclusive) Asia/Jerusalem. Its offsets are whole hours. */
+export function isInPlannedRebootWindow(nowMs) {
+  const parts = rebootClockFormatter.formatToParts(nowMs);
+  const readPart = (type) => Number(parts.find((part) => part.type === type)?.value ?? 0);
+  const seconds = (readPart('hour') * 60 + readPart('minute')) * 60 + readPart('second');
+  const timeOfDayMs = seconds * 1_000 + (((nowMs % 1_000) + 1_000) % 1_000);
+  return timeOfDayMs >= PLANNED_REBOOT_START_MS && timeOfDayMs < PLANNED_REBOOT_END_MS;
+}
 
 /** Probe the user-facing route, including body parsing, under the app's own deadline. */
 export async function probeScanner({
@@ -86,9 +113,9 @@ export async function checkScannerAvailability({
   return { healthy: false, attempts };
 }
 
-function createGitHubClient({ repository, token, fetchImpl = fetch }) {
-  return async (method, path, body) => {
-    const response = await fetchImpl(`https://api.github.com/repos/${repository}${path}`, {
+export function createGitHubClient({ repository, token, fetchImpl = fetch, wait = delay }) {
+  const send = (method, path, body) =>
+    fetchImpl(`https://api.github.com/repos/${repository}${path}`, {
       method,
       headers: {
         Authorization: `Bearer ${token}`,
@@ -101,6 +128,15 @@ function createGitHubClient({ repository, token, fetchImpl = fetch }) {
       signal: AbortSignal.timeout(10_000),
       redirect: 'error',
     });
+  return async (method, path, body) => {
+    let response = await send(method, path, body);
+    // A read is retried once after a 5xx (GitHub answered one 503 on 2026-12-18). A write is
+    // never repeated: its first attempt may have been applied.
+    if (method === 'GET' && response.status >= 500) {
+      await response.body?.cancel();
+      await wait(GITHUB_READ_RETRY_DELAY_MS);
+      response = await send(method, path, body);
+    }
     if (!response.ok) {
       await response.body?.cancel();
       throw new Error(`GitHub ${method} ${path.split('?')[0]} failed: HTTP ${response.status}`);
@@ -286,7 +322,7 @@ export async function runScannerMonitor({
   if (assignee && !/^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(assignee)) {
     throw new Error('SCANNER_MONITOR_ASSIGNEE must be a GitHub username.');
   }
-  const github = createGitHubClient({ repository, token, fetchImpl });
+  const github = createGitHubClient({ repository, token, fetchImpl, wait });
   const incident = await findScannerIncident(github);
   const result = await checkScannerAvailability({
     needsRecovery: incident?.state === 'open',
@@ -296,24 +332,36 @@ export async function runScannerMonitor({
   const runUrl = /^\d+$/.test(env.GITHUB_RUN_ID ?? '')
     ? `https://github.com/${repository}/actions/runs/${env.GITHUB_RUN_ID}`
     : '';
-  const update = await syncScannerIncident({
-    github,
-    incident,
-    result,
-    checkedAt: new Date(nowMs()).toISOString(),
-    runUrl,
-    url: url.href,
-    assignee,
-  });
+  const checkedAtMs = nowMs();
+  const checkedAt = new Date(checkedAtMs).toISOString();
+  // Only the scanner incident: an open one keeps its close logic, and the dispatch check still runs.
+  const plannedReboot = !result.healthy && isInPlannedRebootWindow(checkedAtMs);
+  const update =
+    plannedReboot && incident?.state !== 'open'
+      ? { action: 'skipped', number: incident?.number ?? null }
+      : await syncScannerIncident({
+          github,
+          incident,
+          result,
+          checkedAt,
+          runUrl,
+          url: url.href,
+          assignee,
+        });
   const summary = [
     `Scanner: ${result.healthy ? 'healthy' : 'unavailable, slow, or recovery not yet verified'}.`,
     ...result.attempts.map((attempt) => JSON.stringify(attempt)),
     `Incident: ${update.action}${update.number ? ` (#${update.number})` : ''}.`,
+    ...(plannedReboot
+      ? [
+          `Planned reboot (${PLANNED_REBOOT_WINDOW}): this failure opens no incident and does not fail the run.`,
+        ]
+      : []),
   ].join('\n');
   log(summary);
   if (env.GITHUB_STEP_SUMMARY) await appendFile(env.GITHUB_STEP_SUMMARY, `${summary}\n`);
   // After the scanner incident is settled, so a failure here never delays the scanner alert.
-  if (env.GITHUB_EVENT_NAME !== 'schedule') return { ...result, incident: update };
+  if (env.GITHUB_EVENT_NAME !== 'schedule') return { ...result, plannedReboot, incident: update };
   const dispatch = await syncDispatchIncident({
     github,
     checkedAt: new Date(nowMs()).toISOString(),
@@ -323,13 +371,18 @@ export async function runScannerMonitor({
   const dispatchSummary = `Dispatch: ${dispatch.healthy ? 'running' : 'stopped'}; newest ${dispatch.latestDispatchAt ?? 'none'}. Incident: ${dispatch.action}${dispatch.number ? ` (#${dispatch.number})` : ''}.`;
   log(dispatchSummary);
   if (env.GITHUB_STEP_SUMMARY) await appendFile(env.GITHUB_STEP_SUMMARY, `${dispatchSummary}\n`);
-  return { ...result, incident: update, dispatch };
+  return { ...result, plannedReboot, incident: update, dispatch };
+}
+
+/** A failing check fails the run, except inside the planned reboot window. */
+export function shouldFailRun(result) {
+  return !result.healthy && !result.plannedReboot;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   try {
     const result = await runScannerMonitor();
-    if (!result.healthy) process.exitCode = 1;
+    if (shouldFailRun(result)) process.exitCode = 1;
   } catch (error) {
     console.error(`Scanner monitor failed: ${error.message}`);
     process.exitCode = 1;
