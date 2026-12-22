@@ -23732,7 +23732,7 @@ production config stay as they are (the owner kept the reboot on 2026-10-19).
 - [x] Docs: `deploy-and-infra.md` ("Scanner availability monitoring", "VM 102 daily reboot"), the
   verify skill's GitHub Actions and scanner feature maps
 - [x] Open items: the 2026-12-21 check, and the first reboot after this merges
-- [ ] PR merged and deployed (the owner's merge)
+- [x] PR #827, merged 2026-12-22 09:40 UTC (767422ef); Deploy VM succeeded at 09:50 UTC.
 
 ## Review
 - **Change.** A check that fails from 08:00 to 08:12 Asia/Jerusalem (06:00-06:12 UTC in winter,
@@ -23778,7 +23778,8 @@ The owner asked whether the project needs graphify, then asked to remove it from
 - [x] `git grep -i graphify` finds only `.gitignore` and `todo.md`
 
 ## Review
-- This reverses the 2026-10-02 cleanup's choice to keep `graphify-out/` (line 1332 above).
+- This reverses the 2026-10-02 cleanup's choice to keep `graphify-out/` ("Clean up unneeded root
+  docs and prune todo.md" above).
 - The graphify CLI and the global `/graphify` skill stay installed on the owner's machine. A new
   run writes `graphify-out/` locally and git ignores it.
 - No build, test or runtime path read the folder, so there is no browser check.
