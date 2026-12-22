@@ -46,7 +46,9 @@ that decide which bar is canonical, the repair CLIs, and how `services/data-qual
   063 adds `market_fetch_windows_empty_recent_idx` on `(venue, symbol, interval, provider,
   fetched_at desc) where bars = 0` for `findRecentEmptyWindowCoveringEnd` (backfill CLI), whose
   predicate carries `bars = 0`. Few receipts are empty, so it stays small and a receipt with bars
-  never writes to it. `market_fetch_windows_provider_recent_idx` (007) stays: the 1 h cooldown
+  never writes to it. A chart history page's receipt is empty since 2026-12-21 (its fetch starts
+  after the page's newest stored bar; it held that one bar before), one per page a chart reads.
+  `market_fetch_windows_provider_recent_idx` (007) stays: the 1 h cooldown
   reader `wasWindowFetchedRecently` plans on it (4 buffers on production's heaviest series against
   about 3,190 for the primary-key fallback). Dropping it waits for the purge of receipts past
   retention and is a later migration. 063 builds concurrently, outside a transaction, and drops an
@@ -135,6 +137,15 @@ mirror it. Zero volume is valid. Rejected bars become gaps; prices are never fab
 - `refreshTail=true` re-fetches a rolling window spanning the stored maximum (eight days for 1d).
   Live refreshes claim one token-owned `market_fetch_windows` lease per series per 10 s bucket (a
   20 s lease recovers from a dead worker); a live provider operation is capped at 8 s.
+- A read without `refreshTail` whose newest stored row is older than `min(interval,
+  TAIL_STALE_CAP_MS)` before `endTime` fetches up to `endTime`. From that row when the series ends
+  there, so a series that stopped is extended and its last row, perhaps an unfinished session, is
+  restated. From 1 ms after it when the series stores a candle after `endTime` (`hasCandleAfter`,
+  `db.ts`): that row is settled history, and the fetch can only add a session the lake lacks. Every
+  chart history page is the second case, because it ends 1 ms before the first bar the chart holds
+  (`TV_HISTORY_PAGE_BARS`, 120). Until 2026-12-21 the fetch started at the row in both cases, so
+  each page replaced its newest bar with the provider's, alone, on whatever price basis the
+  provider serves now ([Reused tickers](#reused-tickers)).
 
 ### Refresh verdicts
 
@@ -244,6 +255,33 @@ Alpaca serves the dot form up to 1d; on Yahoo's `Not Found`, `fetchYahooCandles`
 `fetchYahooChartData` retry once as `X-Y` (`X-UN` for units). Warrants and rights get no 1w/1M
 (Yahoo has no history, Alpaca no weekly timeframe here).
 
+### Reused tickers
+
+A key is a ticker, and a ticker can pass to another company. Both providers then serve the new
+holder's whole price history under it: Yahoo by name, Alpaca through its `asof` symbol mapping,
+which is on by default (`fetchAlpacaCandles` sends no `asof`) and takes effect the day after the
+change. TradingView does the same.
+
+- SUPN, 2026-10-27: Indivior became "Supernus, Inc." and took the ticker of Supernus
+  Pharmaceuticals. The providers serve Indivior's history under SUPN from its first trade on
+  2014-12-29 (2024-12-20 closes 11.66; 2026-10-26 closes 34.56). On 2026-12-21 the lake still held
+  the previous company's bars up to 2026-10-26 (close 40.77).
+- The [stored-basis probe](#candle-audits) reports the change; no write path converges the
+  stored series. The live tail
+  restates eight days. The audit rewrites a window only where the provider's rank allows it: a
+  Yahoo row never replaces a stored SIP row, so the SIP-era sessions the new holder traded only
+  off-exchange (Indivior before its 2023-06-12 Nasdaq listing) stay. No path deletes a row that no
+  provider serves any more (the previous company's sessions before the new holder's first trade).
+- The stored series therefore mixes two companies: a step at the change, and single bars of the
+  new holder wherever something refetched one session. A chart's history pages did that at every
+  page boundary until 2026-12-21 (Gap-fill above).
+- Repair: `docs/runbooks/reused-ticker-series-reset.sql`, owner-run. It copies the symbol's
+  candles to `procharting_internal.reused_ticker_candles`, deletes them with their fetch windows
+  and ingestion state for `stocks` and `stocks_extended`, and restarts the audit jobs; `backfill`
+  then refills `1d`, `1w` and `1M`. It refuses a series whose newest daily bar is older than 10
+  days, because a delisted symbol's stored rows are the only copy. A split is not this case: its
+  rows keep their keys (`repair-candle-adjustments`).
+
 ## SIP daily bad prints (`verifySipDailyCandles`)
 
 A SIP `1Day` bar can carry an extreme its own intraday bars never reach (SPY 2026-02-02 low
@@ -259,8 +297,9 @@ and prints SIP's intraday bars also carry (reported as `provider_disagreement`).
 candle audit fetches through this path, so an unrefused bad bar matches itself and reads `healthy`.
 
 The check runs only on a fetch, and nothing refetches a stored interior row: a chart refreshes
-its last 8 days and each history page's newest bar, and the audit's history walk returns to a
-window months later. A row stored before the check existed (SPY 2026-02-02, written 2026-08-07)
+its last 8 days (until 2026-12-21 also each history page's newest bar, see Gap-fill), and the
+audit's history walk returns to a window months later. A row stored before the check existed (SPY
+2026-02-02, written 2026-08-07)
 or through one of its unchecked branches therefore stayed until the lake consistency sweep began
 sending each SIP daily row that sticks out of its settled week or month back through the audit
 (see below).
@@ -743,6 +782,60 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
   one, after a split the lake never rebased) is not written. The rest is reported only. A pass resumes after the last symbol it finished
   (`data_quality_leases.cursor`, migration 048) and reads a timed-out batch up to three times.
   Other repairs: audit windows or `repair-adjustments --symbols=... --intervals=1d`.
+- **Stored-basis probe** (`services/data-quality/src/stored-basis.ts`): whether a stock's stored
+  daily history is still what the providers serve. A split, a spin-off adjustment or a ticker
+  passing to another company restates the provider's whole history; the live tail and the tail
+  audit rewrite eight days, and the rest keeps the old prices until a history walk reaches it. A
+  daily walk steps one 819-day window about every 3.4 days (7,821 of 26,407 stepped in a day,
+  2026-12-21) and starts over only after its cycle ends. On that day the stored averages of 675
+  of 25,521 stock series disagreed with Yahoo's series (SNDK stored at 8x before its 2026-11-20
+  split). Of the first 174 asked of SIP, 82 held SIP rows on an older basis, 69 held no SIP rows
+  and 23 matched SIP.
+  - **Check.** After a stock's `1d` tail audit, at most once per `DATA_QUALITY_BASIS_PROBE_MS`
+    (24 h) per symbol and process, the worker picks two stored sessions older than 10 days, one
+    in each half of the stored history (`selectCandleTimesAtSpanShares`), and audits each as a
+    one-session window with `storedBasisOnly`. A provider close more than 1% off the stored close
+    is a mismatch, and that audit writes nothing. The check is on state, not on an event: a chart
+    read rebases the tail before any audit sees it. A tail audit the provider did not answer
+    skips the probe, and a session answered by a fallback provider (Yahoo for a rate-limited SIP)
+    is not counted either way.
+  - **Repair.** A mismatch opens `stored_basis_mismatch` (key `stored-basis:stocks:<symbol>`, with
+    both closes of each session) and restarts every history walk of the symbol, `stocks` and
+    `stocks_extended`, that no worker holds (`requestHistoryRebase`); `1d`, `1w` and `1M` take the
+    history lane's priority for two days. The ordinary audit then rewrites the series. While the
+    issue is open the probe asks its recorded sessions again, and closes it when all of them
+    match.
+  - **Limit.** One restart per symbol per `DATA_QUALITY_BASIS_REBASE_REPEAT_MS` (7 days). A
+    recorded session still off once the daily walk finished its cycle, or
+    `DATA_QUALITY_BASIS_REBASE_GRACE_MS` (7 days) after the restart, turns the issue into
+    `stored_basis_unrepaired`, and the symbol is not restarted again while it is open. A closed
+    issue that another session reopens inside the 7 days gets no second restart: it is unrepaired
+    if the walk had finished, and under rewrite if the walk still has windows left. That is a
+    [reused ticker](#reused-tickers) (a Yahoo row cannot replace a stored SIP row, and no audit
+    deletes a row) or a walk that cannot move. The owner runs the reset runbook; the issue closes
+    on the next probe after the series matches.
+  - **Reporting.** `/status.verification.storedBasis` carries the probe's counts since the worker
+    started; the `quality-stored-basis` check ([observability.md](observability.md)) is degraded
+    while any `stored_basis_unrepaired` issue is open, or when the probe has completed no stock
+    for 6 hours.
+  - **Cost.** Two one-session audits per probed stock, asked together, on the tail lane. Each is
+    a calendar and a bars request to Alpaca and a chart request to Yahoo, and intraday bars when
+    Yahoo disputes SIP's extreme. Probes of all stocks start at least
+    `DATA_QUALITY_BASIS_PROBE_SPACING_MS` (6 s) apart: at most 10 a minute, 20 bars requests of
+    the 200 a minute the key allows. A stock passed over for the spacing is probed at its next
+    tail audit. The lane's own pace is no bound: it audited 259 daily stock tails in an hour by
+    day (2026-12-21 21:20Z) and 1,157 in the hour after the nightly sweep, when the census
+    promotes most stock series. In its first 10 minutes in production, before the spacing, the
+    probe completed 212 stocks (22 a minute), found one mismatch (MXTLF, stored at a tenth of the
+    provider's close) and failed none; neither service logged a 429.
+  - **Reach.** A charted stock is probed on its next tail audit, usually seconds later. In the
+    hours after the nightly sweep several hundred promoted series are due before it, and a chart
+    opened once and closed loses its two-minute promotion first (SNDK, 2026-12-22 00:18Z). Every
+    stock is reached within about three days. Intraday walks restart without priority; a deep
+    intraday series is rewritten faster by `repair-adjustments`.
+  - Measured locally on 2026-12-21 (`.agents/skills/verify-procharting/features/data-quality.md`):
+    SNDK's 466 production daily rows, 435 of them 8x the provider's, matched Yahoo on every row
+    21 s after the first probe.
 
 ### Daily quote baseline and integrity
 
@@ -900,4 +993,11 @@ Release steps: [deploy-and-infra.md](deploy-and-infra.md#release-sequence); host
 - The Alpaca request rate of the 1W/1M SIP rebuild is unmeasured.
 - Mixed split bases (MNST) need a cold-rollout-safe reconciliation; a symbol-wide gate is ruled out
   (see Stored-data caveats).
+- A [reused ticker](#reused-tickers) is reported by the stored-basis probe as
+  `stored_basis_unrepaired`; the reset runbook stays manual, because it deletes rows and a
+  provider's first-trade date is wrong often enough (566 of 983 series whose Yahoo first trade is
+  later than their first stored bar agree with Yahoo on price). The probe cannot see stored rows
+  from before the new holder's first trade: the provider serves nothing there, which is also how a
+  provider gap looks. It samples daily rows only; a weekly or monthly series is covered by its own
+  restarted walk and by the consistency sweep.
 - Related review: `docs/reviews/2026-09-16-candle-pipeline-performance.md`.

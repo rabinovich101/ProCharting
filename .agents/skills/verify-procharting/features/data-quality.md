@@ -191,6 +191,121 @@ the year's first Monday and takes the listing week from its daily bars.
   stuck (`unresolved`) job holds in a window it never reaches: pass A's window and pass B's
   window are each audited even when stuck, but nothing between them is.
 
+## Reused tickers and chart history pages
+
+A ticker that passes to another company keeps its lake key, and the providers serve the new
+holder's history under it (SUPN since 2026-10-27: Indivior's, 2024-12-20 close 11.66 where the
+lake held 35.x). A chart history page (`endTime`, 120 bars) must not replace its newest stored
+bar with the provider's: that left one bar of the new holder per page among the previous
+company's.
+
+- **Run:** `rtk proxy node --experimental-strip-types --test services/market-data/tests/gapfill.test.mts`.
+  - "a history page keeps its newest stored session when the provider serves another price
+    basis": nothing is written.
+  - "a history page still stores a session the lake lacks after its newest row": only the missing
+    session is written.
+  - "a stale series tail is still restated from its stored maximum": a series with nothing stored
+    after the page keeps the old rule.
+  - With `CANDLE_READ_PLANS_TEST_DATABASE_URL` (an empty `candle_read_plans_test` database),
+    `tests/candle-read-plans-postgres.test.mts` plans `hasCandleAfter` on `market_candles_pk`.
+- **Local lake and browser** (no production read; a production `endTime` read is a write):
+  1. Start `postgres:15-alpine` with its data directory on `--tmpfs`, create the roles `anon`,
+     `authenticated`, `service_role` and a `public.scanner_metrics` table, and apply the
+     migrations `candle-audit-postgres.test.mts` lists.
+  2. Seed `market_candles` with the stored series as `yahoo` rows. A lake without SIP credentials
+     fetches Yahoo, and a Yahoo row never replaces a stored SIP row.
+  3. From `services/market-data`: `DATABASE_URL=... PORT=18097 BACKTEST_WORKER_ENABLED=0 node
+     --experimental-strip-types src/index.ts`, with no Alpaca variables.
+  4. A throwaway spec with no market mocks, run as `MARKET_DATA_URL=http://127.0.0.1:18097 npx
+     playwright test <spec>`: open `/?symbol=STOCK:SUPN`, turn the wheel over the price pane
+     until `canvas[data-price-scale-min]` reports about 1,100 `loadedCandles`, and log each
+     `/api/stocks` request that carries `endTime`.
+  5. Compare the stored rows with the seed. Rows older than the eight-day live tail must be
+     unchanged; rows before the seed's first bar are the head fill and are new.
+  - Measured 2026-12-21 on SUPN's 1,000 production daily rows, 7 pages of 120: the code before
+    the fix rewrote 6 rows, each a page's newest bar (2025-10-10 49.00 to 23.78); the fix rewrote
+    none. Only this daily run tells the two apart: weekly, monthly and hourly pages were read on
+    the refilled series, where the provider equals storage, and show full pages and no error.
+- **Series reset:** `docs/runbooks/reused-ticker-series-reset.sql` on the same database.
+  - It refuses `^GSPC`, a symbol with no daily rows, and a series whose newest daily bar is older
+    than 10 days.
+  - The dry run reports the counts and leaves the rows; `-v apply=1` copies them to
+    `procharting_internal.reused_ticker_candles` and deletes the candles, fetch windows and
+    ingestion state.
+  - `node --experimental-strip-types src/backfill.ts --symbols=SUPN --intervals=1d,1w,1M` then
+    stores the providers' series (3,013 daily rows from 2014-12-29; 2024-12-20 at
+    11.31/11.78/11.285/11.66, 2026-10-26 closing 34.56, as TradingView shows them).
+- **Production, after deploy:**
+  1. Before any reset, with the lake on the merged build: read one `endTime` page of a series
+     whose stored bars differ from the provider's, then check with read-only SQL that the page's
+     newest row is unchanged and its `market_fetch_windows` receipt reads `bars = 0`. After a
+     reset the provider equals storage and the read proves nothing.
+  2. The owner runs the reset runbook for the symbol (a user-approved write), then checks a
+     session before the change through `/api/stocks` without `endTime`.
+- **Expected to remain:** a series nobody reset keeps the previous company's rows and a step at
+  the change. In the thin years Yahoo lists untraded sessions as flat rows TradingView omits
+  (SUPN: 2,155 rows against 1,463 through 2023-07-21).
+
+## Stored-basis probe (splits and reused tickers)
+
+After a stock's daily tail audit the worker asks the provider for two stored sessions older than
+the eight days the live tail rewrites. A close more than 1% off restarts the symbol's history
+walks (`stored_basis_mismatch`); a series still off after that stays open as
+`stored_basis_unrepaired` and degrades the `quality-stored-basis` health check
+(`services/data-quality/src/stored-basis.ts`).
+
+- **Run:** `rtk proxy node --experimental-strip-types --test services/data-quality/tests/stored-basis.test.mts services/data-quality/tests/stored-basis-worker.test.mts`
+  and `(cd services/observability && npm test)`.
+  - The decision table: first sighting restarts, an open issue closes only when every recorded
+    session matches, one restart per symbol, unrepaired after the walk's cycle or the grace.
+  - The worker with a fake database: which tail audits are probed, the cadence gate, the issue it
+    saves, the restart statement's answer, a failing probe counted and retried.
+  - With `DATA_QUALITY_CANDLE_TEST_DATABASE_URL` (an empty `candle_audit_test` database),
+    `candle-audit-postgres.test.mts` runs the restart and the state read on real tables. With
+    `CANDLE_READ_PLANS_TEST_DATABASE_URL`, `services/market-data/tests/candle-read-plans-postgres.test.mts`
+    plans the session pick (`selectCandleTimesAtSpanShares`) on `market_candles_pk`.
+- **Local end to end** (real provider data, no production write):
+  1. Database and lake as in "Reused tickers and chart history pages" above, steps 1 to 3. Seed
+     the series from a production read without `endTime`
+     (`/api/stocks?symbol=SNDK&interval=1d&limit=1000`, and `1w`, `1M`) as `yahoo` rows, and
+     insert its `tail` and `history` rows into `data_quality_jobs`.
+  2. From `services/data-quality`, with no Alpaca variables: `DATABASE_URL=... PORT=18095
+     DATA_QUALITY_QUOTE_AUDIT_ENABLED=0 DATA_QUALITY_RECHECK_MS=20000
+     DATA_QUALITY_BASIS_PROBE_MS=1000 node --experimental-strip-types src/index.ts`. The scanner
+     and discovery loops log `worker_failed` on this schema; the candle loop runs.
+  3. Read the `stored_basis` log lines, the issue row and
+     `http://127.0.0.1:18095/status` (`verification.storedBasis`), then compare the stored daily
+     closes with Yahoo's chart API.
+  4. The chart: a throwaway spec run as `MARKET_DATA_URL=http://127.0.0.1:18097 npx playwright
+     test <spec>` opens `/?symbol=STOCK:SNDK`, turns the wheel until `data-loaded-candles` reads
+     the whole listing, and takes a screenshot before step 2 and after it.
+  - Measured 2026-12-21 on SNDK (8-for-1 on 2026-11-20): 435 of 466 stored daily rows were 8x the
+    provider's (the price scale read up to 2,542). The first probe flagged two sessions at ratio
+    0.125 and restarted three walks; 4 s later no old row was left, and 21 s after the probe the
+    issue closed. All 466 closes then equalled Yahoo's and the scale read up to 318.
+  - The unrepaired path: seed SUPN's rows as `alpaca_sip` (a Yahoo row never replaces one) and
+    add `DATA_QUALITY_BASIS_REBASE_GRACE_MS=40000`. Measured: `stored_basis_mismatch` with
+    `factor: varying`, then `stored_basis_unrepaired` 94 s later with no second restart;
+    `collectDiagnostics({ qualityOrigin: 'http://127.0.0.1:18095' })` reported
+    `quality-stored-basis` degraded. After `docs/runbooks/reused-ticker-series-reset.sql` and
+    `backfill --symbols=SUPN --intervals=1d` the series held 3,013 rows from 2014-12-29 and the
+    issue closed on the next probe.
+  - Not covered locally: SIP as the provider. The lake's Alpaca pair may not be used on a
+    workstation, so SIP rows over SIP rows rest on the mocked and PostgreSQL tests.
+- **Production, after deploy** (read-only):
+  1. `/status.verification.storedBasis.completed` rises by several a minute, at most 10
+     (`DATA_QUALITY_BASIS_PROBE_SPACING_MS`), and `failed` stays near zero. Measured 2026-12-22
+     00:12Z to 00:22Z on build `cb0e6a4f`, before the spacing: 212 completed, 1 mismatched, 0
+     failed, and the worker log held `stored_basis` for MXTLF (stored 0.043, provider 0.4277,
+     three walks restarted).
+  2. `select kind, status, count(*) from public.data_quality_issues where kind like
+     'stored_basis%' group by 1, 2`: mismatches open and resolve; within about three days every
+     stock has been probed once.
+  3. A stock the 2026-12-21 scan flagged (SNDK, SOXX, CTVA) reads continuous through
+     `/api/stocks?symbol=...&interval=1d&limit=1000` without `endTime` once its issue resolved.
+- **Expected to remain:** `stored_basis_unrepaired` for tickers that changed hands, until the
+  owner resets them; stocks Yahoo and SIP both stopped serving are never flagged.
+
 ## Nightly daily sweep and scanner freshness
 
 The `Maintain Daily Market Data` workflow is the only writer of the settled daily bar for stocks

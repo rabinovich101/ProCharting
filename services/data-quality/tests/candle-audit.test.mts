@@ -542,6 +542,10 @@ test('a stored-basis-only audit leaves a row the provider serves on another pric
   assert.equal(refused.status, 'unresolved');
   assert.equal(refused.details.reason, 'off-stored-basis');
   assert.deepEqual(refused.details.offBasisTimes, [settledSession]);
+  // Both closes, for the stored-basis probe's issue.
+  assert.deepEqual(refused.details.offBasis, [
+    { time: settledSession, storedClose: 1.76, providerClose: 17.6 },
+  ]);
   assert.equal(off.state().writes, 0);
   assert.deepEqual(off.state().stored, [stored]);
 
