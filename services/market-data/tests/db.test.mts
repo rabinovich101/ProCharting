@@ -30,7 +30,7 @@ import {
   wasWindowFetchedRecentlyWithBars,
   type Db,
 } from '../src/db.ts';
-import type { CandleSourceProvider, SourcedCandle } from '../src/types.ts';
+import type { Candle, CandleSourceProvider, SourcedCandle } from '../src/types.ts';
 
 const sourceRankFromUpsertSql = (
   sql: string,
@@ -303,6 +303,191 @@ test('candle upserts reject invalid rows and keep whole-row source arrays aligne
   );
   assert.deepEqual(volumes, [0, 22, 33], 'zero volume remains a valid aligned value');
   assert.deepEqual(sourceProviders, ['external', 'yahoo', 'alpaca_sip']);
+});
+
+/** The stored series the writer reads (`days` beside a weekly one), and what it inserts. */
+const storedLake = (rows: readonly Candle[], days?: readonly Candle[]) => {
+  const written: Pick<Candle, 'time' | 'close'>[] = [];
+  const query = async (text: string, values: unknown[] = []) => {
+    if (text.includes('insert into public.market_candles')) {
+      const [times, closes] = [values[3], values[7]] as number[][];
+      written.push(...times!.map((time, index) => ({ time, close: closes![index]! })));
+      return { rowCount: times!.length, rows: [] };
+    }
+    if (text.includes('select candle.time, candle.open')) {
+      const [, , interval, start, end] = values as [string, string, string, number, number];
+      const series = interval === '1d' ? (days ?? rows) : rows;
+      return { rows: series.filter((row) => row.time >= start && row.time <= end), rowCount: 0 };
+    }
+    return { rows: [], rowCount: 0 };
+  };
+  const client = { query, on: () => {}, off: () => {}, release: () => undefined };
+  return { db: { query, connect: async () => client } as unknown as Db, written };
+};
+const session = (date: string): number => Date.parse(`${date}T14:30:00Z`);
+const day = (date: string, open: number, close: number): Candle => ({
+  time: session(date),
+  open,
+  high: Math.max(open, close),
+  low: Math.min(open, close),
+  close,
+  volume: 1_000,
+});
+const unprovenSip = (row: Candle): SourcedCandle => ({
+  ...row,
+  sourceProvider: 'alpaca_sip',
+  isUnproven: true,
+});
+const scaled = (row: Candle, factor: number): Candle => ({
+  ...row,
+  open: row.open * factor,
+  high: row.high * factor,
+  low: row.low * factor,
+  close: row.close * factor,
+});
+// HKIT: Alpaca serves it and Yahoo holds a single row, so no price of it is ever proven.
+const QUIET_WEEK = [
+  day('2026-12-14', 4.1, 4.0),
+  day('2026-12-15', 4.05, 4.2),
+  day('2026-12-16', 4.15, 4.1),
+  day('2026-12-17', 4.2, 4.3),
+];
+const SPLIT_DAY = day('2026-12-18', 4.25, 4.2);
+const NEXT_DAY = day('2026-12-21', 4.3, 4.4);
+
+test('unproven prices replace stored ones a split left behind, and no others', async () => {
+  const write = async (stored: readonly Candle[], incoming: readonly Candle[]) => {
+    const { db, written } = storedLake(stored);
+    const result = await upsertCandlesDetailed(
+      db,
+      'stocks',
+      'HKIT',
+      '1d',
+      incoming.map(unprovenSip),
+    );
+    assert.equal(result.rejected, result.heldBackTimes?.size ?? 0);
+    return {
+      written: written.map(({ time }) => time),
+      heldBack: [...(result.heldBackTimes ?? [])],
+    };
+  };
+  const times = (rows: readonly Candle[]) => rows.map(({ time }) => time);
+  const restated = [...QUIET_WEEK, SPLIT_DAY];
+  const old = QUIET_WEEK.map((row) => scaled(row, 1 / 25));
+
+  // A 1:25 split on 12-18. The stored days before it jump to its open, Alpaca's restated ones do not.
+  assert.deepEqual(await write([...old, SPLIT_DAY], restated), {
+    written: times(restated),
+    heldBack: [],
+  });
+  // An older window of the walk: the stored rows above it were rewritten first.
+  assert.deepEqual((await write([...old, SPLIT_DAY, NEXT_DAY], QUIET_WEEK)).heldBack, []);
+
+  // Before the split day opens nothing shows whether the market follows Alpaca's restatement, nor
+  // does the last day before it where the lake lacks that one: Alpaca restated it as well.
+  assert.deepEqual(await write(old, QUIET_WEEK), { written: [], heldBack: times(QUIET_WEEK) });
+  assert.deepEqual(await write(old, restated), { written: [], heldBack: times(restated) });
+  // Another session follows on the new price, or a proven one does.
+  assert.deepEqual((await write(old, [...restated, NEXT_DAY])).heldBack, []);
+  const { db, written } = storedLake(old);
+  await upsertCandlesDetailed(db, 'stocks', 'HR', '1d', [
+    ...QUIET_WEEK.map(unprovenSip),
+    { ...SPLIT_DAY, sourceProvider: 'yahoo' },
+  ]);
+  assert.equal(written.length, restated.length);
+  // A split both providers applied, before any stored day followed: the proven days lead the way.
+  const { db: early, written: moved } = storedLake(old);
+  await upsertCandlesDetailed(early, 'stocks', 'COSM', '1d', [
+    ...QUIET_WEEK.slice(0, 3).map(unprovenSip),
+    { ...QUIET_WEEK[3]!, sourceProvider: 'alpaca_sip' },
+  ]);
+  assert.equal(moved.length, QUIET_WEEK.length);
+  // Alpaca applies a split that did not happen: its rows jump, the stored ones do not.
+  const falseSplit = [...old, scaled(SPLIT_DAY, 1 / 250)];
+  const right = old.map((row) => scaled(row, 1 / 10));
+  assert.deepEqual(await write([...right, falseSplit[4]!], falseSplit), {
+    written: [SPLIT_DAY.time],
+    heldBack: times(QUIET_WEEK),
+  });
+  // A correction of a row on its own basis is no move.
+  const corrected = { ...right[0]!, volume: 1_001 };
+  assert.deepEqual(
+    (await write([...right, falseSplit[4]!], [corrected, ...falseSplit.slice(1)])).written,
+    [corrected.time, SPLIT_DAY.time],
+  );
+  // Two sessions behind, a stock Yahoo has other prices for waits for the proof.
+  const { db: behind, written: none } = storedLake(old);
+  await upsertCandlesDetailed(behind, 'stocks', 'FGL', '1d', [
+    ...QUIET_WEEK.map(unprovenSip),
+    { ...unprovenSip(SPLIT_DAY), isDisputed: true },
+    unprovenSip(NEXT_DAY),
+  ]);
+  assert.deepEqual(none, []);
+  // The same where the lake lacks the last two sessions: the newer one is in today's prices.
+  assert.deepEqual(await write(right.slice(0, 3), falseSplit), {
+    written: [SPLIT_DAY.time],
+    heldBack: times(QUIET_WEEK),
+  });
+});
+
+test('stored days the batch leaves out still show what lies between its own', async () => {
+  // The audit drops refused days whose stored price is right. The stock doubled over them, so
+  // without them Alpaca's falsely doubled older days would seem to continue into the newest one.
+  const older = QUIET_WEEK.slice(0, 3);
+  const between = [day('2026-12-17', 4.2, 5.4), day('2026-12-18', 5.6, 8.1)];
+  const newest = day('2026-12-21', 8.2, 8.3);
+  const { db, written } = storedLake([...older, ...between, newest]);
+  const result = await upsertCandlesDetailed(db, 'stocks', 'CBSH', '1d', [
+    ...older.map((row) => unprovenSip(scaled(row, 2))),
+    { ...newest, sourceProvider: 'alpaca_sip' },
+  ]);
+  assert.deepEqual(
+    [...result.heldBackTimes!],
+    older.map(({ time }) => time),
+  );
+  assert.deepEqual(
+    written.map(({ time }) => time),
+    [newest.time],
+  );
+});
+
+test('an unproven price fills a gap only on the basis of the stored prices around it', async () => {
+  const right = [...QUIET_WEEK, SPLIT_DAY];
+  const falselySplit = [...QUIET_WEEK.map((row) => scaled(row, 10)), SPLIT_DAY];
+  const fill = async (stored: readonly Candle[], incoming: readonly Candle[]) => {
+    const { db, written } = storedLake(stored);
+    await upsertCandlesDetailed(db, 'stocks', 'HKIT', '1d', incoming.map(unprovenSip));
+    return written.map(({ time }) => time);
+  };
+  const withoutWednesday = right.filter((_, index) => index !== 2);
+  assert.ok((await fill(withoutWednesday, right)).includes(QUIET_WEEK[2]!.time));
+  assert.deepEqual(await fill(withoutWednesday, falselySplit), [SPLIT_DAY.time]);
+  // An empty series has no basis yet. A new session enters with the stored days it agrees with.
+  assert.equal((await fill([], falselySplit)).length, falselySplit.length);
+  assert.ok((await fill(QUIET_WEEK, right)).includes(SPLIT_DAY.time));
+});
+
+test("an unproven week follows the lake's own days, and without any its stored bar", async () => {
+  const monday = Date.parse('2026-12-14T05:00:00Z');
+  const week: Candle = { time: monday, open: 4.1, high: 4.4, low: 3.9, close: 4.2, volume: 5_000 };
+  const days = [...QUIET_WEEK, SPLIT_DAY];
+  const heldBack = async (stored: readonly Candle[], lakeDays: readonly Candle[]) => {
+    const { db } = storedLake(stored, lakeDays);
+    const result = await upsertCandlesDetailed(db, 'stocks', 'HR', '1w', [unprovenSip(week)]);
+    return result.heldBackTimes?.has(monday) ?? false;
+  };
+  const old = scaled(week, 1 / 20);
+  // The walk moved the days to a split's new prices: the week moves with them.
+  assert.equal(await heldBack([old], days), false);
+  // The days stayed: so does the week, whatever key its stored row has.
+  const oldDays = days.map((row) => scaled(row, 1 / 20));
+  assert.equal(await heldBack([{ ...old, time: monday + 86_400_000 }], oldDays), true);
+  // Opening ten times too high is another basis, though the close agrees (FGL's November 2026).
+  assert.equal(await heldBack([week], [scaled(days[0]!, 1 / 10), ...days.slice(1)]), true);
+
+  assert.equal(await heldBack([old], []), true);
+  assert.equal(await heldBack([week], []), false);
+  assert.equal(await heldBack([], []), false);
 });
 
 test('candle conflict SQL permits revisions and promotions but rejects SIP downgrades', async () => {

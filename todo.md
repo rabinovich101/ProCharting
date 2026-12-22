@@ -24142,7 +24142,8 @@ self"). The owner approved the SUPN reset command in chat on 2026-12-21.
 - [x] `DATA_QUALITY_BASIS_PROBE_SPACING_MS` (6 s): probes of all stocks start at least that far
   apart; a stock passed over is probed at its next tail audit.
 - [x] Tests, docs and the compose setting for the spacing.
-- [ ] Merge and deploy the spacing; read the pace again.
+- [x] Merge and deploy the spacing; read the pace again (#831, deployed 2026-12-22 00:39Z; it
+  dropped 54% of the stocks audited that morning, see the entry below).
 
 ## Review
 - **SUPN (23:14Z).** `reused-ticker-series-reset.sql -v symbol=SUPN -v apply=1`: 4,623 candles
@@ -24190,3 +24191,100 @@ self"). The owner approved the SUPN reset command in chat on 2026-12-21.
   promotion lasts two. Whether a charted series should go ahead of census suspects is a lane
   question, not the probe's.
 - [ ] Drop SUPN's rows from `procharting_internal.reused_ticker_candles` when no longer wanted.
+
+# Stock history repair: a second provider before a rewrite, and no skipped stocks (2026-12-22)
+
+## Ask
+"Fix the repair", in answer to: change the automatic repair to check a second provider before it
+rewrites prices, stop it from skipping stocks, and restore FGL's correct prices.
+
+## Findings
+- **Alpaca's adjustments can be wrong, and nothing checked them.** The probe compared the stored close
+  with SIP's and restarted the walks, and the walks wrote SIP's rows. FGL matched TradingView (0.4589
+  on 2026-11-20) until 05:59Z on 2026-12-22. SIP then served 4.589 for that day: a 1:10 split on
+  2026-11-30 that did not happen. ENVX went from 2.97 to 2.564 the same way (a spin-off adjustment
+  without a price drop). FGL's issue closed at 09:21Z, because the lake then equalled SIP.
+- **FGL's weeks and months were wrong since 2026-12-01**, before the probe existed: settled weeks and
+  months are built from SIP's daily rows. So the check belongs where the rows are fetched, not only in
+  the probe. The ordinary history walk would also have written the false prices within days.
+- **Yahoo cannot simply decide.** Of the first 139 flagged stocks, Yahoo still served the old price
+  for CAN, EMBJ, GNS, ENLV, DFSC, COSM and FRGT, where the rewrite to SIP was right.
+- **The prices show who is wrong.** Where the providers part, the market moved once and the provider at
+  fault also jumps by the factor. Over 490 stored series: 284 such days, one side clearly smoother in
+  nine of ten. TradingView agreed with that side in 15 of 16 checks (AIIO, IXHL, FGL, ENVX, HR, FBIN,
+  FTV, GGB, CANG, ITUB: Yahoo; EMBJ, CAN, GNS, FRGT: SIP; COSM: neither from 2025-10-20 back; ADEA
+  matched neither provider).
+- **The spacing dropped stocks.** Since the 06:06Z restart 2,809 stocks were audited and 1,288 probed.
+  A queue in memory would lose its backlog at the daily reboot, so the probe became a pass of its own.
+- **The first version could still delete right prices.** A review of it replayed real stocks: IDWM, ALUR,
+  BFLR and AOMC would have lost 2,818 right days, because Yahoo's rows from after Alpaca stopped were
+  compared with Yahoo itself, or a gap of 814 days was read as one night. Two providers prove a price
+  only across a day both of them lived through.
+- **Never moving an unproven price freezes it.** After an ordinary later split, stocks with an unproven
+  stretch (HR, COSM, CBSH, SRXH) and stocks Yahoo does not hold (HKIT, AHT) kept a cliff that main would
+  have removed. The stored series is the witness left: the rows above are already on the new price.
+- **Alpaca restates a stock the evening before a split, its last day included** (FRGT and IMTE, found in a
+  second review). So Alpaca's own newest day never shows today's price. A day the lake lacks waits
+  until Yahoo's next open proves it, or until another day follows on a stock Yahoo says nothing about.
+
+## Checklist
+- [x] `sip-basis.ts`: which provider's daily prices hold, and since when.
+- [x] The fetch serves Yahoo's row where SIP is refused and marks what neither proves, for `1d`, `1w`
+  and `1M`, on the settled and the live path.
+- [x] The shared upsert: an unproven price replaces a stored one only where the stored series shows the
+  split, for every writer; an unproven week or month follows the lake's days.
+- [x] The candle audit: a stored SIP row on a refused basis is replaced by Yahoo's in one transaction.
+- [x] The probe: `stored_basis_disputed`; a pass over every stock with its position in
+  `data_quality_leases`; charted stocks on every other turn; an unanswered probe counts as failed.
+- [x] A restart made under the one-provider rule does not count (`BASIS_RULE_VERSION`), so the series
+  the old build rewrote wrongly are walked again without a write by hand.
+- [x] After the review of the first version (29 findings confirmed, one refuted): today's price from the
+  one session traded since; no verdict across a gap the provider itself jumps in; an 11:10 dividend is a
+  change of basis; traded days whose volume rounds to 0; weeks and months from the judged days; the
+  probe looks past an open dispute, draws traded days only and gives a walk a second restart.
+- [x] After the review of the second version (11 findings, one refuted): no unproven day enters the lake
+  against the stored ones; the writer judges the series as the batch would leave it, from the newest
+  proven day on; an unrepaired stock is walked weekly; the GitHub issue text fits every type.
+- [x] Health text, `/status` (`spacingMs`, `passSymbol`), docs, runbook, verify map.
+- [x] Tests, each part switched off once to see them fail; a local run of the real worker; the chart.
+- [ ] Merge, deploy, restore FGL, read production.
+
+## Review
+- **Code.** `findTrustedDailyBasis` walks both providers' rows back from today and stops trusting one
+  at the first changeover it does not cross clearly smoother. A window whose sessions agree with Yahoo
+  costs nothing more; otherwise both providers are asked for the days up to now, once per ten minutes
+  and stock. The tail lane no longer carries the probe.
+- **Tests.** With their databases on PostgreSQL 15: market-data 672 (670 pass, 2 skipped), data-quality
+  194 (178 pass, 16 skipped), observability 84. Each of 42 rules was broken on purpose; a test fails
+  every time.
+- **Local run, real worker, Yahoo live, Alpaca's production rows from a stand-in.** On a correct lake
+  the previous build left 16 of FGL's 437 and 26 of ENVX's 1,498 days on the right price; this one
+  changed none. On a copy of production's damaged rows it restored FGL (542 of 542 days) and ENVX
+  (1,498), and rewrote SNDK, ITA, ITUB, CAN and EMBJ to the right price. COSM: disputed. With the old
+  build's closed issue rows in place, as in production, this build restored FGL and ENVX, their weeks
+  and months included.
+- **Real stocks through the real audit.** IDWM, ALUR, BFLR, AOMC, ACH and EVFM keep every stored day; FGL,
+  ENVX, AIM, ITUB and SSBI are rewritten, SSBI on all 311 days before its stock dividend. Over 10,438
+  simulated faults, right prices replaced by wrong ones fell from 115 cases to 32, and those are market
+  moves of the factor's own size.
+- **A later split, day by day** (tail audit every morning and evening, then the walk) on 15 stocks with
+  unproven days: 11 move whole, HR after a second walk where the split is 3:2. AVZO, FIEE, GORO and AOMC
+  keep the days before a data gap of years and are reported. A split only Alpaca applies (1:10, 2:1,
+  10:1) moved no day of the nine tried.
+- **Requests.** In 100 random stocks 32 of 218 history windows and 9 of 95 live windows need the second
+  pair of requests.
+- **Restore rehearsed.** `reused-ticker-series-reset.sql -v symbol=FGL -v apply=1` and `backfill
+  --symbols=FGL --intervals=1d,1w,1M` on the local copy: 1,751 rows copied and deleted, 542 daily rows
+  from 2024-10-23 back, 114 weekly, 27 monthly; the 1,068 rows from before the listing are gone.
+- **Chart (Playwright, before and after on the same rows).** FGL's scale read 2,614 and then 343, SNDK's
+  2,537 and then 312.
+
+## Open items
+- [ ] Alpaca repeats a price without volume for days before a listing (FGL 1,068 days from
+  2020-07-27, BITI 479, DDC 835, AXG 784) and after a delisting (GPMT 1.75 while Yahoo trades at 0.80),
+  and these SIP rows outrank Yahoo's. TradingView has no such bars. 19 of 139 flagged stocks hold
+  rows from before Yahoo's first day.
+- [ ] Yahoo's rows before 2020-07-27 keep the old basis where Yahoo has not applied a split: the chart
+  steps there (EMBJ 4x, CAN 25x, CAPS 30x on 2025-03-06). No provider serves the right rows.
+- [ ] Intraday bars carry Alpaca's factor too. About 240 stocks have intraday series; none of the
+  stocks found wrong does.

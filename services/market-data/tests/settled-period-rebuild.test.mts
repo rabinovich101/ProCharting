@@ -352,6 +352,22 @@ test('a period holding a disputed session keeps its Yahoo bar', () => {
     ),
     [yahoo],
   );
+  // Unless SIP's price basis is refused for a session of it. The stored week was built from that
+  // one, and Yahoo's bar, which ranks below it, could never replace it.
+  const monday = days[0]!.time;
+  const [rebuilt] = rebuildSettledPeriodCandles(
+    [yahoo],
+    '1w',
+    daily(
+      days.map((day) => (day.time === monday ? { ...day, sourceProvider: 'yahoo' } : day)),
+      yahoo.time,
+      Date.parse('2023-01-30T00:00:00Z'),
+      { disputes, refusedSipTimes: new Set([monday]) },
+    ),
+    NOW,
+  );
+  assert.equal(rebuilt!.sourceProvider, 'alpaca_sip');
+  assert.equal(rebuilt!.close, 342.1);
 });
 
 test("a disagreement Yahoo's whole-cent quotes explain does not keep the period on Yahoo", () => {
@@ -446,6 +462,20 @@ const DHY_YAHOO_DAYS: Row[] = [
   ['2026-05-01T13:30:00Z', 1.78, 1.79, 1.76, 1.77, 1_036_100],
 ];
 const DHY_REBUILT_WEEK = bar(DHY_WEEK, [17.5, 17.9, 17.5, 17.7, 413_438], 'alpaca_sip');
+// The split itself, 2026-09-30. SIP's prices run on across it and Yahoo's rise tenfold, which is
+// what proves SIP's basis for the week above (sip-basis.ts).
+const DHY_SPLIT_SIP_DAYS: Row[] = [
+  ['2026-09-28', 16.2, 16.4, 16.1, 16.1, 94_970],
+  ['2026-09-29', 16.2, 16.6, 16.1, 16.1, 45_690],
+  ['2026-09-30', 16.67, 16.67, 15, 16, 429_300],
+  ['2026-10-01', 16, 16.05, 15.82, 16.05, 94_300],
+];
+const DHY_SPLIT_YAHOO_DAYS: Row[] = [
+  ['2026-09-28T13:30:00Z', 1.62, 1.64, 1.61, 1.61, 949_700],
+  ['2026-09-29T13:30:00Z', 1.62, 1.66, 1.61, 1.61, 456_900],
+  ['2026-09-30T13:30:00Z', 16.67, 16.67, 15, 16, 429_300],
+  ['2026-10-01T13:30:00Z', 16, 16.05, 15.82, 16.05, 94_300],
+];
 
 test('a disputed period whose Yahoo bar is on another price basis is rebuilt from SIP', () => {
   // The row DHY's 1w history audit stored on 2026-10-19: Yahoo's Friday-to-Thursday bucket of
@@ -880,8 +910,8 @@ test("a refetch moves DHY's disputed week of 2026-04-27 onto SIP's basis", async
     {
       now: '2026-10-19T12:00:00Z',
       yahooPeriods: [week],
-      yahooDays: DHY_YAHOO_DAYS,
-      sipDays: days,
+      yahooDays: [...DHY_YAHOO_DAYS, ...DHY_SPLIT_YAHOO_DAYS],
+      sipDays: [...days, ...DHY_SPLIT_SIP_DAYS],
       sipHalfHours,
     },
     async (requests) => {

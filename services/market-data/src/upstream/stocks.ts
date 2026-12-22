@@ -18,6 +18,13 @@ import {
   utcDayStart,
   type Interval,
 } from '../intervals.ts';
+import {
+  findTrustedDailyBasis,
+  isSamePriceBasis,
+  isTradedSession,
+  judgeSipSession,
+  type TrustedDailyBasis,
+} from './sip-basis.ts';
 
 // Caret prefixes are Yahoo indices and rate series (^GSPC, ^TNX); '=' carries the
 // forex and futures suffixes (EURUSD=X, GC=F, ZN=F). Kept deliberately
@@ -699,6 +706,12 @@ export interface StockCandleFetchResult {
   disputes?: SipDailyExtremeDispute[];
   /** Yahoo's daily rows for the range: the reference a settled SIP daily fetch was checked against. */
   referenceCandles?: SourcedCandle[];
+  /**
+   * Daily sessions whose SIP price basis was refused (sip-basis.ts): Yahoo's row is served, or none
+   * where Yahoo has none. Sessions neither provider proves are served as SIP sent them, each candle
+   * marked `isUnproven`.
+   */
+  refusedSipTimes?: ReadonlySet<number>;
   /**
    * Every key Yahoo's daily response listed, null placeholders included: the sessions it knows
    * of, which the parsed rows alone cannot show.
@@ -1395,6 +1408,124 @@ export const verifySipDailyCandles = async <T extends Candle>(
   return { ...resolved, degraded };
 };
 
+/** Sessions read before a window, so a changeover right after its first session shows. */
+const SIP_BASIS_LEAD_MS = 14 * DAY_MS;
+
+/** A charted series asks for the same sessions on every poll. */
+const SIP_BASIS_CACHE_MS = 10 * 60 * 1000;
+const SIP_BASIS_CACHE_LIMIT = 1_024;
+const sipBasisCache = new Map<string, { expiresAt: number; trusted: TrustedDailyBasis }>();
+
+/**
+ * The trusted basis of a daily window's SIP rows (sip-basis.ts). Where Yahoo confirms every session,
+ * there is nothing to judge. Otherwise the providers part after the window or too close to its start
+ * to tell, so both are asked for the sessions from before the window up to now.
+ *
+ * In a window that reaches now, the newest session needs no confirmation of its own: Alpaca restates
+ * it only with the ones before it, so those speak for it. Yahoo serves it hours late, and the nightly
+ * sweep would ask twice for every stock.
+ */
+const findWindowDailyBasis = async (
+  symbol: string,
+  startTime: number,
+  hasNewestSession: boolean,
+  sipCandles: readonly Candle[],
+  yahooCandles: readonly Candle[],
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<TrustedDailyBasis> => {
+  const yahooCloses = new Map(yahooCandles.map((candle) => [candle.time, candle.close]));
+  const newestTime = Math.max(...sipCandles.map((candle) => candle.time));
+  const isConfirmed =
+    sipCandles.some((candle) => yahooCloses.has(candle.time)) &&
+    sipCandles.every((candle) => {
+      const yahooClose = yahooCloses.get(candle.time);
+      return yahooClose === undefined
+        ? !isTradedSession(candle) || (hasNewestSession && candle.time === newestTime)
+        : isSamePriceBasis(candle.close, yahooClose);
+    });
+  if (isConfirmed) return { sipFrom: 0, yahooFrom: 0 };
+  const now = Date.now();
+  const start = Math.max(
+    utcDayStart(startTime) - SIP_BASIS_LEAD_MS,
+    ALPACA_DAILY_CANONICAL_HISTORY_START_MS,
+  );
+  // A provider that restates the older sessions meanwhile restates the window's first one.
+  const cacheKey = [symbol, start, sipCandles[0]?.close, yahooCandles[0]?.close].join(':');
+  const cached = sipBasisCache.get(cacheKey);
+  if (cached && cached.expiresAt > now) return cached.trusted;
+  const [sip, yahoo] = await Promise.all([
+    fetchAlpacaCandles(symbol, '1d', start, now, 10_000, timeoutMs, signal),
+    fetchYahooCandles(symbol, '1d', start, now, timeoutMs, signal),
+  ]);
+  const trusted = findTrustedDailyBasis(sip?.candles ?? [], yahoo.candles);
+  const oldest = sipBasisCache.keys().next();
+  if (sipBasisCache.size >= SIP_BASIS_CACHE_LIMIT && !oldest.done) {
+    sipBasisCache.delete(oldest.value);
+  }
+  sipBasisCache.set(cacheKey, { expiresAt: now + SIP_BASIS_CACHE_MS, trusted });
+  return trusted;
+};
+
+/** SIP rows no second provider could be asked about. */
+const markUnproven = (candles: readonly SourcedCandle[]): SourcedCandle[] =>
+  candles.map((candle) => ({ ...candle, isUnproven: true }));
+
+/** A window's settled SIP daily rows after the basis check and the extreme check. */
+interface VerifiedSipDailyWindow {
+  candles: SourcedCandle[];
+  disputes: SipDailyExtremeDispute[];
+  /** The sessions Yahoo's whole row stands for, whichever check SIP's failed. */
+  withheld: ReadonlySet<number>;
+  degraded: boolean;
+  refusedSipTimes: ReadonlySet<number>;
+}
+
+const verifySipDailyWindow = async (
+  symbol: string,
+  startTime: number,
+  hasNewestSession: boolean,
+  sip: AlpacaCandleFetchResult,
+  yahooCandles: readonly Candle[],
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<VerifiedSipDailyWindow> => {
+  const trusted = await findWindowDailyBasis(
+    symbol,
+    startTime,
+    hasNewestSession,
+    sip.candles,
+    yahooCandles,
+    timeoutMs,
+    signal,
+  );
+  const yahooByTime = new Map(yahooCandles.map((candle) => [candle.time, candle]));
+  const refusedSipTimes = new Set<number>();
+  const served = sip.candles.flatMap((candle): SourcedCandle[] => {
+    const yahoo = yahooByTime.get(candle.time);
+    const verdict = judgeSipSession(trusted, candle, yahoo);
+    if (verdict === 'sip') return [candle];
+    if (verdict === 'unproven') {
+      return [{ ...candle, isUnproven: true, ...(yahoo ? { isDisputed: true } : {}) }];
+    }
+    refusedSipTimes.add(candle.time);
+    return [];
+  });
+  const verified = await verifySipDailyCandles(
+    symbol,
+    served,
+    yahooCandles,
+    sip.settlementEnds,
+    timeoutMs,
+    signal,
+  );
+  return {
+    ...verified,
+    withheld: new Set([...verified.withheld, ...refusedSipTimes]),
+    refusedSipTimes,
+  };
+};
+
 // ---------------------------------------------------------------------------
 // Yahoo (credential-free fallback for everything)
 
@@ -1741,12 +1872,13 @@ const newYorkPeriodKey = (period: number): number => {
  *   - The providers adjust differently: every AMC week of 2020 closes 1.63 times its last SIP
  *     day, because SIP's history is adjusted for the 2022 APE distribution and Yahoo's is not.
  *
- * A period is rebuilt only when the daily response covers it whole, every daily bar in it is SIP,
- * and every session Yahoo's reference holds for it has a SIP bar. So these keep Yahoo's bar:
- * periods before 2020-07-27, whose daily rows are Yahoo's too; July 2020, which straddles the SIP
- * start; and a period with a session SIP has no bar for, whose Yahoo row the lake's 1D keeps (an
- * untraded day of a thin name, published by Yahoo as a flat zero-volume row). Without Yahoo's
- * reference nothing is rebuilt. The forming period stays Yahoo's.
+ * A period is rebuilt only when the daily response covers it whole, every daily bar in it is SIP or
+ * stands in for a SIP session on a refused basis (sip-basis.ts), and every session Yahoo's reference
+ * holds for it has a bar. So these keep Yahoo's bar: periods before 2020-07-27, whose daily rows are
+ * Yahoo's too; July 2020, which straddles the SIP start; and a period with a session SIP has no bar
+ * for, whose Yahoo row the lake's 1D keeps (an untraded day of a thin name, published by Yahoo as a
+ * flat zero-volume row). Without Yahoo's reference nothing is rebuilt. The forming period stays
+ * Yahoo's.
  *
  * A period holding a session where SIP and Yahoo disagree keeps Yahoo's bar too, whatever the
  * check's verdict. There the SIP day is the suspect one: NYSE's busted opening trades of
@@ -1764,7 +1896,8 @@ const newYorkPeriodKey = (period: number): number => {
  * Yahoo, which has not applied the split there, serves that week at 1.75-1.79. Its 04-30 is
  * disputed (SIP's 0.026 low, refuted and clamped to 17.6), so the 1.76 week used to stay beside
  * 17.6 dailies through every refetch. A week a split falls in is caught by its sessions, not its
- * close: Yahoo's DHY week of 2026-09-28 opens at 1.62 and closes at 16.07, as SIP does.
+ * close: Yahoo's DHY week of 2026-09-28 opens at 1.62 and closes at 16.07, as SIP does. A session on
+ * a refused basis counts as one: the days behind the bar are Yahoo's there, and right.
  *
  * A rebuilt bar is keyed at New York midnight of its first date and ranked as SIP, so a later
  * Yahoo response for that period cannot restore Yahoo's bar.
@@ -1774,7 +1907,12 @@ export const rebuildSettledPeriodCandles = (
   interval: '1w' | '1M',
   daily: Pick<
     StockCandleFetchResult,
-    'candles' | 'coverageStart' | 'coverageEnd' | 'disputes' | 'referenceCandles'
+    | 'candles'
+    | 'coverageStart'
+    | 'coverageEnd'
+    | 'disputes'
+    | 'referenceCandles'
+    | 'refusedSipTimes'
   >,
   now: number,
 ): SourcedCandle[] => {
@@ -1804,11 +1942,14 @@ export const rebuildSettledPeriodCandles = (
       day.close,
     ]),
   );
+  const isRefused = (day: Candle): boolean => daily.refusedSipTimes?.has(day.time) ?? false;
   const offBasisPeriods = new Set(
     daily.candles
       .filter((day) => {
         const yahooClose = yahooCloses.get(exchangeDayStart(day.time, NEW_YORK_TIME_ZONE));
-        return yahooClose !== undefined && !sharesPriceBasis(day.close, yahooClose);
+        return (
+          isRefused(day) || (yahooClose !== undefined && !sharesPriceBasis(day.close, yahooClose))
+        );
       })
       .map((day) => newYorkPeriodOf(day.time, interval)),
   );
@@ -1829,7 +1970,7 @@ export const rebuildSettledPeriodCandles = (
       (disputedPeriods.has(period) &&
         !offBasisPeriods.has(period) &&
         sharesPriceBasis(days[days.length - 1].close, candle.close)) ||
-      days.some((day) => day.sourceProvider !== 'alpaca_sip')
+      days.some((day) => day.sourceProvider !== 'alpaca_sip' && !isRefused(day))
     ) {
       return candle;
     }
@@ -1841,6 +1982,7 @@ export const rebuildSettledPeriodCandles = (
       close: days[days.length - 1].close,
       volume: days.reduce((sum, day) => sum + day.volume, 0),
       sourceProvider: 'alpaca_sip',
+      ...(days.some((day) => day.isUnproven) ? { isUnproven: true } : {}),
     };
   });
 };
@@ -1888,7 +2030,7 @@ const rebuildSettledPeriodsFromSip = async (
   budgetMs: number,
   signal?: AbortSignal,
   validationOptions: ValidateCandleOptions = {},
-): Promise<{ candles: SourcedCandle[]; degraded: boolean } | null> => {
+): Promise<Pick<StockCandleFetchResult, 'candles' | 'degraded'> | null> => {
   if (timeZone !== NEW_YORK_TIME_ZONE || !hasAlpacaIntradayAccess(symbol, '1d')) return null;
   const formingPeriod = newYorkPeriodOf(now, interval);
   const settled = candles
@@ -2831,6 +2973,7 @@ export const fetchStockCandlesForPersistence = async (
     // Settled SIP daily rows pass unchecked here; the upsert keeps any row a check clamped.
     return {
       ...alpacaResult!,
+      ...(interval === '1d' ? { candles: markUnproven(alpacaResult?.candles ?? []) } : {}),
       degraded: alpacaResult!.degraded || providerLegRejected,
     };
   }
@@ -2840,20 +2983,22 @@ export const fetchStockCandlesForPersistence = async (
       degraded: yahooResult.degraded || providerLegRejected,
     };
   }
-  let verified: Awaited<ReturnType<typeof verifySipDailyCandles<SourcedCandle>>> | null = null;
+  let verified: VerifiedSipDailyWindow | null = null;
   if (interval === '1d') {
     try {
-      verified = await verifySipDailyCandles(
+      verified = await verifySipDailyWindow(
         symbol,
-        alpacaResult.candles,
+        startTime,
+        true,
+        alpacaResult,
         yahooResult.candles,
-        alpacaResult.settlementEnds,
         timeoutMs,
         signal,
       );
     } catch {
-      // The shared live deadline stopped the check after Yahoo completed. Keep Yahoo's rows,
-      // forming bar included; the settled SIP rows wait for a poll that can check them.
+      // The shared live deadline stopped a check after Yahoo completed, or the sessions the basis
+      // check needs could not be read. Keep Yahoo's rows, forming bar included; the settled SIP
+      // rows wait for a poll that can check them.
       return { ...yahooResult, degraded: true };
     }
   }
@@ -2879,7 +3024,7 @@ export const fetchStockCandlesForPersistence = async (
       alpacaResult.degraded ||
       providerLegRejected ||
       (verified?.degraded ?? false),
-    ...(verified ? { disputes: verified.disputes } : {}),
+    ...(verified ? { disputes: verified.disputes, refusedSipTimes: verified.refusedSipTimes } : {}),
   };
 };
 
@@ -2941,21 +3086,27 @@ export const fetchStockCandlesWithProvider = async (
       if (alpacaResult !== null && alpacaResult.candles.length > 0) {
         if (!yahooReference) return alpacaResult;
         let yahooResult: StockCandleFetchResult;
+        let verified: VerifiedSipDailyWindow;
         try {
           yahooResult = await yahooReference;
+          verified = await verifySipDailyWindow(
+            symbol,
+            startTime,
+            false,
+            alpacaResult,
+            yahooResult.candles,
+            timeoutMs,
+            signal,
+          );
         } catch {
           signal?.throwIfAborted();
           // The settled rows still serve, unchecked; the upsert keeps any row a check clamped.
-          return { ...alpacaResult, degraded: true };
+          return {
+            ...alpacaResult,
+            candles: markUnproven(alpacaResult.candles),
+            degraded: true,
+          };
         }
-        const verified = await verifySipDailyCandles(
-          symbol,
-          alpacaResult.candles,
-          yahooResult.candles,
-          alpacaResult.settlementEnds,
-          timeoutMs,
-          signal,
-        );
         const withPrefix =
           startTime < ALPACA_DAILY_CANONICAL_HISTORY_START_MS &&
           alpacaResult.candles.length < safeLimit;
@@ -2963,7 +3114,7 @@ export const fetchStockCandlesWithProvider = async (
           yahooResult.firstTradeTime === undefined
             ? {}
             : { firstTradeTime: yahooResult.firstTradeTime };
-        // A session whose check failed keeps Yahoo's whole row, as it does in the live merge.
+        // A session that failed a check keeps Yahoo's whole row, as it does in the live merge.
         const yahooRows = withPrefix
           ? yahooResult.candles
           : yahooResult.candles.filter((candle) => verified.withheld.has(candle.time));
@@ -2984,6 +3135,7 @@ export const fetchStockCandlesWithProvider = async (
               : alpacaResult.coverageEnd,
             degraded: alpacaResult.degraded || verified.degraded,
             disputes: verified.disputes,
+            refusedSipTimes: verified.refusedSipTimes,
             referenceCandles: yahooResult.candles,
             ...firstTrade,
           };
@@ -3010,6 +3162,7 @@ export const fetchStockCandlesWithProvider = async (
             : alpacaResult.coverageEnd,
           degraded: yahooResult.degraded || alpacaResult.degraded || verified.degraded,
           disputes: verified.disputes,
+          refusedSipTimes: verified.refusedSipTimes,
           referenceCandles: yahooResult.candles,
           ...firstTrade,
         };
@@ -3073,4 +3226,7 @@ export const fetchStockCandles = async (
       signal,
       validationOptions,
     )
-  ).candles.map(({ sourceProvider: _sourceProvider, ...candle }) => candle);
+  ).candles.map(
+    ({ sourceProvider: _source, isUnproven: _isUnproven, isDisputed: _isDisputed, ...candle }) =>
+      candle,
+  );

@@ -1,0 +1,461 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  fetchStockCandlesForPersistence,
+  fetchStockCandlesWithProvider,
+} from '../src/upstream/stocks.ts';
+
+type Ohlcv = [open: number, high: number, low: number, close: number, volume: number];
+/** New York date, SIP's daily bar, Yahoo's; null where the provider has no row. */
+type SessionRow = [date: string, sip: Ohlcv | null, yahoo: Ohlcv | null];
+
+// FGL as Alpaca (`adjustment=split,spin-off`) and Yahoo served it on 2026-12-22. TradingView agrees
+// with Yahoo: there was no 1:10 split on 2026-11-30.
+const FGL: SessionRow[] = [
+  ['2026-11-16', [9.71, 14.9, 7.1, 10.2, 1778429], [0.971, 1.49, 0.71, 1.02, 17784200]],
+  ['2026-11-17', [7.855, 8.1, 5, 7.187, 61386], [0.786, 0.81, 0.5, 0.719, 613900]],
+  ['2026-11-18', [6, 6.8, 5.102, 6.4, 51365], [0.6, 0.68, 0.51, 0.64, 510400]],
+  ['2026-11-19', [6.104, 6.488, 5.593, 6.055, 20497], [0.61, 0.649, 0.559, 0.606, 201400]],
+  ['2026-11-20', [5.553, 5.842, 3.3, 4.589, 24779], [0.555, 0.584, 0.33, 0.459, 247800]],
+  ['2026-11-23', [4.8, 4.966, 4.301, 4.401, 10097], [0.48, 0.497, 0.43, 0.44, 97300]],
+  ['2026-11-24', [6.604, 7.471, 5.733, 6.3, 10374148], [0.66, 0.747, 0.573, 0.63, 103741400]],
+  ['2026-11-25', [6.218, 6.999, 6.023, 6.999, 154926], [0.622, 0.7, 0.602, 0.7, 1549300]],
+  ['2026-11-27', [6.506, 6.8, 6.5, 6.799, 27305], [0.651, 0.68, 0.65, 0.68, 273100]],
+  ['2026-11-30', [0.6762, 0.6777, 0.5, 0.5401, 253029], [0.676, 0.678, 0.5, 0.54, 248300]],
+  ['2026-12-01', [0.5374, 0.5481, 0.5, 0.5481, 140017], [0.537, 0.548, 0.5, 0.548, 138000]],
+  ['2026-12-02', [0.5294, 0.5498, 0.5113, 0.5255, 3442399], [0.529, 0.55, 0.511, 0.526, 3442400]],
+  ['2026-12-03', [1.05, 1.47, 0.9219, 1.17, 175414121], [1.05, 1.47, 0.922, 1.17, 175413600]],
+  ['2026-12-04', [0.85, 2.16, 0.73, 1.93, 12842842], [0.85, 2.16, 0.73, 1.93, 12842700]],
+];
+const FGL_WEEKS: [string, ...Ohlcv][] = [
+  ['2026-11-16T05:00:00Z', 0.971, 1.49, 0.33, 0.459, 19357700],
+  ['2026-11-23T05:00:00Z', 0.48, 0.747, 0.43, 0.68, 105661100],
+  ['2026-11-30T05:00:00Z', 0.676, 2.16, 0.5, 1.93, 192085000],
+];
+// CAN: Yahoo had not applied the 1:25 split of 2026-12-04 to its older rows.
+const CAN: SessionRow[] = [
+  ['2026-11-25', [2.998, 3.15, 2.95, 3.118, 100], [0.12, 0.126, 0.118, 0.125, 2500]],
+  ['2026-11-27', [3.25, 3.404, 3.025, 3.23, 100], [0.13, 0.136, 0.121, 0.129, 2500]],
+  ['2026-11-30', [3.205, 3.225, 3, 3.065, 100], [0.128, 0.129, 0.12, 0.123, 2500]],
+  ['2026-12-01', [3.023, 3.375, 3.02, 3.265, 100], [0.121, 0.135, 0.121, 0.131, 2500]],
+  ['2026-12-02', [3.17, 3.325, 3.06, 3.218, 100], null],
+  ['2026-12-03', [2.8, 3.035, 2.8, 2.89, 100], null],
+  ['2026-12-04', [2.55, 3.59, 1.9, 2.54, 100], [2.55, 3.59, 1.9, 2.54, 100]],
+  ['2026-12-07', [2.3, 2.4, 1.7, 1.95, 100], [2.3, 2.4, 1.7, 1.95, 100]],
+];
+
+const at = (date: string): number => Date.parse(`${date}T14:30:00Z`);
+
+/**
+ * Answers the calendar, SIP daily and Yahoo daily and weekly requests with the rows of their
+ * range, and fails the requests `refuse` names.
+ */
+const withProviders = async (
+  scenario: {
+    now: string;
+    sessions: readonly SessionRow[];
+    weeks?: readonly [string, ...Ohlcv][];
+    refuse?: (url: URL) => boolean;
+  },
+  run: (requests: URL[]) => Promise<void>,
+): Promise<void> => {
+  const original = {
+    fetch: globalThis.fetch,
+    now: Date.now,
+    key: process.env.ALPACA_API_KEY,
+    secret: process.env.ALPACA_SECRET_KEY,
+  };
+  process.env.ALPACA_API_KEY = 'test-key';
+  process.env.ALPACA_SECRET_KEY = 'test-secret';
+  const now = Date.parse(scenario.now);
+  Date.now = () => now;
+  const requests: URL[] = [];
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+  globalThis.fetch = (async (input) => {
+    const url = new URL(String(input));
+    requests.push(url);
+    if (scenario.refuse?.(url)) return json({ message: 'unavailable' }, 503);
+    if (url.hostname === 'api.alpaca.markets') {
+      return json(scenario.sessions.map(([date]) => ({ date, open: '09:30', close: '16:00' })));
+    }
+    if (url.hostname === 'data.alpaca.markets') {
+      assert.equal(url.searchParams.get('timeframe'), '1Day');
+      const [start, end] = ['start', 'end'].map((name) => Date.parse(url.searchParams.get(name)!));
+      const bars = scenario.sessions.flatMap(([date, sip]) => {
+        const time = `${date}T05:00:00Z`;
+        if (!sip || Date.parse(time) < start || Date.parse(time) > end) return [];
+        const [o, h, l, c, v] = sip;
+        return [{ t: time, o, h, l, c, v }];
+      });
+      return json({ bars, next_page_token: null });
+    }
+    const [from, to] = ['period1', 'period2'].map(
+      (name) => Number(url.searchParams.get(name)) * 1000,
+    );
+    const rows = (
+      url.searchParams.get('interval') === '1wk'
+        ? (scenario.weeks ?? []).map(([time, ...values]) => ({ time: Date.parse(time), values }))
+        : scenario.sessions.flatMap(([date, , yahoo]) =>
+            yahoo ? [{ time: at(date), values: yahoo }] : [],
+          )
+    ).filter(({ time }) => time >= from && time <= to);
+    const column = (index: number) => rows.map(({ values }) => values[index]);
+    return json({
+      chart: {
+        result: [
+          {
+            meta: { exchangeTimezoneName: 'America/New_York' },
+            timestamp: rows.map(({ time }) => time / 1000),
+            indicators: {
+              quote: [
+                {
+                  open: column(0),
+                  high: column(1),
+                  low: column(2),
+                  close: column(3),
+                  volume: column(4),
+                },
+              ],
+            },
+          },
+        ],
+        error: null,
+      },
+    });
+  }) as typeof fetch;
+  try {
+    await run(requests);
+  } finally {
+    globalThis.fetch = original.fetch;
+    Date.now = original.now;
+    if (original.key === undefined) delete process.env.ALPACA_API_KEY;
+    else process.env.ALPACA_API_KEY = original.key;
+    if (original.secret === undefined) delete process.env.ALPACA_SECRET_KEY;
+    else process.env.ALPACA_SECRET_KEY = original.secret;
+  }
+};
+
+/** Daily bars requests to SIP and to Yahoo. */
+const dailyRequests = (requests: readonly URL[]): { sip: number; yahoo: number } => ({
+  sip: requests.filter((url) => url.hostname === 'data.alpaca.markets').length,
+  yahoo: requests.filter((url) => url.searchParams.get('interval') === '1d').length,
+});
+/** One settled session, the way the stored-basis probe asks for it. */
+const fetchSession = (symbol: string, date: string) =>
+  fetchStockCandlesForPersistence(symbol, '1d', at(date), at(date), 10_000, 5_000);
+const brief = (candles: readonly { time: number; close: number; sourceProvider?: string }[]) =>
+  candles.map(({ time, close, sourceProvider }) => [
+    new Date(time).toISOString().slice(0, 10),
+    close,
+    sourceProvider,
+  ]);
+
+test('one session before a split SIP invented is served from Yahoo', async () => {
+  await withProviders({ now: '2026-12-22T09:00:00Z', sessions: FGL }, async (requests) => {
+    const result = await fetchSession('FGLA', '2026-11-20');
+    assert.deepEqual(brief(result.candles), [['2026-11-20', 0.459, 'yahoo']]);
+    assert.deepEqual([...result.refusedSipTimes!], [at('2026-11-20')]);
+    assert.equal(result.degraded, false);
+    // The session, then everything from two weeks before it: the changeover is after the window.
+    assert.deepEqual(dailyRequests(requests), { sip: 2, yahoo: 2 });
+    // Asked again within minutes, as a charted series is, the second pair is not repeated.
+    await fetchSession('FGLA', '2026-11-20');
+    assert.deepEqual(dailyRequests(requests), { sip: 3, yahoo: 3 });
+  });
+});
+
+test('one session before a split only Yahoo misses is served from SIP', async () => {
+  await withProviders({ now: '2026-12-22T09:00:00Z', sessions: CAN }, async () => {
+    const result = await fetchSession('CAN', '2026-11-27');
+    assert.deepEqual(brief(result.candles), [['2026-11-27', 3.23, 'alpaca_sip']]);
+    assert.equal(result.candles[0]!.isUnproven, undefined);
+    assert.equal(result.refusedSipTimes!.size, 0);
+  });
+});
+
+test('sessions both providers agree on cost no second request', async () => {
+  await withProviders({ now: '2026-12-22T09:00:00Z', sessions: FGL }, async (requests) => {
+    const result = await fetchSession('FGLB', '2026-12-02');
+    assert.deepEqual(brief(result.candles), [['2026-12-02', 0.5255, 'alpaca_sip']]);
+    assert.deepEqual(dailyRequests(requests), { sip: 1, yahoo: 1 });
+  });
+});
+
+test('the newest session Yahoo serves hours late costs no second request', async () => {
+  // The nightly sweep asks for a day or two of every stock around 00:00Z, before Yahoo has the day.
+  const sessions = FGL.map(
+    ([date, sip, yahoo]): SessionRow => [date, sip, date === '2026-12-04' ? null : yahoo],
+  );
+  const now = Date.parse('2026-12-05T01:00:00Z');
+  await withProviders({ now: '2026-12-05T01:00:00Z', sessions }, async (requests) => {
+    // The day before it agrees, and speaks for it. A window of the newest session alone, as for a
+    // stock that did not trade the day before, asks for the older ones.
+    for (const [date, pairs] of [
+      ['2026-12-03', 1],
+      ['2026-12-04', 2],
+    ] as const) {
+      const before = dailyRequests(requests);
+      const result = await fetchStockCandlesForPersistence(
+        'FGLJ',
+        '1d',
+        at(date),
+        now,
+        10_000,
+        5_000,
+      );
+      const newest = result.candles.at(-1)!;
+      assert.deepEqual(brief([newest]), [['2026-12-04', 1.93, 'alpaca_sip']]);
+      assert.equal(newest.isUnproven, undefined);
+      const after = dailyRequests(requests);
+      assert.deepEqual([after.sip - before.sip, after.yahoo - before.yahoo], [pairs, pairs]);
+    }
+  });
+  // Only the newest one: a changeover can hide behind an older session Yahoo lacks.
+  const withHole = sessions.map(
+    ([date, sip, yahoo]): SessionRow => [date, sip, date === '2026-12-01' ? null : yahoo],
+  );
+  await withProviders({ now: '2026-12-05T01:00:00Z', sessions: withHole }, async (requests) => {
+    await fetchStockCandlesForPersistence('FGLO', '1d', at('2026-12-01'), now, 10_000, 5_000);
+    assert.deepEqual(dailyRequests(requests), { sip: 2, yahoo: 2 });
+  });
+});
+
+test('the evening before a split only Alpaca lists, its newest session is unproven', async () => {
+  // Alpaca has restated every session up to 2026-12-04 for a 1:10 split on 12-07. Yahoo has dropped
+  // 12-04 for the night, so Alpaca alone has that day.
+  const sessions = FGL.filter(([date]) => date >= '2026-11-30').map(
+    ([date, sip, yahoo]): SessionRow => {
+      const [open, high, low, close, volume] = sip!;
+      return [
+        date,
+        [open * 10, high * 10, low * 10, close * 10, volume / 10],
+        date === '2026-12-04' ? null : yahoo,
+      ];
+    },
+  );
+  await withProviders({ now: '2026-12-05T01:00:00Z', sessions }, async () => {
+    for (const date of ['2026-12-04', '2026-11-30']) {
+      const { candles } = await fetchStockCandlesForPersistence(
+        'FGLN',
+        '1d',
+        at(date),
+        Date.now(),
+        10_000,
+        5_000,
+      );
+      assert.ok(candles.length > 0 && candles.every((candle) => candle.isUnproven), date);
+    }
+  });
+});
+
+test('a newest session no other one of its window speaks for is checked', async () => {
+  // SIP restated a day no trade has followed on SIP, for a split that did not happen. Yahoo lacks
+  // that day and has the next one.
+  const sessions: SessionRow[] = [
+    ['2026-12-01', [51, 51.5, 50, 51.2, 100], [5.1, 5.15, 5, 5.12, 1000]],
+    ['2026-12-02', [51, 51.5, 50, 51.1, 100], [5.1, 5.15, 5, 5.11, 1000]],
+    ['2026-12-03', [51, 51.5, 50, 51.3, 100], [5.1, 5.15, 5, 5.13, 1000]],
+    ['2026-12-14', [51, 51.5, 50, 51, 100], null],
+    ['2026-12-18', null, [5.1, 5.15, 5, 5.1, 1000]],
+  ];
+  const now = Date.parse('2026-12-22T09:00:00Z');
+  await withProviders({ now: '2026-12-22T09:00:00Z', sessions }, async (requests) => {
+    const live = await fetchStockCandlesForPersistence(
+      'FGLK',
+      '1d',
+      now - 9 * 86_400_000,
+      now,
+      10_000,
+      5_000,
+    );
+    assert.deepEqual(
+      live.candles.map(({ time, close, isUnproven }) => [time, close, isUnproven ?? false]),
+      [
+        [at('2026-12-14'), 51, true],
+        [at('2026-12-18'), 5.1, false],
+      ],
+    );
+    assert.deepEqual(dailyRequests(requests), { sip: 2, yahoo: 2 });
+    // Yahoo contradicts the older days and says nothing about 12-14.
+    const older = await fetchSession('FGLK', '2026-12-02');
+    assert.equal(older.candles[0]!.isDisputed, true);
+    assert.equal(live.candles[0]!.isDisputed, undefined);
+  });
+});
+
+test('a restatement within minutes of a kept verdict is judged again', async () => {
+  // Yahoo lacks one day, so the window needs the second pair of requests, and the verdict is kept
+  // for the next polls.
+  const right = FGL.map(([date, sip, yahoo]): SessionRow => {
+    const factor = date < '2026-11-30' ? 10 : 1;
+    const [open, high, low, close, volume] = sip!;
+    const row: Ohlcv = [open / factor, high / factor, low / factor, close / factor, volume];
+    return [date, row, date === '2026-12-02' ? null : yahoo];
+  });
+  const restated = right.map(([date, , yahoo], index): SessionRow => [date, FGL[index][1], yahoo]);
+  const window = [at('2026-11-23'), at('2026-12-03')] as const;
+  const read = () => fetchStockCandlesForPersistence('FGLL', '1d', ...window, 10_000, 5_000);
+  await withProviders({ now: '2026-12-04T12:00:00Z', sessions: right }, async (requests) => {
+    assert.equal((await read()).refusedSipTimes!.size, 0);
+    await read();
+    assert.deepEqual(dailyRequests(requests), { sip: 3, yahoo: 3 });
+  });
+  await withProviders({ now: '2026-12-04T12:01:00Z', sessions: restated }, async () => {
+    const result = await read();
+    assert.deepEqual(
+      [...result.refusedSipTimes!],
+      ['2026-11-23', '2026-11-24', '2026-11-25', '2026-11-27'].map(at),
+    );
+  });
+});
+
+test("a session only SIP serves on a refused basis is left out, and Yahoo's later rows refuse it", async () => {
+  // Alpaca also repeats a price without volume for FGL's days before its listing.
+  const sessions: SessionRow[] = [['2026-11-13', [96, 96, 96, 96, 0], null], ...FGL];
+  await withProviders({ now: '2026-12-22T09:00:00Z', sessions }, async () => {
+    const result = await fetchSession('FGLC', '2026-11-13');
+    assert.deepEqual(result.candles, []);
+    assert.deepEqual([...result.refusedSipTimes!], [at('2026-11-13')]);
+  });
+});
+
+test('SIP rows no second provider could be asked about are marked unproven', async () => {
+  const isYahoo = (url: URL) => url.hostname === 'query2.finance.yahoo.com';
+  await withProviders({ now: '2026-12-22T09:00:00Z', sessions: FGL, refuse: isYahoo }, async () => {
+    const result = await fetchSession('FGLD', '2026-11-20');
+    assert.deepEqual(brief(result.candles), [['2026-11-20', 4.589, 'alpaca_sip']]);
+    assert.equal(result.candles[0]!.isUnproven, true);
+    assert.equal(result.degraded, true);
+    const live = await fetchStockCandlesForPersistence(
+      'FGLD',
+      '1d',
+      at('2026-12-01'),
+      Date.now(),
+      10_000,
+      5_000,
+    );
+    assert.ok(live.candles.length > 0 && live.candles.every((candle) => candle.isUnproven));
+  });
+  // Yahoo answered the session, and then the sessions up to now could not be read.
+  let yahooAnswers = 0;
+  await withProviders(
+    {
+      now: '2026-12-22T09:00:00Z',
+      sessions: FGL,
+      refuse: (url) => isYahoo(url) && (yahooAnswers += 1) > 1,
+    },
+    async () => {
+      const result = await fetchSession('FGLE', '2026-11-20');
+      assert.equal(result.candles[0]!.isUnproven, true);
+      assert.equal(result.degraded, true);
+    },
+  );
+  // Yahoo answers, and has no row at all: a whole answer, and no second opinion.
+  const sipOnly = FGL.map(([date, sip]): SessionRow => [date, sip, null]);
+  await withProviders({ now: '2026-12-22T09:00:00Z', sessions: sipOnly }, async () => {
+    const result = await fetchSession('FGLH', '2026-11-20');
+    assert.deepEqual(brief(result.candles), [['2026-11-20', 4.589, 'alpaca_sip']]);
+    assert.equal(result.candles[0]!.isUnproven, true);
+    assert.equal(result.degraded, false);
+  });
+  // The same in a window that reaches now: Yahoo may lack the newest session alone.
+  await withProviders({ now: '2026-12-05T12:00:00Z', sessions: sipOnly }, async () => {
+    const live = await fetchStockCandlesForPersistence(
+      'FGLM',
+      '1d',
+      at('2026-11-27'),
+      Date.now(),
+      10_000,
+      5_000,
+    );
+    assert.equal(live.candles.length, 6);
+    assert.ok(live.candles.every((candle) => candle.isUnproven));
+  });
+});
+
+test("the live tail keeps Yahoo's row for a refused session its window alone could not judge", async () => {
+  // Eight days back from 2026-12-05 there is one session before the changeover.
+  const now = Date.parse('2026-12-05T12:00:00Z');
+  await withProviders({ now: '2026-12-05T12:00:00Z', sessions: FGL }, async () => {
+    const result = await fetchStockCandlesForPersistence(
+      'FGLF',
+      '1d',
+      now - 8 * 86_400_000,
+      now,
+      10_000,
+      5_000,
+    );
+    assert.deepEqual(brief(result.candles), [
+      ['2026-11-27', 0.68, 'yahoo'],
+      ['2026-11-30', 0.5401, 'alpaca_sip'],
+      ['2026-12-01', 0.5481, 'alpaca_sip'],
+      ['2026-12-02', 0.5255, 'alpaca_sip'],
+      ['2026-12-03', 1.17, 'alpaca_sip'],
+      ['2026-12-04', 1.93, 'alpaca_sip'],
+    ]);
+    assert.deepEqual([...result.refusedSipTimes!], [at('2026-11-27')]);
+    assert.equal(result.degraded, false);
+  });
+});
+
+test("a settled week with refused sessions is built from Yahoo's days, not from Yahoo's week", async () => {
+  // Yahoo's weekly bar can open at a price its own days do not have (XLE's week of 2024-09-02, at
+  // twice the price after a later split).
+  const weeks = FGL_WEEKS.map(([time, open, ...rest]): [string, ...Ohlcv] => [
+    time,
+    open * 2,
+    ...rest,
+  ]);
+  await withProviders({ now: '2026-12-08T12:00:00Z', sessions: FGL, weeks }, async () => {
+    const result = await fetchStockCandlesWithProvider(
+      'FGLG',
+      '1w',
+      Date.parse('2026-11-16T05:00:00Z'),
+      Date.parse('2026-11-30T05:00:00Z'),
+      10,
+      8_000,
+    );
+    // Ranked as SIP, so they replace the stored weeks built from SIP's false days.
+    const week = (date: string, open: number, high: number, low: number, close: number) => ({
+      time: Date.parse(`${date}T05:00:00Z`),
+      open,
+      high,
+      low,
+      close,
+      sourceProvider: 'alpaca_sip',
+    });
+    assert.deepEqual(
+      result.candles.map(({ volume: _volume, ...candle }) => candle),
+      [
+        week('2026-11-16', 0.971, 1.49, 0.33, 0.459),
+        week('2026-11-23', 0.48, 0.747, 0.43, 0.68),
+        week('2026-11-30', 0.6762, 2.16, 0.5, 1.93),
+      ],
+    );
+    assert.equal(result.refusedSipTimes, undefined);
+    assert.equal(result.degraded, false);
+  });
+});
+
+test('a settled week with an unproven day is unproven', async () => {
+  // SIP's false split and one of Yahoo's on the same stock: before the later of them nothing holds.
+  const sessions = FGL.map(([date, sip, yahoo]): SessionRow => {
+    if (date >= '2026-11-25') return [date, sip, yahoo];
+    const [open, high, low, close, volume] = yahoo!;
+    return [date, sip, [open / 4, high / 4, low / 4, close / 4, volume * 4]];
+  });
+  await withProviders({ now: '2026-12-08T12:00:00Z', sessions, weeks: FGL_WEEKS }, async () => {
+    const result = await fetchStockCandlesWithProvider(
+      'FGLI',
+      '1w',
+      Date.parse('2026-11-16T05:00:00Z'),
+      Date.parse('2026-11-30T05:00:00Z'),
+      10,
+      8_000,
+    );
+    assert.deepEqual(
+      result.candles.map((candle) => candle.isUnproven ?? false),
+      [true, true, false],
+    );
+  });
+});

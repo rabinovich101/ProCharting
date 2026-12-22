@@ -4,7 +4,12 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import { config } from '../src/config.ts';
 import { createQualityServer } from '../src/server.ts';
-import { STORED_BASIS_MISMATCH, STORED_BASIS_UNREPAIRED } from '../src/stored-basis.ts';
+import {
+  BASIS_RULE_VERSION,
+  STORED_BASIS_DISPUTED,
+  STORED_BASIS_MISMATCH,
+  STORED_BASIS_UNREPAIRED,
+} from '../src/stored-basis.ts';
 import type { AuditJob, AuditOutcome, WorkerState } from '../src/types.ts';
 import { QualityWorker } from '../src/worker.ts';
 
@@ -59,21 +64,36 @@ interface IssueRow {
   status: 'open' | 'resolved';
   kind: string;
   details: Record<string, unknown>;
+  /** The recorded sessions the lake still stores. */
+  sessions: number[];
   walk_cursor: number | null;
   walk_checked_at: string | null;
   walk_status: string | null;
 }
 
+/** The lease row of the pass, kept across workers as the database keeps it. */
+interface PassLease {
+  cursor: string | null;
+  lockedUntil: number;
+}
+
 /**
- * A worker over an in-memory database: `jobs` are claimed once each, `sessions` is what the
- * session pick returns, and `answers` is the aimed audit's outcome per session.
+ * A worker over an in-memory database: `stocks` is every audited daily stock series, `charted` the
+ * ones a chart is asking for, `sessions` what the session pick returns, and `answers` the aimed
+ * audit's outcome per session.
  */
 const fixture = (
   options: {
+    stocks?: string[];
+    charted?: string[];
+    lease?: PassLease;
     jobs?: AuditJob[];
     sessions?: number[];
     answers?: Record<number, AuditOutcome>;
-    tail?: AuditOutcome;
+    /** Holds every aimed audit until the worker stops. */
+    hangs?: boolean;
+    /** Stocks no provider answers for. */
+    failing?: string[];
     issue?: IssueRow;
     /** The history jobs the rebase restarts; the daily walk by default. */
     restarted?: { venue: string; interval: string }[];
@@ -89,17 +109,40 @@ const fixture = (
     failed: 0,
     stopping: false,
   };
+  const stocks = [...(options.stocks ?? [])].sort();
+  const charted = options.charted ?? [];
+  const lease = options.lease ?? { cursor: null, lockedUntil: 0 };
   let pendingJobs = [...(options.jobs ?? [])];
   let pickFails = options.pickFails ?? false;
   const picks: unknown[][] = [];
+  const probed: string[] = [];
   const rebases: unknown[][] = [];
   const saved: { key: string; kind: string; status: string; details: Record<string, unknown> }[] =
     [];
   const resolved: string[] = [];
   const completedJobs: string[] = [];
-  const stateReads: string[] = [];
   const db = {
     async query(sql: string, params: unknown[] = []) {
+      if (sql.includes('insert into public.data_quality_leases') && params[0] === 'stored-basis') {
+        if (lease.lockedUntil > Date.now()) return { rows: [], rowCount: 0 };
+        lease.lockedUntil = Date.now() + Number(params[1]);
+        return { rows: [{}], rowCount: 1 };
+      }
+      if (sql.includes('select cursor from public.data_quality_leases')) {
+        return { rows: [{ cursor: lease.cursor }], rowCount: 1 };
+      }
+      if (sql.includes('update public.data_quality_leases set cursor')) {
+        assert.equal(params[0], 'stored-basis');
+        lease.cursor = params[1] as string | null;
+        return { rows: [], rowCount: 1 };
+      }
+      if (sql.includes('from public.market_fetch_windows')) {
+        return { rows: charted.map((symbol) => ({ symbol })), rowCount: charted.length };
+      }
+      if (sql.includes('select symbol from public.data_quality_jobs')) {
+        const next = stocks.find((symbol) => symbol > String(params[0]));
+        return { rows: next ? [{ symbol: next }] : [], rowCount: next ? 1 : 0 };
+      }
       if (sql.includes('with due as')) {
         const claimed = pendingJobs.filter((job) => job.mode === params[0]);
         pendingJobs = pendingJobs.filter((job) => job.mode !== params[0]);
@@ -110,7 +153,7 @@ const fixture = (
         return { rows: [{}], rowCount: 1 };
       }
       if (sql.includes('from public.data_quality_issues as issue')) {
-        stateReads.push(String(params[1]));
+        probed.push(String(params[1]));
         return options.issue ? { rows: [options.issue], rowCount: 1 } : { rows: [], rowCount: 0 };
       }
       if (sql.includes('cross join unnest($5::float8[]) as share')) {
@@ -166,14 +209,18 @@ const fixture = (
       candles: (async (
         _db: unknown,
         job: { symbol: string },
-        audit: { window?: { start: number }; storedBasisOnly?: boolean },
+        audit: { window?: { start: number }; storedBasisOnly?: boolean; signal: AbortSignal },
       ) => {
-        if (!audit.window) return options.tail ?? outcome('healthy');
+        if (!audit.window) return outcome('healthy');
         sessionAudits.push({
           symbol: job.symbol,
           window: audit.window,
           storedBasisOnly: audit.storedBasisOnly,
         });
+        if (options.hangs) await delay(60_000, undefined, { signal: audit.signal });
+        if (options.failing?.includes(job.symbol)) {
+          return outcome('unavailable', { reason: 'provider-error' });
+        }
         return options.answers?.[audit.window.start] ?? outcome('healthy');
       }) as never,
       scanner: (async () => ({ checked: 0, queued: 0, issues: [], complete: true })) as never,
@@ -182,17 +229,16 @@ const fixture = (
   return {
     worker,
     state,
+    lease,
     picks,
+    /** Every stock a probe started on, in order. */
+    probed,
     rebases,
     saved,
     resolved,
     completedJobs,
-    stateReads,
     sessionAudits,
-    addJobs: (...jobs: AuditJob[]) => {
-      pendingJobs.push(...jobs);
-    },
-    /** Issues of the stored-basis kinds only; the tail audit resolves its own series key. */
+    /** Issues of the stored-basis kinds only; an audit resolves its own series key. */
     basisIssues: () => saved.filter((issue) => issue.key.startsWith('stored-basis:')),
   };
 };
@@ -211,10 +257,12 @@ const run = async (
   }
 };
 
-test("a stock's daily tail audit probes two stored sessions and restarts the walks of one off its basis", async () => {
+test('a probe asks for two stored sessions and restarts the walks of a stock off its basis', async () => {
   const before = Date.now();
   const setup = fixture({
-    jobs: [tailJob('CTVA')],
+    stocks: ['CTVA'],
+    // The pass comes round again at once here; one probe is enough.
+    overrides: { basisProbeSpacingMs: 60_000 },
     sessions: [OLDER_SESSION, NEWER_SESSION],
     answers: {
       [OLDER_SESSION]: offBasis(OLDER_SESSION, 61.2, 9.18),
@@ -259,7 +307,9 @@ test("a stock's daily tail audit probes two stored sessions and restarts the wal
     ],
     ratios: [0.15, 0.15],
     factor: 'constant',
+    rule: BASIS_RULE_VERSION,
     rebaseRequestedAt: '2026-12-21T21:30:00.000Z',
+    restarts: 1,
     restartedWalks: 3,
   });
   const probe = setup.state.storedBasisProbe!;
@@ -270,104 +320,140 @@ test("a stock's daily tail audit probes two stored sessions and restarts the wal
   assert.ok(probe.lastCompletedAt! >= before);
 });
 
-test('a stock is probed once per cadence, and sessions on the stored basis open nothing', async () => {
+test('the pass probes every stock in turn, whatever the tail lane audits, and starts over', async () => {
   const setup = fixture({
-    jobs: [tailJob('SPY')],
+    stocks: ['QQQ', 'AAPL', 'SPY', 'MSFT'],
     sessions: [OLDER_SESSION, NEWER_SESSION],
+    // A burst of tail audits neither probes these stocks nor holds the pass up.
+    jobs: [tailJob('SPY'), tailJob('QQQ'), tailJob('SPY', { mode: 'history' })],
   });
-  await run(
-    setup,
-    () => setup.state.storedBasisProbe?.completed === 1,
-    async () => {
-      assert.equal(setup.sessionAudits.length, 2);
-      // The live lane audits a charted series again seconds later.
-      setup.addJobs(tailJob('SPY'));
-      await eventually(() => setup.completedJobs.length === 2);
-    },
-  );
-  assert.equal(setup.sessionAudits.length, 2, 'the second tail audit did not probe');
-  assert.equal(setup.picks.length, 1);
+  await run(setup, () => setup.probed.length >= 6);
+  assert.deepEqual(setup.probed.slice(0, 6), ['AAPL', 'MSFT', 'QQQ', 'SPY', 'AAPL', 'MSFT']);
+  assert.equal(setup.completedJobs.length, 3);
   assert.deepEqual(setup.basisIssues(), []);
   assert.deepEqual(setup.rebases, []);
+  assert.ok(setup.state.storedBasisProbe!.completed >= 5);
   assert.equal(setup.state.storedBasisProbe!.mismatched, 0);
-});
-
-test('only a daily stock tail audit that reached its provider is probed', async () => {
-  const setup = fixture({
-    jobs: [
-      tailJob('EURUSD', { venue: 'forex' }),
-      tailJob('^GSPC', { venue: 'indices' }),
-      tailJob('SPY', { interval: '1h' }),
-      tailJob('SPY', { venue: 'stocks_extended', interval: '5m' }),
-      tailJob('SPY', { mode: 'history' }),
-    ],
-    sessions: [OLDER_SESSION],
-  });
-  await run(setup, () => setup.completedJobs.length === 5);
-  assert.deepEqual(setup.stateReads, []);
-  assert.deepEqual(setup.picks, []);
-
-  // The provider did not answer the tail audit: the probe would ask the same provider.
-  const unavailable = fixture({
-    jobs: [tailJob('SPY')],
-    sessions: [OLDER_SESSION],
-    tail: outcome('unavailable', { reason: 'provider-error' }),
-  });
-  await run(unavailable, () => unavailable.completedJobs.length === 1);
-  assert.deepEqual(unavailable.picks, []);
-
-  // A tail the audit could not reconcile had its provider's answer, so the probe still runs.
-  const unresolved = fixture({
-    jobs: [tailJob('SPY')],
-    sessions: [OLDER_SESSION],
-    tail: { ...outcome('unresolved'), remaining: 6 },
-  });
-  await run(unresolved, () => unresolved.state.storedBasisProbe?.completed === 1);
-  assert.equal(unresolved.picks.length, 1);
 
   const disabled = fixture({
+    stocks: ['SPY'],
     jobs: [tailJob('SPY')],
-    sessions: [OLDER_SESSION],
     overrides: { basisProbeEnabled: false },
   });
   await run(disabled, () => disabled.completedJobs.length === 1);
-  assert.deepEqual(disabled.stateReads, []);
+  assert.deepEqual(disabled.probed, []);
   assert.equal(disabled.state.storedBasisProbe, undefined);
 });
 
-test("an open issue's recorded sessions are asked again and close it once they match", async () => {
+test('a restarted worker goes on with the pass where the last one stopped', async () => {
+  const lease: PassLease = { cursor: null, lockedUntil: 0 };
+  const stocks = ['AAPL', 'MSFT', 'QQQ', 'SPY'];
+  const first = fixture({ stocks, lease, sessions: [OLDER_SESSION] });
+  await run(first, () => lease.cursor === 'MSFT');
+  const reached = lease.cursor!;
+  assert.equal(first.state.storedBasisProbe!.passSymbol, reached);
+
+  // Stopped in the middle of a probe: that stock is not counted as done.
+  const interrupted = fixture({ stocks, lease, sessions: [OLDER_SESSION], hangs: true });
+  await run(interrupted, () => interrupted.sessionAudits.length === 1);
+  const cutShort = interrupted.probed[0]!;
+  assert.equal(cutShort, stocks[stocks.indexOf(reached) + 1]);
+  assert.equal(lease.cursor, reached);
+  assert.equal(interrupted.state.storedBasisProbe!.failed, 0);
+
+  const next = fixture({ stocks, lease, sessions: [OLDER_SESSION] });
+  await run(next, () => next.probed.length >= 1);
+  assert.equal(next.probed[0], cutShort);
+});
+
+test('a charted stock is probed ahead of the pass once, and never holds it up', async () => {
   const setup = fixture({
-    jobs: [tailJob('CTVA')],
+    stocks: ['AAPL', 'MSFT', 'QQQ', 'SNDK'],
+    charted: ['SNDK', 'SOXX'],
+    sessions: [OLDER_SESSION],
+  });
+  await run(setup, () => setup.probed.length >= 6);
+  // Every other turn is the pass's. SNDK, probed as a chart asked for it, is not repeated on a
+  // charted turn, but the pass still reaches it.
+  assert.deepEqual(setup.probed.slice(0, 6), ['SNDK', 'AAPL', 'SOXX', 'MSFT', 'QQQ', 'SNDK']);
+});
+
+test("an open issue's recorded sessions are asked again beside fresh ones and close it once all match", async () => {
+  const setup = fixture({
+    stocks: ['CTVA'],
     sessions: [NEWER_SESSION],
+    overrides: { basisProbeSpacingMs: 60_000 },
     issue: {
       status: 'open',
       kind: STORED_BASIS_MISMATCH,
       details: {
         sessions: [{ time: OLDER_SESSION, verdict: 'off', storedClose: 61.2, providerClose: 9.18 }],
+        rule: BASIS_RULE_VERSION,
         rebaseRequestedAt: new Date(Date.now() - DAY).toISOString(),
+        restarts: 1,
       },
+      sessions: [OLDER_SESSION],
       walk_cursor: null,
       walk_checked_at: new Date().toISOString(),
       walk_status: 'repaired',
     },
   });
   await run(setup, () => setup.resolved.includes('stored-basis:stocks:CTVA'));
-  // The recorded session, not a fresh pick: a fresh one could match while the recorded stays off.
-  assert.deepEqual(setup.picks, []);
+  // The recorded one, because a fresh one could match while it stays off, and the other way round.
   assert.deepEqual(
     setup.sessionAudits.map((audit) => audit.window),
-    [{ start: OLDER_SESSION, end: OLDER_SESSION }],
+    [
+      { start: OLDER_SESSION, end: OLDER_SESSION },
+      { start: NEWER_SESSION, end: NEWER_SESSION },
+    ],
   );
   assert.deepEqual(setup.basisIssues(), []);
   assert.deepEqual(setup.rebases, []);
 });
 
-test('a series still off after its walk finished is reported unrepaired and not restarted again', async () => {
+test('a dispute does not hide a later split of the same stock', async () => {
+  // CBSH pays a 5% stock dividend every year, which SIP lacks: its older sessions stay disputed.
+  const dispute = {
+    time: OLDER_SESSION,
+    storedClose: 73.15,
+    providerClose: 73.15,
+    disputed: true,
+    yahooClose: 66.35,
+  };
+  const setup = fixture({
+    stocks: ['CBSH'],
+    sessions: [NEWER_SESSION],
+    overrides: { basisProbeSpacingMs: 60_000 },
+    answers: {
+      [OLDER_SESSION]: outcome('unresolved', { reason: 'off-stored-basis', offBasis: [dispute] }),
+      [NEWER_SESSION]: offBasis(NEWER_SESSION, 52.1, 26.05),
+    },
+    issue: {
+      status: 'open',
+      kind: STORED_BASIS_DISPUTED,
+      details: { rule: BASIS_RULE_VERSION, rebaseRequestedAt: null, restarts: 0 },
+      sessions: [OLDER_SESSION],
+      walk_cursor: null,
+      walk_checked_at: null,
+      walk_status: null,
+    },
+  });
+  await run(setup, () => setup.basisIssues().length > 0);
+  assert.deepEqual(setup.rebases, [['CBSH', 2 * DAY]]);
+  const [issue] = setup.basisIssues();
+  assert.equal(issue!.kind, STORED_BASIS_MISMATCH);
+  assert.deepEqual(
+    (issue!.details.sessions as { time: number }[]).map(({ time }) => time),
+    [NEWER_SESSION, OLDER_SESSION],
+  );
+});
+
+test('a series still off after its second walk is reported unrepaired and not restarted again', async () => {
   // SUPN: SIP has no bar of the new holder for the session, Yahoo serves it at another price, and
   // the walk cannot put Yahoo's row over the stored SIP row.
   const requestedAt = new Date(Date.now() - 3 * DAY).toISOString();
   const setup = fixture({
-    jobs: [tailJob('SUPN')],
+    stocks: ['SUPN'],
     answers: { [OLDER_SESSION]: offBasis(OLDER_SESSION, 25.04, 6.65) },
     issue: {
       status: 'open',
@@ -376,8 +462,11 @@ test('a series still off after its walk finished is reported unrepaired and not 
         sessions: [
           { time: OLDER_SESSION, verdict: 'off', storedClose: 25.04, providerClose: 6.65 },
         ],
+        rule: BASIS_RULE_VERSION,
         rebaseRequestedAt: requestedAt,
+        restarts: 2,
       },
+      sessions: [OLDER_SESSION],
       walk_cursor: null,
       walk_checked_at: new Date(Date.now() - 2 * DAY).toISOString(),
       walk_status: 'healthy',
@@ -391,13 +480,15 @@ test('a series still off after its walk finished is reported unrepaired and not 
     sessions: [{ time: OLDER_SESSION, verdict: 'off', storedClose: 25.04, providerClose: 6.65 }],
     ratios: [0.265575],
     factor: 'unknown',
+    rule: BASIS_RULE_VERSION,
     rebaseRequestedAt: requestedAt,
+    restarts: 2,
   });
 });
 
 test('a restart the daily walk missed records no request, so the next probe asks again', async () => {
   const setup = fixture({
-    jobs: [tailJob('CTVA')],
+    stocks: ['CTVA'],
     sessions: [OLDER_SESSION],
     answers: { [OLDER_SESSION]: offBasis(OLDER_SESSION, 61.2, 9.18) },
     // A worker held the daily walk's lease.
@@ -410,59 +501,140 @@ test('a restart the daily walk missed records no request, so the next probe asks
   assert.equal(issue!.details.restartedWalks, 1);
 });
 
-test('a probe that fails is counted, leaves the audit turn running and is tried at the next tail audit', async () => {
+test('a stock neither provider proves is reported as disputed and not rewritten', async () => {
+  // COSM 2025-10-17: SIP is 20x too high for a split of its own, Yahoo 20x too low after a real one.
   const setup = fixture({
-    jobs: [tailJob('SPY')],
+    stocks: ['COSM'],
+    sessions: [OLDER_SESSION],
+    answers: {
+      [OLDER_SESSION]: outcome('unresolved', {
+        reason: 'off-stored-basis',
+        offBasis: [
+          {
+            time: OLDER_SESSION,
+            storedClose: 414,
+            providerClose: 414,
+            disputed: true,
+            yahooClose: 1.035,
+          },
+        ],
+      }),
+    },
+  });
+  await run(setup, () => setup.basisIssues().length > 0);
+  assert.deepEqual(setup.rebases, []);
+  const [issue] = setup.basisIssues();
+  assert.equal(issue!.kind, STORED_BASIS_DISPUTED);
+  assert.deepEqual(issue!.details, {
+    sessions: [
+      {
+        time: OLDER_SESSION,
+        verdict: 'disputed',
+        storedClose: 414,
+        providerClose: 414,
+        yahooClose: 1.035,
+      },
+    ],
+    ratios: [1],
+    factor: 'unknown',
+    rule: BASIS_RULE_VERSION,
+    rebaseRequestedAt: null,
+    restarts: 0,
+  });
+  await eventually(() => setup.state.storedBasisProbe!.completed > 0);
+  assert.equal(setup.state.storedBasisProbe!.mismatched, 0);
+});
+
+test('a charted stock is probed again an hour after a dispute, and a day after any other probe', async (context) => {
+  const dispute = outcome('unresolved', {
+    reason: 'off-stored-basis',
+    offBasis: [
+      {
+        time: OLDER_SESSION,
+        storedClose: 0.265,
+        providerClose: 0.9926,
+        disputed: true,
+        yahooClose: 0.265,
+      },
+    ],
+  });
+  const reprobedAfter = async (answer: AuditOutcome, minutes: number): Promise<number> => {
+    // FRGT before the open of 2026-12-22, the day of its split. The pass itself stays empty.
+    const setup = fixture({
+      charted: ['FRGT'],
+      sessions: [OLDER_SESSION],
+      answers: { [OLDER_SESSION]: answer },
+    });
+    let skippedMs = 0;
+    const realNow = Date.now;
+    context.mock.method(Date, 'now', () => realNow() + skippedMs);
+    await run(
+      setup,
+      () => setup.state.storedBasisProbe?.completed === 1,
+      async () => {
+        skippedMs = minutes * 60_000;
+        await delay(60);
+      },
+    );
+    context.mock.restoreAll();
+    return setup.probed.length;
+  };
+  assert.equal(await reprobedAfter(dispute, 50), 1);
+  assert.equal(await reprobedAfter(dispute, 61), 2);
+  assert.equal(await reprobedAfter(outcome('healthy'), 61), 1);
+  assert.equal(await reprobedAfter(outcome('healthy'), 24 * 60 + 1), 2);
+});
+
+test('a charted stock that keeps failing does not hold the turns of the others', async () => {
+  // Every session of AAA is unreadable; BBB and CCC are charted too, and the pass is empty.
+  const setup = fixture({
+    charted: ['AAA', 'BBB', 'CCC'],
+    sessions: [OLDER_SESSION],
+    failing: ['AAA'],
+  });
+  await run(setup, () => setup.probed.length >= 3);
+  assert.deepEqual(setup.probed.slice(0, 3), ['AAA', 'BBB', 'CCC']);
+  await eventually(() => setup.state.storedBasisProbe!.completed === 2);
+  assert.equal(setup.state.storedBasisProbe!.failed, 1);
+});
+
+test('a probe that fails or gets no answer is counted, and the pass goes on and comes back', async () => {
+  const setup = fixture({
+    stocks: ['MSFT', 'SPY'],
     sessions: [OLDER_SESSION],
     pickFails: true,
   });
-  await run(
-    setup,
-    () => setup.state.storedBasisProbe?.failed === 1,
-    async () => {
-      assert.equal(setup.state.storedBasisProbe!.completed, 0);
-      assert.equal(setup.state.storedBasisProbe!.lastCompletedAt, null);
-      await eventually(() => setup.completedJobs.length === 1);
-      setup.addJobs(tailJob('SPY'));
-      await eventually(() => setup.state.storedBasisProbe?.completed === 1);
-    },
-  );
-  assert.equal(setup.sessionAudits.length, 1);
-  assert.equal(setup.state.failed, 0, 'the tail audit itself did not fail');
-});
+  await run(setup, () => setup.probed.length >= 3);
+  assert.deepEqual(setup.probed.slice(0, 3), ['MSFT', 'SPY', 'MSFT']);
+  assert.equal(setup.state.storedBasisProbe!.failed, 1);
+  assert.equal(setup.state.failed, 0, 'the worker itself did not fail');
 
-test('probes of all stocks start at least the spacing apart, and a stock passed over is probed at its next tail audit', async () => {
-  // After the nightly sweep the lane audits about 22 daily stock tails a minute; both of a turn's
-  // jobs reach the probe together.
-  const setup = fixture({
-    jobs: [tailJob('SPY'), tailJob('QQQ')],
+  // Both providers down: nothing was checked, so nothing is counted as completed.
+  const unanswered = fixture({
+    stocks: ['MSFT', 'SPY'],
     sessions: [OLDER_SESSION],
-    overrides: { basisProbeSpacingMs: 400 },
+    answers: { [OLDER_SESSION]: outcome('unavailable', { reason: 'provider-error' }) },
   });
-  await run(
-    setup,
-    () => setup.completedJobs.length === 2,
-    async () => {
-      await eventually(() => setup.state.storedBasisProbe?.completed === 1);
-      assert.equal(setup.picks.length, 1, 'one of the two was probed');
-      const probed = String(setup.picks[0]![1]);
-      const passedOver = probed === 'SPY' ? 'QQQ' : 'SPY';
-      // Inside the spacing nothing is probed, whichever stock comes.
-      setup.addJobs(tailJob(passedOver));
-      await eventually(() => setup.completedJobs.length === 3);
-      assert.equal(setup.picks.length, 1);
-      // Past it, the stock passed over is probed: it was never marked as probed.
-      await delay(450);
-      setup.addJobs(tailJob(passedOver));
-      await eventually(() => setup.picks.length === 2);
-      assert.equal(setup.picks[1]![1], passedOver);
-    },
-  );
-  assert.equal(setup.state.storedBasisProbe!.completed, 2);
-  assert.equal(setup.state.storedBasisProbe!.failed, 0);
+  await run(unanswered, () => unanswered.probed.length >= 3);
+  assert.deepEqual(unanswered.probed.slice(0, 3), ['MSFT', 'SPY', 'MSFT']);
+  assert.equal(unanswered.state.storedBasisProbe!.completed, 0);
+  assert.equal(unanswered.state.storedBasisProbe!.lastCompletedAt, null);
+  assert.ok(unanswered.state.storedBasisProbe!.failed >= 2);
 });
 
-test('/status reports the probe beside its cadence', async () => {
+test('probes start at least the spacing apart, and none is dropped for it', async () => {
+  const setup = fixture({
+    stocks: ['QQQ', 'SPY'],
+    sessions: [OLDER_SESSION],
+    overrides: { basisProbeSpacingMs: 300 },
+  });
+  const startedAt = Date.now();
+  await run(setup, () => setup.probed.length === 2);
+  assert.ok(Date.now() - startedAt >= 300);
+  assert.deepEqual(setup.probed, ['QQQ', 'SPY']);
+});
+
+test('/status reports the probe, its spacing and where its pass is', async () => {
   const now = Date.now();
   const state: WorkerState = {
     startedAt: now,
@@ -480,7 +652,7 @@ test('/status reports the probe beside its cadence', async () => {
     tailSweepSloMs: 345_600_000,
     historySweepSloMs: 604_800_000,
     basisProbeEnabled: true,
-    basisProbeMs: 86_400_000,
+    basisProbeSpacingMs: 6_000,
   };
   const server = createQualityServer(
     { query: async () => ({ rows: [] }) } as never,
@@ -501,20 +673,28 @@ test('/status reports the probe beside its cadence', async () => {
   try {
     assert.deepEqual(await read(), {
       enabled: true,
-      cadenceMs: 86_400_000,
+      spacingMs: 6_000,
       completed: 0,
       mismatched: 0,
       failed: 0,
       lastCompletedAt: null,
+      passSymbol: null,
     });
-    state.storedBasisProbe = { completed: 41, mismatched: 2, failed: 1, lastCompletedAt: now };
-    assert.deepEqual(await read(), {
-      enabled: true,
-      cadenceMs: 86_400_000,
+    state.storedBasisProbe = {
       completed: 41,
       mismatched: 2,
       failed: 1,
       lastCompletedAt: now,
+      passSymbol: 'SNDK',
+    };
+    assert.deepEqual(await read(), {
+      enabled: true,
+      spacingMs: 6_000,
+      completed: 41,
+      mismatched: 2,
+      failed: 1,
+      lastCompletedAt: now,
+      passSymbol: 'SNDK',
     });
   } finally {
     server.closeAllConnections();

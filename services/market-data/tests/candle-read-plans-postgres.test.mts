@@ -343,6 +343,17 @@ test(
           FIRST_WEEKLY_TIME,
           FIRST_WEEKLY_TIME + 10 * WEEK_MS,
         ]);
+        // A flat candle without volume is passed over: a day without a trade, or one from before the
+        // listing. One with a price range traded, whatever its volume was rounded to.
+        const flat = { open: 5, high: 5, low: 5, close: 5, volume: 0 };
+        const traded = { ...flat, high: 6 };
+        const candles = [flat, flat, { ...traded, volume: 9 }, traded, flat].map((bar, index) => ({
+          ...bar,
+          time: dailyTime(index),
+          sourceProvider: 'alpaca_sip' as const,
+        }));
+        await upsertCandlesInTransaction(db, 'stocks', 'QUIET', '1d', candles);
+        assert.deepEqual(await pick(end, [0, 1], 'QUIET'), [dailyTime(2), dailyTime(3)]);
       });
 
       await context.test(

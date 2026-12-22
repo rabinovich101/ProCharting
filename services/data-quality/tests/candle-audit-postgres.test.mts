@@ -23,6 +23,8 @@ import { auditLakeConsistency, type SipDailySession } from '../src/lake-consiste
 import {
   buildStoredBasisIssue,
   requestHistoryRebase,
+  selectChartedStocks,
+  selectNextStock,
   selectStoredBasisState,
   STORED_BASIS_MISMATCH,
   storedBasisIssueKey,
@@ -1255,6 +1257,268 @@ test(
       );
 
       await context.test(
+        "a daily and a weekly series on a basis SIP invented are rewritten from Yahoo's rows",
+        async () => {
+          await reset();
+          // FGL as Alpaca and Yahoo served it on 2026-12-22: SIP's rows before 2026-11-30 are ten
+          // times too high. Date, SIP's bar, Yahoo's bar.
+          type Bar = [open: number, high: number, low: number, close: number, volume: number];
+          const sessions: [string, Bar, Bar][] = [
+            ['2026-11-23', [4.8, 4.966, 4.301, 4.401, 10097], [0.48, 0.497, 0.43, 0.44, 97300]],
+            [
+              '2026-11-24',
+              [6.604, 7.471, 5.733, 6.3, 10374148],
+              [0.66, 0.747, 0.573, 0.63, 103741400],
+            ],
+            ['2026-11-25', [6.218, 6.999, 6.023, 6.999, 154926], [0.622, 0.7, 0.602, 0.7, 1549300]],
+            ['2026-11-27', [6.506, 6.8, 6.5, 6.799, 27305], [0.651, 0.68, 0.65, 0.68, 273100]],
+            [
+              '2026-11-30',
+              [0.6762, 0.6777, 0.5, 0.5401, 253029],
+              [0.676, 0.678, 0.5, 0.54, 248300],
+            ],
+            [
+              '2026-12-01',
+              [0.5374, 0.5481, 0.5, 0.5481, 140017],
+              [0.537, 0.548, 0.5, 0.548, 138000],
+            ],
+            [
+              '2026-12-02',
+              [0.5294, 0.5498, 0.5113, 0.5255, 3442399],
+              [0.529, 0.55, 0.511, 0.526, 3442400],
+            ],
+          ];
+          const weeks: [string, Bar][] = [
+            ['2026-11-23T05:00:00Z', [0.48, 0.747, 0.43, 0.68, 105661100]],
+            ['2026-11-30T05:00:00Z', [0.676, 2.16, 0.5, 1.93, 192085000]],
+          ];
+          const at = (date: string) => Date.parse(`${date}T14:30:00Z`);
+          const row = (time: number, bar: Bar, sourceProvider: SourcedCandle['sourceProvider']) => {
+            const [open, high, low, close, volume] = bar;
+            return { time, open, high, low, close, volume, sourceProvider };
+          };
+          // What SIP is stubbed to serve; `isCorrected` is Alpaca after it withdraws the split.
+          let isCorrected = false;
+          const corrected = ([open, high, low, close, volume]: Bar): Bar => [
+            open / 10,
+            high / 10,
+            low / 10,
+            close / 10,
+            volume * 10,
+          ];
+          const sipBar = (date: string, bar: Bar): Bar =>
+            isCorrected && date < '2026-11-30' ? corrected(bar) : bar;
+          const stubFetch = (async (input: string | URL | Request) => {
+            const url = new URL(String(input));
+            const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+            if (url.hostname === 'api.alpaca.markets') {
+              return json(sessions.map(([date]) => ({ date, open: '09:30', close: '16:00' })));
+            }
+            if (url.hostname === 'data.alpaca.markets') {
+              return json({
+                bars: sessions.map(([date, sip]) => {
+                  const [o, h, l, c, v] = sipBar(date, sip);
+                  return { t: `${date}T05:00:00Z`, o, h, l, c, v };
+                }),
+                next_page_token: null,
+              });
+            }
+            const rows: [number, Bar][] =
+              url.searchParams.get('interval') === '1wk'
+                ? weeks.map(([time, bar]) => [Date.parse(time), bar])
+                : sessions.map(([date, , yahoo]) => [at(date), yahoo]);
+            const column = (index: number) => rows.map(([, bar]) => bar[index]);
+            return json({
+              chart: {
+                result: [
+                  {
+                    meta: { exchangeTimezoneName: 'America/New_York' },
+                    timestamp: rows.map(([time]) => time / 1000),
+                    indicators: {
+                      quote: [
+                        {
+                          open: column(0),
+                          high: column(1),
+                          low: column(2),
+                          close: column(3),
+                          volume: column(4),
+                        },
+                      ],
+                    },
+                  },
+                ],
+                error: null,
+              },
+            });
+          }) as typeof fetch;
+          const rowsOf = async (symbol: string, interval: string) =>
+            (
+              await db.query(
+                `select time, open, high, low, close, volume, source_provider as "sourceProvider"
+                   from public.market_candles where symbol = $1 and interval = $2 order by time`,
+                [symbol, interval],
+              )
+            ).rows;
+          const sipRows = sessions.map(([date, sip]) => row(at(date), sip, 'alpaca_sip'));
+          const trustedRows = sessions.map(([date, sip, yahoo]) =>
+            date < '2026-11-30' ? row(at(date), yahoo, 'yahoo') : row(at(date), sip, 'alpaca_sip'),
+          );
+          const auditedAt = Date.parse('2026-12-08T12:00:00Z');
+          const original = {
+            fetch: globalThis.fetch,
+            now: Date.now,
+            key: process.env.ALPACA_API_KEY,
+            secret: process.env.ALPACA_SECRET_KEY,
+          };
+          globalThis.fetch = stubFetch;
+          Date.now = () => auditedAt;
+          process.env.ALPACA_API_KEY = 'test-key';
+          process.env.ALPACA_SECRET_KEY = 'test-secret';
+          const audit = (symbol: string, interval: '1d' | '1w', cursor: number | null = null) =>
+            auditCandleSeries(
+              db,
+              { venue: 'stocks', symbol, interval, mode: 'history', cursor },
+              { now: auditedAt, timeoutMs: 5_000 },
+            );
+          try {
+            // The lake holds SIP's false prices, as the repair of 2026-12-22 left them.
+            await upsertCandlesDetailed(db, 'stocks', 'FGL', '1d', sipRows);
+            const repaired = await audit('FGL', '1d');
+            assert.equal(repaired.status, 'repaired');
+            assert.deepEqual(repaired.details.sipBasis, { refused: 4, unproven: 0 });
+            assert.equal(repaired.remaining, 0);
+            assert.deepEqual(await rowsOf('FGL', '1d'), trustedRows);
+            const again = await audit('FGL', '1d');
+            assert.equal(again.status, 'healthy');
+            assert.equal(again.changed, 0);
+
+            // A fetch made while Yahoo was unreadable, through any writer: SIP's prices are unproven
+            // and do not undo the repair, nor fill a gap in it.
+            const unproven = sipRows.map((sip) => ({ ...sip, isUnproven: true as const }));
+            const refusedTimes = sipRows.slice(0, 4).map((sip) => sip.time);
+            assert.deepEqual(await upsertCandlesDetailed(db, 'stocks', 'FGL', '1d', unproven), {
+              changed: 0,
+              rejected: 4,
+              heldBackTimes: new Set(refusedTimes),
+            });
+            assert.deepEqual(await rowsOf('FGL', '1d'), trustedRows);
+            await db.query(
+              "delete from public.market_candles where symbol = 'FGL' and interval = '1d' and time = $1",
+              [at('2026-11-24')],
+            );
+            assert.equal(
+              (await upsertCandlesDetailed(db, 'stocks', 'FGL', '1d', unproven)).changed,
+              0,
+            );
+            assert.equal((await audit('FGL', '1d')).status, 'repaired');
+            assert.deepEqual(await rowsOf('FGL', '1d'), trustedRows);
+
+            // A settled week built from SIP's false days gives way to one built from Yahoo's days.
+            const week = Date.parse(weeks[0]![0]);
+            await upsertCandlesDetailed(db, 'stocks', 'FGL', '1w', [
+              row(week, [4.8, 7.471, 4.301, 6.799, 10566476], 'alpaca_sip'),
+            ]);
+            assert.equal((await audit('FGL', '1w')).status, 'repaired');
+            const storedWeeks = await rowsOf('FGL', '1w');
+            const [first, , , last] = trustedRows;
+            assert.deepEqual(storedWeeks[0], {
+              time: week,
+              open: first!.open,
+              high: Math.max(...trustedRows.slice(0, 4).map((day) => day.high)),
+              low: Math.min(...trustedRows.slice(0, 4).map((day) => day.low)),
+              close: last!.close,
+              volume: trustedRows.slice(0, 4).reduce((sum, day) => sum + day.volume, 0),
+              sourceProvider: 'alpaca_sip',
+            });
+            assert.equal(storedWeeks[1].sourceProvider, 'alpaca_sip');
+            assert.equal(storedWeeks[1].close, 0.5255);
+            // One week is one row: an unproven one under another key does not replace it either.
+            await upsertCandlesDetailed(db, 'stocks', 'FGL', '1w', [
+              {
+                ...row(week + 86_400_000, [4.8, 7.471, 4.301, 6.799, 10566476], 'alpaca_sip'),
+                isUnproven: true,
+              },
+            ]);
+            assert.deepEqual(await rowsOf('FGL', '1w'), storedWeeks);
+
+            // A split both providers would restate, of a stock Yahoo does not hold: the stored days
+            // from before it jump to its first session, and Alpaca's unproven ones replace them.
+            const beforeSplit = sipRows.map((sip, index) =>
+              index < 4
+                ? row(
+                    sip.time,
+                    corrected([sip.open, sip.high, sip.low, sip.close, sip.volume]),
+                    'alpaca_sip',
+                  )
+                : sip,
+            );
+            const factor = 25;
+            const restated = beforeSplit.map((sip) => ({
+              ...sip,
+              open: sip.open * factor,
+              high: sip.high * factor,
+              low: sip.low * factor,
+              close: sip.close * factor,
+              isUnproven: true as const,
+            }));
+            const later = ['2026-12-03', '2026-12-04'].map((date) => ({
+              ...restated.at(-1)!,
+              time: at(date),
+            }));
+            await upsertCandlesDetailed(db, 'stocks', 'QUIET', '1d', beforeSplit);
+            for (const batch of [restated, [...restated, later[0]!]]) {
+              const waiting = await upsertCandlesDetailed(db, 'stocks', 'QUIET', '1d', batch);
+              assert.equal(waiting.changed, 0, 'Alpaca restates the evening before a split');
+            }
+            await upsertCandlesDetailed(db, 'stocks', 'QUIET', '1d', [...restated, ...later]);
+            assert.deepEqual(
+              await rowsOf('QUIET', '1d'),
+              [...restated, ...later].map(({ isUnproven: _isUnproven, ...sip }) => sip),
+            );
+
+            // A lake that was right before the false split stays as it is.
+            const rightRows = sessions.map(([date, sip]) =>
+              row(at(date), date < '2026-11-30' ? corrected(sip) : sip, 'alpaca_sip'),
+            );
+            await upsertCandlesDetailed(db, 'stocks', 'RIGHT', '1d', rightRows);
+            const untouched = await audit('RIGHT', '1d');
+            assert.equal(untouched.status, 'healthy');
+            assert.equal(untouched.changed, 0);
+            assert.deepEqual(await rowsOf('RIGHT', '1d'), rightRows);
+
+            // Alpaca withdraws the split: its rows agree with Yahoo's and take over again.
+            isCorrected = true;
+            assert.equal((await audit('FGL', '1d')).status, 'repaired');
+            assert.deepEqual(await rowsOf('FGL', '1d'), rightRows);
+
+            // A writer moved the series after the fetch: nothing is deleted.
+            const fenced = await persistAuditedCandles(
+              db,
+              { venue: 'stocks', symbol: 'FGL', interval: '1d', mode: 'history', cursor: null },
+              {
+                start: at('2026-11-23'),
+                end: at('2026-12-02'),
+                nextCursor: null,
+                retentionStart: 1,
+              },
+              trustedRows,
+              '0',
+              undefined,
+              [at('2026-11-23')],
+            );
+            assert.deepEqual(fenced, { status: 'concurrent-change', conflict: 'revision' });
+            assert.deepEqual(await rowsOf('FGL', '1d'), rightRows);
+          } finally {
+            globalThis.fetch = original.fetch;
+            Date.now = original.now;
+            if (original.key === undefined) delete process.env.ALPACA_API_KEY;
+            else process.env.ALPACA_API_KEY = original.key;
+            if (original.secret === undefined) delete process.env.ALPACA_SECRET_KEY;
+            else process.env.ALPACA_SECRET_KEY = original.secret;
+          }
+        },
+      );
+      await context.test(
         "a stock's unsettled session is not stored and the audit's receipt does not cover it",
         async () => {
           await reset();
@@ -1888,14 +2152,14 @@ test(
             (
               await db.query(
                 `select venue || ':' || symbol || ':' || interval || ':' || mode as job, cursor,
-                        attempts, next_check_at <= now() as due,
+                        attempts, round(extract(epoch from next_check_at - now()) / 3600)::int as hours,
                         coalesce(priority_until > now() + interval '1 day', false) as prioritized
                    from public.data_quality_jobs where symbol in ('BASIS', 'OTHER')
                   order by 1`,
               )
             ).rows;
-          const untouched = { due: false, prioritized: false };
-          const restarted = { cursor: null, attempts: 0, due: true };
+          const untouched = { hours: 24, prioritized: false };
+          const restarted = { cursor: null, attempts: 0, hours: 0 };
 
           assert.equal(await selectStoredBasisState(db, 'BASIS'), null);
           const rebase = await requestHistoryRebase(db, 'BASIS');
@@ -1908,13 +2172,13 @@ test(
             rebase.requestedAt! <= databaseNow && rebase.requestedAt! > databaseNow - 5_000,
           );
           assert.deepEqual(await jobs(), [
-            // Daily, weekly and monthly walks take the history lane's priority; an expired lease
-            // (1M) does not hold a job.
-            { job: 'stocks:BASIS:1M:history', ...restarted, prioritized: true },
+            // Daily, weekly and monthly walks take the history lane's priority, the last two after
+            // the daily one; an expired lease (1M) does not hold a job.
+            { job: 'stocks:BASIS:1M:history', ...restarted, hours: 1, prioritized: true },
             { job: 'stocks:BASIS:1d:history', ...restarted, prioritized: true },
             { job: 'stocks:BASIS:1d:tail', cursor: 1500000000000, attempts: 3, ...untouched },
             { job: 'stocks:BASIS:1h:history', ...restarted, prioritized: false },
-            { job: 'stocks:BASIS:1w:history', ...restarted, prioritized: true },
+            { job: 'stocks:BASIS:1w:history', ...restarted, hours: 1, prioritized: true },
             // A worker holds this one.
             { job: 'stocks:BASIS:4h:history', cursor: 1680000000000, attempts: 1, ...untouched },
             { job: 'stocks:OTHER:1d:history', cursor: 1700000000000, attempts: 4, ...untouched },
@@ -1929,10 +2193,18 @@ test(
             storedClose: 10,
             providerClose: 5,
           };
+          await upsertCandlesDetailed(db, 'stocks', 'BASIS', '1d', [candle(session)]);
           await saveQualityIssue(
             db,
             'candles',
-            buildStoredBasisIssue('BASIS', STORED_BASIS_MISMATCH, [sample], rebase.requestedAt, 5),
+            buildStoredBasisIssue(
+              'BASIS',
+              STORED_BASIS_MISMATCH,
+              // The lake does not store the second one (the owner reset the series).
+              [sample, { ...sample, time: session + 86_400_000 }],
+              { rebaseRequestedAt: rebase.requestedAt, restarts: 1 },
+              5,
+            ),
           );
           const state = async () => selectStoredBasisState(db, 'BASIS');
           assert.deepEqual(await state(), {
@@ -1940,8 +2212,9 @@ test(
             kind: STORED_BASIS_MISMATCH,
             sessions: [session],
             rebaseRequestedAt: rebase.requestedAt,
+            restarts: 1,
             // The walk has not stepped since the restart.
-            walkCycleCompleted: false,
+            walkedTo: Number.MAX_SAFE_INTEGER,
           });
           const walk = (cursor: number | null, status: string) =>
             db.query(
@@ -1951,11 +2224,15 @@ test(
               [cursor, status],
             );
           await walk(1650000000000, 'repaired');
-          assert.equal((await state())!.walkCycleCompleted, false, 'mid-walk');
+          assert.equal((await state())!.walkedTo, 1650000000000, 'mid-walk');
           await walk(null, 'unavailable');
-          assert.equal((await state())!.walkCycleCompleted, false, 'the first window failed');
+          assert.equal(
+            (await state())!.walkedTo,
+            Number.MAX_SAFE_INTEGER,
+            'the first window failed',
+          );
           await walk(null, 'repaired');
-          assert.equal((await state())!.walkCycleCompleted, true);
+          assert.equal((await state())!.walkedTo, 0, 'the cycle finished');
 
           // A closed issue keeps its request time, which bounds the next restart.
           await resolveQualityIssues(db, [storedBasisIssueKey('BASIS')]);
@@ -1979,6 +2256,43 @@ test(
             restarted: 0,
             requestedAt: null,
           });
+        },
+      );
+      await context.test(
+        'the pass selects every audited daily stock once, and charted stocks by their live claims',
+        async () => {
+          await db.query('truncate public.data_quality_jobs, public.market_fetch_windows');
+          await db.query(
+            `insert into public.data_quality_jobs (venue, symbol, interval, mode, status) values
+               ('stocks', 'SPY', '1d', 'tail', 'healthy'), ('stocks', 'SPY', '1d', 'history', 'healthy'),
+               ('stocks', 'SPY', '1h', 'tail', 'healthy'), ('stocks', 'BRK.B', '1d', 'tail', 'pending'),
+               ('stocks', 'AAPL', '1d', 'tail', 'unavailable'), ('indices', '^GSPC', '1d', 'tail', 'healthy'),
+               ('stocks', 'ONLYWK', '1w', 'tail', 'healthy')`,
+          );
+          const pass: (string | null)[] = [];
+          for (
+            let next = await selectNextStock(db, null);
+            ;
+            next = await selectNextStock(db, next)
+          ) {
+            pass.push(next);
+            if (next === null) break;
+          }
+          assert.deepEqual(pass, ['AAPL', 'BRK.B', 'SPY', null]);
+
+          await db.query(
+            `insert into public.market_fetch_windows
+               (venue, symbol, interval, provider, window_start, window_end, claim_bucket_start)
+             select venue, symbol, interval, 'yahoo', 1, 2,
+                    floor(extract(epoch from now() - age) * 1000)::bigint
+               from (values ('stocks', 'SNDK', '1d', interval '10 seconds'),
+                            ('stocks', 'SNDK', '5m', interval '20 seconds'),
+                            ('stocks_extended', 'ENVX', '5m', interval '30 seconds'),
+                            ('stocks', 'CLOSED', '1d', interval '10 minutes'),
+                            ('indices', '^GSPC', '1d', interval '10 seconds'))
+                 as claim (venue, symbol, interval, age)`,
+          );
+          assert.deepEqual(await selectChartedStocks(db), ['ENVX', 'SNDK']);
         },
       );
     } finally {

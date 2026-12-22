@@ -44,7 +44,7 @@ export const buildIncidentBody = (group: IncidentGroup): string =>
     'Examples (symbol / timeframe):',
     ...group.samples.map((sample) => `- ${sample}`),
     '',
-    'Automatic repair is running. This issue closes after the service verifies recovery.',
+    'This issue closes after the service verifies recovery. docs/runbooks/data-quality.md says which types repair themselves.',
     'Detailed comparisons, attempts, and repairs are retained in data_quality_issues and data_quality_events.',
   ].join('\n');
 

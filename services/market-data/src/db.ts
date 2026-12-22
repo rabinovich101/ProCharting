@@ -8,6 +8,7 @@ import {
   type Venue,
 } from './types.ts';
 import { canonicalPeriodOpen, type Interval } from './intervals.ts';
+import { findTrustedDailyBasis, isSamePriceBasis, isTradedSession } from './upstream/sip-basis.ts';
 
 const { Pool } = pg;
 const DAY_MS = 86_400_000;
@@ -314,9 +315,153 @@ export const healthCheck = async (db: Db): Promise<boolean> => {
 export interface CandleUpsertResult {
   changed: number;
   rejected: number;
+  /** Times of the unproven SIP prices among the rejected ones, when there are any. */
+  heldBackTimes?: ReadonlySet<number>;
 }
 
+/** First open and last close, per week or month, of a series' stored candles. */
+const selectStoredPeriods = async (
+  db: DbQueryExecutor,
+  venue: Venue,
+  symbol: string,
+  storedInterval: Interval,
+  period: '1w' | '1M',
+  start: number,
+  end: number,
+): Promise<Map<number, Pick<Candle, 'open' | 'close'>>> => {
+  const periods = new Map<number, Pick<Candle, 'open' | 'close'>>();
+  const stored = await selectRangeCandles(db, venue, symbol, storedInterval, start, end);
+  for (const { time, open, close } of stored) {
+    const key = canonicalPeriodOpen(time, period);
+    periods.set(key, { open: periods.get(key)?.open ?? open, close });
+  }
+  return periods;
+};
+
+/**
+ * The unproven weeks or months of a batch that are not on the basis of the lake's own days, which
+ * `selectHeldBackDays` judged, or of the stored bar where the lake has no days.
+ */
+const selectHeldBackPeriods = async (
+  db: DbQueryExecutor,
+  venue: Venue,
+  symbol: string,
+  interval: '1w' | '1M',
+  candles: readonly SourcedCandle[],
+): Promise<Candle[]> => {
+  const times = candles.map(({ time }) => time);
+  const start = canonicalPeriodOpen(Math.min(...times), interval);
+  const end = Math.max(...times) + 31 * DAY_MS;
+  const fromBars = await selectStoredPeriods(db, venue, symbol, interval, interval, start, end);
+  const fromDays = await selectStoredPeriods(db, venue, symbol, '1d', interval, start, end);
+  return candles.filter(({ time, open, close, isUnproven }) => {
+    const key = canonicalPeriodOpen(time, interval);
+    const stored = fromDays.get(key) ?? fromBars.get(key);
+    return (
+      isUnproven &&
+      stored !== undefined &&
+      !(isSamePriceBasis(stored.open, open) && isSamePriceBasis(stored.close, close))
+    );
+  });
+};
+
+/** Stored days read past a daily batch, so the step from its newest row to the next one shows. */
+const UNPROVEN_BATCH_TAIL_MS = 14 * DAY_MS;
+
+/**
+ * The unproven days of a batch that would put the stored series on two price bases.
+ *
+ * With no second provider to ask, the stored series is the second witness. Once a split has moved
+ * the rows above, the stored ones still on the old price jump by its factor and SIP's do not: SIP's
+ * replace them. A split only Alpaca applied jumps in SIP's rows, and the stored ones stay. A price
+ * on its stored row's basis always passes.
+ *
+ * The batch's newest session counts as moved if it is proven. An unproven one the lake lacks proves
+ * nothing: Alpaca restates a stock the evening before a split, that session included, so SIP
+ * continues itself whether the split is real or not. Where the stored days disagree, it waits until
+ * it is proven, or until another session follows it on a stock Yahoo says nothing about.
+ */
+const selectHeldBackDays = async (
+  db: DbQueryExecutor,
+  venue: Venue,
+  symbol: string,
+  candles: readonly SourcedCandle[],
+): Promise<Candle[]> => {
+  const batchTimes = new Set(candles.map(({ time }) => time));
+  const stored = await selectRangeCandles(
+    db,
+    venue,
+    symbol,
+    '1d',
+    Math.min(...batchTimes),
+    Math.max(...batchTimes) + UNPROVEN_BATCH_TAIL_MS,
+  );
+  const newestStored = stored.at(-1);
+  // An empty series has no basis yet, and takes what there is.
+  if (!newestStored) return [];
+  const storedCloses = new Map(stored.map(({ time, close }) => [time, close]));
+  const traded = candles.filter(isTradedSession).sort((left, right) => right.time - left.time);
+  const later = traded.filter((candle) => candle.time > newestStored.time);
+  const isNewestSettled =
+    !traded[0]?.isUnproven || (later.length > 1 && !later.some((candle) => candle.isDisputed));
+  const moved = isNewestSettled ? traded.slice(0, 1) : [];
+  // The series as this batch would leave it, against the series as it is stored.
+  const { sipFrom } = findTrustedDailyBasis(
+    [...candles, ...stored.filter((row) => !batchTimes.has(row.time))],
+    [...stored.filter((row) => row.time !== moved[0]?.time), ...moved],
+  );
+  return candles.filter(
+    ({ time, close, isUnproven }) =>
+      isUnproven && time < sipFrom && !isSamePriceBasis(storedCloses.get(time) ?? 0, close),
+  );
+};
+
+/**
+ * Times of a batch's unproven SIP prices (upstream/sip-basis.ts) that stay out of the lake. Every
+ * writer comes through here, so a fetch made while Yahoo was unreadable cannot undo what the audit
+ * repaired from Yahoo's rows.
+ */
+const selectHeldBackTimes = async (
+  db: DbQueryExecutor,
+  venue: Venue,
+  symbol: string,
+  interval: Interval,
+  candles: readonly SourcedCandle[],
+): Promise<ReadonlySet<number>> => {
+  if (!candles.some((candle) => candle.isUnproven)) return new Set();
+  const heldBack =
+    interval === '1w' || interval === '1M'
+      ? await selectHeldBackPeriods(db, venue, symbol, interval, candles)
+      : await selectHeldBackDays(db, venue, symbol, candles);
+  return new Set(heldBack.map(({ time }) => time));
+};
+
 const upsertCandlesWithExecutor = async (
+  db: DbQueryExecutor,
+  venue: Venue,
+  symbol: string,
+  interval: Interval,
+  incoming: readonly SourcedCandle[],
+): Promise<CandleUpsertResult> => {
+  if (interval === '1w' || interval === '1M') {
+    await db.query(`select pg_advisory_xact_lock(hashtextextended($1, 0))`, [
+      JSON.stringify([venue, symbol, interval]),
+    ]);
+  }
+  const heldBackTimes = await selectHeldBackTimes(db, venue, symbol, interval, incoming);
+  if (heldBackTimes.size === 0) return writeCandles(db, venue, symbol, interval, incoming);
+  const { changed, rejected } = await writeCandles(
+    db,
+    venue,
+    symbol,
+    interval,
+    incoming.filter((candle) => !heldBackTimes.has(candle.time)),
+  );
+  return { changed, rejected: rejected + heldBackTimes.size, heldBackTimes };
+};
+
+/** Writes a judged batch. For weeks and months the caller holds the series lock. */
+const writeCandles = async (
   db: DbQueryExecutor,
   venue: Venue,
   symbol: string,
@@ -460,10 +605,6 @@ const upsertCandlesWithExecutor = async (
   let acceptedIndexes = times.map((_, index) => index);
   let rejected = 0;
   if (interval === '1w' || interval === '1M') {
-    await db.query(`select pg_advisory_xact_lock(hashtextextended($1, 0))`, [
-      JSON.stringify([venue, symbol, interval]),
-    ]);
-
     // A provider response can temporarily contain less of the forming period
     // than an earlier response. Classify every candidate while the series lock
     // is held and before deleting a moved key: ON CONFLICT only sees an exact
@@ -1010,9 +1151,11 @@ export const hasCandleAfter = async (
 };
 
 /**
- * Stored candle times of a series: for each `share` (0 to 1), the newest candle at or before that
- * fraction of the span from the series' first candle to `before`. A share that lands on a candle
- * another share already took adds nothing. Empty when the series stores nothing before `before`.
+ * Stored candle times of a series: for each `share` (0 to 1), the newest traded candle at or before
+ * that fraction of the span from the series' first one to `before`. A candle without a trade repeats
+ * an older price, or was never one: FGL holds 1,068 from before its listing. A share that lands on
+ * a candle another share already took adds nothing. Empty when the series stores no traded candle
+ * before `before`.
  *
  * Each pick is a one-sided bound with a limit on the primary key. Its bound depends on the
  * series' first candle, so the planner cannot weigh it against the (venue, interval, time) index.
@@ -1031,6 +1174,7 @@ export const selectCandleTimesAtSpanShares = async (
          select candle.time
            from public.market_candles as candle
           where candle.venue = $1 and candle.symbol = $2 and candle.interval = $3
+            and (candle.volume > 0 or candle.high > candle.low)
           order by candle.time limit 1
        ) as first_candle
        cross join unnest($5::float8[]) as share
@@ -1038,6 +1182,7 @@ export const selectCandleTimesAtSpanShares = async (
          select candle.time
            from public.market_candles as candle
           where candle.venue = $1 and candle.symbol = $2 and candle.interval = $3
+            and (candle.volume > 0 or candle.high > candle.low)
             and candle.time
                 <= first_candle.time + (($4::bigint - first_candle.time) * share)::bigint
           order by candle.time desc limit 1
