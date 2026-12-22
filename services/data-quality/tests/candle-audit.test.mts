@@ -704,6 +704,157 @@ test('an aimed audit compares a refused session with Yahoo and reports an unprov
   assert.deepEqual(apart.state().stored, [FGL_STORED]);
 });
 
+test('a weekly history audit writes the weeks a split left behind, once the providers confirm the days', async () => {
+  // Four weeks after a 1:10. The provider serves the last two, the older of them with Yahoo's bar.
+  const mondays = [0, 1, 2, 3].map((week) => Date.UTC(2026, 7, 17, 13, 30) + week * 7 * day);
+  const row = (
+    time: number,
+    price: number,
+    sourceProvider: SourcedCandle['sourceProvider'],
+  ): SourcedCandle => ({
+    time,
+    open: price,
+    high: price * 1.02,
+    low: price * 0.98,
+    close: price,
+    volume: 5_000,
+    sourceProvider,
+  });
+  const days = mondays.map((time, week) => row(time, 50 + week, 'alpaca_sip'));
+  const keys = mondays.map((time) => time - 9.5 * 3_600_000);
+  const left = [0, 1, 2].map((week) => row(keys[week]!, (50 + week) / 10, 'alpaca_sip'));
+  const last = row(keys[3]!, 53, 'alpaca_sip');
+  const served = [row(keys[2]!, 52, 'yahoo'), last];
+  const audited = async (
+    auditJob: CandleAuditJob,
+    stored: SourcedCandle[],
+    provided: SourcedCandle[],
+    answer: () => Partial<StockCandleFetchResult> = () => ({ candles: days }),
+    signal?: AbortSignal,
+  ) => {
+    const { io } = harness(provided, stored, auditJob);
+    const reads: string[] = [];
+    const requests: unknown[][] = [];
+    let written: { candles: readonly SourcedCandle[]; replaced: readonly number[] } | undefined;
+    const result = await auditCandleSeries(
+      db,
+      auditJob,
+      { now, timeoutMs: 1000, signal },
+      {
+        ...io,
+        fetch: async (...request: Parameters<CandleAuditIo['fetch']>) => {
+          const batch = await io.fetch(...request);
+          if (request[1] !== '1d') return batch;
+          requests.push(request.slice(0, 5));
+          return { ...batch, ...answer() };
+        },
+        read: async (_db, _venue, _symbol, interval, start) => {
+          reads.push(interval);
+          return (interval === '1d' ? days : stored).filter(({ time }) => time >= start);
+        },
+        captureRevision: async () => '7',
+        persistAndRead: async (_db, _job, _window, candles, _revision, _signal, replaced = []) => {
+          written = { candles, replaced };
+          const kept = stored.filter(({ time }) => !replaced.includes(time));
+          return {
+            status: 'saved',
+            initial: stored,
+            final: [
+              ...kept.filter(({ time }) => !candles.some((c) => c.time === time)),
+              ...candles,
+            ],
+            persisted: { changed: candles.length, rejected: 0 },
+          };
+        },
+      },
+    );
+    return { result, reads, requests, written: written! };
+  };
+  const weekly: CandleAuditJob = { ...job, interval: '1w', mode: 'history' };
+  const split = await audited(weekly, [...left, last], served);
+  assert.equal(split.result.status, 'repaired');
+  assert.deepEqual(split.result.details.leftBehind, { replaced: 1, rebuilt: 2 });
+  assert.deepEqual(split.written.replaced, [keys[2]]);
+  assert.deepEqual(split.written.candles, [
+    { ...days[0], time: keys[0] },
+    { ...days[1], time: keys[1] },
+    ...served,
+  ]);
+  assert.deepEqual(split.reads, ['1w', '1d']);
+  assert.deepEqual(split.requests, [
+    ['AAPL', '1d', Date.UTC(2026, 7, 17), Date.UTC(2026, 8, 6, 15), 10_000],
+  ]);
+
+  // Nothing to delete, only weeks Yahoo no longer serves.
+  const dropped = await audited(weekly, [left[0]!, last], [last]);
+  assert.deepEqual(dropped.result.details.leftBehind, { replaced: 0, rebuilt: 1 });
+  assert.deepEqual(dropped.written, {
+    candles: [{ ...days[0], time: keys[0] }, last],
+    replaced: [],
+  });
+
+  // No answer for the days: the rest is written, and the window is asked again.
+  for (const answer of [
+    () => ({ candles: days, degraded: true }),
+    () => {
+      throw new Error('rate limited');
+    },
+  ]) {
+    const { result, written } = await audited(weekly, [...left, last], served, answer);
+    assert.equal(result.status, 'unresolved');
+    assert.equal(result.nextCursor, null);
+    assert.equal(result.details.leftBehind, 'unanswered');
+    assert.deepEqual(written, { candles: served, replaced: [] });
+  }
+  const stopped = new AbortController();
+  await assert.rejects(
+    audited(
+      weekly,
+      [...left, last],
+      served,
+      () => {
+        stopped.abort(new Error('worker stopped'));
+        throw new Error('aborted');
+      },
+      stopped.signal,
+    ),
+    /worker stopped/,
+  );
+
+  // The running week moves with the market. Yahoo's row for it was unusable, and its settled days
+  // say nothing about today's price.
+  const running = row(now - 11 * 3_600_000, 41, 'alpaca_sip');
+  const live = await audited(weekly, [last, running], [last]);
+  assert.deepEqual(live.reads, ['1w']);
+  assert.deepEqual(live.written, { candles: [last], replaced: [] });
+
+  // A week Yahoo has dropped is checked from SIP's first session on, 2020-07-27, a Monday. An older
+  // one costs no read of the days.
+  for (const [date, reads] of [
+    [20, ['1w']],
+    [27, ['1w', '1d']],
+  ] as const) {
+    const earlier = row(Date.UTC(2020, 6, date, 4), 4, 'alpaca_sip');
+    const first = await audited(weekly, [earlier, last], [last]);
+    assert.equal(first.result.status, 'healthy');
+    assert.deepEqual(first.reads, reads);
+  }
+  // Every stored week is the provider's.
+  const settled = await audited(weekly, [served[0]!, last], served);
+  assert.equal(settled.result.status, 'healthy');
+  assert.equal(settled.result.details.leftBehind, undefined);
+  assert.deepEqual(settled.reads, ['1w']);
+  // The tail and other venues are left to the ordinary comparison.
+  for (const other of [
+    { ...weekly, mode: 'tail' as const },
+    { ...weekly, venue: 'indices' as const, symbol: '^GSPC' },
+  ]) {
+    const { reads, written } = await audited(other, [...left, last], served);
+    assert.deepEqual(reads, []);
+    assert.deepEqual(written.replaced, []);
+  }
+});
+
 test("the re-verify's options refuse a forward split and still write a clamped high", async () => {
   const { job: sessionJob, options } = stockDailySessionAudit('CM', settledSession);
   const sip = (open: number, high: number, low: number, close: number): SourcedCandle => ({

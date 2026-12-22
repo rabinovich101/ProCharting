@@ -1,5 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import {
+  lockPeriodSeries,
   logFetchWindow,
   markHistoryStartVerified,
   selectRangeCandles,
@@ -27,6 +28,7 @@ import {
   type StockCandleFetchResult,
 } from '../../market-data/src/upstream/stocks.ts';
 import { isSamePriceBasis } from '../../market-data/src/upstream/sip-basis.ts';
+import { findLeftBehindPeriods, type LeftBehindPeriods } from './period-basis.ts';
 import {
   dedupeAndSort,
   EXTENDED_HOURS_VENUE,
@@ -167,8 +169,9 @@ export const captureCandleAuditRevision = async (
  * failure, rolling back the entire canonical write, including moved period keys.
  * No transaction or lock is held while fetching from a provider.
  *
- * `replacedSipTimes` are stored SIP rows on a price basis the provider check refused. They are
- * deleted first, because the upsert never puts Yahoo's row over a SIP row.
+ * `replacedSipTimes` are stored SIP rows on a price basis the provider check refused, or weeks and
+ * months a split left behind. They are deleted first, because the upsert never puts Yahoo's row over a
+ * SIP row.
  */
 export const persistAuditedCandles = async (
   db: Pick<Db, 'connect'>,
@@ -203,6 +206,9 @@ export const persistAuditedCandles = async (
     );
     signal?.throwIfAborted();
     if (replacedSipTimes.length > 0) {
+      if (job.interval === '1w' || job.interval === '1M') {
+        await lockPeriodSeries(client, job.venue, job.symbol, job.interval);
+      }
       await client.query(
         `delete from public.market_candles
           where venue = $1 and symbol = $2 and interval = $3 and time = any($4::bigint[])
@@ -440,6 +446,53 @@ export const defaultCandleAuditIo: CandleAuditIo = {
   },
   recordHistoryStart: (db, job, firstTime) =>
     markHistoryStartVerified(db, job.venue, job.symbol, job.interval, firstTime),
+};
+
+/**
+ * The stored weeks or months of a stock's history window that a split left on the old price
+ * (period-basis.ts); null when the providers did not answer for their days. Only those since SIP's
+ * first session: before it a day moves with Yahoo's answer alone, which carries the weeks too, and a
+ * read of all days can take production's disk ten seconds.
+ */
+const readLeftBehindPeriods = async (
+  db: Db,
+  { venue, symbol }: CandleAuditJob,
+  interval: '1w' | '1M',
+  window: CandleAuditWindow,
+  served: readonly SourcedCandle[],
+  { now, timeoutMs, signal }: CandleAuditOptions,
+  io: CandleAuditIo,
+): Promise<LeftBehindPeriods | null> => {
+  const read = (storedInterval: Interval, start: number): Promise<SourcedCandle[]> =>
+    io.read(db, venue, symbol, storedInterval, start, window.end) as Promise<SourcedCandle[]>;
+  const start = Math.max(
+    window.start,
+    canonicalPeriodOpen(ALPACA_DAILY_CANONICAL_HISTORY_START_MS, interval),
+  );
+  // The days of the running period are not all settled: they cannot judge its live bar.
+  const settled = (await read(interval, start)).filter(
+    ({ time }) => !isFormingPeriodKey(time, interval, now, venue),
+  );
+  return findLeftBehindPeriods(interval, settled, served, {
+    read: (from) => read('1d', from),
+    fetch: async (from, to) => {
+      const deadline = AbortSignal.timeout(timeoutMs);
+      try {
+        const daily = await io.fetch(
+          symbol,
+          '1d',
+          from,
+          to,
+          AUDIT_FETCH_LIMIT,
+          timeoutMs,
+          signal ? AbortSignal.any([signal, deadline]) : deadline,
+        );
+        return daily.degraded ? null : daily.candles;
+      } catch {
+        return null;
+      }
+    },
+  });
 };
 
 /** A row with no price at all: zero volume and a zero price (a no-trade placeholder). */
@@ -741,6 +794,34 @@ export const auditCandleSeries = async (
     });
     options.signal?.throwIfAborted();
   }
+  let areDaysUnanswered = false;
+  if (
+    job.venue === 'stocks' &&
+    job.mode === 'history' &&
+    (job.interval === '1w' || job.interval === '1M')
+  ) {
+    const leftBehind = await readLeftBehindPeriods(
+      db,
+      job,
+      job.interval,
+      window,
+      candles,
+      options,
+      io,
+    );
+    options.signal?.throwIfAborted();
+    if (leftBehind === null) {
+      areDaysUnanswered = true;
+      details.leftBehind = 'unanswered';
+    } else if (leftBehind.replacedTimes.length + leftBehind.rebuilt.length > 0) {
+      replacedSipTimes.push(...leftBehind.replacedTimes);
+      writableCandles = dedupeAndSort([...writableCandles, ...leftBehind.rebuilt]);
+      details.leftBehind = {
+        replaced: leftBehind.replacedTimes.length,
+        rebuilt: leftBehind.rebuilt.length,
+      };
+    }
+  }
   let initial: Candle[];
   let final: Candle[];
   let persisted: CandleUpsertResult;
@@ -840,7 +921,12 @@ export const auditCandleSeries = async (
       options.window !== undefined ||
       invalid.length > MAX_INVALID_SHARE * inRange.length ||
       invalidStoredTimes.length > 0);
-  const isUnresolved = after.remaining > 0 || batch.degraded || invalidBlocks || incompleteCoverage;
+  const isUnresolved =
+    after.remaining > 0 ||
+    batch.degraded ||
+    invalidBlocks ||
+    incompleteCoverage ||
+    areDaysUnanswered;
   const invalidReason =
     invalid.length > 0 && after.remaining === 0 && !batch.degraded && !incompleteCoverage
       ? { reason: 'provider-invalid-candles' }

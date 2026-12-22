@@ -375,6 +375,29 @@ export const requestHistoryRebase = async (
   return { restarted: result.rows.length, requestedAt: daily ? Number(daily.requested_at) : null };
 };
 
+/**
+ * Walks a stock's weeks and months again once its days are proven right. They follow the days
+ * (period-basis.ts), and the walk the restart asked for can have come too early: BTTC's days moved
+ * on 2026-12-22 and 62 of its weeks did not.
+ */
+export const requestPeriodWalks = async (
+  db: Pick<Db, 'query'>,
+  symbol: string,
+  priorityMs = REBASE_PRIORITY_MS,
+): Promise<void> => {
+  await db.query(
+    `update public.data_quality_jobs as period_job
+        set cursor = null,
+            attempts = 0,
+            next_check_at = now(),
+            priority_until = now() + $2::double precision * interval '1 millisecond'
+      where period_job.venue = 'stocks' and period_job.symbol = $1
+        and period_job.mode = 'history' and period_job.interval in ('1w', '1M')
+        and (period_job.locked_until is null or period_job.locked_until <= now())`,
+    [symbol, priorityMs],
+  );
+};
+
 /** Stocks a chart asked the lake for in the last two minutes, in regular or extended hours. */
 export const selectChartedStocks = async (db: Pick<Db, 'query'>): Promise<string[]> => {
   const result = await db.query<{ symbol: string }>(

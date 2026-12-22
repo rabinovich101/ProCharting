@@ -334,6 +334,9 @@ FRGT it applied the October 2026 splits to 2026 only.
   - *Traded* is a session with volume or a price range: Alpaca's volumes are whole numbers after
     later reverse splits, and 12,007 stored rows of traded days read 0.
   - *Where the rows end*, one or two sessions can clear SIP and never refuse it.
+  - *Before Yahoo's first row* neither is trusted (`findWindowDailyBasis`). Yahoo cuts the history of a
+    stock that leaves its exchange, and the sessions left can agree while SIP's older ones are wrong.
+    With AIIO cut to 2026-07-17, the build of #832 took 1,470 false days as proven.
 - **Result** (`judgeSipSession`). SIP's row stands where SIP is trusted or Yahoo's close agrees with
   it. Where only Yahoo is trusted, Yahoo's whole row is served, or nothing if Yahoo has none, and the
   session is listed in `StockCandleFetchResult.refusedSipTimes`. Where neither is, SIP's row is served
@@ -360,7 +363,11 @@ FRGT it applied the October 2026 splits to 2026 only.
   - *A new session* enters with the stored days SIP still agrees with. Where it does not, it waits until
     it is proven, usually by Yahoo's next open, or until another session follows on a stock Yahoo says
     nothing about (`isDisputed` marks what Yahoo contradicts). Until then the chart lacks that day.
-  - *An unproven week or month* follows the lake's own days.
+  - *An unproven week or month* follows the lake's own days where Yahoo does not hold the stock. Where
+    Yahoo contradicts SIP (`isDisputed`), the lake's days can be the contested ones: FIEE's SIP days of
+    2020-2023 are another instrument's beside right weeks, and the build of #832 would have
+    overwritten 150 of them at its next weekly walk. Those are judged against the stored weeks, like
+    days, but by their closes, because a split can fall inside a period.
 
   The audit does not count what was held back (`heldBackTimes`) as a defect. It alone replaces a row by
   one of lower rank: for a refused session it keeps a stored SIP row whose close is within 9% of
@@ -376,7 +383,14 @@ FRGT it applied the October 2026 splits to 2026 only.
   - A disagreement under 9% (a small spin-off or stock dividend), where SIP stands. Small ones that add
     up (CBSH's yearly 5%) end as unproven.
   - Unproven days behind a data gap of years, after a later split: no stored day beside them shows the
-    jump (AVZO, FIEE, GORO, AOMC). They keep the old price and are reported as unrepaired.
+    jump (AVZO, FIEE, GORO, AOMC, FLYT). They keep the old price and are reported as unrepaired.
+  - Older days of a stock Yahoo has cut, after a later split, where the step beside them is not clear: a
+    small factor beside a large move (AMZE at 5:4), or 14 days without a trade at the end of a walk's
+    window (AMTD, NIVF). The probe reports them and walks the stock again every week, which moves the
+    second kind as the windows slide.
+  - Weeks and months of a stock Yahoo has cut: months where the price fell by more than half in the month
+    of the split (MOBX, AXG, GDHG), and SIP weeks older than a Yahoo week that stayed on the old price
+    (SGLY). Right weeks beside contested days do not move with the next split (FIEE, BSFC).
   - Unproven days the lake does not store and has no stored day among to compare with (an older chart
     page of a new series while Yahoo is unreadable): stored as Alpaca sends them until the next walk.
   - A wrong factor that equals the one Yahoo lacks: both providers then quote the same wrong price.
@@ -898,7 +912,32 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
     `stocks_extended`, that no worker holds (`requestHistoryRebase`); `1d`, `1w` and `1M` take the
     history lane's priority for two days, `1w` and `1M` an hour after `1d` because unproven weeks and
     months follow the stored days. The ordinary audit then rewrites the series. The issue keeps up to
-    three sessions, the wrong ones first, and closes when every one the lake still stores matches.
+    three sessions, the wrong ones first, and closes when every one the lake still stores matches. The
+    weekly and monthly walks then start once more (`requestPeriodWalks`): the first ones may have come
+    before the days were right.
+  - **Weeks and months left behind** (`services/data-quality/src/period-basis.ts`). A history audit of
+    a stock's `1w` or `1M` also looks for settled SIP bars since 2020-07-27 that the ordinary write
+    cannot move and that are off the lake's own days (`details.leftBehind` counts them). Two kinds used to
+    stay on the old price beside days that had moved:
+    - A bar of a disputed period, because the provider's is Yahoo's there and ranks below it. A reverse
+      split makes such periods: it multiplies Yahoo's whole-cent rounding until its extremes disagree
+      with SIP's. AEMD held 24 weeks and 6 months at ten times their days, AIFC 15 weeks at a fortieth.
+      Yahoo's bar replaces it.
+    - A bar of a period Yahoo no longer serves (409 stocks start on 2026-07-17). PASG and MSGS kept 311
+      weeks each on the old price. It is rebuilt from the lake's days.
+
+    The lake's days can be the ones left behind (OGEN, SGLY and TOVX before a walk reached them), so
+    the providers are asked for those days again. A bar gives way only where their answer and the lake's
+    days agree with each other and not with it. Days they contradict each other on are no answer. Days
+    only SIP serves are its word twice, so a bar rebuilt from them also has to pass the upsert's check
+    against the stored weeks: PASG's stored weeks jump where the split was, BSFC's do not. Without an
+    answer the window stays `unresolved` and is asked again. A Yahoo bar and the running period are never
+    questioned.
+
+    Cost, measured on 651 stocks: a question is 3 requests, or 6 where Yahoo does not confirm every
+    session. In 147 ordinary stocks 10% of the audits read the days and 2% asked. That is about 1,000
+    reads and 170 questions a day at first. The days are read only since 2020-07-27: all 46 years of
+    SENEB's took production's disk 9.5 s.
   - **Disputed.** Where the providers disagree, neither is proven and the stored price is one of
     theirs, the probe opens `stored_basis_disputed` with the stored, SIP and Yahoo closes and restarts
     nothing. A stored price that is neither's is a mismatch, whoever is right: a later split moved both.

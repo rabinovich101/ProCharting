@@ -319,57 +319,8 @@ export interface CandleUpsertResult {
   heldBackTimes?: ReadonlySet<number>;
 }
 
-/** First open and last close, per week or month, of a series' stored candles. */
-const selectStoredPeriods = async (
-  db: DbQueryExecutor,
-  venue: Venue,
-  symbol: string,
-  storedInterval: Interval,
-  period: '1w' | '1M',
-  start: number,
-  end: number,
-): Promise<Map<number, Pick<Candle, 'open' | 'close'>>> => {
-  const periods = new Map<number, Pick<Candle, 'open' | 'close'>>();
-  const stored = await selectRangeCandles(db, venue, symbol, storedInterval, start, end);
-  for (const { time, open, close } of stored) {
-    const key = canonicalPeriodOpen(time, period);
-    periods.set(key, { open: periods.get(key)?.open ?? open, close });
-  }
-  return periods;
-};
-
 /**
- * The unproven weeks or months of a batch that are not on the basis of the lake's own days, which
- * `selectHeldBackDays` judged, or of the stored bar where the lake has no days.
- */
-const selectHeldBackPeriods = async (
-  db: DbQueryExecutor,
-  venue: Venue,
-  symbol: string,
-  interval: '1w' | '1M',
-  candles: readonly SourcedCandle[],
-): Promise<Candle[]> => {
-  const times = candles.map(({ time }) => time);
-  const start = canonicalPeriodOpen(Math.min(...times), interval);
-  const end = Math.max(...times) + 31 * DAY_MS;
-  const fromBars = await selectStoredPeriods(db, venue, symbol, interval, interval, start, end);
-  const fromDays = await selectStoredPeriods(db, venue, symbol, '1d', interval, start, end);
-  return candles.filter(({ time, open, close, isUnproven }) => {
-    const key = canonicalPeriodOpen(time, interval);
-    const stored = fromDays.get(key) ?? fromBars.get(key);
-    return (
-      isUnproven &&
-      stored !== undefined &&
-      !(isSamePriceBasis(stored.open, open) && isSamePriceBasis(stored.close, close))
-    );
-  });
-};
-
-/** Stored days read past a daily batch, so the step from its newest row to the next one shows. */
-const UNPROVEN_BATCH_TAIL_MS = 14 * DAY_MS;
-
-/**
- * The unproven days of a batch that would put the stored series on two price bases.
+ * The unproven candles of a batch that would put the stored series on two price bases.
  *
  * With no second provider to ask, the stored series is the second witness. Once a split has moved
  * the rows above, the stored ones still on the old price jump by its factor and SIP's do not: SIP's
@@ -381,24 +332,14 @@ const UNPROVEN_BATCH_TAIL_MS = 14 * DAY_MS;
  * continues itself whether the split is real or not. Where the stored days disagree, it waits until
  * it is proven, or until another session follows it on a stock Yahoo says nothing about.
  */
-const selectHeldBackDays = async (
-  db: DbQueryExecutor,
-  venue: Venue,
-  symbol: string,
+const findHeldBackCandles = (
   candles: readonly SourcedCandle[],
-): Promise<Candle[]> => {
-  const batchTimes = new Set(candles.map(({ time }) => time));
-  const stored = await selectRangeCandles(
-    db,
-    venue,
-    symbol,
-    '1d',
-    Math.min(...batchTimes),
-    Math.max(...batchTimes) + UNPROVEN_BATCH_TAIL_MS,
-  );
+  stored: readonly Candle[],
+): SourcedCandle[] => {
   const newestStored = stored.at(-1);
   // An empty series has no basis yet, and takes what there is.
   if (!newestStored) return [];
+  const batchTimes = new Set(candles.map(({ time }) => time));
   const storedCloses = new Map(stored.map(({ time, close }) => [time, close]));
   const traded = candles.filter(isTradedSession).sort((left, right) => right.time - left.time);
   const later = traded.filter((candle) => candle.time > newestStored.time);
@@ -414,6 +355,77 @@ const selectHeldBackDays = async (
     ({ time, close, isUnproven }) =>
       isUnproven && time < sipFrom && !isSamePriceBasis(storedCloses.get(time) ?? 0, close),
   );
+};
+
+/** Stored days read past a daily batch, so the step from its newest row to the next one shows. */
+const UNPROVEN_BATCH_TAIL_MS = 14 * DAY_MS;
+
+const selectHeldBackDays = async (
+  db: DbQueryExecutor,
+  venue: Venue,
+  symbol: string,
+  candles: readonly SourcedCandle[],
+): Promise<Candle[]> => {
+  const times = candles.map(({ time }) => time);
+  const end = Math.max(...times) + UNPROVEN_BATCH_TAIL_MS;
+  const stored = await selectRangeCandles(db, venue, symbol, '1d', Math.min(...times), end);
+  return findHeldBackCandles(candles, stored);
+};
+
+/**
+ * The unproven weeks or months of a batch that stay out. Where Yahoo does not hold the stock, they
+ * follow the lake's own days, which `selectHeldBackDays` judged, or the stored bar where the lake has
+ * no days. Where Yahoo contradicts SIP, the lake's days can be the contested ones themselves: FIEE's
+ * SIP days of 2020-2023 are another instrument's, beside right weeks. Those are judged as days are, by
+ * their closes: a split can fall inside a period, whose bar then opens on the old price and closes on
+ * the new one, as VRME's September 2026 does.
+ */
+const selectHeldBackPeriods = async (
+  db: DbQueryExecutor,
+  venue: Venue,
+  symbol: string,
+  interval: '1w' | '1M',
+  candles: readonly SourcedCandle[],
+): Promise<Candle[]> => {
+  const byPeriod = <T extends Candle>(candle: T): T => ({
+    ...candle,
+    time: canonicalPeriodOpen(candle.time, interval),
+  });
+  /** The stored rows of the periods from the first to the last of `rows`, keyed by period. */
+  const selectStored = async (
+    storedInterval: Interval,
+    rows: readonly Candle[],
+  ): Promise<Candle[]> => {
+    const times = rows.map(({ time }) => time);
+    const start = canonicalPeriodOpen(Math.min(...times), interval);
+    const end = Math.max(...times) + 31 * DAY_MS;
+    return (await selectRangeCandles(db, venue, symbol, storedInterval, start, end)).map(byPeriod);
+  };
+  const bars = await selectStored(interval, candles);
+  const byClose = <T extends Candle>(candle: T): T => ({ ...candle, open: candle.close });
+  const contested = new Set(
+    findHeldBackCandles(candles.map(byPeriod).map(byClose), bars.map(byClose)).map(
+      ({ time }) => time,
+    ),
+  );
+  const followers = candles.filter((candle) => candle.isUnproven && !candle.isDisputed);
+  const witnesses = new Map<number, Pick<Candle, 'open' | 'close'>>();
+  for (const { time, open, close } of followers.length > 0
+    ? await selectStored('1d', followers)
+    : []) {
+    witnesses.set(time, { open: witnesses.get(time)?.open ?? open, close });
+  }
+  for (const bar of bars) if (!witnesses.has(bar.time)) witnesses.set(bar.time, bar);
+  return candles.filter((candle) => {
+    if (!candle.isUnproven) return false;
+    const { time, open, close } = byPeriod(candle);
+    if (candle.isDisputed) return contested.has(time);
+    const witness = witnesses.get(time);
+    return (
+      witness !== undefined &&
+      !(isSamePriceBasis(witness.open, open) && isSamePriceBasis(witness.close, close))
+    );
+  });
 };
 
 /**
@@ -436,6 +448,21 @@ const selectHeldBackTimes = async (
   return new Set(heldBack.map(({ time }) => time));
 };
 
+/**
+ * The lock on a series of weeks or months, held until the transaction ends. A writer takes it before
+ * it touches a row: one that comes to it second can deadlock with one that took it first.
+ */
+export const lockPeriodSeries = async (
+  db: DbQueryExecutor,
+  venue: Venue,
+  symbol: string,
+  interval: '1w' | '1M',
+): Promise<void> => {
+  await db.query(`select pg_advisory_xact_lock(hashtextextended($1, 0))`, [
+    JSON.stringify([venue, symbol, interval]),
+  ]);
+};
+
 const upsertCandlesWithExecutor = async (
   db: DbQueryExecutor,
   venue: Venue,
@@ -444,9 +471,7 @@ const upsertCandlesWithExecutor = async (
   incoming: readonly SourcedCandle[],
 ): Promise<CandleUpsertResult> => {
   if (interval === '1w' || interval === '1M') {
-    await db.query(`select pg_advisory_xact_lock(hashtextextended($1, 0))`, [
-      JSON.stringify([venue, symbol, interval]),
-    ]);
+    await lockPeriodSeries(db, venue, symbol, interval);
   }
   const heldBackTimes = await selectHeldBackTimes(db, venue, symbol, interval, incoming);
   if (heldBackTimes.size === 0) return writeCandles(db, venue, symbol, interval, incoming);

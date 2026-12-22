@@ -499,7 +499,9 @@ select symbol, kind, last_seen_at, details->>'factor' as factor,
 ```
 
 - **`stored_basis_mismatch`:** nothing to do. The daily walk, and an hour later the weekly and monthly
-  ones, run on the history lane's priority and the issue closes when the recorded sessions match. A stock is probed
+  ones, run on the history lane's priority and the issue closes when the recorded sessions match. The
+  weekly and monthly walks then run once more, so a weekly chart can keep single candles on the old
+  price for up to two days after the daily one is right. A stock is probed
   again on the next pass, within about two days, or within seconds once a chart shows it and a day
   has gone by (at most 10 stocks a minute, `DATA_QUALITY_BASIS_PROBE_SPACING_MS`).
 - **`stored_basis_disputed`:** nothing to do. The stored price is one provider's, nothing rewrites it,
@@ -522,7 +524,10 @@ select symbol, kind, last_seen_at, details->>'factor' as factor,
      the name and first trade the providers give the ticker now. If it changed hands, run
      `docs/runbooks/reused-ticker-series-reset.sql` (dry run, then `-v apply=1`, then the
      backfill in its header). It deletes the stored series, so it stays a decision.
-  Either way the issue closes by itself on the next probe after the sessions match.
+  3. Yahoo's first row is later than the recorded sessions (it cuts a stock that leaves its exchange),
+     and Alpaca's prices jump where the stored ones do not: Alpaca has a wrong split, and the stored
+     prices are the right ones. Nothing rewrites them. Leave it.
+  In the first two cases the issue closes by itself on the next probe after the sessions match.
 - **The check stopped** (`quality-stored-basis` says the probe completed no stock for hours):
   `/status.verification.storedBasis` shows `completed`, `failed` and `lastCompletedAt` since the
   worker started, and `passSymbol` where the pass is. Read the worker log for

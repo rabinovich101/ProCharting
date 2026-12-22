@@ -80,7 +80,10 @@ export interface SourcedCandle extends Candle {
    * stored series and holds it back where it would put that on two price bases.
    */
   isUnproven?: true;
-  /** With `isUnproven`: Yahoo has the session too, on another price basis. */
+  /**
+   * With `isUnproven`: Yahoo has the session too, on another price basis. On a week or month also: the
+   * stored bar is on another one, and only SIP serves the days behind it (data-quality's period-basis).
+   */
   isDisputed?: true;
 }
 

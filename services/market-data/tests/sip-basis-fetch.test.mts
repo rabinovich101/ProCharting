@@ -319,6 +319,60 @@ test("a session only SIP serves on a refused basis is left out, and Yahoo's late
   });
 });
 
+test("SIP's sessions from before Yahoo's first row are unproven, however well the later ones agree", async () => {
+  // Yahoo cuts the history of a stock that leaves its exchange. The rows it keeps are right, and so are
+  // SIP's of the same days. SIP's false split lies before them.
+  const cut = FGL.map(
+    ([date, sip, yahoo]): SessionRow => [date, sip, date < '2026-12-01' ? null : yahoo],
+  );
+  await withProviders({ now: '2026-12-22T09:00:00Z', sessions: cut }, async () => {
+    for (const [symbol, from, to] of [
+      ['FGLX', '2026-11-16', '2026-11-27'],
+      ['FGLY', '2026-11-16', '2026-12-04'],
+    ] as const) {
+      const { candles, refusedSipTimes, degraded } = await fetchStockCandlesForPersistence(
+        symbol,
+        '1d',
+        at(from),
+        at(to),
+        10_000,
+        5_000,
+      );
+      assert.deepEqual(
+        candles.map(({ time, isUnproven, isDisputed }) => [time, isUnproven, isDisputed]),
+        cut
+          .filter(([date]) => date <= to)
+          .map(([date]) => [at(date), date < '2026-12-01' ? true : undefined, undefined]),
+      );
+      assert.deepEqual([refusedSipTimes!.size, degraded], [0, false]);
+    }
+  });
+});
+
+test("SIP's sessions from before Yahoo's first row stay refused where SIP is wrong at that row", async () => {
+  // LFBE: Yahoo starts 17 days after SIP, and SIP lacks the split that came later. Its first sessions
+  // are on the wrong price too, and a month built with them opened at a tenth of its close.
+  const late = FGL.map(
+    ([date, sip, yahoo]): SessionRow => [date, sip, date < '2026-11-19' ? null : yahoo],
+  );
+  await withProviders({ now: '2026-12-22T09:00:00Z', sessions: late }, async () => {
+    const { candles, refusedSipTimes } = await fetchStockCandlesForPersistence(
+      'FGLZ',
+      '1d',
+      at('2026-11-16'),
+      at('2026-11-27'),
+      10_000,
+      5_000,
+    );
+    const dates = late.map(([date]) => date).filter((date) => date <= '2026-11-27');
+    assert.deepEqual([...refusedSipTimes!], dates.map(at));
+    assert.deepEqual(
+      candles.map(({ time, sourceProvider, isUnproven }) => [time, sourceProvider, isUnproven]),
+      dates.filter((date) => date >= '2026-11-19').map((date) => [at(date), 'yahoo', undefined]),
+    );
+  });
+});
+
 test('SIP rows no second provider could be asked about are marked unproven', async () => {
   const isYahoo = (url: URL) => url.hostname === 'query2.finance.yahoo.com';
   await withProviders({ now: '2026-12-22T09:00:00Z', sessions: FGL, refuse: isYahoo }, async () => {
@@ -453,9 +507,12 @@ test('a settled week with an unproven day is unproven', async () => {
       10,
       8_000,
     );
-    assert.deepEqual(
-      result.candles.map((candle) => candle.isUnproven ?? false),
-      [true, true, false],
-    );
+    // Yahoo holds the days, on another price.
+    for (const mark of ['isUnproven', 'isDisputed'] as const) {
+      assert.deepEqual(
+        result.candles.map((candle) => candle[mark] ?? false),
+        [true, true, false],
+      );
+    }
   });
 });

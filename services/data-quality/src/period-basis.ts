@@ -1,0 +1,127 @@
+import { canonicalPeriodOpen } from '../../market-data/src/intervals.ts';
+import type { Candle, SourcedCandle } from '../../market-data/src/types.ts';
+import { isSamePriceBasis } from '../../market-data/src/upstream/sip-basis.ts';
+import { periodDailyEnd } from '../../market-data/src/upstream/stocks.ts';
+
+/**
+ * Weeks and months left on an old price after their days moved.
+ *
+ * After a split the audit rewrites a stock's days from the providers, then its weeks and months. Two
+ * kinds of those used to stay behind, as candles at a fraction of the price beside them:
+ *
+ * - Disputed ones. The provider's bar for a period in which SIP and Yahoo disagree on an extreme is
+ *   Yahoo's, which the upsert never puts over a stored SIP one. A reverse split makes such periods,
+ *   because it multiplies Yahoo's whole-cent rounding: after CIGL's 1:15 its week of 2026-08-10
+ *   stayed at 0.506 beside days of 7.59.
+ * - Ones Yahoo no longer serves. It cuts the history of a stock that leaves its exchange: PASG's
+ *   starts on 2026-07-17, so 311 older weeks stayed at a sixth of their days after its 1:6.
+ *
+ * The lake's days alone do not show it, because they can be the ones left behind: TOVX's weeks were
+ * right beside days no walk had reached yet. So the providers are asked for those days again. A week
+ * is wrong where their answer and the lake's days agree with each other and not with it. Only a SIP
+ * bar is questioned: it was made of SIP's days, so SIP's days of today can correct it. They have no
+ * say over a Yahoo bar: FIEE's days of 2020-2023 are another instrument's, beside right weeks.
+ */
+export interface LeftBehindPeriods {
+  /** Times of the stored SIP bars that give way to Yahoo's served ones, which rank below them. */
+  replacedTimes: number[];
+  /** Bars built from the lake's days, for periods the provider does not serve. */
+  rebuilt: SourcedCandle[];
+}
+
+/** Where a stock's days come from, oldest first. */
+export interface DaySources {
+  /** The lake's, from `start` on. */
+  read(start: number): Promise<SourcedCandle[]>;
+  /** What the providers serve today from one time to another; null when they did not answer. */
+  fetch(start: number, end: number): Promise<SourcedCandle[] | null>;
+}
+
+/** One bar per week or month from daily ones, keyed by the period's UTC open. */
+const foldDays = (
+  days: readonly SourcedCandle[],
+  interval: '1w' | '1M',
+): Map<number, Pick<SourcedCandle, keyof Candle | 'isUnproven'>> => {
+  const bars = new Map<number, Pick<SourcedCandle, keyof Candle | 'isUnproven'>>();
+  for (const day of days) {
+    const time = canonicalPeriodOpen(day.time, interval);
+    const bar = bars.get(time) ?? { ...day, volume: 0 };
+    bars.set(time, {
+      time,
+      open: bar.open,
+      high: Math.max(bar.high, day.high),
+      low: Math.min(bar.low, day.low),
+      close: day.close,
+      volume: bar.volume + day.volume,
+      ...(bar.isUnproven || day.isUnproven ? { isUnproven: true } : {}),
+    });
+  }
+  return bars;
+};
+
+/** Whether two bars of one period open and close on the same price basis. */
+const isSamePriceBar = (left: Candle, right: Candle): boolean =>
+  isSamePriceBasis(left.open, right.open) && isSamePriceBasis(left.close, right.close);
+
+/**
+ * The stored settled weeks or months (oldest first) that a split left behind their days, and the bars
+ * that replace those the provider does not serve; null when the providers could not say.
+ *
+ * Most audits end without a read of the days, and most of the others without a request: only a stored
+ * bar the ordinary write cannot move, and that is off its days, needs the providers.
+ */
+export const findLeftBehindPeriods = async (
+  interval: '1w' | '1M',
+  stored: readonly SourcedCandle[],
+  served: readonly SourcedCandle[],
+  days: DaySources,
+): Promise<LeftBehindPeriods | null> => {
+  const leftBehind: LeftBehindPeriods = { replacedTimes: [], rebuilt: [] };
+  const periodOf = ({ time }: Candle): number => canonicalPeriodOpen(time, interval);
+  const servedBars = new Map(served.map((bar) => [periodOf(bar), bar]));
+  const unwritable = stored.filter((bar) => {
+    if (bar.sourceProvider !== 'alpaca_sip') return false;
+    const servedBar = servedBars.get(periodOf(bar));
+    if (!servedBar) return true;
+    return servedBar.sourceProvider !== 'alpaca_sip' && !isSamePriceBar(bar, servedBar);
+  });
+  if (unwritable.length === 0) return leftBehind;
+
+  const ownBars = foldDays(await days.read(periodOf(unwritable[0]!)), interval);
+  const offPrice = unwritable.filter((bar) => {
+    const own = ownBars.get(periodOf(bar));
+    return own !== undefined && !isSamePriceBar(bar, own);
+  });
+  if (offPrice.length === 0) return leftBehind;
+
+  // Whole periods, so that a day the lake lacks shows as a difference.
+  const currentDays = await days.fetch(
+    periodOf(offPrice[0]!),
+    periodDailyEnd(periodOf(offPrice.at(-1)!), interval),
+  );
+  if (currentDays === null) return null;
+  // A day the providers contradict each other on (sip-basis.ts) is no answer.
+  const currentBars = foldDays(
+    currentDays.filter((day) => !day.isDisputed),
+    interval,
+  );
+  for (const bar of offPrice) {
+    const own = ownBars.get(periodOf(bar))!;
+    const current = currentBars.get(periodOf(bar));
+    if (!current || !isSamePriceBar(own, current)) continue;
+    const servedBar = servedBars.get(periodOf(bar));
+    if (!servedBar) {
+      leftBehind.rebuilt.push({
+        ...own,
+        time: bar.time,
+        sourceProvider: 'alpaca_sip',
+        // Where SIP alone serves the days, the lake's are its word as well: BSFC's are wrong in both.
+        // The upsert then judges the bar against the stored series, like a disputed one.
+        ...(current.isUnproven ? { isUnproven: true, isDisputed: true } : {}),
+      });
+    } else if (isSamePriceBar(servedBar, own)) {
+      leftBehind.replacedTimes.push(bar.time);
+    }
+  }
+  return leftBehind;
+};

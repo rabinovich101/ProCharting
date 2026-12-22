@@ -47,6 +47,7 @@ import {
   decideStoredBasis,
   readBasisSample,
   requestHistoryRebase,
+  requestPeriodWalks,
   selectChartedStocks,
   selectNextStock,
   selectRecordedSessions,
@@ -701,6 +702,8 @@ export class QualityWorker {
     });
     if (decision.action === 'none') return null;
     if (decision.action === 'resolve') {
+      // A dispute moved no days.
+      if (state?.kind !== STORED_BASIS_DISPUTED) await requestPeriodWalks(this.db, symbol);
       await resolveQualityIssues(this.db, [storedBasisIssueKey(symbol)]);
       logQualityEvent('info', 'stored_basis', { symbol, status: 'resolved' });
       return null;

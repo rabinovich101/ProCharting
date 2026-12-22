@@ -1459,6 +1459,15 @@ const findWindowDailyBasis = async (
     fetchYahooCandles(symbol, '1d', start, now, timeoutMs, signal),
   ]);
   const trusted = findTrustedDailyBasis(sip?.candles ?? [], yahoo.candles);
+  // Yahoo cuts the history of a stock that leaves its exchange. The sessions left can agree, and say
+  // nothing about SIP's older ones: AIIO's before 2026-06-03 are ten times too high. Where SIP is not
+  // trusted at Yahoo's first row, the verdict there holds for the older ones too.
+  const yahooStart = yahoo.candles[0]?.time ?? 0;
+  const isOlder = (candle: Candle): boolean => candle.time < yahooStart && isTradedSession(candle);
+  if (trusted.sipFrom < yahooStart && sip?.candles.some(isOlder)) {
+    trusted.sipFrom = yahooStart;
+    trusted.yahooFrom = Math.max(trusted.yahooFrom, yahooStart);
+  }
   const oldest = sipBasisCache.keys().next();
   if (sipBasisCache.size >= SIP_BASIS_CACHE_LIMIT && !oldest.done) {
     sipBasisCache.delete(oldest.value);
@@ -1843,7 +1852,7 @@ const nextPeriodOpen = (period: number, interval: '1w' | '1M'): number => {
  * unsettled until 06:45 UTC the next day -- hours after New York's midnight had settled the period
  * -- and every period of the request fell back to Yahoo's daily rows in between.
  */
-const periodDailyEnd = (period: number, interval: '1w' | '1M'): number =>
+export const periodDailyEnd = (period: number, interval: '1w' | '1M'): number =>
   nextPeriodOpen(period, interval) - DAY_MS + 15 * 60 * 60 * 1000;
 
 /** New York midnight of a period's first date: Yahoo's own key for a US period. */
@@ -1983,6 +1992,7 @@ export const rebuildSettledPeriodCandles = (
       volume: days.reduce((sum, day) => sum + day.volume, 0),
       sourceProvider: 'alpaca_sip',
       ...(days.some((day) => day.isUnproven) ? { isUnproven: true } : {}),
+      ...(days.some((day) => day.isDisputed) ? { isDisputed: true } : {}),
     };
   });
 };
