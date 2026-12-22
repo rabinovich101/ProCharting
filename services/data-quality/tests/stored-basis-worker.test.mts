@@ -90,6 +90,8 @@ const fixture = (
     answers?: Record<number, AuditOutcome>;
     /** Holds every aimed audit until the worker stops. */
     hangs?: boolean;
+    /** Stocks no provider answers for. */
+    failing?: string[];
     issue?: IssueRow;
     /** The history jobs the rebase restarts; the daily walk by default. */
     restarted?: { venue: string; interval: string }[];
@@ -214,6 +216,9 @@ const fixture = (
           storedBasisOnly: audit.storedBasisOnly,
         });
         if (options.hangs) await delay(60_000, undefined, { signal: audit.signal });
+        if (options.failing?.includes(job.symbol)) {
+          return outcome('unavailable', { reason: 'provider-error' });
+        }
         return options.answers?.[audit.window.start] ?? outcome('healthy');
       }) as never,
       scanner: (async () => ({ checked: 0, queued: 0, issues: [], complete: true })) as never,
@@ -522,6 +527,19 @@ test('a charted stock is probed again an hour after a dispute, and a day after a
   assert.equal(await reprobedAfter(dispute, 61), 2);
   assert.equal(await reprobedAfter(outcome('healthy'), 61), 1);
   assert.equal(await reprobedAfter(outcome('healthy'), 24 * 60 + 1), 2);
+});
+
+test('a charted stock that keeps failing does not hold the turns of the others', async () => {
+  // Every session of AAA is unreadable; BBB and CCC are charted too, and the pass is empty.
+  const setup = fixture({
+    charted: ['AAA', 'BBB', 'CCC'],
+    sessions: [OLDER_SESSION],
+    failing: ['AAA'],
+  });
+  await run(setup, () => setup.probed.length >= 3);
+  assert.deepEqual(setup.probed.slice(0, 3), ['AAA', 'BBB', 'CCC']);
+  await eventually(() => setup.state.storedBasisProbe!.completed === 2);
+  assert.equal(setup.state.storedBasisProbe!.failed, 1);
 });
 
 test('a probe that fails or gets no answer is counted, and the pass goes on and comes back', async () => {

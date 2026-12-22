@@ -1381,12 +1381,30 @@ test(
             await upsertCandlesDetailed(db, 'stocks', 'FGL', '1d', sipRows);
             const repaired = await audit('FGL', '1d');
             assert.equal(repaired.status, 'repaired');
-            assert.deepEqual(repaired.details.sipBasis, { yahoo: 4, unproven: 0 });
+            assert.deepEqual(repaired.details.sipBasis, { refused: 4, unproven: 0 });
             assert.equal(repaired.remaining, 0);
             assert.deepEqual(await rowsOf('FGL', '1d'), trustedRows);
             const again = await audit('FGL', '1d');
             assert.equal(again.status, 'healthy');
             assert.equal(again.changed, 0);
+
+            // A fetch made while Yahoo was unreadable, through any writer: SIP's prices are unproven
+            // and do not undo the repair. They still fill a gap.
+            const unproven = sipRows.map((sip) => ({ ...sip, isUnproven: true as const }));
+            assert.deepEqual(await upsertCandlesDetailed(db, 'stocks', 'FGL', '1d', unproven), {
+              changed: 0,
+              rejected: 4,
+            });
+            assert.deepEqual(await rowsOf('FGL', '1d'), trustedRows);
+            await db.query(
+              "delete from public.market_candles where symbol = 'FGL' and interval = '1d' and time = $1",
+              [at('2026-11-24')],
+            );
+            await upsertCandlesDetailed(db, 'stocks', 'FGL', '1d', unproven);
+            assert.equal((await rowsOf('FGL', '1d')).length, trustedRows.length);
+            // The gap holds SIP's false price only until the next audit.
+            assert.equal((await audit('FGL', '1d')).status, 'repaired');
+            assert.deepEqual(await rowsOf('FGL', '1d'), trustedRows);
 
             // A settled week built from SIP's false days gives way to Yahoo's week. The one after the
             // split is still built from SIP's days.
@@ -1399,6 +1417,14 @@ test(
             assert.deepEqual(storedWeeks[0], row(week, weeks[0]![1], 'yahoo'));
             assert.equal(storedWeeks[1].sourceProvider, 'alpaca_sip');
             assert.equal(storedWeeks[1].close, 0.5255);
+            // One week is one row: an unproven one under another key does not replace it either.
+            await upsertCandlesDetailed(db, 'stocks', 'FGL', '1w', [
+              {
+                ...row(week + 86_400_000, [4.8, 7.471, 4.301, 6.799, 10566476], 'alpaca_sip'),
+                isUnproven: true,
+              },
+            ]);
+            assert.deepEqual(await rowsOf('FGL', '1w'), storedWeeks);
 
             // A lake that was right before the false split stays as it is.
             const rightRows = sessions.map(([date, sip]) =>

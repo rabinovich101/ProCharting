@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   findTrustedDailyBasis,
+  isOnServedBasis,
   isSamePriceBasis,
   judgeSipSession,
 } from '../src/upstream/sip-basis.ts';
@@ -184,7 +185,7 @@ test('sessions both providers agree on stay with SIP beyond a changeover', () =>
   assert.equal(verdicts['2026-11-23'], 'yahoo');
 });
 
-test('SIP rows without volume and stocks Yahoo does not hold are not judged', () => {
+test('without a traded session both providers hold, neither is proven', () => {
   // GPMT after it left the NYSE: SIP repeats 1.75 without a trade while Yahoo follows the market.
   const flat = ['2026-12-16', '2026-12-17', '2026-12-18', '2026-12-21'];
   assert.deepEqual(
@@ -192,15 +193,26 @@ test('SIP rows without volume and stocks Yahoo does not hold are not judged', ()
       flat.map((date) => candle(date, 1.75, 1.75, 0)),
       flat.map((date) => candle(date, 0.9, 0.9)),
     ),
-    { sipFrom: 0, yahooFrom: 0 },
+    { sipFrom: Number.MAX_SAFE_INTEGER, yahooFrom: Number.MAX_SAFE_INTEGER },
   );
+  // Yahoo does not hold the stock, or answered nothing.
   assert.deepEqual(
     findTrustedDailyBasis(
       FGL.map(([date, open, close]) => candle(date, open, close)),
       [],
     ),
-    { sipFrom: 0, yahooFrom: 0 },
+    { sipFrom: Number.MAX_SAFE_INTEGER, yahooFrom: Number.MAX_SAFE_INTEGER },
   );
+});
+
+test("a day's basis is its close; a week or month must open on it too", () => {
+  const served = { time: 1, open: 1.07, high: 1.49, low: 0.33, close: 0.54, volume: 1 };
+  // A single print makes the low of a thin stock's row, not another basis.
+  assert.equal(isOnServedBasis('1d', { ...served, open: 1.6, low: 0.2 }, served), true);
+  // FGL's November 2026: built from ten-times-too-high days up to the 27th, closing on the 30th.
+  assert.equal(isOnServedBasis('1M', { ...served, open: 10.7, high: 14.9 }, served), false);
+  assert.equal(isOnServedBasis('1M', { ...served, high: 1.9 }, served), true);
+  assert.equal(isOnServedBasis('1d', { ...served, close: 5.4 }, served), false);
 });
 
 test('two closes share a basis within 10%', () => {

@@ -502,11 +502,13 @@ select symbol, kind, last_seen_at, details->>'factor' as factor,
   history lane's priority and the issue closes when the recorded sessions match. A stock is probed
   again on the next pass, within about two days, or within seconds once a chart shows it and a day
   has gone by (at most 10 stocks a minute, `DATA_QUALITY_BASIS_PROBE_SPACING_MS`).
-- **`stored_basis_disputed`:** compare the three closes with TradingView. If the stored one is right,
-  leave it: nothing rewrites it. If SIP's is right, `repair-adjustments --symbols=<symbol>
-  --intervals=1d` writes them. If Yahoo's is right, or neither is (COSM before 2025-10-20: SIP 20x too
-  high, Yahoo 20x too low), wait: it settles when a provider corrects itself, and on the day of a
-  split once its first session has opened.
+- **`stored_basis_disputed`:** compare the closes with TradingView. Usually nothing to do: nothing
+  rewrites the stored price, and it settles when a provider corrects itself, or on the day of a split
+  once its first session has opened. If SIP's price is right and the stored one is not (a split of a
+  stock Yahoo does not hold, `yahooClose` missing), run
+  `docs/runbooks/reused-ticker-series-reset.sql` for the symbol and its backfill: an unproven price may
+  fill an empty series. If neither provider is right (COSM before 2025-10-20: SIP 20x too high, Yahoo
+  20x too low), there is nothing to write yet.
 - **`stored_basis_unrepaired`:** decide which case it is from `details.sessions`.
   1. One factor on every session (`factor: constant`, say 0.125 on both): a split the walk could
      not finish. Read the daily walk

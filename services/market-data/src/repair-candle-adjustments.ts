@@ -107,6 +107,7 @@ export const planAdjustmentRepair = (
       !after ||
       duplicates.has(before.time) ||
       after.sourceProvider !== 'alpaca_sip' ||
+      after.isUnproven ||
       validateCandle(after) !== null
     ) {
       plan.unavailableTimes.push(before.time);

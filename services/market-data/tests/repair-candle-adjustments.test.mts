@@ -58,14 +58,15 @@ test('repair replaces the complete SIP tuple, preserves other sources, and is id
   });
 });
 
-test('missing, fallback, invalid and ambiguous responses never overwrite stored SIP keys', () => {
-  const stored = [0, 1, 2, 3].map((offset) => candle({ time: time + offset }));
+test('missing, fallback, invalid, ambiguous and unproven responses never overwrite stored SIP keys', () => {
+  const stored = [0, 1, 2, 3, 4].map((offset) => candle({ time: time + offset }));
   const plan = planAdjustmentRepair(stored, [
     candle({ time: time + 1, sourceProvider: 'yahoo' }),
     candle({ time: time + 2, high: 1 }),
     candle({ time: time + 3 }),
     candle({ time: time + 3 }),
-    candle({ time: time + 4 }),
+    { ...corrected, time: time + 4, isUnproven: true },
+    candle({ time: time + 5 }),
   ]);
   assert.deepEqual(plan, {
     replacements: [],

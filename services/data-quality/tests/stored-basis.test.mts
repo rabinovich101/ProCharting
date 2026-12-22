@@ -96,7 +96,7 @@ test('an aimed audit reads as same, off, unserved or unknown', () => {
         reason: 'no-provider-candles',
         providerDegraded: false,
         incompleteCoverage: false,
-        sipBasis: { yahoo: 1, unproven: 0 },
+        sipBasis: { refused: 1, unproven: 0 },
       }),
     ),
     { time: BITI_SESSION, verdict: 'disputed' },
@@ -264,6 +264,12 @@ test('a series no provider proves is only reported, and is walked once one does'
   const open = state({ kind: STORED_BASIS_DISPUTED, walkCycleCompleted: true });
   assert.deepEqual(decideStoredBasis([disputed()], open, NOW, POLICY), report);
   assert.deepEqual(decideStoredBasis([same()], open, NOW, POLICY), { action: 'resolve' });
+  // A failed rewrite stays one, whatever its other sessions say, and is not restarted through here.
+  const unrepaired = state({ kind: STORED_BASIS_UNREPAIRED, walkCycleCompleted: true });
+  assert.deepEqual(decideStoredBasis([disputed()], unrepaired, NOW, POLICY), {
+    action: 'report',
+    kind: STORED_BASIS_UNREPAIRED,
+  });
   // The day after a split its first session proves a price: walked, though restarted a day ago.
   assert.deepEqual(decideStoredBasis([off()], open, NOW, POLICY), { action: 'rebase' });
 });

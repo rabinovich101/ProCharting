@@ -24221,8 +24221,8 @@ rewrites prices, stop it from skipping stocks, and restore FGL's correct prices.
 - [x] `sip-basis.ts`: which provider's daily prices hold, and since when.
 - [x] The fetch serves Yahoo's row where SIP is refused and marks what neither proves, for `1d`, `1w`
   and `1M`, on the settled and the live path.
-- [x] The candle audit: no unproven price over a stored one on another basis; a stored SIP row on a
-  refused basis is replaced by Yahoo's in one transaction.
+- [x] The shared upsert: no unproven price over a stored one on another basis, for every writer.
+- [x] The candle audit: a stored SIP row on a refused basis is replaced by Yahoo's in one transaction.
 - [x] The probe: `stored_basis_disputed`; a pass over every stock with its position in
   `data_quality_leases`; charted stocks on every other turn; an unanswered probe counts as failed.
 - [x] A restart made under the one-provider rule does not count (`BASIS_RULE_VERSION`), so the series

@@ -260,17 +260,19 @@ and degrades the `quality-stored-basis` health check (`services/data-quality/src
   - The rule, on prices the providers served on 2026-12-22: FGL and ENVX (Alpaca wrong), ITUB
     (Alpaca lacks an adjustment), CAN (Yahoo behind), COSM (both wrong), CBSH (unclear), FRGT on the
     day of its split, one bad close, zero-volume rows.
-  - The fetch: a refused session served from Yahoo, no second request where the providers agree, an
-    unreadable Yahoo, the live tail with one session before the split, weeks.
+  - The fetch: a refused session served from Yahoo, no second request where the providers agree or for
+    the newest session Yahoo lacks, a Yahoo that is unreadable or empty, the live tail with one session
+    before the split, weeks, a week with a refused day Yahoo has no row for.
   - The decision table: first sighting restarts, an open issue closes only when every recorded
     session matches, one restart per symbol, disputed never restarts, unrepaired after the walk's
     cycle or the grace.
   - The worker with a fake database: every stock in turn, the position kept across a restart and a
-    cut-short probe, charted stocks on every other turn, the spacing, unanswered probes counted as
-    failed.
+    cut-short probe, charted stocks on every other turn, a failing one that must not hold the others,
+    the spacing, unanswered probes counted as failed.
   - With `DATA_QUALITY_CANDLE_TEST_DATABASE_URL` (an empty `candle_audit_test` database),
     `candle-audit-postgres.test.mts` rewrites a damaged FGL from Yahoo's rows, leaves a correct one,
-    and lets Alpaca's rows back once they agree; it also runs the pass's two selections, the restart
+    refuses unproven rows through the shared upsert, and lets Alpaca's rows back once they agree; it
+    also runs the pass's two selections, the restart
     and the state read on real tables. With `CANDLE_READ_PLANS_TEST_DATABASE_URL`,
     `services/market-data/tests/candle-read-plans-postgres.test.mts` plans the session pick
     (`selectCandleTimesAtSpanShares`) on `market_candles_pk`.

@@ -8,6 +8,7 @@ import {
   type Venue,
 } from './types.ts';
 import { canonicalPeriodOpen, type Interval } from './intervals.ts';
+import { isOnServedBasis } from './upstream/sip-basis.ts';
 
 const { Pool } = pg;
 const DAY_MS = 86_400_000;
@@ -316,14 +317,52 @@ export interface CandleUpsertResult {
   rejected: number;
 }
 
-const upsertCandlesWithExecutor = async (
+/**
+ * The candles without the unproven SIP prices (upstream/sip-basis.ts) that would move a stored row
+ * to another price basis. Every writer comes through here, so a fetch made while Yahoo was
+ * unreadable cannot undo what the audit repaired from Yahoo's rows.
+ */
+const withoutUnprovenMoves = async (
   db: DbQueryExecutor,
   venue: Venue,
   symbol: string,
   interval: Interval,
   candles: readonly SourcedCandle[],
+): Promise<readonly SourcedCandle[]> => {
+  const times = candles.flatMap((candle) => (candle.isUnproven ? [candle.time] : []));
+  if (times.length === 0) return candles;
+  // A week or month is one row whatever its key.
+  const isPeriod = interval === '1w' || interval === '1M';
+  const keyOf = (time: number): number => (isPeriod ? canonicalPeriodOpen(time, interval) : time);
+  const margin = isPeriod ? 31 * DAY_MS : 0;
+  const stored = new Map(
+    (
+      await selectRangeCandles(
+        db,
+        venue,
+        symbol,
+        interval,
+        Math.min(...times) - margin,
+        Math.max(...times) + margin,
+      )
+    ).map((row) => [keyOf(row.time), row]),
+  );
+  return candles.filter((candle) => {
+    const row = candle.isUnproven ? stored.get(keyOf(candle.time)) : undefined;
+    return row === undefined || isOnServedBasis(interval, row, candle);
+  });
+};
+
+const upsertCandlesWithExecutor = async (
+  db: DbQueryExecutor,
+  venue: Venue,
+  symbol: string,
+  interval: Interval,
+  incoming: readonly SourcedCandle[],
 ): Promise<CandleUpsertResult> => {
-  if (candles.length === 0) return { changed: 0, rejected: 0 };
+  const candles = await withoutUnprovenMoves(db, venue, symbol, interval, incoming);
+  let rejected = incoming.length - candles.length;
+  if (candles.length === 0) return { changed: 0, rejected };
 
   const times: number[] = [];
   const opens: number[] = [];
@@ -458,7 +497,6 @@ const upsertCandlesWithExecutor = async (
            )
        and not (${unclampedSipDaily})`;
   let acceptedIndexes = times.map((_, index) => index);
-  let rejected = 0;
   if (interval === '1w' || interval === '1M') {
     await db.query(`select pg_advisory_xact_lock(hashtextextended($1, 0))`, [
       JSON.stringify([venue, symbol, interval]),
@@ -534,10 +572,11 @@ const upsertCandlesWithExecutor = async (
       rejectedResult.rows.map((row: Record<string, unknown>) => Number(row.ordinality) - 1),
     );
     acceptedIndexes = acceptedIndexes.filter((index) => !rejectedOrdinals.has(index));
-    rejected = times.length - acceptedIndexes.length;
-    if (rejected > 0) {
+    const regressive = times.length - acceptedIndexes.length;
+    rejected += regressive;
+    if (regressive > 0) {
       console.warn(
-        `[market-data] rejected ${String(rejected)} regressive period candle(s) ` +
+        `[market-data] rejected ${String(regressive)} regressive period candle(s) ` +
           `for ${venue}:${symbol} ${interval}`,
       );
     }

@@ -75,6 +75,11 @@ export type CandleSourceProvider = (typeof CANDLE_SOURCE_PROVIDERS)[number];
 /** A canonical candle plus the whole-row source that supplied its OHLCV tuple. */
 export interface SourcedCandle extends Candle {
   sourceProvider: CandleSourceProvider;
+  /**
+   * A SIP price no second provider proves (upstream/sip-basis.ts). The upsert lets it fill a gap or
+   * restate a stored row on its own price basis, and never move one to another.
+   */
+  isUnproven?: true;
 }
 
 export interface ValidateCandleOptions {

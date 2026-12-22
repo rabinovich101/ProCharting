@@ -299,9 +299,15 @@ test('an empty daily history window marks the candle the window above vouched fo
     auditJob: CandleAuditJob,
     stored: Candle[] = [],
     aimed?: { start: number; end: number },
+    refused: number[] = [],
   ) => {
     const marked: number[] = [];
     const { io } = harness([], stored, auditJob);
+    const { fetch } = io;
+    io.fetch = async (...request) => ({
+      ...(await fetch(...request)),
+      refusedSipTimes: new Set(refused),
+    });
     io.recordHistoryStart = async (_db, _job, firstTime) => {
       marked.push(firstTime);
     };
@@ -325,6 +331,8 @@ test('an empty daily history window marks the candle the window above vouched fo
   // row Yahoo does not confirm), or the walk has just started a cycle: nothing is marked.
   assert.deepEqual((await audit({ ...second, markableFirstTime: null })).marked, []);
   assert.deepEqual((await audit({ ...second, cursor: null })).marked, []);
+  // SIP has sessions in the window, on a refused basis, and Yahoo has none: no proof of a start.
+  assert.deepEqual((await audit(second, [], undefined, [first.start - 5 * day])).marked, []);
   // A weekly window is not marked; only an 819-day daily window rules out a trading halt.
   assert.deepEqual((await audit({ ...second, interval: '1w' })).marked, []);
   // An aimed window is not a step of the walk.
@@ -572,14 +580,14 @@ const FGL_REFUSED = fglRow([5.553, 5.842, 3.3, 4.589], 24_779, 'alpaca_sip');
 const FGL_STORED = fglRow([0.5553, 0.5842, 0.33, 0.4589], 247_790, 'alpaca_sip');
 const FGL_YAHOO = fglRow([0.555, 0.584, 0.33, 0.459], 247_800, 'yahoo');
 
-/** The harness with the basis check's verdict on the served row. */
+/** The harness with the served row's SIP basis refused, or the row itself unproven. */
 const judged = (
   served: SourcedCandle,
-  verdict: 'yahoo' | 'unproven',
+  verdict: 'refused' | 'unproven',
   stored: Candle[],
   batch: Partial<StockCandleFetchResult> = {},
 ) => {
-  const setup = harness([served], stored);
+  const setup = harness([verdict === 'unproven' ? { ...served, isUnproven: true } : served], stored);
   const { io } = setup;
   return {
     ...setup,
@@ -587,7 +595,7 @@ const judged = (
       ...io,
       fetch: async (...request: Parameters<CandleAuditIo['fetch']>) => ({
         ...(await io.fetch(...request)),
-        sipBasisVerdicts: new Map([[served.time, verdict]]),
+        refusedSipTimes: new Set(verdict === 'refused' ? [served.time] : []),
         ...batch,
       }),
     },
@@ -600,29 +608,32 @@ test('a stored price is not moved to a basis no provider proves, and a missing o
   const result = await auditCandleSeries(db, job, options, kept.io);
   assert.equal(result.status, 'healthy');
   assert.equal(result.changed, 0);
-  assert.deepEqual(result.details.sipBasis, { yahoo: 0, unproven: 1 });
+  assert.deepEqual(result.details.sipBasis, { refused: 0, unproven: 1 });
   assert.deepEqual(kept.state().stored, [FGL_STORED]);
 
   // A correction on the stored basis is not a move to another one.
   const corrected = { ...FGL_STORED, volume: 247_791 };
   const restated = judged(corrected, 'unproven', [FGL_STORED]);
   assert.equal((await auditCandleSeries(db, job, options, restated.io)).status, 'repaired');
-  assert.deepEqual(restated.state().stored, [corrected]);
+  assert.deepEqual(restated.state().stored, [{ ...corrected, isUnproven: true }]);
 
   const filled = judged(FGL_REFUSED, 'unproven', []);
   assert.equal((await auditCandleSeries(db, job, options, filled.io)).status, 'repaired');
-  assert.deepEqual(filled.state().stored, [FGL_REFUSED]);
+  assert.deepEqual(filled.state().stored, [{ ...FGL_REFUSED, isUnproven: true }]);
 });
 
 test("where SIP is refused, a stored SIP row on Yahoo's basis stands and a Yahoo row is restated", async () => {
   const options = { now, timeoutMs: 1000 };
-  const kept = judged(FGL_YAHOO, 'yahoo', [FGL_STORED]);
-  const result = await auditCandleSeries(db, job, options, kept.io);
-  assert.equal(result.status, 'healthy');
-  assert.equal(result.remaining, 0);
-  assert.deepEqual(kept.state().stored, [FGL_STORED]);
+  // SIP's low can be a print Yahoo does not carry. The close says which basis a day is on.
+  for (const low of [FGL_STORED.low, 0.25]) {
+    const kept = judged(FGL_YAHOO, 'refused', [{ ...FGL_STORED, low }]);
+    const result = await auditCandleSeries(db, job, options, kept.io);
+    assert.equal(result.status, 'healthy');
+    assert.equal(result.remaining, 0);
+    assert.deepEqual(kept.state().stored, [{ ...FGL_STORED, low }]);
+  }
 
-  const restated = judged(FGL_YAHOO, 'yahoo', [{ ...FGL_YAHOO, close: 0.46 }]);
+  const restated = judged(FGL_YAHOO, 'refused', [{ ...FGL_YAHOO, close: 0.46 }]);
   assert.equal((await auditCandleSeries(db, job, options, restated.io)).status, 'repaired');
   assert.deepEqual(restated.state().stored, [FGL_YAHOO]);
 });
@@ -635,18 +646,24 @@ test('an aimed audit compares a refused session with Yahoo and reports an unprov
     storedBasisOnly: true,
   };
   // The stored row agrees with Yahoo, so SIP's false split is no reason to rewrite the series.
-  const right = judged(FGL_YAHOO, 'yahoo', [FGL_STORED]);
+  const right = judged(FGL_YAHOO, 'refused', [FGL_STORED]);
   assert.equal((await auditCandleSeries(db, job, options, right.io)).status, 'healthy');
   assert.deepEqual(right.state().stored, [FGL_STORED]);
 
   // The lake already holds SIP's false price: Yahoo's is the one it is off.
-  const damaged = judged(FGL_YAHOO, 'yahoo', [FGL_REFUSED]);
+  const damaged = judged(FGL_YAHOO, 'refused', [FGL_REFUSED]);
   const off = await auditCandleSeries(db, job, options, damaged.io);
   assert.equal(off.details.reason, 'off-stored-basis');
   assert.deepEqual(off.details.offBasis, [
     { time: fglSession, storedClose: 4.589, providerClose: 0.459 },
   ]);
   assert.equal(damaged.state().writes, 0);
+
+  // A stored Yahoo row is compared with Yahoo's at 1%, as everywhere: 8% off is a restatement.
+  const restated = judged(FGL_YAHOO, 'refused', [{ ...FGL_YAHOO, close: 0.425 }]);
+  const moved = await auditCandleSeries(db, job, options, restated.io);
+  assert.equal(moved.details.reason, 'off-stored-basis');
+  assert.equal(restated.state().writes, 0);
 
   // Unproven even where the lake holds SIP's price: neither provider vouches for it.
   const unproven = judged(FGL_REFUSED, 'unproven', [FGL_REFUSED], {
@@ -664,6 +681,24 @@ test('an aimed audit compares a refused session with Yahoo and reports an unprov
     },
   ]);
   assert.equal(unproven.state().writes, 0);
+
+  // Yahoo holds no row: nothing speaks against a stored price SIP agrees with. Another one is kept
+  // and reported.
+  const alone = judged(FGL_REFUSED, 'unproven', [FGL_REFUSED]);
+  assert.equal((await auditCandleSeries(db, job, options, alone.io)).status, 'healthy');
+  const apart = judged(FGL_REFUSED, 'unproven', [FGL_STORED]);
+  const kept = await auditCandleSeries(db, job, options, apart.io);
+  assert.equal(kept.details.reason, 'off-stored-basis');
+  assert.deepEqual(kept.details.offBasis, [
+    {
+      time: fglSession,
+      storedClose: 0.4589,
+      providerClose: 4.589,
+      unproven: true,
+      yahooClose: undefined,
+    },
+  ]);
+  assert.deepEqual(apart.state().stored, [FGL_STORED]);
 });
 
 test("the re-verify's options refuse a forward split and still write a clamped high", async () => {

@@ -24,10 +24,9 @@ import {
   clampStockHistoryStart,
   fetchStockCandlesForPersistence,
   YAHOO_MAX_REQUEST_SPAN_MS,
-  type SipBasisVerdict,
   type StockCandleFetchResult,
 } from '../../market-data/src/upstream/stocks.ts';
-import { isSamePriceBasis } from '../../market-data/src/upstream/sip-basis.ts';
+import { isOnServedBasis, isSamePriceBasis } from '../../market-data/src/upstream/sip-basis.ts';
 import {
   dedupeAndSort,
   EXTENDED_HOURS_VENUE,
@@ -168,7 +167,7 @@ export const captureCandleAuditRevision = async (
  * failure, rolling back the entire canonical write, including moved period keys.
  * No transaction or lock is held while fetching from a provider.
  *
- * `refusedSipTimes` are stored SIP rows on a price basis the provider check refused. They are
+ * `replacedSipTimes` are stored SIP rows on a price basis the provider check refused. They are
  * deleted first, because the upsert never puts Yahoo's row over a SIP row.
  */
 export const persistAuditedCandles = async (
@@ -178,7 +177,7 @@ export const persistAuditedCandles = async (
   candles: readonly SourcedCandle[],
   expectedRevision: string,
   signal?: AbortSignal,
-  refusedSipTimes: readonly number[] = [],
+  replacedSipTimes: readonly number[] = [],
 ): Promise<CandleAuditPersistence> => {
   const client = await db.connect();
   let discardClient = false;
@@ -203,12 +202,12 @@ export const persistAuditedCandles = async (
       window.end,
     );
     signal?.throwIfAborted();
-    if (refusedSipTimes.length > 0) {
+    if (replacedSipTimes.length > 0) {
       await client.query(
         `delete from public.market_candles
           where venue = $1 and symbol = $2 and interval = $3 and time = any($4::bigint[])
             and source_provider = 'alpaca_sip'`,
-        [job.venue, job.symbol, job.interval, refusedSipTimes],
+        [job.venue, job.symbol, job.interval, replacedSipTimes],
       );
     }
     const persisted = await upsertCandlesInTransactionDetailed(
@@ -331,13 +330,6 @@ const hasSameCandleValues = (left: Candle, right: Candle): boolean =>
   left.low === right.low &&
   left.close === right.close &&
   left.volume === right.volume;
-
-/** All four prices: a period's open and high can predate a split its close already reflects. */
-const hasSamePriceBasis = (left: Candle, right: Candle): boolean =>
-  isSamePriceBasis(left.open, right.open) &&
-  isSamePriceBasis(left.high, right.high) &&
-  isSamePriceBasis(left.low, right.low) &&
-  isSamePriceBasis(left.close, right.close);
 
 /**
  * The lake merges a forming Yahoo 1w/1M bar instead of replacing it
@@ -564,14 +556,11 @@ export const auditCandleSeries = async (
     for (const { rule } of invalid) rules[rule] = (rules[rule] ?? 0) + 1;
     details.invalidRules = rules;
   }
-  // SIP sessions the basis check refused (`yahoo`) or could not prove (sip-basis.ts in market-data).
-  const basisVerdicts = batch.sipBasisVerdicts ?? new Map<number, SipBasisVerdict>();
-  if (basisVerdicts.size > 0) {
-    const verdicts = [...basisVerdicts.values()];
-    details.sipBasis = {
-      yahoo: verdicts.filter((verdict) => verdict === 'yahoo').length,
-      unproven: verdicts.filter((verdict) => verdict === 'unproven').length,
-    };
+  // SIP sessions whose price basis was refused or is not proven (sip-basis.ts in market-data).
+  const refusedSipTimes = batch.refusedSipTimes ?? new Set<number>();
+  const unprovenCount = candles.filter((candle) => candle.isUnproven).length;
+  if (refusedSipTimes.size > 0 || unprovenCount > 0) {
+    details.sipBasis = { refused: refusedSipTimes.size, unproven: unprovenCount };
   }
   // SIP daily extremes Yahoo does not reach. Refuted ones arrive already clamped and are
   // repaired by the comparison below like any revision; the rest are kept as SIP sent them
@@ -597,27 +586,28 @@ export const auditCandleSeries = async (
   if (options.storedBasisOnly && candles.length > 0) {
     const stored = new Map(
       (await io.read(db, job.venue, job.symbol, job.interval, window.start, window.end)).map(
-        (candle) => [candle.time, candle],
+        (row: Candle & { sourceProvider?: string }) => [row.time, row],
       ),
     );
     const yahooCloses = new Map(batch.referenceCandles?.map((row) => [row.time, row.close]));
     const offBasis = candles.flatMap((candle) => {
       const row = stored.get(candle.time);
       if (row === undefined) return [];
-      const verdict = basisVerdicts.get(candle.time);
       // Yahoo's row stands in for a refused SIP one, and rounds a penny stock more than SIP does.
       const isOffBasis =
-        verdict === 'yahoo'
+        refusedSipTimes.has(candle.time) && row.sourceProvider === 'alpaca_sip'
           ? !isSamePriceBasis(candle.close, row.close)
           : Math.abs(candle.close / row.close - 1) > STORED_BASIS_TOLERANCE;
-      const isUnproven = verdict === 'unproven';
-      return isOffBasis || isUnproven
+      // Where Yahoo has no row either, nothing speaks against a stored price SIP agrees with.
+      const yahooClose = yahooCloses.get(candle.time);
+      const isDisputed = candle.isUnproven === true && yahooClose !== undefined;
+      return isOffBasis || isDisputed
         ? [
             {
               time: candle.time,
               storedClose: row.close,
               providerClose: candle.close,
-              ...(isUnproven ? { unproven: true, yahooClose: yahooCloses.get(candle.time) } : {}),
+              ...(candle.isUnproven ? { unproven: true, yahooClose } : {}),
             },
           ]
         : [];
@@ -670,6 +660,8 @@ export const auditCandleSeries = async (
         if (
           job.interval === '1d' &&
           !options.window &&
+          // SIP has sessions here, on a refused basis: the series does not start above them.
+          refusedSipTimes.size === 0 &&
           job.cursor !== null &&
           typeof job.markableFirstTime === 'number' &&
           invalid.every(({ candle }) => isPriceless(candle))
@@ -731,21 +723,20 @@ export const auditCandleSeries = async (
   // stored row to another basis. A refused one gives way to Yahoo's row, unless the stored SIP row is
   // on Yahoo's basis: that row is right and more precise, and stands.
   let writableCandles = candles;
-  const refusedSipTimes: number[] = [];
-  if (basisVerdicts.size > 0) {
+  const replacedSipTimes: number[] = [];
+  if (refusedSipTimes.size > 0 || unprovenCount > 0) {
     const stored = new Map(
       (await io.read(db, job.venue, job.symbol, job.interval, window.start, window.end)).map(
         (row: Candle & { sourceProvider?: string }) => [row.time, row],
       ),
     );
     writableCandles = candles.filter((candle) => {
-      const verdict = basisVerdicts.get(candle.time);
       const row = stored.get(candle.time);
-      if (verdict === undefined || row === undefined) return true;
-      const isOnBasis = hasSamePriceBasis(row, candle);
-      if (verdict === 'unproven') return isOnBasis;
-      if (row.sourceProvider !== 'alpaca_sip') return true;
-      if (!isOnBasis) refusedSipTimes.push(candle.time);
+      if (row === undefined) return true;
+      const isOnBasis = isOnServedBasis(job.interval, row, candle);
+      if (candle.isUnproven) return isOnBasis;
+      if (!refusedSipTimes.has(candle.time) || row.sourceProvider !== 'alpaca_sip') return true;
+      if (!isOnBasis) replacedSipTimes.push(candle.time);
       return !isOnBasis;
     });
     options.signal?.throwIfAborted();
@@ -761,7 +752,7 @@ export const auditCandleSeries = async (
       writableCandles,
       expectedRevision,
       options.signal,
-      refusedSipTimes,
+      replacedSipTimes,
     );
     // A serialization failure says nothing about this series: the serializable transaction is
     // simply to be run again, after the one it conflicted with. The revision check inside still
@@ -781,7 +772,7 @@ export const auditCandleSeries = async (
         writableCandles,
         expectedRevision,
         options.signal,
-        refusedSipTimes,
+        replacedSipTimes,
       );
     }
     if (reconciliation.status === 'concurrent-change') {

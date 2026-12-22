@@ -1,3 +1,4 @@
+import type { Interval } from '../intervals.ts';
 import type { Candle } from '../types.ts';
 
 /**
@@ -13,6 +14,10 @@ import type { Candle } from '../types.ts';
  * provider with the wrong adjustment also jumps by the whole factor. On 2026-12-22, 490 stored
  * series held 284 changeovers, and one provider was clearly smoother in nine of ten. In 15 of the
  * 16 checked against TradingView, its prices were the smoother provider's (ADEA's were neither's).
+ *
+ * A real move close to the factor misleads it: a stock that halves on the day of a 1:2 split only one
+ * provider applied. Over the 736 splits and spin-offs Yahoo lists since 2010 for 1,700 stocks, the
+ * market's move that day would have done so once (AVZO, a 69% fall).
  */
 
 /**
@@ -28,6 +33,9 @@ const CHANGEOVER_SESSIONS = 3;
 /** Across a changeover, the provider at fault moves at least this many times as far. */
 const CLEAR_MOVE_RATIO = 2;
 
+/** A session later than any: a provider trusted from here on is not trusted at all. */
+const NEVER = Number.MAX_SAFE_INTEGER;
+
 /** From which session on (epoch ms) each provider's daily prices hold; 0 when all of them do. */
 export interface TrustedDailyBasis {
   sipFrom: number;
@@ -39,9 +47,19 @@ export const isSamePriceBasis = (left: number, right: number): boolean =>
   left > 0 && right > 0 && Math.abs(Math.log(left / right)) <= BASIS_TOLERANCE;
 
 /**
+ * Whether a stored row is on a served row's price basis. A week or month can open before a split its
+ * close already reflects, so its open counts too. Highs and lows do not: on a thin stock the
+ * providers' extremes differ by more than a small adjustment.
+ */
+export const isOnServedBasis = (interval: Interval, stored: Candle, served: Candle): boolean =>
+  isSamePriceBasis(stored.close, served.close) &&
+  ((interval !== '1w' && interval !== '1M') || isSamePriceBasis(stored.open, served.open));
+
+/**
  * Walks both providers' daily rows back from today and stops trusting a provider at the first
  * changeover it does not cross clearly smoother than the other. Neither is trusted before a
- * changeover that is not clear. The rows must reach today: a changeover after them cannot be seen.
+ * changeover that is not clear, or where they share no traded session: SIP's word alone proves
+ * nothing. The rows must reach today: a changeover after them cannot be seen.
  */
 export const findTrustedDailyBasis = (
   sipCandles: readonly Candle[],
@@ -57,8 +75,8 @@ export const findTrustedDailyBasis = (
         : [];
     })
     .sort((left, right) => right.time - left.time);
+  if (sessions.length === 0) return { sipFrom: NEVER, yahooFrom: NEVER };
   const trusted: TrustedDailyBasis = { sipFrom: 0, yahooFrom: 0 };
-  if (sessions.length === 0) return trusted;
   // The current distance between the providers, and the oldest session seen on it so far. It
   // starts at the session after the last shared one, in today's prices: on the day of a split only
   // Yahoo has it, and its open shows which provider's older prices it continues.
@@ -92,7 +110,7 @@ export const findTrustedDailyBasis = (
       newer !== null && Math.abs(sipMove) * CLEAR_MOVE_RATIO <= Math.abs(yahooMove);
     const isYahooSmoother =
       newer !== null && Math.abs(yahooMove) * CLEAR_MOVE_RATIO <= Math.abs(sipMove);
-    const changeover = newer?.time ?? Number.MAX_SAFE_INTEGER;
+    const changeover = newer?.time ?? NEVER;
     if (!isSipSmoother && trusted.sipFrom === 0) trusted.sipFrom = changeover;
     if (!isYahooSmoother && trusted.yahooFrom === 0) trusted.yahooFrom = changeover;
     if (trusted.sipFrom > 0 && trusted.yahooFrom > 0) break;

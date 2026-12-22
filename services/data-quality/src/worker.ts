@@ -113,10 +113,11 @@ const FETCH_WINDOW_PRUNE_LIMIT = 50_000;
 const SIP_REVERIFY_SPACING_MS = 5_000;
 
 /**
- * How soon a charted stock is probed again after a dispute. Most are settled within the day: on the
- * day of a split nothing proves either provider's price until the session opens.
+ * How soon a charted stock is probed again after a dispute or a failed probe. Most disputes are
+ * settled within the day: on the day of a split nothing proves either provider's price until the
+ * session opens.
  */
-export const DISPUTED_BASIS_REPROBE_MS = 3_600_000;
+export const UNSETTLED_BASIS_REPROBE_MS = 3_600_000;
 
 /**
  * How long a per-series quote audit leaves a symbol alone after the snapshot route reports it has
@@ -592,9 +593,9 @@ export class QualityWorker {
 
   /**
    * The next stored-basis probe: the next stock of a pass over every audited daily stock series, or
-   * on every other turn a stock someone is charting, at most once per `basisProbeMs` (a disputed
-   * one per `DISPUTED_BASIS_REPROBE_MS`). The pass keeps its place in the database, so a restart
-   * resumes it and no stock is left out.
+   * on every other turn a stock someone is charting, at most once per `basisProbeMs` (after a
+   * dispute or a failure, per `UNSETTLED_BASIS_REPROBE_MS`). The pass keeps its place in the
+   * database, so a restart resumes it and no stock is left out.
    */
   private async probeNextStock(): Promise<void> {
     this.isChartedBasisTurn = !this.isChartedBasisTurn;
@@ -630,6 +631,11 @@ export class QualityWorker {
       lastCompletedAt: null,
       passSymbol: null,
     });
+    // Until it is settled below: a stock that keeps failing must not hold every charted turn.
+    this.basisProbeDueAt.set(
+      symbol,
+      startedAt + Math.min(UNSETTLED_BASIS_REPROBE_MS, this.config.basisProbeMs),
+    );
     try {
       const state = await selectStoredBasisState(this.db, symbol);
       const sessions =
@@ -662,13 +668,7 @@ export class QualityWorker {
       }
       const kind = await this.settleStoredBasis(symbol, samples, state);
       const isDisputed = kind === STORED_BASIS_DISPUTED;
-      this.basisProbeDueAt.set(
-        symbol,
-        startedAt +
-          (isDisputed
-            ? Math.min(DISPUTED_BASIS_REPROBE_MS, this.config.basisProbeMs)
-            : this.config.basisProbeMs),
-      );
+      if (!isDisputed) this.basisProbeDueAt.set(symbol, startedAt + this.config.basisProbeMs);
       probe.completed += 1;
       if (kind !== null && !isDisputed) probe.mismatched += 1;
       probe.lastCompletedAt = Date.now();

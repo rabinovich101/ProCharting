@@ -151,8 +151,9 @@ export type StoredBasisDecision =
  * had older windows left, or a rewrite fixed one band of a ticker that changed hands. A provider
  * answer that cannot be read changes nothing.
  *
- * A probe that finds only disputed sessions restarts nothing. Once a provider's price is proven,
- * the series is walked, however recent its last restart.
+ * A probe that finds only disputed sessions restarts nothing, and an unrepaired series stays
+ * reported as such. Once a provider's price is proven, a disputed series is walked, however recent
+ * its last restart.
  */
 export const decideStoredBasis = (
   samples: readonly BasisSample[],
@@ -163,7 +164,12 @@ export const decideStoredBasis = (
   const isOff = samples.some((sample) => sample.verdict === 'off');
   const requestedAt = state?.rebaseRequestedAt ?? null;
   if (!isOff && samples.some((sample) => sample.verdict === 'disputed')) {
-    return { action: 'report', kind: STORED_BASIS_DISPUTED };
+    const isUnrepaired =
+      state?.status === 'open' && state.kind === STORED_BASIS_UNREPAIRED && requestedAt !== null;
+    return {
+      action: 'report',
+      kind: isUnrepaired ? STORED_BASIS_UNREPAIRED : STORED_BASIS_DISPUTED,
+    };
   }
   if (state?.status !== 'open') {
     if (!isOff) return { action: 'none' };
