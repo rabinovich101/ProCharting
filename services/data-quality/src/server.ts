@@ -56,7 +56,7 @@ export const createQualityServer = (
         | 'quoteSymbols'
         | 'scannerAuditMs'
         | 'basisProbeEnabled'
-        | 'basisProbeMs'
+        | 'basisProbeSpacingMs'
       >
     >,
   statusTtlMs = QUALITY_STATUS_TTL_MS,
@@ -123,14 +123,15 @@ export const createQualityServer = (
             },
             // Whether each stock's stored daily history is still what the providers serve
             // (stored-basis.ts). The counts are since this process started; the open
-            // `stored_basis_*` issues are in `issues`.
+            // `stored_basis_*` issues are in `issues`. `passSymbol` is where the pass is.
             storedBasis: {
               enabled: coverage.basisProbeEnabled ?? null,
-              cadenceMs: coverage.basisProbeMs ?? null,
+              spacingMs: coverage.basisProbeSpacingMs ?? null,
               completed: state.storedBasisProbe?.completed ?? 0,
               mismatched: state.storedBasisProbe?.mismatched ?? 0,
               failed: state.storedBasisProbe?.failed ?? 0,
               lastCompletedAt: state.storedBasisProbe?.lastCompletedAt ?? null,
+              passSymbol: state.storedBasisProbe?.passSymbol ?? null,
             },
           },
           ...(await readStatus()),

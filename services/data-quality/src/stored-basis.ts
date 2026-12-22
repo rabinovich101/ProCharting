@@ -11,13 +11,16 @@ import type { AuditOutcome, QualityIssue } from './types.ts';
  * another company's bars), and each chart history page had added one new-basis bar among the old.
  *
  * The check is on state, not on events: a chart read rebases the tail before any audit sees it,
- * so nothing in a tail window shows the restatement. Instead, after a stock's daily tail audit the
- * worker asks the provider for a few stored sessions older than the tail and compares closes (the
- * aimed audit with `storedBasisOnly`, which writes nothing when they differ). A mismatch restarts
- * the symbol's history walks, so the ordinary audit rewrites the series. A series still off after
- * that stays an open issue for the owner: a walk cannot replace a stored SIP row the new holder
- * only has from Yahoo, nor delete a row no provider serves (docs/architecture/market-data-lake.md,
- * "Reused tickers").
+ * so nothing in a tail window shows the restatement. Instead a pass over every stock asks for a few
+ * stored sessions older than the tail and compares closes (the aimed audit with `storedBasisOnly`,
+ * which writes nothing when they differ). The price asked for is the one both providers agree on,
+ * or the provider's whose prices show no false jump (market-data's upstream/sip-basis.ts).
+ *
+ * A mismatch restarts the symbol's history walks, so the ordinary audit rewrites the series. Where
+ * neither provider's price is proven, nothing is rewritten and the series is reported as disputed.
+ * A series still off after a walk stays an open issue for the owner: a walk cannot replace a stored
+ * SIP row the new holder only has from Yahoo, nor delete a row no provider serves
+ * (docs/architecture/market-data-lake.md, "Reused tickers").
  */
 
 const DAY_MS = 86_400_000;
@@ -35,10 +38,17 @@ const RECORDED_SESSION_LIMIT = 3;
 export const STORED_BASIS_MISMATCH = 'stored_basis_mismatch';
 /** Still off after a restart: the walk cannot converge the series. */
 export const STORED_BASIS_UNREPAIRED = 'stored_basis_unrepaired';
+/** The providers disagree and neither price is proven: the stored prices were left alone. */
+export const STORED_BASIS_DISPUTED = 'stored_basis_disputed';
+
+export type StoredBasisKind =
+  | typeof STORED_BASIS_MISMATCH
+  | typeof STORED_BASIS_UNREPAIRED
+  | typeof STORED_BASIS_DISPUTED;
 
 export const storedBasisIssueKey = (symbol: string): string => `stored-basis:stocks:${symbol}`;
 
-export type BasisVerdict = 'same' | 'off' | 'unserved' | 'unknown';
+export type BasisVerdict = 'same' | 'off' | 'disputed' | 'unserved' | 'unknown';
 
 export interface BasisSample {
   /** The stored session's key, its 09:30 New York open. */
@@ -46,6 +56,8 @@ export interface BasisSample {
   verdict: BasisVerdict;
   storedClose?: number;
   providerClose?: number;
+  /** Yahoo's close of a disputed session, whose `providerClose` is SIP's. */
+  yahooClose?: number;
 }
 
 /**
@@ -60,15 +72,22 @@ export const readBasisSample = (time: number, outcome: AuditOutcome): BasisSampl
     if (outcome.details.providerDegraded === true) return { time, verdict: 'unknown' };
     const evidence = (
       outcome.details.offBasis as
-        | { time: number; storedClose: number; providerClose: number }[]
+        | {
+            time: number;
+            storedClose: number;
+            providerClose: number;
+            unproven?: boolean;
+            yahooClose?: number;
+          }[]
         | undefined
     )?.find((row) => row.time === time);
     return {
       time,
-      verdict: 'off',
+      verdict: evidence?.unproven ? 'disputed' : 'off',
       ...(evidence
         ? { storedClose: evidence.storedClose, providerClose: evidence.providerClose }
         : {}),
+      ...(evidence?.yahooClose === undefined ? {} : { yahooClose: evidence.yahooClose }),
     };
   }
   if (outcome.status === 'healthy' || outcome.status === 'repaired') {
@@ -79,7 +98,8 @@ export const readBasisSample = (time: number, outcome: AuditOutcome): BasisSampl
     outcome.details.providerDegraded === false &&
     outcome.details.incompleteCoverage === false
   ) {
-    return { time, verdict: 'unserved' };
+    // With a basis verdict, SIP does serve the session, on a refused basis, and Yahoo does not.
+    return { time, verdict: outcome.details.sipBasis === undefined ? 'unserved' : 'disputed' };
   }
   return { time, verdict: 'unknown' };
 };
@@ -107,7 +127,7 @@ export type StoredBasisDecision =
   | { action: 'none' }
   | { action: 'resolve' }
   | { action: 'rebase' }
-  | { action: 'report'; kind: typeof STORED_BASIS_MISMATCH | typeof STORED_BASIS_UNREPAIRED };
+  | { action: 'report'; kind: StoredBasisKind };
 
 /**
  * What to do with one probe's samples.
@@ -120,6 +140,9 @@ export type StoredBasisDecision =
  * open. A closed issue can reopen on other sessions: the recorded ones matched while the walk
  * had older windows left, or a rewrite fixed one band of a ticker that changed hands. A provider
  * answer that cannot be read changes nothing.
+ *
+ * A probe that finds only disputed sessions restarts nothing. Once a provider's price is proven,
+ * the series is walked, however recent its last restart.
  */
 export const decideStoredBasis = (
   samples: readonly BasisSample[],
@@ -129,6 +152,9 @@ export const decideStoredBasis = (
 ): StoredBasisDecision => {
   const isOff = samples.some((sample) => sample.verdict === 'off');
   const requestedAt = state?.rebaseRequestedAt ?? null;
+  if (!isOff && samples.some((sample) => sample.verdict === 'disputed')) {
+    return { action: 'report', kind: STORED_BASIS_DISPUTED };
+  }
   if (state?.status !== 'open') {
     if (!isOff) return { action: 'none' };
     if (requestedAt === null || now - requestedAt >= policy.repeatMs) return { action: 'rebase' };
@@ -149,7 +175,7 @@ export const decideStoredBasis = (
   if (state.kind === STORED_BASIS_UNREPAIRED) {
     return { action: 'report', kind: STORED_BASIS_UNREPAIRED };
   }
-  if (requestedAt === null) return { action: 'rebase' };
+  if (requestedAt === null || state.kind === STORED_BASIS_DISPUTED) return { action: 'rebase' };
   return {
     action: 'report',
     kind:
@@ -164,7 +190,9 @@ export const describeBasisRatios = (
   samples: readonly BasisSample[],
 ): { ratios: number[]; factor: 'constant' | 'varying' | 'unknown' } => {
   const ratios = samples.flatMap((sample) =>
-    sample.verdict === 'off' && sample.storedClose && sample.providerClose
+    (sample.verdict === 'off' || sample.verdict === 'disputed') &&
+    sample.storedClose &&
+    sample.providerClose
       ? [Number((sample.providerClose / sample.storedClose).toPrecision(6))]
       : [],
   );
@@ -176,12 +204,12 @@ export const describeBasisRatios = (
 };
 
 /**
- * The issue for a series. `watched` are the sessions the next probes ask again: the off ones of a
- * first sighting, every session not yet matching on a later one.
+ * The issue for a series. `watched` are the sessions the next probes ask again: the off and disputed
+ * ones of a first sighting, every session not yet matching on a later one.
  */
 export const buildStoredBasisIssue = (
   symbol: string,
-  kind: typeof STORED_BASIS_MISMATCH | typeof STORED_BASIS_UNREPAIRED,
+  kind: StoredBasisKind,
   watched: readonly BasisSample[],
   rebaseRequestedAt: number | null,
   restartedWalks: number | null,
@@ -194,11 +222,12 @@ export const buildStoredBasisIssue = (
   details: {
     sessions: watched
       .slice(0, RECORDED_SESSION_LIMIT)
-      .map(({ time, verdict, storedClose, providerClose }) => ({
+      .map(({ time, verdict, storedClose, providerClose, yahooClose }) => ({
         time,
         verdict,
         storedClose: storedClose ?? null,
         providerClose: providerClose ?? null,
+        ...(yahooClose === undefined ? {} : { yahooClose }),
       })),
     ...describeBasisRatios(watched),
     rebaseRequestedAt:
@@ -289,4 +318,29 @@ export const requestHistoryRebase = async (
   );
   const daily = result.rows.find((row) => row.venue === 'stocks' && row.interval === '1d');
   return { restarted: result.rows.length, requestedAt: daily ? Number(daily.requested_at) : null };
+};
+
+/** Stocks a chart asked the lake for in the last two minutes, in regular or extended hours. */
+export const selectChartedStocks = async (db: Pick<Db, 'query'>): Promise<string[]> => {
+  const result = await db.query<{ symbol: string }>(
+    `select distinct symbol from public.market_fetch_windows
+      where claim_bucket_start > floor(extract(epoch from now() - interval '2 minutes') * 1000)::bigint
+        and venue in ('stocks', 'stocks_extended')
+      order by symbol`,
+  );
+  return result.rows.map((row) => row.symbol);
+};
+
+/** The stock after `afterSymbol` among all audited daily stock series; null past the last one. */
+export const selectNextStock = async (
+  db: Pick<Db, 'query'>,
+  afterSymbol: string | null,
+): Promise<string | null> => {
+  const result = await db.query<{ symbol: string }>(
+    `select symbol from public.data_quality_jobs
+      where venue = 'stocks' and symbol > $1 and interval = '1d' and mode = 'tail'
+      order by symbol limit 1`,
+    [afterSymbol ?? ''],
+  );
+  return result.rows[0]?.symbol ?? null;
 };

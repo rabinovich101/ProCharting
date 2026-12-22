@@ -533,7 +533,7 @@ test('the stored-basis check degrades on a series the rewrite left off and on a 
     verification: {
       storedBasis: {
         enabled: true,
-        cadenceMs: 86400000,
+        spacingMs: 6000,
         completed: 120,
         mismatched: 3,
         failed: 0,
@@ -555,13 +555,15 @@ test('the stored-basis check degrades on a series the rewrite left off and on a 
   assert.deepEqual(assessStoredBasis(status([]), NOW), {
     status: 'healthy',
     detail:
-      'No stock series is left on another price basis. 0 series being rewritten after a provider restatement. Probe last completed 2 min ago.',
+      'No stock series is left on another price basis. 0 series being rewritten after a provider restatement; 0 kept as stored because the providers disagree. Probe last completed 2 min ago.',
   });
-  // Series under rewrite and other kinds are tracked findings; a resolved one is history.
+  // Series under rewrite, disputed ones and other kinds are tracked findings; a resolved one is
+  // history.
   assert.deepEqual(
     assessStoredBasis(
       status([
         row('stored_basis_mismatch', 3),
+        row('stored_basis_disputed', '12'),
         row('stored_basis_unrepaired', 4, 'resolved'),
         row('period_extreme_mismatch', 5770),
       ]),
@@ -570,7 +572,7 @@ test('the stored-basis check degrades on a series the rewrite left off and on a 
     {
       status: 'healthy',
       detail:
-        'No stock series is left on another price basis. 3 series being rewritten after a provider restatement. Probe last completed 2 min ago.',
+        'No stock series is left on another price basis. 3 series being rewritten after a provider restatement; 12 kept as stored because the providers disagree. Probe last completed 2 min ago.',
     },
   );
   assert.deepEqual(
@@ -581,10 +583,14 @@ test('the stored-basis check degrades on a series the rewrite left off and on a 
     {
       status: 'degraded',
       detail:
-        '2 stock series left on another price basis after their history was rewritten: each needs the reset in docs/runbooks/data-quality.md. 1 series being rewritten after a provider restatement.',
+        '2 stock series left on another price basis after their history was rewritten: each needs the reset in docs/runbooks/data-quality.md. 1 series being rewritten after a provider restatement; 0 kept as stored because the providers disagree.',
     },
   );
-  // The probe completes a stock every few minutes; six hours without one is a stopped probe.
+  assert.match(
+    assessStoredBasis(status([], { passSymbol: 'SNDK' }), NOW).detail,
+    / Probe last completed 2 min ago, its pass at SNDK\.$/,
+  );
+  // The probe completes a stock every few seconds; six hours without one is a stopped probe.
   assert.equal(
     assessStoredBasis(status([], { lastCompletedAt: NOW - 6 * HOUR }), NOW).status,
     'healthy',
@@ -592,7 +598,7 @@ test('the stored-basis check degrades on a series the rewrite left off and on a 
   assert.deepEqual(assessStoredBasis(status([], { lastCompletedAt: NOW - 7 * HOUR }), NOW), {
     status: 'degraded',
     detail:
-      'The stored-basis probe has completed no stock for 7h. 0 series being rewritten after a provider restatement.',
+      'The stored-basis probe has completed no stock for 7h. 0 series being rewritten after a provider restatement; 0 kept as stored because the providers disagree.',
   });
   // After a restart the worker's start time stands in until the first probe completes.
   assert.deepEqual(
@@ -603,7 +609,7 @@ test('the stored-basis check degrades on a series the rewrite left off and on a 
     {
       status: 'healthy',
       detail:
-        'No stock series is left on another price basis. 0 series being rewritten after a provider restatement. Probe none completed since the worker started.',
+        'No stock series is left on another price basis. 0 series being rewritten after a provider restatement; 0 kept as stored because the providers disagree. Probe none completed since the worker started.',
     },
   );
   assert.equal(

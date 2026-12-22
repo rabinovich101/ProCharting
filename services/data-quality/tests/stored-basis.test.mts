@@ -7,6 +7,7 @@ import {
   readBasisSample,
   requestHistoryRebase,
   selectStoredBasisState,
+  STORED_BASIS_DISPUTED,
   STORED_BASIS_MISMATCH,
   STORED_BASIS_UNREPAIRED,
   storedBasisIssueKey,
@@ -43,6 +44,14 @@ const off = (time = BITI_SESSION, storedClose = 19.52, providerClose = 39.04): B
   providerClose,
 });
 const same = (time = BITI_SESSION): BasisSample => ({ time, verdict: 'same' });
+// COSM's 2025-10-17 session: SIP and Yahoo are each 20x off, in opposite directions.
+const disputed = (time = BITI_SESSION): BasisSample => ({
+  time,
+  verdict: 'disputed',
+  storedClose: 20.7,
+  providerClose: 414,
+  yahooClose: 1.035,
+});
 
 const state = (overrides: Partial<StoredBasisState> = {}): StoredBasisState => ({
   status: 'open',
@@ -77,6 +86,30 @@ test('an aimed audit reads as same, off, unserved or unknown', () => {
       }),
     ),
     { time: BITI_SESSION, verdict: 'unserved' },
+  );
+  // SIP serves the session on a refused basis and Yahoo has no row: that is not "no longer served".
+  assert.deepEqual(
+    readBasisSample(
+      BITI_SESSION,
+      outcome('unavailable', {
+        reason: 'no-provider-candles',
+        providerDegraded: false,
+        incompleteCoverage: false,
+        sipBasis: { yahoo: 1, unproven: 0 },
+      }),
+    ),
+    { time: BITI_SESSION, verdict: 'disputed' },
+  );
+  const { time, storedClose, providerClose, yahooClose } = disputed();
+  assert.deepEqual(
+    readBasisSample(
+      BITI_SESSION,
+      outcome('unresolved', {
+        reason: 'off-stored-basis',
+        offBasis: [{ time, storedClose, providerClose, unproven: true, yahooClose }],
+      }),
+    ),
+    disputed(),
   );
   // An empty answer from a failing provider leg proves nothing about the session.
   assert.equal(
@@ -208,6 +241,30 @@ test('a restart a worker deferred is asked again; a closed issue restarts only a
       decideStoredBasis([off(OTHER_SESSION)], closed(NOW - 30 * DAY, completed), NOW, POLICY),
       { action: 'rebase' },
     );
+});
+
+test('a series no provider proves is only reported, and is walked once one does', () => {
+  const report = { action: 'report', kind: STORED_BASIS_DISPUTED };
+  assert.deepEqual(decideStoredBasis([disputed(), same(OTHER_SESSION)], null, NOW, POLICY), report);
+  // Another session is off a proven price: the walk rewrites that one and leaves the disputed one.
+  assert.deepEqual(decideStoredBasis([disputed(), off(OTHER_SESSION)], null, NOW, POLICY), {
+    action: 'rebase',
+  });
+  // After that walk only the disputed session is left. It is no failed rewrite.
+  assert.deepEqual(
+    decideStoredBasis(
+      [disputed(), same(OTHER_SESSION)],
+      state({ sessions: [BITI_SESSION, OTHER_SESSION], walkCycleCompleted: true }),
+      NOW,
+      POLICY,
+    ),
+    report,
+  );
+  const open = state({ kind: STORED_BASIS_DISPUTED, walkCycleCompleted: true });
+  assert.deepEqual(decideStoredBasis([disputed()], open, NOW, POLICY), report);
+  assert.deepEqual(decideStoredBasis([same()], open, NOW, POLICY), { action: 'resolve' });
+  // The day after a split its first session proves a price: walked, though restarted a day ago.
+  assert.deepEqual(decideStoredBasis([off()], open, NOW, POLICY), { action: 'rebase' });
 });
 
 test('one price factor reads as constant, another instrument as varying', () => {

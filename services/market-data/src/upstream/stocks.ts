@@ -18,6 +18,12 @@ import {
   utcDayStart,
   type Interval,
 } from '../intervals.ts';
+import {
+  findTrustedDailyBasis,
+  isSamePriceBasis,
+  judgeSipSession,
+  type TrustedDailyBasis,
+} from './sip-basis.ts';
 
 // Caret prefixes are Yahoo indices and rate series (^GSPC, ^TNX); '=' carries the
 // forex and futures suffixes (EURUSD=X, GC=F, ZN=F). Kept deliberately
@@ -687,6 +693,8 @@ export const isAlpacaSipRangeComplete = (
 
 export type StockProviderMode = 'yahoo' | 'alpaca';
 
+export type SipBasisVerdict = 'yahoo' | 'unproven';
+
 export interface StockCandleFetchResult {
   candles: SourcedCandle[];
   provider: StockProviderMode;
@@ -699,6 +707,12 @@ export interface StockCandleFetchResult {
   disputes?: SipDailyExtremeDispute[];
   /** Yahoo's daily rows for the range: the reference a settled SIP daily fetch was checked against. */
   referenceCandles?: SourcedCandle[];
+  /**
+   * Daily sessions, or 1w/1M periods holding one, whose SIP prices failed the basis check
+   * (sip-basis.ts). A `yahoo` one is served from Yahoo, or left out where Yahoo has no row. An
+   * `unproven` one is served as SIP sent it and must not replace a stored row.
+   */
+  sipBasisVerdicts?: ReadonlyMap<number, SipBasisVerdict>;
   /**
    * Every key Yahoo's daily response listed, null placeholders included: the sessions it knows
    * of, which the parsed rows alone cannot show.
@@ -1395,6 +1409,110 @@ export const verifySipDailyCandles = async <T extends Candle>(
   return { ...resolved, degraded };
 };
 
+/** Sessions read before a window, so a changeover right after its first session shows. */
+const SIP_BASIS_LEAD_MS = 14 * DAY_MS;
+
+/** A charted series asks for the same sessions on every poll. */
+const SIP_BASIS_CACHE_MS = 10 * 60 * 1000;
+const SIP_BASIS_CACHE_LIMIT = 1_024;
+const sipBasisCache = new Map<string, { expiresAt: number; trusted: TrustedDailyBasis }>();
+
+/**
+ * The trusted basis of a daily window's SIP rows (sip-basis.ts). Where every session Yahoo shares
+ * agrees, there is nothing to judge. Otherwise the providers part after the window or too close to
+ * its start to tell, so both are asked for the sessions from before the window up to now.
+ */
+const findWindowDailyBasis = async (
+  symbol: string,
+  startTime: number,
+  sipCandles: readonly Candle[],
+  yahooCandles: readonly Candle[],
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<TrustedDailyBasis> => {
+  const yahooCloses = new Map(yahooCandles.map((candle) => [candle.time, candle.close]));
+  const shared = sipCandles.filter((candle) => yahooCloses.has(candle.time));
+  if (
+    shared.length > 0 &&
+    shared.every((candle) => isSamePriceBasis(candle.close, yahooCloses.get(candle.time) ?? 0))
+  ) {
+    return { sipFrom: 0, yahooFrom: 0 };
+  }
+  const now = Date.now();
+  const start = Math.max(
+    utcDayStart(startTime) - SIP_BASIS_LEAD_MS,
+    ALPACA_DAILY_CANONICAL_HISTORY_START_MS,
+  );
+  const cacheKey = `${symbol}:${String(start)}`;
+  const cached = sipBasisCache.get(cacheKey);
+  if (cached && cached.expiresAt > now) return cached.trusted;
+  const [sip, yahoo] = await Promise.all([
+    fetchAlpacaCandles(symbol, '1d', start, now, 10_000, timeoutMs, signal),
+    fetchYahooCandles(symbol, '1d', start, now, timeoutMs, signal),
+  ]);
+  const trusted = findTrustedDailyBasis(sip?.candles ?? [], yahoo.candles);
+  const oldest = sipBasisCache.keys().next();
+  if (sipBasisCache.size >= SIP_BASIS_CACHE_LIMIT && !oldest.done) {
+    sipBasisCache.delete(oldest.value);
+  }
+  sipBasisCache.set(cacheKey, { expiresAt: now + SIP_BASIS_CACHE_MS, trusted });
+  return trusted;
+};
+
+/** SIP rows no second provider could be asked about: they fill gaps and replace nothing. */
+const markUnproven = (candles: readonly Candle[]): ReadonlyMap<number, SipBasisVerdict> =>
+  new Map(candles.map((candle) => [candle.time, 'unproven']));
+
+/** A window's settled SIP daily rows after the basis check and the extreme check. */
+interface VerifiedSipDailyWindow {
+  candles: SourcedCandle[];
+  disputes: SipDailyExtremeDispute[];
+  /** The sessions Yahoo's whole row stands for, whichever check SIP's failed. */
+  withheld: ReadonlySet<number>;
+  degraded: boolean;
+  sipBasisVerdicts: ReadonlyMap<number, SipBasisVerdict>;
+}
+
+const verifySipDailyWindow = async (
+  symbol: string,
+  startTime: number,
+  sip: AlpacaCandleFetchResult,
+  yahooCandles: readonly Candle[],
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<VerifiedSipDailyWindow> => {
+  const trusted = await findWindowDailyBasis(
+    symbol,
+    startTime,
+    sip.candles,
+    yahooCandles,
+    timeoutMs,
+    signal,
+  );
+  const yahooByTime = new Map(yahooCandles.map((candle) => [candle.time, candle]));
+  const sipBasisVerdicts = new Map<number, SipBasisVerdict>();
+  for (const candle of sip.candles) {
+    const verdict = judgeSipSession(trusted, candle, yahooByTime.get(candle.time));
+    if (verdict !== 'sip') sipBasisVerdicts.set(candle.time, verdict);
+  }
+  const verified = await verifySipDailyCandles(
+    symbol,
+    sip.candles.filter((candle) => sipBasisVerdicts.get(candle.time) !== 'yahoo'),
+    yahooCandles,
+    sip.settlementEnds,
+    timeoutMs,
+    signal,
+  );
+  const refused = [...sipBasisVerdicts].flatMap(([time, verdict]) =>
+    verdict === 'yahoo' ? [time] : [],
+  );
+  return {
+    ...verified,
+    withheld: new Set([...verified.withheld, ...refused]),
+    sipBasisVerdicts,
+  };
+};
+
 // ---------------------------------------------------------------------------
 // Yahoo (credential-free fallback for everything)
 
@@ -1888,7 +2006,7 @@ const rebuildSettledPeriodsFromSip = async (
   budgetMs: number,
   signal?: AbortSignal,
   validationOptions: ValidateCandleOptions = {},
-): Promise<{ candles: SourcedCandle[]; degraded: boolean } | null> => {
+): Promise<Pick<StockCandleFetchResult, 'candles' | 'degraded' | 'sipBasisVerdicts'> | null> => {
   if (timeZone !== NEW_YORK_TIME_ZONE || !hasAlpacaIntradayAccess(symbol, '1d')) return null;
   const formingPeriod = newYorkPeriodOf(now, interval);
   const settled = candles
@@ -1916,9 +2034,24 @@ const rebuildSettledPeriodsFromSip = async (
       validationOptions,
     );
     if (daily.degraded) return { candles: [...candles], degraded: true };
+    const rebuilt = rebuildSettledPeriodCandles(candles, interval, daily, now);
+    // A settled period carries the verdict of its days, `unproven` if one of them is.
+    const periodVerdicts = new Map<number, SipBasisVerdict>();
+    for (const [time, verdict] of daily.sipBasisVerdicts ?? []) {
+      const period = newYorkPeriodOf(time, interval);
+      if (period < formingPeriod && periodVerdicts.get(period) !== 'unproven') {
+        periodVerdicts.set(period, verdict);
+      }
+    }
     return {
-      candles: rebuildSettledPeriodCandles(candles, interval, daily, now),
+      candles: rebuilt,
       degraded: false,
+      sipBasisVerdicts: new Map(
+        rebuilt.flatMap(({ time }): [number, SipBasisVerdict][] => {
+          const verdict = periodVerdicts.get(newYorkPeriodOf(time, interval));
+          return verdict ? [[time, verdict]] : [];
+        }),
+      ),
     };
   } catch {
     // Same contract as the forming recoveries: our own deadline or a failed request only costs
@@ -2718,6 +2851,7 @@ const fetchYahooCandles = async (
         }
       : {}),
     ...(firstTradeTime === undefined ? {} : { firstTradeTime }),
+    ...(sipRebuild?.sipBasisVerdicts ? { sipBasisVerdicts: sipRebuild.sipBasisVerdicts } : {}),
     degraded:
       (dailyRecovery?.degraded ?? periodRecovery?.degraded ?? false) ||
       (listingDaily?.degraded ?? false) ||
@@ -2831,6 +2965,7 @@ export const fetchStockCandlesForPersistence = async (
     // Settled SIP daily rows pass unchecked here; the upsert keeps any row a check clamped.
     return {
       ...alpacaResult!,
+      ...(interval === '1d' ? { sipBasisVerdicts: markUnproven(alpacaResult?.candles ?? []) } : {}),
       degraded: alpacaResult!.degraded || providerLegRejected,
     };
   }
@@ -2840,20 +2975,21 @@ export const fetchStockCandlesForPersistence = async (
       degraded: yahooResult.degraded || providerLegRejected,
     };
   }
-  let verified: Awaited<ReturnType<typeof verifySipDailyCandles<SourcedCandle>>> | null = null;
+  let verified: VerifiedSipDailyWindow | null = null;
   if (interval === '1d') {
     try {
-      verified = await verifySipDailyCandles(
+      verified = await verifySipDailyWindow(
         symbol,
-        alpacaResult.candles,
+        startTime,
+        alpacaResult,
         yahooResult.candles,
-        alpacaResult.settlementEnds,
         timeoutMs,
         signal,
       );
     } catch {
-      // The shared live deadline stopped the check after Yahoo completed. Keep Yahoo's rows,
-      // forming bar included; the settled SIP rows wait for a poll that can check them.
+      // The shared live deadline stopped a check after Yahoo completed, or the sessions the basis
+      // check needs could not be read. Keep Yahoo's rows, forming bar included; the settled SIP
+      // rows wait for a poll that can check them.
       return { ...yahooResult, degraded: true };
     }
   }
@@ -2879,7 +3015,9 @@ export const fetchStockCandlesForPersistence = async (
       alpacaResult.degraded ||
       providerLegRejected ||
       (verified?.degraded ?? false),
-    ...(verified ? { disputes: verified.disputes } : {}),
+    ...(verified
+      ? { disputes: verified.disputes, sipBasisVerdicts: verified.sipBasisVerdicts }
+      : {}),
   };
 };
 
@@ -2941,21 +3079,26 @@ export const fetchStockCandlesWithProvider = async (
       if (alpacaResult !== null && alpacaResult.candles.length > 0) {
         if (!yahooReference) return alpacaResult;
         let yahooResult: StockCandleFetchResult;
+        let verified: VerifiedSipDailyWindow;
         try {
           yahooResult = await yahooReference;
+          verified = await verifySipDailyWindow(
+            symbol,
+            startTime,
+            alpacaResult,
+            yahooResult.candles,
+            timeoutMs,
+            signal,
+          );
         } catch {
           signal?.throwIfAborted();
           // The settled rows still serve, unchecked; the upsert keeps any row a check clamped.
-          return { ...alpacaResult, degraded: true };
+          return {
+            ...alpacaResult,
+            sipBasisVerdicts: markUnproven(alpacaResult.candles),
+            degraded: true,
+          };
         }
-        const verified = await verifySipDailyCandles(
-          symbol,
-          alpacaResult.candles,
-          yahooResult.candles,
-          alpacaResult.settlementEnds,
-          timeoutMs,
-          signal,
-        );
         const withPrefix =
           startTime < ALPACA_DAILY_CANONICAL_HISTORY_START_MS &&
           alpacaResult.candles.length < safeLimit;
@@ -2963,7 +3106,7 @@ export const fetchStockCandlesWithProvider = async (
           yahooResult.firstTradeTime === undefined
             ? {}
             : { firstTradeTime: yahooResult.firstTradeTime };
-        // A session whose check failed keeps Yahoo's whole row, as it does in the live merge.
+        // A session that failed a check keeps Yahoo's whole row, as it does in the live merge.
         const yahooRows = withPrefix
           ? yahooResult.candles
           : yahooResult.candles.filter((candle) => verified.withheld.has(candle.time));
@@ -2984,6 +3127,7 @@ export const fetchStockCandlesWithProvider = async (
               : alpacaResult.coverageEnd,
             degraded: alpacaResult.degraded || verified.degraded,
             disputes: verified.disputes,
+            sipBasisVerdicts: verified.sipBasisVerdicts,
             referenceCandles: yahooResult.candles,
             ...firstTrade,
           };
@@ -3010,6 +3154,7 @@ export const fetchStockCandlesWithProvider = async (
             : alpacaResult.coverageEnd,
           degraded: yahooResult.degraded || alpacaResult.degraded || verified.degraded,
           disputes: verified.disputes,
+          sipBasisVerdicts: verified.sipBasisVerdicts,
           referenceCandles: yahooResult.candles,
           ...firstTrade,
         };

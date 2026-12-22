@@ -60,6 +60,8 @@ export interface WorkerState {
     mismatched: number;
     failed: number;
     lastCompletedAt: number | null;
+    /** The stock the pass over every stock reached last; null before its first and past its last. */
+    passSymbol: string | null;
   };
   completed: number;
   failed: number;
