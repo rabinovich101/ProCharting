@@ -1108,7 +1108,7 @@ Measured on 2026-12-21 (UTC), the first reboot with that fix:
 - Whether Docker killed `supabase-db` at 75 s that morning is not checked (`journalctl -b -1 -u
   docker` on VM 102). No morning with crash recovery has been measured since the fix. On
   2026-12-19 recovery put Postgres about 3 min later than on 2026-12-21.
-- The 06:03 run still fails while the VM reboots. Since 2026-12-21 the monitor counts a failure
+- The 06:03 run still fails while the VM reboots. Since 2026-12-22 the monitor counts a failure
   from 08:00 to 08:12 local as this reboot and opens no issue
   ([Scanner availability monitoring](#scanner-availability-monitoring)).
 
