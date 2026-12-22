@@ -293,8 +293,11 @@ walks (`stored_basis_mismatch`); a series still off after that stays open as
   - Not covered locally: SIP as the provider. The lake's Alpaca pair may not be used on a
     workstation, so SIP rows over SIP rows rest on the mocked and PostgreSQL tests.
 - **Production, after deploy** (read-only):
-  1. `/status.verification.storedBasis.completed` rises by about 4 a minute and `failed` stays
-     near zero.
+  1. `/status.verification.storedBasis.completed` rises by several a minute, at most 10
+     (`DATA_QUALITY_BASIS_PROBE_SPACING_MS`), and `failed` stays near zero. Measured 2026-12-22
+     00:12Z to 00:22Z on build `cb0e6a4f`, before the spacing: 212 completed, 1 mismatched, 0
+     failed, and the worker log held `stored_basis` for MXTLF (stored 0.043, provider 0.4277,
+     three walks restarted).
   2. `select kind, status, count(*) from public.data_quality_issues where kind like
      'stored_basis%' group by 1, 2`: mismatches open and resolve; within about three days every
      stock has been probed once.

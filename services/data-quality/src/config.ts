@@ -117,11 +117,19 @@ export const config = {
   basisProbeEnabled: process.env.DATA_QUALITY_BASIS_PROBE_ENABLED !== '0',
   /**
    * How soon a stock is probed again, counted between its daily tail audits. An uncharted stock's
-   * tail audit comes about every three days, so this bounds the charted ones (a tail audit every
-   * 15 to 25 seconds). A probe is two single-session provider reads: about 8,300 stocks a day at
-   * four Alpaca requests each is 23 a minute, beside the 200 a minute the key allows.
+   * tail audit comes every one to three days, so this bounds the charted ones (a tail audit every
+   * 15 to 25 seconds).
    */
   basisProbeMs: integer('DATA_QUALITY_BASIS_PROBE_MS', 86_400_000, 30 * 86_400_000),
+  /**
+   * The least time between two probes, whatever the tail lane's pace. A probe is two one-session
+   * audits, each a calendar and a bars request to Alpaca and a chart request to Yahoo, more when
+   * Yahoo disputes SIP's extreme. The lane audits about 4 daily stock tails a minute by day and
+   * about 22 after the nightly sweep, when the census promotes most stock series (2026-12-22);
+   * unspaced, the probe then took 44 of the 200 bars requests a minute the key allows. A stock
+   * passed over is probed at its next tail audit.
+   */
+  basisProbeSpacingMs: integer('DATA_QUALITY_BASIS_PROBE_SPACING_MS', 6_000, 3_600_000),
   /** A restarted walk that never finishes its cycle is reported as unrepaired after this long. */
   basisRebaseGraceMs: integer(
     'DATA_QUALITY_BASIS_REBASE_GRACE_MS',

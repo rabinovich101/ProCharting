@@ -575,11 +575,15 @@ export class QualityWorker {
   /** Per stock, the start of the daily tail audit whose stored-basis probe last completed. */
   private readonly basisProbedAt = new Map<string, number>();
 
+  /** When the last stored-basis probe started, for `basisProbeSpacingMs`. */
+  private basisProbeStartedAt = 0;
+
   /**
    * A stock's stored-basis probe after its daily tail audit, at most once per `basisProbeMs`
    * (stored-basis.ts): two stored sessions older than the live tail, one from each half of the
    * stored history, asked of the provider again. An open issue's recorded sessions are asked
-   * instead, so it closes only when they match.
+   * instead, so it closes only when they match. Probes of all stocks together start at least
+   * `basisProbeSpacingMs` apart.
    */
   private async probeStoredBasis(job: AuditJob, candleStartedAt: number): Promise<void> {
     if (
@@ -593,6 +597,11 @@ export class QualityWorker {
     }
     const probedAt = this.basisProbedAt.get(job.symbol);
     if (probedAt !== undefined && candleStartedAt - probedAt < this.config.basisProbeMs) return;
+    // Taken before the first await: a turn's jobs run together. The stock passed over keeps its
+    // place and is probed at its next tail audit.
+    const probeStartedAt = Date.now();
+    if (probeStartedAt - this.basisProbeStartedAt < this.config.basisProbeSpacingMs) return;
+    this.basisProbeStartedAt = probeStartedAt;
     try {
       const state = await selectStoredBasisState(this.db, job.symbol);
       const sessions =

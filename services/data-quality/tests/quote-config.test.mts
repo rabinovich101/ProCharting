@@ -94,11 +94,13 @@ test('the stored-basis probe is on by default, daily per stock, with a seven-day
   const config = JSON.parse(defaults.stdout);
   assert.equal(config.basisProbeEnabled, true);
   assert.equal(config.basisProbeMs, 86_400_000);
+  assert.equal(config.basisProbeSpacingMs, 6_000);
   assert.equal(config.basisRebaseGraceMs, 7 * 86_400_000);
   assert.equal(config.basisRebaseRepeatMs, 7 * 86_400_000);
   const set = readConfig({
     DATA_QUALITY_BASIS_PROBE_ENABLED: '0',
     DATA_QUALITY_BASIS_PROBE_MS: '3600000',
+    DATA_QUALITY_BASIS_PROBE_SPACING_MS: '30000',
     DATA_QUALITY_BASIS_REBASE_GRACE_MS: '86400000',
     DATA_QUALITY_BASIS_REBASE_REPEAT_MS: String(90 * 86_400_000),
   });
@@ -106,11 +108,14 @@ test('the stored-basis probe is on by default, daily per stock, with a seven-day
   const changed = JSON.parse(set.stdout);
   assert.equal(changed.basisProbeEnabled, false);
   assert.equal(changed.basisProbeMs, 3_600_000);
+  assert.equal(changed.basisProbeSpacingMs, 30_000);
   assert.equal(changed.basisRebaseGraceMs, 86_400_000);
   assert.equal(changed.basisRebaseRepeatMs, 90 * 86_400_000);
   for (const [name, value] of [
     ['DATA_QUALITY_BASIS_PROBE_MS', '0'],
     ['DATA_QUALITY_BASIS_PROBE_MS', String(30 * 86_400_000 + 1)],
+    ['DATA_QUALITY_BASIS_PROBE_SPACING_MS', '0'],
+    ['DATA_QUALITY_BASIS_PROBE_SPACING_MS', String(3_600_001)],
     ['DATA_QUALITY_BASIS_REBASE_GRACE_MS', 'soon'],
     ['DATA_QUALITY_BASIS_REBASE_REPEAT_MS', String(90 * 86_400_000 + 1)],
   ] as const) {

@@ -152,7 +152,15 @@ const fixture = (
   const sessionAudits: { symbol: string; window: unknown; storedBasisOnly: unknown }[] = [];
   const worker = new QualityWorker(
     db as never,
-    { ...config, enabled: true, quoteAuditEnabled: false, pollMs: 1, ...options.overrides },
+    {
+      ...config,
+      enabled: true,
+      quoteAuditEnabled: false,
+      pollMs: 1,
+      // The spacing between probes has its own test.
+      basisProbeSpacingMs: 1,
+      ...options.overrides,
+    },
     state,
     {
       candles: (async (
@@ -421,6 +429,37 @@ test('a probe that fails is counted, leaves the audit turn running and is tried 
   );
   assert.equal(setup.sessionAudits.length, 1);
   assert.equal(setup.state.failed, 0, 'the tail audit itself did not fail');
+});
+
+test('probes of all stocks start at least the spacing apart, and a stock passed over is probed at its next tail audit', async () => {
+  // After the nightly sweep the lane audits about 22 daily stock tails a minute; both of a turn's
+  // jobs reach the probe together.
+  const setup = fixture({
+    jobs: [tailJob('SPY'), tailJob('QQQ')],
+    sessions: [OLDER_SESSION],
+    overrides: { basisProbeSpacingMs: 400 },
+  });
+  await run(
+    setup,
+    () => setup.completedJobs.length === 2,
+    async () => {
+      await eventually(() => setup.state.storedBasisProbe?.completed === 1);
+      assert.equal(setup.picks.length, 1, 'one of the two was probed');
+      const probed = String(setup.picks[0]![1]);
+      const passedOver = probed === 'SPY' ? 'QQQ' : 'SPY';
+      // Inside the spacing nothing is probed, whichever stock comes.
+      setup.addJobs(tailJob(passedOver));
+      await eventually(() => setup.completedJobs.length === 3);
+      assert.equal(setup.picks.length, 1);
+      // Past it, the stock passed over is probed: it was never marked as probed.
+      await delay(450);
+      setup.addJobs(tailJob(passedOver));
+      await eventually(() => setup.picks.length === 2);
+      assert.equal(setup.picks[1]![1], passedOver);
+    },
+  );
+  assert.equal(setup.state.storedBasisProbe!.completed, 2);
+  assert.equal(setup.state.storedBasisProbe!.failed, 0);
 });
 
 test('/status reports the probe beside its cadence', async () => {

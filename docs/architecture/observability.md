@@ -243,7 +243,7 @@ stored-basis probe's state ([market-data-lake.md](market-data-lake.md#candle-aud
   the auditor is rewriting those.
 - A probe that has completed no stock for 6 hours degrades it, counted from
   `verification.storedBasis.lastCompletedAt`, or from `worker.startedAt` until the first one
-  completes. Production completes about 4 a minute.
+  completes. Production completes several a minute, 10 at most.
 - Issue counts that are not counts, or a missing worker start time, are degraded as invalid.
 
 The scanner's financials worker reaches these checks only through data-quality:

@@ -496,7 +496,8 @@ select symbol, kind, last_seen_at, details->>'factor' as factor,
 
 - **`stored_basis_mismatch`:** nothing to do. The daily, weekly and monthly walks run on the
   history lane's priority and the issue closes when the recorded sessions match. A charted stock
-  is probed again within a day, any other at its next daily tail audit (about every 2.5 days).
+  is probed again within a day, any other at a later daily tail audit (one comes every one to
+  three days; at most 10 stocks a minute are probed, `DATA_QUALITY_BASIS_PROBE_SPACING_MS`).
 - **`stored_basis_unrepaired`:** decide which case it is from `details.sessions`.
   1. One factor on every session (`factor: constant`, say 0.125 on both): a split the walk could
      not finish. Read the daily walk
