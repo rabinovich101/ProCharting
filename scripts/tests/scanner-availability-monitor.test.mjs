@@ -8,10 +8,13 @@ import {
   DISPATCH_INCIDENT_MARKER,
   INCIDENT_MARKER,
   checkScannerAvailability,
+  createGitHubClient,
   findLatestDispatch,
   findScannerIncident,
+  isInPlannedRebootWindow,
   probeScanner,
   runScannerMonitor,
+  shouldFailRun,
   syncDispatchIncident,
   syncScannerIncident,
 } from '../scanner-availability-monitor.mjs';
@@ -455,4 +458,163 @@ test('a lost dispatch-issue create recovers only an issue with the dispatch mark
     checkedAt,
   });
   assert.deepEqual([recovered.action, recovered.number], ['recovered', 9]);
+});
+
+test('the planned reboot window is 08:00 to 08:12 Asia/Jerusalem in winter and summer time', () => {
+  for (const [iso, expected] of [
+    // IST (UTC+2): the reboot is at 06:00 UTC.
+    ['2026-12-21T05:59:59.999Z', false],
+    ['2026-12-21T06:00:00.000Z', true],
+    ['2026-12-21T06:11:59.999Z', true],
+    ['2026-12-21T06:12:00.000Z', false],
+    ['2026-12-21T05:04:33.000Z', false],
+    // IDT (UTC+3): the reboot is at 05:00 UTC.
+    ['2026-07-15T04:59:59.999Z', false],
+    ['2026-07-15T05:00:00.000Z', true],
+    ['2026-07-15T05:11:59.999Z', true],
+    ['2026-07-15T05:12:00.000Z', false],
+    ['2026-07-15T06:04:33.000Z', false],
+    // The clocks change at 02:00 local, so the window keeps its local time on those days.
+    ['2026-03-27T05:00:00.000Z', true],
+    ['2026-10-25T05:00:00.000Z', false],
+    ['2026-10-25T06:00:00.000Z', true],
+  ]) {
+    assert.equal(isInPlannedRebootWindow(Date.parse(iso)), expected, iso);
+  }
+});
+
+/** One monitor run at `iso`. Every GitHub write is recorded and, unless allowed, fails the test. */
+async function runMonitorAt(
+  iso,
+  { incident = null, scannerHealthy = false, allowWrites = false, env = {} } = {},
+) {
+  const writes = [];
+  const logs = [];
+  const fetchImpl = async (url, init) => {
+    if (url.startsWith('https://tradingvoo.com/')) {
+      return scannerHealthy
+        ? new Response(JSON.stringify(healthyPayload))
+        : new Response(JSON.stringify({ error: 'unavailable' }), { status: 503 });
+    }
+    if (url.includes('/actions/')) return new Response(JSON.stringify(dispatchRuns(iso)));
+    if (init.method === 'GET') return new Response(JSON.stringify(incident ? [incident] : []));
+    writes.push({ method: init.method, url, body: JSON.parse(init.body) });
+    if (!allowWrites) assert.fail(`unexpected GitHub ${init.method} ${url}`);
+    return new Response(JSON.stringify({ ...incident, number: 7 }));
+  };
+  const result = await runScannerMonitor({
+    env: { GITHUB_REPOSITORY: 'owner/repository', GITHUB_TOKEN: 'test-token', ...env },
+    fetchImpl,
+    wait: noWait,
+    nowMs: () => Date.parse(iso),
+    log: (line) => logs.push(line),
+  });
+  return { result, writes, summary: logs.join('\n') };
+}
+
+test('a failure in the planned reboot window opens no incident and passes the run', async () => {
+  for (const iso of ['2026-12-21T06:04:33.000Z', '2026-07-15T05:04:33.000Z']) {
+    for (const incident of [null, { ...openIncident, state: 'closed' }]) {
+      const { result, writes, summary } = await runMonitorAt(iso, { incident });
+      assert.equal(result.healthy, false, iso);
+      assert.equal(result.plannedReboot, true, iso);
+      assert.equal(shouldFailRun(result), false, iso);
+      assert.deepEqual(result.incident, { action: 'skipped', number: incident?.number ?? null });
+      assert.equal(writes.length, 0);
+      assert.equal(result.attempts.length, 3, 'all three probes still run and are logged');
+      assert.match(summary, /\nPlanned reboot \(08:00-08:12 Asia\/Jerusalem\): /);
+    }
+  }
+});
+
+test('the same failure outside the window reopens the incident and fails the run', async () => {
+  for (const iso of [
+    '2026-12-21T05:59:59.999Z',
+    '2026-12-21T06:12:00.000Z',
+    '2026-07-15T06:04:33.000Z',
+  ]) {
+    const { result, writes, summary } = await runMonitorAt(iso, {
+      incident: { ...openIncident, state: 'closed' },
+      allowWrites: true,
+    });
+    assert.equal(result.plannedReboot, false, iso);
+    assert.equal(shouldFailRun(result), true, iso);
+    assert.deepEqual(result.incident, { action: 'reopened', number: 7 });
+    assert.equal(writes.length, 1);
+    assert.equal(writes[0].body.state, 'open');
+    assert.doesNotMatch(summary, /Planned reboot/);
+  }
+});
+
+test('an incident already open in the window stays open on a failure and closes on recovery', async () => {
+  const iso = '2026-12-21T06:08:33.000Z';
+  const failing = await runMonitorAt(iso, { incident: openIncident });
+  assert.deepEqual(failing.result.incident, { action: 'unchanged', number: 7 });
+  assert.equal(failing.writes.length, 0);
+  assert.equal(shouldFailRun(failing.result), false);
+
+  const recovered = await runMonitorAt(iso, {
+    incident: openIncident,
+    scannerHealthy: true,
+    allowWrites: true,
+  });
+  assert.equal(recovered.result.healthy, true);
+  assert.equal(recovered.result.plannedReboot, false);
+  assert.equal(recovered.result.attempts.length, 2, 'still two consecutive healthy probes');
+  assert.deepEqual(recovered.result.incident, { action: 'closed', number: 7 });
+  assert.equal(recovered.writes[0].body.state, 'closed');
+  assert.equal(shouldFailRun(recovered.result), false);
+});
+
+test('a scheduled run in the planned reboot window still checks the dispatch', async () => {
+  const { result } = await runMonitorAt('2026-12-21T06:04:33.000Z', {
+    env: { GITHUB_EVENT_NAME: 'schedule' },
+  });
+  assert.equal(result.plannedReboot, true);
+  assert.deepEqual([result.dispatch.healthy, result.dispatch.action], [true, 'none']);
+});
+
+/** A GitHub client whose responses come from `statuses`, in order, recording calls and waits. */
+function githubClientAnswering(statuses) {
+  const calls = [];
+  const waits = [];
+  const github = createGitHubClient({
+    repository: 'owner/repository',
+    token: 'test-token',
+    fetchImpl: async (url, init) => {
+      calls.push(`${init.method} ${url.replace('https://api.github.com/repos/owner/repository', '')}`);
+      const status = statuses.shift();
+      return new Response(status === 200 ? '[]' : 'unavailable', { status });
+    },
+    wait: async (duration) => waits.push(duration),
+  });
+  return { github, calls, waits };
+}
+
+test('a GitHub read is retried once after a 5xx, then fails with the same error', async () => {
+  const recovered = githubClientAnswering([503, 200]);
+  assert.deepEqual(await recovered.github('GET', '/issues?state=all&page=1'), []);
+  assert.deepEqual(recovered.calls, ['GET /issues?state=all&page=1', 'GET /issues?state=all&page=1']);
+  assert.deepEqual(recovered.waits, [5_000]);
+
+  const failed = githubClientAnswering([503, 502]);
+  await assert.rejects(failed.github('GET', '/issues?state=all&page=1'), {
+    message: 'GitHub GET /issues failed: HTTP 502',
+  });
+  assert.equal(failed.calls.length, 2);
+});
+
+test('a GitHub 4xx read and every failed write are not retried', async () => {
+  for (const [method, status] of [
+    ['GET', 404],
+    ['POST', 503],
+    ['PATCH', 502],
+  ]) {
+    const client = githubClientAnswering([status, 200]);
+    await assert.rejects(client.github(method, '/issues/7', method === 'GET' ? undefined : {}), {
+      message: `GitHub ${method} /issues/7 failed: HTTP ${status}`,
+    });
+    assert.equal(client.calls.length, 1, `${method} ${status}`);
+    assert.deepEqual(client.waits, []);
+  }
 });

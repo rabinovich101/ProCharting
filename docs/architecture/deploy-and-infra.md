@@ -259,7 +259,27 @@ assigns the repository owner, or `SCANNER_MONITOR_ASSIGNEE` when configured. Git
 notification preferences determine email delivery. An open incident needs two
 consecutive healthy probes to close; recurrence reopens the same issue. Unchanged
 failures do not add comments. A marker and direct paginated issue listing reconcile
-an uncertain create response without blindly retrying it.
+an uncertain create response without blindly retrying it. A GitHub read that answers 5xx
+is retried once after 5 s; a write is never repeated. On 2026-12-18 at 19:08 UTC a run
+failed on one 503 from the issue listing.
+
+VM 102 reboots at 08:00 Asia/Jerusalem every day ([VM 102 daily reboot](#vm-102-daily-reboot)),
+and the first run after that fails while the VM restarts. A check that fails from 08:00 to 08:12
+local time counts as that planned reboot: 06:00-06:12 UTC in winter, 05:00-05:12 UTC in summer.
+The script reads the time after the probes and computes the local time with `Intl`, so the
+window follows daylight saving time.
+- Such a run writes its probes and a `Planned reboot (08:00-08:12 Asia/Jerusalem)` line to the
+  job summary, opens or reopens no issue, and passes.
+- An issue that is already open stays open on a failure. Two consecutive healthy probes still
+  close it.
+- The 08:13 run is the first that can alert. It starts with no open issue, so one healthy probe
+  of its three passes it, and it fails only if scans still fail at about 08:14.
+- On 2026-12-21 the 08:03 run failed and scans answered again by about 08:08. On 2026-12-20,
+  before the warm-up fix, the 08:13 run's third probe was healthy, so that morning would also
+  have passed. A morning with Postgres crash recovery has not been measured since the fix
+  (todo.md).
+- A real outage that starts in the window is reported by the 08:13 run, about ten minutes
+  later than at any other time.
 
 GitHub drops most runs of the `3-58/5` schedule:
 
@@ -286,8 +306,9 @@ dispatch timers"). Limits:
 - Each run ends with the runner's job-completed cleanup (`cleanup.sh --job-completed`: a
   full `docker system prune` and the Playwright keeper), so that runs about 288 times a day
   instead of 3-8. CI already prunes after every job, so no CI job depends on what it removes.
-- The run's actor is the token owner, and a failing check fails the run, so during an
-  outage GitHub also sends a "run failed" email about every five minutes, beside the issue.
+- The run's actor is the token owner, and a failing check fails the run outside the planned
+  reboot window, so during an outage GitHub also sends a "run failed" email about every five
+  minutes, beside the issue.
 - About 288 runs a day appear in the Actions list. On 2026-10-19 a healthy run took 14 s,
   a recovery run 29 s and a failing run 93 s.
 - `report-observability.yml` starts after every monitor run. Its `report` job was
@@ -296,7 +317,8 @@ dispatch timers"). Limits:
   skipped for a Scanner availability run that concluded `success` or `cancelled` (a dispatch
   superseded while the runner was busy). It now runs on `procharts-ci`, and the skip stays
   because each report would queue a second job on the one runner; a failed run is still
-  reported. The skipped reporter runs appear in the Actions list and start no job. The health
+  reported. A run that passes in the planned reboot window concluded `success`, so it is not
+  reported either. The skipped reporter runs appear in the Actions list and start no job. The health
   collector needs no success events from the
   monitor: its `ci` source goes stale after 48 hours without any workflow event, and CI and
   CI runner events arrive far more often.
@@ -1069,9 +1091,26 @@ Measured on 2026-12-19 (UTC), the third reboot with the warm-up and the 75 s sto
   identity read (about 1.2 GB), and an interactive scan waits at most 3 s for the first
   session-bar read, then answers from the stored rows with a warning
   ([scanner-engine.md](scanner-engine.md#base-row-cache-scants)).
-- Expected on the next reboots: scans answer about two minutes after Postgres accepts
-  connections. The 06:03 run still fails, because the VM is still rebooting, so #636 still reopens
-  once a morning and should close at about 06:08-06:13.
+
+Measured on 2026-12-21 (UTC), the first reboot with that fix:
+
+| Time              | Event                                                                                       |
+| ----------------- | ------------------------------------------------------------------------------------------- |
+| 06:00:02          | The scanner stops; Postgres ends its sessions at 06:00:04                                   |
+| 06:03:04          | Postgres starts and accepts connections about 4 s later; the scanner takes leadership at 06:03:08 |
+| 06:03:12-06:04:33 | The 06:03 run's three probes time out at 20 s each; #636 reopens                            |
+| 06:04:56          | `[scanner] base-row prewarm: 152720 blocks in 108319 ms`                                    |
+| 06:05:47          | The last abandoned scan (9.6 s, another client)                                             |
+| 06:08:33          | The 06:08 run passes (6.0 s and 5.0 s) and closes #636                                      |
+
+- Scans answered about two minutes after Postgres accepted connections, as the fix expected.
+  #636 closed at 06:08:33, against 06:18-06:23 from 2026-12-17 to 2026-12-20.
+- Whether Docker killed `supabase-db` at 75 s that morning is not checked (`journalctl -b -1 -u
+  docker` on VM 102). No morning with crash recovery has been measured since the fix. On
+  2026-12-19 recovery put Postgres about 3 min later than on 2026-12-21.
+- The 06:03 run still fails while the VM reboots. Since 2026-12-22 the monitor counts a failure
+  from 08:00 to 08:12 local as this reboot and opens no issue
+  ([Scanner availability monitoring](#scanner-availability-monitoring)).
 
 ## Production Kubernetes boundary
 

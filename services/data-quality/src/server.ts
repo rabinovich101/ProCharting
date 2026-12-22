@@ -49,7 +49,15 @@ export const createQualityServer = (
     | 'historySweepSloMs'
   > &
     Partial<
-      Pick<QualityConfig, 'quoteAuditEnabled' | 'quoteAuditMs' | 'quoteSymbols' | 'scannerAuditMs'>
+      Pick<
+        QualityConfig,
+        | 'quoteAuditEnabled'
+        | 'quoteAuditMs'
+        | 'quoteSymbols'
+        | 'scannerAuditMs'
+        | 'basisProbeEnabled'
+        | 'basisProbeMs'
+      >
     >,
   statusTtlMs = QUALITY_STATUS_TTL_MS,
 ): Server => {
@@ -112,6 +120,17 @@ export const createQualityServer = (
               // The sentinel batch alone; `latestBatch` may be a one-symbol per-job audit.
               sentinelCompletedAt: state.lastSentinelQuoteAuditAt ?? null,
               sentinelBatch: state.sentinelQuoteAudit ?? null,
+            },
+            // Whether each stock's stored daily history is still what the providers serve
+            // (stored-basis.ts). The counts are since this process started; the open
+            // `stored_basis_*` issues are in `issues`.
+            storedBasis: {
+              enabled: coverage.basisProbeEnabled ?? null,
+              cadenceMs: coverage.basisProbeMs ?? null,
+              completed: state.storedBasisProbe?.completed ?? 0,
+              mismatched: state.storedBasisProbe?.mismatched ?? 0,
+              failed: state.storedBasisProbe?.failed ?? 0,
+              lastCompletedAt: state.storedBasisProbe?.lastCompletedAt ?? null,
             },
           },
           ...(await readStatus()),

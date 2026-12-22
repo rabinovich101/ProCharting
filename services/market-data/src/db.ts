@@ -989,6 +989,66 @@ export const selectBounds = async (
   return { count: row.count, minTime: row.min_time, maxTime: row.max_time };
 };
 
+/** Whether the series stores a candle after `time`: a page that ends there is not its tail. */
+export const hasCandleAfter = async (
+  db: Db,
+  venue: Venue,
+  symbol: string,
+  interval: Interval,
+  time: number,
+): Promise<boolean> => {
+  // A subquery bound keeps this on the primary key; see selectRangeRows.
+  const result = await db.query(
+    `select 1
+       from public.market_candles as candle
+      where candle.venue = $1 and candle.symbol = $2 and candle.interval = $3
+        and candle.time > (select $4::bigint)
+      limit 1`,
+    [venue, symbol, interval, time],
+  );
+  return result.rowCount !== null && result.rowCount > 0;
+};
+
+/**
+ * Stored candle times of a series: for each `share` (0 to 1), the newest candle at or before that
+ * fraction of the span from the series' first candle to `before`. A share that lands on a candle
+ * another share already took adds nothing. Empty when the series stores nothing before `before`.
+ *
+ * Each pick is a one-sided bound with a limit on the primary key. Its bound depends on the
+ * series' first candle, so the planner cannot weigh it against the (venue, interval, time) index.
+ */
+export const selectCandleTimesAtSpanShares = async (
+  db: DbQueryExecutor,
+  venue: Venue,
+  symbol: string,
+  interval: Interval,
+  before: number,
+  shares: readonly number[],
+): Promise<number[]> => {
+  const result = await db.query<{ time: number | string }>(
+    `select distinct picked.time
+       from (
+         select candle.time
+           from public.market_candles as candle
+          where candle.venue = $1 and candle.symbol = $2 and candle.interval = $3
+          order by candle.time limit 1
+       ) as first_candle
+       cross join unnest($5::float8[]) as share
+       cross join lateral (
+         select candle.time
+           from public.market_candles as candle
+          where candle.venue = $1 and candle.symbol = $2 and candle.interval = $3
+            and candle.time
+                <= first_candle.time + (($4::bigint - first_candle.time) * share)::bigint
+          order by candle.time desc limit 1
+       ) as picked
+      where first_candle.time < $4::bigint
+      order by picked.time`,
+    [venue, symbol, interval, before, shares],
+  );
+  return result.rows.map((row) => Number(row.time));
+};
+
 /**
  * The cooldown cutoff is computed in SQL rather than as `Date.now() - cooldownMs` here, because
  * `fetched_at` is written by `completeFetchWindowClaim` as `now()`. Subtracting on the app clock

@@ -231,6 +231,21 @@ counts them and they do not degrade the check. A failed per-symbol quote audit a
 and counts like any other. Production history to 2026-12-09 holds five, all resolved, all at the
 daily 06:00 UTC VM reboot.
 
+`quality-stored-basis` ("Stored price history against the providers", `assessStoredBasis`) reads
+the same `/status`: the open `stored_basis_*` counts and `verification.storedBasis`, the
+stored-basis probe's state ([market-data-lake.md](market-data-lake.md#candle-audits)).
+
+- Disabled auditing, a probe switched off (`DATA_QUALITY_BASIS_PROBE_ENABLED=0`) or a data-quality
+  build from before the probe is unconfigured.
+- Any open `stored_basis_unrepaired` issue degrades it: the auditor rewrote the series and it is
+  still off the providers' prices, so it needs the owner (`docs/runbooks/data-quality.md`, "Stored
+  basis"). Open `stored_basis_mismatch` issues are counted in the detail and do not degrade it:
+  the auditor is rewriting those.
+- A probe that has completed no stock for 6 hours degrades it, counted from
+  `verification.storedBasis.lastCompletedAt`, or from `worker.startedAt` until the first one
+  completes. Production completes several a minute, 10 at most.
+- Issue counts that are not counts, or a missing worker start time, are degraded as invalid.
+
 The scanner's financials worker reaches these checks only through data-quality:
 
 - **The audit.** `financials_worker_stale` (`services/data-quality/src/scanner-audit.ts`) reads

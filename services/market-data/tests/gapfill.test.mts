@@ -56,6 +56,26 @@ test('stale tail refetches from the cached maximum', () => {
   assert.deepEqual(fetches, [{ start: maxTime, end: req.end }]);
 });
 
+test('a page the series continues past fetches only the keys after its newest row', () => {
+  const req = request({ interval: '1d' });
+  const maxTime = req.end - 3 * DAY + 1; // Friday's open; the page ends 1 ms before Monday's.
+  const bounds = { count: 100, minTime: req.end - 160 * DAY, maxTime };
+
+  assert.deepEqual(planGapFill(bounds, req, STALE_CAP, true), [
+    { start: maxTime + 1, end: req.end },
+  ]);
+});
+
+test('a live tail refresh restates the cached maximum whatever follows it', () => {
+  const req = request({ interval: '1d', refreshTail: true });
+  const maxTime = req.end - 30 * 60 * 1000;
+  const bounds = { count: 100, minTime: req.end - 120 * DAY, maxTime };
+
+  assert.deepEqual(planGapFill(bounds, req, STALE_CAP, true), [
+    { start: tailCorrectionStart('1d', maxTime), end: req.end, refreshTail: true },
+  ]);
+});
+
 test('live tail refresh includes the cached maximum before it becomes interval-stale', () => {
   const req = request({ interval: '1d', refreshTail: true });
   const maxTime = req.end - 30 * 60 * 1000;
@@ -435,6 +455,261 @@ test('pre-listing Yahoo history is an exhausted empty page instead of an upstrea
       else process.env[key] = value;
     }
   }
+});
+
+type StoredCandle = [
+  time: number,
+  open: number,
+  high: number,
+  low: number,
+  close: number,
+  volume: number,
+];
+
+/**
+ * Runs one `1d` history page read of SUPN against an in-memory series and a Yahoo answer. Without
+ * `sip` the lake has no Alpaca credentials; with it Alpaca serves those daily bars for any window,
+ * `start` ignored, so the lake's own filters are what keep a session out. Returns the page, the
+ * keys the read wrote and the `start` of each Alpaca bars request.
+ */
+const readSupnHistoryPage = async (
+  stored: readonly StoredCandle[],
+  provider: readonly StoredCandle[],
+  end: number,
+  sip?: readonly StoredCandle[],
+): Promise<{ candles: StoredCandle[]; writtenTimes: number[]; sipRequestStarts: number[] }> => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const alpacaKeys = [
+    'ALPACA_API_KEY',
+    'ALPACA_API_KEY_ID',
+    'ALPACA_SECRET_KEY',
+    'ALPACA_API_SECRET_KEY',
+  ] as const;
+  const originalAlpacaValues = new Map(alpacaKeys.map((key) => [key, process.env[key]] as const));
+  for (const key of alpacaKeys) delete process.env[key];
+  if (sip) {
+    process.env.ALPACA_API_KEY = 'test-key';
+    process.env.ALPACA_SECRET_KEY = 'test-secret';
+  }
+
+  const series = new Map(stored.map((candle) => [candle[0], candle]));
+  const writtenTimes: number[] = [];
+  const sipRequestStarts: number[] = [];
+  Date.now = () => Date.UTC(2026, 11, 21, 19);
+  globalThis.fetch = (async (input) => {
+    const url = new URL(String(input));
+    if (sip && url.hostname === 'api.alpaca.markets') {
+      // Every December session here opens at 09:30 New York, 14:30 UTC.
+      return new Response(
+        JSON.stringify(
+          sip.map(([time]) => ({
+            date: new Date(time).toISOString().slice(0, 10),
+            open: '09:30',
+            close: '16:00',
+          })),
+        ),
+        { status: 200 },
+      );
+    }
+    if (sip && url.hostname === 'data.alpaca.markets') {
+      sipRequestStarts.push(Date.parse(url.searchParams.get('start') ?? ''));
+      return new Response(
+        JSON.stringify({
+          // Alpaca keys a daily bar at New York midnight.
+          bars: sip.map(([time, o, h, l, c, v]) => ({
+            t: new Date(time - 9.5 * HOUR).toISOString(),
+            o,
+            h,
+            l,
+            c,
+            v,
+          })),
+          next_page_token: null,
+        }),
+        { status: 200 },
+      );
+    }
+    assert.match(String(input), /query2\.finance\.yahoo\.com\/v8\/finance\/chart\/SUPN/);
+    return new Response(
+      JSON.stringify({
+        chart: {
+          result: [
+            {
+              timestamp: provider.map((candle) => candle[0] / 1000),
+              indicators: {
+                quote: [
+                  {
+                    open: provider.map((candle) => candle[1]),
+                    high: provider.map((candle) => candle[2]),
+                    low: provider.map((candle) => candle[3]),
+                    close: provider.map((candle) => candle[4]),
+                    volume: provider.map((candle) => candle[5]),
+                  },
+                ],
+              },
+            },
+          ],
+          error: null,
+        },
+      }),
+      { status: 200 },
+    );
+  }) as typeof fetch;
+
+  const toRow = ([time, open, high, low, close, volume]: StoredCandle) => ({
+    time,
+    open,
+    high,
+    low,
+    close,
+    volume,
+  });
+  const db = {
+    query: async (text: string, values: unknown[] = []) => {
+      if (text.includes('from public.market_candles')) {
+        const bound = Number(values[3]);
+        const times = [...series.keys()].sort((left, right) => left - right);
+        if (text.includes('candle.time > ')) {
+          const later = times.filter((time) => time > bound).slice(0, 1);
+          return { rowCount: later.length, rows: later.map(() => ({ '?column?': 1 })) };
+        }
+        const page = times
+          .filter((time) => time <= bound)
+          .reverse()
+          .slice(0, Number(values[4]));
+        return { rowCount: page.length, rows: page.map((time) => toRow(series.get(time)!)) };
+      }
+      if (text.includes('from public.market_fetch_windows')) return { rowCount: 0, rows: [] };
+      if (text.includes('insert into public.market_candles')) {
+        const [times, opens, highs, lows, closes, volumes] = values.slice(3) as number[][];
+        times!.forEach((time, index) => {
+          writtenTimes.push(time);
+          series.set(time, [
+            time,
+            opens![index]!,
+            highs![index]!,
+            lows![index]!,
+            closes![index]!,
+            volumes![index]!,
+          ]);
+        });
+        return { rowCount: times!.length, rows: [] };
+      }
+      if (text.includes('insert into public.market_ingestion_state')) {
+        return { rowCount: 1, rows: [{ '?column?': 1 }] };
+      }
+      if (text.includes('insert into public.market_fetch_windows')) {
+        return { rowCount: 1, rows: [] };
+      }
+      throw new Error(`Unexpected query in history-page test: ${text}`);
+    },
+  } as unknown as Db;
+
+  try {
+    const result = await getLakeCandles(db, {
+      venue: 'stocks',
+      symbol: 'SUPN',
+      interval: '1d',
+      limit: 2,
+      end,
+    });
+    return {
+      candles: result.candles.map(
+        ({ time, open, high, low, close, volume }): StoredCandle => [
+          time,
+          open,
+          high,
+          low,
+          close,
+          volume,
+        ],
+      ),
+      writtenTimes,
+      sipRequestStarts,
+    };
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+    for (const [key, value] of originalAlpacaValues) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+};
+
+// SUPN's sessions of 2024-12-18 to 2024-12-23, keyed at the 09:30 New York open. The ticker passed
+// from Supernus Pharmaceuticals to Indivior ("Supernus, Inc.") on 2026-10-27, and the providers
+// have served Indivior's history under it since.
+const SUPN_DEC_18 = Date.UTC(2024, 11, 18, 14, 30);
+const SUPN_DEC_19 = Date.UTC(2024, 11, 19, 14, 30);
+const SUPN_DEC_20 = Date.UTC(2024, 11, 20, 14, 30);
+const SUPN_DEC_23 = Date.UTC(2024, 11, 23, 14, 30);
+// Production's stored rows on 2026-12-21: the previous company's.
+const SUPERNUS_PHARMACEUTICALS: StoredCandle[] = [
+  [SUPN_DEC_18, 36.24, 36.79, 35.18, 35.46, 321_312],
+  [SUPN_DEC_19, 35.5, 35.79, 35, 35.77, 273_466],
+];
+// Yahoo's rows for the same sessions on 2026-12-21, rounded from its float32 values: Indivior's.
+const INDIVIOR: StoredCandle[] = [
+  [SUPN_DEC_18, 12.02, 12.15, 11.5, 11.51, 1_233_300],
+  [SUPN_DEC_19, 11.52, 11.605, 11.281, 11.54, 1_623_200],
+  [SUPN_DEC_20, 11.31, 11.78, 11.285, 11.66, 1_655_300],
+  [SUPN_DEC_23, 11.8, 11.92, 11.75, 11.9, 1_905_700],
+];
+
+test('a history page keeps its newest stored session when the provider serves another price basis', async () => {
+  // The chart's page ends 1 ms before the first bar it already holds, so the series continues.
+  const page = await readSupnHistoryPage(
+    [...SUPERNUS_PHARMACEUTICALS, INDIVIOR[2]!],
+    INDIVIOR.slice(1, 3),
+    SUPN_DEC_20 - 1,
+  );
+
+  assert.deepEqual(page.writtenTimes, [], 'one provider session must not replace a stored one');
+  assert.deepEqual(page.candles, SUPERNUS_PHARMACEUTICALS);
+});
+
+test('a history page keeps its newest stored session when SIP serves another price basis', async () => {
+  // Production's case: both the stored row and the provider's are SIP rows, so rank allows the
+  // write. Indivior's 2024-12-19 and 2024-12-20 as TradingView shows them.
+  const page = await readSupnHistoryPage(
+    [...SUPERNUS_PHARMACEUTICALS, INDIVIOR[2]!],
+    INDIVIOR.slice(1, 3),
+    SUPN_DEC_20 - 1,
+    [
+      [SUPN_DEC_19, 11.52, 11.605, 11.2809, 11.54, 1_623_209],
+      [SUPN_DEC_20, 11.31, 11.7797, 11.285, 11.66, 1_655_300],
+    ],
+  );
+
+  assert.deepEqual(page.writtenTimes, [], 'one SIP session must not replace a stored one');
+  assert.deepEqual(page.candles, SUPERNUS_PHARMACEUTICALS);
+  // Asked from after the stored session's bar, keyed at New York midnight.
+  assert.deepEqual(page.sipRequestStarts, [SUPN_DEC_19 - 9.5 * HOUR + 1]);
+});
+
+test('a history page still stores a session the lake lacks after its newest row', async () => {
+  const page = await readSupnHistoryPage(
+    [INDIVIOR[0]!, INDIVIOR[1]!, INDIVIOR[3]!],
+    INDIVIOR.slice(1),
+    SUPN_DEC_23 - 1,
+  );
+
+  assert.deepEqual(page.writtenTimes, [SUPN_DEC_20]);
+  assert.deepEqual(page.candles, [INDIVIOR[1], INDIVIOR[2]]);
+});
+
+test('a stale series tail is still restated from its stored maximum', async () => {
+  // Nothing is stored after the page: its newest row may be an unfinished session.
+  const page = await readSupnHistoryPage(
+    INDIVIOR.slice(0, 2),
+    INDIVIOR.slice(1, 3),
+    SUPN_DEC_20 - 1,
+  );
+
+  assert.deepEqual(page.writtenTimes, [SUPN_DEC_19]);
+  assert.deepEqual(page.candles, INDIVIOR.slice(0, 2));
 });
 
 test('gap-fill isolates provider evidence and caches disjoint fallback bars without widening the anchor', async () => {

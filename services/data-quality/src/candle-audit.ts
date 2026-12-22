@@ -569,13 +569,13 @@ export const auditCandleSeries = async (
         (candle) => [candle.time, candle],
       ),
     );
-    const offBasisTimes = candles
-      .filter((candle) => {
-        const row = stored.get(candle.time);
-        return row !== undefined && Math.abs(candle.close / row.close - 1) > STORED_BASIS_TOLERANCE;
-      })
-      .map((candle) => candle.time);
-    if (offBasisTimes.length > 0) {
+    const offBasis = candles.flatMap((candle) => {
+      const row = stored.get(candle.time);
+      return row !== undefined && Math.abs(candle.close / row.close - 1) > STORED_BASIS_TOLERANCE
+        ? [{ time: candle.time, storedClose: row.close, providerClose: candle.close }]
+        : [];
+    });
+    if (offBasis.length > 0) {
       return {
         ...base,
         status: 'unresolved',
@@ -584,7 +584,9 @@ export const auditCandleSeries = async (
           ...details,
           historyCycleCompleted: false,
           reason: 'off-stored-basis',
-          offBasisTimes: offBasisTimes.slice(0, AUDIT_SAMPLE_LIMIT),
+          offBasisTimes: offBasis.slice(0, AUDIT_SAMPLE_LIMIT).map(({ time }) => time),
+          // Both closes, so a caller can tell one price factor from another instrument's prices.
+          offBasis: offBasis.slice(0, AUDIT_SAMPLE_LIMIT),
         },
       };
     }
