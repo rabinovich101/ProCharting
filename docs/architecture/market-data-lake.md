@@ -345,9 +345,8 @@ FRGT it applied the October 2026 splits to 2026 only.
   asked for the days from two weeks before the window up to now, because the changeover can be later
   than the window (`findWindowDailyBasis`, kept 10 minutes per stock, or until either provider
   restates the window's first day). In a window that reaches now the newest session needs no
-  confirmation of its own while Yahoo has no later one, because Alpaca restates all sessions or none
-  and the others speak for it: Yahoo serves it hours late, and the nightly sweep would ask twice for
-  every stock. In 100 random stocks (2026-12-22) 32 of 218 history windows and 9 of 95 live windows
+  confirmation of its own, because Alpaca restates it only with the ones before it and those speak for
+  it: Yahoo serves it hours late, and the nightly sweep would ask twice for every stock. In 100 random stocks (2026-12-22) 32 of 218 history windows and 9 of 95 live windows
   needed the second pair.
 - **Writers.** Every one goes through the upsert in `db.ts`, which judges unproven prices with the
   stored series as the second witness (`selectHeldBackTimes`, the same rule).

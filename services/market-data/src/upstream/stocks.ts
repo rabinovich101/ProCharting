@@ -1421,9 +1421,9 @@ const sipBasisCache = new Map<string, { expiresAt: number; trusted: TrustedDaily
  * there is nothing to judge. Otherwise the providers part after the window or too close to its start
  * to tell, so both are asked for the sessions from before the window up to now.
  *
- * In a window that reaches now, the newest session needs no confirmation of its own while Yahoo has
- * no later one: Alpaca restates all sessions or none, so the others speak for it. Yahoo serves it
- * hours late, and the nightly sweep would ask twice for every stock.
+ * In a window that reaches now, the newest session needs no confirmation of its own: Alpaca restates
+ * it only with the ones before it, so those speak for it. Yahoo serves it hours late, and the nightly
+ * sweep would ask twice for every stock.
  */
 const findWindowDailyBasis = async (
   symbol: string,
@@ -1436,13 +1436,12 @@ const findWindowDailyBasis = async (
 ): Promise<TrustedDailyBasis> => {
   const yahooCloses = new Map(yahooCandles.map((candle) => [candle.time, candle.close]));
   const newestTime = Math.max(...sipCandles.map((candle) => candle.time));
-  const isNewestLate = hasNewestSession && !yahooCandles.some((candle) => candle.time > newestTime);
   const isConfirmed =
     sipCandles.some((candle) => yahooCloses.has(candle.time)) &&
     sipCandles.every((candle) => {
       const yahooClose = yahooCloses.get(candle.time);
       return yahooClose === undefined
-        ? !isTradedSession(candle) || (isNewestLate && candle.time === newestTime)
+        ? !isTradedSession(candle) || (hasNewestSession && candle.time === newestTime)
         : isSamePriceBasis(candle.close, yahooClose);
     });
   if (isConfirmed) return { sipFrom: 0, yahooFrom: 0 };

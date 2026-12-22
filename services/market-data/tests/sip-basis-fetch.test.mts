@@ -210,6 +210,14 @@ test('the newest session Yahoo serves hours late costs no second request', async
       assert.deepEqual([after.sip - before.sip, after.yahoo - before.yahoo], [pairs, pairs]);
     }
   });
+  // Only the newest one: a changeover can hide behind an older session Yahoo lacks.
+  const withHole = sessions.map(
+    ([date, sip, yahoo]): SessionRow => [date, sip, date === '2026-12-01' ? null : yahoo],
+  );
+  await withProviders({ now: '2026-12-05T01:00:00Z', sessions: withHole }, async (requests) => {
+    await fetchStockCandlesForPersistence('FGLO', '1d', at('2026-12-01'), now, 10_000, 5_000);
+    assert.deepEqual(dailyRequests(requests), { sip: 2, yahoo: 2 });
+  });
 });
 
 test('the evening before a split only Alpaca lists, its newest session is unproven', async () => {
@@ -240,7 +248,7 @@ test('the evening before a split only Alpaca lists, its newest session is unprov
   });
 });
 
-test('the newest session is checked once Yahoo has a later one', async () => {
+test('a newest session no other one of its window speaks for is checked', async () => {
   // SIP restated a day no trade has followed on SIP, for a split that did not happen. Yahoo lacks
   // that day and has the next one.
   const sessions: SessionRow[] = [

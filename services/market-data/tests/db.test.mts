@@ -409,6 +409,12 @@ test('unproven prices replace stored ones a split left behind, and no others', a
     written: [SPLIT_DAY.time],
     heldBack: times(QUIET_WEEK),
   });
+  // A correction of a row on its own basis is no move.
+  const corrected = { ...right[0]!, volume: 1_001 };
+  assert.deepEqual(
+    (await write([...right, falseSplit[4]!], [corrected, ...falseSplit.slice(1)])).written,
+    [corrected.time, SPLIT_DAY.time],
+  );
   // Two sessions behind, a stock Yahoo has other prices for waits for the proof.
   const { db: behind, written: none } = storedLake(old);
   await upsertCandlesDetailed(behind, 'stocks', 'FGL', '1d', [
