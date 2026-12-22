@@ -340,8 +340,8 @@ FRGT it applied the October 2026 splits to 2026 only.
   smoother in nine of ten. In 15 of the 16 checked against TradingView, its prices were the smoother
   provider's (ADEA's were neither's).
 - **Not covered.** A disagreement under 10% (a small spin-off or stock dividend); a stock Yahoo does
-  not hold; intraday bars, which carry the same factor (238 stocks have intraday series, none of the
-  stocks found so far); Yahoo's rows before 2020-07-27, where SIP has none: if Yahoo has not applied a
+  not hold, where SIP still decides alone; intraday bars, which carry the same factor (about 240 stocks
+  have intraday series, none of the stocks found so far); Yahoo's rows before 2020-07-27, where SIP has none: if Yahoo has not applied a
   split there, the chart keeps a step at that date (EMBJ, CAN).
 
 ## Yahoo intraday live quotes
@@ -837,14 +837,14 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
     after each probe, so the daily reboot resumes it. Every other turn goes first to a stock a chart
     asked for in the last two minutes (`market_fetch_windows` claims), at most once per
     `DATA_QUALITY_BASIS_PROBE_MS` (24 h; an hour after a dispute) per process, so a charted stock is
-    probed within seconds.
-    Until 2026-12-22 the probe followed each stock's tail audit and dropped the stocks that came
-    inside the spacing: 54% of those audited that morning (SOXX, QUAL and ITA among them).
+    probed within seconds. Until 2026-12-22 the probe followed each stock's tail audit and dropped the
+    stocks that came inside the spacing: 54% of those audited that morning (SOXX, QUAL and ITA among
+    them).
   - **Check.** Two stored sessions older than 10 days, one in each half of the stored history
     (`selectCandleTimesAtSpanShares`), each audited as a one-session window with `storedBasisOnly`. A
     close more than 1% off the stored one is a mismatch, and that audit writes nothing. The price
     compared is the one the [basis check](#sip-daily-price-basis-upstreamsip-basists) trusts, so SIP's
-    word alone rewrites nothing. The check is on state, not on an event: a chart read rebases the tail
+    word alone rewrites nothing where Yahoo holds the stock. The check is on state, not on an event: a chart read rebases the tail
     before any audit sees it. A session answered by a fallback provider (Yahoo for a rate-limited SIP)
     is not counted either way, and a probe that could read none of its sessions counts as `failed`; the
     next pass takes the stock again.
