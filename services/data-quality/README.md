@@ -202,9 +202,10 @@ put it 2x to 1600x off its neighbours (9 sessions on 2026-10-18/19, DHY 2026-04-
 That answer is handed to the stored-basis probe below, which restarts the series' walks.
 
 **The stored series against the provider's price basis** (`src/stored-basis.ts`). After a stock's
-daily tail audit, at most once per `DATA_QUALITY_BASIS_PROBE_MS` per symbol, the worker audits two
-stored sessions older than 10 days as one-session windows, one from each half of the stored
-history, drawn afresh each time. A provider close more than 1% off the stored close means the
+daily tail audit, at most once per `DATA_QUALITY_BASIS_PROBE_MS` per symbol and one probe per
+`DATA_QUALITY_BASIS_PROBE_SPACING_MS` over all stocks, the worker audits two stored sessions older
+than 10 days as one-session windows, one from each half of the stored history, drawn afresh each
+time. A provider close more than 1% off the stored close means the
 provider restated the history (a split, a spin-off adjustment, a ticker that changed hands) and
 the lake kept the old one beyond the eight days the live tail rewrites. The worker opens
 `stored_basis_mismatch` and restarts the symbol's history walks, with the history lane's priority
@@ -300,6 +301,7 @@ The existing environment files are not changed by this implementation. Supply th
 | `DATA_QUALITY_CONSISTENCY_AUDIT_MS` | `86400000`; cadence of the provider-free cross-interval check |
 | `DATA_QUALITY_BASIS_PROBE_ENABLED` | `1`; `0` turns the stored-basis probe off |
 | `DATA_QUALITY_BASIS_PROBE_MS` | `86400000` (maximum 30 days); how soon a stock is probed again, counted between its daily tail audits |
+| `DATA_QUALITY_BASIS_PROBE_SPACING_MS` | `6000` (maximum 1 hour); the least time between two probes of any stocks, which bounds the probe's provider requests whatever the tail lane's pace |
 | `DATA_QUALITY_BASIS_REBASE_GRACE_MS` | `604800000` (7 days, maximum 30); a restarted walk that never finishes its cycle is reported as `stored_basis_unrepaired` after this long |
 | `DATA_QUALITY_BASIS_REBASE_REPEAT_MS` | `604800000` (7 days, maximum 90); a stock flagged again sooner after a restart is reported, not restarted |
 | `DATA_QUALITY_DISCOVERY_FULL_PASS_MS` | `86400000`; cadence of the discovery pass over every instrument; `1` makes every pass a full pass |

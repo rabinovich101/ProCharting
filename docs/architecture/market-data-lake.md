@@ -819,11 +819,20 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
     while any `stored_basis_unrepaired` issue is open, or when the probe has completed no stock
     for 6 hours.
   - **Cost.** Two one-session audits per probed stock, asked together, on the tail lane. Each is
-    one Alpaca and one Yahoo request, and up to three Alpaca requests when Yahoo disputes SIP's
-    extreme. Production reaches about 4 daily stock tail jobs a minute (26,407 jobs, each about
-    every 2.5 days, 2026-12-21): 9 to 26 Alpaca requests a minute of the key's 200. A charted
-    stock is probed on its first tail audit after a restart and then daily. Intraday walks restart
-    without priority; a deep intraday series is rewritten faster by `repair-adjustments`.
+    a calendar and a bars request to Alpaca and a chart request to Yahoo, and intraday bars when
+    Yahoo disputes SIP's extreme. Probes of all stocks start at least
+    `DATA_QUALITY_BASIS_PROBE_SPACING_MS` (6 s) apart: at most 10 a minute, 20 bars requests of
+    the 200 a minute the key allows. A stock passed over for the spacing is probed at its next
+    tail audit. The lane's own pace is no bound: it audited 259 daily stock tails in an hour by
+    day (2026-12-21 21:20Z) and 1,157 in the hour after the nightly sweep, when the census
+    promotes most stock series. In its first 10 minutes in production, before the spacing, the
+    probe completed 212 stocks (22 a minute), found one mismatch (MXTLF, stored at a tenth of the
+    provider's close) and failed none; neither service logged a 429.
+  - **Reach.** A charted stock is probed on its next tail audit, usually seconds later. In the
+    hours after the nightly sweep several hundred promoted series are due before it, and a chart
+    opened once and closed loses its two-minute promotion first (SNDK, 2026-12-22 00:18Z). Every
+    stock is reached within about three days. Intraday walks restart without priority; a deep
+    intraday series is rewritten faster by `repair-adjustments`.
   - Measured locally on 2026-12-21 (`.agents/skills/verify-procharting/features/data-quality.md`):
     SNDK's 466 production daily rows, 435 of them 8x the provider's, matched Yahoo on every row
     21 s after the first probe.

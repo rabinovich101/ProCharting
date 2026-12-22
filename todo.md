@@ -23816,7 +23816,8 @@ to debug, analyze and fix it, expecting the same elsewhere.
   the reset runs.
 
 ## Open items
-- [ ] Owner-approved write: run `docs/runbooks/reused-ticker-series-reset.sql` for SUPN in
+- [x] (Done 2026-12-21 23:14Z; results in "Stored-basis probe in production" below.)
+  Owner-approved write: run `docs/runbooks/reused-ticker-series-reset.sql` for SUPN in
   production (dry run, `-v apply=1`, then the `backfill` line in its header). It deletes 4,623
   candles (3,682 daily, 765 weekly, 176 monthly). Order: merge, wait for Deploy VM, the check
   below, dry run, apply, backfill. Then `/api/stocks?symbol=SUPN&interval=1d&limit=1000` reads
@@ -23925,8 +23926,8 @@ the best way to solve it".
 - [x] End to end on a local lake with production's SNDK and SUPN rows and real Yahoo.
 - [x] Docs: `market-data-lake.md`, `observability.md`, `runbooks/data-quality.md`,
   `services/data-quality/README.md`, verify maps, `ARCHITECTURE.md`.
-- [ ] Merge, deploy, and read the probe's counts and issues in production.
-- [ ] SUPN's reset in production (owner-approved write; unchanged from the entry above).
+- [x] Merge, deploy, and read the probe's counts and issues in production (next entry).
+- [x] SUPN's reset in production (owner-approved write; next entry).
 
 ## Review
 - **Code.**
@@ -24007,3 +24008,81 @@ the best way to solve it".
   reported only by the consistency sweep's `period_close_mismatch`.
 - [ ] Stored rows from before a new holder's first trade read as "the provider serves nothing",
   which is also how a provider gap reads; the probe does not flag them.
+
+# Stored-basis probe in production: SUPN reset, first repairs, probe spacing (2026-12-22)
+
+## Ask
+Continuation of the entry above ("fix all of them ... alert as to health report or fix it by
+self"). The owner approved the SUPN reset command in chat on 2026-12-21.
+
+## Findings
+- **Deploy.** #830 merged at 22:30Z. Its Deploy VM run stayed `pending` with no jobs until
+  00:05Z: `deploy-vm.yml` and the nightly `market-data-daily-tail.yml` (dispatched 21:30Z, 2 h 35
+  min) share the concurrency group `procharts-vm-deploy`. Deployed at 00:16Z; data-quality runs
+  `sha-cb0e6a4f`.
+- **The probe's pace was underestimated.** The entry above took the lane's daytime pace (259
+  daily stock tails in an hour at 21:20Z) as its pace. After the nightly sweep the census promotes
+  several hundred stock series every five minutes (453 prioritized tail jobs at 00:22Z, 439 of
+  them `stocks` `1d`) and the lane audited 1,157 daily stock tails in the hour to 00:22Z. The
+  probe ran at 22 a minute: 44 one-session audits, each a calendar and a bars request to Alpaca.
+  Neither service logged a 429 in those minutes, but the lane's pace is no bound on a budget of
+  200 bars requests a minute that live charts share.
+- **One visit does not bring a stock forward at that hour.** A single `/api/stocks` read of SNDK
+  at 00:18:33Z promoted its tail job for two minutes; the promoted jobs due before it took about
+  twelve, and the promotion lapsed unserved. The planned "visit each affected stock once" run was
+  dropped.
+
+## Checklist
+- [x] SUPN reset and refill in production; values and series checked through the site.
+- [x] Deploy of #830 confirmed; `/status.verification.storedBasis`, issues and worker log read.
+- [x] `DATA_QUALITY_BASIS_PROBE_SPACING_MS` (6 s): probes of all stocks start at least that far
+  apart; a stock passed over is probed at its next tail audit.
+- [x] Tests, docs and the compose setting for the spacing.
+- [ ] Merge and deploy the spacing; read the pace again.
+
+## Review
+- **SUPN (23:14Z).** `reused-ticker-series-reset.sql -v symbol=SUPN -v apply=1`: 4,623 candles
+  copied to `procharting_internal.reused_ticker_candles` and deleted, 238 fetch windows, 3
+  ingestion-state rows, 3 history and 3 tail jobs restarted, none held. `backfill --symbols=SUPN
+  --intervals=1d,1w,1M` took over five minutes beside the nightly sweep: 2,451 daily and 622
+  weekly rows written, the restarted walks wrote the rest. Stored now: 3,013 daily (886 SIP from
+  2023-06-12, 2,127 Yahoo from 2014-12-29), 626 weekly, 145 monthly.
+  - `/api/stocks?symbol=SUPN&interval=1d&limit=1000`: 2026-10-26 reads 34.47/34.65/33.99/34.56
+    (40.72/40.87/39.575/40.77 before), 2024-12-20 reads 11.31/11.78/11.285/11.66; all 1,000
+    closes within 1% of Yahoo's; 957 of them changed.
+  - `1w` and `1M` through the site: 625 settled weeks and 144 settled months within 2% of
+    Yahoo's.
+  - The live chart (Playwright, guest, `/?symbol=STOCK:SUPN`, 2,580 candles loaded) draws one
+    series, price scale to 46.
+- **Probe, first 12 minutes on `sha-cb0e6a4f` (00:12Z to 00:25Z).** 280 probes completed, 0
+  failed, 2 mismatches, both repaired by the restarted walks:
+  - MXTLF 00:19:50Z: 2023-08-16 stored 0.043, provider 0.4277; three walks restarted; by 00:23Z
+    the row read 0.4277 and the three walks were below the stored history.
+  - CCHH 00:25:11Z: two sessions at 3x (`factor: constant`); the daily walk's first step, 5 s
+    later, changed 289 rows.
+  - Four stocks from the 856 were audited in those minutes without a mismatch (AHTDP, AHTR, AIEV,
+    CBDD). All four are among the 137 whose averages differ from Yahoo's by under 10%: thin OTC
+    series Yahoo is shorter on, with every older close equal. The 856 is a list of disagreements
+    with Yahoo, not of basis defects; the SIP preview put 23 of 174 on SIP's side.
+- **Spacing.** `probeStoredBasis` takes the slot before its first await (a turn's two jobs reach
+  it together) and returns when the last probe started less than `basisProbeSpacingMs` ago; the
+  per-symbol mark is not set, so the stock is probed at a later tail audit. At most 10 probes a
+  minute: 20 bars requests. Test: two stocks in one turn, one probed, the other probed once the
+  spacing has passed; it fails with the check removed. data-quality `npm test` without the
+  database variables: 150 tests, 133 pass, 17 skipped (the PostgreSQL cases are unchanged here
+  and run in CI).
+- **Docs corrected.** `market-data-lake.md` (cost and reach of the probe, with the measured
+  paces), `observability.md`, `runbooks/data-quality.md`, the README table and the verify map
+  said "about 4 a minute".
+- **Still open issues in production:** `stored_basis_mismatch` for MXTLF and CCHH stay open until
+  each stock's next probe finds its recorded sessions equal.
+
+## Open items
+- [ ] After the spacing deploys: the probe's rate on `/status` (at most 10 a minute), and over
+  three days the `stored_basis_*` counts by status. SNDK, SOXX and CTVA read continuous through
+  `/api/stocks` once probed (SNDK held 213 daily closes over 300 at 22:05Z on 2026-12-21).
+- [ ] A chart opened in the hours after the nightly sweep waits behind the census's promoted
+  series (ordered by `next_check_at`, about twelve minutes on 2026-12-22 00:22Z) while its own
+  promotion lasts two. Whether a charted series should go ahead of census suspects is a lane
+  question, not the probe's.
+- [ ] Drop SUPN's rows from `procharting_internal.reused_ticker_candles` when no longer wanted.
