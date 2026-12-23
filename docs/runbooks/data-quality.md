@@ -256,8 +256,8 @@ which the merge keeps until the period settles and is replaced outright.
 ### Stuck or never-started history walks
 
 A history walk steps back one window per turn (819 days for `1d`, 64 for `30m`, up to 200 for `4h` to
-`12h`) until the window start reaches the provider's retention start (epoch for daily, 2020-07-27 for
-intraday bars from Alpaca), then starts over after `DATA_QUALITY_HISTORY_RECHECK_MS`. A walk that keeps its cursor verifies nothing below it, and the
+`12h` or 730 where only Yahoo serves the stock) until the window start reaches the provider's retention
+start (epoch for daily, 2020-07-27 for intraday bars from Alpaca), then starts over after `DATA_QUALITY_HISTORY_RECHECK_MS`. A walk that keeps its cursor verifies nothing below it, and the
 [listing inception marker](../architecture/market-data-lake.md#listing-inception-marker) is written
 only when a walk passes a series' first stored candle. Count the walks by outcome (read-only):
 
@@ -295,8 +295,10 @@ one round of the queue, about four and a half days, except while a provider fail
 clock, and is gone too.
 
 A `30m` walk takes five and a half months at that pace. The history lane's priority brings chosen ones
-through within the hour (locally six walks in four minutes, beside 3,000 others). For LMT and VSH, whose old bars are
-up to 16% low (owner only, it writes the job table):
+through within the hour (locally six walks in four minutes, beside 3,000 others). This does it for LMT and VSH,
+whose old bars are up to 16% low. Owner only: it writes the job table. Not before this release is live on
+data-quality, or the walks only repeat their timeout, and after the close: the six walks send about 900 requests to
+Alpaca in 10 to 20 minutes, and live charts share its 200 a minute.
 
 ```sql
 update public.data_quality_jobs

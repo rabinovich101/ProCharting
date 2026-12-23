@@ -471,7 +471,8 @@ what Yahoo keeps of its bars or wholly before it, and is at most 200 days long w
      `timeout` fall from 629 of 631 to none within one round of the queue, about four and a half days.
   2. `select max(jsonb_extract_path_text(result, 'details', 'end')::numeric - jsonb_extract_path_text(result,
      'details', 'start')::numeric) / 86400000 from public.data_quality_jobs where venue = 'stocks' and mode =
-     'history' and interval in ('30m', '4h', '8h', '12h') and checked_at > '<deploy>'`: 200 at most.
+     'history' and interval in ('30m', '4h', '8h', '12h') and result->'details'->>'providers' like '%alpaca%' and
+     checked_at > '<deploy>'`: 200 at most. Without Alpaca it is up to 730, where Yahoo alone is asked (BRK-B, 005935.KS).
   3. LMT's `12h` bars from before 2022-07-27 match their days once the walk is through: 12 rounds, or within the
      hour after the owner has put it first (same place in the runbook).
 - **Expected to remain:** the `legacy` bars at times Alpaca has none for: `30m` bars from outside trading hours

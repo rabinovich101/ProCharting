@@ -24584,18 +24584,19 @@ prepare it as a pull request. No production write.
   and 13 of thinly traded stocks without a bar in the window. 417 is the part that had bars from both providers. All 15 `30m` to
   `4h` walks with extended hours were stuck too, and 100 of the 149 `30m`, `8h` and `12h` ones of indices, bonds, currencies and commodities.
 - **The queue already paces the walks:** one window for each in about four and a half days.
-- **LMT and VSH come right in the three intervals.** Their `legacy` bars were 15.7% and 10.6% low in 2020.
+- **LMT and VSH come right in the three intervals.** Their `legacy` bars were 15.7% and 10.6% low in 2020. SMCI's `30m`
+  bars are `legacy` from 2020 on as well, but at the price of its days; its walk replaces them too.
 - **Their `1h` series does not.** It holds a second set of `legacy` bars on the full hour between Alpaca's on the
   half hour, and so do AAPL's, FN's, GWRE's and PLTR's. A chart draws both. No walk touches them.
 
 ## Cost
 - **Rows:** about 2.6 million (2.4 million `30m`, 0.14 million `8h`, 0.05 million `12h`), 0.6 GB in a table of 108 million rows
   and 25 GB. Less than the 4.7 million first assumed: 246 series have a `30m` walk, Alpaca has no bars for 54 of them,
-  and the rest trade in 83% of the half hours (a sample of 37).
+  and the rest trade in 83% of the half hours (a sample of 37). The `1h` and `4h` walks with extended hours add 85,000.
 - **Pace:** about 16,000 rows a day for five and a half months, at most 27,000. That is 5% on top of the 321,000 a day
   inserted now. The `1m`, `5m` and `15m` walks store 24,000 a day by the same rule.
 - **Disk:** a full `30m` step changes 160 blocks and writes 1 MB of log (measured locally beside 190 other series), so about
-  12,000 blocks a day.
+  12,000 blocks a day. Each step that stores something makes the scanner compute that series once more.
 - **Requests to Alpaca:** fewer. A step of `4h`, `8h` and `12h` takes up to 13 pages instead of 30, 56 and 84. All `30m` to
   `12h` walks together: at most 1,800 a day instead of 6,000, or 1.3 of the 200 a minute.
 - **Recommendation: store the rows, with no limit and no slower pace.** A limit would need a rule for one interval only and
@@ -24614,8 +24615,8 @@ prepare it as a pull request. No production write.
 - [x] Docs, runbook, README, verify notes.
 - [x] Independent review: the bar without its first hours, a test that passed because of its calendar, wording. All fixed.
 - [ ] Owner: merge outside US market hours. After about four and a half days read the runbook's query ("Intraday walks").
-- [ ] Owner, optional: the runbook's statement that puts LMT's and VSH's walks first. Without it their `30m` bars of 2020
-  stay low until about June 2027.
+- [ ] Owner, optional: the runbook's statement that puts LMT's and VSH's walks first, once this is live and after the close.
+  Without it their `30m` bars of 2020 stay low until about June 2027.
 
 ## Review
 - **What changed:** the window planner of the data-quality service (`candle-audit.ts`), the level pass that now shares its
