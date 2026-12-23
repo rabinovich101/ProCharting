@@ -381,11 +381,12 @@ FRGT it applied the October 2026 splits to 2026 only.
     overwritten 150 of them at its next weekly walk. Those are judged against the stored weeks, like
     days, but by their closes, because a split or a fall can come inside a period. An open off the
     stored one then shares the verdict on the period before it (SKYD's week of 2026-10-12).
-  - *A contested price* (`isDisputed`: Yahoo contradicts it, or could not be asked) that is lower than the
-    stored one by less than a split's factor stays out, with the older unproven ones of its batch. The
-    build of #833 took SKYD's 298 days, 61 weeks and 13 months. An unproven price nothing contradicts is
-    judged by the stored days alone, so after a spin-off both providers applied the days Yahoo has cut
-    follow the ones it still serves.
+  - *A step the size of a spin-off's* needs Yahoo as a witness. An unproven price stays out, with the older
+    ones of its batch, where it would lower the stored one by less than a split's factor and Yahoo
+    contradicts it or could not be asked (`isDisputed`), or where it is the first to change below days that
+    do not, because Yahoo has cut the stock's history. The build of #833 took SKYD's 298 days, 61 weeks
+    and 13 months. After a real spin-off the newest days to change are ones Yahoo still has, and the days
+    it has cut follow them (MSGS).
   - *Yahoo's days from before SIP's* have no second provider. Yahoo recorded a 1:100 split of BFLR on
     2026-12-18 that did not happen and multiplied its older prices by 100, and the build of #833 wrote
     1,110 days from before SIP's first one (2021-12-28). A stock's Yahoo days stay out where they would
@@ -420,6 +421,8 @@ FRGT it applied the October 2026 splits to 2026 only.
     follows, and the probe reports the stock as disputed. METC is stored at SIP's prices, 25% below
     TradingView's before 2023-06-22.
   - A later split moves a contested stretch to SIP's prices (SKYD's after its next split).
+  - Once Yahoo has cut a stock such as SKYD, the probe reads its contested days as off, restarts the walks
+    twice for nothing and ends as unrepaired, which the owner sees.
   - Intraday bars carry Alpaca's factor and nothing checks them: SKYD's from before 2026-10-14 are 24% too
     low beside right days.
   - Yahoo's days of a stock without a stored day in the 14 days after them, and those of a stock SIP does
