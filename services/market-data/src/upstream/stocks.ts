@@ -3069,7 +3069,9 @@ const fetchYahooCandles = async (
       ]
     : canonicalCandles;
   const rangeCandles = recoveredCandles
-    .filter((candle) => candle.time >= startTime && candle.time <= endTime)
+    // From the clamped `start`, not `startTime`: a 4h to 12h bucket keyed before it can lack its first
+    // hours.
+    .filter((candle) => candle.time >= start && candle.time <= endTime)
     .map((candle): SourcedCandle => ({ ...candle, sourceProvider: 'yahoo' }));
   // Settled weeks and months of a US stock follow the lake's SIP daily bars, not Yahoo's.
   const sipRebuild =

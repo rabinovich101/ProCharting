@@ -57,10 +57,15 @@ export const ITUB: SessionRow[] = [
   ['2025-03-20', 5.75, 5.66, 5.49515],
 ];
 
+const opens = new Map<string, number>();
 export const openOf = (date: string): number => {
+  const known = opens.get(date);
+  if (known !== undefined) return known;
   const winter = Date.parse(`${date}T14:30:00Z`);
   const clock = new Date(winter).toLocaleTimeString('en-GB', { timeZone: 'America/New_York' });
-  return clock.startsWith('09') ? winter : winter - HOUR;
+  const open = clock.startsWith('09') ? winter : winter - HOUR;
+  opens.set(date, open);
+  return open;
 };
 export const dailyBar = (date: string, open: number, close: number, volume = 1_000): Candle => ({
   time: openOf(date),

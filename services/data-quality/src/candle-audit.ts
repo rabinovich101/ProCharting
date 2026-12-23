@@ -53,8 +53,8 @@ const AUDIT_SAMPLE_LIMIT = 20;
 /**
  * The longest history window of an intraday series Alpaca serves. `1h` to `12h` bars are built from
  * half-hour ones, and Alpaca sends about 400 of a liquid stock's per page: a year of AAPL took 22 pages
- * and 7 of an audit's 12 seconds (2026-12-23). Windows of 512 days (`4h`) to 1,536 (`12h`) ran into that
- * timeout.
+ * and 7 of an audit's 12 seconds (2026-12-23). In production windows of 512 days (`4h`) to 1,536 (`12h`)
+ * ran into that timeout.
  */
 const LONGEST_SIP_WINDOW_MS = 200 * DAY_MS;
 
@@ -416,8 +416,9 @@ export const planCandleAuditWindow = (job: CandleAuditJob, now: number): CandleA
   const span = auditWindowSpanMs(job);
   const cursor = job.mode === 'history' ? job.cursor : null;
   const end = cursor !== null && cursor >= retentionStart ? Math.min(cursor, now) : now;
-  // Where Yahoo's bars are used, the fetch vouches for no more than Yahoo keeps. So a window lies wholly
-  // inside that, or wholly before it, where SIP answers alone.
+  // Where Yahoo's bars are used, the fetch vouches for no more than Yahoo keeps. So a window lies inside
+  // that, or before it, where SIP answers. If SIP has no bars either, one that ends within the margin is
+  // asked again until Yahoo has dropped them.
   const reach = end > yahooStart ? Math.max(retentionStart, yahooStart) : retentionStart;
   const start = Math.max(reach, end - span);
   return {

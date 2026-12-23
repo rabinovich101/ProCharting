@@ -3115,7 +3115,11 @@ test(
               let last: CandleAuditResult;
               do {
                 last = await auditCandleSeries(db, walkJob, { now: auditNow, timeoutMs: 5_000 });
-                assert.match(last.status, /healthy|repaired/, `${interval}: ${last.details.reason}`);
+                assert.match(
+                  last.status,
+                  /healthy|repaired/,
+                  `${interval}: ${last.details.reason}`,
+                );
                 walkJob.cursor = last.nextCursor;
               } while (walkJob.cursor !== null);
               return Number(last.details.start);
@@ -3145,11 +3149,13 @@ test(
                   ...candles.map((bar) => ({ ...bar, close: bar.close * legacyShares[index]! })),
                 );
               }
-              const legacy = [...served, ...(interval === '30m' ? [afterClose] : [])].map((bar) => ({
-                ...bar,
-                low: Math.min(bar.low, bar.close),
-                sourceProvider: 'legacy' as const,
-              }));
+              const legacy = [...served, ...(interval === '30m' ? [afterClose] : [])].map(
+                (bar) => ({
+                  ...bar,
+                  low: Math.min(bar.low, bar.close),
+                  sourceProvider: 'legacy' as const,
+                }),
+              );
               await upsertCandlesDetailed(db, 'stocks', 'LMT', interval, legacy);
               assert.equal(await walk(interval), ALPACA_HISTORY_START_MS);
               const stored = await bars(interval);
