@@ -13,9 +13,16 @@ import { INTERVALS, INTERVAL_MS } from '../../market-data/src/intervals.ts';
 import { VENUES, type Candle, type SourcedCandle } from '../../market-data/src/types.ts';
 import type { Db } from '../../market-data/src/db.ts';
 import {
+  ALPACA_HISTORY_START_MS,
   fetchStockCandlesForPersistence,
   type StockCandleFetchResult,
 } from '../../market-data/src/upstream/stocks.ts';
+import {
+  isYahoo,
+  isYahooDaily,
+  withProviders,
+  type SessionRow,
+} from '../../market-data/tests/intraday-providers-stub.mts';
 
 const now = Date.UTC(2026, 8, 21, 15, 0);
 const day = 86_400_000;
@@ -482,13 +489,14 @@ test('an extended-hours audit reads extended hours, back as far as their Yahoo s
   for (const key of alpacaKeys) delete process.env[key];
   try {
     const history = { ...job, interval: '1h' as const, mode: 'history' as const };
-    const sixHours = 6 * 60 * 60_000;
+    // Six hours inside what Yahoo keeps, as every request, and one more for the time until it goes out.
+    const sevenHours = 7 * 60 * 60_000;
     // Without SIP an hourly regular series reads Yahoo's 60m bars (730 days); an extended one
     // re-buckets its 30m bars, which Yahoo keeps 60 days.
-    assert.equal(planCandleAuditWindow(history, now).retentionStart, now - 730 * day + sixHours);
+    assert.equal(planCandleAuditWindow(history, now).retentionStart, now - 730 * day + sevenHours);
     assert.equal(
       planCandleAuditWindow({ ...history, venue: 'stocks_extended' }, now).retentionStart,
-      now - 60 * day + sixHours,
+      now - 60 * day + sevenHours,
     );
   } finally {
     for (const [key, value] of originalAlpaca) {
@@ -545,6 +553,165 @@ test('history walks backward without gaps and resets only after reaching provide
   );
   assert.equal(last.start, second.retentionStart);
   assert.equal(last.nextCursor, null);
+});
+
+/** 11:00 New York on a trading day, as `now`, and one session a month back to SIP's first. */
+const WALK_NOW = '2026-09-21T15:00:00Z';
+const monthlySessions = Array.from({ length: 74 }, (_, index): SessionRow => {
+  const date = new Date(Date.UTC(2020, 7 + index, 10));
+  while (date.getUTCDay() === 0 || date.getUTCDay() === 6) date.setUTCDate(date.getUTCDate() + 1);
+  return [date.toISOString().slice(0, 10), 100, 101, 101];
+});
+
+interface WalkStep {
+  status: string;
+  start: number;
+  end: number;
+  /** The range each provider was asked for its bars, by the provider's name. */
+  asked: Partial<Record<'yahoo' | 'alpaca', { start: number; end: number }>>;
+  receipt?: { providers: readonly string[]; start: number; end: number };
+}
+
+/**
+ * Walks a series back from now through the real fetch, one step after the other. The fetch reads the
+ * clock 0.6 s after the audit does, as it did in production on 2026-12-22 behind a slow query.
+ */
+const walkHistory = async (
+  walk: Pick<CandleAuditJob, 'venue' | 'symbol' | 'interval'>,
+  isServedByAlpaca = true,
+): Promise<{ steps: WalkStep[]; stored: Candle[] }> => {
+  const steps: WalkStep[] = [];
+  const stored = new Map<number, Candle>();
+  await withProviders({ now: WALK_NOW, sessions: monthlySessions }, async (requests) => {
+    const answer = globalThis.fetch;
+    globalThis.fetch = (async (input, init) => {
+      const isSip = new URL(String(input)).hostname === 'data.alpaca.markets';
+      const served = await answer(input, init);
+      return isSip && !isServedByAlpaca
+        ? new Response(JSON.stringify({ bars: null, next_page_token: null }))
+        : served;
+    }) as typeof fetch;
+    const auditNow = Date.now() - 600;
+    let receipt: WalkStep['receipt'];
+    const io: CandleAuditIo = {
+      fetch: fetchStockCandlesForPersistence,
+      read: async (_db, _venue, _symbol, _interval, start, end) =>
+        [...stored.values()].filter(({ time }) => time >= start && time <= end),
+      upsert: async (_db, _venue, _symbol, _interval, candles) => {
+        for (const row of candles) stored.set(row.time, row);
+        return { changed: candles.length, rejected: 0 };
+      },
+      recordCoverage: async (_db, _job, { providers, coverageStart, coverageEnd }) => {
+        receipt = { providers, start: coverageStart, end: coverageEnd };
+      },
+    };
+    let cursor: number | null = null;
+    do {
+      requests.length = 0;
+      receipt = undefined;
+      const auditJob: CandleAuditJob = { ...walk, mode: 'history', cursor };
+      const { start, end } = planCandleAuditWindow(auditJob, auditNow);
+      const result = await auditCandleSeries(db, auditJob, { now: auditNow, timeoutMs: 1000 }, io);
+      const asked: WalkStep['asked'] = {};
+      for (const url of requests) {
+        const read = (name: string): string => url.searchParams.get(name)!;
+        if (isYahoo(url) && !isYahooDaily(url)) {
+          asked.yahoo = { start: Number(read('period1')) * 1000, end: Number(read('period2')) * 1000 };
+        } else if (url.hostname === 'data.alpaca.markets' && read('timeframe') !== '1Day') {
+          asked.alpaca = { start: Date.parse(read('start')), end: Date.parse(read('end')) };
+        }
+      }
+      steps.push({ status: result.status, start, end, asked, receipt });
+      // A step that keeps its cursor would be asked again for ever.
+      if (result.nextCursor === cursor) break;
+      cursor = result.nextCursor;
+    } while (cursor !== null);
+  });
+  return { steps, stored: [...stored.values()] };
+};
+
+/** The oldest time a walk's steps verified, or null where one step did not get past its window. */
+const walkedBackTo = (steps: readonly WalkStep[]): number | null =>
+  steps.every(({ status }) => status === 'healthy' || status === 'repaired')
+    ? steps.at(-1)!.start
+    : null;
+
+test('every intraday walk of a stock reaches the start of SIP history', async () => {
+  for (const venue of ['stocks', 'stocks_extended'] as const) {
+    for (const interval of ['30m', '1h', '4h', '8h', '12h'] as const) {
+      const { steps, stored } = await walkHistory({ venue, symbol: 'LMT', interval });
+      const name = `${venue} ${interval}`;
+      assert.equal(walkedBackTo(steps), ALPACA_HISTORY_START_MS, name);
+      steps.slice(1).forEach(({ end }, index) => assert.equal(end, steps[index]!.start - 1, name));
+      const dates = new Set(stored.map(({ time }) => new Date(time).toISOString().slice(0, 10)));
+      assert.equal(dates.size, monthlySessions.length, name);
+    }
+  }
+});
+
+test('a stock Alpaca has no bars for is walked on what Yahoo keeps, then past it', async () => {
+  for (const interval of ['30m', '1h', '8h', '12h'] as const) {
+    const { steps, stored } = await walkHistory({ venue: 'stocks', symbol: 'OTCQ', interval }, false);
+    assert.equal(walkedBackTo(steps), ALPACA_HISTORY_START_MS, interval);
+    const oldest = Math.min(...stored.map(({ time }) => time));
+    const keptDays = interval === '30m' ? 60 : 730;
+    assert.ok(oldest > Date.parse(WALK_NOW) - keptDays * day, interval);
+  }
+});
+
+test('a walk records no range as covered that its provider was not asked for', async () => {
+  for (const isServedByAlpaca of [true, false]) {
+    for (const venue of ['stocks', 'stocks_extended'] as const) {
+      const walk = { venue, symbol: 'LMT', interval: '30m' as const };
+      const { steps } = await walkHistory(walk, isServedByAlpaca);
+      const receipts = steps.flatMap(({ asked, receipt }) => (receipt ? [{ asked, receipt }] : []));
+      assert.ok(receipts.length > 0);
+      for (const { asked, receipt } of receipts) {
+        for (const provider of receipt.providers) {
+          const range = asked[provider as 'yahoo' | 'alpaca']!;
+          // Yahoo is asked in whole seconds.
+          assert.ok(range.start < receipt.start + 1000, `${venue} ${provider}`);
+          assert.ok(range.end >= Math.min(receipt.end, Date.parse(WALK_NOW) - 15 * 60_000));
+        }
+      }
+    }
+  }
+});
+
+test('a series only Yahoo serves is walked in full, however late its request goes out', async () => {
+  for (const [venue, symbol] of [
+    ['stocks', 'BRK-B'],
+    ['indices', '^GSPC'],
+  ] as const) {
+    for (const interval of ['30m', '8h', '12h'] as const) {
+      const { steps } = await walkHistory({ venue, symbol, interval });
+      const keptMs = (interval === '30m' ? 60 : 730) * day - 6 * 60 * 60_000;
+      const start = walkedBackTo(steps);
+      assert.ok(start !== null, `${symbol} ${interval}`);
+      // An hour inside what Yahoo keeps, counted from the audit's clock.
+      assert.equal(start, Date.parse(WALK_NOW) - 600 - keptMs + 60 * 60_000);
+      assert.equal(steps.length, 1);
+    }
+  }
+});
+
+test("a history window of SIP's bars is at most 200 days long", async () => {
+  await withProviders({ now: WALK_NOW, sessions: [] }, async () => {
+    for (const venue of ['stocks', 'stocks_extended'] as const) {
+      for (const interval of ['30m', '1h', '4h', '8h', '12h'] as const) {
+        for (const cursor of [null, now - 900 * day]) {
+          const planned = planCandleAuditWindow(
+            { ...job, venue, interval, mode: 'history', cursor },
+            now,
+          );
+          assert.ok(planned.end - planned.start <= 200 * day, `${venue} ${interval}`);
+        }
+      }
+    }
+    // One request serves 819 days of daily bars.
+    const daily = planCandleAuditWindow({ ...job, mode: 'history' }, now);
+    assert.equal(daily.end - daily.start, Math.ceil(512 * 1.6 * day));
+  });
 });
 
 test('a stored-basis-only audit leaves a row the provider serves on another price basis', async () => {

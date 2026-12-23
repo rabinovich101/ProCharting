@@ -39,13 +39,6 @@ const SESSION_DATE_LEAD_MS = DAY_MS - SESSION_DATE_REST_MS;
 
 const REGULAR_SESSION_MS = 6.5 * 60 * 60 * 1000;
 
-/**
- * The longest stretch one audit asks for. `4h` to `12h` bars are built from half-hour ones, and Alpaca
- * sends about 400 of a liquid stock's per page: a year of AAPL took 22 pages and 7 of an audit's 12
- * seconds (2026-12-23). An audit's own window of 1,536 days for `12h` runs into that timeout.
- */
-const LONGEST_WINDOW_MS = 200 * DAY_MS;
-
 export const INTRADAY_LEVEL_MISMATCH = 'intraday_level_mismatch';
 
 export const intradayLevelIssueKey = (symbol: string): string => `intraday-level:stocks:${symbol}`;
@@ -205,9 +198,8 @@ export const planLevelWindows = (
       { venue, symbol, interval, mode: 'history', cursor: end },
       now,
     );
-    const earliest = Math.max(audit.start, end - LONGEST_WINDOW_MS);
     const inWindow = left.filter(
-      (time) => time === left[0] || time - SESSION_DATE_LEAD_MS >= earliest,
+      (time) => time === left[0] || time - SESSION_DATE_LEAD_MS >= audit.start,
     );
     windows.push({ start: inWindow.at(-1)! - SESSION_DATE_LEAD_MS, end });
     left = left.slice(inWindow.length);
