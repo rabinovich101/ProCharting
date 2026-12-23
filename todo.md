@@ -24486,3 +24486,35 @@ and the repair in production included.
 - [x] Docs, runbook, README, verify notes.
 - [ ] Independent review.
 - [ ] Merge, deploy, read production.
+
+## Review
+- **Code.** The fetch judges a stock's days with the rule of #834 and sets the intraday bars of a refused or
+  unproven session apart, so a writer that knows nothing of them stores nothing. The writers scale them by
+  the ratio of two daily closes, and volume by the ratio of the two volumes. Stored bars are compared with
+  their days in the database, and only stretches that are off are asked of Alpaca again.
+- **Replays on production's rows**, Alpaca from a stand-in, Yahoo's own days, against the build of #834.
+  - The 37 real splits and spin-offs of stocks with intraday bars since 2020, with Yahoo on time and late: no
+    session ends off its day (3,878 before), and the bars move in the first audit, before the days.
+  - 120 events only Alpaca has, invented on 28 stocks, 270,573 sessions: none wrong. All 40 I also ran on the
+    build before went wrong.
+  - 120 events on stocks Yahoo has no history of: the bars end with their days in 119. In the other one the
+    bars are right and the days were left behind.
+  - 77 stocks as they are, 181,009 sessions: nothing changes but WDC's bars, which follow its days.
+- **Real worker, production's rows, SKYD's days restored on the copy.** All 21 series of AAOG, AAOX, ABTS and
+  SKYD on their days within a minute; SKYD's last bars of 2026-10-13 read 9.27 in all four. The build of
+  #834 left them at 7.07 after 109 audits.
+- **Chart (Playwright), Alpaca's own bars of FGL, ENVX and ITUB.** FGL's hourly chart fell off a 10x step on
+  2026-11-30 and now runs through; every session around the four events closes with its day.
+- **Production, read-only, before the deploy.** 294 stocks take 28 seconds on two connections. 17 series of
+  three stocks are off, 254 windows to audit.
+- **Not verified.** The bars against TradingView: its daily limit was used up. The days were compared for #834.
+
+## Open items
+- [ ] The history walks of `30m`, `8h` and `12h` do not get past their first window (417 of 631): the live
+  merge reports Yahoo's clamped coverage although Alpaca served all of it. The fix is one line in
+  `fetchStockCandlesForPersistence`; it also lets the walks store about 4.7 million more `30m` rows, so decide that first.
+  28 `12h` and 11 `8h` walks time out on their 1,536 and 1,024 days as well.
+- [ ] Yahoo's quote at the close of a short day is stored as a 13:00 bar (470 series on 2026-11-27).
+  TradingView has none.
+- [ ] LMT's and VSH's `30m`, `8h` and `12h` bars with source `legacy` are adjusted for dividends, 10 to 14% low
+  in the oldest years. They need a rewrite as a whole.
