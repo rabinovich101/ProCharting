@@ -239,6 +239,13 @@ test('a stock Yahoo does not hold follows its days through a later split, in bot
     assert.deepEqual(await levelOf(days([0.2, 0.21, 0.205, 0.215])), [0.2, 0.21, 0.205]);
     // The daily tail has moved the newest days, the walk not yet the older ones: SIP goes on.
     assert.deepEqual(await levelOf(days([0.2, 0.21, 0.205, 4.3, 4.4])), [4.0, 4.2, 4.1]);
+    // A smaller step proves nothing, whichever of the two jumps: a spin-off can be SIP's invention.
+    // The lake's days stand, and the bars go with them.
+    assert.deepEqual(await levelOf(days([5, 5.25, 5.125, 4.3, 4.4])), [5, 5.25, 5.125]);
+    // Nor does a day without a trade say what the bars of it cost.
+    const still = days([4.0, 4.2, 4.1, 4.3, 4.4]);
+    still[1] = { ...still[1]!, open: 5, high: 5, low: 5, close: 5, volume: 0 };
+    assert.deepEqual(await levelOf(still), [4.0, 4.2, 4.1]);
   });
 });
 
@@ -379,6 +386,27 @@ test("a live read keeps Yahoo's forming bars and puts SIP's contested ones on th
         ['10-13T19:30', 9.27, 'alpaca_sip'],
         ['10-14T13:30', 7.33, 'alpaca_sip'],
         ['10-14T16:00', 7.33, 'alpaca_sip'],
+      ],
+    );
+  });
+  // Minutes after the open SIP has settled no bar of the day: all it has are the contested ones.
+  await withProviders({ now: '2026-10-14T13:40:00Z', sessions: running }, async () => {
+    const fetched = await fetchStockCandlesForPersistence(
+      'SKYDE',
+      '30m',
+      openOf('2026-10-13') + 5 * HOUR,
+      Date.now(),
+      500,
+      5_000,
+    );
+    assert.equal(fetched.contested!.sessions.length, 1);
+    const days = onYahoo(SKYD.filter(([date]) => date <= '2026-10-13'));
+    const { candles } = await levelContestedSessions(lakeOf(days), 'SKYDE', fetched);
+    assert.deepEqual(
+      candles.map(({ close, sourceProvider }) => [close, sourceProvider]),
+      [
+        [9.27, 'alpaca_sip'],
+        [7.33, 'yahoo'],
       ],
     );
   });

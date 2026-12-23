@@ -3032,6 +3032,8 @@ test(
             await store('DAYS', '5m', [
               quote(openOf('2026-11-27') + 6.5 * HOUR, 0.2153),
               quote(noon, 0.21),
+              // A fifth below its session: too little for a split, so it stays.
+              quote(openOf('2026-11-24') + 6.5 * HOUR, 9),
               quote(openOf('2026-12-01') + 6.5 * HOUR, 12.9),
             ]);
             assert.deepEqual(
@@ -3044,7 +3046,8 @@ test(
             assert.deepEqual(await settle('DAYS'), ['5m repaired']);
             assert.deepEqual(await findOffLevelSeries(db, 'DAYS'), []);
             assert.deepEqual(await sessionCloses('DAYS', '5m'), [
-              ...right.slice(0, 3),
+              ['2026-11-24', 9],
+              ...right.slice(1, 3),
               ['2026-12-01', 12.9],
               right[4],
             ]);
@@ -3133,6 +3136,7 @@ test(
           // A closing auction far from the last trade, and a wide day that ends elsewhere.
           await seed('CROSS', 'stocks', {}, { open: 10, close: 11.5, sourceProvider: sip });
           await seed('WIDE', 'stocks', {}, { open: 8, close: 12, sourceProvider: sip });
+          await seed('DRIFT', 'stocks', {}, { open: 10.3, close: 11.05, sourceProvider: sip });
           // Yahoo's own bars, and rows from before providers were recorded.
           await seed(
             'OTC',

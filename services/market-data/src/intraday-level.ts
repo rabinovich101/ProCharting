@@ -1,6 +1,6 @@
 import { selectHeldBackTimes, selectRangeSourcedCandles, type DbQueryExecutor } from './db.ts';
 import { dedupeAndSort, type Candle, type SourcedCandle } from './types.ts';
-import { isSamePriceBasis } from './upstream/sip-basis.ts';
+import { isSamePriceBasis, isSplitFactor, isTradedSession } from './upstream/sip-basis.ts';
 import type { StockCandleFetchResult } from './upstream/stocks.ts';
 
 /**
@@ -71,18 +71,24 @@ export const levelContestedSessions = async (
   );
   const servedDays = new Map(days.map((day) => [day.time, day]));
 
-  /** The daily bar of a session as the lake holds it after a daily write of the same days. */
+  /** The daily bar whose price level a session belongs on. */
   const findStandingDay = (sipDay: Candle): SourcedCandle | undefined => {
-    const stored = storedDays.get(sipDay.time);
-    if (heldBackTimes.has(sipDay.time)) return stored;
+    const storedDay = storedDays.get(sipDay.time);
+    const stored = storedDay && isTradedSession(storedDay) ? storedDay : undefined;
+    const isStoredOnSip = stored !== undefined && isSamePriceBasis(stored.close, sipDay.close);
     const served = servedDays.get(sipDay.time);
-    // SIP's price is refused and Yahoo has no row. A stored one off SIP's price is not from SIP's record.
-    if (!served)
-      return stored && !isSamePriceBasis(stored.close, sipDay.close) ? stored : undefined;
-    // On Yahoo's price already, the stored row stands: Yahoo rounds a penny stock more.
-    const isStoredRight =
-      served.sourceProvider === 'yahoo' && stored && isSamePriceBasis(stored.close, served.close);
-    return isStoredRight ? stored : served;
+    // SIP's price is refused. Without a row of Yahoo's, a stored one off SIP's price is not from SIP.
+    if (!served) return isStoredOnSip ? undefined : stored;
+    if (served.sourceProvider === 'yahoo') {
+      // On Yahoo's price already, the stored row stands: Yahoo rounds a penny stock more.
+      return stored && isSamePriceBasis(stored.close, served.close) ? stored : served;
+    }
+    // Neither provider is proven. A day the lake lacks waits as its daily bar does.
+    if (!stored) return heldBackTimes.has(sipDay.time) ? undefined : served;
+    // After a split the stored days around it show which of the two jumped, and a daily write of these
+    // days would follow them. A smaller step shows nothing: there the lake's day stands.
+    const isSplit = isSplitFactor(Math.log(stored.close / sipDay.close));
+    return isStoredOnSip || (isSplit && !heldBackTimes.has(sipDay.time)) ? served : stored;
   };
 
   const levelled: SourcedCandle[] = [];
