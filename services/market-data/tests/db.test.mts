@@ -581,6 +581,7 @@ test('a spin-off only Alpaca applied never lowers a stored price Yahoo contradic
   const withoutTuesday = lake.filter((row) => row !== right[4]);
   const night = [...right.map(contested), proven[0]!];
   assert.deepEqual(await write(withoutTuesday.slice(0, 4), night), [after[0]!.time]);
+  assert.deepEqual(await write(right, night.slice(4)), [after[0]!.time]);
   assert.deepEqual(await write(withoutTuesday, [...right.map(contested), ...proven]), times(after));
   // A day the lake lacks, and one Yahoo has no row for, stay out with the others.
   const withoutMonday = lake.filter((row) => row !== right[3]);
@@ -624,7 +625,11 @@ test('a spin-off only Alpaca applied never lowers a stored price Yahoo contradic
   // still the only one.
   const alone = right.map((row) => unprovenSip(scaled(row, 0.762685)));
   assert.deepEqual(await write(lake, [...alone, ...proven]), times(after));
-  assert.deepEqual(await write(lake, [...alone, ...after.map(unprovenSip)]), times(after));
+  // It is the only one there is on a warrant, of which Yahoo has the last quote at most.
+  for (const newest of [proven[1]!, unprovenSip(after[1]!)]) {
+    const batch = [...alone, unprovenSip(after[0]!), newest];
+    assert.equal((await write(lake, batch)).length, lake.length);
+  }
   // A spin-off both applied to the days Yahoo still has moves the older ones too, in this window of
   // the walk and in the next.
   const witnessed = right.map((row, index): SourcedCandle => {
@@ -691,12 +696,19 @@ test("Yahoo's days from before SIP's stay as stored where only the new ones woul
     assert.deepEqual(await write(behind, batch.slice(-1)), times(older.slice(-1)));
   }
   // On the evening of the split its own day shows which older prices the market went on from.
-  assert.deepEqual(await write(older.map(yahoo), [...restated, yahoo(newer[0]!)]), [newer[0]!.time]);
+  assert.deepEqual(await write(older.map(yahoo), [...restated, yahoo(newer[0]!)]), [
+    newer[0]!.time,
+  ]);
   const followed = [...restated, yahoo(scaled(newer[0]!, 100))];
   assert.deepEqual(await write(older.map(yahoo), followed), times(followed));
   // A stored day that Yahoo has dropped since keeps its old price beside a real one (ACCH).
   const dropped = yahoo(day('2021-12-24', 6.7, 6.9));
-  const beside = [...lake.slice(0, 3), dropped, lake[3]!, ...newer.map((row) => sip(scaled(row, 100)))];
+  const beside = [
+    ...lake.slice(0, 3),
+    dropped,
+    lake[3]!,
+    ...newer.map((row) => sip(scaled(row, 100))),
+  ];
   assert.deepEqual(await write(beside, restated), times(older));
   // Below a split's factor the step proves nothing, clear as it is here.
   const spinOff = older.map((row) => yahoo(scaled(row, 0.85)));

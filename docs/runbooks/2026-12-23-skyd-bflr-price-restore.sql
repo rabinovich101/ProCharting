@@ -7,8 +7,8 @@
 -- same wrong prices again.
 --
 -- What happened:
---   - SKYD fell from 9.27 to 7.06 on 2026-10-14. Alpaca took a spin-off of 2.20 off every price
---     before it (factor 7.07 / 9.27). Yahoo has no such event, and TradingView closes at 9.08 on
+--   - SKYD fell from 9.27 to 7.06 on 2026-10-14. Alpaca recorded a spin-off of 2.20 and multiplied
+--     every price before it by 7.07 / 9.27. Yahoo has no such event, and TradingView closes at 9.08 on
 --     2026-10-13. The repair took Alpaca's prices: 298 days, 61 weeks and 13 months 24% too low.
 --   - Yahoo recorded a 1:100 split of BFLR on 2026-12-18 that did not happen and multiplied its
 --     older prices by 100. SIP serves BFLR from 2021-12-28 on; the repair took Yahoo's prices for the
@@ -53,31 +53,19 @@ do $$
 declare
   found text;
 begin
-  select string_agg(symbol || ' ' || interval || ' ' || rows, ', ' order by symbol, interval)
+  -- The number of rows and the sum of their closes. The repair before rule 3 rewrites the days first,
+  -- and the weeks and months an hour later.
+  select string_agg(concat_ws(' ', symbol, interval, rows, closes), ', ' order by symbol, interval)
     into found
-    from (select symbol, interval, count(*) as rows from wrong_rows group by 1, 2) as counted;
+    from (select symbol, interval, count(*) as rows, round(sum(candle.close)::numeric, 2) as closes
+            from wrong_rows
+            join public.market_candles as candle using (symbol, interval, time)
+           where candle.venue = 'stocks'
+           group by 1, 2) as counted;
   if found is distinct from
-     'BFLR 1M 53, BFLR 1d 1110, BFLR 1w 231, SKYD 1M 13, SKYD 1d 298, SKYD 1w 61' then
-    raise exception 'Not the rows this script is for: %', found;
-  end if;
-  -- A close of every series: the repair before rule 3 rewrites the days first, and the weeks and
-  -- months an hour later.
-  select string_agg(known.symbol || ' ' || known.interval || ' at ' || coalesce(bar.close::text, '-'),
-                    ', ' order by known.symbol, known.interval)
-    into found
-    from (values ('SKYD', '1d', timestamptz '2025-09-30 13:30Z', 14.43),
-                 ('SKYD', '1w', timestamptz '2026-10-05 04:00Z', 6.986),
-                 ('SKYD', '1M', timestamptz '2026-09-01 04:00Z', 7.878),
-                 ('BFLR', '1d', timestamptz '2021-12-27 14:30Z', 810),
-                 ('BFLR', '1w', timestamptz '2021-12-20 05:00Z', 671),
-                 ('BFLR', '1M', timestamptz '2021-11-01 04:00Z', 590)
-         ) as known (symbol, interval, opened, wrong_close)
-    left join public.market_candles as bar
-      on bar.venue = 'stocks' and bar.symbol = known.symbol and bar.interval = known.interval
-     and bar.time = (extract(epoch from known.opened) * 1000)::bigint
-   where bar.close is distinct from known.wrong_close::float8;
-  if found is not null then
-    raise exception 'Not the wrong prices this script is for: %', found;
+     'BFLR 1M 53 24930.50, BFLR 1d 1110 518579.30, BFLR 1w 231 108591.00, '
+     'SKYD 1M 13 120.03, SKYD 1d 298 2767.87, SKYD 1w 61 567.41' then
+    raise exception 'Not the prices this script is for: %', found;
   end if;
 end $$;
 -- guard:end

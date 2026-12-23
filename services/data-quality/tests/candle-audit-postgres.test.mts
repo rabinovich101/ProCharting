@@ -1380,7 +1380,9 @@ test(
             ).filter(({ time }) => time >= from! && time <= to!);
             const column = (index: number) => rows.map(({ bar }) => bar[index]);
             const [date, numerator, denominator] = split ?? [];
-            const splits = date ? { [date]: { date: at(date) / 1000, numerator, denominator } } : {};
+            const splits = date
+              ? { [date]: { date: at(date) / 1000, numerator, denominator } }
+              : {};
             return json({
               chart: {
                 result: [
@@ -1485,7 +1487,10 @@ test(
               );
               assert.equal(walked.status, 'repaired', `ACCH ${String(cursor)}`);
             }
-            const closes = (await stored('ACCH')).map((day) => [Number(day.time), Number(day.close)]);
+            const closes = (await stored('ACCH')).map((day) => [
+              Number(day.time),
+              Number(day.close),
+            ]);
             assert.deepEqual(
               closes,
               [
@@ -1756,6 +1761,55 @@ test(
             );
             assert.deepEqual(fenced, { status: 'concurrent-change', conflict: 'revision' });
             assert.deepEqual(await rowsOf('FGL', '1d'), rightRows);
+
+            // A rise from 10 to 95 under refused days. Yahoo's rows for them go in first: beside the
+            // refused ones, SIP's unproven older days would seem the right ones, ten times too high.
+            const closes = [10, 10.1, 10, 12, 30, 60, 95, 100, 101, 100];
+            const rise = closes.map((close, index): SourcedCandle => {
+              const open = closes[index - 1] ?? close;
+              const bar: Bar = [open, Math.max(open, close), Math.min(open, close), close, 1000];
+              return row(at(`2026-08-${String(index + 10)}`), bar, 'alpaca_sip');
+            });
+            const tenfold = rise.map((day) => ({
+              ...day,
+              ...{
+                open: day.open * 10,
+                high: day.high * 10,
+                low: day.low * 10,
+                close: day.close * 10,
+              },
+            }));
+            const refused = rise.slice(3, 7);
+            await upsertCandlesDetailed(db, 'stocks', 'RISE', '1d', [
+              ...rise.slice(0, 3),
+              ...tenfold.slice(3, 7),
+              ...rise.slice(7),
+            ]);
+            const riseJob: CandleAuditJob = {
+              venue: 'stocks',
+              symbol: 'RISE',
+              interval: '1d',
+              mode: 'history',
+              cursor: null,
+            };
+            const saved = await persistAuditedCandles(
+              db,
+              riseJob,
+              { start: rise[0]!.time, end: rise[9]!.time, nextCursor: null, retentionStart: 1 },
+              [
+                ...tenfold.slice(0, 3).map((day) => ({ ...day, isUnproven: true as const })),
+                ...refused.map((day) => ({ ...day, sourceProvider: 'yahoo' as const })),
+                ...rise.slice(7),
+              ],
+              await captureCandleAuditRevision(db, riseJob),
+              undefined,
+              refused.map(({ time }) => time),
+            );
+            assert.equal(saved.status, 'saved');
+            assert.deepEqual(
+              (await rowsOf('RISE', '1d')).map((day) => day.close),
+              closes,
+            );
           } finally {
             globalThis.fetch = original.fetch;
             Date.now = original.now;

@@ -78,19 +78,32 @@ export const isClearlyNearer = (price: number, other: number, reference: number)
 
 /** A session both providers hold, and the distance of SIP's close from Yahoo's (natural log). */
 interface SharedSession extends Pick<Candle, 'time' | 'open' | 'close'> {
+  yahooClose: number;
   offset: number;
 }
 
+/** The middle distance of some sessions, which one bad close among them does not move. */
+const medianOffset = (sessions: readonly SharedSession[]): number =>
+  sessions.map(({ offset }) => offset).sort((left, right) => left - right)[
+    Math.floor(sessions.length / 2)
+  ];
+
 /**
- * Whether the older sessions are one factor apart, as an adjustment leaves them: four of five
- * within half a percent and half a cent of it. The prices of another company under the same ticker
- * drift (SW before 2024-07-08 and SAFE before 2023-03-31, where Yahoo has them).
+ * Whether sessions are one factor apart, as an adjustment leaves them: four of five within half a
+ * percent and half of Yahoo's price step. That step is a cent, times every later reverse split
+ * (0.20 for OBAI). The prices of another company under the same ticker drift (SW before 2024-07-08
+ * and SAFE before 2023-03-31, where Yahoo has them).
  */
-const isOneFactorApart = (sessions: readonly SharedSession[], factor: number): boolean => {
-  const onFactor = sessions.filter(({ close, offset }) => {
-    const yahooClose = close / Math.exp(offset);
-    return Math.abs(close / Math.exp(factor) - yahooClose) <= 0.005 * yahooClose + 0.005;
-  });
+const isOneFactorApart = (sessions: readonly SharedSession[]): boolean => {
+  const factor = Math.exp(medianOffset(sessions));
+  const prices = [...new Set(sessions.map(({ yahooClose }) => yahooClose))].sort(
+    (left, right) => left - right,
+  );
+  const priceStep = Math.min(...prices.slice(1).map((price, index) => price - prices[index]));
+  const onFactor = sessions.filter(
+    ({ close, yahooClose }) =>
+      Math.abs(close / factor - yahooClose) <= 0.005 * yahooClose + priceStep / 2,
+  );
   return onFactor.length * 5 >= sessions.length * 4;
 };
 
@@ -149,7 +162,7 @@ export const findTrustedDailyBasis = (
       const { time, open, close } = candle;
       const yahooClose = yahooCloses.get(time) ?? 0;
       return isTradedSession(candle) && open > 0 && close > 0 && yahooClose > 0
-        ? [{ time, open, close, offset: Math.log(close / yahooClose) }]
+        ? [{ time, open, close, yahooClose, offset: Math.log(close / yahooClose) }]
         : [];
     })
     .sort((left, right) => right.time - left.time);
@@ -179,9 +192,7 @@ export const findTrustedDailyBasis = (
     // Where the rows end, fewer sessions can clear SIP. They never refuse it.
     const isShortRun = run.length < CHANGEOVER_SESSIONS;
     if (isShortRun && session !== sessions[sessions.length - 1]) continue;
-    const olderBasis = run.map(({ offset }) => offset).sort((left, right) => left - right)[
-      Math.floor(run.length / 2)
-    ];
+    const olderBasis = medianOffset(run);
     const factor = olderBasis - basis;
     // Without a newer session there is no move to compare, and neither provider is smoother.
     const sipMove = newer ? Math.log(newer.open / run[0].close) : 0;
@@ -194,7 +205,7 @@ export const findTrustedDailyBasis = (
       !isSpinOffProven &&
       !isListing &&
       isSpinOffFactor(factor) &&
-      isOneFactorApart(sessions.slice(olderStart, olderStart + FACTOR_SESSIONS), olderBasis);
+      isOneFactorApart(sessions.slice(olderStart, olderStart + FACTOR_SESSIONS));
     const isSipSmoother =
       newer !== null &&
       !isSipSpinOff &&

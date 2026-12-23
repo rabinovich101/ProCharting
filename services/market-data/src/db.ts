@@ -341,10 +341,10 @@ export interface CandleUpsertResult {
  *
  * A step the size of a spin-off's proves nothing by itself, because Alpaca's prices run on smoothly
  * past any spin-off it applies (upstream/sip-basis.ts). Yahoo is the witness: no price is lowered so
- * while Yahoo's is still the stored one, nor the first one to change below days that do not, where
- * Yahoo has cut the stock's history (SKYD's, had it left its exchange). Every older one of the batch
- * stays out with it. After a real spin-off the first ones to change are days Yahoo still has, and
- * proven. The newest stored session can be a running one, whose close is no price of the day yet.
+ * while Yahoo's is still the stored one, nor where Yahoo has cut the history before it and the days it
+ * still has did not move (SKYD's, had it left its exchange). Every older one of the batch stays out
+ * with it. Of a stock Yahoo quotes without any history, as it does warrants, Alpaca's word is the only
+ * one.
  */
 const findHeldBackCandles = (
   candles: readonly SourcedCandle[],
@@ -371,18 +371,23 @@ const findHeldBackCandles = (
   const newestChanged = traded.find(
     ({ time, close }) => !isSamePriceBasis(storedCloses.get(time) ?? close, close),
   );
+  // One proven session is Yahoo's last quote, two are a history.
+  const hasYahooHistory = !traded.slice(0, 2).some((candle) => candle.isUnproven);
   const isUnwitnessed = (candle: SourcedCandle): boolean => {
     const { time, isDisputed, yahooClose } = candle;
-    if (!isDisputed) return candle === newestChanged && candle !== traded[0];
+    if (!isDisputed) return candle === newestChanged && hasYahooHistory;
     // Yahoo has left the stored price too: a later event moved both.
     const storedClose = storedCloses.get(time) ?? 0;
     return yahooClose === undefined || isSamePriceBasis(storedClose, yahooClose);
   };
+  // The newest session of both can be stored from its running bar, and close far lower.
+  const isRunningBar = (candle: SourcedCandle): boolean =>
+    candle === traded[0] && candle.time === newestStored.time;
   const spinOffTimes = candles
     .filter(
       (candle) =>
         candle.isUnproven &&
-        candle.time < newestStored.time &&
+        !isRunningBar(candle) &&
         isSpinOffFactor(factorOf(candle)) &&
         isUnwitnessed(candle),
     )
@@ -397,9 +402,7 @@ const findHeldBackCandles = (
   const spinOffEnd = lastSpinOffTime > 0 ? Math.min(Infinity, ...agreedTimes) : 0;
   return candles.filter(
     (candle) =>
-      candle.isUnproven &&
-      (candle.time < sipFrom || candle.time < spinOffEnd) &&
-      !isAgreed(candle),
+      candle.isUnproven && (candle.time < sipFrom || candle.time < spinOffEnd) && !isAgreed(candle),
   );
 };
 

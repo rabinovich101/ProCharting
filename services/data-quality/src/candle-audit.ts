@@ -220,9 +220,8 @@ export const persistAuditedCandles = async (
         rows,
         isConfirmed,
       );
-    const replacedTimes = new Set(replacedSipTimes);
-    let replaced: CandleUpsertResult = { changed: 0, rejected: 0 };
-    if (replacedTimes.size > 0) {
+    let replaced = 0;
+    if (replacedSipTimes.length > 0) {
       if (job.interval === '1w' || job.interval === '1M') {
         await lockPeriodSeries(client, job.venue, job.symbol, job.interval);
       }
@@ -234,20 +233,11 @@ export const persistAuditedCandles = async (
       );
       // First, because the upsert judges the other rows by the stored ones beside them. These were
       // judged against SIP's.
-      replaced = await save(
-        candles.filter(({ time }) => replacedTimes.has(time)),
-        true,
-      );
+      const replacements = candles.filter(({ time }) => replacedSipTimes.includes(time));
+      ({ changed: replaced } = await save(replacements, true));
     }
-    const others = await save(
-      candles.filter(({ time }) => !replacedTimes.has(time)),
-      isYahooConfirmed,
-    );
-    const persisted: CandleUpsertResult = {
-      ...others,
-      changed: replaced.changed + others.changed,
-      rejected: replaced.rejected + others.rejected,
-    };
+    const saved = await save(candles, isYahooConfirmed);
+    const persisted: CandleUpsertResult = { ...saved, changed: replaced + saved.changed };
     const final = await selectRangeSourcedCandles(
       client,
       job.venue,

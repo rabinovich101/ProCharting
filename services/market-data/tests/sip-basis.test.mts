@@ -143,6 +143,17 @@ test('a spin-off only SIP applied proves nothing, whether it was real or not (SK
     assert.deepEqual(trusted, { sipFrom: at(fall), yahooFrom: at(fall) });
     assert.deepEqual(Object.values(verdicts), ['unproven', 'unproven', 'unproven', 'sip', 'sip']);
   }
+  // Nor does a later 1:10 split that Yahoo has not applied yet prove it.
+  const beforeSplit = [...skyd, ['2026-10-16', 7.14, 6.91, 6.91]] as const;
+  const behind = judge([
+    ...beforeSplit.map(
+      ([date, open, close, yahoo]): SessionRow => [date, open, close, yahoo! / 10],
+    ),
+    ['2026-12-14', 6.95, 7, 7],
+    ['2026-12-15', 7, 7.1, 7.1],
+  ]);
+  assert.deepEqual(behind.trusted, { sipFrom: at('2026-10-14'), yahooFrom: at('2026-12-14') });
+  assert.equal(behind.verdicts['2026-10-13'], 'unproven');
   // Yahoo's history can begin a session or two before the fall, and Alpaca's goes on before it.
   for (const cut of [1, 2]) {
     const { trusted, verdicts } = judge(
@@ -163,34 +174,63 @@ test('a spin-off only SIP applied proves nothing, whether it was real or not (SK
   assert.equal(findTrustedDailyBasis(candles('sip'), candles('yahoo'), true).sipFrom, 0);
 });
 
-test('prices that are not one factor apart are no spin-off: the smoother provider is right (KUST)', () => {
-  // Later reverse splits multiplied Yahoo's whole cents, so it repeats 9000 while the stock moves. SW
-  // and SAFE, where Yahoo has another company's prices, drift the same way.
-  const kust: SessionRow[] = [
-    ['2025-04-16', 8070, 7920, 9000, 9000],
-    ['2025-04-17', 8100, 7530, 9000, 9000],
-    ['2025-04-21', 7620, 7830, 9000, 9000],
-    ['2025-04-22', 8160, 8640, 9000, 9000],
-    ['2025-04-23', 8940, 8700, 9000, 9000],
+test("another company's prices are no spin-off: the smoother provider is right (SAFE)", () => {
+  // Yahoo has the prices of the company SAFE merged with on 2023-03-31. They drift.
+  const safe: SessionRow[] = [
+    ['2023-03-17', 29.67, 29.95, 42.125, 43.188],
+    ['2023-03-20', 30.19, 29.91, 45.438, 42.188],
+    ['2023-03-21', 30.4, 29.6, 45.5, 46.063],
+    ['2023-03-22', 29.44, 28.26, 42.813, 45.375],
+    ['2023-03-23', 28.38, 28.36, 42.813, 42.75],
+    ['2023-03-24', 28.08, 28.94, 45.438, 42.25],
+    ['2023-03-27', 29.16, 29.04, 45.313, 46.188],
+    ['2023-03-28', 28.91, 28.71, 45.125, 45.25],
+    ['2023-03-29', 28.57, 29.58, 46.75, 46],
+    ['2023-03-30', 29.85, 29.78, 47.688, 47.125],
+    ['2023-03-31', 28.28, 29.37, 29.37, 28.28],
+    ['2023-04-03', 29.25, 28.6, 28.6, 29.25],
   ];
-  assert.deepEqual(judge(kust).trusted, { sipFrom: 0, yahooFrom: at('2025-04-22') });
-  // One bad close among the ten days before does not hide a spin-off (SKYD).
-  const days = Array.from({ length: 10 }, (_, index): SessionRow => {
-    const close = 9 + (index % 3) / 10;
-    const date = `2026-09-${String(28 + index).padStart(2, '0')}`;
-    const yahooClose = index === 4 ? close * 1.3 : close;
-    return [
-      index < 3 ? date : `2026-10-${String(index - 2).padStart(2, '0')}`,
-      close * 0.7627,
-      close * 0.7627,
-      yahooClose,
-    ];
-  });
+  assert.deepEqual(judge(safe).trusted, { sipFrom: 0, yahooFrom: at('2023-03-31') });
+});
+
+test("Yahoo's rounded prices do not hide a spin-off only SIP applied (VIVS)", () => {
+  // Whole cents, times 20 for later reverse splits: up to 3% off Alpaca's prices.
+  const closes: [sip: number, yahoo: number][] = [
+    [4.24, 4.2],
+    [4.15, 4.2],
+    [3.928, 4],
+    [4.128, 4.2],
+    [4.038, 4],
+    [3.83, 3.8],
+    [3.544, 3.6],
+    [3.602, 3.6],
+    [3.48, 3.4],
+    [3.484, 3.4],
+  ];
+  const dates = [
+    '09-30',
+    '10-01',
+    '10-02',
+    '10-05',
+    '10-06',
+    '10-07',
+    '10-08',
+    '10-09',
+    '10-12',
+    '10-13',
+  ];
   const after: SessionRow[] = [
-    ['2026-10-14', 7.6, 7.06, 7.06],
-    ['2026-10-15', 7.06, 7.26, 7.26],
+    ['2026-10-14', 2.66, 2.6, 2.6],
+    ['2026-10-15', 2.6, 2.6, 2.6],
   ];
-  assert.equal(judge([...days, ...after]).trusted.sipFrom, at('2026-10-14'));
+  // One close among the ten can be a bad one.
+  for (const badDay of [-1, 4]) {
+    const before = closes.map(([sip, yahoo], index): SessionRow => {
+      const lowered = sip * 0.7627;
+      return [`2026-${dates[index]}`, lowered, lowered, index === badDay ? yahoo * 1.3 : yahoo];
+    });
+    assert.equal(judge([...before, ...after]).trusted.sipFrom, at('2026-10-14'));
+  }
 });
 
 test('a spin-off only Yahoo applied, and a 2:1 split only SIP did, are judged by the prices (DSX)', () => {
