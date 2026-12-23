@@ -1284,7 +1284,7 @@ test(
           ];
           // Date, the right bar, and the factor each provider serves it at; null where it has none.
           type Session = [date: string, bar: Bar, sip: number | null, yahoo: number];
-          // SKYD fell from 9.27 to 7.6 on 2026-10-14, and Alpaca lowered the days before by that fall.
+          // SKYD fell from 9.27 to 7.6 on 2026-10-14. Alpaca lowered the days before by that fall.
           const skyd: Session[] = [
             ['2026-10-05', [9.4, 9.6, 9.3, 9.5, 1000], 0.762685, 1],
             ['2026-10-07', [9.05, 9.1, 9, 9.02, 1000], 0.762685, 1],
@@ -1473,7 +1473,7 @@ test(
                 assert.equal(sample.verdict, 'disputed', `${symbol} ${date}`);
               }
             }
-            // ACCH's older days follow the split, beside one at the old price that Yahoo has dropped.
+            // ACCH's older days follow the split, beside a dropped one that keeps the old price.
             const dropped = row(at('2021-12-31'), [7.1, 7.2, 7, 7.1, 1000], 'yahoo');
             await upsertCandlesDetailed(db, 'stocks', 'ACCH', '1d', [
               ...acch.sessions.map(([date, bar]) => row(at(date), bar, 'yahoo')),
@@ -1762,8 +1762,8 @@ test(
             assert.deepEqual(fenced, { status: 'concurrent-change', conflict: 'revision' });
             assert.deepEqual(await rowsOf('FGL', '1d'), rightRows);
 
-            // A rise from 10 to 95 under refused days. Yahoo's rows for them go in first: beside the
-            // refused ones, SIP's unproven older days would seem the right ones, ten times too high.
+            // A rise from 10 to 95 under refused days. Yahoo's rows for them go in first: beside
+            // the refused ones, SIP's unproven older days, ten times too high, would seem right.
             const closes = [10, 10.1, 10, 12, 30, 60, 95, 100, 101, 100];
             const rise = closes.map((close, index): SourcedCandle => {
               const open = closes[index - 1] ?? close;

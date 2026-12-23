@@ -416,8 +416,8 @@ test('unproven prices replace stored ones a split left behind, and no others', a
     (await write([...right, falseSplit[4]!], [corrected, ...falseSplit.slice(1)])).written,
     [corrected.time, SPLIT_DAY.time],
   );
-  // Two sessions behind, a stock Yahoo has other prices for waits for the proof. One Yahoo could not
-  // be asked about does not: it may be silent for days.
+  // Two sessions behind, a stock Yahoo has other prices for waits for the proof. One Yahoo could
+  // not be asked about does not: it may be silent for days.
   for (const yahooClose of [SPLIT_DAY.close / 10, undefined]) {
     const { db: behind, written: behindRows } = storedLake(old);
     await upsertCandlesDetailed(behind, 'stocks', 'FGL', '1d', [
@@ -621,12 +621,12 @@ test('a spin-off only Alpaca applied never lowers a stored price Yahoo contradic
     ).length,
     right.length + split.length,
   );
-  // Yahoo cuts the stock's history after the fall and contradicts nothing any more: Alpaca's word is
-  // still the only one.
+  // Yahoo cuts the stock's history after the fall and contradicts nothing any more: Alpaca's word
+  // is still the only one.
   const alone = right.map((row) => unprovenSip(scaled(row, 0.762685)));
   assert.deepEqual(await write(lake, [...alone, ...proven]), times(after));
-  // It is the only one there is on a warrant, of which Yahoo has the last quote at most. A page from
-  // the middle of the series does not show which of the two it is.
+  // It is the only one there is on a warrant, of which Yahoo has the last quote at most. A page
+  // from the middle of the series does not show which of the two it is.
   const later = [day('2026-10-16', 7.14, 6.91), day('2026-10-19', 6.89, 6.8)];
   for (const newest of [proven[1]!, unprovenSip(after[1]!)]) {
     const batch = [...alone, unprovenSip(after[0]!), newest];

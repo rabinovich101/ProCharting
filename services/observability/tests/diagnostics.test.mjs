@@ -583,7 +583,7 @@ test('the stored-basis check degrades on a series the rewrite left off and on a 
     {
       status: 'degraded',
       detail:
-        '2 stock series left on another price basis after their history was rewritten: each needs the reset in docs/runbooks/data-quality.md. 1 series being rewritten after a provider restatement; 0 kept as stored because the providers disagree.',
+        '2 stock series left on another price basis after their history was rewritten: each needs a decision, see "Stored basis" in docs/runbooks/data-quality.md. 1 series being rewritten after a provider restatement; 0 kept as stored because the providers disagree.',
     },
   );
   assert.match(

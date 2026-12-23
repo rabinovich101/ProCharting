@@ -545,7 +545,7 @@ export const auditCandleSeries = async (
     historyCycleCompleted: job.mode === 'history' && window.nextCursor === null,
   };
   const base = { checked: 0, missing: 0, changed: 0, remaining: 0, nextCursor: window.nextCursor };
-  /** Whether a split its own prices refute moved Yahoo's rows at `times`; null without an answer. */
+  /** Whether a split its own prices refute moved Yahoo's rows at `times`; null: no answer. */
   const isYahooRefuted = async (times: readonly number[]): Promise<boolean | null> => {
     if (!io.hasInventedYahooSplit) return false;
     try {
@@ -696,8 +696,8 @@ export const auditCandleSeries = async (
         : [];
     });
     if (offBasis.length > 0) {
-      // Nothing but Yahoo serves these, and its own prices can refute the split that moved them: the
-      // stored price may be the right one.
+      // Nothing but Yahoo serves these, and its own prices can refute the split that moved them:
+      // the stored price may be the right one.
       const yahooOnlyTimes = candles
         .filter(
           ({ time, sourceProvider }) =>
@@ -912,7 +912,7 @@ export const auditCandleSeries = async (
             sourceProvider === 'yahoo' && first.heldBackTimes?.has(time) === true,
         )
         .map(({ time }) => time);
-      // The stored series is a weak witness against Yahoo (ACCH). Its own prices have the last word.
+      // The stored series is a weak witness (ACCH): Yahoo's own prices have the last word.
       const isRefuted =
         heldBackYahooTimes.length > 0 ? await isYahooRefuted(heldBackYahooTimes) : true;
       if (heldBackYahooTimes.length > 0) details.isYahooRefuted = isRefuted;

@@ -1492,9 +1492,9 @@ const markUnproven = (candles: readonly SourcedCandle[]): SourcedCandle[] =>
 
 /**
  * Whether Yahoo's own prices refute the newest split it records since `startTime`, the one that has
- * moved its older rows: they step by its factor on its day, because the market did not. BFLR's fell a
- * hundredfold on 2026-12-18, the day of a 1:100 split that did not happen. After a real split they
- * run on. A split whose day has not traded is not borne out yet.
+ * moved its older rows: they step by its factor on its day, because the market did not. BFLR's fell
+ * a hundredfold on 2026-12-18, the day of a 1:100 split that did not happen. After a real split
+ * they run on. A split whose day has not traded is not borne out yet.
  */
 export const hasInventedYahooSplit = async (
   symbol: string,

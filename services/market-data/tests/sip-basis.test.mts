@@ -119,7 +119,7 @@ test('a spin-off adjustment without a price drop is refused, and a bonus issue S
 });
 
 test('a spin-off only SIP applied proves nothing, whether it was real or not (SKYD, APTV)', () => {
-  // SKYD: TradingView closes at 9.08 on 2026-10-13 and opens at 7.6. Alpaca's factor is the fall itself.
+  // SKYD: TradingView closes at 9.08 on 2026-10-13 and opens at 7.6. Alpaca's factor is the fall.
   const skyd: SessionRow[] = [
     ['2026-10-09', 7.131, 6.986, 9.16],
     ['2026-10-12', 6.963, 6.986, 9.16],
@@ -127,7 +127,7 @@ test('a spin-off only SIP applied proves nothing, whether it was real or not (SK
     ['2026-10-14', 7.6, 7.06, 7.06],
     ['2026-10-15', 7.06, 7.26, 7.26],
   ];
-  // APTV: a real spin-off of 2026-04-01 that Yahoo has no record of. TradingView has Alpaca's prices.
+  // APTV: a real spin-off of 2026-04-01 Yahoo has no record of. TradingView agrees with Alpaca.
   const aptv: SessionRow[] = [
     ['2026-03-27', 59.24, 56.79, 67.04],
     ['2026-03-30', 57.57, 56.45, 66.64],
