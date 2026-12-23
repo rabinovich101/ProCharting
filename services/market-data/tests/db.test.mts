@@ -792,6 +792,55 @@ test("Yahoo's weeks and months do not leave the lake's days (BFLR)", async () =>
   assert.deepEqual(await write(weeks, [running]), [times[2]]);
 });
 
+test('the running month follows a real split at once, and not one that did not happen', async () => {
+  const yahoo = (row: Candle): SourcedCandle => ({ ...row, sourceProvider: 'yahoo' });
+  const month = (open: number, close: number): SourcedCandle => ({
+    ...yahoo(day('2026-12-01', open, close)),
+    time: Date.parse('2026-12-01T05:00:00Z'),
+  });
+  const now = Date.now;
+  const isWritten = async (
+    at: string,
+    stored: SourcedCandle,
+    incoming: SourcedCandle,
+    days: readonly Candle[],
+  ) => {
+    Date.now = () => Date.parse(at);
+    try {
+      const { db, written } = storedLake([stored], days.map(yahoo));
+      await upsertCandlesDetailed(db, 'stocks', 'BFLR', '1M', [incoming]);
+      return written.length === 1;
+    } finally {
+      Date.now = now;
+    }
+  };
+  // A 1:10 split on 2026-12-18. No stored day has moved yet, then the live tail's eight have.
+  const old = [
+    day('2026-12-01', 0.5, 0.51),
+    day('2026-12-10', 0.51, 0.5),
+    day('2026-12-17', 0.5, 0.52),
+  ];
+  const moved = [
+    old[0]!,
+    ...old.slice(1).map((row) => scaled(row, 10)),
+    day('2026-12-18', 5.2, 5.3),
+  ];
+  const [before, after] = [month(0.5, 0.52), month(5, 5.3)];
+  assert.equal(await isWritten('2026-12-18T15:00:00Z', before, after, old), true);
+  assert.equal(await isWritten('2026-12-18T15:00:00Z', before, after, moved), true);
+  // BFLR: Yahoo's month opens a hundred times higher, and the days run on to today's price.
+  const bflr = [
+    day('2026-12-01', 0.0163, 0.0148),
+    day('2026-12-07', 0.011, 0.0067),
+    day('2026-12-22', 0.0042, 0.004),
+  ];
+  const [right, wrong] = [month(0.0163, 0.004), month(1.6, 0.004)];
+  assert.equal(await isWritten('2026-12-22T15:00:00Z', right, wrong, bflr), false);
+  assert.equal(await isWritten('2027-01-05T15:00:00Z', right, wrong, bflr), false);
+  // An older month waits for its days, whatever today's price is.
+  assert.equal(await isWritten('2027-01-05T15:00:00Z', before, after, old), false);
+});
+
 test('unproven weeks read only the days behind them', async () => {
   const reads: unknown[][] = [];
   const query = async (text: string, values: unknown[] = []) => {

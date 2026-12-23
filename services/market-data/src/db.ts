@@ -10,6 +10,7 @@ import {
 import { canonicalPeriodOpen, type Interval } from './intervals.ts';
 import {
   findTrustedDailyBasis,
+  hasOwnStep,
   isSamePriceBasis,
   isSpinOffFactor,
   isSplitFactor,
@@ -438,19 +439,88 @@ const selectHeldBackDays = async (
 };
 
 /**
- * The weeks or months of a batch that the stored series contradicts.
- *
- * Unproven ones follow the lake's own days where Yahoo does not hold the stock, which
- * `selectHeldBackDays` judged, or the stored bar where the lake has no days. Where Yahoo contradicts
- * SIP, the lake's days can be the contested ones themselves: FIEE's SIP days of 2020-2023 are another
- * instrument's, beside right weeks. Those are judged as days are, by their closes: a split or a fall
- * can come inside a period, whose bar then opens on the old price and closes on the new one, as
- * VRME's September 2026 and SKYD's October do. Such an open shares the verdict on the period before.
- *
- * Yahoo's bar must not take the open of a stored one off the lake's days: BFLR's weeks came a hundred
- * times higher with the days that `findBreakingYahooDays` keeps out. The close says nothing here,
- * because that of a running or just ended period moves with the market.
+ * The disputed weeks or months of a batch that stay out. The lake's days can be the contested ones
+ * themselves (FIEE's SIP days of 2020-2023 are another instrument's, beside right weeks), so these are
+ * judged by the stored bars as days are, by their closes: a split or a fall can come inside a period,
+ * whose bar then opens on the old price and closes on the new one, as VRME's September 2026 and SKYD's
+ * October do. An open that alone is off shares the verdict on the period before.
  */
+const findHeldBackDisputes = (
+  candles: readonly SourcedCandle[],
+  storedBars: ReadonlyMap<number, SourcedCandle>,
+): ReadonlySet<number> => {
+  const byClose = <T extends Candle>(candle: T): T => ({ ...candle, open: candle.close });
+  const heldBack = new Set(
+    findHeldBackCandles(candles.map(byClose), [...storedBars.values()].map(byClose)).map(
+      ({ time }) => time,
+    ),
+  );
+  let previous: number | undefined;
+  for (const { time, open, close } of candles
+    .filter((candle) => candle.isDisputed)
+    .sort((left, right) => left.time - right.time)) {
+    const stored = storedBars.get(time);
+    const isOpenAloneOff =
+      stored !== undefined &&
+      isSamePriceBasis(stored.close, close) &&
+      !isSamePriceBasis(stored.open, open);
+    if (isOpenAloneOff && (previous === undefined || heldBack.has(previous))) heldBack.add(time);
+    previous = time;
+  }
+  return heldBack;
+};
+
+/**
+ * Whether an unproven bar of a stock Yahoo does not hold is off the lake's own days, which
+ * `selectHeldBackDays` judged, or off the stored bar where the lake has no days.
+ */
+const isOffLakeDays = (
+  bar: Candle,
+  stored: Candle | undefined,
+  days: readonly Candle[],
+): boolean => {
+  const open = (days.at(0) ?? stored)?.open;
+  const close = (days.at(-1) ?? stored)?.close;
+  return (
+    open !== undefined &&
+    close !== undefined &&
+    !(isSamePriceBasis(open, bar.open) && isSamePriceBasis(close, bar.close))
+  );
+};
+
+/** Whether Yahoo's bar would replace a stored one that opens on another price. */
+const isRestatedByYahoo = (bar: SourcedCandle, stored: SourcedCandle | undefined): boolean =>
+  bar.sourceProvider === 'yahoo' &&
+  stored !== undefined &&
+  stored.sourceProvider !== 'alpaca_sip' &&
+  !isSamePriceBasis(stored.open, bar.open);
+
+/**
+ * Whether Yahoo's bar would take the open of a stored one off the lake's days: BFLR's weeks came a
+ * hundred times higher with the days that `findBreakingYahooDays` keeps out. The close alone says
+ * nothing, because that of a running or just ended period moves with the market.
+ *
+ * A real split passes. The days of its period that have moved step by its factor, and until one has,
+ * today's price is off them all.
+ */
+const isBreakingYahooBar = (
+  bar: SourcedCandle,
+  stored: SourcedCandle | undefined,
+  days: readonly SourcedCandle[],
+  isRunning: boolean,
+): boolean => {
+  const witnesses = days.filter(hasKnownSource);
+  const [first, last] = [witnesses.at(0), witnesses.at(-1)];
+  if (!stored || !first || !last || !isRestatedByYahoo(bar, stored)) return false;
+  return (
+    isSamePriceBasis(stored.open, first.open) &&
+    !isSamePriceBasis(bar.open, first.open) &&
+    !hasOwnStep(witnesses, first.time, last.time, Math.log(bar.open / first.open)) &&
+    (!isRunning || isSamePriceBasis(bar.close, last.close))
+  );
+};
+
+/** The weeks or months of a batch that the stored series contradicts. */
 const selectHeldBackPeriods = async (
   db: DbQueryExecutor,
   venue: Venue,
@@ -458,78 +528,42 @@ const selectHeldBackPeriods = async (
   interval: '1w' | '1M',
   candles: readonly SourcedCandle[],
 ): Promise<Candle[]> => {
-  const byPeriod = <T extends Candle>(candle: T): T => ({
+  const periodOf = ({ time }: Candle): number => canonicalPeriodOpen(time, interval);
+  const byPeriod = (candle: SourcedCandle): SourcedCandle => ({
     ...candle,
-    time: canonicalPeriodOpen(candle.time, interval),
+    time: periodOf(candle),
   });
-  /** The stored rows of the periods from the first to the last of `rows`, keyed by period. */
-  const selectStored = async (
+  /** The stored rows of the periods from the first to the last of `rows`. */
+  const selectStored = (
     storedInterval: Interval,
     rows: readonly Candle[],
   ): Promise<SourcedCandle[]> => {
     const times = rows.map(({ time }) => time);
     const start = canonicalPeriodOpen(Math.min(...times), interval);
     const end = Math.max(...times) + 31 * DAY_MS;
-    return (await selectRangeSourcedCandles(db, venue, symbol, storedInterval, start, end)).map(
-      byPeriod,
-    );
+    return selectRangeSourcedCandles(db, venue, symbol, storedInterval, start, end);
   };
-  const bars = await selectStored(interval, candles);
-  const storedBars = new Map(bars.map((bar) => [bar.time, bar]));
-  const byClose = <T extends Candle>(candle: T): T => ({ ...candle, open: candle.close });
-  const contested = new Set(
-    findHeldBackCandles(candles.map(byPeriod).map(byClose), bars.map(byClose)).map(
-      ({ time }) => time,
-    ),
+  const storedBars = new Map(
+    (await selectStored(interval, candles)).map((bar) => [periodOf(bar), byPeriod(bar)]),
   );
-  const disputedTimes = candles
-    .filter((candle) => candle.isDisputed)
-    .map((candle) => byPeriod(candle).time);
-  const isDisputedBarHeldBack = ({ time, open, close }: Candle): boolean => {
-    const bar = storedBars.get(time);
-    const isOpenAloneOff =
-      bar !== undefined && isSamePriceBasis(bar.close, close) && !isSamePriceBasis(bar.open, open);
-    if (!isOpenAloneOff) return contested.has(time);
-    const previous = Math.max(0, ...disputedTimes.filter((disputed) => disputed < time));
-    return previous === 0 || contested.has(previous);
-  };
-  /** Whether Yahoo's bar would replace a stored one that opens on another price. */
-  const isRestated = ({ time, open, sourceProvider }: SourcedCandle): boolean => {
-    const bar = storedBars.get(time);
-    return (
-      sourceProvider === 'yahoo' &&
-      bar !== undefined &&
-      bar.sourceProvider !== 'alpaca_sip' &&
-      !isSamePriceBasis(bar.open, open)
-    );
-  };
+  const heldBackDisputes = findHeldBackDisputes(candles.map(byPeriod), storedBars);
   const judgedByDays = candles.filter((candle) =>
-    candle.isUnproven ? !candle.isDisputed : isRestated(byPeriod(candle)),
+    candle.isUnproven
+      ? !candle.isDisputed
+      : isRestatedByYahoo(candle, storedBars.get(periodOf(candle))),
   );
-  const days = new Map<number, SourcedCandle>();
+  const days = new Map<number, SourcedCandle[]>();
   for (const day of judgedByDays.length > 0 ? await selectStored('1d', judgedByDays) : []) {
-    days.set(day.time, { ...(days.get(day.time) ?? day), close: day.close });
+    days.set(periodOf(day), [...(days.get(periodOf(day)) ?? []), day]);
   }
+  const runningPeriod = canonicalPeriodOpen(Date.now(), interval);
   return candles.filter((candle) => {
-    const bar = byPeriod(candle);
-    if (bar.isDisputed) return isDisputedBarHeldBack(bar);
-    const day = days.get(bar.time);
-    const storedBar = storedBars.get(bar.time);
-    if (bar.isUnproven) {
-      const witness = day ?? storedBar;
-      return (
-        witness !== undefined &&
-        !(isSamePriceBasis(witness.open, bar.open) && isSamePriceBasis(witness.close, bar.close))
-      );
-    }
-    return (
-      isRestated(bar) &&
-      day !== undefined &&
-      hasKnownSource(day) &&
-      storedBar !== undefined &&
-      isSamePriceBasis(storedBar.open, day.open) &&
-      !isSamePriceBasis(bar.open, day.open)
-    );
+    const period = periodOf(candle);
+    if (candle.isDisputed) return heldBackDisputes.has(period);
+    const [stored, daysOfBar] = [storedBars.get(period), days.get(period) ?? []];
+    return candle.isUnproven
+      ? isOffLakeDays(candle, stored, daysOfBar)
+      : isBreakingYahooBar(candle, stored, daysOfBar, period === runningPeriod);
   });
 };
 

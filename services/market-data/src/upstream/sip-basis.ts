@@ -94,12 +94,12 @@ const isOneFactorApart = (sessions: readonly SharedSession[], factor: number): b
 export const isTradedSession = ({ high, low, volume }: Candle): boolean => volume > 0 || high > low;
 
 /**
- * Whether a provider's own trades from one session to another include a step of half the factor or
- * more in the factor's direction. The compared sessions can be far apart: AOMC left Alpaca for 814
+ * Whether a series' own trades from one session to another include a step of half the factor or more
+ * in the factor's direction. The compared sessions can be far apart: AOMC left Alpaca for 814
  * days and fell 90%, so its 1:25 split, which Yahoo's older rows lack, made Yahoo's move across the
  * gap look small. Yahoo's own rows jump 23x inside it.
  */
-const hasOwnStep = (
+export const hasOwnStep = (
   candles: readonly Candle[],
   from: number,
   to: number,

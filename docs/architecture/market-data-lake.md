@@ -393,7 +393,11 @@ FRGT it applied the October 2026 splits to 2026 only.
     newer days have moved first. A smaller factor is not judged: a thin stock moves as far between two
     trades, and AKRBF and ARAFF would have lost a real one.
   - *Yahoo's weeks and months* stay out where they would take the open of the stored bar off the lake's
-    days. The close is not compared: a running period's moves with the market.
+    days. The close is not compared: a running period's moves with the market. After a real split older
+    bars wait for their days, and the running one passes at once: the days of its period that have moved
+    step by the factor, and until one has, today's price is off them all.
+  - *A `legacy` row*, stored before providers were recorded and served by none since, is no witness for
+    either (GPUS's of 2022).
 
   The audit does not count what was held back (`heldBackTimes`) as a defect. It alone replaces a row by
   one of lower rank: for a refused session it keeps a stored SIP row whose close is within 9% of
