@@ -519,6 +519,7 @@ test('a contested intraday session is stored on the price of its daily bar', asy
         days: [
           { ...day(7.07), isUnproven: true as const, isDisputed: true as const, yahooClose: 9.27 },
         ],
+        isYahooRead: true,
       },
     }),
     upsertCandles: async (

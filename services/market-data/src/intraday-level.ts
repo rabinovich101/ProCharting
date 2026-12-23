@@ -45,6 +45,9 @@ const scaleToDay = (
  * Returns a fetch result whose contested sessions are among its candles, on the level of the daily bar
  * the lake holds for each. A session without one stays out, and stays listed in `contested`: a new day
  * waits until its price is proven, as its daily bar does.
+ *
+ * Without Yahoo's answer a session also stays out whose stored day is on another price than SIP's. The
+ * day may be the one a split left behind: the lake keeps the bars it has until Yahoo answers.
  */
 export const levelContestedSessions = async (
   db: DbQueryExecutor,
@@ -52,7 +55,7 @@ export const levelContestedSessions = async (
   result: StockCandleFetchResult,
 ): Promise<StockCandleFetchResult> => {
   if (!result.contested) return result;
-  const { sessions, days } = result.contested;
+  const { sessions, days, isYahooRead } = result.contested;
   const times = sessions.map(({ sipDay }) => sipDay.time);
   // Yahoo's rows among the days need no stored witness: they stand in for refused SIP ones, which the
   // audit replaces by them.
@@ -88,7 +91,8 @@ export const levelContestedSessions = async (
     // After a split the stored days around it show which of the two jumped, and a daily write of these
     // days would follow them. A smaller step shows nothing: there the lake's day stands.
     const isSplit = isSplitFactor(Math.log(stored.close / sipDay.close));
-    return isStoredOnSip || (isSplit && !heldBackTimes.has(sipDay.time)) ? served : stored;
+    if (isStoredOnSip || (isSplit && !heldBackTimes.has(sipDay.time))) return served;
+    return isYahooRead ? stored : undefined;
   };
 
   const levelled: SourcedCandle[] = [];
@@ -104,6 +108,7 @@ export const levelContestedSessions = async (
     ...result,
     // SIP's bars last: they replace Yahoo's of the same time.
     candles: dedupeAndSort([...result.candles, ...levelled]),
-    contested: unlevelled.length > 0 ? { sessions: unlevelled, days } : undefined,
+    contested: unlevelled.length > 0 ? { sessions: unlevelled, days, isYahooRead } : undefined,
+    degraded: result.degraded || (unlevelled.length > 0 && !isYahooRead),
   };
 };

@@ -13,6 +13,7 @@ import {
   FGL,
   HOUR,
   isSipDaily,
+  isYahoo,
   isYahooDaily,
   ITUB,
   openOf,
@@ -291,32 +292,80 @@ test("a stored day on Yahoo's price stands: Yahoo rounds a penny stock more", as
   });
 });
 
-test('while Yahoo is unreadable the stored days decide, and the next request asks again', async () => {
+test("without Yahoo's answer only bars beside a stored day on their price pass", async () => {
   const healthy: SessionRow[] = CAN.map(([date, open, close]) => [date, open, close, close]);
-  await withProviders(
-    { now: '2026-12-22T09:00:00Z', sessions: healthy, refuse: isYahooDaily },
-    async (requests) => {
-      const fetched = await fetchBars('FINE', '5m', '2026-12-01', '2026-12-03');
-      assert.equal(fetched.degraded, false);
-      const days = healthy.map((row) => storedDay(row, row[2]));
-      const { candles } = await levelContestedSessions(lakeOf(days), 'FINE', fetched);
-      assert.deepEqual(
-        candles,
-        fetched.contested!.sessions.flatMap((session) => session.candles),
-      );
-      await fetchBars('FINE', '5m', '2026-12-01', '2026-12-03');
-      assert.equal(requests.filter(isYahooDaily).length, 2);
-    },
-  );
-  // SIP's false prices cannot undo a repair meanwhile.
+  const refused = { sessions: healthy, refuse: isYahooDaily };
+  await withProviders({ now: '2026-12-22T09:00:00Z', ...refused }, async (requests) => {
+    const read = () => fetchBars('FINE', '5m', '2026-12-01', '2026-12-03');
+    const fetched = await read();
+    const days = healthy.map((row) => storedDay(row, row[2]));
+    const level = (stored: SourcedCandle[]) =>
+      levelContestedSessions(lakeOf(stored), 'FINE', fetched);
+    const { candles, degraded, contested } = await level(days);
+    assert.deepEqual(
+      candles,
+      fetched.contested!.sessions.flatMap((session) => session.candles),
+    );
+    assert.deepEqual([degraded, contested], [false, undefined]);
+    // The days a real split left behind are no reason to move the bars back: nothing is written.
+    const old = healthy.map((row) => storedDay(row, row[2] / 25));
+    const waiting = await level(old);
+    assert.deepEqual([waiting.candles, waiting.degraded], [[], true]);
+    assert.equal(waiting.contested!.sessions.length, 3);
+    // The lake's newer days have moved: they show the split, and SIP goes on.
+    assert.deepEqual((await level([...old.slice(0, 4), ...days.slice(4)])).candles, candles);
+    // The next poll of the same stock does not ask again at once.
+    await read();
+    assert.equal(requests.filter(isYahooDaily).length, 1);
+  });
+  await withProviders({ now: '2026-12-22T09:01:01Z', ...refused }, async (requests) => {
+    await fetchBars('FINE', '5m', '2026-12-01', '2026-12-03');
+    assert.equal(requests.filter(isYahooDaily).length, 1);
+  });
+  // SIP's false prices cannot undo a repair meanwhile, and the lake's own bars stay.
   await withProviders(
     { now: '2026-12-22T09:00:00Z', sessions: FGL, refuse: isYahooDaily },
     async () => {
       const fetched = await fetchBars('FGLD', '5m', '2026-11-25', '2026-11-25');
-      const { candles } = await levelContestedSessions(lakeOf(onYahoo(FGL)), 'FGLD', fetched);
-      assert.equal(candles.at(-1)!.close, 0.7);
+      const result = await levelContestedSessions(lakeOf(onYahoo(FGL)), 'FGLD', fetched);
+      assert.deepEqual([result.candles, result.degraded], [[], true]);
     },
   );
+});
+
+test("a Yahoo that hangs does not cost SIP's bars", async () => {
+  const sessions: SessionRow[] = CAN.map(([date, open, close]) => [date, open, close, close]);
+  // Mid-session: the live read asks both providers and gives up on them after its deadline.
+  await withProviders({ now: '2026-12-07T19:00:00Z', sessions, hang: isYahoo }, async () => {
+    const timeoutMs = 400;
+    const fetched = await fetchStockCandlesForPersistence(
+      'HANG',
+      '4h',
+      openOf('2026-12-03'),
+      Date.now(),
+      500,
+      timeoutMs,
+      AbortSignal.timeout(timeoutMs),
+    );
+    assert.deepEqual([fetched.degraded, fetched.contested!.isYahooRead], [true, false]);
+    const days = sessions.map((row) => storedDay(row, row[2]));
+    const { candles } = await levelContestedSessions(lakeOf(days), 'HANG', fetched);
+    assert.deepEqual(
+      lastBars(candles).map(([date, close]) => [date, close]),
+      [
+        ['2026-12-03', 2.89],
+        ['2026-12-04', 2.54],
+        // The running session's first bar, settled at SIP.
+        ['2026-12-07', 2.125],
+      ],
+    );
+  });
+  // A settled window needs Yahoo for its days alone.
+  await withProviders({ now: '2026-12-07T19:00:00Z', sessions, hang: isYahoo }, async () => {
+    const [start, end] = [openOf('2026-12-03'), openOf('2026-12-04')];
+    const fetched = await fetchStockCandlesForPersistence('HANGB', '5m', start, end, 500, 400);
+    assert.deepEqual([fetched.degraded, fetched.contested!.sessions.length], [false, 2]);
+  });
 });
 
 test("without SIP's days its bars are not used", async () => {

@@ -379,14 +379,16 @@ finds stored bars that are off their days and audits those stretches again
   - The fetch and the level, on prices the providers served on 2026-12-22 and 23: FGL, ENVX and ITUB (SIP
     refused) in six intervals, SKYD (not proven; its days right, and as SIP's), CAN and an ordinary 1:20 (a
     real split asks the lake nothing), the evening before a split and its morning, a stock Yahoo does not hold
-    in both orders of a split and with a smaller step, a missing day, a day without a trade, Yahoo unreadable,
-    SIP's days unreadable, one pair of daily requests in ten minutes, a live read, extended hours.
+    in both orders of a split and with a smaller step, a missing day, a day without a trade, Yahoo refusing and
+    Yahoo hanging (SIP's bars must survive both), SIP's days unreadable, one pair of daily requests in ten
+    minutes, a live read, extended hours.
   - The windows of the pass, its issue, and the worker with a fake database: repaired, still off, a window
     that changes nothing, a stock that fails.
   - With `DATA_QUALITY_CANDLE_TEST_DATABASE_URL`, `candle-audit-postgres.test.mts` stores SKYD's four series
     as Alpaca serves them, repairs them, and walks, charts and audits them again with Yahoo down; moves a
-    1:50 split with the bars first and with the days first; quarantines the bars it leaves behind; and checks
-    what does not count as off (a day without a trade, a far closing auction, Yahoo's and `legacy` bars).
+    1:50 split with the bars first and with the days first; quarantines the bars it leaves behind, after a 2:1
+    split on a wide day too; and checks what counts as off (extended `8h` and `12h` bars, which start at 04:00)
+    and what does not (a day without a trade, a far closing auction, Yahoo's and `legacy` bars).
   - `services/market-data/tests/daily-history-stub.mts` answers the daily requests of a test about
     something else with no days.
 - **Local end to end** (as in "Stored-basis probe" above, with bars):

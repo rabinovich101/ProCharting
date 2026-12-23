@@ -17,7 +17,9 @@ import type { QualityIssue } from './types.ts';
  *
  * The stored series are compared with each other, which costs no request, and only the stretches that
  * are off are audited again. The audit decides the price: where the days are the ones left behind it
- * changes nothing.
+ * changes nothing. A comparison reads about 190 blocks that are rarely in memory. Production's disk took
+ * nine seconds for them in market hours (2026-12-23), so the worker compares a stock when it has a reason
+ * to, and one more every few minutes (`levelNextStocks` in worker.ts).
  *
  * Both ends of a session must be off by one factor. A close alone differs from the last bar's by more
  * than 9% on 164 of 624,970 sessions (2026-12-23), where the closing auction or a late trade of a thin
@@ -25,9 +27,9 @@ import type { QualityIssue } from './types.ts';
  * without volume after a stock has left its exchange (TAIT), and Yahoo's bars of over-the-counter
  * stocks differ from its own days.
  *
- * A session also counts whose last bar is Yahoo's and a split's factor away from the day: a quote at
- * the close that no provider serves on the new price. The audit takes it out (`findStrayTimes` in
- * candle-audit.ts).
+ * A session also counts whose last bar is Yahoo's and a split's factor away from SIP's last one: a
+ * quote at the close that no provider serves on the new price. The audit takes it out by the same
+ * measure (`findStrayTimes` in candle-audit.ts).
  */
 
 const DAY_MS = 86_400_000;
@@ -38,11 +40,11 @@ const SESSION_DATE_LEAD_MS = DAY_MS - SESSION_DATE_REST_MS;
 const REGULAR_SESSION_MS = 6.5 * 60 * 60 * 1000;
 
 /**
- * The longest stretch one audit asks for. `4h` to `12h` bars are built from half-hour ones, and a
- * liquid stock has 32 of those a day: 400 days stay inside one page of 10,000. An audit's own window
- * of 1,536 days for `12h` runs into the request timeout.
+ * The longest stretch one audit asks for. `4h` to `12h` bars are built from half-hour ones, and Alpaca
+ * sends about 400 of a liquid stock's per page: a year of AAPL took 22 pages and 7 of an audit's 12
+ * seconds (2026-12-23). An audit's own window of 1,536 days for `12h` runs into that timeout.
  */
-const LONGEST_WINDOW_MS = 400 * DAY_MS;
+const LONGEST_WINDOW_MS = 200 * DAY_MS;
 
 export const INTRADAY_LEVEL_MISMATCH = 'intraday_level_mismatch';
 
@@ -61,15 +63,99 @@ export interface OffLevelSeries {
   intradayClose: number;
 }
 
-/** Every stock with a stored intraday series, in regular or extended hours. */
-export const selectIntradayStocks = async (db: Pick<Db, 'query'>): Promise<string[]> => {
+/** The stock after `afterSymbol` among those with a stored intraday series; null past the last one. */
+export const selectNextIntradayStock = async (
+  db: Pick<Db, 'query'>,
+  afterSymbol: string | null,
+): Promise<string | null> => {
   const result = await db.query<{ symbol: string }>(
-    `select distinct symbol from public.data_quality_jobs
-      where venue in ('stocks', 'stocks_extended') and mode = 'history'
+    `select symbol from public.data_quality_jobs
+      where venue in ('stocks', 'stocks_extended') and symbol > $1 and mode = 'history'
         and interval not in ('1d', '1w', '1M')
-      order by symbol`,
+      order by symbol limit 1`,
+    [afterSymbol ?? ''],
   );
-  return result.rows.map((row) => row.symbol);
+  return result.rows[0]?.symbol ?? null;
+};
+
+/** The sessions of one intraday series that are off their daily bars; undefined where none is. */
+const findOffSessions = async (
+  db: Pick<Db, 'query'>,
+  { venue, symbol, interval }: Pick<OffLevelSeries, 'venue' | 'symbol' | 'interval'>,
+): Promise<OffLevelSeries | undefined> => {
+  // A regular 4h to 12h bar is keyed on the UTC grid, up to hours before the open. With extended hours
+  // the 8h and 12h ones that hold the session start at 04:00.
+  const isOpenInside = venue === 'stocks_extended' && interval !== '8h' && interval !== '12h';
+  // The first and the last SIP bar of a session, and its last bar of any provider.
+  const selectSessionBar = (column: string, condition: string, order: string): string =>
+    `select bar.${column}, bar.source_provider from public.market_candles as bar
+      where bar.venue = $2 and bar.symbol = $1 and bar.interval = $3
+        and bar.time >= days.time - $4::bigint and ${condition}
+      order by bar.time ${order} limit 1`;
+  const isRegularSip = `bar.time < days.time + $5::bigint and bar.source_provider = 'alpaca_sip'`;
+  const selectEdge = (edge: 'min' | 'max'): string =>
+    `(select ${edge}(time) from public.market_candles
+       where venue = $2 and symbol = $1 and interval = $3)`;
+  const result = await db.query<{
+    sessions: number;
+    off_times: (number | string)[];
+    daily_close: number;
+    intraday_close: number;
+  }>(
+    `with days as materialized (
+       select time, open, close from public.market_candles
+        where venue = 'stocks' and symbol = $1 and interval = '1d'
+          and (volume > 0 or high > low) and open > 0 and close > 0
+          and time between ${selectEdge('min')} - $6::bigint and ${selectEdge('max')} + $6::bigint
+     ), compared as (
+       select days.time, days.close as daily_close,
+              last_bar.close as last_close, final_bar.close as final_close,
+              ln(first_bar.open / days.open) as open_offset,
+              ln(last_bar.close / days.close) as close_offset,
+              $2 = 'stocks' and final_bar.source_provider in ('yahoo', 'legacy')
+                and abs(ln(final_bar.close / last_bar.close)) >= $8 as is_stray
+         from days
+         cross join lateral (${selectSessionBar('open', isRegularSip, 'asc')}) as first_bar
+         cross join lateral (${selectSessionBar('close', isRegularSip, 'desc')}) as last_bar
+         cross join lateral (
+           ${selectSessionBar('close', 'bar.time < days.time + $6::bigint - $4::bigint', 'desc')}
+         ) as final_bar
+     ), judged as (
+       select time, daily_close,
+              case when is_stray then final_close else last_close end as intraday_close,
+              is_stray or (abs(open_offset) > $7 and abs(close_offset) > $7
+                and abs(open_offset - close_offset) <= $7) as is_off
+         from compared
+     )
+     select count(*)::int as sessions,
+            array_agg(time order by time desc) filter (where is_off) as off_times,
+            (array_agg(daily_close order by time desc) filter (where is_off))[1] as daily_close,
+            (array_agg(intraday_close order by time desc) filter (where is_off))[1] as intraday_close
+       from judged
+     having bool_or(is_off)`,
+    [
+      symbol,
+      venue,
+      interval,
+      isOpenInside ? 0 : SESSION_DATE_LEAD_MS,
+      REGULAR_SESSION_MS,
+      DAY_MS,
+      BASIS_TOLERANCE,
+      SPLIT_FACTOR,
+    ],
+  );
+  const [row] = result.rows;
+  return (
+    row && {
+      venue,
+      symbol,
+      interval,
+      sessions: row.sessions,
+      offTimes: row.off_times.map(Number),
+      dailyClose: row.daily_close,
+      intradayClose: row.intraday_close,
+    }
+  );
 };
 
 /** The intraday series of a stock that are off their daily bars, by at least one session. */
@@ -77,79 +163,19 @@ export const findOffLevelSeries = async (
   db: Pick<Db, 'query'>,
   symbol: string,
 ): Promise<OffLevelSeries[]> => {
-  // The first and the last SIP bar of a session, and its last bar of any provider.
-  const selectSessionBar = (column: string, condition: string, order: string): string =>
-    `select bar.${column}, bar.source_provider from public.market_candles as bar
-      where bar.venue = series.venue and bar.symbol = $1 and bar.interval = series.interval
-        and bar.time >= days.time - series.lead and ${condition}
-      order by bar.time ${order} limit 1`;
-  const isRegularSip = `bar.time < days.time + $4::bigint and bar.source_provider = 'alpaca_sip'`;
-  const result = await db.query<{
-    venue: Venue;
-    interval: Interval;
-    sessions: number;
-    off_times: (number | string)[];
-    daily_close: number;
-    intraday_close: number;
-  }>(
-    `with series as materialized (
-       select job.venue, job.interval, stored.first_time, stored.last_time,
-              -- A regular 4h to 12h bar is keyed on the UTC grid, up to hours before the open.
-              case when job.venue = 'stocks' then $3::bigint else 0 end as lead
-         from public.data_quality_jobs as job
-         cross join lateral (
-           select min(bar.time) as first_time, max(bar.time) as last_time
-             from public.market_candles as bar
-            where bar.venue = job.venue and bar.symbol = job.symbol and bar.interval = job.interval
-         ) as stored
-        where job.symbol = $1 and job.mode = 'history'
-          and job.venue in ('stocks', 'stocks_extended')
-          and job.interval not in ('1d', '1w', '1M')
-     ), days as materialized (
-       select time, open, close from public.market_candles
-        where venue = 'stocks' and symbol = $1 and interval = '1d'
-          and (volume > 0 or high > low) and open > 0 and close > 0
-          and time >= (select min(first_time) from series) - $5::bigint
-     ), compared as (
-       select series.venue, series.interval, days.time, days.close as daily_close,
-              last_bar.close as last_close, final_bar.close as final_close,
-              ln(first_bar.open / days.open) as open_offset,
-              ln(last_bar.close / days.close) as close_offset,
-              series.venue = 'stocks' and final_bar.source_provider in ('yahoo', 'legacy')
-                and abs(ln(final_bar.close / days.close)) >= $6 as is_stray
-         from series
-         join days on days.time between series.first_time - $5::bigint and series.last_time + $5::bigint
-         cross join lateral (${selectSessionBar('open', isRegularSip, 'asc')}) as first_bar
-         cross join lateral (${selectSessionBar('close', isRegularSip, 'desc')}) as last_bar
-         cross join lateral (
-           ${selectSessionBar('close', 'bar.time < days.time + $5::bigint - series.lead', 'desc')}
-         ) as final_bar
-     ), judged as (
-       select venue, interval, time, daily_close,
-              case when is_stray then final_close else last_close end as intraday_close,
-              is_stray or (abs(open_offset) > $2 and abs(close_offset) > $2
-                and abs(open_offset - close_offset) <= $2) as is_off
-         from compared
-     )
-     select venue, interval, count(*)::int as sessions,
-            array_agg(time order by time desc) filter (where is_off) as off_times,
-            (array_agg(daily_close order by time desc) filter (where is_off))[1] as daily_close,
-            (array_agg(intraday_close order by time desc) filter (where is_off))[1] as intraday_close
-       from judged
-      group by venue, interval
-     having bool_or(is_off)
+  const { rows } = await db.query<{ venue: Venue; interval: Interval }>(
+    `select venue, interval from public.data_quality_jobs
+      where venue in ('stocks', 'stocks_extended') and symbol = $1 and mode = 'history'
+        and interval not in ('1d', '1w', '1M')
       order by venue, interval`,
-    [symbol, BASIS_TOLERANCE, SESSION_DATE_LEAD_MS, REGULAR_SESSION_MS, DAY_MS, SPLIT_FACTOR],
+    [symbol],
   );
-  return result.rows.map((row) => ({
-    venue: row.venue,
-    symbol,
-    interval: row.interval,
-    sessions: row.sessions,
-    offTimes: row.off_times.map(Number),
-    dailyClose: row.daily_close,
-    intradayClose: row.intraday_close,
-  }));
+  const found: OffLevelSeries[] = [];
+  for (const { venue, interval } of rows) {
+    const series = await findOffSessions(db, { venue, symbol, interval });
+    if (series) found.push(series);
+  }
+  return found;
 };
 
 /** The windows to audit again, newest first: whole sessions, and only stretches with an off one. */

@@ -23,7 +23,7 @@ import {
 import {
   findOffLevelSeries,
   planLevelWindows,
-  selectIntradayStocks,
+  selectNextIntradayStock,
 } from '../src/intraday-level.ts';
 import { auditLakeConsistency, type SipDailySession } from '../src/lake-consistency.ts';
 import {
@@ -2909,7 +2909,8 @@ test(
             for (const interval of intervals) {
               await store('SKYD', interval, await servedBars('SKYD', interval, SKYD));
             }
-            assert.deepEqual(await selectIntradayStocks(db), ['SKYD']);
+            assert.equal(await selectNextIntradayStock(db, null), 'SKYD');
+            assert.equal(await selectNextIntradayStock(db, 'SKYD'), null);
             assert.deepEqual(
               (await findOffLevelSeries(db, 'SKYD')).map((series) => [
                 series.interval,
@@ -2959,7 +2960,7 @@ test(
             assert.equal(page.source, 'upstream');
             assert.deepEqual(await sessionCloses('SKYD', '30m'), right.slice(0, 4));
           });
-          // Alpaca's false prices cannot come back while Yahoo is unreadable.
+          // Alpaca's false prices cannot come back while Yahoo is unreadable: the audit asks again.
           await withProviders(
             { now: '2026-12-22T10:00:00Z', sessions: SKYD, refuse: isYahooDaily },
             async () => {
@@ -2973,7 +2974,7 @@ test(
                   window: { start: openOf('2026-10-09'), end: openOf('2026-10-16') },
                 },
               );
-              assert.deepEqual([result.status, result.changed], ['healthy', 0]);
+              assert.deepEqual([result.status, result.changed], ['unresolved', 0]);
               assert.deepEqual(await revisions('SKYD'), settled);
             },
           );
@@ -2993,9 +2994,15 @@ test(
             for (const symbol of ['DAYS', 'BARS']) {
               await seedJobs(symbol, 'stocks', ['5m']);
               await store(symbol, '1d', sipDays(split, oldCloses));
-              await store(symbol, '5m', [
+              const [first, second, ...later] = [
                 ...(await servedBars(symbol, '5m', before, 1 / 50)),
                 ...(await servedBars(symbol, '5m', split.slice(3))),
+              ];
+              // Yahoo stored one of them first. SIP serves that time, so its bar replaces it.
+              await store(symbol, '5m', [
+                first!,
+                { ...second!, sourceProvider: 'yahoo' },
+                ...later,
               ]);
             }
             const right = split.map(([date, , close]) => [date, close]);
@@ -3035,19 +3042,25 @@ test(
               // A fifth below its session: too little for a split, so it stays.
               quote(openOf('2026-11-24') + 6.5 * HOUR, 9),
               quote(openOf('2026-12-01') + 6.5 * HOUR, 12.9),
+              // SIP has nothing of this date to measure it by.
+              quote(openOf('2026-11-26'), 0.22),
+              // One of SIP's own: an audit moves those it serves.
+              { ...quote(noon + HOUR, 0.21), sourceProvider: 'alpaca_sip' },
             ]);
             assert.deepEqual(
               (await findOffLevelSeries(db, 'DAYS')).map(({ offTimes, intradayClose }) => [
                 offTimes,
                 intradayClose,
               ]),
-              [[['2026-11-27', '2026-11-25', '2026-11-24'].map(openOf), 0.2153]],
+              [[['2026-11-27', '2026-11-25', '2026-11-24'].map(openOf), 0.2152]],
             );
             assert.deepEqual(await settle('DAYS'), ['5m repaired']);
             assert.deepEqual(await findOffLevelSeries(db, 'DAYS'), []);
             assert.deepEqual(await sessionCloses('DAYS', '5m'), [
               ['2026-11-24', 9],
-              ...right.slice(1, 3),
+              right[1],
+              ['2026-11-26', 0.22],
+              right[2],
               ['2026-12-01', 12.9],
               right[4],
             ]);
@@ -3068,10 +3081,15 @@ test(
                 ['DAYS', '5m', openOf('2026-11-27') + 6.5 * HOUR, 0.2153, 402_958],
               ],
             );
-            // Alone in a series whose bars are right, such a quote is found as well.
-            await store('DAYS', '5m', [quote(openOf('2026-11-25') + 6.5 * HOUR, 0.19)]);
+            // Alone in a series whose bars are right, such a quote is found as well. So is one twice as
+            // high as the close, after a 2:1 split, on a day that opened a fifth above it.
+            await store('DAYS', '5m', [
+              quote(openOf('2026-11-24') + 6.5 * HOUR, 11.4),
+              quote(openOf('2026-11-25') + 6.5 * HOUR, 19),
+            ]);
             assert.deepEqual(await settle('DAYS'), ['5m repaired']);
             assert.deepEqual(await findOffLevelSeries(db, 'DAYS'), []);
+            assert.deepEqual((await sessionCloses('DAYS', '5m')).slice(0, 2), right.slice(0, 2));
           });
         },
       );
@@ -3085,12 +3103,20 @@ test(
             symbol: string,
             venue: Venue,
             day: Partial<SourcedCandle>,
-            bars: { open: number; close: number; sourceProvider: SourcedCandle['sourceProvider'] },
+            bars: {
+              open: number;
+              close: number;
+              sourceProvider: SourcedCandle['sourceProvider'];
+              interval?: Interval;
+              /** Hours from the session's open to each bar's. */
+              hours?: number[];
+            },
           ) => {
+            const { open, close, sourceProvider, interval = '1h', hours = [0, 6] } = bars;
             await db.query(
               `insert into public.data_quality_jobs (venue, symbol, interval, mode)
-               values ($2, $1, '1h', 'history'), ('stocks', $1, '1d', 'history')`,
-              [symbol, venue],
+               values ($2, $1, $3, 'history'), ('stocks', $1, '1d', 'history')`,
+              [symbol, venue, interval],
             );
             const base = { open: 10, high: 10.2, low: 9.8, close: 10, volume: 1_000 };
             await upsertCandlesDetailed(
@@ -3105,32 +3131,51 @@ test(
                 time: openOf(date),
               })),
             );
-            const { open, close, sourceProvider } = bars;
             await upsertCandlesDetailed(
               db,
               venue,
               symbol,
-              '1h',
+              interval,
               dates.flatMap((date) =>
-                [
-                  [0, open, open],
-                  [6 * HOUR, open, close],
-                ].map(([offset, from, to]) => ({
-                  time: openOf(date) + offset!,
-                  open: from!,
-                  high: Math.max(from!, to!),
-                  low: Math.min(from!, to!),
-                  close: to!,
-                  volume: 10,
-                  sourceProvider,
-                })),
+                hours.map((hour, index) => {
+                  const priceAt = (bar: number) => open + ((close - open) * bar) / hours.length;
+                  const [from, to] = [priceAt(index), priceAt(index + 1)];
+                  return {
+                    time: openOf(date) + hour * HOUR,
+                    open: from,
+                    high: Math.max(from, to),
+                    low: Math.min(from, to),
+                    close: to,
+                    volume: 10,
+                    sourceProvider,
+                  };
+                }),
               ),
             );
           };
           const flat = { open: 1.05, high: 1.05, low: 1.05, close: 1.05, volume: 0 };
           const sip = 'alpaca_sip' as const;
-          await seed('OFF', 'stocks', {}, { open: 7.6, close: 7.6, sourceProvider: sip });
-          await seed('LATE', 'stocks_extended', {}, { open: 7.6, close: 7.6, sourceProvider: sip });
+          const off = { open: 7.6, close: 7.6, sourceProvider: sip };
+          await seed('OFF', 'stocks', {}, off);
+          await seed('LATE', 'stocks_extended', {}, off);
+          // The bar that holds the open starts before it, on the UTC grid. A fall in the morning hides
+          // the factor from the ones after it.
+          await seed(
+            'MORNING',
+            'stocks',
+            { open: 14, high: 14 },
+            { open: 10.64, close: 7.6, sourceProvider: sip, interval: '4h', hours: [-2.5, 1.5] },
+          );
+          // With extended hours these start at 04:00: no 12h bar opens inside the session.
+          await seed(
+            'LATE8',
+            'stocks_extended',
+            {},
+            { ...off, interval: '8h', hours: [-5.5, 2.5] },
+          );
+          await seed('LATE12', 'stocks_extended', {}, { ...off, interval: '12h', hours: [-5.5] });
+          const gap = { open: 11.5, close: 10, sourceProvider: sip };
+          await seed('GAP12', 'stocks_extended', {}, { ...gap, interval: '12h', hours: [-5.5] });
           // TAIT: Alpaca repeats a price after the stock has left its exchange.
           await seed('TAIT', 'stocks', flat, { open: 1.73, close: 1.73, sourceProvider: sip });
           // A closing auction far from the last trade, and a wide day that ends elsewhere.
@@ -3150,13 +3195,18 @@ test(
           );
           await seed('LMT', 'stocks', {}, { open: 8.7, close: 8.7, sourceProvider: 'legacy' });
           const found: [string, string, number][] = [];
-          for (const symbol of await selectIntradayStocks(db)) {
+          let symbol = await selectNextIntradayStock(db, null);
+          while (symbol !== null) {
             for (const { venue, offTimes } of await findOffLevelSeries(db, symbol)) {
               found.push([symbol, venue, offTimes.length]);
             }
+            symbol = await selectNextIntradayStock(db, symbol);
           }
           assert.deepEqual(found, [
             ['LATE', 'stocks_extended', 3],
+            ['LATE12', 'stocks_extended', 3],
+            ['LATE8', 'stocks_extended', 3],
+            ['MORNING', 'stocks', 3],
             ['OFF', 'stocks', 3],
           ]);
         },

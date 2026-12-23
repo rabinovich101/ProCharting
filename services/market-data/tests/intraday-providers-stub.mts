@@ -110,10 +110,13 @@ interface Scenario {
   /** Pre- and post-market bars SIP also serves. */
   extended?: readonly Candle[];
   refuse?: (url: URL) => boolean;
+  /** Requests without an answer: they end with the caller's signal. */
+  hang?: (url: URL) => boolean;
 }
 
+export const isYahoo = (url: URL): boolean => url.hostname === 'query2.finance.yahoo.com';
 export const isYahooDaily = (url: URL): boolean =>
-  url.hostname === 'query2.finance.yahoo.com' && url.searchParams.get('interval') === '1d';
+  isYahoo(url) && url.searchParams.get('interval') === '1d';
 export const isSipDaily = (url: URL): boolean => url.searchParams.get('timeframe') === '1Day';
 
 /** Answers the calendar and both providers' daily and intraday requests for their range. */
@@ -133,10 +136,21 @@ export const withProviders = async (
   Date.now = () => now;
   const requests: URL[] = [];
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
-  globalThis.fetch = (async (input) => {
+  globalThis.fetch = (async (input, init) => {
     const url = new URL(String(input));
     requests.push(url);
     if (scenario.refuse?.(url)) return json({ message: 'unavailable' }, 400);
+    if (scenario.hang?.(url)) {
+      const { signal } = init!;
+      return new Promise((_resolve, reject) => {
+        // The timer of a signal does not keep the process alive.
+        const waiting = setInterval(() => {}, 1_000);
+        signal!.addEventListener('abort', () => {
+          clearInterval(waiting);
+          reject(signal!.reason);
+        });
+      });
+    }
     const { sessions } = scenario;
     if (url.hostname === 'api.alpaca.markets') {
       return json(sessions.map(([date]) => ({ date, open: '09:30', close: '16:00' })));

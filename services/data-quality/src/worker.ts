@@ -28,7 +28,7 @@ import {
   findOffLevelSeries,
   intradayLevelIssueKey,
   planLevelWindows,
-  selectIntradayStocks,
+  selectNextIntradayStock,
   type OffLevelSeries,
 } from './intraday-level.ts';
 import { auditLakeConsistency, type SipDailySession } from './lake-consistency.ts';
@@ -123,10 +123,16 @@ const FETCH_WINDOW_PRUNE_LIMIT = 50_000;
 const SIP_REVERIFY_SPACING_MS = 5_000;
 
 /**
- * Tries of one window of the intraday level pass. An audit steps back when another writer moves its
+ * Tries of one window of the intraday level check. An audit steps back when another writer moves its
  * series meanwhile, and a chart stores the running bar of the same one every ten seconds.
  */
 const LEVEL_WINDOW_ATTEMPTS = 3;
+
+/** How soon a stock that stays charted has its intraday bars compared with its days again. */
+const CHARTED_LEVEL_MS = 6 * 3_600_000;
+
+/** Rows one daily audit changes when a stock's days move; an ordinary one restates the newest few. */
+const MOVED_DAYS = 10;
 
 /**
  * How soon a charted stock is probed again after a dispute or a failed probe. Most disputes are
@@ -236,16 +242,8 @@ export class QualityWorker {
         return true;
       }),
     );
-    this.tasks.push(
-      this.supervise('maintenance:intraday-level', async () => {
-        // Held for one turn up front, like the consistency pass.
-        if (!(await claimMaintenance(this.db, 'intraday-level', CONSISTENCY_TURN_MS))) {
-          return false;
-        }
-        await this.auditIntradayLevels();
-        await recordMaintenance(this.db, 'intraday-level', this.config.intradayLevelMs);
-        return true;
-      }),
+    this.startMaintenance('intraday-level', this.config.intradayLevelMs, () =>
+      this.levelNextStocks(),
     );
     if (this.config.basisProbeEnabled) {
       this.startMaintenance('stored-basis', this.config.basisProbeSpacingMs, () =>
@@ -389,6 +387,9 @@ export class QualityWorker {
       auditDelayMs(job, outcome, this.config),
     );
     if (!saved) return logQualityEvent('warn', 'lease_lost', { series: auditJobKey(job) });
+    if (job.venue === 'stocks' && job.interval === '1d' && outcome.changed >= MOVED_DAYS) {
+      this.movedStocks.add(job.symbol);
+    }
     const details = {
       ...outcome.details,
       checked: outcome.checked,
@@ -528,14 +529,34 @@ export class QualityWorker {
     }
   }
 
-  /** Every stock's stored intraday bars against its days; see `intraday-level.ts`. */
-  private async auditIntradayLevels(): Promise<void> {
-    for (const symbol of await selectIntradayStocks(this.db)) {
+  /** Stocks whose days an audit has moved since the last turn of the check below. */
+  private readonly movedStocks = new Set<string>();
+
+  /** When a charted stock is due for it again (epoch ms). A restart empties both. */
+  private readonly levelDueAt = new Map<string, number>();
+
+  /**
+   * One turn of the check of stored intraday bars against their days (intraday-level.ts): the stocks
+   * whose days have just moved, the charted ones, and the next one of a pass over all of them.
+   */
+  private async levelNextStocks(): Promise<void> {
+    const now = Date.now();
+    const charted = (await selectChartedStocks(this.db)).filter(
+      (symbol) => now >= (this.levelDueAt.get(symbol) ?? 0),
+    );
+    for (const symbol of charted) this.levelDueAt.set(symbol, now + CHARTED_LEVEL_MS);
+    const next = await selectNextIntradayStock(
+      this.db,
+      await selectMaintenanceCursor(this.db, 'intraday-level'),
+    );
+    const symbols = new Set([...this.movedStocks, ...charted, ...(next === null ? [] : [next])]);
+    this.movedStocks.clear();
+    for (const symbol of symbols) {
       try {
         await this.settleIntradayLevel(symbol);
       } catch (error) {
         this.controller.signal.throwIfAborted();
-        // The next pass takes the stock again; one stock must not end this one.
+        // The pass comes back to the stock; it must not hold up the others.
         logQualityEvent('warn', 'intraday_level_failed', {
           symbol,
           errorCategory: errorCategory(error),
@@ -543,13 +564,9 @@ export class QualityWorker {
           errorMessage: errorMessage(error),
         });
       }
-      await this.waitForLevelSpacing();
     }
-  }
-
-  private waitForLevelSpacing(): Promise<void> {
-    const { signal } = this.controller;
-    return delay(this.config.intradayLevelSpacingMs, undefined, { signal });
+    // Saved after the stock, so one that a restart cut short is taken again.
+    await saveMaintenanceCursor(this.db, 'intraday-level', next);
   }
 
   private async auditLevelWindow(
@@ -567,7 +584,9 @@ export class QualityWorker {
           window,
         },
       );
-      await this.waitForLevelSpacing();
+      await delay(this.config.intradayLevelSpacingMs, undefined, {
+        signal: this.controller.signal,
+      });
       const isOvertaken = outcome.details.reason === 'concurrent-change';
       if (!isOvertaken || attempt === LEVEL_WINDOW_ATTEMPTS) return outcome;
     }
@@ -577,18 +596,19 @@ export class QualityWorker {
   private async settleIntradayLevel(symbol: string): Promise<void> {
     const found = await findOffLevelSeries(this.db, symbol);
     let repairedWindows = 0;
-    const stopped: string[] = [];
+    // Windows that changed nothing, by outcome: the bars were right and the days are the ones left
+    // behind, or a provider did not answer. The next pass asks again.
+    const unrepaired: Record<string, number> = {};
     for (const series of found) {
       for (const window of planLevelWindows(series, Date.now())) {
         const { status, details } = await this.auditLevelWindow(series, window);
-        // Bars that are right already, beside days left behind, or no answer: the same holds for the
-        // older windows, and the next pass asks again.
-        if (status !== 'repaired') {
-          const reason = typeof details.reason === 'string' ? `:${details.reason}` : '';
-          stopped.push(`${series.venue}:${series.interval}:${status}${reason}`);
-          break;
+        if (status === 'repaired') {
+          repairedWindows += 1;
+          continue;
         }
-        repairedWindows += 1;
+        const reason = typeof details.reason === 'string' ? `:${details.reason}` : '';
+        const outcome = `${series.venue}:${series.interval}:${status}${reason}`;
+        unrepaired[outcome] = (unrepaired[outcome] ?? 0) + 1;
       }
     }
     const remaining = found.length > 0 ? await findOffLevelSeries(this.db, symbol) : [];
@@ -604,7 +624,7 @@ export class QualityWorker {
       symbol,
       found: describe(found),
       repairedWindows,
-      stopped,
+      unrepaired,
       remaining: describe(remaining),
     });
   }

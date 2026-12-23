@@ -737,6 +737,8 @@ export interface StockCandleFetchResult {
     sessions: ContestedSession[];
     /** The stock's days from the first of those sessions to now, as a daily fetch serves them. */
     days: SourcedCandle[];
+    /** False where Yahoo did not answer: every session is contested then. */
+    isYahooRead: boolean;
   };
   /**
    * Every key Yahoo's daily response listed, null placeholders included: the sessions it knows
@@ -1639,16 +1641,22 @@ interface ContestedSipDays {
   sipDays: ReadonlyMap<string, Candle>;
   /** The days from the first of them to now, as a daily fetch serves them. */
   served: SourcedCandle[];
+  isYahooRead: boolean;
 }
 
 /** Stocks whose contested days are kept; a stock without any keeps an empty entry. */
 const CONTESTED_DAYS_CACHE_LIMIT = 256;
+
+/** How soon a stock's days are judged again after Yahoo did not answer. */
+const UNREAD_DAYS_CACHE_MS = 60 * 1000;
+
 const contestedDaysCache = new Map<string, { expiresAt: number; days: ContestedSipDays }>();
 
 /**
  * Judges a stock's whole SIP daily history, once per `SIP_BASIS_CACHE_MS`: a chart polls several
  * intervals of one stock every ten seconds, and an audit walks back through it window by window. While
- * Yahoo cannot be read no day is proven, which leaves the lake's days as the witness.
+ * Yahoo cannot be read no day is proven. It gets half the caller's time, or SIP's bars, which wait for
+ * the verdict, would be lost to a Yahoo that hangs.
  */
 const findContestedSipDays = async (
   symbol: string,
@@ -1659,9 +1667,11 @@ const findContestedSipDays = async (
   const cached = contestedDaysCache.get(symbol);
   if (cached && cached.expiresAt > now) return cached.days;
   const start = ALPACA_DAILY_CANONICAL_HISTORY_START_MS;
+  const yahooDeadline = AbortSignal.timeout(Math.ceil(timeoutMs / 2));
+  const yahooSignal = signal ? AbortSignal.any([signal, yahooDeadline]) : yahooDeadline;
   const [sip, yahoo] = await Promise.all([
     fetchAlpacaCandles(symbol, '1d', start, now, 10_000, timeoutMs, signal),
-    fetchYahooCandles(symbol, '1d', start, now, timeoutMs, signal).catch(() => null),
+    fetchYahooCandles(symbol, '1d', start, now, timeoutMs, yahooSignal).catch(() => null),
   ]);
   signal?.throwIfAborted();
   const sipCandles = sip?.candles ?? [];
@@ -1678,14 +1688,14 @@ const findContestedSipDays = async (
     served: [...served, ...refusedDays]
       .filter(({ time }) => time >= (contested[0]?.time ?? Infinity))
       .sort((left, right) => left.time - right.time),
+    isYahooRead: yahoo !== null,
   };
-  if (yahoo) {
-    const oldest = contestedDaysCache.keys().next();
-    if (contestedDaysCache.size >= CONTESTED_DAYS_CACHE_LIMIT && !oldest.done) {
-      contestedDaysCache.delete(oldest.value);
-    }
-    contestedDaysCache.set(symbol, { expiresAt: now + SIP_BASIS_CACHE_MS, days });
+  const oldest = contestedDaysCache.keys().next();
+  if (contestedDaysCache.size >= CONTESTED_DAYS_CACHE_LIMIT && !oldest.done) {
+    contestedDaysCache.delete(oldest.value);
   }
+  const cacheMs = yahoo ? SIP_BASIS_CACHE_MS : UNREAD_DAYS_CACHE_MS;
+  contestedDaysCache.set(symbol, { expiresAt: now + cacheMs, days });
   return days;
 };
 
@@ -1733,7 +1743,8 @@ const fetchSipCandles = async (
   const [first] = sessions.values();
   if (!first) return sip;
   const days = contestedDays.served.filter(({ time }) => time >= first.sipDay.time);
-  return { ...sip, candles, contested: { sessions: [...sessions.values()], days } };
+  const { isYahooRead } = contestedDays;
+  return { ...sip, candles, contested: { sessions: [...sessions.values()], days, isYahooRead } };
 };
 
 // ---------------------------------------------------------------------------

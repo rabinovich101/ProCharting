@@ -179,7 +179,7 @@ const isIntradayInterval = (interval: Interval): boolean =>
 
 /**
  * Times of the stored intraday bars a split left behind: at a time SIP has no bar for, so that no audit
- * can move them, and a split's factor or more beyond every SIP bar of their session.
+ * can move them, and a split's factor or more from SIP's nearest bar of their session.
  *
  * Yahoo leaves them, mostly a quote at the close: on 2026-11-27, a short day, 470 series got one at
  * 13:00. After AAOG's 1:50 split its stayed at 0.22 beside bars of 11.
@@ -189,28 +189,27 @@ const findStrayTimes = (
   served: readonly SourcedCandle[],
 ): number[] => {
   const servedTimes = new Set(served.map(({ time }) => time));
-  const unserved = stored.filter(
-    ({ time, sourceProvider }) =>
-      (sourceProvider === 'yahoo' || sourceProvider === 'legacy') && !servedTimes.has(time),
-  );
-  if (unserved.length === 0) return [];
+  const sipBars = served.filter(({ sourceProvider }) => sourceProvider === 'alpaca_sip');
   const dateOf = ({ time }: Candle): number => exchangeDayStart(time, 'America/New_York');
-  const ranges = new Map<number, { low: number; high: number }>();
-  for (const bar of served) {
-    if (bar.sourceProvider !== 'alpaca_sip') continue;
-    const range = ranges.get(dateOf(bar)) ?? bar;
-    ranges.set(dateOf(bar), {
-      low: Math.min(range.low, bar.low),
-      high: Math.max(range.high, bar.high),
-    });
-  }
-  return unserved
-    .filter((bar) => {
-      const range = ranges.get(dateOf(bar));
-      if (!range) return false;
-      const distance = Math.max(Math.log(range.low / bar.high), Math.log(bar.low / range.high));
-      return distance > 0 && isSplitFactor(distance);
-    })
+  const isStray = (bar: SourcedCandle): boolean => {
+    const distanceTo = ({ time }: Candle): number => Math.abs(time - bar.time);
+    const nearest = sipBars.reduce<SourcedCandle | undefined>(
+      (best, sip) => (best && distanceTo(best) <= distanceTo(sip) ? best : sip),
+      undefined,
+    );
+    return (
+      nearest !== undefined &&
+      dateOf(nearest) === dateOf(bar) &&
+      isSplitFactor(Math.log(nearest.close / bar.close))
+    );
+  };
+  return stored
+    .filter(
+      (bar) =>
+        (bar.sourceProvider === 'yahoo' || bar.sourceProvider === 'legacy') &&
+        !servedTimes.has(bar.time) &&
+        isStray(bar),
+    )
     .map(({ time }) => time);
 };
 
@@ -855,8 +854,12 @@ export const auditCandleSeries = async (
           status: 'healthy',
           details: {
             ...details,
-            providerEmpty: batch.candles.length === 0,
-            reason: batch.candles.length === 0 ? 'verified-empty-history' : 'provider-invalid-only',
+            providerEmpty: batch.candles.length === 0 && !batch.contested,
+            reason: batch.contested
+              ? 'sessions-without-day'
+              : batch.candles.length === 0
+                ? 'verified-empty-history'
+                : 'provider-invalid-only',
             ...(job.mode === 'history' && !options.window ? { markableFirstTime: null } : {}),
           },
         };

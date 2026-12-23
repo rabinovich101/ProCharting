@@ -479,8 +479,11 @@ them. Yahoo is asked for days only, because it keeps 60 days of 5m bars and 730 
   provider, kept for 10 minutes per stock. The bars of a session whose SIP price is refused or not
   proven are not among `candles` but in `StockCandleFetchResult.contested`, beside SIP's own daily row.
   A caller that ignores them stores nothing rather than a wrong price: `repair-adjustments` reports
-  them as unavailable. While Yahoo is unreadable every session is contested, and the stored days decide.
-  Without SIP's days its bars are not used.
+  them as unavailable. Without SIP's days its bars are not used.
+- **Without Yahoo's answer** every session is contested. Only those pass whose stored day is on SIP's
+  price, or whose split the stored days show. The others stay out and the result is degraded: the lake keeps
+  the bars it has, as it does its days, and an audit asks again. Yahoo gets half of the caller's time, so one
+  that hangs does not cost SIP's bars, and is not asked again about the stock for a minute.
 - **Level** (`levelContestedSessions`: gap-fill, backfill, candle audit). A contested session goes on the
   price of a daily bar:
   - *refused*: the stored day where it is on Yahoo's price, otherwise Yahoo's;
@@ -488,7 +491,8 @@ them. Yahoo is asked for days only, because it keeps 60 days of 5m bars and 730 
     these days would take SIP's (`selectHeldBackTimes`): the stored days around it show which of the two
     jumped. A smaller step shows nothing;
   - *none*, where the lake lacks the day and a daily write would hold it back, or Yahoo has no row for a
-    refused one: the bars stay out, as the day does (`details.sessionsWithoutDay` of an audit).
+    refused one: the bars stay out, as the day does (`details.sessionsWithoutDay` of an audit, with
+    `sessions-without-day` as the reason where the window holds nothing else).
 
   Prices are multiplied by the ratio of that day's close to SIP's daily close, volume by the ratio of the
   two volumes: a split moves the volume, a spin-off leaves it. The bars' own last close is no measure,
@@ -501,8 +505,8 @@ them. Yahoo is asked for days only, because it keeps 60 days of 5m bars and 730 
   (6 h, lease `intraday-level`) the worker compares every stored session of a stock with its daily bar,
   about a tenth of a second per stock and no request, and audits only the stretches that are off again
   (`auditCandleSeries` with a `window`, `DATA_QUALITY_INTRADAY_LEVEL_SPACING_MS` apart). The audit decides
-  the price, so beside days that are the ones left behind it changes nothing, and the series waits for
-  the next pass. What stays off is an open `intraday_level_mismatch`.
+  the price, so beside days that are the ones left behind it changes nothing, and the next pass asks again.
+  What stays off is an open `intraday_level_mismatch`.
   - A session is off when its first and its last SIP bar are more than 9% from the day's open and close by
     one factor. On 2026-12-23 the last bar alone was that far off in 164 of 624,970 sessions, and both
     ends by one factor in none but those of three stocks with a split.
@@ -510,9 +514,9 @@ them. Yahoo is asked for days only, because it keeps 60 days of 5m bars and 730 
     (TAIT, AATC). Bars of Yahoo's and `legacy` rows are not compared.
   - *Bars no provider serves.* Yahoo leaves a quote at the close, on 2026-11-27, a short day, in 470
     series, and single minutes SIP shows no trade in. After a split nothing moves them. An intraday audit
-    moves such a bar to `market_candles_quarantine` where SIP serves its session and it is a split's factor
-    or more beyond every bar of it (`findStrayTimes`). It is the only audit that takes out a row without
-    a replacement.
+    moves such a bar to `market_candles_quarantine` where it is a split's factor or more from SIP's nearest
+    bar of the session (`findStrayTimes`). It is the only audit that takes out a row without a
+    replacement.
 - **Evidence, 2026-12-23**, this build against the one before, on production's rows with Alpaca from a
   stand-in and Yahoo's own days.
   - The 37 splits and spin-offs Yahoo lists since 2020 for the stocks with intraday bars, the lake put back
@@ -534,6 +538,12 @@ them. Yahoo is asked for days only, because it keeps 60 days of 5m bars and 730 
     they are adjusted for dividends. Auditing the off part alone would put a step in the middle.
   - Alpaca restates a stock at any time, and a verdict is up to 10 minutes old: bars stored in between are
     on the wrong price until the next read of the same window or the next pass.
+  - A day the lake holds only as Yahoo's running bar, because its settled row was held back the evening
+    before a split: the bars of that one session follow it. The settled day comes with the next open,
+    and the next pass moves the bars.
+  - Another company's bars under the same ticker, where SIP's old days are that company's and the lake's
+    are not (AVZO, which has no intraday bars): each session goes on the price of its day and keeps the
+    other company's moves. Where Yahoo has the other company's (SW, SAFE), SIP is proven.
   - A difference under 9%, as for the days.
 
 ## Yahoo intraday live quotes
