@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { buildChartEarnings, type ChartEarningsEvent } from '@/features/chart/lib/chart-earnings';
+import { retainRecentSymbols } from '@/features/chart/lib/recent-symbols';
 import { FINANCIALS_ENDPOINT } from '@/features/chart/lib/symbol-venue';
 import { classifyFinancialsAnswer } from '@/features/financials/lib/financials-poll';
 import type { FinancialsAccessTokenReader } from '@/features/financials/types';
@@ -101,7 +102,7 @@ export const requestChartEarnings = async (
   switch (step.kind) {
     case 'ready': {
       const etag = response.headers.get('etag');
-      // A fund reports no earnings: like an unavailable symbol, it is not asked again this session.
+      // Funds have no earnings. Keep the result until eviction or an account change.
       if (step.response.viewKind !== 'company') return settled([], etag, Infinity);
       const events = buildChartEarnings(step.response);
       return !stale && isPreparing(step.response)
@@ -112,7 +113,7 @@ export const requestChartEarnings = async (
     case 'rate-limited':
       return retry(step.retryAfterMs);
     case 'unavailable':
-      // An unlisted symbol, or one with no documents: nothing to mark this session.
+      // An unlisted symbol, or one with no documents: nothing to mark while cached.
       return settled([], null, Infinity);
     case 'unauthorized':
       // Asked once more with a refreshed session. Refused again: keep what is shown and ask at the
@@ -144,15 +145,15 @@ const syncChartEarnings = (
     await Promise.all(
       due.map(async (symbol) => {
         try {
-          entries.set(
+          const entry = await requestChartEarnings(
             symbol,
-            await requestChartEarnings(
-              symbol,
-              entries.get(symbol),
-              getAccessToken,
-              controller.signal,
-            ),
+            entries.get(symbol),
+            getAccessToken,
+            controller.signal,
           );
+          if (controller.signal.aborted) return;
+          entries.set(symbol, entry);
+          retainRecentSymbols(entries, requested);
         } catch {
           // Cancelled: the next sync asks again.
         }
@@ -200,15 +201,17 @@ export function useChartEarnings(
   getAccessTokenRef.current = getAccessToken;
 
   useEffect(() => {
+    if (cacheRef.current.accountId !== accountId) {
+      cacheRef.current = { accountId, entries: new Map() };
+      setPublished({ accountId, bySymbol: EMPTY });
+    }
     if (accountId === null) return undefined;
     // The key is produced locally from the panes' symbols, never read from storage or the network.
     const requested = JSON.parse(key) as string[];
     // No stock pane: nothing to ask, and no publish (a new state object re-renders the workspace).
     if (requested.length === 0) return undefined;
-    if (cacheRef.current.accountId !== accountId) {
-      cacheRef.current = { accountId, entries: new Map() };
-    }
     const { entries } = cacheRef.current;
+    retainRecentSymbols(entries, requested);
     return syncChartEarnings(
       entries,
       requested,
@@ -217,7 +220,8 @@ export function useChartEarnings(
         setPublished((current) => {
           const unchanged =
             current.accountId === accountId &&
-            requested.every((symbol) => current.bySymbol[symbol] === entries.get(symbol)?.events);
+            Object.keys(current.bySymbol).length === entries.size &&
+            Array.from(entries).every(([symbol, entry]) => current.bySymbol[symbol] === entry.events);
           if (unchanged) return current;
           const bySymbol: Record<string, readonly ChartEarningsEvent[]> = {};
           for (const [symbol, entry] of entries) bySymbol[symbol] = entry.events;

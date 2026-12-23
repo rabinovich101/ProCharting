@@ -20,7 +20,6 @@ import {
   getDefaultDrawingRightEnd,
   getDefaultDrawingShowMidline,
   getRequiredDrawingAnchorCount,
-  getTextDrawingImage,
   isChannelDrawingTool,
   isFibDrawingTool,
   isForecastDrawingTool,
@@ -115,6 +114,7 @@ import type {
  * caller reads, not state this module reaches for.
  */
 export interface DrawingSurfacePaintEnv {
+  getTextDrawingImage: (src: string) => HTMLImageElement | null;
   ctx: CanvasRenderingContext2D;
   paneIndex: number;
   surfaceId: string | null;
@@ -207,6 +207,7 @@ const getShapeProbeOutline = (
 // share a single painter for all drawing tools.
 export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSegment[] => {
   const {
+    getTextDrawingImage,
     ctx,
     paneIndex,
     surfaceId,

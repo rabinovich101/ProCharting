@@ -289,6 +289,7 @@ import {
 import { getCanvasFont, getUiFontStack } from '@/features/chart/lib/canvas-text';
 import { formatChartDocumentTitle } from '@/features/chart/lib/document-title';
 import {
+  createDrawingImageCache,
   CONTENT_IMAGE_MAX_DATA_URL_LENGTH,
   CONTENT_IMAGE_MAX_DIMENSION,
   CONTENT_IMAGE_MAX_PLACED_WIDTH,
@@ -490,6 +491,7 @@ import {
   type ChartEarningsEvent,
   type ChartEarningsPlacement,
 } from '@/features/chart/lib/chart-earnings';
+import { retainRecentSymbols } from '@/features/chart/lib/recent-symbols';
 import { useChartEarnings, type ChartEarningsBySymbol } from '@/features/chart/lib/use-chart-earnings';
 import {
   drawAreaFill,
@@ -3318,6 +3320,7 @@ function ChartWorkspaceContent() {
    */
   const lineProbeTransitionsRef = useRef<Map<string, { color: string; startedAt: number }>>(new Map());
   const chartDirtyRef = useRef(true);
+  const [drawingImages] = useState(() => createDrawingImageCache(chartDirtyRef));
   const markChartDirty = () => {
     chartDirtyRef.current = true;
   };
@@ -4520,6 +4523,28 @@ function ChartWorkspaceContent() {
     void sendUserTrackingEvent(session, eventType);
   };
   const palette = PALETTES[theme];
+  // Commit the pane list with the layout. Otherwise the new layout's listeners and
+  // observers capture a render that still owns the closed panes and their candles.
+  const selectChartLayout = (layoutId: string) => {
+    const nextCount = getLayoutOptionById(layoutId).cells.length;
+    setSelectedLayoutId(layoutId);
+    setChartPanes((current) => {
+      if (current.length === nextCount) return current;
+
+      if (current.length > nextCount) {
+        return current.slice(0, nextCount);
+      }
+
+      const source = current[activePaneIndex] ?? current[0] ?? createChartPaneState();
+      const next = [...current];
+      while (next.length < nextCount) {
+        next.push(cloneChartPaneState(source));
+      }
+
+      return next;
+    });
+  };
+
   const selectedLayout = getLayoutOptionById(selectedLayoutId);
   const selectedLayoutCells = selectedLayout.cells;
   const paneCount = selectedLayoutCells.length;
@@ -4736,7 +4761,9 @@ function ChartWorkspaceContent() {
   // decided by `reviseFormingCandleFromQuote`. This effect only owns the quiet-poll count
   // that feeds it — per series, not per symbol, because two panes on one symbol at
   // different timeframes are different intervals. Duplicate panes also need independent counters.
-  const paneStreamWatchRef = useRef<Map<string, { close: number; stale: number }>>(new Map());
+  const paneStreamWatchRef = useRef(
+    new Map<number, { series: string; close: number; stale: number }>()
+  );
 
   useEffect(() => {
     const quoteBySymbol = watchlistQuotes;
@@ -4748,10 +4775,10 @@ function ChartWorkspaceContent() {
         const latest = pane.candles[pane.candles.length - 1];
         if (!latest) return pane;
 
-        const watchKey = `${paneIndex}\u0000${pane.symbol}\u0000${pane.timeframe}`;
-        const seen = watch.get(watchKey);
-        const quietPolls = seen && seen.close === latest.close ? seen.stale + 1 : 0;
-        watch.set(watchKey, { close: latest.close, stale: quietPolls });
+        const series = `${pane.symbol}\u0000${pane.timeframe}`;
+        const seen = watch.get(paneIndex);
+        const quietPolls = seen?.series === series && seen.close === latest.close ? seen.stale + 1 : 0;
+        watch.set(paneIndex, { series, close: latest.close, stale: quietPolls });
 
         const candles = reviseFormingCandleFromQuote(pane.candles, {
           streamed: isCryptoWebSocketVenue(getSymbolVenue(pane.symbol)),
@@ -4762,7 +4789,7 @@ function ChartWorkspaceContent() {
         if (!candles) return pane;
 
         changed = true;
-        watch.set(watchKey, { close: candles[candles.length - 1]!.close, stale: 0 });
+        watch.set(paneIndex, { series, close: candles[candles.length - 1]!.close, stale: 0 });
         return { ...pane, candles };
       });
       return changed ? next : current;
@@ -4982,13 +5009,15 @@ function ChartWorkspaceContent() {
         const response = await fetch(`${ASSET_DETAILS_ENDPOINT}?${params}`, { signal: controller.signal });
         if (!response.ok) return;
         const data = await response.json();
-        if (!isObjectRecord(data?.details)) return;
+        if (controller.signal.aborted || !isObjectRecord(data?.details)) return;
 
         const details = data.details as unknown as AssetDetails;
-        setAssetDetailsBySymbol((current) => ({
-          ...current,
-          [activeSymbol]: details,
-        }));
+        setAssetDetailsBySymbol((current) => {
+          const entries = new Map(Object.entries(current));
+          entries.set(activeSymbol, details);
+          retainRecentSymbols(entries, [activeSymbol]);
+          return Object.fromEntries(entries);
+        });
         if (details.quote && venue !== 'binance-spot' && !isYahooFinanceVenue(venue)) {
           setWatchlistQuotes((current) => ({ ...current, [activeSymbol]: details.quote! }));
         }
@@ -5210,6 +5239,16 @@ function ChartWorkspaceContent() {
     }
     indicatorCanvasRefs.current[paneIndex] = paneRefs;
   };
+
+  // Inline canvas refs detach and reattach on ordinary renders. Only prune after commit.
+  useLayoutEffect(() => {
+    indicatorPaneBoundsRefs.current.forEach((bounds, paneIndex) => {
+      for (const id of Object.keys(bounds)) {
+        if (!indicatorCanvasRefs.current[paneIndex]?.[id]) delete bounds[id];
+      }
+    });
+  }, [oscillatorAssignmentKey, paneCount]);
+
   const handleIndicatorPaneResizeStart = (
     paneIndex: number,
     beforeRowId: string,
@@ -6360,6 +6399,7 @@ function ChartWorkspaceContent() {
           ];
 
     const drawingProbeSegments = paintDrawingsOnSurface({
+      getTextDrawingImage: drawingImages.get,
       ctx,
       paneIndex,
       surfaceId: indicator.id,
@@ -6777,6 +6817,10 @@ function ChartWorkspaceContent() {
   useEffect(() => {
     canvasRefs.current = canvasRefs.current.slice(0, paneCount);
     indicatorCanvasRefs.current = indicatorCanvasRefs.current.slice(0, paneCount);
+    indicatorPaneBoundsRefs.current.length = paneCount;
+    for (const index of paneStreamWatchRef.current.keys()) {
+      if (index >= paneCount) paneStreamWatchRef.current.delete(index);
+    }
     indicatorPaneStackRefs.current = indicatorPaneStackRefs.current.slice(0, paneCount);
     indicatorPaneRowRefs.current = indicatorPaneRowRefs.current.slice(0, paneCount);
     chartBoundsRefs.current = Array.from(
@@ -6788,21 +6832,6 @@ function ChartWorkspaceContent() {
       (_unused, index) => paneHoverStatesRef.current[index] ?? createPaneHoverState()
     );
 
-    setChartPanes((current) => {
-      if (current.length === paneCount) return current;
-
-      if (current.length > paneCount) {
-        return current.slice(0, paneCount);
-      }
-
-      const source = current[activePaneIndex] ?? current[0] ?? createChartPaneState();
-      const next = [...current];
-      while (next.length < paneCount) {
-        next.push(cloneChartPaneState(source));
-      }
-
-      return next;
-    });
     setActivePaneIndex((current) => clamp(current, 0, Math.max(0, paneCount - 1)));
   }, [activePaneIndex, paneCount]);
 
@@ -14780,6 +14809,7 @@ function ChartWorkspaceContent() {
           });
 
     const drawingProbeSegments = paintDrawingsOnSurface({
+      getTextDrawingImage: drawingImages.get,
       ctx,
       paneIndex,
       surfaceId: null,
@@ -14977,6 +15007,7 @@ function ChartWorkspaceContent() {
         chartDirtyRef.current = false;
         countdownFrameAtRef.current = now;
         paintChartSurfaces();
+        drawingImages.finishFrame();
       }
 
       animationRef.current = requestAnimationFrame(animate);
@@ -17268,7 +17299,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
             headerPanel={headerPanel}
             toggleHeaderPanel={toggleHeaderPanel}
             selectedLayoutId={selectedLayoutId}
-            setSelectedLayoutId={setSelectedLayoutId}
+            setSelectedLayoutId={selectChartLayout}
             setHeaderPanel={setHeaderPanel}
             layoutSync={layoutSync}
             updateLayoutSync={updateLayoutSync}

@@ -62,6 +62,7 @@ class ChartImpl implements Chart {
   
   private readonly events = new EventEmitter<ChartEventPayloadMap>();
   private readonly canvas: HTMLCanvasElement;
+  private readonly mouseEvents = new AbortController();
   private readonly rendererInstance: Renderer;
   private readonly series = new Map<string, SeriesImpl<SeriesOptions>>();
   private nextSeriesId = 0;
@@ -159,6 +160,7 @@ class ChartImpl implements Chart {
   }
   
   private setupMouseEvents(): void {
+    const { signal } = this.mouseEvents;
     const interactions = this.options.interactions ?? {
       enableZoom: true,
       enablePan: true,
@@ -167,24 +169,24 @@ class ChartImpl implements Chart {
     
     // Mouse wheel for zoom
     if (interactions.enableZoom) {
-      this.canvas.addEventListener('wheel', (e) => this.handleWheel(e), { passive: false });
+      this.canvas.addEventListener('wheel', (e) => this.handleWheel(e), { passive: false, signal });
     }
     
     // Mouse down for drag start
     if (interactions.enablePan) {
-      this.canvas.addEventListener('mousedown', (e) => this.handleMouseDown(e));
-      this.canvas.addEventListener('mouseup', () => this.handleMouseUp());
-      window.addEventListener('mouseup', () => this.handleMouseUp());
+      this.canvas.addEventListener('mousedown', (e) => this.handleMouseDown(e), { signal });
+      this.canvas.addEventListener('mouseup', () => this.handleMouseUp(), { signal });
+      window.addEventListener('mouseup', () => this.handleMouseUp(), { signal });
     }
     
     // Mouse move for drag and crosshair
-    this.canvas.addEventListener('mousemove', (e) => this.handleMouseMove(e));
-    this.canvas.addEventListener('click', (e) => this.handleClick(e));
+    this.canvas.addEventListener('mousemove', (e) => this.handleMouseMove(e), { signal });
+    this.canvas.addEventListener('click', (e) => this.handleClick(e), { signal });
     
     // Mouse enter/leave for crosshair
     if (interactions.enableCrosshair) {
-      this.canvas.addEventListener('mouseenter', () => this.handleMouseEnter());
-      this.canvas.addEventListener('mouseleave', () => this.handleMouseLeave());
+      this.canvas.addEventListener('mouseenter', () => this.handleMouseEnter(), { signal });
+      this.canvas.addEventListener('mouseleave', () => this.handleMouseLeave(), { signal });
     }
   }
   
@@ -723,6 +725,8 @@ class ChartImpl implements Chart {
   }
 
   destroy(): void {
+    if (this.mouseEvents.signal.aborted) return;
+    this.mouseEvents.abort();
     if (this.animationFrame !== null) {
       cancelAnimationFrame(this.animationFrame);
     }

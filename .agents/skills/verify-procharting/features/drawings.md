@@ -97,3 +97,10 @@ below come from its recordings (AVGO 1D, 2026-09-23) and the defaults its site s
 - **Proof:** screenshots of each placement stage and the selected state beside the TradingView
   frames, in both themes (switch the theme through the saved layout and reload, not by
   editing `data-theme`).
+
+## Image deletion and undo
+
+Use the Image tool to place a PNG. Delete it, undo and confirm the bitmap paints again.
+Redo the deletion. Repeat with distinct files using DevTools `DOM.setFileInputFiles` to avoid
+retaining automation handles. Make over 100 more drawing edits to displace the undo history.
+After two garbage collections, check the heap for the deleted images and their data URLs.

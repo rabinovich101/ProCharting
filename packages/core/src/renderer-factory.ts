@@ -74,14 +74,14 @@ export class RendererFactory {
           console.warn('WebGPU not supported, falling back to WebGL2');
           return this.create('webgl2');
         }
-        return this.createWebGPUWrapper();
+        return this.createGpuRenderer(type);
         
       case 'webgl2':
         if (!Platform.isWebGL2Supported()) {
           console.warn('WebGL2 not supported, falling back to Canvas2D');
           return this.create('canvas2d');
         }
-        return this.createWebGL2Renderer();
+        return this.createGpuRenderer(type);
         
       case 'canvas2d':
         return this.createCanvas2DRenderer();
@@ -95,92 +95,49 @@ export class RendererFactory {
     return 'canvas2d';
   }
 
-  private static createWebGPUWrapper(): Renderer {
+  private static createGpuRenderer(type: 'webgpu' | 'webgl2'): Renderer {
     let renderer: Renderer | null = null;
     let initPromise: Promise<void> | null = null;
-    
-    return {
-      type: 'webgpu',
-      capabilities: {
-        maxTextureSize: 8192,
-        maxVertices: 16777216,
-        maxDrawCalls: 100000,
-        supportsComputeShaders: true,
-        supportsMultisampling: true,
-        supportsInstancing: true,
-        supportsFloat32Textures: true,
-      },
-      
-      async initialize(canvas: HTMLCanvasElement): Promise<void> {
-        if (!initPromise) {
-          initPromise = (async (): Promise<void> => {
-            const { WebGPURenderer } = await import('@procharting/webgpu');
-            const nextRenderer = new WebGPURenderer();
-            await nextRenderer.initialize(canvas);
-            renderer = nextRenderer;
-          })();
-        }
-        await initPromise;
-      },
-      
-      render(scene): void {
-        if (!renderer) {
-          return;
-        }
-        renderer.render(scene);
-      },
-      
-      resize(width: number, height: number): void {
-        renderer?.resize(width, height);
-      },
-      
-      destroy(): void {
-        renderer?.destroy();
-      },
-    };
-  }
+    let destroyed = false;
 
-  private static createWebGL2Renderer(): Renderer {
-    let renderer: Renderer | null = null;
-    let initPromise: Promise<void> | null = null;
-    
+    const initialize = async (canvas: HTMLCanvasElement): Promise<void> => {
+      const GpuRenderer = type === 'webgpu'
+        ? (await import('@procharting/webgpu')).WebGPURenderer
+        : (await import('@procharting/webgl')).WebGL2Renderer;
+      if (destroyed) return;
+
+      const instance = new GpuRenderer();
+      await instance.initialize(canvas);
+      if (destroyed) instance.destroy();
+      else renderer = instance;
+    };
+
     return {
-      type: 'webgl2',
+      type,
       capabilities: {
-        maxTextureSize: 4096,
-        maxVertices: 1048576,
-        maxDrawCalls: 10000,
-        supportsComputeShaders: false,
+        maxTextureSize: type === 'webgpu' ? 8192 : 4096,
+        maxVertices: type === 'webgpu' ? 16777216 : 1048576,
+        maxDrawCalls: type === 'webgpu' ? 100000 : 10000,
+        supportsComputeShaders: type === 'webgpu',
         supportsMultisampling: true,
         supportsInstancing: true,
         supportsFloat32Textures: true,
       },
-      
-      async initialize(canvas: HTMLCanvasElement): Promise<void> {
-        if (!initPromise) {
-          initPromise = (async (): Promise<void> => {
-            const { WebGL2Renderer } = await import('@procharting/webgl');
-            const nextRenderer = new WebGL2Renderer();
-            await nextRenderer.initialize(canvas);
-            renderer = nextRenderer;
-          })();
-        }
+      async initialize(canvas): Promise<void> {
+        if (destroyed) return;
+        initPromise ??= initialize(canvas);
         await initPromise;
       },
-      
       render(scene): void {
-        if (!renderer) {
-          return;
-        }
-        renderer.render(scene);
+        renderer?.render(scene);
       },
-      
-      resize(width: number, height: number): void {
+      resize(width, height): void {
         renderer?.resize(width, height);
       },
-      
       destroy(): void {
+        destroyed = true;
         renderer?.destroy();
+        renderer = null;
       },
     };
   }
