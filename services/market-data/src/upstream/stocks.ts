@@ -1492,9 +1492,13 @@ const findWindowDailyBasis = async (
 const markUnproven = (candles: readonly SourcedCandle[]): SourcedCandle[] =>
   candles.map((candle) => ({ ...candle, isUnproven: true, isDisputed: true }));
 
+/** SIP's first sessions, whose closes say what price Yahoo's days before them go on from. */
+const FIRST_SIP_SESSIONS = 5;
+
 /**
- * Whether SIP's days contradict Yahoo's for a stock. Yahoo's word for the days before SIP's then
- * proves nothing: BFLR's came a hundred times higher for a split that did not happen.
+ * Whether SIP contradicts the price Yahoo's days from before SIP's first one are on. Yahoo's word for
+ * them then proves nothing: BFLR's came a hundred times higher for a split that did not happen. Where
+ * both agree on SIP's first sessions it holds, whatever they disagree on later (GPUS, KUST).
  */
 export const isYahooHistoryDisputed = async (
   symbol: string,
@@ -1508,7 +1512,19 @@ export const isYahooHistoryDisputed = async (
     timeoutMs,
     signal,
   );
-  return sip.some(isTradedSession) && findTrustedDailyBasis(sip, yahoo).yahooFrom > 0;
+  const yahooCloses = new Map(yahoo.map((candle) => [candle.time, candle.close]));
+  const traded = sip.filter(isTradedSession);
+  const first = traded
+    .filter((candle) => yahooCloses.has(candle.time))
+    .slice(0, FIRST_SIP_SESSIONS);
+  const confirmed = first.filter((candle) =>
+    isSamePriceBasis(candle.close, yahooCloses.get(candle.time) ?? 0),
+  );
+  return (
+    traded.length > 0 &&
+    confirmed.length * 2 <= first.length &&
+    findTrustedDailyBasis(sip, yahoo).yahooFrom > 0
+  );
 };
 
 /** A window's settled SIP daily rows after the basis check and the extreme check. */

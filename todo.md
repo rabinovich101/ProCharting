@@ -24342,7 +24342,11 @@ Found while checking #832 on the live site; part of the same "Fix the repair".
   one: Open items.
 - [x] Tests, 54 breaks of the new code, a replay over 651 real stocks, the real worker on real rows.
 - [x] Docs, runbook, README, verify map.
-- [ ] Merge, deploy, read production.
+- [x] Merge, deploy, read production (2026-12-23, live since 09:06Z). Weeks and months off their days
+  went to none for PASG and MSGS (311 weeks each), RYET 87, AEMD 24 and 6 months, HKIT 40 months, VIVS
+  8 and 3, AIFC 15, JOB 2 and OPTT 1. FIEE's and BSFC's right ones stayed. The comparison of every
+  repaired stock with Yahoo and TradingView also found two the repair had made wrong: SKYD and BFLR,
+  the next entry.
 
 ## Review
 - **Code.** Per week or month: the stored SIP bar, the lake's days, the providers' days of today. If the
@@ -24379,3 +24383,40 @@ Found while checking #832 on the live site; part of the same "Fix the repair".
   - Months where the price fell by more than half in the month of the split (MOBX, AXG, GDHG).
 - [ ] Weeks the providers contradict each other on do not move with the next real split (FIEE 150, BSFC
   214), or with a small one (DVLT 5 weeks, COSM 45 months at 5:4).
+
+# SKYD and BFLR: prices the repair made wrong (2026-12-23)
+
+## Ask
+"Fix both stocks", in answer to: fix the rule in a new pull request and restore the correct prices for
+SKYD and BFLR.
+
+## Findings
+- **SKYD: smooth prices are no proof of a spin-off.** It fell from 9.27 to 7.06 on 2026-10-14. Alpaca has
+  a spin-off of 2.20 on that day and took 7.07 / 9.27 off every price before it, so its prices run on
+  where Yahoo's fall. The rule believed the smoother provider and rewrote 298 days, 61 weeks and 13
+  months 24% too low. TradingView closes at 9.08 on 2026-10-13 (its own factor is 0.979). APTV looks the
+  same in the prices, and there TradingView agrees with Alpaca: the prices cannot tell the two apart.
+- **BFLR: nothing checked the days only Yahoo has.** Yahoo recorded a 1:100 split on 2026-12-18 that did
+  not happen. Alpaca's days contradict it, but they start on 2021-12-28, and Yahoo's rows from before were
+  written as served: 1,110 days, 231 weeks and 53 months a hundred times too high.
+- **The writer asks again.** A fix in the provider check alone would not have held: the upsert judges an
+  unproven price by the stored series with the same rule, and would have taken SKYD's again.
+- **My statement that nothing was damaged was wrong.** It compared with a copy of the rows taken 3.5 hours
+  after the first repair went live.
+
+## Checklist
+- [x] `sip-basis.ts`: a spin-off sized factor only Alpaca applied proves nothing.
+- [x] `db.ts`: contested prices do not lower a stored one by such a factor; a stock's Yahoo days stay out
+  where only they would jump by a split's factor; Yahoo's weeks and months do not leave the lake's days.
+- [x] The probe reports a Yahoo-only day as disputed where Alpaca contradicts Yahoo's later days.
+- [x] Tests that fail on the previous build, staged faults on 85 stocks, a replay over 637, the restored
+  rows of both stocks through every walk.
+- [x] Docs, runbook, verify map, restore script.
+- [ ] Independent review.
+- [ ] Merge, deploy, restore both stocks, read production.
+
+## Open items
+- [ ] METC is stored at Alpaca's prices, 25% below TradingView's before 2023-06-22: the same disagreement
+  as SKYD's. AMC (2022-08-22) is not checked against TradingView.
+- [ ] A real spin-off only Alpaca knows (APTV's kind, about 1 in 15 of such events since 2020) keeps the
+  old price before it and reads as disputed until Yahoo follows.

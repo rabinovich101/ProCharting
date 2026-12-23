@@ -376,6 +376,10 @@ const findHeldBackCandles = (
   );
 };
 
+/** Whether a provider on record serves a stored row. A `legacy` one none has served since is no witness. */
+const hasKnownSource = ({ sourceProvider }: SourcedCandle): boolean =>
+  sourceProvider === 'yahoo' || sourceProvider === 'alpaca_sip';
+
 /**
  * The Yahoo days of a batch that would break a stored series that runs on smoothly without them.
  *
@@ -396,9 +400,10 @@ const findBreakingYahooDays = (
       sourceProvider !== 'yahoo' || storedByTime.get(time)?.sourceProvider !== 'alpaca_sip',
   );
   const writtenTimes = new Set(written.map(({ time }) => time));
+  const witnesses = stored.filter(hasKnownSource);
   const { sipFrom: writtenFrom, yahooFrom: storedFrom } = findTrustedDailyBasis(
-    [...written, ...stored.filter((row) => !writtenTimes.has(row.time))],
-    stored,
+    [...written, ...witnesses.filter((row) => !writtenTimes.has(row.time))],
+    witnesses,
     true,
   );
   // Without a newer stored day, or where the step to it is not clear, Yahoo's word stands.
@@ -501,11 +506,9 @@ const selectHeldBackPeriods = async (
   const judgedByDays = candles.filter((candle) =>
     candle.isUnproven ? !candle.isDisputed : isRestated(byPeriod(candle)),
   );
-  const days = new Map<number, Pick<Candle, 'open' | 'close'>>();
-  for (const { time, open, close } of judgedByDays.length > 0
-    ? await selectStored('1d', judgedByDays)
-    : []) {
-    days.set(time, { open: days.get(time)?.open ?? open, close });
+  const days = new Map<number, SourcedCandle>();
+  for (const day of judgedByDays.length > 0 ? await selectStored('1d', judgedByDays) : []) {
+    days.set(day.time, { ...(days.get(day.time) ?? day), close: day.close });
   }
   return candles.filter((candle) => {
     const bar = byPeriod(candle);
@@ -522,6 +525,7 @@ const selectHeldBackPeriods = async (
     return (
       isRestated(bar) &&
       day !== undefined &&
+      hasKnownSource(day) &&
       storedBar !== undefined &&
       isSamePriceBasis(storedBar.open, day.open) &&
       !isSamePriceBasis(bar.open, day.open)

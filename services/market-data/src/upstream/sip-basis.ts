@@ -18,10 +18,11 @@ import type { Candle } from '../types.ts';
  * provider applied. Over the 736 splits and spin-offs Yahoo lists since 2010 for 1,700 stocks, the
  * market's move that day would have done so once (AVZO, a 69% fall).
  *
- * A spin-off only Alpaca applied is not judged this way. A split's factor is fixed beforehand. A
- * spin-off's is worked out from market prices of the day, so Alpaca's prices run on smoothly whether
- * its factor is right (APTV 2026-04-01, 0.847) or not (SKYD 2026-10-14: 0.763, where TradingView has
- * 0.979 and a real fall). Of the four checked against TradingView, APTV's alone was right.
+ * A spin-off only Alpaca applied is not judged this way: one factor under 2:1 on every older price. A
+ * split's factor is fixed beforehand. A spin-off's is worked out from market prices of the day, so
+ * Alpaca's prices run on smoothly whether it is right (APTV 2026-04-01, 0.847) or not (SKYD
+ * 2026-10-14: 0.763, where TradingView has 0.979 and a real fall). Of the four checked against
+ * TradingView, APTV's alone was right.
  */
 
 /**
@@ -40,6 +41,9 @@ const CLEAR_MOVE_RATIO = 2;
 
 /** The smallest factor taken for a split's: 2:1, less the rounding. */
 const SPLIT_FACTOR = Math.log(2) - BASIS_TOLERANCE;
+
+/** Sessions before a changeover that show whether the older prices are one factor apart. */
+const FACTOR_SESSIONS = 10;
 
 /** A session later than any: a provider trusted from here on is not trusted at all. */
 const NEVER = Number.MAX_SAFE_INTEGER;
@@ -63,6 +67,24 @@ export const isSplitFactor = (factor: number): boolean => Math.abs(factor) >= SP
  */
 export const isSpinOffFactor = (factor: number): boolean =>
   factor < -BASIS_TOLERANCE && !isSplitFactor(factor);
+
+/** A session both providers hold, and the distance of SIP's close from Yahoo's (natural log). */
+interface SharedSession extends Pick<Candle, 'time' | 'open' | 'close'> {
+  offset: number;
+}
+
+/**
+ * Whether the older sessions are one factor apart, as an adjustment leaves them: four of five within
+ * half a percent and half a cent of it. The prices of another company under the same ticker drift
+ * (SW before 2024-07-08 and SAFE before 2023-03-31, where Yahoo has them).
+ */
+const isOneFactorApart = (sessions: readonly SharedSession[], factor: number): boolean => {
+  const onFactor = sessions.filter(({ close, offset }) => {
+    const yahooClose = close / Math.exp(offset);
+    return Math.abs(close / Math.exp(factor) - yahooClose) <= 0.005 * yahooClose + 0.005;
+  });
+  return onFactor.length * 5 >= sessions.length * 4;
+};
 
 /**
  * Whether a session traded. One that did not repeats an older price and shows no move. Alpaca's
@@ -115,7 +137,7 @@ export const findTrustedDailyBasis = (
   isSpinOffProven = false,
 ): TrustedDailyBasis => {
   const yahooCloses = new Map(yahooCandles.map((candle) => [candle.time, candle.close]));
-  const sessions = sipCandles
+  const sessions: SharedSession[] = sipCandles
     .flatMap((candle) => {
       const { time, open, close } = candle;
       const yahooClose = yahooCloses.get(time) ?? 0;
@@ -158,7 +180,12 @@ export const findTrustedDailyBasis = (
     const sipMove = newer ? Math.log(newer.open / run[0].close) : 0;
     // The same market move on Yahoo's prices: its distance to SIP changes across the changeover.
     const yahooMove = sipMove + factor;
-    const isSipSpinOff = !isSpinOffProven && !isShortRun && isSpinOffFactor(factor);
+    const olderStart = sessions.indexOf(run[0]);
+    const isSipSpinOff =
+      !isSpinOffProven &&
+      !isShortRun &&
+      isSpinOffFactor(factor) &&
+      isOneFactorApart(sessions.slice(olderStart, olderStart + FACTOR_SESSIONS), olderBasis);
     const isSipSmoother =
       newer !== null &&
       !isSipSpinOff &&

@@ -510,7 +510,7 @@ select symbol, kind, last_seen_at, details->>'factor' as factor,
   compare the closes with TradingView; neither may be (COSM before 2025-10-20: SIP 20x too high, Yahoo
   20x too low). A spin-off only Alpaca applied is always disputed (SKYD, where Alpaca is wrong; APTV,
   where it is right). Where both closes of a session are Yahoo's, only Yahoo serves it and has restated
-  it, and Alpaca contradicts Yahoo's later days (BFLR, 100 times higher for a split that did not happen).
+  it, and Alpaca contradicts Yahoo on its first days (BFLR, 100 times higher for a split that did not happen).
 - **`stored_basis_unrepaired`:** decide which case it is from `details.sessions`.
   1. One factor on every session (`factor: constant`, say 0.125 on both): a split the walk could
      not finish. Read the daily walk

@@ -328,13 +328,18 @@ FRGT it applied the October 2026 splits to 2026 only.
     midnight UTC when Yahoo drops that day: Alpaca restates a stock the evening before a split, that
     session included, whether the split is real or not. Nor are several of Yahoo's: it has followed
     IDWM over the counter since 2023, always continues itself, and its older rows are 100 times off.
-  - *A spin-off only SIP applied* is not judged by the prices: SIP's older prices lower than Yahoo's by
-    less than a split's factor (2:1, less the 9%). Alpaca works a spin-off's factor out from market
-    prices of the day, so its prices run on smoothly whether the factor is right or not. SKYD fell from
-    9.27 to 7.06 on 2026-10-14 and Alpaca took 7.07 / 9.27 off every price before it, where TradingView
-    has a factor of 0.979 and the fall. TradingView agrees with SIP on APTV (2026-04-01) and not on SKYD,
-    METC (2023-06-22) or ENVX. Neither provider is trusted then. A split's factor is fixed beforehand, so
+  - *A spin-off only SIP applied* is not judged by the prices: SIP's older prices lower than Yahoo's by one
+    factor under a split's (2:1, less the 9%). Alpaca works a spin-off's factor out from market prices of
+    the day, so its prices run on smoothly whether the factor is right or not. SKYD fell from 9.27 to
+    7.06 on 2026-10-14 and Alpaca took 7.07 / 9.27 off every price before it, where TradingView has a
+    factor of 0.979 and the fall. TradingView agrees with SIP on APTV (2026-04-01) and not on SKYD, METC
+    (2023-06-22) or ENVX. Neither provider is trusted then. A split's factor is fixed beforehand, so
     there smooth prices are evidence. One or two sessions where the rows end are judged as before.
+  - *One factor* means that four of five closes, over up to ten sessions before the changeover, are
+    within 0.5% and half a cent of it. All ten were for the nine such adjustments in the sample, and at
+    most six where Yahoo has another company's prices (SW before 2024-07-08, SAFE before 2023-03-31) or
+    whole cents multiplied by later reverse splits (KUST, GPUS). There TradingView agrees with SIP, and
+    the smoother provider stays the right one.
   - *A gap.* The provider judged smoother must not itself jump by half the factor between two of its
     own trades inside the gap. AOMC left Alpaca for 814 days and fell 90%, so over the whole gap
     Yahoo, which lacks its 1:25 split, seemed to move less; its own rows jump 23x inside.
@@ -976,7 +981,7 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
     theirs, the probe opens `stored_basis_disputed` with the stored, SIP and Yahoo closes and restarts
     nothing. A stored price that is neither's is a mismatch, whoever is right: a later split moved both.
     A session only Yahoo serves is disputed where the stored price is off Yahoo's and SIP contradicts
-    Yahoo's later days (`isYahooHistoryDisputed`, asked only then: two requests).
+    Yahoo on SIP's first days (`isYahooHistoryDisputed`, asked only then: two requests).
     The two fresh sessions keep a disputed stock's later splits visible. A stored price SIP agrees with
     and Yahoo has no row for is not reported.
   - **Limit.** A session the restarted daily walk has passed and left off, or not reached within

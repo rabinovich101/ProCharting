@@ -153,6 +153,36 @@ test('a spin-off only SIP applied proves nothing, whether it was real or not (SK
   assert.equal(findTrustedDailyBasis(candles('sip'), candles('yahoo'), true).sipFrom, 0);
 });
 
+test('prices that are not one factor apart are no spin-off: the smoother provider is right (KUST)', () => {
+  // Later reverse splits multiplied Yahoo's whole cents, so it repeats 9000 while the stock moves. SW
+  // and SAFE, where Yahoo has another company's prices, drift the same way.
+  const kust: SessionRow[] = [
+    ['2025-04-16', 8070, 7920, 9000, 9000],
+    ['2025-04-17', 8100, 7530, 9000, 9000],
+    ['2025-04-21', 7620, 7830, 9000, 9000],
+    ['2025-04-22', 8160, 8640, 9000, 9000],
+    ['2025-04-23', 8940, 8700, 9000, 9000],
+  ];
+  assert.deepEqual(judge(kust).trusted, { sipFrom: 0, yahooFrom: at('2025-04-22') });
+  // One bad close among the ten days before does not hide a spin-off (SKYD).
+  const days = Array.from({ length: 10 }, (_, index): SessionRow => {
+    const close = 9 + (index % 3) / 10;
+    const date = `2026-09-${String(28 + index).padStart(2, '0')}`;
+    const yahooClose = index === 4 ? close * 1.3 : close;
+    return [
+      index < 3 ? date : `2026-10-${String(index - 2).padStart(2, '0')}`,
+      close * 0.7627,
+      close * 0.7627,
+      yahooClose,
+    ];
+  });
+  const after: SessionRow[] = [
+    ['2026-10-14', 7.6, 7.06, 7.06],
+    ['2026-10-15', 7.06, 7.26, 7.26],
+  ];
+  assert.equal(judge([...days, ...after]).trusted.sipFrom, at('2026-10-14'));
+});
+
 test('a spin-off only Yahoo applied, and a 2:1 split only SIP did, are judged by the prices (DSX)', () => {
   // DSX did not fall when Yahoo lowered its older prices for a spin-off.
   assert.deepEqual(

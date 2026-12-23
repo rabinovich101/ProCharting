@@ -542,6 +542,24 @@ test("SIP's days say whether Yahoo's word holds for the days before them", async
   // CAN: Yahoo is weeks late with a real split. FGL: SIP is the one that is wrong.
   assert.equal(await ask(CAN), true);
   assert.equal(await ask(FGL), false);
+  // KUST: both agree on SIP's first days. Yahoo's whole cents, multiplied by later reverse splits, are
+  // off for a while after them.
+  const bar = (price: number): Ohlcv => [price, price * 1.02, price * 0.98, price, 1000];
+  const closes: [date: string, sip: number, yahoo: number][] = [
+    ['2026-11-02', 8.1, 8.1],
+    ['2026-11-03', 7.9, 7.9],
+    ['2026-11-04', 8, 8],
+    ['2026-11-05', 8.2, 8.2],
+    ['2026-11-06', 8.1, 8.1],
+    ['2026-11-09', 7.9, 9],
+    ['2026-11-10', 7.6, 9],
+    ['2026-11-11', 7.8, 9],
+    ['2026-11-12', 8.2, 8.2],
+    ['2026-11-13', 8.3, 8.3],
+  ];
+  const kust = closes.map(([date, sip, yahoo]): SessionRow => [date, bar(sip), bar(yahoo)]);
+  assert.equal(await ask(kust), false);
+  assert.equal(await ask(kust.slice(5)), true);
   // SIP does not hold the stock, or repeats a price it did not trade at.
   assert.equal(await ask(FGL.map(([date, , yahoo]): SessionRow => [date, null, yahoo])), false);
   assert.equal(await ask(bflr.slice(3)), false);

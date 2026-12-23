@@ -655,6 +655,12 @@ test("Yahoo's days from before SIP's stay as stored where only the new ones woul
   assert.deepEqual(await write([...older.map(yahoo), ...rise], spinOff), times(older));
   // Yahoo withdraws the split: its right prices replace the stored wrong ones.
   assert.deepEqual(await write([...restated, ...newer.map(sip)], older.map(yahoo)), times(older));
+  // Rows from before providers were recorded, which none has served since, are no witness (GPUS).
+  const legacy = (row: Candle): SourcedCandle => ({ ...row, sourceProvider: 'legacy' });
+  assert.deepEqual(
+    await write([...older.map(yahoo), ...newer.map(legacy)], restated),
+    times(older),
+  );
   // Nothing newer is stored: Yahoo's word stands, as it does for a stock's first days in the lake.
   assert.deepEqual(await write(older.map(yahoo), restated), times(older));
   assert.deepEqual(await write([], restated), times(older));
@@ -748,7 +754,7 @@ test("Yahoo's weeks and months do not leave the lake's days (BFLR)", async () =>
   const write = async (
     stored: readonly Candle[],
     incoming: readonly Candle[],
-    lakeDays: readonly Candle[] = days,
+    lakeDays: readonly Candle[] = days.map(yahoo),
   ) => {
     const { db, written } = storedLake(stored, lakeDays);
     await upsertCandlesDetailed(db, 'stocks', 'BFLR', '1w', incoming.map(yahoo));
@@ -762,11 +768,14 @@ test("Yahoo's weeks and months do not leave the lake's days (BFLR)", async () =>
     await write(
       weeks,
       restated,
-      days.map((row) => scaled(row, 100)),
+      days.map((row) => yahoo(scaled(row, 100))),
     ),
     times,
   );
   assert.deepEqual(await write(weeks, restated, []), times);
+  // Nor do days no provider has served since say anything.
+  const legacy = days.map((row): SourcedCandle => ({ ...row, sourceProvider: 'legacy' }));
+  assert.deepEqual(await write(weeks, restated, legacy), times);
   // The stored weeks are off the days themselves, and Yahoo's are right.
   assert.deepEqual(await write(restated, weeks), times);
   assert.deepEqual(
