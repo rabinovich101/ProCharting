@@ -265,17 +265,38 @@ export const hasInlineTextEditor = (kind: DrawingToolId) =>
 export const CONTENT_IMAGE_MAX_DIMENSION = 1024;
 export const CONTENT_IMAGE_MAX_PLACED_WIDTH = 240;
 export const CONTENT_IMAGE_MAX_DATA_URL_LENGTH = 2_400_000;
-const textDrawingImageCache = new Map<string, HTMLImageElement>();
-export const getTextDrawingImage = (src: string): HTMLImageElement | null => {
-  if (typeof document === 'undefined') return null;
-  let image = textDrawingImageCache.get(src);
-  if (!image) {
-    image = document.createElement('img');
-    image.src = src;
-    textDrawingImageCache.set(src, image);
+
+// All panes share a frame. Drop a bitmap only after every surface has painted.
+export function createDrawingImageCache(dirty: { current: boolean }) {
+  const images = new Map<string, HTMLImageElement>();
+  const painted = new Set<string>();
+
+  function get(src: string): HTMLImageElement | null {
+    painted.add(src);
+    let image = images.get(src);
+    if (!image) {
+      image = document.createElement('img');
+      image.onload = () => {
+        dirty.current = true;
+      };
+      image.src = src;
+      images.set(src, image);
+    }
+    return image.complete && image.naturalWidth > 0 ? image : null;
   }
-  return image.complete && image.naturalWidth > 0 ? image : null;
-};
+
+  function finishFrame() {
+    for (const [src, image] of images) {
+      if (painted.has(src)) continue;
+      image.onload = null;
+      images.delete(src);
+    }
+    painted.clear();
+  }
+
+  return { get, finishFrame };
+}
+
 // These tools drop straight into inline text editing once placed (TradingView behavior).
 export const isInlineEditTextDrawingTool = (kind: DrawingToolId) =>
   kind === 'text' || kind === 'callout' || kind === 'comment' || kind === 'signpost' || kind === 'pin';

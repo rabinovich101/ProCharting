@@ -389,7 +389,9 @@ e2e `chart-earnings.spec.ts`.
   whose scan or quote document is still `pending`, is asked again after 10, 30 and 90 s (or the
   route's longer Retry-After); every symbol is refreshed hourly with `If-None-Match`. A 401 is asked
   once more with a refreshed session, as the view does; refused again, the markers already shown
-  stay until the hourly refresh. A fund's answer and `unavailable` are not asked again that session.
+  stay until the hourly refresh. The account cache keeps 32 recent symbols,
+  including all requested stock panes. Funds and unavailable symbols stay settled until eviction.
+  Revisiting an evicted symbol fetches it again. Switching accounts or signing out clears markers.
   429 and 503 show no new markers and no error. It does not run the view's poll ladder.
 - **Model.** `lib/chart-earnings.ts` (pure): reported quarters are the quote document's report dates
   (TradingView keeps eight) joined by label with the scan document's `earnings` and `revenues`; the

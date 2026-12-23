@@ -158,6 +158,19 @@ account and mocks candles, saved layouts, quotes, and live transports.
 - **Proof:** compare the requested symbol, rendered selection, URL, and post-restore state.
   Inspect failed requests and Console errors; record intentionally injected failures.
 
+## Memory after chart changes
+
+Use a local production build with mocked feeds and an isolated Chromium context for each case.
+Take DevTools heap snapshots after two garbage collections. Check retaining paths as well as heap size.
+
+- Load 10,000 daily candles. Switch from one chart to eight and back to one, then toggle
+  the watchlist. Only the open pane should retain a 10,000-candle array.
+- Add and remove RSI repeatedly. Removed instance IDs should disappear from indicator
+  bounds and settings button refs. Verify the next RSI still responds to pointer input.
+- Cycle through 200 distinct stock fixtures with earnings. Each current details and earnings
+  cache should contain at most 32 symbols. Keep another stock pane open to check that its
+  markers persist. Revisit the oldest inactive stock and check for a new request.
+
 ## Session volume profile
 
 `tests/e2e/session-volume-profile.spec.ts` is the only spec in the suite that switches chart

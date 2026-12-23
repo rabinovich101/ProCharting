@@ -42,6 +42,11 @@ and the app's `../../../packages/...` imports all assume that depth.
   resolves to `canvas2d`, the only complete renderer; WebGPU and WebGL run only when requested,
   fall back webgpu → webgl2 → canvas2d when unsupported, and are hidden from the render loop
   until `initialize(canvas)` resolves.
+- `chart.destroy()` removes canvas and window input listeners. GPU renderers that finish
+  initialization after destruction release their resources immediately.
+- `WorkerPool.terminate()` rejects active and queued requests. A failed worker leaves the
+  pool and rejects its task. When no worker remains, the queue closes. The worker factory
+  revokes each script URL immediately after construction.
 - Gotcha: `createPlotArea` in `renderer-factory.ts` repeats the compaction rules of
   `createCssGridLayout` (`grid-layout.ts`) in device pixels; change both together. Grid defaults
   follow a TradingView "grid3" measurement whose file is not in the repository.
