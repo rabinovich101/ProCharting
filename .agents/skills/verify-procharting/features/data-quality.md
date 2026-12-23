@@ -428,6 +428,36 @@ a pass that takes one stock every 5 minutes.
 - **Expected to remain:** LMT's and VSH's `legacy` bars, 10 to 14% below their days in the oldest years; Yahoo
   bars beside Alpaca's repeated prices after a stock has left its exchange (AATC, TAIT).
 
+## Early closes
+
+Yahoo ends every intraday chart of a US stock's short day with a row keyed at the close, 13:00 New York.
+`omitYahooEarlyCloseRows` (`services/market-data/src/upstream/stocks.ts`) drops it from the regular series.
+Short days: the day after Thanksgiving, and July 3 and December 24 when they fall Monday to Thursday.
+
+- **Run:** `rtk proxy node --experimental-strip-types --test services/market-data/tests/early-close.test.mts services/market-data/tests/extended-hours.test.mts services/market-data/tests/stocks-upstream.test.mts`.
+  `tests/fixtures/yahoo-early-close-2026-11-27.json` holds Yahoo's answers of 2026-12-23 with their metadata:
+  the four shapes of the row (flat or with a range, with or without volume), a 60m chart with the short day
+  between two full ones, a summer day (17:00Z), GC=F and `^GSPC`, which keep theirs. Also covered: all eight
+  intervals two minutes and an hour after the close beside SIP, `4h` to `12h` from Yahoo alone, a full day,
+  weeks and months read that evening, and extended hours, which keep the 13:00 bar. A test chart without
+  `instrumentType` or `tradingPeriods` tests nothing: the rule leaves it alone.
+- **Local end to end.** Two lakes on two databases, the build before and this one, both with a preload that
+  answers Yahoo from saved charts and Alpaca from their regular rows, and refuses any other host. A
+  throwaway signed-in spec (`MARKET_DATA_URL` on the lake, `/api/stocks` real, the other routes mocked) opens
+  `/?symbol=STOCK:AAPL` on `30m` and `1h`, pans to 2026-11-27 and reads the rows of that day. Start the app
+  anew for each lake: its snapshot cache answers for the other one otherwise. With the preload's clock at
+  13:05 and 13:40 that day, `refreshTail=true` reads show the minutes before and after SIP settles it.
+  - Measured 2026-12-23: `30m` ends with 13:00 at 358.75 and volume 0 before, and with 12:30 at 358.70 after;
+    `1h` the same.
+- **Script** `docs/runbooks/2026-12-23-early-close-bars-quarantine.sql`: run it with `psql` against a local
+  Postgres with the migrations, production's rows and rows it must leave (a full day, 005935.KS on the
+  Friday after a short Thursday, extended hours, `^GSPC`, GC=F, the September `4h` bars at 16:00). Check the
+  dry run, the apply, a second run, the undo, and that a SIP bar after 13:00 stops it.
+- **Production, after a short day** (read-only, outside market hours): for each of the eight intervals
+  `select count(*) from public.market_candles where venue = 'stocks' and interval = '30m' and time =
+  1798135200000` (2026-12-24 13:00 New York) reads 0. Yahoo's `AAPL` 60m and 5m answers at 12:45, 13:02 and
+  13:20 New York show what nobody has seen yet: the row in the first minutes after the close.
+
 ## Nightly daily sweep and scanner freshness
 
 The `Maintain Daily Market Data` workflow is the only writer of the settled daily bar for stocks

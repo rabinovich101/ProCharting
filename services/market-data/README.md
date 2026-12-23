@@ -117,6 +117,8 @@ writes mark the earliest changed `stocks`/`1d` time in `market_series_revisions.
   09:30 New York, then 4h/8h/12h retain the existing Yahoo-compatible UTC-floor
   keys. Daily Alpaca midnight labels normalize to the 09:30 session key. A
   partial final bucket is not eligible until 15 minutes after its actual close.
+  Yahoo's rows of a US stock end at the close its chart declares: the one Yahoo
+  lists at an early close is dropped whatever its shape.
 - One token-owned PostgreSQL lease serializes each series/ten-second bucket, and
   one live operation timeout is clamped to at most eight seconds. A bounded
   process-local map shares only concurrent promises and deletes them on
@@ -388,6 +390,8 @@ close. It checks only `stocks` rows at `1m`, `5m`, `15m`, `30m`, and `1h` for sy
 whose directory exchange is NASDAQ, NYSE, AMEX, ARCA, NYSEARCA, BATS, or CBOE.
 Session-open and in-session rows, other providers, and unverified exchanges are preserved.
 The calendar accounts for early closes and DST; a missing session is not deletion proof.
+A bar at an early close that has a range or a volume is not such an observation:
+`docs/runbooks/2026-12-23-early-close-bars-quarantine.sql` takes those out.
 
 `DATABASE_URL` and the existing Alpaca credential pair are required. Run a dry-run first;
 `--symbols` is optional. Every audit path must be new:
