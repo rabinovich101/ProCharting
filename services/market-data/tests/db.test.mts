@@ -597,8 +597,19 @@ test('a spin-off only Alpaca applied never lowers a stored price Yahoo contradic
     ).length,
     right.length + split.length,
   );
-  // Where Yahoo has cut the stock's history it contradicts nothing: a spin-off both applied to the
-  // days it still has moves the older ones too.
+  // Yahoo cuts the stock's history after the fall and contradicts nothing any more: Alpaca's word is
+  // still the only one.
+  const alone = right.map((row) => unprovenSip(scaled(row, 0.762685)));
+  assert.deepEqual(await write(lake, [...alone, ...proven]), times(after));
+  assert.deepEqual(await write(lake, [...alone, ...after.map(unprovenSip)]), times(after));
+  // A spin-off both applied to the days Yahoo still has moves the older ones too, in this window of
+  // the walk and in the next.
+  const witnessed = right.map((row, index): SourcedCandle => {
+    const sip = scaled(row, 0.85);
+    return index < 3 ? unprovenSip(sip) : { ...sip, sourceProvider: 'alpaca_sip' };
+  });
+  const newest: SourcedCandle = { ...day('2026-10-14', 7.95, 7.9), sourceProvider: 'alpaca_sip' };
+  assert.equal((await write([...right, newest], [...witnessed, newest])).length, 6);
   const newer = right.slice(3).map((row) => scaled(row, 0.85));
   assert.equal(
     (

@@ -339,9 +339,11 @@ export interface CandleUpsertResult {
  * continues itself whether the split is real or not. Where the stored days disagree, it waits until
  * it is proven, or until another session follows it on a stock Yahoo says nothing about.
  *
- * A price Yahoo contradicts replaces a stored one after a split, never after a spin-off: Alpaca's
- * prices run on smoothly past any spin-off it applies (upstream/sip-basis.ts). Every older one of
- * the batch stays out with it.
+ * A step the size of a spin-off's proves nothing by itself, because Alpaca's prices run on smoothly
+ * past any spin-off it applies (upstream/sip-basis.ts). Yahoo is the witness: no price it contradicts
+ * is lowered so, nor the first one to change below days that do not, where Yahoo has cut the stock's
+ * history (SKYD's, had it left its exchange). Every older one of the batch stays out with it. After a
+ * real spin-off the first ones to change are days Yahoo still has, and proven.
  */
 const findHeldBackCandles = (
   candles: readonly SourcedCandle[],
@@ -363,12 +365,21 @@ const findHeldBackCandles = (
     [...stored.filter((row) => row.time !== moved[0]?.time), ...moved],
     true,
   );
-  const spinOffTimes = candles.flatMap(({ time, close, isDisputed }) =>
-    isDisputed && isSpinOffFactor(Math.log(close / (storedCloses.get(time) ?? close)))
-      ? [time]
-      : [],
+  const factorOf = ({ time, close }: Candle): number =>
+    Math.log(close / (storedCloses.get(time) ?? close));
+  const newestChanged = traded.find(
+    ({ time, close }) => !isSamePriceBasis(storedCloses.get(time) ?? close, close),
   );
-  const lastSpinOffTime = Math.max(0, ...spinOffTimes);
+  const isUnwitnessed = (candle: SourcedCandle): boolean =>
+    candle.isDisputed === true || (candle === newestChanged && candle !== traded[0]);
+  const lastSpinOffTime = Math.max(
+    0,
+    ...candles
+      .filter(
+        (candle) => candle.isUnproven && isSpinOffFactor(factorOf(candle)) && isUnwitnessed(candle),
+      )
+      .map(({ time }) => time),
+  );
   return candles.filter(
     ({ time, close, isUnproven }) =>
       isUnproven &&
