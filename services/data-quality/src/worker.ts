@@ -29,6 +29,7 @@ import {
   intradayLevelIssueKey,
   planLevelWindows,
   selectIntradayStocks,
+  type OffLevelSeries,
 } from './intraday-level.ts';
 import { auditLakeConsistency, type SipDailySession } from './lake-consistency.ts';
 import { errorCategory, errorCode, errorMessage, logQualityEvent } from './logger.ts';
@@ -120,6 +121,12 @@ const FETCH_WINDOW_PRUNE_LIMIT = 50_000;
  * symbol can bring dozens of sessions in one batch.
  */
 const SIP_REVERIFY_SPACING_MS = 5_000;
+
+/**
+ * Tries of one window of the intraday level pass. An audit steps back when another writer moves its
+ * series meanwhile, and a chart stores the running bar of the same one every ten seconds.
+ */
+const LEVEL_WINDOW_ATTEMPTS = 3;
 
 /**
  * How soon a charted stock is probed again after a dispute or a failed probe. Most disputes are
@@ -545,27 +552,42 @@ export class QualityWorker {
     return delay(this.config.intradayLevelSpacingMs, undefined, { signal });
   }
 
+  private async auditLevelWindow(
+    { venue, symbol, interval }: OffLevelSeries,
+    window: { start: number; end: number },
+  ): Promise<AuditOutcome> {
+    for (let attempt = 1; ; attempt += 1) {
+      const outcome = await this.audits.candles(
+        this.db,
+        { venue, symbol, interval, mode: 'history', cursor: null },
+        {
+          now: Date.now(),
+          timeoutMs: this.config.fetchTimeoutMs,
+          signal: this.controller.signal,
+          window,
+        },
+      );
+      await this.waitForLevelSpacing();
+      const isOvertaken = outcome.details.reason === 'concurrent-change';
+      if (!isOvertaken || attempt === LEVEL_WINDOW_ATTEMPTS) return outcome;
+    }
+  }
+
   /** Audits a stock's off stretches again and reports the ones that stay off. */
   private async settleIntradayLevel(symbol: string): Promise<void> {
     const found = await findOffLevelSeries(this.db, symbol);
     let repairedWindows = 0;
+    const stopped: string[] = [];
     for (const series of found) {
-      const { venue, interval } = series;
       for (const window of planLevelWindows(series, Date.now())) {
-        const outcome = await this.audits.candles(
-          this.db,
-          { venue, symbol, interval, mode: 'history', cursor: null },
-          {
-            now: Date.now(),
-            timeoutMs: this.config.fetchTimeoutMs,
-            signal: this.controller.signal,
-            window,
-          },
-        );
-        await this.waitForLevelSpacing();
+        const { status, details } = await this.auditLevelWindow(series, window);
         // Bars that are right already, beside days left behind, or no answer: the same holds for the
         // older windows, and the next pass asks again.
-        if (outcome.status !== 'repaired') break;
+        if (status !== 'repaired') {
+          const reason = typeof details.reason === 'string' ? `:${details.reason}` : '';
+          stopped.push(`${series.venue}:${series.interval}:${status}${reason}`);
+          break;
+        }
         repairedWindows += 1;
       }
     }
@@ -582,6 +604,7 @@ export class QualityWorker {
       symbol,
       found: describe(found),
       repairedWindows,
+      stopped,
       remaining: describe(remaining),
     });
   }

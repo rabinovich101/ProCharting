@@ -554,9 +554,9 @@ select symbol, last_seen_at, details->'series' as series
 
 - **The same symbol has an open `stored_basis_*` issue:** the days are being moved, or are contested. The
   bars match after the days do. Nothing to do.
-- **None, and it stays for days:** read the worker log for `intraday_level` and the `candle_audit` lines of
-  the series. A window that ends `unavailable` or `unresolved` stops the series until the next pass. Alpaca
-  may no longer serve the stock's bars, and then nothing moves them.
+- **None, and it stays for days:** read the worker log for `intraday_level`. `stopped` names the outcome that
+  ended each series until the next pass: `healthy` (the audit finds the bars right, so look at the days),
+  `unavailable` or `unresolved`. Alpaca may no longer serve the stock's bars, and then nothing moves them.
 - **Compare with TradingView by hand** before changing anything: the issue shows the day's close and the
   last bar's for the newest session.
 - **A bar is missing after a split:** it can be one no provider served on the new price. It is kept:

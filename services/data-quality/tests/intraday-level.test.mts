@@ -110,14 +110,14 @@ test('the issue names every series that is still off, with both closes of its ne
   });
 });
 
-const outcome = (status: AuditOutcome['status']): AuditOutcome => ({
+const outcome = (status: AuditOutcome['status'], reason?: string): AuditOutcome => ({
   status,
   checked: 1,
   missing: 0,
   changed: 0,
   remaining: 0,
   nextCursor: null,
-  details: {},
+  details: reason === undefined ? {} : { reason },
 });
 
 /**
@@ -126,7 +126,7 @@ const outcome = (status: AuditOutcome['status']): AuditOutcome => ({
  */
 const runPass = async (
   found: Record<string, (OffLevelSeries[] | Error)[]>,
-  answer: (interval: string, window: { start: number; end: number }) => AuditOutcome['status'],
+  answer: (interval: string) => AuditOutcome,
 ) => {
   const audits: { symbol: string; interval: string; venue: string; start: number; end: number }[] =
     [];
@@ -204,7 +204,7 @@ const runPass = async (
         assert.equal(job.mode, 'history');
         const { symbol, interval, venue } = job;
         audits.push({ symbol, interval, venue, ...audit.window });
-        return outcome(answer(interval, audit.window));
+        return answer(interval);
       }) as never,
       scanner: (async () => ({ checked: 0, queued: 0, issues: [], complete: true })) as never,
     },
@@ -234,7 +234,7 @@ test('the pass audits every off stretch, resolves what came right and reports th
       CLEAN: [[]],
       STUCK: [[hourly], [hourly]],
     },
-    () => 'repaired',
+    () => outcome('repaired'),
   );
   assert.deepEqual(
     pass.audits.map(({ symbol, venue, interval }) => [symbol, venue, interval]),
@@ -260,7 +260,7 @@ test('a window that changes nothing ends its series, and a failing stock ends no
   const hourly = offSeries('1h', sessionsBack(10));
   const pass = await runPass(
     { AAOG: [[minute, hourly], [minute]], BROKEN: [new Error('canceling statement')], LAST: [[]] },
-    (interval) => (interval === '1m' ? 'healthy' : 'repaired'),
+    (interval) => outcome(interval === '1m' ? 'healthy' : 'repaired'),
   );
   // Ten sessions of 1m bars are five windows or more; the days beside them are the ones left behind.
   assert.deepEqual(
@@ -270,4 +270,21 @@ test('a window that changes nothing ends its series, and a failing stock ends no
   assert.deepEqual(pass.reads, ['AAOG', 'AAOG', 'BROKEN', 'LAST']);
   assert.deepEqual(pass.resolved, ['intraday-level:stocks:LAST']);
   assert.equal(pass.leases.length, 2);
+});
+
+test('a window a live chart overtakes is asked again, three times at most', async () => {
+  const conflicts: Record<string, number> = { '1h': 2, '5m': 9 };
+  const pass = await runPass(
+    {
+      AAOG: [[offSeries('1h', sessionsBack(3)), offSeries('5m', sessionsBack(3))], []],
+    },
+    (interval) =>
+      (conflicts[interval] = conflicts[interval]! - 1) >= 0
+        ? outcome('unresolved', 'concurrent-change')
+        : outcome('repaired'),
+  );
+  assert.deepEqual(
+    pass.audits.map(({ interval }) => interval),
+    ['1h', '1h', '1h', '5m', '5m', '5m'],
+  );
 });
