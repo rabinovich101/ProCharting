@@ -371,11 +371,14 @@ const findHeldBackCandles = (
   const newestChanged = traded.find(
     ({ time, close }) => !isSamePriceBasis(storedCloses.get(time) ?? close, close),
   );
-  // One proven session is Yahoo's last quote, two are a history.
-  const hasYahooHistory = !traded.slice(0, 2).some((candle) => candle.isUnproven);
+  // The batch reaches the newest sessions, and Yahoo proves one of them at most: its last quote.
+  const newestTime = Math.max(...batchTimes);
+  const isQuotedOnly =
+    stored.filter(({ time }) => time > newestTime).length < 2 &&
+    traded.slice(0, 2).some((candle) => candle.isUnproven);
   const isUnwitnessed = (candle: SourcedCandle): boolean => {
     const { time, isDisputed, yahooClose } = candle;
-    if (!isDisputed) return candle === newestChanged && hasYahooHistory;
+    if (!isDisputed) return candle === newestChanged && candle !== traded[0] && !isQuotedOnly;
     // Yahoo has left the stored price too: a later event moved both.
     const storedClose = storedCloses.get(time) ?? 0;
     return yahooClose === undefined || isSamePriceBasis(storedClose, yahooClose);

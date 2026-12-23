@@ -625,10 +625,17 @@ test('a spin-off only Alpaca applied never lowers a stored price Yahoo contradic
   // still the only one.
   const alone = right.map((row) => unprovenSip(scaled(row, 0.762685)));
   assert.deepEqual(await write(lake, [...alone, ...proven]), times(after));
-  // It is the only one there is on a warrant, of which Yahoo has the last quote at most.
+  // It is the only one there is on a warrant, of which Yahoo has the last quote at most. A page from
+  // the middle of the series does not show which of the two it is.
+  const later = [day('2026-10-16', 7.14, 6.91), day('2026-10-19', 6.89, 6.8)];
   for (const newest of [proven[1]!, unprovenSip(after[1]!)]) {
     const batch = [...alone, unprovenSip(after[0]!), newest];
     assert.equal((await write(lake, batch)).length, lake.length);
+    assert.deepEqual(await write([...lake, ...later], batch), times(after));
+    // Days without a trade follow its last one.
+    const still = later.map((row) => ({ ...row, high: 7, low: 7, open: 7, close: 7, volume: 0 }));
+    const quiet = await write([...lake, ...still], [...batch, ...still.map(unprovenSip)]);
+    assert.equal(quiet.length, lake.length + still.length);
   }
   // A spin-off both applied to the days Yahoo still has moves the older ones too, in this window of
   // the walk and in the next.
