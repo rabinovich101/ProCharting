@@ -24,6 +24,7 @@ import {
   ALPACA_SIP_DELAY_MS,
   clampStockHistoryStart,
   fetchStockCandlesForPersistence,
+  hasInventedYahooSplit,
   YAHOO_MAX_REQUEST_SPAN_MS,
   type StockCandleFetchResult,
 } from '../../market-data/src/upstream/stocks.ts';
@@ -127,6 +128,7 @@ export interface CandleAuditIo {
   fetch: typeof fetchStockCandlesForPersistence;
   read: typeof selectRangeCandles;
   upsert: typeof upsertCandlesDetailed;
+  hasInventedYahooSplit?: typeof hasInventedYahooSplit;
   captureRevision?: typeof captureCandleAuditRevision;
   persistAndRead?: typeof persistAuditedCandles;
   recordCoverage?: (
@@ -171,7 +173,7 @@ export const captureCandleAuditRevision = async (
  *
  * `replacedSipTimes` are stored SIP rows on a price basis the provider check refused, or weeks and
  * months a split left behind. They are deleted first, because the upsert never puts Yahoo's row over a
- * SIP row.
+ * SIP row. `isYahooConfirmed` is the upsert's.
  */
 export const persistAuditedCandles = async (
   db: Pick<Db, 'connect'>,
@@ -181,6 +183,7 @@ export const persistAuditedCandles = async (
   expectedRevision: string,
   signal?: AbortSignal,
   replacedSipTimes: readonly number[] = [],
+  isYahooConfirmed = false,
 ): Promise<CandleAuditPersistence> => {
   const client = await db.connect();
   let discardClient = false;
@@ -205,6 +208,19 @@ export const persistAuditedCandles = async (
       window.end,
     );
     signal?.throwIfAborted();
+    const save = (
+      rows: readonly SourcedCandle[],
+      isConfirmed: boolean,
+    ): Promise<CandleUpsertResult> =>
+      upsertCandlesInTransactionDetailed(
+        client,
+        job.venue,
+        job.symbol,
+        job.interval,
+        rows,
+        isConfirmed,
+      );
+    let replaced = 0;
     if (replacedSipTimes.length > 0) {
       if (job.interval === '1w' || job.interval === '1M') {
         await lockPeriodSeries(client, job.venue, job.symbol, job.interval);
@@ -215,14 +231,13 @@ export const persistAuditedCandles = async (
             and source_provider = 'alpaca_sip'`,
         [job.venue, job.symbol, job.interval, replacedSipTimes],
       );
+      // First, because the upsert judges the other rows by the stored ones beside them. These were
+      // judged against SIP's.
+      const replacements = candles.filter(({ time }) => replacedSipTimes.includes(time));
+      ({ changed: replaced } = await save(replacements, true));
     }
-    const persisted = await upsertCandlesInTransactionDetailed(
-      client,
-      job.venue,
-      job.symbol,
-      job.interval,
-      candles,
-    );
+    const saved = await save(candles, isYahooConfirmed);
+    const persisted: CandleUpsertResult = { ...saved, changed: replaced + saved.changed };
     const final = await selectRangeSourcedCandles(
       client,
       job.venue,
@@ -412,6 +427,7 @@ export const defaultCandleAuditIo: CandleAuditIo = {
   fetch: fetchStockCandlesForPersistence,
   read: selectRangeSourcedCandles,
   upsert: upsertCandlesDetailed,
+  hasInventedYahooSplit,
   captureRevision: captureCandleAuditRevision,
   persistAndRead: persistAuditedCandles,
   recordCoverage: async (db, job, batch, candles) => {
@@ -529,6 +545,17 @@ export const auditCandleSeries = async (
     historyCycleCompleted: job.mode === 'history' && window.nextCursor === null,
   };
   const base = { checked: 0, missing: 0, changed: 0, remaining: 0, nextCursor: window.nextCursor };
+  /** Whether a split its own prices refute moved Yahoo's rows at `times`; null: no answer. */
+  const isYahooRefuted = async (times: readonly number[]): Promise<boolean | null> => {
+    if (!io.hasInventedYahooSplit) return false;
+    try {
+      const from = Math.max(...times);
+      return await io.hasInventedYahooSplit(job.symbol, from, options.timeoutMs, options.signal);
+    } catch {
+      options.signal?.throwIfAborted();
+      return null;
+    }
+  };
   let batch: StockCandleFetchResult;
   try {
     const deadline = AbortSignal.timeout(options.timeoutMs);
@@ -669,6 +696,18 @@ export const auditCandleSeries = async (
         : [];
     });
     if (offBasis.length > 0) {
+      // Nothing but Yahoo serves these, and its own prices can refute the split that moved them:
+      // the stored price may be the right one.
+      const yahooOnlyTimes = candles
+        .filter(
+          ({ time, sourceProvider }) =>
+            sourceProvider === 'yahoo' &&
+            !refusedSipTimes.has(time) &&
+            offBasis.some((row) => row.time === time),
+        )
+        .map(({ time }) => time);
+      const isRefuted = yahooOnlyTimes.length > 0 ? await isYahooRefuted(yahooOnlyTimes) : false;
+      if (isRefuted === null) details.providerDegraded = true;
       return {
         ...base,
         status: 'unresolved',
@@ -679,7 +718,13 @@ export const auditCandleSeries = async (
           reason: 'off-stored-basis',
           offBasisTimes: offBasis.slice(0, AUDIT_SAMPLE_LIMIT).map(({ time }) => time),
           // Both closes, so a caller can tell one price factor from another instrument's prices.
-          offBasis: offBasis.slice(0, AUDIT_SAMPLE_LIMIT),
+          offBasis: offBasis
+            .slice(0, AUDIT_SAMPLE_LIMIT)
+            .map((row) =>
+              isRefuted && yahooOnlyTimes.includes(row.time)
+                ? { ...row, disputed: true, yahooClose: row.providerClose }
+                : row,
+            ),
         },
       };
     }
@@ -794,7 +839,7 @@ export const auditCandleSeries = async (
     });
     options.signal?.throwIfAborted();
   }
-  let areDaysUnanswered = false;
+  let areProvidersUnanswered = false;
   if (
     job.venue === 'stocks' &&
     job.mode === 'history' &&
@@ -811,7 +856,7 @@ export const auditCandleSeries = async (
     );
     options.signal?.throwIfAborted();
     if (leftBehind === null) {
-      areDaysUnanswered = true;
+      areProvidersUnanswered = true;
       details.leftBehind = 'unanswered';
     } else if (leftBehind.replacedTimes.length + leftBehind.rebuilt.length > 0) {
       replacedSipTimes.push(...leftBehind.replacedTimes);
@@ -826,35 +871,67 @@ export const auditCandleSeries = async (
   let final: Candle[];
   let persisted: CandleUpsertResult;
   if (io.persistAndRead && expectedRevision !== undefined) {
-    let reconciliation = await io.persistAndRead(
-      db,
-      job,
-      window,
-      writableCandles,
-      expectedRevision,
-      options.signal,
-      replacedSipTimes,
-    );
-    // A serialization failure says nothing about this series: the serializable transaction is
-    // simply to be run again, after the one it conflicted with. The revision check inside still
-    // refuses a write that a newer one overtook.
-    for (
-      let retry = 1;
-      retry <= SERIALIZATION_RETRIES &&
-      reconciliation.status === 'concurrent-change' &&
-      reconciliation.conflict === 'serialization';
-      retry += 1
-    ) {
-      await delay(100 * retry, undefined, { signal: options.signal });
-      reconciliation = await io.persistAndRead(
-        db,
-        job,
-        window,
-        writableCandles,
-        expectedRevision,
-        options.signal,
-        replacedSipTimes,
-      );
+    const { persistAndRead } = io;
+    const persist = async (
+      revision: string,
+      isYahooConfirmed: boolean,
+    ): Promise<CandleAuditPersistence> => {
+      const save = (): Promise<CandleAuditPersistence> =>
+        persistAndRead(
+          db,
+          job,
+          window,
+          writableCandles,
+          revision,
+          options.signal,
+          isYahooConfirmed ? [] : replacedSipTimes,
+          isYahooConfirmed,
+        );
+      let saved = await save();
+      // A serialization failure says nothing about this series: the serializable transaction is
+      // simply to be run again, after the one it conflicted with. The revision check inside still
+      // refuses a write that a newer one overtook.
+      for (
+        let retry = 1;
+        retry <= SERIALIZATION_RETRIES &&
+        saved.status === 'concurrent-change' &&
+        saved.conflict === 'serialization';
+        retry += 1
+      ) {
+        await delay(100 * retry, undefined, { signal: options.signal });
+        saved = await save();
+      }
+      return saved;
+    };
+    let reconciliation = await persist(expectedRevision, false);
+    if (reconciliation.status === 'saved') {
+      const { initial: before, persisted: first } = reconciliation;
+      const heldBackYahooTimes = writableCandles
+        .filter(
+          ({ time, sourceProvider }) =>
+            sourceProvider === 'yahoo' && first.heldBackTimes?.has(time) === true,
+        )
+        .map(({ time }) => time);
+      // The stored series is a weak witness (ACCH): Yahoo's own prices have the last word.
+      const isRefuted =
+        heldBackYahooTimes.length > 0 ? await isYahooRefuted(heldBackYahooTimes) : true;
+      if (heldBackYahooTimes.length > 0) details.isYahooRefuted = isRefuted;
+      if (isRefuted === null) areProvidersUnanswered = true;
+      if (isRefuted === false) {
+        const revision = (await io.captureRevision?.(db, job)) ?? expectedRevision;
+        const second = await persist(revision, true);
+        reconciliation =
+          second.status === 'saved'
+            ? {
+                ...second,
+                initial: before,
+                persisted: {
+                  ...second.persisted,
+                  changed: first.changed + second.persisted.changed,
+                },
+              }
+            : second;
+      }
     }
     if (reconciliation.status === 'concurrent-change') {
       return {
@@ -926,7 +1003,7 @@ export const auditCandleSeries = async (
     batch.degraded ||
     invalidBlocks ||
     incompleteCoverage ||
-    areDaysUnanswered;
+    areProvidersUnanswered;
   const invalidReason =
     invalid.length > 0 && after.remaining === 0 && !batch.degraded && !incompleteCoverage
       ? { reason: 'provider-invalid-candles' }

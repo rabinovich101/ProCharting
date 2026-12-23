@@ -24342,7 +24342,11 @@ Found while checking #832 on the live site; part of the same "Fix the repair".
   one: Open items.
 - [x] Tests, 54 breaks of the new code, a replay over 651 real stocks, the real worker on real rows.
 - [x] Docs, runbook, README, verify map.
-- [ ] Merge, deploy, read production.
+- [x] Merge, deploy, read production (2026-12-23, live since 09:06Z). Weeks and months off their days
+  went to none for PASG and MSGS (311 weeks each), RYET 87, AEMD 24 and 6 months, HKIT 40 months, VIVS
+  8 and 3, AIFC 15, JOB 2 and OPTT 1. FIEE's and BSFC's right ones stayed. The comparison of every
+  repaired stock with Yahoo and TradingView also found two the repair had made wrong: SKYD and BFLR,
+  the next entry.
 
 ## Review
 - **Code.** Per week or month: the stored SIP bar, the lake's days, the providers' days of today. If the
@@ -24379,3 +24383,70 @@ Found while checking #832 on the live site; part of the same "Fix the repair".
   - Months where the price fell by more than half in the month of the split (MOBX, AXG, GDHG).
 - [ ] Weeks the providers contradict each other on do not move with the next real split (FIEE 150, BSFC
   214), or with a small one (DVLT 5 weeks, COSM 45 months at 5:4).
+
+# SKYD and BFLR: prices the repair made wrong (2026-12-23)
+
+## Ask
+"Fix both stocks", in answer to: fix the rule in a new pull request and restore the correct prices for
+SKYD and BFLR.
+
+## Findings
+- **SKYD: smooth prices are no proof of a spin-off.** It fell from 9.27 to 7.06 on 2026-10-14. Alpaca has
+  a spin-off of 2.20 on that day and multiplied every price before it by 7.07 / 9.27, so its prices run on
+  where Yahoo's fall. The rule believed the smoother provider and rewrote 298 days, 61 weeks and 13
+  months 24% too low. TradingView closes at 9.08 on 2026-10-13 (its own factor is 0.979). APTV looks the
+  same in the prices, and there TradingView agrees with Alpaca: the prices cannot tell the two apart.
+- **BFLR: nothing checked the days only Yahoo has.** Yahoo recorded a 1:100 split on 2026-12-18 that did
+  not happen. Alpaca's days contradict it, but they start on 2021-12-28, and Yahoo's rows from before were
+  written as served: 1,110 days, 231 weeks and 53 months a hundred times too high.
+- **The writer asks again.** A fix in the provider check alone would not have held: the upsert judges an
+  unproven price by the stored series with the same rule, and would have taken SKYD's again.
+- **My statement that nothing was damaged was wrong.** It compared with a copy of the rows taken 3.5 hours
+  after the first repair went live.
+
+## Checklist
+- [x] `sip-basis.ts`: a spin-off sized factor only Alpaca applied proves nothing.
+- [x] `db.ts`: contested prices do not lower a stored one by such a factor; a stock's Yahoo days, weeks and
+  months stay out where only they would jump by a split's factor.
+- [x] `stocks.ts`, `candle-audit.ts`: Yahoo's own prices say whether the split behind such rows happened,
+  before the audit leaves them out and before the probe reports a day as wrong.
+- [x] Independent review (4 reviewers, 4 skeptics). Its findings are fixed, see Review.
+- [x] Every test and replay again on the final code.
+- [x] Docs, runbook, verify map, restore script.
+- [ ] Before the merge: no open issue with a ratio of 0.55 to 0.92 whose walk is unfinished
+  (`stored_basis_mismatch`); a walk caught between two windows by the deploy keeps a step.
+- [ ] Merge, deploy, restore both stocks, read production.
+
+## Review
+- **The first version was wrong in the other direction.** It kept both stocks right, and held back right
+  prices after real splits: ACCH, GPUS, BURUD and CAPS kept most of their history on the old price, and
+  every running week and month stood still on the day of a split. The review replayed 196 real splits;
+  my own replay had staged splits only, on a lake without stale rows.
+- **What changed.** Weeks and months are judged by the bars beside them, no longer by the lake's days. A
+  row no provider serves any more is no witness. Where the stored rows object to Yahoo's, Yahoo's own
+  prices around the split decide.
+- **Further gaps it found, closed:** a window with one or two days from before Alpaca's, a day the lake
+  lacks right before the fall, a stock Yahoo has cut, Yahoo's prices rounded by later reverse splits
+  (8 of 242 stocks), a later event of both providers, issues that closed at the change of rule while
+  days were still wrong, a second run of the restore script. My first fix for cut stocks would have kept
+  Alpaca's real events off warrants, which Yahoo only quotes: the replay over 630 stocks showed it.
+- **Results on the final code**, against the live version.
+  - Both stocks from restored rows, every walk, tail audit and chart page, some with Yahoo down or its
+    history cut: nothing moves, and all sampled days read as disputed. The live version ruins both again
+    within 40 seconds.
+  - 71 ordinary stocks with staged faults: an invented split 5,798 days off and 28, an invented spin-off
+    82,706 and none. 196 real splits: no stock worse, five better. 630 flagged stocks with staged events:
+    invented ones worse on none, real ones on five that hardly trade or that Yahoo has just cut.
+  - Production's rows of 637 stocks: the same right days, no stock with fewer right weeks or months.
+  - Unit and database tests of both services and the observability tests pass. The tests about both
+    stocks fail on the live version's code.
+
+## Open items
+- [ ] Intraday bars carry Alpaca's factor and nothing checks them: SKYD's hourly and minute bars from
+  before 2026-10-14 are 24% too low.
+- [ ] METC is stored at Alpaca's prices, 25% below TradingView's before 2023-06-22: the same disagreement
+  as SKYD's. AMC (2022-08-22) is not checked against TradingView.
+- [ ] A real spin-off only Alpaca knows (APTV's kind, about 1 in 15 of such events since 2020) keeps the
+  old price before it and reads as disputed until Yahoo follows.
+- [ ] A stock Alpaca starts to serve later than 2020-07-27 keeps a few of Yahoo's days on the old price
+  after a real split (6 of BFLR's 2,224): the window with Alpaca's first day does not ask Yahoo for them.

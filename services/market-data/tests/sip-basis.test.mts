@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
   findTrustedDailyBasis,
   isSamePriceBasis,
+  isSpinOffFactor,
   judgeSipSession,
 } from '../src/upstream/sip-basis.ts';
 import type { Candle } from '../src/types.ts';
@@ -114,6 +115,145 @@ test('a spin-off adjustment without a price drop is refused, and a bonus issue S
       ['2025-03-20', 5.75, 5.66, 5.49515],
     ]).trusted,
     { sipFrom: at('2025-03-19'), yahooFrom: 0 },
+  );
+});
+
+test('a spin-off only SIP applied proves nothing, whether it was real or not (SKYD, APTV)', () => {
+  // SKYD: TradingView closes at 9.08 on 2026-10-13 and opens at 7.6. Alpaca's factor is the fall.
+  const skyd: SessionRow[] = [
+    ['2026-10-09', 7.131, 6.986, 9.16],
+    ['2026-10-12', 6.963, 6.986, 9.16],
+    ['2026-10-13', 6.978, 7.07, 9.27],
+    ['2026-10-14', 7.6, 7.06, 7.06],
+    ['2026-10-15', 7.06, 7.26, 7.26],
+  ];
+  // APTV: a real spin-off of 2026-04-01 Yahoo has no record of. TradingView agrees with Alpaca.
+  const aptv: SessionRow[] = [
+    ['2026-03-27', 59.24, 56.79, 67.04],
+    ['2026-03-30', 57.57, 56.45, 66.64],
+    ['2026-03-31', 57.37, 58.82, 69.44],
+    ['2026-04-01', 60.16, 62.09, 62.09],
+    ['2026-04-02', 60.8, 60.99, 60.99],
+  ];
+  for (const [rows, fall] of [
+    [skyd, '2026-10-14'],
+    [aptv, '2026-04-01'],
+  ] as const) {
+    const { trusted, verdicts } = judge(rows);
+    assert.deepEqual(trusted, { sipFrom: at(fall), yahooFrom: at(fall) });
+    assert.deepEqual(Object.values(verdicts), ['unproven', 'unproven', 'unproven', 'sip', 'sip']);
+  }
+  // Nor does a later 1:10 split that Yahoo has not applied yet prove it.
+  const beforeSplit = [...skyd, ['2026-10-16', 7.14, 6.91, 6.91]] as const;
+  const behind = judge([
+    ...beforeSplit.map(
+      ([date, open, close, yahoo]): SessionRow => [date, open, close, yahoo! / 10],
+    ),
+    ['2026-12-14', 6.95, 7, 7],
+    ['2026-12-15', 7, 7.1, 7.1],
+  ]);
+  assert.deepEqual(behind.trusted, { sipFrom: at('2026-10-14'), yahooFrom: at('2026-12-14') });
+  assert.equal(behind.verdicts['2026-10-13'], 'unproven');
+  // Yahoo's history can begin a session or two before the fall, and Alpaca's goes on before it.
+  for (const cut of [1, 2]) {
+    const { trusted, verdicts } = judge(
+      skyd.map(([date, open, close, yahoo], index): SessionRow => {
+        return [date, open, close, index < cut ? null : yahoo];
+      }),
+    );
+    assert.deepEqual(trusted, { sipFrom: at('2026-10-14'), yahooFrom: at('2026-10-14') });
+    assert.equal(verdicts['2026-10-09'], 'unproven');
+  }
+  // The writer has the newer stored days as a witness, and says so.
+  const candles = (closes: 'sip' | 'yahoo') =>
+    aptv.map(([date, open, sipClose, yahooClose]) =>
+      closes === 'sip'
+        ? candle(date, open, sipClose)
+        : candle(date, (open * yahooClose!) / sipClose, yahooClose!),
+    );
+  assert.equal(findTrustedDailyBasis(candles('sip'), candles('yahoo'), true).sipFrom, 0);
+});
+
+test("another company's prices are no spin-off: the smoother provider is right (SAFE)", () => {
+  // Yahoo has the prices of the company SAFE merged with on 2023-03-31. They drift.
+  const safe: SessionRow[] = [
+    ['2023-03-17', 29.67, 29.95, 42.125, 43.188],
+    ['2023-03-20', 30.19, 29.91, 45.438, 42.188],
+    ['2023-03-21', 30.4, 29.6, 45.5, 46.063],
+    ['2023-03-22', 29.44, 28.26, 42.813, 45.375],
+    ['2023-03-23', 28.38, 28.36, 42.813, 42.75],
+    ['2023-03-24', 28.08, 28.94, 45.438, 42.25],
+    ['2023-03-27', 29.16, 29.04, 45.313, 46.188],
+    ['2023-03-28', 28.91, 28.71, 45.125, 45.25],
+    ['2023-03-29', 28.57, 29.58, 46.75, 46],
+    ['2023-03-30', 29.85, 29.78, 47.688, 47.125],
+    ['2023-03-31', 28.28, 29.37, 29.37, 28.28],
+    ['2023-04-03', 29.25, 28.6, 28.6, 29.25],
+  ];
+  assert.deepEqual(judge(safe).trusted, { sipFrom: 0, yahooFrom: at('2023-03-31') });
+});
+
+test("Yahoo's rounded prices do not hide a spin-off only SIP applied (VIVS)", () => {
+  // Whole cents, times 20 for later reverse splits: up to 3% off Alpaca's prices.
+  const closes: [sip: number, yahoo: number][] = [
+    [4.24, 4.2],
+    [4.15, 4.2],
+    [3.928, 4],
+    [4.128, 4.2],
+    [4.038, 4],
+    [3.83, 3.8],
+    [3.544, 3.6],
+    [3.602, 3.6],
+    [3.48, 3.4],
+    [3.484, 3.4],
+  ];
+  const dates = [
+    '09-30',
+    '10-01',
+    '10-02',
+    '10-05',
+    '10-06',
+    '10-07',
+    '10-08',
+    '10-09',
+    '10-12',
+    '10-13',
+  ];
+  const after: SessionRow[] = [
+    ['2026-10-14', 2.66, 2.6, 2.6],
+    ['2026-10-15', 2.6, 2.6, 2.6],
+  ];
+  // One close among the ten can be a bad one.
+  for (const badDay of [-1, 4]) {
+    const before = closes.map(([sip, yahoo], index): SessionRow => {
+      const lowered = sip * 0.7627;
+      return [`2026-${dates[index]}`, lowered, lowered, index === badDay ? yahoo * 1.3 : yahoo];
+    });
+    assert.equal(judge([...before, ...after]).trusted.sipFrom, at('2026-10-14'));
+  }
+});
+
+test('a spin-off only Yahoo applied, and a 2:1 split only SIP did, are judged by the prices (DSX)', () => {
+  // DSX did not fall when Yahoo lowered its older prices for a spin-off.
+  assert.deepEqual(
+    judge([
+      ['2021-11-24', 4.17, 4.31, 3.777],
+      ['2021-11-26', 4.12, 4.21, 3.69],
+      ['2021-11-29', 4.22, 4.45, 3.9],
+      ['2021-11-30', 4.28, 4.2, 4.2],
+      ['2021-12-01', 4.2, 3.92, 3.92],
+    ]).trusted,
+    { sipFrom: 0, yahooFrom: at('2021-11-30') },
+  );
+  assert.deepEqual(
+    judge([
+      ['2026-11-10', 50.1, 50.5, 101],
+      ['2026-11-11', 50.6, 50.2, 100.4],
+      ['2026-11-12', 50.3, 51, 102],
+      ['2026-11-13', 51.2, 51.6, 51.6],
+      ['2026-11-16', 51.5, 52, 52],
+    ]).trusted,
+    { sipFrom: 0, yahooFrom: at('2026-11-13') },
   );
 });
 
@@ -353,4 +493,14 @@ test('two closes share a basis within 9%', () => {
   assert.equal(isSamePriceBasis(2.564, 2.97), false, 'ENVX');
   assert.equal(isSamePriceBasis(4.589, 0.4589), false, 'FGL');
   assert.equal(isSamePriceBasis(0, 1), false);
+});
+
+test("a factor is a spin-off's between a rounding and a split", () => {
+  const isSpinOff = (ratio: number) => isSpinOffFactor(Math.log(ratio));
+  assert.equal(isSpinOff(0.7627), true, 'SKYD');
+  assert.equal(isSpinOff(1 / 1.5), true, 'a 3:2 split looks the same');
+  assert.equal(isSpinOff(0.925), false, 'within a rounding');
+  assert.equal(isSpinOff(0.5), false, '2:1');
+  assert.equal(isSpinOff(0.52), false, "2:1 with Yahoo's rounding of a penny stock");
+  assert.equal(isSpinOff(1 / 0.7627), false, 'no spin-off raises older prices');
 });

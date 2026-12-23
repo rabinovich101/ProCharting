@@ -8,7 +8,14 @@ import {
   type Venue,
 } from './types.ts';
 import { canonicalPeriodOpen, type Interval } from './intervals.ts';
-import { findTrustedDailyBasis, isSamePriceBasis, isTradedSession } from './upstream/sip-basis.ts';
+import {
+  findTrustedDailyBasis,
+  isClearlyNearer,
+  isSamePriceBasis,
+  isSpinOffFactor,
+  isSplitFactor,
+  isTradedSession,
+} from './upstream/sip-basis.ts';
 
 const { Pool } = pg;
 const DAY_MS = 86_400_000;
@@ -315,9 +322,54 @@ export const healthCheck = async (db: Db): Promise<boolean> => {
 export interface CandleUpsertResult {
   changed: number;
   rejected: number;
-  /** Times of the unproven SIP prices among the rejected ones, when there are any. */
+  /** Times of the prices among the rejected ones that the stored series contradicts, when any. */
   heldBackTimes?: ReadonlySet<number>;
 }
+
+/**
+ * The time before which a batch's unproven prices lower the stored ones as a spin-off does, without
+ * a witness; 0 when they do not.
+ *
+ * Such a step proves nothing by itself: Alpaca's prices run on smoothly past any spin-off it
+ * applies (upstream/sip-basis.ts). Yahoo is the witness, against it in two cases: its own price is
+ * still the stored one, or it has cut the history before the step and the days it still has did not
+ * move (SKYD's, had it left its exchange). Of a stock Yahoo quotes without any history, as it does
+ * warrants, Alpaca's word is the only one.
+ */
+const findSpinOffEnd = (candles: readonly SourcedCandle[], stored: readonly Candle[]): number => {
+  const storedCloses = new Map(stored.map(({ time, close }) => [time, close]));
+  const isAgreed = ({ time, close }: Candle): boolean =>
+    isSamePriceBasis(storedCloses.get(time) ?? 0, close);
+  const traded = candles.filter(isTradedSession).sort((left, right) => right.time - left.time);
+  const newest = traded[0];
+  const newestChanged = traded.find((candle) => storedCloses.has(candle.time) && !isAgreed(candle));
+  // The batch reaches the newest sessions, and Yahoo proves one of them at most: its last quote.
+  const newestTime = Math.max(...candles.map(({ time }) => time));
+  const isQuotedOnly =
+    stored.filter(({ time }) => time > newestTime).length < 2 &&
+    traded.slice(0, 2).some((candle) => candle.isUnproven);
+  const isUnwitnessed = (candle: SourcedCandle): boolean => {
+    if (!candle.isDisputed) return candle === newestChanged && candle !== newest && !isQuotedOnly;
+    // Where Yahoo has left the stored price too, a later event moved both.
+    const { time, yahooClose } = candle;
+    return yahooClose === undefined || isSamePriceBasis(storedCloses.get(time) ?? 0, yahooClose);
+  };
+  // The newest session of both can be stored from its running bar, and close far lower.
+  const isRunningBar = (candle: SourcedCandle): boolean =>
+    candle === newest && candle.time === stored.at(-1)?.time;
+  const spinOff = candles.filter(
+    (candle) =>
+      candle.isUnproven &&
+      !isRunningBar(candle) &&
+      isSpinOffFactor(Math.log(candle.close / (storedCloses.get(candle.time) ?? candle.close))) &&
+      isUnwitnessed(candle),
+  );
+  if (spinOff.length === 0) return 0;
+  // Up to the next stored day SIP agrees with: the lake can lack the last ones before the fall.
+  const lastTime = Math.max(...spinOff.map(({ time }) => time));
+  const later = candles.filter((candle) => candle.time > lastTime && isAgreed(candle));
+  return Math.min(Infinity, ...later.map(({ time }) => time));
+};
 
 /**
  * The unproven candles of a batch that would put the stored series on two price bases.
@@ -344,41 +396,143 @@ const findHeldBackCandles = (
   const traded = candles.filter(isTradedSession).sort((left, right) => right.time - left.time);
   const later = traded.filter((candle) => candle.time > newestStored.time);
   const isNewestSettled =
-    !traded[0]?.isUnproven || (later.length > 1 && !later.some((candle) => candle.isDisputed));
+    !traded[0]?.isUnproven || (later.length > 1 && !later.some(({ yahooClose }) => yahooClose));
   const moved = isNewestSettled ? traded.slice(0, 1) : [];
   // The series as this batch would leave it, against the series as it is stored.
   const { sipFrom } = findTrustedDailyBasis(
     [...candles, ...stored.filter((row) => !batchTimes.has(row.time))],
     [...stored.filter((row) => row.time !== moved[0]?.time), ...moved],
+    true,
   );
+  const heldBackBefore = Math.max(sipFrom, findSpinOffEnd(candles, stored));
   return candles.filter(
     ({ time, close, isUnproven }) =>
-      isUnproven && time < sipFrom && !isSamePriceBasis(storedCloses.get(time) ?? 0, close),
+      isUnproven && time < heldBackBefore && !isSamePriceBasis(storedCloses.get(time) ?? 0, close),
   );
 };
 
+/** Whether the upsert leaves a stored row as it is: Yahoo's does not replace a SIP one. */
+const isOutranked = (candle: SourcedCandle, stored: SourcedCandle | undefined): boolean =>
+  candle.sourceProvider === 'yahoo' && stored?.sourceProvider === 'alpaca_sip';
+
+/**
+ * The Yahoo rows of a batch that would break a stored series that runs on smoothly without them.
+ *
+ * Nothing but Yahoo has a stock's days from before SIP's, and it restates them for a split that did
+ * not happen as well: BFLR's from before 2021-12-28 came a hundred times higher on 2026-12-18. The
+ * stored rows are the second witness. After a real split the newer ones have moved first, and those
+ * left on the old price are the ones that jump. Below a split's factor the witness can err: a thin
+ * stock moves as far between two of its trades (AKRBF, ARAFF in March 2020). Yahoo's word stands.
+ *
+ * A stored Yahoo row among the batch's `servedTimes` that it does not carry is no witness: Yahoo
+ * has dropped it, and it keeps its old price (ACCH). The audit also asks Yahoo's own prices before
+ * it leaves rows out (`hasInventedYahooSplit`).
+ */
+const findBreakingYahooRows = (
+  candles: readonly SourcedCandle[],
+  storedRows: readonly SourcedCandle[],
+  servedTimes: ReadonlySet<number>,
+): SourcedCandle[] => {
+  const newestTime = Math.max(...servedTimes);
+  const stored = storedRows.filter(
+    ({ time, sourceProvider }) =>
+      time > newestTime || servedTimes.has(time) || sourceProvider === 'alpaca_sip',
+  );
+  const storedByTime = new Map(stored.map((row) => [row.time, row]));
+  const written = candles.filter((candle) => !isOutranked(candle, storedByTime.get(candle.time)));
+  const writtenTimes = new Set(written.map(({ time }) => time));
+  // The stored rows come first: one or two of them can clear the first series, never the second.
+  const { sipFrom: storedFrom, yahooFrom: writtenFrom } = findTrustedDailyBasis(
+    stored,
+    [...written, ...stored.filter((row) => !writtenTimes.has(row.time))],
+    true,
+  );
+  // Without a newer stored row, or where the step to it is not clear, Yahoo's word stands.
+  if (storedFrom >= writtenFrom) return [];
+  const breaking = written.filter(
+    ({ time, close, sourceProvider }) =>
+      sourceProvider === 'yahoo' &&
+      time < writtenFrom &&
+      !isSamePriceBasis(storedByTime.get(time)?.close ?? 0, close),
+  );
+  const isSplit = breaking.some(({ time, close }) =>
+    isSplitFactor(Math.log(close / (storedByTime.get(time)?.close ?? close))),
+  );
+  return isSplit ? breaking : [];
+};
+
 /** Stored days read past a daily batch, so the step from its newest row to the next one shows. */
-const UNPROVEN_BATCH_TAIL_MS = 14 * DAY_MS;
+const BATCH_TAIL_MS = 14 * DAY_MS;
 
 const selectHeldBackDays = async (
   db: DbQueryExecutor,
   venue: Venue,
   symbol: string,
   candles: readonly SourcedCandle[],
+  isYahooConfirmed: boolean,
 ): Promise<Candle[]> => {
   const times = candles.map(({ time }) => time);
-  const end = Math.max(...times) + UNPROVEN_BATCH_TAIL_MS;
-  const stored = await selectRangeCandles(db, venue, symbol, '1d', Math.min(...times), end);
-  return findHeldBackCandles(candles, stored);
+  const end = Math.max(...times) + BATCH_TAIL_MS;
+  const stored = await selectRangeSourcedCandles(db, venue, symbol, '1d', Math.min(...times), end);
+  const unproven = findHeldBackCandles(candles, stored);
+  if (isYahooConfirmed) return unproven;
+  const others = candles.filter((candle) => !unproven.includes(candle));
+  return [...unproven, ...findBreakingYahooRows(others, stored, new Set(times))];
 };
 
 /**
- * The unproven weeks or months of a batch that stay out. Where Yahoo does not hold the stock, they
- * follow the lake's own days, which `selectHeldBackDays` judged, or the stored bar where the lake has
- * no days. Where Yahoo contradicts SIP, the lake's days can be the contested ones themselves: FIEE's
- * SIP days of 2020-2023 are another instrument's, beside right weeks. Those are judged as days are, by
- * their closes: a split can fall inside a period, whose bar then opens on the old price and closes on
- * the new one, as VRME's September 2026 does.
+ * Whether an unproven bar of a stock Yahoo does not hold is off the lake's own days, which
+ * `selectHeldBackDays` judged, or off the stored bar where the lake has no days.
+ */
+const isOffLakeDays = (
+  bar: Candle,
+  stored: Candle | undefined,
+  days: readonly Candle[],
+): boolean => {
+  const open = (days.at(0) ?? stored)?.open;
+  const close = (days.at(-1) ?? stored)?.close;
+  return (
+    open !== undefined &&
+    close !== undefined &&
+    !(isSamePriceBasis(open, bar.open) && isSamePriceBasis(close, bar.close))
+  );
+};
+
+/**
+ * Whether a bar opens on another price than the stored one, without its close, and the period
+ * before it does not bear that out. A split or a fall inside a period leaves its open on the price
+ * of the days before (VRME's September 2026, SKYD's October), and so does a split Yahoo invents
+ * (BFLR's December). A bar that moved as a whole is judged by its close.
+ */
+const hasUnsupportedOpen = (
+  bar: SourcedCandle,
+  stored: SourcedCandle | undefined,
+  closeBefore: number | undefined,
+): boolean => {
+  if (!stored || isOutranked(bar, stored) || isSamePriceBasis(stored.open, bar.open)) return false;
+  if (bar.isDisputed) {
+    return (
+      isSamePriceBasis(stored.close, bar.close) &&
+      !(closeBefore && isClearlyNearer(bar.open, stored.open, closeBefore))
+    );
+  }
+  return (
+    bar.sourceProvider === 'yahoo' &&
+    isSplitFactor(Math.log(bar.open / stored.open)) &&
+    !isSamePriceBasis(bar.open / stored.open, bar.close / stored.close) &&
+    closeBefore !== undefined &&
+    isClearlyNearer(stored.open, bar.open, closeBefore)
+  );
+};
+
+/**
+ * The weeks or months of a batch that the stored series contradicts.
+ *
+ * Unproven ones follow the lake's own days where Yahoo does not hold the stock. Where Yahoo
+ * contradicts SIP, the lake's days can be the contested ones themselves: FIEE's SIP days of
+ * 2020-2023 are another instrument's, beside right weeks. Those, and Yahoo's own bars, are judged
+ * by the stored bars as days are by the stored days, by their closes first: a split can come inside
+ * a period.
  */
 const selectHeldBackPeriods = async (
   db: DbQueryExecutor,
@@ -386,52 +540,68 @@ const selectHeldBackPeriods = async (
   symbol: string,
   interval: '1w' | '1M',
   candles: readonly SourcedCandle[],
+  isYahooConfirmed: boolean,
 ): Promise<Candle[]> => {
-  const byPeriod = <T extends Candle>(candle: T): T => ({
+  const periodOf = ({ time }: Candle): number => canonicalPeriodOpen(time, interval);
+  const byPeriod = (candle: SourcedCandle): SourcedCandle => ({
     ...candle,
-    time: canonicalPeriodOpen(candle.time, interval),
+    time: periodOf(candle),
   });
-  /** The stored rows of the periods from the first to the last of `rows`, keyed by period. */
-  const selectStored = async (
+  const byClose = (candle: SourcedCandle): SourcedCandle => ({ ...candle, open: candle.close });
+  /** The stored rows from `leadMs` before the first period of `rows` to the end of the last. */
+  const selectStored = (
     storedInterval: Interval,
     rows: readonly Candle[],
-  ): Promise<Candle[]> => {
+    leadMs = 0,
+  ): Promise<SourcedCandle[]> => {
     const times = rows.map(({ time }) => time);
-    const start = canonicalPeriodOpen(Math.min(...times), interval);
+    const start = canonicalPeriodOpen(Math.min(...times), interval) - leadMs;
     const end = Math.max(...times) + 31 * DAY_MS;
-    return (await selectRangeCandles(db, venue, symbol, storedInterval, start, end)).map(byPeriod);
+    return selectRangeSourcedCandles(db, venue, symbol, storedInterval, start, end);
   };
-  const bars = await selectStored(interval, candles);
-  const byClose = <T extends Candle>(candle: T): T => ({ ...candle, open: candle.close });
-  const contested = new Set(
-    findHeldBackCandles(candles.map(byPeriod).map(byClose), bars.map(byClose)).map(
-      ({ time }) => time,
-    ),
-  );
+  const bars = candles.map(byPeriod);
+  const stored = (await selectStored(interval, candles, 31 * DAY_MS)).map(byPeriod);
+  const storedBars = new Map(stored.map((bar) => [bar.time, bar]));
   const followers = candles.filter((candle) => candle.isUnproven && !candle.isDisputed);
-  const witnesses = new Map<number, Pick<Candle, 'open' | 'close'>>();
-  for (const { time, open, close } of followers.length > 0
-    ? await selectStored('1d', followers)
-    : []) {
-    witnesses.set(time, { open: witnesses.get(time)?.open ?? open, close });
+  const days = new Map<number, SourcedCandle[]>();
+  for (const day of followers.length > 0 ? await selectStored('1d', followers) : []) {
+    days.set(periodOf(day), [...(days.get(periodOf(day)) ?? []), day]);
   }
-  for (const bar of bars) if (!witnesses.has(bar.time)) witnesses.set(bar.time, bar);
-  return candles.filter((candle) => {
-    if (!candle.isUnproven) return false;
-    const { time, open, close } = byPeriod(candle);
-    if (candle.isDisputed) return contested.has(time);
-    const witness = witnesses.get(time);
-    return (
-      witness !== undefined &&
-      !(isSamePriceBasis(witness.open, open) && isSamePriceBasis(witness.close, close))
-    );
-  });
+  const contested = findHeldBackCandles(bars.map(byClose), stored.map(byClose));
+  const heldBack = new Set([
+    ...contested.filter((bar) => bar.isDisputed).map(({ time }) => time),
+    ...followers
+      .filter((candle) => {
+        const period = periodOf(candle);
+        return isOffLakeDays(candle, storedBars.get(period), days.get(period) ?? []);
+      })
+      .map(periodOf),
+  ]);
+  const isKept = ({ time }: Candle): boolean => !heldBack.has(time);
+  if (!isYahooConfirmed) {
+    const others = bars.filter(isKept).map(byClose);
+    const periods = new Set(bars.map(({ time }) => time));
+    const breaking = findBreakingYahooRows(others, stored.map(byClose), periods);
+    for (const { time } of breaking) heldBack.add(time);
+  }
+  // The series as this batch leaves it, to judge the opens by the period before.
+  const left = new Map(storedBars);
+  for (const bar of bars.filter(isKept)) {
+    if (!isOutranked(bar, storedBars.get(bar.time))) left.set(bar.time, bar);
+  }
+  const periods = [...left.keys()].sort((before, after) => before - after);
+  for (const bar of bars.filter((kept) => isKept(kept) && (kept.isDisputed || !isYahooConfirmed))) {
+    const closeBefore = left.get(periods[periods.indexOf(bar.time) - 1] ?? 0)?.close;
+    if (hasUnsupportedOpen(bar, storedBars.get(bar.time), closeBefore)) heldBack.add(bar.time);
+  }
+  return candles.filter((candle) => heldBack.has(periodOf(candle)));
 };
 
 /**
- * Times of a batch's unproven SIP prices (upstream/sip-basis.ts) that stay out of the lake. Every
- * writer comes through here, so a fetch made while Yahoo was unreadable cannot undo what the audit
- * repaired from Yahoo's rows.
+ * Times of a batch's prices that stay out of the lake: SIP's unproven ones (upstream/sip-basis.ts)
+ * and a stock's Yahoo ones, where the stored series contradicts them. Every writer comes through
+ * here, so a fetch made while Yahoo was unreadable cannot undo what the audit repaired from Yahoo's
+ * rows.
  */
 const selectHeldBackTimes = async (
   db: DbQueryExecutor,
@@ -439,12 +609,16 @@ const selectHeldBackTimes = async (
   symbol: string,
   interval: Interval,
   candles: readonly SourcedCandle[],
+  isYahooConfirmed: boolean,
 ): Promise<ReadonlySet<number>> => {
-  if (!candles.some((candle) => candle.isUnproven)) return new Set();
-  const heldBack =
-    interval === '1w' || interval === '1M'
-      ? await selectHeldBackPeriods(db, venue, symbol, interval, candles)
-      : await selectHeldBackDays(db, venue, symbol, candles);
+  const isPeriod = interval === '1w' || interval === '1M';
+  const isJudged = ({ isUnproven, sourceProvider }: SourcedCandle): boolean =>
+    isUnproven === true ||
+    (sourceProvider === 'yahoo' && venue === 'stocks' && (isPeriod || interval === '1d'));
+  if (!candles.some(isJudged)) return new Set();
+  const heldBack = isPeriod
+    ? await selectHeldBackPeriods(db, venue, symbol, interval, candles, isYahooConfirmed)
+    : await selectHeldBackDays(db, venue, symbol, candles, isYahooConfirmed);
   return new Set(heldBack.map(({ time }) => time));
 };
 
@@ -469,11 +643,19 @@ const upsertCandlesWithExecutor = async (
   symbol: string,
   interval: Interval,
   incoming: readonly SourcedCandle[],
+  isYahooConfirmed = false,
 ): Promise<CandleUpsertResult> => {
   if (interval === '1w' || interval === '1M') {
     await lockPeriodSeries(db, venue, symbol, interval);
   }
-  const heldBackTimes = await selectHeldBackTimes(db, venue, symbol, interval, incoming);
+  const heldBackTimes = await selectHeldBackTimes(
+    db,
+    venue,
+    symbol,
+    interval,
+    incoming,
+    isYahooConfirmed,
+  );
   if (heldBackTimes.size === 0) return writeCandles(db, venue, symbol, interval, incoming);
   const { changed, rejected } = await writeCandles(
     db,
@@ -788,6 +970,8 @@ const writeCandles = async (
  * Use only with a client whose caller already opened a transaction. This keeps
  * quarantine restoration and its audit update in the same transaction while
  * sharing the period-key serialization used by ordinary ingest.
+ *
+ * `isYahooConfirmed`: Yahoo's own prices bear its rows out, and they need no stored witness.
  */
 export const upsertCandlesInTransactionDetailed = async (
   db: DbQueryExecutor,
@@ -795,7 +979,9 @@ export const upsertCandlesInTransactionDetailed = async (
   symbol: string,
   interval: Interval,
   candles: readonly SourcedCandle[],
-): Promise<CandleUpsertResult> => upsertCandlesWithExecutor(db, venue, symbol, interval, candles);
+  isYahooConfirmed = false,
+): Promise<CandleUpsertResult> =>
+  upsertCandlesWithExecutor(db, venue, symbol, interval, candles, isYahooConfirmed);
 
 export const upsertCandlesInTransaction = async (
   db: DbQueryExecutor,

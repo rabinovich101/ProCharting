@@ -23,6 +23,7 @@ import {
 import { auditLakeConsistency, type SipDailySession } from '../src/lake-consistency.ts';
 import {
   buildStoredBasisIssue,
+  readBasisSample,
   requestHistoryRebase,
   requestPeriodWalks,
   selectChartedStocks,
@@ -1259,6 +1260,256 @@ test(
       );
 
       await context.test(
+        'right prices one provider contradicts stay: a spin-off SIP invented, a split Yahoo did',
+        async () => {
+          await reset();
+          type Bar = [open: number, high: number, low: number, close: number, volume: number];
+          // New York is an hour nearer to UTC in October than in December.
+          const inNewYork = (date: string, hour: number, minute: number) =>
+            Date.parse(`${date}T00:00:00Z`) +
+            (hour + (date.slice(5, 7) === '10' ? 4 : 5)) * 3_600_000 +
+            minute * 60_000;
+          const at = (date: string) => inNewYork(date, 9, 30);
+          const weekOf = (date: string) => inNewYork(date, 0, 0);
+          const row = (time: number, bar: Bar, sourceProvider: SourcedCandle['sourceProvider']) => {
+            const [open, high, low, close, volume] = bar;
+            return { time, open, high, low, close, volume, sourceProvider };
+          };
+          const times = ([open, high, low, close, volume]: Bar, factor: number): Bar => [
+            open * factor,
+            high * factor,
+            low * factor,
+            close * factor,
+            volume,
+          ];
+          // Date, the right bar, and the factor each provider serves it at; null where it has none.
+          type Session = [date: string, bar: Bar, sip: number | null, yahoo: number];
+          // SKYD fell from 9.27 to 7.6 on 2026-10-14. Alpaca lowered the days before by that fall.
+          const skyd: Session[] = [
+            ['2026-10-05', [9.4, 9.6, 9.3, 9.5, 1000], 0.762685, 1],
+            ['2026-10-07', [9.05, 9.1, 9, 9.02, 1000], 0.762685, 1],
+            ['2026-10-09', [9.35, 9.62, 9.13, 9.16, 1000], 0.762685, 1],
+            ['2026-10-12', [9.13, 9.29, 8.77, 9.16, 1000], 0.762685, 1],
+            ['2026-10-13', [9.15, 9.4, 8.97, 9.27, 1000], 0.762685, 1],
+            ['2026-10-14', [7.6, 7.98, 6.63, 7.06, 1000], 1, 1],
+            ['2026-10-16', [7.14, 7.5, 6.8, 6.91, 1000], 1, 1],
+            ['2026-10-19', [6.89, 6.96, 6.61, 6.8, 1000], 1, 1],
+          ];
+          // BFLR, which SIP serves from 2021-12-28 on. Yahoo multiplied its prices for a split of
+          // 2026-12-18 that did not happen, after the stock had left its exchange.
+          const bflr: Session[] = [
+            ['2021-12-20', [6.4, 6.6, 6.3, 6.45, 1000], null, 100],
+            ['2021-12-21', [6.48, 6.7, 6.4, 6.6, 1000], null, 100],
+            ['2021-12-23', [6.54, 6.8, 6.4, 6.71, 1000], null, 100],
+            ['2021-12-27', [6.97, 8.2, 6.9, 8.1, 1000], null, 100],
+            ['2021-12-28', [8.8, 8.9, 7.9, 8, 1000], 1, 100],
+            ['2021-12-30', [7.8, 7.9, 7, 7.1, 1000], 1, 100],
+            ['2022-01-03', [7.1, 7.2, 6.4, 6.5, 1000], 1, 100],
+            ['2026-12-03', [0.0166, 0.0189, 0.0131, 0.0144, 1000], 1, 100],
+            ['2026-12-04', [0.015, 0.0156, 0.0126, 0.0135, 1000], 1, 100],
+            ['2026-12-07', [0.011, 0.0115, 0.0065, 0.0067, 1000], 1, 100],
+            ['2026-12-18', [0.005, 0.005, 0.004, 0.004, 1000], null, 1],
+            ['2026-12-21', [0.004, 0.004, 0.004, 0.004, 1000], null, 1],
+          ];
+          interface Stock {
+            sessions: Session[];
+            split?: [date: string, numerator: number, denominator: number];
+            weeks?: [string, Bar, number][];
+          }
+          const contested: Record<string, Stock> = {
+            SKYD: {
+              sessions: skyd,
+              weeks: [
+                ['2026-10-05', [9.4, 9.62, 9, 9.16, 3000], 1],
+                ['2026-10-12', [9.13, 9.4, 6.63, 6.91, 4000], 1],
+                ['2026-10-19', [6.89, 6.96, 6.61, 6.8, 1000], 1],
+              ],
+            },
+            BFLR: {
+              sessions: bflr,
+              split: ['2026-12-18', 1, 100],
+              weeks: [
+                ['2021-12-13', [6.1, 6.5, 6, 6.4, 3000], 100],
+                ['2021-12-20', [6.4, 6.8, 6.3, 6.71, 3000], 100],
+                ['2021-12-27', [6.97, 8.9, 6.9, 7.1, 3000], 100],
+                ['2022-01-03', [7.1, 7.2, 6.4, 6.5, 1000], 100],
+              ],
+            },
+          };
+          // The same split, had it happened: Yahoo's prices run on past its day.
+          const acch: Stock = {
+            sessions: bflr.map(([date, bar]) => [date, bar, null, 100]),
+            split: ['2026-12-18', 1, 100],
+          };
+          const stocks: Record<string, Stock> = { ...contested, ACCH: acch };
+          const stubFetch = (async (input: string | URL | Request) => {
+            const url = new URL(String(input));
+            const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+            const names = url.pathname.split('/');
+            const stock = stocks[names.at(-1)!] ?? stocks[names.at(-2)!];
+            const { sessions = [], weeks = [], split } = stock ?? {};
+            if (url.hostname === 'api.alpaca.markets') {
+              const dates = [...skyd, ...bflr].map(([date]) => date).sort();
+              return json(dates.map((date) => ({ date, open: '09:30', close: '16:00' })));
+            }
+            if (url.hostname === 'data.alpaca.markets') {
+              const [start, end] = ['start', 'end'].map((name) =>
+                Date.parse(url.searchParams.get(name)!),
+              );
+              const bars = sessions.flatMap(([date, bar, sip]) => {
+                const time = `${date}T05:00:00Z`;
+                if (sip === null || Date.parse(time) < start! || Date.parse(time) > end!) return [];
+                const [o, h, l, c, v] = times(bar, sip);
+                return [{ t: time, o, h, l, c, v }];
+              });
+              return json({ bars, next_page_token: null });
+            }
+            const [from, to] = ['period1', 'period2'].map(
+              (name) => Number(url.searchParams.get(name)) * 1000,
+            );
+            const rows = (
+              url.searchParams.get('interval') === '1wk'
+                ? weeks.map(([date, bar, yahoo]) => ({
+                    time: weekOf(date),
+                    bar: times(bar, yahoo),
+                  }))
+                : sessions.map(([date, bar, , yahoo]) => ({
+                    time: at(date),
+                    bar: times(bar, yahoo),
+                  }))
+            ).filter(({ time }) => time >= from! && time <= to!);
+            const column = (index: number) => rows.map(({ bar }) => bar[index]);
+            const [date, numerator, denominator] = split ?? [];
+            const splits = date
+              ? { [date]: { date: at(date) / 1000, numerator, denominator } }
+              : {};
+            return json({
+              chart: {
+                result: [
+                  {
+                    meta: { exchangeTimezoneName: 'America/New_York' },
+                    events: { splits },
+                    timestamp: rows.map(({ time }) => time / 1000),
+                    indicators: {
+                      quote: [
+                        {
+                          open: column(0),
+                          high: column(1),
+                          low: column(2),
+                          close: column(3),
+                          volume: column(4),
+                        },
+                      ],
+                    },
+                  },
+                ],
+                error: null,
+              },
+            });
+          }) as typeof fetch;
+          const stored = async (symbol: string) =>
+            (
+              await db.query(
+                `select interval, time, open, high, low, close, source_provider
+                   from public.market_candles where symbol = $1 order by interval, time`,
+                [symbol],
+              )
+            ).rows;
+          const now = Date.parse('2026-12-22T12:00:00Z');
+          const original = {
+            fetch: globalThis.fetch,
+            now: Date.now,
+            key: process.env.ALPACA_API_KEY,
+            secret: process.env.ALPACA_SECRET_KEY,
+          };
+          globalThis.fetch = stubFetch;
+          Date.now = () => now;
+          process.env.ALPACA_API_KEY = 'test-key';
+          process.env.ALPACA_SECRET_KEY = 'test-secret';
+          try {
+            for (const [symbol, { sessions, weeks = [] }] of Object.entries(contested)) {
+              const providerOf = (sip: number | null) => (sip === null ? 'yahoo' : 'alpaca_sip');
+              await upsertCandlesDetailed(
+                db,
+                'stocks',
+                symbol,
+                '1d',
+                sessions.map(([date, bar, sip]) => row(at(date), bar, providerOf(sip))),
+              );
+              await upsertCandlesDetailed(
+                db,
+                'stocks',
+                symbol,
+                '1w',
+                weeks.map(([date, bar]) =>
+                  row(weekOf(date), bar, date < '2021-12-28' ? 'yahoo' : 'alpaca_sip'),
+                ),
+              );
+              const right = await stored(symbol);
+              // Both windows a walk has these days in, then the weeks.
+              const cursors = symbol === 'SKYD' ? [null] : [null, at('2022-01-10')];
+              for (const interval of ['1d', '1w'] as const) {
+                for (const cursor of cursors) {
+                  const walked = await auditCandleSeries(
+                    db,
+                    { venue: 'stocks', symbol, interval, mode: 'history', cursor },
+                    { now, timeoutMs: 5_000 },
+                  );
+                  const step = `${symbol} ${interval} ${String(cursor)}`;
+                  assert.equal(walked.status, 'healthy', step);
+                  assert.equal(walked.changed, 0, step);
+                }
+              }
+              assert.deepEqual(await stored(symbol), right);
+              // The stored-basis probe reports the dispute, and asks for no walk.
+              for (const [date] of sessions.slice(0, 4)) {
+                const { job, options } = stockDailySessionAudit(symbol, at(date));
+                const outcome = await auditCandleSeries(db, job, {
+                  now,
+                  timeoutMs: 5_000,
+                  ...options,
+                });
+                const sample = readBasisSample(at(date), outcome);
+                assert.equal(sample.verdict, 'disputed', `${symbol} ${date}`);
+              }
+            }
+            // ACCH's older days follow the split, beside a dropped one that keeps the old price.
+            const dropped = row(at('2021-12-31'), [7.1, 7.2, 7, 7.1, 1000], 'yahoo');
+            await upsertCandlesDetailed(db, 'stocks', 'ACCH', '1d', [
+              ...acch.sessions.map(([date, bar]) => row(at(date), bar, 'yahoo')),
+              dropped,
+            ]);
+            for (const cursor of [null, at('2022-01-10')]) {
+              const walked = await auditCandleSeries(
+                db,
+                { venue: 'stocks', symbol: 'ACCH', interval: '1d', mode: 'history', cursor },
+                { now, timeoutMs: 5_000 },
+              );
+              assert.equal(walked.status, 'repaired', `ACCH ${String(cursor)}`);
+            }
+            const closes = (await stored('ACCH')).map((day) => [
+              Number(day.time),
+              Number(day.close),
+            ]);
+            assert.deepEqual(
+              closes,
+              [
+                ...acch.sessions.map(([date, bar]) => [at(date), times(bar, 100)[3]]),
+                [dropped.time, dropped.close],
+              ].sort(([left = 0], [right = 0]) => left - right),
+            );
+          } finally {
+            globalThis.fetch = original.fetch;
+            Date.now = original.now;
+            if (original.key === undefined) delete process.env.ALPACA_API_KEY;
+            else process.env.ALPACA_API_KEY = original.key;
+            if (original.secret === undefined) delete process.env.ALPACA_SECRET_KEY;
+            else process.env.ALPACA_SECRET_KEY = original.secret;
+          }
+        },
+      );
+
+      await context.test(
         "a daily and a weekly series on a basis SIP invented are rewritten from Yahoo's rows",
         async () => {
           await reset();
@@ -1510,6 +1761,55 @@ test(
             );
             assert.deepEqual(fenced, { status: 'concurrent-change', conflict: 'revision' });
             assert.deepEqual(await rowsOf('FGL', '1d'), rightRows);
+
+            // A rise from 10 to 95 under refused days. Yahoo's rows for them go in first: beside
+            // the refused ones, SIP's unproven older days, ten times too high, would seem right.
+            const closes = [10, 10.1, 10, 12, 30, 60, 95, 100, 101, 100];
+            const rise = closes.map((close, index): SourcedCandle => {
+              const open = closes[index - 1] ?? close;
+              const bar: Bar = [open, Math.max(open, close), Math.min(open, close), close, 1000];
+              return row(at(`2026-08-${String(index + 10)}`), bar, 'alpaca_sip');
+            });
+            const tenfold = rise.map((day) => ({
+              ...day,
+              ...{
+                open: day.open * 10,
+                high: day.high * 10,
+                low: day.low * 10,
+                close: day.close * 10,
+              },
+            }));
+            const refused = rise.slice(3, 7);
+            await upsertCandlesDetailed(db, 'stocks', 'RISE', '1d', [
+              ...rise.slice(0, 3),
+              ...tenfold.slice(3, 7),
+              ...rise.slice(7),
+            ]);
+            const riseJob: CandleAuditJob = {
+              venue: 'stocks',
+              symbol: 'RISE',
+              interval: '1d',
+              mode: 'history',
+              cursor: null,
+            };
+            const saved = await persistAuditedCandles(
+              db,
+              riseJob,
+              { start: rise[0]!.time, end: rise[9]!.time, nextCursor: null, retentionStart: 1 },
+              [
+                ...tenfold.slice(0, 3).map((day) => ({ ...day, isUnproven: true as const })),
+                ...refused.map((day) => ({ ...day, sourceProvider: 'yahoo' as const })),
+                ...rise.slice(7),
+              ],
+              await captureCandleAuditRevision(db, riseJob),
+              undefined,
+              refused.map(({ time }) => time),
+            );
+            assert.equal(saved.status, 'saved');
+            assert.deepEqual(
+              (await rowsOf('RISE', '1d')).map((day) => day.close),
+              closes,
+            );
           } finally {
             globalThis.fetch = original.fetch;
             Date.now = original.now;

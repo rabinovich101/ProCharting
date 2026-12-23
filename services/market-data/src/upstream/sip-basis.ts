@@ -17,6 +17,12 @@ import type { Candle } from '../types.ts';
  * A real move close to the factor misleads it: a stock that halves on the day of a 1:2 split only one
  * provider applied. Over the 736 splits and spin-offs Yahoo lists since 2010 for 1,700 stocks, the
  * market's move that day would have done so once (AVZO, a 69% fall).
+ *
+ * A spin-off only Alpaca applied is not judged this way: one factor under 2:1 on every older price.
+ * A split's factor is fixed beforehand. A spin-off's is worked out from market prices of the day,
+ * so Alpaca's prices run on smoothly whether it is right (APTV 2026-04-01, 0.847) or not (SKYD
+ * 2026-10-14: 0.763, where TradingView has 0.979 and a real fall). Of the four checked against
+ * TradingView, APTV's alone was right.
  */
 
 /**
@@ -33,6 +39,12 @@ const CHANGEOVER_SESSIONS = 3;
 /** Across a changeover, the provider at fault moves at least this many times as far. */
 const CLEAR_MOVE_RATIO = 2;
 
+/** The smallest factor taken for a split's: 2:1, less the rounding. */
+const SPLIT_FACTOR = Math.log(2) - BASIS_TOLERANCE;
+
+/** Sessions before a changeover that show whether the older prices are one factor apart. */
+const FACTOR_SESSIONS = 10;
+
 /** A session later than any: a provider trusted from here on is not trusted at all. */
 const NEVER = Number.MAX_SAFE_INTEGER;
 
@@ -45,6 +57,55 @@ export interface TrustedDailyBasis {
 /** Whether two closes of one session are on the same price basis. */
 export const isSamePriceBasis = (left: number, right: number): boolean =>
   left > 0 && right > 0 && Math.abs(Math.log(left / right)) <= BASIS_TOLERANCE;
+
+/** Whether a factor between two prices (natural log) is as large as a split's, up or down. */
+export const isSplitFactor = (factor: number): boolean => Math.abs(factor) >= SPLIT_FACTOR;
+
+/**
+ * Whether a factor lowers prices as a spin-off does: by more than a rounding and less than a split.
+ * A stock dividend and a 3:2 split look the same.
+ */
+export const isSpinOffFactor = (factor: number): boolean =>
+  factor < -BASIS_TOLERANCE && !isSplitFactor(factor);
+
+/** Whether a step (natural log) makes up half a factor or more, in the factor's direction. */
+export const isStepOfFactor = (step: number, factor: number): boolean =>
+  (step / factor) * CLEAR_MOVE_RATIO >= 1;
+
+/** Whether one price lies clearly nearer to a reference than another one does. */
+export const isClearlyNearer = (price: number, other: number, reference: number): boolean =>
+  Math.abs(Math.log(price / reference)) * CLEAR_MOVE_RATIO <= Math.abs(Math.log(other / reference));
+
+/** A session both providers hold, and the distance of SIP's close from Yahoo's (natural log). */
+interface SharedSession extends Pick<Candle, 'time' | 'open' | 'close'> {
+  yahooClose: number;
+  offset: number;
+}
+
+/** The middle distance of some sessions, which one bad close among them does not move. */
+const medianOffset = (sessions: readonly SharedSession[]): number =>
+  sessions.map(({ offset }) => offset).sort((left, right) => left - right)[
+    Math.floor(sessions.length / 2)
+  ];
+
+/**
+ * Whether sessions are one factor apart, as an adjustment leaves them: four of five within half a
+ * percent and half of Yahoo's price step. That step is a cent, times every later reverse split
+ * (0.20 for OBAI). The prices of another company under the same ticker drift (SW before 2024-07-08
+ * and SAFE before 2023-03-31, where Yahoo has them).
+ */
+const isOneFactorApart = (sessions: readonly SharedSession[]): boolean => {
+  const factor = Math.exp(medianOffset(sessions));
+  const prices = [...new Set(sessions.map(({ yahooClose }) => yahooClose))].sort(
+    (left, right) => left - right,
+  );
+  const priceStep = Math.min(...prices.slice(1).map((price, index) => price - prices[index]));
+  const onFactor = sessions.filter(
+    ({ close, yahooClose }) =>
+      Math.abs(close / factor - yahooClose) <= 0.005 * yahooClose + priceStep / 2,
+  );
+  return onFactor.length * 5 >= sessions.length * 4;
+};
 
 /**
  * Whether a session traded. One that did not repeats an older price and shows no move. Alpaca's
@@ -77,8 +138,7 @@ const hasOwnStep = (
     .sort((left, right) => left.time - right.time);
   return trades.some(
     (candle, index) =>
-      index > 0 &&
-      (Math.log(candle.open / trades[index - 1].close) / factor) * CLEAR_MOVE_RATIO >= 1,
+      index > 0 && isStepOfFactor(Math.log(candle.open / trades[index - 1].close), factor),
   );
 };
 
@@ -87,18 +147,22 @@ const hasOwnStep = (
  * changeover it does not cross clearly smoother than the other. Neither is trusted before a
  * changeover that is not clear, or where they share no traded session: SIP's word alone proves
  * nothing. The rows must reach today: a changeover after them cannot be seen.
+ *
+ * `isSpinOffProven` says that SIP's lower older prices do not rest on its word alone: the writer
+ * asks about rows whose newer neighbours have moved already.
  */
 export const findTrustedDailyBasis = (
   sipCandles: readonly Candle[],
   yahooCandles: readonly Candle[],
+  isSpinOffProven = false,
 ): TrustedDailyBasis => {
   const yahooCloses = new Map(yahooCandles.map((candle) => [candle.time, candle.close]));
-  const sessions = sipCandles
+  const sessions: SharedSession[] = sipCandles
     .flatMap((candle) => {
       const { time, open, close } = candle;
       const yahooClose = yahooCloses.get(time) ?? 0;
       return isTradedSession(candle) && open > 0 && close > 0 && yahooClose > 0
-        ? [{ time, open, close, offset: Math.log(close / yahooClose) }]
+        ? [{ time, open, close, yahooClose, offset: Math.log(close / yahooClose) }]
         : [];
     })
     .sort((left, right) => right.time - left.time);
@@ -128,16 +192,23 @@ export const findTrustedDailyBasis = (
     // Where the rows end, fewer sessions can clear SIP. They never refuse it.
     const isShortRun = run.length < CHANGEOVER_SESSIONS;
     if (isShortRun && session !== sessions[sessions.length - 1]) continue;
-    const olderBasis = run.map(({ offset }) => offset).sort((left, right) => left - right)[
-      Math.floor(run.length / 2)
-    ];
+    const olderBasis = medianOffset(run);
     const factor = olderBasis - basis;
     // Without a newer session there is no move to compare, and neither provider is smoother.
     const sipMove = newer ? Math.log(newer.open / run[0].close) : 0;
     // The same market move on Yahoo's prices: its distance to SIP changes across the changeover.
     const yahooMove = sipMove + factor;
+    const olderStart = sessions.indexOf(run[0]);
+    // One or two sessions that begin both histories are a listing's, and the bad close is Yahoo's.
+    const isListing = isShortRun && !sipCandles.some((candle) => candle.time < session.time);
+    const isSipSpinOff =
+      !isSpinOffProven &&
+      !isListing &&
+      isSpinOffFactor(factor) &&
+      isOneFactorApart(sessions.slice(olderStart, olderStart + FACTOR_SESSIONS));
     const isSipSmoother =
       newer !== null &&
+      !isSipSpinOff &&
       Math.abs(sipMove) * CLEAR_MOVE_RATIO <= Math.abs(yahooMove) &&
       !hasOwnStep(sipCandles, run[0].time, newer.time, -factor);
     const isYahooSmoother =

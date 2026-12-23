@@ -43,9 +43,9 @@ const RESTART_LIMIT = 2;
 /**
  * The rule the proven price comes from, kept on the issue. Raise it when the rule changes: a restart
  * under an older one may have written another price, and does not count against the next. Until
- * 2026-12-22 (no version) SIP's price was taken alone.
+ * 2026-12-22 (no version) SIP's price was taken alone, and until 2026-12-23 (2) its spin-offs were.
  */
-export const BASIS_RULE_VERSION = 2;
+export const BASIS_RULE_VERSION = 3;
 
 /** Detected, and the history walks were restarted. */
 export const STORED_BASIS_MISMATCH = 'stored_basis_mismatch';
@@ -121,7 +121,7 @@ export const readBasisSample = (time: number, outcome: AuditOutcome): BasisSampl
 export interface StoredBasisState {
   status: 'open' | 'resolved';
   kind: string;
-  /** The sessions recorded on the issue under today's rule, as far as the lake still stores them. */
+  /** The sessions recorded on the issue, as far as the lake still stores them. */
   sessions: number[];
   /**
    * When the walks were last restarted for this series under today's rule; null when never, or when
@@ -327,7 +327,7 @@ export const selectStoredBasisState = async (
   return {
     status: row.status,
     kind: row.kind,
-    sessions: details === row.details ? row.sessions.map(Number) : [],
+    sessions: row.sessions.map(Number),
     rebaseRequestedAt,
     restarts: typeof details.restarts === 'number' ? details.restarts : 0,
     walkedTo: hasStepped

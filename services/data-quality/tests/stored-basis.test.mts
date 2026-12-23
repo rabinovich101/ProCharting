@@ -439,8 +439,13 @@ test('a restart under an older rule does not count, so the series it wrote is wa
   const at = Date.parse('2026-12-22T12:00:00Z');
   const older = await read(issue);
   assert.equal(older!.rebaseRequestedAt, null);
-  // Nor do the sessions it recorded: they were off another price.
-  assert.deepEqual(older!.sessions, []);
+  // The sessions it recorded are asked again: an open issue must not close on two that are right.
+  assert.deepEqual(older!.sessions, [BITI_SESSION]);
+  const open = await read({ ...issue, status: 'open' });
+  const others = [BITI_SESSION + DAY, BITI_SESSION + 2 * DAY];
+  const right = others.map((time): BasisSample => ({ time, verdict: 'same' }));
+  assert.deepEqual(decideStoredBasis([off(), ...right], open, at, POLICY), restart(1));
+  assert.deepEqual(decideStoredBasis([...right, same()], open, at, POLICY), { action: 'resolve' });
   assert.deepEqual(decideStoredBasis([off()], older, at, POLICY), restart(1));
   // The same for one still open, or reported as unrepaired.
   for (const kind of [STORED_BASIS_MISMATCH, STORED_BASIS_UNREPAIRED])

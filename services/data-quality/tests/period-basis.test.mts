@@ -150,6 +150,9 @@ test('a bar whose days only SIP serves is left to the stored series', async () =
     found!.rebuilt,
     right.map((bar, index) => (index < 3 ? { ...bar, isUnproven: true, isDisputed: true } : bar)),
   );
+  // The stored bars cannot judge a spin-off's factor (SKYD). Those follow the days.
+  const beforeSpinOff = right.map((bar) => scaled(bar, 1 / 0.85));
+  assert.deepEqual((await find(beforeSpinOff, [], days, today, '1M')).found!.rebuilt, right);
 });
 
 test("a rebuilt bar ranks as SIP's whatever provider its days came from", async () => {

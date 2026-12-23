@@ -1,6 +1,6 @@
 import { canonicalPeriodOpen } from '../../market-data/src/intervals.ts';
 import type { Candle, SourcedCandle } from '../../market-data/src/types.ts';
-import { isSamePriceBasis } from '../../market-data/src/upstream/sip-basis.ts';
+import { isSamePriceBasis, isSpinOffFactor } from '../../market-data/src/upstream/sip-basis.ts';
 import { periodDailyEnd } from '../../market-data/src/upstream/stocks.ts';
 
 /**
@@ -116,8 +116,11 @@ export const findLeftBehindPeriods = async (
         time: bar.time,
         sourceProvider: 'alpaca_sip',
         // Where SIP alone serves the days, the lake's are its word as well: BSFC's are wrong in both.
-        // The upsert then judges the bar against the stored series, like a disputed one.
-        ...(current.isUnproven ? { isUnproven: true, isDisputed: true } : {}),
+        // The upsert then judges the bar against the stored series, like a disputed one. It cannot
+        // tell a spin-off's factor, and there the bar follows the days.
+        ...(current.isUnproven && !isSpinOffFactor(Math.log(own.close / bar.close))
+          ? { isUnproven: true, isDisputed: true }
+          : {}),
       });
     } else if (isSamePriceBar(servedBar, own)) {
       leftBehind.replacedTimes.push(bar.time);

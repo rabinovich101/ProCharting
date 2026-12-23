@@ -349,7 +349,7 @@ export function assessStoredBasis(payload, nowMs) {
   const tracked = `${open('stored_basis_mismatch')} series being rewritten after a provider restatement; ${open('stored_basis_disputed')} kept as stored because the providers disagree.`;
   if (unrepaired > 0)
     return degraded(
-      `${unrepaired} stock series left on another price basis after their history was rewritten: each needs the reset in docs/runbooks/data-quality.md. ${tracked}`,
+      `${unrepaired} stock series left on another price basis after their history was rewritten: each needs a decision, see "Stored basis" in docs/runbooks/data-quality.md. ${tracked}`,
     );
   const lastCompletedAt = Number.isFinite(probe.lastCompletedAt) ? probe.lastCompletedAt : null;
   const idleMs = nowMs - (lastCompletedAt ?? startedAt);

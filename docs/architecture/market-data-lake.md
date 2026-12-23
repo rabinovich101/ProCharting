@@ -328,6 +328,19 @@ FRGT it applied the October 2026 splits to 2026 only.
     midnight UTC when Yahoo drops that day: Alpaca restates a stock the evening before a split, that
     session included, whether the split is real or not. Nor are several of Yahoo's: it has followed
     IDWM over the counter since 2023, always continues itself, and its older rows are 100 times off.
+  - *A spin-off only SIP applied* is not judged by the prices: SIP's older prices lower than Yahoo's by one
+    factor under a split's (2:1, less the 9%). Alpaca works a spin-off's factor out from market prices of
+    the day, so its prices run on smoothly whether the factor is right or not. SKYD fell from 9.27 to
+    7.06 on 2026-10-14 and Alpaca multiplied every price before it by 7.07 / 9.27, where TradingView has a
+    factor of 0.979 and the fall. TradingView agrees with SIP on APTV (2026-04-01) and not on SKYD, METC
+    (2023-06-22) or ENVX. Neither provider is trusted then. A split's factor is fixed beforehand, so
+    there smooth prices are evidence. One or two sessions that begin both histories are a listing's, and
+    a bad close there is Yahoo's.
+  - *One factor* means that four of five closes, over up to ten sessions before the changeover, are
+    within 0.5% and half of Yahoo's price step of their median distance. The step is a cent, times every
+    later reverse split: OBAI's prices move by 0.20. Where Yahoo has another company's prices they drift
+    (SW before 2024-07-08, SAFE before 2023-03-31, at most seven of ten). There TradingView agrees with
+    SIP, and the smoother provider stays the right one.
   - *A gap.* The provider judged smoother must not itself jump by half the factor between two of its
     own trades inside the gap. AOMC left Alpaca for 814 days and fell 90%, so over the whole gap
     Yahoo, which lacks its 1:25 split, seemed to move less; its own rows jump 23x inside.
@@ -367,19 +380,74 @@ FRGT it applied the October 2026 splits to 2026 only.
     Yahoo contradicts SIP (`isDisputed`), the lake's days can be the contested ones: FIEE's SIP days of
     2020-2023 are another instrument's beside right weeks, and the build of #832 would have
     overwritten 150 of them at its next weekly walk. Those are judged against the stored weeks, like
-    days, but by their closes, because a split can fall inside a period.
+    days, but by their closes, because a split or a fall can come inside a period.
+  - *A step the size of a spin-off's* needs Yahoo as a witness. An unproven price stays out where it would
+    lower the stored one by less than a split's factor and Yahoo is still on the stored one (`yahooClose`)
+    or could not be asked. So does the first price to change where Yahoo has cut the history before it and
+    the days it still has did not move. The older ones of the batch stay out as well, and so do the newer
+    ones up to the next stored day SIP agrees with. The build of #833 took SKYD's 298 days, 61 weeks and
+    13 months. A later event both providers applied moves the contested days: Yahoo has left the stored
+    price too (COSM). Of a warrant or a right Yahoo serves the last quote and no history (217 of 558
+    sampled stocks): there SIP's word is the only one, and stands.
+  - *Yahoo's rows from before SIP's* have no second provider. Yahoo recorded a 1:100 split of BFLR on
+    2026-12-18 that did not happen and multiplied its older prices by 100, and the build of #833 wrote
+    1,110 days from before SIP's first one (2021-12-28). Yahoo's days, weeks and months stay out where
+    they would jump by a split's factor beside stored ones that do not. After a real split the newer ones
+    have moved first. A smaller factor is not judged: a thin stock moves as far between two trades, and
+    AKRBF and ARAFF would have lost a real one.
+  - *The last word on them* is Yahoo's own (`hasInventedYahooSplit`). The stored rows can be the wrong
+    witness: GPUS and ZYLM keep some at an old price that no provider serves any more. So before the audit
+    leaves such rows out it asks for Yahoo's days since then, one request. After a split that did not
+    happen they step by its factor on its day; after a real one they run on, and the rows are written. A
+    split whose day has not traded is not borne out yet. Without an answer the window stays unresolved.
+  - *The open of a week or month* can move without its close: SIP's of SKYD's week of 2026-10-12, Yahoo's
+    of BFLR's December 2026. The close of the period before it decides, as the batch leaves it.
 
   The audit does not count what was held back (`heldBackTimes`) as a defect. It alone replaces a row by
   one of lower rank: for a refused session it keeps a stored SIP row whose close is within 9% of
-  Yahoo's and swaps any other for Yahoo's. `repair-adjustments` treats an unproven row as unavailable.
-  When Alpaca corrects a record, its rows agree again and replace Yahoo's.
+  Yahoo's and swaps any other for Yahoo's, before the rest of its batch is judged. `repair-adjustments`
+  treats an unproven row as unavailable. When Alpaca corrects a record, its rows agree again and replace
+  Yahoo's.
 - **Evidence, 2026-12-22.** 490 stored series held 284 changeovers, and one provider was clearly
   smoother in nine of ten. In 15 of the 16 checked against TradingView, its prices were the smoother
   provider's (ADEA's were neither's). A real move close to the factor misleads the rule, such as a
   stock that halves on the day of a 1:2 split only one provider applied: over the 736 splits and
   spin-offs Yahoo lists since 2010 for 1,700 stocks, the market's own move that day would have done so
   once (AVZO, a 69% fall).
+- **Evidence, 2026-12-23**, the build of #833 against this one.
+  - 71 ordinary stocks with staged faults, real audits: a split Yahoo invents put 5,798 days, 1,341 weeks
+    and 337 months off their price, now 28 days (4 stocks that trade a few times a month). A spin-off SIP
+    invents on a day the price really falls: 82,706 days and none. Splits and spin-offs both providers
+    know end right on both.
+  - 196 real splits since June 2026, production's rows put back to the day of the split: no stock ends
+    worse, five end better (HUBC by 169 days, GCAND by 340 weeks).
+  - 630 of the flagged stocks with staged events: invented ones end worse on none. Real ones end worse on
+    AGSS, MHPC and FLLLF, which trade rarely or at fractions of a cent, and on NTZ and RYET, whose
+    history Yahoo has cut to days after the event.
+  - Production's rows of 637 stocks: the same right days, and no stock with fewer right weeks or months.
+  - Of 1,972 stocks, Yahoo records 57 events under 2:1 since August 2020, and SIP alone applied four (AMC,
+    APTV, METC, SKYD).
 - **Not covered.**
+  - A real spin-off or a 3:2 split only SIP has (APTV): the stored days keep the old price until Yahoo
+    follows, and the probe reports the stock as disputed. METC is stored at SIP's prices, 25% below
+    TradingView's before 2023-06-22.
+  - A spin-off SIP invents on a warrant or a right, worth half the price or more on any stock, or one
+    only Yahoo invents: the older prices are overwritten, as before.
+  - A later split or spin-off of both providers moves a contested stretch to SIP's prices (SKYD's after
+    its next one), its months not where the step beside them is unclear.
+  - A stock whose history Yahoo cuts at the moment of a small event: a real one leaves the older days on
+    the old price, and a chart page that ends on the last day before an invented one takes SIP's price.
+  - Once Yahoo has cut a stock such as SKYD, the probe reads its contested days as off, restarts the walks
+    twice for nothing and ends as unrepaired. The runbook says to leave it.
+  - A day the lake lacks right before a contested fall stays missing.
+  - Intraday bars carry Alpaca's factor and nothing checks them (about 240 stocks have such series):
+    SKYD's from before 2026-10-14 are 24% too low beside right days.
+  - A split Yahoo invents for a stock without a trade since, or one SIP does not hold where the days
+    before it are stored again before it first trades: Yahoo's word stands.
+  - While Yahoo invents a split, the running week or month keeps its last bar until it ends (BFLR's
+    December 2026).
+  - A stock that moves by half a split between two trades can make a real split look invented (AGSS at
+    $0.0001 to $0.0005). Its older days then keep the old price.
   - A disagreement under 9% (a small spin-off or stock dividend), where SIP stands. Small ones that add
     up (CBSH's yearly 5%) end as unproven.
   - Unproven days behind a data gap of years, after a later split: no stored day beside them shows the
@@ -396,8 +464,6 @@ FRGT it applied the October 2026 splits to 2026 only.
   - A wrong factor that equals the one Yahoo lacks: both providers then quote the same wrong price.
   - A refused session Yahoo has no row for: a wrong stored price stays, because no audit deletes a row
     without a replacement.
-  - Intraday bars, which carry the same factor (about 240 stocks have intraday series, none of the
-    stocks found so far).
   - Yahoo's rows before 2020-07-27, where SIP has none: if Yahoo has not applied a split there, the
     chart keeps a step at that date (EMBJ, CAN).
 
@@ -941,20 +1007,23 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
   - **Disputed.** Where the providers disagree, neither is proven and the stored price is one of
     theirs, the probe opens `stored_basis_disputed` with the stored, SIP and Yahoo closes and restarts
     nothing. A stored price that is neither's is a mismatch, whoever is right: a later split moved both.
-    The two fresh sessions keep a disputed stock's later splits visible. A stored price SIP agrees with
-    and Yahoo has no row for is not reported.
+    A session only Yahoo serves is disputed where the stored price is off Yahoo's and Yahoo's own prices
+    refute the split behind that (`hasInventedYahooSplit`, one more request, asked only then). The two
+    fresh sessions keep a disputed stock's later splits visible. A stored price SIP agrees with and Yahoo
+    has no row for is not reported.
   - **Limit.** A session the restarted daily walk has passed and left off, or not reached within
     `DATA_QUALITY_BASIS_REBASE_GRACE_MS` (7 days), gets one more restart: a walk can pass while nothing
     is proven, before a split day opens. Still off after that, the issue turns into
     `stored_basis_unrepaired`, stays so and is walked once more every
     `DATA_QUALITY_BASIS_REBASE_REPEAT_MS` (7 days), because a later split leaves days a walk can fix. A
-    closed or disputed issue counts its restarts afresh after the same time. A restart counts, and a recorded session is asked again, only under the rule that made it
-    (`BASIS_RULE_VERSION`, `details.rule`): the ones up to 2026-12-22 took SIP's price alone, so what
-    they wrote wrongly (FGL, ENVX) is walked again. Unrepaired is a [reused ticker](#reused-tickers) (a
-    Yahoo row cannot replace a stored SIP row SIP no longer serves, and no audit deletes a row without
-    a replacement), days behind a data gap, or a walk that cannot move. The owner decides
-    (`docs/runbooks/data-quality.md`, "Stored basis"); the issue closes on the next probe after the
-    series matches.
+    closed or disputed issue counts its restarts afresh after the same time. A restart counts only under
+    the rule that made it (`BASIS_RULE_VERSION`, `details.rule`): the ones up to 2026-12-22 took SIP's
+    price alone, so what they wrote wrongly (FGL, ENVX) is walked again. Version 2 took SIP's spin-offs.
+    The recorded sessions are asked again under any rule. Unrepaired is a
+    [reused ticker](#reused-tickers) (a Yahoo row cannot replace a stored SIP row SIP no longer serves,
+    and no audit deletes a row without a replacement), days behind a data gap, a contested stock Yahoo has
+    cut, or a walk that cannot move. The owner decides (`docs/runbooks/data-quality.md`, "Stored
+    basis"); the issue closes on the next probe after the series matches.
   - **Reporting.** `/status.verification.storedBasis` carries the probe's counts since the worker
     started and `passSymbol`, where the pass is; the `quality-stored-basis` check
     ([observability.md](observability.md)) is degraded while any `stored_basis_unrepaired` issue is

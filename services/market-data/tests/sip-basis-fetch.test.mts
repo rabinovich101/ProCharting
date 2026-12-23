@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
   fetchStockCandlesForPersistence,
   fetchStockCandlesWithProvider,
+  hasInventedYahooSplit,
 } from '../src/upstream/stocks.ts';
 
 type Ohlcv = [open: number, high: number, low: number, close: number, volume: number];
@@ -55,6 +56,7 @@ const withProviders = async (
     now: string;
     sessions: readonly SessionRow[];
     weeks?: readonly [string, ...Ohlcv][];
+    splits?: Record<string, [numerator: number, denominator: number]>;
     refuse?: (url: URL) => boolean;
   },
   run: (requests: URL[]) => Promise<void>,
@@ -105,6 +107,14 @@ const withProviders = async (
         result: [
           {
             meta: { exchangeTimezoneName: 'America/New_York' },
+            events: {
+              splits: Object.fromEntries(
+                Object.entries(scenario.splits ?? {}).map(([date, [numerator, denominator]]) => [
+                  at(date) / 1000,
+                  { date: at(date) / 1000, numerator, denominator },
+                ]),
+              ),
+            },
             timestamp: rows.map(({ time }) => time / 1000),
             indicators: {
               quote: [
@@ -379,6 +389,7 @@ test('SIP rows no second provider could be asked about are marked unproven', asy
     const result = await fetchSession('FGLD', '2026-11-20');
     assert.deepEqual(brief(result.candles), [['2026-11-20', 4.589, 'alpaca_sip']]);
     assert.equal(result.candles[0]!.isUnproven, true);
+    assert.equal(result.candles[0]!.isDisputed, true, 'Yahoo may contradict it');
     assert.equal(result.degraded, true);
     const live = await fetchStockCandlesForPersistence(
       'FGLD',
@@ -410,6 +421,7 @@ test('SIP rows no second provider could be asked about are marked unproven', asy
     const result = await fetchSession('FGLH', '2026-11-20');
     assert.deepEqual(brief(result.candles), [['2026-11-20', 4.589, 'alpaca_sip']]);
     assert.equal(result.candles[0]!.isUnproven, true);
+    assert.equal(result.candles[0]!.isDisputed, undefined);
     assert.equal(result.degraded, false);
   });
   // The same in a window that reaches now: Yahoo may lack the newest session alone.
@@ -515,4 +527,57 @@ test('a settled week with an unproven day is unproven', async () => {
       );
     }
   });
+});
+
+test("Yahoo's own prices refute a split that did not happen", async () => {
+  const bar = (price: number, close = price): Ohlcv => [
+    price,
+    price * 1.1,
+    close * 0.9,
+    close,
+    1e5,
+  ];
+  const ask = async (
+    rows: readonly [date: string, yahoo: Ohlcv][],
+    splits: Record<string, [numerator: number, denominator: number]>,
+    from: string,
+  ) => {
+    let verdict: boolean | undefined;
+    const sessions = rows.map(([date, yahoo]): SessionRow => [date, null, yahoo]);
+    await withProviders({ now: '2026-12-22T21:30:00Z', sessions, splits }, async () => {
+      verdict = await hasInventedYahooSplit('BFLR', at(from), 5_000);
+    });
+    return verdict;
+  };
+  // BFLR: a hundred times higher up to the day of the split, and the market did not move.
+  const bflr: [string, Ohlcv][] = [
+    ['2026-12-15', bar(0.4, 0.5)],
+    ['2026-12-16', bar(0.5)],
+    ['2026-12-17', bar(0.3, 0.5)],
+    ['2026-12-18', bar(0.005, 0.004)],
+    ['2026-12-21', bar(0.004)],
+  ];
+  assert.equal(await ask(bflr, { '2026-12-18': [1, 100] }, '2026-12-15'), true);
+  // The same prices without that record say nothing, nor does it to the days after it.
+  assert.equal(await ask(bflr, {}, '2026-12-15'), false);
+  assert.equal(await ask(bflr, { '2026-12-18': [1, 100] }, '2026-12-18'), false);
+  // Nor is it borne out on its morning, before the first trade.
+  assert.equal(await ask(bflr.slice(0, 3), { '2026-12-18': [1, 100] }, '2026-12-15'), true);
+  // A thin stock's last day before it can be one without a trade, at the price of the one before.
+  const still: [string, Ohlcv] = ['2026-12-17', [0.5, 0.5, 0.5, 0.5, 0]];
+  const thin = [...bflr.slice(0, 2), still, ...bflr.slice(3)];
+  assert.equal(await ask(thin, { '2026-12-18': [1, 100] }, '2026-12-17'), true);
+  // A real split Yahoo applied, on a day the stock lost a third, and one it is late with.
+  const real = bflr.map(([date], index): [string, Ohlcv] => [date, bar(index < 3 ? 6 : 4)]);
+  assert.equal(await ask(real, { '2026-12-18': [1, 30] }, '2026-12-15'), false);
+  const late = bflr.map(([date], index): [string, Ohlcv] => [date, bar(index < 3 ? 0.2 : 6)]);
+  assert.equal(await ask(late, { '2026-12-18': [1, 30] }, '2026-12-15'), false);
+  // An older refuted one is in the stored prices already: the real one is what moved the rows.
+  const twice = real.map(([date, row], index): [string, Ohlcv] => [date, index ? row : bar(2)]);
+  assert.equal(await ask(twice, { '2026-12-16': [3, 1] }, '2026-12-15'), true);
+  const both: Record<string, [number, number]> = { '2026-12-18': [1, 30], '2026-12-16': [3, 1] };
+  assert.equal(await ask(twice, both, '2026-12-15'), false);
+  // A 4:1 split that did not happen.
+  const forward = bflr.map(([date], index): [string, Ohlcv] => [date, bar(index < 3 ? 25 : 100)]);
+  assert.equal(await ask(forward, { '2026-12-18': [4, 1] }, '2026-12-15'), true);
 });

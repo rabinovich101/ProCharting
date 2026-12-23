@@ -1134,7 +1134,8 @@ test(
           await assertNightBuildApplies(
             'a bar restated older than 45 days',
             async () => {
-              await writeCandles('BW10', [restate(series.get('BW10')![100]!, 0.5)]);
+              // Not by a split's factor: the upsert keeps such a jump of a lone Yahoo bar out.
+              await writeCandles('BW10', [restate(series.get('BW10')![100]!, 0.6)]);
             },
             true,
           );

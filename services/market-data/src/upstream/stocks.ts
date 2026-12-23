@@ -21,6 +21,8 @@ import {
 import {
   findTrustedDailyBasis,
   isSamePriceBasis,
+  isSplitFactor,
+  isStepOfFactor,
   isTradedSession,
   judgeSipSession,
   type TrustedDailyBasis,
@@ -694,6 +696,12 @@ export const isAlpacaSipRangeComplete = (
 
 export type StockProviderMode = 'yahoo' | 'alpaca';
 
+/** A split as Yahoo records it: its day (epoch ms) and its ratio (natural log, 2:1 above 0). */
+export interface YahooSplit {
+  time: number;
+  factor: number;
+}
+
 export interface StockCandleFetchResult {
   candles: SourcedCandle[];
   provider: StockProviderMode;
@@ -722,6 +730,8 @@ export interface StockCandleFetchResult {
    * Yahoo reports it. It can disagree with the first bar Yahoo serves, in both directions.
    */
   firstTradeTime?: number;
+  /** The splits Yahoo's daily response records for the range. */
+  splits?: YahooSplit[];
 }
 
 export const getStockProviderMode = (
@@ -1476,9 +1486,40 @@ const findWindowDailyBasis = async (
   return trusted;
 };
 
-/** SIP rows no second provider could be asked about. */
+/** SIP rows Yahoo could not be asked about, and may contradict. */
 const markUnproven = (candles: readonly SourcedCandle[]): SourcedCandle[] =>
-  candles.map((candle) => ({ ...candle, isUnproven: true }));
+  candles.map((candle) => ({ ...candle, isUnproven: true, isDisputed: true }));
+
+/**
+ * Whether Yahoo's own prices refute the newest split it records since `startTime`, the one that has
+ * moved its older rows: they step by its factor on its day, because the market did not. BFLR's fell
+ * a hundredfold on 2026-12-18, the day of a 1:100 split that did not happen. After a real split
+ * they run on. A split whose day has not traded is not borne out yet.
+ */
+export const hasInventedYahooSplit = async (
+  symbol: string,
+  startTime: number,
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<boolean> => {
+  const { candles, splits = [] } = await fetchYahooCandles(
+    symbol,
+    '1d',
+    startTime,
+    Date.now(),
+    timeoutMs,
+    signal,
+  );
+  const split = splits
+    .filter(({ factor }) => isSplitFactor(factor))
+    .sort((left, right) => left.time - right.time)
+    .at(-1);
+  const splitDay = utcDayStart(split?.time ?? 0);
+  const before = candles.filter((candle) => candle.time < splitDay).at(-1);
+  if (!split || !before) return false;
+  const after = candles.find((candle) => candle.time >= splitDay && isTradedSession(candle));
+  return !after || isStepOfFactor(Math.log(after.open / before.close), split.factor);
+};
 
 /** A window's settled SIP daily rows after the basis check and the extreme check. */
 interface VerifiedSipDailyWindow {
@@ -1515,7 +1556,13 @@ const verifySipDailyWindow = async (
     const verdict = judgeSipSession(trusted, candle, yahoo);
     if (verdict === 'sip') return [candle];
     if (verdict === 'unproven') {
-      return [{ ...candle, isUnproven: true, ...(yahoo ? { isDisputed: true } : {}) }];
+      return [
+        {
+          ...candle,
+          isUnproven: true,
+          ...(yahoo ? { isDisputed: true, yahooClose: yahoo.close } : {}),
+        },
+      ];
     }
     refusedSipTimes.add(candle.time);
     return [];
@@ -1992,7 +2039,7 @@ export const rebuildSettledPeriodCandles = (
       volume: days.reduce((sum, day) => sum + day.volume, 0),
       sourceProvider: 'alpaca_sip',
       ...(days.some((day) => day.isUnproven) ? { isUnproven: true } : {}),
-      ...(days.some((day) => day.isDisputed) ? { isDisputed: true } : {}),
+      ...(days.some((day) => day.isDisputed) ? { isDisputed: true, yahooClose: candle.close } : {}),
     };
   });
 };
@@ -2653,6 +2700,19 @@ const fetchYahooExtendedHoursCandles = async (
   };
 };
 
+/** The splits a Yahoo chart answer records for its range. */
+const readYahooSplits = (payload: unknown): YahooSplit[] => {
+  const events = (
+    payload as { chart?: { result?: { events?: { splits?: Record<string, unknown> } }[] } } | null
+  )?.chart?.result?.[0]?.events;
+  return Object.values(events?.splits ?? {}).flatMap((split) => {
+    const { date, numerator, denominator } = split as Record<string, unknown>;
+    const time = toEpochMs(date);
+    const factor = Math.log(Number(numerator) / Number(denominator));
+    return time !== undefined && Number.isFinite(factor) ? [{ time, factor }] : [];
+  });
+};
+
 const fetchYahooCandles = async (
   symbol: string,
   interval: Interval,
@@ -2867,6 +2927,7 @@ const fetchYahooCandles = async (
           listedTimes: timestamps
             .filter((time): time is number => typeof time === 'number')
             .map((time) => time * 1000),
+          splits: readYahooSplits(payload),
         }
       : {}),
     ...(firstTradeTime === undefined ? {} : { firstTradeTime }),
@@ -3237,6 +3298,11 @@ export const fetchStockCandles = async (
       validationOptions,
     )
   ).candles.map(
-    ({ sourceProvider: _source, isUnproven: _isUnproven, isDisputed: _isDisputed, ...candle }) =>
-      candle,
+    ({
+      sourceProvider: _source,
+      isUnproven: _isUnproven,
+      isDisputed: _isDisputed,
+      yahooClose: _yahooClose,
+      ...candle
+    }) => candle,
   );
