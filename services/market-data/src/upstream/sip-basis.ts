@@ -18,9 +18,9 @@ import type { Candle } from '../types.ts';
  * provider applied. Over the 736 splits and spin-offs Yahoo lists since 2010 for 1,700 stocks, the
  * market's move that day would have done so once (AVZO, a 69% fall).
  *
- * A spin-off only Alpaca applied is not judged this way: one factor under 2:1 on every older price. A
- * split's factor is fixed beforehand. A spin-off's is worked out from market prices of the day, so
- * Alpaca's prices run on smoothly whether it is right (APTV 2026-04-01, 0.847) or not (SKYD
+ * A spin-off only Alpaca applied is not judged this way: one factor under 2:1 on every older price.
+ * A split's factor is fixed beforehand. A spin-off's is worked out from market prices of the day,
+ * so Alpaca's prices run on smoothly whether it is right (APTV 2026-04-01, 0.847) or not (SKYD
  * 2026-10-14: 0.763, where TradingView has 0.979 and a real fall). Of the four checked against
  * TradingView, APTV's alone was right.
  */
@@ -62,8 +62,8 @@ export const isSamePriceBasis = (left: number, right: number): boolean =>
 export const isSplitFactor = (factor: number): boolean => Math.abs(factor) >= SPLIT_FACTOR;
 
 /**
- * Whether a factor lowers prices as a spin-off does: by more than a rounding and less than a split. A
- * stock dividend and a 3:2 split look the same.
+ * Whether a factor lowers prices as a spin-off does: by more than a rounding and less than a split.
+ * A stock dividend and a 3:2 split look the same.
  */
 export const isSpinOffFactor = (factor: number): boolean =>
   factor < -BASIS_TOLERANCE && !isSplitFactor(factor);
@@ -74,9 +74,9 @@ interface SharedSession extends Pick<Candle, 'time' | 'open' | 'close'> {
 }
 
 /**
- * Whether the older sessions are one factor apart, as an adjustment leaves them: four of five within
- * half a percent and half a cent of it. The prices of another company under the same ticker drift
- * (SW before 2024-07-08 and SAFE before 2023-03-31, where Yahoo has them).
+ * Whether the older sessions are one factor apart, as an adjustment leaves them: four of five
+ * within half a percent and half a cent of it. The prices of another company under the same ticker
+ * drift (SW before 2024-07-08 and SAFE before 2023-03-31, where Yahoo has them).
  */
 const isOneFactorApart = (sessions: readonly SharedSession[], factor: number): boolean => {
   const onFactor = sessions.filter(({ close, offset }) => {
@@ -94,8 +94,8 @@ const isOneFactorApart = (sessions: readonly SharedSession[], factor: number): b
 export const isTradedSession = ({ high, low, volume }: Candle): boolean => volume > 0 || high > low;
 
 /**
- * Whether a series' own trades from one session to another include a step of half the factor or more
- * in the factor's direction. The compared sessions can be far apart: AOMC left Alpaca for 814
+ * Whether a series' own trades from one session to another include a step of half the factor or
+ * more in the factor's direction. The compared sessions can be far apart: AOMC left Alpaca for 814
  * days and fell 90%, so its 1:25 split, which Yahoo's older rows lack, made Yahoo's move across the
  * gap look small. Yahoo's own rows jump 23x inside it.
  */
@@ -128,8 +128,8 @@ export const hasOwnStep = (
  * changeover that is not clear, or where they share no traded session: SIP's word alone proves
  * nothing. The rows must reach today: a changeover after them cannot be seen.
  *
- * `isSpinOffProven` says that SIP's lower older prices do not rest on its word alone: the writer asks
- * about rows whose newer neighbours have moved already.
+ * `isSpinOffProven` says that SIP's lower older prices do not rest on its word alone: the writer
+ * asks about rows whose newer neighbours have moved already.
  */
 export const findTrustedDailyBasis = (
   sipCandles: readonly Candle[],

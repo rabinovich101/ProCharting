@@ -340,8 +340,8 @@ export interface CandleUpsertResult {
  * it is proven, or until another session follows it on a stock Yahoo says nothing about.
  *
  * A price Yahoo contradicts replaces a stored one after a split, never after a spin-off: Alpaca's
- * prices run on smoothly past any spin-off it applies (upstream/sip-basis.ts). Every older one of the
- * batch stays out with it.
+ * prices run on smoothly past any spin-off it applies (upstream/sip-basis.ts). Every older one of
+ * the batch stays out with it.
  */
 const findHeldBackCandles = (
   candles: readonly SourcedCandle[],
@@ -377,7 +377,10 @@ const findHeldBackCandles = (
   );
 };
 
-/** Whether a provider on record serves a stored row. A `legacy` one none has served since is no witness. */
+/**
+ * Whether a provider on record serves a stored row. A `legacy` one none has served since is no
+ * witness.
+ */
 const hasKnownSource = ({ sourceProvider }: SourcedCandle): boolean =>
   sourceProvider === 'yahoo' || sourceProvider === 'alpaca_sip';
 
@@ -388,7 +391,8 @@ const hasKnownSource = ({ sourceProvider }: SourcedCandle): boolean =>
  * not happen as well: BFLR's from before 2021-12-28 came a hundred times higher on 2026-12-18. The
  * stored days are the second witness. After a real split the newer ones have moved first, and those
  * left on the old price are the ones that jump. Below a split's factor the witness can err: a thin
- * stock moves as far between two of its trades (AKRBF, ARAFF in March 2020), and Yahoo's word stands.
+ * stock moves as far between two of its trades (AKRBF, ARAFF in March 2020), and Yahoo's word
+ * stands.
  */
 const findBreakingYahooDays = (
   candles: readonly SourcedCandle[],
@@ -440,10 +444,10 @@ const selectHeldBackDays = async (
 
 /**
  * The disputed weeks or months of a batch that stay out. The lake's days can be the contested ones
- * themselves (FIEE's SIP days of 2020-2023 are another instrument's, beside right weeks), so these are
- * judged by the stored bars as days are, by their closes: a split or a fall can come inside a period,
- * whose bar then opens on the old price and closes on the new one, as VRME's September 2026 and SKYD's
- * October do. An open that alone is off shares the verdict on the period before.
+ * themselves (FIEE's SIP days of 2020-2023 are another instrument's, beside right weeks), so these
+ * are judged by the stored bars as days are, by their closes: a split or a fall can come inside a
+ * period, whose bar then opens on the old price and closes on the new one, as VRME's September 2026
+ * and SKYD's October do. An open that alone is off shares the verdict on the period before.
  */
 const findHeldBackDisputes = (
   candles: readonly SourcedCandle[],
@@ -500,8 +504,8 @@ const isRestatedByYahoo = (bar: SourcedCandle, stored: SourcedCandle | undefined
  * hundred times higher with the days that `findBreakingYahooDays` keeps out. The close alone says
  * nothing, because that of a running or just ended period moves with the market.
  *
- * A real split passes. The days of its period that have moved step by its factor, and until one has,
- * today's price is off them all.
+ * A real split passes. The days of its period that have moved step by its factor, and until one
+ * has, today's price is off them all.
  */
 const isBreakingYahooBar = (
   bar: SourcedCandle,
@@ -568,9 +572,10 @@ const selectHeldBackPeriods = async (
 };
 
 /**
- * Times of a batch's prices that stay out of the lake: SIP's unproven ones (upstream/sip-basis.ts) and
- * a stock's Yahoo ones, where the stored series contradicts them. Every writer comes through here, so
- * a fetch made while Yahoo was unreadable cannot undo what the audit repaired from Yahoo's rows.
+ * Times of a batch's prices that stay out of the lake: SIP's unproven ones (upstream/sip-basis.ts)
+ * and a stock's Yahoo ones, where the stored series contradicts them. Every writer comes through
+ * here, so a fetch made while Yahoo was unreadable cannot undo what the audit repaired from Yahoo's
+ * rows.
  */
 const selectHeldBackTimes = async (
   db: DbQueryExecutor,

@@ -1496,9 +1496,9 @@ const markUnproven = (candles: readonly SourcedCandle[]): SourcedCandle[] =>
 const FIRST_SIP_SESSIONS = 5;
 
 /**
- * Whether SIP contradicts the price Yahoo's days from before SIP's first one are on. Yahoo's word for
- * them then proves nothing: BFLR's came a hundred times higher for a split that did not happen. Where
- * both agree on SIP's first sessions it holds, whatever they disagree on later (GPUS, KUST).
+ * Whether SIP contradicts the price Yahoo's days from before SIP's first one are on. Yahoo's word
+ * for them then proves nothing: BFLR's came a hundred times higher for a split that did not happen.
+ * Where both agree on SIP's first sessions it holds, whatever they disagree on later (GPUS, KUST).
  */
 export const isYahooHistoryDisputed = async (
   symbol: string,

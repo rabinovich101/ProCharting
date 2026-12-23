@@ -10,15 +10,15 @@
 --   - SKYD fell from 9.27 to 7.06 on 2026-10-14. Alpaca took a spin-off of 2.20 off every price
 --     before it (factor 7.07 / 9.27). Yahoo has no such event, and TradingView closes at 9.08 on
 --     2026-10-13. The repair took Alpaca's prices: 298 days, 61 weeks and 13 months 24% too low.
---   - Yahoo recorded a 1:100 split of BFLR on 2026-12-18 that did not happen and multiplied its older
---     prices by 100. SIP serves BFLR from 2021-12-28 on; the repair took Yahoo's prices for the days
---     before: 1,110 days, 231 weeks and 53 months.
+--   - Yahoo recorded a 1:100 split of BFLR on 2026-12-18 that did not happen and multiplied its
+--     older prices by 100. SIP serves BFLR from 2021-12-28 on; the repair took Yahoo's prices for the
+--     days before: 1,110 days, 231 weeks and 53 months.
 --
 -- What it does, in one transaction: checks that both stocks are in exactly that state, copies their
 -- daily, weekly and monthly rows to procharting_internal.reused_ticker_candles, and undoes the two
--- factors. Three bars span a changeover and take their open and extremes from the restored days: SKYD's
--- week of 2026-10-12 and month of October 2026, and BFLR's month of December 2026. SKYD's prices come
--- back within a cent of Yahoo's (Alpaca's lowered ones are rounded), BFLR's exactly.
+-- factors. Three bars span a changeover and take their open and extremes from the restored days:
+-- SKYD's week of 2026-10-12 and month of October 2026, and BFLR's month of December 2026. SKYD's
+-- prices come back within a cent of Yahoo's (Alpaca's lowered ones are rounded), BFLR's exactly.
 --
 -- 1. Dry run (prints the counts and prices, rolls back):
 --      ssh procharts 'docker exec -i supabase-db psql -U postgres -d postgres -q' < docs/runbooks/2026-12-23-skyd-bflr-price-restore.sql
@@ -91,8 +91,8 @@ with copied as (
 )
 select 'copied' as step, now() as reset_at, count(*) as candles from copied;
 
--- Prices to the cent for SKYD, and to Yahoo's two digits more for BFLR. A split moves the volume the
--- other way; a spin-off does not touch it.
+-- Prices to the cent for SKYD, and to Yahoo's two digits more for BFLR. A split moves the volume
+-- the other way; a spin-off does not touch it.
 with restored as (
   update public.market_candles as candle
      set open = round((candle.open * wrong.factor)::numeric, digits.price),
@@ -109,9 +109,9 @@ with restored as (
 select 'restored' as step, symbol, interval, count(*) as candles
   from restored group by 2, 3 order by 2, 3;
 
--- The bars that span a changeover: the restored days give the open and the extremes, the bar keeps its
--- close. BFLR left its exchange on 2026-12-07 and the lake has no trade of the days after, so the low
--- its month has from Yahoo stands.
+-- The bars that span a changeover: the restored days give the open and the extremes, the bar keeps
+-- its close. BFLR left its exchange on 2026-12-07 and the lake has no trade of the days after, so the
+-- low its month has from Yahoo stands.
 with spans (symbol, interval, first_day, end_day) as (
   values ('SKYD', '1w', timestamptz '2026-10-12 00:00Z', timestamptz '2026-10-19 00:00Z'),
          ('SKYD', '1M', timestamptz '2026-10-01 00:00Z', timestamptz '2026-11-01 00:00Z'),
