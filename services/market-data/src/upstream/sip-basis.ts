@@ -31,7 +31,7 @@ import type { Candle } from '../types.ts';
  * moves a close by 10%: at a limit of 10%, rounding put SSBI's days on either side of it. A smaller
  * disagreement is not judged.
  */
-const BASIS_TOLERANCE = Math.log(1.09);
+export const BASIS_TOLERANCE = Math.log(1.09);
 
 /** Sessions in a row on another basis that make a changeover: one bad close does not. */
 const CHANGEOVER_SESSIONS = 3;
@@ -40,7 +40,7 @@ const CHANGEOVER_SESSIONS = 3;
 const CLEAR_MOVE_RATIO = 2;
 
 /** The smallest factor taken for a split's: 2:1, less the rounding. */
-const SPLIT_FACTOR = Math.log(2) - BASIS_TOLERANCE;
+export const SPLIT_FACTOR = Math.log(2) - BASIS_TOLERANCE;
 
 /** Sessions before a changeover that show whether the older prices are one factor apart. */
 const FACTOR_SESSIONS = 10;

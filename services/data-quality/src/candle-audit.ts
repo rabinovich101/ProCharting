@@ -15,10 +15,12 @@ import {
 } from '../../market-data/src/db.ts';
 import {
   canonicalPeriodOpen,
+  exchangeDayStart,
   INTERVAL_MS,
   type Interval,
 } from '../../market-data/src/intervals.ts';
 import { settledCandleBatchEndTime } from '../../market-data/src/candle-batch-settlement.ts';
+import { levelContestedSessions } from '../../market-data/src/intraday-level.ts';
 import {
   ALPACA_DAILY_CANONICAL_HISTORY_START_MS,
   ALPACA_SIP_DELAY_MS,
@@ -28,7 +30,7 @@ import {
   YAHOO_MAX_REQUEST_SPAN_MS,
   type StockCandleFetchResult,
 } from '../../market-data/src/upstream/stocks.ts';
-import { isSamePriceBasis } from '../../market-data/src/upstream/sip-basis.ts';
+import { isSamePriceBasis, isSplitFactor } from '../../market-data/src/upstream/sip-basis.ts';
 import { findLeftBehindPeriods, type LeftBehindPeriods } from './period-basis.ts';
 import {
   dedupeAndSort,
@@ -145,7 +147,14 @@ export interface CandleAuditIo {
 }
 
 export type CandleAuditPersistence =
-  | { status: 'saved'; initial: Candle[]; final: Candle[]; persisted: CandleUpsertResult }
+  | {
+      status: 'saved';
+      initial: Candle[];
+      final: Candle[];
+      persisted: CandleUpsertResult;
+      /** Intraday bars a split left behind, moved to the quarantine table (`findStrayTimes`). */
+      strayTimes?: readonly number[];
+    }
   | {
       status: 'concurrent-change';
       /** `revision`: a writer moved the series; `serialization`: SQLSTATE 40001 or 40P01. */
@@ -163,6 +172,70 @@ export const captureCandleAuditRevision = async (
     [job.venue, job.symbol, job.interval],
   );
   return result.rows[0]?.revision ?? '0';
+};
+
+const isIntradayInterval = (interval: Interval): boolean =>
+  interval !== '1d' && interval !== '1w' && interval !== '1M';
+
+/**
+ * Times of the stored intraday bars a split left behind: at a time SIP has no bar for, so that no audit
+ * can move them, and a split's factor or more beyond every SIP bar of their session.
+ *
+ * Yahoo leaves them, mostly a quote at the close: on 2026-11-27, a short day, 470 series got one at
+ * 13:00. After AAOG's 1:50 split its stayed at 0.22 beside bars of 11.
+ */
+const findStrayTimes = (
+  stored: readonly SourcedCandle[],
+  served: readonly SourcedCandle[],
+): number[] => {
+  const servedTimes = new Set(served.map(({ time }) => time));
+  const unserved = stored.filter(
+    ({ time, sourceProvider }) =>
+      (sourceProvider === 'yahoo' || sourceProvider === 'legacy') && !servedTimes.has(time),
+  );
+  if (unserved.length === 0) return [];
+  const dateOf = ({ time }: Candle): number => exchangeDayStart(time, 'America/New_York');
+  const ranges = new Map<number, { low: number; high: number }>();
+  for (const bar of served) {
+    if (bar.sourceProvider !== 'alpaca_sip') continue;
+    const range = ranges.get(dateOf(bar)) ?? bar;
+    ranges.set(dateOf(bar), {
+      low: Math.min(range.low, bar.low),
+      high: Math.max(range.high, bar.high),
+    });
+  }
+  return unserved
+    .filter((bar) => {
+      const range = ranges.get(dateOf(bar));
+      if (!range) return false;
+      const distance = Math.max(Math.log(range.low / bar.high), Math.log(bar.low / range.high));
+      return distance > 0 && isSplitFactor(distance);
+    })
+    .map(({ time }) => time);
+};
+
+/** Moves stored candles to the quarantine table, where the original stays. */
+const quarantineCandles = async (
+  db: DbQueryExecutor,
+  { venue, symbol, interval }: CandleAuditJob,
+  times: readonly number[],
+  reason: string,
+): Promise<void> => {
+  await db.query(
+    `with removed as (
+       delete from public.market_candles
+        where venue = $1 and symbol = $2 and interval = $3 and time = any($4::bigint[])
+        returning venue, symbol, interval, time, open, high, low, close, volume, ingested_at
+     )
+     insert into public.market_candles_quarantine as kept
+       (venue, symbol, interval, time, open, high, low, close, volume, ingested_at, quarantine_reason)
+     select removed.*, $5 from removed
+     on conflict (venue, symbol, interval, time) do update set
+       open = excluded.open, high = excluded.high, low = excluded.low, close = excluded.close,
+       volume = excluded.volume, ingested_at = excluded.ingested_at,
+       quarantine_reason = excluded.quarantine_reason, quarantined_at = now(), repaired_at = null`,
+    [venue, symbol, interval, times, reason],
+  );
 };
 
 /**
@@ -238,6 +311,10 @@ export const persistAuditedCandles = async (
     }
     const saved = await save(candles, isYahooConfirmed);
     const persisted: CandleUpsertResult = { ...saved, changed: replaced + saved.changed };
+    const strayTimes = isIntradayInterval(job.interval) ? findStrayTimes(initial, candles) : [];
+    if (strayTimes.length > 0) {
+      await quarantineCandles(client, job, strayTimes, 'left behind by a split of its session');
+    }
     const final = await selectRangeSourcedCandles(
       client,
       job.venue,
@@ -248,7 +325,7 @@ export const persistAuditedCandles = async (
     );
     signal?.throwIfAborted();
     await client.query('commit');
-    return { status: 'saved', initial, final, persisted };
+    return { status: 'saved', initial, final, persisted, strayTimes };
   } catch (error) {
     try {
       await client.query('rollback');
@@ -591,6 +668,9 @@ export const auditCandleSeries = async (
     };
   }
   options.signal?.throwIfAborted();
+  // Intraday bars of a session whose daily price is not SIP's, on the level of the lake's daily bar.
+  batch = await levelContestedSessions(db, job.symbol, batch);
+  if (batch.contested) details.sessionsWithoutDay = batch.contested.sessions.length;
   // An extended-hours bar is settled once SIP serves it, its interval plus SIP's delay after it
   // opens. Until then the live path stores Yahoo's forming bar, which the next poll revises.
   const settledThrough =
@@ -870,6 +950,7 @@ export const auditCandleSeries = async (
   let initial: Candle[];
   let final: Candle[];
   let persisted: CandleUpsertResult;
+  let strayTimes: readonly number[] = [];
   if (io.persistAndRead && expectedRevision !== undefined) {
     const { persistAndRead } = io;
     const persist = async (
@@ -947,7 +1028,7 @@ export const auditCandleSeries = async (
         },
       };
     }
-    ({ initial, final, persisted } = reconciliation);
+    ({ initial, final, persisted, strayTimes = [] } = reconciliation);
   } else {
     initial = await io.read(db, job.venue, job.symbol, job.interval, window.start, window.end);
     options.signal?.throwIfAborted();
@@ -980,7 +1061,7 @@ export const auditCandleSeries = async (
             revisedTimes.has(candle.time),
         ).length
       : 0;
-  const defectCount = before.remaining - expectedLiveUpdates;
+  const defectCount = before.remaining - expectedLiveUpdates + strayTimes.length;
   const after = compareCandles(comparedCandles, final, isSameCandle);
   // A stored row at a time the provider serves only invalid is one the provider no longer vouches for.
   // Where SIP's price is refused, the invalid row is Yahoo's stand-in: SIP still serves the session.
@@ -1066,6 +1147,7 @@ export const auditCandleSeries = async (
       revised: before.revised.length,
       expectedLiveUpdates,
       defectCount,
+      ...(strayTimes.length > 0 ? { strayBars: strayTimes.length } : {}),
       rejected: persisted.rejected,
       incompleteCoverage,
       missingTimes: before.missing.slice(0, AUDIT_SAMPLE_LIMIT),

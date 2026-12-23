@@ -113,6 +113,13 @@ export const config = {
   historySweepSloMs: integer('DATA_QUALITY_HISTORY_SWEEP_SLO_MS', 7 * 86_400_000, 30 * 86_400_000),
   /** Cadence of the provider-free cross-interval check of every stock series (lake-consistency.ts). */
   consistencyAuditMs: integer('DATA_QUALITY_CONSISTENCY_AUDIT_MS', 86_400_000, 604_800_000),
+  /** Cadence of the provider-free check of stored intraday bars against their days (intraday-level.ts). */
+  intradayLevelMs: integer('DATA_QUALITY_INTRADAY_LEVEL_MS', 6 * 3_600_000, 604_800_000),
+  /**
+   * Wait after each stock of that check and after each window it has audited again. A window is a
+   * calendar and a bars request to Alpaca: about 30 of the 200 a minute that live charts share.
+   */
+  intradayLevelSpacingMs: integer('DATA_QUALITY_INTRADAY_LEVEL_SPACING_MS', 3_000, 60_000),
   /** `0` turns the stored-basis probe off (stored-basis.ts). */
   basisProbeEnabled: process.env.DATA_QUALITY_BASIS_PROBE_ENABLED !== '0',
   /**

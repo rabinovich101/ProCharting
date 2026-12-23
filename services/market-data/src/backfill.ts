@@ -24,6 +24,7 @@ import {
   upsertCandles,
 } from './db.ts';
 import { INTERVALS, INTERVAL_MS, type Interval } from './intervals.ts';
+import { levelContestedSessions } from './intraday-level.ts';
 import {
   clampStockHistoryStart,
   fetchStockCandlesForPersistence,
@@ -263,8 +264,9 @@ export const backfillSeries = async (
   }
 
   const fetchSeriesWindow = async (start: number, end: number): Promise<StockCandleFetchResult> => {
+    let fetched: StockCandleFetchResult;
     try {
-      const result = await dependencies.fetchStockCandlesForPersistence(
+      fetched = await dependencies.fetchStockCandlesForPersistence(
         symbol,
         interval,
         start,
@@ -275,20 +277,21 @@ export const backfillSeries = async (
         { allowNonPositivePrices: venueAllowsNonPositivePrices(args.venue) },
         tradingHoursForVenue(args.venue),
       );
-      return {
-        ...result,
-        candles: filterValidProviderCandles(result.candles, {
-          venue: args.venue,
-          symbol,
-          interval,
-          provider: result.provider,
-        }),
-      };
     } catch (error) {
       throw new SeriesBackfillError(error instanceof Error ? error.message : String(error), {
         cause: error,
       });
     }
+    const result = await levelContestedSessions(db, symbol, fetched);
+    return {
+      ...result,
+      candles: filterValidProviderCandles(result.candles, {
+        venue: args.venue,
+        symbol,
+        interval,
+        provider: result.provider,
+      }),
+    };
   };
 
   // Yahoo's listing date, recorded after the candles of the response that carried it.

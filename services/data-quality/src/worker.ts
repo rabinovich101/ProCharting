@@ -23,6 +23,13 @@ import {
   prioritizeActiveSeries,
 } from './db.ts';
 import { syncGitHubIssues } from './github-issues.ts';
+import {
+  buildIntradayLevelIssue,
+  findOffLevelSeries,
+  intradayLevelIssueKey,
+  planLevelWindows,
+  selectIntradayStocks,
+} from './intraday-level.ts';
 import { auditLakeConsistency, type SipDailySession } from './lake-consistency.ts';
 import { errorCategory, errorCode, errorMessage, logQualityEvent } from './logger.ts';
 import { sendQualityNotifications } from './notifications.ts';
@@ -219,6 +226,17 @@ export class QualityWorker {
         }
         await this.auditConsistency();
         await recordMaintenance(this.db, 'lake-consistency', this.config.consistencyAuditMs);
+        return true;
+      }),
+    );
+    this.tasks.push(
+      this.supervise('maintenance:intraday-level', async () => {
+        // Held for one turn up front, like the consistency pass.
+        if (!(await claimMaintenance(this.db, 'intraday-level', CONSISTENCY_TURN_MS))) {
+          return false;
+        }
+        await this.auditIntradayLevels();
+        await recordMaintenance(this.db, 'intraday-level', this.config.intradayLevelMs);
         return true;
       }),
     );
@@ -501,6 +519,71 @@ export class QualityWorker {
         errorCode: errorCode(error),
       });
     }
+  }
+
+  /** Every stock's stored intraday bars against its days; see `intraday-level.ts`. */
+  private async auditIntradayLevels(): Promise<void> {
+    for (const symbol of await selectIntradayStocks(this.db)) {
+      try {
+        await this.settleIntradayLevel(symbol);
+      } catch (error) {
+        this.controller.signal.throwIfAborted();
+        // The next pass takes the stock again; one stock must not end this one.
+        logQualityEvent('warn', 'intraday_level_failed', {
+          symbol,
+          errorCategory: errorCategory(error),
+          errorCode: errorCode(error),
+          errorMessage: errorMessage(error),
+        });
+      }
+      await this.waitForLevelSpacing();
+    }
+  }
+
+  private waitForLevelSpacing(): Promise<void> {
+    const { signal } = this.controller;
+    return delay(this.config.intradayLevelSpacingMs, undefined, { signal });
+  }
+
+  /** Audits a stock's off stretches again and reports the ones that stay off. */
+  private async settleIntradayLevel(symbol: string): Promise<void> {
+    const found = await findOffLevelSeries(this.db, symbol);
+    let repairedWindows = 0;
+    for (const series of found) {
+      const { venue, interval } = series;
+      for (const window of planLevelWindows(series, Date.now())) {
+        const outcome = await this.audits.candles(
+          this.db,
+          { venue, symbol, interval, mode: 'history', cursor: null },
+          {
+            now: Date.now(),
+            timeoutMs: this.config.fetchTimeoutMs,
+            signal: this.controller.signal,
+            window,
+          },
+        );
+        await this.waitForLevelSpacing();
+        // Bars that are right already, beside days left behind, or no answer: the same holds for the
+        // older windows, and the next pass asks again.
+        if (outcome.status !== 'repaired') break;
+        repairedWindows += 1;
+      }
+    }
+    const remaining = found.length > 0 ? await findOffLevelSeries(this.db, symbol) : [];
+    if (remaining.length > 0) {
+      await saveQualityIssue(this.db, 'candles', buildIntradayLevelIssue(symbol, remaining));
+    } else {
+      await resolveQualityIssues(this.db, [intradayLevelIssueKey(symbol)]);
+    }
+    if (found.length === 0) return;
+    const describe = (series: typeof found): string[] =>
+      series.map(({ venue, interval, offTimes }) => `${venue}:${interval}:${offTimes.length}`);
+    logQualityEvent(remaining.length > 0 ? 'warn' : 'info', 'intraday_level', {
+      symbol,
+      found: describe(found),
+      repairedWindows,
+      remaining: describe(remaining),
+    });
   }
 
   /**

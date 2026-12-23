@@ -20,6 +20,11 @@ import {
   saveQualityIssue,
   selectMaintenanceCursor,
 } from '../src/db.ts';
+import {
+  findOffLevelSeries,
+  planLevelWindows,
+  selectIntradayStocks,
+} from '../src/intraday-level.ts';
 import { auditLakeConsistency, type SipDailySession } from '../src/lake-consistency.ts';
 import {
   buildStoredBasisIssue,
@@ -38,12 +43,24 @@ import {
   wasWindowFetchedRecently,
   type Db,
 } from '../../market-data/src/db.ts';
+import { getLakeCandles } from '../../market-data/src/gapfill.ts';
+import type { Interval } from '../../market-data/src/intervals.ts';
 import {
   ALPACA_DAILY_CANONICAL_HISTORY_START_MS,
   canonicalizePeriodCandles,
+  fetchStockCandlesForPersistence,
   type StockCandleFetchResult,
 } from '../../market-data/src/upstream/stocks.ts';
-import type { SourcedCandle } from '../../market-data/src/types.ts';
+import type { SourcedCandle, Venue } from '../../market-data/src/types.ts';
+import {
+  dailyBar,
+  HOUR,
+  isYahooDaily,
+  openOf,
+  SKYD,
+  withProviders,
+  type SessionRow,
+} from '../../market-data/tests/intraday-providers-stub.mts';
 
 pg.types.setTypeParser(20, (value) => Number(value));
 const databaseUrl = process.env.DATA_QUALITY_CANDLE_TEST_DATABASE_URL;
@@ -2785,6 +2802,359 @@ test(
                  as claim (venue, symbol, interval, age)`,
           );
           assert.deepEqual(await selectChartedStocks(db), ['ENVX', 'SNDK']);
+        },
+      );
+      await context.test(
+        "stored intraday bars off their days are found, audited again, and end on the days' price",
+        async () => {
+          await reset();
+          await db.query('truncate public.data_quality_jobs, public.market_candles_quarantine');
+          const now = '2026-12-22T09:00:00Z';
+          const intervals = ['5m', '15m', '1h', '4h'] as const;
+          const seedJobs = (symbol: string, venue: Venue, series: readonly string[]) =>
+            db.query(
+              `insert into public.data_quality_jobs (venue, symbol, interval, mode)
+               select $2, $1, unnest($3::text[]), 'history'`,
+              [symbol, venue, series],
+            );
+          const store = (
+            symbol: string,
+            interval: Interval,
+            candles: SourcedCandle[],
+            venue: Venue = 'stocks',
+          ) => upsertCandlesDetailed(db, venue, symbol, interval, candles);
+          const sipDays = (rows: readonly SessionRow[], closes: readonly number[]) =>
+            rows.map(
+              ([date, open, close], index): SourcedCandle => ({
+                ...dailyBar(date, (open * closes[index]!) / close, closes[index]!, 1_000_000),
+                sourceProvider: 'alpaca_sip',
+              }),
+            );
+          /** Every bar SIP serves for the sessions, at the price it serves them, times a factor. */
+          const servedBars = async (
+            symbol: string,
+            interval: Interval,
+            rows: readonly SessionRow[],
+            factor = 1,
+          ): Promise<SourcedCandle[]> => {
+            const { candles, contested } = await fetchStockCandlesForPersistence(
+              symbol,
+              interval,
+              openOf(rows[0]![0]) - 9.5 * HOUR,
+              openOf(rows.at(-1)![0]) + 14 * HOUR,
+              10_000,
+              5_000,
+            );
+            return [
+              ...(contested?.sessions.flatMap((session) => session.candles) ?? []),
+              ...candles,
+            ].map((bar) => ({
+              ...bar,
+              open: bar.open * factor,
+              high: bar.high * factor,
+              low: bar.low * factor,
+              close: bar.close * factor,
+            }));
+          };
+          /** What the worker's pass does with a stock: the statuses of its aimed audits. */
+          const settle = async (symbol: string): Promise<string[]> => {
+            const statuses: string[] = [];
+            for (const series of await findOffLevelSeries(db, symbol)) {
+              const { venue, interval } = series;
+              for (const window of planLevelWindows(series, Date.now())) {
+                const result = await auditCandleSeries(
+                  db,
+                  { venue, symbol, interval, mode: 'history', cursor: null },
+                  { now: Date.now(), timeoutMs: 5_000, window },
+                );
+                statuses.push(`${interval} ${result.status}`);
+              }
+            }
+            return statuses;
+          };
+          const sessionCloses = async (symbol: string, interval: string) => {
+            const { rows } = await db.query<{ date: string; close: number }>(
+              `select date, close from (
+                 select (to_timestamp(time / 1000.0) at time zone 'America/New_York')::date::text as date,
+                        close, time,
+                        row_number() over (partition by (to_timestamp(time / 1000.0)
+                          at time zone 'America/New_York')::date order by time desc) as place
+                   from public.market_candles where symbol = $1 and interval = $2) as bars
+                where place = 1 order by date`,
+              [symbol, interval],
+            );
+            return rows.map(({ date, close }) => [date, close]);
+          };
+          const revisions = async (symbol: string) =>
+            (
+              await db.query(
+                `select interval, revision::text from public.market_series_revisions
+                  where symbol = $1 and interval <> '1d' order by interval`,
+                [symbol],
+              )
+            ).rows;
+
+          // SKYD: the days were restored to 9.27 and before, the bars are as Alpaca serves them.
+          await withProviders({ now, sessions: SKYD }, async () => {
+            const right = SKYD.map(([date, , , yahoo]) => [date, yahoo]);
+            await seedJobs('SKYD', 'stocks', [...intervals, '30m']);
+            await store(
+              'SKYD',
+              '1d',
+              sipDays(
+                SKYD,
+                SKYD.map((row) => row[3]!),
+              ),
+            );
+            for (const interval of intervals) {
+              await store('SKYD', interval, await servedBars('SKYD', interval, SKYD));
+            }
+            assert.deepEqual(await selectIntradayStocks(db), ['SKYD']);
+            assert.deepEqual(
+              (await findOffLevelSeries(db, 'SKYD')).map((series) => [
+                series.interval,
+                series.sessions,
+                series.offTimes,
+                series.dailyClose,
+                series.intradayClose,
+              ]),
+              ['15m', '1h', '4h', '5m'].map((interval) => [
+                interval,
+                5,
+                ['2026-10-13', '2026-10-12', '2026-10-09'].map(openOf),
+                9.27,
+                7.07,
+              ]),
+            );
+            assert.deepEqual(
+              await settle('SKYD'),
+              ['15m', '1h', '4h', '5m'].map((interval) => `${interval} repaired`),
+            );
+            assert.deepEqual(await findOffLevelSeries(db, 'SKYD'), []);
+            for (const interval of intervals) {
+              assert.deepEqual(await sessionCloses('SKYD', interval), right, interval);
+            }
+            // The next walk and tail audits confirm them, and a chart's new page is right as well.
+            const settled = await revisions('SKYD');
+            for (const interval of intervals) {
+              const result = await auditCandleSeries(
+                db,
+                { venue: 'stocks', symbol: 'SKYD', interval, mode: 'history', cursor: null },
+                {
+                  now: Date.now(),
+                  timeoutMs: 5_000,
+                  window: { start: openOf('2026-10-09'), end: openOf('2026-10-16') },
+                },
+              );
+              assert.deepEqual([result.status, result.changed], ['healthy', 0], interval);
+            }
+            assert.deepEqual(await revisions('SKYD'), settled);
+            const page = await getLakeCandles(db, {
+              venue: 'stocks',
+              symbol: 'SKYD',
+              interval: '30m',
+              limit: 60,
+              end: openOf('2026-10-14') + 6 * HOUR,
+            });
+            assert.equal(page.source, 'upstream');
+            assert.deepEqual(await sessionCloses('SKYD', '30m'), right.slice(0, 4));
+          });
+          // Alpaca's false prices cannot come back while Yahoo is unreadable.
+          await withProviders(
+            { now: '2026-12-22T10:00:00Z', sessions: SKYD, refuse: isYahooDaily },
+            async () => {
+              const settled = await revisions('SKYD');
+              const result = await auditCandleSeries(
+                db,
+                { venue: 'stocks', symbol: 'SKYD', interval: '5m', mode: 'history', cursor: null },
+                {
+                  now: Date.now(),
+                  timeoutMs: 5_000,
+                  window: { start: openOf('2026-10-09'), end: openOf('2026-10-16') },
+                },
+              );
+              assert.deepEqual([result.status, result.changed], ['healthy', 0]);
+              assert.deepEqual(await revisions('SKYD'), settled);
+            },
+          );
+
+          // A real 1:50 split. Both providers serve every session on the new price.
+          const split: SessionRow[] = [
+            ['2026-11-24', 11.2, 11.4, 11.4],
+            ['2026-11-25', 11.4, 9.5, 9.5],
+            ['2026-11-27', 9.75, 10.76, 10.76],
+            ['2026-12-01', 12, 12.89, 12.89],
+            ['2026-12-02', 12.5, 12.2, 12.2],
+          ];
+          const before = split.slice(0, 3);
+          const closes = split.map((row) => row[2]);
+          const oldCloses = closes.map((close, index) => (index < 3 ? close / 50 : close));
+          await withProviders({ now, sessions: split }, async () => {
+            for (const symbol of ['DAYS', 'BARS']) {
+              await seedJobs(symbol, 'stocks', ['5m']);
+              await store(symbol, '1d', sipDays(split, oldCloses));
+              await store(symbol, '5m', [
+                ...(await servedBars(symbol, '5m', before, 1 / 50)),
+                ...(await servedBars(symbol, '5m', split.slice(3))),
+              ]);
+            }
+            const right = split.map(([date, , close]) => [date, close]);
+            // The bars go first: beside days still on the old price they move all the same.
+            assert.deepEqual(await findOffLevelSeries(db, 'BARS'), []);
+            const window = { start: openOf('2026-11-24'), end: openOf('2026-12-03') };
+            const audit = () =>
+              auditCandleSeries(
+                db,
+                { venue: 'stocks', symbol: 'BARS', interval: '5m', mode: 'history', cursor: null },
+                { now: Date.now(), timeoutMs: 5_000, window },
+              );
+            assert.equal((await audit()).status, 'repaired');
+            assert.deepEqual(await sessionCloses('BARS', '5m'), right);
+            // Now the days are the ones left behind. The pass finds a difference and changes nothing.
+            assert.deepEqual(await settle('BARS'), ['5m healthy']);
+            assert.deepEqual(await sessionCloses('BARS', '5m'), right);
+            await store('BARS', '1d', sipDays(split, closes));
+            assert.deepEqual(await findOffLevelSeries(db, 'BARS'), []);
+
+            // The days go first. Yahoo left a quote at the close of a short day, a bar SIP lacks, and
+            // one on the new price.
+            await store('DAYS', '1d', sipDays(split, closes));
+            const quote = (time: number, price: number): SourcedCandle => ({
+              time,
+              open: price,
+              high: price,
+              low: price,
+              close: price,
+              volume: 402_958,
+              sourceProvider: 'yahoo',
+            });
+            const noon = openOf('2026-11-25') + 3 * HOUR;
+            await store('DAYS', '5m', [
+              quote(openOf('2026-11-27') + 6.5 * HOUR, 0.2153),
+              quote(noon, 0.21),
+              quote(openOf('2026-12-01') + 6.5 * HOUR, 12.9),
+            ]);
+            assert.deepEqual(
+              (await findOffLevelSeries(db, 'DAYS')).map(({ offTimes, intradayClose }) => [
+                offTimes,
+                intradayClose,
+              ]),
+              [[['2026-11-27', '2026-11-25', '2026-11-24'].map(openOf), 0.2153]],
+            );
+            assert.deepEqual(await settle('DAYS'), ['5m repaired']);
+            assert.deepEqual(await findOffLevelSeries(db, 'DAYS'), []);
+            assert.deepEqual(await sessionCloses('DAYS', '5m'), [
+              ...right.slice(0, 3),
+              ['2026-12-01', 12.9],
+              right[4],
+            ]);
+            const quarantined = await db.query(
+              `select symbol, interval, time, close, volume, quarantine_reason
+                 from public.market_candles_quarantine order by time`,
+            );
+            assert.deepEqual(
+              quarantined.rows.map((row) => [
+                row.symbol,
+                row.interval,
+                row.time,
+                row.close,
+                row.volume,
+              ]),
+              [
+                ['DAYS', '5m', noon, 0.21, 402_958],
+                ['DAYS', '5m', openOf('2026-11-27') + 6.5 * HOUR, 0.2153, 402_958],
+              ],
+            );
+            // Alone in a series whose bars are right, such a quote is found as well.
+            await store('DAYS', '5m', [quote(openOf('2026-11-25') + 6.5 * HOUR, 0.19)]);
+            assert.deepEqual(await settle('DAYS'), ['5m repaired']);
+            assert.deepEqual(await findOffLevelSeries(db, 'DAYS'), []);
+          });
+        },
+      );
+      await context.test(
+        'only SIP bars beside a traded day, off by one factor at both ends, count as off',
+        async () => {
+          await reset();
+          await db.query('truncate public.data_quality_jobs');
+          const dates = ['2026-11-24', '2026-11-25', '2026-11-27'];
+          const seed = async (
+            symbol: string,
+            venue: Venue,
+            day: Partial<SourcedCandle>,
+            bars: { open: number; close: number; sourceProvider: SourcedCandle['sourceProvider'] },
+          ) => {
+            await db.query(
+              `insert into public.data_quality_jobs (venue, symbol, interval, mode)
+               values ($2, $1, '1h', 'history'), ('stocks', $1, '1d', 'history')`,
+              [symbol, venue],
+            );
+            const base = { open: 10, high: 10.2, low: 9.8, close: 10, volume: 1_000 };
+            await upsertCandlesDetailed(
+              db,
+              'stocks',
+              symbol,
+              '1d',
+              dates.map((date) => ({
+                ...base,
+                sourceProvider: 'alpaca_sip',
+                ...day,
+                time: openOf(date),
+              })),
+            );
+            const { open, close, sourceProvider } = bars;
+            await upsertCandlesDetailed(
+              db,
+              venue,
+              symbol,
+              '1h',
+              dates.flatMap((date) =>
+                [
+                  [0, open, open],
+                  [6 * HOUR, open, close],
+                ].map(([offset, from, to]) => ({
+                  time: openOf(date) + offset!,
+                  open: from!,
+                  high: Math.max(from!, to!),
+                  low: Math.min(from!, to!),
+                  close: to!,
+                  volume: 10,
+                  sourceProvider,
+                })),
+              ),
+            );
+          };
+          const flat = { open: 1.05, high: 1.05, low: 1.05, close: 1.05, volume: 0 };
+          const sip = 'alpaca_sip' as const;
+          await seed('OFF', 'stocks', {}, { open: 7.6, close: 7.6, sourceProvider: sip });
+          await seed('LATE', 'stocks_extended', {}, { open: 7.6, close: 7.6, sourceProvider: sip });
+          // TAIT: Alpaca repeats a price after the stock has left its exchange.
+          await seed('TAIT', 'stocks', flat, { open: 1.73, close: 1.73, sourceProvider: sip });
+          // A closing auction far from the last trade, and a wide day that ends elsewhere.
+          await seed('CROSS', 'stocks', {}, { open: 10, close: 11.5, sourceProvider: sip });
+          await seed('WIDE', 'stocks', {}, { open: 8, close: 12, sourceProvider: sip });
+          // Yahoo's own bars, and rows from before providers were recorded.
+          await seed(
+            'OTC',
+            'stocks',
+            { sourceProvider: 'yahoo' },
+            {
+              open: 13,
+              close: 13,
+              sourceProvider: 'yahoo',
+            },
+          );
+          await seed('LMT', 'stocks', {}, { open: 8.7, close: 8.7, sourceProvider: 'legacy' });
+          const found: [string, string, number][] = [];
+          for (const symbol of await selectIntradayStocks(db)) {
+            for (const { venue, offTimes } of await findOffLevelSeries(db, symbol)) {
+              found.push([symbol, venue, offTimes.length]);
+            }
+          }
+          assert.deepEqual(found, [
+            ['LATE', 'stocks_extended', 3],
+            ['OFF', 'stocks', 3],
+          ]);
         },
       );
     } finally {

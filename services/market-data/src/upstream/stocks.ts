@@ -11,6 +11,7 @@ import {
   type TradingHours,
   type ValidateCandleOptions,
 } from '../types.ts';
+import { settledCandleBatchEndTime } from '../candle-batch-settlement.ts';
 import {
   canonicalPeriodOpen,
   exchangeDayStart,
@@ -702,6 +703,13 @@ export interface YahooSplit {
   factor: number;
 }
 
+/** The SIP intraday bars of one session SIP's daily price is not trusted for. */
+export interface ContestedSession {
+  /** SIP's own daily row of the session: its bars carry the same adjustment. */
+  sipDay: Candle;
+  candles: SourcedCandle[];
+}
+
 export interface StockCandleFetchResult {
   candles: SourcedCandle[];
   provider: StockProviderMode;
@@ -720,6 +728,16 @@ export interface StockCandleFetchResult {
    * marked `isUnproven`.
    */
   refusedSipTimes?: ReadonlySet<number>;
+  /**
+   * SIP intraday bars of sessions whose daily price is refused or not proven, missing from `candles`
+   * because they are on the same price. `levelContestedSessions` (intraday-level.ts) puts them on the
+   * price of the lake's daily bars.
+   */
+  contested?: {
+    sessions: ContestedSession[];
+    /** The stock's days from the first of those sessions to now, as a daily fetch serves them. */
+    days: SourcedCandle[];
+  };
   /**
    * Every key Yahoo's daily response listed, null placeholders included: the sessions it knows
    * of, which the parsed rows alone cannot show.
@@ -1427,6 +1445,27 @@ const SIP_BASIS_CACHE_LIMIT = 1_024;
 const sipBasisCache = new Map<string, { expiresAt: number; trusted: TrustedDailyBasis }>();
 
 /**
+ * The trusted basis of both providers' daily rows from one day up to now.
+ *
+ * Yahoo cuts the history of a stock that leaves its exchange. The sessions left can agree, and say
+ * nothing about SIP's older ones: AIIO's before 2026-06-03 are ten times too high. Where SIP is not
+ * trusted at Yahoo's first row, the verdict there holds for the older ones too.
+ */
+const findHistoryBasis = (
+  sipCandles: readonly Candle[],
+  yahooCandles: readonly Candle[],
+): TrustedDailyBasis => {
+  const trusted = findTrustedDailyBasis(sipCandles, yahooCandles);
+  const yahooStart = yahooCandles[0]?.time ?? 0;
+  const isOlder = (candle: Candle): boolean => candle.time < yahooStart && isTradedSession(candle);
+  if (trusted.sipFrom < yahooStart && sipCandles.some(isOlder)) {
+    trusted.sipFrom = yahooStart;
+    trusted.yahooFrom = Math.max(trusted.yahooFrom, yahooStart);
+  }
+  return trusted;
+};
+
+/**
  * The trusted basis of a daily window's SIP rows (sip-basis.ts). Where Yahoo confirms every session,
  * there is nothing to judge. Otherwise the providers part after the window or too close to its start
  * to tell, so both are asked for the sessions from before the window up to now.
@@ -1468,16 +1507,7 @@ const findWindowDailyBasis = async (
     fetchAlpacaCandles(symbol, '1d', start, now, 10_000, timeoutMs, signal),
     fetchYahooCandles(symbol, '1d', start, now, timeoutMs, signal),
   ]);
-  const trusted = findTrustedDailyBasis(sip?.candles ?? [], yahoo.candles);
-  // Yahoo cuts the history of a stock that leaves its exchange. The sessions left can agree, and say
-  // nothing about SIP's older ones: AIIO's before 2026-06-03 are ten times too high. Where SIP is not
-  // trusted at Yahoo's first row, the verdict there holds for the older ones too.
-  const yahooStart = yahoo.candles[0]?.time ?? 0;
-  const isOlder = (candle: Candle): boolean => candle.time < yahooStart && isTradedSession(candle);
-  if (trusted.sipFrom < yahooStart && sip?.candles.some(isOlder)) {
-    trusted.sipFrom = yahooStart;
-    trusted.yahooFrom = Math.max(trusted.yahooFrom, yahooStart);
-  }
+  const trusted = findHistoryBasis(sip?.candles ?? [], yahoo.candles);
   const oldest = sipBasisCache.keys().next();
   if (sipBasisCache.size >= SIP_BASIS_CACHE_LIMIT && !oldest.done) {
     sipBasisCache.delete(oldest.value);
@@ -1521,6 +1551,33 @@ export const hasInventedYahooSplit = async (
   return !after || isStepOfFactor(Math.log(after.open / before.close), split.factor);
 };
 
+/** SIP's daily rows without the refused ones, and with those neither provider proves marked. */
+const judgeSipDailyRows = (
+  trusted: TrustedDailyBasis,
+  sipCandles: readonly SourcedCandle[],
+  yahooCandles: readonly Candle[],
+): { served: SourcedCandle[]; refusedSipTimes: Set<number> } => {
+  const yahooByTime = new Map(yahooCandles.map((candle) => [candle.time, candle]));
+  const refusedSipTimes = new Set<number>();
+  const served = sipCandles.flatMap((candle): SourcedCandle[] => {
+    const yahoo = yahooByTime.get(candle.time);
+    const verdict = judgeSipSession(trusted, candle, yahoo);
+    if (verdict === 'sip') return [candle];
+    if (verdict === 'unproven') {
+      return [
+        {
+          ...candle,
+          isUnproven: true,
+          ...(yahoo ? { isDisputed: true, yahooClose: yahoo.close } : {}),
+        },
+      ];
+    }
+    refusedSipTimes.add(candle.time);
+    return [];
+  });
+  return { served, refusedSipTimes };
+};
+
 /** A window's settled SIP daily rows after the basis check and the extreme check. */
 interface VerifiedSipDailyWindow {
   candles: SourcedCandle[];
@@ -1549,24 +1606,7 @@ const verifySipDailyWindow = async (
     timeoutMs,
     signal,
   );
-  const yahooByTime = new Map(yahooCandles.map((candle) => [candle.time, candle]));
-  const refusedSipTimes = new Set<number>();
-  const served = sip.candles.flatMap((candle): SourcedCandle[] => {
-    const yahoo = yahooByTime.get(candle.time);
-    const verdict = judgeSipSession(trusted, candle, yahoo);
-    if (verdict === 'sip') return [candle];
-    if (verdict === 'unproven') {
-      return [
-        {
-          ...candle,
-          isUnproven: true,
-          ...(yahoo ? { isDisputed: true, yahooClose: yahoo.close } : {}),
-        },
-      ];
-    }
-    refusedSipTimes.add(candle.time);
-    return [];
-  });
+  const { served, refusedSipTimes } = judgeSipDailyRows(trusted, sip.candles, yahooCandles);
   const verified = await verifySipDailyCandles(
     symbol,
     served,
@@ -1580,6 +1620,120 @@ const verifySipDailyWindow = async (
     withheld: new Set([...verified.withheld, ...refusedSipTimes]),
     refusedSipTimes,
   };
+};
+
+// ---------------------------------------------------------------------------
+// SIP intraday price basis
+//
+// Alpaca multiplies a session's intraday bars by the same split and spin-off records as its daily bar,
+// so a wrong record is in both: SKYD's last 5m bar and its day of 2026-10-13 closed at 7.07, where 9.27
+// was traded. The verdict on the day therefore holds for its bars, and Yahoo, which keeps little
+// intraday history, is only asked for days.
+
+/** From a session's open to the end of its New York date. */
+export const SESSION_DATE_REST_MS = 14.5 * 60 * 60 * 1000;
+
+/** The sessions of a stock whose SIP daily price is refused or not proven. */
+interface ContestedSipDays {
+  /** SIP's own daily rows, by New York date. */
+  sipDays: ReadonlyMap<string, Candle>;
+  /** The days from the first of them to now, as a daily fetch serves them. */
+  served: SourcedCandle[];
+}
+
+/** Stocks whose contested days are kept; a stock without any keeps an empty entry. */
+const CONTESTED_DAYS_CACHE_LIMIT = 256;
+const contestedDaysCache = new Map<string, { expiresAt: number; days: ContestedSipDays }>();
+
+/**
+ * Judges a stock's whole SIP daily history, once per `SIP_BASIS_CACHE_MS`: a chart polls several
+ * intervals of one stock every ten seconds, and an audit walks back through it window by window. While
+ * Yahoo cannot be read no day is proven, which leaves the lake's days as the witness.
+ */
+const findContestedSipDays = async (
+  symbol: string,
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<ContestedSipDays> => {
+  const now = Date.now();
+  const cached = contestedDaysCache.get(symbol);
+  if (cached && cached.expiresAt > now) return cached.days;
+  const start = ALPACA_DAILY_CANONICAL_HISTORY_START_MS;
+  const [sip, yahoo] = await Promise.all([
+    fetchAlpacaCandles(symbol, '1d', start, now, 10_000, timeoutMs, signal),
+    fetchYahooCandles(symbol, '1d', start, now, timeoutMs, signal).catch(() => null),
+  ]);
+  signal?.throwIfAborted();
+  const sipCandles = sip?.candles ?? [];
+  const yahooCandles = yahoo?.candles ?? [];
+  const { served, refusedSipTimes } = yahoo
+    ? judgeSipDailyRows(findHistoryBasis(sipCandles, yahooCandles), sipCandles, yahooCandles)
+    : { served: markUnproven(sipCandles), refusedSipTimes: new Set<number>() };
+  const unproven = served.filter(({ isUnproven }) => isUnproven).map(({ time }) => time);
+  const contestedTimes = new Set([...refusedSipTimes, ...unproven]);
+  const contested = sipCandles.filter(({ time }) => contestedTimes.has(time));
+  const refusedDays = yahooCandles.filter(({ time }) => refusedSipTimes.has(time));
+  const days: ContestedSipDays = {
+    sipDays: new Map(contested.map((day) => [formatNewYorkDate(day.time), day])),
+    served: [...served, ...refusedDays]
+      .filter(({ time }) => time >= (contested[0]?.time ?? Infinity))
+      .sort((left, right) => left.time - right.time),
+  };
+  if (yahoo) {
+    const oldest = contestedDaysCache.keys().next();
+    if (contestedDaysCache.size >= CONTESTED_DAYS_CACHE_LIMIT && !oldest.done) {
+      contestedDaysCache.delete(oldest.value);
+    }
+    contestedDaysCache.set(symbol, { expiresAt: now + SIP_BASIS_CACHE_MS, days });
+  }
+  return days;
+};
+
+/** SIP's candles for a range, with the intraday bars of contested sessions set apart. */
+const fetchSipCandles = async (
+  symbol: string,
+  interval: Interval,
+  startTime: number,
+  endTime: number,
+  limit: number,
+  timeoutMs: number,
+  signal?: AbortSignal,
+  tradingHours: TradingHours = 'regular',
+): Promise<AlpacaCandleFetchResult | null> => {
+  // The running session is in today's prices, and SIP has no daily row of it yet.
+  const newestDay = settledCandleBatchEndTime('1d', Date.now());
+  const isDayJudged =
+    interval !== '1d' &&
+    hasAlpacaIntradayAccess(symbol, interval) &&
+    startTime < newestDay + SESSION_DATE_REST_MS;
+  const [sip, contestedDays] = await Promise.all([
+    fetchAlpacaCandles(
+      symbol,
+      interval,
+      startTime,
+      endTime,
+      limit,
+      timeoutMs,
+      signal,
+      tradingHours,
+    ),
+    isDayJudged ? findContestedSipDays(symbol, timeoutMs, signal) : null,
+  ]);
+  if (!sip || !contestedDays || contestedDays.sipDays.size === 0) return sip;
+  const sessions = new Map<string, ContestedSession>();
+  const candles = sip.candles.filter((candle) => {
+    const date = formatNewYorkDate(candle.time);
+    const sipDay = contestedDays.sipDays.get(date);
+    if (!sipDay) return true;
+    const session = sessions.get(date) ?? { sipDay, candles: [] };
+    session.candles.push(candle);
+    sessions.set(date, session);
+    return false;
+  });
+  const [first] = sessions.values();
+  if (!first) return sip;
+  const days = contestedDays.served.filter(({ time }) => time >= first.sipDay.time);
+  return { ...sip, candles, contested: { sessions: [...sessions.values()], days } };
 };
 
 // ---------------------------------------------------------------------------
@@ -3013,7 +3167,7 @@ export const fetchStockCandlesForPersistence = async (
       : limit;
   const alpacaPromise =
     startTime < now - ALPACA_SIP_DELAY_MS
-      ? fetchAlpacaCandles(
+      ? fetchSipCandles(
           symbol,
           interval,
           startTime,
@@ -3048,7 +3202,7 @@ export const fetchStockCandlesForPersistence = async (
       degraded: alpacaResult!.degraded || providerLegRejected,
     };
   }
-  if (!alpacaResult || alpacaResult.candles.length === 0) {
+  if (!alpacaResult || (alpacaResult.candles.length === 0 && !alpacaResult.contested)) {
     return {
       ...yahooResult,
       degraded: yahooResult.degraded || providerLegRejected,
@@ -3096,6 +3250,7 @@ export const fetchStockCandlesForPersistence = async (
       providerLegRejected ||
       (verified?.degraded ?? false),
     ...(verified ? { disputes: verified.disputes, refusedSipTimes: verified.refusedSipTimes } : {}),
+    ...(alpacaResult.contested ? { contested: alpacaResult.contested } : {}),
   };
 };
 
@@ -3144,7 +3299,7 @@ export const fetchStockCandlesWithProvider = async (
       yahooReference.catch(() => undefined);
     }
     try {
-      const alpacaResult = await fetchAlpacaCandles(
+      const alpacaResult = await fetchSipCandles(
         symbol,
         interval,
         startTime,
@@ -3154,7 +3309,7 @@ export const fetchStockCandlesWithProvider = async (
         signal,
         tradingHours,
       );
-      if (alpacaResult !== null && alpacaResult.candles.length > 0) {
+      if (alpacaResult !== null && (alpacaResult.candles.length > 0 || alpacaResult.contested)) {
         if (!yahooReference) return alpacaResult;
         let yahooResult: StockCandleFetchResult;
         let verified: VerifiedSipDailyWindow;

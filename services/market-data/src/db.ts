@@ -601,9 +601,9 @@ const selectHeldBackPeriods = async (
  * Times of a batch's prices that stay out of the lake: SIP's unproven ones (upstream/sip-basis.ts)
  * and a stock's Yahoo ones, where the stored series contradicts them. Every writer comes through
  * here, so a fetch made while Yahoo was unreadable cannot undo what the audit repaired from Yahoo's
- * rows.
+ * rows. Intraday bars ask it about their days (intraday-level.ts).
  */
-const selectHeldBackTimes = async (
+export const selectHeldBackTimes = async (
   db: DbQueryExecutor,
   venue: Venue,
   symbol: string,
