@@ -24449,9 +24449,15 @@ SKYD and BFLR.
     of all weeks and months of both stocks were off before the restore and none after it, BFLR's last two
     months aside: its ten days from 2026-12-08 to 2026-12-21 are Alpaca's 0.0067 without volume, where
     Yahoo trades at 0.004 to 0.005 (first open item of "Stock history repair: a second provider").
-  - At 20:27 UTC production's own check read both stocks' restored days as disputed under rule 3 and asked
-    for no rewrite. The audits of their newest weeks and months changed nothing.
-  - The ten stocks the new version had repaired by then match Yahoo on every day.
+  - Production's check of 20:27 UTC read a restored day of SKYD (2026-05-22, stored 10.46, Alpaca 7.978) as
+    disputed and asked for no rewrite. BFLR's sampled days are newer than its restored ones. The tail
+    audits of both stocks have changed only the running bars.
+  - No walk through the restored days has run on production yet: BFLR's months are due on 2026-12-24 at
+    00:43 UTC, SKYD's at 11:01, days and weeks follow in the rotation. That they change nothing is shown by
+    the local run above and the replays.
+  - The ten stocks the new version had repaired by then match Yahoo on every day. None of the 11 the version
+    before it repaired between 10:20 and 14:01 UTC has SKYD's damage. GORO, GPUS and QH keep old stretches
+    from before. FLD, split that day, still had its days on the old price; opening its chart repaired them.
 
 ## Open items
 - [x] (Done: the next entry.) Intraday bars carry Alpaca's factor and nothing checks them: SKYD's hourly
