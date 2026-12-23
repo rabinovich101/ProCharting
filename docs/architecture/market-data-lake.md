@@ -414,12 +414,19 @@ FRGT it applied the October 2026 splits to 2026 only.
   stock that halves on the day of a 1:2 split only one provider applied: over the 736 splits and
   spin-offs Yahoo lists since 2010 for 1,700 stocks, the market's own move that day would have done so
   once (AVZO, a 69% fall).
-- **Evidence, 2026-12-23.** Real audits on 71 ordinary stocks with staged faults: a split Yahoo invents
-  put 5,798 days off their price on #833's build and 29 on this one (4 stocks that trade a few times a
-  month), a spin-off SIP invents on a day the price really falls 82,706 and none. Splits and spin-offs
-  both providers know end the same on both builds. So do all 637 sampled stocks on production's rows but
-  BSFC and RIME, whose oldest days wait for SIP's beside them. Of 1,972 stocks, Yahoo records 57 events under 2:1
-  since August 2020, and SIP alone applied four (AMC, APTV, METC, SKYD).
+- **Evidence, 2026-12-23**, the build of #833 against this one.
+  - 71 ordinary stocks with staged faults, real audits: a split Yahoo invents put 5,798 days, 1,341 weeks
+    and 337 months off their price, now 28 days (4 stocks that trade a few times a month). A spin-off SIP
+    invents on a day the price really falls: 82,706 days and none. Splits and spin-offs both providers
+    know end right on both.
+  - 196 real splits since June 2026, production's rows put back to the day of the split: no stock ends
+    worse, five end better (HUBC by 169 days, GCAND by 340 weeks).
+  - 630 of the flagged stocks with staged events: invented ones end worse on none. Real ones end worse on
+    AGSS, MHPC and FLLLF, which trade rarely or at fractions of a cent, and on NTZ and RYET, whose
+    history Yahoo has cut to days after the event.
+  - Production's rows of 637 stocks: the same right days, and no stock with fewer right weeks or months.
+  - Of 1,972 stocks, Yahoo records 57 events under 2:1 since August 2020, and SIP alone applied four (AMC,
+    APTV, METC, SKYD).
 - **Not covered.**
   - A real spin-off or a 3:2 split only SIP has (APTV): the stored days keep the old price until Yahoo
     follows, and the probe reports the stock as disputed. METC is stored at SIP's prices, 25% below
