@@ -275,7 +275,16 @@ as `stored_basis_unrepaired` and degrades the `quality-stored-basis` health chec
     session matches, a dispute restarts nothing and hides nothing.
   - The worker with a fake database: every stock in turn, the position kept across a restart and a
     cut-short probe, charted stocks on every other turn, a failing one that must not hold the others,
-    the spacing, unanswered probes counted as failed.
+    the spacing, unanswered probes counted as failed, the weekly and monthly walks once more when an
+    issue closes (not for a dispute).
+  - Weeks and months left behind (`services/data-quality/tests/period-basis.test.mts`,
+    `candle-audit.test.mts`): CIGL (Yahoo's bar over a SIP one on the old price), PASG (rebuilt from
+    the days where Yahoo serves nothing), HKIT and BSFC (SIP alone serves the days: the stored weeks
+    decide), TOVX, VRME, INM and HENI (the lake's days are the wrong ones: kept), a Yahoo bar, the
+    running week and a week with a day missing in the lake (kept). The days are read, and the providers
+    asked, only for a bar that cannot be told right without them; no answer leaves the window unresolved.
+  - The shared rule for a stock Yahoo has cut (`sip-basis-fetch.test.mts`: AIIO's case) and for weeks
+    Yahoo contradicts SIP on (`db.test.mts`: FIEE, CBSH after a later split, VRME).
   - With `DATA_QUALITY_CANDLE_TEST_DATABASE_URL` (an empty `candle_audit_test` database),
     `candle-audit-postgres.test.mts` rewrites a damaged FGL from Yahoo's rows, leaves a correct one,
     holds unproven rows back in the shared upsert, moves a stock Yahoo does not hold after its split,
@@ -309,6 +318,15 @@ as `stored_basis_unrepaired` and degrades the `quality-stored-basis` health chec
     of 542, ENVX 1,498, ITUB 1,610, SNDK 466, ITA 1,610, CAN 1,608 and EMBJ 1,609 right, COSM
     disputed, no probe failed. The chart's scale read 3,434 before and 343 after for FGL, 2,537 and
     312 for SNDK.
+  - Weeks and months, measured 2026-12-22 with the real worker on production's rows of 19 stocks after 130
+    seconds. The build of #832 leaves PASG and MSGS 311 weeks each off their days, RYET 87, AEMD 24 (and
+    6 months), AIFC 15, HKIT 40 months, CIGL 2 weeks and 16 months; this one none. OGEN, SGLY and TOVX,
+    whose days were wrong and weeks right, end with both right. FIEE and BSFC keep their right weeks
+    beside contested days, INM and HENI theirs beside wrong ones. VRME's Yahoo weeks stay on the old
+    price: SIP alone does not overrule them.
+  - Every stock of a sample, audits only, first with Yahoo whole and then with Yahoo cut to 2026-07-17
+    (637 stocks): no stock ends with fewer right days, weeks or months than on the build of #832. That one
+    loses 3,139 right days after the cut, this one none.
   - The unrepaired path: seed SUPN's rows as `alpaca_sip` with no Alpaca keys (a Yahoo row never
     replaces one) and add `DATA_QUALITY_BASIS_REBASE_GRACE_MS=40000`. Measured 2026-12-21:
     `stored_basis_mismatch` with `factor: varying`, then `stored_basis_unrepaired` 94 s later with no

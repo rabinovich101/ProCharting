@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import pg from 'pg';
 import {
   auditCandleSeries,
@@ -23,6 +24,7 @@ import { auditLakeConsistency, type SipDailySession } from '../src/lake-consiste
 import {
   buildStoredBasisIssue,
   requestHistoryRebase,
+  requestPeriodWalks,
   selectChartedStocks,
   selectNextStock,
   selectStoredBasisState,
@@ -2240,6 +2242,44 @@ test(
           assert.equal(closed!.status, 'resolved');
           assert.equal(closed!.rebaseRequestedAt, rebase.requestedAt);
 
+          // The days are right again: the weekly and monthly walks alone start over, at once.
+          await db.query(
+            `insert into public.data_quality_jobs (venue, symbol, interval, mode)
+             values ('stocks', 'BASIS', '1w', 'tail')`,
+          );
+          await db.query(
+            `update public.data_quality_jobs
+                set cursor = 1600000000000, attempts = 2, next_check_at = now() + interval '1 day',
+                    priority_until = null
+              where symbol in ('BASIS', 'OTHER')`,
+          );
+          const walked = await jobs();
+          await requestPeriodWalks(db, 'BASIS');
+          assert.deepEqual(
+            await jobs(),
+            walked.map((row) =>
+              ['stocks:BASIS:1M:history', 'stocks:BASIS:1w:history'].includes(row.job)
+                ? { job: row.job, ...restarted, prioritized: true }
+                : row,
+            ),
+          );
+          // One a worker holds is left to it.
+          await db.query(
+            `update public.data_quality_jobs
+                set cursor = 1600000000000, lease_token = gen_random_uuid(),
+                    locked_until = now() + interval '1 minute'
+              where symbol = 'BASIS' and interval = '1w'`,
+          );
+          await requestPeriodWalks(db, 'BASIS');
+          assert.equal(
+            (await jobs()).find((row) => row.job === 'stocks:BASIS:1w:history').cursor,
+            1600000000000,
+          );
+          await db.query(
+            `update public.data_quality_jobs set lease_token = null, locked_until = null
+              where symbol = 'BASIS' and interval = '1w'`,
+          );
+
           // A worker holds the daily walk: the others restart and no request time is returned.
           await db.query(
             `update public.data_quality_jobs
@@ -2256,6 +2296,158 @@ test(
             restarted: 0,
             requestedAt: null,
           });
+        },
+      );
+      await context.test(
+        'weeks a split left behind are rewritten under any rank, and stay right',
+        async () => {
+          await reset();
+          // Six weeks after a 1:10. Yahoo serves the last two: its history was cut, as PASG's.
+          const mondays = Array.from(
+            { length: 6 },
+            (_, week) => Date.UTC(2026, 7, 3, 13, 30) + week * 7 * 86_400_000,
+          );
+          const row = (
+            time: number,
+            price: number,
+            sourceProvider: SourcedCandle['sourceProvider'],
+          ): SourcedCandle => ({
+            time,
+            open: price,
+            high: price + 1,
+            low: price - 1,
+            close: price,
+            volume: 500,
+            sourceProvider,
+          });
+          const keyOf = (week: number) => mondays[0]! - 9.5 * 3_600_000 + week * 7 * 86_400_000;
+          const daily = mondays.map((time, week) => row(time, 50 + week, 'alpaca_sip'));
+          const oldPrice = (week: number, sourceProvider: SourcedCandle['sourceProvider']) => ({
+            ...row(keyOf(week), (50 + week) / 10, sourceProvider),
+            high: (51 + week) / 10,
+            low: (49 + week) / 10,
+          });
+          await upsertCandlesDetailed(db, 'stocks', 'LEFT', '1d', daily);
+          await upsertCandlesDetailed(db, 'stocks', 'LEFT', '1w', [
+            oldPrice(0, 'alpaca_sip'),
+            oldPrice(1, 'alpaca_sip'),
+            oldPrice(2, 'alpaca_sip'),
+            oldPrice(3, 'alpaca_sip'),
+            // Disputed: the provider's bar is Yahoo's, and the stored one outranks it.
+            oldPrice(4, 'alpaca_sip'),
+            row(keyOf(5), 55, 'alpaca_sip'),
+          ]);
+          const served = [row(keyOf(4), 54, 'yahoo'), row(keyOf(5), 55, 'alpaca_sip')];
+          let answer: SourcedCandle[] = daily;
+          const audit = (auditDb: Db = db) =>
+            auditCandleSeries(
+              auditDb,
+              { venue: 'stocks', symbol: 'LEFT', interval: '1w', mode: 'history', cursor: null },
+              { now, timeoutMs: 1_000 },
+              {
+                ...defaultCandleAuditIo,
+                fetch: async (_symbol, interval, start, end) => ({
+                  candles: interval === '1d' ? answer : served,
+                  provider: 'yahoo',
+                  providers: ['yahoo'],
+                  degraded: false,
+                  coverageStart: start,
+                  coverageEnd: end,
+                }),
+              },
+            );
+          const weeks = async () =>
+            (
+              await db.query(
+                `select time, open, high, low, close, volume, source_provider as "sourceProvider"
+                   from public.market_candles where symbol = 'LEFT' and interval = '1w' order by time`,
+              )
+            ).rows;
+          const right = [
+            ...[0, 1, 2, 3].map((week) => ({ ...daily[week], time: keyOf(week) })),
+            ...served,
+          ];
+          const repaired = await audit();
+          assert.equal(repaired.status, 'repaired');
+          assert.equal(repaired.remaining, 0);
+          assert.deepEqual(repaired.details.leftBehind, { replaced: 1, rebuilt: 4 });
+          assert.deepEqual(await weeks(), right);
+          const again = await audit();
+          assert.equal(again.status, 'healthy');
+          assert.equal(again.changed, 0);
+          assert.deepEqual(await weeks(), right);
+
+          // Yahoo has cut the stock, so SIP alone serves the older days. The stored weeks that jump
+          // where the split was are replaced (HKIT). Right ones stay beside days SIP has wrong (BSFC).
+          answer = daily.map((row, week) => (week < 4 ? { ...row, isUnproven: true } : row));
+          await upsertCandlesDetailed(
+            db,
+            'stocks',
+            'LEFT',
+            '1w',
+            [0, 1, 2, 3].map((week) => oldPrice(week, 'alpaca_sip')),
+          );
+          assert.equal((await audit()).status, 'repaired');
+          assert.deepEqual(await weeks(), right);
+          const wrongDays = daily.map((row, week) =>
+            week < 4
+              ? { ...oldPrice(week, 'alpaca_sip'), time: row.time, isUnproven: true as const }
+              : row,
+          );
+          answer = wrongDays;
+          await db.query(
+            "delete from public.market_candles where symbol = 'LEFT' and interval = '1d'",
+          );
+          await upsertCandlesDetailed(
+            db,
+            'stocks',
+            'LEFT',
+            '1d',
+            wrongDays.map(({ isUnproven: _isUnproven, ...row }) => row),
+          );
+          const kept = await audit();
+          assert.equal(kept.status, 'healthy');
+          assert.deepEqual(kept.details.leftBehind, { replaced: 0, rebuilt: 4 });
+          assert.equal(kept.details.rejected, 4);
+          assert.deepEqual(await weeks(), right);
+          await upsertCandlesDetailed(db, 'stocks', 'LEFT', '1d', daily);
+          answer = daily;
+
+          // A chart saves the same series right after the audit's delete. It waits its turn: the lock
+          // every writer of weeks takes comes before the rows, so neither can block the other.
+          await upsertCandlesDetailed(db, 'stocks', 'LEFT', '1w', [oldPrice(4, 'alpaca_sip')]);
+          let chartWrite: Promise<unknown> | undefined;
+          const racing = {
+            query: db.query.bind(db),
+            connect: async () => {
+              const client = await db.connect();
+              return new Proxy(client, {
+                get(target, property) {
+                  if (property === 'query') {
+                    return async (...args: Parameters<typeof client.query>) => {
+                      const result = await Reflect.apply(target.query, target, args);
+                      const isDelete = String(args[0]).startsWith(
+                        'delete from public.market_candles',
+                      );
+                      if (isDelete && !chartWrite) {
+                        chartWrite = upsertCandlesDetailed(db, 'stocks', 'LEFT', '1w', [
+                          row(keyOf(6), 56, 'yahoo'),
+                        ]);
+                        chartWrite.catch(() => undefined);
+                        await delay(200);
+                      }
+                      return result;
+                    };
+                  }
+                  const value = Reflect.get(target, property);
+                  return typeof value === 'function' ? value.bind(target) : value;
+                },
+              });
+            },
+          } as unknown as Db;
+          assert.equal((await audit(racing)).status, 'repaired');
+          await chartWrite;
+          assert.deepEqual(await weeks(), [...right, row(keyOf(6), 56, 'yahoo')]);
         },
       );
       await context.test(

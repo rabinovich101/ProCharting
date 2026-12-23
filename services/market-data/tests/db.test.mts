@@ -490,6 +490,87 @@ test("an unproven week follows the lake's own days, and without any its stored b
   assert.equal(await heldBack([], []), false);
 });
 
+test('a week Yahoo contradicts SIP on is judged by the stored weeks, not by the days', async () => {
+  const mondays = [
+    '2026-11-16',
+    '2026-11-23',
+    '2026-11-30',
+    '2026-12-07',
+    '2026-12-14',
+    '2026-12-21',
+  ];
+  const weeks = mondays.map((date, index): Candle => {
+    const open = 30 + index;
+    return {
+      time: Date.parse(`${date}T05:00:00Z`),
+      open,
+      high: open + 1,
+      low: open - 1,
+      close: open + 0.5,
+      volume: 5_000,
+    };
+  });
+  const contested = (row: Candle): SourcedCandle => ({ ...unprovenSip(row), isDisputed: true });
+  const newest = { ...weeks[5]!, sourceProvider: 'yahoo' as const };
+  const write = async (stored: readonly Candle[], sipWeeks: readonly Candle[]) => {
+    // The lake's days are SIP's, on SIP's price.
+    const lakeDays = sipWeeks.map((row) => ({ ...row, time: row.time + 9.5 * 3_600_000 }));
+    const { db, written } = storedLake(stored, lakeDays);
+    await upsertCandlesDetailed(db, 'stocks', 'FIEE', '1w', [...sipWeeks.map(contested), newest]);
+    return written.map(({ time }) => time);
+  };
+  const older = weeks.slice(0, 5);
+  // FIEE: SIP's older prices are another instrument's. Right weeks stay beside them.
+  const another = older.map((row, index) => scaled(row, 4 + index));
+  assert.deepEqual(await write(weeks, another), [newest.time]);
+  // CBSH: a later split has moved the newest week, and SIP continues into it. The stored ones do not.
+  const behind = [...older.map((row) => scaled(row, 10)), weeks[5]!];
+  assert.deepEqual(
+    await write(behind, older),
+    weeks.map(({ time }) => time),
+  );
+  // VRME: SIP's older weeks are a tenth of the right stored ones, and the newest bar opens there and
+  // closes on the right price. Its open would make them look like the ones that go on.
+  const straddling = { ...weeks[5]!, open: 3.45, low: 3.4 };
+  const { db, written } = storedLake([...older, straddling], []);
+  await upsertCandlesDetailed(db, 'stocks', 'VRME', '1w', [
+    ...older.map((row) => contested(scaled(row, 1 / 10))),
+    { ...straddling, sourceProvider: 'yahoo' },
+  ]);
+  assert.deepEqual(
+    written.map(({ time }) => time),
+    [newest.time],
+  );
+  // The same week under another key: a thin symbol's can sit at its first trade.
+  const keyed = weeks.map((row) => ({ ...row, time: row.time + 86_400_000 }));
+  assert.deepEqual(await write(keyed, another), [newest.time]);
+});
+
+test('unproven weeks read only the days behind them', async () => {
+  const reads: unknown[][] = [];
+  const query = async (text: string, values: unknown[] = []) => {
+    if (text.includes('select candle.time, candle.open')) reads.push(values.slice(2));
+    return { rows: [], rowCount: 0 };
+  };
+  const client = { query, on: () => {}, off: () => {}, release: () => undefined };
+  const db = { query, connect: async () => client } as unknown as Db;
+  const week = (date: string): Candle => ({
+    ...day(date, 30, 31),
+    time: Date.parse(`${date}T05:00:00Z`),
+  });
+  const proven = { ...week('1980-03-17'), sourceProvider: 'yahoo' as const };
+  const write = (candles: SourcedCandle[]) =>
+    upsertCandlesDetailed(db, 'stocks', 'HR', '1w', [proven, ...candles]);
+  const from1980 = ['1w', Date.parse('1980-03-17T00:00:00Z'), Date.parse('2027-01-14T05:00:00Z')];
+  await write([unprovenSip(week('2026-12-07')), unprovenSip(week('2026-12-14'))]);
+  assert.deepEqual(reads.splice(0), [
+    from1980,
+    ['1d', Date.parse('2026-12-07T00:00:00Z'), Date.parse('2027-01-14T05:00:00Z')],
+  ]);
+  await write([{ ...unprovenSip(week('2026-12-14')), isDisputed: true }]);
+  assert.deepEqual(reads, [from1980]);
+});
+
 test('candle conflict SQL permits revisions and promotions but rejects SIP downgrades', async () => {
   let sql = '';
   const db = {

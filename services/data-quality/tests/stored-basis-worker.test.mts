@@ -117,6 +117,7 @@ const fixture = (
   const picks: unknown[][] = [];
   const probed: string[] = [];
   const rebases: unknown[][] = [];
+  const periodWalks: unknown[] = [];
   const saved: { key: string; kind: string; status: string; details: Record<string, unknown> }[] =
     [];
   const resolved: string[] = [];
@@ -176,6 +177,10 @@ const fixture = (
         ).map((row) => ({ ...row, requested_at: REBASE_TIME }));
         return { rows, rowCount: rows.length };
       }
+      if (sql.includes('update public.data_quality_jobs as period_job')) {
+        periodWalks.push(params[0]);
+        return { rows: [], rowCount: 2 };
+      }
       if (sql.includes('insert into public.data_quality_issues')) {
         saved.push({
           key: String(params[0]),
@@ -234,6 +239,8 @@ const fixture = (
     /** Every stock a probe started on, in order. */
     probed,
     rebases,
+    /** Stocks whose weekly and monthly walks alone were restarted. */
+    periodWalks,
     saved,
     resolved,
     completedJobs,
@@ -409,6 +416,32 @@ test("an open issue's recorded sessions are asked again beside fresh ones and cl
   );
   assert.deepEqual(setup.basisIssues(), []);
   assert.deepEqual(setup.rebases, []);
+  // Its days are right from here on, and its weeks and months follow them.
+  assert.deepEqual(setup.periodWalks, ['CTVA']);
+});
+
+test('a dispute that settles walks nothing: it moved no days', async () => {
+  const setup = fixture({
+    stocks: ['CBSH'],
+    sessions: [NEWER_SESSION],
+    overrides: { basisProbeSpacingMs: 60_000 },
+    issue: {
+      status: 'open',
+      kind: STORED_BASIS_DISPUTED,
+      details: {
+        sessions: [
+          { time: OLDER_SESSION, verdict: 'disputed', storedClose: 73, providerClose: 73 },
+        ],
+        rule: BASIS_RULE_VERSION,
+      },
+      sessions: [OLDER_SESSION],
+      walk_cursor: null,
+      walk_checked_at: null,
+      walk_status: 'healthy',
+    },
+  });
+  await run(setup, () => setup.resolved.includes('stored-basis:stocks:CBSH'));
+  assert.deepEqual(setup.periodWalks, []);
 });
 
 test('a dispute does not hide a later split of the same stock', async () => {

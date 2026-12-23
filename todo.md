@@ -24242,12 +24242,13 @@ rewrites prices, stop it from skipping stocks, and restore FGL's correct prices.
   one session traded since; no verdict across a gap the provider itself jumps in; an 11:10 dividend is a
   change of basis; traded days whose volume rounds to 0; weeks and months from the judged days; the
   probe looks past an open dispute, draws traded days only and gives a walk a second restart.
-- [x] After the review of the second version (11 findings, one refuted): no unproven day enters the lake
+- [x] After the review of the second version (10 findings, one refuted): no unproven day enters the lake
   against the stored ones; the writer judges the series as the batch would leave it, from the newest
   proven day on; an unrepaired stock is walked weekly; the GitHub issue text fits every type.
 - [x] Health text, `/status` (`spacingMs`, `passSymbol`), docs, runbook, verify map.
 - [x] Tests, each part switched off once to see them fail; a local run of the real worker; the chart.
-- [ ] Merge, deploy, restore FGL, read production.
+- [x] Merge (#832), deploy (2026-12-22 18:38Z), read production. FGL needed no reset: the new build
+  repaired it by itself.
 
 ## Review
 - **Code.** `findTrustedDailyBasis` walks both providers' rows back from today and stops trusting one
@@ -24278,6 +24279,12 @@ rewrites prices, stop it from skipping stocks, and restore FGL's correct prices.
   from 2024-10-23 back, 114 weekly, 27 monthly; the 1,068 rows from before the listing are gone.
 - **Chart (Playwright, before and after on the same rows).** FGL's scale read 2,614 and then 343, SNDK's
   2,537 and then 312.
+- **Production.** Before the new check all ten watched stocks were off Yahoo. Within eight minutes of
+  the deploy FGL (0 of 543 days off), ENVX, SNDK, SOXX, QUAL, ITA, QID, RWM and PASG matched it, and CAN and
+  EMBJ kept their right prices. ACH did not move: it left the exchange, only Yahoo has its days since,
+  and nothing proves them. After 98 minutes the pass was at AIRG with 20 open mismatches, one dispute
+  (NVOS), and no failed probe, error or rate limit. The weeks and months came right an hour later, but
+  for PASG's weeks: next section.
 
 ## Open items
 - [ ] Alpaca repeats a price without volume for days before a listing (FGL 1,068 days from
@@ -24288,3 +24295,87 @@ rewrites prices, stop it from skipping stocks, and restore FGL's correct prices.
   steps there (EMBJ 4x, CAN 25x, CAPS 30x on 2025-03-06). No provider serves the right rows.
 - [ ] Intraday bars carry Alpaca's factor too. About 240 stocks have intraday series; none of the
   stocks found wrong does.
+
+# Weeks and months a split left behind (2026-12-22)
+
+## Ask
+Found while checking #832 on the live site; part of the same "Fix the repair".
+
+## Findings
+- **PASG's weekly chart still fell and rose sixfold.** Its days and months were right, its 311 weeks
+  before 2026-07-13 at a sixth. Yahoo cuts the history of a stock that leaves its exchange (409 stocks
+  start on 2026-07-17), and the weekly audit only rewrites weeks Yahoo serves.
+- **Listed stocks keep single candles on the old price.** Where SIP and Yahoo disagree on an extreme,
+  the provider's bar for the week is Yahoo's, which never replaces a stored SIP one. A reverse split
+  makes such weeks, because it multiplies Yahoo's whole-cent rounding. VIVS had 8 weeks at a
+  twentieth, AIFC 15 at a fortieth, AEMD 24 weeks and 6 months at ten times. 82 weekly and 210 monthly
+  audits were stuck on `unresolved`; most of those only differ by cents.
+- **The weekly walk could run too early.** BTTC's days moved at 02:17Z, 62 of its weeks did not, and
+  nothing asked for them again.
+- **The lake's days can be the wrong ones.** The first version told which side was wrong by which prices
+  jump. A review broke it: beside days no walk has reached yet a few old weeks agree with them, and right
+  weeks were rewritten (three of VRME's on that day's rows; 1,076 bars of OGEN, SGLY, TOVX and others, had
+  Yahoo cut them then). So the providers are asked for the days again, and a week gives way only where
+  their answer and the lake's days agree.
+- **#832 trusted Alpaca alone once Yahoo cuts a stock.** The sessions left agree, so its older prices
+  counted as proven. With AIIO, AIM and IXHL cut to 2026-07-17, #832's own daily walk turned 1,470, 1,229
+  and 441 repaired days wrong again. No stock was in that state yet.
+- **#832 let contested weeks through.** An unproven week followed the lake's days. FIEE's SIP days of
+  2020-2023 are another instrument's, so its next weekly walk would have overwritten 150 right weeks and
+  34 months (BSFC: 162 and 36). 1 of 147 ordinary stocks was exposed. Until 22:10Z no weekly or monthly
+  audit had written an unproven bar.
+- **The delete came before the series lock.** The audit deleted weeks and then waited for the lock every
+  other writer takes first, so a chart saving the same series could deadlock with it.
+
+## Checklist
+- [x] `period-basis.ts`: which stored weeks and months are off their days, and what replaces them.
+- [x] The history audit of a stock's `1w` and `1M` writes them in its own transaction.
+- [x] The weekly and monthly walks start once more when a stored-basis issue closes.
+- [x] After the first review (7 findings, one refuted): a fresh answer from the providers instead of a
+  guess from the prices, and the series lock before the delete.
+- [x] After the second review (5 findings, all confirmed): SIP is unproven before Yahoo's first row; weeks
+  Yahoo contradicts SIP on are judged by the stored weeks; the running period and Yahoo's bars are not
+  questioned; whole periods are asked for.
+- [x] After the third review (8 findings, all confirmed, 1 to fix before the merge): SIP's sessions from
+  before Yahoo's first row stay refused where SIP is wrong at that row (LFBE, which the regression over
+  all stocks had found as well). The other seven leave old prices in rare states and overwrite no right
+  one: Open items.
+- [x] Tests, 54 breaks of the new code, a replay over 651 real stocks, the real worker on real rows.
+- [x] Docs, runbook, README, verify map.
+- [ ] Merge, deploy, read production.
+
+## Review
+- **Code.** Per week or month: the stored SIP bar, the lake's days, the providers' days of today. If the
+  last two agree and the first does not, Yahoo's bar replaces it, or one built from the lake's days. A
+  bar whose days only SIP serves also has to pass the upsert's check against the stored weeks. The days are
+  read only for a bar since 2020-07-27 the ordinary write cannot move (a stock's whole history, SENEB's
+  11,787 days, took production's disk 9.5 seconds), and the providers asked only if it is off them.
+- **All 637 sampled stocks Yahoo serves, audits on both builds, whole and then cut, with SIP agreeing with
+  Yahoo today and with SIP as stored.** No stock ends with fewer right days, weeks or months than on
+  #832's build. Weeks and months off their own days: 7,544 stored, 3,145 after #832's walks, 2,415 after
+  this one's. After the cut #832's build loses 3,139 and 3,682 right days, this one none.
+- **That run caught one mistake.** The rule for a cut stock first let SIP's sessions from before Yahoo's
+  first row back in where SIP is plainly wrong: LFBE's January 2025 opened at 19.94 and closed at 203.75.
+- **Real worker, production's rows of 19 stocks, 130 seconds.** PASG, MSGS, AMZE, RYET, HKIT, CIGL, AIFC,
+  AEMD, VIVS and BTTC end with no settled week or month off its days since 2020-07-27 (AMZE one week);
+  OGEN, SGLY and TOVX with days and weeks right. FIEE's 151 and BSFC's right weeks stayed.
+- **TradingView.** All 16 months rebuilt for CIGL and 6 of HKIT's equal its bars.
+- **Cost (second review, 651 stocks).** About 170 questions and 820 requests a day at first, 15 and 45
+  once repaired; 1,000 reads of the days a day, about 3 minutes of disk.
+
+## Open items
+- [ ] A Yahoo week of a period Yahoo no longer serves stays on the old price after a split (VRME, 345
+  weeks): only SIP serves its days, and SIP alone does not overrule Yahoo's bar.
+- [ ] A stock Yahoo serves nothing at all for gets no weekly repair: the audit steps past its window. 12
+  symbols in the sample, none of them left behind.
+- [ ] After a real split of a stock Yahoo has cut, some older prices can stay behind. #832's build moves
+  the first two kinds, and overwrites right days when Alpaca alone has the split.
+  - Days with 14 untraded days at a window's end (AMTD, NIVF): most move within two weekly walks. Reading on
+    to the next traded day moves them at once, but a false split over a long quiet stretch could then pass.
+  - Days beside a large move after a small split (AMZE at 5:4, 2 of 80 stocks tried), and days before a
+    gap of years (FLYT).
+  - SIP weeks older than a Yahoo week on the old price (SGLY, NUWE, TNXP). Comparing only the periods in
+    the batch moves them, with two side effects still unexplained (a month of AMZE, two weeks of VRME).
+  - Months where the price fell by more than half in the month of the split (MOBX, AXG, GDHG).
+- [ ] Weeks the providers contradict each other on do not move with the next real split (FIEE 150, BSFC
+  214), or with a small one (DVLT 5 weeks, COSM 45 months at 5:4).

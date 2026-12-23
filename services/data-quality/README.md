@@ -213,8 +213,11 @@ provider restated the history (a split, a spin-off adjustment, a ticker that cha
 the lake kept the old one beyond the eight days the live tail rewrites. The worker opens
 `stored_basis_mismatch` and restarts the symbol's history walks, with the history lane's priority
 for `1d` and, an hour later, `1w` and `1M`; the ordinary audit rewrites the series, and the issue
-closes when its recorded sessions match. Where the providers disagree, neither is proven and the
-stored price is one of theirs, it opens `stored_basis_disputed` and rewrites nothing. A session the
+closes when its recorded sessions match. The weekly and monthly walks then run once more, because
+weeks and months follow the days. A settled SIP week or month since 2020-07-27 that is off its days
+gives way to Yahoo's bar, or is rebuilt from the days where Yahoo no longer serves the period, once the
+providers confirm those days (`src/period-basis.ts`; the audit logs it as `leftBehind`). Where the
+providers disagree, neither is proven and the stored price is one of theirs, it opens `stored_basis_disputed` and rewrites nothing. A session the
 walk has passed and left off, or not reached within `DATA_QUALITY_BASIS_REBASE_GRACE_MS`, gets a
 second restart. Still off after that, the series becomes `stored_basis_unrepaired` and is walked once
 every `DATA_QUALITY_BASIS_REBASE_REPEAT_MS` only: a rewrite cannot replace a stored SIP row SIP no longer serves with a Yahoo row, or
