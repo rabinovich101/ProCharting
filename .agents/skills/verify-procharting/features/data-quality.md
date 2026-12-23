@@ -262,14 +262,18 @@ as `stored_basis_unrepaired` and degrades the `quality-stored-basis` health chec
     (Alpaca lacks an adjustment), CAN (Yahoo behind), COSM (both wrong), CBSH (unclear), FRGT on the
     day of its split, before the open and with a day only Alpaca has, IDWM (Yahoo went on for years alone), AOMC (a gap
     of 814 days), SSBI (an 11:10 stock dividend), CETX (volumes rounded to 0), one bad close, one or two
-    sessions where the rows end, zero-volume rows.
+    sessions where the rows end, zero-volume rows; SKYD and APTV (a spin-off only Alpaca applied proves
+    nothing) beside DSX (one only Yahoo applied does).
   - The fetch: a refused session served from Yahoo, no second request where the providers agree or for
     the newest session Yahoo lacks, that session once Yahoo has a later one, a restatement minutes after
     a kept verdict, a Yahoo that is unreadable or empty, the live tail with one session before the
     split, weeks built from Yahoo's days on Yahoo's or an unproven basis.
   - The shared upsert (`db.test.mts`): unproven prices move the stored days a split left behind, in an
     older window too, and not for a split only Alpaca applied; a new session waits for another one, and
-    for the proof where Yahoo contradicts it; gaps; weeks.
+    for the proof where Yahoo contradicts it; gaps; weeks. SKYD: Alpaca's spin-off lowers no stored day,
+    week or month, whatever window asks. BFLR: Yahoo's restated days from before Alpaca's stay out where
+    only they would jump, its weeks where they would leave the lake's days; a real split still moves
+    them, and a running week follows the market.
   - The decision table: a wrong session restarts the walks, a passed one once more and then reads
     unrepaired, an unrepaired one is walked weekly, an open issue closes only when every recorded
     session matches, a dispute restarts nothing and hides nothing.
@@ -288,7 +292,8 @@ as `stored_basis_unrepaired` and degrades the `quality-stored-basis` health chec
   - With `DATA_QUALITY_CANDLE_TEST_DATABASE_URL` (an empty `candle_audit_test` database),
     `candle-audit-postgres.test.mts` rewrites a damaged FGL from Yahoo's rows, leaves a correct one,
     holds unproven rows back in the shared upsert, moves a stock Yahoo does not hold after its split,
-    and lets Alpaca's rows back once they agree; it also runs the pass's two selections, the restart and
+    and lets Alpaca's rows back once they agree; walks and probes a right SKYD and a right BFLR, which
+    must change nothing and read as disputed; it also runs the pass's two selections, the restart and
     the state read on real tables. With `CANDLE_READ_PLANS_TEST_DATABASE_URL`,
     `services/market-data/tests/candle-read-plans-postgres.test.mts` plans the session pick
     (`selectCandleTimesAtSpanShares`) on `market_candles_pk`.
@@ -327,6 +332,10 @@ as `stored_basis_unrepaired` and degrades the `quality-stored-basis` health chec
   - Every stock of a sample, audits only, first with Yahoo whole and then with Yahoo cut to 2026-07-17
     (637 stocks): no stock ends with fewer right days, weeks or months than on the build of #832. That one
     loses 3,139 right days after the cut, this one none.
+  - SKYD and BFLR, measured 2026-12-23 on production's rows with both prices restored, Yahoo's live
+    answers and Alpaca's stored ones: every walk, tail audit and chart page, some with Yahoo down. The
+    build of #833 writes the wrong prices again (298 and 1,110 days, with their weeks and months), this one
+    moves none, and all 64 sampled contested days read as disputed.
   - The unrepaired path: seed SUPN's rows as `alpaca_sip` with no Alpaca keys (a Yahoo row never
     replaces one) and add `DATA_QUALITY_BASIS_REBASE_GRACE_MS=40000`. Measured 2026-12-21:
     `stored_basis_mismatch` with `factor: varying`, then `stored_basis_unrepaired` 94 s later with no

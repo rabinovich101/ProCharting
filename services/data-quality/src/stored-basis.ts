@@ -43,9 +43,9 @@ const RESTART_LIMIT = 2;
 /**
  * The rule the proven price comes from, kept on the issue. Raise it when the rule changes: a restart
  * under an older one may have written another price, and does not count against the next. Until
- * 2026-12-22 (no version) SIP's price was taken alone.
+ * 2026-12-22 (no version) SIP's price was taken alone, and until 2026-12-23 (2) its spin-offs were.
  */
-export const BASIS_RULE_VERSION = 2;
+export const BASIS_RULE_VERSION = 3;
 
 /** Detected, and the history walks were restarted. */
 export const STORED_BASIS_MISMATCH = 'stored_basis_mismatch';

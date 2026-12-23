@@ -23,6 +23,7 @@ import {
 import { auditLakeConsistency, type SipDailySession } from '../src/lake-consistency.ts';
 import {
   buildStoredBasisIssue,
+  readBasisSample,
   requestHistoryRebase,
   requestPeriodWalks,
   selectChartedStocks,
@@ -1254,6 +1255,211 @@ test(
             else process.env.ALPACA_API_KEY = originalKey;
             if (originalSecret === undefined) delete process.env.ALPACA_SECRET_KEY;
             else process.env.ALPACA_SECRET_KEY = originalSecret;
+          }
+        },
+      );
+
+      await context.test(
+        'right prices one provider contradicts stay: a spin-off SIP invented, a split Yahoo did',
+        async () => {
+          await reset();
+          type Bar = [open: number, high: number, low: number, close: number, volume: number];
+          // New York is an hour nearer to UTC in October than in December.
+          const inNewYork = (date: string, hour: number, minute: number) =>
+            Date.parse(`${date}T00:00:00Z`) +
+            (hour + (date.slice(5, 7) === '10' ? 4 : 5)) * 3_600_000 +
+            minute * 60_000;
+          const at = (date: string) => inNewYork(date, 9, 30);
+          const weekOf = (date: string) => inNewYork(date, 0, 0);
+          const row = (time: number, bar: Bar, sourceProvider: SourcedCandle['sourceProvider']) => {
+            const [open, high, low, close, volume] = bar;
+            return { time, open, high, low, close, volume, sourceProvider };
+          };
+          const times = ([open, high, low, close, volume]: Bar, factor: number): Bar => [
+            open * factor,
+            high * factor,
+            low * factor,
+            close * factor,
+            volume,
+          ];
+          // Date, the right bar, and the factor each provider serves it at; null where it has none.
+          type Session = [date: string, bar: Bar, sip: number | null, yahoo: number];
+          // SKYD fell from 9.27 to 7.6 on 2026-10-14, and Alpaca lowered the days before by that fall.
+          const skyd: Session[] = [
+            ['2026-10-05', [9.4, 9.6, 9.3, 9.5, 1000], 0.762685, 1],
+            ['2026-10-07', [9.05, 9.1, 9, 9.02, 1000], 0.762685, 1],
+            ['2026-10-09', [9.35, 9.62, 9.13, 9.16, 1000], 0.762685, 1],
+            ['2026-10-12', [9.13, 9.29, 8.77, 9.16, 1000], 0.762685, 1],
+            ['2026-10-13', [9.15, 9.4, 8.97, 9.27, 1000], 0.762685, 1],
+            ['2026-10-14', [7.6, 7.98, 6.63, 7.06, 1000], 1, 1],
+            ['2026-10-16', [7.14, 7.5, 6.8, 6.91, 1000], 1, 1],
+            ['2026-10-19', [6.89, 6.96, 6.61, 6.8, 1000], 1, 1],
+          ];
+          // BFLR, which SIP serves from 2021-12-28 on. Yahoo multiplied its prices for a split of
+          // 2026-12-18 that did not happen, after the stock had left its exchange.
+          const bflr: Session[] = [
+            ['2021-12-20', [6.4, 6.6, 6.3, 6.45, 1000], null, 100],
+            ['2021-12-21', [6.48, 6.7, 6.4, 6.6, 1000], null, 100],
+            ['2021-12-23', [6.54, 6.8, 6.4, 6.71, 1000], null, 100],
+            ['2021-12-27', [6.97, 8.2, 6.9, 8.1, 1000], null, 100],
+            ['2021-12-28', [8.8, 8.9, 7.9, 8, 1000], 1, 100],
+            ['2021-12-30', [7.8, 7.9, 7, 7.1, 1000], 1, 100],
+            ['2026-12-03', [0.0166, 0.0189, 0.0131, 0.0144, 1000], 1, 100],
+            ['2026-12-04', [0.015, 0.0156, 0.0126, 0.0135, 1000], 1, 100],
+            ['2026-12-07', [0.011, 0.0115, 0.0065, 0.0067, 1000], 1, 100],
+            ['2026-12-18', [0.005, 0.005, 0.004, 0.004, 1000], null, 1],
+            ['2026-12-21', [0.004, 0.004, 0.004, 0.004, 1000], null, 1],
+          ];
+          const stocks: Record<string, { sessions: Session[]; weeks: [string, Bar, number][] }> = {
+            SKYD: {
+              sessions: skyd,
+              weeks: [
+                ['2026-10-05', [9.4, 9.62, 9, 9.16, 3000], 1],
+                ['2026-10-12', [9.13, 9.4, 6.63, 6.91, 4000], 1],
+                ['2026-10-19', [6.89, 6.96, 6.61, 6.8, 1000], 1],
+              ],
+            },
+            BFLR: {
+              sessions: bflr,
+              weeks: [
+                ['2021-12-20', [6.4, 6.8, 6.3, 6.71, 3000], 100],
+                ['2021-12-27', [6.97, 8.9, 6.9, 7.1, 3000], 100],
+              ],
+            },
+          };
+          const stubFetch = (async (input: string | URL | Request) => {
+            const url = new URL(String(input));
+            const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+            const { sessions, weeks } = stocks[url.pathname.split('/').at(-1)!] ??
+              stocks[url.searchParams.get('symbols') ?? ''] ??
+              stocks[url.pathname.split('/').at(-2)!] ?? { sessions: [], weeks: [] };
+            if (url.hostname === 'api.alpaca.markets') {
+              const dates = [...skyd, ...bflr].map(([date]) => date).sort();
+              return json(dates.map((date) => ({ date, open: '09:30', close: '16:00' })));
+            }
+            if (url.hostname === 'data.alpaca.markets') {
+              const [start, end] = ['start', 'end'].map((name) =>
+                Date.parse(url.searchParams.get(name)!),
+              );
+              const bars = sessions.flatMap(([date, bar, sip]) => {
+                const time = `${date}T05:00:00Z`;
+                if (sip === null || Date.parse(time) < start! || Date.parse(time) > end!) return [];
+                const [o, h, l, c, v] = times(bar, sip);
+                return [{ t: time, o, h, l, c, v }];
+              });
+              return json({ bars, next_page_token: null });
+            }
+            const [from, to] = ['period1', 'period2'].map(
+              (name) => Number(url.searchParams.get(name)) * 1000,
+            );
+            const rows = (
+              url.searchParams.get('interval') === '1wk'
+                ? weeks.map(([date, bar, yahoo]) => ({
+                    time: weekOf(date),
+                    bar: times(bar, yahoo),
+                  }))
+                : sessions.map(([date, bar, , yahoo]) => ({
+                    time: at(date),
+                    bar: times(bar, yahoo),
+                  }))
+            ).filter(({ time }) => time >= from! && time <= to!);
+            const column = (index: number) => rows.map(({ bar }) => bar[index]);
+            return json({
+              chart: {
+                result: [
+                  {
+                    meta: { exchangeTimezoneName: 'America/New_York' },
+                    timestamp: rows.map(({ time }) => time / 1000),
+                    indicators: {
+                      quote: [
+                        {
+                          open: column(0),
+                          high: column(1),
+                          low: column(2),
+                          close: column(3),
+                          volume: column(4),
+                        },
+                      ],
+                    },
+                  },
+                ],
+                error: null,
+              },
+            });
+          }) as typeof fetch;
+          const stored = async (symbol: string) =>
+            (
+              await db.query(
+                `select interval, time, open, high, low, close, source_provider
+                   from public.market_candles where symbol = $1 order by interval, time`,
+                [symbol],
+              )
+            ).rows;
+          const now = Date.parse('2026-12-22T12:00:00Z');
+          const original = {
+            fetch: globalThis.fetch,
+            now: Date.now,
+            key: process.env.ALPACA_API_KEY,
+            secret: process.env.ALPACA_SECRET_KEY,
+          };
+          globalThis.fetch = stubFetch;
+          Date.now = () => now;
+          process.env.ALPACA_API_KEY = 'test-key';
+          process.env.ALPACA_SECRET_KEY = 'test-secret';
+          try {
+            for (const [symbol, { sessions, weeks }] of Object.entries(stocks)) {
+              const providerOf = (sip: number | null) => (sip === null ? 'yahoo' : 'alpaca_sip');
+              await upsertCandlesDetailed(
+                db,
+                'stocks',
+                symbol,
+                '1d',
+                sessions.map(([date, bar, sip]) => row(at(date), bar, providerOf(sip))),
+              );
+              await upsertCandlesDetailed(
+                db,
+                'stocks',
+                symbol,
+                '1w',
+                weeks.map(([date, bar]) =>
+                  row(weekOf(date), bar, symbol === 'SKYD' ? 'alpaca_sip' : 'yahoo'),
+                ),
+              );
+              const right = await stored(symbol);
+              // Both windows a walk has these days in, then the weeks.
+              const cursors = symbol === 'SKYD' ? [null] : [null, at('2022-01-03')];
+              for (const interval of ['1d', '1w'] as const) {
+                for (const cursor of cursors) {
+                  const walked = await auditCandleSeries(
+                    db,
+                    { venue: 'stocks', symbol, interval, mode: 'history', cursor },
+                    { now, timeoutMs: 5_000 },
+                  );
+                  const step = `${symbol} ${interval} ${String(cursor)}`;
+                  assert.equal(walked.status, 'healthy', step);
+                  assert.equal(walked.changed, 0, step);
+                }
+              }
+              assert.deepEqual(await stored(symbol), right);
+              // The stored-basis probe reports the dispute, and asks for no walk.
+              for (const [date] of sessions.slice(0, 4)) {
+                const { job, options } = stockDailySessionAudit(symbol, at(date));
+                const outcome = await auditCandleSeries(db, job, {
+                  now,
+                  timeoutMs: 5_000,
+                  ...options,
+                });
+                const sample = readBasisSample(at(date), outcome);
+                assert.equal(sample.verdict, 'disputed', `${symbol} ${date}`);
+              }
+            }
+          } finally {
+            globalThis.fetch = original.fetch;
+            Date.now = original.now;
+            if (original.key === undefined) delete process.env.ALPACA_API_KEY;
+            else process.env.ALPACA_API_KEY = original.key;
+            if (original.secret === undefined) delete process.env.ALPACA_SECRET_KEY;
+            else process.env.ALPACA_SECRET_KEY = original.secret;
           }
         },
       );

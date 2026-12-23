@@ -1416,6 +1416,21 @@ const SIP_BASIS_CACHE_MS = 10 * 60 * 1000;
 const SIP_BASIS_CACHE_LIMIT = 1_024;
 const sipBasisCache = new Map<string, { expiresAt: number; trusted: TrustedDailyBasis }>();
 
+/** Both providers' daily rows from one time to another. */
+const fetchDailyPair = async (
+  symbol: string,
+  start: number,
+  end: number,
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<{ sip: readonly Candle[]; yahoo: readonly Candle[] }> => {
+  const [sip, yahoo] = await Promise.all([
+    fetchAlpacaCandles(symbol, '1d', start, end, 10_000, timeoutMs, signal),
+    fetchYahooCandles(symbol, '1d', start, end, timeoutMs, signal),
+  ]);
+  return { sip: sip?.candles ?? [], yahoo: yahoo.candles };
+};
+
 /**
  * The trusted basis of a daily window's SIP rows (sip-basis.ts). Where Yahoo confirms every session,
  * there is nothing to judge. Otherwise the providers part after the window or too close to its start
@@ -1454,17 +1469,14 @@ const findWindowDailyBasis = async (
   const cacheKey = [symbol, start, sipCandles[0]?.close, yahooCandles[0]?.close].join(':');
   const cached = sipBasisCache.get(cacheKey);
   if (cached && cached.expiresAt > now) return cached.trusted;
-  const [sip, yahoo] = await Promise.all([
-    fetchAlpacaCandles(symbol, '1d', start, now, 10_000, timeoutMs, signal),
-    fetchYahooCandles(symbol, '1d', start, now, timeoutMs, signal),
-  ]);
-  const trusted = findTrustedDailyBasis(sip?.candles ?? [], yahoo.candles);
+  const { sip, yahoo } = await fetchDailyPair(symbol, start, now, timeoutMs, signal);
+  const trusted = findTrustedDailyBasis(sip, yahoo);
   // Yahoo cuts the history of a stock that leaves its exchange. The sessions left can agree, and say
   // nothing about SIP's older ones: AIIO's before 2026-06-03 are ten times too high. Where SIP is not
   // trusted at Yahoo's first row, the verdict there holds for the older ones too.
-  const yahooStart = yahoo.candles[0]?.time ?? 0;
+  const yahooStart = yahoo[0]?.time ?? 0;
   const isOlder = (candle: Candle): boolean => candle.time < yahooStart && isTradedSession(candle);
-  if (trusted.sipFrom < yahooStart && sip?.candles.some(isOlder)) {
+  if (trusted.sipFrom < yahooStart && sip.some(isOlder)) {
     trusted.sipFrom = yahooStart;
     trusted.yahooFrom = Math.max(trusted.yahooFrom, yahooStart);
   }
@@ -1476,9 +1488,28 @@ const findWindowDailyBasis = async (
   return trusted;
 };
 
-/** SIP rows no second provider could be asked about. */
+/** SIP rows Yahoo could not be asked about, and may contradict. */
 const markUnproven = (candles: readonly SourcedCandle[]): SourcedCandle[] =>
-  candles.map((candle) => ({ ...candle, isUnproven: true }));
+  candles.map((candle) => ({ ...candle, isUnproven: true, isDisputed: true }));
+
+/**
+ * Whether SIP's days contradict Yahoo's for a stock. Yahoo's word for the days before SIP's then
+ * proves nothing: BFLR's came a hundred times higher for a split that did not happen.
+ */
+export const isYahooHistoryDisputed = async (
+  symbol: string,
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<boolean> => {
+  const { sip, yahoo } = await fetchDailyPair(
+    symbol,
+    ALPACA_DAILY_CANONICAL_HISTORY_START_MS,
+    Date.now(),
+    timeoutMs,
+    signal,
+  );
+  return sip.some(isTradedSession) && findTrustedDailyBasis(sip, yahoo).yahooFrom > 0;
+};
 
 /** A window's settled SIP daily rows after the basis check and the extreme check. */
 interface VerifiedSipDailyWindow {

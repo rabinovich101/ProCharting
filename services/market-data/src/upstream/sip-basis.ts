@@ -17,6 +17,11 @@ import type { Candle } from '../types.ts';
  * A real move close to the factor misleads it: a stock that halves on the day of a 1:2 split only one
  * provider applied. Over the 736 splits and spin-offs Yahoo lists since 2010 for 1,700 stocks, the
  * market's move that day would have done so once (AVZO, a 69% fall).
+ *
+ * A spin-off only Alpaca applied is not judged this way. A split's factor is fixed beforehand. A
+ * spin-off's is worked out from market prices of the day, so Alpaca's prices run on smoothly whether
+ * its factor is right (APTV 2026-04-01, 0.847) or not (SKYD 2026-10-14: 0.763, where TradingView has
+ * 0.979 and a real fall). Of the four checked against TradingView, APTV's alone was right.
  */
 
 /**
@@ -33,6 +38,9 @@ const CHANGEOVER_SESSIONS = 3;
 /** Across a changeover, the provider at fault moves at least this many times as far. */
 const CLEAR_MOVE_RATIO = 2;
 
+/** The smallest factor taken for a split's: 2:1, less the rounding. */
+const SPLIT_FACTOR = Math.log(2) - BASIS_TOLERANCE;
+
 /** A session later than any: a provider trusted from here on is not trusted at all. */
 const NEVER = Number.MAX_SAFE_INTEGER;
 
@@ -45,6 +53,16 @@ export interface TrustedDailyBasis {
 /** Whether two closes of one session are on the same price basis. */
 export const isSamePriceBasis = (left: number, right: number): boolean =>
   left > 0 && right > 0 && Math.abs(Math.log(left / right)) <= BASIS_TOLERANCE;
+
+/** Whether a factor between two prices (natural log) is as large as a split's, up or down. */
+export const isSplitFactor = (factor: number): boolean => Math.abs(factor) >= SPLIT_FACTOR;
+
+/**
+ * Whether a factor lowers prices as a spin-off does: by more than a rounding and less than a split. A
+ * stock dividend and a 3:2 split look the same.
+ */
+export const isSpinOffFactor = (factor: number): boolean =>
+  factor < -BASIS_TOLERANCE && !isSplitFactor(factor);
 
 /**
  * Whether a session traded. One that did not repeats an older price and shows no move. Alpaca's
@@ -87,10 +105,14 @@ const hasOwnStep = (
  * changeover it does not cross clearly smoother than the other. Neither is trusted before a
  * changeover that is not clear, or where they share no traded session: SIP's word alone proves
  * nothing. The rows must reach today: a changeover after them cannot be seen.
+ *
+ * `isSpinOffProven` says that SIP's lower older prices do not rest on its word alone: the writer asks
+ * about rows whose newer neighbours have moved already.
  */
 export const findTrustedDailyBasis = (
   sipCandles: readonly Candle[],
   yahooCandles: readonly Candle[],
+  isSpinOffProven = false,
 ): TrustedDailyBasis => {
   const yahooCloses = new Map(yahooCandles.map((candle) => [candle.time, candle.close]));
   const sessions = sipCandles
@@ -136,8 +158,10 @@ export const findTrustedDailyBasis = (
     const sipMove = newer ? Math.log(newer.open / run[0].close) : 0;
     // The same market move on Yahoo's prices: its distance to SIP changes across the changeover.
     const yahooMove = sipMove + factor;
+    const isSipSpinOff = !isSpinOffProven && !isShortRun && isSpinOffFactor(factor);
     const isSipSmoother =
       newer !== null &&
+      !isSipSpinOff &&
       Math.abs(sipMove) * CLEAR_MOVE_RATIO <= Math.abs(yahooMove) &&
       !hasOwnStep(sipCandles, run[0].time, newer.time, -factor);
     const isYahooSmoother =

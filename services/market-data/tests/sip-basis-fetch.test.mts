@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
   fetchStockCandlesForPersistence,
   fetchStockCandlesWithProvider,
+  isYahooHistoryDisputed,
 } from '../src/upstream/stocks.ts';
 
 type Ohlcv = [open: number, high: number, low: number, close: number, volume: number];
@@ -379,6 +380,7 @@ test('SIP rows no second provider could be asked about are marked unproven', asy
     const result = await fetchSession('FGLD', '2026-11-20');
     assert.deepEqual(brief(result.candles), [['2026-11-20', 4.589, 'alpaca_sip']]);
     assert.equal(result.candles[0]!.isUnproven, true);
+    assert.equal(result.candles[0]!.isDisputed, true, 'Yahoo may contradict it');
     assert.equal(result.degraded, true);
     const live = await fetchStockCandlesForPersistence(
       'FGLD',
@@ -410,6 +412,7 @@ test('SIP rows no second provider could be asked about are marked unproven', asy
     const result = await fetchSession('FGLH', '2026-11-20');
     assert.deepEqual(brief(result.candles), [['2026-11-20', 4.589, 'alpaca_sip']]);
     assert.equal(result.candles[0]!.isUnproven, true);
+    assert.equal(result.candles[0]!.isDisputed, undefined);
     assert.equal(result.degraded, false);
   });
   // The same in a window that reaches now: Yahoo may lack the newest session alone.
@@ -515,4 +518,32 @@ test('a settled week with an unproven day is unproven', async () => {
       );
     }
   });
+});
+
+test("SIP's days say whether Yahoo's word holds for the days before them", async () => {
+  const ask = (sessions: readonly SessionRow[], refuse?: (url: URL) => boolean) => {
+    let isDisputed: boolean | undefined;
+    return withProviders({ now: '2026-12-22T09:00:00Z', sessions, refuse }, async () => {
+      isDisputed = await isYahooHistoryDisputed('BFLR', 5_000);
+    }).then(() => isDisputed);
+  };
+  // BFLR left its exchange on 2026-12-07 and Yahoo went on over the counter, a hundred times higher
+  // up to a split of 2026-12-18 that did not happen.
+  const flat: Ohlcv = [0.0067, 0.0067, 0.0067, 0.0067, 0];
+  const bflr: SessionRow[] = [
+    ['2026-12-03', [0.0166, 0.0189, 0.0131, 0.0144, 9e7], [1.7, 1.9, 1.3, 1.4, 9e5]],
+    ['2026-12-04', [0.015, 0.0156, 0.0126, 0.0135, 9e7], [1.5, 1.6, 1.3, 1.4, 9e5]],
+    ['2026-12-07', [0.011, 0.0115, 0.0065, 0.0067, 9e8], [1.1, 1.2, 0.7, 0.7, 9e6]],
+    ['2026-12-17', flat, [0.3, 0.5, 0.3, 0.5, 5e4]],
+    ['2026-12-18', flat, [0.005, 0.005, 0.004, 0.004, 6e6]],
+    ['2026-12-21', flat, [0.004, 0.004, 0.004, 0.004, 1e6]],
+  ];
+  assert.equal(await ask(bflr), true);
+  // CAN: Yahoo is weeks late with a real split. FGL: SIP is the one that is wrong.
+  assert.equal(await ask(CAN), true);
+  assert.equal(await ask(FGL), false);
+  // SIP does not hold the stock, or repeats a price it did not trade at.
+  assert.equal(await ask(FGL.map(([date, , yahoo]): SessionRow => [date, null, yahoo])), false);
+  assert.equal(await ask(bflr.slice(3)), false);
+  await assert.rejects(ask(FGL, (url) => url.hostname === 'query2.finance.yahoo.com'));
 });

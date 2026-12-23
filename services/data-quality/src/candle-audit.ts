@@ -24,6 +24,7 @@ import {
   ALPACA_SIP_DELAY_MS,
   clampStockHistoryStart,
   fetchStockCandlesForPersistence,
+  isYahooHistoryDisputed,
   YAHOO_MAX_REQUEST_SPAN_MS,
   type StockCandleFetchResult,
 } from '../../market-data/src/upstream/stocks.ts';
@@ -127,6 +128,7 @@ export interface CandleAuditIo {
   fetch: typeof fetchStockCandlesForPersistence;
   read: typeof selectRangeCandles;
   upsert: typeof upsertCandlesDetailed;
+  isYahooHistoryDisputed?: typeof isYahooHistoryDisputed;
   captureRevision?: typeof captureCandleAuditRevision;
   persistAndRead?: typeof persistAuditedCandles;
   recordCoverage?: (
@@ -205,7 +207,11 @@ export const persistAuditedCandles = async (
       window.end,
     );
     signal?.throwIfAborted();
-    if (replacedSipTimes.length > 0) {
+    const save = (rows: readonly SourcedCandle[]): Promise<CandleUpsertResult> =>
+      upsertCandlesInTransactionDetailed(client, job.venue, job.symbol, job.interval, rows);
+    const replacedTimes = new Set(replacedSipTimes);
+    let replaced: CandleUpsertResult = { changed: 0, rejected: 0 };
+    if (replacedTimes.size > 0) {
       if (job.interval === '1w' || job.interval === '1M') {
         await lockPeriodSeries(client, job.venue, job.symbol, job.interval);
       }
@@ -215,14 +221,15 @@ export const persistAuditedCandles = async (
             and source_provider = 'alpaca_sip'`,
         [job.venue, job.symbol, job.interval, replacedSipTimes],
       );
+      // First, because the upsert judges the other rows by the stored ones beside them.
+      replaced = await save(candles.filter(({ time }) => replacedTimes.has(time)));
     }
-    const persisted = await upsertCandlesInTransactionDetailed(
-      client,
-      job.venue,
-      job.symbol,
-      job.interval,
-      candles,
-    );
+    const others = await save(candles.filter(({ time }) => !replacedTimes.has(time)));
+    const persisted: CandleUpsertResult = {
+      ...others,
+      changed: replaced.changed + others.changed,
+      rejected: replaced.rejected + others.rejected,
+    };
     const final = await selectRangeSourcedCandles(
       client,
       job.venue,
@@ -412,6 +419,7 @@ export const defaultCandleAuditIo: CandleAuditIo = {
   fetch: fetchStockCandlesForPersistence,
   read: selectRangeSourcedCandles,
   upsert: upsertCandlesDetailed,
+  isYahooHistoryDisputed,
   captureRevision: captureCandleAuditRevision,
   persistAndRead: persistAuditedCandles,
   recordCoverage: async (db, job, batch, candles) => {
@@ -669,6 +677,22 @@ export const auditCandleSeries = async (
         : [];
     });
     if (offBasis.length > 0) {
+      // Yahoo's word for a day SIP does not serve is worth nothing where SIP contradicts its later
+      // ones: the stored price may be the right one there too.
+      const yahooOnlyTimes = new Set(
+        candles
+          .filter(
+            ({ time, sourceProvider }) => sourceProvider === 'yahoo' && !refusedSipTimes.has(time),
+          )
+          .map(({ time }) => time),
+      );
+      const isYahooDisputed = offBasis.some(({ time }) => yahooOnlyTimes.has(time))
+        ? await io
+            .isYahooHistoryDisputed?.(job.symbol, options.timeoutMs, options.signal)
+            .catch(() => null)
+        : false;
+      options.signal?.throwIfAborted();
+      if (isYahooDisputed === null) details.providerDegraded = true;
       return {
         ...base,
         status: 'unresolved',
@@ -679,7 +703,13 @@ export const auditCandleSeries = async (
           reason: 'off-stored-basis',
           offBasisTimes: offBasis.slice(0, AUDIT_SAMPLE_LIMIT).map(({ time }) => time),
           // Both closes, so a caller can tell one price factor from another instrument's prices.
-          offBasis: offBasis.slice(0, AUDIT_SAMPLE_LIMIT),
+          offBasis: offBasis
+            .slice(0, AUDIT_SAMPLE_LIMIT)
+            .map((row) =>
+              isYahooDisputed && yahooOnlyTimes.has(row.time)
+                ? { ...row, disputed: true, yahooClose: row.providerClose }
+                : row,
+            ),
         },
       };
     }
