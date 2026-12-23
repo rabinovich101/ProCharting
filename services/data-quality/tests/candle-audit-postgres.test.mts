@@ -47,6 +47,7 @@ import { getLakeCandles } from '../../market-data/src/gapfill.ts';
 import type { Interval } from '../../market-data/src/intervals.ts';
 import {
   ALPACA_DAILY_CANONICAL_HISTORY_START_MS,
+  ALPACA_HISTORY_START_MS,
   canonicalizePeriodCandles,
   fetchStockCandlesForPersistence,
   type StockCandleFetchResult,
@@ -3090,6 +3091,86 @@ test(
             assert.deepEqual(await settle('DAYS'), ['5m repaired']);
             assert.deepEqual(await findOffLevelSeries(db, 'DAYS'), []);
             assert.deepEqual((await sessionCloses('DAYS', '5m')).slice(0, 2), right.slice(0, 2));
+          });
+        },
+      );
+      await context.test(
+        "a walk puts SIP's bars over legacy ones down to the first session, at the times SIP has",
+        async () => {
+          await reset();
+          // LMT. Its bars from before providers were recorded are adjusted for dividends too, so the
+          // last one of a session closed at this share of the day.
+          const sessions: SessionRow[] = [
+            ['2020-07-27', 384.73, 382.09, 382.09],
+            ['2021-03-05', 338.47, 340.43, 340.43],
+            ['2022-01-20', 377.01, 375.13, 375.13],
+            ['2024-06-21', 467.15, 467.6, 467.6],
+            ['2026-12-21', 605.4, 609.81, 609.81],
+          ];
+          const legacyShares = [0.8378, 0.8552, 0.8877, 0.9486, 1];
+          await withProviders({ now: '2026-12-22T09:00:00Z', sessions }, async () => {
+            const auditNow = Date.now() - 600;
+            const walk = async (interval: Interval): Promise<number> => {
+              const walkJob: CandleAuditJob = { ...job, symbol: 'LMT', interval, mode: 'history' };
+              let last: CandleAuditResult;
+              do {
+                last = await auditCandleSeries(db, walkJob, { now: auditNow, timeoutMs: 5_000 });
+                assert.match(last.status, /healthy|repaired/, `${interval}: ${last.details.reason}`);
+                walkJob.cursor = last.nextCursor;
+              } while (walkJob.cursor !== null);
+              return Number(last.details.start);
+            };
+            const bars = async (interval: Interval) =>
+              (
+                await db.query<{ time: number; close: number; source_provider: string }>(
+                  `select time, close, source_provider from public.market_candles
+                    where symbol = 'LMT' and interval = $1 order by time`,
+                  [interval],
+                )
+              ).rows;
+            // One of the 37 half-hour bars LMT and VSH hold outside trading hours. No walk moves it.
+            const afterClose = candle(openOf('2022-01-20') + 7 * HOUR, 332.92);
+            for (const interval of ['30m', '8h', '12h'] as const) {
+              const served: SourcedCandle[] = [];
+              for (const [index, row] of sessions.entries()) {
+                const { candles } = await fetchStockCandlesForPersistence(
+                  'LMT',
+                  interval,
+                  openOf(row[0]) - 9.5 * HOUR,
+                  openOf(row[0]) + 14 * HOUR,
+                  10_000,
+                  5_000,
+                );
+                served.push(
+                  ...candles.map((bar) => ({ ...bar, close: bar.close * legacyShares[index]! })),
+                );
+              }
+              const legacy = [...served, ...(interval === '30m' ? [afterClose] : [])].map((bar) => ({
+                ...bar,
+                low: Math.min(bar.low, bar.close),
+                sourceProvider: 'legacy' as const,
+              }));
+              await upsertCandlesDetailed(db, 'stocks', 'LMT', interval, legacy);
+              assert.equal(await walk(interval), ALPACA_HISTORY_START_MS);
+              const stored = await bars(interval);
+              const left = stored.filter(({ source_provider }) => source_provider !== 'alpaca_sip');
+              assert.deepEqual(
+                left.map(({ time, close }) => [time, close]),
+                interval === '30m' ? [[afterClose.time, 332.92]] : [],
+              );
+              assert.equal(stored.length, legacy.length);
+              const closes = sessions.map(
+                ([date]) =>
+                  stored.findLast(
+                    ({ time, source_provider }) =>
+                      source_provider === 'alpaca_sip' && time < openOf(date) + 6.5 * HOUR,
+                  )!.close,
+              );
+              assert.deepEqual(
+                closes,
+                sessions.map(([, , close]) => close),
+              );
+            }
           });
         },
       );
