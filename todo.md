@@ -24413,9 +24413,9 @@ SKYD and BFLR.
 - [x] Independent review (4 reviewers, 4 skeptics). Its findings are fixed, see Review.
 - [x] Every test and replay again on the final code.
 - [x] Docs, runbook, verify map, restore script.
-- [ ] Before the merge: no open issue with a ratio of 0.55 to 0.92 whose walk is unfinished
+- [x] Before the merge: no open issue with a ratio of 0.55 to 0.92 whose walk is unfinished
   (`stored_basis_mismatch`); a walk caught between two windows by the deploy keeps a step.
-- [ ] Merge, deploy, restore both stocks, read production.
+- [x] Merge, deploy, restore both stocks, read production.
 
 ## Review
 - **The first version was wrong in the other direction.** It kept both stocks right, and held back right
@@ -24440,6 +24440,18 @@ SKYD and BFLR.
   - Production's rows of 637 stocks: the same right days, no stock with fewer right weeks or months.
   - Unit and database tests of both services and the observability tests pass. The tests about both
     stocks fail on the live version's code.
+- **Production.** Live since 14:01 UTC. The one open issue of that size (GGB) had finished its walks at
+  13:17.
+  - The restore ran at 19:30 UTC, after a dry run with the same output. The live build, which had the next
+    entry's change by then, first ran for 45 seconds on a local copy with the restored prices and moved
+    nothing.
+  - All 1,408 restored days match Yahoo to the cent. On the live site 1,406 of the newest 2,000 days and
+    of all weeks and months of both stocks were off before the restore and none after it, BFLR's last two
+    months aside: its ten days from 2026-12-08 to 2026-12-21 are Alpaca's 0.0067 without volume, where
+    Yahoo trades at 0.004 to 0.005 (first open item of "Stock history repair: a second provider").
+  - At 20:27 UTC production's own check read both stocks' restored days as disputed under rule 3 and asked
+    for no rewrite. The audits of their newest weeks and months changed nothing.
+  - The ten stocks the new version had repaired by then match Yahoo on every day.
 
 ## Open items
 - [x] (Done: the next entry.) Intraday bars carry Alpaca's factor and nothing checks them: SKYD's hourly
