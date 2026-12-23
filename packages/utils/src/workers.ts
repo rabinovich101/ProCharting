@@ -14,97 +14,99 @@ export interface WorkerResponse<T = unknown> {
 
 type WorkerSourceFunction = typeof Function.prototype;
 
+interface PendingTask {
+  id: string;
+  resolve: (value: unknown) => void;
+  reject: (error: Error) => void;
+}
+
 export class WorkerPool {
-  private readonly workers: Worker[] = [];
-  private readonly available: Worker[] = [];
-  private readonly pending = new Map<string, {
-    resolve: (value: unknown) => void;
-    reject: (error: Error) => void;
-  }>();
+  private readonly workers = new Map<Worker, PendingTask | null>();
+  private readonly queue: Array<{ message: WorkerMessage; task: PendingTask }> = [];
   private nextId = 0;
 
-  constructor(
-    private readonly workerFactory: () => Worker,
-    private readonly size: number = navigator.hardwareConcurrency || 4,
-  ) {
-    this.initialize();
-  }
-
-  private initialize(): void {
-    for (let i = 0; i < this.size; i++) {
-      const worker = this.workerFactory();
-      worker.addEventListener('message', (event: MessageEvent<unknown>) => this.handleMessage(event));
-      worker.addEventListener('error', (event) => this.handleError(event));
-      this.workers.push(worker);
-      this.available.push(worker);
+  constructor(workerFactory: () => Worker, size: number = navigator.hardwareConcurrency || 4) {
+    if (!Number.isInteger(size) || size < 1) throw new RangeError('Worker pool size must be positive');
+    try {
+      for (let i = 0; i < size; i++) {
+        const worker = workerFactory();
+        this.workers.set(worker, null);
+        worker.addEventListener('message', this.handleMessage);
+        worker.addEventListener('error', this.handleError);
+        worker.addEventListener('messageerror', this.handleError);
+      }
+    } catch (error) {
+      this.terminate();
+      throw error;
     }
   }
 
-  async execute<T, R>(type: string, data: T, transfer?: Transferable[]): Promise<R> {
-    const worker = await this.getWorker();
-    const id = String(this.nextId++);
-
+  execute<T, R>(type: string, data: T, transfer?: Transferable[]): Promise<R> {
     return new Promise<R>((resolve, reject) => {
-      this.pending.set(id, { 
-        resolve: resolve as (value: unknown) => void, 
-        reject 
-      });
-      
-      const message: WorkerMessage<T> = { id, type, data, transfer };
-      if (transfer) {
-        worker.postMessage(message, transfer);
-      } else {
-        worker.postMessage(message);
+      if (!this.workers.size) {
+        reject(new Error('Worker pool terminated'));
+        return;
       }
+      const id = String(this.nextId++);
+      this.queue.push({
+        message: { id, type, data, transfer },
+        task: { id, resolve: resolve as (value: unknown) => void, reject },
+      });
+      this.dispatch();
     });
   }
 
-  private async getWorker(): Promise<Worker> {
-    if (this.available.length === 0) {
-      await new Promise<void>((resolve) => {
-        const checkAvailable = (): void => {
-          if (this.available.length > 0) {
-            resolve();
-          } else {
-            setTimeout(checkAvailable, 10);
-          }
-        };
-        checkAvailable();
-      });
-    }
-    const worker = this.available.pop();
-    if (!worker) {
-      throw new Error('No worker available');
-    }
-    return worker;
-  }
-
-  private handleMessage(event: MessageEvent<unknown>): void {
-    const { id, type, data, error } = event.data as WorkerResponse;
-    const pending = this.pending.get(id);
-    
-    if (!pending) return;
-    
-    this.pending.delete(id);
-    const worker = event.target as Worker;
-    this.available.push(worker);
-
-    if (type === 'success') {
-      pending.resolve(data);
-    } else {
-      pending.reject(error || new Error('Worker error'));
+  private dispatch(): void {
+    for (const [worker, busy] of this.workers) {
+      if (busy) continue;
+      while (this.queue.length) {
+        const next = this.queue.shift();
+        if (!next) return;
+        const { message, task } = next;
+        this.workers.set(worker, task);
+        try {
+          worker.postMessage(message, message.transfer ?? []);
+          break;
+        } catch (error) {
+          this.workers.set(worker, null);
+          task.reject(error instanceof Error ? error : new Error(String(error)));
+        }
+      }
+      if (!this.queue.length) return;
     }
   }
 
-  private handleError(event: ErrorEvent): void {
-    console.error('Worker error:', event);
+  private readonly handleMessage = (event: MessageEvent<WorkerResponse>): void => {
+    const worker = event.currentTarget as Worker;
+    const task = this.workers.get(worker);
+    if (!task || event.data?.id !== task.id) return;
+
+    this.workers.set(worker, null);
+    if (event.data.type === 'success') task.resolve(event.data.data);
+    else task.reject(event.data.error ?? new Error('Worker error'));
+    this.dispatch();
+  };
+
+  private readonly handleError = (event: Event): void => {
+    const error = new Error('message' in event ? String(event.message) : 'Worker message error');
+    this.removeWorker(event.currentTarget as Worker, error);
+    if (!this.workers.size) this.terminate();
+  };
+
+  private removeWorker(worker: Worker, error: Error): void {
+    this.workers.get(worker)?.reject(error);
+    this.workers.delete(worker);
+    worker.removeEventListener('message', this.handleMessage);
+    worker.removeEventListener('error', this.handleError);
+    worker.removeEventListener('messageerror', this.handleError);
+    worker.terminate();
   }
 
   terminate(): void {
-    this.workers.forEach((worker) => worker.terminate());
-    this.workers.length = 0;
-    this.available.length = 0;
-    this.pending.clear();
+    const error = new Error('Worker pool terminated');
+    for (const worker of this.workers.keys()) this.removeWorker(worker, error);
+    for (const { task } of this.queue) task.reject(error);
+    this.queue.length = 0;
   }
 }
 
@@ -121,5 +123,10 @@ export function createWorkerFromFunction(fn: WorkerSourceFunction): Worker {
     });
   `], { type: 'application/javascript' });
   
-  return new Worker(URL.createObjectURL(blob), { type: 'module' });
+  const url = URL.createObjectURL(blob);
+  try {
+    return new Worker(url, { type: 'module' });
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }

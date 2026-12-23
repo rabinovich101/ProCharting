@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 
+import { retainRecentSymbols } from '../features/chart/lib/recent-symbols.ts';
 import { buildChartEarnings } from '../features/chart/lib/chart-earnings.ts';
 import {
   CHART_EARNINGS_REFRESH_MS,
@@ -142,4 +143,21 @@ test('signed out, nothing is asked', async () => {
   assert.equal(sent.length, 0);
   assert.deepEqual(entry.events, []);
   assert.equal(entry.dueAt, Infinity);
+});
+
+test('rotating symbols preserves active panes and evicts the least recently used entries', () => {
+  const entries = new Map([['active', 0]]);
+  for (let i = 1; i <= 200; i++) {
+    entries.set(String(i), i);
+    retainRecentSymbols(entries, ['active', String(i)]);
+  }
+
+  assert.equal(entries.size, 32);
+  assert.equal(entries.get('active'), 0);
+  assert.equal(entries.has('169'), false);
+  retainRecentSymbols(entries, ['active', '170']);
+  entries.set('201', 201);
+  retainRecentSymbols(entries, ['active', '201']);
+  assert.equal(entries.has('170'), true);
+  assert.equal(entries.has('171'), false);
 });

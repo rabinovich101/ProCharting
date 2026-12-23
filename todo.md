@@ -24450,3 +24450,29 @@ SKYD and BFLR.
   old price before it and reads as disputed until Yahoo follows.
 - [ ] A stock Alpaca starts to serve later than 2020-07-27 keeps a few of Yahoo's days on the old price
   after a real split (6 of BFLR's 2,224): the window with Alpaca's first day does not ask Yahoo for them.
+
+# Release unused chart memory (2026-12-23)
+
+- [x] Release deleted drawing images, closed pane history and removed indicator records.
+- [x] Limit inactive symbol details and earnings while keeping active panes available.
+- [x] Clean up standalone chart listeners, renderer startup and browser worker lifetimes.
+- [x] Check regressions in Chromium, compare retained objects and review production disk activity read-only.
+
+## Review
+
+- Chromium released all 60 deleted PNGs after 110 further edits displaced their undo history.
+  Undo reloaded a deleted bitmap. Removing RSI 102 times left no instance bounds or settings keys.
+- With 10,000 daily bars per pane, shrinking eight panes to one left one candle array instead
+  of eight. Heap after collection went from 10.20 MiB to 20.18 MiB to 11.16 MiB.
+- After 200 stock fixtures the details and earnings caches each held 32 symbols. Revisiting
+  the oldest symbol fetched its reports again. Active earnings symbols take priority.
+- Destroying 250 standalone charts left zero chart or canvas references alive. WebGL2
+  released all 35 buffers and 15 programs in the normal run and allocated none in the
+  early-destroy run. Delayed WebGPU startup used a mock. Real browser workers completed
+  queued jobs and rejected pending work at shutdown.
+- Production build, package builds, type checks, 15 package tests and 108 focused app
+  tests passed. All 52 browser cases passed with alert endpoints and telemetry stubbed for
+  the indicator suite. The original fixture hit HTTP 500 and 429 in one test.
+- Repository lint stops at the unmatched observability source path. Focused lint found
+  the same unused `SessionVolumeProfile` import as the base revision. The production
+  review used existing monitoring data and changed no server settings.

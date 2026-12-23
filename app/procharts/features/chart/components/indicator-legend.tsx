@@ -416,7 +416,8 @@ export function IndicatorLegend({
                 className="legend-action-button"
                 data-legend-action="settings"
                 ref={(node) => {
-                  indicatorSettingsTriggerRefs.current[indicator.id] = node;
+                  if (node) indicatorSettingsTriggerRefs.current[indicator.id] = node;
+                  else delete indicatorSettingsTriggerRefs.current[indicator.id];
                 }}
                 aria-label={`Settings for ${indicatorDisplayName}`}
                 title="Settings"

@@ -8,6 +8,7 @@ import {
 import { getDrawingRenderedSegments, getOpenArrowHeadWings } from '../features/chart/lib/drawing-geometry.ts';
 import { buildDrawingStatsRows, getDrawingStatsCardLayout } from '../features/chart/lib/drawing-stats.ts';
 import {
+  createDrawingImageCache,
   DRAWING_HANDLE_RADIUS,
   getDefaultDrawingLeftEnd,
   getDefaultDrawingRightEnd,
@@ -399,4 +400,38 @@ test("anchor handles are TradingView's ring and the probe dot keeps its size", (
   assert.equal(DRAWING_HANDLE_RADIUS, 5);
   // The probe dot is not an anchor handle: its 4.5px core stays as it was before the handle grew.
   assert.equal(LINE_PROBE_DOT_RADIUS, 2.25);
+});
+
+test('a drawing bitmap survives a shared frame and reloads after deletion and undo', (t) => {
+  const created: HTMLImageElement[] = [];
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'document', previous);
+    else Reflect.deleteProperty(globalThis, 'document');
+  });
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: {
+      createElement() {
+        const image = { complete: true, naturalWidth: 32 } as HTMLImageElement;
+        created.push(image);
+        return image;
+      },
+    },
+  });
+
+  const dirty = { current: false };
+  const images = createDrawingImageCache(dirty);
+  const first = images.get('first')!;
+  const second = images.get('second')!;
+  assert.equal(images.get('first'), first);
+  images.finishFrame();
+  first.onload?.call(first, new Event('load'));
+  assert.equal(dirty.current, true);
+
+  assert.equal(images.get('second'), second);
+  images.finishFrame();
+  assert.equal(first.onload, null);
+  assert.notEqual(images.get('first'), first);
+  assert.equal(created.length, 3);
 });

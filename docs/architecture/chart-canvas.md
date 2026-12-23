@@ -25,6 +25,19 @@ menu) and `lib/use-widgetbar-resize-controller.ts` (widget-bar sizes:
 and watchlist quote/detail state stay in the workspace: each shares writers or lifecycles with other
 paths, so none is a cohesive controller.
 
+## Chart memory
+
+- Changing the grid updates the layout ID and pane list in the same event. Delaying the
+  pane update until an effect lets resize, touch and wheel callbacks keep the old candles.
+  Quiet-poll counters follow each pane's current symbol and timeframe.
+- After React commits the indicator canvases, the workspace drops bounds for removed rows.
+  The legend removes its settings button reference when the button unmounts.
+- Each workspace shares one drawing image cache across its price and indicator surfaces.
+  After the last surface paints, it removes every image unused in that frame. Loading a
+  bitmap schedules a repaint. Undo can reload the source from drawing history.
+- Asset details keep the 32 most recently loaded symbols. The separate earnings cache
+  protects active stock panes. See [earnings markers](chart-controls.md).
+
 ## Chart Render Loop Contract
 
 `ChartWorkspace` owns one `requestAnimationFrame` loop, the only caller of `drawChart` and
