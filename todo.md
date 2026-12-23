@@ -24409,8 +24409,8 @@ SKYD and BFLR.
 - [x] `db.ts`: contested prices do not lower a stored one by such a factor; a stock's Yahoo days stay out
   where only they would jump by a split's factor; Yahoo's weeks and months do not leave the lake's days.
 - [x] The probe reports a Yahoo-only day as disputed where Alpaca contradicts Yahoo's later days.
-- [x] Tests that fail on the previous build, staged faults on 85 stocks, a replay over 637, the restored
-  rows of both stocks through every walk.
+- [x] Tests that fail on the previous build, staged faults on 71 stocks, a replay over 637, the restored
+  rows of both stocks through every walk and the real worker, the restored charts in the browser.
 - [x] Docs, runbook, verify map, restore script.
 - [ ] Independent review.
 - [ ] Merge, deploy, restore both stocks, read production.

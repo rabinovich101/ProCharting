@@ -409,10 +409,11 @@ FRGT it applied the October 2026 splits to 2026 only.
   stock that halves on the day of a 1:2 split only one provider applied: over the 736 splits and
   spin-offs Yahoo lists since 2010 for 1,700 stocks, the market's own move that day would have done so
   once (AVZO, a 69% fall).
-- **Evidence, 2026-12-23.** Real audits on 85 ordinary stocks with staged faults: a split Yahoo invents
-  put 6,730 days off their price on #833's build and 50 on this one (7 stocks that trade a few times a
-  month), a spin-off SIP invents on a day the price really falls 100,027 and none. Splits and spin-offs
-  both providers know end the same on both builds. Of 1,972 stocks, Yahoo records 57 events under 2:1
+- **Evidence, 2026-12-23.** Real audits on 71 ordinary stocks with staged faults: a split Yahoo invents
+  put 5,798 days off their price on #833's build and 29 on this one (4 stocks that trade a few times a
+  month), a spin-off SIP invents on a day the price really falls 82,706 and none. Splits and spin-offs
+  both providers know end the same on both builds. So do all 637 sampled stocks on production's rows but
+  BSFC and RIME, whose oldest days wait for SIP's beside them. Of 1,972 stocks, Yahoo records 57 events under 2:1
   since August 2020, and SIP alone applied four (AMC, APTV, METC, SKYD).
 - **Not covered.**
   - A real spin-off or a 3:2 split only SIP has (APTV): the stored days keep the old price until Yahoo
