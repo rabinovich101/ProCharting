@@ -121,7 +121,7 @@ export const readBasisSample = (time: number, outcome: AuditOutcome): BasisSampl
 export interface StoredBasisState {
   status: 'open' | 'resolved';
   kind: string;
-  /** The sessions recorded on the issue under today's rule, as far as the lake still stores them. */
+  /** The sessions recorded on the issue, as far as the lake still stores them. */
   sessions: number[];
   /**
    * When the walks were last restarted for this series under today's rule; null when never, or when
@@ -327,7 +327,7 @@ export const selectStoredBasisState = async (
   return {
     status: row.status,
     kind: row.kind,
-    sessions: details === row.details ? row.sessions.map(Number) : [],
+    sessions: row.sessions.map(Number),
     rebaseRequestedAt,
     restarts: typeof details.restarts === 'number' ? details.restarts : 0,
     walkedTo: hasStepped

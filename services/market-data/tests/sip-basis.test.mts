@@ -143,6 +143,16 @@ test('a spin-off only SIP applied proves nothing, whether it was real or not (SK
     assert.deepEqual(trusted, { sipFrom: at(fall), yahooFrom: at(fall) });
     assert.deepEqual(Object.values(verdicts), ['unproven', 'unproven', 'unproven', 'sip', 'sip']);
   }
+  // Yahoo's history can begin a session or two before the fall, and Alpaca's goes on before it.
+  for (const cut of [1, 2]) {
+    const { trusted, verdicts } = judge(
+      skyd.map(([date, open, close, yahoo], index): SessionRow => {
+        return [date, open, close, index < cut ? null : yahoo];
+      }),
+    );
+    assert.deepEqual(trusted, { sipFrom: at('2026-10-14'), yahooFrom: at('2026-10-14') });
+    assert.equal(verdicts['2026-10-09'], 'unproven');
+  }
   // The writer has the newer stored days as a witness, and says so.
   const candles = (closes: 'sip' | 'yahoo') =>
     aptv.map(([date, open, sipClose, yahooClose]) =>

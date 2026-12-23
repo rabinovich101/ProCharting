@@ -606,7 +606,7 @@ const judged = (
   };
 };
 
-test("a stored day off Yahoo's word alone is disputed where SIP contradicts Yahoo's later days", async () => {
+test("a stored day off Yahoo's word alone is disputed where Yahoo's own prices refute it", async () => {
   // BFLR before 2021-12-28, which SIP does not serve: Yahoo a hundred times higher than the lake.
   const served = fglRow([654, 680, 640, 671], 359, 'yahoo');
   const stored = fglRow([6.54, 6.8, 6.4, 6.71], 35_900, 'yahoo');
@@ -617,43 +617,49 @@ test("a stored day off Yahoo's word alone is disputed where SIP contradicts Yaho
     storedBasisOnly: true,
   };
   const probe = async (
-    isYahooHistoryDisputed: CandleAuditIo['isYahooHistoryDisputed'],
-    row: SourcedCandle = served,
-    lake: Candle = stored,
+    answer: () => Promise<boolean | null>,
+    { row = served, lake = stored, refused = [] as number[] } = {},
   ) => {
-    const asked: string[] = [];
+    const asked: [symbol: string, from: number][] = [];
     const { io, state } = harness([row], [lake]);
     const result = await auditCandleSeries(db, job, options, {
       ...io,
-      isYahooHistoryDisputed: async (symbol, ...rest) => {
-        asked.push(symbol);
-        return isYahooHistoryDisputed!(symbol, ...rest);
+      fetch: async (...request) => ({
+        ...(await io.fetch(...request)),
+        refusedSipTimes: new Set(refused),
+      }),
+      hasInventedYahooSplit: async (symbol, from) => {
+        asked.push([symbol, from]);
+        return answer();
       },
     });
-    assert.equal(state().writes, asked.length > 0 ? 0 : state().writes);
-    return { asked, sample: readBasisSample(fglSession, result) };
+    return { asked, writes: state().writes, sample: readBasisSample(fglSession, result) };
   };
-  const { sample, asked } = await probe(async () => true);
-  assert.deepEqual(sample, {
+  const invented = await probe(async () => true);
+  assert.deepEqual(invented.sample, {
     time: fglSession,
     verdict: 'disputed',
     storedClose: 6.71,
     providerClose: 671,
     yahooClose: 671,
   });
-  assert.deepEqual(asked, [job.symbol]);
-  // SIP agrees with Yahoo's days, or does not hold the stock: a split the lake has not followed.
+  assert.deepEqual(invented.asked, [[job.symbol, fglSession]]);
+  assert.equal(invented.writes, 0);
+  // Yahoo's prices bear the split out: the lake has not followed it.
   assert.equal((await probe(async () => false)).sample.verdict, 'off');
-  // No answer proves nothing.
+  // No answer, or a split whose day has not traded, proves nothing.
+  assert.equal((await probe(async () => null)).sample.verdict, 'unknown');
   const failed = await probe(async () => {
     throw new Error('429');
   });
   assert.equal(failed.sample.verdict, 'unknown');
-  // Nothing is asked about a day Yahoo and the lake agree on, or one SIP serves.
-  assert.deepEqual((await probe(async () => true, served, served)).asked, []);
+  // Nothing is asked about a day Yahoo and the lake agree on, or one SIP serves, refused or not.
+  assert.deepEqual((await probe(async () => true, { lake: served })).asked, []);
   const sip = { ...served, sourceProvider: 'alpaca_sip' as const };
-  const offSip = await probe(async () => true, sip);
-  assert.deepEqual([offSip.asked, offSip.sample.verdict], [[], 'off']);
+  for (const kind of [{ row: sip }, { refused: [fglSession] }]) {
+    const { asked, sample } = await probe(async () => true, kind);
+    assert.deepEqual([asked, sample.verdict], [[], 'off']);
+  }
 });
 
 test('a stored price that differs from one the writer held back is no defect', async () => {

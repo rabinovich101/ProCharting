@@ -21,6 +21,8 @@ import {
 import {
   findTrustedDailyBasis,
   isSamePriceBasis,
+  isSplitFactor,
+  isStepOfFactor,
   isTradedSession,
   judgeSipSession,
   type TrustedDailyBasis,
@@ -694,6 +696,12 @@ export const isAlpacaSipRangeComplete = (
 
 export type StockProviderMode = 'yahoo' | 'alpaca';
 
+/** A split as Yahoo records it: its day (epoch ms) and its ratio (natural log, 2:1 above 0). */
+export interface YahooSplit {
+  time: number;
+  factor: number;
+}
+
 export interface StockCandleFetchResult {
   candles: SourcedCandle[];
   provider: StockProviderMode;
@@ -722,6 +730,8 @@ export interface StockCandleFetchResult {
    * Yahoo reports it. It can disagree with the first bar Yahoo serves, in both directions.
    */
   firstTradeTime?: number;
+  /** The splits Yahoo's daily response records for the range. */
+  splits?: YahooSplit[];
 }
 
 export const getStockProviderMode = (
@@ -1416,21 +1426,6 @@ const SIP_BASIS_CACHE_MS = 10 * 60 * 1000;
 const SIP_BASIS_CACHE_LIMIT = 1_024;
 const sipBasisCache = new Map<string, { expiresAt: number; trusted: TrustedDailyBasis }>();
 
-/** Both providers' daily rows from one time to another. */
-const fetchDailyPair = async (
-  symbol: string,
-  start: number,
-  end: number,
-  timeoutMs: number,
-  signal?: AbortSignal,
-): Promise<{ sip: readonly Candle[]; yahoo: readonly Candle[] }> => {
-  const [sip, yahoo] = await Promise.all([
-    fetchAlpacaCandles(symbol, '1d', start, end, 10_000, timeoutMs, signal),
-    fetchYahooCandles(symbol, '1d', start, end, timeoutMs, signal),
-  ]);
-  return { sip: sip?.candles ?? [], yahoo: yahoo.candles };
-};
-
 /**
  * The trusted basis of a daily window's SIP rows (sip-basis.ts). Where Yahoo confirms every session,
  * there is nothing to judge. Otherwise the providers part after the window or too close to its start
@@ -1469,14 +1464,17 @@ const findWindowDailyBasis = async (
   const cacheKey = [symbol, start, sipCandles[0]?.close, yahooCandles[0]?.close].join(':');
   const cached = sipBasisCache.get(cacheKey);
   if (cached && cached.expiresAt > now) return cached.trusted;
-  const { sip, yahoo } = await fetchDailyPair(symbol, start, now, timeoutMs, signal);
-  const trusted = findTrustedDailyBasis(sip, yahoo);
+  const [sip, yahoo] = await Promise.all([
+    fetchAlpacaCandles(symbol, '1d', start, now, 10_000, timeoutMs, signal),
+    fetchYahooCandles(symbol, '1d', start, now, timeoutMs, signal),
+  ]);
+  const trusted = findTrustedDailyBasis(sip?.candles ?? [], yahoo.candles);
   // Yahoo cuts the history of a stock that leaves its exchange. The sessions left can agree, and say
   // nothing about SIP's older ones: AIIO's before 2026-06-03 are ten times too high. Where SIP is not
   // trusted at Yahoo's first row, the verdict there holds for the older ones too.
-  const yahooStart = yahoo[0]?.time ?? 0;
+  const yahooStart = yahoo.candles[0]?.time ?? 0;
   const isOlder = (candle: Candle): boolean => candle.time < yahooStart && isTradedSession(candle);
-  if (trusted.sipFrom < yahooStart && sip.some(isOlder)) {
+  if (trusted.sipFrom < yahooStart && sip?.candles.some(isOlder)) {
     trusted.sipFrom = yahooStart;
     trusted.yahooFrom = Math.max(trusted.yahooFrom, yahooStart);
   }
@@ -1492,39 +1490,35 @@ const findWindowDailyBasis = async (
 const markUnproven = (candles: readonly SourcedCandle[]): SourcedCandle[] =>
   candles.map((candle) => ({ ...candle, isUnproven: true, isDisputed: true }));
 
-/** SIP's first sessions, whose closes say what price Yahoo's days before them go on from. */
-const FIRST_SIP_SESSIONS = 5;
-
 /**
- * Whether SIP contradicts the price Yahoo's days from before SIP's first one are on. Yahoo's word
- * for them then proves nothing: BFLR's came a hundred times higher for a split that did not happen.
- * Where both agree on SIP's first sessions it holds, whatever they disagree on later (GPUS, KUST).
+ * Whether Yahoo's own prices refute the newest split it records since `startTime`, the one that has
+ * moved its older rows: they step by its factor on its day, because the market did not. BFLR's fell a
+ * hundredfold on 2026-12-18, the day of a 1:100 split that did not happen. After a real split they
+ * run on. A split whose day has not traded is not borne out yet.
  */
-export const isYahooHistoryDisputed = async (
+export const hasInventedYahooSplit = async (
   symbol: string,
+  startTime: number,
   timeoutMs: number,
   signal?: AbortSignal,
 ): Promise<boolean> => {
-  const { sip, yahoo } = await fetchDailyPair(
+  const { candles, splits = [] } = await fetchYahooCandles(
     symbol,
-    ALPACA_DAILY_CANONICAL_HISTORY_START_MS,
+    '1d',
+    startTime,
     Date.now(),
     timeoutMs,
     signal,
   );
-  const yahooCloses = new Map(yahoo.map((candle) => [candle.time, candle.close]));
-  const traded = sip.filter(isTradedSession);
-  const first = traded
-    .filter((candle) => yahooCloses.has(candle.time))
-    .slice(0, FIRST_SIP_SESSIONS);
-  const confirmed = first.filter((candle) =>
-    isSamePriceBasis(candle.close, yahooCloses.get(candle.time) ?? 0),
-  );
-  return (
-    traded.length > 0 &&
-    confirmed.length * 2 <= first.length &&
-    findTrustedDailyBasis(sip, yahoo).yahooFrom > 0
-  );
+  const split = splits
+    .filter(({ factor }) => isSplitFactor(factor))
+    .sort((left, right) => left.time - right.time)
+    .at(-1);
+  const splitDay = utcDayStart(split?.time ?? 0);
+  const before = candles.filter((candle) => candle.time < splitDay).at(-1);
+  if (!split || !before) return false;
+  const after = candles.find((candle) => candle.time >= splitDay && isTradedSession(candle));
+  return !after || isStepOfFactor(Math.log(after.open / before.close), split.factor);
 };
 
 /** A window's settled SIP daily rows after the basis check and the extreme check. */
@@ -1562,7 +1556,13 @@ const verifySipDailyWindow = async (
     const verdict = judgeSipSession(trusted, candle, yahoo);
     if (verdict === 'sip') return [candle];
     if (verdict === 'unproven') {
-      return [{ ...candle, isUnproven: true, ...(yahoo ? { isDisputed: true } : {}) }];
+      return [
+        {
+          ...candle,
+          isUnproven: true,
+          ...(yahoo ? { isDisputed: true, yahooClose: yahoo.close } : {}),
+        },
+      ];
     }
     refusedSipTimes.add(candle.time);
     return [];
@@ -2039,7 +2039,7 @@ export const rebuildSettledPeriodCandles = (
       volume: days.reduce((sum, day) => sum + day.volume, 0),
       sourceProvider: 'alpaca_sip',
       ...(days.some((day) => day.isUnproven) ? { isUnproven: true } : {}),
-      ...(days.some((day) => day.isDisputed) ? { isDisputed: true } : {}),
+      ...(days.some((day) => day.isDisputed) ? { isDisputed: true, yahooClose: candle.close } : {}),
     };
   });
 };
@@ -2700,6 +2700,19 @@ const fetchYahooExtendedHoursCandles = async (
   };
 };
 
+/** The splits a Yahoo chart answer records for its range. */
+const readYahooSplits = (payload: unknown): YahooSplit[] => {
+  const events = (
+    payload as { chart?: { result?: { events?: { splits?: Record<string, unknown> } }[] } } | null
+  )?.chart?.result?.[0]?.events;
+  return Object.values(events?.splits ?? {}).flatMap((split) => {
+    const { date, numerator, denominator } = split as Record<string, unknown>;
+    const time = toEpochMs(date);
+    const factor = Math.log(Number(numerator) / Number(denominator));
+    return time !== undefined && Number.isFinite(factor) ? [{ time, factor }] : [];
+  });
+};
+
 const fetchYahooCandles = async (
   symbol: string,
   interval: Interval,
@@ -2914,6 +2927,7 @@ const fetchYahooCandles = async (
           listedTimes: timestamps
             .filter((time): time is number => typeof time === 'number')
             .map((time) => time * 1000),
+          splits: readYahooSplits(payload),
         }
       : {}),
     ...(firstTradeTime === undefined ? {} : { firstTradeTime }),
@@ -3284,6 +3298,11 @@ export const fetchStockCandles = async (
       validationOptions,
     )
   ).candles.map(
-    ({ sourceProvider: _source, isUnproven: _isUnproven, isDisputed: _isDisputed, ...candle }) =>
-      candle,
+    ({
+      sourceProvider: _source,
+      isUnproven: _isUnproven,
+      isDisputed: _isDisputed,
+      yahooClose: _yahooClose,
+      ...candle
+    }) => candle,
   );

@@ -416,14 +416,17 @@ test('unproven prices replace stored ones a split left behind, and no others', a
     (await write([...right, falseSplit[4]!], [corrected, ...falseSplit.slice(1)])).written,
     [corrected.time, SPLIT_DAY.time],
   );
-  // Two sessions behind, a stock Yahoo has other prices for waits for the proof.
-  const { db: behind, written: none } = storedLake(old);
-  await upsertCandlesDetailed(behind, 'stocks', 'FGL', '1d', [
-    ...QUIET_WEEK.map(unprovenSip),
-    { ...unprovenSip(SPLIT_DAY), isDisputed: true },
-    unprovenSip(NEXT_DAY),
-  ]);
-  assert.deepEqual(none, []);
+  // Two sessions behind, a stock Yahoo has other prices for waits for the proof. One Yahoo could not
+  // be asked about does not: it may be silent for days.
+  for (const yahooClose of [SPLIT_DAY.close / 10, undefined]) {
+    const { db: behind, written: behindRows } = storedLake(old);
+    await upsertCandlesDetailed(behind, 'stocks', 'FGL', '1d', [
+      ...QUIET_WEEK.map(unprovenSip),
+      { ...unprovenSip(SPLIT_DAY), isDisputed: true, yahooClose },
+      unprovenSip(NEXT_DAY),
+    ]);
+    assert.equal(behindRows.length, yahooClose ? 0 : restated.length + 1);
+  }
   // The same where the lake lacks the last two sessions: the newer one is in today's prices.
   assert.deepEqual(await write(right.slice(0, 3), falseSplit), {
     written: [SPLIT_DAY.time],
@@ -574,6 +577,11 @@ test('a spin-off only Alpaca applied never lowers a stored price Yahoo contradic
   // A window that ends before the fall, and one that starts a session before it.
   assert.deepEqual(await write(lake, right.map(contested)), []);
   assert.deepEqual(await write(lake, [contested(right[4]!), ...proven]), times(after));
+  // The last day before the fall can be one the lake lacks, on the night of the fall and later.
+  const withoutTuesday = lake.filter((row) => row !== right[4]);
+  const night = [...right.map(contested), proven[0]!];
+  assert.deepEqual(await write(withoutTuesday.slice(0, 4), night), [after[0]!.time]);
+  assert.deepEqual(await write(withoutTuesday, [...right.map(contested), ...proven]), times(after));
   // A day the lake lacks, and one Yahoo has no row for, stay out with the others.
   const withoutMonday = lake.filter((row) => row !== right[3]);
   const batch = [
@@ -583,6 +591,21 @@ test('a spin-off only Alpaca applied never lowers a stored price Yahoo contradic
     ...proven,
   ];
   assert.deepEqual(await write(withoutMonday, batch), times(after));
+  // Yahoo leaves the stored price as well: a later 5:4 split both applied moves the contested days.
+  const splitDays = [...right.map(contested), ...proven].map(
+    (row): SourcedCandle => ({
+      ...row,
+      ...scaled(row, 0.8),
+      ...(row.isDisputed ? { yahooClose: (row.close / 0.762685) * 0.8 } : {}),
+    }),
+  );
+  const splitDay: SourcedCandle = { ...day('2026-10-16', 5.7, 5.6), sourceProvider: 'alpaca_sip' };
+  assert.equal((await write([...lake, splitDay], [...splitDays, splitDay])).length, 8);
+  const unmoved = right.map((row) => ({ ...contested(row), yahooClose: row.close }));
+  assert.deepEqual(await write(lake, [...unmoved, ...proven]), times(after));
+  // The newest stored session can be Yahoo's running one, and the stock falls into the close.
+  const settled = { ...unprovenSip(scaled(after[1]!, 0.8)), isDisputed: true as const };
+  assert.deepEqual(await write(lake, [unprovenSip(after[0]!), settled]), times(after));
   // A later 1:5 split both providers applied moves the days before it, contested or not.
   const split = [...after.map((row) => scaled(row, 5)), day('2026-10-16', 35.7, 34.55)];
   assert.equal(
@@ -652,26 +675,34 @@ test("Yahoo's days from before SIP's stay as stored where only the new ones woul
   // An older window of the walk, and one that reaches SIP's first days.
   assert.deepEqual(await write(lake, restated), []);
   assert.deepEqual(await write(lake, [...restated, ...newer.map(sip)]), times(newer));
+  // One that starts a day or two before them has as much to go by.
+  for (const start of [-1, -2]) {
+    const batch = [...restated.slice(start), ...newer.map(sip)];
+    assert.deepEqual(await write(lake, batch), times(newer));
+  }
   // Nor is a day the lake lacks filled on the new price.
   assert.deepEqual(await write(lake.slice(1), restated), []);
   // A real split has moved the newer days first: the older ones follow, by any factor.
   for (const factor of [100, 0.85]) {
     const moved = newer.map((row) => sip(scaled(row, factor)));
     const batch = older.map((row) => yahoo(scaled(row, factor)));
-    assert.deepEqual(await write([...older.map(yahoo), ...moved], batch), times(older));
+    const behind = [...older.map(yahoo), ...moved];
+    assert.deepEqual(await write(behind, batch), times(older));
+    assert.deepEqual(await write(behind, batch.slice(-1)), times(older.slice(-1)));
   }
-  // Below a split's factor the step proves nothing: a thin stock rose by a fifth between two trades.
-  const rise = newer.map((row) => sip(scaled(row, 1.2)));
+  // On the evening of the split its own day shows which older prices the market went on from.
+  assert.deepEqual(await write(older.map(yahoo), [...restated, yahoo(newer[0]!)]), [newer[0]!.time]);
+  const followed = [...restated, yahoo(scaled(newer[0]!, 100))];
+  assert.deepEqual(await write(older.map(yahoo), followed), times(followed));
+  // A stored day that Yahoo has dropped since keeps its old price beside a real one (ACCH).
+  const dropped = yahoo(day('2021-12-24', 6.7, 6.9));
+  const beside = [...lake.slice(0, 3), dropped, lake[3]!, ...newer.map((row) => sip(scaled(row, 100)))];
+  assert.deepEqual(await write(beside, restated), times(older));
+  // Below a split's factor the step proves nothing, clear as it is here.
   const spinOff = older.map((row) => yahoo(scaled(row, 0.85)));
-  assert.deepEqual(await write([...older.map(yahoo), ...rise], spinOff), times(older));
+  assert.deepEqual(await write(lake, spinOff), times(older));
   // Yahoo withdraws the split: its right prices replace the stored wrong ones.
   assert.deepEqual(await write([...restated, ...newer.map(sip)], older.map(yahoo)), times(older));
-  // Rows from before providers were recorded, which none has served since, are no witness (GPUS).
-  const legacy = (row: Candle): SourcedCandle => ({ ...row, sourceProvider: 'legacy' });
-  assert.deepEqual(
-    await write([...older.map(yahoo), ...newer.map(legacy)], restated),
-    times(older),
-  );
   // Nothing newer is stored: Yahoo's word stands, as it does for a stock's first days in the lake.
   assert.deepEqual(await write(older.map(yahoo), restated), times(older));
   assert.deepEqual(await write([], restated), times(older));
@@ -743,113 +774,67 @@ test('a week or month a fall splits keeps both ends on the stored price (SKYD)',
   assert.equal((await write(old, split)).length, weeks.length);
 });
 
-test("Yahoo's weeks and months do not leave the lake's days (BFLR)", async () => {
-  const yahoo = (row: Candle): SourcedCandle => ({ ...row, sourceProvider: 'yahoo' });
-  const days = [
-    day('2021-12-13', 6.1, 6.2),
-    day('2021-12-17', 6.3, 6.4),
-    day('2021-12-20', 6.4, 6.45),
-    day('2021-12-23', 6.54, 6.71),
-    day('2021-12-27', 6.97, 8.1),
-    day('2021-12-30', 7.8, 7.1),
-  ];
-  const week = (date: string, open: number, close: number): Candle => ({
+test("Yahoo's weeks and months stay as stored where only the new ones would jump (BFLR)", async () => {
+  const bar = (date: string, open: number, close: number): Candle => ({
     ...day(date, open, close),
     time: Date.parse(`${date}T05:00:00Z`),
   });
-  const weeks = [
-    week('2021-12-13', 6.1, 6.4),
-    week('2021-12-20', 6.4, 6.71),
-    week('2021-12-27', 6.97, 7.1),
+  const yahoo = (row: Candle): SourcedCandle => ({ ...row, sourceProvider: 'yahoo' });
+  const sip = (row: Candle): SourcedCandle => ({ ...row, sourceProvider: 'alpaca_sip' });
+  const older = [
+    bar('2021-12-06', 6.2, 6.3),
+    bar('2021-12-13', 6.1, 6.4),
+    bar('2021-12-20', 6.4, 6.71),
+    bar('2021-12-27', 6.97, 7.1),
   ];
+  const newer = [bar('2022-01-03', 7.1, 6.5), bar('2022-01-10', 6.5, 6.2)];
   const write = async (
-    stored: readonly Candle[],
-    incoming: readonly Candle[],
-    lakeDays: readonly Candle[] = days.map(yahoo),
+    interval: '1w' | '1M',
+    stored: readonly SourcedCandle[],
+    incoming: readonly SourcedCandle[],
   ) => {
-    const { db, written } = storedLake(stored, lakeDays);
-    await upsertCandlesDetailed(db, 'stocks', 'BFLR', '1w', incoming.map(yahoo));
+    // No day is asked: BURUD's stayed behind when Yahoo moved its months alone.
+    const { db, written } = storedLake(stored, []);
+    await upsertCandlesDetailed(db, 'stocks', 'BFLR', interval, incoming);
     return written.map(({ time }) => time);
   };
-  const restated = weeks.map((row) => scaled(row, 100));
-  const times = weeks.map(({ time }) => time);
-  assert.deepEqual(await write(weeks, restated), []);
-  // The days have moved, or the lake has none: the weeks follow Yahoo.
+  const times = (rows: readonly Candle[]) => rows.map(({ time }) => time);
+  const contested = (row: Candle): SourcedCandle => ({ ...unprovenSip(row), isDisputed: true });
+  const lake = [...older.map(yahoo), ...newer.map(sip)];
+  const restated = older.map((row) => yahoo(scaled(row, 100)));
+  assert.deepEqual(await write('1w', lake, [...restated, ...newer.map(contested)]), times(newer));
+  assert.deepEqual(await write('1w', lake, restated), []);
+  // After a real split the newer weeks have moved, in the lake or with this batch.
+  const moved = newer.map((row) => sip(scaled(row, 100)));
+  assert.deepEqual(await write('1w', lake, [...restated, ...moved]), times([...older, ...newer]));
+  assert.deepEqual(await write('1w', [...older.map(yahoo), ...moved], restated), times(older));
+  // The stored weeks are the wrong ones.
   assert.deepEqual(
-    await write(
-      weeks,
-      restated,
-      days.map((row) => yahoo(scaled(row, 100))),
-    ),
-    times,
+    await write('1w', [...restated, ...newer.map(sip)], older.map(yahoo)),
+    times(older),
   );
-  assert.deepEqual(await write(weeks, restated, []), times);
-  // Nor do days no provider has served since say anything.
-  const legacy = days.map((row): SourcedCandle => ({ ...row, sourceProvider: 'legacy' }));
-  assert.deepEqual(await write(weeks, restated, legacy), times);
-  // The stored weeks are off the days themselves, and Yahoo's are right.
-  assert.deepEqual(await write(restated, weeks), times);
-  assert.deepEqual(
-    await write(
-      restated,
-      weeks.map((row) => scaled(row, 7)),
-    ),
-    times,
-  );
-  // A split recorded inside a period leaves its close right and its open wrong.
-  assert.deepEqual(await write(weeks, [{ ...weeks[2]!, open: 697, high: 810 }]), []);
-  // The market moves a running week's close by any amount, before the lake has the day.
-  const running = { ...weeks[2]!, close: 9.4, high: 9.5 };
-  assert.deepEqual(await write(weeks, [running]), [times[2]]);
-});
 
-test('the running month follows a real split at once, and not one that did not happen', async () => {
-  const yahoo = (row: Candle): SourcedCandle => ({ ...row, sourceProvider: 'yahoo' });
-  const month = (open: number, close: number): SourcedCandle => ({
-    ...yahoo(day('2026-12-01', open, close)),
-    time: Date.parse('2026-12-01T05:00:00Z'),
-  });
-  const now = Date.now;
-  const isWritten = async (
-    at: string,
-    stored: SourcedCandle,
-    incoming: SourcedCandle,
-    days: readonly Candle[],
-  ) => {
-    Date.now = () => Date.parse(at);
-    try {
-      const { db, written } = storedLake([stored], days.map(yahoo));
-      await upsertCandlesDetailed(db, 'stocks', 'BFLR', '1M', [incoming]);
-      return written.length === 1;
-    } finally {
-      Date.now = now;
-    }
-  };
-  // A 1:10 split on 2026-12-18. No stored day has moved yet, then the live tail's eight have.
-  const old = [
-    day('2026-12-01', 0.5, 0.51),
-    day('2026-12-10', 0.51, 0.5),
-    day('2026-12-17', 0.5, 0.52),
+  // The month the invented split falls in opens a hundred times higher, wherever it closes by now.
+  const [november, december] = [
+    bar('2026-11-01', 0.0166, 0.0148),
+    bar('2026-12-01', 0.0163, 0.004),
   ];
-  const moved = [
-    old[0]!,
-    ...old.slice(1).map((row) => scaled(row, 10)),
-    day('2026-12-18', 5.2, 5.3),
-  ];
-  const [before, after] = [month(0.5, 0.52), month(5, 5.3)];
-  assert.equal(await isWritten('2026-12-18T15:00:00Z', before, after, old), true);
-  assert.equal(await isWritten('2026-12-18T15:00:00Z', before, after, moved), true);
-  // BFLR: Yahoo's month opens a hundred times higher, and the days run on to today's price.
-  const bflr = [
-    day('2026-12-01', 0.0163, 0.0148),
-    day('2026-12-07', 0.011, 0.0067),
-    day('2026-12-22', 0.0042, 0.004),
-  ];
-  const [right, wrong] = [month(0.0163, 0.004), month(1.6, 0.004)];
-  assert.equal(await isWritten('2026-12-22T15:00:00Z', right, wrong, bflr), false);
-  assert.equal(await isWritten('2027-01-05T15:00:00Z', right, wrong, bflr), false);
-  // An older month waits for its days, whatever today's price is.
-  assert.equal(await isWritten('2027-01-05T15:00:00Z', before, after, old), false);
+  const months = [sip(november), yahoo(december)];
+  for (const close of [0.004, 0.0035, 0.009]) {
+    const invented = yahoo({ ...december, open: 1.6, high: 1.9, close });
+    assert.deepEqual(await write('1M', months, [contested(november), invented]), [november.time]);
+    assert.deepEqual(await write('1M', months, [invented]), []);
+  }
+  // On the day of a real one both months move at once, whether Alpaca has the stock or not.
+  const split = [november, december].map((row) => scaled(row, 100));
+  for (const provider of ['alpaca_sip', 'yahoo'] as const) {
+    const stored = [{ ...november, sourceProvider: provider }, yahoo(december)];
+    const batch = [{ ...split[0]!, sourceProvider: provider }, yahoo(split[1]!)];
+    assert.equal((await write('1M', stored, batch)).length, 2);
+  }
+  // A running month follows the market by any amount.
+  const running = yahoo({ ...december, close: 0.02, high: 0.02 });
+  assert.deepEqual(await write('1M', months, [running]), [december.time]);
 });
 
 test('unproven weeks read only the days behind them', async () => {
@@ -867,7 +852,8 @@ test('unproven weeks read only the days behind them', async () => {
   const proven = { ...week('1980-03-17'), sourceProvider: 'yahoo' as const };
   const write = (candles: SourcedCandle[]) =>
     upsertCandlesDetailed(db, 'stocks', 'HR', '1w', [proven, ...candles]);
-  const from1980 = ['1w', Date.parse('1980-03-17T00:00:00Z'), Date.parse('2027-01-14T05:00:00Z')];
+  // The bars from a month before the batch on, for the one its first bar follows.
+  const from1980 = ['1w', Date.parse('1980-02-15T00:00:00Z'), Date.parse('2027-01-14T05:00:00Z')];
   await write([unprovenSip(week('2026-12-07')), unprovenSip(week('2026-12-14'))]);
   assert.deepEqual(reads.splice(0), [
     from1980,

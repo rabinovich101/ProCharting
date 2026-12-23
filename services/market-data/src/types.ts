@@ -86,6 +86,8 @@ export interface SourcedCandle extends Candle {
    * (data-quality's period-basis).
    */
   isDisputed?: true;
+  /** With `isDisputed`: Yahoo's close, where it could be asked. */
+  yahooClose?: number;
 }
 
 export interface ValidateCandleOptions {

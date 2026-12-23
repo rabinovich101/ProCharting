@@ -52,7 +52,6 @@ select candle.symbol, candle.interval, candle.time,
 do $$
 declare
   found text;
-  price float8;
 begin
   select string_agg(symbol || ' ' || interval || ' ' || rows, ', ' order by symbol, interval)
     into found
@@ -61,17 +60,24 @@ begin
      'BFLR 1M 53, BFLR 1d 1110, BFLR 1w 231, SKYD 1M 13, SKYD 1d 298, SKYD 1w 61' then
     raise exception 'Not the rows this script is for: %', found;
   end if;
-  select close into price from public.market_candles
-   where venue = 'stocks' and symbol = 'SKYD' and interval = '1d'
-     and time = (extract(epoch from timestamptz '2025-09-30 13:30Z') * 1000)::bigint;
-  if price is distinct from 14.43 then
-    raise exception 'SKYD closes at % on 2025-09-30, not at the wrong 14.43', price;
-  end if;
-  select close into price from public.market_candles
-   where venue = 'stocks' and symbol = 'BFLR' and interval = '1d'
-     and time = (extract(epoch from timestamptz '2021-12-27 14:30Z') * 1000)::bigint;
-  if price is distinct from 810 then
-    raise exception 'BFLR closes at % on 2021-12-27, not at the wrong 810', price;
+  -- A close of every series: the repair before rule 3 rewrites the days first, and the weeks and
+  -- months an hour later.
+  select string_agg(known.symbol || ' ' || known.interval || ' at ' || coalesce(bar.close::text, '-'),
+                    ', ' order by known.symbol, known.interval)
+    into found
+    from (values ('SKYD', '1d', timestamptz '2025-09-30 13:30Z', 14.43),
+                 ('SKYD', '1w', timestamptz '2026-10-05 04:00Z', 6.986),
+                 ('SKYD', '1M', timestamptz '2026-09-01 04:00Z', 7.878),
+                 ('BFLR', '1d', timestamptz '2021-12-27 14:30Z', 810),
+                 ('BFLR', '1w', timestamptz '2021-12-20 05:00Z', 671),
+                 ('BFLR', '1M', timestamptz '2021-11-01 04:00Z', 590)
+         ) as known (symbol, interval, opened, wrong_close)
+    left join public.market_candles as bar
+      on bar.venue = 'stocks' and bar.symbol = known.symbol and bar.interval = known.interval
+     and bar.time = (extract(epoch from known.opened) * 1000)::bigint
+   where bar.close is distinct from known.wrong_close::float8;
+  if found is not null then
+    raise exception 'Not the wrong prices this script is for: %', found;
   end if;
 end $$;
 -- guard:end
@@ -110,8 +116,8 @@ select 'restored' as step, symbol, interval, count(*) as candles
   from restored group by 2, 3 order by 2, 3;
 
 -- The bars that span a changeover: the restored days give the open and the extremes, the bar keeps
--- its close. BFLR left its exchange on 2026-12-07 and the lake has no trade of the days after, so the
--- low its month has from Yahoo stands.
+-- its close. BFLR left its exchange on 2026-12-07 and the lake has no trade from then to 2026-12-21,
+-- so the low its month has from Yahoo stands.
 with spans (symbol, interval, first_day, end_day) as (
   values ('SKYD', '1w', timestamptz '2026-10-12 00:00Z', timestamptz '2026-10-19 00:00Z'),
          ('SKYD', '1M', timestamptz '2026-10-01 00:00Z', timestamptz '2026-11-01 00:00Z'),

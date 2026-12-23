@@ -68,6 +68,14 @@ export const isSplitFactor = (factor: number): boolean => Math.abs(factor) >= SP
 export const isSpinOffFactor = (factor: number): boolean =>
   factor < -BASIS_TOLERANCE && !isSplitFactor(factor);
 
+/** Whether a step (natural log) makes up half a factor or more, in the factor's direction. */
+export const isStepOfFactor = (step: number, factor: number): boolean =>
+  (step / factor) * CLEAR_MOVE_RATIO >= 1;
+
+/** Whether one price lies clearly nearer to a reference than another one does. */
+export const isClearlyNearer = (price: number, other: number, reference: number): boolean =>
+  Math.abs(Math.log(price / reference)) * CLEAR_MOVE_RATIO <= Math.abs(Math.log(other / reference));
+
 /** A session both providers hold, and the distance of SIP's close from Yahoo's (natural log). */
 interface SharedSession extends Pick<Candle, 'time' | 'open' | 'close'> {
   offset: number;
@@ -94,12 +102,12 @@ const isOneFactorApart = (sessions: readonly SharedSession[], factor: number): b
 export const isTradedSession = ({ high, low, volume }: Candle): boolean => volume > 0 || high > low;
 
 /**
- * Whether a series' own trades from one session to another include a step of half the factor or
+ * Whether a provider's own trades from one session to another include a step of half the factor or
  * more in the factor's direction. The compared sessions can be far apart: AOMC left Alpaca for 814
  * days and fell 90%, so its 1:25 split, which Yahoo's older rows lack, made Yahoo's move across the
  * gap look small. Yahoo's own rows jump 23x inside it.
  */
-export const hasOwnStep = (
+const hasOwnStep = (
   candles: readonly Candle[],
   from: number,
   to: number,
@@ -117,8 +125,7 @@ export const hasOwnStep = (
     .sort((left, right) => left.time - right.time);
   return trades.some(
     (candle, index) =>
-      index > 0 &&
-      (Math.log(candle.open / trades[index - 1].close) / factor) * CLEAR_MOVE_RATIO >= 1,
+      index > 0 && isStepOfFactor(Math.log(candle.open / trades[index - 1].close), factor),
   );
 };
 
@@ -181,9 +188,11 @@ export const findTrustedDailyBasis = (
     // The same market move on Yahoo's prices: its distance to SIP changes across the changeover.
     const yahooMove = sipMove + factor;
     const olderStart = sessions.indexOf(run[0]);
+    // One or two sessions that begin both histories are a listing's, and the bad close is Yahoo's.
+    const isListing = isShortRun && !sipCandles.some((candle) => candle.time < session.time);
     const isSipSpinOff =
       !isSpinOffProven &&
-      !isShortRun &&
+      !isListing &&
       isSpinOffFactor(factor) &&
       isOneFactorApart(sessions.slice(olderStart, olderStart + FACTOR_SESSIONS), olderBasis);
     const isSipSmoother =
