@@ -416,6 +416,10 @@ a pass that takes one stock every 5 minutes.
   back to the day of each split Yahoo lists for the stocks with intraday bars, on time and with a late Yahoo,
   and compare with the build before. Include stocks Yahoo holds no history of: they caught two wrong versions
   of the rule (one took a spin-off SIP invents on a warrant, one held real splits back until the days moved).
+- **Check the result apart from the check.** Export the stock's rows and compare every bar with its day's low
+  to high. On 2026-12-23 the worker called AAOG's `5m` and `1h` bars done while two sessions still had bars 50
+  times too low: the rule then compared whole sessions by their two ends, and the replays above had only
+  ever moved whole ones.
 - **Production, after deploy** (read-only):
   1. `select cursor, locked_until from public.data_quality_leases where name = 'intraday-level'`: the cursor moves
      through the alphabet, one stock every 5 minutes, and goes on after the 08:00 reboot.

@@ -424,7 +424,9 @@ test('a window that is overtaken or fails is asked again, three times at most', 
   const pass = await runTurns(
     {
       AAOG: [
-        (['1h', '4h', '5m', '15m'] as const).map((interval) => offSeries(interval, sessionsBack(3))),
+        (['1h', '4h', '5m', '15m'] as const).map((interval) =>
+          offSeries(interval, sessionsBack(3)),
+        ),
         [],
       ],
     },

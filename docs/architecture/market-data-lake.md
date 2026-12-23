@@ -520,8 +520,18 @@ them. Yahoo is asked for days only, because it keeps 60 days of 5m bars and 730 
     and why each series has its own statement: a series of 1,611 sessions took 4 seconds with the disk 98%
     busy, of the 45 a statement may.
   - A session is off when its first and its last SIP bar are more than 9% from the day's open and close by
-    one factor. On 2026-12-23 the last bar alone was that far off in 164 of 624,970 sessions, and both
-    ends by one factor in none but those of three stocks with a split.
+    one factor, or when one of the two reaches more than 9% outside the day's low to high.
+    - The close alone is no measure: after a closing auction it was that far from the last trade in 164 of
+      624,970 sessions on 2026-12-23. The day's range holds the auction and every trade.
+    - The range finds what the factor misses. An auction hid AAOG's session of 2026-11-30, 50 times too low,
+      and of the one after it only the first bars were: a request that begins in the middle of a session
+      moves the bars after it and leaves the ones before.
+    - Together they name the same 2,738 of 181,274 stored sessions of 77 stocks as a comparison of every bar,
+      and none that is right. That one would read about a fifth more blocks in a pass, and twice as many for
+      the longest `1m` series. Of right sessions scaled by 15% or more they name 99.98%, by 10% at least 99.4%.
+    - Not seen: bars that are off in the middle of a session only. The newest finished day waits until the next
+      one has closed, a Friday until Monday evening: until the night its row can be the one a chart stored
+      before the close.
   - The day must have traded: Alpaca repeats a price without volume after a stock has left its exchange
     (TAIT, AATC). Bars of Yahoo's and `legacy` rows are not compared.
   - *Bars no provider serves.* Yahoo leaves a quote at the close, on 2026-11-27, a short day, in 470
