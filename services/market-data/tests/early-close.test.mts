@@ -1,0 +1,321 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+
+import { INTERVAL_MS, type Interval } from '../src/intervals.ts';
+import type { Candle } from '../src/types.ts';
+import {
+  fetchStockCandlesForPersistence,
+  fetchStockCandlesWithProvider,
+  parseYahooCandles,
+} from '../src/upstream/stocks.ts';
+import { withoutDailyHistory } from './daily-history-stub.mts';
+
+type Row = [time: number, open: number, high: number, low: number, close: number, volume: number];
+
+interface YahooChart {
+  chart: {
+    result: [
+      {
+        meta: {
+          instrumentType?: string;
+          exchangeTimezoneName: string;
+          regularMarketTime: number;
+          currentTradingPeriod: { regular: { start: number; end: number } };
+          tradingPeriods?: { start: number; end: number }[][];
+        };
+        timestamp: number[];
+        indicators: { quote: [Record<'open' | 'high' | 'low' | 'close' | 'volume', number[]>] };
+      },
+    ];
+  };
+}
+
+// Captured from query2.finance.yahoo.com/v8/finance/chart on 2026-12-23, cut to the last rows.
+const charts = JSON.parse(
+  readFileSync(new URL('./fixtures/yahoo-early-close-2026-11-27.json', import.meta.url), 'utf8'),
+) as Record<string, YahooChart>;
+
+const chartOf = (name: string): YahooChart => structuredClone(charts[name]!);
+
+/** The rows of a chart that carry prices, as Yahoo sent them. */
+const rowsOf = (chart: YahooChart): Row[] => {
+  const { timestamp, indicators } = chart.chart.result[0];
+  const { open, high, low, close, volume } = indicators.quote[0];
+  return timestamp.flatMap((time, index): Row[] =>
+    open[index] === null
+      ? []
+      : [[time * 1000, open[index]!, high[index]!, low[index]!, close[index]!, volume[index]!]],
+  );
+};
+
+const toRows = (candles: readonly Candle[]): Row[] =>
+  candles.map(({ time, open, high, low, close, volume }) => [time, open, high, low, close, volume]);
+
+/** 13:00 New York on the day after Thanksgiving. */
+const OPEN = Date.parse('2026-11-27T14:30:00Z');
+const CLOSE = Date.parse('2026-11-27T18:00:00Z');
+const MINUTE = 60_000;
+
+const YAHOO_INTERVALS: Partial<Record<Interval, string>> = {
+  '1m': 'AAPL 1m',
+  '5m': 'IBM 5m',
+  '15m': 'AAOG 15m',
+  '30m': 'IBM 30m',
+};
+const AGGREGATED_INTERVALS = ['1h', '4h', '8h', '12h'] as const;
+const INTRADAY_INTERVALS = [
+  ...(Object.keys(YAHOO_INTERVALS) as Interval[]),
+  ...AGGREGATED_INTERVALS,
+];
+
+test("what Yahoo lists at a stock's early close is no regular bar, whatever its shape", () => {
+  for (const [name, interval, isFlat, hasVolume] of [
+    ['AAPL 1m', '1m', true, false],
+    ['IBM 5m', '5m', true, true],
+    ['AAOG 15m', '15m', false, false],
+    ['IBM 30m', '30m', false, true],
+    ['SPY 30m', '30m', false, false],
+  ] as const) {
+    const rows = rowsOf(chartOf(name));
+    const [time, , high, low, , volume] = rows.at(-1)!;
+    assert.equal(time, CLOSE, `${name}: the fixture ends at the close`);
+    assert.deepEqual([high === low, volume > 0], [isFlat, hasVolume], `${name}: its shape`);
+
+    const candles = parseYahooCandles(chartOf(name), 'UI', interval);
+
+    assert.deepEqual(toRows(candles), rows.slice(0, -1), name);
+  }
+});
+
+test('an early close inside a window leaves the full days around it as Yahoo sent them', () => {
+  const chart = chartOf('AAPL 60m around the short day');
+  const rows = rowsOf(chart);
+  assert.equal(rows.length, 18);
+
+  const candles = parseYahooCandles(chart, 'AAPL', '1h');
+
+  assert.deepEqual(
+    toRows(candles),
+    rows.filter(([time]) => time !== CLOSE),
+  );
+  const days = candles.map(({ time }) => new Date(time).toISOString().slice(0, 10));
+  assert.deepEqual(
+    ['2026-11-25', '2026-11-27', '2026-11-30'].map((day) => days.filter((it) => it === day).length),
+    [7, 3, 7],
+  );
+});
+
+test('the early close of a summer day is an hour earlier in UTC', () => {
+  const chart = chartOf('AAPL 60m summer');
+  assert.equal(rowsOf(chart).at(-1)![0], Date.parse('2025-07-03T17:00:00Z'));
+
+  const candles = parseYahooCandles(chart, 'AAPL', '1h');
+
+  assert.equal(candles.at(-1)!.time, Date.parse('2025-07-03T15:30:00Z'));
+  assert.equal(candles.length, 3);
+});
+
+test('a row later in the evening of an early close goes too, and the next day stays', () => {
+  const chart = chartOf('AAPL 60m around the short day');
+  const { timestamp } = chart.chart.result[0];
+  timestamp[timestamp.indexOf(CLOSE / 1000)] = Date.parse('2026-11-28T00:30:00Z') / 1000;
+
+  const candles = parseYahooCandles(chart, 'AAPL', '1h');
+
+  assert.equal(candles.length, 17);
+  assert.ok(
+    candles.every(({ time }) => time < CLOSE || time >= Date.parse('2026-11-30T14:30:00Z')),
+  );
+});
+
+test('futures trade on after the stock close, and an index keeps the row of its last prices', () => {
+  // Yahoo declares the stock session for them as well. An index has no other row for the last half
+  // hour of a 60m chart, and no second provider to take it from.
+  for (const name of ['GC=F 5m', '^GSPC 5m']) {
+    const chart = chartOf(name);
+    const { start, end } = chart.chart.result[0].meta.tradingPeriods![0]![0]!;
+    assert.deepEqual([start * 1000, end * 1000], [OPEN, CLOSE], name);
+    assert.deepEqual(toRows(parseYahooCandles(chart, name, '5m')), rowsOf(chart), name);
+  }
+});
+
+test('a row stays where the chart does not declare an early New York close for it', () => {
+  type Meta = YahooChart['chart']['result'][0]['meta'];
+  const nextDay = { start: OPEN / 1000 + 3 * 86_400, end: OPEN / 1000 + 3 * 86_400 + 23_400 };
+  const cases: [label: string, change: (meta: Meta) => void][] = [
+    ['no sessions', (meta) => delete meta.tradingPeriods],
+    ['another day only', (meta) => (meta.tradingPeriods = [[nextDay]])],
+    ['a full day', (meta) => (meta.tradingPeriods![0]![0]!.end = OPEN / 1000 + 23_400)],
+    ['no instrument type', (meta) => delete meta.instrumentType],
+    ['another exchange', (meta) => (meta.exchangeTimezoneName = 'America/Toronto')],
+  ];
+  for (const [label, change] of cases) {
+    const chart = chartOf('IBM 30m');
+    change(chart.chart.result[0].meta);
+    assert.deepEqual(toRows(parseYahooCandles(chart, 'IBM', '30m')), rowsOf(chart), label);
+  }
+});
+
+test('a full day keeps what Yahoo lists at its close', () => {
+  const chart = chartOf('IBM 30m');
+  const { meta, timestamp } = chart.chart.result[0];
+  const shift = 3 * 3_600;
+  timestamp.forEach((time, index) => (timestamp[index] = time + shift));
+  meta.tradingPeriods![0]![0]!.end += shift;
+  assert.equal(rowsOf(chart).at(-1)![0], Date.parse('2026-11-27T21:00:00Z'));
+
+  assert.deepEqual(toRows(parseYahooCandles(chart, 'IBM', '30m')), rowsOf(chart));
+});
+
+test('a week or month read after an early close keeps its running day', () => {
+  // Yahoo keys that day at its quote clock and lists the running session only.
+  const chart = chartOf('IBM 30m');
+  const result = chart.chart.result[0];
+  result.meta.currentTradingPeriod.regular = result.meta.tradingPeriods![0]![0]!;
+  delete result.meta.tradingPeriods;
+  result.meta.regularMarketTime = CLOSE / 1000 + 2;
+  result.timestamp = [
+    Date.parse('2026-11-16T05:00:00Z') / 1000,
+    Date.parse('2026-11-23T05:00:00Z') / 1000,
+    CLOSE / 1000 + 2,
+  ];
+  for (const interval of ['1w', '1M'] as const) {
+    assert.deepEqual(toRows(parseYahooCandles(chart, 'IBM', interval)), rowsOf(chart), interval);
+  }
+});
+
+test("the running session's early close counts when the chart lists no other sessions", () => {
+  const chart = chartOf('IBM 30m');
+  const { meta } = chart.chart.result[0];
+  meta.currentTradingPeriod.regular = meta.tradingPeriods![0]![0]!;
+  delete meta.tradingPeriods;
+
+  assert.deepEqual(
+    toRows(parseYahooCandles(chart, 'IBM', '30m')),
+    rowsOf(chart).filter(([time]) => time < CLOSE),
+  );
+});
+
+/** Answers Yahoo from the fixtures and Alpaca from half-hour and shorter bars of the short day. */
+const stubProviders = (now: number, hasAlpaca: boolean): (() => void) => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const originalKeys = [process.env.ALPACA_API_KEY, process.env.ALPACA_SECRET_KEY];
+  delete process.env.ALPACA_API_KEY;
+  delete process.env.ALPACA_SECRET_KEY;
+  if (hasAlpaca) {
+    process.env.ALPACA_API_KEY = 'test-key';
+    process.env.ALPACA_SECRET_KEY = 'test-secret';
+  }
+  Date.now = () => now;
+  globalThis.fetch = withoutDailyHistory((async (input) => {
+    const { hostname, searchParams } = new URL(String(input));
+    if (hostname === 'api.alpaca.markets') {
+      return new Response(JSON.stringify([{ date: '2026-11-27', open: '09:30', close: '13:00' }]));
+    }
+    if (hostname === 'data.alpaca.markets') {
+      const minutes = Number.parseInt(searchParams.get('timeframe')!, 10);
+      // Two bars past the close: SIP's post-market, which the calendar keeps out.
+      const count = (CLOSE - OPEN) / (minutes * MINUTE) + 2;
+      const bars = Array.from({ length: count }, (_, index) => ({
+        t: new Date(OPEN + index * minutes * MINUTE).toISOString(),
+        o: 10,
+        h: 12,
+        l: 9,
+        c: 11,
+        v: 100,
+      }));
+      return new Response(JSON.stringify({ bars, next_page_token: null }));
+    }
+    const interval = searchParams.get('interval') as Interval | '60m';
+    const chart = chartOf(
+      interval === '60m' ? 'AAPL 60m around the short day' : YAHOO_INTERVALS[interval]!,
+    );
+    const { meta } = chart.chart.result[0];
+    meta.regularMarketTime = CLOSE / 1000 + 1;
+    meta.currentTradingPeriod.regular = { start: OPEN / 1000, end: CLOSE / 1000 };
+    return new Response(JSON.stringify(chart));
+  }) as typeof fetch);
+  return () => {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+    for (const [index, name] of ['ALPACA_API_KEY', 'ALPACA_SECRET_KEY'].entries()) {
+      if (originalKeys[index] === undefined) delete process.env[name];
+      else process.env[name] = originalKeys[index];
+    }
+  };
+};
+
+test('no interval is stored at or after an early close, before or after SIP settles it', async () => {
+  for (const { minutesAfterClose, isSettled } of [
+    { minutesAfterClose: 2, isSettled: false },
+    { minutesAfterClose: 60, isSettled: true },
+  ]) {
+    const now = CLOSE + minutesAfterClose * MINUTE;
+    const restore = stubProviders(now, true);
+    try {
+      for (const interval of INTRADAY_INTERVALS) {
+        const label = `${interval}, ${minutesAfterClose} minutes after the close`;
+        const { candles, degraded } = await fetchStockCandlesForPersistence(
+          'AAPL',
+          interval,
+          OPEN - 12 * INTERVAL_MS['1h'],
+          now,
+          500,
+          1_000,
+        );
+        assert.equal(degraded, false, label);
+        assert.ok(candles.length > 0, label);
+        assert.ok(
+          candles.every(({ time }) => time < CLOSE),
+          label,
+        );
+        if (!isSettled) continue;
+        assert.ok(
+          candles.every(({ sourceProvider }) => sourceProvider === 'alpaca_sip'),
+          label,
+        );
+        // The last half hour, which Yahoo's hourly chart has no row for.
+        if (interval === '1h') assert.equal(candles.at(-1)!.time, CLOSE - 30 * MINUTE);
+      }
+    } finally {
+      restore();
+    }
+  }
+});
+
+test('4h to 12h bars built from Yahoo hourly rows hold no price from after an early close', async () => {
+  const [first, second, third] = rowsOf(chartOf('AAPL 60m around the short day')).filter(
+    ([time]) => time >= OPEN && time < CLOSE,
+  );
+  const fold = (time: string, rows: readonly Row[]): Row => [
+    Date.parse(time),
+    rows[0]![1],
+    Math.max(...rows.map((row) => row[2])),
+    Math.min(...rows.map((row) => row[3])),
+    rows.at(-1)![4],
+    rows.reduce((sum, row) => sum + row[5], 0),
+  ];
+  const expected = {
+    '4h': [fold('2026-11-27T12:00:00Z', [first!, second!]), fold('2026-11-27T16:00:00Z', [third!])],
+    '8h': [fold('2026-11-27T08:00:00Z', [first!, second!]), fold('2026-11-27T16:00:00Z', [third!])],
+    '12h': [fold('2026-11-27T12:00:00Z', [first!, second!, third!])],
+  };
+  const restore = stubProviders(Date.parse('2026-12-02T18:00:00Z'), false);
+  try {
+    for (const interval of ['4h', '8h', '12h'] as const) {
+      const { candles } = await fetchStockCandlesWithProvider(
+        'AAPL',
+        interval,
+        Date.parse('2026-11-27T05:00:00Z'),
+        Date.parse('2026-11-28T04:59:59Z'),
+        500,
+        1_000,
+      );
+      assert.deepEqual(toRows(candles), expected[interval], interval);
+    }
+  } finally {
+    restore();
+  }
+});

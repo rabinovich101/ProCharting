@@ -131,6 +131,7 @@ const yahooExtendedPayload = (
       result: [
         {
           meta: {
+            instrumentType: 'EQUITY',
             exchangeTimezoneName: options.exchangeTimezoneName ?? 'America/New_York',
             regularMarketTime: toEpochSeconds(day.regularClose - 24 * HOUR),
             currentTradingPeriod: {

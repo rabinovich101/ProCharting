@@ -1,0 +1,110 @@
+-- OWNER-RUN, POST-DEPLOY. Takes the bars out that Yahoo left at the 13:00 close of New York's short
+-- days in the regular intraday series of stocks, and keeps every one in
+-- public.market_candles_quarantine.
+--
+-- Run it only after market-data and data-quality run a release with `omitYahooEarlyCloseRows`
+-- (services/market-data/src/upstream/stocks.ts). Under the release before it, the next read of such a
+-- day stores the bar again.
+--
+-- What happened: Yahoo ends every intraday chart of a short day with a row keyed at the close, the
+-- closing auction or the first bar of the post-market. SIP has no regular bar at that time, so nothing
+-- replaced it. TradingView shows none.
+--
+-- What it does, in one transaction: finds the bars from the close to the end of each short day below,
+-- checks against the stored SIP bars that each of those days was short, and with `apply` moves them to
+-- the quarantine table. The candle triggers queue the scanner rows. Extended hours, indices, futures
+-- and listings outside the US are not read.
+--
+-- Run it outside US market hours: the candle table is on a slow disk. Add a day to `short_days` when
+-- it has to cover another one.
+--
+-- 1. Dry run (prints the counts, changes nothing):
+--      ssh procharts 'docker exec -i supabase-db psql -U postgres -d postgres -q' < docs/runbooks/2026-12-23-early-close-bars-quarantine.sql
+-- 2. Apply:
+--      ssh procharts 'docker exec -i supabase-db psql -U postgres -d postgres -q -v apply=1' < docs/runbooks/2026-12-23-early-close-bars-quarantine.sql
+-- A second run finds nothing.
+-- 3. Undo:
+--      insert into public.market_candles (venue, symbol, interval, time, open, high, low, close, volume, ingested_at, source_provider)
+--      select venue, symbol, interval, time, open, high, low, close, volume, ingested_at, split_part(quarantine_reason, 'source ', 2)
+--        from public.market_candles_quarantine where quarantine_reason like 'after an early close, source %'
+--      on conflict do nothing;
+\set ON_ERROR_STOP on
+begin;
+set local statement_timeout = '120s';
+set local lock_timeout = '3s';
+
+-- NYSE's 13:00 closes since the first SIP bars (2020-07-27).
+create temporary table short_days on commit drop as
+select day,
+       (extract(epoch from (day + time '09:30') at time zone 'America/New_York') * 1000)::bigint as open_time,
+       (extract(epoch from (day + time '13:00') at time zone 'America/New_York') * 1000)::bigint as close_time,
+       (extract(epoch from (day + time '24:00') at time zone 'America/New_York') * 1000)::bigint as end_time
+  from unnest(array['2020-11-27', '2020-12-24', '2021-11-26', '2022-11-25', '2023-07-03',
+                    '2023-11-24', '2024-07-03', '2024-11-29', '2024-12-24', '2025-07-03',
+                    '2025-11-28', '2025-12-24', '2026-11-27', '2026-12-24']::date[]) as day;
+
+-- One range of market_candles_venue_interval_time_idx per day and interval. Only US tickers: a listing
+-- elsewhere trades on (005935.KS, whose Friday starts on New York's Thursday evening).
+create temporary table late_bars on commit drop as
+select short_days.day, bar.*
+  from short_days
+ cross join unnest(array['1m', '5m', '15m', '30m', '1h', '4h', '8h', '12h']) as series (interval)
+ cross join lateral (
+   select symbol, interval, time, source_provider
+     from public.market_candles
+    where venue = 'stocks' and interval = series.interval
+      and time >= short_days.close_time and time < short_days.end_time
+      and symbol ~ '^[A-Z]{1,5}(\.[A-Z])?$'
+ ) as bar;
+
+-- guard:begin
+do $$
+declare
+  unproven text;
+begin
+  -- Alpaca's calendar binds SIP's bars to the session. On a short day they end before 13:00.
+  select string_agg(day::text, ', ' order by day) into unproven
+    from short_days
+   where day in (select day from late_bars)
+     and (day in (select day from late_bars where source_provider not in ('yahoo', 'legacy'))
+          or not exists (select 1 from public.market_candles
+                          where venue = 'stocks' and interval in ('5m', '30m', '1h', '4h')
+                            and time >= open_time and time < close_time
+                            and source_provider = 'alpaca_sip'));
+  if unproven is not null then
+    raise exception 'The stored SIP bars do not show an early close on %', unproven;
+  end if;
+end $$;
+-- guard:end
+
+select 'found' as step, day, interval, source_provider, count(*) as bars,
+       to_char(to_timestamp(min(time) / 1000) at time zone 'America/New_York', 'HH24:MI') as first_bar,
+       to_char(to_timestamp(max(time) / 1000) at time zone 'America/New_York', 'HH24:MI') as last_bar
+  from late_bars group by day, interval, source_provider order by day, interval, source_provider;
+select 'found in all' as step, count(*) as bars, count(distinct symbol) as stocks from late_bars;
+
+\if :{?apply}
+with removed as (
+  delete from public.market_candles as candle
+   using late_bars as late
+   where candle.venue = 'stocks' and candle.symbol = late.symbol
+     and candle.interval = late.interval and candle.time = late.time
+     and candle.source_provider = late.source_provider
+  returning candle.*
+), kept as (
+  insert into public.market_candles_quarantine as kept
+    (venue, symbol, interval, time, open, high, low, close, volume, ingested_at, quarantine_reason)
+  select venue, symbol, interval, time, open, high, low, close, volume, ingested_at,
+         'after an early close, source ' || source_provider
+    from removed
+  on conflict (venue, symbol, interval, time) do update set
+    open = excluded.open, high = excluded.high, low = excluded.low, close = excluded.close,
+    volume = excluded.volume, ingested_at = excluded.ingested_at,
+    quarantine_reason = excluded.quarantine_reason, quarantined_at = now(), repaired_at = null
+  returning 1
+)
+select 'moved' as step, (select count(*) from removed) as removed, count(*) as kept from kept;
+commit;
+\else
+rollback;
+\endif
