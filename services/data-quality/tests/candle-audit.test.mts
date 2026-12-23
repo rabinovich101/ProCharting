@@ -7,6 +7,7 @@ import {
   type CandleAuditIo,
   type CandleAuditJob,
 } from '../src/candle-audit.ts';
+import { endsHistoryPriority } from '../src/db.ts';
 import { readBasisSample } from '../src/stored-basis.ts';
 import { INTERVALS, INTERVAL_MS } from '../../market-data/src/intervals.ts';
 import { VENUES, type Candle, type SourcedCandle } from '../../market-data/src/types.ts';
@@ -289,6 +290,32 @@ test('a fully covered empty historical window verifies absence without creating 
   assert.equal(result.nextCursor, planCandleAuditWindow(historical, now).nextCursor);
   assert.equal(state().writes, 0);
   assert.equal(state().reads, 1);
+});
+
+test('a window whose sessions all wait for their daily bar is not taken for an empty one', async () => {
+  const walk = {
+    ...job,
+    interval: '1h' as const,
+    mode: 'history' as const,
+    cursor: now - 30 * day,
+  };
+  const { io, state } = harness([], [], walk);
+  const { fetch } = io;
+  // SIP serves the session, on a refused price, and neither Yahoo nor the lake has its day.
+  const sipDay = candle(settledSession - 42 * day);
+  io.fetch = async (...request) => ({
+    ...(await fetch(...request)),
+    contested: { sessions: [{ sipDay, candles: [sipDay] }], days: [], isYahooRead: true },
+  });
+  const lake = { query: async () => ({ rows: [], rowCount: 0 }) } as unknown as Db;
+  const result = await auditCandleSeries(lake, walk, { now, timeoutMs: 1000 }, io);
+  assert.equal(result.details.reason, 'sessions-without-day');
+  assert.equal(result.details.providerEmpty, false);
+  assert.equal(result.details.sessionsWithoutDay, 1);
+  // The walk goes on and keeps its priority: this is not the end of the series.
+  assert.equal(result.nextCursor, planCandleAuditWindow(walk, now).nextCursor);
+  assert.equal(endsHistoryPriority(walk, result), false);
+  assert.equal(state().writes, 0);
 });
 
 test('an empty daily history window marks the candle the window above vouched for', async () => {

@@ -367,6 +367,67 @@ as `stored_basis_unrepaired` and degrades the `quality-stored-basis` health chec
   a step on 2020-07-27 where Yahoo has not applied a split (EMBJ, CAN); stocks Yahoo and SIP both
   stopped serving are never flagged.
 
+## Intraday bars on the price of their days
+
+Alpaca adjusts intraday bars by the same split and spin-off records as the daily ones, wrong ones included.
+The fetch sets the bars of a session aside whose daily price is refused or not proven, and every writer puts
+them on the price of the lake's daily bar (`services/market-data/src/intraday-level.ts`). The auditor finds
+stored bars that are off their days and audits those stretches again
+(`services/data-quality/src/intraday-level.ts`): after an audit has moved the days, for charted stocks, and in
+a pass that takes one stock every 5 minutes.
+
+- **Run:** `rtk proxy node --experimental-strip-types --test services/market-data/tests/intraday-level.test.mts services/market-data/tests/backfill.test.mts services/data-quality/tests/intraday-level.test.mts`.
+  - The fetch and the level, on prices the providers served on 2026-12-22 and 23: FGL, ENVX and ITUB (SIP
+    refused) in six intervals, SKYD (not proven; its days right, and as SIP's), CAN and an ordinary 1:20 (a
+    real split asks the lake nothing), the evening before a split and its morning, a stock Yahoo does not hold
+    in both orders of a split and with a smaller step, a missing day, a day without a trade, Yahoo refusing and
+    Yahoo hanging (SIP's bars must survive both), SIP's days unreadable, one pair of daily requests in ten
+    minutes, a live read, extended hours.
+  - The windows of the pass, its issue, and the worker with a fake database: repaired, still off, a window
+    that changes nothing, a stock that fails.
+  - With `DATA_QUALITY_CANDLE_TEST_DATABASE_URL`, `candle-audit-postgres.test.mts` stores SKYD's four series
+    as Alpaca serves them, repairs them, and walks, charts and audits them again with Yahoo down; moves a
+    1:50 split with the bars first and with the days first; quarantines the bars it leaves behind, after a 2:1
+    split on a wide day too; and checks what counts as off (extended `8h` and `12h` bars, which start at 04:00)
+    and what does not (a day without a trade, a far closing auction, Yahoo's and `legacy` bars).
+  - `services/market-data/tests/daily-history-stub.mts` answers the daily requests of a test about
+    something else with no days.
+- **Local end to end** (as in "Stored-basis probe" above, with bars):
+  1. Seed the stocks' `1d`, `1w`, `1M` and intraday rows from production, source included, and their
+     `data_quality_jobs`. For SKYD run `docs/runbooks/2026-12-23-skyd-bflr-price-restore.sql` with `-v apply=1`
+     on the copy (it needs BFLR's rows too). On rows from before the restore the days and the bars are both
+     24% low, and a test passes without testing anything.
+  2. The stand-in also serves `1Min`, `5Min`, `15Min` and `30Min` bars, by `start`, `end`, `limit` and `sort`.
+     `1h` to `12h` are built from `30Min`: where no `30m` rows are stored, serve the hourly rows as `30Min` bars
+     at the same time, and the `4h` ones half an hour after their key (the first at the open). Serve bars from
+     before a split on the price after it, as Alpaca does.
+  3. Production stores no intraday bars of FGL, ENVX and ITUB. Derive theirs from the days: SIP's bars carry
+     the factor of its daily bar (checked against Alpaca on 2026-12-23 for all three).
+  4. The worker as above with all intervals, `DATA_QUALITY_INTRADAY_LEVEL_MS=1000` (a turn, one stock of the
+     pass) and `DATA_QUALITY_INTRADAY_LEVEL_SPACING_MS=50`. It logs `intraday_level` per stock.
+  5. The chart: `services/market-data` on the same database with the same preload, and a throwaway spec that signs
+     in, opens `/?symbol=STOCK:FGL`, switches to `1h`, zooms out past the event and reads the `/api/stocks`
+     responses and `data-price-scale-max`.
+  - Measured 2026-12-23. The worker brought all 21 series of AAOG, AAOX, ABTS and SKYD onto their days in 50
+    seconds, and WDC's `4h` bars after each part of its days; the build of #834 left SKYD at 7.07 beside a day of 9.27 after
+    109 audits. FGL's hourly chart read up to 56 before and 5.6 after, and the last bars of the days around each
+    event equal the day's close to the closing auction for all four stocks.
+- **Replays.** A rule that holds prices back can keep wrong ones, so replay real splits as well: put the lake
+  back to the day of each split Yahoo lists for the stocks with intraday bars, on time and with a late Yahoo,
+  and compare with the build before. Include stocks Yahoo holds no history of: they caught two wrong versions
+  of the rule (one took a spin-off SIP invents on a warrant, one held real splits back until the days moved).
+- **Production, after deploy** (read-only):
+  1. `select cursor, locked_until from public.data_quality_leases where name = 'intraday-level'`: the cursor moves
+     through the alphabet, one stock every 5 minutes, and goes on after the 08:00 reboot.
+  2. The worker log's `intraday_level` lines: `found` per series, `repairedWindows`, `unrepaired` and `remaining`
+     empty. To have a stock compared at once, open its chart.
+     Do not run the comparison over many stocks by hand in market hours: it reads from a slow disk.
+  3. SKYD, after its restore script has run: the last `1h` bar of 2026-10-13 closes at 9.27 beside the day.
+  4. `select symbol, details from public.data_quality_issues where kind = 'intraday_level_mismatch' and status =
+     'open'`: none for more than two days without an open `stored_basis_*` issue of the same stock.
+- **Expected to remain:** LMT's and VSH's `legacy` bars, 10 to 14% below their days in the oldest years; Yahoo
+  bars beside Alpaca's repeated prices after a stock has left its exchange (AATC, TAIT).
+
 ## Nightly daily sweep and scanner freshness
 
 The `Maintain Daily Market Data` workflow is the only writer of the settled daily bar for stocks

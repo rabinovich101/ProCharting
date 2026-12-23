@@ -479,6 +479,85 @@ test('tail-only maintenance seeds a new series with one bounded 500-bar window',
   assert.deepEqual(requests, [{ start: to - 500 * DAY_MS, end: to }]);
 });
 
+test('a contested intraday session is stored on the price of its daily bar', async () => {
+  // SKYD's hour of 2026-10-13: Alpaca serves 7.07 and the lake's day closed at 9.27.
+  const time = Date.UTC(2026, 9, 13, 19, 30);
+  const day = (close: number) => ({
+    time: Date.UTC(2026, 9, 13, 13, 30),
+    open: close,
+    high: close,
+    low: close,
+    close,
+    volume: 1_000,
+    sourceProvider: 'alpaca_sip' as const,
+  });
+  const written: number[] = [];
+  const dependencies = {
+    getIngestionState: async () => ({
+      oldestTime: null,
+      newestTime: null,
+      tailCursor: null,
+      tailProvider: null,
+      tailContiguous: true,
+      unavailableUntil: null,
+    }),
+    getStockProviderMode: () => 'alpaca' as const,
+    fetchStockCandlesForPersistence: async (
+      _symbol: string,
+      _interval: string,
+      start: number,
+      end: number,
+    ) => ({
+      candles: [],
+      provider: 'alpaca' as const,
+      providers: ['alpaca' as const],
+      coverageStart: start,
+      coverageEnd: end,
+      degraded: false,
+      contested: {
+        sessions: [{ sipDay: day(7.07), candles: [{ ...day(7.07), time }] }],
+        days: [
+          { ...day(7.07), isUnproven: true as const, isDisputed: true as const, yahooClose: 9.27 },
+        ],
+        isYahooRead: true,
+      },
+    }),
+    upsertCandles: async (
+      _db: unknown,
+      _venue: string,
+      _symbol: string,
+      _interval: string,
+      rows,
+    ) => {
+      written.push(...rows.map(({ close }) => close));
+      return rows.length;
+    },
+    updateIngestionState: async () => true,
+    updateTailCursor: async () => {},
+    now: () => time + 2 * DAY_MS,
+    sleep: async () => {},
+  } satisfies BackfillDependencyOverrides;
+  await backfillSeries(
+    { query: async () => ({ rows: [day(9.27)] }) } as unknown as Parameters<
+      typeof backfillSeries
+    >[0],
+    {
+      venue: 'stocks',
+      symbols: ['SKYD'],
+      intervals: ['1h'],
+      from: 0,
+      to: time + DAY_MS,
+      sleepMs: 0,
+      maxWindows: 1,
+      tailOnly: true,
+    },
+    'SKYD',
+    '1h',
+    dependencies,
+  );
+  assert.deepEqual(written, [9.27]);
+});
+
 test("backfill records Yahoo's first trade date after the candles of the response that carried it", async () => {
   const to = Date.UTC(2026, 7, 23, 12);
   const firstTradeTime = Date.UTC(1980, 11, 12, 14, 30);

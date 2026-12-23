@@ -23,6 +23,14 @@ import {
   prioritizeActiveSeries,
 } from './db.ts';
 import { syncGitHubIssues } from './github-issues.ts';
+import {
+  buildIntradayLevelIssue,
+  findOffLevelSeries,
+  intradayLevelIssueKey,
+  planLevelWindows,
+  selectNextIntradayStock,
+  type OffLevelSeries,
+} from './intraday-level.ts';
 import { auditLakeConsistency, type SipDailySession } from './lake-consistency.ts';
 import { errorCategory, errorCode, errorMessage, logQualityEvent } from './logger.ts';
 import { sendQualityNotifications } from './notifications.ts';
@@ -94,6 +102,21 @@ export const carryMarkableFirstTime = (job: AuditJob, outcome: AuditOutcome): vo
   }
 };
 
+/** The outcome of an audit that threw. */
+const failedAudit = (error: unknown, cursor: number | null): AuditOutcome => ({
+  status: 'unresolved',
+  checked: 0,
+  missing: 0,
+  changed: 0,
+  remaining: 0,
+  nextCursor: cursor,
+  details: {
+    reason: 'audit_failed',
+    errorCategory: errorCategory(error),
+    ...(errorCode(error) ? { errorCode: errorCode(error) } : {}),
+  },
+});
+
 /** How long one lake consistency pass may hold its lease before another worker may retry it. */
 const CONSISTENCY_TURN_MS = 3_600_000;
 
@@ -113,6 +136,24 @@ const FETCH_WINDOW_PRUNE_LIMIT = 50_000;
  * symbol can bring dozens of sessions in one batch.
  */
 const SIP_REVERIFY_SPACING_MS = 5_000;
+
+/**
+ * Tries of one window of the intraday level check. An audit steps back when another writer moves its
+ * series meanwhile, and a chart stores the running bar of the same one every ten seconds.
+ */
+const LEVEL_WINDOW_ATTEMPTS = 3;
+
+/** How soon a stock that stays charted has its intraday bars compared with its days again. */
+const CHARTED_LEVEL_MS = 3_600_000;
+
+/**
+ * The same after a check that found bars off and repaired none. The days are the ones left behind, and
+ * asking about up to a hundred windows every hour does not move them.
+ */
+const FRUITLESS_LEVEL_MS = 24 * 3_600_000;
+
+/** Rows one daily audit changes when a stock's days move; an ordinary one restates the newest few. */
+const MOVED_DAYS = 10;
 
 /**
  * How soon a charted stock is probed again after a dispute or a failed probe. Most disputes are
@@ -221,6 +262,9 @@ export class QualityWorker {
         await recordMaintenance(this.db, 'lake-consistency', this.config.consistencyAuditMs);
         return true;
       }),
+    );
+    this.startMaintenance('intraday-level', this.config.intradayLevelMs, () =>
+      this.levelNextStocks(),
     );
     if (this.config.basisProbeEnabled) {
       this.startMaintenance('stored-basis', this.config.basisProbeSpacingMs, () =>
@@ -342,19 +386,7 @@ export class QualityWorker {
       });
     } catch (error) {
       if (this.controller.signal.aborted) return;
-      outcome = {
-        status: 'unresolved',
-        checked: 0,
-        missing: 0,
-        changed: 0,
-        remaining: 0,
-        nextCursor: job.cursor,
-        details: {
-          reason: 'audit_failed',
-          errorCategory: errorCategory(error),
-          ...(errorCode(error) ? { errorCode: errorCode(error) } : {}),
-        },
-      };
+      outcome = failedAudit(error, job.cursor);
     }
     carryMarkableFirstTime(job, outcome);
     const saved = await completeAuditJob(
@@ -364,6 +396,9 @@ export class QualityWorker {
       auditDelayMs(job, outcome, this.config),
     );
     if (!saved) return logQualityEvent('warn', 'lease_lost', { series: auditJobKey(job) });
+    if (job.venue === 'stocks' && job.interval === '1d' && outcome.changed >= MOVED_DAYS) {
+      this.movedStocks.add(job.symbol);
+    }
     const details = {
       ...outcome.details,
       checked: outcome.checked,
@@ -501,6 +536,121 @@ export class QualityWorker {
         errorCode: errorCode(error),
       });
     }
+  }
+
+  /** Stocks whose days an audit has moved since the last turn of the check below. */
+  private readonly movedStocks = new Set<string>();
+
+  /** When a stock is due for it again because it is charted (epoch ms). A restart empties both. */
+  private readonly levelDueAt = new Map<string, number>();
+
+  /**
+   * One turn of the check of stored intraday bars against their days (intraday-level.ts): the stocks
+   * whose days have just moved, the charted ones, and the next one of a pass over all of them.
+   */
+  private async levelNextStocks(): Promise<void> {
+    const now = Date.now();
+    const charted = (await selectChartedStocks(this.db)).filter(
+      (symbol) => now >= (this.levelDueAt.get(symbol) ?? 0),
+    );
+    const next = await selectNextIntradayStock(
+      this.db,
+      await selectMaintenanceCursor(this.db, 'intraday-level'),
+    );
+    const symbols = new Set([...this.movedStocks, ...charted, ...(next === null ? [] : [next])]);
+    this.movedStocks.clear();
+    for (const symbol of symbols) {
+      this.levelDueAt.set(symbol, now + CHARTED_LEVEL_MS);
+      try {
+        const isFruitless = await this.settleIntradayLevel(symbol);
+        if (isFruitless) this.levelDueAt.set(symbol, now + FRUITLESS_LEVEL_MS);
+      } catch (error) {
+        this.logLevelFailure(symbol, error);
+      }
+    }
+    // Saved after the stock, so one that a restart cut short is taken again.
+    await saveMaintenanceCursor(this.db, 'intraday-level', next);
+  }
+
+  /** The pass comes back to what failed; it must not hold up the rest. */
+  private logLevelFailure(series: string, error: unknown): void {
+    this.controller.signal.throwIfAborted();
+    logQualityEvent('warn', 'intraday_level_failed', {
+      series,
+      errorCategory: errorCategory(error),
+      errorCode: errorCode(error),
+      errorMessage: errorMessage(error),
+    });
+  }
+
+  private async auditLevelWindow(
+    { venue, symbol, interval }: OffLevelSeries,
+    window: { start: number; end: number },
+  ): Promise<AuditOutcome> {
+    const { signal } = this.controller;
+    for (let attempt = 1; ; attempt += 1) {
+      const outcome: AuditOutcome = await this.audits
+        .candles(
+          this.db,
+          { venue, symbol, interval, mode: 'history', cursor: null },
+          { now: Date.now(), timeoutMs: this.config.fetchTimeoutMs, signal, window },
+        )
+        .catch((error: unknown) => {
+          signal.throwIfAborted();
+          return failedAudit(error, null);
+        });
+      await delay(this.config.intradayLevelSpacingMs, undefined, { signal });
+      const isOvertaken = outcome.details.reason === 'concurrent-change';
+      if (!isOvertaken || attempt === LEVEL_WINDOW_ATTEMPTS) return outcome;
+    }
+  }
+
+  /**
+   * Audits a stock's off stretches again and reports the ones that stay off. Returns whether it found
+   * some and repaired none.
+   */
+  private async settleIntradayLevel(symbol: string): Promise<boolean> {
+    const findOff = (): Promise<OffLevelSeries[]> =>
+      findOffLevelSeries(this.db, symbol, ({ venue, interval }, error) =>
+        this.logLevelFailure(`${venue}:${symbol}:${interval}`, error),
+      );
+    const found = await findOff();
+    let repairedWindows = 0;
+    /** Windows that changed nothing, by outcome. */
+    const unrepaired: Record<string, number> = {};
+    for (const series of found) {
+      for (const window of planLevelWindows(series, Date.now())) {
+        const { status, changed, details } = await this.auditLevelWindow(series, window);
+        // One row no provider serves right leaves a window unresolved whose other bars were repaired.
+        if (status === 'repaired' || changed > 0) {
+          repairedWindows += 1;
+          continue;
+        }
+        const reason = typeof details.reason === 'string' ? `:${details.reason}` : '';
+        const outcome = `${series.venue}:${series.interval}:${status}${reason}`;
+        unrepaired[outcome] = (unrepaired[outcome] ?? 0) + 1;
+        // Beside a stretch that is right already an older one can still be off. Without an answer the
+        // older ones get none either.
+        if (status !== 'healthy') break;
+      }
+    }
+    const remaining = found.length > 0 ? await findOff() : [];
+    if (remaining.length > 0) {
+      await saveQualityIssue(this.db, 'candles', buildIntradayLevelIssue(symbol, remaining));
+    } else {
+      await resolveQualityIssues(this.db, [intradayLevelIssueKey(symbol)]);
+    }
+    if (found.length === 0) return false;
+    const describe = (series: typeof found): string[] =>
+      series.map(({ venue, interval, offTimes }) => `${venue}:${interval}:${offTimes.length}`);
+    logQualityEvent(remaining.length > 0 ? 'warn' : 'info', 'intraday_level', {
+      symbol,
+      found: describe(found),
+      repairedWindows,
+      unrepaired,
+      remaining: describe(remaining),
+    });
+    return repairedWindows === 0;
   }
 
   /**

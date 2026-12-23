@@ -27,6 +27,7 @@ import {
   YAHOO_MAX_REQUEST_SPAN_MS,
   yahooDotSuffixAlternative,
 } from '../src/upstream/stocks.ts';
+import { withoutDailyHistory } from './daily-history-stub.mts';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -522,7 +523,7 @@ for (const interval of ['1d', '1m', '1h', '4h'] as const) {
     process.env.ALPACA_API_KEY = 'test-key';
     process.env.ALPACA_SECRET_KEY = 'test-secret';
 
-    globalThis.fetch = (async (input) => {
+    globalThis.fetch = withoutDailyHistory((async (input) => {
       const url = new URL(String(input));
       if (url.hostname === 'api.alpaca.markets') {
         return new Response(
@@ -560,7 +561,7 @@ for (const interval of ['1d', '1m', '1h', '4h'] as const) {
           next_page_token: null,
         }),
       );
-    }) as typeof fetch;
+    }) as typeof fetch);
 
     try {
       const result = await fetchStockCandlesForPersistence(
@@ -710,7 +711,7 @@ test('live hybrid results mark either attempted provider-leg rejection as degrad
   process.env.ALPACA_SECRET_KEY = 'test-secret';
   Date.now = () => now;
 
-  globalThis.fetch = (async (input) => {
+  globalThis.fetch = withoutDailyHistory((async (input) => {
     const hostname = new URL(String(input)).hostname;
     if (hostname === 'query2.finance.yahoo.com') {
       return rejectedProvider === 'yahoo'
@@ -745,7 +746,7 @@ test('live hybrid results mark either attempted provider-leg rejection as degrad
       }),
       { status: 200 },
     );
-  }) as typeof fetch;
+  }) as typeof fetch);
 
   const fetchLiveHybrid = () =>
     fetchStockCandlesForPersistence('UI', '1m', settledTime, now, 10, 1_000);
@@ -1043,7 +1044,7 @@ test('Alpaca inclusive key ranges keep the one-minute candle immediately before 
     v: 10,
   }));
   let requestedSourceEnd = 0;
-  globalThis.fetch = (async (input) => {
+  globalThis.fetch = withoutDailyHistory((async (input) => {
     const url = new URL(String(input));
     if (url.hostname === 'api.alpaca.markets') {
       return new Response(JSON.stringify([{ date: '2026-08-21', open: '09:30', close: '16:00' }]), {
@@ -1061,7 +1062,7 @@ test('Alpaca inclusive key ranges keep the one-minute candle immediately before 
       );
     }
     throw new Error('Yahoo should not be called for a settled SIP range.');
-  }) as typeof fetch;
+  }) as typeof fetch);
 
   try {
     const result = await fetchStockCandlesWithProvider('UI', '1m', open, end, 100, 1_000);
@@ -1294,7 +1295,7 @@ test('Alpaca SIP excludes extended hours and builds 09:30-anchored hourly candle
   const extendedBars = [alpacaBar(open - 30 * 60 * 1000, 10_000), alpacaBar(close, 20_000)];
   const yahooHourlyTimes = Array.from({ length: 7 }, (_, index) => open + index * 60 * 60 * 1000);
 
-  globalThis.fetch = (async (input, init) => {
+  globalThis.fetch = withoutDailyHistory((async (input, init) => {
     const url = String(input);
     requestedUrls.push(url);
     const hostname = new URL(url).hostname;
@@ -1319,7 +1320,7 @@ test('Alpaca SIP excludes extended hours and builds 09:30-anchored hourly candle
       ),
       { status: 200 },
     );
-  }) as typeof fetch;
+  }) as typeof fetch);
 
   try {
     for (const directInterval of ['1m', '5m', '15m', '30m'] as const) {
@@ -1441,7 +1442,7 @@ test('historical 4h key cutoffs fetch the complete canonical SIP bucket', async 
     c: 101 + index,
     v: 10,
   }));
-  globalThis.fetch = (async (input) => {
+  globalThis.fetch = withoutDailyHistory((async (input) => {
     const url = new URL(String(input));
     if (url.hostname === 'api.alpaca.markets') {
       return new Response(JSON.stringify([{ date: '2026-08-21', open: '09:30', close: '16:00' }]), {
@@ -1459,7 +1460,7 @@ test('historical 4h key cutoffs fetch the complete canonical SIP bucket', async 
       );
     }
     throw new Error('Yahoo should not be called for a settled SIP range.');
-  }) as typeof fetch;
+  }) as typeof fetch);
 
   try {
     const headEnd = Date.parse('2026-08-21T16:00:00Z') - 1;
@@ -1808,7 +1809,7 @@ test('Alpaca coverage distinguishes capped pages from exhausted pages', async ()
   });
   let cappedMode = true;
   let dataCalls = 0;
-  globalThis.fetch = (async (input) => {
+  globalThis.fetch = withoutDailyHistory((async (input) => {
     const hostname = new URL(String(input)).hostname;
     if (hostname === 'api.alpaca.markets') {
       return new Response(JSON.stringify([{ date: '2026-08-07', open: '09:30', close: '16:00' }]), {
@@ -1822,7 +1823,7 @@ test('Alpaca coverage distinguishes capped pages from exhausted pages', async ()
         : { bars: [bar(1)], next_page_token: null }
       : { bars: [bar(2), bar(1)], next_page_token: null };
     return new Response(JSON.stringify(payload), { status: 200 });
-  }) as typeof fetch;
+  }) as typeof fetch);
 
   try {
     const capped = await fetchStockCandlesWithProvider('AAPL', '1m', start, end, 2, 100);
@@ -1866,14 +1867,14 @@ test('Alpaca coverage excludes bars discarded after multi-page overshoot', async
     { bars: [bar(2), bar(1)], next_page_token: null },
   ];
   let calls = 0;
-  globalThis.fetch = (async (input) => {
+  globalThis.fetch = withoutDailyHistory((async (input) => {
     if (new URL(String(input)).hostname === 'api.alpaca.markets') {
       return new Response(JSON.stringify([{ date: '2026-08-07', open: '09:30', close: '16:00' }]), {
         status: 200,
       });
     }
     return new Response(JSON.stringify(pages[calls++]!), { status: 200 });
-  }) as typeof fetch;
+  }) as typeof fetch);
 
   try {
     const result = await fetchStockCandlesWithProvider('AAPL', '1m', start, end, 3, 100);
@@ -1898,7 +1899,7 @@ test('fetchStockCandles retries when a Yahoo response body disconnects', async (
   let attempts = 0;
   const start = 1_700_000_000_000;
   const end = start + DAY;
-  globalThis.fetch = (async () => {
+  globalThis.fetch = withoutDailyHistory((async () => {
     attempts += 1;
     if (attempts === 1) {
       return {
@@ -1911,7 +1912,7 @@ test('fetchStockCandles retries when a Yahoo response body disconnects', async (
       } as Response;
     }
     return new Response(JSON.stringify(yahooPayload([start / 1000], [100])), { status: 200 });
-  }) as typeof fetch;
+  }) as typeof fetch);
 
   try {
     const candles = await fetchStockCandles('^GSPC', '1d', start, end, 10_000, 100);
@@ -1930,7 +1931,7 @@ test('caller abort stops the active provider without retrying or falling back', 
   process.env.ALPACA_SECRET_KEY = 'test-secret';
   const requestedHosts: string[] = [];
 
-  globalThis.fetch = ((input, init) => {
+  globalThis.fetch = withoutDailyHistory(((input, init) => {
     requestedHosts.push(new URL(String(input)).hostname);
     const signal = init?.signal;
     return new Promise<Response>((_resolve, reject) => {
@@ -1942,7 +1943,7 @@ test('caller abort stops the active provider without retrying or falling back', 
       if (signal.aborted) rejectAbort();
       else signal.addEventListener('abort', rejectAbort, { once: true });
     });
-  }) as typeof fetch;
+  }) as typeof fetch);
 
   try {
     const controller = new AbortController();

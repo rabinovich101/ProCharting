@@ -24293,8 +24293,8 @@ rewrites prices, stop it from skipping stocks, and restore FGL's correct prices.
   rows from before Yahoo's first day.
 - [ ] Yahoo's rows before 2020-07-27 keep the old basis where Yahoo has not applied a split: the chart
   steps there (EMBJ 4x, CAN 25x, CAPS 30x on 2025-03-06). No provider serves the right rows.
-- [ ] Intraday bars carry Alpaca's factor too. About 240 stocks have intraday series; none of the
-  stocks found wrong does.
+- [x] (Done: "Intraday bars on the price of their days" below.) Intraday bars carry Alpaca's factor too.
+  About 240 stocks have intraday series; none of the stocks found wrong does.
 
 # Weeks and months a split left behind (2026-12-22)
 
@@ -24442,8 +24442,8 @@ SKYD and BFLR.
     stocks fail on the live version's code.
 
 ## Open items
-- [ ] Intraday bars carry Alpaca's factor and nothing checks them: SKYD's hourly and minute bars from
-  before 2026-10-14 are 24% too low.
+- [x] (Done: the next entry.) Intraday bars carry Alpaca's factor and nothing checks them: SKYD's hourly
+  and minute bars from before 2026-10-14 are 24% too low.
 - [ ] METC is stored at Alpaca's prices, 25% below TradingView's before 2023-06-22: the same disagreement
   as SKYD's. AMC (2022-08-22) is not checked against TradingView.
 - [ ] A real spin-off only Alpaca knows (APTV's kind, about 1 in 15 of such events since 2020) keeps the
@@ -24476,3 +24476,83 @@ SKYD and BFLR.
 - Repository lint stops at the unmatched observability source path. Focused lint found
   the same unused `SessionVolumeProfile` import as the base revision. The production
   review used existing monitoring data and changed no server settings.
+
+# Intraday bars on the price of their days (2026-12-23)
+
+## Ask
+Make a stock's intraday bars (`1m` to `12h`) end on the same price level as its daily bars, stored ones
+included, and let a real split still move them at once. Later: do all of it without the owner, the merge
+and the repair in production included.
+
+## Findings
+- **The wrong factor is the same in both.** Alpaca's own answers for FGL, ENVX, ITUB and SKYD: the first
+  half-hour bar opens at the day's open to the last digit, false factor included. So the verdict on the day
+  holds for its bars, and Yahoo need not be asked for intraday history.
+- **The stored day cannot decide alone.** The idea to scale by "stored day / Alpaca's day" pins the bars to
+  the old price after a real split, because the day moves later. All 3,059 sessions found off their days in
+  production (AAOG 1:50, AAOX 1:16, ABTS 1:22) are real splits whose bars were left behind.
+- **Stored bars were never repaired after a split.** A restarted intraday walk takes a window every 3.7 days,
+  and those of `30m`, `8h` and `12h` have not got past their first window since they were made: 417 of 631
+  report Yahoo's 60 or 730 days as their coverage though Alpaca served all of it.
+- **Bars no provider serves stay behind.** On 2026-11-27, a short day, 470 series got a quote bar of Yahoo's
+  at 13:00. AAOX's `4h` bars had been moved after its split, with one at 10.45 left beside days of 150.
+- **Two wrong versions of my rule, found by replays on real stocks.** Taking the daily write's judgement
+  for every unproven session let in a spin-off Alpaca invents on a warrant (1,870 sessions of two stocks).
+  Always taking the stored day held real splits back on stocks Yahoo does not hold.
+- **Production's candles are on a slow disk.** Comparing all 294 stocks took 28 seconds once, right after I
+  had read the same rows. From the disk, over 80% busy in market hours, one stock took 2 to 45 seconds. A pass
+  over all of them every 6 hours, as first built, would have kept it busy for up to an hour each time.
+
+## Checklist
+- [x] `upstream/stocks.ts`: SIP's intraday bars of a session whose day is refused or not proven are set
+  apart; one pair of daily requests per stock in ten minutes.
+- [x] `intraday-level.ts` (market-data): gap-fill, backfill and the audit put them on the lake's daily price.
+- [x] `intraday-level.ts` (data-quality): stored bars against their days, and an audit of the stretches that
+  are off: after the days have moved, for charted stocks, and one stock every 5 minutes.
+- [x] `candle-audit.ts`: bars a split left behind go to the quarantine table.
+- [x] Unit and database tests; 72 breaks of the new code, each noticed by a test.
+- [x] Replays against the build of #834, a local run of the real worker, the chart.
+- [x] Docs, runbook, README, verify notes.
+- [x] Independent review: seven findings, five fixed, two documented.
+- [ ] Merge, deploy, read production.
+
+## Review
+- **Code.** The fetch judges a stock's days with the rule of #834 and sets the intraday bars of a refused or
+  unproven session apart, so a writer that knows nothing of them stores nothing. The writers scale them by
+  the ratio of two daily closes, and volume by the ratio of the two volumes. Stored bars are compared with
+  their days in the database, and only stretches that are off are asked of Alpaca again.
+- **Independent review.**
+  - Fixed: a Yahoo that hangs cost Alpaca's bars too; a Yahoo that fails on the day of a split moved bars
+    back to the old price (replayed: 37,633 sessions in 32 of 36 splits, now none); a stretch that cannot
+    be repaired ended the search for older ones; `12h` bars with extended hours were never compared; a window
+    whose sessions wait for their day was called empty.
+  - Documented under "Not covered": a day the lake holds only as Yahoo's running bar, and another company's
+    bars under a reused ticker where Alpaca has the wrong one (AVZO, no intraday bars).
+- **Replays on production's rows**, Alpaca from a stand-in, Yahoo's own days, against the build of #834.
+  - The 37 real splits and spin-offs of stocks with intraday bars since 2020, with Yahoo on time and late: no
+    session ends off its day (3,878 before), and the bars move in the first audit, before the days.
+  - 355 events only Alpaca has, invented on 45 stocks, 865,275 sessions: every bar ends with its day. In two,
+    on the warrant AACOW, the days themselves take the invented price, on the build before too. All 40 I also
+    ran on that build went wrong.
+  - 120 events on stocks Yahoo has no history of: the bars end with their days in 119. In the other one the
+    bars are right and the days were left behind.
+  - 77 stocks as they are, 181,009 sessions: nothing changes but WDC's bars, which follow its days.
+- **Real worker, production's rows, SKYD's days restored on the copy.** All series of AAOG, AAOX, ABTS and
+  SKYD on their days in 50 seconds; SKYD's last bars of 2026-10-13 read 9.27 in all four. The build of
+  #834 left them at 7.07 after 109 audits. WDC's bars followed its days step by step as audits moved them.
+- **Chart (Playwright), Alpaca's own bars of FGL, ENVX and ITUB.** FGL's hourly chart fell off a 10x step on
+  2026-11-30 and now runs through; every session around the four events closes with its day.
+- **Production, read-only, before the deploy.** 17 series of three stocks are off. The longest kind of series
+  takes 104 disk reads and 4 seconds to compare with the disk 98% busy.
+- **Not verified.** The bars against TradingView: its daily limit was used up. The days were compared for #834.
+
+## Open items
+- [ ] The history walks of `30m`, `8h` and `12h` do not get past their first window (417 of 631): the live
+  merge reports Yahoo's clamped coverage although Alpaca served all of it. The fix is one line in
+  `fetchStockCandlesForPersistence`; it also lets the walks store about 4.7 million more `30m` rows, so decide that first.
+  28 `12h` and 11 `8h` walks time out as well: Alpaca sends a busy stock's half-hour bars in pages of
+  about 400, and 1,536 days are 80 of them.
+- [ ] Yahoo's quote at the close of a short day is stored as a 13:00 bar (470 series on 2026-11-27).
+  TradingView has none.
+- [ ] LMT's and VSH's `30m`, `8h` and `12h` bars with source `legacy` are adjusted for dividends, 10 to 14% low
+  in the oldest years. They need a rewrite as a whole.

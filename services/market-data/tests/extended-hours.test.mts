@@ -17,6 +17,7 @@ import {
   fetchStockCandlesForPersistence,
   fetchStockCandlesWithProvider,
 } from '../src/upstream/stocks.ts';
+import { withoutDailyHistory } from './daily-history-stub.mts';
 
 const MINUTE = 60_000;
 const HALF_HOUR = 30 * MINUTE;
@@ -198,7 +199,10 @@ const stubProviders = (
   const yahooUrls: URL[] = [];
   const alpacaUrls: URL[] = [];
   Date.now = () => options.now;
-  globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+  globalThis.fetch = withoutDailyHistory((async (
+    input: Parameters<typeof fetch>[0],
+    init?: RequestInit,
+  ) => {
     const url = new URL(String(input));
     if (url.hostname === '127.0.0.1') return originalFetch(input, init);
     if (url.hostname === 'api.alpaca.markets') {
@@ -245,7 +249,7 @@ const stubProviders = (
       (bar) => bar.time >= firstBar && bar.time <= options.now,
     );
     return new Response(JSON.stringify(yahooExtendedPayload(day, yahooBars)), { status: 200 });
-  }) as typeof fetch;
+  }) as typeof fetch);
   return {
     yahooUrls,
     alpacaUrls,
