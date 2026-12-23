@@ -596,7 +596,8 @@ const isPriceless = (candle: Candle): boolean =>
  * Compares actual provider candles with canonical storage, repairs through the
  * ordinary provenance/settlement path, then proves each repair by reading again.
  * Only explicit provider coverage can verify empty history. Absent timestamps
- * are not invented from a calendar grid, and provider absence never deletes rows.
+ * are not invented from a calendar grid, and provider absence never deletes rows. The one exception
+ * goes to the quarantine table: an intraday bar a split left behind (`findStrayTimes`).
  */
 export const auditCandleSeries = async (
   db: Db,

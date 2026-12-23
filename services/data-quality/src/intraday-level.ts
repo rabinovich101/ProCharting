@@ -12,8 +12,8 @@ import type { QualityIssue } from './types.ts';
  * New bars are put on the daily level before they are stored (market-data's intraday-level.ts). The
  * stored ones are left behind when the days move: after a split the audit rewrites a stock's days
  * within hours, while an intraday history walk takes one window every few days (ABTS's hourly bars of
- * 2020 to 2025 were 22 times too low three weeks after its 1:22). They also stay when the days are
- * corrected without a split, as SKYD's were on 2026-12-23.
+ * 2020 to 2025 were still 22 times too low two weeks after its 1:22 of 2026-12-07). They also stay
+ * when the days are corrected without a split, as by SKYD's restore script of 2026-12-23.
  *
  * The stored series are compared with each other, which costs no request, and only the stretches that
  * are off are audited again. The audit decides the price: where the days are the ones left behind it

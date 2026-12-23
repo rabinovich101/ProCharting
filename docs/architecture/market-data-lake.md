@@ -33,7 +33,8 @@ that decide which bar is canonical, the repair CLIs, and how `services/data-qual
   EXCLUSIVE. 050 widens `data_quality_jobs`' venue CHECK the same way, so the candle audit takes
   the venue.
 - `market_candles_quarantine` (013): originals removed by integrity enforcement, including some
-  valid prints (CL=F 2020-04-20, `^IRX`) whose restoration is open in todo.md.
+  valid prints (CL=F 2020-04-20, `^IRX`) whose restoration is open in todo.md, and intraday bars a
+  split left behind ([Intraday price level](#intraday-price-level-intraday-levelts)).
 - `market_fetch_windows` (certified-coverage log plus token-owned live leases),
   `market_ingestion_state` (resumable bounds; 053 adds the
   [listing inception marker](#listing-inception-marker)), `market_candle_revisions` (018) and
@@ -187,8 +188,9 @@ deployable. Transient failures (connection, body, 429, 5xx) get up to three atte
 - **Alpaca SIP**: US `1m`-`12h` and `1d` use `feed=sip`, `adjustment=split,spin-off` (cash
   dividends excluded; split-only leaves spikes at spin-offs, HON 2021-06-02); IEX is never
   canonical (one exchange). Daily prices pass a [basis check](#sip-daily-price-basis-upstreamsip-basists)
-  against Yahoo first, because some of Alpaca's adjustments are wrong or missing. Yahoo owns forming rows; an Alpaca row replaces the tuple only once its
-  close is `ALPACA_SIP_DELAY_MS` (15 min) old. `1h`-`12h` build from `30Min` bars: hourly rows
+  against Yahoo first, because some of Alpaca's adjustments are wrong or missing, and intraday bars
+  [follow their days](#intraday-price-level-intraday-levelts). Yahoo owns forming rows; an Alpaca row
+  replaces the tuple only once its close is `ALPACA_SIP_DELAY_MS` (15 min) old. `1h`-`12h` build from `30Min` bars: hourly rows
   from the 09:30 New York open, higher intervals at Yahoo-compatible UTC-floor keys. Daily SIP
   keys sit at the 09:30 New York open; daily history before 2020-07-27
   (`ALPACA_DAILY_CANONICAL_HISTORY_START_MS`) stays Yahoo. Pre/post rows never enter a regular
@@ -237,8 +239,8 @@ turns the venue into the provider's `tradingHours` argument, which `gapfill`, `b
   `greatest(volume)` rule covers the venue's regular-session rows too.
 - **Convergence.** The candle audit takes the venue's stored intraday series (migration 050), so a
   row stored from Yahoo, a bar Yahoo skipped and a pre-split row are re-read and rewritten from SIP
-  as they are for `stocks`, with the same limit after a split: rows outside the windows audited so
-  far keep the old basis until history mode reaches them.
+  as they are for `stocks`. After a split the rows outside the audited windows are found by the
+  [level pass](#intraday-price-level-intraday-levelts), as in `stocks`.
 
 ### Provenance ranking
 
@@ -440,8 +442,6 @@ FRGT it applied the October 2026 splits to 2026 only.
   - Once Yahoo has cut a stock such as SKYD, the probe reads its contested days as off, restarts the walks
     twice for nothing and ends as unrepaired. The runbook says to leave it.
   - A day the lake lacks right before a contested fall stays missing.
-  - Intraday bars carry Alpaca's factor and nothing checks them (about 240 stocks have such series):
-    SKYD's from before 2026-10-14 are 24% too low beside right days.
   - A split Yahoo invents for a stock without a trade since, or one SIP does not hold where the days
     before it are stored again before it first trades: Yahoo's word stands.
   - While Yahoo invents a split, the running week or month keeps its last bar until it ends (BFLR's
@@ -466,6 +466,75 @@ FRGT it applied the October 2026 splits to 2026 only.
     without a replacement.
   - Yahoo's rows before 2020-07-27, where SIP has none: if Yahoo has not applied a split there, the
     chart keeps a step at that date (EMBJ, CAN).
+
+## Intraday price level (`intraday-level.ts`)
+
+Alpaca multiplies a session's intraday bars by the same split and spin-off records as its daily bar, so
+a wrong or missing record is in both: FGL's first half-hour bar of 2026-11-25 and its day open at 6.218,
+ten times too high. The days are [checked](#sip-daily-price-basis-upstreamsip-basists) and the bars follow
+them. Yahoo is asked for days only, because it keeps 60 days of 5m bars and 730 of hourly ones.
+
+- **Fetch** (`fetchSipCandles`, `upstream/stocks.ts`). A request for SIP bars that reaches a settled
+  session also judges the stock's days since 2020-07-27 with the daily rule: one daily request to each
+  provider, kept for 10 minutes per stock. The bars of a session whose SIP price is refused or not
+  proven are not among `candles` but in `StockCandleFetchResult.contested`, beside SIP's own daily row.
+  A caller that ignores them stores nothing rather than a wrong price: `repair-adjustments` reports
+  them as unavailable. While Yahoo is unreadable every session is contested, and the stored days decide.
+  Without SIP's days its bars are not used.
+- **Level** (`levelContestedSessions`: gap-fill, backfill, candle audit). A contested session goes on the
+  price of a daily bar:
+  - *refused*: the stored day where it is on Yahoo's price, otherwise Yahoo's;
+  - *not proven*: the stored day. After a step as large as a split's it is SIP's where a daily write of
+    these days would take SIP's (`selectHeldBackTimes`): the stored days around it show which of the two
+    jumped. A smaller step shows nothing;
+  - *none*, where the lake lacks the day and a daily write would hold it back, or Yahoo has no row for a
+    refused one: the bars stay out, as the day does (`details.sessionsWithoutDay` of an audit).
+
+  Prices are multiplied by the ratio of that day's close to SIP's daily close, volume by the ratio of the
+  two volumes: a split moves the volume, a spin-off leaves it. The bars' own last close is no measure,
+  because the closing auction can be far from the last trade.
+- **A proven session is never scaled**, whatever the lake stores for its day. After a real split the
+  stored day keeps the old price until a walk reaches it, and SIP's bars are on the new one at once. So a
+  difference between the stored day and SIP's does not say which of them is wrong; the daily verdict does.
+- **Stored bars** (`services/data-quality/src/intraday-level.ts`). They are left behind when the days
+  move: an intraday history walk takes one window every few days. Every `DATA_QUALITY_INTRADAY_LEVEL_MS`
+  (6 h, lease `intraday-level`) the worker compares every stored session of a stock with its daily bar,
+  about a tenth of a second per stock and no request, and audits only the stretches that are off again
+  (`auditCandleSeries` with a `window`, `DATA_QUALITY_INTRADAY_LEVEL_SPACING_MS` apart). The audit decides
+  the price, so beside days that are the ones left behind it changes nothing, and the series waits for
+  the next pass. What stays off is an open `intraday_level_mismatch`.
+  - A session is off when its first and its last SIP bar are more than 9% from the day's open and close by
+    one factor. On 2026-12-23 the last bar alone was that far off in 164 of 624,970 sessions, and both
+    ends by one factor in none but those of three stocks with a split.
+  - The day must have traded: Alpaca repeats a price without volume after a stock has left its exchange
+    (TAIT, AATC). Bars of Yahoo's and `legacy` rows are not compared.
+  - *Bars no provider serves.* Yahoo leaves a quote at the close, on 2026-11-27, a short day, in 470
+    series, and single minutes SIP shows no trade in. After a split nothing moves them. An intraday audit
+    moves such a bar to `market_candles_quarantine` where SIP serves its session and it is a split's factor
+    or more beyond every bar of it (`findStrayTimes`). It is the only audit that takes out a row without
+    a replacement.
+- **Evidence, 2026-12-23**, this build against the one before, on production's rows with Alpaca from a
+  stand-in and Yahoo's own days.
+  - The 37 splits and spin-offs Yahoo lists since 2020 for the stocks with intraday bars, the lake put back
+    to the day of the event, with Yahoo on time and weeks late: no bar ends off its day (3,878 sessions
+    before), and the bars move in the first audit, before the days do.
+  - 120 splits and spin-offs only Alpaca has, invented on 28 stocks: no session ends wrong. Of 40 of them
+    replayed on the build before, every one did.
+  - 60 real and 60 false events on stocks Yahoo has no history of: the bars end with their days in all but
+    one, where the bars are right and the days are the ones left behind.
+  - 77 stocks as they are, 181,009 sessions: nothing changes, but WDC's `4h` bars follow its days to
+    Yahoo's price (11% up before 2025-02-24, SanDisk's spin-off).
+  - Alpaca's own bars of FGL, ENVX and ITUB carry its daily factor exactly.
+- **Not covered.**
+  - Everything the daily rule leaves open: the bars go with the days. A 3:2 split or a real spin-off only
+    SIP has keeps the old price until Yahoo follows (AAON's with a late Yahoo, APTV).
+  - Yahoo's own intraday bars, of stocks Alpaca does not serve and while Alpaca fails: a split Yahoo
+    invents is in them.
+  - `legacy` rows (LMT, VSH: `30m`, `8h`, `12h`), 10 to 14% below the days in the oldest years because
+    they are adjusted for dividends. Auditing the off part alone would put a step in the middle.
+  - Alpaca restates a stock at any time, and a verdict is up to 10 minutes old: bars stored in between are
+    on the wrong price until the next read of the same window or the next pass.
+  - A difference under 9%, as for the days.
 
 ## Yahoo intraday live quotes
 
@@ -628,7 +697,8 @@ unless `--dry-run`; `repair-quarantined` always writes. The image has only `dist
 - `repair-candle-adjustments` (`repair-adjustments`): re-fetches stored SIP keys after an
   adjustment-policy fix (`--symbols=`, `--intervals=`); it never inserts or deletes. `--apply`
   requires a new `--audit-file=PATH`; misses and conflicts exit nonzero. Deploy the corrected
-  provider first.
+  provider first. Intraday bars of a [contested session](#intraday-price-level-intraday-levelts) count
+  as misses.
 - `repair-daily-candles` (`repair-daily`, `--venue=V`): re-keys daily rows off the session phase
   and merges orphans; it fails closed per series and reports a `skipped` total, so zero planned
   mutations is not a clean lake. A writing run replans each series under a table lock and reports
@@ -1031,8 +1101,8 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
   - **Cost.** Two one-session audits per probed stock, asked together. Each is a calendar and a bars
     request to Alpaca and a chart request to Yahoo, as many again when the two disagree, and intraday
     bars when Yahoo disputes SIP's extreme: 20 to 40 of the 200 bars requests a minute the key allows.
-  - Intraday walks restart without priority; a deep intraday series is rewritten faster by
-    `repair-adjustments`.
+  - Intraday walks restart without priority. The [level pass](#intraday-price-level-intraday-levelts)
+    rewrites their stored bars once the days have moved.
   - Measured locally on 2026-12-22 with the real worker, Yahoo's live API and Alpaca's production rows
     from a stand-in (`.agents/skills/verify-procharting/features/data-quality.md`): on a correct lake
     the previous build rewrote FGL and ENVX onto Alpaca's false basis (421 of 437 and 1,472 of 1,498
@@ -1154,6 +1224,11 @@ Release steps: [deploy-and-infra.md](deploy-and-infra.md#release-sequence); host
 
 ## Known gaps and open items
 
+- The history walks of `30m`, `8h` and `12h` do not get past their first window. It ends now and is 64 to
+  1,536 days long, and the merged result reports Yahoo's clamped coverage (60 or 730 days) although SIP
+  served all of it, so the audit reads `unresolved` and asks again (417 of 631 walks on 2026-12-23).
+  Older bars are audited only where the [level pass](#intraday-price-level-intraday-levelts) finds them off. Letting the
+  walks on would also store about 4.7 million more `30m` rows. Open in todo.md.
 - data-quality's own `db.connect()` checkouts have no `'error'` listener while they are held:
   the `persistAuditedCandles` transaction (`candle-audit.ts`) and the advisory-lock session in
   `syncGitHubIssues` (`github-issues.ts`). A session terminated while one is held exits data-quality the way market-data

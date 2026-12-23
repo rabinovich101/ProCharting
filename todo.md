@@ -24293,8 +24293,8 @@ rewrites prices, stop it from skipping stocks, and restore FGL's correct prices.
   rows from before Yahoo's first day.
 - [ ] Yahoo's rows before 2020-07-27 keep the old basis where Yahoo has not applied a split: the chart
   steps there (EMBJ 4x, CAN 25x, CAPS 30x on 2025-03-06). No provider serves the right rows.
-- [ ] Intraday bars carry Alpaca's factor too. About 240 stocks have intraday series; none of the
-  stocks found wrong does.
+- [x] (Done: "Intraday bars on the price of their days" below.) Intraday bars carry Alpaca's factor too.
+  About 240 stocks have intraday series; none of the stocks found wrong does.
 
 # Weeks and months a split left behind (2026-12-22)
 
@@ -24442,11 +24442,47 @@ SKYD and BFLR.
     stocks fail on the live version's code.
 
 ## Open items
-- [ ] Intraday bars carry Alpaca's factor and nothing checks them: SKYD's hourly and minute bars from
-  before 2026-10-14 are 24% too low.
+- [x] (Done: the next entry.) Intraday bars carry Alpaca's factor and nothing checks them: SKYD's hourly
+  and minute bars from before 2026-10-14 are 24% too low.
 - [ ] METC is stored at Alpaca's prices, 25% below TradingView's before 2023-06-22: the same disagreement
   as SKYD's. AMC (2022-08-22) is not checked against TradingView.
 - [ ] A real spin-off only Alpaca knows (APTV's kind, about 1 in 15 of such events since 2020) keeps the
   old price before it and reads as disputed until Yahoo follows.
 - [ ] A stock Alpaca starts to serve later than 2020-07-27 keeps a few of Yahoo's days on the old price
   after a real split (6 of BFLR's 2,224): the window with Alpaca's first day does not ask Yahoo for them.
+
+# Intraday bars on the price of their days (2026-12-23)
+
+## Ask
+Make a stock's intraday bars (`1m` to `12h`) end on the same price level as its daily bars, stored ones
+included, and let a real split still move them at once. Later: do all of it without the owner, the merge
+and the repair in production included.
+
+## Findings
+- **The wrong factor is the same in both.** Alpaca's own answers for FGL, ENVX, ITUB and SKYD: the first
+  half-hour bar opens at the day's open to the last digit, false factor included. So the verdict on the day
+  holds for its bars, and Yahoo need not be asked for intraday history.
+- **The stored day cannot decide alone.** The idea to scale by "stored day / Alpaca's day" pins the bars to
+  the old price after a real split, because the day moves later. All 3,059 sessions found off their days in
+  production (AAOG 1:50, AAOX 1:16, ABTS 1:22) are real splits whose bars were left behind.
+- **Stored bars were never repaired after a split.** A restarted intraday walk takes a window every 3.7 days,
+  and those of `30m`, `8h` and `12h` have not got past their first window since they were made: 417 of 631
+  report Yahoo's 60 or 730 days as their coverage though Alpaca served all of it.
+- **Bars no provider serves stay behind.** On 2026-11-27, a short day, 470 series got a quote bar of Yahoo's
+  at 13:00. AAOX's `4h` bars had been moved after its split, with one at 10.45 left beside days of 150.
+- **Two wrong versions of my rule, found by replays on real stocks.** Taking the daily write's judgement
+  for every unproven session let in a spin-off Alpaca invents on a warrant (1,870 sessions of two stocks).
+  Always taking the stored day held real splits back on stocks Yahoo does not hold.
+
+## Checklist
+- [x] `upstream/stocks.ts`: SIP's intraday bars of a session whose day is refused or not proven are set
+  apart; one pair of daily requests per stock in ten minutes.
+- [x] `intraday-level.ts` (market-data): gap-fill, backfill and the audit put them on the lake's daily price.
+- [x] `intraday-level.ts` (data-quality): every 6 hours, stored bars against their days, and an audit of the
+  stretches that are off.
+- [x] `candle-audit.ts`: bars a split left behind go to the quarantine table.
+- [x] Unit and database tests; 40 breaks of the new code, each noticed by a test.
+- [x] Replays against the build of #834, a local run of the real worker, the chart.
+- [x] Docs, runbook, README, verify notes.
+- [ ] Independent review.
+- [ ] Merge, deploy, read production.

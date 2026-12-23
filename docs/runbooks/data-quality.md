@@ -337,6 +337,7 @@ Everything in `/issues` has a `kind`. What each one means:
 | `stored_basis_mismatch` | A stock's stored daily closes are off the price the providers prove for the same sessions (a split, a spin-off adjustment, a ticker that changed hands). Key `stored-basis:stocks:<symbol>`; `details.sessions` holds both closes, `details.factor` reads `constant` for one price factor and `varying` for another instrument's prices. | Self-repairing: the symbol's history walks were restarted (`details.rebaseRequestedAt`) and the issue closes on a later probe. See [Stored basis](#stored-basis). |
 | `stored_basis_disputed` | Alpaca and Yahoo serve different prices for the same old sessions, neither is proven right, and the stored price is one of the two, so it was left alone. Key as above; `details.sessions` holds the stored close, SIP's (`providerClose`) and Yahoo's (`yahooClose`). | Usually none: it settles when a provider corrects itself. See [Stored basis](#stored-basis). |
 | `stored_basis_unrepaired` | A session is still off after two daily walks passed it, or could not reach it within 7 days (`details.restarts`). The auditor walks the symbol again once every 7 days and keeps the issue open until it matches. | The owner's: [Stored basis](#stored-basis). Degrades the `quality-stored-basis` health check. |
+| `intraday_level_mismatch` | Stored intraday bars of a stock are off the price of their days by one factor, and auditing the stretch again did not change that. Key `intraday-level:stocks:<symbol>`; `details.series` names each series, how many sessions are off, and both closes of the newest one. | None at first: the check runs every 6 hours. The days can be the ones left behind (an open `stored_basis_*` issue of the same symbol says so), and the bars match once they move. See [Intraday bars off their days](#intraday-bars-off-their-days). |
 | `duplicate_daily_session` | Two daily rows for one New York session. | `repair-daily --venue=stocks`: dry run, apply, dry run again, exec'd in the running lake ([commands](../../services/market-data/README.md#repair-duplicate-daily-sessions)). |
 | `financials_worker_stale` | The scanner's financials worker has not beaten for more than 10 minutes (`financials_worker_heartbeat`). Key `scanner:financials-worker`; silent when the heartbeat row or the table is missing. | Repair `financials_worker_restart`, the operator's: the scanner service, not here. Check that the scanner runs and holds leadership, and read its log for `financials worker iteration failed`; restart the scanner container if the worker is wedged ([financials.md](../architecture/financials.md#operations)). |
 | `financials_source_degraded` | A financials source (`tradingview-quote`, `yahoo-dividends`, `tradingview-fund` or `tradingview-fund-series`, `financials_source_status`) needs a person. Key `scanner:financials-source:<source>`; silent when the table or row is missing or the source is `disabled`. `details.repair` names which rule fired. | `quote_protocol_review`: a 6 h protocol pause; TradingView's quote answer changed (for the fund rows: its fund session's fields, or its chart series names). Compare a live answer with the captured fields and fix the field list in code. `source_outage_review`: 3 failures in a row (`failures`), the last within 24 h and after the last success; read `last_error` and `reason` (`refused`, `timeout`, `rate-limited`, …). The source stays paused on its own circuit, and `SCANNER_FINANCIALS_QUOTE_ENABLED=0` / `SCANNER_FINANCIALS_YAHOO_ENABLED=0` / `SCANNER_FINANCIALS_FUND_ENABLED=0` switch it off. `source_status_writer`: the row is over 10 minutes old while the worker beats; an older scanner image (a rollback) or a failing status write. Check the scanner log for `financials source status write failed`. See [financials.md](../architecture/financials.md#operations). |
@@ -538,6 +539,33 @@ select symbol, kind, last_seen_at, details->>'factor' as factor,
   `stored_basis_probe_failed`: a probe no provider answered counts there, so an outage stops it too.
   The pass's position and pace are the row `stored-basis` in `public.data_quality_leases`.
 - **Off switch:** `DATA_QUALITY_BASIS_PROBE_ENABLED=0`. Open issues stay as they are.
+
+### Intraday bars off their days
+
+Every 6 hours the auditor compares each stored intraday session of a stock with its daily bar and audits
+the stretches that are off again
+([rule](../architecture/market-data-lake.md#intraday-price-level-intraday-levelts)). List what stays off:
+
+```sql
+select symbol, last_seen_at, details->'series' as series
+  from public.data_quality_issues
+ where status = 'open' and kind = 'intraday_level_mismatch' order by last_seen_at;
+```
+
+- **The same symbol has an open `stored_basis_*` issue:** the days are being moved, or are contested. The
+  bars match after the days do. Nothing to do.
+- **None, and it stays for days:** read the worker log for `intraday_level` and the `candle_audit` lines of
+  the series. A window that ends `unavailable` or `unresolved` stops the series until the next pass. Alpaca
+  may no longer serve the stock's bars, and then nothing moves them.
+- **Compare with TradingView by hand** before changing anything: the issue shows the day's close and the
+  last bar's for the newest session.
+- **A bar is missing after a split:** it can be one no provider served on the new price. It is kept:
+
+  ```sql
+  select * from public.market_candles_quarantine
+   where symbol = '<symbol>' and quarantine_reason like 'left behind by a split%' order by time;
+  ```
+- **Slower, or off:** `DATA_QUALITY_INTRADAY_LEVEL_MS` up to 7 days. Open issues stay as they are.
 
 ## Turning things off
 
