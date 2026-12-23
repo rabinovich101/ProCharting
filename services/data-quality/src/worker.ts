@@ -102,6 +102,21 @@ export const carryMarkableFirstTime = (job: AuditJob, outcome: AuditOutcome): vo
   }
 };
 
+/** The outcome of an audit that threw. */
+const failedAudit = (error: unknown, cursor: number | null): AuditOutcome => ({
+  status: 'unresolved',
+  checked: 0,
+  missing: 0,
+  changed: 0,
+  remaining: 0,
+  nextCursor: cursor,
+  details: {
+    reason: 'audit_failed',
+    errorCategory: errorCategory(error),
+    ...(errorCode(error) ? { errorCode: errorCode(error) } : {}),
+  },
+});
+
 /** How long one lake consistency pass may hold its lease before another worker may retry it. */
 const CONSISTENCY_TURN_MS = 3_600_000;
 
@@ -130,6 +145,12 @@ const LEVEL_WINDOW_ATTEMPTS = 3;
 
 /** How soon a stock that stays charted has its intraday bars compared with its days again. */
 const CHARTED_LEVEL_MS = 3_600_000;
+
+/**
+ * The same after a check that found bars off and repaired none. The days are the ones left behind, and
+ * asking about up to a hundred windows every hour does not move them.
+ */
+const FRUITLESS_LEVEL_MS = 24 * 3_600_000;
 
 /** Rows one daily audit changes when a stock's days move; an ordinary one restates the newest few. */
 const MOVED_DAYS = 10;
@@ -365,19 +386,7 @@ export class QualityWorker {
       });
     } catch (error) {
       if (this.controller.signal.aborted) return;
-      outcome = {
-        status: 'unresolved',
-        checked: 0,
-        missing: 0,
-        changed: 0,
-        remaining: 0,
-        nextCursor: job.cursor,
-        details: {
-          reason: 'audit_failed',
-          errorCategory: errorCategory(error),
-          ...(errorCode(error) ? { errorCode: errorCode(error) } : {}),
-        },
-      };
+      outcome = failedAudit(error, job.cursor);
     }
     carryMarkableFirstTime(job, outcome);
     const saved = await completeAuditJob(
@@ -532,7 +541,7 @@ export class QualityWorker {
   /** Stocks whose days an audit has moved since the last turn of the check below. */
   private readonly movedStocks = new Set<string>();
 
-  /** When a charted stock is due for it again (epoch ms). A restart empties both. */
+  /** When a stock is due for it again because it is charted (epoch ms). A restart empties both. */
   private readonly levelDueAt = new Map<string, number>();
 
   /**
@@ -544,7 +553,6 @@ export class QualityWorker {
     const charted = (await selectChartedStocks(this.db)).filter(
       (symbol) => now >= (this.levelDueAt.get(symbol) ?? 0),
     );
-    for (const symbol of charted) this.levelDueAt.set(symbol, now + CHARTED_LEVEL_MS);
     const next = await selectNextIntradayStock(
       this.db,
       await selectMaintenanceCursor(this.db, 'intraday-level'),
@@ -552,72 +560,87 @@ export class QualityWorker {
     const symbols = new Set([...this.movedStocks, ...charted, ...(next === null ? [] : [next])]);
     this.movedStocks.clear();
     for (const symbol of symbols) {
+      this.levelDueAt.set(symbol, now + CHARTED_LEVEL_MS);
       try {
-        await this.settleIntradayLevel(symbol);
+        const isFruitless = await this.settleIntradayLevel(symbol);
+        if (isFruitless) this.levelDueAt.set(symbol, now + FRUITLESS_LEVEL_MS);
       } catch (error) {
-        this.controller.signal.throwIfAborted();
-        // The pass comes back to the stock; it must not hold up the others.
-        logQualityEvent('warn', 'intraday_level_failed', {
-          symbol,
-          errorCategory: errorCategory(error),
-          errorCode: errorCode(error),
-          errorMessage: errorMessage(error),
-        });
+        this.logLevelFailure(symbol, error);
       }
     }
     // Saved after the stock, so one that a restart cut short is taken again.
     await saveMaintenanceCursor(this.db, 'intraday-level', next);
   }
 
+  /** The pass comes back to what failed; it must not hold up the rest. */
+  private logLevelFailure(series: string, error: unknown): void {
+    this.controller.signal.throwIfAborted();
+    logQualityEvent('warn', 'intraday_level_failed', {
+      series,
+      errorCategory: errorCategory(error),
+      errorCode: errorCode(error),
+      errorMessage: errorMessage(error),
+    });
+  }
+
   private async auditLevelWindow(
     { venue, symbol, interval }: OffLevelSeries,
     window: { start: number; end: number },
   ): Promise<AuditOutcome> {
+    const { signal } = this.controller;
     for (let attempt = 1; ; attempt += 1) {
-      const outcome = await this.audits.candles(
-        this.db,
-        { venue, symbol, interval, mode: 'history', cursor: null },
-        {
-          now: Date.now(),
-          timeoutMs: this.config.fetchTimeoutMs,
-          signal: this.controller.signal,
-          window,
-        },
-      );
-      await delay(this.config.intradayLevelSpacingMs, undefined, {
-        signal: this.controller.signal,
-      });
+      const outcome: AuditOutcome = await this.audits
+        .candles(
+          this.db,
+          { venue, symbol, interval, mode: 'history', cursor: null },
+          { now: Date.now(), timeoutMs: this.config.fetchTimeoutMs, signal, window },
+        )
+        .catch((error: unknown) => {
+          signal.throwIfAborted();
+          return failedAudit(error, null);
+        });
+      await delay(this.config.intradayLevelSpacingMs, undefined, { signal });
       const isOvertaken = outcome.details.reason === 'concurrent-change';
       if (!isOvertaken || attempt === LEVEL_WINDOW_ATTEMPTS) return outcome;
     }
   }
 
-  /** Audits a stock's off stretches again and reports the ones that stay off. */
-  private async settleIntradayLevel(symbol: string): Promise<void> {
-    const found = await findOffLevelSeries(this.db, symbol);
+  /**
+   * Audits a stock's off stretches again and reports the ones that stay off. Returns whether it found
+   * some and repaired none.
+   */
+  private async settleIntradayLevel(symbol: string): Promise<boolean> {
+    const findOff = (): Promise<OffLevelSeries[]> =>
+      findOffLevelSeries(this.db, symbol, ({ venue, interval }, error) =>
+        this.logLevelFailure(`${venue}:${symbol}:${interval}`, error),
+      );
+    const found = await findOff();
     let repairedWindows = 0;
-    // Windows that changed nothing, by outcome: the bars were right and the days are the ones left
-    // behind, or a provider did not answer. The next pass asks again.
+    /** Windows that changed nothing, by outcome. */
     const unrepaired: Record<string, number> = {};
     for (const series of found) {
       for (const window of planLevelWindows(series, Date.now())) {
-        const { status, details } = await this.auditLevelWindow(series, window);
-        if (status === 'repaired') {
+        const { status, changed, details } = await this.auditLevelWindow(series, window);
+        // One row no provider serves right leaves a window unresolved whose other bars were repaired.
+        if (status === 'repaired' || changed > 0) {
           repairedWindows += 1;
           continue;
         }
         const reason = typeof details.reason === 'string' ? `:${details.reason}` : '';
         const outcome = `${series.venue}:${series.interval}:${status}${reason}`;
         unrepaired[outcome] = (unrepaired[outcome] ?? 0) + 1;
+        // Beside a stretch that is right already an older one can still be off. Without an answer the
+        // older ones get none either.
+        if (status !== 'healthy') break;
       }
     }
-    const remaining = found.length > 0 ? await findOffLevelSeries(this.db, symbol) : [];
+    const remaining = found.length > 0 ? await findOff() : [];
     if (remaining.length > 0) {
       await saveQualityIssue(this.db, 'candles', buildIntradayLevelIssue(symbol, remaining));
     } else {
       await resolveQualityIssues(this.db, [intradayLevelIssueKey(symbol)]);
     }
-    if (found.length === 0) return;
+    if (found.length === 0) return false;
     const describe = (series: typeof found): string[] =>
       series.map(({ venue, interval, offTimes }) => `${venue}:${interval}:${offTimes.length}`);
     logQualityEvent(remaining.length > 0 ? 'warn' : 'info', 'intraday_level', {
@@ -627,6 +650,7 @@ export class QualityWorker {
       unrepaired,
       remaining: describe(remaining),
     });
+    return repairedWindows === 0;
   }
 
   /**

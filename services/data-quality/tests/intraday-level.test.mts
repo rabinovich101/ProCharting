@@ -120,8 +120,8 @@ const outcome = (status: AuditOutcome['status'], reason?: string): AuditOutcome 
   details: reason === undefined ? {} : { reason },
 });
 
-/** Levels as the database would return them; an error is thrown. */
-type Found = OffLevelSeries[] | Error;
+/** Levels as the database would return them. An error is thrown, for the stock or for one series. */
+type Found = (OffLevelSeries | [OffLevelSeries, Error])[] | Error;
 
 /**
  * A worker over an in-memory database that takes some turns of the level check. `found` holds what each
@@ -130,8 +130,17 @@ type Found = OffLevelSeries[] | Error;
 const runTurns = async (
   found: Record<string, Found[]>,
   answer: (interval: string) => AuditOutcome,
-  { turns = 1, charted = [] as string[], moved = undefined as string | undefined } = {},
+  {
+    turns = 1,
+    charted = [] as string[],
+    moved = undefined as string | undefined,
+    /** What the clock moves on from one turn to the next. */
+    turnMs = 0,
+  } = {},
 ) => {
+  const realNow = Date.now;
+  let clockOffset = 0;
+  Date.now = () => realNow() + clockOffset;
   const audits: { symbol: string; interval: string; venue: string; start: number; end: number }[] =
     [];
   const saved: { key: string; kind: string }[] = [];
@@ -140,7 +149,7 @@ const runTurns = async (
   const compared: string[] = [];
   const cursors: (string | null)[] = [];
   /** The levels the running comparison of each stock returns, series by series. */
-  const levels = new Map<string, OffLevelSeries[]>();
+  const levels = new Map<string, Exclude<Found, Error>>();
   let cursor: string | null = null;
   let isMoveAudited = moved === undefined;
   let isMoveClaimed = isMoveAudited;
@@ -153,6 +162,7 @@ const runTurns = async (
         if (name !== 'intraday-level' || !isMoveAudited || claims.length === turns) {
           return rowsOf([]);
         }
+        if (claims.length > 0) clockOffset += turnMs;
         claims.push(durationMs);
         return rowsOf([{}]);
       }
@@ -175,13 +185,21 @@ const runTurns = async (
         const next = answers.length > 1 ? answers.shift()! : answers[0]!;
         if (next instanceof Error) throw next;
         levels.set(symbol, next);
-        return rowsOf(next.map(({ venue, interval }) => ({ venue, interval })));
+        return rowsOf(
+          next.map((entry) => {
+            const { venue, interval } = Array.isArray(entry) ? entry[0] : entry;
+            return { venue, interval };
+          }),
+        );
       }
       if (sql.includes('with days as materialized')) {
         const [symbol, venue, interval] = params as string[];
-        const series = levels
-          .get(symbol!)!
-          .find((entry) => entry.venue === venue && entry.interval === interval)!;
+        const entry = levels.get(symbol!)!.find((candidate) => {
+          const series = Array.isArray(candidate) ? candidate[0] : candidate;
+          return series.venue === venue && series.interval === interval;
+        })!;
+        if (Array.isArray(entry)) throw entry[1];
+        const series = entry;
         return rowsOf([
           {
             sessions: series.sessions,
@@ -253,9 +271,10 @@ const runTurns = async (
     },
   );
   worker.start();
-  const deadline = Date.now() + 5_000;
-  while (cursors.length < turns && Date.now() < deadline) await delay(5);
+  const deadline = realNow() + 5_000;
+  while (cursors.length < turns && realNow() < deadline) await delay(5);
   await worker.stop();
+  Date.now = realNow;
   const isLevelKey = (key: string): boolean => key.startsWith('intraday-level:');
   return {
     audits,
@@ -333,6 +352,51 @@ test('a stock whose days an audit has moved goes first, then the charted ones, e
     'BBB',
     'CCC',
   ]);
+});
+
+test('a charted stock comes again after an hour, or after a day where nothing could be repaired', async () => {
+  const offTimes = sessionsBack(3);
+  const pass = await runTurns(
+    { FINE: [[]], STUCK: [[offSeries('1h', offTimes)]] },
+    () => outcome('healthy'),
+    { turns: 4, charted: ['FINE', 'STUCK'], turnMs: 9 * HOUR },
+  );
+  const compared = (symbol: string) => pass.compared.filter((entry) => entry === symbol).length;
+  assert.equal(compared('FINE'), 4);
+  // Before and after its audits: on the first turn, and when the pass reaches it on the second. It stays
+  // charted, and is not due again.
+  assert.equal(compared('STUCK'), 4);
+});
+
+test('what fails costs its own series: a comparison, an audit, a provider without an answer', async () => {
+  const offTimes = sessionsBack(10);
+  const [minute, five, hourly, fourHours] = (['1m', '5m', '1h', '4h'] as const).map((interval) =>
+    offSeries(interval, offTimes),
+  ) as [OffLevelSeries, OffLevelSeries, OffLevelSeries, OffLevelSeries];
+  const pass = await runTurns(
+    { AAOG: [[[hourly, new Error('statement timeout')], minute, five, fourHours], [minute]] },
+    (interval) => {
+      if (interval === '1m') return outcome('unavailable', 'provider-error');
+      if (interval === '5m') throw new Error('canceling statement');
+      return outcome('repaired');
+    },
+  );
+  // Ten sessions of 1m and 5m bars are several windows each; the first one ends them.
+  assert.deepEqual(
+    pass.audits.map(({ interval }) => interval),
+    ['1m', '5m', '4h'],
+  );
+  assert.deepEqual(pass.cursors, ['AAOG']);
+  assert.equal(pass.saved.length, 1);
+});
+
+test('a window repaired but for a row no provider serves right does not end its series', async () => {
+  const series = offSeries('1m', sessionsBack(10));
+  const pass = await runTurns({ AAOG: [[series], []] }, () => ({
+    ...outcome('unresolved', 'provider-invalid-candles'),
+    changed: 300,
+  }));
+  assert.equal(pass.audits.length, planLevelWindows(series, NOW).length);
 });
 
 test('a window a live chart overtakes is asked again, three times at most', async () => {

@@ -78,10 +78,12 @@ export const selectNextIntradayStock = async (
   return result.rows[0]?.symbol ?? null;
 };
 
+type IntradaySeries = Pick<OffLevelSeries, 'venue' | 'symbol' | 'interval'>;
+
 /** The sessions of one intraday series that are off their daily bars; undefined where none is. */
 const findOffSessions = async (
   db: Pick<Db, 'query'>,
-  { venue, symbol, interval }: Pick<OffLevelSeries, 'venue' | 'symbol' | 'interval'>,
+  { venue, symbol, interval }: IntradaySeries,
 ): Promise<OffLevelSeries | undefined> => {
   // A regular 4h to 12h bar is keyed on the UTC grid, up to hours before the open. With extended hours
   // the 8h and 12h ones that hold the session start at 04:00.
@@ -158,10 +160,17 @@ const findOffSessions = async (
   );
 };
 
-/** The intraday series of a stock that are off their daily bars, by at least one session. */
+/**
+ * The intraday series of a stock that are off their daily bars, by at least one session. A comparison
+ * that fails, as one that runs into the statement timeout, is left to `onFailure`: the stock's other
+ * series are compared all the same.
+ */
 export const findOffLevelSeries = async (
   db: Pick<Db, 'query'>,
   symbol: string,
+  onFailure = (_series: IntradaySeries, error: unknown): void => {
+    throw error;
+  },
 ): Promise<OffLevelSeries[]> => {
   const { rows } = await db.query<{ venue: Venue; interval: Interval }>(
     `select venue, interval from public.data_quality_jobs
@@ -172,8 +181,13 @@ export const findOffLevelSeries = async (
   );
   const found: OffLevelSeries[] = [];
   for (const { venue, interval } of rows) {
-    const series = await findOffSessions(db, { venue, symbol, interval });
-    if (series) found.push(series);
+    const series = { venue, symbol, interval };
+    try {
+      const off = await findOffSessions(db, series);
+      if (off) found.push(off);
+    } catch (error) {
+      onFailure(series, error);
+    }
   }
   return found;
 };
