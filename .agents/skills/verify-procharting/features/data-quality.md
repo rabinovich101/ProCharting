@@ -425,8 +425,57 @@ a pass that takes one stock every 5 minutes.
   3. SKYD, after its restore script has run: the last `1h` bar of 2026-10-13 closes at 9.27 beside the day.
   4. `select symbol, details from public.data_quality_issues where kind = 'intraday_level_mismatch' and status =
      'open'`: none for more than two days without an open `stored_basis_*` issue of the same stock.
-- **Expected to remain:** LMT's and VSH's `legacy` bars, 10 to 14% below their days in the oldest years; Yahoo
-  bars beside Alpaca's repeated prices after a stock has left its exchange (AATC, TAIT).
+- **Expected to remain:** Yahoo bars beside Alpaca's repeated prices after a stock has left its exchange
+  (AATC, TAIT); LMT's and VSH's `legacy` bars until their history walks have passed them (next section).
+
+## Intraday history walks
+
+A history walk moves on only when the fetch covers its whole window. An intraday window lies wholly inside
+what Yahoo keeps of its bars or wholly before it, and is at most 200 days long where Alpaca serves the series
+(`planCandleAuditWindow` in `services/data-quality/src/candle-audit.ts`).
+
+- **Run:** `rtk proxy node --experimental-strip-types --test services/data-quality/tests/candle-audit.test.mts services/data-quality/tests/intraday-level.test.mts services/market-data/tests/stocks-upstream.test.mts`.
+  - Whole walks through the real fetch with both providers stubbed: `30m` to `12h`, regular and extended hours,
+    down to 2020-07-27; a stock Alpaca has no bars for, whose stored bars must all be whole ones; series only
+    Yahoo serves (BRK-B, ^GSPC). Every receipt lies inside what its provider was asked for.
+  - Time has to pass in such a test: four days between two steps, and none; 0.6 s between the audit's clock and
+    the fetch's; sessions on every weekday where Yahoo's history ends, and an hour of day at which it ends inside
+    one. With one session a month and a standing clock the tests passed on a build that stored a `12h` bar of
+    one hour.
+  - With `DATA_QUALITY_CANDLE_TEST_DATABASE_URL`, `candle-audit-postgres.test.mts` walks LMT's `legacy` bars in
+    `30m`, `8h` and `12h`: SIP's replace them, one after the close stays.
+- **Local end to end** (as in "Stored-basis probe" above). The stand-in has to be able to fail the way Alpaca
+  does, or the walks pass on any build:
+  1. Serve `30Min` bars in pages of 366 with `next_page_token`, 320 ms apart: a year of AAPL took 22 pages and
+     7 seconds. Fill each day up to the 32 half hours from 04:00 to 20:00. Without the pages no `8h` or `12h`
+     walk runs into its 12 seconds.
+  2. Seed history jobs only, one of each kind: a busy stock (ABTS, WDC), a young one (AAOG), an extended-hours
+     series, one the stand-in has no bars for (TCEHY), BRK-B and ^GSPC. Yahoo is real.
+  3. Run the build before and this one side by side, each on its own database, with
+     `DATA_QUALITY_CONCURRENCY=12`, `DATA_QUALITY_POLL_MS=50`, `DATA_QUALITY_HISTORY_RECHECK_MS=604800000` and
+     `DATA_QUALITY_INTRADAY_LEVEL_MS=604800000`. The build before has to stay on its first windows.
+  4. Compare the stored bars with the stand-in's, and every `market_fetch_windows` row with a log of the
+     requests that went out. WDC's bars before 2025-02-24 are 1.1096 times Alpaca's: they follow Yahoo's days.
+  5. The chart: `services/market-data` on both databases with the same preload, and a throwaway spec that signs
+     in, opens `/?symbol=STOCK:LMT` on `12h`, zooms out and compares the `/api/stocks` bars with the days. A
+     chart holds 1,500 bars, so `8h` does not reach the old ones.
+  - Measured 2026-12-23. #836: 19 of 23 walks still on their first window after 4 minutes, ABTS's and WDC's `8h`
+    and `12h` timed out each time after about 34 pages. This build: these and six of LMT and VSH at their start
+    within 4 minutes, the longest audit 5 seconds, every bar as served, 380 receipts each inside a request (Alpaca's
+    newest ends 15 minutes after what it was asked for: Yahoo answers for those). Started on the database #836
+    left behind, it finishes the stuck walks too. LMT's and VSH's `30m`, `8h` and `12h` bars of 2020 went from
+    15.7% and 10.6% below their days to none. LMT's `12h` chart: 392 of 392 bars from before 2022-07-27 more than
+    2% off their day before, 1 after.
+- **Production, after deploy** (read-only, after the close):
+  1. The query in `docs/runbooks/data-quality.md`, "Intraday walks": `incompleteCoverage`, `no-provider-candles` and
+     `timeout` fall from 629 of 631 to none within one round of the queue, about four and a half days.
+  2. `select max(jsonb_extract_path_text(result, 'details', 'end')::numeric - jsonb_extract_path_text(result,
+     'details', 'start')::numeric) / 86400000 from public.data_quality_jobs where venue = 'stocks' and mode =
+     'history' and interval in ('30m', '4h', '8h', '12h') and checked_at > '<deploy>'`: 200 at most.
+  3. LMT's `12h` bars from before 2022-07-27 match their days once the walk is through: 12 rounds, or within the
+     hour after the owner has put it first (same place in the runbook).
+- **Expected to remain:** the `legacy` bars at times Alpaca has none for: `30m` bars from outside trading hours
+  (SMCI 605, VSH 23, LMT 14) and the second set of `1h` bars on the full hour (AAPL, FN, GWRE, LMT, PLTR, VSH).
 
 ## Nightly daily sweep and scanner freshness
 

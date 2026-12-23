@@ -184,7 +184,9 @@ deployable. Transient failures (connection, body, 429, 5xx) get up to three atte
   (1m about 30 days, 5m-30m 60 days, 1h-derived about 730 days, daily and up uncapped). Only
   canonical empty forms mean exhaustion; a missing timestamp beside price arrays throws. Results
   carry the actual provider and proven coverage, so a retention-clamped Yahoo fallback cannot pass
-  as contiguous Alpaca history.
+  as contiguous Alpaca history. A 4h to 12h bucket keyed before the hour where Yahoo's history starts
+  is left out: it can hold only its last hours. Until 2026-12-23 it was returned, and stored over a whole
+  one unless SIP served the bucket (none found among ^GSPC's 547 `12h` bars with stored hours).
 - **Alpaca SIP**: US `1m`-`12h` and `1d` use `feed=sip`, `adjustment=split,spin-off` (cash
   dividends excluded; split-only leaves spikes at spin-offs, HON 2021-06-02); IEX is never
   canonical (one exchange). Daily prices pass a [basis check](#sip-daily-price-basis-upstreamsip-basists)
@@ -548,8 +550,10 @@ them. Yahoo is asked for days only, because it keeps 60 days of 5m bars and 730 
     SIP has keeps the old price until Yahoo follows (AAON's with a late Yahoo, APTV).
   - Yahoo's own intraday bars, of stocks Alpaca does not serve and while Alpaca fails: a split Yahoo
     invents is in them.
-  - `legacy` rows (LMT, VSH: `30m`, `8h`, `12h`), 10 to 14% below the days in the oldest years because
-    they are adjusted for dividends. Auditing the off part alone would put a step in the middle.
+  - `legacy` rows, up to 16% below the days in 2020 because they are adjusted for dividends. The history
+    walks put SIP's bars over those of LMT and VSH in `30m`, `8h` and `12h` from the newest down, and until
+    one is through, the bars below its cursor stay low. The ones at a time SIP has no bar for stay
+    ([Known gaps](#known-gaps-and-open-items)).
   - Alpaca restates a stock at any time, and a verdict is up to 10 minutes old: bars stored in between are
     on the wrong price until the next read of the same window or the next pass.
   - A day the lake holds only as Yahoo's running bar, because its settled row was held back the evening
@@ -1002,6 +1006,24 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
   ordinary queue: discovery gives a new daily walk a day of `priority_until`, an operator can
   restart chosen walks with it, and it ends when a step passes below the series' stored history
   or the cycle ends.
+- **Windows of an intraday walk** (`planCandleAuditWindow`). A step passes only when the fetch covers
+  its whole window, so the window is no longer than one request can answer.
+  - *What Yahoo keeps.* Where Yahoo's bars are used, the fetch reports no more than Yahoo keeps of the
+    bars it reads: 60 days of half-hour ones (`30m`, and `30m` to `12h` with extended hours), 730 of
+    hourly ones. So a window lies inside that, or before it, where SIP answers. It is planned an hour
+    inside that edge, because the edge moves on until the request goes out. For a stock SIP has no bars
+    for, a window that ends within that hour is asked again until Yahoo has dropped its bars.
+  - *200 days* at most where Alpaca serves the series. `1h` to `12h` bars are built from half-hour ones,
+    and 200 days of a busy stock are 12 or 13 pages. A request may take 12 seconds.
+  - Until 2026-12-23 the windows were 64 days (`30m`) to 1,536 (`12h`). 629 of the 631 `30m`, `8h` and
+    `12h` walks of stocks asked for their first one again and again: the coverage ended where Yahoo's did, or
+    the request ran into its timeout. The merged result still reports Yahoo's coverage
+    (`fetchStockCandlesForPersistence`): chart reads and `backfill` record it per provider, and Yahoo has
+    not served the rest.
+  - *Pace.* The queue all history walks share gives each one window in about four and a half days, so
+    nothing else slows them down. A whole `30m` walk is 37 windows, five and a half months; a `4h` to `12h`
+    one 12 or 13, two months. They store about 2.6 million rows on the way, 2.4 million of them `30m`:
+    16,000 a day, estimated on 2026-12-23.
 - Recent `market_fetch_windows` claims promote tail jobs until attempts exceed
   `PRIORITY_MAX_ATTEMPTS` (3). `/status` sweep ages are measured (null while any series is
   unreached); recheck intervals are floors, not freshness guarantees. An optional secret enables
@@ -1248,11 +1270,11 @@ Release steps: [deploy-and-infra.md](deploy-and-infra.md#release-sequence); host
 
 ## Known gaps and open items
 
-- The history walks of `30m`, `8h` and `12h` do not get past their first window. It ends now and is 64 to
-  1,536 days long, and the merged result reports Yahoo's clamped coverage (60 or 730 days) although SIP
-  served all of it, so the audit reads `unresolved` and asks again (417 of 631 walks on 2026-12-23).
-  Older bars are audited only where the [level pass](#intraday-price-level-intraday-levelts) finds them off. Letting the
-  walks on would also store about 4.7 million more `30m` rows. Open in todo.md.
+- The `1h` series of AAPL, FN, GWRE, LMT, PLTR and VSH hold a second set of bars: `legacy` ones on the full
+  hour between SIP's on the half hour (LMT 10,532 and VSH 8,000 on 2026-12-23), adjusted for dividends. A
+  chart draws both, so LMT closes at 288.71, 336.58 and 288.04 in turn on 2021-03-05. No audit takes them out,
+  because a provider's missing bar never deletes a stored one. The same holds for `legacy` `30m` bars from
+  outside trading hours (SMCI 605, VSH 23, LMT 14). Open in todo.md.
 - data-quality's own `db.connect()` checkouts have no `'error'` listener while they are held:
   the `persistAuditedCandles` transaction (`candle-audit.ts`) and the advisory-lock session in
   `syncGitHubIssues` (`github-issues.ts`). A session terminated while one is held exits data-quality the way market-data
