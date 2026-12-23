@@ -475,9 +475,10 @@ ten times too high. The days are [checked](#sip-daily-price-basis-upstreamsip-ba
 them. Yahoo is asked for days only, because it keeps 60 days of 5m bars and 730 of hourly ones.
 
 - **Fetch** (`fetchSipCandles`, `upstream/stocks.ts`). A request for SIP bars that reaches a settled
-  session also judges the stock's days since 2020-07-27 with the daily rule: one daily request to each
-  provider, kept for 10 minutes per stock. The bars of a session whose SIP price is refused or not
-  proven are not among `candles` but in `StockCandleFetchResult.contested`, beside SIP's own daily row.
+  session also judges the stock's days since 2020-07-27 with the daily rule: the daily history of both
+  providers, Alpaca's with its calendar, kept for 10 minutes per stock. The bars of a session whose SIP
+  price is refused or not proven are not among `candles` but in `StockCandleFetchResult.contested`, beside
+  SIP's own daily row.
   A caller that ignores them stores nothing rather than a wrong price: `repair-adjustments` reports
   them as unavailable. Without SIP's days its bars are not used.
 - **Without Yahoo's answer** every session is contested. Only those pass whose stored day is on SIP's
@@ -510,8 +511,9 @@ them. Yahoo is asked for days only, because it keeps 60 days of 5m bars and 730 
     the stocks whose days an audit has moved since the last turn, the charted ones at most once an hour,
     and the next one of a pass over all 294, whose position is the `intraday-level` row of
     `data_quality_leases`.
-  - *Brakes.* A series ends at the first window without an answer. One stock's failed comparison or audit
-    costs its own series only. After a check that repaired nothing, a charted stock waits a day.
+  - *Brakes.* A window that another write overtakes, or whose audit throws, is tried three times. A series
+    ends at the first window without an answer. One stock's failed comparison or audit costs its own series
+    only. After a check that repaired nothing, a charted stock waits a day.
   - *Cost.* The bars of a stock lie apart on disk: one comparison reads about 190 blocks that are rarely in
     memory. All stocks took 28 seconds on 2026-12-23 while the blocks were cached, and 2 to 45 seconds
     *each* from production's disk in market hours. That is why no pass goes through all of them at once,

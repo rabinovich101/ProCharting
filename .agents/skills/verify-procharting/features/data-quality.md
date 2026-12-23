@@ -420,7 +420,8 @@ a pass that takes one stock every 5 minutes.
   1. `select cursor, locked_until from public.data_quality_leases where name = 'intraday-level'`: the cursor moves
      through the alphabet, one stock every 5 minutes, and goes on after the 08:00 reboot.
   2. The worker log's `intraday_level` lines: `found` per series, `repairedWindows`, `unrepaired` and `remaining`
-     empty. To have a stock compared at once, open its chart.
+     empty. An `intraday_level_failed` before them is a try that threw; the third one leaves the window as it
+     was. To have a stock compared at once, open its chart.
      Do not run the comparison over many stocks by hand in market hours: it reads from a slow disk.
   3. SKYD, after its restore script has run: the last `1h` bar of 2026-10-13 closes at 9.27 beside the day.
   4. `select symbol, details from public.data_quality_issues where kind = 'intraday_level_mismatch' and status =

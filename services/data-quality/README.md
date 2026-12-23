@@ -211,7 +211,8 @@ stocks whose days an audit has just moved (10 changed rows or more), those a cha
 once an hour), and the next one of a pass over all stocks with intraday bars. The pass keeps its
 position in `data_quality_leases` (`intraday-level`). One comparison reads about 190 blocks from disk. The
 worker logs `intraday_level` with the sessions found and left per series, and a stock that stays off is
-an open `intraday_level_mismatch`.
+an open `intraday_level_mismatch`. An audit that throws, for example when a statement runs out of time on
+the busy disk, is tried three times, and each failure is logged as `intraday_level_failed` with its SQLSTATE.
 An intraday bar of Yahoo's that a split left behind, and that no provider serves on the new price, goes
 to `market_candles_quarantine` (`details.strayBars` of the audit).
 

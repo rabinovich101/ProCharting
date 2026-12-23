@@ -390,7 +390,7 @@ test('what fails costs its own series: a comparison, an audit, a provider withou
   // Ten sessions of 1m and 5m bars are several windows each; the first one ends them.
   assert.deepEqual(
     pass.audits.map(({ interval }) => interval),
-    ['1m', '5m', '4h'],
+    ['1m', '5m', '5m', '5m', '4h'],
   );
   assert.deepEqual(pass.cursors, ['AAOG']);
   assert.equal(pass.saved.length, 1);
@@ -405,19 +405,42 @@ test('a window repaired but for a row no provider serves right does not end its 
   assert.equal(pass.audits.length, planLevelWindows(series, NOW).length);
 });
 
-test('a window a live chart overtakes is asked again, three times at most', async () => {
-  const conflicts: Record<string, number> = { '1h': 2, '5m': 9 };
+test('a window that is overtaken or fails is asked again, three times at most', async (context) => {
+  const logged: Record<string, unknown>[] = [];
+  context.mock.method(process.stderr, 'write', (line: string) => {
+    logged.push(JSON.parse(line));
+    return true;
+  });
+  const timeout = Object.assign(new Error('canceling statement due to statement timeout'), {
+    code: '57014',
+  });
+  /** What the first tries of a series' window end in: another write, or the busy disk. */
+  const tries: Record<string, (AuditOutcome | Error)[]> = {
+    '1h': Array(2).fill(outcome('unresolved', 'concurrent-change')),
+    '4h': [timeout],
+    '5m': Array(9).fill(outcome('unresolved', 'concurrent-change')),
+    '15m': Array(9).fill(timeout),
+  };
   const pass = await runTurns(
     {
-      AAOG: [[offSeries('1h', sessionsBack(3)), offSeries('5m', sessionsBack(3))], []],
+      AAOG: [
+        (['1h', '4h', '5m', '15m'] as const).map((interval) => offSeries(interval, sessionsBack(3))),
+        [],
+      ],
     },
-    (interval) =>
-      (conflicts[interval] = conflicts[interval]! - 1) >= 0
-        ? outcome('unresolved', 'concurrent-change')
-        : outcome('repaired'),
+    (interval) => {
+      const next = tries[interval]!.shift() ?? outcome('repaired');
+      if (next instanceof Error) throw next;
+      return next;
+    },
   );
+  const triesOf = (interval: string) =>
+    pass.audits.filter((audit) => audit.interval === interval).length;
+  assert.deepEqual(['1h', '4h', '5m', '15m'].map(triesOf), [3, 2, 3, 3]);
+  // The outcome in the turn's own line has no reason for a failure; these lines do.
+  const failures = logged.filter(({ event }) => event === 'intraday_level_failed');
   assert.deepEqual(
-    pass.audits.map(({ interval }) => interval),
-    ['1h', '1h', '1h', '5m', '5m', '5m'],
+    failures.map(({ series, errorCode }) => [series, errorCode]),
+    ['4h', '15m', '15m', '15m'].map((interval) => [`stocks:AAOG:${interval}`, '57014']),
   );
 });
