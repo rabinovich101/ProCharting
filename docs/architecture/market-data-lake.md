@@ -501,12 +501,18 @@ them. Yahoo is asked for days only, because it keeps 60 days of 5m bars and 730 
   stored day keeps the old price until a walk reaches it, and SIP's bars are on the new one at once. So a
   difference between the stored day and SIP's does not say which of them is wrong; the daily verdict does.
 - **Stored bars** (`services/data-quality/src/intraday-level.ts`). They are left behind when the days
-  move: an intraday history walk takes one window every few days. Every `DATA_QUALITY_INTRADAY_LEVEL_MS`
-  (6 h, lease `intraday-level`) the worker compares every stored session of a stock with its daily bar,
-  about a tenth of a second per stock and no request, and audits only the stretches that are off again
-  (`auditCandleSeries` with a `window`, `DATA_QUALITY_INTRADAY_LEVEL_SPACING_MS` apart). The audit decides
-  the price, so beside days that are the ones left behind it changes nothing, and the next pass asks again.
-  What stays off is an open `intraday_level_mismatch`.
+  move: an intraday history walk takes one window every few days. The worker compares a stock's stored
+  sessions with its daily bars, without a request, and audits only the stretches that are off again
+  (`auditCandleSeries` with a `window` of 200 days at most, `DATA_QUALITY_INTRADAY_LEVEL_SPACING_MS` apart).
+  The audit decides the price, so beside days that are the ones left behind it changes nothing. What stays
+  off is an open `intraday_level_mismatch`.
+  - *When* (`levelNextStocks` in `worker.ts`, a turn every 5 minutes, `DATA_QUALITY_INTRADAY_LEVEL_MS`):
+    the stocks whose days an audit has moved since the last turn, the charted ones at most once an hour,
+    and the next one of a pass over all 294, whose position is the `intraday-level` row of
+    `data_quality_leases`.
+  - *Cost.* The bars of a stock lie apart on disk: one comparison reads about 190 blocks that are rarely in
+    memory. All stocks took 28 seconds on 2026-12-23 while the blocks were cached, and 2 to 45 seconds
+    *each* from production's disk in market hours. That is why no pass goes through all of them at once.
   - A session is off when its first and its last SIP bar are more than 9% from the day's open and close by
     one factor. On 2026-12-23 the last bar alone was that far off in 164 of 624,970 sessions, and both
     ends by one factor in none but those of three stocks with a split.

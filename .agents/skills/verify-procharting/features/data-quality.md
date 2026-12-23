@@ -371,9 +371,10 @@ as `stored_basis_unrepaired` and degrades the `quality-stored-basis` health chec
 
 Alpaca adjusts intraday bars by the same split and spin-off records as the daily ones, wrong ones included.
 The fetch sets the bars of a session aside whose daily price is refused or not proven, and every writer puts
-them on the price of the lake's daily bar (`services/market-data/src/intraday-level.ts`). A pass every 6 hours
-finds stored bars that are off their days and audits those stretches again
-(`services/data-quality/src/intraday-level.ts`).
+them on the price of the lake's daily bar (`services/market-data/src/intraday-level.ts`). The auditor finds
+stored bars that are off their days and audits those stretches again
+(`services/data-quality/src/intraday-level.ts`): after an audit has moved the days, for charted stocks, and in
+a pass that takes one stock every 5 minutes.
 
 - **Run:** `rtk proxy node --experimental-strip-types --test services/market-data/tests/intraday-level.test.mts services/market-data/tests/backfill.test.mts services/data-quality/tests/intraday-level.test.mts`.
   - The fetch and the level, on prices the providers served on 2026-12-22 and 23: FGL, ENVX and ITUB (SIP
@@ -402,8 +403,8 @@ finds stored bars that are off their days and audits those stretches again
      before a split on the price after it, as Alpaca does.
   3. Production stores no intraday bars of FGL, ENVX and ITUB. Derive theirs from the days: SIP's bars carry
      the factor of its daily bar (checked against Alpaca on 2026-12-23 for all three).
-  4. The worker as above with all intervals, `DATA_QUALITY_INTRADAY_LEVEL_MS=15000` and
-     `DATA_QUALITY_INTRADAY_LEVEL_SPACING_MS=50`. It logs `intraday_level` per stock.
+  4. The worker as above with all intervals, `DATA_QUALITY_INTRADAY_LEVEL_MS=1000` (a turn, one stock of the
+     pass) and `DATA_QUALITY_INTRADAY_LEVEL_SPACING_MS=50`. It logs `intraday_level` per stock.
   5. The chart: `services/market-data` on the same database with the same preload, and a throwaway spec that signs
      in, opens `/?symbol=STOCK:FGL`, switches to `1h`, zooms out past the event and reads the `/api/stocks`
      responses and `data-price-scale-max`.
@@ -416,9 +417,11 @@ finds stored bars that are off their days and audits those stretches again
   and compare with the build before. Include stocks Yahoo holds no history of: they caught two wrong versions
   of the rule (one took a spin-off SIP invents on a warrant, one held real splits back until the days moved).
 - **Production, after deploy** (read-only):
-  1. `select locked_until from public.data_quality_leases where name = 'intraday-level'`: about 6 hours ahead once
-     the first pass is through (15 minutes for 294 stocks, longer with repairs).
-  2. The worker log's `intraday_level` lines: `found` per series, `repairedWindows`, and `remaining` empty.
+  1. `select cursor, locked_until from public.data_quality_leases where name = 'intraday-level'`: the cursor moves
+     through the alphabet, one stock every 5 minutes, and goes on after the 08:00 reboot.
+  2. The worker log's `intraday_level` lines: `found` per series, `repairedWindows`, `unrepaired` and `remaining`
+     empty. To have a stock compared at once, open its chart.
+     Do not run the comparison over many stocks by hand in market hours: it reads from a slow disk.
   3. SKYD, after its restore script has run: the last `1h` bar of 2026-10-13 closes at 9.27 beside the day.
   4. `select symbol, details from public.data_quality_issues where kind = 'intraday_level_mismatch' and status =
      'open'`: none for more than two days without an open `stored_basis_*` issue of the same stock.

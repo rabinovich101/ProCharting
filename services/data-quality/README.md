@@ -201,13 +201,17 @@ session whose provider close is more than 1% off the stored close is left alone
 put it 2x to 1600x off its neighbours (9 sessions on 2026-10-18/19, DHY 2026-04-30 among them).
 That answer is handed to the stored-basis probe below, which restarts the series' walks.
 
-**Stored intraday bars against their days** (`src/intraday-level.ts`). Once per
-`DATA_QUALITY_INTRADAY_LEVEL_MS` the worker compares every stored intraday session of a stock with its
-daily bar, in regular and extended hours, without a provider. A session whose first and last SIP bar are
-off the day's open and close by one factor over 9% was left behind when the days moved, and only those
-stretches are audited again, `DATA_QUALITY_INTRADAY_LEVEL_SPACING_MS` apart. The audit puts them on the
-price the daily check trusts (`services/market-data/src/intraday-level.ts`). It logs `intraday_level` with
-the sessions found and left per series, and a stock that stays off is an open `intraday_level_mismatch`.
+**Stored intraday bars against their days** (`src/intraday-level.ts`). The worker compares every stored
+intraday session of a stock with its daily bar, in regular and extended hours, without a provider. A
+session whose first and last SIP bar are off the day's open and close by one factor over 9% was left
+behind when the days moved, and only those stretches are audited again,
+`DATA_QUALITY_INTRADAY_LEVEL_SPACING_MS` apart. The audit puts them on the price the daily check trusts
+(`services/market-data/src/intraday-level.ts`). A turn every `DATA_QUALITY_INTRADAY_LEVEL_MS` takes the
+stocks whose days an audit has just moved (10 changed rows or more), those a chart is asking for (at most
+once an hour), and the next one of a pass over all stocks with intraday bars. The pass keeps its
+position in `data_quality_leases` (`intraday-level`). One comparison reads about 190 blocks from disk. The
+worker logs `intraday_level` with the sessions found and left per series, and a stock that stays off is
+an open `intraday_level_mismatch`.
 An intraday bar of Yahoo's that a split left behind, and that no provider serves on the new price, goes
 to `market_candles_quarantine` (`details.strayBars` of the audit).
 
@@ -317,8 +321,8 @@ The existing environment files are not changed by this implementation. Supply th
 | `DATA_QUALITY_HISTORY_SWEEP_SLO_MS` | `604800000` (7 days, maximum 30 days); the same for history; `/status.verification.sweepWithinMs.history` |
 | `DATA_QUALITY_SCANNER_FULL_AUDIT_MS` | `3600000`; cadence of the whole-inventory pass |
 | `DATA_QUALITY_CONSISTENCY_AUDIT_MS` | `86400000`; cadence of the provider-free cross-interval check |
-| `DATA_QUALITY_INTRADAY_LEVEL_MS` | `21600000` (6 h, maximum 7 days); cadence of the check of stored intraday bars against their days |
-| `DATA_QUALITY_INTRADAY_LEVEL_SPACING_MS` | `3000` (maximum 1 minute); the wait after each stock of that check and each window it audits again |
+| `DATA_QUALITY_INTRADAY_LEVEL_MS` | `300000` (maximum 7 days); the time between two turns of the check of stored intraday bars against their days, and so the pace of its pass over every stock (about a day for 294) |
+| `DATA_QUALITY_INTRADAY_LEVEL_SPACING_MS` | `3000` (maximum 1 minute); the wait after each window that check audits again |
 | `DATA_QUALITY_BASIS_PROBE_ENABLED` | `1`; `0` turns the stored-basis probe off |
 | `DATA_QUALITY_BASIS_PROBE_MS` | `86400000` (maximum 30 days); how soon a stock that stays charted is probed again ahead of the pass |
 | `DATA_QUALITY_BASIS_PROBE_SPACING_MS` | `6000` (maximum 1 hour); the least time between two probes, and so the pace of the pass over every stock (about two days) |

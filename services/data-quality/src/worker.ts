@@ -129,7 +129,7 @@ const SIP_REVERIFY_SPACING_MS = 5_000;
 const LEVEL_WINDOW_ATTEMPTS = 3;
 
 /** How soon a stock that stays charted has its intraday bars compared with its days again. */
-const CHARTED_LEVEL_MS = 6 * 3_600_000;
+const CHARTED_LEVEL_MS = 3_600_000;
 
 /** Rows one daily audit changes when a stock's days move; an ordinary one restates the newest few. */
 const MOVED_DAYS = 10;
