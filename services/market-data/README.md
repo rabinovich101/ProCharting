@@ -390,8 +390,8 @@ close. It checks only `stocks` rows at `1m`, `5m`, `15m`, `30m`, and `1h` for sy
 whose directory exchange is NASDAQ, NYSE, AMEX, ARCA, NYSEARCA, BATS, or CBOE.
 Session-open and in-session rows, other providers, and unverified exchanges are preserved.
 The calendar accounts for early closes and DST; a missing session is not deletion proof.
-A bar at an early close that has a range or a volume is not such an observation:
-`docs/runbooks/2026-12-23-early-close-bars-quarantine.sql` takes those out.
+A bar at an early close that has a range or a volume is not such an observation, and `4h` to `12h` are not
+read: `docs/runbooks/2026-12-23-early-close-bars-quarantine.sql` takes both out on short days.
 
 `DATABASE_URL` and the existing Alpaca credential pair are required. Run a dry-run first;
 `--symbols` is optional. Every audit path must be new:

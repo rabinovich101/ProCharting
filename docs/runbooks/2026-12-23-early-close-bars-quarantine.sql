@@ -8,15 +8,16 @@
 --
 -- What happened: Yahoo ends every intraday chart of a short day with a row keyed at the close, the
 -- closing auction or the first bar of the post-market. SIP has no regular bar at that time, so nothing
--- replaced it. TradingView shows none.
+-- replaced it. TradingView shows none. Where a thin stock had not traded for hours, that row alone also
+-- became a `4h`, `8h` or `12h` bar, keyed before the close (ACCS `4h`, 2025-07-03 12:00).
 --
--- What it does, in one transaction: finds the bars from the close to the end of each short day below,
--- checks against the stored SIP bars that each of those days was short, and with `apply` moves them to
--- the quarantine table. The candle triggers queue the scanner rows. Extended hours, indices, futures
--- and listings outside the US are not read.
+-- What it does, in one transaction: finds the bars from the close to the end of each short day below and
+-- the `4h` to `12h` bars that hold nothing but such a row, checks against the stored SIP bars that each of
+-- those days was short, and with `apply` moves them to the quarantine table. The candle triggers queue the
+-- scanner rows. Extended hours, indices, futures and listings outside the US are not read.
 --
--- Run it outside US market hours: the candle table is on a slow disk. To cover another short day, add it
--- to `short_days`.
+-- Run it outside US market hours: the candle table is on a slow disk, and the search can take two minutes.
+-- To cover another short day, add it to `short_days`.
 --
 -- 1. Dry run (prints the counts, changes nothing):
 --      ssh procharts 'docker exec -i supabase-db psql -U postgres -d postgres -q' < docs/runbooks/2026-12-23-early-close-bars-quarantine.sql
@@ -30,7 +31,7 @@
 --      on conflict do nothing;
 \set ON_ERROR_STOP on
 begin;
-set local statement_timeout = '120s';
+set local statement_timeout = '300s';
 set local lock_timeout = '3s';
 -- The candle table has about 100 million rows. No step here may read it whole.
 set local enable_seqscan = off;
@@ -50,6 +51,7 @@ declare
   open_time bigint;
   close_time bigint;
   end_time bigint;
+  bar_start bigint;
   has_sip_bars boolean;
 begin
   foreach short_day in array short_days loop
@@ -66,6 +68,28 @@ begin
                 where venue = 'stocks' and interval = %L and time >= %s and time < %s
                   and symbol ~ '^[A-Z]{1,5}(\.[A-Z])?$'$query$,
         short_day, bar_interval, close_time, end_time);
+    end loop;
+
+    -- A bar of four hours or more starts before the close. It holds only the row at the close where it has
+    -- no volume and the lake has no shorter bar in it. Its first hourly row starts at half past. Only
+    -- stocks SIP serves: Yahoo sends no such row for the others.
+    foreach bar_interval in array array['4h', '8h', '12h'] loop
+      bar_start := close_time - close_time % (rtrim(bar_interval, 'h')::bigint * 3600000);
+      execute format(
+        $query$insert into late_bars
+               select %L, symbol, interval, time, source_provider from public.market_candles as held
+                where venue = 'stocks' and interval = %L and time = %s and volume = 0
+                  and source_provider in ('yahoo', 'legacy') and symbol ~ '^[A-Z]{1,5}(\.[A-Z])?$'
+                  and exists (
+                    select 1 from public.market_candles as daily
+                     where daily.venue = 'stocks' and daily.symbol = held.symbol and daily.interval = '1d'
+                       and daily.time = %s and daily.source_provider = 'alpaca_sip')
+                  and not exists (
+                    select 1 from public.market_candles as shorter
+                     where shorter.venue = 'stocks' and shorter.symbol = held.symbol
+                       and shorter.interval in ('1m', '5m', '15m', '30m', '1h')
+                       and shorter.time >= %s and shorter.time < %s)$query$,
+        short_day, bar_interval, bar_start, open_time, bar_start + 1800000, close_time);
     end loop;
     continue when not exists (select 1 from late_bars where day = short_day);
 

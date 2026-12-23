@@ -438,7 +438,8 @@ Short days: the day after Thanksgiving, and July 3 and December 24 when they fal
   `tests/fixtures/yahoo-early-close-2026-11-27.json` holds Yahoo's answers of 2026-12-23 with their metadata:
   the four shapes of the row (flat or with a range, with or without volume), a 60m chart with the short day
   between two full ones, a summer day (17:00Z), GC=F and `^GSPC`, which keep theirs. Also covered: all eight
-  intervals two minutes and an hour after the close beside SIP, `4h` to `12h` from Yahoo alone, a full day,
+  intervals two minutes and an hour after the close beside SIP, `4h` to `12h` from Yahoo alone, a fund
+  without a trade that day (AADR, 2025-12-24: no bar at all), a full day,
   weeks and months read that evening, and extended hours, which keep the 13:00 bar. A test chart without
   `instrumentType` or `tradingPeriods` tests nothing: the rule leaves it alone.
 - **Local end to end.** Two lakes on two databases, the build before and this one, both with a preload that
@@ -452,13 +453,19 @@ Short days: the day after Thanksgiving, and July 3 and December 24 when they fal
 - **Script** `docs/runbooks/2026-12-23-early-close-bars-quarantine.sql`: run it with `psql` against a local
   Postgres with the migrations, production's rows and rows it must leave (a full day, 005935.KS on the
   Friday after a short Thursday, extended hours, `^GSPC`, GC=F, the September `4h` bars at 16:00). Check the
-  dry run, the apply, a second run, the undo, and that a SIP bar after 13:00 stops it. A local copy is too
-  small to show a bad plan: `EXPLAIN` a changed read on production before anyone runs it. The first version
-  joined the candles with a list of days, which there means a full scan of about 100 million rows.
+  dry run, the apply, a second run, the undo, and that a SIP bar after 13:00 stops it.
+  - Its rule for `4h` to `12h` must leave a bar with a volume (HPQ `12h`), with a shorter bar in it (ACLZ `12h`
+    has a `1m` one at 09:46), and of a stock SIP does not serve (AAPJ). It must take AAPG's `4h` bar of
+    2025-11-28 11:00, though a `15m` bar starts at 11:00: that one belongs to the hour from 10:30. Yahoo's 60m
+    chart of the day is the check: nothing but the 13:00 row may lie in the bar.
+  - A local copy is too small to show a bad plan: `EXPLAIN` a changed read on production before anyone runs
+    it. The first version joined the candles with a list of days, which there means a full scan of about
+    100 million rows.
 - **Production, after a short day** (read-only, outside market hours): for each of the eight intervals
   `select count(*) from public.market_candles where venue = 'stocks' and interval = '30m' and time =
-  1798135200000` (2026-12-24 13:00 New York) reads 0. Yahoo's `AAPL` 60m and 5m answers at 12:45, 13:02 and
-  13:20 New York show what nobody has seen yet: the row in the first minutes after the close.
+  1798135200000` (2026-12-24 13:00 New York) reads 0. The script's dry run also counts the `4h` to `12h`
+  bars. Yahoo's `AAPL` 60m and 5m answers at 12:45, 13:02 and 13:20 New York show what nobody has seen yet:
+  the row in the first minutes after the close.
 
 ## Nightly daily sweep and scanner freshness
 

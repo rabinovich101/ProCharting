@@ -75,6 +75,41 @@
       "error": null
     }
   },
+  "AADR 60m without a trade": {
+    "chart": {
+      "result": [
+        {
+          "meta": {
+            "symbol": "AADR",
+            "instrumentType": "ETF",
+            "exchangeTimezoneName": "America/New_York",
+            "regularMarketTime": 1798055682,
+            "currentTradingPeriod": {
+              "regular": {"timezone": "EST", "start": 1798036200, "end": 1798059600, "gmtoffset": -18000}
+            },
+            "tradingPeriods": [
+              [
+                {"timezone": "EST", "start": 1766586600, "end": 1766599200, "gmtoffset": -18000}
+              ]
+            ]
+          },
+          "timestamp": [1766599200],
+          "indicators": {
+            "quote": [
+              {
+                "open": [86.81999969482422],
+                "high": [87.1436996459961],
+                "low": [86.81999969482422],
+                "close": [87.1436996459961],
+                "volume": [0]
+              }
+            ]
+          }
+        }
+      ],
+      "error": null
+    }
+  },
   "AAPL 1m": {
     "chart": {
       "result": [

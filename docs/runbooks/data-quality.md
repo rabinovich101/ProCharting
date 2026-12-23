@@ -575,8 +575,9 @@ select symbol, last_seen_at, details->'series' as series
 ### Bars after an early close
 
 Yahoo lists a bar at 13:00 New York on a short day, and releases up to #836 stored it in a stock's regular
-intraday series ([rule](../architecture/market-data-lake.md#yahoo-intraday-live-quotes)).
-`2026-12-23-early-close-bars-quarantine.sql` in this folder counts the stored ones, and with `apply=1` moves
+intraday series ([rule](../architecture/market-data-lake.md#yahoo-intraday-live-quotes)). Where a stock had not traded
+for hours, that row alone also became a `4h`, `8h` or `12h` bar, keyed 07:00 to 12:00.
+`2026-12-23-early-close-bars-quarantine.sql` in this folder counts both kinds, and with `apply=1` moves
 them to the quarantine table. Its header has the commands and the undo. Run it after the release with the rule
 is live, and outside US market hours. What it moved:
 

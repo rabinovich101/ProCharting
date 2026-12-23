@@ -212,7 +212,11 @@ test("the running session's early close counts when the chart lists no other ses
 });
 
 /** Answers Yahoo from the fixtures and Alpaca from half-hour and shorter bars of the short day. */
-const stubProviders = (now: number, hasAlpaca: boolean): (() => void) => {
+const stubProviders = (
+  now: number,
+  hasAlpaca: boolean,
+  hourlyChart = 'AAPL 60m around the short day',
+): (() => void) => {
   const originalFetch = globalThis.fetch;
   const originalNow = Date.now;
   const originalKeys = [process.env.ALPACA_API_KEY, process.env.ALPACA_SECRET_KEY];
@@ -243,9 +247,7 @@ const stubProviders = (now: number, hasAlpaca: boolean): (() => void) => {
       return new Response(JSON.stringify({ bars, next_page_token: null }));
     }
     const interval = searchParams.get('interval') as Interval | '60m';
-    const chart = chartOf(
-      interval === '60m' ? 'AAPL 60m around the short day' : YAHOO_INTERVALS[interval]!,
-    );
+    const chart = chartOf(interval === '60m' ? hourlyChart : YAHOO_INTERVALS[interval]!);
     const { meta } = chart.chart.result[0];
     meta.regularMarketTime = CLOSE / 1000 + 1;
     meta.currentTradingPeriod.regular = { start: OPEN / 1000, end: CLOSE / 1000 };
@@ -328,6 +330,31 @@ test('4h to 12h bars built from Yahoo hourly rows hold no price from after an ea
         1_000,
       );
       assert.deepEqual(toRows(candles), expected[interval], interval);
+    }
+  } finally {
+    restore();
+  }
+});
+
+test('a fund without a trade on a short day gets no 1h to 12h bar out of the row at the close', async () => {
+  // AADR on 2025-12-24. The row was stored as whole `4h`, `8h` and `12h` bars, keyed 11:00 and 07:00.
+  const name = 'AADR 60m without a trade';
+  assert.deepEqual(
+    rowsOf(chartOf(name)).map(([time]) => time),
+    [Date.parse('2025-12-24T18:00:00Z')],
+  );
+  const restore = stubProviders(Date.parse('2026-12-02T18:00:00Z'), false, name);
+  try {
+    for (const interval of AGGREGATED_INTERVALS) {
+      const { candles } = await fetchStockCandlesWithProvider(
+        'AADR',
+        interval,
+        Date.parse('2025-12-24T05:00:00Z'),
+        Date.parse('2025-12-25T04:59:59Z'),
+        500,
+        1_000,
+      );
+      assert.deepEqual(candles, [], interval);
     }
   } finally {
     restore();

@@ -575,7 +575,9 @@ them. Yahoo is asked for days only, because it keeps 60 days of 5m bars and 730 
   nothing replaced it. No shape tells it from a candle. The rule drops every row from the end of a session
   Yahoo declares shorter than 6.5 hours (`meta.tradingPeriods`) to the end of that New York date, for
   listings on New York time of type `EQUITY` or `ETF`. `4h` to `12h` are built from the hourly rows it
-  leaves. `stocks_extended` is parsed without it: there the 13:00 bar is a post-market bar like the others.
+  leaves; before, a stock without a trade in the last hours got a whole bar out of the row at the close
+  (ACCS `4h`, 2025-07-03 12:00, flat, volume 0). `stocks_extended` is parsed without it: there the 13:00
+  bar is a post-market bar like the others.
   - *Checked on 2026-12-23* on 407 charts of US stocks and funds, 275,000 rows: 236 go, every one keyed at
     an early close, and no other row changes. Yahoo declares every session, also in a window of two years.
     At the close of a full day it lists nothing but the live quote above.
@@ -591,7 +593,11 @@ them. Yahoo is asked for days only, because it keeps 60 days of 5m bars and 730 
     in it on 2026-11-27), because Yahoo has no post-market prices for them.
   - *Not observed:* what Yahoo sends in the first minutes after an early close.
   - *Stored bars* from before the rule are moved to `market_candles_quarantine` by
-    `docs/runbooks/2026-12-23-early-close-bars-quarantine.sql`, which the owner runs.
+    `docs/runbooks/2026-12-23-early-close-bars-quarantine.sql`, which the owner runs. Production had 501 at
+    13:00 and 68 `4h` to `12h` bars made of nothing else (2026-12-23, 21:16Z, 162 stocks). 31 `8h` and `12h`
+    bars of nine busy stocks hold trading as well and stay: their close is up to 0.47% off, and AAPL's `8h`
+    bar of 2025-07-03 has a low 5% under the day's. SIP's bars have to replace them, but the history walks of
+    those intervals do not finish (`todo.md`, "Intraday bars on the price of their days").
 - **Read filter** (`canonicalCandlePredicate`, `services/market-data/src/db.ts`): for `1m`-`1h`,
   every persisted-candle selector hides flat zero-volume Yahoo/legacy rows off the phases of the
   series' non-flat Yahoo/legacy rows, before ordering and pagination. It fails open when no such
