@@ -55,7 +55,8 @@ declare
 begin
   -- The number of rows and the sum of their closes. The repair before rule 3 rewrites the days first,
   -- and the weeks and months an hour later.
-  select string_agg(concat_ws(' ', symbol, interval, rows, closes), ', ' order by symbol, interval)
+  select string_agg(concat_ws(' ', symbol, interval, rows, closes), ', '
+                    order by symbol, interval collate "C")
     into found
     from (select symbol, interval, count(*) as rows, round(sum(candle.close)::numeric, 2) as closes
             from wrong_rows
