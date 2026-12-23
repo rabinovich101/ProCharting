@@ -24598,7 +24598,9 @@ extended hours stay as they are.
 - **Chart (Playwright).** The same spec fails on the old lake (`30m` ends 13:00, volume 0) and passes on the new.
 - **Script.** On 151,810 local rows it moved the 19 it should, copies equal to the last digit, and left ten
   planted ones. The dry run changes nothing, a second run finds nothing, the undo restores the table exactly.
-  It stops when a day was not short (a SIP bar after 13:00) or cannot be proven.
+  It stops when a day was not short (a SIP bar after 13:00) or cannot be proven. Its first version would have
+  read production's whole candle table: `EXPLAIN` there showed it, the small local copy did not. It now asks
+  for one day and interval at a time, 115 index ranges in all, on PostgreSQL 15 and 17.
 - **Tests.** market-data 711 of 712 (one needs Linux's `flock`), data-quality 220 of 220, with every database test on.
 - **Decided against.** Fetching the half hour from Yahoo's 30m chart: SIP brings it 15 minutes later, and no
   stock only Yahoo serves lacks it. Taking the bars out in the audit: it would take weeks, and it would delete

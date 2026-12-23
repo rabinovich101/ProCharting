@@ -15,8 +15,8 @@
 -- the quarantine table. The candle triggers queue the scanner rows. Extended hours, indices, futures
 -- and listings outside the US are not read.
 --
--- Run it outside US market hours: the candle table is on a slow disk. Add a day to `short_days` when
--- it has to cover another one.
+-- Run it outside US market hours: the candle table is on a slow disk. To cover another short day, add it
+-- to `short_days`.
 --
 -- 1. Dry run (prints the counts, changes nothing):
 --      ssh procharts 'docker exec -i supabase-db psql -U postgres -d postgres -q' < docs/runbooks/2026-12-23-early-close-bars-quarantine.sql
@@ -32,50 +32,57 @@
 begin;
 set local statement_timeout = '120s';
 set local lock_timeout = '3s';
+-- The candle table has about 100 million rows. No step here may read it whole.
+set local enable_seqscan = off;
 
--- NYSE's 13:00 closes since the first SIP bars (2020-07-27).
-create temporary table short_days on commit drop as
-select day,
-       (extract(epoch from (day + time '09:30') at time zone 'America/New_York') * 1000)::bigint as open_time,
-       (extract(epoch from (day + time '13:00') at time zone 'America/New_York') * 1000)::bigint as close_time,
-       (extract(epoch from (day + time '24:00') at time zone 'America/New_York') * 1000)::bigint as end_time
-  from unnest(array['2020-11-27', '2020-12-24', '2021-11-26', '2022-11-25', '2023-07-03',
-                    '2023-11-24', '2024-07-03', '2024-11-29', '2024-12-24', '2025-07-03',
-                    '2025-11-28', '2025-12-24', '2026-11-27', '2026-12-24']::date[]) as day;
+create temporary table late_bars (
+  day date, symbol text, interval text, time bigint, source_provider text
+) on commit drop;
 
--- One range of market_candles_venue_interval_time_idx per day and interval. Only US tickers: a listing
--- elsewhere trades on (005935.KS, whose Friday starts on New York's Thursday evening).
-create temporary table late_bars on commit drop as
-select short_days.day, bar.*
-  from short_days
- cross join unnest(array['1m', '5m', '15m', '30m', '1h', '4h', '8h', '12h']) as series (interval)
- cross join lateral (
-   select symbol, interval, time, source_provider
-     from public.market_candles
-    where venue = 'stocks' and interval = series.interval
-      and time >= short_days.close_time and time < short_days.end_time
-      and symbol ~ '^[A-Z]{1,5}(\.[A-Z])?$'
- ) as bar;
-
--- guard:begin
 do $$
 declare
-  unproven text;
+  -- NYSE's 13:00 closes since the first SIP bars (2020-07-27).
+  short_days constant date[] := array[
+    '2020-11-27', '2020-12-24', '2021-11-26', '2022-11-25', '2023-07-03', '2023-11-24', '2024-07-03',
+    '2024-11-29', '2024-12-24', '2025-07-03', '2025-11-28', '2025-12-24', '2026-11-27', '2026-12-24'];
+  short_day date;
+  bar_interval text;
+  open_time bigint;
+  close_time bigint;
+  end_time bigint;
+  has_sip_bars boolean;
 begin
-  -- Alpaca's calendar binds SIP's bars to the session. On a short day they end before 13:00.
-  select string_agg(day::text, ', ' order by day) into unproven
-    from short_days
-   where day in (select day from late_bars)
-     and (day in (select day from late_bars where source_provider not in ('yahoo', 'legacy'))
-          or not exists (select 1 from public.market_candles
-                          where venue = 'stocks' and interval in ('5m', '30m', '1h', '4h')
-                            and time >= open_time and time < close_time
-                            and source_provider = 'alpaca_sip'));
-  if unproven is not null then
-    raise exception 'The stored SIP bars do not show an early close on %', unproven;
-  end if;
+  foreach short_day in array short_days loop
+    open_time := extract(epoch from (short_day + time '09:30') at time zone 'America/New_York') * 1000;
+    close_time := extract(epoch from (short_day + time '13:00') at time zone 'America/New_York') * 1000;
+    end_time := extract(epoch from (short_day + time '24:00') at time zone 'America/New_York') * 1000;
+    -- One range of market_candles_venue_interval_time_idx at a time, with literals: joined with the days, the
+    -- planner reads the whole table. Only US tickers: a listing elsewhere trades on (005935.KS's Friday
+    -- starts on New York's Thursday evening).
+    foreach bar_interval in array array['1m', '5m', '15m', '30m', '1h', '4h', '8h', '12h'] loop
+      execute format(
+        $query$insert into late_bars
+               select %L, symbol, interval, time, source_provider from public.market_candles
+                where venue = 'stocks' and interval = %L and time >= %s and time < %s
+                  and symbol ~ '^[A-Z]{1,5}(\.[A-Z])?$'$query$,
+        short_day, bar_interval, close_time, end_time);
+    end loop;
+    continue when not exists (select 1 from late_bars where day = short_day);
+
+    -- Alpaca's calendar binds SIP's bars to the session. On a short day they end before 13:00.
+    execute format(
+      $query$select exists (select 1 from public.market_candles
+              where venue = 'stocks' and interval in ('5m', '30m', '1h', '4h')
+                and time >= %s and time < %s and source_provider = 'alpaca_sip')$query$,
+      open_time, close_time) into has_sip_bars;
+    if not has_sip_bars or exists (
+      select 1 from late_bars where day = short_day and source_provider not in ('yahoo', 'legacy')
+    ) then
+      raise exception 'The stored SIP bars do not show an early close on %', short_day;
+    end if;
+  end loop;
 end $$;
--- guard:end
+analyze late_bars;
 
 select 'found' as step, day, interval, source_provider, count(*) as bars,
        to_char(to_timestamp(min(time) / 1000) at time zone 'America/New_York', 'HH24:MI') as first_bar,

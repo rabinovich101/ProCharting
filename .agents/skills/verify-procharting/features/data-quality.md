@@ -452,7 +452,9 @@ Short days: the day after Thanksgiving, and July 3 and December 24 when they fal
 - **Script** `docs/runbooks/2026-12-23-early-close-bars-quarantine.sql`: run it with `psql` against a local
   Postgres with the migrations, production's rows and rows it must leave (a full day, 005935.KS on the
   Friday after a short Thursday, extended hours, `^GSPC`, GC=F, the September `4h` bars at 16:00). Check the
-  dry run, the apply, a second run, the undo, and that a SIP bar after 13:00 stops it.
+  dry run, the apply, a second run, the undo, and that a SIP bar after 13:00 stops it. A local copy is too
+  small to show a bad plan: `EXPLAIN` a changed read on production before anyone runs it. The first version
+  joined the candles with a list of days, which there means a full scan of about 100 million rows.
 - **Production, after a short day** (read-only, outside market hours): for each of the eight intervals
   `select count(*) from public.market_candles where venue = 'stocks' and interval = '30m' and time =
   1798135200000` (2026-12-24 13:00 New York) reads 0. Yahoo's `AAPL` 60m and 5m answers at 12:45, 13:02 and
