@@ -24510,7 +24510,7 @@ and the repair in production included.
 - [x] `intraday-level.ts` (data-quality): stored bars against their days, and an audit of the stretches that
   are off: after the days have moved, for charted stocks, and one stock every 5 minutes.
 - [x] `candle-audit.ts`: bars a split left behind go to the quarantine table.
-- [x] Unit and database tests; BREAKS breaks of the new code, each noticed by a test.
+- [x] Unit and database tests; 72 breaks of the new code, each noticed by a test.
 - [x] Replays against the build of #834, a local run of the real worker, the chart.
 - [x] Docs, runbook, README, verify notes.
 - [x] Independent review: seven findings, five fixed, two documented.
@@ -24531,13 +24531,15 @@ and the repair in production included.
 - **Replays on production's rows**, Alpaca from a stand-in, Yahoo's own days, against the build of #834.
   - The 37 real splits and spin-offs of stocks with intraday bars since 2020, with Yahoo on time and late: no
     session ends off its day (3,878 before), and the bars move in the first audit, before the days.
-  - STAGED
+  - 355 events only Alpaca has, invented on 45 stocks, 865,275 sessions: every bar ends with its day. In two,
+    on the warrant AACOW, the days themselves take the invented price, on the build before too. All 40 I also
+    ran on that build went wrong.
   - 120 events on stocks Yahoo has no history of: the bars end with their days in 119. In the other one the
     bars are right and the days were left behind.
   - 77 stocks as they are, 181,009 sessions: nothing changes but WDC's bars, which follow its days.
 - **Real worker, production's rows, SKYD's days restored on the copy.** All series of AAOG, AAOX, ABTS and
-  SKYD on their days in 70 seconds; SKYD's last bars of 2026-10-13 read 9.27 in all four. The build of
-  #834 left them at 7.07 after 109 audits. WDC's bars followed its days in three steps as audits moved them.
+  SKYD on their days in 50 seconds; SKYD's last bars of 2026-10-13 read 9.27 in all four. The build of
+  #834 left them at 7.07 after 109 audits. WDC's bars followed its days step by step as audits moved them.
 - **Chart (Playwright), Alpaca's own bars of FGL, ENVX and ITUB.** FGL's hourly chart fell off a 10x step on
   2026-11-30 and now runs through; every session around the four events closes with its day.
 - **Production, read-only, before the deploy.** 17 series of three stocks are off. The longest kind of series

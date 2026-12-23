@@ -408,8 +408,8 @@ a pass that takes one stock every 5 minutes.
   5. The chart: `services/market-data` on the same database with the same preload, and a throwaway spec that signs
      in, opens `/?symbol=STOCK:FGL`, switches to `1h`, zooms out past the event and reads the `/api/stocks`
      responses and `data-price-scale-max`.
-  - Measured 2026-12-23. The worker brought all 21 series of AAOG, AAOX, ABTS and SKYD onto their days in 35
-    seconds, and WDC's `4h` bars after its days; the build of #834 left SKYD at 7.07 beside a day of 9.27 after
+  - Measured 2026-12-23. The worker brought all 21 series of AAOG, AAOX, ABTS and SKYD onto their days in 50
+    seconds, and WDC's `4h` bars after each part of its days; the build of #834 left SKYD at 7.07 beside a day of 9.27 after
     109 audits. FGL's hourly chart read up to 56 before and 5.6 after, and the last bars of the days around each
     event equal the day's close to the closing auction for all four stocks.
 - **Replays.** A rule that holds prices back can keep wrong ones, so replay real splits as well: put the lake

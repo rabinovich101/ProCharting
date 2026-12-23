@@ -357,12 +357,18 @@ test('a stock whose days an audit has moved goes first, then the charted ones, e
 test('a charted stock comes again after an hour, or after a day where nothing could be repaired', async () => {
   const offTimes = sessionsBack(3);
   const pass = await runTurns(
-    { FINE: [[]], STUCK: [[offSeries('1h', offTimes)]] },
-    () => outcome('healthy'),
-    { turns: 4, charted: ['FINE', 'STUCK'], turnMs: 9 * HOUR },
+    {
+      FINE: [[]],
+      STUCK: [[offSeries('1h', offTimes)]],
+      WDC: [[offSeries('4h', offTimes)], []],
+    },
+    (interval) => outcome(interval === '4h' ? 'repaired' : 'healthy'),
+    { turns: 4, charted: ['FINE', 'STUCK', 'WDC'], turnMs: 9 * HOUR },
   );
   const compared = (symbol: string) => pass.compared.filter((entry) => entry === symbol).length;
   assert.equal(compared('FINE'), 4);
+  // Twice around its repair, then on every turn.
+  assert.equal(compared('WDC'), 5);
   // Before and after its audits: on the first turn, and when the pass reaches it on the second. It stays
   // charted, and is not due again.
   assert.equal(compared('STUCK'), 4);

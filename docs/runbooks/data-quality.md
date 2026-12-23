@@ -558,7 +558,8 @@ select symbol, last_seen_at, details->'series' as series
   bars match after the days do. Nothing to do.
 - **None, and it stays for days:** read the worker log for `intraday_level`. `unrepaired` counts the windows
   that changed nothing, by outcome: `healthy` (the audit finds the bars right, so look at the days),
-  `unavailable` or `unresolved`. Alpaca may no longer serve the stock's bars, and then nothing moves them.
+  `unavailable` or `unresolved`, which end the series until the next check. Alpaca may no longer serve the
+  stock's bars, and then nothing moves them. `intraday_level_failed` names a series whose comparison failed.
 - **Compare with TradingView by hand** before changing anything: the issue shows the day's close and the
   last bar's for the newest session.
 - **A bar is missing after a split:** it can be one no provider served on the new price. It is kept:

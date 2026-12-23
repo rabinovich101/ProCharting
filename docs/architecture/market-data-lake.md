@@ -530,15 +530,16 @@ them. Yahoo is asked for days only, because it keeps 60 days of 5m bars and 730 
 - **Evidence, 2026-12-23**, this build against the one before, on production's rows with Alpaca from a
   stand-in and Yahoo's own days.
   - The 37 splits and spin-offs Yahoo lists since 2020 for the stocks with intraday bars, the lake put back
-    to the day of the event, with Yahoo on time and weeks late: no bar ends off its day (3,878 sessions
-    before), and the bars move in the first audit, before the days do.
-  - 120 splits and spin-offs only Alpaca has, invented on 28 stocks: no session ends wrong. Of 40 of them
-    replayed on the build before, every one did.
+    to the day of the event, with a Yahoo that has the event and one that does not yet: no bar ends off its
+    day (3,878 sessions before), and the bars move in the first audit, before the days do.
+  - 355 splits and spin-offs only Alpaca has, invented on 45 stocks, 865,275 sessions: every bar ends with
+    its day. In two of them, on AACOW, a warrant Yahoo has no history of, the days themselves take the
+    invented price, as before. All 40 replayed on the build before ended wrong.
   - 60 real and 60 false events on stocks Yahoo has no history of: the bars end with their days in all but
     one, where the bars are right and the days are the ones left behind.
   - 36 of the real splits on their own day, the bars moved and the days not yet, with Yahoo unreadable: no
     session goes back to the old price. Of 36 splits only SIP has, with Yahoo unreadable, four end on
-    SIP's price, days included: they are under 9%.
+    SIP's price: their factor is under 9%, which nothing judges.
   - 77 stocks as they are, 181,009 sessions: nothing changes, but WDC's `4h` bars follow its days to
     Yahoo's price (11% up before 2025-02-24, SanDisk's spin-off).
   - Alpaca's own bars of FGL, ENVX and ITUB carry its daily factor exactly.
