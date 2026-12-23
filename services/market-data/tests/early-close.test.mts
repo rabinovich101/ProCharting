@@ -88,6 +88,20 @@ test("what Yahoo lists at a stock's early close is no regular bar, whatever its 
   }
 });
 
+test('a window that starts at an early close is empty', () => {
+  // What `repair-quarantined` asks for one of these bars. Yahoo names the day's session there too.
+  const chart = chartOf('IBM 30m');
+  const { timestamp, indicators } = chart.chart.result[0];
+  timestamp.splice(0, timestamp.length - 1);
+  for (const values of Object.values(indicators.quote[0])) values.splice(0, values.length - 1);
+  assert.deepEqual(
+    rowsOf(chart).map(([time]) => time),
+    [CLOSE],
+  );
+
+  assert.deepEqual(parseYahooCandles(chart, 'IBM', '30m'), []);
+});
+
 test('an early close inside a window leaves the full days around it as Yahoo sent them', () => {
   const chart = chartOf('AAPL 60m around the short day');
   const rows = rowsOf(chart);

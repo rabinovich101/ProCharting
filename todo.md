@@ -24600,8 +24600,9 @@ extended hours stay as they are.
   planted ones. The dry run changes nothing, a second run finds nothing, the undo restores the table exactly.
   It stops when a day was not short (a SIP bar after 13:00) or cannot be proven. Its first version would have
   read production's whole candle table: `EXPLAIN` there showed it, the small local copy did not. It now asks
-  for one day and interval at a time, 115 index ranges in all, on PostgreSQL 15 and 17.
-- **Tests.** market-data 711 of 712 (one needs Linux's `flock`), data-quality 220 of 220, with every database test on.
+  for one day and interval at a time, 115 index ranges in all, on PostgreSQL 15 and 17. `repair-quarantined`
+  puts none of the moved bars back; under the old code it would put back all, so the deploy comes first.
+- **Tests.** market-data 712 of 713 (one needs Linux's `flock`), data-quality 220 of 220, with every database test on.
 - **Decided against.** Fetching the half hour from Yahoo's 30m chart: SIP brings it 15 minutes later, and no
   stock only Yahoo serves lacks it. Taking the bars out in the audit: it would take weeks, and it would delete
   on its own.
@@ -24611,5 +24612,7 @@ extended hours stay as they are.
 ## Open items
 - [ ] Indices (`^GSPC`, `^DJI`) keep Yahoo's 13:00 bar. In their hourly chart it is the only one with the last half
   hour, so it should move to 12:30 there and go elsewhere. Compare with TradingView first.
+- [ ] `4h` to `12h` bars of short days that came from Yahoo hold post-market prices until an audit reads their
+  window again. Stocks only Yahoo serves are not affected.
 - [ ] `4h` bars of Yahoo's at 16:00 on full days in September (AAOX and ABTS, 2026-09-18 and 22), flat with volume
   0: `repair-terminal-quotes` reads `1m` to `1h` only.
