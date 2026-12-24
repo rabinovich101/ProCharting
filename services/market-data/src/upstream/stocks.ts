@@ -316,6 +316,32 @@ export const omitYahooIntradayLiveQuote = <T extends Candle>(
   return isRegularSessionEnd ? canonical.slice(0, -1) : canonical;
 };
 
+/** How long after a session the row of its month surely holds it. */
+const MONTH_QUOTE_LIMIT_MS = 7 * DAY_MS;
+
+/**
+ * Drops the last quote from a monthly answer once it is over a week older than the current session.
+ *
+ * Yahoo adds it as a row of its own, and the month's row holds that session by then. The quote can be on
+ * the price from before a split: with FOTB's of 2026-12-11 its December reached 258, beside days of 24.5 to
+ * 27.74 after a 10:1. A month without another row keeps its quote.
+ */
+export const omitYahooRepeatedMonthQuote = <T extends Candle>(
+  candles: readonly T[],
+  regularMarketTime: unknown,
+  regularSessionStart: unknown,
+  timeZone: string,
+): T[] => {
+  const quoteTime = toEpochMs(regularMarketTime) ?? Infinity;
+  const sessionStart = toEpochMs(regularSessionStart) ?? 0;
+  const monthOf = (time: number): number =>
+    canonicalPeriodOpen(exchangeDayStart(time, timeZone), '1M');
+  const isRepeated =
+    sessionStart - quoteTime > MONTH_QUOTE_LIMIT_MS &&
+    candles.some(({ time }) => time !== quoteTime && monthOf(time) === monthOf(quoteTime));
+  return isRepeated ? candles.filter(({ time }) => time !== quoteTime) : [...candles];
+};
+
 /** Yahoo's instrument types for what trades in a US stock session: shares, ADRs, warrants, funds. */
 const US_STOCK_INSTRUMENT_TYPES: ReadonlySet<unknown> = new Set(['EQUITY', 'ETF']);
 
@@ -1981,6 +2007,10 @@ export const parseYahooCandles = (
       : undefined;
   if (sourceInterval === undefined) return candles;
   const exchangeTimeZone = metaRecord?.exchangeTimezoneName;
+  if (sourceInterval === '1M') {
+    const timeZone = resolveExchangeTimeZone(exchangeTimeZone);
+    return omitYahooRepeatedMonthQuote(candles, regularMarketTime, regularSessionStart, timeZone);
+  }
   const regularTradingPeriods = [regularPeriod, metaRecord?.tradingPeriods];
   return sourceInterval === '1d'
     ? omitYahooNextSessionDailyRow(
