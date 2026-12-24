@@ -472,6 +472,49 @@ Short days: the day after Thanksgiving, and July 3 and December 24 when they fal
   bars. Yahoo's `AAPL` 60m and 5m answers at 12:45, 13:02 and 13:20 New York show what nobody has seen yet:
   the row in the first minutes after the close.
 
+## `4h` bars at the close of a full summer day
+
+Before `omitYahooIntradayLiveQuote` was fixed on 2026-09-25, Yahoo's quote at the close was stored as a `4h` bar
+at 16:00 New York (20:00Z): flat, volume 0. `repair-terminal-quotes` removes the stored ones.
+
+- **Run:** `rtk proxy node --experimental-strip-types --test services/market-data/tests/repair-terminal-quotes.test.mts`
+  with `TERMINAL_QUOTE_REPAIR_TEST_DATABASE_URL` on a local `postgres:17-alpine`; without it the database test is
+  skipped. These must stay: the 12:00 bar of the day, a bar with a range or a volume, an `alpaca_sip` bar, the
+  15:00 bar of a winter day, every `4h` bar of a short day, and `8h` and `12h`.
+- **CLI end to end:** build, seed a local database, and start the compiled file with a `node --import` preload that
+  answers `https://api.alpaca.markets/v2/calendar` and refuses other hosts. Dry run, apply, dry run again: the
+  row count changes only on apply, and the last run plans 0.
+- **Production, after deploy.** The owner runs it, outside US market hours, on the VM. List the symbols first
+  (173 bars on 2026-12-23):
+
+  ```sh
+  symbols=$(docker exec supabase-db psql -U postgres -d postgres -Atc "
+    select string_agg(distinct symbol, ',') from public.market_candles
+     where venue = 'stocks' and interval = '4h'
+       and time in (1786132800000, 1787342400000, 1788552000000, 1789156800000, 1789761600000,
+           1790020800000, 1790107200000, 1790193600000, 1790280000000)
+       and volume = 0 and open = high and open = low and open = close
+       and source_provider in ('yahoo', 'legacy')")
+  c=$(docker ps -q --filter label=com.docker.compose.service=market-data \
+    --filter label=com.docker.compose.oneoff=False --filter status=running)
+  repair='node dist/services/market-data/src/repair-terminal-quotes.js'
+  docker exec "$c" $repair --symbols="$symbols" --audit-file=/tmp/terminal-4h-preview.jsonl \
+    | tee ~/terminal-4h-preview.jsonl | tail -n 1
+  grep '"type":"planned"' ~/terminal-4h-preview.jsonl | grep -o '"interval":"[^"]*"' | sort | uniq -c
+  ```
+
+  The count by interval should show 173 for `4h`, or fewer if a symbol's exchange is not a confirmed US one.
+  Rows of `1m` to `1h` are the same kind of observation of these symbols. Then apply:
+
+  ```sh
+  docker exec "$c" $repair --symbols="$symbols" --apply --audit-file=/tmp/terminal-4h-applied.jsonl \
+    | tee ~/terminal-4h-applied.jsonl | tail -n 1
+  ```
+
+  `applied` must equal `planned`, with 0 conflicts. Keep `~/terminal-4h-applied.jsonl`: it holds the original rows,
+  and the container's `/tmp` goes with the next deploy. The symbol query then returns nothing for confirmed
+  exchanges.
+
 ## Nightly daily sweep and scanner freshness
 
 The `Maintain Daily Market Data` workflow is the only writer of the settled daily bar for stocks
