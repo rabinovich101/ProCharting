@@ -24606,14 +24606,14 @@ and the repair in production included.
 
 ## Open items
 - [ ] After the deploy of the new measure: open the charts of AAOG and ABTS once, or wait a day for the pass.
-- [ ] The history walks of `30m`, `8h` and `12h` do not get past their first window (417 of 631): the live
+- [x] (Done: the entry "Intraday history walks get past their first window".) The history walks of `30m`, `8h` and `12h` do not get past their first window (417 of 631): the live
   merge reports Yahoo's clamped coverage although Alpaca served all of it. The fix is one line in
   `fetchStockCandlesForPersistence`; it also lets the walks store about 4.7 million more `30m` rows, so decide that first.
   28 `12h` and 11 `8h` walks time out as well: Alpaca sends a busy stock's half-hour bars in pages of
   about 400, and 1,536 days are 80 of them.
 - [x] (Done: the next entry.) Yahoo's quote at the close of a short day is stored as a 13:00 bar (470 series
   on 2026-11-27). TradingView has none.
-- [ ] LMT's and VSH's `30m`, `8h` and `12h` bars with source `legacy` are adjusted for dividends, 10 to 14% low
+- [x] (Done by the history walks, the same entry.) LMT's and VSH's `30m`, `8h` and `12h` bars with source `legacy` are adjusted for dividends, 10 to 14% low
   in the oldest years. They need a rewrite as a whole.
 
 # No bar after an early close (2026-12-23)
@@ -24682,6 +24682,97 @@ extended hours stay as they are.
   hour, so it should move to 12:30 there and go elsewhere. Compare with TradingView first.
 - [ ] 31 `8h` and `12h` bars of short days from 2024-11-29 to 2025-12-24 hold trading and the post-market's prices:
   AAPL, META, MSFT, NVDA, TSLA, AMD, HPQ, OKLO, SPY. The close is up to 0.47% off, AAPL's `8h` bar of 2025-07-03 has a
-  low 5% under the day's. SIP's bars replace them once the walks of those intervals finish (entry above).
+  low 5% under the day's. SIP's bars replace them once the walks of those intervals pass these days (the next entry).
 - [ ] 173 `4h` bars at 16:00 on full days from 2026-08-07 to 09-24 (58 each on 09-18 and 09-22; AAPL and MSFT on
   09-11), all flat with volume 0: `repair-terminal-quotes` reads `1m` to `1h` only.
+
+# Intraday history walks get past their first window (2026-12-23)
+
+## Ask
+The history walks of a stock's `30m`, `8h` and `12h` bars never leave their first window, so gaps and errors in
+older bars are never found. Find the smallest right fix, measure what it costs in rows and requests, and
+prepare it as a pull request. No production write.
+
+## Findings
+- **A window longer than one request can prove is asked for ever.** The audit moves on only when the fetch covers
+  its whole window. Three things kept it from that:
+  - Windows longer than Yahoo keeps the bars it reads: `30m` asked for 64 days of 60. The same with extended
+    hours for `1h` to `12h`, which are read from half-hour bars.
+  - Windows of 512 to 1,536 days for bars built from half-hour ones ran into the 12 second limit. This also hit
+    `4h`: AAPL, ABTC, AMD and NBIS timed out at their last step.
+  - Series only Yahoo serves start their last window right where Yahoo's history ends. That edge had moved on by 1 to
+    600 ms when the request went out (^TNX, EURUSD=X, GC=F, ^GSPC).
+- **A bar without its first hours, found by the independent review.** Yahoo answers from the hour where its
+  history starts, and a `4h` to `12h` bar keyed before that hour came back with its last hours only: the `12h` bar of
+  2024-12-23 with one hour of seven. A walk of a stock Alpaca has no bars for could store it over a whole one. So could any
+  other read that reaches past the edge. The path for extended hours already left such a bar out.
+- **The coverage the merge reports is right as it is.** The first plan was to report Alpaca's range too. But the range
+  is recorded for each provider, for charts and `backfill` as well, and Yahoo has not served it. A stock Alpaca has no
+  bars for would have stayed stuck. Planning the window right needs neither.
+- **All but two walks were stuck, not 417.** 629 of the 631 on 2026-12-23: 575 with incomplete coverage, 41 timed out,
+  and 13 of thinly traded stocks without a bar in the window. 417 is the part that had bars from both providers. All 15 `30m` to
+  `4h` walks with extended hours were stuck too, and 100 of the 149 `30m`, `8h` and `12h` ones of indices, bonds, currencies and commodities.
+- **The queue already paces the walks:** one window for each in about four and a half days.
+- **LMT and VSH come right in the three intervals.** Their `legacy` bars were 15.7% and 10.6% low in 2020. SMCI's `30m`
+  bars are `legacy` from 2020 on as well, but at the price of its days; its walk replaces them too.
+- **Their `1h` series does not.** It holds a second set of `legacy` bars on the full hour between Alpaca's on the
+  half hour, and so do AAPL's, FN's, GWRE's and PLTR's. A chart draws both. No walk touches them.
+
+## Cost
+- **Rows:** about 2.6 million (2.4 million `30m`, 0.14 million `8h`, 0.05 million `12h`), 0.6 GB in a table of 108 million rows
+  and 25 GB. Less than the 4.7 million first assumed: 246 series have a `30m` walk, Alpaca has no bars for 54 of them,
+  and the rest trade in 83% of the half hours (a sample of 37). The `1h` and `4h` walks with extended hours add 85,000.
+- **Pace:** about 16,000 rows a day for five and a half months, at most 27,000. That is 5% on top of the 321,000 a day
+  inserted now. The `1m`, `5m` and `15m` walks store 24,000 a day by the same rule.
+- **Disk:** a full `30m` step changes 160 blocks and writes 1 MB of log (measured locally beside 190 other series), so about
+  12,000 blocks a day. Each step that stores something makes the scanner compute that series once more.
+- **Requests to Alpaca:** fewer. A step of `4h`, `8h` and `12h` takes up to 13 pages instead of 30, 56 and 84. All `30m` to
+  `12h` walks together: at most 1,800 a day instead of 6,000, or 1.3 of the 200 a minute.
+- **Recommendation: store the rows, with no limit and no slower pace.** A limit would need a rule for one interval only and
+  leave its old bars unchecked, LMT's and VSH's low ones among them. A slower pace would only stretch the five and a half months.
+
+## Checklist
+- [x] `planCandleAuditWindow`: a window lies inside what Yahoo keeps or before it, an hour inside the edge, and is at
+  most 200 days long where Alpaca serves the series.
+- [x] The 200 days of #836's level pass come from the planner now.
+- [x] `fetchYahooCandles`: no `4h` to `12h` bar keyed before Yahoo's history starts.
+- [x] Unit tests: whole walks through the real fetch, with time passing between the steps; receipts against requests.
+  Database test: LMT's `legacy` bars. All fail on the code before. 12 breaks of the new rules, each noticed.
+- [x] The real worker, before and after side by side, against a stand-in for Alpaca with its pages and delays.
+- [x] LMT's `12h` chart in Chromium on both lakes.
+- [x] Rows, requests and disk measured.
+- [x] Docs, runbook, README, verify notes.
+- [x] Independent review: the bar without its first hours, a test that passed because of its calendar, wording. All fixed.
+- [x] Merged with `main` after #837 and #839 (2026-12-24), and both suites run again, also with the clock at other dates.
+- [ ] Owner: merge outside US market hours. After about four and a half days read the runbook's query ("Intraday walks").
+- [ ] Owner, optional: the runbook's statement that puts LMT's and VSH's walks first, once this is live and after the close.
+  Without it their `30m` bars of 2020 stay low until about June 2027.
+
+## Review
+- **What changed:** the window planner of the data-quality service (`candle-audit.ts`), the level pass that now shares its
+  limit (`intraday-level.ts`), and one filter in the Yahoo adapter of market-data (`stocks.ts`). No migration, no setting, no
+  change to the app. Nothing was written in production.
+- **Local run of the real worker:** 29 of 29 walks at the start of their history within 4 minutes, no timeout, the longest
+  audit 5 seconds; #836's build had 19 of 23 still on their first window after the same time. The 13 walks of thinly traded
+  stocks without a bar in the window (AACB, AAHIF, ACFDS and others) stood still on #836's build as in production, and finish now.
+- **No false coverage:** each of 380 recorded ranges lies inside a request that went out. Alpaca's newest one ends 15 minutes
+  after what it was asked for, as before this change.
+- **`legacy` bars:** all 38,520 `30m` bars of LMT and VSH at trading times and all 4,357 of `8h` and `12h` are Alpaca's after the
+  walks.
+- **The runbook's statement for LMT and VSH,** tried locally: all six walks through in under four minutes, ahead of 3,000 others.
+- **Tests** with the databases CI uses, on the merge with #837 and #839: data-quality 219 passed, 7 skipped; market-data
+  713 passed, 2 skipped.
+- **A test that failed on one day only.** On 2026-12-24 two tests of the level pass failed that had passed the evening before. They
+  compared windows planned for 2026-12-23 with those of a worker on the real clock, and since this change a window can end where
+  Yahoo's 30 days of `1m` bars begin. The worker of these tests has their clock now. The check itself covers the same sessions as before.
+- **Bars of short days** (the 31 in the entry above): a walk over 2025-07-03 and 2025-12-24 put SIP's `8h` and `12h` bars over
+  ones with the post-market's prices. Tried on made-up bars, not on production's.
+- **Not tested against Alpaca itself:** its keys stay in production. A stand-in answered with its page size and delays, as
+  #836 had measured them there.
+
+## Open items
+- [ ] The `1h` series of AAPL, FN, GWRE, LMT, PLTR and VSH hold `legacy` bars on the full hour between Alpaca's on the half
+  hour (LMT 10,532, VSH 8,000), adjusted for dividends. A chart draws both: LMT's closes at 288.71, 336.58 and 288.04 in
+  turn on 2021-03-05. Needs a count over all series and an owner-run clean-up. So do the `legacy` `30m` bars from outside trading hours (SMCI 605, VSH 23, LMT 14).
+- [ ] `backfill` and gap-fill record Yahoo's 60 or 730 days as the coverage of a fetch Alpaca served in full. A `30m`
+  series more than 60 days behind is then not taken as contiguous. Read in the code, not reproduced; no harm seen.

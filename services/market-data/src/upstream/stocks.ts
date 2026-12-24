@@ -807,21 +807,13 @@ export const getStockProviderMode = (
     ? 'alpaca'
     : 'yahoo';
 
-/**
- * Earliest time the configured provider can still serve. Backfill tail catch-up
- * starts here when an old ingestion state predates provider retention.
- */
-export const clampStockHistoryStart = (
-  symbol: string,
+/** Earliest time Yahoo still keeps the bars an interval is read from. */
+export const clampYahooHistoryStart = (
   interval: Interval,
   start: number,
   now: number,
   tradingHours: TradingHours = 'regular',
 ): number => {
-  if (interval !== '1d' && hasAlpacaIntradayAccess(symbol, interval)) {
-    return Math.max(start, ALPACA_HISTORY_START_MS);
-  }
-
   // Extended hours read Yahoo's half-hour bars for 1h-12h, so they reach back only as far.
   const sourceInterval =
     tradingHours === 'extended'
@@ -832,6 +824,21 @@ export const clampStockHistoryStart = (
     ? start
     : Math.max(start, now - maxLookbackMs + YAHOO_LOOKBACK_SAFETY_MS);
 };
+
+/**
+ * Earliest time the configured provider can still serve. Backfill tail catch-up
+ * starts here when an old ingestion state predates provider retention.
+ */
+export const clampStockHistoryStart = (
+  symbol: string,
+  interval: Interval,
+  start: number,
+  now: number,
+  tradingHours: TradingHours = 'regular',
+): number =>
+  interval !== '1d' && hasAlpacaIntradayAccess(symbol, interval)
+    ? Math.max(start, ALPACA_HISTORY_START_MS)
+    : clampYahooHistoryStart(interval, start, now, tradingHours);
 
 export const parseAlpacaPage = (
   payload: unknown,
@@ -3106,7 +3113,9 @@ const fetchYahooCandles = async (
       ]
     : canonicalCandles;
   const rangeCandles = recoveredCandles
-    .filter((candle) => candle.time >= startTime && candle.time <= endTime)
+    // From the clamped `start`, not `startTime`: a 4h to 12h bucket keyed before it can lack its first
+    // hours.
+    .filter((candle) => candle.time >= start && candle.time <= endTime)
     .map((candle): SourcedCandle => ({ ...candle, sourceProvider: 'yahoo' }));
   // Settled weeks and months of a US stock follow the lake's SIP daily bars, not Yahoo's.
   const sipRebuild =
