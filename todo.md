@@ -24541,6 +24541,8 @@ and the repair in production included.
 - [x] After the deploy: an audit that throws is tried three times, and the log has the error's code.
 - [x] After the deploy: a session also counts as off where its first or last bar reaches more than 9% outside
   the day's low to high.
+- [x] After the deploy of the new measure: AAOG's and ABTS's last wrong bars repaired and read back.
+- [x] The bars against TradingView, by hand.
 
 ## Review
 - **Code.** The fetch judges a stock's days with the rule of #834 and sets the intraday bars of a refused or
@@ -24600,12 +24602,29 @@ and the repair in production included.
   - The real worker on the rows of 21:33 with the new rule: AAOG's and ABTS's leftovers found and repaired in 9
     seconds, and no bar of the four stocks outside its day.
   - It names no session in 15 of production's 17 series with extended hours (AAPL's long `5m` and `15m` not asked),
-    and its newest day is right around the holiday, the short day and the weekend.
+    and its newest day is right around the holiday, the short day and the weekend. The two left out, asked on
+    2026-12-24: 1,611 sessions each, none named.
   - 18 breaks of the new code, each noticed by a test.
-- **Not verified.** The bars against TradingView: its daily limit was used up. The days were compared for #834.
+- **Production, the new measure** (live since 07:22 UTC on 2026-12-24).
+  - With their charts open, the next turn repaired AAOG (5 windows) and ABTS (1 window) in about a minute. Against
+    the evening before, 499 bars changed: 498 of AAOG's by its split's 50 and one of ABTS's by its 22. No bar is gone.
+  - The first hourly charts of FGL, ENVX and ITUB, from Alpaca and Yahoo themselves, are on the price of their days.
+  - Read back bar by bar: of 154,711 bars of the seven stocks none reaches more than 1.9% outside its day.
+- **Against TradingView**, by hand on 2026-12-24. ENVX's hours are within 0.5%, AAOG's within 2.3%, FGL's within 3%,
+  without a step at the event. ITUB's days are within 0.1%. SKYD's days and hours before 2026-10-14 are 2.1% above
+  TradingView's, which has a factor of 0.979 neither provider has. WDC's stored days and
+  `4h` bars before 2025-02-24 are 10% below TradingView's: open item below.
 
 ## Open items
-- [ ] After the deploy of the new measure: open the charts of AAOG and ABTS once, or wait a day for the pass.
+- [x] (Done, see "Production, the new measure".) After the deploy of the new measure: open the charts of AAOG and
+  ABTS once, or wait a day for the pass.
+- [ ] WDC, 10% low before 2025-02-24 (Alpaca's price; the daily rule trusts Yahoo's, and TradingView has it). Once
+  the cursor of the `stored-basis` lease has passed WDC (it was at RSLBF on 2026-12-24 at 07:35 UTC), the close of
+  2025-02-21 should go from 46.81 to 51.92 within days, and the `4h` bars with it. If it does not, look for an issue
+  `stored-basis:stocks:WDC`.
+- [ ] SKYD, 2.1% high before 2026-10-14: TradingView has a factor of 0.979 that neither provider has. Decide whether
+  to put it on the stored days. The bars would have to be moved with them, because the level check judges only
+  from 9% on.
 - [x] (Done: the entry "Intraday history walks get past their first window".) The history walks of `30m`, `8h` and `12h` do not get past their first window (417 of 631): the live
   merge reports Yahoo's clamped coverage although Alpaca served all of it. The fix is one line in
   `fetchStockCandlesForPersistence`; it also lets the walks store about 4.7 million more `30m` rows, so decide that first.
