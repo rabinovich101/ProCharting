@@ -6229,6 +6229,10 @@ Six existing style color wells control Resistance Daily, Support Daily, Resistan
 Support Weekly, Resistance Monthly and Support Monthly independently, matching the reference video.
 The plot-style menu recipe above supplies the same eleven choices and Price line toggle for each row; no new chrome token is introduced.
 
+**EMA 20/50/100/200** uses the existing indicator picker, price pane and legend. Each
+legend value matches its line. The four editable plot colors default to red (`#f23645`),
+orange (`#ff9800`), aqua (`#00bcd4`) and blue (`#2962ff`) in order of length.
+
 The chart catalog exposes **Moving Average Distance** (`MA Distance %`) through the existing
 picker, input dialog, oscillator pane and legend. Its MA type is the Inputs tab's existing select
 row, labelled `MA type`; the `#2962ff` line is an editable data color. No new chrome token is

@@ -607,15 +607,19 @@ export const computeIndicatorSeries = (
       };
     }
 
-    case 'ma-ribbon':
+    case 'ema-ribbon':
+    case 'ma-ribbon': {
+      const isEma = definition.formula === 'ema-ribbon';
+      const average = isEma ? exponentialMovingAverageValues : simpleMovingAverageValues;
+      const colors = [color, secondaryColor, tertiaryColor, quaternaryColor];
       return {
-        lines: [
-          { label: `MA ${period}`, color, values: simpleMovingAverageValues(values, period) },
-          { label: `MA ${period2}`, color: secondaryColor, values: simpleMovingAverageValues(values, period2) },
-          { label: `MA ${period3}`, color: tertiaryColor, values: simpleMovingAverageValues(values, period3) },
-          { label: `MA ${period4}`, color: quaternaryColor, values: simpleMovingAverageValues(values, period4) },
-        ],
+        lines: [period, period2, period3, period4].map((length, index) => ({
+          label: `${isEma ? 'EMA' : 'MA'} ${length}`,
+          color: colors[index],
+          values: average(values, length),
+        })),
       };
+    }
 
     case 'bb': {
       const bands = calculateBollingerBands(values, period, stdDev);
@@ -2855,6 +2859,26 @@ const TECHNICAL_DEFINITIONS: IndicatorDefinition[] = [
     defaults: { period: 9, period2: 21, source: 'close', color: '#2962ff', secondaryColor: '#ff6d00', tertiaryColor: '#ff9800' },
   },
   {
+    id: 'ema-ribbon',
+    name: 'EMA 20/50/100/200',
+    shortName: 'EMA',
+    description: 'Four exponential moving averages on price',
+    category: 'Trend',
+    pane: 'price',
+    formula: 'ema-ribbon',
+    defaults: {
+      period: 20,
+      period2: 50,
+      period3: 100,
+      period4: 200,
+      source: 'close',
+      color: '#f23645',
+      secondaryColor: '#ff9800',
+      tertiaryColor: '#00bcd4',
+      quaternaryColor: '#2962ff',
+    },
+  },
+  {
     id: 'ema-cross',
     name: 'EMA Cross',
     shortName: 'EMA Cross',
@@ -3718,6 +3742,8 @@ export const getIndicatorLegendSuffix = (definition: IndicatorDefinition, settin
       return `${period} ${period2}`;
     case 'pmc':
       return `${PMC_BENCHMARK_TICKER} ${period} ${signalPeriod}`;
+    case 'ema-ribbon':
+      return `${period}/${period2}/${period3}/${period4}`;
     case 'ma-ribbon':
       return `${period} ${period2} ${period3} ${period4}`;
     case 'bb':
@@ -3876,6 +3902,7 @@ const SETTING_LABEL_OVERRIDES: Partial<Record<IndicatorFormula, Record<string, s
   tema: { period: 'Fast length', period2: 'Medium length', period3: 'Slow length' },
   'ema-ma': { period: 'EMA length', period2: 'MA length' },
   'ma-distance': { smoothingType: 'MA type' },
+  'ema-ribbon': { period: 'Length 1' },
   'ma-ribbon': { period: 'Length 1', period2: 'Length 2', period3: 'Length 3', period4: 'Length 4' },
   alligator: { period: 'Jaw length', period2: 'Teeth length', period3: 'Lips length' },
   'pivots-hl': { period: 'Pivot high bars', period2: 'Pivot low bars' },
@@ -3983,6 +4010,12 @@ const COLOR_LABEL_OVERRIDES: Partial<Record<IndicatorFormula, Partial<Record<str
   },
   tema: { color: 'Fast EMA', secondaryColor: 'Medium EMA', tertiaryColor: 'Slow EMA' },
   'ema-ma': { color: 'EMA', secondaryColor: 'MA' },
+  'ema-ribbon': {
+    color: 'EMA 1',
+    secondaryColor: 'EMA 2',
+    tertiaryColor: 'EMA 3',
+    quaternaryColor: 'EMA 4',
+  },
   'ma-ribbon': {
     color: 'MA 1 color',
     secondaryColor: 'MA 2 color',

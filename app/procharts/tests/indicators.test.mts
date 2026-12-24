@@ -2009,6 +2009,30 @@ const automaticTrendLineOptions = {
   // refEMA comparisons above assert exactly.
 }
 
+// ---------- EMA 20/50/100/200 ----------
+{
+  const definition = getIndicatorDefinition('ema-ribbon');
+  assert(definition.name === 'EMA 20/50/100/200', 'EMA ribbon picker title');
+  assert(definition.pane === 'price', 'EMA ribbon overlays the price chart');
+  const { lines } = computeById('ema-ribbon');
+  const simpleLines = computeById('ma-ribbon').lines;
+  const colors = ['#f23645', '#ff9800', '#00bcd4', '#2962ff'];
+  assert(lines.length === 4, 'EMA ribbon plots four lines');
+  [20, 50, 100, 200].forEach((length, index) => {
+    const line = lines[index];
+    assert(line.label === `EMA ${length}`, `EMA ${length} label`);
+    assert(line.color === colors[index], `EMA ${length} color`);
+    assertSeriesEqual(line.values, refEMA(closes, length), `EMA ${length} on close`);
+    assertSeriesEqual(simpleLines[index].values, refSMA(closes, length), `MA ribbon SMA ${length}`);
+  });
+
+  const settings = { period4: 150, source: 'high', quaternaryColor: '#123456' } as const;
+  const edited = computeById('ema-ribbon', settings).lines[3];
+  assert(edited.label === 'EMA 150' && edited.color === '#123456', 'fourth EMA follows edits');
+  assertSeriesEqual(edited.values, refEMA(highs, 150), 'edited EMA 150 on high');
+  assert(getIndicatorLegendSuffix(definition, settings) === '20/50/100/150', 'edited EMA lengths');
+}
+
 // ---------- Moving Average Distance ----------
 
 {

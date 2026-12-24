@@ -388,6 +388,20 @@ A failed page drops the whole history and the legend shows only the title and in
   - A headless repro must use the paged history the pane holds, not one `/api/stocks` page:
     the lookback and several thresholds scale with the bar count.
 
+## EMA 20/50/100/200
+
+`chart-ema-ribbon` uses the 300-bar BTCUSDT fixture in `ma-distance.spec.ts`.
+Run `rtk pnpm --dir app/procharts run test:indicators` for all four series and
+`rtk pnpm --dir app/procharts exec playwright test tests/e2e/ma-distance.spec.ts -g "EMA 20" --trace on`
+for the signed-in chart with mocked candles and account storage.
+
+1. Choose 1h, open Indicators → Technicals and add `EMA 20/50/100/200` once.
+2. Check for one price overlay and four legend values in order, red, orange, aqua and blue.
+   Compare each value with the reference EMA of the closes for that length.
+3. Open the legend settings. Expect lengths 20, 50, 100 and 200 and source Close.
+   On Style, check the four EMA colors against the legend.
+4. Close the dialog and reload. Check the same four values, console and network trace.
+
 ## Moving Average Distance
 
 `chart-ma-distance`: `ma-distance` in `app/procharts/lib/indicators.ts` plots
