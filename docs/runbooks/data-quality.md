@@ -590,6 +590,10 @@ select * from public.market_candles_quarantine
 A new bar there after a later short day means that Yahoo did not declare the early close in time. Compare
 `meta.tradingPeriods` of its chart with the exchange's calendar before running the script again with that day.
 
+The `1h` series of `^GSPC` and `^DJI` had the last half hour of a short day at 13:00 instead of 12:30.
+`2026-12-24-early-close-index-hour-rekey.sql` moves those bars, under the same conditions; the copies have the
+reason `index hour keyed at an early close, source ...`. Their 13:00 bar on `1m` to `30m` is right.
+
 ## Turning things off
 
 In increasing order of blast radius. Prefer the narrowest that resolves the incident.
