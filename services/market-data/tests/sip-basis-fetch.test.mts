@@ -529,6 +529,86 @@ test('a settled week with an unproven day is unproven', async () => {
   });
 });
 
+test("a settled window names the days only Yahoo has, where Yahoo's price holds", async () => {
+  // GPUS, which SIP serves from 2023-01-03 on. Yahoo rounds its prices to steps of 8,971 dollars, so
+  // two of the shared closes are more than 9% apart. 2023-01-06 is made a day without a trade.
+  const sessions: SessionRow[] = [
+    ['2022-12-29', null, [80_741.6, 98_684.1, 80_741.6, 89_712.9, 7]],
+    ['2022-12-30', null, [89_712.9, 116_626.7, 89_712.9, 107_655.4, 15]],
+    [
+      '2023-01-03',
+      [111_208.2, 116_380.7, 100_362.7, 106_369.5, 4],
+      [116_626.7, 125_598, 107_655.4, 116_626.7, 7],
+    ],
+    [
+      '2023-01-04',
+      [105_785.5, 115_796.7, 105_451.8, 109_289.4, 3],
+      [116_626.7, 125_598, 116_626.7, 116_626.7, 6],
+    ],
+    [
+      '2023-01-05',
+      [111_708.8, 120_837.4, 108_455.1, 117_298.4, 8],
+      [116_626.7, 125_598, 116_626.7, 125_598, 13],
+    ],
+    ['2023-01-06', null, [125_598, 125_598, 125_598, 125_598, 0]],
+    [
+      '2023-01-09',
+      [111_208.2, 120_969.2, 108_538.6, 114_378.5, 4],
+      [116_626.7, 125_598, 116_626.7, 125_598, 7],
+    ],
+    [
+      '2023-01-10',
+      [113_043.6, 116_797.8, 108_455.1, 112_543.1, 4],
+      [125_598, 125_598, 116_626.7, 116_626.7, 7],
+    ],
+  ];
+  const fetchDays = async (symbol: string, rows: SessionRow[], from: string) => {
+    let result: Awaited<ReturnType<typeof fetchStockCandlesWithProvider>> | undefined;
+    await withProviders({ now: '2023-01-11T12:00:00Z', sessions: rows }, async () => {
+      result = await fetchStockCandlesWithProvider(
+        symbol,
+        '1d',
+        Date.parse(from),
+        at('2023-01-10'),
+        10_000,
+        5_000,
+      );
+    });
+    return result!;
+  };
+  const names = (candles: readonly { time: number }[] = []) =>
+    candles.map(({ time }) => new Date(time).toISOString().slice(5, 10));
+  const sipDays = ['01-03', '01-04', '01-05', '01-09', '01-10'];
+  const window = await fetchDays('GPUSA', sessions, '2022-12-01T00:00:00Z');
+  assert.deepEqual(names(window.candles), sipDays);
+  assert.deepEqual(names(window.yahooOnlyDays), ['12-29', '12-30', '01-06']);
+  assert.ok(window.yahooOnlyDays?.every(({ sourceProvider }) => sourceProvider === 'yahoo'));
+
+  // A window from before SIP's history serves them all.
+  const whole = await fetchDays('GPUSB', sessions, '2020-07-01T00:00:00Z');
+  assert.equal(whole.candles.length, sessions.length);
+  assert.equal(whole.yahooOnlyDays, undefined);
+
+  // Yahoo invents a split of the last day: its older prices do not hold, and SIP's do.
+  const invented = sessions.map(([date, sip, yahoo]): SessionRow => {
+    if (date === '2023-01-10') return [date, sip, yahoo];
+    const [open, high, low, close, volume] = yahoo!;
+    return [date, sip, [open * 25, high * 25, low * 25, close * 25, volume]];
+  });
+  const refused = await fetchDays('GPUSC', invented, '2022-12-01T00:00:00Z');
+  assert.deepEqual(names(refused.candles), sipDays);
+  assert.equal(refused.yahooOnlyDays, undefined);
+
+  // SIP invents one instead: Yahoo's prices hold, however far SIP's are from them.
+  const falseSip = sessions.map(([date, sip, yahoo]): SessionRow => {
+    if (!sip || date === '2023-01-10') return [date, sip, yahoo];
+    const [open, high, low, close, volume] = sip;
+    return [date, [open * 25, high * 25, low * 25, close * 25, volume], yahoo];
+  });
+  const trusted = await fetchDays('GPUSD', falseSip, '2022-12-01T00:00:00Z');
+  assert.deepEqual(names(trusted.yahooOnlyDays), ['12-29', '12-30', '01-06']);
+});
+
 test("Yahoo's own prices refute a split that did not happen", async () => {
   const bar = (price: number, close = price): Ohlcv => [
     price,

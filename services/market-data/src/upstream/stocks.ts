@@ -26,6 +26,7 @@ import {
   isStepOfFactor,
   isTradedSession,
   judgeSipSession,
+  selectYahooOnlyDays,
   type TrustedDailyBasis,
 } from './sip-basis.ts';
 
@@ -832,6 +833,12 @@ export interface StockCandleFetchResult {
   disputes?: SipDailyExtremeDispute[];
   /** Yahoo's daily rows for the range: the reference a settled SIP daily fetch was checked against. */
   referenceCandles?: SourcedCandle[];
+  /**
+   * Yahoo's rows of the days SIP has none of, where Yahoo's price holds (sip-basis.ts). They are not
+   * among `candles`: most are days without a trade, which Yahoo lists as flat rows. The audit compares
+   * the ones the lake stores.
+   */
+  yahooOnlyDays?: SourcedCandle[];
   /**
    * Daily sessions whose SIP price basis was refused (sip-basis.ts): Yahoo's row is served, or none
    * where Yahoo has none. Sessions neither provider proves are served as SIP sent them, each candle
@@ -1705,6 +1712,8 @@ interface VerifiedSipDailyWindow {
   withheld: ReadonlySet<number>;
   degraded: boolean;
   refusedSipTimes: ReadonlySet<number>;
+  /** From which session on Yahoo's price basis holds. */
+  yahooFrom: number;
 }
 
 const verifySipDailyWindow = async (
@@ -1738,6 +1747,7 @@ const verifySipDailyWindow = async (
     ...verified,
     withheld: new Set([...verified.withheld, ...refusedSipTimes]),
     refusedSipTimes,
+    yahooFrom: trusted.yahooFrom,
   };
 };
 
@@ -3482,6 +3492,10 @@ export const fetchStockCandlesWithProvider = async (
           yahooResult.firstTradeTime === undefined
             ? {}
             : { firstTradeTime: yahooResult.firstTradeTime };
+        const yahooOnlyDays = withPrefix
+          ? []
+          : selectYahooOnlyDays(alpacaResult.candles, yahooResult.candles, verified.yahooFrom);
+        const besideSip = yahooOnlyDays.length === 0 ? {} : { yahooOnlyDays };
         // A session that failed a check keeps Yahoo's whole row, as it does in the live merge.
         const yahooRows = withPrefix
           ? yahooResult.candles
@@ -3505,6 +3519,7 @@ export const fetchStockCandlesWithProvider = async (
             disputes: verified.disputes,
             refusedSipTimes: verified.refusedSipTimes,
             referenceCandles: yahooResult.candles,
+            ...besideSip,
             ...firstTrade,
           };
         }
@@ -3532,6 +3547,7 @@ export const fetchStockCandlesWithProvider = async (
           disputes: verified.disputes,
           refusedSipTimes: verified.refusedSipTimes,
           referenceCandles: yahooResult.candles,
+          ...besideSip,
           ...firstTrade,
         };
       }

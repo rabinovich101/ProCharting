@@ -936,6 +936,44 @@ test("where SIP is refused, a stored SIP row on Yahoo's basis stands and a Yahoo
   assert.deepEqual(restated.state().stored, [FGL_YAHOO]);
 });
 
+test('a day only Yahoo has is audited where the lake stores it, beside SIP days', async () => {
+  // FLD, 1:25 on 2026-12-23. SIP has it from 2024-08-02 on, Yahoo since 2022.
+  const sessions = [0, 1, 2, 3, 4].map((index) => fglSession - (4 - index) * day);
+  const yahoo = (index: number, close: number): SourcedCandle => ({
+    ...fglRow([close, close * 1.01, close * 0.99, close], 676, 'yahoo'),
+    time: sessions[index]!,
+  });
+  const sip = { ...yahoo(4, 274.73), sourceProvider: 'alpaca_sip' as const };
+  const left = { ...yahoo(0, 10.965), sourceProvider: 'legacy' as const };
+  // SIP served this one once. A Yahoo row never replaces it.
+  const kept = { ...yahoo(1, 10.96), sourceProvider: 'alpaca_sip' as const };
+  const { io, state } = harness([sip], [left, kept, yahoo(3, 10.96), sip]);
+  const result = await auditCandleSeries(
+    db,
+    job,
+    { now, timeoutMs: 1000 },
+    {
+      ...io,
+      fetch: async (...request) => ({
+        ...(await io.fetch(...request)),
+        yahooOnlyDays: [
+          yahoo(0, 274.125),
+          yahoo(1, 274),
+          // Not stored: most such days had no trade.
+          yahoo(2, 274),
+          // Refused by the lake's checks: its close is above its high.
+          { ...yahoo(3, 274), close: 280 },
+        ],
+      }),
+    },
+  );
+  assert.equal(result.status, 'repaired');
+  assert.equal(result.missing, 0);
+  assert.equal(result.details.yahooOnlyDays, 1);
+  assert.equal(result.details.revised, 1);
+  assert.deepEqual(state().stored, [yahoo(0, 274.125), kept, yahoo(3, 10.96), sip]);
+});
+
 test('an aimed audit compares a refused session with Yahoo and reports an unproven one', async () => {
   const options = {
     now,

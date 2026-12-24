@@ -1683,6 +1683,100 @@ test(
         },
       );
 
+      await context.test('days only Yahoo has beside SIP days follow a split that happened', async () => {
+        // FLD, 1:25 on 2026-12-23. SIP serves it from 2024-08-02 on.
+        const sessions: SessionRow[] = [
+          ['2024-07-29', 275, null, 274.125, 0, 676],
+          ['2024-07-30', 274.25, null, 274.125, 0, 264],
+          ['2024-07-31', 274.25, null, 273.65, 0, 520],
+          ['2024-08-01', 274.75, null, 274, 0, 792],
+          ['2024-08-02', 275, 274.73, 274.725, 279, 280],
+          ['2024-08-05', 267.5, 274.61, 274.625, 887, 888],
+          ['2024-08-06', 273.25, 274.5, 274.5, 380, 380],
+          // Yahoo repeats the last price on a day without a trade.
+          ['2024-08-07', 274.5, null, 274.5, 0, 0],
+          ['2024-08-08', 275, 273.75, 273.75, 396, 396],
+          ['2026-12-22', 6.5, 6.375, 6.375, 1_000, 1_000],
+          ['2026-12-23', 5.75, 4.35, 4.35, 8_000, 8_000],
+        ];
+        const yahooDays = sessions.slice(0, 4);
+        const store = (factor: number) =>
+          upsertCandlesDetailed(
+            db,
+            'stocks',
+            'FLD',
+            '1d',
+            sessions.flatMap(([date, open, sip, yahoo, sipVolume, yahooVolume]): SourcedCandle[] => {
+              if (sip !== null) {
+                const bar = dailyBar(date, open, sip, sipVolume);
+                return [{ ...bar, sourceProvider: 'alpaca_sip' }];
+              }
+              if (yahooVolume === 0) return [];
+              const bar = dailyBar(date, open / factor, yahoo! / factor, yahooVolume);
+              // The oldest one has no known source, as 128 days of GPUS.
+              return [{ ...bar, sourceProvider: date === '2024-07-29' ? 'legacy' : 'yahoo' }];
+            }),
+          );
+        const closes = async () =>
+          (await stored()).map((day) => [new Date(day.time).toISOString().slice(0, 10), day.close]);
+        const walk = async (scenario: Partial<Parameters<typeof withProviders>[0]> = {}) => {
+          let result: CandleAuditResult | undefined;
+          await withProviders({ now: '2026-12-24T12:00:00Z', sessions, ...scenario }, async () => {
+            result = await auditCandleSeries(
+              db,
+              {
+                venue: 'stocks',
+                symbol: 'FLD',
+                interval: '1d',
+                mode: 'history',
+                cursor: Date.parse('2024-09-25T00:00:00Z'),
+              },
+              { now: Date.now(), timeoutMs: 5_000 },
+            );
+          });
+          return result!;
+        };
+        const right = sessions.flatMap(([date, , sip, yahoo, , yahooVolume]) =>
+          yahooVolume === 0 ? [] : [[date, sip ?? yahoo]],
+        );
+
+        await reset();
+        await store(25);
+        const repaired = await walk();
+        assert.equal(repaired.status, 'repaired');
+        assert.equal(repaired.changed, 4);
+        assert.equal(repaired.details.yahooOnlyDays, 4);
+        assert.deepEqual(await closes(), right);
+        assert.equal((await walk()).status, 'healthy');
+
+        // Had the split not happened, Yahoo's older prices would not hold, and nothing is compared.
+        await reset();
+        await store(1);
+        const invented = await walk({
+          splits: { '2026-12-23': [1, 25] },
+          sessions: sessions.map(([date, open, sip, yahoo, ...volumes]): SessionRow => {
+            const factor = date < '2026-12-23' ? 25 : 1;
+            return [date, sip === null ? open * factor : open, sip, yahoo! * factor, ...volumes];
+          }),
+        });
+        assert.equal(invented.status, 'healthy');
+        assert.equal(invented.details.yahooOnlyDays, undefined);
+        assert.deepEqual(await closes(), right);
+
+        // One Yahoo invents before SIP's first day: the stored days beside it speak against it.
+        const early = await walk({
+          splits: { '2024-08-01': [1, 25] },
+          sessions: sessions.map((row): SessionRow => {
+            const [date, open, , yahoo, ...volumes] = row;
+            return date < '2024-08-01' ? [date, open * 25, null, yahoo! * 25, ...volumes] : row;
+          }),
+        });
+        assert.equal(early.status, 'healthy');
+        assert.equal(early.details.yahooOnlyDays, yahooDays.length);
+        assert.equal(early.details.isYahooRefuted, true);
+        assert.deepEqual(await closes(), right);
+      });
+
       await context.test(
         "a daily and a weekly series on a basis SIP invented are rewritten from Yahoo's rows",
         async () => {

@@ -241,3 +241,30 @@ export const judgeSipSession = (
   }
   return sip.time >= trusted.yahooFrom ? 'yahoo' : 'unproven';
 };
+
+/**
+ * Yahoo's days that SIP has none of, where Yahoo's price holds: from `yahooFrom` on, or where the
+ * providers are less than a split apart on the nearest day they share. The first alone would drop
+ * GPUS's days before 2023: Yahoo rounds them to 9,000 dollars, and neither provider is proven there.
+ */
+export const selectYahooOnlyDays = <T extends Candle>(
+  sipCandles: readonly Candle[],
+  yahooCandles: readonly T[],
+  yahooFrom: number,
+): T[] => {
+  const sipCloses = new Map(sipCandles.map(({ time, close }) => [time, close]));
+  const shared = yahooCandles.flatMap(({ time, close }) => {
+    const sipClose = sipCloses.get(time);
+    return sipClose === undefined ? [] : [{ time, factor: Math.log(close / sipClose) }];
+  });
+  const isNearSip = ({ time }: Candle): boolean => {
+    let nearest = shared[0];
+    for (const day of shared) {
+      if (Math.abs(day.time - time) < Math.abs(nearest.time - time)) nearest = day;
+    }
+    return nearest !== undefined && !isSplitFactor(nearest.factor);
+  };
+  return yahooCandles.filter(
+    (day) => !sipCloses.has(day.time) && (day.time >= yahooFrom || isNearSip(day)),
+  );
+};

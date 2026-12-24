@@ -2,11 +2,14 @@ import type { Candle } from '../src/types.ts';
 
 export const HOUR = 3_600_000;
 
-/** New York date, SIP's open and close, Yahoo's close (null without a row), and both volumes. */
+/**
+ * New York date, SIP's open and close, Yahoo's close (null where a provider has no row), and both
+ * volumes. Without SIP's row the open is Yahoo's.
+ */
 export type SessionRow = [
   date: string,
-  sipOpen: number,
-  sipClose: number,
+  open: number,
+  sipClose: number | null,
   yahooClose: number | null,
   sipVolume?: number,
   yahooVolume?: number,
@@ -112,6 +115,8 @@ export const extendedBars = (date: string, before: number, after: number): Candl
 interface Scenario {
   now: string;
   sessions: readonly SessionRow[];
+  /** The splits Yahoo records, by date. */
+  splits?: Record<string, [numerator: number, denominator: number]>;
   /** Pre- and post-market bars SIP also serves. */
   extended?: readonly Candle[];
   refuse?: (url: URL) => boolean;
@@ -169,7 +174,7 @@ export const withProviders = async (
       ...sessions.flatMap(([date, open, sipClose, yahooClose, sipVolume, yahooVolume]) => {
         const close = isSip ? sipClose : yahooClose;
         if (close === null) return [];
-        const from = isSip ? open : (open * close) / sipClose;
+        const from = isSip || sipClose === null ? open : (open * close) / sipClose;
         const volume = (isSip ? sipVolume : yahooVolume) ?? 1_000;
         return isDaily
           ? [dailyBar(date, from, close, volume)]
@@ -190,6 +195,14 @@ export const withProviders = async (
         result: [
           {
             meta: { exchangeTimezoneName: 'America/New_York' },
+            events: {
+              splits: Object.fromEntries(
+                Object.entries(scenario.splits ?? {}).map(([date, [numerator, denominator]]) => [
+                  date,
+                  { date: openOf(date) / 1_000, numerator, denominator },
+                ]),
+              ),
+            },
             timestamp: rows.map(({ time }) => time / 1_000),
             indicators: {
               quote: [
