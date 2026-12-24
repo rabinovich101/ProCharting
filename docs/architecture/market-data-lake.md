@@ -622,6 +622,8 @@ them. Yahoo is asked for days only, because it keeps 60 days of 5m bars and 730 
 - **Migration 025** applies the same rule to stored rows (deletions logged to
   `market_candles_intraday_quote_audit`) and runs only after the canonicalizing service is ready.
   Ambiguous `poll_cluster` rows are restored and never freshly deleted; restores are conflict-safe.
+  It is the only file of the `post-market-data` phase, so it runs again only when it is edited or a
+  deploy is forced (`PROCHARTS_FORCE_DEPLOY`, `PROCHARTS_SUPABASE_MIGRATIONS=force`).
   `repair-terminal-quotes` removes stored session-end rows (see Repair CLIs).
 
 ## Yahoo daily keying
@@ -1317,7 +1319,8 @@ Release steps: [deploy-and-infra.md](deploy-and-infra.md#release-sequence); host
   hour between SIP's on the half hour (LMT 10,532 and VSH 8,000 on 2026-12-23), adjusted for dividends. A
   chart draws both, so LMT closes at 288.71, 336.58 and 288.04 in turn on 2021-03-05. No audit takes them out,
   because a provider's missing bar never deletes a stored one. The same holds for `legacy` `30m` bars from
-  outside trading hours (SMCI 605, VSH 23, LMT 14). Open in todo.md.
+  outside trading hours (SMCI 605, VSH 23, LMT 14). `docs/runbooks/stock-off-grid-legacy-bars-census.sql`
+  counts them in every stock series (read-only, not yet run on production). Open in todo.md.
 - data-quality's own `db.connect()` checkouts have no `'error'` listener while they are held:
   the `persistAuditedCandles` transaction (`candle-audit.ts`) and the advisory-lock session in
   `syncGitHubIssues` (`github-issues.ts`). A session terminated while one is held exits data-quality the way market-data
