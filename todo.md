@@ -24806,6 +24806,51 @@ prepare it as a pull request. No production write.
 - [ ] `backfill` and gap-fill record Yahoo's 60 or 730 days as the coverage of a fetch Alpaca served in full. A `30m`
   series more than 60 days behind is then not taken as contiguous. Read in the code, not reproduced; no harm seen.
 
+# `legacy` bars of stocks off the regular grid (2026-12-24)
+
+The history walks in #838 leave old stock bars at times where the provider has no bar.
+The read-only report counts those rows by symbol and interval. Cleanup remains open.
+
+## Checklist
+- [x] Readers traced to the end: alerts, backtests, saved drawings.
+- [x] Writers: what makes a row `legacy`, and when migration 025 runs again.
+- [x] Census file `docs/runbooks/stock-off-grid-legacy-bars-census.sql`, checked on a local database.
+- [ ] Run the census on production, outside US market hours and the nightly sweep. If it finds many more series than
+  AAPL, FN, GWRE, LMT, PLTR, SMCI and VSH, tell the owner before writing the script.
+- [ ] Owner-run script that moves the bars to `market_candles_quarantine`: counts by default, `apply=1`, undo.
+- [ ] Migration 025's copies: if part 4 of the census shows any, the script has to deal with them too.
+- [ ] Apply and undo on a local database with production's rows of LMT, VSH and SMCI, then `repair-quarantined`.
+- [ ] LMT's `1h` chart before and after in Playwright on a local lake.
+- [ ] Document and verify the cleanup, then open its pull request.
+
+## Review
+- **Alerts:** an alert on a drawn line counts every bar since the line's first point, not the newest two. The deleted bars
+  move a line that runs past its second point, on the chart too. The service keeps bar times in memory and only adds to
+  them: with the real classes over a stand-in lake it still counted 1,036 bars after the deletion instead of 836.
+- **App snapshot:** the first request for 1,000 bars after the deletion got 182 deleted ones, marked confirmed. So after
+  `apply=1`: request each series with `limit=5000&confirm=true`, check that the bars are gone, then restart alerts. A
+  restart before that loaded 182 of them again.
+- **Backtests:** they take the newest N stored bars (`selectLatestCandles`), so a doubled `1h` series covers about half the
+  time, at mixed prices. Results on these series change. Finished runs are not computed again.
+- **Drawings** are only in the browser's local storage, so the server cannot count them. The chart gives an anchor without
+  `time` one as soon as its bars load. An anchor at 10:00 keeps its time and then lies between two bars.
+- **Writers:** `source_provider` has the default `legacy`, so any insert that leaves it out writes such a row. The census
+  shows when each series' last one was written.
+- **Migration 025** runs again only when its own file is edited or a deploy is forced, not with every new migration.
+- **`repair-quarantined`** takes the oldest 1,000 unresolved rows of the quarantine, and a row it cannot repair keeps its
+  place. Bars moved there with `repaired_at` null stand in front of all later ones. Decide this in the script.
+- **#840** removes flat `4h` bars at 16:00 New York on summer days. The census counts those of source `legacy` as well.
+- **Checks of the census,** on made-up rows around 26,385 real bars of four stocks (Yahoo through the repository's own
+  code, two years with clock changes and short days): no real bar counts as off the grid, and all nine lines equal counts
+  made separately in Python. With 1.6 million rows it reads by primary key and takes 7 seconds. Not run on production.
+- **Merge review.** On PostgreSQL 17 with 500,011 synthetic candles, the plan used the primary key by venue,
+  symbol and interval. The report flagged three legacy bars with same-day SIP coverage. It kept the LMT bar
+  without coverage separate and reported two off-grid audit copies and one active drawing alert.
+  The report changes no chart data. Browser verification of the cleanup belongs to the open task above.
+
+## Open items
+- [ ] A two-bar read confirms a whole snapshot in `stock-candle-snapshot-cache.ts`, also the bars it did not read.
+
 # The last hour of an index's short day (2026-12-24)
 
 ## Ask

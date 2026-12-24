@@ -35,7 +35,10 @@ account sync are in [chart-controls.md](chart-controls.md#chart-alerts); the tab
   measured spacing, as the chart does before its loaded bars), then advanced by each pass's
   two-bar read. A read that no longer overlaps the history (the service missed bars) drops it, and
   the next pass loads it again. The line's price on the newest bar comes from
-  `getChartAlertLineValueAtBar`, the function the chart uses. A restart pages again.
+  `getChartAlertLineValueAtBar`, the function the chart uses. A restart pages again. A pass only adds
+  bars, so one deleted from the lake is counted until a restart. Refresh the app's snapshot of the
+  series before it ([stock route](chart-data-loading.md#stock-current-tail-route-apistocks)), or the
+  restart loads the deleted bars again.
 - Candles come from the app's own candle routes at `ALERTS_APP_URL`, as the chart requests them
   (`venues.ts` copies `symbol-venue.ts`'s route table, which imports `@/` aliases). One request
   per distinct series per pass, `limit=2`, at most `ALERTS_MAX_SERIES` series. A lake series

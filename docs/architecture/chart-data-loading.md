@@ -102,6 +102,11 @@ candle read is logged as `lake_candles_failed`; see
   making a `refreshTail` claim loser wait for the owner's write.
 - Client repair is capped at `STOCK_REPAIR_MAX_BARS` (1,000). Confirmed latest-N results replace
   their suffix instead of unioning, so Redis cannot resurrect a lake quarantine or deletion.
+  Until such a result covers them, the snapshot still holds the deleted bars, and a two-bar read (the
+  alerts service sends one each pass) dates it as confirmed again: the next request for 1,000 bars got
+  182 deleted ones with `X-Candle-Confirmed: true` (2026-12-24, this route over a stand-in lake). After
+  taking bars out of the lake, request each series once with `limit=5000&confirm=true`, and check with
+  `limit=5000` alone that they are gone. Each app process has its own copy.
 
 ## Stock SSE stream (`/api/stocks/stream`)
 
