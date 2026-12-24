@@ -893,6 +893,162 @@ test(
         },
       );
 
+      // FLD, 1:25 on 2026-12-23: Yahoo's answer and the lake's days are on the new price, the stored bar
+      // has taken the new open and close and still reaches down to 0.15.
+      const splitDays = (factor = 1): SourcedCandle[] =>
+        [
+          [6.25, 10.5, 5.75, 8, 90_000],
+          [8, 8.25, 3.75, 4, 120_000],
+        ].map(([open, high, low, close, volume], index) => ({
+          time: formingWeek + index * 86_400_000 + 9.5 * 3_600_000,
+          open: open! * factor,
+          high: high! * factor,
+          low: low! * factor,
+          close: close! * factor,
+          volume: volume! / factor,
+          sourceProvider: 'alpaca_sip',
+        }));
+      const restated = () => weeklyBar(6.25, 10.5, 3.75, 4, 210_000);
+      const beforeSplit = () => weeklyBar(6.25, 10.5, 0.15, 4, 5_250_000);
+      const writeWeek = (bar: SourcedCandle) => upsertCandlesDetailed(db, 'stocks', 'FLD', '1w', [bar]);
+      const writeDays = (days: SourcedCandle[]) => upsertCandlesDetailed(db, 'stocks', 'FLD', '1d', days);
+
+      await context.test("a split inside the forming week takes the old price's range with it", async () => {
+        await reset();
+        await writeWeek(beforeSplit());
+        await writeDays(splitDays());
+        assert.deepEqual(await writeWeek(restated()), { changed: 1, rejected: 0 });
+        assert.deepEqual(await weeklyRow(), {
+          open: 6.25,
+          high: 10.5,
+          low: 3.75,
+          close: 4,
+          volume: 210_000,
+        });
+
+        // The first answer after the split finds the whole stored bar on the old price.
+        await reset();
+        await writeWeek(weeklyBar(0.25, 0.42, 0.15, 0.16, 5_250_000));
+        await writeDays(splitDays());
+        assert.deepEqual(await writeWeek(restated()), { changed: 1, rejected: 0 });
+        assert.deepEqual(await weeklyRow(), {
+          open: 6.25,
+          high: 10.5,
+          low: 3.75,
+          close: 4,
+          volume: 210_000,
+        });
+
+        // One that lacks Tuesday: its low and its volume come from the days.
+        await reset();
+        await writeWeek(beforeSplit());
+        await writeDays(splitDays());
+        await writeWeek(weeklyBar(6.25, 10.5, 5.75, 8, 90_000));
+        assert.deepEqual(await weeklyRow(), {
+          open: 6.25,
+          high: 10.5,
+          low: 3.75,
+          close: 8,
+          volume: 210_000,
+        });
+
+        // GLTR, 10:1: the old price is the high one.
+        await reset();
+        await writeWeek(weeklyBar(16, 162.31, 14.76, 15.1, 210_000));
+        await writeDays(splitDays().map((day) => ({ ...day, open: 16, high: 16.23, low: 14.76, close: 15 })));
+        await writeWeek(weeklyBar(16, 16.23, 14.76, 15.1, 210_000));
+        assert.equal((await weeklyRow()).high, 16.23);
+      });
+
+      await context.test("a range the forming week's days bear out survives a poorer answer", async () => {
+        await reset();
+        await writeDays(splitDays());
+        await writeWeek(restated());
+        // Monday alone: neither Tuesday's low nor its volume.
+        await writeWeek(weeklyBar(6.25, 10.5, 5.75, 8, 90_000));
+        const row = await weeklyRow();
+        assert.equal(row.low, 3.75);
+        assert.equal(row.volume, 210_000);
+
+        // Up to a rounding past the days it can be a session they lack.
+        await writeWeek(weeklyBar(6.25, 11.4, 3.75, 11, 260_000));
+        await writeWeek(weeklyBar(6.25, 9, 5.75, 8, 90_000));
+        assert.equal((await weeklyRow()).high, 11.4);
+      });
+
+      await context.test("the forming week waits for its days to leave the old price", async () => {
+        await reset();
+        await writeWeek(beforeSplit());
+        await writeDays(splitDays(1 / 25));
+        await writeWeek(restated());
+        assert.equal((await weeklyRow()).low, 0.15);
+        await writeDays(splitDays());
+        await writeWeek(restated());
+        assert.equal((await weeklyRow()).low, 3.75);
+
+        // Without stored days nothing speaks against the range.
+        await reset();
+        await writeWeek(beforeSplit());
+        await writeWeek(restated());
+        assert.equal((await weeklyRow()).low, 0.15);
+      });
+
+      await context.test('a forming week is not written again by an answer that changes nothing', async () => {
+        await reset();
+        const revision = async () =>
+          (
+            await db.query(
+              `select revision from public.market_series_revisions where interval = '1w'`,
+            )
+          ).rows[0].revision;
+        await writeDays(splitDays());
+        // Yahoo served CAN's December like this for three weeks after its 1:25.
+        await writeWeek(beforeSplit());
+        const before = await revision();
+        assert.deepEqual(await writeWeek(beforeSplit()), { changed: 0, rejected: 0 });
+        assert.equal(await revision(), before);
+
+        // Today's high is in Yahoo's answer alone, Tuesday's low in the days alone.
+        await reset();
+        await writeDays(splitDays());
+        await writeWeek(weeklyBar(6.25, 14, 3.75, 13, 300_000));
+        const seen = await revision();
+        const today = weeklyBar(6.25, 14, 5.75, 13, 300_000);
+        assert.deepEqual(await writeWeek(today), { changed: 0, rejected: 0 });
+        assert.equal(await revision(), seen);
+      });
+
+      await context.test('an audit repairs the forming bar of a stock nobody opens', async () => {
+        const auditNow = Math.max(Date.now(), formingWeek + 3_600_000);
+        for (const mode of ['tail', 'history'] as const) {
+          await reset();
+          await writeWeek(beforeSplit());
+          await writeDays(splitDays());
+          const weeklyJob: CandleAuditJob = { ...job, symbol: 'FLD', interval: '1w', mode };
+          const window = planCandleAuditWindow(weeklyJob, auditNow);
+          const result = await auditCandleSeries(
+            db,
+            weeklyJob,
+            { now: auditNow, timeoutMs: 1000 },
+            {
+              ...defaultCandleAuditIo,
+              fetch: async () => ({
+                candles: [restated()],
+                provider: 'yahoo',
+                providers: ['yahoo'],
+                degraded: false,
+                coverageStart: window.start,
+                coverageEnd: window.end,
+              }),
+              recordCoverage: undefined,
+            },
+          );
+          assert.equal(result.status, 'healthy', mode);
+          assert.equal(result.changed, 1, mode);
+          assert.equal((await weeklyRow()).low, 3.75, mode);
+        }
+      });
+
       await context.test('a settled weekly period can still be corrected downward', async () => {
         await reset();
         const settled = formingWeek - 7 * 86_400_000;

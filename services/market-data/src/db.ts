@@ -9,6 +9,7 @@ import {
 } from './types.ts';
 import { canonicalPeriodOpen, type Interval } from './intervals.ts';
 import {
+  BASIS_TOLERANCE,
   findTrustedDailyBasis,
   isClearlyNearer,
   isSamePriceBasis,
@@ -667,6 +668,66 @@ const upsertCandlesWithExecutor = async (
   return { changed, rejected: rejected + heldBackTimes.size, heldBackTimes };
 };
 
+/**
+ * Replaces the stored forming week or month of a stock where it reaches past both the provider's bar and
+ * the lake's days, and returns how many rows changed. It gets their range, and the upsert after it finds
+ * nothing left to merge.
+ *
+ * The upsert keeps the wider range, because an answer can lack sessions an earlier one had. A split inside
+ * the period restates the answer and the days, but not that range: FLD's December kept a low of 0.15 beside
+ * days of 3.75 and more (1:25 on 2026-12-23), as 114 other stocks did that month, and a volume ten times
+ * too large. What reaches past both by more than a rounding has no session behind it.
+ */
+const replaceOutdatedForming = async (
+  db: DbQueryExecutor,
+  symbol: string,
+  interval: '1w' | '1M',
+  candles: readonly SourcedCandle[],
+): Promise<number> => {
+  const bar = candles.reduce((latest, candle) => (candle.time > latest.time ? candle : latest));
+  if (bar.sourceProvider !== 'yahoo') return 0;
+  const result = await db.query(
+    `with wide as (
+       select time, date_trunc($9, timezone('UTC', to_timestamp(time / 1000.0))) as opened
+         from public.market_candles
+        where venue = 'stocks' and symbol = $1 and interval = $2 and time = $3
+          and source_provider = 'yahoo'
+          and date_trunc($9, timezone('UTC', to_timestamp(time / 1000.0)))
+            = date_trunc($9, timezone('UTC', statement_timestamp()))
+          and (high > $5::float8 * $10::float8 or low < $6::float8 / $10::float8)
+     ), seen as (
+       select wide.time, greatest(max(day.high), $5::float8) as high,
+              least(min(day.low), $6::float8) as low,
+              greatest(sum(day.volume), $8::float8) as volume
+         from wide
+         join public.market_candles as day
+           on day.venue = 'stocks' and day.symbol = $1 and day.interval = '1d'
+          and day.time >= (extract(epoch from wide.opened) * 1000)::bigint
+        group by wide.time
+     )
+     update public.market_candles as stored
+        set open = $4::float8, high = seen.high, low = seen.low, close = $7::float8,
+            volume = seen.volume
+       from seen
+      where stored.venue = 'stocks' and stored.symbol = $1 and stored.interval = $2
+        and stored.time = seen.time
+        and (stored.high > seen.high * $10::float8 or stored.low < seen.low / $10::float8)`,
+    [
+      symbol,
+      interval,
+      bar.time,
+      bar.open,
+      bar.high,
+      bar.low,
+      bar.close,
+      bar.volume,
+      interval === '1w' ? 'week' : 'month',
+      Math.exp(BASIS_TOLERANCE),
+    ],
+  );
+  return result.rowCount ?? 0;
+};
+
 /** Writes a judged batch. For weeks and months the caller holds the series lock. */
 const writeCandles = async (
   db: DbQueryExecutor,
@@ -811,6 +872,7 @@ const writeCandles = async (
        and not (${unclampedSipDaily})`;
   let acceptedIndexes = times.map((_, index) => index);
   let rejected = 0;
+  let replaced = 0;
   if (interval === '1w' || interval === '1M') {
     // A provider response can temporarily contain less of the forming period
     // than an earlier response. Classify every candidate while the series lock
@@ -946,6 +1008,10 @@ const writeCandles = async (
         followingRanges.map((range) => range.end),
       ],
     );
+    if (venue === 'stocks') {
+      const accepted = acceptedIndexes.map((index) => candles[index]);
+      replaced = await replaceOutdatedForming(db, symbol, interval, accepted);
+    }
   }
 
   const selectAccepted = <T>(values: readonly T[]): T[] =>
@@ -963,7 +1029,7 @@ const writeCandles = async (
     selectAccepted(sourceProviders),
   ];
   const result = await db.query(upsertSql, upsertValues);
-  return { changed: result.rowCount ?? 0, rejected };
+  return { changed: replaced + (result.rowCount ?? 0), rejected };
 };
 
 /**
