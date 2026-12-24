@@ -24696,13 +24696,15 @@ extended hours stay as they are.
   after the count. The newest of the 565 was first written at 20:31Z the evening before, so the rule has let none in
   since it went live. The quarantine table equals a copy saved before, value by value, and a second run finds nothing.
   Twelve charts, read through the site's data, end before 13:00 on their short day. The first short day under the
-  rule is 2026-12-24 itself: not checked yet.
+  rule is 2026-12-24 itself: not checked yet. A look on the same evening proves nothing: the first of November's bars was
+  stored 3.4 hours after the close, 60% within 26 hours, 92% within 48.
 - **Tests.** market-data 713 of 714 (one needs Linux's `flock`), data-quality 220 of 220, with every database test on.
 - **Decided against.** Fetching the half hour from Yahoo's 30m chart: SIP brings it 15 minutes later, and no
   stock only Yahoo serves lacks it. Taking the bars out in the audit: it would take weeks, and it would delete
   on its own.
-- **Not verified.** What Yahoo sends in the first minutes after an early close: nobody has seen it. TradingView's
-  side: its daily limit was used up.
+- **TradingView, by hand, 2026-12-24.** AAPL `5m` and `30m` and SPY `1h` on 2026-11-27, and ACCS `1h` on 2025-07-03,
+  have no bar at 13:00 or later.
+- **Not verified.** What Yahoo sends in the first minutes after an early close: nobody has seen it.
 
 ## Open items
 - [x] (Done: the next entry.) Indices (`^GSPC`, `^DJI`) keep Yahoo's 13:00 bar. In their hourly chart it is the only one with the last half
