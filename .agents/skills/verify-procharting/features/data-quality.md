@@ -401,8 +401,8 @@ a pass that takes one stock every 5 minutes.
      `1h` to `12h` are built from `30Min`: where no `30m` rows are stored, serve the hourly rows as `30Min` bars
      at the same time, and the `4h` ones half an hour after their key (the first at the open). Serve bars from
      before a split on the price after it, as Alpaca does.
-  3. Production stores no intraday bars of FGL, ENVX and ITUB. Derive theirs from the days: SIP's bars carry
-     the factor of its daily bar (checked against Alpaca on 2026-12-23 for all three).
+  3. Of FGL, ENVX and ITUB production has `1h` bars only, and those are on the right price. Derive Alpaca's from
+     the days: its bars carry the factor of its daily bar (checked on 2026-12-23 for all three).
   4. The worker as above with all intervals, `DATA_QUALITY_INTRADAY_LEVEL_MS=1000` (a turn, one stock of the
      pass) and `DATA_QUALITY_INTRADAY_LEVEL_SPACING_MS=50`. It logs `intraday_level` per stock.
   5. The chart: `services/market-data` on the same database with the same preload, and a throwaway spec that signs
@@ -427,7 +427,10 @@ a pass that takes one stock every 5 minutes.
      empty. An `intraday_level_failed` before them is a try that threw; the third one leaves the window as it
      was. To have a stock compared at once, open its chart.
      Do not run the comparison over many stocks by hand in market hours: it reads from a slow disk.
-  3. SKYD, after its restore script has run: the last `1h` bar of 2026-10-13 closes at 9.27 beside the day.
+  3. SKYD: the last `1h` bar of 2026-10-13 closes at 9.27 beside the day. FGL, ENVX and ITUB: the hours run through
+     2026-11-30, 2026-11-13 and 2021-10-04 without a step. TradingView, by hand, shows the same but for SKYD, 2.1%
+     lower before 2026-10-14 in days and hours. The site shows `1h` only to a signed-in user; `/api/stocks` returns
+     the same bars to anyone.
   4. `select symbol, details from public.data_quality_issues where kind = 'intraday_level_mismatch' and status =
      'open'`: none for more than two days without an open `stored_basis_*` issue of the same stock.
 - **Expected to remain:** Yahoo bars beside Alpaca's repeated prices after a stock has left its exchange

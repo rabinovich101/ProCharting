@@ -559,6 +559,17 @@ them. Yahoo is asked for days only, because it keeps 60 days of 5m bars and 730 
   - 77 stocks as they are, 181,009 sessions: nothing changes, but WDC's `4h` bars follow its days to
     Yahoo's price (11% up before 2025-02-24, SanDisk's spin-off).
   - Alpaca's own bars of FGL, ENVX and ITUB carry its daily factor exactly.
+- **Evidence, 2026-12-24, in production**, compared with TradingView by hand.
+  - None of the 154,711 stored bars of AAOG, AAOX, ABTS, SKYD, FGL, ENVX and ITUB reaches more than 1.9% outside
+    its day's low to high. FGL's, ENVX's and ITUB's were stored that morning, by the first charts of them.
+  - ENVX's hours around its event close within 0.5% of TradingView's, AAOG's around its 1:50 split within 2.3%
+    and FGL's within 3%. The last two trade little, and TradingView's hours hold a part of the trades (0.7 of
+    9.3 million shares in SKYD's first hour of 2026-10-08). ITUB's days are within 0.1%, ABTS's day of
+    2022-09-29 is the same.
+  - SKYD's hours before 2026-10-14 are 2.1% above TradingView's, as its days are: neither provider has
+    TradingView's factor of 0.979 ([above](#sip-daily-price-basis-upstreamsip-basists)).
+  - WDC's days before 2025-02-24 are 10% below TradingView's, which has the price the daily rule trusts
+    (Yahoo's). Its `4h` bars follow when an audit moves the days.
 - **Not covered.**
   - Everything the daily rule leaves open: the bars go with the days. A 3:2 split or a real spin-off only
     SIP has keeps the old price until Yahoo follows (AAON's with a late Yahoo, APTV).
