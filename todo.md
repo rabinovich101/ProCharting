@@ -24452,9 +24452,10 @@ SKYD and BFLR.
   - Production's check of 20:27 UTC read a restored day of SKYD (2026-05-22, stored 10.46, Alpaca 7.978) as
     disputed and asked for no rewrite. BFLR's sampled days are newer than its restored ones. The tail
     audits of both stocks have changed only the running bars.
-  - No walk through the restored days has run on production yet: BFLR's months are due on 2026-12-24 at
-    00:43 UTC, SKYD's at 11:01, days and weeks follow in the rotation. That they change nothing is shown by
-    the local run above and the replays.
+  - No walk through the restored days has run on production yet. BFLR's months were due on 2026-12-24 at
+    00:43 UTC and SKYD's at 11:01, but the history queue is about four days behind. That they change nothing
+    is shown by the local run above and the replays. On 2026-12-24 at 11:13 UTC every restored row was as
+    the restore left it.
   - The ten stocks the new version had repaired by then match Yahoo on every day. None of the 11 the version
     before it repaired between 10:20 and 14:01 UTC has SKYD's damage. GORO, GPUS and QH keep old stretches
     from before. FLD, split that day, still had its days on the old price; opening its chart repaired them.
@@ -24466,8 +24467,9 @@ SKYD and BFLR.
   as SKYD's. AMC (2022-08-22) is not checked against TradingView.
 - [ ] A real spin-off only Alpaca knows (APTV's kind, about 1 in 15 of such events since 2020) keeps the
   old price before it and reads as disputed until Yahoo follows.
-- [ ] A stock Alpaca starts to serve later than 2020-07-27 keeps a few of Yahoo's days on the old price
-  after a real split (6 of BFLR's 2,224): the window with Alpaca's first day does not ask Yahoo for them.
+- [x] (Done: the entry "A split inside the running month, and days only Yahoo has".) A stock Alpaca starts to
+  serve later than 2020-07-27 keeps a few of Yahoo's days on the old price after a real split (6 of BFLR's
+  2,224): the window with Alpaca's first day does not ask Yahoo for them.
 
 # Release unused chart memory (2026-12-23)
 
@@ -24933,3 +24935,74 @@ Take out the 173 flat `4h` bars at 16:00 New York that Yahoo's quote at the clos
 - All 125,042 indicator checks and 64 related tests passed, including independent EMA and SMA comparisons over 700 bars. App and scanner-core type checks, chart history, layout persistence and design token parity passed. ESLint reported the same ten scanner-core errors and one test warning as the base revision.
 - Playwright used a test session, mocked candles, WebSocket and account APIs. The 1h BTCUSDT chart showed 243.64, 236.81, 224.54 and 199.69 in one legend row. Inputs, Style and reload matched. A temporary dark-theme check verified 1D values and a fourth length of 150 after reload. Live providers and cloud sync were outside this test.
 - The fixture now returns empty alert lists because the local Supabase proxy returned two 500s on the first run. All three final browser checks passed, including Moving Average Distance. Traces showed no console or page errors or HTTP 4xx/5xx responses. The chart canceled superseded requests during navigation. Removed temporary tests, screenshots, traces and the local Next.js test build.
+
+# A split inside the running month, and days only Yahoo has (2026-12-24)
+
+## Ask
+"Fix them", in answer to: fix the December candles and the FLD and GPUS gap in a new pull request.
+
+## Findings
+- **A running week or month only ever got wider.** The lake merges Yahoo's answers for it: the higher high, the
+  lower low, the larger volume. After a split inside the period the old extreme is on another price and never
+  leaves. On 2026-12-24 the December candle of 115 stocks that had split held one: FLD's low read 0.15 beside
+  days of 3.75 and more, GLTR's high 162 beside 16. The audit applies the same merge and called them healthy.
+  The end of the period puts it right: after 205 splits in October and November no month was wrong.
+- **The merge cannot simply go.** An answer can hold Monday alone, and in September Yahoo's month lacked the
+  sessions of the running week.
+- **Yahoo repeats an old quote.** It adds the last quote to a monthly answer as a row of its own, also for a stock
+  that no longer trades. FOTB's, of 2026-12-11, is still in the price from before its 10:1.
+- **Days only Yahoo has were never compared.** A daily window that starts after 2020-07-27 and holds any day of
+  Alpaca's left them out and still counted as covered. FLD's 525 days from before Alpaca's first one kept a 25th of
+  their price through every walk, 128 of GPUS a fifth.
+- **I had reported wrong candles as right.** On 2026-12-23 I called the monthly candles of VIVS, OPTT and RYET
+  repaired. My comparison read closing prices only.
+- **My first version could make right prices wrong.** The review showed it, on real rows and staged events. The cut
+  took prices from the lake's days into the bar, where Alpaca repeats the last exchange price of a stock that has
+  left (OMH: 2.35 beside trades of 0.06 to 0.24). Without its old quote NXTC's impossible month passed as a valid
+  one at a third of its price. And an older split Yahoo invents hid behind a later real one: 622 right days of FLD
+  would have followed it, 97 on the version before.
+- **My replay could not see NXTC.** It skipped the fetch path and compared neither open nor close.
+
+## Checklist
+- [x] `db.ts` (`trimOutdatedForming`): a stock's running week or month is cut back to what the answer or the lake's
+  days bear out, before the merge.
+- [x] `upstream/stocks.ts` (`omitYahooRepeatedMonthQuote`): a month drops a last quote over a week old, unless it is
+  impossible with it and so gets rebuilt from the days.
+- [x] `upstream/sip-basis.ts` (`selectYahooOnlyDays`), `upstream/stocks.ts`, `candle-audit.ts`: the days only Yahoo
+  has are named and audited, where a day both providers have bears them out.
+- [x] `stored-basis.ts`: rule version 4, so that restarts used up under the old rule do not count.
+- [x] Unit and database tests; 34 breaks of the new code, each noticed by a test.
+- [x] Replays against the version before, a local run of the real worker, the chart.
+- [x] Independent review: four reviewers, a skeptic for each. What it found is fixed or listed under "Not covered".
+- [x] Docs, verify notes.
+- [ ] Merge, deploy, read production.
+
+## Review
+- **Running candles**, the real answers and rows of 520 stocks through the whole fetch path, all five fields: of
+  1,032 weeks and months 147 came nearer to their days and 883 stayed the same. One got worse: FULC's close (116.1
+  before, 3.87 on the version before, its days end at 8.18), because Yahoo has multiplied its month by 30.
+- **480 December splits staged on 60 stocks** in five orders of who restates when. Of the 770 bars whose days are
+  right and Yahoo has followed, 762 end right, 353 on the version before, and none ends worse.
+- **Daily history of 40 real stocks.** FLD's 525 wrong days and GPUS's 128 are right after one walk, the other 38
+  come out the same. 78 days of GPUS stay over 9% from Yahoo, whose prices there move in steps of 9,000 dollars.
+- **720 staged daily histories** with splits that are real, invented, late or applied to some days only: 130,628
+  wrong days against 159,369 on the version before. 3,658 right days turned wrong, in 37 histories: 3,201 by an event
+  under 2:1 that only Yahoo has, 399 by another company's prices, the others single days. The version the review saw
+  damaged 13,840.
+- **Real lake and worker, production's rows.** FLD's and GPUS's days and FLD's December are right within a minute of
+  opening their charts. The version before left all of it and gave FLD up as unrepaired.
+- **Chart (Playwright and DevTools).** FLD's December reads L 3.75 (0.15 before), and its daily chart no longer falls
+  to 10 dollars from mid-2022 to August 2024.
+- **Tests.** market-data 725 of 726, one needs Linux; data-quality 235 of 235, database tests included, on Postgres 15 too.
+- **Production, read-only.** The new statement reads by primary key only, a month's days at most.
+- **To expect after the deploy.** TGHL's December low rises from 0.1202 to 0.1676: Yahoo has withdrawn those days and
+  the lake never had them. The end of the month would take it as well. And 61 of the 103 open price-basis issues,
+  the ones rule 3 judged, may restart their stock's walks twice again, intraday ones included.
+
+## Open items
+- [ ] A running candle stays wrong until its month ends where Yahoo's own is (CAN, TTMX, RYET, BOLD, SST, FULC). The
+  lake could build it from its own days instead, once those are proven.
+- [ ] BURU has no days from 2022-06-30 to 2023-01-31, though Yahoo has 141 with trades. The audit adds none beside
+  Alpaca's days, because Yahoo lists days without a trade as well.
+- [ ] The history walk marks Alpaca's first day as a stock's verified first bar even where Yahoo's answer lists
+  traded days before it. The scanner corrects itself once an older week is stored.

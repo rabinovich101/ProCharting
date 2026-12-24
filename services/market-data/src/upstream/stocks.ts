@@ -329,7 +329,7 @@ const MONTH_QUOTE_LIMIT_MS = 7 * DAY_MS;
  *
  * So does a month that is impossible with it, because only that gets it rebuilt from the lake's days
  * (`recoverFormingPeriodCandles`). NXTC's own December row stayed on the price from before a 1:3 split, and
- * the quote's close is the one number of the answer after it.
+ * of the whole answer only the quote's close was on the new one.
  */
 export const omitYahooRepeatedMonthQuote = <T extends Candle>(
   candles: readonly T[],
