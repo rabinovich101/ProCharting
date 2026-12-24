@@ -24712,8 +24712,9 @@ extended hours stay as they are.
 - [ ] 31 `8h` and `12h` bars of short days from 2024-11-29 to 2025-12-24 hold trading and the post-market's prices:
   AAPL, META, MSFT, NVDA, TSLA, AMD, HPQ, OKLO, SPY. The close is up to 0.47% off, AAPL's `8h` bar of 2025-07-03 has a
   low 5% under the day's. SIP's bars replace them once the walks of those intervals pass these days (the next entry).
-- [ ] 173 `4h` bars at 16:00 on full days from 2026-08-07 to 09-24 (58 each on 09-18 and 09-22; AAPL and MSFT on
-  09-11), all flat with volume 0: `repair-terminal-quotes` reads `1m` to `1h` only.
+- [x] 173 `4h` bars at 16:00 on full days from 2026-08-07 to 09-24 (58 each on 09-18 and 09-22; AAPL and MSFT on
+  09-11), all flat with volume 0: `repair-terminal-quotes` reads `1m` to `1h` only. It reads `4h` now, see
+  "`4h` bars at the close of a full summer day" below; the owner's run is open there.
 
 # Intraday history walks get past their first window (2026-12-23)
 
@@ -24888,3 +24889,33 @@ days stay as they are.
 - **Differs from TradingView still.** It draws flat bars after the last print (13:30 on `1h`, 13:05 to 13:35 on `5m`, 13:01 and
   later on `1m`). Yahoo does not serve them.
 - **Not verified.** Production was not read. What Yahoo sends in the first minutes after an early close.
+
+# `4h` bars at the close of a full summer day (2026-12-24)
+
+## Ask
+Take out the 173 flat `4h` bars at 16:00 New York that Yahoo's quote at the close left before the fix of
+2026-09-25. Extend `repair-terminal-quotes`; no production write without the owner.
+
+## Checklist
+- [x] Check that nothing in the tool assumes an interval of an hour or less.
+- [x] Tests first: two fail on the old code, all 12 pass on the new.
+- [x] Read `4h` in `repair-terminal-quotes.ts`.
+- [x] The built CLI against a local Postgres 17: dry run, apply, second run.
+- [x] README, architecture, verify notes with the owner's commands.
+- [x] Integrate the index and intraday changes from #841 and #842 and rerun the affected tests.
+- [ ] Merge and deploy.
+- [ ] The owner runs the commands in `.agents/skills/verify-procharting/features/data-quality.md`.
+
+## Review
+- **Code.** One interval added to the list, which is now `REPAIR_INTERVALS`. The tool compares only a bar's start with the
+  close of the Alpaca calendar. `4h` bars start every four hours UTC, so only the summer close at 20:00Z matches;
+  the closes at 21:00Z, 18:00Z and 17:00Z do not. `8h` and `12h` bars never start at a close.
+- **Tests.** market-data 715 of 715, with every database test on.
+- **CLI.** Among 1.8 million local rows it removed the two bars it should and left nine near misses. The calendar was
+  a stand-in for `fetch`. With `--symbols` the plan uses the primary key.
+- **Merge verification.** All 187 tests for early closes, extended hours, stock ingestion and terminal quotes
+  passed together with local PostgreSQL 17. Playwright selected `^GSPC` in the Indices tab and showed its daily
+  legend with mocked quotes. The trace showed HTTP 200 for both candle requests and no console errors.
+  This checks symbol selection only. Stored bars change when the owner runs the repair.
+- **Not verified.** The plan and the run time on production, where the tool reads all rows of the named symbols in
+  six intervals. The commands therefore name the symbols and belong outside US market hours.

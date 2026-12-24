@@ -387,15 +387,18 @@ still counts as a successful repair and is marked complete.
 
 After deploying the provider fix, `repair-terminal-quotes` removes stored flat,
 zero-volume Yahoo/legacy observations exactly at an authoritative Alpaca regular-session
-close. It checks only `stocks` rows at `1m`, `5m`, `15m`, `30m`, and `1h` for symbols
+close. It checks only `stocks` rows at `1m`, `5m`, `15m`, `30m`, `1h`, and `4h` for symbols
 whose directory exchange is NASDAQ, NYSE, AMEX, ARCA, NYSEARCA, BATS, or CBOE.
 Session-open and in-session rows, other providers, and unverified exchanges are preserved.
 The calendar accounts for early closes and DST; a missing session is not deletion proof.
-A bar at an early close that has a range or a volume is not such an observation, and `4h` to `12h` are not
-read: `docs/runbooks/2026-12-23-early-close-bars-quarantine.sql` takes both out on short days.
+A `4h` bar starts at a close only on a full day in summer time (16:00 New York, 20:00Z). `8h` and `12h` bars
+never do and are not read. A bar at an early close that has a range or a volume is not such an observation:
+`docs/runbooks/2026-12-23-early-close-bars-quarantine.sql` takes those out on short days, and the `4h` to `12h`
+bars that hold nothing but the row at the close.
 
-`DATABASE_URL` and the existing Alpaca credential pair are required. Run a dry-run first;
-`--symbols` is optional. Every audit path must be new:
+`DATABASE_URL` and the existing Alpaca credential pair are required. Run a dry-run first.
+`--symbols` is optional, but without it the command reads every stock's rows of all six intervals; on
+production name the symbols and run it outside US market hours. Every audit path must be new:
 
 ```sh
 pnpm --filter @procharting/market-data repair-terminal-quotes \

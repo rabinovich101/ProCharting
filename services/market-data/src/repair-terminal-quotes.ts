@@ -10,7 +10,8 @@ import { validateCandle, type SourcedCandle } from './types.ts';
 import { fetchAlpacaCalendar, type AlpacaTradingSession } from './upstream/stocks.ts';
 
 const BATCH_SIZE = 200;
-const NATIVE_INTERVALS = ['1m', '5m', '15m', '30m', '1h'];
+// A `4h` bar starts at a close only in summer (20:00Z); `8h` and `12h` bars never do.
+const REPAIR_INTERVALS = ['1m', '5m', '15m', '30m', '1h', '4h'];
 const US_EXCHANGES = ['NASDAQ', 'NYSE', 'AMEX', 'ARCA', 'NYSEARCA', 'BATS', 'CBOE'];
 
 export interface TerminalQuoteRow extends SourcedCandle {
@@ -82,7 +83,7 @@ export const getTerminalRepairHeaders = (
 
 const isRepairCandidate = (row: TerminalQuoteRow): boolean =>
   row.venue === 'stocks' &&
-  NATIVE_INTERVALS.includes(row.interval) &&
+  REPAIR_INTERVALS.includes(row.interval) &&
   US_EXCHANGES.includes(row.exchange.trim().toUpperCase()) &&
   (row.sourceProvider === 'yahoo' || row.sourceProvider === 'legacy') &&
   validateCandle(row) === null &&
@@ -139,7 +140,7 @@ export const selectTerminalQuoteRows = async (
         and upper(btrim(directory.exchange)) = any($2::text[])
         and ($3::text[] is null or candle.symbol = any($3::text[]))
       order by candle.time, candle.symbol, candle.interval`,
-    [NATIVE_INTERVALS, US_EXCHANGES, symbols],
+    [REPAIR_INTERVALS, US_EXCHANGES, symbols],
   );
   // extra_float_digits=0 truncates float8 text before pg can parse it. Decode the
   // stored bits so the audit and exact DELETE guard retain the original tuple.

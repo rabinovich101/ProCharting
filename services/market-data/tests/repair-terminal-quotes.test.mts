@@ -77,11 +77,41 @@ test('unproven dates, holidays, valid zero-volume session bars and adjoining ses
   );
 });
 
+test('a 4h bar is removed only where it starts at the close of a full summer day', () => {
+  // 2026-03-09 is the first summer-time session: 16:00 New York is 20:00Z, a 4h boundary.
+  const atClose = row({ interval: '4h' });
+  const shortSummerDay = {
+    date: '2025-07-03',
+    openTime: Date.parse('2025-07-03T13:30:00Z'),
+    closeTime: Date.parse('2025-07-03T17:00:00Z'),
+  };
+  const preserved = [
+    row({ interval: '4h', time: Date.parse('2026-03-09T16:00:00Z') }),
+    row({ interval: '4h', high: 336 }),
+    row({ interval: '4h', volume: 1 }),
+    row({ interval: '4h', sourceProvider: 'alpaca_sip' }),
+    // Winter: 15:00 New York, an hour before the close.
+    row({ interval: '4h', time: Date.parse('2026-03-06T20:00:00Z') }),
+    // Short days, winter then summer: the bar the close falls in, and the one after it.
+    row({ interval: '4h', time: Date.parse('2026-11-27T16:00:00Z') }),
+    row({ interval: '4h', time: Date.parse('2026-11-27T20:00:00Z') }),
+    row({ interval: '4h', time: Date.parse('2025-07-03T16:00:00Z') }),
+    row({ interval: '4h', time: Date.parse('2025-07-03T20:00:00Z') }),
+  ];
+  assert.deepEqual(
+    planTerminalQuoteRepair([atClose, ...preserved], [shortSummerDay, ...sessions]),
+    [atClose],
+  );
+  const legacy = row({ interval: '4h', sourceProvider: 'legacy' });
+  assert.deepEqual(planTerminalQuoteRepair([legacy], sessions), [legacy]);
+});
+
 test('repair protects other venues, intervals, providers, unknown exchanges and actual OHLCV', () => {
   const preserved = [
     row({ venue: 'indices' }),
     row({ interval: '1d' }),
-    row({ interval: '4h' }),
+    row({ interval: '8h' }),
+    row({ interval: '12h' }),
     row({ sourceProvider: 'alpaca_sip' }),
     row({ sourceProvider: 'external' }),
     row({ exchange: 'OTC' }),
@@ -293,6 +323,39 @@ test(
         6,
       );
       assert.equal((await selectTerminalQuoteRows(db, ['AAPL'])).length, 0);
+
+      const noon = Date.parse('2026-03-09T16:00:00Z');
+      await client.query(
+        `insert into pg_temp.market_candles
+         select 'stocks', 'AAPL', bar.interval, bar.time, 335.92, bar.high, 335.92, 335.92,
+                bar.volume, bar.source, $3::timestamptz
+           from (values ('4h', $1::bigint, 335.92::float8, 0::float8, 'yahoo'),
+                        ('4h', $2::bigint, 335.92, 0, 'yahoo'),
+                        ('8h', $2::bigint, 335.92, 0, 'yahoo'),
+                        ('4h', $1::bigint - 86400000, 335.92, 0, 'alpaca_sip'),
+                        ('4h', $1::bigint - 2 * 86400000, 336, 0, 'yahoo'),
+                        ('4h', $1::bigint - 3 * 86400000, 335.92, 1, 'yahoo'))
+                as bar(interval, time, high, volume, source)`,
+        [row().time, noon, row().ingestedAt],
+      );
+      const fourHourRows = await selectTerminalQuoteRows(db, ['AAPL']);
+      assert.deepEqual(
+        fourHourRows.map(({ interval, time }) => ({ interval, time })),
+        [
+          { interval: '4h', time: noon },
+          { interval: '4h', time: row().time },
+        ],
+      );
+      assert.deepEqual(
+        await applyTerminalQuoteRepair(
+          db,
+          planTerminalQuoteRepair(fourHourRows, sessions),
+          sessions,
+        ),
+        [{ symbol: 'AAPL', interval: '4h', time: row().time }],
+      );
+      const kept = await client.query("select 1 from pg_temp.market_candles where symbol = 'AAPL'");
+      assert.equal(kept.rowCount, 5);
     } finally {
       await client.end();
     }
