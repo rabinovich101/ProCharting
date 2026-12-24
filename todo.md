@@ -24552,7 +24552,77 @@ and the repair in production included.
   `fetchStockCandlesForPersistence`; it also lets the walks store about 4.7 million more `30m` rows, so decide that first.
   28 `12h` and 11 `8h` walks time out as well: Alpaca sends a busy stock's half-hour bars in pages of
   about 400, and 1,536 days are 80 of them.
-- [ ] Yahoo's quote at the close of a short day is stored as a 13:00 bar (470 series on 2026-11-27).
-  TradingView has none.
+- [x] (Done: the next entry.) Yahoo's quote at the close of a short day is stored as a 13:00 bar (470 series
+  on 2026-11-27). TradingView has none.
 - [ ] LMT's and VSH's `30m`, `8h` and `12h` bars with source `legacy` are adjusted for dividends, 10 to 14% low
   in the oldest years. They need a rewrite as a whole.
+
+# No bar after an early close (2026-12-23)
+
+## Ask
+On a short day New York closes at 13:00, and the lake stores a bar of Yahoo's at 13:00 in a stock's regular
+intraday series. Stop storing such bars, and take the stored ones out with a copy kept. Ordinary days and
+extended hours stay as they are.
+
+## Findings
+- **Yahoo sends the row in every interval, also months later,** in four shapes: flat or with a range, with or
+  without volume. It is the closing auction or the first bar of the post-market. No test on its shape can work.
+- **Yahoo says when the day was short.** Its charts list every session, two years back too. At the close of a
+  full day they list nothing but the live quote, which is dropped already.
+- **A general rule would have deleted real bars.** On a short day Yahoo declares the stock session for futures
+  and the dollar index as well, and those trade on after 13:00. The lake has intraday bars of 26 of them, so
+  the rule asks for a US stock or fund.
+- **In the hourly chart the row has swallowed 12:30 to 13:00,** mixed with post-market prices: AAPL's of
+  2025-07-03 has a low of 201.25 on a day that did not trade below 211.81. The `4h` to `12h` bars built from it
+  carried that. SIP has the half hour. The stocks only Yahoo serves have a row of their own for it.
+- **For a thin stock the row alone became a whole bar.** ACCS last traded at 11:45 on 2025-07-03 and has a flat
+  `4h` bar at 12:00. Found in the first full count on production, after the script was written: such a bar
+  starts before 13:00, the script did not look there, and no audit takes out a bar without a replacement.
+
+## Checklist
+- [x] `upstream/stocks.ts`: `omitYahooEarlyCloseRows`, before the live-quote rule, so `4h` to `12h` get it too.
+- [x] Tests on Yahoo's real answers with their metadata; 12 breaks of the rule, each noticed by a test.
+- [x] Old and new code on 516 real charts, two local lakes on the short day's clock, the chart.
+- [x] `docs/runbooks/2026-12-23-early-close-bars-quarantine.sql`, tried on production's rows in a local
+  Postgres.
+- [x] Full count on production (read-only, after the US close), and the script's second rule for `4h` to `12h`.
+- [x] Docs, runbook, README, verify notes.
+- [ ] Merge and deploy. Before 2026-12-24 18:00Z (13:00 New York) the rule catches that short day too.
+- [ ] The owner runs the script after the deploy. It covers 2026-12-24, so a later deploy only means more rows.
+
+## Review
+- **Code.** One function in the Yahoo adapter. It drops the rows from the end of a declared session shorter
+  than 6.5 hours to the end of that date, for `EQUITY` and `ETF` on New York time.
+- **Real charts, old code against new.** 407 charts of US stocks and funds, 275,000 rows: 236 go, all at 13:00 of a
+  short day, and nothing else changes. 109 charts of futures, currencies, indices and foreign stocks lose
+  nothing.
+- **Two local lakes at 13:05 and 13:40 on 2026-11-27.** The old one stored a 13:00 bar in `5m` to `1h`, and its
+  `4h` to `12h` bars closed at the post-market's 358.75. The new one stored none; from 13:15 on `1h` ends with
+  SIP's 12:30 bar and all of them close at 358.70.
+- **Chart (Playwright).** The same spec fails on the old lake (`30m` ends 13:00, volume 0) and passes on the new.
+- **Production, 2026-12-23 21:16Z.** 501 bars at or after 13:00, 460 of them of 2026-11-27 (504 at 21:04Z: #836's
+  split check took out three of AAOG's in between), and 68 `4h` to `12h` bars made of the row alone, 162
+  stocks in all. Each of the 68 was held against Yahoo's 60m chart of its day: nothing but the 13:00 row lies
+  in it. The rule for them: Yahoo's, no volume, a day SIP serves, no shorter bar in it.
+- **Script.** On 155,876 local rows, among them production's own of the six days concerned, it moved the 577 it
+  should and nothing else, copies equal to the last digit. The dry run changes nothing, a second run finds
+  nothing, the undo restores the table exactly. It stops when a day was not short (a SIP bar after 13:00) or
+  cannot be proven. 11 breaks of the second rule, each noticed by a row. Its first version would have read
+  production's whole candle table: `EXPLAIN` there showed it, the small local copy did not. It now asks for
+  one day and interval at a time by index, on PostgreSQL 15 and 17. `repair-quarantined` puts none of the
+  moved bars back; under the old code it would, so the deploy comes first.
+- **Tests.** market-data 713 of 714 (one needs Linux's `flock`), data-quality 220 of 220, with every database test on.
+- **Decided against.** Fetching the half hour from Yahoo's 30m chart: SIP brings it 15 minutes later, and no
+  stock only Yahoo serves lacks it. Taking the bars out in the audit: it would take weeks, and it would delete
+  on its own.
+- **Not verified.** What Yahoo sends in the first minutes after an early close: nobody has seen it. TradingView's
+  side: its daily limit was used up.
+
+## Open items
+- [ ] Indices (`^GSPC`, `^DJI`) keep Yahoo's 13:00 bar. In their hourly chart it is the only one with the last half
+  hour, so it should move to 12:30 there and go elsewhere. Compare with TradingView first.
+- [ ] 31 `8h` and `12h` bars of short days from 2024-11-29 to 2025-12-24 hold trading and the post-market's prices:
+  AAPL, META, MSFT, NVDA, TSLA, AMD, HPQ, OKLO, SPY. The close is up to 0.47% off, AAPL's `8h` bar of 2025-07-03 has a
+  low 5% under the day's. SIP's bars replace them once the walks of those intervals finish (entry above).
+- [ ] 173 `4h` bars at 16:00 on full days from 2026-08-07 to 09-24 (58 each on 09-18 and 09-22; AAPL and MSFT on
+  09-11), all flat with volume 0: `repair-terminal-quotes` reads `1m` to `1h` only.

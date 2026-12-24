@@ -572,6 +572,23 @@ select symbol, last_seen_at, details->'series' as series
   'intraday-level'`. It goes through the alphabet, one stock every 5 minutes.
 - **Slower, or off:** `DATA_QUALITY_INTRADAY_LEVEL_MS` up to 7 days. Open issues stay as they are.
 
+### Bars after an early close
+
+Yahoo lists a bar at 13:00 New York on a short day, and releases up to #836 stored it in a stock's regular
+intraday series ([rule](../architecture/market-data-lake.md#yahoo-intraday-live-quotes)). Where a stock had not traded
+for hours, that row alone also became a `4h`, `8h` or `12h` bar, keyed 07:00 to 12:00.
+`2026-12-23-early-close-bars-quarantine.sql` in this folder counts both kinds, and with `apply=1` moves
+them to the quarantine table. Its header has the commands and the undo. Run it after the release with the rule
+is live, and outside US market hours. What it moved:
+
+```sql
+select * from public.market_candles_quarantine
+ where symbol = '<symbol>' and quarantine_reason like 'after an early close%' order by time;
+```
+
+A new bar there after a later short day means that Yahoo did not declare the early close in time. Compare
+`meta.tradingPeriods` of its chart with the exchange's calendar before running the script again with that day.
+
 ## Turning things off
 
 In increasing order of blast radius. Prefer the narrowest that resolves the incident.
