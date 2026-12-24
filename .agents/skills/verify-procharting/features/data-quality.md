@@ -533,8 +533,9 @@ Short days: the day after Thanksgiving, and July 3 and December 24 when they fal
 - **Production, after a short day** (read-only, outside market hours): for each of the eight intervals
   `select count(*) from public.market_candles where venue = 'stocks' and interval = '30m' and time =
   1798135200000` (2026-12-24 13:00 New York) reads 0. The script's dry run also counts the `4h` to `12h`
-  bars. Yahoo's `AAPL` 60m and 5m answers at 12:45, 13:02 and 13:20 New York show what nobody has seen yet:
-  the row in the first minutes after the close.
+  bars. Look on the evening after the short day, not on the same one: of the 456 bars of 2026-11-27 the first was
+  stored 3.4 hours after the close, 60% within 26 hours, 92% within 48. Yahoo's `AAPL` 60m and 5m answers at
+  12:45, 13:02 and 13:20 New York show what nobody has seen yet: the row in the first minutes after the close.
 
 ## Nightly daily sweep and scanner freshness
 
