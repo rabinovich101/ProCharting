@@ -203,15 +203,17 @@ That answer is handed to the stored-basis probe below, which restarts the series
 
 **Stored intraday bars against their days** (`src/intraday-level.ts`). The worker compares every stored
 intraday session of a stock with its daily bar, in regular and extended hours, without a provider. A
-session whose first and last SIP bar are off the day's open and close by one factor over 9% was left
-behind when the days moved, and only those stretches are audited again,
+session was left behind when the days moved if its first and last SIP bar are off the day's open and close
+by one factor over 9%, or if one of them reaches over 9% outside the day's low to high. Only those
+stretches are audited again,
 `DATA_QUALITY_INTRADAY_LEVEL_SPACING_MS` apart. The audit puts them on the price the daily check trusts
 (`services/market-data/src/intraday-level.ts`). A turn every `DATA_QUALITY_INTRADAY_LEVEL_MS` takes the
 stocks whose days an audit has just moved (10 changed rows or more), those a chart is asking for (at most
 once an hour), and the next one of a pass over all stocks with intraday bars. The pass keeps its
 position in `data_quality_leases` (`intraday-level`). One comparison reads about 190 blocks from disk. The
 worker logs `intraday_level` with the sessions found and left per series, and a stock that stays off is
-an open `intraday_level_mismatch`.
+an open `intraday_level_mismatch`. An audit that throws, for example when a statement runs out of time on
+the busy disk, is tried three times, and each failure is logged as `intraday_level_failed` with its SQLSTATE.
 An intraday bar of Yahoo's that a split left behind, and that no provider serves on the new price, goes
 to `market_candles_quarantine` (`details.strayBars` of the audit).
 

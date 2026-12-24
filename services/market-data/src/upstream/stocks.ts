@@ -316,6 +316,47 @@ export const omitYahooIntradayLiveQuote = <T extends Candle>(
   return isRegularSessionEnd ? canonical.slice(0, -1) : canonical;
 };
 
+/** Yahoo's instrument types for what trades in a US stock session: shares, ADRs, warrants, funds. */
+const US_STOCK_INSTRUMENT_TYPES: ReadonlySet<unknown> = new Set(['EQUITY', 'ETF']);
+
+/** From the open to the close of a full regular session. */
+const REGULAR_SESSION_MS = 6.5 * 60 * 60 * 1000;
+
+/**
+ * Drops what Yahoo lists from a US stock's early close to the end of that date.
+ *
+ * Every intraday chart of a short day ends it with a row keyed at the close, 13:00 New York, also
+ * months later: the closing auction as a flat bar, with or without its volume, or the first bar of
+ * the post-market. No shape tells it from a candle, so the session Yahoo declares for the day does.
+ * At the close of a full day it lists its live quote at most (496 days, read on 2026-12-23).
+ *
+ * In a 60m chart the row also holds the last half hour, whose own row is null, and the two cannot be
+ * taken apart: AAPL's of 2025-07-03 has the post-market's low, 201.25, on a day that did not trade
+ * below 211.81. SIP serves that half hour. An index has it nowhere else, so it keeps the row, and
+ * futures trade on: Yahoo declares the stock session for them too (GC=F).
+ */
+const omitYahooEarlyCloseRows = (
+  candles: readonly Candle[],
+  interval: Interval,
+  meta: Record<string, unknown> | null,
+  regularTradingPeriods: unknown,
+): Candle[] => {
+  if (
+    !isYahooIntradayInterval(interval) ||
+    meta?.exchangeTimezoneName !== NEW_YORK_TIME_ZONE ||
+    !US_STOCK_INSTRUMENT_TYPES.has(meta.instrumentType)
+  ) {
+    return [...candles];
+  }
+  const shortSessions = readYahooTradingPeriods(regularTradingPeriods).filter(
+    ({ start, end }) => end - start < REGULAR_SESSION_MS,
+  );
+  return candles.filter(
+    ({ time }) =>
+      !shortSessions.some(({ start, end }) => time >= end && time < start + SESSION_DATE_REST_MS),
+  );
+};
+
 /**
  * Drop a terminal row that is Yahoo's quote observation rather than a candle.
  *
@@ -1897,6 +1938,7 @@ export const parseYahooCandles = (
       : undefined;
   if (sourceInterval === undefined) return candles;
   const exchangeTimeZone = metaRecord?.exchangeTimezoneName;
+  const regularTradingPeriods = [regularPeriod, metaRecord?.tradingPeriods];
   return sourceInterval === '1d'
     ? omitYahooNextSessionDailyRow(
         realignYahooDailyLiveQuote(
@@ -1909,10 +1951,12 @@ export const parseYahooCandles = (
         regularSessionStart,
         exchangeTimeZone,
       )
-    : omitYahooIntradayLiveQuote(candles, sourceInterval, regularMarketTime, [
-        regularPeriod,
-        metaRecord?.tradingPeriods,
-      ]);
+    : omitYahooIntradayLiveQuote(
+        omitYahooEarlyCloseRows(candles, sourceInterval, metaRecord, regularTradingPeriods),
+        sourceInterval,
+        regularMarketTime,
+        regularTradingPeriods,
+      );
 };
 
 export const aggregateCandles = (candles: readonly Candle[], intervalMs: number): Candle[] => {

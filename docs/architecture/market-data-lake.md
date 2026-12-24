@@ -33,8 +33,9 @@ that decide which bar is canonical, the repair CLIs, and how `services/data-qual
   EXCLUSIVE. 050 widens `data_quality_jobs`' venue CHECK the same way, so the candle audit takes
   the venue.
 - `market_candles_quarantine` (013): originals removed by integrity enforcement, including some
-  valid prints (CL=F 2020-04-20, `^IRX`) whose restoration is open in todo.md, and intraday bars a
-  split left behind ([Intraday price level](#intraday-price-level-intraday-levelts)).
+  valid prints (CL=F 2020-04-20, `^IRX`) whose restoration is open in todo.md, intraday bars a
+  split left behind ([Intraday price level](#intraday-price-level-intraday-levelts)), and the bars of
+  [early closes](#yahoo-intraday-live-quotes).
 - `market_fetch_windows` (certified-coverage log plus token-owned live leases),
   `market_ingestion_state` (resumable bounds; 053 adds the
   [listing inception marker](#listing-inception-marker)), `market_candle_revisions` (018) and
@@ -477,9 +478,10 @@ ten times too high. The days are [checked](#sip-daily-price-basis-upstreamsip-ba
 them. Yahoo is asked for days only, because it keeps 60 days of 5m bars and 730 of hourly ones.
 
 - **Fetch** (`fetchSipCandles`, `upstream/stocks.ts`). A request for SIP bars that reaches a settled
-  session also judges the stock's days since 2020-07-27 with the daily rule: one daily request to each
-  provider, kept for 10 minutes per stock. The bars of a session whose SIP price is refused or not
-  proven are not among `candles` but in `StockCandleFetchResult.contested`, beside SIP's own daily row.
+  session also judges the stock's days since 2020-07-27 with the daily rule: the daily history of both
+  providers, Alpaca's with its calendar, kept for 10 minutes per stock. The bars of a session whose SIP
+  price is refused or not proven are not among `candles` but in `StockCandleFetchResult.contested`, beside
+  SIP's own daily row.
   A caller that ignores them stores nothing rather than a wrong price: `repair-adjustments` reports
   them as unavailable. Without SIP's days its bars are not used.
 - **Without Yahoo's answer** every session is contested. Only those pass whose stored day is on SIP's
@@ -512,20 +514,32 @@ them. Yahoo is asked for days only, because it keeps 60 days of 5m bars and 730 
     the stocks whose days an audit has moved since the last turn, the charted ones at most once an hour,
     and the next one of a pass over all 294, whose position is the `intraday-level` row of
     `data_quality_leases`.
-  - *Brakes.* A series ends at the first window without an answer. One stock's failed comparison or audit
-    costs its own series only. After a check that repaired nothing, a charted stock waits a day.
+  - *Brakes.* A window that another write overtakes, or whose audit throws, is tried three times. A series
+    ends at the first window without an answer. One stock's failed comparison or audit costs its own series
+    only. After a check that repaired nothing, a charted stock waits a day.
   - *Cost.* The bars of a stock lie apart on disk: one comparison reads about 190 blocks that are rarely in
     memory. All stocks took 28 seconds on 2026-12-23 while the blocks were cached, and 2 to 45 seconds
     *each* from production's disk in market hours. That is why no pass goes through all of them at once,
     and why each series has its own statement: a series of 1,611 sessions took 4 seconds with the disk 98%
     busy, of the 45 a statement may.
   - A session is off when its first and its last SIP bar are more than 9% from the day's open and close by
-    one factor. On 2026-12-23 the last bar alone was that far off in 164 of 624,970 sessions, and both
-    ends by one factor in none but those of three stocks with a split.
+    one factor, or when one of the two reaches more than 9% outside the day's low to high.
+    - The close alone is no measure: after a closing auction it was that far from the last trade in 164 of
+      624,970 sessions on 2026-12-23. The day's range holds the auction and every trade.
+    - The range finds what the factor misses. An auction hid AAOG's session of 2026-11-30, 50 times too low,
+      and of the one after it only the first bars were: a request that begins in the middle of a session
+      moves the bars after it and leaves the ones before.
+    - Together they name the same 2,738 of 181,274 stored sessions of 77 stocks as a comparison of every bar,
+      and none that is right. That one would read about a fifth more blocks in a pass, and twice as many for
+      the longest `1m` series. Of right sessions scaled by 15% or more they name 99.98%, by 10% at least 99.4%.
+    - Not seen: bars that are off in the middle of a session only. The newest finished day waits until the next
+      one has closed, a Friday until Monday evening: until the night its row can be the one a chart stored
+      before the close.
   - The day must have traded: Alpaca repeats a price without volume after a stock has left its exchange
     (TAIT, AATC). Bars of Yahoo's and `legacy` rows are not compared.
-  - *Bars no provider serves.* Yahoo leaves a quote at the close, on 2026-11-27, a short day, in 470
-    series, and single minutes SIP shows no trade in. After a split nothing moves them. An intraday audit
+  - *Bars no provider serves.* Yahoo left a bar at the close of a short day (470 series on 2026-11-27,
+    [no longer stored](#yahoo-intraday-live-quotes)), and leaves single minutes SIP shows no trade in.
+    After a split nothing moves them. An intraday audit
     moves such a bar to `market_candles_quarantine` where it is a split's factor or more from SIP's nearest
     bar of the session (`findStrayTimes`). It is the only audit that takes out a row without a
     replacement.
@@ -571,6 +585,35 @@ them. Yahoo is asked for days only, because it keeps 60 days of 5m bars and 730 
   feeds false samples to indicators, scans, backtests and exports. `omitYahooIntradayLiveQuote`
   drops it only when flat, `volume === 0`, and keyed exactly at `regularMarketTime` or (once the
   quote clock has passed it) at a declared session end outside every session.
+- **Early closes** (`omitYahooEarlyCloseRows`). On a short day Yahoo ends every intraday chart of a US
+  stock with a row keyed at the close, 13:00 New York, also months later: the closing auction as a flat
+  bar, with or without its volume, or the first bar of the post-market. SIP has no regular bar there, so
+  nothing replaced it. No shape tells it from a candle. The rule drops every row from the end of a session
+  Yahoo declares shorter than 6.5 hours (`meta.tradingPeriods`) to the end of that New York date, for
+  listings on New York time of type `EQUITY` or `ETF`. `4h` to `12h` are built from the hourly rows it
+  leaves; before, a stock without a trade in the last hours got a whole bar out of the row at the close
+  (ACCS `4h`, 2025-07-03 12:00, flat, volume 0). `stocks_extended` is parsed without it: there the 13:00
+  bar is a post-market bar like the others.
+  - *Checked on 2026-12-23* on 407 charts of US stocks and funds, 275,000 rows: 236 go, every one keyed at
+    an early close, and no other row changes. Yahoo declares every session, also in a window of two years.
+    At the close of a full day it lists nothing but the live quote above.
+  - *Left alone.* Futures and DX-Y.NYB (26 series in the lake): Yahoo declares the stock session for them on
+    such a day, but they trade on and the 13:00 bar is real. Indices (`^GSPC`, `^DJI`): in a 60m chart that row is the only
+    one with the last half hour, and no second provider has it. Exchanges elsewhere, which get the same
+    row on their own short days (Toronto, London, Hong Kong): the lake has intraday bars of one such
+    stock, 005935.KS.
+  - *The last half hour.* Yahoo's 60m row at the close also holds 12:30 to 13:00, whose own row is then
+    null. The two cannot be taken apart, so the row goes as a whole, and SIP serves the half hour from
+    13:15 on. Until then a `1h` series first read after the close ends at 11:30, and a `4h` to `12h` bar can
+    close at the 12:30 price. Stocks only Yahoo serves keep a 12:30 row of their own (9 of 9 that traded
+    in it on 2026-11-27), because Yahoo has no post-market prices for them.
+  - *Not observed:* what Yahoo sends in the first minutes after an early close.
+  - *Stored bars* from before the rule are moved to `market_candles_quarantine` by
+    `docs/runbooks/2026-12-23-early-close-bars-quarantine.sql`, which the owner runs. Production had 501 at
+    13:00 and 68 `4h` to `12h` bars made of nothing else (2026-12-23, 21:16Z, 162 stocks). 31 `8h` and `12h`
+    bars of nine busy stocks hold trading as well and stay: their close is up to 0.47% off, and AAPL's `8h`
+    bar of 2025-07-03 has a low 5% under the day's. SIP's bars replace them when the
+    [history walks](#candle-audits) of those intervals pass these days.
 - **Read filter** (`canonicalCandlePredicate`, `services/market-data/src/db.ts`): for `1m`-`1h`,
   every persisted-candle selector hides flat zero-volume Yahoo/legacy rows off the phases of the
   series' non-flat Yahoo/legacy rows, before ordering and pagination. It fails open when no such

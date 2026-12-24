@@ -1,3 +1,4 @@
+import { settledCandleBatchEndTime } from '../../market-data/src/candle-batch-settlement.ts';
 import type { Db } from '../../market-data/src/db.ts';
 import type { Interval } from '../../market-data/src/intervals.ts';
 import type { Venue } from '../../market-data/src/types.ts';
@@ -21,11 +22,18 @@ import type { QualityIssue } from './types.ts';
  * nine seconds for them in market hours (2026-12-23), so the worker compares a stock when it has a reason
  * to, and one more every few minutes (`levelNextStocks` in worker.ts).
  *
- * Both ends of a session must be off by one factor. A close alone differs from the last bar's by more
- * than 9% on 164 of 624,970 sessions (2026-12-23), where the closing auction or a late trade of a thin
- * stock was far away. Only SIP bars beside a day that traded are compared: Alpaca repeats a price
- * without volume after a stock has left its exchange (TAIT), and Yahoo's bars of over-the-counter
- * stocks differ from its own days.
+ * A session is off where both its ends are, by one factor. A close alone differs from the last bar's by
+ * more than 9% on 164 of 624,970 sessions (2026-12-23), where the closing auction or a late trade of a
+ * thin stock was far away. It is also off where its first or its last bar reaches more than 9% outside the
+ * day's low to high, which no trade of the session can, the auction included. That finds the session an
+ * auction hides (AAOG on 2026-11-30, 50 times too low) and the one of which only a part has moved: a
+ * request that begins in the middle of a session leaves the bars before it (AAOG on 2026-12-01). Of
+ * 181,274 stored sessions of 77 stocks the two measures named the 2,738 that were off and no other. The
+ * newest finished day waits until the next one has closed: until the night its row can be the one a chart
+ * stored before the close, on a smaller range.
+ *
+ * Only SIP bars beside a day that traded are compared: Alpaca repeats a price without volume after a
+ * stock has left its exchange (TAIT), and Yahoo's bars of over-the-counter stocks differ from its own days.
  *
  * A session also counts whose last bar is Yahoo's and a split's factor away from SIP's last one: a
  * quote at the close that no provider serves on the new price. The audit takes it out by the same
@@ -79,15 +87,23 @@ const findOffSessions = async (
   { venue, symbol, interval }: IntradaySeries,
 ): Promise<OffLevelSeries | undefined> => {
   // A regular 4h to 12h bar is keyed on the UTC grid, up to hours before the open. With extended hours
-  // the 8h and 12h ones that hold the session start at 04:00.
-  const isOpenInside = venue === 'stocks_extended' && interval !== '8h' && interval !== '12h';
+  // the 8h and 12h ones that hold the session start at 04:00. They hold trades from outside it too, but one
+  // end of each is a trade of the session: such a bar reaches outside the day where both its ends do.
+  const isExtended = venue === 'stocks_extended';
+  const isLongExtended = isExtended && (interval === '8h' || interval === '12h');
+  const [lowest, highest] = isLongExtended
+    ? ['greatest(bar.open, bar.close)', 'least(bar.open, bar.close)']
+    : ['bar.low', 'bar.high'];
   // The first and the last SIP bar of a session, and its last bar of any provider.
-  const selectSessionBar = (column: string, condition: string, order: string): string =>
-    `select bar.${column}, bar.source_provider from public.market_candles as bar
+  const selectSessionBar = (condition: string, order: string): string =>
+    `select bar.open, bar.close, ${lowest} as lowest, ${highest} as highest, bar.source_provider
+       from public.market_candles as bar
       where bar.venue = $2 and bar.symbol = $1 and bar.interval = $3
         and bar.time >= days.time - $4::bigint and ${condition}
       order by bar.time ${order} limit 1`;
   const isRegularSip = `bar.time < days.time + $5::bigint and bar.source_provider = 'alpaca_sip'`;
+  const reachesOutside = (bar: string): string =>
+    `(${bar}.lowest * exp($7::float8) < days.low or ${bar}.highest > days.high * exp($7::float8))`;
   const selectEdge = (edge: 'min' | 'max'): string =>
     `(select ${edge}(time) from public.market_candles
        where venue = $2 and symbol = $1 and interval = $3)`;
@@ -98,28 +114,34 @@ const findOffSessions = async (
     intraday_close: number;
   }>(
     `with days as materialized (
-       select time, open, close from public.market_candles
+       select time, open, low, high, close from public.market_candles
         where venue = 'stocks' and symbol = $1 and interval = '1d'
           and (volume > 0 or high > low) and open > 0 and close > 0
           and time between ${selectEdge('min')} - $6::bigint and ${selectEdge('max')} + $6::bigint
+          and time < $9::bigint
      ), compared as (
-       select days.time, days.close as daily_close,
+       select days.time, days.close as daily_close, first_bar.close as first_close,
               last_bar.close as last_close, final_bar.close as final_close,
               ln(first_bar.open / days.open) as open_offset,
               ln(last_bar.close / days.close) as close_offset,
+              ${reachesOutside('first_bar')} as is_first_outside,
+              ${reachesOutside('last_bar')} as is_last_outside,
               $2 = 'stocks' and final_bar.source_provider in ('yahoo', 'legacy')
                 and abs(ln(final_bar.close / last_bar.close)) >= $8 as is_stray
          from days
-         cross join lateral (${selectSessionBar('open', isRegularSip, 'asc')}) as first_bar
-         cross join lateral (${selectSessionBar('close', isRegularSip, 'desc')}) as last_bar
+         cross join lateral (${selectSessionBar(isRegularSip, 'asc')}) as first_bar
+         cross join lateral (${selectSessionBar(isRegularSip, 'desc')}) as last_bar
          cross join lateral (
-           ${selectSessionBar('close', 'bar.time < days.time + $6::bigint - $4::bigint', 'desc')}
+           ${selectSessionBar('bar.time < days.time + $6::bigint - $4::bigint', 'desc')}
          ) as final_bar
      ), judged as (
        select time, daily_close,
-              case when is_stray then final_close else last_close end as intraday_close,
-              is_stray or (abs(open_offset) > $7 and abs(close_offset) > $7
-                and abs(open_offset - close_offset) <= $7) as is_off
+              case when is_stray then final_close
+                   when is_first_outside and not is_last_outside then first_close
+                   else last_close end as intraday_close,
+              is_stray or is_first_outside or is_last_outside
+                or (abs(open_offset) > $7 and abs(close_offset) > $7
+                  and abs(open_offset - close_offset) <= $7) as is_off
          from compared
      )
      select count(*)::int as sessions,
@@ -132,11 +154,12 @@ const findOffSessions = async (
       symbol,
       venue,
       interval,
-      isOpenInside ? 0 : SESSION_DATE_LEAD_MS,
+      isExtended && !isLongExtended ? 0 : SESSION_DATE_LEAD_MS,
       REGULAR_SESSION_MS,
       DAY_MS,
       BASIS_TOLERANCE,
       SPLIT_FACTOR,
+      settledCandleBatchEndTime('1d', Date.now()),
     ],
   );
   const [row] = result.rows;

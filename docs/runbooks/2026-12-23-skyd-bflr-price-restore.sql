@@ -2,6 +2,8 @@
 -- SKYD's from before 2026-10-14 and BFLR's from before 2021-12-28. Approved by the owner on
 -- 2026-12-23.
 --
+-- DONE: ran on production on 2026-12-23 at 19:30 UTC (`reset_at` 2026-12-23 19:30:04.048679+00).
+--
 -- Run it only after market-data and data-quality run a release with `BASIS_RULE_VERSION = 3`
 -- (services/data-quality/src/stored-basis.ts). Under the rule before it, the next walk writes the
 -- same wrong prices again.

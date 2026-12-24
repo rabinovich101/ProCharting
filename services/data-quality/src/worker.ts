@@ -139,7 +139,8 @@ const SIP_REVERIFY_SPACING_MS = 5_000;
 
 /**
  * Tries of one window of the intraday level check. An audit steps back when another writer moves its
- * series meanwhile, and a chart stores the running bar of the same one every ten seconds.
+ * series meanwhile, and a chart stores the running bar of the same one every ten seconds. It throws when
+ * the busy disk uses up a statement's 15 seconds, and each try leaves more of the bars cached.
  */
 const LEVEL_WINDOW_ATTEMPTS = 3;
 
@@ -596,12 +597,13 @@ export class QualityWorker {
           { now: Date.now(), timeoutMs: this.config.fetchTimeoutMs, signal, window },
         )
         .catch((error: unknown) => {
-          signal.throwIfAborted();
+          this.logLevelFailure(`${venue}:${symbol}:${interval}`, error);
           return failedAudit(error, null);
         });
       await delay(this.config.intradayLevelSpacingMs, undefined, { signal });
-      const isOvertaken = outcome.details.reason === 'concurrent-change';
-      if (!isOvertaken || attempt === LEVEL_WINDOW_ATTEMPTS) return outcome;
+      const { reason } = outcome.details;
+      const isTransient = reason === 'concurrent-change' || reason === 'audit_failed';
+      if (!isTransient || attempt === LEVEL_WINDOW_ATTEMPTS) return outcome;
     }
   }
 

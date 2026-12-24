@@ -24413,9 +24413,9 @@ SKYD and BFLR.
 - [x] Independent review (4 reviewers, 4 skeptics). Its findings are fixed, see Review.
 - [x] Every test and replay again on the final code.
 - [x] Docs, runbook, verify map, restore script.
-- [ ] Before the merge: no open issue with a ratio of 0.55 to 0.92 whose walk is unfinished
+- [x] Before the merge: no open issue with a ratio of 0.55 to 0.92 whose walk is unfinished
   (`stored_basis_mismatch`); a walk caught between two windows by the deploy keeps a step.
-- [ ] Merge, deploy, restore both stocks, read production.
+- [x] Merge, deploy, restore both stocks, read production.
 
 ## Review
 - **The first version was wrong in the other direction.** It kept both stocks right, and held back right
@@ -24440,6 +24440,24 @@ SKYD and BFLR.
   - Production's rows of 637 stocks: the same right days, no stock with fewer right weeks or months.
   - Unit and database tests of both services and the observability tests pass. The tests about both
     stocks fail on the live version's code.
+- **Production.** Live since 14:01 UTC. The one open issue of that size (GGB) had finished its walks at
+  13:17.
+  - The restore ran at 19:30 UTC, after a dry run with the same output. The live build, which had the next
+    entry's change by then, first ran for 45 seconds on a local copy with the restored prices and moved
+    nothing.
+  - All 1,408 restored days match Yahoo to the cent. On the live site 1,406 of the newest 2,000 days and
+    of all weeks and months of both stocks were off before the restore and none after it, BFLR's last two
+    months aside: its ten days from 2026-12-08 to 2026-12-21 are Alpaca's 0.0067 without volume, where
+    Yahoo trades at 0.004 to 0.005 (first open item of "Stock history repair: a second provider").
+  - Production's check of 20:27 UTC read a restored day of SKYD (2026-05-22, stored 10.46, Alpaca 7.978) as
+    disputed and asked for no rewrite. BFLR's sampled days are newer than its restored ones. The tail
+    audits of both stocks have changed only the running bars.
+  - No walk through the restored days has run on production yet: BFLR's months are due on 2026-12-24 at
+    00:43 UTC, SKYD's at 11:01, days and weeks follow in the rotation. That they change nothing is shown by
+    the local run above and the replays.
+  - The ten stocks the new version had repaired by then match Yahoo on every day. None of the 11 the version
+    before it repaired between 10:20 and 14:01 UTC has SKYD's damage. GORO, GPUS and QH keep old stretches
+    from before. FLD, split that day, still had its days on the old price; opening its chart repaired them.
 
 ## Open items
 - [x] (Done: the next entry.) Intraday bars carry Alpaca's factor and nothing checks them: SKYD's hourly
@@ -24502,6 +24520,11 @@ and the repair in production included.
 - **Production's candles are on a slow disk.** Comparing all 294 stocks took 28 seconds once, right after I
   had read the same rows. From the disk, over 80% busy in market hours, one stock took 2 to 45 seconds. A pass
   over all of them every 6 hours, as first built, would have kept it busy for up to an hour each time.
+- **The first evening in production showed two gaps in the check.** An audit that threw left its stretch for
+  the next check, an hour or a day later. And the check called AAOG's `5m` and `1h` bars done while two sessions
+  at the edge of its split still had bars 50 times too low: an auction 9.3% from the last trade hid the
+  factor in one, and of the other only the first bars were off, because a request had begun in the middle of
+  it. My replays had moved whole sessions only, and my check of the result used the rule it was to check.
 
 ## Checklist
 - [x] `upstream/stocks.ts`: SIP's intraday bars of a session whose day is refused or not proven are set
@@ -24514,7 +24537,10 @@ and the repair in production included.
 - [x] Replays against the build of #834, a local run of the real worker, the chart.
 - [x] Docs, runbook, README, verify notes.
 - [x] Independent review: seven findings, five fixed, two documented.
-- [ ] Merge, deploy, read production.
+- [x] Merge, deploy, read production (live since 18:16 UTC on 2026-12-23).
+- [x] After the deploy: an audit that throws is tried three times, and the log has the error's code.
+- [x] After the deploy: a session also counts as off where its first or last bar reaches more than 9% outside
+  the day's low to high.
 
 ## Review
 - **Code.** The fetch judges a stock's days with the rule of #834 and sets the intraday bars of a refused or
@@ -24544,18 +24570,121 @@ and the repair in production included.
   2026-11-30 and now runs through; every session around the four events closes with its day.
 - **Production, read-only, before the deploy.** 17 series of three stocks are off. The longest kind of series
   takes 104 disk reads and 4 seconds to compare with the disk 98% busy.
+- **Production, after the deploy** (live since 18:16 UTC on 2026-12-23).
+  - SKYD's days were restored at 19:30 UTC. The check picked the stock up by itself and had 582 of its 585 off
+    sessions right at 19:35, the last three at 20:33. Read back with a separate script: 0 of 751 sessions off,
+    the last bars of 2026-10-13 close at 9.27 in `5m`, `15m`, `1h` and `4h`, no bar gone, the sessions from
+    2026-10-14 on unchanged.
+  - Those three waited an hour because the audit of their window threw. The check did not log the code. All nine
+    regular audits that threw between the deploy and 22:14 had 57014, a statement past its 15 seconds on the busy
+    disk. The regular ones try again after such a failure; the level check did so only when another write had
+    come between.
+  - AAOX (79 windows) and ABTS (97) were done at 21:24 and 21:31. Two of AAOG's 61 audits threw, which left 139
+    sessions of `15m` and 22 of `1m` for the next check; it repaired them at 22:13 (20 windows).
+  - Read back bar by bar against the saved copy: 108,173 bars of the three stocks moved, 12 of Yahoo's went to
+    quarantine, no bar of Alpaca's is gone, and nothing changed in the 6 series that were right.
+  - Left for the new version: AAOG's sessions of 2026-11-30 and 2026-12-01 (`1m`: 2026-12-02) and one `4h` bar of
+    ABTS (2022-09-29).
+  - Yahoo had no daily row for 2026-12-22 that evening. AAPL's and TSLA's bars of that session were stored all the
+    same: the days around it prove Alpaca's price.
+- **The new measure of the check**, on production's rows of 77 stocks, 181,274 sessions, as they were before the
+  repair.
+  - It names the same 2,738 sessions as a comparison of every bar, written apart from it, and none that is
+    right. The live one missed 7.
+  - It looks up the same three bars of a session as the live one. A comparison of every bar would read about a
+    fifth more blocks in a pass (177,000 against 146,000, by the lengths of the series), and twice as many for the
+    longest `1m` series: 853 reads at 99 ms, the disk's pace that evening, are more than a statement's 45 seconds.
+  - Right sessions scaled by 15% or more are named in 99.98% of 178,536 cases, by 10% in at least 99.4%.
+  - Yahoo's daily range differs from Alpaca's by more than 9% on 11 of 254,635 days, nine of them 2023-01-24, when
+    the exchange printed false prices. The stored days of that date have the same prints as the bars.
+  - The real worker on the rows of 21:33 with the new rule: AAOG's and ABTS's leftovers found and repaired in 9
+    seconds, and no bar of the four stocks outside its day.
+  - It names no session in 15 of production's 17 series with extended hours (AAPL's long `5m` and `15m` not asked),
+    and its newest day is right around the holiday, the short day and the weekend.
+  - 18 breaks of the new code, each noticed by a test.
 - **Not verified.** The bars against TradingView: its daily limit was used up. The days were compared for #834.
 
 ## Open items
-- [x] (Done: the next entry.) The history walks of `30m`, `8h` and `12h` do not get past their first window (417 of 631): the live
+- [ ] After the deploy of the new measure: open the charts of AAOG and ABTS once, or wait a day for the pass.
+- [x] (Done: the entry "Intraday history walks get past their first window".) The history walks of `30m`, `8h` and `12h` do not get past their first window (417 of 631): the live
   merge reports Yahoo's clamped coverage although Alpaca served all of it. The fix is one line in
   `fetchStockCandlesForPersistence`; it also lets the walks store about 4.7 million more `30m` rows, so decide that first.
   28 `12h` and 11 `8h` walks time out as well: Alpaca sends a busy stock's half-hour bars in pages of
   about 400, and 1,536 days are 80 of them.
-- [ ] Yahoo's quote at the close of a short day is stored as a 13:00 bar (470 series on 2026-11-27).
-  TradingView has none.
-- [x] (Done by the history walks: the next entry.) LMT's and VSH's `30m`, `8h` and `12h` bars with source `legacy` are adjusted for dividends, 10 to 14% low
+- [x] (Done: the next entry.) Yahoo's quote at the close of a short day is stored as a 13:00 bar (470 series
+  on 2026-11-27). TradingView has none.
+- [x] (Done by the history walks, the same entry.) LMT's and VSH's `30m`, `8h` and `12h` bars with source `legacy` are adjusted for dividends, 10 to 14% low
   in the oldest years. They need a rewrite as a whole.
+
+# No bar after an early close (2026-12-23)
+
+## Ask
+On a short day New York closes at 13:00, and the lake stores a bar of Yahoo's at 13:00 in a stock's regular
+intraday series. Stop storing such bars, and take the stored ones out with a copy kept. Ordinary days and
+extended hours stay as they are.
+
+## Findings
+- **Yahoo sends the row in every interval, also months later,** in four shapes: flat or with a range, with or
+  without volume. It is the closing auction or the first bar of the post-market. No test on its shape can work.
+- **Yahoo says when the day was short.** Its charts list every session, two years back too. At the close of a
+  full day they list nothing but the live quote, which is dropped already.
+- **A general rule would have deleted real bars.** On a short day Yahoo declares the stock session for futures
+  and the dollar index as well, and those trade on after 13:00. The lake has intraday bars of 26 of them, so
+  the rule asks for a US stock or fund.
+- **In the hourly chart the row has swallowed 12:30 to 13:00,** mixed with post-market prices: AAPL's of
+  2025-07-03 has a low of 201.25 on a day that did not trade below 211.81. The `4h` to `12h` bars built from it
+  carried that. SIP has the half hour. The stocks only Yahoo serves have a row of their own for it.
+- **For a thin stock the row alone became a whole bar.** ACCS last traded at 11:45 on 2025-07-03 and has a flat
+  `4h` bar at 12:00. Found in the first full count on production, after the script was written: such a bar
+  starts before 13:00, the script did not look there, and no audit takes out a bar without a replacement.
+
+## Checklist
+- [x] `upstream/stocks.ts`: `omitYahooEarlyCloseRows`, before the live-quote rule, so `4h` to `12h` get it too.
+- [x] Tests on Yahoo's real answers with their metadata; 12 breaks of the rule, each noticed by a test.
+- [x] Old and new code on 516 real charts, two local lakes on the short day's clock, the chart.
+- [x] `docs/runbooks/2026-12-23-early-close-bars-quarantine.sql`, tried on production's rows in a local
+  Postgres.
+- [x] Full count on production (read-only, after the US close), and the script's second rule for `4h` to `12h`.
+- [x] Docs, runbook, README, verify notes.
+- [ ] Merge and deploy. Before 2026-12-24 18:00Z (13:00 New York) the rule catches that short day too.
+- [ ] The owner runs the script after the deploy. It covers 2026-12-24, so a later deploy only means more rows.
+
+## Review
+- **Code.** One function in the Yahoo adapter. It drops the rows from the end of a declared session shorter
+  than 6.5 hours to the end of that date, for `EQUITY` and `ETF` on New York time.
+- **Real charts, old code against new.** 407 charts of US stocks and funds, 275,000 rows: 236 go, all at 13:00 of a
+  short day, and nothing else changes. 109 charts of futures, currencies, indices and foreign stocks lose
+  nothing.
+- **Two local lakes at 13:05 and 13:40 on 2026-11-27.** The old one stored a 13:00 bar in `5m` to `1h`, and its
+  `4h` to `12h` bars closed at the post-market's 358.75. The new one stored none; from 13:15 on `1h` ends with
+  SIP's 12:30 bar and all of them close at 358.70.
+- **Chart (Playwright).** The same spec fails on the old lake (`30m` ends 13:00, volume 0) and passes on the new.
+- **Production, 2026-12-23 21:16Z.** 501 bars at or after 13:00, 460 of them of 2026-11-27 (504 at 21:04Z: #836's
+  split check took out three of AAOG's in between), and 68 `4h` to `12h` bars made of the row alone, 162
+  stocks in all. Each of the 68 was held against Yahoo's 60m chart of its day: nothing but the 13:00 row lies
+  in it. The rule for them: Yahoo's, no volume, a day SIP serves, no shorter bar in it.
+- **Script.** On 155,876 local rows, among them production's own of the six days concerned, it moved the 577 it
+  should and nothing else, copies equal to the last digit. The dry run changes nothing, a second run finds
+  nothing, the undo restores the table exactly. It stops when a day was not short (a SIP bar after 13:00) or
+  cannot be proven. 11 breaks of the second rule, each noticed by a row. Its first version would have read
+  production's whole candle table: `EXPLAIN` there showed it, the small local copy did not. It now asks for
+  one day and interval at a time by index, on PostgreSQL 15 and 17. `repair-quarantined` puts none of the
+  moved bars back; under the old code it would, so the deploy comes first.
+- **Tests.** market-data 713 of 714 (one needs Linux's `flock`), data-quality 220 of 220, with every database test on.
+- **Decided against.** Fetching the half hour from Yahoo's 30m chart: SIP brings it 15 minutes later, and no
+  stock only Yahoo serves lacks it. Taking the bars out in the audit: it would take weeks, and it would delete
+  on its own.
+- **Not verified.** What Yahoo sends in the first minutes after an early close: nobody has seen it. TradingView's
+  side: its daily limit was used up.
+
+## Open items
+- [ ] Indices (`^GSPC`, `^DJI`) keep Yahoo's 13:00 bar. In their hourly chart it is the only one with the last half
+  hour, so it should move to 12:30 there and go elsewhere. Compare with TradingView first.
+- [ ] 31 `8h` and `12h` bars of short days from 2024-11-29 to 2025-12-24 hold trading and the post-market's prices:
+  AAPL, META, MSFT, NVDA, TSLA, AMD, HPQ, OKLO, SPY. The close is up to 0.47% off, AAPL's `8h` bar of 2025-07-03 has a
+  low 5% under the day's. SIP's bars replace them once the walks of those intervals pass these days (the next entry).
+- [ ] 173 `4h` bars at 16:00 on full days from 2026-08-07 to 09-24 (58 each on 09-18 and 09-22; AAPL and MSFT on
+  09-11), all flat with volume 0: `repair-terminal-quotes` reads `1m` to `1h` only.
 
 # Intraday history walks get past their first window (2026-12-23)
 

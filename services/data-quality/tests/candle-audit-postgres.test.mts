@@ -3082,6 +3082,31 @@ test(
                 ['DAYS', '5m', openOf('2026-11-27') + 6.5 * HOUR, 0.2153, 402_958],
               ],
             );
+            // AAOG on 2026-11-30 and 2026-12-01: a closing auction 10% above the last trade, and a session
+            // of which a request that began in it had moved all bars but the first.
+            await seedJobs('EDGE', 'stocks', ['5m']);
+            await store(
+              'EDGE',
+              '1d',
+              sipDays(split, closes).map((day) =>
+                day.time === openOf('2026-11-27') ? { ...day, high: 11.85, close: 11.85 } : day,
+              ),
+            );
+            await store('EDGE', '5m', await servedBars('EDGE', '5m', split));
+            const leftBehind = (await servedBars('EDGE', '5m', split, 1 / 50)).filter(
+              ({ time }) => time >= openOf('2026-11-27') && time <= openOf('2026-12-01'),
+            );
+            await store('EDGE', '5m', leftBehind);
+            assert.deepEqual(
+              (await findOffLevelSeries(db, 'EDGE')).map(({ offTimes, intradayClose }) => [
+                offTimes,
+                intradayClose,
+              ]),
+              [[['2026-12-01', '2026-11-27'].map(openOf), leftBehind.at(-1)!.close]],
+            );
+            assert.deepEqual(await settle('EDGE'), ['5m repaired']);
+            assert.deepEqual(await findOffLevelSeries(db, 'EDGE'), []);
+            assert.deepEqual(await sessionCloses('EDGE', '5m'), right);
             // Alone in a series whose bars are right, such a quote is found as well. So is one twice as
             // high as the close, after a 2:1 split, on a day that opened a fifth above it.
             await store('DAYS', '5m', [
@@ -3181,7 +3206,7 @@ test(
         },
       );
       await context.test(
-        'only SIP bars beside a traded day, off by one factor at both ends, count as off',
+        'only SIP bars beside a traded day count as off: by one factor, or outside its range at an end',
         async () => {
           await reset();
           await db.query('truncate public.data_quality_jobs');
@@ -3261,14 +3286,74 @@ test(
             { ...off, interval: '8h', hours: [-5.5, 2.5] },
           );
           await seed('LATE12', 'stocks_extended', {}, { ...off, interval: '12h', hours: [-5.5] });
-          const gap = { open: 11.5, close: 10, sourceProvider: sip };
-          await seed('GAP12', 'stocks_extended', {}, { ...gap, interval: '12h', hours: [-5.5] });
+          // Trades before the open or after the close can lie outside the range of the session.
+          const early = { close: 10, sourceProvider: sip, interval: '12h', hours: [-5.5] } as const;
+          await seed('RISE12', 'stocks_extended', {}, { ...early, open: 8.5, hours: [-5.5] });
+          await seed('FALL12', 'stocks_extended', {}, { ...early, open: 11.5, hours: [-5.5] });
+          const wide = { high: 11.5 };
+          await seed('EARLY', 'stocks_extended', wide, {
+            open: 13,
+            close: 10,
+            sourceProvider: sip,
+            hours: [-1.5, 0.5],
+          });
+          await seed('AFTER', 'stocks_extended', wide, {
+            open: 10,
+            close: 13,
+            sourceProvider: sip,
+            hours: [5.5, 6.5],
+          });
+          // The closing auction hides that both ends are off by one factor.
+          await seed(
+            'AUCTION',
+            'stocks',
+            { high: 11, close: 11 },
+            { open: 0.2, close: 0.2, sourceProvider: sip },
+          );
+          // Sessions that are right but for their first bar, or for their last one.
+          const at = (price: number) => ({ open: price, high: price, low: price, close: price });
+          for (const [symbol, hour, price] of [
+            ['HALF', 0, 0.2],
+            ['TAIL', 6, 500],
+          ] as const) {
+            await seed(symbol, 'stocks', {}, { open: 10, close: 10, sourceProvider: sip });
+            await upsertCandlesDetailed(db, 'stocks', symbol, '1h', [
+              {
+                time: openOf('2026-11-25') + hour * HOUR,
+                volume: 10,
+                ...at(price),
+                sourceProvider: sip,
+              },
+            ]);
+          }
+          // A spin-off's tenth, inside the range of a wide day.
+          await seed(
+            'SPINOFF',
+            'stocks',
+            { low: 8.9, high: 11.5 },
+            { open: 9, close: 9, sourceProvider: sip },
+          );
+          // A day of which only Yahoo's bars are stored is not compared.
+          const monday = { time: openOf('2026-11-30'), volume: 10, ...at(10) };
+          await upsertCandlesDetailed(db, 'stocks', 'HALF', '1d', [
+            { ...monday, sourceProvider: 'alpaca_sip' },
+          ]);
+          await upsertCandlesDetailed(db, 'stocks', 'HALF', '1h', [
+            { ...monday, sourceProvider: 'yahoo' },
+          ]);
           // TAIT: Alpaca repeats a price after the stock has left its exchange.
           await seed('TAIT', 'stocks', flat, { open: 1.73, close: 1.73, sourceProvider: sip });
-          // A closing auction far from the last trade, and a wide day that ends elsewhere.
-          await seed('CROSS', 'stocks', {}, { open: 10, close: 11.5, sourceProvider: sip });
-          await seed('WIDE', 'stocks', {}, { open: 8, close: 12, sourceProvider: sip });
-          await seed('DRIFT', 'stocks', {}, { open: 10.3, close: 11.05, sourceProvider: sip });
+          // A closing auction far from the last trade, a wide day that ends elsewhere, and bars 8% outside
+          // the day on either side.
+          await seed('CROSS', 'stocks', wide, { open: 10, close: 11.5, sourceProvider: sip });
+          await seed(
+            'WIDE',
+            'stocks',
+            { low: 8, high: 12 },
+            { open: 8, close: 12, sourceProvider: sip },
+          );
+          await seed('ABOVE', 'stocks', {}, { open: 10.3, close: 11.05, sourceProvider: sip });
+          await seed('BELOW', 'stocks', {}, { open: 9.7, close: 9.1, sourceProvider: sip });
           // Yahoo's own bars, and rows from before providers were recorded.
           await seed(
             'OTC',
@@ -3281,20 +3366,35 @@ test(
             },
           );
           await seed('LMT', 'stocks', {}, { open: 8.7, close: 8.7, sourceProvider: 'legacy' });
-          const found: [string, string, number][] = [];
-          let symbol = await selectNextIntradayStock(db, null);
-          while (symbol !== null) {
-            for (const { venue, offTimes } of await findOffLevelSeries(db, symbol)) {
-              found.push([symbol, venue, offTimes.length]);
-            }
-            symbol = await selectNextIntradayStock(db, symbol);
-          }
-          assert.deepEqual(found, [
-            ['LATE', 'stocks_extended', 3],
-            ['LATE12', 'stocks_extended', 3],
-            ['LATE8', 'stocks_extended', 3],
-            ['MORNING', 'stocks', 3],
-            ['OFF', 'stocks', 3],
+          const findAll = async (now: string) => {
+            const found: [string, string, string][] = [];
+            await withProviders({ now, sessions: [] }, async () => {
+              let symbol = await selectNextIntradayStock(db, null);
+              while (symbol !== null) {
+                for (const { venue, offTimes, sessions } of await findOffLevelSeries(db, symbol)) {
+                  found.push([symbol, venue, `${offTimes.length} of ${sessions}`]);
+                }
+                symbol = await selectNextIntradayStock(db, symbol);
+              }
+            });
+            return found;
+          };
+          assert.deepEqual(await findAll('2026-12-01T22:00:00Z'), [
+            ['AUCTION', 'stocks', '3 of 3'],
+            ['HALF', 'stocks', '1 of 3'],
+            ['LATE', 'stocks_extended', '3 of 3'],
+            ['LATE12', 'stocks_extended', '3 of 3'],
+            ['LATE8', 'stocks_extended', '3 of 3'],
+            ['MORNING', 'stocks', '3 of 3'],
+            ['OFF', 'stocks', '3 of 3'],
+            ['SPINOFF', 'stocks', '3 of 3'],
+            ['TAIL', 'stocks', '1 of 3'],
+          ]);
+          // On the evening of the last day its row can still be a chart's from before the close.
+          assert.deepEqual((await findAll('2026-11-27T22:00:00Z')).at(-2), [
+            'SPINOFF',
+            'stocks',
+            '2 of 2',
           ]);
         },
       );
