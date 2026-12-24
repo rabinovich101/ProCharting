@@ -24665,8 +24665,10 @@ extended hours stay as they are.
   Postgres.
 - [x] Full count on production (read-only, after the US close), and the script's second rule for `4h` to `12h`.
 - [x] Docs, runbook, README, verify notes.
-- [ ] Merge and deploy. Before 2026-12-24 18:00Z (13:00 New York) the rule catches that short day too.
-- [ ] The owner runs the script after the deploy. It covers 2026-12-24, so a later deploy only means more rows.
+- [x] Merge and deploy. Before 2026-12-24 18:00Z (13:00 New York) the rule catches that short day too. Live since
+  07:22Z that day.
+- [x] The owner runs the script after the deploy. It covers 2026-12-24, so a later deploy only means more rows. Run on
+  the owner's word on 2026-12-24 at 14:17Z.
 
 ## Review
 - **Code.** One function in the Yahoo adapter. It drops the rows from the end of a declared session shorter
@@ -24689,6 +24691,11 @@ extended hours stay as they are.
   production's whole candle table: `EXPLAIN` there showed it, the small local copy did not. It now asks for
   one day and interval at a time by index, on PostgreSQL 15 and 17. `repair-quarantined` puts none of the
   moved bars back; under the old code it would, so the deploy comes first.
+- **The run, 2026-12-24 14:17Z.** 565 bars of 162 stocks moved in 3 seconds: 497 at or after 13:00 and the 68. The four
+  fewer than in the count are AAOG's and ABTS's, gone with the repair of their prices. The quarantine table equals a copy
+  saved before, value by value, a second run finds nothing, and none was back three minutes later. Twelve charts read
+  through the site end before 13:00 on their short day. The first short day under the rule is 2026-12-24 itself:
+  not checked yet.
 - **Tests.** market-data 713 of 714 (one needs Linux's `flock`), data-quality 220 of 220, with every database test on.
 - **Decided against.** Fetching the half hour from Yahoo's 30m chart: SIP brings it 15 minutes later, and no
   stock only Yahoo serves lacks it. Taking the bars out in the audit: it would take weeks, and it would delete

@@ -628,9 +628,9 @@ them. Yahoo is asked for days only, because it keeps 60 days of 5m bars and 730 
     draws flat bars after the last print (13:30 on `1h`), which Yahoo does not serve. Stored `1h` bars are moved by
     `docs/runbooks/2026-12-24-early-close-index-hour-rekey.sql`, which the owner runs.
   - *Not observed:* what Yahoo sends in the first minutes after an early close.
-  - *Stored bars* from before the rule are moved to `market_candles_quarantine` by
-    `docs/runbooks/2026-12-23-early-close-bars-quarantine.sql`, which the owner runs. Production had 501 at
-    13:00 and 68 `4h` to `12h` bars made of nothing else (2026-12-23, 21:16Z, 162 stocks). 31 `8h` and `12h`
+  - *Stored bars* from before the rule are in `market_candles_quarantine` since 2026-12-24, 14:17Z, moved by
+    `docs/runbooks/2026-12-23-early-close-bars-quarantine.sql`: 497 at or after 13:00 and 68 `4h` to `12h` bars
+    made of nothing else, of 162 stocks. 31 `8h` and `12h`
     bars of nine busy stocks hold trading as well and stay: their close is up to 0.47% off, and AAPL's `8h`
     bar of 2025-07-03 has a low 5% under the day's. SIP's bars replace them when the
     [history walks](#candle-audits) of those intervals pass these days.
