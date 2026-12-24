@@ -24691,11 +24691,12 @@ extended hours stay as they are.
   production's whole candle table: `EXPLAIN` there showed it, the small local copy did not. It now asks for
   one day and interval at a time by index, on PostgreSQL 15 and 17. `repair-quarantined` puts none of the
   moved bars back; under the old code it would, so the deploy comes first.
-- **The run, 2026-12-24 14:17Z.** 565 bars of 162 stocks moved in 3 seconds: 497 at or after 13:00 and the 68. The four
-  fewer than in the count are AAOG's and ABTS's, gone with the repair of their prices. The quarantine table equals a copy
-  saved before, value by value, a second run finds nothing, and none was back three minutes later. Twelve charts read
-  through the site end before 13:00 on their short day. The first short day under the rule is 2026-12-24 itself:
-  not checked yet.
+- **The run, 2026-12-24 14:17Z.** 565 bars of 162 stocks moved in 3 seconds: 497 at or after 13:00 and the 68. That is
+  four fewer than in the count: the price repair of AAOG and ABTS took out seven such bars that night, part of them
+  after the count. The newest of the 565 was first written at 20:31Z the evening before, so the rule has let none in
+  since it went live. The quarantine table equals a copy saved before, value by value, and a second run finds nothing.
+  Twelve charts, read through the site's data, end before 13:00 on their short day. The first short day under the
+  rule is 2026-12-24 itself: not checked yet.
 - **Tests.** market-data 713 of 714 (one needs Linux's `flock`), data-quality 220 of 220, with every database test on.
 - **Decided against.** Fetching the half hour from Yahoo's 30m chart: SIP brings it 15 minutes later, and no
   stock only Yahoo serves lacks it. Taking the bars out in the audit: it would take weeks, and it would delete
