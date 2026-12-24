@@ -559,6 +559,18 @@ them. Yahoo is asked for days only, because it keeps 60 days of 5m bars and 730 
   - 77 stocks as they are, 181,009 sessions: nothing changes, but WDC's `4h` bars follow its days to
     Yahoo's price (11% up before 2025-02-24, SanDisk's spin-off).
   - Alpaca's own bars of FGL, ENVX and ITUB carry its daily factor exactly.
+- **Evidence, 2026-12-24, in production**, compared with TradingView by hand.
+  - None of the 154,711 stored bars of AAOG, AAOX, ABTS, SKYD, FGL, ENVX and ITUB reaches more than 1.9% outside
+    its day's low to high. FGL's, ENVX's and ITUB's were stored that morning, by the first charts of them.
+  - ENVX's hours around its event close within 0.5% of TradingView's, AAOG's around its 1:50 split within 2.3%
+    and FGL's within 3%. The last two trade little, and TradingView's hours hold a part of the trades (0.7 of
+    9.3 million shares in SKYD's first hour of 2026-10-08). ITUB's days are within 0.1%, ABTS's day of
+    2022-09-29 is the same.
+  - SKYD's hours before 2026-10-14 are 2.1% above TradingView's, as its days are: neither provider has
+    TradingView's factor of 0.979 ([above](#sip-daily-price-basis-upstreamsip-basists)).
+  - WDC's stored days and `4h` bars before 2025-02-24 are 10% below TradingView's (46.81 beside 51.92 on
+    2025-02-21). They are Alpaca's; TradingView has Yahoo's price, which the daily rule trusts. The stored-basis
+    probe had not come to WDC yet. Expected, not seen: it restarts the walk of the days, and the bars follow.
 - **Not covered.**
   - Everything the daily rule leaves open: the bars go with the days. A 3:2 split or a real spin-off only
     SIP has keeps the old price until Yahoo follows (AAON's with a late Yahoo, APTV).
@@ -598,8 +610,7 @@ them. Yahoo is asked for days only, because it keeps 60 days of 5m bars and 730 
     an early close, and no other row changes. Yahoo declares every session, also in a window of two years.
     At the close of a full day it lists nothing but the live quote above.
   - *Left alone.* Futures and DX-Y.NYB (26 series in the lake): Yahoo declares the stock session for them on
-    such a day, but they trade on and the 13:00 bar is real. Indices (`^GSPC`, `^DJI`): in a 60m chart that row is the only
-    one with the last half hour, and no second provider has it. Exchanges elsewhere, which get the same
+    such a day, but they trade on and the 13:00 bar is real. US stock indices: next entry. Exchanges elsewhere, which get the same
     row on their own short days (Toronto, London, Hong Kong): the lake has intraday bars of one such
     stock, 005935.KS.
   - *The last half hour.* Yahoo's 60m row at the close also holds 12:30 to 13:00, whose own row is then
@@ -607,6 +618,15 @@ them. Yahoo is asked for days only, because it keeps 60 days of 5m bars and 730 
     13:15 on. Until then a `1h` series first read after the close ends at 11:30, and a `4h` to `12h` bar can
     close at the 12:30 price. Stocks only Yahoo serves keep a 12:30 row of their own (9 of 9 that traded
     in it on 2026-11-27), because Yahoo has no post-market prices for them.
+  - *US stock indices* (`rekeyYahooEarlyCloseIndexRow`). An index is still computed from the last prints after
+    13:00, so its 13:00 row is a real bar up to `30m`, and TradingView has the same one (`SP:SPX`, 2026-11-27, `5m`:
+    7301.62 to 7297.49). In the 60m chart the row at 13:00 is the half hour from 12:30, whose own row is null.
+    TradingView keys those prices 12:30, and so does the rule, on `1h` only. `4h` to `12h` do not change: both times lie in the
+    same bar. It has a list of symbols (`^GSPC`, `^DJI`, `^IXIC`, `^NDX`, `^RUT`, `^NYA`), because DX-Y.NYB has the same
+    instrument type, time zone and declared session. A chart that has a 12:30 bar is left alone.
+    The row's prices do not depend on the window asked for, its volume does (606 or 36 million). TradingView also
+    draws flat bars after the last print (13:30 on `1h`), which Yahoo does not serve. Stored `1h` bars are moved by
+    `docs/runbooks/2026-12-24-early-close-index-hour-rekey.sql`, which the owner runs.
   - *Not observed:* what Yahoo sends in the first minutes after an early close.
   - *Stored bars* from before the rule are moved to `market_candles_quarantine` by
     `docs/runbooks/2026-12-23-early-close-bars-quarantine.sql`, which the owner runs. Production had 501 at
