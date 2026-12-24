@@ -496,7 +496,8 @@ Short days: the day after Thanksgiving, and July 3 and December 24 when they fal
 - **Run:** `rtk proxy node --experimental-strip-types --test services/market-data/tests/early-close.test.mts services/market-data/tests/extended-hours.test.mts services/market-data/tests/stocks-upstream.test.mts`.
   `tests/fixtures/yahoo-early-close-2026-11-27.json` holds Yahoo's answers of 2026-12-23 with their metadata:
   the four shapes of the row (flat or with a range, with or without volume), a 60m chart with the short day
-  between two full ones, a summer day (17:00Z), GC=F and `^GSPC`, which keep theirs. Also covered: all eight
+  between two full ones, a summer day (17:00Z), GC=F and `^GSPC` `5m`, which keep theirs, and since 2026-12-24 the `60m` charts of
+  `^GSPC`, `^DJI` and DX-Y.NYB. Also covered: all eight
   intervals two minutes and an hour after the close beside SIP, `4h` to `12h` from Yahoo alone, a fund
   without a trade that day (AADR, 2025-12-24: no bar at all), a full day,
   weeks and months read that evening, and extended hours, which keep the 13:00 bar. A test chart without
@@ -509,6 +510,12 @@ Short days: the day after Thanksgiving, and July 3 and December 24 when they fal
   13:05 and 13:40 that day, `refreshTail=true` reads show the minutes before and after SIP settles it.
   - Measured 2026-12-23: `30m` ends with 13:00 at 358.75 and volume 0 before, and with 12:30 at 358.70 after;
     `1h` the same.
+- **Indices.** `^GSPC` and `^DJI` end 2026-11-27 with a 13:00 bar on `1m` to `30m` and with a 12:30 bar on `1h`, as
+  TradingView does (`SP:SPX`, `DJ:DJI`; its flat bars after those are not Yahoo's). DX-Y.NYB keeps its 13:00 bar on `1h`. Compare the build before and this one
+  on two local lakes over two years of `1h`: only the short days' last bar differs (2026-12-24: four per index).
+- **Script** `docs/runbooks/2026-12-24-early-close-index-hour-rekey.sql`: on a local Postgres with the migrations, check
+  the dry run, the apply, a second run and the undo with a `1h` bar at 13:00 with and without a 12:30 bar
+  beside it, and with rows it must leave (`30m`, `4h`, a full day, DX-Y.NYB, GC=F, AAPL).
 - **Script** `docs/runbooks/2026-12-23-early-close-bars-quarantine.sql`: run it with `psql` against a local
   Postgres with the migrations, production's rows and rows it must leave (a full day, 005935.KS on the
   Friday after a short Thursday, extended hours, `^GSPC`, GC=F, the September `4h` bars at 16:00). Check the

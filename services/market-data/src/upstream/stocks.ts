@@ -332,8 +332,9 @@ const REGULAR_SESSION_MS = 6.5 * 60 * 60 * 1000;
  *
  * In a 60m chart the row also holds the last half hour, whose own row is null, and the two cannot be
  * taken apart: AAPL's of 2025-07-03 has the post-market's low, 201.25, on a day that did not trade
- * below 211.81. SIP serves that half hour. An index has it nowhere else, so it keeps the row, and
- * futures trade on: Yahoo declares the stock session for them too (GC=F).
+ * below 211.81. SIP serves that half hour. An index has it nowhere else, so it keeps the row
+ * (`rekeyYahooEarlyCloseIndexRow`), and futures trade on: Yahoo declares the stock session for them
+ * too (GC=F).
  */
 const omitYahooEarlyCloseRows = (
   candles: readonly Candle[],
@@ -355,6 +356,48 @@ const omitYahooEarlyCloseRows = (
     ({ time }) =>
       !shortSessions.some(({ start, end }) => time >= end && time < start + SESSION_DATE_REST_MS),
   );
+};
+
+/**
+ * Yahoo's US stock indices, which are computed for the stock session. An explicit list because
+ * DX-Y.NYB is an `INDEX` on New York time with the stock session declared as well, and trades on.
+ */
+const US_STOCK_INDEX_SYMBOLS: ReadonlySet<unknown> = new Set([
+  '^GSPC',
+  '^DJI',
+  '^IXIC',
+  '^NDX',
+  '^RUT',
+  '^NYA',
+]);
+
+/**
+ * Moves the last hourly bar of a US stock index's short day from the close to the hour it opens in.
+ *
+ * Yahoo's 60m chart of such a day has a null row at 12:30 New York and keys that half hour, with the
+ * index's last prints after the close, at 13:00. TradingView has the same prices at 12:30. Up to 30m
+ * the 13:00 row is a bar of its own, there too, and stays.
+ */
+const rekeyYahooEarlyCloseIndexRow = (
+  candles: readonly Candle[],
+  interval: Interval,
+  meta: Record<string, unknown> | null,
+  regularTradingPeriods: unknown,
+): Candle[] => {
+  if (interval !== '1h' || !US_STOCK_INDEX_SYMBOLS.has(meta?.symbol)) return [...candles];
+  const lastHourByClose = new Map(
+    readYahooTradingPeriods(regularTradingPeriods)
+      .filter(({ start, end }) => end - start < REGULAR_SESSION_MS)
+      .map(({ start, end }) => [
+        end,
+        start + Math.floor((end - start - 1) / INTERVAL_MS['1h']) * INTERVAL_MS['1h'],
+      ]),
+  );
+  const times = new Set(candles.map(({ time }) => time));
+  return candles.map((candle) => {
+    const lastHour = lastHourByClose.get(candle.time);
+    return lastHour === undefined || times.has(lastHour) ? candle : { ...candle, time: lastHour };
+  });
 };
 
 /**
@@ -1951,10 +1994,15 @@ export const parseYahooCandles = (
         regularSessionStart,
         exchangeTimeZone,
       )
-    : omitYahooIntradayLiveQuote(
-        omitYahooEarlyCloseRows(candles, sourceInterval, metaRecord, regularTradingPeriods),
+    : rekeyYahooEarlyCloseIndexRow(
+        omitYahooIntradayLiveQuote(
+          omitYahooEarlyCloseRows(candles, sourceInterval, metaRecord, regularTradingPeriods),
+          sourceInterval,
+          regularMarketTime,
+          regularTradingPeriods,
+        ),
         sourceInterval,
-        regularMarketTime,
+        metaRecord,
         regularTradingPeriods,
       );
 };

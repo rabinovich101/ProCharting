@@ -24678,7 +24678,7 @@ extended hours stay as they are.
   side: its daily limit was used up.
 
 ## Open items
-- [ ] Indices (`^GSPC`, `^DJI`) keep Yahoo's 13:00 bar. In their hourly chart it is the only one with the last half
+- [x] (Done: the next entry.) Indices (`^GSPC`, `^DJI`) keep Yahoo's 13:00 bar. In their hourly chart it is the only one with the last half
   hour, so it should move to 12:30 there and go elsewhere. Compare with TradingView first.
 - [ ] 31 `8h` and `12h` bars of short days from 2024-11-29 to 2025-12-24 hold trading and the post-market's prices:
   AAPL, META, MSFT, NVDA, TSLA, AMD, HPQ, OKLO, SPY. The close is up to 0.47% off, AAPL's `8h` bar of 2025-07-03 has a
@@ -24776,3 +24776,41 @@ prepare it as a pull request. No production write.
   turn on 2021-03-05. Needs a count over all series and an owner-run clean-up. So do the `legacy` `30m` bars from outside trading hours (SMCI 605, VSH 23, LMT 14).
 - [ ] `backfill` and gap-fill record Yahoo's 60 or 730 days as the coverage of a fetch Alpaca served in full. A `30m`
   series more than 60 days behind is then not taken as contiguous. Read in the code, not reproduced; no harm seen.
+
+# The last hour of an index's short day (2026-12-24)
+
+## Ask
+On a short day New York closes at 13:00, and `^GSPC` and `^DJI` get a bar keyed 13:00 in every intraday series. Make
+the end of such a day read as on TradingView, for new and for stored bars. The dollar index, futures, stocks and full
+days stay as they are.
+
+## Findings
+- **Up to `30m` the 13:00 bar is right.** The index is computed from the last prints after the close, and TradingView
+  has the same bar: `SP:SPX` 7301.62 to 7297.49, `DJ:DJI` 50816.22 to 50774.94 on `5m`, 2026-11-27.
+- **On `1h` only the time is wrong.** Yahoo keys the half hour from 12:30 at 13:00 and leaves 12:30 empty. TradingView
+  has the same four prices at 12:30.
+- **`4h` to `12h` are right:** 12:30 and 13:00 lie in the same bar, summer and winter.
+- **The chart cannot say which index this is.** DX-Y.NYB has the same type, time zone and declared session, and a real
+  13:00 bar. A chart that starts after 12:30 does not list the empty row either. So the rule has a list of symbols.
+
+## Checklist
+- [x] `upstream/stocks.ts`: `rekeyYahooEarlyCloseIndexRow`, on `1h` only.
+- [x] Tests on Yahoo's real charts of both indices and the dollar index; three fail on the code before.
+- [x] `docs/runbooks/2026-12-24-early-close-index-hour-rekey.sql` for the stored bars, tried on a local Postgres.
+- [x] Two local lakes, the chart, docs, runbook, README, verify notes.
+- [ ] `EXPLAIN` and dry run of the script on production, outside US market hours.
+- [ ] Merge and deploy, then the owner runs the script.
+
+## Review
+- **Code.** One function in the Yahoo adapter, after the live-quote rule. It covers `^GSPC`, `^DJI`, `^IXIC`, `^NDX`, `^RUT` and
+  `^NYA`: Yahoo's `60m` chart has the same empty 12:30 row for all six.
+- **Two local lakes on Yahoo's live answers, before and after.** On 2026-11-27, `^GSPC`, `^DJI`, DX-Y.NYB, GC=F and AAPL on eight
+  intervals: the two `1h` series of the indices differ, the other 38 are equal. Over two years of `1h`, four bars per
+  index move (2025-07-03, 11-28, 12-24, 2026-11-27) and none of DX-Y.NYB.
+- **Script.** On the old lake it moved those eight bars, and the `1h` series of all three were then equal to the new lake's.
+  The dry run changes nothing, a second run finds nothing, the undo restores the table.
+- **Chart (Playwright).** `INDEX:^GSPC` on `1h` ends with 13:00 on the old lake and with 12:30 on the new one; `30m` ends with 13:00 on both.
+- **Tests.** market-data 692 of 701, 9 skipped (they need a database), none failed.
+- **Differs from TradingView still.** It draws flat bars after the last print (13:30 on `1h`, 13:05 to 13:35 on `5m`, 13:01 and
+  later on `1m`). Yahoo does not serve them.
+- **Not verified.** Production was not read. What Yahoo sends in the first minutes after an early close.
