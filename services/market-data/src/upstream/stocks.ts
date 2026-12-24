@@ -26,6 +26,7 @@ import {
   isStepOfFactor,
   isTradedSession,
   judgeSipSession,
+  selectYahooOnlyDays,
   type TrustedDailyBasis,
 } from './sip-basis.ts';
 
@@ -314,6 +315,37 @@ export const omitYahooIntradayLiveQuote = <T extends Candle>(
   }
 
   return isRegularSessionEnd ? canonical.slice(0, -1) : canonical;
+};
+
+/** How long after a session the row of its month normally holds it. */
+const MONTH_QUOTE_LIMIT_MS = 7 * DAY_MS;
+
+/**
+ * Drops the last quote from a monthly answer once it is over a week older than the current session.
+ *
+ * Yahoo adds it as a row of its own, and the month's row normally holds that session by then. The quote's
+ * range can be on the price from before a split: with FOTB's of 2026-12-11 its December reached 258, beside
+ * days of 24.5 to 27.74 after a 10:1. A month without another row keeps its quote.
+ *
+ * So does a month that is impossible with it, because only that gets it rebuilt from the lake's days
+ * (`recoverFormingPeriodCandles`). NXTC's own December row stayed on the price from before a 1:3 split, and
+ * of the whole answer only the quote's close was on the new one.
+ */
+export const omitYahooRepeatedMonthQuote = <T extends Candle>(
+  candles: readonly T[],
+  regularMarketTime: unknown,
+  regularSessionStart: unknown,
+  timeZone: string,
+): T[] => {
+  const quoteTime = toEpochMs(regularMarketTime) ?? Infinity;
+  const sessionStart = toEpochMs(regularSessionStart) ?? 0;
+  if (sessionStart - quoteTime <= MONTH_QUOTE_LIMIT_MS) return [...candles];
+  const monthOf = (time: number): number =>
+    canonicalPeriodOpen(exchangeDayStart(time, timeZone), '1M');
+  const month = candles.filter(({ time }) => monthOf(time) === monthOf(quoteTime));
+  const [merged] = canonicalizePeriodCandles(month, '1M', [], timeZone);
+  const isRepeated = month.length > 1 && validateCandle(merged) === null;
+  return isRepeated ? candles.filter(({ time }) => time !== quoteTime) : [...candles];
 };
 
 /** Yahoo's instrument types for what trades in a US stock session: shares, ADRs, warrants, funds. */
@@ -806,6 +838,12 @@ export interface StockCandleFetchResult {
   disputes?: SipDailyExtremeDispute[];
   /** Yahoo's daily rows for the range: the reference a settled SIP daily fetch was checked against. */
   referenceCandles?: SourcedCandle[];
+  /**
+   * Yahoo's rows of the days SIP has none of, where Yahoo's price holds (sip-basis.ts). They are not
+   * among `candles`: Yahoo lists days without a trade as well, as flat rows. The audit compares the ones
+   * the lake stores.
+   */
+  yahooOnlyDays?: SourcedCandle[];
   /**
    * Daily sessions whose SIP price basis was refused (sip-basis.ts): Yahoo's row is served, or none
    * where Yahoo has none. Sessions neither provider proves are served as SIP sent them, each candle
@@ -1679,6 +1717,8 @@ interface VerifiedSipDailyWindow {
   withheld: ReadonlySet<number>;
   degraded: boolean;
   refusedSipTimes: ReadonlySet<number>;
+  /** From which session on Yahoo's price basis holds. */
+  yahooFrom: number;
 }
 
 const verifySipDailyWindow = async (
@@ -1712,6 +1752,7 @@ const verifySipDailyWindow = async (
     ...verified,
     withheld: new Set([...verified.withheld, ...refusedSipTimes]),
     refusedSipTimes,
+    yahooFrom: trusted.yahooFrom,
   };
 };
 
@@ -1981,6 +2022,10 @@ export const parseYahooCandles = (
       : undefined;
   if (sourceInterval === undefined) return candles;
   const exchangeTimeZone = metaRecord?.exchangeTimezoneName;
+  if (sourceInterval === '1M') {
+    const timeZone = resolveExchangeTimeZone(exchangeTimeZone);
+    return omitYahooRepeatedMonthQuote(candles, regularMarketTime, regularSessionStart, timeZone);
+  }
   const regularTradingPeriods = [regularPeriod, metaRecord?.tradingPeriods];
   return sourceInterval === '1d'
     ? omitYahooNextSessionDailyRow(
@@ -2681,7 +2726,8 @@ const REJECTED_PERIOD_REBUILD_MAX_MS = 4_000;
  * valid, the last trade's day present, and every session Yahoo's daily response lists up to it
  * covered (a null-placeholder day SIP does not fill leaves a hole); otherwise nothing is written
  * and the refresh is degraded. Yahoo's own row replaces this one once it is valid; the stored row
- * keeps the greater high and lower low (`upsertCandlesWithExecutor`).
+ * keeps the greater high and lower low that Yahoo's row or the lake's days bear out
+ * (`upsertCandlesWithExecutor`).
  */
 const rebuildRejectedFormingPeriod = async (
   symbol: string,
@@ -3452,6 +3498,10 @@ export const fetchStockCandlesWithProvider = async (
           yahooResult.firstTradeTime === undefined
             ? {}
             : { firstTradeTime: yahooResult.firstTradeTime };
+        const yahooOnlyDays = withPrefix
+          ? []
+          : selectYahooOnlyDays(alpacaResult.candles, yahooResult.candles, verified.yahooFrom);
+        const besideSip = yahooOnlyDays.length === 0 ? {} : { yahooOnlyDays };
         // A session that failed a check keeps Yahoo's whole row, as it does in the live merge.
         const yahooRows = withPrefix
           ? yahooResult.candles
@@ -3475,6 +3525,7 @@ export const fetchStockCandlesWithProvider = async (
             disputes: verified.disputes,
             refusedSipTimes: verified.refusedSipTimes,
             referenceCandles: yahooResult.candles,
+            ...besideSip,
             ...firstTrade,
           };
         }
@@ -3502,6 +3553,7 @@ export const fetchStockCandlesWithProvider = async (
           disputes: verified.disputes,
           refusedSipTimes: verified.refusedSipTimes,
           referenceCandles: yahooResult.candles,
+          ...besideSip,
           ...firstTrade,
         };
       }

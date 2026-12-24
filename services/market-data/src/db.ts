@@ -9,6 +9,7 @@ import {
 } from './types.ts';
 import { canonicalPeriodOpen, type Interval } from './intervals.ts';
 import {
+  BASIS_TOLERANCE,
   findTrustedDailyBasis,
   isClearlyNearer,
   isSamePriceBasis,
@@ -667,6 +668,75 @@ const upsertCandlesWithExecutor = async (
   return { changed, rejected: rejected + heldBackTimes.size, heldBackTimes };
 };
 
+/**
+ * Cuts the stored forming week or month of a stock back to the provider's bar and the lake's days where it
+ * reaches past both by more than a rounding, and returns how many rows changed. The upsert after it finds
+ * nothing left to merge.
+ *
+ * The upsert keeps the wider range, because an answer can lack sessions an earlier one had. A split inside
+ * the period restates the answer and the days, but not that range: FLD's December kept a low of 0.15 beside
+ * days of 3.75 and more (1:25 on 2026-12-23), as 114 other stocks did that month, and a volume ten times
+ * too large.
+ *
+ * The days only bear the stored prices out, they add none: until they are rewritten they can be the ones on
+ * the old price. A day without a trade bears out nothing. Alpaca repeats a stock's last exchange price after
+ * it left (2.35 for OMH, beside trades of 0.06 to 0.24).
+ *
+ * A session that neither the answer nor the days hold is cut as well, until an answer holds it again.
+ */
+const trimOutdatedForming = async (
+  db: DbQueryExecutor,
+  symbol: string,
+  interval: '1w' | '1M',
+  candles: readonly SourcedCandle[],
+): Promise<number> => {
+  const bar = candles.reduce((latest, candle) => (candle.time > latest.time ? candle : latest));
+  if (bar.sourceProvider !== 'yahoo') return 0;
+  const result = await db.query(
+    `with wide as (
+       select time, date_trunc($9, timezone('UTC', to_timestamp(time / 1000.0))) as opened
+         from public.market_candles
+        where venue = 'stocks' and symbol = $1 and interval = $2 and time = $3
+          and source_provider = 'yahoo'
+          and date_trunc($9, timezone('UTC', to_timestamp(time / 1000.0)))
+            = date_trunc($9, timezone('UTC', statement_timestamp()))
+          and (high > $5::float8 * $10::float8 or low < $6::float8 / $10::float8)
+     ), seen as (
+       select wide.time, greatest(max(day.high), $5::float8) as high,
+              least(min(day.low), $6::float8) as low,
+              greatest(sum(day.volume), $8::float8) as volume
+         from wide
+         join public.market_candles as day
+           on day.venue = 'stocks' and day.symbol = $1 and day.interval = '1d'
+          and day.time >= (extract(epoch from wide.opened) * 1000)::bigint
+          and (day.volume > 0 or day.high > day.low)
+        group by wide.time
+     )
+     update public.market_candles as stored
+        set open = $4::float8, close = $7::float8,
+            high = greatest($5::float8, least(stored.high, seen.high)),
+            low = least($6::float8, greatest(stored.low, seen.low)),
+            volume = greatest($8::float8, least(stored.volume, seen.volume))
+       from seen
+      where stored.venue = 'stocks' and stored.symbol = $1 and stored.interval = $2
+        and stored.time = seen.time
+        and (stored.high > seen.high * $10::float8 or stored.low < seen.low / $10::float8)`,
+    [
+      symbol,
+      interval,
+      bar.time,
+      bar.open,
+      bar.high,
+      bar.low,
+      bar.close,
+      bar.volume,
+      interval === '1w' ? 'week' : 'month',
+      Math.exp(BASIS_TOLERANCE),
+    ],
+  );
+  return result.rowCount ?? 0;
+};
+
 /** Writes a judged batch. For weeks and months the caller holds the series lock. */
 const writeCandles = async (
   db: DbQueryExecutor,
@@ -707,7 +777,9 @@ const writeCandles = async (
   // `forming` is the calendar period a 1w/1M bar is still accumulating. Inside it
   // the extremes are merged rather than replaced, so a Monday-only partition -- the
   // regression commit 76d0250 was written for -- cannot narrow a richer stored bar.
-  // The protection is now per field instead of discarding the whole candle.
+  // The protection is now per field instead of discarding the whole candle. A stock's bar
+  // has been cut back before (`trimOutdatedForming`) to what the answer or the lake's days
+  // bear out.
   //
   // Open and close always take the provider's latest word. Nothing available here
   // orders two snapshots of a forming period reliably: volume looks like a clock
@@ -716,8 +788,8 @@ const writeCandles = async (
   // refresh afterwards looks poorer. Gating close on that reproduced exactly the
   // latch this change removes (verified: close pinned at a stale value for the rest
   // of the period). A poorer partition now regresses close for one relay poll and
-  // the next one restores it; extremes and volume never regress at the same key. A
-  // candle keyed earlier than the stored row replaces it outright through the
+  // the next one restores it; the merge never regresses extremes and volume at the same
+  // key. A candle keyed earlier than the stored row replaces it outright through the
   // stale-key delete below, because ON CONFLICT only merges an exact key.
   //
   // A settled period is replaced outright, so a withdrawn print can still be
@@ -811,6 +883,7 @@ const writeCandles = async (
        and not (${unclampedSipDaily})`;
   let acceptedIndexes = times.map((_, index) => index);
   let rejected = 0;
+  let trimmed = 0;
   if (interval === '1w' || interval === '1M') {
     // A provider response can temporarily contain less of the forming period
     // than an earlier response. Classify every candidate while the series lock
@@ -946,6 +1019,10 @@ const writeCandles = async (
         followingRanges.map((range) => range.end),
       ],
     );
+    if (venue === 'stocks') {
+      const accepted = acceptedIndexes.map((index) => candles[index]);
+      trimmed = await trimOutdatedForming(db, symbol, interval, accepted);
+    }
   }
 
   const selectAccepted = <T>(values: readonly T[]): T[] =>
@@ -963,7 +1040,7 @@ const writeCandles = async (
     selectAccepted(sourceProviders),
   ];
   const result = await db.query(upsertSql, upsertValues);
-  return { changed: result.rowCount ?? 0, rejected };
+  return { changed: trimmed + (result.rowCount ?? 0), rejected };
 };
 
 /**

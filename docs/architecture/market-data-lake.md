@@ -362,6 +362,16 @@ FRGT it applied the October 2026 splits to 2026 only.
   included, and keep SIP's rank so that they replace the ones built from false days; Yahoo's own
   period bar is no source, because it opens at an unadjusted price around later splits. One with an
   unproven day is unproven.
+- **Days only Yahoo has** (`selectYahooOnlyDays`). A settled window since 2020-07-27 with any SIP day serves
+  SIP's days alone: Yahoo lists days without a trade too, as flat rows, and serving them would add them to
+  every thin stock. Yahoo's other days are named in `StockCandleFetchResult.yahooOnlyDays` where a day both
+  have bears its price out: one Yahoo is trusted on, or one where the providers are less than a split's factor
+  apart (GPUS before 2023, which Yahoo rounds to 9,000 dollars). Such a day speaks for the ones after it. For
+  the ones before it Yahoo's own prices must also run on up to it: a split Yahoo invents, or applies to some
+  of its days only, steps there by its factor. The candle audit compares the days the lake stores, by the
+  same rules as Yahoo's other rows, and adds none (`details.yahooOnlyDays` counts them). Until 2026-12-24
+  nothing compared them, and the window still counted as covered: after its 1:25 split FLD's 525 days from
+  before SIP's first one kept a 25th of their price through every walk, and 128 of GPUS a fifth.
 - **Requests.** Where Yahoo confirms every session, nothing more is asked. Otherwise both providers are
   asked for the days from two weeks before the window up to now, because the changeover can be later
   than the window (`findWindowDailyBasis`, kept 10 minutes per stock, or until either provider
@@ -437,7 +447,12 @@ FRGT it applied the October 2026 splits to 2026 only.
     follows, and the probe reports the stock as disputed. METC is stored at SIP's prices, 25% below
     TradingView's before 2023-06-22.
   - A spin-off SIP invents on a warrant or a right, worth half the price or more on any stock, or one
-    only Yahoo invents: the older prices are overwritten, as before.
+    only Yahoo invents: the older prices are overwritten, since 2026-12-24 also those of the days only
+    Yahoo has beside SIP days.
+  - Days only Yahoo has, after a split: those before a step of a split's size in Yahoo's own prices (a thin
+    stock that moved that far between two sessions), and those after SIP's last day where the providers are
+    a split's factor apart on it (a stock that left its exchange before the split; BURU has one such day).
+    They keep the old price, and the probe reports them as unrepaired.
   - A later split or spin-off of both providers moves a contested stretch to SIP's prices (SKYD's after
     its next one), its months not where the step beside them is unclear.
   - A stock whose history Yahoo cuts at the moment of a small event: a real one leaves the older days on
@@ -709,6 +724,13 @@ a session held by half the venue becomes one the data-quality census expects of 
   after the period request and forming recovery on the caller's remaining `timeoutMs` less 0.5 s
   (skipped under 1 s), so a slow Alpaca leg costs the rebuild, never the forming bar. Stored
   history converges via data-quality history mode (`DATA_QUALITY_HISTORY_RECHECK_MS`).
+- **A month's last quote** (`omitYahooRepeatedMonthQuote`). Yahoo adds the last quote to a `1mo` answer as a
+  row of its own, also for a stock that has stopped trading. Once it is over a week older than the current
+  session the month's row normally holds that session, and the quote is dropped: its range can be in the price
+  from before a split (FOTB's of 2026-12-11 read 250 to 258, beside days of 24.5 to 27.74 after its 10:1).
+  A month that is impossible with the quote keeps it, because only that gets it rebuilt from the lake's days:
+  NXTC's December row stayed on the price from before a 1:3 split, and the quote's close alone was on the new
+  one.
 - **Canonicalization** (`canonicalizePeriodCandles`) collapses Yahoo's forming period (settled part
   plus a row at `regularMarketTime`) by exchange calendar: last snapshot per local day, days merged
   per period, earliest provider timestamp kept so settled history is never re-keyed. Periods
@@ -770,11 +792,29 @@ first BST week), are replaced outright on every write while forming, and their t
 - A row is rejected only for a lower-ranked provider or a later key inside the current Yahoo
   week/month; the rest of the batch persists.
 - At an exact key, forming fields merge: high and volume take the larger, low the smaller, open and
-  close the latest. High, low and volume converge in any write order; open and close come from the
+  close the latest. Merged, high, low and volume converge in any write order; open and close come from the
   last accepted write the lock serializes, and a refused candle changes nothing. Rejecting on a
   regressive-looking field would freeze the forming bar for the period (Yahoo restates opens), and
   gating close on volume fails the same way because the collapse sums days. A poorer snapshot is
   not a write and fires no triggers.
+- A stock's forming bar that reaches more than 9% past both the answer and the lake's days of the period is
+  cut back to them before the merge (`trimOutdatedForming`). A split inside the period puts those two on the
+  new price and leaves the stored range on the old one. On 2026-12-24 the December candle of 115 stocks that
+  had split held an old price, FLD's a low of 0.15 beside days of 3.75 and more, and until then it stayed to
+  the end of the period.
+  - The days only bear the stored prices out and add none, because until the walks after a split have
+    rewritten them they are the ones on the old price. The next answer after that repairs the bar, whether a
+    chart or a tail audit asks; that audit reads `healthy` with `changed: 1`.
+  - A day without a trade bears out nothing. Alpaca repeats a stock's last exchange price after it left (3.61
+    for SBDS, beside trades of 1.085 to 1.975).
+  - The merge stays for everything else: an answer can hold Monday alone. Replayed through the whole fetch
+    path on 2026-12-24, 147 of 1,032 running bars of volatile stocks came nearer to their days.
+  - A session that neither the answer nor the days hold is cut as well, until an answer holds it again. Here
+    the order of the writes counts. TGHL's December low of 0.1202 goes this way: Yahoo withdrew the days from
+    2026-12-11 on, and the lake has none after that one.
+  - Not covered: a running bar that is wrong in Yahoo's own answer, because Yahoo has not applied the split
+    (CAN, TTMX), adds a quote from the days before it (BOLD), or sends the quote of the month's first session
+    in place of the month (SST); a factor under 9%; volume alone.
 - The auditor's reread is one-sided: stored high, low and volume that contain the provider's
   verify. Historical Yahoo corrections are unrestricted. Callers inside a transaction (quarantine
   restoration) use the in-transaction entry point. Migration 023 records only the duplicate set it
@@ -1200,7 +1240,8 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
     `DATA_QUALITY_BASIS_REBASE_REPEAT_MS` (7 days), because a later split leaves days a walk can fix. A
     closed or disputed issue counts its restarts afresh after the same time. A restart counts only under
     the rule that made it (`BASIS_RULE_VERSION`, `details.rule`): the ones up to 2026-12-22 took SIP's
-    price alone, so what they wrote wrongly (FGL, ENVX) is walked again. Version 2 took SIP's spin-offs.
+    price alone, so what they wrote wrongly (FGL, ENVX) is walked again. Version 2 took SIP's spin-offs, and
+    version 3 passed over the days only Yahoo has.
     The recorded sessions are asked again under any rule. Unrepaired is a
     [reused ticker](#reused-tickers) (a Yahoo row cannot replace a stored SIP row SIP no longer serves,
     and no audit deletes a row without a replacement), days behind a data gap, a contested stock Yahoo has

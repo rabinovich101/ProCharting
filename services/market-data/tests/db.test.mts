@@ -949,7 +949,7 @@ test('weekly key movement is serialized and committed as one transaction', async
   assert.equal(await upsertCandles(db, 'stocks', 'APP', '1w', [candle]), 1);
   assert.deepEqual(
     calls.map(({ text }) => text.trim().split(/\s+/, 1)[0]!.toLowerCase()),
-    ['begin', 'select', 'select', 'select', 'delete', 'insert', 'commit'],
+    ['begin', 'select', 'select', 'select', 'delete', 'with', 'insert', 'commit'],
   );
   assert.match(calls[1]!.text, /pg_advisory_xact_lock/);
   assert.match(calls[2]!.text, /select candle\.time, candle\.open/, 'the stored bars');
@@ -969,19 +969,20 @@ test('weekly key movement is serialized and committed as one transaction', async
     assert.doesNotMatch(calls[3]!.text, clause);
   }
   assert.deepEqual(calls[4]!.values, ['stocks', 'APP', '1w', [candle.time], 'week', [], []]);
-  assert.match(calls[5]!.text, /high = case when .* greatest\(existing\.high, excluded\.high\)/s);
-  assert.match(calls[5]!.text, /low = case when .* least\(existing\.low, excluded\.low\)/s);
+  assert.match(calls[5]!.text, /update public\.market_candles as stored/, 'the bar a split outdated');
+  assert.match(calls[6]!.text, /high = case when .* greatest\(existing\.high, excluded\.high\)/s);
+  assert.match(calls[6]!.text, /low = case when .* least\(existing\.low, excluded\.low\)/s);
   assert.match(
-    calls[5]!.text,
+    calls[6]!.text,
     /volume = case when .* greatest\(existing\.volume, excluded\.volume\)/s,
   );
   // Close is never gated: no field here orders two snapshots of a forming period,
   // and gating it on volume latches the bar whenever a summed partition inflates it.
-  assert.match(calls[5]!.text, /close = excluded\.close/);
+  assert.match(calls[6]!.text, /close = excluded\.close/);
   // The change guard compares the merged values: a poorer snapshot that merges back
   // to the stored bar must not become an identical UPDATE that fires every trigger.
   assert.match(
-    calls[5]!.text,
+    calls[6]!.text,
     /is distinct from row\(\s*excluded\.open, case when .* greatest\(existing\.high, excluded\.high\)/s,
   );
   assert.equal(releasedWith, false);
@@ -1061,8 +1062,8 @@ test('period snapshot rejection filters delete and insert arrays by ordinality',
     rejected: 1,
   });
   assert.deepEqual(calls[4]!.values, ['stocks', 'APP', '1w', [historical.time], 'week', [], []]);
-  assert.deepEqual(calls[5]!.values?.[3], [historical.time]);
-  assert.deepEqual(calls[5]!.values?.[9], ['yahoo']);
+  assert.deepEqual(calls[6]!.values?.[3], [historical.time]);
+  assert.deepEqual(calls[6]!.values?.[9], ['yahoo']);
 });
 
 test('a failed weekly replacement rolls back instead of losing the prior period', async () => {
@@ -1092,7 +1093,16 @@ test('a failed weekly replacement rolls back instead of losing the prior period'
   };
 
   await assert.rejects(upsertCandles(db, 'stocks', 'APP', '1w', [candle]), /unique violation/);
-  assert.deepEqual(calls, ['begin', 'select', 'select', 'select', 'delete', 'insert', 'rollback']);
+  assert.deepEqual(calls, [
+    'begin',
+    'select',
+    'select',
+    'select',
+    'delete',
+    'with',
+    'insert',
+    'rollback',
+  ]);
   assert.equal(releasedWith, false);
 });
 

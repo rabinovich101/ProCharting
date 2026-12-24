@@ -41,11 +41,12 @@ const RECORDED_SESSION_LIMIT = 3;
 const RESTART_LIMIT = 2;
 
 /**
- * The rule the proven price comes from, kept on the issue. Raise it when the rule changes: a restart
- * under an older one may have written another price, and does not count against the next. Until
- * 2026-12-22 (no version) SIP's price was taken alone, and until 2026-12-23 (2) its spin-offs were.
+ * The rule a walk repairs by, kept on the issue. Raise it when the rule changes: a restart under an
+ * older one may have written another price or passed over the day, and does not count against the next.
+ * Until 2026-12-22 (no version) SIP's price was taken alone, until 2026-12-23 (2) its spin-offs were,
+ * and until 2026-12-24 (3) a walk passed over the days only Yahoo has beside SIP's.
  */
-export const BASIS_RULE_VERSION = 3;
+export const BASIS_RULE_VERSION = 4;
 
 /** Detected, and the history walks were restarted. */
 export const STORED_BASIS_MISMATCH = 'stored_basis_mismatch';

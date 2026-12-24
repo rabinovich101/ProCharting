@@ -2119,6 +2119,54 @@ test('a forming week collapses onto one bar keyed at the period open', () => {
   );
 });
 
+test("a month's last quote is dropped once its session is over a week old", () => {
+  // FOTB on 2026-12-24, 10:1 on 2026-12-02 and last traded on 2026-12-11. Yahoo's quote has that day's time
+  // and close, and the range of 2026-11-30 in the old price. The month's own row holds the day.
+  const payload = (
+    sessionStart: number,
+    rows = [0, 1, 2],
+    regularMarketTime: number | undefined = 1797022800,
+  ) => {
+    const column = (values: number[]) => rows.map((index) => values[index]!);
+    return {
+      chart: {
+        result: [
+          {
+            meta: {
+              exchangeTimezoneName: 'America/New_York',
+              regularMarketTime,
+              currentTradingPeriod: { regular: { start: sessionStart, end: sessionStart + 23_400 } },
+            },
+            timestamp: column([1793505600, 1796101200, 1797022800]),
+            indicators: {
+              quote: [
+                {
+                  open: column([22.7, 25.001, 254]),
+                  high: column([25.852, 27.7418, 258]),
+                  low: column([22.7, 24.5, 250]),
+                  close: column([25, 24.7, 24.7]),
+                  volume: column([6660, 11_830, 98]),
+                },
+              ],
+            },
+          },
+        ],
+        error: null,
+      },
+    };
+  };
+  const highs = (...request: Parameters<typeof payload>) =>
+    parseYahooCandles(payload(...request), 'FOTB', '1M').map(({ high }) => high);
+  const sessionOf = (date: string) => utc(`${date}T14:30:00Z`) / 1000;
+  assert.deepEqual(highs(sessionOf('2026-12-24')), [25.852, 27.7418]);
+  // Yahoo's month can lack the sessions of its last days.
+  assert.deepEqual(highs(sessionOf('2026-12-14')), [25.852, 27.7418, 258]);
+  // The quote is all there is of the month.
+  assert.deepEqual(highs(sessionOf('2026-12-24'), [0, 1], 1796101200), [25.852, 27.7418]);
+  // Without a quote time there is none to look for.
+  assert.deepEqual(highs(sessionOf('2026-12-24'), [0, 1], 0), [25.852, 27.7418]);
+});
+
 test('repeated polls of a forming week stay at one bar', () => {
   // Each poll returns the settled Monday plus a live row at a fresh clock time.
   let rows = [...YAHOO_APP_WEEKLY_TAIL];

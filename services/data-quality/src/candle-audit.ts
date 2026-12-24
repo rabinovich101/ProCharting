@@ -933,16 +933,17 @@ export const auditCandleSeries = async (
       details: { ...details, historyCycleCompleted: false, reason: 'no-provider-candles' },
     };
   }
-  // Where SIP's price is refused, Yahoo's row replaces the stored SIP one, unless that is on Yahoo's
-  // basis: then it is right and more precise, and stands.
   let writableCandles = candles;
   const replacedSipTimes: number[] = [];
-  if (refusedSipTimes.size > 0) {
+  const yahooOnlyDays = (batch.yahooOnlyDays ?? []).filter((day) => validateCandle(day) === null);
+  if (refusedSipTimes.size > 0 || yahooOnlyDays.length > 0) {
     const stored = new Map(
       (await io.read(db, job.venue, job.symbol, job.interval, window.start, window.end)).map(
         (row: Candle & { sourceProvider?: string }) => [row.time, row],
       ),
     );
+    // Where SIP's price is refused, Yahoo's row replaces the stored SIP one, unless that is on Yahoo's
+    // basis: then it is right and more precise, and stands.
     writableCandles = candles.filter((candle) => {
       const row = stored.get(candle.time);
       if (!refusedSipTimes.has(candle.time) || row?.sourceProvider !== 'alpaca_sip') return true;
@@ -950,6 +951,16 @@ export const auditCandleSeries = async (
       replacedSipTimes.push(candle.time);
       return true;
     });
+    // A day only Yahoo has is audited where the lake stores it: FLD's 525 from before SIP's first one
+    // stayed at a 25th of their price after its split. None is added: Yahoo lists days without a trade too.
+    const storedYahooDays = yahooOnlyDays.filter(({ time }) => {
+      const row = stored.get(time);
+      return row !== undefined && row.sourceProvider !== 'alpaca_sip';
+    });
+    if (storedYahooDays.length > 0) {
+      details.yahooOnlyDays = storedYahooDays.length;
+      writableCandles = dedupeAndSort([...writableCandles, ...storedYahooDays]);
+    }
     options.signal?.throwIfAborted();
   }
   let areProvidersUnanswered = false;

@@ -241,3 +241,36 @@ export const judgeSipSession = (
   }
   return sip.time >= trusted.yahooFrom ? 'yahoo' : 'unproven';
 };
+
+/**
+ * Yahoo's days that SIP has none of, where Yahoo's price holds. A day both have bears them out: one from
+ * `yahooFrom` on, or one where they are less than a split's factor apart. GPUS's days before 2023 need the
+ * second: Yahoo rounds them to 9,000 dollars, and neither provider is proven there.
+ *
+ * Yahoo's splits since such a day are right, so the days after it hold as well. Those before it hold only
+ * while Yahoo's own prices run on up to it: a step of a split's size can be a split it invents.
+ */
+export const selectYahooOnlyDays = <T extends Candle>(
+  sipCandles: readonly Candle[],
+  yahooCandles: readonly T[],
+  yahooFrom: number,
+): T[] => {
+  const sipCloses = new Map(sipCandles.map(({ time, close }) => [time, close]));
+  const isShared = ({ time }: Candle): boolean => sipCloses.has(time);
+  const isBorneOut = ({ time, close }: Candle): boolean =>
+    time >= yahooFrom || !isSplitFactor(Math.log(close / (sipCloses.get(time) ?? 0)));
+  return yahooCandles.filter((day, index) => {
+    if (isShared(day)) return false;
+    const older = yahooCandles.slice(0, index).filter(isShared).at(-1);
+    if (older && isBorneOut(older)) return true;
+    const later = yahooCandles.slice(index);
+    const newer = later.findIndex(isShared);
+    return (
+      newer > 0 &&
+      isBorneOut(later[newer]) &&
+      later
+        .slice(0, newer)
+        .every(({ close }, step) => !isSplitFactor(Math.log(later[step + 1].open / close)))
+    );
+  });
+};

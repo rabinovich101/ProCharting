@@ -129,8 +129,9 @@ const withProviders = async (fixture: Fixture, run: (requests: string[]) => Prom
       }
       const start = Date.parse(url.searchParams.get('start') ?? '');
       const end = Date.parse(url.searchParams.get('end') ?? '');
+      const midnight = (date: string) => `${date}T${date < '2026-11-01' ? '04' : '05'}:00:00Z`;
       const bars = sipDays
-        .map(([date, [o, h, l, c, v]]) => ({ t: `${date}T04:00:00Z`, o, h, l, c, v }))
+        .map(([date, [o, h, l, c, v]]) => ({ t: midnight(date), o, h, l, c, v }))
         .filter((bar) => Date.parse(bar.t) >= start && Date.parse(bar.t) <= end)
         .reverse();
       return new Response(JSON.stringify({ bars, next_page_token: null }), { status: 200 });
@@ -314,6 +315,41 @@ test('an impossible first-session month is rebuilt the same way', async () => {
     assert.deepEqual(requests, ['1mo', '1d', '1m']);
     assert.equal(result.degraded, false);
     assert.deepEqual(result.candles, [sourced(month, MONDAY_FOLD)]);
+  });
+});
+
+test("a month that an old quote makes impossible is rebuilt from SIP's days", async () => {
+  // NXTC on 2026-12-24. Yahoo's December stayed on the price from before a 1:3 split, and so did the quote of
+  // 2026-12-11 but for its close. Without the quote the month would be valid, at a third of its price.
+  const month = utc('2026-12-01T05:00:00Z');
+  const quoteTime = utc('2026-12-11T21:00:00Z');
+  const quote: Row = [quoteTime, [7, 7.65, 7, 21.06, 72_485]];
+  const fixture: Fixture = {
+    now: utc('2026-12-24T15:08:00Z'),
+    session: { start: utc('2026-12-24T14:30:00Z'), end: utc('2026-12-24T18:00:00Z') },
+    quoteTime,
+    periods: [[month, [7.06, 9.02, 6.1, 7.02, 339_278]], quote],
+    days: [quote],
+    sipDays: [
+      ['2026-12-01', [20.2, 21.9, 19.35, 20.76, 9_680]],
+      ['2026-12-08', [24.5, 24.62, 18.3, 19.35, 19_800]],
+      ['2026-12-11', [21.5, 22.95, 21, 21.06, 24_167]],
+    ],
+    alpaca: true,
+  };
+  await withProviders(fixture, async () => {
+    const result = await fetchStockCandlesWithProvider(
+      'NXTC',
+      '1M',
+      month,
+      fixture.now,
+      10,
+      LIVE_TAIL_TIMEOUT_MS,
+    );
+    assert.deepEqual(
+      result.candles.map(({ open, high, low, close, volume }) => [open, high, low, close, volume]),
+      [[20.2, 24.62, 18.3, 21.06, 53_647]],
+    );
   });
 });
 
