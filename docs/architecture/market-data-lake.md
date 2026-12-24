@@ -568,8 +568,9 @@ them. Yahoo is asked for days only, because it keeps 60 days of 5m bars and 730 
     2022-09-29 is the same.
   - SKYD's hours before 2026-10-14 are 2.1% above TradingView's, as its days are: neither provider has
     TradingView's factor of 0.979 ([above](#sip-daily-price-basis-upstreamsip-basists)).
-  - WDC's days before 2025-02-24 are 10% below TradingView's, which has the price the daily rule trusts
-    (Yahoo's). Its `4h` bars follow when an audit moves the days.
+  - WDC's stored days and `4h` bars before 2025-02-24 are 10% below TradingView's (46.81 beside 51.92 on
+    2025-02-21). They are Alpaca's; TradingView has Yahoo's price, which the daily rule trusts. The stored-basis
+    probe had not come to WDC yet. Expected, not seen: it restarts the walk of the days, and the bars follow.
 - **Not covered.**
   - Everything the daily rule leaves open: the bars go with the days. A 3:2 split or a real spin-off only
     SIP has keeps the old price until Yahoo follows (AAON's with a late Yahoo, APTV).

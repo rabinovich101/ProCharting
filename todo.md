@@ -24612,12 +24612,19 @@ and the repair in production included.
   - Read back bar by bar: of 154,711 bars of the seven stocks none reaches more than 1.9% outside its day.
 - **Against TradingView**, by hand on 2026-12-24. ENVX's hours are within 0.5%, AAOG's within 2.3%, FGL's within 3%,
   without a step at the event. ITUB's days are within 0.1%. SKYD's days and hours before 2026-10-14 are 2.1% above
-  TradingView's, which has a factor of 0.979 neither provider has. WDC's stored days before 2025-02-24 are 10% below:
-  TradingView has Yahoo's price, which the daily rule trusts too, once an audit gets there.
+  TradingView's, which has a factor of 0.979 neither provider has. WDC's stored days and
+  `4h` bars before 2025-02-24 are 10% below TradingView's: open item below.
 
 ## Open items
 - [x] (Done, see "Production, the new measure".) After the deploy of the new measure: open the charts of AAOG and
   ABTS once, or wait a day for the pass.
+- [ ] WDC, 10% low before 2025-02-24 (Alpaca's price; the daily rule trusts Yahoo's, and TradingView has it). Once
+  the cursor of the `stored-basis` lease has passed WDC (it was at RSLBF on 2026-12-24 at 07:35 UTC), the close of
+  2025-02-21 should go from 46.81 to 51.92 within days, and the `4h` bars with it. If it does not, look for an issue
+  `stored-basis:stocks:WDC`.
+- [ ] SKYD, 2.1% high before 2026-10-14: TradingView has a factor of 0.979 that neither provider has. Decide whether
+  to put it on the stored days. The bars would have to be moved with them, because the level check judges only
+  from 9% on.
 - [x] (Done: the entry "Intraday history walks get past their first window".) The history walks of `30m`, `8h` and `12h` do not get past their first window (417 of 631): the live
   merge reports Yahoo's clamped coverage although Alpaca served all of it. The fix is one line in
   `fetchStockCandlesForPersistence`; it also lets the walks store about 4.7 million more `30m` rows, so decide that first.
