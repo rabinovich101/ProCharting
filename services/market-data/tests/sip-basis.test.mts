@@ -5,6 +5,7 @@ import {
   isSamePriceBasis,
   isSpinOffFactor,
   judgeSipSession,
+  selectYahooOnlyDays,
 } from '../src/upstream/sip-basis.ts';
 import type { Candle } from '../src/types.ts';
 
@@ -485,6 +486,49 @@ test('without a traded session both providers hold, neither is proven', () => {
     ),
     { sipFrom: NEVER, yahooFrom: NEVER },
   );
+});
+
+test("a day only Yahoo has needs one both have, and Yahoo's prices running on up to it", () => {
+  type Day = [date: string, sipClose: number | null, yahooClose: number, yahooOpen?: number];
+  const select = (days: readonly Day[], yahooFrom = 0) =>
+    selectYahooOnlyDays(
+      days.flatMap(([date, close]) => (close === null ? [] : [candle(date, close, close)])),
+      days.map(([date, , close, open]) => candle(date, open ?? close, close)),
+      yahooFrom,
+    ).map(({ time }) => new Date(time).toISOString().slice(0, 10));
+  // FLD, which SIP has from 2024-08-02 on.
+  const fld: Day[] = [
+    ['2024-07-30', null, 274.125, 274.25],
+    ['2024-07-31', null, 273.65, 274.25],
+    ['2024-08-01', null, 274, 274.75],
+    ['2024-08-02', 274.73, 274.725, 275],
+  ];
+  const older = ['2024-07-30', '2024-07-31', '2024-08-01'];
+  assert.deepEqual(select(fld), older);
+  assert.deepEqual(select(fld.slice(0, 3)), [], 'no day both have');
+  // A split Yahoo invents on 2024-08-01, and a real one it stopped applying there.
+  for (const factor of [25, 1 / 25]) {
+    const stepped = fld.map(([date, sip, close, open = close]): Day => {
+      const scale = date < '2024-08-01' ? factor : 1;
+      return [date, sip, close * scale, open * scale];
+    });
+    assert.deepEqual(select(stepped), ['2024-08-01']);
+  }
+  // A stock that fell by nine tenths when it left its exchange: the days since then have nothing to step over.
+  const left: Day[] = [
+    ['2026-12-07', 2.35, 2.35],
+    ['2026-12-14', null, 0.17, 0.2],
+    ['2026-12-15', null, 0.12, 0.16],
+  ];
+  assert.deepEqual(select(left), ['2026-12-14', '2026-12-15']);
+  // SIP lacks a stretch, and Yahoo invents a 1:10 on the day it comes back.
+  const gap: Day[] = [
+    ['2023-04-28', 12, 120],
+    ['2023-05-01', null, 121],
+    ['2023-10-16', null, 119],
+    ['2023-10-17', 12, 12],
+  ];
+  assert.deepEqual(select(gap, at('2023-10-17')), []);
 });
 
 test('two closes share a basis within 9%', () => {

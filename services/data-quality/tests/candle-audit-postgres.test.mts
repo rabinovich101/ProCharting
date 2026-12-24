@@ -910,73 +910,138 @@ test(
         }));
       const restated = () => weeklyBar(6.25, 10.5, 3.75, 4, 210_000);
       const beforeSplit = () => weeklyBar(6.25, 10.5, 0.15, 4, 5_250_000);
-      const writeWeek = (bar: SourcedCandle) => upsertCandlesDetailed(db, 'stocks', 'FLD', '1w', [bar]);
-      const writeDays = (days: SourcedCandle[]) => upsertCandlesDetailed(db, 'stocks', 'FLD', '1d', days);
+      const writeWeek = (bar: SourcedCandle) =>
+        upsertCandlesDetailed(db, 'stocks', 'FLD', '1w', [bar]);
+      const writeDays = (days: SourcedCandle[]) =>
+        upsertCandlesDetailed(db, 'stocks', 'FLD', '1d', days);
 
-      await context.test("a split inside the forming week takes the old price's range with it", async () => {
-        await reset();
-        await writeWeek(beforeSplit());
-        await writeDays(splitDays());
-        assert.deepEqual(await writeWeek(restated()), { changed: 1, rejected: 0 });
-        assert.deepEqual(await weeklyRow(), {
-          open: 6.25,
-          high: 10.5,
-          low: 3.75,
-          close: 4,
-          volume: 210_000,
-        });
+      await context.test(
+        "a split inside the forming week takes the old price's range with it",
+        async () => {
+          await reset();
+          await writeWeek(beforeSplit());
+          await writeDays(splitDays());
+          assert.deepEqual(await writeWeek(restated()), { changed: 1, rejected: 0 });
+          assert.deepEqual(await weeklyRow(), {
+            open: 6.25,
+            high: 10.5,
+            low: 3.75,
+            close: 4,
+            volume: 210_000,
+          });
 
-        // The first answer after the split finds the whole stored bar on the old price.
-        await reset();
-        await writeWeek(weeklyBar(0.25, 0.42, 0.15, 0.16, 5_250_000));
-        await writeDays(splitDays());
-        assert.deepEqual(await writeWeek(restated()), { changed: 1, rejected: 0 });
-        assert.deepEqual(await weeklyRow(), {
-          open: 6.25,
-          high: 10.5,
-          low: 3.75,
-          close: 4,
-          volume: 210_000,
-        });
+          // The first answer after the split finds the whole stored bar on the old price.
+          await reset();
+          await writeWeek(weeklyBar(0.25, 0.42, 0.15, 0.16, 5_250_000));
+          await writeDays(splitDays());
+          assert.deepEqual(await writeWeek(restated()), { changed: 1, rejected: 0 });
+          assert.deepEqual(await weeklyRow(), {
+            open: 6.25,
+            high: 10.5,
+            low: 3.75,
+            close: 4,
+            volume: 210_000,
+          });
 
-        // One that lacks Tuesday: its low and its volume come from the days.
-        await reset();
-        await writeWeek(beforeSplit());
-        await writeDays(splitDays());
-        await writeWeek(weeklyBar(6.25, 10.5, 5.75, 8, 90_000));
-        assert.deepEqual(await weeklyRow(), {
-          open: 6.25,
-          high: 10.5,
-          low: 3.75,
-          close: 8,
-          volume: 210_000,
-        });
+          // One that lacks Tuesday: its low and its volume come from the days.
+          await reset();
+          await writeWeek(beforeSplit());
+          await writeDays(splitDays());
+          await writeWeek(weeklyBar(6.25, 10.5, 5.75, 8, 90_000));
+          assert.deepEqual(await weeklyRow(), {
+            open: 6.25,
+            high: 10.5,
+            low: 3.75,
+            close: 8,
+            volume: 210_000,
+          });
 
-        // GLTR, 10:1: the old price is the high one.
-        await reset();
-        await writeWeek(weeklyBar(16, 162.31, 14.76, 15.1, 210_000));
-        await writeDays(splitDays().map((day) => ({ ...day, open: 16, high: 16.23, low: 14.76, close: 15 })));
-        await writeWeek(weeklyBar(16, 16.23, 14.76, 15.1, 210_000));
-        assert.equal((await weeklyRow()).high, 16.23);
-      });
+          // GLTR, 10:1: the old price is the high one.
+          await reset();
+          await writeWeek(weeklyBar(16, 162.31, 14.76, 15.1, 210_000));
+          await writeDays(
+            splitDays().map((day) => ({ ...day, open: 16, high: 16.23, low: 14.76, close: 15 })),
+          );
+          await writeWeek(weeklyBar(16, 16.23, 14.76, 15.1, 210_000));
+          assert.equal((await weeklyRow()).high, 16.23);
+        },
+      );
 
-      await context.test("a range the forming week's days bear out survives a poorer answer", async () => {
+      await context.test(
+        "a range the forming week's days bear out survives a poorer answer",
+        async () => {
+          await reset();
+          await writeDays(splitDays());
+          await writeWeek(restated());
+          // Monday alone: neither Tuesday's low nor its volume.
+          await writeWeek(weeklyBar(6.25, 10.5, 5.75, 8, 90_000));
+          const row = await weeklyRow();
+          assert.equal(row.low, 3.75);
+          assert.equal(row.volume, 210_000);
+
+          // Up to a rounding past the days it can be a session they lack.
+          await writeWeek(weeklyBar(6.25, 11.4, 3.75, 11, 260_000));
+          await writeWeek(weeklyBar(6.25, 9, 5.75, 8, 90_000));
+          assert.equal((await weeklyRow()).high, 11.4);
+
+          // Further past them it goes, until an answer holds that session again.
+          const whole = weeklyBar(6.25, 14, 3.75, 13, 300_000);
+          await writeWeek(whole);
+          await writeWeek(weeklyBar(6.25, 10.5, 5.75, 8, 90_000));
+          assert.equal((await weeklyRow()).high, 10.5);
+          await writeWeek(whole);
+          assert.equal((await weeklyRow()).high, 14);
+        },
+      );
+
+      await context.test("the forming week's days bear prices out and add none", async () => {
+        // The days are still on the old price, and the answer lacks Monday: only Monday's high goes.
         await reset();
-        await writeDays(splitDays());
+        await writeDays(splitDays(1 / 25));
         await writeWeek(restated());
-        // Monday alone: neither Tuesday's low nor its volume.
-        await writeWeek(weeklyBar(6.25, 10.5, 5.75, 8, 90_000));
-        const row = await weeklyRow();
-        assert.equal(row.low, 3.75);
-        assert.equal(row.volume, 210_000);
+        await writeWeek(weeklyBar(8, 8.25, 3.75, 4, 120_000));
+        assert.deepEqual(await weeklyRow(), {
+          open: 8,
+          high: 8.25,
+          low: 3.75,
+          close: 4,
+          volume: 210_000,
+        });
 
-        // Up to a rounding past the days it can be a session they lack.
-        await writeWeek(weeklyBar(6.25, 11.4, 3.75, 11, 260_000));
-        await writeWeek(weeklyBar(6.25, 9, 5.75, 8, 90_000));
-        assert.equal((await weeklyRow()).high, 11.4);
+        // SBDS left its exchange, and Alpaca repeats the last price from there on days without a trade.
+        await reset();
+        const [monday, tuesday] = splitDays();
+        await writeDays([
+          { ...monday!, open: 3.61, high: 3.61, low: 3.61, close: 3.61, volume: 0 },
+          { ...tuesday!, open: 1.4, high: 1.95, low: 1.13, close: 1.87, volume: 17_400 },
+        ]);
+        await writeWeek(weeklyBar(1.4, 3.61, 1.09, 1.26, 65_807));
+        await writeWeek(weeklyBar(1.4, 1.975, 1.085, 1.87, 95_151));
+        assert.equal((await weeklyRow()).high, 1.975);
+
+        // Nor does the week before, which had not left the old price.
+        await reset();
+        const lastFriday = { ...splitDays(1 / 25)[1]!, time: formingWeek - 2.6 * 86_400_000 };
+        await writeDays([lastFriday, ...splitDays()]);
+        await writeWeek(beforeSplit());
+        await writeWeek(restated());
+        assert.equal((await weeklyRow()).low, 3.75);
       });
 
-      await context.test("the forming week waits for its days to leave the old price", async () => {
+      await context.test(
+        'a settled week is replaced in one write, whatever its days say',
+        async () => {
+          await reset();
+          const settled = formingWeek - 7 * 86_400_000;
+          await writeDays(splitDays().map((day) => ({ ...day, time: day.time - 7 * 86_400_000 })));
+          await writeWeek({ ...beforeSplit(), time: settled });
+          const corrected = weeklyBar(6.25, 10.5, 5.75, 8, 90_000, settled);
+          assert.deepEqual(await writeWeek(corrected), { changed: 1, rejected: 0 });
+          assert.equal((await weeklyRow()).low, 5.75);
+        },
+      );
+
+      await context.test('the forming week waits for its days to leave the old price', async () => {
         await reset();
         await writeWeek(beforeSplit());
         await writeDays(splitDays(1 / 25));
@@ -993,30 +1058,33 @@ test(
         assert.equal((await weeklyRow()).low, 0.15);
       });
 
-      await context.test('a forming week is not written again by an answer that changes nothing', async () => {
-        await reset();
-        const revision = async () =>
-          (
-            await db.query(
-              `select revision from public.market_series_revisions where interval = '1w'`,
-            )
-          ).rows[0].revision;
-        await writeDays(splitDays());
-        // Yahoo served CAN's December like this for three weeks after its 1:25.
-        await writeWeek(beforeSplit());
-        const before = await revision();
-        assert.deepEqual(await writeWeek(beforeSplit()), { changed: 0, rejected: 0 });
-        assert.equal(await revision(), before);
+      await context.test(
+        'a forming week is not written again by an answer that changes nothing',
+        async () => {
+          await reset();
+          const revision = async () =>
+            (
+              await db.query(
+                `select revision from public.market_series_revisions where interval = '1w'`,
+              )
+            ).rows[0].revision;
+          await writeDays(splitDays());
+          // Yahoo served CAN's December like this for three weeks after its 1:25.
+          await writeWeek(beforeSplit());
+          const before = await revision();
+          assert.deepEqual(await writeWeek(beforeSplit()), { changed: 0, rejected: 0 });
+          assert.equal(await revision(), before);
 
-        // Today's high is in Yahoo's answer alone, Tuesday's low in the days alone.
-        await reset();
-        await writeDays(splitDays());
-        await writeWeek(weeklyBar(6.25, 14, 3.75, 13, 300_000));
-        const seen = await revision();
-        const today = weeklyBar(6.25, 14, 5.75, 13, 300_000);
-        assert.deepEqual(await writeWeek(today), { changed: 0, rejected: 0 });
-        assert.equal(await revision(), seen);
-      });
+          // Today's high is in Yahoo's answer alone, Tuesday's low in the days alone.
+          await reset();
+          await writeDays(splitDays());
+          await writeWeek(weeklyBar(6.25, 14, 3.75, 13, 300_000));
+          const seen = await revision();
+          const today = weeklyBar(6.25, 14, 5.75, 13, 300_000);
+          assert.deepEqual(await writeWeek(today), { changed: 0, rejected: 0 });
+          assert.equal(await revision(), seen);
+        },
+      );
 
       await context.test('an audit repairs the forming bar of a stock nobody opens', async () => {
         const auditNow = Math.max(Date.now(), formingWeek + 3_600_000);
@@ -1683,99 +1751,114 @@ test(
         },
       );
 
-      await context.test('days only Yahoo has beside SIP days follow a split that happened', async () => {
-        // FLD, 1:25 on 2026-12-23. SIP serves it from 2024-08-02 on.
-        const sessions: SessionRow[] = [
-          ['2024-07-29', 275, null, 274.125, 0, 676],
-          ['2024-07-30', 274.25, null, 274.125, 0, 264],
-          ['2024-07-31', 274.25, null, 273.65, 0, 520],
-          ['2024-08-01', 274.75, null, 274, 0, 792],
-          ['2024-08-02', 275, 274.73, 274.725, 279, 280],
-          ['2024-08-05', 267.5, 274.61, 274.625, 887, 888],
-          ['2024-08-06', 273.25, 274.5, 274.5, 380, 380],
-          // Yahoo repeats the last price on a day without a trade.
-          ['2024-08-07', 274.5, null, 274.5, 0, 0],
-          ['2024-08-08', 275, 273.75, 273.75, 396, 396],
-          ['2026-12-22', 6.5, 6.375, 6.375, 1_000, 1_000],
-          ['2026-12-23', 5.75, 4.35, 4.35, 8_000, 8_000],
-        ];
-        const yahooDays = sessions.slice(0, 4);
-        const store = (factor: number) =>
-          upsertCandlesDetailed(
-            db,
-            'stocks',
-            'FLD',
-            '1d',
-            sessions.flatMap(([date, open, sip, yahoo, sipVolume, yahooVolume]): SourcedCandle[] => {
-              if (sip !== null) {
-                const bar = dailyBar(date, open, sip, sipVolume);
-                return [{ ...bar, sourceProvider: 'alpaca_sip' }];
-              }
-              if (yahooVolume === 0) return [];
-              const bar = dailyBar(date, open / factor, yahoo! / factor, yahooVolume);
-              // The oldest one has no known source, as 128 days of GPUS.
-              return [{ ...bar, sourceProvider: date === '2024-07-29' ? 'legacy' : 'yahoo' }];
-            }),
-          );
-        const closes = async () =>
-          (await stored()).map((day) => [new Date(day.time).toISOString().slice(0, 10), day.close]);
-        const walk = async (scenario: Partial<Parameters<typeof withProviders>[0]> = {}) => {
-          let result: CandleAuditResult | undefined;
-          await withProviders({ now: '2026-12-24T12:00:00Z', sessions, ...scenario }, async () => {
-            result = await auditCandleSeries(
+      await context.test(
+        'days only Yahoo has beside SIP days follow a split that happened',
+        async () => {
+          // FLD, 1:25 on 2026-12-23. SIP serves it from 2024-08-02 on.
+          const sessions: SessionRow[] = [
+            ['2024-07-29', 275, null, 274.125, 0, 676],
+            ['2024-07-30', 274.25, null, 274.125, 0, 264],
+            ['2024-07-31', 274.25, null, 273.65, 0, 520],
+            ['2024-08-01', 274.75, null, 274, 0, 792],
+            ['2024-08-02', 275, 274.73, 274.725, 279, 280],
+            ['2024-08-05', 267.5, 274.61, 274.625, 887, 888],
+            ['2024-08-06', 273.25, 274.5, 274.5, 380, 380],
+            // Yahoo repeats the last price on a day without a trade.
+            ['2024-08-07', 274.5, null, 274.5, 0, 0],
+            ['2024-08-08', 275, 273.75, 273.75, 396, 396],
+            ['2026-12-22', 6.5, 6.375, 6.375, 1_000, 1_000],
+            ['2026-12-23', 5.75, 4.35, 4.35, 8_000, 8_000],
+          ];
+          const store = (factor: number) =>
+            upsertCandlesDetailed(
               db,
-              {
-                venue: 'stocks',
-                symbol: 'FLD',
-                interval: '1d',
-                mode: 'history',
-                cursor: Date.parse('2024-09-25T00:00:00Z'),
-              },
-              { now: Date.now(), timeoutMs: 5_000 },
+              'stocks',
+              'FLD',
+              '1d',
+              sessions.flatMap(
+                ([date, open, sip, yahoo, sipVolume, yahooVolume]): SourcedCandle[] => {
+                  if (sip !== null) {
+                    const bar = dailyBar(date, open, sip, sipVolume);
+                    return [{ ...bar, sourceProvider: 'alpaca_sip' }];
+                  }
+                  if (yahooVolume === 0) return [];
+                  const bar = dailyBar(date, open / factor, yahoo! / factor, yahooVolume);
+                  // The oldest one has no known source, as 128 days of GPUS.
+                  return [{ ...bar, sourceProvider: date === '2024-07-29' ? 'legacy' : 'yahoo' }];
+                },
+              ),
             );
+          const closes = async () =>
+            (await stored()).map((day) => [
+              new Date(day.time).toISOString().slice(0, 10),
+              day.close,
+            ]);
+          const walk = async (scenario: Partial<Parameters<typeof withProviders>[0]> = {}) => {
+            let result: CandleAuditResult | undefined;
+            await withProviders(
+              { now: '2026-12-24T12:00:00Z', sessions, ...scenario },
+              async () => {
+                result = await auditCandleSeries(
+                  db,
+                  {
+                    venue: 'stocks',
+                    symbol: 'FLD',
+                    interval: '1d',
+                    mode: 'history',
+                    cursor: Date.parse('2024-09-25T00:00:00Z'),
+                  },
+                  { now: Date.now(), timeoutMs: 5_000 },
+                );
+              },
+            );
+            return result!;
+          };
+          const right = sessions.flatMap(([date, , sip, yahoo, , yahooVolume]) =>
+            yahooVolume === 0 ? [] : [[date, sip ?? yahoo]],
+          );
+
+          await reset();
+          await store(25);
+          const repaired = await walk();
+          assert.equal(repaired.status, 'repaired');
+          assert.equal(repaired.changed, 4);
+          assert.equal(repaired.details.yahooOnlyDays, 4);
+          assert.deepEqual(await closes(), right);
+          assert.equal((await walk()).status, 'healthy');
+
+          // Had the split not happened, Yahoo's older prices would not hold, and nothing is compared.
+          await reset();
+          await store(1);
+          const invented = await walk({
+            splits: { '2026-12-23': [1, 25] },
+            sessions: sessions.map(([date, open, sip, yahoo, ...volumes]): SessionRow => {
+              const factor = date < '2026-12-23' ? 25 : 1;
+              return [date, sip === null ? open * factor : open, sip, yahoo! * factor, ...volumes];
+            }),
           });
-          return result!;
-        };
-        const right = sessions.flatMap(([date, , sip, yahoo, , yahooVolume]) =>
-          yahooVolume === 0 ? [] : [[date, sip ?? yahoo]],
-        );
+          assert.equal(invented.status, 'healthy');
+          assert.equal(invented.details.yahooOnlyDays, undefined);
+          assert.deepEqual(await closes(), right);
 
-        await reset();
-        await store(25);
-        const repaired = await walk();
-        assert.equal(repaired.status, 'repaired');
-        assert.equal(repaired.changed, 4);
-        assert.equal(repaired.details.yahooOnlyDays, 4);
-        assert.deepEqual(await closes(), right);
-        assert.equal((await walk()).status, 'healthy');
-
-        // Had the split not happened, Yahoo's older prices would not hold, and nothing is compared.
-        await reset();
-        await store(1);
-        const invented = await walk({
-          splits: { '2026-12-23': [1, 25] },
-          sessions: sessions.map(([date, open, sip, yahoo, ...volumes]): SessionRow => {
-            const factor = date < '2026-12-23' ? 25 : 1;
-            return [date, sip === null ? open * factor : open, sip, yahoo! * factor, ...volumes];
-          }),
-        });
-        assert.equal(invented.status, 'healthy');
-        assert.equal(invented.details.yahooOnlyDays, undefined);
-        assert.deepEqual(await closes(), right);
-
-        // One Yahoo invents before SIP's first day: the stored days beside it speak against it.
-        const early = await walk({
-          splits: { '2024-08-01': [1, 25] },
-          sessions: sessions.map((row): SessionRow => {
-            const [date, open, , yahoo, ...volumes] = row;
-            return date < '2024-08-01' ? [date, open * 25, null, yahoo! * 25, ...volumes] : row;
-          }),
-        });
-        assert.equal(early.status, 'healthy');
-        assert.equal(early.details.yahooOnlyDays, yahooDays.length);
-        assert.equal(early.details.isYahooRefuted, true);
-        assert.deepEqual(await closes(), right);
-      });
+          // One Yahoo invents before SIP's first day: its prices step there, and only the day after the step
+          // is compared. The real split since then, which Yahoo lists as well, changes nothing about it.
+          for (const real of [{}, { '2026-12-23': [1, 25] }] as Record<
+            string,
+            [number, number]
+          >[]) {
+            const early = await walk({
+              splits: { '2024-08-01': [1, 25], ...real },
+              sessions: sessions.map((row): SessionRow => {
+                const [date, open, , yahoo, ...volumes] = row;
+                return date < '2024-08-01' ? [date, open * 25, null, yahoo! * 25, ...volumes] : row;
+              }),
+            });
+            assert.equal(early.status, 'healthy');
+            assert.equal(early.details.yahooOnlyDays, 1);
+            assert.deepEqual(await closes(), right);
+          }
+        },
+      );
 
       await context.test(
         "a daily and a weekly series on a basis SIP invented are rewritten from Yahoo's rows",

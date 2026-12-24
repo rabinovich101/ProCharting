@@ -952,7 +952,7 @@ export const auditCandleSeries = async (
       return true;
     });
     // A day only Yahoo has is audited where the lake stores it: FLD's 525 from before SIP's first one
-    // stayed at a 25th of their price after its split. The others are mostly days without a trade.
+    // stayed at a 25th of their price after its split. None is added: Yahoo lists days without a trade too.
     const storedYahooDays = yahooOnlyDays.filter(({ time }) => {
       const row = stored.get(time);
       return row !== undefined && row.sourceProvider !== 'alpaca_sip';

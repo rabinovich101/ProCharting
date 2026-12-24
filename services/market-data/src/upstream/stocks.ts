@@ -317,15 +317,19 @@ export const omitYahooIntradayLiveQuote = <T extends Candle>(
   return isRegularSessionEnd ? canonical.slice(0, -1) : canonical;
 };
 
-/** How long after a session the row of its month surely holds it. */
+/** How long after a session the row of its month normally holds it. */
 const MONTH_QUOTE_LIMIT_MS = 7 * DAY_MS;
 
 /**
  * Drops the last quote from a monthly answer once it is over a week older than the current session.
  *
- * Yahoo adds it as a row of its own, and the month's row holds that session by then. The quote can be on
- * the price from before a split: with FOTB's of 2026-12-11 its December reached 258, beside days of 24.5 to
- * 27.74 after a 10:1. A month without another row keeps its quote.
+ * Yahoo adds it as a row of its own, and the month's row normally holds that session by then. The quote's
+ * range can be on the price from before a split: with FOTB's of 2026-12-11 its December reached 258, beside
+ * days of 24.5 to 27.74 after a 10:1. A month without another row keeps its quote.
+ *
+ * So does a month that is impossible with it, because only that gets it rebuilt from the lake's days
+ * (`recoverFormingPeriodCandles`). NXTC's own December row stayed on the price from before a 1:3 split, and
+ * the quote's close is the one number of the answer after it.
  */
 export const omitYahooRepeatedMonthQuote = <T extends Candle>(
   candles: readonly T[],
@@ -335,11 +339,12 @@ export const omitYahooRepeatedMonthQuote = <T extends Candle>(
 ): T[] => {
   const quoteTime = toEpochMs(regularMarketTime) ?? Infinity;
   const sessionStart = toEpochMs(regularSessionStart) ?? 0;
+  if (sessionStart - quoteTime <= MONTH_QUOTE_LIMIT_MS) return [...candles];
   const monthOf = (time: number): number =>
     canonicalPeriodOpen(exchangeDayStart(time, timeZone), '1M');
-  const isRepeated =
-    sessionStart - quoteTime > MONTH_QUOTE_LIMIT_MS &&
-    candles.some(({ time }) => time !== quoteTime && monthOf(time) === monthOf(quoteTime));
+  const month = candles.filter(({ time }) => monthOf(time) === monthOf(quoteTime));
+  const [merged] = canonicalizePeriodCandles(month, '1M', [], timeZone);
+  const isRepeated = month.length > 1 && validateCandle(merged) === null;
   return isRepeated ? candles.filter(({ time }) => time !== quoteTime) : [...candles];
 };
 
@@ -835,8 +840,8 @@ export interface StockCandleFetchResult {
   referenceCandles?: SourcedCandle[];
   /**
    * Yahoo's rows of the days SIP has none of, where Yahoo's price holds (sip-basis.ts). They are not
-   * among `candles`: most are days without a trade, which Yahoo lists as flat rows. The audit compares
-   * the ones the lake stores.
+   * among `candles`: Yahoo lists days without a trade as well, as flat rows. The audit compares the ones
+   * the lake stores.
    */
   yahooOnlyDays?: SourcedCandle[];
   /**
@@ -2721,7 +2726,8 @@ const REJECTED_PERIOD_REBUILD_MAX_MS = 4_000;
  * valid, the last trade's day present, and every session Yahoo's daily response lists up to it
  * covered (a null-placeholder day SIP does not fill leaves a hole); otherwise nothing is written
  * and the refresh is degraded. Yahoo's own row replaces this one once it is valid; the stored row
- * keeps the greater high and lower low (`upsertCandlesWithExecutor`).
+ * keeps the greater high and lower low that Yahoo's row or the lake's days bear out
+ * (`upsertCandlesWithExecutor`).
  */
 const rebuildRejectedFormingPeriod = async (
   symbol: string,

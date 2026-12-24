@@ -959,7 +959,7 @@ test('a day only Yahoo has is audited where the lake stores it, beside SIP days'
         yahooOnlyDays: [
           yahoo(0, 274.125),
           yahoo(1, 274),
-          // Not stored: most such days had no trade.
+          // Not stored. Yahoo lists days without a trade as well.
           yahoo(2, 274),
           // Refused by the lake's checks: its close is above its high.
           { ...yahoo(3, 274), close: 280 },

@@ -669,16 +669,22 @@ const upsertCandlesWithExecutor = async (
 };
 
 /**
- * Replaces the stored forming week or month of a stock where it reaches past both the provider's bar and
- * the lake's days, and returns how many rows changed. It gets their range, and the upsert after it finds
+ * Cuts the stored forming week or month of a stock back to the provider's bar and the lake's days where it
+ * reaches past both by more than a rounding, and returns how many rows changed. The upsert after it finds
  * nothing left to merge.
  *
  * The upsert keeps the wider range, because an answer can lack sessions an earlier one had. A split inside
  * the period restates the answer and the days, but not that range: FLD's December kept a low of 0.15 beside
  * days of 3.75 and more (1:25 on 2026-12-23), as 114 other stocks did that month, and a volume ten times
- * too large. What reaches past both by more than a rounding has no session behind it.
+ * too large.
+ *
+ * The days only bear the stored prices out, they add none: until they are rewritten they can be the ones on
+ * the old price. A day without a trade bears out nothing. Alpaca repeats a stock's last exchange price after
+ * it left (2.35 for OMH, beside trades of 0.06 to 0.24).
+ *
+ * A session that neither the answer nor the days hold is cut as well, until an answer holds it again.
  */
-const replaceOutdatedForming = async (
+const trimOutdatedForming = async (
   db: DbQueryExecutor,
   symbol: string,
   interval: '1w' | '1M',
@@ -703,11 +709,14 @@ const replaceOutdatedForming = async (
          join public.market_candles as day
            on day.venue = 'stocks' and day.symbol = $1 and day.interval = '1d'
           and day.time >= (extract(epoch from wide.opened) * 1000)::bigint
+          and (day.volume > 0 or day.high > day.low)
         group by wide.time
      )
      update public.market_candles as stored
-        set open = $4::float8, high = seen.high, low = seen.low, close = $7::float8,
-            volume = seen.volume
+        set open = $4::float8, close = $7::float8,
+            high = greatest($5::float8, least(stored.high, seen.high)),
+            low = least($6::float8, greatest(stored.low, seen.low)),
+            volume = greatest($8::float8, least(stored.volume, seen.volume))
        from seen
       where stored.venue = 'stocks' and stored.symbol = $1 and stored.interval = $2
         and stored.time = seen.time
@@ -768,7 +777,9 @@ const writeCandles = async (
   // `forming` is the calendar period a 1w/1M bar is still accumulating. Inside it
   // the extremes are merged rather than replaced, so a Monday-only partition -- the
   // regression commit 76d0250 was written for -- cannot narrow a richer stored bar.
-  // The protection is now per field instead of discarding the whole candle.
+  // The protection is now per field instead of discarding the whole candle. A stock's bar
+  // has been cut back before (`trimOutdatedForming`) to what the answer or the lake's days
+  // bear out.
   //
   // Open and close always take the provider's latest word. Nothing available here
   // orders two snapshots of a forming period reliably: volume looks like a clock
@@ -777,8 +788,8 @@ const writeCandles = async (
   // refresh afterwards looks poorer. Gating close on that reproduced exactly the
   // latch this change removes (verified: close pinned at a stale value for the rest
   // of the period). A poorer partition now regresses close for one relay poll and
-  // the next one restores it; extremes and volume never regress at the same key. A
-  // candle keyed earlier than the stored row replaces it outright through the
+  // the next one restores it; the merge never regresses extremes and volume at the same
+  // key. A candle keyed earlier than the stored row replaces it outright through the
   // stale-key delete below, because ON CONFLICT only merges an exact key.
   //
   // A settled period is replaced outright, so a withdrawn print can still be
@@ -872,7 +883,7 @@ const writeCandles = async (
        and not (${unclampedSipDaily})`;
   let acceptedIndexes = times.map((_, index) => index);
   let rejected = 0;
-  let replaced = 0;
+  let trimmed = 0;
   if (interval === '1w' || interval === '1M') {
     // A provider response can temporarily contain less of the forming period
     // than an earlier response. Classify every candidate while the series lock
@@ -1010,7 +1021,7 @@ const writeCandles = async (
     );
     if (venue === 'stocks') {
       const accepted = acceptedIndexes.map((index) => candles[index]);
-      replaced = await replaceOutdatedForming(db, symbol, interval, accepted);
+      trimmed = await trimOutdatedForming(db, symbol, interval, accepted);
     }
   }
 
@@ -1029,7 +1040,7 @@ const writeCandles = async (
     selectAccepted(sourceProviders),
   ];
   const result = await db.query(upsertSql, upsertValues);
-  return { changed: replaced + (result.rowCount ?? 0), rejected };
+  return { changed: trimmed + (result.rowCount ?? 0), rejected };
 };
 
 /**
