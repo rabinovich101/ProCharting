@@ -1,10 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
 
+import { TEST_ACCOUNT_LAYOUT_STORAGE_KEY } from './support/chart-layout-storage';
 import { E2E_BASE_URL, signInAsTestUser } from './support/session';
 
 /**
- * Moving Average Distance end to end: its own pane below the chart, the Length / Source / MA type
- * inputs, and one value per bar on every timeframe and chart type.
+ * Moving Average Distance and EMA 20/50/100/200 share a price fixture and reference averages.
  *
  * Closes follow a rising wave whose step differs per timeframe, so each timeframe, each length and
  * SMA vs EMA print different values. Each bar opens at the previous close, so a Heikin Ashi close
@@ -142,6 +142,10 @@ const installChartMocks = async (page: Page) => {
   );
 
   await page.route('**/api/indicators', (route) => route.fulfill({ json: { indicators: [] } }));
+  await page.route(
+    (url) => url.pathname === '/rest/v1/chart_alerts' || url.pathname === '/rest/v1/chart_alert_events',
+    (route) => route.fulfill({ json: [] }),
+  );
   // No collector runs in the e2e environment; unanswered, the heartbeat logs a 503.
   await page.route('**/api/telemetry', (route) => route.fulfill({ status: 204, body: '' }));
 
@@ -171,9 +175,7 @@ const pick = async (page: Page, menuKey: 'timeframe' | 'chartStyle', value: stri
   await expect(page.locator(`#${menuKey}-menu`)).toBeHidden();
 };
 
-test('Moving Average Distance plots close vs MA percent below the chart on every timeframe', async ({
-  page,
-}) => {
+const addStudy = async (page: Page, name: string) => {
   const consoleErrors: string[] = [];
   const pageErrors: string[] = [];
   page.on('console', (message) => {
@@ -189,12 +191,58 @@ test('Moving Average Distance plots close vs MA percent below the chart on every
 
   await page.getByRole('button', { name: 'Indicators, 2 active' }).click();
   const picker = page.getByRole('dialog', { name: 'Indicators, metrics, and strategies' });
-  await picker.getByRole('searchbox', { name: 'Search indicators' }).fill('Moving Average Distance');
-  const option = picker.getByRole('menuitemcheckbox', { name: /^Moving Average Distance/ });
+  await picker.getByRole('searchbox', { name: 'Search indicators' }).fill(name);
+  const option = picker.getByRole('menuitemcheckbox', { name });
   await expect(option).toBeVisible();
   await option.click();
   await expect(page.getByRole('button', { name: 'Indicators, 3 active' })).toBeVisible();
   await picker.getByRole('button', { name: 'Close indicators' }).click();
+  return { consoleErrors, pageErrors };
+};
+
+test('EMA 20/50/100/200 overlays four close averages and survives reload', async ({ page }) => {
+  const name = 'EMA 20/50/100/200';
+  const { consoleErrors, pageErrors } = await addStudy(page, name);
+  const settingsButton = page.getByRole('button', { name: `Settings for ${name}` });
+  const row = page.locator('.indicator-legend-row').filter({ has: settingsButton });
+  const values = row.locator('.indicator-legend-value');
+  const closes = createBars('1h').map((bar) => bar.close);
+  const lengths = [20, 50, 100, 200];
+  const expected = lengths.map((length) => lastAverage(closes, length, 'EMA').toFixed(2));
+  await expect(row.locator('.indicator-legend-title')).toHaveText(name);
+  await expect(values).toHaveText(expected);
+  await expect(page.locator('.chart-indicator-pane-row')).toHaveCount(0);
+  await expect(values.nth(0)).toHaveCSS('color', 'rgb(242, 54, 69)');
+  await expect(values.nth(1)).toHaveCSS('color', 'rgb(255, 152, 0)');
+  await expect(values.nth(2)).toHaveCSS('color', 'rgb(0, 188, 212)');
+  await expect(values.nth(3)).toHaveCSS('color', 'rgb(41, 98, 255)');
+
+  await row.hover();
+  await settingsButton.click();
+  const settings = page.getByRole('dialog', { name: 'EMA', exact: true });
+  await expect(settings.getByLabel('Source')).toHaveValue('close', { timeout: 15_000 });
+  for (const [index, length] of lengths.entries()) {
+    await expect(settings.getByLabel(`Length ${index + 1}`)).toHaveValue(String(length));
+  }
+  await settings.getByRole('tab', { name: 'Style', exact: true }).click();
+  const colors = ['#f23645', '#ff9800', '#00bcd4', '#2962ff'];
+  for (const [index, color] of colors.entries()) {
+    await expect(settings.getByLabel(`EMA ${index + 1} color`, { exact: true })).toHaveValue(color);
+  }
+  await settings.getByRole('button', { name: 'Ok' }).click();
+  await expect
+    .poll(() => page.evaluate((key) => localStorage.getItem(key), TEST_ACCOUNT_LAYOUT_STORAGE_KEY))
+    .toContain('ema-ribbon');
+  await page.reload();
+  await expect(values).toHaveText(expected);
+  expect(pageErrors).toEqual([]);
+  expect(consoleErrors).toEqual([]);
+});
+
+test('Moving Average Distance plots close vs MA percent below the chart on every timeframe', async ({
+  page,
+}) => {
+  const { consoleErrors, pageErrors } = await addStudy(page, 'Moving Average Distance');
 
   const paneRow = page.locator('.chart-indicator-pane-row');
   await expect(paneRow).toHaveCount(1);

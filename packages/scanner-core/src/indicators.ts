@@ -49,6 +49,7 @@ export type IndicatorFormula =
   | 'ma-cross'
   | 'ema-cross'
   | 'pps'
+  | 'ema-ribbon'
   | 'ma-ribbon'
   | 'bb'
   | 'bb-percent'

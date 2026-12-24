@@ -175,6 +175,13 @@ that it agrees bar by bar with the indicator's signals, which makes a scanner hi
 chart paints. Only the non-repainting `confirmedIndex` bar reports a signal, so "Buy signal now"
 is literal; if both confirm on one bar the later pivot wins. Chip: `tests/e2e/scanner.spec.ts`.
 
+## EMA 20/50/100/200
+
+The `ema-ribbon` price overlay runs `exponentialMovingAverageValues` independently for
+each length on the same source, initially close. Each line starts with the average of
+its first complete window. The legend shows the current lengths separated by slashes.
+The existing `ma-ribbon` shares the four-line layout and uses simple averages.
+
 ## Moving Average Distance
 
 `ma-distance` (`lib/indicators.ts`) plots in its own pane how far the source is from its moving

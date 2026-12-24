@@ -24919,3 +24919,17 @@ Take out the 173 flat `4h` bars at 16:00 New York that Yahoo's quote at the clos
   This checks symbol selection only. Stored bars change when the owner runs the repair.
 - **Not verified.** The plan and the run time on production, where the tool reads all rows of the named symbols in
   six intervals. The commands therefore name the symbols and belong outside US market hours.
+
+# EMA 20/50/100/200 chart overlay (2026-12-24)
+
+- [x] Check the chart catalog, existing EMA calculation and four-line ribbon.
+- [x] Add one price overlay with the four requested periods and colors.
+- [x] Cover the series, picker, legend and saved chart with unit tests and Playwright.
+- [x] Update the architecture and chart verification map, review evidence and clean local artifacts.
+
+## Review
+
+- Added EMA 20/50/100/200 under Indicators → Technicals. The four close-based EMAs use red, orange, aqua and blue. The existing Moving Average Ribbon still uses simple averages.
+- All 125,042 indicator checks and 64 related tests passed, including independent EMA and SMA comparisons over 700 bars. App and scanner-core type checks, chart history, layout persistence and design token parity passed. ESLint reported the same ten scanner-core errors and one test warning as the base revision.
+- Playwright used a test session, mocked candles, WebSocket and account APIs. The 1h BTCUSDT chart showed 243.64, 236.81, 224.54 and 199.69 in one legend row. Inputs, Style and reload matched. A temporary dark-theme check verified 1D values and a fourth length of 150 after reload. Live providers and cloud sync were outside this test.
+- The fixture now returns empty alert lists because the local Supabase proxy returned two 500s on the first run. All three final browser checks passed, including Moving Average Distance. Traces showed no console or page errors or HTTP 4xx/5xx responses. The chart canceled superseded requests during navigation. Removed temporary tests, screenshots, traces and the local Next.js test build.
