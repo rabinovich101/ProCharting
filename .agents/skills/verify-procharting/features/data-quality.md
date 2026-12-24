@@ -401,8 +401,8 @@ a pass that takes one stock every 5 minutes.
      `1h` to `12h` are built from `30Min`: where no `30m` rows are stored, serve the hourly rows as `30Min` bars
      at the same time, and the `4h` ones half an hour after their key (the first at the open). Serve bars from
      before a split on the price after it, as Alpaca does.
-  3. Production stores no intraday bars of FGL, ENVX and ITUB. Derive theirs from the days: SIP's bars carry
-     the factor of its daily bar (checked against Alpaca on 2026-12-23 for all three).
+  3. Of FGL, ENVX and ITUB production has `1h` bars only, and those are on the right price. Derive Alpaca's from
+     the days: its bars carry the factor of its daily bar (checked on 2026-12-23 for all three).
   4. The worker as above with all intervals, `DATA_QUALITY_INTRADAY_LEVEL_MS=1000` (a turn, one stock of the
      pass) and `DATA_QUALITY_INTRADAY_LEVEL_SPACING_MS=50`. It logs `intraday_level` per stock.
   5. The chart: `services/market-data` on the same database with the same preload, and a throwaway spec that signs
@@ -427,7 +427,10 @@ a pass that takes one stock every 5 minutes.
      empty. An `intraday_level_failed` before them is a try that threw; the third one leaves the window as it
      was. To have a stock compared at once, open its chart.
      Do not run the comparison over many stocks by hand in market hours: it reads from a slow disk.
-  3. SKYD, after its restore script has run: the last `1h` bar of 2026-10-13 closes at 9.27 beside the day.
+  3. SKYD: the last `1h` bar of 2026-10-13 closes at 9.27 beside the day. FGL, ENVX and ITUB: the hours run through
+     2026-11-30, 2026-11-13 and 2021-10-04 without a step. TradingView, by hand, shows the same but for SKYD, 2.1%
+     lower before 2026-10-14 in days and hours. The site shows `1h` only to a signed-in user; `/api/stocks` returns
+     the same bars to anyone.
   4. `select symbol, details from public.data_quality_issues where kind = 'intraday_level_mismatch' and status =
      'open'`: none for more than two days without an open `stored_basis_*` issue of the same stock.
 - **Expected to remain:** Yahoo bars beside Alpaca's repeated prices after a stock has left its exchange
@@ -496,7 +499,8 @@ Short days: the day after Thanksgiving, and July 3 and December 24 when they fal
 - **Run:** `rtk proxy node --experimental-strip-types --test services/market-data/tests/early-close.test.mts services/market-data/tests/extended-hours.test.mts services/market-data/tests/stocks-upstream.test.mts`.
   `tests/fixtures/yahoo-early-close-2026-11-27.json` holds Yahoo's answers of 2026-12-23 with their metadata:
   the four shapes of the row (flat or with a range, with or without volume), a 60m chart with the short day
-  between two full ones, a summer day (17:00Z), GC=F and `^GSPC`, which keep theirs. Also covered: all eight
+  between two full ones, a summer day (17:00Z), GC=F and `^GSPC` `5m`, which keep theirs, and since 2026-12-24 the `60m` charts of
+  `^GSPC`, `^DJI` and DX-Y.NYB. Also covered: all eight
   intervals two minutes and an hour after the close beside SIP, `4h` to `12h` from Yahoo alone, a fund
   without a trade that day (AADR, 2025-12-24: no bar at all), a full day,
   weeks and months read that evening, and extended hours, which keep the 13:00 bar. A test chart without
@@ -509,6 +513,12 @@ Short days: the day after Thanksgiving, and July 3 and December 24 when they fal
   13:05 and 13:40 that day, `refreshTail=true` reads show the minutes before and after SIP settles it.
   - Measured 2026-12-23: `30m` ends with 13:00 at 358.75 and volume 0 before, and with 12:30 at 358.70 after;
     `1h` the same.
+- **Indices.** `^GSPC` and `^DJI` end 2026-11-27 with a 13:00 bar on `1m` to `30m` and with a 12:30 bar on `1h`, as
+  TradingView does (`SP:SPX`, `DJ:DJI`; its flat bars after those are not Yahoo's). DX-Y.NYB keeps its 13:00 bar on `1h`. Compare the build before and this one
+  on two local lakes over two years of `1h`: only the short days' last bar differs (2026-12-24: four per index).
+- **Script** `docs/runbooks/2026-12-24-early-close-index-hour-rekey.sql`: on a local Postgres with the migrations, check
+  the dry run, the apply, a second run and the undo with a `1h` bar at 13:00 with and without a 12:30 bar
+  beside it, and with rows it must leave (`30m`, `4h`, a full day, DX-Y.NYB, GC=F, AAPL).
 - **Script** `docs/runbooks/2026-12-23-early-close-bars-quarantine.sql`: run it with `psql` against a local
   Postgres with the migrations, production's rows and rows it must leave (a full day, 005935.KS on the
   Friday after a short Thursday, extended hours, `^GSPC`, GC=F, the September `4h` bars at 16:00). Check the
