@@ -24743,6 +24743,7 @@ prepare it as a pull request. No production write.
 - [x] Rows, requests and disk measured.
 - [x] Docs, runbook, README, verify notes.
 - [x] Independent review: the bar without its first hours, a test that passed because of its calendar, wording. All fixed.
+- [x] Merged with `main` after #837 and #839 (2026-12-24), and both suites run again, also with the clock at other dates.
 - [ ] Owner: merge outside US market hours. After about four and a half days read the runbook's query ("Intraday walks").
 - [ ] Owner, optional: the runbook's statement that puts LMT's and VSH's walks first, once this is live and after the close.
   Without it their `30m` bars of 2020 stay low until about June 2027.
@@ -24759,7 +24760,13 @@ prepare it as a pull request. No production write.
 - **`legacy` bars:** all 38,520 `30m` bars of LMT and VSH at trading times and all 4,357 of `8h` and `12h` are Alpaca's after the
   walks.
 - **The runbook's statement for LMT and VSH,** tried locally: all six walks through in under four minutes, ahead of 3,000 others.
-- **Tests** with the databases CI uses: data-quality 219 passed, 7 skipped; market-data 700 passed, 2 skipped.
+- **Tests** with the databases CI uses, on the merge with #837 and #839: data-quality 219 passed, 7 skipped; market-data
+  713 passed, 2 skipped.
+- **A test that failed on one day only.** On 2026-12-24 two tests of the level pass failed that had passed the evening before. They
+  compared windows planned for 2026-12-23 with those of a worker on the real clock, and since this change a window can end where
+  Yahoo's 30 days of `1m` bars begin. The worker of these tests has their clock now. The check itself covers the same sessions as before.
+- **Bars of short days** (the 31 in the entry above): a walk over 2025-07-03 and 2025-12-24 put SIP's `8h` and `12h` bars over
+  ones with the post-market's prices. Tried on made-up bars, not on production's.
 - **Not tested against Alpaca itself:** its keys stay in production. A stand-in answered with its page size and delays, as
   #836 had measured them there.
 

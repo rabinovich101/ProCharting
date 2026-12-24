@@ -447,6 +447,10 @@ what Yahoo keeps of its bars or wholly before it, and is at most 200 days long w
     the fetch's; sessions on every weekday where Yahoo's history ends, and an hour of day at which it ends inside
     one. With one session a month and a standing clock the tests passed on a build that stored a `12h` bar of
     one hour.
+  - Every clock in a test has to be the same one, because the windows depend on it. Two tests of the level pass
+    planned with a fixed time against a worker on the real clock, and failed on 2026-12-24 only. After a change
+    to the planner run both suites at other dates too: `NODE_OPTIONS="--import <file>"` with a file that
+    shifts `Date.now()` and `new Date()`.
   - With `DATA_QUALITY_CANDLE_TEST_DATABASE_URL`, `candle-audit-postgres.test.mts` walks LMT's `legacy` bars in
     `30m`, `8h` and `12h`: SIP's replace them, one after the close stays.
 - **Local end to end** (as in "Stored-basis probe" above). The stand-in has to be able to fail the way Alpaca
