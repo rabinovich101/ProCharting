@@ -139,7 +139,8 @@ const runTurns = async (
   } = {},
 ) => {
   const realNow = Date.now;
-  let clockOffset = 0;
+  // The windows depend on the time: one ends where what Yahoo keeps of its bars begins.
+  let clockOffset = NOW - realNow();
   Date.now = () => realNow() + clockOffset;
   const audits: { symbol: string; interval: string; venue: string; start: number; end: number }[] =
     [];

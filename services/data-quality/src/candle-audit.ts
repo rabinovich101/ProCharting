@@ -25,7 +25,9 @@ import {
   ALPACA_DAILY_CANONICAL_HISTORY_START_MS,
   ALPACA_SIP_DELAY_MS,
   clampStockHistoryStart,
+  clampYahooHistoryStart,
   fetchStockCandlesForPersistence,
+  hasAlpacaIntradayAccess,
   hasInventedYahooSplit,
   YAHOO_MAX_REQUEST_SPAN_MS,
   type StockCandleFetchResult,
@@ -47,6 +49,20 @@ const DAY_MS = 86_400_000;
 const AUDIT_HISTORY_BARS = 512;
 const AUDIT_FETCH_LIMIT = 10_000;
 const AUDIT_SAMPLE_LIMIT = 20;
+
+/**
+ * The longest history window of an intraday series Alpaca serves. `1h` to `12h` bars are built from
+ * half-hour ones, and Alpaca sends about 400 of a liquid stock's per page: a year of AAPL took 22 pages
+ * and 7 of an audit's 12 seconds (2026-12-23). In production windows of 512 days (`4h`) to 1,536 (`12h`)
+ * ran into that timeout.
+ */
+const LONGEST_SIP_WINDOW_MS = 200 * DAY_MS;
+
+/**
+ * A window is planned before its requests go out, and what Yahoo keeps moves on with the clock: by up to
+ * 0.6 seconds in production (2026-12-22). A window that starts right at that edge reads as incomplete.
+ */
+const YAHOO_RETENTION_MARGIN_MS = 3_600_000;
 
 /**
  * How far a provider close may sit from the stored close and still be the same price basis. A
@@ -361,7 +377,7 @@ export const stockDailySessionAudit = (
 });
 
 /** How far one audit window reaches back; history mode walks back one span per step. */
-const auditWindowSpanMs = (job: Pick<CandleAuditJob, 'interval' | 'mode'>): number => {
+const auditWindowSpanMs = (job: Pick<CandleAuditJob, 'symbol' | 'interval' | 'mode'>): number => {
   const intervalMs = INTERVAL_MS[job.interval];
   const calendarPadding =
     job.interval === '1d' ? 1.6 : job.interval === '1w' || job.interval === '1M' ? 1.1 : 6;
@@ -375,6 +391,9 @@ const auditWindowSpanMs = (job: Pick<CandleAuditJob, 'interval' | 'mode'>): numb
     requestedSpan,
     (AUDIT_FETCH_LIMIT - 1) * intervalMs,
     YAHOO_MAX_REQUEST_SPAN_MS[job.interval] ?? Number.MAX_SAFE_INTEGER,
+    isIntradayInterval(job.interval) && hasAlpacaIntradayAccess(job.symbol, job.interval)
+      ? LONGEST_SIP_WINDOW_MS
+      : Number.MAX_SAFE_INTEGER,
   );
 };
 
@@ -384,14 +403,24 @@ export const planCandleAuditWindow = (job: CandleAuditJob, now: number): CandleA
   if (job.cursor !== null && (!Number.isSafeInteger(job.cursor) || job.cursor <= 0)) {
     throw new Error('Invalid candle audit cursor.');
   }
-  const retentionStart = Math.max(
+  const tradingHours = tradingHoursForVenue(job.venue);
+  const requestedBy = now + YAHOO_RETENTION_MARGIN_MS;
+  const retentionStart = clampStockHistoryStart(
+    job.symbol,
+    job.interval,
     1,
-    clampStockHistoryStart(job.symbol, job.interval, 1, now, tradingHoursForVenue(job.venue)),
+    requestedBy,
+    tradingHours,
   );
+  const yahooStart = clampYahooHistoryStart(job.interval, 1, requestedBy, tradingHours);
   const span = auditWindowSpanMs(job);
   const cursor = job.mode === 'history' ? job.cursor : null;
   const end = cursor !== null && cursor >= retentionStart ? Math.min(cursor, now) : now;
-  const start = Math.max(retentionStart, end - span);
+  // Where Yahoo's bars are used, the fetch vouches for no more than Yahoo keeps. So a window lies inside
+  // that, or before it, where SIP answers. If SIP has no bars either, one that ends within the margin is
+  // asked again until Yahoo has dropped them.
+  const reach = end > yahooStart ? Math.max(retentionStart, yahooStart) : retentionStart;
+  const start = Math.max(reach, end - span);
   return {
     start,
     end,
