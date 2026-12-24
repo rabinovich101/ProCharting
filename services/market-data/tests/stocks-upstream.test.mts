@@ -1791,6 +1791,55 @@ test('fetchStockCandlesWithProvider reports retention-clamped Yahoo fallback cov
   }
 });
 
+test('a bar whose first hours Yahoo no longer keeps is not returned as the rest of it', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalNow = Date.now;
+  const HOUR = 60 * 60 * 1000;
+  // 730 days back and six hours in, Yahoo's hourly history starts at 16:37 UTC, inside a session.
+  const now = Date.UTC(2026, 11, 23, 10, 37);
+  Date.now = () => now;
+  globalThis.fetch = (async (input) => {
+    const from = Number(new URL(String(input)).searchParams.get('period1')) * 1000;
+    const hours = [Date.UTC(2024, 11, 23, 14, 30), Date.UTC(2024, 11, 24, 14, 30)]
+      .flatMap((open) => Array.from({ length: 7 }, (_, hour) => open + hour * HOUR))
+      .filter((time) => time >= from);
+    const payload = yahooPayload(
+      hours.map((time) => time / 1000),
+      hours.map(() => 100),
+    );
+    return new Response(JSON.stringify(payload), { status: 200 });
+  }) as typeof fetch;
+
+  try {
+    for (const [interval, keys] of [
+      ['4h', ['23 20:00 1000', '24 12:00 2000', '24 16:00 4000', '24 20:00 1000']],
+      ['8h', ['24 08:00 2000', '24 16:00 5000']],
+      ['12h', ['24 12:00 7000']],
+    ] as const) {
+      const { candles, coverageStart } = await fetchStockCandlesForPersistence(
+        '^GSPC',
+        interval,
+        now - 900 * DAY,
+        now - 720 * DAY,
+        10_000,
+        1000,
+      );
+      assert.equal(coverageStart, Date.UTC(2024, 11, 23, 16, 37));
+      assert.deepEqual(
+        candles.map(
+          ({ time, volume }) =>
+            `${new Date(time).toISOString().slice(8, 16).replace('T', ' ')} ${volume}`,
+        ),
+        keys,
+        interval,
+      );
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+    Date.now = originalNow;
+  }
+});
+
 test('Alpaca coverage distinguishes capped pages from exhausted pages', async () => {
   const originalFetch = globalThis.fetch;
   const originalKey = process.env.ALPACA_API_KEY;

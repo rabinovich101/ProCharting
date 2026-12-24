@@ -255,9 +255,9 @@ which the merge keeps until the period settles and is replaced outright.
 
 ### Stuck or never-started history walks
 
-A history walk steps back one window per turn (819 days for `1d`) until the window start reaches
-the provider's retention start (epoch for daily), then starts over after
-`DATA_QUALITY_HISTORY_RECHECK_MS`. A walk that keeps its cursor verifies nothing below it, and the
+A history walk steps back one window per turn (819 days for `1d`, 64 for `30m`, up to 200 for `4h` to
+`12h` or 730 where only Yahoo serves the stock) until the window start reaches the provider's retention
+start (epoch for daily, 2020-07-27 for intraday bars from Alpaca), then starts over after `DATA_QUALITY_HISTORY_RECHECK_MS`. A walk that keeps its cursor verifies nothing below it, and the
 [listing inception marker](../architecture/market-data-lake.md#listing-inception-marker) is written
 only when a walk passes a series' first stored candle. Count the walks by outcome (read-only):
 
@@ -284,6 +284,28 @@ auditor does since #727:
 | `provider-empty-for-stored-history` | 69 | Yahoo serves nothing where the lake stores rows, mostly `legacy` rows. Yahoo lists LEG, AVB, EQR, QRVO, WBD, PSKY, DBRG, BBBY, CCO, LXP and BZH from 2026-07-17 and answers "Data doesn't exist" for their earlier ranges. | Asked again twice within the step, then the walk steps past the window unverified (`unavailable`, cursor moved). The window vouches for no first bar, so no history start is marked from it. |
 | `provider-error` (timeout) | 3 | EAPH and SW time out in the window across 2020-07-27 on every attempt. | Not addressed; see todo.md. |
 | `pending` | 160 | Every unfinished walk is due again a second after its step, so a new job waited a whole round of the universe (about four days). | The history turn serves prioritized walks first (filling the batch from the ordinary queue), and discovery gives a new daily walk a day of priority, which ends when a step passes below its stored history. |
+
+**Intraday walks.** The same query with `interval in ('30m', '8h', '12h')`. On 2026-12-23, 629 of these 631
+walks of stocks were still on their first window, most after 23 tries: 575 with `incompleteCoverage` and 13
+with `no-provider-candles` (a window longer than Yahoo keeps of its bars), 41 with `provider-error` and
+`errorCategory` `timeout` (all but two on 1,024 or 1,536 days). Since then a window fits one request
+([Candle audits](../architecture/market-data-lake.md#candle-audits)), and none of the three should be left after
+one round of the queue, about four and a half days, except while a provider fails.
+`incompleteCoverage` with `start` a few milliseconds before `providerCoverageStart` was a race with the
+clock, and is gone too.
+
+A `30m` walk takes five and a half months at that pace. The history lane's priority brings chosen ones
+through within the hour (locally six walks in four minutes, beside 3,000 others). This does it for LMT and VSH,
+whose old bars are up to 16% low. Owner only: it writes the job table. Not before this release is live on
+data-quality, or the walks only repeat their timeout, and after the close: the six walks send about 900 requests to
+Alpaca in 10 to 20 minutes, and live charts share its 200 a minute.
+
+```sql
+update public.data_quality_jobs
+   set priority_until = now() + interval '1 day', next_check_at = now(), attempts = 0
+ where venue = 'stocks' and symbol in ('LMT', 'VSH') and interval in ('30m', '8h', '12h') and mode = 'history'
+   and (locked_until is null or locked_until <= now());
+```
 
 **Restart and prioritize walks** (one-time, owner-approved 2026-11-15, "Fix data first"):
 `docs/runbooks/2026-11-15-history-walk-restart.sql`. Run it only after the #727 release is live on
