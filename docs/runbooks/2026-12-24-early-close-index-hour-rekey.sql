@@ -33,6 +33,12 @@
 --      on conflict do nothing;
 --      commit;
 \set ON_ERROR_STOP on
+-- Only `-v apply=1` commits. `:{?apply}` alone is true for any value, `apply=0` included.
+\if :{?apply}
+  select :'apply' = '1' as is_apply_confirmed \gset
+\else
+  \set is_apply_confirmed false
+\endif
 begin;
 set local statement_timeout = '30s';
 set local lock_timeout = '3s';
@@ -85,7 +91,7 @@ select step, symbol, to_char(to_timestamp(time / 1000) at time zone 'America/New
   ) as hours
  order by close_time, symbol, step desc, time;
 
-\if :{?apply}
+\if :is_apply_confirmed
 with kept as (
   insert into public.market_candles_quarantine as kept
     (venue, symbol, interval, time, open, high, low, close, volume, ingested_at, quarantine_reason)

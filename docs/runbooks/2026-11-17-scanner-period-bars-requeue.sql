@@ -24,6 +24,12 @@
 --   ssh procharts 'docker exec -i supabase-db psql -U postgres -d postgres -q -v apply=1' < docs/runbooks/2026-11-17-scanner-period-bars-requeue.sql
 -- Then, once the queue has drained, run 2026-11-17-scanner-period-bars-check.sql (read-only).
 \set ON_ERROR_STOP on
+-- Only `-v apply=1` commits. `:{?apply}` alone is true for any value, `apply=0` included.
+\if :{?apply}
+  select :'apply' = '1' as is_apply_confirmed \gset
+\else
+  \set is_apply_confirmed false
+\endif
 begin;
 set local statement_timeout = '60s';
 set local lock_timeout = '3s';
@@ -49,7 +55,7 @@ with queued as (
 )
 select 'queued' as step, venue, count(*) as rows from queued group by 1, 2 order by 2;
 
-\if :{?apply}
+\if :is_apply_confirmed
 commit;
 \else
 rollback;

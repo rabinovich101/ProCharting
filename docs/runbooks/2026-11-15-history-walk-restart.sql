@@ -23,6 +23,12 @@
 -- Apply (same counts, commits):
 --   ssh procharts 'docker exec -i supabase-db psql -U postgres -d postgres -q -v apply=1' < docs/runbooks/2026-11-15-history-walk-restart.sql
 \set ON_ERROR_STOP on
+-- Only `-v apply=1` commits. `:{?apply}` alone is true for any value, `apply=0` included.
+\if :{?apply}
+  select :'apply' = '1' as is_apply_confirmed \gset
+\else
+  \set is_apply_confirmed false
+\endif
 begin;
 set local statement_timeout = '60s';
 set local lock_timeout = '3s';
@@ -85,7 +91,7 @@ with retried as (
 select 'stuck' as step, reason, count(*) as jobs from retried group by 1, 2 order by 3 desc;
 -- stuck:end
 
-\if :{?apply}
+\if :is_apply_confirmed
 commit;
 \else
 rollback;

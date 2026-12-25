@@ -28,6 +28,12 @@
 --      ssh procharts 'docker exec -i supabase-db psql -U postgres -d postgres -q -v apply=1' < docs/runbooks/2026-12-23-skyd-bflr-price-restore.sql
 -- A second run stops at the check. Undo: copy the rows of that `reset_at` back.
 \set ON_ERROR_STOP on
+-- Only `-v apply=1` commits. `:{?apply}` alone is true for any value, `apply=0` included.
+\if :{?apply}
+  select :'apply' = '1' as is_apply_confirmed \gset
+\else
+  \set is_apply_confirmed false
+\endif
 begin;
 set local statement_timeout = '60s';
 set local lock_timeout = '3s';
@@ -158,7 +164,7 @@ select 'known days' as step, symbol,
      or (symbol = 'BFLR' and time in (1640615400000, 1640701800000)))
  order by 2, 3;
 
-\if :{?apply}
+\if :is_apply_confirmed
 commit;
 \else
 rollback;
