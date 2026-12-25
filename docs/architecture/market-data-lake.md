@@ -1124,17 +1124,21 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
   restart chosen walks with it, and it ends when a step passes below the series' stored history
   or the cycle ends.
 - **SIP bars beside Yahoo's answer** (`isKeptSipBar`). The answer can hold Yahoo's row for a day, week or
-  month the lake has from SIP: SIP no longer serves the day in that range, or the period is not built from
+  month the lake has from SIP: SIP does not serve the day in that range, or the period is not built from
   SIP's days today. The upsert keeps SIP's bar. Where both open and close on one price basis, the audit
-  takes it as settled, in tail and history mode, and counts it (`details.keptSipBars`). A bar on another
-  price still holds the window, because Yahoo's can be the wrong one: CAPS's week of 2025-03-10 is at 117
-  in the lake and at 3.90 on Yahoo, which has not applied the 1:30 split to it.
+  takes it as settled, in tail and history mode, writes nothing and names the number (`keptSipBars` in the
+  `candle_audit` line, also of a healthy audit). It does not judge the high, the low or the volume: the lake
+  consistency sweep compares a period's range with its days. A bar on another price still holds the window,
+  because Yahoo's can be the wrong one: CAPS's week of 2025-03-10 is at 117 in the lake and at 3.90 on
+  Yahoo, which has not applied the 1:30 split to it.
   - Until 2026-12-25 one such bar held a walk at its window for good, and nothing older was compared.
     FLD's `1d` stood over 2024-10-14, one share off Yahoo's, above 525 days at a 25th of their price. The
     `1w` walks of CRIS, KNDI, SGLY, NUWE and IPDN stood above 2,021 weeks at a 9th to a 30th.
   - Of 94 walks that stood over settled bars that day, 77 stood over bars that are the same as Yahoo's. 46
-    of them go on. 31 also wait for a complete answer (`providerDegraded`). The other 17 hold a bar on
-    another price (LAB, OBAI, SAFE, BINI).
+    of these can go on at their next step. The last answer of the other 31 was incomplete
+    (`providerDegraded`), and they need a complete one. 17 hold a bar on another price (LAB, OBAI, SAFE, BINI).
+  - *A later split.* It moves Yahoo's row and leaves such a SIP bar on the old price. The bar then holds the
+    walk again, as LAB's 428 days from before 2022-04-06 do.
 - **Windows of an intraday walk** (`planCandleAuditWindow`). A step passes only when the fetch covers
   its whole window, so the window is no longer than one request can answer.
   - *What Yahoo keeps.* Where Yahoo's bars are used, the fetch reports no more than Yahoo keeps of the

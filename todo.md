@@ -25003,7 +25003,7 @@ Take out the 173 flat `4h` bars at 16:00 New York that Yahoo's quote at the clos
 - [x] Replays against the version before, a local run of the real worker, the chart.
 - [x] Independent review: four reviewers, a skeptic for each. What it found is fixed or listed under "Not covered".
 - [x] Docs, verify notes.
-- [ ] Merge, deploy, read production.
+- [x] Merge, deploy, read production (live since 2026-12-24 18:18Z, read on 2026-12-25).
 
 ## Review
 - **Running candles**, the real answers and rows of 520 stocks through the whole fetch path, all five fields: of
@@ -25026,6 +25026,16 @@ Take out the 173 flat `4h` bars at 16:00 New York that Yahoo's quote at the clos
 - **To expect after the deploy.** TGHL's December low rises from 0.1202 to 0.1676: Yahoo has withdrawn those days and
   the lake never had them. The end of the month would take it as well. And 61 of the 103 open price-basis issues,
   the ones rule 3 judged, may restart their stock's walks twice again, intraday ones included.
+- **Production, 21 hours after the deploy.** GPUS's 128 days are right. FLD's 525 are not: its walk stands at its first
+  window ("FLD's history walk stands at one bar"). 51 of the 116 split stocks with a wrong December candle fit their
+  days. The worker had not reached the other 65, and a round of the months takes about three days. ZYN and COOT split
+  since, and Yahoo's own candle is wrong for both.
+- **Overwritten prices.** 29,848 rewritten bars compared with Yahoo's: 83 are over 9% off. 78 are GPUS's, which Yahoo
+  rounds to 9,000 dollars, and in four (BURU twice, GORO, YFOR) Alpaca's price is the better one. One may have been right
+  before: CNDA's month of October 2021 opens at 17.21, from flat days without a trade that Alpaca lists before the
+  stock's first one, as it does for FGL. After the rewrite GSK, UHAL, VYX, ZWS, ZD and XXII equal TradingView in June 2021.
+  SKYD's and BFLR's 9,615 restored rows have not moved, but for the running ones. IP's 299 days before its spin-off of
+  2021-10-01 were 5.6% above TradingView and are 5.6% below it now, because Alpaca takes the spin-off off twice.
 
 ## Open items
 - [ ] A running candle stays wrong until its month ends where Yahoo's own is (CAN, TTMX, RYET, BOLD, SST, FULC). The
@@ -25155,3 +25165,56 @@ stay as they are.
 - **Cleanup.** After Ctrl-C, and after a SIGTERM to the launch command, no process was left and port 3100 was free. The
   documented commands gave back a clean tree.
 - **Not run.** The full `docs.spec.ts` suite and the unit tests: no code they cover has changed.
+
+# FLD's history walk stands at one bar (2026-12-25)
+
+## Ask
+Finish the FLD fix after #846: a failing regression test, the damage check, a local rehearsal and a pull request for the
+owner's merge review. Coordinate with #848. No change on production.
+
+## Findings
+- **#846 did not repair FLD on production.** Its daily walk had stood at its first window for ten attempts and never came
+  to the days #846 is about.
+- **One bar held it.** The lake has 2024-10-14 from Alpaca. In a range up to today Alpaca serves FLD from 2025-02-19 on, so
+  the answer holds Yahoo's row for that day, one share off. The upsert never puts Yahoo's row over Alpaca's. The audit
+  found the same difference on every try, and the walk kept its cursor.
+- **My rehearsal for #846 could not show it.** Its stand-in for Alpaca served every stored Alpaca day for any range.
+- **It was not FLD alone.** 94 walks of stocks stood over settled bars like this. Below five of them the weekly charts were
+  wrong before March 2016: CRIS 813 weeks, KNDI 434, SGLY 406, NUWE 212 and IPDN 156, at a 9th to a 30th of their price.
+
+## Checklist
+- [x] `candle-audit.ts` (`isKeptSipBar`): an Alpaca day, week or month beside Yahoo's row is settled where both open and
+  close on one price basis, by the rule that already tells a week a split left behind (`isSamePriceBar`).
+- [x] `keptSipBars` counts them, and `worker.ts` logs it for a healthy audit too.
+- [x] Tests that fail on main: FLD's walk on Postgres, real bars of seven stocks, the log line. 18 breaks of the new code,
+  each noticed.
+- [x] A local walk of 18 stocks and a run of the real worker, on production's rows. The chart.
+- [x] Independent review: three reviewers, a skeptic for each. What it found is fixed or listed below.
+- [x] Docs, runbook, verify notes. #848 merges with this in both orders without a conflict in the code.
+- [ ] Merge, deploy, read production.
+
+## Review
+- **What changes.** The audit writes nothing new for such a bar. It lets the walk go on, and the older windows are then
+  repaired by the rules that are live. A bar on another price holds the walk as before.
+- **18 stocks, main and the fix on the same rows,** Yahoo live, the stand-in answering by the end of the range as Alpaca was
+  seen to. The two end apart in 2,546 bars, FLD's 525 days and the 2,021 weeks. All were wrong before. FLD, KNDI, SGLY, NUWE
+  and IPDN equal TradingView in the weeks compared; for CRIS TradingView has one more reverse split, and the shape is the same.
+- **The real worker,** started from production's job state with ten failed attempts: all 2,546 bars right within five
+  minutes, none on main.
+- **Chart (Playwright and DevTools).** FLD on `1D` fell to 10 dollars from mid-2022 to August 2024 and runs through at about 240
+  to 285 now. KNDI on `1W` jumped from 11 to 115 at the end of 2015 and does not any more. No page errors.
+- **Tests.** data-quality 238 of 238 on Postgres 17 and 15, database tests included.
+- **After the deploy.** FLD's walk has priority until 2026-12-27 11:02Z and retries every six hours, so its days are right
+  within about six hours if the release is live before that. The five weekly ones wait in the queue, about four days a
+  step for two or three steps. The runbook has the statement that puts them first.
+
+## Open items
+- [ ] LAB: 428 days and 89 weeks on a 35th of their price hold its walks, because Alpaca serves LAB from 2022-04-06 on in a
+  range up to today. A range that ends at the blocked day may bring Alpaca's own row on today's price. A later split of a
+  stock with a kept bar ends the same way.
+- [ ] 31 of the 77 walks also had an incomplete last answer, 17 of them for eight or more attempts. Most took 10 to 13
+  seconds, so the 12-second budget of a week's rebuild may be the cause. Not proven.
+- [ ] Ten stocks traded on Yahoo in the week of 2026-12-21 while the lake holds flat Alpaca days without volume, most of
+  them after they left their exchange. Seven are over 20% apart (GPMT 1.75 beside 0.63).
+- [ ] Yahoo's live quote had an open, high and low of 0.000001 for five stocks (INFX, IPCIQ, GHGH, GSNC, NSPDF). It is the
+  low of their running week and month.

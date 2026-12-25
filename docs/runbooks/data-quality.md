@@ -306,6 +306,11 @@ price than Yahoo's. Compare it with the days before you decide which is wrong: L
 their price, CAPS's stored weeks are right and Yahoo's are not. With `degraded` `true` the provider's answer
 was incomplete, and the next complete one settles it.
 
+A walk that goes on takes one window per round of the queue, about four days, unless it has priority. The `1w`
+walks of CRIS, KNDI, SGLY, NUWE and IPDN need two or three until their weeks before March 2016 are right. The
+statement for LMT and VSH below brings them through within the hour, with these symbols and `interval = '1w'`.
+Owner only, once this release is live on data-quality.
+
 **Intraday walks.** The same query with `interval in ('30m', '8h', '12h')`. On 2026-12-23, 629 of these 631
 walks of stocks were still on their first window, most after 23 tries: 575 with `incompleteCoverage` and 13
 with `no-provider-candles` (a window longer than Yahoo keeps of its bars), 41 with `provider-error` and
