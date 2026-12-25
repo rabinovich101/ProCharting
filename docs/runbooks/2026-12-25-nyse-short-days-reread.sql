@@ -26,6 +26,10 @@
 -- need the same requests. A stock that stopped trading before October 2024 (TWTR, FRC, PXD) follows about ten
 -- days later: the first step finds nothing, and that ends the priority.
 --
+-- The daily walks lose their place. They stand between 1972 and 1981, near the end of their first pass, and
+-- start again from today. What was left comes about two months later: the years before May 1977 of up to 119
+-- stocks (WMT, F, AXP). So keep a copy of the job rows from before the run. With it the places can be put back.
+--
 -- 1. Dry run (prints the counts, changes nothing). Only apply=1 commits: with any other value it is a dry run too.
 --      ssh procharts 'docker exec -i supabase-db psql -U postgres -d postgres -q' < docs/runbooks/2026-12-25-nyse-short-days-reread.sql
 -- 2. Apply:

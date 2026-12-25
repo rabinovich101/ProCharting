@@ -29,7 +29,8 @@
 -- A comparison with Yahoo's volume counted 7,396 short bars of 1,988 stocks that day, on every exchange: some
 -- of the stocks have left the NYSE since, and the milder cases of 2022-01-26 are not under half.
 --
--- Part 2: how many of the walks that script restarts have not come to the five days yet.
+-- Part 2: how many of the walks that script restarts have not come to the five days yet. The 204 stocks of its
+-- own list are not on the NYSE today and are in neither part.
 \set ON_ERROR_STOP on
 \pset pager off
 set default_transaction_read_only = on;
@@ -93,13 +94,18 @@ select judged.day, judged.kind, count(*) as stocks,
  where stock.exchange = 'NYSE'
  group by judged.day, judged.kind order by judged.day;
 
-\echo '2. History walks of NYSE stocks'
+\echo '2. History walks of the NYSE stocks whose daily series reaches back to 2022-03-08'
 select job.interval, count(*) as walks,
        count(*) filter (where case job.interval when '1d'
          then job.cursor is null or job.cursor >= 1646784000000
-         else job.next_check_at = to_timestamp(0) end) as not_there_yet,
+         -- A step that failed keeps its place at the top and gets a new time.
+         else job.next_check_at = to_timestamp(0)
+           or job.cursor is null and job.status in ('unresolved', 'unavailable') end) as not_there_yet,
        max(job.checked_at)::timestamp(0) as last_step
   from public.data_quality_jobs as job
   join public.symbol_directory as listed on listed.symbol = job.symbol and listed.exchange = 'NYSE'
+  join public.market_ingestion_state as series
+    on series.venue = 'stocks' and series.symbol = job.symbol and series.interval = '1d'
+   and series.oldest_time < 1646784000000
  where job.venue = 'stocks' and job.mode = 'history' and job.interval in ('1d', '1w', '1M')
  group by job.interval order by job.interval;

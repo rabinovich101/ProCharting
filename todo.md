@@ -25195,7 +25195,10 @@ production without the owner.
   `apply`, with nine other values and with 1.
 - [x] The script leaves alone walks that have priority already (new stocks, price repairs) and weekly and monthly walks
   that have never run: from 1970 the health page would count a wait of 56 years.
+- [x] The script read against the live code by four reviewers, each with a second reader. The two exclusions above, the
+  wait of TWTR, FRC and PXD, the lost place and the eight stocks missing from the count come from them.
 - [ ] The script on production (approved by the owner on 2026-12-25), on Saturday after 00:10 UTC, then the census.
+- [ ] The owner decides whether the daily walks get their old place back after the census (see the review).
 - [ ] Merge and deploy, once the census shows the days repaired. Before that the new check would read them again too.
 
 ## Review
@@ -25218,6 +25221,10 @@ production without the owner.
 - **Guard.** The script compares the value itself (`:'apply' = '1'`) and ends with `Applied.` or `Dry run, nothing
   changed.` The test fails on the old guard and on four other wrong ones. On Postgres 15 and 17 the old script
   committed with all ten values tried, the new one with 1 alone.
+- **The walks lose their place.** They stand between 1972 and 1981, near the end of their first pass, and start again.
+  The years before May 1977 of up to 119 stocks (WMT, F, AXP) then come in March instead of January, and until then the
+  scanner has no All-time levels for those that lack them today. The job rows are copied right before the run, so
+  the places can be put back.
 - **Not verified.** Alpaca was not asked directly. The last comparison of a day of 2022-03-08 with it was on
   2026-10-04, of the months on 2026-12-25. `market-data` is not changed, so its suite was not run in full.
 

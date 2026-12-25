@@ -327,7 +327,9 @@ showed it: 2021-04-19, 2021-10-25, 2022-01-24, 2022-01-26 and 2022-03-08.
   Yahoo no longer covers, judged by the days around. High or low was off by over 0.5% in 5,448 bars and by over
   2% in 1,549, the open by over 2% in 153 (125 of them on 2022-03-08), the close by over 1% in 30. In 266
   random and large stocks, 138 of them on the NYSE, no other session since 2020-07-27 has the fault, and before
-  that date every bar is Yahoo's.
+  that date every bar is Yahoo's. A stock that is not on the NYSE today counted with two such days or more. That
+  left out at least eight that moved to NASDAQ later in 2021 and are short on 2021-04-19 alone: ACB, CCEP, EVGO,
+  HON, LCID, PANW, SOFI and XRX.
 - **When Alpaca completed them.** The walks date it, because a week or month is rebuilt from the days Alpaca
   serves at that moment. Weeks built until 2026-11-24 had the short days. By 2026-12-05 2021-04-19, 2022-03-08
   and most of January 2022 were whole, the rest of January on 2026-12-24, and 2021-10-25 from 02:00 UTC on
@@ -342,7 +344,9 @@ showed it: 2021-04-19, 2021-10-25, 2022-01-24, 2022-01-26 and 2022-03-08.
 - **Stored bars.** The daily walks reach the five days by themselves between the end of January and the end of
   February 2027. `docs/runbooks/2026-12-25-nyse-short-days-reread.sql`, owner-run, puts them first:
   the days are right after about 8 hours, weeks and months after 17. `docs/runbooks/nyse-short-days-census.sql`
-  counts what is left.
+  counts what is left. The script takes neither the eight stocks above, which the sweep finds, nor the daily walk
+  of a stock that has priority already. TWTR, FRC and PXD follow about ten days later: their first window is
+  empty, which ends the priority. The walks start again from today and lose their place near 1975.
 - **Not covered.**
   - A day Alpaca has not completed. On 2022-03-08 that was so for 398 stocks when their weeks were built last
     (2026-12-05 to 12-19), most of them bond funds and other small issues: VKQ has 2 shares, 785,000 on Yahoo.
