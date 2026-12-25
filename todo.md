@@ -25077,6 +25077,8 @@ production without the owner.
   hours had been empty as well.
 - **My first count was too high.** Yahoo multiplies the volume of some stocks by a constant factor (CTVA by 6),
   and I had taken their days for short.
+- **The script's guard was wrong,** found in the review of the pull request, before any use. `\if :{?apply}` asks only
+  whether the variable exists, so `apply=0` and `apply=false` committed as well. I had copied it from older scripts.
 
 ## Checklist
 - [x] Count over every stock series, with a normal day beside each of the five; days before 2020-07-27; weeks and months.
@@ -25088,8 +25090,10 @@ production without the owner.
 - [x] `docs/runbooks/nyse-short-days-census.sql`, read-only, run on production.
 - [x] The chart in Playwright on a real local lake, before and after.
 - [x] Docs, verify notes.
-- [ ] Merge and deploy.
-- [ ] The owner runs the script, best on a weekend, and the census the day after.
+- [x] The script commits with `apply=1` only. `scripts/tests/nyse-short-days-reread.test.sh`, in CI, tries it without
+  `apply`, with nine other values and with 1.
+- [ ] The script on production (approved by the owner on 2026-12-25), on Saturday after 00:10 UTC, then the census.
+- [ ] Merge and deploy, once the census shows the days repaired. Before that the new check would read them again too.
 
 ## Review
 - **Change.** The daily pass over the lake already reads every day, week and month. It now compares the volume of a
@@ -25108,6 +25112,9 @@ production without the owner.
   chart. On the lake the pass has repaired it reads O 61.45 H 61.54 L 58.59 C 58.66, and the bars beside it are the
   same. No candle request failed.
 - **Tests.** data-quality 173 unit tests and all seven database files on Postgres 17.
+- **Guard.** The script compares the value itself (`:'apply' = '1'`) and ends with `Applied.` or `Dry run, nothing
+  changed.` The test fails on the old guard and on four other wrong ones. On Postgres 15 and 17 the old script
+  committed with all ten values tried, the new one with 1 alone.
 - **Not verified.** Alpaca was not asked directly. The last comparison of a day of 2022-03-08 with it was on
   2026-10-04, of the months on 2026-12-25. `market-data` is not changed, so its suite was not run in full.
 

@@ -610,7 +610,9 @@ lake consistency pass compares the two and reads the days again.
   C 58.66 on the lake after.
 - **`docs/runbooks/2026-12-25-nyse-short-days-reread.sql`,** on the same lake with the release live that day
   (`efd758f6`): the dry run changes nothing, and after `apply=1` the five days of the 10 affected stocks, their weeks
-  and their months are as Alpaca serves them within 40 seconds.
+  and their months are as Alpaca serves them within 40 seconds. Only the value 1 may commit:
+  `bash scripts/tests/nyse-short-days-reread.test.sh` (Docker, 3 seconds, also in CI) runs the script without `apply`
+  and with nine other values, which must leave the jobs alone, and then with `apply=1`.
 - **`docs/runbooks/nyse-short-days-census.sql`,** read-only, on production: the counts of 2026-12-25 are in its header.
 - **Production, after the deploy.** The log line `lake_consistency` has `findings.period_volume_mismatch`. If the
   script has not run before, expect about 4,900 weeks of 1,900 stocks in the first pass, 5 seconds apart, so about

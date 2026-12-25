@@ -21,12 +21,18 @@
 -- allows. The walks of other stocks wait that long. Best on a weekend: the nightly sweep and the live charts
 -- need the same requests.
 --
--- 1. Dry run (prints the counts, changes nothing):
+-- 1. Dry run (prints the counts, changes nothing). Only apply=1 commits: with any other value it is a dry run too.
 --      ssh procharts 'docker exec -i supabase-db psql -U postgres -d postgres -q' < docs/runbooks/2026-12-25-nyse-short-days-reread.sql
 -- 2. Apply:
 --      ssh procharts 'docker exec -i supabase-db psql -U postgres -d postgres -q -v apply=1' < docs/runbooks/2026-12-25-nyse-short-days-reread.sql
 -- 3. Progress, and the check afterwards: nyse-short-days-census.sql in this folder.
 \set ON_ERROR_STOP on
+-- The value is compared as text. :{?apply} alone is true for apply=0 as well.
+\if :{?apply}
+\else
+\set apply 0
+\endif
+select :'apply' = '1' as is_apply \gset
 begin;
 set local statement_timeout = '60s';
 set local lock_timeout = '3s';
@@ -70,8 +76,10 @@ with restarted as (
 select interval, count(*) as restarted_walks, (select count(*) from short_day_stocks) as stocks
   from restarted group by interval order by interval;
 
-\if :{?apply}
+\if :is_apply
 commit;
+\echo 'Applied.'
 \else
 rollback;
+\echo 'Dry run, nothing changed. Only -v apply=1 commits.'
 \endif
