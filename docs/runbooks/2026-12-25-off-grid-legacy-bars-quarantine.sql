@@ -2,23 +2,24 @@
 -- regular session or outside it, and keeps every one in public.market_candles_quarantine.
 --
 -- What they are: rows from before migration 017, marked `legacy`. The `1h` ones start on the full hour, the lake's
--- at half past. They hold one exchange's trades, adjusted for dividends, so the chart of a stock that pays them jumps
--- between two prices (LMT on 2021-03-05: 339.13, 288.71, 336.58, 288.04). The `30m` and `4h` ones lie before 09:30 or
--- after 16:00 New York. No provider has a bar at these times, so no audit takes them out. Nothing writes such rows any
--- more, and a search of every stock series on 2026-12-25 found them in these 20.
+-- at half past. They are adjusted for dividends, so the chart of a stock that pays them jumps between two prices (LMT
+-- on 2021-03-05: 339.13, 288.71, 336.58, 288.04). The `30m` and `4h` ones lie before 09:30 or after 16:00 New York. No
+-- provider has a bar at these times, so no audit takes them out. Nothing writes such rows any more, and a search of
+-- every stock series on 2026-12-25 found them in these 20.
 --
 -- Which ones go:
 --   - one that shares time with the session, where Alpaca has a bar over that time in the same series;
 --   - one before or after the session, where Alpaca has the day: its bars are in the series, and no `legacy` bar is
 --     left among the regular ones.
--- The others stay: there the old bars are all the series has. A `30m` history walk replaces the regular ones day by
--- day. Run the script again after it, and the rest goes. Flat bars without volume are quotes at the close and belong
--- to `repair-terminal-quotes`.
+-- The others stay: on their days the regular bars are old ones too, all or some of them. A `30m` history walk replaces
+-- those. Run the script again after it, and the rest goes. Flat bars without volume are quotes at the close and
+-- belong to `repair-terminal-quotes`.
 --
 -- On 2026-12-25: 49,883 go (49,575 of `1h`, 282 of `30m`, 26 of `4h`) and 1,154 of `30m` stay.
 --
 -- Run it outside US market hours and the nightly sweep (21:30 to 00:10 UTC). It reads the 20 series by primary key,
--- then moves the bars in one transaction. The candle triggers queue the scanner rows.
+-- then moves the bars in one transaction. The candle triggers queue the scanner rows. If it stops at a lock timeout,
+-- nothing has moved: run it again.
 --
 -- 1. Dry run (prints the counts, changes nothing):
 --      ssh procharts 'docker exec -i supabase-db psql -U postgres -d postgres -q' < docs/runbooks/2026-12-25-off-grid-legacy-bars-quarantine.sql

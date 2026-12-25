@@ -655,8 +655,8 @@ of a stock on 2026-12-25. If one is on a drawn line in one of these series, rest
 (`docker restart $(docker ps -q --filter label=com.docker.compose.service=alerts)` on the VM).
 
 **What stays** (`stays` in the output) were 1,154 `30m` bars of AAPL, GOOGL, ISRG, SKHY, SMCI, SPCX and VST on 2026-12-25.
-They stand on days that hold only old bars. The stock's `30m` history walk replaces the regular ones, 64 days in four and a
-half, and then the script takes the rest. From where the walks were that day this takes two weeks for GOOGL, SKHY and
+On their days the regular bars are old ones too. The stock's `30m` history walk replaces those, 64 days in four and a half,
+and then the script takes the rest. From where the walks were that day this takes two weeks for GOOGL, SKHY and
 SPCX, a month for AAPL and ISRG, six weeks for VST and five months for SMCI. The statement under "Intraday walks" above,
 with these seven symbols and `30m`, brings them through sooner. A dry run shows what has become ready.
 

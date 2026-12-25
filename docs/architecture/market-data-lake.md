@@ -1388,18 +1388,18 @@ Release steps: [deploy-and-infra.md](deploy-and-infra.md#release-sequence); host
 
 ## Known gaps and open items
 
-- 20 series of 14 stocks hold `legacy` bars at times no provider has a bar for (all 1,081 stock series of `30m` to
+- 20 series of 14 stocks hold `legacy` bars at times no provider has a bar for (every stock series of `30m` to
   `12h` searched on 2026-12-25). No audit takes them out, because a provider's missing bar never deletes a stored one.
   Nothing has written such a row since 2026-08-22.
   - `1h`, 49,575 bars on the full hour between SIP's on the half hour: AAPL, FN, GWRE, LMT, PLTR and VSH. A chart draws
-    both sets, and 42 to 45% of the newest 4,004 hourly bars the scanner reads are these. They hold one exchange's trades
-    (1.5 to 6% of SIP's volume), adjusted for dividends: LMT's are 16% low in 2020, VSH's 8% in 2022, AAPL's 1% in 2024, so
+    both sets, and 42 to 45% of the newest 4,004 hourly bars the scanner reads are these. By their volume (1.5 to 6% of
+    SIP's) they are one exchange's trades, and they are adjusted for dividends: LMT's are 16% low in 2020, VSH's 8% in 2022, AAPL's 1% in 2024, so
     LMT closes at 339.13, 288.71, 336.58 and 288.04 in turn on 2021-03-05. FN, GWRE and PLTR are at the right price.
   - `30m`, 1,436 bars (SMCI 605, AAPL 384, GOOGL 172, SPCX 150, SKHY 69, VSH 23, LMT 14, VST 12, ISRG 5, PG 2) and `4h`,
     26 (CRDO, VST, LMT, VSH), before 09:30 or after 16:00 New York.
   - `docs/runbooks/2026-12-25-off-grid-legacy-bars-quarantine.sql`, which the owner runs, moves the 49,883 that SIP covers
-    to `market_candles_quarantine`. The other 1,154, all `30m`, stand on days that hold only old bars and become ready
-    as the history walks pass them. Open in todo.md.
+    to `market_candles_quarantine`. The other 1,154, all `30m`, stand on days whose regular bars are old ones too, and
+    become ready as the history walks pass them. Open in todo.md.
 - data-quality's own `db.connect()` checkouts have no `'error'` listener while they are held:
   the `persistAuditedCandles` transaction (`candle-audit.ts`) and the advisory-lock session in
   `syncGitHubIssues` (`github-issues.ts`). A session terminated while one is held exits data-quality the way market-data

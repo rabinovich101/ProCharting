@@ -663,7 +663,7 @@ script `docs/runbooks/2026-12-25-off-grid-legacy-bars-quarantine.sql` moves the 
   - The gate: `rtk proxy bash scripts/tests/runbook-apply-gate.test.sh`.
 - **Nothing brings them back.** On the cleaned copy, with SIP answered from production's own `30m` bars:
   `repair-quarantined --limit=60000 --sleep-ms=0` selects none of them and still repairs a broken row quarantined later
-  (the release before asked for all and restored none), and the history walks of `1h` and `4h` write none.
+  (the release before asked for the 18,575 of LMT and VSH and restored none), and the history walks of `1h` and `4h` write none.
 - **Chart.** The lake service on the database and a throwaway signed-in spec (`MARKET_DATA_URL` on the lake, `/api/stocks`
   real, the other routes mocked): `/?symbol=STOCK:LMT` on `1h`, zoom out, pan to 2021-03-05, zoom in, read the legend on each
   bar. Start the app anew for each database.
@@ -672,8 +672,8 @@ script `docs/runbooks/2026-12-25-off-grid-legacy-bars-quarantine.sql` moves the 
 - **The owner's steps** in `docs/runbooks/data-quality.md`, "Old bars off the regular grid": run the block against the local
   app with `site` and `ssh` replaced. After the script alone a read of 5,000 `1h` bars of LMT still had 2,161 deleted ones,
   marked confirmed; after the block none.
-- **After the owner's run,** on production, read-only and outside US market hours: the dry run prints 0 under `goes`, and this
-  gives seven rows, all `alpaca_sip`:
+- **After the owner's run,** on production, read-only and outside US market hours: the dry run prints 0 under `goes`, or the
+  few a walk has made ready since, and this gives seven rows, all `alpaca_sip`:
 
   ```sql
   select to_timestamp(time / 1000) at time zone 'America/New_York' as new_york, close, source_provider
