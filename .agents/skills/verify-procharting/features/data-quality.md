@@ -557,36 +557,94 @@ at 16:00 New York (20:00Z): flat, volume 0. `repair-terminal-quotes` removes the
 - **CLI end to end:** build, seed a local database, and start the compiled file with a `node --import` preload that
   answers `https://api.alpaca.markets/v2/calendar` and refuses other hosts. Dry run, apply, dry run again: the
   row count changes only on apply, and the last run plans 0.
-- **Production, after deploy.** The owner runs it, outside US market hours, on the VM. List the symbols first
-  (173 bars on 2026-12-23):
+  After a change to the owner's steps, paste them into an interactive `bash` against that database: with index scans
+  switched off, with the calendar answering 503 and with an empty list each step must stop, and a repeat must leave
+  the audit files as they were.
+### Production, after deploy
 
-  ```sh
-  symbols=$(docker exec supabase-db psql -U postgres -d postgres -Atc "
-    select string_agg(distinct symbol, ',') from public.market_candles
-     where venue = 'stocks' and interval = '4h'
-       and time in (1786132800000, 1787342400000, 1788552000000, 1789156800000, 1789761600000,
-           1790020800000, 1790107200000, 1790193600000, 1790280000000)
-       and volume = 0 and open = high and open = low and open = close
-       and source_provider in ('yahoo', 'legacy')")
-  c=$(docker ps -q --filter label=com.docker.compose.service=market-data \
-    --filter label=com.docker.compose.oneoff=False --filter status=running)
-  repair='node dist/services/market-data/src/repair-terminal-quotes.js'
-  docker exec "$c" $repair --symbols="$symbols" --audit-file=/tmp/terminal-4h-preview.jsonl \
-    | tee ~/terminal-4h-preview.jsonl | tail -n 1
-  grep '"type":"planned"' ~/terminal-4h-preview.jsonl | grep -o '"interval":"[^"]*"' | sort | uniq -c
-  ```
+The owner runs these steps on the VM in one `bash`, outside US market hours and while no deploy is in flight. A step
+that cannot go on says so and does nothing more: an empty list, a plan that is not bounded, a failed command, a
+statement over five minutes. Then start again at step 1. Audit files carry the start time and are only appended to,
+so repeating the steps leaves earlier files as they are.
 
-  The count by interval should show 173 for `4h`, or fewer if a symbol's exchange is not a confirmed US one.
-  Rows of `1m` to `1h` are the same kind of observation of these symbols. Then apply:
+**1. List the stocks and check the plan** (173 bars on 2026-12-23). `--explain` plans the statement the repair sends, with
+the same values, and fails unless an index narrows it by interval. For 114 stocks and all six intervals PostgreSQL 15
+read the whole candle table (2026-12-25, 3.4 million local rows). The list needs the exchange: one futures symbol
+(`ZC=F`) in it and the tool refuses all.
 
-  ```sh
-  docker exec "$c" $repair --symbols="$symbols" --apply --audit-file=/tmp/terminal-4h-applied.jsonl \
-    | tee ~/terminal-4h-applied.jsonl | tail -n 1
-  ```
+```sh
+set -o pipefail
+started=$(date -u +%Y%m%dT%H%M%SZ)
+lake=$(docker ps -q --filter label=com.docker.compose.service=market-data \
+  --filter label=com.docker.compose.oneoff=False --filter status=running)
+symbols=$(docker exec -e PGOPTIONS='-c statement_timeout=60s' supabase-db psql -U postgres -d postgres -Atc "
+  select string_agg(distinct symbol, ',')
+    from public.market_candles join public.symbol_directory using (symbol)
+   where venue = 'stocks' and interval = '4h'
+     and time in (1786132800000, 1787342400000, 1788552000000, 1789156800000, 1789761600000,
+         1790020800000, 1790107200000, 1790193600000, 1790280000000)
+     and volume = 0 and open = high and open = low and open = close
+     and source_provider in ('yahoo', 'legacy')
+     and upper(btrim(exchange)) in ('NASDAQ', 'NYSE', 'AMEX', 'ARCA', 'NYSEARCA', 'BATS', 'CBOE')")
+repair() {
+  docker exec -e PGOPTIONS='-c statement_timeout=300s' "${lake:?no running market-data container}" \
+    node dist/services/market-data/src/repair-terminal-quotes.js \
+    --intervals=4h --symbols="${symbols:?empty list, stop here}" "$@"
+}
+repair --explain
+```
 
-  `applied` must equal `planned`, with 0 conflicts. Keep `~/terminal-4h-applied.jsonl`: it holds the original rows,
-  and the container's `/tmp` goes with the next deploy. The symbol query then returns nothing for confirmed
-  exchanges.
+**2. Dry run.** It should say `planned` 173, or fewer where the exchange is not a confirmed US one.
+
+```sh
+preview=terminal-4h-$started-preview.jsonl
+repair --explain && repair --audit-file="/tmp/$preview" | tee -a ~/"$preview" | tail -n 1 || echo STOP
+```
+
+**3. Apply.** `applied` must equal `planned`, with 0 conflicts. Keep the file in the home folder: it holds the original
+rows, and the container's `/tmp` goes with the next deploy.
+
+```sh
+applied=terminal-4h-$started-applied.jsonl
+repair --explain && repair --apply --audit-file="/tmp/$applied" | tee -a ~/"$applied" | tail -n 1 || echo STOP
+```
+
+**4. Refresh the app's snapshots,** which still hold the bars. Only a reply with the tail state `fresh` replaces one
+([stock route](../../../../docs/architecture/chart-data-loading.md#stock-current-tail-route-apistocks)), so this asks
+up to eight times for each series in the applied files, and prints the ones that never got it and a count. Run it
+again until all are refreshed.
+
+```sh
+site=https://tradingvoo.com
+deleted=$(cat ~/terminal-4h-*applied.jsonl | grep '"type":"applied"' |
+  grep -o '"symbol":"[^"]*","interval":"[^"]*"' | cut -d'"' -f4,8 | tr '"' ' ' | sort -u)
+while read -r symbol interval; do
+  for try in 1 2 3 4 5 6 7 8; do
+    state=$(curl -sG -o /dev/null -D - "$site/api/stocks" -d "symbol=$symbol" -d "interval=$interval" \
+      -d limit=5000 -d confirm=true | tr -d '\r' | awk 'tolower($1) == "x-market-data-tail-state:" {print $2}')
+    [ "$state" = fresh ] && break
+    sleep 3
+  done
+  echo "$symbol $interval ${state:-unanswered}"
+  sleep 1
+done <<< "${deleted:?no applied rows, nothing to refresh}" |
+  awk '$3 == "fresh" {fresh++; next} {print} END {print fresh + 0, "of", NR, "refreshed"}'
+```
+
+**5. Check the alerts.** This lists the refreshed series that have an alert on a drawn line. Unless it says `none`, restart
+the alerts service: `docker restart $(docker ps -q --filter label=com.docker.compose.service=alerts)`.
+
+```sh
+docker exec -i supabase-db psql -U postgres -d postgres -At -v ON_ERROR_STOP=1 \
+  -v deleted="${deleted:?no applied rows, nothing to check}" <<'SQL'
+select coalesce(string_agg(distinct series, ', '), 'none')
+  from (select replace(definition ->> 'symbol', 'STOCK:', '') || ' ' || (definition ->> 'interval') as series
+          from public.chart_alerts
+         where deleted_at is null and not paused
+           and definition @? '$.conditions[*].** ? (@.kind == "drawing")') as line_alerts
+ where series = any(string_to_array(:'deleted', E'\n'));
+SQL
+```
 
 ## Nightly daily sweep and scanner freshness
 
