@@ -283,7 +283,28 @@ auditor does since #727:
 | `audit_failed` | 89 | Database errors around the daily 06:00Z VM reboot and deploys; 71 at their first attempt. | `details.errorCode` carries the SQLSTATE. |
 | `provider-empty-for-stored-history` | 69 | Yahoo serves nothing where the lake stores rows, mostly `legacy` rows. Yahoo lists LEG, AVB, EQR, QRVO, WBD, PSKY, DBRG, BBBY, CCO, LXP and BZH from 2026-07-17 and answers "Data doesn't exist" for their earlier ranges. | Asked again twice within the step, then the walk steps past the window unverified (`unavailable`, cursor moved). The window vouches for no first bar, so no history start is marked from it. |
 | `provider-error` (timeout) | 3 | EAPH and SW time out in the window across 2020-07-27 on every attempt. | Not addressed; see todo.md. |
+| none, `remaining` > 0 | see below | The answer holds a Yahoo row the upsert refuses, because the stored one is SIP's. | Since 2026-12-25 the step passes where both are the same bar (`keptSipBars`). |
 | `pending` | 160 | Every unfinished walk is due again a second after its step, so a new job waited a whole round of the universe (about four days). | The history turn serves prioritized walks first (filling the batch from the ordinary queue), and discovery gives a new daily walk a day of priority, which ends when a step passes below its stored history. |
+
+**Rows that do not settle.** `remaining` counts the bars that still differ after the write, and
+`unresolvedTimes` names the first 20:
+
+```sql
+select symbol, interval, attempts, checked_at, result->'details'->>'providerDegraded' as degraded,
+       result->'details'->'unresolvedTimes' as times
+from public.data_quality_jobs
+where venue = 'stocks' and interval in ('1d', '1w', '1M') and mode = 'history'
+  and status = 'unresolved' and (result->>'remaining')::int > 0
+order by attempts desc;
+```
+
+On 2026-12-25 it listed 283 walks. 187 stood over the running week or month alone, mostly of warrants, rights
+and units: that ends with the period ([A rejected forming period](#a-rejected-forming-period)). 94 stood over
+settled SIP bars, and 46 of these go on since the audit accepts a SIP bar that is the same as Yahoo's
+([Candle audits](../architecture/market-data-lake.md#candle-audits)). What is left names a bar on another
+price than Yahoo's. Compare it with the days before you decide which is wrong: LAB's stored days are a 35th of
+their price, CAPS's stored weeks are right and Yahoo's are not. With `degraded` `true` the provider's answer
+was incomplete, and the next complete one settles it.
 
 **Intraday walks.** The same query with `interval in ('30m', '8h', '12h')`. On 2026-12-23, 629 of these 631
 walks of stocks were still on their first window, most after 23 tries: 575 with `incompleteCoverage` and 13

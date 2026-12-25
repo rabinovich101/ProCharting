@@ -193,7 +193,9 @@ deployable. Transient failures (connection, body, 429, 5xx) get up to three atte
   canonical (one exchange). Daily prices pass a [basis check](#sip-daily-price-basis-upstreamsip-basists)
   against Yahoo first, because some of Alpaca's adjustments are wrong or missing, and intraday bars
   [follow their days](#intraday-price-level-intraday-levelts). Yahoo owns forming rows; an Alpaca row
-  replaces the tuple only once its close is `ALPACA_SIP_DELAY_MS` (15 min) old. `1h`-`12h` build from `30Min` bars: hourly rows
+  replaces the tuple only once its close is `ALPACA_SIP_DELAY_MS` (15 min) old. Which days a ticker has
+  depends on the end of the range asked for: on 2026-12-25 FLD's started on 2025-02-19 in a range up to that
+  day, and a range that ended in September 2024 held 39 days from 2024-08-02 on. `1h`-`12h` build from `30Min` bars: hourly rows
   from the 09:30 New York open, higher intervals at Yahoo-compatible UTC-floor keys. Daily SIP
   keys sit at the 09:30 New York open; daily history before 2020-07-27
   (`ALPACA_DAILY_CANONICAL_HISTORY_START_MS`) stays Yahoo. Pre/post rows never enter a regular
@@ -1121,6 +1123,18 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
   ordinary queue: discovery gives a new daily walk a day of `priority_until`, an operator can
   restart chosen walks with it, and it ends when a step passes below the series' stored history
   or the cycle ends.
+- **SIP bars beside Yahoo's answer** (`isKeptSipBar`). The answer can hold Yahoo's row for a day, week or
+  month the lake has from SIP: SIP no longer serves the day in that range, or the period is not built from
+  SIP's days today. The upsert keeps SIP's bar. Where both open and close on one price basis, the audit
+  takes it as settled, in tail and history mode, and counts it (`details.keptSipBars`). A bar on another
+  price still holds the window, because Yahoo's can be the wrong one: CAPS's week of 2025-03-10 is at 117
+  in the lake and at 3.90 on Yahoo, which has not applied the 1:30 split to it.
+  - Until 2026-12-25 one such bar held a walk at its window for good, and nothing older was compared.
+    FLD's `1d` stood over 2024-10-14, one share off Yahoo's, above 525 days at a 25th of their price. The
+    `1w` walks of CRIS, KNDI, SGLY, NUWE and IPDN stood above 2,021 weeks at a 9th to a 30th.
+  - Of 94 walks that stood over settled bars that day, 77 stood over bars that are the same as Yahoo's. 46
+    of them go on. 31 also wait for a complete answer (`providerDegraded`). The other 17 hold a bar on
+    another price (LAB, OBAI, SAFE, BINI).
 - **Windows of an intraday walk** (`planCandleAuditWindow`). A step passes only when the fetch covers
   its whole window, so the window is no longer than one request can answer.
   - *What Yahoo keeps.* Where Yahoo's bars are used, the fetch reports no more than Yahoo keeps of the
