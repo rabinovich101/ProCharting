@@ -37,6 +37,7 @@ type TerminalQuoteSnapshot = Omit<
 interface TerminalRepairOptions {
   apply: boolean;
   symbols: string[] | null;
+  intervals: string[];
   auditFile: string | undefined;
 }
 
@@ -52,6 +53,7 @@ type RepairAudit = (event: Record<string, unknown>) => Promise<void>;
 export const parseTerminalRepairArgs = (argv: readonly string[]): TerminalRepairOptions => {
   let apply = false;
   let symbols: string[] | null = null;
+  let intervals = REPAIR_INTERVALS;
   let auditFile: string | undefined;
   const seen = new Set<string>();
   for (const arg of argv) {
@@ -65,11 +67,18 @@ export const parseTerminalRepairArgs = (argv: readonly string[]): TerminalRepair
       if (symbols.some((symbol) => !/^[A-Z0-9][A-Z0-9.-]*$/.test(symbol))) {
         throw new Error('--symbols requires comma-separated US ticker symbols.');
       }
+    } else if (name === '--intervals' && value.length > 0) {
+      intervals = [...new Set(value.split(',').map((interval) => interval.trim()))];
+      if (!intervals.every((interval) => REPAIR_INTERVALS.includes(interval))) {
+        throw new Error(
+          `--intervals accepts comma-separated values of ${REPAIR_INTERVALS.join(', ')}.`,
+        );
+      }
     } else if (name === '--audit-file' && value.length > 0) auditFile = value;
     else throw new Error(`Unknown or malformed option: ${arg}.`);
   }
   if (apply && !auditFile) throw new Error('--apply requires --audit-file=PATH.');
-  return { apply, symbols, auditFile };
+  return { apply, symbols, intervals, auditFile };
 };
 
 export const getTerminalRepairHeaders = (
@@ -121,6 +130,7 @@ export const planTerminalQuoteRepair = (
 export const selectTerminalQuoteRows = async (
   db: DbQueryExecutor,
   symbols: readonly string[] | null,
+  intervals: readonly string[] = REPAIR_INTERVALS,
 ): Promise<TerminalQuoteRow[]> => {
   const result = await db.query<TerminalQuoteSnapshot>(
     `select candle.venue, candle.symbol, candle.interval, candle.time,
@@ -140,7 +150,7 @@ export const selectTerminalQuoteRows = async (
         and upper(btrim(directory.exchange)) = any($2::text[])
         and ($3::text[] is null or candle.symbol = any($3::text[]))
       order by candle.time, candle.symbol, candle.interval`,
-    [REPAIR_INTERVALS, US_EXCHANGES, symbols],
+    [intervals, US_EXCHANGES, symbols],
   );
   // extra_float_digits=0 truncates float8 text before pg can parse it. Decode the
   // stored bits so the audit and exact DELETE guard retain the original tuple.
@@ -271,7 +281,7 @@ const main = async (): Promise<void> => {
   const db = createDb(config.databaseUrl, 1);
   logIdleClientErrors(db);
   try {
-    const rows = await selectTerminalQuoteRows(db, options.symbols);
+    const rows = await selectTerminalQuoteRows(db, options.symbols, options.intervals);
     const sessions =
       rows.length > 0
         ? await fetchAlpacaCalendar(
@@ -281,7 +291,12 @@ const main = async (): Promise<void> => {
             headers,
           )
         : [];
-    await audit({ type: 'started', apply: options.apply, symbols: options.symbols });
+    await audit({
+      type: 'started',
+      apply: options.apply,
+      symbols: options.symbols,
+      intervals: options.intervals,
+    });
     const summary = await repairTerminalQuotes(
       rows,
       sessions,

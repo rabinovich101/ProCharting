@@ -24905,7 +24905,11 @@ Take out the 173 flat `4h` bars at 16:00 New York that Yahoo's quote at the clos
 - [x] The built CLI against a local Postgres 17: dry run, apply, second run.
 - [x] README, architecture, verify notes with the owner's commands.
 - [x] Integrate the index and intraday changes from #841 and #842 and rerun the affected tests.
-- [ ] Merge and deploy.
+- [x] Merge and deploy. #840, live since 2026-12-24 15:32Z.
+- [x] Rehearse the owner's commands on PostgreSQL 15 with the real migrations (2026-12-25). They were not fit to run:
+  see "Before the run" below.
+- [x] `--intervals` in the tool, and new commands.
+- [ ] Merge and deploy that.
 - [ ] The owner runs the commands in `.agents/skills/verify-procharting/features/data-quality.md`.
 
 ## Review
@@ -24914,13 +24918,24 @@ Take out the 173 flat `4h` bars at 16:00 New York that Yahoo's quote at the clos
   the closes at 21:00Z, 18:00Z and 17:00Z do not. `8h` and `12h` bars never start at a close.
 - **Tests.** market-data 715 of 715, with every database test on.
 - **CLI.** Among 1.8 million local rows it removed the two bars it should and left nine near misses. The calendar was
-  a stand-in for `fetch`. With `--symbols` the plan uses the primary key.
+  a stand-in for `fetch`.
 - **Merge verification.** All 187 tests for early closes, extended hours, stock ingestion and terminal quotes
   passed together with local PostgreSQL 17. Playwright selected `^GSPC` in the Indices tab and showed its daily
   legend with mocked quotes. The trace showed HTTP 200 for both candle requests and no console errors.
   This checks symbol selection only. Stored bars change when the owner runs the repair.
-- **Not verified.** The plan and the run time on production, where the tool reads all rows of the named symbols in
-  six intervals. The commands therefore name the symbols and belong outside US market hours.
+- **Before the run (2026-12-25).** 173 made-up bars in the counted shape on 114 symbols among 3.4 million rows, the
+  documented commands through `docker exec`, and the app's stock route over the real lake service:
+  - *The plan.* This entry said that with `--symbols` the plan uses the primary key. That was seen with two symbols on
+    a simplified query. With 114 the tool's own query read the whole table, and with `enable_seqscan=off` it read it by
+    index. With `--intervals=4h` it reads the `4h` rows only.
+  - *The symbol list* had no exchange filter. One futures symbol in it and the tool refuses to start.
+  - *The app's snapshots* (#844) were missing from the commands: a chart still got a deleted bar, marked confirmed. The
+    check #844 documented can pass while the snapshot keeps the bar; the tail state `fresh` is the sign that counts.
+  - *The new commands, run as written:* 173 planned, 173 applied. A bar each of a futures, a Toronto and an OTC symbol
+    stayed, and so did a flat `1h` and `5m` bar. Before the refresh all 114 stocks still showed the deleted bars. After it
+    two did, the two it had printed (another reader held their claim); after a second run none.
+  - *Tests:* market-data 727 of 727 with every database test on. No browser check: no app code changed.
+- **Not verified.** The plan and the run time on production. The commands show the plan before anything else runs.
 
 # EMA 20/50/100/200 chart overlay (2026-12-24)
 

@@ -126,9 +126,11 @@ test('repair protects other venues, intervals, providers, unknown exchanges and 
 });
 
 test('CLI defaults to dry-run and requires an explicit new audit path for apply', () => {
+  const everyInterval = ['1m', '5m', '15m', '30m', '1h', '4h'];
   assert.deepEqual(parseTerminalRepairArgs([]), {
     apply: false,
     symbols: null,
+    intervals: everyInterval,
     auditFile: undefined,
   });
   assert.deepEqual(
@@ -136,10 +138,21 @@ test('CLI defaults to dry-run and requires an explicit new audit path for apply'
     {
       apply: true,
       symbols: ['AAPL', 'MSFT'],
+      intervals: everyInterval,
       auditFile: '/tmp/new.jsonl',
     },
   );
-  for (const args of [['--apply'], ['--apply=true'], ['--symbols=AAPL,'], ['--apply', '--apply']]) {
+  assert.deepEqual(parseTerminalRepairArgs(['--intervals=4h, 1h,4h']).intervals, ['4h', '1h']);
+  for (const args of [
+    ['--apply'],
+    ['--apply=true'],
+    ['--symbols=AAPL,'],
+    ['--apply', '--apply'],
+    ['--intervals='],
+    ['--intervals=4h,'],
+    ['--intervals=8h'],
+    ['--intervals=1d'],
+  ]) {
     assert.throws(() => parseTerminalRepairArgs(args));
   }
 });
@@ -338,7 +351,11 @@ test(
                 as bar(interval, time, high, volume, source)`,
         [row().time, noon, row().ingestedAt],
       );
-      const fourHourRows = await selectTerminalQuoteRows(db, ['AAPL']);
+      // Other symbols still hold flat 5m rows; the interval filter leaves them unread.
+      assert.ok(
+        (await selectTerminalQuoteRows(db, null)).some(({ interval }) => interval === '5m'),
+      );
+      const fourHourRows = await selectTerminalQuoteRows(db, null, ['4h']);
       assert.deepEqual(
         fourHourRows.map(({ interval, time }) => ({ interval, time })),
         [
