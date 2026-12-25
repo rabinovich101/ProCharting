@@ -105,8 +105,10 @@ candle read is logged as `lake_candles_failed`; see
   Until such a result covers them, the snapshot still holds the deleted bars, and a two-bar read (the
   alerts service sends one each pass) dates it as confirmed again: the next request for 1,000 bars got
   182 deleted ones with `X-Candle-Confirmed: true` (2026-12-24, this route over a stand-in lake). After
-  taking bars out of the lake, request each series once with `limit=5000&confirm=true`, and check with
-  `limit=5000` alone that they are gone. Each app process has its own copy.
+  taking bars out of the lake, request each series with `limit=5000&confirm=true` until the reply says
+  `X-Market-Data-Tail-State: fresh`. With `deferred` (another read holds the series' 10 s claim) the
+  reply lacks the bars and says confirmed, but the snapshot is merged, not replaced, and serves them
+  again (2026-12-25, this route over the lake service). Each app process has its own copy.
 
 ## Stock SSE stream (`/api/stocks/stream`)
 

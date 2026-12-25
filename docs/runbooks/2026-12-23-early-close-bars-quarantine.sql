@@ -30,6 +30,12 @@
 --        from public.market_candles_quarantine where quarantine_reason like 'after an early close, source %'
 --      on conflict do nothing;
 \set ON_ERROR_STOP on
+-- Only `-v apply=1` commits. `:{?apply}` alone is true for any value, `apply=0` included.
+\if :{?apply}
+  select :'apply' = '1' as is_apply_confirmed \gset
+\else
+  \set is_apply_confirmed false
+\endif
 begin;
 set local statement_timeout = '300s';
 set local lock_timeout = '3s';
@@ -114,7 +120,7 @@ select 'found' as step, day, interval, source_provider, count(*) as bars,
   from late_bars group by day, interval, source_provider order by day, interval, source_provider;
 select 'found in all' as step, count(*) as bars, count(distinct symbol) as stocks from late_bars;
 
-\if :{?apply}
+\if :is_apply_confirmed
 with removed as (
   delete from public.market_candles as candle
    using late_bars as late

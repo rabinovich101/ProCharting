@@ -637,6 +637,9 @@ rollback must set `PROCHARTS_MARKET_DATA_DEPLOY=off`, which also withholds post-
 Tests in `scripts/tests/`: `deploy-vm.test.sh` (background:
 `docs/qa/stock-deployment-recovery-2026-09-08.md`), `scanner-rollout-order`, `supabase-migrations`,
 `supabase-migration-runner`, `setup-vm-caddy`, `caddy-routing`.
+`runbook-apply-gate.test.sh` holds the repair scripts in `docs/runbooks/` to their gate: they commit only with
+exactly `-v apply=1`. psql's `:{?apply}` tests existence and is true for `apply=0`, so a script compares
+the value first (`is_apply_confirmed`) and every commit point tests that. Add a new script to the test.
 
 ### Migrations
 

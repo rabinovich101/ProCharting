@@ -6,7 +6,9 @@ import { test } from 'node:test';
 import pg from 'pg';
 import {
   applyTerminalQuoteRepair,
+  explainTerminalQuoteRows,
   getTerminalRepairHeaders,
+  isCandleReadBounded,
   openTerminalQuoteAudit,
   parseTerminalRepairArgs,
   planTerminalQuoteRepair,
@@ -126,22 +128,110 @@ test('repair protects other venues, intervals, providers, unknown exchanges and 
 });
 
 test('CLI defaults to dry-run and requires an explicit new audit path for apply', () => {
+  const everyInterval = ['1m', '5m', '15m', '30m', '1h', '4h'];
   assert.deepEqual(parseTerminalRepairArgs([]), {
     apply: false,
+    explain: false,
     symbols: null,
+    intervals: everyInterval,
     auditFile: undefined,
   });
   assert.deepEqual(
     parseTerminalRepairArgs(['--apply', '--symbols=aapl,MSFT', '--audit-file=/tmp/new.jsonl']),
     {
       apply: true,
+      explain: false,
       symbols: ['AAPL', 'MSFT'],
+      intervals: everyInterval,
       auditFile: '/tmp/new.jsonl',
     },
   );
-  for (const args of [['--apply'], ['--apply=true'], ['--symbols=AAPL,'], ['--apply', '--apply']]) {
+  assert.deepEqual(parseTerminalRepairArgs(['--intervals=4h, 1h,4h']).intervals, ['4h', '1h']);
+  assert.equal(parseTerminalRepairArgs(['--explain', '--symbols=AAPL']).explain, true);
+  for (const args of [
+    ['--apply'],
+    ['--apply=true'],
+    ['--symbols=AAPL,'],
+    ['--symbols='],
+    ['--apply', '--apply'],
+    ['--explain=true'],
+    ['--explain', '--audit-file=/tmp/new.jsonl'],
+    ['--explain', '--apply', '--audit-file=/tmp/new.jsonl'],
+    ['--intervals='],
+    ['--intervals=4h,'],
+    ['--intervals=8h'],
+    ['--intervals=1d'],
+  ]) {
     assert.throws(() => parseTerminalRepairArgs(args));
   }
+});
+
+test('the plan check explains the statement that reads the candidates, with its values', async () => {
+  const sent: { text: string; values: unknown[] }[] = [];
+  const plan = { 'Node Type': 'Result' };
+  const db = {
+    query: async (text: string, values: unknown[]) => {
+      sent.push({ text, values });
+      return { rows: text.startsWith('explain') ? [{ 'QUERY PLAN': [{ Plan: plan }] }] : [] };
+    },
+  } as unknown as DbQueryExecutor;
+  const symbols = ['AAPL', 'MSFT'];
+  await selectTerminalQuoteRows(db, symbols, ['4h']);
+  assert.deepEqual(await explainTerminalQuoteRows(db, symbols, ['4h']), plan);
+  const [read, explained] = sent;
+  assert.equal(explained!.text, `explain (format json) ${read!.text}`);
+  assert.deepEqual(explained!.values, read!.values);
+  assert.ok(read!.values.includes(symbols));
+  assert.doesNotMatch(read!.text, /AAPL|MSFT/);
+});
+
+test('a plan passes only where an index narrows every read of the candles by interval', () => {
+  const venue = "(venue = 'stocks'::text)";
+  const interval = `("interval" = ANY ('{4h}'::text[]))`;
+  const symbol = '(symbol = directory.symbol)';
+  const primaryKeyRead = (condition: string) => ({
+    'Node Type': 'Nested Loop',
+    Plans: [
+      { 'Node Type': 'Seq Scan', 'Relation Name': 'symbol_directory' },
+      {
+        'Node Type': 'Index Scan',
+        'Relation Name': 'market_candles',
+        'Index Name': 'market_candles_pk',
+        'Index Cond': condition,
+      },
+    ],
+  });
+  const heapRead = (nodeType: string, Plans?: Parameters<typeof isCandleReadBounded>[0][]) => ({
+    'Node Type': 'Gather',
+    Plans: [{ 'Node Type': nodeType, 'Relation Name': 'market_candles', Plans }],
+  });
+  const intervalIndex = {
+    'Node Type': 'Bitmap Index Scan',
+    'Index Name': 'market_candles_venue_interval_time_idx',
+  };
+  // Seen on PostgreSQL 15: one interval for 114 stocks, then all six for ten.
+  assert.ok(
+    isCandleReadBounded(
+      heapRead('Bitmap Heap Scan', [
+        { ...intervalIndex, 'Index Cond': `(${venue} AND ${interval})` },
+      ]),
+    ),
+  );
+  assert.ok(isCandleReadBounded(primaryKeyRead(`(${venue} AND ${symbol} AND ${interval})`)));
+  // All six intervals for 114 stocks, without and with enable_seqscan=off: both read every row.
+  assert.ok(!isCandleReadBounded(heapRead('Seq Scan')));
+  assert.ok(!isCandleReadBounded(primaryKeyRead(`(${venue} AND ${symbol})`)));
+  // The primary key leads with the symbol, so without it the whole index is read.
+  assert.ok(!isCandleReadBounded(primaryKeyRead(`(${venue} AND ${interval})`)));
+  assert.ok(
+    !isCandleReadBounded(
+      heapRead('Bitmap Heap Scan', [
+        { ...intervalIndex, 'Index Cond': `(${venue} AND ${interval})` },
+        { ...intervalIndex, 'Index Cond': `(${venue})` },
+      ]),
+    ),
+  );
+  assert.ok(!isCandleReadBounded({ 'Node Type': 'Result' }));
 });
 
 test('calendar configuration fails before work and accepts the existing credential aliases', () => {
@@ -338,7 +428,11 @@ test(
                 as bar(interval, time, high, volume, source)`,
         [row().time, noon, row().ingestedAt],
       );
-      const fourHourRows = await selectTerminalQuoteRows(db, ['AAPL']);
+      // Other symbols still hold flat 5m rows; the interval filter leaves them unread.
+      assert.ok(
+        (await selectTerminalQuoteRows(db, null)).some(({ interval }) => interval === '5m'),
+      );
+      const fourHourRows = await selectTerminalQuoteRows(db, null, ['4h']);
       assert.deepEqual(
         fourHourRows.map(({ interval, time }) => ({ interval, time })),
         [
@@ -356,6 +450,44 @@ test(
       );
       const kept = await client.query("select 1 from pg_temp.market_candles where symbol = 'AAPL'");
       assert.equal(kept.rowCount, 5);
+    } finally {
+      await client.end();
+    }
+  },
+);
+
+test(
+  'Postgres plans a 4h read for a hundred stocks by index, and the check refuses a table scan',
+  { skip: !databaseUrl },
+  async () => {
+    const client = new pg.Client({ connectionString: databaseUrl });
+    await client.connect();
+    try {
+      await client.query(`create temporary table market_candles (
+        venue text, symbol text, interval text, time bigint, open float8, high float8, low float8,
+        close float8, volume float8, source_provider text, ingested_at timestamptz default now(),
+        constraint market_candles_pk primary key (venue, symbol, interval, time));
+        create temporary table symbol_directory (symbol text primary key, exchange text);
+        insert into pg_temp.symbol_directory
+          select 'S' || stock, 'NASDAQ' from generate_series(1, 3000) as stock;
+        insert into pg_temp.market_candles
+          (venue, symbol, interval, time, open, high, low, close, volume, source_provider)
+          select 'stocks', 'S' || stock, series.interval, bar, 10, 11, 9, 10, 5, 'alpaca_sip'
+            from generate_series(1, 120) as stock,
+                 (values ('5m', 1000), ('1h', 300), ('4h', 100)) as series(interval, bars),
+                 generate_series(1, series.bars) as bar;
+        create index market_candles_venue_interval_time_idx
+          on pg_temp.market_candles (venue, interval, time);
+        analyze pg_temp.market_candles;
+        analyze pg_temp.symbol_directory;`);
+      const db: DbQueryExecutor = {
+        query: ((sql: string, values: unknown[]) =>
+          client.query(sql.replaceAll('public.', 'pg_temp.'), values)) as DbQueryExecutor['query'],
+      };
+      const symbols = Array.from({ length: 114 }, (_, index) => `S${index + 1}`);
+      assert.ok(isCandleReadBounded(await explainTerminalQuoteRows(db, symbols, ['4h'])));
+      await client.query('set enable_indexscan = off; set enable_bitmapscan = off');
+      assert.ok(!isCandleReadBounded(await explainTerminalQuoteRows(db, symbols, ['4h'])));
     } finally {
       await client.end();
     }

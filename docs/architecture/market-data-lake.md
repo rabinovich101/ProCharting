@@ -895,10 +895,12 @@ unless `--dry-run`; `repair-quarantined` always writes. The image has only `dist
 - `repair-period-candles` (`repair-period`) refetches and re-canonicalizes the `1w`/`1M` periods
   023 touched; `repair-quarantined-candles` (`repair-quarantined`) restores a 013 key only from a
   valid provider bar at that key.
-- `repair-terminal-quotes`: deletes stored Yahoo/legacy `1m`-`1h` and `4h` session-end live-quote rows
-  (see Yahoo intraday live quotes) on confirmed US exchanges, only at an exact Alpaca calendar close
-  outside all regular sessions. A `4h` bar starts at a close only on full summer days (20:00Z), `8h` and
-  `12h` bars never do; `--symbols=` narrows it and `--apply` requires a new
+- `repair-terminal-quotes`: deletes stored Yahoo/legacy `1m`-`1h` and `4h` session-end live-quote
+  rows (see Yahoo intraday live quotes) on confirmed US exchanges, only at an exact Alpaca calendar
+  close outside all regular sessions. A `4h` bar starts at a close only on full summer days
+  (20:00Z), `8h` and `12h` bars never do; `--symbols=` and `--intervals=` narrow it. For a hundred
+  symbols and all intervals PostgreSQL can read the whole table: `--explain` plans the tool's own
+  read and fails unless an index narrows it by interval. `--apply` requires a new
   `--audit-file=PATH`. Numerics compare as `float8send` bytes; a text or numeric comparison brings
   back spurious conflict skips. Concurrent rewrites are preserved; delete triggers advance source
   revisions and queue scanner snapshot refreshes.

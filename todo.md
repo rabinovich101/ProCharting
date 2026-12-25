@@ -24905,7 +24905,12 @@ Take out the 173 flat `4h` bars at 16:00 New York that Yahoo's quote at the clos
 - [x] The built CLI against a local Postgres 17: dry run, apply, second run.
 - [x] README, architecture, verify notes with the owner's commands.
 - [x] Integrate the index and intraday changes from #841 and #842 and rerun the affected tests.
-- [ ] Merge and deploy.
+- [x] Merge and deploy. #840, live since 2026-12-24 15:32Z.
+- [x] Rehearse the owner's commands on PostgreSQL 15 with the real migrations (2026-12-25). They were not fit to run:
+  see "Before the run" below.
+- [x] `--intervals` in the tool, and new commands.
+- [x] Review of #849: plan the tool's own statement, stop on an empty list or a bad plan, keep earlier audit files.
+- [ ] Merge and deploy that.
 - [ ] The owner runs the commands in `.agents/skills/verify-procharting/features/data-quality.md`.
 
 ## Review
@@ -24914,13 +24919,36 @@ Take out the 173 flat `4h` bars at 16:00 New York that Yahoo's quote at the clos
   the closes at 21:00Z, 18:00Z and 17:00Z do not. `8h` and `12h` bars never start at a close.
 - **Tests.** market-data 715 of 715, with every database test on.
 - **CLI.** Among 1.8 million local rows it removed the two bars it should and left nine near misses. The calendar was
-  a stand-in for `fetch`. With `--symbols` the plan uses the primary key.
+  a stand-in for `fetch`.
 - **Merge verification.** All 187 tests for early closes, extended hours, stock ingestion and terminal quotes
   passed together with local PostgreSQL 17. Playwright selected `^GSPC` in the Indices tab and showed its daily
   legend with mocked quotes. The trace showed HTTP 200 for both candle requests and no console errors.
   This checks symbol selection only. Stored bars change when the owner runs the repair.
-- **Not verified.** The plan and the run time on production, where the tool reads all rows of the named symbols in
-  six intervals. The commands therefore name the symbols and belong outside US market hours.
+- **Before the run (2026-12-25).** 173 made-up bars in the counted shape on 114 symbols among 3.4 million rows, the
+  documented commands through `docker exec`, and the app's stock route over the real lake service:
+  - *The plan.* This entry said that with `--symbols` the plan uses the primary key. That was seen with two symbols on
+    a simplified query. With 114 the tool's own query read the whole table, and with `enable_seqscan=off` it read it by
+    index. With `--intervals=4h` it reads the `4h` rows only.
+  - *The symbol list* had no exchange filter. One futures symbol in it and the tool refuses to start.
+  - *The app's snapshots* (#844) were missing from the commands: a chart still got a deleted bar, marked confirmed. The
+    check #844 documented can pass while the snapshot keeps the bar; the tail state `fresh` is the sign that counts.
+  - *The new commands, run as written:* 173 planned, 173 applied. A bar each of a futures, a Toronto and an OTC symbol
+    stayed, and so did a flat `1h` and `5m` bar. Before the refresh all 114 stocks still showed the deleted bars. After it
+    two did, the two it had printed (another reader held their claim); after a second run none.
+- **Review of #849 (2026-12-25).** The documented `EXPLAIN` was a shortened copy of the query, and for the 114 stocks it
+  showed another plan: a bitmap read of the interval index, where the tool reads the primary key by stock and interval.
+  - *`--explain`* sends the statement the repair sends, with the same values. PostgreSQL's log of the dry run shows the
+    same plan. It refuses a table scan, and a read of the primary key without the interval, which has no `Seq Scan` in it.
+  - *The steps* in an interactive `bash` with a bad plan, the calendar down, a statement timeout, no database, no step 1
+    and a replaced container: each stopped, and all bars were still there. `tee` had truncated its file before the tool
+    refused a repeat, and hid the tool's exit status. After the repair every step was repeated: the audit files kept
+    their hashes. Tickers reach SQL as bound values, or quoted by `psql`.
+  - *Browser:* the app on the lake service in Chromium, AAPL `4h` with one such bar. The pointer on 255 bars found it once
+    before the repair and not at all after it, with no console error or failed request. Between steps 3 and 4 a reopened
+    chart still got the bar in its first answer, then corrected itself. The providers were stand-ins.
+  - *Tests:* market-data 730 of 730 on PostgreSQL 17 with every database test on, the tool's own on 15 as well.
+- **Not verified.** The plan and the run time on production. The steps check the plan before each run and stop a
+  statement after five minutes.
 
 # EMA 20/50/100/200 chart overlay (2026-12-24)
 
@@ -25054,6 +25082,79 @@ the rule and its clean-up script right for both.
 - **Not covered.** The evening form was seen for `^GSPC` and `^DJI`, not for the four other indices of the rule. The
   script takes the close of a stored 13:00 bar as it is: one stored in the first minutes can lack the last print
   (7431.11 at 18:01Z, 7430.93 from 18:04Z on). Production has none. The next short day is 2027-11-26.
+
+# Repair scripts commit only with `-v apply=1` (2026-12-25)
+
+## Ask
+The repair scripts in `docs/runbooks` commit with `-v apply=0` and `-v apply=false`. Only exactly `apply=1` may
+persist writes, at every stage of every script. Dry runs, the apply and the undo stay as documented. The script of
+#848 has its own owner.
+
+## Findings
+- **Cause.** The scripts test `\if :{?apply}`. In psql that asks whether the variable exists, whatever its value.
+- **Where.** 10 commit points in 8 scripts. `2026-10-19-yahoo-1wk-year-start-repair.sql` has three: pass B, and the
+  reset and the delete of pass A.
+- `\if :apply` would not do: psql also takes `true`, `on` and `yes` as true.
+
+## Checklist
+- [x] Reproduce on PostgreSQL 17 with its own psql.
+- [x] The 8 scripts: compare the value with `1` once, at the top, and test the result at all 10 commit points.
+- [x] `scripts/tests/runbook-apply-gate.test.sh`, in CI, also when only a runbook script changes.
+- [x] The same test on main's scripts, and with one commit point at a time put back.
+- [x] Output and database after a dry run and after the apply, main against this branch.
+- [x] Docs.
+- [ ] Merge (the owner reviews the PR).
+
+## Review
+- **Scripts.** Nothing else in them changed. Without `apply` the result is set to false and `apply` stays undefined, so a
+  commit point of the old form added by mistake still does not commit in a plain dry run.
+- **Test.** The scripts run as their headers say, on a local `postgres:17-alpine` with the real migrations and rows for
+  every stage. A dump of the database before and after shows whether anything stayed. 13 cases must leave it
+  equal: no `apply`, an empty one, `0`, `false`, `true`, `on`, `yes`, `01`, `1` with a space before or after, `2`,
+  `invalid` and a quoted expression. Nor may the scripts' own variable, set from outside. `1` must persist every
+  stage. About 40 s.
+- **It fails where it should.** On main's scripts 108 checks fail: the 12 values other than `1`, in each of the 9 runs. With
+  one of the three commit points of the 2026-10-19 script put back, 12 fail each time.
+- **Same as before.** For the dry run and for `apply=1`, the output and the database equal main's in all 9 runs, apart from
+  the time of the run and the column width it takes.
+- **Undo.** The SQL in the headers of the two early-close scripts restores the candles. The copies the SKYD/BFLR and the
+  reused-ticker scripts keep equal the rows from before.
+- **Not covered.** `docs/runbooks/2026-12-25-nyse-short-days-reread.sql` of #848 has the old test. `-v deep=0` still
+  selects pass B, because `deep` is tested for existence too; it commits nothing without `apply=1`.
+- No production access. No app behaviour changed, so there was no browser check.
+
+# The standalone docs smoke in a clean checkout (2026-12-25)
+
+## Ask
+The standalone launch in the verify-procharting skill failed its own DevTools checks in a clean checkout. Make that run
+and its cleanup reproducible with the smallest change to the instructions. The smoke's assertions and the application
+stay as they are.
+
+## Findings
+- **403.** Next.js sees another origin than the browser's `http://127.0.0.1:3100`, so `/api/telemetry` refuses the event.
+- **503.** With `PROCHARTS_PUBLIC_ORIGIN` set the event is accepted, but there is no collector to forward it to.
+- **A cold compile can fail the smoke as well.** The first request to `/api/telemetry` compiles it. In one run the sidebar
+  link did not open within the smoke's 5 s meanwhile; in another the compile and request took 4.4 s, and the smoke passed.
+- **Next.js rewrites all of `app/procharts/tsconfig.json`** on startup, not only the type directories, so removing those
+  additions by hand does not give the file back.
+
+## Checklist
+- [x] `SKILL.md`, Launch: one command starts the existing collector and Next.js, and a request compiles the telemetry route.
+- [x] `SKILL.md`, Cleanup: one stop for both, and the saved `tsconfig.json` put back.
+- [x] `features/documentation.md`: the smoke's precondition.
+- [x] The commands run as written in the skill, from a cold `.next-verification`.
+- [ ] Review and merge by the owner.
+
+## Review
+- **Launch.** The command calls `createObservabilityServer` with `background: false` and no archive directory, on a free
+  loopback port, so 3100 stays the only port to coordinate. The token is random for each run and passes to Next.js in its
+  environment only. Ctrl-C ends both.
+- **Runs.** As documented before: 403. With the origin only: 503. As documented now, from a cold build: telemetry 204,
+  and no console errors, exceptions, failed requests or failed responses, in both launches. A launch without the
+  request that compiles the route passed too.
+- **Cleanup.** After Ctrl-C, and after a SIGTERM to the launch command, no process was left and port 3100 was free. The
+  documented commands gave back a clean tree.
+- **Not run.** The full `docs.spec.ts` suite and the unit tests: no code they cover has changed.
 
 # Daily bars of NYSE stocks that hold only part of the day (2026-12-25)
 
