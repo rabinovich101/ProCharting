@@ -25092,6 +25092,8 @@ production without the owner.
 - [x] Docs, verify notes.
 - [x] The script commits with `apply=1` only. `scripts/tests/nyse-short-days-reread.test.sh`, in CI, tries it without
   `apply`, with nine other values and with 1.
+- [x] The script leaves alone walks that have priority already (new stocks, price repairs) and weekly and monthly walks
+  that have never run: from 1970 the health page would count a wait of 56 years.
 - [ ] The script on production (approved by the owner on 2026-12-25), on Saturday after 00:10 UTC, then the census.
 - [ ] Merge and deploy, once the census shows the days repaired. Before that the new check would read them again too.
 
@@ -25123,5 +25125,7 @@ production without the owner.
   Alpaca completes them. If it does not, their day could be taken from Yahoo, which needs a rule in the daily fetch.
 - [ ] Stocks whose history Yahoo has cut (AES, LEG, AVB; about 110 of the affected): their days get right, their weeks
   and months keep the short volume, because only Yahoo's bar starts a rebuild.
+- [ ] The count lacks at least eight stocks that have moved from the NYSE to NASDAQ since and are short on 2021-04-19 only: ACB,
+  CCEP, EVGO, HON, LCID, PANW, SOFI, XRX. The script's list lacks them too. The pass covers every exchange.
 - [ ] 31 `1h` and `4h` series of 21 stocks hold the first bar alone on one to three of the days. Their walks reach
   these days within one to ten weeks.

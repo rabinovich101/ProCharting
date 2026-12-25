@@ -12,14 +12,19 @@
 -- are listed elsewhere or nowhere today, where the daily series reaches back to 2022-03-08.
 --   1d       starts over, with priority for 12 hours. Its third step reads the five days.
 --   1w, 1M   start over at the head of the ordinary queue, so after those 12 hours. One step reads all of them.
--- It writes only data_quality_jobs, and never a job a worker holds at that moment. The audits write the bars
--- as they always do. A second run only starts the same walks again.
+-- It writes only data_quality_jobs. The audits write the bars as they always do. It leaves alone
+--   - a job a worker holds at that moment,
+--   - a walk that has priority already, because it is new or repairs a price: it reads the five days by itself.
+--     So a second run within the 12 hours does not start the daily walks again,
+--   - a weekly or monthly walk that has never run: it starts from today anyway, and the health page would count
+--     its wait from 1970.
 --
 -- Cost: about 2,200 stocks. At the 875 history steps an hour of 2026-12-25 the days are right after about 8
 -- hours (6,600 steps), the weeks and months after about 17 (4,400 more). In a local run a stock took 7
 -- requests for bars to Alpaca, as many to Yahoo and 5 for the calendar, so about 20 a minute of the 200 the key
 -- allows. The walks of other stocks wait that long. Best on a weekend: the nightly sweep and the live charts
--- need the same requests.
+-- need the same requests. A stock that stopped trading before October 2024 (TWTR, FRC, PXD) follows about ten
+-- days later: the first step finds nothing, and that ends the priority.
 --
 -- 1. Dry run (prints the counts, changes nothing). Only apply=1 commits: with any other value it is a dry run too.
 --      ssh procharts 'docker exec -i supabase-db psql -U postgres -d postgres -q' < docs/runbooks/2026-12-25-nyse-short-days-reread.sql
@@ -62,15 +67,15 @@ with restarted as (
      set cursor = null,
          attempts = 0,
          next_check_at = case when job.interval = '1d' then now() else to_timestamp(0) end,
-         priority_until = case when job.interval = '1d'
-           then greatest(coalesce(job.priority_until, now()), now() + interval '12 hours')
-           else job.priority_until end
+         priority_until = case when job.interval = '1d' then now() + interval '12 hours' end
     from short_day_stocks as stock
    where job.venue = 'stocks'
      and job.symbol = stock.symbol
      and job.interval in ('1d', '1w', '1M')
      and job.mode = 'history'
      and (job.locked_until is null or job.locked_until <= now())
+     and (job.priority_until is null or job.priority_until <= now())
+     and (job.interval = '1d' or job.checked_at is not null)
   returning job.interval
 )
 select interval, count(*) as restarted_walks, (select count(*) from short_day_stocks) as stocks

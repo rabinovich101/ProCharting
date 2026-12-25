@@ -27,19 +27,24 @@ for migration in 006_market_data_candles.sql 016_market_fetch_window_claims.sql 
   sql -c 'set client_min_messages = warning' -f "/migrations/$migration" >/dev/null
 done
 
-# KO is affected. TWTR has left the directory and is on the script's own list. A worker holds HELD's daily
-# walk. YOUNG was listed after the five days, and AAPL trades on NASDAQ.
+# KO is affected. TWTR has left the directory and is on the script's own list. A worker holds HELD's daily walk.
+# REPAIR's daily walk has priority because it repairs a price. FRESH's weekly and monthly walks have never run.
+# YOUNG was listed after the five days, and AAPL trades on NASDAQ.
 sql <<'SQL'
 insert into public.symbol_directory (symbol, exchange, source_version)
-values ('KO', 'NYSE', 'test'), ('HELD', 'NYSE', 'test'), ('YOUNG', 'NYSE', 'test'), ('AAPL', 'NASDAQ', 'test');
+select symbol, case symbol when 'AAPL' then 'NASDAQ' else 'NYSE' end, 'test'
+  from unnest(array['KO', 'HELD', 'REPAIR', 'FRESH', 'YOUNG', 'AAPL']) as symbol;
 insert into public.market_ingestion_state (venue, symbol, interval, oldest_time)
 select 'stocks', symbol, '1d', case symbol when 'YOUNG' then 1700000000000 else 1500000000000 end
-  from unnest(array['KO', 'TWTR', 'HELD', 'YOUNG', 'AAPL']) as symbol;
+  from unnest(array['KO', 'TWTR', 'HELD', 'REPAIR', 'FRESH', 'YOUNG', 'AAPL']) as symbol;
 insert into public.data_quality_jobs
-  (venue, symbol, interval, mode, cursor, checked_at, next_check_at, attempts, locked_until)
-select 'stocks', symbol, interval, mode, 1600000000000, now() - interval '2 days', now() - interval '1 day', 2,
-       case when (symbol, interval) = ('HELD', '1d') then now() + interval '1 hour' end
-  from unnest(array['KO', 'TWTR', 'HELD', 'YOUNG', 'AAPL']) as symbol
+  (venue, symbol, interval, mode, cursor, checked_at, next_check_at, attempts, locked_until, priority_until)
+select 'stocks', symbol, interval, mode, 1600000000000,
+       case when symbol = 'FRESH' and interval in ('1w', '1M') then null else now() - interval '2 days' end,
+       now() - interval '1 day', 2,
+       case when (symbol, interval) = ('HELD', '1d') then now() + interval '1 hour' end,
+       case when (symbol, interval) = ('REPAIR', '1d') then now() + interval '1 day' end
+  from unnest(array['KO', 'TWTR', 'HELD', 'REPAIR', 'FRESH', 'YOUNG', 'AAPL']) as symbol
  cross join unnest(array['1h', '1d', '1w', '1M']) as interval
  cross join unnest(array['tail', 'history']) as mode;
 create table public.jobs_before as table public.data_quality_jobs;
@@ -78,8 +83,8 @@ done
 
 output="$(run_script -v apply=1)"
 expect 'last line with apply=1' 'Applied.' "$(tail -n 1 <<<"$output")"
-restarted='HELD 1M history, HELD 1w history, KO 1M history, KO 1d history, KO 1w history, '
-restarted+='TWTR 1M history, TWTR 1d history, TWTR 1w history'
+restarted='FRESH 1d history, HELD 1M history, HELD 1w history, KO 1M history, KO 1d history, KO 1w history, '
+restarted+='REPAIR 1M history, REPAIR 1w history, TWTR 1M history, TWTR 1d history, TWTR 1w history'
 expect 'jobs changed by apply=1' "$restarted" "$(changed_jobs)"
 expect 'state of the restarted walks' t "$(sql -c "
   select bool_and(job.cursor is null and job.attempts = 0 and case job.interval
