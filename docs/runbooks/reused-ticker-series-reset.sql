@@ -42,6 +42,12 @@
 --      curl -s 'https://tradingvoo.com/api/stocks?symbol=SUPN&interval=1d&limit=1000' | grep -o '\[1793021400000[^]]*\]'
 --    SUPN 2026-10-26 reads 34.47, 34.65, 33.99, 34.56 (it read 40.72, 40.87, 39.575, 40.77 before).
 \set ON_ERROR_STOP on
+-- Only `-v apply=1` commits. `:{?apply}` alone is true for any value, `apply=0` included.
+\if :{?apply}
+  select :'apply' = '1' as is_apply_confirmed \gset
+\else
+  \set is_apply_confirmed false
+\endif
 \if :{?symbol}
 \else
   \echo 'Pass the ticker: -v symbol=SUPN'
@@ -149,7 +155,7 @@ select 'audit jobs held by a worker, rerun later' as step, count(*) as jobs
    and job.locked_until > now();
 -- restart:end
 
-\if :{?apply}
+\if :is_apply_confirmed
 commit;
 \else
 rollback;

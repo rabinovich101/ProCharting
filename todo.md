@@ -25054,3 +25054,43 @@ the rule and its clean-up script right for both.
 - **Not covered.** The evening form was seen for `^GSPC` and `^DJI`, not for the four other indices of the rule. The
   script takes the close of a stored 13:00 bar as it is: one stored in the first minutes can lack the last print
   (7431.11 at 18:01Z, 7430.93 from 18:04Z on). Production has none. The next short day is 2027-11-26.
+
+# Repair scripts commit only with `-v apply=1` (2026-12-25)
+
+## Ask
+The repair scripts in `docs/runbooks` commit with `-v apply=0` and `-v apply=false`. Only exactly `apply=1` may
+persist writes, at every stage of every script. Dry runs, the apply and the undo stay as documented. The script of
+#848 has its own owner.
+
+## Findings
+- **Cause.** The scripts test `\if :{?apply}`. In psql that asks whether the variable exists, whatever its value.
+- **Where.** 10 commit points in 8 scripts. `2026-10-19-yahoo-1wk-year-start-repair.sql` has three: pass B, and the
+  reset and the delete of pass A.
+- `\if :apply` would not do: psql also takes `true`, `on` and `yes` as true.
+
+## Checklist
+- [x] Reproduce on PostgreSQL 17 with its own psql.
+- [x] The 8 scripts: compare the value with `1` once, at the top, and test the result at all 10 commit points.
+- [x] `scripts/tests/runbook-apply-gate.test.sh`, in CI, also when only a runbook script changes.
+- [x] The same test on main's scripts, and with one commit point at a time put back.
+- [x] Output and database after a dry run and after the apply, main against this branch.
+- [x] Docs.
+- [ ] Merge (the owner reviews the PR).
+
+## Review
+- **Scripts.** Nothing else in them changed. Without `apply` the result is set to false and `apply` stays undefined, so a
+  commit point of the old form added by mistake still does not commit in a plain dry run.
+- **Test.** The scripts run as their headers say, on a local `postgres:17-alpine` with the real migrations and rows for
+  every stage. A dump of the database before and after shows whether anything stayed. 13 cases must leave it
+  equal: no `apply`, an empty one, `0`, `false`, `true`, `on`, `yes`, `01`, `1` with a space before or after, `2`,
+  `invalid` and a quoted expression. Nor may the scripts' own variable, set from outside. `1` must persist every
+  stage. About 40 s.
+- **It fails where it should.** On main's scripts 108 checks fail: the 12 values other than `1`, in each of the 9 runs. With
+  one of the three commit points of the 2026-10-19 script put back, 12 fail each time.
+- **Same as before.** For the dry run and for `apply=1`, the output and the database equal main's in all 9 runs, apart from
+  the time of the run and the column width it takes.
+- **Undo.** The SQL in the headers of the two early-close scripts restores the candles. The copies the SKYD/BFLR and the
+  reused-ticker scripts keep equal the rows from before.
+- **Not covered.** `docs/runbooks/2026-12-25-nyse-short-days-reread.sql` of #848 has the old test. `-v deep=0` still
+  selects pass B, because `deep` is tested for existence too; it commits nothing without `apply=1`.
+- No production access. No app behaviour changed, so there was no browser check.

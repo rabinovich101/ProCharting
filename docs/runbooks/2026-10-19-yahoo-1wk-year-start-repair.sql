@@ -91,6 +91,12 @@
 -- Re-run docs/runbooks/yahoo-1wk-year-start-census.sql after pass B's windows have run, and again
 -- when the cycles finish.
 \set ON_ERROR_STOP on
+-- Only `-v apply=1` commits. `:{?apply}` alone is true for any value, `apply=0` included.
+\if :{?apply}
+  select :'apply' = '1' as is_apply_confirmed \gset
+\else
+  \set is_apply_confirmed false
+\endif
 set lock_timeout = '3s';
 
 \if :{?deep}
@@ -145,7 +151,7 @@ select 'waiting for pass A' as step, count(*) as rows
      or job.status = 'unavailable'
      or coalesce(job.result->'details'->>'reason', '') in ('concurrent-change', 'audit_failed'));
 -- deep:end
-\if :{?apply}
+\if :is_apply_confirmed
 commit;
 \else
 rollback;
@@ -176,7 +182,7 @@ with affected as (
 )
 select venue, symbol, row_number() over (order by venue, symbol) as n from affected;
 analyze yahoo_1wk_reset;
-\if :{?apply}
+\if :is_apply_confirmed
 set statement_timeout = '30min';
 do $$
 declare
@@ -234,7 +240,7 @@ with deleted as (
   returning candle.venue
 )
 select 'delete' as step, venue, count(*) as rows from deleted group by 1, 2 order by 2;
-\if :{?apply}
+\if :is_apply_confirmed
 commit;
 \else
 rollback;
