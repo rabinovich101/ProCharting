@@ -2846,6 +2846,13 @@ test(
             close: split.close / 2,
             volume: split.volume * 2,
           });
+          // Its week finds a short day first: a month would only ask for the same days again.
+          const around = ['2022-02-28', '2022-04-01'].map((date) => sip(dailyBar(date, 60, 60)));
+          await seed('MONTH', weekOf(days), [...days, ...around]);
+          const march = { ...weekOf(days), time: Date.parse('2022-03-01T05:00:00Z'), close: 58.54 };
+          await upsertCandlesDetailed(db, 'stocks', 'MONTH', '1M', [
+            { ...march, volume: march.volume * 2 },
+          ]);
 
           const storedDays = async (symbol: string) =>
             (

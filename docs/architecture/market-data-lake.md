@@ -312,6 +312,47 @@ or through one of its unchecked branches therefore stayed until the lake consist
 sending each SIP daily row that sticks out of its settled week or month back through the audit
 (see below).
 
+## Days Alpaca completed later
+
+Alpaca corrects old bars without notice, and the lake sees it only when a walk comes back. Five sessions
+showed it: 2021-04-19, 2021-10-25, 2022-01-24, 2022-01-26 and 2022-03-08.
+
+- **What was wrong.** Alpaca lacked most trades of the stocks listed on the NYSE. Nasdaq, NYSE Arca, NYSE
+  American and Cboe listings were whole. On three of the days the `1Day` bar held little more than the opening
+  and closing prints: BA 69,503 shares on 2021-04-19, KO on 2022-03-08 the closing print alone, 58.66 as open,
+  high, low and close of a day that opened at 61.45. On 2022-01-24 it held about a third of the trading, two
+  days later about two thirds.
+- **How much, measured on 2026-12-25** against Yahoo's volume times price, which matches Alpaca's on other days:
+  7,396 stored bars of 1,988 stocks (1,831, 1,759, 1,506, 360 and 1,940 by day), and 269 more of 107 stocks
+  Yahoo no longer covers, judged by the days around. High or low was off by over 0.5% in 5,448 bars and by over
+  2% in 1,549, the open by over 2% in 153 (125 of them on 2022-03-08), the close by over 1% in 30. In 266
+  random and large stocks, 138 of them on the NYSE, no other session since 2020-07-27 has the fault, and before
+  that date every bar is Yahoo's.
+- **When Alpaca completed them.** The walks date it, because a week or month is rebuilt from the days Alpaca
+  serves at that moment. Weeks built until 2026-11-24 had the short days. By 2026-12-05 2021-04-19, 2022-03-08
+  and most of January 2022 were whole, the rest of January on 2026-12-24, and 2021-10-25 from 02:00 UTC on
+  that day. On the three days of prints the half-hour bars were as empty until then (LMT's hours of 2022-03-08,
+  read on 2026-11-17, are one bar), so a day could not be rebuilt from them.
+- **Why the lake kept the old bars.** An audit compares a bar with Alpaca's own, so it read `healthy` as long
+  as Alpaca was wrong. The [extreme check](#sip-daily-bad-prints-verifysipdailycandles) looks for prices Yahoo
+  does not reach, not for missing ones. After the correction a weekly walk is back in about 25 days and a
+  monthly one in 10, but a daily walk only in about three months. In between, right weeks stood beside old days.
+- **Now** the [consistency sweep](#candle-audits) compares a week's volume with its days and has the days of a
+  week that holds more read again, within a day of the weekly walk.
+- **Stored bars.** The daily walks reach the five days by themselves between the end of January and the end of
+  February 2027. `docs/runbooks/2026-12-25-nyse-short-days-reread.sql`, owner-run, puts them first and takes
+  about half a day; `docs/runbooks/nyse-short-days-census.sql` counts what is left.
+- **Not covered.**
+  - A day Alpaca has not completed. On 2022-03-08 that was so for 398 stocks when their weeks were built last
+    (2026-12-05 to 12-19), most of them bond funds and other small issues: VKQ has 2 shares, 785,000 on Yahoo.
+    The sweep picks each one up after Alpaca does.
+  - The weeks and months of a stock Yahoo has cut (AES, LEG, AVB): only Yahoo's bar starts a rebuild. Their days
+    are corrected by the daily walk, their weeks keep the short volume.
+  - Intraday bars. 31 stored `1h` and `4h` series of 21 stocks (LMT, IBM, VZ, MCD, PLTR among them) hold the first
+    bar alone on one to three of the days. Their own walks bring the rest, a window of 200 days at a time.
+  - Single days around a merger or a change of exchange, for which Alpaca has a bar with hardly any volume: 14
+    days of 5 stocks in the sample (GSK 2022-07-19 to 07-21, PGC 2025-07-30 and 07-31, VTRS, FG, NVRI).
+
 ## SIP daily price basis (`upstream/sip-basis.ts`)
 
 Alpaca restates a stock's whole SIP history for every split and spin-off it has on record, and some
@@ -1159,12 +1200,16 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
   build is open in todo.md, and the census refuses to run without a valid index.
 - **Lake consistency sweep** (`services/data-quality/src/lake-consistency.ts`): a provider-free
   comparison, daily over every stock series: `period_extreme_mismatch`, `period_close_mismatch`
-  (an adjustment-basis step or a missing last session), `duplicate_daily_session`. A period is
+  (an adjustment-basis step or a missing last session), `period_volume_mismatch`,
+  `duplicate_daily_session`. A period is
   compared only when daily history covers it from day one and has a later session. A daily
   extreme beyond its period on a SIP row (`selectSipDailyOutliers`) is audited again as a
   one-session window, so `verifySipDailyCandles` repairs a refutable bad print within one pass;
   a session the provider now serves on another price basis (close more than 1% off the stored
-  one, after a split the lake never rebased) is not written. The rest is reported only. A pass resumes after the last symbol it finished
+  one, after a split the lake never rebased) is not written. A SIP week that holds over 5% more volume
+  than its SIP days was built after Alpaca had [completed one](#days-alpaca-completed-later): its days are
+  audited again as one window, under the same rule. Of 72,494 ordinary weeks of 266 stocks one was that far
+  off, and it lacked days. The rest is reported only. A pass resumes after the last symbol it finished
   (`data_quality_leases.cursor`, migration 048) and reads a timed-out batch up to three times.
   Other repairs: audit windows or `repair-adjustments --symbols=... --intervals=1d`.
 - **Stored-basis probe** (`services/data-quality/src/stored-basis.ts`): whether a stock's stored

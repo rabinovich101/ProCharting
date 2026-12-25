@@ -582,6 +582,34 @@ at 16:00 New York (20:00Z): flat, volume 0. `repair-terminal-quotes` removes the
   and the container's `/tmp` goes with the next deploy. The symbol query then returns nothing for confirmed
   exchanges.
 
+## Days shorter than their week
+
+Alpaca completes old days without notice. Weekly walks see it in about 25 days, daily ones in about three months. The
+lake consistency pass compares the two and reads the days again.
+
+- **Run:** `lake-consistency.test.mts`, `worker-recovery.test.mts` and `candle-audit-postgres.test.mts` in
+  `services/data-quality/tests`, the last with `DATA_QUALITY_CANDLE_TEST_DATABASE_URL` on an empty
+  `candle_audit_test` in a local `postgres:17-alpine`; without it the database test is skipped.
+- **Must hold.** KO's week of 2022-03-07 (134,862,982 shares) beside stored days of 107,442,093: one pass asks for
+  its five days once, three requests, Tuesday goes from the closing print to 29,600,586 shares, and the next
+  pass closes the issue. Left alone: a quiet Tuesday whose week agrees, a week up to 5% above its days, a week or
+  a day from Yahoo, a month, and a week a split has moved before its days (that one is a close mismatch).
+- **Refused:** a session whose close is over 1% off the stored one. The price-basis check gets that session, not
+  the first of the week.
+- **The real worker, locally** (2026-12-25): production's `1d`, `1w` and `1M` rows of 13 stocks, Yahoo live, a
+  stand-in for `fetch` to Alpaca that serves the five days whole. The first pass read 26 weeks of 10 stocks again,
+  three requests each, and repaired all; the days of 2021-10-25 followed after the weekly walks. No other
+  daily row changed, and AAPL, CKX and ITUB were not asked for.
+- **`docs/runbooks/2026-12-25-nyse-short-days-reread.sql`,** on the same lake with the release live that day
+  (`efd758f6`): the dry run changes nothing, and after `apply=1` the five days of the 10 affected stocks, their weeks
+  and their months are as Alpaca serves them within 40 seconds.
+- **`docs/runbooks/nyse-short-days-census.sql`,** read-only, on production: the counts of 2026-12-25 are in its header.
+- **Production, after the deploy.** The log line `lake_consistency` has `findings.period_volume_mismatch`. If the
+  script has not run before, expect about 4,900 weeks of 1,900 stocks in the first pass, 5 seconds apart, so about
+  nine hours, and `sip_daily_reverify` with `repaired` for nearly all. The pass a day later finds what its weekly
+  walks have moved since. In the census `week_holds_more` goes to 0, and `under_half` to the level of the normal
+  days, except about 400 stocks on 2022-03-08 for as long as Alpaca serves them short.
+
 ## Nightly daily sweep and scanner freshness
 
 The `Maintain Daily Market Data` workflow is the only writer of the settled daily bar for stocks

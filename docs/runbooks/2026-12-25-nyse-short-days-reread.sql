@@ -1,0 +1,75 @@
+-- OWNER-RUN. Puts the daily, weekly and monthly history walks of NYSE stocks first, so that the lake reads
+-- five days again whose daily bars hold only part of the trading. It works on the release that is live now.
+--
+-- What happened: Alpaca lacked most trades of NYSE stocks on 2021-04-19, 2021-10-25, 2022-01-24, 2022-01-26
+-- and 2022-03-08. On three of the days its daily bars held little more than the opening and closing prints,
+-- and the lake stored what it got: 7,396 bars of 1,988 stocks. Alpaca completed the days between the end of
+-- November and 2026-12-24. The daily walks compared them last around 2026-09-30 and are back there between
+-- the end of January and the end of February. See "Days Alpaca completed later" in docs/architecture/market-data-lake.md.
+--
+-- What it does: takes the stocks the directory lists on the NYSE and the 204 below, which were affected and
+-- are listed elsewhere or nowhere today, where the daily series reaches back to 2022-03-08.
+--   1d       starts over with priority. Its third step reads the five days.
+--   1w, 1M   start over at the head of the ordinary queue, so after the days. One step reads all of them.
+-- It writes only data_quality_jobs, and never a job a worker holds at that moment. The audits write the bars
+-- as they always do. A second run only starts the same walks again.
+--
+-- Cost: about 2,200 stocks. 6,600 daily steps take 8 hours at the 875 history steps an hour of 2026-12-25,
+-- 4,400 weekly and monthly ones 5 more. In a local run a stock took 7 requests for bars to Alpaca, as many to
+-- Yahoo and 5 for the calendar, so about 20 a minute of the 200 the key allows. The walks of other stocks wait
+-- that long. Best on a weekend: the nightly sweep and the live charts need the same requests.
+--
+-- 1. Dry run (prints the counts, changes nothing):
+--      ssh procharts 'docker exec -i supabase-db psql -U postgres -d postgres -q' < docs/runbooks/2026-12-25-nyse-short-days-reread.sql
+-- 2. Apply:
+--      ssh procharts 'docker exec -i supabase-db psql -U postgres -d postgres -q -v apply=1' < docs/runbooks/2026-12-25-nyse-short-days-reread.sql
+-- 3. Progress, and the check afterwards: nyse-short-days-census.sql in this folder.
+\set ON_ERROR_STOP on
+begin;
+set local statement_timeout = '60s';
+set local lock_timeout = '3s';
+
+create temporary table short_day_stocks on commit drop as
+select listed.symbol
+  from (select symbol from public.symbol_directory where exchange = 'NYSE'
+        union
+        select regexp_split_to_table('
+    ABBNY ACA ACH ACII AEFC AES AEVA AFGB AFGC AFGD AFGE AGQI AHT AIZN ALVO AMRX APRZ AQNB ARI ATC ATCH
+    ATKR ATTO ATTOF AVB AZREF BBLNF BEPC BIOTW BIPC BIPH BKH BKR BNH BNJ BNT BODI BQ BTA BZH CABO CAE CAI
+    CAJPY CAS CBZ CCC CCO CCZ CFR CHMI CIR CLIM CMSC CNDA COE COO CORBF CPB CPSR CRY CSAN CTEX CUBB CULP
+    DASH DBRG DDS DDT DPZ DRAY DRH DSPC DTB DTG DTW DUKB DV EGHT ELME ENFY EQR ET EVNT EVRG FACT FBDC FBYD
+    FCT FFIU FLOW FMAC FRC FRCB FSLY FTAI GBNY GETY GFAIW GGM GM GPACW GPJA HAPN HBI HCXY HFBL HLT HLX
+    HOVNP HTO HYB HYLN HZO IAE IFMK IHD INT ITGR KKRS KMB KTF LCAP LCR LEG LIN LPA LUMN LVWR LXFR LXP MGR
+    MGRB MGRD MHLA MIC MN MXL MYND NBST NINE NRUC NXDR OFED OGN OPAD OUST PCI PCPC PGRW PLTR POW PXD QBTS
+    QS RAMP RAND RBOT RDIB RGS RGTI RMAX ROP SAIC SAIL SDSTW SEE SFBC SHOP SHUS SICP SITC SIX SLMBP SOFO
+    SOJC SONX SPAQ SQZB SREA SST STEM SUN TBB TBJL TRI TWO TWTR UNMA USAC USDP USX UTZ UZD UZE UZF VAL VELO
+    VHC VNCE WBS WMT YLDE ZYME
+  ', '\s+')) as listed
+  join public.market_ingestion_state as series
+    on series.venue = 'stocks' and series.symbol = listed.symbol and series.interval = '1d'
+   and series.oldest_time < 1646784000000;
+
+with restarted as (
+  update public.data_quality_jobs as job
+     set cursor = null,
+         attempts = 0,
+         next_check_at = case when job.interval = '1d' then now() else to_timestamp(0) end,
+         priority_until = case when job.interval = '1d'
+           then greatest(coalesce(job.priority_until, now()), now() + interval '12 hours')
+           else job.priority_until end
+    from short_day_stocks as stock
+   where job.venue = 'stocks'
+     and job.symbol = stock.symbol
+     and job.interval in ('1d', '1w', '1M')
+     and job.mode = 'history'
+     and (job.locked_until is null or job.locked_until <= now())
+  returning job.interval
+)
+select interval, count(*) as restarted_walks, (select count(*) from short_day_stocks) as stocks
+  from restarted group by interval order by interval;
+
+\if :{?apply}
+commit;
+\else
+rollback;
+\endif

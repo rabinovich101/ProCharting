@@ -25006,3 +25006,63 @@ Take out the 173 flat `4h` bars at 16:00 New York that Yahoo's quote at the clos
   Alpaca's days, because Yahoo lists days without a trade as well.
 - [ ] The history walk marks Alpaca's first day as a stock's verified first bar even where Yahoo's answer lists
   traded days before it. The scanner corrects itself once an older week is stored.
+
+# Daily bars of NYSE stocks that hold only part of the day (2026-12-25)
+
+## Ask
+Some daily bars of NYSE stocks hold only a small part of the day (2021-04-19, 2021-10-25, 2022-01-24, 2022-03-08).
+Count them, find the cause and why nothing repairs them, and prepare the smallest right fix. No write to
+production without the owner.
+
+## Findings
+- **7,396 bars of 1,988 stocks,** counted against Yahoo's volume, on five days: 2022-01-26 has it too, more mildly.
+  269 more of 107 stocks Yahoo no longer covers. High or low is off by over 2% in 1,549 of them. The close is
+  right but for 30.
+- **Alpaca lacked the trades.** On three of the days its bar held little more than the opening and closing prints of
+  stocks listed on the NYSE. Its half-hour bars were as empty, so a day could not be rebuilt from them.
+- **Alpaca has completed them since,** 2021-10-25 only on 2026-12-24 at 02:00 UTC. The weekly and monthly walks show
+  it: they rebuild a week from the days Alpaca serves, and the weeks they built in December hold the whole day.
+- **The lake kept the old days** because a daily walk comes back after about three months, a weekly one after 25
+  days. Nothing compared the volume of the two.
+- **My first plan was wrong.** I was going to rebuild such a day from half-hour bars in the daily fetch. That
+  Alpaca still served the short days was true on 2026-10-04 and not any more, and LMT's hours showed that the half
+  hours had been empty as well.
+- **My first count was too high.** Yahoo multiplies the volume of some stocks by a constant factor (CTVA by 6),
+  and I had taken their days for short.
+
+## Checklist
+- [x] Count over every stock series, with a normal day beside each of the five; days before 2020-07-27; weeks and months.
+- [x] What Alpaca served, dated by the walks. What Yahoo serves.
+- [x] `lake-consistency.ts`: a SIP week that holds over 5% more volume than its SIP days has its days read again
+  (`period_volume_mismatch`).
+- [x] Unit and database tests; 10 breaks of the new code, each noticed by a test.
+- [x] `docs/runbooks/2026-12-25-nyse-short-days-reread.sql` for the stored bars, tried on the live release locally.
+- [x] `docs/runbooks/nyse-short-days-census.sql`, read-only, run on production.
+- [x] Docs, verify notes.
+- [ ] Merge and deploy.
+- [ ] The owner runs the script, best on a weekend, and the census the day after.
+
+## Review
+- **Change.** The daily pass over the lake already reads every day, week and month. It now compares the volume of a
+  week with its days and sends the days of such a week through the audit that already repairs single days. One
+  request each for the calendar, Alpaca's days and Yahoo's.
+- **A normal thin day is not touched.** Of 72,494 ordinary weeks of 266 stocks the check fires on one, which lacks
+  days. What it asks for is compared with Alpaca before anything is written, and a close over 1% off is refused.
+- **Cost.** No further read of the disk: the plan on production is the same. If the owner's script has not run, the
+  first pass reads about 4,900 weeks again, 5 seconds apart, in about nine hours. The script: about 2,200
+  stocks, 13 hours of the history lane, about 20 requests a minute to Alpaca.
+- **Rows.** About 7,000 daily bars that Alpaca has completed, and the week and month of 2021-10-25 for about 1,850
+  stocks.
+- **Real worker, locally,** production's rows of 13 stocks: the pass alone repaired every short day once its week
+  had moved. No other daily row changed.
+- **Tests.** data-quality 173 unit tests and all seven database files on Postgres 17.
+- **Not verified.** Alpaca was not asked directly. The last comparison of a day of 2022-03-08 with it was on
+  2026-10-04, of the months on 2026-12-25. `market-data` is not changed, so its suite was not run in full.
+
+## Open items
+- [ ] 398 stocks, mostly bond funds, were still short at Alpaca on 2022-03-08 in December. The pass picks them up after
+  Alpaca completes them. If it does not, their day could be taken from Yahoo, which needs a rule in the daily fetch.
+- [ ] Stocks whose history Yahoo has cut (AES, LEG, AVB; about 110 of the affected): their days get right, their weeks
+  and months keep the short volume, because only Yahoo's bar starts a rebuild.
+- [ ] 31 `1h` and `4h` series of 21 stocks hold the first bar alone on one to three of the days. Their walks reach
+  these days within about two months.
