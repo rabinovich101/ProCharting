@@ -34,8 +34,9 @@ that decide which bar is canonical, the repair CLIs, and how `services/data-qual
   the venue.
 - `market_candles_quarantine` (013): originals removed by integrity enforcement, including some
   valid prints (CL=F 2020-04-20, `^IRX`) whose restoration is open in todo.md, intraday bars a
-  split left behind ([Intraday price level](#intraday-price-level-intraday-levelts)), and the bars of
-  [early closes](#yahoo-intraday-live-quotes).
+  split left behind ([Intraday price level](#intraday-price-level-intraday-levelts)), the bars of
+  [early closes](#yahoo-intraday-live-quotes), and old bars
+  [off the regular grid](#known-gaps-and-open-items) once the owner has run their script.
 - `market_fetch_windows` (certified-coverage log plus token-owned live leases),
   `market_ingestion_state` (resumable bounds; 053 adds the
   [listing inception marker](#listing-inception-marker)), `market_candle_revisions` (018) and
@@ -852,7 +853,8 @@ unless `--dry-run`; `repair-quarantined` always writes. The image has only `dist
   proven to match the continuous series. Under `stocks` only `=F` symbols are read.
 - `repair-period-candles` (`repair-period`) refetches and re-canonicalizes the `1w`/`1M` periods
   023 touched; `repair-quarantined-candles` (`repair-quarantined`) restores a 013 key only from a
-  valid provider bar at that key.
+  valid provider bar at that key. It leaves out what a clean-up script moved, whose reason ends in
+  `, source <provider>`: no provider has a bar to put back, and a run takes the oldest 1,000 rows.
 - `repair-terminal-quotes`: deletes stored Yahoo/legacy `1m`-`1h` and `4h` session-end live-quote
   rows (see Yahoo intraday live quotes) on confirmed US exchanges, only at an exact Alpaca calendar
   close outside all regular sessions. A `4h` bar starts at a close only on full summer days
@@ -1386,12 +1388,18 @@ Release steps: [deploy-and-infra.md](deploy-and-infra.md#release-sequence); host
 
 ## Known gaps and open items
 
-- The `1h` series of AAPL, FN, GWRE, LMT, PLTR and VSH hold a second set of bars: `legacy` ones on the full
-  hour between SIP's on the half hour (LMT 10,532 and VSH 8,000 on 2026-12-23), adjusted for dividends. A
-  chart draws both, so LMT closes at 288.71, 336.58 and 288.04 in turn on 2021-03-05. No audit takes them out,
-  because a provider's missing bar never deletes a stored one. The same holds for `legacy` `30m` bars from
-  outside trading hours (SMCI 605, VSH 23, LMT 14). `docs/runbooks/stock-off-grid-legacy-bars-census.sql`
-  counts them in every stock series (read-only, not yet run on production). Open in todo.md.
+- 20 series of 14 stocks hold `legacy` bars at times no provider has a bar for (all 1,081 stock series of `30m` to
+  `12h` searched on 2026-12-25). No audit takes them out, because a provider's missing bar never deletes a stored one.
+  Nothing has written such a row since 2026-08-22.
+  - `1h`, 49,575 bars on the full hour between SIP's on the half hour: AAPL, FN, GWRE, LMT, PLTR and VSH. A chart draws
+    both sets, and 42 to 45% of the newest 4,004 hourly bars the scanner reads are these. They hold one exchange's trades
+    (1.5 to 6% of SIP's volume), adjusted for dividends: LMT's are 16% low in 2020, VSH's 8% in 2022, AAPL's 1% in 2024, so
+    LMT closes at 339.13, 288.71, 336.58 and 288.04 in turn on 2021-03-05. FN, GWRE and PLTR are at the right price.
+  - `30m`, 1,436 bars (SMCI 605, AAPL 384, GOOGL 172, SPCX 150, SKHY 69, VSH 23, LMT 14, VST 12, ISRG 5, PG 2) and `4h`,
+    26 (CRDO, VST, LMT, VSH), before 09:30 or after 16:00 New York.
+  - `docs/runbooks/2026-12-25-off-grid-legacy-bars-quarantine.sql`, which the owner runs, moves the 49,883 that SIP covers
+    to `market_candles_quarantine`. The other 1,154, all `30m`, stand on days that hold only old bars and become ready
+    as the history walks pass them. Open in todo.md.
 - data-quality's own `db.connect()` checkouts have no `'error'` listener while they are held:
   the `persistAuditedCandles` transaction (`candle-audit.ts`) and the advisory-lock session in
   `syncGitHubIssues` (`github-issues.ts`). A session terminated while one is held exits data-quality the way market-data

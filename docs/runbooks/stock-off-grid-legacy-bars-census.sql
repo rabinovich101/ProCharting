@@ -8,6 +8,10 @@
 -- read by primary key, five series a statement; part 1 prints the plan of that statement. On 2026-12-23
 -- a count over 191 whole `30m` series took 60 s.
 --
+-- On 2026-12-25 its statement was run for the 20 series that hold such bars, not for all 1,081: an index-only read of
+-- market_candles_venue_interval_time_idx found them by their times first, in two and a half minutes.
+-- 2026-12-25-off-grid-legacy-bars-quarantine.sql takes the bars out.
+--
 -- The regular grid, as `aggregateSessionBoundCandles` in services/market-data/src/upstream/stocks.ts keys
 -- it: `30m` and `1h` count from 09:30 New York, `4h` to `12h` from midnight UTC, and a bar must share
 -- time with 09:30 to 16:00 on a weekday. Bars after an early close count as on the grid: they belong to
