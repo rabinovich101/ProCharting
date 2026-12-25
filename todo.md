@@ -25190,7 +25190,7 @@ owner's merge review. Coordinate with #848. No change on production.
   each noticed.
 - [x] A local walk of 18 stocks and a run of the real worker, on production's rows. The chart.
 - [x] Independent review: three reviewers, a skeptic for each. What it found is fixed or listed below.
-- [x] Docs, runbook, verify notes. #848 merges with this in both orders without a conflict in the code.
+- [x] Docs, runbook, verify notes, index. #848 merges with this in both orders without a conflict in the code.
 - [ ] Merge, deploy, read production.
 
 ## Review
@@ -25198,7 +25198,8 @@ owner's merge review. Coordinate with #848. No change on production.
   repaired by the rules that are live. A bar on another price holds the walk as before.
 - **18 stocks, main and the fix on the same rows,** Yahoo live, the stand-in answering by the end of the range as Alpaca was
   seen to. The two end apart in 2,546 bars, FLD's 525 days and the 2,021 weeks. All were wrong before. FLD, KNDI, SGLY, NUWE
-  and IPDN equal TradingView in the weeks compared; for CRIS TradingView has one more reverse split, and the shape is the same.
+  and IPDN equal TradingView in the one day or week compared of each. CRIS equals Yahoo only: TradingView's week of 2015-06-08
+  is 24,000 times ours in all four prices.
 - **The real worker,** started from production's job state with ten failed attempts: all 2,546 bars right within five
   minutes, none on main.
 - **Chart (Playwright and DevTools).** FLD on `1D` fell to 10 dollars from mid-2022 to August 2024 and runs through at about 240
@@ -25209,9 +25210,12 @@ owner's merge review. Coordinate with #848. No change on production.
   step for two or three steps. The runbook has the statement that puts them first.
 
 ## Open items
-- [ ] LAB: 428 days and 89 weeks on a 35th of their price hold its walks, because Alpaca serves LAB from 2022-04-06 on in a
-  range up to today. A range that ends at the blocked day may bring Alpaca's own row on today's price. A later split of a
-  stock with a kept bar ends the same way.
+- [ ] LAB: 428 days and 89 weeks on a 35th of their price hold its walks. In a range that ends in June 2022 Alpaca serves
+  LAB from 2022-04-06 on. One that ends at the blocked day may bring Alpaca's own row on today's price. A later split
+  of a stock with a kept bar ends the same way.
+- [ ] The consistency sweep's second look at one session (`reverifySipDaily`) logs nothing when it ends at a kept bar. Its
+  own issue stays open. Left alone because #848 changes that function.
+- [ ] Alpaca can be up to 9% off Yahoo and still counts as confirmed, so nothing reports IP's 299 days (5.6% low).
 - [ ] 31 of the 77 walks also had an incomplete last answer, 17 of them for eight or more attempts. Most took 10 to 13
   seconds, so the 12-second budget of a week's rebuild may be the cause. Not proven.
 - [ ] Ten stocks traded on Yahoo in the week of 2026-12-21 while the lake holds flat Alpaca days without volume, most of

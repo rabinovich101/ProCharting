@@ -309,6 +309,7 @@ was incomplete, and the next complete one settles it.
 A walk that goes on takes one window per round of the queue, about four days, unless it has priority. The `1w`
 walks of CRIS, KNDI, SGLY, NUWE and IPDN need two or three until their weeks before March 2016 are right. The
 statement for LMT and VSH below brings them through within the hour, with these symbols and `interval = '1w'`.
+FLD's `1d` walk has priority until 2026-12-27 11:02Z; if the release comes later, put it first the same way.
 Owner only, once this release is live on data-quality.
 
 **Intraday walks.** The same query with `interval in ('30m', '8h', '12h')`. On 2026-12-23, 629 of these 631
