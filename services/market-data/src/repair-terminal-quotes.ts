@@ -34,9 +34,20 @@ type TerminalQuoteSnapshot = Omit<
   volume: string;
 };
 
+/** The fields of an EXPLAIN (FORMAT JSON) node that the plan check reads. */
+interface QueryPlanNode {
+  'Node Type': string;
+  'Relation Name'?: string;
+  'Index Name'?: string;
+  'Index Cond'?: string;
+  Plans?: QueryPlanNode[];
+}
+
 interface TerminalRepairOptions {
   apply: boolean;
+  explain: boolean;
   symbols: string[] | null;
+  intervals: string[];
   auditFile: string | undefined;
 }
 
@@ -51,7 +62,9 @@ type RepairAudit = (event: Record<string, unknown>) => Promise<void>;
 
 export const parseTerminalRepairArgs = (argv: readonly string[]): TerminalRepairOptions => {
   let apply = false;
+  let explain = false;
   let symbols: string[] | null = null;
+  let intervals = REPAIR_INTERVALS;
   let auditFile: string | undefined;
   const seen = new Set<string>();
   for (const arg of argv) {
@@ -60,16 +73,25 @@ export const parseTerminalRepairArgs = (argv: readonly string[]): TerminalRepair
     seen.add(name);
     const value = valueParts.join('=');
     if (name === '--apply' && valueParts.length === 0) apply = true;
+    else if (name === '--explain' && valueParts.length === 0) explain = true;
     else if (name === '--symbols' && value.length > 0) {
       symbols = [...new Set(value.split(',').map((symbol) => symbol.trim().toUpperCase()))];
       if (symbols.some((symbol) => !/^[A-Z0-9][A-Z0-9.-]*$/.test(symbol))) {
         throw new Error('--symbols requires comma-separated US ticker symbols.');
       }
+    } else if (name === '--intervals' && value.length > 0) {
+      intervals = [...new Set(value.split(',').map((interval) => interval.trim()))];
+      if (!intervals.every((interval) => REPAIR_INTERVALS.includes(interval))) {
+        throw new Error(
+          `--intervals accepts comma-separated values of ${REPAIR_INTERVALS.join(', ')}.`,
+        );
+      }
     } else if (name === '--audit-file' && value.length > 0) auditFile = value;
     else throw new Error(`Unknown or malformed option: ${arg}.`);
   }
   if (apply && !auditFile) throw new Error('--apply requires --audit-file=PATH.');
-  return { apply, symbols, auditFile };
+  if (explain && auditFile) throw new Error('--explain takes no --apply and no --audit-file.');
+  return { apply, explain, symbols, intervals, auditFile };
 };
 
 export const getTerminalRepairHeaders = (
@@ -118,12 +140,7 @@ export const planTerminalQuoteRepair = (
   );
 };
 
-export const selectTerminalQuoteRows = async (
-  db: DbQueryExecutor,
-  symbols: readonly string[] | null,
-): Promise<TerminalQuoteRow[]> => {
-  const result = await db.query<TerminalQuoteSnapshot>(
-    `select candle.venue, candle.symbol, candle.interval, candle.time,
+const SELECT_ROWS_SQL = `select candle.venue, candle.symbol, candle.interval, candle.time,
             encode(float8send(candle.open), 'hex') as open,
             encode(float8send(candle.high), 'hex') as high,
             encode(float8send(candle.low), 'hex') as low,
@@ -139,9 +156,18 @@ export const selectTerminalQuoteRows = async (
         and candle.open = candle.low and candle.open = candle.close
         and upper(btrim(directory.exchange)) = any($2::text[])
         and ($3::text[] is null or candle.symbol = any($3::text[]))
-      order by candle.time, candle.symbol, candle.interval`,
-    [REPAIR_INTERVALS, US_EXCHANGES, symbols],
-  );
+      order by candle.time, candle.symbol, candle.interval`;
+
+export const selectTerminalQuoteRows = async (
+  db: DbQueryExecutor,
+  symbols: readonly string[] | null,
+  intervals: readonly string[] = REPAIR_INTERVALS,
+): Promise<TerminalQuoteRow[]> => {
+  const result = await db.query<TerminalQuoteSnapshot>(SELECT_ROWS_SQL, [
+    intervals,
+    US_EXCHANGES,
+    symbols,
+  ]);
   // extra_float_digits=0 truncates float8 text before pg can parse it. Decode the
   // stored bits so the audit and exact DELETE guard retain the original tuple.
   return result.rows.map((row) => ({
@@ -152,6 +178,56 @@ export const selectTerminalQuoteRows = async (
     close: Buffer.from(row.close, 'hex').readDoubleBE(),
     volume: Buffer.from(row.volume, 'hex').readDoubleBE(),
   }));
+};
+
+/** Plans the statement `selectTerminalQuoteRows` sends, with the same values, and reads no row. */
+export const explainTerminalQuoteRows = async (
+  db: DbQueryExecutor,
+  symbols: readonly string[] | null,
+  intervals: readonly string[] = REPAIR_INTERVALS,
+): Promise<QueryPlanNode> => {
+  const result = await db.query<{ 'QUERY PLAN': { Plan: QueryPlanNode }[] }>(
+    `explain (format json) ${SELECT_ROWS_SQL}`,
+    [intervals, US_EXCHANGES, symbols],
+  );
+  return result.rows[0]['QUERY PLAN'][0].Plan;
+};
+
+const listPlanNodes = (node: QueryPlanNode): QueryPlanNode[] => [
+  node,
+  ...(node.Plans ?? []).flatMap(listPlanNodes),
+];
+
+const describeScans = (plan: QueryPlanNode): string[] =>
+  listPlanNodes(plan)
+    .filter((node) => node['Relation Name'] ?? node['Index Name'])
+    .map((node) =>
+      [node['Node Type'], node['Relation Name'], node['Index Name'], node['Index Cond']]
+        .filter(Boolean)
+        .join(' | '),
+    );
+
+/**
+ * Whether an index narrows every read of the candles by interval. Any other plan reads the whole
+ * table: in one scan, or stock by stock through the primary key. That key leads with the symbol,
+ * so there the condition has to name it as well.
+ */
+export const isCandleReadBounded = (plan: QueryPlanNode): boolean => {
+  const reads = listPlanNodes(plan).filter((node) => node['Relation Name'] === 'market_candles');
+  return (
+    reads.length > 0 &&
+    reads.every((read) => {
+      const indexReads = listPlanNodes(read).filter((node) => node['Index Name'] !== undefined);
+      return (
+        indexReads.length > 0 &&
+        indexReads.every(
+          ({ 'Index Name': index, 'Index Cond': condition = '' }) =>
+            /\binterval\b/.test(condition) &&
+            (index === 'market_candles_venue_interval_time_idx' || /\bsymbol\b/.test(condition)),
+        )
+      );
+    })
+  );
 };
 
 /** One atomic DELETE compares every stored field; a concurrent replacement survives. */
@@ -271,7 +347,15 @@ const main = async (): Promise<void> => {
   const db = createDb(config.databaseUrl, 1);
   logIdleClientErrors(db);
   try {
-    const rows = await selectTerminalQuoteRows(db, options.symbols);
+    if (options.explain) {
+      const plan = await explainTerminalQuoteRows(db, options.symbols, options.intervals);
+      const isBounded = isCandleReadBounded(plan);
+      await audit({ type: 'explained', isBounded, scans: describeScans(plan) });
+      if (!isBounded)
+        throw new Error('This plan can read the whole candle table. Nothing was read.');
+      return;
+    }
+    const rows = await selectTerminalQuoteRows(db, options.symbols, options.intervals);
     const sessions =
       rows.length > 0
         ? await fetchAlpacaCalendar(
@@ -281,7 +365,12 @@ const main = async (): Promise<void> => {
             headers,
           )
         : [];
-    await audit({ type: 'started', apply: options.apply, symbols: options.symbols });
+    await audit({
+      type: 'started',
+      apply: options.apply,
+      symbols: options.symbols,
+      intervals: options.intervals,
+    });
     const summary = await repairTerminalQuotes(
       rows,
       sessions,

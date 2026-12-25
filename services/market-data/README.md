@@ -396,15 +396,18 @@ never do and are not read. A bar at an early close that has a range or a volume 
 `docs/runbooks/2026-12-23-early-close-bars-quarantine.sql` takes those out on short days, and the `4h` to `12h`
 bars that hold nothing but the row at the close.
 
-`DATABASE_URL` and the existing Alpaca credential pair are required. Run a dry-run first.
-`--symbols` is optional, but without it the command reads every stock's rows of all six intervals; on
-production name the symbols and run it outside US market hours. Every audit path must be new:
+`DATABASE_URL` and the existing Alpaca credential pair are required. `--symbols` and `--intervals` are optional.
+On production name both and run it outside US market hours: for a hundred symbols and all six intervals PostgreSQL
+can read the whole candle table. `--explain` plans the statement that reads the candidates, with the same symbols
+and intervals, and reads no row. It exits nonzero unless an index narrows the read by interval. Run it first, then
+a dry-run. Every audit path must be new:
 
 ```sh
+pnpm --filter @procharting/market-data repair-terminal-quotes --symbols=AAPL --intervals=4h --explain
 pnpm --filter @procharting/market-data repair-terminal-quotes \
-  --symbols=AAPL --audit-file=/durable/repairs/terminal-preview.jsonl
+  --symbols=AAPL --intervals=4h --audit-file=/durable/repairs/terminal-preview.jsonl
 pnpm --filter @procharting/market-data repair-terminal-quotes \
-  --symbols=AAPL --apply --audit-file=/durable/repairs/terminal-applied.jsonl
+  --symbols=AAPL --intervals=4h --apply --audit-file=/durable/repairs/terminal-applied.jsonl
 ```
 
 In the runtime container, use `node dist/services/market-data/src/repair-terminal-quotes.js`
@@ -422,6 +425,9 @@ The final record reports checked, planned, applied, and conflict counts. Configu
 calendar, audit, or database errors exit nonzero, as do concurrent-write conflicts.
 Completed batches remain committed if a later batch fails; rerun with a new audit path
 to inspect remaining rows. Repeating the repair does not delete already-removed rows.
+
+Charts and alerts can still get the deleted bars from the app's snapshots until those are refreshed:
+[stock route](../../docs/architecture/chart-data-loading.md#stock-current-tail-route-apistocks).
 
 ### Repair duplicate daily sessions
 
