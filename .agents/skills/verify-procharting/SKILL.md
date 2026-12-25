@@ -71,16 +71,65 @@ not proof of login. Use `email-auth.spec.ts` for email-form behavior. Market-dat
 account-storage, and service mocks differ by spec; the harness does not intercept all
 external traffic globally. Mocked results do not verify live providers or account sync.
 
-**Standalone documentation smoke:** after the suite has stopped, start this command in
-an owned foreground terminal/process session. Keep that session handle for teardown:
+**Standalone documentation smoke:** after the suite has stopped, save the app's TypeScript
+config, which Next.js rewrites on startup:
 
 ```sh
-rtk proxy env NEXT_DIST_DIR=.next-verification NEXT_TELEMETRY_DISABLED=1 SUPABASE_URL= SUPABASE_SERVICE_ROLE_KEY= NEXT_PUBLIC_SUPABASE_URL= NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY= NEXT_PUBLIC_SUPABASE_ANON_KEY= pnpm --dir app/procharts exec next dev --hostname 127.0.0.1 --port 3100
+rtk proxy mkdir -p .cache/verification
+rtk proxy cp app/procharts/tsconfig.json .cache/verification/tsconfig.before.json
 ```
 
-Wait for Next.js to report `Ready`, then run Doctor. The standalone smoke needs no
-account, seed data, backend services, or `.env` changes. Next.js can load existing app
-environment files; prefer a clean worktree without personal env files for this run.
+Then start this command in an owned foreground terminal/process session. Keep that session
+handle for teardown:
+
+```sh
+rtk proxy env NEXT_DIST_DIR=.next-verification NEXT_TELEMETRY_DISABLED=1 PROCHARTS_PUBLIC_ORIGIN=http://127.0.0.1:3100 SUPABASE_URL= SUPABASE_SERVICE_ROLE_KEY= NEXT_PUBLIC_SUPABASE_URL= NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY= NEXT_PUBLIC_SUPABASE_ANON_KEY= node --input-type=module -e '
+import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { once } from "node:events";
+import { createObservabilityServer } from "./services/observability/src/server.mjs";
+
+const token = randomBytes(32).toString("hex");
+const collector = createObservabilityServer({ token, background: false });
+collector.listen(0, "127.0.0.1");
+await once(collector, "listening");
+const next = spawn(
+  process.execPath,
+  ["node_modules/next/dist/bin/next", "dev", "--hostname", "127.0.0.1", "--port", "3100"],
+  {
+    cwd: "app/procharts",
+    stdio: "inherit",
+    env: {
+      ...process.env,
+      OBSERVABILITY_URL: `http://127.0.0.1:${collector.address().port}`,
+      OBSERVABILITY_TOKEN: token,
+    },
+  },
+);
+for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => next.kill(signal));
+next.on("exit", (code) => {
+  process.exitCode = code ?? 0;
+  collector.close();
+  collector.closeAllConnections();
+});
+'
+```
+
+It runs the existing observability collector next to Next.js, because `/api/telemetry`
+answers 403 without the public origin and 503 without a collector. The collector listens on
+a free loopback port and keeps events in memory only. Its token is random for each run and
+is never printed or written to disk.
+
+Wait for Next.js to report `Ready`, then compile the telemetry route from another terminal.
+Its first compilation can outlast the smoke's five-second navigation limit. Expect 405:
+
+```sh
+rtk proxy curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3100/api/telemetry
+```
+
+Then run Doctor. The standalone smoke needs no account, seed data, other backend services,
+or `.env` changes. Next.js can load existing app environment files; prefer a clean worktree
+without personal env files for this run.
 
 ## Doctor
 
@@ -139,7 +188,8 @@ may go in `docs/verification/`; do not commit tokens, credentials, or browser tr
 
 The Playwright runner stops the server and browsers it owns. For a standalone run, stop
 the foreground server with Ctrl-C using its saved terminal session, including after failure.
-Confirm port 3100 is no longer listening. Never kill by process name or stop an unrelated listener.
+The collector stops with it. Confirm the command has exited and port 3100 is no longer
+listening. Never kill by process name or stop an unrelated listener.
 
 After inspecting evidence, remove the smoke's two screenshots:
 
@@ -153,8 +203,13 @@ textual proof and review, then remove task-created screenshots, trace archives, 
 and test output. Delete `.next-verification`, `.next-verification-build`, `.next-e2e`,
 `public/_pagefind`, and `test-results` only if this run created them, after their processes
 stop. Record the original `app/procharts/tsconfig.json` before launch; remove only the
-generated Next.js type-directory additions introduced by this run. Preserve pre-existing
-config edits, evidence, and user files.
+generated Next.js changes introduced by this run. Preserve pre-existing config edits,
+evidence, and user files. After a standalone run in which nobody else edited that file:
+
+```sh
+rtk proxy mv .cache/verification/tsconfig.before.json app/procharts/tsconfig.json
+rtk proxy rm -r app/procharts/.next-verification
+```
 
 ## Helpers
 

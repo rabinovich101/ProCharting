@@ -23,7 +23,8 @@ and choose a readable theme on desktop or a narrow screen.
 
 Preconditions: follow Launch, including the production build and Pagefind index before
 the full suite. It supplies a local test account and mocks the Backtester universe.
-The standalone smoke uses signed-out documentation without a backend or search index.
+The standalone smoke uses signed-out documentation without a search index. Its launch command
+also runs an in-memory telemetry collector; no other backend is needed.
 
 - **All mapped navigation/search/mobile paths:** run
   `rtk pnpm --dir app/procharts exec playwright test tests/e2e/docs.spec.ts --trace on`.
