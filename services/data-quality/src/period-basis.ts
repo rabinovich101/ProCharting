@@ -60,7 +60,7 @@ const foldDays = (
 };
 
 /** Whether two bars of one period open and close on the same price basis. */
-const isSamePriceBar = (left: Candle, right: Candle): boolean =>
+export const isSamePriceBar = (left: Candle, right: Candle): boolean =>
   isSamePriceBasis(left.open, right.open) && isSamePriceBasis(left.close, right.close);
 
 /**
