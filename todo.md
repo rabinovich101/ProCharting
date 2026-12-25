@@ -24875,8 +24875,8 @@ days stay as they are.
 - [x] Tests on Yahoo's real charts of both indices and the dollar index; three fail on the code before.
 - [x] `docs/runbooks/2026-12-24-early-close-index-hour-rekey.sql` for the stored bars, tried on a local Postgres.
 - [x] Two local lakes, the chart, docs, runbook, README, verify notes.
-- [ ] `EXPLAIN` and dry run of the script on production, outside US market hours.
-- [ ] Merge and deploy, then the owner runs the script.
+- [x] (Done with the new version of the script: the last entry.) `EXPLAIN` and dry run of the script on production, outside US market hours.
+- [x] Merge and deploy. (The script: the last entry.)
 
 ## Review
 - **Code.** One function in the Yahoo adapter, after the live-quote rule. It covers `^GSPC`, `^DJI`, `^IXIC`, `^NDX`, `^RUT` and
@@ -25006,6 +25006,54 @@ Take out the 173 flat `4h` bars at 16:00 New York that Yahoo's quote at the clos
   Alpaca's days, because Yahoo lists days without a trade as well.
 - [ ] The history walk marks Alpaca's first day as a stock's verified first bar even where Yahoo's answer lists
   traded days before it. The scanner corrects itself once an older week is stored.
+
+# The last hour of an index's short day, on the evening itself (2026-12-25)
+
+## Ask
+The rule for the hourly end of an index's short day (the entry of 2026-12-24) was made for Yahoo's chart as it is from
+the next morning on. On the evening of 2026-12-24 the chart looked different, and a false 13:00 bar was stored. Make
+the rule and its clean-up script right for both.
+
+## Findings
+- **Yahoo's hourly chart has two forms.** On the evening it has a row at 12:30 and one at 13:00 with the index's last
+  prints after the close. By the next morning 12:30 is empty and 13:00 holds both. `^GSPC` changed between 02:26Z and
+  02:56Z, to the same prices and both volumes added: 219,344,292 + 195,080,711 = 414,425,003.
+- **The rule left a chart with a 12:30 bar alone,** so on the evening both rows were stored. The next morning's read
+  corrected the 12:30 bar and left the 13:00 one.
+- **Production had it.** `^DJI` on 2026-12-24, stored at 21:10Z: 12:30 closing at 50536.18 and 13:00 at 50539.15. The two
+  together are Yahoo's row of today, and TradingView's bar (`DJ:DJI`, 50532.05, 50540.97, 50474.79, 50539.15).
+- **The script kept the wrong bar of a pair.** For `^GSPC` on 2026-11-27 that is the 12:30 bar, which closes at 7304.10.
+  TradingView's closes at 7297.49. It had not been run.
+
+## Checklist
+- [x] `upstream/stocks.ts`: the two rows become one bar (`mergeYahooEarlyCloseIndexRows`, was `rekeyYahooEarlyCloseIndexRow`).
+- [x] `docs/runbooks/2026-12-24-early-close-index-hour-rekey.sql`: the same for stored bars, with a copy of both and an undo.
+- [x] Tests on Yahoo's charts of that evening and the next morning, in place of the one that pinned the old behaviour.
+- [x] Two local lakes, the chart, the script on a local Postgres, its plan and dry run on production.
+- [x] Docs, runbook, README, verify notes.
+- [ ] Merge and deploy.
+- [ ] Then the script on production, outside US market hours, and a look at the result.
+
+## Review
+- **Code.** One function. A 13:00 row gets the time 12:30, and rows with the same time become one, as in the `4h` bars. Up
+  to `30m`, on full days, and for the dollar index, futures and stocks nothing changes.
+- **Script.** It opens with the 12:30 bar, closes with the 13:00 one and takes the range of both. If one of the two is
+  the whole half hour already, the volumes are not added. On production's 16 bars all nine new ones that Yahoo still
+  has get its prices, and the three pairs its volume. The dry run and a second run change nothing, the undo restores
+  the table.
+- **The first version took 12 s on production,** because the planner compared every hourly bar with every other. A local
+  copy is too small to show it. Now every bar is a lookup of its own: 28 for the 13:00 bars, 26 for the pairs, 265
+  pages in all, 1.3 ms with the pages in memory.
+- **Two local lakes, before and after,** on Yahoo's rows of that evening and of the next morning. Before, the lake had
+  production's two bars, and the 13:00 one stayed. After, there is one bar each time. 1,500 `1h` bars per index and
+  `4h` to `12h` are otherwise equal. The script made the old lake's 4,422 index rows equal to the new one's.
+- **Chart (Playwright).** `INDEX:^GSPC` and `INDEX:^DJI` on `1h` end with 13:00 on the old lake and with 12:30 on the new one,
+  with TradingView's prices.
+- **Tests.** market-data 726 of 727, one needs Linux; data-quality 235 of 235, database tests included. Five breaks of
+  the rule, each noticed by a test.
+- **Not covered.** The evening form was seen for `^GSPC` and `^DJI`, not for the four other indices of the rule. The
+  script takes the close of a stored 13:00 bar as it is: one stored in the first minutes can lack the last print
+  (7431.11 at 18:01Z, 7430.93 from 18:04Z on). Production has none. The next short day is 2027-11-26.
 
 # Daily bars of NYSE stocks that hold only part of the day (2026-12-25)
 

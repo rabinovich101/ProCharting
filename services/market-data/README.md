@@ -119,7 +119,7 @@ writes mark the earliest changed `stocks`/`1d` time in `market_series_revisions.
   partial final bucket is not eligible until 15 minutes after its actual close.
   Yahoo's rows of a US stock end at the close its chart declares: the one Yahoo
   lists at an early close is dropped whatever its shape. A US stock index keeps
-  it, and on `1h` it is keyed 12:30, the hour it opens in.
+  it, and on `1h` it goes into the bar of 12:30, the day's last.
 - One token-owned PostgreSQL lease serializes each series/ten-second bucket, and
   one live operation timeout is clamped to at most eight seconds. A bounded
   process-local map shares only concurrent promises and deletes them on

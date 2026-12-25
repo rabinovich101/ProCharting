@@ -502,7 +502,7 @@ Short days: the day after Thanksgiving, and July 3 and December 24 when they fal
   `tests/fixtures/yahoo-early-close-2026-11-27.json` holds Yahoo's answers of 2026-12-23 with their metadata:
   the four shapes of the row (flat or with a range, with or without volume), a 60m chart with the short day
   between two full ones, a summer day (17:00Z), GC=F and `^GSPC` `5m`, which keep theirs, and since 2026-12-24 the `60m` charts of
-  `^GSPC`, `^DJI` and DX-Y.NYB. Also covered: all eight
+  `^GSPC`, `^DJI` and DX-Y.NYB, `^GSPC`'s also on the evening of a short day and the next morning. Also covered: all eight
   intervals two minutes and an hour after the close beside SIP, `4h` to `12h` from Yahoo alone, a fund
   without a trade that day (AADR, 2025-12-24: no bar at all), a full day,
   weeks and months read that evening, and extended hours, which keep the 13:00 bar. A test chart without
@@ -518,9 +518,15 @@ Short days: the day after Thanksgiving, and July 3 and December 24 when they fal
 - **Indices.** `^GSPC` and `^DJI` end 2026-11-27 with a 13:00 bar on `1m` to `30m` and with a 12:30 bar on `1h`, as
   TradingView does (`SP:SPX`, `DJ:DJI`; its flat bars after those are not Yahoo's). DX-Y.NYB keeps its 13:00 bar on `1h`. Compare the build before and this one
   on two local lakes over two years of `1h`: only the short days' last bar differs (2026-12-24: four per index).
+  - Read the day twice on the same lake, first with Yahoo's evening form (rows at 12:30 and 13:00) and then with the
+    later one (12:30 null). Each time the `1h` series must end with one bar at 12:30, and `4h` to `12h` must stay equal.
+  - Measured 2026-12-25 for `^DJI`, 2026-12-24: before, 12:30 closing at 50536.18 and 13:00 at 50539.15, and the 13:00
+    bar stays after the second read; after, one bar closing at 50539.15. The chart's legend shows the same.
 - **Script** `docs/runbooks/2026-12-24-early-close-index-hour-rekey.sql`: on a local Postgres with the migrations, check
-  the dry run, the apply, a second run and the undo with a `1h` bar at 13:00 with and without a 12:30 bar
-  beside it, and with rows it must leave (`30m`, `4h`, a full day, DX-Y.NYB, GC=F, AAPL).
+  the dry run, the apply, a second run and the undo with a `1h` bar at 13:00 alone and beside a 12:30 bar, where
+  the 13:00 one, the 12:30 one or neither holds the whole half hour, and with rows it must leave (`30m`, `4h`, a
+  12:30 bar alone, a bar at 12:00, a full day, DX-Y.NYB, GC=F, AAPL). Compare the new bars with Yahoo's 60m chart of
+  the day. In `EXPLAIN` on production every bar must be a lookup of its own.
 - **Script** `docs/runbooks/2026-12-23-early-close-bars-quarantine.sql`: run it with `psql` against a local
   Postgres with the migrations, production's rows and rows it must leave (a full day, 005935.KS on the
   Friday after a short Thursday, extended hours, `^GSPC`, GC=F, the September `4h` bars at 16:00). Check the
@@ -536,8 +542,8 @@ Short days: the day after Thanksgiving, and July 3 and December 24 when they fal
   `select count(*) from public.market_candles where venue = 'stocks' and interval = '30m' and time =
   1798135200000` (2026-12-24 13:00 New York) reads 0. The script's dry run also counts the `4h` to `12h`
   bars. Look on the evening after the short day, not on the same one: of the 456 bars of 2026-11-27 the first was
-  stored 3.4 hours after the close, 60% within 26 hours, 92% within 48. Yahoo's `AAPL` 60m and 5m answers at
-  12:45, 13:02 and 13:20 New York show what nobody has seen yet: the row in the first minutes after the close.
+  stored 3.4 hours after the close, 60% within 26 hours, 92% within 48. For `^GSPC` and `^DJI` (`venue = 'indices'`)
+  the same count on `1h` reads 0.
 
 ## `4h` bars at the close of a full summer day
 
