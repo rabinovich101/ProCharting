@@ -362,11 +362,11 @@ const REGULAR_SESSION_MS = 6.5 * 60 * 60 * 1000;
  * the post-market. No shape tells it from a candle, so the session Yahoo declares for the day does.
  * At the close of a full day it lists its live quote at most (496 days, read on 2026-12-23).
  *
- * In a 60m chart the row also holds the last half hour, whose own row is null, and the two cannot be
- * taken apart: AAPL's of 2025-07-03 has the post-market's low, 201.25, on a day that did not trade
- * below 211.81. SIP serves that half hour. An index has it nowhere else, so it keeps the row
- * (`rekeyYahooEarlyCloseIndexRow`), and futures trade on: Yahoo declares the stock session for them
- * too (GC=F).
+ * From the next morning on, the row of a 60m chart also holds the last half hour, whose own row is then
+ * null, and the two cannot be taken apart: AAPL's of 2025-07-03 has the post-market's low, 201.25, on a
+ * day that did not trade below 211.81. SIP serves that half hour. An index has it nowhere else, so it
+ * keeps the row (`mergeYahooEarlyCloseIndexRows`), and futures trade on: Yahoo declares the stock
+ * session for them too (GC=F).
  */
 const omitYahooEarlyCloseRows = (
   candles: readonly Candle[],
@@ -404,13 +404,14 @@ const US_STOCK_INDEX_SYMBOLS: ReadonlySet<unknown> = new Set([
 ]);
 
 /**
- * Moves the last hourly bar of a US stock index's short day from the close to the hour it opens in.
+ * Makes one hourly bar, keyed 12:30 New York, of the end of a US stock index's short day.
  *
- * Yahoo's 60m chart of such a day has a null row at 12:30 New York and keys that half hour, with the
- * index's last prints after the close, at 13:00. TradingView has the same prices at 12:30. Up to 30m
- * the 13:00 row is a bar of its own, there too, and stays.
+ * On the evening of such a day Yahoo's 60m chart has the half hour from 12:30, and at 13:00 a row with the
+ * index's last prints after the close. By the next morning the 12:30 row is null and the 13:00 row holds
+ * both: the same prices, the volumes added. TradingView has one bar, at 12:30. Up to 30m the 13:00 row is a
+ * bar of its own, there too, and stays.
  */
-const rekeyYahooEarlyCloseIndexRow = (
+const mergeYahooEarlyCloseIndexRows = (
   candles: readonly Candle[],
   interval: Interval,
   meta: Record<string, unknown> | null,
@@ -425,11 +426,12 @@ const rekeyYahooEarlyCloseIndexRow = (
         start + Math.floor((end - start - 1) / INTERVAL_MS['1h']) * INTERVAL_MS['1h'],
       ]),
   );
-  const times = new Set(candles.map(({ time }) => time));
-  return candles.map((candle) => {
-    const lastHour = lastHourByClose.get(candle.time);
-    return lastHour === undefined || times.has(lastHour) ? candle : { ...candle, time: lastHour };
-  });
+  const rekeyed = candles.map((candle) => ({
+    ...candle,
+    time: lastHourByClose.get(candle.time) ?? candle.time,
+  }));
+  // Buckets of a millisecond: only the rows that now share a time become one.
+  return aggregateCandles(rekeyed, 1);
 };
 
 /**
@@ -2039,7 +2041,7 @@ export const parseYahooCandles = (
         regularSessionStart,
         exchangeTimeZone,
       )
-    : rekeyYahooEarlyCloseIndexRow(
+    : mergeYahooEarlyCloseIndexRows(
         omitYahooIntradayLiveQuote(
           omitYahooEarlyCloseRows(candles, sourceInterval, metaRecord, regularTradingPeriods),
           sourceInterval,

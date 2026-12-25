@@ -32,7 +32,8 @@ interface YahooChart {
 }
 
 // Captured from query2.finance.yahoo.com/v8/finance/chart on 2026-12-23, and the index charts besides
-// `^GSPC 5m` from query1 on 2026-12-24. Cut to the rows and sessions of the days in question.
+// `^GSPC 5m` from query1 on 2026-12-24. The evening and the morning chart are of 2026-12-24, read that day at
+// 18:25Z and the next one at 02:56Z. Cut to the rows and sessions of the days in question.
 const charts = JSON.parse(
   readFileSync(new URL('./fixtures/yahoo-early-close-2026-11-27.json', import.meta.url), 'utf8'),
 ) as Record<string, YahooChart>;
@@ -180,6 +181,40 @@ test("an index's last hourly bar of a short day is keyed 12:30, as TradingView h
   }
 });
 
+test("an index's last hour is one bar on the evening of a short day and the next morning", () => {
+  const half = Date.parse('2026-12-24T17:30:00Z');
+  const evening = rowsOf(chartOf('^GSPC 60m on the evening of a short day'));
+  const morning = rowsOf(chartOf('^GSPC 60m on the next morning'));
+  // Yahoo's two forms: a row before the close and one after it, later only the second, with both in it.
+  assert.deepEqual(
+    [evening, morning].map((rows) => rows.slice(3).map(([time]) => time)),
+    [[half, half + 30 * MINUTE], [half + 30 * MINUTE]],
+  );
+
+  const eveningBars = toRows(
+    parseYahooCandles(chartOf('^GSPC 60m on the evening of a short day'), '^GSPC', '1h'),
+  );
+  const morningBars = toRows(
+    parseYahooCandles(chartOf('^GSPC 60m on the next morning'), '^GSPC', '1h'),
+  );
+
+  const [time, open, high, low, close, volume] = eveningBars[3]!;
+  assert.equal(time, half);
+  // SP:SPX on 1h, 2026-12-24 17:30Z, read at 18:20Z.
+  assert.deepEqual(
+    [open, high, low, close].map((price) => Math.round(price * 100) / 100),
+    [7434.63, 7434.63, 7420.74, 7430.93],
+  );
+  assert.equal(volume, evening[3]![5] + evening[4]![5]);
+  assert.deepEqual(eveningBars.slice(0, 3), evening.slice(0, 3));
+  assert.equal(eveningBars.length, 4);
+  // The next read replaces the bar and leaves none behind: same times, same prices.
+  assert.deepEqual(
+    morningBars.map((row) => row.slice(0, 5)),
+    eveningBars.map((row) => row.slice(0, 5)),
+  );
+});
+
 test("an index's last hour of a summer short day is an hour earlier in UTC", () => {
   const candles = parseYahooCandles(chartOf('^GSPC 60m summer'), '^GSPC', '1h');
 
@@ -189,7 +224,7 @@ test("an index's last hour of a summer short day is an hour earlier in UTC", () 
   );
 });
 
-test('a chart that starts after 12:30 lists the row without the empty one before it', () => {
+test('a chart that starts after 12:30 lists the row alone, and no bar of it is stored', async () => {
   const chart = chartOf('^GSPC 60m from 12:45');
   assert.deepEqual(chart.chart.result[0].timestamp, [CLOSE / 1000]);
 
@@ -199,6 +234,21 @@ test('a chart that starts after 12:30 lists the row without the empty one before
     candles.map(({ time }) => time),
     [CLOSE - 30 * MINUTE],
   );
+  // On the evening of the day that row lacks the prices from 12:30, and the bar starts before the window.
+  const restore = stubProviders(CLOSE + 20 * MINUTE, false, '^GSPC 60m from 12:45');
+  try {
+    const { candles: stored } = await fetchStockCandlesForPersistence(
+      '^GSPC',
+      '1h',
+      CLOSE - 15 * MINUTE,
+      CLOSE + 20 * MINUTE,
+      500,
+      1_000,
+    );
+    assert.deepEqual(stored, []);
+  } finally {
+    restore();
+  }
 });
 
 test("up to 30m an index's 13:00 bar is one of its own", () => {
@@ -209,7 +259,7 @@ test("up to 30m an index's 13:00 bar is one of its own", () => {
   assert.deepEqual(toRows(parseYahooCandles(chart, '^GSPC', '30m')), rows);
 });
 
-test('the dollar index, and an index with a 12:30 bar, keep their hourly 13:00 bar', () => {
+test('the dollar index keeps its hourly 13:00 bar', () => {
   const dollarIndex = chartOf('DX-Y.NYB 60m');
   assert.equal(rowsOf(dollarIndex).at(-1)![0], CLOSE);
   assert.deepEqual(toRows(parseYahooCandles(dollarIndex, 'DX-Y.NYB', '1h')), rowsOf(dollarIndex));
@@ -222,12 +272,6 @@ test('the dollar index, and an index with a 12:30 bar, keep their hourly 13:00 b
     parseYahooCandles(dollarIndex, 'DX-Y.NYB', '1h').map(({ time }) => time),
     [CLOSE],
   );
-
-  const index = chartOf('^DJI 60m');
-  const { timestamp, indicators } = index.chart.result[0];
-  const empty = timestamp.indexOf(CLOSE / 1000) - 1;
-  for (const values of Object.values(indicators.quote[0])) values[empty] = values[empty - 1]!;
-  assert.deepEqual(toRows(parseYahooCandles(index, '^DJI', '1h')), rowsOf(index));
 });
 
 test('4h to 12h bars of an index are the same whichever time the last hour has', async () => {

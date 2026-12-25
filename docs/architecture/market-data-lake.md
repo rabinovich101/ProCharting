@@ -628,21 +628,28 @@ them. Yahoo is asked for days only, because it keeps 60 days of 5m bars and 730 
     such a day, but they trade on and the 13:00 bar is real. US stock indices: next entry. Exchanges elsewhere, which get the same
     row on their own short days (Toronto, London, Hong Kong): the lake has intraday bars of one such
     stock, 005935.KS.
-  - *The last half hour.* Yahoo's 60m row at the close also holds 12:30 to 13:00, whose own row is then
-    null. The two cannot be taken apart, so the row goes as a whole, and SIP serves the half hour from
-    13:15 on. Until then a `1h` series first read after the close ends at 11:30, and a `4h` to `12h` bar can
-    close at the 12:30 price. Stocks only Yahoo serves keep a 12:30 row of their own (9 of 9 that traded
-    in it on 2026-11-27), because Yahoo has no post-market prices for them.
-  - *US stock indices* (`rekeyYahooEarlyCloseIndexRow`). An index is still computed from the last prints after
+  - *The 60m chart has two forms.* On the evening of a short day the half hour from 12:30 has its own row, and
+    the one at 13:00 holds what came after the close. By the next morning the 12:30 row is null and the 13:00 row
+    holds both. Read every half hour from the close of 2026-12-24 on: AAPL changed between 01:56Z and 02:26Z,
+    `^GSPC` between 02:26Z and 02:56Z, to the same prices and the two volumes added. No answer had both rows with
+    everything in the second.
+  - *The last half hour of a stock.* In the later form the two cannot be taken apart, so the row goes as a whole.
+    SIP serves the half hour from 13:15 on; if it does not answer, a `1h` series first read in that form ends at
+    11:30. Stocks only Yahoo serves keep the 12:30 row for good (9 of 9 that traded in it on 2026-11-27), because
+    Yahoo has no post-market prices for them.
+  - *US stock indices* (`mergeYahooEarlyCloseIndexRows`). An index is still computed from the last prints after
     13:00, so its 13:00 row is a real bar up to `30m`, and TradingView has the same one (`SP:SPX`, 2026-11-27, `5m`:
-    7301.62 to 7297.49). In the 60m chart the row at 13:00 is the half hour from 12:30, whose own row is null.
-    TradingView keys those prices 12:30, and so does the rule, on `1h` only. `4h` to `12h` do not change: both times lie in the
-    same bar. It has a list of symbols (`^GSPC`, `^DJI`, `^IXIC`, `^NDX`, `^RUT`, `^NYA`), because DX-Y.NYB has the same
-    instrument type, time zone and declared session. A chart that has a 12:30 bar is left alone.
-    The row's prices do not depend on the window asked for, its volume does (606 or 36 million). TradingView also
-    draws flat bars after the last print (13:30 on `1h`), which Yahoo does not serve. Stored `1h` bars are moved by
-    `docs/runbooks/2026-12-24-early-close-index-hour-rekey.sql`, which the owner runs.
-  - *Not observed:* what Yahoo sends in the first minutes after an early close.
+    7301.62 to 7297.49). On `1h` TradingView has one bar, keyed 12:30, with the prices of both rows (`SP:SPX` and
+    `DJ:DJI`, 2026-12-24). The rule makes that bar out of either form, so the next morning's read replaces the
+    evening's bar. `4h` to `12h` do not change: both times lie in the same bar. It has a list of symbols (`^GSPC`,
+    `^DJI`, `^IXIC`, `^NDX`, `^RUT`, `^NYA`), because DX-Y.NYB has the same instrument type, time zone and declared
+    session. The prices do not depend on the window asked for, the volume does (606 or 36 million). TradingView
+    also draws flat bars after the last print (13:30 on `1h`), which Yahoo does not serve.
+  - *Stored index hours.* Releases before #841 stored the 13:00 row of both forms, those up to #846 the evening's,
+    and nothing takes a stored bar away when a later answer lacks it. On 2026-12-25 `^GSPC` and `^DJI` had 13 such
+    bars, on seven short days since 2024-11-29, three of them beside a 12:30 bar.
+    `docs/runbooks/2026-12-24-early-close-index-hour-rekey.sql`, which the owner runs, makes one bar of them.
+  - *Not observed:* the evening form of the four other indices.
   - *Stored bars* from before the rule are in `market_candles_quarantine` since 2026-12-24, 14:17Z, moved by
     `docs/runbooks/2026-12-23-early-close-bars-quarantine.sql`: 497 at or after 13:00 and 68 `4h` to `12h` bars
     made of nothing else, of 162 stocks. 31 `8h` and `12h`
