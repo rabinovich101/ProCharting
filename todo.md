@@ -25042,7 +25042,8 @@ the rule and its clean-up script right for both.
   has get its prices, and the three pairs its volume. The dry run and a second run change nothing, the undo restores
   the table.
 - **The first version took 12 s on production,** because the planner compared every hourly bar with every other. A local
-  copy is too small to show it. With a limit in each lookup it takes 2.3 s, nearly all of it 12 pages from the disk.
+  copy is too small to show it. Now every bar is a lookup of its own: 28 for the 13:00 bars, 26 for the pairs, 265
+  pages in all, 1.3 ms with the pages in memory.
 - **Two local lakes, before and after,** on Yahoo's rows of that evening and of the next morning. Before, the lake had
   production's two bars, and the 13:00 one stayed. After, there is one bar each time. 1,500 `1h` bars per index and
   `4h` to `12h` are otherwise equal. The script made the old lake's 4,422 index rows equal to the new one's.

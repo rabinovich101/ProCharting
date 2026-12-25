@@ -39,8 +39,8 @@ set local lock_timeout = '3s';
 -- The candle table has about 100 million rows. No step here may read it whole.
 set local enable_seqscan = off;
 
--- Every 13:00 bar, and the 12:30 bar beside it where there is one. The limits make each a lookup of its own:
--- without them production compares every hourly bar with every other (12 s).
+-- Every 13:00 bar, and the 12:30 bar beside it where there is one. The limits and the full key make each bar a
+-- lookup of its own: joined plainly, production compared every hourly bar with every other (12 s).
 create temporary table stored_hours on commit drop as
 select candle.*, close_time
   -- NYSE's 13:00 closes since 2020-07-27, as in 2026-12-23-early-close-bars-quarantine.sql.
@@ -56,11 +56,11 @@ select candle.*, close_time
       and source_provider in ('yahoo', 'legacy')
     limit 1
  ) as late
+ cross join unnest(array[0, 1800000]) as before_close
  cross join lateral (
    select * from public.market_candles
-    where venue = 'indices' and symbol = index_symbol and interval = '1h'
-      and time in (close_time - 1800000, close_time)
-    limit 2
+    where venue = 'indices' and symbol = index_symbol and interval = '1h' and time = close_time - before_close
+    limit 1
  ) as candle;
 
 create temporary table last_hours on commit drop as
