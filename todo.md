@@ -25054,3 +25054,36 @@ the rule and its clean-up script right for both.
 - **Not covered.** The evening form was seen for `^GSPC` and `^DJI`, not for the four other indices of the rule. The
   script takes the close of a stored 13:00 bar as it is: one stored in the first minutes can lack the last print
   (7431.11 at 18:01Z, 7430.93 from 18:04Z on). Production has none. The next short day is 2027-11-26.
+
+# The standalone docs smoke in a clean checkout (2026-12-25)
+
+## Ask
+The standalone launch in the verify-procharting skill failed its own DevTools checks in a clean checkout. Make that run
+and its cleanup reproducible with the smallest change to the instructions. The smoke's assertions and the application
+stay as they are.
+
+## Findings
+- **403.** Next.js sees another origin than the browser's `http://127.0.0.1:3100`, so `/api/telemetry` refuses the event.
+- **503.** With `PROCHARTS_PUBLIC_ORIGIN` set the event is accepted, but there is no collector to forward it to.
+- **A cold compile can fail the smoke as well.** The first request to `/api/telemetry` compiles it. In one run the sidebar
+  link did not open within the smoke's 5 s meanwhile; in another the compile and request took 4.4 s, and the smoke passed.
+- **Next.js rewrites all of `app/procharts/tsconfig.json`** on startup, not only the type directories, so removing those
+  additions by hand does not give the file back.
+
+## Checklist
+- [x] `SKILL.md`, Launch: one command starts the existing collector and Next.js, and a request compiles the telemetry route.
+- [x] `SKILL.md`, Cleanup: one stop for both, and the saved `tsconfig.json` put back.
+- [x] `features/documentation.md`: the smoke's precondition.
+- [x] The commands run as written in the skill, from a cold `.next-verification`.
+- [ ] Review and merge by the owner.
+
+## Review
+- **Launch.** The command calls `createObservabilityServer` with `background: false` and no archive directory, on a free
+  loopback port, so 3100 stays the only port to coordinate. The token is random for each run and passes to Next.js in its
+  environment only. Ctrl-C ends both.
+- **Runs.** As documented before: 403. With the origin only: 503. As documented now, from a cold build: telemetry 204,
+  and no console errors, exceptions, failed requests or failed responses, in both launches. A launch without the
+  request that compiles the route passed too.
+- **Cleanup.** After Ctrl-C, and after a SIGTERM to the launch command, no process was left and port 3100 was free. The
+  documented commands gave back a clean tree.
+- **Not run.** The full `docs.spec.ts` suite and the unit tests: no code they cover has changed.
