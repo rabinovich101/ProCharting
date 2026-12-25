@@ -5,19 +5,21 @@
 -- and 2022-03-08. On three of the days its daily bars held little more than the opening and closing prints,
 -- and the lake stored what it got: 7,396 bars of 1,988 stocks. Alpaca completed the days between the end of
 -- November and 2026-12-24. The daily walks compared them last around 2026-09-30 and are back there between
--- the end of January and the end of February. See "Days Alpaca completed later" in docs/architecture/market-data-lake.md.
+-- the end of January and the end of February. See "Days Alpaca completed later" in
+-- docs/architecture/market-data-lake.md.
 --
 -- What it does: takes the stocks the directory lists on the NYSE and the 204 below, which were affected and
 -- are listed elsewhere or nowhere today, where the daily series reaches back to 2022-03-08.
---   1d       starts over with priority. Its third step reads the five days.
---   1w, 1M   start over at the head of the ordinary queue, so after the days. One step reads all of them.
+--   1d       starts over, with priority for 12 hours. Its third step reads the five days.
+--   1w, 1M   start over at the head of the ordinary queue, so after those 12 hours. One step reads all of them.
 -- It writes only data_quality_jobs, and never a job a worker holds at that moment. The audits write the bars
 -- as they always do. A second run only starts the same walks again.
 --
--- Cost: about 2,200 stocks. 6,600 daily steps take 8 hours at the 875 history steps an hour of 2026-12-25,
--- 4,400 weekly and monthly ones 5 more. In a local run a stock took 7 requests for bars to Alpaca, as many to
--- Yahoo and 5 for the calendar, so about 20 a minute of the 200 the key allows. The walks of other stocks wait
--- that long. Best on a weekend: the nightly sweep and the live charts need the same requests.
+-- Cost: about 2,200 stocks. At the 875 history steps an hour of 2026-12-25 the days are right after about 8
+-- hours (6,600 steps), the weeks and months after about 17 (4,400 more). In a local run a stock took 7
+-- requests for bars to Alpaca, as many to Yahoo and 5 for the calendar, so about 20 a minute of the 200 the key
+-- allows. The walks of other stocks wait that long. Best on a weekend: the nightly sweep and the live charts
+-- need the same requests.
 --
 -- 1. Dry run (prints the counts, changes nothing):
 --      ssh procharts 'docker exec -i supabase-db psql -U postgres -d postgres -q' < docs/runbooks/2026-12-25-nyse-short-days-reread.sql

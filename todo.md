@@ -25050,7 +25050,7 @@ production without the owner.
   days. What it asks for is compared with Alpaca before anything is written, and a close over 1% off is refused.
 - **Cost.** No further read of the disk: the plan on production is the same. If the owner's script has not run, the
   first pass reads about 4,900 weeks again, 5 seconds apart, in about nine hours. The script: about 2,200
-  stocks, 13 hours of the history lane, about 20 requests a minute to Alpaca.
+  stocks, the days in 8 hours and the weeks and months in 17, about 20 requests a minute to Alpaca.
 - **Rows.** About 7,000 daily bars that Alpaca has completed, and the week and month of 2021-10-25 for about 1,850
   stocks.
 - **Real worker, locally,** production's rows of 13 stocks: the pass alone repaired every short day once its week
@@ -25065,4 +25065,4 @@ production without the owner.
 - [ ] Stocks whose history Yahoo has cut (AES, LEG, AVB; about 110 of the affected): their days get right, their weeks
   and months keep the short volume, because only Yahoo's bar starts a rebuild.
 - [ ] 31 `1h` and `4h` series of 21 stocks hold the first bar alone on one to three of the days. Their walks reach
-  these days within about two months.
+  these days within one to ten weeks.

@@ -340,8 +340,9 @@ showed it: 2021-04-19, 2021-10-25, 2022-01-24, 2022-01-26 and 2022-03-08.
 - **Now** the [consistency sweep](#candle-audits) compares a week's volume with its days and has the days of a
   week that holds more read again, within a day of the weekly walk.
 - **Stored bars.** The daily walks reach the five days by themselves between the end of January and the end of
-  February 2027. `docs/runbooks/2026-12-25-nyse-short-days-reread.sql`, owner-run, puts them first and takes
-  about half a day; `docs/runbooks/nyse-short-days-census.sql` counts what is left.
+  February 2027. `docs/runbooks/2026-12-25-nyse-short-days-reread.sql`, owner-run, puts them first:
+  the days are right after about 8 hours, weeks and months after 17. `docs/runbooks/nyse-short-days-census.sql`
+  counts what is left.
 - **Not covered.**
   - A day Alpaca has not completed. On 2022-03-08 that was so for 398 stocks when their weeks were built last
     (2026-12-05 to 12-19), most of them bond funds and other small issues: VKQ has 2 shares, 785,000 on Yahoo.
