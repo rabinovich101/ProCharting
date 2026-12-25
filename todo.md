@@ -24909,6 +24909,7 @@ Take out the 173 flat `4h` bars at 16:00 New York that Yahoo's quote at the clos
 - [x] Rehearse the owner's commands on PostgreSQL 15 with the real migrations (2026-12-25). They were not fit to run:
   see "Before the run" below.
 - [x] `--intervals` in the tool, and new commands.
+- [x] Review of #849: plan the tool's own statement, stop on an empty list or a bad plan, keep earlier audit files.
 - [ ] Merge and deploy that.
 - [ ] The owner runs the commands in `.agents/skills/verify-procharting/features/data-quality.md`.
 
@@ -24934,8 +24935,20 @@ Take out the 173 flat `4h` bars at 16:00 New York that Yahoo's quote at the clos
   - *The new commands, run as written:* 173 planned, 173 applied. A bar each of a futures, a Toronto and an OTC symbol
     stayed, and so did a flat `1h` and `5m` bar. Before the refresh all 114 stocks still showed the deleted bars. After it
     two did, the two it had printed (another reader held their claim); after a second run none.
-  - *Tests:* market-data 727 of 727 with every database test on. No browser check: no app code changed.
-- **Not verified.** The plan and the run time on production. The commands show the plan before anything else runs.
+- **Review of #849 (2026-12-25).** The documented `EXPLAIN` was a shortened copy of the query, and for the 114 stocks it
+  showed another plan: a bitmap read of the interval index, where the tool reads the primary key by stock and interval.
+  - *`--explain`* sends the statement the repair sends, with the same values. PostgreSQL's log of the dry run shows the
+    same plan. It refuses a table scan, and a read of the primary key without the interval, which has no `Seq Scan` in it.
+  - *The steps* in an interactive `bash` with a bad plan, the calendar down, a statement timeout, no database, no step 1
+    and a replaced container: each stopped, and all bars were still there. `tee` had truncated its file before the tool
+    refused a repeat, and hid the tool's exit status. After the repair every step was repeated: the audit files kept
+    their hashes. Tickers reach SQL as bound values, or quoted by `psql`.
+  - *Browser:* the app on the lake service in Chromium, AAPL `4h` with one such bar. The pointer on 255 bars found it once
+    before the repair and not at all after it, with no console error or failed request. Between steps 3 and 4 a reopened
+    chart still got the bar in its first answer, then corrected itself. The providers were stand-ins.
+  - *Tests:* market-data 730 of 730 on PostgreSQL 17 with every database test on, the tool's own on 15 as well.
+- **Not verified.** The plan and the run time on production. The steps check the plan before each run and stop a
+  statement after five minutes.
 
 # EMA 20/50/100/200 chart overlay (2026-12-24)
 

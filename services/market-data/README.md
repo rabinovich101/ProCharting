@@ -396,11 +396,14 @@ never do and are not read. A bar at an early close that has a range or a volume 
 `docs/runbooks/2026-12-23-early-close-bars-quarantine.sql` takes those out on short days, and the `4h` to `12h`
 bars that hold nothing but the row at the close.
 
-`DATABASE_URL` and the existing Alpaca credential pair are required. Run a dry-run first.
-`--symbols` and `--intervals` are optional. On production name both and run it outside US market hours: for a
-hundred symbols and all six intervals PostgreSQL can read the whole candle table. Every audit path must be new:
+`DATABASE_URL` and the existing Alpaca credential pair are required. `--symbols` and `--intervals` are optional.
+On production name both and run it outside US market hours: for a hundred symbols and all six intervals PostgreSQL
+can read the whole candle table. `--explain` plans the statement that reads the candidates, with the same symbols
+and intervals, and reads no row. It exits nonzero unless an index narrows the read by interval. Run it first, then
+a dry-run. Every audit path must be new:
 
 ```sh
+pnpm --filter @procharting/market-data repair-terminal-quotes --symbols=AAPL --intervals=4h --explain
 pnpm --filter @procharting/market-data repair-terminal-quotes \
   --symbols=AAPL --intervals=4h --audit-file=/durable/repairs/terminal-preview.jsonl
 pnpm --filter @procharting/market-data repair-terminal-quotes \
