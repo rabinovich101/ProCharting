@@ -516,7 +516,8 @@ Short days: the day after Thanksgiving, and July 3 and December 24 when they fal
   - Measured 2026-12-23: `30m` ends with 13:00 at 358.75 and volume 0 before, and with 12:30 at 358.70 after;
     `1h` the same.
 - **Indices.** `^GSPC` and `^DJI` end 2026-11-27 with a 13:00 bar on `1m` to `30m` and with a 12:30 bar on `1h`, as
-  TradingView does (`SP:SPX`, `DJ:DJI`; its flat bars after those are not Yahoo's). DX-Y.NYB keeps its 13:00 bar on `1h`. Compare the build before and this one
+  TradingView does (`SP:SPX`, `DJ:DJI`; its flat bars after those are not Yahoo's). `^SOX` and `^MID` have the same rows and
+  the same rule. DX-Y.NYB keeps its 13:00 bar on `1h`. Compare the build before and this one
   on two local lakes over two years of `1h`: only the short days' last bar differs (2026-12-24: four per index).
   - Read the day twice on the same lake, first with Yahoo's evening form (rows at 12:30 and 13:00) and then with the
     later one (12:30 null). Each time the `1h` series must end with one bar at 12:30, and `4h` to `12h` must stay equal.
@@ -527,6 +528,10 @@ Short days: the day after Thanksgiving, and July 3 and December 24 when they fal
   the 13:00 one, the 12:30 one or neither holds the whole half hour, and with rows it must leave (`30m`, `4h`, a
   12:30 bar alone, a bar at 12:00, a full day, DX-Y.NYB, GC=F, AAPL). Compare the new bars with Yahoo's 60m chart of
   the day. In `EXPLAIN` on production every bar must be a lookup of its own.
+  - After the apply, compare all `1h` bars of the short days with a read from before it, and what `/api/stocks` serves
+    with the table. Measured on production 2026-12-25: of 59 bars 13 at 13:00 went, 11 at 12:30 are new or changed,
+    45 are untouched. All 16 copies are exact, and the app serves the same prices.
+  - Compare prices, not volumes: an index's volume depends on the window Yahoo was asked for.
 - **Script** `docs/runbooks/2026-12-23-early-close-bars-quarantine.sql`: run it with `psql` against a local
   Postgres with the migrations, production's rows and rows it must leave (a full day, 005935.KS on the
   Friday after a short Thursday, extended hours, `^GSPC`, GC=F, the September `4h` bars at 16:00). Check the
@@ -542,8 +547,11 @@ Short days: the day after Thanksgiving, and July 3 and December 24 when they fal
   `select count(*) from public.market_candles where venue = 'stocks' and interval = '30m' and time =
   1798135200000` (2026-12-24 13:00 New York) reads 0. The script's dry run also counts the `4h` to `12h`
   bars. Look on the evening after the short day, not on the same one: of the 456 bars of 2026-11-27 the first was
-  stored 3.4 hours after the close, 60% within 26 hours, 92% within 48. For `^GSPC` and `^DJI` (`venue = 'indices'`)
-  the same count on `1h` reads 0.
+  stored 3.4 hours after the close, 60% within 26 hours, 92% within 48. For the indices of the rule count `1h`
+  with `venue = 'indices'` and `symbol in ('^GSPC', '^DJI', ...)`: 0. Not for the whole venue: `^VIX` has a real bar
+  at 13:00.
+  - Measured 2026-12-25, 18:00Z, for 2026-12-24: 0 in every interval, while 59 to 120 stocks per interval from `1m`
+    to `1h` had the last regular bar. The dry run found nothing.
 
 ## `4h` bars at the close of a full summer day
 

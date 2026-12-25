@@ -1,9 +1,9 @@
 -- OWNER-RUN, POST-DEPLOY. Makes one `1h` bar, keyed 12:30, of the end of New York's short days in the series
 -- of ^GSPC and ^DJI, and keeps the bars as they were in public.market_candles_quarantine.
 --
--- Run it only after market-data runs a release with `mergeYahooEarlyCloseIndexRows`
+-- Run it only after market-data and data-quality run a release with `mergeYahooEarlyCloseIndexRows`
 -- (services/market-data/src/upstream/stocks.ts). Under the release before it, a read on the evening of a
--- short day stores a 13:00 bar again.
+-- short day stores a 13:00 bar again. Applied on 2026-12-25, 20:47Z: 16 bars became 13.
 --
 -- What happened: on that evening Yahoo's 60m chart has the half hour from 12:30, and at 13:00 the index's last
 -- prints after the close. By the next morning 12:30 is empty and 13:00 holds both. Each was stored under the
@@ -20,7 +20,7 @@
 --      ssh procharts 'docker exec -i supabase-db psql -U postgres -d postgres -q' < docs/runbooks/2026-12-24-early-close-index-hour-rekey.sql
 -- 2. Apply:
 --      ssh procharts 'docker exec -i supabase-db psql -U postgres -d postgres -q -v apply=1' < docs/runbooks/2026-12-24-early-close-index-hour-rekey.sql
--- A second run finds nothing.
+-- A second run finds nothing. Then renew the app's copy of both series: data-quality.md, "Bars after an early close".
 -- 3. Undo, in one transaction. It takes the new 12:30 bars out and puts the stored ones back:
 --      begin;
 --      delete from public.market_candles as merged using public.market_candles_quarantine as kept

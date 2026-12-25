@@ -24875,8 +24875,8 @@ days stay as they are.
 - [x] Tests on Yahoo's real charts of both indices and the dollar index; three fail on the code before.
 - [x] `docs/runbooks/2026-12-24-early-close-index-hour-rekey.sql` for the stored bars, tried on a local Postgres.
 - [x] Two local lakes, the chart, docs, runbook, README, verify notes.
-- [x] (Done with the new version of the script: the last entry.) `EXPLAIN` and dry run of the script on production, outside US market hours.
-- [x] Merge and deploy. (The script: the last entry.)
+- [x] (Done with the new version of the script: "The last hour of an index's short day, on the evening itself".) `EXPLAIN` and dry run of the script on production, outside US market hours.
+- [x] Merge and deploy. (The script: the same entry.)
 
 ## Review
 - **Code.** One function in the Yahoo adapter, after the live-quote rule. It covers `^GSPC`, `^DJI`, `^IXIC`, `^NDX`, `^RUT` and
@@ -25059,8 +25059,10 @@ the rule and its clean-up script right for both.
 - [x] Tests on Yahoo's charts of that evening and the next morning, in place of the one that pinned the old behaviour.
 - [x] Two local lakes, the chart, the script on a local Postgres, its plan and dry run on production.
 - [x] Docs, runbook, README, verify notes.
-- [ ] Merge and deploy.
-- [ ] Then the script on production, outside US market hours, and a look at the result.
+- [x] Merge and deploy (#847, live on 2026-12-25 at 15:38Z).
+- [x] Then the script on production, outside US market hours, and a look at the result.
+- [x] `^SOX` and `^MID`, which the app offers as well, in the rule's list.
+- [ ] `^VIX` on `1h`: every bar also holds the half hour before it, on every day (see the review).
 
 ## Review
 - **Code.** One function. A 13:00 row gets the time 12:30, and rows with the same time become one, as in the `4h` bars. Up
@@ -25079,7 +25081,25 @@ the rule and its clean-up script right for both.
   with TradingView's prices.
 - **Tests.** market-data 726 of 727, one needs Linux; data-quality 235 of 235, database tests included. Five breaks of
   the rule, each noticed by a test.
-- **Not covered.** The evening form was seen for `^GSPC` and `^DJI`, not for the four other indices of the rule. The
+- **The run, 2026-12-25 20:47Z.** The owner had approved it. 16 bars became 13, in one second. Of the 59 `1h` bars of the
+  seven days, the 13 at 13:00 are gone, 11 at 12:30 are new or changed and 45 are untouched. The result is byte for byte
+  that of a rehearsal on production's rows and Postgres version. All 16 copies are exact. The app serves the same
+  prices, also after its own copy was renewed. TradingView's bars are the same within a cent: `SP:SPX` on 2024-11-29 and
+  2026-12-24, `DJ:DJI` on 2024-12-24. Yahoo's chart no longer reaches the two days of 2024.
+- **One volume is still wrong.** `^GSPC` on 2025-07-03 has the whole day's, 1,822,312,000 instead of 591,373,000, as it was
+  stored. The history walk writes the right one when it reads that day.
+- **Before the run** four reviewers tried to break the script, the rule and the docs, and a second look tested what they
+  found. Nothing spoke against the run. Corrected since: AAPL's later row is not its two evening rows as one, prices
+  depend on the window in the evening form, data-quality needs the release too, and the app's copy has to be renewed.
+- **`^SOX` and `^MID`** end a short day like the others in Yahoo's chart, on all five of two years, and `NASDAQ:SOX` has
+  its last bar at 12:30. Before and after differ in those five bars per index. Nobody had opened them on `1h`, so nothing
+  was stored.
+- **The stock rule on its first short day.** On 2026-12-25 at 18:00Z no regular bar of 2026-12-24 was stored at or after
+  13:00, while 59 to 120 stocks per interval from `1m` to `1h` had the last one before it.
+- **Noticed, not changed: `^VIX` on `1h`.** Yahoo's 60m rows start on the full hour and hold the half hour before as well:
+  the one at 10:00 has the prices from 09:30 to 11:00. 45 of 53 rows from 2026-12-21 to 24 equal their hour plus that half
+  hour of the 30m chart. TradingView's bars start at 09:30 and do not overlap.
+- **Not covered.** The evening form was seen for `^GSPC` and `^DJI`, not for the six other indices of the rule. The
   script takes the close of a stored 13:00 bar as it is: one stored in the first minutes can lack the last print
   (7431.11 at 18:01Z, 7430.93 from 18:04Z on). Production has none. The next short day is 2027-11-26.
 
