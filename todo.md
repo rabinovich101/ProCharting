@@ -25038,6 +25038,7 @@ production without the owner.
 - [x] Unit and database tests; 10 breaks of the new code, each noticed by a test.
 - [x] `docs/runbooks/2026-12-25-nyse-short-days-reread.sql` for the stored bars, tried on the live release locally.
 - [x] `docs/runbooks/nyse-short-days-census.sql`, read-only, run on production.
+- [x] The chart in Playwright on a real local lake, before and after.
 - [x] Docs, verify notes.
 - [ ] Merge and deploy.
 - [ ] The owner runs the script, best on a weekend, and the census the day after.
@@ -25055,6 +25056,9 @@ production without the owner.
   stocks.
 - **Real worker, locally,** production's rows of 13 stocks: the pass alone repaired every short day once its week
   had moved. No other daily row changed.
+- **Chart (Playwright), real lake and app.** KO `1d` on 2022-03-08 read O 58.66 H 58.66 L 58.66 C 58.66, a gap in the
+  chart. On the lake the pass has repaired it reads O 61.45 H 61.54 L 58.59 C 58.66, and the bars beside it are the
+  same. No candle request failed.
 - **Tests.** data-quality 173 unit tests and all seven database files on Postgres 17.
 - **Not verified.** Alpaca was not asked directly. The last comparison of a day of 2022-03-08 with it was on
   2026-10-04, of the months on 2026-12-25. `market-data` is not changed, so its suite was not run in full.

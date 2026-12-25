@@ -599,7 +599,9 @@ lake consistency pass compares the two and reads the days again.
 - **The real worker, locally** (2026-12-25): production's `1d`, `1w` and `1M` rows of 13 stocks, Yahoo live, a
   stand-in for `fetch` to Alpaca that serves the five days whole. The first pass read 26 weeks of 10 stocks again,
   three requests each, and repaired all; the days of 2021-10-25 followed after the weekly walks. No other
-  daily row changed, and AAPL, CKX and ITUB were not asked for.
+  daily row changed, and AAPL, CKX and ITUB were not asked for. On `/?symbol=STOCK%3AKO`, `1D`, dragged back to
+  2022-03-08, the legend reads O 58.66 H 58.66 L 58.66 C 58.66 on the lake before and O 61.45 H 61.54 L 58.59
+  C 58.66 on the lake after.
 - **`docs/runbooks/2026-12-25-nyse-short-days-reread.sql`,** on the same lake with the release live that day
   (`efd758f6`): the dry run changes nothing, and after `apply=1` the five days of the 10 affected stocks, their weeks
   and their months are as Alpaca serves them within 40 seconds.
