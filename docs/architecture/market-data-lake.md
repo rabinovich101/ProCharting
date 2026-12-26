@@ -377,6 +377,8 @@ FRGT it applied the October 2026 splits to 2026 only.
   them on the old price: LAB's 428 days before 2022-04-06 stayed at a 35th after its 1:35 of 2026-11-30.
   A history audit compares them with Yahoo's rows (`details.leftBehindDays`: `found` on another price,
   `replaced`). Yahoo's rows replace them only where all of this holds:
+  - The days up to now, read in a second request, hold the very rows that would be written. Where one of them
+    differs, Yahoo is between two states and nothing is replaced.
   - Yahoo's price agrees with SIP's from today back to SIP's first day, and Yahoo's own prices run on from there.
   - The stored open and close are both off by the splits Yahoo records since the day, in their direction.
   - Prices run on across those splits. SIP's days count here too: Yahoo has none of LAB after 2026-11-18.
@@ -1253,6 +1255,11 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
     against the stored weeks: PASG's stored weeks jump where the split was, BSFC's do not. Without an
     answer the window stays `unresolved` and is asked again. A Yahoo bar and the running period are never
     questioned.
+
+    Yahoo's rows among those days are proven like the ones above (`findProvenYahooDays`), also against the days
+    up to now, and left out where they are not. The lake's days and Yahoo's can be late together, beside right
+    weeks: until 2026-12-26 both agreed, and the right week was replaced. The bar that is written must also have
+    its high and low on the days' price. Where SIP serves no day of a stock, its weeks stay and are reported.
 
     Cost, measured on 651 stocks: a question is 3 requests, or 6 where Yahoo does not confirm every
     session. In 147 ordinary stocks 10% of the audits read the days and 2% asked. That is about 1,000

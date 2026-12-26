@@ -2531,7 +2531,12 @@ test(
             ['left, and proven', 1, 1 / 35, () => lab, true],
             ['right, and served too high', 1, 1, (url) => (isPeriods(url) ? tooHigh : lab)],
             ['left, and served too high', 1, 1 / 35, (url) => (isPeriods(url) ? tooHigh : lab)],
-            ['left, their days served too high', 1, 1 / 35, (url) => (isPeriods(url) ? lab : tooHigh)],
+            [
+              'left, their days served too high',
+              1,
+              1 / 35,
+              (url) => (isPeriods(url) ? lab : tooHigh),
+            ],
             // The lake's days are the ones left behind, and Yahoo has not applied the split.
             ['right, and everything else late', 1 / 35, 1, () => tooLow],
             [

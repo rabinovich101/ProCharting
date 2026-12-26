@@ -25203,10 +25203,16 @@ cause. Local work only, a pull request for the owner, no merge or deploy.
 - **Tests.** data-quality 236 of 236 on Postgres 17, market-data 700 passed and 11 skipped (they need other databases).
 - **Rehearsal.** LAB's whole series from Yahoo, the stored rows divided by 35: the third daily step moved 428 days, the
   first weekly one 89 weeks. The chart's step from 3.71 to 133 on 2022-04-06 is gone on `1D` and `1W`.
+- **The owner's review (2026-12-26) found a wrong write.** Yahoo's row was proven in a second answer by its date alone, and
+  the first answer's row was written: a right 205.80 became 7,203.00. The proof now compares the very row that is written,
+  and one that differs stops the replacement of all.
+- **The same path for weeks and months** replaced right bars where the lake's days and Yahoo's were late together. Yahoo's
+  days are now proven there too, and the written bar's high and low are compared.
 - **The stored SIP rows and SIP's answers are stand-ins,** made from Yahoo's prices and from what #852 saw on production.
 
 ## Open items
 - [ ] SIP's answer for LAB in a range up to today was not seen. It must hold the days around 2026-11-30. If it does not,
   nothing is written and the walk stays `unresolved`.
 - [ ] Walks of other stocks can now stop at such days where they passed over them before. Their number is not known.
-- [ ] LAB's intraday bars and months were not checked.
+- [ ] Weeks and months of a stock SIP serves no day of are now reported, not replaced. Their number is not known.
+- [ ] LAB's intraday bars were not checked.
