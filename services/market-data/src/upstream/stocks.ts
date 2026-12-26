@@ -2814,6 +2814,82 @@ const rebuildRejectedFormingPeriod = async (
   }
 };
 
+/** Yahoo's listed daily bars carry the day's volume in whole hundreds, its quote row carries it exactly. */
+const isSameDayVolume = (dayVolume: number, quoteVolume: number): boolean =>
+  dayVolume > 0 && (dayVolume === quoteVolume || dayVolume === Math.round(quoteVolume / 100) * 100);
+
+/**
+ * Takes the volume off a weekly answer's quote row when Yahoo's week row already holds it.
+ *
+ * During a session the week row ends the day before and the quote row is today, so
+ * `canonicalizePeriodCandles` adds the two (APP on 2026-08-25). Once Yahoo has put the day into the week
+ * row it still sends the quote row, and the day counted twice: SPY's week of 2026-12-21 came to
+ * 182,791,141 shares, while the week row alone was 154,793,600, the sum of its four days.
+ *
+ * Only Yahoo's own days tell the two apart. The volume goes when the week row is exactly the sum of the
+ * days up to and including the quote's, and the quote has that day's volume. Without that proof (a day
+ * missing, a day without volume, another volume in the quote, a failed request) the row stays as it is.
+ * Prices are never read or changed: a row that makes the period impossible still gets it rebuilt.
+ *
+ * An open session is not asked about, so a running week costs no request.
+ */
+const omitRepeatedQuoteVolume = async (
+  symbol: string,
+  candles: readonly Candle[],
+  payload: unknown,
+  timeZone: string,
+  now: number,
+  budgetMs: number,
+  signal?: AbortSignal,
+  validationOptions: ValidateCandleOptions = {},
+): Promise<Candle[]> => {
+  const unchanged = [...candles];
+  const session = readRegularSessionWindow(payload);
+  if (!session || (now >= session.start && now < session.end) || budgetMs <= 0) return unchanged;
+  const quote = candles.find(({ time }) => time === readRegularMarketTime(payload));
+  if (!quote) return unchanged;
+  const dayOf = (time: number): number => exchangeDayStart(time, timeZone);
+  const weekOf = (time: number): number => canonicalPeriodOpen(dayOf(time), '1w');
+  const week = weekOf(quote.time);
+  const settled = candles.filter((candle) => candle !== quote && weekOf(candle.time) === week);
+  // On the quote's own day the merge keeps one row, and a smaller week cannot hold the quote.
+  if (
+    settled.length !== 1 ||
+    dayOf(settled[0].time) === dayOf(quote.time) ||
+    quote.volume <= 0 ||
+    settled[0].volume < Math.floor(quote.volume / 100) * 100
+  ) {
+    return unchanged;
+  }
+  const timeoutMs = Math.min(budgetMs, FORMING_CANDLE_RECOVERY_TIMEOUT_MS);
+  const deadline = AbortSignal.timeout(timeoutMs);
+  try {
+    const daily = await fetchYahooCandles(
+      symbol,
+      '1d',
+      week - INTERVAL_MS['1w'],
+      now,
+      timeoutMs,
+      signal ? AbortSignal.any([signal, deadline]) : deadline,
+      validationOptions,
+    );
+    const days = daily.candles.filter((candle) => weekOf(candle.time) === week);
+    const quoteDays = days.filter((candle) => dayOf(candle.time) === dayOf(quote.time));
+    const isRepeated =
+      !daily.degraded &&
+      quoteDays.length === 1 &&
+      isSameDayVolume(quoteDays[0].volume, quote.volume) &&
+      days.every((candle) => candle.time <= quoteDays[0].time) &&
+      days.reduce((sum, candle) => sum + candle.volume, 0) === settled[0].volume;
+    return isRepeated
+      ? candles.map((candle) => (candle === quote ? { ...quote, volume: 0 } : candle))
+      : unchanged;
+  } catch {
+    signal?.throwIfAborted();
+    return unchanged;
+  }
+};
+
 /**
  * The listing week of a stock whose first trade falls in a year-start partial week, when a 1wk
  * request from `period1` (epoch ms) gets Yahoo's Jan 1 grid for it.
@@ -3145,6 +3221,14 @@ const fetchYahooCandles = async (
     ...(listing && listingDaily ? [listing.week / 1000] : []),
   ];
   const exchangeTimeZone = resolveExchangeTimeZone(firstResult?.meta?.exchangeTimezoneName);
+  // What a forming period's extra request may take: the settled-period SIP rebuild keeps its minimum.
+  const rebuildBudgetMs = (): number =>
+    Math.floor(
+      timeoutMs -
+        (performance.now() - startedAt) -
+        SETTLED_PERIOD_REBUILD_MARGIN_MS -
+        SETTLED_PERIOD_REBUILD_MIN_MS,
+    );
   const periodRecovery =
     interval === '1w' || interval === '1M'
       ? await recoverFormingPeriodCandles(
@@ -3157,17 +3241,25 @@ const fetchYahooCandles = async (
           endTime,
           timeoutMs,
           now,
-          // The settled-period SIP rebuild below keeps its minimum.
-          Math.floor(
-            timeoutMs -
-              (performance.now() - startedAt) -
-              SETTLED_PERIOD_REBUILD_MARGIN_MS -
-              SETTLED_PERIOD_REBUILD_MIN_MS,
-          ),
+          rebuildBudgetMs(),
           signal,
           validationOptions,
         )
       : null;
+  const periodCandles =
+    periodRecovery?.candles ??
+    (interval === '1w' && periodRecovery === null
+      ? await omitRepeatedQuoteVolume(
+          symbol,
+          candles,
+          payload,
+          exchangeTimeZone,
+          now,
+          rebuildBudgetMs(),
+          signal,
+          validationOptions,
+        )
+      : candles);
   // 1w/1M cannot use the fixed-width aggregator (a week is not floor(t/7d) and
   // a month is not a fixed width), and passing them through untouched is what
   // let Yahoo's live `regularMarketTime` row become a new primary key on every
@@ -3176,7 +3268,7 @@ const fetchYahooCandles = async (
     ? aggregateCandles(candles, aggregationIntervalMs)
     : interval === '1w' || interval === '1M'
       ? canonicalizePeriodCandles(
-          periodRecovery?.candles ?? candles,
+          periodCandles,
           interval,
           timestamps
             .filter((time): time is number => typeof time === 'number')

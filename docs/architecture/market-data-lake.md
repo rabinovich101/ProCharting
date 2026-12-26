@@ -752,6 +752,16 @@ a session held by half the venue becomes one the data-quality census expects of 
   per period, earliest provider timestamp kept so settled history is never re-keyed. Periods
   anchor to Monday or the 1st, never `floor(time / INTERVAL_MS)`. `getLakeCandles` re-applies it
   on read because `POST /ingest` accepts arbitrary timestamps.
+- **A quote already in the week** (`omitRepeatedQuoteVolume`, `1w` only). During a session Yahoo's week row ends
+  the day before and the quote row is today, so their volumes add up. After it Yahoo puts the day into the week
+  row and still sends the quote: SPY's week of 2026-12-21 came to 182.8M shares instead of 154.8M. Outside the
+  regular session the lake asks for Yahoo's `1d` rows (one request, at most 2.5 s) and leaves the quote's volume
+  out only when the week row is exactly the sum of the days up to the quote's, and the quote has that day's
+  volume (Yahoo rounds a listed day to hundreds). Anything else is added as before: a day missing or without
+  volume, a thin stock's quote with another volume, a failed request. It reads and changes no price, so a quote
+  that makes a period impossible still gets it rebuilt. A stored forming week keeps the larger volume, so one
+  stored doubled stays so until the week settles. `1M` is not covered: no monthly answer with a proven repeat was
+  captured.
 - **Request start** (`yahooPeriod1`): a `1wk` request's `period1` is the UTC Monday at or before
   the start, never before 1970-01-05. If `period1`'s UTC date falls from Jan 1 up to that year's
   first Monday (`period1=0` included), Yahoo keys every row on Jan 1's weekday, and each row

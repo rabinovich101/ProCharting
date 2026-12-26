@@ -252,6 +252,9 @@ If it recurs, compare the stored bar with the provider's field by field — stor
 the provider is a real defect. Stored wider is what the merge keeps, and it is correct unless the
 stored volume is far above the sum of the period's daily bars: that is a double-counted response,
 which the merge keeps until the period settles and is replaced outright.
+Since 2026-12-26 a week's last day is no longer added twice where Yahoo's own days prove it
+([market-data-lake.md](../architecture/market-data-lake.md#weekly-and-monthly-candles), "A quote already in the
+week"). Months, and thin stocks whose quote has another volume than the day, still can be.
 
 ### Stuck or never-started history walks
 

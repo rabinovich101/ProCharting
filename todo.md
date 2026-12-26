@@ -25175,3 +25175,47 @@ stay as they are.
 - **Cleanup.** After Ctrl-C, and after a SIGTERM to the launch command, no process was left and port 3100 was free. The
   documented commands gave back a clean tree.
 - **Not run.** The full `docs.spec.ts` suite and the unit tests: no code they cover has changed.
+
+# A week's last day counted twice in its volume (2026-12-26)
+
+## Ask
+SPY's and AAPL's weekly volume held the last session twice. Follow it through storage and the chart with the saved Yahoo
+answers. Fix proven duplicates only, without price filters or guesses. Live updates, micro-priced trades, split
+protection (NXTC) and weeks without their last day stay as they are.
+
+## Findings
+- **It reaches the chart.** With the saved answers, main stores and shows 182.79M for SPY and 121.92M for AAPL. Yahoo's own
+  week rows say 154.79M and 108.99M, the sums of their days.
+- **Cause.** After the session Yahoo's week row holds the last day, and the quote row carries it again.
+  `canonicalizePeriodCandles` adds the two, which is right only while the session is open (APP on 2026-08-25).
+- **Yahoo's days tell the cases apart.** In all 8 listed stocks saved, the week row is the sum of the days with the last one
+  in, and the quote has that day's volume. In 23 thin stocks the quote has another volume than the day. In 20 the day has no
+  volume or is not listed. Neither proves a repeat.
+
+## Checklist
+- [x] Existing work: none. #855 and #856 change other parts of the same file.
+- [x] `upstream/stocks.ts` (`omitRepeatedQuoteVolume`): the quote's volume is left out of a week that is proven to hold it.
+- [x] Tests on the saved answers, with the cases that must not change. Seven breaks of the code, each noticed.
+- [x] Storage and the chart, main and the fix side by side.
+- [x] market-data-lake.md, the runbook, the feature map, the index.
+- [ ] Review and merge by the owner.
+
+## Review
+- **What changes.** The volume of a closed week, and nothing else. Prices, keys and months are as before.
+- **Cost.** One more Yahoo `1d` request for each `1w` refresh outside the regular session, when the week has a quote row
+  that could be in it. None during the session.
+- **Tests.** market-data 735 passed, 3 skipped. data-quality 228 passed, 7 skipped (its session database, which CI does
+  not set either). Both with their Postgres tests.
+- **Chart (Playwright and DevTools),** real app, lake and Postgres, only Yahoo replaced by the saved answers: the `Vol` row
+  went from 182.79M to 154.79M (SPY) and from 121.92M to 108.99M (AAPL). No exceptions.
+- **`opening-bell-freshness.spec.ts` fails here on main too,** on two 500s of the `chart_alerts` tables the spec does not
+  mock. Its candle checks pass.
+
+## Open items
+- [ ] A forming week keeps the larger volume in storage. One stored doubled, also by an answer that was not yet provable,
+  stays so until it settles. After the deploy, compare SPY's week with its days on an evening.
+- [ ] What Yahoo sends between the close and the next morning is not captured. The saved answers are of a Saturday, asked
+  with `range=3mo` instead of the lake's `period1` and `period2`.
+- [ ] Months: no saved answer proves a repeat, so they are unchanged.
+- [ ] Yahoo's quotes of 0.000001 (INFX, IPCIQ, GHGH, GSNC, NSPDF) are still the low of the running week and month. Nothing
+  shows whether they are trades: 24 of 52 stocks had a quote whose close lies outside its own range, most at normal prices.
