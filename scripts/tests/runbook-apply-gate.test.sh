@@ -85,7 +85,10 @@ values
   -- A short day: SIP's last bar, and Yahoo's row at the close.
   ('stocks', 'AAPL', '30m', pg_temp.epoch_ms('2025-11-28 12:30 America/New_York'), 10, 12, 9, 11, 5, 'alpaca_sip'),
   ('stocks', 'AAPL', '30m', pg_temp.epoch_ms('2025-11-28 13:00 America/New_York'), 11, 11, 11, 11, 0, 'yahoo'),
-  -- An index's last hour of that day in two rows.
+  -- An old bar on the full hour between SIP's on the half hour.
+  ('stocks', 'LMT', '1h', pg_temp.epoch_ms('2021-03-05 09:30 America/New_York'), 338, 340, 336, 339, 9, 'alpaca_sip'),
+  ('stocks', 'LMT', '1h', pg_temp.epoch_ms('2021-03-05 10:00 America/New_York'), 289, 290, 288, 289, 1, 'legacy'),
+  -- An index's last hour of that short day in two rows.
   ('indices', '^GSPC', '1h', pg_temp.epoch_ms('2025-11-28 12:30 America/New_York'), 100, 103, 99, 101, 7, 'yahoo'),
   ('indices', '^GSPC', '1h', pg_temp.epoch_ms('2025-11-28 13:00 America/New_York'), 101, 104, 100, 102, 8, 'yahoo'),
   -- Hours of ^VIX ten days ago: an old one, the new one that replaces it, and an old one without a new one. The two of 30
@@ -319,6 +322,10 @@ run_script lake 2026-12-26-index-bars-at-old-times.sql -v apply=1 >/dev/null
 check_undo 2026-12-26-index-bars-at-old-times.sql
 check_way_back 2026-12-26-index-bars-at-old-times.sql '41, 42, 51, 52'
 preamble=''
+check 2026-12-25-off-grid-legacy-bars-quarantine.sql \
+  "(select count(*) = 1 and min(source_provider) = 'alpaca_sip' from public.market_candles where symbol = 'LMT')
+   and exists (select 1 from public.market_candles_quarantine where symbol = 'LMT')"
+check_undo 2026-12-25-off-grid-legacy-bars-quarantine.sql
 check reused-ticker-series-reset.sql \
   "not exists (select 1 from public.market_candles where symbol = 'SUPN')
    and not exists (select 1 from public.market_ingestion_state where symbol = 'SUPN')
@@ -330,4 +337,4 @@ if (( failures > 0 )); then
   printf 'runbook-apply-gate: %s checks failed\n' "$failures" >&2
   exit 1
 fi
-printf 'runbook-apply-gate: 10 scripts, 13 gates: only apply=1 persists; the undo and the copies restore\n'
+printf 'runbook-apply-gate: 11 scripts, 14 gates: only apply=1 persists; the undo and the copies restore\n'
