@@ -243,6 +243,7 @@ jobs:
         bash scripts/tests/lake-vacuum.test.sh
         bash scripts/tests/market-fetch-windows-purge.test.sh
         bash scripts/tests/runbook-apply-gate.test.sh
+        bash scripts/tests/nyse-short-days-reread.test.sh
         bash scripts/tests/setup-vm-caddy.test.sh
         bash scripts/tests/caddy-routing.test.sh
         bash scripts/tests/github-runner-cleanup.test.sh

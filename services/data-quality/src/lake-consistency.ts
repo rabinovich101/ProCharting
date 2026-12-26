@@ -17,14 +17,20 @@ import type { QualityIssue } from './types.ts';
  *   than 5%: the two intervals sit on different adjustment bases (AMC 2020, a steady 1.63x), or
  *   the period's last daily session is missing (`sessions` and `lastDailyTime` tell which).
  *   Those periods are left out of the extreme check, which would otherwise fire on every one.
+ * - `period_volume_mismatch`: a settled SIP week holds over 5% more shares than its SIP days. It is
+ *   the sum of those days, so Alpaca has completed one of them since the lake read it. A week,
+ *   because one short day is a fifth of it and a twentieth of a month.
  * - `duplicate_daily_session`: two daily rows for one New York session (QQQ 2026-09-08 at 13:30Z
  *   and 20:00Z). `npm run repair-daily` in market-data folds them.
  *
- * Which row is wrong takes a provider. One case is provable, a SIP daily extreme neither Yahoo nor
- * SIP's own intraday bars reach, so a daily SIP row that sticks out of its period is fetched again
- * through the candle audit's extreme check (`selectSipDailyOutliers`). Waiting for the audit's
- * history walk was not enough: one cycle takes months, and SPY's 2026-02-02 row, stored before that
- * check existed, sat in this report from 2026-10-04 until a chart page happened to refetch it.
+ * Which row is wrong takes a provider. Two cases are provable: a SIP daily extreme neither Yahoo nor
+ * SIP's own intraday bars reach, and a day SIP serves whole by now. So a daily SIP row that sticks out
+ * of its period, and the days of a week that holds more than they do, are fetched again through the
+ * candle audit (`selectSipDailyOutliers`). Waiting for its history walk was not enough: one cycle takes
+ * months. SPY's 2026-02-02 row, stored before the extreme check existed, sat in this report from
+ * 2026-10-04 until a chart page happened to refetch it. NYSE stocks held five days of 2021 and 2022
+ * with little more than the opening and closing prints for weeks after Alpaca had completed them,
+ * beside right weeks: a weekly walk is back within 25 days.
  * Everything else is reported only. 5% sits above the ordinary seams between the two providers
  * measured on 55 symbols (spin-off and dividend adjustments, opening-print definitions: all under
  * 2%). Stocks only, because the grouping uses New York calendar weeks and months.
@@ -35,6 +41,7 @@ export const CONSISTENCY_TOLERANCE = 0.05;
 export const CONSISTENCY_KINDS = [
   'period_extreme_mismatch',
   'period_close_mismatch',
+  'period_volume_mismatch',
   'duplicate_daily_session',
 ] as const;
 
@@ -92,10 +99,10 @@ export const findConsistencyViolations = async (
     evidence: Record<string, unknown>;
   }>(
     `with daily as (
-       select symbol, time, high, low, close, source_provider, local_time::date as session,
+       select symbol, time, high, low, close, volume, source_provider, local_time::date as session,
               date_trunc('week', local_time)::date as week,
               date_trunc('month', local_time)::date as month
-         from (select symbol, time, high, low, close, source_provider,
+         from (select symbol, time, high, low, close, volume, source_provider,
                       to_timestamp(time / 1000.0) at time zone 'America/New_York' as local_time
                  from public.market_candles
                 where venue = 'stocks' and interval = '1d' and symbol = any($1::text[])) rows
@@ -104,6 +111,7 @@ export const findConsistencyViolations = async (
          from daily group by symbol
      ), periods as (
        select candle.symbol, candle.interval, candle.time, candle.high, candle.low, candle.close,
+              candle.volume, candle.source_provider,
               date_trunc(case candle.interval when '1w' then 'week' else 'month' end,
                 (to_timestamp(candle.time / 1000.0) at time zone 'America/New_York')
                   + interval '1 hour')::date as period
@@ -118,17 +126,18 @@ export const findConsistencyViolations = async (
      ), daily_periods as (
        -- Aggregate before joining: a join on a per-row CASE cannot be hashed.
        select symbol, interval, period, max(high) as daily_high, min(low) as daily_low,
-              count(*)::int as sessions, max(time) as last_time,
+              count(*)::int as sessions, min(time) as first_time, max(time) as last_time,
+              sum(volume) as daily_volume, bool_and(source_provider = 'alpaca_sip') as is_sip,
               (array_agg(close order by time desc))[1] as last_close,
               -- The same order picks each extreme's time and provider, so they name one row.
               (array_agg(time order by high desc, time))[1] as high_time,
               (array_agg(source_provider order by high desc, time))[1] as high_provider,
               (array_agg(time order by low, time))[1] as low_time,
               (array_agg(source_provider order by low, time))[1] as low_provider
-         from (select symbol, '1w' as interval, week as period, time, high, low, close,
+         from (select symbol, '1w' as interval, week as period, time, high, low, close, volume,
                       source_provider from daily
                union all
-               select symbol, '1M', month, time, high, low, close, source_provider
+               select symbol, '1M', month, time, high, low, close, volume, source_provider
                  from daily) spread
         group by symbol, interval, period
      ), rollup as (
@@ -136,7 +145,9 @@ export const findConsistencyViolations = async (
               settled.high, settled.low, settled.close, daily_periods.daily_high,
               daily_periods.daily_low, daily_periods.sessions, daily_periods.last_time,
               daily_periods.last_close, daily_periods.high_time, daily_periods.low_time,
-              daily_periods.high_provider, daily_periods.low_provider
+              daily_periods.high_provider, daily_periods.low_provider,
+              settled.volume, daily_periods.daily_volume, daily_periods.first_time,
+              settled.source_provider = 'alpaca_sip' and daily_periods.is_sip as is_sip
          from settled join daily_periods using (symbol, interval, period)
      )
      select 'duplicate_daily_session' as kind, symbol, '1d' as interval, session::text as period,
@@ -147,6 +158,13 @@ export const findConsistencyViolations = async (
             jsonb_build_object('close', close, 'lastDailyClose', last_close,
               'lastDailyTime', last_time, 'sessions', sessions)
        from rollup where abs(close / last_close - 1) > $2
+     union all
+     select 'period_volume_mismatch', symbol, interval, period::text, time,
+            jsonb_build_object('volume', volume, 'dailyVolume', daily_volume,
+              'firstDailyTime', first_time, 'lastDailyTime', last_time, 'sessions', sessions)
+       from rollup
+      where interval = '1w' and is_sip and daily_volume < volume * (1 - $2)
+        and abs(close / last_close - 1) <= $2
      union all
      select 'period_extreme_mismatch', symbol, interval, period::text, time,
             jsonb_build_object('high', high, 'low', low, 'dailyHigh', daily_high,
@@ -167,13 +185,15 @@ export interface SipDailySession {
   symbol: string;
   /** The daily row's key, the session's 09:30 New York open. */
   time: number;
+  /** The key of the last session, where the days of a whole week are blamed. */
+  lastTime?: number;
 }
 
 /**
- * The daily sessions the candle audit's SIP extreme check can settle: a daily high or low beyond
- * its settled week or month, on a row Alpaca's SIP supplied. A period bar beyond its dailies, and a
- * Yahoo or legacy daily row, are defects that check cannot judge, so they stay reported only. A
- * session blamed by both its week and its month is listed once.
+ * The daily sessions the candle audit can settle: a daily high or low beyond its settled week or
+ * month, on a row Alpaca's SIP supplied, and the days of a week that holds more shares than they do.
+ * A period bar beyond its dailies, and a Yahoo or legacy daily row, are defects the audit cannot
+ * judge, so they stay reported only. A session blamed by both its week and its month is listed once.
  */
 export const selectSipDailyOutliers = (
   findings: readonly ConsistencyFinding[],
@@ -184,6 +204,11 @@ export const selectSipDailyOutliers = (
     sessions.set(`${symbol}:${String(time)}`, { symbol, time: Number(time) });
   };
   for (const { symbol, kind, evidence } of findings) {
+    if (kind === 'period_volume_mismatch') {
+      const { firstDailyTime: time, lastDailyTime: lastTime } = evidence as Record<string, number>;
+      sessions.set(`${symbol}:${time}-${lastTime}`, { symbol, time, lastTime });
+      continue;
+    }
     if (kind !== 'period_extreme_mismatch') continue;
     const { low, high, dailyLow, dailyHigh } = evidence as Record<string, number>;
     if (dailyLow < low * (1 - tolerance) && evidence.dailyLowProvider === 'alpaca_sip') {
@@ -242,7 +267,7 @@ export interface ConsistencyAuditOptions {
   pause(databaseElapsedMs: number): Promise<void>;
   save(issue: QualityIssue): Promise<void>;
   resolve(keys: readonly string[]): Promise<void>;
-  /** Fetches one `selectSipDailyOutliers` session again through the candle audit. */
+  /** Fetches what `selectSipDailyOutliers` names again through the candle audit. */
   reverify(session: SipDailySession): Promise<void>;
   /** Called with the last symbol of each finished batch, then with null once the pass is done. */
   checkpoint(afterSymbol: string | null): Promise<void>;
@@ -277,7 +302,12 @@ export const auditLakeConsistency = async (
   const summary: ConsistencyAuditSummary = {
     series: 0,
     issues: 0,
-    findings: { period_extreme_mismatch: 0, period_close_mismatch: 0, duplicate_daily_session: 0 },
+    findings: {
+      period_extreme_mismatch: 0,
+      period_close_mismatch: 0,
+      period_volume_mismatch: 0,
+      duplicate_daily_session: 0,
+    },
     reverified: 0,
   };
   let afterSymbol = options.resumeAfter ?? '';
