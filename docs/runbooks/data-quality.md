@@ -717,6 +717,49 @@ Bars older than 60 days stay as they were stored. From 2026-07-16 to 2026-10-27 
 the full hour and at half past. The undo in the header is for going back to a release before this one;
 the header also says which new bars have to go then.
 
+### Old bars off the regular grid
+
+20 series of 14 stocks held bars from before migration 017 at times no provider has a bar for: on the full hour
+between the `1h` bars, and before 09:30 or after 16:00 New York on `30m` and `4h`
+([known gap](../architecture/market-data-lake.md#known-gaps-and-open-items)).
+`2026-12-25-off-grid-legacy-bars-quarantine.sql` in this folder counts them, and with `apply=1` moves the ones Alpaca
+has the time or the day of to the quarantine table. Its header has the commands and the undo.
+
+**After `apply=1`, refresh the app's snapshots.** They still hold the bars, and only a reply with the tail state `fresh`
+replaces one ([stock route](../architecture/chart-data-loading.md#stock-current-tail-route-apistocks)). This asks up to
+eight times for each series, and prints the ones that never got it and a count. Repeat it until all are refreshed:
+
+```sh
+site=https://tradingvoo.com
+series=$(ssh procharts 'docker exec -i supabase-db psql -U postgres -d postgres -qAtF" "' <<'SQL'
+select distinct symbol, interval from public.market_candles_quarantine where quarantine_reason like 'off the regular grid%';
+SQL
+)
+while read -r symbol interval; do
+  for try in 1 2 3 4 5 6 7 8; do
+    state=$(curl -sG -o /dev/null -D - "$site/api/stocks" -d "symbol=$symbol" -d "interval=$interval" \
+      -d limit=5000 -d confirm=true | tr -d '\r' | awk 'tolower($1) == "x-market-data-tail-state:" {print $2}')
+    [ "$state" = fresh ] && break
+    sleep 3
+  done
+  echo "$symbol $interval ${state:-unanswered}"
+  sleep 1
+done <<< "${series:?no moved bars, nothing to refresh}" |
+  awk '$3 == "fresh" {fresh++; next} {print} END {print fresh + 0, "of", NR, "refreshed"}'
+curl -s "$site/api/stocks?symbol=LMT&interval=1h&limit=5000" |
+  python3 -c 'import json, sys; print(sum(bar[0] % 3600000 == 0 for bar in json.load(sys.stdin)), "bars on the full hour left")'
+```
+
+The alerts service counts the bars under a drawn line and keeps them in memory. No alert was set on an intraday interval
+of a stock on 2026-12-25. If one is on a drawn line in one of these series, restart the service after the refresh
+(`docker restart $(docker ps -q --filter label=com.docker.compose.service=alerts)` on the VM).
+
+**What stays** (`stays` in the output) were 1,154 `30m` bars of AAPL, GOOGL, ISRG, SKHY, SMCI, SPCX and VST on 2026-12-25.
+On their days the regular bars are old ones too. The stock's `30m` history walk replaces those, 64 days in four and a half,
+and then the script takes the rest. From where the walks were that day this takes two weeks for GOOGL, SKHY and
+SPCX, a month for AAPL and ISRG, six weeks for VST and five months for SMCI. The statement under "Intraday walks" above,
+with these seven symbols and `30m`, brings them through sooner. A dry run shows what has become ready.
+
 ## Turning things off
 
 In increasing order of blast radius. Prefer the narrowest that resolves the incident.

@@ -24804,7 +24804,7 @@ prepare it as a pull request. No production write.
   #836 had measured them there.
 
 ## Open items
-- [ ] The `1h` series of AAPL, FN, GWRE, LMT, PLTR and VSH hold `legacy` bars on the full hour between Alpaca's on the half
+- [x] (Counted, script ready: the last entry.) The `1h` series of AAPL, FN, GWRE, LMT, PLTR and VSH hold `legacy` bars on the full hour between Alpaca's on the half
   hour (LMT 10,532, VSH 8,000), adjusted for dividends. A chart draws both: LMT's closes at 288.71, 336.58 and 288.04 in
   turn on 2021-03-05. Needs a count over all series and an owner-run clean-up. So do the `legacy` `30m` bars from outside trading hours (SMCI 605, VSH 23, LMT 14).
 - [ ] `backfill` and gap-fill record Yahoo's 60 or 730 days as the coverage of a fetch Alpaca served in full. A `30m`
@@ -24819,13 +24819,13 @@ The read-only report counts those rows by symbol and interval. Cleanup remains o
 - [x] Readers traced to the end: alerts, backtests, saved drawings.
 - [x] Writers: what makes a row `legacy`, and when migration 025 runs again.
 - [x] Census file `docs/runbooks/stock-off-grid-legacy-bars-census.sql`, checked on a local database.
-- [ ] Run the census on production, outside US market hours and the nightly sweep. If it finds many more series than
+- [x] Run the census on production, outside US market hours and the nightly sweep. If it finds many more series than
   AAPL, FN, GWRE, LMT, PLTR, SMCI and VSH, tell the owner before writing the script.
-- [ ] Owner-run script that moves the bars to `market_candles_quarantine`: counts by default, `apply=1`, undo.
-- [ ] Migration 025's copies: if part 4 of the census shows any, the script has to deal with them too.
-- [ ] Apply and undo on a local database with production's rows of LMT, VSH and SMCI, then `repair-quarantined`.
-- [ ] LMT's `1h` chart before and after in Playwright on a local lake.
-- [ ] Document and verify the cleanup, then open its pull request.
+- [x] Owner-run script that moves the bars to `market_candles_quarantine`: counts by default, `apply=1`, undo.
+- [x] Migration 025's copies: if part 4 of the census shows any, the script has to deal with them too. None it could put back.
+- [x] Apply and undo on a local database with production's rows of LMT, VSH and SMCI, then `repair-quarantined`.
+- [x] LMT's `1h` chart before and after in Playwright on a local lake.
+- [x] Document and verify the cleanup, then open its pull request. See "Old stock bars off the regular grid: the clean-up" below.
 
 ## Review
 - **Alerts:** an alert on a drawn line counts every bar since the line's first point, not the newest two. The deleted bars
@@ -25443,6 +25443,62 @@ owner's merge review. Coordinate with #848. No change on production.
   them after they left their exchange. Seven are over 20% apart (GPMT 1.75 beside 0.63).
 - [ ] Yahoo's live quote had an open, high and low of 0.000001 for five stocks (INFX, IPCIQ, GHGH, GSNC, NSPDF). It is the
   low of their running week and month.
+
+# Old stock bars off the regular grid: the clean-up (2026-12-25)
+
+## Ask
+Count the `legacy` bars of stocks at times the regular grid does not have, in every series of `30m` to `12h`, and
+prepare a clean-up the owner can run. A bar goes only where Alpaca covers the same session. No production write.
+
+## Findings
+- **20 series of 14 stocks, 51,038 bars.** 49,575 are the `1h` bars already known. 11 small series are new: AAPL, GOOGL,
+  SPCX, SKHY, VST, ISRG and PG on `30m` (794 bars) and CRDO, VST, LMT and VSH on `4h` (27). None on `8h` and `12h`. The
+  newest was first written on 2026-08-22, so the list can only get shorter.
+- **SMCI is not ready.** 579 of its 605 bars stand on days where the series has no Alpaca bar at all: its history walk was
+  at 2026-10-25. The same holds for most of AAPL's and GOOGL's `30m` bars, a part of SPCX's and SKHY's, and all of VST's
+  and ISRG's. A walk step is 64 days in four and a half, so SMCI takes five months unless its walk is put first.
+- **`repair-quarantined` would have asked for all of them.** It takes the oldest 1,000 rows without a repair, and these can
+  never get one. They would have filled every run and used up Alpaca's 200 requests a minute, which live charts share.
+- **Reading every bar of 1,081 series was not needed.** The times are in an index. Searching there first took two and a
+  half minutes on production.
+
+## Checklist
+- [x] Search all stock series on production, read-only, at 21:00Z. Scope reported before the script was written.
+- [x] `docs/runbooks/2026-12-25-off-grid-legacy-bars-quarantine.sql`: 49,883 bars go, 1,154 stay.
+- [x] Dry run, wrong values of `apply`, apply, second run, undo and a third run on production's rows, every row compared.
+- [x] The plans on production, read-only: primary key only.
+- [x] `repair-quarantined` leaves out what a clean-up script moved. Test first.
+- [x] LMT's `1h` chart before and after. The owner's steps rehearsed against the app.
+- [x] Docs, runbook, verify notes.
+- [ ] Merge and deploy.
+- [ ] The owner runs the script, outside US market hours and the nightly sweep, then the refresh in
+  `docs/runbooks/data-quality.md`, "Old bars off the regular grid".
+- [ ] The owner runs it again once the `30m` walks of AAPL, GOOGL, ISRG, SKHY, SMCI, SPCX and VST have passed: 1,154 bars.
+
+## Review
+- **Rule.** A bar that shares time with the session goes where Alpaca has a bar over that time in the same series. One
+  outside it goes where Alpaca has the day and no old bar is left among the regular ones. "Any Alpaca bar that day"
+  would take 13 more, on days that are half old.
+- **Counts.** The SQL, a count in Python on exported rows and the search on production agree in every series. The merged
+  census of #844 gives the same for the 20 series, apart from the 13 bars of the looser rule and one flat `4h` bar of VST
+  that belongs to `repair-terminal-quotes` (#840, #849).
+- **Script.** On production's rows of the 20 series beside 35 others (383,633 rows, PostgreSQL 15.8 as in production) it moved
+  exactly those bars, and all others and all copies are equal to the last digit. The undo restores the table exactly. 13
+  breaks of the rule, each noticed by a made-up bar or the printed count. The gate test covers it on PostgreSQL 17.
+- **Nothing puts them back.** `repair-quarantined` of the release before asked for 18,575 of them and restored none; the new
+  one selects none and still repairs a broken row that was quarantined after them. The real worker walked LMT's `30m`,
+  `1h` and `4h` and VSH's `1h` and `4h` back to 2020-07-27 and wrote no bar off the grid. Migration 025 holds no copy it
+  could restore.
+- **Chart (Playwright).** LMT `1h`: 21,768 bars before, 10,532 of them on the full hour; 11,236 after, none. 2021-03-05 has
+  seven bars between 335.13 and 341.17 instead of 14 between 286.81 and 341.17.
+- **App snapshot.** After the script alone, a read of 5,000 bars still had 2,161 deleted ones, marked confirmed. After the
+  runbook's block, none, in `bash` and in `zsh`.
+- **What changes for users.** Scanner rows of 18 series are computed again (42 to 45% of the hourly bars it read for the six
+  stocks were these). New backtests on these `1h` series cover about twice the time. A drawing anchored on such a bar
+  keeps its time and price and lies between two bars. No alert is set on an intraday interval of a stock.
+- **Tests.** market-data 730 of 731 (one needs Linux's `flock`), with every database test on, its build, and the gate test.
+- **Not verified.** The delete itself on production, only its plan. SIP was a stand-in with production's own bars; it lacks the
+  last two days, so VSH's `30m` walk stayed at its first window. `1m`, `5m` and `15m` were not searched.
 
 # The opening-bell browser test and the chart alerts (2026-12-26)
 
