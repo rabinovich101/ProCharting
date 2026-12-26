@@ -342,18 +342,35 @@ showed it: 2021-04-19, 2021-10-25, 2022-01-24, 2022-01-26 and 2022-03-08.
   monthly one in 10, but a daily walk only in about three months. In between, right weeks stood beside old days.
 - **Now** the [consistency sweep](#candle-audits) compares a week's volume with its days and has the days of a
   week that holds more read again, within a day of the weekly walk.
-- **Stored bars.** The daily walks reach the five days by themselves between the end of January and the end of
-  February 2027. `docs/runbooks/2026-12-25-nyse-short-days-reread.sql`, owner-run, puts them first:
-  the days are right after about 8 hours, weeks and months after 17. `docs/runbooks/nyse-short-days-census.sql`
-  counts what is left. The script takes neither the eight stocks above, which the sweep finds, nor the daily walk
-  of a stock that has priority already. TWTR, FRC and PXD follow about ten days later: their first window is
-  empty, which ends the priority. The walks start again from today and lose their place near 1975.
+- **Stored bars.** The daily walks would have reached the five days between the end of January and the end of
+  February 2027. On 2026-12-26 `docs/runbooks/2026-12-25-nyse-short-days-reread.sql` put those of 2,184 stocks first.
+  The days were done after 8.5 hours, weeks and months after 17.7. Every bar around the five days was compared with
+  a copy from the day before, and `docs/runbooks/nyse-short-days-census.sql` counts what is left.
+  - *Days.* 7,100 of the 7,665 short bars hold more volume. Of those Yahoo still covers, 95.5% hold at least 95% of
+    its volume on the first four days and 80% on 2022-03-08. The count had missed some: 1,716 more bars of the five
+    days have new values, 1,622 of them on 2022-01-26, and 63 more than doubled their volume (AES, UTZ, SST).
+  - *Weeks and months.* Of 7,909 weeks 4,870 held over 5% more volume than their days before, 6 do now (ATTOF,
+    CNDA, IP, MSGK). Many old weeks were short themselves, most of them that of 2021-10-25: against the days of
+    now 2,160 of them held over 5% too little and 1,949 months over 1%, and 86 and 80 still do.
+  - *Other days.* Around the five days 104 bars of ENOV, FBIN, XPO and CIG.C moved, further away 89 days of SNX in
+    2020: Alpaca's bars from before a spin-off or stock dividend gave way to Yahoo's adjusted ones. What the walks
+    did to other days was not compared. By 18:20 UTC the sweep had closed 38 old findings in these stocks and
+    opened one.
+  - *Not reached:* the eight stocks above, which the sweep finds, and 35 stocks with 87 bars whose series has a gap
+    after them, because the script takes only a series without one (SI, RVI, CNDA). SW follows after some days,
+    FRC, PXD and TWTR after about ten: their first window is empty, which ends the priority.
+  - *The walks* started again from today and lost their place near 1975, so the years before May 1977 of up to 119
+    stocks (WMT, F, AXP) come about two months later.
 - **Not covered.**
-  - A day Alpaca has not completed. On 2022-03-08 that was so for 398 stocks when their weeks were built last
-    (2026-12-05 to 12-19), most of them bond funds and other small issues: VKQ has 2 shares, 785,000 on Yahoo.
-    The sweep picks each one up after Alpaca does.
-  - The weeks and months of a stock Yahoo has cut (AES, LEG, AVB): only Yahoo's bar starts a rebuild. Their days
-    are corrected by the daily walk, their weeks keep the short volume.
+  - A day Alpaca has not completed. On 2026-12-26 it still served the stored bar, or its price was refused, for 467
+    of the bars, 415 of them on 2022-03-08. Over half of those are closed-end funds, the rest notes, preferred
+    shares and thinly traded stocks: VKQ has 2 shares, 785,000 on Yahoo. About 70 more of that day are completed in
+    part and hold less than 80% of Yahoo's volume (RYAM, GMED, LADR), not counting stocks whose volume differs
+    from Yahoo's by a factor on every day. The sweep picks a day up after Alpaca has added enough to lift its week
+    by 5%, the daily walk any change.
+  - The weeks and months of a stock Yahoo has cut: only Yahoo's bar starts a rebuild, so the daily walk corrects the
+    days and the weeks keep the short volume. 32 of the 56 affected ones have such a week or month (AES, ATKR, ACA).
+    LEG and AVB have no weekly or monthly bars from before July 2026 at all.
   - Intraday bars. 31 stored `1h` and `4h` series of 21 stocks (LMT, IBM, VZ, MCD, PLTR among them) hold the first
     bar alone on one to three of the days. Their own walks bring the rest, a window of 200 days at a time.
   - Single days around a merger or a change of exchange, for which Alpaca has a bar with hardly any volume: 14

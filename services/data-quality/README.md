@@ -249,7 +249,7 @@ basis".
 | --- | --- | --- |
 | `period_extreme_mismatch` | A settled week/month's high or low and its daily bars' extremes differ by more than 5%, either way. | SPY/IVW/VZ/UBS/NVDA daily bad prints; T, WMT, XOM, UNH, LLY, PLTR, NIO on 2023-01-24; XLE and UVXY weekly bars around 2024-09-02 |
 | `period_close_mismatch` | A settled period's close and its last daily close differ by more than 5%: the intervals sit on different adjustment bases, or the period's last daily session is missing (`sessions`, `lastDailyTime`). Those periods are left out of the extreme check. | AMC 2020, a steady 1.63x |
-| `period_volume_mismatch` | A settled SIP week holds over 5% more volume than its SIP days, so Alpaca has completed one of them since they were stored. The pass reads those days again as one window; a close over 1% off the stored one stops the write. | On 2026-12-25: 1,726 NYSE stocks in the week of 2021-04-19, 1,413 in that of 2022-01-24, 1,495 in that of 2022-03-07 |
+| `period_volume_mismatch` | A settled SIP week holds over 5% more volume than its SIP days, so Alpaca has completed one of them since they were stored. The pass reads those days again as one window; a close over 1% off the stored one stops the write. | On 2026-12-25: 1,726 NYSE stocks in the week of 2021-04-19, 1,413 in that of 2022-01-24, 1,495 in that of 2022-03-07. After the repair of 2026-12-26: 1, 1 and 2 |
 | `duplicate_daily_session` | Two daily rows for one New York session. market-data's `repair-daily --venue=stocks` folds them ([commands](../market-data/README.md#repair-duplicate-daily-sessions)). | 33 of 53 sampled symbols on 2026-09-08 (13:30Z and ~20:00Z) |
 
 A period is compared only when the daily history covers it from its first day and has a later

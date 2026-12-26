@@ -517,8 +517,8 @@ The worker logs each read as `sip_daily_reverify`, with the week's first day as 
 - **A day that is short in the week as well** is not found: Alpaca has not completed it, or Yahoo has cut the
   stock's history and nothing rebuilds its weeks.
 - **The five days of 2021 and 2022:** `nyse-short-days-census.sql` in this folder counts what is left (read-only).
-  `2026-12-25-nyse-short-days-reread.sql` restarts the walks of the stocks concerned; dry run, cost and
-  commands are in its header.
+  `2026-12-25-nyse-short-days-reread.sql` restarted the walks of the stocks concerned on 2026-12-26. Dry run, cost
+  and commands are in its header, for another database.
 
 ### Stored basis
 

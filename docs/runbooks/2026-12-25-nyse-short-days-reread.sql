@@ -1,11 +1,13 @@
 -- OWNER-RUN. Puts the daily, weekly and monthly history walks of NYSE stocks first, so that the lake reads
 -- five days again whose daily bars hold only part of the trading. It works on the release that is live now.
+-- DONE: ran on production on 2026-12-26 at 00:13 UTC, for 2,184 stocks. The days were done after 8.5 hours, weeks and
+-- months after 17.7. Of the 7,665 short bars (269 of them of stocks without Yahoo data) 7,100 hold more volume now.
 --
 -- What happened: Alpaca lacked most trades of NYSE stocks on 2021-04-19, 2021-10-25, 2022-01-24, 2022-01-26
 -- and 2022-03-08. On three of the days its daily bars held little more than the opening and closing prints,
 -- and the lake stored what it got: 7,396 bars of 1,988 stocks. Alpaca completed the days between the end of
--- November and 2026-12-24. The daily walks compared them last around 2026-09-30 and are back there between
--- the end of January and the end of February. See "Days Alpaca completed later" in
+-- November and 2026-12-24. The daily walks compared them last around 2026-09-30 and would have been back there
+-- between the end of January and the end of February. See "Days Alpaca completed later" in
 -- docs/architecture/market-data-lake.md.
 --
 -- What it does: takes the stocks the directory lists on the NYSE and the 204 below, which were affected and
@@ -26,7 +28,7 @@
 -- need the same requests. A stock that stopped trading before October 2024 (TWTR, FRC, PXD) follows about ten
 -- days later: the first step finds nothing, and that ends the priority.
 --
--- The daily walks lose their place. They stand between 1972 and 1981, near the end of their first pass, and
+-- The daily walks lose their place. They stood between 1972 and 1981, near the end of their first pass, and
 -- start again from today. What was left comes about two months later: the years before May 1977 of up to 119
 -- stocks (WMT, F, AXP). So keep a copy of the job rows from before the run. With it the places can be put back.
 --

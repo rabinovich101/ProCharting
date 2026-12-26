@@ -26,7 +26,13 @@
 --     2022-01-28  normal  1985           73               16
 --     2022-03-08  short   1991         1857             1768              1495
 --     2022-03-10  normal  1991          117               27
--- A comparison with Yahoo's volume counted 7,396 short bars of 1,988 stocks that day, on every exchange: some
+-- On 2026-12-26 at 18:17 UTC, after it (the normal days have the same counts under half and of prints only):
+--     2021-04-19  short   1886 stocks    60 under half    24 prints only     1 weeks hold more
+--     2021-10-25  short   1953           76               25                 0
+--     2022-01-24  short   1981           28               15                 1
+--     2022-01-26  short   1981           41               17                 1
+--     2022-03-08  short   1988          372              293                 2
+-- A comparison with Yahoo's volume counted 7,396 short bars of 1,988 stocks on 2026-12-25, on every exchange: some
 -- of the stocks have left the NYSE since, and the milder cases of 2022-01-26 are not under half.
 --
 -- Part 2: how many of the walks that script restarts have not come to the five days yet. The 204 stocks of its
