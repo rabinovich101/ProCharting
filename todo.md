@@ -24888,9 +24888,13 @@ days stay as they are.
   The dry run changes nothing, a second run finds nothing, the undo restores the table.
 - **Chart (Playwright).** `INDEX:^GSPC` on `1h` ends with 13:00 on the old lake and with 12:30 on the new one; `30m` ends with 13:00 on both.
 - **Tests.** market-data 692 of 701, 9 skipped (they need a database), none failed.
-- **Differs from TradingView still.** It draws flat bars after the last print (13:30 on `1h`, 13:05 to 13:35 on `5m`, 13:01 and
-  later on `1m`). Yahoo does not serve them.
+- **Differs from TradingView still.** It draws flat bars after the last print (13:30 on `1h`, 13:05 to 13:35 on `5m`, 13:03 and
+  later on `1m`). Yahoo does not serve them. Nor does it serve 13:01 and 13:02 on `1m`, which move (corrected on 2026-12-26):
+  the last `1m` close is up to 2.73 points off the day's. Asked with `includePrePost` it sends the same rows.
 - **Not verified.** Production was not read. What Yahoo sends in the first minutes after an early close.
+- **Production read on 2026-12-26,** after #847, #853 and the script. 29 bars of both indices on `1m` to `1h`, from five short
+  days since 2025-07-03, equal TradingView's within 0.012 (`15m`: bars made of its `5m`). `4h` to `12h` close at the day's last price, and no `1h`
+  bar is keyed 13:00 or later. On 43 saved charts of 29 symbols only the `1h` of the eight listed indices differs from the parser of #837.
 
 # `4h` bars at the close of a full summer day (2026-12-24)
 
