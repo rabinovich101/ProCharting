@@ -1,7 +1,8 @@
 import type { DbQueryExecutor } from './db.ts';
-import { canonicalPeriodOpen, utcDayStart } from './intervals.ts';
+import { canonicalPeriodOpen } from './intervals.ts';
 import type { Candle } from './types.ts';
 import { isTradedSession } from './upstream/sip-basis.ts';
+import { isInListingRange } from './upstream/sip-listing.ts';
 import type { StockCandleFetchResult } from './upstream/stocks.ts';
 
 /** The first bars the lake holds of a stock, SIP's days without a trade left out. */
@@ -31,8 +32,8 @@ const selectStoredStart = async (db: DbQueryExecutor, symbol: string): Promise<S
 
 /**
  * Takes the days from before a stock's listing out of a fetch result where Yahoo says nothing about
- * them (`sipFirstTradeTime`, upstream/sip-listing.ts) and the lake shows the listing: its daily, weekly
- * and monthly series all begin with SIP's first trade. The lake's weeks and months are the periods
+ * them (`listing`, upstream/sip-listing.ts) and the lake shows the listing: its daily, weekly and monthly
+ * series all begin there. The lake's weeks and months are the periods
  * Yahoo served while it still had the stock's history. Where a series is missing, or holds anything
  * older, the days stay.
  */
@@ -41,18 +42,18 @@ export const omitPreListingDays = async (
   symbol: string,
   result: StockCandleFetchResult,
 ): Promise<StockCandleFetchResult> => {
-  const listing = result.candles.find((candle) => candle.sipFirstTradeTime)?.sipFirstTradeTime;
+  const listing = result.candles.find((candle) => candle.listing)?.listing;
   if (listing === undefined) return result;
   const { day, week, month } = await selectStoredStart(db, symbol);
   const isListingStored =
     day !== null &&
     isTradedSession(day as Candle) &&
-    utcDayStart(day.time) === utcDayStart(listing) &&
+    isInListingRange(day.time, listing) &&
     week !== null &&
-    canonicalPeriodOpen(week, '1w') === canonicalPeriodOpen(listing, '1w') &&
+    canonicalPeriodOpen(week, '1w') === canonicalPeriodOpen(day.time, '1w') &&
     month !== null &&
-    canonicalPeriodOpen(month, '1M') === canonicalPeriodOpen(listing, '1M');
+    canonicalPeriodOpen(month, '1M') === canonicalPeriodOpen(day.time, '1M');
   return isListingStored
-    ? { ...result, candles: result.candles.filter((candle) => !candle.sipFirstTradeTime) }
+    ? { ...result, candles: result.candles.filter((candle) => !candle.listing) }
     : result;
 };

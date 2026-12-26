@@ -25196,7 +25196,10 @@ out of the lake without hiding real history, no ticker-specific code, and a reve
 - **Cause.** Alpaca serves days without a trade from its first session on, and nothing asked whether the stock was listed.
   Yahoo's date alone would not have helped: it has cut DV's history and names 2026-07-17.
 - **Rule.** `upstream/sip-listing.ts` and `pre-listing.ts`; described in `docs/architecture/market-data-lake.md`.
-- **Checked.** 17 deliberate breaks of the rule, each noticed by a test. The script and its undo with a client polling the
+- **Found in review of 0806c714, fixed.** The verdict came from the whole history and was applied to the rows of another
+  answer. A history that lacked a day let it in, an empty one let in all 185, for ten minutes, and a trade in the window alone was
+  dropped. The days are now compared row by row, a mismatch waits and is read again, and a trade is never left out.
+- **Checked.** 26 deliberate breaks of the rule, each noticed by a test. The script and its undo with a client polling the
   series all the time: the days stay out, and the undo gives every row back.
-- **`ARCHITECTURE.md`** is unchanged: #848 and #852 both change the line this would belong in.
+- **#854 has to be deployed before the script runs:** `repair-quarantined` would store the moved days again.
 - **Not proven.** Alpaca's own answer about DV was never recorded; the fixture is made from the stored rows.

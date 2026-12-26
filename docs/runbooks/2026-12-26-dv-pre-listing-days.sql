@@ -3,7 +3,8 @@
 --
 -- Run it only after market-data and data-quality run a release with `omitPreListingDays`
 -- (services/market-data/src/pre-listing.ts). Under the release before it, the next walk or chart request
--- over those days stores them again. Do not run it while the walks of
+-- over those days stores them again. The release also has to hold #854: before it, `repair-quarantined`
+-- takes the moved rows for broken ones and puts them back. Do not run it while the walks of
 -- 2026-12-25-nyse-short-days-reread.sql are under way.
 --
 -- What happened: Alpaca serves DV from its own first session, 2020-07-27, at 36.90 with volume 0. The lake

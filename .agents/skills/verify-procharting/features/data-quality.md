@@ -559,6 +559,9 @@ Short days: the day after Thanksgiving, and July 3 and December 24 when they fal
   listing or the lake does; they stay for an older listing, a reused ticker, a session Yahoo lists, a flat day
   with volume, an untraded run after a trade, and providers that name different days. Without Yahoo's
   answer they wait and the result is degraded.
+- **Alpaca's two answers differ:** the stub's `changeSip` changes the window or the whole history alone. One day
+  missing, an empty reply, the untraded days missing: none is stored, the result is degraded, and the next request reads
+  the history again. A trade in the window alone is stored.
 - **Writers:** the subtest "days from before a listing do not enter the lake, through no writer" in
   `candle-audit-postgres.test.mts`: audit, chart request and backfill on Postgres.
 - **Scripts:** `bash scripts/tests/runbook-apply-gate.test.sh`: dry run, `apply=1` alone commits, undo, other states refused.

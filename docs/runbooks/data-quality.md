@@ -632,6 +632,7 @@ New ones are left out. Stored ones stay until a script takes them out.
 - DV, 185 days: `2026-12-26-dv-pre-listing-days.sql`. Without a variable it is a dry run, and only `-v apply=1`
   commits. It stops unless DV is in exactly the state it was written for. Run it after market-data and
   data-quality run a release with `omitPreListingDays`; under an older one the days come back.
+- **#854 has to be deployed first.** Before it, `repair-quarantined` asks Alpaca for the moved days and stores them again.
 - Afterwards the first `1d` bar is 2021-04-21, open 35, and April 2021 opens at 35 on `1M`. Reload an open chart.
 - Undo: `2026-12-26-dv-pre-listing-days-undo.sql`, with the same dry run and `apply=1`.
 - Do not write a rule on the shape alone for other stocks. Yahoo's flat days without volume are real sessions.

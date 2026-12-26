@@ -64,13 +64,15 @@ export interface ListingScenario {
     raw?: unknown;
   };
   refuse?: (url: URL) => boolean;
+  /** Changes one answer of Alpaca's: its rows for the range, and whether the range reaches `now`. */
+  changeSip?: (rows: DayRow[], isWhole: boolean) => readonly DayRow[];
 }
 
 const DAY_MS = 86_400_000;
 
 /** Answers Alpaca's calendar and daily bars and Yahoo's days and months for the range asked for. */
 export const withListing = async (
-  { now = '2026-12-26T12:00:00Z', sip, yahoo, refuse }: ListingScenario,
+  { now = '2026-12-26T12:00:00Z', sip, yahoo, refuse, changeSip }: ListingScenario,
   run: (requests: URL[]) => Promise<void>,
 ): Promise<void> => {
   const original = {
@@ -94,11 +96,12 @@ export const withListing = async (
     }
     if (url.hostname === 'data.alpaca.markets') {
       const [start, end] = ['start', 'end'].map((name) => Date.parse(url.searchParams.get(name)!));
-      const bars = sip.flatMap(([date, o, h, l, c, v]) => {
-        const time = openOf(date) - 9.5 * 3_600_000;
-        return time >= start! && time <= end!
-          ? [{ t: new Date(time).toISOString(), o, h, l, c, v }]
-          : [];
+      const midnight = ([date]: DayRow): number => openOf(date) - 9.5 * 3_600_000;
+      const asked = sip.filter((row) => midnight(row) >= start! && midnight(row) <= end!);
+      const isWhole = end! > Date.parse(now) - DAY_MS;
+      const bars = (changeSip?.(asked, isWhole) ?? asked).map((row) => {
+        const [, o, h, l, c, v] = row;
+        return { t: new Date(midnight(row)).toISOString(), o, h, l, c, v };
       });
       return json({ bars, next_page_token: null });
     }

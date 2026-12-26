@@ -70,6 +70,7 @@ import {
   DV_YAHOO_CUT,
   toStored,
   withListing,
+  type DayRow,
 } from '../../market-data/tests/pre-listing-stub.mts';
 
 pg.types.setTypeParser(20, (value) => Number(value));
@@ -3499,13 +3500,10 @@ test(
               )
             ).rows[0];
           const listed = { first: listing, untraded: 0, oldest: listing };
-          const walk = (symbol: string) =>
+          const walk = (symbol: string, cursor = Date.parse('2022-03-16T00:00:00Z')) =>
             auditCandleSeries(
               db,
-              {
-                ...{ venue: 'stocks', symbol, interval: '1d', mode: 'history' },
-                cursor: Date.parse('2022-03-16T00:00:00Z'),
-              },
+              { venue: 'stocks', symbol, interval: '1d', mode: 'history', cursor },
               { now, timeoutMs: 5_000 },
             );
           const page = (symbol: string) =>
@@ -3536,6 +3534,17 @@ test(
             await page('DV');
             assert.deepEqual(await start('DV'), listed);
 
+            // A window that holds nothing but such days, still stored: the walk steps past it, and the
+            // empty window below it settles the series again.
+            await store('DVF', untraded);
+            await upsertCandlesDetailed(db, 'stocks', 'DVF', '1d', traded);
+            await storePeriods('DVF');
+            const passed = await walk('DVF', openOf('2021-04-20') + HOUR);
+            assert.equal(passed.status, 'unavailable');
+            assert.equal(passed.details.reason, 'provider-empty-for-stored-history');
+            assert.ok(passed.nextCursor !== null && passed.nextCursor < openOf('2020-07-27'));
+            assert.equal((await walk('DVF', passed.nextCursor)).status, 'healthy');
+
             // Without the lake's weeks and months nothing shows the listing, and the days are stored.
             await store('DVX', traded);
             await walk('DVX');
@@ -3550,6 +3559,44 @@ test(
             assert.equal((await start('DVY')).untraded, 185);
           });
 
+          // Alpaca's whole history lacks a day, or all of them: none is stored, and the walk stays until
+          // an answer holds the days it judges.
+          for (const [symbol, keep] of [
+            ['DVD', (_row, at) => at !== 4],
+            ['DVE', () => false],
+            ['DVS', (_row, at) => at >= 185],
+          ] as [string, (row: DayRow, at: number) => boolean][]) {
+            let isBroken = true;
+            const changeSip = (rows: DayRow[], isWhole: boolean) =>
+              isWhole && isBroken ? rows.filter(keep) : rows;
+            await withListing({ sip, yahoo: { raw: DV_YAHOO_CUT }, changeSip }, async () => {
+              await store(symbol, traded);
+              await storePeriods(symbol);
+              for (let step = 0; step < 2; step += 1) {
+                assert.equal((await walk(symbol)).status, 'unresolved');
+                assert.equal((await page(symbol)).candles[0]!.time, listing);
+                assert.deepEqual(await start(symbol), listed);
+              }
+              isBroken = false;
+              assert.equal((await walk(symbol)).status, 'healthy');
+              assert.deepEqual(await start(symbol), listed);
+            });
+          }
+          // A trade in the walk's own answer is stored, though the whole history has none that day.
+          const trade: DayRow = [DV_UNTRADED[4]![0], 35.1, 40, 30, 36.9, 200];
+          const changeSip = (rows: DayRow[], isWhole: boolean) =>
+            isWhole ? rows : rows.map((row) => (row[0] === trade[0] ? trade : row));
+          await withListing({ sip, yahoo: { raw: DV_YAHOO_CUT }, changeSip }, async () => {
+            await store('DVT', traded);
+            await storePeriods('DVT');
+            assert.equal((await walk('DVT')).status, 'unresolved');
+            assert.deepEqual(await start('DVT'), {
+              first: openOf(trade[0]),
+              untraded: 0,
+              oldest: listing,
+            });
+          });
+
           // A new stock both providers date: a chart's first request, and the backfill.
           const scenario = { sip, yahoo: { days: DV_TRADED, firstTrade: DV_LISTING } };
           await withListing(scenario, async () => {
@@ -3558,10 +3605,15 @@ test(
             await backfillSeries(
               db as pg.Pool,
               {
-                ...{ from: Date.parse('2020-04-03T00:00:00Z'), to: Date.parse('2022-03-16T00:00:00Z') },
-                ...{ venue: 'stocks', symbols: ['DVB'], intervals: ['1d'], maxWindows: 3 },
-                ...{ tailOnly: false, concurrency: 1 },
-              } as unknown as Parameters<typeof backfillSeries>[1],
+                venue: 'stocks',
+                symbols: ['DVB'],
+                intervals: ['1d'],
+                from: Date.parse('2020-04-03T00:00:00Z'),
+                to: Date.parse('2022-03-16T00:00:00Z'),
+                sleepMs: 0,
+                maxWindows: 3,
+                tailOnly: false,
+              },
               'DVB',
               '1d',
             );

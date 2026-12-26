@@ -29,7 +29,12 @@ import {
   selectYahooOnlyDays,
   type TrustedDailyBasis,
 } from './sip-basis.ts';
-import { judgeUntradedStart, type UntradedStart } from './sip-listing.ts';
+import {
+  judgeUntradedDays,
+  readHistoryStart,
+  type HistoryStart,
+  type UntradedDaysVerdict,
+} from './sip-listing.ts';
 
 // Caret prefixes are Yahoo indices and rate series (^GSPC, ^TNX); '=' carries the
 // forex and futures suffixes (EURUSD=X, GC=F, ZN=F). Kept deliberately
@@ -1836,22 +1841,20 @@ const findContestedSipDays = async (
   return days;
 };
 
-/** Judged starts of SIP's daily history by symbol: a charted stock asks on every poll. */
-const untradedStartCache = new Map<string, { expiresAt: number; start: UntradedStart | null }>();
+/** How daily histories begin, by symbol: a charted stock asks on every poll. */
+const historyStartCache = new Map<string, { expiresAt: number; start: HistoryStart }>();
 
 /**
- * Whether SIP's daily history of a stock begins with days before its listing (sip-listing.ts). Yahoo is
- * asked for all it has, because an older session of any time speaks for the days. It gets half the
- * caller's time, as in `findContestedSipDays`.
+ * Reads how a stock's daily history begins (sip-listing.ts). Yahoo is asked for all it has, because an
+ * older session of any time speaks for the days. It gets half the caller's time, as in
+ * `findContestedSipDays`.
  */
-const findUntradedStart = async (
+const fetchHistoryStart = async (
   symbol: string,
   timeoutMs: number,
   signal?: AbortSignal,
-): Promise<UntradedStart | null> => {
+): Promise<HistoryStart> => {
   const now = Date.now();
-  const cached = untradedStartCache.get(symbol);
-  if (cached && cached.expiresAt > now) return cached.start;
   const yahooDeadline = AbortSignal.timeout(Math.ceil(timeoutMs / 2));
   const yahooSignal = signal ? AbortSignal.any([signal, yahooDeadline]) : yahooDeadline;
   const [sip, yahoo] = await Promise.all([
@@ -1867,20 +1870,41 @@ const findUntradedStart = async (
     fetchYahooCandles(symbol, '1d', 0, now, timeoutMs, yahooSignal).catch(() => null),
   ]);
   signal?.throwIfAborted();
-  const start = judgeUntradedStart(sip?.candles ?? [], yahoo);
-  const oldest = untradedStartCache.keys().next();
-  if (untradedStartCache.size >= SIP_BASIS_CACHE_LIMIT && !oldest.done) {
-    untradedStartCache.delete(oldest.value);
-  }
-  const cacheMs = yahoo ? SIP_BASIS_CACHE_MS : UNREAD_DAYS_CACHE_MS;
-  untradedStartCache.set(symbol, { expiresAt: now + cacheMs, start });
-  return start;
+  return readHistoryStart(sip?.candles ?? [], yahoo);
 };
 
 /**
- * SIP's daily rows without the days from before the stock's listing. While Yahoo cannot be read they
- * are left out as well, and the result is degraded so that it is asked again: nothing takes a stored
- * row out later. Days Yahoo says nothing about are marked for the writers.
+ * The verdict on the untraded days SIP's rows begin with. A kept history that does not match the rows is
+ * read again at once, and one that does not match is not kept, so the next request asks anew.
+ */
+const judgeUntradedStart = async (
+  symbol: string,
+  rows: readonly Candle[],
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<UntradedDaysVerdict> => {
+  const cached = historyStartCache.get(symbol);
+  if (cached && cached.expiresAt > Date.now()) {
+    const verdict = judgeUntradedDays(rows, cached.start);
+    if (verdict.kind !== 'wait' || !verdict.isMismatch) return verdict;
+  }
+  historyStartCache.delete(symbol);
+  const start = await fetchHistoryStart(symbol, timeoutMs, signal);
+  const verdict = judgeUntradedDays(rows, start);
+  if (verdict.kind === 'wait' && verdict.isMismatch) return verdict;
+  const oldest = historyStartCache.keys().next();
+  if (historyStartCache.size >= SIP_BASIS_CACHE_LIMIT && !oldest.done) {
+    historyStartCache.delete(oldest.value);
+  }
+  const cacheMs = start.yahoo ? SIP_BASIS_CACHE_MS : UNREAD_DAYS_CACHE_MS;
+  historyStartCache.set(symbol, { expiresAt: Date.now() + cacheMs, start });
+  return verdict;
+};
+
+/**
+ * SIP's daily rows without the days from before the stock's listing. Days that cannot be judged now are
+ * left out as well, and the result is degraded so that it is asked again: nothing takes a stored row out
+ * later. Days Yahoo says nothing about are marked for the writers. A session with a trade always stays.
  */
 const omitUntradedStart = async (
   symbol: string,
@@ -1890,17 +1914,20 @@ const omitUntradedStart = async (
 ): Promise<AlpacaCandleFetchResult> => {
   const oldest = sip.candles[0];
   if (!oldest || isTradedSession(oldest)) return sip;
-  const start = await findUntradedStart(symbol, timeoutMs, signal);
-  if (!start || start.verdict === 'real') return sip;
-  const { times, firstTradeTime, verdict } = start;
-  if (verdict === 'unproven') {
+  const verdict = await judgeUntradedStart(symbol, sip.candles, timeoutMs, signal);
+  if (verdict.kind === 'keep') return sip;
+  const firstTrade = sip.candles.find(isTradedSession)?.time ?? Infinity;
+  const until = verdict.kind === 'wait' ? verdict.until : firstTrade;
+  const isWithheld = (candle: Candle): boolean => candle.time < until && !isTradedSession(candle);
+  if (verdict.kind === 'ask-lake') {
+    const { listing } = verdict;
     const candles = sip.candles.map((candle) =>
-      times.has(candle.time) ? { ...candle, sipFirstTradeTime: firstTradeTime } : candle,
+      isWithheld(candle) ? { ...candle, listing } : candle,
     );
     return { ...sip, candles };
   }
-  const candles = sip.candles.filter(({ time }) => !times.has(time));
-  return { ...sip, candles, degraded: sip.degraded || verdict === 'unread' };
+  const candles = sip.candles.filter((candle) => !isWithheld(candle));
+  return { ...sip, candles, degraded: sip.degraded || verdict.kind === 'wait' };
 };
 
 /**
@@ -2412,7 +2439,7 @@ export const rebuildSettledPeriodCandles = (
         !offBasisPeriods.has(period) &&
         sharesPriceBasis(days[days.length - 1].close, candle.close)) ||
       // Days that may be from before the listing: its open is not known.
-      days.some((day) => day.sipFirstTradeTime !== undefined) ||
+      days.some((day) => day.listing !== undefined) ||
       days.some((day) => day.sourceProvider !== 'alpaca_sip' && !isRefused(day))
     ) {
       return candle;
@@ -3701,7 +3728,7 @@ export const fetchStockCandles = async (
       isUnproven: _isUnproven,
       isDisputed: _isDisputed,
       yahooClose: _yahooClose,
-      sipFirstTradeTime: _sipFirstTradeTime,
+      listing: _listing,
       ...candle
     }) => candle,
   );

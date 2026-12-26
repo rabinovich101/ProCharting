@@ -235,6 +235,16 @@ check 2026-12-26-dv-pre-listing-days-undo.sql \
 template=seeded_lake
 seeded_dump="$original_dump"
 
+# The week of the listing opens at 36.90 as well once a walk has built it from those days.
+fresh_lake
+sql lake -c "update public.market_candles set open = 36.9 where symbol = 'DV' and interval = '1w'"
+before="$(candles lake)"
+run_script lake "$dv_days" -v apply=1 >/dev/null || fail "$dv_days: refused a week that opens at 36.90"
+[[ "$(sql lake -c "select count(*) from public.market_candles where symbol = 'DV' and open = 35")" == 3 ]] \
+  || fail "$dv_days: the week was not corrected"
+run_script lake 2026-12-26-dv-pre-listing-days-undo.sql -v apply=1 >/dev/null
+[[ "$(candles lake)" == "$before" ]] || fail "$dv_days: the undo did not restore the week"
+
 # Any other state than the reported one stops the script.
 for other_state in \
   "update public.market_candles set volume = 5 where symbol = 'DV' and time = 1618925400000" \

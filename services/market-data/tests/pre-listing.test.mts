@@ -150,6 +150,11 @@ test('DV itself: Yahoo has cut its history, and the lake holds the listing', asy
     await keeps({ ...DV_LAKE, day: { ...DV_LAKE.day!, time: openOf('2019-05-01') } });
     await keeps({ ...DV_LAKE, week: Date.parse('2021-04-12T04:00:00Z') });
     await keeps({ ...DV_LAKE, month: Date.parse('2019-05-01T04:00:00Z') });
+    // The three series agree with each other, on a day before SIP's untraded ones or after its first trade.
+    for (const date of ['2019-05-01', '2021-10-18']) {
+      const time = openOf(date);
+      await keeps({ day: { ...DV_LAKE.day!, time }, week: time, month: time });
+    }
     // The lake starts later than SIP trades: its history is not filled yet.
     await keeps({ ...DV_LAKE, day: { ...DV_LAKE.day!, time: openOf('2021-10-18') } });
     // Its first day is itself one without a trade, listed by Yahoo.
@@ -251,8 +256,6 @@ test('an untraded run a window starts in is judged by the whole history', async 
 });
 
 test('without an answer the days wait, and the rest is served as incomplete', async () => {
-  const isWholeHistory = (url: URL): boolean =>
-    url.hostname === 'query2.finance.yahoo.com' && Number(url.searchParams.get('period1')) < DAY;
   const scenario = { sip: DV_SIP, yahoo: DV_YAHOO };
   await withListing({ ...scenario, refuse: isWholeHistory }, async () => {
     const symbol = nextSymbol();
@@ -272,6 +275,160 @@ test('without an answer the days wait, and the rest is served as incomplete', as
     const { candles, degraded } = await fetchDays(nextSymbol());
     assert.deepEqual(untradedOf(candles), []);
     assert.equal(degraded, true);
+  });
+});
+
+/** Yahoo's request for all it has. */
+const isWholeHistory = (url: URL): boolean => Number(url.searchParams.get('period1') ?? DAY) < DAY;
+const without = (rows: readonly DayRow[], index: number): DayRow[] =>
+  rows.filter((_row, at) => at !== index);
+/** What the writers get for DV's window, with Yahoo's history cut. */
+const fetchForLake = async (symbol: string, start = START, end = END) =>
+  omitPreListingDays(lakeOf(DV_LAKE), symbol, await fetchDays(symbol, start, end));
+const DV_CUT = { sip: DV_SIP, yahoo: { raw: DV_YAHOO_CUT } };
+
+test('a whole history that lacks days of the window proves nothing about them, and is read again', async () => {
+  const broken: Record<string, (rows: DayRow[]) => DayRow[]> = {
+    'one day missing': (rows) => without(rows, 4),
+    'an empty answer': () => [],
+    'the untraded days missing': (rows) => rows.slice(185),
+    'the last untraded day missing': (rows) => without(rows, 184),
+    'the first trade missing': (rows) => without(rows, 185),
+    'a day on another price': (rows) =>
+      rows.map((row, at) => (at === 4 ? flatDay(row[0], 35.5) : row)),
+  };
+  for (const [name, breakWhole] of Object.entries(broken)) {
+    let isBroken = true;
+    const changeSip = (rows: DayRow[], isWhole: boolean) =>
+      isWhole && isBroken ? breakWhole(rows) : rows;
+    await withListing({ ...DV_CUT, changeSip }, async () => {
+      const symbol = nextSymbol();
+      const waiting = await fetchForLake(symbol);
+      assert.deepEqual(untradedOf(waiting.candles), [], name);
+      assert.equal(waiting.candles.length, DV_TRADED.length, name);
+      assert.equal(waiting.degraded, true, name);
+      // Still broken, still not stored.
+      assert.deepEqual(untradedOf((await fetchForLake(symbol)).candles), [], name);
+      // Answered in full: the next request is settled, with the same days left out.
+      isBroken = false;
+      const settled = await fetchForLake(symbol);
+      assert.equal(settled.degraded, false, name);
+      assert.deepEqual(untradedOf(settled.candles), [], name);
+      assert.equal(settled.candles.length, DV_TRADED.length, name);
+    });
+  }
+});
+
+test('a trade of the window is served, whatever the whole history says of its day', async () => {
+  const traded: DayRow = [DV_UNTRADED[4]![0], 35.1, 40, 30, 36.9, 200];
+  let isChanged = true;
+  const changeSip = (rows: DayRow[], isWhole: boolean) =>
+    isWhole || !isChanged ? rows : rows.map((row) => (row[0] === traded[0] ? traded : row));
+  await withListing({ ...DV_CUT, changeSip }, async () => {
+    // First read, and with the verdict of a settled one kept.
+    for (const isKept of [false, true]) {
+      const symbol = nextSymbol();
+      if (isKept) {
+        isChanged = false;
+        assert.equal((await fetchForLake(symbol)).degraded, false);
+        isChanged = true;
+      }
+      const { candles, degraded } = await fetchForLake(symbol);
+      const served = candles.find(({ time }) => time === openOf(traded[0]))!;
+      assert.deepEqual(
+        [served.open, served.high, served.low, served.close, served.volume],
+        traded.slice(1),
+      );
+      assert.deepEqual(untradedOf(candles), []);
+      assert.equal(candles.length, DV_TRADED.length + 1);
+      assert.equal(degraded, true);
+    }
+  });
+});
+
+test("days the window's own answer lacks or shows untraded wait as well", async () => {
+  const listing = DV_SIP[185]!;
+  const broken: Record<string, (rows: DayRow[]) => DayRow[]> = {
+    'the last untraded day missing': (rows) => without(rows, 184),
+    'the first trade missing': (rows) => without(rows, 185),
+    'the first trade without volume': (rows) =>
+      rows.map((row) => (row === listing ? flatDay(DV_LISTING, 36) : row)),
+  };
+  for (const [name, breakWindow] of Object.entries(broken)) {
+    const changeSip = (rows: DayRow[], isWhole: boolean) => (isWhole ? rows : breakWindow(rows));
+    await withListing({ ...DV_CUT, changeSip }, async () => {
+      const { candles, degraded } = await fetchForLake(nextSymbol());
+      assert.deepEqual(untradedOf(candles), [], name);
+      assert.equal(degraded, true, name);
+    });
+  }
+});
+
+test('days without a trade after an older one stay without a word of Yahoo', async () => {
+  const quiet = DV_TRADED.slice(1, 4).map(([date]) => flatDay(date, 36));
+  const sip = [DV_TRADED[0]!, ...quiet, ...DV_TRADED.slice(4)];
+  await withListing({ ...DV_CUT, sip }, async () => {
+    const { candles, degraded } = await fetchForLake(
+      nextSymbol(),
+      LISTING + DAY,
+      LISTING + 7 * DAY,
+    );
+    assert.equal(untradedOf(candles).length, 3);
+    assert.equal(degraded, false);
+  });
+});
+
+test('a whole history that did not match is not kept for another window', async () => {
+  const changeSip = (rows: DayRow[], isWhole: boolean) => (isWhole ? without(rows, 4) : rows);
+  await withListing({ ...DV_CUT, changeSip }, async (requests) => {
+    const symbol = nextSymbol();
+    assert.equal((await fetchForLake(symbol)).degraded, true);
+    await fetchForLake(symbol, openOf('2021-02-01'));
+    assert.equal(requests.filter(isWholeHistory).length, 2);
+  });
+});
+
+test('a kept history that does not match the window is read again at once', async () => {
+  // Kept from a window of later days, which it matched; the older days came to SIP since.
+  let isOlder = false;
+  const changeSip = (rows: DayRow[]) =>
+    isOlder ? rows : rows.filter(([date]) => date > '2021-01-01');
+  await withListing({ ...DV_CUT, changeSip }, async (requests) => {
+    const symbol = nextSymbol();
+    assert.equal((await fetchForLake(symbol, openOf('2021-02-01'))).degraded, false);
+    isOlder = true;
+    const across = await fetchForLake(symbol);
+    assert.deepEqual(untradedOf(across.candles), []);
+    assert.equal(across.degraded, false);
+    assert.equal(requests.filter(isWholeHistory).length, 2);
+  });
+});
+
+test('a difference in days nobody filters changes nothing', async () => {
+  const changeSip = (rows: DayRow[], isWhole: boolean) =>
+    isWhole ? rows.filter(([date]) => date !== '2021-04-23') : rows;
+  await withListing({ ...DV_CUT, changeSip }, async () => {
+    const { candles, degraded } = await fetchForLake(nextSymbol());
+    assert.deepEqual(untradedOf(candles), []);
+    assert.equal(candles.length, DV_TRADED.length);
+    assert.equal(degraded, false);
+  });
+});
+
+test('Yahoo or the lake can date the listing on a session SIP lacks', async () => {
+  // SIP's first trade is a day late in every answer, and the days before it are all untraded.
+  const sip = without(DV_SIP, 185);
+  await withListing({ sip, yahoo: DV_YAHOO }, async () => {
+    const { candles, degraded } = await fetchDays(
+      nextSymbol(),
+      openOf('2020-08-03'),
+      openOf('2021-04-20'),
+    );
+    assert.deepEqual(candles, []);
+    assert.equal(degraded, false);
+  });
+  await withListing({ ...DV_CUT, sip }, async () => {
+    assert.deepEqual((await fetchForLake(nextSymbol())).candles.length, DV_TRADED.length - 1);
   });
 });
 

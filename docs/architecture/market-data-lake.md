@@ -492,25 +492,37 @@ trade: one repeated price with volume 0 on every session up to the listing. DV h
 before it opened at 35 on 2021-04-21. They outrank Yahoo's rows, no path deletes a stored one, and the
 listing's week and month were built from them (DV's April 2021 opened at 36.90).
 
-A listed stock that did not trade has the same rows, so their shape decides nothing. Only the days before
-SIP's first session with a trade are judged, and only where they repeat one price
-(`judgeUntradedStart`). SIP's and Yahoo's whole histories are read for that when the oldest SIP row of an
-answer has no trade, and the verdict is kept for ten minutes per symbol.
+A listed stock that did not trade has the same rows, so their shape decides nothing. Only the days an
+answer of SIP's begins with, before the first session with a trade, are judged (`judgeUntradedDays`), and
+only where they repeat one price. SIP's and Yahoo's whole histories are read for that when the oldest SIP
+row of an answer has no trade, and kept for ten minutes per symbol. A session with a trade always stays.
 
-| Yahoo's whole history | The days |
+**The rows and the whole history are two answers of Alpaca's, and either can be incomplete.** So the
+whole history has to hold exactly the answer's days up to the first trade: the same sessions, price and
+absence of a trade. Where it does not, those days are left out and the result is degraded, so that it is
+asked again. A kept history that does not match is read again at once, and one that does not match is never
+kept.
+
+| Yahoo's whole history | The days, where SIP's two answers agree |
 | --- | --- |
-| Its first trade date and its first bar are on the day of SIP's first trade | Left out of every fetch, the days behind a week or month included |
-| It has an older bar, first trade date or listed session without prices | Kept: a listing from before SIP, a reused ticker, a gap of SIP's |
-| It begins later, names no day or another one, or has nothing | Marked with `sipFirstTradeTime`; the lake decides |
-| No answer | Left out, and the result is degraded so that it is asked again |
+| Its first trade date and its first bar are on one day after the last untraded one, up to SIP's first trade | Left out of every fetch, the days behind a week or month included |
+| It has a bar, a first trade date or a listed session without prices on or before the last untraded day | Kept: a listing from before SIP, a reused ticker, a gap of SIP's |
+| It begins later, names no day or another one, or has nothing | Marked with `listing`; the lake decides |
+| No answer | Left out, and the result is degraded |
 
 - **The lake decides** (`omitPreListingDays`, in gap-fill, backfill and the audit) because Yahoo cuts the
   history of a stock that leaves its exchange, and the first trade date with it: DV's reads 2026-07-17. The
-  days are left out where the lake's `1d`, `1w` and `1M` all begin with SIP's first trade; the weeks and
-  months are the periods Yahoo served before the cut. A series that is missing or holds anything older
-  keeps the days. The audit's `details.preListingDays` counts what was left out.
+  days are left out where the lake's `1d`, `1w` and `1M` all begin at the listing, on a day SIP's history allows;
+  the weeks and months are the periods Yahoo served before the cut. A series that is missing or holds
+  anything older keeps the days. The audit's `details.preListingDays` counts what was left out.
+- **A walk waits** (`unresolved`) at a window whose first days Alpaca's two answers keep telling apart. That can
+  last: for some tickers Alpaca's days depend on where the range ends (FLD, LAB). Its trades are stored all the same.
+- **A walk steps past** a window that holds nothing but such days, still stored
+  (`provider-empty-for-stored-history`); the empty window below it settles the series.
+- **`repair-quarantined`** fetches by itself and does not ask the lake. It must not read what the clean-up script moved:
+  #854 leaves such rows out, so it has to be deployed before the script runs.
 - **Not decided, so stored as before:** a stock whose history Yahoo has cut and the lake does not hold; one
-  that has not traded on SIP yet; days at more than one price.
+  that has not traded on SIP yet; days at more than one price; a stock whose answer begins with a trade.
 - **Stored days stay.** DV's are taken out by `docs/runbooks/2026-12-26-dv-pre-listing-days.sql`. FGL, DDC,
   AXG and BITI held such days on 2026-12-23 as well (3,166 together). Flat days after a delisting (GPMT,
   AATC) are another case and are not judged.
