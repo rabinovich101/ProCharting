@@ -990,7 +990,8 @@ needs production access or a live session to confirm.
   (2026-09-26), old log L240; chartsgap.md group 2 (2026-09-26), git show baca2e76:chartsgap.md.
 - [ ] Check that Yahoo serves ^VIX9D, ^VIX3M, ^VVIX, ^SKEW, ^VXN, ^RVX, ^OVX and ^GVZ, and add an
   `INDEX_SEEDS` row (app/procharts/lib/marketCatalog.ts) for each that works. Source: chartsgap.md
-  group 5 (2026-09-26), git show baca2e76:chartsgap.md.
+  group 5 (2026-09-26), git show baca2e76:chartsgap.md. Seen on 2026-12-26: intraday rows for all but ^SKEW (none) and
+  ^RVX (not found). Their hourly rows overlap as ^VIX's do, and `OVERLAPPING_HOUR_OPEN_CLOCKS` has them already.
 - [ ] Chart CBOE put/call ratios (USI:PCC, USI:PCCE, USI:PC) once a CBOE or vendor source and an
   ingestion path exist. Source: chartsgap.md group 4 (2026-09-26), git show baca2e76:chartsgap.md.
 - [ ] Intraday internals (USI:TICK, intraday A/D and TRIN) need a consolidated real-time feed for
@@ -25062,7 +25063,7 @@ the rule and its clean-up script right for both.
 - [x] Merge and deploy (#847, live on 2026-12-25 at 15:38Z).
 - [x] Then the script on production, outside US market hours, and a look at the result.
 - [x] `^SOX` and `^MID`, which the app offers as well, in the rule's list.
-- [ ] `^VIX` on `1h`: every bar also holds the half hour before it, on every day (see the review).
+- [x] (Done: the last entry.) `^VIX` on `1h`: every bar also holds the half hour before it, on every day (see the review).
 
 ## Review
 - **Code.** One function. A 13:00 row gets the time 12:30, and rows with the same time become one, as in the `4h` bars. Up
@@ -25175,3 +25176,77 @@ stay as they are.
 - **Cleanup.** After Ctrl-C, and after a SIGTERM to the launch command, no process was left and port 3100 was free. The
   documented commands gave back a clean tree.
 - **Not run.** The full `docs.spec.ts` suite and the unit tests: no code they cover has changed.
+
+# The hours of ^VIX and the Treasury yields (2026-12-26)
+
+## Ask
+Every `1h` bar of `^VIX` covers 90 minutes instead of 60. Find the right way to build the series, check `4h` to `12h` and the
+yields, and say what happens to the stored bars Yahoo's finer rows no longer reach.
+
+## Findings
+- **Yahoo's hourly rows of some indices overlap.** `^VIX`'s row of 10:00 New York has the prices from 09:30 to 11:00, and its
+  first row of a day and the one of 16:00 are right. The yields' rows hold 20 minutes more on some days and 50 on others. Of
+  the 89 Yahoo symbols the app offers `^OMXC25` has it too, 80 are right and three have no intraday rows. Cboe's volatility
+  indices, which the search finds, have it as well.
+- **Its 5m rows are right.** They add up to each of `^VIX`'s 3,257 rows of 15m and 30m.
+- **TradingView counts `^VIX`'s hours from 03:15 and from 09:30,** the yields' from 08:20. Half-hour rows cannot give the first.
+- **`4h` to `12h` have it at their start.** `^VIX`'s `4h` bars open 1.1% off on average, 8.9% at most.
+- **Production stores these bars for the four yields too,** since autumn 2024 (venue `bonds`), not only for `^VIX`.
+- **`^VIX` has old bars at two times on production,** at the full hour and at half past, on 97 days since 2026-07-16. Yahoo
+  served the second kind on two evenings (2026-11-20 and 2026-12-18). Both hold 90 minutes.
+
+## Decision on the bars older than 60 days
+They stay as they were stored. Their closes are right; `^VIX`'s opens are off by 1.3% on average, and two in five highs are too
+high. Taking them out would cut `^VIX` and the yields to 60 days on `1h` to `12h`. No fetch writes there any more, so a right
+bar is not overwritten by a wide one as it grows old, and old and new never lie over each other: on the day the 60 days start
+on, the old bars end and the new ones begin.
+
+## Checklist
+- [x] `upstream/stocks.ts`: `1h` to `12h` of 15 indices from 5m rows, hours from TradingView's session starts, 60 days back.
+- [x] `candle-audit.ts` and backfills plan their windows inside those 60 days.
+- [x] Tests on Yahoo's real charts; nine fail on the code before.
+- [x] `docs/runbooks/2026-12-26-overlapping-index-hours.sql` with dry run, copy and undo, and its case in the gate test.
+- [x] Two local lakes, the chart, the audits, the script and the runbook's steps through the app, an independent review.
+- [x] TradingView by hand, docs, runbook, README, verify notes.
+- [ ] Review and merge by the owner.
+- [ ] After the deploy: the script on production in its two runs, and the reads after it (`docs/runbooks/data-quality.md`,
+  "Overlapping index hours").
+- [ ] The first trading day after it: the running hour of `^VIX` and `^TNX`.
+- [ ] `^VIX`'s `1h` bars at two times on the 73 days from 2026-07-16 to 2026-10-27, older than the new bars reach: take one
+  of the two out, if the owner wants that.
+- [ ] `30m` bars of `^VIX`'s night session: Yahoo keys them 03:00 and 03:30, TradingView 03:15 and 03:45.
+- [ ] If the older bars should be right as well: Yahoo still gives most of `^VIX`'s day hours, one request per bar, two years back.
+  A 60m request that ends at half past returns the hour up to there as its last row (18 hours of three recent days equal
+  the 30m rows, three of 2025-06-17 TradingView's bars within a cent). It reaches neither the last hour of a day nor
+  TradingView's night hours.
+
+## Review
+- **Code.** One list with the times the hours count from, one function that names the rows a series is built from, and one that
+  builds the hours. The request, its limits and the windows of audits and backfills all ask that function.
+- **Tests.** Every hour is compared with Yahoo's 15m or 30m rows of the same day. Eight breaks of the rule, each noticed; one
+  only after a test was tightened (a yield missing from the list).
+- **Two local lakes** seeded with what the old code makes of Yahoo's two years, 41,921 bars. With the audit worker running and
+  a client polling, the script's first run queued 20 walks, done in 18 s, and both runs moved 614 bars. 2,830 new bars, checked
+  with a separate calculation, equal their 5m rows. Everything older and `^GSPC` are untouched, a third run finds nothing, and
+  the undo gives back every moved bar.
+- **The script on production's rows.** An export from right before the merge showed `^VIX`'s bars at half past, which no local
+  lake had. The first run would have taken them for new ones and moved 173 bars too early, and seven more on 2026-10-27, where
+  no new ones come. A bar now counts as new only where the walk of its series has been. With production's 9,545 bars and 40
+  jobs: 20 walks in 27 s, 610 bars moved, none of 2,862 wrong.
+- **A release review found one more way to the same mistake.** Where Yahoo has no 5m rows of an hour, the walk is `repaired` and
+  complete, the old bar at half past stays, and the script took it for the new one. It now holds a series with more bars at the
+  new times than Yahoo served. On production's rows both numbers are equal for all five.
+- **The script's first version could lose 58 days.** It took the 60 days out and left it to the next read to fill them. A read
+  starts at the newest stored bar, and a polling chart had put the last few back. Reproduced here, and found independently by a
+  reviewer who only had the code. Now the new bars are stored first, and only an old bar with a new one in its place goes.
+- **Audits.** With this code 40 of 40 are healthy and write nothing. With the old code they put old bars back, so both services
+  have to run the release before the script.
+- **The runbook's steps through the app** found a trap: after a read that said `deferred` the app served all 577 old bars from its
+  copy, as confirmed. The loop now repeats each read until it is `fresh`. With another client polling all the time it took 52 s.
+- **Chart (Playwright).** `^VIX` on `1h` and `4h` and `^TNX` on `1h`, old lake and new: every new hour opens where the one before
+  closed, at TradingView's times.
+- **TradingView, by hand.** 64 of 64 hours of `^VIX` on five days, within 0.03, on 2026-10-30 within 0.09; the old bars were off
+  by up to 1.80. 18 of 21 of `^TNX`, within 0.005; Yahoo has no rows for the other three. `^VVIX` seven of seven.
+- **Production** was read only by key: which series exist, 72 bars of `^VIX`, the audit jobs of three series, and the script's plan
+  (`EXPLAIN`, primary key throughout). One read went out without an `EXPLAIN` first and ran into its 10 s limit.
+- **Not seen.** A running session: the work was done on a weekend.

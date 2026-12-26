@@ -548,10 +548,57 @@ Short days: the day after Thanksgiving, and July 3 and December 24 when they fal
   1798135200000` (2026-12-24 13:00 New York) reads 0. The script's dry run also counts the `4h` to `12h`
   bars. Look on the evening after the short day, not on the same one: of the 456 bars of 2026-11-27 the first was
   stored 3.4 hours after the close, 60% within 26 hours, 92% within 48. For the indices of the rule count `1h`
-  with `venue = 'indices'` and `symbol in ('^GSPC', '^DJI', ...)`: 0. Not for the whole venue: `^VIX` has a real bar
-  at 13:00.
+  with `venue = 'indices'` and `symbol in ('^GSPC', '^DJI', ...)`: 0. Not for the whole venue: `^VIX`'s old bars have
+  one at 13:00 (next section).
   - Measured 2026-12-25, 18:00Z, for 2026-12-24: 0 in every interval, while 59 to 120 stocks per interval from `1m`
     to `1h` had the last regular bar. The dry run found nothing.
+
+## Overlapping index hours
+
+Yahoo's 60m rows of `^VIX`, the Treasury yields and ten more indices also hold the last 20 to 50 minutes before their key.
+The lake makes their `1h` to `12h` bars of 5m rows (`OVERLAPPING_HOUR_OPEN_CLOCKS`, `services/market-data/src/upstream/stocks.ts`).
+
+- **Run:** `rtk proxy node --experimental-strip-types --test services/market-data/tests/overlapping-hours.test.mts services/data-quality/tests/candle-audit.test.mts`
+  and `rtk proxy bash scripts/tests/runbook-apply-gate.test.sh`. `tests/fixtures/yahoo-overlapping-hours-2026-12-24.json`
+  holds Yahoo's charts of a full and a short day: 5m rows, and the 15m, 30m and 60m rows as witnesses. Also covered: a
+  summer morning, a window whose last row is the quote of a later day, the start of the 60 days inside an hour, a
+  window from before them (empty, and Yahoo is not asked), and the history walk, which must be one window.
+- **Times.** `^VIX` on `1h`: 03:15 to 09:15, then 09:30 to 15:30 New York, on a short day to 12:30. `^TNX`: 08:20 to 14:20.
+  Each bar opens within a print of where the one before closed. In the old bars it does not: 2026-12-23 11:00 opens at
+  16.99 after a close of 16.84.
+- **A new symbol for the list:** fetch its 60m and 5m charts of 20 days. Each 60m row must equal the twelve 5m rows from
+  its key on. Rows that equal them only together with the 20, 30 or 50 minutes before are the defect.
+- **Local end to end.** Two lakes on two databases, the build before and this one, both seeded with what the build before
+  makes of Yahoo's two years. Take ports of your own: another session's requests went to a lake on 18097 on 2026-12-26.
+  1. Read `^VIX` `1h` on the new one: old and new bars stand side by side at the end. That is the state between deploy
+     and script.
+  2. Give `data_quality_jobs` a history and a tail job per series, as the release before leaves them (`retentionStart` 730
+     days back, due in days). Start the audit worker with `DATA_QUALITY_QUOTE_AUDIT_ENABLED=0`, so that it asks no
+     production address, and let another client poll `^VIX` `1h` all the time.
+  3. Run `docs/runbooks/2026-12-26-overlapping-index-hours.sql` in its two runs, the second when no walk waits. Compare
+     the table with an export from before: nothing older than the first changed bar differs, `^GSPC` neither, every bar
+     since equals its 5m rows, no gap is longer than a long weekend, and the undo gives back every moved bar. A third run
+     finds nothing.
+  4. Run the audits of the 20 series, tail and history: all `healthy`, nothing written. With the build before, they put
+     old bars back: both services have to run the release first.
+  5. Do the runbook's step 4 through the app. Then `/api/stocks` must serve no old bar with `limit=1000` and without
+     `confirm`. After a read that said `deferred` it served all 577 as confirmed.
+  - Measured 2026-12-26: 20 walks in 18 s, 614 bars moved, 2,830 new ones checked, none wrong, 40 of 40 audits healthy.
+    With production's own bars and jobs of the 20 series: 27 s, 610 bars, none of 2,862 wrong.
+  - Rehearse on an export of production, not only on bars you made yourself. Production had `^VIX` bars at half past that
+    no seeded lake had. The script would have moved 173 bars before the new ones were stored, and seven on the day before
+    the walk's window, where no new ones come. Ask for every bar that left whether a right one took its place.
+  - An hour without 5m rows: blank 09:30 to 10:25 in the fixture's `^VIX 5m`, store old bars at 09:30 and 10:00 and run the
+    walk. It is `repaired` and complete with 24 bars, 25 are stored at the new times, and the script lists `^VIX` as held.
+  - The first version of the script took the 60 days out and left it to the next read to fill them. With a client polling,
+    a read that was under way put the newest bars back after the commit, the next one started there, and 58 days were
+    missing while it said `fresh`. A repair that takes bars out must not count on a read to bring them back.
+- **Chart.** Signed in, `/?symbol=INDEX:%5EVIX` and `/?symbol=BOND:%5ETNX` on `1h`, `INDEX:%5EVIX` also on `4h`: hover the
+  last bars and compare the legend with TradingView (`TVC:VIX`, `TVC:TNX`) by hand. 2026-12-23 10:30: 16.99, 16.99, 16.41,
+  16.41 here and a cent lower in the first two there. Before, the bar of 11:00 had a low of 16.30.
+- **Production, after the script** (read-only): its dry run finds nothing, and `/api/stocks?symbol=%5EVIX&interval=1h&limit=300`
+  has no bar on the full hour. On the first trading day after the deploy look at the running hour of `^VIX` and `^TNX`: that
+  has not been seen, because the fix was made on a weekend.
 
 ## `4h` bars at the close of a full summer day
 
