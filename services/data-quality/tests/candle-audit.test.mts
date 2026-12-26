@@ -740,6 +740,32 @@ test('a series only Yahoo serves is walked in full, although its request goes ou
   }
 });
 
+test("a walk of hours made of Yahoo's 5m rows is one window of what Yahoo keeps of those", async () => {
+  // Under an hourly reach of 730 days the walk would plan 128 days, get 60 and ask again for ever.
+  for (const [venue, symbol] of [
+    ['indices', '^VIX'],
+    ['bonds', '^TNX'],
+  ] as const) {
+    for (const interval of ['1h', '4h', '8h', '12h'] as const) {
+      const { steps, repeated, isFinished } = await walkHistory({ venue, symbol, interval });
+      const name = `${symbol} ${interval}`;
+      assert.ok(isFinished, name);
+      assert.equal(repeated, 0, name);
+      assert.equal(steps.length, 1, name);
+      assert.equal(steps[0]!.start, Date.parse(WALK_NOW) - 60 * day + 7 * 60 * 60_000, name);
+      assert.ok(steps[0]!.receipt!.start <= steps[0]!.start, name);
+      // A cursor from when the hours came from Yahoo's 60m rows: the walk starts over.
+      const walk = { venue, symbol, interval, mode: 'history' as const };
+      const cursor = Date.parse(WALK_NOW) - 300 * day;
+      assert.deepEqual(
+        planCandleAuditWindow({ ...walk, cursor }, now),
+        planCandleAuditWindow({ ...walk, cursor: null }, now),
+        name,
+      );
+    }
+  }
+});
+
 test("a history window of SIP's bars is at most 200 days long", async () => {
   await withProviders({ now: WALK_NOW, sessions: [] }, async () => {
     for (const venue of ['stocks', 'stocks_extended'] as const) {

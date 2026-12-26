@@ -68,6 +68,12 @@ values
   -- An index's last hour of that day in two rows.
   ('indices', '^GSPC', '1h', pg_temp.epoch_ms('2025-11-28 12:30 America/New_York'), 100, 103, 99, 101, 7, 'yahoo'),
   ('indices', '^GSPC', '1h', pg_temp.epoch_ms('2025-11-28 13:00 America/New_York'), 101, 104, 100, 102, 8, 'yahoo'),
+  -- Hours of ^VIX: at an old time, at a new one and in a `4h` bar, and from before Yahoo's 5m rows. ^TNX's are at new times.
+  ('indices', '^VIX', '1h', pg_temp.epoch_ms(date_trunc('hour', now() - interval '10 days')), 17, 18, 16, 17, 0, 'yahoo'),
+  ('indices', '^VIX', '1h', pg_temp.epoch_ms(date_trunc('hour', now() - interval '10 days')) + 1800000, 17, 17, 16, 16, 0, 'yahoo'),
+  ('indices', '^VIX', '4h', pg_temp.epoch_ms(date_trunc('day', now() - interval '10 days')), 17, 19, 15, 16, 0, 'yahoo'),
+  ('indices', '^VIX', '1h', pg_temp.epoch_ms(date_trunc('hour', now() - interval '61 days')), 21, 22, 20, 21, 0, 'yahoo'),
+  ('bonds', '^TNX', '1h', pg_temp.epoch_ms(date_trunc('hour', now() - interval '10 days')) + 1200000, 5, 5, 5, 5, 0, 'yahoo'),
   -- A ticker that trades today.
   ('stocks', 'SUPN', '1d', pg_temp.epoch_ms(now() - interval '1 day'), 10, 10, 10, 10, 1, 'alpaca_sip');
 
@@ -187,6 +193,11 @@ check 2026-12-24-early-close-index-hour-rekey.sql \
   "(select count(*) = 1 and max(close) = 102 and max(volume) = 15 from public.market_candles where symbol = '^GSPC')
    and (select count(*) = 2 from public.market_candles_quarantine where symbol = '^GSPC')"
 check_undo 2026-12-24-early-close-index-hour-rekey.sql
+check 2026-12-26-overlapping-index-hours.sql \
+  "(select count(*) = 1 and max(close) = 21 from public.market_candles where symbol = '^VIX')
+   and (select count(*) = 1 from public.market_candles where symbol = '^TNX')
+   and (select count(*) = 3 from public.market_candles_quarantine where symbol = '^VIX')"
+check_undo 2026-12-26-overlapping-index-hours.sql
 check reused-ticker-series-reset.sql \
   "not exists (select 1 from public.market_candles where symbol = 'SUPN')
    and not exists (select 1 from public.market_ingestion_state where symbol = 'SUPN')
@@ -198,4 +209,4 @@ if (( failures > 0 )); then
   printf 'runbook-apply-gate: %s checks failed\n' "$failures" >&2
   exit 1
 fi
-printf 'runbook-apply-gate: 8 scripts, 10 gates: only apply=1 persists; the undo and the copies restore\n'
+printf 'runbook-apply-gate: 9 scripts, 11 gates: only apply=1 persists; the undo and the copies restore\n'

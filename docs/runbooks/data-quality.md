@@ -616,11 +616,44 @@ The `1h` series of `^GSPC` and `^DJI` had a 13:00 bar on short days, alone or be
 `2026-12-24-early-close-index-hour-rekey.sql` made one 12:30 bar of each on 2026-12-25. It is needed again only if a
 release before #841 has run since. The copies have the reason `index hour keyed at an early close, source ...` (the
 13:00 bars) or `index hour cut at an early close, source ...` (the 12:30 bars; some were complete). Their 13:00 bar
-on `1m` to `30m` is right, and so is `^VIX`'s on `1h`.
+on `1m` to `30m` is right. `^VIX`'s on `1h` is one of its old bars (next section).
 
 After either script the table is right at once, and a chart may still show the old bars from the app's own copy.
 Request each changed series from `/api/stocks` until that copy is new
 ([how](../architecture/chart-data-loading.md#stock-current-tail-route-apistocks)).
+
+### Overlapping index hours
+
+Releases up to #853 stored `1h` to `12h` bars of `^VIX` and the Treasury yields that also hold the last 20 to 50 minutes
+before their key ([rule](../architecture/market-data-lake.md#overlapping-index-hours)). Under the release after it a `1h`
+chart of `^VIX` shows old and new bars side by side until this has been done once:
+
+1. Check that market-data and data-quality run that release. Under an older one the old bars come back.
+2. Dry run, then apply `2026-12-26-overlapping-index-hours.sql`; its header has both commands. It moves about 2,900 bars
+   of 20 series to the quarantine table. Until step 3 those series end 60 days ago.
+3. Read every series until the lake has asked Yahoo for it. That stores the last 60 days anew and renews the app's own
+   copy:
+
+   ```bash
+   for symbol in VIX TNX TYX FVX IRX; do for interval in 1h 4h 8h 12h; do
+     until curl -s -o /dev/null -D - "https://tradingvoo.com/api/stocks?symbol=%5E$symbol&interval=$interval&limit=5000&confirm=true" |
+       grep -qiE '^x-market-data-tail-state: fresh[[:space:]]*$'; do sleep 3; done
+     echo "^$symbol $interval is new"
+   done; done
+   ```
+
+   It takes under a minute. A read that says `deferred` is not enough: another one was at the series, and the app goes on
+   serving the old bars from its copy, as confirmed. If the loop hangs at a series, Yahoo does not answer.
+4. The dry run now finds nothing, and `^VIX` on `1h` has bars at 09:30, 10:30 and so on, as on TradingView.
+
+What it moved:
+
+```sql
+select * from public.market_candles_quarantine
+ where symbol = '^VIX' and quarantine_reason like 'overlapping hour%' order by interval, time;
+```
+
+Bars older than 60 days stay as they were stored. The undo in the header is for going back to a release before this one.
 
 ## Turning things off
 
