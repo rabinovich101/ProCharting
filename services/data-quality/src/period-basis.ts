@@ -43,46 +43,6 @@ export interface DaySources {
   fetchSessions(start: number, end: number): Promise<readonly number[] | null>;
 }
 
-/** One bar per week or month from daily ones, keyed by the period's UTC open. */
-const foldDays = (
-  days: readonly SourcedCandle[],
-  interval: '1w' | '1M',
-): Map<number, Pick<SourcedCandle, keyof Candle | 'isUnproven'>> => {
-  const bars = new Map<number, Pick<SourcedCandle, keyof Candle | 'isUnproven'>>();
-  for (const day of days) {
-    const time = canonicalPeriodOpen(day.time, interval);
-    const bar = bars.get(time) ?? { ...day, volume: 0 };
-    bars.set(time, {
-      time,
-      open: bar.open,
-      high: Math.max(bar.high, day.high),
-      low: Math.min(bar.low, day.low),
-      close: day.close,
-      volume: bar.volume + day.volume,
-      ...(bar.isUnproven || day.isUnproven ? { isUnproven: true } : {}),
-    });
-  }
-  return bars;
-};
-
-const groupByPeriod = (
-  days: readonly SourcedCandle[],
-  interval: '1w' | '1M',
-): Map<number, SourcedCandle[]> => {
-  const groups = new Map<number, SourcedCandle[]>();
-  for (const day of days) {
-    const period = canonicalPeriodOpen(day.time, interval);
-    const group = groups.get(period);
-    if (group) group.push(day);
-    else groups.set(period, [day]);
-  }
-  return groups;
-};
-
-/** Whether two bars of one period open and close on the same price basis. */
-const isSamePriceBar = (left: Candle, right: Candle): boolean =>
-  isSamePriceBasis(left.open, right.open) && isSamePriceBasis(left.close, right.close);
-
 /** How far an open or close may move by rounding: less than any split or spin-off moves it. */
 const SAME_PRICE_TOLERANCE = 0.001;
 
@@ -124,6 +84,46 @@ const isServedAlike = (
       )
     );
   });
+
+/** One bar per week or month from daily ones, keyed by the period's UTC open. */
+const foldDays = (
+  days: readonly SourcedCandle[],
+  interval: '1w' | '1M',
+): Map<number, Pick<SourcedCandle, keyof Candle | 'isUnproven'>> => {
+  const bars = new Map<number, Pick<SourcedCandle, keyof Candle | 'isUnproven'>>();
+  for (const day of days) {
+    const time = canonicalPeriodOpen(day.time, interval);
+    const bar = bars.get(time) ?? { ...day, volume: 0 };
+    bars.set(time, {
+      time,
+      open: bar.open,
+      high: Math.max(bar.high, day.high),
+      low: Math.min(bar.low, day.low),
+      close: day.close,
+      volume: bar.volume + day.volume,
+      ...(bar.isUnproven || day.isUnproven ? { isUnproven: true } : {}),
+    });
+  }
+  return bars;
+};
+
+const groupByPeriod = (
+  days: readonly SourcedCandle[],
+  interval: '1w' | '1M',
+): Map<number, SourcedCandle[]> => {
+  const groups = new Map<number, SourcedCandle[]>();
+  for (const day of days) {
+    const period = canonicalPeriodOpen(day.time, interval);
+    const group = groups.get(period);
+    if (group) group.push(day);
+    else groups.set(period, [day]);
+  }
+  return groups;
+};
+
+/** Whether two bars of one period open and close on the same price basis. */
+const isSamePriceBar = (left: Candle, right: Candle): boolean =>
+  isSamePriceBasis(left.open, right.open) && isSamePriceBasis(left.close, right.close);
 
 /**
  * The stored settled weeks or months (oldest first) that a split left behind their days, and the bars

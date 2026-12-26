@@ -148,7 +148,6 @@ export interface CandleAuditIo {
   read: typeof selectRangeCandles;
   upsert: typeof upsertCandlesDetailed;
   hasInventedYahooSplit?: typeof hasInventedYahooSplit;
-  fetchSessions?: typeof fetchSessionOpens;
   captureRevision?: typeof captureCandleAuditRevision;
   persistAndRead?: typeof persistAuditedCandles;
   recordCoverage?: (
@@ -162,6 +161,7 @@ export interface CandleAuditIo {
    * candle the window verified right before an empty one vouched for.
    */
   recordHistoryStart?: (db: Db, job: CandleAuditJob, firstTime: number) => Promise<void>;
+  fetchSessions?: typeof fetchSessionOpens;
 }
 
 export type CandleAuditPersistence =
@@ -535,7 +535,6 @@ export const defaultCandleAuditIo: CandleAuditIo = {
   read: selectRangeSourcedCandles,
   upsert: upsertCandlesDetailed,
   hasInventedYahooSplit,
-  fetchSessions: fetchSessionOpens,
   captureRevision: captureCandleAuditRevision,
   persistAndRead: persistAuditedCandles,
   recordCoverage: async (db, job, batch, candles) => {
@@ -570,6 +569,7 @@ export const defaultCandleAuditIo: CandleAuditIo = {
   },
   recordHistoryStart: (db, job, firstTime) =>
     markHistoryStartVerified(db, job.venue, job.symbol, job.interval, firstTime),
+  fetchSessions: fetchSessionOpens,
 };
 
 /**
