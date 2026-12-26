@@ -25208,9 +25208,9 @@ on, the old bars end and the new ones begin.
 - [x] `docs/runbooks/2026-12-26-overlapping-index-hours.sql` with dry run, copy and undo, and its case in the gate test.
 - [x] Two local lakes, the chart, the audits, the script and the runbook's steps through the app, an independent review.
 - [x] TradingView by hand, docs, runbook, README, verify notes.
-- [ ] Review and merge by the owner.
-- [ ] After the deploy: the script on production in its two runs, and the reads after it (`docs/runbooks/data-quality.md`,
-  "Overlapping index hours").
+- [x] Review and merge by the owner.
+- [x] After the deploy: the script on production in its two runs, and the reads after it (`docs/runbooks/data-quality.md`,
+  "Overlapping index hours"). Done 2026-12-26, 15:16Z.
 - [ ] The first trading day after it: the running hour of `^VIX` and `^TNX`.
 - [ ] `^VIX`'s `1h` bars at two times on the 73 days from 2026-07-16 to 2026-10-27, older than the new bars reach: take one
   of the two out, if the owner wants that.
@@ -25253,4 +25253,8 @@ on, the old bars end and the new ones begin.
   by up to 1.80. 18 of 21 of `^TNX`, within 0.005; Yahoo has no rows for the other three. `^VVIX` seven of seven.
 - **Production** was read only by key: which series exist, 72 bars of `^VIX`, the audit jobs of three series, and the script's plan
   (`EXPLAIN`, primary key throughout). One read went out without an `EXPLAIN` first and ran into its 10 s limit.
+- **The run on production (2026-12-26).** Live since 14:00Z. The script's first run at 15:14Z queued 20 walks, done in 82 s, its
+  second at 15:16Z moved 611 bars. Before it every replacement was compared with 5m rows fetched anew. All 2,861 bars since
+  2026-10-28 are right, everything older is as it was, and the site serves the 8,111 bars of the 20 series as the lake has them.
+  64 of 64 hours of `^VIX` are at TradingView's times. No audit job was lost, and no walk lost its place.
 - **Not seen.** A running session: the work was done on a weekend.
