@@ -639,7 +639,9 @@ chart of `^VIX` shows old and new bars side by side until this has been done onc
    history walks of 20 series and moves nothing. The auditor then reads the last 60 days of each from Yahoo, in a few
    minutes.
 3. When the dry run shows no walk waiting, apply again. That moves the old bars, about 610, to the
-   quarantine table. An old bar without its new one stays, so do it until the dry run finds nothing. A walk that still
+   quarantine table. An old bar without its new one stays, so do it until the dry run finds nothing. A series the dry
+   run lists as held has a bar at a new time that Yahoo did not serve, so an old one. Nothing of it is moved: find that
+   bar and decide about it first. A walk that still
    waits after half an hour did not get through: its status says how the last try ended, and another apply queues it
    again.
 4. Renew the app's own copy of every series:

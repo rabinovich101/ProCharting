@@ -722,8 +722,10 @@ times their hours count from.
     local lake, 58 days were missing and the read said `fresh`.
   - *`^VIX` at both times.* On the evenings of 2026-11-20 and 2026-12-18 Yahoo served the day session's rows at half past,
     with the same defect. The lake stored them beside those of the full hour, on 97 days since 2026-07-16. From
-    2026-10-28 on (24 days) the walk corrects them in place. Elsewhere they only look like new bars, so the script counts
-    a new bar from where the window of the walk began (`details.start` of its job).
+    2026-10-28 on (24 days) the walk corrects them in place. Elsewhere they only look like new bars: before the
+    window of the walk, and in an hour Yahoo has no 5m rows for, where the walk is `repaired` and complete and the old
+    bar stays. So the script counts only bars inside that window, and it moves nothing of a series that has more bars
+    at the new times than Yahoo served (`checked` of the job).
   - *Older ones stay.* Their closes are right. `^VIX`'s opens are off by 1.3% on average, 40% of its highs are too high
     and 32% of its lows too low, by 1.2 and 1.4%; the yields are off by a tenth of that. Old and new meet on one day,
     where the old bars end and the new ones begin. Before it `^VIX`'s hours are keyed on the full hour, and on the 73 days

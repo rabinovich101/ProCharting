@@ -25233,6 +25233,9 @@ on, the old bars end and the new ones begin.
   lake had. The first run would have taken them for new ones and moved 173 bars too early, and seven more on 2026-10-27, where
   no new ones come. A bar now counts as new only where the walk of its series has been. With production's 9,545 bars and 40
   jobs: 20 walks in 27 s, 610 bars moved, none of 2,862 wrong.
+- **A release review found one more way to the same mistake.** Where Yahoo has no 5m rows of an hour, the walk is `repaired` and
+  complete, the old bar at half past stays, and the script took it for the new one. It now holds a series with more bars at the
+  new times than Yahoo served. On production's rows both numbers are equal for all five.
 - **The script's first version could lose 58 days.** It took the 60 days out and left it to the next read to fill them. A read
   starts at the newest stored bar, and a polling chart had put the last few back. Reproduced here, and found independently by a
   reviewer who only had the code. Now the new bars are stored first, and only an old bar with a new one in its place goes.
