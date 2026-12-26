@@ -25291,7 +25291,7 @@ production without the owner.
 - [ ] 32 stocks whose older history Yahoo no longer serves (AES, ATKR, ACA) keep weeks or months with too little volume,
   because only Yahoo's bar starts a rebuild. In work in [#861](https://github.com/rabinovich101/ProCharting/pull/861).
 - [ ] LEG, AVB and others of that kind have years of days in the lake but no weeks or months from before July 2026:
-  AVB's `1W` chart shows 7 bars. 656 stocks have days from before 2026 and weeks only since July or later.
+  AVB's `1W` chart shows 7 bars. That is so for 62 stocks and funds, 11 of them still trading (BBBY), and 211 warrants.
 - [ ] 87 bars of 35 stocks whose series has a gap after the five days (SI, RVI, CNDA): the script takes only a series
   without one.
 - [ ] The count lacks at least eight stocks that have moved from the NYSE to NASDAQ since and are short on 2021-04-19
