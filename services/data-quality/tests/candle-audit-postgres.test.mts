@@ -55,6 +55,7 @@ import {
 import type { SourcedCandle, Venue } from '../../market-data/src/types.ts';
 import {
   dailyBar,
+  foldPeriods,
   HOUR,
   isYahooDaily,
   openOf,
@@ -2445,6 +2446,28 @@ test(
             // Within a rounding's distance of the split's factor all the time, but not one factor apart.
             ['a company close by', (_date, index) => (1 + Math.sin(index / 40) / 15) / 35, {}],
             ['Yahoo applied it twice', () => 1, { sessions: scaled(35, isUnserved) }],
+            // Yahoo's answer for the window differs from the one up to now: the first would be written.
+            [
+              'two answers of Yahoo, the first wrong',
+              () => 1,
+              { sessionsOf: (url) => (toNow(url) ? lab : scaled(35, isUnserved)) },
+            ],
+            [
+              'two answers of Yahoo, one day apart',
+              left,
+              {
+                sessionsOf: (url) =>
+                  toNow(url) ? lab : scaled(1.05, (date) => date === '2022-04-05'),
+              },
+            ],
+            [
+              'two answers of Yahoo, the second without a day',
+              left,
+              {
+                sessionsOf: (url) =>
+                  toNow(url) ? lab.filter(([date]) => date !== '2022-04-05') : lab,
+              },
+            ],
             // Yahoo and SIP part on 2022-07-01, and SIP's prices are the smoother ones.
             [
               'Yahoo is not proven',
@@ -2491,6 +2514,63 @@ test(
             assert.equal(kept.status, 'unresolved', column);
             assert.deepEqual(kept.details.leftBehindDays, { found: 1, replaced: 0 }, column);
             assert.deepEqual(await rows(), before, column);
+          }
+          // Weeks and months: whatever Yahoo's answers for them and for their days say, a bar that does not
+          // match proven days is not written.
+          const isPeriods = (url: URL) =>
+            ['1wk', '1mo'].includes(url.searchParams.get('interval') ?? '');
+          const tooHigh = scaled(35, isUnserved);
+          const tooLow = scaled(1 / 35, isUnserved);
+          const periodCases: [
+            string,
+            days: number,
+            periods: number,
+            (url: URL) => readonly SessionRow[],
+            isRepaired?: boolean,
+          ][] = [
+            ['left, and proven', 1, 1 / 35, () => lab, true],
+            ['right, and served too high', 1, 1, (url) => (isPeriods(url) ? tooHigh : lab)],
+            ['left, and served too high', 1, 1 / 35, (url) => (isPeriods(url) ? tooHigh : lab)],
+            ['left, their days served too high', 1, 1 / 35, (url) => (isPeriods(url) ? lab : tooHigh)],
+            // The lake's days are the ones left behind, and Yahoo has not applied the split.
+            ['right, and everything else late', 1 / 35, 1, () => tooLow],
+            [
+              'right, and late but for the answer up to now',
+              1 / 35,
+              1,
+              (url) => (isPeriods(url) || !toNow(url) ? tooLow : lab),
+            ],
+          ];
+          for (const interval of ['1w', '1M'] as const) {
+            const cut = Date.parse(interval === '1w' ? '2022-04-04' : '2022-04-01');
+            for (const [name, days, periods, sessionsOf, isRepaired] of periodCases) {
+              const step = `${interval} ${name}`;
+              await storeDays(lab, () => days);
+              const barsAt = (factor: number) =>
+                foldPeriods(
+                  lab.map(([date, open, sip, yahoo]): SourcedCandle => {
+                    const price = isUnserved(date) ? factor : 1;
+                    const bar = dailyBar(date, open * price, (sip ?? yahoo)! * price);
+                    return { ...bar, sourceProvider: 'alpaca_sip' };
+                  }),
+                  interval,
+                );
+              await upsertCandlesDetailed(db, 'stocks', 'LAB', interval, barsAt(periods));
+              const before = (await rows(interval)).filter(({ time }) => time < cut);
+              const kept = await walk('2022-07-01T00:00:00Z', interval, { sessionsOf });
+              const after = (await rows(interval)).filter(({ time }) => time < cut);
+              if (isRepaired) {
+                const right = barsAt(1).filter(({ time }) => time < cut);
+                assert.deepEqual(
+                  after.map(({ close }) => close),
+                  right.map(({ close }) => close),
+                  step,
+                );
+                continue;
+              }
+              assert.deepEqual(after, before, step);
+              assert.equal(kept.status, 'unresolved', step);
+            }
           }
           for (const [name, priceOf, scenario, isUnanswered] of cases) {
             for (const [cursor] of windows) {

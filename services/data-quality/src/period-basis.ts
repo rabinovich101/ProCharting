@@ -63,6 +63,12 @@ const foldDays = (
 export const isSamePriceBar = (left: Candle, right: Candle): boolean =>
   isSamePriceBasis(left.open, right.open) && isSamePriceBasis(left.close, right.close);
 
+/** Whether the high and the low of two bars of one period are on the same price basis as well. */
+const isSamePriceRange = (left: Candle, right: Candle): boolean =>
+  isSamePriceBar(left, right) &&
+  isSamePriceBasis(left.high, right.high) &&
+  isSamePriceBasis(left.low, right.low);
+
 /**
  * The stored settled weeks or months (oldest first) that a split left behind their days, and the bars
  * that replace those the provider does not serve; null when the providers could not say.
@@ -110,6 +116,8 @@ export const findLeftBehindPeriods = async (
     const current = currentBars.get(periodOf(bar));
     if (!current || !isSamePriceBar(own, current)) continue;
     const servedBar = servedBars.get(periodOf(bar));
+    // The bar that would be written, with its high and low.
+    if (!isSamePriceRange(servedBar ?? own, current)) continue;
     if (!servedBar) {
       leftBehind.rebuilt.push({
         ...own,

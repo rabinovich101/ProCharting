@@ -1692,6 +1692,85 @@ export const hasInventedYahooSplit = async (
   return split !== undefined && isInventedSplit(split, candles);
 };
 
+/** How far two answers of one provider for a settled day may differ: less than any adjustment moves it. */
+const SAME_ANSWER_TOLERANCE = 0.001;
+
+/** Whether two answers hold the same bar: a day proven in one says nothing about another bar of it. */
+const isSameAnswer = (left: Candle, right: Candle | undefined): boolean =>
+  right !== undefined &&
+  (['open', 'high', 'low', 'close', 'volume'] as const).every(
+    (field) =>
+      Math.abs(left[field] - right[field]) <=
+      SAME_ANSWER_TOLERANCE * Math.max(Math.abs(left[field]), Math.abs(right[field])),
+  );
+
+/** Both providers' days up to now, and which of the days asked about Yahoo's price holds on. */
+interface YahooDayProof {
+  heldTimes: ReadonlySet<number>;
+  sipCandles: readonly Candle[];
+  yahoo: StockCandleFetchResult;
+}
+
+/**
+ * Judges Yahoo's rows `days` by both providers' days from before them up to now; null without an answer
+ * of SIP. The rows were read in another request, and they are what gets written. Where this answer does
+ * not hold the same bars, Yahoo is between two states and none of them is proven: it can serve a window
+ * on another price than the days up to now.
+ */
+const proveYahooDays = async (
+  symbol: string,
+  days: readonly Candle[],
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<YahooDayProof | null> => {
+  const now = Date.now();
+  const oldest = Math.min(...days.map(({ time }) => time));
+  const start = Math.max(
+    utcDayStart(oldest) - SIP_BASIS_LEAD_MS,
+    ALPACA_DAILY_CANONICAL_HISTORY_START_MS,
+  );
+  const [sip, yahoo] = await Promise.all([
+    fetchAlpacaCandles(symbol, '1d', start, now, 10_000, timeoutMs, signal),
+    fetchYahooCandles(symbol, '1d', start, now, timeoutMs, signal),
+  ]);
+  if (!sip) return null;
+  const yahooByTime = new Map(yahoo.candles.map((day) => [day.time, day]));
+  const { yahooFrom } = findTrustedDailyBasis(sip.candles, yahoo.candles);
+  const isAgreed = days.every((day) => isSameAnswer(day, yahooByTime.get(day.time)));
+  const held = isAgreed ? selectYahooOnlyDays(sip.candles, yahoo.candles, yahooFrom) : [];
+  return {
+    heldTimes: new Set(held.map(({ time }) => time).filter((time) => time >= yahooFrom)),
+    sipCandles: sip.candles,
+    yahoo,
+  };
+};
+
+/**
+ * Which of Yahoo's rows `days` hold, for weeks and months that follow them; null without an answer of
+ * SIP. A day SIP serves as well holds where their closes agree.
+ */
+export const findProvenYahooDays = async (
+  symbol: string,
+  days: readonly Candle[],
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<ReadonlySet<number> | null> => {
+  const proof = await proveYahooDays(symbol, days, timeoutMs, signal);
+  if (!proof) return null;
+  const sipCloses = new Map(proof.sipCandles.map(({ time, close }) => [time, close]));
+  const yahooTimes = new Map(proof.yahoo.candles.map((day) => [day.time, day]));
+  return new Set(
+    days
+      .filter(
+        (day) =>
+          proof.heldTimes.has(day.time) ||
+          (isSameAnswer(day, yahooTimes.get(day.time)) &&
+            isSamePriceBasis(sipCloses.get(day.time) ?? 0, day.close)),
+      )
+      .map(({ time }) => time),
+  );
+};
+
 /** A stored SIP day SIP does not serve any more, and Yahoo's row for it. */
 export interface UnservedSipDay {
   stored: Candle;
@@ -1705,6 +1784,7 @@ export interface UnservedSipDay {
  * SIP days from before stayed at a 35th of their price after the 1:35 of 2026-11-30. Yahoo's row is the
  * only one left, and either of the two can be the wrong one. Yahoo's is right where all of this holds:
  *
+ * - The days up to now hold the very row that would be written (`proveYahooDays`).
  * - Yahoo's prices agree with SIP's up to today, and run on from there to the day
  *   (`selectYahooOnlyDays`).
  * - The stored open and close are off by the splits Yahoo records since the day, in their direction:
@@ -1720,25 +1800,16 @@ export const findSplitLeftDays = async (
   timeoutMs: number,
   signal?: AbortSignal,
 ): Promise<ReadonlySet<number> | null> => {
-  const now = Date.now();
-  const oldest = Math.min(...days.map(({ stored }) => stored.time));
-  const start = Math.max(
-    utcDayStart(oldest) - SIP_BASIS_LEAD_MS,
-    ALPACA_DAILY_CANONICAL_HISTORY_START_MS,
+  const proof = await proveYahooDays(
+    symbol,
+    days.map(({ yahoo }) => yahoo),
+    timeoutMs,
+    signal,
   );
-  const [sip, yahoo] = await Promise.all([
-    fetchAlpacaCandles(symbol, '1d', start, now, 10_000, timeoutMs, signal),
-    fetchYahooCandles(symbol, '1d', start, now, timeoutMs, signal),
-  ]);
-  if (!sip) return null;
-  const { yahooFrom } = findTrustedDailyBasis(sip.candles, yahoo.candles);
-  const heldTimes = new Set(
-    selectYahooOnlyDays(sip.candles, yahoo.candles, yahooFrom)
-      .filter(({ time }) => time >= yahooFrom)
-      .map(({ time }) => time),
-  );
+  if (!proof) return null;
+  const { heldTimes, sipCandles, yahoo } = proof;
   const prices = [
-    ...new Map([...yahoo.candles, ...sip.candles].map((day) => [day.time, day])).values(),
+    ...new Map([...yahoo.candles, ...sipCandles].map((day) => [day.time, day])).values(),
   ].sort((left, right) => left.time - right.time);
   const leftDays = new Set<number>();
   let factor = 0;

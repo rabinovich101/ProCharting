@@ -110,9 +110,14 @@ test("Yahoo's bar for a disputed week replaces a SIP one its days have left behi
   for (const wrong of [
     served.map((bar) => scaled(bar, 5)),
     served.map((bar) => ({ ...bar, close: bar.close * 5 })),
+    served.map((bar) => ({ ...bar, high: bar.high * 5 })),
+    served.map((bar) => ({ ...bar, low: bar.low / 5 })),
   ]) {
     assert.deepEqual((await find(stored, wrong, days, days)).found, NOTHING);
   }
+  // Without Yahoo's bar the lake's days would make it, and one of them is still on the old price.
+  const wednesday = days.map((day, index) => (index === 7 ? scaled(day, 1 / 15) : day));
+  assert.deepEqual((await find([stored[1]!], [], wednesday, days)).found, NOTHING);
 });
 
 test('weeks and months Yahoo no longer serves are rebuilt from the days that moved without them', async () => {
