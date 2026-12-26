@@ -21,6 +21,7 @@ import {
 } from '../../market-data/src/intervals.ts';
 import { settledCandleBatchEndTime } from '../../market-data/src/candle-batch-settlement.ts';
 import { levelContestedSessions } from '../../market-data/src/intraday-level.ts';
+import { omitPreListingDays } from '../../market-data/src/pre-listing.ts';
 import {
   ALPACA_DAILY_CANONICAL_HISTORY_START_MS,
   ALPACA_SIP_DELAY_MS,
@@ -767,6 +768,11 @@ export const auditCandleSeries = async (
   // Intraday bars of a session whose daily price is not SIP's, on the level of the lake's daily bar.
   batch = await levelContestedSessions(db, job.symbol, batch);
   if (batch.contested) details.sessionsWithoutDay = batch.contested.sessions.length;
+  const fetchedCount = batch.candles.length;
+  batch = await omitPreListingDays(db, job.symbol, batch);
+  if (batch.candles.length < fetchedCount) {
+    details.preListingDays = fetchedCount - batch.candles.length;
+  }
   // An extended-hours bar is settled once SIP serves it, its interval plus SIP's delay after it
   // opens. Until then the live path stores Yahoo's forming bar, which the next poll revises.
   const settledThrough =

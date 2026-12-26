@@ -25545,3 +25545,31 @@ cause. Local work only, a pull request for the owner, no merge or deploy.
 - [ ] Walks of other stocks can now stop at such days where they passed over them before. Their number is not known.
 - [ ] Weeks and months of a stock SIP serves no day of are now reported, not replaced. Their number is not known.
 - [ ] LAB's intraday bars were not checked.
+
+# Days from before a listing, DV's 185 (2026-12-26)
+
+## Ask
+The lake stored 185 flat daily bars of DV at 36.90 from before its first trade on 2021-04-21. Reproduce it, keep such days
+out of the lake without hiding real history, no ticker-specific code, and a reversible owner-run cleanup. No production access.
+
+## Checklist
+- [x] Reproduce with local fixtures: 185 days, and April 2021 opening at 36.90 on `1M`.
+- [x] Judge the days before SIP's first trade by Yahoo's whole history, and by the lake where Yahoo has cut it.
+- [x] Regression tests, on Postgres for the audit, the chart request and the backfill.
+- [x] Cleanup and undo scripts, with the apply gate's test.
+- [x] Chart on a local lake, before and after.
+- [ ] Review and merge by the owner.
+- [ ] After the deploy: the owner runs `docs/runbooks/2026-12-26-dv-pre-listing-days.sql`.
+- [ ] FGL, DDC, AXG and BITI hold such days as well (3,166 on 2026-12-23): a read-only census, then a script like DV's.
+
+## Review
+- **Cause.** Alpaca serves days without a trade from its first session on, and nothing asked whether the stock was listed.
+  Yahoo's date alone would not have helped: it has cut DV's history and names 2026-07-17.
+- **Rule.** `upstream/sip-listing.ts` and `pre-listing.ts`; described in `docs/architecture/market-data-lake.md`.
+- **Found in review of 0806c714, fixed.** The verdict came from the whole history and was applied to the rows of another
+  answer. A history that lacked a day let it in, an empty one let in all 185, for ten minutes, and a trade in the window alone was
+  dropped. The days are now compared row by row, a mismatch waits and is read again, and a trade is never left out.
+- **Checked.** 26 deliberate breaks of the rule, each noticed by a test. The script and its undo with a client polling the
+  series all the time: the days stay out, and the undo gives every row back.
+- **#854 has to be deployed before the script runs:** `repair-quarantined` would store the moved days again.
+- **Not proven.** Alpaca's own answer about DV was never recorded; the fixture is made from the stored rows.
