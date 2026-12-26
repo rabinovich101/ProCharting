@@ -26,6 +26,7 @@ import {
   ALPACA_SIP_DELAY_MS,
   clampStockHistoryStart,
   clampYahooHistoryStart,
+  fetchSessionOpens,
   fetchStockCandlesForPersistence,
   hasAlpacaIntradayAccess,
   hasInventedYahooSplit,
@@ -147,6 +148,7 @@ export interface CandleAuditIo {
   read: typeof selectRangeCandles;
   upsert: typeof upsertCandlesDetailed;
   hasInventedYahooSplit?: typeof hasInventedYahooSplit;
+  fetchSessions?: typeof fetchSessionOpens;
   captureRevision?: typeof captureCandleAuditRevision;
   persistAndRead?: typeof persistAuditedCandles;
   recordCoverage?: (
@@ -533,6 +535,7 @@ export const defaultCandleAuditIo: CandleAuditIo = {
   read: selectRangeSourcedCandles,
   upsert: upsertCandlesDetailed,
   hasInventedYahooSplit,
+  fetchSessions: fetchSessionOpens,
   captureRevision: captureCandleAuditRevision,
   persistAndRead: persistAuditedCandles,
   recordCoverage: async (db, job, batch, candles) => {
@@ -570,8 +573,8 @@ export const defaultCandleAuditIo: CandleAuditIo = {
 };
 
 /**
- * The stored weeks or months of a stock's history window that a split left on the old price
- * (period-basis.ts); null when the providers did not answer for their days. Only those since SIP's
+ * The stored weeks or months of a stock's history window that a split left on the old price, or that
+ * lack trades their days have by now (period-basis.ts); null when the providers did not answer for their days. Only those since SIP's
  * first session: before it a day moves with Yahoo's answer alone, which carries the weeks too, and a
  * read of all days can take production's disk ten seconds.
  */
@@ -609,6 +612,14 @@ const readLeftBehindPeriods = async (
           signal ? AbortSignal.any([signal, deadline]) : deadline,
         );
         return daily.degraded ? null : daily.candles;
+      } catch {
+        return null;
+      }
+    },
+    fetchSessions: async (from, to) => {
+      if (!io.fetchSessions) return [];
+      try {
+        return await io.fetchSessions(from, to, timeoutMs, signal);
       } catch {
         return null;
       }

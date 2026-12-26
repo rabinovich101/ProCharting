@@ -66,9 +66,11 @@ const find = async (
   lakeDays: readonly SourcedCandle[],
   currentDays: readonly SourcedCandle[] | null,
   interval: '1w' | '1M' = '1w',
+  sessions: readonly number[] | null = lakeDays.map(({ time }) => time),
 ) => {
   const reads: number[] = [];
   const requests: [number, number][] = [];
+  const calendars: [number, number][] = [];
   const found = await findLeftBehindPeriods(interval, stored, served, {
     read: async (start) => {
       reads.push(start);
@@ -78,8 +80,12 @@ const find = async (
       requests.push([start, end]);
       return currentDays?.filter(({ time }) => time >= start && time <= end) ?? null;
     },
+    fetchSessions: async (start, end) => {
+      calendars.push([start, end]);
+      return sessions?.filter((time) => time >= start && time <= end) ?? null;
+    },
   });
-  return { found, reads, requests };
+  return { found, reads, requests, calendars };
 };
 
 const NOTHING = { replacedTimes: [], rebuilt: [] };
@@ -231,4 +237,117 @@ test('the days are read and asked for only where a bar cannot be told right with
   ]);
   // The providers did not answer.
   assert.equal((await find(old, yahoo, days, null)).found, null);
+});
+
+/**
+ * Eight weeks whose third had a Tuesday of a tenth of its trades when its bar was built: LEG on
+ * 2022-03-08. Tuesday holds the high of the week. The days are whole by now.
+ */
+const completedDays = () => {
+  const days = sessionsFrom('2026-05-04', 8, 27);
+  const partial = days.map((day, index) =>
+    index === 11 ? { ...day, high: day.close, low: day.open, volume: 100 } : day,
+  );
+  return { days, right: barsOf(days), stored: barsOf(partial), partial };
+};
+
+test('a week and a month Yahoo no longer serves take the trades their days have by now', async () => {
+  const { days, partial } = completedDays();
+  // Only SIP serves these days, so none is proven by Yahoo.
+  const today = days.map((day) => ({ ...day, isUnproven: true as const }));
+  for (const interval of ['1w', '1M'] as const) {
+    const right = barsOf(days, 'alpaca_sip', interval);
+    const stored = barsOf(partial, 'alpaca_sip', interval);
+    const index = stored.findIndex(({ volume }, at) => volume !== right[at]!.volume);
+    if (interval === '1w') assert.ok(stored[index]!.high < right[index]!.high);
+    const { found, requests, calendars } = await find(stored, [], days, today, interval);
+    assert.deepEqual(found, { replacedTimes: [], rebuilt: [right[index]] });
+    assert.deepEqual([requests.length, calendars], [1, requests]);
+    // Nothing is left to do, and nobody is asked.
+    const again = await find(right, [], days, today, interval);
+    assert.deepEqual([again.found, again.requests, again.calendars], [NOTHING, [], []]);
+  }
+});
+
+test('a short week and one a split left behind are rebuilt side by side', async () => {
+  const { days, right, stored } = completedDays();
+  const mixed = stored.map((bar, index) => (index === 5 ? scaled(bar, 1 / 6) : bar));
+  assert.deepEqual((await find(mixed, [], days, days)).found!.rebuilt, [right[5], right[2]]);
+});
+
+test('a short week stays without the whole set of proven SIP days', async () => {
+  const { days, stored, partial } = completedDays();
+  const at = (index: number, change: Partial<SourcedCandle>): SourcedCandle[] =>
+    days.map((day, position) => (position === index ? { ...day, ...change } : day));
+  const without = (index: number) => days.filter((_, position) => position !== index);
+  const times = days.map(({ time }) => time);
+  const cases: Record<string, [SourcedCandle[], SourcedCandle[], number[]?]> = {
+    'the lake still has the short day': [partial, days],
+    'SIP still serves the short day': [days, partial],
+    'one share apart': [days, at(12, { volume: 1_001 })],
+    'a price apart': [days, at(12, { low: days[12]!.low * 0.999 })],
+    'the lake lacks a session': [without(12), days],
+    'SIP lacks a session': [days, without(12)],
+    'both lack a session of the calendar': [without(12), without(12), times],
+    'a day the calendar does not have': [days, days, times.filter((_, index) => index !== 12)],
+    "a day of the lake is Yahoo's": [at(12, { sourceProvider: 'yahoo' }), days],
+    "a day of today is Yahoo's": [days, at(12, { sourceProvider: 'yahoo' })],
+    'the providers contradict each other': [days, at(12, { isUnproven: true, isDisputed: true })],
+    'no calendar without access': [days, days, []],
+  };
+  for (const [name, [lakeDays, today, sessions]] of Object.entries(cases)) {
+    assert.deepEqual(
+      (await find(stored, [], lakeDays, today, '1w', sessions)).found,
+      NOTHING,
+      name,
+    );
+  }
+  // Nobody answered: the window is asked again.
+  assert.equal((await find(stored, [], days, null)).found, null);
+  assert.equal((await find(stored, [], days, days, '1w', null)).found, null);
+});
+
+test('a week that is not its days with trades missing is not asked about', async () => {
+  const { days, right, stored } = completedDays();
+  const changed = (change: Partial<SourcedCandle>) =>
+    stored.map((bar, index) => (index === 2 ? { ...bar, ...change } : bar));
+  const short = stored[2]!;
+  const cases: Record<string, SourcedCandle[]> = {
+    "the bar is Yahoo's": changed({ sourceProvider: 'yahoo' }),
+    'it holds more trades than the days': changed({ volume: right[2]!.volume + 1 }),
+    'it reaches above the days': changed({ high: right[2]!.high * 1.001 }),
+    'it reaches below the days': changed({ low: right[2]!.low * 0.999 }),
+    // A spin-off or a small stock dividend moves prices by less than `isSamePriceBar` sees.
+    'it opens on another price': changed({ open: short.open * 1.01 }),
+    'it closes on another price': changed({ close: short.close * 0.99 }),
+  };
+  for (const [name, bars] of Object.entries(cases)) {
+    const { found, requests } = await find(bars, [], days, days);
+    assert.deepEqual([found, requests], [NOTHING, []], name);
+  }
+  // Yahoo still serves the week, on another price than SIP: the disputed bar stays, as before.
+  const disputed = barsOf(days, 'yahoo').map((bar) => scaled(bar, 5));
+  assert.deepEqual((await find(stored, disputed, days, days)).found, NOTHING);
+  // Its answer on the same price decides alone.
+  const served = await find(stored, barsOf(days, 'yahoo'), days, days);
+  assert.deepEqual([served.found, served.requests], [NOTHING, []]);
+});
+
+test('a listing week does not take in the days before the listing', async () => {
+  // A blank-check company at 10 dollars: the ticker's days before the Wednesday are another issuer's,
+  // and open where the listing did.
+  const days = sessionsFrom('2026-05-04', 1, 10).map((day) => ({ ...day, open: 10, close: 10 }));
+  const listed = barsOf(days.slice(2)).map((bar) => ({
+    ...bar,
+    time: Date.parse('2026-05-04T05:00:00Z'),
+  }));
+  const { found, requests } = await find(listed, [], days, days);
+  assert.deepEqual([found, requests], [NOTHING, []]);
+});
+
+test('a last session the lake lacks shows where the price did not move', async () => {
+  const days = sessionsFrom('2026-05-04', 1, 10).map((day) => ({ ...day, open: 10, close: 10 }));
+  const stored = barsOf(days.slice(0, 4)).map((bar) => ({ ...bar, volume: 3_100 }));
+  const { found, calendars } = await find(stored, [], days.slice(0, 4), days);
+  assert.deepEqual([found, calendars], [NOTHING, []]);
 });
