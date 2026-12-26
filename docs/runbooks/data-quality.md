@@ -622,6 +622,20 @@ After either script the table is right at once, and a chart may still show the o
 Request each changed series from `/api/stocks` until that copy is new
 ([how](../architecture/chart-data-loading.md#stock-current-tail-route-apistocks)).
 
+### Flat days before a listing
+
+A daily chart that begins with a flat line at one price and volume 0, up to the day the stock was listed,
+holds days Alpaca served from before the listing
+([rule](../architecture/market-data-lake.md#days-from-before-a-listing-upstreamsip-listingts-pre-listingts)).
+New ones are left out. Stored ones stay until a script takes them out.
+
+- DV, 185 days: `2026-12-26-dv-pre-listing-days.sql`. Without a variable it is a dry run, and only `-v apply=1`
+  commits. It stops unless DV is in exactly the state it was written for. Run it after market-data and
+  data-quality run a release with `omitPreListingDays`; under an older one the days come back.
+- Afterwards the first `1d` bar is 2021-04-21, open 35, and April 2021 opens at 35 on `1M`. Reload an open chart.
+- Undo: `2026-12-26-dv-pre-listing-days-undo.sql`, with the same dry run and `apply=1`.
+- Do not write a rule on the shape alone for other stocks. Yahoo's flat days without volume are real sessions.
+
 ## Turning things off
 
 In increasing order of blast radius. Prefer the narrowest that resolves the incident.

@@ -485,6 +485,38 @@ FRGT it applied the October 2026 splits to 2026 only.
   - Yahoo's rows before 2020-07-27, where SIP has none: if Yahoo has not applied a split there, the
     chart keeps a step at that date (EMBJ, CAN).
 
+## Days from before a listing (`upstream/sip-listing.ts`, `pre-listing.ts`)
+
+Of some stocks Alpaca's daily bars begin on its own first session, 2020-07-27, and not with the first
+trade: one repeated price with volume 0 on every session up to the listing. DV had 185 such days at 36.90
+before it opened at 35 on 2021-04-21. They outrank Yahoo's rows, no path deletes a stored one, and the
+listing's week and month were built from them (DV's April 2021 opened at 36.90).
+
+A listed stock that did not trade has the same rows, so their shape decides nothing. Only the days before
+SIP's first session with a trade are judged, and only where they repeat one price
+(`judgeUntradedStart`). SIP's and Yahoo's whole histories are read for that when the oldest SIP row of an
+answer has no trade, and the verdict is kept for ten minutes per symbol.
+
+| Yahoo's whole history | The days |
+| --- | --- |
+| Its first trade date and its first bar are on the day of SIP's first trade | Left out of every fetch, the days behind a week or month included |
+| It has an older bar, first trade date or listed session without prices | Kept: a listing from before SIP, a reused ticker, a gap of SIP's |
+| It begins later, names no day or another one, or has nothing | Marked with `sipFirstTradeTime`; the lake decides |
+| No answer | Left out, and the result is degraded so that it is asked again |
+
+- **The lake decides** (`omitPreListingDays`, in gap-fill, backfill and the audit) because Yahoo cuts the
+  history of a stock that leaves its exchange, and the first trade date with it: DV's reads 2026-07-17. The
+  days are left out where the lake's `1d`, `1w` and `1M` all begin with SIP's first trade; the weeks and
+  months are the periods Yahoo served before the cut. A series that is missing or holds anything older
+  keeps the days. The audit's `details.preListingDays` counts what was left out.
+- **Not decided, so stored as before:** a stock whose history Yahoo has cut and the lake does not hold; one
+  that has not traded on SIP yet; days at more than one price.
+- **Stored days stay.** DV's are taken out by `docs/runbooks/2026-12-26-dv-pre-listing-days.sql`. FGL, DDC,
+  AXG and BITI held such days on 2026-12-23 as well (3,166 together). Flat days after a delisting (GPMT,
+  AATC) are another case and are not judged.
+- Why Alpaca serves these days is not known, and its answer about DV was not recorded: the tests build it from the
+  rows the lake stored.
+
 ## Intraday price level (`intraday-level.ts`)
 
 Alpaca multiplies a session's intraday bars by the same split and spin-off records as its daily bar, so

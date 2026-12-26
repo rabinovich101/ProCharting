@@ -553,6 +553,19 @@ Short days: the day after Thanksgiving, and July 3 and December 24 when they fal
   - Measured 2026-12-25, 18:00Z, for 2026-12-24: 0 in every interval, while 59 to 120 stocks per interval from `1m`
     to `1h` had the last regular bar. The dry run found nothing.
 
+## Days from before a listing
+
+- **Rule:** `services/market-data/tests/pre-listing.test.mts`. DV's 185 days are left out where Yahoo dates the
+  listing or the lake does; they stay for an older listing, a reused ticker, a session Yahoo lists, a flat day
+  with volume, an untraded run after a trade, and providers that name different days. Without Yahoo's
+  answer they wait and the result is degraded.
+- **Writers:** the subtest "days from before a listing do not enter the lake, through no writer" in
+  `candle-audit-postgres.test.mts`: audit, chart request and backfill on Postgres.
+- **Scripts:** `bash scripts/tests/runbook-apply-gate.test.sh`: dry run, `apply=1` alone commits, undo, other states refused.
+- **Chart:** a local lake seeded with `tests/fixtures/dv-pre-listing-2026-12-26.json` and started with a `node --import`
+  preload that keeps `withListing` of `tests/pre-listing-stub.mts` open. `/?symbol=STOCK:DV` on `1D`, zoomed out, has to
+  begin at O 35.00 H 38.28 L 33.04 C 36.00. The build before shows a flat line at 36.90 left of it.
+
 ## `4h` bars at the close of a full summer day
 
 Before `omitYahooIntradayLiveQuote` was fixed on 2026-09-25, Yahoo's quote at the close was stored as a `4h` bar

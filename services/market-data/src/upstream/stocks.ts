@@ -29,6 +29,7 @@ import {
   selectYahooOnlyDays,
   type TrustedDailyBasis,
 } from './sip-basis.ts';
+import { judgeUntradedStart, type UntradedStart } from './sip-listing.ts';
 
 // Caret prefixes are Yahoo indices and rate series (^GSPC, ^TNX); '=' carries the
 // forex and futures suffixes (EURUSD=X, GC=F, ZN=F). Kept deliberately
@@ -1835,7 +1836,77 @@ const findContestedSipDays = async (
   return days;
 };
 
-/** SIP's candles for a range, with the intraday bars of contested sessions set apart. */
+/** Judged starts of SIP's daily history by symbol: a charted stock asks on every poll. */
+const untradedStartCache = new Map<string, { expiresAt: number; start: UntradedStart | null }>();
+
+/**
+ * Whether SIP's daily history of a stock begins with days before its listing (sip-listing.ts). Yahoo is
+ * asked for all it has, because an older session of any time speaks for the days. It gets half the
+ * caller's time, as in `findContestedSipDays`.
+ */
+const findUntradedStart = async (
+  symbol: string,
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<UntradedStart | null> => {
+  const now = Date.now();
+  const cached = untradedStartCache.get(symbol);
+  if (cached && cached.expiresAt > now) return cached.start;
+  const yahooDeadline = AbortSignal.timeout(Math.ceil(timeoutMs / 2));
+  const yahooSignal = signal ? AbortSignal.any([signal, yahooDeadline]) : yahooDeadline;
+  const [sip, yahoo] = await Promise.all([
+    fetchAlpacaCandles(
+      symbol,
+      '1d',
+      ALPACA_DAILY_CANONICAL_HISTORY_START_MS,
+      now,
+      10_000,
+      timeoutMs,
+      signal,
+    ),
+    fetchYahooCandles(symbol, '1d', 0, now, timeoutMs, yahooSignal).catch(() => null),
+  ]);
+  signal?.throwIfAborted();
+  const start = judgeUntradedStart(sip?.candles ?? [], yahoo);
+  const oldest = untradedStartCache.keys().next();
+  if (untradedStartCache.size >= SIP_BASIS_CACHE_LIMIT && !oldest.done) {
+    untradedStartCache.delete(oldest.value);
+  }
+  const cacheMs = yahoo ? SIP_BASIS_CACHE_MS : UNREAD_DAYS_CACHE_MS;
+  untradedStartCache.set(symbol, { expiresAt: now + cacheMs, start });
+  return start;
+};
+
+/**
+ * SIP's daily rows without the days from before the stock's listing. While Yahoo cannot be read they
+ * are left out as well, and the result is degraded so that it is asked again: nothing takes a stored
+ * row out later. Days Yahoo says nothing about are marked for the writers.
+ */
+const omitUntradedStart = async (
+  symbol: string,
+  sip: AlpacaCandleFetchResult,
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<AlpacaCandleFetchResult> => {
+  const oldest = sip.candles[0];
+  if (!oldest || isTradedSession(oldest)) return sip;
+  const start = await findUntradedStart(symbol, timeoutMs, signal);
+  if (!start || start.verdict === 'real') return sip;
+  const { times, firstTradeTime, verdict } = start;
+  if (verdict === 'unproven') {
+    const candles = sip.candles.map((candle) =>
+      times.has(candle.time) ? { ...candle, sipFirstTradeTime: firstTradeTime } : candle,
+    );
+    return { ...sip, candles };
+  }
+  const candles = sip.candles.filter(({ time }) => !times.has(time));
+  return { ...sip, candles, degraded: sip.degraded || verdict === 'unread' };
+};
+
+/**
+ * SIP's candles for a range, with the intraday bars of contested sessions set apart and without the days
+ * from before a listing.
+ */
 const fetchSipCandles = async (
   symbol: string,
   interval: Interval,
@@ -1865,6 +1936,7 @@ const fetchSipCandles = async (
     ),
     isDayJudged ? findContestedSipDays(symbol, timeoutMs, signal) : null,
   ]);
+  if (sip && interval === '1d') return omitUntradedStart(symbol, sip, timeoutMs, signal);
   if (!sip || !contestedDays || contestedDays.sipDays.size === 0) return sip;
   const sessions = new Map<string, ContestedSession>();
   const candles = sip.candles.filter((candle) => {
@@ -2339,6 +2411,8 @@ export const rebuildSettledPeriodCandles = (
       (disputedPeriods.has(period) &&
         !offBasisPeriods.has(period) &&
         sharesPriceBasis(days[days.length - 1].close, candle.close)) ||
+      // Days that may be from before the listing: its open is not known.
+      days.some((day) => day.sipFirstTradeTime !== undefined) ||
       days.some((day) => day.sourceProvider !== 'alpaca_sip' && !isRefused(day))
     ) {
       return candle;
@@ -3594,7 +3668,8 @@ export const fetchStockCandlesWithProvider = async (
   }
   return {
     ...yahooResult,
-    degraded: yahooResult.degraded || alpacaError !== undefined,
+    degraded:
+      yahooResult.degraded || (emptyAlpacaResult?.degraded ?? false) || alpacaError !== undefined,
   };
 };
 
@@ -3626,6 +3701,7 @@ export const fetchStockCandles = async (
       isUnproven: _isUnproven,
       isDisputed: _isDisputed,
       yahooClose: _yahooClose,
+      sipFirstTradeTime: _sipFirstTradeTime,
       ...candle
     }) => candle,
   );
