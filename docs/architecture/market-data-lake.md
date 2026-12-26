@@ -182,7 +182,8 @@ Ported from `app/procharts/app/api/stocks/_lib.ts`; the duplication keeps the la
 deployable. Transient failures (connection, body, 429, 5xx) get up to three attempts.
 
 - **Yahoo**: 4h/8h/12h aggregate the 60m feed; retention per interval is `YAHOO_MAX_LOOKBACK_MS`
-  (1m about 30 days, 5m-30m 60 days, 1h-derived about 730 days, daily and up uncapped). Only
+  (1m about 30 days, 5m-30m 60 days, 1h-derived about 730 days, daily and up uncapped). The hours of
+  15 indices are made of 5m rows and reach back 60 days ([below](#overlapping-index-hours)). Only
   canonical empty forms mean exhaustion; a missing timestamp beside price arrays throws. Results
   carry the actual provider and proven coverage, so a retention-clamped Yahoo fallback cannot pass
   as contiguous Alpaca history. A 4h to 12h bucket keyed before the hour where Yahoo's history starts
@@ -671,14 +672,15 @@ them. Yahoo is asked for days only, because it keeps 60 days of 5m bars and 730 
     an early close, and no other row changes. Yahoo declares every session, also in a window of two years.
     At the close of a full day it lists nothing but the live quote above.
   - *Left alone.* Futures and DX-Y.NYB (26 series in the lake): Yahoo declares the stock session for them on
-    such a day, but they trade on and the 13:00 bar is real. US stock indices: next entry. Exchanges elsewhere, which get the same
+    such a day, but they trade on and the 13:00 bar is real. US stock indices: below. Exchanges elsewhere, which get the same
     row on their own short days (Toronto, London, Hong Kong): the lake has intraday bars of one such
     stock, 005935.KS.
   - *The 60m chart has two forms.* On the evening of a short day the half hour from 12:30 has its own row, and
-    the one at 13:00 holds what came after the close. By the next morning the 12:30 row is null and the 13:00 row
-    holds both. Read every half hour from the close of 2026-12-24 on: AAPL changed between 01:56Z and 02:26Z,
-    `^GSPC` between 02:26Z and 02:56Z, to the same prices and the two volumes added. No answer had both rows with
-    everything in the second.
+    the one at 13:00 holds what came after the close. By the next morning the 12:30 row is null and only the one at
+    13:00 is left. Read every half hour from the close of 2026-12-24 on: AAPL changed between 01:56Z and 02:26Z,
+    `^GSPC` between 02:26Z and 02:56Z. `^GSPC`'s later row is the two as one, volumes added. AAPL's is not: it has
+    the range of the 12:30 row, another close (345.15; the two rows had closed at 345.74 and 345.90) and volume 0.
+    No answer had both rows with everything in the second.
   - *The last half hour of a stock.* In the later form the two cannot be taken apart, so the row goes as a whole.
     SIP serves the half hour from 13:15 on; if it does not answer, a `1h` series first read in that form ends at
     11:30. Stocks only Yahoo serves keep the 12:30 row for good (9 of 9 that traded in it on 2026-11-27), because
@@ -688,14 +690,21 @@ them. Yahoo is asked for days only, because it keeps 60 days of 5m bars and 730 
     7301.62 to 7297.49). On `1h` TradingView has one bar, keyed 12:30, with the prices of both rows (`SP:SPX` and
     `DJ:DJI`, 2026-12-24). The rule makes that bar out of either form, so the next morning's read replaces the
     evening's bar. `4h` to `12h` do not change: both times lie in the same bar. It has a list of symbols (`^GSPC`,
-    `^DJI`, `^IXIC`, `^NDX`, `^RUT`, `^NYA`), because DX-Y.NYB has the same instrument type, time zone and declared
-    session. The prices do not depend on the window asked for, the volume does (606 or 36 million). TradingView
-    also draws flat bars after the last print (13:30 on `1h`), which Yahoo does not serve.
+    `^DJI`, `^IXIC`, `^NDX`, `^RUT`, `^NYA`, `^SOX`, `^MID`), because DX-Y.NYB has the same instrument type, time zone
+    and declared session. In the later form the prices do not depend on the window asked for, the volume does (606
+    or 36 million). On the evening a window from after 12:30 gives a bar without the prices before it, which is
+    dropped because it starts before the window. TradingView also draws flat bars after the last print (13:30 on
+    `1h`), which Yahoo does not serve.
+  - *`^VIX`* trades until 13:15 on a short day. Its last hour starts at 12:30, as TradingView's does
+    ([Overlapping index hours](#overlapping-index-hours)).
   - *Stored index hours.* Releases before #841 stored the 13:00 row of both forms, those up to #846 the evening's,
-    and nothing takes a stored bar away when a later answer lacks it. On 2026-12-25 `^GSPC` and `^DJI` had 13 such
-    bars, on seven short days since 2024-11-29, three of them beside a 12:30 bar.
-    `docs/runbooks/2026-12-24-early-close-index-hour-rekey.sql`, which the owner runs, makes one bar of them.
-  - *Not observed:* the evening form of the four other indices.
+    and nothing takes a stored bar away when a later answer lacks it. `^GSPC` and `^DJI` had 13 such bars, on seven
+    short days since 2024-11-29, three of them beside a 12:30 bar. Since 2026-12-25, 20:47Z, there is one 12:30 bar
+    for each, made by `docs/runbooks/2026-12-24-early-close-index-hour-rekey.sql`; the 16 old bars are in
+    `market_candles_quarantine`. `^GSPC`'s of 2025-07-03 still has the volume it was stored with, the whole day's.
+    The [history walk](#candle-audits) writes Yahoo's when it reads that day again. No other index with this
+    session had a `1h` series.
+  - *Not observed:* the evening form of the six other indices.
   - *Stored bars* from before the rule are in `market_candles_quarantine` since 2026-12-24, 14:17Z, moved by
     `docs/runbooks/2026-12-23-early-close-bars-quarantine.sql`: 497 at or after 13:00 and 68 `4h` to `12h` bars
     made of nothing else, of 162 stocks. 31 `8h` and `12h`
@@ -713,6 +722,67 @@ them. Yahoo is asked for days only, because it keeps 60 days of 5m bars and 730 
   It is the only file of the `post-market-data` phase, so it runs again only when it is edited or a
   deploy is forced (`PROCHARTS_FORCE_DEPLOY`, `PROCHARTS_SUPABASE_MIGRATIONS=force`).
   `repair-terminal-quotes` removes stored session-end rows (see Repair CLIs).
+
+## Overlapping index hours
+
+Some indices have 60m rows at Yahoo that also hold the last prices before their key, on every day. `^VIX`'s row of
+10:00 New York has the prices from 09:30 to 11:00, the next one those from 10:30 to 12:00. The lake stored them as
+they were. `OVERLAPPING_HOUR_OPEN_CLOCKS` (`services/market-data/src/upstream/stocks.ts`) lists these indices with the
+times their hours count from.
+
+- **Rule.** Their `1h` to `12h` bars are made of Yahoo's 5m rows. The hours count from the day's opens, and the next open
+  cuts an hour off: `^VIX` has 03:15 to 09:15 for the night session and 09:30 to 15:30 for the
+  day, the yields 08:20 to 14:20, the others 09:30 to 15:30. On a short day `^VIX` ends at 13:15, inside the hour of
+  12:30. These are TradingView's times, compared for `^VIX`, `^TNX` and `^VVIX`. `^OMXC25` has two bars a day, 09:30 and
+  10:30: Yahoo has only the last 95 minutes of Copenhagen's session. `4h` to `12h` keep their UTC keys, and only their
+  content changes.
+- **Which.** `^VIX`, `^TNX`, `^TYX`, `^FVX`, `^IRX` and `^OMXC25`, which the app offers, and Cboe's volatility indices
+  (`^VIX1D`, `^VIX9D`, `^VIX3M`, `^VIX6M`, `^VVIX`, `^VXN`, `^VXD`, `^OVX`, `^GVZ`), which the symbol search finds. The
+  other 80 Yahoo symbols the app offers with intraday data are right.
+  - It is a list, because neither the exchange nor the instrument type tells: `^OEX`, `^XSP` and `^VXSLV` are right, on
+    the exchange of `^VVIX`.
+  - Not on it, but with the same defect: `^OMXH25`, `^OMXN40`, `^COR1M`, `^COR3M`, `^VXEEM`, `^VXAPL`, `^VXAZN`,
+    `^VXGOG`, `^VXGS` and `^VXIBM`. The app does not offer them. Before one is offered, compare its 60m rows with the
+    twelve 5m rows of each hour.
+- **60 days.** Yahoo keeps 5m rows for 60 days and 60m rows for 730. Older hours are not made of the 60m rows: each right
+  bar would be overwritten by a wide one once it is that old, and `^VIX` would get bars at both times. A window from
+  before the 60 days is empty for chart reads, backfills and [history walks](#candle-audits) (`yahooSourceInterval`),
+  and a series read for the first time starts 60 days back.
+- **Evidence** (2026-12-26, Yahoo's charts since 2026-10-28).
+  - 492 of `^VIX`'s 577 hourly rows hold the half hour before, in 46 it changes nothing, and the 39 of 16:00 are right.
+    The yields' rows hold 20 minutes more on some days and 50 on others. The 5m rows add up to each of `^VIX`'s 3,257
+    15m and 30m rows.
+  - Compared by hand with TradingView: the 64 `1h` bars of `^VIX` on five days, one of them in summer time, have its
+    times. Their prices are within 0.03, on 2026-10-30 within 0.09 (opens, one print apart). The old ones were off by up
+    to 1.80. `^TNX` has 18 of its 21 bars on three days, within 0.005; for the other three, on 2026-12-24, Yahoo has no
+    rows. `^VVIX` has all seven of 2026-12-23, within 0.06.
+- **Stored bars.** On 2026-12-26 production had `1h` to `12h` bars of `^VIX` and of the four yields, since autumn 2024,
+  and none of the others.
+  - *The last 60 days.* The yields' hours and all `4h` to `12h` bars have the same keys as before, so reads and audits
+    correct them in place. `^VIX`'s hours have other times, and so have the yields' on a short day, which Yahoo starts at
+    10:30. Nothing takes the old ones away, and a chart draws both kinds.
+    `docs/runbooks/2026-12-26-overlapping-index-hours.sql`, which the owner runs after the deploy, queues the history
+    walks of the 20 series, one window each. When they are through, a second run moves every old hour whose new one they
+    have been over to `market_candles_quarantine`. In that order, because a read cannot fill the 60 days once they are taken out:
+    it starts at the newest stored bar, and a chart that polls puts the last few back at once. Tried that way round on a
+    local lake, 58 days were missing and the read said `fresh`.
+  - *`^VIX` at both times.* On the evenings of 2026-11-20 and 2026-12-18 Yahoo served the day session's rows at half past,
+    with the same defect. The lake stored them beside those of the full hour, on 97 days since 2026-07-16. From
+    2026-10-28 on (24 days) the walk corrects them in place. Elsewhere they only look like new bars: before the
+    window of the walk, and in an hour Yahoo has no 5m rows for, where the walk is `repaired` and complete and the old
+    bar stays. So the script counts only bars inside that window, and it moves nothing of a series that has more bars
+    at the new times than Yahoo served (`checked` of the job).
+  - *Older ones stay.* Their closes are right. `^VIX`'s opens are off by 1.3% on average, 40% of its highs are too high
+    and 32% of its lows too low, by 1.2 and 1.4%; the yields are off by a tenth of that. Old and new meet on one day,
+    where the old bars end and the new ones begin. Before it `^VIX`'s hours are keyed on the full hour, and on the 73 days
+    from 2026-07-16 to 2026-10-27 at half past as well: a `1h` chart shows both there. No fetch writes there.
+  - *What Yahoo still has of them.* A 60m request that ends at half past returns the hour up to there as its last row,
+    also for old days. 18 such hours of three recent days equal its 30m rows, and three of 2025-06-17 TradingView's bars
+    within a cent. That is one request per bar, and it reaches neither the last hour of a day nor TradingView's night
+    hours. Not built.
+- **Not as on TradingView.** `30m` bars of `^VIX`'s night session are keyed 03:00 and 03:30, as Yahoo has them;
+  TradingView's 03:15 and 03:45. On 2026-11-26, a holiday with the night session alone, Yahoo has bars and TradingView
+  none (14 such days in two years).
 
 ## Yahoo daily keying
 
@@ -1170,8 +1240,9 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
 - **Windows of an intraday walk** (`planCandleAuditWindow`). A step passes only when the fetch covers
   its whole window, so the window is no longer than one request can answer.
   - *What Yahoo keeps.* Where Yahoo's bars are used, the fetch reports no more than Yahoo keeps of the
-    bars it reads: 60 days of half-hour ones (`30m`, and `30m` to `12h` with extended hours), 730 of
-    hourly ones. So a window lies inside that, or before it, where SIP answers. It is planned an hour
+    bars it reads: 60 days of half-hour ones (`30m`, and `30m` to `12h` with extended hours) and of 5m ones
+    (the hours of [some indices](#overlapping-index-hours)), 730 of hourly ones. So a window lies inside
+    that, or before it, where SIP answers. It is planned an hour
     inside that edge, because the edge moves on until the request goes out. For a stock SIP has no bars
     for, a window that ends within that hour is asked again until Yahoo has dropped its bars.
   - *200 days* at most where Alpaca serves the series. `1h` to `12h` bars are built from half-hour ones,
@@ -1442,6 +1513,8 @@ Release steps: [deploy-and-infra.md](deploy-and-infra.md#release-sequence); host
   because a provider's missing bar never deletes a stored one. The same holds for `legacy` `30m` bars from
   outside trading hours (SMCI 605, VSH 23, LMT 14). `docs/runbooks/stock-off-grid-legacy-bars-census.sql`
   counts them in every stock series (read-only, not yet run on production). Open in todo.md.
+- The `1h` to `12h` bars of `^VIX` and the Treasury yields from more than 60 days before the release that makes them of
+  5m rows also hold the last prices before their key ([Overlapping index hours](#overlapping-index-hours)).
 - data-quality's own `db.connect()` checkouts have no `'error'` listener while they are held:
   the `persistAuditedCandles` transaction (`candle-audit.ts`) and the advisory-lock session in
   `syncGitHubIssues` (`github-issues.ts`). A session terminated while one is held exits data-quality the way market-data

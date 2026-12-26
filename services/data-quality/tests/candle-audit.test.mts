@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
   auditCandleSeries,
@@ -738,6 +739,77 @@ test('a series only Yahoo serves is walked in full, although its request goes ou
       assert.equal(steps[0]!.start, Date.parse(WALK_NOW) - keptDays * day + 7 * 60 * 60_000);
     }
   }
+});
+
+test("a walk of hours made of Yahoo's 5m rows is one window of what Yahoo keeps of those", async () => {
+  // Under an hourly reach of 730 days the walk would plan 128 days, get 60 and ask again for ever.
+  for (const [venue, symbol] of [
+    ['indices', '^VIX'],
+    ['bonds', '^TNX'],
+  ] as const) {
+    for (const interval of ['1h', '4h', '8h', '12h'] as const) {
+      const { steps, repeated, isFinished } = await walkHistory({ venue, symbol, interval });
+      const name = `${symbol} ${interval}`;
+      assert.ok(isFinished, name);
+      assert.equal(repeated, 0, name);
+      assert.equal(steps.length, 1, name);
+      assert.equal(steps[0]!.start, Date.parse(WALK_NOW) - 60 * day + 7 * 60 * 60_000, name);
+      assert.ok(steps[0]!.receipt!.start <= steps[0]!.start, name);
+      // A cursor from when the hours came from Yahoo's 60m rows: the walk starts over.
+      const walk = { venue, symbol, interval, mode: 'history' as const };
+      const cursor = Date.parse(WALK_NOW) - 300 * day;
+      assert.deepEqual(
+        planCandleAuditWindow({ ...walk, cursor }, now),
+        planCandleAuditWindow({ ...walk, cursor: null }, now),
+        name,
+      );
+    }
+  }
+});
+
+test('a walk leaves an old bar in an hour Yahoo has no rows for, and does not count it', async () => {
+  // docs/runbooks/2026-12-26-overlapping-index-hours.sql relies on it: a series with more bars at the new times than
+  // `checked` has an old one among them.
+  const fixture = '../../market-data/tests/fixtures/yahoo-overlapping-hours-2026-12-24.json';
+  const chart = JSON.parse(readFileSync(new URL(fixture, import.meta.url), 'utf8'))['^VIX 5m'];
+  const { timestamp, indicators } = chart.chart.result[0];
+  const [prices] = indicators.quote as Record<string, (number | null)[]>[];
+  const open = Date.parse('2026-12-23T14:30:00Z');
+  (timestamp as number[]).forEach((time, index) => {
+    if (time * 1000 < open || time * 1000 >= open + 60 * 60_000) return;
+    for (const field of ['open', 'high', 'low', 'close']) prices![field]![index] = null;
+  });
+  const oldBars = [candle(open, 16.41), candle(open + 30 * 60_000, 16.21)];
+  await withProviders({ now: '2026-12-26T12:00:00Z', sessions: [] }, async () => {
+    globalThis.fetch = (async () => new Response(JSON.stringify(chart))) as typeof fetch;
+    const walk: CandleAuditJob = {
+      venue: 'indices',
+      symbol: '^VIX',
+      interval: '1h',
+      mode: 'history',
+      cursor: null,
+    };
+    const { io, state } = harness([], oldBars, walk, Date.now());
+    const result = await auditCandleSeries(
+      db,
+      walk,
+      { now: Date.now(), timeoutMs: 1000 },
+      { ...io, fetch: fetchStockCandlesForPersistence },
+    );
+    assert.equal(result.status, 'repaired');
+    assert.equal(result.details.historyCycleCompleted, true);
+    assert.equal(result.checked, 24);
+    const { start, latestProviderTime } = result.details as Record<string, number>;
+    const atNewTimes = state().stored.filter(
+      ({ time }) =>
+        time >= start! && time <= latestProviderTime! && [15, 30].includes((time / 60_000) % 60),
+    );
+    assert.equal(atNewTimes.length, 25);
+    assert.deepEqual(
+      state().stored.filter(({ time }) => oldBars.some((bar) => bar.time === time)),
+      oldBars,
+    );
+  });
 });
 
 test("a history window of SIP's bars is at most 200 days long", async () => {
