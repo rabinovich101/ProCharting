@@ -488,14 +488,15 @@ export class QualityWorker {
   }
 
   /**
-   * One SIP daily session the consistency sweep blames, fetched again through the candle audit, so
-   * the extreme check in market-data clamps a bad print and the audit writes the repair. The issue
-   * closes on the next pass that finds the session inside its period.
+   * What the consistency sweep blames, fetched again through the candle audit: one SIP daily session,
+   * so the extreme check in market-data clamps a bad print, or the days of a week Alpaca has completed
+   * since. The audit writes the repair, and the issue closes on the next pass that finds the days and
+   * their period in agreement.
    */
-  private async reverifySipDaily({ symbol, time }: SipDailySession): Promise<void> {
+  private async reverifySipDaily({ symbol, time, lastTime }: SipDailySession): Promise<void> {
     const series = `stocks:${symbol}:1d`;
     const started = Date.now();
-    const { job, options } = stockDailySessionAudit(symbol, time);
+    const { job, options } = stockDailySessionAudit(symbol, time, lastTime);
     try {
       const outcome = await this.audits.candles(this.db, job, {
         now: started,
@@ -510,8 +511,9 @@ export class QualityWorker {
       // walked again, which one session cannot do. An open issue is the probe's to settle.
       if (outcome.details.reason === 'off-stored-basis' && this.config.basisProbeEnabled) {
         const state = await selectStoredBasisState(this.db, symbol);
+        const [offTime = time] = (outcome.details.offBasisTimes ?? []) as number[];
         if (state?.status !== 'open') {
-          await this.settleStoredBasis(symbol, [readBasisSample(time, outcome)], state);
+          await this.settleStoredBasis(symbol, [readBasisSample(offTime, outcome)], state);
         }
       }
       const disputes = outcome.details.sipDailyDisputes as
