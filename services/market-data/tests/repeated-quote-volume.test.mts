@@ -285,3 +285,13 @@ test('beside the SIP rebuild of the settled week, also when the proof hangs', as
     });
   }
 });
+
+test('a missing Wednesday cannot prove Thursday was counted', async () => {
+  const answers = answersOf('SPY');
+  rowsOf(answers['1d']).volume.fill(100);
+  rowsOf(answers['1wk']).volume[WEEK_ROW] = 300;
+  rowsOf(answers['1wk']).volume[QUOTE_ROW] = 100;
+  for (const column of Object.values(rowsOf(answers['1d']))) column[column.length - 2] = null;
+  const { week } = await fetchWeek(freshName(), answers);
+  assert.equal(week.volume, 400);
+});
