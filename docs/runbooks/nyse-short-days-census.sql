@@ -26,7 +26,8 @@
 --     2022-01-28  normal  1985           73               16
 --     2022-03-08  short   1991         1857             1768              1495
 --     2022-03-10  normal  1991          117               27
--- On 2026-12-26 at 18:17 UTC, after it (the normal days have the same counts under half and of prints only):
+-- On 2026-12-26 at 18:17 UTC, after it. The normal days have the same under_half and prints_only as before. Each day
+-- has 3 to 6 stocks fewer, because some with a spin-off or stock dividend have Yahoo's bars now:
 --     2021-04-19  short   1886 stocks    60 under half    24 prints only     1 weeks hold more
 --     2021-10-25  short   1953           76               25                 0
 --     2022-01-24  short   1981           28               15                 1

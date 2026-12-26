@@ -25220,7 +25220,8 @@ production without the owner.
   wait of TWTR, FRC and PXD, the lost place and the eight stocks missing from the count come from them.
 - [x] The script on production (approved by the owner on 2026-12-25): applied once on 2026-12-26 at 00:13 UTC, after a
   copy of the job rows and a dry run with the same counts.
-- [x] The census, and every bar around the five days, week and month of the affected stocks against a copy from before.
+- [x] The census. Every daily, weekly and monthly bar around the five days compared with a copy from before, for all
+  affected stocks.
 - [ ] The owner decides whether the daily walks get their old place back (see the review).
 - [ ] After the merge and the deploy: the first pass of the new check (verify notes, "Days shorter than their week").
 
@@ -25231,29 +25232,37 @@ production without the owner.
 - **A normal thin day is not touched.** Of 72,494 ordinary weeks of 266 stocks the check fires on one, which lacks
   days. What it asks for is compared with Alpaca before anything is written, and a close over 1% off is refused.
 - **Cost.** No further read of the disk: the plan on production is the same. Without the script the first pass would
-  have read about 4,900 weeks again, 5 seconds apart, in about nine hours. The script's walks took about 20
-  requests a minute to Alpaca.
-- **The run on production (2026-12-26).** 2,184 daily and monthly walks and 2,183 weekly ones. The days were done
-  after 8.5 hours, weeks and months after 17.7, through a reboot and three deploys of other work. Compared with a
-  copy of 25 December, and counted a second time from the raw files by a reviewer:
-  - **Short days.** 7,100 of 7,665 hold more volume. Of those Yahoo still covers, 95.5% hold at least 95% of its
-    volume on the first four days and 80% on 2022-03-08. 1,716 more bars of the five days have new values, 1,622 of
-    them on 2022-01-26. 63 of these more than doubled their volume, so the count had missed them (AES, UTZ, SST).
+  have read about 4,900 weeks again, about nine hours with the pause of 5 seconds after each. The script's walks were
+  expected to ask Alpaca about 20 times a minute; that was not counted on production.
+- **The run on production (2026-12-26).** 2,184 daily, 2,184 monthly and 2,183 weekly walks. The days were done after
+  8.5 hours, weeks and months after 17.7, through a reboot and three deploys of other work. The bars around the five
+  days were compared with a copy of 25 December, and a reviewer counted the figures again from the raw files.
+  - **Short days.** 7,100 of 7,665 hold more volume. Of these 7,100, where Yahoo still has the stock, 95% hold at least
+    95% of its volume on the first four days. On 2022-03-08 only 80% of them reach that. Another 1,716 bars of the five
+    days have new values, 1,622 of them on 2022-01-26. 63 of these more than doubled their volume, so the count had
+    missed them (AES, UTZ, SST).
   - **As they were:** 565. For 467 Alpaca serves the stored bar or its price is refused (415 of 2022-03-08), 87 belong
     to 35 stocks whose series has a gap after them, 11 to FRC, PXD, SW and TWTR, whose walks come later.
   - **Census,** bars under half the usual volume: 60 of 1,762 are left on 2021-04-19, 76 of 1,698 on 2021-10-25, 28 of
     1,071 on 2022-01-24, 41 of 110 on 2022-01-26, 372 of 1,857 on 2022-03-08. Normal days beside them have 49 to 117.
-  - **Weeks and months,** where the bar and its days are Alpaca's. 4,870 of 7,909 weeks held over 5% more than their
-    days, 6 do now (ATTOF, CNDA, IP, MSGK). Against the days of now 2,160 old weeks held over 5% too little and 1,949
-    old months over 1%, 86 and 80 still do. All but 7 of those belong to 32 stocks whose history Yahoo has cut or
-    dropped. Open, high, low and close match the days in all but 32 of 7,900 weeks and 6 of 7,920 months.
+  - **Weeks and months,** counted where the bar and all its days are Alpaca's. Before the run 4,870 of 7,909 weeks held
+    over 5% more volume than their days, now 6 do (ATTOF, CNDA, IP, MSGK). Measured against the repaired days, 2,160
+    stored weeks were over 5% too small themselves and 1,949 months over 1%. 86 and 80 still are, all but 7 of them of
+    32 stocks whose older history Yahoo no longer serves. Of the 64 weeks and 51 months with Yahoo's rows 21 and 24
+    hold less than their days too (SW, SAFE, VELO, TEVA), part of it a difference between the two providers.
+  - **Prices.** Open, high, low and close match the days in all but 32 of 7,900 weeks and 6 of 7,920 months.
   - **Other days around the five:** 156 of 86,671 changed. 104 of ENOV, FBIN, XPO and CIG.C, whose bars from before a
     spin-off or stock dividend gave way to Yahoo's adjusted ones. 52 of VYX and ZWS, which the lake's price-basis
-    check had moved on 25 December, after the copy. The logs show the same for 89 days of SNX in 2020.
-  - **A step for some weeks:** a walk that brings another price factor leaves a step where it stands until it goes on.
-    SCCO's days from before 2018-01-05 are 1% above its weeks.
-  - **No result** in 20 of the 4,368 weekly and monthly walks. 10 had failed before the run too (SAFE, SW, TEVA), and
-    for FCT, IAE, IHD and NBST Yahoo serves nothing any more.
+    check had moved on 25 December, after the copy.
+  - **Days further away** were not compared bar by bar. The worker's log, kept from 07:21 UTC on, shows 89 days of SNX
+    in 2020 and about 640 older days of SCCO. In a sample of 27 stocks 557 of 3,344 days since July 2026 changed, 554
+    in volume alone (median 0.02%).
+  - **A price jump that stays for a while:** where a walk brings another price factor, older days keep the old one until
+    the walk reads them. SCCO's daily bars from before 2018-01-05 are 1% above its weekly bars.
+  - **No result** in 20 of the 4,368 weekly and monthly walks of these stocks. 10 had failed before the run too (SAFE,
+    SW, TEVA). For FCT, IAE, IHD and NBST Yahoo serves nothing any more. New are BEPC `1w`, GPACW `1M` and UAMY `1M`.
+  - **The lake's own checks** had closed 38 old findings in these stocks by 18:20 UTC and opened one (ACH, a day of
+    November 2026), with the pass about two thirds through.
   - **One new fault:** DV holds 185 flat days without volume from before its listing. Alpaca serves them, and any walk
     would have stored them ([#859](https://github.com/rabinovich101/ProCharting/pull/859)).
   - **Live site,** signed out (Playwright): KO on 2022-03-08 reads O 61.45 H 61.54 L 58.59 C 58.66. No page error, no
@@ -25263,29 +25272,30 @@ production without the owner.
 - **Chart (Playwright), real lake and app.** KO `1d` on 2022-03-08 read O 58.66 H 58.66 L 58.66 C 58.66, a gap in the
   chart. On the lake the pass has repaired it reads O 61.45 H 61.54 L 58.59 C 58.66, and the bars beside it are the
   same. No candle request failed.
-- **Tests,** with `main` through #862 merged. data-quality: 239 with all seven database files on Postgres 17.
-  market-data, not changed here: 736, 3 skipped. Both guard tests of the runbooks.
+- **Tests,** with `main` through #862 merged. data-quality: 239 pass with all seven database files on Postgres 17, the
+  audit's file on 15 too. market-data, not changed here: 736 pass, 3 skipped. Both guard tests of the runbook scripts
+  pass (`nyse-short-days-reread.test.sh`, `runbook-apply-gate.test.sh`).
 - **Guard.** The script compares the value itself (`:'apply' = '1'`) and ends with `Applied.` or `Dry run, nothing
   changed.` The test fails on the old guard and on four other wrong ones. On Postgres 15 and 17 the old script
   committed with all ten values tried, the new one with 1 alone.
-- **The walks lost their place.** They stood between 1972 and 1981, near the end of their first pass, and started
-  again. The years before May 1977 of up to 119 stocks (WMT, F, AXP) come in March instead of January, and until then
-  the scanner has no All-time levels for those that lack them today. The job rows were copied right before the run,
-  so the places can be put back.
+- **The daily walks lost their place.** Most stood between 1972 and 1981, near the end of their first way back, and
+  started again. The lake gets the years before May 1977 of up to 119 stocks (WMT, F, AXP) in March instead of January,
+  and until then the scanner has no All-time levels for those that lack them today. The job rows were copied right
+  before the run, so the places can be put back.
 - **Not verified.** Alpaca was not asked directly, only through the walks. The new check has not run on production yet.
 
 ## Open items
-- [ ] 415 bars of 2022-03-08, over half of them of closed-end funds, are as short as before, and 84 repaired ones hold
-  less than 80% of Yahoo's volume. The pass or the daily walk picks them up after Alpaca completes them. If it does
-  not, their day could be taken from Yahoo, which needs a rule in the daily fetch.
-- [ ] 32 stocks whose history Yahoo has cut (AES, ATKR, ACA) keep weeks or months with too little volume, because only
-  Yahoo's bar starts a rebuild. In work in [#861](https://github.com/rabinovich101/ProCharting/pull/861).
-- [ ] LEG, AVB and other stocks Yahoo has cut have years of days in the lake but no weeks or months from before July
-  2026: AVB's `1W` chart shows 7 bars. 656 stocks have days from before 2026 and weeks only since July or later.
+- [ ] 415 bars of 2022-03-08, over half of them of closed-end funds, are as short as before, and about 70 repaired ones
+  are completed only in part. The pass or the daily walk picks them up after Alpaca completes them. If it does not,
+  their day could be taken from Yahoo, which needs a rule in the daily fetch.
+- [ ] 32 stocks whose older history Yahoo no longer serves (AES, ATKR, ACA) keep weeks or months with too little volume,
+  because only Yahoo's bar starts a rebuild. In work in [#861](https://github.com/rabinovich101/ProCharting/pull/861).
+- [ ] LEG, AVB and others of that kind have years of days in the lake but no weeks or months from before July 2026:
+  AVB's `1W` chart shows 7 bars. 656 stocks have days from before 2026 and weeks only since July or later.
 - [ ] 87 bars of 35 stocks whose series has a gap after the five days (SI, RVI, CNDA): the script takes only a series
   without one.
-- [ ] The count lacks at least eight stocks that have moved from the NYSE to NASDAQ since and are short on 2021-04-19 only:
-  ACB, CCEP, EVGO, HON, LCID, PANW, SOFI, XRX. The script's list lacks them too. The pass covers every exchange.
+- [ ] The count lacks at least eight stocks that have moved from the NYSE to NASDAQ since and are short on 2021-04-19
+  only: ACB, CCEP, EVGO, HON, LCID, PANW, SOFI, XRX. The script's list lacks them too. The pass covers every exchange.
 - [ ] 31 `1h` and `4h` series of 21 stocks hold the first bar alone on one to three of the days. Their walks reach
   these days within one to ten weeks.
 

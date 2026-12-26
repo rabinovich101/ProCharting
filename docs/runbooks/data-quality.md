@@ -512,13 +512,17 @@ of such a week again ([what happened in 2026](../architecture/market-data-lake.m
 The worker logs each read as `sip_daily_reverify`, with the week's first day as `sessionTime`.
 
 - **An issue that stays open for days:** read that log line. `off-stored-basis` means that a close is more than 1%
-  from the stored one: the pass writes nothing and has restarted the stock's walks, which do. `healthy` has no line:
-  Alpaca serves the days as they are stored, and the week is the older of the two. Its own walk settles it.
+  from the stored one. The pass writes nothing and hands the stock to the [stored-basis probe](#stored-basis), which
+  can restart its walks. Where the lake refuses Alpaca's prices (IP, since a spin-off) the issue stays open.
+  `healthy` has no line: Alpaca serves the days as they are stored, and the week is the older of the two. Its own
+  walk settles it.
+- **When a stock is read:** a pass takes about 11 hours and the next one starts 24 hours after it ends. After a
+  restart it goes on where it stood.
 - **A day that is short in the week as well** is not found: Alpaca has not completed it, or Yahoo has cut the
   stock's history and nothing rebuilds its weeks.
 - **The five days of 2021 and 2022:** `nyse-short-days-census.sql` in this folder counts what is left (read-only).
-  `2026-12-25-nyse-short-days-reread.sql` restarted the walks of the stocks concerned on 2026-12-26. Dry run, cost
-  and commands are in its header, for another database.
+  `2026-12-25-nyse-short-days-reread.sql` restarted the walks of the stocks concerned on 2026-12-26. It is done and
+  need not run again. Its header keeps the dry run, the cost and the commands.
 
 ### Stored basis
 

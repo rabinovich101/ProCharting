@@ -733,17 +733,19 @@ lake consistency pass compares the two and reads the days again.
 - **`docs/runbooks/nyse-short-days-census.sql`,** read-only, on production: the counts of 2026-12-25, before the script,
   and of 2026-12-26, after it, are in its header.
 - **Production, after such a run** (2026-12-26). Compare every bar around the days with a copy from before, not only
-  the short ones. 7,100 of 7,665 hold more volume, and around the five days other bars changed only in stocks with a
-  spin-off or stock dividend. More volume does not make a bar whole: 84 of 2022-03-08 still hold less than 80% of
-  Yahoo's. Compare weeks and months with their days in volume and in all four prices: 86 of 7,900 weeks and 80 of
-  7,920 months hold less than their days, nearly all of stocks whose history Yahoo has cut. On the live site,
-  signed out, KO on 2022-03-08 reads O 61.45 H 61.54 L 58.59 C 58.66.
+  the short ones. 7,100 of 7,665 hold more volume, and 1,716 bars of the five days that had not been counted as short
+  changed as well. On the days around them bars changed only in stocks with a spin-off or stock dividend. More volume
+  does not make a bar whole: about 70 of 2022-03-08 are completed only in part. Compare weeks and months with their
+  days too, in volume and in all four prices. Where the bar and its days are Alpaca's, 86 of 7,900 weeks hold over 5%
+  less than their days and 80 of 7,920 months over 1% less, nearly all of stocks whose older history Yahoo no longer
+  serves. On the live site, signed out, KO on 2022-03-08 reads O 61.45 H 61.54 L 58.59 C 58.66.
 - **Production, after the deploy.** The log line `lake_consistency` has `findings.period_volume_mismatch`, and
   `sip_daily_reverify` appears for each week read again unless the answer is `healthy`. It also logs single sessions.
-  A pass under way goes on after its cursor (`data_quality_leases`, `lake-consistency`), so the stocks before it come
-  a day later. Expect the week of 2021-04-19 of ACB, CCEP, EVGO, HON, LCID, PANW, SOFI and XRX, and weeks of ATTOF,
-  CNDA, MSGK and IP. IP's price is refused, so its issue stays open. Without the script it would have been about
-  4,900 weeks of 1,900 stocks, 5 seconds apart, in nine hours.
+  A pass under way goes on after its cursor (`data_quality_leases`, `lake-consistency`). The stocks before it come
+  with the next pass, which starts 24 hours after this one ends and takes about 11 hours. Expect the week of
+  2021-04-19 of ACB, CCEP, EVGO, HON, LCID, PANW, SOFI and XRX, and weeks of ATTOF, CNDA, MSGK and IP. IP's price is
+  refused, so its issue stays open. Without the script it would have been about 4,900 weeks of 1,900 stocks, nine
+  hours with the pause of 5 seconds after each.
 
 ## Nightly daily sweep and scanner freshness
 
