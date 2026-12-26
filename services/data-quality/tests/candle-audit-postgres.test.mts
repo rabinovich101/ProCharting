@@ -1861,6 +1861,317 @@ test(
       );
 
       await context.test(
+        "a daily and a weekly series on a basis SIP invented are rewritten from Yahoo's rows",
+        async () => {
+          await reset();
+          // FGL as Alpaca and Yahoo served it on 2026-12-22: SIP's rows before 2026-11-30 are ten
+          // times too high. Date, SIP's bar, Yahoo's bar.
+          type Bar = [open: number, high: number, low: number, close: number, volume: number];
+          const sessions: [string, Bar, Bar][] = [
+            ['2026-11-23', [4.8, 4.966, 4.301, 4.401, 10097], [0.48, 0.497, 0.43, 0.44, 97300]],
+            [
+              '2026-11-24',
+              [6.604, 7.471, 5.733, 6.3, 10374148],
+              [0.66, 0.747, 0.573, 0.63, 103741400],
+            ],
+            ['2026-11-25', [6.218, 6.999, 6.023, 6.999, 154926], [0.622, 0.7, 0.602, 0.7, 1549300]],
+            ['2026-11-27', [6.506, 6.8, 6.5, 6.799, 27305], [0.651, 0.68, 0.65, 0.68, 273100]],
+            [
+              '2026-11-30',
+              [0.6762, 0.6777, 0.5, 0.5401, 253029],
+              [0.676, 0.678, 0.5, 0.54, 248300],
+            ],
+            [
+              '2026-12-01',
+              [0.5374, 0.5481, 0.5, 0.5481, 140017],
+              [0.537, 0.548, 0.5, 0.548, 138000],
+            ],
+            [
+              '2026-12-02',
+              [0.5294, 0.5498, 0.5113, 0.5255, 3442399],
+              [0.529, 0.55, 0.511, 0.526, 3442400],
+            ],
+          ];
+          const weeks: [string, Bar][] = [
+            ['2026-11-23T05:00:00Z', [0.48, 0.747, 0.43, 0.68, 105661100]],
+            ['2026-11-30T05:00:00Z', [0.676, 2.16, 0.5, 1.93, 192085000]],
+          ];
+          const at = (date: string) => Date.parse(`${date}T14:30:00Z`);
+          const row = (time: number, bar: Bar, sourceProvider: SourcedCandle['sourceProvider']) => {
+            const [open, high, low, close, volume] = bar;
+            return { time, open, high, low, close, volume, sourceProvider };
+          };
+          // What SIP is stubbed to serve; `isCorrected` is Alpaca after it withdraws the split.
+          let isCorrected = false;
+          const corrected = ([open, high, low, close, volume]: Bar): Bar => [
+            open / 10,
+            high / 10,
+            low / 10,
+            close / 10,
+            volume * 10,
+          ];
+          const sipBar = (date: string, bar: Bar): Bar =>
+            isCorrected && date < '2026-11-30' ? corrected(bar) : bar;
+          const stubFetch = (async (input: string | URL | Request) => {
+            const url = new URL(String(input));
+            const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+            if (url.hostname === 'api.alpaca.markets') {
+              return json(sessions.map(([date]) => ({ date, open: '09:30', close: '16:00' })));
+            }
+            if (url.hostname === 'data.alpaca.markets') {
+              return json({
+                bars: sessions.map(([date, sip]) => {
+                  const [o, h, l, c, v] = sipBar(date, sip);
+                  return { t: `${date}T05:00:00Z`, o, h, l, c, v };
+                }),
+                next_page_token: null,
+              });
+            }
+            const rows: [number, Bar][] =
+              url.searchParams.get('interval') === '1wk'
+                ? weeks.map(([time, bar]) => [Date.parse(time), bar])
+                : sessions.map(([date, , yahoo]) => [at(date), yahoo]);
+            const column = (index: number) => rows.map(([, bar]) => bar[index]);
+            return json({
+              chart: {
+                result: [
+                  {
+                    meta: { exchangeTimezoneName: 'America/New_York' },
+                    timestamp: rows.map(([time]) => time / 1000),
+                    indicators: {
+                      quote: [
+                        {
+                          open: column(0),
+                          high: column(1),
+                          low: column(2),
+                          close: column(3),
+                          volume: column(4),
+                        },
+                      ],
+                    },
+                  },
+                ],
+                error: null,
+              },
+            });
+          }) as typeof fetch;
+          const rowsOf = async (symbol: string, interval: string) =>
+            (
+              await db.query(
+                `select time, open, high, low, close, volume, source_provider as "sourceProvider"
+                   from public.market_candles where symbol = $1 and interval = $2 order by time`,
+                [symbol, interval],
+              )
+            ).rows;
+          const sipRows = sessions.map(([date, sip]) => row(at(date), sip, 'alpaca_sip'));
+          const trustedRows = sessions.map(([date, sip, yahoo]) =>
+            date < '2026-11-30' ? row(at(date), yahoo, 'yahoo') : row(at(date), sip, 'alpaca_sip'),
+          );
+          const auditedAt = Date.parse('2026-12-08T12:00:00Z');
+          const original = {
+            fetch: globalThis.fetch,
+            now: Date.now,
+            key: process.env.ALPACA_API_KEY,
+            secret: process.env.ALPACA_SECRET_KEY,
+          };
+          globalThis.fetch = stubFetch;
+          Date.now = () => auditedAt;
+          process.env.ALPACA_API_KEY = 'test-key';
+          process.env.ALPACA_SECRET_KEY = 'test-secret';
+          const audit = (symbol: string, interval: '1d' | '1w', cursor: number | null = null) =>
+            auditCandleSeries(
+              db,
+              { venue: 'stocks', symbol, interval, mode: 'history', cursor },
+              { now: auditedAt, timeoutMs: 5_000 },
+            );
+          try {
+            // The lake holds SIP's false prices, as the repair of 2026-12-22 left them.
+            await upsertCandlesDetailed(db, 'stocks', 'FGL', '1d', sipRows);
+            const repaired = await audit('FGL', '1d');
+            assert.equal(repaired.status, 'repaired');
+            assert.deepEqual(repaired.details.sipBasis, { refused: 4, unproven: 0 });
+            assert.equal(repaired.remaining, 0);
+            assert.deepEqual(await rowsOf('FGL', '1d'), trustedRows);
+            const again = await audit('FGL', '1d');
+            assert.equal(again.status, 'healthy');
+            assert.equal(again.changed, 0);
+
+            // A fetch made while Yahoo was unreadable, through any writer: SIP's prices are unproven
+            // and do not undo the repair, nor fill a gap in it.
+            const unproven = sipRows.map((sip) => ({ ...sip, isUnproven: true as const }));
+            const refusedTimes = sipRows.slice(0, 4).map((sip) => sip.time);
+            assert.deepEqual(await upsertCandlesDetailed(db, 'stocks', 'FGL', '1d', unproven), {
+              changed: 0,
+              rejected: 4,
+              heldBackTimes: new Set(refusedTimes),
+            });
+            assert.deepEqual(await rowsOf('FGL', '1d'), trustedRows);
+            await db.query(
+              "delete from public.market_candles where symbol = 'FGL' and interval = '1d' and time = $1",
+              [at('2026-11-24')],
+            );
+            assert.equal(
+              (await upsertCandlesDetailed(db, 'stocks', 'FGL', '1d', unproven)).changed,
+              0,
+            );
+            assert.equal((await audit('FGL', '1d')).status, 'repaired');
+            assert.deepEqual(await rowsOf('FGL', '1d'), trustedRows);
+
+            // A settled week built from SIP's false days gives way to one built from Yahoo's days.
+            const week = Date.parse(weeks[0]![0]);
+            await upsertCandlesDetailed(db, 'stocks', 'FGL', '1w', [
+              row(week, [4.8, 7.471, 4.301, 6.799, 10566476], 'alpaca_sip'),
+            ]);
+            assert.equal((await audit('FGL', '1w')).status, 'repaired');
+            const storedWeeks = await rowsOf('FGL', '1w');
+            const [first, , , last] = trustedRows;
+            assert.deepEqual(storedWeeks[0], {
+              time: week,
+              open: first!.open,
+              high: Math.max(...trustedRows.slice(0, 4).map((day) => day.high)),
+              low: Math.min(...trustedRows.slice(0, 4).map((day) => day.low)),
+              close: last!.close,
+              volume: trustedRows.slice(0, 4).reduce((sum, day) => sum + day.volume, 0),
+              sourceProvider: 'alpaca_sip',
+            });
+            assert.equal(storedWeeks[1].sourceProvider, 'alpaca_sip');
+            assert.equal(storedWeeks[1].close, 0.5255);
+            // One week is one row: an unproven one under another key does not replace it either.
+            await upsertCandlesDetailed(db, 'stocks', 'FGL', '1w', [
+              {
+                ...row(week + 86_400_000, [4.8, 7.471, 4.301, 6.799, 10566476], 'alpaca_sip'),
+                isUnproven: true,
+              },
+            ]);
+            assert.deepEqual(await rowsOf('FGL', '1w'), storedWeeks);
+
+            // A split both providers would restate, of a stock Yahoo does not hold: the stored days
+            // from before it jump to its first session, and Alpaca's unproven ones replace them.
+            const beforeSplit = sipRows.map((sip, index) =>
+              index < 4
+                ? row(
+                    sip.time,
+                    corrected([sip.open, sip.high, sip.low, sip.close, sip.volume]),
+                    'alpaca_sip',
+                  )
+                : sip,
+            );
+            const factor = 25;
+            const restated = beforeSplit.map((sip) => ({
+              ...sip,
+              open: sip.open * factor,
+              high: sip.high * factor,
+              low: sip.low * factor,
+              close: sip.close * factor,
+              isUnproven: true as const,
+            }));
+            const later = ['2026-12-03', '2026-12-04'].map((date) => ({
+              ...restated.at(-1)!,
+              time: at(date),
+            }));
+            await upsertCandlesDetailed(db, 'stocks', 'QUIET', '1d', beforeSplit);
+            for (const batch of [restated, [...restated, later[0]!]]) {
+              const waiting = await upsertCandlesDetailed(db, 'stocks', 'QUIET', '1d', batch);
+              assert.equal(waiting.changed, 0, 'Alpaca restates the evening before a split');
+            }
+            await upsertCandlesDetailed(db, 'stocks', 'QUIET', '1d', [...restated, ...later]);
+            assert.deepEqual(
+              await rowsOf('QUIET', '1d'),
+              [...restated, ...later].map(({ isUnproven: _isUnproven, ...sip }) => sip),
+            );
+
+            // A lake that was right before the false split stays as it is.
+            const rightRows = sessions.map(([date, sip]) =>
+              row(at(date), date < '2026-11-30' ? corrected(sip) : sip, 'alpaca_sip'),
+            );
+            await upsertCandlesDetailed(db, 'stocks', 'RIGHT', '1d', rightRows);
+            const untouched = await audit('RIGHT', '1d');
+            assert.equal(untouched.status, 'healthy');
+            assert.equal(untouched.changed, 0);
+            assert.deepEqual(await rowsOf('RIGHT', '1d'), rightRows);
+
+            // Alpaca withdraws the split: its rows agree with Yahoo's and take over again.
+            isCorrected = true;
+            assert.equal((await audit('FGL', '1d')).status, 'repaired');
+            assert.deepEqual(await rowsOf('FGL', '1d'), rightRows);
+
+            // A writer moved the series after the fetch: nothing is deleted.
+            const fenced = await persistAuditedCandles(
+              db,
+              { venue: 'stocks', symbol: 'FGL', interval: '1d', mode: 'history', cursor: null },
+              {
+                start: at('2026-11-23'),
+                end: at('2026-12-02'),
+                nextCursor: null,
+                retentionStart: 1,
+              },
+              trustedRows,
+              '0',
+              undefined,
+              [at('2026-11-23')],
+            );
+            assert.deepEqual(fenced, { status: 'concurrent-change', conflict: 'revision' });
+            assert.deepEqual(await rowsOf('FGL', '1d'), rightRows);
+
+            // A rise from 10 to 95 under refused days. Yahoo's rows for them go in first: beside
+            // the refused ones, SIP's unproven older days, ten times too high, would seem right.
+            const closes = [10, 10.1, 10, 12, 30, 60, 95, 100, 101, 100];
+            const rise = closes.map((close, index): SourcedCandle => {
+              const open = closes[index - 1] ?? close;
+              const bar: Bar = [open, Math.max(open, close), Math.min(open, close), close, 1000];
+              return row(at(`2026-08-${String(index + 10)}`), bar, 'alpaca_sip');
+            });
+            const tenfold = rise.map((day) => ({
+              ...day,
+              ...{
+                open: day.open * 10,
+                high: day.high * 10,
+                low: day.low * 10,
+                close: day.close * 10,
+              },
+            }));
+            const refused = rise.slice(3, 7);
+            await upsertCandlesDetailed(db, 'stocks', 'RISE', '1d', [
+              ...rise.slice(0, 3),
+              ...tenfold.slice(3, 7),
+              ...rise.slice(7),
+            ]);
+            const riseJob: CandleAuditJob = {
+              venue: 'stocks',
+              symbol: 'RISE',
+              interval: '1d',
+              mode: 'history',
+              cursor: null,
+            };
+            const saved = await persistAuditedCandles(
+              db,
+              riseJob,
+              { start: rise[0]!.time, end: rise[9]!.time, nextCursor: null, retentionStart: 1 },
+              [
+                ...tenfold.slice(0, 3).map((day) => ({ ...day, isUnproven: true as const })),
+                ...refused.map((day) => ({ ...day, sourceProvider: 'yahoo' as const })),
+                ...rise.slice(7),
+              ],
+              await captureCandleAuditRevision(db, riseJob),
+              undefined,
+              refused.map(({ time }) => time),
+            );
+            assert.equal(saved.status, 'saved');
+            assert.deepEqual(
+              (await rowsOf('RISE', '1d')).map((day) => day.close),
+              closes,
+            );
+          } finally {
+            globalThis.fetch = original.fetch;
+            Date.now = original.now;
+            if (original.key === undefined) delete process.env.ALPACA_API_KEY;
+            else process.env.ALPACA_API_KEY = original.key;
+            if (original.secret === undefined) delete process.env.ALPACA_SECRET_KEY;
+            else process.env.ALPACA_SECRET_KEY = original.secret;
+          }
+        },
+      );
+      await context.test(
         'stored SIP days and weeks a split left behind move where SIP no longer serves them',
         async () => {
           type Split = [numerator: number, denominator: number];
@@ -2198,317 +2509,6 @@ test(
         },
       );
 
-      await context.test(
-        "a daily and a weekly series on a basis SIP invented are rewritten from Yahoo's rows",
-        async () => {
-          await reset();
-          // FGL as Alpaca and Yahoo served it on 2026-12-22: SIP's rows before 2026-11-30 are ten
-          // times too high. Date, SIP's bar, Yahoo's bar.
-          type Bar = [open: number, high: number, low: number, close: number, volume: number];
-          const sessions: [string, Bar, Bar][] = [
-            ['2026-11-23', [4.8, 4.966, 4.301, 4.401, 10097], [0.48, 0.497, 0.43, 0.44, 97300]],
-            [
-              '2026-11-24',
-              [6.604, 7.471, 5.733, 6.3, 10374148],
-              [0.66, 0.747, 0.573, 0.63, 103741400],
-            ],
-            ['2026-11-25', [6.218, 6.999, 6.023, 6.999, 154926], [0.622, 0.7, 0.602, 0.7, 1549300]],
-            ['2026-11-27', [6.506, 6.8, 6.5, 6.799, 27305], [0.651, 0.68, 0.65, 0.68, 273100]],
-            [
-              '2026-11-30',
-              [0.6762, 0.6777, 0.5, 0.5401, 253029],
-              [0.676, 0.678, 0.5, 0.54, 248300],
-            ],
-            [
-              '2026-12-01',
-              [0.5374, 0.5481, 0.5, 0.5481, 140017],
-              [0.537, 0.548, 0.5, 0.548, 138000],
-            ],
-            [
-              '2026-12-02',
-              [0.5294, 0.5498, 0.5113, 0.5255, 3442399],
-              [0.529, 0.55, 0.511, 0.526, 3442400],
-            ],
-          ];
-          const weeks: [string, Bar][] = [
-            ['2026-11-23T05:00:00Z', [0.48, 0.747, 0.43, 0.68, 105661100]],
-            ['2026-11-30T05:00:00Z', [0.676, 2.16, 0.5, 1.93, 192085000]],
-          ];
-          const at = (date: string) => Date.parse(`${date}T14:30:00Z`);
-          const row = (time: number, bar: Bar, sourceProvider: SourcedCandle['sourceProvider']) => {
-            const [open, high, low, close, volume] = bar;
-            return { time, open, high, low, close, volume, sourceProvider };
-          };
-          // What SIP is stubbed to serve; `isCorrected` is Alpaca after it withdraws the split.
-          let isCorrected = false;
-          const corrected = ([open, high, low, close, volume]: Bar): Bar => [
-            open / 10,
-            high / 10,
-            low / 10,
-            close / 10,
-            volume * 10,
-          ];
-          const sipBar = (date: string, bar: Bar): Bar =>
-            isCorrected && date < '2026-11-30' ? corrected(bar) : bar;
-          const stubFetch = (async (input: string | URL | Request) => {
-            const url = new URL(String(input));
-            const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
-            if (url.hostname === 'api.alpaca.markets') {
-              return json(sessions.map(([date]) => ({ date, open: '09:30', close: '16:00' })));
-            }
-            if (url.hostname === 'data.alpaca.markets') {
-              return json({
-                bars: sessions.map(([date, sip]) => {
-                  const [o, h, l, c, v] = sipBar(date, sip);
-                  return { t: `${date}T05:00:00Z`, o, h, l, c, v };
-                }),
-                next_page_token: null,
-              });
-            }
-            const rows: [number, Bar][] =
-              url.searchParams.get('interval') === '1wk'
-                ? weeks.map(([time, bar]) => [Date.parse(time), bar])
-                : sessions.map(([date, , yahoo]) => [at(date), yahoo]);
-            const column = (index: number) => rows.map(([, bar]) => bar[index]);
-            return json({
-              chart: {
-                result: [
-                  {
-                    meta: { exchangeTimezoneName: 'America/New_York' },
-                    timestamp: rows.map(([time]) => time / 1000),
-                    indicators: {
-                      quote: [
-                        {
-                          open: column(0),
-                          high: column(1),
-                          low: column(2),
-                          close: column(3),
-                          volume: column(4),
-                        },
-                      ],
-                    },
-                  },
-                ],
-                error: null,
-              },
-            });
-          }) as typeof fetch;
-          const rowsOf = async (symbol: string, interval: string) =>
-            (
-              await db.query(
-                `select time, open, high, low, close, volume, source_provider as "sourceProvider"
-                   from public.market_candles where symbol = $1 and interval = $2 order by time`,
-                [symbol, interval],
-              )
-            ).rows;
-          const sipRows = sessions.map(([date, sip]) => row(at(date), sip, 'alpaca_sip'));
-          const trustedRows = sessions.map(([date, sip, yahoo]) =>
-            date < '2026-11-30' ? row(at(date), yahoo, 'yahoo') : row(at(date), sip, 'alpaca_sip'),
-          );
-          const auditedAt = Date.parse('2026-12-08T12:00:00Z');
-          const original = {
-            fetch: globalThis.fetch,
-            now: Date.now,
-            key: process.env.ALPACA_API_KEY,
-            secret: process.env.ALPACA_SECRET_KEY,
-          };
-          globalThis.fetch = stubFetch;
-          Date.now = () => auditedAt;
-          process.env.ALPACA_API_KEY = 'test-key';
-          process.env.ALPACA_SECRET_KEY = 'test-secret';
-          const audit = (symbol: string, interval: '1d' | '1w', cursor: number | null = null) =>
-            auditCandleSeries(
-              db,
-              { venue: 'stocks', symbol, interval, mode: 'history', cursor },
-              { now: auditedAt, timeoutMs: 5_000 },
-            );
-          try {
-            // The lake holds SIP's false prices, as the repair of 2026-12-22 left them.
-            await upsertCandlesDetailed(db, 'stocks', 'FGL', '1d', sipRows);
-            const repaired = await audit('FGL', '1d');
-            assert.equal(repaired.status, 'repaired');
-            assert.deepEqual(repaired.details.sipBasis, { refused: 4, unproven: 0 });
-            assert.equal(repaired.remaining, 0);
-            assert.deepEqual(await rowsOf('FGL', '1d'), trustedRows);
-            const again = await audit('FGL', '1d');
-            assert.equal(again.status, 'healthy');
-            assert.equal(again.changed, 0);
-
-            // A fetch made while Yahoo was unreadable, through any writer: SIP's prices are unproven
-            // and do not undo the repair, nor fill a gap in it.
-            const unproven = sipRows.map((sip) => ({ ...sip, isUnproven: true as const }));
-            const refusedTimes = sipRows.slice(0, 4).map((sip) => sip.time);
-            assert.deepEqual(await upsertCandlesDetailed(db, 'stocks', 'FGL', '1d', unproven), {
-              changed: 0,
-              rejected: 4,
-              heldBackTimes: new Set(refusedTimes),
-            });
-            assert.deepEqual(await rowsOf('FGL', '1d'), trustedRows);
-            await db.query(
-              "delete from public.market_candles where symbol = 'FGL' and interval = '1d' and time = $1",
-              [at('2026-11-24')],
-            );
-            assert.equal(
-              (await upsertCandlesDetailed(db, 'stocks', 'FGL', '1d', unproven)).changed,
-              0,
-            );
-            assert.equal((await audit('FGL', '1d')).status, 'repaired');
-            assert.deepEqual(await rowsOf('FGL', '1d'), trustedRows);
-
-            // A settled week built from SIP's false days gives way to one built from Yahoo's days.
-            const week = Date.parse(weeks[0]![0]);
-            await upsertCandlesDetailed(db, 'stocks', 'FGL', '1w', [
-              row(week, [4.8, 7.471, 4.301, 6.799, 10566476], 'alpaca_sip'),
-            ]);
-            assert.equal((await audit('FGL', '1w')).status, 'repaired');
-            const storedWeeks = await rowsOf('FGL', '1w');
-            const [first, , , last] = trustedRows;
-            assert.deepEqual(storedWeeks[0], {
-              time: week,
-              open: first!.open,
-              high: Math.max(...trustedRows.slice(0, 4).map((day) => day.high)),
-              low: Math.min(...trustedRows.slice(0, 4).map((day) => day.low)),
-              close: last!.close,
-              volume: trustedRows.slice(0, 4).reduce((sum, day) => sum + day.volume, 0),
-              sourceProvider: 'alpaca_sip',
-            });
-            assert.equal(storedWeeks[1].sourceProvider, 'alpaca_sip');
-            assert.equal(storedWeeks[1].close, 0.5255);
-            // One week is one row: an unproven one under another key does not replace it either.
-            await upsertCandlesDetailed(db, 'stocks', 'FGL', '1w', [
-              {
-                ...row(week + 86_400_000, [4.8, 7.471, 4.301, 6.799, 10566476], 'alpaca_sip'),
-                isUnproven: true,
-              },
-            ]);
-            assert.deepEqual(await rowsOf('FGL', '1w'), storedWeeks);
-
-            // A split both providers would restate, of a stock Yahoo does not hold: the stored days
-            // from before it jump to its first session, and Alpaca's unproven ones replace them.
-            const beforeSplit = sipRows.map((sip, index) =>
-              index < 4
-                ? row(
-                    sip.time,
-                    corrected([sip.open, sip.high, sip.low, sip.close, sip.volume]),
-                    'alpaca_sip',
-                  )
-                : sip,
-            );
-            const factor = 25;
-            const restated = beforeSplit.map((sip) => ({
-              ...sip,
-              open: sip.open * factor,
-              high: sip.high * factor,
-              low: sip.low * factor,
-              close: sip.close * factor,
-              isUnproven: true as const,
-            }));
-            const later = ['2026-12-03', '2026-12-04'].map((date) => ({
-              ...restated.at(-1)!,
-              time: at(date),
-            }));
-            await upsertCandlesDetailed(db, 'stocks', 'QUIET', '1d', beforeSplit);
-            for (const batch of [restated, [...restated, later[0]!]]) {
-              const waiting = await upsertCandlesDetailed(db, 'stocks', 'QUIET', '1d', batch);
-              assert.equal(waiting.changed, 0, 'Alpaca restates the evening before a split');
-            }
-            await upsertCandlesDetailed(db, 'stocks', 'QUIET', '1d', [...restated, ...later]);
-            assert.deepEqual(
-              await rowsOf('QUIET', '1d'),
-              [...restated, ...later].map(({ isUnproven: _isUnproven, ...sip }) => sip),
-            );
-
-            // A lake that was right before the false split stays as it is.
-            const rightRows = sessions.map(([date, sip]) =>
-              row(at(date), date < '2026-11-30' ? corrected(sip) : sip, 'alpaca_sip'),
-            );
-            await upsertCandlesDetailed(db, 'stocks', 'RIGHT', '1d', rightRows);
-            const untouched = await audit('RIGHT', '1d');
-            assert.equal(untouched.status, 'healthy');
-            assert.equal(untouched.changed, 0);
-            assert.deepEqual(await rowsOf('RIGHT', '1d'), rightRows);
-
-            // Alpaca withdraws the split: its rows agree with Yahoo's and take over again.
-            isCorrected = true;
-            assert.equal((await audit('FGL', '1d')).status, 'repaired');
-            assert.deepEqual(await rowsOf('FGL', '1d'), rightRows);
-
-            // A writer moved the series after the fetch: nothing is deleted.
-            const fenced = await persistAuditedCandles(
-              db,
-              { venue: 'stocks', symbol: 'FGL', interval: '1d', mode: 'history', cursor: null },
-              {
-                start: at('2026-11-23'),
-                end: at('2026-12-02'),
-                nextCursor: null,
-                retentionStart: 1,
-              },
-              trustedRows,
-              '0',
-              undefined,
-              [at('2026-11-23')],
-            );
-            assert.deepEqual(fenced, { status: 'concurrent-change', conflict: 'revision' });
-            assert.deepEqual(await rowsOf('FGL', '1d'), rightRows);
-
-            // A rise from 10 to 95 under refused days. Yahoo's rows for them go in first: beside
-            // the refused ones, SIP's unproven older days, ten times too high, would seem right.
-            const closes = [10, 10.1, 10, 12, 30, 60, 95, 100, 101, 100];
-            const rise = closes.map((close, index): SourcedCandle => {
-              const open = closes[index - 1] ?? close;
-              const bar: Bar = [open, Math.max(open, close), Math.min(open, close), close, 1000];
-              return row(at(`2026-08-${String(index + 10)}`), bar, 'alpaca_sip');
-            });
-            const tenfold = rise.map((day) => ({
-              ...day,
-              ...{
-                open: day.open * 10,
-                high: day.high * 10,
-                low: day.low * 10,
-                close: day.close * 10,
-              },
-            }));
-            const refused = rise.slice(3, 7);
-            await upsertCandlesDetailed(db, 'stocks', 'RISE', '1d', [
-              ...rise.slice(0, 3),
-              ...tenfold.slice(3, 7),
-              ...rise.slice(7),
-            ]);
-            const riseJob: CandleAuditJob = {
-              venue: 'stocks',
-              symbol: 'RISE',
-              interval: '1d',
-              mode: 'history',
-              cursor: null,
-            };
-            const saved = await persistAuditedCandles(
-              db,
-              riseJob,
-              { start: rise[0]!.time, end: rise[9]!.time, nextCursor: null, retentionStart: 1 },
-              [
-                ...tenfold.slice(0, 3).map((day) => ({ ...day, isUnproven: true as const })),
-                ...refused.map((day) => ({ ...day, sourceProvider: 'yahoo' as const })),
-                ...rise.slice(7),
-              ],
-              await captureCandleAuditRevision(db, riseJob),
-              undefined,
-              refused.map(({ time }) => time),
-            );
-            assert.equal(saved.status, 'saved');
-            assert.deepEqual(
-              (await rowsOf('RISE', '1d')).map((day) => day.close),
-              closes,
-            );
-          } finally {
-            globalThis.fetch = original.fetch;
-            Date.now = original.now;
-            if (original.key === undefined) delete process.env.ALPACA_API_KEY;
-            else process.env.ALPACA_API_KEY = original.key;
-            if (original.secret === undefined) delete process.env.ALPACA_SECRET_KEY;
-            else process.env.ALPACA_SECRET_KEY = original.secret;
-          }
-        },
-      );
       await context.test(
         "a stock's unsettled session is not stored and the audit's receipt does not cover it",
         async () => {
