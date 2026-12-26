@@ -42,6 +42,8 @@ done
 sql seeded_lake <<'SQL'
 create function pg_temp.epoch_ms(at timestamptz) returns bigint language sql
   return (extract(epoch from at) * 1000)::bigint;
+create function pg_temp.new_york_ms(days_ago integer, clock time) returns bigint language sql
+  return pg_temp.epoch_ms(((now() at time zone 'America/New_York')::date - days_ago + clock) at time zone 'America/New_York');
 
 -- Dot keys, the history walk of a stock without High.52W, and the scanner re-queue.
 insert into public.data_quality_jobs (venue, symbol, interval, mode, cursor, next_check_at, checked_at, status)
@@ -59,6 +61,11 @@ select venue, symbol, '1h', 'history', 1500000000000, '2026-01-01', '2026-01-01'
   from (values ('indices', '^VIX', interval '60 days', interval '20 days'),
                ('bonds', '^TYX', interval '60 days', interval '20 days'),
                ('bonds', '^TNX', interval '730 days', interval '730 days')) as walk (venue, symbol, reach, began);
+-- Index bars at old times: three walks that are through.
+insert into public.data_quality_jobs (venue, symbol, interval, mode, cursor, next_check_at, checked_at, status)
+values ('indices', '^VIX', '30m', 'history', 1500000000000, '2026-01-01', '2026-01-01', 'healthy'),
+       ('bonds', '^TNX', '30m', 'history', 1500000000000, '2026-01-01', '2026-01-01', 'healthy'),
+       ('bonds', '^TYX', '15m', 'history', 1500000000000, '2026-01-01', '2026-01-01', 'healthy');
 insert into public.scanner_metrics
   (venue, symbol, interval, as_of, algo_version, candle_revision, bars, open, high, low, close, values)
 values ('stocks', 'WALK', '1d', 1700000000000, 'test', 1, 1, 10, 10, 10, 10, '{"FROMLISTING": 1}');
@@ -91,6 +98,23 @@ values
   ('bonds', '^TYX', '1h', pg_temp.epoch_ms(date_trunc('hour', now() - interval '10 days')) + 1200000, 5, 5, 5, 5, 0, 'yahoo'),
   ('bonds', '^TYX', '1h', pg_temp.epoch_ms(date_trunc('hour', now() - interval '10 days')) + 1800000, 5, 5, 5, 5, 0, 'yahoo'),
   ('bonds', '^TYX', '1h', pg_temp.epoch_ms(date_trunc('hour', now() - interval '10 days')) + 4800000, 5, 5, 5, 5, 0, 'yahoo'),
+  -- ^VIX's half hours ten days ago. 03:00 and 03:30 have their new bars, 04:00 only the one before it, and 16:15 is a
+  -- closing quote. The 03:00 of 70 days ago is older than a walk reaches.
+  ('indices', '^VIX', '30m', pg_temp.new_york_ms(10, '03:00'), 31, 31, 31, 31, 0, 'yahoo'),
+  ('indices', '^VIX', '30m', pg_temp.new_york_ms(10, '03:15'), 41, 41, 41, 41, 0, 'yahoo'),
+  ('indices', '^VIX', '30m', pg_temp.new_york_ms(10, '03:30'), 32, 32, 32, 32, 0, 'yahoo'),
+  ('indices', '^VIX', '30m', pg_temp.new_york_ms(10, '03:45'), 42, 42, 42, 42, 0, 'yahoo'),
+  ('indices', '^VIX', '30m', pg_temp.new_york_ms(10, '04:00'), 33, 33, 33, 33, 0, 'yahoo'),
+  ('indices', '^VIX', '30m', pg_temp.new_york_ms(10, '16:00'), 43, 43, 43, 43, 0, 'yahoo'),
+  ('indices', '^VIX', '30m', pg_temp.new_york_ms(10, '16:15'), 34, 34, 34, 34, 0, 'yahoo'),
+  ('indices', '^VIX', '30m', pg_temp.new_york_ms(70, '03:00'), 35, 35, 35, 35, 0, 'yahoo'),
+  -- A yield's short day: 10:30 lies across two new bars, 14:00 in the last one. ^TYX has no new bar yet.
+  ('bonds', '^TNX', '30m', pg_temp.new_york_ms(10, '10:20'), 4, 4, 4, 4, 0, 'yahoo'),
+  ('bonds', '^TNX', '30m', pg_temp.new_york_ms(10, '10:30'), 3, 3, 3, 3, 0, 'yahoo'),
+  ('bonds', '^TNX', '30m', pg_temp.new_york_ms(10, '10:50'), 4, 4, 4, 4, 0, 'yahoo'),
+  ('bonds', '^TNX', '30m', pg_temp.new_york_ms(10, '13:50'), 4, 4, 4, 4, 0, 'yahoo'),
+  ('bonds', '^TNX', '30m', pg_temp.new_york_ms(10, '14:00'), 3, 3, 3, 3, 0, 'yahoo'),
+  ('bonds', '^TYX', '15m', pg_temp.new_york_ms(10, '10:30'), 3, 3, 3, 3, 0, 'yahoo'),
   -- A ticker that trades today.
   ('stocks', 'SUPN', '1d', pg_temp.epoch_ms(now() - interval '1 day'), 10, 10, 10, 10, 1, 'alpaca_sip');
 
@@ -211,13 +235,22 @@ check 2026-12-24-early-close-index-hour-rekey.sql \
    and (select count(*) = 2 from public.market_candles_quarantine where symbol = '^GSPC')"
 check_undo 2026-12-24-early-close-index-hour-rekey.sql
 check 2026-12-26-overlapping-index-hours.sql \
-  "(select count(*) = 4 and max(close) = 21 and min(close) = 16 from public.market_candles where symbol = '^VIX')
-   and (select count(*) = 2 from public.market_candles where symbol = '^TNX')
-   and (select count(*) = 3 from public.market_candles where symbol = '^TYX')
+  "(select count(*) = 4 and max(close) = 21 and min(close) = 16 from public.market_candles where symbol = '^VIX' and interval = '1h')
+   and (select count(*) = 2 from public.market_candles where symbol = '^TNX' and interval = '1h')
+   and (select count(*) = 3 from public.market_candles where symbol = '^TYX' and interval = '1h')
    and (select count(*) = 1 and max(close) = 17 from public.market_candles_quarantine where symbol in ('^VIX', '^TNX', '^TYX'))
    and exists (select 1 $jobs symbol = '^TNX' and cursor is null and priority_until > now())
    and not exists (select 1 $jobs symbol = '^VIX' and cursor is null)"
 check_undo 2026-12-26-overlapping-index-hours.sql
+check 2026-12-26-index-bars-at-old-times.sql \
+  "(select array_agg(close order by close) = '{33,35,41,42,43}' from public.market_candles where symbol = '^VIX' and interval = '30m')
+   and (select array_agg(close order by close) = '{31,32,34}' from public.market_candles_quarantine where symbol = '^VIX')
+   and (select array_agg(close) = '{4,4,4}' from public.market_candles where symbol = '^TNX' and interval = '30m')
+   and (select count(*) = 1 from public.market_candles where symbol = '^TYX' and interval = '15m')
+   and (select count(*) = 2 $jobs cursor is null and priority_until > now()
+           and (symbol, interval) in (('^VIX', '30m'), ('^TYX', '15m')))
+   and (select count(*) = 2 $jobs cursor is null)"
+check_undo 2026-12-26-index-bars-at-old-times.sql
 check reused-ticker-series-reset.sql \
   "not exists (select 1 from public.market_candles where symbol = 'SUPN')
    and not exists (select 1 from public.market_ingestion_state where symbol = 'SUPN')
@@ -229,4 +262,4 @@ if (( failures > 0 )); then
   printf 'runbook-apply-gate: %s checks failed\n' "$failures" >&2
   exit 1
 fi
-printf 'runbook-apply-gate: 9 scripts, 11 gates: only apply=1 persists; the undo and the copies restore\n'
+printf 'runbook-apply-gate: 10 scripts, 12 gates: only apply=1 persists; the undo and the copies restore\n'

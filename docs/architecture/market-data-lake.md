@@ -682,7 +682,7 @@ them. Yahoo is asked for days only, because it keeps 60 days of 5m bars and 730 
 Some indices have 60m rows at Yahoo that also hold the last prices before their key, on every day. `^VIX`'s row of
 10:00 New York has the prices from 09:30 to 11:00, the next one those from 10:30 to 12:00. The lake stored them as
 they were. `OVERLAPPING_HOUR_OPEN_CLOCKS` (`services/market-data/src/upstream/stocks.ts`) lists these indices with the
-times their hours count from.
+times their bars count from.
 
 - **Rule.** Their `1h` to `12h` bars are made of Yahoo's 5m rows. The hours count from the day's opens, and the next open
   cuts an hour off: `^VIX` has 03:15 to 09:15 for the night session and 09:30 to 15:30 for the
@@ -734,9 +734,42 @@ times their hours count from.
     also for old days. 18 such hours of three recent days equal its 30m rows, and three of 2025-06-17 TradingView's bars
     within a cent. That is one request per bar, and it reaches neither the last hour of a day nor TradingView's night
     hours. Not built.
-- **Not as on TradingView.** `30m` bars of `^VIX`'s night session are keyed 03:00 and 03:30, as Yahoo has them;
-  TradingView's 03:15 and 03:45. On 2026-11-26, a holiday with the night session alone, Yahoo has bars and TradingView
-  none (14 such days in two years).
+- **Below an hour.** Yahoo's shorter rows do not overlap, but some start at other times than TradingView's bars. It keys
+  `^VIX`'s night session 03:00, 03:30 to 09:00 on `30m`, though the first price is from 03:15, and a yield's short day
+  10:30, 10:45 and so on, though those of all other days count from 08:20. Where an open lies between two of Yahoo's rows
+  like that, the bars are made of 5m rows as well (`findBarOpenClocks`).
+  - *Which.* `^VIX` on `30m`: 03:15, 03:45 to 09:15 at night, the last one a quarter of an hour. The four yields on `15m`
+    and `30m`: on a short day 10:20, 10:35 and 10:20, 10:50. From 09:30 on, and on a yield's full day, they are Yahoo's
+    own rows again. `^VIX`'s `15m`, everybody's `5m` and `1m`, and the ten indices that open at 09:30 fit as they are.
+  - *Reach.* Unchanged: Yahoo keeps 5m, 15m and 30m rows for the same 60 days.
+  - *Evidence* (2026-12-26). All 1,111 `30m` rows of `^VIX` since 2026-10-28 equal their own 5m rows. Compared by hand with
+    TradingView: 96 of 96 `30m` bars of `^VIX` on four days, one of them in summer time, within 0.03, on 2026-10-30 within
+    0.09 (44 of 96 before). `^TNX` has 30 of its 40 `30m` bars on three days and 22 of 31 `15m` bars, within 0.005; for the
+    others Yahoo has no rows.
+  - *Other symbols, not changed.* Of the 81 other Yahoo symbols the app offers with intraday data, `CC=F` and `^ATX` have
+    all their bars at other times than TradingView: Yahoo counts from 04:30 and 08:55, TradingView from the open at 04:45
+    and 09:00 (`30m`, 2026-12-23). `KC=F` and `^TA125.TA` get their first price after Yahoo's first key as well and have not
+    been compared. `DX-Y.NYB` does too and fits.
+  - *Stored bars.* On 2026-12-26 production had `30m` bars of `^VIX` since 2026-07-23, and `15m` and `30m` ones of the
+    yields. The new bars replace none of the old ones, so after the deploy a chart draws both, as soon as an audit or a new
+    night session has stored the first. `docs/runbooks/2026-12-26-index-bars-at-old-times.sql` queues the nine history
+    walks and moves an old bar to `market_candles_quarantine` when the two new ones it lies across are stored (03:00 of
+    `^VIX` and 14:00 of a yield have only one). It goes by the stored bars, not by the state of a walk: production had none
+    at the new times.
+  - *Two quotes of `^VIX`.* Closing quotes of 2026-09-18 and 2026-09-23 are stored as `30m` bars of 16:15.
+    `canonicalCandlePredicate` hides a flat bar at a minute where the series has no real one. With the new night bars a
+    quarter past is a minute like any other, and both would show up, so the script moves them too.
+  - *Older night bars stay.* Those of `^VIX` from before the 60 days keep Yahoo's times: 896 on 2026-12-26, from before
+    2026-10-28, and 13 more for every trading day until the script runs. Each holds the right prices, from its own time on,
+    and nothing can make the others: Yahoo's 5m rows do not reach there, and the lake has no `5m` or `15m` bars of `^VIX`. A
+    day has one kind or the other. Only where the 60 days start inside a night session, the last old bar and the first new
+    one share a quarter of an hour.
+  - *The last bar of a yield's short day.* Yahoo's charts end it with a row of 14:00 and do not agree on what comes after
+    14:05. On 2026-12-24 `^TNX` ends at 5.030 on 5m, at 5.034 on 30m, and the day closed at 5.028. `15m` to `12h` all go by the
+    5m row now.
+- **Not as on TradingView.** `^VIX`'s older night bars on `30m` (above). On a short day TradingView has a
+  yield's bars from 08:20 to 14:20, Yahoo only rows from 10:30 to 14:00. On 2026-11-26, a holiday with the night session
+  alone, Yahoo has bars and TradingView none (14 such days in two years).
 
 ## Yahoo daily keying
 
@@ -1464,7 +1497,8 @@ Release steps: [deploy-and-infra.md](deploy-and-infra.md#release-sequence); host
   outside trading hours (SMCI 605, VSH 23, LMT 14). `docs/runbooks/stock-off-grid-legacy-bars-census.sql`
   counts them in every stock series (read-only, not yet run on production). Open in todo.md.
 - The `1h` to `12h` bars of `^VIX` and the Treasury yields from more than 60 days before the release that makes them of
-  5m rows also hold the last prices before their key ([Overlapping index hours](#overlapping-index-hours)).
+  5m rows also hold the last prices before their key ([Overlapping index hours](#overlapping-index-hours)). `^VIX`'s `30m`
+  bars of the night session from before those 60 days are right, but start at 03:00 and 03:30, not at 03:15 and 03:45.
 - data-quality's own `db.connect()` checkouts have no `'error'` listener while they are held:
   the `persistAuditedCandles` transaction (`candle-audit.ts`) and the advisory-lock session in
   `syncGitHubIssues` (`github-issues.ts`). A session terminated while one is held exits data-quality the way market-data

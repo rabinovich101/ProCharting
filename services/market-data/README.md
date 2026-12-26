@@ -122,7 +122,9 @@ writes mark the earliest changed `stocks`/`1d` time in `market_series_revisions.
   it, and on `1h` it goes into the bar of 12:30, the day's last.
 - The `1h` to `12h` bars of `^VIX`, the Treasury yields and ten more indices are
   made of Yahoo's 5m rows, because their 60m rows also hold prices from before
-  the hour. They reach back 60 days (`OVERLAPPING_HOUR_OPEN_CLOCKS`).
+  the hour. They reach back 60 days (`OVERLAPPING_HOUR_OPEN_CLOCKS`). So are
+  `^VIX`'s `30m` bars and the yields' `15m` and `30m` ones, because Yahoo starts
+  those of the night session and of a short day at other times (`findBarOpenClocks`).
 - One token-owned PostgreSQL lease serializes each series/ten-second bucket, and
   one live operation timeout is clamped to at most eight seconds. A bounded
   process-local map shares only concurrent promises and deletes them on

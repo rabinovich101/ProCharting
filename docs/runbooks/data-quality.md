@@ -669,6 +669,61 @@ Bars older than 60 days stay as they were stored. From 2026-07-16 to 2026-10-27 
 the full hour and at half past. The undo in the header is for going back to a release before this one;
 the header also says which new bars have to go then.
 
+### Index bars at old times
+
+Releases without `findBarOpenClocks` (`services/market-data/src/upstream/stocks.ts`) stored the `30m` bars of `^VIX`'s night
+session at 03:00, 03:30 and so on, and the `15m` and `30m` bars of the Treasury yields' short days from 10:30. The first
+release with it has them at TradingView's times ([rule](../architecture/market-data-lake.md#overlapping-index-hours),
+"Below an hour"), and a chart shows old and new bars side by side until this has been done once:
+
+1. Check that market-data and data-quality run that release: the images carry its commit. Under an older one the old bars
+   come back.
+
+   ```bash
+   ssh procharts 'docker ps --format "{{.Image}}" | grep -E "procharting-(market-data|data-quality):"'
+   ```
+
+2. Dry run, then apply `2026-12-26-index-bars-at-old-times.sql`; its header has both commands. This first run queues the
+   history walks of the nine series and moves the few old bars that audits have already replaced. The auditor then reads
+   the last 60 days of each from Yahoo, in a few minutes.
+3. When the dry run shows no walk waiting, apply again. That moves the rest, about 730 in both runs. An old bar without its
+   new ones stays, so do it until the dry run finds none to move. Look at a walk that still waits after half an hour:
+   - `unresolved` or `unavailable`: it did not get through. Another apply queues it again.
+   - `healthy` or `repaired`, and checked since the last apply: it is through, but Yahoo has no 5m rows for that half hour. The
+     old bar stays, and the script goes on listing the walk.
+4. Renew the app's own copy of every series:
+
+   ```bash
+   for series in VIX:30m TNX:30m TNX:15m TYX:30m TYX:15m FVX:30m FVX:15m IRX:30m IRX:15m; do
+     until curl -s -o /dev/null -D - "https://tradingvoo.com/api/stocks?symbol=%5E${series%:*}&interval=${series#*:}&limit=5000&confirm=true" |
+       grep -qiE '^x-market-data-tail-state: fresh[[:space:]]*$'; do sleep 3; done
+     echo "^${series%:*} ${series#*:} is new"
+   done
+   ```
+
+   It takes under a minute. Until then the app goes on serving the old bars from its copy, as confirmed.
+5. Restart the alerts service. It loads the bar times of a series with an alert on a drawn line once and never drops one, so
+   it would go on counting the old bars:
+
+   ```bash
+   ssh procharts 'docker restart alerts-alerts-1'
+   ```
+
+6. `^VIX` on `30m` now has bars at 03:15, 03:45 and so on to 09:15, then 09:30, as on TradingView.
+
+About 900 `old bar that stays` of `^VIX` on `30m` remain in the dry run for good: its night bars from before the 60 days, at
+03:00 and 03:30. They hold the right prices. Each trading day until the script runs leaves 13 more, and from 2027-01-26 on
+the yields' old bars of 2026-11-27 stay as well.
+
+What it moved:
+
+```sql
+select * from public.market_candles_quarantine
+ where symbol = '^VIX' and interval = '30m' and quarantine_reason like 'bar at an old time%' order by time;
+```
+
+The undo in the header is for going back to a release before this one; the header also says which new bars have to go then.
+
 ## Turning things off
 
 In increasing order of blast radius. Prefer the narrowest that resolves the incident.
