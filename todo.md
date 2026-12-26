@@ -25576,3 +25576,77 @@ prepare a clean-up the owner can run. A bar goes only where Alpaca covers the sa
 - **Tests.** market-data 730 of 731 (one needs Linux's `flock`), with every database test on, its build, and the gate test.
 - **Not verified.** The delete itself on production, only its plan. SIP was a stand-in with production's own bars; it lacks the
   last two days, so VSH's `30m` walk stayed at its first window. `1m`, `5m` and `15m` were not searched.
+
+# LAB's days and weeks at a 35th of their price (2026-12-26)
+
+## Ask
+Find why 428 days and 89 weeks of LAB stay 35 times too low (left open by #852), and repair them only on safe evidence. A
+real disagreement about the price must not be accepted silently or cost good history. Cover a later split with the same
+cause. Local work only, a pull request for the owner, no merge or deploy.
+
+## Findings
+- **Cause.** SIP serves LAB from 2022-04-06 on, the day the company took the ticker. The lake has SIP rows from before.
+  After the 1:35 split of 2026-11-30 only Yahoo restated those days, and Yahoo's row never replaces a SIP one.
+- **A second defect.** Where the window begins after 2020-07-27, the audit called the same wrong days `healthy`.
+- **Yahoo alone cannot prove LAB's split:** it has no price of LAB after 2026-11-18. SIP's days across the split can.
+- **The weeks need their own step:** the days they are checked against left out the ones only Yahoo has.
+
+## Checklist
+- [x] Reproduce on Postgres with LAB's real days, in the three kinds of window.
+- [x] `stocks.ts` (`findSplitLeftDays`): the evidence. `candle-audit.ts`: replace on it, else keep and report.
+- [x] Weeks: the providers' days include the ones only Yahoo has.
+- [x] Negative cases, a kept SIP bar, two splits, FLD's bar after a later split.
+- [x] Each condition broken on purpose. Trial merges with #848 and #852 in both orders. The chart.
+- [x] Docs.
+- [ ] Merge and deploy (the owner), then read LAB's `candle_audit` line.
+
+## Review
+- **Tests.** data-quality 237 of 237 on Postgres 17, market-data 701 passed and 11 skipped (they need other databases).
+- **Rehearsal.** LAB's whole series from Yahoo, the stored rows divided by 35: the third daily step moved 428 days, the
+  first weekly one 89 weeks. The chart's step from 3.71 to 133 on 2022-04-06 is gone on `1D` and `1W`.
+- **The owner's review (2026-12-26) found a wrong write.** Yahoo's row was proven in a second answer by its date alone, and
+  the first answer's row was written: a right 205.80 became 7,203.00. The proof now compares the very row that is written,
+  and one that differs stops the replacement of all.
+- **The same path for weeks and months** replaced right bars where the lake's days and Yahoo's were late together. Yahoo's
+  days are now proven there too, and the written bar's high and low are compared.
+- **The second review found an invented split** on that path: both providers applied it, the lake's days followed, and right
+  weeks at 10 became 350. Only the daily path refused it. The check is now part of the proof both paths use, holds for
+  SIP's days and for splits below 2:1, and a second one works without Yahoo's record of the split.
+- **The stored SIP rows and SIP's answers are stand-ins,** made from Yahoo's prices and from what #852 saw on production.
+
+## Open items
+- [ ] A day or week SIP serves itself is written by the ordinary path without this proof, as before. Where SIP and Yahoo
+  agree on an invented split there, nothing refuses it.
+- [ ] SIP's answer for LAB in a range up to today was not seen. It must hold the days around 2026-11-30. If it does not,
+  nothing is written and the walk stays `unresolved`.
+- [ ] Walks of other stocks can now stop at such days where they passed over them before. Their number is not known.
+- [ ] Weeks and months of a stock SIP serves no day of are now reported, not replaced. Their number is not known.
+- [ ] LAB's intraday bars were not checked.
+
+# Days from before a listing, DV's 185 (2026-12-26)
+
+## Ask
+The lake stored 185 flat daily bars of DV at 36.90 from before its first trade on 2021-04-21. Reproduce it, keep such days
+out of the lake without hiding real history, no ticker-specific code, and a reversible owner-run cleanup. No production access.
+
+## Checklist
+- [x] Reproduce with local fixtures: 185 days, and April 2021 opening at 36.90 on `1M`.
+- [x] Judge the days before SIP's first trade by Yahoo's whole history, and by the lake where Yahoo has cut it.
+- [x] Regression tests, on Postgres for the audit, the chart request and the backfill.
+- [x] Cleanup and undo scripts, with the apply gate's test.
+- [x] Chart on a local lake, before and after.
+- [ ] Review and merge by the owner.
+- [ ] After the deploy: the owner runs `docs/runbooks/2026-12-26-dv-pre-listing-days.sql`.
+- [ ] FGL, DDC, AXG and BITI hold such days as well (3,166 on 2026-12-23): a read-only census, then a script like DV's.
+
+## Review
+- **Cause.** Alpaca serves days without a trade from its first session on, and nothing asked whether the stock was listed.
+  Yahoo's date alone would not have helped: it has cut DV's history and names 2026-07-17.
+- **Rule.** `upstream/sip-listing.ts` and `pre-listing.ts`; described in `docs/architecture/market-data-lake.md`.
+- **Found in review of 0806c714, fixed.** The verdict came from the whole history and was applied to the rows of another
+  answer. A history that lacked a day let it in, an empty one let in all 185, for ten minutes, and a trade in the window alone was
+  dropped. The days are now compared row by row, a mismatch waits and is read again, and a trade is never left out.
+- **Checked.** 26 deliberate breaks of the rule, each noticed by a test. The script and its undo with a client polling the
+  series all the time: the days stay out, and the undo gives every row back.
+- **#854 has to be deployed before the script runs:** `repair-quarantined` would store the moved days again.
+- **Not proven.** Alpaca's own answer about DV was never recorded; the fixture is made from the stored rows.

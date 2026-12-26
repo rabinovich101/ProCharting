@@ -293,6 +293,13 @@ as `stored_basis_unrepaired` and degrades the `quality-stored-basis` health chec
     decide), TOVX, VRME, INM and HENI (the lake's days are the wrong ones: kept), a Yahoo bar, the
     running week and a week with a day missing in the lake (kept). The days are read, and the providers
     asked, only for a bar that cannot be told right without them; no answer leaves the window unresolved.
+  - SIP days a split left behind where SIP serves them no more (`candle-audit-postgres.test.mts`, LAB from
+    `yahoo-lab-daily-2026-12-26.json`): 428 days and then 89 weeks move, in the three kinds of window a walk can
+    have them in. FLD's single bar moves after a later split. Twenty cases that do not prove the split
+    (Yahoo late, another company, a split invented or not traded yet, no answer, two answers of Yahoo that
+    differ) change no row and leave the window `unresolved`, in all three. So do ten for weeks and months
+    each, among them an invented split Yahoo lists, one it does not, a 2:3 and one not traded yet. `sessionsOf` gives a request its own rows. `withProviders` takes `isServedBySip`, because what SIP serves
+    depends on the end of the range asked for.
   - The shared rule for a stock Yahoo has cut (`sip-basis-fetch.test.mts`: AIIO's case) and for weeks
     Yahoo contradicts SIP on (`db.test.mts`: FIEE, CBSH after a later split, VRME).
   - With `DATA_QUALITY_CANDLE_TEST_DATABASE_URL` (an empty `candle_audit_test` database),
@@ -652,6 +659,22 @@ TradingView's times (`findBarOpenClocks`, `services/market-data/src/upstream/sto
   15.60), and the next after 09:15 is 09:30. `/?symbol=BOND:%5ETNX` on `15m` and `30m`: that day starts at 10:20.
 - **Production, after the script** (read-only): its dry run lists about 900 bars of `^VIX` without new ones beside them and
   seven of the yields at 14:00, and `/api/stocks?symbol=%5EVIX&interval=30m&limit=300` has no bar at 03:00.
+
+## Days from before a listing
+
+- **Rule:** `services/market-data/tests/pre-listing.test.mts`. DV's 185 days are left out where Yahoo dates the
+  listing or the lake does; they stay for an older listing, a reused ticker, a session Yahoo lists, a flat day
+  with volume, an untraded run after a trade, and providers that name different days. Without Yahoo's
+  answer they wait and the result is degraded.
+- **Alpaca's two answers differ:** the stub's `changeSip` changes the window or the whole history alone. One day
+  missing, an empty reply, the untraded days missing: none is stored, the result is degraded, and the next request reads
+  the history again. A trade in the window alone is stored.
+- **Writers:** the subtest "days from before a listing do not enter the lake, through no writer" in
+  `candle-audit-postgres.test.mts`: audit, chart request and backfill on Postgres.
+- **Scripts:** `bash scripts/tests/runbook-apply-gate.test.sh`: dry run, `apply=1` alone commits, undo, other states refused.
+- **Chart:** a local lake seeded with `tests/fixtures/dv-pre-listing-2026-12-26.json` and started with a `node --import`
+  preload that keeps `withListing` of `tests/pre-listing-stub.mts` open. `/?symbol=STOCK:DV` on `1D`, zoomed out, has to
+  begin at O 35.00 H 38.28 L 33.04 C 36.00. The build before shows a flat line at 36.90 left of it.
 
 ## `4h` bars at the close of a full summer day
 

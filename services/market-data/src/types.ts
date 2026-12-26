@@ -1,3 +1,5 @@
+import type { ListingRange } from './upstream/sip-listing.ts';
+
 export const VENUES = [
   'stocks',
   'indices',
@@ -88,6 +90,11 @@ export interface SourcedCandle extends Candle {
   isDisputed?: true;
   /** With `isDisputed`: Yahoo's close, where it could be asked. */
   yahooClose?: number;
+  /**
+   * On a SIP day without a trade before SIP's first one, of which Yahoo says nothing: the sessions the
+   * stock's listing lies between (upstream/sip-listing.ts). The writers ask the lake (pre-listing.ts).
+   */
+  listing?: ListingRange;
 }
 
 export interface ValidateCandleOptions {

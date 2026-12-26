@@ -1,7 +1,11 @@
 import { canonicalPeriodOpen } from '../../market-data/src/intervals.ts';
 import type { Candle, SourcedCandle } from '../../market-data/src/types.ts';
-import { isSamePriceBasis, isSpinOffFactor } from '../../market-data/src/upstream/sip-basis.ts';
-import { periodDailyEnd } from '../../market-data/src/upstream/stocks.ts';
+import {
+  isSamePriceBasis,
+  isSpinOffFactor,
+  isSplitFactor,
+} from '../../market-data/src/upstream/sip-basis.ts';
+import { periodDailyEnd, type ProvenDays } from '../../market-data/src/upstream/stocks.ts';
 
 /**
  * Weeks and months left on an old price after their days moved.
@@ -33,8 +37,11 @@ export interface LeftBehindPeriods {
 export interface DaySources {
   /** The lake's, from `start` on. */
   read(start: number): Promise<SourcedCandle[]>;
-  /** What the providers serve today from one time to another; null when they did not answer. */
-  fetch(start: number, end: number): Promise<SourcedCandle[] | null>;
+  /**
+   * The proven days of what the providers serve today from one time to another, and the stock's days up
+   * to now; null when they did not answer.
+   */
+  fetch(start: number, end: number): Promise<ProvenDays | null>;
 }
 
 /** One bar per week or month from daily ones, keyed by the period's UTC open. */
@@ -62,6 +69,30 @@ const foldDays = (
 /** Whether two bars of one period open and close on the same price basis. */
 export const isSamePriceBar = (left: Candle, right: Candle): boolean =>
   isSamePriceBasis(left.open, right.open) && isSamePriceBasis(left.close, right.close);
+
+/** Whether the high and the low of two bars of one period are on the same price basis as well. */
+const isSamePriceRange = (left: Candle, right: Candle): boolean =>
+  isSamePriceBar(left, right) &&
+  isSamePriceBasis(left.high, right.high) &&
+  isSamePriceBasis(left.low, right.low);
+
+/**
+ * Whether the market moved back by the factor between a stored bar and its days, in one step since it
+ * began: then the stored price is the one that runs on, and the days carry an adjustment that did not
+ * happen. Yahoo need not record it. A step counts within a quarter of a split-sized factor.
+ */
+const isRefutedByMarket = (stored: Candle, own: Candle, prices: readonly Candle[]): boolean => {
+  const factors = [Math.log(own.open / stored.open), Math.log(own.close / stored.close)].filter(
+    isSplitFactor,
+  );
+  const days = prices.filter(
+    ({ time, open, close }) => time >= stored.time && open > 0 && close > 0,
+  );
+  return days.some((day, index) => {
+    const step = index > 0 ? Math.log(day.open / days[index - 1]!.close) : 0;
+    return factors.some((factor) => Math.abs(step + factor) <= Math.abs(factor) / 4);
+  });
+};
 
 /**
  * The stored settled weeks or months (oldest first) that a split left behind their days, and the bars
@@ -100,9 +131,10 @@ export const findLeftBehindPeriods = async (
     periodDailyEnd(periodOf(offPrice.at(-1)!), interval),
   );
   if (currentDays === null) return null;
+  const { days: provenDays, prices } = currentDays;
   // A day the providers contradict each other on (sip-basis.ts) is no answer.
   const currentBars = foldDays(
-    currentDays.filter((day) => !day.isDisputed),
+    provenDays.filter((day) => !day.isDisputed),
     interval,
   );
   for (const bar of offPrice) {
@@ -110,6 +142,9 @@ export const findLeftBehindPeriods = async (
     const current = currentBars.get(periodOf(bar));
     if (!current || !isSamePriceBar(own, current)) continue;
     const servedBar = servedBars.get(periodOf(bar));
+    // The bar that would be written, with its high and low.
+    if (!isSamePriceRange(servedBar ?? own, current)) continue;
+    if (isRefutedByMarket(bar, own, prices)) continue;
     if (!servedBar) {
       leftBehind.rebuilt.push({
         ...own,

@@ -19,6 +19,7 @@ import {
 } from './db.ts';
 import { INTERVAL_MS, type Interval } from './intervals.ts';
 import { levelContestedSessions } from './intraday-level.ts';
+import { omitPreListingDays } from './pre-listing.ts';
 import {
   ALPACA_SIP_DELAY_MS,
   canonicalizePeriodCandles,
@@ -496,7 +497,11 @@ export const getLakeCandles = async (
             { allowNonPositivePrices: venueAllowsNonPositivePrices(request.venue) },
             tradingHoursForVenue(request.venue),
           );
-          const result = await levelContestedSessions(db, request.symbol, fetched);
+          const result = await omitPreListingDays(
+            db,
+            request.symbol,
+            await levelContestedSessions(db, request.symbol, fetched),
+          );
           if (result.degraded) degraded = true;
           request.signal?.throwIfAborted();
           const candles = dedupeAndSort(

@@ -43,6 +43,7 @@ import {
   wasWindowFetchedRecently,
   type Db,
 } from '../../market-data/src/db.ts';
+import { backfillSeries } from '../../market-data/src/backfill.ts';
 import { getLakeCandles } from '../../market-data/src/gapfill.ts';
 import type { Interval } from '../../market-data/src/intervals.ts';
 import {
@@ -55,6 +56,7 @@ import {
 import type { SourcedCandle, Venue } from '../../market-data/src/types.ts';
 import {
   dailyBar,
+  foldPeriods,
   HOUR,
   isYahooDaily,
   openOf,
@@ -62,6 +64,15 @@ import {
   withProviders,
   type SessionRow,
 } from '../../market-data/tests/intraday-providers-stub.mts';
+import {
+  DV_LISTING,
+  DV_TRADED,
+  DV_UNTRADED,
+  DV_YAHOO_CUT,
+  toStored,
+  withListing,
+  type DayRow,
+} from '../../market-data/tests/pre-listing-stub.mts';
 
 pg.types.setTypeParser(20, (value) => Number(value));
 const databaseUrl = process.env.DATA_QUALITY_CANDLE_TEST_DATABASE_URL;
@@ -2260,6 +2271,458 @@ test(
         },
       );
       await context.test(
+        'stored SIP days and weeks a split left behind move where SIP no longer serves them',
+        async () => {
+          type Split = [numerator: number, denominator: number];
+          type Scenario = Partial<Parameters<typeof withProviders>[0]>;
+          // LAB as Yahoo served it on 2026-12-26: 1:35 on 2026-11-30, and no price after 2026-11-18. SIP
+          // has the ticker from 2022-04-06 on. Its three days across the split are made up.
+          const yahooDays = JSON.parse(
+            await readFile(
+              new URL(
+                '../../market-data/tests/fixtures/yahoo-lab-daily-2026-12-26.json',
+                import.meta.url,
+              ),
+              'utf8',
+            ),
+          ) as [date: string, open: number, close: number, volume: number][];
+          const isUnserved = (date: string) => date < '2022-04-06';
+          const lab: SessionRow[] = [
+            ...yahooDays.map(
+              ([date, open, close, volume]): SessionRow =>
+                isUnserved(date)
+                  ? [date, open, null, close, 0, volume]
+                  : [date, open, close, close, volume, volume],
+            ),
+            ['2026-11-27', 20.3, 20.65, null],
+            ['2026-11-30', 20.4, 20.1, null],
+            ['2026-12-08', 20.2, 21.68, null],
+          ];
+          const splits: Record<string, Split> = { '2026-11-30': [1, 35] };
+          const unserved = lab.filter(([date]) => isUnserved(date));
+          assert.equal(unserved.length, 428);
+
+          /** The lake's SIP days; those SIP no longer serves are on `priceOf` times today's price. */
+          const storeDays = async (
+            sessions: readonly SessionRow[],
+            priceOf: (date: string, index: number) => number,
+          ) => {
+            await reset();
+            await upsertCandlesDetailed(
+              db,
+              'stocks',
+              'LAB',
+              '1d',
+              sessions.map(([date, open, sip, yahoo, sipVolume, yahooVolume], index) => {
+                const price = sip === null ? priceOf(date, index) : 1;
+                const volume = sip === null ? yahooVolume! - 1 : sipVolume;
+                const bar = dailyBar(date, open * price, (sip ?? yahoo)! * price, volume);
+                return { ...bar, sourceProvider: 'alpaca_sip' as const };
+              }),
+            );
+          };
+          const walk = async (
+            cursor: string | null,
+            interval: Interval = '1d',
+            scenario: Scenario = {},
+          ): Promise<CandleAuditResult> => {
+            let result: CandleAuditResult | undefined;
+            await withProviders(
+              { now: '2026-12-26T12:00:00Z', sessions: lab, splits, ...scenario },
+              async () => {
+                result = await auditCandleSeries(
+                  db,
+                  {
+                    venue: 'stocks',
+                    symbol: 'LAB',
+                    interval,
+                    mode: 'history',
+                    cursor: cursor === null ? null : Date.parse(cursor),
+                  },
+                  { now: Date.now(), timeoutMs: 5_000 },
+                );
+              },
+            );
+            return result!;
+          };
+          const rows = async (interval: Interval = '1d') =>
+            (
+              await db.query(
+                `select time, open, high, low, close, volume, source_provider
+                   from public.market_candles where symbol = 'LAB' and interval = $1 order by time`,
+                [interval],
+              )
+            ).rows;
+          const closes = async () =>
+            (await rows()).map(({ time, close }) => [
+              new Date(time).toISOString().slice(0, 10),
+              close,
+            ]);
+          const right = lab.map(([date, , sip, yahoo]) => [date, sip ?? yahoo]);
+          // Windows across SIP's first day in the lake (2020-07-27), after it, and without a SIP day.
+          const windows: [cursor: string, days: number][] = [
+            ['2022-07-01T00:00:00Z', 428],
+            ['2022-12-01T00:00:00Z', unserved.filter(([date]) => date > '2020-09-02').length],
+            ['2022-04-05T20:00:00Z', 428],
+          ];
+          for (const [cursor, days] of windows) {
+            await storeDays(lab, () => 1 / 35);
+            const repaired = await walk(cursor);
+            assert.equal(repaired.status, 'repaired', cursor);
+            assert.deepEqual(repaired.details.leftBehindDays, { found: days, replaced: days });
+            assert.equal(repaired.changed, days, cursor);
+            assert.deepEqual((await closes()).slice(-days), right.slice(-days), cursor);
+            assert.equal((await rows()).length, lab.length, cursor);
+            const settled = await walk(cursor);
+            assert.equal(settled.status, 'healthy', cursor);
+            assert.equal(settled.details.leftBehindDays, undefined, cursor);
+          }
+
+          // The weeks follow their days: 89 of them, and none before the days have moved.
+          const storeWeeks = async (leftFrom = '2020-07-27') => {
+            const weeks = new Map<number, SourcedCandle>();
+            for (const [date, open, sip, yahoo] of lab) {
+              const day = dailyBar(date, open, (sip ?? yahoo)!);
+              const price = isUnserved(date) && date >= leftFrom ? 1 / 35 : 1;
+              const time = Date.parse(`${date}T04:00:00Z`);
+              const key = time - ((new Date(time).getUTCDay() + 6) % 7) * 24 * HOUR;
+              const week = weeks.get(key) ?? {
+                ...day,
+                time: key,
+                open: day.open * price,
+                high: 0,
+              };
+              weeks.set(key, {
+                ...week,
+                high: Math.max(week.high, day.high * price),
+                low: Math.min(week.low, day.low * price),
+                close: day.close * price,
+                sourceProvider: 'alpaca_sip',
+              });
+            }
+            await upsertCandlesDetailed(db, 'stocks', 'LAB', '1w', [...weeks.values()]);
+          };
+          const SIP_WEEK = Date.parse('2022-04-11T00:00:00Z');
+          await storeDays(lab, () => 1 / 35);
+          await storeWeeks();
+          const leftWeeks = async () => (await rows('1w')).filter(({ time }) => time < SIP_WEEK);
+          const oldWeeks = await leftWeeks();
+          assert.equal(oldWeeks.length, 89);
+          const early = await walk('2022-07-01T00:00:00Z', '1w');
+          assert.equal(early.status, 'unresolved');
+          assert.deepEqual(await leftWeeks(), oldWeeks);
+          await walk('2022-07-01T00:00:00Z');
+          const weekly = await walk('2022-07-01T00:00:00Z', '1w');
+          assert.deepEqual(weekly.details.leftBehind, { replaced: 89, rebuilt: 0 });
+          const closeOfWeek = new Map(
+            lab.map(([date, , sip, yahoo]) => {
+              const time = Date.parse(`${date}T12:00:00Z`);
+              return [Math.floor((time / 86_400_000 + 3) / 7), sip ?? yahoo];
+            }),
+          );
+          const checkWeeks = async () => {
+            for (const { time, close } of await rows('1w')) {
+              assert.equal(close, closeOfWeek.get(Math.floor((time / 86_400_000 + 3) / 7)));
+            }
+          };
+          await checkWeeks();
+          // Where the first ones are right, the days asked for begin after SIP's first in the lake.
+          await db.query(`delete from public.market_candles where interval = '1w'`);
+          await storeWeeks('2021-01-04');
+          const newer = await walk('2022-07-01T00:00:00Z', '1w');
+          assert.deepEqual(newer.details.leftBehind, { replaced: 66, rebuilt: 0 });
+          await checkWeeks();
+
+          // One bar on today's price stays SIP's own, and a day Yahoo lacks too is not deleted.
+          const [acrossStart] = windows[0]!;
+          const [keptDate, lackedDate] = ['2021-03-01', '2021-06-01'];
+          const rowOf = async (date: string) =>
+            (await rows()).find(({ time }) => time === openOf(date));
+          await storeDays(lab, (date) => (date === keptDate ? 1 : 1 / 35));
+          const [keptBar, lackedBar] = [await rowOf(keptDate), await rowOf(lackedDate)];
+          const mixed = await walk(acrossStart, '1d', {
+            sessions: lab.filter(([date]) => date !== lackedDate),
+          });
+          assert.deepEqual(mixed.details.leftBehindDays, { found: 426, replaced: 426 });
+          assert.equal((await rows()).length, lab.length);
+          assert.deepEqual([await rowOf(keptDate), await rowOf(lackedDate)], [keptBar, lackedBar]);
+
+          // Two splits: some days lack both, the others the newer one.
+          await storeDays(lab, (_date, index) => (index < 200 ? 1 / 140 : 1 / 35));
+          const twice = await walk(acrossStart, '1d', {
+            splits: { ...splits, '2022-06-01': [1, 4] },
+          });
+          assert.deepEqual(twice.details.leftBehindDays, { found: 428, replaced: 428 });
+          assert.deepEqual(await closes(), right);
+
+          // A later split moves the replaced days as any of Yahoo's.
+          const later = (price: number): SessionRow[] => [
+            ...lab.map(([date, open, sip, yahoo, ...volumes]): SessionRow => {
+              const of = (value: number | null) => value && value * price;
+              return [date, open * price, of(sip), of(yahoo), ...volumes];
+            }),
+            ['2026-12-22', 21 * price, 21.5 * price, 21.5 * price],
+          ];
+          const moved = await walk(acrossStart, '1d', {
+            sessions: later(10),
+            splits: { ...splits, '2026-12-22': [1, 10] },
+          });
+          assert.equal(moved.status, 'repaired');
+          assert.equal(moved.details.leftBehindDays, undefined);
+          assert.deepEqual(
+            (await closes()).slice(0, 428),
+            right.slice(0, 428).map(([date, close]) => [date, Number(close) * 10]),
+          );
+
+          // FLD's 2024-10-14, a SIP bar kept beside Yahoo's, after a later 1:25. In a range up to now SIP
+          // serves FLD from 2025-02-19 on; one that ended in September 2024 began on 2024-08-02.
+          const fld: SessionRow[] = [
+            ['2024-08-02', 275, 274.73, 274.73],
+            ['2024-10-11', 271.75, 270.5, 270.5],
+            ['2024-10-14', 271.75, 271, 271],
+            ['2024-10-15', 271.25, 271.125, 271.125],
+            ['2025-02-19', 258.75, 272.5, 272.5],
+            ['2026-12-22', 162.5, 159.375, 159.375],
+            ['2026-12-23', 143.75, 108.75, 108.75],
+          ];
+          const isKept = (date: string) => date === '2024-10-14';
+          await reset();
+          await upsertCandlesDetailed(
+            db,
+            'stocks',
+            'LAB',
+            '1d',
+            fld.map(([date, open, sip]): SourcedCandle => {
+              const price = isKept(date) ? 1 / 25 : 1;
+              return {
+                ...dailyBar(date, open * price, sip! * price),
+                sourceProvider: isKept(date) || date >= '2025-02-19' ? 'alpaca_sip' : 'yahoo',
+              };
+            }),
+          );
+          const single = await walk(null, '1d', {
+            sessions: fld,
+            splits: { '2026-12-23': [1, 25] },
+            isServedBySip: (date, end) =>
+              date >= (end < openOf('2024-10-14') ? '2024-08-02' : '2025-02-19'),
+          });
+          assert.equal(single.status, 'repaired');
+          assert.deepEqual(single.details.leftBehindDays, { found: 1, replaced: 1 });
+          assert.deepEqual(
+            await closes(),
+            fld.map(([date, , , yahoo]) => [date, yahoo]),
+          );
+
+          // Whatever does not prove the split leaves every row, and the window is asked again.
+          const scaled = (price: number, isScaled: (date: string) => boolean) =>
+            lab.map(([date, open, sip, yahoo, ...volumes]): SessionRow => {
+              const factor = isScaled(date) ? price : 1;
+              const isBoth = sip !== null && isScaled(date) && yahoo === null;
+              return [
+                date,
+                sip === null || isBoth ? open * factor : open,
+                sip,
+                yahoo === null ? null : yahoo * factor,
+                ...volumes,
+              ];
+            });
+          /** Both providers' prices with a split on that day the market did not make. */
+          const inventedOn = (day: string, factor = 1 / 35) =>
+            lab.map(([date, open, sip, yahoo, ...volumes]): SessionRow => {
+              const price = date < day ? 1 : factor;
+              const of = (value: number | null) => value && value * price;
+              return [date, open * price, of(sip), of(yahoo), ...volumes];
+            });
+          const drift = (_date: string, index: number) => Math.exp(-3.55 + Math.sin(index / 40));
+          const toNow = (url: URL) =>
+            Date.parse(url.searchParams.get('end') ?? '') > Date.parse('2026-12-01') ||
+            Number(url.searchParams.get('period2')) > Date.parse('2026-12-01') / 1000;
+          const left = () => 1 / 35;
+          const cases: [string, (date: string, index: number) => number, Scenario, boolean?][] = [
+            // CAPS: the lake is right, and Yahoo has not applied the split to the older days.
+            ['Yahoo is late', () => 1, { sessions: scaled(1 / 35, isUnserved) }],
+            ['Yahoo is late all over', () => 1, { sessions: scaled(1 / 35, () => true) }],
+            ['another company', drift, {}],
+            [
+              'another company at first',
+              (date, index) => (index < 200 ? drift(date, index) : 1 / 35),
+              {},
+            ],
+            // Within a rounding's distance of the split's factor all the time, but not one factor apart.
+            ['a company close by', (_date, index) => (1 + Math.sin(index / 40) / 15) / 35, {}],
+            ['Yahoo applied it twice', () => 1, { sessions: scaled(35, isUnserved) }],
+            // Yahoo's answer for the window differs from the one up to now: the first would be written.
+            [
+              'two answers of Yahoo, the first wrong',
+              () => 1,
+              { sessionsOf: (url) => (toNow(url) ? lab : scaled(35, isUnserved)) },
+            ],
+            [
+              'two answers of Yahoo, one day apart',
+              left,
+              {
+                sessionsOf: (url) =>
+                  toNow(url) ? lab : scaled(1.05, (date) => date === '2022-04-05'),
+              },
+            ],
+            [
+              'two answers of Yahoo, the second without a day',
+              left,
+              {
+                sessionsOf: (url) =>
+                  toNow(url) ? lab.filter(([date]) => date !== '2022-04-05') : lab,
+              },
+            ],
+            // Yahoo and SIP part on 2022-07-01, and SIP's prices are the smoother ones.
+            [
+              'Yahoo is not proven',
+              () => 1.25 / 35,
+              { sessions: scaled(1.25, (date) => date < '2022-07-01') },
+            ],
+            ['no split', left, { splits: {} }],
+            ['another split', left, { splits: { '2026-11-30': [1, 20] } }],
+            ['the other way', left, { splits: { '2026-11-30': [35, 1] } }],
+            ['a split before the days', left, { splits: { '2020-07-20': [1, 35] } }],
+            ['a spin-off', () => 0.8, { splits: { '2026-11-30': [4, 5] } }],
+            // Both providers moved the older prices, and the market did not: the lake is right.
+            ['an invented split', left, { sessions: inventedOn('2026-11-30') }],
+            ['a split not traded yet', left, { now: '2026-11-30T12:00:00Z' }],
+            ['SIP serves nothing', left, { isServedBySip: () => false }],
+            ['no answer of SIP', left, { refuse: (url) => !isYahooDaily(url) && toNow(url) }, true],
+            [
+              'no answer of Yahoo',
+              left,
+              { refuse: (url) => isYahooDaily(url) && toNow(url) },
+              true,
+            ],
+          ];
+          // A bar with its open or its close alone on the old price (BURU, PCSA) is no day a split left.
+          for (const column of ['open', 'close']) {
+            await storeDays(lab, () => 1);
+            await db.query(
+              `update public.market_candles set ${column} = ${column} / 35, low = low / 35
+                where symbol = 'LAB' and time = $1`,
+              [openOf('2022-03-28')],
+            );
+            const before = await rows();
+            const kept = await walk(acrossStart);
+            assert.equal(kept.status, 'unresolved', column);
+            assert.deepEqual(kept.details.leftBehindDays, { found: 1, replaced: 0 }, column);
+            assert.deepEqual(await rows(), before, column);
+          }
+          // Weeks and months: whatever Yahoo's answers for them and for their days say, a bar that does not
+          // match proven days is not written.
+          const isPeriods = (url: URL) =>
+            ['1wk', '1mo'].includes(url.searchParams.get('interval') ?? '');
+          const tooHigh = scaled(35, isUnserved);
+          const tooLow = scaled(1 / 35, isUnserved);
+          const periodCases: [
+            string,
+            days: number,
+            periods: number,
+            (url: URL) => readonly SessionRow[],
+            scenario?: Scenario & { isRepaired?: boolean },
+          ][] = [
+            ['left, and proven', 1, 1 / 35, () => lab, { isRepaired: true }],
+            // Both providers applied a split the market did not make, and the lake's days followed.
+            ['right, beside an invented split', 1, 1 / 35, () => inventedOn('2026-11-30')],
+            [
+              'right, beside an invented split Yahoo does not list',
+              1,
+              1 / 35,
+              () => inventedOn('2026-11-30'),
+              { splits: {} },
+            ],
+            [
+              'right, beside an invented split of SIP and Yahoo inside the days both serve',
+              1,
+              1 / 35,
+              () => inventedOn('2022-05-02'),
+              { splits: { '2022-05-02': [1, 35] } },
+            ],
+            [
+              'right, beside an invented 2:3',
+              1,
+              2 / 3,
+              () => inventedOn('2026-11-30', 2 / 3),
+              { splits: { '2026-11-30': [2, 3] } },
+            ],
+            [
+              'right, before a split that has not traded',
+              1,
+              1 / 35,
+              () => lab,
+              { now: '2026-11-30T12:00:00Z' },
+            ],
+            ['right, and served too high', 1, 1, (url) => (isPeriods(url) ? tooHigh : lab)],
+            ['left, and served too high', 1, 1 / 35, (url) => (isPeriods(url) ? tooHigh : lab)],
+            [
+              'left, their days served too high',
+              1,
+              1 / 35,
+              (url) => (isPeriods(url) ? lab : tooHigh),
+            ],
+            // The lake's days are the ones left behind, and Yahoo has not applied the split.
+            ['right, and everything else late', 1 / 35, 1, () => tooLow],
+            [
+              'right, and late but for the answer up to now',
+              1 / 35,
+              1,
+              (url) => (isPeriods(url) || !toNow(url) ? tooLow : lab),
+            ],
+          ];
+          for (const interval of ['1w', '1M'] as const) {
+            const cut = Date.parse(interval === '1w' ? '2022-04-04' : '2022-04-01');
+            for (const [name, days, periods, sessionsOf, scenario] of periodCases) {
+              const step = `${interval} ${name}`;
+              await storeDays(lab, () => days);
+              const barsAt = (factor: number) =>
+                foldPeriods(
+                  lab.map(([date, open, sip, yahoo]): SourcedCandle => {
+                    const price = isUnserved(date) ? factor : 1;
+                    const bar = dailyBar(date, open * price, (sip ?? yahoo)! * price);
+                    return { ...bar, sourceProvider: 'alpaca_sip' };
+                  }),
+                  interval,
+                );
+              await upsertCandlesDetailed(db, 'stocks', 'LAB', interval, barsAt(periods));
+              const before = (await rows(interval)).filter(({ time }) => time < cut);
+              const kept = await walk('2022-07-01T00:00:00Z', interval, {
+                sessionsOf,
+                ...scenario,
+              });
+              const after = (await rows(interval)).filter(({ time }) => time < cut);
+              if (scenario?.isRepaired) {
+                const right = barsAt(1).filter(({ time }) => time < cut);
+                assert.deepEqual(
+                  after.map(({ close }) => close),
+                  right.map(({ close }) => close),
+                  step,
+                );
+                continue;
+              }
+              assert.deepEqual(after, before, step);
+              assert.equal(kept.status, 'unresolved', step);
+            }
+          }
+          for (const [name, priceOf, scenario, isUnanswered] of cases) {
+            for (const [cursor] of windows) {
+              const step = `${name} ${cursor}`;
+              await storeDays(lab, priceOf);
+              const before = await rows();
+              const kept = await walk(cursor, '1d', scenario);
+              assert.deepEqual(await rows(), before, step);
+              assert.equal(kept.status, 'unresolved', step);
+              assert.equal(kept.nextCursor, Date.parse(cursor), step);
+              const found = kept.details.leftBehindDays as Record<string, unknown>;
+              assert.equal(found.replaced, 0, step);
+              assert.equal(found.unanswered, isUnanswered, step);
+            }
+          }
+        },
+      );
+
+      await context.test(
         "a stock's unsettled session is not stored and the audit's receipt does not cover it",
         async () => {
           await reset();
@@ -3254,6 +3717,8 @@ test(
                   coverageStart: start,
                   coverageEnd: end,
                 }),
+                // The days as served, and none since, so that the upsert judges SIP's word alone.
+                selectProvenDays: async (_symbol, _from, days) => ({ days: [...days], prices: [] }),
               },
             );
           const weeks = async () =>
@@ -3698,6 +4163,173 @@ test(
             assert.deepEqual(await settle('DAYS'), ['5m repaired']);
             assert.deepEqual(await findOffLevelSeries(db, 'DAYS'), []);
             assert.deepEqual((await sessionCloses('DAYS', '5m')).slice(0, 2), right.slice(0, 2));
+          });
+        },
+      );
+      await context.test(
+        "days from before a listing do not enter the lake, through no writer",
+        async () => {
+          await reset();
+          const now = Date.parse('2026-12-26T12:00:00Z');
+          const listing = openOf(DV_LISTING);
+          const untraded = toStored(DV_UNTRADED, 'alpaca_sip');
+          const traded = toStored(DV_TRADED, 'alpaca_sip');
+          const sip = [...DV_UNTRADED, ...DV_TRADED];
+          const period = (time: string, open: number): SourcedCandle => ({
+            ...{ time: Date.parse(time), open, high: 38.28, low: 31.43, close: 35.21 },
+            ...{ volume: 14_214_829, sourceProvider: 'alpaca_sip' },
+          });
+          const store = async (symbol: string, days: readonly SourcedCandle[]) => {
+            await upsertCandlesDetailed(db, 'stocks', symbol, '1d', days);
+            const [from, to] = [days[0]!.time, days.at(-1)!.time];
+            await updateIngestionState(db, 'stocks', symbol, '1d', from, to, from, to, 86_400_000);
+          };
+          const storePeriods = async (symbol: string) => {
+            await upsertCandlesDetailed(db, 'stocks', symbol, '1w', [
+              period('2021-04-19T04:00:00Z', 35),
+            ]);
+            await upsertCandlesDetailed(db, 'stocks', symbol, '1M', [
+              period('2021-04-01T04:00:00Z', 36.9),
+            ]);
+          };
+          const start = async (symbol: string) =>
+            (
+              await db.query(
+                `select min(candle.time) as first, count(*) filter (where volume = 0)::int as untraded,
+                        min(state.oldest_time) as oldest
+                   from public.market_candles as candle
+                   left join public.market_ingestion_state as state using (venue, symbol, interval)
+                  where candle.symbol = $1 and candle.interval = '1d'`,
+                [symbol],
+              )
+            ).rows[0];
+          const listed = { first: listing, untraded: 0, oldest: listing };
+          const walk = (symbol: string, cursor = Date.parse('2022-03-16T00:00:00Z')) =>
+            auditCandleSeries(
+              db,
+              { venue: 'stocks', symbol, interval: '1d', mode: 'history', cursor },
+              { now, timeoutMs: 5_000 },
+            );
+          const page = (symbol: string) =>
+            getLakeCandles(db, {
+              ...{ venue: 'stocks', symbol, interval: '1d', limit: 300 },
+              end: openOf('2021-04-26'),
+            });
+
+          // DV as production held it on the morning of 2026-12-26, Yahoo's history cut.
+          await withListing({ sip, yahoo: { raw: DV_YAHOO_CUT } }, async () => {
+            await store('DV', traded);
+            await storePeriods('DV');
+            const audited = await walk('DV');
+            assert.equal(audited.status, 'healthy');
+            assert.equal(audited.details.preListingDays, 185);
+            assert.deepEqual(await start('DV'), listed);
+            assert.equal((await page('DV')).candles[0]!.time, listing);
+            assert.deepEqual(await start('DV'), listed);
+
+            // Those already stored stay: a repair script takes them out, and they do not come back.
+            await upsertCandlesDetailed(db, 'stocks', 'DV', '1d', untraded);
+            assert.equal((await walk('DV')).status, 'healthy');
+            assert.equal((await start('DV')).untraded, 185);
+            await db.query(
+              "delete from public.market_candles where symbol = 'DV' and interval = '1d' and volume = 0",
+            );
+            assert.equal((await walk('DV')).details.preListingDays, 185);
+            await page('DV');
+            assert.deepEqual(await start('DV'), listed);
+
+            // A window that holds nothing but such days, still stored: the walk steps past it, and the
+            // empty window below it settles the series again.
+            await store('DVF', untraded);
+            await upsertCandlesDetailed(db, 'stocks', 'DVF', '1d', traded);
+            await storePeriods('DVF');
+            const passed = await walk('DVF', openOf('2021-04-20') + HOUR);
+            assert.equal(passed.status, 'unavailable');
+            assert.equal(passed.details.reason, 'provider-empty-for-stored-history');
+            assert.ok(passed.nextCursor !== null && passed.nextCursor < openOf('2020-07-27'));
+            assert.equal((await walk('DVF', passed.nextCursor)).status, 'healthy');
+
+            // Without the lake's weeks and months nothing shows the listing, and the days are stored.
+            await store('DVX', traded);
+            await walk('DVX');
+            assert.equal((await start('DVX')).untraded, 185);
+            // A stock listed before SIP's first session, without a trade until DV's first day.
+            await store('DVY', [
+              ...toStored([['2019-05-01', 30, 31, 29, 30.5, 1_000]], 'yahoo'),
+              ...traded,
+            ]);
+            await storePeriods('DVY');
+            await walk('DVY');
+            assert.equal((await start('DVY')).untraded, 185);
+          });
+
+          // Alpaca's whole history lacks a day, or all of them: none is stored, and the walk stays until
+          // an answer holds the days it judges.
+          for (const [symbol, keep] of [
+            ['DVD', (_row, at) => at !== 4],
+            ['DVE', () => false],
+            ['DVS', (_row, at) => at >= 185],
+          ] as [string, (row: DayRow, at: number) => boolean][]) {
+            let isBroken = true;
+            const changeSip = (rows: DayRow[], isWhole: boolean) =>
+              isWhole && isBroken ? rows.filter(keep) : rows;
+            await withListing({ sip, yahoo: { raw: DV_YAHOO_CUT }, changeSip }, async () => {
+              await store(symbol, traded);
+              await storePeriods(symbol);
+              for (let step = 0; step < 2; step += 1) {
+                assert.equal((await walk(symbol)).status, 'unresolved');
+                assert.equal((await page(symbol)).candles[0]!.time, listing);
+                assert.deepEqual(await start(symbol), listed);
+              }
+              isBroken = false;
+              assert.equal((await walk(symbol)).status, 'healthy');
+              assert.deepEqual(await start(symbol), listed);
+            });
+          }
+          // A trade in the walk's own answer is stored, though the whole history has none that day.
+          const trade: DayRow = [DV_UNTRADED[4]![0], 35.1, 40, 30, 36.9, 200];
+          const changeSip = (rows: DayRow[], isWhole: boolean) =>
+            isWhole ? rows : rows.map((row) => (row[0] === trade[0] ? trade : row));
+          await withListing({ sip, yahoo: { raw: DV_YAHOO_CUT }, changeSip }, async () => {
+            await store('DVT', traded);
+            await storePeriods('DVT');
+            assert.equal((await walk('DVT')).status, 'unresolved');
+            assert.deepEqual(await start('DVT'), {
+              first: openOf(trade[0]),
+              untraded: 0,
+              oldest: listing,
+            });
+          });
+
+          // A new stock both providers date: a chart's first request, and the backfill.
+          const scenario = { sip, yahoo: { days: DV_TRADED, firstTrade: DV_LISTING } };
+          await withListing(scenario, async () => {
+            assert.equal((await page('DVN')).candles[0]!.time, listing);
+            assert.equal((await start('DVN')).untraded, 0);
+            await backfillSeries(
+              db as pg.Pool,
+              {
+                venue: 'stocks',
+                symbols: ['DVB'],
+                intervals: ['1d'],
+                from: Date.parse('2020-04-03T00:00:00Z'),
+                to: Date.parse('2022-03-16T00:00:00Z'),
+                sleepMs: 0,
+                maxWindows: 3,
+                tailOnly: false,
+              },
+              'DVB',
+              '1d',
+            );
+            assert.deepEqual(await start('DVB'), listed);
+          });
+
+          // Yahoo is down: the days are not stored, and the walk asks again.
+          const isYahoo = (url: URL): boolean => url.hostname === 'query2.finance.yahoo.com';
+          await withListing({ ...scenario, refuse: isYahoo }, async () => {
+            const waiting = await walk('DVW');
+            assert.equal(waiting.status, 'unresolved');
+            assert.equal((await start('DVW')).untraded, 0);
           });
         },
       );
