@@ -25200,7 +25200,7 @@ cause. Local work only, a pull request for the owner, no merge or deploy.
 - [ ] Merge and deploy (the owner), then read LAB's `candle_audit` line.
 
 ## Review
-- **Tests.** data-quality 236 of 236 on Postgres 17, market-data 700 passed and 11 skipped (they need other databases).
+- **Tests.** data-quality 237 of 237 on Postgres 17, market-data 701 passed and 11 skipped (they need other databases).
 - **Rehearsal.** LAB's whole series from Yahoo, the stored rows divided by 35: the third daily step moved 428 days, the
   first weekly one 89 weeks. The chart's step from 3.71 to 133 on 2022-04-06 is gone on `1D` and `1W`.
 - **The owner's review (2026-12-26) found a wrong write.** Yahoo's row was proven in a second answer by its date alone, and
