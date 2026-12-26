@@ -199,6 +199,14 @@ const installMarketMocks = async (
     Object.assign(window, { EventSource: MockTransport, WebSocket: MockTransport });
   });
   await page.route('**/rest/v1/chart_layouts**', (route) => route.fulfill({ json: [] }));
+  // The alerts store reads both tables on load; with no Supabase behind the proxy they answer 500.
+  // Only reads are mocked: this account has no alerts, so a write would be a fault and still fails.
+  await page.route(
+    (url) =>
+      url.pathname === '/rest/v1/chart_alerts' || url.pathname === '/rest/v1/chart_alert_events',
+    (route) =>
+      route.request().method() === 'GET' ? route.fulfill({ json: [] }) : route.fallback(),
+  );
   await page.route('**/api/**', async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === '/api/stocks') {
