@@ -107,7 +107,7 @@ at 15 minutes. This schema test does not establish production audit progress.
 - A New York listing gets no `1d` row keyed on a Saturday or Sunday: a future's Sunday-evening session (Monday's, reopened at 18:00 New York) is neither stored at Sunday 04:00Z nor rebuilt there from minutes, while a Sunday-trading exchange keeps its Sunday bars (2222.SR). Fixtures: the weekend cases in `services/market-data/tests/stocks-upstream.test.mts`, including DX-Y.NYB 2026-09-20 replayed from Yahoo's own payloads, and `repair-weekend-daily-candles.test.mts`. After `repair-weekend-daily --apply`, `/api/stocks?symbol=GC%3DF&interval=1d` has no `1790481600000` (2026-09-27T04:00Z) and a rerun reports `planned=0`; a Sunday row that reappears after deploy means another writer.
 - A settled US stock week or month since 2020-07-27 is rebuilt from its SIP daily bars and stored as `alpaca_sip`, which replaces the stored Yahoo bar and refuses a later Yahoo row for that period (`rejected: 1`); a thin symbol's Yahoo week keyed at its last trade moves to the New York midnight key. After deploy, the sweep's `period_extreme_mismatch` and `period_close_mismatch` issues for SIP-era periods close as the audit's history mode re-walks each 1w/1M series. The ones that stay are July 2020 (AMC's month straddles the Yahoo/SIP basis step) and periods holding a session the SIP check disputes (the NYSE 2023-01-24 busted opens of T, VZ, LLY, MCD, WMT): those keep Yahoo's bar on purpose because their 1D row is the wrong one, but only while Yahoo is on SIP's price basis in that period. When one session's Yahoo and SIP closes, or the bar's close and the last SIP close, differ by more than 1% and a cent, the disputed period is rebuilt from SIP: DHY's week of 2026-04-27 (Yahoo 1.76 beside rebased 17.6 dailies, a refuted 04-30 low) and IMMP's week of 2026-09-14 (6.8 then 0.33 on Yahoo) move onto SIP's days on their next 1w fetch, and a refetch of a same-basis disputed week (LLY, WMT 2023-01-24) still returns Yahoo's bar (`settled-period-rebuild.test.mts`). So does a thin name's week with an untraded session whose Yahoo flat row the 1D keeps; a sub-dollar name's cent-rounding disputes (MSN 2025-07-15) do not block its rebuild. A slow SIP leg (it gets what is left of the caller's budget) or a failed one returns Yahoo's rows marked degraded and never loses the forming bar; the 1d request ends at 15:00 UTC on the period's last date, so periods are rebuilt from New York midnight on, not only after 06:45 UTC.
 - A forming 1w/1M period accepts a provider's restated open and keeps the richer snapshot, so the stored bar's close tracks the quote instead of latching until the period rolls over. A partition that has seen less of the period cannot narrow the stored high, low or volume, except for a stock's bar past what the partition and the lake's days hold (the next item); an inflated stored volume cannot pin the close; a poorer snapshot that merges back to the stored bar is not a write (no revision bump); the auditor verifies a stored forming bar that already contains the provider's high, low and volume instead of reporting it unresolved; a live-quote-keyed row on its own is still refused; and a settled period can still be corrected downward. These are keyed to the current calendar week at run time — a fixed date leaves the forming branch untested for every week but one, which is how the rejection defect shipped.
-- A closed week counts its last day once (`services/market-data/tests/repeated-quote-volume.test.mts`, Yahoo's answers of 2026-12-26). SPY is 154,793,600 and AAPL 108,991,400, Yahoo's own week volume, and the prices equal the plain merge. An open session, a week row without the last day, a missing or empty day, a failed `1d` request, thin stocks with another quote volume (RTON, BFCH) and the 0.000001 quotes (IPCIQ, GHGH, GSNC, NSPDF) stay as the plain merge. In the chart: outside the session, `1W`, the `Vol` legend row reads the week's volume. A week stored doubled before keeps it until it settles, so start from an empty store.
+- A closed week counts its last day once (`services/market-data/tests/repeated-quote-volume.test.mts`, Yahoo's answers of 2026-12-26). SPY is 154,793,600 and AAPL 108,991,400, Yahoo's own week volume, and the prices equal the plain merge. An open session, a week row without the last day, a missing or empty day (also Wednesday's, when equal volumes make the sums agree), a holiday before the last day, a failed `1d` request, thin stocks with another quote volume (RTON, BFCH) and the 0.000001 quotes (IPCIQ, GHGH, GSNC, NSPDF) stay as the plain merge. In the chart: outside the session, `1W`, the `Vol` legend row reads the week's volume. A week stored doubled before keeps it until it settles, so start from an empty store.
 - A split inside the running week or month (`candle-audit-postgres.test.mts`, FLD and GLTR). A stored bar that reaches over 9% past both the answer and the lake's days is cut back to them, also when its open and close are still on the old price; the audit of a stock nobody opens repairs it and reads `healthy` with `changed: 1`. What the days bear out survives an answer that holds Monday alone, and a session neither holds comes back with the next answer that does. The days add no price of their own: days still on the old price change nothing, and one without a trade bears nothing out (SBDS, where Alpaca repeats the last exchange price). An answer that changes nothing is not written. The days in these tests hang on the current week, like the merge's. A monthly answer loses a last quote over a week old if the month has another row (`stocks-upstream.test.mts`, FOTB), unless the month is impossible with it: then it is rebuilt from the lake's days (`forming-period-rejected.test.mts`, NXTC). Production, after deploy: the December candle of FLD, VIVS, OPTT, GLTR and SITM fits its days on open, high, low and close once its chart is opened, and without a chart after the next tail audit. NXTC's still opens near 20.8 and not 7.06, and SBDS's reaches up to 1.975 and not 3.61. Compare all four prices: closing prices alone hid this fault.
 - Days only Yahoo has, beside SIP's (`sip-basis.test.mts`, `sip-basis-fetch.test.mts`, `candle-audit.test.mts`, `candle-audit-postgres.test.mts`): the audit of a settled window follows a split on the ones the lake stores and adds none, and leaves stored SIP rows and invalid Yahoo rows alone. A split of 2:1 or more that Yahoo invents, or applies to some days only, moves none of them, whether or not a real one follows it on Yahoo's list. Production, after deploy: FLD's days from 2022-06-30 to 2024-08-01 and GPUS's from 2022-06-30 to 2022-12-30 match Yahoo's after a chart of each was opened.
 - A forming week keyed at its first session open (the daily rebuild when Yahoo's response has no anchor) yields to Yahoo's earlier anchor-keyed row. A zero-volume Yahoo restatement of a US stock's 1m/5m row keeps the stored volume while its prices update; SIP still replaces the whole row, and daily bars and other venues keep the provider's latest volume. The auditor accepts that stored Yahoo volume (healthy, no candle_gap issue) and still reports a stored SIP row that disagrees.
@@ -549,10 +549,57 @@ Short days: the day after Thanksgiving, and July 3 and December 24 when they fal
   1798135200000` (2026-12-24 13:00 New York) reads 0. The script's dry run also counts the `4h` to `12h`
   bars. Look on the evening after the short day, not on the same one: of the 456 bars of 2026-11-27 the first was
   stored 3.4 hours after the close, 60% within 26 hours, 92% within 48. For the indices of the rule count `1h`
-  with `venue = 'indices'` and `symbol in ('^GSPC', '^DJI', ...)`: 0. Not for the whole venue: `^VIX` has a real bar
-  at 13:00.
+  with `venue = 'indices'` and `symbol in ('^GSPC', '^DJI', ...)`: 0. Not for the whole venue: `^VIX`'s old bars have
+  one at 13:00 (next section).
   - Measured 2026-12-25, 18:00Z, for 2026-12-24: 0 in every interval, while 59 to 120 stocks per interval from `1m`
     to `1h` had the last regular bar. The dry run found nothing.
+
+## Overlapping index hours
+
+Yahoo's 60m rows of `^VIX`, the Treasury yields and ten more indices also hold the last 20 to 50 minutes before their key.
+The lake makes their `1h` to `12h` bars of 5m rows (`OVERLAPPING_HOUR_OPEN_CLOCKS`, `services/market-data/src/upstream/stocks.ts`).
+
+- **Run:** `rtk proxy node --experimental-strip-types --test services/market-data/tests/overlapping-hours.test.mts services/data-quality/tests/candle-audit.test.mts`
+  and `rtk proxy bash scripts/tests/runbook-apply-gate.test.sh`. `tests/fixtures/yahoo-overlapping-hours-2026-12-24.json`
+  holds Yahoo's charts of a full and a short day: 5m rows, and the 15m, 30m and 60m rows as witnesses. Also covered: a
+  summer morning, a window whose last row is the quote of a later day, the start of the 60 days inside an hour, a
+  window from before them (empty, and Yahoo is not asked), and the history walk, which must be one window.
+- **Times.** `^VIX` on `1h`: 03:15 to 09:15, then 09:30 to 15:30 New York, on a short day to 12:30. `^TNX`: 08:20 to 14:20.
+  Each bar opens within a print of where the one before closed. In the old bars it does not: 2026-12-23 11:00 opens at
+  16.99 after a close of 16.84.
+- **A new symbol for the list:** fetch its 60m and 5m charts of 20 days. Each 60m row must equal the twelve 5m rows from
+  its key on. Rows that equal them only together with the 20, 30 or 50 minutes before are the defect.
+- **Local end to end.** Two lakes on two databases, the build before and this one, both seeded with what the build before
+  makes of Yahoo's two years. Take ports of your own: another session's requests went to a lake on 18097 on 2026-12-26.
+  1. Read `^VIX` `1h` on the new one: old and new bars stand side by side at the end. That is the state between deploy
+     and script.
+  2. Give `data_quality_jobs` a history and a tail job per series, as the release before leaves them (`retentionStart` 730
+     days back, due in days). Start the audit worker with `DATA_QUALITY_QUOTE_AUDIT_ENABLED=0`, so that it asks no
+     production address, and let another client poll `^VIX` `1h` all the time.
+  3. Run `docs/runbooks/2026-12-26-overlapping-index-hours.sql` in its two runs, the second when no walk waits. Compare
+     the table with an export from before: nothing older than the first changed bar differs, `^GSPC` neither, every bar
+     since equals its 5m rows, no gap is longer than a long weekend, and the undo gives back every moved bar. A third run
+     finds nothing.
+  4. Run the audits of the 20 series, tail and history: all `healthy`, nothing written. With the build before, they put
+     old bars back: both services have to run the release first.
+  5. Do the runbook's step 4 through the app. Then `/api/stocks` must serve no old bar with `limit=1000` and without
+     `confirm`. After a read that said `deferred` it served all 577 as confirmed.
+  - Measured 2026-12-26: 20 walks in 18 s, 614 bars moved, 2,830 new ones checked, none wrong, 40 of 40 audits healthy.
+    With production's own bars and jobs of the 20 series: 27 s, 610 bars, none of 2,862 wrong.
+  - Rehearse on an export of production, not only on bars you made yourself. Production had `^VIX` bars at half past that
+    no seeded lake had. The script would have moved 173 bars before the new ones were stored, and seven on the day before
+    the walk's window, where no new ones come. Ask for every bar that left whether a right one took its place.
+  - An hour without 5m rows: blank 09:30 to 10:25 in the fixture's `^VIX 5m`, store old bars at 09:30 and 10:00 and run the
+    walk. It is `repaired` and complete with 24 bars, 25 are stored at the new times, and the script lists `^VIX` as held.
+  - The first version of the script took the 60 days out and left it to the next read to fill them. With a client polling,
+    a read that was under way put the newest bars back after the commit, the next one started there, and 58 days were
+    missing while it said `fresh`. A repair that takes bars out must not count on a read to bring them back.
+- **Chart.** Signed in, `/?symbol=INDEX:%5EVIX` and `/?symbol=BOND:%5ETNX` on `1h`, `INDEX:%5EVIX` also on `4h`: hover the
+  last bars and compare the legend with TradingView (`TVC:VIX`, `TVC:TNX`) by hand. 2026-12-23 10:30: 16.99, 16.99, 16.41,
+  16.41 here and a cent lower in the first two there. Before, the bar of 11:00 had a low of 16.30.
+- **Production, after the script** (read-only): its dry run finds nothing, and `/api/stocks?symbol=%5EVIX&interval=1h&limit=300`
+  has no bar on the full hour. On the first trading day after the deploy look at the running hour of `^VIX` and `^TNX`: that
+  has not been seen, because the fix was made on a weekend.
 
 ## `4h` bars at the close of a full summer day
 

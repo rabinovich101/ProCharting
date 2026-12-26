@@ -286,12 +286,80 @@ test('beside the SIP rebuild of the settled week, also when the proof hangs', as
   }
 });
 
-test('a missing Wednesday cannot prove Thursday was counted', async () => {
+/** Four days of 100 shares. The week row ends on Wednesday (300) or on Thursday (400). */
+const equalDays = (weekVolume: number): Answers => {
   const answers = answersOf('SPY');
   rowsOf(answers['1d']).volume.fill(100);
-  rowsOf(answers['1wk']).volume[WEEK_ROW] = 300;
+  rowsOf(answers['1wk']).volume[WEEK_ROW] = weekVolume;
   rowsOf(answers['1wk']).volume[QUOTE_ROW] = 100;
-  for (const column of Object.values(rowsOf(answers['1d']))) column[column.length - 2] = null;
-  const { week } = await fetchWeek(freshName(), answers);
-  assert.equal(week.volume, 400);
+  return answers;
+};
+
+/** The ways Yahoo's daily answer can lack the day at an index. */
+const LOST_DAY: Record<string, (daily: Payload, index: number) => void> = {
+  'a null row': (daily, index) => {
+    for (const column of Object.values(rowsOf(daily))) column[index] = null;
+  },
+  'a null volume': (daily, index) => (rowsOf(daily).volume[index] = null),
+  'a zero volume': (daily, index) => (rowsOf(daily).volume[index] = 0),
+  'no row at all': (daily, index) => {
+    daily.chart.result[0].timestamp.splice(index, 1);
+    for (const column of Object.values(rowsOf(daily))) column.splice(index, 1);
+  },
+};
+const MONDAY = 5;
+
+test('a day that is missing cannot prove that the last one was counted', async () => {
+  // Without any one of them the days are 300 shares too, as many as the week that ends on Wednesday.
+  for (const [how, lose] of Object.entries(LOST_DAY)) {
+    for (const index of [MONDAY, MONDAY + 1, MONDAY + 2, MONDAY + 3]) {
+      const answers = equalDays(300);
+      lose(answers['1d'], index);
+      const { week } = await fetchWeek(freshName(), answers);
+      assert.equal(week.volume, 400, `${how}, day ${index - MONDAY}`);
+    }
+  }
+});
+
+test('a twin of one day cannot stand in for a missing one', async () => {
+  const answers = equalDays(400);
+  const { timestamp } = answers['1d'].chart.result[0];
+  timestamp[MONDAY + 2] = timestamp[MONDAY + 1] + 60;
+  assert.equal((await fetchWeek(freshName(), answers)).week.volume, 500);
+});
+
+test('an equal-volume week is still told apart when every day is there', async () => {
+  assert.equal((await fetchWeek(freshName(), equalDays(300))).week.volume, 400);
+  assert.equal((await fetchWeek(freshName(), equalDays(400))).week.volume, 400);
+});
+
+test('a missing day is not remembered as a proof once the day arrives', async () => {
+  for (const [how, lose] of Object.entries(LOST_DAY)) {
+    for (const [weekVolume, unproven] of [
+      [300, 400],
+      [400, 500],
+    ]) {
+      const name = freshName();
+      const incomplete = equalDays(weekVolume);
+      lose(incomplete['1d'], MONDAY + 2);
+      const complete = equalDays(weekVolume);
+      const poll = async (answers: Answers, after: number) => {
+        const { week, requests } = await fetchWeek(name, answers, NOW + after);
+        return [week.volume, requests.length];
+      };
+      assert.deepEqual(await poll(incomplete, 0), [unproven, 2], how);
+      assert.deepEqual(await poll(complete, 599_000), [unproven, 1], how);
+      // The week that lacks Thursday keeps the live row, the one that holds it counts it once.
+      assert.deepEqual(await poll(complete, 600_000), [400, 2], how);
+      assert.deepEqual(await poll(incomplete, 1_200_000), [400, weekVolume === 400 ? 1 : 2], how);
+    }
+  }
+});
+
+test('a holiday before the last day looks like a missing one, so the week stays', async () => {
+  const answers = answersOf('SPY');
+  const mondayVolume = rowsOf(answers['1d']).volume[MONDAY]!;
+  LOST_DAY['no row at all'](answers['1d'], MONDAY);
+  rowsOf(answers['1wk']).volume[WEEK_ROW]! -= mondayVolume;
+  await assertUntouched('SPY', answers);
 });

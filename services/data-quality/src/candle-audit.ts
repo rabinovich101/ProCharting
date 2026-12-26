@@ -412,7 +412,7 @@ export const planCandleAuditWindow = (job: CandleAuditJob, now: number): CandleA
     requestedBy,
     tradingHours,
   );
-  const yahooStart = clampYahooHistoryStart(job.interval, 1, requestedBy, tradingHours);
+  const yahooStart = clampYahooHistoryStart(job.symbol, job.interval, 1, requestedBy, tradingHours);
   const span = auditWindowSpanMs(job);
   const cursor = job.mode === 'history' ? job.cursor : null;
   const end = cursor !== null && cursor >= retentionStart ? Math.min(cursor, now) : now;
