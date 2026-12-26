@@ -612,6 +612,22 @@ The lake makes their `1h` to `12h` bars of 5m rows (`OVERLAPPING_HOUR_OPEN_CLOCK
   has no bar on the full hour. On the first trading day after the deploy look at the running hour of `^VIX` and `^TNX`: that
   has not been seen, because the fix was made on a weekend.
 
+## Days from before a listing
+
+- **Rule:** `services/market-data/tests/pre-listing.test.mts`. DV's 185 days are left out where Yahoo dates the
+  listing or the lake does; they stay for an older listing, a reused ticker, a session Yahoo lists, a flat day
+  with volume, an untraded run after a trade, and providers that name different days. Without Yahoo's
+  answer they wait and the result is degraded.
+- **Alpaca's two answers differ:** the stub's `changeSip` changes the window or the whole history alone. One day
+  missing, an empty reply, the untraded days missing: none is stored, the result is degraded, and the next request reads
+  the history again. A trade in the window alone is stored.
+- **Writers:** the subtest "days from before a listing do not enter the lake, through no writer" in
+  `candle-audit-postgres.test.mts`: audit, chart request and backfill on Postgres.
+- **Scripts:** `bash scripts/tests/runbook-apply-gate.test.sh`: dry run, `apply=1` alone commits, undo, other states refused.
+- **Chart:** a local lake seeded with `tests/fixtures/dv-pre-listing-2026-12-26.json` and started with a `node --import`
+  preload that keeps `withListing` of `tests/pre-listing-stub.mts` open. `/?symbol=STOCK:DV` on `1D`, zoomed out, has to
+  begin at O 35.00 H 38.28 L 33.04 C 36.00. The build before shows a flat line at 36.90 left of it.
+
 ## `4h` bars at the close of a full summer day
 
 Before `omitYahooIntradayLiveQuote` was fixed on 2026-09-25, Yahoo's quote at the close was stored as a `4h` bar

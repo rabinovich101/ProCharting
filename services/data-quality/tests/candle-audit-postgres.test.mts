@@ -43,6 +43,7 @@ import {
   wasWindowFetchedRecently,
   type Db,
 } from '../../market-data/src/db.ts';
+import { backfillSeries } from '../../market-data/src/backfill.ts';
 import { getLakeCandles } from '../../market-data/src/gapfill.ts';
 import type { Interval } from '../../market-data/src/intervals.ts';
 import {
@@ -63,6 +64,15 @@ import {
   withProviders,
   type SessionRow,
 } from '../../market-data/tests/intraday-providers-stub.mts';
+import {
+  DV_LISTING,
+  DV_TRADED,
+  DV_UNTRADED,
+  DV_YAHOO_CUT,
+  toStored,
+  withListing,
+  type DayRow,
+} from '../../market-data/tests/pre-listing-stub.mts';
 
 pg.types.setTypeParser(20, (value) => Number(value));
 const databaseUrl = process.env.DATA_QUALITY_CANDLE_TEST_DATABASE_URL;
@@ -4153,6 +4163,173 @@ test(
             assert.deepEqual(await settle('DAYS'), ['5m repaired']);
             assert.deepEqual(await findOffLevelSeries(db, 'DAYS'), []);
             assert.deepEqual((await sessionCloses('DAYS', '5m')).slice(0, 2), right.slice(0, 2));
+          });
+        },
+      );
+      await context.test(
+        "days from before a listing do not enter the lake, through no writer",
+        async () => {
+          await reset();
+          const now = Date.parse('2026-12-26T12:00:00Z');
+          const listing = openOf(DV_LISTING);
+          const untraded = toStored(DV_UNTRADED, 'alpaca_sip');
+          const traded = toStored(DV_TRADED, 'alpaca_sip');
+          const sip = [...DV_UNTRADED, ...DV_TRADED];
+          const period = (time: string, open: number): SourcedCandle => ({
+            ...{ time: Date.parse(time), open, high: 38.28, low: 31.43, close: 35.21 },
+            ...{ volume: 14_214_829, sourceProvider: 'alpaca_sip' },
+          });
+          const store = async (symbol: string, days: readonly SourcedCandle[]) => {
+            await upsertCandlesDetailed(db, 'stocks', symbol, '1d', days);
+            const [from, to] = [days[0]!.time, days.at(-1)!.time];
+            await updateIngestionState(db, 'stocks', symbol, '1d', from, to, from, to, 86_400_000);
+          };
+          const storePeriods = async (symbol: string) => {
+            await upsertCandlesDetailed(db, 'stocks', symbol, '1w', [
+              period('2021-04-19T04:00:00Z', 35),
+            ]);
+            await upsertCandlesDetailed(db, 'stocks', symbol, '1M', [
+              period('2021-04-01T04:00:00Z', 36.9),
+            ]);
+          };
+          const start = async (symbol: string) =>
+            (
+              await db.query(
+                `select min(candle.time) as first, count(*) filter (where volume = 0)::int as untraded,
+                        min(state.oldest_time) as oldest
+                   from public.market_candles as candle
+                   left join public.market_ingestion_state as state using (venue, symbol, interval)
+                  where candle.symbol = $1 and candle.interval = '1d'`,
+                [symbol],
+              )
+            ).rows[0];
+          const listed = { first: listing, untraded: 0, oldest: listing };
+          const walk = (symbol: string, cursor = Date.parse('2022-03-16T00:00:00Z')) =>
+            auditCandleSeries(
+              db,
+              { venue: 'stocks', symbol, interval: '1d', mode: 'history', cursor },
+              { now, timeoutMs: 5_000 },
+            );
+          const page = (symbol: string) =>
+            getLakeCandles(db, {
+              ...{ venue: 'stocks', symbol, interval: '1d', limit: 300 },
+              end: openOf('2021-04-26'),
+            });
+
+          // DV as production held it on the morning of 2026-12-26, Yahoo's history cut.
+          await withListing({ sip, yahoo: { raw: DV_YAHOO_CUT } }, async () => {
+            await store('DV', traded);
+            await storePeriods('DV');
+            const audited = await walk('DV');
+            assert.equal(audited.status, 'healthy');
+            assert.equal(audited.details.preListingDays, 185);
+            assert.deepEqual(await start('DV'), listed);
+            assert.equal((await page('DV')).candles[0]!.time, listing);
+            assert.deepEqual(await start('DV'), listed);
+
+            // Those already stored stay: a repair script takes them out, and they do not come back.
+            await upsertCandlesDetailed(db, 'stocks', 'DV', '1d', untraded);
+            assert.equal((await walk('DV')).status, 'healthy');
+            assert.equal((await start('DV')).untraded, 185);
+            await db.query(
+              "delete from public.market_candles where symbol = 'DV' and interval = '1d' and volume = 0",
+            );
+            assert.equal((await walk('DV')).details.preListingDays, 185);
+            await page('DV');
+            assert.deepEqual(await start('DV'), listed);
+
+            // A window that holds nothing but such days, still stored: the walk steps past it, and the
+            // empty window below it settles the series again.
+            await store('DVF', untraded);
+            await upsertCandlesDetailed(db, 'stocks', 'DVF', '1d', traded);
+            await storePeriods('DVF');
+            const passed = await walk('DVF', openOf('2021-04-20') + HOUR);
+            assert.equal(passed.status, 'unavailable');
+            assert.equal(passed.details.reason, 'provider-empty-for-stored-history');
+            assert.ok(passed.nextCursor !== null && passed.nextCursor < openOf('2020-07-27'));
+            assert.equal((await walk('DVF', passed.nextCursor)).status, 'healthy');
+
+            // Without the lake's weeks and months nothing shows the listing, and the days are stored.
+            await store('DVX', traded);
+            await walk('DVX');
+            assert.equal((await start('DVX')).untraded, 185);
+            // A stock listed before SIP's first session, without a trade until DV's first day.
+            await store('DVY', [
+              ...toStored([['2019-05-01', 30, 31, 29, 30.5, 1_000]], 'yahoo'),
+              ...traded,
+            ]);
+            await storePeriods('DVY');
+            await walk('DVY');
+            assert.equal((await start('DVY')).untraded, 185);
+          });
+
+          // Alpaca's whole history lacks a day, or all of them: none is stored, and the walk stays until
+          // an answer holds the days it judges.
+          for (const [symbol, keep] of [
+            ['DVD', (_row, at) => at !== 4],
+            ['DVE', () => false],
+            ['DVS', (_row, at) => at >= 185],
+          ] as [string, (row: DayRow, at: number) => boolean][]) {
+            let isBroken = true;
+            const changeSip = (rows: DayRow[], isWhole: boolean) =>
+              isWhole && isBroken ? rows.filter(keep) : rows;
+            await withListing({ sip, yahoo: { raw: DV_YAHOO_CUT }, changeSip }, async () => {
+              await store(symbol, traded);
+              await storePeriods(symbol);
+              for (let step = 0; step < 2; step += 1) {
+                assert.equal((await walk(symbol)).status, 'unresolved');
+                assert.equal((await page(symbol)).candles[0]!.time, listing);
+                assert.deepEqual(await start(symbol), listed);
+              }
+              isBroken = false;
+              assert.equal((await walk(symbol)).status, 'healthy');
+              assert.deepEqual(await start(symbol), listed);
+            });
+          }
+          // A trade in the walk's own answer is stored, though the whole history has none that day.
+          const trade: DayRow = [DV_UNTRADED[4]![0], 35.1, 40, 30, 36.9, 200];
+          const changeSip = (rows: DayRow[], isWhole: boolean) =>
+            isWhole ? rows : rows.map((row) => (row[0] === trade[0] ? trade : row));
+          await withListing({ sip, yahoo: { raw: DV_YAHOO_CUT }, changeSip }, async () => {
+            await store('DVT', traded);
+            await storePeriods('DVT');
+            assert.equal((await walk('DVT')).status, 'unresolved');
+            assert.deepEqual(await start('DVT'), {
+              first: openOf(trade[0]),
+              untraded: 0,
+              oldest: listing,
+            });
+          });
+
+          // A new stock both providers date: a chart's first request, and the backfill.
+          const scenario = { sip, yahoo: { days: DV_TRADED, firstTrade: DV_LISTING } };
+          await withListing(scenario, async () => {
+            assert.equal((await page('DVN')).candles[0]!.time, listing);
+            assert.equal((await start('DVN')).untraded, 0);
+            await backfillSeries(
+              db as pg.Pool,
+              {
+                venue: 'stocks',
+                symbols: ['DVB'],
+                intervals: ['1d'],
+                from: Date.parse('2020-04-03T00:00:00Z'),
+                to: Date.parse('2022-03-16T00:00:00Z'),
+                sleepMs: 0,
+                maxWindows: 3,
+                tailOnly: false,
+              },
+              'DVB',
+              '1d',
+            );
+            assert.deepEqual(await start('DVB'), listed);
+          });
+
+          // Yahoo is down: the days are not stored, and the walk asks again.
+          const isYahoo = (url: URL): boolean => url.hostname === 'query2.finance.yahoo.com';
+          await withListing({ ...scenario, refuse: isYahoo }, async () => {
+            const waiting = await walk('DVW');
+            assert.equal(waiting.status, 'unresolved');
+            assert.equal((await start('DVW')).untraded, 0);
           });
         },
       );
