@@ -25210,9 +25210,10 @@ on, the old bars end and the new ones begin.
 - [ ] After the deploy: the script on production and the reads after it (`docs/runbooks/data-quality.md`, "Overlapping index hours").
 - [ ] The first trading day after it: the running hour of `^VIX` and `^TNX`.
 - [ ] `30m` bars of `^VIX`'s night session: Yahoo keys them 03:00 and 03:30, TradingView 03:15 and 03:45.
-- [ ] If the older bars should be right as well: Yahoo still gives `^VIX`'s day hours exactly, one request per bar, two years back.
-  A 60m request that ends at half past returns the hour up to there as its last row. It reaches neither the last hour of a
-  day nor TradingView's night hours.
+- [ ] If the older bars should be right as well: Yahoo still gives most of `^VIX`'s day hours, one request per bar, two years back.
+  A 60m request that ends at half past returns the hour up to there as its last row (18 hours of three recent days equal
+  the 30m rows, three of 2025-06-17 TradingView's bars within a cent). It reaches neither the last hour of a day nor
+  TradingView's night hours.
 
 ## Review
 - **Code.** One list with the times the hours count from, one function that names the rows a series is built from, and one that

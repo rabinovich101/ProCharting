@@ -628,7 +628,13 @@ Releases up to #853 stored `1h` to `12h` bars of `^VIX` and the Treasury yields 
 before their key ([rule](../architecture/market-data-lake.md#overlapping-index-hours)). Under the release after it a `1h`
 chart of `^VIX` shows old and new bars side by side until this has been done once:
 
-1. Check that market-data and data-quality run that release. Under an older one the old bars come back.
+1. Check that market-data and data-quality run that release: the images carry its commit. Under an older one the old bars
+   come back.
+
+   ```bash
+   ssh procharts 'docker ps --format "{{.Image}}" | grep -E "procharting-(market-data|data-quality):"'
+   ```
+
 2. Dry run, then apply `2026-12-26-overlapping-index-hours.sql`; its header has both commands. It moves about 2,900 bars
    of 20 series to the quarantine table. Until step 3 those series end 60 days ago.
 3. Read every series until the lake has asked Yahoo for it. That stores the last 60 days anew and renews the app's own

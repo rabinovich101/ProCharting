@@ -684,8 +684,8 @@ Some indices have 60m rows at Yahoo that also hold the last prices before their 
 they were. `OVERLAPPING_HOUR_OPEN_CLOCKS` (`services/market-data/src/upstream/stocks.ts`) lists these indices with the
 times their hours count from.
 
-- **Rule.** Their `1h` to `12h` bars are made of Yahoo's 5m rows. An hour counts from the last of the day's opens
-  before it, and the next open cuts it off: `^VIX` has 03:15 to 09:15 for the night session and 09:30 to 15:30 for the
+- **Rule.** Their `1h` to `12h` bars are made of Yahoo's 5m rows. The hours count from the day's opens, and the next open
+  cuts an hour off: `^VIX` has 03:15 to 09:15 for the night session and 09:30 to 15:30 for the
   day, the yields 08:20 to 14:20, the others 09:30 to 15:30. On a short day `^VIX` ends at 13:15, inside the hour of
   12:30. These are TradingView's times. `4h` to `12h` keep their UTC keys, and only their content changes.
 - **Which.** `^VIX`, `^TNX`, `^TYX`, `^FVX`, `^IRX` and `^OMXC25`, which the app offers, and Cboe's volatility indices
@@ -721,8 +721,9 @@ times their hours count from.
     where the old bars end and the new ones begin, and before it `^VIX`'s hours are keyed on the full hour. No fetch
     writes there.
   - *What Yahoo still has of them.* A 60m request that ends at half past returns the hour up to there as its last row,
-    also for days two years back (18 of 18 compared with 30m rows). That is one request per bar, and it reaches neither
-    the last hour of a day nor TradingView's night hours. Not built.
+    also for old days. 18 such hours of three recent days equal its 30m rows, and three of 2025-06-17 TradingView's bars
+    within a cent. That is one request per bar, and it reaches neither the last hour of a day nor TradingView's night
+    hours. Not built.
 - **Not as on TradingView.** `30m` bars of `^VIX`'s night session are keyed 03:00 and 03:30, as Yahoo has them;
   TradingView's 03:15 and 03:45. On 2026-11-26, a holiday with the night session alone, Yahoo has bars and TradingView
   none (14 such days in two years).
