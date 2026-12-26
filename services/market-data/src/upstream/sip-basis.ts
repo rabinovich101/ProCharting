@@ -94,7 +94,7 @@ const medianOffset = (sessions: readonly SharedSession[]): number =>
  * (0.20 for OBAI). The prices of another company under the same ticker drift (SW before 2024-07-08
  * and SAFE before 2023-03-31, where Yahoo has them).
  */
-const isOneFactorApart = (sessions: readonly SharedSession[]): boolean => {
+export const isOneFactorApart = (sessions: readonly SharedSession[]): boolean => {
   const factor = Math.exp(medianOffset(sessions));
   const prices = [...new Set(sessions.map(({ yahooClose }) => yahooClose))].sort(
     (left, right) => left - right,
