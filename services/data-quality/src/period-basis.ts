@@ -35,12 +35,12 @@ export interface LeftBehindPeriods {
 
 /** Where a stock's days come from, oldest first. */
 export interface DaySources {
+  /** The opens of the exchange's sessions in a range; null when the calendar did not answer. */
+  fetchSessions(start: number, end: number): Promise<readonly number[] | null>;
   /** The lake's, from `start` on. */
   read(start: number): Promise<SourcedCandle[]>;
   /** What the providers serve today from one time to another; null when they did not answer. */
   fetch(start: number, end: number): Promise<SourcedCandle[] | null>;
-  /** The opens of the exchange's sessions in a range; null when the calendar did not answer. */
-  fetchSessions(start: number, end: number): Promise<readonly number[] | null>;
 }
 
 /** How far an open or close may move by rounding: less than any split or spin-off moves it. */
