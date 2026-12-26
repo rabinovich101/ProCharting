@@ -1253,7 +1253,8 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
     - The stored volume is not that of the period's last days alone: such a bar was made without the first
       ones, which can be from before the listing or another issuer's.
 
-    A bar whose open or close was itself short stays. The calendar costs one more request, for a window
+    A bar whose open or close was itself short stays. That can be the week of a short Monday: three of the
+    five sessions are. The calendar costs one more request, for a window
     with a bar that passes the other checks.
 
     Cost, measured on 651 stocks: a question is 3 requests, or 6 where Yahoo does not confirm every

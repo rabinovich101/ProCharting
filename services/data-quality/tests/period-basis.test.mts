@@ -351,3 +351,17 @@ test('a last session the lake lacks shows where the price did not move', async (
   const { found, calendars } = await find(stored, [], days.slice(0, 4), days);
   assert.deepEqual([found, calendars], [NOTHING, []]);
 });
+
+test('a short Monday that opened a few cents off leaves its week, and not its month', async () => {
+  // Three of the five sessions are Mondays. The open is the only word on the price the week began on.
+  const days = sessionsFrom('2026-05-04', 8, 27);
+  const partial = days.map((day, index) =>
+    index === 10 ? { ...day, open: day.open + 0.05, volume: 100 } : day,
+  );
+  const [month] = barsOf(days, 'alpaca_sip', '1M');
+  assert.deepEqual((await find(barsOf(partial), [], days, days)).found, NOTHING);
+  assert.deepEqual(
+    (await find(barsOf(partial, 'alpaca_sip', '1M'), [], days, days, '1M')).found!.rebuilt,
+    [month],
+  );
+});

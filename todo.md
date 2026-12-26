@@ -25219,6 +25219,10 @@ basis are established.
   right. Nothing was started.
 - **Not verified.** Production and Alpaca were not asked. The bars and Alpaca's answers are stand-ins; the shape of Yahoo's
   answers is the real one. How many of the 110 stocks pass every condition is not known.
+- **`1M` of AES** ends `unresolved` on the local lake with and without the change: the seed stores the running December as a SIP
+  bar, which the lake never does, and Yahoo's row cannot replace it.
 
 ## Open items
 - [ ] A bar whose open or close was itself short stays, as does one of a period with a session the stock did not trade.
+  2021-04-19, 2021-10-25 and 2022-01-24 are Mondays, so the short day gives the week its open. #848 counted opens off by
+  over 2% only; how many of these weeks hold the open within 0.1% is not known. None of the five days begins or ends a month.

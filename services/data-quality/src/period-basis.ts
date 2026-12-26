@@ -157,7 +157,7 @@ export const findLeftBehindPeriods = async (
     const own = ownBars.get(periodOf(bar));
     return own !== undefined && !isSamePriceBar(bar, own);
   });
-  const short = unwritable.filter((bar) => {
+  const shortBars = unwritable.filter((bar) => {
     const own = ownBars.get(periodOf(bar));
     return (
       own !== undefined &&
@@ -165,13 +165,13 @@ export const findLeftBehindPeriods = async (
       isShortOfDays(bar, own, ownDaysByPeriod.get(periodOf(bar))!)
     );
   });
-  const asked = [...offPrice, ...short].sort((left, right) => left.time - right.time);
-  if (asked.length === 0) return leftBehind;
+  const questionedBars = [...offPrice, ...shortBars].sort((left, right) => left.time - right.time);
+  if (questionedBars.length === 0) return leftBehind;
 
   // Whole periods, so that a day the lake lacks shows as a difference.
   const currentDays = await days.fetch(
-    periodOf(asked[0]!),
-    periodDailyEnd(periodOf(asked.at(-1)!), interval),
+    periodOf(questionedBars[0]!),
+    periodDailyEnd(periodOf(questionedBars.at(-1)!), interval),
   );
   if (currentDays === null) return null;
   // A day the providers contradict each other on (sip-basis.ts) is no answer.
@@ -202,25 +202,29 @@ export const findLeftBehindPeriods = async (
   }
 
   const currentDaysByPeriod = groupByPeriod(currentDays, interval);
-  const confirmed = short.filter((bar) =>
+  const confirmedBars = shortBars.filter((bar) =>
     isServedAlike(
       ownDaysByPeriod.get(periodOf(bar))!,
       currentDaysByPeriod.get(periodOf(bar)) ?? [],
     ),
   );
-  if (confirmed.length === 0) return leftBehind;
+  if (confirmedBars.length === 0) return leftBehind;
   // A session both lack shows only in the calendar: a halt, a listing week, a day SIP has lost.
   const sessions = await days.fetchSessions(
-    periodOf(confirmed[0]!),
-    periodDailyEnd(periodOf(confirmed.at(-1)!), interval),
+    periodOf(confirmedBars[0]!),
+    periodDailyEnd(periodOf(confirmedBars.at(-1)!), interval),
   );
   if (sessions === null) return null;
-  for (const bar of confirmed) {
-    const held = ownDaysByPeriod.get(periodOf(bar))!.map(({ time }) => time);
-    const expected = sessions.filter(
+  for (const bar of confirmedBars) {
+    const heldTimes = ownDaysByPeriod.get(periodOf(bar))!.map(({ time }) => time);
+    const sessionTimes = sessions.filter(
       (time) => canonicalPeriodOpen(time, interval) === periodOf(bar),
     );
-    if (expected.length !== held.length || !expected.every((time) => held.includes(time))) continue;
+    if (
+      sessionTimes.length !== heldTimes.length ||
+      !sessionTimes.every((time) => heldTimes.includes(time))
+    )
+      continue;
     leftBehind.rebuilt.push({
       ...ownBars.get(periodOf(bar))!,
       time: bar.time,
