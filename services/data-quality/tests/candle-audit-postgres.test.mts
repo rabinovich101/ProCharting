@@ -2428,6 +2428,13 @@ test(
                 ...volumes,
               ];
             });
+          /** Both providers' prices with a split on that day the market did not make. */
+          const inventedOn = (day: string, factor = 1 / 35) =>
+            lab.map(([date, open, sip, yahoo, ...volumes]): SessionRow => {
+              const price = date < day ? 1 : factor;
+              const of = (value: number | null) => value && value * price;
+              return [date, open * price, of(sip), of(yahoo), ...volumes];
+            });
           const drift = (_date: string, index: number) => Math.exp(-3.55 + Math.sin(index / 40));
           const toNow = (url: URL) =>
             Date.parse(url.searchParams.get('end') ?? '') > Date.parse('2026-12-01') ||
@@ -2483,13 +2490,7 @@ test(
             [
               'an invented split',
               left,
-              {
-                sessions: lab.map(([date, open, sip, yahoo, ...volumes]): SessionRow => {
-                  const price = date < '2026-11-30' ? 1 : 1 / 35;
-                  const of = (value: number | null) => value && value * price;
-                  return [date, open * price, of(sip), of(yahoo), ...volumes];
-                }),
-              },
+              { sessions: inventedOn('2026-11-30') },
             ],
             ['a split not traded yet', left, { now: '2026-11-30T12:00:00Z' }],
             ['SIP serves nothing', left, { isServedBySip: () => false }],
@@ -2526,9 +2527,39 @@ test(
             days: number,
             periods: number,
             (url: URL) => readonly SessionRow[],
-            isRepaired?: boolean,
+            scenario?: Scenario & { isRepaired?: boolean },
           ][] = [
-            ['left, and proven', 1, 1 / 35, () => lab, true],
+            ['left, and proven', 1, 1 / 35, () => lab, { isRepaired: true }],
+            // Both providers applied a split the market did not make, and the lake's days followed.
+            ['right, beside an invented split', 1, 1 / 35, () => inventedOn('2026-11-30')],
+            [
+              'right, beside an invented split Yahoo does not list',
+              1,
+              1 / 35,
+              () => inventedOn('2026-11-30'),
+              { splits: {} },
+            ],
+            [
+              'right, beside an invented split of SIP and Yahoo inside the days both serve',
+              1,
+              1 / 35,
+              () => inventedOn('2022-05-02'),
+              { splits: { '2022-05-02': [1, 35] } },
+            ],
+            [
+              'right, beside an invented 2:3',
+              1,
+              2 / 3,
+              () => inventedOn('2026-11-30', 2 / 3),
+              { splits: { '2026-11-30': [2, 3] } },
+            ],
+            [
+              'right, before a split that has not traded',
+              1,
+              1 / 35,
+              () => lab,
+              { now: '2026-11-30T12:00:00Z' },
+            ],
             ['right, and served too high', 1, 1, (url) => (isPeriods(url) ? tooHigh : lab)],
             ['left, and served too high', 1, 1 / 35, (url) => (isPeriods(url) ? tooHigh : lab)],
             [
@@ -2548,7 +2579,7 @@ test(
           ];
           for (const interval of ['1w', '1M'] as const) {
             const cut = Date.parse(interval === '1w' ? '2022-04-04' : '2022-04-01');
-            for (const [name, days, periods, sessionsOf, isRepaired] of periodCases) {
+            for (const [name, days, periods, sessionsOf, scenario] of periodCases) {
               const step = `${interval} ${name}`;
               await storeDays(lab, () => days);
               const barsAt = (factor: number) =>
@@ -2562,9 +2593,12 @@ test(
                 );
               await upsertCandlesDetailed(db, 'stocks', 'LAB', interval, barsAt(periods));
               const before = (await rows(interval)).filter(({ time }) => time < cut);
-              const kept = await walk('2022-07-01T00:00:00Z', interval, { sessionsOf });
+              const kept = await walk('2022-07-01T00:00:00Z', interval, {
+                sessionsOf,
+                ...scenario,
+              });
               const after = (await rows(interval)).filter(({ time }) => time < cut);
-              if (isRepaired) {
+              if (scenario?.isRepaired) {
                 const right = barsAt(1).filter(({ time }) => time < cut);
                 assert.deepEqual(
                   after.map(({ close }) => close),
@@ -3428,6 +3462,8 @@ test(
                   coverageStart: start,
                   coverageEnd: end,
                 }),
+                // The days as served, and none since, so that the upsert judges SIP's word alone.
+                selectProvenDays: async (_symbol, _from, days) => ({ days: [...days], prices: [] }),
               },
             );
           const weeks = async () =>

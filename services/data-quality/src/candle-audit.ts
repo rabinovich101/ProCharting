@@ -27,11 +27,11 @@ import {
   clampStockHistoryStart,
   clampYahooHistoryStart,
   fetchStockCandlesForPersistence,
-  findProvenYahooDays,
   findSplitLeftDays,
   hasAlpacaIntradayAccess,
   hasInventedYahooSplit,
   YAHOO_MAX_REQUEST_SPAN_MS,
+  selectProvenDays,
   type StockCandleFetchResult,
   type UnservedSipDay,
 } from '../../market-data/src/upstream/stocks.ts';
@@ -151,7 +151,7 @@ export interface CandleAuditIo {
   upsert: typeof upsertCandlesDetailed;
   hasInventedYahooSplit?: typeof hasInventedYahooSplit;
   findSplitLeftDays?: typeof findSplitLeftDays;
-  findProvenYahooDays?: typeof findProvenYahooDays;
+  selectProvenDays?: typeof selectProvenDays;
   captureRevision?: typeof captureCandleAuditRevision;
   persistAndRead?: typeof persistAuditedCandles;
   recordCoverage?: (
@@ -539,7 +539,7 @@ export const defaultCandleAuditIo: CandleAuditIo = {
   upsert: upsertCandlesDetailed,
   hasInventedYahooSplit,
   findSplitLeftDays,
-  findProvenYahooDays,
+  selectProvenDays,
   captureRevision: captureCandleAuditRevision,
   persistAndRead: persistAuditedCandles,
   recordCoverage: async (db, job, batch, candles) => {
@@ -604,8 +604,10 @@ const readLeftBehindPeriods = async (
   return findLeftBehindPeriods(interval, settled, served, {
     read: (from) => read('1d', from),
     fetch: async (from, to) => {
-      const deadline = AbortSignal.timeout(timeoutMs);
-      const daySignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
+      const withDeadline = (): AbortSignal => {
+        const deadline = AbortSignal.timeout(timeoutMs);
+        return signal ? AbortSignal.any([signal, deadline]) : deadline;
+      };
       try {
         const daily = await io.fetch(
           symbol,
@@ -614,21 +616,31 @@ const readLeftBehindPeriods = async (
           to,
           AUDIT_FETCH_LIMIT,
           timeoutMs,
-          daySignal,
+          withDeadline(),
         );
         if (daily.degraded) return null;
-        // With the days only Yahoo has: LAB's from before 2022-04-06. The lake's days can be late in the
-        // same way as Yahoo's, beside right weeks, so Yahoo's have to be proven by themselves.
+        // With the days only Yahoo has: LAB's from before 2022-04-06. The lake's days can be wrong in the
+        // same way as these, beside right weeks, so these have to be proven by themselves.
         const days = dedupeAndSort([...daily.candles, ...(daily.yahooOnlyDays ?? [])]);
-        const yahooDays = days.filter(
-          ({ time, sourceProvider }) =>
-            sourceProvider === 'yahoo' &&
-            time >= ALPACA_DAILY_CANONICAL_HISTORY_START_MS &&
-            !daily.refusedSipTimes?.has(time),
+        if (!io.selectProvenDays) return { days, prices: days };
+        const yahooTimes = new Set(
+          days
+            .filter(
+              ({ time, sourceProvider }) =>
+                sourceProvider === 'yahoo' &&
+                time >= ALPACA_DAILY_CANONICAL_HISTORY_START_MS &&
+                !daily.refusedSipTimes?.has(time),
+            )
+            .map(({ time }) => time),
         );
-        if (yahooDays.length === 0 || !io.findProvenYahooDays) return days;
-        const proven = await io.findProvenYahooDays(symbol, yahooDays, timeoutMs, daySignal);
-        return proven && days.filter((day) => !yahooDays.includes(day) || proven.has(day.time));
+        return await io.selectProvenDays(
+          symbol,
+          from,
+          days,
+          yahooTimes,
+          timeoutMs,
+          withDeadline(),
+        );
       } catch {
         return null;
       }

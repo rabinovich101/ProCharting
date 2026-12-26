@@ -20,6 +20,7 @@ import {
   type Interval,
 } from '../intervals.ts';
 import {
+  BASIS_TOLERANCE,
   findTrustedDailyBasis,
   isOneFactorApart,
   isSamePriceBasis,
@@ -1704,29 +1705,38 @@ const isSameAnswer = (left: Candle, right: Candle | undefined): boolean =>
       SAME_ANSWER_TOLERANCE * Math.max(Math.abs(left[field]), Math.abs(right[field])),
   );
 
-/** Both providers' days up to now, and which of the days asked about Yahoo's price holds on. */
-interface YahooDayProof {
+/** What both providers' days up to now prove about older ones. */
+interface DayProof {
+  /** Those of Yahoo's rows asked about that hold. */
   heldTimes: ReadonlySet<number>;
+  /** No day before this one is proven, whoever serves it. */
+  provenFrom: number;
+  /** The stock's days up to now, each from a provider trusted there, oldest first. */
+  prices: readonly Candle[];
   sipCandles: readonly Candle[];
   yahoo: StockCandleFetchResult;
 }
 
 /**
- * Judges Yahoo's rows `days` by both providers' days from before them up to now; null without an answer
- * of SIP. The rows were read in another request, and they are what gets written. Where this answer does
- * not hold the same bars, Yahoo is between two states and none of them is proven: it can serve a window
- * on another price than the days up to now.
+ * Judges the days from `from` on by both providers' days up to now; null without an answer of SIP.
+ *
+ * Yahoo's rows `yahooDays` were read in another request, and they are what gets written. Where this
+ * answer does not hold the same bars, Yahoo is between two states and none of them is proven: it can
+ * serve a window on another price than the days up to now.
+ *
+ * Both providers can apply a split that did not happen, and then agree on wrong prices. So no day before
+ * a split Yahoo records is proven while the market has not borne it out (`isInventedSplit`).
  */
-const proveYahooDays = async (
+const proveDays = async (
   symbol: string,
-  days: readonly Candle[],
+  from: number,
+  yahooDays: readonly Candle[],
   timeoutMs: number,
   signal?: AbortSignal,
-): Promise<YahooDayProof | null> => {
+): Promise<DayProof | null> => {
   const now = Date.now();
-  const oldest = Math.min(...days.map(({ time }) => time));
   const start = Math.max(
-    utcDayStart(oldest) - SIP_BASIS_LEAD_MS,
+    utcDayStart(from) - SIP_BASIS_LEAD_MS,
     ALPACA_DAILY_CANONICAL_HISTORY_START_MS,
   );
   const [sip, yahoo] = await Promise.all([
@@ -1734,41 +1744,69 @@ const proveYahooDays = async (
     fetchYahooCandles(symbol, '1d', start, now, timeoutMs, signal),
   ]);
   if (!sip) return null;
+  const { sipFrom, yahooFrom } = findTrustedDailyBasis(sip.candles, yahoo.candles);
+  const trustedSip = sip.candles.filter(({ time }) => time >= sipFrom);
+  const prices = [
+    ...new Map(
+      [...sip.candles, ...yahoo.candles, ...trustedSip].map((day) => [day.time, day]),
+    ).values(),
+  ].sort((left, right) => left.time - right.time);
+  const provenFrom = Math.max(
+    0,
+    ...(yahoo.splits ?? [])
+      .filter(
+        (split) => Math.abs(split.factor) > BASIS_TOLERANCE && isInventedSplit(split, prices),
+      )
+      .map(({ time }) => utcDayStart(time)),
+  );
   const yahooByTime = new Map(yahoo.candles.map((day) => [day.time, day]));
-  const { yahooFrom } = findTrustedDailyBasis(sip.candles, yahoo.candles);
-  const isAgreed = days.every((day) => isSameAnswer(day, yahooByTime.get(day.time)));
+  const isAgreed = yahooDays.every((day) => isSameAnswer(day, yahooByTime.get(day.time)));
   const held = isAgreed ? selectYahooOnlyDays(sip.candles, yahoo.candles, yahooFrom) : [];
   return {
-    heldTimes: new Set(held.map(({ time }) => time).filter((time) => time >= yahooFrom)),
+    heldTimes: new Set(
+      held.map(({ time }) => time).filter((time) => time >= Math.max(yahooFrom, provenFrom)),
+    ),
+    provenFrom,
+    prices,
     sipCandles: sip.candles,
     yahoo,
   };
 };
 
+/** Days that weeks and months can follow, and the stock's days from them up to now. */
+export interface ProvenDays {
+  days: SourcedCandle[];
+  prices: readonly Candle[];
+}
+
 /**
- * Which of Yahoo's rows `days` hold, for weeks and months that follow them; null without an answer of
- * SIP. A day SIP serves as well holds where their closes agree.
+ * The proven ones of the days `days` the providers served from `from` on; null without an answer of
+ * SIP. Yahoo's among them (`yahooTimes`) hold by themselves, or where SIP serves the day as well and the
+ * closes agree.
  */
-export const findProvenYahooDays = async (
+export const selectProvenDays = async (
   symbol: string,
-  days: readonly Candle[],
+  from: number,
+  days: readonly SourcedCandle[],
+  yahooTimes: ReadonlySet<number>,
   timeoutMs: number,
   signal?: AbortSignal,
-): Promise<ReadonlySet<number> | null> => {
-  const proof = await proveYahooDays(symbol, days, timeoutMs, signal);
+): Promise<ProvenDays | null> => {
+  const yahooDays = days.filter(({ time }) => yahooTimes.has(time));
+  const proof = await proveDays(symbol, from, yahooDays, timeoutMs, signal);
   if (!proof) return null;
   const sipCloses = new Map(proof.sipCandles.map(({ time, close }) => [time, close]));
-  const yahooTimes = new Map(proof.yahoo.candles.map((day) => [day.time, day]));
-  return new Set(
-    days
-      .filter(
-        (day) =>
-          proof.heldTimes.has(day.time) ||
-          (isSameAnswer(day, yahooTimes.get(day.time)) &&
-            isSamePriceBasis(sipCloses.get(day.time) ?? 0, day.close)),
-      )
-      .map(({ time }) => time),
-  );
+  const currentRows = new Map(proof.yahoo.candles.map((day) => [day.time, day]));
+  const isHeld = (day: Candle): boolean =>
+    proof.heldTimes.has(day.time) ||
+    (isSameAnswer(day, currentRows.get(day.time)) &&
+      isSamePriceBasis(sipCloses.get(day.time) ?? 0, day.close));
+  return {
+    days: days.filter(
+      (day) => day.time >= proof.provenFrom && (!yahooTimes.has(day.time) || isHeld(day)),
+    ),
+    prices: proof.prices,
+  };
 };
 
 /** A stored SIP day SIP does not serve any more, and Yahoo's row for it. */
@@ -1784,13 +1822,13 @@ export interface UnservedSipDay {
  * SIP days from before stayed at a 35th of their price after the 1:35 of 2026-11-30. Yahoo's row is the
  * only one left, and either of the two can be the wrong one. Yahoo's is right where all of this holds:
  *
- * - The days up to now hold the very row that would be written (`proveYahooDays`).
+ * - The days up to now hold the very row that would be written (`proveDays`).
  * - Yahoo's prices agree with SIP's up to today, and run on from there to the day
  *   (`selectYahooOnlyDays`).
  * - The stored open and close are off by the splits Yahoo records since the day, in their direction:
  *   by the newest one, or the newest ones together.
- * - The market did not make that move on the day of any of them, on the prices of either provider: LAB's
- *   Yahoo rows end twelve days before its split.
+ * - The market bears out every split since the day, on the prices of either provider: LAB's Yahoo rows
+ *   end twelve days before its split.
  * - The days are one factor apart, and four of five of `days` are such days. Another company's prices
  *   under the same ticker drift, and meet a split's factor by chance only.
  */
@@ -1800,21 +1838,18 @@ export const findSplitLeftDays = async (
   timeoutMs: number,
   signal?: AbortSignal,
 ): Promise<ReadonlySet<number> | null> => {
-  const proof = await proveYahooDays(
+  const proof = await proveDays(
     symbol,
+    Math.min(...days.map(({ stored }) => stored.time)),
     days.map(({ yahoo }) => yahoo),
     timeoutMs,
     signal,
   );
   if (!proof) return null;
-  const { heldTimes, sipCandles, yahoo } = proof;
-  const prices = [
-    ...new Map([...yahoo.candles, ...sipCandles].map((day) => [day.time, day])).values(),
-  ].sort((left, right) => left.time - right.time);
+  const { heldTimes, yahoo } = proof;
   const leftDays = new Set<number>();
   let factor = 0;
   for (const split of [...(yahoo.splits ?? [])].sort((left, right) => right.time - left.time)) {
-    if (isSplitFactor(split.factor) && isInventedSplit(split, prices)) break;
     factor += split.factor;
     if (!isSplitFactor(factor)) continue;
     const ratio = Math.exp(factor);
