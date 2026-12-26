@@ -590,6 +590,10 @@ The lake makes their `1h` to `12h` bars of 5m rows (`OVERLAPPING_HOUR_OPEN_CLOCK
     the walk's window, where no new ones come. Ask for every bar that left whether a right one took its place.
   - An hour without 5m rows: blank 09:30 to 10:25 in the fixture's `^VIX 5m`, store old bars at 09:30 and 10:00 and run the
     walk. It is `repaired` and complete with 24 bars, 25 are stored at the new times, and the script lists `^VIX` as held.
+  - Explain a runbook script in its own form, with its settings and with its temporary tables as they are
+    (`explain create temporary table ... as`). The count of held series had the right plan in a rewritten query. In the
+    script it read every `1h` row on production: `enable_seqscan = off` put such a penalty on the small tables that the
+    planner no longer saw the difference.
   - The first version of the script took the 60 days out and left it to the next read to fill them. With a client polling,
     a read that was under way put the newest bars back after the commit, the next one started there, and 58 days were
     missing while it said `fresh`. A repair that takes bars out must not count on a read to bring them back.

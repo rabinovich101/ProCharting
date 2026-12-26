@@ -44,10 +44,11 @@
   \set is_apply_confirmed false
 \endif
 begin;
-set local statement_timeout = '60s';
+-- The candle table has about 100 million rows, and every step here reads it by its primary key, in a second or two. Leave
+-- `enable_seqscan` on: switched off, it also puts a penalty on the small tables below, so high that the planner no longer
+-- tells a lookup by key from a read of every `1h` row.
+set local statement_timeout = '15s';
 set local lock_timeout = '3s';
--- The candle table has about 100 million rows. No step here may read it whole.
-set local enable_seqscan = off;
 
 -- `start_minutes`: past the hour, where the new hours start. `replaced_by`: the minutes from an old bar's time to
 -- the start of the new bar of its hour. ^VIX: 10:00 is 09:30 now, 04:00 at night 04:15. A yield on a short day:
@@ -86,14 +87,15 @@ select series.*, (job.result ->> 'checked')::integer as served,
 -- Where Yahoo has no 5m rows of an hour, the walk leaves an old bar at a new time as it is. Then more bars are stored
 -- at the new times than Yahoo served, and it does not show which one is old. Nothing of such a series is moved.
 create temporary table held_series on commit drop as
-select walked.symbol, count(*) as stored, walked.served
+select walked.symbol, hours.stored, walked.served
   from walked_series as walked
-  join public.market_candles as candle
-    on candle.venue = walked.venue and candle.symbol = walked.symbol and candle.interval = '1h'
-   and candle.time between walked.first_time and walked.last_time
-   and candle.time / 60000 % 60 = any (walked.start_minutes)
- group by walked.symbol, walked.served
-having count(*) <> walked.served;
+ cross join lateral (
+   select count(*) as stored from public.market_candles
+    where venue = walked.venue and symbol = walked.symbol and interval = '1h'
+      and time between walked.first_time and walked.last_time
+      and time / 60000 % 60 = any (walked.start_minutes)
+ ) as hours
+ where hours.stored <> walked.served;
 
 -- No new bar is older than 60 days before the release, so nothing before 2026-10-27 is read.
 create temporary table replaced_hours on commit drop as
