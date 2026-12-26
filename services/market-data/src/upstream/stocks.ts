@@ -21,6 +21,7 @@ import {
 } from '../intervals.ts';
 import {
   findTrustedDailyBasis,
+  isOneFactorApart,
   isSamePriceBasis,
   isSplitFactor,
   isStepOfFactor,
@@ -1655,6 +1656,15 @@ const findWindowDailyBasis = async (
 const markUnproven = (candles: readonly SourcedCandle[]): SourcedCandle[] =>
   candles.map((candle) => ({ ...candle, isUnproven: true, isDisputed: true }));
 
+/** Whether prices step by a split's factor on its day, or have not traded since: it is not borne out. */
+const isInventedSplit = ({ time, factor }: YahooSplit, candles: readonly Candle[]): boolean => {
+  const splitDay = utcDayStart(time);
+  const before = candles.filter((candle) => candle.time < splitDay).at(-1);
+  if (!before) return false;
+  const after = candles.find((candle) => candle.time >= splitDay && isTradedSession(candle));
+  return !after || isStepOfFactor(Math.log(after.open / before.close), factor);
+};
+
 /**
  * Whether Yahoo's own prices refute the newest split it records since `startTime`, the one that has
  * moved its older rows: they step by its factor on its day, because the market did not. BFLR's fell
@@ -1679,11 +1689,85 @@ export const hasInventedYahooSplit = async (
     .filter(({ factor }) => isSplitFactor(factor))
     .sort((left, right) => left.time - right.time)
     .at(-1);
-  const splitDay = utcDayStart(split?.time ?? 0);
-  const before = candles.filter((candle) => candle.time < splitDay).at(-1);
-  if (!split || !before) return false;
-  const after = candles.find((candle) => candle.time >= splitDay && isTradedSession(candle));
-  return !after || isStepOfFactor(Math.log(after.open / before.close), split.factor);
+  return split !== undefined && isInventedSplit(split, candles);
+};
+
+/** A stored SIP day SIP does not serve any more, and Yahoo's row for it. */
+export interface UnservedSipDay {
+  stored: Candle;
+  yahoo: Candle;
+}
+
+/**
+ * The days among `days` (their times) that a split left on its old price; null without an answer of SIP.
+ *
+ * SIP serves a ticker from the day its company took it. LAB's starts on 2022-04-06, so its 428 stored
+ * SIP days from before stayed at a 35th of their price after the 1:35 of 2026-11-30. Yahoo's row is the
+ * only one left, and either of the two can be the wrong one. Yahoo's is right where all of this holds:
+ *
+ * - Yahoo's prices agree with SIP's up to today, and run on from there to the day
+ *   (`selectYahooOnlyDays`).
+ * - The stored open and close are off by the splits Yahoo records since the day, in their direction:
+ *   by the newest one, or the newest ones together.
+ * - The market did not make that move on the day of any of them, on the prices of either provider: LAB's
+ *   Yahoo rows end twelve days before its split.
+ * - The days are one factor apart, and four of five of `days` are such days. Another company's prices
+ *   under the same ticker drift, and meet a split's factor by chance only.
+ */
+export const findSplitLeftDays = async (
+  symbol: string,
+  days: readonly UnservedSipDay[],
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<ReadonlySet<number> | null> => {
+  const now = Date.now();
+  const oldest = Math.min(...days.map(({ stored }) => stored.time));
+  const start = Math.max(
+    utcDayStart(oldest) - SIP_BASIS_LEAD_MS,
+    ALPACA_DAILY_CANONICAL_HISTORY_START_MS,
+  );
+  const [sip, yahoo] = await Promise.all([
+    fetchAlpacaCandles(symbol, '1d', start, now, 10_000, timeoutMs, signal),
+    fetchYahooCandles(symbol, '1d', start, now, timeoutMs, signal),
+  ]);
+  if (!sip) return null;
+  const { yahooFrom } = findTrustedDailyBasis(sip.candles, yahoo.candles);
+  const heldTimes = new Set(
+    selectYahooOnlyDays(sip.candles, yahoo.candles, yahooFrom)
+      .filter(({ time }) => time >= yahooFrom)
+      .map(({ time }) => time),
+  );
+  const prices = [
+    ...new Map([...yahoo.candles, ...sip.candles].map((day) => [day.time, day])).values(),
+  ].sort((left, right) => left.time - right.time);
+  const leftDays = new Set<number>();
+  let factor = 0;
+  for (const split of [...(yahoo.splits ?? [])].sort((left, right) => right.time - left.time)) {
+    if (isSplitFactor(split.factor) && isInventedSplit(split, prices)) break;
+    factor += split.factor;
+    if (!isSplitFactor(factor)) continue;
+    const ratio = Math.exp(factor);
+    const onFactor = days.filter(
+      ({ stored, yahoo: day }) =>
+        stored.time < utcDayStart(split.time) &&
+        heldTimes.has(stored.time) &&
+        isSamePriceBasis(stored.open / ratio, day.open) &&
+        isSamePriceBasis(stored.close / ratio, day.close),
+    );
+    const isOneFactor =
+      onFactor.length > 0 &&
+      isOneFactorApart(
+        onFactor.map(({ stored: { time, open, close }, yahoo: day }) => ({
+          time,
+          open,
+          close,
+          yahooClose: day.close,
+          offset: Math.log(close / day.close),
+        })),
+      );
+    if (isOneFactor) for (const { stored } of onFactor) leftDays.add(stored.time);
+  }
+  return leftDays.size * 5 >= days.length * 4 ? leftDays : new Set();
 };
 
 /** SIP's daily rows without the refused ones, and with those neither provider proves marked. */

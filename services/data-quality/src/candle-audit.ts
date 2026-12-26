@@ -27,13 +27,15 @@ import {
   clampStockHistoryStart,
   clampYahooHistoryStart,
   fetchStockCandlesForPersistence,
+  findSplitLeftDays,
   hasAlpacaIntradayAccess,
   hasInventedYahooSplit,
   YAHOO_MAX_REQUEST_SPAN_MS,
   type StockCandleFetchResult,
+  type UnservedSipDay,
 } from '../../market-data/src/upstream/stocks.ts';
 import { isSamePriceBasis, isSplitFactor } from '../../market-data/src/upstream/sip-basis.ts';
-import { findLeftBehindPeriods, type LeftBehindPeriods } from './period-basis.ts';
+import { findLeftBehindPeriods, isSamePriceBar, type LeftBehindPeriods } from './period-basis.ts';
 import {
   dedupeAndSort,
   EXTENDED_HOURS_VENUE,
@@ -147,6 +149,7 @@ export interface CandleAuditIo {
   read: typeof selectRangeCandles;
   upsert: typeof upsertCandlesDetailed;
   hasInventedYahooSplit?: typeof hasInventedYahooSplit;
+  findSplitLeftDays?: typeof findSplitLeftDays;
   captureRevision?: typeof captureCandleAuditRevision;
   persistAndRead?: typeof persistAuditedCandles;
   recordCoverage?: (
@@ -533,6 +536,7 @@ export const defaultCandleAuditIo: CandleAuditIo = {
   read: selectRangeSourcedCandles,
   upsert: upsertCandlesDetailed,
   hasInventedYahooSplit,
+  findSplitLeftDays,
   captureRevision: captureCandleAuditRevision,
   persistAndRead: persistAuditedCandles,
   recordCoverage: async (db, job, batch, candles) => {
@@ -608,7 +612,10 @@ const readLeftBehindPeriods = async (
           timeoutMs,
           signal ? AbortSignal.any([signal, deadline]) : deadline,
         );
-        return daily.degraded ? null : daily.candles;
+        // With the days only Yahoo has, where its price holds: LAB's from before 2022-04-06.
+        return daily.degraded
+          ? null
+          : dedupeAndSort([...daily.candles, ...(daily.yahooOnlyDays ?? [])]);
       } catch {
         return null;
       }
@@ -657,6 +664,20 @@ export const auditCandleSeries = async (
     try {
       const from = Math.max(...times);
       return await io.hasInventedYahooSplit(job.symbol, from, options.timeoutMs, options.signal);
+    } catch {
+      options.signal?.throwIfAborted();
+      return null;
+    }
+  };
+  /** Which stored SIP days SIP has stopped serving a split left behind; null: no answer. */
+  const askSplitLeftDays = async (
+    days: readonly UnservedSipDay[],
+  ): Promise<ReadonlySet<number> | null> => {
+    if (!io.findSplitLeftDays) return new Set();
+    const deadline = AbortSignal.timeout(options.timeoutMs);
+    const signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
+    try {
+      return await io.findSplitLeftDays(job.symbol, days, options.timeoutMs, signal);
     } catch {
       options.signal?.throwIfAborted();
       return null;
@@ -936,7 +957,23 @@ export const auditCandleSeries = async (
   let writableCandles = candles;
   const replacedSipTimes: number[] = [];
   const yahooOnlyDays = (batch.yahooOnlyDays ?? []).filter((day) => validateCandle(day) === null);
-  if (refusedSipTimes.size > 0 || yahooOnlyDays.length > 0) {
+  // The days of a stock's history window that Yahoo alone answers for, also where its price does not
+  // hold. The lake can still have SIP's.
+  const sipTimes = new Set(
+    candles.filter(({ sourceProvider }) => sourceProvider === 'alpaca_sip').map(({ time }) => time),
+  );
+  const unservedDays =
+    job.venue === 'stocks' && job.interval === '1d' && job.mode === 'history'
+      ? dedupeAndSort([...candles, ...(batch.referenceCandles ?? [])]).filter(
+          (day) =>
+            day.time >= Math.max(window.start, ALPACA_DAILY_CANONICAL_HISTORY_START_MS) &&
+            day.time <= Math.min(window.end, settledThrough) &&
+            !sipTimes.has(day.time) &&
+            !refusedSipTimes.has(day.time) &&
+            validateCandle(day) === null,
+        )
+      : [];
+  if (refusedSipTimes.size > 0 || yahooOnlyDays.length > 0 || unservedDays.length > 0) {
     const stored = new Map(
       (await io.read(db, job.venue, job.symbol, job.interval, window.start, window.end)).map(
         (row: Candle & { sourceProvider?: string }) => [row.time, row],
@@ -960,6 +997,27 @@ export const auditCandleSeries = async (
     if (storedYahooDays.length > 0) {
       details.yahooOnlyDays = storedYahooDays.length;
       writableCandles = dedupeAndSort([...writableCandles, ...storedYahooDays]);
+    }
+    // The upsert never puts Yahoo's row over a SIP one. Where a split left SIP's behind, it gives way.
+    // Any other on another price stays, and is compared below, so the window does not pass over it.
+    const offPriceDays = unservedDays.flatMap((yahoo) => {
+      const row = stored.get(yahoo.time);
+      return row?.sourceProvider === 'alpaca_sip' && !isSamePriceBar(row, yahoo)
+        ? [{ stored: row, yahoo }]
+        : [];
+    });
+    if (offPriceDays.length > 0) {
+      writableCandles = dedupeAndSort([
+        ...writableCandles,
+        ...offPriceDays.map(({ yahoo }) => yahoo),
+      ]);
+      const leftTimes = await askSplitLeftDays(offPriceDays);
+      replacedSipTimes.push(...(leftTimes ?? []));
+      details.leftBehindDays = {
+        found: offPriceDays.length,
+        replaced: leftTimes?.size ?? 0,
+        ...(leftTimes === null ? { unanswered: true } : {}),
+      };
     }
     options.signal?.throwIfAborted();
   }

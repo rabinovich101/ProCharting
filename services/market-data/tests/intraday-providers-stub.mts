@@ -1,3 +1,4 @@
+import { canonicalPeriodOpen } from '../src/intervals.ts';
 import type { Candle } from '../src/types.ts';
 
 export const HOUR = 3_600_000;
@@ -112,11 +113,31 @@ export const extendedBars = (date: string, before: number, after: number): Candl
     volume: 100,
   }));
 
+/** Yahoo's weeks: its days folded, each keyed at New York midnight of its Monday. */
+const foldWeeks = (days: readonly Candle[]): Candle[] => {
+  const weeks = new Map<number, Candle>();
+  for (const day of days) {
+    const monday = new Date(canonicalPeriodOpen(day.time, '1w')).toISOString().slice(0, 10);
+    const time = openOf(monday) - 9.5 * HOUR;
+    const week = weeks.get(time) ?? { ...day, time, volume: 0 };
+    weeks.set(time, {
+      ...week,
+      high: Math.max(week.high, day.high),
+      low: Math.min(week.low, day.low),
+      close: day.close,
+      volume: week.volume + day.volume,
+    });
+  }
+  return [...weeks.values()];
+};
+
 interface Scenario {
   now: string;
   sessions: readonly SessionRow[];
   /** The splits Yahoo records, by date. */
   splits?: Record<string, [numerator: number, denominator: number]>;
+  /** Whether SIP serves a session in a range that ends at `end`; it serves each when absent. */
+  isServedBySip?: (date: string, end: number) => boolean;
   /** Pre- and post-market bars SIP also serves. */
   extended?: readonly Candle[];
   refuse?: (url: URL) => boolean;
@@ -170,18 +191,23 @@ export const withProviders = async (
       ? ['start', 'end'].map((name) => Date.parse(url.searchParams.get(name)!))
       : ['period1', 'period2'].map((name) => Number(url.searchParams.get(name)) * 1_000);
     const isDaily = isSip ? isSipDaily(url) : isYahooDaily(url);
-    const rows = [
+    const isWeekly = isYahoo(url) && url.searchParams.get('interval') === '1wk';
+    const served = [
       ...sessions.flatMap(([date, open, sipClose, yahooClose, sipVolume, yahooVolume]) => {
         const close = isSip ? sipClose : yahooClose;
         if (close === null) return [];
+        if (isSip && scenario.isServedBySip?.(date, end!) === false) return [];
         const from = isSip || sipClose === null ? open : (open * close) / sipClose;
         const volume = (isSip ? sipVolume : yahooVolume) ?? 1_000;
-        return isDaily
+        return isDaily || isWeekly
           ? [dailyBar(date, from, close, volume)]
           : sessionBars(date, from, close, volume);
       }),
       ...(isSip && !isDaily ? (scenario.extended ?? []) : []),
-    ].filter(({ time }) => time <= now && time <= end! && time >= start!);
+    ];
+    const rows = (isWeekly ? foldWeeks(served) : served).filter(
+      ({ time }) => time <= now && time <= end! && time >= start!,
+    );
     if (isSip) {
       const bars = rows.map(({ time, open: o, high: h, low: l, close: c, volume: v }) => {
         // Alpaca labels a day with New York midnight.
