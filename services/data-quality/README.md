@@ -189,11 +189,14 @@ independent source settles it: the row is kept, counted as `confirmed` and logge
 **The lake against itself** (`src/lake-consistency.ts`). Once per
 `DATA_QUALITY_CONSISTENCY_AUDIT_MS` the worker reads every stock series that has a daily audit job,
 100 at a time with the discovery pause in between, and compares its stored daily rows with its
-stored 1w/1M rows. The comparison calls no provider; which row is wrong takes one. One case is
-provable: a daily high or low beyond its settled period on a row SIP supplied. Each such session is
+stored 1w/1M rows. The comparison calls no provider; which row is wrong takes one. Two cases are
+provable. The first is a daily high or low beyond its settled period on a row SIP supplied. Each such session is
 audited again on its own (`stockDailySessionAudit`), so the extreme check above clamps a bad print
 the history walk would reach only months later. SPY's 2026-02-02 row, stored on 2026-08-07 before
 that check existed, sat in this report from 2026-10-04 until a chart page happened to refetch it.
+The second is a SIP week with over 5% more volume than its SIP days. It is the sum of those days, so Alpaca has
+[completed one](../../docs/architecture/market-data-lake.md#days-alpaca-completed-later) since they were stored,
+and all of them are audited again as one window.
 Re-verifies run one at a time, 5 s apart (a session is up to three Alpaca requests on the key live
 charts share), and only an outcome other than `healthy` is logged (`sip_daily_reverify`). A
 session whose provider close is more than 1% off the stored close is left alone
@@ -246,6 +249,7 @@ basis".
 | --- | --- | --- |
 | `period_extreme_mismatch` | A settled week/month's high or low and its daily bars' extremes differ by more than 5%, either way. | SPY/IVW/VZ/UBS/NVDA daily bad prints; T, WMT, XOM, UNH, LLY, PLTR, NIO on 2023-01-24; XLE and UVXY weekly bars around 2024-09-02 |
 | `period_close_mismatch` | A settled period's close and its last daily close differ by more than 5%: the intervals sit on different adjustment bases, or the period's last daily session is missing (`sessions`, `lastDailyTime`). Those periods are left out of the extreme check. | AMC 2020, a steady 1.63x |
+| `period_volume_mismatch` | A settled SIP week holds over 5% more volume than its SIP days, so Alpaca has completed one of them since they were stored. The pass reads those days again as one window; a close over 1% off the stored one stops the write. | On 2026-12-25: 1,726 NYSE stocks in the week of 2021-04-19, 1,413 in that of 2022-01-24, 1,495 in that of 2022-03-07. After the repair of 2026-12-26: 1, 1 and 2 |
 | `duplicate_daily_session` | Two daily rows for one New York session. market-data's `repair-daily --venue=stocks` folds them ([commands](../market-data/README.md#repair-duplicate-daily-sessions)). | 33 of 53 sampled symbols on 2026-09-08 (13:30Z and ~20:00Z) |
 
 A period is compared only when the daily history covers it from its first day and has a later

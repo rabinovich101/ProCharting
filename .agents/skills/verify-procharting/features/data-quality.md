@@ -753,6 +753,48 @@ select coalesce(string_agg(distinct series, ', '), 'none')
 SQL
 ```
 
+## Days shorter than their week
+
+Alpaca completes old days without notice. Weekly walks see it in about 25 days, daily ones in about three months. The
+lake consistency pass compares the two and reads the days again.
+
+- **Run:** `lake-consistency.test.mts`, `worker-recovery.test.mts` and `candle-audit-postgres.test.mts` in
+  `services/data-quality/tests`, the last with `DATA_QUALITY_CANDLE_TEST_DATABASE_URL` on an empty
+  `candle_audit_test` in a local `postgres:17-alpine`; without it the database test is skipped.
+- **Must hold.** KO's week of 2022-03-07 (134,862,982 shares) beside stored days of 107,442,093: one pass asks for
+  its five days once, three requests, Tuesday goes from the closing print to 29,600,586 shares, and the next
+  pass closes the issue. Left alone: a quiet Tuesday whose week agrees, a week up to 5% above its days, a week or
+  a day from Yahoo, a month, and a week a split has moved before its days (that one is a close mismatch).
+- **Refused:** a session whose close is over 1% off the stored one. The price-basis check gets that session, not
+  the first of the week.
+- **The real worker, locally** (2026-12-25): production's `1d`, `1w` and `1M` rows of 13 stocks, Yahoo live, a
+  stand-in for `fetch` to Alpaca that serves the five days whole. The first pass read 26 weeks of 10 stocks again,
+  three requests each, and repaired all; the days of 2021-10-25 followed after the weekly walks. No other
+  daily row changed, and AAPL, CKX and ITUB were not asked for. On `/?symbol=STOCK%3AKO`, `1D`, dragged back to
+  2022-03-08, the legend reads O 58.66 H 58.66 L 58.66 C 58.66 on the lake before and O 61.45 H 61.54 L 58.59
+  C 58.66 on the lake after.
+- **`docs/runbooks/2026-12-25-nyse-short-days-reread.sql`,** on the same lake with the release live that day
+  (`efd758f6`): the dry run changes nothing, and after `apply=1` the five days of the 10 affected stocks, their weeks
+  and their months are as Alpaca serves them within 40 seconds. Only the value 1 may commit:
+  `bash scripts/tests/nyse-short-days-reread.test.sh` (Docker, 3 seconds, also in CI) runs the script without `apply`
+  and with nine other values, which must leave the jobs alone, and then with `apply=1`.
+- **`docs/runbooks/nyse-short-days-census.sql`,** read-only, on production: the counts of 2026-12-25, before the script,
+  and of 2026-12-26, after it, are in its header.
+- **Production, after such a run** (2026-12-26). Compare every bar around the days with a copy from before, not only
+  the short ones. 7,100 of 7,665 hold more volume, and 1,716 bars of the five days that had not been counted as short
+  changed as well. On the days around them bars changed only in stocks with a spin-off or stock dividend. More volume
+  does not make a bar whole: about 70 of 2022-03-08 are completed only in part. Compare weeks and months with their
+  days too, in volume and in all four prices. Where the bar and its days are Alpaca's, 86 of 7,900 weeks hold over 5%
+  less than their days and 80 of 7,920 months over 1% less, nearly all of stocks whose older history Yahoo no longer
+  serves. On the live site, signed out, KO on 2022-03-08 reads O 61.45 H 61.54 L 58.59 C 58.66.
+- **Production, after the deploy.** The log line `lake_consistency` has `findings.period_volume_mismatch`, and
+  `sip_daily_reverify` appears for each week read again unless the answer is `healthy`. It also logs single sessions.
+  A pass under way goes on after its cursor (`data_quality_leases`, `lake-consistency`). The stocks before it come
+  with the next pass, which starts 24 hours after this one ends and takes about 11 hours. Expect the week of
+  2021-04-19 of ACB, CCEP, EVGO, HON, LCID, PANW, SOFI and XRX, and weeks of ATTOF, CNDA, MSGK and IP. IP's price is
+  refused, so its issue stays open. Without the script it would have been about 4,900 weeks of 1,900 stocks, nine
+  hours with the pause of 5 seconds after each.
+
 ## Nightly daily sweep and scanner freshness
 
 The `Maintain Daily Market Data` workflow is the only writer of the settled daily bar for stocks

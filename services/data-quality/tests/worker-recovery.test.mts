@@ -373,40 +373,44 @@ test('the consistency pass resumes at its cursor and audits a SIP outlier as one
 
 test('a SIP re-verify line keeps its own ISO time and names the session sessionTime', async () => {
   const monday = Date.parse('2026-02-02T14:30:00Z');
-  // One pass over SPY whose Monday is blamed, with the audit answering as `answer` does.
-  const reverifyLine = async (answer: () => Promise<unknown>) => {
+  const spyWeek = {
+    kind: 'period_extreme_mismatch',
+    symbol: 'SPY',
+    interval: '1w',
+    period: '2026-02-02',
+    time: String(Date.parse('2026-02-02T05:00:00Z')),
+    evidence: {
+      high: 696.96,
+      low: 675.79,
+      dailyHigh: 696.96,
+      dailyLow: 69.005,
+      dailyHighTime: Date.parse('2026-02-03T14:30:00Z'),
+      dailyLowTime: monday,
+      dailyHighProvider: 'alpaca_sip',
+      dailyLowProvider: 'alpaca_sip',
+    } as Record<string, unknown>,
+  };
+  const savedIssues: { kind: unknown; details: { sessions?: { time: number }[] } }[] = [];
+  // One pass over a stock whose week is blamed, with the audit answering as `answer` does.
+  const reverifyLine = async (
+    answer: (_db: unknown, _job: unknown, options: { window: unknown }) => Promise<unknown>,
+    finding = spyWeek,
+  ) => {
     let consistencyClaims = 0;
     const db = {
       async query(sql: string, params: unknown[] = []) {
+        if (sql.includes('insert into public.data_quality_issues')) {
+          savedIssues.push({ kind: params[2], details: JSON.parse(String(params.at(-1))) });
+        }
         if (sql.includes('insert into public.data_quality_leases')) {
           const claimed = params[0] === 'lake-consistency' && consistencyClaims++ === 0;
           return claimed ? { rows: [{}], rowCount: 1 } : { rows: [], rowCount: 0 };
         }
         if (sql.includes("mode = 'tail' and symbol > $1")) {
-          const rows = params[0] === '' ? [{ symbol: 'SPY' }] : [];
+          const rows = params[0] === '' ? [{ symbol: finding.symbol }] : [];
           return { rows, rowCount: rows.length };
         }
-        if (sql.includes('with daily as')) {
-          const evidence = {
-            high: 696.96,
-            low: 675.79,
-            dailyHigh: 696.96,
-            dailyLow: 69.005,
-            dailyHighTime: Date.parse('2026-02-03T14:30:00Z'),
-            dailyLowTime: monday,
-            dailyHighProvider: 'alpaca_sip',
-            dailyLowProvider: 'alpaca_sip',
-          };
-          const row = {
-            kind: 'period_extreme_mismatch',
-            symbol: 'SPY',
-            interval: '1w',
-            period: '2026-02-02',
-            time: String(Date.parse('2026-02-02T05:00:00Z')),
-            evidence,
-          };
-          return { rows: [row], rowCount: 1 };
-        }
+        if (sql.includes('with daily as')) return { rows: [finding], rowCount: 1 };
         return { rows: [], rowCount: 0 };
       },
     };
@@ -482,5 +486,50 @@ test('a SIP re-verify line keeps its own ISO time and names the session sessionT
       errorCategory: 'Error',
       errorCode: '57014',
     },
+  );
+
+  // The days of KO's week of 2022-03-07 go out as one window. The session off the stored price is the
+  // one the price-basis check gets, not the week's first.
+  const [first, tuesday, last] = ['07', '08', '11'].map((day) =>
+    Date.parse(`2022-03-${day}T14:30:00Z`),
+  );
+  const windows: unknown[] = [];
+  savedIssues.length = 0;
+  const line = await reverifyLine(
+    async (_db, _job, { window }) => {
+      windows.push(window);
+      const offBasis = [{ time: tuesday, storedClose: 58.66, providerClose: 29.33 }];
+      return {
+        status: 'unresolved',
+        checked: 0,
+        missing: 0,
+        changed: 0,
+        remaining: 0,
+        nextCursor: null,
+        details: { reason: 'off-stored-basis', offBasisTimes: [tuesday], offBasis },
+      };
+    },
+    {
+      kind: 'period_volume_mismatch',
+      symbol: 'KO',
+      interval: '1w',
+      period: '2022-03-07',
+      time: String(Date.parse('2022-03-07T05:00:00Z')),
+      evidence: {
+        volume: 134_862_982,
+        dailyVolume: 107_442_093,
+        firstDailyTime: first,
+        lastDailyTime: last,
+        sessions: 5,
+      },
+    },
+  );
+  assert.deepEqual(windows, [{ start: first, end: last }]);
+  assert.equal(line.sessionTime, first);
+  assert.deepEqual(
+    savedIssues
+      .filter(({ kind }) => kind === 'stored_basis_mismatch')
+      .map(({ details }) => details.sessions?.map(({ time }) => time)),
+    [[tuesday]],
   );
 });

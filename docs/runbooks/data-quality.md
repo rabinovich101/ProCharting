@@ -356,6 +356,7 @@ Everything in `/issues` has a `kind`. What each one means:
 | `worker_failed` | A maintenance action threw. | `details.errorCode` carries the SQLSTATE. The `worker_failed` log line also carries `errorMessage`: the error's message, redacted and cut to 200 characters (log only, never the issue row). Clears only after that same action succeeds. |
 | `period_extreme_mismatch` | A settled week/month and its daily bars disagree on the high or low by more than 5%. | See [Wrong values, not missing ones](#wrong-values-not-missing-ones). `details.samples` names the period and the daily bar. |
 | `period_close_mismatch` | A settled period's close is more than 5% from its last daily close: two adjustment bases, or the last daily session is missing. | `details.samples[].sessions` below the period's trading days means a gap (see [A specific symbol has a gap](#a-specific-symbol-has-a-gap)); a steady ratio across many periods means two bases. |
+| `period_volume_mismatch` | A settled week from Alpaca holds over 5% more volume than the stored days it is the sum of: Alpaca has completed one of them since the lake read it. | None: the same pass reads the days again, and the next one closes the issue. One that stays open: [Days shorter than their week](#days-shorter-than-their-week). |
 | `stored_basis_mismatch` | A stock's stored daily closes are off the price the providers prove for the same sessions (a split, a spin-off adjustment, a ticker that changed hands). Key `stored-basis:stocks:<symbol>`; `details.sessions` holds both closes, `details.factor` reads `constant` for one price factor and `varying` for another instrument's prices. | Self-repairing: the symbol's history walks were restarted (`details.rebaseRequestedAt`) and the issue closes on a later probe. See [Stored basis](#stored-basis). |
 | `stored_basis_disputed` | Alpaca and Yahoo serve different prices for the same old sessions, neither is proven right, and the stored price is one of the two, so it was left alone. Key as above; `details.sessions` holds the stored close, SIP's (`providerClose`) and Yahoo's (`yahooClose`). | Usually none: it settles when a provider corrects itself. See [Stored basis](#stored-basis). |
 | `stored_basis_unrepaired` | A session is still off after two daily walks passed it, or could not reach it within 7 days (`details.restarts`). The auditor walks the symbol again once every 7 days and keeps the issue open until it matches. | The owner's: [Stored basis](#stored-basis). Degrades the `quality-stored-basis` health check. |
@@ -502,6 +503,26 @@ command is `npm run repair-adjustments -- ...`. A `period_extreme_mismatch` that
 it is one the guard could not prove: look for `provider_disagreement` in the logs. `confirmed`
 means SIP's intraday bars carry the print as well (NYSE 2023-01-24 busted opening trades, SNDL
 2021-02-11), and no automatic rule prefers Yahoo there.
+
+### Days shorter than their week
+
+Alpaca completes old days without notice. A weekly walk brings the week up to date in about 25 days, a daily one
+only in about three months, so the daily lake consistency pass compares the volume of the two and reads the days
+of such a week again ([what happened in 2026](../architecture/market-data-lake.md#days-alpaca-completed-later)).
+The worker logs each read as `sip_daily_reverify`, with the week's first day as `sessionTime`.
+
+- **An issue that stays open for days:** read that log line. `off-stored-basis` means that a close is more than 1%
+  from the stored one. The pass writes nothing and hands the stock to the [stored-basis probe](#stored-basis), which
+  can restart its walks. Where the lake refuses Alpaca's prices (IP, since a spin-off) the issue stays open.
+  `healthy` has no line: Alpaca serves the days as they are stored, and the week is the older of the two. Its own
+  walk settles it.
+- **When a stock is read:** a pass takes about 11 hours and the next one starts 24 hours after it ends. After a
+  restart it goes on where it stood.
+- **A day that is short in the week as well** is not found: Alpaca has not completed it, or Yahoo has cut the
+  stock's history and nothing rebuilds its weeks.
+- **The five days of 2021 and 2022:** `nyse-short-days-census.sql` in this folder counts what is left (read-only).
+  `2026-12-25-nyse-short-days-reread.sql` restarted the walks of the stocks concerned on 2026-12-26. It is done and
+  need not run again. Its header keeps the dry run, the cost and the commands.
 
 ### Stored basis
 
