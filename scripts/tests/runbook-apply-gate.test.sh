@@ -49,6 +49,16 @@ values ('stocks', 'BRK.B', '1w', 'history', 1500000000000, '2026-01-01', '2026-0
        ('stocks', 'WALK', '1d', 'history', 1500000000000, '2026-01-01', '2026-01-01', 'complete'),
        ('stocks', 'EPOCH', '1w', 'history', 1700000000000, '2026-01-01', '2026-01-01', 'complete'),
        ('stocks', 'SUPN', '1d', 'history', 1500000000000, '2026-01-01', '2026-01-01', 'complete');
+-- Index hours: the walks of ^VIX and ^TYX are from after their release, began 20 days back and got one bar from Yahoo.
+-- ^TNX's is from before it, which reached 730 days back.
+insert into public.data_quality_jobs (venue, symbol, interval, mode, cursor, next_check_at, checked_at, status, result)
+select venue, symbol, '1h', 'history', 1500000000000, '2026-01-01', '2026-01-01', 'healthy',
+       jsonb_build_object('checked', 1, 'details', jsonb_build_object(
+         'retentionStart', pg_temp.epoch_ms(now() - reach), 'start', pg_temp.epoch_ms(now() - began),
+         'latestProviderTime', pg_temp.epoch_ms(now() - interval '1 day')))
+  from (values ('indices', '^VIX', interval '60 days', interval '20 days'),
+               ('bonds', '^TYX', interval '60 days', interval '20 days'),
+               ('bonds', '^TNX', interval '730 days', interval '730 days')) as walk (venue, symbol, reach, began);
 insert into public.scanner_metrics
   (venue, symbol, interval, as_of, algo_version, candle_revision, bars, open, high, low, close, values)
 values ('stocks', 'WALK', '1d', 1700000000000, 'test', 1, 1, 10, 10, 10, 10, '{"FROMLISTING": 1}');
@@ -65,9 +75,25 @@ values
   -- A short day: SIP's last bar, and Yahoo's row at the close.
   ('stocks', 'AAPL', '30m', pg_temp.epoch_ms('2025-11-28 12:30 America/New_York'), 10, 12, 9, 11, 5, 'alpaca_sip'),
   ('stocks', 'AAPL', '30m', pg_temp.epoch_ms('2025-11-28 13:00 America/New_York'), 11, 11, 11, 11, 0, 'yahoo'),
-  -- An index's last hour of that day in two rows.
+  -- An old bar on the full hour between SIP's on the half hour.
+  ('stocks', 'LMT', '1h', pg_temp.epoch_ms('2021-03-05 09:30 America/New_York'), 338, 340, 336, 339, 9, 'alpaca_sip'),
+  ('stocks', 'LMT', '1h', pg_temp.epoch_ms('2021-03-05 10:00 America/New_York'), 289, 290, 288, 289, 1, 'legacy'),
+  -- An index's last hour of that short day in two rows.
   ('indices', '^GSPC', '1h', pg_temp.epoch_ms('2025-11-28 12:30 America/New_York'), 100, 103, 99, 101, 7, 'yahoo'),
   ('indices', '^GSPC', '1h', pg_temp.epoch_ms('2025-11-28 13:00 America/New_York'), 101, 104, 100, 102, 8, 'yahoo'),
+  -- Hours of ^VIX ten days ago: an old one, the new one that replaces it, and an old one without a new one. The two of 30
+  -- days ago lie before its walk, so the one at half past is an old one too. ^TNX's walk still waits. ^TYX has two bars at
+  -- its new times where Yahoo served one, so one of them is old.
+  ('indices', '^VIX', '1h', pg_temp.epoch_ms(date_trunc('hour', now() - interval '10 days')), 17, 18, 16, 17, 0, 'yahoo'),
+  ('indices', '^VIX', '1h', pg_temp.epoch_ms(date_trunc('hour', now() - interval '10 days')) - 1800000, 17, 17, 16, 16, 0, 'yahoo'),
+  ('indices', '^VIX', '1h', pg_temp.epoch_ms(date_trunc('hour', now() - interval '10 days')) - 7200000, 21, 22, 20, 21, 0, 'yahoo'),
+  ('indices', '^VIX', '1h', pg_temp.epoch_ms(date_trunc('hour', now() - interval '30 days')), 18, 19, 17, 18, 0, 'yahoo'),
+  ('indices', '^VIX', '1h', pg_temp.epoch_ms(date_trunc('hour', now() - interval '30 days')) - 1800000, 19, 19, 17, 19, 0, 'yahoo'),
+  ('bonds', '^TNX', '1h', pg_temp.epoch_ms(date_trunc('hour', now() - interval '10 days')) + 1200000, 5, 5, 5, 5, 0, 'yahoo'),
+  ('bonds', '^TNX', '1h', pg_temp.epoch_ms(date_trunc('hour', now() - interval '10 days')) + 1800000, 5, 5, 5, 5, 0, 'yahoo'),
+  ('bonds', '^TYX', '1h', pg_temp.epoch_ms(date_trunc('hour', now() - interval '10 days')) + 1200000, 5, 5, 5, 5, 0, 'yahoo'),
+  ('bonds', '^TYX', '1h', pg_temp.epoch_ms(date_trunc('hour', now() - interval '10 days')) + 1800000, 5, 5, 5, 5, 0, 'yahoo'),
+  ('bonds', '^TYX', '1h', pg_temp.epoch_ms(date_trunc('hour', now() - interval '10 days')) + 4800000, 5, 5, 5, 5, 0, 'yahoo'),
   -- A ticker that trades today.
   ('stocks', 'SUPN', '1d', pg_temp.epoch_ms(now() - interval '1 day'), 10, 10, 10, 10, 1, 'alpaca_sip');
 
@@ -187,6 +213,18 @@ check 2026-12-24-early-close-index-hour-rekey.sql \
   "(select count(*) = 1 and max(close) = 102 and max(volume) = 15 from public.market_candles where symbol = '^GSPC')
    and (select count(*) = 2 from public.market_candles_quarantine where symbol = '^GSPC')"
 check_undo 2026-12-24-early-close-index-hour-rekey.sql
+check 2026-12-26-overlapping-index-hours.sql \
+  "(select count(*) = 4 and max(close) = 21 and min(close) = 16 from public.market_candles where symbol = '^VIX')
+   and (select count(*) = 2 from public.market_candles where symbol = '^TNX')
+   and (select count(*) = 3 from public.market_candles where symbol = '^TYX')
+   and (select count(*) = 1 and max(close) = 17 from public.market_candles_quarantine where symbol in ('^VIX', '^TNX', '^TYX'))
+   and exists (select 1 $jobs symbol = '^TNX' and cursor is null and priority_until > now())
+   and not exists (select 1 $jobs symbol = '^VIX' and cursor is null)"
+check_undo 2026-12-26-overlapping-index-hours.sql
+check 2026-12-25-off-grid-legacy-bars-quarantine.sql \
+  "(select count(*) = 1 and min(source_provider) = 'alpaca_sip' from public.market_candles where symbol = 'LMT')
+   and exists (select 1 from public.market_candles_quarantine where symbol = 'LMT')"
+check_undo 2026-12-25-off-grid-legacy-bars-quarantine.sql
 check reused-ticker-series-reset.sql \
   "not exists (select 1 from public.market_candles where symbol = 'SUPN')
    and not exists (select 1 from public.market_ingestion_state where symbol = 'SUPN')
@@ -198,4 +236,4 @@ if (( failures > 0 )); then
   printf 'runbook-apply-gate: %s checks failed\n' "$failures" >&2
   exit 1
 fi
-printf 'runbook-apply-gate: 8 scripts, 10 gates: only apply=1 persists; the undo and the copies restore\n'
+printf 'runbook-apply-gate: 10 scripts, 12 gates: only apply=1 persists; the undo and the copies restore\n'

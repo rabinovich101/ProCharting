@@ -89,6 +89,43 @@ const AGGREGATED_INTERVAL_MS: Partial<Record<Interval, number>> = {
   '12h': INTERVAL_MS['12h'],
 };
 
+/**
+ * Indices whose hourly rows overlap in Yahoo's chart, and the New York times their hours count from.
+ *
+ * A 60m row of theirs also holds the last prices before its key: ^VIX's of 10:00 has those from 09:30 to
+ * 11:00, and ^TNX's of 09:20 starts at 09:00 on some days and at 08:30 on others. Their 5m rows are right,
+ * so `1h` to `12h` are made of these, with the hours where TradingView has them (^VIX: the night session
+ * from 03:15, the day from 09:30).
+ *
+ * Yahoo keeps 5m rows for 60 days. The 60m rows are no substitute for older hours: each right bar would be
+ * overwritten by a wide one once it is that old.
+ *
+ * A list, because nothing in a chart tells: ^OEX is on the exchange of ^VVIX, and its hours are right.
+ */
+const OVERLAPPING_HOUR_OPEN_CLOCKS: ReadonlyMap<string, readonly [number, number][]> = new Map([
+  [
+    '^VIX',
+    [
+      [3, 15],
+      [9, 30],
+    ],
+  ],
+  ['^TNX', [[8, 20]]],
+  ['^TYX', [[8, 20]]],
+  ['^FVX', [[8, 20]]],
+  ['^IRX', [[8, 20]]],
+  ['^VIX1D', [[9, 30]]],
+  ['^VIX9D', [[9, 30]]],
+  ['^VIX3M', [[9, 30]]],
+  ['^VIX6M', [[9, 30]]],
+  ['^VVIX', [[9, 30]]],
+  ['^VXN', [[9, 30]]],
+  ['^VXD', [[9, 30]]],
+  ['^OVX', [[9, 30]]],
+  ['^GVZ', [[9, 30]]],
+  ['^OMXC25', [[9, 30]]],
+]);
+
 const NEW_YORK_TIME_ZONE = 'America/New_York';
 const NEW_YORK_DATE_TIME_FORMATTER = new Intl.DateTimeFormat('en-US', {
   timeZone: NEW_YORK_TIME_ZONE,
@@ -894,19 +931,28 @@ export const getStockProviderMode = (
     ? 'alpaca'
     : 'yahoo';
 
+/** The interval of the Yahoo rows a series is built from. It reaches back only as far as they do. */
+const yahooSourceInterval = (
+  symbol: string,
+  interval: Interval,
+  tradingHours: TradingHours,
+): Interval => {
+  if (tradingHours === 'extended') {
+    return YAHOO_EXTENDED_HOURS_SOURCE_INTERVALS[interval] ?? interval;
+  }
+  if (interval !== '1h' && AGGREGATED_INTERVAL_MS[interval] === undefined) return interval;
+  return OVERLAPPING_HOUR_OPEN_CLOCKS.has(symbol) ? '5m' : '1h';
+};
+
 /** Earliest time Yahoo still keeps the bars an interval is read from. */
 export const clampYahooHistoryStart = (
+  symbol: string,
   interval: Interval,
   start: number,
   now: number,
   tradingHours: TradingHours = 'regular',
 ): number => {
-  // Extended hours read Yahoo's half-hour bars for 1h-12h, so they reach back only as far.
-  const sourceInterval =
-    tradingHours === 'extended'
-      ? (YAHOO_EXTENDED_HOURS_SOURCE_INTERVALS[interval] ?? interval)
-      : interval;
-  const maxLookbackMs = YAHOO_MAX_LOOKBACK_MS[sourceInterval];
+  const maxLookbackMs = YAHOO_MAX_LOOKBACK_MS[yahooSourceInterval(symbol, interval, tradingHours)];
   return maxLookbackMs === undefined
     ? start
     : Math.max(start, now - maxLookbackMs + YAHOO_LOOKBACK_SAFETY_MS);
@@ -925,7 +971,7 @@ export const clampStockHistoryStart = (
 ): number =>
   interval !== '1d' && hasAlpacaIntradayAccess(symbol, interval)
     ? Math.max(start, ALPACA_HISTORY_START_MS)
-    : clampYahooHistoryStart(interval, start, now, tradingHours);
+    : clampYahooHistoryStart(symbol, interval, start, now, tradingHours);
 
 export const parseAlpacaPage = (
   payload: unknown,
@@ -1045,6 +1091,29 @@ const aggregateSessionBoundCandles = (
 
   return Array.from(aggregated.values()).sort(
     (left, right) => left.candle.time - right.candle.time,
+  );
+};
+
+/** Builds hours that count from each of a day's opens. An hour the next open cuts off ends there. */
+const aggregateHoursFromOpens = (
+  candles: readonly Candle[],
+  openClocks: readonly [number, number][],
+): Candle[] => {
+  const opensByDate = new Map<string, number[]>();
+  const sessionCandles = candles.map((candle): SessionBoundCandle => {
+    const day = formatNewYorkDate(candle.time);
+    let opens = opensByDate.get(day);
+    if (!opens) {
+      const date = parseCalendarDate(day)!;
+      opens = openClocks.map((clock) => newYorkDateTimeToEpoch(date, clock));
+      opensByDate.set(day, opens);
+    }
+    // A row from before the first open keeps its place: its hour counts back from that open.
+    const openTime = opens.findLast((open) => open <= candle.time) ?? opens[0];
+    return { candle, openTime, closeTime: Infinity };
+  });
+  return aggregateSessionBoundCandles(sessionCandles, INTERVAL_MS['1h']).map(
+    ({ candle }) => candle,
   );
 };
 
@@ -3230,8 +3299,8 @@ const fetchYahooCandles = async (
   }
   signal?.throwIfAborted();
   const startedAt = performance.now();
-  const yahooInterval =
-    DIRECT_YAHOO_INTERVALS[interval] ?? (AGGREGATED_INTERVAL_MS[interval] ? '60m' : null);
+  const sourceInterval = yahooSourceInterval(symbol, interval, tradingHours);
+  const yahooInterval = DIRECT_YAHOO_INTERVALS[sourceInterval];
   if (!yahooInterval) {
     throw new Error(`Unsupported stock interval: ${interval}.`);
   }
@@ -3242,7 +3311,7 @@ const fetchYahooCandles = async (
       ? INTERVAL_MS[interval] + INTERVAL_MS['1h']
       : INTERVAL_MS[interval];
   const sourceEnd = Math.min(endTime + completionLookaheadMs, now);
-  const start = clampYahooStart(interval, startTime, sourceEnd, now);
+  const start = clampYahooStart(sourceInterval, startTime, sourceEnd, now);
   // The whole window predates Yahoo's retention for this interval — nothing
   // to serve, and asking anyway earns a 422. Callers treat [] as "exhausted".
   if (start >= sourceEnd) {
@@ -3300,7 +3369,6 @@ const fetchYahooCandles = async (
           validationOptions,
         )
       : null;
-  const sourceInterval = AGGREGATED_INTERVAL_MS[interval] === undefined ? interval : '1h';
   const candles = [
     ...(listingDaily?.candles ?? []).map(({ time, open, high, low, close, volume }) => ({
       time,
@@ -3356,6 +3424,7 @@ const fetchYahooCandles = async (
           validationOptions,
         )
       : null;
+  const hourOpenClocks = interval === '1h' ? OVERLAPPING_HOUR_OPEN_CLOCKS.get(symbol) : undefined;
   // 1w/1M cannot use the fixed-width aggregator (a week is not floor(t/7d) and
   // a month is not a fixed width), and passing them through untouched is what
   // let Yahoo's live `regularMarketTime` row become a new primary key on every
@@ -3371,7 +3440,9 @@ const fetchYahooCandles = async (
             .map((time) => time * 1000),
           exchangeTimeZone,
         )
-      : candles;
+      : hourOpenClocks
+        ? aggregateHoursFromOpens(candles, hourOpenClocks)
+        : candles;
   // Yahoo can return a null or impossible running-session row. Recover from its
   // minute candles before downstream validation can leave yesterday as the tail.
   const dailyRecovery =

@@ -101,6 +101,33 @@ test('only a SIP daily extreme beyond its period is sent back through the extrem
   );
 });
 
+test('a week that holds more volume than its days is read again whole', () => {
+  // KO's week of 2022-03-07 on 2026-12-19: rebuilt from the day Alpaca had completed, beside a stored
+  // Tuesday that held the closing print alone.
+  const koWeek: ConsistencyFinding = {
+    symbol: 'KO',
+    kind: 'period_volume_mismatch',
+    interval: '1w',
+    period: '2022-03-07',
+    time: Date.parse('2022-03-07T05:00:00Z'),
+    evidence: {
+      volume: 134_862_982,
+      dailyVolume: 107_442_093,
+      firstDailyTime: Date.parse('2022-03-07T14:30:00Z'),
+      lastDailyTime: Date.parse('2022-03-11T14:30:00Z'),
+      sessions: 5,
+    },
+  };
+  assert.deepEqual(selectSipDailyOutliers([koWeek, spySipWeek]), [
+    {
+      symbol: 'KO',
+      time: Date.parse('2022-03-07T14:30:00Z'),
+      lastTime: Date.parse('2022-03-11T14:30:00Z'),
+    },
+    { symbol: 'SPY', time: spyMonday },
+  ]);
+});
+
 test('findings become one issue per series and kind; clean kinds of checked series resolve', () => {
   const spyMonth: ConsistencyFinding = {
     ...spyWeek,
@@ -129,8 +156,10 @@ test('findings become one issue per series and kind; clean kinds of checked seri
     consistencyIssueKey('AAPL', 'duplicate_daily_session'),
     consistencyIssueKey('AAPL', 'period_close_mismatch'),
     consistencyIssueKey('AAPL', 'period_extreme_mismatch'),
+    consistencyIssueKey('AAPL', 'period_volume_mismatch'),
     consistencyIssueKey('SPY', 'duplicate_daily_session'),
     consistencyIssueKey('SPY', 'period_close_mismatch'),
+    consistencyIssueKey('SPY', 'period_volume_mismatch'),
   ]);
 });
 
@@ -201,7 +230,12 @@ test('the sweep pages through every daily series in key order and pauses between
   assert.deepEqual(summary, {
     series: 5,
     issues: 1,
-    findings: { period_extreme_mismatch: 1, period_close_mismatch: 0, duplicate_daily_session: 0 },
+    findings: {
+      period_extreme_mismatch: 1,
+      period_close_mismatch: 0,
+      period_volume_mismatch: 0,
+      duplicate_daily_session: 0,
+    },
     reverified: 1,
   });
   assert.deepEqual(
@@ -210,7 +244,7 @@ test('the sweep pages through every daily series in key order and pauses between
   );
   assert.equal(saved[0]!.details.samples instanceof Array, true);
   assert.equal((saved[0]!.details.samples as { time: number }[])[0]!.time, spySipWeek.time);
-  assert.equal(resolved.length, 5 * 3 - 1);
+  assert.equal(resolved.length, 5 * 4 - 1);
   assert.deepEqual(reverified, [{ symbol: 'SPY', time: spyMonday }]);
   // Each finished batch is recorded; a completed pass clears the position.
   assert.deepEqual(checkpoints, ['AMC', 'SPY', null]);

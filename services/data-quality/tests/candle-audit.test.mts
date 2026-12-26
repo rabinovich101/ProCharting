@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
   auditCandleSeries,
@@ -9,7 +10,7 @@ import {
 } from '../src/candle-audit.ts';
 import { endsHistoryPriority } from '../src/db.ts';
 import { readBasisSample } from '../src/stored-basis.ts';
-import { INTERVALS, INTERVAL_MS } from '../../market-data/src/intervals.ts';
+import { INTERVALS, INTERVAL_MS, type Interval } from '../../market-data/src/intervals.ts';
 import { VENUES, type Candle, type SourcedCandle } from '../../market-data/src/types.ts';
 import type { Db } from '../../market-data/src/db.ts';
 import {
@@ -740,6 +741,77 @@ test('a series only Yahoo serves is walked in full, although its request goes ou
   }
 });
 
+test("a walk of hours made of Yahoo's 5m rows is one window of what Yahoo keeps of those", async () => {
+  // Under an hourly reach of 730 days the walk would plan 128 days, get 60 and ask again for ever.
+  for (const [venue, symbol] of [
+    ['indices', '^VIX'],
+    ['bonds', '^TNX'],
+  ] as const) {
+    for (const interval of ['1h', '4h', '8h', '12h'] as const) {
+      const { steps, repeated, isFinished } = await walkHistory({ venue, symbol, interval });
+      const name = `${symbol} ${interval}`;
+      assert.ok(isFinished, name);
+      assert.equal(repeated, 0, name);
+      assert.equal(steps.length, 1, name);
+      assert.equal(steps[0]!.start, Date.parse(WALK_NOW) - 60 * day + 7 * 60 * 60_000, name);
+      assert.ok(steps[0]!.receipt!.start <= steps[0]!.start, name);
+      // A cursor from when the hours came from Yahoo's 60m rows: the walk starts over.
+      const walk = { venue, symbol, interval, mode: 'history' as const };
+      const cursor = Date.parse(WALK_NOW) - 300 * day;
+      assert.deepEqual(
+        planCandleAuditWindow({ ...walk, cursor }, now),
+        planCandleAuditWindow({ ...walk, cursor: null }, now),
+        name,
+      );
+    }
+  }
+});
+
+test('a walk leaves an old bar in an hour Yahoo has no rows for, and does not count it', async () => {
+  // docs/runbooks/2026-12-26-overlapping-index-hours.sql relies on it: a series with more bars at the new times than
+  // `checked` has an old one among them.
+  const fixture = '../../market-data/tests/fixtures/yahoo-overlapping-hours-2026-12-24.json';
+  const chart = JSON.parse(readFileSync(new URL(fixture, import.meta.url), 'utf8'))['^VIX 5m'];
+  const { timestamp, indicators } = chart.chart.result[0];
+  const [prices] = indicators.quote as Record<string, (number | null)[]>[];
+  const open = Date.parse('2026-12-23T14:30:00Z');
+  (timestamp as number[]).forEach((time, index) => {
+    if (time * 1000 < open || time * 1000 >= open + 60 * 60_000) return;
+    for (const field of ['open', 'high', 'low', 'close']) prices![field]![index] = null;
+  });
+  const oldBars = [candle(open, 16.41), candle(open + 30 * 60_000, 16.21)];
+  await withProviders({ now: '2026-12-26T12:00:00Z', sessions: [] }, async () => {
+    globalThis.fetch = (async () => new Response(JSON.stringify(chart))) as typeof fetch;
+    const walk: CandleAuditJob = {
+      venue: 'indices',
+      symbol: '^VIX',
+      interval: '1h',
+      mode: 'history',
+      cursor: null,
+    };
+    const { io, state } = harness([], oldBars, walk, Date.now());
+    const result = await auditCandleSeries(
+      db,
+      walk,
+      { now: Date.now(), timeoutMs: 1000 },
+      { ...io, fetch: fetchStockCandlesForPersistence },
+    );
+    assert.equal(result.status, 'repaired');
+    assert.equal(result.details.historyCycleCompleted, true);
+    assert.equal(result.checked, 24);
+    const { start, latestProviderTime } = result.details as Record<string, number>;
+    const atNewTimes = state().stored.filter(
+      ({ time }) =>
+        time >= start! && time <= latestProviderTime! && [15, 30].includes((time / 60_000) % 60),
+    );
+    assert.equal(atNewTimes.length, 25);
+    assert.deepEqual(
+      state().stored.filter(({ time }) => oldBars.some((bar) => bar.time === time)),
+      oldBars,
+    );
+  });
+});
+
 test("a history window of SIP's bars is at most 200 days long", async () => {
   await withProviders({ now: WALK_NOW, sessions: [] }, async () => {
     for (const venue of ['stocks', 'stocks_extended'] as const) {
@@ -972,6 +1044,69 @@ test('a day only Yahoo has is audited where the lake stores it, beside SIP days'
   assert.equal(result.details.yahooOnlyDays, 1);
   assert.equal(result.details.revised, 1);
   assert.deepEqual(state().stored, [yahoo(0, 274.125), kept, yahoo(3, 10.96), sip]);
+});
+
+test("a stored SIP bar beside Yahoo's of today is kept where both are one bar", async () => {
+  const bar = (
+    [open, high, low, close, volume]: number[],
+    sourceProvider: SourcedCandle['sourceProvider'],
+  ): SourcedCandle => ({
+    time: 0,
+    open: open!,
+    high: high!,
+    low: low!,
+    close: close!,
+    volume: volume!,
+    sourceProvider,
+  });
+  // Prices the lake held and Yahoo served on 2026-12-25, rounded. The dates and a volume of 9 are not.
+  const cases: [
+    symbol: string,
+    interval: Interval,
+    sip: number[],
+    yahoo: number[],
+    status: 'healthy' | 'unresolved',
+    kept?: number,
+  ][] = [
+    ['KNDI', '1w', [5.9, 5.937, 3.61, 3.77, 1], [5.9, 5.9, 3.61, 3.77, 9], 'healthy', 1],
+    ['FAMI', '1w', [0.0979, 0.1049, 0.0852, 0.0936, 9], [0.1, 0.1, 0.09, 0.09, 9], 'healthy', 1],
+    // Yahoo's low is a bad print.
+    ['DHY', '1M', [18.8, 19, 17.5, 17.6, 9], [18.8, 19, 0.1, 17.6, 9], 'healthy', 1],
+    ['SW', '1M', [40.13, 47.86, 38.16, 46.26, 9], [40.13, 47.86, 38.16, 46.26, 9], 'healthy'],
+    // Only the open is on another price, then only the close, then both.
+    [
+      'PCSA',
+      '1M',
+      [17_100, 23_580, 15_300, 18_500, 9],
+      [44_600, 44_600, 15_300, 18_500, 9],
+      'unresolved',
+    ],
+    ['BURU', '1M', [5.06, 7, 2.884, 2.908, 9], [5.08, 7, 1.24, 2.24, 9], 'unresolved'],
+    ['SAFE', '1w', [64.87, 67.305, 63.73, 65.54, 9], [58.65, 60.02, 57.49, 58.41, 9], 'unresolved'],
+    // Minute bars are compared exactly, as before.
+    ['AAPL', '15m', [100, 101, 99, 100, 1_000], [100, 101, 99, 100, 1_001], 'unresolved'],
+  ];
+  // A settled bar inside the tail's window.
+  const times = { '1w': Date.UTC(2026, 8, 7, 4), '1M': Date.UTC(2026, 7, 1, 4) };
+  for (const [symbol, interval, sip, yahoo, status, kept] of cases) {
+    const time = interval === '1w' || interval === '1M' ? times[interval] : now - 60 * 60_000;
+    const stored = { ...bar(sip, 'alpaca_sip'), time };
+    for (const mode of ['history', 'tail'] as const) {
+      const barJob: CandleAuditJob = { ...job, symbol, interval, mode };
+      const { io } = harness([{ ...bar(yahoo, 'yahoo'), time }], [stored], barJob);
+      // The upsert never puts Yahoo's row over a SIP one.
+      const upsert = async () => ({ changed: 0, rejected: 1 });
+      const result = await auditCandleSeries(
+        db,
+        barJob,
+        { now, timeoutMs: 1000 },
+        { ...io, upsert },
+      );
+      const step = `${symbol} ${interval} ${mode}`;
+      assert.equal(result.status, status, step);
+      assert.equal(result.details.keptSipBars, kept, step);
+    }
+  }
 });
 
 test('an aimed audit compares a refused session with Yahoo and reports an unproven one', async () => {
