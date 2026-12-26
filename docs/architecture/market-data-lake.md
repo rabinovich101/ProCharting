@@ -1240,6 +1240,22 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
     answer the window stays `unresolved` and is asked again. A Yahoo bar and the running period are never
     questioned.
 
+    A third kind is on the right price and lacks trades. Alpaca completed five NYSE sessions of 2021-22
+    in late 2026. The daily walk corrects such a day, but only Yahoo's bar starts the ordinary rebuild of
+    its week, and for AES, LEG, AVB and ATKR Yahoo serves one to a few recent rows. The bar is rebuilt from
+    the lake's days, under its stored key, where all of this holds:
+    - Yahoo does not serve the period, and the stored bar and every day of it are SIP's.
+    - Open and close are the stored ones within 0.1%, so the price basis did not move. The days reach at
+      least as high and as low, and hold more volume.
+    - SIP serves exactly the lake's days today, in all five values, and none is disputed.
+    - They are every session of Alpaca's calendar in the period. A listing week, a halt and a day SIP has
+      lost leave the bar as it is.
+    - The stored volume is not that of the period's last days alone: such a bar was made without the first
+      ones, which can be from before the listing or another issuer's.
+
+    A bar whose open or close was itself short stays. The calendar costs one more request, for a window
+    with a bar that passes the other checks.
+
     Cost, measured on 651 stocks: a question is 3 requests, or 6 where Yahoo does not confirm every
     session. In 147 ordinary stocks 10% of the audits read the days and 2% asked. That is about 1,000
     reads and 170 questions a day at first. The days are read only since 2020-07-27: all 46 years of

@@ -292,6 +292,14 @@ as `stored_basis_unrepaired` and degrades the `quality-stored-basis` health chec
     decide), TOVX, VRME, INM and HENI (the lake's days are the wrong ones: kept), a Yahoo bar, the
     running week and a week with a day missing in the lake (kept). The days are read, and the providers
     asked, only for a bar that cannot be told right without them; no answer leaves the window unresolved.
+  - Weeks and months short of a day SIP completed later (same files and `candle-audit-postgres.test.mts`):
+    LEG, AES, AVB and ATKR, which Yahoo has cut. **Must hold:** the week and month take the volume and range
+    of their days, and a second audit changes nothing. **Must not change:** a bar whose days are not SIP's,
+    not served alike today, disputed, or not every session of the calendar; one on another open or close,
+    with more volume or a wider range; a Yahoo bar; a listing week beside days from before the listing.
+    To see it on a chart, seed a local lake with short days and the bars made of them, let stand-ins serve
+    the whole days and one recent Yahoo row, run the `1d`, `1w` and `1M` history audits, and read the week
+    of 2021-04-19 on `/?symbol=STOCK%3AAES`, `1w`.
   - The shared rule for a stock Yahoo has cut (`sip-basis-fetch.test.mts`: AIIO's case) and for weeks
     Yahoo contradicts SIP on (`db.test.mts`: FIEE, CBSH after a later split, VRME).
   - With `DATA_QUALITY_CANDLE_TEST_DATABASE_URL` (an empty `candle_audit_test` database),

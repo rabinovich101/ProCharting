@@ -25175,3 +25175,50 @@ stay as they are.
 - **Cleanup.** After Ctrl-C, and after a SIGTERM to the launch command, no process was left and port 3100 was free. The
   documented commands gave back a clean tree.
 - **Not run.** The full `docs.spec.ts` suite and the unit tests: no code they cover has changed.
+
+# Weeks and months of stocks Yahoo has cut keep too little volume (2026-12-26)
+
+## Ask
+The open item of #848: AES, LEG, AVB and ATKR. Their days get right, but a settled week or month keeps the volume of the
+short day. Reproduce it on a local lake. Fix it only where the whole set of right SIP days, the calendar and the price
+basis are established.
+
+## Findings
+- **Cause.** Only a bar Yahoo serves starts the rebuild of a week from its days (#549, #652). Yahoo serves one row of these
+  stocks on `1d` and `1w`, and two to six months, all from July 2026 on (asked on 2026-12-26). The audit already looks at
+  weeks Yahoo no longer serves (`period-basis.ts`), but only at ones on another price than their days.
+- **Prior work.** #848 is the other direction: a week that holds more than its days. #852 and #855 are about the price of
+  a bar. None of them covers this.
+- **Yahoo proves nothing here.** All old days of such a stock come back unproven. What shows the price basis is the stored
+  bar itself: its open and close are still those of its days.
+
+## Checklist
+- [x] Reproduced on Postgres on unchanged code: the day goes from 100 to 1,000 shares, its week stays at 4,100 of 5,000.
+- [x] The rule in `period-basis.ts` (`isShortOfDays`, `isServedAlike`), and the calendar for the audit (`fetchSessionOpens`).
+- [x] Negative tests; 16 deliberate breaks of the rule, each noticed by a test.
+- [x] Main and this change side by side on a local lake, four stand-in stocks.
+- [x] The chart in Playwright with DevTools, before and after.
+- [x] Merged on trial with #848, #852 and #855.
+- [x] Lake docs, service README, verify notes.
+- [ ] Review and merge by the owner.
+
+## Review
+- **Change.** A history audit of `1w` or `1M` also rebuilds a stored SIP bar Yahoo does not serve if it is its days' bar with
+  trades missing. The conditions are in `docs/architecture/market-data-lake.md`, "Weeks and months left behind".
+- **Local lake.** 7,977 rows of LEG, AES, AVB and ATKR with the five short days. On main no week or month moves. With the
+  change LEG and AES are right in every row. AVB's week and month of 2022-03-08, which the stand-in for Alpaca still serves
+  short, and ATKR's of 2021-04-21, for which it has no bar, stay as they were. No row was added, a second weekly audit of
+  AES changes nothing, and #848's check finds nothing to do afterwards.
+- **Chart.** AES, week of 2021-04-19: 5.11M before, 6.33M after, low 15.23 before, 15.18 after. On `1M` the volume of the
+  four months with a short day changed and of no other. No exception. The console errors are requests to backends that do
+  not run locally.
+- **Merging.** No text conflict in the services with any of the three. With #855 one word has to change: its `fetch` returns
+  `{ days, prices }`, so `groupByPeriod(currentDays, interval)` becomes `groupByPeriod(provenDays, interval)`. `tsc` names the
+  line, and the tests pass on that result.
+- **When it takes effect.** With the ordinary walks after a deploy: about 10 days for months, 25 for weeks, once the days are
+  right. Nothing was started.
+- **Not verified.** Production and Alpaca were not asked. The bars and Alpaca's answers are stand-ins; the shape of Yahoo's
+  answers is the real one. How many of the 110 stocks pass every condition is not known.
+
+## Open items
+- [ ] A bar whose open or close was itself short stays, as does one of a period with a session the stock did not trade.

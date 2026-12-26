@@ -232,7 +232,8 @@ for `1d` and, an hour later, `1w` and `1M`; the ordinary audit rewrites the seri
 closes when its recorded sessions match. The weekly and monthly walks then run once more, because
 weeks and months follow the days. A settled SIP week or month since 2020-07-27 that is off its days
 gives way to Yahoo's bar, or is rebuilt from the days where Yahoo no longer serves the period, once the
-providers confirm those days (`src/period-basis.ts`; the audit logs it as `leftBehind`). Where the
+providers confirm those days (`src/period-basis.ts`; the audit logs it as `leftBehind`). So is one that only
+lacks trades SIP has added to its days since, where the lake holds every session as SIP serves it. Where the
 providers disagree, neither is proven and the stored price is one of theirs, it opens `stored_basis_disputed` and rewrites nothing. A session the
 walk has passed and left off, or not reached within `DATA_QUALITY_BASIS_REBASE_GRACE_MS`, gets a
 second restart. Still off after that, the series becomes `stored_basis_unrepaired` and is walked once
