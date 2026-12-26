@@ -572,14 +572,21 @@ The lake makes their `1h` to `12h` bars of 5m rows (`OVERLAPPING_HOUR_OPEN_CLOCK
   makes of Yahoo's two years. Take ports of your own: another session's requests went to a lake on 18097 on 2026-12-26.
   1. Read `^VIX` `1h` on the new one: old and new bars stand side by side at the end. That is the state between deploy
      and script.
-  2. Run `docs/runbooks/2026-12-26-overlapping-index-hours.sql`: dry run, apply, and one read per series. Compare the
-     table with an export from before: nothing older than the first moved bar has changed, `^GSPC` neither, and every bar
-     since equals its 5m rows. A second run finds nothing. The undo gives back the export, also after the reads.
-  3. Run the audits of the 20 series, tail and history: all `healthy`, nothing written. With the build before, they put
+  2. Give `data_quality_jobs` a history and a tail job per series, as the release before leaves them (`retentionStart` 730
+     days back, due in days). Start the audit worker with `DATA_QUALITY_QUOTE_AUDIT_ENABLED=0`, so that it asks no
+     production address, and let another client poll `^VIX` `1h` all the time.
+  3. Run `docs/runbooks/2026-12-26-overlapping-index-hours.sql` in its two runs, the second when no walk waits. Compare
+     the table with an export from before: nothing older than the first changed bar differs, `^GSPC` neither, every bar
+     since equals its 5m rows, no gap is longer than a long weekend, and the undo gives back every moved bar. A third run
+     finds nothing.
+  4. Run the audits of the 20 series, tail and history: all `healthy`, nothing written. With the build before, they put
      old bars back: both services have to run the release first.
-  4. Do the runbook's step 3 through the app, with another client polling `^VIX` `1h` meanwhile. Then `/api/stocks` must
-     serve no old bar with `limit=1000` and without `confirm`. After a read that said `deferred` it served all 577 as confirmed.
-  - Measured 2026-12-26: 2,902 bars moved, 2,830 new ones checked, none wrong, 40 of 40 audits healthy.
+  5. Do the runbook's step 4 through the app. Then `/api/stocks` must serve no old bar with `limit=1000` and without
+     `confirm`. After a read that said `deferred` it served all 577 as confirmed.
+  - Measured 2026-12-26: 20 walks in 18 s, 614 bars moved, 2,830 new ones checked, none wrong, 40 of 40 audits healthy.
+  - The first version of the script took the 60 days out and left it to the next read to fill them. With a client polling,
+    a read that was under way put the newest bars back after the commit, the next one started there, and 58 days were
+    missing while it said `fresh`. A repair that takes bars out must not count on a read to bring them back.
 - **Chart.** Signed in, `/?symbol=INDEX:%5EVIX` and `/?symbol=BOND:%5ETNX` on `1h`, `INDEX:%5EVIX` also on `4h`: hover the
   last bars and compare the legend with TradingView (`TVC:VIX`, `TVC:TNX`) by hand. 2026-12-23 10:30: 16.99, 16.99, 16.41,
   16.41 here and a cent lower in the first two there. Before, the bar of 11:00 had a low of 16.30.

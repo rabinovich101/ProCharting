@@ -25204,10 +25204,11 @@ on, the old bars end and the new ones begin.
 - [x] `candle-audit.ts` and backfills plan their windows inside those 60 days.
 - [x] Tests on Yahoo's real charts; nine fail on the code before.
 - [x] `docs/runbooks/2026-12-26-overlapping-index-hours.sql` with dry run, copy and undo, and its case in the gate test.
-- [x] Two local lakes, the chart, the audits, the script and the runbook's steps through the app.
+- [x] Two local lakes, the chart, the audits, the script and the runbook's steps through the app, an independent review.
 - [x] TradingView by hand, docs, runbook, README, verify notes.
 - [ ] Review and merge by the owner.
-- [ ] After the deploy: the script on production and the reads after it (`docs/runbooks/data-quality.md`, "Overlapping index hours").
+- [ ] After the deploy: the script on production in its two runs, and the reads after it (`docs/runbooks/data-quality.md`,
+  "Overlapping index hours").
 - [ ] The first trading day after it: the running hour of `^VIX` and `^TNX`.
 - [ ] `30m` bars of `^VIX`'s night session: Yahoo keys them 03:00 and 03:30, TradingView 03:15 and 03:45.
 - [ ] If the older bars should be right as well: Yahoo still gives most of `^VIX`'s day hours, one request per bar, two years back.
@@ -25220,9 +25221,13 @@ on, the old bars end and the new ones begin.
   builds the hours. The request, its limits and the windows of audits and backfills all ask that function.
 - **Tests.** Every hour is compared with Yahoo's 15m or 30m rows of the same day. Eight breaks of the rule, each noticed; one
   only after a test was tightened (a yield missing from the list).
-- **Two local lakes** seeded with what the old code makes of Yahoo's two years, 41,921 bars. The script moved 2,902 bars, and
-  one read per series stored them anew. 2,830 new bars, checked with a separate calculation, equal their 5m rows. Everything
-  older and `^GSPC` are untouched, a second run finds nothing, and the undo gives back the table, also after the reads.
+- **Two local lakes** seeded with what the old code makes of Yahoo's two years, 41,921 bars. With the audit worker running and
+  a client polling, the script's first run queued 20 walks, done in 18 s, and both runs moved 614 bars. 2,830 new bars, checked
+  with a separate calculation, equal their 5m rows. Everything older and `^GSPC` are untouched, a third run finds nothing, and
+  the undo gives back every moved bar.
+- **The script's first version could lose 58 days.** It took the 60 days out and left it to the next read to fill them. A read
+  starts at the newest stored bar, and a polling chart had put the last few back. Reproduced here, and found independently by a
+  reviewer who only had the code. Now the new bars are stored first, and only an old bar with a new one in its place goes.
 - **Audits.** With this code 40 of 40 are healthy and write nothing. With the old code they put old bars back, so both services
   have to run the release before the script.
 - **The runbook's steps through the app** found a trap: after a read that said `deferred` the app served all 577 old bars from its

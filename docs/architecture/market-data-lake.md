@@ -687,7 +687,9 @@ times their hours count from.
 - **Rule.** Their `1h` to `12h` bars are made of Yahoo's 5m rows. The hours count from the day's opens, and the next open
   cuts an hour off: `^VIX` has 03:15 to 09:15 for the night session and 09:30 to 15:30 for the
   day, the yields 08:20 to 14:20, the others 09:30 to 15:30. On a short day `^VIX` ends at 13:15, inside the hour of
-  12:30. These are TradingView's times. `4h` to `12h` keep their UTC keys, and only their content changes.
+  12:30. These are TradingView's times, compared for `^VIX`, `^TNX` and `^VVIX`. `^OMXC25` has two bars a day, 09:30 and
+  10:30: Yahoo has only the last 95 minutes of Copenhagen's session. `4h` to `12h` keep their UTC keys, and only their
+  content changes.
 - **Which.** `^VIX`, `^TNX`, `^TYX`, `^FVX`, `^IRX` and `^OMXC25`, which the app offers, and Cboe's volatility indices
   (`^VIX1D`, `^VIX9D`, `^VIX3M`, `^VIX6M`, `^VVIX`, `^VXN`, `^VXD`, `^OVX`, `^GVZ`), which the symbol search finds. The
   other 80 Yahoo symbols the app offers with intraday data are right.
@@ -713,9 +715,11 @@ times their hours count from.
   - *The last 60 days.* The yields' hours and all `4h` to `12h` bars have the same keys as before, so reads and audits
     correct them in place. `^VIX`'s hours have other times, and so have the yields' on a short day, which Yahoo starts at
     10:30. Nothing takes the old ones away, and a chart draws both kinds.
-    `docs/runbooks/2026-12-26-overlapping-index-hours.sql`, which the owner runs after the deploy, moves the 20 series'
-    bars of the last 60 days to `market_candles_quarantine`. A series then ends 60 days ago, and the next read of its tail
-    stores the rest anew (`planGapFill` fetches from the last stored bar on).
+    `docs/runbooks/2026-12-26-overlapping-index-hours.sql`, which the owner runs after the deploy, queues the history
+    walks of the 20 series, one window each, and then moves every old hour whose new one is stored to
+    `market_candles_quarantine`. In that order, because a read cannot fill the 60 days once they are taken out: it starts
+    at the newest stored bar, and a chart that polls puts the last few back at once. Tried that way round on a local
+    lake, 58 days were missing and the read said `fresh`.
   - *Older ones stay.* Their closes are right. `^VIX`'s opens are off by 1.3% on average, 40% of its highs are too high
     and 32% of its lows too low, by 1.2 and 1.4%; the yields are off by a tenth of that. The two kinds meet on one day,
     where the old bars end and the new ones begin, and before it `^VIX`'s hours are keyed on the full hour. No fetch

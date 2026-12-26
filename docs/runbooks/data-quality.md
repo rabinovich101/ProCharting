@@ -635,10 +635,13 @@ chart of `^VIX` shows old and new bars side by side until this has been done onc
    ssh procharts 'docker ps --format "{{.Image}}" | grep -E "procharting-(market-data|data-quality):"'
    ```
 
-2. Dry run, then apply `2026-12-26-overlapping-index-hours.sql`; its header has both commands. It moves about 2,900 bars
-   of 20 series to the quarantine table. Until step 3 those series end 60 days ago.
-3. Read every series until the lake has asked Yahoo for it. That stores the last 60 days anew and renews the app's own
-   copy:
+2. Dry run, then apply `2026-12-26-overlapping-index-hours.sql`; its header has both commands. This first run queues the
+   history walks of 20 series. The auditor then reads the last 60 days of each from Yahoo, in a few minutes.
+3. When the dry run shows no walk waiting, apply again. That moves the old bars, about 600 in both runs together, to the
+   quarantine table. An old bar without its new one stays, so do it until the dry run finds nothing. A walk that still
+   waits after half an hour did not get through: its status says how the last try ended, and another apply queues it
+   again.
+4. Renew the app's own copy of every series:
 
    ```bash
    for symbol in VIX TNX TYX FVX IRX; do for interval in 1h 4h 8h 12h; do
@@ -650,7 +653,7 @@ chart of `^VIX` shows old and new bars side by side until this has been done onc
 
    It takes under a minute. A read that says `deferred` is not enough: another one was at the series, and the app goes on
    serving the old bars from its copy, as confirmed. If the loop hangs at a series, Yahoo does not answer.
-4. The dry run now finds nothing, and `^VIX` on `1h` has bars at 09:30, 10:30 and so on, as on TradingView.
+5. `^VIX` on `1h` now has bars at 09:30, 10:30 and so on, as on TradingView.
 
 What it moved:
 
@@ -659,7 +662,8 @@ select * from public.market_candles_quarantine
  where symbol = '^VIX' and quarantine_reason like 'overlapping hour%' order by interval, time;
 ```
 
-Bars older than 60 days stay as they were stored. The undo in the header is for going back to a release before this one.
+Bars older than 60 days stay as they were stored. The undo in the header is for going back to a release before this one;
+the header also says which new bars have to go then.
 
 ## Turning things off
 
