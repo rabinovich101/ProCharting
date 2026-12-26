@@ -75,7 +75,10 @@ values
   -- A short day: SIP's last bar, and Yahoo's row at the close.
   ('stocks', 'AAPL', '30m', pg_temp.epoch_ms('2025-11-28 12:30 America/New_York'), 10, 12, 9, 11, 5, 'alpaca_sip'),
   ('stocks', 'AAPL', '30m', pg_temp.epoch_ms('2025-11-28 13:00 America/New_York'), 11, 11, 11, 11, 0, 'yahoo'),
-  -- An index's last hour of that day in two rows.
+  -- An old bar on the full hour between SIP's on the half hour.
+  ('stocks', 'LMT', '1h', pg_temp.epoch_ms('2021-03-05 09:30 America/New_York'), 338, 340, 336, 339, 9, 'alpaca_sip'),
+  ('stocks', 'LMT', '1h', pg_temp.epoch_ms('2021-03-05 10:00 America/New_York'), 289, 290, 288, 289, 1, 'legacy'),
+  -- An index's last hour of that short day in two rows.
   ('indices', '^GSPC', '1h', pg_temp.epoch_ms('2025-11-28 12:30 America/New_York'), 100, 103, 99, 101, 7, 'yahoo'),
   ('indices', '^GSPC', '1h', pg_temp.epoch_ms('2025-11-28 13:00 America/New_York'), 101, 104, 100, 102, 8, 'yahoo'),
   -- Hours of ^VIX ten days ago: an old one, the new one that replaces it, and an old one without a new one. The two of 30
@@ -113,6 +116,27 @@ select 'stocks', symbol, interval, pg_temp.epoch_ms(newest - n * step), price, p
  ) as priced;
 SQL
 
+# DV as production held it on 2026-12-26: 185 sessions without a trade before its listing, and the month
+# built from them.
+sql seeded_lake <<'SQL'
+insert into public.market_candles
+  (venue, symbol, interval, time, open, high, low, close, volume, source_provider)
+select 'stocks', 'DV', '1d', (extract(epoch from (day + time '09:30') at time zone 'America/New_York') * 1000)::bigint,
+       36.9, 36.9, 36.9, 36.9, 0, 'alpaca_sip'
+  from (select generate_series('2020-07-27'::timestamp, '2021-04-20', '1 day')::date as day) as days
+ where extract(isodow from day) < 6
+   and day not in ('2020-09-07', '2020-11-26', '2020-12-25', '2021-01-01', '2021-01-18', '2021-02-15', '2021-04-02');
+insert into public.market_candles
+  (venue, symbol, interval, time, open, high, low, close, volume, source_provider)
+values ('stocks', 'DV', '1d', 1619011800000, 35, 38.28, 33.04, 36, 10126634, 'alpaca_sip'),
+       ('stocks', 'DV', '1w', 1618804800000, 35, 38.28, 33.04, 34.24, 12060094, 'alpaca_sip'),
+       ('stocks', 'DV', '1M', 1617249600000, 36.9, 38.28, 31.43, 35.21, 14214829, 'alpaca_sip');
+insert into public.market_ingestion_state (venue, symbol, interval, oldest_time)
+values ('stocks', 'DV', '1d', 1595856600000);
+insert into public.data_quality_jobs (venue, symbol, interval, mode, cursor, next_check_at, checked_at, status)
+values ('stocks', 'DV', '1d', 'history', 1515131222756, '2026-01-01', '2026-01-01', 'healthy');
+SQL
+
 # The whole database. pg_dump prints a random key in its \restrict lines.
 dump() {
   docker exec "$CONTAINER_NAME" pg_dump -U postgres "$1" | grep -vE '^\\(un)?restrict '
@@ -126,8 +150,10 @@ run_script() {
   docker exec -i "$CONTAINER_NAME" psql -U postgres -d "$database" -q "$@" \
     < "$RUNBOOKS_DIR/$script" 2>&1
 }
+# The state each run starts from.
+template=seeded_lake
 fresh_lake() {
-  sql postgres -c 'drop database if exists lake' -c 'create database lake template seeded_lake' 2>/dev/null
+  sql postgres -c 'drop database if exists lake' -c "create database lake template $template" 2>/dev/null
 }
 
 seeded_dump="$(dump seeded_lake)"
@@ -218,6 +244,59 @@ check 2026-12-26-overlapping-index-hours.sql \
    and exists (select 1 $jobs symbol = '^TNX' and cursor is null and priority_until > now())
    and not exists (select 1 $jobs symbol = '^VIX' and cursor is null)"
 check_undo 2026-12-26-overlapping-index-hours.sql
+check 2026-12-25-off-grid-legacy-bars-quarantine.sql \
+  "(select count(*) = 1 and min(source_provider) = 'alpaca_sip' from public.market_candles where symbol = 'LMT')
+   and exists (select 1 from public.market_candles_quarantine where symbol = 'LMT')"
+check_undo 2026-12-25-off-grid-legacy-bars-quarantine.sql
+
+# DV's days have an undo script of their own. It starts from what the first script leaves.
+dv_days=2026-12-26-dv-pre-listing-days.sql
+dv_jobs="select * from public.data_quality_jobs order by venue, symbol, interval, mode"
+dv_start="select oldest_time from public.market_ingestion_state where symbol = 'DV'"
+is_dv_clean="(select count(*) = 1 from public.market_candles where symbol = 'DV' and interval = '1d')
+   and (select open = 35 from public.market_candles where symbol = 'DV' and interval = '1M')
+   and (select count(*) = 186 from public.market_candles_quarantine where symbol = 'DV')
+   and ($dv_start) = 1619011800000"
+check "$dv_days" "$is_dv_clean"
+[[ "$(sql lake -c "$dv_jobs")" == "$(sql seeded_lake -c "$dv_jobs")" ]] || fail "$dv_days: a job changed"
+if run_script lake "$dv_days" -v apply=1 >/dev/null; then fail "$dv_days: a second run passed the check"; fi
+[[ "$(sql lake -c "select $is_dv_clean")" == t ]] || fail "$dv_days: a second run changed rows"
+
+sql postgres -c 'create database applied_lake template lake'
+template=applied_lake
+original_dump="$seeded_dump"
+seeded_dump="$(dump applied_lake)"
+check 2026-12-26-dv-pre-listing-days-undo.sql \
+  "(select count(*) = 186 from public.market_candles where symbol = 'DV' and interval = '1d')
+   and not exists (select 1 from public.market_candles_quarantine where symbol = 'DV')
+   and ($dv_start) = 1595856600000"
+[[ "$(candles lake)" == "$seeded_candles" ]] || fail "$dv_days: the undo did not restore the candles"
+template=seeded_lake
+seeded_dump="$original_dump"
+
+# The week of the listing opens at 36.90 as well once a walk has built it from those days.
+fresh_lake
+sql lake -c "update public.market_candles set open = 36.9 where symbol = 'DV' and interval = '1w'"
+before="$(candles lake)"
+run_script lake "$dv_days" -v apply=1 >/dev/null || fail "$dv_days: refused a week that opens at 36.90"
+[[ "$(sql lake -c "select count(*) from public.market_candles where symbol = 'DV' and open = 35")" == 3 ]] \
+  || fail "$dv_days: the week was not corrected"
+run_script lake 2026-12-26-dv-pre-listing-days-undo.sql -v apply=1 >/dev/null
+[[ "$(candles lake)" == "$before" ]] || fail "$dv_days: the undo did not restore the week"
+
+# Any other state than the reported one stops the script.
+for other_state in \
+  "update public.market_candles set volume = 5 where symbol = 'DV' and time = 1618925400000" \
+  "delete from public.market_candles where symbol = 'DV' and time = 1595856600000" \
+  "insert into public.market_candles values ('stocks', 'DV', '1M', 1556683200000, 30, 31, 29, 30, 9, now(), 'yahoo')" \
+  "insert into public.market_candles_quarantine (venue, symbol, interval, time, open, high, low, close, volume, ingested_at, quarantine_reason)
+   values ('stocks', 'DV', '1d', 1595856600000, 1, 1, 1, 1, 1, now(), 'other')"; do
+  fresh_lake
+  sql lake -c "$other_state"
+  before="$(dump lake)"
+  if run_script lake "$dv_days" -v apply=1 >/dev/null; then fail "$dv_days: ran on: $other_state"; fi
+  [[ "$(dump lake)" == "$before" ]] || fail "$dv_days: wrote on: $other_state"
+done
 check reused-ticker-series-reset.sql \
   "not exists (select 1 from public.market_candles where symbol = 'SUPN')
    and not exists (select 1 from public.market_ingestion_state where symbol = 'SUPN')
@@ -229,4 +308,4 @@ if (( failures > 0 )); then
   printf 'runbook-apply-gate: %s checks failed\n' "$failures" >&2
   exit 1
 fi
-printf 'runbook-apply-gate: 9 scripts, 11 gates: only apply=1 persists; the undo and the copies restore\n'
+printf 'runbook-apply-gate: 12 scripts, 14 gates: only apply=1 persists; the undo and the copies restore\n'

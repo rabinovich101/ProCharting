@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import pg from 'pg';
 
+import type { Db } from '../src/db.ts';
 import {
+  countUnresolvedQuarantinedKeys,
   exactRepairWindowEnd,
+  listUnresolvedQuarantinedKeys,
   parseRepairArgs,
   repairQuarantinedCandles,
   restoreQuarantinedCandle,
@@ -208,4 +212,43 @@ test('repair CLI arguments are bounded integers', () => {
 test('monthly repair windows use the existing safe provider-window sizing', () => {
   const monthly = { ...key, interval: '1M' as const };
   assert.equal(exactRepairWindowEnd(monthly), monthly.time + 31 * 24 * HOUR);
+});
+
+const databaseUrl = process.env.BREADTH_TEST_DATABASE_URL;
+test('bars a clean-up script took out are not asked for again and hold up no other row', { skip: !databaseUrl }, async () => {
+  const client = new pg.Client({ connectionString: databaseUrl });
+  await client.connect();
+  try {
+    await client.query(`create temporary table market_candles_quarantine (
+      venue text, symbol text, interval text, time bigint, quarantine_reason text,
+      quarantined_at timestamptz, repaired_at timestamptz)`);
+    const rows: [string, string, string | null][] = [
+      ['CLEANED', 'off the regular grid, source legacy', null],
+      ['SHORTDAY', 'after an early close, source yahoo', null],
+      ['REPAIRED', 'high and low must envelope open and close', '2026-08-12'],
+      ['BROKEN', 'OHLC values must be greater than zero; high and low must envelope open and close', null],
+      ['SPLIT', 'left behind by a split of its session', null],
+    ];
+    for (const [index, [symbol, reason, repairedAt]] of rows.entries()) {
+      await client.query(
+        `insert into pg_temp.market_candles_quarantine
+         values ('stocks', $1, '1h', $2, $3, timestamptz '2026-08-11' + $4 * interval '1 day', $5)`,
+        [symbol, key.time, reason, index, repairedAt],
+      );
+    }
+    const db = {
+      query: (text: string, values?: unknown[]) =>
+        client.query(text.replaceAll('public.', 'pg_temp.'), values),
+    } as unknown as Db;
+
+    // The two clean-up rows are the oldest: a run of one row used to take the first of them every time.
+    assert.deepEqual(await listUnresolvedQuarantinedKeys(db, 1), [{ ...key, symbol: 'BROKEN' }]);
+    assert.deepEqual(
+      (await listUnresolvedQuarantinedKeys(db, 10)).map(({ symbol }) => symbol),
+      ['BROKEN', 'SPLIT'],
+    );
+    assert.equal(await countUnresolvedQuarantinedKeys(db), 2);
+  } finally {
+    await client.end();
+  }
 });

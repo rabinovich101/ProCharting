@@ -24804,7 +24804,7 @@ prepare it as a pull request. No production write.
   #836 had measured them there.
 
 ## Open items
-- [ ] The `1h` series of AAPL, FN, GWRE, LMT, PLTR and VSH hold `legacy` bars on the full hour between Alpaca's on the half
+- [x] (Counted, script ready: the last entry.) The `1h` series of AAPL, FN, GWRE, LMT, PLTR and VSH hold `legacy` bars on the full hour between Alpaca's on the half
   hour (LMT 10,532, VSH 8,000), adjusted for dividends. A chart draws both: LMT's closes at 288.71, 336.58 and 288.04 in
   turn on 2021-03-05. Needs a count over all series and an owner-run clean-up. So do the `legacy` `30m` bars from outside trading hours (SMCI 605, VSH 23, LMT 14).
 - [ ] `backfill` and gap-fill record Yahoo's 60 or 730 days as the coverage of a fetch Alpaca served in full. A `30m`
@@ -24819,13 +24819,13 @@ The read-only report counts those rows by symbol and interval. Cleanup remains o
 - [x] Readers traced to the end: alerts, backtests, saved drawings.
 - [x] Writers: what makes a row `legacy`, and when migration 025 runs again.
 - [x] Census file `docs/runbooks/stock-off-grid-legacy-bars-census.sql`, checked on a local database.
-- [ ] Run the census on production, outside US market hours and the nightly sweep. If it finds many more series than
+- [x] Run the census on production, outside US market hours and the nightly sweep. If it finds many more series than
   AAPL, FN, GWRE, LMT, PLTR, SMCI and VSH, tell the owner before writing the script.
-- [ ] Owner-run script that moves the bars to `market_candles_quarantine`: counts by default, `apply=1`, undo.
-- [ ] Migration 025's copies: if part 4 of the census shows any, the script has to deal with them too.
-- [ ] Apply and undo on a local database with production's rows of LMT, VSH and SMCI, then `repair-quarantined`.
-- [ ] LMT's `1h` chart before and after in Playwright on a local lake.
-- [ ] Document and verify the cleanup, then open its pull request.
+- [x] Owner-run script that moves the bars to `market_candles_quarantine`: counts by default, `apply=1`, undo.
+- [x] Migration 025's copies: if part 4 of the census shows any, the script has to deal with them too. None it could put back.
+- [x] Apply and undo on a local database with production's rows of LMT, VSH and SMCI, then `repair-quarantined`.
+- [x] LMT's `1h` chart before and after in Playwright on a local lake.
+- [x] Document and verify the cleanup, then open its pull request. See "Old stock bars off the regular grid: the clean-up" below.
 
 ## Review
 - **Alerts:** an alert on a drawn line counts every bar since the line's first point, not the newest two. The deleted bars
@@ -25004,7 +25004,7 @@ Take out the 173 flat `4h` bars at 16:00 New York that Yahoo's quote at the clos
 - [x] Replays against the version before, a local run of the real worker, the chart.
 - [x] Independent review: four reviewers, a skeptic for each. What it found is fixed or listed under "Not covered".
 - [x] Docs, verify notes.
-- [ ] Merge, deploy, read production.
+- [x] Merge, deploy, read production (live since 2026-12-24 18:18Z, read on 2026-12-25).
 
 ## Review
 - **Running candles**, the real answers and rows of 520 stocks through the whole fetch path, all five fields: of
@@ -25027,6 +25027,16 @@ Take out the 173 flat `4h` bars at 16:00 New York that Yahoo's quote at the clos
 - **To expect after the deploy.** TGHL's December low rises from 0.1202 to 0.1676: Yahoo has withdrawn those days and
   the lake never had them. The end of the month would take it as well. And 61 of the 103 open price-basis issues,
   the ones rule 3 judged, may restart their stock's walks twice again, intraday ones included.
+- **Production, 21 hours after the deploy.** GPUS's 128 days are right. FLD's 525 are not: its walk stands at its first
+  window ("FLD's history walk stands at one bar"). 51 of the 116 split stocks with a wrong December candle fit their
+  days. The worker had not reached the other 65, and a round of the months takes about three days. ZYN and COOT split
+  since, and Yahoo's own candle is wrong for both.
+- **Overwritten prices.** 29,848 rewritten bars compared with Yahoo's: 83 are over 9% off. 78 are GPUS's, which Yahoo
+  rounds to 9,000 dollars, and in four (BURU twice, GORO, YFOR) Alpaca's price is the better one. One may have been right
+  before: CNDA's month of October 2021 opens at 17.21, from flat days without a trade that Alpaca lists before the
+  stock's first one, as it does for FGL. After the rewrite GSK, UHAL, VYX, ZWS, ZD and XXII equal TradingView in June 2021.
+  SKYD's and BFLR's 9,615 restored rows have not moved, but for the running ones. IP's 299 days before its spin-off of
+  2021-10-01 were 5.6% above TradingView and are 5.6% below it now, because Alpaca takes the spin-off off twice.
 
 ## Open items
 - [ ] A running candle stays wrong until its month ends where Yahoo's own is (CAN, TTMX, RYET, BOLD, SST, FULC). The
@@ -25177,6 +25187,128 @@ stay as they are.
   documented commands gave back a clean tree.
 - **Not run.** The full `docs.spec.ts` suite and the unit tests: no code they cover has changed.
 
+# Daily bars of NYSE stocks that hold only part of the day (2026-12-25)
+
+## Ask
+Some daily bars of NYSE stocks hold only a small part of the day (2021-04-19, 2021-10-25, 2022-01-24, 2022-03-08).
+Count them, find the cause and why nothing repairs them, and prepare the smallest right fix. No write to
+production without the owner.
+
+## Findings
+- **7,396 bars of 1,988 stocks,** counted against Yahoo's volume, on five days: 2022-01-26 has it too, more mildly.
+  269 more of 107 stocks Yahoo no longer covers. High or low is off by over 2% in 1,549 of them. The close is
+  right but for 30.
+- **Alpaca lacked the trades.** On three of the days its bar held little more than the opening and closing prints of
+  stocks listed on the NYSE. Its half-hour bars were as empty, so a day could not be rebuilt from them.
+- **Alpaca has completed them since,** 2021-10-25 only on 2026-12-24 at 02:00 UTC. The weekly and monthly walks show
+  it: they rebuild a week from the days Alpaca serves, and the weeks they built in December hold the whole day.
+- **The lake kept the old days** because a daily walk comes back after about three months, a weekly one after 25
+  days. Nothing compared the volume of the two.
+- **My first plan was wrong.** I was going to rebuild such a day from half-hour bars in the daily fetch. That
+  Alpaca still served the short days was true on 2026-10-04 and not any more, and LMT's hours showed that the half
+  hours had been empty as well.
+- **My first count was too high.** Yahoo multiplies the volume of some stocks by a constant factor (CTVA by 6),
+  and I had taken their days for short.
+- **The script's guard was wrong,** found in the review of the pull request, before any use. `\if :{?apply}` asks only
+  whether the variable exists, so `apply=0` and `apply=false` committed as well. I had copied it from older scripts.
+
+## Checklist
+- [x] Count over every stock series, with a normal day beside each of the five; days before 2020-07-27; weeks and months.
+- [x] What Alpaca served, dated by the walks. What Yahoo serves.
+- [x] `lake-consistency.ts`: a SIP week that holds over 5% more volume than its SIP days has its days read again
+  (`period_volume_mismatch`).
+- [x] Unit and database tests; 10 breaks of the new code, each noticed by a test.
+- [x] `docs/runbooks/2026-12-25-nyse-short-days-reread.sql` for the stored bars, tried on the live release locally.
+- [x] `docs/runbooks/nyse-short-days-census.sql`, read-only, run on production.
+- [x] The chart in Playwright on a real local lake, before and after.
+- [x] Docs, verify notes.
+- [x] The script commits with `apply=1` only. `scripts/tests/nyse-short-days-reread.test.sh`, in CI, tries it without
+  `apply`, with nine other values and with 1.
+- [x] The script leaves alone walks that have priority already (new stocks, price repairs) and weekly and monthly walks
+  that have never run: from 1970 the health page would count a wait of 56 years.
+- [x] The script read against the live code by four reviewers, each with a second reader. The two exclusions above, the
+  wait of TWTR, FRC and PXD, the lost place and the eight stocks missing from the count come from them.
+- [x] The script on production (approved by the owner on 2026-12-25): applied once on 2026-12-26 at 00:13 UTC, after a
+  copy of the job rows and a dry run with the same counts.
+- [x] The census. Every daily, weekly and monthly bar around the five days compared with a copy from before, for all
+  affected stocks.
+- [ ] The owner decides whether the daily walks get their old place back (see the review).
+- [ ] After the merge and the deploy: the first pass of the new check (verify notes, "Days shorter than their week").
+
+## Review
+- **Change.** The daily pass over the lake already reads every day, week and month. It now compares the volume of a
+  week with its days and sends the days of such a week through the audit that already repairs single days. One
+  request each for the calendar, Alpaca's days and Yahoo's.
+- **A normal thin day is not touched.** Of 72,494 ordinary weeks of 266 stocks the check fires on one, which lacks
+  days. What it asks for is compared with Alpaca before anything is written, and a close over 1% off is refused.
+- **Cost.** No further read of the disk: the plan on production is the same. Without the script the first pass would
+  have read about 4,900 weeks again, about nine hours with the pause of 5 seconds after each. The script's walks were
+  expected to ask Alpaca about 20 times a minute; that was not counted on production.
+- **The run on production (2026-12-26).** 2,184 daily, 2,184 monthly and 2,183 weekly walks. The days were done after
+  8.5 hours, weeks and months after 17.7, through a reboot and three deploys of other work. The bars around the five
+  days were compared with a copy of 25 December, and a reviewer counted the figures again from the raw files.
+  - **Short days.** 7,100 of 7,665 hold more volume. Of these 7,100, where Yahoo still has the stock, 95% hold at least
+    95% of its volume on the first four days. On 2022-03-08 only 80% of them reach that. Another 1,716 bars of the five
+    days have new values, 1,622 of them on 2022-01-26. 63 of these more than doubled their volume, so the count had
+    missed them (AES, UTZ, SST).
+  - **As they were:** 565. For 467 Alpaca serves the stored bar or its price is refused (415 of 2022-03-08), 87 belong
+    to 35 stocks whose series has a gap after them, 11 to FRC, PXD, SW and TWTR, whose walks come later.
+  - **Census,** bars under half the usual volume: 60 of 1,762 are left on 2021-04-19, 76 of 1,698 on 2021-10-25, 28 of
+    1,071 on 2022-01-24, 41 of 110 on 2022-01-26, 372 of 1,857 on 2022-03-08. Normal days beside them have 49 to 117.
+  - **Weeks and months,** counted where the bar and all its days are Alpaca's. Before the run 4,870 of 7,909 weeks held
+    over 5% more volume than their days, now 6 do (ATTOF, CNDA, IP, MSGK). Measured against the repaired days, 2,160
+    stored weeks were over 5% too small themselves and 1,949 months over 1%. 86 and 80 still are, all but 7 of them of
+    32 stocks whose older history Yahoo no longer serves. Of the 64 weeks and 51 months with Yahoo's rows 21 and 24
+    hold less than their days too (SW, SAFE, VELO, TEVA), part of it a difference between the two providers.
+  - **Prices.** Open, high, low and close match the days in all but 32 of 7,900 weeks and 6 of 7,920 months.
+  - **Other days around the five:** 156 of 86,671 changed. 104 of ENOV, FBIN, XPO and CIG.C, whose bars from before a
+    spin-off or stock dividend gave way to Yahoo's adjusted ones. 52 of VYX and ZWS, which the lake's price-basis
+    check had moved on 25 December, after the copy.
+  - **Days further away** were not compared bar by bar. The worker's log, kept from 07:21 UTC on, shows 89 days of SNX
+    in 2020 and about 640 older days of SCCO. In a sample of 27 stocks 557 of 3,344 days since July 2026 changed, 554
+    in volume alone (median 0.02%).
+  - **A price jump that stays for a while:** where a walk brings another price factor, older days keep the old one until
+    the walk reads them. SCCO's daily bars from before 2018-01-05 are 1% above its weekly bars.
+  - **No result** in 20 of the 4,368 weekly and monthly walks of these stocks. 10 had failed before the run too (SAFE,
+    SW, TEVA). For FCT, IAE, IHD and NBST Yahoo serves nothing any more. New are BEPC `1w`, GPACW `1M` and UAMY `1M`.
+  - **The lake's own checks** had closed 38 old findings in these stocks by 18:20 UTC and opened one (ACH, a day of
+    November 2026), with the pass about two thirds through.
+  - **One new fault:** DV holds 185 flat days without volume from before its listing. Alpaca serves them, and any walk
+    would have stored them ([#859](https://github.com/rabinovich101/ProCharting/pull/859)).
+  - **Live site,** signed out (Playwright): KO on 2022-03-08 reads O 61.45 H 61.54 L 58.59 C 58.66. No page error, no
+    failed request.
+- **Real worker, locally,** production's rows of 13 stocks: the pass alone repaired every short day once its week
+  had moved. No other daily row changed.
+- **Chart (Playwright), real lake and app.** KO `1d` on 2022-03-08 read O 58.66 H 58.66 L 58.66 C 58.66, a gap in the
+  chart. On the lake the pass has repaired it reads O 61.45 H 61.54 L 58.59 C 58.66, and the bars beside it are the
+  same. No candle request failed.
+- **Tests,** with `main` through #862 merged. data-quality: 239 pass with all seven database files on Postgres 17, the
+  audit's file on 15 too. market-data, not changed here: 736 pass, 3 skipped. Both guard tests of the runbook scripts
+  pass (`nyse-short-days-reread.test.sh`, `runbook-apply-gate.test.sh`).
+- **Guard.** The script compares the value itself (`:'apply' = '1'`) and ends with `Applied.` or `Dry run, nothing
+  changed.` The test fails on the old guard and on four other wrong ones. On Postgres 15 and 17 the old script
+  committed with all ten values tried, the new one with 1 alone.
+- **The daily walks lost their place.** Most stood between 1972 and 1981, near the end of their first way back, and
+  started again. The lake gets the years before May 1977 of up to 119 stocks (WMT, F, AXP) in March instead of January,
+  and until then the scanner has no All-time levels for those that lack them today. The job rows were copied right
+  before the run, so the places can be put back.
+- **Not verified.** Alpaca was not asked directly, only through the walks. The new check has not run on production yet.
+
+## Open items
+- [ ] 415 bars of 2022-03-08, over half of them of closed-end funds, are as short as before, and about 70 repaired ones
+  are completed only in part. The pass or the daily walk picks them up after Alpaca completes them. If it does not,
+  their day could be taken from Yahoo, which needs a rule in the daily fetch.
+- [ ] 32 stocks whose older history Yahoo no longer serves (AES, ATKR, ACA) keep weeks or months with too little volume,
+  because only Yahoo's bar starts a rebuild. In work in [#861](https://github.com/rabinovich101/ProCharting/pull/861).
+- [ ] LEG, AVB and others of that kind have years of days in the lake but no weeks or months from before July 2026:
+  AVB's `1W` chart shows 7 bars. That is so for 62 stocks and funds, 11 of them still trading (BBBY), and 211 warrants.
+- [ ] 87 bars of 35 stocks whose series has a gap after the five days (SI, RVI, CNDA): the script takes only a series
+  without one.
+- [ ] The count lacks at least eight stocks that have moved from the NYSE to NASDAQ since and are short on 2021-04-19
+  only: ACB, CCEP, EVGO, HON, LCID, PANW, SOFI, XRX. The script's list lacks them too. The pass covers every exchange.
+- [ ] 31 `1h` and `4h` series of 21 stocks hold the first bar alone on one to three of the days. Their walks reach
+  these days within one to ten weeks.
+
 # The hours of ^VIX and the Treasury yields (2026-12-26)
 
 ## Ask
@@ -25236,6 +25368,10 @@ on, the old bars end and the new ones begin.
 - **A release review found one more way to the same mistake.** Where Yahoo has no 5m rows of an hour, the walk is `repaired` and
   complete, the old bar at half past stays, and the script took it for the new one. It now holds a series with more bars at the
   new times than Yahoo served. On production's rows both numbers are equal for all five.
+- **The script as merged in #856 could not run on production.** Its dry run (2026-12-26, 14:02Z) read every `1h` row for that count
+  and stopped at its 60 s limit. Nothing was changed, and the audit worker kept its pace. The plan had been checked in a
+  rewritten query, not as the script runs it. `enable_seqscan = off` is out, the count runs once per series, and the limit is
+  15 s. The same dry run then took 1.5 s there, and every step reads by the primary key.
 - **The script's first version could lose 58 days.** It took the 60 days out and left it to the next read to fill them. A read
   starts at the newest stored bar, and a polling chart had put the last few back. Reproduced here, and found independently by a
   reviewer who only had the code. Now the new bars are stored first, and only an old bar with a new one in its place goes.
@@ -25250,6 +25386,193 @@ on, the old bars end and the new ones begin.
 - **Production** was read only by key: which series exist, 72 bars of `^VIX`, the audit jobs of three series, and the script's plan
   (`EXPLAIN`, primary key throughout). One read went out without an `EXPLAIN` first and ran into its 10 s limit.
 - **Not seen.** A running session: the work was done on a weekend.
+
+# FLD's history walk stands at one bar (2026-12-25)
+
+## Ask
+Finish the FLD fix after #846: a failing regression test, the damage check, a local rehearsal and a pull request for the
+owner's merge review. Coordinate with #848. No change on production.
+
+## Findings
+- **#846 did not repair FLD on production.** Its daily walk had stood at its first window for ten attempts and never came
+  to the days #846 is about.
+- **One bar held it.** The lake has 2024-10-14 from Alpaca. In a range up to today Alpaca serves FLD from 2025-02-19 on, so
+  the answer holds Yahoo's row for that day, one share off. The upsert never puts Yahoo's row over Alpaca's. The audit
+  found the same difference on every try, and the walk kept its cursor.
+- **My rehearsal for #846 could not show it.** Its stand-in for Alpaca served every stored Alpaca day for any range.
+- **It was not FLD alone.** 94 walks of stocks stood over settled bars like this. Below five of them the weekly charts were
+  wrong before March 2016: CRIS 813 weeks, KNDI 434, SGLY 406, NUWE 212 and IPDN 156, at a 9th to a 30th of their price.
+
+## Checklist
+- [x] `candle-audit.ts` (`isKeptSipBar`): an Alpaca day, week or month beside Yahoo's row is settled where both open and
+  close on one price basis, by the rule that already tells a week a split left behind (`isSamePriceBar`).
+- [x] `keptSipBars` counts them, and `worker.ts` logs it for a healthy audit too.
+- [x] Tests that fail on main: FLD's walk on Postgres, real bars of seven stocks, the log line. 18 breaks of the new code,
+  each noticed.
+- [x] A local walk of 18 stocks and a run of the real worker, on production's rows. The chart.
+- [x] Independent review: three reviewers, a skeptic for each. What it found is fixed or listed below.
+- [x] Docs, runbook, verify notes, index. #848 merges with this in both orders without a conflict in the code.
+- [ ] Merge, deploy, read production.
+
+## Review
+- **What changes.** The audit writes nothing new for such a bar. It lets the walk go on, and the older windows are then
+  repaired by the rules that are live. A bar on another price holds the walk as before.
+- **18 stocks, main and the fix on the same rows,** Yahoo live, the stand-in answering by the end of the range as Alpaca was
+  seen to. The two end apart in 2,546 bars, FLD's 525 days and the 2,021 weeks. All were wrong before. FLD, KNDI, SGLY, NUWE
+  and IPDN equal TradingView in the one day or week compared of each. CRIS equals Yahoo only: TradingView's week of 2015-06-08
+  is 24,000 times ours in all four prices.
+- **The real worker,** started from production's job state with ten failed attempts: all 2,546 bars right within five
+  minutes, none on main.
+- **Chart (Playwright and DevTools).** FLD on `1D` fell to 10 dollars from mid-2022 to August 2024 and runs through at about 240
+  to 285 now. KNDI on `1W` jumped from 11 to 115 at the end of 2015 and does not any more. No page errors.
+- **Tests.** data-quality 238 of 238 on Postgres 17 and 15, database tests included.
+- **After the deploy.** FLD's walk has priority until 2026-12-27 11:02Z and retries every six hours, so its days are right
+  within about six hours if the release is live before that. The five weekly ones wait in the queue, about four days a
+  step for two or three steps. The runbook has the statement that puts them first.
+
+## Open items
+- [ ] LAB: 428 days and 89 weeks on a 35th of their price hold its walks. In a range that ends in June 2022 Alpaca serves
+  LAB from 2022-04-06 on. One that ends at the blocked day may bring Alpaca's own row on today's price. A later split
+  of a stock with a kept bar ends the same way.
+- [ ] The consistency sweep's second look at one session (`reverifySipDaily`) logs nothing when it ends at a kept bar. Its
+  own issue stays open. Left alone because #848 changes that function.
+- [ ] Alpaca can be up to 9% off Yahoo and still counts as confirmed, so nothing reports IP's 299 days (5.6% low).
+- [ ] 31 of the 77 walks also had an incomplete last answer, 17 of them for eight or more attempts. Most took 10 to 13
+  seconds, so the 12-second budget of a week's rebuild may be the cause. Not proven.
+- [ ] Ten stocks traded on Yahoo in the week of 2026-12-21 while the lake holds flat Alpaca days without volume, most of
+  them after they left their exchange. Seven are over 20% apart (GPMT 1.75 beside 0.63).
+- [ ] Yahoo's live quote had an open, high and low of 0.000001 for five stocks (INFX, IPCIQ, GHGH, GSNC, NSPDF). It is the
+  low of their running week and month.
+
+# Old stock bars off the regular grid: the clean-up (2026-12-25)
+
+## Ask
+Count the `legacy` bars of stocks at times the regular grid does not have, in every series of `30m` to `12h`, and
+prepare a clean-up the owner can run. A bar goes only where Alpaca covers the same session. No production write.
+
+## Findings
+- **20 series of 14 stocks, 51,038 bars.** 49,575 are the `1h` bars already known. 11 small series are new: AAPL, GOOGL,
+  SPCX, SKHY, VST, ISRG and PG on `30m` (794 bars) and CRDO, VST, LMT and VSH on `4h` (27). None on `8h` and `12h`. The
+  newest was first written on 2026-08-22, so the list can only get shorter.
+- **SMCI is not ready.** 579 of its 605 bars stand on days where the series has no Alpaca bar at all: its history walk was
+  at 2026-10-25. The same holds for most of AAPL's and GOOGL's `30m` bars, a part of SPCX's and SKHY's, and all of VST's
+  and ISRG's. A walk step is 64 days in four and a half, so SMCI takes five months unless its walk is put first.
+- **`repair-quarantined` would have asked for all of them.** It takes the oldest 1,000 rows without a repair, and these can
+  never get one. They would have filled every run and used up Alpaca's 200 requests a minute, which live charts share.
+- **Reading every bar of 1,081 series was not needed.** The times are in an index. Searching there first took two and a
+  half minutes on production.
+
+## Checklist
+- [x] Search all stock series on production, read-only, at 21:00Z. Scope reported before the script was written.
+- [x] `docs/runbooks/2026-12-25-off-grid-legacy-bars-quarantine.sql`: 49,883 bars go, 1,154 stay.
+- [x] Dry run, wrong values of `apply`, apply, second run, undo and a third run on production's rows, every row compared.
+- [x] The plans on production, read-only: primary key only.
+- [x] `repair-quarantined` leaves out what a clean-up script moved. Test first.
+- [x] LMT's `1h` chart before and after. The owner's steps rehearsed against the app.
+- [x] Docs, runbook, verify notes.
+- [ ] Merge and deploy.
+- [ ] The owner runs the script, outside US market hours and the nightly sweep, then the refresh in
+  `docs/runbooks/data-quality.md`, "Old bars off the regular grid".
+- [ ] The owner runs it again once the `30m` walks of AAPL, GOOGL, ISRG, SKHY, SMCI, SPCX and VST have passed: 1,154 bars.
+
+## Review
+- **Rule.** A bar that shares time with the session goes where Alpaca has a bar over that time in the same series. One
+  outside it goes where Alpaca has the day and no old bar is left among the regular ones. "Any Alpaca bar that day"
+  would take 13 more, on days that are half old.
+- **Counts.** The SQL, a count in Python on exported rows and the search on production agree in every series. The merged
+  census of #844 gives the same for the 20 series, apart from the 13 bars of the looser rule and one flat `4h` bar of VST
+  that belongs to `repair-terminal-quotes` (#840, #849).
+- **Script.** On production's rows of the 20 series beside 35 others (383,633 rows, PostgreSQL 15.8 as in production) it moved
+  exactly those bars, and all others and all copies are equal to the last digit. The undo restores the table exactly. 13
+  breaks of the rule, each noticed by a made-up bar or the printed count. The gate test covers it on PostgreSQL 17.
+- **Nothing puts them back.** `repair-quarantined` of the release before asked for 18,575 of them and restored none; the new
+  one selects none and still repairs a broken row that was quarantined after them. The real worker walked LMT's `30m`,
+  `1h` and `4h` and VSH's `1h` and `4h` back to 2020-07-27 and wrote no bar off the grid. Migration 025 holds no copy it
+  could restore.
+- **Chart (Playwright).** LMT `1h`: 21,768 bars before, 10,532 of them on the full hour; 11,236 after, none. 2021-03-05 has
+  seven bars between 335.13 and 341.17 instead of 14 between 286.81 and 341.17.
+- **App snapshot.** After the script alone, a read of 5,000 bars still had 2,161 deleted ones, marked confirmed. After the
+  runbook's block, none, in `bash` and in `zsh`.
+- **What changes for users.** Scanner rows of 18 series are computed again (42 to 45% of the hourly bars it read for the six
+  stocks were these). New backtests on these `1h` series cover about twice the time. A drawing anchored on such a bar
+  keeps its time and price and lies between two bars. No alert is set on an intraday interval of a stock.
+- **Tests.** market-data 730 of 731 (one needs Linux's `flock`), with every database test on, its build, and the gate test.
+- **Not verified.** The delete itself on production, only its plan. SIP was a stand-in with production's own bars; it lacks the
+  last two days, so VSH's `30m` walk stayed at its first window. `1m`, `5m` and `15m` were not searched.
+
+# LAB's days and weeks at a 35th of their price (2026-12-26)
+
+## Ask
+Find why 428 days and 89 weeks of LAB stay 35 times too low (left open by #852), and repair them only on safe evidence. A
+real disagreement about the price must not be accepted silently or cost good history. Cover a later split with the same
+cause. Local work only, a pull request for the owner, no merge or deploy.
+
+## Findings
+- **Cause.** SIP serves LAB from 2022-04-06 on, the day the company took the ticker. The lake has SIP rows from before.
+  After the 1:35 split of 2026-11-30 only Yahoo restated those days, and Yahoo's row never replaces a SIP one.
+- **A second defect.** Where the window begins after 2020-07-27, the audit called the same wrong days `healthy`.
+- **Yahoo alone cannot prove LAB's split:** it has no price of LAB after 2026-11-18. SIP's days across the split can.
+- **The weeks need their own step:** the days they are checked against left out the ones only Yahoo has.
+
+## Checklist
+- [x] Reproduce on Postgres with LAB's real days, in the three kinds of window.
+- [x] `stocks.ts` (`findSplitLeftDays`): the evidence. `candle-audit.ts`: replace on it, else keep and report.
+- [x] Weeks: the providers' days include the ones only Yahoo has.
+- [x] Negative cases, a kept SIP bar, two splits, FLD's bar after a later split.
+- [x] Each condition broken on purpose. Trial merges with #848 and #852 in both orders. The chart.
+- [x] Docs.
+- [ ] Merge and deploy (the owner), then read LAB's `candle_audit` line.
+
+## Review
+- **Tests.** data-quality 237 of 237 on Postgres 17, market-data 701 passed and 11 skipped (they need other databases).
+- **Rehearsal.** LAB's whole series from Yahoo, the stored rows divided by 35: the third daily step moved 428 days, the
+  first weekly one 89 weeks. The chart's step from 3.71 to 133 on 2022-04-06 is gone on `1D` and `1W`.
+- **The owner's review (2026-12-26) found a wrong write.** Yahoo's row was proven in a second answer by its date alone, and
+  the first answer's row was written: a right 205.80 became 7,203.00. The proof now compares the very row that is written,
+  and one that differs stops the replacement of all.
+- **The same path for weeks and months** replaced right bars where the lake's days and Yahoo's were late together. Yahoo's
+  days are now proven there too, and the written bar's high and low are compared.
+- **The second review found an invented split** on that path: both providers applied it, the lake's days followed, and right
+  weeks at 10 became 350. Only the daily path refused it. The check is now part of the proof both paths use, holds for
+  SIP's days and for splits below 2:1, and a second one works without Yahoo's record of the split.
+- **The stored SIP rows and SIP's answers are stand-ins,** made from Yahoo's prices and from what #852 saw on production.
+
+## Open items
+- [ ] A day or week SIP serves itself is written by the ordinary path without this proof, as before. Where SIP and Yahoo
+  agree on an invented split there, nothing refuses it.
+- [ ] SIP's answer for LAB in a range up to today was not seen. It must hold the days around 2026-11-30. If it does not,
+  nothing is written and the walk stays `unresolved`.
+- [ ] Walks of other stocks can now stop at such days where they passed over them before. Their number is not known.
+- [ ] Weeks and months of a stock SIP serves no day of are now reported, not replaced. Their number is not known.
+- [ ] LAB's intraday bars were not checked.
+
+# Days from before a listing, DV's 185 (2026-12-26)
+
+## Ask
+The lake stored 185 flat daily bars of DV at 36.90 from before its first trade on 2021-04-21. Reproduce it, keep such days
+out of the lake without hiding real history, no ticker-specific code, and a reversible owner-run cleanup. No production access.
+
+## Checklist
+- [x] Reproduce with local fixtures: 185 days, and April 2021 opening at 36.90 on `1M`.
+- [x] Judge the days before SIP's first trade by Yahoo's whole history, and by the lake where Yahoo has cut it.
+- [x] Regression tests, on Postgres for the audit, the chart request and the backfill.
+- [x] Cleanup and undo scripts, with the apply gate's test.
+- [x] Chart on a local lake, before and after.
+- [ ] Review and merge by the owner.
+- [ ] After the deploy: the owner runs `docs/runbooks/2026-12-26-dv-pre-listing-days.sql`.
+- [ ] FGL, DDC, AXG and BITI hold such days as well (3,166 on 2026-12-23): a read-only census, then a script like DV's.
+
+## Review
+- **Cause.** Alpaca serves days without a trade from its first session on, and nothing asked whether the stock was listed.
+  Yahoo's date alone would not have helped: it has cut DV's history and names 2026-07-17.
+- **Rule.** `upstream/sip-listing.ts` and `pre-listing.ts`; described in `docs/architecture/market-data-lake.md`.
+- **Found in review of 0806c714, fixed.** The verdict came from the whole history and was applied to the rows of another
+  answer. A history that lacked a day let it in, an empty one let in all 185, for ten minutes, and a trade in the window alone was
+  dropped. The days are now compared row by row, a mismatch waits and is read again, and a trade is never left out.
+- **Checked.** 26 deliberate breaks of the rule, each noticed by a test. The script and its undo with a client polling the
+  series all the time: the days stay out, and the undo gives every row back.
+- **#854 has to be deployed before the script runs:** `repair-quarantined` would store the moved days again.
+- **Not proven.** Alpaca's own answer about DV was never recorded; the fixture is made from the stored rows.
 
 # A week's last day counted twice in its volume (2026-12-26)
 

@@ -25,6 +25,7 @@ import {
 } from './db.ts';
 import { INTERVALS, INTERVAL_MS, type Interval } from './intervals.ts';
 import { levelContestedSessions } from './intraday-level.ts';
+import { omitPreListingDays } from './pre-listing.ts';
 import {
   clampStockHistoryStart,
   fetchStockCandlesForPersistence,
@@ -282,7 +283,11 @@ export const backfillSeries = async (
         cause: error,
       });
     }
-    const result = await levelContestedSessions(db, symbol, fetched);
+    const result = await omitPreListingDays(
+      db,
+      symbol,
+      await levelContestedSessions(db, symbol, fetched),
+    );
     return {
       ...result,
       candles: filterValidProviderCandles(result.candles, {

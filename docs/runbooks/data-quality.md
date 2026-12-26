@@ -287,7 +287,34 @@ auditor does since #727:
 | `audit_failed` | 89 | Database errors around the daily 06:00Z VM reboot and deploys; 71 at their first attempt. | `details.errorCode` carries the SQLSTATE. |
 | `provider-empty-for-stored-history` | 69 | Yahoo serves nothing where the lake stores rows, mostly `legacy` rows. Yahoo lists LEG, AVB, EQR, QRVO, WBD, PSKY, DBRG, BBBY, CCO, LXP and BZH from 2026-07-17 and answers "Data doesn't exist" for their earlier ranges. | Asked again twice within the step, then the walk steps past the window unverified (`unavailable`, cursor moved). The window vouches for no first bar, so no history start is marked from it. |
 | `provider-error` (timeout) | 3 | EAPH and SW time out in the window across 2020-07-27 on every attempt. | Not addressed; see todo.md. |
+| none, `remaining` > 0 | see below | The answer holds a Yahoo row the upsert refuses, because the stored one is SIP's. | Since 2026-12-25 the step passes where both are the same bar (`keptSipBars`). |
 | `pending` | 160 | Every unfinished walk is due again a second after its step, so a new job waited a whole round of the universe (about four days). | The history turn serves prioritized walks first (filling the batch from the ordinary queue), and discovery gives a new daily walk a day of priority, which ends when a step passes below its stored history. |
+
+**Rows that do not settle.** `remaining` counts the bars that still differ after the write, and
+`unresolvedTimes` names the first 20:
+
+```sql
+select symbol, interval, attempts, checked_at, result->'details'->>'providerDegraded' as degraded,
+       result->'details'->'unresolvedTimes' as times
+from public.data_quality_jobs
+where venue = 'stocks' and interval in ('1d', '1w', '1M') and mode = 'history'
+  and status = 'unresolved' and (result->>'remaining')::int > 0
+order by attempts desc;
+```
+
+On 2026-12-25 it listed 283 walks. 187 stood over the running week or month alone, mostly of warrants, rights
+and units: that ends with the period ([A rejected forming period](#a-rejected-forming-period)). 94 stood over
+settled SIP bars, and 46 of these go on since the audit accepts a SIP bar that is the same as Yahoo's
+([Candle audits](../architecture/market-data-lake.md#candle-audits)). What is left names a bar on another
+price than Yahoo's. Compare it with the days before you decide which is wrong: LAB's stored days are a 35th of
+their price, CAPS's stored weeks are right and Yahoo's are not. With `degraded` `true` the provider's answer
+was incomplete, and the next complete one settles it.
+
+A walk that goes on takes one window per round of the queue, about four days, unless it has priority. The `1w`
+walks of CRIS, KNDI, SGLY, NUWE and IPDN need two or three until their weeks before March 2016 are right. The
+statement for LMT and VSH below brings them through within the hour, with these symbols and `interval = '1w'`.
+FLD's `1d` walk has priority until 2026-12-27 11:02Z; if the release comes later, put it first the same way.
+Owner only, once this release is live on data-quality.
 
 **Intraday walks.** The same query with `interval in ('30m', '8h', '12h')`. On 2026-12-23, 629 of these 631
 walks of stocks were still on their first window, most after 23 tries: 575 with `incompleteCoverage` and 13
@@ -360,6 +387,7 @@ Everything in `/issues` has a `kind`. What each one means:
 | `worker_failed` | A maintenance action threw. | `details.errorCode` carries the SQLSTATE. The `worker_failed` log line also carries `errorMessage`: the error's message, redacted and cut to 200 characters (log only, never the issue row). Clears only after that same action succeeds. |
 | `period_extreme_mismatch` | A settled week/month and its daily bars disagree on the high or low by more than 5%. | See [Wrong values, not missing ones](#wrong-values-not-missing-ones). `details.samples` names the period and the daily bar. |
 | `period_close_mismatch` | A settled period's close is more than 5% from its last daily close: two adjustment bases, or the last daily session is missing. | `details.samples[].sessions` below the period's trading days means a gap (see [A specific symbol has a gap](#a-specific-symbol-has-a-gap)); a steady ratio across many periods means two bases. |
+| `period_volume_mismatch` | A settled week from Alpaca holds over 5% more volume than the stored days it is the sum of: Alpaca has completed one of them since the lake read it. | None: the same pass reads the days again, and the next one closes the issue. One that stays open: [Days shorter than their week](#days-shorter-than-their-week). |
 | `stored_basis_mismatch` | A stock's stored daily closes are off the price the providers prove for the same sessions (a split, a spin-off adjustment, a ticker that changed hands). Key `stored-basis:stocks:<symbol>`; `details.sessions` holds both closes, `details.factor` reads `constant` for one price factor and `varying` for another instrument's prices. | Self-repairing: the symbol's history walks were restarted (`details.rebaseRequestedAt`) and the issue closes on a later probe. See [Stored basis](#stored-basis). |
 | `stored_basis_disputed` | Alpaca and Yahoo serve different prices for the same old sessions, neither is proven right, and the stored price is one of the two, so it was left alone. Key as above; `details.sessions` holds the stored close, SIP's (`providerClose`) and Yahoo's (`yahooClose`). | Usually none: it settles when a provider corrects itself. See [Stored basis](#stored-basis). |
 | `stored_basis_unrepaired` | A session is still off after two daily walks passed it, or could not reach it within 7 days (`details.restarts`). The auditor walks the symbol again once every 7 days and keeps the issue open until it matches. | The owner's: [Stored basis](#stored-basis). Degrades the `quality-stored-basis` health check. |
@@ -506,6 +534,26 @@ command is `npm run repair-adjustments -- ...`. A `period_extreme_mismatch` that
 it is one the guard could not prove: look for `provider_disagreement` in the logs. `confirmed`
 means SIP's intraday bars carry the print as well (NYSE 2023-01-24 busted opening trades, SNDL
 2021-02-11), and no automatic rule prefers Yahoo there.
+
+### Days shorter than their week
+
+Alpaca completes old days without notice. A weekly walk brings the week up to date in about 25 days, a daily one
+only in about three months, so the daily lake consistency pass compares the volume of the two and reads the days
+of such a week again ([what happened in 2026](../architecture/market-data-lake.md#days-alpaca-completed-later)).
+The worker logs each read as `sip_daily_reverify`, with the week's first day as `sessionTime`.
+
+- **An issue that stays open for days:** read that log line. `off-stored-basis` means that a close is more than 1%
+  from the stored one. The pass writes nothing and hands the stock to the [stored-basis probe](#stored-basis), which
+  can restart its walks. Where the lake refuses Alpaca's prices (IP, since a spin-off) the issue stays open.
+  `healthy` has no line: Alpaca serves the days as they are stored, and the week is the older of the two. Its own
+  walk settles it.
+- **When a stock is read:** a pass takes about 11 hours and the next one starts 24 hours after it ends. After a
+  restart it goes on where it stood.
+- **A day that is short in the week as well** is not found: Alpaca has not completed it, or Yahoo has cut the
+  stock's history and nothing rebuilds its weeks.
+- **The five days of 2021 and 2022:** `nyse-short-days-census.sql` in this folder counts what is left (read-only).
+  `2026-12-25-nyse-short-days-reread.sql` restarted the walks of the stocks concerned on 2026-12-26. It is done and
+  need not run again. Its header keeps the dry run, the cost and the commands.
 
 ### Stored basis
 
@@ -672,6 +720,64 @@ select * from public.market_candles_quarantine
 Bars older than 60 days stay as they were stored. From 2026-07-16 to 2026-10-27 those are two kinds of `^VIX`'s hours, at
 the full hour and at half past. The undo in the header is for going back to a release before this one;
 the header also says which new bars have to go then.
+
+### Old bars off the regular grid
+
+20 series of 14 stocks held bars from before migration 017 at times no provider has a bar for: on the full hour
+between the `1h` bars, and before 09:30 or after 16:00 New York on `30m` and `4h`
+([known gap](../architecture/market-data-lake.md#known-gaps-and-open-items)).
+`2026-12-25-off-grid-legacy-bars-quarantine.sql` in this folder counts them, and with `apply=1` moves the ones Alpaca
+has the time or the day of to the quarantine table. Its header has the commands and the undo.
+
+**After `apply=1`, refresh the app's snapshots.** They still hold the bars, and only a reply with the tail state `fresh`
+replaces one ([stock route](../architecture/chart-data-loading.md#stock-current-tail-route-apistocks)). This asks up to
+eight times for each series, and prints the ones that never got it and a count. Repeat it until all are refreshed:
+
+```sh
+site=https://tradingvoo.com
+series=$(ssh procharts 'docker exec -i supabase-db psql -U postgres -d postgres -qAtF" "' <<'SQL'
+select distinct symbol, interval from public.market_candles_quarantine where quarantine_reason like 'off the regular grid%';
+SQL
+)
+while read -r symbol interval; do
+  for try in 1 2 3 4 5 6 7 8; do
+    state=$(curl -sG -o /dev/null -D - "$site/api/stocks" -d "symbol=$symbol" -d "interval=$interval" \
+      -d limit=5000 -d confirm=true | tr -d '\r' | awk 'tolower($1) == "x-market-data-tail-state:" {print $2}')
+    [ "$state" = fresh ] && break
+    sleep 3
+  done
+  echo "$symbol $interval ${state:-unanswered}"
+  sleep 1
+done <<< "${series:?no moved bars, nothing to refresh}" |
+  awk '$3 == "fresh" {fresh++; next} {print} END {print fresh + 0, "of", NR, "refreshed"}'
+curl -s "$site/api/stocks?symbol=LMT&interval=1h&limit=5000" |
+  python3 -c 'import json, sys; print(sum(bar[0] % 3600000 == 0 for bar in json.load(sys.stdin)), "bars on the full hour left")'
+```
+
+The alerts service counts the bars under a drawn line and keeps them in memory. No alert was set on an intraday interval
+of a stock on 2026-12-25. If one is on a drawn line in one of these series, restart the service after the refresh
+(`docker restart $(docker ps -q --filter label=com.docker.compose.service=alerts)` on the VM).
+
+**What stays** (`stays` in the output) were 1,154 `30m` bars of AAPL, GOOGL, ISRG, SKHY, SMCI, SPCX and VST on 2026-12-25.
+On their days the regular bars are old ones too. The stock's `30m` history walk replaces those, 64 days in four and a half,
+and then the script takes the rest. From where the walks were that day this takes two weeks for GOOGL, SKHY and
+SPCX, a month for AAPL and ISRG, six weeks for VST and five months for SMCI. The statement under "Intraday walks" above,
+with these seven symbols and `30m`, brings them through sooner. A dry run shows what has become ready.
+
+### Flat days before a listing
+
+A daily chart that begins with a flat line at one price and volume 0, up to the day the stock was listed,
+holds days Alpaca served from before the listing
+([rule](../architecture/market-data-lake.md#days-from-before-a-listing-upstreamsip-listingts-pre-listingts)).
+New ones are left out. Stored ones stay until a script takes them out.
+
+- DV, 185 days: `2026-12-26-dv-pre-listing-days.sql`. Without a variable it is a dry run, and only `-v apply=1`
+  commits. It stops unless DV is in exactly the state it was written for. Run it after market-data and
+  data-quality run a release with `omitPreListingDays`; under an older one the days come back.
+- **#854 has to be deployed first.** Before it, `repair-quarantined` asks Alpaca for the moved days and stores them again.
+- Afterwards the first `1d` bar is 2021-04-21, open 35, and April 2021 opens at 35 on `1M`. Reload an open chart.
+- Undo: `2026-12-26-dv-pre-listing-days-undo.sql`, with the same dry run and `apply=1`.
+- Do not write a rule on the shape alone for other stocks. Yahoo's flat days without volume are real sessions.
 
 ## Turning things off
 
