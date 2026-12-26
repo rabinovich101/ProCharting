@@ -363,17 +363,18 @@ export const persistAuditedCandles = async (
 };
 
 /**
- * The job and options that audit exactly one settled stock daily session, keyed at its open. A tail
- * job, because the result advances no history cursor. Stored basis only: after a split the
- * provider serves the session on today's basis while its stored neighbours keep the old one, and
- * writing it put DHY 2026-04-30 at 17.6 between sessions of 1.76 (2026-10-19).
+ * The job and options that audit exactly one settled stock daily session, keyed at its open, or the
+ * ones from it to `lastTime`. A tail job, because the result advances no history cursor. Stored basis
+ * only: after a split the provider serves the session on today's basis while its stored neighbours
+ * keep the old one, and writing it put DHY 2026-04-30 at 17.6 between sessions of 1.76 (2026-10-19).
  */
 export const stockDailySessionAudit = (
   symbol: string,
   time: number,
+  lastTime = time,
 ): { job: CandleAuditJob; options: Pick<CandleAuditOptions, 'window' | 'storedBasisOnly'> } => ({
   job: { venue: 'stocks', symbol, interval: '1d', mode: 'tail', cursor: null },
-  options: { window: { start: time, end: time }, storedBasisOnly: true },
+  options: { window: { start: time, end: lastTime }, storedBasisOnly: true },
 });
 
 /** How far one audit window reaches back; history mode walks back one span per step. */
@@ -412,7 +413,7 @@ export const planCandleAuditWindow = (job: CandleAuditJob, now: number): CandleA
     requestedBy,
     tradingHours,
   );
-  const yahooStart = clampYahooHistoryStart(job.interval, 1, requestedBy, tradingHours);
+  const yahooStart = clampYahooHistoryStart(job.symbol, job.interval, 1, requestedBy, tradingHours);
   const span = auditWindowSpanMs(job);
   const cursor = job.mode === 'history' ? job.cursor : null;
   const end = cursor !== null && cursor >= retentionStart ? Math.min(cursor, now) : now;

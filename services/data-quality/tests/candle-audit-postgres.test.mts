@@ -2677,6 +2677,7 @@ test(
             const { job: sessionJob, options } = stockDailySessionAudit(
               session.symbol,
               session.time,
+              session.lastTime,
             );
             outcomes.push(
               await auditCandleSeries(db, sessionJob, { now, timeoutMs: 5_000, ...options }),
@@ -2860,6 +2861,166 @@ test(
           const resumed = await sweep(cursor!);
           assert.equal(resumed.series, 5);
           assert.equal(await selectMaintenanceCursor(db, 'lake-consistency'), null);
+        },
+      );
+
+      await context.test(
+        'the sweep reads the days of a week again that Alpaca has completed since',
+        async () => {
+          await reset();
+          await db.query('truncate public.data_quality_jobs, public.data_quality_issues');
+          // KO's week of 2022-03-07 in production on 2026-12-25. Alpaca's Tuesday held the closing print
+          // alone until December 2026. The weekly walk has been back since, the daily one has not.
+          const whole: SessionRow[] = [
+            ['2022-03-07', 62.01, 61.08, 61.08, 33_314_175, 29_151_400],
+            ['2022-03-08', 61.45, 58.66, 58.66, 29_600_586, 30_242_100],
+            ['2022-03-09', 59.82, 58.96, 58.96, 26_437_193, 23_022_700],
+            ['2022-03-10', 58.48, 57.88, 57.88, 23_719_701, 20_887_300],
+            ['2022-03-11', 57.96, 57.92, 57.92, 21_791_327, 19_855_600],
+          ];
+          const tuesday = openOf('2022-03-08');
+          const sip = (row: Omit<SourcedCandle, 'sourceProvider'>): SourcedCandle => ({
+            ...row,
+            sourceProvider: 'alpaca_sip',
+          });
+          const wholeDays = whole.map(([date, open, close, , volume]) =>
+            sip(dailyBar(date, open, close!, volume)),
+          );
+          const closingPrint = { open: 58.66, high: 58.66, low: 58.66, close: 58.66, volume: 2_179_697 };
+          const days = wholeDays.map((day) =>
+            day.time === tuesday ? { ...day, ...closingPrint } : day,
+          );
+          const weekOf = (rows: readonly SourcedCandle[]): SourcedCandle =>
+            sip({
+              time: Date.parse('2022-03-07T05:00:00Z'),
+              open: rows[0]!.open,
+              high: Math.max(...rows.map(({ high }) => high)),
+              low: Math.min(...rows.map(({ low }) => low)),
+              close: rows.at(-1)!.close,
+              volume: rows.reduce((sum, { volume }) => sum + volume, 0),
+            });
+          const seed = async (symbol: string, week: SourcedCandle, rows = days) => {
+            const around = [
+              sip(dailyBar('2022-03-04', 61.46, 62.57, 19_184_446)),
+              sip(dailyBar('2022-03-14', 57.97, 58.54, 21_148_523)),
+            ];
+            await upsertCandlesDetailed(db, 'stocks', symbol, '1d', [...rows, ...around]);
+            await upsertCandlesDetailed(db, 'stocks', symbol, '1w', [week]);
+            await db.query(
+              `insert into public.data_quality_jobs (venue, symbol, interval, mode)
+               values ('stocks', $1, '1d', 'tail')`,
+              [symbol],
+            );
+          };
+          await seed('KO', weekOf(wholeDays));
+          // A quiet Tuesday, as thin stocks have them: the week holds what its days hold.
+          await seed('QUIET', weekOf(days));
+          // Just inside the tolerance: Alpaca restates volumes a little all the time.
+          await seed('ALMOST', { ...weekOf(days), volume: weekOf(days).volume / 0.951 });
+          // Yahoo counts another volume, so its week and its days say nothing about Alpaca's.
+          await seed('YWEEK', { ...weekOf(wholeDays), sourceProvider: 'yahoo' });
+          await seed(
+            'YDAY',
+            weekOf(wholeDays),
+            days.map((day, index) => (index === 3 ? { ...day, sourceProvider: 'yahoo' } : day)),
+          );
+          // A 2:1 split that has moved the week and not its days yet: another price, twice the volume.
+          const split = weekOf(days);
+          await seed('SPLIT', {
+            ...split,
+            open: split.open / 2,
+            high: split.high / 2,
+            low: split.low / 2,
+            close: split.close / 2,
+            volume: split.volume * 2,
+          });
+          // Its week finds a short day first: a month would only ask for the same days again.
+          const around = ['2022-02-28', '2022-04-01'].map((date) => sip(dailyBar(date, 60, 60)));
+          await seed('MONTH', weekOf(days), [...days, ...around]);
+          const march = { ...weekOf(days), time: Date.parse('2022-03-01T05:00:00Z'), close: 58.54 };
+          await upsertCandlesDetailed(db, 'stocks', 'MONTH', '1M', [
+            { ...march, volume: march.volume * 2 },
+          ]);
+
+          const storedDays = async (symbol: string) =>
+            (
+              await db.query(
+                `select time, open, high, low, close, volume, source_provider as "sourceProvider"
+                   from public.market_candles
+                  where symbol = $1 and interval = '1d' and time between $2 and $3 order by time`,
+                [symbol, wholeDays[0]!.time, wholeDays.at(-1)!.time],
+              )
+            ).rows;
+          const outcomes: CandleAuditResult[] = [];
+          const reverified: SipDailySession[] = [];
+          const sweep = () =>
+            auditLakeConsistency(db, {
+              batchSize: 10,
+              pause: async () => undefined,
+              save: (issue) => saveQualityIssue(db, 'candles', issue),
+              resolve: (keys) => resolveQualityIssues(db, keys),
+              reverify: async (session) => {
+                reverified.push(session);
+                const { symbol, time, lastTime } = session;
+                const { job: weekJob, options } = stockDailySessionAudit(symbol, time, lastTime);
+                outcomes.push(
+                  await auditCandleSeries(db, weekJob, {
+                    now: Date.now(),
+                    timeoutMs: 5_000,
+                    ...options,
+                  }),
+                );
+              },
+              checkpoint: async () => undefined,
+            });
+          const issues = async () =>
+            (
+              await db.query(
+                `select issue_key, status, details from public.data_quality_issues order by issue_key`,
+              )
+            ).rows;
+
+          await withProviders({ now: '2026-12-25T12:00:00Z', sessions: whole }, async (requests) => {
+            const first = await sweep();
+            assert.deepEqual(reverified, [
+              { symbol: 'KO', time: wholeDays[0]!.time, lastTime: wholeDays[4]!.time },
+            ]);
+            assert.equal(first.findings.period_volume_mismatch, 1);
+            assert.equal(first.findings.period_close_mismatch, 1);
+            assert.equal(outcomes[0]!.status, 'repaired');
+            assert.deepEqual(outcomes[0]!.details.revisedTimes, [tuesday]);
+            assert.deepEqual(await storedDays('KO'), wholeDays);
+            // The calendar, Alpaca's days and Yahoo's, and nothing for the other stocks.
+            assert.equal(requests.length, 3);
+            const [ko, splitIssue, ...others] = await issues();
+            assert.deepEqual(others, []);
+            assert.equal(ko.issue_key, 'consistency:stocks:KO:period_volume_mismatch');
+            assert.deepEqual(ko.details.samples, [
+              {
+                interval: '1w',
+                period: '2022-03-07',
+                time: Date.parse('2022-03-07T05:00:00Z'),
+                volume: 134_862_982,
+                dailyVolume: 107_442_093,
+                firstDailyTime: wholeDays[0]!.time,
+                lastDailyTime: wholeDays[4]!.time,
+                sessions: 5,
+              },
+            ]);
+            assert.equal(splitIssue.issue_key, 'consistency:stocks:SPLIT:period_close_mismatch');
+
+            const second = await sweep();
+            assert.equal(second.findings.period_volume_mismatch, 0);
+            assert.equal(second.reverified, 0);
+            assert.deepEqual(
+              (await issues()).map(({ issue_key, status }) => [issue_key, status]),
+              [
+                ['consistency:stocks:KO:period_volume_mismatch', 'resolved'],
+                ['consistency:stocks:SPLIT:period_close_mismatch', 'open'],
+              ],
+            );
+          });
+          assert.deepEqual(await storedDays('QUIET'), days);
         },
       );
 

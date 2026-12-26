@@ -990,7 +990,8 @@ needs production access or a live session to confirm.
   (2026-09-26), old log L240; chartsgap.md group 2 (2026-09-26), git show baca2e76:chartsgap.md.
 - [ ] Check that Yahoo serves ^VIX9D, ^VIX3M, ^VVIX, ^SKEW, ^VXN, ^RVX, ^OVX and ^GVZ, and add an
   `INDEX_SEEDS` row (app/procharts/lib/marketCatalog.ts) for each that works. Source: chartsgap.md
-  group 5 (2026-09-26), git show baca2e76:chartsgap.md.
+  group 5 (2026-09-26), git show baca2e76:chartsgap.md. Seen on 2026-12-26: intraday rows for all but ^SKEW (none) and
+  ^RVX (not found). Their hourly rows overlap as ^VIX's do, and `OVERLAPPING_HOUR_OPEN_CLOCKS` has them already.
 - [ ] Chart CBOE put/call ratios (USI:PCC, USI:PCCE, USI:PC) once a CBOE or vendor source and an
   ingestion path exist. Source: chartsgap.md group 4 (2026-09-26), git show baca2e76:chartsgap.md.
 - [ ] Intraday internals (USI:TICK, intraday A/D and TRIN) need a consolidated real-time feed for
@@ -24875,8 +24876,8 @@ days stay as they are.
 - [x] Tests on Yahoo's real charts of both indices and the dollar index; three fail on the code before.
 - [x] `docs/runbooks/2026-12-24-early-close-index-hour-rekey.sql` for the stored bars, tried on a local Postgres.
 - [x] Two local lakes, the chart, docs, runbook, README, verify notes.
-- [x] (Done with the new version of the script: the last entry.) `EXPLAIN` and dry run of the script on production, outside US market hours.
-- [x] Merge and deploy. (The script: the last entry.)
+- [x] (Done with the new version of the script: "The last hour of an index's short day, on the evening itself".) `EXPLAIN` and dry run of the script on production, outside US market hours.
+- [x] Merge and deploy. (The script: the same entry.)
 
 ## Review
 - **Code.** One function in the Yahoo adapter, after the live-quote rule. It covers `^GSPC`, `^DJI`, `^IXIC`, `^NDX`, `^RUT` and
@@ -25069,8 +25070,10 @@ the rule and its clean-up script right for both.
 - [x] Tests on Yahoo's charts of that evening and the next morning, in place of the one that pinned the old behaviour.
 - [x] Two local lakes, the chart, the script on a local Postgres, its plan and dry run on production.
 - [x] Docs, runbook, README, verify notes.
-- [ ] Merge and deploy.
-- [ ] Then the script on production, outside US market hours, and a look at the result.
+- [x] Merge and deploy (#847, live on 2026-12-25 at 15:38Z).
+- [x] Then the script on production, outside US market hours, and a look at the result.
+- [x] `^SOX` and `^MID`, which the app offers as well, in the rule's list.
+- [x] (Done: the last entry.) `^VIX` on `1h`: every bar also holds the half hour before it, on every day (see the review).
 
 ## Review
 - **Code.** One function. A 13:00 row gets the time 12:30, and rows with the same time become one, as in the `4h` bars. Up
@@ -25089,7 +25092,25 @@ the rule and its clean-up script right for both.
   with TradingView's prices.
 - **Tests.** market-data 726 of 727, one needs Linux; data-quality 235 of 235, database tests included. Five breaks of
   the rule, each noticed by a test.
-- **Not covered.** The evening form was seen for `^GSPC` and `^DJI`, not for the four other indices of the rule. The
+- **The run, 2026-12-25 20:47Z.** The owner had approved it. 16 bars became 13, in one second. Of the 59 `1h` bars of the
+  seven days, the 13 at 13:00 are gone, 11 at 12:30 are new or changed and 45 are untouched. The result is byte for byte
+  that of a rehearsal on production's rows and Postgres version. All 16 copies are exact. The app serves the same
+  prices, also after its own copy was renewed. TradingView's bars are the same within a cent: `SP:SPX` on 2024-11-29 and
+  2026-12-24, `DJ:DJI` on 2024-12-24. Yahoo's chart no longer reaches the two days of 2024.
+- **One volume is still wrong.** `^GSPC` on 2025-07-03 has the whole day's, 1,822,312,000 instead of 591,373,000, as it was
+  stored. The history walk writes the right one when it reads that day.
+- **Before the run** four reviewers tried to break the script, the rule and the docs, and a second look tested what they
+  found. Nothing spoke against the run. Corrected since: AAPL's later row is not its two evening rows as one, prices
+  depend on the window in the evening form, data-quality needs the release too, and the app's copy has to be renewed.
+- **`^SOX` and `^MID`** end a short day like the others in Yahoo's chart, on all five of two years, and `NASDAQ:SOX` has
+  its last bar at 12:30. Before and after differ in those five bars per index. Nobody had opened them on `1h`, so nothing
+  was stored.
+- **The stock rule on its first short day.** On 2026-12-25 at 18:00Z no regular bar of 2026-12-24 was stored at or after
+  13:00, while 59 to 120 stocks per interval from `1m` to `1h` had the last one before it.
+- **Noticed, not changed: `^VIX` on `1h`.** Yahoo's 60m rows start on the full hour and hold the half hour before as well:
+  the one at 10:00 has the prices from 09:30 to 11:00. 45 of 53 rows from 2026-12-21 to 24 equal their hour plus that half
+  hour of the 30m chart. TradingView's bars start at 09:30 and do not overlap.
+- **Not covered.** The evening form was seen for `^GSPC` and `^DJI`, not for the six other indices of the rule. The
   script takes the close of a stored 13:00 bar as it is: one stored in the first minutes can lack the last print
   (7431.11 at 18:01Z, 7430.93 from 18:04Z on). Production has none. The next short day is 2027-11-26.
 
@@ -25165,6 +25186,206 @@ stay as they are.
 - **Cleanup.** After Ctrl-C, and after a SIGTERM to the launch command, no process was left and port 3100 was free. The
   documented commands gave back a clean tree.
 - **Not run.** The full `docs.spec.ts` suite and the unit tests: no code they cover has changed.
+
+# Daily bars of NYSE stocks that hold only part of the day (2026-12-25)
+
+## Ask
+Some daily bars of NYSE stocks hold only a small part of the day (2021-04-19, 2021-10-25, 2022-01-24, 2022-03-08).
+Count them, find the cause and why nothing repairs them, and prepare the smallest right fix. No write to
+production without the owner.
+
+## Findings
+- **7,396 bars of 1,988 stocks,** counted against Yahoo's volume, on five days: 2022-01-26 has it too, more mildly.
+  269 more of 107 stocks Yahoo no longer covers. High or low is off by over 2% in 1,549 of them. The close is
+  right but for 30.
+- **Alpaca lacked the trades.** On three of the days its bar held little more than the opening and closing prints of
+  stocks listed on the NYSE. Its half-hour bars were as empty, so a day could not be rebuilt from them.
+- **Alpaca has completed them since,** 2021-10-25 only on 2026-12-24 at 02:00 UTC. The weekly and monthly walks show
+  it: they rebuild a week from the days Alpaca serves, and the weeks they built in December hold the whole day.
+- **The lake kept the old days** because a daily walk comes back after about three months, a weekly one after 25
+  days. Nothing compared the volume of the two.
+- **My first plan was wrong.** I was going to rebuild such a day from half-hour bars in the daily fetch. That
+  Alpaca still served the short days was true on 2026-10-04 and not any more, and LMT's hours showed that the half
+  hours had been empty as well.
+- **My first count was too high.** Yahoo multiplies the volume of some stocks by a constant factor (CTVA by 6),
+  and I had taken their days for short.
+- **The script's guard was wrong,** found in the review of the pull request, before any use. `\if :{?apply}` asks only
+  whether the variable exists, so `apply=0` and `apply=false` committed as well. I had copied it from older scripts.
+
+## Checklist
+- [x] Count over every stock series, with a normal day beside each of the five; days before 2020-07-27; weeks and months.
+- [x] What Alpaca served, dated by the walks. What Yahoo serves.
+- [x] `lake-consistency.ts`: a SIP week that holds over 5% more volume than its SIP days has its days read again
+  (`period_volume_mismatch`).
+- [x] Unit and database tests; 10 breaks of the new code, each noticed by a test.
+- [x] `docs/runbooks/2026-12-25-nyse-short-days-reread.sql` for the stored bars, tried on the live release locally.
+- [x] `docs/runbooks/nyse-short-days-census.sql`, read-only, run on production.
+- [x] The chart in Playwright on a real local lake, before and after.
+- [x] Docs, verify notes.
+- [x] The script commits with `apply=1` only. `scripts/tests/nyse-short-days-reread.test.sh`, in CI, tries it without
+  `apply`, with nine other values and with 1.
+- [x] The script leaves alone walks that have priority already (new stocks, price repairs) and weekly and monthly walks
+  that have never run: from 1970 the health page would count a wait of 56 years.
+- [x] The script read against the live code by four reviewers, each with a second reader. The two exclusions above, the
+  wait of TWTR, FRC and PXD, the lost place and the eight stocks missing from the count come from them.
+- [x] The script on production (approved by the owner on 2026-12-25): applied once on 2026-12-26 at 00:13 UTC, after a
+  copy of the job rows and a dry run with the same counts.
+- [x] The census. Every daily, weekly and monthly bar around the five days compared with a copy from before, for all
+  affected stocks.
+- [ ] The owner decides whether the daily walks get their old place back (see the review).
+- [ ] After the merge and the deploy: the first pass of the new check (verify notes, "Days shorter than their week").
+
+## Review
+- **Change.** The daily pass over the lake already reads every day, week and month. It now compares the volume of a
+  week with its days and sends the days of such a week through the audit that already repairs single days. One
+  request each for the calendar, Alpaca's days and Yahoo's.
+- **A normal thin day is not touched.** Of 72,494 ordinary weeks of 266 stocks the check fires on one, which lacks
+  days. What it asks for is compared with Alpaca before anything is written, and a close over 1% off is refused.
+- **Cost.** No further read of the disk: the plan on production is the same. Without the script the first pass would
+  have read about 4,900 weeks again, about nine hours with the pause of 5 seconds after each. The script's walks were
+  expected to ask Alpaca about 20 times a minute; that was not counted on production.
+- **The run on production (2026-12-26).** 2,184 daily, 2,184 monthly and 2,183 weekly walks. The days were done after
+  8.5 hours, weeks and months after 17.7, through a reboot and three deploys of other work. The bars around the five
+  days were compared with a copy of 25 December, and a reviewer counted the figures again from the raw files.
+  - **Short days.** 7,100 of 7,665 hold more volume. Of these 7,100, where Yahoo still has the stock, 95% hold at least
+    95% of its volume on the first four days. On 2022-03-08 only 80% of them reach that. Another 1,716 bars of the five
+    days have new values, 1,622 of them on 2022-01-26. 63 of these more than doubled their volume, so the count had
+    missed them (AES, UTZ, SST).
+  - **As they were:** 565. For 467 Alpaca serves the stored bar or its price is refused (415 of 2022-03-08), 87 belong
+    to 35 stocks whose series has a gap after them, 11 to FRC, PXD, SW and TWTR, whose walks come later.
+  - **Census,** bars under half the usual volume: 60 of 1,762 are left on 2021-04-19, 76 of 1,698 on 2021-10-25, 28 of
+    1,071 on 2022-01-24, 41 of 110 on 2022-01-26, 372 of 1,857 on 2022-03-08. Normal days beside them have 49 to 117.
+  - **Weeks and months,** counted where the bar and all its days are Alpaca's. Before the run 4,870 of 7,909 weeks held
+    over 5% more volume than their days, now 6 do (ATTOF, CNDA, IP, MSGK). Measured against the repaired days, 2,160
+    stored weeks were over 5% too small themselves and 1,949 months over 1%. 86 and 80 still are, all but 7 of them of
+    32 stocks whose older history Yahoo no longer serves. Of the 64 weeks and 51 months with Yahoo's rows 21 and 24
+    hold less than their days too (SW, SAFE, VELO, TEVA), part of it a difference between the two providers.
+  - **Prices.** Open, high, low and close match the days in all but 32 of 7,900 weeks and 6 of 7,920 months.
+  - **Other days around the five:** 156 of 86,671 changed. 104 of ENOV, FBIN, XPO and CIG.C, whose bars from before a
+    spin-off or stock dividend gave way to Yahoo's adjusted ones. 52 of VYX and ZWS, which the lake's price-basis
+    check had moved on 25 December, after the copy.
+  - **Days further away** were not compared bar by bar. The worker's log, kept from 07:21 UTC on, shows 89 days of SNX
+    in 2020 and about 640 older days of SCCO. In a sample of 27 stocks 557 of 3,344 days since July 2026 changed, 554
+    in volume alone (median 0.02%).
+  - **A price jump that stays for a while:** where a walk brings another price factor, older days keep the old one until
+    the walk reads them. SCCO's daily bars from before 2018-01-05 are 1% above its weekly bars.
+  - **No result** in 20 of the 4,368 weekly and monthly walks of these stocks. 10 had failed before the run too (SAFE,
+    SW, TEVA). For FCT, IAE, IHD and NBST Yahoo serves nothing any more. New are BEPC `1w`, GPACW `1M` and UAMY `1M`.
+  - **The lake's own checks** had closed 38 old findings in these stocks by 18:20 UTC and opened one (ACH, a day of
+    November 2026), with the pass about two thirds through.
+  - **One new fault:** DV holds 185 flat days without volume from before its listing. Alpaca serves them, and any walk
+    would have stored them ([#859](https://github.com/rabinovich101/ProCharting/pull/859)).
+  - **Live site,** signed out (Playwright): KO on 2022-03-08 reads O 61.45 H 61.54 L 58.59 C 58.66. No page error, no
+    failed request.
+- **Real worker, locally,** production's rows of 13 stocks: the pass alone repaired every short day once its week
+  had moved. No other daily row changed.
+- **Chart (Playwright), real lake and app.** KO `1d` on 2022-03-08 read O 58.66 H 58.66 L 58.66 C 58.66, a gap in the
+  chart. On the lake the pass has repaired it reads O 61.45 H 61.54 L 58.59 C 58.66, and the bars beside it are the
+  same. No candle request failed.
+- **Tests,** with `main` through #862 merged. data-quality: 239 pass with all seven database files on Postgres 17, the
+  audit's file on 15 too. market-data, not changed here: 736 pass, 3 skipped. Both guard tests of the runbook scripts
+  pass (`nyse-short-days-reread.test.sh`, `runbook-apply-gate.test.sh`).
+- **Guard.** The script compares the value itself (`:'apply' = '1'`) and ends with `Applied.` or `Dry run, nothing
+  changed.` The test fails on the old guard and on four other wrong ones. On Postgres 15 and 17 the old script
+  committed with all ten values tried, the new one with 1 alone.
+- **The daily walks lost their place.** Most stood between 1972 and 1981, near the end of their first way back, and
+  started again. The lake gets the years before May 1977 of up to 119 stocks (WMT, F, AXP) in March instead of January,
+  and until then the scanner has no All-time levels for those that lack them today. The job rows were copied right
+  before the run, so the places can be put back.
+- **Not verified.** Alpaca was not asked directly, only through the walks. The new check has not run on production yet.
+
+## Open items
+- [ ] 415 bars of 2022-03-08, over half of them of closed-end funds, are as short as before, and about 70 repaired ones
+  are completed only in part. The pass or the daily walk picks them up after Alpaca completes them. If it does not,
+  their day could be taken from Yahoo, which needs a rule in the daily fetch.
+- [ ] 32 stocks whose older history Yahoo no longer serves (AES, ATKR, ACA) keep weeks or months with too little volume,
+  because only Yahoo's bar starts a rebuild. In work in [#861](https://github.com/rabinovich101/ProCharting/pull/861).
+- [ ] LEG, AVB and others of that kind have years of days in the lake but no weeks or months from before July 2026:
+  AVB's `1W` chart shows 7 bars. That is so for 62 stocks and funds, 11 of them still trading (BBBY), and 211 warrants.
+- [ ] 87 bars of 35 stocks whose series has a gap after the five days (SI, RVI, CNDA): the script takes only a series
+  without one.
+- [ ] The count lacks at least eight stocks that have moved from the NYSE to NASDAQ since and are short on 2021-04-19
+  only: ACB, CCEP, EVGO, HON, LCID, PANW, SOFI, XRX. The script's list lacks them too. The pass covers every exchange.
+- [ ] 31 `1h` and `4h` series of 21 stocks hold the first bar alone on one to three of the days. Their walks reach
+  these days within one to ten weeks.
+
+# The hours of ^VIX and the Treasury yields (2026-12-26)
+
+## Ask
+Every `1h` bar of `^VIX` covers 90 minutes instead of 60. Find the right way to build the series, check `4h` to `12h` and the
+yields, and say what happens to the stored bars Yahoo's finer rows no longer reach.
+
+## Findings
+- **Yahoo's hourly rows of some indices overlap.** `^VIX`'s row of 10:00 New York has the prices from 09:30 to 11:00, and its
+  first row of a day and the one of 16:00 are right. The yields' rows hold 20 minutes more on some days and 50 on others. Of
+  the 89 Yahoo symbols the app offers `^OMXC25` has it too, 80 are right and three have no intraday rows. Cboe's volatility
+  indices, which the search finds, have it as well.
+- **Its 5m rows are right.** They add up to each of `^VIX`'s 3,257 rows of 15m and 30m.
+- **TradingView counts `^VIX`'s hours from 03:15 and from 09:30,** the yields' from 08:20. Half-hour rows cannot give the first.
+- **`4h` to `12h` have it at their start.** `^VIX`'s `4h` bars open 1.1% off on average, 8.9% at most.
+- **Production stores these bars for the four yields too,** since autumn 2024 (venue `bonds`), not only for `^VIX`.
+- **`^VIX` has old bars at two times on production,** at the full hour and at half past, on 97 days since 2026-07-16. Yahoo
+  served the second kind on two evenings (2026-11-20 and 2026-12-18). Both hold 90 minutes.
+
+## Decision on the bars older than 60 days
+They stay as they were stored. Their closes are right; `^VIX`'s opens are off by 1.3% on average, and two in five highs are too
+high. Taking them out would cut `^VIX` and the yields to 60 days on `1h` to `12h`. No fetch writes there any more, so a right
+bar is not overwritten by a wide one as it grows old, and old and new never lie over each other: on the day the 60 days start
+on, the old bars end and the new ones begin.
+
+## Checklist
+- [x] `upstream/stocks.ts`: `1h` to `12h` of 15 indices from 5m rows, hours from TradingView's session starts, 60 days back.
+- [x] `candle-audit.ts` and backfills plan their windows inside those 60 days.
+- [x] Tests on Yahoo's real charts; nine fail on the code before.
+- [x] `docs/runbooks/2026-12-26-overlapping-index-hours.sql` with dry run, copy and undo, and its case in the gate test.
+- [x] Two local lakes, the chart, the audits, the script and the runbook's steps through the app, an independent review.
+- [x] TradingView by hand, docs, runbook, README, verify notes.
+- [ ] Review and merge by the owner.
+- [ ] After the deploy: the script on production in its two runs, and the reads after it (`docs/runbooks/data-quality.md`,
+  "Overlapping index hours").
+- [ ] The first trading day after it: the running hour of `^VIX` and `^TNX`.
+- [ ] `^VIX`'s `1h` bars at two times on the 73 days from 2026-07-16 to 2026-10-27, older than the new bars reach: take one
+  of the two out, if the owner wants that.
+- [ ] `30m` bars of `^VIX`'s night session: Yahoo keys them 03:00 and 03:30, TradingView 03:15 and 03:45.
+- [ ] If the older bars should be right as well: Yahoo still gives most of `^VIX`'s day hours, one request per bar, two years back.
+  A 60m request that ends at half past returns the hour up to there as its last row (18 hours of three recent days equal
+  the 30m rows, three of 2025-06-17 TradingView's bars within a cent). It reaches neither the last hour of a day nor
+  TradingView's night hours.
+
+## Review
+- **Code.** One list with the times the hours count from, one function that names the rows a series is built from, and one that
+  builds the hours. The request, its limits and the windows of audits and backfills all ask that function.
+- **Tests.** Every hour is compared with Yahoo's 15m or 30m rows of the same day. Eight breaks of the rule, each noticed; one
+  only after a test was tightened (a yield missing from the list).
+- **Two local lakes** seeded with what the old code makes of Yahoo's two years, 41,921 bars. With the audit worker running and
+  a client polling, the script's first run queued 20 walks, done in 18 s, and both runs moved 614 bars. 2,830 new bars, checked
+  with a separate calculation, equal their 5m rows. Everything older and `^GSPC` are untouched, a third run finds nothing, and
+  the undo gives back every moved bar.
+- **The script on production's rows.** An export from right before the merge showed `^VIX`'s bars at half past, which no local
+  lake had. The first run would have taken them for new ones and moved 173 bars too early, and seven more on 2026-10-27, where
+  no new ones come. A bar now counts as new only where the walk of its series has been. With production's 9,545 bars and 40
+  jobs: 20 walks in 27 s, 610 bars moved, none of 2,862 wrong.
+- **A release review found one more way to the same mistake.** Where Yahoo has no 5m rows of an hour, the walk is `repaired` and
+  complete, the old bar at half past stays, and the script took it for the new one. It now holds a series with more bars at the
+  new times than Yahoo served. On production's rows both numbers are equal for all five.
+- **The script as merged in #856 could not run on production.** Its dry run (2026-12-26, 14:02Z) read every `1h` row for that count
+  and stopped at its 60 s limit. Nothing was changed, and the audit worker kept its pace. The plan had been checked in a
+  rewritten query, not as the script runs it. `enable_seqscan = off` is out, the count runs once per series, and the limit is
+  15 s. The same dry run then took 1.5 s there, and every step reads by the primary key.
+- **The script's first version could lose 58 days.** It took the 60 days out and left it to the next read to fill them. A read
+  starts at the newest stored bar, and a polling chart had put the last few back. Reproduced here, and found independently by a
+  reviewer who only had the code. Now the new bars are stored first, and only an old bar with a new one in its place goes.
+- **Audits.** With this code 40 of 40 are healthy and write nothing. With the old code they put old bars back, so both services
+  have to run the release before the script.
+- **The runbook's steps through the app** found a trap: after a read that said `deferred` the app served all 577 old bars from its
+  copy, as confirmed. The loop now repeats each read until it is `fresh`. With another client polling all the time it took 52 s.
+- **Chart (Playwright).** `^VIX` on `1h` and `4h` and `^TNX` on `1h`, old lake and new: every new hour opens where the one before
+  closed, at TradingView's times.
+- **TradingView, by hand.** 64 of 64 hours of `^VIX` on five days, within 0.03, on 2026-10-30 within 0.09; the old bars were off
+  by up to 1.80. 18 of 21 of `^TNX`, within 0.005; Yahoo has no rows for the other three. `^VVIX` seven of seven.
+- **Production** was read only by key: which series exist, 72 bars of `^VIX`, the audit jobs of three series, and the script's plan
+  (`EXPLAIN`, primary key throughout). One read went out without an `EXPLAIN` first and ran into its 10 s limit.
+- **Not seen.** A running session: the work was done on a weekend.
 
 # FLD's history walk stands at one bar (2026-12-25)
 

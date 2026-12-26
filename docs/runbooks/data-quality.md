@@ -383,6 +383,7 @@ Everything in `/issues` has a `kind`. What each one means:
 | `worker_failed` | A maintenance action threw. | `details.errorCode` carries the SQLSTATE. The `worker_failed` log line also carries `errorMessage`: the error's message, redacted and cut to 200 characters (log only, never the issue row). Clears only after that same action succeeds. |
 | `period_extreme_mismatch` | A settled week/month and its daily bars disagree on the high or low by more than 5%. | See [Wrong values, not missing ones](#wrong-values-not-missing-ones). `details.samples` names the period and the daily bar. |
 | `period_close_mismatch` | A settled period's close is more than 5% from its last daily close: two adjustment bases, or the last daily session is missing. | `details.samples[].sessions` below the period's trading days means a gap (see [A specific symbol has a gap](#a-specific-symbol-has-a-gap)); a steady ratio across many periods means two bases. |
+| `period_volume_mismatch` | A settled week from Alpaca holds over 5% more volume than the stored days it is the sum of: Alpaca has completed one of them since the lake read it. | None: the same pass reads the days again, and the next one closes the issue. One that stays open: [Days shorter than their week](#days-shorter-than-their-week). |
 | `stored_basis_mismatch` | A stock's stored daily closes are off the price the providers prove for the same sessions (a split, a spin-off adjustment, a ticker that changed hands). Key `stored-basis:stocks:<symbol>`; `details.sessions` holds both closes, `details.factor` reads `constant` for one price factor and `varying` for another instrument's prices. | Self-repairing: the symbol's history walks were restarted (`details.rebaseRequestedAt`) and the issue closes on a later probe. See [Stored basis](#stored-basis). |
 | `stored_basis_disputed` | Alpaca and Yahoo serve different prices for the same old sessions, neither is proven right, and the stored price is one of the two, so it was left alone. Key as above; `details.sessions` holds the stored close, SIP's (`providerClose`) and Yahoo's (`yahooClose`). | Usually none: it settles when a provider corrects itself. See [Stored basis](#stored-basis). |
 | `stored_basis_unrepaired` | A session is still off after two daily walks passed it, or could not reach it within 7 days (`details.restarts`). The auditor walks the symbol again once every 7 days and keeps the issue open until it matches. | The owner's: [Stored basis](#stored-basis). Degrades the `quality-stored-basis` health check. |
@@ -530,6 +531,26 @@ it is one the guard could not prove: look for `provider_disagreement` in the log
 means SIP's intraday bars carry the print as well (NYSE 2023-01-24 busted opening trades, SNDL
 2021-02-11), and no automatic rule prefers Yahoo there.
 
+### Days shorter than their week
+
+Alpaca completes old days without notice. A weekly walk brings the week up to date in about 25 days, a daily one
+only in about three months, so the daily lake consistency pass compares the volume of the two and reads the days
+of such a week again ([what happened in 2026](../architecture/market-data-lake.md#days-alpaca-completed-later)).
+The worker logs each read as `sip_daily_reverify`, with the week's first day as `sessionTime`.
+
+- **An issue that stays open for days:** read that log line. `off-stored-basis` means that a close is more than 1%
+  from the stored one. The pass writes nothing and hands the stock to the [stored-basis probe](#stored-basis), which
+  can restart its walks. Where the lake refuses Alpaca's prices (IP, since a spin-off) the issue stays open.
+  `healthy` has no line: Alpaca serves the days as they are stored, and the week is the older of the two. Its own
+  walk settles it.
+- **When a stock is read:** a pass takes about 11 hours and the next one starts 24 hours after it ends. After a
+  restart it goes on where it stood.
+- **A day that is short in the week as well** is not found: Alpaca has not completed it, or Yahoo has cut the
+  stock's history and nothing rebuilds its weeks.
+- **The five days of 2021 and 2022:** `nyse-short-days-census.sql` in this folder counts what is left (read-only).
+  `2026-12-25-nyse-short-days-reread.sql` restarted the walks of the stocks concerned on 2026-12-26. It is done and
+  need not run again. Its header keeps the dry run, the cost and the commands.
+
 ### Stored basis
 
 The stored-basis probe goes through every stock in about two days and asks both providers for two of
@@ -639,10 +660,62 @@ select * from public.market_candles_quarantine
 A new bar there after a later short day means that Yahoo did not declare the early close in time. Compare
 `meta.tradingPeriods` of its chart with the exchange's calendar before running the script again with that day.
 
-The `1h` series of `^GSPC` and `^DJI` had a 13:00 bar on short days, alone or beside a 12:30 bar that lacked the
-last prints. `2026-12-24-early-close-index-hour-rekey.sql` makes one 12:30 bar of them, under the same conditions.
-The copies have the reason `index hour keyed at an early close, source ...` (the 13:00 bars) or `index hour cut at
-an early close, source ...` (the 12:30 bars). Their 13:00 bar on `1m` to `30m` is right.
+The `1h` series of `^GSPC` and `^DJI` had a 13:00 bar on short days, alone or beside a 12:30 bar.
+`2026-12-24-early-close-index-hour-rekey.sql` made one 12:30 bar of each on 2026-12-25. It is needed again only if a
+release before #841 has run since. The copies have the reason `index hour keyed at an early close, source ...` (the
+13:00 bars) or `index hour cut at an early close, source ...` (the 12:30 bars; some were complete). Their 13:00 bar
+on `1m` to `30m` is right. `^VIX`'s on `1h` is one of its old bars (next section).
+
+After either script the table is right at once, and a chart may still show the old bars from the app's own copy.
+Request each changed series from `/api/stocks` until that copy is new
+([how](../architecture/chart-data-loading.md#stock-current-tail-route-apistocks)).
+
+### Overlapping index hours
+
+Releases up to #853 stored `1h` to `12h` bars of `^VIX` and the Treasury yields that also hold the last 20 to 50 minutes
+before their key ([rule](../architecture/market-data-lake.md#overlapping-index-hours)). Under the release after it a `1h`
+chart of `^VIX` shows old and new bars side by side until this has been done once:
+
+1. Check that market-data and data-quality run that release: the images carry its commit. Under an older one the old bars
+   come back.
+
+   ```bash
+   ssh procharts 'docker ps --format "{{.Image}}" | grep -E "procharting-(market-data|data-quality):"'
+   ```
+
+2. Dry run, then apply `2026-12-26-overlapping-index-hours.sql`; its header has both commands. This first run queues the
+   history walks of 20 series and moves nothing. The auditor then reads the last 60 days of each from Yahoo, in a few
+   minutes.
+3. When the dry run shows no walk waiting, apply again. That moves the old bars, about 610, to the
+   quarantine table. An old bar without its new one stays, so do it until the dry run finds nothing. A series the dry
+   run lists as held has a bar at a new time that Yahoo did not serve, so an old one. Nothing of it is moved: find that
+   bar and decide about it first. A walk that still
+   waits after half an hour did not get through: its status says how the last try ended, and another apply queues it
+   again.
+4. Renew the app's own copy of every series:
+
+   ```bash
+   for symbol in VIX TNX TYX FVX IRX; do for interval in 1h 4h 8h 12h; do
+     until curl -s -o /dev/null -D - "https://tradingvoo.com/api/stocks?symbol=%5E$symbol&interval=$interval&limit=5000&confirm=true" |
+       grep -qiE '^x-market-data-tail-state: fresh[[:space:]]*$'; do sleep 3; done
+     echo "^$symbol $interval is new"
+   done; done
+   ```
+
+   It takes under a minute. A read that says `deferred` is not enough: another one was at the series, and the app goes on
+   serving the old bars from its copy, as confirmed. If the loop hangs at a series, Yahoo does not answer.
+5. `^VIX` on `1h` now has bars at 09:30, 10:30 and so on, as on TradingView.
+
+What it moved:
+
+```sql
+select * from public.market_candles_quarantine
+ where symbol = '^VIX' and quarantine_reason like 'overlapping hour%' order by interval, time;
+```
+
+Bars older than 60 days stay as they were stored. From 2026-07-16 to 2026-10-27 those are two kinds of `^VIX`'s hours, at
+the full hour and at half past. The undo in the header is for going back to a release before this one;
+the header also says which new bars have to go then.
 
 ## Turning things off
 
