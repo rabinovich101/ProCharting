@@ -25236,6 +25236,10 @@ on, the old bars end and the new ones begin.
 - **A release review found one more way to the same mistake.** Where Yahoo has no 5m rows of an hour, the walk is `repaired` and
   complete, the old bar at half past stays, and the script took it for the new one. It now holds a series with more bars at the
   new times than Yahoo served. On production's rows both numbers are equal for all five.
+- **The script as merged in #856 could not run on production.** Its dry run (2026-12-26, 14:02Z) read every `1h` row for that count
+  and stopped at its 60 s limit. Nothing was changed, and the audit worker kept its pace. The plan had been checked in a
+  rewritten query, not as the script runs it. `enable_seqscan = off` is out, the count runs once per series, and the limit is
+  15 s. The same dry run then took 1.5 s there, and every step reads by the primary key.
 - **The script's first version could lose 58 days.** It took the 60 days out and left it to the next read to fill them. A read
   starts at the newest stored bar, and a polling chart had put the last few back. Reproduced here, and found independently by a
   reviewer who only had the code. Now the new bars are stored first, and only an old bar with a new one in its place goes.
