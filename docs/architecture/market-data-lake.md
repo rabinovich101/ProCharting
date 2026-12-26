@@ -753,9 +753,14 @@ times their bars count from.
   - *Stored bars.* On 2026-12-26 production had `30m` bars of `^VIX` since 2026-07-23, and `15m` and `30m` ones of the
     yields. The new bars replace none of the old ones, so after the deploy a chart draws both, as soon as an audit or a new
     night session has stored the first. `docs/runbooks/2026-12-26-index-bars-at-old-times.sql` queues the nine history
-    walks and moves an old bar to `market_candles_quarantine` when the two new ones it lies across are stored (03:00 of
-    `^VIX` and 14:00 of a yield have only one). It goes by the stored bars, not by the state of a walk: production had none
-    at the new times.
+    walks and moves old bars to `market_candles_quarantine`, but only those that `scripts/verify-index-bars-at-old-times.mjs`
+    has verified, and only while the bars it compared are unchanged. It copies first, takes out what it has copied, and never
+    overwrites a backup.
+  - *Why new bars at both times are not enough.* Take `^VIX` on 2026-12-23 without Yahoo's rows from 04:00 to 04:25. The new
+    bars of 03:45 and 04:15 are there, made of the rows beside the hole, with lows of 17.20 and 17.25. The old bar of 04:00
+    has 17.15. A comparison of the new bars with Yahoo's rows passes, because both lack the same prices. So the check looks
+    for each old bar in the rows of its own time: they have to give the same bar, or be complete with its range inside the
+    new ones. On 2026-12-26 that held for 719 of 726 old bars within Yahoo's 60 days.
   - *Two quotes of `^VIX`.* Closing quotes of 2026-09-18 and 2026-09-23 are stored as `30m` bars of 16:15.
     `canonicalCandlePredicate` hides a flat bar at a minute where the series has no real one. With the new night bars a
     quarter past is a minute like any other, and both would show up, so the script moves them too.
@@ -766,7 +771,7 @@ times their bars count from.
     one share a quarter of an hour.
   - *The last bar of a yield's short day.* Yahoo's charts end it with a row of 14:00 and do not agree on what comes after
     14:05. On 2026-12-24 `^TNX` ends at 5.030 on 5m, at 5.034 on 30m, and the day closed at 5.028. `15m` to `12h` all go by the
-    5m row now.
+    5m row now. Seven of the 13 stored bars of 14:00 have such later prints. Those stay, beside the new bar of 13:50.
 - **Not as on TradingView.** `^VIX`'s older night bars on `30m` (above). On a short day TradingView has a
   yield's bars from 08:20 to 14:20, Yahoo only rows from 10:30 to 14:00. On 2026-11-26, a holiday with the night session
   alone, Yahoo has bars and TradingView none (14 such days in two years).

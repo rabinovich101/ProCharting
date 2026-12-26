@@ -61,11 +61,14 @@ select venue, symbol, '1h', 'history', 1500000000000, '2026-01-01', '2026-01-01'
   from (values ('indices', '^VIX', interval '60 days', interval '20 days'),
                ('bonds', '^TYX', interval '60 days', interval '20 days'),
                ('bonds', '^TNX', interval '730 days', interval '730 days')) as walk (venue, symbol, reach, began);
--- Index bars at old times: three walks that are through.
+-- Index bars at old times: three walks that are through, and another repair's backup of a bar of ^IRX.
 insert into public.data_quality_jobs (venue, symbol, interval, mode, cursor, next_check_at, checked_at, status)
 values ('indices', '^VIX', '30m', 'history', 1500000000000, '2026-01-01', '2026-01-01', 'healthy'),
        ('bonds', '^TNX', '30m', 'history', 1500000000000, '2026-01-01', '2026-01-01', 'healthy'),
        ('bonds', '^TYX', '15m', 'history', 1500000000000, '2026-01-01', '2026-01-01', 'healthy');
+insert into public.market_candles_quarantine
+  (venue, symbol, interval, time, open, high, low, close, volume, ingested_at, quarantine_reason)
+values ('bonds', '^IRX', '30m', pg_temp.new_york_ms(10, '10:30'), 9, 9, 9, 9, 0, '2026-01-01', 'of another repair');
 insert into public.scanner_metrics
   (venue, symbol, interval, as_of, algo_version, candle_revision, bars, open, high, low, close, values)
 values ('stocks', 'WALK', '1d', 1700000000000, 'test', 1, 1, 10, 10, 10, 10, '{"FROMLISTING": 1}');
@@ -98,8 +101,8 @@ values
   ('bonds', '^TYX', '1h', pg_temp.epoch_ms(date_trunc('hour', now() - interval '10 days')) + 1200000, 5, 5, 5, 5, 0, 'yahoo'),
   ('bonds', '^TYX', '1h', pg_temp.epoch_ms(date_trunc('hour', now() - interval '10 days')) + 1800000, 5, 5, 5, 5, 0, 'yahoo'),
   ('bonds', '^TYX', '1h', pg_temp.epoch_ms(date_trunc('hour', now() - interval '10 days')) + 4800000, 5, 5, 5, 5, 0, 'yahoo'),
-  -- ^VIX's half hours ten days ago. 03:00 and 03:30 have their new bars, 04:00 only the one before it, and 16:15 is a
-  -- closing quote. The 03:00 of 70 days ago is older than a walk reaches.
+  -- ^VIX's half hours ten days ago. 03:00 and 03:30 have new bars at their times, but the check verified only 03:00. 04:00
+  -- has only the one before it, and 16:15 is a closing quote. The 03:00 of 70 days ago is older than a walk reaches.
   ('indices', '^VIX', '30m', pg_temp.new_york_ms(10, '03:00'), 31, 31, 31, 31, 0, 'yahoo'),
   ('indices', '^VIX', '30m', pg_temp.new_york_ms(10, '03:15'), 41, 41, 41, 41, 0, 'yahoo'),
   ('indices', '^VIX', '30m', pg_temp.new_york_ms(10, '03:30'), 32, 32, 32, 32, 0, 'yahoo'),
@@ -108,13 +111,23 @@ values
   ('indices', '^VIX', '30m', pg_temp.new_york_ms(10, '16:00'), 43, 43, 43, 43, 0, 'yahoo'),
   ('indices', '^VIX', '30m', pg_temp.new_york_ms(10, '16:15'), 34, 34, 34, 34, 0, 'yahoo'),
   ('indices', '^VIX', '30m', pg_temp.new_york_ms(70, '03:00'), 35, 35, 35, 35, 0, 'yahoo'),
-  -- A yield's short day: 10:30 lies across two new bars, 14:00 in the last one. ^TYX has no new bar yet.
+  -- A yield's short day: 10:30 lies across two new bars, 14:00 in the last one, which has changed since the check. ^TYX has
+  -- no new bar yet. ^IRX has them, but its place in the quarantine table is taken.
   ('bonds', '^TNX', '30m', pg_temp.new_york_ms(10, '10:20'), 4, 4, 4, 4, 0, 'yahoo'),
   ('bonds', '^TNX', '30m', pg_temp.new_york_ms(10, '10:30'), 3, 3, 3, 3, 0, 'yahoo'),
   ('bonds', '^TNX', '30m', pg_temp.new_york_ms(10, '10:50'), 4, 4, 4, 4, 0, 'yahoo'),
   ('bonds', '^TNX', '30m', pg_temp.new_york_ms(10, '13:50'), 4, 4, 4, 4, 0, 'yahoo'),
   ('bonds', '^TNX', '30m', pg_temp.new_york_ms(10, '14:00'), 3, 3, 3, 3, 0, 'yahoo'),
   ('bonds', '^TYX', '15m', pg_temp.new_york_ms(10, '10:30'), 3, 3, 3, 3, 0, 'yahoo'),
+  ('bonds', '^IRX', '30m', pg_temp.new_york_ms(10, '10:20'), 4, 4, 4, 4, 0, 'yahoo'),
+  ('bonds', '^IRX', '30m', pg_temp.new_york_ms(10, '10:30'), 3, 3, 3, 3, 0, 'yahoo'),
+  ('bonds', '^IRX', '30m', pg_temp.new_york_ms(10, '10:50'), 4, 4, 4, 4, 0, 'yahoo'),
+  -- The short 2026-12-24: new bars on `15m` and `30m`, and bars of other intervals at the same time.
+  ('bonds', '^FVX', '15m', pg_temp.epoch_ms('2026-12-24 10:35 America/New_York'), 51, 51, 51, 51, 0, 'yahoo'),
+  ('bonds', '^FVX', '30m', pg_temp.epoch_ms('2026-12-24 10:20 America/New_York'), 52, 52, 52, 52, 0, 'yahoo'),
+  ('bonds', '^FVX', '5m', pg_temp.epoch_ms('2026-12-24 10:20 America/New_York'), 5, 5, 5, 5, 0, 'yahoo'),
+  ('bonds', '^FVX', '1h', pg_temp.epoch_ms('2026-12-24 10:20 America/New_York'), 5, 5, 5, 5, 0, 'yahoo'),
+  ('bonds', '^FVX', '30m', pg_temp.epoch_ms('2026-12-23 10:20 America/New_York'), 5, 5, 5, 5, 0, 'yahoo'),
   -- A ticker that trades today.
   ('stocks', 'SUPN', '1d', pg_temp.epoch_ms(now() - interval '1 day'), 10, 10, 10, 10, 1, 'alpaca_sip');
 
@@ -144,11 +157,13 @@ dump() {
 candles() {
   sql "$1" -c 'select * from public.market_candles order by venue, symbol, interval, time'
 }
+# What comes before a script on stdin, if anything.
+preamble=''
 run_script() {
   local database="$1" script="$2"
   shift 2
-  docker exec -i "$CONTAINER_NAME" psql -U postgres -d "$database" -q "$@" \
-    < "$RUNBOOKS_DIR/$script" 2>&1
+  { printf '%s' "$preamble"; cat "$RUNBOOKS_DIR/$script"; } |
+    docker exec -i "$CONTAINER_NAME" psql -U postgres -d "$database" -q "$@" 2>&1
 }
 fresh_lake() {
   sql postgres -c 'drop database if exists lake' -c 'create database lake template seeded_lake' 2>/dev/null
@@ -193,10 +208,48 @@ check() {
 # The undo in a script's header, run as it stands there.
 check_undo() {
   local script="$1" undo
-  undo="$(sed -n '/^-- 3\. Undo/,/^\\set ON_ERROR_STOP/p' "$RUNBOOKS_DIR/$script" | sed -n 's/^--      //p')"
+  undo="$(sed -nE '/^-- 3\. Undo/,/^(-- 4\.|\\set ON_ERROR_STOP)/p' "$RUNBOOKS_DIR/$script" | sed -n 's/^--      //p')"
   [[ -n "$undo" && "$(candles lake)" != "$seeded_candles" ]] || fail "$script: no undo to check"
   sql lake <<<"$undo" >/dev/null
   [[ "$(candles lake)" == "$seeded_candles" ]] || fail "$script: the undo did not restore the candles"
+}
+
+# The SQL in a script's header for going back to the release before, after the undo: of the seeded candles only those with one of
+# these closes are gone.
+check_way_back() {
+  local script="$1" closes="$2" way_back expected
+  way_back="$(sed -nE '/^-- 4\./,/^\\set ON_ERROR_STOP/p' "$RUNBOOKS_DIR/$script" | sed -n 's/^--      //p')"
+  [[ -n "$way_back" ]] || fail "$script: no way back to check"
+  sql lake <<<"$way_back" >/dev/null
+  expected="$(sql seeded_lake -c "select * from public.market_candles where close not in ($closes) order by venue, symbol, interval, time")"
+  [[ "$expected" != "$seeded_candles" && "$(candles lake)" == "$expected" ]] || fail "$script: the way back took out other candles"
+}
+
+# Old bars of ten days ago as scripts/verify-index-bars-at-old-times.mjs would have verified them, each with its new bars. That of
+# 14:00 had another close then, and 04:00 is listed without one, which the check never does.
+select_verified_bars() {
+  sql seeded_lake <<'SQL'
+with bars as (
+  select *, to_char(to_timestamp(time / 1000) at time zone 'America/New_York', 'HH24:MI') as clock
+    from public.market_candles where interval = '30m' and symbol like '^%' and time > extract(epoch from now() - interval '20 days') * 1000
+)
+select json_agg(json_build_object('venue', bar.venue, 'symbol', bar.symbol, 'interval', bar.interval, 'verified', json_build_array(
+         json_build_object('bar', row_to_json(bar), 'newBars', (
+           select coalesce(json_agg(json_build_object('time', time, 'open', open, 'high', high, 'low', low, 'close',
+                                                      case when listed.old_clock = '14:00' then close - 0.5 else close end)), '[]')
+             from bars as new_bar where new_bar.symbol = bar.symbol and new_bar.clock = any (listed.new_clocks))))))
+  from (values ('^VIX', '03:00', array['03:15']), ('^VIX', '16:15', array['16:00']), ('^VIX', '04:00', array['04:15']),
+               ('^TNX', '10:30', array['10:20', '10:50']),
+               ('^TNX', '14:00', array['13:50']), ('^IRX', '10:30', array['10:20', '10:50'])) as listed (symbol, old_clock, new_clocks)
+  join bars as bar on bar.symbol = listed.symbol and bar.clock = listed.old_clock;
+SQL
+}
+# The list of these bars, written by the check itself.
+list_verified_bars() {
+  node --input-type=module -e '
+    const { renderVerifiedList } = await import(process.argv[2]);
+    process.stdout.write(renderVerifiedList(JSON.parse(process.argv[1])));
+  ' "$(select_verified_bars)" "$REPO_ROOT/scripts/verify-index-bars-at-old-times.mjs"
 }
 
 # The copy a script keeps in procharting_internal holds the rows as they were.
@@ -242,15 +295,30 @@ check 2026-12-26-overlapping-index-hours.sql \
    and exists (select 1 $jobs symbol = '^TNX' and cursor is null and priority_until > now())
    and not exists (select 1 $jobs symbol = '^VIX' and cursor is null)"
 check_undo 2026-12-26-overlapping-index-hours.sql
-check 2026-12-26-index-bars-at-old-times.sql \
-  "(select array_agg(close order by close) = '{33,35,41,42,43}' from public.market_candles where symbol = '^VIX' and interval = '30m')
-   and (select array_agg(close order by close) = '{31,32,34}' from public.market_candles_quarantine where symbol = '^VIX')
-   and (select array_agg(close) = '{4,4,4}' from public.market_candles where symbol = '^TNX' and interval = '30m')
-   and (select count(*) = 1 from public.market_candles where symbol = '^TYX' and interval = '15m')
-   and (select count(*) = 2 $jobs cursor is null and priority_until > now()
-           and (symbol, interval) in (('^VIX', '30m'), ('^TYX', '15m')))
+# Without the list of the check it queues the walks of the two series that wait and moves nothing.
+queued_walks="(select count(*) = 2 $jobs cursor is null and priority_until > now() and (symbol, interval) in (('^VIX', '30m'), ('^TYX', '15m')))
    and (select count(*) = 2 $jobs cursor is null)"
+check 2026-12-26-index-bars-at-old-times.sql \
+  "$queued_walks and (select count(*) = 1 from public.market_candles_quarantine)"
+[[ "$(candles lake)" == "$seeded_candles" ]] || fail 'index bars at old times: moved a bar without a list'
+# With it, only listed bars go that have not changed since. Another repair's backup keeps its place, and its bar stays.
+preamble="$(list_verified_bars)"$'\n'
+moved_bars="(select array_agg(close order by close) = '{32,33,35,41,42,43}' from public.market_candles where symbol = '^VIX' and interval = '30m')
+   and (select array_agg(close order by close) = '{31,34}' from public.market_candles_quarantine where symbol = '^VIX')
+   and (select array_agg(close order by close) = '{3,4,4,4}' from public.market_candles where symbol = '^TNX' and interval = '30m')
+   and (select array_agg(close) = '{3}' from public.market_candles_quarantine where symbol = '^TNX')
+   and (select array_agg(close order by close) = '{3,4,4}' from public.market_candles where symbol = '^IRX')
+   and (select count(*) = 1 and max(close) = 9 and max(quarantine_reason) = 'of another repair'
+          from public.market_candles_quarantine where symbol = '^IRX')
+   and (select count(*) = 1 from public.market_candles where symbol = '^TYX' and interval = '15m')"
+check 2026-12-26-index-bars-at-old-times.sql "$queued_walks and $moved_bars"
 check_undo 2026-12-26-index-bars-at-old-times.sql
+# After an undo its own copies do not stand in the way.
+run_script lake 2026-12-26-index-bars-at-old-times.sql -v apply=1 >/dev/null
+[[ "$(sql lake -c "select $moved_bars")" == t ]] || fail 'index bars at old times: a second apply after the undo'
+check_undo 2026-12-26-index-bars-at-old-times.sql
+check_way_back 2026-12-26-index-bars-at-old-times.sql '41, 42, 51, 52'
+preamble=''
 check reused-ticker-series-reset.sql \
   "not exists (select 1 from public.market_candles where symbol = 'SUPN')
    and not exists (select 1 from public.market_ingestion_state where symbol = 'SUPN')
@@ -262,4 +330,4 @@ if (( failures > 0 )); then
   printf 'runbook-apply-gate: %s checks failed\n' "$failures" >&2
   exit 1
 fi
-printf 'runbook-apply-gate: 10 scripts, 12 gates: only apply=1 persists; the undo and the copies restore\n'
+printf 'runbook-apply-gate: 10 scripts, 13 gates: only apply=1 persists; the undo and the copies restore\n'

@@ -25280,6 +25280,7 @@ make the others of.
 - [x] `upstream/stocks.ts`: a listed index's bars count from its opens wherever one lies between two of Yahoo's rows.
 - [x] Tests on Yahoo's real charts; six fail on the code before.
 - [x] `docs/runbooks/2026-12-26-index-bars-at-old-times.sql` with dry run, copy and undo, and its case in the gate test.
+- [x] `scripts/verify-index-bars-at-old-times.mjs`, without whose list the script moves nothing, and its tests.
 - [x] Rehearsal on production's bars and jobs, the real chart before, between and after, the runbook's steps through the app.
 - [x] TradingView by hand, docs, runbook, README, verify notes.
 - [ ] Review and merge by the owner.
@@ -25298,11 +25299,23 @@ make the others of.
   building of the bars both ask it, and the function that built the hours now takes the interval.
 - **Tests.** The bars are compared with Yahoo's 15m rows, and the ones that do not change with its own 30m and 15m rows. Nine
   breaks of the rule, each noticed.
-- **The script goes by stored bars,** not by the state of a walk: it moves an old bar when both new ones it lies across are stored,
-  and queues a walk where they are missing. So it does no harm under the release before either: there it moves only the two quotes.
-- **Rehearsed on production's 9,683 bars and 18 jobs,** with the audit worker running and clients polling: no walk waiting after 8 s,
-  728 bars moved in two runs, 7,693 checked with a separate calculation, none wrong. The undo gives back every bar, 22 of 22 audits
-  after it are healthy and write nothing, and the release before puts the old bars back.
+- **The script moves only verified bars.** Its first version took an old bar out as soon as both new ones beside it were stored. A
+  safety review replayed 2026-12-23 without Yahoo's rows from 04:00 to 04:25: both are there then, and the low of 17.15 was lost.
+  The check I had compared the new bars with the same incomplete rows and said GO. Now each old bar has to be found in the rows
+  of its own time. The check writes a list with the values it compared, and the script moves only bars on it that are unchanged.
+- **Seven bars stay that the first version would have moved:** the yields' last ones of a short day, with later prints than Yahoo's
+  5m rows.
+- **Backups.** The script could have overwritten a copy of another repair. Production has none for these nine series. It now
+  copies first, takes out only what it has copied, and leaves a bar whose place is taken.
+- **Going back.** By the old wording it would have taken out the two restored quotes of 16:15 and the yields' hourly bars of #856. The
+  header now has the exact SQL, and the gate test runs it.
+- **`repeatable read` was no answer.** Every write to a venue and interval updates one counter row, so the run failed beside other
+  writers. The last statement compares the bars again in its own snapshot instead.
+- **Rehearsed on production's 9,683 bars and 18 jobs,** with the audit worker running and clients polling: no walk waiting after 7 s,
+  721 bars moved, 7,693 new ones checked with a separate calculation, none wrong. The undo gives back every bar, 22 of 22 audits
+  after it are healthy and write nothing, and the release before puts the old bars back. The runbook's commands ran as they
+  stand there.
+- **Deliberate mistakes.** Ten in the script and eleven in the check, each noticed by a test.
 - **Three 15m series looked wrong at first,** 26 bars on 2026-11-05 and 11-17. They are holes production has today, and the second
   window of the same walks fills them.
 - **Through the app** with Redis, 328 of the last 1,000 bars of `^VIX` were old ones from its copy right after the script. The
@@ -25312,8 +25325,9 @@ make the others of.
 - **TradingView, by hand.** 96 of 96 half hours of `^VIX` on four days, 44 before. `^TNX` wherever Yahoo has rows.
 - **A running session** was replayed from Yahoo's rows of 2026-12-23, 316 reads five minutes apart. A live one has not been seen.
 - **An independent review** found nothing that blocks the script, and five gaps in what it says about itself. The last bar of a
-  yield's short day can end a few thousandths off the old one. A half hour without 5m rows leaves its walk waiting for good. The
+  yield's short day can end a few thousandths off the old one. A half hour without 5m rows can leave its walk waiting for good. The
   alerts service needs a restart. Going back leaves nights without bars for a while. A run after 2027-01-25 leaves the yields'
   first short day. All are in the header or the runbook now.
-- **Production** was read only by key: counts, 9,683 bars, 18 jobs, 9 states, four single bars. The script's one read of the candle
-  table was explained there in its own form: primary key throughout.
+- **Production** was read only: by key counts, 9,683 bars, 18 jobs, 9 states and four single bars, and once the whole quarantine table
+  (232 kB). The first read of the script and the one of the check were explained there: primary key. The rest was explained on
+  three million rows, in its own form and with the real list: primary key throughout, each statement under 30 ms.

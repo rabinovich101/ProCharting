@@ -683,15 +683,44 @@ release with it has them at TradingView's times ([rule](../architecture/market-d
    ssh procharts 'docker ps --format "{{.Image}}" | grep -E "procharting-(market-data|data-quality):"'
    ```
 
-2. Dry run, then apply `2026-12-26-index-bars-at-old-times.sql`; its header has both commands. This first run queues the
-   history walks of the nine series and moves the few old bars that audits have already replaced. The auditor then reads
-   the last 60 days of each from Yahoo, in a few minutes.
-3. When the dry run shows no walk waiting, apply again. That moves the rest, about 730 in both runs. An old bar without its
-   new ones stays, so do it until the dry run finds none to move. Look at a walk that still waits after half an hour:
-   - `unresolved` or `unavailable`: it did not get through. Another apply queues it again.
-   - `healthy` or `repaired`, and checked since the last apply: it is through, but Yahoo has no 5m rows for that half hour. The
-     old bar stays, and the script goes on listing the walk.
-4. Renew the app's own copy of every series:
+2. Queue the history walks of the nine series. Without the list of step 3 the script moves nothing:
+
+   ```bash
+   ssh procharts 'docker exec -i supabase-db psql -U postgres -d postgres -q -v apply=1' < docs/runbooks/2026-12-26-index-bars-at-old-times.sql
+   ```
+
+   The auditor then reads the last 60 days of each from Yahoo, in a few minutes. Wait until the dry run, the same command
+   without `-v apply=1`, shows no walk waiting. Look at a walk that still waits after half an hour:
+   - `unresolved` or `unavailable`: it did not get through. Queue it again.
+   - `healthy` or `repaired`, and checked since: it is through, but Yahoo has no 5m rows for a half hour beside an old bar. Go on.
+3. **Verify every old bar.** The script takes out only what is on this list, so there is no way around this step:
+
+   ```bash
+   node scripts/verify-index-bars-at-old-times.mjs > /tmp/verified-index-bars.sql
+   ```
+
+   The check reads the nine series from production, read-only, and Yahoo's 5m rows anew, and looks for each old bar in the
+   rows of its own time. New bars at both of its times are not enough. Where Yahoo lacks the rows from 04:00 to 04:25, the
+   bars of 03:45 and 04:15 are there all the same, and a low of 04:00 is in neither. Read what it prints:
+   - Expected are about 720 verified bars, and seven of the yields, all of 14:00 on 2026-11-27 and 2026-12-24, that are `not
+     covered`: they have later prints than Yahoo's 5m rows. They stay.
+   - `has no new bar at ... yet`: the walk has not been there. Back to step 2.
+   - `is not covered` at another time, or `which Yahoo's 5m rows make otherwise`: Yahoo lacks rows now, or did when the new
+     bar was stored. The old bar stays. Verify again on another day.
+4. Look at the dry run with the list, then apply:
+
+   ```bash
+   cat /tmp/verified-index-bars.sql docs/runbooks/2026-12-26-index-bars-at-old-times.sql | ssh procharts 'docker exec -i supabase-db psql -U postgres -d postgres -q'
+   ```
+
+   ```bash
+   cat /tmp/verified-index-bars.sql docs/runbooks/2026-12-26-index-bars-at-old-times.sql | ssh procharts 'docker exec -i supabase-db psql -U postgres -d postgres -q -v apply=1'
+   ```
+
+   `old bar to move` adds up to the number the check gave. A bar that has changed since stays, and needs a new list.
+   `stays: another backup is in its place` means that the quarantine table holds a copy of another repair for that time. The
+   script never overwrites one: look at that copy first.
+5. Renew the app's own copy of every series:
 
    ```bash
    for series in VIX:30m TNX:30m TNX:15m TYX:30m TYX:15m FVX:30m FVX:15m IRX:30m IRX:15m; do
@@ -702,18 +731,18 @@ release with it has them at TradingView's times ([rule](../architecture/market-d
    ```
 
    It takes under a minute. Until then the app goes on serving the old bars from its copy, as confirmed.
-5. Restart the alerts service. It loads the bar times of a series with an alert on a drawn line once and never drops one, so
+6. Restart the alerts service. It loads the bar times of a series with an alert on a drawn line once and never drops one, so
    it would go on counting the old bars:
 
    ```bash
    ssh procharts 'docker restart alerts-alerts-1'
    ```
 
-6. `^VIX` on `30m` now has bars at 03:15, 03:45 and so on to 09:15, then 09:30, as on TradingView.
+7. `^VIX` on `30m` now has bars at 03:15, 03:45 and so on to 09:15, then 09:30, as on TradingView.
 
-About 900 `old bar that stays` of `^VIX` on `30m` remain in the dry run for good: its night bars from before the 60 days, at
-03:00 and 03:30. They hold the right prices. Each trading day until the script runs leaves 13 more, and from 2027-01-26 on
-the yields' old bars of 2026-11-27 stay as well.
+About 900 bars of `^VIX` on `30m` remain in the dry run for good, as `stays: has no new bars beside it`: its night bars from
+before the 60 days, at 03:00 and 03:30. They hold the right prices. Each trading day until the script runs leaves 13 more,
+and from 2027-01-26 on the yields' old bars of 2026-11-27 stay as well.
 
 What it moved:
 
@@ -722,7 +751,9 @@ select * from public.market_candles_quarantine
  where symbol = '^VIX' and interval = '30m' and quarantine_reason like 'bar at an old time%' order by time;
 ```
 
-The undo in the header is for going back to a release before this one; the header also says which new bars have to go then.
+The header has the undo (3), which puts the old bars back beside the new ones, and the SQL for going back to a release before
+this one (4). Run 4 only then, and as it stands there. It takes out the new bars of these nine series alone. By their
+minutes alone `^VIX`'s quotes of 16:15 and the hourly bars of the yields would go as well.
 
 ## Turning things off
 
