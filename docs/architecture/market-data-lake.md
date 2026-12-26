@@ -372,6 +372,20 @@ FRGT it applied the October 2026 splits to 2026 only.
   same rules as Yahoo's other rows, and adds none (`details.yahooOnlyDays` counts them). Until 2026-12-24
   nothing compared them, and the window still counted as covered: after its 1:25 split FLD's 525 days from
   before SIP's first one kept a 25th of their price through every walk, and 128 of GPUS a fifth.
+- **SIP days SIP serves no more** (`findSplitLeftDays`). SIP serves a ticker from the day its company took it,
+  and the lake can hold SIP rows from before. Yahoo's row never replaces a SIP one, so a later split leaves
+  them on the old price: LAB's 428 days before 2022-04-06 stayed at a 35th after its 1:35 of 2026-11-30.
+  A history audit compares them with Yahoo's rows (`details.leftBehindDays`: `found` on another price,
+  `replaced`). Yahoo's rows replace them only where all of this holds:
+  - Yahoo's price agrees with SIP's from today back to SIP's first day, and Yahoo's own prices run on from there.
+  - The stored open and close are both off by the splits Yahoo records since the day, in their direction.
+  - Prices run on across those splits. SIP's days count here too: Yahoo has none of LAB after 2026-11-18.
+  - The days are one factor apart, and at least four of five days found pass. Another company's drift.
+
+  Anything else keeps every row, and the window stays `unresolved`: CAPS is right in the lake and wrong on
+  Yahoo. That includes splits below 2:1, whose factor a price can meet by chance. Until 2026-12-26 a window
+  that began after 2020-07-27 passed over such days as `healthy`. Weeks and months follow their days as below
+  ([Candle audits](#candle-audits)). A day Yahoo lacks as well has nothing to be compared with and stays.
 - **Requests.** Where Yahoo confirms every session, nothing more is asked. Otherwise both providers are
   asked for the days from two weeks before the window up to now, because the changeover can be later
   than the window (`findWindowDailyBasis`, kept 10 minutes per stock, or until either provider

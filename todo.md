@@ -25175,3 +25175,38 @@ stay as they are.
 - **Cleanup.** After Ctrl-C, and after a SIGTERM to the launch command, no process was left and port 3100 was free. The
   documented commands gave back a clean tree.
 - **Not run.** The full `docs.spec.ts` suite and the unit tests: no code they cover has changed.
+
+# LAB's days and weeks at a 35th of their price (2026-12-26)
+
+## Ask
+Find why 428 days and 89 weeks of LAB stay 35 times too low (left open by #852), and repair them only on safe evidence. A
+real disagreement about the price must not be accepted silently or cost good history. Cover a later split with the same
+cause. Local work only, a pull request for the owner, no merge or deploy.
+
+## Findings
+- **Cause.** SIP serves LAB from 2022-04-06 on, the day the company took the ticker. The lake has SIP rows from before.
+  After the 1:35 split of 2026-11-30 only Yahoo restated those days, and Yahoo's row never replaces a SIP one.
+- **A second defect.** Where the window begins after 2020-07-27, the audit called the same wrong days `healthy`.
+- **Yahoo alone cannot prove LAB's split:** it has no price of LAB after 2026-11-18. SIP's days across the split can.
+- **The weeks need their own step:** the days they are checked against left out the ones only Yahoo has.
+
+## Checklist
+- [x] Reproduce on Postgres with LAB's real days, in the three kinds of window.
+- [x] `stocks.ts` (`findSplitLeftDays`): the evidence. `candle-audit.ts`: replace on it, else keep and report.
+- [x] Weeks: the providers' days include the ones only Yahoo has.
+- [x] Negative cases, a kept SIP bar, two splits, FLD's bar after a later split.
+- [x] Each condition broken on purpose. Trial merges with #848 and #852 in both orders. The chart.
+- [x] Docs.
+- [ ] Merge and deploy (the owner), then read LAB's `candle_audit` line.
+
+## Review
+- **Tests.** data-quality 236 of 236 on Postgres 17, market-data 700 passed and 11 skipped (they need other databases).
+- **Rehearsal.** LAB's whole series from Yahoo, the stored rows divided by 35: the third daily step moved 428 days, the
+  first weekly one 89 weeks. The chart's step from 3.71 to 133 on 2022-04-06 is gone on `1D` and `1W`.
+- **The stored SIP rows and SIP's answers are stand-ins,** made from Yahoo's prices and from what #852 saw on production.
+
+## Open items
+- [ ] SIP's answer for LAB in a range up to today was not seen. It must hold the days around 2026-11-30. If it does not,
+  nothing is written and the walk stays `unresolved`.
+- [ ] Walks of other stocks can now stop at such days where they passed over them before. Their number is not known.
+- [ ] LAB's intraday bars and months were not checked.
