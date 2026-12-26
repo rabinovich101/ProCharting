@@ -199,6 +199,13 @@ const toQuarantinedCandleKey = (row: QuarantineRow): QuarantinedCandleKey => {
   };
 };
 
+/**
+ * What a run asks the providers for. A clean-up script ends a row's reason with its source
+ * ("off the regular grid, source legacy"), which its undo needs. Those bars went on purpose: no provider
+ * has one to put back, and as the oldest rows they would fill every run.
+ */
+const REPAIRABLE = `repaired_at is null and quarantine_reason not like '%, source %'`;
+
 export const listUnresolvedQuarantinedKeys = async (
   db: Db,
   limit: number,
@@ -206,7 +213,7 @@ export const listUnresolvedQuarantinedKeys = async (
   const result = await db.query(
     `select venue, symbol, interval, time
        from public.market_candles_quarantine
-      where repaired_at is null
+      where ${REPAIRABLE}
       order by quarantined_at asc, venue asc, symbol asc, interval asc, time asc
       limit $1`,
     [limit],
@@ -218,7 +225,7 @@ export const countUnresolvedQuarantinedKeys = async (db: Db): Promise<number> =>
   const result = await db.query(
     `select count(*)::int as count
        from public.market_candles_quarantine
-      where repaired_at is null`,
+      where ${REPAIRABLE}`,
   );
   return Number((result.rows[0] as { count?: number } | undefined)?.count ?? 0);
 };

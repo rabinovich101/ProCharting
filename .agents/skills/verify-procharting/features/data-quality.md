@@ -748,6 +748,42 @@ lake consistency pass compares the two and reads the days again.
   refused, so its issue stays open. Without the script it would have been about 4,900 weeks of 1,900 stocks, nine
   hours with the pause of 5 seconds after each.
 
+## Old bars off the regular grid
+
+20 stock series hold `legacy` bars between the regular ones (`1h`) or outside the session (`30m`, `4h`). The owner's
+script `docs/runbooks/2026-12-25-off-grid-legacy-bars-quarantine.sql` moves the ones SIP covers to quarantine.
+
+- **Script,** on a local Postgres 15 with the migrations and production's rows of the 20 series: compare every row, not
+  counts, after the dry run, after `apply=0` and `apply=true`, the apply, a second apply, the undo of the header and a
+  third apply. The bars that go must equal a count made apart from the SQL. Measured 2026-12-25: 49,883 go and 1,154 stay
+  among 383,633 rows, in 0.6 s.
+  - Made-up bars for the rule: a day with all of SIP's bars, with its first bar only, with half of them, with none; a short
+    day; a weekend; before 2020-07-27; a `4h` bar at 20:00Z in summer (off the grid) and in winter (on it). These must stay:
+    a Yahoo or SIP bar off the grid, a `legacy` bar on it, a flat bar without volume, `stocks_extended`, a stock not listed.
+  - `EXPLAIN` on production, read-only: every read of the candles and the delete go through `market_candles_pk`. For the
+    delete, rows from `generate_series` stand in for the temporary table.
+  - The gate: `rtk proxy bash scripts/tests/runbook-apply-gate.test.sh`.
+- **Nothing brings them back.** On the cleaned copy, with SIP answered from production's own `30m` bars:
+  `repair-quarantined --limit=60000 --sleep-ms=0` selects none of them and still repairs a broken row quarantined later
+  (the release before asked for the 18,575 of LMT and VSH and restored none), and the history walks of `1h` and `4h` write none.
+- **Chart.** The lake service on the database and a throwaway signed-in spec (`MARKET_DATA_URL` on the lake, `/api/stocks`
+  real, the other routes mocked): `/?symbol=STOCK:LMT` on `1h`, zoom out, pan to 2021-03-05, zoom in, read the legend on each
+  bar. Start the app anew for each database.
+  - Measured 2026-12-25: 21,768 bars loaded and 10,532 of them on the full hour before, 11,236 and none after. The day
+    has 14 bars with closes from 287.62 to 340.43 before, and seven from 336.58 to 340.43 after.
+- **The owner's steps** in `docs/runbooks/data-quality.md`, "Old bars off the regular grid": run the block against the local
+  app with `site` and `ssh` replaced. After the script alone a read of 5,000 `1h` bars of LMT still had 2,161 deleted ones,
+  marked confirmed; after the block none.
+- **After the owner's run,** on production, read-only and outside US market hours: the dry run prints 0 under `goes`, or the
+  few a walk has made ready since, and this gives seven rows, all `alpaca_sip`:
+
+  ```sql
+  select to_timestamp(time / 1000) at time zone 'America/New_York' as new_york, close, source_provider
+    from public.market_candles
+   where venue = 'stocks' and symbol = 'LMT' and interval = '1h' and time >= 1614952800000 and time < 1614981600000
+   order by time;
+  ```
+
 ## Nightly daily sweep and scanner freshness
 
 The `Maintain Daily Market Data` workflow is the only writer of the settled daily bar for stocks
