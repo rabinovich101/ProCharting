@@ -4,6 +4,7 @@ import {
   fetchStockCandlesForPersistence,
   fetchStockCandlesWithProvider,
   hasInventedYahooSplit,
+  selectProvenDays,
 } from '../src/upstream/stocks.ts';
 
 type Ohlcv = [open: number, high: number, low: number, close: number, volume: number];
@@ -660,4 +661,59 @@ test("Yahoo's own prices refute a split that did not happen", async () => {
   // A 4:1 split that did not happen.
   const forward = bflr.map(([date], index): [string, Ohlcv] => [date, bar(index < 3 ? 25 : 100)]);
   assert.equal(await ask(forward, { '2026-12-18': [4, 1] }, '2026-12-15'), true);
+});
+
+test('no day before a split the market did not make is proven, whoever serves it', async () => {
+  const bar = (price: number): Ohlcv => [price, price * 1.01, price * 0.99, price, 1e5];
+  const dates = [
+    '2026-12-14',
+    '2026-12-15',
+    '2026-12-16',
+    '2026-12-17',
+    '2026-12-18',
+    '2026-12-21',
+  ];
+  /** The days left of those before the split, which both providers serve at `before`. */
+  const prove = async (before: number, splits: Record<string, [number, number]>, count = 6) => {
+    const sessions = dates
+      .slice(0, count)
+      .map(
+        (date): SessionRow => [
+          date,
+          bar(date < '2026-12-18' ? before : 10),
+          bar(date < '2026-12-18' ? before : 10),
+        ],
+      );
+    let proven: string[] | undefined;
+    await withProviders({ now: '2026-12-22T21:30:00Z', sessions, splits }, async () => {
+      const fetched = await fetchStockCandlesForPersistence(
+        'BFLR',
+        '1d',
+        at('2026-12-14'),
+        at('2026-12-17'),
+        100,
+        5_000,
+      );
+      const result = await selectProvenDays(
+        'BFLR',
+        at('2026-12-14'),
+        fetched.candles,
+        new Set(),
+        5_000,
+      );
+      proven = result!.days.map(({ time }) => new Date(time).toISOString().slice(0, 10));
+    });
+    return proven;
+  };
+  const older = dates.slice(0, 4);
+  // One the market bears out, and none at all.
+  assert.deepEqual(await prove(10, { '2026-12-18': [1, 35] }), older);
+  assert.deepEqual(await prove(10, {}), older);
+  // Both providers applied a 1:35, a 2:3 that did not happen, and one that has not traded yet.
+  assert.deepEqual(await prove(350, { '2026-12-18': [1, 35] }), []);
+  assert.deepEqual(await prove(15, { '2026-12-18': [2, 3] }), []);
+  assert.deepEqual(await prove(10, { '2026-12-18': [1, 35] }, 4), []);
+  // It says nothing about the days after it.
+  assert.deepEqual(await prove(10, { '2026-12-16': [1, 35] }), older);
+  assert.deepEqual(await prove(10, { '2026-12-16': [35, 1], '2026-12-15': [1, 35] }), older);
 });

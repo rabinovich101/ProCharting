@@ -1754,9 +1754,7 @@ const proveDays = async (
   const provenFrom = Math.max(
     0,
     ...(yahoo.splits ?? [])
-      .filter(
-        (split) => Math.abs(split.factor) > BASIS_TOLERANCE && isInventedSplit(split, prices),
-      )
+      .filter((split) => Math.abs(split.factor) > BASIS_TOLERANCE && isInventedSplit(split, prices))
       .map(({ time }) => utcDayStart(time)),
   );
   const yahooByTime = new Map(yahoo.candles.map((day) => [day.time, day]));

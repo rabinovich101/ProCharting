@@ -135,7 +135,7 @@ test('a bar stays where the market moved back by the factor between it and its d
   const answer = [...wrong, ...since];
   assert.deepEqual((await find(stored, barsOf(wrong, 'yahoo'), wrong, answer)).found, NOTHING);
   assert.deepEqual((await find(stored, [], wrong, answer)).found, NOTHING);
-  // A day without a trade repeats the old price: the step is from the last trade before it.
+  // Nor does a day without a trade, which repeats the old price, hide the step.
   const still = { ...since[0]!, open: 350, high: 350, low: 350, close: 350, volume: 0 };
   assert.deepEqual(
     (await find(stored, [], wrong, [...wrong, still, ...since.slice(1)])).found,

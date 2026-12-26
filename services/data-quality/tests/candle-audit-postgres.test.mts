@@ -2487,11 +2487,7 @@ test(
             ['a split before the days', left, { splits: { '2020-07-20': [1, 35] } }],
             ['a spin-off', () => 0.8, { splits: { '2026-11-30': [4, 5] } }],
             // Both providers moved the older prices, and the market did not: the lake is right.
-            [
-              'an invented split',
-              left,
-              { sessions: inventedOn('2026-11-30') },
-            ],
+            ['an invented split', left, { sessions: inventedOn('2026-11-30') }],
             ['a split not traded yet', left, { now: '2026-11-30T12:00:00Z' }],
             ['SIP serves nothing', left, { isServedBySip: () => false }],
             ['no answer of SIP', left, { refuse: (url) => !isYahooDaily(url) && toNow(url) }, true],

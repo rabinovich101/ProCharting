@@ -4,7 +4,6 @@ import {
   isSamePriceBasis,
   isSpinOffFactor,
   isSplitFactor,
-  isTradedSession,
 } from '../../market-data/src/upstream/sip-basis.ts';
 import { periodDailyEnd, type ProvenDays } from '../../market-data/src/upstream/stocks.ts';
 
@@ -86,11 +85,11 @@ const isRefutedByMarket = (stored: Candle, own: Candle, prices: readonly Candle[
   const factors = [Math.log(own.open / stored.open), Math.log(own.close / stored.close)].filter(
     isSplitFactor,
   );
-  const traded = prices.filter(
-    (day) => day.time >= stored.time && day.open > 0 && day.close > 0 && isTradedSession(day),
+  const days = prices.filter(
+    ({ time, open, close }) => time >= stored.time && open > 0 && close > 0,
   );
-  return traded.some((day, index) => {
-    const step = index > 0 ? Math.log(day.open / traded[index - 1]!.close) : 0;
+  return days.some((day, index) => {
+    const step = index > 0 ? Math.log(day.open / days[index - 1]!.close) : 0;
     return factors.some((factor) => Math.abs(step + factor) <= Math.abs(factor) / 4);
   });
 };

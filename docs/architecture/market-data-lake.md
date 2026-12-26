@@ -381,7 +381,8 @@ FRGT it applied the October 2026 splits to 2026 only.
     differs, Yahoo is between two states and nothing is replaced.
   - Yahoo's price agrees with SIP's from today back to SIP's first day, and Yahoo's own prices run on from there.
   - The stored open and close are both off by the splits Yahoo records since the day, in their direction.
-  - Prices run on across those splits. SIP's days count here too: Yahoo has none of LAB after 2026-11-18.
+  - The market bears out every split since the day: prices run on across it (`proveDays`). Both providers can
+    apply one that did not happen. SIP's days count here too: Yahoo has none of LAB after 2026-11-18.
   - The days are one factor apart, and at least four of five days found pass. Another company's drift.
 
   Anything else keeps every row, and the window stays `unresolved`: CAPS is right in the lake and wrong on
@@ -1256,13 +1257,15 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
     answer the window stays `unresolved` and is asked again. A Yahoo bar and the running period are never
     questioned.
 
-    Yahoo's rows among those days are proven like the ones above (`findProvenYahooDays`), also against the days
-    up to now, and left out where they are not. The lake's days and Yahoo's can be late together, beside right
-    weeks: until 2026-12-26 both agreed, and the right week was replaced. The bar that is written must also have
-    its high and low on the days' price. Where SIP serves no day of a stock, its weeks stay and are reported.
+    Those days are proven as above, against the days up to now (`selectProvenDays`), and left out where they are
+    not: Yahoo's by themselves, and SIP's as well where a split since them is not borne out. The lake's days can
+    be wrong in the same way as the providers', beside right weeks: Yahoo late with a split, or both providers
+    applying one that did not happen. Where Yahoo lists no such split, the prices still show it: a bar stays if
+    the market moved back, in one step, by the factor between it and its days (`isRefutedByMarket`). The bar
+    that is written must also have its high and low on the days' price. Where SIP serves no day of a stock, its weeks stay and are reported.
 
     Cost, measured on 651 stocks: a question is 3 requests, or 6 where Yahoo does not confirm every
-    session. In 147 ordinary stocks 10% of the audits read the days and 2% asked. That is about 1,000
+    session, and since 2026-12-26 3 more for the days up to now. In 147 ordinary stocks 10% of the audits read the days and 2% asked. That is about 1,000
     reads and 170 questions a day at first. The days are read only since 2020-07-27: all 46 years of
     SENEB's took production's disk 9.5 s.
   - **Disputed.** Where the providers disagree, neither is proven and the stored price is one of

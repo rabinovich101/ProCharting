@@ -25208,9 +25208,14 @@ cause. Local work only, a pull request for the owner, no merge or deploy.
   and one that differs stops the replacement of all.
 - **The same path for weeks and months** replaced right bars where the lake's days and Yahoo's were late together. Yahoo's
   days are now proven there too, and the written bar's high and low are compared.
+- **The second review found an invented split** on that path: both providers applied it, the lake's days followed, and right
+  weeks at 10 became 350. Only the daily path refused it. The check is now part of the proof both paths use, holds for
+  SIP's days and for splits below 2:1, and a second one works without Yahoo's record of the split.
 - **The stored SIP rows and SIP's answers are stand-ins,** made from Yahoo's prices and from what #852 saw on production.
 
 ## Open items
+- [ ] A day or week SIP serves itself is written by the ordinary path without this proof, as before. Where SIP and Yahoo
+  agree on an invented split there, nothing refuses it.
 - [ ] SIP's answer for LAB in a range up to today was not seen. It must hold the days around 2026-11-30. If it does not,
   nothing is written and the walk stays `unresolved`.
 - [ ] Walks of other stocks can now stop at such days where they passed over them before. Their number is not known.
