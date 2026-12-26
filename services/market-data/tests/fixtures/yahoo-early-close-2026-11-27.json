@@ -435,6 +435,80 @@
       "error": null
     }
   },
+  "^SOX 60m": {
+    "chart": {
+      "result": [
+        {
+          "meta": {
+            "symbol": "^SOX",
+            "instrumentType": "INDEX",
+            "exchangeTimezoneName": "America/New_York",
+            "regularMarketTime": 1798139759,
+            "currentTradingPeriod": {
+              "pre": {"timezone": "EST", "start": 1798102800, "end": 1798122600, "gmtoffset": -18000},
+              "regular": {"timezone": "EST", "start": 1798122600, "end": 1798135200, "gmtoffset": -18000},
+              "post": {"timezone": "EST", "start": 1798135200, "end": 1798160400, "gmtoffset": -18000}
+            },
+            "tradingPeriods": [
+              [
+                {"timezone": "EST", "start": 1795789800, "end": 1795802400, "gmtoffset": -18000}
+              ]
+            ]
+          },
+          "timestamp": [1795789800, 1795793400, 1795797000, 1795800600, 1795802400],
+          "indicators": {
+            "quote": [
+              {
+                "open": [9036.291015625, 8941.3427734375, 9060.26953125, null, 9066.5439453125],
+                "high": [9036.291015625, 9067.3798828125, 9134.1318359375, null, 9212.09765625],
+                "low": [8790.0810546875, 8937.1123046875, 9036.0458984375, null, 9015.9609375],
+                "close": [8934.3232421875, 9061.9794921875, 9062.28515625, null, 9186.7060546875],
+                "volume": [0, 0, 0, null, 0]
+              }
+            ]
+          }
+        }
+      ],
+      "error": null
+    }
+  },
+  "^MID 60m": {
+    "chart": {
+      "result": [
+        {
+          "meta": {
+            "symbol": "^MID",
+            "instrumentType": "INDEX",
+            "exchangeTimezoneName": "America/New_York",
+            "regularMarketTime": 1798135360,
+            "currentTradingPeriod": {
+              "pre": {"timezone": "EST", "start": 1798102800, "end": 1798122600, "gmtoffset": -18000},
+              "regular": {"timezone": "EST", "start": 1798122600, "end": 1798135200, "gmtoffset": -18000},
+              "post": {"timezone": "EST", "start": 1798135200, "end": 1798160400, "gmtoffset": -18000}
+            },
+            "tradingPeriods": [
+              [
+                {"timezone": "EST", "start": 1795789800, "end": 1795802400, "gmtoffset": -18000}
+              ]
+            ]
+          },
+          "timestamp": [1795789800, 1795793400, 1795797000, 1795800600, 1795802400],
+          "indicators": {
+            "quote": [
+              {
+                "open": [3605.52001953125, 3603.330078125, 3609.75, null, 3616.330078125],
+                "high": [3617.0, 3613.300048828125, 3623.530029296875, null, 3625.949951171875],
+                "low": [3592.590087890625, 3600.070068359375, 3609.75, null, 3605.6201171875],
+                "close": [3602.449951171875, 3609.570068359375, 3616.449951171875, null, 3624.31005859375],
+                "volume": [0, 0, 0, null, 0]
+              }
+            ]
+          }
+        }
+      ],
+      "error": null
+    }
+  },
   "^GSPC 60m summer": {
     "chart": {
       "result": [

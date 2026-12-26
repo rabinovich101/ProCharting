@@ -612,10 +612,15 @@ select * from public.market_candles_quarantine
 A new bar there after a later short day means that Yahoo did not declare the early close in time. Compare
 `meta.tradingPeriods` of its chart with the exchange's calendar before running the script again with that day.
 
-The `1h` series of `^GSPC` and `^DJI` had a 13:00 bar on short days, alone or beside a 12:30 bar that lacked the
-last prints. `2026-12-24-early-close-index-hour-rekey.sql` makes one 12:30 bar of them, under the same conditions.
-The copies have the reason `index hour keyed at an early close, source ...` (the 13:00 bars) or `index hour cut at
-an early close, source ...` (the 12:30 bars). Their 13:00 bar on `1m` to `30m` is right.
+The `1h` series of `^GSPC` and `^DJI` had a 13:00 bar on short days, alone or beside a 12:30 bar.
+`2026-12-24-early-close-index-hour-rekey.sql` made one 12:30 bar of each on 2026-12-25. It is needed again only if a
+release before #841 has run since. The copies have the reason `index hour keyed at an early close, source ...` (the
+13:00 bars) or `index hour cut at an early close, source ...` (the 12:30 bars; some were complete). Their 13:00 bar
+on `1m` to `30m` is right, and so is `^VIX`'s on `1h`.
+
+After either script the table is right at once, and a chart may still show the old bars from the app's own copy.
+Request each changed series from `/api/stocks` until that copy is new
+([how](../architecture/chart-data-loading.md#stock-current-tail-route-apistocks)).
 
 ## Turning things off
 

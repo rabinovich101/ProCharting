@@ -32,8 +32,9 @@ interface YahooChart {
 }
 
 // Captured from query2.finance.yahoo.com/v8/finance/chart on 2026-12-23, and the index charts besides
-// `^GSPC 5m` from query1 on 2026-12-24. The evening and the morning chart are of 2026-12-24, read that day at
-// 18:25Z and the next one at 02:56Z. Cut to the rows and sessions of the days in question.
+// `^GSPC 5m` from query1 on 2026-12-24 (`^SOX` and `^MID` a day later). The evening and the morning chart are of
+// 2026-12-24, read that day at 18:25Z and the next one at 02:56Z. Cut to the rows and sessions of the days in
+// question.
 const charts = JSON.parse(
   readFileSync(new URL('./fixtures/yahoo-early-close-2026-11-27.json', import.meta.url), 'utf8'),
 ) as Record<string, YahooChart>;
@@ -156,10 +157,12 @@ test('futures trade on after the stock close, and an index keeps the bar of its 
 });
 
 test("an index's last hourly bar of a short day is keyed 12:30, as TradingView has it", () => {
-  // SP:SPX and DJ:DJI on 1h, 2026-11-27 17:30Z, read on 2026-12-24.
+  // SP:SPX and DJ:DJI on 1h, 2026-11-27 17:30Z, read on 2026-12-24. The other two are Yahoo's prices.
   for (const [name, expected] of [
     ['^GSPC 60m around the short day', [7284.39, 7304.1, 7269.55, 7297.49]],
     ['^DJI 60m', [50766.41, 50816.22, 50647.21, 50774.94]],
+    ['^SOX 60m', [9066.54, 9212.1, 9015.96, 9186.71]],
+    ['^MID 60m', [3616.33, 3625.95, 3605.62, 3624.31]],
   ] as const) {
     const chart = chartOf(name);
     const rows = rowsOf(chart);

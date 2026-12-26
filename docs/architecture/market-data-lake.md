@@ -625,14 +625,15 @@ them. Yahoo is asked for days only, because it keeps 60 days of 5m bars and 730 
     an early close, and no other row changes. Yahoo declares every session, also in a window of two years.
     At the close of a full day it lists nothing but the live quote above.
   - *Left alone.* Futures and DX-Y.NYB (26 series in the lake): Yahoo declares the stock session for them on
-    such a day, but they trade on and the 13:00 bar is real. US stock indices: next entry. Exchanges elsewhere, which get the same
+    such a day, but they trade on and the 13:00 bar is real. US stock indices: below. Exchanges elsewhere, which get the same
     row on their own short days (Toronto, London, Hong Kong): the lake has intraday bars of one such
     stock, 005935.KS.
   - *The 60m chart has two forms.* On the evening of a short day the half hour from 12:30 has its own row, and
-    the one at 13:00 holds what came after the close. By the next morning the 12:30 row is null and the 13:00 row
-    holds both. Read every half hour from the close of 2026-12-24 on: AAPL changed between 01:56Z and 02:26Z,
-    `^GSPC` between 02:26Z and 02:56Z, to the same prices and the two volumes added. No answer had both rows with
-    everything in the second.
+    the one at 13:00 holds what came after the close. By the next morning the 12:30 row is null and only the one at
+    13:00 is left. Read every half hour from the close of 2026-12-24 on: AAPL changed between 01:56Z and 02:26Z,
+    `^GSPC` between 02:26Z and 02:56Z. `^GSPC`'s later row is the two as one, volumes added. AAPL's is not: it has
+    the range of the 12:30 row, another close (345.15; the two rows had closed at 345.74 and 345.90) and volume 0.
+    No answer had both rows with everything in the second.
   - *The last half hour of a stock.* In the later form the two cannot be taken apart, so the row goes as a whole.
     SIP serves the half hour from 13:15 on; if it does not answer, a `1h` series first read in that form ends at
     11:30. Stocks only Yahoo serves keep the 12:30 row for good (9 of 9 that traded in it on 2026-11-27), because
@@ -642,14 +643,22 @@ them. Yahoo is asked for days only, because it keeps 60 days of 5m bars and 730 
     7301.62 to 7297.49). On `1h` TradingView has one bar, keyed 12:30, with the prices of both rows (`SP:SPX` and
     `DJ:DJI`, 2026-12-24). The rule makes that bar out of either form, so the next morning's read replaces the
     evening's bar. `4h` to `12h` do not change: both times lie in the same bar. It has a list of symbols (`^GSPC`,
-    `^DJI`, `^IXIC`, `^NDX`, `^RUT`, `^NYA`), because DX-Y.NYB has the same instrument type, time zone and declared
-    session. The prices do not depend on the window asked for, the volume does (606 or 36 million). TradingView
-    also draws flat bars after the last print (13:30 on `1h`), which Yahoo does not serve.
+    `^DJI`, `^IXIC`, `^NDX`, `^RUT`, `^NYA`, `^SOX`, `^MID`), because DX-Y.NYB has the same instrument type, time zone
+    and declared session. In the later form the prices do not depend on the window asked for, the volume does (606
+    or 36 million). On the evening a window from after 12:30 gives a bar without the prices before it, which is
+    dropped because it starts before the window. TradingView also draws flat bars after the last print (13:30 on
+    `1h`), which Yahoo does not serve.
+  - *`^VIX`* trades until 13:15 on a short day, so its 13:00 bar is real. Not corrected: on every day Yahoo's 60m rows
+    of it start on the full hour and also hold the half hour before (10:00 has the prices from 09:30 to 11:00; 45 of
+    53 rows from 2026-12-21 to 24, compared with its 30m rows), so the bars overlap. TradingView's start at 09:30.
   - *Stored index hours.* Releases before #841 stored the 13:00 row of both forms, those up to #846 the evening's,
-    and nothing takes a stored bar away when a later answer lacks it. On 2026-12-25 `^GSPC` and `^DJI` had 13 such
-    bars, on seven short days since 2024-11-29, three of them beside a 12:30 bar.
-    `docs/runbooks/2026-12-24-early-close-index-hour-rekey.sql`, which the owner runs, makes one bar of them.
-  - *Not observed:* the evening form of the four other indices.
+    and nothing takes a stored bar away when a later answer lacks it. `^GSPC` and `^DJI` had 13 such bars, on seven
+    short days since 2024-11-29, three of them beside a 12:30 bar. Since 2026-12-25, 20:47Z, there is one 12:30 bar
+    for each, made by `docs/runbooks/2026-12-24-early-close-index-hour-rekey.sql`; the 16 old bars are in
+    `market_candles_quarantine`. `^GSPC`'s of 2025-07-03 still has the volume it was stored with, the whole day's.
+    The [history walk](#candle-audits) writes Yahoo's when it reads that day again. No other index with this
+    session had a `1h` series.
+  - *Not observed:* the evening form of the six other indices.
   - *Stored bars* from before the rule are in `market_candles_quarantine` since 2026-12-24, 14:17Z, moved by
     `docs/runbooks/2026-12-23-early-close-bars-quarantine.sql`: 497 at or after 13:00 and 68 `4h` to `12h` bars
     made of nothing else, of 162 stocks. 31 `8h` and `12h`

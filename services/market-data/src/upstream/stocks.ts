@@ -401,6 +401,8 @@ const US_STOCK_INDEX_SYMBOLS: ReadonlySet<unknown> = new Set([
   '^NDX',
   '^RUT',
   '^NYA',
+  '^SOX',
+  '^MID',
 ]);
 
 /**
