@@ -716,18 +716,18 @@ times their hours count from.
     correct them in place. `^VIX`'s hours have other times, and so have the yields' on a short day, which Yahoo starts at
     10:30. Nothing takes the old ones away, and a chart draws both kinds.
     `docs/runbooks/2026-12-26-overlapping-index-hours.sql`, which the owner runs after the deploy, queues the history
-    walks of the 20 series, one window each. When they are through, a second run moves every old hour whose new one is
-    stored to `market_candles_quarantine`. In that order, because a read cannot fill the 60 days once they are taken out:
+    walks of the 20 series, one window each. When they are through, a second run moves every old hour whose new one they
+    have been over to `market_candles_quarantine`. In that order, because a read cannot fill the 60 days once they are taken out:
     it starts at the newest stored bar, and a chart that polls puts the last few back at once. Tried that way round on a
     local lake, 58 days were missing and the read said `fresh`.
   - *`^VIX` at both times.* On the evenings of 2026-11-20 and 2026-12-18 Yahoo served the day session's rows at half past,
     with the same defect. The lake stored them beside those of the full hour, on 97 days since 2026-07-16. From
-    2026-10-27 on (25 days) the walk corrects them in place. Until it has, they pass for new bars, so the script moves
-    nothing of a series whose `1h` walk still waits.
+    2026-10-28 on (24 days) the walk corrects them in place. Elsewhere they only look like new bars, so the script counts
+    a new bar from where the window of the walk began (`details.start` of its job).
   - *Older ones stay.* Their closes are right. `^VIX`'s opens are off by 1.3% on average, 40% of its highs are too high
     and 32% of its lows too low, by 1.2 and 1.4%; the yields are off by a tenth of that. Old and new meet on one day,
-    where the old bars end and the new ones begin. Before it `^VIX`'s hours are keyed on the full hour, and on the 72 days
-    from 2026-07-16 to 2026-10-26 at half past as well: a `1h` chart shows both there. No fetch writes there.
+    where the old bars end and the new ones begin. Before it `^VIX`'s hours are keyed on the full hour, and on the 73 days
+    from 2026-07-16 to 2026-10-27 at half past as well: a `1h` chart shows both there. No fetch writes there.
   - *What Yahoo still has of them.* A 60m request that ends at half past returns the hour up to there as its last row,
     also for old days. 18 such hours of three recent days equal its 30m rows, and three of 2025-06-17 TradingView's bars
     within a cent. That is one request per bar, and it reaches neither the last hour of a day nor TradingView's night

@@ -7,16 +7,16 @@
 -- What happened: Yahoo's 60m rows of these indices also hold the last 20 to 50 minutes before their key, and the
 -- lake stored them like that. ^VIX's are keyed on the full hour. The new release has its hours where TradingView
 -- has them, at a quarter past in the night session and at half past in the day, and the yields' at 20 past also on
--- short days. So they replace none of the old ones, and a chart draws both. On 25 days ^VIX also has old bars at half
--- past, which Yahoo served on two evenings. They look like new ones until the auditor has corrected them.
+-- short days. So they replace none of the old ones, and a chart draws both. On 97 days since 2026-07-16 ^VIX also has
+-- old bars at half past, which Yahoo served on two evenings. They look like new ones where the auditor has not been.
 --
 -- What it does, in one transaction:
 --   - It queues the history walks of the 20 series (`1h` to `12h`) that the new release has not been through. Each is
 --     one window: the auditor reads the last 60 days from Yahoo, corrects the bars whose times stay the same and
 --     adds the ones at the new times. All of them take a few minutes.
---   - It moves an old `1h` bar to the quarantine table when the `1h` walk of its series is through and the new bar of
---     its hour is stored. One without it stays, so no hour goes missing, whatever is read or written meanwhile.
---     Right after the deploy every walk waits, so the first run moves nothing.
+--   - It moves an old `1h` bar to the quarantine table when such a walk has been over the new bar of its hour. One
+--     without a new bar stays, so no hour goes missing, whatever is read or written meanwhile. Right after the deploy
+--     every walk waits, so the first run moves nothing.
 -- Bars from before the 60 days stay as they are: Yahoo keeps no 5m rows to make them of. The bars the auditor corrects
 -- in place are not copied. It does that after the deploy in any case, and Yahoo's 60m rows still give the old ones, but
 -- for ^VIX's at half past.
@@ -68,11 +68,13 @@ select job.venue, job.symbol, job.interval, job.status, job.checked_at
         or coalesce((job.result -> 'details' ->> 'retentionStart')::numeric, 0)
              < extract(epoch from now() - interval '100 days') * 1000);
 
--- No new bar is older than 60 days before the release, so nothing before 2026-10-27 is read. While the `1h` walk of a
--- series waits, a bar at one of the new times can still be an old one, and nothing of the series is moved.
+-- No new bar is older than 60 days before the release, so nothing before 2026-10-27 is read. A bar at one of the new
+-- times can still be an old one. It counts from where the window of the series' `1h` walk began, once that is through.
 create temporary table replaced_hours on commit drop as
 select hour.*
   from overlapping_series as series
+  join public.data_quality_jobs as walk
+    on walk.venue = series.venue and walk.symbol = series.symbol and walk.interval = '1h' and walk.mode = 'history'
  cross join lateral (
    select * from public.market_candles
     where venue = series.venue and symbol = series.symbol and interval = '1h'
@@ -85,6 +87,7 @@ select hour.*
    select true from public.market_candles as new_hour
     where new_hour.venue = hour.venue and new_hour.symbol = hour.symbol and new_hour.interval = '1h'
       and new_hour.time in (hour.time + series.replaced_by[1] * 60000, hour.time + series.replaced_by[2] * 60000)
+      and new_hour.time >= (walk.result -> 'details' ->> 'start')::numeric
     limit 1
  );
 

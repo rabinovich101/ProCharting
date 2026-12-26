@@ -584,9 +584,10 @@ The lake makes their `1h` to `12h` bars of 5m rows (`OVERLAPPING_HOUR_OPEN_CLOCK
   5. Do the runbook's step 4 through the app. Then `/api/stocks` must serve no old bar with `limit=1000` and without
      `confirm`. After a read that said `deferred` it served all 577 as confirmed.
   - Measured 2026-12-26: 20 walks in 18 s, 614 bars moved, 2,830 new ones checked, none wrong, 40 of 40 audits healthy.
-    With production's own bars and jobs of the 20 series: 26 s, 617 bars, none wrong.
+    With production's own bars and jobs of the 20 series: 27 s, 610 bars, none of 2,862 wrong.
   - Rehearse on an export of production, not only on bars you made yourself. Production had `^VIX` bars at half past that
-    no seeded lake had, and the script would have moved 173 bars before the new ones were stored.
+    no seeded lake had. The script would have moved 173 bars before the new ones were stored, and seven on the day before
+    the walk's window, where no new ones come. Ask for every bar that left whether a right one took its place.
   - The first version of the script took the 60 days out and left it to the next read to fill them. With a client polling,
     a read that was under way put the newest bars back after the commit, the next one started there, and 58 days were
     missing while it said `fresh`. A repair that takes bars out must not count on a read to bring them back.

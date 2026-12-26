@@ -25212,7 +25212,7 @@ on, the old bars end and the new ones begin.
 - [ ] After the deploy: the script on production in its two runs, and the reads after it (`docs/runbooks/data-quality.md`,
   "Overlapping index hours").
 - [ ] The first trading day after it: the running hour of `^VIX` and `^TNX`.
-- [ ] `^VIX`'s `1h` bars at two times on the 72 days from 2026-07-16 to 2026-10-26, older than the new bars reach: take one
+- [ ] `^VIX`'s `1h` bars at two times on the 73 days from 2026-07-16 to 2026-10-27, older than the new bars reach: take one
   of the two out, if the owner wants that.
 - [ ] `30m` bars of `^VIX`'s night session: Yahoo keys them 03:00 and 03:30, TradingView 03:15 and 03:45.
 - [ ] If the older bars should be right as well: Yahoo still gives most of `^VIX`'s day hours, one request per bar, two years back.
@@ -25230,8 +25230,9 @@ on, the old bars end and the new ones begin.
   with a separate calculation, equal their 5m rows. Everything older and `^GSPC` are untouched, a third run finds nothing, and
   the undo gives back every moved bar.
 - **The script on production's rows.** An export from right before the merge showed `^VIX`'s bars at half past, which no local
-  lake had. The first run would have taken them for new ones and moved 173 bars too early. It now moves nothing of a series
-  whose `1h` walk waits. With production's 9,545 bars and 40 jobs: 20 walks in 26 s, 617 bars moved, none of 2,830 wrong.
+  lake had. The first run would have taken them for new ones and moved 173 bars too early, and seven more on 2026-10-27, where
+  no new ones come. A bar now counts as new only where the walk of its series has been. With production's 9,545 bars and 40
+  jobs: 20 walks in 27 s, 610 bars moved, none of 2,862 wrong.
 - **The script's first version could lose 58 days.** It took the 60 days out and left it to the next read to fill them. A read
   starts at the newest stored bar, and a polling chart had put the last few back. Reproduced here, and found independently by a
   reviewer who only had the code. Now the new bars are stored first, and only an old bar with a new one in its place goes.
