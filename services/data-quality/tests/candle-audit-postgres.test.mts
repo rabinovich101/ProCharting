@@ -1861,6 +1861,94 @@ test(
       );
 
       await context.test(
+        'a history walk goes on past a day whose stored SIP row SIP no longer serves',
+        async () => {
+          // FLD, 1:25 on 2026-12-23. For days up to today SIP answers from 2025-02-19 on. Asked for
+          // 2024-10-14 alone it had served that day, a share off Yahoo's, and the lake keeps its row.
+          const sessions: SessionRow[] = [
+            ['2024-07-31', 274.25, null, 273.65, 0, 520],
+            ['2024-08-01', 274.75, null, 274, 0, 792],
+            ['2024-08-02', 275, 274.73, 274.725, 279, 280],
+            ['2024-10-11', 271.75, null, 270.5, 0, 512],
+            ['2024-10-14', 271.75, null, 271, 0, 424],
+            ['2024-10-15', 271.25, null, 271.125, 0, 300],
+            ['2025-02-19', 258.75, 272.5, 272.5, 31_725, 31_824],
+            ['2026-12-23', 5.75, 4.35, 4.35, 8_000, 8_000],
+          ];
+          const store = async (keptFactor: number) => {
+            await reset();
+            await upsertCandlesDetailed(
+              db,
+              'stocks',
+              'FLD',
+              '1d',
+              sessions.map(([date, open, sip, yahoo, sipVolume, yahooVolume]): SourcedCandle => {
+                if (sip !== null) {
+                  return { ...dailyBar(date, open, sip, sipVolume), sourceProvider: 'alpaca_sip' };
+                }
+                if (date === '2024-10-14') {
+                  const kept = dailyBar(date, open / keptFactor, yahoo! / keptFactor, 423);
+                  return { ...kept, sourceProvider: 'alpaca_sip' };
+                }
+                const factor = date < '2024-08-02' ? 25 : 1;
+                const bar = dailyBar(date, open / factor, yahoo! / factor, yahooVolume);
+                return { ...bar, sourceProvider: 'yahoo' };
+              }),
+            );
+          };
+          const audit = async (cursor: number | null): Promise<CandleAuditResult> => {
+            let result: CandleAuditResult | undefined;
+            await withProviders({ now: '2026-12-24T12:00:00Z', sessions }, async () => {
+              result = await auditCandleSeries(
+                db,
+                { venue: 'stocks', symbol: 'FLD', interval: '1d', mode: 'history', cursor },
+                { now: Date.now(), timeoutMs: 5_000 },
+              );
+            });
+            return result!;
+          };
+          const rows = async () =>
+            (
+              await db.query(
+                `select time, close, volume from public.market_candles
+                  where symbol = 'FLD' and interval = '1d' order by time`,
+              )
+            ).rows.map(({ time, close, volume }) => [
+              new Date(time).toISOString().slice(0, 10),
+              close,
+              volume,
+            ]);
+
+          await store(1);
+          const first = await audit(null);
+          assert.equal(first.status, 'healthy');
+          assert.equal(first.changed, 0);
+          assert.equal(first.details.keptSipBars, 1);
+          const second = await audit(first.nextCursor);
+          assert.equal(second.status, 'repaired');
+          assert.equal(second.changed, 2);
+          assert.deepEqual(
+            await rows(),
+            sessions.map(([date, , sip, yahoo, sipVolume, yahooVolume]) => [
+              date,
+              sip ?? yahoo,
+              date === '2024-10-14' ? 423 : sip === null ? yahooVolume : sipVolume,
+            ]),
+          );
+
+          // LAB: the row SIP no longer serves is still on the price from before the split.
+          await store(25);
+          const left = await rows();
+          const blocked = await audit(null);
+          assert.equal(blocked.status, 'unresolved');
+          assert.equal(blocked.nextCursor, null);
+          assert.equal(blocked.details.keptSipBars, undefined);
+          assert.deepEqual(blocked.details.unresolvedTimes, [openOf('2024-10-14')]);
+          assert.deepEqual(await rows(), left);
+        },
+      );
+
+      await context.test(
         "a daily and a weekly series on a basis SIP invented are rewritten from Yahoo's rows",
         async () => {
           await reset();

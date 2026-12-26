@@ -446,7 +446,8 @@ export class QualityWorker {
     this.state.completed += 1;
     const failed = outcome.status === 'unresolved' || outcome.status === 'unavailable';
     if (failed) this.state.failed += 1;
-    if (outcome.status !== 'healthy' || invalidRows)
+    // The next step of a walk replaces the stored result, so a kept SIP bar is named here.
+    if (outcome.status !== 'healthy' || invalidRows || outcome.details.keptSipBars)
       logQualityEvent(failed ? 'warn' : 'info', 'candle_audit', {
         series: auditJobKey(job),
         status: outcome.status,
