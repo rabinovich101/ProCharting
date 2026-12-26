@@ -25193,27 +25193,30 @@ protection (NXTC) and weeks without their last day stay as they are.
   volume or is not listed. Neither proves a repeat.
 
 ## Checklist
-- [x] Existing work: none. #855 and #856 change other parts of the same file.
+- [x] Existing work: none. #855 and #856 edit the same file. #856 adds a line right where this does; both sides stay.
 - [x] `upstream/stocks.ts` (`omitRepeatedQuoteVolume`): the quote's volume is left out of a week that is proven to hold it.
-- [x] Tests on the saved answers, with the cases that must not change. Seven breaks of the code, each noticed.
+- [x] Tests on the saved answers, with the cases that must not change. 14 breaks of the code, each noticed.
 - [x] Storage and the chart, main and the fix side by side.
 - [x] market-data-lake.md, the runbook, the feature map, the index.
 - [ ] Review and merge by the owner.
 
 ## Review
 - **What changes.** The volume of a closed week, and nothing else. Prices, keys and months are as before.
-- **Cost.** One more Yahoo `1d` request for each `1w` refresh outside the regular session, when the week has a quote row
-  that could be in it. None during the session.
-- **Tests.** market-data 735 passed, 3 skipped. data-quality 228 passed, 7 skipped (its session database, which CI does
+- **Cost.** Outside the regular session, one Yahoo `1d` request for each week and quote that could be a repeat, and one
+  every ten minutes where nothing is proven. None during the session.
+- **With Alpaca on,** the settled weeks are still rebuilt from SIP, also when the extra request hangs.
+- **Tests.** market-data 738 passed, 3 skipped. data-quality 228 passed, 7 skipped (its session database, which CI does
   not set either). Both with their Postgres tests.
 - **Chart (Playwright and DevTools),** real app, lake and Postgres, only Yahoo replaced by the saved answers: the `Vol` row
-  went from 182.79M to 154.79M (SPY) and from 121.92M to 108.99M (AAPL). No exceptions.
+  went from 182.79M to 154.79M (SPY) and from 121.92M to 108.99M (AAPL). No exceptions in the page. On main
+  and here the server logs one failed `/api/stocks` request, when the chart drops its request at the timeframe change.
 - **`opening-bell-freshness.spec.ts` fails here on main too,** on two 500s of the `chart_alerts` tables the spec does not
   mock. Its candle checks pass.
 
 ## Open items
-- [ ] A forming week keeps the larger volume in storage. One stored doubled, also by an answer that was not yet provable,
-  stays so until it settles. After the deploy, compare SPY's week with its days on an evening.
+- [ ] A forming week keeps the larger volume in storage. One answer without a proof (the daily request failed, or
+  Yahoo's rows do not agree yet) stores the doubled volume, and it stays until the week settles. After the deploy,
+  compare SPY's week with its days on an evening.
 - [ ] What Yahoo sends between the close and the next morning is not captured. The saved answers are of a Saturday, asked
   with `range=3mo` instead of the lake's `period1` and `period2`.
 - [ ] Months: no saved answer proves a repeat, so they are unchanged.

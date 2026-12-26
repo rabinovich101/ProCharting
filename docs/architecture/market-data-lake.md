@@ -759,8 +759,10 @@ a session held by half the venue becomes one the data-quality census expects of 
   out only when the week row is exactly the sum of the days up to the quote's, and the quote has that day's
   volume (Yahoo rounds a listed day to hundreds). Anything else is added as before: a day missing or without
   volume, a thin stock's quote with another volume, a failed request. It reads and changes no price, so a quote
-  that makes a period impossible still gets it rebuilt. A stored forming week keeps the larger volume, so one
-  stored doubled stays so until the week settles. `1M` is not covered: no monthly answer with a proven repeat was
+  that makes a period impossible still gets it rebuilt. A proof is remembered while Yahoo sends the same two
+  volumes at the same quote time, anything else is asked again after ten minutes, and a failed request at the next
+  poll. A stored forming week keeps the larger volume, so one answer without a proof leaves the doubled volume
+  there until the week settles. `1M` is not covered: no monthly answer with a proven repeat was
   captured.
 - **Request start** (`yahooPeriod1`): a `1wk` request's `period1` is the UTC Monday at or before
   the start, never before 1970-01-05. If `period1`'s UTC date falls from Jan 1 up to that year's

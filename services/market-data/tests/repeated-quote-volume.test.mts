@@ -45,7 +45,11 @@ const answersOf = (symbol: string): Answers => structuredClone(captured.symbols[
 const rowsOf = (payload: Payload) => payload.chart.result[0].indicators.quote[0];
 const metaOf = (payload: Payload) => payload.chart.result[0].meta;
 
-const fetchWeek = async (symbol: string, answers: Partial<Answers>, now = NOW) => {
+let askedSymbols = 0;
+/** A name no earlier test asked for, so none of its verdicts are remembered here. */
+const freshName = (): string => `T${(askedSymbols += 1)}`;
+
+const fetchWeek = async (name: string, answers: Partial<Answers>, now = NOW) => {
   const originalFetch = globalThis.fetch;
   const originalNow = Date.now;
   const requests: string[] = [];
@@ -56,10 +60,10 @@ const fetchWeek = async (symbol: string, answers: Partial<Answers>, now = NOW) =
     const answer = answers[interval];
     return answer
       ? new Response(JSON.stringify(answer), { status: 200 })
-      : new Response('{}', { status: 503 });
+      : new Response('{}', { status: 400 });
   }) as typeof fetch;
   try {
-    const result = await fetchStockCandlesWithProvider(symbol, '1w', WEEK, now, 10, 8_000);
+    const result = await fetchStockCandlesWithProvider(name, '1w', WEEK, now, 10, 8_000);
     assert.equal(result.candles.length, 1);
     assert.equal(result.degraded, false);
     return { week: result.candles[0], requests };
@@ -81,7 +85,7 @@ const mergedWeek = (symbol: string, answers: Answers) => ({
 });
 
 const assertUntouched = async (symbol: string, answers: Answers, now?: number) => {
-  const { week, requests } = await fetchWeek(symbol, answers, now);
+  const { week, requests } = await fetchWeek(freshName(), answers, now);
   assert.deepEqual(week, mergedWeek(symbol, answers), symbol);
   return requests;
 };
@@ -94,7 +98,7 @@ test("a closed week counts its last day once: Yahoo's own week volume", async ()
     if (volumes[symbol]) assert.equal(weekVolume, volumes[symbol]);
     const merged = mergedWeek(symbol, answers);
     assert.ok(merged.volume > weekVolume, 'the plain merge counts the day twice');
-    const { week, requests } = await fetchWeek(symbol, answers);
+    const { week, requests } = await fetchWeek(freshName(), answers);
     assert.deepEqual(week, { ...merged, volume: weekVolume }, `${symbol}: only the volume differs`);
     assert.deepEqual(requests, ['1wk', '1d']);
   }
@@ -121,7 +125,7 @@ test('an open session adds its live row and asks for nothing', async () => {
   const { start, end } = metaOf(answers['1wk']).currentTradingPeriod.regular;
   assert.deepEqual(await assertUntouched('SPY', answers, start * 1000), ['1wk']);
   assert.deepEqual(await assertUntouched('SPY', answers, end * 1000 - 1), ['1wk']);
-  const { week } = await fetchWeek('SPY', answers, end * 1000);
+  const { week } = await fetchWeek(freshName(), answers, end * 1000);
   assert.equal(week.volume, 154_793_600);
 });
 
@@ -158,7 +162,7 @@ test('a missing, empty or changed day proves nothing', async () => {
 
 test('without the daily answer the week is the plain merge, not a failure', async () => {
   const answers = answersOf('SPY');
-  const { week } = await fetchWeek('SPY', { '1wk': answers['1wk'] });
+  const { week } = await fetchWeek(freshName(), { '1wk': answers['1wk'] });
   assert.deepEqual(week, mergedWeek('SPY', answers));
 });
 
@@ -169,6 +173,115 @@ test('a proven volume leaves an impossible quote row in the merge', async () => 
   for (const field of ['open', 'high', 'low'] as const) quote[field][QUOTE_ROW]! /= 3;
   const row = parseYahooCandles(answers['1wk'], 'SPY', '1w').at(-1)!;
   assert.notEqual(validateCandle(row), null);
-  const { week } = await fetchWeek('SPY', answers);
+  const { week } = await fetchWeek(freshName(), answers);
   assert.deepEqual(week, { ...mergedWeek('SPY', answers), volume: 154_793_600 });
+});
+
+test('a proof outlives a failed daily request, and nothing else', async () => {
+  const answers = answersOf('SPY');
+  const onlyWeek = { '1wk': answers['1wk'] };
+  const name = freshName();
+  const doubled = mergedWeek('SPY', answers).volume;
+  // A failure is not remembered: the next poll asks again and proves it.
+  assert.equal((await fetchWeek(name, onlyWeek)).week.volume, doubled);
+  assert.equal((await fetchWeek(name, answers)).week.volume, 154_793_600);
+  const later = await fetchWeek(name, onlyWeek, NOW + 24 * 3_600_000);
+  assert.equal(later.week.volume, 154_793_600);
+  assert.deepEqual(later.requests, ['1wk']);
+  // Another stock, week volume, quote volume or quote time is another question.
+  assert.equal((await fetchWeek(freshName(), onlyWeek)).week.volume, doubled);
+  const edits: ((changed: Payload) => void)[] = [
+    (changed) => (rowsOf(changed).volume[WEEK_ROW]! += 100),
+    (changed) => (rowsOf(changed).volume[QUOTE_ROW]! += 1),
+    (changed) => {
+      metaOf(changed).regularMarketTime += 1;
+      changed.chart.result[0].timestamp[QUOTE_ROW] += 1;
+    },
+  ];
+  for (const edit of edits) {
+    const changed = answersOf('SPY');
+    edit(changed['1wk']);
+    const { week, requests } = await fetchWeek(name, { '1wk': changed['1wk'] });
+    assert.deepEqual(requests, ['1wk', '1d']);
+    assert.equal(week.volume, mergedWeek('SPY', changed).volume);
+  }
+});
+
+test('a week without a proof is asked about again after ten minutes', async () => {
+  const answers = answersOf('SPY');
+  const days = rowsOf(answers['1d']).volume;
+  const lastDay = days.at(-1)!;
+  days[days.length - 1] = 0;
+  const name = freshName();
+  assert.deepEqual((await fetchWeek(name, answers)).requests, ['1wk', '1d']);
+  days[days.length - 1] = lastDay;
+  assert.deepEqual((await fetchWeek(name, answers, NOW + 599_000)).requests, ['1wk']);
+  const { week, requests } = await fetchWeek(name, answers, NOW + 600_000);
+  assert.deepEqual(requests, ['1wk', '1d']);
+  assert.equal(week.volume, 154_793_600);
+});
+
+test('beside the SIP rebuild of the settled week, also when the proof hangs', async () => {
+  const previousWeek = Date.parse('2026-12-14T05:00:00Z');
+  const answers = answersOf('SPY');
+  const { timestamp } = answers['1d'].chart.result[0];
+  const daily = rowsOf(answers['1d']);
+  const bars = timestamp.flatMap((time, index) => {
+    const date = new Date(time * 1000).toISOString().slice(0, 10);
+    if (date > '2026-12-18') return [];
+    const [o, h, l, c] = (['open', 'high', 'low', 'close'] as const).map(
+      (key) => daily[key][index],
+    );
+    return [{ date, bar: { t: `${date}T05:00:00Z`, o, h, l, c, v: daily.volume[index]! + 7 } }];
+  });
+  assert.equal(bars.length, 5);
+  const original = { fetch: globalThis.fetch, now: Date.now };
+  const keys = ['ALPACA_API_KEY', 'ALPACA_SECRET_KEY'] as const;
+  const env = keys.map((key) => process.env[key]);
+  for (const key of keys) process.env[key] = 'test';
+  Date.now = () => NOW;
+  // The deadline of the hanging request does not keep the process alive on its own.
+  const alive = setInterval(() => undefined, 1_000);
+  try {
+    for (const [name, hangs] of [
+      ['SPYA', false],
+      ['SPYB', true],
+    ] as const) {
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input));
+        const reply = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+        if (url.hostname === 'api.alpaca.markets') {
+          return reply(bars.map(({ date }) => ({ date, open: '09:30', close: '16:00' })));
+        }
+        if (url.hostname === 'data.alpaca.markets') {
+          return reply({ bars: bars.map(({ bar }) => bar).reverse(), next_page_token: null });
+        }
+        const interval = url.searchParams.get('interval') as keyof Answers;
+        const isProof = interval === '1d' && Number(url.searchParams.get('period2')) * 1000 >= NOW;
+        if (hangs && isProof) {
+          return new Promise((_, reject) =>
+            init?.signal?.addEventListener('abort', () => reject(init.signal!.reason)),
+          );
+        }
+        return reply(answers[interval]);
+      }) as typeof fetch;
+      const result = await fetchStockCandlesWithProvider(name, '1w', previousWeek, NOW, 10, 8_000);
+      assert.equal(result.degraded, false, name);
+      const [settled, closed] = result.candles;
+      assert.equal(settled.sourceProvider, 'alpaca_sip', name);
+      assert.equal(
+        settled.volume,
+        bars.reduce((sum, { bar }) => sum + bar.v, 0),
+      );
+      assert.equal(closed.volume, hangs ? mergedWeek('SPY', answers).volume : 154_793_600);
+    }
+  } finally {
+    clearInterval(alive);
+    globalThis.fetch = original.fetch;
+    Date.now = original.now;
+    keys.forEach((key, index) => {
+      if (env[index] === undefined) delete process.env[key];
+      else process.env[key] = env[index];
+    });
+  }
 });

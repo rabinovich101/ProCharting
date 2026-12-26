@@ -2818,6 +2818,11 @@ const rebuildRejectedFormingPeriod = async (
 const isSameDayVolume = (dayVolume: number, quoteVolume: number): boolean =>
   dayVolume > 0 && (dayVolume === quoteVolume || dayVolume === Math.round(quoteVolume / 100) * 100);
 
+/** How long a week without a proven repeat is not asked about again. */
+const REPEATED_QUOTE_RECHECK_MS = 10 * 60 * 1000;
+const REPEATED_QUOTE_CACHE_LIMIT = 1_024;
+const repeatedQuoteCache = new Map<string, { expiresAt: number; isRepeated: boolean }>();
+
 /**
  * Takes the volume off a weekly answer's quote row when Yahoo's week row already holds it.
  *
@@ -2831,7 +2836,9 @@ const isSameDayVolume = (dayVolume: number, quoteVolume: number): boolean =>
  * missing, a day without volume, another volume in the quote, a failed request) the row stays as it is.
  * Prices are never read or changed: a row that makes the period impossible still gets it rebuilt.
  *
- * An open session is not asked about, so a running week costs no request.
+ * An open session is not asked about, so a running week costs no request. A proof holds as long as Yahoo
+ * sends the same two volumes at the same quote time. The lake keeps the larger volume of a forming week, so
+ * one later poll without its daily answer would otherwise store the doubled one again.
  */
 const omitRepeatedQuoteVolume = async (
   symbol: string,
@@ -2845,7 +2852,7 @@ const omitRepeatedQuoteVolume = async (
 ): Promise<Candle[]> => {
   const unchanged = [...candles];
   const session = readRegularSessionWindow(payload);
-  if (!session || (now >= session.start && now < session.end) || budgetMs <= 0) return unchanged;
+  if (!session || (now >= session.start && now < session.end)) return unchanged;
   const quote = candles.find(({ time }) => time === readRegularMarketTime(payload));
   if (!quote) return unchanged;
   const dayOf = (time: number): number => exchangeDayStart(time, timeZone);
@@ -2861,6 +2868,14 @@ const omitRepeatedQuoteVolume = async (
   ) {
     return unchanged;
   }
+  const withoutRepeat = (isRepeated: boolean): Candle[] =>
+    isRepeated
+      ? candles.map((candle) => (candle === quote ? { ...quote, volume: 0 } : candle))
+      : unchanged;
+  const cacheKey = [symbol, week, settled[0].volume, quote.time, quote.volume].join(':');
+  const cached = repeatedQuoteCache.get(cacheKey);
+  if (cached && cached.expiresAt > now) return withoutRepeat(cached.isRepeated);
+  if (budgetMs <= 0) return unchanged;
   const timeoutMs = Math.min(budgetMs, FORMING_CANDLE_RECOVERY_TIMEOUT_MS);
   const deadline = AbortSignal.timeout(timeoutMs);
   try {
@@ -2873,17 +2888,23 @@ const omitRepeatedQuoteVolume = async (
       signal ? AbortSignal.any([signal, deadline]) : deadline,
       validationOptions,
     );
+    if (daily.degraded) return unchanged;
     const days = daily.candles.filter((candle) => weekOf(candle.time) === week);
     const quoteDays = days.filter((candle) => dayOf(candle.time) === dayOf(quote.time));
     const isRepeated =
-      !daily.degraded &&
       quoteDays.length === 1 &&
       isSameDayVolume(quoteDays[0].volume, quote.volume) &&
       days.every((candle) => candle.time <= quoteDays[0].time) &&
       days.reduce((sum, candle) => sum + candle.volume, 0) === settled[0].volume;
-    return isRepeated
-      ? candles.map((candle) => (candle === quote ? { ...quote, volume: 0 } : candle))
-      : unchanged;
+    const oldest = repeatedQuoteCache.keys().next();
+    if (repeatedQuoteCache.size >= REPEATED_QUOTE_CACHE_LIMIT && !oldest.done) {
+      repeatedQuoteCache.delete(oldest.value);
+    }
+    repeatedQuoteCache.set(cacheKey, {
+      expiresAt: isRepeated ? Infinity : now + REPEATED_QUOTE_RECHECK_MS,
+      isRepeated,
+    });
+    return withoutRepeat(isRepeated);
   } catch {
     signal?.throwIfAborted();
     return unchanged;
