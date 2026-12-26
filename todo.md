@@ -25192,11 +25192,13 @@ yields, and say what happens to the stored bars Yahoo's finer rows no longer rea
 - **TradingView counts `^VIX`'s hours from 03:15 and from 09:30,** the yields' from 08:20. Half-hour rows cannot give the first.
 - **`4h` to `12h` have it at their start.** `^VIX`'s `4h` bars open 1.1% off on average, 8.9% at most.
 - **Production stores these bars for the four yields too,** since autumn 2024 (venue `bonds`), not only for `^VIX`.
+- **`^VIX` has old bars at two times on production,** at the full hour and at half past, on 97 days since 2026-07-16. Yahoo
+  served the second kind on two evenings (2026-11-20 and 2026-12-18). Both hold 90 minutes.
 
 ## Decision on the bars older than 60 days
 They stay as they were stored. Their closes are right; `^VIX`'s opens are off by 1.3% on average, and two in five highs are too
 high. Taking them out would cut `^VIX` and the yields to 60 days on `1h` to `12h`. No fetch writes there any more, so a right
-bar is not overwritten by a wide one as it grows old, and the two kinds never lie over each other: on the day the 60 days start
+bar is not overwritten by a wide one as it grows old, and old and new never lie over each other: on the day the 60 days start
 on, the old bars end and the new ones begin.
 
 ## Checklist
@@ -25210,6 +25212,8 @@ on, the old bars end and the new ones begin.
 - [ ] After the deploy: the script on production in its two runs, and the reads after it (`docs/runbooks/data-quality.md`,
   "Overlapping index hours").
 - [ ] The first trading day after it: the running hour of `^VIX` and `^TNX`.
+- [ ] `^VIX`'s `1h` bars at two times on the 72 days from 2026-07-16 to 2026-10-26, older than the new bars reach: take one
+  of the two out, if the owner wants that.
 - [ ] `30m` bars of `^VIX`'s night session: Yahoo keys them 03:00 and 03:30, TradingView 03:15 and 03:45.
 - [ ] If the older bars should be right as well: Yahoo still gives most of `^VIX`'s day hours, one request per bar, two years back.
   A 60m request that ends at half past returns the hour up to there as its last row (18 hours of three recent days equal
@@ -25225,6 +25229,9 @@ on, the old bars end and the new ones begin.
   a client polling, the script's first run queued 20 walks, done in 18 s, and both runs moved 614 bars. 2,830 new bars, checked
   with a separate calculation, equal their 5m rows. Everything older and `^GSPC` are untouched, a third run finds nothing, and
   the undo gives back every moved bar.
+- **The script on production's rows.** An export from right before the merge showed `^VIX`'s bars at half past, which no local
+  lake had. The first run would have taken them for new ones and moved 173 bars too early. It now moves nothing of a series
+  whose `1h` walk waits. With production's 9,545 bars and 40 jobs: 20 walks in 26 s, 617 bars moved, none of 2,830 wrong.
 - **The script's first version could lose 58 days.** It took the 60 days out and left it to the next read to fill them. A read
   starts at the newest stored bar, and a polling chart had put the last few back. Reproduced here, and found independently by a
   reviewer who only had the code. Now the new bars are stored first, and only an old bar with a new one in its place goes.

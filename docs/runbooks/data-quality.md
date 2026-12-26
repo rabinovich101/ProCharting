@@ -636,8 +636,9 @@ chart of `^VIX` shows old and new bars side by side until this has been done onc
    ```
 
 2. Dry run, then apply `2026-12-26-overlapping-index-hours.sql`; its header has both commands. This first run queues the
-   history walks of 20 series. The auditor then reads the last 60 days of each from Yahoo, in a few minutes.
-3. When the dry run shows no walk waiting, apply again. That moves the old bars, about 600 in both runs together, to the
+   history walks of 20 series and moves nothing. The auditor then reads the last 60 days of each from Yahoo, in a few
+   minutes.
+3. When the dry run shows no walk waiting, apply again. That moves the old bars, about 620, to the
    quarantine table. An old bar without its new one stays, so do it until the dry run finds nothing. A walk that still
    waits after half an hour did not get through: its status says how the last try ended, and another apply queues it
    again.
@@ -662,7 +663,8 @@ select * from public.market_candles_quarantine
  where symbol = '^VIX' and quarantine_reason like 'overlapping hour%' order by interval, time;
 ```
 
-Bars older than 60 days stay as they were stored. The undo in the header is for going back to a release before this one;
+Bars older than 60 days stay as they were stored. From 2026-07-16 to 2026-10-26 those are two kinds of `^VIX`'s hours, at
+the full hour and at half past. The undo in the header is for going back to a release before this one;
 the header also says which new bars have to go then.
 
 ## Turning things off

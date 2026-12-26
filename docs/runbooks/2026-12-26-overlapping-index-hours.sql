@@ -7,18 +7,21 @@
 -- What happened: Yahoo's 60m rows of these indices also hold the last 20 to 50 minutes before their key, and the
 -- lake stored them like that. ^VIX's are keyed on the full hour. The new release has its hours where TradingView
 -- has them, at a quarter past in the night session and at half past in the day, and the yields' at 20 past also on
--- short days. So they replace none of the old ones, and a chart draws both.
+-- short days. So they replace none of the old ones, and a chart draws both. On 25 days ^VIX also has old bars at half
+-- past, which Yahoo served on two evenings. They look like new ones until the auditor has corrected them.
 --
 -- What it does, in one transaction:
 --   - It queues the history walks of the 20 series (`1h` to `12h`) that the new release has not been through. Each is
 --     one window: the auditor reads the last 60 days from Yahoo, corrects the bars whose times stay the same and
 --     adds the ones at the new times. All of them take a few minutes.
---   - It moves an old `1h` bar to the quarantine table when the new bar of its hour is stored. One without it stays,
---     so no hour goes missing, whatever is read or written meanwhile.
+--   - It moves an old `1h` bar to the quarantine table when the `1h` walk of its series is through and the new bar of
+--     its hour is stored. One without it stays, so no hour goes missing, whatever is read or written meanwhile.
+--     Right after the deploy every walk waits, so the first run moves nothing.
 -- Bars from before the 60 days stay as they are: Yahoo keeps no 5m rows to make them of. The bars the auditor corrects
--- in place are not copied. It does that after the deploy in any case, and Yahoo's 60m rows still give the old ones.
+-- in place are not copied. It does that after the deploy in any case, and Yahoo's 60m rows still give the old ones, but
+-- for ^VIX's at half past.
 --
--- 1. Dry run (prints the walks that wait and the bars it would move, changes nothing):
+-- 1. Dry run (prints the walks that wait and the bars it can move by now, changes nothing):
 --      ssh procharts 'docker exec -i supabase-db psql -U postgres -d postgres -q' < docs/runbooks/2026-12-26-overlapping-index-hours.sql
 -- 2. Apply. Do it again when the dry run shows no walk waiting, until it shows no bar to move either:
 --      ssh procharts 'docker exec -i supabase-db psql -U postgres -d postgres -q -v apply=1' < docs/runbooks/2026-12-26-overlapping-index-hours.sql
@@ -65,7 +68,8 @@ select job.venue, job.symbol, job.interval, job.status, job.checked_at
         or coalesce((job.result -> 'details' ->> 'retentionStart')::numeric, 0)
              < extract(epoch from now() - interval '100 days') * 1000);
 
--- No new bar is older than 60 days before the release, so nothing before 2026-10-27 is read.
+-- No new bar is older than 60 days before the release, so nothing before 2026-10-27 is read. While the `1h` walk of a
+-- series waits, a bar at one of the new times can still be an old one, and nothing of the series is moved.
 create temporary table replaced_hours on commit drop as
 select hour.*
   from overlapping_series as series
@@ -75,7 +79,9 @@ select hour.*
       and time >= (extract(epoch from timestamptz '2026-10-27 00:00Z') * 1000)::bigint
       and time / 60000 % 60 <> all (series.start_minutes)
  ) as hour
- where (
+ where not exists (
+   select 1 from waiting_walks as waiting where waiting.symbol = series.symbol and waiting.interval = '1h'
+ ) and (
    select true from public.market_candles as new_hour
     where new_hour.venue = hour.venue and new_hour.symbol = hour.symbol and new_hour.interval = '1h'
       and new_hour.time in (hour.time + series.replaced_by[1] * 60000, hour.time + series.replaced_by[2] * 60000)
