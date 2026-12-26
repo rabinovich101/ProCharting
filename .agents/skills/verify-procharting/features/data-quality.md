@@ -293,6 +293,13 @@ as `stored_basis_unrepaired` and degrades the `quality-stored-basis` health chec
     decide), TOVX, VRME, INM and HENI (the lake's days are the wrong ones: kept), a Yahoo bar, the
     running week and a week with a day missing in the lake (kept). The days are read, and the providers
     asked, only for a bar that cannot be told right without them; no answer leaves the window unresolved.
+  - SIP days a split left behind where SIP serves them no more (`candle-audit-postgres.test.mts`, LAB from
+    `yahoo-lab-daily-2026-12-26.json`): 428 days and then 89 weeks move, in the three kinds of window a walk can
+    have them in. FLD's single bar moves after a later split. Twenty cases that do not prove the split
+    (Yahoo late, another company, a split invented or not traded yet, no answer, two answers of Yahoo that
+    differ) change no row and leave the window `unresolved`, in all three. So do ten for weeks and months
+    each, among them an invented split Yahoo lists, one it does not, a 2:3 and one not traded yet. `sessionsOf` gives a request its own rows. `withProviders` takes `isServedBySip`, because what SIP serves
+    depends on the end of the range asked for.
   - The shared rule for a stock Yahoo has cut (`sip-basis-fetch.test.mts`: AIIO's case) and for weeks
     Yahoo contradicts SIP on (`db.test.mts`: FIEE, CBSH after a later split, VRME).
   - With `DATA_QUALITY_CANDLE_TEST_DATABASE_URL` (an empty `candle_audit_test` database),
