@@ -301,6 +301,18 @@ as `stored_basis_unrepaired` and degrades the `quality-stored-basis` health chec
     differ) change no row and leave the window `unresolved`, in all three. So do ten for weeks and months
     each, among them an invented split Yahoo lists, one it does not, a 2:3 and one not traded yet. `sessionsOf` gives a request its own rows. `withProviders` takes `isServedBySip`, because what SIP serves
     depends on the end of the range asked for.
+  - Weeks and months short of a day SIP completed later (same files and `candle-audit-postgres.test.mts`):
+    Seed LEG, AES, AVB and ATKR with weekly and monthly bars. The audit never inserts a missing period.
+    **Must hold:** the week and month take the volume and range
+    of their days, and a second audit changes nothing. **Must not change:** a bar whose days are not SIP's,
+    not served alike today, disputed, or not every session of the calendar; one on another open or close,
+    with more volume or a wider range; a Yahoo bar; a listing week beside days from before the listing.
+    In the PostgreSQL fixture, change only SIP's answer through today for 2021-04-19. A different volume,
+    a different price or a missing day must leave the week at 4,100 shares and the month at 20,100.
+    When both answers agree again, the next audits should restore 5,000 and 21,000 shares respectively.
+    To see it on a chart, seed a local lake with short days and the bars made of them, let stand-ins serve
+    the whole days and one recent Yahoo row, run the `1d`, `1w` and `1M` history audits, and read the week
+    of 2021-04-19 on `/?symbol=STOCK%3AAES`, `1w`.
   - The shared rule for a stock Yahoo has cut (`sip-basis-fetch.test.mts`: AIIO's case) and for weeks
     Yahoo contradicts SIP on (`db.test.mts`: FIEE, CBSH after a later split, VRME).
   - With `DATA_QUALITY_CANDLE_TEST_DATABASE_URL` (an empty `candle_audit_test` database),

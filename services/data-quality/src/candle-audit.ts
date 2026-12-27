@@ -27,6 +27,7 @@ import {
   ALPACA_SIP_DELAY_MS,
   clampStockHistoryStart,
   clampYahooHistoryStart,
+  fetchSessionOpens,
   fetchStockCandlesForPersistence,
   findSplitLeftDays,
   hasAlpacaIntradayAccess,
@@ -166,6 +167,7 @@ export interface CandleAuditIo {
    * candle the window verified right before an empty one vouched for.
    */
   recordHistoryStart?: (db: Db, job: CandleAuditJob, firstTime: number) => Promise<void>;
+  fetchSessions?: typeof fetchSessionOpens;
 }
 
 export type CandleAuditPersistence =
@@ -596,11 +598,12 @@ export const defaultCandleAuditIo: CandleAuditIo = {
   },
   recordHistoryStart: (db, job, firstTime) =>
     markHistoryStartVerified(db, job.venue, job.symbol, job.interval, firstTime),
+  fetchSessions: fetchSessionOpens,
 };
 
 /**
- * The stored weeks or months of a stock's history window that a split left on the old price
- * (period-basis.ts); null when the providers did not answer for their days. Only those since SIP's
+ * The stored weeks or months of a stock's history window that a split left on the old price, or that
+ * lack trades their days have by now (period-basis.ts); null when the providers did not answer for their days. Only those since SIP's
  * first session: before it a day moves with Yahoo's answer alone, which carries the weeks too, and a
  * read of all days can take production's disk ten seconds.
  */
@@ -644,7 +647,7 @@ const readLeftBehindPeriods = async (
         // With the days only Yahoo has: LAB's from before 2022-04-06. The lake's days can be wrong in the
         // same way as these, beside right weeks, so these have to be proven by themselves.
         const days = dedupeAndSort([...daily.candles, ...(daily.yahooOnlyDays ?? [])]);
-        if (!io.selectProvenDays) return { days, prices: days };
+        if (!io.selectProvenDays) return { days, prices: days, sipCandles: [] };
         const yahooTimes = new Set(
           days
             .filter(
@@ -663,6 +666,14 @@ const readLeftBehindPeriods = async (
           timeoutMs,
           withDeadline(),
         );
+      } catch {
+        return null;
+      }
+    },
+    fetchSessions: async (from, to) => {
+      if (!io.fetchSessions) return [];
+      try {
+        return await io.fetchSessions(from, to, timeoutMs, signal);
       } catch {
         return null;
       }

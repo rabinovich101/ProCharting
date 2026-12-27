@@ -3718,7 +3718,11 @@ test(
                   coverageEnd: end,
                 }),
                 // The days as served, and none since, so that the upsert judges SIP's word alone.
-                selectProvenDays: async (_symbol, _from, days) => ({ days: [...days], prices: [] }),
+                selectProvenDays: async (_symbol, _from, days) => ({
+                  days: [...days],
+                  prices: [],
+                  sipCandles: [],
+                }),
               },
             );
           const weeks = async () =>
@@ -3813,6 +3817,112 @@ test(
           assert.equal((await audit(racing)).status, 'repaired');
           await chartWrite;
           assert.deepEqual(await weeks(), [...right, row(keyOf(6), 56, 'yahoo')]);
+        },
+      );
+      await context.test(
+        'a week and a month Yahoo no longer serves take the volume their day was completed with',
+        async () => {
+          await reset();
+          // LEG, AES, AVB and ATKR: Yahoo serves one row, the last quote. SIP has completed Monday
+          // 2021-04-19 since the lake built its week and month from a tenth of the day.
+          const short = openOf('2021-04-19');
+          const dates = Array.from({ length: 61 }, (_, index) =>
+            new Date(Date.UTC(2021, 2, 29) + index * 86_400_000).toISOString().slice(0, 10),
+          ).filter((date) => ![0, 6].includes(new Date(date).getUTCDay()) && date !== '2021-04-02');
+          const sessions: SessionRow[] = [
+            ...dates.map((date): SessionRow => [date, 50, 50.5, null, 1_000]),
+            ['2026-12-04', 52, 52.2, 52.2, 1_000, 1_000],
+          ];
+          const whole = sessions.map(
+            ([date, open, close]): SourcedCandle => ({
+              ...dailyBar(date, open, close!),
+              sourceProvider: 'alpaca_sip',
+            }),
+          );
+          const partial = whole.map((bar) => (bar.time === short ? { ...bar, volume: 100 } : bar));
+          const barOf = (from: string, count: number, volume: number): SourcedCandle => ({
+            ...whole[0]!,
+            time: openOf(from) - 9.5 * HOUR,
+            volume: count * 1_000 - 1_000 + volume,
+          });
+          let throughToday = sessions;
+          const sessionsOf = (url: URL) =>
+            Date.parse(url.searchParams.get('end') ?? '') > Date.parse('2026-01-01')
+              ? throughToday
+              : sessions;
+          const scenario = { now: '2026-12-26T15:00:00Z', sessions, sessionsOf };
+          await withProviders(scenario, async () => {
+            const audit = (
+              interval: Interval,
+              cursor: number | null = null,
+              io = defaultCandleAuditIo,
+            ) =>
+              auditCandleSeries(
+                db,
+                { venue: 'stocks', symbol: 'CUT', interval, mode: 'history', cursor },
+                { now: Date.now(), timeoutMs: 5_000 },
+                io,
+              );
+            const volumeAt = async (interval: Interval, time: number) =>
+              (
+                await db.query(
+                  `select volume from public.market_candles
+                    where symbol = 'CUT' and interval = $1 and time = $2`,
+                  [interval, time],
+                )
+              ).rows[0]?.volume;
+            const week = openOf('2021-04-19') - 9.5 * HOUR;
+            const month = openOf('2021-04-01') - 9.5 * HOUR;
+            await upsertCandlesDetailed(db, 'stocks', 'CUT', '1d', partial);
+            await upsertCandlesDetailed(db, 'stocks', 'CUT', '1w', [
+              barOf('2021-04-12', 5, 1_000),
+              barOf('2021-04-19', 5, 100),
+            ]);
+            await upsertCandlesDetailed(db, 'stocks', 'CUT', '1M', [barOf('2021-04-01', 21, 100)]);
+
+            // While the lake's day is the short one, its week is no better known.
+            assert.equal((await audit('1w')).details.leftBehind, undefined);
+            assert.equal(await volumeAt('1w', week), 4_100);
+
+            assert.equal((await audit('1d', Date.UTC(2021, 11, 1))).status, 'repaired');
+            assert.equal(await volumeAt('1d', short), 1_000);
+            // Only the bounded answer confirms Monday. SIP's answer through today can disagree
+            // on volume, disagree on price, or omit that day entirely.
+            for (const monday of [
+              ['2021-04-19', 50, 50.5, null, 100],
+              ['2021-04-19', 50, 51, null, 1_000],
+              null,
+            ] as const) {
+              throughToday = sessions.flatMap((row): SessionRow[] => {
+                if (row[0] !== '2021-04-19') return [row];
+                return monday ? [[...monday]] : [];
+              });
+              assert.equal((await audit('1w')).details.leftBehind, undefined);
+              assert.equal(await volumeAt('1w', week), 4_100);
+              assert.equal((await audit('1M')).details.leftBehind, undefined);
+              assert.equal(await volumeAt('1M', month), 20_100);
+            }
+            throughToday = sessions;
+            // Without the calendar the days are not known to be all of them.
+            const unanswered = await audit('1w', null, {
+              ...defaultCandleAuditIo,
+              fetchSessions: () => Promise.reject(new Error('unavailable')),
+            });
+            assert.equal(unanswered.status, 'unresolved');
+            assert.equal(unanswered.details.leftBehind, 'unanswered');
+            assert.equal(await volumeAt('1w', week), 4_100);
+            for (const [interval, time, volume] of [
+              ['1w', week, 5_000],
+              ['1M', month, 21_000],
+            ] as const) {
+              const repaired = await audit(interval);
+              assert.equal(await volumeAt(interval, time), volume, interval);
+              assert.deepEqual(repaired.details.leftBehind, { replaced: 0, rebuilt: 1 });
+              assert.equal(repaired.details.rejected, 0);
+              const again = await audit(interval);
+              assert.deepEqual([again.status, again.changed], ['healthy', 0]);
+            }
+          });
         },
       );
       await context.test(

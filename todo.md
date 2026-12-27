@@ -25298,8 +25298,8 @@ production without the owner.
 - [ ] 415 bars of 2022-03-08, over half of them of closed-end funds, are as short as before, and about 70 repaired ones
   are completed only in part. The pass or the daily walk picks them up after Alpaca completes them. If it does not,
   their day could be taken from Yahoo, which needs a rule in the daily fetch.
-- [ ] 32 stocks whose older history Yahoo no longer serves (AES, ATKR, ACA) keep weeks or months with too little volume,
-  because only Yahoo's bar starts a rebuild. In work in [#861](https://github.com/rabinovich101/ProCharting/pull/861).
+- [ ] After the history audits, check how many of the 32 stocks with short periods (including AES, ATKR and
+  ACA) still need attention. [#861](https://github.com/rabinovich101/ProCharting/pull/861) covers existing SIP bars.
 - [ ] LEG, AVB and others of that kind have years of days in the lake but no weeks or months from before July 2026:
   AVB's `1W` chart shows 7 bars. That is so for 62 stocks and funds, 11 of them still trading (BBBY), and 211 warrants.
 - [ ] 87 bars of 35 stocks whose series has a gap after the five days (SI, RVI, CNDA): the script takes only a series
@@ -25626,6 +25626,69 @@ protection (NXTC) and weeks without their last day stay as they are.
   does not tell a holiday from a missing day; an exchange calendar would.
 - [ ] Yahoo's quotes of 0.000001 (INFX, IPCIQ, GHGH, GSNC, NSPDF) are still the low of the running week and month. Nothing
   shows whether they are trades: 24 of 52 stocks had a quote whose close lies outside its own range, most at normal prices.
+
+# Weeks and months of stocks Yahoo has cut keep too little volume (2026-12-26)
+
+## Follow-up checklist
+- [x] Trace the two SIP answers for a week whose volume changed.
+- [x] Require both answers to confirm every daily row used to add missing trades.
+- [x] Cover weekly and monthly repairs when the two answers disagree and when they agree again.
+- [x] Run the local unit tests and type checks. Record the result and update the verification notes.
+- [x] Check the combined PostgreSQL suite and replay the conflicting SIP answers in Chromium.
+
+## Ask
+The open item of #848: AES, LEG, AVB and ATKR. Their days get right, but a settled week or month keeps the volume of the
+short day. Reproduce it on a local lake. Fix it only where the whole set of right SIP days, the calendar and the price
+basis are established.
+
+## Findings
+- **Cause.** Only a bar Yahoo serves starts the rebuild of a week from its days (#549, #652). Yahoo serves one row of these
+  stocks on `1d` and `1w`, and two to six months, all from July 2026 on (asked on 2026-12-26). The audit already looks at
+  weeks Yahoo no longer serves (`period-basis.ts`), but only at ones on another price than their days.
+- **Prior work.** #848 is the other direction: a week that holds more than its days. #852 and #855 are about the price of
+  a bar. None of them covers this.
+- **Yahoo proves nothing here.** All old days of such a stock come back unproven. What shows the price basis is the stored
+  bar itself: its open and close are still those of its days.
+
+## Checklist
+- [x] Reproduced on Postgres on unchanged code: the day goes from 100 to 1,000 shares, its week stays at 4,100 of 5,000.
+- [x] The rule in `period-basis.ts` (`isShortOfDays`, `isServedAlike`), and the calendar for the audit (`fetchSessionOpens`).
+- [x] Negative tests; 16 deliberate breaks of the rule, each noticed by a test.
+- [x] Main and this change side by side on a local lake, four stand-in stocks.
+- [x] The chart in Playwright with DevTools, before and after.
+- [x] Merged on trial with #848, #852 and #855.
+- [x] Lake docs, service README, verify notes.
+- [x] Recheck the combined change after #855 and #858. Both type checks and all 238 tests passed.
+- [ ] Verify the first eligible periods after deployment.
+
+## Review
+- The combined audit previously used only the SIP answer ending with the periods under review to check
+  for missing trades. It now compares every stored session with that answer and the raw SIP rows already
+  fetched through today for #855. A disagreement or missing session blocks that period's volume repair.
+  The split checks use the same inputs as before. Both service type checks and 32 focused tests passed.
+- The combined run passed 233 tests, including the PostgreSQL fixture. Playwright replayed the local
+  PostgreSQL results for CUT with conflicting answers. The old build showed 5,000 shares for the week
+  and 21,000 for the month. The corrected build kept 4,100 and 20,100. DevTools showed no browser errors.
+- **Change.** A history audit of `1w` or `1M` also rebuilds a stored SIP bar Yahoo does not serve if it is its days' bar with
+  trades missing. The conditions are in `docs/architecture/market-data-lake.md`, "Weeks and months left behind".
+- **Local lake.** 7,977 rows of LEG, AES, AVB and ATKR with the five short days. On main no week or month moves. With the
+  change LEG and AES are right in every row. AVB's week and month of 2022-03-08, which the stand-in for Alpaca still serves
+  short, and ATKR's of 2021-04-21, for which it has no bar, stay as they were. No row was added, a second weekly audit of
+  AES changes nothing, and #848's check finds nothing to do afterwards.
+- **Chart.** AES, week of 2021-04-19: 5.11M before, 6.33M after, low 15.23 before, 15.18 after. On `1M` the volume of the
+  four months with a short day changed and of no other. No exception. The console errors are requests to backends that do
+  not run locally.
+- **When it takes effect.** With the ordinary walks after a deploy: about 10 days for months, 25 for weeks, once the days are
+  right. Nothing was started.
+- **Not verified.** Production and Alpaca were not asked. The bars and Alpaca's answers are stand-ins; the shape of Yahoo's
+  answers is the real one. How many of the 32 stocks pass every condition is not known.
+- **`1M` of AES** ends `unresolved` on the local lake with and without the change: the seed stores the running December as a SIP
+  bar, which the lake never does, and Yahoo's row cannot replace it.
+
+## Open items
+- [ ] A bar whose open or close was itself short stays, as does one of a period with a session the stock did not trade.
+  2021-04-19, 2021-10-25 and 2022-01-24 are Mondays, so the short day gives the week its open. #848 counted opens off by
+  over 2% only; how many of these weeks hold the open within 0.1% is not known. None of the five days begins or ends a month.
 
 # The opening-bell browser test and the chart alerts (2026-12-26)
 
