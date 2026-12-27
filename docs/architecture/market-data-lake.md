@@ -845,19 +845,16 @@ times their hours count from.
     times. Their prices are within 0.03, on 2026-10-30 within 0.09 (opens, one print apart). The old ones were off by up
     to 1.80. `^TNX` has 18 of its 21 bars on three days, within 0.005; for the other three, on 2026-12-24, Yahoo has no
     rows. `^VVIX` has all seven of 2026-12-23, within 0.06.
-- **Stored bars.** On 2026-12-26 production had `1h` to `12h` bars of `^VIX` and of the four yields, since autumn 2024,
-  and none of the others.
-  - *The last 60 days.* The yields' hours and all `4h` to `12h` bars have the same keys as before, so reads and audits
-    correct them in place. `^VIX`'s hours have other times, and so have the yields' on a short day, which Yahoo starts at
-    10:30. Nothing takes the old ones away, and a chart draws both kinds.
-    `docs/runbooks/2026-12-26-overlapping-index-hours.sql`, which the owner runs after the deploy, queues the history
-    walks of the 20 series, one window each. When they are through, a second run moves every old hour whose new one they
-    have been over to `market_candles_quarantine`. In that order, because a read cannot fill the 60 days once they are taken out:
-    it starts at the newest stored bar, and a chart that polls puts the last few back at once. Tried that way round on a
-    local lake, 58 days were missing and the read said `fresh`.
+- **Stored bars.** Of these series production has `1h` to `12h` bars of `^VIX` and of the four yields, since autumn 2024.
+  - *Since 2026-10-28 they are right.* The yields' hours and all `4h` to `12h` bars have the same keys as before, and the
+    history walks corrected them in place. `^VIX`'s hours have other times, and so have the yields' on a short day,
+    which Yahoo starts at 10:30. `docs/runbooks/2026-12-26-overlapping-index-hours.sql` moved those 611 old bars to
+    `market_candles_quarantine` on 2026-12-26, 15:16Z, after the walks had stored the new ones. In that order, because a
+    read cannot fill the 60 days once they are taken out: it starts at the newest stored bar, and a chart that polls puts
+    the last few back at once. Tried that way round on a local lake, 58 days were missing and the read said `fresh`.
   - *`^VIX` at both times.* On the evenings of 2026-11-20 and 2026-12-18 Yahoo served the day session's rows at half past,
-    with the same defect. The lake stored them beside those of the full hour, on 97 days since 2026-07-16. From
-    2026-10-28 on (24 days) the walk corrects them in place. Elsewhere they only look like new bars: before the
+    with the same defect. The lake stored them beside those of the full hour, on 97 days since 2026-07-16. Since
+    2026-10-28 (24 days) the walk has corrected them in place. Elsewhere such a bar only looks like a new one: before the
     window of the walk, and in an hour Yahoo has no 5m rows for, where the walk is `repaired` and complete and the old
     bar stays. So the script counts only bars inside that window, and it moves nothing of a series that has more bars
     at the new times than Yahoo served (`checked` of the job).

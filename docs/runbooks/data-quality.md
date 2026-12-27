@@ -678,7 +678,8 @@ Request each changed series from `/api/stocks` until that copy is new
 
 Releases up to #853 stored `1h` to `12h` bars of `^VIX` and the Treasury yields that also hold the last 20 to 50 minutes
 before their key ([rule](../architecture/market-data-lake.md#overlapping-index-hours)). Under the release after it a `1h`
-chart of `^VIX` shows old and new bars side by side until this has been done once:
+chart of `^VIX` shows old and new bars side by side until this has been done once. On production it was, on 2026-12-26 at
+15:16 UTC: 20 walks in 82 s, 611 bars moved. The steps, for another database:
 
 1. Check that market-data and data-quality run that release: the images carry its commit. Under an older one the old bars
    come back.

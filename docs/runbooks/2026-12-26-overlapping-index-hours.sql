@@ -1,5 +1,6 @@
 -- OWNER-RUN, POST-DEPLOY, IN TWO RUNS. Takes the old `1h` bars of ^VIX and the Treasury yields out of the lake
 -- where the new ones are stored, and keeps every one in public.market_candles_quarantine.
+-- DONE: ran on production on 2026-12-26 at 15:14 and 15:16 UTC. 20 walks, 611 bars moved.
 --
 -- Run it only after market-data and data-quality run a release with `OVERLAPPING_HOUR_OPEN_CLOCKS`
 -- (services/market-data/src/upstream/stocks.ts). Under the release before it the auditor stores the old bars again.
