@@ -626,6 +626,54 @@ The lake makes their `1h` to `12h` bars of 5m rows (`OVERLAPPING_HOUR_OPEN_CLOCK
   has no bar on the full hour. On the first trading day after the deploy look at the running hour of `^VIX` and `^TNX`: that
   has not been seen, because the fix was made on a weekend.
 
+## Index bars at old times
+
+Yahoo starts the `30m` rows of `^VIX`'s night session at 03:00, though the first price is from 03:15, and the `15m` and `30m`
+rows of a yield's short day at 10:30, though all other days count from 08:20. The lake makes these bars of 5m rows, at
+TradingView's times (`findBarOpenClocks`, `services/market-data/src/upstream/stocks.ts`).
+
+- **Run:** `rtk proxy node --experimental-strip-types --test services/market-data/tests/overlapping-hours.test.mts services/market-data/tests/verify-index-bars.test.mts`
+  and `rtk proxy bash scripts/tests/runbook-apply-gate.test.sh`. The fixture is that of the hours, with Yahoo's 30m rows of
+  `^VIX` and 15m rows of `^TNX` as witnesses.
+- **Times.** `^VIX` on `30m`: 03:15 to 09:15, then 09:30 to 16:00 New York, on a short day to 13:00. The bar of 09:15 is a
+  quarter of an hour. `^TNX`: 08:20 to 14:50, on a short day 10:20 to 13:50. The chart shows UTC: 03:15 is 08:15 in winter.
+- **Another symbol:** compare the first key of each session in its 30m chart with its first 5m row. Where the row comes later on
+  every day, compare the times with TradingView. Seen on 2026-12-26: `CC=F` and `^ATX` differ, `DX-Y.NYB` does not.
+- **Local end to end.** As for the hours above, with these differences.
+  - Rehearse on an export of production's nine series (`30m` of `^VIX`, `15m` and `30m` of the yields) and their jobs. Set the jobs
+    due in days, or the worker walks them before the script does.
+  - `docs/runbooks/2026-12-26-index-bars-at-old-times.sql` moves only what `scripts/verify-index-bars-at-old-times.mjs` has
+    listed. The check takes saved data as well: `--bars=<csv>` (venue, symbol, interval, time, open, high, low, close, volume)
+    and `--charts=<json>` (Yahoo's 5m answers by symbol). Run the commands of the runbook as they stand there, with an `ssh`
+    of your own first in `PATH` that leads to the local lake.
+  - Wait for all walks to end (`priority_until` empty) before comparing the `15m` series: they have two windows, and only the
+    first holds the short days.
+  - **A hole in Yahoo's rows.** Blank 04:00 to 04:25 of 2026-12-23 in the `^VIX 5m` chart and store what the lake makes of the
+    rest. Both new bars beside 04:00 are there and agree with the chart, and the low of 17.15 is in neither. The check must
+    refuse 04:00 and the script leave it. The first version of both let it go (found in a review, 2026-12-26).
+  - Run the script beside a writer that is busy on the same venue and interval. A `repeatable read` transaction fails there
+    with `could not serialize access`: every write to them updates one row of `market_candle_revisions`.
+  - Explain it on a table of some million rows, with the real list in front. Then every scan of `market_candles`,
+    `data_quality_jobs` and the quarantine table has to use the primary key.
+  - Run only the audits on one copy, without the script, and read `^VIX` `30m`: bars of 16:15 appear on 2026-09-18 and
+    2026-09-23. They are closing quotes that were hidden until the series had real bars at a quarter past. Look for such rows
+    (flat, no volume) before new bars start at a minute that had none.
+  - Two series of one symbol that are written at the same moment end one audit as `unresolved` with `concurrent-change`. The
+    worker tries again within seconds.
+  - Measured 2026-12-26 on production's 9,683 bars: no walk waiting after 7 s, all at their end after 40 s, 721 bars moved, 7,693
+    new ones checked against their 5m rows, none wrong. The undo gave back all 721. The SQL for going back took out the 730
+    new bars and left both quotes of 16:15 and 9,382 hourly and longer bars. 22 of 22 audits after it healthy. The release
+    before puts the old bars back, and under it the script moves only the two quotes.
+  - Through the app with Redis: right after the script it served 328 old bars among the last 1,000 of `^VIX` from its copy, as
+    confirmed. After the runbook's loop none, 24 s with another client polling.
+- **A running session** can be replayed on a weekend: cut the fixture's 5m rows off at a time of 2026-12-23, append a flat
+  quote keyed at that time, set it as `regularMarketTime` and mock `Date.now`. 316 reads five minutes apart had the
+  running bar at the right time with the prices so far.
+- **Chart.** Signed in, `/?symbol=INDEX:%5EVIX` on `30m`: hover the bars of 2026-12-24. The first is 03:15 (15.68, 15.69, 15.59,
+  15.60), and the next after 09:15 is 09:30. `/?symbol=BOND:%5ETNX` on `15m` and `30m`: that day starts at 10:20.
+- **Production, after the script** (read-only): its dry run lists about 900 bars of `^VIX` without new ones beside them and
+  seven of the yields at 14:00, and `/api/stocks?symbol=%5EVIX&interval=30m&limit=300` has no bar at 03:00.
+
 ## Days from before a listing
 
 - **Rule:** `services/market-data/tests/pre-listing.test.mts`. DV's 185 days are left out where Yahoo dates the

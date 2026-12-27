@@ -25350,7 +25350,8 @@ on, the old bars end and the new ones begin.
 - [ ] The first trading day after it: the running hour of `^VIX` and `^TNX`.
 - [ ] `^VIX`'s `1h` bars at two times on the 73 days from 2026-07-16 to 2026-10-27, older than the new bars reach: take one
   of the two out, if the owner wants that.
-- [ ] `30m` bars of `^VIX`'s night session: Yahoo keys them 03:00 and 03:30, TradingView 03:15 and 03:45.
+- [x] `30m` bars of `^VIX`'s night session: Yahoo keys them 03:00 and 03:30, TradingView 03:15 and 03:45. Done in the next
+  entry.
 - [ ] If the older bars should be right as well: Yahoo still gives most of `^VIX`'s day hours, one request per bar, two years back.
   A 60m request that ends at half past returns the hour up to there as its last row (18 hours of three recent days equal
   the 30m rows, three of 2025-06-17 TradingView's bars within a cent). It reaches neither the last hour of a day nor
@@ -25394,6 +25395,85 @@ on, the old bars end and the new ones begin.
   2026-10-28 are right, everything older is as it was, and the site serves the 8,111 bars of the 20 series as the lake has them.
   64 of 64 hours of `^VIX` are at TradingView's times. No audit job was lost, and no walk lost its place.
 - **Not seen.** A running session: the work was done on a weekend.
+
+# The half hours of ^VIX's night session (2026-12-26)
+
+## Ask
+The `30m` bars of `^VIX` between 03:15 and 09:30 New York start at other times than on TradingView. Build them on its times and
+bring the stored ones along. Check the other intervals and the Treasury yields.
+
+## Findings
+- **Yahoo's 30m rows of the night are keyed from 03:00,** and the first holds only 03:15 to 03:30. TradingView has 03:15, 03:45 to
+  09:15, where the last one is a quarter of an hour. All 1,111 rows of 60 days equal their own 5m rows, so those can make either.
+- **The yields have it on short days,** on `15m` and `30m`. Yahoo keys 2026-11-27 and 2026-12-24 from 10:30, TradingView counts from
+  08:20 as on every other day. `^VIX`'s `15m`, all `5m` bars and the ten indices that open at 09:30 fit.
+- **Production has `30m` bars of `^VIX` since 2026-07-23 and no shorter ones,** so stored bars cannot make the older nights. It
+  had no bar at the new times, which lets a script tell new from old by the time alone.
+- **Two closing quotes of `^VIX` are stored as bars of 16:15,** hidden as long as the series has no real bar at a quarter past. With
+  the new night bars they show up in the chart.
+
+## Decision on the night bars older than 60 days
+They stay at Yahoo's times. Each holds the right prices from its own time on, unlike the overlapping hours, and nothing is left to
+make the others of.
+
+## Checklist
+- [x] `upstream/stocks.ts`: a listed index's bars count from its opens wherever one lies between two of Yahoo's rows.
+- [x] Tests on Yahoo's real charts; six fail on the code before.
+- [x] `docs/runbooks/2026-12-26-index-bars-at-old-times.sql` with dry run, copy and undo, and its case in the gate test.
+- [x] `scripts/verify-index-bars-at-old-times.mjs`, without whose list the script moves nothing, and its tests.
+- [x] Rehearsal on production's bars and jobs, the real chart before, between and after, the runbook's steps through the app.
+- [x] TradingView by hand, docs, runbook, README, verify notes.
+- [ ] Review and merge by the owner.
+- [ ] After the deploy: the script on production in its two runs, and the reads after it (`docs/runbooks/data-quality.md`, "Index
+  bars at old times").
+- [ ] The first trading day after it: the running half hour of `^VIX` before 09:30.
+- [ ] The alerts service never drops a bar that leaves the lake (`SeriesBarHistory`, services/alerts/src/bar-history.ts), so an
+  alert on a drawn line counts moved bars until a restart. The runbook restarts it. The hourly script did not, but every deploy
+  does.
+- [ ] `CC=F` and `^ATX` have all their bars at other times than TradingView: Yahoo counts from 04:30 and 08:55, TradingView from
+  04:45 and 09:00. `KC=F` and `^TA125.TA` look the same and have not been compared. Hours made of 5m rows would reach back
+  60 days instead of 730.
+
+## Review
+- **Code.** One function decides whether a listed index's bars count from its opens (`findBarOpenClocks`). The source rows and the
+  building of the bars both ask it, and the function that built the hours now takes the interval.
+- **Tests.** The bars are compared with Yahoo's 15m rows, and the ones that do not change with its own 30m and 15m rows. Nine
+  breaks of the rule, each noticed.
+- **The script moves only verified bars.** Its first version took an old bar out as soon as both new ones beside it were stored. A
+  safety review replayed 2026-12-23 without Yahoo's rows from 04:00 to 04:25: both are there then, and the low of 17.15 was lost.
+  The check I had compared the new bars with the same incomplete rows and said GO. Now each old bar has to be found in the rows
+  of its own time. The check writes a list with the values it compared, and the script moves only bars on it that are unchanged.
+- **Seven bars stay that the first version would have moved:** the yields' last ones of a short day, with later prints than Yahoo's
+  5m rows.
+- **Backups.** The script could have overwritten a copy of another repair. Production has none for these nine series. It now
+  copies first, takes out only what it has copied, and leaves a bar whose place is taken.
+- **Going back.** By the old wording it would have taken out the two restored quotes of 16:15 and the yields' hourly bars of #856. The
+  header now has the exact SQL, and the gate test runs it.
+- **`repeatable read` was no answer.** Every write to a venue and interval updates one counter row, so the run failed beside other
+  writers. The last statement compares the bars again in its own snapshot instead.
+- **Rehearsed on production's 9,683 bars and 18 jobs,** with the audit worker running and clients polling: no walk waiting after 7 s,
+  721 bars moved, 7,693 new ones checked with a separate calculation, none wrong. The undo gives back every bar, 22 of 22 audits
+  after it are healthy and write nothing, and the release before puts the old bars back. The runbook's commands ran as they
+  stand there.
+- **At some hours the oldest night is cut in two.** A walk between 00:15 and 07:15 UTC starts inside the first night it reaches,
+  and that night's old bars before the start stay. Seen when the rehearsal ran again on 2026-12-27 at 00:31 UTC: 719 bars moved
+  instead of 721, nothing lost. The runbook said to queue the walk again, which does not help there. It says so now.
+- **Deliberate mistakes.** Ten in the script and eleven in the check, each noticed by a test.
+- **Three 15m series looked wrong at first,** 26 bars on 2026-11-05 and 11-17. They are holes production has today, and the second
+  window of the same walks fills them.
+- **Through the app** with Redis, 328 of the last 1,000 bars of `^VIX` were old ones from its copy right after the script. The
+  runbook's loop took 24 s, and none was left.
+- **Chart (Playwright).** Every bar the legend showed on hovering is a served one, in order, in all nine charts. On the first and
+  last night bar and the first of the day the crosshair reads 08:15, 14:15 and 14:30 UTC, which is 03:15, 09:15 and 09:30.
+- **TradingView, by hand.** 96 of 96 half hours of `^VIX` on four days, 44 before. `^TNX` wherever Yahoo has rows.
+- **A running session** was replayed from Yahoo's rows of 2026-12-23, 316 reads five minutes apart. A live one has not been seen.
+- **An independent review** found nothing that blocks the script, and five gaps in what it says about itself. The last bar of a
+  yield's short day can end a few thousandths off the old one. A half hour without 5m rows can leave its walk waiting for good. The
+  alerts service needs a restart. Going back leaves nights without bars for a while. A run after 2027-01-25 leaves the yields'
+  first short day. All are in the header or the runbook now.
+- **Production** was read only: by key counts, 9,683 bars, 18 jobs, 9 states and four single bars, and once the whole quarantine table
+  (232 kB). The first read of the script and the one of the check were explained there: primary key. The rest was explained on
+  three million rows, in its own form and with the real list: primary key throughout, each statement under 30 ms.
 
 # FLD's history walk stands at one bar (2026-12-25)
 

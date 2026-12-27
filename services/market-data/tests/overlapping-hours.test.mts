@@ -26,6 +26,7 @@ interface YahooChart {
 
 // Captured from query2.finance.yahoo.com/v8/finance/chart on 2026-12-26: a full day and a short one, a
 // window that ends on the day before the last quote, and a morning before the clock change of 2026-11-01.
+// TradingView has the bars of these days at the times the tests ask for (compared by hand).
 const charts = JSON.parse(
   readFileSync(
     new URL('./fixtures/yahoo-overlapping-hours-2026-12-24.json', import.meta.url),
@@ -75,6 +76,24 @@ const newYorkClock = (time: number): string =>
     minute: '2-digit',
   });
 
+/** The New York times of the bars of one day. */
+const clocksOf = (candles: readonly Candle[], day: number): string[] =>
+  candles
+    .filter(({ time }) => time >= day && time < day + DAY)
+    .map(({ time }) => newYorkClock(time));
+
+/** Every clock time from `first` to `last`, `minutes` apart. */
+const clocksFrom = (first: string, last: string, minutes: number): string[] => {
+  const clocks: string[] = [];
+  for (let time = Date.parse(`2026-12-23T${first}Z`); ; time += minutes * MINUTE) {
+    const clock = new Date(time).toISOString().slice(11, 16);
+    if (clock > last) return clocks;
+    clocks.push(clock);
+  }
+};
+
+const rowOf = (candle: Candle): Row => [candle.time, ...pricesOf(candle)];
+
 /** Reads a series through the lake's fetch, with a captured chart as Yahoo's answer. */
 const readSeries = async (
   symbol: string,
@@ -104,16 +123,9 @@ test("^VIX's hours start at 03:15 and 09:30 and hold their own prices only", asy
 
   // The keys TradingView has for TVC:VIX on both days. The night session ends at 09:30, a full day at
   // 16:15 and the short one at 13:15, so its last hour starts at 12:30.
-  const night = ['03:15', '04:15', '05:15', '06:15', '07:15', '08:15', '09:15'];
-  const clocksOf = (day: number): string[] =>
-    candles
-      .filter(({ time }) => time >= day && time < day + DAY)
-      .map(({ time }) => newYorkClock(time));
-  assert.deepEqual(clocksOf(FULL_DAY), [
-    ...night,
-    ...['09:30', '10:30', '11:30', '12:30', '13:30', '14:30', '15:30'],
-  ]);
-  assert.deepEqual(clocksOf(SHORT_DAY), [...night, '09:30', '10:30', '11:30', '12:30']);
+  const night = clocksFrom('03:15', '09:15', 60);
+  assert.deepEqual(clocksOf(candles, FULL_DAY), [...night, ...clocksFrom('09:30', '15:30', 60)]);
+  assert.deepEqual(clocksOf(candles, SHORT_DAY), [...night, ...clocksFrom('09:30', '12:30', 60)]);
 
   // Yahoo's 15m chart is the witness: every hour is its rows up to the next hour.
   const witness = rowsOf('^VIX 15m');
@@ -126,6 +138,38 @@ test("^VIX's hours start at 03:15 and 09:30 and hold their own prices only", asy
   const ten = FULL_DAY + 10 * HOUR;
   const row = rowsOf('^VIX 60m').find(([time]) => time === ten)!;
   assert.deepEqual(row.slice(1), fold(witness, ten - 30 * MINUTE, ten + HOUR));
+  assert.deepEqual(
+    requests.map((url) => url.searchParams.get('interval')),
+    ['5m'],
+  );
+});
+
+test("^VIX's half hours start at 03:15 and 09:30, and that of 09:15 ends with the night session", async () => {
+  const { candles, requests } = await readSeries('^VIX', '30m', '^VIX 5m');
+
+  const night = clocksFrom('03:15', '09:15', 30);
+  assert.deepEqual(clocksOf(candles, FULL_DAY), [...night, ...clocksFrom('09:30', '16:00', 30)]);
+  assert.deepEqual(clocksOf(candles, SHORT_DAY), [...night, ...clocksFrom('09:30', '13:00', 30)]);
+
+  // Two of Yahoo's 15m rows are a bar, and one is that of 09:15.
+  const witness = rowsOf('^VIX 15m');
+  candles.forEach((candle, index) => {
+    const end = Math.min(candle.time + 30 * MINUTE, candles[index + 1]?.time ?? Infinity);
+    assert.deepEqual(pricesOf(candle), fold(witness, candle.time, end), newYorkClock(candle.time));
+  });
+
+  // From 09:30 on these are Yahoo's own 30m rows. Its night rows start at 03:00, before the first price.
+  const isNight = (time: number): boolean => newYorkClock(time) < '09:30';
+  const rows = rowsOf('^VIX 30m');
+  assert.deepEqual(
+    candles.map(rowOf).filter(([time]) => !isNight(time)),
+    rows.filter(([time]) => !isNight(time)),
+  );
+  assert.equal(newYorkClock(rows[0]![0]), '03:00');
+  assert.deepEqual(
+    rows[0]!.slice(1),
+    fold(witness, candles[0]!.time, candles[0]!.time + 15 * MINUTE),
+  );
   assert.deepEqual(
     requests.map((url) => url.searchParams.get('interval')),
     ['5m'],
@@ -180,16 +224,50 @@ test("a yield's hours count from 08:20, also on a day Yahoo starts at 10:30", as
   assert.deepEqual(row.slice(1), fold(rowsOf('^TNX 5m'), second - 50 * MINUTE, second + HOUR));
 });
 
-test("in summer the hours keep New York's clock", async () => {
-  const { candles } = await readSeries('^VIX', '1h', '^VIX 5m in summer', {
-    start: Date.parse('2026-10-30T12:15:00Z'),
-    end: Date.parse('2026-10-30T15:29:59Z'),
-  });
+test("a yield's 15m and 30m bars count from 08:20 too, on both days", async () => {
+  const fiveMinuteRows = rowsOf('^TNX 5m');
+  for (const [interval, minutes] of [
+    ['15m', 15],
+    ['30m', 30],
+  ] as const) {
+    const { candles, requests } = await readSeries('^TNX', interval, '^TNX 5m');
 
-  assert.deepEqual(
-    candles.map(({ time }) => new Date(time).toISOString().slice(11, 16)),
-    ['12:15', '13:15', '13:30', '14:30'],
-  );
+    assert.deepEqual(clocksOf(candles, FULL_DAY), clocksFrom('08:20', '14:50', minutes), interval);
+    assert.deepEqual(clocksOf(candles, SHORT_DAY), clocksFrom('10:20', '13:50', minutes), interval);
+    for (const candle of candles) {
+      const end = candle.time + minutes * MINUTE;
+      const label = `${interval} ${newYorkClock(candle.time)}`;
+      assert.deepEqual(pricesOf(candle), fold(fiveMinuteRows, candle.time, end), label);
+    }
+
+    // On the full day these are Yahoo's own rows. On the short one it starts them at 10:30.
+    const rows = rowsOf(`^TNX ${interval}`);
+    assert.deepEqual(
+      candles.map(rowOf).filter(([time]) => time < SHORT_DAY),
+      rows.filter(([time]) => time < SHORT_DAY),
+      interval,
+    );
+    assert.equal(newYorkClock(rows.find(([time]) => time >= SHORT_DAY)![0]), '10:30', interval);
+    assert.equal(requests[0]!.searchParams.get('interval'), '5m', interval);
+  }
+});
+
+test("in summer the bars keep New York's clock", async () => {
+  for (const [interval, clocks] of [
+    ['30m', ['12:15', '12:45', '13:15', '13:30', '14:00', '14:30', '15:00']],
+    ['1h', ['12:15', '13:15', '13:30', '14:30']],
+  ] as const) {
+    const { candles } = await readSeries('^VIX', interval, '^VIX 5m in summer', {
+      start: Date.parse('2026-10-30T12:15:00Z'),
+      end: Date.parse('2026-10-30T15:29:59Z'),
+    });
+
+    assert.deepEqual(
+      candles.map(({ time }) => new Date(time).toISOString().slice(11, 16)),
+      clocks,
+      interval,
+    );
+  }
 });
 
 test("the quote Yahoo ends a closed window with is not in that day's last hour", async () => {
@@ -203,6 +281,10 @@ test("the quote Yahoo ends a closed window with is not in that day's last hour",
     const { candles } = await readSeries('^VIX', interval, chart, { end: SHORT_DAY - 1 });
     assert.deepEqual(pricesOf(candles.at(-1)!), fold(rowsOf(chart), FULL_DAY, quoteTime), interval);
   }
+  // Nor is it a half hour of its own at 16:15, a minute where the night session has bars.
+  const last = (await readSeries('^VIX', '30m', chart, { end: SHORT_DAY - 1 })).candles.at(-1)!;
+  assert.equal(newYorkClock(last.time), '16:00');
+  assert.deepEqual(pricesOf(last), fold(rowsOf(chart), last.time, quoteTime));
 });
 
 test('past the 60 days Yahoo keeps 5m rows there is no hour, and none is made of its 60m rows', async () => {
@@ -229,6 +311,10 @@ test('where the 60 days start inside an hour, that hour is left out', async () =
 
   assert.equal(coverageStart, edge);
   assert.equal(newYorkClock(candles[0]!.time), '10:30');
+
+  // 05:07 at night: the half hour of 04:45 has lost rows as well.
+  const night = await readSeries('^VIX', '30m', '^VIX 5m', { now: edge - 5 * HOUR + REACH });
+  assert.equal(newYorkClock(night.candles[0]!.time), '05:15');
 });
 
 test('every index with overlapping hours is read from 5m rows, and only those', async () => {
@@ -257,9 +343,27 @@ test('every index with overlapping hours is read from 5m rows, and only those', 
       assert.equal(requests[0]!.searchParams.get('interval'), '60m', `${symbol} ${interval}`);
     }
   }
-  // Below an hour nothing changes.
-  const { requests } = await readSeries('^VIX', '30m', '^VIX 15m', morning);
-  assert.equal(requests[0]!.searchParams.get('interval'), '30m');
+});
+
+test("below an hour only an open between two of Yahoo's rows asks for its 5m ones", async () => {
+  const yields = ['^TNX', '^TYX', '^FVX', '^IRX'];
+  const fromFiveMinutes: Partial<Record<Interval, string[]>> = {
+    '15m': yields,
+    '30m': ['^VIX', ...yields],
+  };
+  const others = ['^VIX1D', '^VIX9D', '^VIX3M', '^VIX6M', '^VVIX', '^VXN', '^VXD', '^OVX', '^GVZ'];
+  for (const interval of ['1m', '5m', '15m', '30m'] as const) {
+    for (const symbol of ['^VIX', ...yields, ...others, '^OMXC25', '^GSPC']) {
+      const { requests } = await readSeries(symbol, interval, '^VIX 5m', {
+        end: FULL_DAY + 12 * HOUR,
+      });
+      assert.equal(
+        requests[0]!.searchParams.get('interval'),
+        fromFiveMinutes[interval]?.includes(symbol) ? '5m' : interval,
+        `${symbol} ${interval}`,
+      );
+    }
+  }
 });
 
 test('backfills and audits take these hours to reach back as far as the 5m rows do', () => {
@@ -271,5 +375,7 @@ test('backfills and audits take these hours to reach back as far as the 5m rows 
       interval,
     );
   }
-  assert.equal(clampStockHistoryStart('^VIX', '1d', 1, NOW), 1);
+  for (const interval of ['1d', '1w', '1M'] as const) {
+    assert.equal(clampStockHistoryStart('^VIX', interval, 1, NOW), 1, interval);
+  }
 });
