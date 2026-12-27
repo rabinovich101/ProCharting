@@ -78,7 +78,13 @@ const find = async (
     },
     fetch: async (start, end) => {
       requests.push([start, end]);
-      return currentDays?.filter(({ time }) => time >= start && time <= end) ?? null;
+      return (
+        currentDays && {
+          days: currentDays.filter(({ time }) => time >= start && time <= end),
+          prices: currentDays,
+          sipCandles: currentDays,
+        }
+      );
     },
     fetchSessions: async (start, end) => {
       calendars.push([start, end]);
@@ -116,8 +122,37 @@ test("Yahoo's bar for a disputed week replaces a SIP one its days have left behi
   for (const wrong of [
     served.map((bar) => scaled(bar, 5)),
     served.map((bar) => ({ ...bar, close: bar.close * 5 })),
+    served.map((bar) => ({ ...bar, high: bar.high * 5 })),
+    served.map((bar) => ({ ...bar, low: bar.low / 5 })),
   ]) {
     assert.deepEqual((await find(stored, wrong, days, days)).found, NOTHING);
+  }
+  // Without Yahoo's bar the lake's days would make it, and one of them is still on the old price.
+  const wednesday = days.map((day, index) => (index === 7 ? scaled(day, 1 / 15) : day));
+  assert.deepEqual((await find([stored[1]!], [], wednesday, days)).found, NOTHING);
+});
+
+test('a bar stays where the market moved back by the factor between it and its days', async () => {
+  // Weeks at 10 beside days at 350: both providers applied a 1:35 that did not happen, and the price
+  // since then runs on from 10. Yahoo need not record it.
+  const before = sessionsFrom('2026-05-04', 4, 10);
+  const since = sessionsFrom('2026-06-01', 2, 10.2);
+  const stored = barsOf(before);
+  const wrong = before.map((day) => scaled(day, 35));
+  const answer = [...wrong, ...since];
+  assert.deepEqual((await find(stored, barsOf(wrong, 'yahoo'), wrong, answer)).found, NOTHING);
+  assert.deepEqual((await find(stored, [], wrong, answer)).found, NOTHING);
+  // Nor does a day without a trade, which repeats the old price, hide the step.
+  const still = { ...since[0]!, open: 350, high: 350, low: 350, close: 350, volume: 0 };
+  assert.deepEqual(
+    (await find(stored, [], wrong, [...wrong, still, ...since.slice(1)])).found,
+    NOTHING,
+  );
+  // After a split that happened the price runs on from the days, also over a fall by half.
+  for (const factor of [35, 17]) {
+    const after = [...wrong, ...since.map((day) => scaled(day, factor))];
+    const { found } = await find(stored, barsOf(wrong, 'yahoo'), wrong, after);
+    assert.equal(found!.replacedTimes.length, stored.length, String(factor));
   }
 });
 

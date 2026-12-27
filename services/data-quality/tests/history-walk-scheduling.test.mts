@@ -135,3 +135,70 @@ test('the history turn claims prioritized walks first, then the ordinary queue, 
     { mode: 'history', prioritizedOnly: false },
   ]);
 });
+
+test('a healthy audit that kept a SIP bar leaves a log line, any other healthy one none', async (context) => {
+  const logged: Record<string, unknown>[] = [];
+  const write = process.stdout.write.bind(process.stdout);
+  context.mock.method(process.stdout, 'write', (chunk: string) => {
+    // The test runner reports over the same stream.
+    if (!String(chunk).includes('"event":"candle_audit"')) return write(chunk);
+    logged.push(JSON.parse(chunk));
+    return true;
+  });
+  const due = ['FLD', 'KO'].map(
+    (symbol): AuditJob => ({
+      venue: 'stocks',
+      symbol,
+      interval: '1d',
+      mode: 'history',
+      cursor: null,
+      attempts: 0,
+      token: symbol,
+    }),
+  );
+  const db = {
+    async query(sql: string, params: unknown[] = []) {
+      const rows = sql.includes('with due as') && params[0] === 'history' ? due.splice(0) : [];
+      const isSaved = sql.includes('update public.data_quality_jobs set cursor');
+      return { rows: isSaved ? [{}] : rows, rowCount: isSaved ? 1 : rows.length };
+    },
+  };
+  const state: WorkerState = {
+    startedAt: Date.now(),
+    lastProgressAt: Date.now(),
+    lastScannerAuditAt: null,
+    completed: 0,
+    failed: 0,
+    stopping: false,
+  };
+  const worker = new QualityWorker(
+    db as never,
+    { ...config, pollMs: 1, quoteAuditEnabled: false },
+    state,
+    {
+      candles: async (_db, { symbol }) => ({
+        ...outcome('healthy', null),
+        checked: 563,
+        missing: 0,
+        changed: 0,
+        remaining: 0,
+        details: symbol === 'FLD' ? { keptSipBars: 1 } : {},
+      }),
+      scanner: async () => ({ checked: 0, queued: 0, issues: [], complete: true }),
+    },
+  );
+  worker.start();
+  try {
+    const deadline = Date.now() + 2_000;
+    while (state.completed < 2) {
+      assert.ok(Date.now() < deadline, 'the two audits did not complete');
+      await delay(2);
+    }
+  } finally {
+    await worker.stop();
+  }
+  assert.deepEqual(
+    logged.map((line) => [line.level, line.series, line.status, line.keptSipBars]),
+    [['info', 'stocks:FLD:1d:history', 'healthy', 1]],
+  );
+});

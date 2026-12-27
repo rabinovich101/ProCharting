@@ -20,7 +20,9 @@ import {
   type Interval,
 } from '../intervals.ts';
 import {
+  BASIS_TOLERANCE,
   findTrustedDailyBasis,
+  isOneFactorApart,
   isSamePriceBasis,
   isSplitFactor,
   isStepOfFactor,
@@ -29,6 +31,12 @@ import {
   selectYahooOnlyDays,
   type TrustedDailyBasis,
 } from './sip-basis.ts';
+import {
+  judgeUntradedDays,
+  readHistoryStart,
+  type HistoryStart,
+  type UntradedDaysVerdict,
+} from './sip-listing.ts';
 
 // Caret prefixes are Yahoo indices and rate series (^GSPC, ^TNX); '=' carries the
 // forex and futures suffixes (EURUSD=X, GC=F, ZN=F). Kept deliberately
@@ -86,6 +94,43 @@ const AGGREGATED_INTERVAL_MS: Partial<Record<Interval, number>> = {
   '8h': INTERVAL_MS['8h'],
   '12h': INTERVAL_MS['12h'],
 };
+
+/**
+ * Indices whose hourly rows overlap in Yahoo's chart, and the New York times their hours count from.
+ *
+ * A 60m row of theirs also holds the last prices before its key: ^VIX's of 10:00 has those from 09:30 to
+ * 11:00, and ^TNX's of 09:20 starts at 09:00 on some days and at 08:30 on others. Their 5m rows are right,
+ * so `1h` to `12h` are made of these, with the hours where TradingView has them (^VIX: the night session
+ * from 03:15, the day from 09:30).
+ *
+ * Yahoo keeps 5m rows for 60 days. The 60m rows are no substitute for older hours: each right bar would be
+ * overwritten by a wide one once it is that old.
+ *
+ * A list, because nothing in a chart tells: ^OEX is on the exchange of ^VVIX, and its hours are right.
+ */
+const OVERLAPPING_HOUR_OPEN_CLOCKS: ReadonlyMap<string, readonly [number, number][]> = new Map([
+  [
+    '^VIX',
+    [
+      [3, 15],
+      [9, 30],
+    ],
+  ],
+  ['^TNX', [[8, 20]]],
+  ['^TYX', [[8, 20]]],
+  ['^FVX', [[8, 20]]],
+  ['^IRX', [[8, 20]]],
+  ['^VIX1D', [[9, 30]]],
+  ['^VIX9D', [[9, 30]]],
+  ['^VIX3M', [[9, 30]]],
+  ['^VIX6M', [[9, 30]]],
+  ['^VVIX', [[9, 30]]],
+  ['^VXN', [[9, 30]]],
+  ['^VXD', [[9, 30]]],
+  ['^OVX', [[9, 30]]],
+  ['^GVZ', [[9, 30]]],
+  ['^OMXC25', [[9, 30]]],
+]);
 
 const NEW_YORK_TIME_ZONE = 'America/New_York';
 const NEW_YORK_DATE_TIME_FORMATTER = new Intl.DateTimeFormat('en-US', {
@@ -905,19 +950,28 @@ export const getStockProviderMode = (
     ? 'alpaca'
     : 'yahoo';
 
+/** The interval of the Yahoo rows a series is built from. It reaches back only as far as they do. */
+const yahooSourceInterval = (
+  symbol: string,
+  interval: Interval,
+  tradingHours: TradingHours,
+): Interval => {
+  if (tradingHours === 'extended') {
+    return YAHOO_EXTENDED_HOURS_SOURCE_INTERVALS[interval] ?? interval;
+  }
+  if (interval !== '1h' && AGGREGATED_INTERVAL_MS[interval] === undefined) return interval;
+  return OVERLAPPING_HOUR_OPEN_CLOCKS.has(symbol) ? '5m' : '1h';
+};
+
 /** Earliest time Yahoo still keeps the bars an interval is read from. */
 export const clampYahooHistoryStart = (
+  symbol: string,
   interval: Interval,
   start: number,
   now: number,
   tradingHours: TradingHours = 'regular',
 ): number => {
-  // Extended hours read Yahoo's half-hour bars for 1h-12h, so they reach back only as far.
-  const sourceInterval =
-    tradingHours === 'extended'
-      ? (YAHOO_EXTENDED_HOURS_SOURCE_INTERVALS[interval] ?? interval)
-      : interval;
-  const maxLookbackMs = YAHOO_MAX_LOOKBACK_MS[sourceInterval];
+  const maxLookbackMs = YAHOO_MAX_LOOKBACK_MS[yahooSourceInterval(symbol, interval, tradingHours)];
   return maxLookbackMs === undefined
     ? start
     : Math.max(start, now - maxLookbackMs + YAHOO_LOOKBACK_SAFETY_MS);
@@ -936,7 +990,7 @@ export const clampStockHistoryStart = (
 ): number =>
   interval !== '1d' && hasAlpacaIntradayAccess(symbol, interval)
     ? Math.max(start, ALPACA_HISTORY_START_MS)
-    : clampYahooHistoryStart(interval, start, now, tradingHours);
+    : clampYahooHistoryStart(symbol, interval, start, now, tradingHours);
 
 export const parseAlpacaPage = (
   payload: unknown,
@@ -1056,6 +1110,29 @@ const aggregateSessionBoundCandles = (
 
   return Array.from(aggregated.values()).sort(
     (left, right) => left.candle.time - right.candle.time,
+  );
+};
+
+/** Builds hours that count from each of a day's opens. An hour the next open cuts off ends there. */
+const aggregateHoursFromOpens = (
+  candles: readonly Candle[],
+  openClocks: readonly [number, number][],
+): Candle[] => {
+  const opensByDate = new Map<string, number[]>();
+  const sessionCandles = candles.map((candle): SessionBoundCandle => {
+    const day = formatNewYorkDate(candle.time);
+    let opens = opensByDate.get(day);
+    if (!opens) {
+      const date = parseCalendarDate(day)!;
+      opens = openClocks.map((clock) => newYorkDateTimeToEpoch(date, clock));
+      opensByDate.set(day, opens);
+    }
+    // A row from before the first open keeps its place: its hour counts back from that open.
+    const openTime = opens.findLast((open) => open <= candle.time) ?? opens[0];
+    return { candle, openTime, closeTime: Infinity };
+  });
+  return aggregateSessionBoundCandles(sessionCandles, INTERVAL_MS['1h']).map(
+    ({ candle }) => candle,
   );
 };
 
@@ -1668,6 +1745,15 @@ const findWindowDailyBasis = async (
 const markUnproven = (candles: readonly SourcedCandle[]): SourcedCandle[] =>
   candles.map((candle) => ({ ...candle, isUnproven: true, isDisputed: true }));
 
+/** Whether prices step by a split's factor on its day, or have not traded since: it is not borne out. */
+const isInventedSplit = ({ time, factor }: YahooSplit, candles: readonly Candle[]): boolean => {
+  const splitDay = utcDayStart(time);
+  const before = candles.filter((candle) => candle.time < splitDay).at(-1);
+  if (!before) return false;
+  const after = candles.find((candle) => candle.time >= splitDay && isTradedSession(candle));
+  return !after || isStepOfFactor(Math.log(after.open / before.close), factor);
+};
+
 /**
  * Whether Yahoo's own prices refute the newest split it records since `startTime`, the one that has
  * moved its older rows: they step by its factor on its day, because the market did not. BFLR's fell
@@ -1692,11 +1778,191 @@ export const hasInventedYahooSplit = async (
     .filter(({ factor }) => isSplitFactor(factor))
     .sort((left, right) => left.time - right.time)
     .at(-1);
-  const splitDay = utcDayStart(split?.time ?? 0);
-  const before = candles.filter((candle) => candle.time < splitDay).at(-1);
-  if (!split || !before) return false;
-  const after = candles.find((candle) => candle.time >= splitDay && isTradedSession(candle));
-  return !after || isStepOfFactor(Math.log(after.open / before.close), split.factor);
+  return split !== undefined && isInventedSplit(split, candles);
+};
+
+/** How far two answers of one provider for a settled day may differ: less than any adjustment moves it. */
+const SAME_ANSWER_TOLERANCE = 0.001;
+
+/** Whether two answers hold the same bar: a day proven in one says nothing about another bar of it. */
+const isSameAnswer = (left: Candle, right: Candle | undefined): boolean =>
+  right !== undefined &&
+  (['open', 'high', 'low', 'close', 'volume'] as const).every(
+    (field) =>
+      Math.abs(left[field] - right[field]) <=
+      SAME_ANSWER_TOLERANCE * Math.max(Math.abs(left[field]), Math.abs(right[field])),
+  );
+
+/** What both providers' days up to now prove about older ones. */
+interface DayProof {
+  /** Those of Yahoo's rows asked about that hold. */
+  heldTimes: ReadonlySet<number>;
+  /** No day before this one is proven, whoever serves it. */
+  provenFrom: number;
+  /** The stock's days up to now, each from a provider trusted there, oldest first. */
+  prices: readonly Candle[];
+  sipCandles: readonly SourcedCandle[];
+  yahoo: StockCandleFetchResult;
+}
+
+/**
+ * Judges the days from `from` on by both providers' days up to now; null without an answer of SIP.
+ *
+ * Yahoo's rows `yahooDays` were read in another request, and they are what gets written. Where this
+ * answer does not hold the same bars, Yahoo is between two states and none of them is proven: it can
+ * serve a window on another price than the days up to now.
+ *
+ * Both providers can apply a split that did not happen, and then agree on wrong prices. So no day before
+ * a split Yahoo records is proven while the market has not borne it out (`isInventedSplit`).
+ */
+const proveDays = async (
+  symbol: string,
+  from: number,
+  yahooDays: readonly Candle[],
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<DayProof | null> => {
+  const now = Date.now();
+  const start = Math.max(
+    utcDayStart(from) - SIP_BASIS_LEAD_MS,
+    ALPACA_DAILY_CANONICAL_HISTORY_START_MS,
+  );
+  const [sip, yahoo] = await Promise.all([
+    fetchAlpacaCandles(symbol, '1d', start, now, 10_000, timeoutMs, signal),
+    fetchYahooCandles(symbol, '1d', start, now, timeoutMs, signal),
+  ]);
+  if (!sip) return null;
+  const { sipFrom, yahooFrom } = findTrustedDailyBasis(sip.candles, yahoo.candles);
+  const trustedSip = sip.candles.filter(({ time }) => time >= sipFrom);
+  const prices = [
+    ...new Map(
+      [...sip.candles, ...yahoo.candles, ...trustedSip].map((day) => [day.time, day]),
+    ).values(),
+  ].sort((left, right) => left.time - right.time);
+  const provenFrom = Math.max(
+    0,
+    ...(yahoo.splits ?? [])
+      .filter((split) => Math.abs(split.factor) > BASIS_TOLERANCE && isInventedSplit(split, prices))
+      .map(({ time }) => utcDayStart(time)),
+  );
+  const yahooByTime = new Map(yahoo.candles.map((day) => [day.time, day]));
+  const isAgreed = yahooDays.every((day) => isSameAnswer(day, yahooByTime.get(day.time)));
+  const held = isAgreed ? selectYahooOnlyDays(sip.candles, yahoo.candles, yahooFrom) : [];
+  return {
+    heldTimes: new Set(
+      held.map(({ time }) => time).filter((time) => time >= Math.max(yahooFrom, provenFrom)),
+    ),
+    provenFrom,
+    prices,
+    sipCandles: sip.candles,
+    yahoo,
+  };
+};
+
+/** Days that weeks and months can follow, and the stock's days from them up to now. */
+export interface ProvenDays {
+  days: SourcedCandle[];
+  prices: readonly Candle[];
+  /** SIP's separate answer through today, before merging it with Yahoo's prices. */
+  sipCandles: readonly SourcedCandle[];
+}
+
+/**
+ * The proven ones of the days `days` the providers served from `from` on; null without an answer of
+ * SIP. Yahoo's among them (`yahooTimes`) hold by themselves, or where SIP serves the day as well and the
+ * closes agree.
+ */
+export const selectProvenDays = async (
+  symbol: string,
+  from: number,
+  days: readonly SourcedCandle[],
+  yahooTimes: ReadonlySet<number>,
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<ProvenDays | null> => {
+  const yahooDays = days.filter(({ time }) => yahooTimes.has(time));
+  const proof = await proveDays(symbol, from, yahooDays, timeoutMs, signal);
+  if (!proof) return null;
+  const sipCloses = new Map(proof.sipCandles.map(({ time, close }) => [time, close]));
+  const currentRows = new Map(proof.yahoo.candles.map((day) => [day.time, day]));
+  const isHeld = (day: Candle): boolean =>
+    proof.heldTimes.has(day.time) ||
+    (isSameAnswer(day, currentRows.get(day.time)) &&
+      isSamePriceBasis(sipCloses.get(day.time) ?? 0, day.close));
+  return {
+    days: days.filter(
+      (day) => day.time >= proof.provenFrom && (!yahooTimes.has(day.time) || isHeld(day)),
+    ),
+    prices: proof.prices,
+    sipCandles: proof.sipCandles,
+  };
+};
+
+/** A stored SIP day SIP does not serve any more, and Yahoo's row for it. */
+export interface UnservedSipDay {
+  stored: Candle;
+  yahoo: Candle;
+}
+
+/**
+ * The days among `days` (their times) that a split left on its old price; null without an answer of SIP.
+ *
+ * SIP serves a ticker from the day its company took it. LAB's starts on 2022-04-06, so its 428 stored
+ * SIP days from before stayed at a 35th of their price after the 1:35 of 2026-11-30. Yahoo's row is the
+ * only one left, and either of the two can be the wrong one. Yahoo's is right where all of this holds:
+ *
+ * - The days up to now hold the very row that would be written (`proveDays`).
+ * - Yahoo's prices agree with SIP's up to today, and run on from there to the day
+ *   (`selectYahooOnlyDays`).
+ * - The stored open and close are off by the splits Yahoo records since the day, in their direction:
+ *   by the newest one, or the newest ones together.
+ * - The market bears out every split since the day, on the prices of either provider: LAB's Yahoo rows
+ *   end twelve days before its split.
+ * - The days are one factor apart, and four of five of `days` are such days. Another company's prices
+ *   under the same ticker drift, and meet a split's factor by chance only.
+ */
+export const findSplitLeftDays = async (
+  symbol: string,
+  days: readonly UnservedSipDay[],
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<ReadonlySet<number> | null> => {
+  const proof = await proveDays(
+    symbol,
+    Math.min(...days.map(({ stored }) => stored.time)),
+    days.map(({ yahoo }) => yahoo),
+    timeoutMs,
+    signal,
+  );
+  if (!proof) return null;
+  const { heldTimes, yahoo } = proof;
+  const leftDays = new Set<number>();
+  let factor = 0;
+  for (const split of [...(yahoo.splits ?? [])].sort((left, right) => right.time - left.time)) {
+    factor += split.factor;
+    if (!isSplitFactor(factor)) continue;
+    const ratio = Math.exp(factor);
+    const onFactor = days.filter(
+      ({ stored, yahoo: day }) =>
+        stored.time < utcDayStart(split.time) &&
+        heldTimes.has(stored.time) &&
+        isSamePriceBasis(stored.open / ratio, day.open) &&
+        isSamePriceBasis(stored.close / ratio, day.close),
+    );
+    const isOneFactor =
+      onFactor.length > 0 &&
+      isOneFactorApart(
+        onFactor.map(({ stored: { time, open, close }, yahoo: day }) => ({
+          time,
+          open,
+          close,
+          yahooClose: day.close,
+          offset: Math.log(close / day.close),
+        })),
+      );
+    if (isOneFactor) for (const { stored } of onFactor) leftDays.add(stored.time);
+  }
+  return leftDays.size * 5 >= days.length * 4 ? leftDays : new Set();
 };
 
 /** SIP's daily rows without the refused ones, and with those neither provider proves marked. */
@@ -1848,7 +2114,99 @@ const findContestedSipDays = async (
   return days;
 };
 
-/** SIP's candles for a range, with the intraday bars of contested sessions set apart. */
+/** How daily histories begin, by symbol: a charted stock asks on every poll. */
+const historyStartCache = new Map<string, { expiresAt: number; start: HistoryStart }>();
+
+/**
+ * Reads how a stock's daily history begins (sip-listing.ts). Yahoo is asked for all it has, because an
+ * older session of any time speaks for the days. It gets half the caller's time, as in
+ * `findContestedSipDays`.
+ */
+const fetchHistoryStart = async (
+  symbol: string,
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<HistoryStart> => {
+  const now = Date.now();
+  const yahooDeadline = AbortSignal.timeout(Math.ceil(timeoutMs / 2));
+  const yahooSignal = signal ? AbortSignal.any([signal, yahooDeadline]) : yahooDeadline;
+  const [sip, yahoo] = await Promise.all([
+    fetchAlpacaCandles(
+      symbol,
+      '1d',
+      ALPACA_DAILY_CANONICAL_HISTORY_START_MS,
+      now,
+      10_000,
+      timeoutMs,
+      signal,
+    ),
+    fetchYahooCandles(symbol, '1d', 0, now, timeoutMs, yahooSignal).catch(() => null),
+  ]);
+  signal?.throwIfAborted();
+  return readHistoryStart(sip?.candles ?? [], yahoo);
+};
+
+/**
+ * The verdict on the untraded days SIP's rows begin with. A kept history that does not match the rows is
+ * read again at once, and one that does not match is not kept, so the next request asks anew.
+ */
+const judgeUntradedStart = async (
+  symbol: string,
+  rows: readonly Candle[],
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<UntradedDaysVerdict> => {
+  const cached = historyStartCache.get(symbol);
+  if (cached && cached.expiresAt > Date.now()) {
+    const verdict = judgeUntradedDays(rows, cached.start);
+    if (verdict.kind !== 'wait' || !verdict.isMismatch) return verdict;
+  }
+  historyStartCache.delete(symbol);
+  const start = await fetchHistoryStart(symbol, timeoutMs, signal);
+  const verdict = judgeUntradedDays(rows, start);
+  if (verdict.kind === 'wait' && verdict.isMismatch) return verdict;
+  const oldest = historyStartCache.keys().next();
+  if (historyStartCache.size >= SIP_BASIS_CACHE_LIMIT && !oldest.done) {
+    historyStartCache.delete(oldest.value);
+  }
+  const cacheMs = start.yahoo ? SIP_BASIS_CACHE_MS : UNREAD_DAYS_CACHE_MS;
+  historyStartCache.set(symbol, { expiresAt: Date.now() + cacheMs, start });
+  return verdict;
+};
+
+/**
+ * SIP's daily rows without the days from before the stock's listing. Days that cannot be judged now are
+ * left out as well, and the result is degraded so that it is asked again: nothing takes a stored row out
+ * later. Days Yahoo says nothing about are marked for the writers. A session with a trade always stays.
+ */
+const omitUntradedStart = async (
+  symbol: string,
+  sip: AlpacaCandleFetchResult,
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<AlpacaCandleFetchResult> => {
+  const oldest = sip.candles[0];
+  if (!oldest || isTradedSession(oldest)) return sip;
+  const verdict = await judgeUntradedStart(symbol, sip.candles, timeoutMs, signal);
+  if (verdict.kind === 'keep') return sip;
+  const firstTrade = sip.candles.find(isTradedSession)?.time ?? Infinity;
+  const until = verdict.kind === 'wait' ? verdict.until : firstTrade;
+  const isWithheld = (candle: Candle): boolean => candle.time < until && !isTradedSession(candle);
+  if (verdict.kind === 'ask-lake') {
+    const { listing } = verdict;
+    const candles = sip.candles.map((candle) =>
+      isWithheld(candle) ? { ...candle, listing } : candle,
+    );
+    return { ...sip, candles };
+  }
+  const candles = sip.candles.filter((candle) => !isWithheld(candle));
+  return { ...sip, candles, degraded: sip.degraded || verdict.kind === 'wait' };
+};
+
+/**
+ * SIP's candles for a range, with the intraday bars of contested sessions set apart and without the days
+ * from before a listing.
+ */
 const fetchSipCandles = async (
   symbol: string,
   interval: Interval,
@@ -1878,6 +2236,7 @@ const fetchSipCandles = async (
     ),
     isDayJudged ? findContestedSipDays(symbol, timeoutMs, signal) : null,
   ]);
+  if (sip && interval === '1d') return omitUntradedStart(symbol, sip, timeoutMs, signal);
   if (!sip || !contestedDays || contestedDays.sipDays.size === 0) return sip;
   const sessions = new Map<string, ContestedSession>();
   const candles = sip.candles.filter((candle) => {
@@ -2352,6 +2711,8 @@ export const rebuildSettledPeriodCandles = (
       (disputedPeriods.has(period) &&
         !offBasisPeriods.has(period) &&
         sharesPriceBasis(days[days.length - 1].close, candle.close)) ||
+      // Days that may be from before the listing: its open is not known.
+      days.some((day) => day.listing !== undefined) ||
       days.some((day) => day.sourceProvider !== 'alpaca_sip' && !isRefused(day))
     ) {
       return candle;
@@ -2827,6 +3188,109 @@ const rebuildRejectedFormingPeriod = async (
   }
 };
 
+/** Yahoo's listed daily bars carry the day's volume in whole hundreds, its quote row carries it exactly. */
+const isSameDayVolume = (dayVolume: number, quoteVolume: number): boolean =>
+  dayVolume === quoteVolume || dayVolume === Math.round(quoteVolume / 100) * 100;
+
+/** How long a week without a proven repeat is not asked about again. */
+const REPEATED_QUOTE_RECHECK_MS = 10 * 60 * 1000;
+const REPEATED_QUOTE_CACHE_LIMIT = 1_024;
+const repeatedQuoteCache = new Map<string, { expiresAt: number; isRepeated: boolean }>();
+
+/**
+ * Takes the volume off a weekly answer's quote row when Yahoo's week row already holds it.
+ *
+ * During a session the week row ends the day before and the quote row is today, so
+ * `canonicalizePeriodCandles` adds the two (APP on 2026-08-25). Once Yahoo has put the day into the week
+ * row it still sends the quote row, and the day counted twice: SPY's week of 2026-12-21 came to
+ * 182,791,141 shares, while the week row alone was 154,793,600, the sum of its four days.
+ *
+ * Only Yahoo's own days tell the two apart. The volume goes when the week row is exactly the sum of the
+ * days up to and including the quote's, none of them is missing, and the quote has that day's volume.
+ * Without that proof (a day missing or without volume, another volume in the quote, a failed request) the
+ * row stays as it is. A holiday before the quote's day looks like a missing day, so such a week stays too.
+ * Prices are never read or changed: a row that makes the period impossible still gets it rebuilt.
+ *
+ * An open session is not asked about, so a running week costs no request. A proof holds as long as Yahoo
+ * sends the same two volumes at the same quote time. The lake keeps the larger volume of a forming week, so
+ * one later poll without its daily answer would otherwise store the doubled one again.
+ */
+const omitRepeatedQuoteVolume = async (
+  symbol: string,
+  candles: readonly Candle[],
+  payload: unknown,
+  timeZone: string,
+  now: number,
+  budgetMs: number,
+  signal?: AbortSignal,
+  validationOptions: ValidateCandleOptions = {},
+): Promise<Candle[]> => {
+  const unchanged = [...candles];
+  const session = readRegularSessionWindow(payload);
+  if (!session || (now >= session.start && now < session.end)) return unchanged;
+  const quote = candles.find(({ time }) => time === readRegularMarketTime(payload));
+  if (!quote) return unchanged;
+  const dayOf = (time: number): number => exchangeDayStart(time, timeZone);
+  const weekOf = (time: number): number => canonicalPeriodOpen(dayOf(time), '1w');
+  const week = weekOf(quote.time);
+  const settled = candles.filter((candle) => candle !== quote && weekOf(candle.time) === week);
+  // On the quote's own day the merge keeps one row, and a smaller week cannot hold the quote.
+  if (
+    settled.length !== 1 ||
+    dayOf(settled[0].time) === dayOf(quote.time) ||
+    quote.volume <= 0 ||
+    settled[0].volume < Math.floor(quote.volume / 100) * 100
+  ) {
+    return unchanged;
+  }
+  const withoutRepeat = (isRepeated: boolean): Candle[] =>
+    isRepeated
+      ? candles.map((candle) => (candle === quote ? { ...quote, volume: 0 } : candle))
+      : unchanged;
+  const cacheKey = [symbol, week, settled[0].volume, quote.time, quote.volume].join(':');
+  const cached = repeatedQuoteCache.get(cacheKey);
+  if (cached && cached.expiresAt > now) return withoutRepeat(cached.isRepeated);
+  if (budgetMs <= 0) return unchanged;
+  const timeoutMs = Math.min(budgetMs, FORMING_CANDLE_RECOVERY_TIMEOUT_MS);
+  const deadline = AbortSignal.timeout(timeoutMs);
+  try {
+    const daily = await fetchYahooCandles(
+      symbol,
+      '1d',
+      week - INTERVAL_MS['1w'],
+      now,
+      timeoutMs,
+      signal ? AbortSignal.any([signal, deadline]) : deadline,
+      validationOptions,
+    );
+    if (daily.degraded) return unchanged;
+    const days = daily.candles.filter((candle) => weekOf(candle.time) === week);
+    const lastDay = days.at(-1);
+    // One traded day for each date from Monday to the quote's. Without all of them the sum proves nothing: a
+    // missing Wednesday of Thursday's volume makes a week that ends on Wednesday look like one with Thursday.
+    const hasEveryDay =
+      days.length === (dayOf(quote.time) - week) / DAY_MS + 1 &&
+      days.every((day, index) => dayOf(day.time) === week + index * DAY_MS && day.volume > 0);
+    const isRepeated =
+      hasEveryDay &&
+      lastDay !== undefined &&
+      isSameDayVolume(lastDay.volume, quote.volume) &&
+      days.reduce((sum, day) => sum + day.volume, 0) === settled[0].volume;
+    const oldest = repeatedQuoteCache.keys().next();
+    if (repeatedQuoteCache.size >= REPEATED_QUOTE_CACHE_LIMIT && !oldest.done) {
+      repeatedQuoteCache.delete(oldest.value);
+    }
+    repeatedQuoteCache.set(cacheKey, {
+      expiresAt: isRepeated ? Infinity : now + REPEATED_QUOTE_RECHECK_MS,
+      isRepeated,
+    });
+    return withoutRepeat(isRepeated);
+  } catch {
+    signal?.throwIfAborted();
+    return unchanged;
+  }
+};
+
 /**
  * The listing week of a stock whose first trade falls in a year-start partial week, when a 1wk
  * request from `period1` (epoch ms) gets Yahoo's Jan 1 grid for it.
@@ -3055,8 +3519,8 @@ const fetchYahooCandles = async (
   }
   signal?.throwIfAborted();
   const startedAt = performance.now();
-  const yahooInterval =
-    DIRECT_YAHOO_INTERVALS[interval] ?? (AGGREGATED_INTERVAL_MS[interval] ? '60m' : null);
+  const sourceInterval = yahooSourceInterval(symbol, interval, tradingHours);
+  const yahooInterval = DIRECT_YAHOO_INTERVALS[sourceInterval];
   if (!yahooInterval) {
     throw new Error(`Unsupported stock interval: ${interval}.`);
   }
@@ -3067,7 +3531,7 @@ const fetchYahooCandles = async (
       ? INTERVAL_MS[interval] + INTERVAL_MS['1h']
       : INTERVAL_MS[interval];
   const sourceEnd = Math.min(endTime + completionLookaheadMs, now);
-  const start = clampYahooStart(interval, startTime, sourceEnd, now);
+  const start = clampYahooStart(sourceInterval, startTime, sourceEnd, now);
   // The whole window predates Yahoo's retention for this interval — nothing
   // to serve, and asking anyway earns a 422. Callers treat [] as "exhausted".
   if (start >= sourceEnd) {
@@ -3125,7 +3589,6 @@ const fetchYahooCandles = async (
           validationOptions,
         )
       : null;
-  const sourceInterval = AGGREGATED_INTERVAL_MS[interval] === undefined ? interval : '1h';
   const candles = [
     ...(listingDaily?.candles ?? []).map(({ time, open, high, low, close, volume }) => ({
       time,
@@ -3158,6 +3621,14 @@ const fetchYahooCandles = async (
     ...(listing && listingDaily ? [listing.week / 1000] : []),
   ];
   const exchangeTimeZone = resolveExchangeTimeZone(firstResult?.meta?.exchangeTimezoneName);
+  // What a forming period's extra request may take: the settled-period SIP rebuild keeps its minimum.
+  const rebuildBudgetMs = (): number =>
+    Math.floor(
+      timeoutMs -
+        (performance.now() - startedAt) -
+        SETTLED_PERIOD_REBUILD_MARGIN_MS -
+        SETTLED_PERIOD_REBUILD_MIN_MS,
+    );
   const periodRecovery =
     interval === '1w' || interval === '1M'
       ? await recoverFormingPeriodCandles(
@@ -3170,17 +3641,26 @@ const fetchYahooCandles = async (
           endTime,
           timeoutMs,
           now,
-          // The settled-period SIP rebuild below keeps its minimum.
-          Math.floor(
-            timeoutMs -
-              (performance.now() - startedAt) -
-              SETTLED_PERIOD_REBUILD_MARGIN_MS -
-              SETTLED_PERIOD_REBUILD_MIN_MS,
-          ),
+          rebuildBudgetMs(),
           signal,
           validationOptions,
         )
       : null;
+  const periodCandles =
+    periodRecovery?.candles ??
+    (interval === '1w' && periodRecovery === null
+      ? await omitRepeatedQuoteVolume(
+          symbol,
+          candles,
+          payload,
+          exchangeTimeZone,
+          now,
+          rebuildBudgetMs(),
+          signal,
+          validationOptions,
+        )
+      : candles);
+  const hourOpenClocks = interval === '1h' ? OVERLAPPING_HOUR_OPEN_CLOCKS.get(symbol) : undefined;
   // 1w/1M cannot use the fixed-width aggregator (a week is not floor(t/7d) and
   // a month is not a fixed width), and passing them through untouched is what
   // let Yahoo's live `regularMarketTime` row become a new primary key on every
@@ -3189,14 +3669,16 @@ const fetchYahooCandles = async (
     ? aggregateCandles(candles, aggregationIntervalMs)
     : interval === '1w' || interval === '1M'
       ? canonicalizePeriodCandles(
-          periodRecovery?.candles ?? candles,
+          periodCandles,
           interval,
           timestamps
             .filter((time): time is number => typeof time === 'number')
             .map((time) => time * 1000),
           exchangeTimeZone,
         )
-      : candles;
+      : hourOpenClocks
+        ? aggregateHoursFromOpens(candles, hourOpenClocks)
+        : candles;
   // Yahoo can return a null or impossible running-session row. Recover from its
   // minute candles before downstream validation can leave yesterday as the tail.
   const dailyRecovery =
@@ -3607,7 +4089,8 @@ export const fetchStockCandlesWithProvider = async (
   }
   return {
     ...yahooResult,
-    degraded: yahooResult.degraded || alpacaError !== undefined,
+    degraded:
+      yahooResult.degraded || (emptyAlpacaResult?.degraded ?? false) || alpacaError !== undefined,
   };
 };
 
@@ -3639,6 +4122,7 @@ export const fetchStockCandles = async (
       isUnproven: _isUnproven,
       isDisputed: _isDisputed,
       yahooClose: _yahooClose,
+      listing: _listing,
       ...candle
     }) => candle,
   );
