@@ -3191,6 +3191,109 @@ const rebuildRejectedFormingPeriod = async (
   }
 };
 
+/** Yahoo's listed daily bars carry the day's volume in whole hundreds, its quote row carries it exactly. */
+const isSameDayVolume = (dayVolume: number, quoteVolume: number): boolean =>
+  dayVolume === quoteVolume || dayVolume === Math.round(quoteVolume / 100) * 100;
+
+/** How long a week without a proven repeat is not asked about again. */
+const REPEATED_QUOTE_RECHECK_MS = 10 * 60 * 1000;
+const REPEATED_QUOTE_CACHE_LIMIT = 1_024;
+const repeatedQuoteCache = new Map<string, { expiresAt: number; isRepeated: boolean }>();
+
+/**
+ * Takes the volume off a weekly answer's quote row when Yahoo's week row already holds it.
+ *
+ * During a session the week row ends the day before and the quote row is today, so
+ * `canonicalizePeriodCandles` adds the two (APP on 2026-08-25). Once Yahoo has put the day into the week
+ * row it still sends the quote row, and the day counted twice: SPY's week of 2026-12-21 came to
+ * 182,791,141 shares, while the week row alone was 154,793,600, the sum of its four days.
+ *
+ * Only Yahoo's own days tell the two apart. The volume goes when the week row is exactly the sum of the
+ * days up to and including the quote's, none of them is missing, and the quote has that day's volume.
+ * Without that proof (a day missing or without volume, another volume in the quote, a failed request) the
+ * row stays as it is. A holiday before the quote's day looks like a missing day, so such a week stays too.
+ * Prices are never read or changed: a row that makes the period impossible still gets it rebuilt.
+ *
+ * An open session is not asked about, so a running week costs no request. A proof holds as long as Yahoo
+ * sends the same two volumes at the same quote time. The lake keeps the larger volume of a forming week, so
+ * one later poll without its daily answer would otherwise store the doubled one again.
+ */
+const omitRepeatedQuoteVolume = async (
+  symbol: string,
+  candles: readonly Candle[],
+  payload: unknown,
+  timeZone: string,
+  now: number,
+  budgetMs: number,
+  signal?: AbortSignal,
+  validationOptions: ValidateCandleOptions = {},
+): Promise<Candle[]> => {
+  const unchanged = [...candles];
+  const session = readRegularSessionWindow(payload);
+  if (!session || (now >= session.start && now < session.end)) return unchanged;
+  const quote = candles.find(({ time }) => time === readRegularMarketTime(payload));
+  if (!quote) return unchanged;
+  const dayOf = (time: number): number => exchangeDayStart(time, timeZone);
+  const weekOf = (time: number): number => canonicalPeriodOpen(dayOf(time), '1w');
+  const week = weekOf(quote.time);
+  const settled = candles.filter((candle) => candle !== quote && weekOf(candle.time) === week);
+  // On the quote's own day the merge keeps one row, and a smaller week cannot hold the quote.
+  if (
+    settled.length !== 1 ||
+    dayOf(settled[0].time) === dayOf(quote.time) ||
+    quote.volume <= 0 ||
+    settled[0].volume < Math.floor(quote.volume / 100) * 100
+  ) {
+    return unchanged;
+  }
+  const withoutRepeat = (isRepeated: boolean): Candle[] =>
+    isRepeated
+      ? candles.map((candle) => (candle === quote ? { ...quote, volume: 0 } : candle))
+      : unchanged;
+  const cacheKey = [symbol, week, settled[0].volume, quote.time, quote.volume].join(':');
+  const cached = repeatedQuoteCache.get(cacheKey);
+  if (cached && cached.expiresAt > now) return withoutRepeat(cached.isRepeated);
+  if (budgetMs <= 0) return unchanged;
+  const timeoutMs = Math.min(budgetMs, FORMING_CANDLE_RECOVERY_TIMEOUT_MS);
+  const deadline = AbortSignal.timeout(timeoutMs);
+  try {
+    const daily = await fetchYahooCandles(
+      symbol,
+      '1d',
+      week - INTERVAL_MS['1w'],
+      now,
+      timeoutMs,
+      signal ? AbortSignal.any([signal, deadline]) : deadline,
+      validationOptions,
+    );
+    if (daily.degraded) return unchanged;
+    const days = daily.candles.filter((candle) => weekOf(candle.time) === week);
+    const lastDay = days.at(-1);
+    // One traded day for each date from Monday to the quote's. Without all of them the sum proves nothing: a
+    // missing Wednesday of Thursday's volume makes a week that ends on Wednesday look like one with Thursday.
+    const hasEveryDay =
+      days.length === (dayOf(quote.time) - week) / DAY_MS + 1 &&
+      days.every((day, index) => dayOf(day.time) === week + index * DAY_MS && day.volume > 0);
+    const isRepeated =
+      hasEveryDay &&
+      lastDay !== undefined &&
+      isSameDayVolume(lastDay.volume, quote.volume) &&
+      days.reduce((sum, day) => sum + day.volume, 0) === settled[0].volume;
+    const oldest = repeatedQuoteCache.keys().next();
+    if (repeatedQuoteCache.size >= REPEATED_QUOTE_CACHE_LIMIT && !oldest.done) {
+      repeatedQuoteCache.delete(oldest.value);
+    }
+    repeatedQuoteCache.set(cacheKey, {
+      expiresAt: isRepeated ? Infinity : now + REPEATED_QUOTE_RECHECK_MS,
+      isRepeated,
+    });
+    return withoutRepeat(isRepeated);
+  } catch {
+    signal?.throwIfAborted();
+    return unchanged;
+  }
+};
+
 /**
  * The listing week of a stock whose first trade falls in a year-start partial week, when a 1wk
  * request from `period1` (epoch ms) gets Yahoo's Jan 1 grid for it.
@@ -3521,6 +3624,14 @@ const fetchYahooCandles = async (
     ...(listing && listingDaily ? [listing.week / 1000] : []),
   ];
   const exchangeTimeZone = resolveExchangeTimeZone(firstResult?.meta?.exchangeTimezoneName);
+  // What a forming period's extra request may take: the settled-period SIP rebuild keeps its minimum.
+  const rebuildBudgetMs = (): number =>
+    Math.floor(
+      timeoutMs -
+        (performance.now() - startedAt) -
+        SETTLED_PERIOD_REBUILD_MARGIN_MS -
+        SETTLED_PERIOD_REBUILD_MIN_MS,
+    );
   const periodRecovery =
     interval === '1w' || interval === '1M'
       ? await recoverFormingPeriodCandles(
@@ -3533,17 +3644,25 @@ const fetchYahooCandles = async (
           endTime,
           timeoutMs,
           now,
-          // The settled-period SIP rebuild below keeps its minimum.
-          Math.floor(
-            timeoutMs -
-              (performance.now() - startedAt) -
-              SETTLED_PERIOD_REBUILD_MARGIN_MS -
-              SETTLED_PERIOD_REBUILD_MIN_MS,
-          ),
+          rebuildBudgetMs(),
           signal,
           validationOptions,
         )
       : null;
+  const periodCandles =
+    periodRecovery?.candles ??
+    (interval === '1w' && periodRecovery === null
+      ? await omitRepeatedQuoteVolume(
+          symbol,
+          candles,
+          payload,
+          exchangeTimeZone,
+          now,
+          rebuildBudgetMs(),
+          signal,
+          validationOptions,
+        )
+      : candles);
   const barOpenClocks = findBarOpenClocks(symbol, interval);
   // 1w/1M cannot use the fixed-width aggregator (a week is not floor(t/7d) and
   // a month is not a fixed width), and passing them through untouched is what
@@ -3553,7 +3672,7 @@ const fetchYahooCandles = async (
     ? aggregateCandles(candles, aggregationIntervalMs)
     : interval === '1w' || interval === '1M'
       ? canonicalizePeriodCandles(
-          periodRecovery?.candles ?? candles,
+          periodCandles,
           interval,
           timestamps
             .filter((time): time is number => typeof time === 'number')

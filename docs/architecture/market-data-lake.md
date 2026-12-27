@@ -983,6 +983,20 @@ a session held by half the venue becomes one the data-quality census expects of 
   per period, earliest provider timestamp kept so settled history is never re-keyed. Periods
   anchor to Monday or the 1st, never `floor(time / INTERVAL_MS)`. `getLakeCandles` re-applies it
   on read because `POST /ingest` accepts arbitrary timestamps.
+- **A quote already in the week** (`omitRepeatedQuoteVolume`, `1w` only). During a session Yahoo's week row ends
+  the day before and the quote row is today, so their volumes add up. After it Yahoo puts the day into the week
+  row and still sends the quote: SPY's week of 2026-12-21 came to 182.8M shares instead of 154.8M. Outside the
+  regular session the lake asks for Yahoo's `1d` rows (one request, at most 2.5 s) and leaves the quote's volume
+  out only when Yahoo's days have one traded row for every date from Monday to the quote's, the week row is exactly
+  their sum, and the quote has the last one's volume (Yahoo rounds a listed day to hundreds). With a day missing the
+  sum proves nothing: four days of 100 shares without Wednesday are 300, as many as a week that ends on Wednesday.
+  Anything else is added as before: a day missing or without volume, a holiday before the quote's day (it looks like
+  a missing day), a thin stock's quote with another volume, a failed request. It reads and changes no price, so a quote
+  that makes a period impossible still gets it rebuilt. A proof is remembered while Yahoo sends the same two
+  volumes at the same quote time, anything else is asked again after ten minutes, and a failed request at the next
+  poll. A stored forming week keeps the larger volume, so one answer without a proof leaves the doubled volume
+  there until the week settles. `1M` is not covered: no monthly answer with a proven repeat was
+  captured.
 - **Request start** (`yahooPeriod1`): a `1wk` request's `period1` is the UTC Monday at or before
   the start, never before 1970-01-05. If `period1`'s UTC date falls from Jan 1 up to that year's
   first Monday (`period1=0` included), Yahoo keys every row on Jan 1's weekday, and each row
