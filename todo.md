@@ -25573,3 +25573,56 @@ out of the lake without hiding real history, no ticker-specific code, and a reve
   series all the time: the days stay out, and the undo gives every row back.
 - **#854 has to be deployed before the script runs:** `repair-quarantined` would store the moved days again.
 - **Not proven.** Alpaca's own answer about DV was never recorded; the fixture is made from the stored rows.
+
+# A week's last day counted twice in its volume (2026-12-26)
+
+## Ask
+SPY's and AAPL's weekly volume held the last session twice. Follow it through storage and the chart with the saved Yahoo
+answers. Fix proven duplicates only, without price filters or guesses. Live updates, micro-priced trades, split
+protection (NXTC) and weeks without their last day stay as they are.
+
+## Findings
+- **It reaches the chart.** With the saved answers, main stores and shows 182.79M for SPY and 121.92M for AAPL. Yahoo's own
+  week rows say 154.79M and 108.99M, the sums of their days.
+- **Cause.** After the session Yahoo's week row holds the last day, and the quote row carries it again.
+  `canonicalizePeriodCandles` adds the two, which is right only while the session is open (APP on 2026-08-25).
+- **Yahoo's days tell the cases apart.** In all 8 listed stocks saved, the week row is the sum of the days with the last one
+  in, and the quote has that day's volume. In 23 thin stocks the quote has another volume than the day. In 20 the day has no
+  volume or is not listed. Neither proves a repeat.
+
+## Checklist
+- [x] Existing work: none. #855 and #856 edit the same file. #856 added a line right where this does; both sides stayed.
+- [x] `upstream/stocks.ts` (`omitRepeatedQuoteVolume`): the quote's volume is left out of a week that is proven to hold it.
+- [x] Tests on the saved answers, with the cases that must not change. 16 breaks of the code, each noticed.
+- [x] Storage and the chart, main and the fix side by side.
+- [x] market-data-lake.md, the runbook, the feature map, the index.
+- [x] Review, 2026-12-26: a missing day passed as a proof. Four days of 100 shares, Wednesday's row null and a week row of
+  300 that ends on Wednesday: the days up to Thursday came to 300 as well, and Thursday was left out. Now each date from
+  Monday to the quote's needs one row with volume. That covers a null row, a null or zero volume, a twin, and a day
+  Yahoo does not list, which `listedTimes` (`rebuildRejectedFormingPeriod`) cannot show.
+- [ ] Review and merge by the owner.
+
+## Review
+- **What changes.** The volume of a closed week, and nothing else. Prices, keys and months are as before.
+- **Cost.** Outside the regular session, one Yahoo `1d` request for each week and quote that could be a repeat, and one
+  every ten minutes where nothing is proven. None during the session.
+- **With Alpaca on,** the settled weeks are still rebuilt from SIP, also when the extra request hangs.
+- **Tests.** market-data 752 passed, 3 skipped. data-quality 230 passed, 7 skipped (its session database, which CI does
+  not set either). Both with their Postgres tests.
+- **Chart (Playwright and DevTools),** real app, lake and Postgres, only Yahoo replaced by the saved answers: the `Vol` row
+  went from 182.79M to 154.79M (SPY) and from 121.92M to 108.99M (AAPL). No exceptions in the page. On main
+  and here the server logs one failed `/api/stocks` request, when the chart drops its request at the timeframe change.
+- **`opening-bell-freshness.spec.ts` fails here on main too,** on two 500s of the `chart_alerts` tables the spec does not
+  mock. Its candle checks pass.
+
+## Open items
+- [ ] A forming week keeps the larger volume in storage. One answer without a proof (the daily request failed, or
+  Yahoo's rows do not agree yet) stores the doubled volume, and it stays until the week settles. After the deploy,
+  compare SPY's week with its days on an evening.
+- [ ] What Yahoo sends between the close and the next morning is not captured. The saved answers are of a Saturday, asked
+  with `range=3mo` instead of the lake's `period1` and `period2`.
+- [ ] Months: no saved answer proves a repeat, so they are unchanged.
+- [ ] A week with a holiday before its last day (Labor Day, Thanksgiving) still counts that day twice. Yahoo's answer
+  does not tell a holiday from a missing day; an exchange calendar would.
+- [ ] Yahoo's quotes of 0.000001 (INFX, IPCIQ, GHGH, GSNC, NSPDF) are still the low of the running week and month. Nothing
+  shows whether they are trades: 24 of 52 stocks had a quote whose close lies outside its own range, most at normal prices.
