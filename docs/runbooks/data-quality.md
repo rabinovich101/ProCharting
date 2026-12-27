@@ -756,7 +756,9 @@ release with it has them at TradingView's times ([rule](../architecture/market-d
    bars of 03:45 and 04:15 are there all the same, and a low of 04:00 is in neither. Read what it prints:
    - Expected are about 720 verified bars, and seven of the yields, all of 14:00 on 2026-11-27 and 2026-12-24, that are `not
      covered`: they have later prints than Yahoo's 5m rows. They stay.
-   - `has no new bar at ... yet`: the walk has not been there. Back to step 2.
+   - `has no new bar at ... yet`: the walk has not been there. Back to step 2. That does not help on the first night of the
+     60 days. The walk reaches back seven hours less than Yahoo, so between 00:15 and 07:15 UTC it starts in the middle of
+     that night. The old bars before its start stay, like those of the nights before.
    - `is not covered` at another time, or `which Yahoo's 5m rows make otherwise`: Yahoo lacks rows now, or did when the new
      bar was stored. The old bar stays. Verify again on another day.
 4. Look at the dry run with the list, then apply:

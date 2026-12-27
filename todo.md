@@ -25447,6 +25447,9 @@ make the others of.
   721 bars moved, 7,693 new ones checked with a separate calculation, none wrong. The undo gives back every bar, 22 of 22 audits
   after it are healthy and write nothing, and the release before puts the old bars back. The runbook's commands ran as they
   stand there.
+- **At some hours the oldest night is cut in two.** A walk between 00:15 and 07:15 UTC starts inside the first night it reaches,
+  and that night's old bars before the start stay. Seen when the rehearsal ran again on 2026-12-27 at 00:31 UTC: 719 bars moved
+  instead of 721, nothing lost. The runbook said to queue the walk again, which does not help there. It says so now.
 - **Deliberate mistakes.** Ten in the script and eleven in the check, each noticed by a test.
 - **Three 15m series looked wrong at first,** 26 bars on 2026-11-05 and 11-17. They are holes production has today, and the second
   window of the same walks fills them.
