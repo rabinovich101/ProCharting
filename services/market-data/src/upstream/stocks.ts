@@ -839,6 +839,19 @@ export const fetchAlpacaCalendar = async (
   return parseAlpacaCalendar(await fetchJson(url, timeoutMs, headers, false, signal));
 };
 
+/** The opens of the New York sessions of a range, which key their daily bars; none without access. */
+export const fetchSessionOpens = async (
+  startTime: number,
+  endTime: number,
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<number[]> => {
+  const headers = getAlpacaHeaders();
+  if (!headers) return [];
+  const sessions = await fetchAlpacaCalendar(startTime, endTime, timeoutMs, headers, signal);
+  return sessions.map(({ openTime }) => openTime);
+};
+
 export const hasAlpacaIntradayAccess = (symbol: string, interval: Interval): boolean =>
   supportsAlpacaHistory(symbol, interval) && getAlpacaHeaders() !== null;
 
@@ -1807,7 +1820,7 @@ interface DayProof {
   provenFrom: number;
   /** The stock's days up to now, each from a provider trusted there, oldest first. */
   prices: readonly Candle[];
-  sipCandles: readonly Candle[];
+  sipCandles: readonly SourcedCandle[];
   yahoo: StockCandleFetchResult;
 }
 
@@ -1869,6 +1882,8 @@ const proveDays = async (
 export interface ProvenDays {
   days: SourcedCandle[];
   prices: readonly Candle[];
+  /** SIP's separate answer through today, before merging it with Yahoo's prices. */
+  sipCandles: readonly SourcedCandle[];
 }
 
 /**
@@ -1898,6 +1913,7 @@ export const selectProvenDays = async (
       (day) => day.time >= proof.provenFrom && (!yahooTimes.has(day.time) || isHeld(day)),
     ),
     prices: proof.prices,
+    sipCandles: proof.sipCandles,
   };
 };
 

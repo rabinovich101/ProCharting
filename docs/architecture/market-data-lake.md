@@ -376,9 +376,10 @@ showed it: 2021-04-19, 2021-10-25, 2022-01-24, 2022-01-26 and 2022-03-08.
     in part and hold less than 80% of Yahoo's volume (RYAM, GMED, LADR). 14 others are under 80% only because their
     volume differs from Yahoo's by a factor on every day. The sweep picks a day up after Alpaca has added enough to
     lift its week by 5%, the daily walk any change.
-  - The weeks and months of a stock whose older history Yahoo no longer serves: only Yahoo's bar starts a rebuild.
-    The daily walk corrects the days, but the weeks and months keep the short volume. 32 stocks have such a week or
-    month (AES, ATKR, ACA). LEG and AVB have no weekly or monthly bars from before July 2026 at all.
+  - The December 26 repair left 32 stocks (including AES, ATKR and ACA) with too little volume in some weeks
+    or months because Yahoo no longer supplied those periods. The history audit can now rebuild a stored SIP
+    bar from verified days (see “Weeks and months left behind”). It cannot fill missing periods. LEG and AVB
+    had no stored weeks or months before July 2026 at the time of the repair.
   - Intraday bars. 31 stored `1h` and `4h` series of 21 stocks (LMT, IBM, VZ, MCD, PLTR among them) hold the first
     bar alone on one to three of the days. Their own walks bring the rest, a window of 200 days at a time.
   - Single days around a merger or a change of exchange, for which Alpaca has a bar with hardly any volume: 14
@@ -1513,6 +1514,25 @@ where the revision moved, plus a whole-inventory pass that alone can prove recov
     applying one that did not happen. Where Yahoo lists no such split, the prices still show it: a bar stays if
     the market moved back, in one step, by the factor between it and its days (`isRefutedByMarket`). The bar
     that is written must also have its high and low on the days' price. Where SIP serves no day of a stock, its weeks stay and are reported.
+
+    A third kind is on the right price and lacks trades. Alpaca completed five NYSE sessions of 2021-22
+    in late 2026. The daily walk corrects such a day, but only Yahoo's bar starts the ordinary rebuild of
+    its week, and for AES, LEG, AVB and ATKR Yahoo serves one to a few recent rows. The bar is rebuilt from
+    the lake's days, under its stored key, where all of this holds:
+    - Yahoo does not serve the period, and the stored bar and every day of it are SIP's.
+    - Open and close are the stored ones within 0.1%, so the price basis did not move. The days reach at
+      least as high and as low, and hold more volume.
+    - Both SIP requests must match each stored day on time, open, high, low, close and volume. One request
+      ends with the periods under review. The other runs through today for the split check. Alpaca can
+      return different rows for those ranges. A missing, disputed or different day leaves its period alone.
+    - They are every session of Alpaca's calendar in the period. A listing week, a halt and a day SIP has
+      lost leave the bar as it is.
+    - The stored volume is not that of the period's last days alone: such a bar was made without the first
+      ones, which can be from before the listing or another issuer's.
+
+    A bar whose open or close was itself short stays. That can be the week of a short Monday: three of the
+    five sessions are. The calendar costs one more request, for a window
+    with a bar that passes the other checks.
 
     Cost, measured on 651 stocks: a question is 3 requests, or 6 where Yahoo does not confirm every
     session, and since 2026-12-26 3 more for the days up to now. In 147 ordinary stocks 10% of the audits read the days and 2% asked. That is about 1,000

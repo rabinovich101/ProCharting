@@ -20,6 +20,10 @@ import { periodDailyEnd, type ProvenDays } from '../../market-data/src/upstream/
  * - Ones Yahoo no longer serves. It cuts the history of a stock that leaves its exchange: PASG's
  *   starts on 2026-07-17, so 311 older weeks stayed at a sixth of their days after its 1:6.
  *
+ * A third kind is on the right price and lacks trades. SIP completes old days later (NYSE stocks on five
+ * sessions of 2021-22). The daily walk corrects such a day, but a week Yahoo no longer serves kept the
+ * volume of the short one (LEG, AES, AVB, ATKR). See `isShortOfDays` for what has to hold.
+ *
  * The lake's days alone do not show it, because they can be the ones left behind: TOVX's weeks were
  * right beside days no walk had reached yet. So the providers are asked for those days again. A week
  * is wrong where their answer and the lake's days agree with each other and not with it. Only a SIP
@@ -35,6 +39,8 @@ export interface LeftBehindPeriods {
 
 /** Where a stock's days come from, oldest first. */
 export interface DaySources {
+  /** The opens of the exchange's sessions in a range; null when the calendar did not answer. */
+  fetchSessions(start: number, end: number): Promise<readonly number[] | null>;
   /** The lake's, from `start` on. */
   read(start: number): Promise<SourcedCandle[]>;
   /**
@@ -43,6 +49,48 @@ export interface DaySources {
    */
   fetch(start: number, end: number): Promise<ProvenDays | null>;
 }
+
+/** How far an open or close may move by rounding: less than any split or spin-off moves it. */
+const SAME_PRICE_TOLERANCE = 0.001;
+
+const isUnmoved = (left: number, right: number): boolean =>
+  Math.abs(left / right - 1) <= SAME_PRICE_TOLERANCE;
+
+const sumVolume = (days: readonly Candle[]): number =>
+  days.reduce((sum, { volume }) => sum + volume, 0);
+
+/**
+ * Whether a stored bar is the bar of its SIP days with trades missing: the same open and close, a range
+ * inside theirs, and less volume. An unmoved open and close show that the price basis is the stored one.
+ *
+ * A bar with exactly the volume of its last days was made without the first ones. They can be from
+ * before the listing, or of another company that had the ticker, so it stays.
+ */
+const isShortOfDays = (bar: Candle, own: Candle, days: readonly SourcedCandle[]): boolean =>
+  days.every(({ sourceProvider }) => sourceProvider === 'alpaca_sip') &&
+  isUnmoved(bar.open, own.open) &&
+  isUnmoved(bar.close, own.close) &&
+  bar.high <= own.high &&
+  bar.low >= own.low &&
+  bar.volume < own.volume &&
+  !days.some((_, index) => index > 0 && sumVolume(days.slice(index)) === bar.volume);
+
+/** Whether SIP serves exactly the days the lake holds, undisputed. */
+const isServedAlike = (
+  days: readonly SourcedCandle[],
+  currentDays: readonly SourcedCandle[],
+): boolean =>
+  days.length === currentDays.length &&
+  days.every((day, index) => {
+    const current = currentDays[index]!;
+    return (
+      current.sourceProvider === 'alpaca_sip' &&
+      !current.isDisputed &&
+      (['time', 'open', 'high', 'low', 'close', 'volume'] as const).every(
+        (field) => day[field] === current[field],
+      )
+    );
+  });
 
 /** One bar per week or month from daily ones, keyed by the period's UTC open. */
 const foldDays = (
@@ -64,6 +112,20 @@ const foldDays = (
     });
   }
   return bars;
+};
+
+const groupByPeriod = (
+  days: readonly SourcedCandle[],
+  interval: '1w' | '1M',
+): Map<number, SourcedCandle[]> => {
+  const groups = new Map<number, SourcedCandle[]>();
+  for (const day of days) {
+    const period = canonicalPeriodOpen(day.time, interval);
+    const group = groups.get(period);
+    if (group) group.push(day);
+    else groups.set(period, [day]);
+  }
+  return groups;
 };
 
 /** Whether two bars of one period open and close on the same price basis. */
@@ -99,7 +161,8 @@ const isRefutedByMarket = (stored: Candle, own: Candle, prices: readonly Candle[
  * that replace those the provider does not serve; null when the providers could not say.
  *
  * Most audits end without a read of the days, and most of the others without a request: only a stored
- * bar the ordinary write cannot move, and that is off its days, needs the providers.
+ * bar the ordinary write cannot move, and that is off its days, needs the providers. One that is only
+ * short of them is rebuilt where the lake holds every session of the period as SIP serves it today.
  */
 export const findLeftBehindPeriods = async (
   interval: '1w' | '1M',
@@ -118,17 +181,28 @@ export const findLeftBehindPeriods = async (
   });
   if (unwritable.length === 0) return leftBehind;
 
-  const ownBars = foldDays(await days.read(periodOf(unwritable[0]!)), interval);
+  const ownDays = await days.read(periodOf(unwritable[0]!));
+  const ownBars = foldDays(ownDays, interval);
+  const ownDaysByPeriod = groupByPeriod(ownDays, interval);
   const offPrice = unwritable.filter((bar) => {
     const own = ownBars.get(periodOf(bar));
     return own !== undefined && !isSamePriceBar(bar, own);
   });
-  if (offPrice.length === 0) return leftBehind;
+  const shortBars = unwritable.filter((bar) => {
+    const own = ownBars.get(periodOf(bar));
+    return (
+      own !== undefined &&
+      !servedBars.has(periodOf(bar)) &&
+      isShortOfDays(bar, own, ownDaysByPeriod.get(periodOf(bar))!)
+    );
+  });
+  const questionedBars = [...offPrice, ...shortBars].sort((left, right) => left.time - right.time);
+  if (questionedBars.length === 0) return leftBehind;
 
   // Whole periods, so that a day the lake lacks shows as a difference.
   const currentDays = await days.fetch(
-    periodOf(offPrice[0]!),
-    periodDailyEnd(periodOf(offPrice.at(-1)!), interval),
+    periodOf(questionedBars[0]!),
+    periodDailyEnd(periodOf(questionedBars.at(-1)!), interval),
   );
   if (currentDays === null) return null;
   const { days: provenDays, prices } = currentDays;
@@ -160,6 +234,43 @@ export const findLeftBehindPeriods = async (
     } else if (isSamePriceBar(servedBar, own)) {
       leftBehind.replacedTimes.push(bar.time);
     }
+  }
+
+  if (shortBars.length === 0) return leftBehind;
+  // SIP can serve different rows depending on the end of the request. A change in volume or range
+  // needs the same trades in the bounded answer and the one through today.
+  const currentDaysByPeriod = groupByPeriod(provenDays, interval);
+  const sipDaysByPeriod = groupByPeriod(currentDays.sipCandles, interval);
+  const confirmedBars = shortBars.filter((bar) => {
+    const period = periodOf(bar);
+    const storedDays = ownDaysByPeriod.get(period)!;
+    return (
+      isServedAlike(storedDays, currentDaysByPeriod.get(period) ?? []) &&
+      isServedAlike(storedDays, sipDaysByPeriod.get(period) ?? [])
+    );
+  });
+  if (confirmedBars.length === 0) return leftBehind;
+  // A session both lack shows only in the calendar: a halt, a listing week, a day SIP has lost.
+  const sessions = await days.fetchSessions(
+    periodOf(confirmedBars[0]!),
+    periodDailyEnd(periodOf(confirmedBars.at(-1)!), interval),
+  );
+  if (sessions === null) return null;
+  for (const bar of confirmedBars) {
+    const heldTimes = ownDaysByPeriod.get(periodOf(bar))!.map(({ time }) => time);
+    const sessionTimes = sessions.filter(
+      (time) => canonicalPeriodOpen(time, interval) === periodOf(bar),
+    );
+    if (
+      sessionTimes.length !== heldTimes.length ||
+      !sessionTimes.every((time) => heldTimes.includes(time))
+    )
+      continue;
+    leftBehind.rebuilt.push({
+      ...ownBars.get(periodOf(bar))!,
+      time: bar.time,
+      sourceProvider: 'alpaca_sip',
+    });
   }
   return leftBehind;
 };
