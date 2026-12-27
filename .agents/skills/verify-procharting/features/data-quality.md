@@ -537,7 +537,8 @@ Short days: the day after Thanksgiving, and July 3 and December 24 when they fal
   - Measured 2026-12-23: `30m` ends with 13:00 at 358.75 and volume 0 before, and with 12:30 at 358.70 after;
     `1h` the same.
 - **Indices.** `^GSPC` and `^DJI` end 2026-11-27 with a 13:00 bar on `1m` to `30m` and with a 12:30 bar on `1h`, as
-  TradingView does (`SP:SPX`, `DJ:DJI`; its flat bars after those are not Yahoo's). `^SOX` and `^MID` have the same rows and
+  TradingView does (`SP:SPX`, `DJ:DJI`; its bars after those are not Yahoo's, and on `1m` two of them move, so the last `1m`
+  close differs from the day's by up to 2.73 points). `^SOX` and `^MID` have the same rows and
   the same rule. DX-Y.NYB keeps its 13:00 bar on `1h`. Compare the build before and this one
   on two local lakes over two years of `1h`: only the short days' last bar differs (2026-12-24: four per index).
   - Read the day twice on the same lake, first with Yahoo's evening form (rows at 12:30 and 13:00) and then with the

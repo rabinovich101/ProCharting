@@ -774,7 +774,9 @@ them. Yahoo is asked for days only, because it keeps 60 days of 5m bars and 730 
     Yahoo has no post-market prices for them.
   - *US stock indices* (`mergeYahooEarlyCloseIndexRows`). An index is still computed from the last prints after
     13:00, so its 13:00 row is a real bar up to `30m`, and TradingView has the same one (`SP:SPX`, 2026-11-27, `5m`:
-    7301.62 to 7297.49). On `1h` TradingView has one bar, keyed 12:30, with the prices of both rows (`SP:SPX` and
+    7301.62 to 7297.49). On `1m` its bars of 13:01 and 13:02 move as well. Yahoo lists no minute after 13:00, with
+    `includePrePost` neither, so the last `1m` close of that day is 0.69 (`^GSPC`) and 2.73 points (`^DJI`) off the
+    day's. On `1h` TradingView has one bar, keyed 12:30, with the prices of both rows (`SP:SPX` and
     `DJ:DJI`, 2026-12-24). The rule makes that bar out of either form, so the next morning's read replaces the
     evening's bar. `4h` to `12h` do not change: both times lie in the same bar. It has a list of symbols (`^GSPC`,
     `^DJI`, `^IXIC`, `^NDX`, `^RUT`, `^NYA`, `^SOX`, `^MID`), because DX-Y.NYB has the same instrument type, time zone
