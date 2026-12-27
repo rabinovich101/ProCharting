@@ -25697,3 +25697,35 @@ basis are established.
 - [ ] A bar whose open or close was itself short stays, as does one of a period with a session the stock did not trade.
   2021-04-19, 2021-10-25 and 2022-01-24 are Mondays, so the short day gives the week its open. #848 counted opens off by
   over 2% only; how many of these weeks hold the open within 0.1% is not known. None of the five days begins or ends a month.
+
+# The opening-bell browser test and the chart alerts (2026-12-26)
+
+## Ask
+`opening-bell-freshness.spec.ts` fails on main: two chart-alert requests answer 500 (seen in #858). Find the cause and
+fix the test setup only. Every market-data and console assertion stays, and nothing is suppressed broadly.
+
+## Findings
+- **Cause.** The spec signs in, and since the alerts sync with the account (#758) a signed-in chart reads `chart_alerts` and
+  `chart_alert_events` on load. The spec mocks only `chart_layouts` of the account tables it does not get from
+  `signInAsTestUser`. The two reads go through the app's `/rest/v1` rewrite to `127.0.0.1:8000`, where no Supabase
+  runs: `ECONNREFUSED`, and Next.js answers 500. Chromium logs each as a console error.
+- **Nothing else fails.** The candle, quote and exception checks pass before the console check stops the test.
+
+## Checklist
+- [x] Reproduce on main's code with traces, and name the failing requests from them.
+- [x] Answer the two reads in the spec, as `atr-percent.spec.ts` does.
+- [x] The same run after the change, and one with each table left out in turn.
+- [x] `features/chart.md`: the fixture.
+- [ ] Review and merge by the owner.
+
+## Review
+- **Change.** One route in `installMarketMocks`, for these two paths. It answers `GET` only, unlike the one in
+  `atr-percent.spec.ts`: a write from an account without alerts would be a fault, and it still reaches the proxy and
+  fails the test. No assertion changed and no product code.
+- **Before and after.** 3 of 3 failed, each with exactly these two 500s; now 3 of 3 pass. In both runs DevTools
+  recorded, for each stock, 12 market requests and 12 responses, all 200, no exceptions and no failed requests. Console
+  errors went from 2 to 0. The three daily screenshots show the recovered candle and 243.48 in the chart, the
+  watchlist and the details.
+- **The console check still works.** With only one of the two tables answered, the test fails with one 500, from the other.
+- **CI does not run this spec**, so main stayed green. The only web app spec in `ci.yml` is `pane-stale.spec.ts`.
+- **Noticed, not changed.** The spec loads the crypto logos of the watchlist from `assets.coincap.io`, over the real network.

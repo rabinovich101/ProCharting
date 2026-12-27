@@ -740,6 +740,9 @@ differences across separately sampled requests do not prove stale candles.
 Provider regressions also verify the requested ticker on both upstream URLs and
 recovery using New York, Tokyo, and Hong Kong session keys. These fixtures prove
 shared recovery behavior, not a live audit of every listed stock.
+The spec signs in, so the alerts store reads `chart_alerts` and `chart_alert_events` on load.
+The spec answers both reads with an empty list; unanswered, each is a 500 from the Supabase
+proxy and fails the console assertion.
 
 The existing data-quality PostgreSQL operations test proves recent live-chart
 claims promote the corresponding tail job into the active audit lane. This is
