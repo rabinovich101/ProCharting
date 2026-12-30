@@ -8646,7 +8646,8 @@ function ChartWorkspaceContent() {
             getCurrentTimeframeAnchors(
               pendingEscapedDrawing.paneIndex,
               pendingEscapedDrawing.anchors
-            )
+            ),
+            pendingEscapedDrawing.indicatorId
           )
         );
       }

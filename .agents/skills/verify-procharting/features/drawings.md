@@ -101,7 +101,7 @@ below come from its recordings (AVGO 1D, 2026-09-23) and the defaults its site s
 ## Drawings on indicator panes
 
 `drawing-indicator-pane`: a drawing on an RSI or MACD pane comes back on the same pane after a
-reload. It is stored with the indicator's id (`indicatorId`) and the layout it belongs to
+reload, a path or polyline finished with Escape included. It is stored with the indicator's id (`indicatorId`) and the layout it belongs to
 (`indicatorScope`), so two RSI panes keep their own drawings and another layout with the same
 indicator id shows none of them. `Make a copy` shares them, as it shares the price pane's;
 `Create new layout` from a saved layout starts without them, with Undo and Redo empty and with no

@@ -979,6 +979,43 @@ test('an RSI drawing saved without its layout is kept but not put on any RSI', a
     .toEqual([false, true]);
 });
 
+for (const tool of ['Path', 'Polyline']) {
+  for (const pane of ['RSI', 'price']) {
+    test(`a ${tool} finished with Escape stays on the ${pane} pane, also after a reload`, async ({
+      page,
+    }) => {
+      const price = await openRsiLayouts(page, [
+        createRsiLayout('layout-default', 'Account A', ['rsi-a']),
+      ]);
+      const rsi = rsiCanvases(page).first();
+      const canvas = pane === 'RSI' ? rsi : price;
+      await page.getByRole('button', { name: 'Brush drawing tool group' }).click();
+      await page.getByRole('menuitemradio', { name: tool }).click();
+      await expect(price).toHaveAttribute('data-active-drawing-tool', tool.toLowerCase());
+      await clickPlot(page, canvas, 0.35, 0.3);
+      await clickPlot(page, canvas, 0.6, 0.7);
+      await page.keyboard.press('Escape');
+
+      const expectOnItsPane = async () => {
+        await expect(rsi).toHaveAttribute('data-drawings-count', pane === 'RSI' ? '1' : '0');
+        // Counts the drawings of every pane, so it is 1 for both.
+        await expect(price).toHaveAttribute('data-drawings-count', '1');
+        await expect.poll(async () => (await readDrawings(page)).length).toBe(1);
+        const [drawing] = await readDrawings(page);
+        expect(drawing!.anchors).toHaveLength(2);
+        expect([drawing!.indicatorId, drawing!.indicatorScope]).toEqual(
+          pane === 'RSI' ? ['rsi-a', `${ACCOUNT_A.id}:layout-default`] : [undefined, undefined],
+        );
+      };
+      await expectOnItsPane();
+      await page.reload();
+      await expect(price).toHaveAttribute('data-candle-count', '180');
+      await expect(rsi).toBeVisible();
+      await expectOnItsPane();
+    });
+  }
+}
+
 test('restoring a newer copy of the layout keeps a drawing in progress on its RSI pane', async ({
   page,
 }) => {
