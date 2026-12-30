@@ -182,6 +182,16 @@ because a baseline cannot tell an old client's resurrected record from a new add
   client saw them are lost; `localStorage` has no cross-writer transaction.
 - Guards: `tests/drawing-storage.test.mts`, `tests/e2e/drawing-persistence.spec.ts`.
 
+### Stacking order across tabs
+
+The array runs from back to front. `orderMergedDrawings` starts from the order another tab saved and
+places only what this tab added or moved, each symbol and pane on its own: at the front above
+everything this tab knew, at the back below it, otherwise right above the drawing it was put on (a
+clone on its source). What was moved is read from the whole list: a drawing only ever goes to its
+front or back, so the unmoved ones are the longest run in the old order. An Undo compares with the
+order from before the deletion. Drawings that show on every symbol have one order, and each symbol is
+ordered around them on its own. A unit test checks thousands of random edits in two tabs.
+
 **Symbol scoping.** Each drawing stores its pane's `symbol` at creation;
 `shouldRenderDrawingForSymbol()` gates rendering, hit-testing, the object tree and pane counts
 against each pane's own symbol, and switching symbol clears the selected and pending drawing.

@@ -131,7 +131,7 @@ const installStorageWriteFailure = (page: Page, storageKey: string, storageValue
     { failedKey: storageKey, failedValue: storageValue },
   );
 
-const openChart = async (page: Page, diagnostics: string[], symbol?: string) => {
+const openChart = async (page: Page, diagnostics: string[], symbol?: string, drawingCount = 1) => {
   const devtools = await page.context().newCDPSession(page);
   await devtools.send('Runtime.enable');
   devtools.on('Runtime.exceptionThrown', ({ exceptionDetails }) => {
@@ -146,7 +146,7 @@ const openChart = async (page: Page, diagnostics: string[], symbol?: string) => 
   await page.goto(symbol ? `/?symbol=${encodeURIComponent(symbol)}` : '/');
   await expect(page.locator('canvas.chart-canvas').first()).toHaveAttribute(
     'data-drawings-count',
-    '1',
+    String(drawingCount),
   );
 };
 
@@ -514,6 +514,249 @@ test.describe('drawing persistence across tabs', () => {
     await expect.poll(() => readPersistedDrawingIds(page)).toEqual([newDrawing.id]);
     expect(diagnostics).toEqual([]);
   });
+
+  /** One line per name, from back to front. Each has a place of its own on the chart. */
+  const createStack = (names: string, symbol = 'BTCUSDT') =>
+    [...names].map((id, index) => ({
+      ...SEEDED_DRAWING,
+      id,
+      symbol,
+      anchors: SEEDED_DRAWING.anchors.map((anchor) => ({
+        ...anchor,
+        price: anchor.price + index * 4,
+      })),
+    }));
+  const readStack = async (page: Page, names: string) =>
+    (await readPersistedDrawingIds(page)).filter((id) => names.includes(id)).join('');
+  /** The place of the line in the object tree counts from the back. */
+  const changeOrder = async (
+    page: Page,
+    place: number,
+    command: 'Bring to front' | 'Send to back',
+  ) => {
+    const rows = page.locator('.wb-tree-row.wb-tree-drawing');
+    if (!(await rows.first().isVisible())) {
+      await page.getByRole('button', { name: 'Object tree and data window' }).click();
+    }
+    await rows.nth(place).click();
+    await page.getByRole('button', { name: 'More drawing actions' }).click();
+    await page.getByRole('menuitem', { name: 'Visual order', exact: true }).hover();
+    await page
+      .getByRole('menu', { name: 'Visual order', exact: true })
+      .getByRole('menuitem', { name: command, exact: true })
+      .click();
+  };
+  const openOrderWriter = async (context: BrowserContext, drawings: unknown[]) => {
+    const writer = await context.newPage();
+    await writer.route('**/__drawing-storage', (route) =>
+      route.fulfill({ body: '<!doctype html>', contentType: 'text/html' }),
+    );
+    await writer.goto('/__drawing-storage');
+    const saveList = (list: unknown[]) =>
+      writer.evaluate(([key, value]) => localStorage.setItem(key, value), [
+        DRAWINGS_STORAGE_KEY,
+        JSON.stringify(list),
+      ] as const);
+    await saveList(drawings);
+    return saveList;
+  };
+
+  test('two undos before a save take back a deletion and an order saved before it', async ({
+    page,
+    context,
+  }) => {
+    const diagnostics: string[] = [];
+    await openOrderWriter(context, createStack('ab'));
+    await openChart(page, diagnostics, undefined, 2);
+    await changeOrder(page, 0, 'Bring to front');
+    await expect.poll(() => readStack(page, 'ab')).toBe('ba');
+
+    await page.getByRole('button', { name: 'Delete drawing', exact: true }).click();
+    await page.keyboard.press('ControlOrMeta+z');
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(page.locator('canvas.chart-canvas').first()).toHaveAttribute(
+      'data-drawings-count',
+      '2',
+    );
+    // Past the save, which must not turn the order around again.
+    await page.waitForTimeout(500);
+    expect(await readStack(page, 'ab')).toBe('ab');
+    await page.reload();
+    await expect(page.locator('canvas.chart-canvas').first()).toHaveAttribute(
+      'data-drawings-count',
+      '2',
+    );
+    expect(await readStack(page, 'ab')).toBe('ab');
+    expect(diagnostics).toEqual([]);
+  });
+
+  for (const isPeerSeen of [true, false]) {
+    const seen = isPeerSeen ? 'seen by the chart' : 'not seen by the chart yet';
+    for (const { change, peerStacks, run, stacks } of [
+      {
+        change: 'a new line sent to the back',
+        peerStacks: ['ba', 'cd'],
+        run: async (page: Page) => {
+          await createTrendline(page);
+          await expect(page.locator('.wb-tree-row.wb-tree-drawing')).toHaveCount(3);
+          await changeOrder(page, 2, 'Send to back');
+        },
+        stacks: { BTCUSDT: ['new', 'b', 'a'], ETHUSDT: ['c', 'd'] },
+      },
+      {
+        change: 'a line brought to the front',
+        peerStacks: ['ab', 'dc'],
+        run: (page: Page) => changeOrder(page, 0, 'Bring to front'),
+        stacks: { BTCUSDT: ['b', 'a'], ETHUSDT: ['d', 'c'] },
+      },
+    ]) {
+      test(`${change} and an order from another tab both hold, ${seen}`, async ({
+        page,
+        context,
+      }) => {
+        const diagnostics: string[] = [];
+        const [btc, eth] = [createStack('ab'), createStack('cd', 'ETHUSDT')];
+        const saveList = await openOrderWriter(context, [...btc, ...eth]);
+        await page.addInitScript((blockStorageEvents) => {
+          const originalSetTimeout = window.setTimeout.bind(window);
+          window.setTimeout = ((handler: TimerHandler, delay?: number, ...args: unknown[]) =>
+            delay === 250 ? 0 : originalSetTimeout(handler, delay, ...args)) as typeof setTimeout;
+          if (!blockStorageEvents) return;
+          window.addEventListener('storage', (event) => event.stopImmediatePropagation(), true);
+        }, !isPeerSeen);
+        await openChart(page, diagnostics, undefined, 2);
+        await page.getByRole('button', { name: 'Object tree and data window' }).click();
+        await run(page);
+        const undo = page
+          .getByRole('group', { name: 'Chart history' })
+          .getByRole('button', { name: /^Undo/ });
+        await expect(undo).toBeEnabled();
+
+        const byName = new Map([...btc, ...eth].map((line) => [line.id, line]));
+        await saveList([...peerStacks.join('')].map((name) => byName.get(name)));
+        // A chart that has seen another tab's change clears its history.
+        if (isPeerSeen) await expect(undo).toBeDisabled();
+        else await expect(undo).toBeEnabled();
+        await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+
+        const readStacks = () =>
+          page.evaluate((key) => {
+            const saved: Record<string, string[]> = {};
+            const list: Array<{ id: string; symbol: string }> = JSON.parse(localStorage[key]);
+            for (const { id, symbol } of list)
+              (saved[symbol] ??= []).push(id.length > 1 ? 'new' : id);
+            return saved;
+          }, DRAWINGS_STORAGE_KEY);
+        expect(await readStacks()).toEqual(stacks);
+        await page.reload();
+        await expect(page.locator('canvas.chart-canvas').first()).toHaveAttribute(
+          'data-drawings-count',
+          String(stacks.BTCUSDT.length),
+        );
+        expect(await readStacks()).toEqual(stacks);
+        expect(diagnostics).toEqual([]);
+      });
+    }
+  }
+
+  test('undoing the deletion of a drawing brought to the front puts it back in front', async ({
+    page,
+  }) => {
+    const diagnostics: string[] = [];
+    // Without the save 250 ms after an edit, `pagehide` saves all of it at once.
+    await page.addInitScript(() => {
+      const originalSetTimeout = window.setTimeout.bind(window);
+      window.setTimeout = ((handler: TimerHandler, delay?: number, ...args: unknown[]) =>
+        delay === 250 ? 0 : originalSetTimeout(handler, delay, ...args)) as typeof setTimeout;
+    });
+    await openChart(page, diagnostics);
+    const canvas = page.locator('canvas.chart-canvas').first();
+    await createTrendline(page);
+    await expect(canvas).toHaveAttribute('data-drawings-count', '2');
+    await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+    const [seededId, newId] = await readPersistedDrawingIds(page);
+
+    await page.getByRole('button', { name: 'Object tree and data window' }).click();
+    await page.locator('.wb-tree-row.wb-tree-drawing').first().click();
+    await page.getByRole('button', { name: 'More drawing actions' }).click();
+    await page.getByRole('menuitem', { name: 'Visual order', exact: true }).hover();
+    await page
+      .getByRole('menu', { name: 'Visual order', exact: true })
+      .getByRole('menuitem', { name: 'Bring to front', exact: true })
+      .click();
+    await page.getByRole('button', { name: 'Delete drawing', exact: true }).click();
+    await expect(canvas).toHaveAttribute('data-drawings-count', '1');
+    const undo = page
+      .getByRole('group', { name: 'Chart history' })
+      .getByRole('button', { name: /^Undo/ });
+    await undo.click();
+    await expect(canvas).toHaveAttribute('data-drawings-count', '2');
+    await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+    expect(await readPersistedDrawingIds(page)).toEqual([newId, seededId]);
+
+    // Undoing the move as well takes the order back.
+    await undo.click();
+    await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+    expect(await readPersistedDrawingIds(page)).toEqual([seededId, newId]);
+    expect(diagnostics).toEqual([]);
+  });
+
+  for (const delayStorageEvents of [false, true]) {
+    test(`a new drawing keeps the stacking order another tab saved, with ${delayStorageEvents ? 'delayed' : 'live'} storage events`, async ({
+      page,
+      context,
+    }) => {
+      const diagnostics: string[] = [];
+      const [below, above] = ['below', 'above'].map((id) => ({
+        ...SEEDED_DRAWING,
+        id,
+        symbol: 'ETHUSDT',
+      }));
+      const otherPage = await context.newPage();
+      await otherPage.route('**/__drawing-storage', (route) =>
+        route.fulfill({ body: '<!doctype html>', contentType: 'text/html' }),
+      );
+      await otherPage.goto('/__drawing-storage');
+      const store = (drawings: unknown[]) =>
+        otherPage.evaluate(([key, value]) => localStorage.setItem(key, value), [
+          DRAWINGS_STORAGE_KEY,
+          JSON.stringify(drawings),
+        ] as const);
+      await store([SEEDED_DRAWING, below, above]);
+      // Without the save 250 ms after an edit, `pagehide` is the first one to merge the two tabs.
+      await page.addInitScript((blockStorageEvents) => {
+        const originalSetTimeout = window.setTimeout.bind(window);
+        window.setTimeout = ((handler: TimerHandler, delay?: number, ...args: unknown[]) =>
+          delay === 250 ? 0 : originalSetTimeout(handler, delay, ...args)) as typeof setTimeout;
+        if (!blockStorageEvents) return;
+        window.addEventListener('storage', (event) => event.stopImmediatePropagation(), true);
+      }, delayStorageEvents);
+      await openChart(page, diagnostics);
+      await createTrendline(page);
+      await expect(page.locator('canvas.chart-canvas').first()).toHaveAttribute(
+        'data-drawings-count',
+        '2',
+      );
+
+      const undo = page
+        .getByRole('group', { name: 'Chart history' })
+        .getByRole('button', { name: /^Undo/ });
+      await expect(undo).toBeEnabled();
+      await store([SEEDED_DRAWING, above, below]);
+      // A chart that has seen another tab's change clears its history.
+      if (delayStorageEvents) await expect(undo).toBeEnabled();
+      else await expect(undo).toBeDisabled();
+      await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+      await expect.poll(() => readPersistedDrawingIds(page)).toHaveLength(4);
+      expect(await readPersistedDrawingIds(page)).toEqual([
+        DELETED_DRAWING_ID,
+        'above',
+        'below',
+        expect.stringMatching(/^trend-line-/),
+      ]);
+      expect(diagnostics).toEqual([]);
+    });
+  }
 
   for (const symbol of ['BTCUSDT', 'STOCK:APP']) {
     for (const overwriteWhileClosed of [false, true]) {
