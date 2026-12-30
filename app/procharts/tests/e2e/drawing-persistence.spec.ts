@@ -434,8 +434,44 @@ test.describe('drawing persistence across tabs', () => {
     expect(diagnostics).toEqual([]);
   });
 
-  const ADDED_DRAWING = { ...SEEDED_DRAWING, id: 'added-in-another-tab' };
-  const OLD_DRAWING = { ...SEEDED_DRAWING, id: 'old', createdAt: FIXTURE_START + 1 };
+  // Every line has a place of its own, so that each can be told from the others on the chart.
+  const lineAt = (id: string, start: number, end: number, price: number) => ({
+    ...SEEDED_DRAWING,
+    id,
+    anchors: [
+      { logicalIndex: start, price, time: FIXTURE_START + start * 86_400_000 },
+      { logicalIndex: end, price: price + 6, time: FIXTURE_START + end * 86_400_000 },
+    ],
+  });
+  const ADDED_DRAWING = lineAt('added-in-another-tab', 130, 210, 104);
+  const OLD_DRAWING = { ...lineAt('old', 150, 220, 122), createdAt: FIXTURE_START + 1 };
+  /** Selects every line in the object tree: the chart has to show exactly these. */
+  const expectSelectableLines = async (
+    page: Page,
+    lines: ReadonlyArray<Pick<typeof SEEDED_DRAWING, 'anchors'>>,
+  ) => {
+    const treeButton = page.getByRole('button', { name: 'Object tree and data window' });
+    const rows = page.locator('.wb-tree-row.wb-tree-drawing');
+    if (!(await page.locator('.wb-tree').isVisible())) await treeButton.click();
+    await expect(rows).toHaveCount(lines.length);
+    const canvas = page.locator('canvas.chart-canvas').first();
+    const selected: string[] = [];
+    for (let index = 0; index < lines.length; index += 1) {
+      await rows.nth(index).click();
+      await expect(rows.nth(index)).toHaveAttribute('data-selected', 'true');
+      await expect(canvas).not.toHaveAttribute('data-selected-drawing', selected.at(-1) ?? '');
+      selected.push((await canvas.getAttribute('data-selected-drawing')) ?? '');
+    }
+    const placeOf = ({ anchors }: Pick<typeof SEEDED_DRAWING, 'anchors'>) =>
+      anchors
+        .map(({ logicalIndex, price }) => `${logicalIndex.toFixed(2)},${price.toFixed(2)}`)
+        .join('|');
+    expect(selected.map((label) => label.split('|').slice(-2).join('|')).sort()).toEqual(
+      lines.map(placeOf).sort(),
+    );
+    // Selecting is no edit. Nothing stays selected for the steps that follow.
+    await page.keyboard.press('Escape');
+  };
   const { id: _oldId, ...DRAWING_WITHOUT_ID } = OLD_DRAWING;
   const olderTabCases = [
     { change: 'a deletion', seed: [SEEDED_DRAWING], stored: [] },
@@ -515,6 +551,12 @@ test.describe('drawing persistence across tabs', () => {
         await page.waitForTimeout(600);
       }
       const writes = await page.evaluate(() => sessionStorage.getItem('e2e.drawing-writes'));
+      if (writes === '0') {
+        const shown = seed.filter(
+          (line) => !('id' in line) || !deletedIds.includes(String(line.id)),
+        );
+        await expectSelectableLines(page, shown.slice(0, drawingCount));
+      }
 
       if (writes === '0') {
         const legacyPage = await context.newPage();
@@ -537,6 +579,7 @@ test.describe('drawing persistence across tabs', () => {
         String(stored.length),
       );
       expect(await readPersistedDrawingIds(page)).toEqual(stored.map((drawing) => drawing.id));
+      await expectSelectableLines(page, stored);
       expect(writes).toBe('0');
       expect(diagnostics).toEqual([]);
     });

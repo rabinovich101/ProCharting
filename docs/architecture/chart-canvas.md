@@ -192,7 +192,11 @@ because a baseline cannot tell an old client's resurrected record from a new add
 - Legacy layout drawings are imported by the same rules, and only while no array exists. Until the
   import is saved it is no edit: an array from another tab, an empty one too, replaces it.
 - Limits: old clients must refresh to honour the journal; deletions overwritten before an updated
-  client saw them are lost; `localStorage` has no cross-writer transaction.
+  client saw them are lost; `localStorage` has no cross-writer transaction. A save that lands between
+  another tab's read and its write is lost, and this holds for the array and the journal: of two
+  drawings added in two tabs at that moment one goes, and a chart that only journals a deletion it
+  has seen can drop a deletion another tab journals just then, so that an old array brings that
+  drawing back.
 - Guards: `tests/drawing-storage.test.mts`, `tests/e2e/drawing-persistence.spec.ts`.
 
 **Symbol scoping.** Each drawing stores its pane's `symbol` at creation;

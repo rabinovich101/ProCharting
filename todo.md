@@ -585,6 +585,15 @@ needs production access or a live session to confirm.
   read slowed by 300 ms, 21 tests in `undo-redo`, `drawing-tv-parity`, `drawing-persistence`,
   `drawing-thickness` and `fib-extension` failed. Source: Playwright hydration races (2026-12-30).
 
+- [ ] Two tabs that save drawings at the same moment can lose one side's change: `syncDrawingStorage`
+  (chart-workspace.tsx) reads, merges and writes without a lock. Reproduced on main 33fb6e0d and on
+  PR 873 by running one tab's save inside the other's `setItem`: (1) both add a drawing, one is lost
+  and then journaled as deleted; (2) a chart without edits journals a deletion it has seen and writes
+  over one that another chart has just journaled, so an old array brings that drawing back.
+  Coordinate the whole read, merge and write (Web Locks with a fallback, as chart alerts do) or keep
+  each writer's operations apart, and test both orders. Source: Do not write stored drawings again
+  when nothing was edited (2026-12-30).
+
 ### Market data: lake and data-quality reliability
 
 - [x] Find the source of the steady 200-270/h `api_response_failed` 502 UNAVAILABLE on
