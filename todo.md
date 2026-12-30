@@ -25809,3 +25809,21 @@ changed in 18 manifests and five npm lockfiles. All nine local npm archives
 contained the full notice. Playwright followed five MIT links and the bundled
 fonts link in locally rendered Markdown. DevTools recorded 12 HTTP 200
 responses and no console errors, failed requests or runtime exceptions.
+
+# Next.js, React and sharp patch releases (2026-12-30)
+
+## Ask
+Bring the web app's framework packages to their current patched releases and deploy.
+
+## Checklist
+- [x] `next` 15.4.5 to 15.5.31, `react` and `react-dom` 19.1.0 to 19.1.10, `sharp` 0.34.3 to 0.35.6 (Next.js brings it).
+- [x] Every suite of `npm test`, the type check, the observability tests and the production build.
+- [ ] Browser specs against the standalone build, CI, deploy, and the live version at `/api/health`.
+
+## Review
+- **Change.** `app/procharts/package.json` and its lockfile only. No app code changed.
+- **`next lint`** is deprecated from 15.5 on and gone in 16. The script still works here.
+
+## Open items
+- [ ] `@modelcontextprotocol/sdk` needs 1.32.0 or later, together with a body limit in `/api/mcp`.
+- [ ] Turn on Dependabot alerts, so that the next framework release of this kind is not missed.
