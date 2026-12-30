@@ -1057,6 +1057,45 @@ test.describe('drawing persistence across tabs', () => {
     });
   }
 
+  const SORTED_DRAWING = Object.fromEntries(
+    Object.entries(DATED_DRAWING).sort(([one], [other]) => (one < other ? -1 : 1)),
+  ) as typeof DATED_DRAWING;
+  for (const { deleted, live, order } of [
+    { deleted: SORTED_DRAWING, live: DATED_DRAWING, order: 'sorted' },
+    { deleted: REORDERED_DRAWING, live: DATED_DRAWING, order: 'unsorted' },
+  ]) {
+    test(`of two copies that the version before showed, the one left stays when the other was deleted, ${order} fields`, async ({
+      page,
+      context,
+    }) => {
+      const diagnostics: string[] = [];
+      const [deletedId, liveId] = [deleted, live].map(createDrawingContentId);
+      const { write } = await openStorageWriter(context, {
+        // Read on its own first, the deleted copy must not leave a marker that hides the other.
+        [DRAWINGS_STORAGE_KEY]: [IDENTIFIED_DRAWING, deleted],
+        [DELETED_DRAWING_IDS_STORAGE_KEY]: [POSITION_ID, deletedId],
+        [DRAWING_METADATA_STORAGE_KEY]: {
+          [POSITION_ID]: { contentIds: [deletedId] },
+          'trend-line-123-1': { contentIds: [liveId] },
+        },
+      });
+      await openChart(page, diagnostics, undefined, 1);
+      await expect(canvasOf(page)).toHaveAttribute('data-candle-count', '240');
+      await flush(page);
+      for (const list of [[live], [deleted, live], [live, deleted]]) {
+        await write({ [DRAWINGS_STORAGE_KEY]: [IDENTIFIED_DRAWING, ...list] });
+        await expect(canvasOf(page)).toHaveAttribute('data-drawings-count', '2');
+        await flush(page);
+        await page.reload();
+        await expect(canvasOf(page)).toHaveAttribute('data-candle-count', '240');
+        await expect(canvasOf(page)).toHaveAttribute('data-drawings-count', '2');
+      }
+      await expectDrawingsLeft(page, [IDENTIFIED_DRAWING, live]);
+      expect(await readPersistedDrawingIds(page)).toEqual(['other', 'trend-line-123-1']);
+      expect(diagnostics).toEqual([]);
+    });
+  }
+
   test('a deletion marker that could not be saved while opening is saved later', async ({
     page,
     context,
