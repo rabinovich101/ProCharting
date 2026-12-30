@@ -24,8 +24,7 @@ concurrency:
 jobs:
   test:
     if: github.event_name == 'pull_request'
-    # VM 104 for this repository's pull requests; a fork's code never reaches that guest.
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'procharts-ci' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -38,10 +37,9 @@ jobs:
 
   monitor:
     if: github.event_name != 'pull_request'
-    # VM 104 is separate from the application on VM 102. Keep this off the hosted-runner
-    # quota: five-minute checks exceed its monthly allowance. A VM 104 outage queues jobs, and
-    # a run waits behind any CI job on this one runner, so five minutes is not a guarantee.
-    runs-on: procharts-ci
+    # GitHub-hosted, so it probes the public site from outside the Proxmox host. The five-minute
+    # dispatch still comes from VM 104, so while that guest is down only the schedule checks.
+    runs-on: ubuntu-latest
     timeout-minutes: 4
     permissions:
       # Scheduled runs list this workflow's dispatched runs to check the VM 104 timer.

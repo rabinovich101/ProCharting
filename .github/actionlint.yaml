@@ -1,7 +1,5 @@
-# These are the repository-scoped labels for the isolated CI VM and the
-# production deployment VM. Without them, actionlint reports custom runner
-# labels as unknown.
+# The label of the production deployment VM's runner. Without it, actionlint
+# reports the label as unknown.
 self-hosted-runner:
   labels:
-    - procharts-ci
     - procharts-vm

@@ -26,7 +26,7 @@ jobs:
     name: Build and push images
     # A rollback releases an image that already exists, so there is nothing to build.
     if: ${{ github.event.inputs.image_tag == '' }}
-    runs-on: procharts-ci
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
       contents: read
@@ -59,9 +59,8 @@ jobs:
 
       # The app image has no GHA cache. Its `npm run build` layer changes on every commit, so it never
       # hits, and its one hit (the deps stage) downloaded slower than npm ci rebuilds it. Exporting
-      # mode=max still uploaded ~135 MB per deploy, ~1.1 GB after a base-image update, from
-      # procharts-ci at ~0.14 MB/s, and the step waits for that upload after the image is in GHCR:
-      # run 41217683979 hit the 45-minute job timeout uploading it. The service images keep theirs:
+      # mode=max would add ~135 MB per deploy to the repository's 10 GB cache, ~1.1 GB after a
+      # base-image update, and could evict the service images' entries. The service images keep theirs:
       # deploy-vm.sh reuses a running service only while its image layers are identical.
       - name: Build and push app image
         uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7

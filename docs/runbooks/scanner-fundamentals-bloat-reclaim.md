@@ -191,4 +191,4 @@ so compare it with the scanner and data-quality workers paused, or compare row c
 ## Record
 
 Append the before and after sizes, the checksum result, the duration, and the first scan timings
-to `docs/verification/scanner-recovery.md`, and add an entry to `todo.md`.
+to `docs/verification/scanner-recovery.md`. Follow-ups go under "Open items" in `todo.md`.

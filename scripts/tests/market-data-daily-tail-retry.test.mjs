@@ -16,14 +16,13 @@ test('retry fires on the nightly tail by its exact workflow name', async () => {
   assert.doesNotMatch(retry, /^\s+(schedule|workflow_dispatch|push|pull_request):/m);
 });
 
-test('retry re-runs only a failed first attempt, on VM 104, with actions write and nothing wider', async () => {
+test('retry re-runs only a failed first attempt, with actions write and nothing wider', async () => {
   const retry = await readWorkflow('market-data-daily-tail-retry.yml');
   assert.match(retry, /^permissions: \{\}$/m);
   assert.match(
     retry,
     /\n {4}if: github\.event\.workflow_run\.conclusion == 'failure' && github\.event\.workflow_run\.run_attempt == 1\n/,
   );
-  assert.match(retry, /\n {4}runs-on: procharts-ci\n/);
   assert.match(retry, /\n {4}timeout-minutes: 5\n/);
   const permissions = retry.match(/\n {4}permissions:\n((?: {6}.*\n)+)/)?.[1];
   assert.equal(permissions, '      actions: write\n      contents: read\n');
