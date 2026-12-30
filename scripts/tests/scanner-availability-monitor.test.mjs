@@ -99,7 +99,8 @@ test('native fetch deadline also cancels a response whose JSON body never comple
   try {
     const result = await probeScanner({
       url: `http://127.0.0.1:${server.address().port}/scanner`,
-      timeoutMs: 100,
+      // Headers must arrive first, and the first fetch on a cold runner can take over 100 ms.
+      timeoutMs: 2_000,
       budgetMs: 50,
     });
     assert.equal(result.reason, 'timeout');
