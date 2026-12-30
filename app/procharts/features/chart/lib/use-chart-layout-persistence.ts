@@ -29,7 +29,7 @@ export const useChartLayoutPersistence = <Layout extends ChartLayoutIdentity>(
         migrate: (layouts) => callbacks.current.migrate(layouts),
         migrateLegacy: (layouts) => callbacks.current.migrateLegacy(layouts),
         needsMigration: (layout) => callbacks.current.needsMigration(layout),
-        restore: (layout) => callbacks.current.restore(layout),
+        restore: (layout, accountRead) => callbacks.current.restore(layout, accountRead),
         limit: callbacks.current.limit,
       }),
     [userId, client],

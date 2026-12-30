@@ -4368,7 +4368,7 @@ function ChartWorkspaceContent() {
         return migrated;
       },
       needsMigration: (layout) => hasPendingIndicatorSettingsMigration(layout.indicators),
-      restore: (layout) => {
+      restore: (layout, accountRead = false) => {
         const preserveDeepLink =
           !chartLayoutHydratedRef.current ||
           livePaneStatesRef.current[0]?.symbol === requestedChartSymbol;
@@ -4376,6 +4376,7 @@ function ChartWorkspaceContent() {
           authUser ? layout : projectSavedChartLayoutForGuest(layout),
           false,
           preserveDeepLink ? requestedChartSymbol : null,
+          accountRead || !chartLayoutHydratedRef.current,
         );
         chartLayoutHydratedRef.current = true;
         if (preserveDeepLink) applyRequestedChartSymbol();
@@ -15835,11 +15836,15 @@ const applyRequestedChartSymbol = () => {
  * `requestedSymbol` is the deep-linked symbol pane 0 keeps over the layout's own. It is
  * applied here rather than after the restore so the bars kept below are judged against the
  * series the pane actually ends up showing.
+ *
+ * `keepDrawingTool` is for the restores that arrive on their own while the page loads: the tool
+ * stays selected, and a drawing in progress stays unless its symbol or its indicator pane is gone.
  */
 const restoreSavedChartLayout = (
   layout: SavedChartLayout,
   closeOverlays = true,
   requestedSymbol: string | null = null,
+  keepDrawingTool = false,
 ) => {
   clearChartHistory();
   const layoutOption = getLayoutOptionById(layout.selectedLayoutId);
@@ -15921,8 +15926,20 @@ const restoreSavedChartLayout = (
     setSelectedDrawingId(null);
     setActiveDrawingToolbarMenu(null);
     setDrawingToolbarStatus('');
-setPendingDrawing(null);
-setActiveDrawingTool(null);
+    // Anchors carry their time, so another timeframe keeps them. Restored indicators get new ids,
+    // so a drawing on an indicator pane has lost the pane it was on.
+    const keepsDrawing = (drawing: { paneIndex: number; indicatorId?: string | null }) =>
+      keepDrawingTool &&
+      !drawing.indicatorId &&
+      currentPanes[drawing.paneIndex]?.symbol === restoredPanes[drawing.paneIndex]?.symbol;
+    setPendingDrawing((current) => (current && keepsDrawing(current) ? current : null));
+    if (freehandDrawingRef.current && !keepsDrawing(freehandDrawingRef.current)) {
+      freehandDrawingRef.current = null;
+    }
+    if (measureDrawingDragRef.current && !keepsDrawing(measureDrawingDragRef.current)) {
+      measureDrawingDragRef.current = null;
+    }
+    if (!keepDrawingTool) setActiveDrawingTool(null);
 setChartPanes(restoredPanes);
 setActivePaneIndex(clamp(layout.activePaneIndex, 0, Math.max(0, layoutOption.cells.length - 1)));
 setPersistedActiveSavedLayoutId(layout.id);

@@ -326,6 +326,31 @@ test(
   },
 );
 
+for (const saved of [null, createLayout('saved')]) {
+  test(
+    saved
+      ? 'the restore after the account read is marked as one the user did not ask for'
+      : 'an account without layouts keeps the default it has already restored',
+    { timeout: 5_000 },
+    async (context) => {
+      const restored: Array<[string, boolean]> = [];
+      const { controller } = createHarness(
+        context,
+        (request) =>
+          request.method === 'GET'
+            ? Response.json(saved ? [createRow(saved)] : [])
+            : new Response(null, { status: 204 }),
+        { restore: (layout, accountRead = false) => restored.push([layout.id, accountRead]) },
+      );
+      controller.start();
+      await waitForState(controller, (state) => state.ready);
+      await nextTurn();
+      assert.deepEqual(restored, [['placeholder', false], ...(saved ? [[saved.id, true]] : [])]);
+      assert.equal(controller.getSnapshot().activeId, saved?.id ?? 'placeholder');
+    },
+  );
+}
+
 for (const failure of ['migration', 'restoration'] as const) {
   test(
     `a cached account ${failure} failure preserves its bytes until cloud hydration replaces the fallback`,

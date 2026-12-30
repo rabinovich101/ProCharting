@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
-import type { Page, Route } from '@playwright/test';
+import type { Locator, Page, Route } from '@playwright/test';
 
+import { getChartLayoutStorageKey } from '../../features/chart/lib/chart-layout-storage';
 import { buildTestSession, E2E_BASE_URL } from './support/session';
 
 const ACCOUNT_A = { id: '00000000-0000-4000-8000-00000000000a', email: 'layout-a@example.com' };
@@ -486,4 +487,135 @@ test('keeps account layouts intact when a malformed browser layout cannot be imp
     malformedCache,
   );
   expect(pageErrors).toEqual([]);
+});
+
+const accountLayoutStorageKey = getChartLayoutStorageKey(ACCOUNT_A.id);
+
+/** The app stores the account's layouts right after it has read them, before it restores one. */
+const waitForAccountRead = async (page: Page) => {
+  await expect
+    .poll(() => page.evaluate((key) => localStorage.getItem(key), accountLayoutStorageKey))
+    .not.toBeNull();
+  // Two frames: the restore that follows the read has rendered and painted.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  );
+};
+
+/** Opens the chart with the account read still pending. */
+const openChartBeforeAccountRead = async (page: Page, rows: LayoutRow[]) => {
+  const read = createRequestGate();
+  const requests = await installMocks(page, {
+    layouts: new Map([[ACCOUNT_A.id, rows]]),
+    readGates: new Map([[ACCOUNT_A.id, read.waiting]]),
+  });
+  await page.goto('/');
+  await expect.poll(() => requests.filter((request) => request.method === 'GET').length).toBe(1);
+  const canvas = page.locator('[data-pane-row="price"] canvas.chart-canvas').first();
+  await expect(canvas).toHaveAttribute('data-candle-count', '180');
+  return { canvas, read };
+};
+
+const selectTrendline = async (page: Page, canvas: Locator) => {
+  await page.getByRole('button', { name: 'Trendline drawing tool group' }).click();
+  await page
+    .getByRole('menu', { name: 'Trend line tools' })
+    .getByRole('menuitemradio', { name: 'Trendline' })
+    .click();
+  await expect(canvas).toHaveAttribute('data-active-drawing-tool', 'trend-line');
+};
+
+const clickPlot = async (page: Page, canvas: Locator, x: number, y: number) => {
+  const box = await canvas.boundingBox();
+  expect(box).not.toBeNull();
+  await page.mouse.click(box!.x + box!.width * x, box!.y + box!.height * y);
+};
+
+test('an account without layouts keeps the drawing in progress and its undo history', async ({
+  page,
+}) => {
+  const { canvas, read } = await openChartBeforeAccountRead(page, []);
+  await selectTrendline(page, canvas);
+  await clickPlot(page, canvas, 0.3, 0.35);
+  await clickPlot(page, canvas, 0.45, 0.6);
+  await expect(canvas).toHaveAttribute('data-drawings-count', '1');
+  await selectTrendline(page, canvas);
+  await clickPlot(page, canvas, 0.55, 0.35);
+
+  read.release();
+  await waitForAccountRead(page);
+  await expect(canvas).toHaveAttribute('data-active-drawing-tool', 'trend-line');
+  await clickPlot(page, canvas, 0.7, 0.6);
+  await expect(canvas).toHaveAttribute('data-drawings-count', '2');
+
+  const undo = page
+    .getByRole('group', { name: 'Chart history' })
+    .getByRole('button', { name: 'Undo create trendline' });
+  await undo.click();
+  await expect(canvas).toHaveAttribute('data-drawings-count', '1');
+  await undo.click();
+  await expect(canvas).toHaveAttribute('data-drawings-count', '0');
+});
+
+test('restoring the account layout keeps the drawing in progress on the same symbol', async ({
+  page,
+}) => {
+  const row = createLayout('layout-default', 'Account A', 'BTCUSDT');
+  row.snapshot.panes[0].timeframe = '1w';
+  const { canvas, read } = await openChartBeforeAccountRead(page, [row]);
+  await selectTrendline(page, canvas);
+  await clickPlot(page, canvas, 0.45, 0.35);
+
+  read.release();
+  await expect(page.getByLabel('BTC/USDT 1W OHLC legend pane 1')).toBeVisible();
+  await expect(canvas).toHaveAttribute('data-candle-count', '180');
+  await expect(canvas).toHaveAttribute('data-active-drawing-tool', 'trend-line');
+  await clickPlot(page, canvas, 0.7, 0.6);
+  await expect(canvas).toHaveAttribute('data-drawings-count', '1');
+});
+
+test('restoring another symbol keeps the drawing tool but drops the point placed on the old one', async ({
+  page,
+}) => {
+  const { canvas, read } = await openChartBeforeAccountRead(page, [
+    createLayout('layout-default', 'Account A', 'ETHUSDT'),
+  ]);
+  await selectTrendline(page, canvas);
+  await clickPlot(page, canvas, 0.3, 0.35);
+
+  read.release();
+  await expect(symbolButton(page)).toContainText('ETH');
+  await expect(canvas).toHaveAttribute('data-candle-count', '180');
+  await expect(canvas).toHaveAttribute('data-active-drawing-tool', 'trend-line');
+  await clickPlot(page, canvas, 0.45, 0.35);
+  // The first click on the new symbol starts a line; it does not finish the old one.
+  await expect(canvas).toHaveAttribute('data-active-drawing-tool', 'trend-line');
+  await expect(canvas).toHaveAttribute('data-drawings-count', '0');
+  await clickPlot(page, canvas, 0.7, 0.6);
+  await expect(canvas).toHaveAttribute('data-drawings-count', '1');
+  const symbols = () =>
+    page.evaluate(() =>
+      JSON.parse(localStorage.getItem('procharting.drawings') ?? '[]').map(
+        (drawing: { symbol: string }) => drawing.symbol,
+      ),
+    );
+  await expect.poll(symbols).toEqual(['ETHUSDT']);
+});
+
+test('opening a layout by hand still clears the drawing tool', async ({ page }) => {
+  const { canvas, read } = await openChartBeforeAccountRead(page, [
+    createLayout('layout-default', 'Account A', 'BTCUSDT'),
+    createLayout('layout-other', 'Other layout', 'BTCUSDT', false),
+  ]);
+  read.release();
+  await waitForAccountRead(page);
+  await selectTrendline(page, canvas);
+  await clickPlot(page, canvas, 0.3, 0.35);
+  await page.getByRole('button', { name: 'Manage layouts', exact: true }).click();
+  await expect(canvas).toHaveAttribute('data-active-drawing-tool', 'trend-line');
+  await page.getByRole('menuitem', { name: /Other layout/ }).click();
+  await expect(canvas).toHaveAttribute('data-active-drawing-tool', '');
 });
