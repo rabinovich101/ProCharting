@@ -180,11 +180,15 @@ because a baseline cannot tell an old client's resurrected record from a new add
   changes deselect deleted drawings and clear whole-collection undo history, so an unrelated undo
   cannot restore another tab's deletion.
 - Until that edit the array may hold an older format, a deleted drawing (the journal hides it), one
-  without an id or one stored twice. An id made up for a drawing comes from its content, so every
-  load and tab agrees; the journal's markers under the earlier, position-based id still count, for
-  drawings without an id only. A symbol and anchor times worked out for a drawing that lacks them go
-  to `procharting.drawings.metadata.v1`, never over what another tab stored; a time counts only
-  while the anchor is still at the `logicalIndex` it was worked out for.
+  without an id or one stored twice. A drawing without an id gets the id every version gives it, from
+  kind, date and position; its content id finds it again when the position changes, and a deletion
+  journals both. Only drawings without an id are matched that way.
+- A symbol and anchor times worked out for a drawing that lacks them go to
+  `procharting.drawings.metadata.v1`, never to the array without an edit. The first saved answer
+  counts in every tab. Times come only from the drawing's own symbol and hold while the anchor is at
+  the `logicalIndex` they were worked out for.
+- A deletion marker or metadata that could not be written is kept and written with the next save.
+- Legacy layout drawings are imported by the same rules, and only while no array exists.
 - Limits: old clients must refresh to honour the journal; deletions overwritten before an updated
   client saw them are lost; `localStorage` has no cross-writer transaction.
 - Guards: `tests/drawing-storage.test.mts`, `tests/e2e/drawing-persistence.spec.ts`.

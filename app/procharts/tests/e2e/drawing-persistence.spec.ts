@@ -863,21 +863,21 @@ test.describe('drawing persistence across tabs', () => {
       [DRAWINGS_STORAGE_KEY]: [DATED_DRAWING],
       [DELETED_DRAWING_IDS_STORAGE_KEY]: [POSITION_ID],
     });
+    await holdAutosave(page);
+    // `next dev` opens the chart twice, so the failure lasts until the test ends it.
     await page.addInitScript((journalKey) => {
-      if (window.sessionStorage.getItem('e2e.journal-failed') !== null) return;
       const originalSetItem = Storage.prototype.setItem;
       Storage.prototype.setItem = function (key, value) {
-        if (key === journalKey && window.sessionStorage.getItem('e2e.journal-failed') === null) {
-          originalSetItem.call(window.sessionStorage, 'e2e.journal-failed', 'true');
+        if (key === journalKey && window.sessionStorage.getItem('e2e.journal-writable') === null) {
           throw new DOMException('Injected journal failure', 'QuotaExceededError');
         }
         originalSetItem.call(this, key, value);
       };
     }, DELETED_DRAWING_IDS_STORAGE_KEY);
     await openChart(page, diagnostics, undefined, 0);
-    await expect
-      .poll(() => page.evaluate(() => sessionStorage.getItem('e2e.journal-failed')))
-      .toBe('true');
+    await expect(canvasOf(page)).toHaveAttribute('data-candle-count', '240');
+    await flush(page);
+    await page.evaluate(() => sessionStorage.setItem('e2e.journal-writable', 'true'));
     await flush(page);
     await expect
       .poll(() =>
