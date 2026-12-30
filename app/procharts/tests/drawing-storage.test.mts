@@ -662,14 +662,6 @@ test('copies of a drawing in different field orders are matched together', () =>
     assert.deepEqual(readShown(copies, createIdentity(['trend-line-123-1'])), []);
   }
 
-  // That version showed the two as two drawings. Deleting one of them leaves the other.
-  const one = createDeleted();
-  one.contentIds.set(createDrawingContentId(reversed), 'trend-line-123-1');
-  assert.deepEqual(identifyStoredDrawings([storedLine, reversed], one), [
-    'trend-line-123-1',
-    'trend-line-123-1',
-  ]);
-
   // An earlier version that knew it by another id has deleted it.
   const elsewhere = createIdentity();
   identifyStoredDrawings([storedLine], elsewhere);
@@ -678,6 +670,174 @@ test('copies of a drawing in different field orders are matched together', () =>
 
   // Its marker says nothing about a field order it has not seen, but a new drawing stays.
   assert.deepEqual(readShown([other, reversed], createDeleted()), [other, reversed]);
+});
+
+test('copies that an earlier version showed as two drawings stay two', () => {
+  const { anchors, createdAt, kind } = storedLine;
+  const sorted = { anchors, createdAt, kind };
+  // Two orders of which one is the sorted one, and two of which none is.
+  for (const [first, second] of [
+    [sorted, { kind, createdAt, anchors }],
+    [{ kind, createdAt, anchors }, sorted],
+    [
+      { kind, createdAt, anchors },
+      { createdAt, kind, anchors },
+    ],
+  ] as const) {
+    const [firstId, secondId] = [first, second].map(createDrawingContentId) as [string, string];
+    const createShown = (deletedIds: string[] = []) => {
+      const identity = createIdentity(deletedIds);
+      identity.contentIds.set(firstId, 'trend-line-123-0').set(secondId, 'trend-line-123-1');
+      return identity;
+    };
+    assert.deepEqual(identifyStoredDrawings([second, first], createShown()), [
+      'trend-line-123-1',
+      'trend-line-123-0',
+    ]);
+
+    // The first is deleted. A list without the second in it must not take that along.
+    for (const lists of [
+      [[second]],
+      [[first, second]],
+      [[second, first]],
+      [[first], [second]],
+      [[first], [second, first], [second]],
+    ]) {
+      const identity = createShown(['trend-line-123-0', firstId]);
+      for (const list of lists) {
+        const ids = identifyStoredDrawings(list, identity);
+        const shown = ids.filter((id) => !identity.deletedIds.has(id));
+        assert.deepEqual(shown, list.includes(second) ? ['trend-line-123-1'] : []);
+        // As after a reload: what is saved is all there is to go by.
+        identity.deletedIds = markDeletedContent(
+          identity.deletedIds,
+          new Set(),
+          identity.contentIds,
+        );
+        identity.contentIds = new Map(identity.contentIds);
+      }
+      assert.equal(identity.deletedIds.has(secondId), false);
+    }
+
+    // Both deleted, or both known as the deleted one: neither comes back.
+    const both = createShown(['trend-line-123-0', firstId, 'trend-line-123-1', secondId]);
+    assert.deepEqual(readShown([second, first], both), []);
+    const same = createIdentity(['trend-line-123-0']);
+    same.contentIds.set(firstId, 'trend-line-123-0').set(secondId, 'trend-line-123-0');
+    assert.deepEqual(readShown([second, first], same), []);
+  }
+});
+
+test('a copy whose id another drawing has taken is not taken for the deleted copy', () => {
+  const { anchors, createdAt, kind } = storedLine;
+  const live = { kind, createdAt, anchors };
+  const third = { createdAt, anchors, kind };
+  const owner = { ...live, id: 'trend-line-123-1', anchors: [{ logicalIndex: 1, price: 9 }] };
+  // The deleted copy has the sorted order, and an order that is not.
+  for (const deleted of [
+    { anchors, createdAt, kind },
+    { createdAt, kind, anchors },
+  ]) {
+    const [deletedId, liveId, thirdId] = [deleted, live, third].map(createDrawingContentId) as [
+      string,
+      string,
+      string,
+    ];
+    const createDeleted = () => {
+      const identity = createIdentity(['trend-line-123-0', deletedId]);
+      identity.contentIds.set(deletedId, 'trend-line-123-0').set(liveId, 'trend-line-123-1');
+      return identity;
+    };
+    for (const list of [
+      [deleted, live, owner],
+      [live, deleted, owner],
+      [owner, deleted, live],
+    ]) {
+      const identity = createDeleted();
+      const shown = list.filter((drawing) => drawing !== deleted);
+      assert.deepEqual(readShown(list, identity), shown);
+      assert.deepEqual(readShown(list, identity), shown, 'the same after a reload');
+      assert.deepEqual(readShown([live], identity), [live]);
+      assert.equal(identity.deletedIds.has(liveId), false);
+      // Deleting the drawing that has the id now leaves the copy.
+      identity.deletedIds = markDeletedContent(
+        new Set([...identity.deletedIds, owner.id]),
+        new Set(),
+        identity.contentIds,
+      );
+      assert.deepEqual(readShown(list, identity), [live]);
+    }
+
+    // Two copies that have both lost their ids stay two.
+    const two = createDeleted();
+    two.contentIds.set(thirdId, 'trend-line-123-2');
+    const owners = [owner, { ...owner, id: 'trend-line-123-2' }];
+    const ids = identifyStoredDrawings([deleted, live, third, ...owners], two);
+    assert.equal(new Set(ids).size, 5);
+    assert.deepEqual(
+      ids.map((id) => two.deletedIds.has(id)),
+      [true, false, false, false, false],
+    );
+  }
+
+  // The one that loses its id has the sorted order. It keeps the new id once the owner is gone.
+  const sorted = { anchors, createdAt, kind };
+  const pair = createIdentity();
+  pair.contentIds
+    .set(createDrawingContentId(sorted), 'trend-line-123-1')
+    .set(createDrawingContentId(live), 'trend-line-123-2');
+  const pairIds = [createDrawingContentId(sorted), 'trend-line-123-2'];
+  assert.deepEqual(identifyStoredDrawings([sorted, live, owner], pair).slice(0, 2), pairIds);
+  assert.deepEqual(identifyStoredDrawings([sorted, live], pair), pairIds);
+
+  // Without a date the id is the content id, and a copy stored with it is the same drawing.
+  const undated = { kind, anchors };
+  const [deletedId, liveId] = [{ anchors, kind }, undated].map(createDrawingContentId) as [
+    string,
+    string,
+  ];
+  const identity = createIdentity([deletedId]);
+  identity.contentIds.set(deletedId, deletedId).set(liveId, liveId);
+  const list = [{ anchors, kind }, undated, { ...undated, id: liveId }];
+  for (let read = 0; read < 2; read += 1) {
+    assert.deepEqual(identifyStoredDrawings(list, identity).slice(1), [liveId, liveId]);
+    assert.equal(identity.deletedIds.has(liveId), false);
+  }
+});
+
+test('a drawing known in several field orders stays one when another drawing takes its id', () => {
+  const { anchors, createdAt, kind } = storedLine;
+  const first = { anchors, createdAt, kind };
+  const second = { kind, createdAt, anchors };
+  const third = { createdAt, anchors, kind };
+  const owner = { ...second, id: 'trend-line-123-0', anchors: [{ logicalIndex: 1, price: 9 }] };
+  for (const list of [
+    [first, second, owner],
+    [second, first, owner],
+    [owner, third, second, first],
+    // The other orders come back in a later list.
+    [second, owner],
+    [third, owner],
+  ]) {
+    const identity = createIdentity();
+    for (const drawing of [second, first, third]) identifyStoredDrawings([drawing], identity);
+    const [movedId] = identifyStoredDrawings(list, identity).filter((id) => id !== owner.id);
+    for (const copies of [list, [first, second, third, owner], [third, first, owner]]) {
+      assert.deepEqual(
+        [...new Set(identifyStoredDrawings(copies, identity))].sort(),
+        [movedId, owner.id].sort(),
+      );
+    }
+
+    // Deleting it leaves no order of it that could bring it back, and leaves the owner.
+    const deleteId = (id: string) => ({
+      deletedIds: markDeletedContent(new Set([id]), new Set(), identity.contentIds),
+      contentIds: new Map(identity.contentIds),
+    });
+    const all = [first, second, third, owner];
+    assert.deepEqual(readShown(all, deleteId(movedId!)), [owner]);
+    assert.deepEqual(readShown(all, deleteId(owner.id)), [first, second, third]);
+  }
 });
 
 test('deleting a drawing marks its content, and an undo takes the mark away', () => {

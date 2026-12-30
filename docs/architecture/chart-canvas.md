@@ -185,7 +185,8 @@ because a baseline cannot tell an old client's resurrected record from a new add
   journals both. A known drawing keeps its id when a new one is in its old position, and a position
   marker hides nothing else once its id is known for a drawing. The content id ignores the order of
   the fields; the one in the stored order counts too, as earlier versions saved it, so copies in
-  different orders are matched together. Only drawings without an id are matched that way.
+  different orders are matched together, except one that is known by an id of its own. Only drawings
+  without an id are matched that way.
 - A symbol and anchor times worked out for a drawing that lacks them go to
   `procharting.drawings.metadata.v1`, never to the array without an edit. The first saved answer
   counts in every tab. Times come only from the drawing's own symbol and hold while the anchor is at

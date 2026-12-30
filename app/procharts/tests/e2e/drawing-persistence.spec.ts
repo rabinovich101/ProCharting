@@ -1057,6 +1057,119 @@ test.describe('drawing persistence across tabs', () => {
     });
   }
 
+  const SORTED_DRAWING = Object.fromEntries(
+    Object.entries(DATED_DRAWING).sort(([one], [other]) => (one < other ? -1 : 1)),
+  ) as typeof DATED_DRAWING;
+  for (const { deleted, live, order } of [
+    { deleted: SORTED_DRAWING, live: DATED_DRAWING, order: 'sorted' },
+    { deleted: REORDERED_DRAWING, live: DATED_DRAWING, order: 'unsorted' },
+  ]) {
+    test(`of two copies that the version before showed, the one left stays when the other was deleted, ${order} fields`, async ({
+      page,
+      context,
+    }) => {
+      const diagnostics: string[] = [];
+      const [deletedId, liveId] = [deleted, live].map(createDrawingContentId);
+      const { write } = await openStorageWriter(context, {
+        // Read on its own first, the deleted copy must not leave a marker that hides the other.
+        [DRAWINGS_STORAGE_KEY]: [IDENTIFIED_DRAWING, deleted],
+        [DELETED_DRAWING_IDS_STORAGE_KEY]: [POSITION_ID, deletedId],
+        [DRAWING_METADATA_STORAGE_KEY]: {
+          [POSITION_ID]: { contentIds: [deletedId] },
+          'trend-line-123-1': { contentIds: [liveId] },
+        },
+      });
+      await openChart(page, diagnostics, undefined, 1);
+      await expect(canvasOf(page)).toHaveAttribute('data-candle-count', '240');
+      await flush(page);
+      for (const list of [[live], [deleted, live], [live, deleted]]) {
+        await write({ [DRAWINGS_STORAGE_KEY]: [IDENTIFIED_DRAWING, ...list] });
+        await expect(canvasOf(page)).toHaveAttribute('data-drawings-count', '2');
+        await flush(page);
+        await page.reload();
+        await expect(canvasOf(page)).toHaveAttribute('data-candle-count', '240');
+        await expect(canvasOf(page)).toHaveAttribute('data-drawings-count', '2');
+      }
+      await expectDrawingsLeft(page, [IDENTIFIED_DRAWING, live]);
+      expect(await readPersistedDrawingIds(page)).toEqual(['other', 'trend-line-123-1']);
+      expect(diagnostics).toEqual([]);
+    });
+  }
+
+  test('a copy whose id another drawing has taken stays when the other copy was deleted', async ({
+    page,
+    context,
+  }) => {
+    const diagnostics: string[] = [];
+    const [deletedId, liveId] = [SORTED_DRAWING, DATED_DRAWING].map(createDrawingContentId);
+    const owner = { ...NEW_DRAWING, id: 'trend-line-123-1' };
+    const { write } = await openStorageWriter(context, {
+      [DRAWINGS_STORAGE_KEY]: [SORTED_DRAWING, DATED_DRAWING, owner],
+      [DELETED_DRAWING_IDS_STORAGE_KEY]: [POSITION_ID, deletedId],
+      [DRAWING_METADATA_STORAGE_KEY]: {
+        [POSITION_ID]: { contentIds: [deletedId] },
+        [owner.id]: { contentIds: [liveId] },
+      },
+    });
+    await openChart(page, diagnostics, undefined, 2);
+    await flush(page);
+    await page.reload();
+    await expect(canvasOf(page)).toHaveAttribute('data-candle-count', '240');
+    await expect(canvasOf(page)).toHaveAttribute('data-drawings-count', '2');
+
+    // Without the owner the copy is still there.
+    await write({ [DRAWINGS_STORAGE_KEY]: [DATED_DRAWING] });
+    await expect(canvasOf(page)).toHaveAttribute('data-drawings-count', '1');
+    await flush(page);
+    await page.reload();
+    await expectDrawingsLeft(page, [DATED_DRAWING]);
+    expect(diagnostics).toEqual([]);
+  });
+
+  for (const isReadInParts of [false, true]) {
+    test(`a drawing known in two field orders stays one when another drawing takes its id${isReadInParts ? ', the orders read one after the other' : ''}`, async ({
+      page,
+      context,
+    }) => {
+      const diagnostics: string[] = [];
+      const owner = { ...NEW_DRAWING, id: POSITION_ID };
+      const both = { [DRAWINGS_STORAGE_KEY]: [SORTED_DRAWING, DATED_DRAWING, owner] };
+      const { writer, write } = await openStorageWriter(context, {
+        [DRAWINGS_STORAGE_KEY]: [DATED_DRAWING],
+      });
+      await openChart(page, diagnostics);
+      await expect
+        .poll(() => writer.evaluate((key) => localStorage[key], DRAWING_METADATA_STORAGE_KEY))
+        .toContain(createDrawingContentId(SORTED_DRAWING));
+
+      const reopen = async (count: string) => {
+        await flush(page);
+        await page.reload();
+        await expect(canvasOf(page)).toHaveAttribute('data-candle-count', '240');
+        await expect(canvasOf(page)).toHaveAttribute('data-drawings-count', count);
+      };
+      if (isReadInParts) {
+        await write({ [DRAWINGS_STORAGE_KEY]: [SORTED_DRAWING, owner] });
+        await expect(canvasOf(page)).toHaveAttribute('data-drawings-count', '2');
+        await reopen('2');
+      }
+      await write(both);
+      await reopen('2');
+
+      // Deleting it deletes both orders of it.
+      await page.getByRole('button', { name: 'Object tree and data window' }).click();
+      await page.locator('.wb-tree-row.wb-tree-drawing').first().click();
+      await page.getByRole('button', { name: 'Delete drawing', exact: true }).click();
+      await expect(canvasOf(page)).toHaveAttribute('data-drawings-count', '1');
+      await flush(page);
+      expect(await readPersistedDrawingIds(page)).toEqual([POSITION_ID]);
+      await write(both);
+      await reopen('1');
+      await expectDrawingsLeft(page, [owner]);
+      expect(diagnostics).toEqual([]);
+    });
+  }
+
   test('a deletion marker that could not be saved while opening is saved later', async ({
     page,
     context,
