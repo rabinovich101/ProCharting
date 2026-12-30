@@ -47,6 +47,35 @@ export const reconcileDrawingStorage = <Drawing extends { id: string }>(
 };
 
 /**
+ * Whether the merged drawings have to be written over `raw`, the stored text. A write replaces
+ * whatever another tab has stored since `raw` was read, so text that only differs in format (an
+ * older version's fields) is left alone until there is something to save: an edit, a deleted
+ * drawing that an older version wrote back, or a drawing without an id, which would get another
+ * one on every load.
+ * @param stored The drawings of `raw`, as passed to `reconcileDrawingStorage`.
+ */
+export const hasDrawingsToSave = <Drawing extends { id: string }>(
+  raw: string | null,
+  stored: Drawing[],
+  merged: Drawing[],
+  deletedIds: ReadonlySet<string>,
+): boolean => {
+  // The merge keeps the stored object of every drawing this tab did not change.
+  if (
+    merged.length !== stored.length ||
+    merged.some((drawing, index) => drawing !== stored[index])
+  ) {
+    return true;
+  }
+  const saved: unknown = raw === null ? [] : JSON.parse(raw);
+  if (!Array.isArray(saved)) return true;
+  return saved.some((drawing: { id?: unknown } | null) => {
+    const id = drawing?.id;
+    return typeof id !== 'string' || id === '' || deletedIds.has(id);
+  });
+};
+
+/**
  * Apply only changes since this tab's last storage snapshot to the latest collection.
  * A deletion on either side wins over an edit; additions after a saved deletion (undo)
  * remain intentional additions. Local ordering wins only when this tab changed it.

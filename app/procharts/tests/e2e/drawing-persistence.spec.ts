@@ -405,6 +405,81 @@ test.describe('drawing persistence across tabs', () => {
     expect(diagnostics).toEqual([]);
   });
 
+  for (const { trigger, change, drawings } of ['startup save', 'pagehide'].flatMap((trigger) => [
+    { trigger, change: 'a deletion', drawings: [] },
+    {
+      trigger,
+      change: 'an addition',
+      drawings: [SEEDED_DRAWING, { ...SEEDED_DRAWING, id: 'added-in-another-tab' }],
+    },
+  ])) {
+    test(`a chart without edits keeps ${change} that an older tab stores during its ${trigger}`, async ({
+      page,
+      context,
+    }) => {
+      const diagnostics: string[] = [];
+      const storedByOlderTab = JSON.stringify(drawings);
+      // Puts the older tab's write between the chart's read of the stored drawings and its
+      // write, where the chart cannot see it. Only on the first load: the reload is a normal one.
+      await page.addInitScript(
+        ({ storageKey, olderValue, holdStartupSave }) => {
+          if (window.sessionStorage.getItem('e2e.drawing-writes') !== null) return;
+          window.sessionStorage.setItem('e2e.drawing-writes', '0');
+          const originalSetItem = Storage.prototype.setItem;
+          Storage.prototype.setItem = function (key, value) {
+            if (this === window.localStorage && key === storageKey) {
+              const writes = Number(window.sessionStorage.getItem('e2e.drawing-writes')) + 1;
+              originalSetItem.call(window.sessionStorage, 'e2e.drawing-writes', String(writes));
+              originalSetItem.call(this, key, olderValue);
+            }
+            originalSetItem.call(this, key, value);
+          };
+          if (!holdStartupSave) return;
+          const originalSetTimeout = window.setTimeout.bind(window);
+          // The save is debounced by 250 ms; without it `pagehide` is the first one to write.
+          window.setTimeout = ((handler: TimerHandler, delay?: number, ...args: unknown[]) =>
+            delay === 250 ? 0 : originalSetTimeout(handler, delay, ...args)) as typeof setTimeout;
+        },
+        {
+          storageKey: DRAWINGS_STORAGE_KEY,
+          olderValue: storedByOlderTab,
+          holdStartupSave: trigger === 'pagehide',
+        },
+      );
+      await openChart(page, diagnostics);
+      if (trigger === 'pagehide') {
+        await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+      } else {
+        await page.waitForTimeout(600);
+      }
+      const writes = await page.evaluate(() => sessionStorage.getItem('e2e.drawing-writes'));
+
+      if (writes === '0') {
+        const legacyPage = await context.newPage();
+        await legacyPage.route('**/__drawing-storage', (route) =>
+          route.fulfill({ body: '<!doctype html>', contentType: 'text/html' }),
+        );
+        await legacyPage.goto('/__drawing-storage');
+        await legacyPage.evaluate(
+          ({ storageKey, olderValue }) => window.localStorage.setItem(storageKey, olderValue),
+          { storageKey: DRAWINGS_STORAGE_KEY, olderValue: storedByOlderTab },
+        );
+      }
+      await page.reload();
+      await expect(page.locator('canvas.chart-canvas').first()).toHaveAttribute(
+        'data-candle-count',
+        '240',
+      );
+      await expect(page.locator('canvas.chart-canvas').first()).toHaveAttribute(
+        'data-drawings-count',
+        String(drawings.length),
+      );
+      expect(await readPersistedDrawingIds(page)).toEqual(drawings.map((drawing) => drawing.id));
+      expect(writes).toBe('0');
+      expect(diagnostics).toEqual([]);
+    });
+  }
+
   test('synchronizes deletion and undo when only the deletion journal changes', async ({
     page,
     context,

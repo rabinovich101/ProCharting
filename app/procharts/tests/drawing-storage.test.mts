@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  hasDrawingsToSave,
   mergeDrawingSnapshots,
   parseDrawingDeletions,
   reconcileDrawingStorage,
@@ -145,4 +146,49 @@ test('malformed deletion journals cannot silently remove deletion protection', (
   for (const raw of ['null', '{}', 'true', '[1]', '["line",null]', '{']) {
     assert.throws(() => parseDrawingDeletions(raw));
   }
+});
+
+const savesAfter = (
+  raw: string | null,
+  baseline: Array<typeof line>,
+  local: Array<typeof line>,
+  { stored = baseline, deleted = [] as string[], restored = [] as string[] } = {},
+) => {
+  const result = reconcileDrawingStorage(
+    baseline,
+    local,
+    stored,
+    new Set(deleted),
+    new Set(restored),
+  );
+  return hasDrawingsToSave(raw, stored, result.drawings, result.deletedIds);
+};
+
+test('drawings stored in an older format are not written again without an edit', () => {
+  const raw = JSON.stringify([{ id: 'line' }, { id: 'arrow', oldField: 1 }]);
+  assert.equal(savesAfter(raw, [line, arrow], [line, arrow]), false);
+  assert.equal(savesAfter(null, [], []), false);
+  // Another tab's version, read a moment ago, is no edit of this tab either.
+  assert.equal(
+    savesAfter(raw, [line, arrow], [line, arrow], { stored: [{ ...line }, { ...arrow }] }),
+    false,
+  );
+});
+
+test('an edit is written, also when an earlier write of it failed', () => {
+  const raw = JSON.stringify([line, arrow]);
+  assert.equal(savesAfter(raw, [line, arrow], [{ ...line, color: 'green' }, arrow]), true);
+  assert.equal(savesAfter(raw, [line, arrow], [arrow]), true);
+  assert.equal(savesAfter(raw, [line, arrow], [arrow, line]), true);
+  assert.equal(savesAfter(null, [], [line]), true);
+  assert.equal(
+    savesAfter(JSON.stringify([arrow]), [arrow], [arrow, line], { restored: ['line'] }),
+    true,
+  );
+});
+
+test('a deleted drawing that an older version wrote back, or one without an id, is written over', () => {
+  const raw = JSON.stringify([line, arrow]);
+  assert.equal(savesAfter(raw, [arrow], [arrow], { deleted: ['line'] }), true);
+  assert.equal(savesAfter(JSON.stringify([{ color: 'blue' }]), [line], [line]), true);
 });

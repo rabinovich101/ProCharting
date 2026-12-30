@@ -79,6 +79,7 @@ import {
 import { parseSymbolExpression } from '@/lib/symbolExpressions';
 import {
   DRAWING_DELETIONS_STORAGE_KEY,
+  hasDrawingsToSave,
   parseDrawingDeletions,
   reconcileDrawingStorage,
 } from '@/features/chart/lib/drawing-storage';
@@ -6047,7 +6048,11 @@ function ChartWorkspaceContent() {
         savedDeletions = protectedDeletions;
         drawingDeletionsValueRef.current = savedDeletions;
       }
-      if (persistChanges && serialized !== raw) {
+      const savesDrawings =
+        persistChanges &&
+        serialized !== raw &&
+        hasDrawingsToSave(raw, stored, merged, reconciled.deletedIds);
+      if (savesDrawings) {
         window.localStorage.setItem(CHART_DRAWINGS_STORAGE_KEY, serialized);
         drawingsStorageValueRef.current = serialized;
       }
@@ -6076,7 +6081,7 @@ function ChartWorkspaceContent() {
       drawingsStorageSnapshotRef.current = persistChanges
         ? merged
         : stored.filter((drawing) => !protectedIds.has(drawing.id));
-      drawingsStorageValueRef.current = persistChanges ? serialized : raw;
+      drawingsStorageValueRef.current = savesDrawings ? serialized : raw;
       drawingDeletionsValueRef.current = savedDeletions;
       if (persistChanges) restoredDrawingIdsRef.current.clear();
     } catch {
