@@ -163,9 +163,9 @@ apply drawings; a legacy `drawings` snapshot in old layout JSON migrates only wh
 
 Saves reconcile against a fresh read (`lib/drawing-storage.ts`), applying only the workspace's own
 changes since its last acknowledged snapshot. Deletion beats an edit of the same drawing; unrelated
-additions and edits survive; a saved deletion can be undone; clean tabs do not rewrite, also when the
-stored text is in an older format (`hasDrawingsToSave`); failed reads or writes do not advance the
-baseline. `procharting.drawings.deletedIds.v1` journals deleted IDs,
+additions and edits survive; a saved deletion can be undone; only an edit in this tab
+(`hasLocalDrawingEdits`) writes the array, and that write also cleans it up; failed reads or writes
+do not advance the baseline. `procharting.drawings.deletedIds.v1` journals deleted IDs,
 because a baseline cannot tell an old client's resurrected record from a new addition after reload.
 
 - Deletions (local or observed remote) hit the journal before the array write or baseline advance.
@@ -179,6 +179,11 @@ because a baseline cannot tell an old client's resurrected record from a new add
   `pagehide` and back/forward-cache returns, reading current values, not event payloads; external
   changes deselect deleted drawings and clear whole-collection undo history, so an unrelated undo
   cannot restore another tab's deletion.
+- Until that edit the array may hold an older format, a deleted drawing (the journal hides it), one
+  without an id or one stored twice. An id made up for a drawing comes from its content, so every
+  load and tab agrees; the journal's markers under the earlier, position-based id still count, for
+  drawings without an id only. A symbol and anchor times worked out for a drawing that lacks them go
+  to `procharting.drawings.metadata.v1`, never over what another tab stored.
 - Limits: old clients must refresh to honour the journal; deletions overwritten before an updated
   client saw them are lost; `localStorage` has no cross-writer transaction.
 - Guards: `tests/drawing-storage.test.mts`, `tests/e2e/drawing-persistence.spec.ts`.

@@ -4,6 +4,12 @@
 export const DRAWING_DELETIONS_STORAGE_KEY = 'procharting.drawings.deletedIds.v1';
 
 /**
+ * The symbol and anchor times a chart has worked out for drawings stored without them. They have
+ * a key of their own because the drawing list may only be written for an edit.
+ */
+export const DRAWING_METADATA_STORAGE_KEY = 'procharting.drawings.metadata.v1';
+
+/**
  * Read the deletion journal without silently discarding protection on malformed data.
  * @returns The saved deleted IDs, or an empty set for installations without a journal.
  * @throws If the journal is not a JSON array of drawing IDs.
@@ -47,33 +53,110 @@ export const reconcileDrawingStorage = <Drawing extends { id: string }>(
 };
 
 /**
- * Whether the merged drawings have to be written over `raw`, the stored text. A write replaces
- * whatever another tab has stored since `raw` was read, so text that only differs in format (an
- * older version's fields) is left alone until there is something to save: an edit, a deleted
- * drawing that an older version wrote back, or a drawing without an id, which would get another
- * one on every load.
- * @param stored The drawings of `raw`, as passed to `reconcileDrawingStorage`.
+ * Whether this tab has something of its own to save. A write replaces whatever another tab has
+ * stored since the last read, so the stored text is left alone until then, also when it needs
+ * cleaning up: an older format, a deleted drawing that an older version wrote back (the journal
+ * hides it), a drawing without an id or one stored twice. The next edit writes the clean list.
+ * @param baseline The drawings as this tab last read or saved them. A failed write leaves it as it
+ * was, so the edit still counts and is written the next time.
  */
-export const hasDrawingsToSave = <Drawing extends { id: string }>(
-  raw: string | null,
-  stored: Drawing[],
-  merged: Drawing[],
-  deletedIds: ReadonlySet<string>,
-): boolean => {
-  // The merge keeps the stored object of every drawing this tab did not change.
-  if (
-    merged.length !== stored.length ||
-    merged.some((drawing, index) => drawing !== stored[index])
-  ) {
-    return true;
-  }
-  const saved: unknown = raw === null ? [] : JSON.parse(raw);
-  if (!Array.isArray(saved)) return true;
-  return saved.some((drawing: { id?: unknown } | null) => {
-    const id = drawing?.id;
-    return typeof id !== 'string' || id === '' || deletedIds.has(id);
+export const hasLocalDrawingEdits = <Drawing extends { id: string }>(
+  baseline: Drawing[],
+  local: Drawing[],
+  restoredIds: ReadonlySet<string>,
+): boolean =>
+  restoredIds.size > 0 ||
+  baseline.length !== local.length ||
+  local.some((drawing, index) => {
+    const before = baseline[index]!;
+    return drawing !== before && JSON.stringify(drawing) !== JSON.stringify(before);
   });
+
+/**
+ * An id for a drawing stored without one. It comes from the stored content, so every load and
+ * every tab gets the same id until an edit saves it.
+ */
+export const createStoredDrawingId = (drawing: { kind?: unknown; createdAt?: unknown }): string => {
+  // FNV-1a, 32 bits.
+  let hash = 0x811c9dc5;
+  for (const character of JSON.stringify(drawing)) {
+    hash = Math.imul(hash ^ character.codePointAt(0)!, 0x01000193) >>> 0;
+  }
+  const createdAt = Number.isFinite(drawing.createdAt) ? String(drawing.createdAt) : 'undated';
+  return `${String(drawing.kind)}-${createdAt}-${hash.toString(36)}`;
 };
+
+/**
+ * The id that versions before `createStoredDrawingId` gave such a drawing, from its position in
+ * the list. Only for reading their deletion markers. They dated a drawing without `createdAt` by
+ * the clock, so that id cannot be known again.
+ */
+export const getPreviousStoredDrawingId = (
+  drawing: { kind?: unknown; createdAt?: unknown },
+  index: number,
+): string | null =>
+  Number.isFinite(drawing.createdAt)
+    ? `${String(drawing.kind)}-${String(drawing.createdAt)}-${index}`
+    : null;
+
+export interface DrawingMetadata {
+  symbol?: string;
+  /** By anchor position; null where the stored anchor has a time. */
+  anchorTimes?: Array<number | null>;
+}
+
+/** Reads `DRAWING_METADATA_STORAGE_KEY`. Unreadable text counts as none: it can be worked out again. */
+export const parseDrawingMetadata = (raw: string | null): Map<string, DrawingMetadata> => {
+  try {
+    const parsed: unknown = raw === null ? null : JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return new Map();
+    return new Map(
+      Object.entries(parsed as Record<string, DrawingMetadata | null>).flatMap(([id, metadata]) =>
+        metadata && typeof metadata === 'object' ? [[id, metadata] as const] : [],
+      ),
+    );
+  } catch {
+    return new Map();
+  }
+};
+
+/** Fills in what a drawing lacks and leaves everything it has. Returns the same list if nothing. */
+export const fillDrawingMetadata = <
+  Drawing extends { id: string; symbol: string; anchors: Array<{ time?: number }> },
+>(
+  drawings: Drawing[],
+  metadata: ReadonlyMap<string, DrawingMetadata>,
+): Drawing[] => {
+  let changed = false;
+  const filled = drawings.map((drawing) => {
+    const { symbol, anchorTimes } = metadata.get(drawing.id) ?? {};
+    const fillsSymbol = drawing.symbol === '' && typeof symbol === 'string' && symbol !== '';
+    const fillsTimes = drawing.anchors.some(
+      (anchor, index) => !Number.isFinite(anchor.time) && Number.isFinite(anchorTimes?.[index]),
+    );
+    if (!fillsSymbol && !fillsTimes) return drawing;
+    changed = true;
+    return {
+      ...drawing,
+      ...(fillsSymbol ? { symbol } : {}),
+      ...(fillsTimes
+        ? {
+            anchors: drawing.anchors.map((anchor, index) =>
+              Number.isFinite(anchor.time) || !Number.isFinite(anchorTimes?.[index])
+                ? anchor
+                : { ...anchor, time: anchorTimes![index]! },
+            ),
+          }
+        : {}),
+    };
+  });
+  return changed ? filled : drawings;
+};
+
+/** One drawing per id: the place of the first and the content of the last, as a merge keeps it. */
+export const removeDuplicateDrawings = <Drawing extends { id: string }>(
+  drawings: Drawing[],
+): Drawing[] => Array.from(new Map(drawings.map((drawing) => [drawing.id, drawing])).values());
 
 /**
  * Apply only changes since this tab's last storage snapshot to the latest collection.

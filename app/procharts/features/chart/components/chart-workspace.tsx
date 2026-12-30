@@ -78,10 +78,17 @@ import {
 } from '@/lib/sessionVolumeProfile';
 import { parseSymbolExpression } from '@/lib/symbolExpressions';
 import {
+  createStoredDrawingId,
   DRAWING_DELETIONS_STORAGE_KEY,
-  hasDrawingsToSave,
+  DRAWING_METADATA_STORAGE_KEY,
+  type DrawingMetadata,
+  fillDrawingMetadata,
+  getPreviousStoredDrawingId,
+  hasLocalDrawingEdits,
   parseDrawingDeletions,
+  parseDrawingMetadata,
   reconcileDrawingStorage,
+  removeDuplicateDrawings,
 } from '@/features/chart/lib/drawing-storage';
 import {
   getAssetIconUrl,
@@ -1977,10 +1984,18 @@ const sanitizeFibLevels = (levels: unknown, kind: DrawingToolId): DrawingFibLeve
 
   return sanitized.length > 0 ? sanitized : createDefaultFibLevels(kind);
 };
-const sanitizeSavedDrawings = (drawings: unknown, paneCount: number): ChartDrawing[] => {
+/**
+ * `deletedIds` gains the id of every drawing stored without one that an earlier version has marked
+ * as deleted under the id it gave it then.
+ */
+const sanitizeSavedDrawings = (
+  drawings: unknown,
+  paneCount: number,
+  deletedIds?: Set<string>,
+): ChartDrawing[] => {
   if (!Array.isArray(drawings)) return [];
 
-  return drawings
+  const sanitized = drawings
     .filter(
       (drawing): drawing is Partial<ChartDrawing> & {
         kind: DrawingToolId;
@@ -2018,10 +2033,16 @@ const sanitizeSavedDrawings = (drawings: unknown, paneCount: number): ChartDrawi
       if (anchors.length < requiredAnchors) return null;
 
       const timestamp = Number.isFinite(drawing.createdAt) ? drawing.createdAt! : Date.now();
+      let id = drawing.id;
+      if (typeof id !== 'string' || id.length === 0) {
+        id = createStoredDrawingId(drawing);
+        const previousId = getPreviousStoredDrawingId(drawing, index);
+        if (previousId !== null && deletedIds?.has(previousId)) deletedIds.add(id);
+      }
       const textValue =
         typeof drawing.text === 'string' ? drawing.text.slice(0, isTextDrawingTool(drawing.kind) ? 500 : 120) : '';
       return {
-        id: typeof drawing.id === 'string' && drawing.id.length > 0 ? drawing.id : `${drawing.kind}-${timestamp}-${index}`,
+        id,
         kind: drawing.kind,
         paneIndex: drawing.paneIndex,
         symbol: typeof drawing.symbol === 'string' ? drawing.symbol : '',
@@ -2149,6 +2170,7 @@ const sanitizeSavedDrawings = (drawings: unknown, paneCount: number): ChartDrawi
       };
     })
     .filter((drawing): drawing is ChartDrawing => drawing !== null);
+  return removeDuplicateDrawings(sanitized);
 };
 const extractLegacyLayoutDrawings = (layouts: unknown): ChartDrawing[] => {
   if (!Array.isArray(layouts)) return [];
@@ -6023,7 +6045,10 @@ function ChartWorkspaceContent() {
         // Restore retries must retain merged drawings if clearing their markers failed.
         const parsed: unknown = raw === null ? [] : JSON.parse(raw);
         if (!Array.isArray(parsed)) return;
-        stored = sanitizeSavedDrawings(parsed, MAX_DRAWING_STORAGE_PANE_COUNT);
+        stored = fillDrawingMetadata(
+          sanitizeSavedDrawings(parsed, MAX_DRAWING_STORAGE_PANE_COUNT, deletedIds),
+          parseDrawingMetadata(window.localStorage.getItem(DRAWING_METADATA_STORAGE_KEY)),
+        );
       }
       const reconciled = reconcileDrawingStorage(
         baseline,
@@ -6051,7 +6076,7 @@ function ChartWorkspaceContent() {
       const savesDrawings =
         persistChanges &&
         serialized !== raw &&
-        hasDrawingsToSave(raw, stored, merged, reconciled.deletedIds);
+        hasLocalDrawingEdits(baseline, nextDrawings, restoredDrawingIdsRef.current);
       if (savesDrawings) {
         window.localStorage.setItem(CHART_DRAWINGS_STORAGE_KEY, serialized);
         drawingsStorageValueRef.current = serialized;
@@ -7057,10 +7082,25 @@ function ChartWorkspaceContent() {
       const deletedIds = parseDrawingDeletions(rawDeletions);
       drawingDeletionsValueRef.current = rawDeletions;
       if (rawDrawings !== null) {
-        nextDrawings = sanitizeSavedDrawings(
-          JSON.parse(rawDrawings),
-          MAX_DRAWING_STORAGE_PANE_COUNT,
+        const journaledCount = deletedIds.size;
+        nextDrawings = fillDrawingMetadata(
+          sanitizeSavedDrawings(
+            JSON.parse(rawDrawings),
+            MAX_DRAWING_STORAGE_PANE_COUNT,
+            deletedIds,
+          ),
+          parseDrawingMetadata(window.localStorage.getItem(DRAWING_METADATA_STORAGE_KEY)),
         ).filter((drawing) => !deletedIds.has(drawing.id));
+        if (deletedIds.size > journaledCount) {
+          // An earlier version's marker holds only while the drawing keeps its place in the list.
+          try {
+            const journal = JSON.stringify([...deletedIds]);
+            window.localStorage.setItem(DRAWING_DELETIONS_STORAGE_KEY, journal);
+            drawingDeletionsValueRef.current = journal;
+          } catch {
+            // The marker is read again on the next load.
+          }
+        }
         drawingsStorageSnapshotRef.current = nextDrawings;
         drawingsStorageValueRef.current = rawDrawings;
       } else {
@@ -10959,36 +10999,52 @@ function ChartWorkspaceContent() {
   useEffect(() => {
     if (!drawingsStorageLoadedRef.current) return;
 
-    setDrawings((current) => {
-      let changed = false;
-      const nextDrawings = current.map((drawing) => {
-        const pane = paneStatesRef.current[drawing.paneIndex];
-        // Candles only exist once the pane has fetched data for its settled symbol, so this
-        // is also the earliest point at which a pre-scoping drawing can be attributed to the
-        // right instrument. Waiting matters: the drawings hydrate effect runs before the
-        // layout/?symbol= restore, where pane.symbol is still the initial default.
-        if (!pane?.candles.length) return drawing;
+    const metadata = new Map<string, DrawingMetadata>();
+    for (const drawing of drawingsRef.current) {
+      const pane = paneStatesRef.current[drawing.paneIndex];
+      // Candles only exist once the pane has fetched data for its settled symbol, so this
+      // is also the earliest point at which a pre-scoping drawing can be attributed to the
+      // right instrument. Waiting matters: the drawings hydrate effect runs before the
+      // layout/?symbol= restore, where pane.symbol is still the initial default.
+      if (!pane?.candles.length) continue;
 
-        const needsSymbol = drawing.symbol.length === 0 && pane.symbol.length > 0;
-        const needsAnchorTimes = !drawing.anchors.every((anchor) => Number.isFinite(anchor.time));
-        if (!needsSymbol && !needsAnchorTimes) return drawing;
+      const needsSymbol = drawing.symbol.length === 0 && pane.symbol.length > 0;
+      const needsAnchorTimes = !drawing.anchors.every((anchor) => Number.isFinite(anchor.time));
+      if (!needsSymbol && !needsAnchorTimes) continue;
 
-        changed = true;
-        return {
-          ...drawing,
-          ...(needsSymbol ? { symbol: pane.symbol } : {}),
-          ...(needsAnchorTimes
-            ? {
-                anchors: drawing.anchors.map((anchor) =>
-                  Number.isFinite(anchor.time) ? anchor : attachAnchorTime(drawing.paneIndex, anchor)
-                ),
-              }
-            : {}),
-        };
+      metadata.set(drawing.id, {
+        ...(needsSymbol ? { symbol: pane.symbol } : {}),
+        ...(needsAnchorTimes
+          ? {
+              anchorTimes: drawing.anchors.map((anchor) =>
+                Number.isFinite(anchor.time)
+                  ? null
+                  : (attachAnchorTime(drawing.paneIndex, anchor).time ?? null),
+              ),
+            }
+          : {}),
       });
+    }
+    if (metadata.size === 0) return;
 
-      return changed ? nextDrawings : current;
-    });
+    // Filled in on both sides, so it does not count as an edit of this tab: a save would then
+    // put this tab's copy of the drawing over a newer one from another tab.
+    drawingsStorageSnapshotRef.current = fillDrawingMetadata(
+      drawingsStorageSnapshotRef.current,
+      metadata,
+    );
+    drawingsRef.current = fillDrawingMetadata(drawingsRef.current, metadata);
+    setDrawings(drawingsRef.current);
+    try {
+      const saved = parseDrawingMetadata(window.localStorage.getItem(DRAWING_METADATA_STORAGE_KEY));
+      for (const [id, found] of metadata) saved.set(id, { ...found, ...saved.get(id) });
+      window.localStorage.setItem(
+        DRAWING_METADATA_STORAGE_KEY,
+        JSON.stringify(Object.fromEntries(saved)),
+      );
+    } catch {
+      // Worked out again on the next load.
+    }
   }, [chartPanes]);
 
   const getSnappedCrosshairPosition = (paneIndex: number, x: number) => {

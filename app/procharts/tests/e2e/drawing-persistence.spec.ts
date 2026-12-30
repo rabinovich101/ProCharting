@@ -4,6 +4,7 @@ import { E2E_BASE_URL, signInAsTestUser } from './support/session';
 
 const DRAWINGS_STORAGE_KEY = 'procharting.drawings';
 const DELETED_DRAWING_IDS_STORAGE_KEY = 'procharting.drawings.deletedIds.v1';
+const DRAWING_METADATA_STORAGE_KEY = 'procharting.drawings.metadata.v1';
 const DELETED_DRAWING_ID = 'deleted-in-another-tab';
 const FIXTURE_START = Date.UTC(2026, 0, 1);
 const SEEDED_DRAWING = {
@@ -131,7 +132,7 @@ const installStorageWriteFailure = (page: Page, storageKey: string, storageValue
     { failedKey: storageKey, failedValue: storageValue },
   );
 
-const openChart = async (page: Page, diagnostics: string[], symbol?: string) => {
+const openChart = async (page: Page, diagnostics: string[], symbol?: string, drawingCount = 1) => {
   const devtools = await page.context().newCDPSession(page);
   await devtools.send('Runtime.enable');
   devtools.on('Runtime.exceptionThrown', ({ exceptionDetails }) => {
@@ -146,7 +147,7 @@ const openChart = async (page: Page, diagnostics: string[], symbol?: string) => 
   await page.goto(symbol ? `/?symbol=${encodeURIComponent(symbol)}` : '/');
   await expect(page.locator('canvas.chart-canvas').first()).toHaveAttribute(
     'data-drawings-count',
-    '1',
+    String(drawingCount),
   );
 };
 
@@ -173,6 +174,34 @@ const createTrendline = async (page: Page) => {
   expect(box).not.toBeNull();
   await page.mouse.click(box!.x + box!.width * 0.32, box!.y + box!.height * 0.35);
   await page.mouse.click(box!.x + box!.width * 0.62, box!.y + box!.height * 0.62);
+};
+
+/**
+ * The deletion journal hides a drawing that an older version wrote back; the stored list drops it
+ * with the next edit, not before, because a write without one could undo another tab's.
+ */
+const expectEditToRemoveDeletedDrawing = async (page: Page, keptId: string) => {
+  await createTrendline(page);
+  await expect.poll(() => readPersistedDrawingIds(page)).not.toContain(DELETED_DRAWING_ID);
+  const drawingIds = await readPersistedDrawingIds(page);
+  expect(drawingIds).toContain(keptId);
+  expect(drawingIds).toHaveLength(2);
+};
+
+/** A page of the app's origin without the chart: writes storage as another tab or version would. */
+const openStorageWriter = async (context: BrowserContext, stored: Record<string, unknown>) => {
+  const writer = await context.newPage();
+  await writer.route('**/__drawing-storage', (route) =>
+    route.fulfill({ body: '<!doctype html>', contentType: 'text/html' }),
+  );
+  await writer.goto('/__drawing-storage');
+  const write = (values: Record<string, unknown>) =>
+    writer.evaluate(
+      (entries) => entries.forEach(([key, value]) => window.localStorage.setItem(key, value)),
+      Object.entries(values).map(([key, value]) => [key, JSON.stringify(value)] as const),
+    );
+  await write(stored);
+  return { writer, write };
 };
 
 test.describe('drawing persistence across tabs', () => {
@@ -405,26 +434,56 @@ test.describe('drawing persistence across tabs', () => {
     expect(diagnostics).toEqual([]);
   });
 
-  for (const { trigger, change, drawings } of ['startup save', 'pagehide'].flatMap((trigger) => [
-    { trigger, change: 'a deletion', drawings: [] },
+  const ADDED_DRAWING = { ...SEEDED_DRAWING, id: 'added-in-another-tab' };
+  const OLD_DRAWING = { ...SEEDED_DRAWING, id: 'old', createdAt: FIXTURE_START + 1 };
+  const { id: _oldId, ...DRAWING_WITHOUT_ID } = OLD_DRAWING;
+  const olderTabCases = [
+    { change: 'a deletion', seed: [SEEDED_DRAWING], stored: [] },
+    { change: 'an addition', seed: [SEEDED_DRAWING], stored: [SEEDED_DRAWING, ADDED_DRAWING] },
+    // The chart has something to clean up in each of these; it waits for an edit to do it.
     {
-      trigger,
-      change: 'an addition',
-      drawings: [SEEDED_DRAWING, { ...SEEDED_DRAWING, id: 'added-in-another-tab' }],
+      change: 'an addition next to a drawing deleted earlier',
+      seed: [SEEDED_DRAWING, OLD_DRAWING],
+      deletedIds: [OLD_DRAWING.id],
+      stored: [SEEDED_DRAWING, ADDED_DRAWING],
     },
-  ])) {
+    {
+      change: 'an addition next to a drawing without an id',
+      seed: [SEEDED_DRAWING, DRAWING_WITHOUT_ID],
+      drawingCount: 2,
+      stored: [SEEDED_DRAWING, ADDED_DRAWING],
+    },
+    {
+      change: 'an addition next to a drawing stored twice',
+      seed: [SEEDED_DRAWING, SEEDED_DRAWING],
+      stored: [SEEDED_DRAWING, ADDED_DRAWING],
+    },
+  ];
+  for (const { trigger, change, seed, deletedIds, drawingCount, stored } of [
+    'startup save',
+    'pagehide',
+  ].flatMap((trigger) =>
+    olderTabCases.map((olderTabCase) => ({
+      trigger,
+      deletedIds: [] as string[],
+      drawingCount: 1,
+      ...olderTabCase,
+    })),
+  )) {
     test(`a chart without edits keeps ${change} that an older tab stores during its ${trigger}`, async ({
       page,
       context,
     }) => {
       const diagnostics: string[] = [];
-      const storedByOlderTab = JSON.stringify(drawings);
+      const storedByOlderTab = JSON.stringify(stored);
       // Puts the older tab's write between the chart's read of the stored drawings and its
       // write, where the chart cannot see it. Only on the first load: the reload is a normal one.
       await page.addInitScript(
-        ({ storageKey, olderValue, holdStartupSave }) => {
+        ({ storageKey, seedValue, deletionsKey, deletions, olderValue, holdStartupSave }) => {
           if (window.sessionStorage.getItem('e2e.drawing-writes') !== null) return;
           window.sessionStorage.setItem('e2e.drawing-writes', '0');
+          window.localStorage.setItem(storageKey, seedValue);
+          window.localStorage.setItem(deletionsKey, deletions);
           const originalSetItem = Storage.prototype.setItem;
           Storage.prototype.setItem = function (key, value) {
             if (this === window.localStorage && key === storageKey) {
@@ -442,11 +501,14 @@ test.describe('drawing persistence across tabs', () => {
         },
         {
           storageKey: DRAWINGS_STORAGE_KEY,
+          seedValue: JSON.stringify(seed),
+          deletionsKey: DELETED_DRAWING_IDS_STORAGE_KEY,
+          deletions: JSON.stringify(deletedIds),
           olderValue: storedByOlderTab,
           holdStartupSave: trigger === 'pagehide',
         },
       );
-      await openChart(page, diagnostics);
+      await openChart(page, diagnostics, undefined, drawingCount);
       if (trigger === 'pagehide') {
         await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
       } else {
@@ -472,10 +534,138 @@ test.describe('drawing persistence across tabs', () => {
       );
       await expect(page.locator('canvas.chart-canvas').first()).toHaveAttribute(
         'data-drawings-count',
-        String(drawings.length),
+        String(stored.length),
       );
-      expect(await readPersistedDrawingIds(page)).toEqual(drawings.map((drawing) => drawing.id));
+      expect(await readPersistedDrawingIds(page)).toEqual(stored.map((drawing) => drawing.id));
       expect(writes).toBe('0');
+      expect(diagnostics).toEqual([]);
+    });
+  }
+
+  const { symbol: _symbol, ...DRAWING_WITHOUT_SYMBOL } = SEEDED_DRAWING;
+  const DRAWING_WITHOUT_TIMES = {
+    ...SEEDED_DRAWING,
+    anchors: SEEDED_DRAWING.anchors.map(({ logicalIndex, price }) => ({ logicalIndex, price })),
+  };
+  for (const { missing, stored } of [
+    { missing: 'symbol', stored: DRAWING_WITHOUT_SYMBOL },
+    { missing: 'anchor times', stored: DRAWING_WITHOUT_TIMES },
+  ]) {
+    test(`filling in ${missing} does not write over another tab's newer drawing`, async ({
+      page,
+      context,
+    }) => {
+      const diagnostics: string[] = [];
+      const { writer, write } = await openStorageWriter(context, {
+        [DRAWINGS_STORAGE_KEY]: [{ ...stored, color: '#f23645', updatedAt: 123 }],
+      });
+      await openChart(page, diagnostics);
+      // The chart has filled the field in; it keeps it apart from the drawings.
+      await expect
+        .poll(() =>
+          writer.evaluate((key) => localStorage.getItem(key), DRAWING_METADATA_STORAGE_KEY),
+        )
+        .toContain(SEEDED_DRAWING.id);
+      await page.waitForTimeout(400);
+      expect(
+        await writer.evaluate((key) => JSON.parse(localStorage[key])[0], DRAWINGS_STORAGE_KEY),
+      ).toEqual({ ...stored, color: '#f23645', updatedAt: 123 });
+
+      const newer = { ...SEEDED_DRAWING, color: '#2962ff', updatedAt: 321 };
+      await write({ [DRAWINGS_STORAGE_KEY]: [newer] });
+      await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+      await page.reload();
+      await expect(page.locator('canvas.chart-canvas').first()).toHaveAttribute(
+        'data-drawings-count',
+        '1',
+      );
+      expect(
+        await writer.evaluate((key) => JSON.parse(localStorage[key]), DRAWINGS_STORAGE_KEY),
+      ).toEqual([newer]);
+      expect(diagnostics).toEqual([]);
+    });
+  }
+
+  test('a drawing without a symbol stays with the first symbol it was shown on', async ({
+    page,
+    context,
+  }) => {
+    const diagnostics: string[] = [];
+    const { writer } = await openStorageWriter(context, {
+      [DRAWINGS_STORAGE_KEY]: [DRAWING_WITHOUT_SYMBOL],
+    });
+    await openChart(page, diagnostics);
+    await expect
+      .poll(() => writer.evaluate((key) => localStorage.getItem(key), DRAWING_METADATA_STORAGE_KEY))
+      .toContain('BTCUSDT');
+    await page.goto('/?symbol=ETHUSDT');
+    const canvas = page.locator('canvas.chart-canvas').first();
+    await expect(page.getByRole('button', { name: 'Symbol search' })).toContainText('ETH');
+    await expect(canvas).toHaveAttribute('data-candle-count', '240');
+    await expect(canvas).toHaveAttribute('data-drawings-count', '0');
+    expect(diagnostics).toEqual([]);
+  });
+
+  const { id: _id, createdAt: _createdAt, ...UNDATED_DRAWING } = SEEDED_DRAWING;
+  const OTHER_DRAWING = { ...SEEDED_DRAWING, id: 'other' };
+  for (const { dated, drawing } of [
+    { dated: 'a creation date', drawing: { ...UNDATED_DRAWING, createdAt: 123 } },
+    { dated: 'no creation date', drawing: UNDATED_DRAWING },
+  ]) {
+    test(`a deleted drawing with no id and ${dated} stays deleted when an older tab writes it back elsewhere in the list`, async ({
+      page,
+      context,
+    }) => {
+      const diagnostics: string[] = [];
+      const { write } = await openStorageWriter(context, { [DRAWINGS_STORAGE_KEY]: [drawing] });
+      await openChart(page, diagnostics);
+      await deleteSeededDrawing(page);
+      await page.close();
+
+      await write({ [DRAWINGS_STORAGE_KEY]: [OTHER_DRAWING, drawing] });
+      const reopened = await context.newPage();
+      await openChart(reopened, diagnostics);
+      await expect(reopened.locator('canvas.chart-canvas').first()).toHaveAttribute(
+        'data-candle-count',
+        '240',
+      );
+      await expect(reopened.locator('canvas.chart-canvas').first()).toHaveAttribute(
+        'data-drawings-count',
+        '1',
+      );
+      expect(diagnostics).toEqual([]);
+    });
+  }
+
+  for (const index of [0, 1]) {
+    test(`honors an earlier version's deletion marker for a drawing without an id at position ${index}`, async ({
+      page,
+      context,
+    }) => {
+      const diagnostics: string[] = [];
+      const deleted = { ...UNDATED_DRAWING, createdAt: 123 };
+      // The same kind and date, but it has an id: the marker is not about this one.
+      const identified = { ...deleted, id: 'identified' };
+      const marker = `trend-line-123-${index}`;
+      const { writer, write } = await openStorageWriter(context, {
+        [DRAWINGS_STORAGE_KEY]: index === 0 ? [deleted, identified] : [identified, deleted],
+        [DELETED_DRAWING_IDS_STORAGE_KEY]: [marker],
+      });
+      await openChart(page, diagnostics);
+      const canvas = page.locator('canvas.chart-canvas').first();
+
+      // The marker's position no longer fits, first in an open chart and then after a reload.
+      await write({ [DRAWINGS_STORAGE_KEY]: [OTHER_DRAWING, identified, identified, deleted] });
+      await expect(canvas).toHaveAttribute('data-drawings-count', '2');
+      await page.reload();
+      await expect(canvas).toHaveAttribute('data-candle-count', '240');
+      await expect(canvas).toHaveAttribute('data-drawings-count', '2');
+      expect(
+        await writer.evaluate(
+          (key) => JSON.parse(localStorage[key]),
+          DELETED_DRAWING_IDS_STORAGE_KEY,
+        ),
+      ).toEqual([marker, expect.stringMatching(/^trend-line-123-/)]);
       expect(diagnostics).toEqual([]);
     });
   }
@@ -586,7 +776,7 @@ test.describe('drawing persistence across tabs', () => {
       'data-drawings-count',
       '1',
     );
-    await expect.poll(() => readPersistedDrawingIds(page)).toEqual([newDrawing.id]);
+    await expectEditToRemoveDeletedDrawing(page, newDrawing.id);
     expect(diagnostics).toEqual([]);
   });
 
@@ -634,13 +824,12 @@ test.describe('drawing persistence across tabs', () => {
           'data-drawings-count',
           '1',
         );
-        await expect.poll(() => readPersistedDrawingIds(page)).toEqual([newDrawing.id]);
         await page.reload();
         await expect(page.locator('canvas.chart-canvas').first()).toHaveAttribute(
           'data-drawings-count',
           '1',
         );
-        expect(await readPersistedDrawingIds(page)).toEqual([newDrawing.id]);
+        await expectEditToRemoveDeletedDrawing(page, newDrawing.id);
         expect(diagnostics).toEqual([]);
       });
     }

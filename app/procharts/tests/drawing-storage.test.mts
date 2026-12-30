@@ -2,10 +2,15 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  hasDrawingsToSave,
+  createStoredDrawingId,
+  fillDrawingMetadata,
+  getPreviousStoredDrawingId,
+  hasLocalDrawingEdits,
   mergeDrawingSnapshots,
   parseDrawingDeletions,
+  parseDrawingMetadata,
   reconcileDrawingStorage,
+  removeDuplicateDrawings,
 } from '../features/chart/lib/drawing-storage.ts';
 
 const line = { id: 'line', color: 'blue', updatedAt: 1 };
@@ -148,47 +153,61 @@ test('malformed deletion journals cannot silently remove deletion protection', (
   }
 });
 
-const savesAfter = (
-  raw: string | null,
-  baseline: Array<typeof line>,
-  local: Array<typeof line>,
-  { stored = baseline, deleted = [] as string[], restored = [] as string[] } = {},
-) => {
-  const result = reconcileDrawingStorage(
-    baseline,
-    local,
-    stored,
-    new Set(deleted),
-    new Set(restored),
-  );
-  return hasDrawingsToSave(raw, stored, result.drawings, result.deletedIds);
-};
+test('only a change made in this tab counts as an edit', () => {
+  const none = new Set<string>();
+  assert.equal(hasLocalDrawingEdits([], [], none), false);
+  assert.equal(hasLocalDrawingEdits([line, arrow], [line, arrow], none), false);
+  assert.equal(hasLocalDrawingEdits([line, arrow], [{ ...line }, { ...arrow }], none), false);
+  assert.equal(hasLocalDrawingEdits([], [line], none), true);
+  assert.equal(hasLocalDrawingEdits([line, arrow], [arrow], none), true);
+  assert.equal(hasLocalDrawingEdits([line, arrow], [arrow, line], none), true);
+  assert.equal(hasLocalDrawingEdits([line], [{ ...line, color: 'green' }], none), true);
+  // An undo whose write failed is retried, although the drawings look saved.
+  assert.equal(hasLocalDrawingEdits([line], [line], new Set(['line'])), true);
+});
 
-test('drawings stored in an older format are not written again without an edit', () => {
-  const raw = JSON.stringify([{ id: 'line' }, { id: 'arrow', oldField: 1 }]);
-  assert.equal(savesAfter(raw, [line, arrow], [line, arrow]), false);
-  assert.equal(savesAfter(null, [], []), false);
-  // Another tab's version, read a moment ago, is no edit of this tab either.
-  assert.equal(
-    savesAfter(raw, [line, arrow], [line, arrow], { stored: [{ ...line }, { ...arrow }] }),
-    false,
+test('a drawing stored without an id gets the same one on every load', () => {
+  const stored = { kind: 'trend-line', createdAt: 5, anchors: [{ price: 1 }] };
+  const id = createStoredDrawingId(stored);
+  assert.match(id, /^trend-line-5-[0-9a-z]+$/);
+  assert.equal(createStoredDrawingId(JSON.parse(JSON.stringify(stored))), id);
+  assert.notEqual(createStoredDrawingId({ ...stored, anchors: [{ price: 2 }] }), id);
+  const { createdAt: _createdAt, ...undated } = stored;
+  assert.equal(createStoredDrawingId(undated), createStoredDrawingId({ ...undated }));
+  assert.match(createStoredDrawingId(undated), /^trend-line-undated-/);
+});
+
+test('a drawing stored twice is read once, as a merge would keep it', () => {
+  const newer = { ...line, color: 'green' };
+  assert.deepEqual(removeDuplicateDrawings([line, arrow, newer]), [newer, arrow]);
+  assert.deepEqual(
+    removeDuplicateDrawings([line, arrow, newer]),
+    mergeDrawingSnapshots([], [], [line, arrow, newer]),
   );
 });
 
-test('an edit is written, also when an earlier write of it failed', () => {
-  const raw = JSON.stringify([line, arrow]);
-  assert.equal(savesAfter(raw, [line, arrow], [{ ...line, color: 'green' }, arrow]), true);
-  assert.equal(savesAfter(raw, [line, arrow], [arrow]), true);
-  assert.equal(savesAfter(raw, [line, arrow], [arrow, line]), true);
-  assert.equal(savesAfter(null, [], [line]), true);
+test('the previous id of a drawing without one is known only when it has a creation date', () => {
   assert.equal(
-    savesAfter(JSON.stringify([arrow]), [arrow], [arrow, line], { restored: ['line'] }),
-    true,
+    getPreviousStoredDrawingId({ kind: 'trend-line', createdAt: 123 }, 1),
+    'trend-line-123-1',
   );
+  assert.equal(getPreviousStoredDrawingId({ kind: 'trend-line' }, 1), null);
 });
 
-test('a deleted drawing that an older version wrote back, or one without an id, is written over', () => {
-  const raw = JSON.stringify([line, arrow]);
-  assert.equal(savesAfter(raw, [arrow], [arrow], { deleted: ['line'] }), true);
-  assert.equal(savesAfter(JSON.stringify([{ color: 'blue' }]), [line], [line]), true);
+test('filling in metadata adds what is missing and changes nothing else', () => {
+  const metadata = parseDrawingMetadata('{"a":{"symbol":"BTCUSDT","anchorTimes":[1,2]},"b":null}');
+  const lacking = { id: 'a', symbol: '', anchors: [{ price: 5 }, { price: 6, time: 9 }] };
+  assert.deepEqual(fillDrawingMetadata([lacking], metadata), [
+    {
+      id: 'a',
+      symbol: 'BTCUSDT',
+      anchors: [
+        { price: 5, time: 1 },
+        { price: 6, time: 9 },
+      ],
+    },
+  ]);
+  const complete = [{ id: 'a', symbol: 'ETHUSDT', anchors: [{ price: 5, time: 7 }] }];
+  assert.equal(fillDrawingMetadata(complete, metadata), complete);
+  for (const raw of [null, '{', '[]', 'null', '1']) assert.equal(parseDrawingMetadata(raw).size, 0);
 });

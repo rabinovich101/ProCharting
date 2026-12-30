@@ -109,6 +109,8 @@ After two garbage collections, check the heap for the deleted images and their d
 
 `drawing-other-tabs`: a chart nobody has edited does not write `procharting.drawings`, not when it
 opens (its save runs after 250 ms) and not on `pagehide`, so what another tab or an older version
-stored in the meantime stays: deleted drawings stay deleted and new ones are kept. Run
+stored in the meantime stays: deleted drawings stay deleted and new ones are kept. That holds for
+drawings that need cleaning up too (deleted ones written back, no id, stored twice, no symbol or
+anchor times): the list is cleaned with the next edit. Run
 `drawing-persistence.spec.ts` and `test:drawing-storage`. To drive it by hand, put the other tab's
 value in place inside a patched `localStorage.setItem`, just before the chart's own write.
