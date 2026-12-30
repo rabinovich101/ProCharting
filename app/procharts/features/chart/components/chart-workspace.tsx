@@ -413,7 +413,7 @@ import {
   getTimeAtVirtualIndex,
 } from '@/features/chart/lib/drawing-anchors';
 import {
-  getAlertLineComparators,
+  getAlertDrawings,
   getDrawingAlertLineOptions,
   refreshAlertLines,
   type DrawingAlertLineOption,
@@ -5887,12 +5887,10 @@ function ChartWorkspaceContent() {
     after: readonly ChartDrawing[],
   ) => {
     const kept = new Set(after.map((drawing) => drawing.id));
-    const removed = new Set(before.filter((drawing) => !kept.has(drawing.id)).map((drawing) => drawing.id));
-    if (removed.size === 0) return;
+    const removed = before.filter((drawing) => !kept.has(drawing.id));
+    if (removed.length === 0) return;
     for (const alert of chartAlerts) {
-      if (getAlertLineComparators(alert.conditions).some((line) => removed.has(line.drawingId))) {
-        void deleteAlert(alert.id);
-      }
+      if (getAlertDrawings(alert, removed).length > 0) void deleteAlert(alert.id);
     }
   };
   // Moving or reshaping a line moves the alerts on it: a line edited after an alert was last saved
@@ -5911,15 +5909,13 @@ function ChartWorkspaceContent() {
       );
       return;
     }
-    const drawingsById = new Map(drawingsRef.current.map((drawing) => [drawing.id, drawing]));
     for (const alert of chartAlerts) {
       const seriesPaneIndex = paneStatesRef.current.findIndex(
         (pane) => pane.symbol === alert.symbol && pane.timeframe === alert.interval,
       );
       let conditions = alert.conditions;
-      for (const drawingId of new Set(getAlertLineComparators(alert.conditions).map((line) => line.drawingId))) {
-        const drawing = drawingsById.get(drawingId);
-        if (!drawing || drawing.updatedAt <= alert.updatedAt) continue;
+      for (const drawing of getAlertDrawings(alert, drawingsRef.current)) {
+        if (drawing.updatedAt <= alert.updatedAt) continue;
         const pane = paneStatesRef.current[seriesPaneIndex >= 0 ? seriesPaneIndex : drawing.paneIndex];
         if (!pane) continue;
         conditions =
@@ -17508,7 +17504,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
     />
   );
   const drawingAlertIds = new Set(
-    chartAlerts.flatMap((alert) => getAlertLineComparators(alert.conditions).map((line) => line.drawingId)),
+    chartAlerts.flatMap((alert) => getAlertDrawings(alert, drawings).map((drawing) => drawing.id)),
   );
   const alertDialogSnapshot = editingAlert
     ? chartAlertSnapshots.find(

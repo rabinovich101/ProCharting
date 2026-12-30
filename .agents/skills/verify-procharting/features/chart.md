@@ -669,6 +669,9 @@ when the account cannot be reached.
   (it starts a pull, which announces the winning event if the account holds one); a newly
   created alert is upserted with its browser id as `client_id` and a `time_zone`, and fires only
   after that save; Delete sends a PATCH with `deleted_at`.
+- **Line of another symbol with the same id:** (an older tab can write one) must not move a line
+  alert, light its alarm button or take it along when deleted; a line that shows on every symbol
+  must do all three. Run `chart-alerts.spec.ts -g "another symbol"`.
 - **Monitored status:** with no pane charting it, an account alert with price, volume or line
   conditions and a symbol the alerts service can request reads *Active*, email on or off
   (`article` named `<name>, Active`, Pause enabled); on a ratio or breadth symbol it reads

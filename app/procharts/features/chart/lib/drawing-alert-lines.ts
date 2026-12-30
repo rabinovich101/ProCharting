@@ -4,11 +4,13 @@ import {
   type ChartAlertLineRail,
 } from '@/features/chart/lib/chart-alert-lines';
 import type {
+  ChartAlert,
   ChartAlertComparator,
   ChartAlertCondition,
   ChartAlertDrawingComparator,
 } from '@/features/chart/lib/chart-alerts';
 import { getDrawingAnchorTime } from '@/features/chart/lib/drawing-anchors';
+import { shouldRenderDrawingForSymbol } from '@/features/chart/lib/drawing-tools';
 import type { DrawingToolId } from '@/features/chart/types/drawing-tools';
 import type { ChartDrawing } from '@/features/chart/types/drawings';
 import type { Candle } from '@/features/chart/types/market';
@@ -200,6 +202,22 @@ export const getAlertLineComparators = (
         : []
     ).filter((comparator): comparator is ChartAlertDrawingComparator => comparator.kind === 'drawing'),
   );
+
+/**
+ * The drawings an alert is on: the ones whose lines it reads and that show on its symbol. The id
+ * is not enough. An older version names a drawing stored without one by its place in the list, so
+ * a line of another symbol can come to have the id of the line the alert was made on.
+ */
+export const getAlertDrawings = (
+  alert: Pick<ChartAlert, 'conditions' | 'symbol'>,
+  drawings: readonly ChartDrawing[],
+): ChartDrawing[] => {
+  const ids = new Set(getAlertLineComparators(alert.conditions).map((line) => line.drawingId));
+  if (ids.size === 0) return [];
+  return drawings.filter(
+    (drawing) => ids.has(drawing.id) && shouldRenderDrawingForSymbol(drawing, alert.symbol),
+  );
+};
 
 /**
  * The conditions with every line of `drawing` re-read from it, or null when none changed. An
