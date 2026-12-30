@@ -163,8 +163,9 @@ apply drawings; a legacy `drawings` snapshot in old layout JSON migrates only wh
 
 Saves reconcile against a fresh read (`lib/drawing-storage.ts`), applying only the workspace's own
 changes since its last acknowledged snapshot. Deletion beats an edit of the same drawing; unrelated
-additions and edits survive; a saved deletion can be undone; clean tabs do not rewrite; failed reads
-or writes do not advance the baseline. `procharting.drawings.deletedIds.v1` journals deleted IDs,
+additions and edits survive; a saved deletion can be undone; only an edit in this tab
+(`hasLocalDrawingEdits`) writes the array, and that write also cleans it up; failed reads or writes
+do not advance the baseline. `procharting.drawings.deletedIds.v1` journals deleted IDs,
 because a baseline cannot tell an old client's resurrected record from a new addition after reload.
 
 - Deletions (local or observed remote) hit the journal before the array write or baseline advance.
@@ -178,8 +179,24 @@ because a baseline cannot tell an old client's resurrected record from a new add
   `pagehide` and back/forward-cache returns, reading current values, not event payloads; external
   changes deselect deleted drawings and clear whole-collection undo history, so an unrelated undo
   cannot restore another tab's deletion.
+- Until that edit the array may hold an older format, a deleted drawing (the journal hides it), one
+  without an id or one stored twice. A drawing without an id gets the id every version gives it, from
+  kind, date and position; its content id finds it again when the position changes, and a deletion
+  journals both. Only drawings without an id are matched that way.
+- A symbol and anchor times worked out for a drawing that lacks them go to
+  `procharting.drawings.metadata.v1`, never to the array without an edit. The first saved answer
+  counts in every tab. Times come only from the drawing's own symbol and hold while the anchor is at
+  the `logicalIndex` they were worked out for.
+- A deletion marker or metadata that could not be written is kept and written with the next save.
+  Metadata that cannot be read counts as missing, per field, and never blocks saving the array.
+- Legacy layout drawings are imported by the same rules, and only while no array exists. Until the
+  import is saved it is no edit: an array from another tab, an empty one too, replaces it.
 - Limits: old clients must refresh to honour the journal; deletions overwritten before an updated
-  client saw them are lost; `localStorage` has no cross-writer transaction.
+  client saw them are lost; `localStorage` has no cross-writer transaction. A save that lands between
+  another tab's read and its write is lost, and this holds for the array and the journal: of two
+  drawings added in two tabs at that moment one goes, and a chart that only journals a deletion it
+  has seen can drop a deletion another tab journals just then, so that an old array brings that
+  drawing back.
 - Guards: `tests/drawing-storage.test.mts`, `tests/e2e/drawing-persistence.spec.ts`.
 
 ### Stacking order across tabs
