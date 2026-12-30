@@ -540,6 +540,146 @@ test('a deleted drawing without an id is found again at any position', () => {
   assert.equal(identity.deletedIds.has('identified'), false);
 });
 
+/** The same drawing as an app writes it that lists its fields the other way round. */
+const reverseKeys = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(reverseKeys);
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(
+    Object.entries(value)
+      .reverse()
+      .map(([key, entry]) => [key, reverseKeys(entry)]),
+  );
+};
+const storedLine = { ...dated, anchors: [{ logicalIndex: 1, price: 1 }] };
+const reversed = reverseKeys(storedLine) as typeof storedLine;
+
+test('a new drawing without an id does not get the id of a known one further on', () => {
+  const identity = createIdentity();
+  identifyStoredDrawings([dated], identity);
+  assert.deepEqual(identifyStoredDrawings([other, dated], identity), [
+    createDrawingContentId(other),
+    'trend-line-123-0',
+  ]);
+  // Nor is it taken for the known one once that is deleted.
+  identity.deletedIds = markDeletedContent(
+    new Set(['trend-line-123-0']),
+    new Set(),
+    identity.contentIds,
+  );
+  const [otherId, datedId] = identifyStoredDrawings([other, dated], identity);
+  assert.equal(identity.deletedIds.has(otherId!), false);
+  assert.equal(identity.deletedIds.has(datedId!), true);
+});
+
+test('a drawing found by an earlier marker does not hide a new one in its old position', () => {
+  const identity = createIdentity(['trend-line-123-0']);
+  identifyStoredDrawings([dated], identity);
+  const [otherId, datedId] = identifyStoredDrawings([other, dated], identity);
+  assert.equal(identity.deletedIds.has(otherId!), false);
+  assert.equal(identity.deletedIds.has(datedId!), true);
+});
+
+test('the order of its fields does not make a drawing another one', () => {
+  assert.notEqual(JSON.stringify(storedLine), JSON.stringify(reversed));
+  const { createdAt: _createdAt, ...undated } = storedLine;
+  for (const drawing of [storedLine, undated]) {
+    const identity = createIdentity();
+    const [id] = identifyStoredDrawings([drawing], identity);
+    const rewritten = reverseKeys(drawing) as typeof drawing;
+    assert.deepEqual(identifyStoredDrawings([other, rewritten], identity)[1], id);
+
+    identity.deletedIds = markDeletedContent(new Set([id!]), new Set(), identity.contentIds);
+    for (const list of [[rewritten], [other, rewritten], [other, drawing]]) {
+      // Also for a tab that has only the saved markers to go by.
+      for (const contentIds of [identity.contentIds, new Map<string, string>()]) {
+        const deletedIds = new Set(identity.deletedIds);
+        const ids = identifyStoredDrawings(list, { deletedIds, contentIds: new Map(contentIds) });
+        assert.equal(deletedIds.has(ids.at(-1)!), true);
+      }
+    }
+    const undone = new Set([...identity.deletedIds].filter((deletedId) => deletedId !== id));
+    assert.deepEqual([...markDeletedContent(undone, new Set([id!]), identity.contentIds)], []);
+  }
+  // Stored twice, it is one drawing.
+  assert.deepEqual(identifyStoredDrawings([storedLine, reversed], createIdentity()), [
+    'trend-line-123-0',
+    'trend-line-123-0',
+  ]);
+});
+
+test('content ids saved before the order of the fields was ignored still count', () => {
+  const contentId = createDrawingContentId(storedLine);
+  const known = {
+    deletedIds: new Set<string>(),
+    contentIds: new Map([[contentId, 'trend-line-123-4']]),
+  };
+  assert.deepEqual(identifyStoredDrawings([storedLine], known), ['trend-line-123-4']);
+  assert.deepEqual(identifyStoredDrawings([other, reversed], known)[1], 'trend-line-123-4');
+
+  // Seen once as it was, a deleted one is known in any order.
+  const deleted = createIdentity([contentId]);
+  identifyStoredDrawings([other, storedLine], deleted);
+  const [, id] = identifyStoredDrawings([other, reversed], deleted);
+  assert.equal(deleted.deletedIds.has(id!), true);
+});
+
+/** Which of the drawings are left once the deleted ones are hidden. */
+const readShown = <Drawing extends object>(
+  drawings: Drawing[],
+  identity: ReturnType<typeof createIdentity>,
+) => {
+  const ids = identifyStoredDrawings(drawings, identity);
+  return drawings.filter((_drawing, index) => !identity.deletedIds.has(ids[index]!));
+};
+
+test('a deletion marker is not about a new drawing when it belongs to another one', () => {
+  // The deleted one is in the list under its own id, or was once seen without one.
+  const present = createIdentity(['trend-line-123-0']);
+  assert.deepEqual(readShown([other, { ...dated, id: 'trend-line-123-0' }], present), [other]);
+  const absent = createIdentity(['trend-line-123-0', createDrawingContentId(dated)]);
+  absent.contentIds.set(createDrawingContentId(dated), 'trend-line-123-0');
+  assert.deepEqual(readShown([other], absent), [other]);
+  for (const { deletedIds } of [present, absent]) {
+    assert.equal(deletedIds.has(createDrawingContentId(other)), false);
+  }
+});
+
+test('copies of a drawing in different field orders are matched together', () => {
+  // As the version before saved the deletion: the position and the fields as stored.
+  const contentId = createDrawingContentId(storedLine);
+  const createDeleted = () => {
+    const identity = createIdentity(['trend-line-123-0', contentId]);
+    identity.contentIds.set(contentId, 'trend-line-123-0');
+    return identity;
+  };
+  for (const copies of [
+    [storedLine, reversed],
+    [reversed, storedLine],
+  ]) {
+    assert.deepEqual(readShown([identified, ...copies], createDeleted()), [identified]);
+    // With the markers alone, and with only the marker for a position.
+    assert.deepEqual(readShown([identified, ...copies], createIdentity([contentId])), [identified]);
+    assert.deepEqual(readShown(copies, createIdentity(['trend-line-123-1'])), []);
+  }
+
+  // That version showed the two as two drawings. Deleting one of them leaves the other.
+  const one = createDeleted();
+  one.contentIds.set(createDrawingContentId(reversed), 'trend-line-123-1');
+  assert.deepEqual(identifyStoredDrawings([storedLine, reversed], one), [
+    'trend-line-123-1',
+    'trend-line-123-1',
+  ]);
+
+  // An earlier version that knew it by another id has deleted it.
+  const elsewhere = createIdentity();
+  identifyStoredDrawings([storedLine], elsewhere);
+  elsewhere.deletedIds = new Set(['trend-line-123-7', contentId]);
+  assert.deepEqual(readShown([storedLine], elsewhere), []);
+
+  // Its marker says nothing about a field order it has not seen, but a new drawing stays.
+  assert.deepEqual(readShown([other, reversed], createDeleted()), [other, reversed]);
+});
+
 test('deleting a drawing marks its content, and an undo takes the mark away', () => {
   const contentIds = new Map([['content', 'trend-line-123-0']]);
   const deleted = markDeletedContent(new Set(['trend-line-123-0']), new Set(), contentIds);

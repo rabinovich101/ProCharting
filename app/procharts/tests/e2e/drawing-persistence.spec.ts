@@ -1,5 +1,6 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 
+import { createDrawingContentId } from '../../features/chart/lib/drawing-storage';
 import { E2E_BASE_URL, signInAsTestUser } from './support/session';
 
 const DRAWINGS_STORAGE_KEY = 'procharting.drawings';
@@ -744,7 +745,12 @@ test.describe('drawing persistence across tabs', () => {
           (key) => JSON.parse(localStorage[key]),
           DELETED_DRAWING_IDS_STORAGE_KEY,
         ),
-      ).toEqual([marker, expect.stringMatching(/^trend-line-123-/)]);
+        // Its content too, as stored and with the fields sorted.
+      ).toEqual([
+        marker,
+        expect.stringMatching(/^trend-line-123-/),
+        expect.stringMatching(/^trend-line-123-/),
+      ]);
       expect(diagnostics).toEqual([]);
     });
   }
@@ -897,6 +903,160 @@ test.describe('drawing persistence across tabs', () => {
     });
   }
 
+  for (const delayed of [false, true]) {
+    test(`an edited drawing and a new one that an older app put in its place are both kept, with ${delayed ? 'delayed' : 'live'} storage events`, async ({
+      page,
+      context,
+    }) => {
+      const diagnostics: string[] = [];
+      const { write } = await openStorageWriter(context, {
+        [DRAWINGS_STORAGE_KEY]: [DATED_DRAWING],
+      });
+      await holdAutosave(page);
+      if (delayed) await blockStorageEvents(page);
+      await openChart(page, diagnostics);
+      await page.getByRole('button', { name: 'Object tree and data window' }).click();
+      await page.locator('.wb-tree-row.wb-tree-drawing').first().click();
+      await page.getByRole('button', { name: 'Lock drawing', exact: true }).click();
+      await expect(page.getByRole('button', { name: 'Unlock drawing', exact: true })).toBeVisible();
+
+      const anchors = DATED_DRAWING.anchors.map((anchor) => ({
+        ...anchor,
+        price: anchor.price + 8,
+      }));
+      await write({ [DRAWINGS_STORAGE_KEY]: [{ ...DATED_DRAWING, anchors }, DATED_DRAWING] });
+      if (!delayed) await expect(canvasOf(page)).toHaveAttribute('data-drawings-count', '2');
+      await flush(page);
+
+      const readPrices = () =>
+        page.evaluate(
+          (key) =>
+            JSON.parse(localStorage[key]).map(
+              (drawing: { locked: boolean; anchors: Array<{ price: number }> }) => [
+                drawing.locked,
+                ...drawing.anchors.map((anchor) => anchor.price),
+              ],
+            ),
+          DRAWINGS_STORAGE_KEY,
+        );
+      const expected = [
+        [false, ...anchors.map((anchor) => anchor.price)],
+        [true, ...DATED_DRAWING.anchors.map((anchor) => anchor.price)],
+      ];
+      expect(await readPrices()).toEqual(expected);
+      await page.reload();
+      await expect(canvasOf(page)).toHaveAttribute('data-drawings-count', '2');
+      expect(await readPrices()).toEqual(expected);
+      expect(diagnostics).toEqual([]);
+    });
+  }
+
+  const { anchors: DATED_ANCHORS, ...DATED_FIELDS } = DATED_DRAWING;
+  /** The same drawing with its fields in another order. */
+  const REORDERED_DRAWING = { anchors: DATED_ANCHORS, ...DATED_FIELDS };
+  const moveUp = <Drawing extends { anchors: typeof DATED_ANCHORS }>(
+    drawing: Drawing,
+    by: number,
+  ) => ({
+    ...drawing,
+    anchors: drawing.anchors.map((anchor) => ({ ...anchor, price: anchor.price + by })),
+  });
+  const NEW_DRAWING = moveUp(DATED_DRAWING, 8);
+  const IDENTIFIED_DRAWING = moveUp(OTHER_DRAWING, 4);
+  /** Which drawings are left, by their prices: selects one, edits it and reads what is saved. */
+  const expectDrawingsLeft = async (page: Page, drawings: Array<typeof DATED_DRAWING>) => {
+    const count = String(drawings.length);
+    await expect(canvasOf(page)).toHaveAttribute('data-candle-count', '240');
+    await expect(canvasOf(page)).toHaveAttribute('data-drawings-count', count);
+    // It stays open across a reload.
+    const row = page.locator('.wb-tree-row.wb-tree-drawing').first();
+    if (!(await row.isVisible())) {
+      await page.getByRole('button', { name: 'Object tree and data window' }).click();
+    }
+    await row.click();
+    await page.getByRole('button', { name: 'Lock drawing', exact: true }).click();
+    const readSaved = () =>
+      page.evaluate((key) => {
+        const saved: Array<{ locked?: boolean; anchors: Array<{ price: number }> }> = JSON.parse(
+          localStorage[key],
+        );
+        return {
+          locked: saved.filter((drawing) => drawing.locked).length,
+          prices: saved.map((drawing) => drawing.anchors.map((anchor) => anchor.price)),
+        };
+      }, DRAWINGS_STORAGE_KEY);
+    await expect.poll(readSaved).toEqual({
+      locked: 1,
+      prices: drawings.map((drawing) => drawing.anchors.map((anchor) => anchor.price)),
+    });
+  };
+
+  for (const { rewrite, stored, left } of [
+    {
+      rewrite: 'an app writes its fields in another order',
+      stored: [IDENTIFIED_DRAWING, REORDERED_DRAWING],
+      left: IDENTIFIED_DRAWING,
+    },
+    {
+      rewrite: 'an older app writes it back with its id behind a new one without',
+      stored: [NEW_DRAWING, { ...DATED_DRAWING, id: POSITION_ID }],
+      left: NEW_DRAWING,
+    },
+  ]) {
+    test(`a deleted drawing stays deleted, and only that one, when ${rewrite}`, async ({
+      page,
+      context,
+    }) => {
+      const diagnostics: string[] = [];
+      const { write } = await openStorageWriter(context, {
+        [DRAWINGS_STORAGE_KEY]: [DATED_DRAWING],
+      });
+      await openChart(page, diagnostics);
+      await deleteSeededDrawing(page);
+      await page.close();
+
+      await write({ [DRAWINGS_STORAGE_KEY]: stored });
+      const reopened = await context.newPage();
+      await openChart(reopened, diagnostics);
+      await flush(reopened);
+      await reopened.reload();
+      await expectDrawingsLeft(reopened, [left]);
+      expect(diagnostics).toEqual([]);
+    });
+  }
+
+  for (const { copies, stored, left } of [
+    {
+      copies: 'is stored in two field orders',
+      stored: [IDENTIFIED_DRAWING, REORDERED_DRAWING, DATED_DRAWING],
+      left: [IDENTIFIED_DRAWING],
+    },
+    {
+      // Its marker is only for the order it had, so it shows, but the new one is not lost for it.
+      copies: 'comes back only in another field order, with a new one in its place',
+      stored: [NEW_DRAWING, REORDERED_DRAWING],
+      left: [NEW_DRAWING, REORDERED_DRAWING],
+    },
+  ]) {
+    test(`a deletion saved by the version before holds when the drawing ${copies}`, async ({
+      page,
+      context,
+    }) => {
+      const diagnostics: string[] = [];
+      const contentId = createDrawingContentId(DATED_DRAWING);
+      await openStorageWriter(context, {
+        [DRAWINGS_STORAGE_KEY]: stored,
+        [DELETED_DRAWING_IDS_STORAGE_KEY]: [POSITION_ID, contentId],
+        [DRAWING_METADATA_STORAGE_KEY]: { [POSITION_ID]: { contentIds: [contentId] } },
+      });
+      await openChart(page, diagnostics, undefined, left.length);
+      await flush(page);
+      await page.reload();
+      await expectDrawingsLeft(page, left);
+      expect(diagnostics).toEqual([]);
+    });
+  }
+
   test('a deletion marker that could not be saved while opening is saved later', async ({
     page,
     context,
@@ -929,7 +1089,7 @@ test.describe('drawing persistence across tabs', () => {
           DELETED_DRAWING_IDS_STORAGE_KEY,
         ),
       )
-      .toBe(2);
+      .toBe(3);
 
     await write({ [DRAWINGS_STORAGE_KEY]: [OTHER_DRAWING, DATED_DRAWING] });
     await expect(canvasOf(page)).toHaveAttribute('data-drawings-count', '1');
