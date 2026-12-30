@@ -1,58 +1,98 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { once } from 'node:events';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import {
   chooseRelease,
   createAgent,
   decideRefresh,
+  RECORD_ANNOTATION,
   readConfig,
   runCommand,
 } from '../../infra/release-agent/release-agent.mjs';
 
+const agentPath = fileURLToPath(new URL('../../infra/release-agent/release-agent.mjs', import.meta.url));
 const sha = (character) => character.repeat(40);
 const [a, b, c] = [sha('a'), sha('b'), sha('c')];
 const choose = (overrides) =>
   chooseRelease({
-    mainCommits: [c, b, a],
+    history: [c, b, a],
     pinned: null,
-    pinnedOnMain: false,
     live: a,
     lastDeploy: null,
-    hasImages: async () => true,
+    isBuilt: async () => true,
     ...overrides,
   });
 
-test('the newest commit with all its images is released, and never an older one than the live', async () => {
+test('the newest commit with a complete build is released, and never one older than the live', async () => {
   assert.equal((await choose()).sha, c);
-  assert.equal((await choose({ hasImages: async (commit) => commit === b })).sha, b);
-  assert.equal((await choose({ hasImages: async () => false })).sha, null);
+  assert.equal((await choose({ isBuilt: async (commit) => commit === b })).sha, b);
+  assert.equal((await choose({ isBuilt: async () => false })).sha, null);
   assert.equal((await choose({ live: c })).sha, null);
-  // The live commit's own images are not asked for: nothing older can win.
   const asked = [];
-  await choose({ live: b, hasImages: async (commit) => asked.push(commit) && false });
+  await choose({ live: b, isBuilt: async (commit) => asked.push(commit) && false });
   assert.deepEqual(asked, [c]);
 });
 
-test('a failed release waits for a newer commit, an interrupted one gets a second attempt', async () => {
-  const last = (outcome, attempts, commit = c) => ({ lastDeploy: { sha: commit, attempts, outcome } });
+test('without a known live release on main, nothing is released', async () => {
+  await assert.rejects(choose({ live: null }), /live release is unknown/);
+  await assert.rejects(choose({ live: null, pinned: b }), /live release is unknown/);
+  await assert.rejects(choose({ live: sha('e') }), /main has never pointed at it/);
+});
+
+test('a build is found behind any number of unbuilt commits, up to a limit that is an error', async () => {
+  const commits = (count) => Array.from({ length: count }, (_, index) => String(index).padStart(40, '0'));
+  const isBuilt = async (commit) => commit === b;
+  assert.equal((await choose({ history: [...commits(20), b, a], isBuilt })).sha, b);
+  assert.equal((await choose({ history: [...commits(99), b, a], isBuilt })).sha, b);
+  await assert.rejects(choose({ history: [...commits(100), b, a], isBuilt }), /None of the 100 newest/);
+});
+
+test('nothing older takes the place of the commit tried last, even while its build is hidden', async () => {
+  const last = (outcome, attempts, commit = c) => ({
+    lastDeploy: { sha: commit, attempts, outcome },
+  });
+  const hidden = { isBuilt: async (commit) => commit !== c };
   assert.equal((await choose(last('failure', 1))).sha, null);
+  assert.equal((await choose({ ...last('failure', 1), ...hidden })).sha, null);
   assert.equal((await choose(last('running', 1))).sha, c);
   assert.equal((await choose(last('running', 2))).sha, null);
   assert.equal((await choose(last('failure', 1, b))).sha, c);
+  // Released, and then replaced by hand.
+  assert.equal((await choose(last('success', 1))).sha, null);
+  const newer = { history: [sha('d'), c, b, a] };
+  assert.equal((await choose({ ...last('success', 1), ...newer })).sha, sha('d'));
 });
 
-test('production-pin wins over main, only with a commit that is on main', async () => {
-  const pin = { pinned: a, pinnedOnMain: true, live: c };
+test('production-pin wins over main, only with a complete build of a commit main has pointed at', async () => {
+  const pin = { pinned: a, live: c };
   assert.equal((await choose(pin)).sha, a);
   assert.equal((await choose({ ...pin, live: a })).sha, null);
-  // An old release may have no image for a newer service.
-  assert.equal((await choose({ ...pin, hasImages: async () => false })).sha, a);
-  await assert.rejects(choose({ ...pin, pinnedOnMain: false }), /not on main/);
+  await assert.rejects(choose({ ...pin, isBuilt: async () => false }), /no complete build/);
+  await assert.rejects(choose({ ...pin, pinned: sha('e') }), /main has never pointed at/);
+  const asked = [];
+  await choose({ ...pin, isBuilt: async (...input) => asked.push(input) });
+  assert.deepEqual(asked, [[a, { rollback: true }]]);
+});
+
+test('a command that hangs is ended, with everything it started', async () => {
+  const started = Date.now();
+  const result = await runCommand('bash', ['-c', 'sleep 30 & echo begun; wait'], {
+    capture: true,
+    limitMs: 300,
+  });
+  assert.ok(Date.now() - started < 5_000);
+  assert.equal(result.stdout, 'begun\n');
+  assert.notEqual(result.code, 0);
+  assert.match(result.stderr, /no answer within 0\.3 s/);
 });
 
 const at = (iso) => Date.parse(iso);
@@ -66,7 +106,7 @@ test('the refresh is due from its tick until it succeeds, twice at most', () => 
   assert.deepEqual(decide('2026-12-29T21:30:30Z', last('success', 1, earlier)), {
     tick,
     attempts: 0,
-    to: '',
+    notAfter: '',
     due: true,
     reason: `The refresh for ${tick} is due.`,
   });
@@ -84,11 +124,16 @@ test('the refresh is due from its tick until it succeeds, twice at most', () => 
   );
 });
 
-test('a refresh inside the New York session stops before today opens', () => {
-  const decide = (now) => decideRefresh({ now: at(now), requested: false, last: null }).to;
-  assert.equal(decide('2026-12-30T15:00:00Z'), '2026-12-30T14:29:59.999Z');
-  assert.equal(decide('2026-07-08T14:00:00Z'), '2026-07-08T13:29:59.999Z');
+test('a refresh that could meet the New York open stops before it', () => {
+  const decide = (now) => decideRefresh({ now: at(now), requested: false, last: null }).notAfter;
+  const winter = '2026-12-30T14:29:59.999Z';
+  assert.equal(decide('2026-12-30T15:00:00Z'), winter);
+  assert.equal(decide('2026-12-30T14:29:59Z'), winter);
+  assert.equal(decide('2026-12-30T08:10:00Z'), winter);
+  assert.equal(decide('2026-12-30T07:50:00Z'), '', 'it ends hours before the open');
   assert.equal(decide('2026-12-30T21:30:00Z'), '');
+  assert.equal(decide('2026-07-08T13:20:00Z'), '2026-07-08T13:29:59.999Z');
+  assert.equal(decide('2026-12-27T14:00:00Z'), '', 'a Sunday has no open');
 });
 
 /** A real repository, checkout and state; docker, timeout and the network are stand-ins. */
@@ -104,18 +149,26 @@ function createMachine(t) {
   mkdirSync(path.join(origin, 'services/market-data/scripts'), { recursive: true });
   execFileSync('git', ['init', '--quiet', '--initial-branch=main', origin]);
   const releaseStateFile = path.join(root, 'release');
+  const serving = path.join(root, 'serving');
   const calls = path.join(root, 'calls');
   // The stand-in deploy records which commit's script ran, and what it was given.
-  const commit = (name, { deployFails = false, refreshFails = false } = {}) => {
+  const commit = (
+    name,
+    { deployFails = false, refreshFails = false, refreshSeconds = 0, workflow = '' } = {},
+  ) => {
+    mkdirSync(path.join(origin, '.github/workflows'), { recursive: true });
+    writeFileSync(path.join(origin, '.github/workflows/deploy-vm.yml'), workflow);
     writeFileSync(
       path.join(origin, 'scripts/deploy-vm.sh'),
       `echo "deploy ${name} $PROCHARTS_IMAGE_TAG \${DOCKER_CONFIG##*/}" >> "${calls}"\n${
-        deployFails ? 'exit 1' : `echo "ACTIVE_TAG=$PROCHARTS_IMAGE_TAG" > "${releaseStateFile}"`
+        deployFails
+          ? 'exit 1'
+          : `echo "$PROCHARTS_IMAGE_TAG" > "${serving}"; echo "ACTIVE_TAG=$PROCHARTS_IMAGE_TAG" > "${releaseStateFile}"`
       }\n`,
     );
     writeFileSync(
       path.join(origin, 'services/market-data/scripts/refresh-daily-tail.sh'),
-      `echo "refresh ${name} to=$TO" >> "${calls}"\nexit ${refreshFails ? 1 : 0}\n`,
+      `echo "refresh ${name} notAfter=$NOT_AFTER" >> "${calls}"\ntrap 'exit 143' TERM\nsleep ${refreshSeconds} >/dev/null 2>&1 & wait\nexit ${refreshFails ? 1 : 0}\n`,
     );
     git('add', '-A');
     git('commit', '--quiet', '--allow-empty', '-m', name);
@@ -134,9 +187,16 @@ function createMachine(t) {
     registryDown: false,
     // Commands that fail before they do anything: 'checkout' exits 128, others cannot start.
     broken: new Set(),
+    // As `name:sha-…`: images the registry does not have, and ones pushed again after the record.
+    missing: new Set(),
+    changed: new Set(),
+    appDown: false,
+    mailStatus: 200,
+    uptimeMs: 24 * 60 * 60_000,
+    servicesHealthy: true,
     requests: [],
     time: at('2026-12-30T12:00:00Z'),
-    live: () => readFileSync(releaseStateFile, 'utf8').trim().replace('ACTIVE_TAG=sha-', ''),
+    live: () => readFileSync(serving, 'utf8').trim().replace('sha-', ''),
     calls: () => (existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n') : []),
     logs: [],
   };
@@ -149,28 +209,441 @@ function createMachine(t) {
   machine.agent = createAgent({
     config,
     now: () => machine.time,
+    uptimeMs: () => machine.uptimeMs,
+    rollbackPollMs: 50,
     log: (line) => machine.logs.push(line),
     run: async (command, args, options) => {
-      if (command === 'git' && args.includes('checkout') && machine.broken.has('checkout'))
-        return { code: 128, stdout: '', stderr: 'fatal: stand-in checkout error' };
+      for (const subcommand of ['checkout', 'for-each-ref', 'rev-list'])
+        if (command === 'git' && args.includes(subcommand) && machine.broken.has(subcommand))
+          return { code: 128, stdout: '', stderr: `fatal: stand-in ${subcommand} error` };
       if (machine.broken.has(command)) throw new Error(`spawn ${command} ENOENT`);
-      if (command === 'docker') {
-        assert.equal(options.env.DOCKER_CONFIG, config.dockerConfig);
-        if (machine.registryDown) return { code: 1, stdout: '', stderr: 'unauthorized' };
-        const built = machine.built.has(args.at(-1).split(':sha-')[1]);
-        return { code: built ? 0 : 1, stdout: '', stderr: built ? '' : 'manifest unknown' };
-      }
-      // macOS has no `timeout`; the limits are checked on their own below.
-      if (command === 'timeout') return runCommand(args[2], args.slice(3), options);
+      if (command === 'git') assert.ok(options.limitMs > 0, 'every git call has a limit');
+      if (command === 'docker' && args[0] === 'ps')
+        return { code: 0, stdout: machine.servicesHealthy ? 'id\n' : '', stderr: '' };
+      if (['docker', 'caddy', 'curl'].includes(command)) return { code: 0, stdout: '', stderr: '' };
+      // The limits are checked on their own below.
+      if (command === 'timeout')
+        return args[0].startsWith('--')
+          ? runCommand(args[2], args.slice(3), options)
+          : { code: 0, stdout: '', stderr: '' };
       return runCommand(command, args, options);
     },
     fetchImpl: async (url, init) => {
+      if (String(url) === config.healthUrl) {
+        if (machine.appDown) throw new Error('fetch failed');
+        return Response.json({ status: 'ok', sha: machine.live() });
+      }
+      if (String(url).startsWith(config.registryUrl)) {
+        assert.ok(init.signal, 'every registry call has a limit');
+        return answerRegistry(machine, new URL(url), init);
+      }
       machine.requests.push({ url: String(url), init, body: JSON.parse(init.body) });
-      return new Response(null, { status: 204 });
+      return new Response(null, { status: String(url).includes('resend') ? machine.mailStatus : 204 });
     },
   });
+  // Production always has a live release before the agent is installed.
+  machine.base = commit('base');
+  writeFileSync(serving, `sha-${machine.base}\n`);
+  writeFileSync(releaseStateFile, `ACTIVE_TAG=sha-${machine.base}\n`);
+  mkdirSync(config.dockerConfig, { recursive: true });
+  writeFileSync(
+    path.join(config.dockerConfig, 'config.json'),
+    JSON.stringify({ auths: { 'ghcr.io': { auth: 'bG9naW4=' } } }),
+  );
   return machine;
 }
+
+const imageNames = [
+  'app',
+  'market-data',
+  'scanner',
+  'alerts',
+  'data-quality',
+  'observability',
+  'python-runner',
+];
+const digestOf = (text) => `sha256:${createHash('sha256').update(text).digest('hex')}`;
+
+/** GHCR's answers: a token for the login, then manifests by tag, with the digest in a header. */
+function answerRegistry(machine, url, init) {
+  if (url.pathname === '/token') {
+    assert.equal(url.searchParams.get('service'), 'ghcr.io');
+    if (machine.registryDown || init.headers.authorization !== 'Basic bG9naW4=')
+      return new Response('unauthorized', { status: 401 });
+    return Response.json({ token: url.searchParams.get('scope') });
+  }
+  const [, image, commit] = url.pathname.match(
+    /^\/v2\/rabinovich101\/procharting-([a-z-]+)\/manifests\/sha-([0-9a-f]{40})$/,
+  );
+  assert.equal(
+    init.headers.authorization,
+    `Bearer repository:rabinovich101/procharting-${image}:pull`,
+  );
+  const reference = `${image}:sha-${commit}`;
+  if (!machine.built.has(commit) || machine.missing.has(reference))
+    return new Response('{"errors":[{"code":"MANIFEST_UNKNOWN"}]}', { status: 404 });
+  const digests = Object.fromEntries(
+    imageNames.map((name) => [name, digestOf(`${name}:sha-${commit}`)]),
+  );
+  const annotations =
+    image === 'release'
+      ? { [RECORD_ANNOTATION]: JSON.stringify({ sha: commit, images: digests }) }
+      : {};
+  const digest = digestOf(machine.changed.has(reference) ? `${reference} again` : reference);
+  return Response.json({ annotations }, { headers: { 'docker-content-digest': digest } });
+}
+
+const mails = (machine) =>
+  machine.requests.filter(({ url }) => url.includes('resend')).map(({ body }) => body);
+const readDeployState = (machine) =>
+  JSON.parse(readFileSync(path.join(machine.config.stateDirectory, 'deploy.json'), 'utf8'));
+
+const releaseTwo = async (t) => {
+  const machine = createMachine(t);
+  const old = machine.commit('old');
+  machine.built.add(old);
+  await machine.agent.tick();
+  machine.git('branch', 'production-pin', old);
+  const latest = machine.commit('latest');
+  machine.built.add(latest);
+  machine.requests.length = 0;
+  return { machine, old, latest };
+};
+
+for (const broken of ['for-each-ref', 'rev-list'])
+  test(`a pin that git cannot read (${broken}) is not taken for a deleted one`, async (t) => {
+    const { machine, old, latest } = await releaseTwo(t);
+    machine.broken.add(broken);
+    assert.equal(await machine.agent.tick(), false);
+    assert.equal(machine.live(), old);
+    assert.equal(machine.calls().length, 1);
+    machine.broken.clear();
+    machine.git('branch', '-D', 'production-pin');
+    assert.equal(await machine.agent.tick(), true);
+    assert.equal(machine.live(), latest);
+  });
+
+test('a branch below production-pin/ is not a pin', async (t) => {
+  const machine = createMachine(t);
+  const old = machine.commit('old');
+  const latest = machine.commit('latest');
+  machine.built.add(old).add(latest);
+  machine.git('branch', 'production-pin/other', old);
+  await machine.agent.tick();
+  assert.equal(machine.live(), latest);
+});
+
+test('a commit needs a record that every one of its seven tags still matches', async (t) => {
+  const machine = createMachine(t);
+  const first = machine.commit('first');
+  machine.built.add(first);
+  const refuse = async (reason) => {
+    assert.equal(await machine.agent.tick(), true, reason);
+    assert.equal(machine.live(), machine.base, reason);
+  };
+  machine.missing = new Set([`release:sha-${first}`]);
+  await refuse('all seven tags are there, but no build has completed');
+  for (const image of imageNames) {
+    machine.missing = new Set([`${image}:sha-${first}`]);
+    await refuse(`${image} is missing`);
+    machine.missing = new Set();
+    machine.changed = new Set([`${image}:sha-${first}`]);
+    await refuse(`${image} was pushed again after the record`);
+    machine.changed = new Set();
+  }
+  await machine.agent.tick();
+  assert.equal(machine.live(), first);
+});
+
+test('a rollback without a record needs a commit from before records, with every required image', async (t) => {
+  const machine = createMachine(t);
+  const old = machine.commit('old', { workflow: 'name: Deploy VM\n' });
+  const recorded = machine.commit('recorded', { workflow: 'run: bash scripts/record-release.sh\n' });
+  const latest = machine.commit('latest');
+  machine.built.add(old).add(recorded).add(latest);
+  await machine.agent.tick();
+  const records = [old, recorded].map((commit) => `release:sha-${commit}`);
+  machine.git('branch', 'production-pin', recorded);
+  machine.missing = new Set(records);
+  assert.equal(await machine.agent.tick(), false, 'its workflow writes a record');
+  machine.git('branch', '--force', 'production-pin', old);
+  for (const image of ['app', 'market-data', 'scanner', 'data-quality', 'python-runner']) {
+    machine.missing = new Set([...records, `${image}:sha-${old}`]);
+    assert.equal(await machine.agent.tick(), false, image);
+  }
+  assert.equal(machine.live(), latest);
+  assert.equal(machine.calls().length, 1, 'deploy-vm.sh never ran for it');
+  machine.missing = new Set([...records, `alerts:sha-${old}`, `observability:sha-${old}`]);
+  assert.equal(await machine.agent.tick(), true);
+  assert.equal(machine.live(), old);
+});
+
+test('the serving app says what is live, whatever the state file holds', async (t) => {
+  const machine = createMachine(t);
+  const old = machine.commit('old');
+  const latest = machine.commit('latest');
+  machine.built.add(old).add(latest);
+  await machine.agent.tick();
+  machine.built.delete(latest);
+  const stateFile = machine.config.releaseStateFile;
+  for (const stale of [() => rmSync(stateFile), () => writeFileSync(stateFile, `ACTIVE_TAG=sha-${machine.base}\n`)]) {
+    stale();
+    assert.equal(await machine.agent.tick(), true);
+    assert.equal(machine.live(), latest, 'an older built commit is not released');
+  }
+  // Without the app the file decides, and without both nothing is released.
+  rmSync(stateFile);
+  machine.appDown = true;
+  machine.built.add(machine.commit('newer'));
+  assert.equal(await machine.agent.tick(), false);
+  assert.equal(machine.live(), latest);
+  assert.match(machine.logs.join('\n'), /live release is unknown/);
+});
+
+test('a commit that only a merge brought in is not a release, pinned or not', async (t) => {
+  const machine = createMachine(t);
+  machine.git('checkout', '--quiet', '-b', 'side');
+  const side = machine.commit('side');
+  machine.git('checkout', '--quiet', 'main');
+  machine.commit('main work');
+  machine.git('merge', '--quiet', '--no-edit', '-X', 'ours', 'side');
+  machine.built.add(side);
+  assert.equal(await machine.agent.tick(), true);
+  assert.equal(machine.live(), machine.base);
+  machine.git('branch', 'production-pin', side);
+  assert.equal(await machine.agent.tick(), false);
+  assert.equal(machine.live(), machine.base);
+  assert.match(machine.logs.at(-1), /main has never pointed at/);
+});
+
+test('a failed newest commit whose image disappears for a while is not replaced or repeated', async (t) => {
+  const machine = createMachine(t);
+  const older = machine.commit('older');
+  const failed = machine.commit('failed', { deployFails: true });
+  machine.built.add(older).add(failed);
+  const results = [await machine.agent.tick(), await machine.agent.tick()];
+  machine.missing.add(`app:sha-${failed}`);
+  results.push(await machine.agent.tick());
+  machine.missing.clear();
+  results.push(await machine.agent.tick());
+  assert.deepEqual(results, [false, true, true, true]);
+  assert.deepEqual(machine.calls(), [`deploy failed sha-${failed} docker`]);
+  assert.equal(machine.live(), machine.base);
+});
+
+test('the refresh report names the commit it was started for', async (t) => {
+  const machine = createMachine(t);
+  const released = machine.commit('released');
+  machine.built.add(released);
+  await machine.agent.tick();
+  const unbuilt = machine.commit('unbuilt');
+  machine.requests.length = 0;
+  machine.time = at('2026-12-30T21:30:20Z');
+  machine.broken.add('checkout');
+  assert.equal(await machine.agent.tick(), false);
+  const reports = () =>
+    machine.requests
+      .filter(({ url }) => url.includes('telemetry'))
+      .map(({ body }) => [body.workflow, body.outcome, body.revision]);
+  assert.deepEqual(reports(), [['market-data', 'failure', unbuilt]]);
+  // The same after a restart, when main has moved on.
+  writeFileSync(
+    path.join(machine.config.stateDirectory, 'refresh.json'),
+    JSON.stringify({ tick: '2026-12-30T21:30:00.000Z', attempts: 2, sha: unbuilt, outcome: 'running' }),
+  );
+  machine.broken.clear();
+  machine.commit('later');
+  await machine.agent.tick();
+  assert.deepEqual(reports().at(-1), ['market-data', 'failure', unbuilt]);
+});
+
+test('a first release that ends after the tick does not swallow that night’s refresh', async (t) => {
+  const machine = createMachine(t);
+  machine.built.add(machine.commit('first'));
+  machine.time = at('2026-12-30T20:00:00Z');
+  await machine.agent.tick();
+  machine.time = at('2026-12-30T21:31:00Z');
+  assert.equal(await machine.agent.tick(), true);
+  assert.deepEqual(machine.calls().slice(1), ['refresh first notAfter=']);
+  assert.deepEqual(
+    JSON.parse(readFileSync(path.join(machine.config.stateDirectory, 'refresh.json'), 'utf8')),
+    {
+      tick: '2026-12-30T21:30:00.000Z',
+      attempts: 1,
+      sha: machine.git('rev-parse', 'main'),
+      outcome: 'success',
+    },
+  );
+});
+
+test('a release interrupted after it went live is recorded and reported, not repeated', async (t) => {
+  const machine = createMachine(t);
+  const first = machine.commit('first');
+  machine.built.add(first);
+  await machine.agent.tick();
+  machine.requests.length = 0;
+  writeFileSync(
+    path.join(machine.config.stateDirectory, 'deploy.json'),
+    JSON.stringify({ sha: first, attempts: 1, outcome: 'running' }),
+  );
+  assert.equal(await machine.agent.tick(), true);
+  assert.equal(await machine.agent.tick(), true);
+  assert.equal(machine.calls().length, 1);
+  assert.equal(readDeployState(machine).outcome, 'success');
+  assert.deepEqual(machine.requests.map(({ body }) => [body.outcome, body.revision]), [['success', first]]);
+});
+
+test('an email that could not be sent is tried again every 5 minutes, for 24 hours', async (t) => {
+  const machine = createMachine(t);
+  machine.built.add(machine.commit('first'));
+  await machine.agent.tick();
+  const fail = async (name) => {
+    machine.built.add(machine.commit(name, { deployFails: true }));
+    machine.requests.length = 0;
+    await machine.agent.tick();
+  };
+  machine.mailStatus = 503;
+  await fail('broken');
+  assert.equal(mails(machine).length, 1);
+  machine.time += 4 * 60_000;
+  await machine.agent.tick();
+  assert.equal(mails(machine).length, 1);
+  machine.time += 60_000;
+  machine.mailStatus = 200;
+  await machine.agent.tick();
+  assert.equal(mails(machine).length, 2);
+  assert.deepEqual(mails(machine)[0], mails(machine)[1]);
+  machine.time += 60 * 60_000;
+  await machine.agent.tick();
+  assert.equal(mails(machine).length, 2, 'a sent email is not sent again');
+
+  machine.mailStatus = 503;
+  await fail('broken again');
+  machine.time += 24 * 60 * 60_000;
+  await machine.agent.tick();
+  const tried = mails(machine).length;
+  machine.time += 60 * 60_000;
+  machine.mailStatus = 200;
+  await machine.agent.tick();
+  assert.equal(mails(machine).length, tried);
+  assert.match(machine.logs.join('\n'), /Gave up on an email/);
+});
+
+test('`check` proves the registry with a private image, and changes and sends nothing', async (t) => {
+  const machine = createMachine(t);
+  const first = machine.commit('first');
+  machine.built.add(first);
+  assert.equal(await machine.agent.check(), false);
+  assert.match(machine.logs.join('\n'), /FAIL the live release has the record of a complete build/);
+  machine.appDown = true;
+  const stateFile = machine.config.releaseStateFile;
+  const recorded = readFileSync(stateFile, 'utf8');
+  rmSync(stateFile);
+  machine.logs.length = 0;
+  assert.equal(await machine.agent.check(), false);
+  assert.match(machine.logs.join('\n'), /FAIL the live release is known/);
+  await assert.rejects(machine.agent.status(), /live release is unknown/);
+  writeFileSync(stateFile, recorded);
+  machine.appDown = false;
+  await machine.agent.tick();
+  machine.requests.length = 0;
+  machine.logs.length = 0;
+  assert.equal(await machine.agent.check(), true, machine.logs.join('\n'));
+  machine.registryDown = true;
+  machine.logs.length = 0;
+  assert.equal(await machine.agent.check(), false);
+  assert.match(machine.logs.join('\n'), /FAIL the registry shows .*HTTP 401/);
+  assert.deepEqual(machine.requests, []);
+  assert.equal(machine.calls().length, 1);
+  assert.doesNotMatch(machine.logs.join('\n'), /re_fixture|local proof/);
+});
+
+test('from the command line, a second run does nothing while the first one works', async (t) => {
+  const machine = createMachine(t);
+  const { root } = machine;
+  const go = path.join(root, 'go');
+  // It ends when the test says so, or after 10 s, so a second one that should not run cannot hang.
+  writeFileSync(
+    path.join(root, 'origin/scripts/deploy-vm.sh'),
+    `echo deploy >> "${path.join(root, 'calls')}"
+for _ in $(seq 200); do [ -e "${go}" ] && break; sleep 0.05; done
+echo "$PROCHARTS_IMAGE_TAG" > "${path.join(root, 'serving')}"
+`,
+  );
+  machine.git('add', '-A');
+  machine.git('commit', '--quiet', '-m', 'slow deploy');
+  machine.built.add(machine.git('rev-parse', 'HEAD'));
+  const bin = path.join(root, 'bin');
+  mkdirSync(bin);
+  writeFileSync(path.join(bin, 'docker'), '#!/bin/sh\necho healthy\n', { mode: 0o755 });
+  // Not every development machine has `timeout`.
+  writeFileSync(path.join(bin, 'timeout'), '#!/bin/sh\nshift 2\nexec "$@"\n', { mode: 0o755 });
+  writeFileSync(path.join(root, 'empty.env'), '');
+  const server = createServer(async (request, response) => {
+    const url = new URL(request.url, 'http://stand-in');
+    const answer =
+      url.pathname === '/api/health'
+        ? Response.json({ sha: machine.live() })
+        : answerRegistry(machine, url, { headers: request.headers });
+    response.writeHead(answer.status, Object.fromEntries(answer.headers));
+    response.end(await answer.text());
+  }).listen(0, '127.0.0.1');
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  await once(server, 'listening');
+  const standIn = `http://127.0.0.1:${server.address().port}`;
+  const start = (command) => {
+    const child = spawn(
+      process.execPath,
+      [agentPath, command],
+      {
+        env: {
+          ...process.env,
+          HOME: root,
+          PATH: `${bin}:${process.env.PATH}`,
+          PROCHARTS_ENV_FILE: path.join(root, 'empty.env'),
+          PROCHARTS_STATE_FILE: path.join(root, 'release'),
+          RELEASE_AGENT_HEALTH_URL: `${standIn}/api/health`,
+          RELEASE_AGENT_REGISTRY_URL: standIn,
+          RELEASE_AGENT_REPOSITORY: path.join(root, 'origin'),
+        },
+      },
+    );
+    let output = '';
+    child.stdout.on('data', (chunk) => (output += chunk));
+    child.stderr.on('data', (chunk) => (output += chunk));
+    return { child, done: new Promise((resolve) => child.on('exit', (code) => resolve({ code, output: () => output }))) };
+  };
+  const firstRun = start('tick');
+  for (let wait = 0; wait < 500 && !machine.calls().includes('deploy'); wait += 1)
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(machine.calls(), ['deploy']);
+  const lock = path.join(machine.config.checkout, '.git/index.lock');
+  writeFileSync(lock, '');
+  const second = await start('tick').done;
+  assert.equal(second.code, 75);
+  assert.match(second.output(), /Another run is active/);
+  assert.equal(existsSync(lock), true, 'a lock that may be in use is left alone');
+  const status = await start('status').done;
+  assert.equal(status.code, 0);
+  assert.match(status.output(), /Running now: a release/);
+
+  // The deploy outlives a killed agent, and still keeps every other run out.
+  const agent = execFileSync('pgrep', ['-P', String(firstRun.child.pid)], { encoding: 'utf8' });
+  process.kill(Number(agent), 'SIGKILL');
+  assert.equal((await firstRun.done).code, 1);
+  assert.equal((await start('tick').done).code, 75);
+  assert.equal(machine.calls().filter((line) => line === 'deploy').length, 1);
+  writeFileSync(go, '');
+  let after;
+  do after = await start('tick').done;
+  while (after.code === 75);
+  assert.equal(after.code, 0, after.output());
+  assert.equal(machine.calls().filter((line) => line === 'deploy').length, 1);
+  assert.equal(readDeployState(machine).outcome, 'success');
+});
 
 test('a run releases one commit, and a waiting older one is never released on its own', async (t) => {
   const machine = createMachine(t);
@@ -230,7 +703,7 @@ test('a pin outside main releases nothing and fails the run', async (t) => {
   machine.git('checkout', '--quiet', 'main');
   assert.equal(await machine.agent.tick(), false);
   assert.equal(machine.live(), first);
-  assert.match(machine.logs.at(-1), /not on main/);
+  assert.match(machine.logs.at(-1), /main has never pointed at/);
 });
 
 test('a failed deploy is reported and mailed once, and `retry` tries it again', async (t) => {
@@ -245,7 +718,7 @@ test('a failed deploy is reported and mailed once, and `retry` tries it again', 
   assert.equal(await machine.agent.tick(), true);
   assert.equal(machine.live(), first);
   assert.equal(machine.calls().filter((line) => line.startsWith('deploy broken')).length, 1);
-  const [report, mail, ...rest] = machine.requests;
+  const [mail, report, ...rest] = machine.requests;
   assert.deepEqual(rest, []);
   assert.deepEqual([report.body.outcome, report.body.workflow], ['failure', 'deploy-vm']);
   assert.equal(mail.url, 'https://api.resend.com/emails');
@@ -256,11 +729,6 @@ test('a failed deploy is reported and mailed once, and `retry` tries it again', 
   await machine.agent.tick();
   assert.equal(machine.calls().filter((line) => line.startsWith('deploy broken')).length, 2);
 });
-
-const mails = (machine) =>
-  machine.requests.filter(({ url }) => url.includes('resend')).map(({ body }) => body);
-const readDeployState = (machine) =>
-  JSON.parse(readFileSync(path.join(machine.config.stateDirectory, 'deploy.json'), 'utf8'));
 
 for (const broken of ['checkout', 'timeout'])
   test(`a deploy that cannot start (${broken}) ends as one failure with one alert, until \`retry\``, async (t) => {
@@ -341,14 +809,63 @@ test('a refresh that cannot start is a failed attempt, and the second attempt ca
   machine.broken.clear();
   assert.equal(await machine.agent.tick(), true);
   assert.equal(await machine.agent.tick(), true);
-  assert.deepEqual(machine.calls().slice(1), ['refresh first to=']);
+  assert.deepEqual(machine.calls().slice(1), ['refresh first notAfter=']);
+});
+
+test('after a reboot a release waits for the lake and the database, for 20 minutes at most', async (t) => {
+  const machine = createMachine(t);
+  const first = machine.commit('first');
+  machine.built.add(first);
+  machine.uptimeMs = 60_000;
+  machine.servicesHealthy = false;
+  assert.equal(await machine.agent.tick(), true);
+  assert.deepEqual(machine.calls(), []);
+  assert.equal(existsSync(path.join(machine.config.stateDirectory, 'deploy.json')), false);
+  machine.servicesHealthy = true;
+  assert.equal(await machine.agent.tick(), true);
+  assert.equal(machine.live(), first);
+  // A release may be what repairs an unhealthy service, so it does not wait for ever.
+  const second = machine.commit('second');
+  machine.built.add(second);
+  machine.servicesHealthy = false;
+  machine.uptimeMs = 21 * 60_000;
+  assert.equal(await machine.agent.tick(), true);
+  assert.equal(machine.live(), second);
+});
+
+test('a rollback ends a running refresh, which then runs again without losing an attempt', async (t) => {
+  const machine = createMachine(t);
+  const old = machine.commit('old');
+  const latest = machine.commit('latest', { refreshSeconds: 30 });
+  machine.built.add(old).add(latest);
+  await machine.agent.tick();
+  await machine.agent.tick();
+  machine.requests.length = 0;
+  machine.time = at('2026-12-30T21:30:20Z');
+  const running = machine.agent.tick();
+  setTimeout(() => machine.git('branch', 'production-pin', old), 300);
+  const started = Date.now();
+  assert.equal(await running, true);
+  assert.ok(Date.now() - started < 10_000, 'the refresh was ended');
+  assert.deepEqual(machine.requests, [], 'an ended refresh is not a failure');
+  assert.equal(await machine.agent.tick(), true);
+  assert.equal(machine.live(), old);
+  assert.deepEqual(
+    JSON.parse(readFileSync(path.join(machine.config.stateDirectory, 'refresh.json'), 'utf8')),
+    { tick: '2026-12-30T21:30:00.000Z', attempts: 0, outcome: 'ended' },
+  );
+  machine.commit('fast');
+  await machine.agent.tick();
+  assert.equal(machine.calls().at(-1), 'refresh fast notAfter=');
 });
 
 test('a checkout interrupted by a reboot does not block the next one', async (t) => {
   const machine = createMachine(t);
   machine.built.add(machine.commit('first'));
   await machine.agent.tick();
-  writeFileSync(path.join(machine.config.checkout, '.git/index.lock'), '');
+  mkdirSync(path.join(machine.config.checkout, '.git/refs/remotes/origin'), { recursive: true });
+  for (const lock of ['index.lock', 'HEAD.lock', 'refs/remotes/origin/main.lock'])
+    writeFileSync(path.join(machine.config.checkout, '.git', lock), '');
   const second = machine.commit('second');
   machine.built.add(second);
   assert.equal(await machine.agent.tick(), true);
@@ -373,7 +890,7 @@ test('when no release can be looked up for 15 minutes, one alert goes out, and a
   assert.deepEqual(machine.requests, [], 'a short outage is not worth an email');
   await minutes(30);
   assert.equal(mails(machine).length, 1);
-  assert.match(mails(machine)[0].text, /unauthorized/);
+  assert.match(mails(machine)[0].text, /refused access to release: HTTP 401/);
   assert.deepEqual(
     machine.requests.filter(({ url }) => url.includes('telemetry')).map(({ body }) => [body.workflow, body.outcome]),
     [['deploy-vm', 'failure']],
@@ -399,7 +916,7 @@ test('the refresh starts with the first night, runs once, and is repeated once a
   assert.equal(await machine.agent.tick(), false);
   assert.equal(await machine.agent.tick(), false);
   assert.equal(await machine.agent.tick(), true);
-  assert.deepEqual(machine.calls().slice(1), ['refresh first to=', 'refresh first to=']);
+  assert.deepEqual(machine.calls().slice(1), ['refresh first notAfter=', 'refresh first notAfter=']);
   assert.deepEqual(
     machine.requests.filter(({ url }) => url.includes('telemetry')).map(({ body }) => [body.workflow, body.outcome]),
     [
@@ -410,7 +927,7 @@ test('the refresh starts with the first night, runs once, and is repeated once a
   machine.time = at('2026-12-31T15:00:00Z');
   await machine.agent.refresh();
   await machine.agent.tick();
-  assert.equal(machine.calls().at(-1), 'refresh first to=2026-12-31T14:29:59.999Z');
+  assert.equal(machine.calls().at(-1), 'refresh first notAfter=2026-12-31T14:29:59.999Z');
 });
 
 test('the refresh runs while GitHub or the registry is unreachable', async (t) => {
@@ -427,7 +944,7 @@ test('the refresh runs while GitHub or the registry is unreachable', async (t) =
   rmSync(path.join(machine.root, 'origin'), { recursive: true });
   machine.time = at('2026-12-31T21:30:20Z');
   assert.equal(await machine.agent.tick(), false);
-  assert.deepEqual(machine.calls().slice(1), ['refresh second to=', 'refresh second to=']);
+  assert.deepEqual(machine.calls().slice(1), ['refresh second notAfter=', 'refresh second notAfter=']);
 });
 
 test('`status` changes nothing', async (t) => {
@@ -466,7 +983,7 @@ test('the refresh script keeps every venue going, passes TO, and fails on a venu
   );
   writeFileSync(
     path.join(scripts, 'backfill-us-market.sh'),
-    'echo "$VENUE TO=$TO $INTERVALS $USE_ALPACA $TAIL_ONLY" >> "$CALLS"; [ "$VENUE" = forex ] && exit "$FOREX_STATUS"; [ "$VENUE" = stocks ] && exit 10; exit 0\n',
+    'echo "$VENUE TO=$TO $INTERVALS $USE_ALPACA $TAIL_ONLY" >> "$CALLS"; [ "$RUN_LABEL" = procharts.daily-tail=1 ] || exit 3; [ "$VENUE" = forex ] && exit "$FOREX_STATUS"; [ "$VENUE" = stocks ] && exit 10; exit 0\n',
   );
   writeFileSync(
     path.join(scripts, 'audit-tail-freshness.sh'),
@@ -474,7 +991,7 @@ test('the refresh script keeps every venue going, passes TO, and fails on a venu
   );
   writeFileSync(
     path.join(root, 'bin/docker'),
-    '#!/usr/bin/env bash\ncase "$1" in compose) echo lake ;; inspect) echo "$HEALTH" ;; esac\n',
+    '#!/usr/bin/env bash\ncase "$1" in\ncompose) echo lake ;;\ninspect) echo "$HEALTH" ;;\nps) [[ "$*" == *label=procharts.daily-tail* ]] && echo leftover ;;\nrm) echo "$*" >> "$REMOVED" ;;\nesac\n',
   );
   chmodSync(path.join(root, 'bin/docker'), 0o755);
   const attempt = async (overrides = {}) => {
@@ -486,11 +1003,12 @@ test('the refresh script keeps every venue going, passes TO, and fails on a venu
         ...process.env,
         PATH: `${path.join(root, 'bin')}:${process.env.PATH}`,
         CALLS: calls,
+        REMOVED: path.join(root, 'removed'),
         HEALTH: 'healthy',
         FOREX_STATUS: '0',
         AUDIT_STATUS: '0',
         READY_TIMEOUT_SECONDS: '0',
-        TO: '',
+        NOT_AFTER: '',
         ...overrides,
       },
     });
@@ -501,9 +1019,32 @@ test('the refresh script keeps every venue going, passes TO, and fails on a venu
   assert.deepEqual(await attempt(), { code: 0, calls: [...venues(), 'audit 1'] });
   assert.deepEqual(await attempt({ FOREX_STATUS: '2' }), { code: 1, calls: [...venues(), 'audit 1'] });
   assert.equal((await attempt({ AUDIT_STATUS: '1' })).code, 1);
-  const to = '2026-12-30T14:29:59.999Z';
-  assert.deepEqual(await attempt({ TO: to }), { code: 0, calls: [...venues(to), 'audit 2'] });
+  // The clock moves 10 minutes with every venue, from before the open to after it.
+  writeFileSync(
+    path.join(root, 'bin/date'),
+    '#!/usr/bin/env bash\ncount=$(cat "$CLOCK" 2>/dev/null || echo 0)\necho $((count + 1)) > "$CLOCK"\necho "2026-12-30T14:$((15 + 10 * count)):00.000Z"\n',
+    { mode: 0o755 },
+  );
+  const crossing = { CLOCK: path.join(root, 'clock'), NOT_AFTER: '2026-12-30T14:29:59.999Z' };
+  const [stocks, forex, commodities, bonds] = venues('x').map((line) => line.replace('TO=x', 'TO='));
+  const at1415 = '2026-12-30T14:15:00.000Z';
+  assert.deepEqual((await attempt(crossing)).calls, [
+    stocks.replace('TO=', `TO=${at1415}`),
+    forex.replace('TO=', 'TO=2026-12-30T14:25:00.000Z'),
+    commodities.replace('TO=', `TO=${crossing.NOT_AFTER}`),
+    bonds.replace('TO=', `TO=${crossing.NOT_AFTER}`),
+    'audit 2',
+  ]);
+  rmSync(crossing.CLOCK);
+  // It ended before the open, so no bellwether can hold a forming bar.
+  const early = await attempt({ ...crossing, NOT_AFTER: '2026-12-30T14:59:59.999Z' });
+  assert.equal(early.calls.at(-1), 'audit 1');
+  rmSync(path.join(root, 'bin/date'));
   assert.deepEqual(await attempt({ HEALTH: 'starting' }), { code: 1, calls: ['audit 1'] });
+  // Before the first venue and at the end, containers of an earlier or ended refresh are removed.
+  rmSync(path.join(root, 'removed'));
+  await attempt();
+  assert.equal(readFileSync(path.join(root, 'removed'), 'utf8'), 'rm --force leftover\n'.repeat(2));
 });
 
 test('the service cannot run twice at once, and the installer starts nothing', async () => {
@@ -513,6 +1054,7 @@ test('the service cannot run twice at once, and the installer starts nothing', a
   const agent = await read('infra/release-agent/release-agent.mjs');
   assert.match(service, /^Type=oneshot$/m);
   assert.match(service, /^User=ooo$/m);
+  assert.match(service, /^TimeoutStartSec=7h$/m);
   assert.match(service, /^ExecStart=\/usr\/local\/bin\/procharts-release tick$/m);
   assert.match(timer, /^OnUnitInactiveSec=1min$/m);
   assert.doesNotMatch(installer, /systemctl (enable|start|restart)/);
@@ -526,4 +1068,12 @@ test('the service cannot run twice at once, and the installer starts nothing', a
   const pushed = [...workflow.matchAll(/procharting-([a-z-]+):sha-/g)].map((match) => match[1]);
   const awaited = [...agent.match(/const IMAGES = \[([\s\S]*?)\]/)[1].matchAll(/'([a-z-]+)'/g)];
   assert.deepEqual(awaited.map((match) => match[1]).sort(), pushed.sort());
+  // The record names each of them with its own digest, and is written after the last push.
+  for (const image of pushed) {
+    assert.ok(workflow.includes(`name: Build and push ${image} image\n        id: ${image}\n`));
+    assert.ok(workflow.includes(`"${image}":"\${{ steps.${image}.outputs.digest }}"`), image);
+  }
+  assert.ok(workflow.indexOf('scripts/record-release.sh') > workflow.lastIndexOf('push: true'));
+  const recorder = await read('scripts/record-release.sh');
+  assert.ok(recorder.includes(`index:${RECORD_ANNOTATION}=`));
 });

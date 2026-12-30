@@ -5,9 +5,12 @@ Wants=network-online.target
 After=network-online.target docker.service
 
 [Service]
-# A oneshot is never started twice at once, which keeps deploys and refreshes apart.
 Type=oneshot
 User=ooo
 # RELEASE_AGENT_ALERT_EMAIL, the address for failure emails.
 EnvironmentFile=-/etc/procharts/release-agent.env
 ExecStart=/usr/local/bin/procharts-release tick
+# Another run, started by hand, holds the lock.
+SuccessExitStatus=75
+# The agent's own limits end sooner: 30 minutes for a release, 6 hours for a refresh.
+TimeoutStartSec=7h

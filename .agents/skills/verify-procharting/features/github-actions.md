@@ -101,17 +101,24 @@ Entry points: `infra/release-agent/` (`release-agent.mjs`, `procharts-release.{s
 `production-pin`, and `procharts-release status` on VM 102.
 
 1. Run `node --test scripts/tests/release-agent.test.mjs`. With a real git repository and state files,
-   and stand-ins for Docker, the time limit and the network, it covers: the newest built commit wins
-   and a waiting older one is never released; a rollback through `production-pin` survives a push and
-   ends with the branch; a pin outside `main` releases nothing; a failed release, one that
+   and stand-ins for Docker, the time limit and the network, it covers: the newest commit with a
+   complete build wins and nothing older takes its place, after a failure either; a build needs its
+   release record and unchanged digests; the serving app, not the state file, says what is live; two
+   runs from the command line cannot overlap; a rollback through `production-pin` survives a push and
+   ends with the branch; a pin that is outside `main`'s first-parent history, has no complete
+   build or cannot be read releases nothing; a failed release, one that
    cannot start and one interrupted twice each end as a failure with one alert, until `retry` or a
-   newer commit; a registry that stays unreadable for 15 minutes is mailed once; the refresh's tick, retry, New York bound
+   newer commit; a registry that stays unreadable for 15 minutes is mailed once;
+   a hanging git or registry call is ended; a release waits for the services after a reboot; a rollback
+   ends a running refresh; a release replaced by hand is left alone; the refresh's tick, retry, New York bound
    and independence from GitHub; `status` changing nothing; the refresh script's venues, `TO` and
    audit; and that every imported file is installed and every pushed image is waited for.
 2. Run the same file on Ubuntu 24.04 with its own Node 18, which is what VM 102 has, and
    `systemd-analyze verify` on both units.
-3. On VM 102, `procharts-release status` is read-only. Before the switch it must name the live commit
-   and end without an error. Never start the service there before the switch: GitHub Actions still
+3. After a merge to `main`, open the Deploy VM run's `Record the completed build` step: it may have
+   failed although the job is green.
+4. On VM 102, `procharts-release status` and `check` are read-only. Before the switch every line of
+   `check` must say `ok` (README, step 6). Never start the service there before the switch: GitHub Actions still
    deploys, and nothing keeps the two apart.
 
 ## Deploy VM main-only dispatch

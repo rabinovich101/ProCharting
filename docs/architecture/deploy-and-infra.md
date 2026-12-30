@@ -125,11 +125,13 @@ guard still runs its own unguarded copy when dispatched, until it is deleted or 
 releases, so no runner has to be registered on the public repository. It is not enabled yet;
 `deploy-vm.yml` and `market-data-daily-tail.yml` still do this work.
 
-Every minute one systemd oneshot service releases the newest commit on `main` whose seven images are
-all in GHCR, or runs the nightly refresh when it is due. A oneshot never overlaps itself, which
-replaces the `procharts-vm-deploy` group. The release is chosen when it starts, so a deploy that
+Every minute one systemd service releases the newest commit on `main` with a complete build, or runs
+the nightly refresh when it is due. One lock per run replaces the `procharts-vm-deploy` group.
+`deploy-vm.yml`'s build ends with `scripts/record-release.sh`, which writes the digests of all seven
+images to `procharting-release:sha-<commit>`; the agent releases a commit only while the tags still
+match. That step has `continue-on-error` until the switch, so a green build does not prove it ran. The release is chosen when it starts, so a deploy that
 waited behind a refresh takes the newest commit. A branch named `production-pin` holds a rollback. The
-agent runs from a root-owned copy and trusts only commits on `main`; GitHub cannot start anything on
+agent runs from a root-owned copy and trusts only `main`'s first-parent commits; GitHub cannot start anything on
 the VM.
 
 ### Daily tail retry

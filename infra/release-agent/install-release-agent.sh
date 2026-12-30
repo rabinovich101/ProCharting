@@ -36,6 +36,11 @@ install -m 0755 /dev/stdin /usr/local/bin/procharts-release <<'SH'
 exec node /usr/local/lib/procharts-release/infra/release-agent/release-agent.mjs "$@"
 SH
 install -d -m 0700 -o ooo -g ooo /home/ooo/procharts-release /home/ooo/procharts-release/docker
+# The agent uses its own Docker configuration, which must still find the Compose plugin.
+runuser -u ooo -- env DOCKER_CONFIG=/home/ooo/procharts-release/docker docker compose version || {
+  echo 'Docker Compose is installed only for the user ooo; install it for the whole system.' >&2
+  exit 1
+}
 install -m 0644 "$root_directory/infra/release-agent/procharts-release.service" \
   "$root_directory/infra/release-agent/procharts-release.timer" /etc/systemd/system/
 systemctl daemon-reload
