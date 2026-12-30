@@ -249,8 +249,8 @@ sign-out. Sign-out leaves drawings alone.
   default stays on the chart and is not restored again.
 - The restore after the account read passes `accountRead`, so the chart keeps the selected drawing
   tool, and a drawing, drag or content dialog in progress on the price pane if the symbol is the
-  same. It clears the undo
-  history: a snapshot holds the symbols, indicators and theme the layout has just replaced.
+  same. It clears the undo history: a snapshot holds the symbols, indicators and theme the layout
+  has just replaced.
 - Failures show **Retry sync**; going online also retries. `CHART_LAYOUT_SCHEMA_VERSION` is a
   diagnostic marker, not a gate: readers tolerate every optional field. Pane-stack fields are in
   [chart-controls.md](chart-controls.md#pane-stack-controls).

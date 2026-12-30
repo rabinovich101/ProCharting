@@ -24,7 +24,8 @@ must continue to describe the selected market as saved layouts and data arrive.
   selected drawing tool stays (`data-active-drawing-tool` on the price canvas). A drawing in
   progress on the price pane stays when the layout shows the same symbol, on any timeframe, and its
   placed points keep their dates (compare `anchors[].time` in `procharting.drawings`, with bars
-  that differ per interval); the points already placed are dropped when the symbol differs or the drawing is on an indicator pane.
+  that differ per interval). The points already placed are dropped when the symbol differs or the
+  drawing is on an indicator pane.
   The same rule ends the drag of a finished drawing and closes the Image, Post or Idea dialog (an
   image still being read is not placed). While the restored series has no bars
   (`data-candle-count="0"`) the pointer places no points, so no stored `time` is 0.
