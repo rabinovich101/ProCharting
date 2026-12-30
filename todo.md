@@ -25809,3 +25809,23 @@ fix the test setup only. Every market-data and console assertion stays, and noth
 - **The console check still works.** With only one of the two tables answered, the test fails with one 500, from the other.
 - **CI does not run this spec**, so main stayed green. The only web app spec in `ci.yml` is `pane-stale.spec.ts`.
 - **Noticed, not changed.** The spec loads the crypto logos of the watchlist from `assets.coincap.io`, over the real network.
+
+# Restore the MIT License for ProCharting (2026-12-30)
+
+- [x] Check repository visibility, license history, package terms and the README.
+- [x] Restore MIT in the repository and packages and align the manifest and lockfile metadata.
+- [x] Document commercial use, redistribution, contributions and third-party terms.
+- [x] Verify the license text, package contents and rendered documentation links.
+
+## Review
+
+Restored the MIT License with Oleg Rabinovich’s 2024–2026 copyright notice.
+The README explains how to include the notice when distributing ProCharting.
+The contributor guide now describes submitting work under MIT. Third-party
+licenses and market data terms remain separate.
+
+The license matches GitHub’s MIT template. Only the project license field
+changed in 18 manifests and five npm lockfiles. All nine local npm archives
+contained the full notice. Playwright followed five MIT links and the bundled
+fonts link in locally rendered Markdown. DevTools recorded 12 HTTP 200
+responses and no console errors, failed requests or runtime exceptions.

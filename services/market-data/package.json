@@ -2,7 +2,7 @@
   "name": "@procharting/market-data",
   "version": "0.1.0",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "MIT",
   "type": "module",
   "description": "Market data lake: caches OHLCV candles in Supabase Postgres and serves them to ProCharting apps, fetching only missing ranges from upstream exchanges.",
   "engines": {

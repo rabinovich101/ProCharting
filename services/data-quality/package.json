@@ -2,7 +2,7 @@
   "name": "@procharting/data-quality",
   "version": "0.1.0",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "MIT",
   "type": "module",
   "description": "Continuously audits and repairs market-data candles and scanner readiness with persistent quality incidents.",
   "engines": {
