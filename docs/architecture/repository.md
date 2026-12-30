@@ -78,12 +78,10 @@ and the app's `../../../packages/...` imports all assume that depth.
 
 ## Licensing and distribution
 
-- ProCharting is proprietary; the root `LICENSE` (all rights reserved) is the source of truth.
-  Production, commercial, SaaS, hosted or embedded use and redistribution need prior written
-  permission and a paid licence from Oleg Rabinovich. Install docs describe mechanics only.
-- Distributable packages declare `SEE LICENSE IN LICENSE` and ship a package-local `LICENSE`;
-  private harnesses (`app/procharts`, `benchmarks/*`, `services/*`) use `UNLICENSED`. Known
-  inconsistency: `packages/mcp` declares `SEE LICENSE IN LICENSE` but has no `LICENSE` file.
+- The root [MIT License](../../LICENSE) covers ProCharting code and documentation.
+  Each package under `packages/` includes a copy so the notice travels with the package.
+- Project manifests declare `"license": "MIT"`. The `"private": true` flag prevents
+  accidental publication to npm and does not restrict use of the code.
 - Nothing is published to npm, so the registry install commands in the docs do not work yet; the
   `.env` token cannot see a writable `@procharting` scope (unverified).
 - The root is a GitHub-install facade named `procharting`, kept apart from the scoped names on

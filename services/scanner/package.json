@@ -2,7 +2,7 @@
   "name": "@procharting/scanner",
   "version": "0.1.0",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "MIT",
   "type": "module",
   "description": "Scanner engine: precomputes every OHLCV-derivable metric from the market-data lake into a snapshot, and answers full-universe scans as a single indexed SQL query.",
   "engines": {

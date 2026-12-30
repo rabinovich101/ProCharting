@@ -9,16 +9,9 @@ The public hosted app is available at:
 
 https://tradingvoo.com
 
-This repository documents Docker-based evaluation and self-hosting only.
-
-## Licensing Notice
-
-ProCharting is proprietary software and is not free to use. Cloning this
-repository, building the Docker image, viewing the source, hosting the app,
-embedding it, or using it inside another product or service does not grant
-usage rights. Production use, commercial use, redistribution, SaaS use, hosted
-use, and iframe embedding require prior written permission and a valid paid
-license from Oleg Rabinovich.
+ProCharting is free and open source under the [MIT License](LICENSE).
+You can use it in personal and commercial projects, including paid products
+and hosted services.
 
 ## Features
 
@@ -142,7 +135,7 @@ contracts, build/deploy commands, validation, rollback, and the migration runboo
 
 ## Embed With An Iframe
 
-Use the hosted app URL when you have a license for hosted embedding:
+To embed the public app, use this iframe.
 
 ```html
 <iframe
@@ -175,7 +168,6 @@ Recommended embedding notes:
 - Use a descriptive `title` for accessibility.
 - If you add a restrictive `sandbox` attribute, test all interactions you need
   because authentication, popups, downloads, and fullscreen can be affected.
-- Keep the iframe URL on an allowed licensed domain.
 
 ## Repository Layout
 
@@ -211,8 +203,7 @@ https://tradingvoo.com/api/mcp
 
 It requires no repository checkout, local build, Node.js installation, API key,
 or authentication. See the [public MCP guide](https://tradingvoo.com/docs/mcp-server)
-or [Public Hosted Installation](#public-hosted-installation) for the quickest setup. Public
-availability does not change the license terms.
+or [Public Hosted Installation](#public-hosted-installation) for the quickest setup.
 
 ### Available Tools
 
@@ -427,7 +418,6 @@ intentionally before adding the public endpoint. Existing
 - Node.js 18 or newer.
 - pnpm 10.17.0 or another pnpm 10 release. The repository pins its package
   manager in `package.json`.
-- Access to this repository and the appropriate ProCharting license.
 
 #### 1. Clone and build
 
@@ -627,8 +617,6 @@ restart the client.
 | A durable run reports many failed symbols              | The cache holds less than 90% of the requested bars for those symbols. Lower `bars`, or call `list_us_backtest_results` with `status: "error"` to see which ones.  |
 | Results come back with a `warning` about ranking       | The market-data service predates result sorting and answered in symbol order. Upgrade it, or page through the run.                                                 |
 
-Using the MCP server does not grant additional ProCharting license rights.
-
 ## Troubleshooting
 
 | Problem                                              | Fix                                                                                                                      |
@@ -650,10 +638,17 @@ one of these crypto addresses:
 | Ethereum        | `0x88C8cAfd5D0163994A9C4099640ebDF1db604F11`   |
 | BNB Smart Chain | `0x88C8cAfd5D0163994A9C4099640ebDF1db604F11`   |
 
-Voluntary support does not grant a license, usage rights, redistribution
-rights, or permission to embed ProCharting without prior written approval.
+Donations are optional.
 
 ## License
 
-Proprietary. See [LICENSE](LICENSE). ProCharting is not open-source software
-and is not free to use without a written paid license from Oleg Rabinovich.
+The [MIT License](LICENSE) lets you use, modify, self-host, embed, redistribute
+and sell ProCharting. You can keep your own changes private.
+
+Include the copyright and permission notices from [LICENSE](LICENSE) in all
+copies or substantial portions of the software. The simplest way is to include
+the full license file with your distribution.
+
+The license covers ProCharting code and documentation. Third-party libraries
+and [bundled fonts](app/procharts/app/fonts/README.md) retain their own licenses.
+Check each provider’s terms before using or redistributing market data.

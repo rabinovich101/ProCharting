@@ -2,7 +2,7 @@
   "name": "@procharting/webgl",
   "version": "0.0.1",
   "type": "module",
-  "license": "SEE LICENSE IN LICENSE",
+  "license": "MIT",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",

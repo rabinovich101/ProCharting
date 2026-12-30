@@ -136,5 +136,5 @@ official market data API such as Twelve Data or Alpha Vantage.
 
 ## License
 
-Proprietary. This package is part of ProCharting and is not free to use. See
-[LICENSE](LICENSE).
+This package is available under the [MIT License](LICENSE). Market data
+providers set their own terms for using and redistributing their data.
