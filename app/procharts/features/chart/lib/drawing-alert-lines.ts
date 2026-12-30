@@ -4,11 +4,13 @@ import {
   type ChartAlertLineRail,
 } from '@/features/chart/lib/chart-alert-lines';
 import type {
+  ChartAlert,
   ChartAlertComparator,
   ChartAlertCondition,
   ChartAlertDrawingComparator,
 } from '@/features/chart/lib/chart-alerts';
 import { getDrawingAnchorTime } from '@/features/chart/lib/drawing-anchors';
+import { shouldRenderDrawingForSymbol } from '@/features/chart/lib/drawing-tools';
 import type { DrawingToolId } from '@/features/chart/types/drawing-tools';
 import type { ChartDrawing } from '@/features/chart/types/drawings';
 import type { Candle } from '@/features/chart/types/market';
@@ -138,6 +140,9 @@ const RAIL_PAIR_NAMES: Partial<Record<DrawingToolId, readonly [string, string]>>
   'disjoint-channel': ['Upper', 'Lower'],
 };
 
+/** Alerts compare a price with a line, so only a line on the price pane can have one. */
+const isOnPricePane = (drawing: ChartDrawing) => drawing.indicatorId === undefined;
+
 /**
  * The lines an alert on this pane can compare with: every line drawing on the price pane, each
  * line of a channel on its own, named by the drawing's label (numbered when a pane has several
@@ -153,7 +158,7 @@ export const getDrawingAlertLineOptions = (
   const countByKind = new Map<DrawingToolId, number>();
   const ordered = [...drawings].sort((first, second) => first.createdAt - second.createdAt);
   for (const drawing of ordered) {
-    if (drawing.indicatorId !== undefined) continue;
+    if (!isOnPricePane(drawing)) continue;
     // A channel's midline is offered only while the chart draws it. An alert already on it keeps
     // following it.
     const rails = getDrawingAlertLineRails(drawing.kind).filter(
@@ -200,6 +205,25 @@ export const getAlertLineComparators = (
         : []
     ).filter((comparator): comparator is ChartAlertDrawingComparator => comparator.kind === 'drawing'),
   );
+
+/**
+ * The drawings an alert is on: the ones whose lines it reads, on the price pane of its symbol. The
+ * id is not enough. An older version names a drawing stored without one by its place in the list,
+ * so a line of another symbol or of an indicator can come to have the id of the alert's line.
+ */
+export const getAlertDrawings = (
+  alert: Pick<ChartAlert, 'conditions' | 'symbol'>,
+  drawings: readonly ChartDrawing[],
+): ChartDrawing[] => {
+  const ids = new Set(getAlertLineComparators(alert.conditions).map((line) => line.drawingId));
+  if (ids.size === 0) return [];
+  return drawings.filter(
+    (drawing) =>
+      ids.has(drawing.id) &&
+      isOnPricePane(drawing) &&
+      shouldRenderDrawingForSymbol(drawing, alert.symbol),
+  );
+};
 
 /**
  * The conditions with every line of `drawing` re-read from it, or null when none changed. An
