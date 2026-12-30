@@ -19,15 +19,23 @@ container_label=procharts.daily-tail
 # Node is the container's first process and ignores SIGTERM, so a refresh that is stopped or runs
 # into its time limit leaves its container writing. A second one beside it would exceed Alpaca's
 # request limit.
+list_own_containers() {
+  docker ps --all --quiet --filter "label=$container_label"
+}
+
+# Succeeds only when Docker confirms that none is left.
 remove_own_containers() {
   local containers
-  containers="$(docker ps --all --quiet --filter "label=$container_label")"
+  containers="$(list_own_containers)" || return 1
+  [[ -n "$containers" ]] || return 0
   # Unquoted on purpose: one argument per container id.
   # shellcheck disable=SC2086
-  [[ -z "$containers" ]] || docker rm --force $containers >/dev/null
+  docker rm --force $containers >/dev/null || return 1
+  containers="$(list_own_containers)" || return 1
+  [[ -z "$containers" ]]
 }
-trap remove_own_containers EXIT
-trap 'exit 143' TERM INT
+# For a run that is stopped. A run that ends by itself checks the result below.
+trap 'remove_own_containers || true; exit 143' TERM INT
 
 # The same lookup as backfill-us-market.sh's resolve_deployed_market_data_image, so this waits for
 # the container the refresh uses.
@@ -81,6 +89,11 @@ refresh_venues() {
   local venue status series_failures log_directory now to failed=0
   log_directory="$(mktemp -d)"
   for venue in stocks forex commodities bonds; do
+    if ! remove_own_containers; then
+      echo "[daily-tail] a container of another refresh may still be writing; $venue does not start." >&2
+      failed=1
+      break
+    fi
     echo "[daily-tail] $venue"
     # Fixed here: without TO the container would use its own start, which can be after the open.
     now="$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"
@@ -106,7 +119,6 @@ refresh_venues() {
 }
 
 result=0
-remove_own_containers
 if wait_until_ready; then
   refresh_venues || result=1
 else
@@ -115,6 +127,10 @@ fi
 # The refresh's own status cannot say whether the data is current, so this runs either way. After the
 # close every bellwether must hold the settled session. With the session open, one that a user viewed
 # already holds today's forming bar, and the others are one session behind it.
+if ! remove_own_containers; then
+  echo '[daily-tail] could not confirm that every refresh container is gone.' >&2
+  result=1
+fi
 sessions_behind=1
 if [[ -n "$NOT_AFTER" && "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" > "$NOT_AFTER" ]]; then sessions_behind=2; fi
 AUDIT_MAX_SESSIONS_BEHIND="$sessions_behind" \

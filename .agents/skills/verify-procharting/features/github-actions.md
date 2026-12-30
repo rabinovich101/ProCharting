@@ -103,7 +103,9 @@ Entry points: `infra/release-agent/` (`release-agent.mjs`, `procharts-release.{s
 1. Run `node --test scripts/tests/release-agent.test.mjs`. With a real git repository and state files,
    and stand-ins for Docker, the time limit and the network, it covers: the newest commit with a
    complete build wins and nothing older takes its place, after a failure either; a build needs its
-   release record and unchanged digests; the serving app, not the state file, says what is live; two
+   release record and unchanged digests; the serving app or its
+   container, never the state file, says what is live; a folder the agent did not create is never
+   touched; the refresh does not start beside a container it cannot remove; two
    runs from the command line cannot overlap; a rollback through `production-pin` survives a push and
    ends with the branch; a pin that is outside `main`'s first-parent history, has no complete
    build or cannot be read releases nothing; a failed release, one that

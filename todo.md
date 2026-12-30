@@ -900,7 +900,8 @@ needs production access or a live session to confirm.
   scripts and their test, and /usr/local/sbin/procharts-ci-cleanup and /usr/local/lib/procharts-ci/
   cleanup.sh on the guest. Keep VM 104: the dispatch timers run there.
 - [ ] Switch production to the release agent (docs/plans/production-jobs-off-the-public-repository.md,
-  "Steps"): the owner installs it on VM 102, then the switch PR, then `procharts-vm` is unregistered.
+  "Steps"): the owner installs it on VM 102, `deploy-vm.sh` pulls the recorded digests, then the
+  switch PR, then `procharts-vm` is unregistered.
 - [ ] Read-only check that docs/runbooks/postgres-wal-storage.md matches VM 102 (fstab WAL lines,
   Docker drop-in, retained pg_wal directory, retention settings); fix the runbook where it differs.
   Source: PostgreSQL WAL storage runbook (2026-09-28), old log L14515. (unconfirmed: needs VM

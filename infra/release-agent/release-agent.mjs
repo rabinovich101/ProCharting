@@ -14,8 +14,9 @@
 // history are released: the commits `main` itself has pointed at, not those a merge brought in.
 //
 // deploy-vm.yml ends a complete build with a release record: `procharting-release:sha-<commit>`,
-// which names the digest of every image. A commit is released only while every tag still has the
-// digest in its record, so a build that is unfinished, failed or running again is not.
+// which names the digest of every image. A release starts only if every tag has the digest in its
+// record at that moment. deploy-vm.sh then pulls by tag, so a tag that changes in between is not
+// noticed (README.md, "Known limits").
 //
 //   release-agent.mjs tick      what the timer runs
 //   release-agent.mjs status    the live release and what the next run would do; changes nothing
@@ -27,6 +28,7 @@ import { createHash } from 'node:crypto';
 import {
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   renameSync,
@@ -90,6 +92,8 @@ const CLONE_LIMIT_MS = 10 * 60_000;
 // Postgres has taken up to 8 minutes to accept connections after the daily reboot.
 const BOOT_WAIT_MS = 20 * 60_000;
 const ROLLBACK_POLL_MS = 60_000;
+// Set in the clone the agent makes, so it never takes another folder for its own.
+const CHECKOUT_MARK = 'procharts.releaseAgent';
 // Commits after the live one that are looked at. More without a complete build is an error.
 const MAX_COMMITS = 100;
 // A refresh runs for at most 6 hours, after waiting up to 20 minutes for the services.
@@ -125,7 +129,6 @@ export function readConfig(environment = process.env) {
     dockerConfig: path.join(directory, 'docker'),
     lockFile: path.join(directory, 'lock'),
     lock: environment.RELEASE_AGENT_LOCK ? Number(environment.RELEASE_AGENT_LOCK) : undefined,
-    releaseStateFile: environment.PROCHARTS_STATE_FILE || path.join(home, '.procharts', 'release'),
     appEnvFile: environment.PROCHARTS_ENV_FILE || '/etc/procharts/app.env',
     telemetryUrl: environment.PROCHARTS_TELEMETRY_URL || 'https://tradingvoo.com/api/telemetry',
     alertEmail: environment.RELEASE_AGENT_ALERT_EMAIL || '',
@@ -137,14 +140,12 @@ export function readConfig(environment = process.env) {
  * @param {object} input
  * @param {string[]} input.history `main`'s first-parent commits, newest first
  * @param {string|null} input.pinned the commit of `production-pin`, or null without that branch
- * @param {string|null} input.live the released commit
+ * @param {string|null} input.live the released commit, or null when it is not certain
  * @param {{sha: string, attempts: number, outcome: string}|null} input.lastDeploy
  * @param {(sha: string, options?: {rollback: boolean}) => Promise<boolean>} input.isBuilt
  * @returns {Promise<{sha: string|null, reason: string}>}
  */
 export async function chooseRelease({ history, pinned, live, lastDeploy, isBuilt }) {
-  if (!live)
-    throw new Error('The live release is unknown: the app does not answer and none is recorded.');
   /** Why the last commit that was tried is not tried again, or '' for any other commit. */
   const refuse = (sha) => {
     if (lastDeploy?.sha !== sha) return '';
@@ -166,6 +167,10 @@ export async function chooseRelease({ history, pinned, live, lastDeploy, isBuilt
       throw new Error(`production-pin is ${pinned}, which has no complete build.`);
     return { sha: pinned, reason: `${pinned} is pinned.` };
   }
+  if (!live)
+    throw new Error(
+      'The live release is unknown: the app does not answer, and not exactly one app container names its release. Only production-pin is released.',
+    );
   const position = history.indexOf(live);
   if (position < 0)
     throw new Error(`${live} is live, but main has never pointed at it, so nothing is newer.`);
@@ -303,10 +308,28 @@ export function createAgent({
     return result.stdout.trim();
   };
 
-  const fetchBranches = async () => {
-    if (!existsSync(path.join(config.checkout, '.git'))) {
-      mkdirSync(path.dirname(config.checkout), { recursive: true });
-      const clone = await run(
+  /**
+   * Whether the agent's clone is there. Throws for any other folder in its place: `git checkout
+   * --force` and the lock cleanup would destroy somebody's work in it.
+   */
+  const hasCheckout = async () => {
+    if (!existsSync(config.checkout)) return false;
+    const mark = existsSync(path.join(config.checkout, '.git'))
+      ? await git('config', '--local', '--get', CHECKOUT_MARK).catch(() => '')
+      : '';
+    if (mark !== config.repositoryUrl)
+      throw new Error(
+        `${config.checkout} is a folder this agent did not create. Move it away; nothing was changed.`,
+      );
+    return true;
+  };
+
+  /** Clones beside the final place and moves it there when it is complete. */
+  const createCheckout = async () => {
+    mkdirSync(path.dirname(config.checkout), { recursive: true });
+    const clone = mkdtempSync(`${config.checkout}.new-`);
+    try {
+      const { code, stderr } = await run(
         'git',
         [
           'clone',
@@ -314,8 +337,9 @@ export function createAgent({
           '--no-checkout',
           '--single-branch',
           '--branch=main',
+          `--config=${CHECKOUT_MARK}=${config.repositoryUrl}`,
           config.repositoryUrl,
-          config.checkout,
+          clone,
         ],
         {
           capture: true,
@@ -323,12 +347,17 @@ export function createAgent({
           limitMs: CLONE_LIMIT_MS,
         },
       );
-      if (clone.code !== 0) {
-        // Half a clone would look like a finished one next time.
-        rmSync(config.checkout, { recursive: true, force: true });
-        throw new Error(`git clone failed: ${clone.stderr.trim().slice(0, 300)}`);
-      }
+      if (code !== 0) throw new Error(`git clone failed: ${stderr.trim().slice(0, 300)}`);
+      renameSync(clone, config.checkout);
+    } catch (error) {
+      // The folder mkdtemp has just created, and nothing else.
+      rmSync(clone, { recursive: true, force: true });
+      throw error;
     }
+  };
+
+  const fetchBranches = async () => {
+    if (!(await hasCheckout())) await createCheckout();
     // --prune forgets production-pin once it is deleted on GitHub.
     await git(
       'fetch',
@@ -343,9 +372,10 @@ export function createAgent({
   };
 
   /**
-   * The commit that serves the site. The app answers with the commit built into its image, which no
-   * setting on this machine can change. deploy-vm.sh's record is only for when the app is down: a
-   * write that failed leaves it missing or old.
+   * The commit that serves the site, or null when that is not certain. The app answers with the
+   * commit built into its image. When it is down, its container still has the label deploy-vm.sh
+   * gave it, and there is one container except during a switch. deploy-vm.sh's own state file is not
+   * used: a write that failed leaves an old release in it.
    */
   const readLiveCommit = async () => {
     try {
@@ -355,12 +385,21 @@ export function createAgent({
     } catch {
       // Down, or not the app.
     }
-    try {
-      const record = readFileSync(config.releaseStateFile, 'utf8');
-      return record.match(/^ACTIVE_TAG=sha-([0-9a-f]{40})$/m)?.[1] ?? null;
-    } catch {
-      return null;
-    }
+    const containers = await run(
+      'docker',
+      [
+        'ps',
+        '--all',
+        '--filter',
+        'name=^procharts-app-(blue|green)$',
+        '--format',
+        '{{.Label "procharts.release.tag"}}',
+      ],
+      { capture: true, limitMs: LOOKUP_LIMIT_MS },
+    ).catch(() => ({ code: 1, stdout: '' }));
+    if (containers.code !== 0) return null;
+    const [tag, ...others] = containers.stdout.replace(/\n$/, '').split('\n');
+    return others.length === 0 ? (tag.match(/^sha-([0-9a-f]{40})$/)?.[1] ?? null) : null;
   };
 
   /** Throws unless git says clearly whether there is a pin: a mistake here undoes a rollback. */
@@ -563,6 +602,7 @@ export function createAgent({
   /** Checks out `ref` and runs one of its scripts. Every way to fail returns a reason. */
   const runScript = async ({ ref, limit, killAfter, script, env, signal }) => {
     try {
+      if (!(await hasCheckout())) throw new Error('there is no checkout yet');
       await git('checkout', '--quiet', '--force', '--detach', ref);
       const { code } = await run('timeout', [`--kill-after=${killAfter}`, limit, 'bash', script], {
         cwd: config.checkout,
@@ -784,7 +824,8 @@ export function createAgent({
   return {
     /** @returns {Promise<boolean>} false when something failed, so the service shows it. */
     async tick() {
-      removeGitLocks();
+      // A folder that is not the agent's makes the lookup below fail, with the reason.
+      if (await hasCheckout().catch(() => false)) removeGitLocks();
       // Before the first release, which can end after the first night's tick.
       if (readState('refresh.json') === null)
         writeState('refresh.json', {
@@ -817,7 +858,7 @@ export function createAgent({
     /** @param {{busy?: boolean}} [options] busy: another run holds the lock, so look at nothing */
     async status({ busy = false } = {}) {
       const live = await readLiveCommit();
-      log(live ? `Live: ${live}` : 'Live: unknown. The app does not answer and no release is recorded.');
+      log(live ? `Live: ${live}` : 'Live: unknown. The app does not answer, and not exactly one app container names its release.');
       if (busy) {
         const [job] = ['deploy.json', 'refresh.json'].filter(
           (name) => readState(name)?.outcome === 'running',
@@ -851,7 +892,7 @@ export function createAgent({
       };
       const live = await readLiveCommit();
       await expect('the live release is known', async () =>
-        live ? '' : 'the app does not answer, and no release is recorded',
+        live ? '' : 'the app does not answer, and not exactly one app container names its release',
       );
       await expect('GitHub answers, and the live release and the pin are on main', async () => {
         const { history, pinned } = await readRelease();

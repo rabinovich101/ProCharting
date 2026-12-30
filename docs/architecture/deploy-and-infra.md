@@ -128,8 +128,8 @@ releases, so no runner has to be registered on the public repository. It is not 
 Every minute one systemd service releases the newest commit on `main` with a complete build, or runs
 the nightly refresh when it is due. One lock per run replaces the `procharts-vm-deploy` group.
 `deploy-vm.yml`'s build ends with `scripts/record-release.sh`, which writes the digests of all seven
-images to `procharting-release:sha-<commit>`; the agent releases a commit only while the tags still
-match. That step has `continue-on-error` until the switch, so a green build does not prove it ran. The release is chosen when it starts, so a deploy that
+images to `procharting-release:sha-<commit>`; the agent starts a release only if the tags match it
+then. `deploy-vm.sh` still pulls by tag, so the switch waits until it pulls the recorded digests. That step has `continue-on-error` until the switch, so a green build does not prove it ran. The release is chosen when it starts, so a deploy that
 waited behind a refresh takes the newest commit. A branch named `production-pin` holds a rollback. The
 agent runs from a root-owned copy and trusts only `main`'s first-parent commits; GitHub cannot start anything on
 the VM.

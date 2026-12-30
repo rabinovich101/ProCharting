@@ -16,12 +16,15 @@ State: the timer is **not enabled yet**. Until the switch, GitHub Actions still 
   holds it. A second run does nothing and exits with 75. A deploy that waited for a refresh picks the
   newest commit when its turn comes.
 - **A complete build** has a release record: `deploy-vm.yml`'s last build step writes
-  `procharting-release:sha-<commit>`, which names the digest of all seven images. A commit is released
-  only while every tag still has its recorded digest. A build that is unfinished, failed or running
-  again is therefore not released.
+  `procharting-release:sha-<commit>`, which names the digest of all seven images. A release starts only
+  if every tag has its recorded digest at that moment. That refuses a build that is unfinished or
+  failed, but it is a check and not a guarantee: see "Known limits".
 - **What is live** is what the serving app answers on `127.0.0.1:3000/api/health`, which is built into
-  its image. `~/.procharts/release` counts only while the app is down. If neither names a commit, or
-  `main` has never pointed at it, nothing is released.
+  its image. While the app is down, it is the release label of its container, if there is exactly one.
+  `~/.procharts/release` is never used, because it can be old. If the live release is not certain, or
+  `main` has never pointed at it, only `production-pin` is released.
+- **Its checkout** is a clone the agent made and marked. Any other folder at
+  `~/procharts-release/checkout` is an error, and nothing in it is changed.
 - **Which commits count:** the first-parent history of `main`, so not the commits a merge brought in.
   The search goes back to the live commit, over at most 100 commits; more is an error.
 - **A failed release**, including one that could not start, is tried again only after a newer commit is
@@ -58,7 +61,8 @@ Create a branch named `production-pin` at an older commit of `main`. It works fr
 gh api repos/rabinovich101/ProCharting/git/refs -f ref=refs/heads/production-pin -f sha=<full commit>
 ```
 
-The VM starts the rollback within about two minutes. It uses that commit's images with `main`'s
+It also works when the live release is not certain. The VM starts the rollback within about two
+minutes. It uses that commit's images with `main`'s
 scripts and pending migrations, and stays there whatever is pushed to `main`. A running refresh is
 ended and runs again afterwards; a running release finishes first, within 30 minutes. Delete the branch to go back to the newest
 commit:
@@ -127,8 +131,10 @@ change to this directory, `scripts/market-data-daily-tail-guard.mjs` or
 
 ## Known limits
 
-- `deploy-vm.sh` pulls by tag. If someone runs an old build again in the seconds between the agent's
-  check and those pulls, the release can mix images of two builds of the same commit. Do not run a
-  Deploy VM build again while its commit is being released.
+- **The images are checked and then pulled by tag, not by digest.** A tag can change in between: when
+  the same commit is built again, or an image is pushed by hand. The release can then hold images that
+  were never checked, or a mix of two builds. Production is not switched to the agent before
+  `deploy-vm.sh` pulls the digests from the record
+  ([plan](../../docs/plans/production-jobs-off-the-public-repository.md), step 3).
 - The email and the health report need the internet. If the disk is full, the agent cannot note that it
   sent an alert, and sends none.

@@ -34,7 +34,14 @@ new release do not. A rollback ends a running refresh, so it does not wait for i
    stays off. Its step 6, `procharts-release check`, must say `ok` on every line. That includes the live
    release's record: the record step may fail without failing the build today, so a green Deploy VM run
    is no proof of it. Do not go on without it.
-3. **The switch, a second pull request:**
+3. **Digests, a pull request of its own, required before the switch.** The agent checks the digests in
+   the release record, but `deploy-vm.sh` then pulls by tag, and a tag can change in between. The
+   agent has to hand the seven digests on, and `deploy-vm.sh`, `deploy-alerts.sh` and
+   `deploy-observability.sh` have to pull and start exactly those. A test must show that a tag which
+   changes after the check does not change what is deployed. Rollbacks to commits from before release
+   records have no digests to hand on; for those the agent reads the digests once and hands on what it
+   read.
+4. **The switch, a third pull request:**
    - `deploy-vm.yml`: the `deploy` job becomes a check on `ubuntu-latest` that waits until
      `https://tradingvoo.com/api/health` shows this commit or a newer one, and fails otherwise. The
      `image_tag` input goes. The record step loses `continue-on-error`, so a build without a record fails.
@@ -43,15 +50,15 @@ new release do not. A rollback ends a running refresh, so it does not wait for i
    - `workflow-runners.test.mjs` allows no self-hosted job.
    - `scripts/deploy-vm.sh`'s recovery message and "Recovery and rollback" in `deploy-and-infra.md`
      name `production-pin` instead of `scripts/rollback-vm.sh`.
-4. **Merge it on a weekday between 02:00 and 20:00 UTC**, with no refresh or deploy running. Its own
+5. **Merge it on a weekday between 02:00 and 20:00 UTC**, with no refresh or deploy running. Its own
    push deploys nothing, because the `deploy` job is gone.
-5. **Owner: enable the timer**, `sudo systemctl enable --now procharts-release.timer`. The agent
+6. **Owner: enable the timer**, `sudo systemctl enable --now procharts-release.timer`. The agent
    releases the switch commit within minutes, and the waiting Deploy VM run turns green.
-6. **Check that evening:** the refresh starts at 21:30 UTC, `/admin/health` shows its success, and the
+7. **Check that evening:** the refresh starts at 21:30 UTC, `/admin/health` shows its success, and the
    scanner is on the new session the next morning. Try a rollback with `production-pin` at the commit
    before, then delete the branch.
-7. **Owner: unregister `procharts-vm`** and remove its service from the VM.
+8. **Owner: unregister `procharts-vm`** and remove its service from the VM.
    `gh api repos/rabinovich101/ProCharting/actions/runners` must then list no runner.
 
-Way back until step 7: `sudo systemctl disable --now procharts-release.timer`, then revert the switch.
+Way back until step 8: `sudo systemctl disable --now procharts-release.timer`, then revert the switch.
 Never have both on: nothing would keep an Actions deploy and the agent apart.

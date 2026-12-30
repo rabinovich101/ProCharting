@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -42,9 +42,10 @@ test('the newest commit with a complete build is released, and never one older t
   assert.deepEqual(asked, [c]);
 });
 
-test('without a known live release on main, nothing is released', async () => {
+test('without a known live release on main, only a pin is released', async () => {
   await assert.rejects(choose({ live: null }), /live release is unknown/);
-  await assert.rejects(choose({ live: null, pinned: b }), /live release is unknown/);
+  // A pin says what to release, so it needs no comparison with the live release.
+  assert.equal((await choose({ live: null, pinned: b })).sha, b);
   await assert.rejects(choose({ live: sha('e') }), /main has never pointed at it/);
 });
 
@@ -150,6 +151,8 @@ function createMachine(t) {
   execFileSync('git', ['init', '--quiet', '--initial-branch=main', origin]);
   const releaseStateFile = path.join(root, 'release');
   const serving = path.join(root, 'serving');
+  // While this file is there the app does not answer. A release that succeeds removes it.
+  const down = path.join(root, 'down');
   const calls = path.join(root, 'calls');
   // The stand-in deploy records which commit's script ran, and what it was given.
   const commit = (
@@ -163,7 +166,7 @@ function createMachine(t) {
       `echo "deploy ${name} $PROCHARTS_IMAGE_TAG \${DOCKER_CONFIG##*/}" >> "${calls}"\n${
         deployFails
           ? 'exit 1'
-          : `echo "$PROCHARTS_IMAGE_TAG" > "${serving}"; echo "ACTIVE_TAG=$PROCHARTS_IMAGE_TAG" > "${releaseStateFile}"`
+          : `rm -f "${down}"; echo "$PROCHARTS_IMAGE_TAG" > "${serving}"; echo "ACTIVE_TAG=$PROCHARTS_IMAGE_TAG" > "${releaseStateFile}"`
       }\n`,
     );
     writeFileSync(
@@ -190,7 +193,15 @@ function createMachine(t) {
     // As `name:sha-…`: images the registry does not have, and ones pushed again after the record.
     missing: new Set(),
     changed: new Set(),
-    appDown: false,
+    get appDown() {
+      return existsSync(down);
+    },
+    set appDown(value) {
+      if (value) writeFileSync(down, '');
+      else rmSync(down, { force: true });
+    },
+    // The release labels of the app containers; null follows what is live.
+    slots: null,
     mailStatus: 200,
     uptimeMs: 24 * 60 * 60_000,
     servicesHealthy: true,
@@ -218,6 +229,14 @@ function createMachine(t) {
           return { code: 128, stdout: '', stderr: `fatal: stand-in ${subcommand} error` };
       if (machine.broken.has(command)) throw new Error(`spawn ${command} ENOENT`);
       if (command === 'git') assert.ok(options.limitMs > 0, 'every git call has a limit');
+      if (command === 'docker' && args.includes('name=^procharts-app-(blue|green)$'))
+        return machine.broken.has('docker ps')
+          ? { code: 1, stdout: '', stderr: 'Cannot connect to the Docker daemon' }
+          : {
+              code: 0,
+              stdout: (machine.slots ?? [`sha-${machine.live()}`]).map((tag) => `${tag}\n`).join(''),
+              stderr: '',
+            };
       if (command === 'docker' && args[0] === 'ps')
         return { code: 0, stdout: machine.servicesHealthy ? 'id\n' : '', stderr: '' };
       if (['docker', 'caddy', 'curl'].includes(command)) return { code: 0, stdout: '', stderr: '' };
@@ -378,26 +397,102 @@ test('a rollback without a record needs a commit from before records, with every
   assert.equal(machine.live(), old);
 });
 
-test('the serving app says what is live, whatever the state file holds', async (t) => {
+test('the serving app or its container says what is live, never the state file', async (t) => {
   const machine = createMachine(t);
-  const old = machine.commit('old');
-  const latest = machine.commit('latest');
-  machine.built.add(old).add(latest);
+  machine.commit('a');
+  const b = machine.commit('b');
+  const live = machine.commit('c');
+  machine.built.add(live);
   await machine.agent.tick();
-  machine.built.delete(latest);
-  const stateFile = machine.config.releaseStateFile;
-  for (const stale of [() => rmSync(stateFile), () => writeFileSync(stateFile, `ACTIVE_TAG=sha-${machine.base}\n`)]) {
-    stale();
-    assert.equal(await machine.agent.tick(), true);
-    assert.equal(machine.live(), latest, 'an older built commit is not released');
-  }
-  // Without the app the file decides, and without both nothing is released.
-  rmSync(stateFile);
+  machine.built.delete(live);
+  machine.built.add(b);
+  machine.requests.length = 0;
+  const stateFile = path.join(machine.root, 'release');
+  const isHeld = async (name, expected) => {
+    for (const change of [
+      () => writeFileSync(stateFile, `ACTIVE_TAG=sha-${machine.base}\n`),
+      () => rmSync(stateFile),
+    ]) {
+      change();
+      assert.equal(await machine.agent.tick(), expected, name);
+      assert.equal(machine.live(), live, name);
+      assert.equal(machine.calls().length, 1, name);
+    }
+  };
+  await isHeld('the app answers', true);
   machine.appDown = true;
-  machine.built.add(machine.commit('newer'));
+  await isHeld('the app is down, and its container is known', true);
+  machine.slots = [`sha-${live}`, `sha-${b}`];
+  await isHeld('two containers', false);
+  machine.slots = [];
+  await isHeld('no container', false);
+  machine.slots = [''];
+  await isHeld('a container without a release', false);
+  machine.slots = null;
+  machine.broken.add('docker ps');
+  await isHeld('Docker does not answer', false);
+  assert.match(machine.logs.at(-1), /live release is unknown/);
+
+  // A fix is released while the app is down, and a rollback even when nothing is known.
+  machine.git('branch', 'production-pin', b);
+  assert.equal(await machine.agent.tick(), true);
+  assert.equal(machine.live(), b);
+  machine.git('branch', '-D', 'production-pin');
+  machine.broken.clear();
+  machine.appDown = true;
+  const fix = machine.commit('fix');
+  machine.built.add(fix);
+  assert.equal(await machine.agent.tick(), true);
+  assert.equal(machine.live(), fix);
+});
+
+for (const command of ['status', 'check', 'tick', 'refresh and tick'])
+  test(`\`${command}\` leaves a folder alone that the agent did not create`, async (t) => {
+    const attempt = async (machine) => {
+      if (command === 'refresh and tick') {
+        await machine.agent.refresh();
+        return machine.agent.tick();
+      }
+      return machine.agent[command]();
+    };
+    const fails = async (machine, reason) =>
+      assert.equal(await attempt(machine).catch(() => false), false, reason);
+
+    const files = createMachine(t);
+    const kept = path.join(files.config.checkout, 'keep.txt');
+    mkdirSync(files.config.checkout, { recursive: true });
+    writeFileSync(kept, 'mine');
+    await fails(files, 'a folder without git');
+    assert.equal(readFileSync(kept, 'utf8'), 'mine');
+    assert.match(files.logs.join('\n') + (await files.agent.status().catch(String)), /did not create/);
+
+    // Somebody's own clone of the same repository, with a change and a lock in it.
+    const clone = createMachine(t);
+    const { checkout } = clone.config;
+    execFileSync('git', ['clone', '--quiet', clone.config.repositoryUrl, checkout]);
+    const changed = path.join(checkout, 'scripts/deploy-vm.sh');
+    writeFileSync(changed, 'mine');
+    writeFileSync(path.join(checkout, '.git/index.lock'), '');
+    await fails(clone, 'a foreign clone');
+    assert.equal(readFileSync(changed, 'utf8'), 'mine');
+    assert.equal(existsSync(path.join(checkout, '.git/index.lock')), true);
+    assert.deepEqual(clone.calls(), []);
+  });
+
+test('a clone that fails leaves nothing behind, and removes only its own folder', async (t) => {
+  const machine = createMachine(t);
+  const { checkout, repositoryUrl } = machine.config;
+  const parent = path.dirname(checkout);
+  mkdirSync(path.join(parent, 'checkout.new-other'), { recursive: true });
+  execFileSync('mv', [repositoryUrl, `${repositoryUrl}.away`]);
   assert.equal(await machine.agent.tick(), false);
-  assert.equal(machine.live(), latest);
-  assert.match(machine.logs.join('\n'), /live release is unknown/);
+  assert.deepEqual(
+    readdirSync(parent).filter((name) => name.startsWith('checkout')),
+    ['checkout.new-other'],
+  );
+  execFileSync('mv', [`${repositoryUrl}.away`, repositoryUrl]);
+  assert.equal(await machine.agent.tick(), true);
+  assert.equal(existsSync(path.join(checkout, '.git')), true);
 });
 
 test('a commit that only a merge brought in is not a release, pinned or not', async (t) => {
@@ -536,14 +631,12 @@ test('`check` proves the registry with a private image, and changes and sends no
   assert.equal(await machine.agent.check(), false);
   assert.match(machine.logs.join('\n'), /FAIL the live release has the record of a complete build/);
   machine.appDown = true;
-  const stateFile = machine.config.releaseStateFile;
-  const recorded = readFileSync(stateFile, 'utf8');
-  rmSync(stateFile);
+  machine.slots = [];
   machine.logs.length = 0;
   assert.equal(await machine.agent.check(), false);
   assert.match(machine.logs.join('\n'), /FAIL the live release is known/);
   await assert.rejects(machine.agent.status(), /live release is unknown/);
-  writeFileSync(stateFile, recorded);
+  machine.slots = null;
   machine.appDown = false;
   await machine.agent.tick();
   machine.requests.length = 0;
@@ -991,7 +1084,7 @@ test('the refresh script keeps every venue going, passes TO, and fails on a venu
   );
   writeFileSync(
     path.join(root, 'bin/docker'),
-    '#!/usr/bin/env bash\ncase "$1" in\ncompose) echo lake ;;\ninspect) echo "$HEALTH" ;;\nps) [[ "$*" == *label=procharts.daily-tail* ]] && echo leftover ;;\nrm) echo "$*" >> "$REMOVED" ;;\nesac\n',
+    '#!/usr/bin/env bash\ncase "$1" in\ncompose) echo lake ;;\ninspect) echo "$HEALTH" ;;\nps) [[ "$*" == *label=procharts.daily-tail* ]] || exit 0; [[ "$LIST_FAILS" ]] && exit 1; [[ -e "$LEFTOVER" ]] && echo leftover; exit 0 ;;\nrm) echo "$*" >> "$REMOVED"; [[ "$REMOVE_FAILS" ]] && exit 1; [[ "$REMOVE_IGNORED" ]] || rm -f "$LEFTOVER" ;;\nesac\n',
   );
   chmodSync(path.join(root, 'bin/docker'), 0o755);
   const attempt = async (overrides = {}) => {
@@ -1004,6 +1097,7 @@ test('the refresh script keeps every venue going, passes TO, and fails on a venu
         PATH: `${path.join(root, 'bin')}:${process.env.PATH}`,
         CALLS: calls,
         REMOVED: path.join(root, 'removed'),
+        LEFTOVER: path.join(root, 'leftover'),
         HEALTH: 'healthy',
         FOREX_STATUS: '0',
         AUDIT_STATUS: '0',
@@ -1041,10 +1135,30 @@ test('the refresh script keeps every venue going, passes TO, and fails on a venu
   assert.equal(early.calls.at(-1), 'audit 1');
   rmSync(path.join(root, 'bin/date'));
   assert.deepEqual(await attempt({ HEALTH: 'starting' }), { code: 1, calls: ['audit 1'] });
-  // Before the first venue and at the end, containers of an earlier or ended refresh are removed.
-  rmSync(path.join(root, 'removed'));
-  await attempt();
-  assert.equal(readFileSync(path.join(root, 'removed'), 'utf8'), 'rm --force leftover\n'.repeat(2));
+  // A container of an earlier refresh is removed before the first venue starts.
+  const leftover = path.join(root, 'leftover');
+  writeFileSync(leftover, '');
+  assert.deepEqual(await attempt(), { code: 0, calls: [...venues(), 'audit 1'] });
+  assert.equal(readFileSync(path.join(root, 'removed'), 'utf8'), 'rm --force leftover\n');
+  // Without proof that none is left, no venue starts and the run fails.
+  assert.deepEqual(await attempt({ LIST_FAILS: '1' }), { code: 1, calls: ['audit 1'] });
+  for (const problem of ['REMOVE_FAILS', 'REMOVE_IGNORED']) {
+    writeFileSync(leftover, '');
+    assert.deepEqual(await attempt({ [problem]: '1' }), { code: 1, calls: ['audit 1'] }, problem);
+  }
+  rmSync(leftover);
+  // One that a venue leaves behind stops the venues after it, and fails the run at the end.
+  writeFileSync(
+    path.join(scripts, 'backfill-us-market.sh'),
+    'echo "$VENUE" >> "$CALLS"; [ "$VENUE" = "$LEAVES" ] && : > "$LEFTOVER"; exit 0\n',
+  );
+  const leaves = (venue) => attempt({ LEAVES: venue, REMOVE_FAILS: '1' });
+  assert.deepEqual(await leaves('forex'), { code: 1, calls: ['stocks', 'forex', 'audit 1'] });
+  rmSync(leftover);
+  assert.deepEqual(await leaves('bonds'), {
+    code: 1,
+    calls: ['stocks', 'forex', 'commodities', 'bonds', 'audit 1'],
+  });
 });
 
 test('the service cannot run twice at once, and the installer starts nothing', async () => {
