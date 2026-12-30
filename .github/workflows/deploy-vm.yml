@@ -63,6 +63,7 @@ jobs:
       # base-image update, and could evict the service images' entries. The service images keep theirs:
       # deploy-vm.sh reuses a running service only while its image layers are identical.
       - name: Build and push app image
+        id: app
         uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7
         with:
           context: .
@@ -76,6 +77,7 @@ jobs:
             PROCHARTS_SUPABASE_PROXY_TARGET=${{ vars.PROCHARTS_SUPABASE_PROXY_TARGET || 'http://kong:8000' }}
 
       - name: Build and push market-data image
+        id: market-data
         uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7
         with:
           context: .
@@ -88,6 +90,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=market-data
 
       - name: Build and push scanner image
+        id: scanner
         uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7
         with:
           context: .
@@ -100,6 +103,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=scanner
 
       - name: Build and push alerts image
+        id: alerts
         uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7
         with:
           context: .
@@ -112,6 +116,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=alerts
 
       - name: Build and push data-quality image
+        id: data-quality
         uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7
         with:
           context: .
@@ -124,6 +129,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=data-quality
 
       - name: Build and push observability image
+        id: observability
         uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7
         with:
           context: .
@@ -136,6 +142,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=observability
 
       - name: Build and push python-runner image
+        id: python-runner
         uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7
         with:
           context: services/python-runner
@@ -146,6 +153,23 @@ jobs:
             ${{ env.PROCHARTS_IMAGE_NAMESPACE }}/procharting-python-runner:latest
           cache-from: type=gha,scope=python-runner
           cache-to: type=gha,mode=max,scope=python-runner
+
+      # The last step of a complete build: a manifest that names the digest of every image. The
+      # release agent (infra/release-agent) starts a release only if every tag has the digest recorded
+      # here, which refuses an unfinished or failed build.
+      # Nothing reads it yet. The switch to the agent removes continue-on-error.
+      - name: Record the completed build
+        continue-on-error: true
+        env:
+          IMAGES: >-
+            {"app":"${{ steps.app.outputs.digest }}",
+            "market-data":"${{ steps.market-data.outputs.digest }}",
+            "scanner":"${{ steps.scanner.outputs.digest }}",
+            "alerts":"${{ steps.alerts.outputs.digest }}",
+            "data-quality":"${{ steps.data-quality.outputs.digest }}",
+            "observability":"${{ steps.observability.outputs.digest }}",
+            "python-runner":"${{ steps.python-runner.outputs.digest }}"}
+        run: bash scripts/record-release.sh "$PROCHARTS_IMAGE_NAMESPACE" "$GITHUB_SHA" "$IMAGES"
 
   deploy:
     name: Deploy ProCharts App

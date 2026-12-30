@@ -24,6 +24,7 @@
 #   TO          end of the fetch window as an ISO UTC time, passed as backfill.ts --to (default:
 #               now). The nightly workflow's session guard sets it to 1 ms before today's 09:30
 #               New York open while the session is open, so the run stores no forming daily bar.
+#   RUN_LABEL   a Docker label (name=value) for the one-off containers, so the caller can find them
 #   USE_ALPACA  1 = load optional credentials from PROCHARTS_ENV_FILE (default 0)
 #   ALLOW_LARGE_BACKFILL=1 acknowledges full-universe intraday storage scale
 #   MIN_FREE_GB minimum free host disk (default 200 Yahoo / 1000 Alpaca; 0 skips)
@@ -247,7 +248,7 @@ for interval in $INTERVALS; do
   if MARKET_DATA_PORT=8080 docker compose \
     --env-file "$RUNTIME_DIR/.env" \
     -f "$COMPOSE_FILE" \
-    run --rm --no-deps \
+    run --rm --no-deps ${RUN_LABEL:+"--label=$RUN_LABEL"} \
     -v "$SYMBOLS_FILE:/symbols/universe.txt:ro" \
     market-data \
     node dist/services/market-data/src/backfill.js \

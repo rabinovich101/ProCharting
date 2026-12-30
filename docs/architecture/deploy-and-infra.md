@@ -57,9 +57,8 @@ runner is out of reach only when it is not registered here.
 - `procharts-ci` (VM 104): no workflow uses it. It stays reachable until the owner unregisters it
   (`infra/github-runner/README.md`, "Unregister the CI runner"). Its account `gha` has Docker
   access, which is root-equivalent on that guest. The guest stays for the dispatch timers.
-- `procharts-vm` (VM 102, production): still runs the three jobs above. The options for moving them
-  are in [the plan](../plans/production-jobs-off-the-public-repository.md); the owner has not
-  chosen yet.
+- `procharts-vm` (VM 102, production): still runs the three jobs above. The release agent replaces
+  them once its timer is enabled ([the plan](../plans/production-jobs-off-the-public-repository.md)).
 
 Kubernetes publication verifies provenance with `--deny-self-hosted-runners`, and Kubernetes
 deployment writes the production kubeconfig into the job, so both must stay GitHub-hosted.
@@ -119,6 +118,21 @@ earlier job left in the runner's persistent workspace. A dispatch runs the dispa
 the workflow, so each guard holds only on refs that carry it. A branch cut before a workflow's
 guard still runs its own unguarded copy when dispatched, until it is deleted or updated from
 `main`, and merged branches are not deleted automatically here.
+
+### Release agent
+
+`infra/release-agent/` ([README](../../infra/release-agent/README.md)) lets VM 102 fetch its own
+releases, so no runner has to be registered on the public repository. It is not enabled yet;
+`deploy-vm.yml` and `market-data-daily-tail.yml` still do this work.
+
+Every minute one systemd service releases the newest commit on `main` with a complete build, or runs
+the nightly refresh when it is due. One lock per run replaces the `procharts-vm-deploy` group.
+`deploy-vm.yml`'s build ends with `scripts/record-release.sh`, which writes the digests of all seven
+images to `procharting-release:sha-<commit>`; the agent starts a release only if the tags match it
+then. `deploy-vm.sh` still pulls by tag, so the switch waits until it pulls the recorded digests. That step has `continue-on-error` until the switch, so a green build does not prove it ran. The release is chosen when it starts, so a deploy that
+waited behind a refresh takes the newest commit. A branch named `production-pin` holds a rollback. The
+agent runs from a root-owned copy and trusts only `main`'s first-parent commits; GitHub cannot start anything on
+the VM.
 
 ### Daily tail retry
 
@@ -1139,7 +1153,7 @@ In `todo.md` ("Deploy, infrastructure and CI runners"; "Tests, lint and CI cover
 lake and data-quality reliability"): enforcing `pnpm lint`; protecting `main`; a docs-only path
 filter for `deploy-vm.yml`; deploys waiting up to 6 h behind the daily-tail job; splitting lake
 liveness from readiness; per-release scan latency and `indices`/`crypto` scanner gates;
-unregistering `procharts-ci` and moving the production jobs off this repository; a Proxmox
+unregistering `procharts-ci`; switching production to the release agent; a Proxmox
 thin-pool alert; the Kubernetes scanner HPA (each
 replica reloads all base rows; fix it before any cutover); a `supabase-db` stop grace period
 (the daily reboot stays, decided 2026-10-19); a scanner-availability probe on a timer GitHub
