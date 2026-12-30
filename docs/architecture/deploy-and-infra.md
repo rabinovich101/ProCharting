@@ -42,8 +42,7 @@ The repository is public, so every job runs on `ubuntu-latest` except the three 
 production VM: `deploy` in `deploy-vm.yml`, and `session-guard` and `daily-tail` in
 `market-data-daily-tail.yml` (`procharts-vm`). `scripts/tests/workflow-runners.test.mjs` fails on
 any other self-hosted job. Standard GitHub-hosted runners are free for public repositories: 4 CPUs,
-16 GB RAM, 6 hours per job, and 20 jobs at once on the Free plan. `ubuntu-latest` was Ubuntu
-26.04.1 on 2026-12-30.
+16 GB RAM, 6 hours per job, and 20 jobs at once on the Free plan.
 
 If the repository becomes private again, hosted minutes are billed against the account's included
 2,000 a month. The scanner monitor alone starts about 288 jobs a day, each billed as a full minute.
@@ -106,10 +105,7 @@ The app image builds with no GHA cache. The `npm run build` layer changes on eve
 never hits, and the deps-stage hit was slower than npm ci (88-104 s against 62-69 s on VM 104).
 A `mode=max` export would also add ~135 MB per deploy to the repository's 10 GB cache, ~1.1 GB after
 a base-image update. The service images keep `mode=max`, since `deploy-vm.sh` reuses a running
-service only when its image layers are identical. On 2026-12-30 a hosted runner restored every layer
-of the six service images from the cache VM 104 had written, so the move changes none of them. The
-whole build job took 2 min 15 s there without pushing, against 6 min 24 s on VM 104 with the push,
-and used 4 GB of disk. An `image_tag` dispatch cannot rescue a build that stopped after the app image:
+service only when its image layers are identical. An `image_tag` dispatch cannot rescue a build that stopped after the app image:
 every service is pulled at the same tag, and those images were never pushed.
 
 Both jobs start with `Require main`, which fails the job when `github.ref` is not `refs/heads/main`,
@@ -218,9 +214,7 @@ first-attempt failure is re-run, whatever the cause, because the sweep is idempo
 ### Scanner availability monitoring
 
 `.github/workflows/scanner-availability.yml` checks the public stock scan every five
-minutes and on manual dispatch. It runs on `ubuntu-latest`, outside the Proxmox host. From five
-hosted runners on 2026-12-30, 20 scans all answered 200 in 2.3 to 5.1 s, and Cloudflare challenged
-none of them.
+minutes and on manual dispatch. It runs on `ubuntu-latest`, outside the Proxmox host.
 
 `scripts/scanner-availability-monitor.mjs` requires HTTP 200, nonempty valid rows, and
 a response within 12 seconds, with a 20-second deadline including body parsing.
