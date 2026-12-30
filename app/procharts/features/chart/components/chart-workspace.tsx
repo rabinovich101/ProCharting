@@ -82,6 +82,7 @@ import {
   DRAWING_DELETIONS_STORAGE_KEY,
   DRAWING_METADATA_STORAGE_KEY,
   type DrawingMetadata,
+  dropMissingImports,
   fillDrawingMetadata,
   type FoundDrawingMetadata,
   hasLocalDrawingEdits,
@@ -3453,6 +3454,8 @@ function ChartWorkspaceContent() {
   const pendingDeletedDrawingIdsRef = useRef(new Set<string>());
   /** Metadata the drawings are filled in with that storage does not have yet. */
   const unsavedDrawingMetadataRef = useRef(new Map<string, FoundDrawingMetadata>());
+  /** The drawings come from old layouts and no list has been saved yet, here or in another tab. */
+  const isDrawingImportPendingRef = useRef(false);
   /** An edit that a storage event has merged before it was saved. */
   const hasMergedDrawingEditsRef = useRef(false);
 
@@ -6038,15 +6041,26 @@ function ChartWorkspaceContent() {
   )
     .sort()
     .join(',');
-  /** Also learns the content ids that other tabs have saved. */
+  /**
+   * The saved metadata with what this tab could not save yet, and whether storage could be read.
+   * Also learns the content ids that other tabs have saved.
+   */
   const readDrawingMetadata = () => {
-    const metadata = parseDrawingMetadata(
-      window.localStorage.getItem(DRAWING_METADATA_STORAGE_KEY),
-    );
+    let raw: string | null = null;
+    let isReadable = true;
+    try {
+      raw = window.localStorage.getItem(DRAWING_METADATA_STORAGE_KEY);
+    } catch {
+      isReadable = false;
+    }
+    const metadata = parseDrawingMetadata(raw);
+    for (const [id, entry] of unsavedDrawingMetadataRef.current) {
+      metadata.set(id, mergeDrawingMetadata(metadata.get(id), entry));
+    }
     for (const [id, { contentIds }] of metadata) {
       contentIds?.forEach((contentId) => drawingContentIdsRef.current.set(contentId, id));
     }
-    return metadata;
+    return { metadata, isReadable };
   };
   /**
    * Fills the drawings in on both sides, so it does not count as an edit of this tab: a save would
@@ -6084,18 +6098,17 @@ function ChartWorkspaceContent() {
     }
     if (unsaved.size === 0) return;
 
-    const metadata = readDrawingMetadata();
-    for (const [id, entry] of unsaved) {
-      metadata.set(id, mergeDrawingMetadata(metadata.get(id), entry));
-    }
-    try {
-      window.localStorage.setItem(
-        DRAWING_METADATA_STORAGE_KEY,
-        JSON.stringify(Object.fromEntries(metadata)),
-      );
-      unsavedDrawingMetadataRef.current = new Map();
-    } catch {
-      // Storage is full or blocked: the next save of the drawings tries again.
+    const { metadata, isReadable } = readDrawingMetadata();
+    if (isReadable) {
+      try {
+        window.localStorage.setItem(
+          DRAWING_METADATA_STORAGE_KEY,
+          JSON.stringify(Object.fromEntries(metadata)),
+        );
+        unsavedDrawingMetadataRef.current = new Map();
+      } catch {
+        // Storage is full or blocked: the next save of the drawings tries again.
+      }
     }
     applyDrawingMetadata(metadata, filledIn);
   };
@@ -6115,16 +6128,18 @@ function ChartWorkspaceContent() {
         ...parseDrawingDeletions(rawDeletions),
         ...pendingDeletedDrawingIdsRef.current,
       ]);
-      const baseline = drawingsStorageSnapshotRef.current;
+      let baseline = drawingsStorageSnapshotRef.current;
+      let local = nextDrawings;
+      const isImportPending = isDrawingImportPendingRef.current && raw === null;
       const storageChanged =
         raw !== drawingsStorageValueRef.current ||
         rawDeletions !== drawingDeletionsValueRef.current;
       let stored = baseline;
-      if (storageChanged || restoredDrawingIdsRef.current.size > 0) {
+      if (!isImportPending && (storageChanged || restoredDrawingIdsRef.current.size > 0)) {
         // Restore retries must retain merged drawings if clearing their markers failed.
         const parsed: unknown = raw === null ? [] : JSON.parse(raw);
         if (!Array.isArray(parsed)) return;
-        const metadata = readDrawingMetadata();
+        const { metadata } = readDrawingMetadata();
         stored = fillDrawingMetadata(
           sanitizeSavedDrawings(parsed, MAX_DRAWING_STORAGE_PANE_COUNT, {
             deletedIds,
@@ -6133,10 +6148,13 @@ function ChartWorkspaceContent() {
           metadata,
         );
         saveDrawingContentIds(metadata);
+        if (isDrawingImportPendingRef.current) {
+          ({ baseline, local } = dropMissingImports(baseline, local, stored));
+        }
       }
       const reconciled = reconcileDrawingStorage(
         baseline,
-        nextDrawings,
+        local,
         stored,
         deletedIds,
         restoredDrawingIdsRef.current,
@@ -6165,8 +6183,9 @@ function ChartWorkspaceContent() {
       pendingDeletedDrawingIdsRef.current.clear();
       const hasEdits =
         hasMergedDrawingEditsRef.current ||
-        hasLocalDrawingEdits(baseline, nextDrawings, restoredDrawingIdsRef.current);
-      const savesDrawings = persistChanges && serialized !== raw && hasEdits;
+        hasLocalDrawingEdits(baseline, local, restoredDrawingIdsRef.current);
+      const savesDrawings =
+        persistChanges && serialized !== raw && (hasEdits || isImportPending);
       if (savesDrawings) {
         window.localStorage.setItem(CHART_DRAWINGS_STORAGE_KEY, serialized);
         drawingsStorageValueRef.current = serialized;
@@ -6200,6 +6219,7 @@ function ChartWorkspaceContent() {
       drawingDeletionsValueRef.current = savedDeletions;
       if (persistChanges) restoredDrawingIdsRef.current.clear();
       hasMergedDrawingEditsRef.current = hasEdits && !persistChanges;
+      isDrawingImportPendingRef.current = isImportPending && !persistChanges;
     } catch {
       // Keep the previous baseline so unavailable storage never acknowledges an unsaved edit.
     }
@@ -7181,7 +7201,7 @@ function ChartWorkspaceContent() {
       const journaledIds = parseDrawingDeletions(rawDeletions);
       const deletedIds = new Set(journaledIds);
       drawingDeletionsValueRef.current = rawDeletions;
-      const metadata = readDrawingMetadata();
+      const { metadata } = readDrawingMetadata();
       const identity = { deletedIds, contentIds: drawingContentIdsRef.current };
       const readDrawings =
         rawDrawings !== null
@@ -7202,10 +7222,10 @@ function ChartWorkspaceContent() {
         [...deletedIds].filter((id) => !journaledIds.has(id)),
       );
       saveDrawingContentIds(metadata);
-      if (rawDrawings !== null) {
-        drawingsStorageSnapshotRef.current = nextDrawings;
-        drawingsStorageValueRef.current = rawDrawings;
-      } else if (nextDrawings.length > 0) {
+      drawingsStorageSnapshotRef.current = nextDrawings;
+      drawingsStorageValueRef.current = rawDrawings;
+      isDrawingImportPendingRef.current = rawDrawings === null && nextDrawings.length > 0;
+      if (isDrawingImportPendingRef.current) {
         drawingsRef.current = nextDrawings;
         persistDrawingsToStorage(nextDrawings);
         // The save may have merged a list that another tab has made in the meantime.
@@ -7253,7 +7273,7 @@ function ChartWorkspaceContent() {
         event.storageArea === window.localStorage &&
         event.key === DRAWING_METADATA_STORAGE_KEY
       ) {
-        applyDrawingMetadata(readDrawingMetadata());
+        applyDrawingMetadata(readDrawingMetadata().metadata);
       }
     };
     window.addEventListener('storage', handleDrawingStorage);
@@ -11139,7 +11159,7 @@ function ChartWorkspaceContent() {
     if (findMetadata().size === 0) return;
 
     // What another tab has worked out first counts, before this tab's own answer.
-    applyDrawingMetadata(readDrawingMetadata());
+    applyDrawingMetadata(readDrawingMetadata().metadata);
     const found = findMetadata();
     if (found.size > 0) saveDrawingMetadata(found);
   }, [chartPanes]);

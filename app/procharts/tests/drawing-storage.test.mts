@@ -4,6 +4,7 @@ import test from 'node:test';
 import {
   clearDrawingMetadata,
   createDrawingContentId,
+  dropMissingImports,
   fillDrawingMetadata,
   hasLocalDrawingEdits,
   identifyStoredDrawings,
@@ -356,4 +357,44 @@ test('filled-in metadata can be taken back, but not what the drawing had or got 
     clearDrawingMetadata(named, new Map([['a', { ...found, hadSymbol: true }]]))[0]!.symbol,
     'ETHUSDT',
   );
+});
+
+test('unreadable metadata is left out field by field', () => {
+  const metadata = parseDrawingMetadata(
+    JSON.stringify({
+      ids: { contentIds: 'old' },
+      mixed: {
+        symbol: 'BTCUSDT',
+        anchorTimes: [{ logicalIndex: 1, time: '2' }, 7, null, { logicalIndex: 3, time: 4 }],
+        contentIds: ['kept', 5, ''],
+      },
+      symbol: { symbol: 5, anchorTimes: {}, contentIds: ['kept'] },
+      text: 'x',
+    }),
+  );
+  assert.deepEqual(Object.fromEntries(metadata), {
+    mixed: {
+      symbol: 'BTCUSDT',
+      anchorTimes: [null, null, null, { logicalIndex: 3, time: 4 }],
+      contentIds: ['kept'],
+    },
+    symbol: { contentIds: ['kept'] },
+  });
+});
+
+test('a list made by another tab replaces an import that was not saved', () => {
+  const none = new Set<string>();
+  const newer = { ...line, color: 'green', updatedAt: 2 };
+  const resolve = (local: Array<typeof line>, stored: Array<typeof line>) => {
+    const rest = dropMissingImports([line], local, stored);
+    return {
+      drawings: reconcileDrawingStorage(rest.baseline, rest.local, stored, none, none).drawings,
+      hasEdits: hasLocalDrawingEdits(rest.baseline, rest.local, none),
+    };
+  };
+  assert.deepEqual(resolve([line], [newer]), { drawings: [newer], hasEdits: false });
+  assert.deepEqual(resolve([line], []), { drawings: [], hasEdits: false });
+  // What the user has done since the import still counts.
+  assert.deepEqual(resolve([line, arrow], []), { drawings: [arrow], hasEdits: true });
+  assert.deepEqual(resolve([], [newer]), { drawings: [], hasEdits: true });
 });

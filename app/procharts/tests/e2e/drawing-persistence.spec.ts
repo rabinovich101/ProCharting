@@ -1005,6 +1005,161 @@ test.describe('drawing persistence across tabs', () => {
     });
   }
 
+  /** Lets the first uses of a storage key fail, until the test ends it. */
+  const failStorage = async (page: Page, method: 'getItem' | 'setItem', failedKey: string) => {
+    await page.addInitScript(
+      ({ name, key: brokenKey }) => {
+        const original = Storage.prototype[name] as (...args: string[]) => string | null;
+        Storage.prototype[name] = function (this: Storage, ...args: string[]) {
+          if (
+            args[0] === brokenKey &&
+            !document.documentElement?.hasAttribute('data-e2e-storage-works')
+          ) {
+            throw new DOMException('Injected storage failure', 'QuotaExceededError');
+          }
+          return original.apply(this, args);
+        } as never;
+      },
+      { name: method, key: failedKey },
+    );
+    return () =>
+      page.evaluate(() => document.documentElement.setAttribute('data-e2e-storage-works', ''));
+  };
+
+  for (const delayed of [false, true]) {
+    for (const { peer, list } of [
+      { peer: 'an empty list', list: [] },
+      { peer: 'a newer copy', list: [{ ...SEEDED_DRAWING, color: '#2962ff', updatedAt: 321 }] },
+    ]) {
+      test(`after a failed import, ${peer} from another tab counts, with ${delayed ? 'delayed' : 'live'} storage events`, async ({
+        page,
+        context,
+      }) => {
+        const diagnostics: string[] = [];
+        const { writer, write } = await openStorageWriter(context, {
+          [LEGACY_LAYOUTS_STORAGE_KEY]: [
+            { drawings: [{ ...SEEDED_DRAWING, color: '#f23645', updatedAt: 123 }] },
+          ],
+        });
+        await writer.evaluate((key) => localStorage.removeItem(key), DRAWINGS_STORAGE_KEY);
+        await holdAutosave(page);
+        if (delayed) await blockStorageEvents(page);
+        const repairStorage = await failStorage(page, 'setItem', DRAWINGS_STORAGE_KEY);
+        await openChart(page, diagnostics);
+        await expect(canvasOf(page)).toHaveAttribute('data-candle-count', '240');
+        await repairStorage();
+        // A line the user draws in the meantime is kept.
+        await createTrendline(page);
+        await expect(canvasOf(page)).toHaveAttribute('data-drawings-count', '2');
+
+        await write({ [DRAWINGS_STORAGE_KEY]: list });
+        await flush(page);
+        await expect
+          .poll(async () => (await readPersistedDrawingIds(page)).length)
+          .toBe(list.length + 1);
+        const stored = await writer.evaluate(
+          (key) => JSON.parse(localStorage[key]),
+          DRAWINGS_STORAGE_KEY,
+        );
+        expect(
+          stored
+            .filter((drawing: { id: string }) => drawing.id === DELETED_DRAWING_ID)
+            .map(({ color, updatedAt }: { color: string; updatedAt: number }) => [
+              color,
+              updatedAt,
+            ]),
+        ).toEqual(list.map(({ color, updatedAt }) => [color, updatedAt]));
+        await expect(canvasOf(page)).toHaveAttribute(
+          'data-drawings-count',
+          String(list.length + 1),
+        );
+        expect(diagnostics).toEqual([]);
+      });
+    }
+  }
+
+  test('a list made after the chart has read the old layouts is not replaced by the import', async ({
+    page,
+    context,
+  }) => {
+    const diagnostics: string[] = [];
+    const { writer } = await openStorageWriter(context, {
+      [LEGACY_LAYOUTS_STORAGE_KEY]: [{ drawings: [SEEDED_DRAWING] }],
+    });
+    await writer.evaluate((key) => localStorage.removeItem(key), DRAWINGS_STORAGE_KEY);
+    await page.addInitScript(
+      ({ drawingsKey, layoutsKey, metadataKey, list }) => {
+        const originalGetItem = Storage.prototype.getItem;
+        if (originalGetItem.call(window.sessionStorage, 'e2e.list-made') !== null) return;
+        let hasReadLayouts = false;
+        Storage.prototype.getItem = function (key) {
+          if (key === drawingsKey && originalGetItem.call(this, key) === null) {
+            hasReadLayouts ||= originalGetItem.call(window.sessionStorage, 'layouts') !== null;
+          }
+          if (key === layoutsKey) window.sessionStorage.setItem('layouts', 'read');
+          if (
+            key === metadataKey &&
+            hasReadLayouts &&
+            originalGetItem.call(window.sessionStorage, 'e2e.list-made') === null
+          ) {
+            window.sessionStorage.setItem('e2e.list-made', 'true');
+            window.localStorage.setItem(drawingsKey, list);
+          }
+          return originalGetItem.call(this, key);
+        };
+      },
+      {
+        drawingsKey: DRAWINGS_STORAGE_KEY,
+        layoutsKey: LEGACY_LAYOUTS_STORAGE_KEY,
+        metadataKey: DRAWING_METADATA_STORAGE_KEY,
+        list: JSON.stringify([OTHER_DRAWING]),
+      },
+    );
+    await openChart(page, diagnostics);
+    expect(await page.evaluate(() => sessionStorage.getItem('e2e.list-made'))).toBe('true');
+    await flush(page);
+    expect(await readPersistedDrawingIds(page)).toEqual([OTHER_DRAWING.id]);
+    expect(diagnostics).toEqual([]);
+  });
+
+  for (const broken of ['malformed', 'unreadable'] as const) {
+    test(`${broken} metadata does not keep a new drawing from being saved`, async ({
+      page,
+      context,
+    }) => {
+      const diagnostics: string[] = [];
+      const metadata = { unrelated: { contentIds: 'old' }, other: { symbol: 'ETHUSDT' } };
+      const { writer } = await openStorageWriter(context, {
+        [DRAWINGS_STORAGE_KEY]: [DRAWING_WITHOUT_SYMBOL],
+        [DRAWING_METADATA_STORAGE_KEY]: metadata,
+      });
+      const readMetadata = () =>
+        writer.evaluate((key) => JSON.parse(localStorage[key]), DRAWING_METADATA_STORAGE_KEY);
+      await holdAutosave(page);
+      const repairStorage =
+        broken === 'unreadable'
+          ? await failStorage(page, 'getItem', DRAWING_METADATA_STORAGE_KEY)
+          : null;
+      await openChart(page, diagnostics);
+      await expect(canvasOf(page)).toHaveAttribute('data-candle-count', '240');
+      await createTrendline(page);
+      await expect(canvasOf(page)).toHaveAttribute('data-drawings-count', '2');
+      await flush(page);
+      await expect.poll(async () => (await readPersistedDrawingIds(page)).length).toBe(2);
+      if (repairStorage) {
+        // What could not be read was not written over; the chart's own answer follows later.
+        expect(await readMetadata()).toEqual(metadata);
+        await repairStorage();
+        await flush(page);
+      }
+      await expect
+        .poll(async () => (await readMetadata())[DELETED_DRAWING_ID]?.symbol)
+        .toBe('BTCUSDT');
+      expect((await readMetadata()).other).toEqual({ symbol: 'ETHUSDT' });
+      expect(diagnostics).toEqual([]);
+    });
+  }
+
   for (const isDeleted of [true, false]) {
     test(`a drawing without an id in an old layout is ${isDeleted ? 'not imported after an earlier version deleted it' : 'imported'}`, async ({
       page,

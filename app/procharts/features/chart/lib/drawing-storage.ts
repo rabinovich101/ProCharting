@@ -53,6 +53,25 @@ export const reconcileDrawingStorage = <Drawing extends { id: string }>(
 };
 
 /**
+ * What is left of an import from old layouts once another tab has made a list: that list counts,
+ * and an imported drawing it does not have is gone. The user's own changes since stay changes.
+ */
+export const dropMissingImports = <Drawing extends { id: string }>(
+  imported: Drawing[],
+  local: Drawing[],
+  stored: Drawing[],
+): { baseline: Drawing[]; local: Drawing[] } => {
+  const importedIds = new Set(imported.map((drawing) => drawing.id));
+  const localIds = new Set(local.map((drawing) => drawing.id));
+  const storedIds = new Set(stored.map((drawing) => drawing.id));
+  return {
+    // One the user has deleted stays in, so that the deletion is seen.
+    baseline: imported.filter((drawing) => storedIds.has(drawing.id) || !localIds.has(drawing.id)),
+    local: local.filter((drawing) => storedIds.has(drawing.id) || !importedIds.has(drawing.id)),
+  };
+};
+
+/**
  * Whether this tab has something of its own to save. A write replaces whatever another tab has
  * stored since the last read, so the stored text is left alone until then, also when it needs
  * cleaning up: an older format, a deleted drawing that an older version wrote back (the journal
@@ -204,19 +223,44 @@ export const mergeDrawingMetadata = (
   };
 };
 
-/** Reads `DRAWING_METADATA_STORAGE_KEY`. Unreadable text counts as none: it can be worked out again. */
+const readMetadataEntry = (value: unknown): DrawingMetadata | null => {
+  if (!value || typeof value !== 'object') return null;
+  const { symbol, anchorTimes, contentIds } = value as Record<keyof DrawingMetadata, unknown>;
+  const times = Array.isArray(anchorTimes)
+    ? anchorTimes.map((anchorTime: Partial<AnchorTime> | null) =>
+        Number.isFinite(anchorTime?.logicalIndex) && Number.isFinite(anchorTime?.time)
+          ? { logicalIndex: anchorTime!.logicalIndex!, time: anchorTime!.time! }
+          : null,
+      )
+    : [];
+  const ids = Array.isArray(contentIds)
+    ? contentIds.filter((id): id is string => typeof id === 'string' && id !== '')
+    : [];
+  const entry: DrawingMetadata = {
+    ...(typeof symbol === 'string' && symbol !== '' ? { symbol } : {}),
+    ...(times.some((time) => time !== null) ? { anchorTimes: times } : {}),
+    ...(ids.length > 0 ? { contentIds: ids } : {}),
+  };
+  return Object.keys(entry).length > 0 ? entry : null;
+};
+
+/**
+ * Reads `DRAWING_METADATA_STORAGE_KEY`. Whatever cannot be read counts as missing, field by field:
+ * it can be worked out again, and it must not keep the drawings from being read or saved.
+ */
 export const parseDrawingMetadata = (raw: string | null): Map<string, DrawingMetadata> => {
+  const metadata = new Map<string, DrawingMetadata>();
   try {
     const parsed: unknown = raw === null ? null : JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return new Map();
-    return new Map(
-      Object.entries(parsed as Record<string, DrawingMetadata | null>).flatMap(([id, metadata]) =>
-        metadata && typeof metadata === 'object' ? [[id, metadata] as const] : [],
-      ),
-    );
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return metadata;
+    for (const [id, value] of Object.entries(parsed)) {
+      const entry = readMetadataEntry(value);
+      if (entry) metadata.set(id, entry);
+    }
   } catch {
-    return new Map();
+    // Not JSON.
   }
+  return metadata;
 };
 
 /** Fills in what a drawing lacks and leaves everything it has. Returns the same list if nothing. */

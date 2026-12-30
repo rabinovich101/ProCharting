@@ -188,7 +188,9 @@ because a baseline cannot tell an old client's resurrected record from a new add
   counts in every tab. Times come only from the drawing's own symbol and hold while the anchor is at
   the `logicalIndex` they were worked out for.
 - A deletion marker or metadata that could not be written is kept and written with the next save.
-- Legacy layout drawings are imported by the same rules, and only while no array exists.
+  Metadata that cannot be read counts as missing, per field, and never blocks saving the array.
+- Legacy layout drawings are imported by the same rules, and only while no array exists. Until the
+  import is saved it is no edit: an array from another tab, an empty one too, replaces it.
 - Limits: old clients must refresh to honour the journal; deletions overwritten before an updated
   client saw them are lost; `localStorage` has no cross-writer transaction.
 - Guards: `tests/drawing-storage.test.mts`, `tests/e2e/drawing-persistence.spec.ts`.
