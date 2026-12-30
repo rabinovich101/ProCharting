@@ -1,6 +1,9 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
-import { TEST_ACCOUNT_LAYOUT_STORAGE_KEY } from './support/chart-layout-storage';
+import {
+  TEST_ACCOUNT_LAYOUT_STORAGE_KEY,
+  waitForStoredAccountLayout,
+} from './support/chart-layout-storage';
 import { setChartThemeThroughLayout } from './support/financials';
 import { signInAsTestUser } from './support/session';
 
@@ -755,6 +758,7 @@ test('a drawing under the pointer shows its handles without being selected', asy
 });
 
 test('a drawing on an indicator pane shows its handles on hover too', async ({ page }) => {
+  await waitForStoredAccountLayout(page);
   await page.evaluate((storageKey) => {
     const stored = JSON.parse(window.localStorage.getItem(storageKey) ?? '{"layouts":[],"activeId":null}');
     const layout = stored.layouts[0];

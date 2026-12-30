@@ -11,6 +11,16 @@ import { signInAsTestUser } from './support/session';
 
 const HEADER = '.wb-table-header';
 
+/**
+ * Waits for the header and the first row. Until the saved lists are read, a "Loading
+ * watchlists…" line sits above the header; when the rows replace it the header moves up,
+ * and a grip measured before that is no longer under the pointer.
+ */
+const waitForWatchlist = async (page: Page) => {
+  await expect(page.locator(HEADER)).toBeVisible();
+  await expect(page.locator('[data-watchlist-symbol="BTCUSDT"]')).toBeVisible();
+};
+
 const columnWidths = (page: Page) =>
   page.evaluate((selector) => {
     const header = document.querySelector<HTMLElement>(selector);
@@ -53,6 +63,7 @@ const dragDivider = async (page: Page, column: keyof typeof CELL, dx: number) =>
 test('numeric dividers pay the last column while Symbol pays the first value', async ({ page }) => {
   await signInAsTestUser(page);
   await page.goto('/');
+  await waitForWatchlist(page);
 
   const before = await columnWidths(page);
   expect(tracks(before.template)).toEqual([73, 68, 60]);
@@ -107,6 +118,7 @@ test('numeric dividers pay the last column while Symbol pays the first value', a
 test('the elastic last column has no divider of its own', async ({ page }) => {
   await signInAsTestUser(page);
   await page.goto('/');
+  await waitForWatchlist(page);
 
   await expect(page.locator(`${CELL.changePercent} .wb-col-resizer`)).toHaveCount(0);
   await expect(page.locator(`${HEADER} .wb-col-resizer`)).toHaveCount(3);
@@ -119,6 +131,7 @@ test('the elastic last column has no divider of its own', async ({ page }) => {
 test('column widths survive a reload', async ({ page }) => {
   await signInAsTestUser(page);
   await page.goto('/');
+  await waitForWatchlist(page);
 
   await dragDivider(page, 'change', -12);
   expect(tracks((await columnWidths(page)).template)).toEqual([73, 56, 72]);
@@ -126,6 +139,7 @@ test('column widths survive a reload', async ({ page }) => {
   // Poll: the stored settings are applied by a hydration effect, so the first paint
   // after a reload still carries the defaults.
   await page.reload();
+  await waitForWatchlist(page);
   await expect
     .poll(async () => tracks((await columnWidths(page)).template))
     .toEqual([73, 56, 72]);
@@ -134,6 +148,7 @@ test('column widths survive a reload', async ({ page }) => {
 test('boundaries stay invisible until the reader is on the header', async ({ page }) => {
   await signInAsTestUser(page);
   await page.goto('/');
+  await waitForWatchlist(page);
 
   const line = (column: keyof typeof CELL) =>
     page.evaluate((selector) => {

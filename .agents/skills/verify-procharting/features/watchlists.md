@@ -40,6 +40,8 @@ Symbol-add tests use the bundled catalog and stub remote search responses.
   their measured bounding boxes. Reload and verify collapse state or retained geometry. With a
   page open the column is the window − 350: the 4px `.wb-resizer` at window − 350, the 302px
   `.wb-pages` from its last pixel (`watchlist-layout-persistence.spec.ts`).
+- **Columns:** run `watchlist-columns.spec.ts`. Wait for a watchlist row before measuring the
+  header: it moves up 28px when the rows replace the "Loading watchlists…" line above it.
 - **Proof:** capture the action, visible rows, unchanged chart, and post-reload result.
   Use the suite's `watchlistSymbols` read as corroborating storage evidence.
 

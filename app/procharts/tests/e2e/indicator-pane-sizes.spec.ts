@@ -1,5 +1,8 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { TEST_ACCOUNT_LAYOUT_STORAGE_KEY } from './support/chart-layout-storage';
+import {
+  TEST_ACCOUNT_LAYOUT_STORAGE_KEY,
+  waitForStoredAccountLayout,
+} from './support/chart-layout-storage';
 
 import { E2E_BASE_URL, signInAsTestUser } from './support/session';
 
@@ -436,6 +439,7 @@ const openApp = async (page: Page, server: FakeLayoutServer) => {
   await page.goto('/');
   // Generous: the first spec of a run pays for Next dev cold-compiling the chart page.
   await expect(page.getByRole('button', { name: 'Trade', exact: true })).toBeVisible({ timeout: 60_000 });
+  await waitForStoredAccountLayout(page);
 };
 
 test.describe('indicator pane sizes', () => {
