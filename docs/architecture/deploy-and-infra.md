@@ -57,9 +57,8 @@ runner is out of reach only when it is not registered here.
 - `procharts-ci` (VM 104): no workflow uses it. It stays reachable until the owner unregisters it
   (`infra/github-runner/README.md`, "Unregister the CI runner"). Its account `gha` has Docker
   access, which is root-equivalent on that guest. The guest stays for the dispatch timers.
-- `procharts-vm` (VM 102, production): still runs the three jobs above. The options for moving them
-  are in [the plan](../plans/production-jobs-off-the-public-repository.md); the owner has not
-  chosen yet.
+- `procharts-vm` (VM 102, production): still runs the three jobs above. The release agent replaces
+  them once its timer is enabled ([the plan](../plans/production-jobs-off-the-public-repository.md)).
 
 Kubernetes publication verifies provenance with `--deny-self-hosted-runners`, and Kubernetes
 deployment writes the production kubeconfig into the job, so both must stay GitHub-hosted.
@@ -119,6 +118,19 @@ earlier job left in the runner's persistent workspace. A dispatch runs the dispa
 the workflow, so each guard holds only on refs that carry it. A branch cut before a workflow's
 guard still runs its own unguarded copy when dispatched, until it is deleted or updated from
 `main`, and merged branches are not deleted automatically here.
+
+### Release agent
+
+`infra/release-agent/` ([README](../../infra/release-agent/README.md)) lets VM 102 fetch its own
+releases, so no runner has to be registered on the public repository. It is not enabled yet;
+`deploy-vm.yml` and `market-data-daily-tail.yml` still do this work.
+
+Every minute one systemd oneshot service releases the newest commit on `main` whose seven images are
+all in GHCR, or runs the nightly refresh when it is due. A oneshot never overlaps itself, which
+replaces the `procharts-vm-deploy` group. The release is chosen when it starts, so a deploy that
+waited behind a refresh takes the newest commit. A branch named `production-pin` holds a rollback. The
+agent runs from a root-owned copy and trusts only commits on `main`; GitHub cannot start anything on
+the VM.
 
 ### Daily tail retry
 
@@ -1139,7 +1151,7 @@ In `todo.md` ("Deploy, infrastructure and CI runners"; "Tests, lint and CI cover
 lake and data-quality reliability"): enforcing `pnpm lint`; protecting `main`; a docs-only path
 filter for `deploy-vm.yml`; deploys waiting up to 6 h behind the daily-tail job; splitting lake
 liveness from readiness; per-release scan latency and `indices`/`crypto` scanner gates;
-unregistering `procharts-ci` and moving the production jobs off this repository; a Proxmox
+unregistering `procharts-ci`; switching production to the release agent; a Proxmox
 thin-pool alert; the Kubernetes scanner HPA (each
 replica reloads all base rows; fix it before any cutover); a `supabase-db` stop grace period
 (the daily reboot stays, decided 2026-10-19); a scanner-availability probe on a timer GitHub

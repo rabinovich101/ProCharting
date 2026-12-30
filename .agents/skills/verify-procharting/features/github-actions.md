@@ -94,6 +94,25 @@ Entry points: **Settings** -> **Actions** -> **Runners**, and the runner name in
    (no `cf-mitigated` response header). On 2026-12-30 five hosted runners got 20 healthy scans, and
    the registry (`rdap.verisign.com`) answered 200 to each.
 
+## Release agent
+
+Entry points: `infra/release-agent/` (`release-agent.mjs`, `procharts-release.{service,timer}`,
+`install-release-agent.sh`), `services/market-data/scripts/refresh-daily-tail.sh`, the branch
+`production-pin`, and `procharts-release status` on VM 102.
+
+1. Run `node --test scripts/tests/release-agent.test.mjs`. With a real git repository and state files,
+   and stand-ins for Docker, the time limit and the network, it covers: the newest built commit wins
+   and a waiting older one is never released; a rollback through `production-pin` survives a push and
+   ends with the branch; a pin outside `main` releases nothing; a failed release is reported and
+   mailed once; an interrupted one gets a second attempt; the refresh's tick, retry, New York bound
+   and independence from GitHub; `status` changing nothing; the refresh script's venues, `TO` and
+   audit; and that every imported file is installed and every pushed image is waited for.
+2. Run the same file on Ubuntu 24.04 with its own Node 18, which is what VM 102 has, and
+   `systemd-analyze verify` on both units.
+3. On VM 102, `procharts-release status` is read-only. Before the switch it must name the live commit
+   and end without an error. Never start the service there before the switch: GitHub Actions still
+   deploys, and nothing keeps the two apart.
+
 ## Deploy VM main-only dispatch
 
 Entry point: **Actions -> Deploy VM -> Run workflow** (branch picker and `image_tag`).

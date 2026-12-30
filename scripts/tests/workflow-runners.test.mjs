@@ -5,8 +5,8 @@ import { test } from 'node:test';
 const workflowsUrl = new URL('../../.github/workflows/', import.meta.url);
 
 // The repository is public, so a job on a self-hosted runner is reachable by anyone whose pull
-// request run is approved. These three still need the production VM until
-// docs/plans/production-jobs-off-the-public-repository.md is carried out.
+// request run is approved. These three stay until production is switched to
+// infra/release-agent (docs/plans/production-jobs-off-the-public-repository.md).
 const selfHostedJobs = [
   'deploy-vm.yml/deploy',
   'market-data-daily-tail.yml/daily-tail',
