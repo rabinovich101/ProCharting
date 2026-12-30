@@ -170,9 +170,10 @@ export class ChartLayoutController<Layout extends ChartLayoutIdentity> {
       tombstones: readChartLayoutTombstones(rows),
       limit,
     });
-    if (!layouts.length && !rows.length && !this.hadStorage && this.state.layouts === this.seed) {
-      layouts = this.state.layouts;
-    }
+    // `start` has already restored the seed; doing it again would only undo what the user did since.
+    const keepsSeed =
+      !layouts.length && !rows.length && !this.hadStorage && this.state.layouts === this.seed;
+    if (keepsSeed) layouts = this.state.layouts;
     remote.forEach((layout) => {
       if (!migratedIds.has(layout.id)) this.pushed.set(layout.id, layout.updatedAt);
     });
@@ -183,6 +184,7 @@ export class ChartLayoutController<Layout extends ChartLayoutIdentity> {
     const previous = local.find((layout) => layout.id === target?.id);
     const shouldRestore =
       target &&
+      !keepsSeed &&
       (!previous || target.updatedAt > previous.updatedAt || target.id !== this.state.activeId);
     this.pushedActiveId = remoteActiveId ?? null;
     this.seed = null;
@@ -195,7 +197,7 @@ export class ChartLayoutController<Layout extends ChartLayoutIdentity> {
       canImport: (readLegacyChartLayouts<Layout>()?.layouts.length ?? 0) > 0,
     });
     this.persist();
-    if (shouldRestore) this.options.restore(target);
+    if (shouldRestore) this.options.restore(target, true);
   }
 
   replaceLayouts = (update: Layout[] | ((current: Layout[]) => Layout[])): void => {

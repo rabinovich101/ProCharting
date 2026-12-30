@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
-import type { Page, Route } from '@playwright/test';
+import type { Locator, Page, Route } from '@playwright/test';
 
+import { getChartLayoutStorageKey } from '../../features/chart/lib/chart-layout-storage';
 import { buildTestSession, E2E_BASE_URL } from './support/session';
 
 const ACCOUNT_A = { id: '00000000-0000-4000-8000-00000000000a', email: 'layout-a@example.com' };
@@ -67,6 +68,7 @@ const installMocks = async (
     deleteGate?: Promise<void>;
     failDelete?: () => boolean;
     legacyLayouts?: LayoutRow[];
+    weeklyBars?: Promise<void>;
   },
 ) => {
   const requests: LayoutRequest[] = [];
@@ -132,18 +134,24 @@ const installMocks = async (
   );
   await page.route(
     (url) => url.pathname.startsWith('/api/'),
-    (route) => {
-      const pathname = new URL(route.request().url()).pathname;
+    async (route) => {
+      const { pathname, searchParams } = new URL(route.request().url());
       if (pathname === '/api/binance') {
-        const start = Date.UTC(2026, 0, 1);
+        // Every interval ends on the same Monday, so one bar index is another date on each.
+        const isWeekly = searchParams.get('interval') === '1w';
+        if (isWeekly) await options.weeklyBars;
+        const barMs = (isWeekly ? 7 : 1) * 86_400_000;
+        // ETH trades far below BTC, so a price carried over from the other symbol stands out.
+        const base = searchParams.get('symbol') === 'ETHUSDT' ? 400 : 2_400;
+        const start = Date.UTC(2026, 5, 29) - 179 * barMs;
         return fulfillJson(
           route,
           Array.from({ length: 180 }, (_, index) => [
-            start + index * 86_400_000,
-            2_400 + index,
-            2_410 + index,
-            2_390 + index,
-            2_405 + index,
+            start + index * barMs,
+            base + index,
+            base + 10 + index,
+            base - 10 + index,
+            base + 5 + index,
             5_000,
           ]),
         );
@@ -487,3 +495,358 @@ test('keeps account layouts intact when a malformed browser layout cannot be imp
   );
   expect(pageErrors).toEqual([]);
 });
+
+const accountLayoutStorageKey = getChartLayoutStorageKey(ACCOUNT_A.id);
+
+/** The app stores the account's layouts right after it has read them, before it restores one. */
+const waitForAccountRead = async (page: Page) => {
+  await expect
+    .poll(() => page.evaluate((key) => localStorage.getItem(key), accountLayoutStorageKey))
+    .not.toBeNull();
+  // Two frames: the restore that follows the read has rendered and painted.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  );
+};
+
+/** Opens the chart with the account read still pending. */
+const openChartBeforeAccountRead = async (
+  page: Page,
+  rows: LayoutRow[],
+  weeklyBars?: Promise<void>,
+) => {
+  const read = createRequestGate();
+  const requests = await installMocks(page, {
+    layouts: new Map([[ACCOUNT_A.id, rows]]),
+    readGates: new Map([[ACCOUNT_A.id, read.waiting]]),
+    weeklyBars,
+  });
+  await page.goto('/');
+  await expect.poll(() => requests.filter((request) => request.method === 'GET').length).toBe(1);
+  const canvas = page.locator('[data-pane-row="price"] canvas.chart-canvas').first();
+  await expect(canvas).toHaveAttribute('data-candle-count', '180');
+  return { canvas, read };
+};
+
+const selectLineTool = async (page: Page, canvas: Locator, name: string, id: string) => {
+  await page
+    .getByRole('button', { name: /^(Trendline|Parallel channel) drawing tool group$/ })
+    .click();
+  await page
+    .getByRole('menu', { name: 'Trend line tools' })
+    .getByRole('menuitemradio', { name })
+    .click();
+  await expect(canvas).toHaveAttribute('data-active-drawing-tool', id);
+};
+
+const selectTrendline = (page: Page, canvas: Locator) =>
+  selectLineTool(page, canvas, 'Trendline', 'trend-line');
+
+interface StoredDrawing {
+  symbol: string;
+  anchors: Array<{ logicalIndex: number; price: number; time: number }>;
+}
+
+const readDrawings = (page: Page): Promise<StoredDrawing[]> =>
+  page.evaluate(() => JSON.parse(localStorage.getItem('procharting.drawings') ?? '[]'));
+
+const clickPlot = async (page: Page, canvas: Locator, x: number, y: number) => {
+  const box = await canvas.boundingBox();
+  expect(box).not.toBeNull();
+  await page.mouse.click(box!.x + box!.width * x, box!.y + box!.height * y);
+};
+
+const movePlot = async (page: Page, canvas: Locator, x: number, y: number) => {
+  const box = await canvas.boundingBox();
+  expect(box).not.toBeNull();
+  await page.mouse.move(box!.x + box!.width * x, box!.y + box!.height * y, { steps: 5 });
+};
+
+const createWeeklyBtcLayout = () => {
+  const row = createLayout('layout-default', 'Account A', 'BTCUSDT');
+  row.snapshot.panes[0].timeframe = '1w';
+  return row;
+};
+
+const expectWeeklyBtc = async (page: Page, canvas: Locator) => {
+  await expect(page.getByLabel('BTC/USDT 1W OHLC legend pane 1')).toBeVisible();
+  await expect(canvas).toHaveAttribute('data-candle-count', '180');
+};
+
+const expectEth = async (page: Page, canvas: Locator) => {
+  await expect(symbolButton(page)).toContainText('ETH');
+  await expect(canvas).toHaveAttribute('data-candle-count', '180');
+};
+
+test('an account without layouts keeps the drawing in progress and its undo history', async ({
+  page,
+}) => {
+  const { canvas, read } = await openChartBeforeAccountRead(page, []);
+  await selectTrendline(page, canvas);
+  await clickPlot(page, canvas, 0.3, 0.35);
+  await clickPlot(page, canvas, 0.45, 0.6);
+  await expect(canvas).toHaveAttribute('data-drawings-count', '1');
+  await selectTrendline(page, canvas);
+  await clickPlot(page, canvas, 0.55, 0.35);
+
+  read.release();
+  await waitForAccountRead(page);
+  await expect(canvas).toHaveAttribute('data-active-drawing-tool', 'trend-line');
+  await clickPlot(page, canvas, 0.7, 0.6);
+  await expect(canvas).toHaveAttribute('data-drawings-count', '2');
+
+  const undo = page
+    .getByRole('group', { name: 'Chart history' })
+    .getByRole('button', { name: 'Undo create trendline' });
+  await undo.click();
+  await expect(canvas).toHaveAttribute('data-drawings-count', '1');
+  await undo.click();
+  await expect(canvas).toHaveAttribute('data-drawings-count', '0');
+});
+
+for (const { tool, id, placed } of [
+  { tool: 'Trendline', id: 'trend-line', placed: 1 },
+  { tool: 'Parallel channel', id: 'parallel-channel', placed: 2 },
+]) {
+  test(`a ${tool} drawing in progress keeps its dates when the layout restores another timeframe`, async ({
+    page,
+  }) => {
+    const { canvas, read } = await openChartBeforeAccountRead(page, [createWeeklyBtcLayout()]);
+    const points = [
+      [0.45, 0.35],
+      [0.6, 0.5],
+    ] as const;
+    // A finished line through the same points says which dates and prices they name.
+    await selectLineTool(page, canvas, 'Trendline', 'trend-line');
+    for (const [x, y] of points) await clickPlot(page, canvas, x, y);
+    await expect(canvas).toHaveAttribute('data-drawings-count', '1');
+    await selectLineTool(page, canvas, tool, id);
+    for (const [x, y] of points.slice(0, placed)) await clickPlot(page, canvas, x, y);
+
+    read.release();
+    await expectWeeklyBtc(page, canvas);
+    await expect(canvas).toHaveAttribute('data-active-drawing-tool', id);
+    await clickPlot(page, canvas, 0.7, 0.7);
+    await expect(canvas).toHaveAttribute('data-drawings-count', '2');
+
+    await expect.poll(async () => (await readDrawings(page)).length).toBe(2);
+    const [control, finished] = await readDrawings(page);
+    for (let index = 0; index < placed; index += 1) {
+      const expected = control!.anchors[index]!;
+      const actual = finished!.anchors[index]!;
+      expect(Math.abs(actual.time - expected.time)).toBeLessThan(1);
+      expect(actual.price).toBeCloseTo(expected.price, 6);
+    }
+  });
+}
+
+test('restoring another symbol keeps the drawing tool but drops the point placed on the old one', async ({
+  page,
+}) => {
+  const { canvas, read } = await openChartBeforeAccountRead(page, [
+    createLayout('layout-default', 'Account A', 'ETHUSDT'),
+  ]);
+  await selectTrendline(page, canvas);
+  await clickPlot(page, canvas, 0.3, 0.35);
+
+  read.release();
+  await expectEth(page, canvas);
+  await expect(canvas).toHaveAttribute('data-active-drawing-tool', 'trend-line');
+  await clickPlot(page, canvas, 0.45, 0.35);
+  // The first click on the new symbol starts a line; it does not finish the old one.
+  await expect(canvas).toHaveAttribute('data-active-drawing-tool', 'trend-line');
+  await expect(canvas).toHaveAttribute('data-drawings-count', '0');
+  await clickPlot(page, canvas, 0.7, 0.6);
+  await expect(canvas).toHaveAttribute('data-drawings-count', '1');
+  await expect
+    .poll(async () => (await readDrawings(page)).map((drawing) => drawing.symbol))
+    .toEqual(['ETHUSDT']);
+});
+
+test('opening a layout by hand still clears the drawing tool', async ({ page }) => {
+  const { canvas, read } = await openChartBeforeAccountRead(page, [
+    createLayout('layout-default', 'Account A', 'BTCUSDT'),
+    createLayout('layout-other', 'Other layout', 'BTCUSDT', false),
+  ]);
+  read.release();
+  await waitForAccountRead(page);
+  await selectTrendline(page, canvas);
+  await clickPlot(page, canvas, 0.3, 0.35);
+  await page.getByRole('button', { name: 'Manage layouts', exact: true }).click();
+  await expect(canvas).toHaveAttribute('data-active-drawing-tool', 'trend-line');
+  await page.getByRole('menuitem', { name: /Other layout/ }).click();
+  await expect(canvas).toHaveAttribute('data-active-drawing-tool', '');
+});
+
+const startEndpointDrag = async (page: Page, canvas: Locator) => {
+  await selectTrendline(page, canvas);
+  await clickPlot(page, canvas, 0.35, 0.35);
+  await clickPlot(page, canvas, 0.66, 0.6);
+  await expect.poll(async () => (await readDrawings(page)).length).toBe(1);
+  const [before] = await readDrawings(page);
+  await movePlot(page, canvas, 0.66, 0.6);
+  await page.mouse.down();
+  return before!;
+};
+
+test('restoring another symbol ends the drag of a drawing on the old one', async ({ page }) => {
+  const { canvas, read } = await openChartBeforeAccountRead(page, [
+    createLayout('layout-default', 'Account A', 'ETHUSDT'),
+  ]);
+  const before = await startEndpointDrag(page, canvas);
+
+  read.release();
+  await expectEth(page, canvas);
+  await movePlot(page, canvas, 0.73, 0.45);
+  await page.mouse.up();
+  // A line drawn on the new symbol is stored after anything the drag could have written.
+  await selectTrendline(page, canvas);
+  await clickPlot(page, canvas, 0.3, 0.35);
+  await clickPlot(page, canvas, 0.5, 0.6);
+  await expect.poll(async () => (await readDrawings(page)).length).toBe(2);
+  const after = (await readDrawings(page)).find((drawing) => drawing.symbol === 'BTCUSDT');
+  expect(after?.anchors).toEqual(before.anchors);
+});
+
+test('a drag of a drawing keeps the date of the other end when the timeframe changes', async ({
+  page,
+}) => {
+  const { canvas, read } = await openChartBeforeAccountRead(page, [createWeeklyBtcLayout()]);
+  const before = await startEndpointDrag(page, canvas);
+
+  read.release();
+  await expectWeeklyBtc(page, canvas);
+  await movePlot(page, canvas, 0.73, 0.45);
+  await page.mouse.up();
+  await expect
+    .poll(async () => (await readDrawings(page))[0]?.anchors[1]?.price)
+    .not.toBe(before.anchors[1]!.price);
+  const [after] = await readDrawings(page);
+  expect(Math.abs(after!.anchors[0]!.time - before.anchors[0]!.time)).toBeLessThan(1);
+  expect(after!.anchors[0]!.price).toBeCloseTo(before.anchors[0]!.price, 6);
+});
+
+const openContentDialog = async (page: Page, canvas: Locator, name: string, id: string) => {
+  await page.getByRole('button', { name: 'Text drawing tool group' }).click();
+  await page.getByRole('menuitemradio', { name }).click();
+  await expect(canvas).toHaveAttribute('data-active-drawing-tool', id);
+  await clickPlot(page, canvas, 0.35, 0.35);
+  const dialog = page.getByRole('dialog', { name: `Add ${id}`, exact: true });
+  await expect(dialog).toBeVisible();
+  return dialog;
+};
+
+test('restoring another symbol drops an idea that was being written for the old one', async ({
+  page,
+}) => {
+  const { canvas, read } = await openChartBeforeAccountRead(page, [
+    createLayout('layout-default', 'Account A', 'ETHUSDT'),
+  ]);
+  const dialog = await openContentDialog(page, canvas, 'Idea', 'idea');
+  await dialog.getByLabel('Idea title').fill('Buy the dip');
+
+  read.release();
+  await expectEth(page, canvas);
+  await expect(dialog).toHaveCount(0);
+  await expect(canvas).toHaveAttribute('data-drawings-count', '0');
+});
+
+test('restoring another timeframe keeps an idea that is being written, and its date', async ({
+  page,
+}) => {
+  const { canvas, read } = await openChartBeforeAccountRead(page, [createWeeklyBtcLayout()]);
+  await selectTrendline(page, canvas);
+  await clickPlot(page, canvas, 0.35, 0.35);
+  await clickPlot(page, canvas, 0.6, 0.6);
+  // Deselect the line, so that the click for the idea is not one on its handle.
+  await page.keyboard.press('Escape');
+  const dialog = await openContentDialog(page, canvas, 'Idea', 'idea');
+  await dialog.getByLabel('Idea title').fill('Buy the dip');
+
+  read.release();
+  await expectWeeklyBtc(page, canvas);
+  await dialog.getByLabel('Idea title').press('Enter');
+  await expect.poll(async () => (await readDrawings(page)).length).toBe(2);
+  const [line, idea] = await readDrawings(page);
+  expect(Math.abs(idea!.anchors[0]!.time - line!.anchors[0]!.time)).toBeLessThan(1);
+  expect(idea!.anchors[0]!.price).toBeCloseTo(line!.anchors[0]!.price, 6);
+});
+
+test('an image still being read when another symbol is restored is not placed on it', async ({
+  page,
+}) => {
+  // Holds the file read until the test lets it finish.
+  await page.addInitScript(() => {
+    const readAsDataURL = FileReader.prototype.readAsDataURL;
+    FileReader.prototype.readAsDataURL = function (blob) {
+      Object.assign(window, {
+        finishImageRead: () =>
+          new Promise<void>((resolve) => {
+            this.addEventListener('loadend', () => setTimeout(resolve, 300));
+            readAsDataURL.call(this, blob);
+          }),
+      });
+    };
+  });
+  const { canvas, read } = await openChartBeforeAccountRead(page, [
+    createLayout('layout-default', 'Account A', 'ETHUSDT'),
+  ]);
+  const dialog = await openContentDialog(page, canvas, 'Image', 'image');
+  await dialog.locator('input[type="file"]').setInputFiles({
+    name: 'pixel.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+      'base64',
+    ),
+  });
+
+  read.release();
+  await expectEth(page, canvas);
+  await page.evaluate(() =>
+    (window as unknown as { finishImageRead: () => Promise<void> }).finishImageRead(),
+  );
+  await expect(canvas).toHaveAttribute('data-drawings-count', '0');
+  expect(await readDrawings(page)).toEqual([]);
+});
+
+for (const tool of ['Brush', 'Measure']) {
+  test(`a ${tool} stroke takes no points while the restored timeframe has no bars`, async ({
+    page,
+  }) => {
+    const weekly = createRequestGate();
+    const { canvas, read } = await openChartBeforeAccountRead(
+      page,
+      [createWeeklyBtcLayout()],
+      weekly.waiting,
+    );
+    if (tool === 'Measure') {
+      await page.getByRole('button', { name: 'Measure', exact: true }).click();
+    } else {
+      await page.getByRole('button', { name: 'Brush drawing tool group' }).click();
+      await page.getByRole('menuitemradio', { name: 'Brush' }).click();
+    }
+    await expect(canvas).toHaveAttribute('data-active-drawing-tool', tool.toLowerCase());
+    await movePlot(page, canvas, 0.33, 0.4);
+    await page.mouse.down();
+    await movePlot(page, canvas, 0.47, 0.43);
+
+    read.release();
+    await expect(canvas).toHaveAttribute('data-candle-count', '0');
+    await movePlot(page, canvas, 0.61, 0.59);
+    await page.mouse.up();
+    weekly.release();
+    await expectWeeklyBtc(page, canvas);
+    await expect.poll(async () => (await readDrawings(page)).length).toBe(1);
+    const [drawing] = await readDrawings(page);
+    expect(drawing!.anchors.length).toBeGreaterThanOrEqual(2);
+    // The daily bars run from 2026-01-01 to 2026-06-29, and the stroke stayed inside them.
+    for (const anchor of drawing!.anchors) {
+      expect(anchor.time).toBeGreaterThan(Date.UTC(2026, 0, 1));
+      expect(anchor.time).toBeLessThan(Date.UTC(2026, 5, 29));
+    }
+  });
+}

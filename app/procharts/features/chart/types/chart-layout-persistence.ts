@@ -18,7 +18,11 @@ export interface ChartLayoutPersistenceOptions<Layout extends ChartLayoutIdentit
   migrate: (layouts: Layout[]) => Layout[];
   migrateLegacy: (layouts: Layout[]) => Layout[];
   needsMigration: (layout: Layout) => boolean;
-  restore: (layout: Layout) => void;
+  /**
+   * `accountRead` marks the restore that follows a read of the account's layouts. The user did
+   * not ask for it, and it can land in the middle of their work.
+   */
+  restore: (layout: Layout, accountRead?: boolean) => void;
   limit: number;
 }
 

@@ -578,12 +578,21 @@ needs production access or a live session to confirm.
   trading hours PR 2 menu review (2026-11-11). Done 2026-11-11: both menus and their flyouts keep
   every key but Escape (same entry).
 
-- [ ] A drawing tool armed, or a drawing started, before the account's layouts have loaded is
+- [x] A drawing tool armed, or a drawing started, before the account's layouts have loaded is
   dropped when the layout restores: `restoreSavedChartLayout` in chart-workspace.tsx always clears
   the active tool and the pending drawing. To reproduce: hold the `chart_layouts` read, select
   Trendline, release the read; the tool clears every time (Next.js 15.4.5 and 15.5.31). With that
   read slowed by 300 ms, 21 tests in `undo-redo`, `drawing-tv-parity`, `drawing-persistence`,
   `drawing-thickness` and `fib-extension` failed. Source: Playwright hydration races (2026-12-30).
+  Done 2026-12-30: the restore that follows the account read keeps them.
+- [ ] `deep-link-symbol.spec.ts` "the browser title follows live daily quotes" is flaky on the
+  production build (`E2E_NEXT_SERVER=production`): the title stays `TradingVoo Market Desk`. It
+  failed 1 of 6 runs on main (33fb6e0d) and never under `next dev`. Find out whether the page's own
+  metadata overwrites the live title after hydration. Source: Keep the drawing tool when the account
+  layout restores (2026-12-30).
+- [ ] Drawings on an indicator pane may disappear after a reload: `restoreSavedChartLayout` gives
+  every restored indicator a new id, and the drawings are stored under the old one. (unconfirmed:
+  read in the code, not reproduced.) Source: same change (2026-12-30).
 
 ### Market data: lake and data-quality reliability
 

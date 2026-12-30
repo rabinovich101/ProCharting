@@ -3616,6 +3616,8 @@ function ChartWorkspaceContent() {
   const iconToolScrollRef = useRef<HTMLDivElement | null>(null);
   const [drawingTextEditor, setDrawingTextEditor] = useState<DrawingTextEditorState | null>(null);
   const [contentToolDialog, setContentToolDialog] = useState<ContentToolDialogState | null>(null);
+  /** Mirrors `contentToolDialog`, so a finished image read can tell that its dialog is gone. */
+  const contentToolDialogRef = useRef<ContentToolDialogState | null>(null);
   const [contentToolDialogValue, setContentToolDialogValue] = useState('');
   const [contentToolDialogError, setContentToolDialogError] = useState('');
   const [activeDrawingTool, setActiveDrawingTool] = useState<DrawingToolId | null>(null);
@@ -4368,7 +4370,7 @@ function ChartWorkspaceContent() {
         return migrated;
       },
       needsMigration: (layout) => hasPendingIndicatorSettingsMigration(layout.indicators),
-      restore: (layout) => {
+      restore: (layout, accountRead = false) => {
         const preserveDeepLink =
           !chartLayoutHydratedRef.current ||
           livePaneStatesRef.current[0]?.symbol === requestedChartSymbol;
@@ -4376,6 +4378,7 @@ function ChartWorkspaceContent() {
           authUser ? layout : projectSavedChartLayoutForGuest(layout),
           false,
           preserveDeepLink ? requestedChartSymbol : null,
+          accountRead || !chartLayoutHydratedRef.current,
         );
         chartLayoutHydratedRef.current = true;
         if (preserveDeepLink) applyRequestedChartSymbol();
@@ -5649,6 +5652,7 @@ function ChartWorkspaceContent() {
   pendingDrawingRef.current = pendingDrawing;
   selectedDrawingIdRef.current = selectedDrawingId;
   drawingTextEditorRef.current = drawingTextEditor;
+  contentToolDialogRef.current = contentToolDialog;
   activePaneIndexRef.current = activePaneIndex;
   const readChartHistorySnapshot = (): ChartHistorySnapshot => ({
     drawings: drawingsRef.current,
@@ -8569,7 +8573,10 @@ function ChartWorkspaceContent() {
           createChartDrawing(
             pendingEscapedDrawing.paneIndex,
             pendingEscapedDrawing.tool,
-            pendingEscapedDrawing.anchors
+            getCurrentTimeframeAnchors(
+              pendingEscapedDrawing.paneIndex,
+              pendingEscapedDrawing.anchors
+            )
           )
         );
       }
@@ -10892,6 +10899,8 @@ function ChartWorkspaceContent() {
 
     return getDrawingAnchorLogicalIndex(anchor, pane.candles, timeframeToMilliseconds(pane.timeframe));
   };
+  // Also for the points of a drawing in progress: the bars can change between two clicks (another
+  // timeframe, older history), and `createChartDrawing` dates every anchor from its index.
   const getCurrentTimeframeAnchors = (paneIndex: number, anchors: ChartDrawingAnchor[]) =>
     cloneDrawingAnchors(anchors).map((anchor) => ({
       ...anchor,
@@ -11095,7 +11104,9 @@ function ChartWorkspaceContent() {
     const pane = paneStatesRef.current[paneIndex];
     const currentPriceRange = getCurrentPriceRange(paneIndex, indicatorId);
     const chartArea = getSurfaceChartArea(paneIndex, indicatorId);
-    if (!pane || !currentPriceRange || chartArea.width <= 0 || chartArea.height <= 0) return null;
+    // A pane whose bars are still loading keeps its last bounds, but no point on it has a time yet.
+    if (!pane?.candles.length) return null;
+    if (!currentPriceRange || chartArea.width <= 0 || chartArea.height <= 0) return null;
 
     const magnetizedAnchor = getMagnetizedDrawingAnchorAtPoint(
       paneIndex,
@@ -12108,11 +12119,20 @@ function ChartWorkspaceContent() {
     updates: Partial<ChartDrawing>,
     secondPoint?: { x: number; y: number }
   ) => {
+    if (contentToolDialogRef.current !== request) return;
     const surfaceId = request.indicatorId ?? null;
-    const anchors: ChartDrawingAnchor[] = [request.anchor];
+    const anchors = getCurrentTimeframeAnchors(request.paneIndex, [request.anchor]);
     if (secondPoint) {
       const second = getDrawingAnchorAtPoint(request.paneIndex, secondPoint.x, secondPoint.y, drawingMagnetMode, surfaceId);
-      anchors.push(second ?? { logicalIndex: request.anchor.logicalIndex + 10, price: request.anchor.price });
+      const { logicalIndex, price, time } = anchors[0]!;
+      const barMs = timeframeToMilliseconds(paneStatesRef.current[request.paneIndex]?.timeframe ?? '1d');
+      anchors.push(
+        second ?? {
+          logicalIndex: logicalIndex + 10,
+          price,
+          ...(time === undefined ? {} : { time: time + 10 * barMs }),
+        }
+      );
     }
     addCompletedDrawing({ ...createChartDrawing(request.paneIndex, request.kind, anchors, surfaceId), ...updates });
     closeContentToolDialog();
@@ -12785,13 +12805,17 @@ function ChartWorkspaceContent() {
       const anchor = getDrawingAnchorAtPoint(paneIndex, x, y, getEffectiveDrawingMagnetMode(event), surfaceId);
       if (!anchor) return;
 
+      const placedAnchors = pendingDrawing
+        ? getCurrentTimeframeAnchors(pendingDrawing.paneIndex, pendingDrawing.anchors)
+        : [];
+
       if (isMeasureDrawingTool(activeDrawingTool)) {
         if (
           pendingDrawing?.tool === activeDrawingTool &&
           pendingDrawing.paneIndex === paneIndex &&
           (pendingDrawing.indicatorId ?? null) === surfaceId
         ) {
-          const startAnchor = pendingDrawing.anchors[0];
+          const startAnchor = placedAnchors[0];
           if (startAnchor) {
             addCompletedDrawing(createChartDrawing(paneIndex, activeDrawingTool, [startAnchor, anchor], surfaceId));
           }
@@ -12887,12 +12911,12 @@ function ChartWorkspaceContent() {
           (pendingDrawing.indicatorId ?? null) === surfaceId
         ) {
           // Polyline closes (and fills) when the user clicks back on the first point.
-          if (activeDrawingTool === 'polyline' && pendingDrawing.anchors.length >= 3) {
-            const firstAnchor = pendingDrawing.anchors[0]!;
+          if (activeDrawingTool === 'polyline' && placedAnchors.length >= 3) {
+            const firstAnchor = placedAnchors[0]!;
             const firstPoint = getDrawingPointForAnchor(paneIndex, firstAnchor, surfaceId);
             if (firstPoint && Math.hypot(x - firstPoint.x, y - firstPoint.y) <= DRAWING_HIT_TOLERANCE) {
               addCompletedDrawing(
-                createChartDrawing(paneIndex, activeDrawingTool, [...pendingDrawing.anchors, { ...firstAnchor }], surfaceId)
+                createChartDrawing(paneIndex, activeDrawingTool, [...placedAnchors, { ...firstAnchor }], surfaceId)
               );
               event.preventDefault();
               return;
@@ -12905,7 +12929,7 @@ function ChartWorkspaceContent() {
           if (activeDrawingTool === 'path') {
             const lastPoint = getDrawingPointForAnchor(
               paneIndex,
-              pendingDrawing.anchors[pendingDrawing.anchors.length - 1]!,
+              placedAnchors[placedAnchors.length - 1]!,
               surfaceId
             );
             const isOnLastPoint = (point: { x: number; y: number } | null) =>
@@ -12917,14 +12941,14 @@ function ChartWorkspaceContent() {
               isOnLastPoint({ x, y }) ||
               isOnLastPoint(getDrawingPointForAnchor(paneIndex, anchor, surfaceId))
             ) {
-              if (pendingDrawing.anchors.length >= 2) {
-                addCompletedDrawing(createChartDrawing(paneIndex, activeDrawingTool, pendingDrawing.anchors, surfaceId));
+              if (placedAnchors.length >= 2) {
+                addCompletedDrawing(createChartDrawing(paneIndex, activeDrawingTool, placedAnchors, surfaceId));
               }
               event.preventDefault();
               return;
             }
           }
-          const nextAnchors = [...pendingDrawing.anchors, anchor];
+          const nextAnchors = [...placedAnchors, anchor];
           if (
             (event.detail >= 2 && nextAnchors.length >= 2) ||
             nextAnchors.length >= getMaxDrawingAnchorCount(activeDrawingTool)
@@ -12960,7 +12984,7 @@ function ChartWorkspaceContent() {
           pendingDrawing.paneIndex === paneIndex &&
           (pendingDrawing.indicatorId ?? null) === surfaceId
         ) {
-          const nextAnchors = [...pendingDrawing.anchors, placedAnchor];
+          const nextAnchors = [...placedAnchors, placedAnchor];
           if (nextAnchors.length >= requiredAnchorCount) {
             // Curve tools finish on the second click; their bend anchors are derived
             // from the default bow so they can be dragged afterwards (TradingView behavior).
@@ -13196,7 +13220,10 @@ function ChartWorkspaceContent() {
           createChartDrawing(
             measureDrawingDrag.paneIndex,
             'measure',
-            [measureDrawingDrag.startAnchor, measureDrawingDrag.previewAnchor],
+            getCurrentTimeframeAnchors(measureDrawingDrag.paneIndex, [
+              measureDrawingDrag.startAnchor,
+              measureDrawingDrag.previewAnchor,
+            ]),
             measureDrawingDrag.indicatorId
           )
         );
@@ -13210,7 +13237,7 @@ function ChartWorkspaceContent() {
           createChartDrawing(
             freehandDrawing.paneIndex,
             freehandDrawing.tool,
-            freehandDrawing.anchors,
+            getCurrentTimeframeAnchors(freehandDrawing.paneIndex, freehandDrawing.anchors),
             freehandDrawing.indicatorId
           )
         );
@@ -13411,7 +13438,7 @@ function ChartWorkspaceContent() {
         const nextDrawings = drawingsRef.current.map((drawing) => {
           if (drawing.id !== drawingDrag.drawingId || drawing.locked) return drawing;
 
-          let nextAnchors = cloneDrawingAnchors(drawingDrag.startAnchors);
+          let nextAnchors = getCurrentTimeframeAnchors(paneIndex, drawingDrag.startAnchors);
           if (drawingDrag.mode === 'body') {
             nextAnchors = nextAnchors.map((anchor) => ({
               logicalIndex: isHorizontalDrawingTool(drawing.kind)
@@ -15835,11 +15862,16 @@ const applyRequestedChartSymbol = () => {
  * `requestedSymbol` is the deep-linked symbol pane 0 keeps over the layout's own. It is
  * applied here rather than after the restore so the bars kept below are judged against the
  * series the pane actually ends up showing.
+ *
+ * `keepDrawingTool` is for the restores that arrive on their own while the page loads: the tool
+ * stays selected, and what the user is drawing, dragging or filling in stays unless its symbol or
+ * its indicator pane is gone.
  */
 const restoreSavedChartLayout = (
   layout: SavedChartLayout,
   closeOverlays = true,
   requestedSymbol: string | null = null,
+  keepDrawingTool = false,
 ) => {
   clearChartHistory();
   const layoutOption = getLayoutOptionById(layout.selectedLayoutId);
@@ -15921,8 +15953,27 @@ const restoreSavedChartLayout = (
     setSelectedDrawingId(null);
     setActiveDrawingToolbarMenu(null);
     setDrawingToolbarStatus('');
-setPendingDrawing(null);
-setActiveDrawingTool(null);
+    // Anchors carry their time, so another timeframe keeps them. Restored indicators get new ids,
+    // so a drawing on an indicator pane has lost the pane it was on.
+    const keepsDrawing = (drawing: { paneIndex: number; indicatorId?: string | null }) =>
+      keepDrawingTool &&
+      !drawing.indicatorId &&
+      currentPanes[drawing.paneIndex]?.symbol === restoredPanes[drawing.paneIndex]?.symbol;
+    setPendingDrawing((current) => (current && keepsDrawing(current) ? current : null));
+    if (freehandDrawingRef.current && !keepsDrawing(freehandDrawingRef.current)) {
+      freehandDrawingRef.current = null;
+    }
+    if (measureDrawingDragRef.current && !keepsDrawing(measureDrawingDragRef.current)) {
+      measureDrawingDragRef.current = null;
+    }
+    if (drawingDragRef.current.mode !== 'none' && !keepsDrawing(drawingDragRef.current)) {
+      drawingDragRef.current = createDrawingDragState(drawingDragRef.current.paneIndex);
+    }
+    if (contentToolDialogRef.current && !keepsDrawing(contentToolDialogRef.current)) {
+      contentToolDialogRef.current = null;
+      setContentToolDialog(null);
+    }
+    if (!keepDrawingTool) setActiveDrawingTool(null);
 setChartPanes(restoredPanes);
 setActivePaneIndex(clamp(layout.activePaneIndex, 0, Math.max(0, layoutOption.cells.length - 1)));
 setPersistedActiveSavedLayoutId(layout.id);
