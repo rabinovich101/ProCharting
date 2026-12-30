@@ -1,7 +1,7 @@
 # todo.md
 
-Task plans and reviews, as CLAUDE.md requires. Append each new task at the end as a
-`# Title (YYYY-MM-DD)` entry with its checklist and a `## Review`.
+Follow-ups go under "Open items" below, as AGENTS.md requires. Plans and reviews go in the pull
+request. The dated entries after the open items are the log up to 2026-12-30; do not add to it.
 
 On 2026-10-02 the 16,979-line log of every task since August 2026 was pruned to the open items
 below. Each item was checked against the code and git history, and the ones already done or no

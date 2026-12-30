@@ -181,7 +181,7 @@ For existing suites, traces are in `app/procharts/test-results`. Inspect them wi
 rtk pnpm --dir app/procharts exec playwright show-trace /absolute/path/to/trace.zip
 ```
 
-Before cleanup, summarize the proof in the task's `todo.md` review. Durable shared results
+Before cleanup, summarize the proof in the pull request. Durable shared results
 may go in `docs/verification/`; do not commit tokens, credentials, or browser traces.
 
 ## Cleanup

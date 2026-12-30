@@ -7,7 +7,7 @@ then open only the topic you need.
 ## Keeping these docs current
 
 - Describe the current state. No dated sections, changelog entries, incident write-ups or one-off
-  measurements: history lives in git, pull requests and `todo.md`.
+  measurements: history lives in git and pull requests. Open items live in `todo.md`.
 - Put new detail in the matching topic file and edit it in place. When behaviour changes, rewrite
   the old text instead of appending a correction below it.
 - Edit this index only when the system map, a cross-cutting contract or the topic list changes.
