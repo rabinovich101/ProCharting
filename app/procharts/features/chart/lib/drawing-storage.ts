@@ -134,44 +134,76 @@ export const identifyStoredDrawings = (
   drawings: ReadonlyArray<{ id?: unknown; kind?: unknown; createdAt?: unknown }>,
   { deletedIds, contentIds }: StoredDrawingIdentity,
 ): string[] => {
-  const entries = drawings.map((drawing) => {
-    if (typeof drawing.id === 'string' && drawing.id !== '') return { ownId: drawing.id };
-    const contentId = createDrawingContentId(drawing);
-    // The same whichever app has written the fields in which order. The content id as stored is
-    // the one that earlier versions have saved.
+  const takenIds = new Set<string>();
+  // Copies of one drawing, by a content id that is the same whichever app has written the fields
+  // in which order. Earlier versions have saved the content id as stored, so each copy's counts.
+  const groups = new Map<string, { contentIds: Set<string>; positionIds: string[] }>();
+  const keys = drawings.map((drawing, index) => {
+    const { id, kind, createdAt } = drawing;
+    if (typeof id === 'string' && id !== '') {
+      takenIds.add(id);
+      return { id };
+    }
     const sortedId = createDrawingContentId(sortKeys(drawing) as typeof drawing);
-    const knownId = contentIds.get(sortedId) ?? contentIds.get(contentId) ?? null;
-    return { ownId: null, contentId, sortedId, knownId };
+    const group = groups.get(sortedId) ?? { contentIds: new Set(), positionIds: [] };
+    groups.set(sortedId, group);
+    group.contentIds.add(createDrawingContentId(drawing));
+    if (Number.isFinite(createdAt)) {
+      group.positionIds.push(`${String(kind)}-${String(createdAt)}-${index}`);
+    }
+    return { sortedId };
   });
-  const takenIds = new Set(entries.map(({ ownId }) => ownId));
-  const knownIds = new Set(entries.map(({ knownId }) => knownId));
-  const seen = new Map<string, string>();
 
-  return entries.map((entry, index) => {
-    if (entry.ownId !== null) return entry.ownId;
+  const isDeleted = (contentId: string) =>
+    deletedIds.has(contentId) || deletedIds.has(contentIds.get(contentId) ?? contentId);
+  // Known for another drawing: a marker for such an id is not about a new one in that position.
+  const ownedIds = new Set([...takenIds, ...contentIds.values()]);
+  const knownIds = new Set(
+    [...groups].flatMap(([sortedId, group]) =>
+      [sortedId, ...group.contentIds].map((contentId) => contentIds.get(contentId)),
+    ),
+  );
 
-    const { contentId, sortedId, knownId } = entry;
-    const seenId = seen.get(sortedId);
-    if (seenId !== undefined) return seenId;
-    const { kind, createdAt } = drawings[index]!;
-    const positionId = `${String(kind)}-${String(createdAt)}-${index}`;
-    const freeId = Number.isFinite(createdAt) && !knownIds.has(positionId) ? positionId : null;
-    const markedId = knownId ?? freeId;
-    const isMarked = markedId !== null && deletedIds.has(markedId);
-    let resolvedId = contentId;
-    if (isMarked || deletedIds.has(contentId) || deletedIds.has(sortedId)) {
-      deletedIds.add(contentId).add(sortedId);
-      if (isMarked) contentIds.set(contentId, markedId).set(sortedId, markedId);
-    } else {
-      resolvedId =
-        [knownId, freeId].find((candidate) => candidate !== null && !takenIds.has(candidate)) ??
-        contentId;
-      contentIds.set(contentId, resolvedId).set(sortedId, resolvedId);
+  const resolvedIds = new Map<string, string>();
+  for (const [sortedId, group] of groups) {
+    const aliases = [sortedId, ...group.contentIds];
+    const [contentId] = group.contentIds;
+    const deletedAlias = aliases.find(isDeleted);
+    // An earlier version may have shown copies as two drawings and deleted one of them.
+    const liveAlias = isDeleted(sortedId)
+      ? undefined
+      : (deletedAlias === undefined ? aliases : [...group.contentIds]).find(
+          (alias) => contentIds.has(alias) && !isDeleted(alias),
+        );
+    const deletedPositionId = group.positionIds.find(
+      (positionId) => deletedIds.has(positionId) && !ownedIds.has(positionId),
+    );
+    if (liveAlias === undefined && (deletedAlias ?? deletedPositionId) !== undefined) {
+      const knownAlias = aliases.find((alias) => contentIds.has(alias));
+      const id = knownAlias === undefined ? deletedPositionId : contentIds.get(knownAlias);
+      for (const alias of aliases) {
+        deletedIds.add(alias);
+        if (id !== undefined && !contentIds.has(alias)) contentIds.set(alias, id);
+      }
+      resolvedIds.set(sortedId, contentId!);
+      continue;
+    }
+
+    const knownId = liveAlias === undefined ? undefined : contentIds.get(liveAlias);
+    const [positionId] = group.positionIds;
+    const isPositionFree =
+      positionId !== undefined && !knownIds.has(positionId) && !deletedIds.has(positionId);
+    const resolvedId =
+      [knownId, isPositionFree ? positionId : undefined].find(
+        (candidate) => candidate !== undefined && !takenIds.has(candidate),
+      ) ?? contentId!;
+    for (const alias of aliases) {
+      if (!isDeleted(alias)) contentIds.set(alias, resolvedId);
     }
     takenIds.add(resolvedId);
-    seen.set(sortedId, resolvedId);
-    return resolvedId;
-  });
+    resolvedIds.set(sortedId, resolvedId);
+  }
+  return keys.map(({ id, sortedId }) => id ?? resolvedIds.get(sortedId!)!);
 };
 
 /**
