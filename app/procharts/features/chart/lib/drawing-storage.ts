@@ -106,6 +106,16 @@ export const createDrawingContentId = (drawing: {
   return `${String(drawing.kind)}-${createdAt}-${hash.toString(36)}`;
 };
 
+const sortKeys = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(sortKeys);
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(
+    Object.entries(value)
+      .sort(([one], [other]) => (one < other ? -1 : 1))
+      .map(([key, entry]) => [key, sortKeys(entry)]),
+  );
+};
+
 /** What a tab knows about drawings stored without an id. `identifyStoredDrawings` adds to both. */
 export interface StoredDrawingIdentity {
   deletedIds: Set<string>;
@@ -116,42 +126,50 @@ export interface StoredDrawingIdentity {
 /**
  * The ids of stored drawings. One without an id gets the id every version has given it, from its
  * kind, date and position, so tabs of different versions agree on it. The position changes when
- * the list does, so the content id says which drawing it is: a known one keeps its id, and a
- * deleted one is found again and stays deleted. Versions before this dated a drawing without
- * `createdAt` by the clock; it gets its content id.
+ * the list does, so the content id says which drawing it is: a known one keeps its id, also when a
+ * new one is in its old position, and a deleted one is found again and stays deleted. Versions
+ * before this dated a drawing without `createdAt` by the clock; it gets its content id.
  */
 export const identifyStoredDrawings = (
   drawings: ReadonlyArray<{ id?: unknown; kind?: unknown; createdAt?: unknown }>,
   { deletedIds, contentIds }: StoredDrawingIdentity,
 ): string[] => {
-  const ownId = (drawing: { id?: unknown }) =>
-    typeof drawing.id === 'string' && drawing.id !== '' ? drawing.id : null;
-  const takenIds = new Set(drawings.map(ownId));
+  const entries = drawings.map((drawing) => {
+    if (typeof drawing.id === 'string' && drawing.id !== '') return { ownId: drawing.id };
+    const contentId = createDrawingContentId(drawing);
+    // The same whichever app has written the fields in which order. The content id as stored is
+    // the one that earlier versions have saved.
+    const sortedId = createDrawingContentId(sortKeys(drawing) as typeof drawing);
+    const knownId = contentIds.get(sortedId) ?? contentIds.get(contentId) ?? null;
+    return { ownId: null, contentId, sortedId, knownId };
+  });
+  const takenIds = new Set(entries.map(({ ownId }) => ownId));
+  const knownIds = new Set(entries.map(({ knownId }) => knownId));
   const seen = new Map<string, string>();
 
-  return drawings.map((drawing, index) => {
-    const id = ownId(drawing);
-    if (id !== null) return id;
+  return entries.map((entry, index) => {
+    if (entry.ownId !== null) return entry.ownId;
 
-    const contentId = createDrawingContentId(drawing);
-    const seenId = seen.get(contentId);
+    const { contentId, sortedId, knownId } = entry;
+    const seenId = seen.get(sortedId);
     if (seenId !== undefined) return seenId;
-    const positionId = Number.isFinite(drawing.createdAt)
-      ? `${String(drawing.kind)}-${String(drawing.createdAt)}-${index}`
-      : null;
-    const knownId = contentIds.get(contentId) ?? null;
-    const markedId = knownId ?? positionId;
+    const { kind, createdAt } = drawings[index]!;
+    const positionId = `${String(kind)}-${String(createdAt)}-${index}`;
+    const freeId = Number.isFinite(createdAt) && !knownIds.has(positionId) ? positionId : null;
+    const markedId = knownId ?? freeId;
+    const isMarked = markedId !== null && deletedIds.has(markedId);
     let resolvedId = contentId;
-    if (deletedIds.has(contentId) || (markedId !== null && deletedIds.has(markedId))) {
-      deletedIds.add(contentId);
+    if (isMarked || deletedIds.has(contentId) || deletedIds.has(sortedId)) {
+      deletedIds.add(contentId).add(sortedId);
+      if (isMarked) contentIds.set(contentId, markedId).set(sortedId, markedId);
     } else {
       resolvedId =
-        [knownId, positionId].find((candidate) => candidate !== null && !takenIds.has(candidate)) ??
+        [knownId, freeId].find((candidate) => candidate !== null && !takenIds.has(candidate)) ??
         contentId;
-      contentIds.set(contentId, resolvedId);
+      contentIds.set(contentId, resolvedId).set(sortedId, resolvedId);
     }
     takenIds.add(resolvedId);
-    seen.set(contentId, resolvedId);
+    seen.set(sortedId, resolvedId);
     return resolvedId;
   });
 };

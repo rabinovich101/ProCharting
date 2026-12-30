@@ -744,7 +744,12 @@ test.describe('drawing persistence across tabs', () => {
           (key) => JSON.parse(localStorage[key]),
           DELETED_DRAWING_IDS_STORAGE_KEY,
         ),
-      ).toEqual([marker, expect.stringMatching(/^trend-line-123-/)]);
+        // Its content too, as stored and with the fields sorted.
+      ).toEqual([
+        marker,
+        expect.stringMatching(/^trend-line-123-/),
+        expect.stringMatching(/^trend-line-123-/),
+      ]);
       expect(diagnostics).toEqual([]);
     });
   }
@@ -897,6 +902,71 @@ test.describe('drawing persistence across tabs', () => {
     });
   }
 
+  for (const delayed of [false, true]) {
+    test(`an edited drawing and a new one that an older app put in its place are both kept, with ${delayed ? 'delayed' : 'live'} storage events`, async ({
+      page,
+      context,
+    }) => {
+      const diagnostics: string[] = [];
+      const { write } = await openStorageWriter(context, {
+        [DRAWINGS_STORAGE_KEY]: [DATED_DRAWING],
+      });
+      await holdAutosave(page);
+      if (delayed) await blockStorageEvents(page);
+      await openChart(page, diagnostics);
+      await page.getByRole('button', { name: 'Object tree and data window' }).click();
+      await page.locator('.wb-tree-row.wb-tree-drawing').first().click();
+      await page.getByRole('button', { name: 'Lock drawing', exact: true }).click();
+      await expect(page.getByRole('button', { name: 'Unlock drawing', exact: true })).toBeVisible();
+
+      const anchors = DATED_DRAWING.anchors.map((anchor) => ({
+        ...anchor,
+        price: anchor.price + 8,
+      }));
+      await write({ [DRAWINGS_STORAGE_KEY]: [{ ...DATED_DRAWING, anchors }, DATED_DRAWING] });
+      if (!delayed) await expect(canvasOf(page)).toHaveAttribute('data-drawings-count', '2');
+      await flush(page);
+
+      const readPrices = () =>
+        page.evaluate(
+          (key) =>
+            JSON.parse(localStorage[key]).map(
+              (drawing: { locked: boolean; anchors: Array<{ price: number }> }) => [
+                drawing.locked,
+                ...drawing.anchors.map((anchor) => anchor.price),
+              ],
+            ),
+          DRAWINGS_STORAGE_KEY,
+        );
+      const expected = [
+        [false, ...anchors.map((anchor) => anchor.price)],
+        [true, ...DATED_DRAWING.anchors.map((anchor) => anchor.price)],
+      ];
+      expect(await readPrices()).toEqual(expected);
+      await page.reload();
+      await expect(canvasOf(page)).toHaveAttribute('data-drawings-count', '2');
+      expect(await readPrices()).toEqual(expected);
+      expect(diagnostics).toEqual([]);
+    });
+  }
+
+  test('a deleted drawing stays deleted when an app writes its fields in another order', async ({
+    page,
+    context,
+  }) => {
+    const diagnostics: string[] = [];
+    const { write } = await openStorageWriter(context, { [DRAWINGS_STORAGE_KEY]: [DATED_DRAWING] });
+    await openChart(page, diagnostics);
+    await deleteSeededDrawing(page);
+
+    const { anchors, ...fields } = DATED_DRAWING;
+    await write({ [DRAWINGS_STORAGE_KEY]: [OTHER_DRAWING, { anchors, ...fields }] });
+    await page.reload();
+    await expect(canvasOf(page)).toHaveAttribute('data-candle-count', '240');
+    await expect(canvasOf(page)).toHaveAttribute('data-drawings-count', '1');
+    expect(diagnostics).toEqual([]);
+  });
+
   test('a deletion marker that could not be saved while opening is saved later', async ({
     page,
     context,
@@ -929,7 +999,7 @@ test.describe('drawing persistence across tabs', () => {
           DELETED_DRAWING_IDS_STORAGE_KEY,
         ),
       )
-      .toBe(2);
+      .toBe(3);
 
     await write({ [DRAWINGS_STORAGE_KEY]: [OTHER_DRAWING, DATED_DRAWING] });
     await expect(canvasOf(page)).toHaveAttribute('data-drawings-count', '1');

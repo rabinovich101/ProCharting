@@ -114,3 +114,5 @@ drawings that need cleaning up too (deleted ones written back, no id, stored twi
 anchor times): the list is cleaned with the next edit. Run
 `drawing-persistence.spec.ts` and `test:drawing-storage`. To drive it by hand, put the other tab's
 value in place inside a patched `localStorage.setItem`, just before the chart's own write.
+For drawings without an id, store a second one with the same kind and `createdAt` ahead of the first,
+and the first with its fields in another order: neither may be lost, doubled or brought back.

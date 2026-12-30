@@ -182,7 +182,9 @@ because a baseline cannot tell an old client's resurrected record from a new add
 - Until that edit the array may hold an older format, a deleted drawing (the journal hides it), one
   without an id or one stored twice. A drawing without an id gets the id every version gives it, from
   kind, date and position; its content id finds it again when the position changes, and a deletion
-  journals both. Only drawings without an id are matched that way.
+  journals both. A known drawing keeps its id when a new one is in its old position. The content id
+  ignores the order of the fields; the one in the stored order counts too, as earlier versions saved
+  it. Only drawings without an id are matched that way.
 - A symbol and anchor times worked out for a drawing that lacks them go to
   `procharting.drawings.metadata.v1`, never to the array without an edit. The first saved answer
   counts in every tab. Times come only from the drawing's own symbol and hold while the anchor is at
