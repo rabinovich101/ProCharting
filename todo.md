@@ -25809,3 +25809,21 @@ fix the test setup only. Every market-data and console assertion stays, and noth
 - **The console check still works.** With only one of the two tables answered, the test fails with one 500, from the other.
 - **CI does not run this spec**, so main stayed green. The only web app spec in `ci.yml` is `pane-stale.spec.ts`.
 - **Noticed, not changed.** The spec loads the crypto logos of the watchlist from `assets.coincap.io`, over the real network.
+
+# Next.js, React and sharp patch releases (2026-12-30)
+
+## Ask
+Bring the web app's framework packages to their current patched releases and deploy.
+
+## Checklist
+- [x] `next` 15.4.5 to 15.5.31, `react` and `react-dom` 19.1.0 to 19.1.10, `sharp` 0.34.3 to 0.35.6 (Next.js brings it).
+- [x] Every suite of `npm test`, the type check, the observability tests and the production build.
+- [ ] Browser specs against the standalone build, CI, deploy, and the live version at `/api/health`.
+
+## Review
+- **Change.** `app/procharts/package.json` and its lockfile only. No app code changed.
+- **`next lint`** is deprecated from 15.5 on and gone in 16. The script still works here.
+
+## Open items
+- [ ] `@modelcontextprotocol/sdk` needs 1.32.0 or later, together with a body limit in `/api/mcp`.
+- [ ] Turn on Dependabot alerts, so that the next framework release of this kind is not missed.
