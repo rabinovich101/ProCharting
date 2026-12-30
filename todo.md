@@ -25814,4 +25814,7 @@ correct the sentences that say fork code cannot reach the runner, and plan the m
   15 min, market-data 311 s of 20 min. Hosted jobs run side by side; VM 104 ran them one after another.
 - **Monitors.** 20 scans from five hosted runners: all 200 in 2.3 to 5.1 s. VM 104 took 4.6 to 7.7 s; the limit is 12 s.
 - **VM 104 timers.** They stay. They use their own units, account and token, not the runner.
+- **Plan, option A, corrected after the Codex review of #868.** Deploy and refresh wait in one private queue (`queue: max`), and
+  a deploy picks the newest built commit when it starts. The refresh gets a private reporter, because `workflow_run` stays
+  inside one repository. A failed refresh was traced locally from the reporter to the collector's error entry.
 - **Still open to a fork** until the owner acts: both runners stay registered after the merge.

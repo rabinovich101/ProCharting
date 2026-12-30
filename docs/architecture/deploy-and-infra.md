@@ -67,8 +67,8 @@ deployment writes the production kubeconfig into the job, so both must stay GitH
 
 Secret `PROCHARTS_TELEMETRY_TOKEN` is in the environment of `report-observability.yml`'s `report`
 job. Before the job moved to `ubuntu-latest` it ran on VM 104, under the same account as CI jobs.
-The app accepts it as the ingestion bearer of `POST /api/telemetry` when it equals `OBSERVABILITY_INGEST_TOKEN` or, if that is unset, SHA-256 of `procharts-telemetry:`
-plus the trimmed admin password (observability.md); in the second form the secret is derived from
+The app accepts it as the ingestion bearer of `POST /api/telemetry` when it equals
+`OBSERVABILITY_INGEST_TOKEN` or, if that is unset, SHA-256 of `procharts-telemetry:` plus the trimmed admin password (observability.md); in the second form the secret is derived from
 the admin password. In `/api/telemetry` it admits events of the closed schema from the `ci` and
 `mcp-client` sources, rate-limited per minute. It is not a health-read token.
 

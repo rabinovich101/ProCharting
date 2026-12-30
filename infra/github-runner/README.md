@@ -21,7 +21,7 @@ The `runner` account is the SSH administration account. The Actions service runs
 
 The CI image requires Docker Engine, Buildx, and Docker Compose v2. On the Ubuntu 24.04 guest these come from matching Ubuntu packages; Compose is `docker-compose-v2`. Verify both `docker buildx version` and `docker compose version` as `gha` after provisioning or upgrading the guest. The market-data socket-contract test exercises Compose and fails before starting containers if the plugin is absent.
 
-The repository runner is registered with the single custom label `procharts-ci`. GitHub executes one job at a time on a runner, so parallel CI jobs queue on this VM. Add another isolated runner VM with the same label if build latency later matters more than capacity.
+The repository runner is registered with the single custom label `procharts-ci`. GitHub executes one job at a time on a runner. Do not register another runner on this repository while it is public.
 
 ## Workflow routing
 
