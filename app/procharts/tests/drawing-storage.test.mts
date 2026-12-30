@@ -805,6 +805,41 @@ test('a copy whose id another drawing has taken is not taken for the deleted cop
   }
 });
 
+test('a drawing known in several field orders stays one when another drawing takes its id', () => {
+  const { anchors, createdAt, kind } = storedLine;
+  const first = { anchors, createdAt, kind };
+  const second = { kind, createdAt, anchors };
+  const third = { createdAt, anchors, kind };
+  const owner = { ...second, id: 'trend-line-123-0', anchors: [{ logicalIndex: 1, price: 9 }] };
+  for (const list of [
+    [first, second, owner],
+    [second, first, owner],
+    [owner, third, second, first],
+    // The other orders come back in a later list.
+    [second, owner],
+    [third, owner],
+  ]) {
+    const identity = createIdentity();
+    for (const drawing of [second, first, third]) identifyStoredDrawings([drawing], identity);
+    const [movedId] = identifyStoredDrawings(list, identity).filter((id) => id !== owner.id);
+    for (const copies of [list, [first, second, third, owner], [third, first, owner]]) {
+      assert.deepEqual(
+        [...new Set(identifyStoredDrawings(copies, identity))].sort(),
+        [movedId, owner.id].sort(),
+      );
+    }
+
+    // Deleting it leaves no order of it that could bring it back, and leaves the owner.
+    const deleteId = (id: string) => ({
+      deletedIds: markDeletedContent(new Set([id]), new Set(), identity.contentIds),
+      contentIds: new Map(identity.contentIds),
+    });
+    const all = [first, second, third, owner];
+    assert.deepEqual(readShown(all, deleteId(movedId!)), [owner]);
+    assert.deepEqual(readShown(all, deleteId(owner.id)), [first, second, third]);
+  }
+});
+
 test('deleting a drawing marks its content, and an undo takes the mark away', () => {
   const contentIds = new Map([['content', 'trend-line-123-0']]);
   const deleted = markDeletedContent(new Set(['trend-line-123-0']), new Set(), contentIds);

@@ -157,6 +157,7 @@ export const identifyStoredDrawings = (
 
   const isDeleted = (contentId: string) =>
     deletedIds.has(contentId) || deletedIds.has(contentIds.get(contentId) ?? contentId);
+  const explicitIds = new Set(takenIds);
   // Known for another drawing: a marker for such an id is not about a new one in that position.
   const ownedIds = new Set([...takenIds, ...contentIds.values()]);
   const knownIds = new Set(
@@ -196,36 +197,35 @@ export const identifyStoredDrawings = (
       continue;
     }
 
-    // The id a copy is known by, or its own content id if another drawing has that id now.
-    const getLiveId = (contentId: string) => {
+    // Another drawing has the id of a copy now. The copy gets its content id, and every content id
+    // it is known by goes along, so that it stays one drawing. An id that is the content id of a
+    // copy here is nobody else's.
+    for (const contentId of liveContentIds) {
       const id = contentIds.get(contentId)!;
-      return takenIds.has(id) ? contentId : id;
-    };
+      if (!takenIds.has(id) || aliases.includes(id)) continue;
+      for (const alias of explicitIds.has(id) ? [...contentIds.keys()] : aliases) {
+        if (contentIds.get(alias) === id && !deletedIds.has(alias))
+          contentIds.set(alias, contentId);
+      }
+    }
     const [positionId] = group.positionIds;
     const isPositionFree =
       positionId !== undefined && !knownIds.has(positionId) && !deletedIds.has(positionId);
     const groupId =
       liveContentIds[0] !== undefined
-        ? getLiveId(liveContentIds[0])
+        ? contentIds.get(liveContentIds[0])!
         : ([contentIds.get(sortedId), isPositionFree ? positionId : undefined].find(
             (candidate) => candidate !== undefined && !takenIds.has(candidate),
           ) ?? firstContentId!);
-    if (!group.contentIds.has(sortedId) && !isDeleted(sortedId)) {
-      // It stands for one of the copies and moves with it, unless that one is not in this list.
-      const id = contentIds.get(sortedId);
-      const copy = liveContentIds.find((contentId) => contentIds.get(contentId) === id);
-      if (id === undefined) contentIds.set(sortedId, groupId);
-      else if (copy !== undefined) contentIds.set(sortedId, getLiveId(copy));
-    }
     const ids = [...group.contentIds].map((contentId) => {
       if (isDeleted(contentId)) {
         deletedIds.add(contentId);
         return contentId;
       }
-      const id = liveContentIds.includes(contentId) ? getLiveId(contentId) : groupId;
-      contentIds.set(contentId, id);
-      return id;
+      if (!liveContentIds.includes(contentId)) contentIds.set(contentId, groupId);
+      return contentIds.get(contentId)!;
     });
+    if (!contentIds.has(sortedId) && !isDeleted(sortedId)) contentIds.set(sortedId, groupId);
     [...group.contentIds].forEach((contentId, index) => resolvedIds.set(contentId, ids[index]!));
     ids.forEach((id) => takenIds.add(id));
   }

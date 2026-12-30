@@ -1126,6 +1126,50 @@ test.describe('drawing persistence across tabs', () => {
     expect(diagnostics).toEqual([]);
   });
 
+  for (const isReadInParts of [false, true]) {
+    test(`a drawing known in two field orders stays one when another drawing takes its id${isReadInParts ? ', the orders read one after the other' : ''}`, async ({
+      page,
+      context,
+    }) => {
+      const diagnostics: string[] = [];
+      const owner = { ...NEW_DRAWING, id: POSITION_ID };
+      const both = { [DRAWINGS_STORAGE_KEY]: [SORTED_DRAWING, DATED_DRAWING, owner] };
+      const { writer, write } = await openStorageWriter(context, {
+        [DRAWINGS_STORAGE_KEY]: [DATED_DRAWING],
+      });
+      await openChart(page, diagnostics);
+      await expect
+        .poll(() => writer.evaluate((key) => localStorage[key], DRAWING_METADATA_STORAGE_KEY))
+        .toContain(createDrawingContentId(SORTED_DRAWING));
+
+      const reopen = async (count: string) => {
+        await flush(page);
+        await page.reload();
+        await expect(canvasOf(page)).toHaveAttribute('data-candle-count', '240');
+        await expect(canvasOf(page)).toHaveAttribute('data-drawings-count', count);
+      };
+      if (isReadInParts) {
+        await write({ [DRAWINGS_STORAGE_KEY]: [SORTED_DRAWING, owner] });
+        await expect(canvasOf(page)).toHaveAttribute('data-drawings-count', '2');
+        await reopen('2');
+      }
+      await write(both);
+      await reopen('2');
+
+      // Deleting it deletes both orders of it.
+      await page.getByRole('button', { name: 'Object tree and data window' }).click();
+      await page.locator('.wb-tree-row.wb-tree-drawing').first().click();
+      await page.getByRole('button', { name: 'Delete drawing', exact: true }).click();
+      await expect(canvasOf(page)).toHaveAttribute('data-drawings-count', '1');
+      await flush(page);
+      expect(await readPersistedDrawingIds(page)).toEqual([POSITION_ID]);
+      await write(both);
+      await reopen('1');
+      await expectDrawingsLeft(page, [owner]);
+      expect(diagnostics).toEqual([]);
+    });
+  }
+
   test('a deletion marker that could not be saved while opening is saved later', async ({
     page,
     context,
