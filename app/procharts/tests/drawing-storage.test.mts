@@ -16,18 +16,187 @@ test('an unchanged older tab cannot restore a deleted drawing', () => {
   assert.deepEqual(mergeDrawingSnapshots([line], [line], []), []);
 });
 
+const reconcileIds = (
+  [baseline, local, stored]: string[][],
+  { restored = [], deleted = [] }: { restored?: string[]; deleted?: string[] } = {},
+  describe: (id: string) => object = () => ({}),
+) => {
+  const list = (ids: string[]) => ids.map((id) => ({ id, ...describe(id) }));
+  return reconcileDrawingStorage(
+    list(baseline!),
+    list(local!),
+    list(stored!),
+    new Set(deleted),
+    new Set(restored),
+  ).drawings.map((drawing) => drawing.id);
+};
+
 test('adding or deleting a drawing keeps the order another tab saved for the others', () => {
-  const [a, b, c, added] = ['a', 'b', 'c', 'added'].map((id) => ({ id }));
-  const ids = (...lists: Parameters<typeof mergeDrawingSnapshots<{ id: string }>>) =>
-    mergeDrawingSnapshots(...lists).map((drawing) => drawing.id);
-  assert.deepEqual(ids([a!, b!], [a!, b!, added!], [b!, a!]), ['b', 'a', 'added']);
-  assert.deepEqual(ids([a!, b!, c!], [a!, b!], [c!, b!, a!]), ['b', 'a']);
-  // An undo puts a drawing back under the one it was under.
-  assert.deepEqual(ids([a!, b!, c!], [a!, added!, b!, c!], [c!, b!, a!]), ['c', 'added', 'b', 'a']);
-  // This tab's own reordering still wins, also together with an addition.
-  assert.deepEqual(ids([a!, b!, c!], [c!, a!, b!], [b!, a!, c!]), ['c', 'a', 'b']);
-  assert.deepEqual(ids([a!, b!], [b!, a!, added!], [a!, b!, c!]), ['b', 'a', 'added', 'c']);
-  assert.deepEqual(ids([a!, b!], [a!, b!, added!], [a!, b!, c!]), ['a', 'b', 'added', 'c']);
+  assert.deepEqual(
+    reconcileIds([
+      ['a', 'b'],
+      ['a', 'b', 'new'],
+      ['b', 'a'],
+    ]),
+    ['b', 'a', 'new'],
+  );
+  assert.deepEqual(
+    reconcileIds([
+      ['a', 'b', 'c'],
+      ['a', 'b'],
+      ['c', 'b', 'a'],
+    ]),
+    ['b', 'a'],
+  );
+  assert.deepEqual(
+    reconcileIds([
+      ['a', 'b'],
+      ['a', 'b', 'x', 'y'],
+      ['b', 'a', 'other'],
+    ]),
+    ['b', 'a', 'x', 'y', 'other'],
+  );
+});
+
+test('a drawing put behind the others stays there, a clone stays on its source', () => {
+  assert.deepEqual(
+    reconcileIds([
+      ['a', 'b'],
+      ['x', 'a', 'b'],
+      ['b', 'a'],
+    ]),
+    ['x', 'b', 'a'],
+  );
+  assert.deepEqual(
+    reconcileIds([
+      ['a', 'b'],
+      ['a', 'x', 'b'],
+      ['b', 'a'],
+    ]),
+    ['b', 'a', 'x'],
+  );
+  assert.deepEqual(
+    reconcileIds([
+      ['a', 'b'],
+      ['x', 'y', 'a', 'b'],
+      ['b', 'a'],
+    ]),
+    ['x', 'y', 'b', 'a'],
+  );
+});
+
+test('only the drawing this tab moved leaves the saved order', () => {
+  assert.deepEqual(
+    reconcileIds([
+      ['a', 'b'],
+      ['b', 'a'],
+      ['a', 'b'],
+    ]),
+    ['b', 'a'],
+  );
+  assert.deepEqual(
+    reconcileIds([
+      ['a', 'b', 'c'],
+      ['c', 'a', 'b'],
+      ['b', 'a', 'c'],
+    ]),
+    ['c', 'b', 'a'],
+  );
+  assert.deepEqual(
+    reconcileIds([
+      ['a', 'b', 'c'],
+      ['b', 'c', 'a'],
+      ['c', 'b', 'a'],
+    ]),
+    ['c', 'b', 'a'],
+  );
+  assert.deepEqual(
+    reconcileIds([
+      ['a', 'b'],
+      ['b', 'a', 'new'],
+      ['a', 'b', 'other'],
+    ]),
+    ['b', 'a', 'new', 'other'],
+  );
+});
+
+test('undoing a deletion keeps the order this tab had given, undoing the move takes it back', () => {
+  // a brought to the front, deleted, and the deletion undone before anything was saved.
+  const saved = ['a', 'b'];
+  assert.deepEqual(reconcileIds([saved, ['b', 'a'], saved], { restored: ['a'] }), ['b', 'a']);
+  assert.deepEqual(reconcileIds([saved, ['a', 'b'], saved], { restored: ['a'] }), ['a', 'b']);
+  // The same with the deletion saved in between.
+  const marked = { restored: ['a'], deleted: ['a'] };
+  assert.deepEqual(reconcileIds([['b'], ['b', 'a'], ['b']], marked), ['b', 'a']);
+  assert.deepEqual(reconcileIds([['b'], ['a', 'b'], ['b']], marked), ['a', 'b']);
+});
+
+test('a change in one stack leaves the order of the others alone', () => {
+  const stacks = {
+    symbol: (id: string) => ({ paneIndex: 0, symbol: 'uv'.includes(id) ? 'ETHUSDT' : 'BTCUSDT' }),
+    pane: (id: string) => ({ paneIndex: 'uv'.includes(id) ? 1 : 0, symbol: 'BTCUSDT' }),
+    indicator: (id: string) => ({
+      paneIndex: 0,
+      symbol: 'BTCUSDT',
+      indicatorId: 'uv'.includes(id) ? 'rsi-1' : 'rsi-2',
+    }),
+  };
+  for (const describe of Object.values(stacks)) {
+    const only = (ids: string[], stack: string) => ids.filter((id) => stack.includes(id)).join('');
+    // a moved to the front here, u and v swapped in the other tab.
+    const moved = reconcileIds(
+      [
+        ['a', 'b', 'u', 'v'],
+        ['b', 'u', 'v', 'a'],
+        ['a', 'b', 'v', 'u'],
+      ],
+      {},
+      describe,
+    );
+    assert.deepEqual([only(moved, 'ab'), only(moved, 'uv')], ['ba', 'vu']);
+    // Two of them moved: as many as stayed.
+    const both = reconcileIds(
+      [
+        ['a', 'b', 'u', 'v'],
+        ['u', 'v', 'a', 'b'],
+        ['a', 'b', 'v', 'u'],
+      ],
+      {},
+      describe,
+    );
+    assert.deepEqual([only(both, 'ab'), only(both, 'uv')], ['ab', 'vu']);
+    // a cloned as x here, u sent to the back in the other tab.
+    const cloned = reconcileIds(
+      [
+        ['v', 'a', 'u', 'b'],
+        ['v', 'a', 'x', 'u', 'b'],
+        ['u', 'v', 'a', 'b'],
+      ],
+      {},
+      describe,
+    );
+    assert.deepEqual([only(cloned, 'axb'), only(cloned, 'uv')], ['axb', 'uv']);
+  }
+});
+
+test('a drawing that shows on every symbol is ordered against all of them', () => {
+  const describe = (id: string) => ({
+    paneIndex: 0,
+    symbol: id === 'eth' ? 'ETHUSDT' : 'BTCUSDT',
+    syncGlobally: id === 'global',
+  });
+  assert.deepEqual(
+    reconcileIds(
+      [
+        ['global', 'eth', 'btc'],
+        ['eth', 'btc', 'global'],
+        ['global', 'btc', 'eth'],
+      ],
+      {},
+      describe,
+    ),
+    ['btc', 'eth', 'global'],
+  );
 });
 
 test('adding an image in a stale tab preserves a saved deletion and unrelated additions', () => {

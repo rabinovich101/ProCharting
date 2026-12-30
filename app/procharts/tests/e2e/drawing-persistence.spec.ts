@@ -515,6 +515,48 @@ test.describe('drawing persistence across tabs', () => {
     expect(diagnostics).toEqual([]);
   });
 
+  test('undoing the deletion of a drawing brought to the front puts it back in front', async ({
+    page,
+  }) => {
+    const diagnostics: string[] = [];
+    // Without the save 250 ms after an edit, `pagehide` saves all of it at once.
+    await page.addInitScript(() => {
+      const originalSetTimeout = window.setTimeout.bind(window);
+      window.setTimeout = ((handler: TimerHandler, delay?: number, ...args: unknown[]) =>
+        delay === 250 ? 0 : originalSetTimeout(handler, delay, ...args)) as typeof setTimeout;
+    });
+    await openChart(page, diagnostics);
+    const canvas = page.locator('canvas.chart-canvas').first();
+    await createTrendline(page);
+    await expect(canvas).toHaveAttribute('data-drawings-count', '2');
+    await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+    const [seededId, newId] = await readPersistedDrawingIds(page);
+
+    await page.getByRole('button', { name: 'Object tree and data window' }).click();
+    await page.locator('.wb-tree-row.wb-tree-drawing').first().click();
+    await page.getByRole('button', { name: 'More drawing actions' }).click();
+    await page.getByRole('menuitem', { name: 'Visual order', exact: true }).hover();
+    await page
+      .getByRole('menu', { name: 'Visual order', exact: true })
+      .getByRole('menuitem', { name: 'Bring to front', exact: true })
+      .click();
+    await page.getByRole('button', { name: 'Delete drawing', exact: true }).click();
+    await expect(canvas).toHaveAttribute('data-drawings-count', '1');
+    const undo = page
+      .getByRole('group', { name: 'Chart history' })
+      .getByRole('button', { name: /^Undo/ });
+    await undo.click();
+    await expect(canvas).toHaveAttribute('data-drawings-count', '2');
+    await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+    expect(await readPersistedDrawingIds(page)).toEqual([newId, seededId]);
+
+    // Undoing the move as well takes the order back.
+    await undo.click();
+    await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+    expect(await readPersistedDrawingIds(page)).toEqual([seededId, newId]);
+    expect(diagnostics).toEqual([]);
+  });
+
   for (const delayStorageEvents of [false, true]) {
     test(`a new drawing keeps the stacking order another tab saved, with ${delayStorageEvents ? 'delayed' : 'live'} storage events`, async ({
       page,
