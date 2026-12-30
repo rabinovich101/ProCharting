@@ -253,7 +253,10 @@ sign-out. Sign-out leaves drawings alone.
   theme the layout has just replaced.
 - Restoring keeps the saved indicator ids (`features/chart/lib/indicator-drawing-scope.ts`), because
   drawings on an indicator pane name their indicator by id. They also carry `indicatorScope`, the
-  account and layout they belong to; a copied layout stores its original's scope and shares them.
+  account and layout they belong to; a copied layout stores its original's scope and shares them,
+  one made with **Create new layout** gets its own. Removing an indicator deletes them only when no
+  other layout would open with that pane (`doesLayoutOwnDrawing`), and only once `ready` says the
+  account's layouts are known. If the page closes before that, they stay stored but hidden.
 - Failures show **Retry sync**; going online also retries. `CHART_LAYOUT_SCHEMA_VERSION` is a
   diagnostic marker, not a gate: readers tolerate every optional field. Pane-stack fields are in
   [chart-controls.md](chart-controls.md#pane-stack-controls).

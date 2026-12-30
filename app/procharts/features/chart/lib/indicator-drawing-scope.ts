@@ -10,6 +10,7 @@ interface ScopedLayout {
 }
 
 interface IndicatorDrawing {
+  paneIndex: number;
   indicatorId?: string;
   indicatorScope?: string;
 }
@@ -18,6 +19,17 @@ interface IdentifiedIndicator {
   id: string;
   definitionId: string;
 }
+
+interface PaneAssignment {
+  /** Absent: the indicator is on every pane that is not excluded. */
+  paneIndex?: number;
+  excludedPaneIndexes?: number[];
+}
+
+export const isIndicatorAssignedToPane = (indicator: PaneAssignment, paneIndex: number) =>
+  typeof indicator.paneIndex === 'number'
+    ? indicator.paneIndex === paneIndex
+    : !indicator.excludedPaneIndexes?.includes(paneIndex);
 
 /** Layout ids repeat between accounts (every account starts with the same default one). */
 export const getDefaultIndicatorScope = (layoutId: string, userId: string | null) =>
@@ -30,7 +42,10 @@ export const getIndicatorScope = (layout: ScopedLayout, userId: string | null) =
  * False for a drawing saved on an indicator pane before scopes existed: its indicator got a new id
  * on every load, so nothing says which pane it was drawn on.
  */
-export const isDrawingInIndicatorScope = (drawing: IndicatorDrawing, scope: string | null) =>
+export const isDrawingInIndicatorScope = (
+  drawing: Omit<IndicatorDrawing, 'paneIndex'>,
+  scope: string | null,
+) =>
   !drawing.indicatorId ||
   (drawing.indicatorScope !== undefined && drawing.indicatorScope === scope);
 
@@ -57,3 +72,28 @@ export const resolveIndicatorIds = <Indicator extends IdentifiedIndicator>(
     return { ...indicator, id };
   });
 };
+
+/** Whether a chart with these indicators still has the pane an indicator drawing is on. */
+export const hasDrawingPane = (
+  indicators: ReadonlyArray<{ id: string } & PaneAssignment>,
+  drawing: IndicatorDrawing,
+) =>
+  !drawing.indicatorId ||
+  indicators.some(
+    (indicator) =>
+      indicator.id === drawing.indicatorId &&
+      isIndicatorAssignedToPane(indicator, drawing.paneIndex),
+  );
+
+/**
+ * Whether opening this saved layout would show the drawing's pane. Compares the ids the layout
+ * would open with, not the stored ones: see `resolveIndicatorIds`. The number of panes in its
+ * grid does not count, because the user can bring a pane back.
+ */
+export const doesLayoutOwnDrawing = (
+  layout: ScopedLayout & { indicators: ReadonlyArray<IdentifiedIndicator & PaneAssignment> },
+  drawing: IndicatorDrawing,
+  userId: string | null,
+) =>
+  isDrawingInIndicatorScope(drawing, getIndicatorScope(layout, userId)) &&
+  hasDrawingPane(resolveIndicatorIds(layout.indicators, layout.id), drawing);

@@ -103,8 +103,11 @@ below come from its recordings (AVGO 1D, 2026-09-23) and the defaults its site s
 `drawing-indicator-pane`: a drawing on an RSI or MACD pane comes back on the same pane after a
 reload. It is stored with the indicator's id (`indicatorId`) and the layout it belongs to
 (`indicatorScope`), so two RSI panes keep their own drawings and another layout with the same
-indicator id shows none of them. A copy of a layout shares them, as it shares the price pane's;
-removing the indicator deletes them only when no copy still has it. A drawing stored without
+indicator id shows none of them. `Make a copy` shares them, as it shares the price pane's;
+`Create new layout` from a saved layout starts without them. Removing the indicator deletes them
+only when no copy still has that pane, and not before the account's layouts have been read: until
+then they are hidden but stay in `procharting.drawings`. Counts and `Remove N drawings` cover only
+the panes on the chart. A drawing stored without
 `indicatorScope` (made before 2026-12-30) is kept but shows on no pane. Run
 `chart-layout-account-sync.spec.ts -g "RSI"` and `test:chart-layout-persistence`. Read each
 `canvas.chart-indicator-canvas`'s `data-drawings-count`: the price canvas counts the drawings of all

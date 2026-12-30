@@ -1005,3 +1005,120 @@ test('restoring a newer copy of the layout keeps a drawing in progress on its RS
   await clickPlot(page, rsiCanvases(page).first(), 0.6, 0.7);
   await expect(rsiCanvases(page).first()).toHaveAttribute('data-drawings-count', '1');
 });
+
+const manageLayouts = async (page: Page, item: RegExp) => {
+  await page.getByRole('button', { name: 'Manage layouts', exact: true }).click();
+  await page.getByRole('menuitem', { name: item }).click();
+};
+
+test('removing all drawings from a copy without the RSI keeps the ones on the original', async ({
+  page,
+}) => {
+  const price = await openRsiLayouts(page, [
+    createRsiLayout('layout-default', 'Original', ['rsi-a']),
+  ]);
+  await drawTrendlineOn(page, rsiCanvases(page).first());
+  await manageLayouts(page, /^Make a copy/);
+  await expect(page.getByRole('button', { name: 'Remove Original copy' })).toBeVisible();
+  await removeRsi(page);
+  await expect(price).toHaveAttribute('data-drawings-count', '0');
+
+  await drawTrendlineOn(page, price);
+  await page.keyboard.press('Escape');
+  await price.click({ button: 'right', position: { x: 300, y: 60 } });
+  await page.getByRole('menuitem', { name: 'Remove 1 drawing' }).click();
+  await expect(price).toHaveAttribute('data-drawings-count', '0');
+  await openLayout(page, 'Original');
+  await expect(rsiCanvases(page).first()).toHaveAttribute('data-drawings-count', '1');
+});
+
+test('a copy of a layout whose RSI ids were repaired protects the drawings of the original', async ({
+  page,
+}) => {
+  await openRsiLayouts(page, [
+    createRsiLayout('layout-default', 'Original', ['rsi-same', 'rsi-same']),
+  ]);
+  await expect(rsiCanvases(page)).toHaveCount(2);
+  await drawTrendlineOn(page, rsiCanvases(page).nth(1));
+  await manageLayouts(page, /^Make a copy/);
+  await expect(page.getByRole('button', { name: 'Remove Original copy' })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  for (const left of [1, 0]) {
+    const removeButton = page
+      .getByRole('button', { name: /^Remove Relative Strength Index/ })
+      .last();
+    await page.locator('.indicator-legend-row').filter({ has: removeButton }).last().hover();
+    await removeButton.click();
+    await expect(rsiCanvases(page)).toHaveCount(left);
+  }
+  await openLayout(page, 'Original');
+  await expect(rsiCanvases(page).nth(0)).toHaveAttribute('data-drawings-count', '0');
+  await expect(rsiCanvases(page).nth(1)).toHaveAttribute('data-drawings-count', '1');
+});
+
+test('a new layout made from the chart starts without the RSI drawings', async ({ page }) => {
+  await openRsiLayouts(page, [createRsiLayout('layout-default', 'Original', ['rsi-a'])]);
+  await drawTrendlineOn(page, rsiCanvases(page).first());
+  await manageLayouts(page, /^Create new layout/);
+  const dialog = page.getByRole('dialog', { name: 'Save chart layout' });
+  await dialog.getByRole('textbox').fill('Separate');
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(rsiCanvases(page).first()).toHaveAttribute('data-drawings-count', '0');
+
+  await removeRsi(page);
+  await openLayout(page, 'Original');
+  await expect(rsiCanvases(page).first()).toHaveAttribute('data-drawings-count', '1');
+});
+
+for (const failRead of [false, true]) {
+  test(`an RSI removed ${failRead ? 'after a failed account read' : 'before the account read'} keeps its drawings until the copies are known`, async ({
+    page,
+  }) => {
+    const original = createRsiLayout('layout-default', 'Original', ['rsi-a']);
+    const readGates = new Map<string, Promise<void>>();
+    const options = {
+      layouts: new Map([[ACCOUNT_A.id, [original]]]),
+      readGates,
+      failRead: false,
+    };
+    await installMocks(page, options);
+    await page.goto('/');
+    await expect(rsiCanvases(page)).toHaveCount(1);
+    await waitForAccountRead(page);
+    await drawTrendlineOn(page, rsiCanvases(page).first());
+    await expect.poll(async () => (await readDrawings(page)).length).toBe(1);
+
+    if (!failRead) {
+      // Another device has made a copy that this browser has not read yet.
+      const copy = createRsiLayout('layout-copy', 'Remote copy', ['rsi-a'], false);
+      Object.assign(copy.snapshot, { indicatorScope: `${ACCOUNT_A.id}:layout-default` });
+      options.layouts.get(ACCOUNT_A.id)!.push(copy);
+    }
+    const read = createRequestGate();
+    readGates.set(ACCOUNT_A.id, read.waiting);
+    options.failRead = failRead;
+    await page.reload();
+    await expect(rsiCanvases(page).first()).toHaveAttribute('data-drawings-count', '1');
+    if (failRead) read.release();
+    await removeRsi(page);
+    await expect(page.locator('canvas.chart-canvas').first()).toHaveAttribute(
+      'data-drawings-count',
+      '0',
+    );
+    await page.waitForTimeout(300);
+    expect(await readDrawings(page)).toHaveLength(1);
+
+    if (failRead) {
+      // The retry shows that no other layout has the RSI, so its drawing goes with it.
+      options.failRead = false;
+      await manageLayouts(page, /^Retry sync/);
+      await expect.poll(async () => (await readDrawings(page)).length).toBe(0);
+    } else {
+      read.release();
+      await openLayout(page, 'Remote copy');
+      await expect(rsiCanvases(page).first()).toHaveAttribute('data-drawings-count', '1');
+    }
+  });
+}

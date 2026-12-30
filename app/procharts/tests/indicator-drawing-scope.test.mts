@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  doesLayoutOwnDrawing,
   getDefaultIndicatorScope,
   getIndicatorScope,
+  hasDrawingPane,
   isDrawingInIndicatorScope,
   resolveIndicatorIds,
 } from '../features/chart/lib/indicator-drawing-scope.ts';
@@ -50,4 +52,43 @@ test('an indicator-pane drawing without a scope belongs to no layout', () => {
   );
   assert.equal(isDrawingInIndicatorScope({ indicatorId: 'rsi-1' }, 'a'), false);
   assert.equal(isDrawingInIndicatorScope({ indicatorId: 'rsi-1' }, null), false);
+});
+
+test('a drawing keeps its pane only while its indicator is assigned to that pane', () => {
+  const drawing = { paneIndex: 1, indicatorId: 'rsi-1' };
+  assert.equal(hasDrawingPane([], { paneIndex: 1 }), true);
+  assert.equal(hasDrawingPane([], drawing), false);
+  assert.equal(hasDrawingPane([rsi('rsi-1')], drawing), true);
+  assert.equal(hasDrawingPane([rsi('rsi-2')], drawing), false);
+  assert.equal(hasDrawingPane([{ ...rsi('rsi-1'), paneIndex: 1 }], drawing), true);
+  assert.equal(hasDrawingPane([{ ...rsi('rsi-1'), paneIndex: 0 }], drawing), false);
+  assert.equal(hasDrawingPane([{ ...rsi('rsi-1'), excludedPaneIndexes: [0] }], drawing), true);
+  assert.equal(hasDrawingPane([{ ...rsi('rsi-1'), excludedPaneIndexes: [1] }], drawing), false);
+});
+
+test('a layout owns a drawing under the ids it opens with, not the stored ones', () => {
+  const original = { id: 'original', indicators: [rsi('same'), rsi('same')] };
+  const scope = getIndicatorScope(original, 'account-a');
+  const [, second] = resolveIndicatorIds(original.indicators, original.id);
+  const drawing = { paneIndex: 0, indicatorId: second!.id, indicatorScope: scope };
+  assert.equal(doesLayoutOwnDrawing(original, drawing, 'account-a'), true);
+  assert.equal(doesLayoutOwnDrawing(original, drawing, 'account-b'), false);
+  assert.equal(
+    doesLayoutOwnDrawing(original, { ...drawing, indicatorId: 'same' }, 'account-a'),
+    false,
+  );
+  const copy = { id: 'copy', indicatorScope: scope, indicators: [second!] };
+  assert.equal(doesLayoutOwnDrawing(copy, drawing, 'account-a'), true);
+  assert.equal(
+    doesLayoutOwnDrawing(
+      { ...copy, indicators: [{ ...second!, excludedPaneIndexes: [0] }] },
+      drawing,
+      'account-a',
+    ),
+    false,
+  );
+  assert.equal(
+    doesLayoutOwnDrawing({ id: 'copy', indicators: [second!] }, drawing, 'account-a'),
+    false,
+  );
 });

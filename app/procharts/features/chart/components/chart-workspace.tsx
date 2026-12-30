@@ -506,9 +506,12 @@ import {
   drawSteppedOrMarkerLine,
 } from '@/features/chart/lib/painters/series';
 import {
+  doesLayoutOwnDrawing,
   getDefaultIndicatorScope,
   getIndicatorScope,
+  hasDrawingPane,
   isDrawingInIndicatorScope,
+  isIndicatorAssignedToPane,
   resolveIndicatorIds,
 } from '@/features/chart/lib/indicator-drawing-scope';
 import { paintDrawingsOnSurface } from '@/features/chart/lib/painters/drawings';
@@ -2979,10 +2982,6 @@ const cloneActiveIndicators = (indicators: readonly ActiveIndicator[]) =>
   }));
 const createDefaultActiveIndicators = () => cloneActiveIndicators(DEFAULT_ACTIVE_INDICATORS);
 const createGuestActiveIndicators = () => cloneActiveIndicators([DEFAULT_VOLUME_INDICATOR]);
-const isIndicatorAssignedToPane = (indicator: ActiveIndicator, paneIndex: number) =>
-  typeof indicator.paneIndex === 'number'
-    ? indicator.paneIndex === paneIndex
-    : !indicator.excludedPaneIndexes?.includes(paneIndex);
 const getOscillatorIndicatorIds = (
   indicators: readonly ActiveIndicator[],
   paneIndex: number,
@@ -3417,6 +3416,8 @@ function ChartWorkspaceContent() {
   const activeIndicatorsRef = useRef<ActiveIndicator[]>([]);
   /** The scope of the layout on the chart, for the drawings on its indicator panes. */
   const indicatorScopeRef = useRef<string | null>(null);
+  /** Drawings of removed indicator panes, with their account, until its layouts are known. */
+  const unresolvedPaneDrawingsRef = useRef(new Map<string, string>());
   const selectedDrawingIdRef = useRef<string | null>(null);
   const pendingDrawingRef = useRef<PendingDrawing | null>(null);
   const drawingTextEditorRef = useRef<DrawingTextEditorState | null>(null);
@@ -8282,34 +8283,69 @@ function ChartWorkspaceContent() {
     }
   };
 
-  /**
-   * Removing an indicator removes its pane, and, like TradingView, every drawing that lived on
-   * that pane goes with it, unless a copy of this layout still has the indicator.
-   */
-  const removeIndicatorDrawings = (indicatorIds: ReadonlySet<string>, paneIndex?: number) => {
-    const scope = indicatorScopeRef.current;
-    const sharedIds = new Set(
-      savedChartLayouts
-        .filter(
-          (layout) =>
-            layout.id !== activeSavedLayoutId &&
-            getIndicatorScope(layout, authUser?.id ?? null) === scope,
-        )
-        .flatMap((layout) => layout.indicators.map((indicator) => indicator.id)),
-    );
-    const nextDrawings = drawingsRef.current.filter(
-      (drawing) =>
-        !drawing.indicatorId ||
-        !indicatorIds.has(drawing.indicatorId) ||
-        sharedIds.has(drawing.indicatorId) ||
-        !isDrawingInIndicatorScope(drawing, scope) ||
-        (paneIndex !== undefined && drawing.paneIndex !== paneIndex),
-    );
+  const deleteDrawingsById = (drawingIds: ReadonlySet<string>) => {
+    const nextDrawings = drawingsRef.current.filter((drawing) => !drawingIds.has(drawing.id));
     if (nextDrawings.length === drawingsRef.current.length) return;
     drawingsRef.current = nextDrawings;
     setDrawings(nextDrawings);
     persistDrawingsToStorage(nextDrawings);
   };
+  /**
+   * Removing an indicator removes its pane, and, like TradingView, every drawing that lived on
+   * that pane goes with it, unless a copy of this layout still has the pane. Until the account's
+   * layouts have been read a copy may exist that this browser does not know, so the drawings are
+   * only hidden and the effect below settles them.
+   */
+  const removeIndicatorDrawings = (indicatorIds: ReadonlySet<string>, paneIndex?: number) => {
+    const userId = authUser?.id ?? null;
+    if (!userId) return;
+    const removed = drawingsRef.current.filter(
+      (drawing) =>
+        drawing.indicatorId !== undefined &&
+        indicatorIds.has(drawing.indicatorId) &&
+        (paneIndex === undefined || drawing.paneIndex === paneIndex) &&
+        isDrawingInIndicatorScope(drawing, indicatorScopeRef.current),
+    );
+    if (!layoutPersistence.ready) {
+      removed.forEach((drawing) => unresolvedPaneDrawingsRef.current.set(drawing.id, userId));
+      return;
+    }
+    const otherLayouts = savedChartLayouts.filter((layout) => layout.id !== activeSavedLayoutId);
+    deleteDrawingsById(
+      new Set(
+        removed
+          .filter(
+            (drawing) =>
+              !otherLayouts.some((layout) => doesLayoutOwnDrawing(layout, drawing, userId)),
+          )
+          .map((drawing) => drawing.id),
+      ),
+    );
+  };
+  useEffect(() => {
+    const userId = authUser?.id ?? null;
+    const unresolved = unresolvedPaneDrawingsRef.current;
+    if (!layoutPersistence.ready || !userId || unresolved.size === 0) return;
+
+    const orphanIds = new Set<string>();
+    for (const drawing of drawingsRef.current) {
+      if (unresolved.get(drawing.id) !== userId) continue;
+      const onChart =
+        isDrawingInIndicatorScope(drawing, indicatorScopeRef.current) &&
+        hasDrawingPane(activeIndicatorsRef.current, drawing);
+      if (
+        !onChart &&
+        !savedChartLayouts.some((layout) => doesLayoutOwnDrawing(layout, drawing, userId))
+      ) {
+        orphanIds.add(drawing.id);
+      }
+    }
+    for (const [drawingId, owner] of unresolved) {
+      if (owner === userId) unresolved.delete(drawingId);
+    }
+    deleteDrawingsById(orphanIds);
+    // Runs once per successful account read; later removals see the layouts themselves.
+  }, [layoutPersistence.ready, authUser?.id]);
 
   const removeIndicator = (indicatorId: string) => {
     if (!hasAuthenticatedSession()) return;
@@ -15852,6 +15888,16 @@ function ChartWorkspaceContent() {
     );
     setHeaderPanel('save');
   };
+  /** Moves the chart to another scope and lets go of what the user had selected in the old one. */
+  const startIndicatorScope = (scope: string | null) => {
+    indicatorScopeRef.current = scope;
+    const selected = drawingsRef.current.find((drawing) => drawing.id === selectedDrawingIdRef.current);
+    if (!selected?.indicatorId) return;
+    closeDrawingTextEditor();
+    selectedDrawingIdRef.current = null;
+    setSelectedDrawingId(null);
+    setActiveDrawingToolbarMenu(null);
+  };
   const confirmChartLayoutSave = () => {
     if (!requireAuthenticatedAction('save')) return;
 
@@ -15860,7 +15906,13 @@ function ChartWorkspaceContent() {
     const existingLayout = layoutSaveTargetId
       ? savedChartLayouts.find((layout) => layout.id === layoutSaveTargetId)
       : undefined;
+    // "Create new layout" from a saved one starts apart from it; "Make a copy" stays with it. The
+    // first save of a chart that has no layout keeps the drawings already on its panes.
+    if (layoutSaveTargetId === null && activeSavedLayout) startIndicatorScope(null);
     const nextLayout = buildSavedChartLayout(name, existingLayout);
+    if (indicatorScopeRef.current === null) {
+      startIndicatorScope(getIndicatorScope(nextLayout, authUser?.id ?? null));
+    }
     const otherLayouts = savedChartLayouts.filter((layout) => layout.id !== nextLayout.id);
 
   persistSavedChartLayouts([nextLayout, ...otherLayouts]);
@@ -16460,6 +16512,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
     return (
       pane !== undefined &&
       isDrawingInIndicatorScope(drawing, indicatorScopeRef.current) &&
+      hasDrawingPane(activeIndicatorsRef.current, drawing) &&
       shouldRenderDrawingForSymbol(drawing, pane.symbol)
     );
   };
