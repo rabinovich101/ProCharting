@@ -341,7 +341,7 @@ test('a moved line is re-read into the alert; an unchanged one leaves it alone',
   );
 });
 
-test('an alert is on a line that shows on its symbol, not on any that has got the same id', () => {
+test('an alert is on a price line that shows on its symbol, not on any that has got the same id', () => {
   const line = (symbol: string, more: Partial<ChartDrawing> = {}) =>
     ({ id: LINE_COMPARATOR.drawingId, symbol, syncGlobally: false, ...more }) as ChartDrawing;
   const alert = lineAlert(LINE_COMPARATOR);
@@ -353,7 +353,14 @@ test('an alert is on a line that shows on its symbol, not on any that has got th
   for (const drawing of [own, unscoped, onEverySymbol]) {
     assert.deepEqual(getAlertDrawings(alert, [drawing!]), [drawing]);
   }
-  assert.deepEqual(getAlertDrawings(alert, [line('ETHUSDT'), line(alert.symbol, { id: 'x' })]), []);
+  const others = [
+    line('ETHUSDT'),
+    line(alert.symbol, { id: 'another' }),
+    // On an indicator pane, where a line has no price.
+    line(alert.symbol, { indicatorId: 'rsi' }),
+    line('ETHUSDT', { indicatorId: 'rsi', indicatorScope: 'account:layout', syncGlobally: true }),
+  ];
+  assert.deepEqual(getAlertDrawings(alert, others), []);
 });
 
 test('the chart evaluates a line alert at the newest bar and the one before', () => {

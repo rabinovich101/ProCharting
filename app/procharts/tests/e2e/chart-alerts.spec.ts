@@ -1303,6 +1303,80 @@ test.describe('TradingView-style chart alerts', () => {
       });
     }, ALERT_STORAGE_KEY);
 
+  const installPriceFeed = (page: Page) =>
+    page.addInitScript(() => {
+      const sockets: MockWebSocket[] = [];
+      class MockWebSocket {
+        static readonly CONNECTING = 0;
+        static readonly OPEN = 1;
+        static readonly CLOSING = 2;
+        static readonly CLOSED = 3;
+        readyState = MockWebSocket.CONNECTING;
+        onmessage: ((event: MessageEvent) => void) | null = null;
+        onopen: ((event: Event) => void) | null = null;
+        constructor(readonly url: string) {
+          sockets.push(this);
+          window.setTimeout(() => {
+            this.readyState = MockWebSocket.OPEN;
+            this.onopen?.(new Event('open'));
+          }, 0);
+        }
+        addEventListener() {}
+        close() {
+          this.readyState = MockWebSocket.CLOSED;
+        }
+        removeEventListener() {}
+        send(serialized: string) {
+          const { id, method } = JSON.parse(serialized) as { id?: number; method?: string };
+          if (method !== 'SUBSCRIBE') return;
+          window.setTimeout(() => this.emit({ id, result: null }), 0);
+        }
+        emit(message: unknown) {
+          this.onmessage?.(new MessageEvent('message', { data: JSON.stringify(message) }));
+        }
+      }
+      Object.assign(window, {
+        WebSocket: MockWebSocket,
+        __emitClose: (close: number) => {
+          const t = Date.UTC(2026, 0, 1) + 239 * 86_400_000;
+          const k = {
+            t,
+            i: '1d',
+            o: '123.9',
+            h: '127',
+            l: '122.8',
+            c: String(close),
+            v: '24000',
+          };
+          sockets
+            .filter((socket) => socket.readyState === MockWebSocket.OPEN)
+            .forEach((socket) => socket.emit({ e: 'kline', E: Date.now(), s: 'BTCUSDT', k }));
+        },
+      });
+    });
+  const emitClose = (page: Page, price: number) =>
+    page.evaluate(
+      (close) => (window as unknown as { __emitClose: (close: number) => void }).__emitClose(close),
+      price,
+    );
+  /** An every-time Crossing alert on the first line of the object tree. */
+  const alertOnFirstLine = async (page: Page, lineId: string) => {
+    test.slow();
+    await page.getByRole('button', { name: 'Object tree and data window' }).click();
+    await page.locator('.wb-tree-row.wb-tree-drawing').first().click();
+    await page.getByRole('button', { name: 'Add alert on Horizontal line' }).click();
+    const dialog = page.getByRole('dialog');
+    // A cold `next dev` compiles the dialog when it is first opened.
+    await expect(dialog.getByLabel('Condition 1 operator')).toHaveValue('crossing', {
+      timeout: 30_000,
+    });
+    await expect(dialog.getByLabel('Condition 1 comparator type')).toHaveValue(
+      `drawing:${lineId}:base`,
+    );
+    await dialog.getByLabel('Alert trigger').selectOption('every-time');
+    await dialog.getByRole('button', { name: 'Create', exact: true }).click();
+  };
+
   for (const isNewer of [true, false]) {
     test(`an alert keeps its line when an older tab gives the id to a line of another symbol, edited ${isNewer ? 'after' : 'before'} the alert`, async ({
       page,
@@ -1312,56 +1386,7 @@ test.describe('TradingView-style chart alerts', () => {
       const otherLine = { ...createLine('BTCUSDT', 110, LINE_CREATED_AT), id: 'another-line' };
       await signInAsTestUser(page);
       await installAppMocks(page);
-      await page.addInitScript(() => {
-        const sockets: MockWebSocket[] = [];
-        class MockWebSocket {
-          static readonly CONNECTING = 0;
-          static readonly OPEN = 1;
-          static readonly CLOSING = 2;
-          static readonly CLOSED = 3;
-          readyState = MockWebSocket.CONNECTING;
-          onmessage: ((event: MessageEvent) => void) | null = null;
-          onopen: ((event: Event) => void) | null = null;
-          constructor(readonly url: string) {
-            sockets.push(this);
-            window.setTimeout(() => {
-              this.readyState = MockWebSocket.OPEN;
-              this.onopen?.(new Event('open'));
-            }, 0);
-          }
-          addEventListener() {}
-          close() {
-            this.readyState = MockWebSocket.CLOSED;
-          }
-          removeEventListener() {}
-          send(serialized: string) {
-            const { id, method } = JSON.parse(serialized) as { id?: number; method?: string };
-            if (method !== 'SUBSCRIBE') return;
-            window.setTimeout(() => this.emit({ id, result: null }), 0);
-          }
-          emit(message: unknown) {
-            this.onmessage?.(new MessageEvent('message', { data: JSON.stringify(message) }));
-          }
-        }
-        Object.assign(window, {
-          WebSocket: MockWebSocket,
-          __emitClose: (close: number) => {
-            const t = Date.UTC(2026, 0, 1) + 239 * 86_400_000;
-            const k = {
-              t,
-              i: '1d',
-              o: '123.9',
-              h: '127',
-              l: '122.8',
-              c: String(close),
-              v: '24000',
-            };
-            sockets
-              .filter((socket) => socket.readyState === MockWebSocket.OPEN)
-              .forEach((socket) => socket.emit({ e: 'kline', E: Date.now(), s: 'BTCUSDT', k }));
-          },
-        });
-      });
+      await installPriceFeed(page);
       const writeLines = await openOlderTab(context);
 
       await page.goto('/');
@@ -1374,16 +1399,7 @@ test.describe('TradingView-style chart alerts', () => {
       const rows = page.locator('.wb-tree-row.wb-tree-drawing');
       const alarm = page.getByRole('button', { name: 'Add alert on Horizontal line' });
 
-      await page.getByRole('button', { name: 'Object tree and data window' }).click();
-      await rows.first().click();
-      await alarm.click();
-      const dialog = page.getByRole('dialog');
-      await expect(dialog.getByLabel('Condition 1 operator')).toHaveValue('crossing');
-      await expect(dialog.getByLabel('Condition 1 comparator type')).toHaveValue(
-        `drawing:${lineId}:base`,
-      );
-      await dialog.getByLabel('Alert trigger').selectOption('every-time');
-      await dialog.getByRole('button', { name: 'Create', exact: true }).click();
+      await alertOnFirstLine(page, lineId);
       await expect.poll(() => readLineAlerts(page)).toEqual([alert]);
 
       // An edit of the same line in the older tab still moves the alert.
@@ -1407,9 +1423,7 @@ test.describe('TradingView-style chart alerts', () => {
       expect(await readLineAlerts(page)).toEqual([alert]);
 
       // The last close is 124.9.
-      await page.evaluate(() =>
-        (window as unknown as { __emitClose: (close: number) => void }).__emitClose(126),
-      );
+      await emitClose(page, 126);
       await expect.poll(() => readLineAlerts(page)).toEqual([{ ...alert, triggerCount: 1 }]);
 
       // On its own symbol the other line has no alert, and deleting it leaves this one alone.
@@ -1426,6 +1440,88 @@ test.describe('TradingView-style chart alerts', () => {
       expect(await readLineAlerts(page)).toEqual([{ ...alert, triggerCount: 1 }]);
     });
   }
+
+  test('an alert on a price line is not on an indicator pane line that has got its id', async ({
+    page,
+    context,
+  }) => {
+    const lineId = `horizontal-line-${LINE_CREATED_AT}-0`;
+    const alert = { symbol: 'BTCUSDT', drawingId: lineId, price: 125.5, triggerCount: 0 };
+    const otherLine = { ...createLine('BTCUSDT', 110, LINE_CREATED_AT), id: 'another-line' };
+    await signInAsTestUser(page);
+    await installAppMocks(page);
+    await installPriceFeed(page);
+    const writeLines = await openOlderTab(context);
+    await page.goto('/');
+    const canvas = page.locator('[data-pane-row="price"] canvas.chart-canvas').first();
+    await expect(canvas).toHaveAttribute('data-drawings-count', '0', { timeout: 60_000 });
+    await writeLines([createLine('BTCUSDT', 125.5, LINE_CREATED_AT), otherLine]);
+    await expect(canvas).toHaveAttribute('data-drawings-count', '2');
+    await alertOnFirstLine(page, lineId);
+    await expect.poll(() => readLineAlerts(page)).toEqual([alert]);
+
+    // Lines of indicators that are not on the chart: from before layouts were stored with them,
+    // and from a layout of another account.
+    for (const scope of [{}, { indicatorScope: 'other-account:other-layout' }]) {
+      await writeLines([
+        {
+          ...createLine('BTCUSDT', 52.5, Date.now() + 60_000),
+          indicatorId: 'legacy-rsi',
+          ...scope,
+        },
+        otherLine,
+      ]);
+      await page.waitForTimeout(1_500);
+      expect(await readLineAlerts(page)).toEqual([alert]);
+    }
+    await page.reload();
+    await expect(canvas).toHaveAttribute('data-candle-count', '240');
+    await page.waitForTimeout(1_500);
+    expect(await readLineAlerts(page)).toEqual([alert]);
+    await emitClose(page, 126);
+    await expect.poll(() => readLineAlerts(page)).toEqual([{ ...alert, triggerCount: 1 }]);
+
+    // A line on an indicator pane of this chart: it offers no alarm, and deleting it leaves the
+    // alert alone.
+    await page.getByRole('button', { name: /^Indicators, \d+ active$/ }).click();
+    const picker = page.getByRole('dialog', { name: 'Indicators, metrics, and strategies' });
+    await picker
+      .getByRole('searchbox', { name: 'Search indicators' })
+      .fill('Relative Strength Index');
+    await picker.getByRole('menuitemcheckbox', { name: /^Relative Strength Index/ }).click();
+    await picker.getByRole('button', { name: 'Close indicators' }).click();
+    const rsi = page.locator('.chart-indicator-pane-row canvas.chart-indicator-canvas').first();
+    await page.getByRole('button', { name: 'Trendline drawing tool group' }).click();
+    await page
+      .getByRole('menu', { name: 'Trend line tools' })
+      .getByRole('menuitemradio', { name: 'Horizontal line' })
+      .click();
+    await rsi.click();
+    await expect(rsi).toHaveAttribute('data-drawings-count', '1');
+    const readRsiLine = () =>
+      page.evaluate(() =>
+        JSON.parse(localStorage['procharting.drawings']).find(
+          (drawing: { indicatorId?: string }) =>
+            drawing.indicatorId !== undefined && drawing.indicatorId !== 'legacy-rsi',
+        ),
+      );
+    await expect.poll(readRsiLine).toBeTruthy();
+    const { id: _id, ...rsiLine } = await readRsiLine();
+    await writeLines([
+      { ...rsiLine, createdAt: LINE_CREATED_AT, updatedAt: Date.now() + 120_000 },
+      otherLine,
+    ]);
+    await expect(rsi).toHaveAttribute('data-drawings-count', '1');
+    // The object tree lists only price pane drawings. The line runs through the middle of the pane.
+    await page.keyboard.press('Escape');
+    await rsi.click();
+    await expect(page.getByRole('button', { name: 'Delete drawing', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Add alert on/ })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Delete drawing', exact: true }).click();
+    await expect(rsi).toHaveAttribute('data-drawings-count', '0');
+    await page.waitForTimeout(1_000);
+    expect(await readLineAlerts(page)).toEqual([{ ...alert, triggerCount: 1 }]);
+  });
 
   test('an alert on a line of another symbol that shows on every symbol follows it and goes with it', async ({
     page,

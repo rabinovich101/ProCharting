@@ -39,10 +39,11 @@ account sync are in [chart-controls.md](chart-controls.md#chart-alerts); the tab
   bars, so one deleted from the lake is counted until a restart. Refresh the app's snapshot of the
   series before it ([stock route](chart-data-loading.md#stock-current-tail-route-apistocks)), or the
   restart loads the deleted bars again.
-- In the chart an alert is on a drawing when it has the drawing's id and the drawing shows on the
-  alert's symbol (`getAlertDrawings` in `drawing-alert-lines.ts`): only then does the alert follow
-  its edits, light its alarm button and go when the user deletes it. An older version can give the
-  id to a line of another symbol; the alert then keeps the line it has.
+- In the chart an alert is on a drawing when it has the drawing's id and the drawing is on the
+  price pane of the alert's symbol (`getAlertDrawings` in `drawing-alert-lines.ts`): only then does
+  the alert follow its edits, light its alarm button and go when the user deletes it. An older
+  version can give the id to a line of another symbol or of an indicator; the alert then keeps the
+  line it has.
 - Candles come from the app's own candle routes at `ALERTS_APP_URL`, as the chart requests them
   (`venues.ts` copies `symbol-venue.ts`'s route table, which imports `@/` aliases). One request
   per distinct series per pass, `limit=2`, at most `ALERTS_MAX_SERIES` series. A lake series
