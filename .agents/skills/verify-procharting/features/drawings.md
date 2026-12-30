@@ -104,7 +104,8 @@ below come from its recordings (AVGO 1D, 2026-09-23) and the defaults its site s
 reload. It is stored with the indicator's id (`indicatorId`) and the layout it belongs to
 (`indicatorScope`), so two RSI panes keep their own drawings and another layout with the same
 indicator id shows none of them. `Make a copy` shares them, as it shares the price pane's;
-`Create new layout` from a saved layout starts without them. Removing the indicator deletes them
+`Create new layout` from a saved layout starts without them, with Undo and Redo empty and with no
+half-drawn indicator drawing (the tool stays armed); `Rename` keeps all of it. Removing the indicator deletes them
 only when no copy still has that pane, and not before the account's layouts have been read: until
 then they are hidden but stay in `procharting.drawings`. Counts and `Remove N drawings` cover only
 the panes on the chart. A drawing stored without

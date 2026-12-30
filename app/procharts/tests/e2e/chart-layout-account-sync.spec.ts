@@ -1032,39 +1032,46 @@ test('removing all drawings from a copy without the RSI keeps the ones on the or
   await expect(rsiCanvases(page).first()).toHaveAttribute('data-drawings-count', '1');
 });
 
-test('a copy of a layout whose RSI ids were repaired protects the drawings of the original', async ({
-  page,
-}) => {
-  await openRsiLayouts(page, [
-    createRsiLayout('layout-default', 'Original', ['rsi-same', 'rsi-same']),
-  ]);
-  await expect(rsiCanvases(page)).toHaveCount(2);
-  await drawTrendlineOn(page, rsiCanvases(page).nth(1));
-  await manageLayouts(page, /^Make a copy/);
-  await expect(page.getByRole('button', { name: 'Remove Original copy' })).toBeVisible();
-  await page.keyboard.press('Escape');
+for (const [kind, ids] of [
+  ['duplicate', ['rsi-same', 'rsi-same']],
+  ['missing', ['', '']],
+] as const) {
+  test(`a copy of a layout with ${kind} RSI ids protects the drawings of the original`, async ({
+    page,
+  }) => {
+    await openRsiLayouts(page, [createRsiLayout('layout-default', 'Original', [...ids])]);
+    await expect(rsiCanvases(page)).toHaveCount(2);
+    await drawTrendlineOn(page, rsiCanvases(page).nth(1));
+    await manageLayouts(page, /^Make a copy/);
+    await expect(page.getByRole('button', { name: 'Remove Original copy' })).toBeVisible();
+    await page.keyboard.press('Escape');
 
-  for (const left of [1, 0]) {
-    const removeButton = page
-      .getByRole('button', { name: /^Remove Relative Strength Index/ })
-      .last();
-    await page.locator('.indicator-legend-row').filter({ has: removeButton }).last().hover();
-    await removeButton.click();
-    await expect(rsiCanvases(page)).toHaveCount(left);
-  }
-  await openLayout(page, 'Original');
-  await expect(rsiCanvases(page).nth(0)).toHaveAttribute('data-drawings-count', '0');
-  await expect(rsiCanvases(page).nth(1)).toHaveAttribute('data-drawings-count', '1');
-});
+    for (const left of [1, 0]) {
+      const removeButton = page
+        .getByRole('button', { name: /^Remove Relative Strength Index/ })
+        .last();
+      await page.locator('.indicator-legend-row').filter({ has: removeButton }).last().hover();
+      await removeButton.click();
+      await expect(rsiCanvases(page)).toHaveCount(left);
+    }
+    await openLayout(page, 'Original');
+    await expect(rsiCanvases(page).nth(0)).toHaveAttribute('data-drawings-count', '0');
+    await expect(rsiCanvases(page).nth(1)).toHaveAttribute('data-drawings-count', '1');
+  });
+}
+
+const saveLayoutAs = async (page: Page, item: RegExp, name: string) => {
+  await manageLayouts(page, item);
+  const dialog = page.getByRole('dialog', { name: 'Save chart layout' });
+  await dialog.getByRole('textbox').fill(name);
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+};
 
 test('a new layout made from the chart starts without the RSI drawings', async ({ page }) => {
   await openRsiLayouts(page, [createRsiLayout('layout-default', 'Original', ['rsi-a'])]);
   await drawTrendlineOn(page, rsiCanvases(page).first());
-  await manageLayouts(page, /^Create new layout/);
-  const dialog = page.getByRole('dialog', { name: 'Save chart layout' });
-  await dialog.getByRole('textbox').fill('Separate');
-  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(dialog).toHaveCount(0);
+  await saveLayoutAs(page, /^Create new layout/, 'Separate');
   await expect(rsiCanvases(page).first()).toHaveAttribute('data-drawings-count', '0');
 
   await removeRsi(page);
@@ -1119,6 +1126,95 @@ for (const failRead of [false, true]) {
       read.release();
       await openLayout(page, 'Remote copy');
       await expect(rsiCanvases(page).first()).toHaveAttribute('data-drawings-count', '1');
+    }
+  });
+}
+
+test('the first click in a new layout does not finish a line started in the first one', async ({
+  page,
+}) => {
+  const price = await openRsiLayouts(page, [
+    createRsiLayout('layout-default', 'Original', ['rsi-a']),
+  ]);
+  const rsi = rsiCanvases(page).first();
+  await selectTrendline(page, price);
+  await clickPlot(page, rsi, 0.3, 0.3);
+
+  await saveLayoutAs(page, /^Create new layout/, 'Independent');
+  await expect(price).toHaveAttribute('data-active-drawing-tool', 'trend-line');
+  await clickPlot(page, rsi, 0.5, 0.6);
+  // Still armed: that click placed a first point, not the last one.
+  await expect(price).toHaveAttribute('data-active-drawing-tool', 'trend-line');
+  await expect(rsi).toHaveAttribute('data-drawings-count', '0');
+  await clickPlot(page, rsi, 0.7, 0.4);
+  await expect(rsi).toHaveAttribute('data-drawings-count', '1');
+  await expect.poll(async () => (await readDrawings(page)).length).toBe(1);
+});
+
+test('undo in a new layout stops at its own drawings and leaves the first layout alone', async ({
+  page,
+}) => {
+  await openRsiLayouts(page, [createRsiLayout('layout-default', 'Original', ['rsi-a'])]);
+  const history = page.getByRole('group', { name: 'Chart history' });
+  const undo = history.getByRole('button', { name: /^Undo/ });
+  const redo = history.getByRole('button', { name: /^Redo/ });
+  await drawTrendlineOn(page, rsiCanvases(page).first());
+
+  // Renaming the open layout is not a new one: its history stays.
+  await saveLayoutAs(page, /^Rename/, 'First');
+  await expect(undo).toBeEnabled();
+  await undo.click();
+  await expect(rsiCanvases(page).first()).toHaveAttribute('data-drawings-count', '0');
+  await redo.click();
+  await expect(rsiCanvases(page).first()).toHaveAttribute('data-drawings-count', '1');
+
+  await saveLayoutAs(page, /^Create new layout/, 'Independent');
+  await expect(undo).toBeDisabled();
+  await expect(redo).toBeDisabled();
+  await drawTrendlineOn(page, rsiCanvases(page).first());
+  await undo.click();
+  await expect(rsiCanvases(page).first()).toHaveAttribute('data-drawings-count', '0');
+  await expect(undo).toBeDisabled();
+  await expect.poll(async () => (await readDrawings(page)).length).toBe(1);
+
+  await page.reload();
+  await openLayout(page, 'First');
+  await expect(rsiCanvases(page).first()).toHaveAttribute('data-drawings-count', '1');
+});
+
+for (const { peer, assignment, kept } of [
+  { peer: 'on the other chart only', assignment: { paneIndex: 1 }, kept: 0 },
+  { peer: 'that leaves out this chart', assignment: { excludedPaneIndexes: [0] }, kept: 0 },
+  { peer: 'on this chart', assignment: { paneIndex: 0 }, kept: 1 },
+]) {
+  test(`removing the RSI with a copy that has it ${peer} keeps ${kept} drawings`, async ({
+    page,
+  }) => {
+    const copy = createRsiLayout('layout-copy', 'Peer', ['rsi-a'], false);
+    Object.assign(copy.snapshot, {
+      selectedLayoutId: '2-vertical',
+      indicatorScope: `${ACCOUNT_A.id}:layout-default`,
+      panes: [copy.snapshot.panes[0], { ...copy.snapshot.panes[0] }],
+    });
+    Object.assign(copy.snapshot.indicators[0]!, assignment);
+    await openRsiLayouts(page, [createRsiLayout('layout-default', 'Original', ['rsi-a']), copy]);
+    await drawTrendlineOn(page, rsiCanvases(page).first());
+    await expect.poll(async () => (await readDrawings(page)).length).toBe(1);
+
+    await removeRsi(page);
+    // Stored a moment after the pane is gone, so wait for a drawing made later as well.
+    await drawTrendlineOn(page, page.locator('canvas.chart-canvas').first());
+    await expect
+      .poll(async () => (await readDrawings(page)).map((drawing) => Boolean(drawing.indicatorId)))
+      .toEqual([...Array.from({ length: kept }, () => true), false]);
+    await openLayout(page, 'Peer');
+    await expect(page.locator('[data-pane-index="1"] canvas.chart-indicator-canvas')).toHaveCount(
+      kept,
+    );
+    if (kept > 0) {
+      await expect(
+        page.locator('[data-pane-index="1"] canvas.chart-indicator-canvas'),
+      ).toHaveAttribute('data-drawings-count', '1');
     }
   });
 }

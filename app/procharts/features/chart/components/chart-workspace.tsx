@@ -15888,12 +15888,25 @@ function ChartWorkspaceContent() {
     );
     setHeaderPanel('save');
   };
-  /** Moves the chart to another scope and lets go of what the user had selected in the old one. */
+  /**
+   * Moves the chart to another scope and lets go of what the user had selected in the old one.
+   * The undo history goes too: its snapshots hold the drawings of every layout, so an undo here
+   * would take back drawings of the layout the user has left.
+   */
   const startIndicatorScope = (scope: string | null) => {
+    closeDrawingTextEditor();
+    clearChartHistory();
     indicatorScopeRef.current = scope;
     const selected = drawingsRef.current.find((drawing) => drawing.id === selectedDrawingIdRef.current);
+    // The next click would finish the drawing here with a point placed in the old layout.
+    setPendingDrawing((current) => (current?.indicatorId ? null : current));
+    if (freehandDrawingRef.current?.indicatorId) freehandDrawingRef.current = null;
+    if (measureDrawingDragRef.current?.indicatorId) measureDrawingDragRef.current = null;
+    if (drawingDragRef.current.indicatorId) {
+      drawingDragRef.current = createDrawingDragState(drawingDragRef.current.paneIndex);
+    }
+    if (contentToolDialogRef.current?.indicatorId) closeContentToolDialog();
     if (!selected?.indicatorId) return;
-    closeDrawingTextEditor();
     selectedDrawingIdRef.current = null;
     setSelectedDrawingId(null);
     setActiveDrawingToolbarMenu(null);
