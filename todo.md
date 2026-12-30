@@ -43,7 +43,7 @@ needs production access or a live session to confirm.
   log event per open/resolve, a `kind` filter on `/issues`, and an observability check that reads
   only that kind. Source: Rejected forming 1W/1M self-heal (2026-10-20).
 - [ ] PR C of the same plan: `scripts/health-incident-monitor.mjs` as a `main`-only job in
-  `scanner-availability.yml` on procharts-ci, reading the health API with a read-only
+  `scanner-availability.yml`, reading the health API with a read-only
   `PROCHARTS_HEALTH_TOKEN` repository secret (the user creates it) and opening, updating and
   closing one assigned GitHub issue per incident. Source: Rejected forming 1W/1M self-heal
   (2026-10-20).
@@ -882,33 +882,13 @@ needs production access or a live session to confirm.
 - [ ] Protect `main` with 'CI required' as the only required check; GitHub reports `protected:false`
   and the protection API returns 403 (private repo without Pro). Source: Reduce GitHub Actions spend
   (2026-08-29), old log L3829, L3870. (unconfirmed: plan-gated API)
-- [ ] On VM 104, with no job running, run `sudo bash infra/github-runner/install-cleanup.sh` to
-  install #541's Playwright-image keeper; until then each job re-pulls 2.7 GB and grows dockerd.
-  Source: CI runner: keep the Playwright image across jobs (2026-09-28), old log L14208; CI: the
-  stale-chip e2e runs against a production build (2026-09-28), old log L14188. (unconfirmed: install
-  not recorded)
-- [ ] After the VM 104 image keeper is installed, check a Playwright CI job prints no 'Unable to
-  find image' and record dockerd RSS in infra/github-runner/README.md. Source: CI runner: keep the
-  Playwright image across jobs (2026-09-28), old log L14209. (unconfirmed: depends on the install)
-- [ ] User decision on VM 104 memory: a 6 GB Proxmox balloon floor (plus one for VM 101) or a 2 GB
-  guest swap file; it runs at 3.76 GiB with no swap. Update infra/github-runner/README.md:12 and
-  :309-313. Source: CI runner: keep the listener through a job OOM and restart it on failure
-  (2026-09-27), old log L14023; CI runner: an OOM kills the e2e container, not the step's `docker`
-  client (2026-09-28), old log L14119; CI: the stale-chip e2e runs against a production build
-  (2026-09-28), old log L14187. (unconfirmed: user decision and host state)
-- [ ] With the user's approval, remove the unreferenced /usr/local/sbin/procharts-ci-cleanup on VM
-  104; the live script is /usr/local/lib/procharts-ci/cleanup.sh. Source: CI runner: keep the
-  listener through a job OOM and restart it on failure (2026-09-27), old log L14001. (unconfirmed:
-  host state)
-- [ ] At month-end, find a hosted CI job GitHub refused at the minutes limit in the ci-runner.yml
-  logs and record its shape in verify-procharting features/github-actions.md and
-  docs/architecture/deploy-and-infra.md ("Runner placement"). Source: CI: GitHub-hosted runners
-  until the free minutes run out, then VM 104 (2026-09-28), old log L13865. (unconfirmed: needs a
-  month-end run) 2026-12-07: a refused *reporter* job was recorded (Report workflow health run
-  47880590721: `failure`, empty `runner_name`, no steps, label `ubuntu-latest`, billing
-  annotation; features/github-actions.md). No refused CI job was captured, and with
-  `CI_RUNNER_MODE=self-hosted` CI no longer runs hosted, so one appears only if the mode returns
-  to `auto`.
+- [ ] Owner: unregister `procharts-ci`, stop its service on VM 104, delete the four `CI_*` variables
+  and `CI_RUNNER_BUDGET_TOKEN`, and revoke that token (infra/github-runner/README.md, "Unregister the
+  CI runner"). Until then a fork's pull request can still name the runner. Then delete the cleanup
+  scripts and their test, and /usr/local/sbin/procharts-ci-cleanup and /usr/local/lib/procharts-ci/
+  cleanup.sh on the guest. Keep VM 104: the dispatch timers run there.
+- [ ] Owner: choose option A or B in docs/plans/production-jobs-off-the-public-repository.md, so
+  `procharts-vm` can be unregistered too.
 - [ ] Read-only check that docs/runbooks/postgres-wal-storage.md matches VM 102 (fstab WAL lines,
   Docker drop-in, retained pg_wal directory, retention settings); fix the runbook where it differs.
   Source: PostgreSQL WAL storage runbook (2026-09-28), old log L14515. (unconfirmed: needs VM
@@ -25809,3 +25789,29 @@ fix the test setup only. Every market-data and console assertion stays, and noth
 - **The console check still works.** With only one of the two tables answered, the test fails with one 500, from the other.
 - **CI does not run this spec**, so main stayed green. The only web app spec in `ci.yml` is `pane-stale.spec.ts`.
 - **Noticed, not changed.** The spec loads the crypto logos of the watchlist from `assets.coincap.io`, over the real network.
+
+# No self-hosted runner for the public repository: the CI half (2026-12-30)
+
+## Ask
+Move every `procharts-ci` job to `ubuntu-latest`, retire the runner budget switch, account for VM 104's dispatch timers,
+correct the sentences that say fork code cannot reach the runner, and plan the move of the production jobs.
+
+## Checklist
+- [x] What each job took from VM 104: a throwaway workflow on this branch ran the production image build and the monitors'
+      network calls on hosted runners. Removed before the pull request.
+- [x] All 12 CI jobs, the Deploy VM build, both monitors and their tests, the reporter and the retry on `ubuntu-latest`.
+- [x] `ci-runner.yml`, `scripts/ci-runner-budget.mjs`, its test and the `ci-runner` telemetry name deleted.
+- [x] `workflow-runners.test.mjs`: any other self-hosted job fails CI.
+- [x] Docs, feature maps and the plan `docs/plans/production-jobs-off-the-public-repository.md`.
+- [ ] Owner: merge, unregister `procharts-ci`, choose A or B.
+
+## Review
+- **Nothing needed the machine.** The jobs used no local file and no private network. Docker state was pruned after each job.
+- **Deploy build.** 2 min 15 s hosted without pushing, 6 min 24 s on VM 104 with the push. 4 GB of disk used, 86 GB left.
+  Every layer of the six service images came from the existing cache, so the move changes none of them. The push to GHCR
+  from a hosted runner was not tested: it happens only on `main`.
+- **CI.** The slowest jobs on hosted runners on 2026-12-01 and 12-02: mobile 505 s of 20 min, admin-security 438 s of
+  15 min, market-data 311 s of 20 min. Hosted jobs run side by side; VM 104 ran them one after another.
+- **Monitors.** 20 scans from five hosted runners: all 200 in 2.3 to 5.1 s. VM 104 took 4.6 to 7.7 s; the limit is 12 s.
+- **VM 104 timers.** They stay. They use their own units, account and token, not the runner.
+- **Still open to a fork** until the owner acts: both runners stay registered after the merge.

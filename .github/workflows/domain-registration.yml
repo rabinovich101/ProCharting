@@ -28,8 +28,7 @@ concurrency:
 jobs:
   test:
     if: github.event_name == 'pull_request'
-    # VM 104 for this repository's pull requests; a fork's code never reaches that guest.
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'procharts-ci' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -43,7 +42,7 @@ jobs:
   monitor:
     if: github.event_name != 'pull_request'
     # Reads the registry (rdap.verisign.com), never our own domain, so it works while the domain is down.
-    runs-on: procharts-ci
+    runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:
       contents: read

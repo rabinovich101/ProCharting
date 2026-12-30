@@ -24,7 +24,7 @@ const nextConfig: NextConfig = {
     // Next compiles in a child process that exits when the compile is done, unless the config
     // has a custom `webpack` hook, which nextra adds. Then the compile runs in the build's main
     // process and keeps its memory through the type check and trace collection that follow.
-    // The image build (root Dockerfile) and the e2e build on the CI runner (VM 104, 3.76 GiB)
+    // The image build (root Dockerfile) and the e2e build in CI
     // set this to get the child back. Unset, as in a local `npm run build`, the value stays
     // `undefined` and Next keeps its default.
     webpackBuildWorker: process.env.NEXT_WEBPACK_BUILD_WORKER === "1" || undefined,

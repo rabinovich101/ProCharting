@@ -296,8 +296,8 @@ financials and fund Profile", from TradingView's phone web pages (decision 12, r
   step fails, the job uploads `app/mobile/test-results/` as artifact
   `mobile-e2e-test-results-attempt-<n>` (7 days): each failed test's `trace.zip` and
   `error-context.md`, plus `report.json`, the JSON reporter `playwright.config.ts` adds under `CI`
-  with per-test durations and worker indexes. It has to be this job: on `procharts-ci` the next
-  job's checkout wipes the workspace. A spec that
+  with per-test durations and worker indexes. It has to be this job: the runner
+  is discarded after it. A spec that
   signs in must call `routeTelemetry` (`tests/telemetry-route.ts`) from its mocks: the mocked
   auth config points `websiteOrigin` at production, and an unrouted heartbeat logs a CORS console
   error about 200 ms later, which races the specs' `errors` checks. A spec that presses inside a

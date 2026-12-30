@@ -22,13 +22,11 @@ env:
   SEGMENT_DOWNLOAD_TIMEOUT_MINS: 3
 
 jobs:
-  # The heavy jobs run on GitHub-hosted runners while the CI_RUNNER repository variable is
-  # `github-hosted`, and on VM 104 otherwise; ci-runner.yml sets it from the account's included
-  # Actions minutes. `changes` and `ci-required` stay on VM 104: GitHub bills every job at least
-  # a minute, and these two finish in seconds.
+  # Every job runs on a GitHub-hosted runner. Never name a self-hosted runner here: the repository
+  # is public, and a pull request runs its own copy of this file.
   changes:
     name: Detect changed areas
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'procharts-ci' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       packages: ${{ steps.filter.outputs.packages }}
@@ -119,14 +117,14 @@ jobs:
     name: Build packages
     needs: changes
     if: needs.changes.outputs.packages == 'true'
-    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || vars.CI_RUNNER == 'github-hosted') && 'ubuntu-latest' || 'procharts-ci' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 20
 
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
     # Node is set up BEFORE pnpm on purpose. pnpm/action-setup's self-installer shells out to
-    # npm, so running it first made it depend on whatever Node the self-hosted runner happened
+    # npm, so running it first made it depend on whatever Node the runner happened
     # to have -- which is how it failed with `Cannot find module '../lib/cli.js'` on four
     # consecutive runs while every npm-based job passed. corepack ships with Node 22 and reads
     # the pinned version from package.json's `packageManager`, so there is one source of truth
@@ -183,12 +181,11 @@ jobs:
   market-data:
     needs: changes
     if: needs.changes.outputs.market_data == 'true'
-    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || vars.CI_RUNNER == 'github-hosted') && 'ubuntu-latest' || 'procharts-ci' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     # The breadth store tests apply the real migrations and run the worker against Postgres; the
     # candle read plan test checks which index the lake's series reads plan on; the fetch-window
     # retention test runs the receipt prune against the real table.
-    # Host port 5433 keeps clear of the data-quality job's service on a shared runner.
     services:
       postgres:
         image: postgres:17-alpine
@@ -248,7 +245,7 @@ jobs:
         bash scripts/tests/caddy-routing.test.sh
         bash scripts/tests/github-runner-cleanup.test.sh
         bash scripts/tests/github-runner-scanner-dispatch.test.sh
-        node --test scripts/tests/ci-runner-budget.test.mjs
+        node --test scripts/tests/workflow-runners.test.mjs
         node --test scripts/tests/outage-monitor.test.mjs
         node --test scripts/tests/domain-registration-monitor.test.mjs
         node --test scripts/tests/market-data-daily-tail-retry.test.mjs
@@ -270,7 +267,7 @@ jobs:
   scanner:
     needs: changes
     if: needs.changes.outputs.scanner == 'true'
-    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || vars.CI_RUNNER == 'github-hosted') && 'ubuntu-latest' || 'procharts-ci' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 15
 
     # Four of the scanner's suites assert rules PostgreSQL enforces rather than the module does --
@@ -360,7 +357,7 @@ jobs:
   data-quality:
     needs: changes
     if: needs.changes.outputs.data_quality == 'true'
-    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || vars.CI_RUNNER == 'github-hosted') && 'ubuntu-latest' || 'procharts-ci' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
       postgres:
@@ -411,7 +408,7 @@ jobs:
   alerts:
     needs: changes
     if: needs.changes.outputs.alerts == 'true'
-    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || vars.CI_RUNNER == 'github-hosted') && 'ubuntu-latest' || 'procharts-ci' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
       postgres:
@@ -454,10 +451,9 @@ jobs:
     # migration-only PR (#480) is exactly the change its queue guard exists for. Not folded
     # into `app`, which also gates the app-image build the migrations are not part of.
     if: needs.changes.outputs.app == 'true' || needs.changes.outputs.migrations == 'true'
-    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || vars.CI_RUNNER == 'github-hosted') && 'ubuntu-latest' || 'procharts-ci' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 15
-    # The admission Lua runs against the image production uses (infra/redis). Host port 6390 keeps
-    # clear of anything else on a shared runner.
+    # The admission Lua runs against the image production uses (infra/redis).
     services:
       redis:
         image: redis@sha256:6ab0b6e7381779332f97b8ca76193e45b0756f38d4c0dcda72dbb3c32061ab99
@@ -581,24 +577,20 @@ jobs:
         npx tsc -p tsconfig.json --noEmit --pretty false
 
     # The app's first e2e spec in CI. It runs inside Playwright's image for the reason the
-    # `mobile` job gives: `playwright install --with-deps` needs sudo, which the `gha` account
-    # does not have. Same image, tag and digest, because app/procharts/package-lock.json pins
+    # `mobile` job gives. Same image, tag and digest, because app/procharts/package-lock.json pins
     # @playwright/test to that same 1.60.0; bump both together. The node_modules from `npm ci`
     # above is used as mounted (runner and image are both Linux x64).
     #
     # `E2E_NEXT_SERVER=production` makes the config's webServer build the app and serve it with
-    # `next start` instead of `next dev` (see app/procharts/playwright.config.ts). Under
-    # `next dev` the container held 2.1-2.3 GiB for the whole spec and dockerd 0.97 GiB after
-    # pulling this image, and the 3.76 GiB guest fell to 8 MiB available (run 36383295194).
-    # The build runs before Chromium starts, and the tests then run against a small server.
+    # `next start` instead of `next dev` (see app/procharts/playwright.config.ts). The build runs
+    # before Chromium starts, and the tests then run against a small server.
     # A failed Google Fonts download fails `next build` (next dev falls back), as it already
     # does in `app-image`.
     #
     # `--oom-score-adj=1000` makes this container's processes the kernel's first OOM victims.
-    # The runner starts every step at 500 and the container at 0, so on 2026-09-27 two OOMs
-    # on the runner guest killed this step's 8 MB `docker` client first. That freed nothing,
-    # and the container kept running after the step had failed. At 1000 the kernel kills the
-    # container's largest process instead: the `next build` worker during the build (which then
+    # The runner starts every step at 500 and the container at 0, so without the flag an OOM
+    # kills this step's 8 MB `docker` client first, which frees nothing. At 1000 the kernel
+    # kills the container's largest process instead: the `next build` worker during the build (which then
     # fails the step as "Process from config.webServer was not able to start", exit 1, not 137),
     # or `next start` or Chromium during the tests. The client stays attached until the
     # container has exited and been removed. Chromium can no longer move its renderers down to
@@ -627,7 +619,7 @@ jobs:
   app-image:
     needs: changes
     if: needs.changes.outputs.app == 'true'
-    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || vars.CI_RUNNER == 'github-hosted') && 'ubuntu-latest' || 'procharts-ci' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 25
 
     steps:
@@ -675,7 +667,7 @@ jobs:
   python-runner:
     needs: changes
     if: needs.changes.outputs.python_runner == 'true'
-    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || vars.CI_RUNNER == 'github-hosted') && 'ubuntu-latest' || 'procharts-ci' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 10
 
     steps:
@@ -785,7 +777,7 @@ jobs:
   kubernetes:
     needs: changes
     if: needs.changes.outputs.kubernetes == 'true'
-    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || vars.CI_RUNNER == 'github-hosted') && 'ubuntu-latest' || 'procharts-ci' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
@@ -813,7 +805,7 @@ jobs:
     name: Mobile app
     needs: changes
     if: needs.changes.outputs.mobile == 'true'
-    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository || vars.CI_RUNNER == 'github-hosted') && 'ubuntu-latest' || 'procharts-ci' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 20
 
     steps:
@@ -860,16 +852,14 @@ jobs:
     # on the tests it runs.
     #
     # They run inside Playwright's own image rather than after `playwright install
-    # --with-deps`, because that installer shells out to `sudo apt-get` and the `gha`
-    # account this runner executes as deliberately has no sudo grant (see the runner
-    # isolation section of docs/architecture/deploy-and-infra.md). The image carries the
-    # browsers and their system libraries already, and its tag is the exact @playwright/test version in
+    # --with-deps`, so no run depends on an apt mirror or a browser download. The image carries
+    # the browsers and their system libraries already, and its tag is the exact @playwright/test version in
     # app/mobile/package.json -- a mismatch there is what makes a browser download at
     # run time -- pinned by manifest-list digest the way every `uses:` here is pinned.
     #
     # `--user` keeps everything the run writes (test-results/, .expo/) owned by the
-    # runner account, so the next job's checkout can still clean the workspace; the
-    # container is not otherwise privileged. `--ipc=host` is Chromium's documented
+    # runner account, so the upload below can read it; the container is not otherwise
+    # privileged. `--ipc=host` is Chromium's documented
     # requirement -- Docker's default 64 MB /dev/shm crashes tabs under load. The
     # node_modules installed by the step above is used as mounted; the runner and the
     # container are both Linux x64, so one install serves both. `--oom-score-adj=1000`
@@ -890,8 +880,8 @@ jobs:
           node_modules/.bin/playwright test
 
     # A failed spec's trace.zip and error-context.md, plus report.json (per-test durations and
-    # workers), are what settle a one-off failure; on procharts-ci the next job's checkout wipes
-    # the workspace seconds later, so they are uploaded from this job or lost. The container's
+    # workers), are what settle a one-off failure; the runner is discarded after the job, so
+    # they are uploaded from this job or lost. The container's
     # `--user` leaves them owned by the runner account, so the upload can read them. The attempt
     # number keeps a re-run's upload from colliding with the failed attempt's.
     - name: Upload mobile end-to-end evidence
@@ -920,7 +910,7 @@ jobs:
       - python-runner
       - kubernetes
       - mobile
-    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'procharts-ci' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 5
 
     steps:

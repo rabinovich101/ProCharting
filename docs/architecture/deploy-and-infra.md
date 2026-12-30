@@ -5,9 +5,8 @@ VM storage layout, and the boundary for a future Kubernetes deployment.
 
 ## Continuous Integration
 
-`.github/workflows/ci.yml` runs on pull requests to `main` and pushes to `main`, on the self-hosted
-`procharts-ci` runner (VM 104) or, for heavy jobs, `ubuntu-latest` (see Runner placement). Fork PRs
-resolve to `ubuntu-latest` before any job starts, so fork code never runs on the persistent guest.
+`.github/workflows/ci.yml` runs on pull requests to `main` and pushes to `main`, on
+`ubuntu-latest` only (see Runner placement).
 Every `uses:` is pinned to a full commit SHA.
 
 - `changes` diffs the push range, or the merge base with the PR's pinned base SHA, and emits one
@@ -28,8 +27,8 @@ Every `uses:` is pinned to a full commit SHA.
   warning-only, while `mobile`'s lint fails the job. `app/procharts` is a separate npm project
   outside `pnpm-workspace.yaml`, typechecked in `admin-security`, which also runs its `npm test`
   scripts as an explicit list ([repository.md](repository.md), "Typecheck, lint and CI").
-- Playwright runs inside `mcr.microsoft.com/playwright`, pinned by digest, because
-  `playwright install --with-deps` needs sudo and `gha` has none; bump the image with
+- Playwright runs inside `mcr.microsoft.com/playwright`, pinned by digest, so no run depends on an
+  apt mirror or a browser download; bump the image with
   `@playwright/test` in `app/mobile/package.json` and `app/procharts/package-lock.json`. The only
   web e2e spec in CI, `tests/e2e/pane-stale.spec.ts`, uses `E2E_NEXT_SERVER=production` for memory;
   local runs keep `next dev`.
@@ -39,68 +38,43 @@ Every `uses:` is pinned to a full commit SHA.
 
 ### Runner placement
 
-Repository variable `CI_RUNNER` places the nine heavy jobs: `github-hosted` on `ubuntu-latest`,
-anything else on `procharts-ci`. Except for fork PRs, `changes` and `ci-required` stay on
-`procharts-ci` (GitHub bills each job at least a minute), as does `deploy-vm.yml`'s build: it is not
-a check, and a build per push would spend the included minutes, which the GitHub-hosted Kubernetes
-workflows also draw on.
+The repository is public, so every job runs on `ubuntu-latest` except the three that need the
+production VM: `deploy` in `deploy-vm.yml`, and `session-guard` and `daily-tail` in
+`market-data-daily-tail.yml` (`procharts-vm`). `scripts/tests/workflow-runners.test.mjs` fails on
+any other self-hosted job. Standard GitHub-hosted runners are free for public repositories: 4 CPUs,
+16 GB RAM, 6 hours per job, and 20 jobs at once on the Free plan. `ubuntu-latest` was Ubuntu
+26.04.1 on 2026-12-30.
 
-`.github/workflows/ci-runner.yml` sets `CI_RUNNER` hourly, after every CI run while CI is hosted,
-after failed CI runs otherwise, and on dispatch. It runs on `procharts-ci` because it must work when
-hosted minutes are gone, and has no `pull_request` trigger, so budget changes act only after merge.
-`scripts/ci-runner-budget.mjs` decides (test: `scripts/tests/ci-runner-budget.test.mjs`):
-
-- At `CI_GITHUB_MINUTES_QUOTA` minus `CI_GITHUB_MINUTES_RESERVE` (defaults 1000, 100) of the UTC
-  month's account-wide minutes, or any paid usage, CI moves to VM 104.
-- A hosted job GitHub refused this month (a `cancelled` one only if its annotation names billing,
-  since outages cancel the same way) sets `CI_RUNNER_EXHAUSTED_MONTH`, pinning VM 104 for the month.
-  The newest run of that branch and event is re-run once CI is on VM 104 (a previous-month refusal
-  on either side); re-runs read variables at re-run time.
-- Any read or parse failure picks VM 104 and fails the job. `CI_RUNNER_MODE` (`auto`,
-  `github-hosted`, `self-hosted`) is the owner's override.
-
-Secret `CI_RUNNER_BUDGET_TOKEN` (fine-grained: account Plan read, repository Variables read/write;
-`GITHUB_TOKEN` can do neither) must be replaced before it expires and, since it shares VM 104 and
-the `gha` account with CI jobs, whenever VM 104 is rebuilt. Without it `CI_RUNNER` stays put and
-the job fails while hosted; the fallback is `gh variable set CI_RUNNER --body self-hosted`.
-
-`CI_RUNNER_MODE` is `self-hosted` since 2026-12-07. The account's 2,000 included minutes for
-December 2026 were used by 2026-12-04, by this repository's hosted CI on Dec 1-2 and by the
-account's other private repository. GitHub then refused every hosted job, with the annotation "The
-job was not started because recent account payments have failed or your spending limit needs to be
-increased." In `auto` mode the monitor moves CI back to hosted runners on the 1st of each month;
-`gh variable set CI_RUNNER_MODE --body auto` restores that. In pinned mode the script reads no usage.
-
-Outside `ci.yml`, `report-observability.yml`'s `report` job and the `monitor` and pull-request
-`test` jobs of `scanner-availability.yml` and `domain-registration.yml` run on `procharts-ci`. The
-two `test` jobs use the `changes` job's fork condition. What still resolves to `ubuntu-latest`:
-every job of a fork PR (CI and the two `test` jobs), Deploy Kubernetes and Publish Kubernetes
-Images (see GitHub Actions runner isolation). The two Kubernetes workflows cannot start while the
-account's included minutes are used.
+If the repository becomes private again, hosted minutes are billed against the account's included
+2,000 a month. The scanner monitor alone starts about 288 jobs a day, each billed as a full minute.
 
 ## GitHub Actions runner isolation
 
-Proxmox VM 104 (`procharts-ci`) is the build boundary: 4 GB usable RAM, no application data, the
-runner in `/opt/actions-runner` as non-login `gha` with Docker but no `sudo`, and inbound SSH only
-from the Proxmox bridge gateway. The VLAN has no routed IPv6, so the guest disables IPv6 and filters
-AAAA answers through loopback `dnsmasq`. VM 102 keeps the `procharts-vm` label (deploy and
-daily-tail jobs); ordinary CI never schedules there. Kubernetes publication stays GitHub-hosted
-because it verifies provenance with `--deny-self-hosted-runners`, and deployment because it writes
-the production kubeconfig into the job. Procedures: `infra/github-runner/README.md`.
+A pull request runs its own copy of a workflow file. A fork can therefore change `runs-on` and
+name any runner registered on this repository, whatever condition `main`'s copy has. The only gate
+is the owner's approval of the run: the fork approval policy is `all_external_contributors`. A
+runner is out of reach only when it is not registered here.
 
-Secret `PROCHARTS_TELEMETRY_TOKEN` reaches VM 104 in the environment of `report-observability.yml`'s
-`report` job and shares the `gha` account with CI jobs, like `CI_RUNNER_BUDGET_TOKEN`; replace it
-whenever VM 104 is rebuilt. The app accepts it as the ingestion bearer of `POST /api/telemetry`
-when it equals `OBSERVABILITY_INGEST_TOKEN` or, if that is unset, SHA-256 of `procharts-telemetry:`
+- `procharts-ci` (VM 104): no workflow uses it. It stays reachable until the owner unregisters it
+  (`infra/github-runner/README.md`, "Unregister the CI runner"). Its account `gha` has Docker
+  access, which is root-equivalent on that guest. The guest stays for the dispatch timers.
+- `procharts-vm` (VM 102, production): still runs the three jobs above. The options for moving them
+  are in [the plan](../plans/production-jobs-off-the-public-repository.md); the owner has not
+  chosen yet.
+
+Kubernetes publication verifies provenance with `--deny-self-hosted-runners`, and Kubernetes
+deployment writes the production kubeconfig into the job, so both must stay GitHub-hosted.
+
+Secret `PROCHARTS_TELEMETRY_TOKEN` is in the environment of `report-observability.yml`'s `report`
+job. Before the job moved to `ubuntu-latest` it ran on VM 104, under the same account as CI jobs.
+The app accepts it as the ingestion bearer of `POST /api/telemetry` when it equals `OBSERVABILITY_INGEST_TOKEN` or, if that is unset, SHA-256 of `procharts-telemetry:`
 plus the trimmed admin password (observability.md); in the second form the secret is derived from
 the admin password. In `/api/telemetry` it admits events of the closed schema from the `ci` and
 `mcp-client` sources, rate-limited per minute. It is not a health-read token.
 
-Docker state is disposable per job (test: `scripts/tests/github-runner-cleanup.test.sh`).
-`cleanup.sh` keeps the newest Playwright image via a never-started `procharts-ci.keep` container;
-until that keeper is installed on VM 104 (`todo.md`), jobs re-pull 2.7 GB and grow dockerd.
-`infra/github-runner/30-restart.conf` sets `OOMPolicy=continue` (an OOM fails the step, the
-listener survives) and `TimeoutStartSec=200s`, above the startup cleanup's 190 s. Both Playwright
+On VM 104, `cleanup.sh` pruned Docker after every job and `30-restart.conf` kept the listener
+through an OOM; both go when the runner is unregistered. `ci.yml` keeps the memory settings that
+the 4 GB guest needed, because they cost nothing on a hosted runner. Both Playwright
 steps pass `--oom-score-adj=1000` so the container, not the `docker` client, is the victim. The image
 build (root `Dockerfile`, so also deploy-vm.yml's production image) and the stale-chip build
 (`app/procharts/playwright.config.ts`) set `NEXT_WEBPACK_BUILD_WORKER=1`: nextra otherwise keeps
@@ -128,18 +102,14 @@ concurrency group `procharts-vm-deploy` (shared with `market-data-daily-tail.yml
 cancelling). Dispatch with `image_tag` (`sha-` + 40 hex) skips the build and re-runs the cutover
 with migrations in `auto`, because it also retries a release that stopped before migrations.
 
-The app image builds with no GHA cache. Uploads from `procharts-ci` to the Actions cache
-have run at ~0.14 MB/s since about 2026-10-22, against 2.7-3.8 MB/s on 2026-10-21; downloads
-still run at ~3.6 MB/s. BuildKit's gha exporter uploads one layer at a time, has no deadline on
-that upload, and holds the step until it ends, even after the image is in GHCR. The app's
-`mode=max` export grew the step from 2-13 min to 19-22 min, and after the 2026-10-31 base-image
-update (~1.1 GB to upload) run 41217683979 hit the 45-minute job timeout twice; `deploy` was
-skipped both times and the old release kept serving. The cache never paid for itself: the
-`npm run build` layer changes on every commit, and the deps-stage hit took 88-104 s against
-62-69 s for npm ci. The service images keep `mode=max`, since `deploy-vm.sh` reuses a running
-service only when its image layers are identical. A service export is seconds on a normal deploy,
-but after a base-image update it uploads the new base and every service layer (~210 MB, ~25 min
-at that rate). An `image_tag` dispatch cannot rescue a build that stopped after the app image:
+The app image builds with no GHA cache. The `npm run build` layer changes on every commit, so it
+never hits, and the deps-stage hit was slower than npm ci (88-104 s against 62-69 s on VM 104).
+A `mode=max` export would also add ~135 MB per deploy to the repository's 10 GB cache, ~1.1 GB after
+a base-image update. The service images keep `mode=max`, since `deploy-vm.sh` reuses a running
+service only when its image layers are identical. On 2026-12-30 a hosted runner restored every layer
+of the six service images from the cache VM 104 had written, so the move changes none of them. The
+whole build job took 2 min 15 s there without pushing, against 6 min 24 s on VM 104 with the push,
+and used 4 GB of disk. An `image_tag` dispatch cannot rescue a build that stopped after the app image:
 every service is pulled at the same tag, and those images were never pushed.
 
 Both jobs start with `Require main`, which fails the job when `github.ref` is not `refs/heads/main`,
@@ -164,10 +134,10 @@ the step ends with "The operation was canceled" and the run concludes `failure` 
 24,000 active stocks were left a session behind, and nothing retried until the next night.
 
 `.github/workflows/market-data-daily-tail-retry.yml` ("Retry Daily Market Data") runs on
-`workflow_run` `completed` of that workflow, on `procharts-ci` (VM 104, which does not reboot with
-VM 102), with `actions: write` and `contents: read`. When the run concluded `failure` on attempt 1
+`workflow_run` `completed` of that workflow, on `ubuntu-latest`, with `actions: write` and
+`contents: read`. When the run concluded `failure` on attempt 1
 it POSTs `/repos/{owner}/{repo}/actions/runs/{run_id}/rerun-failed-jobs` with `curl` and
-`GITHUB_TOKEN`, the same call `scripts/ci-runner-budget.mjs` makes on that runner. Any
+`GITHUB_TOKEN`. Any
 first-attempt failure is re-run, whatever the cause, because the sweep is idempotent and resumable
 (`REFRESH=1 TAIL_ONLY=1` under a `flock`). The re-run is attempt 2 and is never re-run again.
 
@@ -248,9 +218,9 @@ first-attempt failure is re-run, whatever the cause, because the sweep is idempo
 ### Scanner availability monitoring
 
 `.github/workflows/scanner-availability.yml` checks the public stock scan every five
-minutes and on manual dispatch. It runs on `procharts-ci` (VM 104), separately from
-the application on VM 102. The fixed self-hosted runner avoids consuming the private
-repository's hosted-minute allowance. A runner or shared-host outage can queue checks.
+minutes and on manual dispatch. It runs on `ubuntu-latest`, outside the Proxmox host. From five
+hosted runners on 2026-12-30, 20 scans all answered 200 in 2.3 to 5.1 s, and Cloudflare challenged
+none of them.
 
 `scripts/scanner-availability-monitor.mjs` requires HTTP 200, nonempty valid rows, and
 a response within 12 seconds, with a 20-second deadline including body parsing.
@@ -298,35 +268,28 @@ to the sparse schedule rather than to no checks. Units, installer and token setu
 `infra/github-runner/` ([README](../../infra/github-runner/README.md), "Workflow
 dispatch timers"). Limits:
 
-- A dispatched run waits behind any CI job on the one runner. The concurrency group keeps
-  one pending run and cancels the older one, so during a CI job longer than five minutes
-  dispatches are dropped on purpose, and five minutes holds only while the runner is idle.
-- A VM 104 outage stops both the timer and the runner. The absence of an issue therefore
-  does not show the scanner was available.
-- Each run ends with the runner's job-completed cleanup (`cleanup.sh --job-completed`: a
-  full `docker system prune` and the Playwright keeper), so that runs about 288 times a day
-  instead of 3-8. CI already prunes after every job, so no CI job depends on what it removes.
+- The concurrency group keeps one pending run and cancels the older one, so a check that waits
+  for a hosted runner longer than five minutes is replaced by the next.
+- A VM 104 outage stops the timer. Only GitHub's sparse schedule then checks, so the absence of an
+  issue does not show the scanner was available.
 - The run's actor is the token owner, and a failing check fails the run outside the planned
   reboot window, so during an outage GitHub also sends a "run failed" email about every five
   minutes, beside the issue.
 - About 288 runs a day appear in the Actions list. On 2026-10-19 a healthy run took 14 s,
   a recovery run 29 s and a failing run 93 s.
-- `report-observability.yml` starts after every monitor run. Its `report` job was
-  GitHub-hosted until 2026-12-07 and billed as a full minute: at 288 runs a day about 8,600
-  minutes a month, against a CI budget of 1,000 (Runner placement). That is why the job is
-  skipped for a Scanner availability run that concluded `success` or `cancelled` (a dispatch
-  superseded while the runner was busy). It now runs on `procharts-ci`, and the skip stays
-  because each report would queue a second job on the one runner; a failed run is still
+- `report-observability.yml` starts after every monitor run. Its `report` job is skipped for a
+  Scanner availability run that concluded `success` or `cancelled` (a dispatch superseded while
+  another waited), which avoids about 288 more jobs a day; a failed run is still
   reported. A run that passes in the planned reboot window concluded `success`, so it is not
   reported either. The skipped reporter runs appear in the Actions list and start no job. The health
   collector needs no success events from the
-  monitor: its `ci` source goes stale after 48 hours without any workflow event, and CI and
-  CI runner events arrive far more often.
+  monitor. Its `ci` source goes stale after 48 hours without any workflow event; Domain
+  registration runs twice a day and is reported.
 - A stopped timer is reported by the scheduled runs. The timer stayed uninstalled from #660
   (2026-10-19) to at least 2026-12-02 (`systemctl status` on VM 104: unit not found; no
   `workflow_dispatch` run in between) with no alert, and the schedule alone produced 2 to 4
-  runs a day in late November 2026. GitHub sheds the hourly `ci-runner.yml` cron the same
-  way (1 to 4 runs a day). Since then:
+  runs a day in late November 2026. GitHub shed an hourly cron of this
+  repository the same way (1 to 4 runs a day). Since then:
   - A run started by the `schedule` event lists this workflow's newest `workflow_dispatch`
     run on `main` (`actions: read`). None, or none in the last 20 minutes (four missed
     ticks), opens or reopens a second issue, `[Scanner] Five-minute checks stopped: VM 104
@@ -337,8 +300,8 @@ dispatch timers"). Limits:
     reporter still skips it and only the issue alerts. A lookup error does fail the run.
   - It runs only when GitHub's schedule fires, so it opens and closes hours late, as sparse as
     the fallback itself. A dispatched run proves its own dispatch and skips the check.
-  - A manual `gh workflow run` counts as a dispatch for 20 minutes. A VM 104 outage stops the
-    runner too, so no run reports it.
+  - A manual `gh workflow run` counts as a dispatch for 20 minutes. During a VM 104 outage the
+    next scheduled run reports the stopped dispatch.
 
 Dispatch needs a stored credential, which the job itself never did:
 
@@ -358,11 +321,10 @@ Dispatch needs a stored credential, which the job itself never did:
     check follows commits, so a squash-merged PR's own branch is listed too.
   - From `main` it can still release any existing `sha-` image tag, and re-run a past
     deploy.
-- **Who can read it.** `gha` is in the `docker` group, which is root-equivalent, so every
-  CI job on VM 104 can read the file. VM 104 is already inside the production trust
-  boundary: `deploy-vm.yml`'s `build` job runs there with `packages: write` and pushes the
-  images VM 102 releases. The token adds no new boundary, but it is a credential that
-  keeps working off the VM until it expires or is revoked.
+- **Who can read it.** Root on VM 104. The runner account `gha` is in the `docker` group, which is
+  root-equivalent, so a job on `procharts-ci` could read it too. No workflow schedules one now,
+  and unregistering that runner closes the path. The token keeps working off the VM until it
+  expires or is revoked.
 - **Rejected alternative.** A timer that runs the monitor script itself with an
   issues-only token would leak less. It would need Node and a copy of the script on the
   host, reinstalled with sudo after every change. It would lose the run link and run logs,
@@ -455,7 +417,7 @@ Limits:
 
 On 2026-10-21 the Proxmox host's only NVMe hung at 01:35Z (see "Proxmox host NVMe" below). VMs
 101, 102 and 104 died together, and both sites served Cloudflare 530 (error 1033) for about 8
-hours. Nothing alerted: the scanner monitor and its dispatch timer run on VM 104, and the
+hours. Nothing alerted: the scanner monitor and its dispatch timer ran on VM 104, and the
 scheduled fallback queued for 5 hours. A host-wide outage needs a checker that runs off the host.
 
 `infra/outage-monitor/` ([README](../../infra/outage-monitor/README.md)) is a Cloudflare Worker.
@@ -565,7 +527,7 @@ Incident, 2026-12-01 (UTC):
   which is on the same domain.
 
 `.github/workflows/domain-registration.yml` runs `scripts/domain-registration-monitor.mjs` on
-`procharts-ci` at 04:37Z and 16:37Z and on dispatch. GitHub drops many scheduled runs; with a
+`ubuntu-latest` at 04:37Z and 16:37Z and on dispatch. GitHub drops many scheduled runs; with a
 30-day lead two attempts a day are enough.
 - **Source.** One GET to `https://rdap.verisign.com/com/v1/domain/<domain>` (15 s deadline). It
   reads the `expiration` event and `nameservers[].ldhName`, compared with the expected pair
@@ -593,7 +555,7 @@ Incident, 2026-12-01 (UTC):
 - **Settings.** Repository variables `DOMAIN_REGISTRATION_DOMAIN` (a `.com` name; default
   `tradingvoo.com`) and `DOMAIN_REGISTRATION_NAMESERVERS` (default the Cloudflare pair), and a
   `dry_run` dispatch input that prints the decision and writes nothing.
-- **Limits.** It runs on VM 104, so a VM 104 outage stops it. It checks one `.com` domain at
+- **Limits.** It checks one `.com` domain at
   Verisign's RDAP service, not certificates or other domains.
 
 ### App gate and cutover
@@ -1182,8 +1144,9 @@ Tests: `scripts/tests/kubernetes-manifests.test.sh`, `scripts/validate-kubernete
 In `todo.md` ("Deploy, infrastructure and CI runners"; "Tests, lint and CI coverage"; "Market data:
 lake and data-quality reliability"): enforcing `pnpm lint`; protecting `main`; a docs-only path
 filter for `deploy-vm.yml`; deploys waiting up to 6 h behind the daily-tail job; splitting lake
-liveness from readiness; per-release scan latency and `indices`/`crypto` scanner gates; the VM 104
-image keeper and memory decision; a Proxmox thin-pool alert; the Kubernetes scanner HPA (each
+liveness from readiness; per-release scan latency and `indices`/`crypto` scanner gates;
+unregistering `procharts-ci` and moving the production jobs off this repository; a Proxmox
+thin-pool alert; the Kubernetes scanner HPA (each
 replica reloads all base rows; fix it before any cutover); a `supabase-db` stop grace period
 (the daily reboot stays, decided 2026-10-19); a scanner-availability probe on a timer GitHub
 does not drop; the one `noeviction` ceiling Redis's cache and admission share.
