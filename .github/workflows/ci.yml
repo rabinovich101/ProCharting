@@ -94,7 +94,7 @@ jobs:
           # bash 3.2 shipped with macOS, matching the idiom in publish-kubernetes-images.yml.
           patterns=(
             '^(packages/|benchmarks/|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|package\.json$|tsconfig.*\.json$|vite\.facade\.config\.ts$|scripts/write-root-facade-types\.cjs$|\.eslintrc\.json$|\.prettierrc$)'
-            '^(services/market-data/|services/python-runner/|packages/proscript/|scripts/|docs/runbooks/[^/]+\.sql$|infra/github-runner/|infra/outage-monitor/|infra/supabase/|infra/proxy/|infra/redis/|infra/kubernetes/base/redis\.yaml$|services/[^/]+\.ts$|package\.json$|docker-compose\.yml$|\.dockerignore$)'
+            '^(services/market-data/|services/python-runner/|packages/proscript/|scripts/|docs/runbooks/[^/]+\.sql$|infra/github-runner/|infra/release-agent/|infra/outage-monitor/|infra/supabase/|infra/proxy/|infra/redis/|infra/kubernetes/base/redis\.yaml$|services/[^/]+\.ts$|package\.json$|docker-compose\.yml$|\.dockerignore$)'
             '^(services/scanner/|packages/scanner-core/|packages/proscript/|infra/supabase/migrations/|services/[^/]+\.ts$|package\.json$|\.dockerignore$)'
             '^(services/data-quality/|services/market-data/|services/scanner/|packages/|services/[^/]+\.ts$|package\.json$|\.dockerignore$)'
             '^(app/procharts/|services/observability/|packages/scanner-core/|packages/proscript/|design/tokens\.css$|Dockerfile$|\.dockerignore$|scripts/report-observability\.mjs$|scripts/deploy-observability\.sh$)'
@@ -250,6 +250,7 @@ jobs:
         node --test scripts/tests/domain-registration-monitor.test.mjs
         node --test scripts/tests/market-data-daily-tail-retry.test.mjs
         node --test scripts/tests/market-data-daily-tail-guard.test.mjs
+        node --test scripts/tests/release-agent.test.mjs
 
     - name: Build production market-data image
       run: docker build --tag procharting-market-data:ci -f services/market-data/Dockerfile .

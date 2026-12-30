@@ -9,7 +9,7 @@ repository. No job may depend on a new one here.
 | Runner label | Proxmox guest | State |
 | --- | --- | --- |
 | `procharts-ci` | VM 104, `procharts-ci` | No workflow uses it. It stays reachable until the owner unregisters it ([Unregister the CI runner](#unregister-the-ci-runner)). The guest stays for its [dispatch timers](#workflow-dispatch-timers). |
-| `procharts-vm` | VM 102, `procharts` | Production deployment and the nightly market-data tail. [The plan to move them](../../docs/plans/production-jobs-off-the-public-repository.md) waits for the owner's choice. |
+| `procharts-vm` | VM 102, `procharts` | Production deployment and the nightly market-data tail. [The release agent](../release-agent/README.md) replaces it once enabled. |
 
 ## CI guest
 

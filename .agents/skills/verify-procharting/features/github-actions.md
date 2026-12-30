@@ -94,6 +94,35 @@ Entry points: **Settings** -> **Actions** -> **Runners**, and the runner name in
    (no `cf-mitigated` response header). On 2026-12-30 five hosted runners got 20 healthy scans, and
    the registry (`rdap.verisign.com`) answered 200 to each.
 
+## Release agent
+
+Entry points: `infra/release-agent/` (`release-agent.mjs`, `procharts-release.{service,timer}`,
+`install-release-agent.sh`), `services/market-data/scripts/refresh-daily-tail.sh`, the branch
+`production-pin`, and `procharts-release status` on VM 102.
+
+1. Run `node --test scripts/tests/release-agent.test.mjs`. With a real git repository and state files,
+   and stand-ins for Docker, the time limit and the network, it covers: the newest commit with a
+   complete build wins and nothing older takes its place, after a failure either; a build needs its
+   release record and unchanged digests; the serving app or its
+   container, never the state file, says what is live; a folder the agent did not create is never
+   touched; the refresh does not start beside a container it cannot remove; two
+   runs from the command line cannot overlap; a rollback through `production-pin` survives a push and
+   ends with the branch; a pin that is outside `main`'s first-parent history, has no complete
+   build or cannot be read releases nothing; a failed release, one that
+   cannot start and one interrupted twice each end as a failure with one alert, until `retry` or a
+   newer commit; a registry that stays unreadable for 15 minutes is mailed once;
+   a hanging git or registry call is ended; a release waits for the services after a reboot; a rollback
+   ends a running refresh; a release replaced by hand is left alone; the refresh's tick, retry, New York bound
+   and independence from GitHub; `status` changing nothing; the refresh script's venues, `TO` and
+   audit; and that every imported file is installed and every pushed image is waited for.
+2. Run the same file on Ubuntu 24.04 with its own Node 18, which is what VM 102 has, and
+   `systemd-analyze verify` on both units.
+3. After a merge to `main`, open the Deploy VM run's `Record the completed build` step: it may have
+   failed although the job is green.
+4. On VM 102, `procharts-release status` and `check` are read-only. Before the switch every line of
+   `check` must say `ok` (README, step 6). Never start the service there before the switch: GitHub Actions still
+   deploys, and nothing keeps the two apart.
+
 ## Deploy VM main-only dispatch
 
 Entry point: **Actions -> Deploy VM -> Run workflow** (branch picker and `image_tag`).

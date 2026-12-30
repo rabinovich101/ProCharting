@@ -1,0 +1,12 @@
+# Installed by install-release-agent.sh, which does not enable it.
+[Unit]
+Description=Look for a ProCharts release or a due refresh every minute
+
+[Timer]
+OnBootSec=1min
+# Counted from the end of the last run, which can be a refresh of 2.5 hours.
+OnUnitInactiveSec=1min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target
