@@ -97,7 +97,7 @@
     "test:scanner-macd-pivot-divergence": "npx -y tsx tests/scanner-macd-pivot-divergence.test.mts",
     "test:multi-asset-venues": "npx -y tsx --test tests/multi-asset-venues.test.mts",
     "test:market-breadth": "node --experimental-strip-types --test tests/market-breadth.test.mts",
-    "test:chart-layout-persistence": "npx -y tsx --test tests/chart-layout-controller.test.mts tests/chart-layout-storage.test.mts tests/chart-layout-presentation.test.mts",
+    "test:chart-layout-persistence": "npx -y tsx --test tests/chart-layout-controller.test.mts tests/chart-layout-storage.test.mts tests/chart-layout-presentation.test.mts tests/indicator-drawing-scope.test.mts",
     "test:chart-auto-trend-line-settings": "npx -y tsx --test tests/chart-auto-trend-line-settings.test.mts",
     "test:chart-sr-volume-settings": "npx -y tsx --test tests/chart-sr-volume-settings.test.mts",
     "test:watchlist-persistence": "npx -y tsx --test tests/watchlist-persistence.test.mts",

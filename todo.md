@@ -590,9 +590,13 @@ needs production access or a live session to confirm.
   failed 1 of 6 runs on main (33fb6e0d) and never under `next dev`. Find out whether the page's own
   metadata overwrites the live title after hydration. Source: Keep the drawing tool when the account
   layout restores (2026-12-30).
-- [ ] Drawings on an indicator pane may disappear after a reload: `restoreSavedChartLayout` gives
-  every restored indicator a new id, and the drawings are stored under the old one. (unconfirmed:
-  read in the code, not reproduced.) Source: same change (2026-12-30).
+- [x] Drawings on an indicator pane disappear after a reload: `restoreSavedChartLayout` gives
+  every restored indicator a new id, and the drawings are stored under the old one. Reproduced on
+  main 33fb6e0d (2 of 2) and on PR 871. Source: same change (2026-12-30). Done 2026-12-30: the
+  saved ids are kept, and each such drawing names its layout.
+- [ ] Drawings made on an indicator pane before that change stay in `procharting.drawings` but show
+  on no pane: nothing says which indicator they belonged to. Decide whether to delete them or offer
+  them to the user. Source: same change (2026-12-30).
 
 - [ ] Two tabs that save drawings at the same moment can lose one side's change: `syncDrawingStorage`
   (chart-workspace.tsx) reads, merges and writes without a lock. Reproduced on main 33fb6e0d and on

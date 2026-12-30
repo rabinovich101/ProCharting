@@ -518,6 +518,15 @@ import {
   drawPointFigureColumns,
   drawSteppedOrMarkerLine,
 } from '@/features/chart/lib/painters/series';
+import {
+  doesLayoutOwnDrawing,
+  getDefaultIndicatorScope,
+  getIndicatorScope,
+  hasDrawingPane,
+  isDrawingInIndicatorScope,
+  isIndicatorAssignedToPane,
+  resolveIndicatorIds,
+} from '@/features/chart/lib/indicator-drawing-scope';
 import { paintDrawingsOnSurface } from '@/features/chart/lib/painters/drawings';
 import { drawSessionBands } from '@/features/chart/lib/painters/session-bands';
 import { drawCandleScenarioBand } from '@/features/chart/lib/painters/candle-scenario-band';
@@ -2049,7 +2058,12 @@ const sanitizeSavedDrawings = (
         ...(typeof drawing.indicatorId === 'string' &&
         drawing.indicatorId.length > 0 &&
         !PRICE_PANE_ONLY_DRAWING_TOOLS.has(drawing.kind)
-          ? { indicatorId: drawing.indicatorId }
+          ? {
+              indicatorId: drawing.indicatorId,
+              ...(typeof drawing.indicatorScope === 'string'
+                ? { indicatorScope: drawing.indicatorScope }
+                : {}),
+            }
           : {}),
         anchors,
         locked: drawing.locked === true,
@@ -2992,10 +3006,6 @@ const cloneActiveIndicators = (indicators: readonly ActiveIndicator[]) =>
   }));
 const createDefaultActiveIndicators = () => cloneActiveIndicators(DEFAULT_ACTIVE_INDICATORS);
 const createGuestActiveIndicators = () => cloneActiveIndicators([DEFAULT_VOLUME_INDICATOR]);
-const isIndicatorAssignedToPane = (indicator: ActiveIndicator, paneIndex: number) =>
-  typeof indicator.paneIndex === 'number'
-    ? indicator.paneIndex === paneIndex
-    : !indicator.excludedPaneIndexes?.includes(paneIndex);
 const getOscillatorIndicatorIds = (
   indicators: readonly ActiveIndicator[],
   paneIndex: number,
@@ -3428,6 +3438,10 @@ function ChartWorkspaceContent() {
   >([]);
   /** Mirrors activeIndicators so setAndPersistActiveIndicators can resolve updaters. */
   const activeIndicatorsRef = useRef<ActiveIndicator[]>([]);
+  /** The scope of the layout on the chart, for the drawings on its indicator panes. */
+  const indicatorScopeRef = useRef<string | null>(null);
+  /** Drawings of removed indicator panes, with their account, until its layouts are known. */
+  const unresolvedPaneDrawingsRef = useRef(new Map<string, string>());
   const selectedDrawingIdRef = useRef<string | null>(null);
   const pendingDrawingRef = useRef<PendingDrawing | null>(null);
   const drawingTextEditorRef = useRef<DrawingTextEditorState | null>(null);
@@ -6554,6 +6568,7 @@ function ChartWorkspaceContent() {
       theme,
       palette,
       drawings,
+      indicatorScope: indicatorScopeRef.current,
       selectedDrawingId,
       // No hover handles while a tool is armed: the hover state can still name the drawing
       // the pointer was on when the tool was picked.
@@ -8439,6 +8454,70 @@ function ChartWorkspaceContent() {
     }
   };
 
+  const deleteDrawingsById = (drawingIds: ReadonlySet<string>) => {
+    const nextDrawings = drawingsRef.current.filter((drawing) => !drawingIds.has(drawing.id));
+    if (nextDrawings.length === drawingsRef.current.length) return;
+    drawingsRef.current = nextDrawings;
+    setDrawings(nextDrawings);
+    persistDrawingsToStorage(nextDrawings);
+  };
+  /**
+   * Removing an indicator removes its pane, and, like TradingView, every drawing that lived on
+   * that pane goes with it, unless a copy of this layout still has the pane. Until the account's
+   * layouts have been read a copy may exist that this browser does not know, so the drawings are
+   * only hidden and the effect below settles them.
+   */
+  const removeIndicatorDrawings = (indicatorIds: ReadonlySet<string>, paneIndex?: number) => {
+    const userId = authUser?.id ?? null;
+    if (!userId) return;
+    const removed = drawingsRef.current.filter(
+      (drawing) =>
+        drawing.indicatorId !== undefined &&
+        indicatorIds.has(drawing.indicatorId) &&
+        (paneIndex === undefined || drawing.paneIndex === paneIndex) &&
+        isDrawingInIndicatorScope(drawing, indicatorScopeRef.current),
+    );
+    if (!layoutPersistence.ready) {
+      removed.forEach((drawing) => unresolvedPaneDrawingsRef.current.set(drawing.id, userId));
+      return;
+    }
+    const otherLayouts = savedChartLayouts.filter((layout) => layout.id !== activeSavedLayoutId);
+    deleteDrawingsById(
+      new Set(
+        removed
+          .filter(
+            (drawing) =>
+              !otherLayouts.some((layout) => doesLayoutOwnDrawing(layout, drawing, userId)),
+          )
+          .map((drawing) => drawing.id),
+      ),
+    );
+  };
+  useEffect(() => {
+    const userId = authUser?.id ?? null;
+    const unresolved = unresolvedPaneDrawingsRef.current;
+    if (!layoutPersistence.ready || !userId || unresolved.size === 0) return;
+
+    const orphanIds = new Set<string>();
+    for (const drawing of drawingsRef.current) {
+      if (unresolved.get(drawing.id) !== userId) continue;
+      const onChart =
+        isDrawingInIndicatorScope(drawing, indicatorScopeRef.current) &&
+        hasDrawingPane(activeIndicatorsRef.current, drawing);
+      if (
+        !onChart &&
+        !savedChartLayouts.some((layout) => doesLayoutOwnDrawing(layout, drawing, userId))
+      ) {
+        orphanIds.add(drawing.id);
+      }
+    }
+    for (const [drawingId, owner] of unresolved) {
+      if (owner === userId) unresolved.delete(drawingId);
+    }
+    deleteDrawingsById(orphanIds);
+    // Runs once per successful account read; later removals see the layouts themselves.
+  }, [layoutPersistence.ready, authUser?.id]);
+
   const removeIndicator = (indicatorId: string) => {
     if (!hasAuthenticatedSession()) return;
 
@@ -8500,16 +8579,7 @@ function ChartWorkspaceContent() {
     }
     setPaneStackCommitToken((current) => current + 1);
     requestLegendRender();
-    // Removing an indicator removes its pane — and, like TradingView, every drawing
-    // that lived on that pane goes with it.
-    const nextDrawings = drawingsRef.current.filter(
-      (drawing) => drawing.indicatorId !== indicatorId,
-    );
-    if (nextDrawings.length !== drawingsRef.current.length) {
-      drawingsRef.current = nextDrawings;
-      setDrawings(nextDrawings);
-      persistDrawingsToStorage(nextDrawings);
-    }
+    removeIndicatorDrawings(new Set([indicatorId]));
   };
 
   const toggleIndicatorVisibility = (indicatorId: string) => {
@@ -8747,7 +8817,8 @@ function ChartWorkspaceContent() {
             getCurrentTimeframeAnchors(
               pendingEscapedDrawing.paneIndex,
               pendingEscapedDrawing.anchors
-            )
+            ),
+            pendingEscapedDrawing.indicatorId
           )
         );
       }
@@ -11649,7 +11720,9 @@ function ChartWorkspaceContent() {
     if (chartArea.width <= 0 || chartArea.height <= 0) return null;
 
     const pane = paneStatesRef.current[paneIndex];
-    const matchesSurface = (drawing: ChartDrawing) => (drawing.indicatorId ?? null) === indicatorId;
+    const matchesSurface = (drawing: ChartDrawing) =>
+      (drawing.indicatorId ?? null) === indicatorId &&
+      isDrawingInIndicatorScope(drawing, indicatorScopeRef.current);
     const matchesSymbol = (drawing: ChartDrawing) =>
       pane !== undefined && shouldRenderDrawingForSymbol(drawing, pane.symbol);
     const selectedDrawing = drawingsRef.current.find(
@@ -12160,7 +12233,9 @@ function ChartWorkspaceContent() {
       kind,
       paneIndex,
       symbol: paneStatesRef.current[paneIndex]?.symbol ?? '',
-      ...(indicatorId ? { indicatorId } : {}),
+      ...(indicatorId
+        ? { indicatorId, indicatorScope: indicatorScopeRef.current ?? undefined }
+        : {}),
       anchors: cloneDrawingAnchors(anchors).map((anchor) => attachAnchorTime(paneIndex, anchor)),
       locked: false,
       visible: true,
@@ -15022,6 +15097,7 @@ function ChartWorkspaceContent() {
       theme,
       palette,
       drawings,
+      indicatorScope: indicatorScopeRef.current,
       selectedDrawingId,
       // No hover handles while a tool is armed: the hover state can still name the drawing
       // the pointer was on when the tool was picked.
@@ -15851,8 +15927,10 @@ function ChartWorkspaceContent() {
       };
     });
 
+    const id = existingLayout?.id ?? `layout-${now}`;
+    const indicatorScope = indicatorScopeRef.current;
     return {
-      id: existingLayout?.id ?? `layout-${now}`,
+      id,
       name,
       createdAt: existingLayout?.createdAt ?? now,
       updatedAt: now,
@@ -15864,6 +15942,9 @@ function ChartWorkspaceContent() {
       chartSettings: { ...chartSettings },
       timezone: chartTimezone,
       indicators: copyActiveIndicatorsWithMigrations(indicatorsSnapshot),
+      ...(indicatorScope && indicatorScope !== getDefaultIndicatorScope(id, authUser?.id ?? null)
+        ? { indicatorScope }
+        : {}),
       panes: visiblePaneSnapshots.length > 0 ? visiblePaneSnapshots : [createSavedPaneSnapshot(activePane)],
     };
   };
@@ -15986,6 +16067,29 @@ function ChartWorkspaceContent() {
     );
     setHeaderPanel('save');
   };
+  /**
+   * Moves the chart to another scope and lets go of what the user had selected in the old one.
+   * The undo history goes too: its snapshots hold the drawings of every layout, so an undo here
+   * would take back drawings of the layout the user has left.
+   */
+  const startIndicatorScope = (scope: string | null) => {
+    closeDrawingTextEditor();
+    clearChartHistory();
+    indicatorScopeRef.current = scope;
+    const selected = drawingsRef.current.find((drawing) => drawing.id === selectedDrawingIdRef.current);
+    // The next click would finish the drawing here with a point placed in the old layout.
+    setPendingDrawing((current) => (current?.indicatorId ? null : current));
+    if (freehandDrawingRef.current?.indicatorId) freehandDrawingRef.current = null;
+    if (measureDrawingDragRef.current?.indicatorId) measureDrawingDragRef.current = null;
+    if (drawingDragRef.current.indicatorId) {
+      drawingDragRef.current = createDrawingDragState(drawingDragRef.current.paneIndex);
+    }
+    if (contentToolDialogRef.current?.indicatorId) closeContentToolDialog();
+    if (!selected?.indicatorId) return;
+    selectedDrawingIdRef.current = null;
+    setSelectedDrawingId(null);
+    setActiveDrawingToolbarMenu(null);
+  };
   const confirmChartLayoutSave = () => {
     if (!requireAuthenticatedAction('save')) return;
 
@@ -15994,7 +16098,13 @@ function ChartWorkspaceContent() {
     const existingLayout = layoutSaveTargetId
       ? savedChartLayouts.find((layout) => layout.id === layoutSaveTargetId)
       : undefined;
+    // "Create new layout" from a saved one starts apart from it; "Make a copy" stays with it. The
+    // first save of a chart that has no layout keeps the drawings already on its panes.
+    if (layoutSaveTargetId === null && activeSavedLayout) startIndicatorScope(null);
     const nextLayout = buildSavedChartLayout(name, existingLayout);
+    if (indicatorScopeRef.current === null) {
+      startIndicatorScope(getIndicatorScope(nextLayout, authUser?.id ?? null));
+    }
     const otherLayouts = savedChartLayouts.filter((layout) => layout.id !== nextLayout.id);
 
   persistSavedChartLayouts([nextLayout, ...otherLayouts]);
@@ -16112,10 +16222,13 @@ const restoreSavedChartLayout = (
       // copy follows it rather than fighting it on the next reload.
       persistChartTimezone(layout.timezone);
     }
-    const restoredIndicators = copyActiveIndicatorsWithMigrations(layout.indicators).map((indicator, index) => ({
-      ...indicator,
-      id: `${indicator.definitionId}-${restoreNonce}-${index}`,
-    }));
+    const restoredIndicators = resolveIndicatorIds(
+      copyActiveIndicatorsWithMigrations(layout.indicators),
+      layout.id,
+    );
+    const previousIndicatorScope = indicatorScopeRef.current;
+    const restoredIndicatorScope = getIndicatorScope(layout, authUser?.id ?? null);
+    indicatorScopeRef.current = restoredIndicatorScope;
     activeIndicatorsRef.current = restoredIndicators;
     setActiveIndicators(restoredIndicators);
     const restoredPaneStackStates = readSavedPaneStackStates(
@@ -16131,11 +16244,14 @@ const restoreSavedChartLayout = (
     setSelectedDrawingId(null);
     setActiveDrawingToolbarMenu(null);
     setDrawingToolbarStatus('');
-    // Anchors carry their time, so another timeframe keeps them. Restored indicators get new ids,
-    // so a drawing on an indicator pane has lost the pane it was on.
+    // Anchors carry their time, so another timeframe keeps them.
     const keepsDrawing = (drawing: { paneIndex: number; indicatorId?: string | null }) =>
       keepDrawingTool &&
-      !drawing.indicatorId &&
+      (!drawing.indicatorId ||
+        (previousIndicatorScope === restoredIndicatorScope &&
+          getOscillatorIndicatorIds(restoredIndicators, drawing.paneIndex).includes(
+            drawing.indicatorId,
+          ))) &&
       currentPanes[drawing.paneIndex]?.symbol === restoredPanes[drawing.paneIndex]?.symbol;
     setPendingDrawing((current) => (current && keepsDrawing(current) ? current : null));
     if (freehandDrawingRef.current && !keepsDrawing(freehandDrawingRef.current)) {
@@ -16585,7 +16701,12 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
   };
   const isDrawingOnPaneSymbol = (drawing: ChartDrawing, paneIndex: number) => {
     const pane = paneStatesRef.current[paneIndex];
-    return pane !== undefined && shouldRenderDrawingForSymbol(drawing, pane.symbol);
+    return (
+      pane !== undefined &&
+      isDrawingInIndicatorScope(drawing, indicatorScopeRef.current) &&
+      hasDrawingPane(activeIndicatorsRef.current, drawing) &&
+      shouldRenderDrawingForSymbol(drawing, pane.symbol)
+    );
   };
   const getPaneDrawingCount = (paneIndex: number) =>
     drawings.filter((drawing) => drawing.paneIndex === paneIndex && isDrawingOnPaneSymbol(drawing, paneIndex)).length;
@@ -16684,17 +16805,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
     setPaneStackCommitToken((current) => current + 1);
     requestLegendRender();
 
-    const nextDrawings = drawingsRef.current.filter(
-      (drawing) =>
-        drawing.paneIndex !== paneIndex ||
-        !drawing.indicatorId ||
-        !indicatorIds.has(drawing.indicatorId),
-    );
-    if (nextDrawings.length !== drawingsRef.current.length) {
-      drawingsRef.current = nextDrawings;
-      setDrawings(nextDrawings);
-      persistDrawingsToStorage(nextDrawings);
-    }
+    removeIndicatorDrawings(indicatorIds, paneIndex);
   };
   const openChartAlert = (paneIndex: number, price: number) => {
     setActivePaneIndex(paneIndex);

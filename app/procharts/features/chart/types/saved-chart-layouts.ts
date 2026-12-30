@@ -28,7 +28,7 @@ export interface SavedChartPaneSnapshot {
   // Pane-stack row heights as `[pricePercent, oscillator0, oscillator1, …]` — positional,
   // not keyed by indicator id. See `paneStackSizesFromPercents`.
   paneStackPercents?: number[];
-  // Pane chrome is positional for the same reason: restored indicators receive new ids.
+  // Pane chrome is positional too.
   paneStackState?: SavedPaneStackState;
 }
 
@@ -50,6 +50,8 @@ export interface SavedChartLayout {
    */
   timezone?: string;
   indicators: ActiveIndicator[];
+  /** Set on a copy of a layout: see `lib/indicator-drawing-scope.ts`. */
+  indicatorScope?: string;
   // Legacy localStorage snapshots only; current layouts do not write or apply drawings.
   drawings?: ChartDrawing[];
   panes: SavedChartPaneSnapshot[];
