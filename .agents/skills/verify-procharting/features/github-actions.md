@@ -72,7 +72,7 @@ still registered (`infra/github-runner/README.md`, "Unregister the CI runner").
 
 No chart, scanner, watchlist, or documentation application route changes here.
 Browser navigation alone is not evidence that server cleanup executed. Record
-the real job URL, hook result, and disk measurements in `todo.md`; remove owned
+the real job URL, hook result, and disk measurements in the pull request; remove owned
 browser artifacts and installation staging files afterward.
 
 ## Runner placement
@@ -292,7 +292,7 @@ runs with event `workflow_dispatch`, and VM 104 administration.
    Asia/Jerusalem)` line, and the incident issue does not reopen. A failure from 08:12 on
    reopens it within about ten minutes of the first failing scan, and it closes within about
    ten minutes of recovery. Record the runs' probe lines (`gh run view <id> --log`) and the
-   issue timeline (`gh api repos/rabinovich101/ProCharting/issues/636/timeline`) in `todo.md`.
+   issue timeline (`gh api repos/rabinovich101/ProCharting/issues/636/timeline`) in the pull request.
    `node --test scripts/tests/scanner-availability-monitor.test.mjs` covers the window's
    edges in summer and winter time, an open issue inside it, and the dispatch check of a
    scheduled run inside it.
