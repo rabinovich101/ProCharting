@@ -85,49 +85,35 @@ export const mergeDrawingSnapshots = <Drawing extends { id: string }>(
   return orderMergedDrawings(merged, orderBaseline, local, stored);
 };
 
-/** The longest run of `ids` that is in the order of `reference`: what is left was moved. */
+/**
+ * The drawings this tab has not moved, from the whole list. A drawing is only ever moved to the
+ * front or to the back of it, so the others are still next to each other in between: the longest
+ * run in the old order. Of two equally long ones it is the lower, as if the rest had been brought
+ * to the front.
+ */
 const findUnmovedIds = (reference: readonly string[], ids: readonly string[]): Set<string> => {
   const places = new Map(reference.map((id, index) => [id, index]));
   const known = ids.filter((id) => places.has(id));
-  // For every length, the run of that length that ends earliest in the reference.
-  const runEnds: number[] = [];
-  const previous: number[] = [];
+  let longest: string[] = [];
+  let start = 0;
   known.forEach((id, index) => {
-    const place = places.get(id)!;
-    let low = 0;
-    let high = runEnds.length;
-    while (low < high) {
-      const middle = (low + high) >> 1;
-      if (places.get(known[runEnds[middle]!]!)! < place) low = middle + 1;
-      else high = middle;
-    }
-    previous[index] = low > 0 ? runEnds[low - 1]! : -1;
-    runEnds[low] = index;
+    const next = known[index + 1];
+    if (next !== undefined && places.get(id)! < places.get(next)!) return;
+    if (index + 1 - start > longest.length) longest = known.slice(start, index + 1);
+    start = index + 1;
   });
-  const unmoved = new Set<string>();
-  for (let index = runEnds.at(-1) ?? -1; index !== -1; index = previous[index]!) {
-    unmoved.add(known[index]!);
-  }
-  return unmoved;
+  return new Set(longest);
 };
 
-/** One stack from back to front: the saved order with this tab's additions and moves put in. */
-const orderStack = (
-  baselineIds: readonly string[],
-  localIds: readonly string[],
+/** Puts the drawings of `placedIds` where this tab has them, and leaves the others in order. */
+const placeIds = (
   storedIds: readonly string[],
+  localIds: readonly string[],
+  placedIds: ReadonlySet<string>,
 ): string[] => {
-  const unmovedIds = findUnmovedIds(baselineIds, localIds);
-  const baselineIdSet = new Set(baselineIds);
-  const storedIdSet = new Set(storedIds);
-  const placedIds = new Set(
-    localIds.filter((id) => !storedIdSet.has(id) || (baselineIdSet.has(id) && !unmovedIds.has(id))),
-  );
-  if (placedIds.size === 0) return [...storedIds];
-
   const ordered = storedIds.filter((id) => !placedIds.has(id));
   const orderedIds = new Set(ordered);
-  const knownIds = new Set(localIds.filter((id) => !placedIds.has(id)));
+  const knownIds = new Set(localIds.filter((id) => orderedIds.has(id)));
   const topKnownIndex = localIds.findLastIndex((id) => knownIds.has(id));
 
   localIds.forEach((id, index) => {
@@ -155,7 +141,27 @@ const orderStack = (
 
 type OrderLists = Record<'baseline' | 'local' | 'stored', readonly string[]>;
 
-const orderLists = ({ baseline, local, stored }: OrderLists) => orderStack(baseline, local, stored);
+/**
+ * One stack from back to front: the saved order with this tab's additions and moves put in. A
+ * stack that still has its old order has seen no move, whatever has moved around it.
+ */
+const orderStack = (
+  { baseline, local, stored }: OrderLists,
+  unmovedIds: ReadonlySet<string>,
+): string[] => {
+  const baselineIds = new Set(baseline);
+  const localIds = new Set(local);
+  const storedIds = new Set(stored);
+  const before = baseline.filter((id) => localIds.has(id));
+  const after = local.filter((id) => baselineIds.has(id));
+  const hasMoves = before.some((id, index) => id !== after[index]);
+  const placedIds = new Set(
+    local.filter(
+      (id) => !storedIds.has(id) || (hasMoves && baselineIds.has(id) && !unmovedIds.has(id)),
+    ),
+  );
+  return placeIds(stored, local, placedIds);
+};
 
 const filterLists = (lists: OrderLists, keep: (id: string) => boolean): OrderLists => ({
   baseline: lists.baseline.filter(keep),
@@ -165,26 +171,52 @@ const filterLists = (lists: OrderLists, keep: (id: string) => boolean): OrderLis
 
 /**
  * Orders a pane with drawings that show on every symbol. Each symbol is ordered with those, and
- * not against the other symbols, which are never seen together with it. The shared drawings have
- * one order on all of them; between two of them it does not matter which symbol comes first.
+ * not against the other symbols, which are never seen together with it.
  */
-const orderSharedPane = (lists: OrderLists, symbolOf: (id: string) => string | null): string[] => {
-  const sharedIds = orderLists(filterLists(lists, (id) => symbolOf(id) === null));
-  const symbols = new Set([...lists.stored, ...lists.local].map(symbolOf));
+const orderSharedPane = (
+  lists: OrderLists,
+  unmovedIds: ReadonlySet<string>,
+  symbolOf: (id: string) => string | null,
+): string[] => {
+  const isShared = (id: string) => symbolOf(id) === null;
+  const storedIds = new Set(lists.stored);
+  // A shared drawing that is new here goes in last: only the whole pane tells what it was put on.
+  const known = filterLists(lists, (id) => storedIds.has(id) || !isShared(id));
+  const symbols = new Set([...known.stored, ...known.local].map(symbolOf));
   symbols.delete(null);
-  // Behind the first shared drawing, between the first two, and so on.
-  const layers: string[][] = [...sharedIds, null].map(() => []);
-  for (const symbol of symbols) {
-    let layer = 0;
-    const isSeen = (id: string) => symbolOf(id) === symbol || symbolOf(id) === null;
-    for (const id of orderLists(filterLists(lists, isSeen))) {
-      if (symbolOf(id) === null) layer += 1;
-      else layers[layer]!.push(id);
-    }
-  }
-  return layers.flatMap((ids, layer) =>
-    layer < sharedIds.length ? [...ids, sharedIds[layer]!] : ids,
+  const views = Array.from(symbols, (symbol) =>
+    orderStack(
+      filterLists(known, (id) => symbolOf(id) === symbol || isShared(id)),
+      unmovedIds,
+    ),
   );
+  const sharedIds = views[0]?.filter(isShared) ?? [];
+  const isSameOnAll =
+    views.length > 0 &&
+    views.every((view) => view.filter(isShared).every((id, index) => id === sharedIds[index]));
+  // As one stack: what nobody moved stays in order, also where two symbols want different things.
+  let ordered = orderStack(known, unmovedIds);
+  if (isSameOnAll) {
+    // Every symbol gets its own order. Between two symbols the one of the whole pane counts, for
+    // a new shared drawing that goes in between them.
+    const places = new Map(ordered.map((id, index) => [id, index]));
+    const next = views.map(() => 0);
+    ordered = ordered.map(() => {
+      const heads = views.map((view, index) => view[next[index]!]);
+      const own = heads.filter((id) => id !== undefined && !isShared(id)) as string[];
+      // A shared one is next only when it is on every symbol.
+      const id =
+        own.length > 0
+          ? own.reduce((lowest, head) => (places.get(head)! < places.get(lowest)! ? head : lowest))
+          : heads.find((head) => head !== undefined)!;
+      heads.forEach((head, index) => {
+        if (head === id) next[index]! += 1;
+      });
+      return id;
+    });
+  }
+  const newIds = lists.local.filter((id) => isShared(id) && !storedIds.has(id));
+  return placeIds(ordered, lists.local, new Set(newIds));
 };
 
 interface StackedDrawing {
@@ -252,11 +284,16 @@ const orderMergedDrawings = <Drawing extends { id: string }>(
       stacks.get(stack)![list].push(id);
     }
   }
+  // From the full lists: a drawing that is gone by now still shows which of the others were moved.
+  const unmovedIds = findUnmovedIds(
+    baseline.map((drawing) => drawing.id),
+    local.map((drawing) => drawing.id),
+  );
   const orderedStacks = new Map(
     Array.from(stacks, ([stack, stackLists]) => {
       const ids = sharedPanes.has(stack)
-        ? orderSharedPane(stackLists, symbolOf)
-        : orderLists(stackLists);
+        ? orderSharedPane(stackLists, unmovedIds, symbolOf)
+        : orderStack(stackLists, unmovedIds);
       return [stack, ids.values()] as const;
     }),
   );

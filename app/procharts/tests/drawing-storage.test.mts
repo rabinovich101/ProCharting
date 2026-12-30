@@ -231,6 +231,106 @@ test('symbols on a pane with a shared drawing are ordered around it, not against
   assert.deepEqual(ordered, ['u', 'a', 'g2', 'g1']);
 });
 
+test('a clone of a shared drawing goes above its source among everything it is seen with', () => {
+  const describe = (id: string) => ({
+    paneIndex: 0,
+    symbol: id === 'u' ? 'ETHUSDT' : 'BTCUSDT',
+    syncGlobally: 'ghx'.includes(id),
+  });
+  // x cloned from h here; g brought to the front in the other tab.
+  const clone = (...lists: string[]) =>
+    reconcileIds(
+      lists.map((ids) => [...ids]),
+      {},
+      describe,
+    ).join('');
+  assert.equal(clone('ghb', 'ghxb', 'hbg'), 'hxbg');
+  assert.equal(clone('guhb', 'guhxb', 'hubg'), 'hxubg');
+});
+
+test('any two tabs: what neither moved keeps its order, and one tab alone gets its own', () => {
+  let seed = 1;
+  const random = (limit: number) => {
+    // mulberry32
+    seed = (seed + 0x6d2b79f5) | 0;
+    let mixed = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+    return ((mixed ^ (mixed >>> 14)) >>> 0) % limit;
+  };
+  type Line = { id: string; paneIndex: number; symbol: string; syncGlobally: boolean };
+  const areSeenTogether = (one: Line, other: Line) =>
+    one.syncGlobally || other.syncGlobally || one.symbol === other.symbol;
+  // What the chart offers on one symbol: to the front, to the back, clone, delete.
+  const edit = (lines: Line[], tab: string) => {
+    const edited = [...lines];
+    const touched = new Set<string>();
+    const clones = new Map<string, string>();
+    const symbol = ['BTCUSDT', 'ETHUSDT'][random(2)];
+    for (let step = random(3); step >= 0; step -= 1) {
+      const shown = edited.filter((line) => line.syncGlobally || line.symbol === symbol);
+      if (shown.length === 0) break;
+      const line = shown[random(shown.length)]!;
+      const index = edited.indexOf(line);
+      const action = random(4);
+      if (action === 2) {
+        const clone = { ...line, id: `${tab}${edited.length}-${step}` };
+        edited.splice(index + 1, 0, clone);
+        clones.set(clone.id, line.id);
+        touched.add(clone.id);
+        continue;
+      }
+      edited.splice(index, 1);
+      if (action === 0) edited.push(line);
+      if (action === 1) edited.unshift(line);
+      touched.add(line.id);
+    }
+    return { edited, touched, clones };
+  };
+
+  for (let run = 0; run < 5_000; run += 1) {
+    const sharedCount = random(3);
+    const base = Array.from({ length: 2 + random(5) }, (_unused, index) => ({
+      id: `line${index}`,
+      paneIndex: 0,
+      symbol: ['BTCUSDT', 'ETHUSDT'][random(2)]!,
+      syncGlobally: index < sharedCount,
+    })).sort(() => random(3) - 1);
+    const mine = edit(base, 'mine');
+    const other = random(4) === 0 ? edit([], 'none') : edit(base, 'other');
+    const stored = other.touched.size === 0 ? base : other.edited;
+    const merged = reconcileDrawingStorage(
+      base,
+      mine.edited,
+      stored,
+      new Set(),
+      new Set(),
+    ).drawings;
+    const place = (lines: Line[]) => new Map(lines.map((line, index) => [line.id, index]));
+    const [mergedAt, mineAt, storedAt] = [merged, mine.edited, stored].map(place);
+    // Half of the lines brought to the front leave the same list as the other half sent to the
+    // back, so only a smaller number of moves says which lines have stayed.
+    const kept = base.filter((line) => mineAt!.has(line.id));
+    const hasOneReading = kept.filter((line) => mine.touched.has(line.id)).length * 2 < kept.length;
+    const describeRun = () =>
+      JSON.stringify([base, mine.edited, stored, merged].map((lines) => lines.map(({ id }) => id)));
+    merged.forEach((lower, index) => {
+      for (const upper of merged.slice(index + 1)) {
+        if (!areSeenTogether(lower, upper)) continue;
+        const isTouched = mine.touched.has(lower.id) || mine.touched.has(upper.id);
+        const isSameIn = (at: Map<string, number>) =>
+          !at.has(lower.id) || !at.has(upper.id) || at.get(lower.id)! < at.get(upper.id)!;
+        if (hasOneReading && !isTouched) assert.ok(isSameIn(storedAt!), describeRun());
+        if (stored === base) assert.ok(isSameIn(mineAt!), describeRun());
+      }
+    });
+    for (const [cloneId, sourceId] of mine.clones) {
+      if (!mergedAt!.has(cloneId) || !mergedAt!.has(sourceId)) continue;
+      if (mine.edited[mineAt!.get(cloneId)! - 1]?.id !== sourceId) continue;
+      assert.ok(mergedAt!.get(cloneId)! > mergedAt!.get(sourceId)!, describeRun());
+    }
+  }
+});
+
 test('adding an image in a stale tab preserves a saved deletion and unrelated additions', () => {
   assert.deepEqual(mergeDrawingSnapshots([line], [line, image], [arrow]), [image, arrow]);
 });
