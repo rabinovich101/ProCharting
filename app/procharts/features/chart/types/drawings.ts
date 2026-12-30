@@ -78,6 +78,8 @@ export interface ChartDrawing {
   // then expressed in that indicator's value scale (e.g. 0-100 for RSI), which is
   // timeframe-independent — exactly how TradingView anchors pane drawings.
   indicatorId?: string;
+  // Set with `indicatorId`: the layouts whose indicator it names (`lib/indicator-drawing-scope.ts`).
+  indicatorScope?: string;
   anchors: ChartDrawingAnchor[];
   locked: boolean;
   visible: boolean;

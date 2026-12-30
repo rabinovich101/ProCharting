@@ -1,3 +1,4 @@
+import { isDrawingInIndicatorScope } from '@/features/chart/lib/indicator-drawing-scope';
 import { getCanvasFont, getUiFontStack } from '@/features/chart/lib/canvas-text';
 import { hexToRgba } from '@/features/chart/lib/color';
 import {
@@ -126,6 +127,7 @@ export interface DrawingSurfacePaintEnv {
   theme: ThemeName;
   palette: Palette;
   drawings: ChartDrawing[];
+  indicatorScope: string | null;
   selectedDrawingId: string | null;
   /** The drawing under the pointer, which shows its handles without being selected. */
   hoveredDrawingId: string | null;
@@ -215,6 +217,7 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
     theme,
     palette,
     drawings,
+    indicatorScope,
     selectedDrawingId,
     hoveredDrawingId,
     pendingDrawing,
@@ -2183,6 +2186,7 @@ export const paintDrawingsOnSurface = (env: DrawingSurfacePaintEnv): LineProbeSe
     (drawing) =>
       drawing.paneIndex === paneIndex &&
       (drawing.indicatorId ?? null) === surfaceId &&
+      isDrawingInIndicatorScope(drawing, indicatorScope) &&
       shouldRenderDrawingForSymbol(drawing, paneSymbol) &&
       shouldRenderDrawingForTimeframe(drawing, timeframe)
   );
