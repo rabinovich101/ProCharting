@@ -25,9 +25,12 @@ must continue to describe the selected market as saved layouts and data arrive.
   progress on the price pane stays when the layout shows the same symbol, on any timeframe, and its
   placed points keep their dates (compare `anchors[].time` in `procharting.drawings`, with bars
   that differ per interval); the points already placed are dropped when the symbol differs or the drawing is on an indicator pane.
+  The same rule ends the drag of a finished drawing and closes the Image, Post or Idea dialog (an
+  image still being read is not placed). While the restored series has no bars
+  (`data-candle-count="0"`) the pointer places no points, so no stored `time` is 0.
   An account with no saved layouts changes nothing, undo history included; a layout that does
   restore clears the undo history. A layout opened from `Manage layouts` clears the tool. Run
-  `chart-layout-account-sync.spec.ts -g "drawing"`, which holds the `chart_layouts` read, and
+  `chart-layout-account-sync.spec.ts`, which holds the `chart_layouts` read, and
   `test:chart-layout-persistence`.
 - `chart-touch-navigation`: on a touch screen the zoom/scroll/reset bar is hidden until a finger
   touches the pane, fades 3s after the last lift, and a two-finger double tap resets the view.

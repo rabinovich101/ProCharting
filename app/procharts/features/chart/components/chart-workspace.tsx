@@ -3616,6 +3616,8 @@ function ChartWorkspaceContent() {
   const iconToolScrollRef = useRef<HTMLDivElement | null>(null);
   const [drawingTextEditor, setDrawingTextEditor] = useState<DrawingTextEditorState | null>(null);
   const [contentToolDialog, setContentToolDialog] = useState<ContentToolDialogState | null>(null);
+  /** Mirrors `contentToolDialog`, so a finished image read can tell that its dialog is gone. */
+  const contentToolDialogRef = useRef<ContentToolDialogState | null>(null);
   const [contentToolDialogValue, setContentToolDialogValue] = useState('');
   const [contentToolDialogError, setContentToolDialogError] = useState('');
   const [activeDrawingTool, setActiveDrawingTool] = useState<DrawingToolId | null>(null);
@@ -5650,6 +5652,7 @@ function ChartWorkspaceContent() {
   pendingDrawingRef.current = pendingDrawing;
   selectedDrawingIdRef.current = selectedDrawingId;
   drawingTextEditorRef.current = drawingTextEditor;
+  contentToolDialogRef.current = contentToolDialog;
   activePaneIndexRef.current = activePaneIndex;
   const readChartHistorySnapshot = (): ChartHistorySnapshot => ({
     drawings: drawingsRef.current,
@@ -11101,7 +11104,9 @@ function ChartWorkspaceContent() {
     const pane = paneStatesRef.current[paneIndex];
     const currentPriceRange = getCurrentPriceRange(paneIndex, indicatorId);
     const chartArea = getSurfaceChartArea(paneIndex, indicatorId);
-    if (!pane || !currentPriceRange || chartArea.width <= 0 || chartArea.height <= 0) return null;
+    // A pane whose bars are still loading keeps its last bounds, but no point on it has a time yet.
+    if (!pane?.candles.length) return null;
+    if (!currentPriceRange || chartArea.width <= 0 || chartArea.height <= 0) return null;
 
     const magnetizedAnchor = getMagnetizedDrawingAnchorAtPoint(
       paneIndex,
@@ -12114,11 +12119,20 @@ function ChartWorkspaceContent() {
     updates: Partial<ChartDrawing>,
     secondPoint?: { x: number; y: number }
   ) => {
+    if (contentToolDialogRef.current !== request) return;
     const surfaceId = request.indicatorId ?? null;
     const anchors = getCurrentTimeframeAnchors(request.paneIndex, [request.anchor]);
     if (secondPoint) {
       const second = getDrawingAnchorAtPoint(request.paneIndex, secondPoint.x, secondPoint.y, drawingMagnetMode, surfaceId);
-      anchors.push(second ?? { logicalIndex: anchors[0]!.logicalIndex + 10, price: request.anchor.price });
+      const { logicalIndex, price, time } = anchors[0]!;
+      const barMs = timeframeToMilliseconds(paneStatesRef.current[request.paneIndex]?.timeframe ?? '1d');
+      anchors.push(
+        second ?? {
+          logicalIndex: logicalIndex + 10,
+          price,
+          ...(time === undefined ? {} : { time: time + 10 * barMs }),
+        }
+      );
     }
     addCompletedDrawing({ ...createChartDrawing(request.paneIndex, request.kind, anchors, surfaceId), ...updates });
     closeContentToolDialog();
@@ -13424,7 +13438,7 @@ function ChartWorkspaceContent() {
         const nextDrawings = drawingsRef.current.map((drawing) => {
           if (drawing.id !== drawingDrag.drawingId || drawing.locked) return drawing;
 
-          let nextAnchors = cloneDrawingAnchors(drawingDrag.startAnchors);
+          let nextAnchors = getCurrentTimeframeAnchors(paneIndex, drawingDrag.startAnchors);
           if (drawingDrag.mode === 'body') {
             nextAnchors = nextAnchors.map((anchor) => ({
               logicalIndex: isHorizontalDrawingTool(drawing.kind)
@@ -15850,7 +15864,8 @@ const applyRequestedChartSymbol = () => {
  * series the pane actually ends up showing.
  *
  * `keepDrawingTool` is for the restores that arrive on their own while the page loads: the tool
- * stays selected, and a drawing in progress stays unless its symbol or its indicator pane is gone.
+ * stays selected, and what the user is drawing, dragging or filling in stays unless its symbol or
+ * its indicator pane is gone.
  */
 const restoreSavedChartLayout = (
   layout: SavedChartLayout,
@@ -15950,6 +15965,13 @@ const restoreSavedChartLayout = (
     }
     if (measureDrawingDragRef.current && !keepsDrawing(measureDrawingDragRef.current)) {
       measureDrawingDragRef.current = null;
+    }
+    if (drawingDragRef.current.mode !== 'none' && !keepsDrawing(drawingDragRef.current)) {
+      drawingDragRef.current = createDrawingDragState(drawingDragRef.current.paneIndex);
+    }
+    if (contentToolDialogRef.current && !keepsDrawing(contentToolDialogRef.current)) {
+      contentToolDialogRef.current = null;
+      setContentToolDialog(null);
     }
     if (!keepDrawingTool) setActiveDrawingTool(null);
 setChartPanes(restoredPanes);
