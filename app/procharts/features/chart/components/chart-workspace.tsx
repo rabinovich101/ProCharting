@@ -8570,7 +8570,10 @@ function ChartWorkspaceContent() {
           createChartDrawing(
             pendingEscapedDrawing.paneIndex,
             pendingEscapedDrawing.tool,
-            pendingEscapedDrawing.anchors
+            getCurrentTimeframeAnchors(
+              pendingEscapedDrawing.paneIndex,
+              pendingEscapedDrawing.anchors
+            )
           )
         );
       }
@@ -10893,6 +10896,8 @@ function ChartWorkspaceContent() {
 
     return getDrawingAnchorLogicalIndex(anchor, pane.candles, timeframeToMilliseconds(pane.timeframe));
   };
+  // Also for the points of a drawing in progress: the bars can change between two clicks (another
+  // timeframe, older history), and `createChartDrawing` dates every anchor from its index.
   const getCurrentTimeframeAnchors = (paneIndex: number, anchors: ChartDrawingAnchor[]) =>
     cloneDrawingAnchors(anchors).map((anchor) => ({
       ...anchor,
@@ -12110,10 +12115,10 @@ function ChartWorkspaceContent() {
     secondPoint?: { x: number; y: number }
   ) => {
     const surfaceId = request.indicatorId ?? null;
-    const anchors: ChartDrawingAnchor[] = [request.anchor];
+    const anchors = getCurrentTimeframeAnchors(request.paneIndex, [request.anchor]);
     if (secondPoint) {
       const second = getDrawingAnchorAtPoint(request.paneIndex, secondPoint.x, secondPoint.y, drawingMagnetMode, surfaceId);
-      anchors.push(second ?? { logicalIndex: request.anchor.logicalIndex + 10, price: request.anchor.price });
+      anchors.push(second ?? { logicalIndex: anchors[0]!.logicalIndex + 10, price: request.anchor.price });
     }
     addCompletedDrawing({ ...createChartDrawing(request.paneIndex, request.kind, anchors, surfaceId), ...updates });
     closeContentToolDialog();
@@ -12786,13 +12791,17 @@ function ChartWorkspaceContent() {
       const anchor = getDrawingAnchorAtPoint(paneIndex, x, y, getEffectiveDrawingMagnetMode(event), surfaceId);
       if (!anchor) return;
 
+      const placedAnchors = pendingDrawing
+        ? getCurrentTimeframeAnchors(pendingDrawing.paneIndex, pendingDrawing.anchors)
+        : [];
+
       if (isMeasureDrawingTool(activeDrawingTool)) {
         if (
           pendingDrawing?.tool === activeDrawingTool &&
           pendingDrawing.paneIndex === paneIndex &&
           (pendingDrawing.indicatorId ?? null) === surfaceId
         ) {
-          const startAnchor = pendingDrawing.anchors[0];
+          const startAnchor = placedAnchors[0];
           if (startAnchor) {
             addCompletedDrawing(createChartDrawing(paneIndex, activeDrawingTool, [startAnchor, anchor], surfaceId));
           }
@@ -12888,12 +12897,12 @@ function ChartWorkspaceContent() {
           (pendingDrawing.indicatorId ?? null) === surfaceId
         ) {
           // Polyline closes (and fills) when the user clicks back on the first point.
-          if (activeDrawingTool === 'polyline' && pendingDrawing.anchors.length >= 3) {
-            const firstAnchor = pendingDrawing.anchors[0]!;
+          if (activeDrawingTool === 'polyline' && placedAnchors.length >= 3) {
+            const firstAnchor = placedAnchors[0]!;
             const firstPoint = getDrawingPointForAnchor(paneIndex, firstAnchor, surfaceId);
             if (firstPoint && Math.hypot(x - firstPoint.x, y - firstPoint.y) <= DRAWING_HIT_TOLERANCE) {
               addCompletedDrawing(
-                createChartDrawing(paneIndex, activeDrawingTool, [...pendingDrawing.anchors, { ...firstAnchor }], surfaceId)
+                createChartDrawing(paneIndex, activeDrawingTool, [...placedAnchors, { ...firstAnchor }], surfaceId)
               );
               event.preventDefault();
               return;
@@ -12906,7 +12915,7 @@ function ChartWorkspaceContent() {
           if (activeDrawingTool === 'path') {
             const lastPoint = getDrawingPointForAnchor(
               paneIndex,
-              pendingDrawing.anchors[pendingDrawing.anchors.length - 1]!,
+              placedAnchors[placedAnchors.length - 1]!,
               surfaceId
             );
             const isOnLastPoint = (point: { x: number; y: number } | null) =>
@@ -12918,14 +12927,14 @@ function ChartWorkspaceContent() {
               isOnLastPoint({ x, y }) ||
               isOnLastPoint(getDrawingPointForAnchor(paneIndex, anchor, surfaceId))
             ) {
-              if (pendingDrawing.anchors.length >= 2) {
-                addCompletedDrawing(createChartDrawing(paneIndex, activeDrawingTool, pendingDrawing.anchors, surfaceId));
+              if (placedAnchors.length >= 2) {
+                addCompletedDrawing(createChartDrawing(paneIndex, activeDrawingTool, placedAnchors, surfaceId));
               }
               event.preventDefault();
               return;
             }
           }
-          const nextAnchors = [...pendingDrawing.anchors, anchor];
+          const nextAnchors = [...placedAnchors, anchor];
           if (
             (event.detail >= 2 && nextAnchors.length >= 2) ||
             nextAnchors.length >= getMaxDrawingAnchorCount(activeDrawingTool)
@@ -12961,7 +12970,7 @@ function ChartWorkspaceContent() {
           pendingDrawing.paneIndex === paneIndex &&
           (pendingDrawing.indicatorId ?? null) === surfaceId
         ) {
-          const nextAnchors = [...pendingDrawing.anchors, placedAnchor];
+          const nextAnchors = [...placedAnchors, placedAnchor];
           if (nextAnchors.length >= requiredAnchorCount) {
             // Curve tools finish on the second click; their bend anchors are derived
             // from the default bow so they can be dragged afterwards (TradingView behavior).
@@ -13197,7 +13206,10 @@ function ChartWorkspaceContent() {
           createChartDrawing(
             measureDrawingDrag.paneIndex,
             'measure',
-            [measureDrawingDrag.startAnchor, measureDrawingDrag.previewAnchor],
+            getCurrentTimeframeAnchors(measureDrawingDrag.paneIndex, [
+              measureDrawingDrag.startAnchor,
+              measureDrawingDrag.previewAnchor,
+            ]),
             measureDrawingDrag.indicatorId
           )
         );
@@ -13211,7 +13223,7 @@ function ChartWorkspaceContent() {
           createChartDrawing(
             freehandDrawing.paneIndex,
             freehandDrawing.tool,
-            freehandDrawing.anchors,
+            getCurrentTimeframeAnchors(freehandDrawing.paneIndex, freehandDrawing.anchors),
             freehandDrawing.indicatorId
           )
         );

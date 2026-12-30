@@ -245,7 +245,11 @@ sign-out. Sign-out leaves drawings alone.
 - `is_autosave` marks the open layout for other machines (one per user via a partial unique index,
   so the old marker is cleared first). On hydrate it wins unless the user already picked a layout,
   and only for a different layout or a strictly newer copy. A first-run seeded default stays out of
-  the merge: its `updatedAt = now` would outrank the rest.
+  the merge: its `updatedAt = now` would outrank the rest. When the account has no layouts, that
+  default stays on the chart and is not restored again.
+- The restore after the account read passes `accountRead`, so the chart keeps the selected drawing
+  tool, and a drawing in progress on the price pane if the symbol is the same. It clears the undo
+  history: a snapshot holds the symbols, indicators and theme the layout has just replaced.
 - Failures show **Retry sync**; going online also retries. `CHART_LAYOUT_SCHEMA_VERSION` is a
   diagnostic marker, not a gate: readers tolerate every optional field. Pane-stack fields are in
   [chart-controls.md](chart-controls.md#pane-stack-controls).

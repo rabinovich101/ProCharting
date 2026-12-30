@@ -20,6 +20,15 @@ must continue to describe the selected market as saved layouts and data arrive.
 - A spec that edits the signed-in account's stored layout first calls `waitForStoredAccountLayout`
   (`support/chart-layout-storage.ts`): the app stores it only after it has read `chart_layouts`,
   later than the first paint.
+- `chart-layout-restore-drawing`: the account layout can arrive while the user is drawing. The
+  selected drawing tool stays (`data-active-drawing-tool` on the price canvas). A drawing in
+  progress on the price pane stays when the layout shows the same symbol, on any timeframe, and its
+  placed points keep their dates (compare `anchors[].time` in `procharting.drawings`, with bars
+  that differ per interval); the points already placed are dropped when the symbol differs or the drawing is on an indicator pane.
+  An account with no saved layouts changes nothing, undo history included; a layout that does
+  restore clears the undo history. A layout opened from `Manage layouts` clears the tool. Run
+  `chart-layout-account-sync.spec.ts -g "drawing"`, which holds the `chart_layouts` read, and
+  `test:chart-layout-persistence`.
 - `chart-touch-navigation`: on a touch screen the zoom/scroll/reset bar is hidden until a finger
   touches the pane, fades 3s after the last lift, and a two-finger double tap resets the view.
   See [Touch navigation bar](#touch-navigation-bar).

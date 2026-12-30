@@ -134,13 +134,15 @@ const installMocks = async (
   await page.route(
     (url) => url.pathname.startsWith('/api/'),
     (route) => {
-      const pathname = new URL(route.request().url()).pathname;
+      const { pathname, searchParams } = new URL(route.request().url());
       if (pathname === '/api/binance') {
-        const start = Date.UTC(2026, 0, 1);
+        // Every interval ends on the same Monday, so one bar index is another date on each.
+        const barMs = (searchParams.get('interval') === '1w' ? 7 : 1) * 86_400_000;
+        const start = Date.UTC(2026, 5, 29) - 179 * barMs;
         return fulfillJson(
           route,
           Array.from({ length: 180 }, (_, index) => [
-            start + index * 86_400_000,
+            start + index * barMs,
             2_400 + index,
             2_410 + index,
             2_390 + index,
@@ -519,14 +521,27 @@ const openChartBeforeAccountRead = async (page: Page, rows: LayoutRow[]) => {
   return { canvas, read };
 };
 
-const selectTrendline = async (page: Page, canvas: Locator) => {
-  await page.getByRole('button', { name: 'Trendline drawing tool group' }).click();
+const selectLineTool = async (page: Page, canvas: Locator, name: string, id: string) => {
+  await page
+    .getByRole('button', { name: /^(Trendline|Parallel channel) drawing tool group$/ })
+    .click();
   await page
     .getByRole('menu', { name: 'Trend line tools' })
-    .getByRole('menuitemradio', { name: 'Trendline' })
+    .getByRole('menuitemradio', { name })
     .click();
-  await expect(canvas).toHaveAttribute('data-active-drawing-tool', 'trend-line');
+  await expect(canvas).toHaveAttribute('data-active-drawing-tool', id);
 };
+
+const selectTrendline = (page: Page, canvas: Locator) =>
+  selectLineTool(page, canvas, 'Trendline', 'trend-line');
+
+interface StoredDrawing {
+  symbol: string;
+  anchors: Array<{ logicalIndex: number; price: number; time: number }>;
+}
+
+const readDrawings = (page: Page): Promise<StoredDrawing[]> =>
+  page.evaluate(() => JSON.parse(localStorage.getItem('procharting.drawings') ?? '[]'));
 
 const clickPlot = async (page: Page, canvas: Locator, x: number, y: number) => {
   const box = await canvas.boundingBox();
@@ -560,22 +575,44 @@ test('an account without layouts keeps the drawing in progress and its undo hist
   await expect(canvas).toHaveAttribute('data-drawings-count', '0');
 });
 
-test('restoring the account layout keeps the drawing in progress on the same symbol', async ({
-  page,
-}) => {
-  const row = createLayout('layout-default', 'Account A', 'BTCUSDT');
-  row.snapshot.panes[0].timeframe = '1w';
-  const { canvas, read } = await openChartBeforeAccountRead(page, [row]);
-  await selectTrendline(page, canvas);
-  await clickPlot(page, canvas, 0.45, 0.35);
+for (const { tool, id, placed } of [
+  { tool: 'Trendline', id: 'trend-line', placed: 1 },
+  { tool: 'Parallel channel', id: 'parallel-channel', placed: 2 },
+]) {
+  test(`a ${tool} drawing in progress keeps its dates when the layout restores another timeframe`, async ({
+    page,
+  }) => {
+    const row = createLayout('layout-default', 'Account A', 'BTCUSDT');
+    row.snapshot.panes[0].timeframe = '1w';
+    const { canvas, read } = await openChartBeforeAccountRead(page, [row]);
+    const points = [
+      [0.45, 0.35],
+      [0.6, 0.5],
+    ] as const;
+    // A finished line through the same points says which dates and prices they name.
+    await selectLineTool(page, canvas, 'Trendline', 'trend-line');
+    for (const [x, y] of points) await clickPlot(page, canvas, x, y);
+    await expect(canvas).toHaveAttribute('data-drawings-count', '1');
+    await selectLineTool(page, canvas, tool, id);
+    for (const [x, y] of points.slice(0, placed)) await clickPlot(page, canvas, x, y);
 
-  read.release();
-  await expect(page.getByLabel('BTC/USDT 1W OHLC legend pane 1')).toBeVisible();
-  await expect(canvas).toHaveAttribute('data-candle-count', '180');
-  await expect(canvas).toHaveAttribute('data-active-drawing-tool', 'trend-line');
-  await clickPlot(page, canvas, 0.7, 0.6);
-  await expect(canvas).toHaveAttribute('data-drawings-count', '1');
-});
+    read.release();
+    await expect(page.getByLabel('BTC/USDT 1W OHLC legend pane 1')).toBeVisible();
+    await expect(canvas).toHaveAttribute('data-candle-count', '180');
+    await expect(canvas).toHaveAttribute('data-active-drawing-tool', id);
+    await clickPlot(page, canvas, 0.7, 0.7);
+    await expect(canvas).toHaveAttribute('data-drawings-count', '2');
+
+    await expect.poll(async () => (await readDrawings(page)).length).toBe(2);
+    const [control, finished] = await readDrawings(page);
+    for (let index = 0; index < placed; index += 1) {
+      const expected = control!.anchors[index]!;
+      const actual = finished!.anchors[index]!;
+      expect(Math.abs(actual.time - expected.time)).toBeLessThan(1);
+      expect(actual.price).toBeCloseTo(expected.price, 6);
+    }
+  });
+}
 
 test('restoring another symbol keeps the drawing tool but drops the point placed on the old one', async ({
   page,
@@ -596,13 +633,9 @@ test('restoring another symbol keeps the drawing tool but drops the point placed
   await expect(canvas).toHaveAttribute('data-drawings-count', '0');
   await clickPlot(page, canvas, 0.7, 0.6);
   await expect(canvas).toHaveAttribute('data-drawings-count', '1');
-  const symbols = () =>
-    page.evaluate(() =>
-      JSON.parse(localStorage.getItem('procharting.drawings') ?? '[]').map(
-        (drawing: { symbol: string }) => drawing.symbol,
-      ),
-    );
-  await expect.poll(symbols).toEqual(['ETHUSDT']);
+  await expect
+    .poll(async () => (await readDrawings(page)).map((drawing) => drawing.symbol))
+    .toEqual(['ETHUSDT']);
 });
 
 test('opening a layout by hand still clears the drawing tool', async ({ page }) => {

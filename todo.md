@@ -578,12 +578,13 @@ needs production access or a live session to confirm.
   trading hours PR 2 menu review (2026-11-11). Done 2026-11-11: both menus and their flyouts keep
   every key but Escape (same entry).
 
-- [ ] A drawing tool armed, or a drawing started, before the account's layouts have loaded is
+- [x] A drawing tool armed, or a drawing started, before the account's layouts have loaded is
   dropped when the layout restores: `restoreSavedChartLayout` in chart-workspace.tsx always clears
   the active tool and the pending drawing. To reproduce: hold the `chart_layouts` read, select
   Trendline, release the read; the tool clears every time (Next.js 15.4.5 and 15.5.31). With that
   read slowed by 300 ms, 21 tests in `undo-redo`, `drawing-tv-parity`, `drawing-persistence`,
   `drawing-thickness` and `fib-extension` failed. Source: Playwright hydration races (2026-12-30).
+  Done 2026-12-30: the restore that follows the account read keeps them.
 
 ### Market data: lake and data-quality reliability
 

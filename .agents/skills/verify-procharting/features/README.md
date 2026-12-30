@@ -18,7 +18,7 @@ not a claim that every ProCharting feature is covered.
 
 | Feature | User entry points | Existing harness |
 | --- | --- | --- |
-| [Chart and symbol selection](chart.md) | `/`, `/?symbol=...`, Symbol search | `deep-link-symbol.spec.ts`, `stock-symbols.spec.ts`, `market-breadth.spec.ts` |
+| [Chart and symbol selection](chart.md) | `/`, `/?symbol=...`, Symbol search | `deep-link-symbol.spec.ts`, `stock-symbols.spec.ts`, `market-breadth.spec.ts`, `chart-layout-account-sync.spec.ts` |
 | [Number inputs](chart.md#number-inputs) | Indicator settings Inputs/Visibility, drawing settings, chart alert values, backtester Max bars | `undo-redo.spec.ts -g "cleared indicator Length"`, `chart-vwap-settings.spec.ts`, `auto-trend-lines.spec.ts`, `chart-alerts.spec.ts`, `backtester.spec.ts` |
 | [Alerts on drawn lines](chart.md#alerts-on-drawn-lines) | Signed in: select a line drawing → alarm button → Create alert; Settings → Coordinates → Ok; Delete drawing | `chart-alerts.spec.ts -g "drawn line"`, `test:chart-alert-lines` |
 | [Chart alerts account sync and email](chart.md#chart-alerts-account-sync) | Signed in: Create alert, Notifications → Send email, Widget bar → Alerts (Alerts and Log tabs), Pause, Delete, Clear log, a toast for a trigger the alerts service records; signed out: an email's unsubscribe link (`/alerts/unsubscribe`) | `chart-alerts.spec.ts -g "syncs alerts\|Send email\|unsubscribe link\|alerts service evaluates\|cannot be reached\|announced once across tabs"`, `test:chart-alert-sync`, `test:chart-alert-unsubscribe`, `test:chart-alerts` |
