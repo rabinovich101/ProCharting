@@ -199,6 +199,38 @@ test('a drawing that shows on every symbol is ordered against all of them', () =
   );
 });
 
+test('symbols on a pane with a shared drawing are ordered around it, not against each other', () => {
+  const describe = (id: string) => ({
+    paneIndex: 0,
+    symbol: id.startsWith('u') ? 'ETHUSDT' : 'BTCUSDT',
+    syncGlobally: id.startsWith('g'),
+  });
+  // a, then b, brought to the front of BTC here; u sent to the back of ETH in the other tab.
+  assert.deepEqual(
+    reconcileIds(
+      [
+        ['a', 'g', 'u', 'b'],
+        ['g', 'u', 'a', 'b'],
+        ['u', 'a', 'g', 'b'],
+      ],
+      {},
+      describe,
+    ),
+    ['u', 'g', 'a', 'b'],
+  );
+  // The shared ones keep one order on every symbol.
+  const ordered = reconcileIds(
+    [
+      ['g1', 'a', 'u', 'g2'],
+      ['a', 'u', 'g2', 'g1'],
+      ['g1', 'u', 'a', 'g2'],
+    ],
+    {},
+    describe,
+  );
+  assert.deepEqual(ordered, ['u', 'a', 'g2', 'g1']);
+});
+
 test('adding an image in a stale tab preserves a saved deletion and unrelated additions', () => {
   assert.deepEqual(mergeDrawingSnapshots([line], [line, image], [arrow]), [image, arrow]);
 });

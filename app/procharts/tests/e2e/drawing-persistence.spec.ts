@@ -594,7 +594,14 @@ test.describe('drawing persistence across tabs', () => {
         '2',
       );
 
+      const undo = page
+        .getByRole('group', { name: 'Chart history' })
+        .getByRole('button', { name: /^Undo/ });
+      await expect(undo).toBeEnabled();
       await store([SEEDED_DRAWING, above, below]);
+      // A chart that has seen another tab's change clears its history.
+      if (delayStorageEvents) await expect(undo).toBeEnabled();
+      else await expect(undo).toBeDisabled();
       await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
       await expect.poll(() => readPersistedDrawingIds(page)).toHaveLength(4);
       expect(await readPersistedDrawingIds(page)).toEqual([

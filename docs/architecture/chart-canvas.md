@@ -187,8 +187,8 @@ because a baseline cannot tell an old client's resurrected record from a new add
 The array runs from back to front. `orderMergedDrawings` starts from the order another tab saved and
 places only what this tab added or moved, each symbol and pane on its own: at the front above
 everything this tab knew, at the back below it, otherwise right above the drawing it was put on (a
-clone on its source). An Undo compares with the order from before the deletion. A pane with a drawing
-that shows on every symbol is one stack.
+clone on its source). An Undo compares with the order from before the deletion. Drawings that show on
+every symbol have one order, and each symbol is ordered around them on its own.
 
 **Symbol scoping.** Each drawing stores its pane's `symbol` at creation;
 `shouldRenderDrawingForSymbol()` gates rendering, hit-testing, the object tree and pane counts
