@@ -163,8 +163,9 @@ apply drawings; a legacy `drawings` snapshot in old layout JSON migrates only wh
 
 Saves reconcile against a fresh read (`lib/drawing-storage.ts`), applying only the workspace's own
 changes since its last acknowledged snapshot. Deletion beats an edit of the same drawing; unrelated
-additions and edits survive; a saved deletion can be undone; clean tabs do not rewrite; failed reads
-or writes do not advance the baseline. `procharting.drawings.deletedIds.v1` journals deleted IDs,
+additions and edits survive; a saved deletion can be undone; clean tabs do not rewrite, also when the
+stored text is in an older format (`hasDrawingsToSave`); failed reads or writes do not advance the
+baseline. `procharting.drawings.deletedIds.v1` journals deleted IDs,
 because a baseline cannot tell an old client's resurrected record from a new addition after reload.
 
 - Deletions (local or observed remote) hit the journal before the array write or baseline advance.

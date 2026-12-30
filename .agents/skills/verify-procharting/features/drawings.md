@@ -98,6 +98,14 @@ below come from its recordings (AVGO 1D, 2026-09-23) and the defaults its site s
   frames, in both themes (switch the theme through the saved layout and reload, not by
   editing `data-theme`).
 
+## Drawings and other tabs
+
+`drawing-other-tabs`: a chart nobody has edited does not write `procharting.drawings`, not when it
+opens (its save runs after 250 ms) and not on `pagehide`, so what another tab or an older version
+stored in the meantime stays: deleted drawings stay deleted and new ones are kept. Run
+`drawing-persistence.spec.ts` and `test:drawing-storage`. To drive it by hand, put the other tab's
+value in place inside a patched `localStorage.setItem`, just before the chart's own write.
+
 ## Image deletion and undo
 
 Use the Image tool to place a PNG. Delete it, undo and confirm the bitmap paints again.
