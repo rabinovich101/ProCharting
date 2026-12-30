@@ -1458,6 +1458,7 @@ test.describe('signed-out chart access', () => {
     // the switch this test depends on needs a session.
     await signInAsTestUser(page);
     await page.addInitScript(() => {
+      if (window.localStorage.getItem('procharting.drawings') !== null) return;
       window.localStorage.setItem(
         'procharting.drawings',
         JSON.stringify([
@@ -1483,37 +1484,51 @@ test.describe('signed-out chart access', () => {
       { logicalIndex: 40, price: 106.75, time: Date.UTC(2026, 0, 1, 0, 40, 0) },
     ];
 
-    await expect
-      .poll(() =>
-        page.evaluate(() => {
-          const rawDrawings = window.localStorage.getItem('procharting.drawings');
-          const drawing = rawDrawings ? JSON.parse(rawDrawings)[0] : null;
-          return drawing?.anchors?.map((anchor: { logicalIndex: number; price: number; time?: number }) => ({
-            logicalIndex: anchor.logicalIndex,
-            price: anchor.price,
-            time: anchor.time,
-          }));
-        })
-      )
-      .toEqual(expectedAnchors);
+    // The chart works the times out once and keeps them apart: the drawings are not written again
+    // until there is an edit.
+    const readSaved = () =>
+      page.evaluate(() => ({
+        drawings: JSON.parse(window.localStorage.getItem('procharting.drawings') ?? '[]'),
+        metadata: JSON.parse(
+          window.localStorage.getItem('procharting.drawings.metadata.v1') ?? '{}',
+        ),
+      }));
+    const expectTimesKeptApart = async () => {
+      await expect
+        .poll(async () => (await readSaved()).metadata['legacy-timeframe-line'])
+        .toEqual({
+          symbol: 'BTCUSDT',
+          anchorTimes: expectedAnchors.map(({ logicalIndex, time }) => ({ logicalIndex, time })),
+        });
+      const [drawing] = (await readSaved()).drawings;
+      expect(drawing.anchors).toEqual(
+        expectedAnchors.map(({ logicalIndex, price }) => ({ logicalIndex, price })),
+      );
+    };
+    await expectTimesKeptApart();
 
     await page.getByRole('button', { name: 'Timeframe' }).click();
     await page.locator('#timeframe-menu [data-menu-value="4h"]').click();
     await expect(page.locator('canvas.chart-canvas')).toHaveAttribute('aria-label', 'BTC/USDT 4h chart pane 1');
 
-    await expect
-      .poll(() =>
-        page.evaluate(() => {
-          const rawDrawings = window.localStorage.getItem('procharting.drawings');
-          const drawing = rawDrawings ? JSON.parse(rawDrawings)[0] : null;
-          return drawing?.anchors?.map((anchor: { logicalIndex: number; price: number; time?: number }) => ({
-            logicalIndex: anchor.logicalIndex,
-            price: anchor.price,
-            time: anchor.time,
-          }));
-        })
-      )
-      .toEqual(expectedAnchors);
+    await page.waitForTimeout(400);
+    await expectTimesKeptApart();
+
+    // An edit saves the whole list, the times included.
+    const canvas = page.locator('canvas.chart-canvas');
+    await page.getByRole('button', { name: 'Trendline drawing tool group' }).click();
+    await page
+      .getByRole('menu', { name: 'Trend line tools' })
+      .getByRole('menuitemradio', { name: 'Trendline' })
+      .click();
+    const box = (await canvas.boundingBox())!;
+    await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.3);
+    await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.5);
+    await expect.poll(async () => (await readSaved()).drawings.length).toBe(2);
+    expect((await readSaved()).drawings[0].anchors).toEqual(expectedAnchors);
+    await page.reload();
+    await expect(canvas).toHaveAttribute('data-drawings-count', '2');
+    expect((await readSaved()).drawings[0].anchors).toEqual(expectedAnchors);
   });
 
   test('shows signup/login entry points and keeps account tools gated', async ({ page }) => {

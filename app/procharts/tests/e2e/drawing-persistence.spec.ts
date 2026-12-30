@@ -706,6 +706,328 @@ test.describe('drawing persistence across tabs', () => {
     });
   }
 
+  /** Holds a page's candles and gives it its own bars. Returns the release. */
+  const holdCandles = async (page: Page, start: number) => {
+    let release = () => {};
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(
+      (url) => url.pathname === '/api/binance',
+      async (route) => {
+        await released;
+        const klines = createMockKlines().map(([time, ...rest]) => [
+          Number(time) - FIXTURE_START + start,
+          ...rest,
+        ]);
+        await route.fulfill({ json: klines });
+      },
+    );
+    return release;
+  };
+  const DAY = 86_400_000;
+  const canvasOf = (page: Page) => page.locator('canvas.chart-canvas').first();
+  /** The save 250 ms after a change does not run, so `pagehide` is the first one. */
+  const holdAutosave = (page: Page) =>
+    page.addInitScript(() => {
+      const originalSetTimeout = window.setTimeout.bind(window);
+      window.setTimeout = ((handler: TimerHandler, delay?: number, ...args: unknown[]) =>
+        delay === 250 ? 0 : originalSetTimeout(handler, delay, ...args)) as typeof setTimeout;
+    });
+  const blockStorageEvents = (page: Page) =>
+    page.addInitScript(() =>
+      window.addEventListener('storage', (event) => event.stopImmediatePropagation(), true),
+    );
+  const flush = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+
+  for (const delayed of [false, true]) {
+    test(`two charts agree on the symbol and dates of an old drawing, with ${delayed ? 'delayed' : 'live'} storage events`, async ({
+      page: btcPage,
+      context,
+    }) => {
+      const diagnostics: string[] = [];
+      const { symbol: _none, ...withoutSymbol } = DRAWING_WITHOUT_TIMES;
+      const { writer } = await openStorageWriter(context, {
+        [DRAWINGS_STORAGE_KEY]: [withoutSymbol],
+      });
+      const ethPage = await context.newPage();
+      if (delayed) await blockStorageEvents(ethPage);
+      const releaseBtc = await holdCandles(btcPage, FIXTURE_START);
+      const releaseEth = await holdCandles(ethPage, FIXTURE_START - 30 * DAY);
+      await openChart(btcPage, diagnostics);
+      await openChart(ethPage, diagnostics, 'ETHUSDT');
+
+      releaseBtc();
+      await expect
+        .poll(() =>
+          writer.evaluate((key) => localStorage.getItem(key), DRAWING_METADATA_STORAGE_KEY),
+        )
+        .toContain('BTCUSDT');
+      releaseEth();
+      await expect(canvasOf(ethPage)).toHaveAttribute('data-candle-count', '240');
+      await expect(canvasOf(ethPage)).toHaveAttribute('data-drawings-count', '0');
+      await createTrendline(ethPage);
+      await flush(ethPage);
+      await expect.poll(async () => (await readPersistedDrawingIds(ethPage)).length).toBe(2);
+      const [old, added] = await writer.evaluate(
+        (key) => JSON.parse(localStorage[key]),
+        DRAWINGS_STORAGE_KEY,
+      );
+      expect([old.id, old.symbol, added.symbol]).toEqual([
+        DELETED_DRAWING_ID,
+        'BTCUSDT',
+        'ETHUSDT',
+      ]);
+      expect(old.anchors.map((anchor: { time: number }) => anchor.time)).toEqual(
+        SEEDED_DRAWING.anchors.map((anchor) => anchor.time),
+      );
+      for (const chart of [btcPage, ethPage]) {
+        await chart.reload();
+        await expect(canvasOf(chart)).toHaveAttribute('data-candle-count', '240');
+        await expect(canvasOf(chart)).toHaveAttribute('data-drawings-count', '1');
+      }
+      expect(diagnostics).toEqual([]);
+    });
+  }
+
+  test('anchor times are never read from the bars of another symbol', async ({ page, context }) => {
+    const diagnostics: string[] = [];
+    const { writer } = await openStorageWriter(context, {
+      [DRAWINGS_STORAGE_KEY]: [DRAWING_WITHOUT_TIMES],
+    });
+    const readMetadata = () =>
+      writer.evaluate((key) => localStorage.getItem(key), DRAWING_METADATA_STORAGE_KEY);
+    const ethPage = await context.newPage();
+    (await holdCandles(ethPage, FIXTURE_START - 30 * DAY))();
+    await openChart(ethPage, diagnostics, 'ETHUSDT', 0);
+    await expect(canvasOf(ethPage)).toHaveAttribute('data-candle-count', '240');
+    await ethPage.waitForTimeout(400);
+    expect(await readMetadata()).toBeNull();
+
+    await openChart(page, diagnostics);
+    await expect.poll(readMetadata).toContain('BTCUSDT');
+    await createTrendline(page);
+    await expect.poll(async () => (await readPersistedDrawingIds(page)).length).toBe(2);
+    expect(
+      await writer.evaluate(
+        (key) =>
+          JSON.parse(localStorage[key])[0].anchors.map((anchor: { time: number }) => anchor.time),
+        DRAWINGS_STORAGE_KEY,
+      ),
+    ).toEqual(SEEDED_DRAWING.anchors.map((anchor) => anchor.time));
+    expect(diagnostics).toEqual([]);
+  });
+
+  const DATED_DRAWING = { ...UNDATED_DRAWING, createdAt: 123 };
+  const POSITION_ID = 'trend-line-123-0';
+  for (const delayed of [false, true]) {
+    test(`a deletion holds when an older tab gives the drawing its id first, with ${delayed ? 'delayed' : 'live'} storage events`, async ({
+      page,
+      context,
+    }) => {
+      const diagnostics: string[] = [];
+      const { write } = await openStorageWriter(context, {
+        [DRAWINGS_STORAGE_KEY]: [DATED_DRAWING],
+      });
+      await holdAutosave(page);
+      if (delayed) await blockStorageEvents(page);
+      await openChart(page, diagnostics);
+      await page.getByRole('button', { name: 'Object tree and data window' }).click();
+      await page.locator('.wb-tree-row.wb-tree-drawing').first().click();
+      await page.getByRole('button', { name: 'Delete drawing', exact: true }).click();
+      await expect(canvasOf(page)).toHaveAttribute('data-drawings-count', '0');
+
+      // What the earlier version's own save on opening makes of the same drawing.
+      await write({
+        [DRAWINGS_STORAGE_KEY]: [
+          { ...DATED_DRAWING, id: POSITION_ID, locked: false, visible: true, text: '' },
+          { ...DATED_DRAWING, id: 'identified' },
+        ],
+      });
+      await flush(page);
+      await expect.poll(() => readPersistedDrawingIds(page)).toEqual(['identified']);
+      await expect(canvasOf(page)).toHaveAttribute('data-drawings-count', '1');
+      await page.reload();
+      await expect(canvasOf(page)).toHaveAttribute('data-candle-count', '240');
+      await expect(canvasOf(page)).toHaveAttribute('data-drawings-count', '1');
+      expect(diagnostics).toEqual([]);
+    });
+  }
+
+  test('a deletion marker that could not be saved while opening is saved later', async ({
+    page,
+    context,
+  }) => {
+    const diagnostics: string[] = [];
+    const { writer, write } = await openStorageWriter(context, {
+      [DRAWINGS_STORAGE_KEY]: [DATED_DRAWING],
+      [DELETED_DRAWING_IDS_STORAGE_KEY]: [POSITION_ID],
+    });
+    await page.addInitScript((journalKey) => {
+      if (window.sessionStorage.getItem('e2e.journal-failed') !== null) return;
+      const originalSetItem = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (key === journalKey && window.sessionStorage.getItem('e2e.journal-failed') === null) {
+          originalSetItem.call(window.sessionStorage, 'e2e.journal-failed', 'true');
+          throw new DOMException('Injected journal failure', 'QuotaExceededError');
+        }
+        originalSetItem.call(this, key, value);
+      };
+    }, DELETED_DRAWING_IDS_STORAGE_KEY);
+    await openChart(page, diagnostics, undefined, 0);
+    await expect
+      .poll(() => page.evaluate(() => sessionStorage.getItem('e2e.journal-failed')))
+      .toBe('true');
+    await flush(page);
+    await expect
+      .poll(() =>
+        writer.evaluate(
+          (key) => JSON.parse(localStorage[key]).length,
+          DELETED_DRAWING_IDS_STORAGE_KEY,
+        ),
+      )
+      .toBe(2);
+
+    await write({ [DRAWINGS_STORAGE_KEY]: [OTHER_DRAWING, DATED_DRAWING] });
+    await expect(canvasOf(page)).toHaveAttribute('data-drawings-count', '1');
+    await page.reload();
+    await expect(canvasOf(page)).toHaveAttribute('data-candle-count', '240');
+    await expect(canvasOf(page)).toHaveAttribute('data-drawings-count', '1');
+    expect(diagnostics).toEqual([]);
+  });
+
+  for (const savedElsewhere of [false, true]) {
+    test(`a symbol that could not be saved is ${savedElsewhere ? 'replaced by the one another tab saved' : 'saved with the next save'}`, async ({
+      page,
+      context,
+    }) => {
+      const diagnostics: string[] = [];
+      const { writer, write } = await openStorageWriter(context, {
+        [DRAWINGS_STORAGE_KEY]: [DRAWING_WITHOUT_SYMBOL],
+      });
+      const readMetadata = () =>
+        writer.evaluate((key) => localStorage.getItem(key), DRAWING_METADATA_STORAGE_KEY);
+      await holdAutosave(page);
+      await blockStorageEvents(page);
+      await page.addInitScript((metadataKey) => {
+        if (window.sessionStorage.getItem('e2e.metadata-failed') !== null) return;
+        const originalSetItem = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (key, value) {
+          if (
+            key === metadataKey &&
+            window.sessionStorage.getItem('e2e.metadata-failed') === null
+          ) {
+            originalSetItem.call(window.sessionStorage, 'e2e.metadata-failed', 'true');
+            throw new DOMException('Injected metadata failure', 'QuotaExceededError');
+          }
+          originalSetItem.call(this, key, value);
+        };
+      }, DRAWING_METADATA_STORAGE_KEY);
+      await openChart(page, diagnostics);
+      await expect
+        .poll(() => page.evaluate(() => sessionStorage.getItem('e2e.metadata-failed')))
+        .toBe('true');
+      expect(await readMetadata()).toBeNull();
+      const symbol = savedElsewhere ? 'ETHUSDT' : 'BTCUSDT';
+      if (savedElsewhere) {
+        await write({ [DRAWING_METADATA_STORAGE_KEY]: { [DELETED_DRAWING_ID]: { symbol } } });
+      }
+
+      await flush(page);
+      await expect.poll(readMetadata).toContain(symbol);
+      await expect(canvasOf(page)).toHaveAttribute(
+        'data-drawings-count',
+        savedElsewhere ? '0' : '1',
+      );
+      expect(
+        await writer.evaluate((key) => JSON.parse(localStorage[key]), DRAWINGS_STORAGE_KEY),
+      ).toEqual([DRAWING_WITHOUT_SYMBOL]);
+      for (const [opened, count] of [
+        ['ETHUSDT', savedElsewhere ? '1' : '0'],
+        ['BTCUSDT', savedElsewhere ? '0' : '1'],
+      ] as const) {
+        await page.goto(`/?symbol=${opened}`);
+        await expect(canvasOf(page)).toHaveAttribute('data-candle-count', '240');
+        await expect(canvasOf(page)).toHaveAttribute('data-drawings-count', count);
+      }
+      expect(diagnostics).toEqual([]);
+    });
+  }
+
+  const LEGACY_LAYOUTS_STORAGE_KEY = 'procharting.chartLayouts';
+  for (const trigger of ['startup save', 'pagehide']) {
+    test(`importing drawings from old layouts leaves a list another tab has just made alone, ${trigger}`, async ({
+      page,
+      context,
+    }) => {
+      const diagnostics: string[] = [];
+      const { writer } = await openStorageWriter(context, {
+        [LEGACY_LAYOUTS_STORAGE_KEY]: [{ drawings: [SEEDED_DRAWING] }],
+      });
+      await writer.evaluate((key) => localStorage.removeItem(key), DRAWINGS_STORAGE_KEY);
+      if (trigger === 'pagehide') await holdAutosave(page);
+      // The other tab saves its list after the chart has found none and while it reads the layouts.
+      await page.addInitScript(
+        ({ drawingsKey, layoutsKey, list }) => {
+          if (window.sessionStorage.getItem('e2e.list-made') !== null) return;
+          const originalGetItem = Storage.prototype.getItem;
+          let foundNone = false;
+          Storage.prototype.getItem = function (key) {
+            const value = originalGetItem.call(this, key);
+            if (key === drawingsKey && value === null) foundNone = true;
+            if (
+              key === layoutsKey &&
+              foundNone &&
+              originalGetItem.call(window.sessionStorage, 'e2e.list-made') === null
+            ) {
+              window.sessionStorage.setItem('e2e.list-made', 'true');
+              window.localStorage.setItem(drawingsKey, list);
+            }
+            return value;
+          };
+        },
+        {
+          drawingsKey: DRAWINGS_STORAGE_KEY,
+          layoutsKey: LEGACY_LAYOUTS_STORAGE_KEY,
+          list: JSON.stringify([OTHER_DRAWING]),
+        },
+      );
+      await openChart(page, diagnostics);
+      expect(await page.evaluate(() => sessionStorage.getItem('e2e.list-made'))).toBe('true');
+      if (trigger === 'pagehide') await flush(page);
+      else await page.waitForTimeout(500);
+      expect(await readPersistedDrawingIds(page)).toEqual([OTHER_DRAWING.id]);
+      await page.reload();
+      await expect(canvasOf(page)).toHaveAttribute('data-candle-count', '240');
+      await expect(canvasOf(page)).toHaveAttribute('data-drawings-count', '1');
+      expect(await readPersistedDrawingIds(page)).toEqual([OTHER_DRAWING.id]);
+      expect(diagnostics).toEqual([]);
+    });
+  }
+
+  for (const isDeleted of [true, false]) {
+    test(`a drawing without an id in an old layout is ${isDeleted ? 'not imported after an earlier version deleted it' : 'imported'}`, async ({
+      page,
+      context,
+    }) => {
+      const diagnostics: string[] = [];
+      const { writer } = await openStorageWriter(context, {
+        [LEGACY_LAYOUTS_STORAGE_KEY]: [{ drawings: [DATED_DRAWING] }],
+        [DELETED_DRAWING_IDS_STORAGE_KEY]: isDeleted ? [POSITION_ID] : [],
+      });
+      await writer.evaluate((key) => localStorage.removeItem(key), DRAWINGS_STORAGE_KEY);
+      const drawingCount = isDeleted ? 0 : 1;
+      await openChart(page, diagnostics, undefined, drawingCount);
+      await page.waitForTimeout(500);
+      await flush(page);
+      expect(await readPersistedDrawingIds(page)).toEqual(isDeleted ? [] : [POSITION_ID]);
+      await page.reload();
+      await expect(canvasOf(page)).toHaveAttribute('data-candle-count', '240');
+      await expect(canvasOf(page)).toHaveAttribute('data-drawings-count', String(drawingCount));
+      expect(diagnostics).toEqual([]);
+    });
+  }
+
   test('synchronizes deletion and undo when only the deletion journal changes', async ({
     page,
     context,

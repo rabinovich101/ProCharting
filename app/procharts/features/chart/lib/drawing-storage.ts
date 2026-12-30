@@ -72,11 +72,11 @@ export const hasLocalDrawingEdits = <Drawing extends { id: string }>(
     return drawing !== before && JSON.stringify(drawing) !== JSON.stringify(before);
   });
 
-/**
- * An id for a drawing stored without one. It comes from the stored content, so every load and
- * every tab gets the same id until an edit saves it.
- */
-export const createStoredDrawingId = (drawing: { kind?: unknown; createdAt?: unknown }): string => {
+/** Names a drawing stored without an id by what is stored, wherever in the list it is. */
+export const createDrawingContentId = (drawing: {
+  kind?: unknown;
+  createdAt?: unknown;
+}): string => {
   // FNV-1a, 32 bits.
   let hash = 0x811c9dc5;
   for (const character of JSON.stringify(drawing)) {
@@ -86,18 +86,72 @@ export const createStoredDrawingId = (drawing: { kind?: unknown; createdAt?: unk
   return `${String(drawing.kind)}-${createdAt}-${hash.toString(36)}`;
 };
 
+/** What a tab knows about drawings stored without an id. `identifyStoredDrawings` adds to both. */
+export interface StoredDrawingIdentity {
+  deletedIds: Set<string>;
+  /** The id of a drawing by its content id. */
+  contentIds: Map<string, string>;
+}
+
 /**
- * The id that versions before `createStoredDrawingId` gave such a drawing, from its position in
- * the list. Only for reading their deletion markers. They dated a drawing without `createdAt` by
- * the clock, so that id cannot be known again.
+ * The ids of stored drawings. One without an id gets the id every version has given it, from its
+ * kind, date and position, so tabs of different versions agree on it. The position changes when
+ * the list does, so the content id says which drawing it is: a known one keeps its id, and a
+ * deleted one is found again and stays deleted. Versions before this dated a drawing without
+ * `createdAt` by the clock; it gets its content id.
  */
-export const getPreviousStoredDrawingId = (
-  drawing: { kind?: unknown; createdAt?: unknown },
-  index: number,
-): string | null =>
-  Number.isFinite(drawing.createdAt)
-    ? `${String(drawing.kind)}-${String(drawing.createdAt)}-${index}`
-    : null;
+export const identifyStoredDrawings = (
+  drawings: ReadonlyArray<{ id?: unknown; kind?: unknown; createdAt?: unknown }>,
+  { deletedIds, contentIds }: StoredDrawingIdentity,
+): string[] => {
+  const ownId = (drawing: { id?: unknown }) =>
+    typeof drawing.id === 'string' && drawing.id !== '' ? drawing.id : null;
+  const takenIds = new Set(drawings.map(ownId));
+  const seen = new Map<string, string>();
+
+  return drawings.map((drawing, index) => {
+    const id = ownId(drawing);
+    if (id !== null) return id;
+
+    const contentId = createDrawingContentId(drawing);
+    const seenId = seen.get(contentId);
+    if (seenId !== undefined) return seenId;
+    const positionId = Number.isFinite(drawing.createdAt)
+      ? `${String(drawing.kind)}-${String(drawing.createdAt)}-${index}`
+      : null;
+    const knownId = contentIds.get(contentId) ?? null;
+    const markedId = knownId ?? positionId;
+    let resolvedId = contentId;
+    if (deletedIds.has(contentId) || (markedId !== null && deletedIds.has(markedId))) {
+      deletedIds.add(contentId);
+    } else {
+      resolvedId =
+        [knownId, positionId].find((candidate) => candidate !== null && !takenIds.has(candidate)) ??
+        contentId;
+      contentIds.set(contentId, resolvedId);
+    }
+    takenIds.add(resolvedId);
+    seen.set(contentId, resolvedId);
+    return resolvedId;
+  });
+};
+
+/**
+ * Marks a deleted drawing under its content ids too, so that an older list that still has it
+ * without an id cannot bring it back from another position. An undo takes those marks away.
+ */
+export const markDeletedContent = (
+  deletedIds: ReadonlySet<string>,
+  restoredIds: ReadonlySet<string>,
+  contentIds: ReadonlyMap<string, string>,
+): Set<string> => {
+  const marked = new Set(deletedIds);
+  for (const [contentId, id] of contentIds) {
+    if (deletedIds.has(id)) marked.add(contentId);
+    else if (restoredIds.has(id)) marked.delete(contentId);
+  }
+  return marked;
+};
 
 /** The time worked out for an anchor at this place on the chart, and for no other. */
 interface AnchorTime {
@@ -106,32 +160,49 @@ interface AnchorTime {
 }
 
 export interface DrawingMetadata {
+  /** The symbol on whose bars the rest was worked out, and the drawing's own if it has none. */
   symbol?: string;
   /** In the order of the anchors; null where the stored anchor has a time. */
   anchorTimes?: Array<AnchorTime | null>;
+  /** The content ids it was stored under before it had an id. */
+  contentIds?: string[];
+}
+
+/** What this tab has worked out for a drawing. `hadSymbol`: the drawing names its symbol itself. */
+export interface FoundDrawingMetadata extends DrawingMetadata {
+  hadSymbol?: boolean;
 }
 
 /**
- * Adds what was just worked out to what is saved. The saved values stay, except for an anchor that
- * another version has moved since: its saved time belongs to the old place.
+ * Adds what was just worked out to what is saved. The saved values stay, so that every tab gives
+ * the same answer, except for a drawing that another version has given a symbol of its own since,
+ * and an anchor it has moved.
  */
 export const mergeDrawingMetadata = (
   saved: DrawingMetadata | undefined,
-  found: DrawingMetadata,
-): DrawingMetadata => ({
-  ...found,
-  ...saved,
-  ...(found.anchorTimes
-    ? {
-        anchorTimes: found.anchorTimes.map((anchorTime, index) => {
-          const savedTime = saved?.anchorTimes?.[index] ?? null;
-          return anchorTime === null || savedTime?.logicalIndex === anchorTime.logicalIndex
-            ? savedTime
-            : anchorTime;
-        }),
-      }
-    : {}),
-});
+  { hadSymbol = false, contentIds: foundIds = [], ...found }: FoundDrawingMetadata,
+): DrawingMetadata => {
+  const ids = Array.from(new Set([...(saved?.contentIds ?? []), ...foundIds]));
+  const contentIds = ids.length > 0 ? { contentIds: ids } : {};
+  if (saved?.symbol !== undefined && found.symbol !== undefined && saved.symbol !== found.symbol) {
+    return { ...(hadSymbol ? found : saved), ...contentIds };
+  }
+  return {
+    ...found,
+    ...saved,
+    ...(found.anchorTimes
+      ? {
+          anchorTimes: found.anchorTimes.map((anchorTime, index) => {
+            const savedTime = saved?.anchorTimes?.[index] ?? null;
+            return anchorTime === null || savedTime?.logicalIndex === anchorTime.logicalIndex
+              ? savedTime
+              : anchorTime;
+          }),
+        }
+      : {}),
+    ...contentIds,
+  };
+};
 
 /** Reads `DRAWING_METADATA_STORAGE_KEY`. Unreadable text counts as none: it can be worked out again. */
 export const parseDrawingMetadata = (raw: string | null): Map<string, DrawingMetadata> => {
@@ -162,7 +233,10 @@ export const fillDrawingMetadata = <
   let changed = false;
   const filled = drawings.map((drawing) => {
     const { symbol, anchorTimes } = metadata.get(drawing.id) ?? {};
-    const fillsSymbol = drawing.symbol === '' && typeof symbol === 'string' && symbol !== '';
+    if (typeof symbol !== 'string' || symbol === '') return drawing;
+    // Another symbol has other bars, so the same place on its chart is another time.
+    if (drawing.symbol !== '' && drawing.symbol !== symbol) return drawing;
+    const fillsSymbol = drawing.symbol === '';
     const times = drawing.anchors.map((anchor, index) => {
       const known = anchorTimes?.[index];
       return !Number.isFinite(anchor.time) && known?.logicalIndex === anchor.logicalIndex
@@ -186,6 +260,33 @@ export const fillDrawingMetadata = <
   });
   return changed ? filled : drawings;
 };
+
+/** Takes back what `fillDrawingMetadata` filled in, and nothing that has changed since. */
+export const clearDrawingMetadata = <
+  Drawing extends {
+    id: string;
+    symbol: string;
+    anchors: Array<{ logicalIndex: number; time?: number }>;
+  },
+>(
+  drawings: Drawing[],
+  filledIn: ReadonlyMap<string, FoundDrawingMetadata>,
+): Drawing[] =>
+  drawings.map((drawing) => {
+    const { symbol, hadSymbol, anchorTimes } = filledIn.get(drawing.id) ?? {};
+    if (symbol === undefined || drawing.symbol !== symbol) return drawing;
+    return {
+      ...drawing,
+      symbol: hadSymbol ? drawing.symbol : '',
+      anchors: drawing.anchors.map((anchor, index) => {
+        const filled = anchorTimes?.[index];
+        if (!filled || filled.time !== anchor.time) return anchor;
+        if (filled.logicalIndex !== anchor.logicalIndex) return anchor;
+        const { time: _time, ...withoutTime } = anchor;
+        return withoutTime as typeof anchor;
+      }),
+    };
+  });
 
 /** One drawing per id: the place of the first and the content of the last, as a merge keeps it. */
 export const removeDuplicateDrawings = <Drawing extends { id: string }>(
