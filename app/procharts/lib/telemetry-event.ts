@@ -101,7 +101,6 @@ export function parseTelemetryEvent(value: unknown): ClientTelemetryEvent | null
       'publish-images',
       'market-data',
       'scanner-availability',
-      'ci-runner',
     ].includes(String(candidate.workflow))
       ? { workflow: String(candidate.workflow) }
       : {}),

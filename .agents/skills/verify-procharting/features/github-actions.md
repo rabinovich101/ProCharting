@@ -1,5 +1,8 @@
 # GitHub Actions runner cleanup, restart policy, placement and scanner dispatch
 
+No workflow uses the `procharts-ci` runner any more. Steps 1 to 5 and 7 below apply only while it is
+still registered (`infra/github-runner/README.md`, "Unregister the CI runner").
+
 ## Entry points
 
 - Repository **Actions** -> a trusted CI run -> a completed job -> **Complete runner**.
@@ -53,8 +56,7 @@
    `▲ Next.js`. A bare `exit code 255` with a nonzero OOM count is a guest OOM that killed
    the `docker-buildx` client, not a build error.
 7. After `cleanup.sh` with the Playwright keeper is installed on VM 104, the second CI run
-   on VM 104 after that (`CI_RUNNER` not `github-hosted`; hosted runners always pull) must not
-   pull the image: the stale-chip and mobile steps start with no
+   on VM 104 after that must not pull the image (hosted runners always pull it): the stale-chip and mobile steps start with no
    `Unable to find image 'mcr.microsoft.com/playwright…'` line, and the stale-chip step's
    `memory-report.sh` timeline shows no container-less first minute. Its "Largest dockerd
    RSS" line reports the Go heap in use and freed-but-held; compare it with a pulling run
@@ -64,8 +66,8 @@
    covers the keeper's selection (newest by creation date), its replacement, the filtered
    prune, and the run without any Playwright image.
 8. Try the Actions UI with an isolated Playwright browser and inspect Console and
-   Network/DevTools. A signed-out browser gets HTTP 404 for this private repository;
-   record that limitation and use authenticated `gh` API/logs for operational proof.
+   Network/DevTools. The repository is public, so a signed-out browser shows runs and
+   jobs; job logs need a sign-in, so read them with authenticated `gh`.
    Never insert a GitHub token into page content or browser URLs.
 
 No chart, scanner, watchlist, or documentation application route changes here.
@@ -73,44 +75,24 @@ Browser navigation alone is not evidence that server cleanup executed. Record
 the real job URL, hook result, and disk measurements in the pull request; remove owned
 browser artifacts and installation staging files afterward.
 
-## Runner placement (pinned to VM 104 since 2026-12-07)
+## Runner placement
 
-Entry points: repository **Settings** -> **Secrets and variables** -> **Actions** (`CI_RUNNER`,
-`CI_RUNNER_MODE`, `CI_GITHUB_MINUTES_QUOTA`, `CI_GITHUB_MINUTES_RESERVE`,
-`CI_RUNNER_EXHAUSTED_MONTH`, secret `CI_RUNNER_BUDGET_TOKEN`), and the **CI runner** workflow.
+Entry points: **Settings** -> **Actions** -> **Runners**, and the runner name in any job's log.
 
-1. Run `rtk proxy node --test scripts/tests/ci-runner-budget.test.mjs`. Against a fake GitHub API it
-   covers the usage threshold, paid usage, a refused hosted job (month pin, re-run of the newest
-   same-repository run only, no fork or third attempt), a job cancelled by a hosted-runner outage,
-   a run refused just before the month reset, an unreadable usage report, a dead or missing token,
-   invalid settings, and annotation text that tries to open a new log line.
-2. With `CI_RUNNER=github-hosted`, a CI run's heavy jobs report a `GitHub Actions N` runner and
-   `ubuntu-latest` label, while `Detect changed areas` and `CI required` report `procharts-ci`:
+1. Run `node --test scripts/tests/workflow-runners.test.mjs`. Every job must be on `ubuntu-latest`
+   except `deploy` (`deploy-vm.yml`), `session-guard` and `daily-tail`
+   (`market-data-daily-tail.yml`), and neither of those two files may start from a pull request.
+   A new self-hosted job, or a `runs-on` the test cannot read, fails it.
+2. On a real CI run, every job reports a `GitHub Actions <n>` runner:
    `gh api repos/rabinovich101/ProCharting/actions/runs/<id>/jobs --jq '.jobs[] | [.name,.runner_name] | @tsv'`.
-3. Set `CI_RUNNER=self-hosted`, re-run one hosted job with `gh run rerun <id> --job <job-id>`, and
-   confirm the new attempt's job reports `procharts-ci`. That is the path the monitor's re-run of
-   a refused run takes.
-4. After merge, `gh workflow run ci-runner.yml`, then read its **Choose the runner** log for the
-   usage line and the decision. Without `CI_RUNNER_BUDGET_TOKEN` it must warn and leave
-   `CI_RUNNER` alone when that already means VM 104, and fail when `CI_RUNNER` is `github-hosted`.
-
-5. In the pinned mode (`CI_RUNNER_MODE=self-hosted` since 2026-12-07), `gh variable list --repo
-   rabinovich101/ProCharting` shows `CI_RUNNER=self-hosted` and `CI_RUNNER_MODE=self-hosted`, the
-   **Choose the runner** log prints `CI runner: self-hosted (CI_RUNNER_MODE pins self-hosted)`,
-   and every job of a same-repository CI run reports `procharts-ci` in the `jobs` call of step 2.
-
-Steps 2 and 3 were done on PR #542 (run 36409597586): nine heavy jobs on `GitHub Actions N`, the
-two small jobs on `procharts-ci`, and the `python-runner` re-run (attempt 2) on `procharts-ci`.
-
-A refused job cannot be produced on demand without spending the account's included minutes, so
-the refused-job shape (`failure`, no runner, no steps) is covered only by the unit test until the
-first real month-end. When it happens, record the job's annotation text from the monitor log.
-
-Observed on 2026-12-07 for a reporter job, not a CI job: **Report workflow health** run
-47880590721, job `report` (then `ubuntu-latest`), concluded `failure` with an empty `runner_name`,
-no steps, label `ubuntu-latest`, and the annotation "The job was not started because recent
-account payments have failed or your spending limit needs to be increased. Please check the
-'Billing & plans' section in your settings". A refused hosted *CI* job has not been recorded yet.
+   Deploy VM's `Build and push images` job must too; its `Deploy ProCharts App` job reports
+   `procharts-vm`.
+3. Never test the fork path with a real fork pull request while a self-hosted runner is registered.
+   `gh api repos/rabinovich101/ProCharting/actions/runners --jq '.runners[].name'` lists what a fork
+   could name.
+4. A new job that calls the site from a hosted runner: check that Cloudflare does not challenge it
+   (no `cf-mitigated` response header). On 2026-12-30 five hosted runners got 20 healthy scans, and
+   the registry (`rdap.verisign.com`) answered 200 to each.
 
 ## Deploy VM main-only dispatch
 
@@ -130,8 +112,7 @@ Entry point: **Actions -> Deploy VM -> Run workflow** (branch picker and `image_
    `skipped` and `deploy` must fail at `Require main`, with Checkout and every later step
    skipped. If the guard were wrong, `Resolve release tag` would still reject the tag before
    `deploy-vm.sh`.
-4. Then the build path, `gh workflow run deploy-vm.yml --ref <branch>`, while `procharts-ci` is
-   idle. `build` must fail at `Require main` and `deploy` must be `skipped`. Cancel the run if
+4. Then the build path, `gh workflow run deploy-vm.yml --ref <branch>`. `build` must fail at `Require main` and `deploy` must be `skipped`. Cancel the run if
    `Require main` has not failed once the job starts: a build past it pushes `:latest`.
 5. Read conclusions with `gh run view <id> --json jobs --jq '.jobs[] | [.name, .conclusion,
    (.steps[] | "\(.name)=\(.conclusion)")] | @tsv'`. Never dispatch from `main` to test: that is
@@ -233,10 +214,9 @@ Before release, parse the workflow YAML and check these hold:
 - `timeout-minutes` stays at 2 or more, because the reporter's retry schedule is sized to it
   (worst case about 75 s plus about 10 s of setup);
 - the completion trigger invokes `scripts/report-observability.mjs`;
-- the `report` job's `runs-on` is `procharts-ci` (the same test asserts it and that the file has
-  no `ubuntu-latest`). After merge, `gh api repos/rabinovich101/ProCharting/actions/runs/<id>/jobs
+- after merge, `gh api repos/rabinovich101/ProCharting/actions/runs/<id>/jobs
   --jq '.jobs[] | [.name, .runner_name, .conclusion] | @tsv'` on a reporter run prints `report`,
-  `procharts-ci`, `success` (run 47893813093 on 2026-12-07, the first after #757 merged);
+  a `GitHub Actions <n>` runner and `success`;
 - the `report` job's `if` skips a Scanner availability run that concluded `success` or
   `cancelled` and nothing else. `node --test scripts/tests/scanner-availability-monitor.test.mjs`
   pins the expression's exact text, and `scanner-availability.yml`'s PR trigger runs it
@@ -303,8 +283,8 @@ runs with event `workflow_dispatch`, and VM 104 administration.
    scanner-availability.yml on main.` per tick.
 3. From a workstation, `gh run list --repo rabinovich101/ProCharting --workflow
    scanner-availability.yml --event workflow_dispatch --limit 12 --json createdAt,conclusion`
-   must show runs about five minutes apart while the runner is idle, each with a `monitor` job
-   on `procharts-ci`. Issue writes still come from `github-actions[bot]`, so the issue
+   must show runs about five minutes apart, each with a `monitor` job on a `GitHub Actions <n>`
+   runner. Issue writes still come from `github-actions[bot]`, so the issue
    timeline does not change actor.
 4. Do not manufacture a scanner outage. The live test is the next VM 102 reboot at 08:00
    Asia/Jerusalem (05:00Z in summer, 06:00Z in winter). A run that fails before 08:12 local
@@ -338,6 +318,6 @@ Entry points: **Actions -> Domain registration** (`.github/workflows/domain-regi
    action, and writes nothing. With `GITHUB_REPOSITORY` and `GITHUB_TOKEN` set it also reads the
    existing issue and its comments.
 3. After merge, dispatch the workflow with `dry_run` ticked and read the job log: the job runs on
-   `procharts-ci` and prints the same summary. A dispatch without `dry_run` writes the issue.
+   `ubuntu-latest` and prints the same summary. A dispatch without `dry_run` writes the issue.
 4. No browser flow applies: the monitor has no UI. Read the issue and its comments with
    `gh issue view <n> --comments`.

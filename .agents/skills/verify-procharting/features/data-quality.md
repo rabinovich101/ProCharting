@@ -7,7 +7,7 @@
   repeated failure, healthy recovery, incident reuse/reopening, and uncertain
   GitHub create responses. These tests use isolated HTTP/GitHub fixtures.
 - `.github/workflows/scanner-availability.yml` probes the public stock scan from
-  VM 104. A VM 104 timer dispatches it every five minutes; GitHub's own schedule is a
+  a GitHub-hosted runner. A VM 104 timer dispatches it every five minutes; GitHub's own schedule is a
   sparse fallback (github-actions.md, "Scanner monitor dispatch timer"). It does not
   replace the database audits below.
   Three failed probes open an issue assigned to the repository owner; two healthy
@@ -21,9 +21,8 @@
   malformed successful responses, incomplete versus completed empty results, and
   normal empty results. Inspect CDP Runtime/Console/Network evidence. Fixtures
   prove the warning and retry control, not live market-provider coverage.
-- Record production observations separately from fixtures. VM 104 or shared-host
-  failure can delay checks, and a dispatched run waits behind any CI job on the one
-  runner, so five minutes is not a strict SLA.
+- Record production observations separately from fixtures. A VM 104
+  failure stops the five-minute dispatch, so five minutes is not a strict SLA.
 
 The private service monitors persisted OHLCV, daily quote consistency, and scanner readiness. Its operations API is not a public account endpoint.
 

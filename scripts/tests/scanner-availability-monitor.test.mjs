@@ -99,7 +99,8 @@ test('native fetch deadline also cancels a response whose JSON body never comple
   try {
     const result = await probeScanner({
       url: `http://127.0.0.1:${server.address().port}/scanner`,
-      timeoutMs: 100,
+      // Headers must arrive first, and the first fetch on a cold runner can take over 100 ms.
+      timeoutMs: 2_000,
       budgetMs: 50,
     });
     assert.equal(result.reason, 'timeout');
@@ -289,14 +290,13 @@ test('complete monitor opens one incident, keeps it, then closes after two healt
   assert.equal(writes.length, 2);
 });
 
-test('workflow isolates PR tests and fixes monitoring to the separate runner VM without hosted quota', async () => {
+test('workflow isolates PR tests from the monitor and its issue token', async () => {
   const workflow = await readFile(
     new URL('../../.github/workflows/scanner-availability.yml', import.meta.url),
     'utf8',
   );
   assert.match(workflow, /cron: '3-58\/5 \* \* \* \*'/);
   assert.match(workflow, /monitor:\n\s+if: github.event_name != 'pull_request'/);
-  assert.match(workflow, /runs-on: procharts-ci/);
   assert.match(workflow, /issues: write/);
   assert.match(workflow, /^\s+actions: read$/m);
   assert.match(workflow, /cancel-in-progress: false/);
@@ -307,11 +307,11 @@ test('workflow isolates PR tests and fixes monitoring to the separate runner VM 
   assert.match(workflow, /^\s+- '\.github\/workflows\/report-observability\.yml'$/m);
   assert.match(
     workflow,
-    /\n  test:\n\s+if: github.event_name == 'pull_request'\n(?:\s+#.*\n)*\s+runs-on: \$\{\{ github\.event_name == 'pull_request' && github\.event\.pull_request\.head\.repo\.full_name != github\.repository && 'ubuntu-latest' \|\| 'procharts-ci' \}\}\n/,
+    /\n  test:\n\s+if: github.event_name == 'pull_request'\n(?:\s+#.*\n)*\s+runs-on: ubuntu-latest\n/,
   );
 });
 
-test('health reporter runs on VM 104 and skips a healthy or superseded monitor run', async () => {
+test('health reporter skips a healthy or superseded monitor run', async () => {
   const reporter = await readFile(
     new URL('../../.github/workflows/report-observability.yml', import.meta.url),
     'utf8',
@@ -324,8 +324,6 @@ test('health reporter runs on VM 104 and skips a healthy or superseded monitor r
       "(github.event.workflow_run.conclusion != 'success' && " +
       "github.event.workflow_run.conclusion != 'cancelled')",
   );
-  assert.match(reporter, /\n    runs-on: procharts-ci\n/);
-  assert.doesNotMatch(reporter, /ubuntu-latest/);
 });
 
 const dispatchRuns = (createdAt) => ({

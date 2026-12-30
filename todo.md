@@ -43,7 +43,7 @@ needs production access or a live session to confirm.
   log event per open/resolve, a `kind` filter on `/issues`, and an observability check that reads
   only that kind. Source: Rejected forming 1W/1M self-heal (2026-10-20).
 - [ ] PR C of the same plan: `scripts/health-incident-monitor.mjs` as a `main`-only job in
-  `scanner-availability.yml` on procharts-ci, reading the health API with a read-only
+  `scanner-availability.yml`, reading the health API with a read-only
   `PROCHARTS_HEALTH_TOKEN` repository secret (the user creates it) and opening, updating and
   closing one assigned GitHub issue per incident. Source: Rejected forming 1W/1M self-heal
   (2026-10-20).
@@ -882,33 +882,13 @@ needs production access or a live session to confirm.
 - [ ] Protect `main` with 'CI required' as the only required check; GitHub reports `protected:false`
   and the protection API returns 403 (private repo without Pro). Source: Reduce GitHub Actions spend
   (2026-08-29), old log L3829, L3870. (unconfirmed: plan-gated API)
-- [ ] On VM 104, with no job running, run `sudo bash infra/github-runner/install-cleanup.sh` to
-  install #541's Playwright-image keeper; until then each job re-pulls 2.7 GB and grows dockerd.
-  Source: CI runner: keep the Playwright image across jobs (2026-09-28), old log L14208; CI: the
-  stale-chip e2e runs against a production build (2026-09-28), old log L14188. (unconfirmed: install
-  not recorded)
-- [ ] After the VM 104 image keeper is installed, check a Playwright CI job prints no 'Unable to
-  find image' and record dockerd RSS in infra/github-runner/README.md. Source: CI runner: keep the
-  Playwright image across jobs (2026-09-28), old log L14209. (unconfirmed: depends on the install)
-- [ ] User decision on VM 104 memory: a 6 GB Proxmox balloon floor (plus one for VM 101) or a 2 GB
-  guest swap file; it runs at 3.76 GiB with no swap. Update infra/github-runner/README.md:12 and
-  :309-313. Source: CI runner: keep the listener through a job OOM and restart it on failure
-  (2026-09-27), old log L14023; CI runner: an OOM kills the e2e container, not the step's `docker`
-  client (2026-09-28), old log L14119; CI: the stale-chip e2e runs against a production build
-  (2026-09-28), old log L14187. (unconfirmed: user decision and host state)
-- [ ] With the user's approval, remove the unreferenced /usr/local/sbin/procharts-ci-cleanup on VM
-  104; the live script is /usr/local/lib/procharts-ci/cleanup.sh. Source: CI runner: keep the
-  listener through a job OOM and restart it on failure (2026-09-27), old log L14001. (unconfirmed:
-  host state)
-- [ ] At month-end, find a hosted CI job GitHub refused at the minutes limit in the ci-runner.yml
-  logs and record its shape in verify-procharting features/github-actions.md and
-  docs/architecture/deploy-and-infra.md ("Runner placement"). Source: CI: GitHub-hosted runners
-  until the free minutes run out, then VM 104 (2026-09-28), old log L13865. (unconfirmed: needs a
-  month-end run) 2026-12-07: a refused *reporter* job was recorded (Report workflow health run
-  47880590721: `failure`, empty `runner_name`, no steps, label `ubuntu-latest`, billing
-  annotation; features/github-actions.md). No refused CI job was captured, and with
-  `CI_RUNNER_MODE=self-hosted` CI no longer runs hosted, so one appears only if the mode returns
-  to `auto`.
+- [ ] Owner: unregister `procharts-ci`, stop its service on VM 104, delete the four `CI_*` variables
+  and `CI_RUNNER_BUDGET_TOKEN`, and revoke that token (infra/github-runner/README.md, "Unregister the
+  CI runner"). Until then a fork's pull request can still name the runner. Then delete the cleanup
+  scripts and their test, and /usr/local/sbin/procharts-ci-cleanup and /usr/local/lib/procharts-ci/
+  cleanup.sh on the guest. Keep VM 104: the dispatch timers run there.
+- [ ] Owner: choose option A or B in docs/plans/production-jobs-off-the-public-repository.md, so
+  `procharts-vm` can be unregistered too.
 - [ ] Read-only check that docs/runbooks/postgres-wal-storage.md matches VM 102 (fstab WAL lines,
   Docker drop-in, retained pg_wal directory, retention settings); fix the runbook where it differs.
   Source: PostgreSQL WAL storage runbook (2026-09-28), old log L14515. (unconfirmed: needs VM

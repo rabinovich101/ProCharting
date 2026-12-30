@@ -32,7 +32,6 @@ export async function reportWorkflowOutcome(
     'Publish Kubernetes Images': 'publish-images',
     'Maintain Daily Market Data': 'market-data',
     'Scanner availability': 'scanner-availability',
-    'CI runner': 'ci-runner',
   };
   const workflow = workflows[environment.WORKFLOW_NAME];
   const metadata = {

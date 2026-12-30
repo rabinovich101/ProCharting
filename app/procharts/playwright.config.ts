@@ -11,8 +11,8 @@ const adminCredentialsFile = path.join(process.cwd(), 'test-results', 'admin-cre
 
 process.env.PROCHARTS_ADMIN_CREDENTIALS_FILE = adminCredentialsFile;
 
-// `next dev` compiles each route on first request and keeps the compiler resident. On the CI
-// runner (VM 104, 3.76 GiB, no swap) `next-server` held 1.2-1.4 GiB for the whole spec and
+// `next dev` compiles each route on first request and keeps the compiler resident. On the
+// former CI runner (VM 104, 3.76 GiB, no swap) `next-server` held 1.2-1.4 GiB for the whole spec and
 // the container 2.3 GiB, which left the guest 8 MiB (CI run 36383295194).
 // `E2E_NEXT_SERVER=production` builds once and serves the build with `next start`, so the
 // compile ends before Chromium starts and the tests run against a small server; the
@@ -36,7 +36,7 @@ export default defineConfig({
       : `./node_modules/.bin/next dev ${serverAddress}`,
     url: baseURL,
     reuseExistingServer: false,
-    // The build takes about 2 minutes on the CI runner.
+    // The build took about 2 minutes on the former CI runner (VM 104).
     timeout: useProductionServer ? 360_000 : 120_000,
     env: {
       // Read by next.config.ts, and only by `next build`.

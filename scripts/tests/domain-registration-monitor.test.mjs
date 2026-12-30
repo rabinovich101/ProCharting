@@ -508,7 +508,7 @@ test('settings come from env with the committed defaults when a variable is empt
   }
 });
 
-test('workflow runs the monitor on procharts-ci and only the unit test on pull requests', async () => {
+test('workflow runs only the unit test on pull requests and the monitor otherwise', async () => {
   const workflow = await readFile(
     new URL('../../.github/workflows/domain-registration.yml', import.meta.url),
     'utf8',
@@ -518,11 +518,11 @@ test('workflow runs the monitor on procharts-ci and only the unit test on pull r
   assert.match(workflow, /workflow_dispatch:/);
   assert.match(
     workflow,
-    /test:\n\s+if: github.event_name == 'pull_request'\n(?:\s+#.*\n)*\s+runs-on: \$\{\{ github\.event_name == 'pull_request' && github\.event\.pull_request\.head\.repo\.full_name != github\.repository && 'ubuntu-latest' \|\| 'procharts-ci' \}\}\n/,
+    /test:\n\s+if: github.event_name == 'pull_request'\n(?:\s+#.*\n)*\s+runs-on: ubuntu-latest\n/,
   );
   assert.match(
     workflow,
-    /monitor:\n\s+if: github.event_name != 'pull_request'\n(?:\s+#.*\n)*\s+runs-on: procharts-ci/,
+    /monitor:\n\s+if: github.event_name != 'pull_request'\n(?:\s+#.*\n)*\s+runs-on: ubuntu-latest\n/,
   );
   assert.match(workflow, /issues: write/);
   assert.match(workflow, /cancel-in-progress: false/);

@@ -1,11 +1,15 @@
 # ProCharts self-hosted GitHub Actions runners
 
-ProCharts uses two repository-scoped runners. They have distinct labels and trust boundaries so CI cannot consume production disk or CPU.
+The repository is public. A pull request runs its own copy of a workflow file, so a fork can change
+`runs-on` and name any runner registered on this repository. A fork condition in the workflow does
+not prevent that. The only gate is the owner's approval of the run (fork approval policy
+`all_external_contributors`). GitHub's advice is not to use self-hosted runners on a public
+repository. No job may depend on a new one here.
 
-| Runner label | Proxmox guest | Purpose |
+| Runner label | Proxmox guest | State |
 | --- | --- | --- |
-| `procharts-ci` | VM 104, `procharts-ci` | Trusted CI, VM release-image builds, the scanner and domain monitors, and the workflow health reporter |
-| `procharts-vm` | VM 102, `procharts` | Production deployment and the nightly market-data tail only |
+| `procharts-ci` | VM 104, `procharts-ci` | No workflow uses it. It stays reachable until the owner unregisters it ([Unregister the CI runner](#unregister-the-ci-runner)). The guest stays for its [dispatch timers](#workflow-dispatch-timers). |
+| `procharts-vm` | VM 102, `procharts` | Production deployment and the nightly market-data tail. [The plan to move them](../../docs/plans/production-jobs-off-the-public-repository.md) waits for the owner's choice. |
 
 ## CI guest
 
@@ -17,43 +21,57 @@ The `runner` account is the SSH administration account. The Actions service runs
 
 The CI image requires Docker Engine, Buildx, and Docker Compose v2. On the Ubuntu 24.04 guest these come from matching Ubuntu packages; Compose is `docker-compose-v2`. Verify both `docker buildx version` and `docker compose version` as `gha` after provisioning or upgrading the guest. The market-data socket-contract test exercises Compose and fails before starting containers if the plugin is absent.
 
-The repository runner is registered with the single custom label `procharts-ci`. GitHub executes one job at a time on a runner, so parallel CI jobs queue on this VM. Add another isolated runner VM with the same label if build latency later matters more than capacity.
+The repository runner is registered with the single custom label `procharts-ci`. GitHub executes one job at a time on a runner. Do not register another runner on this repository while it is public.
 
 ## Workflow routing
 
-`.github/workflows/ci.yml` routes pushes and same-repository pull requests to `procharts-ci`. A fork pull request resolves to `ubuntu-latest`, so fork-controlled workflow code never reaches the persistent guest. `.github/workflows/deploy-vm.yml` builds images on `procharts-ci`, then deploys on `procharts-vm` only after the build succeeds.
+Every job runs on `ubuntu-latest` except three on `procharts-vm`: `deploy` in `deploy-vm.yml`, and
+`session-guard` and `daily-tail` in `market-data-daily-tail.yml`.
+`scripts/tests/workflow-runners.test.mjs` fails on any other self-hosted job.
 
-The nine heavy CI jobs run on `ubuntu-latest` instead while the repository variable `CI_RUNNER` is `github-hosted`. `.github/workflows/ci-runner.yml` runs on `procharts-ci` and sets it: `github-hosted` while the account's included Actions minutes last, `self-hosted` once `CI_GITHUB_MINUTES_QUOTA - CI_GITHUB_MINUTES_RESERVE` are used or GitHub refuses to start a hosted job. It then re-runs the refused run here. `changes`, `ci-required` and the monitor itself always run on `procharts-ci`, so VM 104 must stay online in both modes. `docs/architecture/deploy-and-infra.md` § Runner placement has the full rules.
+All actions are pinned to full commit SHAs, and the repository setting `sha_pinning_required`
+enforces that rule. The repository defaults `GITHUB_TOKEN` to read-only; individual jobs add only
+the permissions they need. Registration tokens are short-lived and must never be stored in the
+repository, Proxmox VM configuration, or cloud-init metadata.
 
-`CI_RUNNER_MODE` is pinned to `self-hosted` since 2026-12-07, so the heavy jobs stay on VM 104 every month. The account's 2,000 included minutes for December 2026 were used by 2026-12-04, by this repository's hosted CI and the account's other private repository, and GitHub then refused every hosted job ("The job was not started because recent account payments have failed or your spending limit needs to be increased."). To return to minute-based placement, run `gh variable set CI_RUNNER_MODE --repo rabinovich101/ProCharting --body auto` and then `gh workflow run ci-runner.yml --repo rabinovich101/ProCharting`.
+## Unregister the CI runner
 
-Other workflows on `procharts-ci`: `report-observability.yml`'s `report` job, and the `monitor` and pull-request `test` jobs of `scanner-availability.yml` and `domain-registration.yml`. The two `test` jobs use the same fork condition as `ci.yml`. Only fork pull requests, Deploy Kubernetes and Publish Kubernetes Images still resolve to `ubuntu-latest`.
+Each step needs the owner. Do them once a push to `main` has built and deployed with the build job
+on a GitHub-hosted runner.
 
-| Setting | Kind | Meaning |
-| --- | --- | --- |
-| `CI_RUNNER` | variable, written by the monitor | `github-hosted` or `self-hosted`; unset means `procharts-ci` |
-| `CI_RUNNER_MODE` | variable | `auto` (default); `github-hosted` or `self-hosted` pins one side |
-| `CI_GITHUB_MINUTES_QUOTA` | variable | included Linux minutes per month; default 1000 |
-| `CI_GITHUB_MINUTES_RESERVE` | variable | minutes left unused as a margin for usage-report lag; default 100 |
-| `CI_RUNNER_EXHAUSTED_MONTH` | variable, written by the monitor | `YYYY-MM` in which GitHub refused a job; VM 104 until the month changes |
-| `CI_RUNNER_BUDGET_TOKEN` | secret | fine-grained token: account **Plan: read**, this repository's **Variables: read and write** |
+1. Check that no queued or running job still names the runner. A run created before the move keeps
+   its old `runs-on`:
 
-Check the current placement and the monitor's last decisions with:
+   ```bash
+   gh run list --repo rabinovich101/ProCharting --status queued
+   gh run list --repo rabinovich101/ProCharting --status in_progress
+   ```
 
-```bash
-gh variable list --repo rabinovich101/ProCharting
-gh run list --repo rabinovich101/ProCharting --workflow ci-runner.yml --limit 5
-```
+2. GitHub -> **Settings** -> **Actions** -> **Runners** -> `procharts-ci` -> **Remove**.
+3. On VM 104, stop the service. Do not destroy the guest: it holds the dispatch timers.
 
-To keep CI on VM 104 regardless of minutes, set `CI_RUNNER_MODE` to `self-hosted` and run the workflow once (`gh workflow run ci-runner.yml`), and set `CI_RUNNER` to `self-hosted` directly if the change must apply before that run finishes. In `auto` mode the monitor overwrites a hand-set `CI_RUNNER` on its next run.
+   ```bash
+   sudo systemctl disable --now actions.runner.rabinovich101-ProCharting.procharts-ci.service
+   ```
 
-`CI_RUNNER_BUDGET_TOKEN` is the only credential that can change `CI_RUNNER`. If the **CI runner** workflow fails with HTTP 401 or 403, or says the token is not set, while `CI_RUNNER` is `github-hosted`, CI stays on GitHub until someone acts: run `gh variable set CI_RUNNER --repo rabinovich101/ProCharting --body self-hosted`, then replace the token with `gh secret set CI_RUNNER_BUDGET_TOKEN --repo rabinovich101/ProCharting`. Replace it before its expiry date, and whenever VM 104 is rebuilt.
+4. Delete what only the removed runner switch used, then revoke the token behind the secret under
+   **Settings** -> **Developer settings** -> **Fine-grained tokens**:
 
-Kubernetes publication and deployment remain GitHub-hosted. Publication verifies provenance with `--deny-self-hosted-runners`, while deployment handles the production kubeconfig. Moving either job would weaken its current trust boundary.
+   ```bash
+   for name in CI_RUNNER CI_RUNNER_MODE CI_GITHUB_MINUTES_QUOTA CI_GITHUB_MINUTES_RESERVE; do gh variable delete "$name" --repo rabinovich101/ProCharting; done
+   gh secret delete CI_RUNNER_BUDGET_TOKEN --repo rabinovich101/ProCharting
+   ```
 
-All actions scheduled on the self-hosted runners are pinned to full commit SHAs, and the repository setting `sha_pinning_required` enforces that rule. The repository defaults `GITHUB_TOKEN` to read-only; individual jobs add only the package permissions they require, except `ci-runner.yml`'s `choose` job, which adds `actions: write` to re-run refused CI runs and `checks: read` for their annotations. Registration tokens are short-lived and must never be stored in the repository, Proxmox VM configuration, or cloud-init metadata.
+5. Check the timers still dispatch: `gh run list --repo rabinovich101/ProCharting --workflow
+   scanner-availability.yml --event workflow_dispatch --limit 3` shows runs five minutes apart.
+
+After that, `cleanup.sh`, `job-completed.sh`, `install-cleanup.sh`, `30-restart.conf`,
+`scripts/tests/github-runner-cleanup.test.sh` and the sections "Disk cleanup" and "Restart and OOM
+policy" below have no use and can be deleted. `memory-report.sh` stays: `ci.yml` runs it.
 
 ## Operations
+
+The runner parts of this section apply only while `procharts-ci` is registered.
 
 Check runner state from an authenticated workstation:
 
@@ -154,7 +172,7 @@ this VM send a `workflow_dispatch` event for each one on `main` instead:
 
 | Timer | When | Workflow | Runs on |
 | --- | --- | --- | --- |
-| `procharts-ci-scanner-dispatch.timer` | minutes 03, 08, ..., 58 | `scanner-availability.yml` | this runner |
+| `procharts-ci-scanner-dispatch.timer` | minutes 03, 08, ..., 58 | `scanner-availability.yml` | `ubuntu-latest` |
 | `procharts-ci-daily-tail-dispatch.timer` | 21:30 UTC, Monday to Friday | `market-data-daily-tail.yml` | `procharts-vm` (VM 102) |
 
 Both services run `scanner-dispatch.sh`, which takes the workflow file as its argument and refuses
@@ -165,19 +183,19 @@ as a `::warning::` in the late scheduled run ("the VM 104 dispatch ... did not a
 `/admin/health` through the scanner coverage check. The daily-tail timer has `Persistent=true`: a
 tick missed while this VM was off is sent at boot. The workflow's session guard skips it after
 that night's refresh already succeeded, and while the New York session is open it refreshes only
-the settled sessions, so no forming daily bar is stored. The timers do not touch
-the runner service, so they can be installed while a job runs. Each scanner monitor job also runs
-the job-completed cleanup above, so the prune runs about every five minutes while the runner is
-otherwise idle.
+the settled sessions, so no forming daily bar is stored. The timers do not use the
+runner: they are separate systemd units with their own script and account, and they keep working
+after `procharts-ci` is unregistered. They do need VM 104 itself, so keep the guest running.
 
 Both services read one fine-grained token, **Actions: Read and write** on `ProCharting` only, from
 `/etc/procharts-ci/scanner-dispatch.token` (root, 0600). They run as a systemd `DynamicUser`, not
 `gha`: `LoadCredential=` copies the token into a directory only that service can read, and the
 script sends it to `curl` on stdin, so it never appears in a process's arguments. Docker access
-makes `gha` root-equivalent, so file permissions do not hide the token from CI jobs.
+makes `gha` root-equivalent, so file permissions would not hide the token from a job on this
+runner. No workflow schedules one now, and unregistering the runner closes that path.
 `deploy-and-infra.md` lists what a leaked token allows. `report-observability.yml` skips its job
-for a healthy or superseded Scanner availability run; keep that skip while the scanner timer is
-installed, or each of its 288 runs a day queues a second job on this one runner.
+for a healthy or superseded Scanner availability run, so the timer's 288 runs a day do not start
+288 more jobs.
 
 #### Install (owner)
 
@@ -404,10 +422,7 @@ the Playwright runner, and Chromium) held 2.24 GiB at the 15:38 OOM and 2.52 GiB
 CPUs peaked at 2.25 GiB. `dockerd` held 0.94 GiB and 0.68 GiB at the two kills and
 about 0.4 GiB when idle. Both the step and the daemon vary by about 0.3 GiB, and
 either can tip the guest over.
-While `CI_RUNNER` is `github-hosted` (see [Workflow routing](#workflow-routing)),
-`admin-security` and the other heavy jobs run on `ubuntu-latest`, so this step
-reaches VM 104 only after CI switches back. The Deploy VM image build still runs
-here.
+These figures are from when CI ran on VM 104. `ubuntu-latest` has 16 GB.
 
 A `docker run --memory` cap set at the step's own size would fail the runs where
 it grows. It would not have prevented these two OOMs.
@@ -493,8 +508,8 @@ Fonts outage fails this step as it already fails `app-image`.
 
 #### The app-image build
 
-`app-image` (ci.yml) and the Deploy VM `build` job build the root `Dockerfile` on this
-runner. Until 2026-10-11 its `npm run build` ran without the build worker. In CI run
+`app-image` (ci.yml) and the Deploy VM `build` job built the root `Dockerfile` on this
+runner until 2026-12-30. Until 2026-10-11 its `npm run build` ran without the build worker. In CI run
 38115022815 (job 114400080267, PR #617) the build compiled in 41 s, printed
 `Linting and checking validity of types ...` at 05:51:43 UTC, and 26 s later the step ended
 with `##[error]Process completed with exit code 255.` and nothing else. The
@@ -591,9 +606,7 @@ debug setting: the MiB in use, and the MiB freed but not yet returned to the ker
 #### Keeping the Playwright image
 
 Until the keeper in `cleanup.sh`, every job pulled the 2.7 GB Playwright image again,
-because the prune after each job removed it. This applies to jobs on VM 104; while `CI_RUNNER` is
-`github-hosted` the two Playwright jobs run on `ubuntu-latest`, which starts every job
-without the image. On VM 104 the pull took 70 s of the
+because the prune after each job removed it. On VM 104 the pull took 70 s of the
 stale-chip step in run 36383295194 and 62 s in run 36388211852, and the mobile job pays it
 too. dockerd grew during those pulls, before the container existed, from 403 to 966 MiB
 and from 632 to 988 MiB, and stayed there for the rest of the step. In the first run
@@ -637,4 +650,6 @@ previous `cleanup.sh` from that backup and remove the keeper with
 
 The Actions runner updates itself while its installation directory remains owned by `gha`. Apply Ubuntu security updates normally and reboot the guest when `/var/run/reboot-required` appears. The guest contains no durable application data; rebuild it from a fresh checksum-verified cloud image instead of restoring mutable CI state.
 
-To decommission the guest, first remove `procharts-ci` from the repository Actions settings or run `config.sh remove` with a short-lived removal token. Then stop and destroy VM 104. Never delete the VM first and leave an orphaned runner registration online.
+Do not destroy VM 104 when the runner is unregistered: the [dispatch timers](#workflow-dispatch-timers)
+run there. To retire the guest too, first install the timers and their token on another always-on
+machine, remove them here ("Check, rotate, remove"), and check that dispatched runs still arrive.

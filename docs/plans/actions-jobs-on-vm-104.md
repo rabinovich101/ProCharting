@@ -1,7 +1,12 @@
 # Plan: no ProCharting job on GitHub-hosted runners
 
-Status: done 2026-12-07 (PR #757, merge commit 766063e7). One step G check is still open: no
-scheduled Scanner availability run has completed since the merge.
+Status: done 2026-12-07 (PR #757, merge commit 766063e7), and undone on 2026-12-30. The repository
+became public, so GitHub-hosted runners are free, and every job this plan put on VM 104 is back on
+`ubuntu-latest` (`docs/architecture/deploy-and-infra.md`, "Runner placement").
+
+Correction: this plan treats the fork condition in `runs-on` as a barrier. It is not one. A fork's
+pull request runs its own copy of the workflow file and can name `procharts-ci` or `procharts-vm`
+itself. While the repository was private, that needed read access to it.
 
 Goal: GitHub stops refusing ProCharting jobs for billing, the "Run failed: Report workflow
 health" emails stop, and the repository spends none of the account's included Actions minutes in
@@ -34,7 +39,7 @@ Jobs that still name `ubuntu-latest`:
 | `scanner-availability.yml` / `test` | PRs touching its paths | `procharts-ci`; forks stay hosted |
 | `domain-registration.yml` / `test` | PRs touching its paths | `procharts-ci`; forks stay hosted |
 | `ci.yml` nine heavy jobs | while `CI_RUNNER=github-hosted` | pin `CI_RUNNER_MODE=self-hosted` |
-| `ci.yml` all jobs, fork PRs | fork PRs only | keep: fork code must not reach VM 104 |
+| `ci.yml` all jobs, fork PRs | fork PRs only | keep (this does not stop a fork from naming VM 104 itself) |
 | `deploy-kubernetes.yml`, `publish-kubernetes-images.yml` | manual dispatch; no run since Nov 1 | keep: see below |
 
 ## Decisions
@@ -47,7 +52,7 @@ Jobs that still name `ubuntu-latest`:
    the one runner (288 a day once the dispatch timer is installed). The `if:` text does not
    change, and the test that pins it keeps passing.
 3. **The two PR `test` jobs use the same expression as `ci.yml`'s `changes` job**, so a fork PR
-   still resolves to `ubuntu-latest`. Bare `procharts-ci` on a `pull_request` job is not allowed.
+   whose workflow file is unchanged still resolves to `ubuntu-latest`.
 4. **`CI_RUNNER_MODE` becomes `self-hosted`.** A repository variable, no code change. The budget
    monitor (`ci-runner.yml`, `scripts/ci-runner-budget.mjs`) stays; `auto` is one
    `gh variable set` away. In pinned mode the script needs no usage read
@@ -102,7 +107,7 @@ Only comments and `runs-on` change. `on:`, `permissions:`, the `if:` expression,
 - [x] In both files replace the `test` job's `runs-on: ubuntu-latest` with (comment first):
 
   ```yaml
-    # VM 104 for this repository's pull requests; a fork's code never reaches that guest.
+    # VM 104 for this repository's pull requests.
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || 'procharts-ci' }}
   ```
 
