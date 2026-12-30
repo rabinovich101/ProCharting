@@ -49,7 +49,8 @@ export const reconcileDrawingStorage = <Drawing extends { id: string }>(
 /**
  * Apply only changes since this tab's last storage snapshot to the latest collection.
  * A deletion on either side wins over an edit; additions after a saved deletion (undo)
- * remain intentional additions. Local ordering wins only when this tab changed it.
+ * remain intentional additions. Local ordering wins only when this tab changed it: adding or
+ * deleting a drawing leaves the saved order of the others alone.
  * @returns The merged drawing collection, preserving unrelated edits from other tabs.
  */
 export const mergeDrawingSnapshots = <Drawing extends { id: string }>(
@@ -78,13 +79,40 @@ export const mergeDrawingSnapshots = <Drawing extends { id: string }>(
     }
   }
 
-  const orderChanged =
-    baseline.length !== local.length ||
-    baseline.some((drawing, index) => drawing.id !== local[index]?.id);
-  const ordered = new Set((orderChanged ? local : stored).map((drawing) => drawing.id));
-  for (const id of merged.keys()) ordered.add(id);
-  return Array.from(ordered).flatMap((id) => {
+  return orderMergedIds(baseline, local, stored).flatMap((id) => {
     const drawing = merged.get(id);
     return drawing ? [drawing] : [];
   });
+};
+
+const orderMergedIds = <Drawing extends { id: string }>(
+  baseline: Drawing[],
+  local: Drawing[],
+  stored: Drawing[],
+): string[] => {
+  const baselineIds = new Set(baseline.map((drawing) => drawing.id));
+  const localIds = local.map((drawing) => drawing.id);
+  const storedIds = stored.map((drawing) => drawing.id);
+  const keptIds = localIds.filter((id) => baselineIds.has(id));
+  const keptIdSet = new Set(keptIds);
+  const reordered = baseline
+    .filter((drawing) => keptIdSet.has(drawing.id))
+    .some((drawing, index) => drawing.id !== keptIds[index]);
+  if (reordered) return Array.from(new Set([...localIds, ...storedIds]));
+
+  const ordered = Array.from(new Set(storedIds));
+  // From the top of the stack down: a drawing this tab added goes under the next one above it, and
+  // without one on top of the drawings this tab knew.
+  let above: string | undefined;
+  for (const id of [...localIds].reverse()) {
+    if (!ordered.includes(id)) {
+      const position =
+        above === undefined
+          ? ordered.findLastIndex((orderedId) => keptIdSet.has(orderedId)) + 1
+          : ordered.indexOf(above);
+      ordered.splice(position, 0, id);
+    }
+    above = id;
+  }
+  return ordered;
 };

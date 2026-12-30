@@ -16,6 +16,20 @@ test('an unchanged older tab cannot restore a deleted drawing', () => {
   assert.deepEqual(mergeDrawingSnapshots([line], [line], []), []);
 });
 
+test('adding or deleting a drawing keeps the order another tab saved for the others', () => {
+  const [a, b, c, added] = ['a', 'b', 'c', 'added'].map((id) => ({ id }));
+  const ids = (...lists: Parameters<typeof mergeDrawingSnapshots<{ id: string }>>) =>
+    mergeDrawingSnapshots(...lists).map((drawing) => drawing.id);
+  assert.deepEqual(ids([a!, b!], [a!, b!, added!], [b!, a!]), ['b', 'a', 'added']);
+  assert.deepEqual(ids([a!, b!, c!], [a!, b!], [c!, b!, a!]), ['b', 'a']);
+  // An undo puts a drawing back under the one it was under.
+  assert.deepEqual(ids([a!, b!, c!], [a!, added!, b!, c!], [c!, b!, a!]), ['c', 'added', 'b', 'a']);
+  // This tab's own reordering still wins, also together with an addition.
+  assert.deepEqual(ids([a!, b!, c!], [c!, a!, b!], [b!, a!, c!]), ['c', 'a', 'b']);
+  assert.deepEqual(ids([a!, b!], [b!, a!, added!], [a!, b!, c!]), ['b', 'a', 'added', 'c']);
+  assert.deepEqual(ids([a!, b!], [a!, b!, added!], [a!, b!, c!]), ['a', 'b', 'added', 'c']);
+});
+
 test('adding an image in a stale tab preserves a saved deletion and unrelated additions', () => {
   assert.deepEqual(mergeDrawingSnapshots([line], [line, image], [arrow]), [image, arrow]);
 });

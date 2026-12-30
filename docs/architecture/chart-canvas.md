@@ -180,6 +180,8 @@ because a baseline cannot tell an old client's resurrected record from a new add
   cannot restore another tab's deletion.
 - Limits: old clients must refresh to honour the journal; deletions overwritten before an updated
   client saw them are lost; `localStorage` has no cross-writer transaction.
+- Stacking order: adding or deleting a drawing keeps the order another tab saved for the others; a
+  new one goes on top of those this tab knew. Only a reordering made in this tab replaces the order.
 - Guards: `tests/drawing-storage.test.mts`, `tests/e2e/drawing-persistence.spec.ts`.
 
 **Symbol scoping.** Each drawing stores its pane's `symbol` at creation;

@@ -515,6 +515,56 @@ test.describe('drawing persistence across tabs', () => {
     expect(diagnostics).toEqual([]);
   });
 
+  for (const delayStorageEvents of [false, true]) {
+    test(`a new drawing keeps the stacking order another tab saved, with ${delayStorageEvents ? 'delayed' : 'live'} storage events`, async ({
+      page,
+      context,
+    }) => {
+      const diagnostics: string[] = [];
+      const [below, above] = ['below', 'above'].map((id) => ({
+        ...SEEDED_DRAWING,
+        id,
+        symbol: 'ETHUSDT',
+      }));
+      const otherPage = await context.newPage();
+      await otherPage.route('**/__drawing-storage', (route) =>
+        route.fulfill({ body: '<!doctype html>', contentType: 'text/html' }),
+      );
+      await otherPage.goto('/__drawing-storage');
+      const store = (drawings: unknown[]) =>
+        otherPage.evaluate(([key, value]) => localStorage.setItem(key, value), [
+          DRAWINGS_STORAGE_KEY,
+          JSON.stringify(drawings),
+        ] as const);
+      await store([SEEDED_DRAWING, below, above]);
+      // Without the save 250 ms after an edit, `pagehide` is the first one to merge the two tabs.
+      await page.addInitScript((blockStorageEvents) => {
+        const originalSetTimeout = window.setTimeout.bind(window);
+        window.setTimeout = ((handler: TimerHandler, delay?: number, ...args: unknown[]) =>
+          delay === 250 ? 0 : originalSetTimeout(handler, delay, ...args)) as typeof setTimeout;
+        if (!blockStorageEvents) return;
+        window.addEventListener('storage', (event) => event.stopImmediatePropagation(), true);
+      }, delayStorageEvents);
+      await openChart(page, diagnostics);
+      await createTrendline(page);
+      await expect(page.locator('canvas.chart-canvas').first()).toHaveAttribute(
+        'data-drawings-count',
+        '2',
+      );
+
+      await store([SEEDED_DRAWING, above, below]);
+      await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+      await expect.poll(() => readPersistedDrawingIds(page)).toHaveLength(4);
+      expect(await readPersistedDrawingIds(page)).toEqual([
+        DELETED_DRAWING_ID,
+        'above',
+        'below',
+        expect.stringMatching(/^trend-line-/),
+      ]);
+      expect(diagnostics).toEqual([]);
+    });
+  }
+
   for (const symbol of ['BTCUSDT', 'STOCK:APP']) {
     for (const overwriteWhileClosed of [false, true]) {
       test(`keeps ${symbol} drawings deleted after an older deployment writes ${overwriteWhileClosed ? 'during reload' : 'to an open chart'}`, async ({
