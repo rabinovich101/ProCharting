@@ -1096,6 +1096,36 @@ test.describe('drawing persistence across tabs', () => {
     });
   }
 
+  test('a copy whose id another drawing has taken stays when the other copy was deleted', async ({
+    page,
+    context,
+  }) => {
+    const diagnostics: string[] = [];
+    const [deletedId, liveId] = [SORTED_DRAWING, DATED_DRAWING].map(createDrawingContentId);
+    const owner = { ...NEW_DRAWING, id: 'trend-line-123-1' };
+    const { write } = await openStorageWriter(context, {
+      [DRAWINGS_STORAGE_KEY]: [SORTED_DRAWING, DATED_DRAWING, owner],
+      [DELETED_DRAWING_IDS_STORAGE_KEY]: [POSITION_ID, deletedId],
+      [DRAWING_METADATA_STORAGE_KEY]: {
+        [POSITION_ID]: { contentIds: [deletedId] },
+        [owner.id]: { contentIds: [liveId] },
+      },
+    });
+    await openChart(page, diagnostics, undefined, 2);
+    await flush(page);
+    await page.reload();
+    await expect(canvasOf(page)).toHaveAttribute('data-candle-count', '240');
+    await expect(canvasOf(page)).toHaveAttribute('data-drawings-count', '2');
+
+    // Without the owner the copy is still there.
+    await write({ [DRAWINGS_STORAGE_KEY]: [DATED_DRAWING] });
+    await expect(canvasOf(page)).toHaveAttribute('data-drawings-count', '1');
+    await flush(page);
+    await page.reload();
+    await expectDrawingsLeft(page, [DATED_DRAWING]);
+    expect(diagnostics).toEqual([]);
+  });
+
   test('a deletion marker that could not be saved while opening is saved later', async ({
     page,
     context,

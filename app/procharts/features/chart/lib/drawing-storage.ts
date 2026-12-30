@@ -196,26 +196,36 @@ export const identifyStoredDrawings = (
       continue;
     }
 
+    // The id a copy is known by, or its own content id if another drawing has that id now.
+    const getLiveId = (contentId: string) => {
+      const id = contentIds.get(contentId)!;
+      return takenIds.has(id) ? contentId : id;
+    };
     const [positionId] = group.positionIds;
     const isPositionFree =
       positionId !== undefined && !knownIds.has(positionId) && !deletedIds.has(positionId);
     const groupId =
-      [contentIds.get(liveContentIds[0] ?? sortedId), isPositionFree ? positionId : undefined].find(
-        (candidate) => candidate !== undefined && !takenIds.has(candidate),
-      ) ?? firstContentId!;
+      liveContentIds[0] !== undefined
+        ? getLiveId(liveContentIds[0])
+        : ([contentIds.get(sortedId), isPositionFree ? positionId : undefined].find(
+            (candidate) => candidate !== undefined && !takenIds.has(candidate),
+          ) ?? firstContentId!);
+    if (!group.contentIds.has(sortedId) && !isDeleted(sortedId)) {
+      // It stands for one of the copies and moves with it, unless that one is not in this list.
+      const id = contentIds.get(sortedId);
+      const copy = liveContentIds.find((contentId) => contentIds.get(contentId) === id);
+      if (id === undefined) contentIds.set(sortedId, groupId);
+      else if (copy !== undefined) contentIds.set(sortedId, getLiveId(copy));
+    }
     const ids = [...group.contentIds].map((contentId) => {
       if (isDeleted(contentId)) {
         deletedIds.add(contentId);
         return contentId;
       }
-      const ownId = liveContentIds.includes(contentId) ? contentIds.get(contentId)! : groupId;
-      const id = takenIds.has(ownId) ? groupId : ownId;
+      const id = liveContentIds.includes(contentId) ? getLiveId(contentId) : groupId;
       contentIds.set(contentId, id);
       return id;
     });
-    if (!isDeleted(sortedId) && (liveContentIds.length === 0 || !contentIds.has(sortedId))) {
-      contentIds.set(sortedId, groupId);
-    }
     [...group.contentIds].forEach((contentId, index) => resolvedIds.set(contentId, ids[index]!));
     ids.forEach((id) => takenIds.add(id));
   }
