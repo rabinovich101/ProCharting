@@ -38,9 +38,13 @@ const IMAGES = [
   'python-runner',
 ];
 const MAX_ATTEMPTS = 2;
+// How long GitHub or the registry may be unreadable before the owner is told.
+const LOOKUP_ALERT_MS = 15 * 60_000;
 // Commits looked at on `main` before giving up on finding one with images.
 const MAX_COMMITS = 20;
 const SHA_PATTERN = /^[0-9a-f]{40}$/;
+// Runs never overlap, so work still marked as running was interrupted by a reboot or a stop.
+const isSpent = (last) => last?.outcome === 'running' && last.attempts >= MAX_ATTEMPTS;
 const APP_ENV_KEYS = [
   'ALERTS_FROM_EMAIL',
   'ALERTS_RESEND_API_KEY',
@@ -110,19 +114,11 @@ export async function chooseRelease({
     }
     if (!sha) return { sha: null, reason: 'No recent commit on main has all its images.' };
   }
-  if (lastDeploy?.sha === sha) {
-    if (lastDeploy.outcome === 'failure')
-      return {
-        sha: null,
-        reason: `${sha} failed to deploy; waiting for a newer commit or \`retry\`.`,
-      };
-    // Still marked as running: a reboot or a stop interrupted it.
-    if (lastDeploy.outcome === 'running' && lastDeploy.attempts >= MAX_ATTEMPTS)
-      return {
-        sha: null,
-        reason: `${sha} was interrupted ${lastDeploy.attempts} times; waiting for a newer commit or \`retry\`.`,
-      };
-  }
+  if (lastDeploy?.sha === sha && (lastDeploy.outcome === 'failure' || isSpent(lastDeploy)))
+    return {
+      sha: null,
+      reason: `${sha} failed to deploy; waiting for a newer commit or \`retry\`.`,
+    };
   return {
     sha,
     reason: `${sha} is ${pinned ? 'pinned' : 'the newest commit on main with all its images'}.`,
@@ -326,8 +322,8 @@ export function createAgent({
     if (!response.ok) throw new Error(`Resend answered HTTP ${response.status}.`);
   };
 
-  /** Tells /admin/health, and the owner by email when it failed. Never changes the outcome. */
-  const announce = async ({ workflow, kind, succeeded, sha, subject, text }) => {
+  /** Tells /admin/health, and the owner by email when it failed. */
+  const deliver = async ({ workflow, kind, succeeded, sha, subject, text }) => {
     const secrets = await readAppEnvironment();
     const telemetryToken =
       secrets.OBSERVABILITY_INGEST_TOKEN ||
@@ -358,50 +354,74 @@ export function createAgent({
     );
   };
 
-  const checkOut = (sha) => git('checkout', '--quiet', '--force', '--detach', sha);
+  /** A report that cannot be sent never changes the outcome of the work. */
+  const announce = (result) =>
+    deliver(result).catch((error) => log(`Could not report the result: ${error.message}`));
 
-  const deploy = async (sha, pinned) => {
-    const previous = readState('deploy.json');
-    const attempts = (previous?.sha === sha ? previous.attempts : 0) + 1;
-    writeState('deploy.json', { sha, attempts, outcome: 'running', at: new Date(now()).toISOString() });
-    // A rollback runs main's scripts with the old images: an old script does not know what a newer
-    // release has changed on this machine.
-    await checkOut(pinned ? 'refs/remotes/origin/main' : sha);
-    log(`Releasing sha-${sha}, attempt ${attempts}.`);
-    const { code } = await run(
-      'timeout',
-      ['--kill-after=10m', '30m', 'bash', 'scripts/deploy-vm.sh'],
-      {
+  /** Checks out `ref` and runs one of its scripts. Every way to fail returns a reason. */
+  const runScript = async ({ ref, limit, killAfter, script, env }) => {
+    try {
+      // Nothing else checks out here, so a lock is left over from a run a reboot interrupted.
+      rmSync(path.join(config.checkout, '.git', 'index.lock'), { force: true });
+      await git('checkout', '--quiet', '--force', '--detach', ref);
+      const { code } = await run('timeout', [`--kill-after=${killAfter}`, limit, 'bash', script], {
         cwd: config.checkout,
-        env: {
-          ...process.env,
-          DOCKER_CONFIG: config.dockerConfig,
-          PROCHARTS_IMAGE_TAG: `sha-${sha}`,
-        },
-      },
-    );
-    const succeeded = code === 0 && readLiveCommit() === sha;
+        env: { ...process.env, ...env },
+      });
+      return code === 0 ? null : `ended with exit ${code}`;
+    } catch (error) {
+      return `could not start: ${error.message}`;
+    }
+  };
+
+  const finishDeploy = async (sha, attempts, failure) => {
     writeState('deploy.json', {
       sha,
       attempts,
-      outcome: succeeded ? 'success' : 'failure',
+      outcome: failure ? 'failure' : 'success',
       at: new Date(now()).toISOString(),
     });
-    log(succeeded ? `sha-${sha} is live.` : `sha-${sha} failed to deploy (exit ${code}).`);
+    log(failure ? `The release of sha-${sha} ${failure}.` : `sha-${sha} is live.`);
     await announce({
       workflow: 'Deploy VM',
       kind: 'deployment',
-      succeeded,
+      succeeded: !failure,
       sha,
       subject: `ProCharts: the release of ${sha.slice(0, 8)} failed`,
       text: [
-        `sha-${sha} did not deploy (exit ${code}). Live now: ${readLiveCommit() ?? 'unknown'}.`,
+        `The release of sha-${sha} ${failure}. Live now: ${readLiveCommit() ?? 'unknown'}.`,
         'It is not tried again until a newer commit is built, or until you run this on the VM:',
         'procharts-release retry',
         'Log: journalctl -u procharts-release.service',
       ].join('\n'),
     });
-    return succeeded;
+    return !failure;
+  };
+
+  const deploy = async (sha, pinned) => {
+    const previous = readState('deploy.json');
+    const attempts = (previous?.sha === sha ? previous.attempts : 0) + 1;
+    writeState('deploy.json', {
+      sha,
+      attempts,
+      outcome: 'running',
+      at: new Date(now()).toISOString(),
+    });
+    log(`Releasing sha-${sha}, attempt ${attempts}.`);
+    const failure = await runScript({
+      // A rollback runs main's scripts with the old images: an old script does not know what a
+      // newer release has changed on this machine.
+      ref: pinned ? 'refs/remotes/origin/main' : sha,
+      limit: '30m',
+      killAfter: '10m',
+      script: 'scripts/deploy-vm.sh',
+      env: { DOCKER_CONFIG: config.dockerConfig, PROCHARTS_IMAGE_TAG: `sha-${sha}` },
+    });
+    return finishDeploy(
+      sha,
+      attempts,
+      failure ?? (readLiveCommit() === sha ? null : 'ended without making it live'),
+    );
   };
 
   const planRefresh = () => {
@@ -410,49 +430,103 @@ export function createAgent({
     return { last, ...decideRefresh({ now: now(), requested, last }) };
   };
 
+  const finishRefresh = async (tick, attempts, failure) => {
+    writeState('refresh.json', { tick, attempts, outcome: failure ? 'failure' : 'success' });
+    log(failure ? `The refresh ${failure}.` : 'The refresh succeeded.');
+    await announce({
+      workflow: 'Maintain Daily Market Data',
+      kind: 'ci',
+      succeeded: !failure,
+      sha: await readCommit('HEAD').catch(() => null),
+      subject: `ProCharts: the nightly refresh failed (attempt ${attempts} of ${MAX_ATTEMPTS})`,
+      text: [
+        `The 1d refresh for ${tick} ${failure}.`,
+        attempts < MAX_ATTEMPTS
+          ? 'It runs once more now.'
+          : 'It does not run again before the next night.',
+        'Log: journalctl -u procharts-release.service',
+      ].join('\n'),
+    });
+    return !failure;
+  };
+
   const refresh = async ({ tick, attempts, to }) => {
     const attempt = attempts + 1;
     writeState('refresh.json', { tick, attempts: attempt, outcome: 'running' });
     rmSync(statePath('refresh-requested'), { force: true });
-    await checkOut('refs/remotes/origin/main');
     log(`Nightly refresh, attempt ${attempt}${to ? `, settled sessions up to ${to}` : ''}.`);
-    const { code } = await run(
-      'timeout',
-      ['--kill-after=2m', '6h', 'bash', 'services/market-data/scripts/refresh-daily-tail.sh'],
-      { cwd: config.checkout, env: { ...process.env, TO: to } },
-    );
-    const succeeded = code === 0;
-    writeState('refresh.json', { tick, attempts: attempt, outcome: succeeded ? 'success' : 'failure' });
-    log(succeeded ? 'The refresh succeeded.' : `The refresh failed (exit ${code}).`);
+    const failure = await runScript({
+      ref: 'refs/remotes/origin/main',
+      limit: '6h',
+      killAfter: '2m',
+      script: 'services/market-data/scripts/refresh-daily-tail.sh',
+      env: { TO: to },
+    });
+    return finishRefresh(tick, attempt, failure);
+  };
+
+  /**
+   * Nothing tries interrupted work again after its last attempt, so it ends here as a failure the
+   * owner hears about.
+   * @returns {Promise<boolean>} whether there was any
+   */
+  const settleInterrupted = async () => {
+    const lastDeploy = readState('deploy.json');
+    const lastRefresh = readState('refresh.json');
+    if (isSpent(lastDeploy))
+      await finishDeploy(
+        lastDeploy.sha,
+        lastDeploy.attempts,
+        `was interrupted ${lastDeploy.attempts} times`,
+      );
+    if (isSpent(lastRefresh))
+      await finishRefresh(
+        lastRefresh.tick,
+        lastRefresh.attempts,
+        `was interrupted ${lastRefresh.attempts} times`,
+      );
+    return isSpent(lastDeploy) || isSpent(lastRefresh);
+  };
+
+  /** One alert per outage, once releases could not be looked up for LOOKUP_ALERT_MS. */
+  const noteLookupFailure = async (error) => {
+    log(`Could not look for a release: ${error.message}`);
+    const { since = now(), alerted = false } = readState('lookup-failure.json') ?? {};
+    const alertNow = !alerted && now() - since >= LOOKUP_ALERT_MS;
+    // Written before the alert: if the disk is full there is no alert, rather than one a minute.
+    writeState('lookup-failure.json', { since, alerted: alerted || alertNow });
+    if (!alertNow) return;
     await announce({
-      workflow: 'Maintain Daily Market Data',
-      kind: 'ci',
-      succeeded,
-      sha: await readCommit('HEAD'),
-      subject: `ProCharts: the nightly refresh failed (attempt ${attempt} of ${MAX_ATTEMPTS})`,
+      workflow: 'Deploy VM',
+      kind: 'deployment',
+      succeeded: false,
+      sha: null,
+      subject: 'ProCharts: the VM cannot look for new releases',
       text: [
-        `The 1d refresh for ${tick} ended with exit ${code}.`,
-        attempt < MAX_ATTEMPTS ? 'It runs once more now.' : 'It does not run again before the next night.',
-        'Log: journalctl -u procharts-release.service',
+        `Since ${new Date(since).toISOString()}: ${error.message}`,
+        'Nothing is released until this works again. It is tried every minute.',
+        'If the registry says "unauthorized" or "denied", its token on the VM has expired',
+        '(infra/release-agent/README.md, "Install or update").',
       ].join('\n'),
     });
-    return succeeded;
   };
 
   return {
     /** @returns {Promise<boolean>} false when something failed, so the service shows it. */
     async tick() {
-      let healthy = true;
+      let healthy = !(await settleInterrupted());
+      let release = null;
       try {
-        const plan = await planRelease();
-        // One job per run: after a deploy, the next run looks again.
-        if (plan.sha) return await deploy(plan.sha, plan.pinned !== null);
+        release = await planRelease();
+        rmSync(statePath('lookup-failure.json'), { force: true });
       } catch (error) {
         // GitHub or the registry is unreachable, or the pin is wrong. The refresh still runs: the
         // checkout is a full clone.
-        log(`Could not look for a release: ${error.message}`);
+        await noteLookupFailure(error);
         healthy = false;
       }
+      // One job per run: after a deploy, the next run looks again.
+      if (release?.sha) return (await deploy(release.sha, release.pinned !== null)) && healthy;
       const plan = planRefresh();
       if (plan.last === null && plan.due && !existsSync(statePath('refresh-requested'))) {
         // First run after the installation: start with the next night, not with a refresh now.

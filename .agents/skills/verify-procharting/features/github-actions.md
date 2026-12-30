@@ -103,8 +103,9 @@ Entry points: `infra/release-agent/` (`release-agent.mjs`, `procharts-release.{s
 1. Run `node --test scripts/tests/release-agent.test.mjs`. With a real git repository and state files,
    and stand-ins for Docker, the time limit and the network, it covers: the newest built commit wins
    and a waiting older one is never released; a rollback through `production-pin` survives a push and
-   ends with the branch; a pin outside `main` releases nothing; a failed release is reported and
-   mailed once; an interrupted one gets a second attempt; the refresh's tick, retry, New York bound
+   ends with the branch; a pin outside `main` releases nothing; a failed release, one that
+   cannot start and one interrupted twice each end as a failure with one alert, until `retry` or a
+   newer commit; a registry that stays unreadable for 15 minutes is mailed once; the refresh's tick, retry, New York bound
    and independence from GitHub; `status` changing nothing; the refresh script's venues, `TO` and
    audit; and that every imported file is installed and every pushed image is waited for.
 2. Run the same file on Ubuntu 24.04 with its own Node 18, which is what VM 102 has, and

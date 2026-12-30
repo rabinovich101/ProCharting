@@ -132,6 +132,8 @@ function createMachine(t) {
     commit,
     built: new Set(),
     registryDown: false,
+    // Commands that fail before they do anything: 'checkout' exits 128, others cannot start.
+    broken: new Set(),
     requests: [],
     time: at('2026-12-30T12:00:00Z'),
     live: () => readFileSync(releaseStateFile, 'utf8').trim().replace('ACTIVE_TAG=sha-', ''),
@@ -149,6 +151,9 @@ function createMachine(t) {
     now: () => machine.time,
     log: (line) => machine.logs.push(line),
     run: async (command, args, options) => {
+      if (command === 'git' && args.includes('checkout') && machine.broken.has('checkout'))
+        return { code: 128, stdout: '', stderr: 'fatal: stand-in checkout error' };
+      if (machine.broken.has(command)) throw new Error(`spawn ${command} ENOENT`);
       if (command === 'docker') {
         assert.equal(options.env.DOCKER_CONFIG, config.dockerConfig);
         if (machine.registryDown) return { code: 1, stdout: '', stderr: 'unauthorized' };
@@ -250,6 +255,136 @@ test('a failed deploy is reported and mailed once, and `retry` tries it again', 
   await machine.agent.retry();
   await machine.agent.tick();
   assert.equal(machine.calls().filter((line) => line.startsWith('deploy broken')).length, 2);
+});
+
+const mails = (machine) =>
+  machine.requests.filter(({ url }) => url.includes('resend')).map(({ body }) => body);
+const readDeployState = (machine) =>
+  JSON.parse(readFileSync(path.join(machine.config.stateDirectory, 'deploy.json'), 'utf8'));
+
+for (const broken of ['checkout', 'timeout'])
+  test(`a deploy that cannot start (${broken}) ends as one failure with one alert, until \`retry\``, async (t) => {
+    const machine = createMachine(t);
+    const first = machine.commit('first');
+    machine.built.add(first);
+    await machine.agent.tick();
+    machine.requests.length = 0;
+    const second = machine.commit('second');
+    machine.built.add(second);
+    machine.broken.add(broken);
+    assert.equal(await machine.agent.tick(), false);
+    assert.deepEqual([readDeployState(machine).outcome, readDeployState(machine).attempts], ['failure', 1]);
+    assert.equal(await machine.agent.tick(), true);
+    machine.broken.clear();
+    assert.equal(await machine.agent.tick(), true);
+    assert.equal(machine.live(), first);
+    assert.equal(mails(machine).length, 1);
+    assert.match(mails(machine)[0].text, /could not start/);
+    assert.deepEqual(
+      machine.requests.filter(({ url }) => url.includes('telemetry')).map(({ body }) => body.outcome),
+      ['failure'],
+    );
+    await machine.agent.retry();
+    assert.equal(await machine.agent.tick(), true);
+    assert.equal(machine.live(), second);
+    assert.equal(readDeployState(machine).outcome, 'success');
+  });
+
+test('a newer commit is released after a deploy that could not start', async (t) => {
+  const machine = createMachine(t);
+  machine.built.add(machine.commit('first'));
+  machine.broken.add('checkout');
+  assert.equal(await machine.agent.tick(), false);
+  machine.broken.clear();
+  const second = machine.commit('second');
+  machine.built.add(second);
+  assert.equal(await machine.agent.tick(), true);
+  assert.equal(machine.live(), second);
+});
+
+test('a deploy or refresh interrupted twice ends as a failure with one alert', async (t) => {
+  const machine = createMachine(t);
+  const first = machine.commit('first');
+  machine.built.add(first);
+  await machine.agent.tick();
+  await machine.agent.tick();
+  machine.requests.length = 0;
+  const second = machine.commit('second');
+  machine.built.add(second);
+  const write = (name, value) =>
+    writeFileSync(path.join(machine.config.stateDirectory, name), JSON.stringify(value));
+  write('deploy.json', { sha: second, attempts: 2, outcome: 'running' });
+  assert.equal(await machine.agent.tick(), false);
+  assert.equal(await machine.agent.tick(), true);
+  assert.equal(readDeployState(machine).outcome, 'failure');
+  assert.equal(mails(machine).length, 1);
+  assert.match(mails(machine)[0].text, /interrupted 2 times/);
+
+  machine.requests.length = 0;
+  write('refresh.json', { tick: '2026-12-29T21:30:00.000Z', attempts: 2, outcome: 'running' });
+  assert.equal(await machine.agent.tick(), false);
+  assert.equal(await machine.agent.tick(), true);
+  assert.equal(mails(machine).length, 1);
+  assert.match(mails(machine)[0].subject, /nightly refresh failed/);
+});
+
+test('a refresh that cannot start is a failed attempt, and the second attempt can succeed', async (t) => {
+  const machine = createMachine(t);
+  machine.built.add(machine.commit('first'));
+  await machine.agent.tick();
+  await machine.agent.tick();
+  machine.requests.length = 0;
+  machine.time = at('2026-12-30T21:30:20Z');
+  machine.broken.add('checkout');
+  assert.equal(await machine.agent.tick(), false);
+  assert.equal(mails(machine).length, 1);
+  machine.broken.clear();
+  assert.equal(await machine.agent.tick(), true);
+  assert.equal(await machine.agent.tick(), true);
+  assert.deepEqual(machine.calls().slice(1), ['refresh first to=']);
+});
+
+test('a checkout interrupted by a reboot does not block the next one', async (t) => {
+  const machine = createMachine(t);
+  machine.built.add(machine.commit('first'));
+  await machine.agent.tick();
+  writeFileSync(path.join(machine.config.checkout, '.git/index.lock'), '');
+  const second = machine.commit('second');
+  machine.built.add(second);
+  assert.equal(await machine.agent.tick(), true);
+  assert.equal(machine.live(), second);
+});
+
+test('when no release can be looked up for 15 minutes, one alert goes out, and again next time', async (t) => {
+  const machine = createMachine(t);
+  const first = machine.commit('first');
+  machine.built.add(first);
+  await machine.agent.tick();
+  machine.requests.length = 0;
+  machine.built.add(machine.commit('second'));
+  const minutes = async (count) => {
+    for (let minute = 0; minute < count; minute += 1) {
+      await machine.agent.tick();
+      machine.time += 60_000;
+    }
+  };
+  machine.registryDown = true;
+  await minutes(15);
+  assert.deepEqual(machine.requests, [], 'a short outage is not worth an email');
+  await minutes(30);
+  assert.equal(mails(machine).length, 1);
+  assert.match(mails(machine)[0].text, /unauthorized/);
+  assert.deepEqual(
+    machine.requests.filter(({ url }) => url.includes('telemetry')).map(({ body }) => [body.workflow, body.outcome]),
+    [['deploy-vm', 'failure']],
+  );
+  machine.registryDown = false;
+  await minutes(2);
+  assert.notEqual(machine.live(), first);
+  machine.commit('third');
+  machine.registryDown = true;
+  await minutes(20);
+  assert.equal(mails(machine).length, 2);
 });
 
 test('the refresh starts with the first night, runs once, and is repeated once after a failure', async (t) => {
@@ -381,8 +516,8 @@ test('the service cannot run twice at once, and the installer starts nothing', a
   assert.match(service, /^ExecStart=\/usr\/local\/bin\/procharts-release tick$/m);
   assert.match(timer, /^OnUnitInactiveSec=1min$/m);
   assert.doesNotMatch(installer, /systemctl (enable|start|restart)/);
-  assert.match(agent, /'30m', 'bash', 'scripts\/deploy-vm\.sh'/);
-  assert.match(agent, /'6h', 'bash', 'services\/market-data\/scripts\/refresh-daily-tail\.sh'/);
+  assert.match(agent, /limit: '30m',\n\s+killAfter: '10m',\n\s+script: 'scripts\/deploy-vm\.sh'/);
+  assert.match(agent, /limit: '6h',\n\s+killAfter: '2m',\n\s+script: 'services\/market-data\/scripts\/refresh-daily-tail\.sh'/);
   // Every file the agent imports is installed.
   for (const [, file] of agent.matchAll(/from '\.\.\/\.\.\/(.+)'/g))
     assert.ok(installer.includes(`"$root_directory/${file}"`), `${file} is installed`);

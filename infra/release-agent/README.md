@@ -14,12 +14,15 @@ State: the timer is **not enabled yet**. Until the switch, GitHub Actions still 
 
 - **Never at the same time.** Both run in one systemd oneshot service, which never runs twice at once.
   A deploy that waited for a refresh picks the newest commit when its turn comes.
-- **A failed release** is tried again only after a newer commit is built, or after `retry`. One that a
-  reboot interrupted is tried once more by itself. `deploy-vm.sh` restores the previous release.
+- **A failed release**, including one that could not start, is tried again only after a newer commit is
+  built, or after `retry`. One that a reboot interrupted is tried once more by itself; a second
+  interruption counts as a failure. `deploy-vm.sh` restores the previous release.
 - **A failed refresh**, or one a reboot interrupted, runs once more. While the New York session is
   open it covers the settled sessions only, so no forming daily bar is stored.
 - **Reports.** Every result goes to `/admin/health` ("CI and deployments"). A failure is also mailed to
-  `RELEASE_AGENT_ALERT_EMAIL`, with the Resend settings of the alerts service in `app.env`.
+  `RELEASE_AGENT_ALERT_EMAIL`, with the Resend settings of the alerts service in `app.env`. There is
+  one email per failed release and per failed refresh attempt, and one when GitHub or the registry
+  could not be read for 15 minutes, for example because the registry token expired.
 - **What it trusts.** Commits on `main`, and images only the repository's own workflows can push. A
   fork can change neither, and GitHub cannot start anything on the VM.
 
@@ -50,7 +53,8 @@ commit:
 gh api -X DELETE repos/rabinovich101/ProCharting/git/refs/heads/production-pin
 ```
 
-A pin to a commit that is not on `main` releases nothing and fails the service.
+A pin to a commit that is not on `main` releases nothing, fails the service, and is mailed after 15
+minutes.
 
 ## Install or update (owner)
 
