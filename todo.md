@@ -578,6 +578,13 @@ needs production access or a live session to confirm.
   trading hours PR 2 menu review (2026-11-11). Done 2026-11-11: both menus and their flyouts keep
   every key but Escape (same entry).
 
+- [ ] A drawing tool armed, or a drawing started, before the account's layouts have loaded is
+  dropped when the layout restores: `restoreSavedChartLayout` in chart-workspace.tsx always clears
+  the active tool and the pending drawing. To reproduce: hold the `chart_layouts` read, select
+  Trendline, release the read; the tool clears every time (Next.js 15.4.5 and 15.5.31). With that
+  read slowed by 300 ms, 21 tests in `undo-redo`, `drawing-tv-parity`, `drawing-persistence`,
+  `drawing-thickness` and `fib-extension` failed. Source: Playwright hydration races (2026-12-30).
+
 ### Market data: lake and data-quality reliability
 
 - [x] Find the source of the steady 200-270/h `api_response_failed` 502 UNAVAILABLE on
@@ -851,6 +858,11 @@ needs production access or a live session to confirm.
 - [ ] Check that a migration-only PR (e.g. #518, b198e864) ran the admin-security CI job via the
   `^infra/supabase/migrations/` change area. Source: CI: run the two formerly red app/procharts
   tests in admin-security (2026-09-26), old log L13056. (unconfirmed: CI run not inspected)
+- [ ] Repair the web Playwright tests that fail without a backend. In a full run on the standalone
+  production build of 2026-12-30, 40 stopped on a console-error check, mostly because of the 500,
+  502 and 429 answers of `/rest/v1/chart_alerts`, `/api/telemetry` and other routes; 22 more fail
+  on every run, 21 of them under `next dev` too. The pull request "Playwright: wait for the stored
+  account layout and the watchlist rows" lists them.
 
 ### Deploy, infrastructure and CI runners
 

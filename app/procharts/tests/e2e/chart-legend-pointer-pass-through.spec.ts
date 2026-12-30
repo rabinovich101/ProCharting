@@ -1,5 +1,8 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { TEST_ACCOUNT_LAYOUT_STORAGE_KEY } from './support/chart-layout-storage';
+import {
+  TEST_ACCOUNT_LAYOUT_STORAGE_KEY,
+  waitForStoredAccountLayout,
+} from './support/chart-layout-storage';
 import { signInAsTestUser } from './support/session';
 
 /**
@@ -129,6 +132,7 @@ const openApp = async (page: Page) => {
  * right of every SMA row inside the stack's box.
  */
 const seedPriceIndicators = async (page: Page, smaCount: number) => {
+  await waitForStoredAccountLayout(page);
   await page.evaluate(
     ({ storageKey, total }) => {
       const storedLayoutState = JSON.parse(

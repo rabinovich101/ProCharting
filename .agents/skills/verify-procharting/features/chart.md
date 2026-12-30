@@ -17,6 +17,9 @@ must continue to describe the selected market as saved layouts and data arrive.
   OHLC line, the collapse toggle, row actions and a wheel over a row (zooms the chart) still work.
   Run `chart-legend-pointer-pass-through.spec.ts` (signed in, 1400x900, 7 SMA rows plus one
   Bollinger Bands row so the SMA rows leave an empty strip on their right).
+- A spec that edits the signed-in account's stored layout first calls `waitForStoredAccountLayout`
+  (`support/chart-layout-storage.ts`): the app stores it only after it has read `chart_layouts`,
+  later than the first paint.
 - `chart-touch-navigation`: on a touch screen the zoom/scroll/reset bar is hidden until a finger
   touches the pane, fades 3s after the last lift, and a two-finger double tap resets the view.
   See [Touch navigation bar](#touch-navigation-bar).
