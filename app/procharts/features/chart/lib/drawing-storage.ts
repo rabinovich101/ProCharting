@@ -99,11 +99,39 @@ export const getPreviousStoredDrawingId = (
     ? `${String(drawing.kind)}-${String(drawing.createdAt)}-${index}`
     : null;
 
+/** The time worked out for an anchor at this place on the chart, and for no other. */
+interface AnchorTime {
+  logicalIndex: number;
+  time: number;
+}
+
 export interface DrawingMetadata {
   symbol?: string;
-  /** By anchor position; null where the stored anchor has a time. */
-  anchorTimes?: Array<number | null>;
+  /** In the order of the anchors; null where the stored anchor has a time. */
+  anchorTimes?: Array<AnchorTime | null>;
 }
+
+/**
+ * Adds what was just worked out to what is saved. The saved values stay, except for an anchor that
+ * another version has moved since: its saved time belongs to the old place.
+ */
+export const mergeDrawingMetadata = (
+  saved: DrawingMetadata | undefined,
+  found: DrawingMetadata,
+): DrawingMetadata => ({
+  ...found,
+  ...saved,
+  ...(found.anchorTimes
+    ? {
+        anchorTimes: found.anchorTimes.map((anchorTime, index) => {
+          const savedTime = saved?.anchorTimes?.[index] ?? null;
+          return anchorTime === null || savedTime?.logicalIndex === anchorTime.logicalIndex
+            ? savedTime
+            : anchorTime;
+        }),
+      }
+    : {}),
+});
 
 /** Reads `DRAWING_METADATA_STORAGE_KEY`. Unreadable text counts as none: it can be worked out again. */
 export const parseDrawingMetadata = (raw: string | null): Map<string, DrawingMetadata> => {
@@ -122,7 +150,11 @@ export const parseDrawingMetadata = (raw: string | null): Map<string, DrawingMet
 
 /** Fills in what a drawing lacks and leaves everything it has. Returns the same list if nothing. */
 export const fillDrawingMetadata = <
-  Drawing extends { id: string; symbol: string; anchors: Array<{ time?: number }> },
+  Drawing extends {
+    id: string;
+    symbol: string;
+    anchors: Array<{ logicalIndex: number; time?: number }>;
+  },
 >(
   drawings: Drawing[],
   metadata: ReadonlyMap<string, DrawingMetadata>,
@@ -131,9 +163,13 @@ export const fillDrawingMetadata = <
   const filled = drawings.map((drawing) => {
     const { symbol, anchorTimes } = metadata.get(drawing.id) ?? {};
     const fillsSymbol = drawing.symbol === '' && typeof symbol === 'string' && symbol !== '';
-    const fillsTimes = drawing.anchors.some(
-      (anchor, index) => !Number.isFinite(anchor.time) && Number.isFinite(anchorTimes?.[index]),
-    );
+    const times = drawing.anchors.map((anchor, index) => {
+      const known = anchorTimes?.[index];
+      return !Number.isFinite(anchor.time) && known?.logicalIndex === anchor.logicalIndex
+        ? known.time
+        : undefined;
+    });
+    const fillsTimes = times.some((time) => Number.isFinite(time));
     if (!fillsSymbol && !fillsTimes) return drawing;
     changed = true;
     return {
@@ -142,9 +178,7 @@ export const fillDrawingMetadata = <
       ...(fillsTimes
         ? {
             anchors: drawing.anchors.map((anchor, index) =>
-              Number.isFinite(anchor.time) || !Number.isFinite(anchorTimes?.[index])
-                ? anchor
-                : { ...anchor, time: anchorTimes![index]! },
+              Number.isFinite(times[index]) ? { ...anchor, time: times[index] } : anchor,
             ),
           }
         : {}),

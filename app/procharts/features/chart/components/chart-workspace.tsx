@@ -85,6 +85,7 @@ import {
   fillDrawingMetadata,
   getPreviousStoredDrawingId,
   hasLocalDrawingEdits,
+  mergeDrawingMetadata,
   parseDrawingDeletions,
   parseDrawingMetadata,
   reconcileDrawingStorage,
@@ -11016,11 +11017,11 @@ function ChartWorkspaceContent() {
         ...(needsSymbol ? { symbol: pane.symbol } : {}),
         ...(needsAnchorTimes
           ? {
-              anchorTimes: drawing.anchors.map((anchor) =>
-                Number.isFinite(anchor.time)
-                  ? null
-                  : (attachAnchorTime(drawing.paneIndex, anchor).time ?? null),
-              ),
+              anchorTimes: drawing.anchors.map((anchor) => {
+                if (Number.isFinite(anchor.time)) return null;
+                const { logicalIndex, time } = attachAnchorTime(drawing.paneIndex, anchor);
+                return time === undefined ? null : { logicalIndex, time };
+              }),
             }
           : {}),
       });
@@ -11037,7 +11038,9 @@ function ChartWorkspaceContent() {
     setDrawings(drawingsRef.current);
     try {
       const saved = parseDrawingMetadata(window.localStorage.getItem(DRAWING_METADATA_STORAGE_KEY));
-      for (const [id, found] of metadata) saved.set(id, { ...found, ...saved.get(id) });
+      for (const [id, found] of metadata) {
+        saved.set(id, mergeDrawingMetadata(saved.get(id), found));
+      }
       window.localStorage.setItem(
         DRAWING_METADATA_STORAGE_KEY,
         JSON.stringify(Object.fromEntries(saved)),

@@ -6,6 +6,7 @@ import {
   fillDrawingMetadata,
   getPreviousStoredDrawingId,
   hasLocalDrawingEdits,
+  mergeDrawingMetadata,
   mergeDrawingSnapshots,
   parseDrawingDeletions,
   parseDrawingMetadata,
@@ -195,19 +196,65 @@ test('the previous id of a drawing without one is known only when it has a creat
 });
 
 test('filling in metadata adds what is missing and changes nothing else', () => {
-  const metadata = parseDrawingMetadata('{"a":{"symbol":"BTCUSDT","anchorTimes":[1,2]},"b":null}');
-  const lacking = { id: 'a', symbol: '', anchors: [{ price: 5 }, { price: 6, time: 9 }] };
+  const metadata = parseDrawingMetadata(
+    JSON.stringify({
+      a: {
+        symbol: 'BTCUSDT',
+        anchorTimes: [
+          { logicalIndex: 5, time: 1 },
+          { logicalIndex: 6, time: 2 },
+        ],
+      },
+      b: null,
+    }),
+  );
+  const lacking = {
+    id: 'a',
+    symbol: '',
+    anchors: [{ logicalIndex: 5 }, { logicalIndex: 6, time: 9 }],
+  };
   assert.deepEqual(fillDrawingMetadata([lacking], metadata), [
     {
       id: 'a',
       symbol: 'BTCUSDT',
       anchors: [
-        { price: 5, time: 1 },
-        { price: 6, time: 9 },
+        { logicalIndex: 5, time: 1 },
+        { logicalIndex: 6, time: 9 },
       ],
     },
   ]);
-  const complete = [{ id: 'a', symbol: 'ETHUSDT', anchors: [{ price: 5, time: 7 }] }];
+  const complete = [{ id: 'a', symbol: 'ETHUSDT', anchors: [{ logicalIndex: 5, time: 7 }] }];
   assert.equal(fillDrawingMetadata(complete, metadata), complete);
   for (const raw of [null, '{', '[]', 'null', '1']) assert.equal(parseDrawingMetadata(raw).size, 0);
+});
+
+test('a time worked out for an anchor is not used after the anchor has moved', () => {
+  const saved = {
+    symbol: 'BTCUSDT',
+    anchorTimes: [
+      { logicalIndex: 112, time: 112_000 },
+      { logicalIndex: 180, time: 180_000 },
+    ],
+  };
+  const moved = [
+    { id: 'a', symbol: 'BTCUSDT', anchors: [{ logicalIndex: 132 }, { logicalIndex: 180 }] },
+  ];
+  const [filled] = fillDrawingMetadata(moved, new Map([['a', saved]]));
+  assert.deepEqual(filled!.anchors, [{ logicalIndex: 132 }, { logicalIndex: 180, time: 180_000 }]);
+
+  // Worked out again for the new place; the one that did not move and the symbol stay.
+  const found = { anchorTimes: [{ logicalIndex: 132, time: 132_000 }, null] };
+  const merged = mergeDrawingMetadata(saved, found);
+  assert.deepEqual(merged, {
+    symbol: 'BTCUSDT',
+    anchorTimes: [
+      { logicalIndex: 132, time: 132_000 },
+      { logicalIndex: 180, time: 180_000 },
+    ],
+  });
+  assert.deepEqual(mergeDrawingMetadata(undefined, found), found);
+  assert.deepEqual(
+    mergeDrawingMetadata(saved, { anchorTimes: [{ logicalIndex: 112, time: 5 }, null] }),
+    saved,
+  );
 });

@@ -586,6 +586,42 @@ test.describe('drawing persistence across tabs', () => {
     });
   }
 
+  test('an anchor without a time gets a new one after an older version moves it', async ({
+    page,
+    context,
+  }) => {
+    const diagnostics: string[] = [];
+    const [start, end] = SEEDED_DRAWING.anchors;
+    const withStartAt = (logicalIndex: number, updatedAt: number) => ({
+      ...SEEDED_DRAWING,
+      anchors: [{ logicalIndex, price: start!.price }, end],
+      updatedAt,
+    });
+    const { writer, write } = await openStorageWriter(context, {
+      [DRAWINGS_STORAGE_KEY]: [withStartAt(112, 123)],
+    });
+    const readMetadata = () =>
+      writer.evaluate((key) => localStorage.getItem(key), DRAWING_METADATA_STORAGE_KEY);
+    await openChart(page, diagnostics);
+    await expect.poll(readMetadata).toContain('"logicalIndex":112');
+
+    await write({ [DRAWINGS_STORAGE_KEY]: [withStartAt(132, 321)] });
+    await page.reload();
+    await expect.poll(readMetadata).toContain('"logicalIndex":132');
+    await createTrendline(page);
+    await expect.poll(async () => (await readPersistedDrawingIds(page)).length).toBe(2);
+    const saved = await writer.evaluate(
+      (key) => JSON.parse(localStorage[key])[0],
+      DRAWINGS_STORAGE_KEY,
+    );
+    expect(saved.updatedAt).toBe(321);
+    expect(saved.anchors).toEqual([
+      { logicalIndex: 132, price: start!.price, time: FIXTURE_START + 132 * 86_400_000 },
+      end,
+    ]);
+    expect(diagnostics).toEqual([]);
+  });
+
   test('a drawing without a symbol stays with the first symbol it was shown on', async ({
     page,
     context,
