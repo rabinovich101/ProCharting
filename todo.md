@@ -1224,10 +1224,6 @@ needs production access or a live session to confirm.
 - [ ] Remove `lock: processLock` from both mobile Supabase clients (mobile-auth-client.ts:45,
   oauth-flow.ts:51) and rebuild the development client; its profile expired 2026-09-14. Source:
   Native iPhone development setup (2026-09-07), old log L2245.
-- [ ] Stop the native watchlist from scrolling itself: on iOS, when the list is scrolled, each 30s
-  refresh moves it down about one row and leaves it there. Likely cause: `refreshing` on the
-  `SectionList` (`watchlist-screen.tsx`) is also true for background polls, so the pull-to-refresh
-  spinner opens each time. Source: Native watchlist live ticks (2027-01-02), seen on main too.
 - [ ] Verify account-watchlist sync in the native build (library load, section order, refresh,
   account switching); it needs a working native tap or inspect path. Source: Account watchlist sync
   for mobile (2026-09-07), old log L2201.

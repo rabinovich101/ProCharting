@@ -280,3 +280,75 @@ test('pauses refresh in the background and resumes once with a fresh request', a
   await expect(page.getByTestId('quote-row').first()).not.toContainText('Stale');
   expect(count).toBe(3);
 });
+
+test('only a pull opens the list spinner, not a background refresh or the button', async ({
+  page,
+}) => {
+  let release: () => void = () => undefined;
+  let waiting = Promise.resolve();
+  const hold = (): void => {
+    waiting = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+  };
+  await page.route('**/api/stocks/snapshots?**', async (route) => {
+    await waiting;
+    await route.fallback();
+  });
+  // react-native-web draws no spinner, so read what the list passes to the native one. On iOS a
+  // spinner the user did not pull scrolls the list by about a row.
+  const readSpinner = (pull = false): Promise<boolean> =>
+    page.locator('#root').evaluate((root, callOnRefresh) => {
+      type Fiber = {
+        child: Fiber | null;
+        sibling: Fiber | null;
+        stateNode: { current: Fiber };
+        memoizedProps: { testID?: string; refreshing?: boolean; onRefresh?: () => void } | null;
+      };
+      const key = Object.keys(root).find((name) => name.startsWith('__reactContainer$')) ?? '';
+      const container = (root as unknown as Record<string, Fiber | undefined>)[key];
+      // The committed tree: a DOM node's own fiber can be the previous render's.
+      const queue = container ? [container.stateNode.current] : [];
+      for (let fiber = queue.pop(); fiber; fiber = queue.pop()) {
+        const props = fiber.memoizedProps;
+        if (props?.testID === 'watchlist-quotes' && typeof props.refreshing === 'boolean') {
+          if (callOnRefresh) props.onRefresh?.();
+          return props.refreshing;
+        }
+        if (fiber.sibling) queue.push(fiber.sibling);
+        if (fiber.child) queue.push(fiber.child);
+      }
+      throw new Error('No watchlist in the React tree.');
+    }, pull);
+  const loading = page.getByText('Loading quotes…');
+  const button = page.getByRole('button', { name: 'Refresh quotes' });
+
+  hold();
+  await page.goto('/');
+  await expect(loading).toBeVisible();
+  expect(await readSpinner()).toBe(false);
+  release();
+  await expect(button).toBeEnabled();
+
+  hold();
+  await button.click();
+  await expect(loading).toBeVisible();
+  expect(await readSpinner()).toBe(false);
+  // A pull during that refresh shows the spinner until it ends.
+  await readSpinner(true);
+  await expect.poll(() => readSpinner()).toBe(true);
+  release();
+  await expect.poll(() => readSpinner()).toBe(false);
+
+  hold();
+  await readSpinner(true);
+  await expect.poll(() => readSpinner()).toBe(true);
+  release();
+  await expect.poll(() => readSpinner()).toBe(false);
+
+  hold();
+  await button.click();
+  await expect(loading).toBeVisible();
+  expect(await readSpinner()).toBe(false);
+  release();
+});
