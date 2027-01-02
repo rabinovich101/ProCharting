@@ -63,8 +63,9 @@ export const startSnapshotPolls = ({
     () => {
       const sincePoll = now() - lastPollAt;
       lastPollAt = now();
-      // Back from a hidden tab: every row is as old as the absence, not only the batch in turn.
-      if (sincePoll > (batches.length + 1) * pollMs) {
+      // Back from a hidden tab: every row is as old as the absence, not only the batch in turn. Twice
+      // the period, because a timer is always a little late.
+      if (sincePoll > 2 * pollMs) {
         void loadAll();
         return;
       }

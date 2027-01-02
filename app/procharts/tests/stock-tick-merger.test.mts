@@ -296,6 +296,95 @@ test("undated answers do not open the door to yesterday's figures", (context) =>
   assert.equal(next({ last: 103, previousClose: 100, quoteTime: null }).last, 103);
 });
 
+/** Answers 15s apart, as the server's cache lets them through. */
+const startAnswers = (context: TestContext, from: number) => {
+  const harness = start(context, from);
+  let asOf = from - 15_000;
+  return {
+    ...harness,
+    next: (figures: Omit<Poll, 'asOf'>) => {
+      harness.wait(15_000);
+      asOf += 15_000;
+      return harness.show(poll({ ...figures, asOf }));
+    },
+  };
+};
+
+test('a list left for a moment while the provider lags still knows better', (context) => {
+  const { next, retain, retainLive, wait } = startAnswers(context, et('09:30:15'));
+  const yesterday = { last: 100, previousClose: 95, quoteTime: et('16:00:00', '2027-01-04') };
+  next({ last: 102, previousClose: 100, quoteTime: et('09:30:03') });
+  assert.equal(next(yesterday).last, 102);
+  retainLive([]);
+  retain([]);
+  wait(3_000);
+  retain([SYMBOL]);
+  assert.equal(next(yesterday).last, 102);
+
+  // Nothing is kept for longer than a snapshot lasts.
+  retain([]);
+  wait(STOCK_SNAPSHOT_MAX_AGE_MS + STOCK_TICK_SWEEP_MS);
+  assert.equal(next(yesterday).last, 100);
+});
+
+// Third review: Friday and Monday both closed at 100, so both previous closes are 100.
+test("a flat day does not pass Monday's close off as Tuesday's price", (context) => {
+  const { next, applyTick, live } = startAnswers(context, et('09:30:07'));
+  const tuesday = { previousClose: 100 };
+  const monday = { last: 100, previousClose: 100, quoteTime: et('16:00:00', '2027-01-04') };
+  assert.equal(next({ ...tuesday, last: 102, quoteTime: et('09:30:03') }).changePercent, 2);
+  for (let answer = 0; answer < 10; answer += 1) {
+    next({ ...tuesday, last: 102.5, quoteTime: null });
+  }
+  for (let answer = 1; answer <= 40; answer += 1) {
+    const shown = next(monday);
+    assert.equal(shown.last, 102.5, `answer ${answer}`);
+    assert.equal(percent(shown.changePercent), '2.50');
+    applyTick(trade('regular', 102.6, et('09:32:50') + answer * 15_000));
+    assert.equal(live(), undefined, 'an undated snapshot is no base for trades');
+  }
+  const fresh = next({ ...tuesday, last: 103, quoteTime: et('09:43:00') });
+  assert.equal(fresh.last, 103);
+  assert.equal(percent(fresh.changePercent), '3.00');
+});
+
+test('a flat day does not help a lagging provider against a dated price either', (context) => {
+  const { next } = startAnswers(context, et('09:30:07'));
+  next({ last: 102, previousClose: 100, quoteTime: et('09:30:03') });
+  for (let answer = 1; answer <= 40; answer += 1) {
+    const monday = { last: 100, previousClose: 100, quoteTime: et('16:00:00', '2027-01-04') };
+    assert.equal(next(monday).last, 102, `answer ${answer}`);
+  }
+});
+
+test('undated figures are not undone by the trade they came after, or an earlier one', (context) => {
+  const { next } = startAnswers(context, et('10:00:05'));
+  const dated = { last: 102, previousClose: 100, quoteTime: et('10:00:03') };
+  next(dated);
+  for (let answer = 0; answer < 9; answer += 1) {
+    next({ last: 102.5, previousClose: 100, quoteTime: null });
+  }
+  assert.equal(next(dated).last, 102.5);
+  assert.equal(next({ ...dated, last: 101, quoteTime: et('09:59:50') }).last, 102.5);
+  // An undated answer goes on, and one that dates the same price again is taken at its word.
+  assert.equal(next({ last: 102, previousClose: 100, quoteTime: null }).last, 102);
+  assert.equal(next(dated).last, 102);
+  assert.equal(next({ ...dated, last: 101, quoteTime: et('09:59:50') }).last, 102);
+});
+
+test('a wrong trade time is got rid of after undated answers too', (context) => {
+  const { next } = startAnswers(context, et('10:00:05'));
+  const row = { previousClose: 100 };
+  next({ ...row, last: 102, quoteTime: et('10:00:30') });
+  for (let answer = 0; answer < 9; answer += 1) next({ ...row, last: 102.5, quoteTime: null });
+  // The same day and previous close, denied for over two minutes without another undated answer.
+  const denial = { ...row, last: 101, quoteTime: et('10:00:10') };
+  for (let answer = 1; answer <= 8; answer += 1) {
+    assert.equal(next(denial).last, 102.5, `answer ${answer}`);
+  }
+  assert.equal(next(denial).last, 101);
+});
+
 test('an older server is not trusted with a trade time days ahead', (context) => {
   const { show } = start(context);
   show(poll({ last: 102, quoteTime: et('10:00:00', '2027-03-01'), asOf: null }));
@@ -618,6 +707,28 @@ test('a quiet stock keeps its Ext% when the chart comes without its quote row', 
     const candle = { extendedTime: et('09:10:00'), extendedChangePercent: 3 };
     const shown = show(poll({ ...row, ...candle, asOf: et('09:20:00') + elapsed }));
     assert.equal(shown.extendedChangePercent, 3, `${elapsed}`);
+  }
+});
+
+test('a quote row stamped on a full minute is still not a candle', (context) => {
+  const row = { last: 100, quoteTime: et('16:00:00', '2027-01-04'), session: 'pre' } as const;
+  for (const sinceMinuteMs of [-100, 0, 400, 2_000]) {
+    const { show, applyTick, live, wait } = start(context, et('09:19:45'));
+    show(poll({ ...row, asOf: et('09:19:45'), extendedTime: et('09:19:45'), extendedChangePercent: 2 }));
+    applyTick(trade('pre', 104, et('09:19:57')));
+    const quoteRow = { extendedTime: et('09:20:00'), extendedChangePercent: 3 };
+    show(poll({ ...row, ...quoteRow, asOf: et('09:20:00') + sinceMinuteMs }));
+    assert.equal(live()!.extendedChangePercent, 4, `asked ${sinceMinuteMs}ms after the minute`);
+
+    // The next charts come without it and end with the last real candle.
+    const candle = { extendedTime: et('09:19:00'), extendedChangePercent: 3.2 };
+    let shown: number | undefined;
+    for (let elapsed = 15_000; elapsed <= STOCK_SNAPSHOT_MAX_AGE_MS + 30_000; elapsed += 15_000) {
+      wait(15_000);
+      shown = show(poll({ ...row, ...candle, asOf: et('09:20:00') + elapsed })).extendedChangePercent;
+    }
+    assert.equal(shown, 3.2, 'the candle is believed once the quote row ran out');
+    context.mock.timers.reset();
   }
 });
 

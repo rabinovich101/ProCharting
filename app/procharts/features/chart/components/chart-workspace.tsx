@@ -3850,8 +3850,8 @@ function ChartWorkspaceContent() {
       ),
     [activeWatchlistList]
   );
-  // Serialized so the polls start over when the stocks change, not when a section is collapsed or
-  // the same list is read again.
+  // Serialized so the polls start over when the stocks or their order change, not when a section is
+  // collapsed or the same list is read again.
   const watchlistStockSymbols = useMemo(
     () => JSON.parse(watchlistStockKey) as string[],
     [watchlistStockKey]

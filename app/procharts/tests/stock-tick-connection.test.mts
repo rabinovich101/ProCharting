@@ -220,6 +220,18 @@ test('back from a hidden tab every batch is loaded, not only the one in turn', a
   stop();
 });
 
+test('an absence shorter than a round still loads every batch', async (context) => {
+  const { loads, stop, setHidden, wait } = startPolls(context, 4);
+  await wait(31);
+  const before = loads.length;
+  setHidden(true);
+  await wait(25);
+  setHidden(false);
+  await wait(1);
+  assert.deepEqual(loads.slice(before).map(([batch]) => batch), [0, 1, 2, 3]);
+  stop();
+});
+
 test('a first request that never answers does not hold the skeletons', async (context) => {
   const { stop, settledAt, wait } = startPolls(context, 1, [1]);
   await wait(4);

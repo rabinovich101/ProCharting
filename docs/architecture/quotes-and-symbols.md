@@ -126,8 +126,8 @@ Legend only: watchlist rows read the quote plane, which stays correct. Tests:
   | 100 | 700 | 600 | 1,050 | 900 |
   | 200 | 800 | 600 | 1,200 | 900 |
 
-  These are not ceilings. The list loads whole again after an edit that changes its stocks, a switch of
-  Ext% or a return to a hidden tab, and more viewers ask more often. The bound for the process is per
+  These are not ceilings. The list loads whole again after an edit that changes its stocks or their
+  order, a switch of Ext% or a return to a hidden tab, and more viewers ask more often. The bound for the process is per
   *different* symbol: 8 requests a minute, 12 with Ext%. While requests time out each of the two charts
   gets its second attempt, which makes it 16 and 20. Session charts run in waves of 8, so after slow
   ones some of them bunch and a single minute can go over the figures with Ext%. A dot symbol is asked
@@ -224,8 +224,13 @@ browser asks for it, unless the app runs with `STOCK_TICKS_ENABLED=1`.
     `asOf`. Otherwise, after 2 min in which no new answer confirmed it, an older trade is taken only of
     the same exchange day and the same previous close, and only if no streamed trade proved the time.
     An undated answer needs the same previous close, or a held trade from an earlier day. In any other
-    case the held figures stay until the next trade. Undated answers do not make the merger forget the
-    last dated trade. Only a page whose every answer so far was undated cannot tell a lagging one.
+    case the held figures stay until the next trade.
+  - Undated figures count as newer than the last dated trade before them, so an answer with that trade or
+    an older one does not undo them. The previous close does not decide this: after a flat day two
+    sessions have the same one.
+  - A lagging answer can only be told by a dated one the merger still holds: not on a page just opened,
+    for a symbol off the list for over 2 min, or while every answer was undated. An undated answer with
+    the same previous close is believed after 2 min, whatever session it is from.
   - The session comes from the answer with the newest `asOf`. The extended price is dated on its own
     (`extendedTime`, `extendedAsOf`), because the selected symbol's poll does not ask for it. A
     different price of an earlier minute does not replace a newer one. It is dropped when no new answer
@@ -239,18 +244,19 @@ browser asks for it, unless the app runs with `STOCK_TICKS_ENABLED=1`.
     is measured from the old close until a poll brings the new one, as the polled row is.
   - An extended trade counts only if it is newer than the polled print. `extendedTime` is the start of a
     one-minute candle, which holds its whole minute, or the moment of the question on the quote row that
-    ends Yahoo's pre- and post-market charts. Either holds trades up to 10 s before `extendedAsOf` only
+    ends Yahoo's pre- and post-market charts (any time within 10 s of `extendedAsOf` counts as one). Either holds trades up to 10 s before `extendedAsOf` only
     (Yahoo's chart trails its socket). A trade over 80 s older than the newest answer is a late report and is ignored.
   - Yahoo repeats its last trade with every subscription. The same price at the same time is not news:
     the relay does not send it again and it does not prolong a live quote. Different prices of one second
     count in the order they arrive (`createTradeSequence`, `lib/stock-ticks.ts`).
 - **Fallback.** A poll answer can be over a minute old, so a trade outranks it for 80 s (`STOCK_TICK_HOLD_MS`)
   unless the answer has a later one. Then, or when no new answer has come for 2 min, the row goes back to
-  the poll. A 5 s sweep does this without waiting for a poll or a trade. A symbol off the list is
-  forgotten; one that stays selected keeps its polled figures and loses its streamed quote.
+  the poll. A 5 s sweep does this without waiting for a poll or a trade. A symbol off the list loses
+  its streamed quote at once and is forgotten after 2 min; one that stays selected keeps its polled
+  figures.
 - **Batches.** `/api/stocks/snapshots` answers 50 symbols. The list polls its first 200 stock rows in
-  batches (`startSnapshotPolls`): all at first and after a hidden tab comes back, one after another,
-  then one batch per turn. Two batches take turns every 5 s, more every 10 s, so a row of a 200-stock
+  batches (`startSnapshotPolls`): all at first and when a hidden tab comes back after more than two
+  turns, one after another, then one batch per turn. Two batches take turns every 5 s, more every 10 s, so a row of a 200-stock
   list waits up to 40 s. The stream asks for the same rows, so each has a snapshot.
 - Tests: `tests/stock-ticks-route.test.mts`, `tests/stock-tick-merger.test.mts`,
   `tests/stock-tick-connection.test.mts`, `tests/e2e/watchlist-stock-ticks.spec.ts`.

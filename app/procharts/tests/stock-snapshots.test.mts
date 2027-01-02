@@ -1152,6 +1152,22 @@ test('a symbol missing from an answer is asked for again when its own 15s are ov
   assert.deepEqual(new Set(requestedSymbols()), new Set(['GAP']));
 });
 
+test('an answer from the shared cache that lacks a symbol is not kept', async (context) => {
+  context.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const askedAt = Date.now();
+  await snapshots('symbols=WHOLE');
+  const [whole] = await snapshots('symbols=WHOLE');
+  // Another process answered this list while it could not load LACKED.
+  context.mock.method(redisJsonCache, 'get', async (key: string) =>
+    key.endsWith(':LACKED,WHOLE') && Date.now() < askedAt + 1_000 ? [whole] : null,
+  );
+  const readSymbols = async () =>
+    (await snapshots('symbols=LACKED,WHOLE')).map(({ symbol }) => symbol);
+  assert.deepEqual(await readSymbols(), ['WHOLE']);
+  context.mock.timers.tick(1_000);
+  assert.deepEqual(await readSymbols(), ['LACKED', 'WHOLE']);
+});
+
 test('lists that share a symbol, and the selected symbol, share one Yahoo load of it', async (context) => {
   context.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   preMarketSymbols.add('SHAREA');

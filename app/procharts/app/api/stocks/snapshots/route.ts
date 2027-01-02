@@ -293,8 +293,10 @@ export async function GET(request: Request) {
 
   const redisCached = await redisJsonCache.get<Ticker24Entry[]>(`stocks:snapshots:${key}`);
   if (redisCached) {
-    // Kept for the rest of its 15s, not for another 15s from here.
-    const expiresAt = readAnswerAsOf(redisCached) + CACHE_MS;
+    // Kept for the rest of its 15s, not for another 15s from here. One that lacks a symbol does not
+    // say when that one failed, so it only serves this request and a total failure.
+    const isComplete = redisCached.length === symbols.length;
+    const expiresAt = isComplete ? readAnswerAsOf(redisCached) + CACHE_MS : now;
     setBoundedCacheEntry(cache, key, { expiresAt, entries: redisCached }, CACHE_MAX_ENTRIES);
     return answerTickers(redisCached);
   }

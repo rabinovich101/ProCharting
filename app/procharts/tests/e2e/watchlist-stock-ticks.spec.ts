@@ -327,6 +327,23 @@ test('a stock taken off the list but still on the chart loses its streamed price
   await expect(price).toContainText('337.33');
 });
 
+test('collapsing a section does not start the polls over', async ({ page }) => {
+  let listRequests = 0;
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.pathname !== '/api/stocks/snapshots') return;
+    if (url.searchParams.get('symbols')!.includes(',')) listRequests += 1;
+  });
+  const { nextAnswer } = await openWatchlist(page, { hasTicks: false });
+  await nextAnswer();
+  const before = listRequests;
+  await page.locator('.wb-section-row').click();
+  await expect(page.locator(MSFT)).toHaveCount(0);
+  // The next turn is 5s off; a restart asks at once.
+  await page.waitForTimeout(1_500);
+  expect(listRequests).toBe(before);
+});
+
 test('the 51st stock of a list gets a polled quote and ticks', async ({ page }) => {
   const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
   const fillers = Array.from(
