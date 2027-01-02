@@ -14,8 +14,8 @@ panel layout to remain after a reload.
   `/api/asset-details` serves. A day range or volume Yahoo does not publish prints `—`; forex has no
   volume row.
 - `watchlist-details-performance`: the details pane's last section, TradingView's Performance (stocks) / Returns (ETFs, with a Price | Total switch) tiles.
-- `watchlist-live-ticks`: crypto rows tick from the venues' sockets; a changed price takes the
-  up/down colour, then its changed digits keep it.
+- `watchlist-live-ticks`: crypto rows tick from the venues' sockets (stock rows poll;
+  their stream is off, see Stock ticks); a changed price takes the up/down colour, then its changed digits keep it.
 - `watchlist-recents`: the "Watchlist ⌄" menu's RECENTLY USED block: the five lists opened last, newest first; older lists only through `Open list…`.
 
 ## How to get to it (user POV)
@@ -94,8 +94,33 @@ socket with `page.routeWebSocket`, sending ETHUSDT prices.
   move with it.
 - **Poll:** the next poll answer (still `2,400.00`) must not pull a fresh streamed price back.
 - **Advanced view** ticks too. **Reduced motion** keeps the coloured digits and drops the 500ms step.
-- **Live:** signed in with no mocks, BTCUSDT or ETHUSDT must change about once a second. A US stock
-  moves only with its 5s poll behind a 15s server cache, and not at all while its market is closed.
+- **Live:** signed in with no mocks, BTCUSDT or ETHUSDT must change about once a second.
+
+## Stock ticks
+
+The feed is off unless the server runs with `STOCK_TICKS_ENABLED=1`; do not set it on a deployment
+before its data rights are verified (`docs/architecture/quotes-and-symbols.md`, Stock ticks).
+
+Run `rtk pnpm --dir app/procharts exec playwright test tests/e2e/watchlist-stock-ticks.spec.ts --trace on`,
+then `rtk pnpm --dir app/procharts run test:live-quotes`, `... run test:stock-stream-route` and
+`... run test:stock-snapshots`. The spec signs in on `/?symbol=STOCK:AAPL`, answers
+`/api/stocks/snapshots` itself (`ticks: true`) and plays `/api/stocks/ticks` with a fake response body.
+
+- **Off:** with `ticks: false` the rows follow the poll and no stream is requested. A provider that
+  answers yesterday's figures for over two minutes (virtual clock) must not change Last or Chg%.
+- **Waiting for a poll:** use the fixture's `nextAnswer()`, which waits for an answer made after the
+  call. An answer already on its way carries the old figures, and the next one is 5 s off.
+- **Regular trade:** AAPL `337.33` → `337.35` colours the changed digit; Chg and Chg% follow from the
+  snapshot's `previousClose`. AAPL is charted too, and its older bar must not win. A trade reported
+  late changes nothing.
+- **Post-market trade:** MSFT's Ext% moves; Last and Chg% do not. A `regular` trade while the
+  snapshot says `post` changes nothing.
+- **Poll:** an older poll answer does not pull a tick back; a row without ticks follows the poll.
+- **Long list:** the 51st stock has a polled quote and ticks.
+- **Closes, late and lagging polls, corrected closes, delayed and repeated trades, day range, expiry:**
+  `tests/stock-tick-merger.test.mts`, with New York session times.
+- **Load on Yahoo:** `tests/stock-snapshot-load.test.mts` runs the real poll schedule and route on a
+  virtual clock: list lengths, slow and failing answers, repeated list edits.
 
 ### Native app
 

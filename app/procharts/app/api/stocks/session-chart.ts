@@ -1,5 +1,5 @@
 import { setBoundedCacheEntry } from '@/lib/redis-cache';
-import { fetchYahooChartData } from './_lib';
+import { fetchYahooChartData, type YahooChartData } from './_lib';
 
 /**
  * The one place an extended-hours chart is fetched.
@@ -17,9 +17,12 @@ const SESSION_CACHE_TTL_MS = 9_000;
 const SESSION_CACHE_MAX_ENTRIES = 200;
 const SESSION_LOOKBACK_MS = 24 * 60 * 60 * 1000;
 
+/** `askedAt` is when the provider was asked, which the cache hides from the caller. */
+type SessionChart = YahooChartData & { askedAt: number };
+
 const sessionCache = new Map<
   string,
-  { expiresAt: number; inFlight: boolean; request: ReturnType<typeof fetchYahooChartData> }
+  { expiresAt: number; inFlight: boolean; request: Promise<SessionChart> }
 >();
 
 export const loadSessionChartShared = (symbol: string, now: number) => {
@@ -33,7 +36,7 @@ export const loadSessionChartShared = (symbol: string, now: number) => {
   const request = fetchYahooChartData(symbol, '1m', now, now - SESSION_LOOKBACK_MS, {
     allowEmptyCandles: true,
     includePrePost: true,
-  });
+  }).then((chart) => ({ ...chart, askedAt: now }));
   const entry = { expiresAt: now + SESSION_CACHE_TTL_MS, inFlight: true, request };
   setBoundedCacheEntry(sessionCache, symbol, entry, SESSION_CACHE_MAX_ENTRIES);
   void request.then(

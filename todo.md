@@ -75,10 +75,7 @@ needs production access or a live session to confirm.
 - [ ] A throwing Alpaca leg marks delisted symbols `degraded` (`providerLegRejected`,
   upstream/stocks.ts); exempt them once the delisted signal exists. Source: 2026-09-19 — Delisted vs
   upstream-dark: evaluated, rejected, and instrumented instead (2026-09-19), old log L11414.
-- [ ] Bound by age the all-rejected fallback in api/stocks/snapshots/route.ts:208-212, which serves
-  expired snapshots as HTTP 200 indefinitely. Source: 2026-09-20 — The `Delayed` chip becomes the
-  `Stale` chip: keyed off the feed, not the calendar (2026-09-20), old log L11832.
-- [ ] After the snapshots fallback fix, add a Stale-chip trigger comparing an independent live quote
+- [ ] Add a Stale-chip trigger comparing an independent live quote
   with the pane's newest bar (docs/architecture/quotes-and-symbols.md, "Pane freshness"). Source:
   2026-09-20 — The `Delayed` chip becomes the `Stale` chip: keyed off the feed, not the calendar
   (2026-09-20), old log L11811.
@@ -456,8 +453,18 @@ needs production access or a live session to confirm.
 - [ ] Verify the Session Volume Profile chart type on a stock (only BTCUSDT was checked), including
   a cold 1h page, and add a stock case to session-volume-profile.spec.ts. Source: Session volume
   profile chart type (2026-09-22), old log L12369.
-- [ ] Stream the watchlist's stock rows: they still poll every 5s behind a 15s server cache, while
-  TradingView ticks live. Source: Watchlist live ticks (2027-01-02).
+- [ ] Owner: settle the rights to the watchlist's stock prices. `/api/stocks/ticks` is built and off
+  (`STOCK_TICKS_ENABLED`): its Yahoo socket is undocumented and no right to redistribute the data is
+  verified. Confirm those rights or pick a licensed feed; until then stock rows poll. The same question
+  is open for the Yahoo quotes we already poll and show, and for the Advanced view's **Download CSV**,
+  which hands them out as a file. Source: Watchlist stock ticks (2027-01-02).
+- [ ] Nothing caps how many different stocks all viewers together make the app ask Yahoo about: about
+  12 requests a minute each with Ext%, 20 and more while requests time out
+  (docs/architecture/quotes-and-symbols.md, "Load on Yahoo"). Decide on a process-wide limit before
+  the number of users grows. Source: Watchlist stock ticks (2027-01-02).
+- [ ] Before that feed is turned on, watch it through a live US session: rows tick in regular hours,
+  Ext% alone moves before and after, and Last rolls over at the open and the close. Only crypto has
+  gone through the real socket. Source: Watchlist stock ticks (2027-01-02).
 - [ ] Two e2e specs fail on main without a local Supabase: `stock-daily-change.spec.ts` and
   `watchlist-previous-close.spec.ts` count the 500s of the unmocked `chart_alerts` reads as console
   errors. Source: Watchlist live ticks (2027-01-02).
@@ -653,9 +660,6 @@ needs production access or a live session to confirm.
 - [ ] Measure Alpaca requests/min and 1W/1M tail p99 in market hours; cache the SIP audit leg
   (`rebuildSettledPeriodsFromSip`) if over limits. Source: Stock 1W/1M disagree with 1D: rebuild
   settled weeks and months from the lake's SIP daily bars (2026-09-28), old log L15483.
-- [ ] Key the `/api/stocks/snapshots` process cache per symbol (route.ts:54, 178-208) so the bulk
-  watchlist poll and single-symbol poll stop evicting each other. Source: OHLC presentation
-  smoothness — three defects from the 2026-09-01 screen recording (2026-09-01), old log L6290.
 - [ ] Export candle-loading telemetry (gap repairs, revalidation, reconnects,
   stock-candle-snapshot-cache hits) to a metrics sink; none is exported
   (docs/architecture/chart-data-loading.md, "Known gaps and tests").

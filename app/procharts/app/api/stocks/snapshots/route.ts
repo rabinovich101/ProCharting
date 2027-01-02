@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { redisJsonCache } from '@/lib/redis-cache';
+import { redisJsonCache, setBoundedCacheEntry } from '@/lib/redis-cache';
+import { MAX_SNAPSHOT_SYMBOLS } from '@/lib/stock-ticks';
 import { apiErrorResponse } from '@/lib/api-error';
 import {
   deriveMarketSessionQuote,
@@ -12,6 +13,7 @@ import {
   type YahooChartData,
 } from '../_lib';
 import { loadSessionChartShared } from '../session-chart';
+import { areStockTicksEnabled } from '../ticks/enabled';
 import {
   StockQuoteBaselineError,
   describeSnapshotFailure,
@@ -21,8 +23,11 @@ import {
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const MAX_SYMBOLS = 50;
 const CACHE_MS = 15_000;
+const CACHE_MAX_ENTRIES = 50;
+// While Yahoo fails, an answer this old is still better than none; an older price would pass for a
+// current one.
+const STALE_ANSWER_MAX_AGE_MS = 60_000;
 const SNAPSHOT_LOOKBACK_MS = 5 * 24 * 60 * 60 * 1000;
 // One extended lookup is a whole intraday payload, so they run in bounded waves rather
 // than fifty at once. Only symbols actually in `pre`/`post` ever reach this path.
@@ -63,6 +68,9 @@ interface Ticker24Entry {
   // Timestamps are epoch milliseconds; null means the provider supplied no dated evidence.
   previousCloseTime: number | null;
   quoteTime: number | null;
+  // When this answer was asked of Yahoo. Two caches and overlapping polls deliver answers out of
+  // order, and `quoteTime` alone cannot order two with the same last trade.
+  asOf: number;
   exchangeTimezoneName: string | null;
   instrumentType: string | null;
   priceChange: number;
@@ -82,9 +90,40 @@ interface Ticker24Entry {
   // session never pays for it. The extended *price* stays out: the watchlist column
   // shows the move, and the legend and details block read the price off the SSE relay.
   extendedChangePercent?: number;
+  // The time on that extended print (the start of its one-minute candle, or the moment of the
+  // question on the quote row Yahoo ends the chart with) and when Yahoo was asked for it. Without them a delayed trade on the tick stream passes for a newer one.
+  extendedTime?: number;
+  extendedAsOf?: number;
 }
 
-let cache: { key: string; expiresAt: number; entries: Ticker24Entry[] } | null = null;
+interface ExtendedPrint {
+  price: number;
+  time: number | undefined;
+  askedAt: number;
+}
+
+interface SymbolLoad {
+  asOf: number;
+  isSettled: boolean;
+  entry: Promise<Ticker24Entry>;
+  /** Asked for by the first request that wants it. Null when there is none or Yahoo failed. */
+  extendedPrint?: Promise<ExtendedPrint | null>;
+}
+
+/**
+ * Yahoo's answer, or its failure, for one symbol. Requests for different lists, a list being
+ * edited, several viewers and polls that overlap a slow answer all share it, so this process asks
+ * Yahoo about a symbol at most once every 15s and never twice at the same time.
+ */
+const symbolLoads = new Map<string, SymbolLoad>();
+const SYMBOL_LOADS_MAX_ENTRIES = 2_000;
+
+// Whole answers, per request key.
+const cache = new Map<string, { expiresAt: number; entries: Ticker24Entry[] }>();
+
+/** `ticks` tells the watchlist whether this deployment serves `/api/stocks/ticks`. */
+const answerTickers = (tickers: Ticker24Entry[]) =>
+  NextResponse.json({ tickers, ticks: areStockTicksEnabled() });
 
 /**
  * Yahoo fills the day range of instruments it has no range for with 0 (the Treasury
@@ -157,6 +196,7 @@ const loadSnapshot = async (symbol: string, now: number): Promise<Ticker24Entry>
     previousClose,
     previousCloseTime: closeReference?.time ?? null,
     quoteTime,
+    asOf: now,
     exchangeTimezoneName: chartData.meta.exchangeTimezoneName ?? null,
     instrumentType: chartData.meta.instrumentType ?? null,
     priceChange,
@@ -170,24 +210,60 @@ const loadSnapshot = async (symbol: string, now: number): Promise<Ticker24Entry>
   };
 };
 
+const shareSymbolLoad = (symbol: string, now: number): SymbolLoad => {
+  const held = symbolLoads.get(symbol);
+  if (held && (!held.isSettled || now - held.asOf < CACHE_MS)) return held;
+  const load: SymbolLoad = { asOf: now, isSettled: false, entry: loadSnapshot(symbol, now) };
+  setBoundedCacheEntry(symbolLoads, symbol, load, SYMBOL_LOADS_MAX_ENTRIES);
+  const settle = () => {
+    load.isSettled = true;
+  };
+  load.entry.then(settle, settle);
+  return load;
+};
+
+const loadExtendedPrint = async (symbol: string, now: number): Promise<ExtendedPrint | null> => {
+  try {
+    // Its own time: this can be seconds after the request came in, behind the regular charts and
+    // earlier waves, and the print must not look older than it is.
+    const chart = await loadSessionChartShared(symbol, Date.now());
+    const { extendedPrice, extendedTime } = deriveMarketSessionQuote(chart, now);
+    return extendedPrice === undefined
+      ? null
+      : { price: extendedPrice, time: extendedTime, askedAt: chart.askedAt };
+  } catch {
+    // Extended prints are optional and must never fail a snapshot response.
+    return null;
+  }
+};
+
+/** An answer is as old as its oldest entry. */
+const readAnswerAsOf = (entries: readonly Ticker24Entry[]) =>
+  Math.min(...entries.map(({ asOf }) => asOf));
+
 /**
  * Fills in the extended-hours move for the entries that have one. Everything here is
  * best-effort: a symbol whose intraday request fails keeps its regular snapshot and
  * simply carries no extended fields, which the watchlist renders as the `—` sentinel.
  */
-const attachExtendedQuotes = async (entries: Ticker24Entry[], now: number) => {
+const attachExtendedQuotes = async (
+  entries: Ticker24Entry[],
+  loads: ReadonlyMap<string, SymbolLoad>,
+  now: number,
+) => {
   const pending = entries.filter((entry) => entry.session === 'pre' || entry.session === 'post');
   for (let index = 0; index < pending.length; index += EXTENDED_CONCURRENCY) {
     await Promise.all(
       pending.slice(index, index + EXTENDED_CONCURRENCY).map(async (entry) => {
-        try {
-          const chart = await loadSessionChartShared(entry.symbol, now);
-          const quote = deriveMarketSessionQuote(chart, now);
-          if (quote.extendedChangePercent === undefined) return;
-          entry.extendedChangePercent = quote.extendedChangePercent;
-        } catch {
-          // Extended prints are optional and must never fail a snapshot response.
-        }
+        const load = loads.get(entry.symbol);
+        if (!load || entry.lastPrice === 0) return;
+        load.extendedPrint ??= loadExtendedPrint(entry.symbol, now);
+        const print = await load.extendedPrint;
+        if (!print) return;
+        // Measured from this answer's Last: the shared session chart can hold another close.
+        entry.extendedChangePercent = ((print.price - entry.lastPrice) / entry.lastPrice) * 100;
+        entry.extendedTime = print.time;
+        entry.extendedAsOf = print.askedAt;
       }),
     );
   }
@@ -203,42 +279,47 @@ export async function GET(request: Request) {
         .map(normalizeStockSymbol)
         .filter(isValidStockSymbol),
     ),
-  ).slice(0, MAX_SYMBOLS);
+  ).slice(0, MAX_SNAPSHOT_SYMBOLS);
 
   if (symbols.length === 0) {
     return apiErrorResponse('Provide symbols as a comma separated list.', 400);
   }
 
-  // v4: unavailable ranges and volumes are null, not Yahoo's placeholder 0.
-  const key = `v4:${extended ? 'x' : 'r'}:${symbols.join(',')}`;
+  // v5: entries carry `asOf`.
+  const key = `v5:${extended ? 'x' : 'r'}:${symbols.join(',')}`;
   const now = Date.now();
-  if (cache && cache.key === key && cache.expiresAt > now) {
-    return NextResponse.json({ tickers: cache.entries });
-  }
+  const cached = cache.get(key);
+  if (cached && cached.expiresAt > now) return answerTickers(cached.entries);
 
   const redisCached = await redisJsonCache.get<Ticker24Entry[]>(`stocks:snapshots:${key}`);
   if (redisCached) {
-    cache = { key, expiresAt: now + CACHE_MS, entries: redisCached };
-    return NextResponse.json({ tickers: redisCached });
+    // Kept for the rest of its 15s, not for another 15s from here. One that lacks a symbol does not
+    // say when that one failed, so it only serves this request and a total failure.
+    const isComplete = redisCached.length === symbols.length;
+    const expiresAt = isComplete ? readAnswerAsOf(redisCached) + CACHE_MS : now;
+    setBoundedCacheEntry(cache, key, { expiresAt, entries: redisCached }, CACHE_MAX_ENTRIES);
+    return answerTickers(redisCached);
   }
 
-  const results = await Promise.allSettled(symbols.map((symbol) => loadSnapshot(symbol, now)));
+  const loads = new Map(symbols.map((symbol) => [symbol, shareSymbolLoad(symbol, now)]));
+  const results = await Promise.allSettled(Array.from(loads.values(), ({ entry }) => entry));
   const entries = results
     .filter(
       (result): result is PromiseFulfilledResult<Ticker24Entry> => result.status === 'fulfilled',
     )
-    .map((result) => result.value);
+    // Copies: the extended move is this request's own.
+    .map((result) => ({ ...result.value }));
   const failures = symbols.flatMap((symbol, index) => {
     const result = results[index];
     return result?.status === 'rejected' ? [describeSnapshotFailure(symbol, result.reason)] : [];
   });
 
-  if (extended) await attachExtendedQuotes(entries, now);
+  if (extended) await attachExtendedQuotes(entries, loads, now);
 
   if (entries.length === 0) {
-    if (cache?.key === key) {
+    if (cached && now - readAnswerAsOf(cached.entries) <= STALE_ANSWER_MAX_AGE_MS) {
       recordSnapshotFailures(failures, 200);
-      return NextResponse.json({ tickers: cache.entries });
+      return answerTickers(cached.entries);
     }
 
     // Yahoo's answer that a symbol has no quote repeats on every retry, so it is a 404 naming each
@@ -255,7 +336,12 @@ export async function GET(request: Request) {
   }
 
   recordSnapshotFailures(failures, 200);
-  cache = { key, expiresAt: now + CACHE_MS, entries };
-  await redisJsonCache.set(`stocks:snapshots:${key}`, entries, CACHE_MS);
-  return NextResponse.json({ tickers: entries });
+  // The failures too: a symbol missing here is asked for again as soon as its own 15s are over.
+  const expiresAt = Math.min(...Array.from(loads.values(), ({ asOf }) => asOf)) + CACHE_MS;
+  setBoundedCacheEntry(cache, key, { expiresAt, entries }, CACHE_MAX_ENTRIES);
+  const sharedForMs = expiresAt - Date.now();
+  if (sharedForMs > 0) {
+    await redisJsonCache.set(`stocks:snapshots:${key}`, entries, sharedForMs);
+  }
+  return answerTickers(entries);
 }

@@ -62,3 +62,15 @@ test('the poll replaces a streamed quote only after the hold', (context) => {
   store.yieldToPoll(['BTCUSDT']);
   assert.equal(store.get('BTCUSDT'), undefined);
 });
+
+test('a symbol off the list loses its quote, published or waiting', (context) => {
+  context.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const store = createLiveQuoteStore();
+  store.push('BTCUSDT', quote(1));
+  store.push('ETHUSDT', quote(2));
+  context.mock.timers.tick(LIVE_QUOTE_FLUSH_MS);
+  store.push('SOLUSDT', quote(3));
+  store.retain(['ETHUSDT']);
+  context.mock.timers.tick(LIVE_QUOTE_FLUSH_MS);
+  assert.deepEqual([...store.getAll().keys()], ['ETHUSDT']);
+});

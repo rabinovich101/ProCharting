@@ -17,8 +17,9 @@ delete process.env.REDIS_URL;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const now = Date.now();
 // A pre-market window that is open right now, and a regular one that is not.
-const PRE = { start: (now - 60_000) / 1000, end: (now + 60_000) / 1000 };
-const REGULAR = { start: (now + 120_000) / 1000, end: (now + 3_600_000) / 1000 };
+// It stays open for an hour, because `freshSnapshots` moves the clock.
+const PRE = { start: (now - 60_000) / 1000, end: (now + 3_600_000) / 1000 };
+const REGULAR = { start: (now + 7_200_000) / 1000, end: (now + 14_400_000) / 1000 };
 
 /** Symbols whose exchange is mid-pre-market; everything else reads as closed. */
 const preMarketSymbols = new Set<string>();
@@ -185,6 +186,7 @@ after(() => {
 
 const { GET } = await import('../app/api/stocks/snapshots/route.ts');
 const { flushSnapshotFailureSummary } = await import('../app/api/stocks/snapshot-failures.ts');
+const { redisJsonCache } = await import('../lib/redis-cache.ts');
 
 const snapshots = async (query: string) => {
   requestedUrls.length = 0;
@@ -192,6 +194,15 @@ const snapshots = async (query: string) => {
   assert.equal(response.status, 200);
   const body = (await response.json()) as { tickers: Record<string, number | string | null>[] };
   return body.tickers;
+};
+
+/** For fixtures that reuse a symbol: moves the clock past the 15s answer of the one before. */
+const realNow = Date.now;
+let clockOffset = 0;
+const freshSnapshots = (query: string) => {
+  clockOffset += 16_000;
+  Date.now = () => realNow() + clockOffset;
+  return snapshots(query);
 };
 
 const extendedRequests = () =>
@@ -292,7 +303,7 @@ test('all six production symbols use the official previous close when the prior 
       instrumentType: sample.symbol === 'SPY' ? 'ETF' : 'EQUITY',
     });
   }
-  const tickers = await snapshots(`symbols=${samples.map(({ symbol }) => symbol).join(',')}`);
+  const tickers = await freshSnapshots(`symbols=${samples.map(({ symbol }) => symbol).join(',')}`);
   assert.equal(tickers.length, samples.length);
   for (const sample of samples) {
     const ticker = tickers.find((entry) => entry.symbol === sample.symbol)!;
@@ -592,7 +603,7 @@ for (const [symbol, instrumentType, price, previousClose] of [
       instrumentType,
       volume: { market: 0, bars: [0, null] },
     });
-    const [ticker] = await snapshots(`symbols=${encodeURIComponent(symbol)}`);
+    const [ticker] = await freshSnapshots(`symbols=${encodeURIComponent(symbol)}`);
     assert.equal(ticker!.volume, null);
     assert.equal(ticker!.quoteVolume, null);
     assert.equal(ticker!.lastPrice, price);
@@ -960,7 +971,7 @@ for (const { name, symbol, meta, bars, expected } of rangeAndVolumeCases) {
   test(`${symbol}: ${name}`, async () => {
     metaOverrides.set(symbol, meta);
     if (bars) barVolumeOverrides.set(symbol, bars);
-    const [ticker] = await snapshots(`symbols=${encodeURIComponent(symbol)}`);
+    const [ticker] = await freshSnapshots(`symbols=${encodeURIComponent(symbol)}`);
 
     assert.equal(ticker!.lastPrice, meta.regularMarketPrice);
     assert.equal(ticker!.highPrice, expected.highPrice);
@@ -979,13 +990,13 @@ const requestedSymbols = () =>
 
 test('a dot class share is quoted from the spelling Yahoo answers, under its own key', async () => {
   unknownToYahoo.add('BRK.B');
-  const [ticker] = await snapshots('symbols=BRK.B');
+  const [ticker] = await freshSnapshots('symbols=BRK.B');
   assert.equal(ticker!.symbol, 'BRK.B');
   assert.equal(ticker!.lastPrice, 309.38);
   assert.deepEqual(requestedSymbols().sort(), ['BRK-B', 'BRK-B', 'BRK.B', 'BRK.B']);
 
   // The resolved spelling is remembered, so the next poll asks Yahoo once per interval.
-  const tickers = await snapshots('symbols=BRK.B,AAPL');
+  const tickers = await freshSnapshots('symbols=BRK.B,AAPL');
   assert.deepEqual(
     tickers.map((entry) => entry.symbol),
     ['BRK.B', 'AAPL'],
@@ -1059,6 +1070,171 @@ test('a provider failure stays a 502, also beside a symbol that has no quote', a
   assert.equal((await snapshotResponse('DOWN,GONE2')).status, 502);
 });
 
+test('Ext% is measured from the Last beside it, not from the close in the shared session chart', async () => {
+  preMarketSymbols.add('MOVED');
+  dailyFixtures.set('MOVED', {
+    timestamps: dailyTimes.map((time) => Date.parse(time) / 1000),
+    closes: [290, 295, 306],
+    price: 306,
+    previousClose: 295,
+  });
+  // The session chart still closes at 309.38 and prints 312.15 before the open.
+  const [ticker] = await snapshots('symbols=MOVED&extended=1');
+  assert.equal(ticker!.lastPrice, 306);
+  assert.equal((ticker!.extendedChangePercent as number).toFixed(4), '2.0098');
+});
+
+test('an answer from the shared cache is kept for the rest of its 15s, not for another 15', async (context) => {
+  context.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const shared = new Map<string, { expiresAt: number; value: unknown }>();
+  context.mock.method(redisJsonCache, 'get', async (key: string) => {
+    const entry = shared.get(key);
+    return entry && entry.expiresAt > Date.now() ? entry.value : null;
+  });
+  // Redis starts its 15s when the answer is stored, here 2s after Yahoo was asked.
+  context.mock.method(redisJsonCache, 'set', async (key: string, value: unknown, ttl: number) => {
+    shared.set(key, { expiresAt: Date.now() + 2_000 + ttl, value });
+  });
+  const [first] = await snapshots('symbols=SHARED');
+  context.mock.timers.tick(15_500);
+  const [fromRedis] = await snapshots('symbols=SHARED');
+  assert.equal(requestedUrls.length, 0);
+  assert.equal(fromRedis!.asOf, first!.asOf);
+  context.mock.timers.tick(5_000);
+  const [second] = await snapshots('symbols=SHARED');
+  assert.ok((second!.asOf as number) > (first!.asOf as number));
+});
+
+test('an extended answer carries the time of its print', async () => {
+  preMarketSymbols.add('DATED');
+  const [ticker] = await snapshots('symbols=DATED&extended=1');
+  // The fixture's last print is 30s old.
+  assert.equal(ticker!.extendedTime, now - 30_000);
+  const [plain] = await snapshots('symbols=DATED');
+  assert.equal(plain!.extendedTime, undefined);
+});
+
+test('the extended print is dated by its own question, not by the request or its answer', async (context) => {
+  context.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  // The chart relay asked first, and the snapshot shares its session chart.
+  const { loadSessionChartShared } = await import('../app/api/stocks/session-chart.ts');
+  preMarketSymbols.add('RELAYED');
+  const askedAt = Date.now();
+  const relayed = loadSessionChartShared('RELAYED', askedAt);
+  context.mock.timers.tick(4_000);
+  await relayed;
+  const [shared] = await snapshots('symbols=RELAYED&extended=1');
+  assert.equal(shared!.asOf, askedAt + 4_000);
+  assert.equal(shared!.extendedAsOf, askedAt);
+
+  // Slow regular charts: the session chart is asked for after them.
+  preMarketSymbols.add('QUEUED');
+  const startedAt = Date.now();
+  const request = snapshots('symbols=QUEUED&extended=1');
+  context.mock.timers.tick(6_000);
+  const [queued] = await request;
+  assert.equal(queued!.asOf, startedAt);
+  assert.equal(queued!.extendedAsOf, startedAt + 6_000);
+});
+
+test('a symbol missing from an answer is asked for again when its own 15s are over', async (context) => {
+  context.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  failedRequests.add('GAP:60m');
+  assert.equal((await snapshotResponse('GAP')).status, 502);
+  failedRequests.delete('GAP:60m');
+  context.mock.timers.tick(14_000);
+  assert.deepEqual((await snapshots('symbols=GAP,GAPLESS')).map(({ symbol }) => symbol), ['GAPLESS']);
+  context.mock.timers.tick(1_000);
+  assert.deepEqual(
+    (await snapshots('symbols=GAP,GAPLESS')).map(({ symbol }) => symbol),
+    ['GAP', 'GAPLESS'],
+  );
+  assert.deepEqual(new Set(requestedSymbols()), new Set(['GAP']));
+});
+
+test('an answer from the shared cache that lacks a symbol is not kept', async (context) => {
+  context.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const askedAt = Date.now();
+  await snapshots('symbols=WHOLE');
+  const [whole] = await snapshots('symbols=WHOLE');
+  // Another process answered this list while it could not load LACKED.
+  context.mock.method(redisJsonCache, 'get', async (key: string) =>
+    key.endsWith(':LACKED,WHOLE') && Date.now() < askedAt + 1_000 ? [whole] : null,
+  );
+  const readSymbols = async () =>
+    (await snapshots('symbols=LACKED,WHOLE')).map(({ symbol }) => symbol);
+  assert.deepEqual(await readSymbols(), ['WHOLE']);
+  context.mock.timers.tick(1_000);
+  assert.deepEqual(await readSymbols(), ['LACKED', 'WHOLE']);
+});
+
+test('lists that share a symbol, and the selected symbol, share one Yahoo load of it', async (context) => {
+  context.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  preMarketSymbols.add('SHAREA');
+  await snapshots('symbols=SHAREA,SHAREB&extended=1');
+  assert.equal(requestedUrls.length, 5);
+  for (const query of ['symbols=SHAREB,SHAREA&extended=1', 'symbols=SHAREB', 'symbols=SHAREA']) {
+    context.mock.timers.tick(4_000);
+    await snapshots(query);
+    assert.equal(requestedUrls.length, 0, query);
+  }
+  await snapshots('symbols=SHAREB,SHAREC');
+  assert.deepEqual(
+    requestedSymbols().filter((symbol) => symbol !== 'SHAREC'),
+    [],
+    'an edited list asks for its new symbol only',
+  );
+
+  // The shared answer keeps its age: 12s old here, it is asked for again 3s later.
+  const [shared] = await snapshots('symbols=SHAREB,SHARED2');
+  assert.equal(Date.now() - (shared!.asOf as number), 12_000);
+  context.mock.timers.tick(3_000);
+  const [renewed] = await snapshots('symbols=SHAREB,SHARED2');
+  assert.equal(renewed!.asOf, Date.now());
+});
+
+test('a failing symbol is asked for once per 15s, and so is a failing extended lookup', async (context) => {
+  context.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  failedRequests.add('BROKEN:60m');
+  requestedUrls.length = 0;
+  const statuses = [];
+  for (let request = 0; request < 3; request += 1) {
+    statuses.push((await snapshotResponse('BROKEN')).status);
+  }
+  assert.deepEqual(statuses, [502, 502, 502]);
+  assert.equal(requestedSymbols().length, 2);
+  failedRequests.delete('BROKEN:60m');
+  context.mock.timers.tick(15_000);
+  assert.equal((await snapshotResponse('BROKEN')).status, 200);
+
+  preMarketSymbols.add('NOPRINT');
+  failedRequests.add('NOPRINT:1m');
+  requestedUrls.length = 0;
+  for (const query of ['NOPRINT', 'NOPRINT,NOPRINT2', 'NOPRINT2,NOPRINT']) {
+    await GET(new Request(`https://app.example.test/api/stocks/snapshots?symbols=${query}&extended=1`));
+  }
+  assert.equal(extendedRequests(), 1);
+});
+
+test('batches of one list keep their own cached answers', async () => {
+  const [first] = await snapshots('symbols=BATCHA');
+  const [second] = await snapshots('symbols=BATCHB');
+  assert.equal(typeof first!.asOf, 'number');
+  assert.deepEqual(await snapshots('symbols=BATCHA'), [first]);
+  assert.deepEqual(await snapshots('symbols=BATCHB'), [second]);
+  assert.equal(requestedUrls.length, 0);
+});
+
+test('the answer says whether the deployment streams ticks, and by default it does not', async (context) => {
+  context.after(() => {
+    delete process.env.STOCK_TICKS_ENABLED;
+  });
+  const readFlag = async () => ((await (await snapshotResponse('BATCHA')).json()) as { ticks: unknown }).ticks;
+  assert.equal(await readFlag(), false);
+  process.env.STOCK_TICKS_ENABLED = '1';
+  assert.equal(await readFlag(), true);
+});
+
 test('the last in-process answer still wins over a 404', async (context) => {
   context.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   assert.deepEqual(
@@ -1071,6 +1247,19 @@ test('the last in-process answer still wins over a 404', async (context) => {
     (await snapshots('symbols=FLIP')).map((entry) => entry.symbol),
     ['FLIP'],
   );
+});
+
+test('an answer over a minute old is not passed off as current while the provider fails', async (context) => {
+  context.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  await snapshots('symbols=OUTAGE');
+  await snapshots('symbols=LEFT');
+  failedRequests.add('OUTAGE:60m');
+  unknownToYahoo.add('LEFT');
+  context.mock.timers.tick(60_000);
+  assert.equal((await snapshots('symbols=OUTAGE'))[0]!.symbol, 'OUTAGE');
+  context.mock.timers.tick(1);
+  assert.equal((await snapshotResponse('OUTAGE')).status, 502);
+  assert.equal((await snapshotResponse('LEFT')).status, 404);
 });
 
 test('failed symbols are summarized in one warn line per window', async () => {

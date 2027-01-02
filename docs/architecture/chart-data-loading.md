@@ -229,7 +229,8 @@ Controls and shading: [chart-controls.md](chart-controls.md#extended-trading-hou
 ## Price contracts
 
 - **A series tail is not a live price.** Watchlist row, header and document title overlay
-  `liveLastBySymbol` on the quote (polled, or streamed for the list's crypto rows), gated by `selectOpenBarClose` (the tail bar's interval is
+  `liveLastBySymbol` on the quote (polled, or streamed for the list's crypto rows; a streamed stock
+  quote is newer than the pane and stays as it is), gated by `selectOpenBarClose` (the tail bar's interval is
   open by the calendar), because a pane can hold a settled-only tail. `selectFormingCandle` reads an
   unconfirmed pane's last closed bar as forming, so price display must use `selectOpenBarClose`.
 - **A live price is not a licence to rewrite a settled bar.** When a stream is silent the 5 s quote

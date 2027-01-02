@@ -708,6 +708,15 @@ import { useDismissLayer } from '@/lib/useDismissLayer';
 import { useChartLayoutPersistence } from '@/features/chart/lib/use-chart-layout-persistence';
 import { useWatchlistPersistence } from '@/features/chart/lib/use-watchlist-persistence';
 import { useLiveQuoteStream } from '@/features/chart/lib/use-live-quotes';
+import {
+  readStockSnapshots,
+  type StockSnapshotAnswer,
+} from '@/features/chart/lib/stock-snapshot-answer';
+import {
+  createSnapshotBatches,
+  startSnapshotPolls,
+  takeQuotedStocks,
+} from '@/features/chart/lib/stock-snapshot-batches';
 import { useRecentWatchlistIds } from '@/features/chart/lib/use-recent-watchlist-ids';
 import { resolveRecentWatchlists } from '@/features/chart/lib/watchlist-recents';
 import { readChartLayoutPresentation } from '@/features/chart/lib/chart-layout-presentation';
@@ -3763,6 +3772,20 @@ function ChartWorkspaceContent() {
     supabaseRef.current = getSupabaseBrowserClient();
   }
   const supabase = supabaseRef.current;
+  const getFinancialsAccessToken = useCallback<FinancialsAccessTokenReader>(
+    async (options) => {
+      // After a 401 the cached session is the token the server refused: ask Supabase for a new one.
+      if (options?.forceRefresh && supabase) {
+        const { data } = await supabase.auth.refreshSession();
+        return data.session?.access_token ?? null;
+      }
+      return (
+        (authSessionRef.current ?? (supabase ? (await supabase.auth.getSession()).data.session : null))
+          ?.access_token ?? null
+      );
+    },
+    [supabase],
+  );
   const watchlistPersistence = useWatchlistPersistence({
     userId: authUser?.id ?? null,
     authResolved,
@@ -3815,6 +3838,67 @@ function ChartWorkspaceContent() {
   // ----- "Watchlist ⌄" dropdown menu: create/rename/copy/clear/share/open lists -----
   const activeWatchlistList = watchlistLists.find((list) => list.id === activeWatchlistId) ?? watchlistLists[0] ?? EMPTY_WATCHLIST_LIST;
 
+  // The stock rows that get quotes, in list order; the poll and the tick stream take the same ones.
+  const watchlistStockKey = useMemo(
+    () =>
+      JSON.stringify(
+        takeQuotedStocks(
+          activeWatchlistList.sections
+            .flatMap((section) => section.symbols)
+            .filter((symbol) => isYahooFinanceVenue(getSymbolVenue(symbol)))
+        )
+      ),
+    [activeWatchlistList]
+  );
+  // Serialized so the polls start over when the stocks or their order change, not when a section is
+  // collapsed or the same list is read again.
+  const watchlistStockSymbols = useMemo(
+    () => JSON.parse(watchlistStockKey) as string[],
+    [watchlistStockKey]
+  );
+  const [hasStockTicks, setHasStockTicks] = useState(false);
+
+  // The list's rows tick from the streams; the polls below fill the first paint, stand in for a
+  // dead stream and feed the chart's quiet-stream fallback.
+  const { liveQuotes, stockTicks } = useLiveQuoteStream(
+    useMemo(
+      () =>
+        JSON.stringify(
+          authUser !== null && widgetbarPage === 'watchlist'
+            ? Array.from(
+                new Set([
+                  ...activeWatchlistList.sections
+                    .flatMap((section) => section.symbols)
+                    .filter((symbol) => !isYahooFinanceVenue(getSymbolVenue(symbol))),
+                  ...watchlistStockSymbols,
+                ])
+              ).sort()
+            : []
+        ),
+      [activeWatchlistList, authUser, watchlistStockSymbols, widgetbarPage]
+    ),
+    hasStockTicks,
+    getFinancialsAccessToken
+  );
+
+  /** Shows one answer of the snapshot route; an older answer than the last one changes nothing. */
+  const showStockSnapshots = useCallback(
+    (data: StockSnapshotAnswer, symbolByTicker: ReadonlyMap<string, string>, hasExtended: boolean) => {
+      const snapshots = readStockSnapshots(data, symbolByTicker, hasExtended);
+      const quotes = stockTicks.applySnapshots(snapshots);
+      setWatchlistQuotes((current) => ({ ...current, ...Object.fromEntries(quotes) }));
+    },
+    [stockTicks]
+  );
+  // An extended price nobody renews runs out even while every poll fails.
+  useEffect(
+    () =>
+      stockTicks.onExpired((quotes) =>
+        setWatchlistQuotes((current) => ({ ...current, ...Object.fromEntries(quotes) }))
+      ),
+    [stockTicks]
+  );
+
   // Stock rows: unlike the crypto poll above (which only ever refreshes a hardcoded
   // default symbol list), there's no fixed default list for stocks, so this recomputes
   // which stock symbols are actually present in the active watchlist on every change.
@@ -3826,23 +3910,16 @@ function ChartWorkspaceContent() {
   useEffect(() => {
     if (widgetbarPage !== 'watchlist') return;
 
-    const yahooSymbols = Array.from(
-      new Set(
-        activeWatchlistList.sections
-          .flatMap((section) => section.symbols)
-          .filter((symbol) => isYahooFinanceVenue(getSymbolVenue(symbol)))
-      )
-    );
-    if (yahooSymbols.length === 0) {
+    if (watchlistStockSymbols.length === 0) {
       // Nothing to wait for, so no row may sit on a skeleton.
       setWatchlistStockQuotesSettled(true);
       return;
     }
 
     let cancelled = false;
-    const loadStockQuotes = async () => {
+    const loadStockQuotes = async (symbols: readonly string[]) => {
       try {
-        const symbolByTicker = new Map(yahooSymbols.map((symbol) => [stripExchangePrefix(symbol), symbol]));
+        const symbolByTicker = new Map(symbols.map((symbol) => [stripExchangePrefix(symbol), symbol]));
         const tickers = Array.from(symbolByTicker.keys()).join(',');
         const response = await fetch(
           `${STOCK_SNAPSHOTS_ENDPOINT}?symbols=${tickers}${watchlistExtendedHours ? '&extended=1' : ''}`
@@ -3851,43 +3928,26 @@ function ChartWorkspaceContent() {
         const data = await response.json();
         if (cancelled || !Array.isArray(data?.tickers)) return;
 
-        setWatchlistQuotes((current) => {
-          const next = { ...current };
-          for (const ticker of data.tickers) {
-            const symbol = symbolByTicker.get(ticker.symbol);
-            if (!symbol) continue;
-            next[symbol] = {
-              last: ticker.lastPrice,
-              change: ticker.priceChange,
-              changePercent: ticker.priceChangePercent,
-              // null when Yahoo publishes no day range or volume; NaN prints as the em dash.
-              high: ticker.highPrice ?? Number.NaN,
-              low: ticker.lowPrice ?? Number.NaN,
-              volume: ticker.volume ?? Number.NaN,
-              quoteVolume: ticker.quoteVolume ?? Number.NaN,
-              session: ticker.session,
-              extendedChangePercent: ticker.extendedChangePercent,
-            };
-          }
-          return next;
-        });
+        setHasStockTicks(data.ticks === true);
+        showStockSnapshots(data, symbolByTicker, watchlistExtendedHours);
       } catch {
         // Keep the previous quotes on transient network errors.
-      } finally {
-        // Settled means answered, not answered well: a failed poll must still retire
-        // the skeletons, or a dead venue shimmers forever.
-        if (!cancelled) setWatchlistStockQuotesSettled(true);
       }
     };
 
-    loadStockQuotes();
-    const stopPolling = startVisibilityAwareInterval(loadStockQuotes, WIDGETBAR_QUOTE_POLL_MS);
+    const stopPolling = startSnapshotPolls({
+      batches: createSnapshotBatches(watchlistStockSymbols),
+      load: loadStockQuotes,
+      // Settled means answered, not answered well: a failed poll must still retire
+      // the skeletons, or a dead venue shimmers forever.
+      onSettled: () => setWatchlistStockQuotesSettled(true),
+    });
     return () => {
       cancelled = true;
       stopPolling();
     };
     // Turning the switch on refetches immediately rather than waiting out a poll tick.
-  }, [widgetbarPage, activeWatchlistList, watchlistExtendedHours]);
+  }, [widgetbarPage, watchlistStockSymbols, watchlistExtendedHours, showStockSnapshots]);
 
   const persistWatchlistLists = watchlistPersistence.controller.replaceLists;
   const setPersistedActiveWatchlistId = watchlistPersistence.controller.setActiveId;
@@ -4681,6 +4741,8 @@ function ChartWorkspaceContent() {
         quoteVolume: Number.NaN,
       };
     }
+    // A stock pane's forming bar arrives on a 10s relay, so a streamed trade is the newer price.
+    if (live && isYahooFinanceVenue(getSymbolVenue(symbol))) return live;
     const liveLast = liveLastBySymbol[symbol];
     if (!Number.isFinite(liveLast) || liveLast === quote.last) return quote;
     const open24h = quote.last - quote.change;
@@ -4725,21 +4787,10 @@ function ChartWorkspaceContent() {
     [],
   );
 
-  // The list's crypto rows tick from the venues' sockets; the poll below fills the first paint,
-  // stands in for a dead socket and feeds the chart's quiet-stream fallback.
-  const liveQuotes = useLiveQuoteStream(
-    useMemo(
-      () =>
-        JSON.stringify(
-          isAuthenticated && widgetbarPage === 'watchlist'
-            ? Array.from(
-                new Set(activeWatchlistList.sections.flatMap((section) => section.symbols))
-              ).sort()
-            : []
-        ),
-      [activeWatchlistList, isAuthenticated, widgetbarPage]
-    )
-  );
+  // The selected symbol has a poll of its own, on the list or not.
+  useEffect(() => {
+    stockTicks.retain([...(widgetbarPage === 'watchlist' ? watchlistStockSymbols : []), activeSymbol]);
+  }, [activeSymbol, stockTicks, watchlistStockSymbols, widgetbarPage]);
 
   // Crypto quotes for whatever is actually in the watchlist, grouped by venue.
   // This used to fetch a hardcoded Binance-spot symbol list, so anything the user
@@ -5142,6 +5193,10 @@ function ChartWorkspaceContent() {
         const data = await response.json();
         const entry = Array.isArray(data?.tickers) ? data.tickers[0] : null;
         if (cancelled || !entry) return;
+        if (isYahooFinanceVenue(venue)) {
+          showStockSnapshots({ tickers: [entry] }, new Map([[entry.symbol, activeSymbol]]), false);
+          return;
+        }
 
         setWatchlistQuotes((current) => ({
           ...current,
@@ -5171,7 +5226,7 @@ function ChartWorkspaceContent() {
       cancelled = true;
       stopPolling();
     };
-  }, [activeSymbol]);
+  }, [activeSymbol, showStockSnapshots]);
   const indicatorCount = getIndicatorsForPane(activePaneIndex).length;
   const getOscillatorIndicatorIdsForPane = (paneIndex: number) =>
     getOscillatorIndicatorsForPane(paneIndex).map((indicator) => indicator.id);
@@ -15717,20 +15772,6 @@ function ChartWorkspaceContent() {
     if (workspaceViewRef.current === 'financials') closeFinancialsView();
     setStrategyLabOpen(update);
   };
-  const getFinancialsAccessToken = useCallback<FinancialsAccessTokenReader>(
-    async (options) => {
-      // After a 401 the cached session is the token the server refused: ask Supabase for a new one.
-      if (options?.forceRefresh && supabase) {
-        const { data } = await supabase.auth.refreshSession();
-        return data.session?.access_token ?? null;
-      }
-      return (
-        (authSessionRef.current ?? (supabase ? (await supabase.auth.getSession()).data.session : null))
-          ?.access_token ?? null
-      );
-    },
-    [supabase],
-  );
 
   // TradingView's earnings markers (design/DESIGN.md § Chart earnings markers): signed in, on
   // stock panes below the monthly timeframe, while Settings > Events > Earnings is on.
