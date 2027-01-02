@@ -20,6 +20,8 @@ export interface LiveQuoteStore {
   yieldToPoll: (symbols: Iterable<string>) => void;
   /** Forgets the streamed quotes of `symbols`, so their polled ones show. */
   drop: (symbols: Iterable<string>) => void;
+  /** Drops every symbol that is not in `symbols`: nothing would expire its last quote. */
+  retain: (symbols: Iterable<string>) => void;
 }
 
 /**
@@ -50,6 +52,7 @@ export const createLiveQuoteStore = (now: () => number = Date.now): LiveQuoteSto
     const next = new Map(published);
     for (const symbol of symbols) {
       pending.delete(symbol);
+      receivedAt.delete(symbol);
       next.delete(symbol);
     }
     if (next.size !== published.size) publish(next);
@@ -74,5 +77,9 @@ export const createLiveQuoteStore = (now: () => number = Date.now): LiveQuoteSto
         ),
       ),
     drop,
+    retain: (symbols) => {
+      const kept = new Set(symbols);
+      drop(Array.from(receivedAt.keys()).filter((symbol) => !kept.has(symbol)));
+    },
   };
 };

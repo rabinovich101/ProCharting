@@ -37,7 +37,7 @@ const encode = (id: string, price: number, time: number, marketHours: number) =>
   ]).toString('base64');
 };
 
-const TIME = Date.parse('2027-01-04T15:00:00.250Z');
+const TIME = Date.parse('2026-12-31T15:00:00.250Z');
 
 class FakeSocket {
   onopen: (() => void) | null = null;
@@ -52,8 +52,8 @@ class FakeSocket {
   close() {
     this.closed = true;
   }
-  trade(id: string, price: number, marketHours = 1) {
-    const message = encode(id, price, TIME, marketHours);
+  trade(id: string, price: number, marketHours = 1, time = TIME) {
+    const message = encode(id, price, time, marketHours);
     this.onmessage?.({ data: JSON.stringify({ type: 'pricing', message }) });
   }
 }
@@ -183,49 +183,151 @@ test('failed connections back off to one a minute and are reported once', (conte
   assert.equal(reports.length, 1);
 });
 
-test('the route sends the newest trade of each symbol in batches and stops asking on cancel', async (context) => {
-  const sockets: FakeSocket[] = [];
-  const originalWebSocket = globalThis.WebSocket;
+let lastSocket: FakeSocket | undefined;
+const ROUTE_URL = 'http://localhost/api/stocks/ticks?symbols=';
+
+/** The real route over a fake Yahoo socket and a fake GoTrue that knows one token per account. */
+const openRoute = async (context: TestContext, { enabled = true } = {}) => {
+  context.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const originals = { fetch: globalThis.fetch, WebSocket: globalThis.WebSocket };
+  const environment = { ...process.env };
   context.after(() => {
-    globalThis.WebSocket = originalWebSocket;
+    Object.assign(globalThis, originals);
+    process.env = environment;
   });
+  delete process.env.REDIS_URL;
+  process.env.SUPABASE_URL = 'http://auth.example.test';
+  process.env.SUPABASE_PUBLISHABLE_KEY = 'publishable';
+  if (enabled) process.env.STOCK_TICKS_ENABLED = '1';
+  else delete process.env.STOCK_TICKS_ENABLED;
+
+  let authRequests = 0;
+  globalThis.fetch = (async (_input: unknown, init?: RequestInit) => {
+    authRequests += 1;
+    const token = new Headers(init?.headers).get('authorization')?.replace('Bearer ', '') ?? '';
+    return token.startsWith('user-')
+      ? Response.json({ id: token, aud: 'authenticated', email: `${token}@example.test` })
+      : Response.json({ code: 401, msg: 'invalid JWT' }, { status: 401 });
+  }) as typeof fetch;
+  const sockets: FakeSocket[] = [];
   globalThis.WebSocket = class extends FakeSocket {
     constructor() {
       super();
       sockets.push(this);
+      lastSocket = this;
     }
   } as unknown as typeof WebSocket;
-  context.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+
   const { GET } = await import('../app/api/stocks/ticks/route.ts');
-
-  const refused = await GET(new Request('http://localhost/api/stocks/ticks?symbols=%20,a%20b'));
-  assert.equal(refused.status, 400);
-  assert.equal(sockets.length, 0);
-
-  const response = await GET(
-    new Request('http://localhost/api/stocks/ticks?symbols=aapl,AAPL,BRK.B,a%20b'),
-  );
-  assert.equal(response.headers.get('content-type'), 'text/event-stream');
-  const [socket] = sockets;
-  assert.ok(socket);
-  socket.onopen!();
-  assert.deepEqual(socket.sent, [{ subscribe: ['BTC-USD', 'AAPL', 'BRK-B'] }]);
-
-  const reader = response.body!.getReader();
-  const read = async () => {
-    const { value } = await reader.read();
-    return JSON.parse(new TextDecoder().decode(value).replace('data: ', '')) as unknown;
+  return {
+    sockets,
+    authRequests: () => authRequests,
+    get: (symbols: string, token?: string) =>
+      GET(
+        new Request(`${ROUTE_URL}${symbols}`, {
+          headers: token ? { authorization: `Bearer ${token}` } : {},
+        }),
+      ),
   };
-  assert.deepEqual(await read(), { ticks: [] });
-  socket.trade('AAPL', 187.42);
-  socket.trade('AAPL', 187.5);
-  socket.trade('BRK-B', 501.5);
-  context.mock.timers.tick(250);
-  const aapl = { symbol: 'AAPL', price: 187.5, time: TIME, session: 'regular' };
-  assert.deepEqual(await read(), { ticks: [aapl, { ...aapl, symbol: 'BRK.B', price: 501.5 }] });
+};
 
-  await reader.cancel();
+const createReader = (response: Response) => {
+  const reader = response.body!.getReader();
+  return {
+    read: async () => {
+      const { value } = await reader.read();
+      return (
+        JSON.parse(new TextDecoder().decode(value).replace('data: ', '')) as { ticks: StockTick[] }
+      ).ticks;
+    },
+    cancel: () => reader.cancel(),
+  };
+};
+
+test('the feed is off unless the deployment turns it on', async (context) => {
+  const { get, sockets, authRequests } = await openRoute(context, { enabled: false });
+  assert.equal((await get('AAPL', 'user-1')).status, 404);
+  process.env.STOCK_TICKS_ENABLED = 'true';
+  assert.equal((await get('AAPL', 'user-1')).status, 404, 'only 1 turns it on');
+  assert.equal(authRequests(), 0);
+  assert.equal(sockets.length, 0);
+});
+
+test('only a signed-in account gets a stream', async (context) => {
+  const { get, sockets } = await openRoute(context);
+  assert.equal((await get('%20,a%20b', 'user-1')).status, 400);
+  assert.equal((await get('AAPL')).status, 401);
+  assert.equal((await get('AAPL', 'forged')).status, 401);
+  assert.equal(sockets.length, 0);
+});
+
+test('streams are limited per account without a client address, and per process', async (context) => {
+  const { get } = await openRoute(context);
+  const open: Response[] = [];
+  for (let stream = 0; stream < 6; stream += 1) open.push(await get('AAPL', 'user-limit'));
+  assert.ok(open.every(({ status }) => status === 200));
+  assert.equal((await get('AAPL', 'user-limit')).status, 429);
+
+  for (let stream = 6; stream < 500; stream += 1) {
+    open.push(await get('AAPL', `user-${Math.floor(stream / 5)}`));
+  }
+  assert.ok(open.every(({ status }) => status === 200));
+  const refused = await get('AAPL', 'user-late');
+  assert.equal(refused.status, 503);
+  assert.equal(refused.headers.get('retry-after'), '60');
+
+  await open.pop()!.body!.cancel();
+  const admitted = await get('AAPL', 'user-late');
+  assert.equal(admitted.status, 200);
+  await Promise.all([...open, admitted].map(({ body }) => body!.cancel()));
+});
+
+// Review finding 1: 102 at 10:00:02 reported before 101 at 10:00:01.
+test('the route sends the newest trade by its own time, per symbol and session', async (context) => {
+  const { get, sockets } = await openRoute(context);
+  const response = await get('aapl,AAPL,BRK.B,a%20b', 'user-order');
+  assert.equal(response.headers.get('content-type'), 'text/event-stream');
+  // The process keeps its socket between viewers.
+  const socket = sockets.at(-1) ?? lastSocket!;
+  socket.onopen!();
+  const { read, cancel } = createReader(response);
+  const flush = () => context.mock.timers.tick(250);
+  assert.deepEqual(await read(), []);
+
+  socket.trade('AAPL', 102, 1, TIME + 2_000);
+  socket.trade('AAPL', 101, 1, TIME + 1_000);
+  socket.trade('AAPL', 103, 2, TIME + 4_000);
+  socket.trade('AAPL', 101, 2, TIME + 3_000);
+  socket.trade('BRK-B', 501.5, 1, TIME);
+  flush();
+  assert.deepEqual(await read(), [
+    { symbol: 'AAPL', price: 102, time: TIME + 2_000, session: 'regular' },
+    { symbol: 'AAPL', price: 103, time: TIME + 4_000, session: 'post' },
+    { symbol: 'BRK.B', price: 501.5, time: TIME, session: 'regular' },
+  ]);
+
+  // In a later batch too, and for trades that queued while the reader was not taking any.
+  socket.trade('AAPL', 99, 1, TIME + 1_500);
+  socket.trade('AAPL', 104, 1, TIME + 6_000);
+  flush();
+  socket.trade('AAPL', 106, 1, TIME + 8_000);
+  socket.trade('AAPL', 105, 1, TIME + 7_000);
+  flush();
+  assert.deepEqual((await read()).map(({ price }) => price), [104]);
+  flush();
+  assert.deepEqual((await read()).map(({ price }) => price), [106]);
+  await cancel();
   assert.deepEqual(socket.sent.at(-1), { unsubscribe: ['AAPL', 'BRK-B'] });
-  context.mock.timers.tick(YAHOO_LINGER_MS);
-  assert.equal(socket.closed, true);
+});
+
+test('a trade dated in the future is dropped', (context) => {
+  context.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: TIME });
+  const socket = new FakeSocket();
+  const hub = createYahooTickHub({ socketFactory: () => socket });
+  const ticks: StockTick[] = [];
+  const leave = hub.subscribe(['AAPL'], (tick) => ticks.push(tick));
+  socket.trade('AAPL', 200, 1, TIME + 3_600_000);
+  socket.trade('AAPL', 101, 1, TIME + 1_000);
+  assert.deepEqual(ticks.map(({ price }) => price), [101]);
+  leave();
 });

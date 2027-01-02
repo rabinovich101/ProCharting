@@ -194,6 +194,15 @@ const snapshots = async (query: string) => {
   return body.tickers;
 };
 
+/** For fixtures that reuse a symbol: moves the clock past the 15s answer of the one before. */
+const realNow = Date.now;
+let clockOffset = 0;
+const freshSnapshots = (query: string) => {
+  clockOffset += 16_000;
+  Date.now = () => realNow() + clockOffset;
+  return snapshots(query);
+};
+
 const extendedRequests = () =>
   requestedUrls.filter((url) => url.includes('includePrePost=true')).length;
 
@@ -592,7 +601,7 @@ for (const [symbol, instrumentType, price, previousClose] of [
       instrumentType,
       volume: { market: 0, bars: [0, null] },
     });
-    const [ticker] = await snapshots(`symbols=${encodeURIComponent(symbol)}`);
+    const [ticker] = await freshSnapshots(`symbols=${encodeURIComponent(symbol)}`);
     assert.equal(ticker!.volume, null);
     assert.equal(ticker!.quoteVolume, null);
     assert.equal(ticker!.lastPrice, price);
@@ -960,7 +969,7 @@ for (const { name, symbol, meta, bars, expected } of rangeAndVolumeCases) {
   test(`${symbol}: ${name}`, async () => {
     metaOverrides.set(symbol, meta);
     if (bars) barVolumeOverrides.set(symbol, bars);
-    const [ticker] = await snapshots(`symbols=${encodeURIComponent(symbol)}`);
+    const [ticker] = await freshSnapshots(`symbols=${encodeURIComponent(symbol)}`);
 
     assert.equal(ticker!.lastPrice, meta.regularMarketPrice);
     assert.equal(ticker!.highPrice, expected.highPrice);
@@ -1057,6 +1066,25 @@ test('a provider failure stays a 502, also beside a symbol that has no quote', a
   unknownToYahoo.add('GONE2');
   assert.equal((await snapshotResponse('DOWN')).status, 502);
   assert.equal((await snapshotResponse('DOWN,GONE2')).status, 502);
+});
+
+test('batches of one list keep their own cached answers', async () => {
+  const [first] = await snapshots('symbols=BATCHA');
+  const [second] = await snapshots('symbols=BATCHB');
+  assert.equal(typeof first!.asOf, 'number');
+  assert.deepEqual(await snapshots('symbols=BATCHA'), [first]);
+  assert.deepEqual(await snapshots('symbols=BATCHB'), [second]);
+  assert.equal(requestedUrls.length, 0);
+});
+
+test('the answer says whether the deployment streams ticks, and by default it does not', async (context) => {
+  context.after(() => {
+    delete process.env.STOCK_TICKS_ENABLED;
+  });
+  const readFlag = async () => ((await (await snapshotResponse('BATCHA')).json()) as { ticks: unknown }).ticks;
+  assert.equal(await readFlag(), false);
+  process.env.STOCK_TICKS_ENABLED = '1';
+  assert.equal(await readFlag(), true);
 });
 
 test('the last in-process answer still wins over a 404', async (context) => {

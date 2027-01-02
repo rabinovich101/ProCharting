@@ -8,5 +8,10 @@ export interface StockTick {
   session: 'pre' | 'regular' | 'post';
 }
 
-/** Symbols one tick stream may ask for. */
+/**
+ * Symbols `/api/stocks/snapshots` answers in one request. A tick needs a polled snapshot under it,
+ * so the client polls a longer list in batches of this size.
+ */
+export const MAX_SNAPSHOT_SYMBOLS = 50;
+/** Symbols one tick stream may ask for, and stock rows one watchlist polls. */
 export const MAX_TICK_SYMBOLS = 200;

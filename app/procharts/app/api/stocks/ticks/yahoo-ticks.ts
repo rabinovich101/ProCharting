@@ -1,6 +1,8 @@
 import { logProjectEvent } from '@/lib/project-logger';
 import type { StockTick } from '@/lib/stock-ticks';
 
+// Undocumented, and no right to redistribute it is verified: nothing opens it while the switch in
+// ./enabled.ts is off.
 const YAHOO_SOCKET_URL = 'wss://streamer.finance.yahoo.com/?version=2';
 // Trades around the clock, about every 5s. Stocks are silent for whole nights and weekends, so
 // only this symbol can tell a dead socket from a closed market.
@@ -16,6 +18,8 @@ const RECONNECT_MAX_DELAY_MS = 60_000;
 const REPORTED_ATTEMPT = 4;
 /** Ceiling for the whole process; a symbol past it keeps its poll. */
 const MAX_UPSTREAM_SYMBOLS = 1_000;
+/** A trade dated further ahead than this would outrank every real one after it. */
+const MAX_TRADE_LEAD_MS = 60_000;
 
 // Yahoo's MarketHoursType. 3 and up are overnight venues, which no column shows.
 const SESSIONS: readonly StockTick['session'][] = ['pre', 'regular', 'post'];
@@ -197,6 +201,7 @@ export const createYahooTickHub = ({
       attempt = 0;
       watchSilence();
       const { id, ...trade } = tick;
+      if (trade.time > Date.now() + MAX_TRADE_LEAD_MS) return;
       for (const { symbol, onTick } of subscribersById.get(id) ?? []) onTick({ symbol, ...trade });
     };
     opened.onclose = reconnect;

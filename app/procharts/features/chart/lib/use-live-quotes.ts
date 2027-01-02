@@ -1,16 +1,15 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 
-import type { StockTick } from '@/lib/stock-ticks';
+import type { FinancialsAccessTokenReader } from '@/features/financials/types';
 import type { WatchlistQuote } from '../types/watchlist';
 import { startCryptoTickerStream } from './crypto-ticker-stream';
 import { isCryptoVenue, type CryptoWebSocketVenue } from './crypto-websocket-coordinator';
 import { createLiveQuoteStore, type LiveQuoteStore } from './live-quote-store';
-import { connectStockStream } from './stock-stream-connection';
+import { connectStockTicks } from './stock-tick-connection';
 import { createStockTickMerger, type StockTickMerger } from './stock-tick-merger';
 import {
   getSymbolVenue,
   isYahooFinanceVenue,
-  STOCK_TICKS_ENDPOINT,
   stripExchangePrefix,
 } from './symbol-venue';
 
@@ -18,7 +17,7 @@ const NO_QUOTE = () => undefined;
 
 interface LiveQuoteStream {
   liveQuotes: LiveQuoteStore;
-  /** Needs every answer of the stock poll: a tick carries a price and nothing else. */
+  /** Needs every answer of the stock polls: a tick carries a price and nothing else. */
   stockTicks: StockTickMerger;
 }
 
@@ -31,15 +30,6 @@ const createLiveQuoteStream = () => {
   };
 };
 
-const readStockTicks = (data: string): StockTick[] => {
-  try {
-    const payload = JSON.parse(data) as { ticks?: unknown } | null;
-    return Array.isArray(payload?.ticks) ? (payload.ticks as StockTick[]) : [];
-  } catch {
-    return [];
-  }
-};
-
 /**
  * Streams the quotes of `symbols` while the tab is visible: the 24h tickers of crypto symbols
  * from their venues, and the trades of Yahoo symbols from our own relay. The sockets are separate
@@ -47,16 +37,23 @@ const readStockTicks = (data: string): StockTick[] => {
  *
  * @param symbolsKey JSON array of chart symbols, so the streams reopen on a membership change
  *   and not on every render.
+ * @param hasStockTicks Whether the deployment serves the relay; the snapshot poll says so.
  */
-export const useLiveQuoteStream = (symbolsKey: string): LiveQuoteStream => {
+export const useLiveQuoteStream = (
+  symbolsKey: string,
+  hasStockTicks: boolean,
+  getAccessToken: FinancialsAccessTokenReader,
+): LiveQuoteStream => {
   const [{ liveQuotes, stockTicks, stockRetryState }] = useState(createLiveQuoteStream);
 
   useEffect(() => {
     const tickersByVenue = new Map<CryptoWebSocketVenue, Map<string, string>>();
     const symbolByStockTicker = new Map<string, string>();
-    for (const symbol of JSON.parse(symbolsKey) as string[]) {
+    const symbols = JSON.parse(symbolsKey) as string[];
+    liveQuotes.retain(symbols);
+    for (const symbol of symbols) {
       const venue = getSymbolVenue(symbol);
-      if (isYahooFinanceVenue(venue)) symbolByStockTicker.set(stripExchangePrefix(symbol), symbol);
+      if (hasStockTicks && isYahooFinanceVenue(venue)) symbolByStockTicker.set(stripExchangePrefix(symbol), symbol);
       if (!isCryptoVenue(venue)) continue;
       const symbolByTicker = tickersByVenue.get(venue) ?? new Map<string, string>();
       symbolByTicker.set(stripExchangePrefix(symbol), symbol);
@@ -65,19 +62,14 @@ export const useLiveQuoteStream = (symbolsKey: string): LiveQuoteStream => {
     if (tickersByVenue.size === 0 && symbolByStockTicker.size === 0) return;
 
     const startStockTicks = () =>
-      connectStockStream({
-        url: `${STOCK_TICKS_ENDPOINT}?${new URLSearchParams({
-          symbols: Array.from(symbolByStockTicker.keys()).join(','),
-        })}`,
+      connectStockTicks({
+        symbols: Array.from(symbolByStockTicker.keys()),
+        getAccessToken,
         retryState: stockRetryState,
-        onMessage: ({ data }) => {
-          for (const tick of readStockTicks(data)) {
-            const symbol = symbolByStockTicker.get(tick.symbol);
-            if (symbol) stockTicks.applyTick({ ...tick, symbol });
-          }
+        onTick: (tick) => {
+          const symbol = symbolByStockTicker.get(tick.symbol);
+          if (symbol) stockTicks.applyTick({ ...tick, symbol });
         },
-        // The poll stands in until the connection is back.
-        onError: () => {},
       }).close;
 
     let stops: Array<() => void> = [];
@@ -107,7 +99,7 @@ export const useLiveQuoteStream = (symbolsKey: string): LiveQuoteStream => {
       document.removeEventListener('visibilitychange', syncWithVisibility);
       stop();
     };
-  }, [liveQuotes, stockTicks, stockRetryState, symbolsKey]);
+  }, [liveQuotes, stockTicks, stockRetryState, symbolsKey, hasStockTicks, getAccessToken]);
 
   return { liveQuotes, stockTicks };
 };

@@ -3,7 +3,8 @@ import { signInAsTestUser } from './support/session';
 
 /**
  * Stock rows tick from `/api/stocks/ticks` on top of the 5s snapshot poll. The relay is played by
- * a fake EventSource, so the run needs neither Yahoo nor an open market.
+ * a fake response body, so the run needs neither Yahoo nor an open market, nor the server switch
+ * that keeps the real feed off.
  */
 const DAY_MS = 86_400_000;
 const AAPL = '[data-watchlist-symbol="STOCK:AAPL"]';
@@ -15,33 +16,34 @@ interface Ticker {
   extendedChangePercent?: number;
 }
 
-interface TickSource {
-  url: string;
-  onmessage: ((event: { data: string }) => void) | null;
+interface TickRelay {
+  requests: Array<{ url: string; authorization: string | null }>;
+  send: (text: string) => void;
 }
 
-const openWatchlist = async (page: Page) => {
+const STOCKS = ['STOCK:AAPL', 'STOCK:MSFT'];
+
+const openWatchlist = async (page: Page, { stocks = STOCKS, hasTicks = true } = {}) => {
   const quotes: Record<string, Ticker> = {
     AAPL: { lastPrice: 337.33, session: 'regular' },
     MSFT: { lastPrice: 500, session: 'post', extendedChangePercent: 0.1 },
   };
-  await page.addInitScript(() => {
-    const sources: TickSource[] = [];
-    class MockEventSource {
-      static readonly CLOSED = 2;
-      readyState = 1;
-      onmessage: TickSource['onmessage'] = null;
-      onerror: (() => void) | null = null;
-      constructor(readonly url: string) {
-        if (url.startsWith('/api/stocks/ticks')) sources.push(this);
-      }
-      addEventListener() {}
-      removeEventListener() {}
-      close() {
-        this.readyState = MockEventSource.CLOSED;
-      }
-    }
-    Object.assign(window, { EventSource: MockEventSource, tickSources: sources });
+  await page.addInitScript((symbols) => {
+    const relay: TickRelay = { requests: [], send: () => {} };
+    Object.assign(window, { tickRelay: relay });
+    const originalFetch = window.fetch;
+    window.fetch = (input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (!url.startsWith('/api/stocks/ticks')) return originalFetch(input, init);
+      relay.requests.push({ url, authorization: new Headers(init?.headers).get('authorization') });
+      const encoder = new TextEncoder();
+      const body = new ReadableStream<Uint8Array>({
+        start: (controller) => {
+          relay.send = (text) => controller.enqueue(encoder.encode(text));
+        },
+      });
+      return Promise.resolve(new Response(body));
+    };
     localStorage.setItem(
       'procharting:watchlist-lists:v1',
       JSON.stringify([
@@ -56,22 +58,27 @@ const openWatchlist = async (page: Page) => {
               id: 'sec-1',
               name: 'Stocks',
               collapsed: false,
-              symbols: ['STOCK:AAPL', 'STOCK:MSFT'],
+              symbols,
             },
           ],
         },
       ]),
     );
     localStorage.setItem('procharting:watchlist-active:v1', 'wl-1');
-  });
+  }, stocks);
   await page.route(
     (url) => url.pathname === '/api/stocks/snapshots',
     (route) => {
-      const symbols = new URL(route.request().url()).searchParams.get('symbols')!.split(',');
+      // The real route answers no more than 50.
+      const symbols = new URL(route.request().url()).searchParams
+        .get('symbols')!
+        .split(',')
+        .slice(0, 50);
       return route.fulfill({
         json: {
+          ticks: hasTicks,
           tickers: symbols.map((symbol) => {
-            const { lastPrice, ...rest } = quotes[symbol]!;
+            const { lastPrice, ...rest } = quotes[symbol] ?? { lastPrice: 100, session: 'regular' };
             const previousClose = symbol === 'AAPL' ? 330 : 490;
             return {
               symbol,
@@ -109,23 +116,21 @@ const openWatchlist = async (page: Page) => {
   await signInAsTestUser(page);
   await page.goto('/?symbol=STOCK:AAPL');
   await expect(page.locator(`${AAPL} .wb-col-last`)).toHaveText('337.33');
-  await page.waitForFunction(
-    () => (window as unknown as { tickSources: TickSource[] }).tickSources.at(-1)?.onmessage,
-  );
+
+  const readRequests = () =>
+    page.evaluate(() => (window as unknown as { tickRelay: TickRelay }).tickRelay.requests);
+  if (hasTicks) await expect.poll(async () => (await readRequests()).length).toBe(1);
 
   return {
     quotes,
-    streamUrls: () =>
-      page.evaluate(() =>
-        (window as unknown as { tickSources: TickSource[] }).tickSources.map(({ url }) => url),
-      ),
-    send: (symbol: string, price: number, session: 'pre' | 'regular' | 'post') =>
+    readRequests,
+    send: (symbol: string, price: number, session: 'pre' | 'regular' | 'post', ageMs = 0) =>
       page.evaluate(
-        (tick) =>
-          (window as unknown as { tickSources: TickSource[] }).tickSources
-            .at(-1)!
-            .onmessage!({ data: JSON.stringify({ ticks: [{ ...tick, time: Date.now() }] }) }),
-        { symbol, price, session },
+        ({ ageMs: age, ...tick }) =>
+          (window as unknown as { tickRelay: TickRelay }).tickRelay.send(
+            `data: ${JSON.stringify({ ticks: [{ ...tick, time: Date.now() - age }] })}\n\n`,
+          ),
+        { symbol, price, session, ageMs },
       ),
   };
 };
@@ -135,8 +140,10 @@ const nextSnapshot = (page: Page) => page.waitForResponse('**/api/stocks/snapsho
 test('a stock trade moves Last, its change and the coloured digits, on the charted row too', async ({
   page,
 }) => {
-  const { send, streamUrls } = await openWatchlist(page);
-  expect(await streamUrls()).toEqual(['/api/stocks/ticks?symbols=AAPL%2CMSFT']);
+  const { send, readRequests } = await openWatchlist(page);
+  expect(await readRequests()).toEqual([
+    { url: '/api/stocks/ticks?symbols=AAPL%2CMSFT', authorization: 'Bearer e2e-access-token' },
+  ]);
 
   await send('AAPL', 337.35, 'regular');
   const last = page.locator(`${AAPL} .wb-col-last .price-flash`);
@@ -148,7 +155,9 @@ test('a stock trade moves Last, its change and the coloured digits, on the chart
   await expect(page.locator(`${AAPL} .wb-col-chgpct`)).toHaveText('2.23%');
   await expect(page.locator('.wb-details-price')).toContainText('337.35');
 
+  await send('AAPL', 300, 'regular', 5_000);
   await send('AAPL', 329, 'regular');
+  await expect(last).toHaveText('329.00');
   await expect(last).toHaveClass(/is-down/);
   await expect(page.locator(`${AAPL} .wb-col-chgpct`)).toHaveText('−0.30%');
 });
@@ -184,4 +193,27 @@ test('an older poll answer does not pull a tick back, and the poll moves a silen
   quotes.MSFT!.lastPrice = 501;
   await nextSnapshot(page);
   await expect(page.locator(`${MSFT} .wb-col-last`)).toHaveText('501.00');
+});
+
+test('without the feed the rows follow the poll and no stream is asked for', async ({ page }) => {
+  const { quotes, readRequests } = await openWatchlist(page, { hasTicks: false });
+  quotes.MSFT!.lastPrice = 502;
+  await nextSnapshot(page);
+  await expect(page.locator(`${MSFT} .wb-col-last`)).toHaveText('502.00');
+  await nextSnapshot(page);
+  expect(await readRequests()).toEqual([]);
+});
+
+test('the 51st stock of a list gets a polled quote and ticks', async ({ page }) => {
+  const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  const fillers = Array.from(
+    { length: 50 },
+    (_, index) => `STOCK:ZZ${letters[Math.floor(index / 26)]}${letters[index % 26]}`,
+  );
+  const { send } = await openWatchlist(page, { stocks: ['STOCK:AAPL', ...fillers] });
+  const symbol = fillers.at(-1)!;
+  const last = page.locator(`[data-watchlist-symbol="${symbol}"] .wb-col-last`);
+  await expect(last).toHaveText('100.00');
+  await send(symbol.replace('STOCK:', ''), 101.5, 'regular');
+  await expect(last).toHaveText('101.50');
 });

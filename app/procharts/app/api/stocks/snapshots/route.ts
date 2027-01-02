@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { redisJsonCache } from '@/lib/redis-cache';
+import { redisJsonCache, setBoundedCacheEntry } from '@/lib/redis-cache';
+import { MAX_SNAPSHOT_SYMBOLS } from '@/lib/stock-ticks';
 import { apiErrorResponse } from '@/lib/api-error';
 import {
   deriveMarketSessionQuote,
@@ -12,6 +13,7 @@ import {
   type YahooChartData,
 } from '../_lib';
 import { loadSessionChartShared } from '../session-chart';
+import { areStockTicksEnabled } from '../ticks/enabled';
 import {
   StockQuoteBaselineError,
   describeSnapshotFailure,
@@ -21,8 +23,8 @@ import {
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const MAX_SYMBOLS = 50;
 const CACHE_MS = 15_000;
+const CACHE_MAX_ENTRIES = 50;
 const SNAPSHOT_LOOKBACK_MS = 5 * 24 * 60 * 60 * 1000;
 // One extended lookup is a whole intraday payload, so they run in bounded waves rather
 // than fifty at once. Only symbols actually in `pre`/`post` ever reach this path.
@@ -63,6 +65,9 @@ interface Ticker24Entry {
   // Timestamps are epoch milliseconds; null means the provider supplied no dated evidence.
   previousCloseTime: number | null;
   quoteTime: number | null;
+  // When this answer was asked of Yahoo. Two caches and overlapping polls deliver answers out of
+  // order, and `quoteTime` alone cannot order two with the same last trade.
+  asOf: number;
   exchangeTimezoneName: string | null;
   instrumentType: string | null;
   priceChange: number;
@@ -84,7 +89,12 @@ interface Ticker24Entry {
   extendedChangePercent?: number;
 }
 
-let cache: { key: string; expiresAt: number; entries: Ticker24Entry[] } | null = null;
+// Per request key: one watchlist polls several batches, and the selected symbol on its own.
+const cache = new Map<string, { expiresAt: number; entries: Ticker24Entry[] }>();
+
+/** `ticks` tells the watchlist whether this deployment serves `/api/stocks/ticks`. */
+const answerTickers = (tickers: Ticker24Entry[]) =>
+  NextResponse.json({ tickers, ticks: areStockTicksEnabled() });
 
 /**
  * Yahoo fills the day range of instruments it has no range for with 0 (the Treasury
@@ -157,6 +167,7 @@ const loadSnapshot = async (symbol: string, now: number): Promise<Ticker24Entry>
     previousClose,
     previousCloseTime: closeReference?.time ?? null,
     quoteTime,
+    asOf: now,
     exchangeTimezoneName: chartData.meta.exchangeTimezoneName ?? null,
     instrumentType: chartData.meta.instrumentType ?? null,
     priceChange,
@@ -203,23 +214,27 @@ export async function GET(request: Request) {
         .map(normalizeStockSymbol)
         .filter(isValidStockSymbol),
     ),
-  ).slice(0, MAX_SYMBOLS);
+  ).slice(0, MAX_SNAPSHOT_SYMBOLS);
 
   if (symbols.length === 0) {
     return apiErrorResponse('Provide symbols as a comma separated list.', 400);
   }
 
-  // v4: unavailable ranges and volumes are null, not Yahoo's placeholder 0.
-  const key = `v4:${extended ? 'x' : 'r'}:${symbols.join(',')}`;
+  // v5: entries carry `asOf`.
+  const key = `v5:${extended ? 'x' : 'r'}:${symbols.join(',')}`;
   const now = Date.now();
-  if (cache && cache.key === key && cache.expiresAt > now) {
-    return NextResponse.json({ tickers: cache.entries });
-  }
+  const cached = cache.get(key);
+  if (cached && cached.expiresAt > now) return answerTickers(cached.entries);
 
   const redisCached = await redisJsonCache.get<Ticker24Entry[]>(`stocks:snapshots:${key}`);
   if (redisCached) {
-    cache = { key, expiresAt: now + CACHE_MS, entries: redisCached };
-    return NextResponse.json({ tickers: redisCached });
+    setBoundedCacheEntry(
+      cache,
+      key,
+      { expiresAt: now + CACHE_MS, entries: redisCached },
+      CACHE_MAX_ENTRIES,
+    );
+    return answerTickers(redisCached);
   }
 
   const results = await Promise.allSettled(symbols.map((symbol) => loadSnapshot(symbol, now)));
@@ -236,9 +251,9 @@ export async function GET(request: Request) {
   if (extended) await attachExtendedQuotes(entries, now);
 
   if (entries.length === 0) {
-    if (cache?.key === key) {
+    if (cached) {
       recordSnapshotFailures(failures, 200);
-      return NextResponse.json({ tickers: cache.entries });
+      return answerTickers(cached.entries);
     }
 
     // Yahoo's answer that a symbol has no quote repeats on every retry, so it is a 404 naming each
@@ -255,7 +270,7 @@ export async function GET(request: Request) {
   }
 
   recordSnapshotFailures(failures, 200);
-  cache = { key, expiresAt: now + CACHE_MS, entries };
+  setBoundedCacheEntry(cache, key, { expiresAt: now + CACHE_MS, entries }, CACHE_MAX_ENTRIES);
   await redisJsonCache.set(`stocks:snapshots:${key}`, entries, CACHE_MS);
-  return NextResponse.json({ tickers: entries });
+  return answerTickers(entries);
 }

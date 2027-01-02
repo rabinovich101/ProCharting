@@ -175,7 +175,7 @@ watchlist Advanced view, which that button used to open, stays on the watchlist'
 
 - Polls run every 5s (visibility-aware) while the watchlist page is open: crypto one
   `/api/crypto/quotes` request per venue and 60 symbols (one failure blanks nothing else), Yahoo venues one
-  `/api/stocks/snapshots` request. The selected-symbol poll refreshes the charted symbol whether or
+  `/api/stocks/snapshots` request for 50 symbols (a longer list takes turns, 200 rows at most). The selected-symbol poll refreshes the charted symbol whether or
   not the page is open. Derived venues have no quote.
 - `/api/crypto/quotes` serves all six crypto venues, first 60 symbols of a request only. When the
   upstream fails it answers its last values with `stale: true`, which never replace a streamed quote. `/tickers` routes are catalogs, not prices; `/api/binance/ticker24` is native-app only.
@@ -193,9 +193,9 @@ watchlist Advanced view, which that button used to open, stays on the watchlist'
   250ms, so a tick re-renders its row and the details, not `ChartWorkspace`. They outrank the poll
   for 10s (`LIVE_QUOTE_HOLD_MS`, longer than the poll's own caches); then the next poll answer
   takes over, so a dead socket falls back by itself.
-- **Yahoo rows stream** through the same hook and store from `/api/stocks/ticks`, under the same
-  conditions. `stock-tick-merger.ts` puts each trade on the last polled snapshot and has its own
-  hold (45s) ([quotes-and-symbols.md](quotes-and-symbols.md#stock-ticks-apistocksticks)).
+- **Yahoo rows poll.** The same hook and store can stream them from `/api/stocks/ticks`, which is off
+  until its data rights are verified. `stock-tick-merger.ts` orders the poll answers either way
+  ([quotes-and-symbols.md](quotes-and-symbols.md#stock-ticks-apistocksticks)).
 - `getPriceDecimals` (`features/chart/lib/price-format.ts`) learns decimals from feed values re-read
   at float32 precision, keeping the per-symbol maximum (minimum 2); there is no tick-size endpoint.
   `stocks`/`indices` cap at the regulated tick ($0.01 at or above $1, $0.0001 below) because odd-lot

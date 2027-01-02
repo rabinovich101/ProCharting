@@ -153,40 +153,58 @@ Legend only: watchlist rows read the quote plane, which stays correct. Tests:
 
 ## Stock ticks (`/api/stocks/ticks`)
 
-The watchlist's stock, index, forex, commodity and bond rows move between polls on this SSE stream.
+An SSE stream that can move the watchlist's stock, index, forex, commodity and bond rows between
+polls. **It is off.** The route answers 404 and `/api/stocks/snapshots` says `ticks: false`, so no
+browser asks for it, unless the app runs with `STOCK_TICKS_ENABLED=1`.
 
-- **Source.** Yahoo's quote socket (`wss://streamer.finance.yahoo.com/?version=2`): JSON frames
-  around a base64 protobuf, one per trade it reports, with no key. It is the provider the snapshots
-  already come from, so Last, the session and the previous close agree, and it covers every Yahoo
-  venue. It is undocumented, with no published limits or terms for this use. The alternatives:
+- **Why it is off.** The source is Yahoo's quote socket (`wss://streamer.finance.yahoo.com/?version=2`),
+  which is undocumented, and no right to redistribute its data is verified. It stays off until the
+  owner has confirmed those rights or `yahoo-ticks.ts` reads a licensed feed instead:
 
-  | Source | Coverage | Limit | Why not |
-  | --- | --- | --- | --- |
-  | Alpaca Basic (our plan) | US stocks, IEX trades only | 30 symbols, 1 connection | One watchlist can fill it, and IEX is one exchange, so prices differ from Last |
-  | Alpaca Algo Trader Plus | US stocks, all exchanges | no symbol limit | $99 a month; the only consolidated feed here. The choice if Yahoo's socket goes away |
-  | Finnhub | US stocks, forex, crypto | 1 connection per key | Two app slots overlap in every deploy; no session on a trade, no indices, yields or futures |
+  | Source | Coverage | Limit |
+  | --- | --- | --- |
+  | Yahoo's socket (built) | every Yahoo venue, pre and post marked | undocumented, rights not verified |
+  | Alpaca Basic | US stocks, IEX trades only | 30 symbols, 1 connection |
+  | Alpaca Algo Trader Plus | US stocks, all exchanges | no symbol limit, $99 a month |
+  | Finnhub | US stocks, forex, crypto | 1 connection per key; no session on a trade |
+
+  The plans' prices and limits are from their documentation; whether either allows showing the data
+  to our users is not checked.
+- **Who gets it.** Signed-in accounts only (Bearer token, so the client reads the stream with `fetch`,
+  `features/chart/lib/stock-tick-connection.ts`). 6 streams and 60 opens a minute per account, which
+  needs no client address; 500 streams per process; 200 symbols per stream. A response ends after
+  14 min.
 - **One upstream.** `yahooTickHub` (`app/api/stocks/ticks/yahoo-ticks.ts`) holds one socket per app
   process for the union of its viewers' symbols (at most 1,000), opens it for the first viewer and
-  closes it 30 s after the last. A tick adds no Yahoo HTTP request. It repeats the subscription
-  every 15 s, as the yfinance client does, and always asks for `BTC-USD` too: stocks are silent all
-  weekend, so 60 s without any trade means a dead socket, which is replaced with 1 s to 60 s
-  backoff. Four failures in a row log `stock_ticks_unavailable`.
+  closes it 30 s after the last. It repeats the subscription every 15 s, as the yfinance client
+  does, and always asks for `BTC-USD` too: stocks are silent all weekend, so 60 s without any trade
+  means a dead socket, which is replaced with 1 s to 60 s backoff. Four failures in a row log
+  `stock_ticks_unavailable`.
 - **Spelling.** `BRK.B` and `AAC.U` are asked as `BRK-B` and `AAC-UN`. `.F`, `.L`, `.T` and `.V` are
   Yahoo's exchange suffixes and stay, so a US class share with one of those letters only polls.
-- **Response.** `data: {"ticks":[{symbol, price, time, session}]}`, at most every 250 ms, newest
-  trade per symbol; a slow reader gets newer prices, not a backlog. Up to 200 symbols. Admission,
-  heartbeat and the 14 min lifetime are the candle relay's, in their own group (`stocks-ticks`).
-  Overnight trades are dropped.
-- **Merging** (`features/chart/lib/stock-tick-merger.ts`, in the browser). A tick is a price; the
-  snapshot gives the rest. A `regular` trade sets Last and its change from the snapshot's
-  `previousClose`. A `pre` or `post` trade sets only `extendedChangePercent`, measured from Last. A
-  tick counts only while the snapshot is in the same session and its `quoteTime` is at most 30 min
-  older, so the opening trade waits for the poll that brings the new previous close (up to about
-  35 s).
-- **Fallback.** The 5 s poll keeps running. Its answer can be 35 s old, so a tick outranks it for
-  45 s (`STOCK_TICK_HOLD_MS`) unless the answer has a later trade, which is then shown at once.
+- **Response.** `data: {"ticks":[{symbol, price, time, session}]}`, at most every 250 ms: the newest
+  trade per symbol by its own time, regular and extended apart. A trade older than one already sent,
+  dated over a minute ahead, or made overnight is dropped.
+- **Merging** (`features/chart/lib/stock-tick-merger.ts`, in the browser) goes through every stock
+  snapshot poll, also while the feed is off:
+  - The regular figures come from the answer with the newest `quoteTime`, then the newest `asOf` (when
+    the server asked Yahoo). An older answer changes neither the streamed nor the polled quote.
+  - The session and the extended price come from the answer with the newest `asOf`.
+  - A `regular` trade sets Last, its change from `previousClose`, and widens the day range. A `pre` or
+    `post` trade sets only the extended price. Ext% is always measured from the Last shown, so a
+    corrected close moves it, and it is empty outside pre and post.
+  - A trade counts only while the snapshot is in the same session and, for a regular one, the last
+    regular trade is at most 30 min older. The opening trade therefore waits for the poll that brings
+    the new previous close.
+- **Fallback.** A poll answer can be 50 s old, so a trade outranks it for 60 s (`STOCK_TICK_HOLD_MS`)
+  unless the answer has a later one. Then, or when no new answer has confirmed the snapshot for 2 min,
+  the row goes back to the poll. A 5 s sweep does this without waiting for a poll or a trade.
+  Symbols off the list are forgotten.
+- **Batches.** `/api/stocks/snapshots` answers 50 symbols. The list polls its first 200 stock rows in
+  batches: all in turn at first, then one batch every 5 s, so a long list waits longer for a turn
+  (20 s at 200) instead of polling harder. The stream asks for the same rows, so each has a snapshot.
 - Tests: `tests/stock-ticks-route.test.mts`, `tests/stock-tick-merger.test.mts`,
-  `tests/e2e/watchlist-stock-ticks.spec.ts`.
+  `tests/stock-tick-connection.test.mts`, `tests/e2e/watchlist-stock-ticks.spec.ts`.
 
 ## Price tick flash
 
