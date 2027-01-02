@@ -1,3 +1,6 @@
+/** How long the whole number keeps the tick's colour; TradingView's own 500ms. */
+export const PRICE_FLASH_MS = 500;
+
 /** A printed price and which of its digits the last change moved (design/DESIGN.md § Price flash). */
 export interface PriceTick {
   /** Grows by one with every change of the printed price. */

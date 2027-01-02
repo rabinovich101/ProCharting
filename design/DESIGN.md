@@ -579,6 +579,13 @@ components:
     anatomy: "44px minimum strip below collection tabs; 16px inset; 8px gap; 12px muted status; right-aligned 44px Refresh target"
     states: "Loading; ready with fetched time; stale; unavailable; unsupported"
     content: "Fetched HH:MM:SS · Prices may be delayed; missing quotes never receive invented numbers"
+  native-watchlist-price-flash:
+    anatomy: "As price-flash: unchanged digits, then the changed digits (the tail)"
+    hold: 500ms
+  native-watchlist-price-flash-up:
+    textColor: "{mobile-colors-light.positive}"
+  native-watchlist-price-flash-down:
+    textColor: "{mobile-colors-light.negative}"
   native-watchlist-hover:
     fill: "{mobile-colors-light.selected}"
     ink: "{mobile-colors-light.foreground}"
@@ -7064,6 +7071,14 @@ reference; the shipping native app uses light appearance.
   column. Price and change text use natural line height: fixed heights can clip
   the native text box and force iOS `adjustsFontSizeToFit` to shrink fetched
   values after a loading placeholder. Do not constrain either numeric line.
+- A changed price follows § Price flash with `--mobile-positive` / `--mobile-negative`: the
+  whole number for 500ms, then only the changed digits until the next change. It applies to
+  every row, whether the new price was streamed (crypto) or polled. The change line keeps its
+  own colour. The first paint, and a price after an em dash, is plain. The system's Reduce
+  Motion setting drops the 500ms step. Streamed prices also move the symbol page and the
+  Chart tab's legend, without the flash. **Biggest gainers** ranks by the newest quotes when
+  it is picked, and again after each refresh. A tick, a row's status change or a trip to the
+  background never moves a row.
 - Use badge palette tokens for generated identifiers, contrasting initials or
   a simple financial mark. Badge text stays single-line: 8px for labels longer
   than four characters (including **iShares** and **Micron**), 10px for four

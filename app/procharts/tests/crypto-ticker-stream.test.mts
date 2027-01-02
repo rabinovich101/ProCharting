@@ -167,3 +167,16 @@ test('stop closes the socket and cancels a pending reconnect', (context) => {
   assert.equal(sockets.length, 1);
   assert.equal(sockets[0]!.sent.length, 1);
 });
+
+test('a price that overflows to infinity is dropped, and the next good one counts', (context) => {
+  const binance = start(context, 'binance-spot', ['BTCUSDT']);
+  binance.sockets[0]!.onopen?.({});
+  for (const c of ['1e999', '-1e999']) {
+    binance.sockets[0]!.message({ ...BINANCE_TICKER, c, p: '0', P: '0' });
+  }
+  assert.deepEqual(binance.quotes, []);
+  binance.sockets[0]!.message({ ...BINANCE_TICKER, h: '1e999' });
+  assert.equal(binance.quotes.length, 1);
+  assert.equal(binance.quotes[0]![1].last, 46892.87);
+  assert.ok(Number.isNaN(binance.quotes[0]![1].high));
+});

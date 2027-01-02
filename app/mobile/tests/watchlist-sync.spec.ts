@@ -1,7 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { openMenu } from './modal-slide';
+import { openMenu, waitForSlideIn } from './modal-slide';
 import { routeTelemetry, type TelemetryRequest } from './telemetry-route';
+import { routeTickers, type TickerSocket } from './ticker-route';
 
 const WEBSITE = 'https://tradingvoo.com';
 const EMAIL = 'watchlist-sync@example.invalid';
@@ -59,6 +60,7 @@ async function installMocks(page: Page): Promise<{
   requests: DatabaseRequest[];
   quotes: { path: string; symbols: string[] }[];
   telemetry: TelemetryRequest[];
+  sockets: TickerSocket[];
 }> {
   const database: DatabaseState = {
     row: { lists: [savedList()], active_id: 'saved-primary' },
@@ -68,6 +70,7 @@ async function installMocks(page: Page): Promise<{
   const requests: DatabaseRequest[] = [];
   const quotes: { path: string; symbols: string[] }[] = [];
   const telemetry = await routeTelemetry(page);
+  const sockets = await routeTickers(page);
   await page.route('**/api/auth/config', (route) =>
     route.fulfill({ json: { url: WEBSITE, publishableKey: PUBLIC_KEY } }),
   );
@@ -111,7 +114,7 @@ async function installMocks(page: Page): Promise<{
       });
     });
   }
-  return { database, requests, quotes, telemetry };
+  return { database, requests, quotes, telemetry, sockets };
 }
 
 async function logIn(page: Page): Promise<void> {
@@ -349,4 +352,75 @@ test('logging out removes account data and ignores a database response already i
   );
   await expect(page.getByRole('button', { name: /^CRM,/ })).toHaveCount(0);
   await expect(page.getByText('Sample watchlist · Sign in to sync your account')).toBeVisible();
+});
+
+test('a list of 251 pairs shares one ticker socket, subscribed in two messages', async ({
+  page,
+}) => {
+  const { database, sockets } = await installMocks(page);
+  const symbols = Array.from({ length: 251 }, (_entry, index) => `T${index}USDT`);
+  database.row = { lists: [savedList('Many pairs', symbols)], active_id: 'saved-primary' };
+  await page.goto('/');
+  await logIn(page);
+  await expect(page.getByRole('button', { name: /^T0USDT,/ })).toContainText('65,432.1');
+  await expect
+    .poll(() => sockets.map(({ subscriptions }) => subscriptions.map(({ length }) => length)))
+    .toEqual([[250, 1]]);
+  expect(sockets[0]?.subscriptions.flat()).toEqual(
+    symbols.map((symbol) => `${symbol.toLowerCase()}@ticker`),
+  );
+
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect.poll(() => sockets.length).toBe(0);
+});
+
+test('Biggest gainers holds the order of a saved list until a refresh', async ({ page }) => {
+  const { database, sockets } = await installMocks(page);
+  const symbols = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT'];
+  database.row = { lists: [savedList('Pairs', symbols)], active_id: 'saved-primary' };
+  // Binance answers every pair but SOLUSDT, so that row has no quote until its first tick.
+  await page.route('**/api/binance/ticker24?**', (route) => {
+    const asked = new URL(route.request().url()).searchParams.get('symbols')?.split(',') ?? [];
+    return route.fulfill({
+      json: {
+        tickers: asked
+          .filter((symbol) => symbol !== 'SOLUSDT')
+          .map((symbol) => ({
+            symbol,
+            lastPrice: 100,
+            priceChange: 1,
+            priceChangePercent: symbol === 'ETHUSDT' ? 2 : 1,
+          })),
+      },
+    });
+  });
+  const rows = page.getByTestId('quote-row');
+  const order = (): Promise<string[]> =>
+    rows.evaluateAll((entries) =>
+      entries.map((entry) => entry.getAttribute('aria-label')?.split(',')[0] ?? ''),
+    );
+  await page.goto('/');
+  await logIn(page);
+  await expect(page.getByRole('button', { name: /^ETHUSDT,/ })).toContainText('+2.00%');
+  expect(await order()).toEqual(symbols);
+
+  await page.getByRole('button', { name: 'Watchlist options' }).click();
+  await waitForSlideIn(page.getByRole('radio', { name: 'Biggest gainers' }));
+  await page.getByRole('radio', { name: 'Biggest gainers' }).click();
+  await expect.poll(order).toEqual(['ETHUSDT', 'BTCUSDT', 'SOLUSDT']);
+
+  const sol = page.getByRole('button', { name: /^SOLUSDT,/ });
+  await expect(sol).toContainText('Unavailable');
+  await expect.poll(() => sockets.length).toBe(1);
+  sockets[0]?.send(
+    JSON.stringify({ e: '24hrTicker', s: 'SOLUSDT', c: '110', p: '10', P: '10' }),
+  );
+  await expect(sol).toContainText('+10.00%');
+  expect(await order()).toEqual(['ETHUSDT', 'BTCUSDT', 'SOLUSDT']);
+
+  await page.getByRole('button', { name: 'Refresh quotes' }).click();
+  await expect.poll(order).toEqual(['SOLUSDT', 'ETHUSDT', 'BTCUSDT']);
 });

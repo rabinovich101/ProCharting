@@ -3,13 +3,18 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { colors, layout, typography } from '../../../theme/tokens';
 import { formatChange, formatPercent, formatPrice } from '../lib/watchlist-selectors';
 import { quoteStatusLabel } from '../lib/quote-status';
+import { useLiveAsset } from '../lib/use-watchlist-quotes';
 import type { QuoteRowProps } from '../types/component-props';
 import { AssetBadge } from './asset-badge';
+import { FlashPrice } from './flash-price';
 
 export const QuoteRow = memo(function QuoteRow({
-  asset,
+  asset: row,
+  book,
+  reduceMotion,
   onAssetPress,
 }: QuoteRowProps): React.JSX.Element {
+  const asset = useLiveAsset(book, row);
   const changeColor =
     asset.changePercent !== null && asset.changePercent < 0
       ? colors.negative
@@ -42,9 +47,7 @@ export const QuoteRow = memo(function QuoteRow({
         </Text>
       </View>
       <View style={[styles.quote, asset.category === 'crypto' && styles.cryptoQuote]}>
-        <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={styles.price}>
-          {formatPrice(asset)}
-        </Text>
+        <FlashPrice value={asset.price} text={formatPrice(asset)} reduceMotion={reduceMotion} />
         <Text
           numberOfLines={1}
           adjustsFontSizeToFit
@@ -86,14 +89,7 @@ const styles = StyleSheet.create({
   name: { color: colors.muted, fontSize: typography.detail },
   quote: { width: 128, maxWidth: '44%', alignItems: 'flex-end' },
   cryptoQuote: { width: '44%' },
-  // Native auto-fit needs natural line heights; a fixed height can shrink a new quote to 4px.
-  price: {
-    width: '100%',
-    textAlign: 'right',
-    color: colors.foreground,
-    fontSize: typography.label,
-    fontVariant: ['tabular-nums'],
-  },
+  // Natural line height, as the price: a fixed one can shrink a new quote to 4px on iOS.
   change: {
     width: '100%',
     textAlign: 'right',

@@ -4,6 +4,7 @@ import type { Locator, Page, Route } from '@playwright/test';
 import { routeAssetDetails } from './asset-details-route';
 import { installMocks, openSymbol as openAccountSymbol } from './financials-route';
 import { waitForSlideIn } from './modal-slide';
+import { routeTickers } from './ticker-route';
 
 const HISTORY = /\/api\/(stocks|binance)\?/;
 
@@ -63,6 +64,7 @@ async function stubQuotes(page: Page): Promise<void> {
     }),
   );
   await routeAssetDetails(page);
+  await routeTickers(page);
 }
 
 /**

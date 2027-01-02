@@ -4,8 +4,7 @@ import {
   type TradingHours,
 } from '@/lib/trading-hours';
 
-import type { MarketSession } from '../components/market-session';
-import type { Candle } from '../types/market';
+import type { Candle, MarketSession } from '../types/market';
 import { getSymbolSessionOpenMinutes, getSymbolVenue, stripExchangePrefix } from './symbol-venue';
 import { getTimeZoneOffsetMinutes } from './timezones';
 
