@@ -90,8 +90,8 @@ interface Ticker24Entry {
   // session never pays for it. The extended *price* stays out: the watchlist column
   // shows the move, and the legend and details block read the price off the SSE relay.
   extendedChangePercent?: number;
-  // When that extended print was made (to the minute, from a one-minute candle) and when Yahoo was
-  // asked for it. Without them a delayed trade on the tick stream passes for a newer one.
+  // The time on that extended print (the start of its one-minute candle, or the moment of the
+  // question on the quote row Yahoo ends the chart with) and when Yahoo was asked for it. Without them a delayed trade on the tick stream passes for a newer one.
   extendedTime?: number;
   extendedAsOf?: number;
 }
@@ -224,7 +224,9 @@ const shareSymbolLoad = (symbol: string, now: number): SymbolLoad => {
 
 const loadExtendedPrint = async (symbol: string, now: number): Promise<ExtendedPrint | null> => {
   try {
-    const chart = await loadSessionChartShared(symbol, now);
+    // Its own time: this can be seconds after the request came in, behind the regular charts and
+    // earlier waves, and the print must not look older than it is.
+    const chart = await loadSessionChartShared(symbol, Date.now());
     const { extendedPrice, extendedTime } = deriveMarketSessionQuote(chart, now);
     return extendedPrice === undefined
       ? null
@@ -332,7 +334,8 @@ export async function GET(request: Request) {
   }
 
   recordSnapshotFailures(failures, 200);
-  const expiresAt = readAnswerAsOf(entries) + CACHE_MS;
+  // The failures too: a symbol missing here is asked for again as soon as its own 15s are over.
+  const expiresAt = Math.min(...Array.from(loads.values(), ({ asOf }) => asOf)) + CACHE_MS;
   setBoundedCacheEntry(cache, key, { expiresAt, entries }, CACHE_MAX_ENTRIES);
   const sharedForMs = expiresAt - Date.now();
   if (sharedForMs > 0) {

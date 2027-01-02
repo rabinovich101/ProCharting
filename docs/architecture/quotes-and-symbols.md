@@ -108,15 +108,17 @@ Legend only: watchlist rows read the quote plane, which stays correct. Tests:
   and keep their last quote; the data-quality quote audit reads the 404's `unavailable` list. Every
   response carries `session` (watchlist row glyphs read it); `extendedChangePercent` (the move, not
   the price) only under `extended=1`, measured from the `lastPrice` beside it; `asOf` is when Yahoo
-  was asked, which orders answers that overlap or come from a cache; `extendedTime` and
-  `extendedAsOf` date the extended print and the request for it; a failed extended lookup drops only
+  was asked, which orders answers that overlap or come from a cache; `extendedTime` is the time on the
+  extended print and `extendedAsOf` when Yahoo was asked for it, seconds later than `asOf` in a big
+  batch; a failed extended lookup drops only
   the extended fields.
 - **Load on Yahoo.** A symbol costs two requests (the hourly and the daily chart) and, in pre- and
   post-market under `extended=1`, a third (the session chart). `shareSymbolLoad` shares them between all
-  requests in the process, failures included: a symbol is asked for at most once every 15 s and never
-  twice at the same time (for the 2,000 symbols asked for last). So slow answers do not pile up, and an edited list, a second viewer or the
-  selected symbol costs nothing for a symbol that is already being asked for. One watchlist in one
-  browser, in requests a minute (`tests/stock-snapshot-load.test.mts`, virtual time):
+  requests in the process, failures included: the two charts of a symbol are asked for at most once
+  every 15 s and never twice at the same time (for the 2,000 symbols asked for last), and each such
+  load asks for the session chart at most once. So slow answers do not pile up, and an edited list, a
+  second viewer or the selected symbol costs nothing for a symbol that is already being asked for. One
+  watchlist in one browser, in requests a minute (`tests/stock-snapshot-load.test.mts`, virtual time):
 
   | Stocks on the list | First minute | After that | First minute with Ext% | After that |
   | --- | --- | --- | --- | --- |
@@ -124,13 +126,15 @@ Legend only: watchlist rows read the quote plane, which stays correct. Tests:
   | 100 | 700 | 600 | 1,050 | 900 |
   | 200 | 800 | 600 | 1,200 | 900 |
 
-  These are not ceilings. The list loads whole again after an edit that changes its batches, a switch of
-  Ext% or a return to a hidden tab, and more viewers ask more often. The ceiling for the process is per
-  *different* symbol: 8 requests a minute, 12 with Ext%. While requests time out each chart gets its
-  second attempt, which makes it 16 and 20. It grows with the symbols all viewers watch together, and
-  nothing caps that total. Not counted: a symbol off the list that is selected (8 a minute), the chart
-  relay's own session charts, the lake, the second app process during a deploy, and the first request
-  for a dot symbol, which may try two spellings.
+  These are not ceilings. The list loads whole again after an edit that changes its stocks, a switch of
+  Ext% or a return to a hidden tab, and more viewers ask more often. The bound for the process is per
+  *different* symbol: 8 requests a minute, 12 with Ext%. While requests time out each of the two charts
+  gets its second attempt, which makes it 16 and 20. Session charts run in waves of 8, so after slow
+  ones some of them bunch and a single minute can go over the figures with Ext%. A dot symbol is asked
+  for under its second spelling too until one of them answers: one that Yahoo knows under neither costs
+  16 a minute, 32 while the second spelling times out. The total grows with the symbols all viewers
+  watch together, and nothing caps it. Not counted: a symbol off the list that is selected (8 a
+  minute), the chart relay's own session charts, the lake, and the second app process during a deploy.
 - Each symbol's two Yahoo charts (hourly quote, daily dated baseline) run with a 4 s deadline per
   attempt and one retry after a timeout or transport failure (`fetchSnapshotChart`); an HTTP
   status, `not_found` or a missing baseline is not retried. The route answers when its slowest
@@ -220,20 +224,23 @@ browser asks for it, unless the app runs with `STOCK_TICKS_ENABLED=1`.
     `asOf`. Otherwise, after 2 min in which no new answer confirmed it, an older trade is taken only of
     the same exchange day and the same previous close, and only if no streamed trade proved the time.
     An undated answer needs the same previous close, or a held trade from an earlier day. In any other
-    case the held figures stay until the next trade.
+    case the held figures stay until the next trade. Undated answers do not make the merger forget the
+    last dated trade. Only a page whose every answer so far was undated cannot tell a lagging one.
   - The session comes from the answer with the newest `asOf`. The extended price is dated on its own
-    (`extendedTime`, `extendedAsOf`), because the selected symbol's poll does not ask for it. A print of
-    an earlier minute does not replace a newer one. It is dropped when no new answer has confirmed it
-    for 2 min, also while no poll is answered at all.
+    (`extendedTime`, `extendedAsOf`), because the selected symbol's poll does not ask for it. A
+    different price of an earlier minute does not replace a newer one. It is dropped when no new answer
+    has confirmed it for 2 min, also while no poll is answered at all or the row is off the list.
   - A `regular` trade sets Last, its change from `previousClose`, and widens the day range. A `pre` or
     `post` trade sets only the extended price. Ext% is always measured from the Last shown, so a
     corrected close moves it, and it is empty outside pre and post.
   - A regular trade counts only while the snapshot is in its session and the snapshot's own last trade
-    is at most 30 min older. The opening trade therefore waits for the poll that brings the new previous
-    close.
+    is at most 30 min older. After a break longer than that the opening trade therefore waits for the
+    poll that brings the new previous close. Forex has no such break: a trade just after the daily roll
+    is measured from the old close until a poll brings the new one, as the polled row is.
   - An extended trade counts only if it is newer than the polled print. `extendedTime` is the start of a
-    one-minute candle, which holds its whole minute up to 10 s before `extendedAsOf` (Yahoo's chart
-    trails its socket). A trade over 80 s older than the newest answer is a late report and is ignored.
+    one-minute candle, which holds its whole minute, or the moment of the question on the quote row that
+    ends Yahoo's pre- and post-market charts. Either holds trades up to 10 s before `extendedAsOf` only
+    (Yahoo's chart trails its socket). A trade over 80 s older than the newest answer is a late report and is ignored.
   - Yahoo repeats its last trade with every subscription. The same price at the same time is not news:
     the relay does not send it again and it does not prolong a live quote. Different prices of one second
     count in the order they arrive (`createTradeSequence`, `lib/stock-ticks.ts`).
@@ -245,7 +252,6 @@ browser asks for it, unless the app runs with `STOCK_TICKS_ENABLED=1`.
   batches (`startSnapshotPolls`): all at first and after a hidden tab comes back, one after another,
   then one batch per turn. Two batches take turns every 5 s, more every 10 s, so a row of a 200-stock
   list waits up to 40 s. The stream asks for the same rows, so each has a snapshot.
-
 - Tests: `tests/stock-ticks-route.test.mts`, `tests/stock-tick-merger.test.mts`,
   `tests/stock-tick-connection.test.mts`, `tests/e2e/watchlist-stock-ticks.spec.ts`.
 

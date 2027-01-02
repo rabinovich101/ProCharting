@@ -458,10 +458,10 @@ needs production access or a live session to confirm.
   verified. Confirm those rights or pick a licensed feed; until then stock rows poll. The same question
   is open for the Yahoo quotes we already poll and show, and for the Advanced view's **Download CSV**,
   which hands them out as a file. Source: Watchlist stock ticks (2027-01-02).
-- [ ] Nothing caps how many different stocks all viewers together make the app ask Yahoo about: up to 12
-  requests a minute each, 20 while requests time out (docs/architecture/quotes-and-symbols.md, "Load on
-  Yahoo"). Decide on a process-wide limit before the number of users grows. Source: Watchlist stock
-  ticks (2027-01-02).
+- [ ] Nothing caps how many different stocks all viewers together make the app ask Yahoo about: about
+  12 requests a minute each with Ext%, 20 and more while requests time out
+  (docs/architecture/quotes-and-symbols.md, "Load on Yahoo"). Decide on a process-wide limit before
+  the number of users grows. Source: Watchlist stock ticks (2027-01-02).
 - [ ] Before that feed is turned on, watch it through a live US session: rows tick in regular hours,
   Ext% alone moves before and after, and Last rolls over at the open and the close. Only crypto has
   gone through the real socket. Source: Watchlist stock ticks (2027-01-02).

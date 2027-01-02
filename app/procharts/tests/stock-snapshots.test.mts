@@ -1105,14 +1105,51 @@ test('an answer from the shared cache is kept for the rest of its 15s, not for a
   assert.ok((second!.asOf as number) > (first!.asOf as number));
 });
 
-test('an extended answer dates its print and the request behind it', async () => {
+test('an extended answer carries the time of its print', async () => {
   preMarketSymbols.add('DATED');
   const [ticker] = await snapshots('symbols=DATED&extended=1');
   // The fixture's last print is 30s old.
   assert.equal(ticker!.extendedTime, now - 30_000);
-  assert.equal(typeof ticker!.extendedAsOf, 'number');
   const [plain] = await snapshots('symbols=DATED');
   assert.equal(plain!.extendedTime, undefined);
+});
+
+test('the extended print is dated by its own question, not by the request or its answer', async (context) => {
+  context.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  // The chart relay asked first, and the snapshot shares its session chart.
+  const { loadSessionChartShared } = await import('../app/api/stocks/session-chart.ts');
+  preMarketSymbols.add('RELAYED');
+  const askedAt = Date.now();
+  const relayed = loadSessionChartShared('RELAYED', askedAt);
+  context.mock.timers.tick(4_000);
+  await relayed;
+  const [shared] = await snapshots('symbols=RELAYED&extended=1');
+  assert.equal(shared!.asOf, askedAt + 4_000);
+  assert.equal(shared!.extendedAsOf, askedAt);
+
+  // Slow regular charts: the session chart is asked for after them.
+  preMarketSymbols.add('QUEUED');
+  const startedAt = Date.now();
+  const request = snapshots('symbols=QUEUED&extended=1');
+  context.mock.timers.tick(6_000);
+  const [queued] = await request;
+  assert.equal(queued!.asOf, startedAt);
+  assert.equal(queued!.extendedAsOf, startedAt + 6_000);
+});
+
+test('a symbol missing from an answer is asked for again when its own 15s are over', async (context) => {
+  context.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  failedRequests.add('GAP:60m');
+  assert.equal((await snapshotResponse('GAP')).status, 502);
+  failedRequests.delete('GAP:60m');
+  context.mock.timers.tick(14_000);
+  assert.deepEqual((await snapshots('symbols=GAP,GAPLESS')).map(({ symbol }) => symbol), ['GAPLESS']);
+  context.mock.timers.tick(1_000);
+  assert.deepEqual(
+    (await snapshots('symbols=GAP,GAPLESS')).map(({ symbol }) => symbol),
+    ['GAP', 'GAPLESS'],
+  );
+  assert.deepEqual(new Set(requestedSymbols()), new Set(['GAP']));
 });
 
 test('lists that share a symbol, and the selected symbol, share one Yahoo load of it', async (context) => {

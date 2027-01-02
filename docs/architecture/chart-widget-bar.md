@@ -174,9 +174,10 @@ watchlist Advanced view, which that button used to open, stays on the watchlist'
 ## Widget bar quotes and price precision
 
 - Polls run every 5s (visibility-aware) while the watchlist page is open: crypto one
-  `/api/crypto/quotes` request per venue and 60 symbols (one failure blanks nothing else), Yahoo venues one
-  `/api/stocks/snapshots` request for 50 symbols (a longer list takes turns, 200 rows at most). The selected-symbol poll refreshes the charted symbol whether or
-  not the page is open. Derived venues have no quote.
+  `/api/crypto/quotes` request per venue and 60 symbols (one failure blanks nothing else), Yahoo venues
+  one `/api/stocks/snapshots` request for 50 symbols (a longer list takes turns, every 10s past 100
+  stocks, 200 rows at most). The selected-symbol poll refreshes the charted symbol whether or not the
+  page is open. Derived venues have no quote.
 - `/api/crypto/quotes` serves all six crypto venues, first 60 symbols of a request only. When the
   upstream fails it answers its last values with `stale: true`, which never replace a streamed quote. `/tickers` routes are catalogs, not prices; `/api/binance/ticker24` is native-app only.
 - `resolveWatchlistQuote()` overlays each charted pane's forming-bar close and recomputes change

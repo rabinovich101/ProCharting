@@ -45,6 +45,8 @@ const createHarness = async (context: TestContext, options: Partial<Provider> = 
   const requests: Array<{ symbol: string; at: number; isQuote: boolean }> = [];
   const openBySymbol = new Map<string, number>();
   let mostOpenPerSymbol = 0;
+  let openCount = 0;
+  let mostOpen = 0;
   globalThis.fetch = (async (input) => {
     const url = new URL(String(input));
     requests.push({
@@ -55,7 +57,10 @@ const createHarness = async (context: TestContext, options: Partial<Provider> = 
     const open = (openBySymbol.get(url.pathname) ?? 0) + 1;
     openBySymbol.set(url.pathname, open);
     mostOpenPerSymbol = Math.max(mostOpenPerSymbol, open);
+    openCount += 1;
+    mostOpen = Math.max(mostOpen, openCount);
     await new Promise((resolve) => setTimeout(resolve, provider.delayMs));
+    openCount -= 1;
     openBySymbol.set(url.pathname, openBySymbol.get(url.pathname)! - 1);
     if (provider.isFailing) throw new DOMException('timed out', 'TimeoutError');
     const seconds = Date.now() / 1_000;
@@ -89,6 +94,7 @@ const createHarness = async (context: TestContext, options: Partial<Provider> = 
   return {
     requests,
     mostOpenPerSymbol: () => mostOpenPerSymbol,
+    mostOpen: () => mostOpen,
     /** Polls one list as the watchlist does; the returned function stops it. */
     poll: (symbols: string[]) =>
       startSnapshotPolls({
@@ -169,6 +175,16 @@ test('slow and failing answers do not pile up', async (context) => {
     await wait(30_000);
     context.mock.timers.reset();
   }
+});
+
+test('a long list loads one batch after another, and stops between two when it is closed', async (context) => {
+  const { poll, wait, requests, mostOpen } = await createHarness(context, { delayMs: 2_000 });
+  const stop = poll(createSymbols(200));
+  await wait(3_000);
+  stop();
+  await wait(20_000);
+  assert.equal(mostOpen(), 100);
+  assert.equal(requests.length, 200);
 });
 
 test('editing a long list over and over asks for each stock no more often', async (context) => {

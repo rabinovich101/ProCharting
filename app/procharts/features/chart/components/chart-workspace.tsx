@@ -3839,14 +3839,22 @@ function ChartWorkspaceContent() {
   const activeWatchlistList = watchlistLists.find((list) => list.id === activeWatchlistId) ?? watchlistLists[0] ?? EMPTY_WATCHLIST_LIST;
 
   // The stock rows that get quotes, in list order; the poll and the tick stream take the same ones.
-  const watchlistStockSymbols = useMemo(
+  const watchlistStockKey = useMemo(
     () =>
-      takeQuotedStocks(
-        activeWatchlistList.sections
-          .flatMap((section) => section.symbols)
-          .filter((symbol) => isYahooFinanceVenue(getSymbolVenue(symbol)))
+      JSON.stringify(
+        takeQuotedStocks(
+          activeWatchlistList.sections
+            .flatMap((section) => section.symbols)
+            .filter((symbol) => isYahooFinanceVenue(getSymbolVenue(symbol)))
+        )
       ),
     [activeWatchlistList]
+  );
+  // Serialized so the polls start over when the stocks change, not when a section is collapsed or
+  // the same list is read again.
+  const watchlistStockSymbols = useMemo(
+    () => JSON.parse(watchlistStockKey) as string[],
+    [watchlistStockKey]
   );
   const [hasStockTicks, setHasStockTicks] = useState(false);
 

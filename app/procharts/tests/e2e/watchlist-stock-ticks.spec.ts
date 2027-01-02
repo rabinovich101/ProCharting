@@ -35,6 +35,7 @@ const openWatchlist = async (page: Page, { stocks = STOCKS, hasTicks = true } = 
     MSFT: { lastPrice: 500, session: 'post', extendedChangePercent: 0.1 },
   };
   let revision = 0;
+  let isDown = false;
   await page.addInitScript((symbols) => {
     const relay: TickRelay = { requests: [], send: () => {} };
     Object.assign(window, { tickRelay: relay });
@@ -76,6 +77,7 @@ const openWatchlist = async (page: Page, { stocks = STOCKS, hasTicks = true } = 
   await page.route(
     (url) => url.pathname === '/api/stocks/snapshots',
     (route) => {
+      if (isDown) return route.fulfill({ status: 502, json: { error: { code: 'UNAVAILABLE' } } });
       // The real route answers no more than 50.
       const symbols = new URL(route.request().url()).searchParams
         .get('symbols')!
@@ -139,6 +141,10 @@ const openWatchlist = async (page: Page, { stocks = STOCKS, hasTicks = true } = 
   return {
     quotes,
     readRequests,
+    /** From here on every snapshot request fails. */
+    breakPolls: () => {
+      isDown = true;
+    },
     /**
      * Waits for a list answer made after this call, not one already on its way: the poll comes
      * every 5s, which is as long as an assertion waits.
@@ -276,6 +282,49 @@ test("without the feed a lagging provider does not bring back yesterday's figure
   }
   await expect(changePercent).toHaveText('2.00%');
   expect(await readRequests()).toEqual([]);
+});
+
+test('without the feed an Ext% runs out when no poll is answered any more', async ({ page }) => {
+  await page.clock.install();
+  const { breakPolls } = await openWatchlist(page, { hasTicks: false });
+  await page.click('.wb-watchlist-settings-anchor button[aria-label="Settings"]');
+  await page.getByRole('checkbox', { name: 'Ext. hours change %' }).click();
+  await page.locator('.wb-menu-scrim').click();
+  const extended = page.locator(`${MSFT} .wb-col-extpct`);
+  await expect(extended).toHaveText('0.10%');
+
+  breakPolls();
+  // An answer already on its way may still renew it once, so the two minutes start after this.
+  await page.clock.fastForward(5_100);
+  for (let elapsed = 0; elapsed <= 130_000; elapsed += 5_000) await page.clock.fastForward(5_000);
+  await expect(extended).toHaveText('—');
+  await expect(page.locator(`${MSFT} .wb-col-last`)).toHaveText('500.00');
+});
+
+test('a stock taken off the list but still on the chart loses its streamed price', async ({
+  page,
+}) => {
+  const { send } = await openWatchlist(page);
+  await send('AAPL', 338, 'regular');
+  const price = page.locator('.wb-details-price');
+  await expect(price).toContainText('338.00');
+
+  await page.locator(AAPL).hover();
+  await page.getByRole('button', { name: 'Remove AAPL from Watchlist' }).click();
+  await expect(page.locator(AAPL)).toHaveCount(0);
+  // The chart's own poll of AAPL must not bring the trade back over the chart's price.
+  await page.waitForResponse(
+    (response) => {
+      const url = new URL(response.url());
+      return (
+        url.pathname === '/api/stocks/snapshots' && url.searchParams.get('symbols') === 'AAPL'
+      );
+    },
+    { timeout: 15_000 },
+  );
+  // Streamed quotes are published 250ms late; a wrong one has to have had its chance.
+  await page.waitForTimeout(500);
+  await expect(price).toContainText('337.33');
 });
 
 test('the 51st stock of a list gets a polled quote and ticks', async ({ page }) => {

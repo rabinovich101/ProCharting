@@ -266,6 +266,36 @@ test('a trade time ahead of a newer answer is given up at once', (context) => {
   assert.equal(show(poll(dated)).last, 101);
 });
 
+test('a quiet stock is confirmed by every new answer, though its trade time stands still', (context) => {
+  const { show, wait } = start(context);
+  const quiet = { last: 102, previousClose: 100, quoteTime: et('10:00:00') };
+  for (let elapsed = 0; elapsed <= STOCK_SNAPSHOT_MAX_AGE_MS + 10_000; elapsed += 5_000) {
+    show(poll({ ...quiet, asOf: et('10:00:01') + elapsed }));
+    wait(5_000);
+  }
+  const lagging = { ...quiet, last: 101, quoteTime: et('09:59:00'), asOf: et('10:02:20') };
+  assert.equal(show(poll(lagging)).last, 102);
+});
+
+test("undated answers do not open the door to yesterday's figures", (context) => {
+  const { show, wait } = start(context, et('09:30:07'));
+  show(poll({ last: 102, previousClose: 100, quoteTime: et('09:30:03') }));
+  let asOf = et('09:30:07');
+  const next = (figures: Omit<Poll, 'asOf'>) => {
+    wait(15_000);
+    asOf += 15_000;
+    return show(poll({ ...figures, asOf }));
+  };
+  for (let answer = 0; answer < 10; answer += 1) {
+    next({ last: 102.5, previousClose: 100, quoteTime: null });
+  }
+  const yesterday = { last: 100, previousClose: 95, quoteTime: et('16:00:00', '2027-01-04') };
+  for (let answer = 0; answer < 10; answer += 1) {
+    assert.equal(next(yesterday).last, 102.5);
+  }
+  assert.equal(next({ last: 103, previousClose: 100, quoteTime: null }).last, 103);
+});
+
 test('an older server is not trusted with a trade time days ahead', (context) => {
   const { show } = start(context);
   show(poll({ last: 102, quoteTime: et('10:00:00', '2027-03-01'), asOf: null }));
@@ -429,10 +459,20 @@ test('a polled Ext% that no poll renews is given up', (context) => {
   wait(1);
   assert.equal(readPlain(), undefined);
 
-  // The next morning is 'pre' again, and a cached answer does not renew it either.
+  // The next morning is 'pre' again.
   show(poll({ ...row, asOf: et('08:02:30'), extendedChangePercent: 3 }));
   wait(24 * 3_600_000);
   assert.equal(readPlain(), undefined);
+
+  // One cached answer, served for every poll, renews nothing.
+  const cached = poll({ ...row, asOf: Date.now() + 1, extendedChangePercent: 3 });
+  let shown = show(cached).extendedChangePercent;
+  assert.equal(shown, 3);
+  for (let elapsed = 0; elapsed <= STOCK_SNAPSHOT_MAX_AGE_MS; elapsed += 5_000) {
+    wait(5_000);
+    shown = show(cached).extendedChangePercent;
+  }
+  assert.equal(shown, undefined);
 });
 
 test('a polled Ext% runs out by itself when no poll is answered any more', (context) => {
@@ -445,11 +485,26 @@ test('a polled Ext% runs out by itself when no poll is answered any more', (cont
   assert.equal(polled()!.extendedChangePercent, undefined);
   assert.equal(polled()!.last, 100);
 
-  // A forgotten symbol is not heard of again.
+});
+
+test('a row that leaves the list and comes back in an outage loses its Ext% all the same', (context) => {
+  const { show, wait, polled, retain } = start(context, et('17:00:00'));
+  const row = { last: 100, quoteTime: et('16:00:00'), session: 'post' } as const;
+  show(poll({ ...row, asOf: et('17:00:00'), extendedChangePercent: 3 }));
+  wait(60_000);
+  retain([]);
+  wait(30_000);
+  assert.equal(polled()!.extendedChangePercent, 3);
+  retain([SYMBOL]);
+  wait(30_000 + STOCK_TICK_SWEEP_MS);
+  assert.equal(polled()!.extendedChangePercent, undefined);
+
+  // Back in time, it goes on where it was: a plain poll does not blank it.
   show(poll({ ...row, asOf: et('17:05:00'), extendedChangePercent: 4 }));
   retain([]);
-  wait(2 * STOCK_SNAPSHOT_MAX_AGE_MS);
-  assert.equal(polled()!.extendedChangePercent, 4);
+  retain([SYMBOL]);
+  const plain = show(poll({ ...row, asOf: et('17:05:05'), hasExtended: false }));
+  assert.equal(plain.extendedChangePercent, 4);
 });
 
 // Second review, the delayed trade: the polled price is the newer one and has to know it.
@@ -527,7 +582,7 @@ test('a one-minute candle holds every trade of its minute, up to when it was ask
   // The last seconds before the question are the socket's: the chart trails it.
   assert.equal(readWinner('09:19:30', '09:19:25'), 'trade');
   assert.equal(readWinner('09:19:30', '09:18:59'), 'poll');
-  // A print dated to its own second covers that second, not a minute.
+  // A time off the minute covers that second, not a minute.
   const exact = et('09:19:07');
   assert.equal(readWinner('09:20:00', '09:19:07', exact), 'poll');
   assert.equal(readWinner('09:20:00', '09:19:08', exact), 'trade');
@@ -542,9 +597,46 @@ test('a lagging provider does not bring back an earlier extended print', (contex
   // The provider re-dates a print to the start of its minute once the minute is over.
   const redated = { asOf: et('09:20:30'), extendedTime: et('09:19:00'), extendedChangePercent: 3.1 };
   assert.equal(show(poll({ ...row, ...redated })).extendedChangePercent, 3.1);
-  wait(STOCK_SNAPSHOT_MAX_AGE_MS + 1);
-  const late = show(poll({ ...row, ...lagging, asOf: et('09:22:45') }));
-  assert.equal(late.extendedChangePercent, undefined, 'neither the old print nor a stale one');
+  // The lag confirms nothing, so the held print runs out while it lasts.
+  let late: number | undefined = 3.1;
+  for (let elapsed = 5_000; elapsed <= STOCK_SNAPSHOT_MAX_AGE_MS + 5_000; elapsed += 5_000) {
+    wait(5_000);
+    late = show(poll({ ...row, ...lagging, asOf: et('09:20:30') + elapsed })).extendedChangePercent;
+    assert.notEqual(late, 1, `${elapsed}`);
+  }
+  assert.equal(late, undefined, 'neither the old print nor a stale one');
+});
+
+test('a quiet stock keeps its Ext% when the chart comes without its quote row', (context) => {
+  const { show, wait, polled } = start(context, et('09:20:00'));
+  const row = { last: 100, quoteTime: et('16:00:00', '2027-01-04'), session: 'pre' } as const;
+  // The quote row carries the time of the question; the last trade was at 09:10.
+  show(poll({ ...row, asOf: et('09:20:00'), extendedTime: et('09:20:07'), extendedChangePercent: 3 }));
+  for (let elapsed = 5_000; elapsed <= 600_000; elapsed += 5_000) {
+    wait(5_000);
+    assert.equal(polled()!.extendedChangePercent, 3, `before the answer at ${elapsed}`);
+    const candle = { extendedTime: et('09:10:00'), extendedChangePercent: 3 };
+    const shown = show(poll({ ...row, ...candle, asOf: et('09:20:00') + elapsed }));
+    assert.equal(shown.extendedChangePercent, 3, `${elapsed}`);
+  }
+});
+
+test('the quote row is stamped when it was asked for and does not hide a trade just before', (context) => {
+  const { show, applyTick, live } = start(context, et('18:20:10'));
+  const row = { last: 100, quoteTime: et('16:00:00'), session: 'post' } as const;
+  const asked = (clock: string, percentage: number) =>
+    poll({
+      ...row,
+      asOf: et(clock),
+      extendedTime: et(clock),
+      extendedChangePercent: percentage,
+    });
+  show(asked('18:20:10', 2.9));
+  applyTick(trade('post', 105, et('18:20:25')));
+  show(asked('18:20:31', 3));
+  assert.equal(live()!.extendedChangePercent, 5, 'the chart trails the socket');
+  show(asked('18:20:46', 3));
+  assert.equal(live()!.extendedChangePercent, 3, 'by then it has the trade, or a later one');
 });
 
 test('an undated answer is ordered by when it was asked', (context) => {
@@ -591,6 +683,28 @@ test('a cached answer requested later is still the older one', (context) => {
   const shown = applySnapshots(readAnswer(cached)).get(SYMBOL)!;
   assert.equal(shown.session, 'closed');
   assert.equal(shown.extendedChangePercent, undefined);
+});
+
+test("the answer's own dates for the extended print reach the merger", (context) => {
+  const { applySnapshots } = start(context, et('09:20:00'));
+  const row = { session: 'pre', quoteTime: et('16:00:00', '2027-01-04') };
+  const fresh = readAnswer({
+    ...row,
+    asOf: et('09:20:00'),
+    extendedAsOf: et('09:20:04'),
+    extendedTime: et('09:19:00'),
+    extendedChangePercent: 3,
+  });
+  assert.equal(fresh[0]!.extendedAsOf, et('09:20:04'));
+  applySnapshots(fresh);
+  const lagging = readAnswer({
+    ...row,
+    asOf: et('09:20:15'),
+    extendedAsOf: et('09:20:16'),
+    extendedTime: et('09:10:00'),
+    extendedChangePercent: 1,
+  });
+  assert.equal(applySnapshots(lagging).get(SYMBOL)!.extendedChangePercent, 3);
 });
 
 test('an older server, which does not date its answers, is believed whatever the browser clock says', (context) => {
