@@ -7058,7 +7058,8 @@ reference; the shipping native app uses light appearance.
   **Some quotes unavailable**, or **Quotes may be stale**. Fetched time is the
   successful response receipt time, distinct from the provider quote timestamp.
   Refresh is disabled during loading and uses the existing neutral interaction
-  states. No new palette is introduced.
+  states. Only pulling the list down shows its spinner; the button and the timed refreshes
+  show this strip alone. No new palette is introduced.
 - Rows are at least 60px with 4px vertical padding, separated by a 1px divider with a 16px leading inset. Each has
   a 36px circular identifier, 12px gap, flexible ticker/company column and
   right-aligned price/change column: 128px, capped at 44% of row width; crypto

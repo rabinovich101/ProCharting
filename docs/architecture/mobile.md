@@ -38,6 +38,8 @@ The Expo app in `app/mobile` and the chart page's phone frame (≤767px) in `app
 - `components/flash-price.tsx` colours a changed price, streamed or polled, with the website's
   `price-tick.ts`: the whole number for 500ms, then the changed digits. Reduce Motion drops the
   first step. Spec: `design/DESIGN.md` "Native app entry screen".
+- The list's `refreshing` is true only for a pull. iOS scrolls a list to show a spinner the user did
+  not pull, and does not scroll back, so passing the background polls moved the list a row each time.
 - The routes give no market timestamp, so
   detail sheets show receipt time as Fetched and warn of delay. Never fix the price/change line
   height: when a placeholder is replaced, iOS auto-fit shrinks a long price (BTC) to ~4px.

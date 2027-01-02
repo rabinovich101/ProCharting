@@ -130,6 +130,10 @@ Run in `app/mobile`: `pnpm test` (`quote-book.test.mts`) and
 steps. With the app in the background, `lsof -nP -a -p <Expo Go pid> -iTCP:9443` lists no socket;
 back in front it lists one. BTCUSDT's symbol page follows the same quote, without the flash.
 
+Scrolled halfway, the list must stay put when **Refresh** is pressed and through a 30s refresh (the
+**Fetched** time changes, the rows do not move). Only a pull from the top shows the spinner.
+`watchlist.spec.ts -g "only a pull"` covers what the list is told; the movement itself is iOS only.
+
 ## Daily stock percentage
 
 Run `rtk pnpm --dir app/procharts exec playwright test tests/e2e/stock-daily-change.spec.ts --trace on`.

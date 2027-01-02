@@ -110,6 +110,14 @@ export function WatchlistScreen({
     account.refresh();
     quotes.refresh();
   }
+  // Only a pull opens the list's spinner: for any other refresh iOS scrolls the list to show it
+  // and never scrolls back.
+  const [pulled, setPulled] = useState(false);
+  if (pulled && !refreshing) setPulled(false);
+  function handlePull(): void {
+    setPulled(true);
+    refresh();
+  }
   const quotedSearch = useSymbolQuote(searchedAsset);
   const chartedAsset =
     assets.find((asset) => asset.symbol === chartedSymbol) ??
@@ -273,8 +281,8 @@ export function WatchlistScreen({
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         ListEmptyComponent={<EmptyWatchlist title={emptyTitle} hint={emptyHint} />}
-        refreshing={refreshing}
-        onRefresh={refresh}
+        refreshing={pulled && refreshing}
+        onRefresh={handlePull}
         ListFooterComponent={sections.length > 0 ? QuoteFooter : null}
       />
       <BottomNavigation
