@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { openMenu } from './modal-slide';
+import { openMenu, waitForSlideIn } from './modal-slide';
 import { routeTelemetry, type TelemetryRequest } from './telemetry-route';
 import { routeTickers, type TickerSocket } from './ticker-route';
 
@@ -375,4 +375,52 @@ test('a list of 251 pairs shares one ticker socket, subscribed in two messages',
     document.dispatchEvent(new Event('visibilitychange'));
   });
   await expect.poll(() => sockets.length).toBe(0);
+});
+
+test('Biggest gainers holds the order of a saved list until a refresh', async ({ page }) => {
+  const { database, sockets } = await installMocks(page);
+  const symbols = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT'];
+  database.row = { lists: [savedList('Pairs', symbols)], active_id: 'saved-primary' };
+  // Binance answers every pair but SOLUSDT, so that row has no quote until its first tick.
+  await page.route('**/api/binance/ticker24?**', (route) => {
+    const asked = new URL(route.request().url()).searchParams.get('symbols')?.split(',') ?? [];
+    return route.fulfill({
+      json: {
+        tickers: asked
+          .filter((symbol) => symbol !== 'SOLUSDT')
+          .map((symbol) => ({
+            symbol,
+            lastPrice: 100,
+            priceChange: 1,
+            priceChangePercent: symbol === 'ETHUSDT' ? 2 : 1,
+          })),
+      },
+    });
+  });
+  const rows = page.getByTestId('quote-row');
+  const order = (): Promise<string[]> =>
+    rows.evaluateAll((entries) =>
+      entries.map((entry) => entry.getAttribute('aria-label')?.split(',')[0] ?? ''),
+    );
+  await page.goto('/');
+  await logIn(page);
+  await expect(page.getByRole('button', { name: /^ETHUSDT,/ })).toContainText('+2.00%');
+  expect(await order()).toEqual(symbols);
+
+  await page.getByRole('button', { name: 'Watchlist options' }).click();
+  await waitForSlideIn(page.getByRole('radio', { name: 'Biggest gainers' }));
+  await page.getByRole('radio', { name: 'Biggest gainers' }).click();
+  await expect.poll(order).toEqual(['ETHUSDT', 'BTCUSDT', 'SOLUSDT']);
+
+  const sol = page.getByRole('button', { name: /^SOLUSDT,/ });
+  await expect(sol).toContainText('Unavailable');
+  await expect.poll(() => sockets.length).toBe(1);
+  sockets[0]?.send(
+    JSON.stringify({ e: '24hrTicker', s: 'SOLUSDT', c: '110', p: '10', P: '10' }),
+  );
+  await expect(sol).toContainText('+10.00%');
+  expect(await order()).toEqual(['ETHUSDT', 'BTCUSDT', 'SOLUSDT']);
+
+  await page.getByRole('button', { name: 'Refresh quotes' }).click();
+  await expect.poll(order).toEqual(['SOLUSDT', 'ETHUSDT', 'BTCUSDT']);
 });

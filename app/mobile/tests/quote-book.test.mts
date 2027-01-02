@@ -152,6 +152,50 @@ const SAVED = {
   sections: [{ id: 'pairs', name: 'Pairs', collapsed: false, symbols: PAIRS }],
 };
 
+const gainers = (book: QuoteBook): string =>
+  buildAccountWatchlistSections(SAVED, book.getRanked(), '', 'change')
+    .flatMap(({ data }) => data.map(({ symbol }) => symbol.slice(0, 3)))
+    .join(' ');
+
+const answer = (book: QuoteBook, percents: readonly number[]): WatchlistAsset[] =>
+  book.getLatest().map((asset, index) => ({
+    ...asset,
+    price: 100,
+    change: 1,
+    changePercent: percents[index] ?? 0,
+    quoteStatus: 'ready',
+    receivedAt: Date.now(),
+  }));
+
+test('a refresh ranks by a tick still waiting in the batch, at first load and on return', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
+  const book = createQuoteBook(PAIRS.map(createAccountAsset));
+  book.pushTick('ETHUSDT', quote(100, 5));
+  t.mock.timers.tick(LIVE_QUOTE_FLUSH_MS - 150);
+  book.applyPoll(answer(book, [1, 5, 2]));
+  assert.equal(book.getAsset('ETHUSDT')?.changePercent, 5);
+  assert.equal(gainers(book), 'ETH SOL BTC');
+
+  t.mock.timers.tick(LIVE_QUOTE_HOLD_MS + 1);
+  book.applyPoll(answer(book, [1, -9, 2]));
+  assert.equal(gainers(book), 'SOL BTC ETH');
+  book.markStale();
+  book.pushTick('ETHUSDT', quote(100, 5));
+  t.mock.timers.tick(LIVE_QUOTE_FLUSH_MS - 150);
+  book.applyPoll(answer(book, [1, 5, 2]));
+  assert.equal(gainers(book), 'ETH SOL BTC');
+});
+
+test('picking a sort shows and ranks a tick still waiting in the batch', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
+  const book = createQuoteBook(PAIRS.map(createAccountAsset));
+  book.applyPoll(answer(book, [1, 5, 2]));
+  book.pushTick('BTCUSDT', quote(100, 9));
+  book.rank();
+  assert.equal(book.getAsset('BTCUSDT')?.changePercent, 9);
+  assert.equal(gainers(book), 'BTC ETH SOL');
+});
+
 for (const [collection, sections] of [
   ['sample', (assets: readonly WatchlistAsset[]) => buildWatchlistSections(assets, '', 'change')],
   [

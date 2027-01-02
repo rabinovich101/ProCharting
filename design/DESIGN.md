@@ -7076,7 +7076,7 @@ reference; the shipping native app uses light appearance.
   every row, whether the new price was streamed (crypto) or polled. The change line keeps its
   own colour. The first paint, and a price after an em dash, is plain. The system's Reduce
   Motion setting drops the 500ms step. Streamed prices also move the symbol page and the
-  Chart tab's legend, without the flash. **Biggest gainers** ranks by the quotes shown when
+  Chart tab's legend, without the flash. **Biggest gainers** ranks by the newest quotes when
   it is picked, and again after each refresh. A tick, a row's status change or a trip to the
   background never moves a row.
 - Use badge palette tokens for generated identifiers, contrasting initials or

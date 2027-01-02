@@ -12,7 +12,7 @@ export interface QuoteBook {
   getAssets: () => readonly WatchlistAsset[];
   /** The collection as last ranked: after a poll or `rank()`, not with a tick or a status. */
   getRanked: () => readonly WatchlistAsset[];
-  /** Ranks by the quotes shown now; call it when the user picks a sort. */
+  /** Ranks by the newest quotes, and shows them; call it when the user picks a sort. */
   rank: () => void;
   /** One row with its newest quote. */
   getAsset: (symbol: string) => WatchlistAsset | undefined;
@@ -59,7 +59,9 @@ export function createQuoteBook(
     for (const listener of listeners) listener();
   };
 
-  const flush = (): void => {
+  /** Moves the waiting ticks into the rows. */
+  const showPending = (): void => {
+    clearTimeout(timer);
     timer = undefined;
     let statusChanged = false;
     for (const [symbol, asset] of pending) {
@@ -68,6 +70,10 @@ export function createQuoteBook(
     }
     pending.clear();
     if (statusChanged) assets = getLatest();
+  };
+
+  const flush = (): void => {
+    showPending();
     notify();
   };
 
@@ -81,6 +87,7 @@ export function createQuoteBook(
     getAssets: () => assets,
     getRanked: () => ranked,
     rank: (): void => {
+      showPending();
       ranked = getLatest();
       notify();
     },
@@ -107,6 +114,8 @@ export function createQuoteBook(
       }
     },
     applyPoll: (updated): void => {
+      // First, or a row the hold keeps would be ranked by the quote before its waiting tick.
+      showPending();
       for (const asset of updated) {
         const current = latest.get(asset.symbol);
         const answered = asset.quoteStatus === 'ready';

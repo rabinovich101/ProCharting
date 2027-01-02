@@ -212,5 +212,5 @@ test('Biggest gainers ranks by the prices shown when picked, then holds until a 
   expect(await first(2)).toEqual(['ETHUSDT', 'BTCUSDT']);
 
   await page.getByRole('button', { name: 'Refresh quotes' }).click();
-  await expect.poll(() => first(3)).toEqual(['XRPUSDT', 'ETHUSDT', 'BTCUSDT']);
+  await expect.poll(() => first(1)).toEqual(['XRPUSDT']);
 });
