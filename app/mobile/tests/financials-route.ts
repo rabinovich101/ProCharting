@@ -3,6 +3,7 @@ import { expect, type Page } from '@playwright/test';
 import { routeAssetDetails, type InstrumentStub } from './asset-details-route';
 import { openMenu, waitForSlideIn } from './modal-slide';
 import { routeTelemetry } from './telemetry-route';
+import { routeTickers } from './ticker-route';
 
 /**
  * The native Financials specs' world: a signed-in account (stubbed account services) whose
@@ -87,6 +88,7 @@ export async function installMocks(
 ): Promise<MockLog> {
   const log: MockLog = { financials: [], assetDetails: [] };
   await routeTelemetry(page);
+  await routeTickers(page);
   await page.route('**/api/auth/config', (route) =>
     route.fulfill({ json: { url: WEBSITE, publishableKey: PUBLIC_KEY } }),
   );

@@ -56,9 +56,9 @@ controller and keeps Watchlist mounted beneath the full-screen native modal.
 - Native requests use the public ProCharting API or `EXPO_PUBLIC_API_URL`. No private provider keys, administrative keys or account tokens enter the bundle.
 - Stock/index snapshots map Yahoo symbols explicitly; crypto requests use exact supported Binance spot pairs. Unsupported rows keep their identity and show no synthetic price.
 - Feature-owned `api/watchlist-api.ts` validates unknown wire data and batches venues concurrently with 12-second deadlines. One failed venue or omitted quote does not discard another venue's result.
-- `lib/use-watchlist-quotes.ts` owns one cancellable refresh loop for the active collection, refreshes 30 seconds after completion, cancels on collection change/background/unmount, and refreshes on foreground. Search does not start extra requests.
+- `lib/use-watchlist-quotes.ts` owns one cancellable refresh loop for the active collection, refreshes 30 seconds after completion, cancels on collection change/background/unmount, and refreshes on foreground. It also streams the crypto rows from Binance's ticker socket while the app is active; `lib/quote-book.ts` keeps those quotes outside React state. Search does not start extra requests.
 - Refresh and pull-to-refresh share that loop. Failed refreshes preserve values as stale; first-load failures show unavailable placeholders. Open sheets derive their selected symbol from current quote state.
-- Received timestamps describe receipt only. The backend does not expose market timestamps/cache age; the app explicitly warns prices may be delayed and does not promise tick realtime.
+- Received timestamps describe receipt only. The backend does not expose market timestamps/cache age; the app explicitly warns prices may be delayed. Only crypto rows tick; the rest move with the refresh.
 - `metro.config.cjs` permits only GET on the two quote paths for same-origin web preview. Native bypasses this proxy. Exported web hosting must reverse-proxy those paths.
 - A row opens the **symbol page** (`features/chart/components/symbol-screen.tsx`): identity,
   the hero quote with its unit and a labelled range return, a plot with the previous close ruled

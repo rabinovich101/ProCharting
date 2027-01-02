@@ -3,7 +3,7 @@
 React Native interface built with Expo SDK 57. Watchlist opens first; Menu provides
 account access using the same website authentication and account database.
 The native layout follows the supplied screen recording.
-Quotes come from the existing ProCharting backend: Yahoo Finance stock/index snapshots and Binance spot prices. Quotes refresh every 30 seconds while the active collection is foregrounded; prices may be delayed.
+Quotes come from the existing ProCharting backend: Yahoo Finance stock/index snapshots and Binance spot prices. Quotes refresh every 30 seconds while the active collection is foregrounded; prices may be delayed. Crypto rows also stream from Binance's public ticker socket.
 
 ## Run
 
@@ -78,7 +78,7 @@ the installed ProCharting app. Store distribution is a later phase.
 ## Structure
 
 - `app/`: application composition and native providers.
-- `features/watchlist/`: screen, metadata-only symbol catalog, validated quote adapter, foreground refresh lifecycle, search and sorting.
+- `features/watchlist/`: screen, metadata-only symbol catalog, validated quote adapter, foreground refresh lifecycle, crypto ticker stream, search and sorting.
 - `features/chart/`: symbol page and Chart tab, range/interval resolution, pure plot geometry, candle history and symbol search adapters, the interval, search and chart-tools sheets.
 - `features/auth/`: native account screens, shared-gateway configuration, secure session lifecycle, login, signup and recovery.
 - `components/`: shared native icons, sheets, and bottom navigation.

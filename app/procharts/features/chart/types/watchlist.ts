@@ -1,4 +1,4 @@
-import type { MarketSession } from '../components/market-session';
+import type { MarketSession } from './market';
 import type { SavedWatchlist, SavedWatchlistSection } from '../../../types/saved-watchlists';
 
 export interface WatchlistQuote {

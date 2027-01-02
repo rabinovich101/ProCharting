@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 import { openMenu } from './modal-slide';
 import { routeTelemetry, type TelemetryRequest } from './telemetry-route';
+import { routeTickers } from './ticker-route';
 
 const WEBSITE = 'https://tradingvoo.com';
 const EMAIL = 'watchlist-sync@example.invalid';
@@ -68,6 +69,7 @@ async function installMocks(page: Page): Promise<{
   const requests: DatabaseRequest[] = [];
   const quotes: { path: string; symbols: string[] }[] = [];
   const telemetry = await routeTelemetry(page);
+  await routeTickers(page);
   await page.route('**/api/auth/config', (route) =>
     route.fulfill({ json: { url: WEBSITE, publishableKey: PUBLIC_KEY } }),
   );

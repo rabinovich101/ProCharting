@@ -19,7 +19,9 @@ import { useSymbolQuote } from '../../chart/lib/use-symbol-quote';
 import { colors, layout, typography } from '../../../theme/tokens';
 import { buildWatchlistSections } from '../lib/watchlist-selectors';
 import { collectionStatus } from '../lib/quote-status';
-import { useWatchlistQuotes } from '../lib/use-watchlist-quotes';
+import type { QuoteBook } from '../lib/quote-book';
+import { useReduceMotion } from '../lib/use-reduce-motion';
+import { useLiveAsset, useWatchlistQuotes } from '../lib/use-watchlist-quotes';
 import { useAccountWatchlists } from '../lib/use-account-watchlists';
 import { accountWatchlistAssets, buildAccountWatchlistSections } from '../lib/account-watchlists';
 import { DEFAULT_ASSETS, DEFAULT_WATCHLIST } from '../data/default-watchlist';
@@ -50,6 +52,19 @@ function SectionHeader({ section }: { section: WatchlistSection }): React.JSX.El
       {section.title}
     </Text>
   ) : null;
+}
+
+/** Hands the open symbol's newest quote to its screen, so a tick does not redraw the list. */
+function LiveAsset({
+  book,
+  asset,
+  children,
+}: {
+  book: QuoteBook;
+  asset: WatchlistAsset;
+  children: (asset: WatchlistAsset) => React.JSX.Element;
+}): React.JSX.Element {
+  return children(useLiveAsset(book, asset));
 }
 
 function assetKey(asset: WatchlistAsset): string {
@@ -88,7 +103,8 @@ export function WatchlistScreen({
     [userId, authReady, activeList],
   );
   const quotes = useWatchlistQuotes(sourceAssets);
-  const { assets } = quotes;
+  const { assets, book } = quotes;
+  const reduceMotion = useReduceMotion();
   const refreshing = quotes.refreshing || account.refreshing;
   function refresh(): void {
     account.refresh();
@@ -164,9 +180,14 @@ export function WatchlistScreen({
   }
   const renderAsset = useCallback(
     ({ item }: { item: WatchlistAsset }): React.JSX.Element => (
-      <QuoteRow asset={item} onAssetPress={handleAssetPress} />
+      <QuoteRow
+        asset={item}
+        book={book}
+        reduceMotion={reduceMotion}
+        onAssetPress={handleAssetPress}
+      />
     ),
-    [handleAssetPress],
+    [book, reduceMotion, handleAssetPress],
   );
 
   function handleSearchToggle(): void {
@@ -268,26 +289,32 @@ export function WatchlistScreen({
         presentationStyle="fullScreen"
         onRequestClose={() => setRoute(null)}
       >
-        {route === 'symbol' && chartedAsset ? (
-          <SymbolScreen
-            asset={chartedAsset}
-            onBack={() => setRoute(null)}
-            onOpenChart={() => setRoute('chart')}
-            onMenuPress={() => {
-              setRoute(null);
-              onMenuPress();
-            }}
-          />
-        ) : route === 'chart' && chartedAsset ? (
-          <ChartScreen
-            asset={chartedAsset}
-            onWatchlistPress={() => setRoute(null)}
-            onMenuPress={() => {
-              setRoute(null);
-              onMenuPress();
-            }}
-            onSymbolSelect={handleSymbolSelect}
-          />
+        {route !== null && chartedAsset ? (
+          <LiveAsset book={book} asset={chartedAsset}>
+            {(asset) =>
+              route === 'symbol' ? (
+                <SymbolScreen
+                  asset={asset}
+                  onBack={() => setRoute(null)}
+                  onOpenChart={() => setRoute('chart')}
+                  onMenuPress={() => {
+                    setRoute(null);
+                    onMenuPress();
+                  }}
+                />
+              ) : (
+                <ChartScreen
+                  asset={asset}
+                  onWatchlistPress={() => setRoute(null)}
+                  onMenuPress={() => {
+                    setRoute(null);
+                    onMenuPress();
+                  }}
+                  onSymbolSelect={handleSymbolSelect}
+                />
+              )
+            }
+          </LiveAsset>
         ) : null}
       </Modal>
       <WatchlistSheets

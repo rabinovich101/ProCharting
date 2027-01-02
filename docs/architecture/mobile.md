@@ -11,7 +11,9 @@ The Expo app in `app/mobile` and the chart page's phone frame (≤767px) in `app
   their data and views, `components/` shared primitives, `theme/` mobile-only tokens. No Next.js
   runtime, provider secrets or web-renderer modules in the bundle; shared code is pure only, by
   relative path (`app/procharts/features/auth/lib`, `app/procharts/types`, the Financials view
-  models below). Quote types stay feature-owned because the web one drags a component dependency.
+  models below, and the watchlist's price tick and Binance ticker stream from
+  `app/procharts/features/chart/lib`). A shared file must not reach a component or an `@/` import,
+  even for a type: the mobile typecheck follows both. The native quote type stays feature-owned.
   Every directory a value import reaches must be in `metro.config.cjs` `watchFolders` (tsc and
   the node tests resolve without it; only a bundle fails), and in CI's `mobile` path filter.
 - Bottom bar (`components/bottom-navigation.tsx`): Watchlist, Chart (disabled until a chart target
@@ -24,7 +26,18 @@ The Expo app in `app/mobile` and the chart page's phone frame (≤767px) in `app
   (ATOMUSD, BTC.D) never get a substitute price. The catalog holds no prices; identity keeps the
   website's venue prefix apart from the shown ticker and routes to exact provider symbols.
 - `lib/use-watchlist-quotes.ts` polls the active collection 30s after each completion, paused in
-  background; a failed read keeps last values as stale. The routes give no market timestamp, so
+  background; a failed read keeps last values as stale. It also streams the rows the poll reads from
+  Binance spot, over one `<symbol>@ticker` socket (the website's `crypto-ticker-stream.ts`), closed
+  whenever the app is not active. Rows with no poll route (other venues) are not streamed.
+- `lib/quote-book.ts` holds one collection's quotes outside React state. A row reads its own with
+  `useLiveAsset`, so a tick (at most every 250ms) redraws that row and the open symbol page or
+  chart, not the list. The list, its sorting and the status strip change only with a poll or a row's
+  status. As on the website, a streamed quote outranks the poll for 10s, so a dead socket falls back
+  to the poll by itself.
+- `components/flash-price.tsx` colours a changed price, streamed or polled, with the website's
+  `price-tick.ts`: the whole number for 500ms, then the changed digits. Reduce Motion drops the
+  first step. Spec: `design/DESIGN.md` "Native app entry screen".
+- The routes give no market timestamp, so
   detail sheets show receipt time as Fetched and warn of delay. Never fix the price/change line
   height: when a placeholder is replaced, iOS auto-fit shrinks a long price (BTC) to ~4px.
 
@@ -291,7 +304,9 @@ financials and fund Profile", from TradingView's phone web pages (decision 12, r
   suppression, nine drawing menus at six viewports, finger drawing, the navigation bar's touch
   reveal and fade (also on a hover-capable touch screen) and the two-finger double-tap reset.
 - `app/mobile`: `pnpm test` runs `tests/*.test.mts`; Playwright specs (`chart`, `watchlist`,
-  `watchlist-sync`, `account-menu`) run on `expo start --web`. The ci.yml `Mobile app` job
+  `watchlist-live-ticks`, `watchlist-sync`, `account-menu`) run on `expo start --web`. Every spec
+  that opens the app calls `routeTickers` (`tests/ticker-route.ts`), or its crypto prices come from
+  the real exchange. The ci.yml `Mobile app` job
   (typecheck, lint, tests, e2e) also typechecks the shared `app/procharts` modules. When the e2e
   step fails, the job uploads `app/mobile/test-results/` as artifact
   `mobile-e2e-test-results-attempt-<n>` (7 days): each failed test's `trace.zip` and

@@ -638,6 +638,7 @@ import type {
 } from '@/features/chart/types/drawings';
 import type {
   Candle,
+  MarketSession,
   SymbolSearchCategory,
   SymbolSearchMode,
   SymbolSearchOption,
@@ -758,9 +759,6 @@ import { LayoutSaveDialog, TemplateSaveDialog } from './header-save-dialogs';
 import { IndicatorSettingsDialog } from './indicator-settings-dialog';
 import { IndicatorLegend } from './indicator-legend';
 import { InstrumentLegend, LegendContextMenu } from './instrument-legend';
-import {
-  type MarketSession,
-} from './market-session';
 import { ReplayDialogs } from './replay-dialogs';
 import { CandleScenarioPanel } from './candle-scenario-panel';
 import { ReplayToolbar } from './replay-toolbar';

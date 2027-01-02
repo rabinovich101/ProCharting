@@ -1,47 +1,51 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { AppState, Platform } from 'react-native';
+import { startCryptoTickerStream } from '../../../../procharts/features/chart/lib/crypto-ticker-stream.ts';
 import { fetchWatchlistQuotes } from '../api/watchlist-api';
 import type { WatchlistAsset } from '../types/watchlist';
+import { createQuoteBook, type QuoteBook } from './quote-book';
 
 const REFRESH_INTERVAL_MS = 30_000;
 
-/** Own one cancellable refresh loop for the active collection and stop it in the background. */
+/**
+ * Own the active collection's quotes: one cancellable refresh loop for every row and one
+ * Binance ticker socket for the crypto rows. Both stop in the background.
+ */
 export function useWatchlistQuotes(sourceAssets: readonly WatchlistAsset[]): {
+  /** Changes with a refresh, not with a tick; a row reads its own quote with `useLiveAsset`. */
   assets: readonly WatchlistAsset[];
+  book: QuoteBook;
   refreshing: boolean;
   refresh: () => void;
 } {
-  const [snapshot, setSnapshot] = useState({ source: sourceAssets, assets: sourceAssets });
-  const assets = snapshot.source === sourceAssets ? snapshot.assets : sourceAssets;
+  const book = useMemo(() => createQuoteBook(sourceAssets), [sourceAssets]);
+  const assets = useSyncExternalStore(book.subscribe, book.getAssets, book.getAssets);
   const [refreshing, setRefreshing] = useState(false);
-  const assetsRef = useRef(assets);
   const refreshRef = useRef<() => void>(() => undefined);
   const refresh = useCallback(() => refreshRef.current(), []);
 
   useEffect(() => {
-    assetsRef.current = sourceAssets;
     let disposed = false;
     let active = AppState.currentState === 'active' || AppState.currentState === null;
     let request: AbortController | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
-
-    const publish = (nextAssets: readonly WatchlistAsset[]): void => {
-      assetsRef.current = nextAssets;
-      setSnapshot({ source: sourceAssets, assets: nextAssets });
-    };
-
-    const markStale = (): void => {
-      publish(
-        assetsRef.current.map((asset) =>
-          asset.quoteStatus === 'ready' ? { ...asset, quoteStatus: 'stale' } : asset,
-        ),
-      );
-    };
+    let stopStream: (() => void) | undefined;
 
     const stop = (): void => {
       clearTimeout(timer);
       request?.abort();
       request = undefined;
+      stopStream?.();
+      stopStream = undefined;
+    };
+
+    const startStream = (): void => {
+      if (stopStream || book.tickers.length === 0) return;
+      stopStream = startCryptoTickerStream({
+        venue: 'binance-spot',
+        tickers: book.tickers,
+        onQuote: book.pushTick,
+      });
     };
 
     const load = async (): Promise<void> => {
@@ -50,26 +54,16 @@ export function useWatchlistQuotes(sourceAssets: readonly WatchlistAsset[]): {
       const controller = new AbortController();
       request = controller;
       setRefreshing(true);
-      const requestedAssets = assetsRef.current;
       try {
         const updatedAssets = await fetchWatchlistQuotes(
-          requestedAssets,
+          book.getLatest(),
           controller.signal,
           Platform.OS === 'web' ? '' : undefined,
         );
         if (disposed || controller.signal.aborted) return;
-        const updates = new Map(updatedAssets.map((asset) => [asset.symbol, asset]));
-        publish(assetsRef.current.map((asset) => updates.get(asset.symbol) ?? asset));
+        book.applyPoll(updatedAssets);
       } catch {
-        if (disposed || controller.signal.aborted) return;
-        const requestedSymbols = new Set(requestedAssets.map((asset) => asset.symbol));
-        publish(
-          assetsRef.current.map((asset) => {
-            if (!requestedSymbols.has(asset.symbol) || asset.quoteStatus === 'unsupported')
-              return asset;
-            return { ...asset, quoteStatus: asset.price === null ? 'unavailable' : 'stale' };
-          }),
-        );
+        // Only a cancelled read throws; a failed venue answers with stale or unavailable rows.
       } finally {
         if (!disposed && request === controller) {
           request = undefined;
@@ -85,18 +79,18 @@ export function useWatchlistQuotes(sourceAssets: readonly WatchlistAsset[]): {
     refreshRef.current = (): void => {
       void load();
     };
-    // A cached collection is visibly stale until its new request succeeds.
-    markStale();
     setRefreshing(false);
     void load();
+    if (active) startStream();
     const subscription = AppState.addEventListener('change', (state) => {
       active = state === 'active';
       if (active) {
         void load();
+        startStream();
       } else {
         stop();
         setRefreshing(false);
-        markStale();
+        book.markStale();
       }
     });
 
@@ -106,7 +100,13 @@ export function useWatchlistQuotes(sourceAssets: readonly WatchlistAsset[]): {
       subscription.remove();
       refreshRef.current = (): void => undefined;
     };
-  }, [sourceAssets]);
+  }, [book]);
 
-  return { assets, refreshing, refresh };
+  return { assets, book, refreshing, refresh };
+}
+
+/** One row with its newest quote; re-renders the caller only when that row changes. */
+export function useLiveAsset(book: QuoteBook, asset: WatchlistAsset): WatchlistAsset {
+  const getAsset = (): WatchlistAsset | undefined => book.getAsset(asset.symbol);
+  return useSyncExternalStore(book.subscribe, getAsset, getAsset) ?? asset;
 }

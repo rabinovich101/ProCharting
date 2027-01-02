@@ -5452,6 +5452,14 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; appe
 .pc-native-watchlist-symbol { overflow: hidden; white-space: nowrap; }
 .pc-native-watchlist-detail-price { font-size: var(--mobile-badge-size); font-variant-numeric: tabular-nums; font-weight: 500; }
 .pc-native-watchlist-change.is-positive { color: var(--mobile-positive); }
+/* Price flash, as .pc-flash: .is-lit colours the whole number, .tail (the changed digits) keeps it. */
+.pc-native-watchlist-price.is-up .tail,
+.pc-native-watchlist-price.is-up.is-lit { color: var(--mobile-positive); }
+.pc-native-watchlist-price.is-down .tail,
+.pc-native-watchlist-price.is-down.is-lit { color: var(--mobile-negative); }
+@media (prefers-reduced-motion: reduce) {
+  .pc-native-watchlist-price.is-lit:is(.is-up, .is-down) { color: inherit; }
+}
 .pc-native-watchlist-change.is-negative { color: var(--mobile-negative); }
 .pc-native-watchlist-group { align-items: center; color: var(--mobile-muted); display: flex; font-size: var(--mobile-group-size); font-weight: 600; height: var(--mobile-group-height); }
 .pc-native-watchlist-bottom {

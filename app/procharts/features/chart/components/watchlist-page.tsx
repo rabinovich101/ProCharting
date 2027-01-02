@@ -36,7 +36,7 @@ import {
 import { fitMenuToViewport } from '@/features/chart/lib/menu-viewport-fit';
 import type { WatchlistResizableColumn } from '@/features/chart/lib/use-widgetbar-resize-controller';
 import type { WatchlistDropPosition } from '@/features/chart/lib/watchlist-symbols';
-import type { SymbolSearchOption } from '@/features/chart/types/market';
+import type { MarketSession, SymbolSearchOption } from '@/features/chart/types/market';
 import type {
   StockSessionQuote,
   WatchlistColumnSettings,
@@ -49,7 +49,7 @@ import { MetricsMenu } from '@/features/financials/components/metrics-menu';
 import type { MetricsEntry } from '@/features/financials/types';
 import { useLiveQuote } from '@/features/chart/lib/use-live-quotes';
 import type { LiveQuoteStore } from '@/features/chart/lib/live-quote-store';
-import { MARKET_SESSION_LABEL, MarketSessionGlyph, PriceFlash, type MarketSession } from './market-session';
+import { MARKET_SESSION_LABEL, MarketSessionGlyph, PriceFlash } from './market-session';
 import { WbPrice, WbValue } from './widgetbar-value';
 import { SymbolLogo } from './symbol-logo';
 import { SymbolPerformance, SymbolPerformancePending } from './symbol-performance';

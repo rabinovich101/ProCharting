@@ -34,6 +34,9 @@
     <p>Design samples only: all numeric values and timestamps in this gallery are illustrative. This prototype does not fetch market data. Light is the shipping app appearance. Dark is a future theme reference.</p>
     <label for="status-preview">Quote status</label><select id="status-preview"><option value="ready">Ready</option><option value="loading">Loading</option><option value="stale">Stale</option><option value="unavailable">Unavailable</option><option value="unsupported">Not supported</option><option value="mixed">Mixed results</option></select>
     <div id="quote-state-samples"></div>
+    <h2>Price flash</h2>
+    <p>A changed price takes the up or down colour for 500ms, then only its changed digits keep it until the next change. The change line under it always has its own colour. Reduced motion drops the 500ms step.</p>
+    <div id="price-flash-samples"></div>
     <div class="pc-native-watchlist-status-strip"><p>Fetched 14:32:18 · Prices may be delayed</p><button class="pc-native-watchlist-refresh is-hover" type="button">Hover</button><button class="pc-native-watchlist-refresh is-focus" type="button">Focus</button><button class="pc-native-watchlist-refresh is-disabled" type="button" disabled>Disabled</button></div>
     <button type="button" id="theme-toggle">Toggle theme</button>
     <div class="pc-native-watchlist-tabs">
@@ -160,6 +163,33 @@
     document.getElementById('status-preview').value = selectedStatus;
     document.getElementById('status-preview').addEventListener('change', event => { selectedStatus = event.target.value; render(); });
     document.getElementById('quote-state-samples').innerHTML = quoteStates.map(status => `<div class="pc-native-watchlist-row"><div class="pc-native-watchlist-copy">${status === 'unsupported' ? 'Not supported' : status[0].toUpperCase() + status.slice(1)}</div><div class="pc-native-watchlist-quote ${status === 'stale' ? 'is-stale' : ''}">${quoteMarkup(rows[0], status)}</div></div>`).join('');
+    const flashRow = (label, price, className = '') => `<div class="pc-native-watchlist-row"><div class="pc-native-watchlist-copy">${label}</div><div class="pc-native-watchlist-quote is-crypto"><div class="pc-native-watchlist-price ${className}">${price}</div><div class="pc-native-watchlist-change is-positive">+1,256.40 +1.17%</div></div></div>`;
+    document.getElementById('price-flash-samples').innerHTML = [
+      flashRow('First paint', '108,420.60'),
+      flashRow('Tick up', '108,42<span class="tail">3.15</span>', 'is-up is-lit'),
+      flashRow('Settled up', '108,42<span class="tail">3.15</span>', 'is-up'),
+      flashRow('Tick down', '108,4<span class="tail">19.80</span>', 'is-down is-lit'),
+      flashRow('Settled down', '108,4<span class="tail">19.80</span>', 'is-down'),
+      flashRow('Live sample', '108,420.60', 'js-live'),
+    ].join('');
+    {
+      // Demo only: the app colours a price when its quote changes, not on a timer.
+      const node = document.querySelector('.js-live');
+      let value = 108420.6;
+      setInterval(() => {
+        const next = value * (1 + (Math.random() - 0.5) * 0.0004);
+        const text = next.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        const previous = node.textContent;
+        if (text === previous) return;
+        let from = 0;
+        while (from < text.length && text[from] === previous[from]) from += 1;
+        const tail = Object.assign(document.createElement('span'), { className: 'tail', textContent: text.slice(from) });
+        node.replaceChildren(text.slice(0, from), tail);
+        node.className = `pc-native-watchlist-price js-live is-lit ${next > value ? 'is-up' : 'is-down'}`;
+        setTimeout(() => node.classList.remove('is-lit'), 500);
+        value = next;
+      }, 1600);
+    }
     document.getElementById('refresh').addEventListener('click', () => { selectedStatus = 'loading'; render(); window.setTimeout(() => { selectedStatus = 'ready'; document.getElementById('status-preview').value = selectedStatus; render(); }, 700); });
     render();
   </script>

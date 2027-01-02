@@ -97,6 +97,14 @@ socket with `page.routeWebSocket`, sending ETHUSDT prices.
 - **Live:** signed in with no mocks, BTCUSDT or ETHUSDT must change about once a second. A US stock
   moves only with its 5s poll behind a 15s server cache, and not at all while its market is closed.
 
+### Native app
+
+Run in `app/mobile`: `pnpm test` (`quote-book.test.mts`) and
+`pnpm exec playwright test watchlist-live-ticks`. Then open the app in the iOS Simulator
+(`pnpm start:expo-go`) and scroll to Crypto: BTCUSDT changes about once a second with the same two
+steps. With the app in the background, `lsof -nP -a -p <Expo Go pid> -iTCP:9443` lists no socket;
+back in front it lists one. BTCUSDT's symbol page follows the same quote, without the flash.
+
 ## Daily stock percentage
 
 Run `rtk pnpm --dir app/procharts exec playwright test tests/e2e/stock-daily-change.spec.ts --trace on`.
