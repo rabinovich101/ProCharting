@@ -1,10 +1,7 @@
 import { useEffect, useState } from 'react';
 
-import { createPriceTick, nextPriceTick } from '@/features/chart/lib/price-tick';
-
-// Which session a Yahoo-backed instrument is trading in (see app/api/stocks/_lib).
-// Continuously-traded venues never leave 'regular'.
-export type MarketSession = 'pre' | 'regular' | 'post' | 'closed';
+import { createPriceTick, nextPriceTick, PRICE_FLASH_MS } from '@/features/chart/lib/price-tick';
+import type { MarketSession } from '@/features/chart/types/market';
 
 export const MARKET_SESSION_LABEL: Record<MarketSession, string> = {
   pre: 'Pre-market',
@@ -12,9 +9,6 @@ export const MARKET_SESSION_LABEL: Record<MarketSession, string> = {
   post: 'Post-market',
   closed: 'Market closed',
 };
-
-/** How long the whole number keeps the tick's colour; TradingView's own 500ms. */
-export const PRICE_FLASH_MS = 500;
 
 // A price that shows its last move: the whole number takes the direction's colour for
 // PRICE_FLASH_MS, then only the digits that changed keep it until the next change — see

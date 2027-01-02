@@ -117,6 +117,14 @@ then `rtk pnpm --dir app/procharts run test:live-quotes`, `... run test:stock-st
 - **Closes, late polls, corrected closes, day range, expiry:** `tests/stock-tick-merger.test.mts`, with
   New York session times.
 
+### Native app
+
+Run in `app/mobile`: `pnpm test` (`quote-book.test.mts`) and
+`pnpm exec playwright test watchlist-live-ticks`. Then open the app in the iOS Simulator
+(`pnpm start:expo-go`) and scroll to Crypto: BTCUSDT changes about once a second with the same two
+steps. With the app in the background, `lsof -nP -a -p <Expo Go pid> -iTCP:9443` lists no socket;
+back in front it lists one. BTCUSDT's symbol page follows the same quote, without the flash.
+
 ## Daily stock percentage
 
 Run `rtk pnpm --dir app/procharts exec playwright test tests/e2e/stock-daily-change.spec.ts --trace on`.

@@ -40,6 +40,7 @@ const authMethods = new Map([
 config.watchFolders = [
   ...(config.watchFolders || []),
   path.resolve(__dirname, '../procharts/features/auth/lib'),
+  path.resolve(__dirname, '../procharts/features/chart/lib'),
   path.resolve(__dirname, '../procharts/features/financials'),
   path.resolve(__dirname, '../procharts/lib'),
   path.resolve(__dirname, '../procharts/types'),

@@ -1,4 +1,8 @@
-import type { TradingHours } from '@/lib/trading-hours';
+import type { TradingHours } from '../../../lib/trading-hours';
+
+// Which session a Yahoo-backed instrument is trading in (see app/api/stocks/_lib).
+// Continuously-traded venues never leave 'regular'.
+export type MarketSession = 'pre' | 'regular' | 'post' | 'closed';
 
 export interface Candle {
   time: number;

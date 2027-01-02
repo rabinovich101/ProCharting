@@ -210,7 +210,7 @@ browser asks for it, unless the app runs with `STOCK_TICKS_ENABLED=1`.
 
 `PriceFlash` (`features/chart/components/market-session.tsx`) colours a price the way TradingView's
 watchlist does: the whole number for `PRICE_FLASH_MS` (500ms), then only the digits that changed,
-until the next change. `lib/price-tick.ts` finds them. Used through `WbPrice` on the watchlist's
+until the next change. `lib/price-tick.ts` finds them, for the native app's rows too. Used through `WbPrice` on the watchlist's
 Last (table, compact, Advanced view) and the details price, and directly on the extended-hours
 price; not on the chart legend or price-scale label. The first paint is plain, so the details prices
 take a `key` per symbol. A ticked price is two text runs: measure `.price-flash`, not its first text

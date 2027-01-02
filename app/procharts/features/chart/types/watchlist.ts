@@ -1,5 +1,5 @@
-import type { MarketSession } from '../components/market-session';
 import type { SavedWatchlist, SavedWatchlistSection } from '../../../types/saved-watchlists';
+import type { MarketSession } from './market';
 
 export interface WatchlistQuote {
   last: number;

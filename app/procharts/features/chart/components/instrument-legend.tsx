@@ -7,7 +7,7 @@ import { isPaneTailStale, type FeedUnconfirmedSince } from '@/features/chart/lib
 import { formatCompact } from '@/features/chart/lib/number-format';
 import { formatPrice, getPriceDecimals } from '@/features/chart/lib/price-format';
 import { getSymbolVenue, isYahooFinanceVenue, stripExchangePrefix } from '@/features/chart/lib/symbol-venue';
-import type { Candle } from '@/features/chart/types/market';
+import type { Candle, MarketSession } from '@/features/chart/types/market';
 import type {
   ChartSettingsState,
   HeaderPanelKey,
@@ -20,7 +20,7 @@ import {
 } from '@/lib/sessionVolumeProfile';
 
 import { useIndicatorLegendCollapse } from './indicator-legend-collapse-context';
-import { MARKET_SESSION_LABEL, MarketSessionGlyph, type MarketSession } from './market-session';
+import { MARKET_SESSION_LABEL, MarketSessionGlyph } from './market-session';
 
 /** How often the legend re-reads the wall clock for the delayed chip. */
 const FRESHNESS_TICK_MS = 30_000;
