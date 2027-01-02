@@ -90,9 +90,35 @@ interface Ticker24Entry {
   // session never pays for it. The extended *price* stays out: the watchlist column
   // shows the move, and the legend and details block read the price off the SSE relay.
   extendedChangePercent?: number;
+  // When that extended print was made (to the minute, from a one-minute candle) and when Yahoo was
+  // asked for it. Without them a delayed trade on the tick stream passes for a newer one.
+  extendedTime?: number;
+  extendedAsOf?: number;
 }
 
-// Per request key: one watchlist polls several batches, and the selected symbol on its own.
+interface ExtendedPrint {
+  price: number;
+  time: number | undefined;
+  askedAt: number;
+}
+
+interface SymbolLoad {
+  asOf: number;
+  isSettled: boolean;
+  entry: Promise<Ticker24Entry>;
+  /** Asked for by the first request that wants it. Null when there is none or Yahoo failed. */
+  extendedPrint?: Promise<ExtendedPrint | null>;
+}
+
+/**
+ * Yahoo's answer, or its failure, for one symbol. Requests for different lists, a list being
+ * edited, several viewers and polls that overlap a slow answer all share it, so this process asks
+ * Yahoo about a symbol at most once every 15s and never twice at the same time.
+ */
+const symbolLoads = new Map<string, SymbolLoad>();
+const SYMBOL_LOADS_MAX_ENTRIES = 2_000;
+
+// Whole answers, per request key.
 const cache = new Map<string, { expiresAt: number; entries: Ticker24Entry[] }>();
 
 /** `ticks` tells the watchlist whether this deployment serves `/api/stocks/ticks`. */
@@ -184,26 +210,58 @@ const loadSnapshot = async (symbol: string, now: number): Promise<Ticker24Entry>
   };
 };
 
+const shareSymbolLoad = (symbol: string, now: number): SymbolLoad => {
+  const held = symbolLoads.get(symbol);
+  if (held && (!held.isSettled || now - held.asOf < CACHE_MS)) return held;
+  const load: SymbolLoad = { asOf: now, isSettled: false, entry: loadSnapshot(symbol, now) };
+  setBoundedCacheEntry(symbolLoads, symbol, load, SYMBOL_LOADS_MAX_ENTRIES);
+  const settle = () => {
+    load.isSettled = true;
+  };
+  load.entry.then(settle, settle);
+  return load;
+};
+
+const loadExtendedPrint = async (symbol: string, now: number): Promise<ExtendedPrint | null> => {
+  try {
+    const chart = await loadSessionChartShared(symbol, now);
+    const { extendedPrice, extendedTime } = deriveMarketSessionQuote(chart, now);
+    return extendedPrice === undefined
+      ? null
+      : { price: extendedPrice, time: extendedTime, askedAt: chart.askedAt };
+  } catch {
+    // Extended prints are optional and must never fail a snapshot response.
+    return null;
+  }
+};
+
+/** An answer is as old as its oldest entry. */
+const readAnswerAsOf = (entries: readonly Ticker24Entry[]) =>
+  Math.min(...entries.map(({ asOf }) => asOf));
+
 /**
  * Fills in the extended-hours move for the entries that have one. Everything here is
  * best-effort: a symbol whose intraday request fails keeps its regular snapshot and
  * simply carries no extended fields, which the watchlist renders as the `—` sentinel.
  */
-const attachExtendedQuotes = async (entries: Ticker24Entry[], now: number) => {
+const attachExtendedQuotes = async (
+  entries: Ticker24Entry[],
+  loads: ReadonlyMap<string, SymbolLoad>,
+  now: number,
+) => {
   const pending = entries.filter((entry) => entry.session === 'pre' || entry.session === 'post');
   for (let index = 0; index < pending.length; index += EXTENDED_CONCURRENCY) {
     await Promise.all(
       pending.slice(index, index + EXTENDED_CONCURRENCY).map(async (entry) => {
-        try {
-          const chart = await loadSessionChartShared(entry.symbol, now);
-          const quote = deriveMarketSessionQuote(chart, now);
-          if (quote.extendedPrice === undefined || entry.lastPrice === 0) return;
-          // Measured from this answer's Last: the shared session chart can hold another close.
-          entry.extendedChangePercent =
-            ((quote.extendedPrice - entry.lastPrice) / entry.lastPrice) * 100;
-        } catch {
-          // Extended prints are optional and must never fail a snapshot response.
-        }
+        const load = loads.get(entry.symbol);
+        if (!load || entry.lastPrice === 0) return;
+        load.extendedPrint ??= loadExtendedPrint(entry.symbol, now);
+        const print = await load.extendedPrint;
+        if (!print) return;
+        // Measured from this answer's Last: the shared session chart can hold another close.
+        entry.extendedChangePercent = ((print.price - entry.lastPrice) / entry.lastPrice) * 100;
+        entry.extendedTime = print.time;
+        entry.extendedAsOf = print.askedAt;
       }),
     );
   }
@@ -234,27 +292,28 @@ export async function GET(request: Request) {
   const redisCached = await redisJsonCache.get<Ticker24Entry[]>(`stocks:snapshots:${key}`);
   if (redisCached) {
     // Kept for the rest of its 15s, not for another 15s from here.
-    const expiresAt = (redisCached[0]?.asOf ?? 0) + CACHE_MS;
+    const expiresAt = readAnswerAsOf(redisCached) + CACHE_MS;
     setBoundedCacheEntry(cache, key, { expiresAt, entries: redisCached }, CACHE_MAX_ENTRIES);
     return answerTickers(redisCached);
   }
 
-  const results = await Promise.allSettled(symbols.map((symbol) => loadSnapshot(symbol, now)));
+  const loads = new Map(symbols.map((symbol) => [symbol, shareSymbolLoad(symbol, now)]));
+  const results = await Promise.allSettled(Array.from(loads.values(), ({ entry }) => entry));
   const entries = results
     .filter(
       (result): result is PromiseFulfilledResult<Ticker24Entry> => result.status === 'fulfilled',
     )
-    .map((result) => result.value);
+    // Copies: the extended move is this request's own.
+    .map((result) => ({ ...result.value }));
   const failures = symbols.flatMap((symbol, index) => {
     const result = results[index];
     return result?.status === 'rejected' ? [describeSnapshotFailure(symbol, result.reason)] : [];
   });
 
-  if (extended) await attachExtendedQuotes(entries, now);
+  if (extended) await attachExtendedQuotes(entries, loads, now);
 
   if (entries.length === 0) {
-    const answeredAt = cached?.entries[0]?.asOf;
-    if (cached && answeredAt !== undefined && now - answeredAt <= STALE_ANSWER_MAX_AGE_MS) {
+    if (cached && now - readAnswerAsOf(cached.entries) <= STALE_ANSWER_MAX_AGE_MS) {
       recordSnapshotFailures(failures, 200);
       return answerTickers(cached.entries);
     }
@@ -273,7 +332,11 @@ export async function GET(request: Request) {
   }
 
   recordSnapshotFailures(failures, 200);
-  setBoundedCacheEntry(cache, key, { expiresAt: now + CACHE_MS, entries }, CACHE_MAX_ENTRIES);
-  await redisJsonCache.set(`stocks:snapshots:${key}`, entries, CACHE_MS);
+  const expiresAt = readAnswerAsOf(entries) + CACHE_MS;
+  setBoundedCacheEntry(cache, key, { expiresAt, entries }, CACHE_MAX_ENTRIES);
+  const sharedForMs = expiresAt - Date.now();
+  if (sharedForMs > 0) {
+    await redisJsonCache.set(`stocks:snapshots:${key}`, entries, sharedForMs);
+  }
   return answerTickers(entries);
 }

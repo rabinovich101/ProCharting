@@ -1,7 +1,7 @@
 import { readBearerToken, verifyAccountBearerToken } from '@/lib/account-bearer-auth';
 import { apiErrorResponse } from '@/lib/api-error';
 import { distributedAdmission } from '@/lib/distributed-admission';
-import { MAX_TICK_SYMBOLS, type StockTick } from '@/lib/stock-ticks';
+import { createTradeSequence, MAX_TICK_SYMBOLS, type StockTick } from '@/lib/stock-ticks';
 import { isValidStockSymbol, normalizeStockSymbol } from '../_lib';
 import { areStockTicksEnabled } from './enabled';
 import { yahooTickHub } from './yahoo-ticks';
@@ -87,7 +87,7 @@ export async function GET(request: Request) {
   // Regular and extended trades are kept apart: both can fall in one batch around the close, and
   // the first post-market trade must not swallow the last regular one.
   const pending = new Map<string, StockTick>();
-  const newestTimes = new Map<string, number>();
+  const sequences = new Map<string, ReturnType<typeof createTradeSequence>>();
   let stop = () => {};
 
   const body = new ReadableStream<Uint8Array>({
@@ -108,9 +108,9 @@ export async function GET(request: Request) {
       };
       const unsubscribe = yahooTickHub.subscribe(account.userId, symbols, (tick) => {
         const key = `${tick.symbol} ${tick.session === 'regular' ? 'regular' : 'extended'}`;
-        // The provider can report a trade late; the newest trade is the price, not the last report.
-        if (tick.time < (newestTimes.get(key) ?? 0)) return;
-        newestTimes.set(key, tick.time);
+        const sequence = sequences.get(key) ?? createTradeSequence();
+        sequences.set(key, sequence);
+        if (!sequence.accept(tick)) return;
         pending.set(key, tick);
         flushTimer ??= setTimeout(flush, FLUSH_MS);
       });

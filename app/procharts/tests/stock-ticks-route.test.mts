@@ -418,6 +418,10 @@ test('the route sends the newest trade by its own time, per symbol and session',
   // Older than what an earlier batch sent: nothing to send.
   socket.trade('AAPL', 99, 1, TIME + 1_500);
   flush();
+  // Nor is a repeat of it, which Yahoo sends with every subscription.
+  socket.trade('AAPL', 102, 1, TIME + 2_000);
+  socket.trade('AAPL', 103, 2, TIME + 4_000);
+  flush();
   // The reader takes nothing now: one batch waits for it, and the rest collapse into the newest.
   socket.trade('AAPL', 104, 1, TIME + 6_000);
   flush();

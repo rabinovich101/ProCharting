@@ -106,7 +106,10 @@ then `rtk pnpm --dir app/procharts run test:live-quotes`, `... run test:stock-st
 `... run test:stock-snapshots`. The spec signs in on `/?symbol=STOCK:AAPL`, answers
 `/api/stocks/snapshots` itself (`ticks: true`) and plays `/api/stocks/ticks` with a fake response body.
 
-- **Off:** with `ticks: false` the rows follow the poll and no stream is requested.
+- **Off:** with `ticks: false` the rows follow the poll and no stream is requested. A provider that
+  answers yesterday's figures for over two minutes (virtual clock) must not change Last or Chg%.
+- **Waiting for a poll:** use the fixture's `nextAnswer()`, which waits for an answer made after the
+  call. An answer already on its way carries the old figures, and the next one is 5 s off.
 - **Regular trade:** AAPL `337.33` → `337.35` colours the changed digit; Chg and Chg% follow from the
   snapshot's `previousClose`. AAPL is charted too, and its older bar must not win. A trade reported
   late changes nothing.
@@ -114,8 +117,10 @@ then `rtk pnpm --dir app/procharts run test:live-quotes`, `... run test:stock-st
   snapshot says `post` changes nothing.
 - **Poll:** an older poll answer does not pull a tick back; a row without ticks follows the poll.
 - **Long list:** the 51st stock has a polled quote and ticks.
-- **Closes, late polls, corrected closes, day range, expiry:** `tests/stock-tick-merger.test.mts`, with
-  New York session times.
+- **Closes, late and lagging polls, corrected closes, delayed and repeated trades, day range, expiry:**
+  `tests/stock-tick-merger.test.mts`, with New York session times.
+- **Load on Yahoo:** `tests/stock-snapshot-load.test.mts` runs the real poll schedule and route on a
+  virtual clock: list lengths, slow and failing answers, repeated list edits.
 
 ### Native app
 

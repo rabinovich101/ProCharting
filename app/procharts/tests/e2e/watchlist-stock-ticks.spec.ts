@@ -14,6 +14,12 @@ interface Ticker {
   lastPrice: number;
   session: 'regular' | 'post';
   extendedChangePercent?: number;
+  // Stated where the day matters; otherwise the fixture fills them in.
+  quoteTime?: number;
+  asOf?: number;
+  previousClose?: number;
+  priceChange?: number;
+  priceChangePercent?: number;
 }
 
 interface TickRelay {
@@ -28,6 +34,7 @@ const openWatchlist = async (page: Page, { stocks = STOCKS, hasTicks = true } = 
     AAPL: { lastPrice: 337.33, session: 'regular' },
     MSFT: { lastPrice: 500, session: 'post', extendedChangePercent: 0.1 },
   };
+  let revision = 0;
   await page.addInitScript((symbols) => {
     const relay: TickRelay = { requests: [], send: () => {} };
     Object.assign(window, { tickRelay: relay });
@@ -76,6 +83,7 @@ const openWatchlist = async (page: Page, { stocks = STOCKS, hasTicks = true } = 
         .slice(0, 50);
       return route.fulfill({
         json: {
+          revision,
           ticks: hasTicks,
           tickers: symbols.map((symbol) => {
             const { lastPrice, ...rest } = quotes[symbol] ?? { lastPrice: 100, session: 'regular' };
@@ -116,6 +124,13 @@ const openWatchlist = async (page: Page, { stocks = STOCKS, hasTicks = true } = 
   await signInAsTestUser(page);
   await page.goto('/?symbol=STOCK:AAPL');
   await expect(page.locator(`${AAPL} .wb-col-last`)).toHaveText('337.33');
+  // AAPL's price can come from its chart; this row proves the list's first poll is in.
+  const secondRow = stocks.includes('STOCK:MSFT') ? MSFT : null;
+  if (secondRow) {
+    await expect(page.locator(`${secondRow} .wb-col-last`)).toHaveText(
+      quotes.MSFT!.lastPrice.toFixed(2),
+    );
+  }
 
   const readRequests = () =>
     page.evaluate(() => (window as unknown as { tickRelay: TickRelay }).tickRelay.requests);
@@ -124,6 +139,23 @@ const openWatchlist = async (page: Page, { stocks = STOCKS, hasTicks = true } = 
   return {
     quotes,
     readRequests,
+    /**
+     * Waits for a list answer made after this call, not one already on its way: the poll comes
+     * every 5s, which is as long as an assertion waits.
+     */
+    nextAnswer: () => {
+      revision += 1;
+      const expected = revision;
+      return page.waitForResponse(
+        async (response) => {
+          const url = new URL(response.url());
+          if (url.pathname !== '/api/stocks/snapshots') return false;
+          if (!url.searchParams.get('symbols')!.includes(',')) return false;
+          return ((await response.json()) as { revision: number }).revision === expected;
+        },
+        { timeout: 15_000 },
+      );
+    },
     send: (symbol: string, price: number, session: 'pre' | 'regular' | 'post', ageMs = 0) =>
       page.evaluate(
         ({ ageMs: age, ...tick }) =>
@@ -134,8 +166,6 @@ const openWatchlist = async (page: Page, { stocks = STOCKS, hasTicks = true } = 
       ),
   };
 };
-
-const nextSnapshot = (page: Page) => page.waitForResponse('**/api/stocks/snapshots?**MSFT**');
 
 test('a stock trade moves Last, its change and the coloured digits, on the charted row too', async ({
   page,
@@ -163,7 +193,7 @@ test('a stock trade moves Last, its change and the coloured digits, on the chart
 });
 
 test('a post-market trade moves the extended change and leaves Last alone', async ({ page }) => {
-  const { send } = await openWatchlist(page);
+  const { nextAnswer, send } = await openWatchlist(page);
   await page.click('.wb-watchlist-settings-anchor button[aria-label="Settings"]');
   await page.getByRole('checkbox', { name: 'Ext. hours change %' }).click();
   await page.locator('.wb-menu-scrim').click();
@@ -175,32 +205,76 @@ test('a post-market trade moves the extended change and leaves Last alone', asyn
   await expect(page.locator(`${MSFT} .wb-col-chgpct`)).toHaveText('2.04%');
 
   await send('MSFT', 510, 'regular');
-  await nextSnapshot(page);
+  await nextAnswer();
   await expect(page.locator(`${MSFT} .wb-col-last`)).toHaveText('500.00');
 });
 
 test('an older poll answer does not pull a tick back, and the poll moves a silent stream', async ({
   page,
 }) => {
-  const { quotes, send } = await openWatchlist(page);
+  const { nextAnswer, quotes, send } = await openWatchlist(page);
   await send('AAPL', 338, 'regular');
   const last = page.locator(`${AAPL} .wb-col-last`);
   await expect(last).toHaveText('338.00');
-  await nextSnapshot(page);
+  await nextAnswer();
   await page.waitForTimeout(300);
   await expect(last).toHaveText('338.00');
 
   quotes.MSFT!.lastPrice = 501;
-  await nextSnapshot(page);
+  await nextAnswer();
   await expect(page.locator(`${MSFT} .wb-col-last`)).toHaveText('501.00');
 });
 
 test('without the feed the rows follow the poll and no stream is asked for', async ({ page }) => {
-  const { quotes, readRequests } = await openWatchlist(page, { hasTicks: false });
+  const { nextAnswer, quotes, readRequests } = await openWatchlist(page, { hasTicks: false });
   quotes.MSFT!.lastPrice = 502;
-  await nextSnapshot(page);
+  await nextAnswer();
   await expect(page.locator(`${MSFT} .wb-col-last`)).toHaveText('502.00');
-  await nextSnapshot(page);
+  expect(await readRequests()).toEqual([]);
+});
+
+test("without the feed a lagging provider does not bring back yesterday's figures", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  // Virtual time: the provider lags for longer than a held snapshot lasts (2 min).
+  await page.clock.install();
+  const { nextAnswer, quotes, readRequests } = await openWatchlist(page, { hasTicks: false });
+  const tradedAt = Date.now();
+  const last = page.locator(`${MSFT} .wb-col-last`);
+  const changePercent = page.locator(`${MSFT} .wb-col-chgpct`);
+  const answerWith = async (ticker: Ticker) => {
+    quotes.MSFT = ticker;
+    const answered = nextAnswer();
+    // Jumps: running every frame of two minutes would outlast the test.
+    await page.clock.fastForward(5_100);
+    await answered;
+  };
+  await answerWith({
+    lastPrice: 102,
+    previousClose: 100,
+    priceChange: 2,
+    priceChangePercent: 2,
+    quoteTime: tradedAt,
+    asOf: tradedAt + 4_000,
+    session: 'regular',
+  });
+  await expect(last).toHaveText('102.00');
+  await expect(changePercent).toHaveText('2.00%');
+
+  for (let elapsed = 5_000; elapsed <= 150_000; elapsed += 5_000) {
+    await answerWith({
+      lastPrice: 100,
+      previousClose: 95,
+      priceChange: 5,
+      priceChangePercent: 5.26,
+      quoteTime: tradedAt - 17.5 * 3_600_000,
+      asOf: tradedAt + 4_000 + elapsed,
+      session: 'regular',
+    });
+    expect(await last.textContent()).toBe('102.00');
+  }
+  await expect(changePercent).toHaveText('2.00%');
   expect(await readRequests()).toEqual([]);
 });
 

@@ -1,4 +1,4 @@
-import type { StockTick } from '../../../lib/stock-ticks.ts';
+import { createTradeSequence, type StockTick } from '../../../lib/stock-ticks.ts';
 import type { WatchlistQuote } from '../types/watchlist';
 import type { LiveQuoteStore } from './live-quote-store';
 
@@ -9,19 +9,23 @@ import type { LiveQuoteStore } from './live-quote-store';
  */
 export const STOCK_TICK_HOLD_MS = 80_000;
 /**
- * A longer gap than this between two regular trades may be a session break, after which the
- * previous close is another one. The price then waits for the poll that brings the new close.
+ * A regular trade later than this after the snapshot's last one may belong to the next session,
+ * which has another previous close. It then waits for the poll that brings the new close.
  */
 export const STOCK_TICK_MAX_GAP_MS = 30 * 60_000;
 /**
- * Polled figures no new answer has confirmed for this long are given up: the previous close under
- * the trades, and the extended price, which a plain poll does not renew.
+ * How long a figure lasts without a new answer that confirms it: the snapshot as the base for
+ * trades, a suspect trade time, and the extended price.
  */
 export const STOCK_SNAPSHOT_MAX_AGE_MS = 120_000;
-/** How often expired trades are looked for while any row is live. */
+/** How often expired figures are looked for while there are any. */
 export const STOCK_TICK_SWEEP_MS = 5_000;
-/** A poll dated further ahead than this of its own answer is misdated. */
+/** A quote dated further ahead than this of its own answer is misdated. */
 const MAX_QUOTE_LEAD_MS = 60_000;
+const DAY_MS = 24 * 60 * 60_000;
+const MINUTE_MS = 60_000;
+/** Yahoo's chart can trail its own socket by some seconds. */
+const EXTENDED_CHART_LAG_MS = 10_000;
 
 /** One polled row of `/api/stocks/snapshots`: the figures a tick does not carry. */
 export interface StockSnapshot {
@@ -30,6 +34,8 @@ export interface StockSnapshot {
   previousClose: number;
   /** Epoch ms of the last regular trade, or null when the provider did not date it. */
   quoteTime: number | null;
+  /** IANA name; tells trades of one day from those of another. */
+  exchangeTimeZone: string | null;
   /**
    * Epoch ms the server asked the provider. Orders answers that overlap or come from a cache. Null
    * from an older server: the browser's clock cannot stand in for it, so such answers count in the
@@ -38,6 +44,10 @@ export interface StockSnapshot {
   asOf: number | null;
   /** Whether the poll asked for the extended-hours change; without it a missing one says nothing. */
   hasExtended: boolean;
+  /** Epoch ms of the extended print: of its minute when it comes from a one-minute candle. */
+  extendedTime: number | null;
+  /** When the server asked for the extended print; it has a cache of its own. */
+  extendedAsOf: number | null;
 }
 
 interface Trade {
@@ -46,33 +56,49 @@ interface Trade {
   receivedAt: number;
 }
 
+interface PolledExtended {
+  price: number;
+  /** The provider's own figure, valid against `last`. */
+  percent: number;
+  last: number;
+}
+
 interface SymbolState {
   /** The regular session's figures, from the poll with the newest regular trade. */
   regular: StockSnapshot;
-  /** When a new poll last confirmed `regular`. */
-  vouchedAt: number;
-  /** The session and extended price, from the newest poll whatever its regular trade. */
+  /** When a new answer last agreed that `regular` holds the newest regular trade. */
+  confirmedAt: number;
+  /** The newest answer of any content, and when it came. */
+  answeredAsOf: StockSnapshot['asOf'];
+  answeredAt: number;
+  /** The session, from the newest answer whatever its regular trade. */
   session: WatchlistQuote['session'];
   sessionAsOf: StockSnapshot['asOf'];
-  /** `percent` is the provider's own, valid against `last`. */
-  polledExtended: { price: number; percent: number; last: number } | null;
+  polledExtended: PolledExtended | null;
   /**
    * Dates `polledExtended` apart from the session: the selected symbol's poll does not ask for
    * the extended change, and must not outdate the list's answer that has it.
    */
   extendedAsOf: StockSnapshot['asOf'];
-  extendedVouchedAt: number;
+  extendedConfirmedAt: number;
+  /** The minute of the newest polled print; a print of an earlier one is a lagging provider's. */
+  newestExtendedMinute: number;
+  /** An extended trade up to this time is already in a polled price, or older than one. */
+  extendedCoveredUntil: number;
   /**
    * Regular trades `regular` does not contain yet, oldest first: the newest one, and the earlier
    * ones that were higher or lower than every trade after them.
    */
   trades: Trade[];
   extendedTrade: (Trade & { session: StockTick['session'] }) | null;
+  regularSequence: ReturnType<typeof createTradeSequence>;
+  extendedSequence: ReturnType<typeof createTradeSequence>;
   newestRegularTime: number;
-  newestExtendedTime: number;
   /** The row shows a streamed quote until then. */
   liveUntil: number;
 }
+
+type QuotesListener = (quotes: ReadonlyMap<string, WatchlistQuote>) => void;
 
 export interface StockTickMerger {
   /**
@@ -81,8 +107,12 @@ export interface StockTickMerger {
    */
   applySnapshots: (snapshots: readonly StockSnapshot[]) => Map<string, WatchlistQuote>;
   applyTick: (tick: StockTick) => void;
-  /** Forgets every symbol that is not in `symbols`. */
+  /** Hears the polled quotes that change because a figure in them ran out, without any answer. */
+  onExpired: (listener: QuotesListener) => () => void;
+  /** Forgets every symbol that is not in `symbols`: nobody polls it any more. */
   retain: (symbols: Iterable<string>) => void;
+  /** Ends the streamed quote of every symbol that is not in `symbols`: nobody streams it any more. */
+  retainLive: (symbols: Iterable<string>) => void;
 }
 
 const isExtendedSession = (session: WatchlistQuote['session']) =>
@@ -91,20 +121,70 @@ const isExtendedSession = (session: WatchlistQuote['session']) =>
 const isLater = (asOf: StockSnapshot['asOf'], held: StockSnapshot['asOf']) =>
   asOf === null || held === null || asOf > held;
 
+const dayFormats = new Map<string, Intl.DateTimeFormat>();
+/** The calendar day at the exchange. An unknown zone counts as UTC. */
+const readExchangeDay = (time: number, timeZone: string | null): string => {
+  const zone = timeZone ?? 'UTC';
+  let format = dayFormats.get(zone);
+  if (!format) {
+    try {
+      format = new Intl.DateTimeFormat('en-CA', { timeZone: zone });
+    } catch {
+      format = new Intl.DateTimeFormat('en-CA', { timeZone: 'UTC' });
+    }
+    dayFormats.set(zone, format);
+  }
+  return format.format(time);
+};
+
+/**
+ * Whether an answer without a newer trade may replace one that nothing has confirmed for
+ * STOCK_SNAPSHOT_MAX_AGE_MS. That is how a wrong trade time is got rid of. A provider that lags
+ * behind looks the same, and its last session must not supply today's previous close: a doubtful
+ * answer is refused, and the held one stays until the next trade.
+ */
+const canReplaceUnconfirmed = (
+  { regular: held, newestRegularTime }: SymbolState,
+  snapshot: StockSnapshot,
+  answeredAt: number,
+): boolean => {
+  if (held.quoteTime === null) return true;
+  const heldDay = readExchangeDay(held.quoteTime, held.exchangeTimeZone);
+  const isSamePreviousClose = snapshot.previousClose === held.previousClose;
+  if (snapshot.quoteTime === null) {
+    return isSamePreviousClose || readExchangeDay(answeredAt, held.exchangeTimeZone) !== heldDay;
+  }
+  return (
+    isSamePreviousClose &&
+    readExchangeDay(snapshot.quoteTime, held.exchangeTimeZone) === heldDay &&
+    // A streamed trade at that time or later proves the held time right.
+    newestRegularTime < held.quoteTime
+  );
+};
+
 const isSnapshotContaining = ({ regular, session }: SymbolState, trade: Trade) =>
   regular.quoteTime !== null &&
   // Yahoo dates a quote to the second. After the close its official price replaces every trade of
   // that second; during the session a trade later in the second is still the newer price.
   trade.time <= regular.quoteTime + (session === 'regular' ? 0 : 999);
 
+/** The newest trade time a polled extended price is sure to contain. */
+const readCoveredUntil = ({ extendedTime, extendedAsOf }: StockSnapshot): number => {
+  if (extendedTime === null) return Number.NEGATIVE_INFINITY;
+  // A one-minute candle is dated to its start and holds the last price of its minute; any other
+  // time is a print's own, to the second.
+  const lastMoment = extendedTime + (extendedTime % MINUTE_MS === 0 ? MINUTE_MS - 1 : 999);
+  if (extendedAsOf === null) return extendedTime;
+  const asAnswered = Math.min(lastMoment, extendedAsOf - EXTENDED_CHART_LAG_MS);
+  return Math.min(extendedAsOf, Math.max(extendedTime, asAnswered));
+};
+
 const readExtendedPercent = (state: SymbolState, last: number): number | undefined => {
   const { extendedTrade, polledExtended, session } = state;
   if (!isExtendedSession(session) || last === 0) return undefined;
-  const price = extendedTrade?.session === session ? extendedTrade.price : polledExtended?.price;
+  const price = extendedTrade?.price ?? polledExtended?.price;
   if (price === undefined) return undefined;
-  if (extendedTrade?.session !== session && polledExtended?.last === last) {
-    return polledExtended.percent;
-  }
+  if (!extendedTrade && polledExtended?.last === last) return polledExtended.percent;
   return ((price - last) / last) * 100;
 };
 
@@ -171,9 +251,16 @@ export const createStockTickMerger = (
   now: () => number = Date.now,
 ): StockTickMerger => {
   const states = new Map<string, SymbolState>();
+  const expiredListeners = new Set<QuotesListener>();
   let sweepTimer: ReturnType<typeof setTimeout> | undefined;
 
-  const isVouched = (state: SymbolState) => now() - state.vouchedAt <= STOCK_SNAPSHOT_MAX_AGE_MS;
+  const isAnswered = (state: SymbolState) => now() - state.answeredAt <= STOCK_SNAPSHOT_MAX_AGE_MS;
+
+  const endLive = (state: SymbolState) => {
+    state.liveUntil = 0;
+    state.trades = [];
+    state.extendedTrade = null;
+  };
 
   const expireTrades = (state: SymbolState) => {
     const oldest = now() - STOCK_TICK_HOLD_MS;
@@ -182,33 +269,55 @@ export const createStockTickMerger = (
     if (state.extendedTrade && state.extendedTrade.receivedAt < oldest) state.extendedTrade = null;
   };
 
+  /** Returns whether the polled extended price ran out just now. */
+  const expirePolledExtended = (state: SymbolState): boolean => {
+    if (
+      state.polledExtended === null ||
+      now() - state.extendedConfirmedAt <= STOCK_SNAPSHOT_MAX_AGE_MS
+    ) {
+      return false;
+    }
+    state.polledExtended = null;
+    return true;
+  };
+
   /** Shows the state as a streamed quote, or hands the row back to the poll when it is over. */
   const publish = (symbol: string, state: SymbolState) => {
     expireTrades(state);
     if (state.liveUntil === 0) return;
-    if (now() > state.liveUntil || !isVouched(state)) {
-      state.liveUntil = 0;
-      state.trades = [];
-      state.extendedTrade = null;
+    if (now() > state.liveUntil || !isAnswered(state)) {
+      endLive(state);
       store.drop([symbol]);
       return;
     }
     store.push(symbol, readLiveQuote(state));
   };
 
-  // Runs on its own clock: a row must not stay live because no poll or trade comes any more.
+  // Runs on its own clock: a figure must not stay because no poll or trade comes any more.
   const sweep = () => {
     sweepTimer = undefined;
-    let isLive = false;
+    const expired = new Map<string, WatchlistQuote>();
+    let isNeeded = false;
     for (const [symbol, state] of states) {
-      if (state.liveUntil === 0) continue;
-      const { trades, extendedTrade } = state;
-      expireTrades(state);
-      const hasExpired = trades !== state.trades || extendedTrade !== state.extendedTrade;
-      if (hasExpired || now() > state.liveUntil || !isVouched(state)) publish(symbol, state);
-      isLive ||= state.liveUntil > 0;
+      const hasExtendedExpired = expirePolledExtended(state);
+      if (hasExtendedExpired) expired.set(symbol, readPolledQuote(state));
+      if (state.liveUntil > 0) {
+        const { trades, extendedTrade } = state;
+        expireTrades(state);
+        const hasTradeExpired = trades !== state.trades || extendedTrade !== state.extendedTrade;
+        if (
+          hasExtendedExpired ||
+          hasTradeExpired ||
+          now() > state.liveUntil ||
+          !isAnswered(state)
+        ) {
+          publish(symbol, state);
+        }
+      }
+      isNeeded ||= state.liveUntil > 0 || state.polledExtended !== null;
     }
-    if (isLive) scheduleSweep();
+    if (isNeeded) scheduleSweep();
+    if (expired.size > 0) for (const listener of expiredListeners) listener(expired);
   };
   const scheduleSweep = () => {
     sweepTimer ??= setTimeout(sweep, STOCK_TICK_SWEEP_MS);
@@ -216,65 +325,97 @@ export const createStockTickMerger = (
 
   const createState = (snapshot: StockSnapshot): SymbolState => ({
     regular: snapshot,
-    vouchedAt: now(),
+    confirmedAt: now(),
+    answeredAsOf: snapshot.asOf,
+    answeredAt: now(),
     session: snapshot.quote.session,
     sessionAsOf: Number.NEGATIVE_INFINITY,
     polledExtended: null,
     extendedAsOf: Number.NEGATIVE_INFINITY,
-    extendedVouchedAt: 0,
+    extendedConfirmedAt: 0,
+    newestExtendedMinute: Number.NEGATIVE_INFINITY,
+    extendedCoveredUntil: Number.NEGATIVE_INFINITY,
     trades: [],
     extendedTrade: null,
+    regularSequence: createTradeSequence(),
+    extendedSequence: createTradeSequence(),
     newestRegularTime: 0,
-    newestExtendedTime: 0,
     liveUntil: 0,
   });
 
-  const applyRegularFigures = (state: SymbolState, snapshot: StockSnapshot) => {
+  const canReplaceRegular = (state: SymbolState, snapshot: StockSnapshot): boolean => {
     const held = state.regular;
-    const isNewAnswer = isLater(snapshot.asOf, held.asOf);
-    if (isVouched(state)) {
-      // Two caches and a lagging provider can answer with yesterday's close after today's open.
-      if (held.quoteTime !== null && (snapshot.quoteTime ?? 0) < held.quoteTime) return;
-      // Without two dates to compare, only the time of the answer orders them.
-      const isSameTrade = held.quoteTime === null || snapshot.quoteTime === held.quoteTime;
-      if (isSameTrade && !isNewAnswer) return;
-    } else if (!isNewAnswer) {
-      return;
-    }
-    state.regular = snapshot;
-    // A cache repeating one old answer confirms nothing.
-    if (isNewAnswer) state.vouchedAt = now();
+    const { asOf, quoteTime } = snapshot;
+    const isNewAnswer = isLater(asOf, held.asOf);
+    // Without two dates to compare, only the time of the answer orders them.
+    if (held.quoteTime === null || quoteTime === held.quoteTime) return isNewAnswer;
+    if (quoteTime !== null && quoteTime > held.quoteTime) return true;
+    if (!isNewAnswer) return false;
+    // The held trade is still to come: its time is wrong, whatever the rest says.
+    if (asOf !== null && held.quoteTime > asOf + MAX_QUOTE_LEAD_MS) return true;
+    return (
+      now() - state.confirmedAt > STOCK_SNAPSHOT_MAX_AGE_MS &&
+      canReplaceUnconfirmed(state, snapshot, asOf ?? now())
+    );
   };
 
-  const applySession = (state: SymbolState, { asOf, hasExtended, quote }: StockSnapshot) => {
-    const { last, session, extendedChangePercent: percent } = quote;
-    if (isLater(asOf, state.sessionAsOf) || asOf === state.sessionAsOf) {
-      state.sessionAsOf = asOf;
-      if (session !== state.session) {
-        state.session = session;
-        state.extendedTrade = null;
-        state.polledExtended = null;
-      }
+  const applyRegularFigures = (state: SymbolState, snapshot: StockSnapshot) => {
+    // A cache repeating one old answer confirms nothing.
+    if (isLater(snapshot.asOf, state.answeredAsOf)) {
+      state.answeredAsOf = snapshot.asOf;
+      state.answeredAt = now();
     }
-    const isNewExtended = isLater(asOf, state.extendedAsOf);
-    if (hasExtended && session === state.session && (isNewExtended || asOf === state.extendedAsOf)) {
-      if (isNewExtended) state.extendedVouchedAt = now();
-      state.extendedAsOf = asOf;
-      state.polledExtended =
-        percent === undefined ? null : { price: last * (1 + percent / 100), percent, last };
-    }
-    if (now() - state.extendedVouchedAt > STOCK_SNAPSHOT_MAX_AGE_MS) state.polledExtended = null;
+    if (!canReplaceRegular(state, snapshot)) return;
+    if (isLater(snapshot.asOf, state.regular.asOf)) state.confirmedAt = now();
+    state.regular = snapshot;
   };
+
+  const applySession = (state: SymbolState, { asOf, quote }: StockSnapshot) => {
+    if (!isLater(asOf, state.sessionAsOf) && asOf !== state.sessionAsOf) return;
+    state.sessionAsOf = asOf;
+    if (quote.session === state.session) return;
+    state.session = quote.session;
+    state.extendedTrade = null;
+    state.polledExtended = null;
+  };
+
+  const applyExtended = (state: SymbolState, snapshot: StockSnapshot) => {
+    const { hasExtended, extendedTime, extendedAsOf } = snapshot;
+    const { last, session, extendedChangePercent: percent } = snapshot.quote;
+    if (!hasExtended || session !== state.session) return;
+    const isNewAnswer = isLater(extendedAsOf, state.extendedAsOf);
+    if (!isNewAnswer && extendedAsOf !== state.extendedAsOf) return;
+    if (percent !== undefined && extendedTime !== null) {
+      // Minutes, because the provider re-dates the print of a minute to its start when it ends.
+      const minute = Math.floor(Math.min(extendedTime, extendedAsOf ?? extendedTime) / MINUTE_MS);
+      // The held print stays instead, and runs out if nothing confirms it.
+      if (minute < state.newestExtendedMinute) return;
+      state.newestExtendedMinute = minute;
+      state.extendedCoveredUntil = Math.max(
+        state.extendedCoveredUntil,
+        readCoveredUntil(snapshot),
+      );
+    }
+    if (isNewAnswer) state.extendedConfirmedAt = now();
+    state.extendedAsOf = extendedAsOf;
+    state.polledExtended =
+      percent === undefined ? null : { price: last * (1 + percent / 100), percent, last };
+  };
+
+  /** Whether an extended trade is newer than every polled figure that could contain it. */
+  const isExtendedNews = (state: SymbolState, time: number) =>
+    time > state.extendedCoveredUntil &&
+    // A trade this much older than the newest answer is a late report, not the current price.
+    time > (state.answeredAsOf ?? Number.NEGATIVE_INFINITY) - STOCK_TICK_HOLD_MS;
 
   return {
     applySnapshots: (polled) => {
       const quotes = new Map<string, WatchlistQuote>();
       for (const received of polled) {
         const { symbol, quoteTime, asOf, previousClose } = received;
-        const isDated =
-          quoteTime !== null &&
-          (asOf === null || quoteTime <= asOf + MAX_QUOTE_LEAD_MS) &&
-          previousClose > 0;
+        // An older server does not say when it asked, and the browser's clock can be hours off.
+        const latestTime = asOf === null ? now() + DAY_MS : asOf + MAX_QUOTE_LEAD_MS;
+        const isDated = quoteTime !== null && quoteTime <= latestTime && previousClose > 0;
         const snapshot = isDated ? received : { ...received, quoteTime: null };
         let state = states.get(symbol);
         if (state) {
@@ -284,39 +425,58 @@ export const createStockTickMerger = (
           states.set(symbol, state);
         }
         applySession(state, snapshot);
+        applyExtended(state, snapshot);
+        expirePolledExtended(state);
+        const { extendedTrade } = state;
+        if (extendedTrade && !isExtendedNews(state, extendedTrade.time)) state.extendedTrade = null;
         state.trades = state.trades.filter((trade) => !isSnapshotContaining(state, trade));
         quotes.set(symbol, readPolledQuote(state));
         publish(symbol, state);
+        if (state.polledExtended !== null) scheduleSweep();
       }
       return quotes;
     },
     applyTick: ({ symbol, price, time, session }) => {
       const state = states.get(symbol);
       if (!state || state.regular.quoteTime === null || state.session !== session) return;
-      if (!isVouched(state)) return;
+      if (!isAnswered(state)) return;
 
       const trade = { price, time, receivedAt: now() };
       if (session === 'regular') {
-        const lastTradeTime = Math.max(state.newestRegularTime, state.regular.quoteTime);
-        if (time < lastTradeTime || time - lastTradeTime > STOCK_TICK_MAX_GAP_MS) return;
+        const sinceSnapshot = time - state.regular.quoteTime;
+        if (sinceSnapshot < 0 || sinceSnapshot > STOCK_TICK_MAX_GAP_MS) return;
+        if (!state.regularSequence.accept(trade)) return;
         state.newestRegularTime = time;
         state.trades = keepRangeTrades([...state.trades, trade]);
       } else {
         // The gap leaves room for a close that is dated minutes after the first post-market trades.
-        if (time < state.newestExtendedTime) return;
         if (time < state.regular.quoteTime - STOCK_TICK_MAX_GAP_MS) return;
-        state.newestExtendedTime = time;
+        if (!isExtendedNews(state, time) || !state.extendedSequence.accept(trade)) return;
         state.extendedTrade = { ...trade, session };
       }
       state.liveUntil = trade.receivedAt + STOCK_TICK_HOLD_MS;
       publish(symbol, state);
       scheduleSweep();
     },
+    onExpired: (listener) => {
+      expiredListeners.add(listener);
+      return () => expiredListeners.delete(listener);
+    },
     retain: (symbols) => {
       const kept = new Set(symbols);
       const forgotten = Array.from(states.keys()).filter((symbol) => !kept.has(symbol));
       for (const symbol of forgotten) states.delete(symbol);
       store.drop(forgotten);
+    },
+    retainLive: (symbols) => {
+      const kept = new Set(symbols);
+      const ended: string[] = [];
+      for (const [symbol, state] of states) {
+        if (kept.has(symbol) || state.liveUntil === 0) continue;
+        endLive(state);
+        ended.push(symbol);
+      }
+      store.drop(ended);
     },
   };
 };

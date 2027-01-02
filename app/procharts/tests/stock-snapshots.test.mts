@@ -303,7 +303,7 @@ test('all six production symbols use the official previous close when the prior 
       instrumentType: sample.symbol === 'SPY' ? 'ETF' : 'EQUITY',
     });
   }
-  const tickers = await snapshots(`symbols=${samples.map(({ symbol }) => symbol).join(',')}`);
+  const tickers = await freshSnapshots(`symbols=${samples.map(({ symbol }) => symbol).join(',')}`);
   assert.equal(tickers.length, samples.length);
   for (const sample of samples) {
     const ticker = tickers.find((entry) => entry.symbol === sample.symbol)!;
@@ -990,13 +990,13 @@ const requestedSymbols = () =>
 
 test('a dot class share is quoted from the spelling Yahoo answers, under its own key', async () => {
   unknownToYahoo.add('BRK.B');
-  const [ticker] = await snapshots('symbols=BRK.B');
+  const [ticker] = await freshSnapshots('symbols=BRK.B');
   assert.equal(ticker!.symbol, 'BRK.B');
   assert.equal(ticker!.lastPrice, 309.38);
   assert.deepEqual(requestedSymbols().sort(), ['BRK-B', 'BRK-B', 'BRK.B', 'BRK.B']);
 
   // The resolved spelling is remembered, so the next poll asks Yahoo once per interval.
-  const tickers = await snapshots('symbols=BRK.B,AAPL');
+  const tickers = await freshSnapshots('symbols=BRK.B,AAPL');
   assert.deepEqual(
     tickers.map((entry) => entry.symbol),
     ['BRK.B', 'AAPL'],
@@ -1103,6 +1103,64 @@ test('an answer from the shared cache is kept for the rest of its 15s, not for a
   context.mock.timers.tick(5_000);
   const [second] = await snapshots('symbols=SHARED');
   assert.ok((second!.asOf as number) > (first!.asOf as number));
+});
+
+test('an extended answer dates its print and the request behind it', async () => {
+  preMarketSymbols.add('DATED');
+  const [ticker] = await snapshots('symbols=DATED&extended=1');
+  // The fixture's last print is 30s old.
+  assert.equal(ticker!.extendedTime, now - 30_000);
+  assert.equal(typeof ticker!.extendedAsOf, 'number');
+  const [plain] = await snapshots('symbols=DATED');
+  assert.equal(plain!.extendedTime, undefined);
+});
+
+test('lists that share a symbol, and the selected symbol, share one Yahoo load of it', async (context) => {
+  context.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  preMarketSymbols.add('SHAREA');
+  await snapshots('symbols=SHAREA,SHAREB&extended=1');
+  assert.equal(requestedUrls.length, 5);
+  for (const query of ['symbols=SHAREB,SHAREA&extended=1', 'symbols=SHAREB', 'symbols=SHAREA']) {
+    context.mock.timers.tick(4_000);
+    await snapshots(query);
+    assert.equal(requestedUrls.length, 0, query);
+  }
+  await snapshots('symbols=SHAREB,SHAREC');
+  assert.deepEqual(
+    requestedSymbols().filter((symbol) => symbol !== 'SHAREC'),
+    [],
+    'an edited list asks for its new symbol only',
+  );
+
+  // The shared answer keeps its age: 12s old here, it is asked for again 3s later.
+  const [shared] = await snapshots('symbols=SHAREB,SHARED2');
+  assert.equal(Date.now() - (shared!.asOf as number), 12_000);
+  context.mock.timers.tick(3_000);
+  const [renewed] = await snapshots('symbols=SHAREB,SHARED2');
+  assert.equal(renewed!.asOf, Date.now());
+});
+
+test('a failing symbol is asked for once per 15s, and so is a failing extended lookup', async (context) => {
+  context.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  failedRequests.add('BROKEN:60m');
+  requestedUrls.length = 0;
+  const statuses = [];
+  for (let request = 0; request < 3; request += 1) {
+    statuses.push((await snapshotResponse('BROKEN')).status);
+  }
+  assert.deepEqual(statuses, [502, 502, 502]);
+  assert.equal(requestedSymbols().length, 2);
+  failedRequests.delete('BROKEN:60m');
+  context.mock.timers.tick(15_000);
+  assert.equal((await snapshotResponse('BROKEN')).status, 200);
+
+  preMarketSymbols.add('NOPRINT');
+  failedRequests.add('NOPRINT:1m');
+  requestedUrls.length = 0;
+  for (const query of ['NOPRINT', 'NOPRINT,NOPRINT2', 'NOPRINT2,NOPRINT']) {
+    await GET(new Request(`https://app.example.test/api/stocks/snapshots?symbols=${query}&extended=1`));
+  }
+  assert.equal(extendedRequests(), 1);
 });
 
 test('batches of one list keep their own cached answers', async () => {

@@ -51,6 +51,7 @@ export const useLiveQuoteStream = (
     const symbolByStockTicker = new Map<string, string>();
     const symbols = JSON.parse(symbolsKey) as string[];
     liveQuotes.retain(symbols);
+    stockTicks.retainLive(hasStockTicks ? symbols : []);
     for (const symbol of symbols) {
       const venue = getSymbolVenue(symbol);
       if (hasStockTicks && isYahooFinanceVenue(venue)) symbolByStockTicker.set(stripExchangePrefix(symbol), symbol);

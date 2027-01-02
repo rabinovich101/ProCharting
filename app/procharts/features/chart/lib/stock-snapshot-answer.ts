@@ -7,6 +7,7 @@ interface StockSnapshotTicker {
   previousClose?: number;
   quoteTime?: number | null;
   asOf?: number;
+  exchangeTimezoneName?: string | null;
   priceChange: number;
   priceChangePercent: number;
   // null when Yahoo publishes no day range or volume.
@@ -16,6 +17,8 @@ interface StockSnapshotTicker {
   quoteVolume: number | null;
   session?: MarketSession;
   extendedChangePercent?: number;
+  extendedTime?: number;
+  extendedAsOf?: number;
 }
 
 /** The body of `/api/stocks/snapshots`. */
@@ -43,6 +46,9 @@ export const readStockSnapshots = (
         quoteTime: ticker.quoteTime ?? null,
         asOf: ticker.asOf ?? null,
         hasExtended,
+        extendedTime: ticker.extendedTime ?? null,
+        extendedAsOf: ticker.extendedAsOf ?? ticker.asOf ?? null,
+        exchangeTimeZone: ticker.exchangeTimezoneName ?? null,
         quote: {
           last: ticker.lastPrice,
           change: ticker.priceChange,

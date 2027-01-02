@@ -3882,6 +3882,14 @@ function ChartWorkspaceContent() {
     },
     [stockTicks]
   );
+  // An extended price nobody renews runs out even while every poll fails.
+  useEffect(
+    () =>
+      stockTicks.onExpired((quotes) =>
+        setWatchlistQuotes((current) => ({ ...current, ...Object.fromEntries(quotes) }))
+      ),
+    [stockTicks]
+  );
 
   // Stock rows: unlike the crypto poll above (which only ever refreshes a hardcoded
   // default symbol list), there's no fixed default list for stocks, so this recomputes

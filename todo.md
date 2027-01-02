@@ -453,10 +453,15 @@ needs production access or a live session to confirm.
 - [ ] Verify the Session Volume Profile chart type on a stock (only BTCUSDT was checked), including
   a cold 1h page, and add a stock case to session-volume-profile.spec.ts. Source: Session volume
   profile chart type (2026-09-22), old log L12369.
-- [ ] Owner: decide the source of the watchlist's live stock prices. `/api/stocks/ticks` is built and
-  off (`STOCK_TICKS_ENABLED`): its Yahoo socket is undocumented and no right to redistribute the data
-  is verified. Either confirm those rights or pick a licensed feed; until then stock rows poll.
-  Source: Watchlist stock ticks (2027-01-02).
+- [ ] Owner: settle the rights to the watchlist's stock prices. `/api/stocks/ticks` is built and off
+  (`STOCK_TICKS_ENABLED`): its Yahoo socket is undocumented and no right to redistribute the data is
+  verified. Confirm those rights or pick a licensed feed; until then stock rows poll. The same question
+  is open for the Yahoo quotes we already poll and show, and for the Advanced view's **Download CSV**,
+  which hands them out as a file. Source: Watchlist stock ticks (2027-01-02).
+- [ ] Nothing caps how many different stocks all viewers together make the app ask Yahoo about: up to 12
+  requests a minute each, 20 while requests time out (docs/architecture/quotes-and-symbols.md, "Load on
+  Yahoo"). Decide on a process-wide limit before the number of users grows. Source: Watchlist stock
+  ticks (2027-01-02).
 - [ ] Before that feed is turned on, watch it through a live US session: rows tick in regular hours,
   Ext% alone moves before and after, and Last rolls over at the open and the close. Only crypto has
   gone through the real socket. Source: Watchlist stock ticks (2027-01-02).

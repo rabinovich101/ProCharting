@@ -11,6 +11,7 @@ import {
   createStockTickMerger,
   type StockSnapshot,
 } from '../features/chart/lib/stock-tick-merger.ts';
+import type { WatchlistQuote } from '../features/chart/types/watchlist.ts';
 import type { StockTick } from '../lib/stock-ticks.ts';
 
 const SYMBOL = 'STOCK:AAPL';
@@ -25,6 +26,9 @@ interface Poll {
   session?: 'pre' | 'regular' | 'post' | 'closed';
   extendedChangePercent?: number;
   hasExtended?: boolean;
+  extendedTime?: number | null;
+  extendedAsOf?: number | null;
+  timeZone?: string | null;
   high?: number;
   low?: number;
   symbol?: string;
@@ -39,6 +43,9 @@ const poll = ({
   session = 'regular',
   extendedChangePercent,
   hasExtended = true,
+  extendedTime = null,
+  extendedAsOf = asOf,
+  timeZone = 'America/New_York',
   high = 1_000,
   low = 1,
   symbol = SYMBOL,
@@ -48,6 +55,9 @@ const poll = ({
   quoteTime,
   asOf,
   hasExtended,
+  extendedTime,
+  extendedAsOf,
+  exchangeTimeZone: timeZone,
   quote: {
     last,
     change: last - previousClose,
@@ -72,9 +82,18 @@ const start = (context: TestContext, now = et('10:00:00')) => {
   context.mock.timers.enable({ apis: ['setTimeout', 'Date'], now });
   const store = createLiveQuoteStore();
   const merger = createStockTickMerger(store);
+  /** What the workspace keeps as the polled quote, with what runs out by itself. */
+  const polled = new Map<string, WatchlistQuote>();
+  merger.onExpired((quotes) => quotes.forEach((quote, symbol) => polled.set(symbol, quote)));
   return {
     ...merger,
-    show: (snapshot: StockSnapshot) => merger.applySnapshots([snapshot]).get(snapshot.symbol)!,
+    store,
+    polled: (symbol = SYMBOL) => polled.get(symbol),
+    show: (snapshot: StockSnapshot) => {
+      const quote = merger.applySnapshots([snapshot]).get(snapshot.symbol)!;
+      polled.set(snapshot.symbol, quote);
+      return quote;
+    },
     wait: (ms: number) => context.mock.timers.tick(ms),
     live: (symbol = SYMBOL) => {
       context.mock.timers.tick(LIVE_QUOTE_FLUSH_MS);
@@ -172,6 +191,116 @@ test("a late poll with yesterday's figures does not bring back yesterday's previ
   assert.equal(live()!.last, 104);
   assert.equal(live()!.change, 4);
   assert.equal(percent(live()!.changePercent), '4.00');
+});
+
+// Second review, finding 1: the provider lags for longer than a snapshot lasts.
+test("a lagging provider never brings back yesterday's previous close, however long it lags", (context) => {
+  const { show, applyTick, live, wait } = start(context, et('09:30:07'));
+  const today = { last: 102, previousClose: 100, quoteTime: et('09:30:03') };
+  show(poll({ ...today, asOf: et('09:30:07') }));
+  for (let elapsed = 5; elapsed <= 600; elapsed += 5) {
+    wait(5_000);
+    const shown = show(
+      poll({
+        last: 100,
+        previousClose: 95,
+        quoteTime: et('16:00:00', '2027-01-04'),
+        asOf: et('09:30:07') + Math.floor(elapsed / 15) * 15_000,
+      }),
+    );
+    assert.equal(shown.last, 102, `${elapsed}s`);
+    assert.equal(percent(shown.changePercent), '2.00', `${elapsed}s`);
+    applyTick(trade('regular', 104, et('09:30:07') + elapsed * 1_000));
+  }
+  assert.equal(live()!.last, 104);
+  assert.equal(percent(live()!.changePercent), '4.00');
+  const recovered = { ...today, last: 105, quoteTime: et('09:40:10') };
+  assert.equal(show(poll(recovered)).change, 5);
+});
+
+test('trades stop half an hour after the last trade a poll has confirmed', (context) => {
+  const { show, applyTick, live, wait } = start(context);
+  const stuck = { last: 100, quoteTime: et('10:00:00') };
+  for (let elapsed = 0; elapsed < STOCK_TICK_MAX_GAP_MS; elapsed += 30_000) {
+    show(poll({ ...stuck, asOf: et('10:00:00') + elapsed }));
+    applyTick(trade('regular', 101 + elapsed / 1e7, et('10:00:00') + elapsed + 1));
+    assert.ok(live(), `${elapsed}`);
+    wait(30_000 - LIVE_QUOTE_FLUSH_MS);
+  }
+  applyTick(trade('regular', 110, et('10:30:00') + 1));
+  assert.notEqual(live()?.last, 110, 'a stream of trades does not carry itself past the gap');
+});
+
+test('a wrong trade time is got rid of without giving up the previous close', (context) => {
+  const { show, wait, applyTick } = start(context);
+  const row = { previousClose: 95, asOf: et('10:00:00') };
+  // Stamped in the future: nobody waits for that time to come.
+  show(poll({ ...row, last: 102, quoteTime: et('10:00:50') }));
+  assert.equal(
+    show(poll({ ...row, last: 101, quoteTime: et('09:59:00'), asOf: et('10:00:05') })).last,
+    102,
+  );
+  assert.equal(
+    show(poll({ ...row, last: 101, quoteTime: et('09:58:00'), asOf: et('09:58:30') })).last,
+    102,
+    'an older answer proves nothing',
+  );
+  // Ahead of the truth by minutes: the same day and previous close, after two minutes of denial.
+  wait(STOCK_SNAPSHOT_MAX_AGE_MS + 1);
+  const denial = { last: 101, quoteTime: et('09:59:00'), asOf: et('10:02:05') };
+  assert.equal(show(poll({ ...row, ...denial, previousClose: 94 })).last, 102);
+  assert.equal(show(poll({ ...row, ...denial })).last, 101);
+
+  // A streamed trade at the held time proves it right.
+  show(poll({ ...row, last: 103, quoteTime: et('10:03:00'), asOf: et('10:03:01') }));
+  applyTick(trade('regular', 103.5, et('10:03:02')));
+  wait(STOCK_SNAPSHOT_MAX_AGE_MS + 1);
+  assert.equal(show(poll({ ...row, ...denial, asOf: et('10:05:30') })).last, 103);
+});
+
+test('a trade time ahead of a newer answer is given up at once', (context) => {
+  const { show } = start(context);
+  // An older server does not say when it asked, so only the next release's answer shows it up.
+  show(poll({ last: 102, previousClose: 100, quoteTime: et('12:00:00'), asOf: null }));
+  const dated = { last: 101, previousClose: 95, quoteTime: et('09:59:00'), asOf: et('10:00:05') };
+  assert.equal(show(poll(dated)).last, 101);
+});
+
+test('an older server is not trusted with a trade time days ahead', (context) => {
+  const { show } = start(context);
+  show(poll({ last: 102, quoteTime: et('10:00:00', '2027-03-01'), asOf: null }));
+  assert.equal(show(poll({ last: 101, quoteTime: et('09:59:00'), asOf: null })).last, 101);
+});
+
+test('the day is the exchange\'s, and a session inside one day is told by its previous close', (context) => {
+  const { show, wait } = start(context, Date.parse('2027-01-05T22:59:00Z'));
+  // Sydney opens at 23:00 UTC, on the next local day but the same UTC one.
+  const sydney = { symbol: 'STOCK:BHP.AX', timeZone: 'Australia/Sydney', previousClose: 40 };
+  const open = Date.parse('2027-01-05T23:00:05Z');
+  show(poll({ ...sydney, last: 42, quoteTime: open }));
+  // Foreign exchange rolls at 17:00 New York without a break.
+  const euro = { symbol: 'FOREX:EURUSD=X' };
+  const rolled = et('17:00:10');
+  show(poll({ ...euro, last: 1.15, previousClose: 1.14, quoteTime: rolled }));
+  wait(STOCK_SNAPSHOT_MAX_AGE_MS + 1);
+  const closed = { last: 40, quoteTime: Date.parse('2027-01-05T05:10:00Z'), asOf: open + 200_000 };
+  assert.equal(show(poll({ ...sydney, ...closed })).last, 42);
+  const before = { last: 1.14, previousClose: 1.13, quoteTime: rolled - 20_000 };
+  assert.equal(show(poll({ ...euro, ...before, asOf: rolled + 200_000 })).last, 1.15);
+});
+
+test('an answer without a date replaces a held one only of the same previous close or an earlier day', (context) => {
+  const { show, wait } = start(context);
+  show(poll({ last: 102, previousClose: 100, quoteTime: et('10:00:00') }));
+  const undated = { last: 90, previousClose: 95, quoteTime: null };
+  wait(STOCK_SNAPSHOT_MAX_AGE_MS + 1);
+  assert.equal(show(poll({ ...undated, asOf: et('10:03:00') })).last, 102);
+  assert.equal(show(poll({ ...undated, previousClose: 100, asOf: et('10:03:05') })).last, 90);
+
+  show(poll({ last: 103, previousClose: 100, quoteTime: et('15:59:00'), asOf: et('15:59:05') }));
+  wait(STOCK_SNAPSHOT_MAX_AGE_MS + 1);
+  const nextDay = et('09:31:00', '2027-01-06');
+  assert.equal(show(poll({ ...undated, last: 104, previousClose: 103, asOf: nextDay })).change, 1);
 });
 
 test('answers about the same trade are ordered by when the provider was asked', (context) => {
@@ -304,6 +433,118 @@ test('a polled Ext% that no poll renews is given up', (context) => {
   show(poll({ ...row, asOf: et('08:02:30'), extendedChangePercent: 3 }));
   wait(24 * 3_600_000);
   assert.equal(readPlain(), undefined);
+});
+
+test('a polled Ext% runs out by itself when no poll is answered any more', (context) => {
+  const { show, wait, polled, retain } = start(context, et('17:00:00'));
+  const row = { last: 100, quoteTime: et('16:00:00'), session: 'post' } as const;
+  show(poll({ ...row, asOf: et('17:00:00'), extendedChangePercent: 3 }));
+  wait(STOCK_SNAPSHOT_MAX_AGE_MS);
+  assert.equal(polled()!.extendedChangePercent, 3);
+  wait(STOCK_TICK_SWEEP_MS);
+  assert.equal(polled()!.extendedChangePercent, undefined);
+  assert.equal(polled()!.last, 100);
+
+  // A forgotten symbol is not heard of again.
+  show(poll({ ...row, asOf: et('17:05:00'), extendedChangePercent: 4 }));
+  retain([]);
+  wait(2 * STOCK_SNAPSHOT_MAX_AGE_MS);
+  assert.equal(polled()!.extendedChangePercent, 4);
+});
+
+// Second review, the delayed trade: the polled price is the newer one and has to know it.
+test('a delayed extended trade loses to a polled print made after it', (context) => {
+  for (const [session, tradedAt, printedAt, answeredAt] of [
+    ['pre', '07:00:00', '09:19:00', '09:20:00'],
+    ['post', '16:10:00', '18:19:00', '18:20:00'],
+  ] as const) {
+    const quoteTime = session === 'pre' ? et('16:00:00', '2027-01-04') : et('16:00:00');
+    const row = { last: 100, quoteTime, session };
+    const print = (percentage: number, minutes: number) => ({
+      asOf: et(answeredAt) + minutes * 60_000,
+      extendedTime: et(printedAt) + minutes * 60_000,
+      extendedChangePercent: percentage,
+    });
+    const { show, applyTick, live, polled, wait } = start(context, et(answeredAt));
+    show(poll({ ...row, ...print(3, 0) }));
+    applyTick(trade(session, 99, et(tradedAt)));
+    assert.equal(live(), undefined, session);
+    assert.equal(polled()!.extendedChangePercent, 3);
+    show(poll({ ...row, ...print(4, 1) }));
+    assert.equal(polled()!.extendedChangePercent, 4);
+
+    // A reconnected stream reports it again, and nothing newer is polled for a while.
+    wait(3 * 60_000);
+    show(poll({ ...row, asOf: et(answeredAt) + 4 * 60_000, hasExtended: false }));
+    applyTick(trade(session, 99, et(tradedAt)));
+    assert.equal(live(), undefined, `${session}, after the polled print ran out`);
+    context.mock.timers.reset();
+  }
+});
+
+test('a trade reported hours late is not a price even when no poll asks for Ext%', (context) => {
+  const { show, applyTick, live } = start(context, et('09:20:00'));
+  const row = { last: 100, quoteTime: et('16:00:00', '2027-01-04'), session: 'pre' } as const;
+  show(poll({ ...row, asOf: et('09:20:00'), hasExtended: false }));
+  applyTick(trade('pre', 99, et('07:00:00')));
+  assert.equal(live(), undefined);
+  applyTick(trade('pre', 102, et('09:19:58')));
+  assert.equal(live()!.extendedChangePercent, 2);
+});
+
+test('a newer polled print replaces an older streamed trade, and a newer trade takes it back', (context) => {
+  const { show, applyTick, live } = start(context, et('09:10:00'));
+  const row = { last: 100, quoteTime: et('16:00:00', '2027-01-04'), session: 'pre' } as const;
+  show(poll({ ...row, asOf: et('09:10:00'), extendedTime: et('09:09:00'), extendedChangePercent: 1 }));
+  applyTick(trade('pre', 102, et('09:10:05')));
+  assert.equal(live()!.extendedChangePercent, 2);
+  const next = { asOf: et('09:11:30'), extendedTime: et('09:11:00'), extendedChangePercent: 4 };
+  show(poll({ ...row, ...next }));
+  assert.equal(live()!.extendedChangePercent, 4);
+  applyTick(trade('pre', 101, et('09:10:59')));
+  assert.equal(live()!.extendedChangePercent, 4);
+  applyTick(trade('pre', 105, et('09:11:31')));
+  assert.equal(live()!.extendedChangePercent, 5);
+});
+
+test('a one-minute candle holds every trade of its minute, up to when it was asked for', (context) => {
+  const row = { last: 100, quoteTime: et('16:00:00', '2027-01-04'), session: 'pre' } as const;
+  const candle = { extendedTime: et('09:19:00'), extendedChangePercent: 3 };
+  const readWinner = (asked: string, traded: string, extendedTime = candle.extendedTime) => {
+    const { show, applyTick, live, polled } = start(context, et(asked));
+    show(poll({ ...row, ...candle, asOf: et(asked), extendedTime }));
+    applyTick(trade('pre', 102, et(traded)));
+    const winner = live()?.extendedChangePercent === 2 ? 'trade' : 'poll';
+    assert.equal(polled()!.extendedChangePercent, 3);
+    context.mock.timers.reset();
+    return winner;
+  };
+  assert.equal(readWinner('09:20:30', '09:19:45'), 'poll', 'the candle closed after that trade');
+  assert.equal(readWinner('09:20:30', '09:20:00'), 'trade');
+  // Asked inside the minute: the candle cannot hold what came later.
+  assert.equal(readWinner('09:19:30', '09:19:10'), 'poll');
+  assert.equal(readWinner('09:19:30', '09:19:35'), 'trade');
+  // The last seconds before the question are the socket's: the chart trails it.
+  assert.equal(readWinner('09:19:30', '09:19:25'), 'trade');
+  assert.equal(readWinner('09:19:30', '09:18:59'), 'poll');
+  // A print dated to its own second covers that second, not a minute.
+  const exact = et('09:19:07');
+  assert.equal(readWinner('09:20:00', '09:19:07', exact), 'poll');
+  assert.equal(readWinner('09:20:00', '09:19:08', exact), 'trade');
+});
+
+test('a lagging provider does not bring back an earlier extended print', (context) => {
+  const { show, wait } = start(context, et('09:20:00'));
+  const row = { last: 100, quoteTime: et('16:00:00', '2027-01-04'), session: 'pre' } as const;
+  show(poll({ ...row, asOf: et('09:20:00'), extendedTime: et('09:19:37'), extendedChangePercent: 3 }));
+  const lagging = { extendedTime: et('09:10:00'), extendedChangePercent: 1 };
+  assert.equal(show(poll({ ...row, ...lagging, asOf: et('09:20:15') })).extendedChangePercent, 3);
+  // The provider re-dates a print to the start of its minute once the minute is over.
+  const redated = { asOf: et('09:20:30'), extendedTime: et('09:19:00'), extendedChangePercent: 3.1 };
+  assert.equal(show(poll({ ...row, ...redated })).extendedChangePercent, 3.1);
+  wait(STOCK_SNAPSHOT_MAX_AGE_MS + 1);
+  const late = show(poll({ ...row, ...lagging, asOf: et('09:22:45') }));
+  assert.equal(late.extendedChangePercent, undefined, 'neither the old print nor a stale one');
 });
 
 test('an undated answer is ordered by when it was asked', (context) => {
@@ -468,6 +709,71 @@ test('a provider that only answers older figures is believed after the snapshot 
   assert.equal(show(poll({ ...older, asOf: et('10:05:05') })).last, 102);
   wait(STOCK_SNAPSHOT_MAX_AGE_MS + 1);
   assert.equal(show(poll({ ...older, asOf: et('10:07:10') })).last, 100);
+});
+
+// Second review, finding 2.
+test('the same trade reported again does not keep a quote alive', (context) => {
+  const { show, applyTick, live, polled, wait } = start(context, et('16:00:59'));
+  const row = { last: 100, quoteTime: et('16:00:00'), session: 'post' } as const;
+  show(poll({ ...row, asOf: et('16:00:59') }));
+  for (let elapsed = 0; elapsed <= 300; elapsed += 15) {
+    applyTick(trade('post', 101, et('16:00:59')));
+    if (elapsed >= 15) {
+      // Without a time of its own, as an older server sends it.
+      show(poll({ ...row, asOf: et('16:00:59') + elapsed * 1_000, extendedChangePercent: 3 }));
+    }
+    wait(15_000);
+    if (elapsed >= 90) {
+      assert.equal(live(), undefined, `${elapsed}s`);
+      assert.equal(polled()!.extendedChangePercent, 3);
+    }
+  }
+});
+
+test('a repeated regular trade does not keep a dead stream alive either', (context) => {
+  const { show, applyTick, live, wait } = start(context);
+  for (let elapsed = 0; elapsed <= 300; elapsed += 15) {
+    show(poll({ last: 100, quoteTime: et('10:00:00'), asOf: et('10:00:00') + elapsed * 1_000 }));
+    applyTick(trade('regular', 101, et('10:00:01')));
+    if (elapsed > 90) assert.equal(live(), undefined, `${elapsed}s`);
+    wait(15_000);
+  }
+});
+
+test('different trades of one second count in order; a repeat of any of them does not', (context) => {
+  const { show, applyTick, live, wait } = start(context);
+  const second = et('10:00:01');
+  show(poll({ last: 100, quoteTime: et('10:00:00') }));
+  applyTick(trade('regular', 101, second));
+  applyTick(trade('regular', 102, second));
+  assert.equal(live()!.last, 102);
+  wait(60_000);
+  applyTick(trade('regular', 101, second));
+  applyTick(trade('regular', 102, second));
+  assert.equal(live()!.last, 102);
+  wait(STOCK_TICK_HOLD_MS - 60_000 + STOCK_TICK_SWEEP_MS);
+  assert.equal(live(), undefined, 'held from the first report');
+});
+
+test('a symbol that is only selected still polls, but its streamed quote is over', (context) => {
+  const { show, applyTick, live, retain, retainLive } = start(context);
+  show(poll({ last: 100, quoteTime: et('10:00:00') }));
+  applyTick(trade('regular', 101, et('10:00:01')));
+  assert.equal(live()!.last, 101);
+
+  // The list changes to MSFT while AAPL stays on the chart.
+  retainLive(['STOCK:MSFT']);
+  retain(['STOCK:MSFT', SYMBOL]);
+  assert.equal(live(), undefined);
+  const selected = poll({ last: 100.5, quoteTime: et('10:00:00'), asOf: et('10:00:05'), hasExtended: false });
+  assert.equal(show(selected).last, 100.5);
+  assert.equal(live(), undefined, 'the poll does not bring the trade back over the newer chart');
+
+  // Back on the list, the provider repeats its last trade and then has a new one.
+  applyTick(trade('regular', 101, et('10:00:01')));
+  assert.equal(live(), undefined);
+  applyTick(trade('regular', 102, et('10:00:09')));
+  assert.equal(live()!.last, 102);
 });
 
 test('a symbol taken off the list is forgotten', (context) => {

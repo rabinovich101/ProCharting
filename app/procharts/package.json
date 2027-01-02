@@ -72,7 +72,7 @@
     "test:scanner-slope": "npx -y tsx tests/scanner-slope.test.mts",
     "test:stock-provider": "node --experimental-strip-types tests/stock-provider.test.mts",
     "test:stock-route": "npx -y tsx --test tests/stock-route.test.mts",
-    "test:stock-snapshots": "npx -y tsx --test tests/stock-snapshots.test.mts",
+    "test:stock-snapshots": "npx -y tsx --test tests/stock-snapshots.test.mts tests/stock-snapshot-load.test.mts",
     "test:stock-stream": "npx -y tsx --test tests/stock-stream.test.mts tests/stock-stream-connection.test.mts",
     "test:stock-stream-route": "npx -y tsx --test tests/stock-stream-route.test.mts tests/stock-ticks-route.test.mts",
     "test:strategy-expressions": "node --experimental-strip-types tests/strategy-expressions.test.mts",
