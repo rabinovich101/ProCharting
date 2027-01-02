@@ -116,14 +116,16 @@ const BYBIT_INTERVAL_BY_TIMEFRAME: Readonly<Record<string, string>> = {
   '1M': 'M',
 };
 
-const VENUE_CONFIGS: Readonly<Record<CryptoWebSocketVenue, VenueConfig>> = {
+export const VENUE_CONFIGS: Readonly<Record<CryptoWebSocketVenue, VenueConfig>> = {
   'binance-spot': {
     url: 'wss://stream.binance.com:9443/ws',
     protocol: 'binance',
     symbolPrefix: '',
   },
   'binance-futures': {
-    url: 'wss://fstream.binance.com/ws',
+    // Binance serves klines and tickers under `/market`. Plain `/ws` still accepts the
+    // subscription and then sends nothing.
+    url: 'wss://fstream.binance.com/market/ws',
     protocol: 'binance',
     symbolPrefix: 'BINANCE_FUTURES:',
   },
@@ -163,7 +165,7 @@ const defaultTimers: CryptoWebSocketTimers = {
   clearInterval: (handle) => globalThis.clearInterval(handle as ReturnType<typeof setInterval>),
 };
 
-const isCryptoVenue = (value: string): value is CryptoWebSocketVenue =>
+export const isCryptoVenue = (value: string): value is CryptoWebSocketVenue =>
   (CRYPTO_WEBSOCKET_VENUES as readonly string[]).includes(value);
 
 const stripKnownSymbolPrefix = (symbol: string) => {

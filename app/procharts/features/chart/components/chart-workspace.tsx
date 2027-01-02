@@ -706,6 +706,7 @@ import {
 import { useDismissLayer } from '@/lib/useDismissLayer';
 import { useChartLayoutPersistence } from '@/features/chart/lib/use-chart-layout-persistence';
 import { useWatchlistPersistence } from '@/features/chart/lib/use-watchlist-persistence';
+import { useLiveQuoteStream } from '@/features/chart/lib/use-live-quotes';
 import { useRecentWatchlistIds } from '@/features/chart/lib/use-recent-watchlist-ids';
 import { resolveRecentWatchlists } from '@/features/chart/lib/watchlist-recents';
 import { readChartLayoutPresentation } from '@/features/chart/lib/chart-layout-presentation';
@@ -3207,6 +3208,8 @@ const getIndicatorLegendValues = ({
 // ===== TradingView right widget bar (watchlist / alerts / object tree / data window) =====
 
 const WIDGETBAR_QUOTE_POLL_MS = 5000;
+/** `/api/crypto/quotes` answers the first 60 symbols of a request. */
+const CRYPTO_QUOTES_PER_REQUEST = 60;
 const WATCHLIST_DEFAULT_SYMBOLS = SYMBOL_SEARCH_OPTIONS.map((option) => option.symbol);
 // The catalog row (name, exchange, logo) behind every symbol added from search. Remote
 // search results only ever live in memory, so without this a reload turns an added
@@ -4026,10 +4029,12 @@ function ChartWorkspaceContent() {
         ? Math.max(
             ...Array.from(table.getElementsByClassName(firstNumericClass), (cell) => {
               const element = cell as HTMLElement;
-              const textRoot = element.querySelector('.price-flash') ?? element;
-              const textNode = Array.from(textRoot.childNodes).find(
-                (node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim()
-              );
+              // A price that has ticked is two runs of text, so its wrapper is measured whole.
+              const textNode =
+                element.querySelector('.price-flash') ??
+                Array.from(element.childNodes).find(
+                  (node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim()
+                );
               if (!textNode) return 0;
               const range = document.createRange();
               range.selectNodeContents(textNode);
@@ -4658,8 +4663,8 @@ function ChartWorkspaceContent() {
   // Polled quote + the streamed last price. `change`/`changePercent` are recomputed
   // against the 24h open (polled last minus polled change) so the change column
   // stays consistent with the price shown next to it.
-  const resolveWatchlistQuote = (symbol: string): WatchlistQuote | null => {
-    const quote = watchlistQuotes[symbol] ?? null;
+  const resolveWatchlistQuote = (symbol: string, live?: WatchlistQuote): WatchlistQuote | null => {
+    const quote = live ?? watchlistQuotes[symbol] ?? null;
     if (!quote) {
       // No quote yet (first tick, or a venue whose endpoint is failing). If the symbol
       // is on a chart its price is already streaming, so show that rather than an em
@@ -4722,6 +4727,22 @@ function ChartWorkspaceContent() {
     [],
   );
 
+  // The list's crypto rows tick from the venues' sockets; the poll below fills the first paint,
+  // stands in for a dead socket and feeds the chart's quiet-stream fallback.
+  const liveQuotes = useLiveQuoteStream(
+    useMemo(
+      () =>
+        JSON.stringify(
+          isAuthenticated && widgetbarPage === 'watchlist'
+            ? Array.from(
+                new Set(activeWatchlistList.sections.flatMap((section) => section.symbols))
+              ).sort()
+            : []
+        ),
+      [activeWatchlistList, isAuthenticated, widgetbarPage]
+    )
+  );
+
   // Crypto quotes for whatever is actually in the watchlist, grouped by venue.
   // This used to fetch a hardcoded Binance-spot symbol list, so anything the user
   // added themselves — and every non-spot venue (Binance futures/COIN-M, all three
@@ -4747,7 +4768,15 @@ function ChartWorkspaceContent() {
 
   useEffect(() => {
     if (widgetbarPage !== 'watchlist') return;
-    const groups = JSON.parse(watchlistCryptoSymbols) as [Venue, string[]][];
+    const groups = (JSON.parse(watchlistCryptoSymbols) as [Venue, string[]][]).flatMap(
+      ([venue, symbols]) => {
+        const requests: [Venue, string[]][] = [];
+        for (let start = 0; start < symbols.length; start += CRYPTO_QUOTES_PER_REQUEST) {
+          requests.push([venue, symbols.slice(start, start + CRYPTO_QUOTES_PER_REQUEST)]);
+        }
+        return requests;
+      }
+    );
     if (groups.length === 0) {
       setWatchlistCryptoQuotesSettled(true);
       return;
@@ -4766,7 +4795,7 @@ function ChartWorkspaceContent() {
             if (!Array.isArray(data?.tickers)) return null;
             // Map back to the prefixed watchlist key the UI stores quotes under.
             const keyByTicker = new Map(symbols.map((s) => [stripExchangePrefix(s), s]));
-            return { tickers: data.tickers, keyByTicker };
+            return { tickers: data.tickers, keyByTicker, stale: data.stale === true };
           } catch {
             return null;
           }
@@ -4774,6 +4803,15 @@ function ChartWorkspaceContent() {
       );
       if (cancelled) return;
 
+      liveQuotes.yieldToPoll(
+        responses.flatMap((result) =>
+          result && !result.stale
+            ? result.tickers.flatMap(
+                (ticker: { symbol: string }) => result.keyByTicker.get(ticker.symbol) ?? []
+              )
+            : []
+        )
+      );
       setWatchlistQuotes((current) => {
         const next = { ...current };
         let changed = false;
@@ -4805,7 +4843,7 @@ function ChartWorkspaceContent() {
       cancelled = true;
       stopPolling();
     };
-  }, [widgetbarPage, watchlistCryptoSymbols]);
+  }, [widgetbarPage, watchlistCryptoSymbols, liveQuotes]);
 
   // Which pane the venue quote poll may drive when a stream goes silent, and to what, is
   // decided by `reviseFormingCandleFromQuote`. This effect only owns the quiet-poll count
@@ -17269,6 +17307,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
       removeSymbolFromActiveWatchlist={removeSymbolFromActiveWatchlist}
       resolveWatchlistSymbolOption={resolveWatchlistSymbolOption}
       resolveWatchlistQuote={resolveWatchlistQuote}
+      liveQuotes={liveQuotes}
       isQuotePending={isQuotePending}
       assetDetailsLoading={assetDetailsLoading}
       selectSymbolSearchOption={selectSymbolSearchOption}
@@ -17762,6 +17801,7 @@ const applyIndicatorTemplate = (template: IndicatorTemplate) => {
               toggleWatchlistShare={toggleWatchlistShare}
               resolveWatchlistSymbolOption={resolveWatchlistSymbolOption}
               resolveWatchlistQuote={resolveWatchlistQuote}
+              liveQuotes={liveQuotes}
               isQuotePending={isQuotePending}
               selectSymbolSearchOption={selectSymbolSearchOption}
               closeWatchlistAdvancedView={closeWatchlistAdvancedView}

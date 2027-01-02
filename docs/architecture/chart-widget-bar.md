@@ -174,15 +174,23 @@ watchlist Advanced view, which that button used to open, stays on the watchlist'
 ## Widget bar quotes and price precision
 
 - Polls run every 5s (visibility-aware) while the watchlist page is open: crypto one
-  `/api/crypto/quotes` request per venue (one failure blanks nothing else), Yahoo venues one
+  `/api/crypto/quotes` request per venue and 60 symbols (one failure blanks nothing else), Yahoo venues one
   `/api/stocks/snapshots` request. The selected-symbol poll refreshes the charted symbol whether or
   not the page is open. Derived venues have no quote.
-- `/api/crypto/quotes` serves all six crypto venues, first 60 symbols only (rows past that get no
-  quote). `/tickers` routes are catalogs, not prices; `/api/binance/ticker24` is native-app only.
+- `/api/crypto/quotes` serves all six crypto venues, first 60 symbols of a request only. When the
+  upstream fails it answers its last values with `stale: true`, which never replace a streamed quote. `/tickers` routes are catalogs, not prices; `/api/binance/ticker24` is native-app only.
 - `resolveWatchlistQuote()` overlays each charted pane's forming-bar close and recomputes change
   against the 24h open, so a symbol never shows two prices; with no quote yet it gives the streamed
-  price and blank 24h stats ([chart-data-loading.md](chart-data-loading.md)). Off-chart symbols
-  keep the polled quote: nothing contradicts them, so they open no extra sockets.
+  price and blank 24h stats ([chart-data-loading.md](chart-data-loading.md)).
+- **Crypto rows stream.** `useLiveQuoteStream` (`lib/use-live-quotes.ts`) opens one socket per
+  crypto venue on the list (`crypto-ticker-stream.ts`) while the page is open and the tab visible:
+  Binance `<symbol>@ticker` (1s), Bybit `tickers.<symbol>` (snapshot plus deltas). They are not the
+  chart's sockets, because Bybit refuses a request over one unknown symbol and that must not stop
+  a chart; for the same reason each Bybit symbol is subscribed on its own.
+- Streamed quotes live in `live-quote-store.ts`, outside React state, published at most every
+  250ms, so a tick re-renders its row and the details, not `ChartWorkspace`. They outrank the poll
+  for 10s (`LIVE_QUOTE_HOLD_MS`, longer than the poll's own caches); then the next poll answer
+  takes over, so a dead socket falls back by itself. Yahoo venues have no stream here.
 - `getPriceDecimals` (`features/chart/lib/price-format.ts`) learns decimals from feed values re-read
   at float32 precision, keeping the per-symbol maximum (minimum 2); there is no tick-size endpoint.
   `stocks`/`indices` cap at the regulated tick ($0.01 at or above $1, $0.0001 below) because odd-lot

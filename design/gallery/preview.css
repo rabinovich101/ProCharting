@@ -1029,47 +1029,14 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; appe
 
 /* ---------- price tick flash ---------- */
 
-/* The tint is a layer behind the digits and only its opacity animates — the colour
-   must stay in a normal rule, because `color-mix()` inside @keyframes is dropped by
-   the app's CSS build. Gallery and app therefore share the same construction. */
-.pc-flash {
-  border-radius: var(--radius-xs);
-  display: inline-block;
-  isolation: isolate;
-  margin: -2px -4px;
-  padding: 2px 4px;
-  position: relative;
-}
-.pc-flash::before {
-  border-radius: inherit;
-  content: '';
-  inset: 0;
-  opacity: 0;
-  pointer-events: none;
-  position: absolute;
-  z-index: -1;
-}
-.pc-flash.is-up::before {
-  animation: pc-flash-fade var(--motion-flash);
-  background: color-mix(in srgb, var(--positive) 22%, transparent);
-}
-.pc-flash.is-down::before {
-  animation: pc-flash-fade var(--motion-flash);
-  background: color-mix(in srgb, var(--negative) 22%, transparent);
-}
-
-@keyframes pc-flash-fade {
-  from { opacity: 1; }
-  to { opacity: 0; }
-}
-
-/* Frozen at the first frame so the spec page shows what a flash looks like. */
-.pc-flash.is-peak-up::before { background: color-mix(in srgb, var(--positive) 22%, transparent); opacity: 1; }
-.pc-flash.is-peak-down::before { background: color-mix(in srgb, var(--negative) 22%, transparent); opacity: 1; }
+/* Ink only, as .price-flash in the app: .is-lit colours the whole number, .tail keeps it. */
+.pc-flash.is-up .tail,
+.pc-flash.is-up.is-lit { color: var(--positive); }
+.pc-flash.is-down .tail,
+.pc-flash.is-down.is-lit { color: var(--negative); }
 
 @media (prefers-reduced-motion: reduce) {
-  .pc-flash.is-up::before,
-  .pc-flash.is-down::before { animation: none; }
+  .pc-flash.is-lit:is(.is-up, .is-down) { color: inherit; }
 }
 
 /* Symbol details widget: header, identity, quote, extended quote, session status
@@ -2272,7 +2239,7 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; appe
    1. It is content-SHAPED — the caller sizes it to the thing it replaces, so the
       component owns a radius and a fill but never a width or a height.
    2. Colour never animates. color-mix() inside @keyframes is dropped by the app's
-      CSS build (see the note on .price-flash in app/globals.css), and translating a
+      CSS build (the `from` frame goes missing), and translating a
       pseudo-element is the compositor path anyway.
    3. The 140ms delay in --motion-skeleton-in is part of the component: with
       fill-mode `both` the block is held invisible through it, so a fetch that

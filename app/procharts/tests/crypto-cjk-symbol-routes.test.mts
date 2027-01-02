@@ -165,6 +165,22 @@ test('spot quotes ask Binance for a CJK pair in the JSON symbol list', async () 
   assert.equal(niuLai?.lowPrice, 0.10168);
 });
 
+test('quotes kept through an upstream failure are marked stale', async (context) => {
+  upstreamBody = () => [tickerEntry('ETHUSDT')];
+  const ask = () =>
+    getCryptoQuotes(request('/api/crypto/quotes', { venue: 'binance-spot', symbols: 'ETHUSDT' }));
+  const fresh = (await (await ask()).json()) as { tickers: unknown[]; stale?: boolean };
+  assert.equal(fresh.stale, undefined);
+
+  context.mock.timers.enable({ apis: ['Date'], now: Date.now() + 60_000 });
+  upstreamBody = () => {
+    throw new Error('upstream down');
+  };
+  const kept = (await (await ask()).json()) as { tickers: unknown[]; stale?: boolean };
+  assert.equal(kept.stale, true);
+  assert.deepEqual(kept.tickers, fresh.tickers);
+});
+
 test('futures quotes find a CJK perpetual in the full fapi book', async () => {
   upstreamBody = () => [tickerEntry('BTCUSDT'), tickerEntry('龙虾USDT'), tickerEntry('牛来USDT')];
 

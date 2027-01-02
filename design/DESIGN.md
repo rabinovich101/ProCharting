@@ -539,7 +539,6 @@ frame:
 motion:
   fast: 120ms ease
   ui: 160ms ease
-  flash: 520ms ease-out
   skeleton: 1400ms linear
   skeleton-in: 160ms ease 140ms
 
@@ -1636,16 +1635,13 @@ components:
     border: "1px solid {colors.surface-1}"
     boxShadow: "0 0 0 1px {colors.border-strong}"
   price-flash:
-    padding: 2px 4px
-    margin: -2px -4px
-    rounded: "{rounded.xs}"
-    animation: "{motion.flash}"
+    anatomy: "Unchanged digits, then the changed digits (the tail)"
+    hold: 500ms
+    reference: "gallery/components/price-flash.html"
   price-flash-up:
-    backgroundFrom: "color-mix(in srgb, {colors.positive} 22%, transparent)"
-    backgroundTo: transparent
+    textColor: "{colors.positive}"
   price-flash-down:
-    backgroundFrom: "color-mix(in srgb, {colors.negative} 22%, transparent)"
-    backgroundTo: transparent
+    textColor: "{colors.negative}"
   panel:
     backgroundColor: "{colors.surface-1}"
     border: "1px solid {colors.border-subtle}"
@@ -3729,9 +3725,9 @@ Friday.
 - **Details block** (right widget bar) stacks the extended quote under the regular
   one, the way TradingView's symbol header does, and carries **no session label** —
   the status line directly below already names the session, and two labels in three
-  lines is noise. Colour marks the row instead: price *and* change both take the
-  direction tint (`{colors.positive}`/`{colors.negative}`) while the regular quote
-  above keeps its neutral price. The extended price steps down one size
+  lines is noise. The change takes the direction tint (`{colors.positive}`/`{colors.negative}`)
+  and the price stays neutral, as in the regular quote above, so its own ticks show
+  (§ Price flash). The extended price steps down one size
   (`{typography.body-lg}` against the regular `{typography.heading-md}`) so today's
   close stays the headline and the extended print reads as the update.
 - **Watchlist rows** always take the glyph. It sits in the row's leading 12px marker
@@ -4052,31 +4048,27 @@ Label ink is `--wb-text` directly.
 
 ### Price flash (`price-flash`)
 
-Every polled price flashes its direction when it changes: a background tint of
-`{colors.positive}`/`{colors.negative}` at 22% fading to transparent over
-`{motion.flash}` (520ms ease-out). The number keeps its own ink — the flash is
-background only, so it never fights the up/down colour beside it. The tint sits in a
-`2px 4px` box with a matching negative margin and `{rounded.xs}`, so it has a shape to
-fill and nothing moves.
+A price shows its last move in its own digits, as TradingView's watchlist does (measured
+2027-01-02 on its chart page):
 
-TradingView does this by swapping the cell to a solid success/danger fill with white
-ink. **Ours is deliberately lighter**: on a dense violet list several solid blocks at
-once read as alerts, while a soft tint registers peripherally — you notice the market
-is moving without being pulled off whatever you were reading.
+1. **Tick.** When the price changes, the whole number takes `{colors.positive}` or
+   `{colors.negative}` for 500ms. A new change restarts the 500ms.
+2. **Settle.** Then the unchanged leading digits go back to the cell's ink, and the digits from
+   the first one that differs to the end keep the tick's colour: `46,931.40` → `46,931.39`
+   leaves `39` in `{colors.negative}`.
+3. **Rest.** The coloured digits stay until the next change, also after the market closes.
 
-Applies to **quote surfaces only**: watchlist row prices (table and compact) and the
-right-bar details quotes including the extended-hours one. Explicitly *not* the chart
-legend or the price-scale label, which retick many times a second on crypto — there a
-flash is a strobe, not a signal.
+Ink only: no background, box or padding, so nothing moves. In the widget bar the tones are
+`--wb-up` / `--wb-down`, the same as the Chg cells beside them.
 
-Two rules keep it a pulse rather than a strobe:
-- **First paint never flashes.** A value that just mounted has not changed.
-- **Flashes never overlap.** The charted symbol's row reads its price off the live
-  socket rather than the poll, so on crypto it can move several times a second; a
-  change arriving while a flash is still running is absorbed — the number updates,
-  the animation is not restarted. Cap: one flash per `{motion.flash}`.
+It applies to **quote surfaces only**: the watchlist's Last (table, compact and Advanced view)
+and the right-bar details prices, the extended-hours one included. Not the chart legend or the
+price-scale label.
 
-`prefers-reduced-motion: reduce` drops the animation; the number still updates.
+- **First paint is plain.** A value that just mounted has not changed, and neither has the
+  details price when another symbol is selected.
+- **Same text, no flash.** A move smaller than the printed precision changes nothing.
+- `prefers-reduced-motion: reduce` drops step 1; the changed digits still take their colour.
 
 ### Panels (`panel`) — right widget bar
 
@@ -4455,7 +4447,7 @@ The live-price fill follows the **candle's own direction** (close vs open of the
 not the direction of the last tick. `{colors.chart-bull}` and `{colors.chart-bear}` are the
 canvas pair and are identical in both themes — they are never `{colors.positive}` /
 `{colors.negative}`, which own every *non-canvas* up/down. And per § Price flash, the
-price-scale label is excluded from the flash tint: it reticks many times a second and would
+price-scale label is excluded from the flash: it reticks many times a second and would
 strobe.
 
 Corners stay square. The band butts against the axis boundary, so a radius on the outer
@@ -6797,7 +6789,7 @@ blank it replaced.
 
 **4 · Colour never animates.** The sheen is a fixed gradient on a pseudo-element that
 *translates* across the block. `color-mix()` inside `@keyframes` does not survive the CSS
-build — the `from` frame is dropped (§ Price flash makes the same point) — and transform is
+build — the `from` frame is dropped — and transform is
 the compositor path regardless. Under `prefers-reduced-motion: reduce` the sheen is hidden and
 the block goes static; the fade-in is dropped with it, so the placeholder appears immediately.
 That is deliberate: the delay exists to hide *motion*, and there is none left to hide.

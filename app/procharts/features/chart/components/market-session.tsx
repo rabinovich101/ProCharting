@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
+
+import { createPriceTick, nextPriceTick } from '@/features/chart/lib/price-tick';
 
 // Which session a Yahoo-backed instrument is trading in (see app/api/stocks/_lib).
 // Continuously-traded venues never leave 'regular'.
@@ -11,39 +13,33 @@ export const MARKET_SESSION_LABEL: Record<MarketSession, string> = {
   closed: 'Market closed',
 };
 
-// Mirrors --motion-flash in globals.css: no flash starts while one is still running.
-export const PRICE_FLASH_MS = 520;
+/** How long the whole number keeps the tick's colour; TradingView's own 500ms. */
+export const PRICE_FLASH_MS = 500;
 
-// Flashes its own direction whenever `value` changes — see design/DESIGN.md
-// "Price flash". Own component rather than a hook so it can be used inside the
-// watchlist row map, and so a re-render that does not move the price is free.
-// First paint never flashes: a value that just mounted has not changed.
-export function PriceFlash({ value, children }: { value: number | null; children: ReactNode }) {
-  const previousValue = useRef(value);
-  const flashingUntil = useRef(0);
-  const [direction, setDirection] = useState<'up' | 'down' | null>(null);
+// A price that shows its last move: the whole number takes the direction's colour for
+// PRICE_FLASH_MS, then only the digits that changed keep it until the next change — see
+// design/DESIGN.md "Price flash". The first paint has no direction, so give it a `key` where one
+// place shows different symbols in turn.
+export function PriceFlash({ value, text }: { value: number | null; text: string }) {
+  const [tick, setTick] = useState(() => createPriceTick(value, text));
+  const [settledId, setSettledId] = useState(0);
+  const current = nextPriceTick(tick, value, text);
+  // Adjusted while rendering, so the new digits never paint once in the old colours.
+  if (current !== tick) setTick(current);
 
+  const { id, direction, changedFrom } = current;
   useEffect(() => {
-    const previous = previousValue.current;
-    previousValue.current = value;
-    if (value === null || previous === null || value === previous) return;
+    if (direction === null) return;
+    const timer = window.setTimeout(() => setSettledId(id), PRICE_FLASH_MS);
+    return () => window.clearTimeout(timer);
+  }, [id, direction]);
 
-    // The charted symbol's row reads its price off the live socket, not the poll, so
-    // on crypto it can move several times a second. Let a running flash finish rather
-    // than restarting it — a pulse, not a strobe. The number itself always updates.
-    const now = Date.now();
-    if (now < flashingUntil.current) return;
-    flashingUntil.current = now + PRICE_FLASH_MS;
-
-    // Restart the animation even when the direction repeats: React keeps the same
-    // node, and a class that is already there would not replay.
-    setDirection(null);
-    const frame = window.requestAnimationFrame(() => setDirection(value > previous ? 'up' : 'down'));
-    return () => window.cancelAnimationFrame(frame);
-  }, [value]);
-
+  if (direction === null) return <span className="price-flash">{text}</span>;
   return (
-    <span className={`price-flash${direction ? ` is-${direction}` : ''}`}>{children}</span>
+    <span className={`price-flash is-${direction}${id === settledId ? '' : ' is-lit'}`}>
+      {text.slice(0, changedFrom)}
+      <span className="price-flash-tail">{text.slice(changedFrom)}</span>
+    </span>
   );
 }
 

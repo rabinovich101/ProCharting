@@ -14,6 +14,8 @@ panel layout to remain after a reload.
   `/api/asset-details` serves. A day range or volume Yahoo does not publish prints `—`; forex has no
   volume row.
 - `watchlist-details-performance`: the details pane's last section, TradingView's Performance (stocks) / Returns (ETFs, with a Price | Total switch) tiles.
+- `watchlist-live-ticks`: crypto rows tick from the venues' sockets; a changed price takes the
+  up/down colour, then its changed digits keep it.
 - `watchlist-recents`: the "Watchlist ⌄" menu's RECENTLY USED block: the five lists opened last, newest first; older lists only through `Open list…`.
 
 ## How to get to it (user POV)
@@ -79,6 +81,21 @@ The spec signs in, stubs `user_watchlists` with seven lists (`Watchlist`, `Secto
   `recentSymbolListsService.add`. Phone web has no reachable watchlist panel.
 - **Limits:** recents are browser storage per account, so another browser starts empty; the favourites
   star is not built. The e2e stub proves the client; the account row is unchanged by this feature.
+
+## Live ticks
+
+Run `rtk pnpm --dir app/procharts exec playwright test tests/e2e/watchlist-live-ticks.spec.ts --trace on`,
+then `rtk pnpm --dir app/procharts run test:live-quotes`.
+The spec signs in, answers `/api/crypto/quotes` with one fixed price and plays Binance's ticker
+socket with `page.routeWebSocket`, sending ETHUSDT prices.
+
+- **Tick:** `2,400.00` → `2,400.57`. `.wb-col-last .price-flash` gets `is-up is-lit` (the whole number
+  in the Chg cell's colour), then `is-up` with only `.price-flash-tail` (`57`) coloured. Chg and Chg%
+  move with it.
+- **Poll:** the next poll answer (still `2,400.00`) must not pull a fresh streamed price back.
+- **Advanced view** ticks too. **Reduced motion** keeps the coloured digits and drops the 500ms step.
+- **Live:** signed in with no mocks, BTCUSDT or ETHUSDT must change about once a second. A US stock
+  moves only with its 5s poll behind a 15s server cache, and not at all while its market is closed.
 
 ## Daily stock percentage
 

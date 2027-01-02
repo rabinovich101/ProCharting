@@ -5,8 +5,9 @@ import {
   formatWbChange,
   formatWbCompact,
   formatWbPercent,
-  formatWbPrice,
 } from '@/features/chart/lib/widgetbar-format';
+import type { LiveQuoteStore } from '@/features/chart/lib/live-quote-store';
+import { useLiveQuotes } from '@/features/chart/lib/use-live-quotes';
 import type { SymbolSearchOption } from '@/features/chart/types/market';
 import type {
   WatchlistAdvancedSort,
@@ -17,7 +18,7 @@ import type {
 } from '@/features/chart/types/watchlist';
 
 import { SymbolLogo } from './symbol-logo';
-import { WbValue } from './widgetbar-value';
+import { WbPrice, WbValue } from './widgetbar-value';
 import { WbIcon } from './widgetbar-icon';
 
 interface WatchlistNameDialogProps {
@@ -42,7 +43,9 @@ interface WatchlistAdvancedViewProps {
   toggleWatchlistShare: () => void;
   /** Never `undefined`: falls back to a venue-derived row so a saved symbol cannot vanish. */
   resolveWatchlistSymbolOption: (symbol: string) => SymbolSearchOption;
-  resolveWatchlistQuote: (symbol: string) => WatchlistQuote | null;
+  /** `live` is the symbol's streamed quote, which outranks the polled one. */
+  resolveWatchlistQuote: (symbol: string, live?: WatchlistQuote) => WatchlistQuote | null;
+  liveQuotes: LiveQuoteStore;
   /** True while the poll that owns this symbol's venue has not answered yet. */
   isQuotePending: (symbol: string) => boolean;
   selectSymbolSearchOption: (nextSymbol: string) => void;
@@ -203,10 +206,12 @@ export function WatchlistAdvancedView({
   toggleWatchlistShare,
   resolveWatchlistSymbolOption,
   resolveWatchlistQuote,
+  liveQuotes,
   isQuotePending,
   selectSymbolSearchOption,
   closeWatchlistAdvancedView,
 }: WatchlistAdvancedViewProps) {
+  const liveQuoteBySymbol = useLiveQuotes(liveQuotes);
   return (
     <div className="header-modal-backdrop" onMouseDown={closeWatchlistAdvancedView}>
       <div
@@ -224,6 +229,8 @@ export function WatchlistAdvancedView({
             symbol: string;
             option: SymbolSearchOption;
             quote: WatchlistQuote | null;
+            /** The polled quote: sorting by the streamed one would move rows under the pointer. */
+            sortQuote: WatchlistQuote | null;
             pending: boolean;
           };
           const rows: AdvancedRow[] = [];
@@ -234,7 +241,8 @@ export function WatchlistAdvancedView({
                 section: section.name,
                 symbol,
                 option,
-                quote: resolveWatchlistQuote(symbol),
+                quote: resolveWatchlistQuote(symbol, liveQuoteBySymbol.get(symbol)),
+                sortQuote: resolveWatchlistQuote(symbol),
                 pending: isQuotePending(symbol),
               });
             }
@@ -247,14 +255,14 @@ export function WatchlistAdvancedView({
               if (column === 'symbol') return sign * a.option.base.localeCompare(b.option.base);
               const pick = (row: AdvancedRow) =>
                 column === 'last'
-                  ? row.quote?.last
+                  ? row.sortQuote?.last
                   : column === 'change'
-                    ? row.quote?.change
+                    ? row.sortQuote?.change
                     : column === 'changePercent'
-                      ? row.quote?.changePercent
+                      ? row.sortQuote?.changePercent
                       : column === 'extendedChangePercent'
-                        ? row.quote?.extendedChangePercent
-                        : row.quote?.volume;
+                        ? row.sortQuote?.extendedChangePercent
+                        : row.sortQuote?.volume;
               // A missing value, or a NaN one (no volume published, a streamed-only
               // quote), sorts lowest. NaN would make the comparator return NaN, which
               // ties the row with every other row and scrambles the order.
@@ -381,9 +389,7 @@ export function WatchlistAdvancedView({
                           <span className="watchlist-advanced-name">{row.option.name}</span>
                         </span>
                         <span className="wb-col-num">
-                          <WbValue pending={row.pending} width={62}>
-                            {row.quote ? formatWbPrice(row.quote.last, row.symbol) : WB_NO_VALUE}
-                          </WbValue>
+                          <WbPrice pending={row.pending} width={62} quote={row.quote} symbol={row.symbol} />
                         </span>
                         <span className={`wb-col-num ${toneClass}`}>
                           <WbValue pending={row.pending} width={48}>

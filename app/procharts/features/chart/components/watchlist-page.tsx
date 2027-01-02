@@ -5,6 +5,7 @@ import {
   type DragEvent as ReactDragEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
+  type ReactNode,
   type RefObject,
 } from 'react';
 
@@ -46,8 +47,10 @@ import type {
 import { Skeleton } from '@/components/ui/skeleton';
 import { MetricsMenu } from '@/features/financials/components/metrics-menu';
 import type { MetricsEntry } from '@/features/financials/types';
+import { useLiveQuote } from '@/features/chart/lib/use-live-quotes';
+import type { LiveQuoteStore } from '@/features/chart/lib/live-quote-store';
 import { MARKET_SESSION_LABEL, MarketSessionGlyph, PriceFlash, type MarketSession } from './market-session';
-import { WbValue } from './widgetbar-value';
+import { WbPrice, WbValue } from './widgetbar-value';
 import { SymbolLogo } from './symbol-logo';
 import { SymbolPerformance, SymbolPerformancePending } from './symbol-performance';
 import { WbIcon } from './widgetbar-icon';
@@ -103,6 +106,23 @@ const pointerDropPosition = (event: ReactDragEvent<HTMLElement>): WatchlistDropP
   return event.clientY < bounds.top + bounds.height / 2 ? 'before' : 'after';
 };
 
+type ResolveWatchlistQuote = (symbol: string, live?: WatchlistQuote) => WatchlistQuote | null;
+
+/** Re-renders one row when its streamed quote moves, and nothing else. */
+function LiveWatchlistQuote({
+  store,
+  symbol,
+  resolveQuote,
+  children,
+}: {
+  store: LiveQuoteStore;
+  symbol: string;
+  resolveQuote: ResolveWatchlistQuote;
+  children: (quote: WatchlistQuote | null) => ReactNode;
+}) {
+  return children(resolveQuote(symbol, useLiveQuote(store, symbol)));
+}
+
 interface WatchlistPageProps {
   watchlistSyncStatus: string;
   retryWatchlistSync: () => void;
@@ -151,7 +171,9 @@ interface WatchlistPageProps {
   removeSymbolFromActiveWatchlist: (symbol: string) => void;
   /** Never `undefined`: falls back to a venue-derived row so a saved symbol cannot vanish. */
   resolveWatchlistSymbolOption: (symbol: string) => SymbolSearchOption;
-  resolveWatchlistQuote: (symbol: string) => WatchlistQuote | null;
+  /** `live` is the symbol's streamed quote, which outranks the polled one. */
+  resolveWatchlistQuote: ResolveWatchlistQuote;
+  liveQuotes: LiveQuoteStore;
   /** True while the poll that owns this symbol's venue has not answered yet. */
   isQuotePending: (symbol: string) => boolean;
   selectSymbolSearchOption: (nextSymbol: string) => void;
@@ -221,6 +243,7 @@ export function WatchlistPage({
   removeSymbolFromActiveWatchlist,
   resolveWatchlistSymbolOption,
   resolveWatchlistQuote,
+  liveQuotes,
   isQuotePending,
   selectSymbolSearchOption,
   selectedSymbolOption,
@@ -300,7 +323,7 @@ export function WatchlistPage({
     return () => window.removeEventListener('resize', place);
   }, [watchlistMenuOpen, recentWatchlists.length]);
 
-  const selectedQuote = resolveWatchlistQuote(activeSymbol);
+  const selectedQuote = resolveWatchlistQuote(activeSymbol, useLiveQuote(liveQuotes, activeSymbol));
   const selectedQuotePending = isQuotePending(activeSymbol);
   // The relay quote is fresher than the snapshot poll, so it wins when both exist.
   const selectedSessionQuote = isYahooFinanceVenue(getSymbolVenue(activeSymbol))
@@ -904,9 +927,15 @@ export function WatchlistPage({
                     )}
                   </button>
                   {!section.collapsed &&
-                    section.symbols.map((symbol, symbolIndex) => {
+                    section.symbols.map((symbol, symbolIndex) => (
+                    <LiveWatchlistQuote
+                      key={symbol}
+                      store={liveQuotes}
+                      symbol={symbol}
+                      resolveQuote={resolveWatchlistQuote}
+                    >
+                    {(quote) => {
                       const option = resolveWatchlistOption(symbol);
-                      const quote = resolveWatchlistQuote(symbol);
                       const quotePending = isQuotePending(symbol);
                       const positive = (quote?.changePercent ?? 0) >= 0;
                       const toneClass = positive ? 'wb-up' : 'wb-down';
@@ -951,7 +980,7 @@ export function WatchlistPage({
                       };
                       if (!watchlistDisplaySettings.tableView) {
                         return (
-                          <div className="wb-row-wrap" key={symbol} {...rowDragProps}>
+                          <div className="wb-row-wrap" {...rowDragProps}>
                             <button
                               type="button"
                               className="wb-row wb-row-compact"
@@ -973,11 +1002,7 @@ export function WatchlistPage({
                               </span>
                               <span className="wb-row-compact-pricestack">
                                 <span className="wb-row-compact-last">
-                                  <PriceFlash value={quote?.last ?? null}>
-                                    <WbValue pending={quotePending} width={62}>
-                                      {quote ? formatWbPrice(quote.last, symbol) : WB_NO_VALUE}
-                                    </WbValue>
-                                  </PriceFlash>
+                                  <WbPrice pending={quotePending} width={62} quote={quote} symbol={symbol} />
                                 </span>
                                 <span className={`wb-row-compact-chgline ${toneClass}`}>
                                   <WbValue pending={quotePending} width={84}>
@@ -1001,7 +1026,7 @@ export function WatchlistPage({
                         );
                       }
                       return (
-                        <div className="wb-row-wrap" key={symbol} {...rowDragProps}>
+                        <div className="wb-row-wrap" {...rowDragProps}>
                           <button
                             type="button"
                             className="wb-row"
@@ -1024,11 +1049,7 @@ export function WatchlistPage({
                             </span>
                             {watchlistColumns.last && (
                               <span className="wb-col-num wb-col-last">
-                                <PriceFlash value={quote?.last ?? null}>
-                                  <WbValue pending={quotePending} width={54}>
-                                    {quote ? formatWbPrice(quote.last, symbol) : WB_NO_VALUE}
-                                  </WbValue>
-                                </PriceFlash>
+                                <WbPrice pending={quotePending} width={54} quote={quote} symbol={symbol} />
                               </span>
                             )}
                             {watchlistColumns.change && (
@@ -1073,7 +1094,9 @@ export function WatchlistPage({
                           </button>
                         </div>
                       );
-                    })}
+                    }}
+                    </LiveWatchlistQuote>
+                    ))}
                 </div>
               );
             })}
@@ -1151,11 +1174,13 @@ export function WatchlistPage({
           </div>
           <div className="wb-details-price-row">
             <span className="wb-details-price">
-              <PriceFlash value={selectedQuote?.last ?? null}>
-                <WbValue pending={selectedQuotePending} width={116}>
-                  {selectedQuote ? formatWbPrice(selectedQuote.last, activeSymbol) : WB_NO_VALUE}
-                </WbValue>
-              </PriceFlash>
+              <WbPrice
+                key={activeSymbol}
+                pending={selectedQuotePending}
+                width={116}
+                quote={selectedQuote}
+                symbol={activeSymbol}
+              />
             </span>
             {(selectedSymbolOption.quote || selectedAssetDetails?.currency) && (
               <span className="wb-details-currency">
@@ -1174,14 +1199,12 @@ export function WatchlistPage({
               // on this row — the status line right below it already names the
               // session, and next to it the price reads as the extended one.
               <div className="wb-details-session-row">
-                <span
-                  className={`wb-details-session-price ${
-                    (selectedSessionQuote.extendedChange ?? 0) >= 0 ? 'wb-up' : 'wb-down'
-                  }`}
-                >
-                  <PriceFlash value={selectedSessionQuote.extendedPrice ?? null}>
-                    {formatWbPrice(selectedSessionQuote.extendedPrice, activeSymbol)}
-                  </PriceFlash>
+                <span className="wb-details-session-price">
+                  <PriceFlash
+                    key={activeSymbol}
+                    value={selectedSessionQuote.extendedPrice}
+                    text={formatWbPrice(selectedSessionQuote.extendedPrice, activeSymbol)}
+                  />
                 </span>
                 <span
                   className={`wb-details-session-change ${
