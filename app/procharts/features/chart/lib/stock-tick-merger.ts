@@ -333,8 +333,9 @@ export const createStockTickMerger = (
     sweepTimer ??= setTimeout(sweep, STOCK_TICK_SWEEP_MS);
   };
 
+  // Without `asOf` the day is not known: the browser's clock can be on another one.
   const readFiguresTime = ({ quoteTime, asOf, quote }: StockSnapshot): number | null =>
-    quoteTime ?? (quote.session === 'regular' ? (asOf ?? now()) : null);
+    quoteTime ?? (quote.session === 'regular' ? asOf : null);
 
   const createState = (snapshot: StockSnapshot): SymbolState => ({
     regular: snapshot,
@@ -388,10 +389,10 @@ export const createStockTickMerger = (
     }
     // The held trade is still to come: its time is wrong, whatever the rest says.
     if (asOf !== null && knownTime > asOf + MAX_QUOTE_LEAD_MS) return true;
+    if (readDay(quoteTime) < readDay(figuresTime)) return false;
     if (quoteTime === knownTime && (isHeldDated || snapshot.quote.last === held.quote.last)) {
       return true;
     }
-    if (readDay(quoteTime) < readDay(figuresTime)) return false;
     // Only undated figures are held from here on, or a later trade than the answer's.
     if (quoteTime > knownTime) return true;
     if (!isUnconfirmed) return false;

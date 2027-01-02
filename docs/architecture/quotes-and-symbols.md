@@ -231,8 +231,9 @@ browser asks for it, unless the app runs with `STOCK_TICKS_ENABLED=1`.
     - A trade time over 60 s ahead of its own answer counts as undated. One from a server without
       `asOf` is given up as soon as a newer answer's `asOf` shows it to lie ahead.
   - What this cannot tell: a lagging answer while nothing dated is held (a page just opened, a symbol off
-    the list for over 2 min, a provider that dates nothing), and a lagging answer without a date whose
-    previous close is the same, which is believed after 2 min. A stock without a trade today keeps an
+    the list for over 2 min, a provider that dates nothing), and a lagging answer without a date, which
+    is believed after 2 min unless it comes on the day of the last dated trade with another previous
+    close. A stock without a trade today keeps an
     undated price the provider has taken back until its next trade.
   - The session comes from the answer with the newest `asOf`. The extended price is dated on its own
     (`extendedTime`, `extendedAsOf`), because the selected symbol's poll does not ask for it. A

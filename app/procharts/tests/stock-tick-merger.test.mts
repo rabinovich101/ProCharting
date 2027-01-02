@@ -369,6 +369,8 @@ test('whatever the order of answers, an earlier day stays gone and a healthy pro
     { name: 'Monday undated', day: 1, last: 100, quoteTime: null },
     { name: 'Tuesday undated 102.5', day: 2, last: 102.5, quoteTime: null },
     { name: 'Tuesday undated 102.7', day: 2, last: 102.7, quoteTime: null },
+    // Back at Monday's close: only the change tells the two days apart.
+    { name: 'Tuesday undated 100', day: 2, last: 100, quoteTime: null },
     { name: 'Tuesday 10:00', day: 2, last: 102, quoteTime: et('10:00:00') },
     { name: 'Tuesday 10:01', day: 2, last: 103, quoteTime: et('10:01:00') },
   ] as const;
@@ -390,7 +392,7 @@ test('whatever the order of answers, an earlier day stays gone and a healthy pro
           `previous close ${mondayPreviousClose}, trade ${hasTrade}:`,
           ...sequence.map(({ kind, length }) => `${length}x ${kind.name}`),
         ].join(' ');
-        let shown = Number.NaN;
+        let shown = { last: Number.NaN, change: Number.NaN };
         let newestTrade = 0;
         for (const { kind, length } of sequence) {
           for (let answer = 0; answer < length; answer += 1) {
@@ -401,12 +403,14 @@ test('whatever the order of answers, an earlier day stays gone and a healthy pro
             const quote = merger
               .applySnapshots([poll({ last, previousClose, quoteTime, asOf: time })])
               .get(SYMBOL)!;
-            shown = quote.last;
+            shown = { last: quote.last, change: quote.change };
             // A price and its change are always from one answer.
-            const expected = shown === 100 ? 100 - mondayPreviousClose : shown - 100;
-            assert.equal(quote.change, expected, label);
-            if (kind.name === 'Monday dated' && before > 100 && newestTrade > 0) {
-              assert.equal(shown, before, `${label}: Monday's close came back`);
+            const mondayChange = 100 - mondayPreviousClose;
+            const isOfMonday = shown.last === 100 && shown.change === mondayChange;
+            assert.ok(isOfMonday || shown.change === shown.last - 100, label);
+            const wasOfTuesday = before.last > 100 || before.change !== mondayChange;
+            if (kind.name === 'Monday dated' && wasOfTuesday && newestTrade > 0) {
+              assert.deepEqual(shown, before, `${label}: Monday's close came back`);
             }
             newestTrade = Math.max(newestTrade, quoteTime ?? 0);
             if (hasTrade && quoteTime !== null && day === 2) {
@@ -417,7 +421,12 @@ test('whatever the order of answers, an earlier day stays gone and a healthy pro
         const final = sequence.at(-1)!;
         const isNewest = final.kind.quoteTime === null || final.kind.quoteTime >= newestTrade;
         if (final.length === 10 && final.kind.day === 2 && isNewest) {
-          assert.equal(shown, final.kind.last, `${label}: a healthy provider did not get through`);
+          const { last } = final.kind;
+          assert.deepEqual(
+            shown,
+            { last, change: last - 100 },
+            `${label}: a healthy provider did not get through`,
+          );
         }
       }
     }
@@ -456,6 +465,32 @@ test('a healthy provider corrects wrong undated figures within minutes, also ove
     assert.equal(shown.change.toFixed(2), '1.95');
     context.mock.timers.reset();
   }
+});
+
+test("a price back at yesterday's close keeps today's change against a lagging answer", (context) => {
+  const { next } = startAnswers(context, et('09:29:00'));
+  const monday = { last: 100, previousClose: 95, quoteTime: et('16:00:00', '2027-01-04') };
+  const today = { last: 100, previousClose: 100, quoteTime: null };
+  assert.equal(next(monday).change, 5);
+  for (let answer = 0; answer < 10; answer += 1) next(today);
+  for (let answer = 1; answer <= 40; answer += 1) {
+    assert.equal(next(answer % 6 === 0 ? today : monday).change, 0, `answer ${answer}`);
+  }
+  assert.equal(next({ ...today, last: 101 }).change, 1);
+});
+
+test('undated answers of an older server are not filed under the day of a fast browser clock', (context) => {
+  // 15:00 in New York, and ten hours later in the browser.
+  const { show, wait } = start(context, et('15:00:00') + 10 * 3_600_000);
+  const row = { previousClose: 100, asOf: null };
+  show(poll({ ...row, last: 102, quoteTime: et('15:00:00') }));
+  for (let answer = 0; answer < 10; answer += 1) {
+    wait(15_000);
+    show(poll({ ...row, last: 102.5, quoteTime: null }));
+  }
+  assert.equal(show(poll({ ...row, last: 103, quoteTime: et('15:02:40') })).last, 103);
+  const dated = { last: 104, previousClose: 100, quoteTime: et('15:03:00') };
+  assert.equal(show(poll(dated)).last, 104);
 });
 
 test("yesterday's figures without a date do not replace today's without one", (context) => {
